@@ -54,10 +54,10 @@ export interface FindRangeOptions {
  * Converts an HTML string or element into plain text, folding ruby annotations
  * into `base(ruby)` form.
  * HTML 문자열이나 요소를 평문 텍스트로 변환하며, 루비 주석은 `base(ruby)`
- * 형태로 합칩니다.
+ * 형태로 합침.
  *
- * @param htmlOrFragment - HTML string or element. HTML 문자열 또는 요소입니다.
- * @returns Plain text content. 평문 텍스트 내용입니다.
+ * @param htmlOrFragment - HTML string or element. HTML 문자열 또는 요소.
+ * @returns Plain text content. 평문 텍스트 내용.
  */
 function htmlToPlain(htmlOrFragment: string | HTMLElement): string {
   let html: string;
@@ -88,13 +88,10 @@ function htmlToPlain(htmlOrFragment: string | HTMLElement): string {
 }
 
 /**
- * Stage 1: Transform CBS patterns {{ruby::A::B}} → A(B) with position map
- * Maps each character back to its original position in input string
- */
-/**
- * @example
- * Input:  "Hello {{ruby::漢字::かんじ}} world"
- * Output: { processed: "Hello 漢字(かんじ) world", positionMap: [0,1,2,3,4,5,6,6,7,8,9,10,...] }
+ * Stage 1: Transforms CBS patterns `{{ruby::A::B}}` → `A(B)` with a position map
+ * mapping each character back to its original position in the input string.
+ * 1단계: CBS 패턴 `{{ruby::A::B}}`를 `A(B)`로 변환하고 각 문자를 원본 입력
+ * 위치로 역매핑하는 위치 맵을 생성함.
  */
 function transformCBSPatterns(s: string): {
   processed: string;
@@ -155,10 +152,10 @@ interface NormalizeState {
 /**
  * Checks whether a character is a zero-width joiner/non-joiner/mark that is
  * removed during normalization.
- * 정규화 과정에서 제거되는 제로 너비 연결자/비연결자/마크 문자인지 확인합니다.
+ * 정규화 과정에서 제거되는 제로 너비 연결자/비연결자/마크 문자인지 확인함.
  *
- * @param ch - Character to check. 확인할 문자입니다.
- * @returns `true` when zero-width. 제로 너비면 `true`입니다.
+ * @param ch - Character to check. 확인할 문자.
+ * @returns `true` when zero-width. 제로 너비면 `true`.
  */
 function isZeroWidth(ch: string): boolean {
   return (ch >= "\u200B" && ch <= "\u200D") || ch === "\uFEFF";
@@ -166,12 +163,12 @@ function isZeroWidth(ch: string): boolean {
 
 /**
  * Handles CR, zero-width, NBSP, typographic, and ellipsis characters.
- * CR, 제로 너비, 공백 없는 스페이스(NBSP), 오타 대체 문자, 말줄임표를 처리합니다.
+ * CR, 제로 너비, 공백 없는 스페이스(NBSP), 오타 대체 문자, 말줄임표를 처리함.
  *
- * @param ch - Current character. 현재 문자입니다.
- * @param i - Index in the source text. 원본 텍스트에서의 인덱스입니다.
- * @param text - Source text. 원본 텍스트입니다.
- * @param state - Output buffers and source map. 출력 버퍼와 소스 맵입니다.
+ * @param ch - Current character. 현재 문자.
+ * @param i - Index in the source text. 원본 텍스트에서의 인덱스.
+ * @param text - Source text. 원본 텍스트.
+ * @param state - Output buffers and source map. 출력 버퍼와 소스 맵.
  * @returns Characters consumed, or `null` when not a special character.
  */
 function normalizeSpecialChar(
@@ -208,11 +205,11 @@ function normalizeSpecialChar(
 
 /**
  * Trims leading/trailing spaces from normalized output and slices the map.
- * 정규화된 출력의 앞뒤 공백을 자르고 맵도 함께 슬라이스합니다.
+ * 정규화된 출력의 앞뒤 공백을 자르고 맵도 함께 슬라이스함.
  *
- * @param out - Normalized characters. 정규화된 문자 목록입니다.
- * @param map - Position map. 위치 맵입니다.
- * @returns Trimmed text and map. 자른 텍스트와 맵입니다.
+ * @param out - Normalized characters. 정규화된 문자 목록.
+ * @param map - Position map. 위치 맵.
+ * @returns Trimmed text and map. 자른 텍스트와 맵.
  */
 function trimNormalizedSpaces(
   out: string[],
@@ -285,13 +282,13 @@ function normalizeWithMap(s: string): { norm: string; map: number[] } {
 
 /**
  * Computes one Levenshtein DP row and returns the row minimum.
- * Levenshtein DP 한 행을 계산하고 행 최솟값을 반환합니다.
+ * Levenshtein DP 한 행을 계산하고 행 최솟값을 반환함.
  *
- * @param a - First string. 첫 번째 문자열입니다.
- * @param b - Second string. 두 번째 문자열입니다.
- * @param i - Current row index. 현재 행 인덱스입니다.
- * @param dp - DP row buffer reused across rows. 행 사이에 재사용되는 DP 버퍼입니다.
- * @returns Minimum value in the row. 행의 최솟값입니다.
+ * @param a - First string. 첫 번째 문자열.
+ * @param b - Second string. 두 번째 문자열.
+ * @param i - Current row index. 현재 행 인덱스.
+ * @param dp - DP row buffer reused across rows. 행 사이에 재사용되는 DP 버퍼.
+ * @returns Minimum value in the row. 행의 최솟값.
  */
 function runEditDistanceRow(a: string, b: string, i: number, dp: number[]): number {
   const m = b.length;
@@ -342,11 +339,11 @@ function buildBigramProfile(s: string): BigramProfile {
 
 /**
  * Bigram Dice coefficient similarity between two profiles.
- * 두 프로필 사이의 바이그램 Dice 계수 유사도입니다.
+ * 두 프로필 사이의 바이그램 Dice 계수 유사도.
  *
- * @param a - First profile. 첫 번째 프로필입니다.
- * @param b - Second profile. 두 번째 프로필입니다.
- * @returns Dice coefficient in `[0, 1]`. `[0, 1]` 범위의 Dice 계수입니다.
+ * @param a - First profile. 첫 번째 프로필.
+ * @param b - Second profile. 두 번째 프로필.
+ * @returns Dice coefficient in `[0, 1]`. `[0, 1]` 범위의 Dice 계수.
  */
 function diceFromProfiles(a: BigramProfile, b: BigramProfile): number {
   if (a.total === 0 || b.total === 0) return 0;
@@ -444,18 +441,18 @@ interface RangeOutcome {
 
 /**
  * Resolves caller options into concrete search configuration values.
- * 호출자 옵션을 구체적인 검색 설정 값으로 확정합니다.
+ * 호출자 옵션을 구체적인 검색 설정 값으로 확정함.
  *
- * @param opts - Caller-provided options. 호출자가 제공한 옵션입니다.
- * @returns Resolved configuration. 확정된 설정입니다.
+ * @param opts - Caller-provided options. 호출자가 제공한 옵션.
+ * @returns Resolved configuration. 확정된 설정.
  */
 /**
  * Returns the value when defined, otherwise the fallback.
- * 값이 정의되어 있으면 값을, 그렇지 않으면 대체값을 반환합니다.
+ * 값이 정의되어 있으면 값을, 그렇지 않으면 대체값을 반환함.
  *
- * @param value - Possibly undefined value. 정의되지 않을 수 있는 값입니다.
- * @param fallback - Fallback value. 대체값입니다.
- * @returns Resolved value. 확정된 값입니다.
+ * @param value - Possibly undefined value. 정의되지 않을 수 있는 값.
+ * @param fallback - Fallback value. 대체값.
+ * @returns Resolved value. 확정된 값.
  */
 function orDefault<T>(value: T | undefined, fallback: T): T {
   return value ?? fallback;
@@ -482,13 +479,13 @@ function resolveRangeConfig(opts: FindRangeOptions): ResolvedRangeConfig {
 
 /**
  * Maps normalized-index bounds back to original markdown positions.
- * 정규화 인덱스 범위를 원본 마크다운 위치로 되돌립니다.
+ * 정규화 인덱스 범위를 원본 마크다운 위치로 되돌림.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
- * @param nStart - Normalized start. 정규화된 시작 위치입니다.
- * @param nEnd - Normalized end. 정규화된 끝 위치입니다.
- * @param outcome - Method and confidence. 메서드와 신뢰도입니다.
- * @returns Mapped range. 되돌려진 범위입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
+ * @param nStart - Normalized start. 정규화된 시작 위치.
+ * @param nEnd - Normalized end. 정규화된 끝 위치.
+ * @param outcome - Method and confidence. 메서드와 신뢰도.
+ * @returns Mapped range. 되돌려진 범위.
  */
 function mapRangeOutcome(
   ctx: RangeSearchContext,
@@ -504,11 +501,11 @@ function mapRangeOutcome(
 
 /**
  * Attaches line number and surrounding context to a range.
- * 범위에 행 번호와 주변 컨텍스트를 붙입니다.
+ * 범위에 행 번호와 주변 컨텍스트를 붙.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
- * @param range - Range to enrich. 정보를 채울 범위입니다.
- * @returns Range with context. 컨텍스트가 붙은 범위입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
+ * @param range - Range to enrich. 정보를 채울 범위.
+ * @returns Range with context. 컨텍스트가 붙은 범위.
  */
 function addContextToRange(
   ctx: RangeSearchContext,
@@ -530,10 +527,10 @@ function addContextToRange(
 
 /**
  * Pushes a context-enriched range when it does not overlap recent results.
- * 최근 결과와 겹치지 않을 때 컨텍스트가 붙은 범위를 추가합니다.
+ * 최근 결과와 겹치지 않을 때 컨텍스트가 붙은 범위를 추가함.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
- * @param range - Range to add. 추가할 범위입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
+ * @param range - Range to add. 추가할 범위.
  */
 function pushRangeIfDistinct(ctx: RangeSearchContext, range: RangeResult): void {
   const hasOverlap = ctx.results.some(
@@ -545,11 +542,11 @@ function pushRangeIfDistinct(ctx: RangeSearchContext, range: RangeResult): void 
 
 /**
  * Compares two ranges by confidence (descending) then position (ascending).
- * 두 범위를 신뢰도(내림차순) 후 위치(오름차순) 순으로 비교합니다.
+ * 두 범위를 신뢰도(내림차순) 후 위치(오름차순) 순으로 비교함.
  *
- * @param a - First range. 첫 번째 범위입니다.
- * @param b - Second range. 두 번째 범위입니다.
- * @returns Comparator result. 비교 결과입니다.
+ * @param a - First range. 첫 번째 범위.
+ * @param b - Second range. 두 번째 범위.
+ * @returns Comparator result. 비교 결과.
  */
 function compareRanges(a: RangeResultWithContext, b: RangeResultWithContext): number {
   if (Math.abs(a.confidence - b.confidence) > CONFIDENCE_EPSILON) {
@@ -560,10 +557,10 @@ function compareRanges(a: RangeResultWithContext, b: RangeResultWithContext): nu
 
 /**
  * Keeps only the highest-confidence match per line.
- * 행별 최고 신뢰도 일치 항목만 남깁니다.
+ * 행별 최고 신뢰도 일치 항목만 남김.
  *
- * @param matches - Matches to deduplicate. 중복 제거할 일치 항목들입니다.
- * @returns Deduplicated matches. 중복 제거된 항목들입니다.
+ * @param matches - Matches to deduplicate. 중복 제거할 일치 항목들.
+ * @returns Deduplicated matches. 중복 제거된 항목들.
  */
 function deduplicateByLine(
   matches: RangeResultWithContext[],
@@ -583,10 +580,10 @@ function deduplicateByLine(
 
 /**
  * Sorts, deduplicates, and slices the final result list.
- * 최종 결과 목록을 정렬하고 중복을 제거한 뒤 자릅니다.
+ * 최종 결과 목록을 정렬하고 중복을 제거한 뒤 자름.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
- * @returns Final results. 최종 결과입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
+ * @returns Final results. 최종 결과.
  */
 function finalizeResults(ctx: RangeSearchContext): RangeResultWithContext[] {
   ctx.results.sort(compareRanges);
@@ -595,11 +592,11 @@ function finalizeResults(ctx: RangeSearchContext): RangeResultWithContext[] {
 
 /**
  * Extends a normalized end index to the next line break, capped by `extendMax`.
- * 정규화 끝 인덱스를 다음 줄바꿈까지 확장하되 `extendMax`로 제한합니다.
+ * 정규화 끝 인덱스를 다음 줄바꿈까지 확장하되 `extendMax`로 제한함.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
- * @param nEnd - Normalized end. 정규화된 끝 위치입니다.
- * @returns Extended end. 확장된 끝 위치입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
+ * @param nEnd - Normalized end. 정규화된 끝 위치.
+ * @returns Extended end. 확장된 끝 위치.
  */
 function extendRangeEnd(ctx: RangeSearchContext, nEnd: number): number {
   const nl = ctx.mdN.indexOf("\n", nEnd);
@@ -609,12 +606,12 @@ function extendRangeEnd(ctx: RangeSearchContext, nEnd: number): number {
 
 /**
  * Snaps a normalized start index back to the previous line start.
- * 정규화 시작 인덱스를 이전 행의 시작 위치로 스냅합니다.
+ * 정규화 시작 인덱스를 이전 행의 시작 위치로 스냅함.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
- * @param nStart - Normalized start. 정규화된 시작 위치입니다.
- * @param nEnd - Normalized end. 정규화된 끝 위치입니다.
- * @returns Snapped start. 스냅된 시작 위치입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
+ * @param nStart - Normalized start. 정규화된 시작 위치.
+ * @param nEnd - Normalized end. 정규화된 끝 위치.
+ * @returns Snapped start. 스냅된 시작 위치.
  */
 function snapRangeStart(
   ctx: RangeSearchContext,
@@ -635,12 +632,12 @@ function snapRangeStart(
 
 /**
  * Applies EOL extension/snapping and maps a candidate position to a range.
- * EOL 확장/스냅을 적용하고 후보 위치를 범위로 매핑합니다.
+ * EOL 확장/스냅을 적용하고 후보 위치를 범위로 매핑함.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
- * @param pos - Candidate normalized position. 후보 정규화 위치입니다.
- * @param outcome - Method and confidence. 메서드와 신뢰도입니다.
- * @returns Mapped range. 매핑된 범위입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
+ * @param pos - Candidate normalized position. 후보 정규화 위치.
+ * @param outcome - Method and confidence. 메서드와 신뢰도.
+ * @returns Mapped range. 매핑된 범위.
  */
 function extendAndMapRange(
   ctx: RangeSearchContext,
@@ -660,9 +657,9 @@ function extendAndMapRange(
 
 /**
  * Collects exact substring matches of the normalized plain text.
- * 정규화된 평문 텍스트의 완전 일치 부분 문자열을 수집합니다.
+ * 정규화된 평문 텍스트의 완전 일치 부분 문자열을 수집함.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
  */
 function collectExactMatches(ctx: RangeSearchContext): void {
   let searchPos = 0;
@@ -687,9 +684,9 @@ function collectExactMatches(ctx: RangeSearchContext): void {
 
 /**
  * Collects anchor matches using the head/tail slices of the plain text.
- * 평문 텍스트의 앞뒤 부분 문자열을 사용해 앵커 일치를 수집합니다.
+ * 평문 텍스트의 앞뒤 부분 문자열을 사용해 앵커 일치를 수집함.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
  */
 function collectAnchorMatches(ctx: RangeSearchContext): void {
   const n = Math.max(8, Math.min(ctx.cfg.anchor, Math.floor(ctx.plN.length / 3)));
@@ -729,13 +726,13 @@ interface CandidateStrategy {
 
 /**
  * Scans the normalized markdown at a fixed step and collects accepted candidates.
- * 고정 간격으로 정규화 마크다운을 훑어 승인된 후보를 수집합니다.
+ * 고정 간격으로 정규화 마크다운을 훑어 승인된 후보를 수집함.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
- * @param step - Scan step. 스캔 간격입니다.
- * @param strategy - Acceptance strategy. 승인 전략입니다.
- * @param stopEarly - Early-stop check on collected candidates. 수집 후보에 대한 조기 종료 판단입니다.
- * @returns Candidate positions mapped to scores. 점수에 매핑된 후보 위치들입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
+ * @param step - Scan step. 스캔 간격.
+ * @param strategy - Acceptance strategy. 승인 전략.
+ * @param stopEarly - Early-stop check on collected candidates. 수집 후보에 대한 조기 종료 판단.
+ * @returns Candidate positions mapped to scores. 점수에 매핑된 후보 위치들.
  */
 function scanCandidates(
   ctx: RangeSearchContext,
@@ -755,12 +752,12 @@ function scanCandidates(
 
 /**
  * Refines a candidate position within a local window around it.
- * 후보 위치 주변 로컬 창에서 후보를 정제합니다.
+ * 후보 위치 주변 로컬 창에서 후보를 정제함.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
- * @param candidates - Collected candidates. 수집된 후보들입니다.
- * @param i - Position to refine. 정제할 위치입니다.
- * @param strategy - Acceptance strategy. 승인 전략입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
+ * @param candidates - Collected candidates. 수집된 후보들.
+ * @param i - Position to refine. 정제할 위치.
+ * @param strategy - Acceptance strategy. 승인 전략.
  */
 function refineCandidate(
   ctx: RangeSearchContext,
@@ -778,12 +775,12 @@ function refineCandidate(
 
 /**
  * Densely re-checks positions around every collected candidate.
- * 수집된 모든 후보 주변 위치를 조밀하게 다시 검사합니다.
+ * 수집된 모든 후보 주변 위치를 조밀하게 다시 검사함.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
- * @param candidates - Collected candidates. 수집된 후보들입니다.
- * @param step - Original scan step. 원래 스캔 간격입니다.
- * @param strategy - Acceptance strategy. 승인 전략입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
+ * @param candidates - Collected candidates. 수집된 후보들.
+ * @param step - Original scan step. 원래 스캔 간격.
+ * @param strategy - Acceptance strategy. 승인 전략.
  */
 function refineCandidates(
   ctx: RangeSearchContext,
@@ -811,13 +808,13 @@ function refineCandidates(
 
 /**
  * Ranks candidates by confidence and keeps the top slice above the minimum.
- * 후보를 신뢰도순으로 정렬해 최소 값 이상의 상위 항목만 남깁니다.
+ * 후보를 신뢰도순으로 정렬해 최소 값 이상의 상위 항목만 남김.
  *
- * @param candidates - Collected candidates. 수집된 후보들입니다.
- * @param confidenceOf - Score-to-confidence conversion. 점수를 신뢰도로 바꾸는 함수입니다.
- * @param minConfidence - Minimum confidence. 최소 신뢰도입니다.
- * @param limit - Maximum results. 최대 결과 수입니다.
- * @returns Top candidates with confidence. 신뢰도가 붙은 상위 후보들입니다.
+ * @param candidates - Collected candidates. 수집된 후보들.
+ * @param confidenceOf - Score-to-confidence conversion. 점수를 신뢰도로 바꾸는 함수.
+ * @param minConfidence - Minimum confidence. 최소 신뢰도.
+ * @param limit - Maximum results. 최대 결과 수.
+ * @returns Top candidates with confidence. 신뢰도가 붙은 상위 후보들.
  */
 function topCandidates(
   candidates: Map<number, number>,
@@ -838,10 +835,10 @@ function topCandidates(
 
 /**
  * Chooses the fuzzy method label based on EOL/snap configuration.
- * EOL/스냅 설정에 따라 퍼지 메서드 레이블을 결정합니다.
+ * EOL/스냅 설정에 따라 퍼지 메서드 레이블을 결정함.
  *
- * @param cfg - Resolved configuration. 확정된 설정입니다.
- * @returns Method label. 메서드 레이블입니다.
+ * @param cfg - Resolved configuration. 확정된 설정.
+ * @returns Method label. 메서드 레이블.
  */
 function fuzzyMethodLabel(cfg: ResolvedRangeConfig): RangeResult["method"] {
   if (!cfg.extendEol) return "fuzzy";
@@ -851,9 +848,9 @@ function fuzzyMethodLabel(cfg: ResolvedRangeConfig): RangeResult["method"] {
 
 /**
  * Collects fuzzy edit-distance matches and pushes the top candidates.
- * 편집 거리 기반 퍼지 일치를 수집해 상위 후보를 추가합니다.
+ * 편집 거리 기반 퍼지 일치를 수집해 상위 후보를 추가함.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
  */
 function collectFuzzyMatches(ctx: RangeSearchContext): void {
   const step = Math.max(1, Math.min(8, Math.floor(ctx.plN.length / 20)));
@@ -887,9 +884,9 @@ function collectFuzzyMatches(ctx: RangeSearchContext): void {
 
 /**
  * Collects bigram-similarity matches and pushes the top candidates.
- * 바이그램 유사도 기반 일치를 수집해 상위 후보를 추가합니다.
+ * 바이그램 유사도 기반 일치를 수집해 상위 후보를 추가함.
  *
- * @param ctx - Search context. 검색 컨텍스트입니다.
+ * @param ctx - Search context. 검색 컨텍스트.
  */
 function collectBigramMatches(ctx: RangeSearchContext): void {
   const step = Math.max(1, Math.floor(ctx.plN.length / 10));
@@ -926,12 +923,12 @@ function collectBigramMatches(ctx: RangeSearchContext): void {
 
 /**
  * Creates the shared search context for all matching stages.
- * 모든 매칭 단계가 공유하는 검색 컨텍스트를 만듭니다.
+ * 모든 매칭 단계가 공유하는 검색 컨텍스트를 만듦.
  *
- * @param originalMd - Original markdown. 원본 마크다운입니다.
- * @param plainText - Plain text to find. 찾을 평문 텍스트입니다.
- * @param opts - Caller options. 호출자 옵션입니다.
- * @returns Search context. 검색 컨텍스트입니다.
+ * @param originalMd - Original markdown. 원본 마크다운.
+ * @param plainText - Plain text to find. 찾을 평문 텍스트.
+ * @param opts - Caller options. 호출자 옵션.
+ * @returns Search context. 검색 컨텍스트.
  */
 function createRangeSearch(
   originalMd: string,
@@ -1023,12 +1020,12 @@ interface ContextWindow {
 
 /**
  * Scans backwards for non-empty content lines and returns the context start.
- * 역방향으로 비어 있지 않은 내용 행을 찾아 컨텍스트 시작 위치를 반환합니다.
+ * 역방향으로 비어 있지 않은 내용 행을 찾아 컨텍스트 시작 위치를 반환함.
  *
- * @param text - Full text. 전체 텍스트입니다.
- * @param start - Match start position. 일치 시작 위치입니다.
- * @param linesBefore - Desired content lines. 원하는 내용 행 수입니다.
- * @returns Start index of the context window. 컨텍스트 창의 시작 인덱스입니다.
+ * @param text - Full text. 전체 텍스트.
+ * @param start - Match start position. 일치 시작 위치.
+ * @param linesBefore - Desired content lines. 원하는 내용 행 수.
+ * @returns Start index of the context window. 컨텍스트 창의 시작 인덱스.
  */
 function collectBackLines(text: string, start: number, linesBefore: number): number {
   let pos = start;
@@ -1054,12 +1051,12 @@ function collectBackLines(text: string, start: number, linesBefore: number): num
 
 /**
  * Scans forwards for non-empty content lines and returns the context end.
- * 정방향으로 비어 있지 않은 내용 행을 찾아 컨텍스트 끝 위치를 반환합니다.
+ * 정방향으로 비어 있지 않은 내용 행을 찾아 컨텍스트 끝 위치를 반환함.
  *
- * @param text - Full text. 전체 텍스트입니다.
- * @param end - Match end position. 일치 끝 위치입니다.
- * @param linesAfter - Desired content lines. 원하는 내용 행 수입니다.
- * @returns End index of the context window. 컨텍스트 창의 끝 인덱스입니다.
+ * @param text - Full text. 전체 텍스트.
+ * @param end - Match end position. 일치 끝 위치.
+ * @param linesAfter - Desired content lines. 원하는 내용 행 수.
+ * @returns End index of the context window. 컨텍스트 창의 끝 인덱스.
  */
 function collectAfterLines(text: string, end: number, linesAfter: number): number {
   let pos = end;

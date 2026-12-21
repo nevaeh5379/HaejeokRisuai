@@ -320,7 +320,7 @@ function resolveGoogleRequestUrl(
 
 /**
  * Sends a Google Cloud or Vertex AI generation request.
- * Google Cloud 또는 Vertex AI 생성 요청을 전송합니다.
+ * Google Cloud 또는 Vertex AI 생성 요청을 전송함.
  */
 export async function requestGoogleCloudVertex(
   arg: RequestDataArgumentExtended,

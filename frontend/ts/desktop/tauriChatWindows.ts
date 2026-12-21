@@ -272,7 +272,7 @@ function setCurrentWindowDockPreview(payload: TauriDockPreviewPayload): void {
 
 /**
  * Resolves the app display name used in auxiliary window titles.
- * 보조 창 제목에 사용되는 앱 표시 이름을 해석합니다.
+ * 보조 창 제목에 사용하는 앱 표시 이름을 해석함.
  */
 async function resolveWindowAppName(): Promise<string> {
   // Window titles use the Windows display language, independently of chat UI.
@@ -283,7 +283,7 @@ async function resolveWindowAppName(): Promise<string> {
 
 /**
  * Builds the WebviewWindow options for an auxiliary chat window.
- * 보조 채팅 창용 WebviewWindow 옵션을 만듭니다.
+ * 보조 채팅 창용 WebviewWindow 옵션을 생성함.
  */
 function buildAuxiliaryWindowOptions(
   windowId: string,
@@ -493,7 +493,7 @@ export async function publishCurrentTauriChatWorkspaceState(): Promise<void> {
 
 /**
  * Registers the dock-preview listener on the current window.
- * 현재 창에 도크 미리보기 리스너를 등록합니다.
+ * 현재 창에 도크 미리보기 리스너를 등록함.
  */
 async function registerDockPreviewListener(
   current: WebviewWindow,
@@ -518,7 +518,7 @@ async function registerDockPreviewListener(
 
 /**
  * Registers the tab-transfer-request listener on the current window.
- * 현재 창에 탭 전달 요청 리스너를 등록합니다.
+ * 현재 창에 탭 전달 요청 리스너를 등록함.
  */
 async function registerTabTransferListener(
   current: WebviewWindow,
@@ -544,7 +544,7 @@ async function registerTabTransferListener(
 
 /**
  * Registers workspace-state and window-closed listeners for the main window.
- * 메인 창용 워크스페이스 상태 및 창 닫힘 리스너를 등록합니다.
+ * 메인 창용 워크스페이스 상태 및 창 닫힘 리스너를 등록함.
  */
 async function registerWorkspaceWindowListeners(
   current: WebviewWindow,
@@ -585,7 +585,7 @@ async function registerWorkspaceWindowListeners(
 
 /**
  * Registers move/resize/close listeners for an auxiliary window.
- * 보조 창용 이동/크기 변경/닫기 리스너를 등록합니다.
+ * 보조 창용 이동/크기 변경/닫기 리스너를 등록함.
  */
 async function registerAuxiliaryWindowListeners(
   current: WebviewWindow,
@@ -616,7 +616,7 @@ async function registerAuxiliaryWindowListeners(
 
 /**
  * Restores persisted manager state and prunes dead auxiliary windows.
- * 지속된 매니저 상태를 복원하고 죽은 보조 창을 제거합니다.
+ * 지속된 매니저 상태를 복원하고 종료된 보조 창을 제거함.
  */
 async function initializeMainWindowWorkspace(): Promise<void> {
   const persisted = parseStoredWorkspaceSnapshot(
@@ -754,7 +754,7 @@ export async function watchTauriChatTabTransferAck(
 
 /**
  * Waits a frame and checks that the transferred tab is rendered.
- * 한 프레임을 기다린 후 전달된 탭이 렌더링되었는지 확인합니다.
+ * 한 프레임을 기다린 뒤 전달된 탭이 렌더링되었는지 확인함.
  */
 async function confirmTransferredTabVisible(tabId: string): Promise<boolean> {
   await new Promise<void>((resolve) =>
@@ -767,7 +767,7 @@ async function confirmTransferredTabVisible(tabId: string): Promise<boolean> {
 
 /**
  * Rolls back a failed tab drop: detaches the tab and restores navigation.
- * 실패한 탭 드롭을 롤백: 탭을 분리하고 내비게이션을 복원합니다.
+ * 실패한 탭 드롭을 롤백함: 탭을 분리하고 내비게이션을 복원함.
  */
 async function rollbackTauriChatTabDrop(
   tabId: string,

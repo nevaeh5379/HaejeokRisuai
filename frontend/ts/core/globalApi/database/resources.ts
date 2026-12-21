@@ -36,8 +36,8 @@ const coldCharacterSchema = z.union([
 /**
  * Resolves a character whose payload lives in cold storage, replacing it
  * with the stored copy only when the ids match.
- * 페이로드가 콜드 스토리지에 있는 캐릭터를 해석하며, id가 일치하는
- * 경우에만 저장된 사본으로 교체합니다.
+ * 페이로드가 콜드 스토리지에 있는 캐릭터를 해석하고, id가 일치할 때만
+ * 저장된 사본으로 교체함.
  */
 async function resolveColdCharacter(
   cha: character | groupChat,
@@ -61,7 +61,7 @@ async function resolveColdCharacter(
 
 /**
  * Builds the effective character list, resolving cold-storage payloads.
- * 콜드 스토리지 페이로드를 해석하여 유효한 캐릭터 목록을 작성합니다.
+ * 콜드 스토리지 페이로드를 해석해 유효한 캐릭터 목록을 작성함.
  */
 async function resolveChars(
   source: (character | groupChat)[] | undefined,
@@ -77,8 +77,8 @@ async function resolveChars(
 /**
  * Loads module resource records from SQL storage when the caller did not
  * supply them and SQL storage is active.
- * 호출자가 제공하지 않고 SQL 저장소가 활성인 경우 SQL 저장소에서 모듈
- * 리포트 레코드를 로드합니다.
+ * 호출자가 제공하지 않고 SQL 저장소가 활성일 때 SQL 저장소에서 모듈
+ * 리소스 레코드를 로드함.
  */
 async function resolveModules(
   provided: ModuleResourceRecord[] | undefined,
@@ -115,10 +115,12 @@ export async function getUncleanables(
 
 /**
  * Retrieves uncleanable resources from the database.
+ * 데이터베이스에서 정리 불가 리소스를 조회함.
  *
- * @param {Database} db - The database to retrieve uncleanable resources from.
- * @param {'basename'|'pure'} [uptype='basename'] - The type of uncleanable resources to retrieve.
- * @returns {Promise<string[]>} - An array of uncleanable resources.
+ * @param db - Database settings to inspect. 조회할 데이터베이스 설정.
+ * @param uptype - Output key format (`"basename"` or `"pure"`). 출력 키 형식(`"basename"` 또는 `"pure"`).
+ * @param options - Optional pre-resolved characters and modules. 미리 해석된 캐릭터 및 모듈 옵션.
+ * @returns Array of uncleanable resource paths. 정리 불가 리소스 경로 배열.
  */
 export function getUncleanablesSync(
   db: ResourceSettings,
@@ -132,8 +134,9 @@ export function getUncleanablesSync(
 
   /**
    * Adds a resource to the uncleanable list if it is not already included.
+   * 아직 포함되지 않은 리소스를 정리 불가 목록에 추가함.
    *
-   * @param {string} data - The resource to add.
+   * @param data - Resource path to add. 추가할 리소스 경로.
    */
   function addUncleanable(data: string | undefined) {
     if (!data) return;
@@ -161,7 +164,7 @@ export function getUncleanablesSync(
 /**
  * Adds every asset referenced by a single character to the uncleanable
  * collector.
- * 하나의 캐릭터가 참조하는 모든 에셋을 uncleanable 수집기에 추가합니다.
+ * 하나의 캐릭터가 참조하는 모든 에셋을 uncleanable 수집기에 추가함.
  */
 function addCharacterResources(
   cha: character | groupChat,
@@ -190,8 +193,7 @@ function addCharacterResources(
 /**
  * Adds every asset referenced by a single module record to the uncleanable
  * collector.
- * 하나의 모듈 레코드가 참조하는 모든 에셋을 uncleanable 수집기에
- * 추가합니다.
+ * 하나의 모듈 레코드가 참조하는 모든 에셋을 uncleanable 수집기에 추가함.
  */
 function addModuleResources(
   module: ModuleResourceRecord,
@@ -206,7 +208,7 @@ function addModuleResources(
 /**
  * Adds a persona icon and its embedded module assets to the uncleanable
  * collector.
- * 페르소나 아이콘과 그 포함 모듈 에셋을 uncleanable 수집기에 추가합니다.
+ * 페르소나 아이콘과 포함 모듈 에셋을 uncleanable 수집기에 추가함.
  */
 function addPersonaResources(
   persona: NonNullable<ResourceSettings["personas"]>[number],
@@ -226,8 +228,8 @@ function addPersonaResources(
 /**
  * Adds persona icons and embedded module assets, plus folder entries from
  * the character order, to the uncleanable collector.
- * 페르소나 아이콘과 포함 모듈 에셋 및 캐릭터 순서의 폴더 항목을
- * uncleanable 수집기에 추가합니다.
+ * 페르소나 아이콘, 포함 모듈 에셋, 캐릭터 순서의 폴더 항목을
+ * uncleanable 수집기에 추가함.
  */
 function collectPersonaAndOrderResources(
   db: ResourceSettings,
@@ -246,10 +248,11 @@ function collectPersonaAndOrderResources(
 
 /**
  * Replaces database resources with the provided replacer object.
+ * 제공된 치환 맵으로 데이터베이스 리소스를 교체함.
  *
- * @param {Database} db - The database object containing resources to be replaced.
- * @param {{[key: string]: string}} replacer - An object mapping original resource keys to their replacements.
- * @returns {Database} - The updated database object with replaced resources.
+ * @param db - Database object containing resources to replace. 리소스를 교체할 데이터베이스 객체.
+ * @param replacer - Mapping from original resource keys to replacements. 원본 리소스 키와 교체값의 매핑.
+ * @returns Updated database object with replaced resources. 리소스가 교체된 데이터베이스 객체.
  */
 export function replaceDbResources(
   db: Database,
@@ -257,9 +260,10 @@ export function replaceDbResources(
 ): Database {
   /**
    * Replaces a given data string with its corresponding value from the replacer object.
+   * 주어진 문자열을 치환 맵의 대응 값으로 교체함.
    *
-   * @param {string} data - The data string to be replaced.
-   * @returns {string} - The replaced data string or the original data if no replacement is found.
+   * @param data - Data string to replace. 교체할 데이터 문자열.
+   * @returns Replaced string, or the original string when no replacement exists. 교체된 문자열, 없으면 원본 문자열.
    */
   function replaceData(data: string): string {
     if (!data) return data;
@@ -278,7 +282,7 @@ export function replaceDbResources(
 
 /**
  * Replaces every resource path referenced by a single character in place.
- * 하나의 캐릭터가 참조하는 모든 에셋 경로를 제자리에서 교체합니다.
+ * 하나의 캐릭터가 참조하는 모든 에셋 경로를 제자리에서 교체함.
  */
 function replaceCharacterResources(
   cha: character | groupChat,

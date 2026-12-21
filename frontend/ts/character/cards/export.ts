@@ -48,10 +48,10 @@ import { exportCharacterCardNodeStream } from "./exportCharxNode";
 export { createBaseV2, createBaseV3 } from "./exportCardBase";
 
 /** Export file types accepted by exportCharacterCard.
- * exportCharacterCard가 허용하는 내보내기 파일 타입입니다. */
+ * exportCharacterCard가 허용하는 내보내기 파일 타입. */
 type ExportType = "png" | "json" | "charx" | "charxJpeg";
 
-/** Options accepted by exportCharacterCard. exportCharacterCard가 받는 옵션입니다. */
+/** Options accepted by exportCharacterCard. exportCharacterCard가 받는 옵션. */
 type ExportArg = {
   password?: string;
   writer?: LocalWriter | VirtualWriter;
@@ -60,15 +60,15 @@ type ExportArg = {
   showSuccessAlert?: boolean;
 };
 
-/** PNG stream writer instance type. PNG 스트림 라이터 인스턴스 타입입니다. */
+/** PNG stream writer instance type. PNG 스트림 라이터 인스턴스 타입. */
 type PngStreamWriter = InstanceType<typeof PngChunk.streamWriter>;
 
 /** Card writer union produced by createCardWriter.
- * createCardWriter가 생성하는 카드 라이터 유니온입니다. */
+ * createCardWriter가 생성하는 카드 라이터 유니온. */
 type CardWriter = CharXWriter | BlankWriter | PngStreamWriter;
 
 /** File type names shown by the native save dialog.
- * 네이티브 저장 대화상자에 표시되는 파일 타입 이름입니다. */
+ * 네이티브 저장 대화상자에 표시되는 파일 타입 이름. */
 const EXPORT_FILE_NAMES: Record<ExportType, [string, string]> = {
   png: ["Image File", "png"],
   json: ["JSON File", "json"],
@@ -125,7 +125,7 @@ export async function readCardExportImage(image?: string) {
 
 /**
  * Maps the card export dialog's second option to an export file type.
- * 카드 내보내기 대화상자의 두 번째 옵션을 내보내기 파일 타입에 매핑합니다.
+ * 카드 내보내기 대화상자의 두 번째 옵션을 내보내기 파일 타입에 매핑함.
  */
 function toCardExportFileType(
   type2: string,
@@ -140,7 +140,7 @@ function toCardExportFileType(
  * Runs the card export dialog flow for one character, returning a realm
  * redirect when chosen.
  * 캐릭터 하나의 카드 내보내기 대화상자 흐름을 실행하며, 선택 시 realm
- * 리다이렉트를 반환합니다.
+ * 리다이렉트를 반환함.
  */
 async function runCardExportDialog(char: character): Promise<string> {
   const option = await alertCardExport();
@@ -184,7 +184,7 @@ export async function exportChar(charaID: number): Promise<string> {
 
 /**
  * Hydrates shallow details and materializes chat notes for export.
- * 내보내기를 위해 얕은 세부 정보를 채우고 채팅 노트를 구체화합니다.
+ * 내보내기를 위해 얕은 세부 정보를 채우고 채팅 노트를 구체화함.
  */
 async function prepareCharacterForExport(char: character): Promise<character> {
   let target = char;
@@ -203,7 +203,7 @@ async function prepareCharacterForExport(char: character): Promise<character> {
 
 /**
  * Creates and initializes the underlying file writer for the export.
- * 내보내기용 기본 파일 라이터를 생성하고 초기화합니다.
+ * 내보내기용 기본 파일 라이터를 생성하고 초기화함.
  */
 async function createExportWriter(
   type: ExportType,
@@ -236,7 +236,7 @@ function createCardWriter(
 
 /**
  * Embeds each entry of a Risu v2 asset list as a numbered card chunk.
- * Risu v2 에셋 목록의 각 항목을 번호가 붙은 카드 청크로 임베드합니다.
+ * Risu v2 에셋 목록의 각 항목을 번호가 붙은 카드 청크로 임베드함.
  */
 async function embedV2AssetList(
   writer: CardWriter,
@@ -265,7 +265,7 @@ async function embedV2AssetList(
 
 /**
  * Embeds the VITS model files as numbered card chunks.
- * VITS 모델 파일을 번호가 붙은 카드 청크로 임베드합니다.
+ * VITS 모델 파일을 번호가 붙은 카드 청크로 임베드함.
  */
 async function embedV2VitsFiles(
   char: character,
@@ -306,7 +306,7 @@ async function downloadCardJson(char: character, card: object): Promise<void> {
 
 /**
  * Writes the v2 card payload, returning true when the JSON path finished.
- * v2 카드 페이로드를 기록하며 JSON 경로로 종료했으면 참을 반환합니다.
+ * v2 카드 페이로드를 기록하며 JSON 경로로 종료했으면 true를 반환함.
  */
 async function writeV2Card(
   char: character,
@@ -352,10 +352,10 @@ async function writeV2Card(
   return false;
 }
 
-/** A v3 card asset entry. v3 카드 에셋 항목입니다. */
+/** A v3 card asset entry. v3 카드 에셋 항목. */
 type V3Asset = { type: string; uri: string; name: string; ext: string };
 
-/** Context for writing v3 card assets. v3 카드 에셋 기록 컨텍스트입니다. */
+/** Context for writing v3 card assets. v3 카드 에셋 기록 컨텍스트. */
 type V3AssetContext = {
   writer: CardWriter;
   img: Uint8Array;
@@ -365,7 +365,7 @@ type V3AssetContext = {
 
 /**
  * Resolves the raw bytes for one v3 asset by its URI, null to skip it.
- * 하나의 v3 에셋 URI로 원시 바이트를 확인하며, 생략하려면 null입니다.
+ * 하나의 v3 에셋 URI로 원시 바이트를 확인하며, 생략할 경우 null.
  */
 async function readV3AssetData(
   context: V3AssetContext,
@@ -379,7 +379,7 @@ async function readV3AssetData(
 
 /**
  * Collects tEXt metadata chunks from a PNG image.
- * PNG 이미지에서 tEXt 메타데이터 청크를 수집합니다.
+ * PNG 이미지에서 tEXt 메타데이터 청크를 수집함.
  */
 async function collectPngTextMetadata(
   rData: Uint8Array,
@@ -395,7 +395,7 @@ async function collectPngTextMetadata(
 
 /**
  * Writes the meta chunk for one CharX asset, preserving PNG metadata.
- * 하나의 CharX 에셋에 대한 메타 청크를 기록하며 PNG 메타데이터를 보존합니다.
+ * 하나의 CharX 에셋에 대한 메타 청크를 기록하며 PNG 메타데이터를 보존함.
  */
 async function writeV3AssetMeta(
   writer: CardWriter,
@@ -440,7 +440,7 @@ async function writeV3AssetMeta(
 
 /**
  * Writes one v3 asset into the CharX archive with its meta entry.
- * 하나의 v3 에셋을 메타 엔트리와 함께 CharX 아카이브에 기록합니다.
+ * 하나의 v3 에셋을 메타 엔트리와 함께 CharX 아카이브에 기록함.
  */
 async function writeV3CharxAsset(
   context: V3AssetContext,
@@ -475,7 +475,7 @@ async function writeV3CharxAsset(
 
 /**
  * Exports one v3 asset into the writer, returning the updated asset index.
- * 하나의 v3 에셋을 라이터에 내보내고 갱신된 에셋 인덱스를 반환합니다.
+ * 하나의 v3 에셋을 라이터에 내보내고 갱신된 에셋 인덱스를 반환함.
  */
 async function exportV3Asset(
   context: V3AssetContext,
@@ -510,7 +510,7 @@ async function exportV3Asset(
 
 /**
  * Writes the embedded module and card JSON for a CharX v3 export.
- * CharX v3 내보내기용 임베드 모듈과 카드 JSON을 기록합니다.
+ * CharX v3 내보내기용 임베드 모듈과 카드 JSON을 기록함.
  */
 async function writeV3CharxModuleAndCard(
   char: character,
@@ -543,7 +543,7 @@ async function writeV3CharxModuleAndCard(
 
 /**
  * Writes the v3 card payload, returning true when the JSON path finished.
- * v3 카드 페이로드를 기록하며 JSON 경로로 종료했으면 참을 반환합니다.
+ * v3 카드 페이로드를 기록하며 JSON 경로로 종료했으면 true를 반환함.
  */
 async function writeV3Card(
   char: character,
@@ -595,7 +595,7 @@ async function writeV3Card(
 
 /**
  * Shows the success alert when the export used a built-in writer.
- * 내장 라이터를 사용한 내보내기일 때 성공 알림을 표시합니다.
+ * 내장 라이터를 사용한 내보내기일 때 성공 알림을 표시함.
  */
 function maybeAlertExportSuccess(arg: ExportArg): void {
   if (!arg.writer && arg.showSuccessAlert !== false) {
@@ -605,7 +605,7 @@ function maybeAlertExportSuccess(arg: ExportArg): void {
 
 /**
  * Writes the card into the chosen writer for non-node exports.
- * 노드가 아닌 내보내기에서 선택된 라이터에 카드를 기록합니다.
+ * 노드가 아닌 내보내기에서 선택된 라이터에 카드를 기록함.
  */
 async function writeCardFile(
   char: character,
@@ -638,7 +638,7 @@ async function writeCardFile(
 }
 
 /** True when the server-side CharX export path applies.
- * 서버 측 CharX 내보내기 경로가 적용되면 참입니다. */
+ * 서버 측 CharX 내보내기 경로가 적용되면 true. */
 function shouldUseNodeCharx(type: ExportType, arg: ExportArg): boolean {
   const isCharx = type === "charx" || type === "charxJpeg";
   return isCharx && (arg.spec ?? "v2") === "v3" && !arg.writer && isNodeServer;

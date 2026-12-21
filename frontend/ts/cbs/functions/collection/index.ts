@@ -16,9 +16,9 @@ import { FilterCbsFunction } from "./filter";
 
 /**
  * Creates all array and dictionary CBS entries.
- * 배열·딕셔너리 CBS 항목을 모두 생성합니다.
+ * 배열·딕셔너리 CBS 항목을 모두 생성함.
  *
- * @returns List of array and dictionary CBS entries. 배열·딕셔너리 CBS 항목 목록입니다.
+ * @returns List of array and dictionary CBS entries. 배열·딕셔너리 CBS 항목 목록.
  */
 export function createCollectionCbsEntries(): CbsEntry[] {
   return [

@@ -33,7 +33,7 @@ export interface DeferredTokenCalculator<T extends TokenSource> {
 
 /**
  * Shared mutable state of one deferred token calculator instance.
- * 하나의 지연 토큰 계산기 인스턴스가 공유하는 가변 상태입니다.
+ * 하나의 지연 토큰 계산기 인스턴스가 공유하는 가변 상태.
  */
 interface CalculatorContext<T extends TokenSource> {
   calculate: (text: string) => Promise<number>;
@@ -66,10 +66,10 @@ interface CalculatorContext<T extends TokenSource> {
  * Reads the disposal flag through a function so control-flow analysis never
  * assumes the flag stayed unchanged across awaited work.
  * 제어 흐름 분석이 대기 중인 작업 사이에 플래그가 변하지 않았다고
- * 가정하지 않도록 해제 플래그를 함수를 통해 읽습니다.
+ * 가정하지 않도록 해제 플래그를 함수를 통해 읽음.
  *
- * @param context - Calculator state. 계산기 상태입니다.
- * @returns Whether the calculator was disposed. 해제되었으면 `true`입니다.
+ * @param context - Calculator state. 계산기 상태.
+ * @returns Whether the calculator was disposed. 해제되었으면 `true`.
  */
 function isDisposed<T extends TokenSource>(
   context: CalculatorContext<T>,
@@ -81,13 +81,13 @@ function isDisposed<T extends TokenSource>(
  * Resolves the token count for one key, reusing the cached token when the
  * text is unchanged and calculating it otherwise.
  * 텍스트가 변하지 않으면 캐시된 토큰을 재사용하고, 그렇지 않으면
- * 계산하여 한 키의 토큰 수를 해석합니다.
+ * 계산하여 한 키의 토큰 수를 해석함.
  *
- * @param context - Calculator state. 계산기 상태입니다.
- * @param key - Source key being resolved. 해석 중인 소스 키입니다.
- * @param text - Current text for the key. 키의 현재 텍스트입니다.
+ * @param context - Calculator state. 계산기 상태.
+ * @param key - Source key being resolved. 해석 중인 소스 키.
+ * @param text - Current text for the key. 키의 현재 텍스트.
  * @returns Token count, or `null` for missing text.
- * 토큰 수이며, 텍스트가 없으면 `null`입니다.
+ * 토큰 수이며, 텍스트가 없으면 `null`.
  */
 async function resolveKeyTokens<T extends TokenSource>(
   context: CalculatorContext<T>,
@@ -104,9 +104,9 @@ async function resolveKeyTokens<T extends TokenSource>(
  * Recomputes token counts for the desired source, reusing cached tokens for
  * unchanged keys, and applies the result when the run is still current.
  * 대상 소스에 대해 토큰 수를 다시 계산하고 변하지 않은 키는 캐시를
- * 재사용하며, 실행이 현재 상태이면 결과를 적용합니다.
+ * 재사용하며, 실행이 현재 상태이면 결과를 적용함.
  *
- * @param context - Calculator state. 계산기 상태입니다.
+ * @param context - Calculator state. 계산기 상태.
  */
 async function runCalculator<T extends TokenSource>(
   context: CalculatorContext<T>,
@@ -134,9 +134,9 @@ async function runCalculator<T extends TokenSource>(
  * Schedules the first calculation run through an animation frame and an
  * idle callback, honouring disposal at every hop.
  * 첫 계산 실행을 애니메이션 프레임과 유휴 콜백을 통해 예약하고,
- * 모든 단계에서 해제를 존중합니다.
+ * 모든 단계에서 해제를 존중함.
  *
- * @param context - Calculator state. 계산기 상태입니다.
+ * @param context - Calculator state. 계산기 상태.
  */
 function scheduleInitialRun<T extends TokenSource>(
   context: CalculatorContext<T>,
@@ -156,12 +156,12 @@ function scheduleInitialRun<T extends TokenSource>(
  * Collects the keys whose value differs from the desired source, as plain
  * strings before the public key type conversion.
  * 대상 소스와 값이 다른 키들을, 공개 키 타입 변환 전의 일반 문자열로
- * 수집합니다.
+ * 수집함.
  *
- * @param context - Calculator state. 계산기 상태입니다.
- * @param source - Newly supplied source. 새로 제공된 소스입니다.
+ * @param context - Calculator state. 계산기 상태.
+ * @param source - Newly supplied source. 새로 제공된 소스.
  * @returns Changed keys, or `null` when nothing changed.
- * 변경된 키들, 변경이 없으면 `null`입니다.
+ * 변경된 키들, 변경이 없으면 `null`.
  */
 function collectChangedKeys<T extends TokenSource>(
   context: CalculatorContext<T>,
@@ -180,12 +180,12 @@ function collectChangedKeys<T extends TokenSource>(
 /**
  * Applies an updated source: records changed keys, schedules the initial
  * run, or debounces a recomputation when one already started.
- * 업데이트된 소스를 적용합니다: 변경된 키를 기록하고, 최초 실행을
- * 예약하거나, 이미 시작된 경우 재계산을 디바운스합니다.
+ * 업데이트된 소스를 적용함: 변경된 키를 기록하고, 최초 실행을
+ * 예약하거나, 이미 시작된 경우 재계산을 디바운스함.
  *
- * @param context - Calculator state. 계산기 상태입니다.
- * @param source - Newly supplied source. 새로 제공된 소스입니다.
- * @returns Changed keys in public key type. 공개 키 타입의 변경된 키들입니다.
+ * @param context - Calculator state. 계산기 상태.
+ * @param source - Newly supplied source. 새로 제공된 소스.
+ * @returns Changed keys in public key type. 공개 키 타입의 변경된 키들.
  */
 function updateCalculator<T extends TokenSource>(
   context: CalculatorContext<T>,
@@ -215,10 +215,10 @@ function updateCalculator<T extends TokenSource>(
 /**
  * Disposes the calculator: bumps the generation so in-flight runs bail out
  * and cancels every pending frame, idle callback, and debounce timer.
- * 계산기를 해제합니다: 진행 중인 실행이 탈출하도록 generation을 올리고,
- * 대기 중인 프레임, 유휴 콜백, 디바운스 타이머를 모두 취소합니다.
+ * 계산기를 해제함: 진행 중인 실행이 탈출하도록 generation을 올리고,
+ * 대기 중인 프레임, 유휴 콜백, 디바운스 타이머를 모두 취소함.
  *
- * @param context - Calculator state. 계산기 상태입니다.
+ * @param context - Calculator state. 계산기 상태.
  */
 function disposeCalculator<T extends TokenSource>(
   context: CalculatorContext<T>,

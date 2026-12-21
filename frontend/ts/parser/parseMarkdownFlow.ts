@@ -44,11 +44,11 @@ type ParseMarkdownPipelineOptions = {
 
 /**
  * Scans a `<Thoughts>` block and returns its end position.
- * `<Thoughts>` 블록을 스캔하고 끝 위치를 반환합니다.
+ * `<Thoughts>` 블록을 스캔하고 끝 위치를 반환함.
  *
- * @param data - Full text. 전체 텍스트입니다.
- * @param start - Block start index. 블록 시작 인덱스입니다.
- * @returns End position, or `null` when unterminated. 끝 위치이며 종료되지 않으면 `null`입니다.
+ * @param data - Full text. 전체 텍스트.
+ * @param start - Block start index. 블록 시작 인덱스.
+ * @returns End position, or `null` when unterminated. 끝 위치이며 종료되지 않으면 `null`.
  */
 function scanThoughtsBlock(
   data: string,
@@ -68,10 +68,10 @@ function scanThoughtsBlock(
 
 /**
  * Replaces `<tool_call>` markers with their display markup.
- * `<tool_call>` 마커를 표시 마크업으로 대체합니다.
+ * `<tool_call>` 마커를 표시 마크업으로 대체함.
  *
- * @param result - Text with tool call markers. tool call 마커가 들어간 텍스트입니다.
- * @returns Text with rendered tool call divs. 렌더링된 tool call div가 들어간 텍스트입니다.
+ * @param result - Text with tool call markers. tool call 마커가 들어간 텍스트.
+ * @returns Text with rendered tool call divs. 렌더링된 tool call div가 들어간 텍스트.
  */
 function replaceToolCalls(result: string): string {
   return result.replace(
@@ -86,10 +86,10 @@ function replaceToolCalls(result: string): string {
 
 /**
  * Converts `<Thoughts>` blocks into collapsible details and tool calls.
- * `<Thoughts>` 블록을 접을 수 있는 details와 tool call로 변환합니다.
+ * `<Thoughts>` 블록을 접을 수 있는 details와 tool call로 변환함.
  *
- * @param data - Markup source. 마크업 원본입니다.
- * @returns Processed text. 처리된 텍스트입니다.
+ * @param data - Markup source. 마크업 원본.
+ * @returns Processed text. 처리된 텍스트.
  */
 function parseThoughtsAndTools(data: string): string {
   let result = "";
@@ -113,8 +113,8 @@ function parseThoughtsAndTools(data: string): string {
  * Runs the post-asset markdown pipeline: scripts, inlays, styles, rendering.
  * 에셋 후 마크다운 파이프라인 실행: 스크립트, 인레이, 스타일, 렌더링.
  *
- * @param options - Pipeline options. 파이프라인 옵션입니다.
- * @returns Final HTML. 최종 HTML입니다.
+ * @param options - Pipeline options. 파이프라인 옵션.
+ * @returns Final HTML. 최종 HTML.
  */
 async function runParseMarkdownPipeline(
   options: ParseMarkdownPipelineOptions,
@@ -177,8 +177,8 @@ async function runParseMarkdownPipeline(
  * 사고, 스타일, 하이라이트.
  *
  * @param args - Tuple of data, character, mode, chat id, conditions, target.
- * 데이터, 캐릭터, 모드, 채팅 ID, 조건, 대상의 튜플입니다.
- * @returns Rendered HTML. 렌더링된 HTML입니다.
+ * 데이터, 캐릭터, 모드, 채팅 ID, 조건, 대상의 튜플.
+ * @returns Rendered HTML. 렌더링된 HTML.
  */
 export async function ParseMarkdown(
   ...args: [

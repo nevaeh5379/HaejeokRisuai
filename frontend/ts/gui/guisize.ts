@@ -7,7 +7,7 @@ export const textAreaTextSize = writable(0);
 
 /**
  * Applies persisted GUI size settings to stores and CSS variables.
- * 저장된 GUI 크기 설정을 스토어와 CSS 변수에 적용합니다.
+ * 저장된 GUI 크기 설정을 스토어와 CSS 변수에 적용한다.
  */
 export async function updateGuisize(): Promise<void> {
   const sql = await getSqlStorage();
@@ -47,10 +47,10 @@ const GUI_SIZE_LABELS = new Map<number, string>([
 
 /**
  * Maps a GUI size number to its display label.
- * GUI 크기 숫자를 표시 라벨로 변환합니다.
+ * GUI 크기 숫자를 표시 라벨로 변환한다.
  *
- * @param num - GUI size number. GUI 크기 숫자입니다.
- * @returns Display label, falling back to "Default". 표시 라벨이며 기본값은 "Default"입니다.
+ * @param num - GUI size number. GUI 크기 숫자.
+ * @returns Display label, falling back to "Default". 표시 라벨 (기본값 "Default").
  */
 export function guiSizeText(num: number) {
   return GUI_SIZE_LABELS.get(num) ?? "Default";

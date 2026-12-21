@@ -50,11 +50,11 @@ type AssetTokenContext = {
 
 /**
  * Renders the `<img>` tag for an emotion asset token.
- * 감정 에셋 토큰에 대한 `<img>` 태그를 렌더링합니다.
+ * 감정 에셋 토큰에 대한 `<img>` 태그를 렌더링함.
  *
- * @param ctx - Token context. 토큰 컨텍스트입니다.
- * @param name - Lowercased asset name. 소문자 변환된 에셋 이름입니다.
- * @returns Image tag or empty string. 이미지 태그 또는 빈 문자열입니다.
+ * @param ctx - Token context. 토큰 컨텍스트.
+ * @param name - Lowercased asset name. 소문자 변환된 에셋 이름.
+ * @returns Image tag or empty string. 이미지 태그 또는 빈 문자열.
  */
 async function renderEmotionAsset(
   ctx: AssetTokenContext,
@@ -70,11 +70,11 @@ async function renderEmotionAsset(
 
 /**
  * Handles `source` tokens, marking that character/user sources are needed.
- * `source` 토큰을 처리하며 캐릭터/유저 소스가 필요하다고 표시합니다.
+ * `source` 토큰을 처리하며 캐릭터/유저 소스가 필요하다고 표시함.
  *
- * @param ctx - Token context. 토큰 컨텍스트입니다.
- * @param name - Lowercased asset name. 소문자 변환된 에셋 이름입니다.
- * @returns Source token, or `null` to fall through to asset lookup. 소스 토큰이며, 에셋 조회로 넘어가려면 `null`입니다.
+ * @param ctx - Token context. 토큰 컨텍스트.
+ * @param name - Lowercased asset name. 소문자 변환된 에셋 이름.
+ * @returns Source token, or `null` to fall through to asset lookup. 소스 토큰이며, 에셋 조회로 넘어가려면 `null`.
  */
 function renderSourceToken(ctx: AssetTokenContext, name: string): string | null {
   ctx.state.needsSourceAccess = true;
@@ -85,11 +85,11 @@ function renderSourceToken(ctx: AssetTokenContext, name: string): string | null 
 
 /**
  * Finds the asset entry, falling back to the closest legacy match.
- * 에셋 항목을 찾고, 없으면 가장 가까운 레거시 매칭으로 대체합니다.
+ * 에셋 항목을 찾고, 없으면 가장 가까운 레거시 매칭으로 대체함.
  *
- * @param ctx - Token context. 토큰 컨텍스트입니다.
- * @param name - Lowercased asset name. 소문자 변환된 에셋 이름입니다.
- * @returns Matched entry or `null`. 매칭된 항목 또는 `null`입니다.
+ * @param ctx - Token context. 토큰 컨텍스트.
+ * @param name - Lowercased asset name. 소문자 변환된 에셋 이름.
+ * @returns Matched entry or `null`. 매칭된 항목 또는 `null`.
  */
 function resolveAssetMatch(
   ctx: AssetTokenContext,
@@ -110,11 +110,11 @@ function resolveAssetMatch(
 
 /**
  * Picks the variant source path, hashing chat id for stable selection.
- * 변형 소스 경로를 선택하며 채팅 ID를 해싱해 안정적으로 고릅니다.
+ * 변형 소스 경로를 선택하며 채팅 ID를 해싱해 안정적으로 고름.
  *
- * @param ctx - Token context. 토큰 컨텍스트입니다.
- * @param match - Matched asset entry. 매칭된 에셋 항목입니다.
- * @returns Chosen source path. 선택된 소스 경로입니다.
+ * @param ctx - Token context. 토큰 컨텍스트.
+ * @param match - Matched asset entry. 매칭된 에셋 항목.
+ * @returns Chosen source path. 선택된 소스 경로.
  */
 function pickVariantPath(ctx: AssetTokenContext, match: AssetPathEntry): string {
   if (match.srcPaths.length <= 1) return match.srcPaths[0];
@@ -131,11 +131,11 @@ function pickVariantPath(ctx: AssetTokenContext, match: AssetPathEntry): string 
 
 /**
  * Renders the tag for the `asset` token based on its extension.
- * `asset` 토큰의 확장자에 따라 태그를 렌더링합니다.
+ * `asset` 토큰의 확장자에 따라 태그를 렌더링함.
  *
- * @param ctx - Token context. 토큰 컨텍스트입니다.
- * @param resolved - Resolved source details. 해결된 소스 정보입니다.
- * @returns Tag HTML. 태그 HTML입니다.
+ * @param ctx - Token context. 토큰 컨텍스트.
+ * @param resolved - Resolved source details. 해결된 소스 정보.
+ * @returns Tag HTML. 태그 HTML.
  */
 function renderAssetExtensionTag(
   ctx: AssetTokenContext,
@@ -151,11 +151,11 @@ function renderAssetExtensionTag(
 
 /**
  * Renders the background overlay tag for the `bg` token.
- * `bg` 토큰의 배경 오버레이 태그를 렌더링합니다.
+ * `bg` 토큰의 배경 오버레이 태그를 렌더링함.
  *
- * @param ctx - Token context. 토큰 컨텍스트입니다.
- * @param resolved - Resolved source details. 해결된 소스 정보입니다.
- * @returns Tag HTML or empty string. 태그 HTML 또는 빈 문자열입니다.
+ * @param ctx - Token context. 토큰 컨텍스트.
+ * @param resolved - Resolved source details. 해결된 소스 정보.
+ * @returns Tag HTML or empty string. 태그 HTML 또는 빈 문자열.
  */
 function renderBackgroundTag(
   ctx: AssetTokenContext,
@@ -167,12 +167,12 @@ function renderBackgroundTag(
 
 /**
  * Renders the tag for media-like asset tokens.
- * 미디어성 에셋 토큰의 태그를 렌더링합니다.
+ * 미디어성 에셋 토큰의 태그를 렌더링함.
  *
- * @param ctx - Token context. 토큰 컨텍스트입니다.
- * @param type - Asset token type. 에셋 토큰 유형입니다.
- * @param resolved - Resolved source details. 해결된 소스 정보입니다.
- * @returns Tag HTML. 태그 HTML입니다.
+ * @param ctx - Token context. 토큰 컨텍스트.
+ * @param type - Asset token type. 에셋 토큰 유형.
+ * @param resolved - Resolved source details. 해결된 소스 정보.
+ * @returns Tag HTML. 태그 HTML.
  */
 function renderMediaAssetTag(
   ctx: AssetTokenContext,
@@ -203,12 +203,12 @@ function renderMediaAssetTag(
 
 /**
  * Renders the HTML tag for a resolved asset source.
- * 해결된 에셋 소스에 대한 HTML 태그를 렌더링합니다.
+ * 해결된 에셋 소스에 대한 HTML 태그를 렌더링함.
  *
- * @param ctx - Token context. 토큰 컨텍스트입니다.
- * @param type - Asset token type. 에셋 토큰 유형입니다.
- * @param resolved - Resolved source details. 해결된 소스 정보입니다.
- * @returns Tag HTML or empty string. 태그 HTML 또는 빈 문자열입니다.
+ * @param ctx - Token context. 토큰 컨텍스트.
+ * @param type - Asset token type. 에셋 토큰 유형.
+ * @param resolved - Resolved source details. 해결된 소스 정보.
+ * @returns Tag HTML or empty string. 태그 HTML 또는 빈 문자열.
  */
 function renderAssetTag(
   ctx: AssetTokenContext,
@@ -222,12 +222,12 @@ function renderAssetTag(
 
 /**
  * Resolves one `{{type::name}}` asset token to its replacement HTML.
- * 하나의 `{{type::name}}` 에셋 토큰을 치환 HTML로 해결합니다.
+ * 하나의 `{{type::name}}` 에셋 토큰을 치환 HTML로 해결함.
  *
- * @param ctx - Token context. 토큰 컨텍스트입니다.
- * @param type - Asset token type. 에셋 토큰 유형입니다.
- * @param name - Raw asset name. 원본 에셋 이름입니다.
- * @returns Replacement HTML. 치환 HTML입니다.
+ * @param ctx - Token context. 토큰 컨텍스트.
+ * @param type - Asset token type. 에셋 토큰 유형.
+ * @param name - Raw asset name. 원본 에셋 이름.
+ * @returns Replacement HTML. 치환 HTML.
  */
 async function resolveAssetToken(
   ctx: AssetTokenContext,
@@ -259,11 +259,11 @@ async function resolveAssetToken(
 
 /**
  * Replaces the CHAR/USER source tokens with resolved image sources.
- * CHAR/USER 소스 토큰을 해결된 이미지 소스로 치환합니다.
+ * CHAR/USER 소스 토큰을 해결된 이미지 소스로 치환함.
  *
- * @param data - Text with source tokens. 소스 토큰이 들어간 텍스트입니다.
- * @param char - Character providing the CHAR source. CHAR 소스를 제공하는 캐릭터입니다.
- * @returns Text with resolved sources. 해결된 소스가 들어간 텍스트입니다.
+ * @param data - Text with source tokens. 소스 토큰이 들어간 텍스트.
+ * @param char - Character providing the CHAR source. CHAR 소스를 제공하는 캐릭터.
+ * @returns Text with resolved sources. 해결된 소스가 들어간 텍스트.
  */
 async function replaceSourceTokens(
   data: string,
@@ -285,11 +285,11 @@ async function replaceSourceTokens(
 
 /**
  * Parses `{{type::name}}` asset tokens into HTML for the message.
- * 메시지의 `{{type::name}}` 에셋 토큰을 HTML로 파싱합니다.
+ * 메시지의 `{{type::name}}` 에셋 토큰을 HTML로 파싱함.
  *
- * @param data - Markdown source. 마크다운 원본입니다.
- * @param options - Character, mode, chat id, and settings. 캐릭터, 모드, 채팅 ID, 설정입니다.
- * @returns Text with asset tokens replaced. 에셋 토큰이 치환된 텍스트입니다.
+ * @param data - Markdown source. 마크다운 원본.
+ * @param options - Character, mode, chat id, and settings. 캐릭터, 모드, 채팅 ID, 설정.
+ * @returns Text with asset tokens replaced. 에셋 토큰이 치환된 텍스트.
  */
 export async function parseAdditionalAssets(
   data: string,
@@ -393,10 +393,10 @@ export function getDistance(a: string, b: string) {
 
 /**
  * Strips file extensions and separators from an asset name.
- * 에셋 이름에서 파일 확장자와 구분자를 제거합니다.
+ * 에셋 이름에서 파일 확장자와 구분자를 제거함.
  *
- * @param str - Raw asset name. 원본 에셋 이름입니다.
- * @returns Normalized name. 정규화된 이름입니다.
+ * @param str - Raw asset name. 원본 에셋 이름.
+ * @returns Normalized name. 정규화된 이름.
  */
 function trimmer(str: string): string {
   const ext = [
@@ -430,9 +430,9 @@ const blobUrlCache = new Map<string, string>();
 
 /**
  * Evicts the oldest blob URLs beyond the cache limit.
- * 캐시 한계를 넘는 가장 오래된 블롭 URL을 제거합니다.
+ * 캐시 한계를 넘는 가장 오래된 블롭 URL을 제거함.
  *
- * @param limit - Maximum cache size. 최대 캐시 크기입니다.
+ * @param limit - Maximum cache size. 최대 캐시 크기.
  */
 function evictBlobUrls(limit: number): void {
   if (blobUrlCache.size <= limit) return;
@@ -448,12 +448,12 @@ function evictBlobUrls(limit: number): void {
 
 /**
  * Returns a live blob URL for an inlay asset, creating and caching one.
- * 인lay 에셋의 활성 블롭 URL을 반환하며 필요 시 생성해 캐시합니다.
+ * 인lay 에셋의 활성 블롭 URL을 반환하며 필요 시 생성해 캐시함.
  *
- * @param id - Inlay asset id. 인레이 에셋 ID입니다.
- * @param asset - Loaded inlay asset. 불러온 인레이 에셋입니다.
- * @param settings - Parser settings. 파서 설정입니다.
- * @returns Blob URL when available. 사용 가능하면 블롭 URL입니다.
+ * @param id - Inlay asset id. 인레이 에셋 ID.
+ * @param asset - Loaded inlay asset. 불러온 인레이 에셋.
+ * @param settings - Parser settings. 파서 설정.
+ * @returns Blob URL when available. 사용 가능하면 블롭 URL.
  */
 function ensureInlayBlobUrl(
   id: string,
@@ -475,13 +475,13 @@ function ensureInlayBlobUrl(
 
 /**
  * Builds the replacement HTML for an inlay asset token.
- * 인레이 에셋 토큰의 치환 HTML을 만듭니다.
+ * 인레이 에셋 토큰의 치환 HTML을 만듦.
  *
- * @param wrapper - Prefix/postfix wrappers. 앞뒤 래퍼입니다.
- * @param asset - Loaded inlay asset. 불러온 인레이 에셋입니다.
- * @param url - Blob URL. 블롭 URL입니다.
- * @param settings - Parser settings. 파서 설정입니다.
- * @returns Replacement HTML, or `null` when the type is unsupported. 치환 HTML이며 유형이 지원되지 않으면 `null`입니다.
+ * @param wrapper - Prefix/postfix wrappers. 앞뒤 래퍼.
+ * @param asset - Loaded inlay asset. 불러온 인레이 에셋.
+ * @param url - Blob URL. 블롭 URL.
+ * @param settings - Parser settings. 파서 설정.
+ * @returns Replacement HTML, or `null` when the type is unsupported. 치환 HTML이며 유형이 지원되지 않으면 `null`.
  */
 function buildInlayReplacement(
   wrapper: { prefix: string; postfix: string },
@@ -509,12 +509,12 @@ function buildInlayReplacement(
 
 /**
  * Replaces a single inlay token with its rendered asset HTML.
- * 단일 인레이 토큰을 렌더링된 에셋 HTML로 치환합니다.
+ * 단일 인레이 토큰을 렌더링된 에셋 HTML로 치환함.
  *
- * @param data - Text with inlay tokens. 인레이 토큰이 들어간 텍스트입니다.
- * @param inlay - Inlay token text. 인레이 토큰 텍스트입니다.
- * @param settings - Parser settings. 파서 설정입니다.
- * @returns Text with the token replaced. 토큰이 치환된 텍스트입니다.
+ * @param data - Text with inlay tokens. 인레이 토큰이 들어간 텍스트.
+ * @param inlay - Inlay token text. 인레이 토큰 텍스트.
+ * @param settings - Parser settings. 파서 설정.
+ * @returns Text with the token replaced. 토큰이 치환된 텍스트.
  */
 async function replaceInlayToken(
   data: string,
@@ -541,11 +541,11 @@ async function replaceInlayToken(
 
 /**
  * Parses `{{inlay::id}}` tokens into rendered media HTML.
- * `{{inlay::id}}` 토큰을 렌더링된 미디어 HTML로 파싱합니다.
+ * `{{inlay::id}}` 토큰을 렌더링된 미디어 HTML로 파싱함.
  *
- * @param data - Markdown source. 마크다운 원본입니다.
- * @param settings - Parser settings. 파서 설정입니다.
- * @returns Text with inlay tokens replaced. 인레이 토큰이 치환된 텍스트입니다.
+ * @param data - Markdown source. 마크다운 원본.
+ * @param settings - Parser settings. 파서 설정.
+ * @returns Text with inlay tokens replaced. 인레이 토큰이 치환된 텍스트.
  */
 export async function parseInlayAssets(
   data: string,

@@ -29,7 +29,7 @@ async function loadHanuraiSettings(): Promise<HanuraiSettings> {
 
 /**
  * Splits document content into trimmed pieces, honoring the split setting.
- * split 설정에 따라 문서 내용을 트림된 조각들로 나눕니다.
+ * split 설정에 따라 문서 내용을 트림된 조각들로 나눔.
  */
 function splitDocumentTexts(content: string, hanuraiSplit: boolean): string[] {
   if (!hanuraiSplit) return [content];
@@ -92,7 +92,7 @@ interface TokenBudget {
  * Removes leading chats until the token budget fits, reporting the adjusted
  * token count and whether the chat history can be used at all.
  * 토큰 예산에 맞을 때까지 앞쪽 채팅을 제거하고, 조정된 토큰 수와 채팅
- * 기록을 사용할 수 있는지 여부를 반환합니다.
+ * 기록 사용 가능 여부를 반환함.
  */
 async function fitChatsToContext(
   chats: OpenAIChat[],
@@ -125,7 +125,7 @@ async function fitChatsToContext(
  * Builds memory candidates from scored results, skipping texts already
  * present in the chat history.
  * 점수된 결과에서 메모리 후보를 만들며 채팅 기록에 이미 있는 텍스트는
- * 건너뜁니다.
+ * 건너뜀.
  */
 function buildCandidateChats(
   vectorResult: [string, number][],
@@ -153,7 +153,7 @@ function buildCandidateChats(
 
 /**
  * Picks candidate texts that fit into the remaining token budget.
- * 남은 토큰 예산에 맞는 후보 텍스트를 선택합니다.
+ * 남은 토큰 예산에 맞는 후보 텍스트를 선택함.
  */
 async function selectCandidateTexts(
   candidateTexts: string[],

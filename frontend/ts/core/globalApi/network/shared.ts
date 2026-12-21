@@ -5,17 +5,8 @@ export const defaultProxyJobHeartbeatSec = 15;
 export const nodeProxy2Url = "/proxy2";
 
 /**
- * Interface representing the arguments for the global fetch function.
- *
- * @interface GlobalFetchArgs
- * @property {boolean} [plainFetchForce] - Whether to force plain fetch.
- * @property {unknown} [body] - The body of the request.
- * @property {{ [key: string]: string }} [headers] - The headers of the request.
- * @property {boolean} [rawResponse] - Whether to return the raw response.
- * @property {'POST' | 'GET'} [method] - The HTTP method to use.
- * @property {AbortSignal} [abortSignal] - The abort signal to cancel the request.
- * @property {boolean} [useRisuToken] - Whether to use the Risu token.
- * @property {string} [chatId] - The chat ID associated with the request.
+ * Arguments for the global fetch function.
+ * 전역 페치 함수 인자.
  */
 export interface GlobalFetchArgs {
   plainFetchForce?: boolean;
@@ -33,12 +24,8 @@ export interface GlobalFetchArgs {
 }
 
 /**
- * Interface representing the result of the global fetch function.
- *
- * @interface GlobalFetchResult
- * @property {boolean} ok - Whether the request was successful.
- * @property {unknown} data - The data returned from the request.
- * @property {{ [key: string]: string }} headers - The headers returned from the request.
+ * Result of the global fetch function.
+ * 전역 페치 함수 결과.
  */
 export interface GlobalFetchResult {
   ok: boolean;
@@ -49,11 +36,11 @@ export interface GlobalFetchResult {
 
 /**
  * Builds an AbortSignal that aborts when either the original signal aborts or the timeout elapses.
- * 원본 시그널이 중단되거나 타임아웃이 경과하면 중단되는 AbortSignal을 생성합니다.
+ * 원본 시그널이 중단되거나 타임아웃이 경과하면 중단되는 AbortSignal을 생성함.
  *
- * @param originalSignal - Optional caller-provided abort signal. / 호출자가 제공한 선택적 중단 시그널입니다.
- * @param timeoutMs - Optional timeout duration in milliseconds. / 밀리초 단위의 선택적 타임아웃 시간입니다.
- * @returns The combined signal and a cleanup callback. / 결합된 시그널과 정리 콜백을 반환합니다.
+ * @param originalSignal - Optional caller-provided abort signal. 호출자가 제공한 선택적 중단 시그널.
+ * @param timeoutMs - Optional timeout duration in milliseconds. 밀리초 단위의 선택적 타임아웃 시간.
+ * @returns Combined signal and cleanup callback. 결합된 시그널과 정리 콜백.
  */
 export function buildTimeoutSignal(
   originalSignal?: AbortSignal,
@@ -88,9 +75,10 @@ export function buildTimeoutSignal(
 
 /**
  * Converts a ReadableStream of Uint8Array to a text string.
+ * Uint8Array ReadableStream을 문자열로 변환함.
  *
- * @param {ReadableStream<Uint8Array>} stream - The readable stream to convert.
- * @returns {Promise<string>} A promise that resolves to the text content of the stream.
+ * @param stream - Readable stream to convert. 변환할 읽기 스트림.
+ * @returns Text content of the stream. 스트림의 텍스트 내용.
  */
 export function textifyReadableStream(
   stream: ReadableStream<Uint8Array> | null,

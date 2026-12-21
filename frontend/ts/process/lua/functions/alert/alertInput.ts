@@ -9,15 +9,15 @@ const logger = getLogger(["haejeok", "lua", "alert"]);
  * Shows a text input dialog and returns the entered value.
  * The API is only available for ids present in the context's safe id set.
  *
- * `alertInput` 스크립팅 API 정의입니다.
- * 텍스트 입력 대화상자를 표시하고 입력된 값을 반환합니다.
- * 이 API는 컨텍스트의 안전(id) ID 집합에 포함된 ID에 대해서만 사용할 수 있습니다.
+ * `alertInput` 스크립팅 API 정의.
+ * 텍스트 입력 대화상자를 표시하고 입력된 값을 반환함.
+ * 이 API는 컨텍스트의 안전 ID 집합에 포함된 ID에 대해서만 사용 가능함.
  */
 export const alertInputApi: ScriptingApiDefinition = {
   name: "alertInput",
   /**
    * Creates the `alertInput` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `alertInput` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `alertInput` 핸들러를 생성함.
    */
   create: (ctx) => {
     return (id: string, value: string) => {

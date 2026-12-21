@@ -52,8 +52,8 @@ async function unsubscribeStale(endpoint: string): Promise<void> {
 
 /**
  * Ensures a Web Push subscription exists, fetching the VAPID key and
- * subscribing when necessary. Returns null when the key is unavailable.
- * Web Push 구독이 없으면 VAPID 키를 가져와 구독합니다. 키를 사용할 수 없으면 null을 반환합니다.
+ * subscribing when necessary. Returns `null` when the key is unavailable.
+ * Web Push 구독이 없으면 VAPID 키를 가져와 구독함. 키를 사용할 수 없으면 `null`을 반환함.
  */
 async function ensurePushSubscription(
   registration: ServiceWorkerRegistration,
@@ -79,6 +79,9 @@ async function ensurePushSubscription(
  * permission prompt must run inside a user gesture, so this is called from
  * the send path. Safe to call repeatedly: an existing valid subscription is
  * re-uploaded (keys can rotate) instead of re-prompting.
+ * 채팅 응답 알림을 위한 Web Push 구독을 등록함. 권한 프롬프트는 사용자 제스처
+ * 안에서 실행되어야 하므로 전송 경로에서 호출됨. 기존 유효 구독은 재프롬프트
+ * 대신 재업로드함.
  */
 export async function subscribeChatResponsePush(): Promise<boolean> {
   if (!supportsWebPush() || Notification.permission !== "granted") return false;
@@ -107,6 +110,7 @@ export async function subscribeChatResponsePush(): Promise<boolean> {
 /**
  * Removes the server-side subscription record and the browser subscription
  * itself. Best effort: the server also garbage-collects dead endpoints.
+ * 서버 측 구독 레코드와 브라우저 구독을 제거함. 죽은 엔드포인트는 서버에서도 정리함.
  */
 export async function unsubscribeChatResponsePush(): Promise<void> {
   if (!supportsWebPush()) return;
@@ -128,6 +132,7 @@ export async function unsubscribeChatResponsePush(): Promise<void> {
 /**
  * Re-syncs the subscription with the server after a boot. Covers server-side
  * data loss (the subscription file is on disk) and endpoint rotation.
+ * 부팅 후 구독을 서버와 다시 동기화함. 서버 측 데이터 유실과 엔드포인트 회전을 처리함.
  */
 export async function syncChatResponsePush(): Promise<void> {
   if (!supportsWebPush() || Notification.permission !== "granted") return;

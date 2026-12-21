@@ -164,7 +164,7 @@ const requestModeSchema = z.object({
 
 /**
  * Reads the memory mode from a start request payload.
- * 시작 요청 페이로드에서 메모리 모드를 읽습니다.
+ * 시작 요청 페이로드에서 메모리 모드를 읽음.
  */
 function parseRequestMode(request: unknown): "legacy" | "v2" | "v3" {
   const parsed = requestModeSchema.safeParse(request);
@@ -176,7 +176,7 @@ function parseRequestMode(request: unknown): "legacy" | "v2" | "v3" {
 
 /**
  * Validates a server response as either an action or a completed result.
- * 서버 응답을 동작 또는 완료된 결과로 검증합니다.
+ * 서버 응답을 동작 또는 완료된 결과로 검증함.
  */
 function parseHypaSessionResponse<T>(
   raw: unknown,
@@ -284,7 +284,7 @@ async function executeAction(
 
 /**
  * Reads the HTTP status carried by a thrown error, if any.
- * 발생한 오류가 실은 HTTP 상태 코드를 읽어옵니다.
+ * 발생한 오류가 포함한 HTTP 상태 코드를 읽어옴.
  */
 function readErrorStatus(error: unknown): number {
   if (typeof error !== "object" || error === null) return Number.NaN;
@@ -299,7 +299,7 @@ function isMissingSessionRoute(error: unknown): boolean {
 
 /**
  * Starts a server-side Hypa session; returns null when the route is missing.
- * 서버측 Hypa 세션을 시작하며, 라우트가 없으면 null을 반환합니다.
+ * 서버측 Hypa 세션을 시작하며, 라우트가 없으면 null을 반환함.
  */
 async function startHypaSession<TResult>(
   storage: NodeStorage,
@@ -317,7 +317,7 @@ async function startHypaSession<TResult>(
 
 /**
  * Drives a started server session until it produces a validated result.
- * 시작된 서버 세션을 검증된 결과가 나올 때까지 진행합니다.
+ * 시작된 서버 세션을 검증된 결과가 나올 때까지 진행함.
  */
 async function runHypaSession<TResult>(options: {
   storage: NodeStorage;
@@ -354,6 +354,9 @@ async function runHypaSession<TResult>(options: {
  * platform-specific primitives that cannot be reconstructed server-side
  * (custom tokenizers and model runtimes). Once a server session has started,
  * failures are terminal so we never replay summarization locally by accident.
+ * Node 백엔드에서 Hypa 상태 머신을 실행함. 브라우저는 서버 측에서 재구성할 수 없는
+ * 플랫폼별 프리미티브(커스텀 토크나이저, 모델 런타임)만 제공함. 서버 세션이
+ * 시작된 후 실패하면 종료 상태로 처리해 로컬에서 요약을 실수로 재실행하지 않음.
  */
 export function tryRunNodeHypaMemory<T extends NodeV3Result>(
   request: unknown,

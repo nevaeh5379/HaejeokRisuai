@@ -24,7 +24,7 @@ export const defaultPresetApplyPolicy: PresetApplyPolicy = {
 
 /**
  * Rebuilds a parsed preset state with previous values for missing retained keys.
- * 누락된 유지 키에 이전 값을 적용해 파싱된 프리셋 상태를 다시 만듭니다.
+ * 누락된 유지 키에 이전 값을 적용해 파싱된 프리셋 상태를 다시 만듦.
  */
 function applyRetainedPresetFields(
   state: PresetSettings,
@@ -48,7 +48,7 @@ function applyRetainedPresetFields(
 
 /**
  * Normalizes one document using its own values and schema defaults.
- * 자체 값과 스키마 기본값을 사용해 문서 하나를 정규화합니다.
+ * 자체 값과 스키마 기본값을 사용해 문서 하나를 정규화함.
  */
 export function createPresetSettingsState(
   preset: Partial<PresetSettings>,

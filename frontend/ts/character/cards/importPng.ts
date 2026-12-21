@@ -24,10 +24,10 @@ import { normalizeCardInput } from "./importNormalize";
 import type { ImportAssetDict, ImportProcessFile } from "./importTypes";
 import type { RccCardMetaData } from "./types";
 
-/** Upper bound of a buffered PNG text chunk, in bytes. 버퍼링되는 PNG 텍스트 청크의 상한(바이트)입니다. */
+/** Upper bound of a buffered PNG text chunk, in bytes. 버퍼링되는 PNG 텍스트 청크의 상한(바이트). */
 const MAX_CHUNK_TEXT_LENGTH = 5 * 1024 * 1024;
 
-/** Result of the PNG chunk reading pass. PNG 청크 읽기 경로의 결과입니다. */
+/** Result of the PNG chunk reading pass. PNG 청크 읽기 경로의 결과. */
 type PngReadResult = {
   charaText: string;
   ccv3Text: string;
@@ -37,10 +37,10 @@ type PngReadResult = {
 
 /**
  * Counts the `chara-ext-asset_` chunks of a PNG source.
- * PNG 소스의 `chara-ext-asset_` 청크 수를 셉니다.
+ * PNG 소스의 `chara-ext-asset_` 청크 수를 센다.
  *
- * @param data - PNG source data. PNG 소스 데이터입니다.
- * @returns Asset chunk count. 에셋 청크 수입니다.
+ * @param data - PNG source data. PNG 소스 데이터.
+ * @returns Asset chunk count. 에셋 청크 수.
  */
 async function countAssetChunks(
   data: File | Uint8Array | ReadableStream<Uint8Array>,
@@ -56,11 +56,11 @@ async function countAssetChunks(
 
 /**
  * Assigns a text chunk value while below the size limit.
- * 크기 제한인 동안 텍스트 청크 값을 할당합니다.
+ * 크기 제한인 동안 텍스트 청크 값을 할당한다.
  *
- * @param current - Currently buffered text. 현재 버퍼링된 텍스트입니다.
- * @param value - New chunk value. 새 청크 값입니다.
- * @returns Buffered text. 버퍼링된 텍스트입니다.
+ * @param current - Currently buffered text. 현재 버퍼링된 텍스트.
+ * @param value - New chunk value. 새 청크 값.
+ * @returns Buffered text. 버퍼링된 텍스트.
  */
 function assignChunkText(current: string, value: string): string {
   if (current.length < MAX_CHUNK_TEXT_LENGTH) return value;
@@ -69,12 +69,12 @@ function assignChunkText(current: string, value: string): string {
 
 /**
  * Saves one embedded asset chunk and advances the progress alert.
- * 임베드된 에셋 청크 하나를 저장하고 진행률 알림을 갱신합니다.
+ * 임베드된 에셋 청크 하나를 저장하고 진행률 알림을 갱신한다.
  *
- * @param value - Base64 chunk value. base64 청크 값입니다.
- * @param pngChunks - Pre-counted asset chunk total. 사전에 센 에셋 청크 수입니다.
- * @param readed - Already loaded chunk count. 이미 로드된 청크 수입니다.
- * @returns Stored asset id. 저장된 에셋 id입니다.
+ * @param value - Base64 chunk value. base64 청크 값.
+ * @param pngChunks - Pre-counted asset chunk total. 사전에 센 에셋 청크 수.
+ * @param readed - Already loaded chunk count. 이미 로드된 청크 수.
+ * @returns Stored asset id. 저장된 에셋 id.
  */
 async function saveAssetChunk(
   value: string,
@@ -92,11 +92,11 @@ async function saveAssetChunk(
 
 /**
  * Reads the text chunks and trimmed image of a PNG source.
- * PNG 소스의 텍스트 청크와 트리밍된 이미지를 읽습니다.
+ * PNG 소스의 텍스트 청크와 트리밍된 이미지를 읽는다.
  *
- * @param data - PNG source data. PNG 소스 데이터입니다.
- * @param pngChunks - Pre-counted asset chunk total. 사전에 센 에셋 청크 수입니다.
- * @returns Chunk reading result. 청크 읽기 결과입니다.
+ * @param data - PNG source data. PNG 소스 데이터.
+ * @param pngChunks - Pre-counted asset chunk total. 사전에 센 에셋 청크 수.
+ * @returns Chunk reading result. 청크 읽기 결과.
  */
 async function readPngChunks(
   data: File | Uint8Array | ReadableStream<Uint8Array>,
@@ -142,10 +142,10 @@ async function readPngChunks(
 
 /**
  * Parses the RCC card metadata chunk.
- * RCC 카드 메타데이터 청크를 파싱합니다.
+ * RCC 카드 메타데이터 청크를 파싱한다.
  *
- * @param base64Text - Base64 metadata chunk. base64 메타데이터 청크입니다.
- * @returns Parsed metadata. 파싱된 메타데이터입니다.
+ * @param base64Text - Base64 metadata chunk. base64 메타데이터 청크.
+ * @returns Parsed metadata. 파싱된 메타데이터.
  */
 function parseRccMetaData(base64Text: string): RccCardMetaData {
   const text = Buffer.from(base64Text, "base64").toString("utf-8");
@@ -155,13 +155,13 @@ function parseRccMetaData(base64Text: string): RccCardMetaData {
 
 /**
  * Imports an RCC card decrypted with the user password.
- * 사용자 비밀번호로 복호화한 RCC 카드를 가져옵니다.
+ * 사용자 비밀번호로 복호화한 RCC 카드를 가져온다.
  *
- * @param encrypted - Encrypted card bytes. 암호화된 카드 바이트입니다.
- * @param password - User password. 사용자 비밀번호입니다.
- * @param img - Card image. 카드 이미지입니다.
- * @param assets - Asset dictionary. 에셋 사전입니다.
- * @returns New index or null. 새 인덱스 또는 null입니다.
+ * @param encrypted - Encrypted card bytes. 암호화된 카드 바이트.
+ * @param password - User password. 사용자 비밀번호.
+ * @param img - Card image. 카드 이미지.
+ * @param assets - Asset dictionary. 에셋 사전.
+ * @returns New index or null. 새 인덱스 또는 null.
  */
 async function importRccWithPassword(
   encrypted: Buffer,
@@ -190,12 +190,12 @@ async function importRccWithPassword(
 
 /**
  * Imports an RCC card decrypted with the public key.
- * 공개 키로 복호화한 RCC 카드를 가져옵니다.
+ * 공개 키로 복호화한 RCC 카드를 가져온다.
  *
- * @param encrypted - Encrypted card bytes. 암호화된 카드 바이트입니다.
- * @param img - Card image. 카드 이미지입니다.
- * @param assets - Asset dictionary. 에셋 사전입니다.
- * @returns New index, null on error, undefined when not imported. 오류 시 null, 가져오지 않았으면 undefined인 새 인덱스입니다.
+ * @param encrypted - Encrypted card bytes. 암호화된 카드 바이트.
+ * @param img - Card image. 카드 이미지.
+ * @param assets - Asset dictionary. 에셋 사전.
+ * @returns New index, null on error, undefined when not imported. 새 인덱스, 오류 시 null, 가져오지 않았으면 undefined.
  */
 async function importRccPublic(
   encrypted: Buffer,
@@ -223,12 +223,12 @@ async function importRccPublic(
 
 /**
  * Handles an `rcc||` card text, undefined when it is not an RCC v1 card.
- * `rcc||` 카드 텍스트를 처리하며 RCC v1 카드가 아니면 undefined를 반환합니다.
+ * `rcc||` 카드 텍스트를 처리하며 RCC v1 카드가 아니면 undefined를 반환한다.
  *
- * @param charaText - Card chunk text. 카드 청크 텍스트입니다.
- * @param img - Card image. 카드 이미지입니다.
- * @param assets - Asset dictionary. 에셋 사전입니다.
- * @returns New index, null, or undefined. 새 인덱스, null, 또는 undefined입니다.
+ * @param charaText - Card chunk text. 카드 청크 텍스트.
+ * @param img - Card image. 카드 이미지.
+ * @param assets - Asset dictionary. 에셋 사전.
+ * @returns New index, null, or undefined. 새 인덱스, null 또는 undefined.
  */
 async function handleRccChara(
   charaText: string,
@@ -259,12 +259,12 @@ async function handleRccChara(
 
 /**
  * Imports the base64 JSON card payload of a PNG chunk.
- * PNG 청크의 base64 JSON 카드 페이로드를 가져옵니다.
+ * PNG 청크의 base64 JSON 카드 페이로드를 가져온다.
  *
- * @param charaText - Base64 card text. base64 카드 텍스트입니다.
- * @param img - Card image. 카드 이미지입니다.
- * @param assets - Asset dictionary. 에셋 사전입니다.
- * @returns New index. 새 인덱스입니다.
+ * @param charaText - Base64 card text. base64 카드 텍스트.
+ * @param img - Card image. 카드 이미지.
+ * @param assets - Asset dictionary. 에셋 사전.
+ * @returns New index. 새 인덱스.
  */
 async function importPngCharaData(
   charaText: string,
@@ -286,10 +286,10 @@ async function importPngCharaData(
 
 /**
  * Imports a PNG character card from the given file argument.
- * 주어진 파일 인자로부터 PNG 캐릭터 카드를 가져옵니다.
+ * 주어진 파일 인자로부터 PNG 캐릭터 카드를 가져온다.
  *
- * @param f - Input file argument. 입력 파일 인자입니다.
- * @returns New index or null. 새 인덱스 또는 null입니다.
+ * @param f - Input file argument. 입력 파일 인자.
+ * @returns New index or null. 새 인덱스 또는 null.
  */
 export async function importPngFile(
   f: ImportProcessFile,

@@ -20,8 +20,8 @@ export type RemoteKeyPairSaver = (
  * Converts a stored key-pair record into a {@link RemoteAuthKeyPair},
  * returning `null` when the stored shape is not a usable P-256 key.
  *
- * (KO) 저장된 키 쌍 레코드를 {@link RemoteAuthKeyPair}로 변환하며, 저장된
- * 구조가 사용 가능한 P-256 키가 아니면 `null`을 반환합니다.
+ * 저장된 키 쌍 레코드를 {@link RemoteAuthKeyPair}로 변환하며, 저장된
+ * 구조가 사용 가능한 P-256 키가 아니면 `null`을 반환함.
  */
 function toRemoteAuthKeyPair(
   value: StoredKeyPair | null,
@@ -48,7 +48,7 @@ function toRemoteAuthKeyPair(
 /**
  * Loads a stored key pair and narrows it to a {@link RemoteAuthKeyPair}.
  *
- * (KO) 저장된 키 쌍을 불러와 {@link RemoteAuthKeyPair}로 좁혀 변환합니다.
+ * 저장된 키 쌍을 불러와 {@link RemoteAuthKeyPair}로 좁혀 변환함.
  */
 async function loadRemoteAuthKeyPair(
   name: string,

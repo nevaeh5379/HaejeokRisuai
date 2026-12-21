@@ -53,7 +53,7 @@ type RecordType = PortableDatabaseStreamPersistedRecord["type"];
 
 /**
  * Validates and returns a supported streamed record type.
- * 지원되는 스트림 레코드 종류를 검증하고 반환합니다.
+ * 지원되는 스트림 레코드 종류를 검증하고 반환함.
  */
 function parseRecordType(record: object): RecordType | null {
   const type = objectProperty(record, "type");
@@ -121,7 +121,7 @@ export class PortableDatabaseStreamValidator {
 
   /**
    * Verifies that fragment indices cover the manifest contiguously.
-   * 프래그먼트 인덱스가 매니페스트 범위를 빈틈없이 덮는지 확인합니다.
+   * 프래그먼트 인덱스가 매니페스트 범위를 빈틈없이 덮는지 확인함.
    */
   private validateFragmentIndices(
     manifest: PortableDatabaseStreamManifest,
@@ -135,7 +135,7 @@ export class PortableDatabaseStreamValidator {
 
   /**
    * Verifies that all record type counts match the manifest.
-   * 모든 레코드 종류 개수가 매니페스트와 일치하는지 확인합니다.
+   * 모든 레코드 종류 개수가 매니페스트와 일치하는지 확인함.
    */
   private validateRecordCounts(
     manifest: PortableDatabaseStreamManifest,

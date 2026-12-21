@@ -16,7 +16,7 @@ const inFlightReads = new InFlightGroup<string, CachedAuthorNoteEntry>();
 
 /**
  * Clears the in-memory author note read cache.
- * 메모리 내 저자 노트 읽기 캐시를 비웁니다.
+ * 메모리 내 저자 노트 읽기 캐시를 비움.
  */
 export function invalidateAuthorNoteCache(): void {
   authorNoteCache.clear();
@@ -31,11 +31,11 @@ onStorageChanged("authorNote", invalidateAuthorNoteCache);
  * triggers or scripts evaluate across visible messages.
  * 진행 중 요청 병합이 적용된 읽기 캐시를 통해 글로벌 저자 노트를 조회하여,
  * 화면의 메시지마다 디스플레이 트리거·스크립트가 실행될 때 발생하는 RPC 폭주를
- * 방지합니다.
+ * 방지함.
  *
- * @param noteId - Global author note ID. 글로벌 저자 노트 ID입니다.
- * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스입니다.
- * @returns Handle and fields, or nulls when the note is missing. 핸들과 필드이며, 없으면 null입니다.
+ * @param noteId - Global author note ID. 글로벌 저자 노트 ID.
+ * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스.
+ * @returns Handle and fields, or nulls when the note is missing. 핸들과 필드이며, 없으면 null.
  */
 export async function getCachedAuthorNote(
   noteId: string,

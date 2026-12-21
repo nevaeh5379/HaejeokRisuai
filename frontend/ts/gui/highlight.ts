@@ -17,7 +17,7 @@ const highLights = new Map<number, HighlightIntRanged[]>();
 
 /**
  * Collected text nodes with cumulative pointers and concatenated lowercase text.
- * 누적 포인터와 연결된 소문자 텍스트와 함께 수집된 텍스트 노드들입니다.
+ * 누적 포인터와 연결된 소문자 텍스트와 함께 수집된 텍스트 노드들.
  */
 interface HighlightTextIndex {
   nodes: Node[];
@@ -27,10 +27,10 @@ interface HighlightTextIndex {
 
 /**
  * Collects every text node under the element into a flat searchable string.
- * 요소 하위의 모든 텍스트 노드를 평탄한 검색 문자열로 수집합니다.
+ * 요소 하위의 모든 텍스트 노드를 평탄한 검색 문자열로 수집함.
  *
- * @param highlightDom - Host element to walk. 순회할 호스트 요소입니다.
- * @returns Text nodes, cumulative pointers, and lowercase text. 텍스트 노드, 누적 포인터, 소문자 텍스트입니다.
+ * @param highlightDom - Host element to walk. 순회할 호스트 요소.
+ * @returns Text nodes, cumulative pointers, and lowercase text. 텍스트 노드, 누적 포인터, 소문자 텍스트.
  */
 function collectHighlightText(highlightDom: HTMLElement): HighlightTextIndex {
   const walker = document.createTreeWalker(
@@ -58,11 +58,11 @@ function collectHighlightText(highlightDom: HTMLElement): HighlightTextIndex {
 
 /**
  * Builds a converter mapping character offsets to DOM ranges across text nodes.
- * 문자열 오프셋을 텍스트 노드 간 DOM 범위로 변환하는 컨버터를 생성합니다.
+ * 문자열 오프셋을 텍스트 노드 간 DOM 범위로 변환하는 컨버터를 생성함.
  *
- * @param nodes - Collected text nodes. 수집된 텍스트 노드들입니다.
- * @param nodePointers - Cumulative end pointer per node. 노드별 누적 종료 포인터입니다.
- * @returns Converter from `[start, end]` offsets to DOM ranges. `[start, end]` 오프셋을 DOM 범위로 변환하는 함수입니다.
+ * @param nodes - Collected text nodes. 수집된 텍스트 노드들.
+ * @param nodePointers - Cumulative end pointer per node. 노드별 누적 종료 포인터.
+ * @returns Converter from `[start, end]` offsets to DOM ranges. `[start, end]` 오프셋을 DOM 범위로 변환하는 함수.
  */
 function createRangeConverter(
   nodes: Node[],
@@ -102,11 +102,11 @@ function createRangeConverter(
 
 /**
  * Converts parser output ranges into DOM ranges.
- * 파서 출력 범위를 DOM 범위로 변환합니다.
+ * 파서 출력 범위를 DOM 범위로 변환함.
  *
- * @param parsed - Parser output `[range, type]` entries. 파서 출력 `[range, type]` 항목들입니다.
- * @param convert - Offset-to-DOM-range converter. 오프셋-to-DOM-범위 컨버터입니다.
- * @returns DOM ranged highlights. DOM 범위가 지정된 하이라이트들입니다.
+ * @param parsed - Parser output `[range, type]` entries. 파서 출력 `[range, type]` 항목들.
+ * @param convert - Offset-to-DOM-range converter. 오프셋-to-DOM-범위 컨버터.
+ * @returns DOM ranged highlights. DOM 범위가 지정된 하이라이트들.
  */
 function collectParsedRanges(
   parsed: HighlightInt[],
@@ -122,11 +122,11 @@ function collectParsedRanges(
 
 /**
  * Converts regex syntax matches into DOM ranges.
- * 정규식 문법 매치를 DOM 범위로 변환합니다.
+ * 정규식 문법 매치를 DOM 범위로 변환함.
  *
- * @param fullText - Concatenated lowercase text. 연결된 소문자 텍스트입니다.
- * @param convert - Offset-to-DOM-range converter. 오프셋-to-DOM-범위 컨버터입니다.
- * @returns DOM ranged highlights. DOM 범위가 지정된 하이라이트들입니다.
+ * @param fullText - Concatenated lowercase text. 연결된 소문자 텍스트.
+ * @param convert - Offset-to-DOM-range converter. 오프셋-to-DOM-범위 컨버터.
+ * @returns DOM ranged highlights. DOM 범위가 지정된 하이라이트들.
  */
 function collectSyntaxRanges(
   fullText: string,
@@ -426,16 +426,16 @@ const CBS_NEST_TYPES = [
 
 /**
  * One classification rule for a CBS token captured inside `{{ }}`.
- * `{{ }}` 내부에서 잡힌 CBS 토큰을 분류하는 규칙 하나입니다.
+ * `{{ }}` 내부에서 잡힌 CBS 토큰을 분류하는 규칙 하나.
  */
 interface CBSMatchRule {
-  /** Candidate token names. 후보 토큰 이름들입니다. */
+  /** Candidate token names. 후보 토큰 이름들. */
   candidates: string[];
-  /** Required suffix appended to each candidate. 각 후보에 붙는 필수 접미사입니다. */
+  /** Required suffix appended to each candidate. 각 후보에 붙는 필수 접미사. */
   suffix: string;
-  /** Highlight mode assigned on match. 일치 시 지정되는 하이라이트 모드입니다. */
+  /** Highlight mode assigned on match. 일치 시 지정되는 하이라이트 모드. */
   mode: number;
-  /** Whether candidates must match exactly. 후보가 완전 일치해야 하는지 여부입니다. */
+  /** Whether candidates must match exactly. 후보가 완전 일치해야 하는지 여부. */
   exact: boolean;
 }
 
@@ -450,10 +450,10 @@ const CBS_MATCH_RULES: CBSMatchRule[] = [
 
 /**
  * Classifies a CBS token string into a highlight mode using the rule table.
- * 규칙 표를 사용해 CBS 토큰 문자열을 하이라이트 모드로 분류합니다.
+ * 규칙 표를 사용해 CBS 토큰 문자열을 하이라이트 모드로 분류함.
  *
- * @param upString - Uppercased token text between braces. 중괄호 사이의 대문자 토큰 텍스트입니다.
- * @returns Matched mode, `10` when unmatched, or `4` for comments. 일치한 모드이며, 미일치 시 `10`, 주석이면 `4`입니다.
+ * @param upString - Uppercased token text between braces. 중괄호 사이의 대문자 토큰 텍스트.
+ * @returns Matched mode, `10` when unmatched, or `4` for comments. 일치한 모드이며, 미일치 시 `10`, 주석이면 `4`.
  */
 function classifyCBSUpString(upString: string): number {
   for (const rule of CBS_MATCH_RULES) {

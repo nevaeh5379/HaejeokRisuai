@@ -63,7 +63,7 @@ async function responseError(response: Response, fallback: string) {
 /**
  * Reads the `error` string of an NDJSON error event, with a fallback.
  *
- * (KO) NDJSON 에러 이벤트의 `error` 문자열을 대체 값과 함께 읽습니다.
+ * NDJSON 에러 이벤트의 `error` 문자열을 대체 값과 함께 읽음.
  */
 function ndjsonErrorText(event: JsonObject, fallback: string): string {
   const error = event.error;
@@ -75,8 +75,8 @@ function ndjsonErrorText(event: JsonObject, fallback: string): string {
  * Returns the first non-empty string among the given JSON values, or an
  * empty string when none qualifies.
  *
- * (KO) 주어진 JSON 값 중 첫 번째 비어 있지 않은 문자열을 반환하며,
- * 조건에 맞는 값이 없으면 빈 문자열을 반환합니다.
+ * 주어진 JSON 값 중 첫 번째 비어 있지 않은 문자열을 반환하며,
+ * 조건에 맞는 값이 없으면 빈 문자열을 반환함.
  */
 function firstNonEmptyString(...values: (JsonValue | undefined)[]): string {
   for (const value of values) {

@@ -13,9 +13,9 @@ import { AnyCbsFunction } from "./any";
 
 /**
  * Creates all comparison and logic CBS entries.
- * 비교·논리 CBS 항목을 모두 생성합니다.
+ * 비교·논리 CBS 항목을 모두 생성함.
  *
- * @returns List of comparison and logic CBS entries. 비교·논리 CBS 항목 목록입니다.
+ * @returns List of comparison and logic CBS entries. 비교·논리 CBS 항목 목록.
  */
 export function createLogicCbsEntries(): CbsEntry[] {
   return [

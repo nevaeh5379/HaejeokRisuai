@@ -2,7 +2,7 @@ import { CbsDocFunction } from "../../base";
 
 /**
  * Doc-only CBS entry for `{{#puredisplay}}`.
- * `{{#puredisplay}}` 문서 전용 CBS 항목입니다.
+ * `{{#puredisplay}}` 문서 전용 CBS 항목.
  */
 export class PureDisplayBlockCbsFunction extends CbsDocFunction {
   readonly name = "#puredisplay";

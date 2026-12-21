@@ -19,11 +19,11 @@ const SETTINGS_BATCH_SIZE = 256;
 
 /**
  * Writes one setting into the target partial record through a generic key.
- * 제네릭 키를 통해 대상 부분 레코드에 설정 하나를 기록합니다.
+ * 제네릭 키를 통해 대상 부분 레코드에 설정 하나를 기록함.
  *
- * @param target - Partial settings record to extend. 확장할 부분 설정 레코드입니다.
- * @param key - Setting key to write. 기록할 설정 키입니다.
- * @param value - Stored value. 저장된 값입니다.
+ * @param target - Partial settings record to extend. 확장할 부분 설정 레코드.
+ * @param key - Setting key to write. 기록할 설정 키.
+ * @param value - Stored value. 저장된 값.
  */
 function assignSetting<K extends keyof SettingFields>(
   target: Partial<SettingFields>,
@@ -37,10 +37,10 @@ function assignSetting<K extends keyof SettingFields>(
  * Filters persisted setting keys down to the startup batch, dropping
  * excluded and deferred keys and duplicates.
  * 저장된 설정 키를 시작 배치로 필터링하며 제외 키, 지연 키 및 중복을
- * 제거합니다.
+ * 제거함.
  *
- * @param rawKeys - Keys reported by the storage. 저장소가 보고한 키입니다.
- * @returns Keys to hydrate at startup. 시작 시 하이드레이션할 키입니다.
+ * @param rawKeys - Keys reported by the storage. 저장소가 보고한 키.
+ * @returns Keys to hydrate at startup. 시작 시 하이드레이션할 키.
  */
 function selectInitialKeys(
   rawKeys: readonly (keyof SettingFields)[],
@@ -55,11 +55,11 @@ function selectInitialKeys(
 
 /**
  * Reads the startup setting keys in bounded batches.
- * 시작 설정 키를 제한된 배치로 읽습니다.
+ * 시작 설정 키를 제한된 배치로 읽음.
  *
- * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스입니다.
- * @param initialKeys - Keys to hydrate. 하이드레이션할 키입니다.
- * @returns Found settings keyed by name. 이름별 키로 매핑된 찾은 설정입니다.
+ * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스.
+ * @param initialKeys - Keys to hydrate. 하이드레이션할 키.
+ * @returns Found settings keyed by name. 이름별 키로 매핑된 찾은 설정.
  */
 async function loadSettingsBatch(
   storage: ISqlStorage,
@@ -83,10 +83,10 @@ async function loadSettingsBatch(
 
 /**
  * Validates the reported character count and returns it.
- * 보고된 캐릭터 수를 검증하고 반환합니다.
+ * 보고된 캐릭터 수를 검증하고 반환함.
  *
- * @param count - Reported character count. 보고된 캐릭터 수입니다.
- * @returns The validated count. 검증된 수입니다.
+ * @param count - Reported character count. 보고된 캐릭터 수.
+ * @returns The validated count. 검증된 수.
  */
 function validateCharacterCount(count: number): number {
   if (!Number.isSafeInteger(count) || count < 0) {
@@ -99,11 +99,11 @@ function validateCharacterCount(count: number): number {
  * Composes one startup attempt; returns `null` when the storage revision
  * changed while the queries ran.
  * 한 번의 시작 시도를 조합하며, 조회 도중 저장소 리비전이 변경되면 `null`을
- * 반환합니다.
+ * 반환함.
  *
- * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스입니다.
- * @param before - State snapshot read before the domain queries. 도메인 조회 전에 읽은 상태 스냅샷입니다.
- * @returns Loaded startup state or `null` on revision drift. 로드된 시작 상태 또는 리비전 드리프트 시 `null`입니다.
+ * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스.
+ * @param before - State snapshot read before the domain queries. 도메인 조회 전에 읽은 상태 스냅샷.
+ * @returns Loaded startup state or `null` on revision drift. 로드된 시작 상태, 리비전 드리프트 시 `null`.
  */
 async function loadStartupState(
   storage: ISqlStorage,
@@ -136,12 +136,12 @@ async function loadStartupState(
  * Composes domain reads; never requests a character list or a database snapshot.
  * Retries boundedly if another writer changes the revision between queries.
  *
- * 도메인별 읽기를 조합하며 캐릭터 목록이나 데이터베이스 스냅샷은 요청하지 않습니다.
- * 조회 도중 다른 쓰기 주체가 리비전을 변경하면 제한된 횟수 내에서 재시도합니다.
+ * 도메인별 읽기를 조합하며 캐릭터 목록이나 데이터베이스 스냅샷은 요청하지 않음.
+ * 조회 도중 다른 쓰기 주체가 리비전을 변경하면 제한된 횟수 내에서 재시도함.
  *
- * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스입니다.
- * @param initialState - Optional pre-fetched storage state to avoid an extra `getState()` RPC on the first attempt. 첫 시도에서 추가 `getState()` RPC를 피하기 위해 미리 조회한 저장소 상태입니다.
- * @returns Loaded startup state and non-deferred settings. 로드된 시작 상태와 지연되지 않은 설정입니다.
+ * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스.
+ * @param initialState - Optional pre-fetched storage state to avoid an extra `getState()` RPC on the first attempt. 첫 시도에서 추가 `getState()` RPC를 피하기 위해 미리 조회한 저장소 상태.
+ * @returns Loaded startup state and non-deferred settings. 로드된 시작 상태와 지연되지 않은 설정.
  */
 export async function loadInitialData(
   storage: ISqlStorage,

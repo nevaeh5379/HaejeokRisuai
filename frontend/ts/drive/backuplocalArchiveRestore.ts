@@ -82,7 +82,7 @@ export interface RestoreBranchContext {
 
 /**
  * Creates the mutable session state shared by all archive restore callbacks.
- * 모든 아카이브 복원 콜백이 공유하는 가변 세션 상태를 생성합니다.
+ * 모든 아카이브 복원 콜백이 공유하는 가변 세션 상태를 생성함.
  */
 export function createRestoreSessionState(): RestoreSessionState {
   return {
@@ -166,7 +166,7 @@ function createArchiveWriteCallbacks(state: RestoreSessionState) {
 
 /**
  * Builds the throttled read-progress reporter for the archive restore.
- * 아카이브 복원을 위한 스로틀된 읽기 진행률 보고기를 생성합니다.
+ * 아카이브 복원을 위한 스로틀된 읽기 진행률 보고기를 생성함.
  */
 function createArchiveProgressCallback(
   state: RestoreSessionState,
@@ -225,7 +225,7 @@ function createArchiveLogCallbacks(state: RestoreSessionState) {
 
 /**
  * Restores the backup archive with all host callbacks wired to the session.
- * 세션에 모든 호스트 콜백을 연결하여 백업 아카이브를 복원합니다.
+ * 세션에 모든 호스트 콜백을 연결해 백업 아카이브를 복원함.
  */
 export async function restoreArchiveWithHandlers(
   file: LocalBackupSource,
@@ -244,7 +244,7 @@ export async function restoreArchiveWithHandlers(
 
 /**
  * Reads the user-facing counts and keys from a restored archive result.
- * 복원된 아카이브 결과에서 사용자에게 필요한 카운트와 키를 읽습니다.
+ * 복원된 아카이브 결과에서 사용자에게 필요한 카운트와 키를 읽음.
  */
 export function readRestoredArchiveSummary(
   archive: RestoredBackupArchive<PortableDatabaseStreamRestoreSession>,
@@ -307,7 +307,7 @@ interface LegacySnapshotBytes {
 
 /**
  * Resolves the legacy pending/decoded database pair from the archive.
- * 아카이브에서 레거시 대기의/디코딩된 데이터베이스 쌍을 해석합니다.
+ * 아카이브에서 레거시 대기/디코딩된 데이터베이스 쌍을 해석함.
  */
 function resolveLegacySnapshot(
   context: RestoreBranchContext,
@@ -331,7 +331,7 @@ function resolveLegacySnapshot(
 
 /**
  * Decrypts the pending legacy database when account encryption applies.
- * 계정 암호화가 적용될 때 대기 중인 레거시 데이터베이스를 복호화합니다.
+ * 계정 암호화가 적용될 때 대기 중인 레거시 데이터베이스를 복호화함.
  */
 async function maybeDecryptLegacySnapshot(
   snapshot: LegacySnapshotBytes,
@@ -402,7 +402,7 @@ async function decodeLegacySnapshotBytes(
 
 /**
  * Validates a decoded legacy snapshot as a loose database object.
- * 디코딩된 레거시 스냅샷을 느슨한 데이터베이스 객체로 검증합니다.
+ * 디코딩된 레거시 스냅샷을 느슨한 데이터베이스 객체로 검증함.
  */
 function parseLegacySnapshotDatabase(value: unknown) {
   const parsed = legacyDatabaseSchema.safeParse(value);
@@ -450,7 +450,7 @@ type PreparedLegacySnapshot = Awaited<
 
 /**
  * Counts the entries of a snapshot array field, or `null` when absent.
- * 스냅샷 배열 필드의 항목 수를 세며, 없으면 `null`을 반환합니다.
+ * 스냅샷 배열 필드의 항목 수를 세고 없으면 `null`을 반환함.
  */
 function countSnapshotArray(value: unknown): number | null {
   if (!Array.isArray(value)) return null;
@@ -467,7 +467,7 @@ function logIgnoredExtensionEntries(ignoredExtensionEntries: number): void {
 
 /**
  * Collects referenced cold storage keys that were not restored already.
- * 이미 복원되지 않은 참조 콜드 스토리지 키를 수집합니다.
+ * 이미 복원되지 않은 참조 콜드 스토리지 키를 수집함.
  */
 async function collectMissingColdStorageKeys(
   keys: Iterable<string>,

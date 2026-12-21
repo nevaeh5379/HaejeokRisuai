@@ -29,10 +29,10 @@ export {
 
 /**
  * Collects message IDs from the current chat for change tracking.
- * 변경 추적을 위해 현재 채팅의 메시지 ID를 수집합니다.
+ * 변경 추적을 위해 현재 채팅의 메시지 ID를 수집함.
  *
- * @param chat - Active chat, if any. 활성 채팅(있는 경우)입니다.
- * @returns Non-empty message IDs. 비어 있지 않은 메시지 ID 목록입니다.
+ * @param chat - Active chat, if any. 활성 채팅(있는 경우).
+ * @returns Non-empty message IDs. 비어 있지 않은 메시지 ID 목록.
  */
 function collectMessageIds(chat: ScriptedExecution["chat"]): string[] {
   const ids: string[] = [];
@@ -44,11 +44,11 @@ function collectMessageIds(chat: ScriptedExecution["chat"]): string[] {
 
 /**
  * Builds the immutable execution context for one scripted run.
- * 단일 스크립트 실행을 위한 불변 실행 컨텍스트를 생성합니다.
+ * 단일 스크립트 실행을 위한 불변 실행 컨텍스트를 생성함.
  *
- * @param code - Lua source code. Lua 소스 코드입니다.
- * @param arg - Script invocation arguments. 스크립트 실행 인자입니다.
- * @returns Execution context ready for the mutex run. 뮤텍스 실행 준비가 된 컨텍스트입니다.
+ * @param code - Lua source code. Lua 소스 코드.
+ * @param arg - Script invocation arguments. 스크립트 실행 인자.
+ * @returns Execution context ready for the mutex run. 뮤텍스 실행 준비가 된 컨텍스트.
  */
 async function createExecution(
   code: string,
@@ -90,7 +90,7 @@ async function createExecution(
 
 /**
  * Executes a Lua trigger script within a pooled, mutex-protected engine state.
- * 풀링되고 뮤텍스로 보호되는 엔진 상태 내에서 Lua 트리거 스크립트를 실행합니다.
+ * 풀링되고 뮤텍스로 보호되는 엔진 상태 내에서 Lua 트리거 스크립트를 실행함.
  */
 export async function runScripted(code: string, arg: RunScriptedArg) {
   const execution = await createExecution(code, arg);

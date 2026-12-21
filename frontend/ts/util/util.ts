@@ -481,23 +481,12 @@ export function trimUntilPunctuation(s: string) {
 }
 
 /**
- * Appends the given last path to the provided URL.
+ * Appends `lastPath` to the provided base URL.
+ * 기준 URL에 `lastPath`를 이어 붙임.
  *
- * @param {string} url - The base URL to which the last path will be appended.
- * @param {string} lastPath - The path to be appended to the URL.
- * @returns {string} The modified URL with the last path appended.
- *
- * @example
- * appendLastPath("https://github.com/kwaroran/Risuai","/commits/main")
- * return 'https://github.com/kwaroran/Risuai/commits/main'
- *
- * @example
- * appendLastPath("https://github.com/kwaroran/Risuai/","/commits/main")
- * return 'https://github.com/kwaroran/Risuai/commits/main
- *
- * @example
- * appendLastPath("http://127.0.0.1:7997","embeddings")
- * return 'http://127.0.0.1:7997/embeddings'
+ * @param url - Base URL. 기준 URL.
+ * @param lastPath - Path segment to append. 이어 붙일 경로.
+ * @returns Combined URL string. 결합된 URL 문자열.
  */
 export function appendLastPath(url: string, lastPath: string) {
   // Remove trailing slash from url if exists
@@ -511,20 +500,8 @@ export function appendLastPath(url: string, lastPath: string) {
 }
 
 /**
- * Converts the text content of a given Node object, including HTML elements, into a plain text sentence.
- *
- * @param {Node} node - The Node object from which the text content will be extracted.
- * @returns {string} The plain text sentence representing the content of the Node object.
- *
- * @example
- * const div = document.createElement('div');
- * div.innerHTML = 'Hello<br>World<del>Deleted</del>';
- * const sentence = getNodetextToSentence(div);
- * console.log(sentence); // Output: "Hello\nWorld~Deleted~"
- */
-/**
  * Returns the markdown wrapping pair for an element node name, if any.
- * 요소 노드 이름에 해당하는 마크다운 래핑 쌍을 반환합니다 ( 없으면 null ).
+ * 요소 노드 이름에 해당하는 마크다운 래핑 쌍을 반환함. 없으면 `null`.
  */
 function markdownWrapForNodeName(
   nodeName: string,
@@ -545,7 +522,7 @@ function markdownWrapForNodeName(
 
 /**
  * Converts one element child node into its plain-text sentence part.
- * 요소 자식 노드 하나를 일반 텍스트 문장 부분으로 변환합니다.
+ * 요소 자식 노드 하나를 일반 텍스트 문장 부분으로 변환함.
  */
 function elementChildToSentence(child: Node): string {
   const style = child instanceof HTMLElement ? child.style.cssText : "";
@@ -640,7 +617,7 @@ export async function replaceAsync(
 
 /**
  * Simplified JSON-schema shape produced by simplifySchema.
- * simplifySchema가 생성하는 단순화된 JSON 스키마 형태입니다.
+ * simplifySchema가 생성하는 단순화된 JSON 스키마 형태.
  */
 interface SimplifiedSchema {
   type?: string;
@@ -660,7 +637,7 @@ interface SimplifiedSchema {
 
 /**
  * Collapses a ["null", "x"] type union into a single raw type plus nullable.
- * ["null", "x"] 타입 유니언을 단일 원시 타입과 nullable로 접습니다.
+ * ["null", "x"] 타입 유니언을 단일 원시 타입과 nullable로 접음.
  */
 function resolvedSchemaType(type: JsonValue | undefined): {
   type: string | undefined;
@@ -681,7 +658,7 @@ function resolvedSchemaType(type: JsonValue | undefined): {
 
 /**
  * Reads an optional number field from a parsed schema object.
- * 파싱된 스키마 객체에서 선택적 숫자 필드를 읽습니다.
+ * 파싱된 스키마 객체에서 선택적 숫자 필드를 읽음.
  */
 function numberField(value: JsonValue | undefined): number | undefined {
   return typeof value === "number" ? value : undefined;
@@ -689,7 +666,7 @@ function numberField(value: JsonValue | undefined): number | undefined {
 
 /**
  * Reads a string-array field, returning undefined when an item is not a string.
- * 문자열 배열 필드를 읽되, 문자열이 아닌 항목이 있으면 undefined를 반환합니다.
+ * 문자열 배열 필드를 읽되, 문자열이 아닌 항목이 있으면 undefined를 반환함.
  */
 function stringListField(value: JsonValue | undefined): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -703,7 +680,7 @@ function stringListField(value: JsonValue | undefined): string[] | undefined {
 
 /**
  * Simplifies one nested schema node, returning undefined for invalid nodes.
- * 하나의 중첩된 스키마 노드를 단순화하며 잘못된 노드는 undefined를 반환합니다.
+ * 하나의 중첩된 스키마 노드를 단순화하며 잘못된 노드는 undefined를 반환함.
  */
 function simplifySchemaChild(
   value: JsonValue | undefined,
@@ -718,7 +695,7 @@ function simplifySchemaChild(
 
 /**
  * Copies simplified child schemas into the object result properties.
- * 객체 결과의 properties에 단순화된 자식 스키마를 복사합니다.
+ * 객체 결과의 properties에 단순화된 자식 스키마를 복사함.
  */
 function copySimplifiedProperties(
   result: SimplifiedSchema,
@@ -743,7 +720,7 @@ function copySimplifiedProperties(
 
 /**
  * Applies object-only fields (properties and required) to the result.
- * 객체 전용 필드(properties와 required)를 결과에 적용합니다.
+ * 객체 전용 필드(properties와 required)를 결과에 적용함.
  */
 function applyObjectFields(
   result: SimplifiedSchema,
@@ -759,7 +736,7 @@ function applyObjectFields(
 
 /**
  * Applies array-only fields (items) to the result.
- * 배열 전용 필드(items)를 결과에 적용합니다.
+ * 배열 전용 필드(items)를 결과에 적용함.
  */
 function applyArrayField(
   result: SimplifiedSchema,
@@ -773,7 +750,7 @@ function applyArrayField(
 
 /**
  * Applies string-only fields (enum and format) to the result.
- * 문자열 전용 필드(enum과 format)를 결과에 적용합니다.
+ * 문자열 전용 필드(enum과 format)를 결과에 적용함.
  */
 function applyStringFields(
   result: SimplifiedSchema,
@@ -791,7 +768,7 @@ function applyStringFields(
 
 /**
  * Applies type-independent fields (nullable, sizes, description).
- * 타입과 무관한 필드(nullable, 크기, 설명)를 적용합니다.
+ * 타입과 무관한 필드(nullable, 크기, 설명)를 적용함.
  */
 function applyCommonFields(
   result: SimplifiedSchema,
@@ -815,7 +792,7 @@ function applyCommonFields(
 
 /**
  * Applies anyOf subschemas to the result.
- * anyOf 하위 스키마를 결과에 적용합니다.
+ * anyOf 하위 스키마를 결과에 적용함.
  */
 function applyAnyOfField(result: SimplifiedSchema, schema: JsonObject): void {
   const anyOf = schema.anyOf;
@@ -831,7 +808,7 @@ function applyAnyOfField(result: SimplifiedSchema, schema: JsonObject): void {
 
 /**
  * Simplifies a parsed schema object by applying every field group.
- * 파싱된 스키마 객체에 모든 필드 그룹을 적용해 단순화합니다.
+ * 파싱된 스키마 객체에 모든 필드 그룹을 적용해 단순화함.
  */
 function simplifySchemaObjectBody(schema: JsonObject): SimplifiedSchema {
   const resolved = resolvedSchemaType(schema.type);

@@ -5,10 +5,10 @@ import { createBlankChar } from "./defaults";
 
 /**
  * Loads a lightweight legacy character view by ID directly from SQL storage.
- * ID로 SQL 저장소에서 경량 레거시 캐릭터 뷰를 직접 조회합니다.
+ * ID로 SQL 저장소에서 경량 레거시 캐릭터 뷰를 직접 조회함.
  *
- * @param id - Character ID to look up. 조회할 캐릭터 ID입니다.
- * @returns Populated character view, or a blank unknown character. 조회된 캐릭터 뷰 또는 알 수 없는 빈 캐릭터입니다.
+ * @param id - Character ID to look up. 조회할 캐릭터 ID.
+ * @returns Populated character view, or a blank unknown character. 조회된 캐릭터 뷰 또는 알 수 없는 빈 캐릭터.
  */
 export async function findCharacterbyId(id: string): Promise<character> {
   const sql = await getSqlStorage();
@@ -39,10 +39,10 @@ export async function findCharacterbyId(id: string): Promise<character> {
 
 /**
  * Finds the zero-based list index of a character by ID.
- * ID로 캐릭터의 0-기반 목록 인덱스를 찾습니다.
+ * ID로 캐릭터의 0-기반 목록 인덱스를 찾음.
  *
- * @param id - Character ID to locate. 찾을 캐릭터 ID입니다.
- * @returns Character index, or `-1` when missing. 캐릭터 인덱스이며 없으면 `-1`입니다.
+ * @param id - Character ID to locate. 찾을 캐릭터 ID.
+ * @returns Character index, or `-1` when missing. 캐릭터 인덱스, 없으면 `-1`.
  */
 export async function findCharacterIndexbyId(id: string): Promise<number> {
   const sql = await getSqlStorage();
@@ -54,9 +54,9 @@ export async function findCharacterIndexbyId(id: string): Promise<number> {
 
 /**
  * Builds a map of character IDs to their current list indices.
- * 캐릭터 ID를 현재 목록 인덱스로 매핑하는 객체를 생성합니다.
+ * 캐릭터 ID를 현재 목록 인덱스로 매핑하는 객체를 생성함.
  *
- * @returns Map of character ID to zero-based index. 캐릭터 ID와 0-기반 인덱스의 매핑입니다.
+ * @returns Map of character ID to zero-based index. 캐릭터 ID와 0-기반 인덱스의 매핑.
  */
 export async function getCharacterIndexObject(): Promise<{
   [key: string]: number;
@@ -74,10 +74,10 @@ export async function getCharacterIndexObject(): Promise<{
 
 /**
  * Reads a single lightweight character list item by its list index.
- * 목록 인덱스로 단일 경량 캐릭터 목록 항목을 조회합니다.
+ * 목록 인덱스로 단일 경량 캐릭터 목록 항목을 조회함.
  *
- * @param index - Zero-based character list index. 0-기반 캐릭터 목록 인덱스입니다.
- * @returns List item, or `null` when out of range. 목록 항목이며 범위를 벗어나면 `null`입니다.
+ * @param index - Zero-based character list index. 0-기반 캐릭터 목록 인덱스.
+ * @returns List item, or `null` when out of range. 목록 항목, 범위를 벗어나면 `null`.
  */
 export async function getCharacterListItemByIndex(
   index: number,

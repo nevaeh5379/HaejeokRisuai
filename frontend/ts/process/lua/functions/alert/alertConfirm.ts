@@ -9,15 +9,15 @@ const logger = getLogger(["haejeok", "lua", "alert"]);
  * Shows a yes/no confirmation dialog and resolves to `true` only when confirmed.
  * The API is only available for ids present in the context's safe id set.
  *
- * `alertConfirm` 스크립팅 API 정의입니다.
- * 예/아니오 확인 대화상자를 표시하며, 확인할 경우에만 `true`로 해결됩니다.
- * 이 API는 컨텍스트의 안전(id) ID 집합에 포함된 ID에 대해서만 사용할 수 있습니다.
+ * `alertConfirm` 스크립팅 API 정의.
+ * 예/아니오 확인 대화상자를 표시하며, 확인할 경우에만 `true`로 해결됨.
+ * 이 API는 컨텍스트의 안전 ID 집합에 포함된 ID에 대해서만 사용 가능함.
  */
 export const alertConfirmApi: ScriptingApiDefinition = {
   name: "alertConfirm",
   /**
    * Creates the `alertConfirm` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `alertConfirm` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `alertConfirm` 핸들러를 생성함.
    */
   create: (ctx) => {
     return (id: string, value: string) => {

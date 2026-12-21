@@ -10,7 +10,7 @@ export const FLUENT_FONT_STACK =
 
 /**
  * Returns the currently applied UI Theme from the document root classes.
- * 문서 루트 클래스에서 현재 적용된 UI 테마를 반환합니다.
+ * 문서 루트 클래스에서 현재 적용된 UI 테마를 반환함.
  */
 export function getUITheme(): UITheme {
   if (typeof document === "undefined") return "default";
@@ -22,7 +22,7 @@ export function getUITheme(): UITheme {
 
 /**
  * Checks whether the Windows 11 Fluent UI Theme is active.
- * Windows 11 Fluent UI 테마가 활성화되어 있는지 확인합니다.
+ * Windows 11 Fluent UI 테마가 활성화되어 있는지 확인함.
  */
 export function isWindowsFluentTheme(): boolean {
   return getUITheme() === "windows";
@@ -32,10 +32,10 @@ export function isWindowsFluentTheme(): boolean {
  * Maps a requested theme string to the supported UI theme, defaulting to
  * "default" for unknown values.
  * 요청된 테마 문자열을 지원되는 UI 테마로 매핑하며, 알 수 없는 값은
- * "default"로 처리합니다.
+ * "default"로 처리함.
  *
- * @param requestedTheme - Raw theme string. 원본 테마 문자열입니다.
- * @returns Resolved UI theme. 해결된 UI 테마입니다.
+ * @param requestedTheme - Raw theme string. 원본 테마 문자열.
+ * @returns Resolved UI theme. 해결된 UI 테마.
  */
 function resolveUITheme(requestedTheme: string | undefined): UITheme {
   if (requestedTheme === "windows") return "windows";
@@ -45,11 +45,11 @@ function resolveUITheme(requestedTheme: string | undefined): UITheme {
 
 /**
  * Toggles the theme and dark/light variant classes on the document element.
- * 문서 요소에서 테마 및 다크/라이트 변형 클래스를 토글합니다.
+ * 문서 요소에서 테마 및 다크/라이트 변형 클래스를 토글함.
  *
- * @param isWindows - Fluent Windows theme active. Fluent Windows 테마 활성 여부입니다.
- * @param isAndroid - Material Android theme active. Material Android 테마 활성 여부입니다.
- * @param isDark - Dark color scheme active. 다크 컬러 스킴 활성 여부입니다.
+ * @param isWindows - Fluent Windows theme active. Fluent Windows 테마 활성 여부.
+ * @param isAndroid - Material Android theme active. Material Android 테마 활성 여부.
+ * @param isDark - Dark color scheme active. 다크 컬러 스킴 활성 여부.
  */
 function toggleThemeClasses(isWindows: boolean, isAndroid: boolean, isDark: boolean): void {
   const rootClasses = document.documentElement.classList;
@@ -63,11 +63,11 @@ function toggleThemeClasses(isWindows: boolean, isAndroid: boolean, isDark: bool
 
 /**
  * Applies the default font family CSS variable for the active platform theme.
- * 활성 플랫폼 테마에 대해 기본 글꼴 패밀리 CSS 변수를 적용합니다.
+ * 활성 플랫폼 테마에 대해 기본 글꼴 패밀리 CSS 변수를 적용함.
  *
- * @param root - Document root element. 문서 루트 요소입니다.
- * @param isWindows - Fluent Windows theme active. Fluent Windows 테마 활성 여부입니다.
- * @param isAndroid - Material Android theme active. Material Android 테마 활성 여부입니다.
+ * @param root - Document root element. 문서 루트 요소.
+ * @param isWindows - Fluent Windows theme active. Fluent Windows 테마 활성 여부.
+ * @param isAndroid - Material Android theme active. Material Android 테마 활성 여부.
  */
 function applyDefaultFontFamily(
   root: HTMLElement,
@@ -88,11 +88,11 @@ function applyDefaultFontFamily(
 
 /**
  * Runs platform-specific side effects for the active theme.
- * 활성 테마에 대한 플랫폼별 부수 효과를 실행합니다.
+ * 활성 테마에 대한 플랫폼별 부수 효과를 실행함.
  *
- * @param isWindows - Fluent Windows theme active. Fluent Windows 테마 활성 여부입니다.
- * @param isAndroid - Material Android theme active. Material Android 테마 활성 여부입니다.
- * @param isDark - Dark color scheme active. 다크 컬러 스킴 활성 여부입니다.
+ * @param isWindows - Fluent Windows theme active. Fluent Windows 테마 활성 여부.
+ * @param isAndroid - Material Android theme active. Material Android 테마 활성 여부.
+ * @param isDark - Dark color scheme active. 다크 컬러 스킴 활성 여부.
  */
 function applyPlatformSideEffects(
   isWindows: boolean,
@@ -105,9 +105,9 @@ function applyPlatformSideEffects(
 
 /**
  * Applies the specified (or persisted) UI Theme across the application DOM.
- * 지정된(또는 저장된) UI 테마를 애플리케이션 DOM 전체에 적용합니다.
+ * 지정된(또는 저장된) UI 테마를 애플리케이션 DOM 전체에 적용함.
  *
- * @param theme - Optional explicit theme overriding the persisted setting. 저장된 설정을 덮어쓰는 선택적 명시 테마입니다.
+ * @param theme - Optional explicit theme overriding the persisted setting. 저장된 설정을 덮어쓰는 선택적 명시 테마.
  */
 export async function applyUITheme(theme?: string): Promise<void> {
   if (typeof document === "undefined") return;
@@ -135,9 +135,9 @@ export async function applyUITheme(theme?: string): Promise<void> {
 
 /**
  * Sets the active UI Theme and immediately applies it.
- * 활성 UI 테마를 설정하고 즉시 적용합니다.
+ * 활성 UI 테마를 설정하고 즉시 적용함.
  *
- * @param theme - Theme to persist and apply. 저장하고 적용할 테마입니다.
+ * @param theme - Theme to persist and apply. 저장하고 적용할 테마.
  */
 export async function setUITheme(theme: UITheme): Promise<void> {
   const sql = await getSqlStorage();

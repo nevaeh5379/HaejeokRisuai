@@ -11,9 +11,9 @@ import {
 
 /**
  * Reads the character image cache and visibility settings from SQL storage.
- * SQL 저장소에서 캐릭터 이미지 캐시 및 표시 설정을 조회합니다.
+ * SQL 저장소에서 캐릭터 이미지 캐시 및 표시 설정을 조회함.
  *
- * @returns Current image settings. 현재 이미지 설정입니다.
+ * @returns Current image settings. 현재 이미지 설정.
  */
 async function readCharacterImageSettings(): Promise<{
   hideAllImages: boolean;
@@ -50,9 +50,9 @@ class CharacterImageCache extends Map<string, string> {
 
   /**
    * Applies cache limit settings and trims excess entries.
-   * 캐시 제한 설정을 적용하고 초과 항목을 정리합니다.
+   * 캐시 제한 설정을 적용하고 초과 항목을 정리함.
    *
-   * @param settings - Image cache settings from SQL storage. SQL 저장소의 이미지 캐시 설정입니다.
+   * @param settings - Image cache settings from SQL storage. SQL 저장소의 이미지 캐시 설정.
    */
   configure(settings: ImageCacheSettings): void {
     this.maxEntries = getImageCacheLimit(
@@ -153,7 +153,7 @@ class CharacterImageCache extends Map<string, string> {
 
   /**
    * Counts unpinned full-resolution entries eligible for eviction.
-   * 추방 대상인 고정되지 않은 전 해상도 항목 수를 셉니다.
+   * 추방 대상인 고정되지 않은 전 해상도 항목 수를 셈.
    */
   private countEvictableFullResolution(): number {
     let count = 0;
@@ -167,7 +167,7 @@ class CharacterImageCache extends Map<string, string> {
 
   /**
    * Evicts full-resolution entries beyond the full-resolution budget.
-   * 전 해상도 예산을 초과하는 항목을 추방합니다.
+   * 전 해상도 예산을 초과하는 항목을 추방함.
    */
   private evictFullResolutionOverflow(maxFullResolution: number): void {
     // Evict items by iterating over keys directly to avoid O(n^2) time complexity
@@ -184,7 +184,7 @@ class CharacterImageCache extends Map<string, string> {
 
   /**
    * Evicts unpinned entries until the total fits the entry budget.
-   * 전체 항목 수가 예산을 맞을 때까지 고정되지 않은 항목을 추방합니다.
+   * 전체 항목 수가 예산에 맞을 때까지 고정되지 않은 항목을 추방함.
    */
   private evictToEntryLimit(maxEntries: number): void {
     for (const key of super.keys()) {
@@ -260,7 +260,7 @@ export async function preloadCharacterImage(loc: string): Promise<void> {
 
 /**
  * Formats a resolved image source for the requested display type.
- * Resolve된 이미지 소스를 요청된 표시 타입에 맞게 포맷합니다.
+ * Resolve된 이미지 소스를 요청된 표시 타입에 맞게 포맷함.
  */
 function formatResolvedImage(
   source: string,
@@ -278,7 +278,7 @@ function formatResolvedImage(
 
 /**
  * Returns the shared in-flight load promise for one image cache key.
- * 이미지 캐시 키별 공유 중 로딩 프로미스를 반환합니다.
+ * 이미지 캐시 키별 공유 중 로딩 프로미스를 반환함.
  */
 function resolveCharacterImageLoad(
   imageCacheKey: string,
@@ -387,7 +387,7 @@ export async function getAssetsBatch(
 }
 
 /** Context shared by the batch image loading helpers.
- * 배치 이미지 로딩 헬퍼들이 공유하는 컨텍스트입니다. */
+ * 배치 이미지 로딩 헬퍼들이 공유하는 컨텍스트. */
 interface CharImageBatchContext {
   locs: string[];
   options: CharImageOptions;
@@ -395,7 +395,7 @@ interface CharImageBatchContext {
 }
 
 /** Records a missing asset as the placeholder image in cache and result.
- * 없는 에셋을 캐시와 결과에 플레이스홀더 이미지로 기록합니다. */
+ * 없는 에셋을 캐시와 결과에 플레이스홀더 이미지로 기록함. */
 function markMissingAsset(
   context: CharImageBatchContext,
   loc: string,
@@ -406,7 +406,7 @@ function markMissingAsset(
 }
 
 /** Splits locs into cached results and the list still needing a fetch.
- * locs를 캐시된 결과와 아직 조회가 필요한 목록으로 나눕니다. */
+ * locs를 캐시된 결과와 아직 조회가 필요한 목록으로 나눔. */
 function collectUncachedLocs(context: CharImageBatchContext): string[] {
   const uncached: string[] = [];
   for (const loc of context.locs) {
@@ -420,13 +420,13 @@ function collectUncachedLocs(context: CharImageBatchContext): string[] {
 }
 
 /** True when the loc is already a directly usable URL.
- * loc가 이미 직접 사용 가능한 URL이면 참입니다. */
+ * loc가 이미 직접 사용 가능한 URL이면 참. */
 function isDirectImageLoc(loc: string): boolean {
   return /^(https?:|data:|blob:|\/)/i.test(loc);
 }
 
 /** Caches URL-like locs as-is and records them as resolved sources.
- * URL 형태의 loc를 그대로 캐시하고 해석된 소스로 기록합니다. */
+ * URL 형태의 loc를 그대로 캐시하고 해석된 소스로 기록함. */
 function cacheDirectLocs(
   locs: string[],
   context: CharImageBatchContext,
@@ -439,7 +439,7 @@ function cacheDirectLocs(
 }
 
 /** Computes the default width for a bulk thumbnail request.
- * 대량 썸네일 요청의 기본 너비를 계산합니다. */
+ * 대량 썸네일 요청의 기본 너비를 계산함. */
 function bulkRequestWidth(options: CharImageOptions): number | undefined {
   if (options.width !== undefined) return options.width;
   if (options.size === "display") return 512;
@@ -448,7 +448,7 @@ function bulkRequestWidth(options: CharImageOptions): number | undefined {
 }
 
 /** Computes the default height for a bulk thumbnail request.
- * 대량 썸네일 요청의 기본 높이를 계산합니다. */
+ * 대량 썸네일 요청의 기본 높이를 계산함. */
 function bulkRequestHeight(options: CharImageOptions): number | undefined {
   if (options.height !== undefined) return options.height;
   if (options.size === "display") return 768;
@@ -457,7 +457,7 @@ function bulkRequestHeight(options: CharImageOptions): number | undefined {
 }
 
 /** Chooses the MIME type for a bulk-loaded image buffer.
- * 대량 로딩된 이미지 버퍼의 MIME 타입을 선택합니다. */
+ * 대량 로딩된 이미지 버퍼의 MIME 타입을 선택함. */
 function bulkImageMime(options: CharImageOptions, loc: string): string {
   if (options.size === "display" || options.size === "thumb") {
     return "image/webp";
@@ -467,7 +467,7 @@ function bulkImageMime(options: CharImageOptions, loc: string): string {
 }
 
 /** Loads one NodeStorage bulk batch, recording misses on failure.
- * NodeStorage 대량청크 하나를 로딩하며 실패 시 누락을 기록합니다. */
+ * NodeStorage 대량 청크 하나를 로딩하며 실패 시 누락을 기록함. */
 async function loadNodeStorageImageBatch(
   nodeStorage: NodeStorage,
   batch: string[],
@@ -501,7 +501,7 @@ async function loadNodeStorageImageBatch(
 }
 
 /** Loads uncached locs through the NodeStorage bulk endpoint.
- * 캐시되지 않은 loc를 NodeStorage 대량 엔드포인트로 로딩합니다. */
+ * 캐시되지 않은 loc를 NodeStorage 대량 엔드포인트로 로딩함. */
 async function loadViaNodeStorageBulk(
   nodeStorage: NodeStorage,
   uncachedLocs: string[],
@@ -525,7 +525,7 @@ async function loadViaNodeStorageBulk(
 }
 
 /** Builds the getFileSrc options for one fallback batch image.
- * 폴백 배치 이미지 하나의 getFileSrc 옵션을 생성합니다. */
+ * 폴백 배치 이미지 하나의 getFileSrc 옵션을 생성함. */
 function fallbackImageSrcOptions(options: CharImageOptions) {
   return {
     thumbnail: options.thumbnail === true || options.size === "thumb",
@@ -537,7 +537,7 @@ function fallbackImageSrcOptions(options: CharImageOptions) {
 }
 
 /** Chooses the fallback worker count for the given load scenario.
- * 주어진 로딩 시나리오에 대한 폴백 워커 수를 선택합니다. */
+ * 주어진 로딩 시나리오에 대한 폴백 워커 수를 선택함. */
 function computeFallbackWorkerCount(
   remoteNative: boolean,
   usesNativeTransform: boolean,
@@ -549,7 +549,7 @@ function computeFallbackWorkerCount(
 }
 
 /** Worker-pool fallback that loads each image through getFileSrc.
- * getFileSrc로 각 이미지를 로딩하는 워커 풀 폴백입니다. */
+ * getFileSrc로 각 이미지를 로딩하는 워커 풀 폴백. */
 async function loadViaGetFileSrc(
   uncachedLocs: string[],
   context: CharImageBatchContext,
@@ -589,7 +589,7 @@ async function loadViaGetFileSrc(
 }
 
 /** Runs the NodeStorage bulk path, returning true when it handled the locs.
- * NodeStorage 대량 경로를 실행하며, 처리하면 참을 반환합니다. */
+ * NodeStorage 대량 경로를 실행하고 처리하면 참을 반환함. */
 async function tryNodeStorageBulkPath(
   uncachedLocs: string[],
   context: CharImageBatchContext,

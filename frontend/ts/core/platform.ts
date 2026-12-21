@@ -31,10 +31,10 @@ const browserNavigator: BrowserNavigator =
   typeof navigator !== "undefined" ? navigator : emptyBrowserNavigator;
 
 /**
- * Reads the nested `chrome.webview` flag from the global window object without
- * type assertions, returning whether the Windows WebView host marker exists.
- * 타입 단언 없이 전역 window 객체에서 중첩된 `chrome.webview` 플래그를 읽고
- * Windows WebView 호스트 마커의 존재 여부를 반환합니다.
+ * Reads the nested `chrome.webview` flag from the global window object and
+ * returns whether the Windows WebView host marker exists.
+ * 전역 window 객체에서 중첩된 `chrome.webview` 플래그를 읽어 Windows
+ * WebView 호스트 마커의 존재 여부를 반환함.
  */
 function isWindowsWebViewHost(): boolean {
   if (typeof window === "undefined") return false;
@@ -84,9 +84,9 @@ export const isFirefox: boolean =
 
 /**
  * Reads the Tauri `invoke` function from the private `__TAURI_INTERNALS__`
- * bridge attached to the window object, without type assertions.
- * 타입 단언 없이 window 객체에 부착된 비공개 `__TAURI_INTERNALS__` 브리지에서
- * Tauri `invoke` 함수를 읽습니다.
+ * bridge attached to the window object.
+ * window 객체에 부착된 `__TAURI_INTERNALS__` 브리지에서 Tauri `invoke`
+ * 함수를 읽음.
  */
 function getTauriInvoke(): unknown {
   if (typeof window === "undefined") return undefined;
@@ -159,7 +159,7 @@ export function isIOS(): boolean {
  * Detects the OS name from user agent and platform strings using ordered
  * pattern matching, returning null when no known OS matches.
  * 사용자 에이전트와 플랫폼 문자열에서 순차적 패턴 매칭으로 OS 이름을 감지하고,
- * 알려진 OS와 일치하지 않으면 null을 반환합니다.
+ * 알려진 OS와 일치하지 않으면 null을 반환함.
  */
 function matchUserAgentOSName(ua: string, platform: string): string | null {
   if (/Windows/i.test(ua)) return "Windows";
@@ -185,7 +185,7 @@ function getBrowserOSName(): string {
  * Reads the Windows NT version from the user agent string, formatting it with
  * the `NT ` prefix when present.
  * 사용자 에이전트 문자열에서 Windows NT 버전을 읽고, 존재하면 `NT ` 접두사를
- * 붙여 형식화합니다.
+ * 붙여 형식화함.
  */
 function getWindowsOSVersion(ua: string): string | null {
   const windowsVersion = normalizeOSVersion(

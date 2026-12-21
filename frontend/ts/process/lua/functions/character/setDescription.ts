@@ -10,15 +10,15 @@ const logger = getLogger(["haejeok", "lua", "character"]);
  * Sets the character's description when the id is a safe id, throwing on
  * invalid data types or group characters.
  *
- * `setDescription` 스크립팅 API 정의입니다.
+ * `setDescription` 스크립팅 API 정의.
  * id가 안전한 id인 경우 캐릭터의 설명을 설정하며, 잘못된 데이터 타입이거나
- * 그룹 캐릭터인 경우 예외를 발생시킵니다.
+ * 그룹 캐릭터인 경우 예외를 발생시킴.
  */
 export const setDescriptionApi: ScriptingApiDefinition = {
   name: "setDescription",
   /**
    * Creates the `setDescription` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `setDescription` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `setDescription` 핸들러를 생성함.
    */
   create: (ctx) => {
     return (id: string, desc: string) => {

@@ -60,10 +60,10 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
 
 /**
  * Loads the currently selected character directly from SQL storage.
- * SQL 저장소에서 현재 선택된 캐릭터를 직접 로드합니다.
+ * SQL 저장소에서 현재 선택된 캐릭터를 직접 로드함.
  *
- * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스입니다.
- * @returns Resolved active character, or `undefined` when unavailable. 활성 캐릭터 또는 없으면 `undefined`입니다.
+ * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스.
+ * @returns Resolved active character, or `undefined` when unavailable. 활성 캐릭터, 없으면 `undefined`.
  */
 export async function loadActiveScriptingCharacter(
   storage?: ISqlStorage,
@@ -80,11 +80,11 @@ export async function loadActiveScriptingCharacter(
 
 /**
  * Loads all persisted chat metadata fields directly from SQL storage.
- * SQL 저장소에서 저장된 채팅 메타데이터 필드를 모두 직접 로드합니다.
+ * SQL 저장소에서 저장된 채팅 메타데이터 필드를 모두 직접 로드함.
  *
- * @param chatId - Chat ID to read. 조회할 채팅 ID입니다.
- * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스입니다.
- * @returns Persisted chat fields. 저장된 채팅 필드입니다.
+ * @param chatId - Chat ID to read. 조회할 채팅 ID.
+ * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스.
+ * @returns Persisted chat fields. 저장된 채팅 필드.
  */
 export async function loadChatFields(
   chatId: string,
@@ -96,10 +96,10 @@ export async function loadChatFields(
 
 /**
  * Builds a Chat view combining the selected chat metadata with its persisted messages.
- * 선택된 채팅 메타데이터와 저장된 메시지 목록을 결합한 Chat 뷰를 생성합니다.
+ * 선택된 채팅 메타데이터와 저장된 메시지 목록을 결합한 Chat 뷰를 생성함.
  *
- * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스입니다.
- * @returns Chat view, or `undefined` when no chat is selected or readable. 채팅 뷰 또는 선택/조회 불가 시 `undefined`입니다.
+ * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스.
+ * @returns Chat view, or `undefined` when no chat is selected or readable. 채팅 뷰, 선택/조회 불가 시 `undefined`.
  */
 export async function getActiveChatView(
   storage?: ISqlStorage,
@@ -123,7 +123,7 @@ export async function getActiveChatView(
 
 /**
  * Creates a ScriptingApiContext bound to an engine state and execution mode.
- * 엔진 상태와 실행 모드에 바인딩된 ScriptingApiContext를 생성합니다.
+ * 엔진 상태와 실행 모드에 바인딩된 ScriptingApiContext를 생성함.
  */
 export function createScriptingApiContext(
   state: ScriptingEngineState,

@@ -24,10 +24,10 @@ type ActiveLoreBook = Awaited<
 
 /**
  * Reads the active preset max context, falling back to the first preset.
- * 활성 프리셋의 최대 컨텍스트를 읽고 없으면 첫 번째 프리셋을 사용합니다.
+ * 활성 프리셋의 최대 컨텍스트를 읽고 없으면 첫 번째 프리셋을 사용함.
  *
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @returns Configured max context, or undefined when no presets exist. 설정된 최대 컨텍스트 또는 프리셋이 없으면 undefined입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @returns Configured max context, or undefined when no presets exist. 설정된 최대 컨텍스트, 프리셋이 없으면 undefined.
  */
 async function loadMaxContextSetting(
   sql: ISqlStorage,
@@ -43,12 +43,12 @@ async function loadMaxContextSetting(
 
 /**
  * Builds parsed, role-normalized lorebook candidates.
- * 파싱되고 역할이 정규화된 로어북 후보를 생성합니다.
+ * 파싱되고 역할이 정규화된 로어북 후보를 생성함.
  *
- * @param books - Active lorebook entries. 활성 로어북 항목입니다.
- * @param character - Character used for chat parsing. 채팅 파싱에 사용할 캐릭터입니다.
- * @param ctx - Scripting API context. 스크립팅 API 컨텍스트입니다.
- * @returns Non-empty lore candidates. 비어 있지 않은 로어 후보입니다.
+ * @param books - Active lorebook entries. 활성 로어북 항목.
+ * @param character - Character used for chat parsing. 채팅 파싱에 사용할 캐릭터.
+ * @param ctx - Scripting API context. 스크립팅 API 컨텍스트.
+ * @returns Non-empty lore candidates. 비어 있지 않은 로어 후보.
  */
 function buildLoreCandidates(
   books: ActiveLoreBook[],
@@ -72,11 +72,11 @@ function buildLoreCandidates(
 
 /**
  * Selects lorebook candidates within the available token budget.
- * 사용 가능한 토큰 예산 내에서 로어북 후보를 선택합니다.
+ * 사용 가능한 토큰 예산 내에서 로어북 후보를 선택함.
  *
- * @param candidates - Candidate lore entries. 후보 로어 항목입니다.
- * @param maxContext - Maximum allowed tokens. 허용되는 최대 토큰 수입니다.
- * @returns Selected lore entries for the Lua response. Lua 응답을 위한 선택된 로어 항목입니다.
+ * @param candidates - Candidate lore entries. 후보 로어 항목.
+ * @param maxContext - Maximum allowed tokens. 허용되는 최대 토큰 수.
+ * @returns Selected lore entries for the Lua response. Lua 응답용으로 선택된 로어 항목.
  */
 async function selectLoreBooks(
   candidates: LoreCandidate[],
@@ -109,18 +109,18 @@ async function selectLoreBooks(
  * selected character is not a character, and an empty JSON array when the
  * remaining context is negative.
  *
- * `loadLoreBooksMain` 스크립팅 API 정의입니다.
+ * `loadLoreBooksMain` 스크립팅 API 정의.
  * 현재 채팅 타겟에 대한 활성 로어북 프롬프트를 로드하고 매크로를
  * 해석한 뒤, 예약된 토큰 예산(`maxContext - reserve`)을 초과할 때까지
- * `{ data, role }` 항목의 JSON 문자열로 반환합니다. id가 low-level id가
+ * `{ data, role }` 항목의 JSON 문자열로 반환함. id가 low-level id가
  * 아니거나 선택된 캐릭터가 캐릭터가 아닌 경우 `undefined`를 반환하고,
- * 남은 컨텍스트가 음수인 경우 빈 JSON 배열을 반환합니다.
+ * 남은 컨텍스트가 음수인 경우 빈 JSON 배열을 반환함.
  */
 export const loadLoreBooksMainApi: ScriptingApiDefinition = {
   name: "loadLoreBooksMain",
   /**
    * Creates the `loadLoreBooksMain` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `loadLoreBooksMain` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `loadLoreBooksMain` 핸들러를 생성함.
    */
   create: (ctx) => {
     return async (id: string, reserve: number) => {

@@ -18,7 +18,7 @@ import {
   toV3Assets,
 } from "./importParse";
 
-/** Raw import source of a card. 카드의 원본 가져오기 출처입니다. */
+/** Raw import source of a card. 카드의 원본 가져오기 출처. */
 export type CardInput =
   | { kind: "json"; json: JsonValue }
   | { kind: "v2"; card: CharacterCardV2Risu }
@@ -26,10 +26,10 @@ export type CardInput =
 
 /**
  * Normalizes any supported card input into the shared import shape.
- * 지원하는 모든 카드 입력을 공유 가져오기 형태로 정규화합니다.
+ * 지원하는 모든 카드 입력을 공유 가져오기 형태로 정규화한다.
  *
- * @param input - Raw card input. 원본 카드 입력입니다.
- * @returns Normalized card, null for off-spec JSON. 정규화된 카드이며 오프 스펙 JSON이면 null입니다.
+ * @param input - Raw card input. 원본 카드 입력.
+ * @returns Normalized card, null for off-spec JSON. 정규화된 카드, 오프 스펙 JSON이면 null.
  */
 export function normalizeCardInput(input: CardInput): NormalizedCard | null {
   if (input.kind === "json") return normalizeJsonCard(input.json);
@@ -39,10 +39,10 @@ export function normalizeCardInput(input: CardInput): NormalizedCard | null {
 
 /**
  * Normalizes raw JSON text into a spec card.
- * 원본 JSON 텍스트를 스펙 카드로 정규화합니다.
+ * 원본 JSON 텍스트를 스펙 카드로 정규화한다.
  *
- * @param json - Parsed JSON value. 파싱된 JSON 값입니다.
- * @returns Normalized card, null for off-spec JSON. 정규화된 카드이며 오프 스펙 JSON이면 null입니다.
+ * @param json - Parsed JSON value. 파싱된 JSON 값.
+ * @returns Normalized card, null for off-spec JSON. 정규화된 카드, 오프 스펙 JSON이면 null.
  */
 function normalizeJsonCard(json: JsonValue): NormalizedCard | null {
   const obj = toJsonObject(json);
@@ -59,10 +59,10 @@ function normalizeJsonCard(json: JsonValue): NormalizedCard | null {
 
 /**
  * Removes the risuai and depth_prompt keys from a cloned extensions object.
- * 클론된 확장 객체에서 risuai와 depth_prompt 키를 제거합니다.
+ * 클론된 확장 객체에서 risuai와 depth_prompt 키를 제거한다.
  *
- * @param extensions - Cloned extensions object. 클론된 확장 객체입니다.
- * @returns Cleaned extensions, undefined when absent. 정리된 확장 객체이며 없으면 undefined입니다.
+ * @param extensions - Cloned extensions object. 클론된 확장 객체.
+ * @returns Cleaned extensions, undefined when absent. 정리된 확장 객체, 없으면 undefined.
  */
 function cleanExtensions(
   extensions: JsonObject | undefined,
@@ -75,10 +75,10 @@ function cleanExtensions(
 
 /**
  * Extracts the normalized data object from raw JSON card data.
- * 원본 JSON 카드 데이터에서 정규화된 데이터 객체를 추출합니다.
+ * 원본 JSON 카드 데이터에서 정규화된 데이터 객체를 추출한다.
  *
- * @param value - Raw card data value. 원본 카드 데이터 값입니다.
- * @returns Normalized card data. 정규화된 카드 데이터입니다.
+ * @param value - Raw card data value. 원본 카드 데이터 값.
+ * @returns Normalized card data. 정규화된 카드 데이터.
  */
 function extractJsonCardData(value: JsonValue | undefined): NormalizedCardData {
   const data = toJsonObject(value);
@@ -111,10 +111,10 @@ function extractJsonCardData(value: JsonValue | undefined): NormalizedCardData {
 
 /**
  * Re-parses a typed card extensions object into a JSON object.
- * 타입된 카드 확장 객체를 JSON 객체로 다시 파싱합니다.
+ * 타입된 카드 확장 객체를 JSON 객체로 다시 파싱한다.
  *
- * @param extensions - Typed extensions object. 타입된 확장 객체입니다.
- * @returns JSON object view, undefined when absent. JSON 객체 뷰이며 없으면 undefined입니다.
+ * @param extensions - Typed extensions object. 타입된 확장 객체.
+ * @returns JSON object view, undefined when absent. JSON 객체 뷰, 없으면 undefined.
  */
 function typedExtensionsToObject(
   extensions: object | undefined,
@@ -125,10 +125,10 @@ function typedExtensionsToObject(
 
 /**
  * Converts one typed v3 asset entry.
- * 타입된 v3 에셋 엔트리 하나를 변환합니다.
+ * 타입된 v3 에셋 엔트리 하나를 변환한다.
  *
- * @param asset - Typed asset entry. 타입된 에셋 엔트리입니다.
- * @returns Normalized asset. 정규화된 에셋입니다.
+ * @param asset - Typed asset entry. 타입된 에셋 엔트리.
+ * @returns Normalized asset. 정규화된 에셋.
  */
 function toTypedV3Asset(asset: {
   type: string;
@@ -141,10 +141,10 @@ function toTypedV3Asset(asset: {
 
 /**
  * Normalizes a typed v2 card into the shared import shape.
- * 타입된 v2 카드를 공유 가져오기 형태로 정규화합니다.
+ * 타입된 v2 카드를 공유 가져오기 형태로 정규화한다.
  *
- * @param card - Typed v2 card. 타입된 v2 카드입니다.
- * @returns Normalized card. 정규화된 카드입니다.
+ * @param card - Typed v2 card. 타입된 v2 카드.
+ * @returns Normalized card. 정규화된 카드.
  */
 function normalizeTypedV2Card(card: CharacterCardV2Risu): NormalizedCard {
   const extensions = typedExtensionsToObject(card.data.extensions);
@@ -174,10 +174,10 @@ function normalizeTypedV2Card(card: CharacterCardV2Risu): NormalizedCard {
 
 /**
  * Normalizes a typed v3 card into the shared import shape.
- * 타입된 v3 카드를 공유 가져오기 형태로 정규화합니다.
+ * 타입된 v3 카드를 공유 가져오기 형태로 정규화한다.
  *
- * @param card - Typed v3 card. 타입된 v3 카드입니다.
- * @returns Normalized card. 정규화된 카드입니다.
+ * @param card - Typed v3 card. 타입된 v3 카드.
+ * @returns Normalized card. 정규화된 카드.
  */
 function normalizeTypedV3Card(card: CharacterCardV3): NormalizedCard {
   const extensions = typedExtensionsToObject(card.data.extensions);

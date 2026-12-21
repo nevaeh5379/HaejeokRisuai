@@ -82,7 +82,7 @@ function buildAuthorizationUrl(state: string, encodedRedirectUri: string) {
 
 /**
  * Builds the Google authorization URL for the requested drive operation.
- * 요청된 드라이브 작업에 대한 Google 인증 URL을 생성합니다.
+ * 요청된 드라이브 작업에 대한 Google 인증 URL을 생성함.
  */
 function buildDriveAuthorizationUrl(type: DriveAuthType): string {
   const redirectUri =
@@ -92,7 +92,7 @@ function buildDriveAuthorizationUrl(type: DriveAuthType): string {
 
 /**
  * Builds the offline refresh-token authorization URL for the Tauri client.
- * Tauri 클라이언트를 위한 오프라인 리프레시 토큰 인증 URL을 생성합니다.
+ * Tauri 클라이언트를 위한 오프라인 리프레시 토큰 인증 URL을 생성함.
  */
 function buildReftokenAuthorizationUrl(): string {
   const redirectUri = "https://sv.risuai.xyz/drive";
@@ -179,7 +179,7 @@ async function handleDriveRedirectCode(
 
 /**
  * Parses an unknown JSON value into a loose JSON object, or `null`.
- * 알 수 없는 JSON 값을 느슨한 JSON 객체로 파싱하며, 실패 시 `null`을 반환합니다.
+ * 알 수 없는 JSON 값을 느슨한 JSON 객체로 파싱하고 실패 시 `null`을 반환함.
  */
 function parseJsonObjectLike(value: unknown) {
   const parsed = z.looseObject({}).safeParse(value);
@@ -245,7 +245,7 @@ async function uploadDriveAssets(
 
 /**
  * Uploads a Drive asset file only when its formatted name is not present yet.
- * 형식화된 이름이 아직 드라이브에 없는 에셋 파일만 업로드합니다.
+ * 형식화된 이름이 아직 드라이브에 없는 에셋 파일만 업로드함.
  */
 async function uploadDriveAssetIfMissing(
   ACCESS_TOKEN: string,
@@ -427,7 +427,7 @@ async function loadDrive(
 
 /**
  * Confirms whether a restore may continue despite cold storage failures.
- * 콜드 스토리지 실패가 있어도 복원을 계속할 수 있는지 확인합니다.
+ * 콜드 스토리지 실패가 있어도 복원을 계속할 수 있는지 확인함.
  */
 async function confirmColdStorageRestoreFailures(
   db: DriveDatabaseSnapshot,
@@ -446,7 +446,7 @@ async function confirmColdStorageRestoreFailures(
 
 /**
  * Creates a memoized checker for whether an image asset already exists locally.
- * 이미지 에셋이 로컬에 이미 존재하는지 메모이제이션된 확인기를 생성합니다.
+ * 이미지 에셋이 로컬에 이미 존재하는지 메모이제이션된 확인기를 생성함.
  */
 function createImageExistenceChecker(useAccountSync: boolean) {
   let foragekeys: string[] = [];
@@ -469,7 +469,7 @@ function createImageExistenceChecker(useAccountSync: boolean) {
 
 /**
  * Collects database backup candidates from the Drive file list for one mode.
- * 한 모드에 대해 드라이브 파일 목록에서 데이터베이스 백업 후보를 수집합니다.
+ * 한 모드에 대해 드라이브 파일 목록에서 데이터베이스 백업 후보를 수집함.
  */
 function collectDatabaseCandidates(
   files: DriveFile[],
@@ -575,7 +575,7 @@ async function restoreDriveColdStorage(
 
 /**
  * Downloads and restores one cold storage item from its Drive file.
- * 드라이브 파일에서 콜드 스토리지 항목 하나를 다운로드하여 복원합니다.
+ * 드라이브 파일에서 콜드 스토리지 항목 하나를 다운로드해 복원함.
  */
 async function restoreDriveColdStorageItem(
   ACCESS_TOKEN: string,
@@ -633,7 +633,7 @@ async function restoreSingleDriveImage(
 
 /**
  * Shows the per-image progress alert for a Drive restore.
- * 드라이브 복원 시 이미지별 진행 알림을 표시합니다.
+ * 드라이브 복원 시 이미지별 진행 알림을 표시함.
  */
 function showDriveImageProgress(
   context: DriveImageRestoreContext,
@@ -648,7 +648,7 @@ function showDriveImageProgress(
 
 /**
  * Reports a missing Drive image and pauses before the next retry.
- * 드라이브에 없는 이미지를 보고하고 다음 재시도 전에 일시 정지합니다.
+ * 드라이브에 없는 이미지를 보고하고 다음 재시도 전에 일시 정지함.
  */
 async function reportDriveImageMissing(
   context: DriveImageRestoreContext,
@@ -664,7 +664,7 @@ async function reportDriveImageMissing(
 
 /**
  * Writes one Drive image into local asset storage; true when a file matched.
- * 드라이브 이미지를 로컬 에셋 저장소에 기록하며, 일치하는 파일이 있으면 true입니다.
+ * 드라이브 이미지를 로컬 에셋 저장소에 기록하고 일치하는 파일이 있으면 true를 반환함.
  */
 async function downloadDriveImageToFile(
   context: DriveImageRestoreContext,
@@ -756,7 +756,7 @@ async function getFilesInFolder(
 
 /**
  * Parses a Drive file listing payload into concrete DriveFile entries.
- * 드라이브 파일 목록 응답을 구체적인 DriveFile 항목으로 파싱합니다.
+ * 드라이브 파일 목록 응답을 구체적인 DriveFile 항목으로 파싱함.
  */
 function parseDriveFileList(value: unknown): DriveFile[] {
   if (!Array.isArray(value)) return [];
@@ -812,7 +812,7 @@ async function createFileInFolder(
 
 /**
  * Extracts the Drive API error message from an unknown response payload.
- * 알 수 없는 응답 페이로드에서 Drive API 오류 메시지를 추출합니다.
+ * 알 수 없는 응답 페이로드에서 Drive API 오류 메시지를 추출함.
  */
 function readDriveApiErrorMessage(result: unknown): string {
   const parsed = parseJsonObjectLike(result);

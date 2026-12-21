@@ -16,9 +16,9 @@ import { SourceCbsFunction } from "./source";
 
 /**
  * Creates all media doc-only CBS entries.
- * 미디어 문서 전용 CBS 항목을 모두 생성합니다.
+ * 미디어 문서 전용 CBS 항목 목록을 생성함.
  *
- * @returns List of media doc-only CBS entries. 미디어 문서 전용 CBS 항목 목록입니다.
+ * @returns List of media doc-only CBS entries. 미디어 문서 전용 CBS 항목 목록.
  */
 export function createMediaCbsEntries(): CbsEntry[] {
   return [

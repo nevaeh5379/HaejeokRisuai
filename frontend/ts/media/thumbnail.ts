@@ -2,10 +2,10 @@ import { Buffer } from "buffer";
 
 /**
  * Creates a top-anchored cover-crop drawer for the given maximum size.
- * 주어진 최대 치수에 대해 상단 정렬 커버 크롭 드로어를 생성합니다.
+ * 주어진 최대 치수에 대해 상단 정렬 커버 크롭 드로어를 생성함.
  *
- * @param maxSize - Maximum thumbnail dimension. 최대 썸네일 치수입니다.
- * @returns Drawer function. 드로어 함수입니다.
+ * @param maxSize - Maximum thumbnail dimension. 최대 썸네일 치수.
+ * @returns Drawer function. 드로어 함수.
  */
 function createTopCoverDrawer(maxSize: number) {
   // Cover-crop anchored to the top: scale so the shorter side fills maxSize,
@@ -27,12 +27,12 @@ function createTopCoverDrawer(maxSize: number) {
 
 /**
  * Encodes a bitmap through an OffscreenCanvas into WebP bytes.
- * OffscreenCanvas를 통해 비트맵을 WebP 바이트로 인코딩합니다.
+ * OffscreenCanvas를 통해 비트맵을 WebP 바이트로 인코딩함.
  *
- * @param bitmap - Decoded image bitmap. 디코딩된 이미지 비트맵입니다.
- * @param maxSize - Maximum thumbnail dimension. 최대 썸네일 치수입니다.
- * @param fallback - Original bytes returned when drawing fails. 그리기 실패 시 반환되는 원본 바이트입니다.
- * @returns Encoded WebP bytes, or the fallback. 인코딩된 WebP 바이트 또는 대체값입니다.
+ * @param bitmap - Decoded image bitmap. 디코딩된 이미지 비트맵.
+ * @param maxSize - Maximum thumbnail dimension. 최대 썸네일 치수.
+ * @param fallback - Original bytes returned when drawing fails. 그리기 실패 시 반환되는 원본 바이트.
+ * @returns Encoded WebP bytes, or the fallback. 인코딩된 WebP 바이트 또는 대체값.
  */
 async function offscreenBitmapToBytes(
   bitmap: ImageBitmap,
@@ -57,12 +57,12 @@ async function offscreenBitmapToBytes(
 
 /**
  * Encodes a bitmap through a DOM canvas element into WebP bytes.
- * DOM 캔버스 요소를 통해 비트맵을 WebP 바이트로 인코딩합니다.
+ * DOM 캔버스 요소를 통해 비트맵을 WebP 바이트로 인코딩함.
  *
- * @param bitmap - Decoded image bitmap. 디코딩된 이미지 비트맵입니다.
- * @param maxSize - Maximum thumbnail dimension. 최대 썸네일 치수입니다.
- * @param fallback - Original bytes returned when drawing fails. 그리기 실패 시 반환되는 원본 바이트입니다.
- * @returns Encoded WebP bytes, or the fallback. 인코딩된 WebP 바이트 또는 대체값입니다.
+ * @param bitmap - Decoded image bitmap. 디코딩된 이미지 비트맵.
+ * @param maxSize - Maximum thumbnail dimension. 최대 썸네일 치수.
+ * @param fallback - Original bytes returned when drawing fails. 그리기 실패 시 반환되는 원본 바이트.
+ * @returns Encoded WebP bytes, or the fallback. 인코딩된 WebP 바이트 또는 대체값.
  */
 function domBitmapToBytes(
   bitmap: ImageBitmap,
@@ -86,13 +86,13 @@ function domBitmapToBytes(
 }
 
 /**
- * Decodes the blob with an <img> element and rasterizes it on a DOM canvas.
- * blob을 <img> 요소로 디코딩하여 DOM 캔버스에서 래스터화합니다.
+ * Decodes the blob with an `<img>` element and rasterizes it on a DOM canvas.
+ * blob을 `<img>` 요소로 디코딩하여 DOM 캔버스에서 래스터화함.
  *
- * @param blob - Source image blob. 소스 이미지 blob입니다.
- * @param fallback - Original bytes returned when decoding fails. 디코딩 실패 시 반환되는 원본 바이트입니다.
- * @param maxSize - Maximum thumbnail dimension. 최대 썸네일 치수입니다.
- * @returns WebP bytes, or the fallback. WebP 바이트 또는 대체값입니다.
+ * @param blob - Source image blob. 소스 이미지 blob.
+ * @param fallback - Original bytes returned when decoding fails. 디코딩 실패 시 반환되는 원본 바이트.
+ * @param maxSize - Maximum thumbnail dimension. 최대 썸네일 치수.
+ * @returns WebP bytes, or the fallback. WebP 바이트 또는 대체값.
  */
 function thumbnailViaDomImage(
   blob: Blob,
@@ -126,11 +126,13 @@ function thumbnailViaDomImage(
 
 /**
  * Generates a downscaled thumbnail (default max 128px) in WebP format on the client side.
- * Uses createImageBitmap when available for hardware-accelerated decode & resize off the main thread.
+ * Uses `createImageBitmap` when available for hardware-accelerated decode and resize off the main thread.
+ * 클라이언트에서 WebP 형식의 축소 썸네일(기본 최대 128px)을 생성함.
+ * 가능하면 `createImageBitmap`으로 메인 스레드 외부에서 디코드 및 리사이즈를 수행함.
  *
- * @param imageData - Raw binary data of the original image
- * @param maxSize - Maximum width/height for the thumbnail (default: 128)
- * @returns Downscaled image buffer as Uint8Array
+ * @param imageData - Raw binary data of the original image. 원본 이미지의 원시 바이너리 데이터.
+ * @param maxSize - Maximum width/height for the thumbnail (default: 128). 썸네일 최대 너비/높이(기본값: 128).
+ * @returns Downscaled image buffer as `Uint8Array`. 축소된 `Uint8Array` 이미지 버퍼.
  */
 export async function generateClientThumbnail(
   imageData: Uint8Array,

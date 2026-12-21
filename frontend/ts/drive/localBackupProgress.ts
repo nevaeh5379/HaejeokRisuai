@@ -183,7 +183,7 @@ function createRestoreLanes(): NodeRestoreLanes {
 
 /**
  * Marks both restore lanes as finished and switches the message to finalizing.
- * 두 복원 레인을 완료로 표시하고 메시지를 최종 처리 중으로 전환합니다.
+ * 두 복원 레인을 완료로 표시하고 메시지를 최종 처리 중으로 전환함.
  */
 function markRestoreLanesCompleted(lanes: NodeRestoreLanes): void {
   lanes.uploadRatio = 1;
@@ -196,7 +196,7 @@ function markRestoreLanesCompleted(lanes: NodeRestoreLanes): void {
 
 /**
  * Advances the upload lane only when its ratio is monotonic.
- * 업로드 레인은 비율이 단조 증가할 때만 전진합니다.
+ * 업로드 레인은 비율이 단조 증가할 때만 전진함.
  */
 function applyUploadLane(lanes: NodeRestoreLanes, current: number, total: number): void {
   const ratio: number | null = boundedProgressRatio(current, total);
@@ -212,7 +212,7 @@ function applyUploadLane(lanes: NodeRestoreLanes, current: number, total: number
 /**
  * Applies container transfer/parsing progress to the restore lane. Reserve the
  * remaining lane for measured SQL apply.
- * 컨테이너 전송/파싱 진행률을 복원 레인에 적용합니다. 남은 레인은 측정된 SQL 적용을 위해 비워 둡니다.
+ * 컨테이너 전송/파싱 진행률을 복원 레인에 적용함. 남은 레인은 측정된 SQL 적용을 위해 비워 둠.
  */
 function applyRemoteTransferLane(
   lanes: NodeRestoreLanes,
@@ -237,7 +237,7 @@ function applyRemoteTransferLane(
 
 /**
  * Applies measured SQL apply progress to the restore lane.
- * 측정된 SQL 적용 진행률을 복원 레인에 적용합니다.
+ * 측정된 SQL 적용 진행률을 복원 레인에 적용함.
  */
 function applyRemoteDatabaseLane(
   lanes: NodeRestoreLanes,
@@ -258,7 +258,7 @@ function applyRemoteDatabaseLane(
 
 /**
  * Applies finalizing-stage progress to the restore lane.
- * 최종 처리 단계의 진행률을 복원 레인에 적용합니다.
+ * 최종 처리 단계의 진행률을 복원 레인에 적용함.
  */
 function applyRemoteFinalizingLane(
   lanes: NodeRestoreLanes,
@@ -273,7 +273,7 @@ function applyRemoteFinalizingLane(
 
 /**
  * Formats a byte-range detail string, or `undefined` when the total is unknown.
- * 바이트 범위 상세 문자열을 형식화하며, 합계를 알 수 없으면 `undefined`를 반환합니다.
+ * 바이트 범위 상세 문자열을 형식화하고 합계를 알 수 없으면 `undefined`를 반환함.
  */
 function restoreByteDetail(current: number, total: number): string | undefined {
   return total > 0
@@ -283,7 +283,7 @@ function restoreByteDetail(current: number, total: number): string | undefined {
 
 /**
  * Emits the aggregated mascot progress derived from both restore lanes.
- * 두 복원 레인에서 파생된 집계된 마스코트 진행률을 방출합니다.
+ * 두 복원 레인에서 파생된 집계된 마스코트 진행률을 방출함.
  */
 function emitRestoreProgress(
   output: LocalBackupProgressOutput,

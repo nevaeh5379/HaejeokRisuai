@@ -97,10 +97,10 @@ type ValidatedCCLorebook = z.infer<typeof ccLorebookEntrySchema>;
 
 /**
  * Joins the first available key list into a comma-separated key string.
- * 사용 가능한 첫 번째 키 목록을 쉼표로 구분된 키 문자열로 결합합니다.
+ * 사용 가능한 첫 번째 키 목록을 쉼표로 구분된 키 문자열로 결합함.
  *
- * @param entry - Validated external lorebook entry. 검증된 외부 로어북 항목입니다.
- * @returns Comma-separated key string. 쉼표로 구분된 키 문자열입니다.
+ * @param entry - Validated external lorebook entry. 검증된 외부 로어북 항목.
+ * @returns Comma-separated key string. 쉼표로 구분된 키 문자열.
  */
 function joinExternalKeys(
   entry: ValidatedCCLorebook,
@@ -111,13 +111,6 @@ function joinExternalKeys(
   return "";
 }
 
-/**
- * Converts validated external lorebook entries into Risu lorebooks.
- * 검증된 외부 로어북 항목을 Risu 로어북으로 변환합니다.
- *
- * @param entries - Validated external lorebook entries. 검증된 외부 로어북 항목입니다.
- * @returns Converted Risu lorebooks. 변환된 Risu 로어북입니다.
- */
 function firstNonEmptyString(
   ...values: Array<string | undefined>
 ): string {
@@ -147,10 +140,10 @@ function firstDefinedBoolean(
 
 /**
  * Converts one validated external lorebook entry.
- * 검증된 외부 로어북 항목 하나를 변환합니다.
+ * 검증된 외부 로어북 항목 하나를 변환함.
  *
- * @param currentLore - Validated external entry. 검증된 외부 항목입니다.
- * @returns Converted Risu lorebook. 변환된 Risu 로어북입니다.
+ * @param currentLore - Validated external entry. 검증된 외부 항목.
+ * @returns Converted Risu lorebook. 변환된 Risu 로어북.
  */
 function convertValidatedEntry(currentLore: ValidatedCCLorebook): loreBook {
   return {
@@ -182,6 +175,13 @@ function convertValidatedEntry(currentLore: ValidatedCCLorebook): loreBook {
   };
 }
 
+/**
+ * Converts validated external lorebook entries into Risu lorebooks.
+ * 검증된 외부 로어북 항목을 Risu 로어북으로 변환함.
+ *
+ * @param entries - Validated external lorebook entries. 검증된 외부 로어북 항목.
+ * @returns Converted Risu lorebooks. 변환된 Risu 로어북.
+ */
 function convertValidatedEntries(
   entries: Record<string, ValidatedCCLorebook>,
 ): loreBook[] {
@@ -194,7 +194,7 @@ function convertValidatedEntries(
 
 /**
  * Converts external lorebook entries into Risu lorebooks.
- * 외부 로어북 항목을 Risu 로어북으로 변환합니다.
+ * 외부 로어북 항목을 Risu 로어북으로 변환함.
  */
 export function convertExternalLorebook(entries: {
   [key: string]: CCLorebook;
@@ -206,10 +206,10 @@ export function convertExternalLorebook(entries: {
 
 /**
  * Parses an imported lorebook file payload at the import boundary.
- * 가져온 로어북 파일 페이로드를 가져오기 경계에서 해석합니다.
+ * 가져온 로어북 파일 페이로드를 가져오기 경계에서 해석함.
  *
- * @param raw - Parsed JSON payload. 해석된 JSON 페이로드입니다.
- * @returns Imported Risu lorebooks, or null when the shape is unsupported. 가져온 Risu 로어북 또는 지원되지 않는 형태이면 null입니다.
+ * @param raw - Parsed JSON payload. 해석된 JSON 페이로드.
+ * @returns Imported Risu lorebooks, or null when the shape is unsupported. 가져온 Risu 로어북, 지원되지 않는 형태면 null.
  */
 function parseImportedLorebook(raw: unknown): loreBook[] | null {
   const risu = risuLorebookFileSchema.safeParse(raw);
@@ -221,12 +221,12 @@ function parseImportedLorebook(raw: unknown): loreBook[] | null {
 
 /**
  * Loads the existing lore list for the requested import/export mode.
- * 요청된 가져오기/내보내기 모드의 기존 로어 목록을 불러옵니다.
+ * 요청된 가져오기/내보내기 모드의 기존 로어 목록을 불러옴.
  *
- * @param mode - Import/export mode. 가져오기/내보내기 모드입니다.
- * @param chaId - Selected character identifier. 선택된 캐릭터 식별자입니다.
- * @param chatId - Selected chat identifier. 선택된 채팅 식별자입니다.
- * @returns Existing lore entries. 기존 로어 항목입니다.
+ * @param mode - Import/export mode. 가져오기/내보내기 모드.
+ * @param chaId - Selected character identifier. 선택된 캐릭터 식별자.
+ * @param chatId - Selected chat identifier. 선택된 채팅 식별자.
+ * @returns Existing lore entries. 기존 로어 항목.
  */
 async function loadLoreForMode(
   mode: "global" | "local" | "sglobal",

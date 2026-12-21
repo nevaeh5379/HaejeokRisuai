@@ -2,7 +2,7 @@
  * Display Settings Data (Other)
  *
  * Miscellaneous display settings items split out to keep each module small.
- * 모듈 크기를 유지하기 위해 분리한 기타 표시 설정 항목들입니다.
+ * 모듈 크기를 유지하기 위해 분리한 기타 표시 설정 항목들.
  */
 
 import type { SettingItem } from "./types";

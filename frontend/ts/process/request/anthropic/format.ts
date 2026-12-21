@@ -33,7 +33,7 @@ function appendAnthropicRedactedThinking(state: FormatState): void {
 
 /**
  * Formats Anthropic response content blocks into RisuAI text with thought tags.
- * Anthropic 응답 콘텐츠 블록을 사고 태그가 포함된 RisuAI 텍스트로 변환합니다.
+ * Anthropic 응답 콘텐츠 블록을 사고 태그가 포함된 RisuAI 텍스트로 변환함.
  */
 export function formatAnthropicContentText(
   contents: { type: string; text?: string; thinking?: string }[],
@@ -54,7 +54,7 @@ export function formatAnthropicContentText(
 
 /**
  * Maps an MCP tool result item into an Anthropic content block.
- * MCP 도구 결과 항목을 Anthropic 콘텐츠 블록으로 변환합니다.
+ * MCP 도구 결과 항목을 Anthropic 콘텐츠 블록으로 변환함.
  */
 export function mapAnthropicToolResponseContent(
   item: RPCToolCallContent,
@@ -78,7 +78,7 @@ export function mapAnthropicToolResponseContent(
 
 /**
  * Converts a provider response content block into a typed request block.
- * 제공자 응답 콘텐츠 블록을 타입이 지정된 요청 블록으로 변환합니다.
+ * 제공자 응답 콘텐츠 블록을 요청 블록으로 변환함.
  */
 function toAnthropicTextBlock(text: string | undefined): AnthropicContentBlock {
   return { type: "text", text: text ?? "" };

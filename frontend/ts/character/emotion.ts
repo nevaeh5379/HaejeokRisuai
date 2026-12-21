@@ -15,7 +15,7 @@ export const addingEmotion = writable(false);
 /**
  * Adds one or more emotion images to the character at `charId`.
  *
- * `charId` 캐릭터에 감정 이미지 1개 이상을 추가합니다.
+ * `charId` 캐릭터에 감정 이미지 1개 이상을 추가함.
  */
 export async function addCharEmotion(charId: number): Promise<void> {
   const item = await getCharacterListItemByIndex(charId);
@@ -51,7 +51,7 @@ export async function addCharEmotion(charId: number): Promise<void> {
 /**
  * Removes an emotion image at `emotionId` from the character at `charId`.
  *
- * `charId` 캐릭터에서 `emotionId` 위치의 감정 이미지를 제거합니다.
+ * `charId` 캐릭터에서 `emotionId` 위치의 감정 이미지를 제거함.
  */
 export async function rmCharEmotion(
   charId: number,
@@ -75,10 +75,10 @@ export function defaultEmotion(em: [string, string][]) {
   return "";
 }
 
-/** Per-character emotion entries keyed by character ID. 캐릭터 ID별 감정 항목 매핑입니다. */
+/** Per-character emotion entries keyed by character ID. 캐릭터 ID별 감정 항목 매핑. */
 type EmotionMap = { [key: string]: [string, string, number][] };
 
-/** Emotion image resolver signature used by the helpers below. 아래 헬퍼에서 사용되는 감정 이미지 해석 함수 시그니처입니다. */
+/** Emotion image resolver signature used by the helpers below. 아래 헬퍼에서 사용하는 감정 이미지 해석 함수 시그니처. */
 type GetCharImageFn = (
   loc: string,
   type: "plain" | "css" | "contain" | "lgcss",
@@ -86,7 +86,7 @@ type GetCharImageFn = (
 
 /**
  * Reads an emotion entry list, typed as possibly missing for unknown keys.
- * 알 수 없는 키의 경우 없음을 타입으로 반영하여 감정 항목 목록을 읽습니다.
+ * 알 수 없는 키의 경우 없음을 타입으로 반영해 감정 항목 목록을 읽음.
  */
 function readEmotions(
   chaEmotion: EmotionMap,
@@ -97,10 +97,10 @@ function readEmotions(
 
 /**
  * Resolves the character IDs whose emotion images apply to the snapshot.
- * 스냅샷에 적용될 감정 이미지의 캐릭터 ID 목록을 확인합니다.
+ * 스냅샷에 적용될 감정 이미지의 캐릭터 ID 목록을 확인함.
  *
  * @returns Character IDs, or `null` for an empty group (caller returns `[]`).
- * 캐릭터 ID 목록이며, 빈 그룹의 경우 `null`(호출측에서 `[]` 반환)입니다.
+ * 캐릭터 ID 목록, 빈 그룹이면 `null`(호출측에서 `[]` 반환).
  */
 function resolveEmotionCharIds(
   snapshot: character | groupChat,
@@ -122,7 +122,7 @@ function resolveEmotionCharIds(
 
 /**
  * Picks the character whose newest emotion entry has the highest emotion ID.
- * 최신 감정 항목의 감정 ID가 가장 큰 캐릭터를 선택합니다.
+ * 최신 감정 항목의 감정 ID가 가장 큰 캐릭터를 선택함.
  */
 function findLatestEmotionChar(
   characters: string[],
@@ -144,7 +144,7 @@ function findLatestEmotionChar(
 
 /**
  * Resolves the emotion-screen image URL for one character.
- * 한 캐릭터의 감정 화면 이미지 URL을 해석합니다.
+ * 한 캐릭터의 감정 화면 이미지 URL을 해석함.
  */
 async function resolveEmotionScreenImage(
   currentChar: character,
@@ -164,7 +164,7 @@ async function resolveEmotionScreenImage(
 
 /**
  * Resolves the imggen-screen image URL for one character.
- * 한 캐릭터의 이미지 생성 화면 이미지 URL을 해석합니다.
+ * 한 캐릭터의 이미지 생성 화면 이미지 URL을 해석함.
  */
 async function resolveImgGenImage(
   currentChar: character,
@@ -179,7 +179,7 @@ async function resolveImgGenImage(
 
 /**
  * Resolves the emotion image URLs contributed by one character, if any.
- * 한 캐릭터가 기여하는 감정 이미지 URL 목록을 반환합니다.
+ * 한 캐릭터가 기여하는 감정 이미지 URL 목록을 반환함.
  */
 async function resolveCharacterEmotions(
   currentChar: character,

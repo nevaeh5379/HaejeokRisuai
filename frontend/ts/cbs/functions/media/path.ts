@@ -2,7 +2,7 @@ import { CbsDocFunction } from "../../base";
 
 /**
  * Doc-only CBS entry for `{{path}}`.
- * `{{path}}` 문서 전용 CBS 항목입니다.
+ * `{{path}}` 문서 전용 CBS 항목.
  */
 export class PathCbsFunction extends CbsDocFunction {
   readonly name = "path";

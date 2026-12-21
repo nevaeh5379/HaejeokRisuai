@@ -12,9 +12,9 @@ import { CharDisplayAssetCbsFunction } from "./charDisplayAsset";
 
 /**
  * Creates all character-related CBS entries.
- * 캐릭터 관련 CBS 항목을 모두 생성합니다.
+ * 캐릭터 관련 CBS 항목을 모두 생성함.
  *
- * @returns List of character-related CBS entries. 캐릭터 관련 CBS 항목 목록입니다.
+ * @returns List of character-related CBS entries. 캐릭터 관련 CBS 항목 목록.
  */
 export function createCharacterCbsEntries(): CbsEntry[] {
   return [

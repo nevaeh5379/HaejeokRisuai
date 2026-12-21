@@ -101,10 +101,10 @@ function fromLegacyBookmarks(
 
 /**
  * Extracts string bookmark IDs from a runtime bookmarks value.
- * 런타임 북마크 값에서 문자열 북마크 ID를 추출합니다.
+ * 런타임 북마크 값에서 문자열 북마크 ID를 추출함.
  *
- * @param bookmarks - Runtime bookmarks value. 런타임 북마크 값입니다.
- * @returns String bookmark IDs. 문자열 북마크 ID들입니다.
+ * @param bookmarks - Runtime bookmarks value. 런타임 북마크 값.
+ * @returns String bookmark IDs. 문자열 북마크 ID들.
  */
 function stringBookmarkIds(
   bookmarks: readonly (string | ChatBookmark)[],
@@ -118,10 +118,10 @@ function stringBookmarkIds(
 
 /**
  * Extracts domain bookmark records from a typed bookmarks array.
- * 타입이 있는 북마크 배열에서 도메인 북마크 레코드를 추출합니다.
+ * 타입이 있는 북마크 배열에서 도메인 북마크 레코드를 추출함.
  *
- * @param bookmarks - Typed bookmarks array. 타입이 있는 북마크 배열입니다.
- * @returns Domain bookmark records. 도메인 북마크 레코드들입니다.
+ * @param bookmarks - Typed bookmarks array. 타입이 있는 북마크 배열.
+ * @returns Domain bookmark records. 도메인 북마크 레코드들.
  */
 function domainBookmarks(
   bookmarks: readonly (string | ChatBookmark)[],
@@ -135,10 +135,10 @@ function domainBookmarks(
 
 /**
  * Converts either bookmark representation into legacy bookmark fields.
- * 두 가지 북마크 표현을 모두 레거시 북마크 필드로 변환합니다.
+ * 두 가지 북마크 표현을 모두 레거시 북마크 필드로 변환함.
  *
- * @param value - Chat value carrying bookmarks. 북마크를 담은 채팅 값입니다.
- * @returns Legacy bookmark fields. 레거시 북마크 필드입니다.
+ * @param value - Chat value carrying bookmarks. 북마크를 담은 채팅 값.
+ * @returns Legacy bookmark fields. 레거시 북마크 필드.
  */
 function legacyBookmarkFields(
   value: DomainChatSnapshot | LegacyChat,
@@ -578,13 +578,13 @@ export function toLegacyCharacter(
 /**
  * Converts a SQL `GroupChatFields` record plus its chats and folders into a legacy
  * Plugin V3 `groupChat` object.
- * SQL `GroupChatFields` 레코드와 채팅·폴더 목록을 레거시 Plugin V3 `groupChat` 객체로 변환합니다.
+ * SQL `GroupChatFields` 레코드와 채팅·폴더 목록을 레거시 Plugin V3 `groupChat` 객체로 변환함.
  *
- * @param value - Group chat domain fields. 그룹 채팅 도메인 필드입니다.
- * @param chats - Legacy chats owned by this group. 이 그룹이 소유한 레거시 채팅 목록입니다.
- * @param chatFolders - Chat folders owned by this group. 이 그룹이 소유한 채팅 폴더 목록입니다.
- * @param chatPage - Active chat page index. 활성 채팅 페이지 인덱스입니다.
- * @returns Cloned legacy group chat object. 복제된 레거시 그룹 채팅 객체입니다.
+ * @param value - Group chat domain fields. 그룹 채팅 도메인 필드.
+ * @param chats - Legacy chats owned by this group. 이 그룹이 소유한 레거시 채팅 목록.
+ * @param chatFolders - Chat folders owned by this group. 이 그룹이 소유한 채팅 폴더 목록.
+ * @param chatPage - Active chat page index. 활성 채팅 페이지 인덱스.
+ * @returns Cloned legacy group chat object. 복제된 레거시 그룹 채팅 객체.
  */
 export function toLegacyGroup(
   value: GroupChatFields,
@@ -650,15 +650,15 @@ function applyChat(
 }
 /**
  * Finds the stored trigger an incoming trigger should merge into.
- * 들어온 트리거가 병합될 저장된 트리거를 찾습니다.
+ * 들어온 트리거가 병합될 저장된 트리거를 찾음.
  *
  * @param matching - Triggers with the same comment and type. 댓글과 유형이
- * 동일한 트리거들입니다.
- * @param current - Stored triggers. 저장된 트리거들입니다.
- * @param index - Incoming trigger index. 들어온 트리거 인덱스입니다.
- * @param value - Incoming trigger. 들어온 트리거입니다.
+ * 동일한 트리거들.
+ * @param current - Stored triggers. 저장된 트리거들.
+ * @param index - Incoming trigger index. 들어온 트리거 인덱스.
+ * @param value - Incoming trigger. 들어온 트리거.
  * @returns Matching stored trigger, or `undefined`. 일치하는 저장된 트리거이거나
- * `undefined`입니다.
+ * `undefined`.
  */
 function previousTrigger(
   matching: readonly triggerscript[],
@@ -715,11 +715,11 @@ export function fromLegacyChat(
 }
 /**
  * Indexes current chats by ID for merging incoming chats.
- * 들어온 채팅 병합을 위해 현재 채팅을 ID로 인덱싱합니다.
+ * 들어온 채팅 병합을 위해 현재 채팅을 ID로 인덱싱함.
  *
  * @param current - Current character snapshot, if any. 현재 캐릭터 스냅샷이
- * 있으면 그 스냅샷입니다.
- * @returns Map from chat ID to current chat. 채팅 ID에서 현재 채팅으로의 맵입니다.
+ * 있으면 그 스냅샷.
+ * @returns Map from chat ID to current chat. 채팅 ID에서 현재 채팅으로의 맵.
  */
 function indexChatsById(
   current: CharacterSnapshot | undefined,
@@ -733,11 +733,11 @@ function indexChatsById(
 
 /**
  * Merges incoming chats against current chats by ID.
- * ID 기준으로 들어온 채팅을 현재 채팅과 병합합니다.
+ * ID 기준으로 들어온 채팅을 현재 채팅과 병합함.
  *
- * @param value - Incoming legacy character. 들어온 레거시 캐릭터입니다.
- * @param chatsById - Current chats indexed by ID. ID로 인덱싱된 현재 채팅들입니다.
- * @returns Merged legacy chats. 병합된 레거시 채팅들입니다.
+ * @param value - Incoming legacy character. 들어온 레거시 캐릭터.
+ * @param chatsById - Current chats indexed by ID. ID로 인덱싱된 현재 채팅들.
+ * @returns Merged legacy chats. 병합된 레거시 채팅들.
  */
 function mergeIncomingChats(
   value: LegacyCharacter,
@@ -763,12 +763,12 @@ function mergeIncomingChats(
 
 /**
  * Builds a merged legacy group character.
- * 병합된 레거시 그룹 캐릭터를 만듭니다.
+ * 병합된 레거시 그룹 캐릭터를 만듦.
  *
- * @param value - Incoming group character. 들어온 그룹 캐릭터입니다.
- * @param current - Current snapshot, if any. 현재 스냅샷이 있으면 그 스냅샷입니다.
- * @param nextChats - Merged chats. 병합된 채팅들입니다.
- * @returns Merged group character. 병합된 그룹 캐릭터입니다.
+ * @param value - Incoming group character. 들어온 그룹 캐릭터.
+ * @param current - Current snapshot, if any. 현재 스냅샷이 있으면 그 스냅샷.
+ * @param nextChats - Merged chats. 병합된 채팅들.
+ * @returns Merged group character. 병합된 그룹 캐릭터.
  */
 function buildMergedGroup(
   value: LegacyGroup,
@@ -783,12 +783,12 @@ function buildMergedGroup(
 
 /**
  * Builds a merged legacy single character.
- * 병합된 레거시 단일 캐릭터를 만듭니다.
+ * 병합된 레거시 단일 캐릭터를 만듦.
  *
- * @param value - Incoming character. 들어온 캐릭터입니다.
- * @param current - Current snapshot, if any. 현재 스냅샷이 있으면 그 스냅샷입니다.
- * @param nextChats - Merged chats. 병합된 채팅들입니다.
- * @returns Merged character. 병합된 캐릭터입니다.
+ * @param value - Incoming character. 들어온 캐릭터.
+ * @param current - Current snapshot, if any. 현재 스냅샷이 있으면 그 스냅샷.
+ * @param nextChats - Merged chats. 병합된 채팅들.
+ * @returns Merged character. 병합된 캐릭터.
  */
 function buildMergedCharacter(
   value: character,

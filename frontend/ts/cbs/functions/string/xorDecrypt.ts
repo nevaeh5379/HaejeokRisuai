@@ -3,7 +3,7 @@ import type { RegisterCallbackResult } from "../../types";
 
 /**
  * CBS function `{{xordecrypt}}`.
- * `{{xordecrypt}}` CBS 함수입니다.
+ * `{{xordecrypt}}` CBS 함수.
  */
 export class XorDecryptCbsFunction extends CbsFunction {
   readonly name = "xordecrypt";
@@ -12,10 +12,10 @@ export class XorDecryptCbsFunction extends CbsFunction {
 
   /**
    * Runs `{{xordecrypt}}` and returns the result.
-   * `{{xordecrypt}}`을 실행해 결과를 반환합니다.
+   * `{{xordecrypt}}`을 실행해 결과를 반환함.
    *
-   * @param params - Positional CBS execution tuple `[ctx, str, matcherArg, args, vars]`; only used entries are destructured. 위치 기반 CBS 실행 튜플 `[ctx, str, matcherArg, args, vars]`이며 필요한 항목만 구조 분해합니다.
-   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`입니다.
+   * @param params - Positional CBS execution tuple `[ctx, str, matcherArg, args, vars]`; only used entries are destructured. 위치 기반 CBS 실행 튜플 `[ctx, str, matcherArg, args, vars]`. 필요한 항목만 구조 분해함.
+   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(...[, , , args]: CbsExecuteParams): RegisterCallbackResult {
       const buf = Buffer.from(args[0], "base64");

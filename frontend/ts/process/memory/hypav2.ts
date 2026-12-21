@@ -131,7 +131,7 @@ const oldHypaV2DataSchema = z.object({
  * Validates legacy HypaV2 storage data at the system boundary, returning null
  * when the stored shape is invalid.
  * 시스템 경계에서 레거시 HypaV2 저장 데이터를 검증하며, 저장 구조가
- * 잘못되면 null을 반환합니다.
+ * 잘못되면 null을 반환함.
  */
 function parseOldHypaV2Data(obj: unknown): OldHypaV2Data | null {
   const parsed = oldHypaV2DataSchema.safeParse(obj);
@@ -178,7 +178,7 @@ function collectMemosInRange(
  * Collects the chat memos belonging to a converted legacy main chunk, or
  * null when the chunk must be discarded.
  * 변환된 레거시 메인 청크에 속한 채팅 메모리를 수집하며, 청크를 버려야
- * 하면 null을 반환합니다.
+ * 하면 null을 반환함.
  */
 function collectChunkMemos(
   targetId: string,
@@ -327,7 +327,7 @@ function toHypaV2Data(data: SerializableHypaV2Data): HypaV2Data {
 
 /**
  * Loads persisted HypaV2 data, converting legacy storage shapes when found.
- * 저장된 HypaV2 데이터를 로드하며, 레거시 형태를 찾으면 변환합니다.
+ * 저장된 HypaV2 데이터를 로드하며, 레거시 형태를 찾으면 변환함.
  */
 function loadV2Data(
   hypaV2Data: SerializableHypaV2Data | undefined,
@@ -622,8 +622,8 @@ function applySummaryToData(
 /**
  * Runs the summarization token-reduction loop; returns an error result when
  * the loop cannot continue, or null when it finished successfully.
- * 요약 토큰 감소 루트를 실행하며, 루트를 계속할 수 없으면 오류 결과를,
- * 성공적으로 끝났으면 null을 반환합니다.
+ * 요약 토큰 감소 루프를 실행하며, 계속할 수 없으면 오류 결과를,
+ * 성공적으로 끝났으면 null을 반환함.
  */
 async function runSummarizationLoop(
   state: V2MemoryState,
@@ -675,7 +675,7 @@ async function runSummarizationLoop(
 
 /**
  * Builds the main memory prompt from main chunks within half the allocation.
- * 할당의 절반 이내에 메인 청크로부터 메인 메모리 프롬프트를 만듭니다.
+ * 할당의 절반 이내에 메인 청크로부터 메인 메모리 프롬프트를 생성함.
  */
 async function buildMemoryPrompt(state: V2MemoryState): Promise<{
   mainPrompt: string;
@@ -752,7 +752,7 @@ async function collectChunkResults(
 
 /**
  * Adds retrieval chunks to the processor and scores the recent chats.
- * 검색 청크를 프로세서에 추가하고 최근 채팅에 대한 점수를 계산합니다.
+ * 검색 청크를 프로세서에 추가하고 최근 채팅에 대한 점수를 계산함.
  */
 async function retrieveChunkPrompts(
   state: V2MemoryState,
@@ -786,7 +786,7 @@ async function retrieveChunkPrompts(
 
 /**
  * Assembles the final chat list with the memory prompt prepended.
- * 메모리 프롬프트를 앞에 붙인 최종 채팅 목록을 조립합니다.
+ * 메모리 프롬프트를 앞에 붙인 최종 채팅 목록을 조립함.
  */
 async function assembleFinalResult(
   state: V2MemoryState,

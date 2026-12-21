@@ -4,7 +4,7 @@ import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 /**
  * Reads the character IDs a stored order entry contributes, tolerating
  * malformed entries at runtime.
- * 저장된 순서 항목이 기여하는 캐릭터 ID를 읽으며, 런타임의 잘못된 항목을 허용합니다.
+ * 저장된 순서 항목이 기여하는 캐릭터 ID를 읽고 런타임의 잘못된 항목을 허용함.
  */
 function entryIds(entry: string | folder | null): string[] {
   if (typeof entry === "string") return [entry];
@@ -14,7 +14,7 @@ function entryIds(entry: string | folder | null): string[] {
 
 /**
  * Removes stale IDs from a stored order folder in place.
- * 저장된 순서 폴더에서 오래된 ID를 제자리에서 제거합니다.
+ * 저장된 순서 폴더에서 오래된 ID를 제자리에서 제거함.
  */
 function pruneFolderIds(entry: folder, charIdList: Set<string>): void {
   for (let i = entry.data.length - 1; i >= 0; i--) {
@@ -24,7 +24,7 @@ function pruneFolderIds(entry: folder, charIdList: Set<string>): void {
 
 /**
  * Reads one order entry, typed as possibly null for malformed storage data.
- * 잘못된 저장 데이터를 대비해 null 가능 타입으로 순서 항목 하나를 읽습니다.
+ * 잘못된 저장 데이터를 대비해 null 가능 타입으로 순서 항목 하나를 읽음.
  */
 function readOrderEntry(
   order: (string | folder)[],
@@ -36,7 +36,7 @@ function readOrderEntry(
 /**
  * Removes order entries whose characters no longer exist, pruning folder
  * data of surviving folders in place.
- * 캐릭터가 사라진 순서 항목을 제거하고, 남는 폴더의 데이터는 제자리에서 정리합니다.
+ * 캐릭터가 사라진 순서 항목을 제거하고 남는 폴더의 데이터는 제자리에서 정리함.
  */
 function pruneOrderEntries(
   order: (string | folder)[],
@@ -61,8 +61,8 @@ function pruneOrderEntries(
  * Checks and updates the character order in SQL storage.
  * Ensures that all characters are properly ordered and removes any invalid entries.
  *
- * SQL 저장소의 캐릭터 순서를 확인하고 갱신합니다.
- * 모든 캐릭터가 올바르게 정렬되도록 하며 유효하지 않은 항목을 제거합니다.
+ * SQL 저장소의 캐릭터 순서를 확인하고 갱신함.
+ * 모든 캐릭터가 올바르게 정렬되도록 하고 유효하지 않은 항목을 제거함.
  */
 export async function checkCharOrder(): Promise<void> {
   const sql = await getSqlStorage();

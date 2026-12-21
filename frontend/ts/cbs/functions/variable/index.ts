@@ -9,9 +9,9 @@ import { GetGlobalVarCbsFunction } from "./getGlobalVar";
 
 /**
  * Creates all variable CBS entries.
- * 변수 CBS 항목을 모두 생성합니다.
+ * 변수 CBS 항목을 모두 생성함.
  *
- * @returns List of variable CBS entries. 변수 CBS 항목 목록입니다.
+ * @returns List of variable CBS entries. 변수 CBS 항목 목록.
  */
 export function createVariableCbsEntries(): CbsEntry[] {
   return [

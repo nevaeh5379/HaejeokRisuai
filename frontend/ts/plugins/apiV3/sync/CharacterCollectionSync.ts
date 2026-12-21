@@ -18,10 +18,9 @@ import { deepEqual, type ILegacyCollectionSync } from "./LegacyCollectionSync";
  * Delegates full reads to the shared `exportSnapshot()` cache in
  * `legacyStorageBridge` and skips unchanged characters during `syncAll`
  * inside a single notification batch.
- *
- * 캐릭터를 위한 플러그인 V3 레거시 컬렉션 동기화기입니다. 전체 조회는
+ * 캐릭터용 플러그인 V3 레거시 컬렉션 동기화기. 전체 조회는
  * `legacyStorageBridge`의 공유 `exportSnapshot()` 캐시에 위임하고,
- * `syncAll` 시 단일 알림 배치 안에서 실제로 변경된 캐릭터만 저장합니다.
+ * `syncAll` 시 단일 알림 배치 안에서 변경된 캐릭터만 저장함.
  */
 export class CharacterCollectionSync
   implements ILegacyCollectionSync<LegacyCharacter>

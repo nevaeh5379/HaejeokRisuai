@@ -71,7 +71,10 @@ export function splitBySeparator(text: string, separator: string): string[] {
   }
 }
 
-/** Index of the chat a summary ended on, or -1 when it cannot be located. */
+/**
+ * Index of the chat a summary ended on, or -1 when it cannot be located.
+ * 요약이 끝난 채팅의 인덱스, 찾을 수 없으면 -1.
+ */
 export function lastSummarizedChatIndex(
   chats: OpenAIChat[],
   lastSummary: Summary | undefined,
@@ -84,7 +87,10 @@ export function lastSummarizedChatIndex(
   return chats.findIndex((chat) => chat.memo === lastMemo);
 }
 
-/** Sum of per-chat token costs up to and including `uptoInclusive`. */
+/**
+ * Sum of per-chat token costs up to and including `uptoInclusive`.
+ * `uptoInclusive`까지 포함한 채팅별 토큰 비용 합계.
+ */
 export function sumTokenCounts(counts: number[], uptoInclusive: number): number {
   let total = 0;
   for (let i = 0; i <= uptoInclusive; i++) total += counts[i] ?? 0;
@@ -157,7 +163,7 @@ export function sanitizeSummaryContent(content: string): string {
 
 /**
  * Collects the defined chat memos of the given chats into a set.
- * 주어진 채팅들의 정의된 메모리를 집합으로 모읍니다.
+ * 주어진 채팅들의 정의된 메모리를 집합으로 모음.
  */
 export function toMemoSet(chats: OpenAIChat[]): Set<string> {
   const memos = new Set<string>();
@@ -184,7 +190,7 @@ function resolveSummarizationPrompt(
 
 /**
  * Extracts the summary text from a chat response, throwing on invalid types.
- * 채팅 응답에서 요약 텍스트를 추출하며, 잘못된 종류면 오류를 발생시킵니다.
+ * 채팅 응답에서 요약 텍스트를 추출하며, 잘못된 종류면 오류를 발생시킴.
  */
 function requireSummaryText(response: requestDataResponse): string {
   if (response.type === "streaming" || response.type === "multiline") {
@@ -341,7 +347,7 @@ export function normalizeScores<T>(scoredList: [T, number][]): [T, number][] {
 
 /**
  * Skips chats that must not be summarized, logging the reason when skipping.
- * 요약에서 제외해야 할 채팅을 건너뛰며, 건너뛰는 이유를 로그에 남깁니다.
+ * 요약에서 제외해야 할 채팅을 건너뛰며, 건너뛰는 이유를 로그에 남김.
  */
 export function shouldSkipSummarizableChat(
   chat: OpenAIChat,
@@ -377,7 +383,7 @@ export function shouldSkipSummarizableChat(
 
 /**
  * Summarizes a batch of chats and appends it to the HypaV3 data summaries.
- * 채팅 배치를 요약하여 HypaV3 데이터의 요약 목록에 추가합니다.
+ * 채팅 배치를 요약하여 HypaV3 데이터의 요약 목록에 추가함.
  */
 export function appendSummary(
   data: HypaV3Data,
@@ -404,7 +410,7 @@ export interface PreparedHypaV3State {
  * Loads persisted summaries, cleans orphans, and computes the starting index
  * and adjusted token count for a HypaV3 run.
  * 저장된 요약을 로드하고 고아 요약을 정리한 뒤 HypaV3 실행의 시작 인덱스와
- * 조정된 토큰 수를 계산합니다.
+ * 조정된 토큰 수를 계산함.
  */
 export async function prepareHypaV3(options: {
   chats: OpenAIChat[];

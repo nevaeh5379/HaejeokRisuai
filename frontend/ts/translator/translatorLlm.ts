@@ -9,7 +9,7 @@ import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { LLMCacheStorage } from "./translatorCache";
 
 /** Options accepted by the LLM translation backend.
- * LLM 번역 백엔드가 받는 옵션입니다. */
+ * LLM 번역 백엔드가 받는 옵션. */
 export type LlmTranslateArg = {
   to: string;
   from: string;
@@ -22,8 +22,8 @@ const styleDecodeRegex = /<risu-style>(.+?)<\/risu-style>/gms;
 /**
  * Resolves the translator note: the argument value wins, otherwise the
  * active character's stored note is read.
- * 번역기 노트를 해석합니다: 인자 값이 우선하며, 없으면 활성 캐릭터에
- * 저장된 노트를 읽습니다.
+ * 번역기 노트를 해석함: 인자 값이 우선하며, 없으면 활성 캐릭터에
+ * 저장된 노트를 읽음.
  *
  * @param translatorNote - Note passed by the caller. / 호출자가 전달한 노트.
  * @returns The resolved translator note. / 해석된 번역기 노트.
@@ -49,7 +49,7 @@ async function readTranslatorNote(
 
 /**
  * Decodes inline `<risu-style>` markup into placeholder tags.
- * 인라인 `<risu-style>` 마크업 자리표시자 태그로 디코딩합니다.
+ * 인라인 `<risu-style>` 마크업 자리표시자 태그로 디코딩함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @returns Decoded text and the captured style payloads. / 디코딩된 텍스트와 캡처된 스타일 페이로드.
@@ -71,7 +71,7 @@ function decodeInlineStyles(text: string): {
 
 /**
  * Restores inline style payloads from placeholder tags.
- * 자리표시자 태그에서 인라인 스타일 페이로드를 복원합니다.
+ * 자리표시자 태그에서 인라인 스타일 페이로드를 복원함.
  *
  * @param result - Translated result text. / 번역된 결과 텍스트.
  * @param styleDecodes - Captured style payloads. / 캡처된 스타일 페이로드.
@@ -90,7 +90,7 @@ function restoreInlineStyles(result: string, styleDecodes: string[]): string {
 
 /**
  * Builds the OpenAI chat messages for the LLM translation prompt.
- * LLM 번역 프롬프트를 위한 OpenAI 채팅 메시지를 구성합니다.
+ * LLM 번역 프롬프트를 위한 OpenAI 채팅 메시지를 구성함.
  *
  * @param arg - Translation options. / 번역 옵션.
  * @param text - Decoded source text. / 디코딩된 원본 텍스트.
@@ -134,7 +134,7 @@ function buildTranslationMessages(
  * Translates text through the configured LLM, using the local cache when
  * regeneration is not requested.
  * 재생성이 요청되지 않으면 로컬 캐시를 사용하여 설정된 LLM으로 텍스트를
- * 번역합니다.
+ * 번역함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @param arg - Translation options. / 번역 옵션.

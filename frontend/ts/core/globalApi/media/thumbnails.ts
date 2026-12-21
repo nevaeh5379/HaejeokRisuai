@@ -41,10 +41,8 @@ export const tauriThumbnailUrls = new BoundedCache<string, string>({
 });
 
 /**
- * Gets the source URL of a file.
- *
- * @param {string} loc - The location of the file.
- * @returns {Promise<string>} - A promise that resolves to the source URL of the file.
+ * Batches thumbnail loads from node storage and caches resolved object URLs.
+ * 노드 저장소에서 썸네일 로드를 배치 처리하고 해석된 object URL을 캐싱함.
  */
 class ThumbnailBatchLoader {
   private cacheWeights = new Map<string, number>();
@@ -96,7 +94,7 @@ class ThumbnailBatchLoader {
   /**
    * Registers a deferred loader entry for the location and schedules a
    * batched flush for it.
-   * 위치에 대한 지연 로더 항목을 등록하고 배치 flush를 예약합니다.
+   * 위치에 대한 지연 로더 항목을 등록하고 배치 flush를 예약함.
    */
   private enqueue(loc: string): Promise<string> {
     let resolveFn!: (url: string) => void;
@@ -145,8 +143,7 @@ class ThumbnailBatchLoader {
   /**
    * Resolves a pending location with an empty URL, used when no node
    * thumbnail backend is available.
-   * 노드 썸네일 백엔드를 사용할 수 없을 때 빈 URL로 대기 중인 위치를
-   * 해석합니다.
+   * 노드 썸네일 백엔드를 사용할 수 없을 때 빈 URL로 대기 중인 위치를 해석함.
    */
   private resolveEmpty(loc: string): void {
     const pendingItem = this.pending.get(loc);
@@ -158,7 +155,7 @@ class ThumbnailBatchLoader {
    * Resolves a pending location with the `/none.webp` placeholder and caches
    * that placeholder for future loads.
    * `/none.webp` 자리표시자로 대기 중인 위치를 해석하고 해당
-   * 자리표시자를 향후 로드를 위해 캐싱합니다.
+   * 자리표시자를 향후 로드를 위해 캐싱함.
    */
   private resolveMissing(loc: string): void {
     const pendingItem = this.pending.get(loc);
@@ -172,7 +169,7 @@ class ThumbnailBatchLoader {
    * Creates a tracked object URL from thumbnail bytes and resolves the
    * pending location with it.
    * 썸네일 바이트로부터 추적된 object URL을 생성하고 대기 중인 위치를
-   * 해당 URL로 해석합니다.
+   * 해당 URL로 해석함.
    */
   private resolveLoaded(loc: string, buf: Buffer): void {
     const blob = new Blob([new Uint8Array(buf)], { type: "image/webp" });
@@ -189,7 +186,7 @@ class ThumbnailBatchLoader {
    * Loads one chunk of a thumbnail batch from node storage and resolves each
    * location with its bytes or the missing placeholder.
    * 노드 저장소에서 썸네일 배치의 한 청크를 로드하고 각 위치를 바이트
-   * 또는 누락 자리표시자로 해석합니다.
+   * 또는 누락 자리표시자로 해석함.
    */
   private async flushNodeChunk(
     nodeStorage: NodeStorage,
@@ -215,7 +212,7 @@ class ThumbnailBatchLoader {
    * Runs the queued thumbnail batch, in chunks of 48 keys when a node
    * storage backend is active.
    * 노드 저장소 백엔드가 활성화된 경우 48개 키 단위로 큐에 대기 중인
-   * 썸네일 배치를 실행합니다.
+   * 썸네일 배치를 실행함.
    */
   private async runFlushBatch(batchKeys: string[]): Promise<void> {
     const nodeStorage = forageStorage.realStorage;
@@ -340,7 +337,7 @@ export function getPreparedNativeThumbnailSrc(
 /**
  * Shape of the native thumbnail preparation summary returned when no
  * preparation work is possible.
- * 준비 작업이 없을 때 반환되는 네이티브 썸네일 준비 요약의 형태입니다.
+ * 준비 작업이 없을 때 반환되는 네이티브 썸네일 준비 요약의 형태.
  */
 type NativeThumbnailSummary = {
   total: number;

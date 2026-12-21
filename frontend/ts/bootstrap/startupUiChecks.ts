@@ -6,7 +6,7 @@ import * as m from "src/paraglide/messages";
  * Updates the error handling by adding custom handlers for errors and
  * unhandled promise rejections.
  * 오류와 처리되지 않은 Promise 거부 전용 커스텀 핸들러를 추가하여 오류
- * 처리를 갱신합니다.
+ * 처리를 갱신함.
  */
 export function updateErrorHandling() {
   const errorHandler = (event: ErrorEvent) => {
@@ -34,7 +34,7 @@ export function updateErrorHandling() {
  * Shows the nightly-build disclaimer the first time on
  * nightly.risuai.xyz and never again afterwards.
  * nightly.risuai.xyz 에서 처음 방문할 때 나이트리 빌드 경고를 표시하고,
- * 이후에는 다시 표시하지 않습니다.
+ * 이후에는 다시 표시하지 않음.
  */
 export async function warnNightlyIfNeeded(): Promise<void> {
   if (
@@ -54,7 +54,7 @@ export async function warnNightlyIfNeeded(): Promise<void> {
  * Asks the browser to persist storage when the app runs as an installed
  * PWA (standalone display mode).
  * 앱이 설치된 PWA(스탠드얼론 디스플레이 모드)로 실행될 때 브라우저에
- * 저장소 지속을 요청합니다.
+ * 저장소 지속을 요청함.
  */
 export async function persistStorageIfStandalone(): Promise<void> {
   try {

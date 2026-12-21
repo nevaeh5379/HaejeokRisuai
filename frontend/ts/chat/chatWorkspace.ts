@@ -31,10 +31,10 @@ function cloneTab(tab: ChatTab): ChatTab {
 
 /**
  * Checks whether a workspace snapshot carries a supported schema version.
- * 워크스페이스 스냅샷이 지원되는 스키마 버전을 담고 있는지 확인합니다.
+ * 워크스페이스 스냅샷이 지원되는 스키마 버전을 담고 있는지 확인함.
  *
- * @param version - Version value read from the snapshot. 스냅샷에서 읽은 버전 값입니다.
- * @returns `true` when the version is supported. 버전이 지원되면 `true`입니다.
+ * @param version - Version value read from the snapshot. 스냅샷에서 읽은 버전 값.
+ * @returns `true` when the version is supported. 버전이 지원되면 `true`.
  */
 function isSupportedWorkspaceVersion(version: number): boolean {
   return version === 1;
@@ -109,8 +109,8 @@ export class ChatWindowManager {
   /**
    * Repairs the source group after a tab was spliced out: drops the group
    * when it became empty, otherwise re-elects its active tab.
-   * 탭이 제거된 후 소스 그룹을 복구합니다: 그룹이 비었으면 제거하고,
-   * 그렇지 않으면 활성 탭을 새로 선택합니다.
+   * 탭이 제거된 후 소스 그룹을 복구함: 그룹이 비었으면 제거하고,
+   * 그렇지 않으면 활성 탭을 새로 선택함.
    */
   private repairSourceGroup(
     window: ChatWorkspaceWindowState,
@@ -138,8 +138,8 @@ export class ChatWindowManager {
   /**
    * Resolves the destination group for a moved tab, preferring the explicit
    * target, then the focused group, then the first group.
-   * 이동할 탭의 대상 그룹을 결정합니다: 명시적 대상을 먼저, 그 다음 포커스된
-   * 그룹, 그 다음 첫 그룹을 선택합니다.
+   * 이동할 탭의 대상 그룹을 결정함: 명시적 대상을 먼저, 그 다음 포커스된
+   * 그룹, 그 다음 첫 그룹을 선택함.
    */
   private resolveTargetGroup(
     window: ChatWorkspaceWindowState,

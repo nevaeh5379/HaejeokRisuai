@@ -114,8 +114,8 @@ interface RemoteSaveMeta {
 /**
  * Reads the `.meta` bookkeeping file of a remote save payload. A corrupt
  * meta content still counts as "seen" so the grace clock keeps running.
- * 원격 세이브 페이로드의 `.meta` 기록 파일을 읽습니다. 손상된 메타 내용도
- * "확인됨"으로 간주하여 유예 시계가 계속 진행되도록 합니다.
+ * 원격 세이브 페이로드의 `.meta` 기록 파일을 읽음. 손상된 메타 내용도
+ * "확인됨"으로 간주해 유예 시계가 계속 진행되도록 함.
  */
 async function readRemoteSaveMeta(
   fs: StartupFs,
@@ -139,7 +139,7 @@ async function readRemoteSaveMeta(
 
 /**
  * Applies the cleanup policy to a single stale remote save payload.
- * 오래된 단일 원격 세이브 페이로드에 정리 정책을 적용합니다.
+ * 오래된 단일 원격 세이브 페이로드에 정리 정책을 적용함.
  */
 async function cleanupRemoteSave(
   fs: StartupFs,

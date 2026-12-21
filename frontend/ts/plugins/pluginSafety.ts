@@ -102,10 +102,10 @@ const checkResultSchema = z.object({
 
 /**
  * Validates a cached {@link CheckResult} at the storage boundary.
- * 저장소 경계에서 캐시된 {@link CheckResult}를 검증합니다.
+ * 저장소 경계에서 캐시된 {@link CheckResult}를 검증함.
  *
- * @param value - Runtime value to parse. 파싱할 런타임 값입니다.
- * @returns Parsed check result, or `null`. 파싱된 검사 결과이거나 `null`입니다.
+ * @param value - Runtime value to parse. 파싱할 런타임 값.
+ * @returns Parsed check result, or `null`. 파싱된 검사 결과이거나 `null`.
  */
 function parseCachedCheckResult(value: unknown): CheckResult | null {
   const parsed = checkResultSchema.safeParse(value);
@@ -114,9 +114,9 @@ function parseCachedCheckResult(value: unknown): CheckResult | null {
 
 /**
  * Removes a safety cache entry, ignoring storage failures.
- * 저장소 실패를 무시하고 안전성 캐시 항목을 제거합니다.
+ * 저장소 실패를 무시하고 안전성 캐시 항목을 제거함.
  *
- * @param key - Cache key to remove. 제거할 캐시 키입니다.
+ * @param key - Cache key to remove. 제거할 캐시 키.
  */
 function removeSafetyCacheEntry(key: string): void {
   try {
@@ -128,11 +128,11 @@ function removeSafetyCacheEntry(key: string): void {
 
 /**
  * Reads a cached safety result for a code hash, when still current.
- * 현재 버전인 경우 코드 해시의 캐시된 안전성 결과를 읽습니다.
+ * 현재 버전인 경우 코드 해시의 캐시된 안전성 결과를 읽음.
  *
- * @param cacheKey - Cache key. 캐시 키입니다.
+ * @param cacheKey - Cache key. 캐시 키.
  * @returns Cached result, or `null` when absent or stale. 캐시된 결과이거나,
- * 없거나 오래되었으면 `null`입니다.
+ * 없거나 오래되었으면 `null`.
  */
 function readSafetyCache(cacheKey: string): CheckResult | null {
   let cachedResult: string | null;
@@ -157,10 +157,10 @@ function readSafetyCache(cacheKey: string): CheckResult | null {
 
 /**
  * Writes a safety result to the cache, purging stale entries on failure.
- * 실패하면 오래된 항목을 정리하고 안전성 결과를 캐시에 씁니다.
+ * 실패하면 오래된 항목을 정리하고 안전성 결과를 캐시에 씀.
  *
- * @param cacheKey - Cache key. 캐시 키입니다.
- * @param result - Result to store. 저장할 결과입니다.
+ * @param cacheKey - Cache key. 캐시 키.
+ * @param result - Result to store. 저장할 결과.
  */
 function writeSafetyCache(cacheKey: string, result: CheckResult): void {
   try {
@@ -190,11 +190,11 @@ function purgeSafetyCache(keepKey?: string) {
 
 /**
  * Records a blacklist violation for a node type and identifier name.
- * 노드 유형과 식별자 이름에 대한 블랙리스트 위반을 기록합니다.
+ * 노드 유형과 식별자 이름에 대한 블랙리스트 위반을 기록함.
  *
- * @param type - Dangerous node type. 위험한 노드 유형입니다.
- * @param name - Identifier name, when known. 식별자 이름이 있으면 그 이름입니다.
- * @param errors - Error collection to append to. 오류를 추가할 컬렉션입니다.
+ * @param type - Dangerous node type. 위험한 노드 유형.
+ * @param name - Identifier name, when known. 식별자 이름이 있으면 그 이름.
+ * @param errors - Error collection to append to. 오류를 추가할 컬렉션.
  */
 function validateNode(
   type: DangerousNodeType,
@@ -214,11 +214,11 @@ function validateNode(
 
 /**
  * Parses and rewrites plugin code, collecting safety violations.
- * 플러그인 코드를 파싱하고 다시 쓰며 안전성 위반을 수집합니다.
+ * 플러그인 코드를 파싱하고 다시 쓰며 안전성 위반을 수집함.
  *
- * @param code - Source code to transform. 변환할 소스 코드입니다.
- * @param errors - Error collection to append to. 오류를 추가할 컬렉션입니다.
- * @returns Rewritten source code. 다시 쓰인 소스 코드입니다.
+ * @param code - Source code to transform. 변환할 소스 코드.
+ * @param errors - Error collection to append to. 오류를 추가할 컬렉션.
+ * @returns Rewritten source code. 다시 쓰인 소스 코드.
  */
 async function transformPluginCode(
   code: string,

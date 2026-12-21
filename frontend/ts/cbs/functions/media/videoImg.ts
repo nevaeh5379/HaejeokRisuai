@@ -2,7 +2,7 @@ import { CbsDocFunction } from "../../base";
 
 /**
  * Doc-only CBS entry for `{{video-img}}`.
- * `{{video-img}}` 문서 전용 CBS 항목입니다.
+ * `{{video-img}}` 문서 전용 CBS 항목.
  */
 export class VideoImgCbsFunction extends CbsDocFunction {
   readonly name = "video-img";

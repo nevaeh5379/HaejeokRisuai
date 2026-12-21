@@ -31,7 +31,7 @@ type ContextualCacheKeyFn = (
 
 /**
  * Groups summary chunks by their parent summary, preserving insertion order.
- * 요약 청크를 상위 요약별로 그룹화하며 삽입 순서를 보존합니다.
+ * 요약 청크를 상위 요약별로 그룹화하며 삽입 순서를 보존함.
  */
 function groupChunksBySummary(
   chunks: SummaryChunk[],
@@ -123,7 +123,7 @@ export class HypaProcesserEx extends HypaProcesser {
    * Loads cached contextual vectors per summary group, collecting groups that
    * still need embedding.
    * 요약 그룹별로 캐시된 컨텍스트 벡터를 로드하고, 임베딩이 필요한 그룹을
-   * 수집합니다.
+   * 수집함.
    */
   private async loadContextualCache(
     summaryGroups: Map<Summary, SummaryChunk[]>,
@@ -155,7 +155,7 @@ export class HypaProcesserEx extends HypaProcesser {
 
   /**
    * Loads the per-group contextual vector cache from storage.
-   * 저장소에서 그룹별 컨텍스트 벡터 캐시를 로드합니다.
+   * 저장소에서 그룹별 컨텍스트 벡터 캐시를 로드함.
    */
   private async loadGroupCache(
     group: SummaryChunk[],

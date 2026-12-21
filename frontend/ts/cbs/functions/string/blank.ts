@@ -3,7 +3,7 @@ import type { RegisterCallbackResult } from "../../types";
 
 /**
  * CBS function `{{blank}}`.
- * `{{blank}}` CBS 함수입니다.
+ * `{{blank}}` CBS 함수.
  */
 export class BlankCbsFunction extends CbsFunction {
   readonly name = "blank";
@@ -12,9 +12,9 @@ export class BlankCbsFunction extends CbsFunction {
 
   /**
    * Runs `{{blank}}` and returns the result.
-   * `{{blank}}`을 실행해 결과를 반환합니다.
+   * `{{blank}}` 실행 결과를 반환함.
    *
-   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`입니다.
+   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(): RegisterCallbackResult {
       return "";

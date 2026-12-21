@@ -139,7 +139,7 @@ const SCRIPTING_API_DEFINITIONS: readonly ScriptingApiDefinition[] = [
 
 /**
  * Registers all scripting API functions on the target runtime using the provided context.
- * 제공된 컨텍스트를 사용하여 모든 스크립팅 API 함수를 대상 런타임에 등록합니다.
+ * 제공된 컨텍스트를 사용하여 모든 스크립팅 API 함수를 대상 런타임에 등록함.
  */
 export function registerScriptingApis(
   declareAPI: DeclareApiFn,

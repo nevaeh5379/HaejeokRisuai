@@ -17,7 +17,7 @@ import { CustomGUISettingMenuStore } from "../core/stores.svelte";
 
 /**
  * Formats the asset width slider value as display text.
- * 에셋 너비 슬라이더 값을 표시 텍스트로 형식화합니다.
+ * 에셋 너비 슬라이더 값을 표시 텍스트로 형식화함.
  *
  * @param value - Width value in rem, or -1 for unlimited. / rem 단위 너비 값 또는 무제한(-1).
  * @returns The display text. / 표시 텍스트.

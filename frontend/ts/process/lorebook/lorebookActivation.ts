@@ -114,11 +114,11 @@ type DirectiveInput = {
 
 /**
  * Creates the mutable directive accumulator for one lore entry.
- * 하나의 로어 항목에 대한 가변 지시문 누적 상태를 생성합니다.
+ * 하나의 로어 항목에 대한 가변 지시문 누적 상태를 생성함.
  *
- * @param entry - Lore entry being evaluated. 평가 중인 로어 항목입니다.
- * @param ctx - Activation context. 활성화 컨텍스트입니다.
- * @returns Initial activation state. 초기 활성화 상태입니다.
+ * @param entry - Lore entry being evaluated. 평가 중인 로어 항목.
+ * @param ctx - Activation context. 활성화 컨텍스트.
+ * @returns Initial activation state. 초기 활성화 상태.
  */
 function createActivationState(
   entry: loreBook,
@@ -146,13 +146,13 @@ function createActivationState(
 
 /**
  * Applies timing, greeting, and probability directives.
- * 타이밍, 인사말, 확률 지시문을 적용합니다.
+ * 타이밍, 인사말, 확률 지시문을 적용함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param name - Directive name. 지시문 이름입니다.
- * @param arg - Directive arguments. 지시문 인자입니다.
- * @param ctx - Activation context. 활성화 컨텍스트입니다.
- * @returns False when parsing should treat the directive as ignored. 파싱에서 지시문을 무시해야 하면 false입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param name - Directive name. 지시문 이름.
+ * @param arg - Directive arguments. 지시문 인자.
+ * @param ctx - Activation context. 활성화 컨텍스트.
+ * @returns False when parsing should treat the directive as ignored. 파싱에서 지시문을 무시해야 하면 false.
  */
 function applyTimingDirective(
   state: ActivationState,
@@ -181,12 +181,12 @@ function applyTimingDirective(
 
 /**
  * Applies placement, depth, role, and scan-depth directives.
- * 배치, 깊이, 역할, 스캔 깊이 지시문을 적용합니다.
+ * 배치, 깊이, 역할, 스캔 깊이 지시문을 적용함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param name - Directive name. 지시문 이름입니다.
- * @param arg - Directive arguments. 지시문 인자입니다.
- * @returns False when parsing should treat the directive as ignored. 파싱에서 지시문을 무시해야 하면 false입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param name - Directive name. 지시문 이름.
+ * @param arg - Directive arguments. 지시문 인자.
+ * @returns False when parsing should treat the directive as ignored. 파싱에서 지시문을 무시해야 하면 false.
  */
 function applyPlacementDirective(
   state: ActivationState,
@@ -249,11 +249,11 @@ function applyActivationPosition(
 
 /**
  * Applies lore injection and priority directives.
- * 로어 주입 및 우선순위 지시문을 적용합니다.
+ * 로어 주입 및 우선순위 지시문을 적용함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param name - Directive name. 지시문 이름입니다.
- * @param arg - Directive arguments. 지시문 인자입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param name - Directive name. 지시문 이름.
+ * @param arg - Directive arguments. 지시문 인자.
  */
 function applyInjectDirective(
   state: ActivationState,
@@ -292,11 +292,11 @@ function applyInjectDirective(
 
 /**
  * Applies search-key and matching-mode directives.
- * 검색 키 및 매칭 모드 지시문을 적용합니다.
+ * 검색 키 및 매칭 모드 지시문을 적용함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param name - Directive name. 지시문 이름입니다.
- * @param arg - Directive arguments. 지시문 인자입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param name - Directive name. 지시문 이름.
+ * @param arg - Directive arguments. 지시문 인자.
  */
 function applySearchDirective(
   state: ActivationState,
@@ -323,10 +323,10 @@ function applySearchDirective(
 
 /**
  * Applies activation and recursion state directives.
- * 활성화 및 재귀 상태 지시문을 적용합니다.
+ * 활성화 및 재귀 상태 지시문을 적용함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param name - Directive name. 지시문 이름입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param name - Directive name. 지시문 이름.
  */
 function applyStateDirective(state: ActivationState, name: string): void {
   if (name === "activate") state.forceState = "activate";
@@ -338,11 +338,11 @@ function applyStateDirective(state: ActivationState, name: string): void {
 
 /**
  * Builds the persistent chat variable key for match persistence.
- * 매치 지속성용 영구 채팅 변수 키를 생성합니다.
+ * 매치 지속성용 영구 채팅 변수 키를 생성함.
  *
- * @param prefix - Variable key prefix. 변수 키 접두사입니다.
- * @param entry - Lore entry being evaluated. 평가 중인 로어 항목입니다.
- * @returns Chat variable key. 채팅 변수 키입니다.
+ * @param prefix - Variable key prefix. 변수 키 접두사.
+ * @param entry - Lore entry being evaluated. 평가 중인 로어 항목.
+ * @returns Chat variable key. 채팅 변수 키.
  */
 function matchPersistenceKey(prefix: string, entry: loreBook): string {
   return (
@@ -352,13 +352,13 @@ function matchPersistenceKey(prefix: string, entry: loreBook): string {
 
 /**
  * Applies keep/dont-activate-after-match variable directives.
- * 매치 후 활성화 유지/비활성화 변수 지시문을 적용합니다.
+ * 매치 후 활성화 유지/비활성화 변수 지시문을 적용함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param entry - Lore entry being evaluated. 평가 중인 로어 항목입니다.
- * @param name - Directive name. 지시문 이름입니다.
- * @param chatVarTarget - Chat variable target. 채팅 변수 대상입니다.
- * @returns Always false to preserve decorator fallback behavior. 데코레이터 대체 동작을 유지하기 위해 항상 false입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param entry - Lore entry being evaluated. 평가 중인 로어 항목.
+ * @param name - Directive name. 지시문 이름.
+ * @param chatVarTarget - Chat variable target. 채팅 변수 대상.
+ * @returns Always false to preserve decorator fallback behavior. 데코레이터 대체 동작 유지를 위해 항상 false.
  */
 function applyMatchVariableDirective(
   state: ActivationState,
@@ -386,11 +386,11 @@ function applyMatchVariableDirective(
 
 /**
  * Applies the disable_ui_prompt directive.
- * disable_ui_prompt 지시문을 적용합니다.
+ * disable_ui_prompt 지시문을 적용함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param arg - Directive arguments. 지시문 인자입니다.
- * @returns False when the target prompt name is unsupported. 대상 프롬프트 이름이 지원되지 않으면 false입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param arg - Directive arguments. 지시문 인자.
+ * @returns False when the target prompt name is unsupported. 대상 프롬프트 이름이 지원되지 않으면 false.
  */
 function applyDisableUIPromptDirective(
   state: ActivationState,
@@ -405,10 +405,10 @@ function applyDisableUIPromptDirective(
 
 /**
  * Routes one lore decorator into its activation directive handler.
- * 로어 데코레이터 하나를 활성화 지시문 핸들러로 분배합니다.
+ * 로어 데코레이터 하나를 활성화 지시문 핸들러로 분배함.
  *
- * @param input - Directive input bundle. 지시문 입력 묶음입니다.
- * @returns False when the decorator should fall back. 데코레이터가 대체 처리되어야 하면 false입니다.
+ * @param input - Directive input bundle. 지시문 입력 묶음.
+ * @returns False when the decorator should fall back. 데코레이터가 대체 처리되어야 하면 false.
  */
 function applyActivationDirective(input: DirectiveInput): boolean | void {
   const { entry, state, name, arg, ctx } = input;
@@ -445,12 +445,12 @@ function applyActivationDirective(input: DirectiveInput): boolean | void {
 
 /**
  * Resolves child lore content from its earlier parent entry.
- * 이전 부모 항목에서 child 로어 내용을 해석합니다.
+ * 이전 부모 항목에서 child 로어 내용을 해석함.
  *
- * @param fullLore - Combined lore entries. 결합된 로어 항목입니다.
- * @param index - Index of the child entry. child 항목의 인덱스입니다.
- * @param activatedIndexes - Already activated entry indexes. 이미 활성화된 항목 인덱스입니다.
- * @param state - Activation state to mutate. 변경할 활성화 상태입니다.
+ * @param fullLore - Combined lore entries. 결합된 로어 항목.
+ * @param index - Index of the child entry. child 항목의 인덱스.
+ * @param activatedIndexes - Already activated entry indexes. 이미 활성화된 항목 인덱스.
+ * @param state - Activation state to mutate. 변경할 활성화 상태.
  */
 function applyChildLore(
   fullLore: loreBook[],
@@ -474,13 +474,13 @@ function applyChildLore(
 
 /**
  * Tests one search query against the current chat.
- * 현재 채팅에 대해 검색 쿼리 하나를 검사합니다.
+ * 현재 채팅에 대해 검색 쿼리 하나를 검사함.
  *
- * @param query - Search query to test. 검사할 검색 쿼리입니다.
- * @param entry - Lore entry being tested. 검사 중인 로어 항목입니다.
- * @param state - Current activation state. 현재 활성화 상태입니다.
- * @param ctx - Activation context. 활성화 컨텍스트입니다.
- * @returns True when the query condition passes. 쿼리 조건이 통과하면 true입니다.
+ * @param query - Search query to test. 검사할 검색 쿼리.
+ * @param entry - Lore entry being tested. 검사 중인 로어 항목.
+ * @param state - Current activation state. 현재 활성화 상태.
+ * @param ctx - Activation context. 활성화 컨텍스트.
+ * @returns True when the query condition passes. 쿼리 조건이 통과하면 true.
  */
 function testSearchQuery(
   query: ActivationQuery,
@@ -511,11 +511,11 @@ function testSearchQuery(
 
 /**
  * Runs the search queries for a lore entry unless searching is skipped.
- * 검색을 건너뛰지 않는 한 로어 항목의 검색 쿼리를 실행합니다.
+ * 검색을 건너뛰지 않는 한 로어 항목의 검색 쿼리를 실행함.
  *
- * @param entry - Lore entry being evaluated. 평가 중인 로어 항목입니다.
- * @param state - Activation state to mutate. 변경할 활성화 상태입니다.
- * @param ctx - Activation context. 활성화 컨텍스트입니다.
+ * @param entry - Lore entry being evaluated. 평가 중인 로어 항목.
+ * @param state - Activation state to mutate. 변경할 활성화 상태.
+ * @param ctx - Activation context. 활성화 컨텍스트.
  */
 function runLoreSearch(
   entry: loreBook,
@@ -544,12 +544,12 @@ function runLoreSearch(
 
 /**
  * Persists keep/dont-activate flags after an entry activates.
- * 항목 활성화 후 유지/비활성화 플래그를 저장합니다.
+ * 항목 활성화 후 유지/비활성화 플래그를 저장함.
  *
- * @param entry - Activated lore entry. 활성화된 로어 항목입니다.
- * @param state - Activation state. 활성화 상태입니다.
- * @param chatVarTarget - Chat variable target. 채팅 변수 대상입니다.
- * @param readOnly - Whether variable writes are suppressed. 변수 쓰기 억제 여부입니다.
+ * @param entry - Activated lore entry. 활성화된 로어 항목.
+ * @param state - Activation state. 활성화 상태.
+ * @param chatVarTarget - Chat variable target. 채팅 변수 대상.
+ * @param readOnly - Whether variable writes are suppressed. 변수 쓰기 억제 여부.
  */
 function persistMatchFlags(
   entry: loreBook,
@@ -576,13 +576,13 @@ function persistMatchFlags(
 
 /**
  * Applies a lore entry's activation outcome to the active collection.
- * 로어 항목의 활성화 결과를 활성 컬렉션에 적용합니다.
+ * 로어 항목의 활성화 결과를 활성 컬렉션에 적용함.
  *
- * @param entry - Lore entry being evaluated. 평가 중인 로어 항목입니다.
- * @param index - Entry index in the combined lore list. 결합된 로어 목록의 항목 인덱스입니다.
- * @param state - Final activation state. 최종 활성화 상태입니다.
- * @param ctx - Activation context. 활성화 컨텍스트입니다.
- * @returns True when recursive matching should continue. 재귀 매칭을 계속해야 하면 true입니다.
+ * @param entry - Lore entry being evaluated. 평가 중인 로어 항목.
+ * @param index - Entry index in the combined lore list. 결합된 로어 목록의 항목 인덱스.
+ * @param state - Final activation state. 최종 활성화 상태.
+ * @param ctx - Activation context. 활성화 컨텍스트.
+ * @returns True when recursive matching should continue. 재귀 매칭을 계속해야 하면 true.
  */
 function applyActivationOutcome(
   entry: loreBook,
@@ -632,10 +632,10 @@ function applyActivationOutcome(
 
 /**
  * Applies server-recursive lore results into the activation collections.
- * 서버 재귀 로어 결과를 활성화 컬렉션에 적용합니다.
+ * 서버 재귀 로어 결과를 활성화 컬렉션에 적용함.
  *
- * @param serverLore - Server recursive lore result. 서버 재귀 로어 결과입니다.
- * @param ctx - Activation context. 활성화 컨텍스트입니다.
+ * @param serverLore - Server recursive lore result. 서버 재귀 로어 결과.
+ * @param ctx - Activation context. 활성화 컨텍스트.
  */
 export function applyServerRecursiveLore(
   serverLore: ServerRecursiveLore,
@@ -669,21 +669,13 @@ export function applyServerRecursiveLore(
 }
 
 /**
- * Runs the browser-side recursive lore activation loop.
- * 브라우저 측 재귀 로어 활성화 루프를 실행합니다.
- *
- * @param fullLore - Combined lore entries. 결합된 로어 항목입니다.
- * @param ctx - Activation context. 활성화 컨텍스트입니다.
- * @param initialMatching - Whether another matching pass is needed. 추가 매칭 패스가 필요한지 여부입니다.
- */
-/**
  * Evaluates one lore candidate and updates activation collections.
- * 로어 후보 하나를 평가하고 활성화 컬렉션을 갱신합니다.
+ * 로어 후보 하나를 평가하고 활성화 컬렉션을 갱신함.
  *
- * @param fullLore - Combined lore entries. 결합된 로어 항목입니다.
- * @param index - Candidate index. 후보 인덱스입니다.
- * @param ctx - Activation context. 활성화 컨텍스트입니다.
- * @returns True when recursive matching should continue. 재귀 매칭을 계속해야 하면 true입니다.
+ * @param fullLore - Combined lore entries. 결합된 로어 항목.
+ * @param index - Candidate index. 후보 인덱스.
+ * @param ctx - Activation context. 활성화 컨텍스트.
+ * @returns True when recursive matching should continue. 재귀 매칭을 계속해야 하면 true.
  */
 function processLoreCandidate(
   fullLore: loreBook[],
@@ -704,12 +696,12 @@ function processLoreCandidate(
 
 /**
  * Checks whether a lore candidate still needs evaluation in this pass.
- * 이번 패스에서 로어 후보를 계속 평가해야 하는지 확인합니다.
+ * 이번 패스에서 로어 후보를 계속 평가해야 하는지 확인함.
  *
- * @param entry - Candidate lore entry. 후보 로어 항목입니다.
- * @param index - Candidate index. 후보 인덱스입니다.
- * @param ctx - Activation context. 활성화 컨텍스트입니다.
- * @returns True when the candidate should be evaluated. 후보를 평가해야 하면 true입니다.
+ * @param entry - Candidate lore entry. 후보 로어 항목.
+ * @param index - Candidate index. 후보 인덱스.
+ * @param ctx - Activation context. 활성화 컨텍스트.
+ * @returns True when the candidate should be evaluated. 후보를 평가해야 하면 true.
  */
 function shouldEvaluateLoreCandidate(
   entry: loreBook,
@@ -723,11 +715,11 @@ function shouldEvaluateLoreCandidate(
 
 /**
  * Runs one full pass over all lore candidates.
- * 모든 로어 후보에 대해 전체 패스 하나를 실행합니다.
+ * 모든 로어 후보에 대해 전체 패스 하나를 실행함.
  *
- * @param fullLore - Combined lore entries. 결합된 로어 항목입니다.
- * @param ctx - Activation context. 활성화 컨텍스트입니다.
- * @returns True when recursive matching requires another pass. 재귀 매칭에 추가 패스가 필요하면 true입니다.
+ * @param fullLore - Combined lore entries. 결합된 로어 항목.
+ * @param ctx - Activation context. 활성화 컨텍스트.
+ * @returns True when recursive matching requires another pass. 재귀 매칭에 추가 패스가 필요하면 true.
  */
 function runLoreActivationPass(
   fullLore: loreBook[],
@@ -742,6 +734,14 @@ function runLoreActivationPass(
   return matching;
 }
 
+/**
+ * Runs the browser-side recursive lore activation loop.
+ * 브라우저 측 재귀 로어 활성화 루프를 실행함.
+ *
+ * @param fullLore - Combined lore entries. 결합된 로어 항목.
+ * @param ctx - Activation context. 활성화 컨텍스트.
+ * @param initialMatching - Whether another matching pass is needed. 추가 매칭 패스 필요 여부.
+ */
 export function runLoreActivationLoop(
   fullLore: loreBook[],
   ctx: ActivationContext,
@@ -755,10 +755,10 @@ export function runLoreActivationLoop(
 
 /**
  * Applies one injected lore entry to its target active entry.
- * 주입된 로어 항목 하나를 대상 활성 항목에 적용합니다.
+ * 주입된 로어 항목 하나를 대상 활성 항목에 적용함.
  *
- * @param lore - Injecting lore entry. 주입하는 로어 항목입니다.
- * @param actives - Active entries available as targets. 대상으로 사용 가능한 활성 항목입니다.
+ * @param lore - Injecting lore entry. 주입하는 로어 항목.
+ * @param actives - Active entries available as targets. 대상으로 사용 가능한 활성 항목.
  */
 function applyLoreInjection(lore: LoreActive, actives: LoreActive[]): void {
   const inject = lore.inject;
@@ -786,12 +786,12 @@ function applyLoreInjection(lore: LoreActive, actives: LoreActive[]): void {
 
 /**
  * Finalizes active lore entries with token budgets and injections.
- * 토큰 예산과 주입을 적용하여 활성 로어 항목을 마무리합니다.
+ * 토큰 예산과 주입을 적용하여 활성 로어 항목을 마무리함.
  *
- * @param actives - Activated lore entries. 활성화된 로어 항목입니다.
- * @param activeTokenTexts - Parsed text for each active entry. 각 활성 항목의 파싱된 텍스트입니다.
- * @param loreToken - Token budget. 토큰 예산입니다.
- * @returns Final active entries in output order. 출력 순서대로 정렬된 최종 활성 항목입니다.
+ * @param actives - Activated lore entries. 활성화된 로어 항목.
+ * @param activeTokenTexts - Parsed text for each active entry. 각 활성 항목의 파싱된 텍스트.
+ * @param loreToken - Token budget. 토큰 예산.
+ * @returns Final active entries in output order. 출력 순서대로 정렬된 최종 활성 항목.
  */
 export async function finalizeLoreActives(
   actives: LoreActive[],

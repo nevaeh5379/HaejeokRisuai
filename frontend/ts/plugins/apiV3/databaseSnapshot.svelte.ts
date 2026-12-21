@@ -16,7 +16,7 @@ type SnapshotSourceEntry = {
 
 /**
  * Encodes database values into bounded snapshot operation batches.
- * 데이터베이스 값을 제한된 배치 크기의 스냅샷 연산으로 인코딩합니다.
+ * 데이터베이스 값을 제한된 배치 크기의 스냅샷 연산으로 인코딩함.
  */
 class SnapshotEncoder {
   #batch: SnapshotOperation[] = [];
@@ -35,9 +35,9 @@ class SnapshotEncoder {
 
   /**
    * Accounts for the text size carried by one operation.
-   * 연산 하나가 운반하는 텍스트 크기를 누적합니다.
+   * 연산 하나가 운반하는 텍스트 크기를 누적함.
    *
-   * @param operation - Operation to account for. 누적할 연산입니다.
+   * @param operation - Operation to account for. 누적할 연산.
    */
   #accountTextUnits(operation: SnapshotOperation): void {
     if (operation[0] === "set") {
@@ -75,10 +75,10 @@ class SnapshotEncoder {
 
   /**
    * Encodes one top-level root value with a fresh identity map.
-   * 새로운 식별자 맵으로 최상위 루트 값 하나를 인코딩합니다.
+   * 새로운 식별자 맵으로 최상위 루트 값 하나를 인코딩함.
    *
-   * @param root - Root value to encode. 인코딩할 루트 값입니다.
-   * @returns Encoded snapshot value. 인코딩된 스냅샷 값입니다.
+   * @param root - Root value to encode. 인코딩할 루트 값.
+   * @returns Encoded snapshot value. 인코딩된 스냅샷 값.
    */
   encodeRoot(root: unknown): SnapshotValue {
     return this.encode(root, new WeakMap<object, number>(), null, true);
@@ -137,11 +137,11 @@ class SnapshotEncoder {
 
   /**
    * Calls a value's `toJSON` method when it is present and eligible.
-   * 자격이 있는 경우 값의 `toJSON` 메서드를 호출합니다.
+   * 자격이 있는 경우 값의 `toJSON` 메서드를 호출함.
    *
-   * @param value - Object to inspect. 검사할 객체입니다.
+   * @param value - Object to inspect. 검사할 객체.
    * @returns Whether a result was produced and, if so, that result. 결과가
-   * 생성되었는지와, 생성되었다면 그 결과입니다.
+   * 생성되었는지와, 생성되었다면 그 결과.
    */
   callToJson(
     value: object,
@@ -161,13 +161,13 @@ class SnapshotEncoder {
 
   /**
    * Encodes an array, emitting element operations in index order.
-   * 배열을 인코딩하고 인덱스 순서대로 요소 연산을 내보냅니다.
+   * 배열을 인코딩하고 인덱스 순서대로 요소 연산을 내보냄.
    *
-   * @param value - Array to encode. 인코딩할 배열입니다.
-   * @param cloned - Identity map for this root. 이 루트의 식별자 맵입니다.
+   * @param value - Array to encode. 인코딩할 배열.
+   * @param cloned - Identity map for this root. 이 루트의 식별자 맵.
    * @param original - Original instance mapped to the same id, if any. 동일한
-   * id로 매핑할 원래 인스턴스가 있으면 그 인스턴스입니다.
-   * @returns Encoded reference to the array node. 배열 노드에 대한 인코딩된 참조입니다.
+   * id로 매핑할 원래 인스턴스가 있으면 그 인스턴스.
+   * @returns Encoded reference to the array node. 배열 노드에 대한 인코딩된 참조.
    */
   encodeArray<T>(
     value: readonly T[],
@@ -188,13 +188,13 @@ class SnapshotEncoder {
 
   /**
    * Encodes a plain object, emitting property operations in key order.
-   * 일반 객체를 인코딩하고 키 순서대로 속성 연산을 내보냅니다.
+   * 일반 객체를 인코딩하고 키 순서대로 속성 연산을 내보냄.
    *
-   * @param value - Plain object to encode. 인코딩할 일반 객체입니다.
-   * @param cloned - Identity map for this root. 이 루트의 식별자 맵입니다.
+   * @param value - Plain object to encode. 인코딩할 일반 객체.
+   * @param cloned - Identity map for this root. 이 루트의 식별자 맵.
    * @param original - Original instance mapped to the same id, if any. 동일한
-   * id로 매핑할 원래 인스턴스가 있으면 그 인스턴스입니다.
-   * @returns Encoded reference to the object node. 객체 노드에 대한 인코딩된 참조입니다.
+   * id로 매핑할 원래 인스턴스가 있으면 그 인스턴스.
+   * @returns Encoded reference to the object node. 객체 노드에 대한 인코딩된 참조.
    */
   encodePlainObject(
     value: object,
@@ -219,11 +219,11 @@ class SnapshotEncoder {
 
   /**
    * Defers an opaque native leaf to the final structured-clone batch.
-   * 불투명한 네이티브 리프를 마지막 구조화 클론 배치로 미룹니다.
+   * 불투명한 네이티브 리프를 마지막 구조화 클론 배치로 미룸.
    *
-   * @param value - Native value to defer. 미룰 네이티브 값입니다.
-   * @param topLevel - Whether the value is a root value. 루트 값인지 여부입니다.
-   * @returns Encoded reference to the native node. 네이티브 노드에 대한 인코딩된 참조입니다.
+   * @param value - Native value to defer. 미룰 네이티브 값.
+   * @param topLevel - Whether the value is a root value. 루트 값인지 여부.
+   * @returns Encoded reference to the native node. 네이티브 노드에 대한 인코딩된 참조.
    */
   encodeNative(value: object, topLevel: boolean): SnapshotValue {
     const id = this.#nextId++;
@@ -266,7 +266,7 @@ export class DatabaseSnapshotTransfer {
 
 /**
  * Inputs for {@link prepareDatabaseSnapshot}.
- * {@link prepareDatabaseSnapshot}의 입력입니다.
+ * {@link prepareDatabaseSnapshot}의 입력.
  */
 export type DatabaseSnapshotSource = {
   database: Partial<PluginDatabaseFields>;
@@ -279,12 +279,12 @@ export type DatabaseSnapshotSource = {
 
 /**
  * Resolves how one snapshot key is read, including lazy asynchronous loads.
- * 스냅샷 키 하나를 어떻게 읽을지, 지연 비동기 로드를 포함해 확인합니다.
+ * 스냅샷 키 하나를 어떻게 읽을지, 지연 비동기 로드를 포함해 확인함.
  *
- * @param key - Database key to resolve. 확인할 데이터베이스 키입니다.
- * @param source - Snapshot source inputs. 스냅샷 소스 입력입니다.
+ * @param key - Database key to resolve. 확인할 데이터베이스 키.
+ * @param source - Snapshot source inputs. 스냅샷 소스 입력.
  * @returns Read function and whether it is asynchronous. 읽기 함수와 비동기
- * 여부입니다.
+ * 여부.
  */
 function resolveSnapshotEntry(
   key: string,
@@ -311,10 +311,10 @@ function resolveSnapshotEntry(
 
 /**
  * Prepares a bounded snapshot transfer over the allowed database keys.
- * 허용된 데이터베이스 키들에 대해 제한된 스냅샷 전송을 준비합니다.
+ * 허용된 데이터베이스 키들에 대해 제한된 스냅샷 전송을 준비함.
  *
- * @param source - Snapshot source inputs. 스냅샷 소스 입력입니다.
- * @returns Transfer handle for sending the snapshot. 스냅샷을 전송할 전송 핸들입니다.
+ * @param source - Snapshot source inputs. 스냅샷 소스 입력.
+ * @returns Transfer handle for sending the snapshot. 스냅샷을 전송할 전송 핸들.
  */
 export function prepareDatabaseSnapshot(
   source: DatabaseSnapshotSource,

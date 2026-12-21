@@ -52,7 +52,7 @@ const maxTranslationCacheEntries = 128;
  * Stores a translation in the LRU cache, evicting the oldest entry when the
  * cache grows past its maximum size.
  * 번역을 LRU 캐시에 저장하며, 캐시가 최대 크기를 넘으면 가장 오래된
- * 항목을 제거합니다.
+ * 항목을 제거함.
  *
  * @param key - Cache key. / 캐시 키.
  * @param value - Translated value. / 번역된 값.
@@ -71,9 +71,9 @@ let waitTrans = 0;
 /**
  * Throttles DeepLX requests so that consecutive calls are spaced at least
  * three seconds apart.
- * DeepLX 요청을 제한하여 연속 호출 최소 간격을 3초로 맞춥니다.
+ * DeepLX 요청을 제한하여 연속 호출 최소 간격을 3초로 맞춤.
  *
- * @param noWaitForTranslate - When true, throttling is skipped. / true이면 제한을 건너뜁니다.
+ * @param noWaitForTranslate - When true, throttling is skipped. / true이면 제한을 건너뜀.
  */
 async function waitForDeeplThrottle(
   noWaitForTranslate: boolean | undefined,
@@ -87,7 +87,7 @@ async function waitForDeeplThrottle(
 
 /**
  * Computes the source language code for a translation request.
- * 번역 요청의 원본 언어 코드를 계산합니다.
+ * 번역 요청의 원본 언어 코드를 계산함.
  *
  * @param translatorType - Configured translator engine. / 설정된 번역 엔진.
  * @param translatorInputLanguage - User-configured input language. / 사용자가 설정한 입력 언어.
@@ -108,7 +108,7 @@ function resolveSourceLanguage(
  * Translates text using the configured translator engine, serving repeated
  * requests from an in-memory cache.
  * 설정된 번역 엔진으로 텍스트를 번역하며, 반복 요청은 메모리 캐시에서
- * 제공합니다.
+ * 제공함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @param reverse - Whether to translate back to the source language. / 원본 언어로 되번역할지 여부.
@@ -146,7 +146,7 @@ export async function translate(text: string, reverse: boolean) {
 }
 
 /** Options accepted by a translation run.
- * 번역 실행이 받는 옵션입니다. */
+ * 번역 실행이 받는 옵션. */
 interface TranslatorRunArg {
   from: string;
   to: string;
@@ -157,7 +157,7 @@ interface TranslatorRunArg {
 /**
  * Detects lines that must never be merged or translated, such as embedded
  * media directives and blank lines.
- * 임베디드 미디어 지시어와 빈 줄처럼 병합·번역하면 안 되는 줄을 감지합니다.
+ * 임베디드 미디어 지시어와 빈 줄처럼 병합·번역하면 안 되는 줄을 감지함.
  *
  * @param line - Source line. / 원본 줄.
  * @returns Whether the line passes through untranslated. / 번역 없이 통과하는 줄이면 true.
@@ -176,7 +176,7 @@ function isPassthroughLine(line: string): boolean {
  * Splits text into translatable chunks, merging consecutive translatable
  * lines and keeping passthrough lines separate.
  * 텍스트를 번역 가능한 청크로 나누어 연속된 번역 대상 줄은 병합하고
- * 통과 줄은 분리해 유지합니다.
+ * 통과 줄은 분리해 유지함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @returns Chunks paired with their translatable flag. / 번역 가능 여부가 짝을 이루는 청크 배열.
@@ -202,7 +202,7 @@ function buildTranslationChunks(text: string): [string, boolean][] {
  * Translates text through the configured engine and caches the result when
  * no translator note is attached.
  * 설정된 엔진으로 텍스트를 번역하며 번역기 노트가 없으면 결과를
- * 캐시합니다.
+ * 캐시함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @param from - Source language code. / 원본 언어 코드.
@@ -263,18 +263,18 @@ export async function runTranslator(
 }
 
 /** Zod schema of a successful DeepL API response.
- * 성공한 DeepL API 응답의 Zod 스키마입니다. */
+ * 성공한 DeepL API 응답의 Zod 스키마. */
 const deeplResponseSchema = z.object({
   translations: z.array(z.object({ text: z.string() })),
 });
 
 /** Zod schema of a successful DeepLX API response.
- * 성공한 DeepLX API 응답의 Zod 스키마입니다. */
+ * 성공한 DeepLX API 응답의 Zod 스키마. */
 const deeplXResponseSchema = z.object({ data: z.string() });
 
 /**
  * Translates text through the DeepL REST API.
- * DeepL REST API로 텍스트를 번역합니다.
+ * DeepL REST API로 텍스트를 번역함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @param arg - Translation options. / 번역 옵션.
@@ -315,7 +315,7 @@ async function translateDeepL(
 
 /**
  * Normalizes a DeepLX base URL into its translate endpoint.
- * DeepLX 기본 URL을 translate 엔드포인트로 정규화합니다.
+ * DeepLX 기본 URL을 translate 엔드포인트로 정규화함.
  *
  * @param baseUrl - Configured DeepLX base URL. / 설정된 DeepLX 기본 URL.
  * @returns The normalized translate endpoint URL. / 정규화된 translate 엔드포인트 URL.
@@ -329,12 +329,12 @@ function buildDeeplXUrl(baseUrl: string): string {
 
 /**
  * Translates text through a self-hosted DeepLX endpoint.
- * 자체 호스팅 DeepLX 엔드포인트로 텍스트를 번역합니다.
+ * 자체 호스팅 DeepLX 엔드포인트로 텍스트를 번역함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @param arg - Translation options. / 번역 옵션.
  * @param options - DeepLX endpoint and token options. / DeepLX 엔드포인트 및 토큰 옵션.
- * @param noWaitForTranslate - When true, request throttling is skipped. / true이면 요청 제한을 건너뜁니다.
+ * @param noWaitForTranslate - When true, request throttling is skipped. / true이면 요청 제한을 건너뜀.
  * @returns The translated text or an `ERR::` prefixed error. / 번역된 텍스트 또는 `ERR::` 접두사 오류.
  */
 async function translateDeepLX(
@@ -382,7 +382,7 @@ async function translateDeepLX(
  * Translates text through the experimental Google Translate mobile endpoint
  * when a high-quality fetch route is available.
  * 고품질_fetch_ 경로를 사용할 수 있을 때 실험적 Google Translate 모바일
- * 엔드포인트로 텍스트를 번역합니다.
+ * 엔드포인트로 텍스트를 번역함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @param arg - Translation options. / 번역 옵션.
@@ -420,7 +420,7 @@ async function translateGoogleExperimental(
 
 /**
  * Translates text through the plain Google Translate guest endpoint.
- * 일반 Google Translate 게스트 엔드포인트로 텍스트를 번역합니다.
+ * 일반 Google Translate 게스트 엔드포인트로 텍스트를 번역함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @param arg - Translation options. / 번역 옵션.
@@ -464,7 +464,7 @@ async function translateGoogleFallback(
  * Translates text through Google, using the experimental endpoint when
  * enabled and available.
  * 사용 가능하고 활성화된 경우 실험적 엔드포인트를 사용하여 Google로
- * 텍스트를 번역합니다.
+ * 텍스트를 번역함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @param arg - Translation options. / 번역 옵션.
@@ -487,7 +487,7 @@ async function translateGoogle(
  * Dispatches translation to the configured engine: LLM, DeepL, DeepLX,
  * Bergamot, or Google.
  * 번역을 설정된 엔진(LLM, DeepL, DeepLX, Bergamot, Google)으로
- * 전달합니다.
+ * 전달함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @param arg - Translation options. / 번역 옵션.
@@ -538,7 +538,7 @@ async function translateMain(
 
 /**
  * Translates Vox (Japanese) text back to English.
- * Vox(일본어) 텍스트를 영어로 되번역합니다.
+ * Vox(일본어) 텍스트를 영어로 되번역함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @returns The translated text. / 번역된 텍스트.
@@ -549,7 +549,7 @@ export async function translateVox(text: string) {
 
 /**
  * Translates text from English to Japanese.
- * 텍스트를 영어에서 일본어로 번역합니다.
+ * 텍스트를 영어에서 일본어로 번역함.
  *
  * @param text - Source text. / 원본 텍스트.
  * @returns The translated text. / 번역된 텍스트.
@@ -560,7 +560,7 @@ async function jaTrans(text: string) {
 
 /**
  * Reports whether the configured translator is an experimental backend.
- * 설정된 번역기가 실험적 백엔드인지 보고합니다.
+ * 설정된 번역기가 실험적 백엔드인지 보고함.
  *
  * @returns True for LLM, DeepL, or DeepLX. / LLM, DeepL, DeepLX이면 true.
  */
@@ -575,7 +575,7 @@ export async function isExpTranslator(): Promise<boolean> {
 }
 
 /** Positional arguments accepted by `translateHTML`.
- * `translateHTML`이 받는 위치 인자입니다. */
+ * `translateHTML`이 받는 위치 인자. */
 interface TranslateHTMLFn {
   (
     html: string,
@@ -588,7 +588,7 @@ interface TranslateHTMLFn {
 }
 
 /** Shared context for HTML translation passes.
- * HTML 번역 패스의 공통 컨텍스트입니다. */
+ * HTML 번역 패스의 공통 컨텍스트. */
 interface HtmlTranslationTarget {
   charArg: simpleCharacterArgument | string;
   alwaysExistChar: TranslationCharacter;
@@ -597,7 +597,7 @@ interface HtmlTranslationTarget {
 }
 
 /** Engine dispatch context assembled from settings and call arguments.
- * 설정과 호출 인자로부터 조립된 엔진 전달 컨텍스트입니다. */
+ * 설정과 호출 인자로부터 조립된 엔진 전달 컨텍스트. */
 interface HtmlEngineContext {
   html: string;
   reverse: boolean;
@@ -612,7 +612,7 @@ interface HtmlEngineContext {
 }
 
 /** Full context used while walking the translated DOM.
- * 번역된 DOM을 순회하는 동안 사용되는 전체 컨텍스트입니다. */
+ * 번역된 DOM을 순회하는 동안 사용되는 전체 컨텍스트. */
 interface DomTranslateContext extends HtmlTranslationTarget {
   reverse: boolean;
   combineTranslation: boolean;
@@ -621,7 +621,7 @@ interface DomTranslateContext extends HtmlTranslationTarget {
 }
 
 /** Fallback character used when no real character is available.
- * 실제 캐릭터가 없을 때 사용되는 대체 캐릭터입니다. */
+ * 실제 캐릭터가 없을 때 사용되는 대체 캐릭터. */
 function createFallbackSimpleChar(): simpleCharacterArgument {
   return {
     type: "simple",
@@ -635,8 +635,8 @@ function createFallbackSimpleChar(): simpleCharacterArgument {
 /**
  * Resolves the character used for script processing: the given argument wins,
  * otherwise the active or target character is loaded.
- * 스크립트 처리에 사용되는 캐릭터를 해석합니다: 전달된 인자가 우선하며,
- * 없으면 활성 또는 대상 캐릭터를 로드합니다.
+ * 스크립트 처리에 사용되는 캐릭터를 해석함: 전달된 인자가 우선하며,
+ * 없으면 활성 또는 대상 캐릭터를 로드함.
  *
  * @param charArg - Character argument from the caller. / 호출자의 캐릭터 인자.
  * @param chatTarget - Optional chat execution target. / 선택적 채팅 실행 대상.
@@ -663,7 +663,7 @@ async function resolveAlwaysExistChar(
  * Reports whether the output must stay untranslated while a chat is running
  * with an experimental engine without a cache hit.
  * 실험적 엔진으로 채팅이 실행 중이고 캐시 적중이 없을 때 출력을
- * 번역 없이 유지해야 하는지 보고합니다.
+ * 번역 없이 유지해야 하는지 보고함.
  *
  * @param translatorType - Configured translator engine. / 설정된 번역 엔진.
  * @param html - Source HTML. / 원본 HTML.
@@ -684,7 +684,7 @@ async function shouldSkipWhileChatting(
 
 /**
  * Plays the notification sound configured for translation completion.
- * 번역 완료 시 재생되도록 설정된 알림음을 재생합니다.
+ * 번역 완료 시 재생되도록 설정된 알림음을 재생함.
  */
 function playTranslateEndSound(): void {
   const audio = new Audio(sendSound);
@@ -693,7 +693,7 @@ function playTranslateEndSound(): void {
 
 /**
  * Applies the edittrans regex scripts to LLM-translated HTML.
- * LLM으로 번역된 HTML에 edittrans 정규식 스크립트를 적용합니다.
+ * LLM으로 번역된 HTML에 edittrans 정규식 스크립트를 적용함.
  *
  * @param ctx - Engine dispatch context. / 엔진 전달 컨텍스트.
  * @returns The processed HTML. / 처리된 HTML.
@@ -718,7 +718,7 @@ async function translateHtmlWithLlm(
  * Translates HTML with the offline Bergamot engine and applies edittrans
  * regex scripts.
  * 오프라인 Bergamot 엔진으로 HTML을 번역하고 edittrans 정규식 스크립트를
- * 적용합니다.
+ * 적용함.
  *
  * @param ctx - Engine dispatch context. / 엔진 전달 컨텍스트.
  * @returns The processed HTML. / 처리된 HTML.
@@ -744,7 +744,7 @@ async function translateHtmlWithBergamot(
 }
 
 /** Mutable state of the super-chunked translation buffer.
- * 슈퍼 청크 번역 버퍼의 가변 상태입니다. */
+ * 슈퍼 청크 번역 버퍼의 가변 상태. */
 interface ChunkTranslator {
   push(node: Node, text: string): Promise<void>;
   flush(force?: boolean, additionalLength?: number): Promise<void>;
@@ -754,7 +754,7 @@ interface ChunkTranslator {
  * Creates the super-chunk translator that buffers small text nodes and
  * translates them in batches.
  * 작은 텍스트 노드를 버퍼링하여 일괄 번역하는 슈퍼 청크 번역기를
- * 생성합니다.
+ * 생성함.
  *
  * @param reverse - Whether to translate back to the source language. / 원본 언어로 되번역할지 여부.
  * @param superChunked - Whether super-chunking is enabled. / 슈퍼 청크 사용 여부.
@@ -808,7 +808,7 @@ function createChunkTranslator(
  * Translates the text of one DOM node, optionally re-running editdisplay
  * scripts and replacing the node when the script changes the output.
  * 하나의 DOM 노드 텍스트를 번역하며, 필요 시 editdisplay 스크립트를
- * 다시 실행하고 스크립트 출력이 바뀌면 노드를 교체합니다.
+ * 다시 실행하고 스크립트 출력이 바뀌면 노드를 교체함.
  *
  * @param ctx - DOM translation context. / DOM 번역 컨텍스트.
  * @param chunker - Super-chunk translator. / 슈퍼 청크 번역기.
@@ -868,7 +868,7 @@ async function translateNodeText(
 }
 
 /** Elements whose children never trigger paragraph combining.
- * 자식이 단락 결합을 유발하지 않는 요소들입니다. */
+ * 자식이 단락 결합을 유발하지 않는 요소들. */
 const PARAGRAPH_BLACKLIST = [
   "img",
   "iframe",
@@ -884,7 +884,7 @@ const PARAGRAPH_BLACKLIST = [
  * Rebuilds a `<p>` element from sentence-split translation when combining is
  * enabled and no blacklisted child exists.
  * 결합이 활성화되고 금지된 자식이 없을 때 단락 분할 번역으로 `<p>`
- * 요소를 재구성합니다.
+ * 요소를 재구성함.
  *
  * @param ctx - DOM translation context. / DOM 번역 컨텍스트.
  * @param chunker - Super-chunk translator. / 슈퍼 청크 번역기.
@@ -927,8 +927,8 @@ async function combineParagraphTranslation(
 /**
  * Translates an element node: scripts and styles are skipped, paragraphs may
  * be combined, and children are walked recursively.
- * 요소 노드를 번역합니다: 스크립트와 스타일은 건너뛰고, 단락은 결합될
- * 수 있으며, 자식은 재귀적으로 순회합니다.
+ * 요소 노드를 번역함: 스크립트와 스타일은 건너뛰고, 단락은 결합될
+ * 수 있으며, 자식은 재귀적으로 순회함.
  *
  * @param ctx - DOM translation context. / DOM 번역 컨텍스트.
  * @param chunker - Super-chunk translator. / 슈퍼 청크 번역기.
@@ -969,7 +969,7 @@ async function translateElementNode(
  * Translates a text node that sits directly under a translatable parent,
  * batching pending promises to limit concurrency.
  * 번역 가능한 부모 요소 directo에 있는 텍스트 노드를 번역하며, 병렬
- * 제어를 위해 대기 중 프로미스를 일괄 처리합니다.
+ * 제어를 위해 대기 중 프로미스를 일괄 처리함.
  *
  * @param ctx - DOM translation context. / DOM 번역 컨텍스트.
  * @param chunker - Super-chunk translator. / 슈퍼 청크 번역기.
@@ -997,7 +997,7 @@ async function translateRootTextNode(
 
 /**
  * Recursively translates all text nodes of the DOM tree.
- * DOM 트리의 모든 텍스트 노드를 재귀적으로 번역합니다.
+ * DOM 트리의 모든 텍스트 노드를 재귀적으로 번역함.
  *
  * @param ctx - DOM translation context. / DOM 번역 컨텍스트.
  * @param node - Current node. / 현재 노드.
@@ -1025,7 +1025,7 @@ async function translateNode(
  * Walks the parsed DOM, translates every text node, and serializes the
  * result back to HTML with edittrans scripts applied.
  * 파싱된 DOM을 순회하여 모든 텍스트 노드를 번역하고, edittrans 스크립트를
- * 적용한 결과를 다시 HTML로 직렬화합니다.
+ * 적용한 결과를 다시 HTML로 직렬화함.
  *
  * @param html - Source HTML. / 원본 HTML.
  * @param ctx - DOM translation context. / DOM 번역 컨텍스트.
@@ -1069,7 +1069,7 @@ function needSuperChunkedTranslate(translatorType: string) {
 
 /**
  * Dispatches HTML translation to the configured engine.
- * HTML 번역을 설정된 엔진으로 전달합니다.
+ * HTML 번역을 설정된 엔진으로 전달함.
  *
  * @param ctx - Engine dispatch context. / 엔진 전달 컨텍스트.
  * @returns The translated HTML. / 번역된 HTML.
@@ -1098,7 +1098,7 @@ async function translateHtmlByEngine(
  * Translates the human-readable text of an HTML document with the configured
  * engine, preserving markup and applying character edittrans regex scripts.
  * 설정된 엔진으로 HTML 문서의 사람이 읽는 텍스트를 번역하며, 마크업을
- * 보존하고 캐릭터 edittrans 정규식 스크립트를 적용합니다.
+ * 보존하고 캐릭터 edittrans 정규식 스크립트를 적용함.
  *
  * @param args - Positional arguments: html, reverse, charArg, chatID, regenerate, chatTarget. / 위치 인자: html, reverse, charArg, chatID, regenerate, chatTarget.
  * @returns The translated HTML. / 번역된 HTML.
@@ -1144,7 +1144,7 @@ export const translateHTML: TranslateHTMLFn = async (...args) => {
 };
 
 /** Positional arguments accepted by `applyEdittransRegex`.
- * `applyEdittransRegex`가 받는 위치 인자입니다. */
+ * `applyEdittransRegex`가 받는 위치 인자. */
 interface ApplyEdittransFn {
   (
     text: string,
@@ -1157,10 +1157,10 @@ interface ApplyEdittransFn {
 
 /**
  * Applies the character's edittrans regex scripts to translated text.
- * 캐릭터의 edittrans 정규식 스크립트를 번역된 텍스트에 적용합니다.
+ * 캐릭터의 edittrans 정규식 스크립트를 번역된 텍스트에 적용함.
  *
  * @param text - Translated text. / 번역된 텍스트.
- * @param charArg - Character argument; empty string skips processing. / 캐릭터 인자; 빈 문자열이면 처리를 건너뜁니다.
+ * @param charArg - Character argument; empty string skips processing. / 캐릭터 인자; 빈 문자열이면 처리를 건너뜀.
  * @param alwaysExistChar - Character used for module scripts. / 모듈 스크립트에 사용되는 캐릭터.
  * @param chatID - Chat ID used by the cbs action. / cbs 액션이 사용하는 채팅 ID.
  * @param chatTarget - Optional chat execution target. / 선택적 채팅 실행 대상.

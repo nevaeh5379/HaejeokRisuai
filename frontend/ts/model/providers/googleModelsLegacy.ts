@@ -8,7 +8,7 @@ import {
 
 /**
  * Gemini 2.0 and deprecated Gemini catalog entries.
- * Gemini 2.0 및 사용 중단된 Gemini 카탈로그 항목입니다.
+ * Gemini 2.0 및 사용 중단된 Gemini 카탈로그 항목.
  */
 export const GoogleModelsLegacy: LLMModel[] = [
   // ===== Gemini 2.0 Series (2024-2025) =====

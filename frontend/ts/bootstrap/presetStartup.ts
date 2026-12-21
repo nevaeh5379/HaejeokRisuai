@@ -5,7 +5,7 @@ import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
  * Initializes the preset domain by repairing legacy module integration data and
  * marks it ready. Returns whether initialization succeeded.
  * 레거시 모듈 통합 데이터를 복구하여 프리셋 도메인을 초기화하고 준비 완료로
- * 표시합니다. 초기화 성공 여부를 반환합니다.
+ * 표시함. 초기화 성공 여부를 반환함.
  */
 export async function initPresetDomain(storage: ISqlStorage): Promise<boolean> {
   try {

@@ -7,7 +7,7 @@ import type {
 
 /**
  * Hierarchical layout info for one display node (Reingold-Tilford variant).
- * 하나의 디스플레이 노드에 대한 계층 레이아웃 정보(Reingold-Tilford 변형)입니다.
+ * 하나의 디스플레이 노드에 대한 계층 레이아웃 정보(Reingold-Tilford 변형).
  */
 interface NodeLayoutInfo {
   childOffsets: Map<string, number>;
@@ -16,7 +16,7 @@ interface NodeLayoutInfo {
   chain?: { tailId: string; length: number };
 }
 
-/** Inputs consumed by the layout stage from the display graph builder. 디스플레이 그래프 빌더로부터 레이아웃 단계가 소비하는 입력값입니다. */
+/** Inputs consumed by the layout stage from the display graph builder. 디스플레이 그래프 빌더로부터 레이아웃 단계가 소비하는 입력값. */
 export interface GraphLayoutInput {
   displayNodes: Map<string, DisplayNode>;
   displayRootIds: string[];
@@ -25,13 +25,13 @@ export interface GraphLayoutInput {
   messageCount: number;
 }
 
-/** Absolute position of a laid-out node. 배치된 노드의 절대 위치입니다. */
+/** Absolute position of a laid-out node. 배치된 노드의 절대 위치. */
 interface NodePosition {
   x: number;
   y: number;
 }
 
-/** Contour values shifted by a root offset. 루트 오프셋이 적용된 컨투어 값입니다. */
+/** Contour values shifted by a root offset. 루트 오프셋이 적용된 컨투어 값. */
 interface ContourValue {
   left: number;
   right: number;
@@ -41,7 +41,7 @@ interface ContourValue {
  * Computes depth contours for the display node tree, storing single-child
  * chains as compact `{tailId, length}` records to keep memory O(N).
  * 디스플레이 노드 트리의 깊이 컨투어를 계산하며, 단일 자식 체인을
- * 컴팩트한 `{tailId, length}` 레트로 저장해 메모리를 O(N)으로 유지합니다.
+ * 컴팩트한 `{tailId, length}` 레트로 저장해 메모리를 O(N)으로 유지함.
  */
 class ContourLayout {
   private readonly layoutInfo = new Map<string, NodeLayoutInfo>();
@@ -49,18 +49,18 @@ class ContourLayout {
 
   constructor(private readonly displayNodes: Map<string, DisplayNode>) {}
 
-  /** Layout info for a node, if computed. 계산된 경우 노드의 레이아웃 정보입니다. */
+  /** Layout info for a node, if computed. 계산된 경우 노드의 레이아웃 정보. */
   getLayout(nodeId: string): NodeLayoutInfo | undefined {
     return this.layoutInfo.get(nodeId);
   }
 
   /**
    * Reads the left contour value at a depth, resolving through chains.
-   * 깊이의 왼쪽 컨투어 값을 읽으며 체인을 통해 해석합니다.
+   * 깊이의 왼쪽 컨투어 값을 읽으며 체인을 통해 해석함.
    *
-   * @param id - Node id. 노드 id입니다.
-   * @param depth - Depth index. 깊이 인덱스입니다.
-   * @returns Contour value, if available. 사용 가능한 경우 컨투어 값입니다.
+   * @param id - Node id. 노드 id.
+   * @param depth - Depth index. 깊이 인덱스.
+   * @returns Contour value, if available. 사용 가능한 경우 컨투어 값.
    */
   leftAt(id: string, depth: number): number | undefined {
     const layout = this.layoutInfo.get(id);
@@ -75,11 +75,11 @@ class ContourLayout {
 
   /**
    * Reads the right contour value at a depth, resolving through chains.
-   * 깊이의 오른쪽 컨투어 값을 읽으며 체인을 통해 해석합니다.
+   * 깊이의 오른쪽 컨투어 값을 읽으며 체인을 통해 해석함.
    *
-   * @param id - Node id. 노드 id입니다.
-   * @param depth - Depth index. 깊이 인덱스입니다.
-   * @returns Contour value, if available. 사용 가능한 경우 컨투어 값입니다.
+   * @param id - Node id. 노드 id.
+   * @param depth - Depth index. 깊이 인덱스.
+   * @returns Contour value, if available. 사용 가능한 경우 컨투어 값.
    */
   rightAt(id: string, depth: number): number | undefined {
     const layout = this.layoutInfo.get(id);
@@ -94,10 +94,10 @@ class ContourLayout {
 
   /**
    * Total contour depth of a node, chains included.
-   * 체인을 포함한 노드의 전체 컨투어 깊이입니다.
+   * 체인을 포함한 노드의 전체 컨투어 깊이.
    *
-   * @param id - Node id. 노드 id입니다.
-   * @returns Contour length. 컨투어 길이입니다.
+   * @param id - Node id. 노드 id.
+   * @returns Contour length. 컨투어 길이.
    */
   contourLength(id: string): number {
     const layout = this.layoutInfo.get(id);
@@ -110,10 +110,10 @@ class ContourLayout {
 
   /**
    * Computes layout info for a subtree, memoized and cycle-guarded.
-   * 서브트리에 대한 레이아웃 정보를 계산하며 메모이제이션과 순환 가드를 합니다.
+   * 서브트리에 대한 레이아웃 정보를 계산하며 메모이제이션과 순환 가드를 함.
    *
-   * @param nodeId - Root node id. 루트 노드 id입니다.
-   * @returns Computed layout info. 계산된 레이아웃 정보입니다.
+   * @param nodeId - Root node id. 루트 노드 id.
+   * @returns Computed layout info. 계산된 레이아웃 정보.
    */
   layoutSubtree(nodeId: string): NodeLayoutInfo {
     const cached = this.layoutInfo.get(nodeId);
@@ -136,10 +136,10 @@ class ContourLayout {
 
   /**
    * Runs an iterative post-order layout over the subtree rooted at `nodeId`.
-   * `nodeId`를 루트로 하는 서브트리에 대해 반복 후위 순서 레이아웃을 실행합니다.
+   * `nodeId`를 루트로 하는 서브트리에 대해 반복 후위 순서 레이아웃을 실행함.
    *
-   * @param nodeId - Root node id. 루트 노드 id입니다.
-   * @returns Layout info of the root. 루트의 레이아웃 정보입니다.
+   * @param nodeId - Root node id. 루트 노드 id.
+   * @returns Layout info of the root. 루트의 레이아웃 정보.
    */
   computeLayout(nodeId: string): NodeLayoutInfo {
     const order = this.collectPostOrder(nodeId);
@@ -284,12 +284,12 @@ class ContourLayout {
 
 /**
  * Collects shifted contour values of one root.
- * 한 루트의 이동된 컨투어 값을 수집합니다.
+ * 한 루트의 이동된 컨투어 값을 수집함.
  *
- * @param layout - Contour layout. 컨투어 레이아웃입니다.
- * @param rootId - Root node id. 루트 노드 id입니다.
- * @param shift - Horizontal shift. 수평 이동량입니다.
- * @returns Contour values per depth. 깊이별 컨투어 값입니다.
+ * @param layout - Contour layout. 컨투어 레이아웃.
+ * @param rootId - Root node id. 루트 노드 id.
+ * @param shift - Horizontal shift. 수평 이동량.
+ * @returns Contour values per depth. 깊이별 컨투어 값.
  */
 function collectContourValues(
   layout: ContourLayout,
@@ -309,12 +309,12 @@ function collectContourValues(
 
 /**
  * Computes the horizontal shift keeping a root clear of the global contour.
- * 루트가 전역 컨투어와 겹치지 않도록 유지하는 수평 이동량을 계산합니다.
+ * 루트가 전역 컨투어와 겹치지 않도록 유지하는 수평 이동량을 계산함.
  *
- * @param layout - Contour layout. 컨투어 레이아웃입니다.
- * @param globalRight - Global right contour. 전역 오른쪽 컨투어입니다.
- * @param rootId - Root node id. 루트 노드 id입니다.
- * @returns Computed shift. 계산된 이동량입니다.
+ * @param layout - Contour layout. 컨투어 레이아웃.
+ * @param globalRight - Global right contour. 전역 오른쪽 컨투어.
+ * @param rootId - Root node id. 루트 노드 id.
+ * @returns Computed shift. 계산된 이동량.
  */
 function computeRootShift(
   layout: ContourLayout,
@@ -332,11 +332,11 @@ function computeRootShift(
 
 /**
  * Merges per-depth contour values into the global contour arrays.
- * 깊이별 컨투어 값을 전역 컨투어 배열에 병합합니다.
+ * 깊이별 컨투어 값을 전역 컨투어 배열에 병합함.
  *
- * @param globalLeft - Global left contour. 전역 왼쪽 컨투어입니다.
- * @param globalRight - Global right contour. 전역 오른쪽 컨투어입니다.
- * @param values - Values to merge. 병합할 값들입니다.
+ * @param globalLeft - Global left contour. 전역 왼쪽 컨투어.
+ * @param globalRight - Global right contour. 전역 오른쪽 컨투어.
+ * @param values - Values to merge. 병합할 값들.
  */
 function extendGlobalContour(
   globalLeft: number[],
@@ -357,11 +357,11 @@ function extendGlobalContour(
 
 /**
  * Packs multiple roots side-by-side using depth contours.
- * 깊이 컨투어를 사용해 여러 루트를 나란히 패킹합니다.
+ * 깊이 컨투어를 사용해 여러 루트를 나란히 패킹함.
  *
- * @param layout - Contour layout. 컨투어 레이아웃입니다.
- * @param displayRootIds - Root node ids. 루트 노드 id들입니다.
- * @returns Root id to x position map. 루트 id에서 x 위치 매핑입니다.
+ * @param layout - Contour layout. 컨투어 레이아웃.
+ * @param displayRootIds - Root node ids. 루트 노드 id들.
+ * @returns Root id to x position map. 루트 id에서 x 위치 매핑.
  */
 function packRootPositions(
   layout: ContourLayout,
@@ -389,13 +389,13 @@ function packRootPositions(
 
 /**
  * Assigns absolute coordinates via iterative DFS from each root.
- * 각 루트부터 반복 DFS로 절대 좌표를 할당합니다.
+ * 각 루트부터 반복 DFS로 절대 좌표를 할당함.
  *
- * @param layout - Contour layout. 컨투어 레이아웃입니다.
- * @param displayNodes - Display node map. 디스플레이 노드 맵입니다.
- * @param displayRootIds - Root node ids. 루트 노드 id들입니다.
- * @param rootPositions - Packed root x positions. 패킹된 루트 x 위치들입니다.
- * @returns Node id to position map. 노드 id에서 위치 매핑입니다.
+ * @param layout - Contour layout. 컨투어 레이아웃.
+ * @param displayNodes - Display node map. 디스플레이 노드 맵.
+ * @param displayRootIds - Root node ids. 루트 노드 id들.
+ * @param rootPositions - Packed root x positions. 패킹된 루트 x 위치들.
+ * @returns Node id to position map. 노드 id에서 위치 매핑.
  */
 function assignPositions(
   layout: ContourLayout,
@@ -435,9 +435,9 @@ function assignPositions(
 
 /**
  * Normalizes positions so the leftmost node sits at x = 0.
- * 가장 왼쪽 노드가 x = 0에 오도록 위치를 정규화합니다.
+ * 가장 왼쪽 노드가 x = 0에 오도록 위치를 정규화함.
  *
- * @param positions - Position map. 위치 맵입니다.
+ * @param positions - Position map. 위치 맵.
  */
 function normalizePositions(positions: Map<string, NodePosition>): void {
   let minX = Number.POSITIVE_INFINITY;
@@ -450,10 +450,10 @@ function normalizePositions(positions: Map<string, NodePosition>): void {
 
 /**
  * Lays out the display graph and assembles the final chat branch graph.
- * 디스플레이 그래프를 배치하고 최종 채팅 분기 그래프를 조립합니다.
+ * 디스플레이 그래프를 배치하고 최종 채팅 분기 그래프를 조립함.
  *
- * @param input - Display graph input. 디스플레이 그래프 입력값입니다.
- * @returns Rendered chat branch graph. 렌더링된 채팅 분기 그래프입니다.
+ * @param input - Display graph input. 디스플레이 그래프 입력값.
+ * @returns Rendered chat branch graph. 렌더링된 채팅 분기 그래프.
  */
 export function buildChatMessageGraphLayout(
   input: GraphLayoutInput,

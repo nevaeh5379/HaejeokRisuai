@@ -539,7 +539,7 @@ async function requestClaudeStandardHttp(
 
 /**
  * Sends an Anthropic Messages HTTP request and handles streaming, tool use, and retries.
- * Anthropic Messages HTTP 요청을 전송하고 스트리밍, 도구 사용, 재시도를 처리합니다.
+ * Anthropic Messages HTTP 요청을 전송하고 스트리밍, 도구 사용, 재시도를 처리함.
  */
 export async function requestClaudeHTTP(
   replacerURL: string,

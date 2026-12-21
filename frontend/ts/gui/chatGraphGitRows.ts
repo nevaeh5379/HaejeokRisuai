@@ -7,7 +7,7 @@ import type {
 
 /**
  * Heap candidate carrying ordering keys for git-log row assignment.
- * git-log 행 할당을 위한 정렬 키를 가진 힙 후보입니다.
+ * git-log 행 할당을 위한 정렬 키를 가진 힙 후보.
  */
 interface GitRowCandidate {
   id: string;
@@ -16,7 +16,7 @@ interface GitRowCandidate {
   order: number;
 }
 
-/** Adjacency state used for topological row ordering. 위상 정렬 행 순서에 사용되는 인접 상태입니다. */
+/** Adjacency state used for topological row ordering. 위상 정렬 행 순서에 사용되는 인접 상태. */
 interface GitRowGraph {
   children: Map<string, string[]>;
   indegree: Map<string, number>;
@@ -25,11 +25,11 @@ interface GitRowGraph {
 
 /**
  * Compares two heap candidates by time, active flag, then insertion order.
- * 두 힙 후보를 시간, 활성 플래그, 삽입 순서 순으로 비교합니다.
+ * 두 힙 후보를 시간, 활성 플래그, 삽입 순서 순으로 비교함.
  *
- * @param a - First candidate. 첫 번째 후보입니다.
- * @param b - Second candidate. 두 번째 후보입니다.
- * @returns Whether `a` sorts before `b`. `a`가 `b` 앞에 오면 `true`입니다.
+ * @param a - First candidate. 첫 번째 후보.
+ * @param b - Second candidate. 두 번째 후보.
+ * @returns Whether `a` sorts before `b`. `a`가 `b` 앞에 오면 `true`.
  */
 function compareCandidates(a: GitRowCandidate, b: GitRowCandidate): boolean {
   if (a.time !== b.time) return a.time < b.time;
@@ -39,7 +39,7 @@ function compareCandidates(a: GitRowCandidate, b: GitRowCandidate): boolean {
 
 /**
  * Min-heap emitting candidates in comparator order.
- * 비교자 순서로 후보를 방출하는 최소 힙입니다.
+ * 비교자 순서로 후보를 방출하는 최소 힙.
  */
 class CandidateHeap {
   private readonly candidates: GitRowCandidate[] = [];
@@ -48,16 +48,16 @@ class CandidateHeap {
     private readonly less: (a: GitRowCandidate, b: GitRowCandidate) => boolean,
   ) {}
 
-  /** Current number of queued candidates. 대기 중인 후보의 현재 수입니다. */
+  /** Current number of queued candidates. 대기 중인 후보의 현재 수. */
   size(): number {
     return this.candidates.length;
   }
 
   /**
    * Inserts a candidate and sifts it up to the heap root.
-   * 후보를 삽입하고 힙 루트까지 sift-up 합니다.
+   * 후보를 삽입하고 힙 루트까지 sift-up 함.
    *
-   * @param candidate - Candidate to insert. 삽입할 후보입니다.
+   * @param candidate - Candidate to insert. 삽입할 후보.
    */
   push(candidate: GitRowCandidate): void {
     this.candidates.push(candidate);
@@ -75,9 +75,9 @@ class CandidateHeap {
 
   /**
    * Removes and returns the smallest candidate.
-   * 가장 작은 후보를 제거하여 반환합니다.
+   * 가장 작은 후보를 제거하여 반환함.
    *
-   * @returns The former heap root. 이전 힙 루트입니다.
+   * @returns The former heap root. 이전 힙 루트.
    */
   pop(): GitRowCandidate {
     const top = this.candidates[0];
@@ -119,11 +119,11 @@ class CandidateHeap {
 
 /**
  * Builds the adjacency map, indegrees, and first-parent map from edges.
- * 간선으로부터 인접 맵, 진입 차수, 최초 부모 맵을 빌드합니다.
+ * 간선으로부터 인접 맵, 진입 차수, 최초 부모 맵을 빌드함.
  *
- * @param nodes - Graph nodes. 그래프 노드들입니다.
- * @param edges - Graph edges. 그래프 간선들입니다.
- * @returns Adjacency state for row ordering. 행 순서를 위한 인접 상태입니다.
+ * @param nodes - Graph nodes. 그래프 노드들.
+ * @param edges - Graph edges. 그래프 간선들.
+ * @returns Adjacency state for row ordering. 행 순서를 위한 인접 상태.
  */
 function buildGitRowGraph(
   nodes: RenderedChatNode[],
@@ -145,11 +145,11 @@ function buildGitRowGraph(
 
 /**
  * Computes sort times from node timestamps, falling back to parent time + 1.
- * 노드 타임스탬프에서 정렬 시간을 계산하며, 없으면 부모 시간 + 1을 사용합니다.
+ * 노드 타임스탬프에서 정렬 시간을 계산하며, 없으면 부모 시간 + 1을 사용함.
  *
- * @param nodes - Graph nodes. 그래프 노드들입니다.
- * @param parentOf - First parent map. 최초 부모 맵입니다.
- * @returns Node id to effective time map. 노드 id에서 유효 시간 매핑입니다.
+ * @param nodes - Graph nodes. 그래프 노드들.
+ * @param parentOf - First parent map. 최초 부모 맵.
+ * @returns Node id to effective time map. 노드 id에서 유효 시간 매핑.
  */
 function computeEffectiveTimes(
   nodes: RenderedChatNode[],
@@ -171,13 +171,13 @@ function computeEffectiveTimes(
 
 /**
  * Creates a heap candidate for one node id.
- * 한 노드 id에 대한 힙 후보를 생성합니다.
+ * 한 노드 id에 대한 힙 후보를 생성함.
  *
- * @param id - Node id. 노드 id입니다.
- * @param nodeById - Node lookup map. 노드 조회 맵입니다.
- * @param orderById - Insertion order map. 삽입 순서 맵입니다.
- * @param effectiveTime - Effective time map. 유효 시간 맵입니다.
- * @returns Heap candidate. 힙 후보입니다.
+ * @param id - Node id. 노드 id.
+ * @param nodeById - Node lookup map. 노드 조회 맵.
+ * @param orderById - Insertion order map. 삽입 순서 맵.
+ * @param effectiveTime - Effective time map. 유효 시간 맵.
+ * @returns Heap candidate. 힙 후보.
  */
 function makeCandidate(
   id: string,
@@ -193,7 +193,7 @@ function makeCandidate(
   };
 }
 
-/** Context shared while assigning git-log rows. git-log 행 할당 중 공유되는 컨텍스트입니다. */
+/** Context shared while assigning git-log rows. git-log 행 할당 중 공유되는 컨텍스트. */
 interface RowOrderingContext {
   children: Map<string, string[]>;
   indegree: Map<string, number>;
@@ -205,10 +205,10 @@ interface RowOrderingContext {
 
 /**
  * Decrements a child's indegree and queues it once all parents are placed.
- * 자식의 진입 차수를 감소시키고 모든 부모가 배치되면 대기열에 추가합니다.
+ * 자식의 진입 차수를 감소시키고 모든 부모가 배치되면 대기열에 추가함.
  *
- * @param ctx - Row ordering context. 행 순서 컨텍스트입니다.
- * @param childId - Child node id. 자식 노드 id입니다.
+ * @param ctx - Row ordering context. 행 순서 컨텍스트.
+ * @param childId - Child node id. 자식 노드 id.
  */
 function relaxChild(ctx: RowOrderingContext, childId: string): void {
   const remaining = (ctx.indegree.get(childId) ?? 0) - 1;
@@ -227,7 +227,7 @@ function relaxChild(ctx: RowOrderingContext, childId: string): void {
  *
  * git log --graph 행 할당: 모든 노드는 각각 자신의 행을 차지하며, 가능하면
  * 메시지 시간 순으로 정렬되고(불가 시 위상 깊이 + 삽입 순서로 대체), 부모는
- * 항상 자식보다 앞에 옵니다.
+ * 항상 자식보다 앞에 옴.
  */
 export function buildChatGraphGitRows(
   graph: ChatBranchGraph,

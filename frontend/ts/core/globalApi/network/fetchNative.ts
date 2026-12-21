@@ -30,27 +30,18 @@ import type { JsonObject } from "../../../../../shared/protocol/json.ts";
 
 let fetchIndex = 0;
 
-/**
- * Stores native fetch data.
- * @type {{ [key: string]: StreamedFetchChunk[] }}
- */
+/** Buffered streamed fetch chunks keyed by request ID. 요청 ID별 버퍼링된 스트리밍 페치 청크. */
 const nativeFetchData = new Map<string, StreamedFetchChunk[]>();
 const nativeFetchNotify = new Map<string, () => void>();
 
-/**
- * Interface representing a streamed fetch chunk data.
- * @interface
- */
+/** Streamed fetch chunk payload. 스트리밍 페치 청크 페이로드. */
 interface StreamedFetchChunkData {
   type: "chunk";
   body: string;
   id: string;
 }
 
-/**
- * Interface representing a streamed fetch header data.
- * @interface
- */
+/** Streamed fetch header payload. 스트리밍 페치 헤더 페이로드. */
 interface StreamedFetchHeaderData {
   type: "headers";
   body: { [key: string]: string };
@@ -58,10 +49,7 @@ interface StreamedFetchHeaderData {
   status: number;
 }
 
-/**
- * Interface representing a streamed fetch end data.
- * @interface
- */
+/** Streamed fetch end payload. 스트리밍 페치 종료 페이로드. */
 interface StreamedFetchEndData {
   type: "end";
   id: string;
@@ -69,28 +57,20 @@ interface StreamedFetchEndData {
   error?: string;
 }
 
-/**
- * Type representing a streamed fetch chunk.
- * @typedef {StreamedFetchChunkData | StreamedFetchHeaderData | StreamedFetchEndData} StreamedFetchChunk
- */
+/** Union of streamed fetch chunk events. 스트리밍 페치 청크 이벤트 유니온. */
 type StreamedFetchChunk =
   | StreamedFetchChunkData
   | StreamedFetchHeaderData
   | StreamedFetchEndData;
 
-/**
- * Interface representing a streamed fetch plugin.
- * @interface
- */
+/** Native streamed fetch plugin interface. 네이티브 스트리밍 페치 플러그인 인터페이스. */
 interface StreamedFetchPlugin {
   /**
    * Performs a streamed fetch operation.
-   * @param {Object} options - The options for the fetch operation.
-   * @param {string} options.id - The ID of the fetch operation.
-   * @param {string} options.url - The URL to fetch.
-   * @param {string} options.body - The body of the fetch request.
-   * @param {{ [key: string]: string }} options.headers - The headers of the fetch request.
-   * @returns {Promise<{ error: string, success: boolean }>} - The result of the fetch operation.
+   * 스트리밍 페치 작업을 수행함.
+   *
+   * @param options - Request ID, URL, body, headers, method, and optional timeout. 요청 ID, URL, 바디, 헤더, 메서드 및 선택적 타임아웃.
+   * @returns Outcome containing error message and success flag. 오류 메시지와 성공 여부를 담은 결과.
    */
   streamedFetch(options: {
     id: string;
@@ -104,8 +84,10 @@ interface StreamedFetchPlugin {
 
   /**
    * Adds a listener for the specified event.
-   * @param {string} eventName - The name of the event.
-   * @param {(data: StreamedFetchChunk) => void} listenerFunc - The function to call when the event is triggered.
+   * 지정한 이벤트의 리스너를 등록함.
+   *
+   * @param eventName - Name of the event. 이벤트 이름.
+   * @param listenerFunc - Callback invoked when the event fires. 이벤트 발생 시 호출할 콜백.
    */
   addListener(
     eventName: "streamed_fetch",
@@ -113,23 +95,17 @@ interface StreamedFetchPlugin {
   ): Promise<{ remove: () => Promise<void> }>;
 }
 
-/**
- * Indicates whether streamed fetch listening is active.
- * @type {boolean}
- */
+/** Whether streamed fetch listening is active. 스트리밍 페치 수신 활성화 여부. */
 let streamedFetchListening = false;
 
-/**
- * The streamed fetch plugin instance.
- * @type {StreamedFetchPlugin | undefined}
- */
+/** Streamed fetch plugin instance. 스트리밍 페치 플러그인 인스턴스. */
 let capStreamedFetch: StreamedFetchPlugin | undefined;
 
 /**
  * Converts a parsed JSON object into a plain string-valued header record,
  * dropping entries whose values are not strings.
- * 파싱된 JSON 객체를 문자열 값 전용 평범한 헤더 레코드로 변환하며,
- * 문자열이 아닌 값 항목은 제외합니다.
+ * 파싱된 JSON 객체를 문자열 값 전용 헤더 레코드로 변환하고,
+ * 문자열이 아닌 값 항목은 제외함.
  */
 function toHeaderRecord(value: JsonObject): { [key: string]: string } {
   const result: { [key: string]: string } = {};
@@ -143,7 +119,7 @@ function toHeaderRecord(value: JsonObject): { [key: string]: string } {
  * Parses the `headers` streamed chunk variant, returning null when the
  * header payload is not a JSON object.
  * `headers` 스트리밍 청크 변형을 파싱하고, 헤더 페이로드가 JSON 객체가
- * 아니면 null을 반환합니다.
+ * 아니면 null을 반환함.
  */
 function parseHeaderChunk(
   parsed: JsonObject,
@@ -164,8 +140,8 @@ function parseHeaderChunk(
 /**
  * Validates an unknown streamed fetch payload into a concrete chunk object,
  * returning null when the payload does not match any known chunk shape.
- * 알려지지 않은 스트리밍 페치 페이로드를 구체적인 청크 객체로 검증하며,
- * 알려진 청크 형태와 일치하지 않으면 null을 반환합니다.
+ * 알려지지 않은 스트리밍 페치 페이로드를 구체적인 청크 객체로 검증하고,
+ * 알려진 청크 형태와 일치하지 않으면 null을 반환함.
  */
 function parseStreamedFetchChunk(value: unknown): StreamedFetchChunk | null {
   const parsed = parseJsonObject(value);
@@ -253,8 +229,8 @@ type FetchNativeContext = {
 /**
  * Reads the node-server-only fetch settings used to decide between the plain
  * fetch path and the relayed proxy path.
- * 일반 페치 경로와 중계 프록시 경로 중 선택에 사용되는 노드 서버 전용
- * 페치 설정을 읽습니다.
+ * 일반 페치 경로와 중계 프록시 경로 중 선택에 사용하는 노드 서버 전용
+ * 페치 설정을 읽음.
  */
 async function readNodeFetchSettings(): Promise<{
   usePlainFetch: boolean;
@@ -277,8 +253,8 @@ async function readNodeFetchSettings(): Promise<{
 /**
  * Runs every registered body interceptor over a string request body,
  * replacing it with each truthy interceptor result in registration order.
- * 문자열 요청 바디에 등록된 모든 바디 인터셉터를 실행하며, 등록 순서대로
- * 각 참인 인터셉터 결과로 교체합니다.
+ * 문자열 요청 바디에 등록된 모든 바디 인터셉터를 실행하고, 등록 순서대로
+ * 각 참인 인터셉터 결과로 교체함.
  */
 async function applyStreamBodyInterceptors(
   body: string,
@@ -299,8 +275,8 @@ async function applyStreamBodyInterceptors(
 /**
  * Normalizes the caller-provided request body into bytes, applying body
  * interceptors for string payloads and dropping bodies for GET/DELETE.
- * 호출자가 제공한 요청 바디를 바이트로 정규화하며, 문자열 페이로드에는
- * 바디 인터셉터를 적용하고 GET/DELETE에서는 바디를 제거합니다.
+ * 호출자가 제공한 요청 바디를 바이트로 정규화하고, 문자열 페이로드에는
+ * 바디 인터셉터를 적용하며 GET/DELETE에서는 바디를 제거함.
  */
 async function resolveRequestBody(
   arg: FetchNativeArgs,
@@ -322,9 +298,8 @@ async function resolveRequestBody(
  * Attempts the durable model job transport for eligible node-server POST
  * requests, returning null when the transport is unavailable so the caller
  * can fall back to the legacy request path.
- * 자격가 있는 노드 서버 POST 요청에 대해 내구성 모델 작업 전송을 시도하고,
- * 전송을 사용할 수 없을 때 호출자가 레거시 요청 경로로 대체할 수 있도록
- * null을 반환합니다.
+ * 자격이 있는 노드 서버 POST 요청에 대해 내구성 모델 작업 전송을 시도하고,
+ * 전송을 사용할 수 없을 때 레거시 요청 경로로 대체할 수 있도록 null을 반환함.
  */
 async function tryDurableFetchNative(
   ctx: FetchNativeContext,
@@ -375,7 +350,7 @@ async function tryDurableFetchNative(
  * Owns the mutable per-request state of a native streamed fetch: queue
  * cursor, resolution flags, controller handles, and lifecycle callbacks.
  * 네이티브 스트리밍 페치의 요청별 가변 상태(큐 커서, 해석 플래그,
- * 컨트롤러 핸들, 생명주기 콜백)를 관리합니다.
+ * 컨트롤러 핸들, 생명주기 콜백)를 관리함.
  */
 class NativeStreamSession {
   readonly ctx: FetchNativeContext;
@@ -441,7 +416,7 @@ class NativeStreamSession {
    * Dispatches the request to the Tauri command or the Capacitor plugin and
    * records any transport-level failure into the session error state.
    * 요청을 Tauri 명령 또는 Capacitor 플러그인에 디스패치하고 전송 수준
-   * 실패를 세션 오류 상태에 기록합니다.
+   * 실패를 세션 오류 상태에 기록함.
    */
   dispatch = (): void => {
     const { ctx } = this;
@@ -493,7 +468,7 @@ class NativeStreamSession {
    * Parses the Tauri `streamed_fetch` invoke result and marks the session
    * resolved when the native side reports failure.
    * Tauri `streamed_fetch` invoke 결과를 파싱하고, 네이티브 측에서 실패를
-   * 보고하면 세션을 해석됨 상태로 표시합니다.
+   * 보고하면 세션을 해석됨 상태로 표시함.
    */
   private handleTauriResult(res: unknown): void {
     try {
@@ -516,8 +491,8 @@ class NativeStreamSession {
   /**
    * Handles a single non-end chunk by enqueueing bytes or storing response
    * headers and status from the native event payload.
-   * 종료가 아닌 단일 청크를 처리하여 바이트를 큐에 추가하거나 네이티브
-   * 이벤트 페이로드에서 응답 헤더와 상태를 저장합니다.
+   * 종료가 아닌 단일 청크를 처리해 바이트를 큐에 추가하거나 네이티브
+   * 이벤트 페이로드에서 응답 헤더와 상태를 저장함.
    */
   private handleChunkData(
     data: StreamedFetchChunk,
@@ -535,8 +510,8 @@ class NativeStreamSession {
   /**
    * Handles the end-of-stream event, surfacing native failures and awaiting
    * the Capacitor plugin result before marking the session resolved.
-   * 스트림 종료 이벤트를 처리하여 네이티브 실패를 전달하고, 세션을
-   * 해석됨으로 표시하기 전에 Capacitor 플러그인 결과를 기다립니다.
+   * 스트림 종료 이벤트를 처리해 네이티브 실패를 전달하고, 세션을
+   * 해석됨으로 표시하기 전에 Capacitor 플러그인 결과를 기다림.
    */
   private async handleEnd(data: StreamedFetchEndData): Promise<void> {
     if (data.success === false) {
@@ -551,16 +526,10 @@ class NativeStreamSession {
   }
 
   /**
-   * Pumps queued native chunks into the readable stream until resolution,
-   * closing the stream on success and propagating errors to the controller.
-   * 해석될 때까지 큐에 대기 중인 네이티브 청크를 판독 가능한 스트림으로
-   * 펌프하고, 성공 시 스트림을 닫으며 오류는 컨트롤러로 전파합니다.
-   */
-  /**
    * Throws the stored abort reason or transport error, if any, so callers
    * observe failures consistently.
    * 저장된 중단 사유 또는 전송 오류가 있으면 던져 호출자가 실패를
-   * 일관되게 관측할 수 있게 합니다.
+   * 일관되게 관측할 수 있게 함.
    */
   throwIfFailed(): void {
     if (this.aborted) throw this.abortReason;
@@ -570,8 +539,8 @@ class NativeStreamSession {
   /**
    * Returns the current queued chunk count for this session, treating a
    * missing queue as empty.
-   * 이 세션에 대해 현재 큐에 대기 중인 청크 수를 반환하며, 큐가 없으면
-   * 비어 있는 것으로 처리합니다.
+   * 이 세션에 대해 현재 큐에 대기 중인 청크 수를 반환하고, 큐가 없으면
+   * 비어 있는 것으로 처리함.
    */
   private queueLength(): number {
     return nativeFetchData.get(this.fetchId)?.length ?? 0;
@@ -579,7 +548,7 @@ class NativeStreamSession {
 
   /**
    * Waits for the next chunk-arrival notification with a slow safety tick.
-   * 느린 안전 틱과 함께 다음 청크 도착 알림을 기다립니다.
+   * 느린 안전 틱과 함께 다음 청크 도착 알림을 기다림.
    */
   private waitForNotification(): Promise<void> {
     return new Promise<void>((resolve) => {
@@ -593,7 +562,7 @@ class NativeStreamSession {
    * Consumes the next queued chunk, dispatching end/header/chunk events and
    * compacting the queue cursor occasionally for long streams.
    * 다음 대기 청크를 소비하고 이벤트에 따라 전달하며, 긴 스트림에서는
-   * 간헐적으로 큐 커서를 압축합니다.
+   * 간헐적으로 큐 커서를 압축함.
    */
   private async consumeChunk(
     queue: StreamedFetchChunk[],
@@ -612,6 +581,12 @@ class NativeStreamSession {
     }
   }
 
+  /**
+   * Pumps queued native chunks into the readable stream until resolution,
+   * closing the stream on success and propagating errors to the controller.
+   * 해석될 때까지 큐에 대기 중인 네이티브 청크를 판독 가능한 스트림으로
+   * 펌프하고, 성공 시 스트림을 닫으며 오류는 컨트롤러로 전파함.
+   */
   private async pump(
     controller: ReadableStreamDefaultController<Uint8Array>,
   ): Promise<void> {
@@ -639,7 +614,7 @@ class NativeStreamSession {
    * Builds the readable stream that consumers read from, wiring the pump
    * lifecycle and Capacitor-only cancellation handling.
    * 소비자가 읽을 판독 가능 스트림을 생성하고 펌프 생명주기와
-   * Capacitor 전용 취소 처리를 연결합니다.
+   * Capacitor 전용 취소 처리를 연결함.
    */
   createStream(): ReadableStream<Uint8Array> {
     return new ReadableStream<Uint8Array>({
@@ -675,9 +650,9 @@ class NativeStreamSession {
    * Waits until the response headers event arrives or the request resolves,
    * yielding to queued chunks between notifications, and returns the
    * normalized header record.
-   * 응답 헤더 이벤트가 도착하거나 요청이 해석될 때까지 대기하며,
-   * 알림 사이에 큐에 대기 중인 청크에 양보하고 정규화된 헤더 레코드를
-   * 반환합니다.
+   * 응답 헤더 이벤트가 도착하거나 요청이 해석될 때까지 대기하고,
+   * 알림 사이에 큐에 대기 중인 청크에 양보한 뒤 정규화된 헤더 레코드를
+   * 반환함.
    */
   async waitHeaders(): Promise<{ [key: string]: string }> {
     while (this.resHeaders === null && !this.resolved) {
@@ -699,8 +674,8 @@ class NativeStreamSession {
   /**
    * Drains pending notifications until the native side resolves, used for
    * bodyless statuses so per-request buffers are released.
-   * 네이티브 측이 해석될 때까지 대기 중인 알림을 소진하여, 본문이 없는
-   * 상태에서도 요청별 버퍼가 해제되도록 합니다.
+   * 네이티브 측이 해석될 때까지 대기 중인 알림을 소진해, 본문이 없는
+   * 상태에서도 요청별 버퍼가 해제되도록 함.
    */
   async drainUntilResolved(): Promise<void> {
     while (!this.resolved) {
@@ -712,8 +687,8 @@ class NativeStreamSession {
 /**
  * Waits until the native streamed-fetch listener becomes active, rethrowing
  * an abort as soon as it is observed.
- * 네이티브 스트리밍 페치 리스너가 활성화될 때까지 기다리며, 중단을
- * 감지하는 즉시 다시 던집니다.
+ * 네이티브 스트리밍 페치 리스너가 활성화될 때까지 기다리고, 중단을
+ * 감지하는 즉시 다시 던짐.
  */
 async function waitForNativeListening(session: NativeStreamSession): Promise<void> {
   while (!streamedFetchListening) {
@@ -726,8 +701,8 @@ async function waitForNativeListening(session: NativeStreamSession): Promise<voi
 /**
  * Assembles the final Response for a native streamed fetch, honoring
  * aborts, transport errors, and bodyless statuses.
- * 중단, 전송 오류, 본문이 없는 상태를 반영하여 네이티브 스트리밍 페치의
- * 최종 Response를 조립합니다.
+ * 중단, 전송 오류, 본문이 없는 상태를 반영해 네이티브 스트리밍 페치의
+ * 최종 Response를 조립함.
  */
 async function buildNativeResponse(
   session: NativeStreamSession,
@@ -761,7 +736,7 @@ async function buildNativeResponse(
  * Registers the abort listener for a Capacitor native session and disables
  * the caller-side timeout cleanup, which Capacitor handles itself.
  * Capacitor 네이티브 세션에 중단 리스너를 등록하고 호출 측 타임아웃
- * 정리를 비활성화하며, Capacitor가 이를 자체 처리합니다.
+ * 정리를 비활성화함(Capacitor가 자체 처리함).
  */
 function registerNativeAbort(
   ctx: FetchNativeContext,
@@ -781,7 +756,7 @@ function registerNativeAbort(
  * Runs a streamed fetch through the native (Tauri/Capacitor) transport and
  * assembles the Response from the collected headers and status.
  * 네이티브(Tauri/Capacitor) 전송을 통해 스트리밍 페치를 실행하고 수집된
- * 헤더와 상태로부터 Response를 조립합니다.
+ * 헤더와 상태로부터 Response를 조립함.
  */
 async function runNativeStreamFetch(
   ctx: FetchNativeContext,
@@ -823,8 +798,8 @@ async function runNativeStreamFetch(
 /**
  * Builds the `/proxy2` relay headers for a native proxy-routed request,
  * optionally adding the Risu token, timeout, auth, and location headers.
- * 네이티브 프록시 라우팅 요청을 위한 `/proxy2` 중계 헤더를 생성하며,
- * 선택적으로 Risu 토큰, 타임아웃, 인증, 위치 헤더를 추가합니다.
+ * 네이티브 프록시 라우팅 요청을 위한 `/proxy2` 중계 헤더를 생성하고,
+ * 선택적으로 Risu 토큰, 타임아웃, 인증, 위치 헤더를 추가함.
  */
 function buildProxyRouteHeaders(
   ctx: FetchNativeContext,
@@ -852,9 +827,9 @@ function buildProxyRouteHeaders(
  * Sends the request through the node server proxy, preferring the proxy
  * job WebSocket transport for eligible streaming requests with a fallback
  * to the `/proxy2` relay on failure.
- * 요청을 노드 서버 프록시를 통해 전송하며, 자격가 있는 스트리밍 요청에는
+ * 요청을 노드 서버 프록시로 전송하며, 자격이 있는 스트리밍 요청에는
  * 프록시 작업 WebSocket 전송을 우선 사용하고 실패 시 `/proxy2` 중계로
- * 대체합니다.
+ * 대체함.
  */
 async function fetchViaProxyRoute(ctx: FetchNativeContext): Promise<Response> {
   const useProxyJobWs =
@@ -897,7 +872,7 @@ async function fetchViaProxyRoute(ctx: FetchNativeContext): Promise<Response> {
  * Throws when a local-network route is requested from a web-only context
  * where private-network calls are blocked by the browser.
  * 사설망 호출이 브라우저에 의해 차단되는 웹 전용 컨텍스트에서 로컬
- * 네트워크 라우트가 요청되면 예외를 던집니다.
+ * 네트워크 라우트가 요청되면 예외를 던짐.
  */
 function assertLocalNetworkAllowed(
   url: string,
@@ -918,7 +893,7 @@ function assertLocalNetworkAllowed(
  * Decides whether the request must be relayed through the node server
  * proxy based on the runtime and persisted plain-fetch setting.
  * 런타임과 저장된 일반 페치 설정에 따라 요청을 노드 서버 프록시로
- * 중계해야 하는지 판단합니다.
+ * 중계해야 하는지 판단함.
  */
 function computeThroughProxy(
   useLocalNetworkRoute: boolean,
@@ -932,7 +907,7 @@ function computeThroughProxy(
 
 /**
  * Validates that a request body is present for methods that require one.
- * 바디가 필요한 메서드에 대해 요청 바디 존재를 검증합니다.
+ * 바디가 필요한 메서드에 대해 요청 바디 존재를 검증함.
  */
 function assertNativeBodyPresent(arg: FetchNativeArgs): void {
   if (
@@ -947,7 +922,7 @@ function assertNativeBodyPresent(arg: FetchNativeArgs): void {
  * Registers the request in the fetch log when logging is enabled, returning
  * its log index or null.
  * 로깅이 활성화된 경우 요청을 페치 로그에 등록하고 로그 인덱스 또는
- * null을 반환합니다.
+ * null을 반환함.
  */
 function logNativeFetch(
   url: string,
@@ -979,7 +954,7 @@ type PreparedNativeRequest = {
 /**
  * Assembles the shared fetch context consumed by every native transport
  * branch.
- * 모든 네이티브 전송 분기가 사용하는 공용 페치 컨텍스트를 조립합니다.
+ * 모든 네이티브 전송 분기가 사용하는 공용 페치 컨텍스트를 조립함.
  */
 function buildFetchNativeContext(
   url: string,
@@ -1006,7 +981,7 @@ function buildFetchNativeContext(
  * Runs the userscript-provided fetch when available and allowed, returning
  * null otherwise so the caller can pick another transport.
  * 가능하고 허용되는 경우 사용자 스크립트 제공 페치를 실행하고, 그렇지
- * 않으면 호출자가 다른 전송을 선택할 수 있도록 null을 반환합니다.
+ * 않으면 다른 전송을 선택할 수 있도록 null을 반환함.
  */
 async function fetchViaUserScript(
   url: string,
@@ -1025,19 +1000,12 @@ async function fetchViaUserScript(
 
 /**
  * Fetches data from a given URL using native fetch or through a proxy.
- * @param {string} url - The URL to fetch data from.
- * @param {Object} arg - The arguments for the fetch request.
- * @param {string} arg.body - The body of the request.
- * @param {Object} [arg.headers] - The headers of the request.
- * @param {string} [arg.method="POST"] - The HTTP method of the request.
- * @param {AbortSignal} [arg.signal] - The signal to abort the request.
- * @param {boolean} [arg.useRisuTk] - Whether to use Risu token.
- * @param {string} [arg.chatId] - The chat ID associated with the request.
- * @returns {Promise<Object>} - A promise that resolves to an object containing the response body, headers, and status.
- * @returns {ReadableStream<Uint8Array>} body - The response body as a readable stream.
- * @returns {Headers} headers - The response headers.
- * @returns {number} status - The response status code.
- * @throws {Error} - Throws an error if the request is aborted or if there is an error in the response.
+ * 네이티브 fetch 또는 프록시를 통해 지정된 URL에서 데이터를 가져옴.
+ *
+ * @param url - URL to fetch data from. 데이터를 가져올 URL.
+ * @param arg - Fetch request arguments (body, headers, method, signal, useRisuTk, chatId, etc.). 페치 요청 인자(body, headers, method, signal, useRisuTk, chatId 등).
+ * @returns Response containing body stream, headers, and status code. 바디 스트림, 헤더, 상태 코드를 담은 Response.
+ * @throws Error if the request is aborted or the transport reports an error. 요청이 중단되거나 전송 오류가 발생한 경우 예외 발생.
  */
 export async function fetchNative(
   url: string,

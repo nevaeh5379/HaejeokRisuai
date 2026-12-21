@@ -15,10 +15,10 @@ type AxMode = "emotion" | "memory" | "otherAx" | "submodel" | "translate";
 
 /**
  * Resolves a validated auxiliary LLM mode.
- * 검증된 보조 LLM 모드를 결정합니다.
+ * 검증된 보조 LLM 모드를 결정함.
  *
- * @param mode - Requested mode string. 요청된 모드 문자열입니다.
- * @returns Validated mode, or null when unsupported. 검증된 모드 또는 지원되지 않으면 null입니다.
+ * @param mode - Requested mode string. 요청된 모드 문자열.
+ * @returns Validated mode, or null when unsupported. 검증된 모드 지원되지 않으면 null.
  */
 function resolveAxMode(mode: string): AxMode | null {
   switch (mode) {
@@ -36,10 +36,10 @@ function resolveAxMode(mode: string): AxMode | null {
 
 /**
  * Resolves the sandbox owner module referenced by the scripting state.
- * 스크립팅 상태가 참조하는 샌드박스 소유 모듈을 결정합니다.
+ * 스크립팅 상태가 참조하는 샌드박스 소유 모듈을 결정함.
  *
- * @param ctx - Scripting API context. 스크립팅 API 컨텍스트입니다.
- * @returns Owner module, or undefined when no sandbox owner is set. 소유 모듈 또는 샌드박스 소유자가 없으면 undefined입니다.
+ * @param ctx - Scripting API context. 스크립팅 API 컨텍스트.
+ * @returns Owner module, or undefined when no sandbox owner is set. 소유 모듈 샌드박스 소유자가 없으면 undefined.
  */
 async function resolveSandboxOwner(ctx: ScriptingApiContext) {
   const ownerId = ctx.state.sandboxOwnerModuleId;
@@ -60,18 +60,18 @@ async function resolveSandboxOwner(ctx: ScriptingApiContext) {
  * options string, and resolves the sandbox owner module for submodel usage.
  * The API is only available for ids present in the context's low level id set.
  *
- * `axLLMMain` 스크립팅 API 정의입니다.
+ * `axLLMMain` 스크립팅 API 정의.
  * 주어진 프롬프트에 대해 감정, 기억, 번역 또는 서브모델 생성과 같은 보조(ax)
- * LLM 요청을 실행하고 결과를 JSON 문자열로 반환합니다. 옵션 문자열을 통해
+ * LLM 요청을 실행하고 결과를 JSON 문자열로 반환함. 옵션 문자열을 통해
  * 멀티모달 인레이 확장 및 스트리밍을 지원하며, 서브모델 사용을 위해 샌드박스
- * 소유 모듈을 결정합니다. 이 API는 컨텍스트의 로우 레벨 ID 집합에 포함된 ID에
- * 대해서만 사용할 수 있습니다.
+ * 소유 모듈을 결정함. 이 API는 컨텍스트의 로우 레벨 ID 집합에 포함된 ID에
+ * 대해서만 사용 가능함.
  */
 export const axLlmMainApi: ScriptingApiDefinition = {
   name: "axLLMMain",
   /**
    * Creates the `axLLMMain` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `axLLMMain` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `axLLMMain` 핸들러를 생성함.
    */
   create: (ctx) => {
     return async (

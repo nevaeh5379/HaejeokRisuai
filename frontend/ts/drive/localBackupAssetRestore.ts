@@ -51,7 +51,7 @@ async function writeTauriAssetBatch(
 
 /**
  * Parses forage's private `_dbInfo` record into a validated IndexedDB handle.
- * 포리지의 비공개 `_dbInfo` 레코드를 검증된 IndexedDB 핸들로 파싱합니다.
+ * 포리지의 비공개 `_dbInfo` 레코드를 검증된 IndexedDB 핸들로 파싱함.
  */
 function parseForageIdbInfo(value: unknown): ForageIdbInfo | null {
   if (typeof IDBDatabase !== "function") return null;

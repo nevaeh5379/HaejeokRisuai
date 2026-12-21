@@ -60,7 +60,7 @@ export function shouldUseNodeOpenAINonStreamingTransport(
 
 /**
  * Sends a non-streaming OpenAI-compatible HTTP request and interprets its response.
- * 비스트리밍 OpenAI 호환 HTTP 요청을 전송하고 응답을 해석합니다.
+ * 비스트리밍 OpenAI 호환 HTTP 요청을 전송하고 응답을 해석함.
  */
 export async function requestHTTPOpenAI(
   ...args: [

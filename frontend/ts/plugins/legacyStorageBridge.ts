@@ -35,11 +35,11 @@ const logger = getLogger(["haejeok", "plugin"]);
 
 /**
  * Converts a non-empty readonly key list into a non-empty tuple.
- * 비어 있지 않은 읽기 전용 키 목록을 비어 있지 않은 튜플로 변환합니다.
+ * 비어 있지 않은 읽기 전용 키 목록을 비어 있지 않은 튜플로 변환함.
  *
- * @param first - First key. 첫 번째 키입니다.
- * @param rest - Remaining keys. 나머지 키들입니다.
- * @returns Non-empty tuple of the keys. 키들의 비어 있지 않은 튜플입니다.
+ * @param first - First key. 첫 번째 키.
+ * @param rest - Remaining keys. 나머지 키들.
+ * @returns Non-empty tuple of the keys. 키들의 비어 있지 않은 튜플.
  */
 function toNonEmptyKeyTuple<K extends string>(
   first: K,
@@ -117,7 +117,7 @@ let legacyInvalidationUnsubscribers: Array<() => void> = [];
  * on SQL mutations.
  *
  * 활성 플러그인이나 레거시 스냅샷 조회가 없는 환경에서는 SQL 쓰기 시 리스너
- * 오버헤드가 발생하지 않도록 레거시 스냅샷 캐시 무효화 리스너를 지연 구독합니다.
+ * 오버헤드가 발생하지 않도록 레거시 스냅샷 캐시 무효화 리스너를 지연 구독함.
  */
 function ensureLegacyInvalidationListeners(): void {
   if (legacyInvalidationUnsubscribers.length > 0) return;
@@ -128,7 +128,7 @@ function ensureLegacyInvalidationListeners(): void {
 
 /**
  * Unsubscribes all active legacy snapshot cache invalidation listeners.
- * 등록된 모든 레거시 스냅샷 캐시 무효화 리스너의 구독을 해제합니다.
+ * 등록된 모든 레거시 스냅샷 캐시 무효화 리스너의 구독을 해제함.
  */
 function detachLegacyInvalidationListeners(): void {
   if (legacyInvalidationUnsubscribers.length === 0) return;
@@ -142,7 +142,7 @@ function detachLegacyInvalidationListeners(): void {
  * Clears the cached legacy aggregate snapshot used by Plugin V3 APIs and
  * detaches invalidation listeners until the next legacy snapshot read.
  * 플러그인 V3 API가 사용하는 레거시 통합 스냅샷 캐시를 비우고, 다음 레거시
- * 스냅샷 조회가 발생할 때까지 무효화 리스너 구독을 해제합니다.
+ * 스냅샷 조회가 발생할 때까지 무효화 리스너 구독을 해제함.
  */
 export function invalidateLegacySnapshotCache(): void {
   legacySnapshotGeneration += 1;
@@ -164,12 +164,12 @@ export function invalidateLegacySnapshotCache(): void {
  * Plugin V3 legacy objects are exempt from the 4GB RAM lazy-loading limit, so
  * fetching the aggregate snapshot in one RPC avoids thousands of N+1 calls.
  * 단일 `exportSnapshot()` RPC로 전체 레거시 데이터베이스 스냅샷을 불러오며,
- * 동시 호출 병합과 저장소 변경 시 자동 무효화를 수행합니다. 플러그인 V3 레거시
+ * 동시 호출 병합과 저장소 변경 시 자동 무효화를 수행함. 플러그인 V3 레거시
  * 객체는 4GB RAM 지연 로딩 예외 대상이므로 한 번의 RPC로 수천 건의 N+1 호출을
- * 제거합니다.
+ * 제거함.
  *
- * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스입니다.
- * @returns Cached legacy database snapshot, or null if uninitialized. 캐시된 레거시 데이터베이스 스냅샷 또는 미초기화 시 null입니다.
+ * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스.
+ * @returns Cached legacy database snapshot, or null if uninitialized. 캐시된 레거시 데이터베이스 스냅샷 또는 미초기화 시 null.
  */
 export async function loadLegacyDatabaseSnapshot(
   storage?: ISqlStorage,
@@ -201,9 +201,9 @@ export async function loadLegacyDatabaseSnapshot(
 
 /**
  * Reports whether a legacy database snapshot is currently cached.
- * 현재 레거시 데이터베이스 스냅샷이 캐시되어 있는지 보고합니다.
+ * 현재 레거시 데이터베이스 스냅샷이 캐시되어 있는지 보고함.
  *
- * @returns `true` when a snapshot is cached. 스냅샷이 캐시되어 있으면 `true`입니다.
+ * @returns `true` when a snapshot is cached. 스냅샷이 캐시되어 있으면 `true`.
  */
 function hasCachedLegacySnapshot(): boolean {
   return cachedLegacySnapshot !== null;
@@ -213,10 +213,10 @@ function hasCachedLegacySnapshot(): boolean {
  * Loads every character (with full chats and messages) in legacy format using a
  * single `exportSnapshot()` RPC instead of N+1 per-character/per-chat calls.
  * 캐릭터·채팅별 N+1 호출 대신 단일 `exportSnapshot()` RPC로 모든 캐릭터(채팅·
- * 메시지 포함)를 레거시 형식으로 불러옵니다.
+ * 메시지 포함)를 레거시 형식으로 불러옴.
  *
- * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스입니다.
- * @returns Cloned legacy character array. 복제된 레거시 캐릭터 배열입니다.
+ * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스.
+ * @returns Cloned legacy character array. 복제된 레거시 캐릭터 배열.
  */
 export async function loadAllCharacterSnapshots(
   storage?: ISqlStorage,
@@ -233,10 +233,10 @@ export async function loadAllCharacterSnapshots(
  * Loads every plugin record (with scripts) in legacy format using the shared
  * single-RPC `exportSnapshot()` cache.
  * 공유 단일 RPC `exportSnapshot()` 캐시를 사용해 모든 플러그인(스크립트 포함)을
- * 레거시 형식으로 불러옵니다.
+ * 레거시 형식으로 불러옴.
  *
- * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스입니다.
- * @returns Cloned legacy plugin array, or null when snapshot is unavailable. 복제된 레거시 플러그인 배열이거나, 스냅샷이 없으면 null입니다.
+ * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스.
+ * @returns Cloned legacy plugin array, or null when snapshot is unavailable. 복제된 레거시 플러그인 배열이거나, 스냅샷이 없으면 null.
  */
 export async function loadAllPluginSnapshots(
   storage?: ISqlStorage,
@@ -317,12 +317,12 @@ export async function loadChatSnapshot(
  */
 /**
  * Looks up a character in the cached aggregate snapshot.
- * 캐시된 통합 스냅샷에서 캐릭터를 찾습니다.
+ * 캐시된 통합 스냅샷에서 캐릭터를 찾음.
  *
- * @param target - Character index or `chaId`. 캐릭터 인덱스이거나 `chaId`입니다.
+ * @param target - Character index or `chaId`. 캐릭터 인덱스이거나 `chaId`.
  * @returns Cached character, `null` when the cache is present but has no
  * hit, or `undefined` when no cache is present. 캐시된 캐릭터이거나, 캐시는
- * 있지만 일치 항목이 없으면 `null`, 캐시가 없으면 `undefined`입니다.
+ * 있지만 일치 항목이 없으면 `null`, 캐시가 없으면 `undefined`.
  */
 function cachedCharacterSnapshot(
   target: SnapshotTarget,
@@ -342,12 +342,12 @@ function cachedCharacterSnapshot(
 
 /**
  * Loads one character with all of its chats and messages from storage.
- * 저장소에서 하나의 캐릭터와 모든 채팅·메시지를 불러옵니다.
+ * 저장소에서 하나의 캐릭터와 모든 채팅·메시지를 불러옴.
  *
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @param chaId - Target character ID. 대상 캐릭터 ID입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @param chaId - Target character ID. 대상 캐릭터 ID.
  * @returns Legacy character, or `null` on failure. 레거시 캐릭터이거나,
- * 실패하면 `null`입니다.
+ * 실패하면 `null`.
  */
 async function loadCharacterFromStorage(
   sql: ISqlStorage,
@@ -434,10 +434,10 @@ export async function loadCharacterSnapshot(
  */
 /**
  * Builds the update patch for a legacy chat.
- * 레거시 채팅의 업데이트 패치를 만듭니다.
+ * 레거시 채팅의 업데이트 패치를 만듦.
  *
- * @param converted - Converted chat snapshot. 변환된 채팅 스냅샷입니다.
- * @returns Chat update patch. 채팅 업데이트 패치입니다.
+ * @param converted - Converted chat snapshot. 변환된 채팅 스냅샷.
+ * @returns Chat update patch. 채팅 업데이트 패치.
  */
 function buildChatPatch(converted: DomainChatSnapshot): ChatUpdate {
   return {
@@ -467,12 +467,12 @@ function buildChatPatch(converted: DomainChatSnapshot): ChatUpdate {
 
 /**
  * Reconciles stored messages with a converted chat snapshot.
- * 저장된 메시지를 변환된 채팅 스냅샷과 조정합니다.
+ * 저장된 메시지를 변환된 채팅 스냅샷과 조정함.
  *
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @param chatId - Target chat ID. 대상 채팅 ID입니다.
- * @param current - Current chat snapshot, if any. 현재 채팅 스냅샷이 있으면 그 스냅샷입니다.
- * @param converted - Converted chat snapshot. 변환된 채팅 스냅샷입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @param chatId - Target chat ID. 대상 채팅 ID.
+ * @param current - Current chat snapshot, if any. 현재 채팅 스냅샷이 있으면 그 스냅샷.
+ * @param converted - Converted chat snapshot. 변환된 채팅 스냅샷.
  */
 async function syncChatMessages(
   sql: ISqlStorage,
@@ -522,10 +522,10 @@ export async function saveChatSnapshot(
  */
 /**
  * Builds the update patch for a legacy group character.
- * 레거시 그룹 캐릭터의 업데이트 패치를 만듭니다.
+ * 레거시 그룹 캐릭터의 업데이트 패치를 만듦.
  *
- * @param value - Legacy group character. 레거시 그룹 캐릭터입니다.
- * @returns Group update patch. 그룹 업데이트 패치입니다.
+ * @param value - Legacy group character. 레거시 그룹 캐릭터.
+ * @returns Group update patch. 그룹 업데이트 패치.
  */
 function buildGroupCharacterPatch(value: LegacyGroup): GroupChatUpdate {
   return {
@@ -567,10 +567,10 @@ function buildGroupCharacterPatch(value: LegacyGroup): GroupChatUpdate {
 
 /**
  * Builds the first half of the update patch for a legacy character.
- * 레거시 캐릭터 업데이트 패치의 앞부분을 만듭니다.
+ * 레거시 캐릭터 업데이트 패치의 앞부분을 만듦.
  *
- * @param value - Legacy character. 레거시 캐릭터입니다.
- * @returns Partial character update. 부분 캐릭터 업데이트입니다.
+ * @param value - Legacy character. 레거시 캐릭터.
+ * @returns Partial character update. 부분 캐릭터 업데이트.
  */
 function buildCharacterPatchPrimary(value: character): CharacterUpdate {
   return {
@@ -618,10 +618,10 @@ function buildCharacterPatchPrimary(value: character): CharacterUpdate {
 
 /**
  * Builds the second half of the update patch for a legacy character.
- * 레거시 캐릭터 업데이트 패치의 뒷부분을 만듭니다.
+ * 레거시 캐릭터 업데이트 패치의 뒷부분을 만듦.
  *
- * @param value - Legacy character. 레거시 캐릭터입니다.
- * @returns Partial character update. 부분 캐릭터 업데이트입니다.
+ * @param value - Legacy character. 레거시 캐릭터.
+ * @returns Partial character update. 부분 캐릭터 업데이트.
  */
 function buildCharacterPatchSecondary(value: character): CharacterUpdate {
   return {
@@ -670,11 +670,11 @@ function buildCharacterPatchSecondary(value: character): CharacterUpdate {
 
 /**
  * Persists every chat of a legacy character that carries an ID.
- * ID를 가진 레거시 캐릭터의 모든 채팅을 저장합니다.
+ * ID를 가진 레거시 캐릭터의 모든 채팅을 저장함.
  *
- * @param chaId - Owning character ID. 소유 캐릭터 ID입니다.
- * @param chats - Legacy chats to persist. 저장할 레거시 채팅들입니다.
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param chaId - Owning character ID. 소유 캐릭터 ID.
+ * @param chats - Legacy chats to persist. 저장할 레거시 채팅들.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
  */
 async function saveCharacterChats(
   chaId: string,

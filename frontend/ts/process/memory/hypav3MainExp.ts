@@ -159,7 +159,7 @@ function shouldStopExpSummarization(
  * Collects summarization batches for the experimental flow until the token
  * target is met, reporting when further summarization is impossible.
  * 토큰 목표에 도달할 때까지 실험적 흐름의 요약 배치를 수집하며, 더 이상
- * 요약할 수 없으면 보고합니다.
+ * 요약할 수 없으면 보고함.
  */
 function collectExpSummarizationBatches(
   state: ExpBatchState,
@@ -218,7 +218,7 @@ function collectExpSummarizationBatches(
  * Runs all collected summarization batches through the rate limiter and
  * appends successful summaries to the data.
  * 수집된 모든 요약 배치를 레이트 리미터로 실행하고 성공한 요약을 데이터에
- * 추가합니다.
+ * 추가함.
  */
 async function runExpSummarization(
   state: ExpBatchState,
@@ -319,7 +319,7 @@ function logExpSummarizationPhase(options: {
 
 /**
  * Reserves memory tokens for the experimental flow.
- * 실험적 흐름의 메모리 토큰을 예약합니다.
+ * 실험적 흐름의 메모리 토큰을 예약함.
  */
 async function reserveExpMemoryTokens(options: {
   hasSummaries: boolean;
@@ -394,7 +394,7 @@ function buildExpEbdTexts(
 /**
  * Builds weighted sub-query groups from the recent non-empty chats.
  * 최근의 비어 있지 않은 채팅으로부터 가중치가 부여된 하위 쿼리 그룹을
- * 만듭니다.
+ * 생성함.
  */
 function buildExpQueries(
   chats: OpenAIChat[],
@@ -429,7 +429,7 @@ function buildExpQueries(
 
 /**
  * Adds embedding texts to the experimental processor with progress reporting.
- * 진행 상황 보고와 함께 실험적 프로세서에 임베딩 텍스트를 추가합니다.
+ * 진행 상황 보고와 함께 실험적 프로세서에 임베딩 텍스트를 추가함.
  */
 async function addExpTexts(
   processor: HypaProcessorV2<Summary>,
@@ -607,7 +607,7 @@ async function selectSimilarExp(options: {
 /**
  * Runs the memory selection pipeline and finalizes the experimental HypaV3
  * result.
- * 메모리 선택 파이프라인을 실행하고 실험적 HypaV3 결과를 확정합니다.
+ * 메모리 선택 파이프라인을 실행하고 실험적 HypaV3 결과를 확정함.
  */
 async function runExpSelection(
   options: ExpSelectionRun,

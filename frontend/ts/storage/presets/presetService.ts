@@ -48,7 +48,7 @@ const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
 
 /**
  * Removes the storage identity field from a cloned preset object.
- * 복제한 프리셋 객체에서 저장소 식별 필드를 제거합니다.
+ * 복제한 프리셋 객체에서 저장소 식별 필드를 제거함.
  */
 function omitPresetId<T extends { id?: string }>(value: T): Omit<T, "id"> {
   const { id, ...rest } = value;
@@ -58,7 +58,7 @@ function omitPresetId<T extends { id?: string }>(value: T): Omit<T, "id"> {
 
 /**
  * Builds a new preset payload with a fresh name and saves it at the end.
- * 새 이름을 가진 새 프리셋 페이로드를 만들어 끝에 저장합니다.
+ * 새 이름을 가진 새 프리셋 페이로드를 만들어 끝에 저장함.
  */
 async function saveImportedPreset(
   preset: Partial<botPreset> & { id?: string; name?: string },

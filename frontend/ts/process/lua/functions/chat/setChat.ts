@@ -8,15 +8,15 @@ const logger = getLogger(["haejeok", "lua", "chat"]);
  * Replaces the data of the chat message at the given index when the id is
  * a safe id and the value actually changes, marking the messages as mutated.
  *
- * `setChat` 스크립팅 API 정의입니다.
+ * `setChat` 스크립팅 API 정의.
  * id가 안전한 id이고 값이 실제로 변경되는 경우 주어진 인덱스의 채팅 메시지
- * 데이터를 교체하며, 메시지가 변경되었음을 표시합니다.
+ * 데이터를 교체하며, 메시지가 변경되었음을 표시함.
  */
 export const setChatApi: ScriptingApiDefinition = {
   name: "setChat",
   /**
    * Creates the `setChat` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `setChat` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `setChat` 핸들러를 생성함.
    */
   create: (ctx) => {
     return (id: string, index: number, value: string) => {

@@ -4,10 +4,10 @@
  * The node SQL storage used to own these re-exports. Now that the node frontend
  * talks to `ISqlStorage` over the storage RPC, only the type surface remains, so
  * the components import it here instead of from a storage implementation.
- * 노드 저장소 UI가 필요로 하는 타입을 정본 모듈에서 다시 내보냅니다. 예전에는 노드
- * SQL 저장소가 이 재수출을 담당했습니다. 노드 프론트엔드가 저장소 RPC로
+ * 노드 저장소 UI가 필요로 하는 타입을 정본 모듈에서 다시 내보냄. 예전에는 노드
+ * SQL 저장소가 이 재수출을 담당했음. 노드 프론트엔드가 저장소 RPC로
  * `ISqlStorage`와 통신하는 지금은 타입 표면만 남으므로, 컴포넌트는 저장소 구현이
- * 아니라 이 모듈에서 가져옵니다.
+ * 아니라 이 모듈에서 가져옴.
  */
 
 export type {
@@ -48,7 +48,7 @@ export type {
   ModelStatsSortType,
 } from "../../../lib/Setting/Pages/DbExplorer/types.ts";
 
-/** Form values the SQL vendor settings UI collects. SQL 벤더 설정 UI가 수집하는 폼 값입니다. */
+/** Form values the SQL vendor settings UI collects. SQL 벤더 설정 UI가 수집하는 폼 값. */
 export interface SqlVendorFormValues {
   connectionString?: string;
   server?: string;
@@ -65,9 +65,9 @@ export interface SqlVendorFormValues {
 /**
  * Builds the connection parameters sent to the node server.
  *
- * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더입니다.
- * @param values - Values collected by the settings form. 설정 폼이 수집한 값입니다.
- * @returns Vendor-specific parameter map. 벤더별 파라미터 맵입니다.
+ * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더.
+ * @param values - Values collected by the settings form. 설정 폼이 수집한 값.
+ * @returns Vendor-specific parameter map. 벤더별 파라미터 맵.
  */
 function trimmedOrEmpty(value: string | undefined): string {
   return value?.trim() || "";
@@ -124,9 +124,9 @@ export function buildSqlVendorParams(
 /**
  * Reports whether the form has every parameter its vendor requires.
  *
- * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더입니다.
- * @param values - Values collected by the settings form. 설정 폼이 수집한 값입니다.
- * @returns Whether the vendor parameters are complete. 벤더 파라미터가 완전한지 여부입니다.
+ * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더.
+ * @param values - Values collected by the settings form. 설정 폼이 수집한 값.
+ * @returns Whether the vendor parameters are complete. 벤더 파라미터가 완전한지 여부.
  */
 export function isSqlVendorParamsComplete(
   vendor: DbVendor,

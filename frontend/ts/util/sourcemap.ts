@@ -18,7 +18,7 @@ export interface StackTraceTranslationResult {
 
 /**
  * Collects the unique ".map" URLs referenced by stack trace lines.
- * 스택 트레이스 줄에서 참조하는 유일한 ".map" URL을 수집합니다.
+ * 스택 트레이스 줄에서 참조하는 유일한 ".map" URL을 수집함.
  */
 function collectMapUrls(stackLines: string[]): Set<string> {
   const urlsToFetch = new Set<string>();
@@ -45,7 +45,7 @@ function getFileName(url: string): string {
 
 /**
  * Records a fetch/parse failure message and logs it to the console.
- * 가져오기/파싱 실패 메시지를 기록하고 콘솔에 출력합니다.
+ * 가져오기/파싱 실패 메시지를 기록하고 콘솔에 출력함.
  */
 function recordFailure(
   failedUrls: Map<string, string>,
@@ -63,7 +63,7 @@ function recordFailure(
 
 /**
  * Parses the fetched JSON body and stores the resulting consumer.
- * 가져온 JSON 본문을 파싱하고 결과를 컨슈머로 저장합니다.
+ * 가져온 JSON 본문을 파싱하고 결과를 컨슈머로 저장함.
  */
 async function storeParsedSourcemap(
   mapUrl: string,
@@ -83,7 +83,7 @@ async function storeParsedSourcemap(
 
 /**
  * Fetches one sourcemap URL with a timeout and caches its consumer.
- * 하나의 sourcemap URL을 시간 제한과 함께 가져와 컨슈머를 캐싱합니다.
+ * 하나의 sourcemap URL을 시간 제한과 함께 가져와 컨슈머를 캐싱함.
  */
 async function fetchSourcemapConsumer(
   mapUrl: string,
@@ -126,7 +126,7 @@ async function fetchSourcemapConsumer(
 
 /**
  * Translates one stack line through its cached consumer, if available.
- * 사용 가능한 경우 캐시된 컨슈머를 통해 하나의 스택 줄을 변환합니다.
+ * 사용 가능한 경우 캐시된 컨슈머를 통해 하나의 스택 줄을 변환함.
  */
 function translateStackLine(
   line: string,

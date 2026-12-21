@@ -7,7 +7,7 @@ import type { OpenAIChatExtra, ToolCall } from "./types";
 
 /**
  * Parses model-generated JSON tool arguments at the provider response boundary.
- * 제공자 응답 경계에서 모델이 생성한 JSON 도구 인자를 파싱합니다.
+ * 제공자 응답 경계에서 모델이 생성한 JSON 도구 인자를 파싱함.
  */
 export function parseToolArguments(argumentsText: string): JsonValue {
   const raw: unknown = JSON.parse(argumentsText);
@@ -114,7 +114,7 @@ async function runSingleToolCall(
 
 /**
  * Executes a batch of chat tool calls and appends tool-result messages.
- * 채팅 도구 호출 배치를 실행하고 도구 결과 메시지를 추가합니다.
+ * 채팅 도구 호출 배치를 실행하고 도구 결과 메시지를 추가함.
  */
 export async function runOpenAIChatToolCalls(
   toolCalls: ToolCall[],
@@ -165,7 +165,7 @@ async function executeSingleResponsesCall(
 
 /**
  * Executes Responses API function calls and returns their tool outputs.
- * Responses API 함수 호출을 실행하고 도구 출력을 반환합니다.
+ * Responses API 함수 호출을 실행하고 도구 출력을 반환함.
  */
 export async function runResponsesToolCalls(
   calls: { call_id: string; name: string; arguments: string }[],

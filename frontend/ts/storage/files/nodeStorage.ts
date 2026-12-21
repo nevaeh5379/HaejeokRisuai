@@ -95,7 +95,7 @@ export type {
 
 /**
  * Resolves the raw URL string from a fetch input value.
- * fetch 입력 값에서 원시 URL 문자열을 해석합니다.
+ * fetch 입력 값에서 원시 URL 문자열을 해석함.
  */
 function resolveRawRequestUrl(input: RequestInfo | URL): string {
   if (typeof input === "string") return input;
@@ -105,7 +105,7 @@ function resolveRawRequestUrl(input: RequestInfo | URL): string {
 
 /**
  * Converts an absolute or relative request URL into a node API path.
- * 절대 또는 상대 요청 URL을 노드 API 경로로 변환합니다.
+ * 절대 또는 상대 요청 URL을 노드 API 경로로 변환함.
  */
 function toStorageRequestPath(rawUrl: string): string {
   if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
@@ -118,7 +118,7 @@ function toStorageRequestPath(rawUrl: string): string {
 
 /**
  * Builds the node storage transport that attaches the current auth headers.
- * 현재 인증 헤더를 첨부하는 노드 저장소 전송 계층을 만듭니다.
+ * 현재 인증 헤더를 첨부하는 노드 저장소 전송 계층을 만듦.
  */
 function createNodeStorageTransport(
   apiClient: NodeApiClient,
@@ -180,11 +180,11 @@ export class NodeStorage {
     // a bearer authorization header, so this wrapper adds the header the server
     // actually checks; without it every storage RPC fails and startup loops.
     // 노드 서버는 모든 요청에 현재 인증 토큰을 요구하므로, 전송 계층이 생성 시점의
-    // 토큰을 붙잡지 않고 호출마다 해석합니다. 베이스는 API 클라이언트에서 가져오므로,
-    // 원격 프로필은 페이지 출처가 아니라 자신의 서버로 요청합니다. 서버는 토큰을
+    // 토큰을 붙잡지 않고 호출마다 해석함. 베이스는 API 클라이언트에서 가져오므로,
+    // 원격 프로필은 페이지 출처가 아니라 자신의 서버로 요청함. 서버는 토큰을
     // `risu-auth` 헤더에서만 읽는데, 일반 HTTP 전송 계층은 이를 bearer
     // authorization 헤더로 붙이므로, 이 래퍼가 서버가 실제로 검사하는 헤더를
-    // 추가합니다. 없으면 모든 저장소 RPC가 실패하고 시작 과정이 루프에 빠집니다.
+    // 추가함. 없으면 모든 저장소 RPC가 실패하고 시작 과정이 루프에 빠짐.
     const storageTransport = createNodeStorageTransport(apiClient, getAuth);
     this.sql = createNodeSqlStorage(
       storageTransport,

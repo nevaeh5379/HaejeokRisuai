@@ -84,11 +84,11 @@ const triggerChatListSchema = z.array(triggerChatSchema);
 
 /**
  * Loads all persisted fields of a character directly from SQL storage.
- * SQL 저장소에서 캐릭터의 저장된 필드를 모두 직접 조회합니다.
+ * SQL 저장소에서 캐릭터의 저장된 필드를 모두 직접 조회함.
  *
- * @param chaId - Character ID to read. 조회할 캐릭터 ID입니다.
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @returns Character fields, or `undefined` when the row cannot be read. 캐릭터 필드이며 조회할 수 없으면 `undefined`입니다.
+ * @param chaId - Character ID to read. 조회할 캐릭터 ID.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @returns Character fields, or `undefined` when the row cannot be read. 캐릭터 필드, 조회 불가 시 `undefined`.
  */
 function toMcpCharacter(
   char: CharacterFields | character | undefined,
@@ -127,11 +127,11 @@ async function readActivePresetValues<K extends keyof PresetFields>(
 
 /**
  * Loads chat metadata and active-branch messages directly from SQL storage.
- * SQL 저장소에서 채팅 메타데이터와 활성 브랜치 메시지를 직접 조회합니다.
+ * SQL 저장소에서 채팅 메타데이터와 활성 브랜치 메시지를 직접 조회함.
  *
- * @param chatId - Chat ID to read. 조회할 채팅 ID입니다.
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @returns Chat fields combined with ordered messages. 채팅 필드와 정렬된 메시지를 합친 뷰입니다.
+ * @param chatId - Chat ID to read. 조회할 채팅 ID.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @returns Chat fields combined with ordered messages. 채팅 필드와 정렬된 메시지를 합친 뷰.
  */
 async function loadChatViewById(
   chatId: string,

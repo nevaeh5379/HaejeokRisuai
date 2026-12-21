@@ -20,7 +20,7 @@ import {
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
-/** Zod schema for one v3 lorebook entry. v3 loreBook 엔트리 하나의 Zod 스키마입니다. */
+/** Zod schema for one v3 lorebook entry. v3 loreBook 엔트리 하나의 Zod 스키마. */
 const lorebookEntrySchema = z.object({
   keys: z.array(z.string()),
   content: z.string(),
@@ -39,7 +39,7 @@ const lorebookEntrySchema = z.object({
   constant: z.optional(z.boolean()),
 });
 
-/** Zod schema for a v3 character card. v3 캐릭터 카드의 Zod 스키마입니다. */
+/** Zod schema for a v3 character card. v3 캐릭터 카드의 Zod 스키마. */
 const characterCardV3Schema = z.object({
   spec: z.literal("chara_card_v3"),
   spec_version: z.literal("3.0"),
@@ -90,7 +90,7 @@ const characterCardV3Schema = z.object({
   }),
 });
 
-/** Zod schema for a hub JSON download response. 허브 JSON 다운로드 응답의 Zod 스키마입니다. */
+/** Zod schema for a hub JSON download response. 허브 JSON 다운로드 응답의 Zod 스키마. */
 const hubDownloadSchema = z.object({
   card: characterCardV3Schema,
   img: z.string(),
@@ -151,7 +151,7 @@ export async function shareRisuHub2(
 
 /**
  * Resolves the realm creator for a hub id, null when the lookup fails.
- * 허브 ID의 작성자를 확인하며, 조회 실패 시 null을 반환합니다.
+ * 허브 ID의 작성자를 확인하며, 조회 실패 시 null을 반환함.
  */
 async function resolveHubCreator(
   id: string,
@@ -168,7 +168,7 @@ async function resolveHubCreator(
 }
 
 /** True when the response carries a binary card payload.
- * 응답이 바이너리 카드 페이로드를 담고 있으면 참입니다. */
+ * 응답이 바이너리 카드 페이로드를 담고 있으면 true. */
 function isBinaryCardResponse(res: Response): boolean {
   const contentType = res.headers.get("content-type");
   return (
@@ -180,7 +180,7 @@ function isBinaryCardResponse(res: Response): boolean {
 
 /**
  * After an import, selects the newest character when configured to do so.
- * 가져오기 후 설정에 따라 최신 캐릭터를 선택합니다.
+ * 가져오기 후 설정에 따라 최신 캐릭터를 선택함.
  */
 async function followCharacterImport(
   sql: ISqlStorage,

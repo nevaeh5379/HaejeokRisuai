@@ -3,7 +3,7 @@ import type { RegisterCallbackResult } from "../../types";
 
 /**
  * CBS function `{{unixtime}}`.
- * `{{unixtime}}` CBS 함수입니다.
+ * `{{unixtime}}` CBS 함수.
  */
 export class UnixTimeCbsFunction extends CbsFunction {
   readonly name = "unixtime";
@@ -12,9 +12,9 @@ export class UnixTimeCbsFunction extends CbsFunction {
 
   /**
    * Runs `{{unixtime}}` and returns the result.
-   * `{{unixtime}}`을 실행해 결과를 반환합니다.
+   * `{{unixtime}}`을 실행해 결과를 반환함.
    *
-   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`입니다.
+   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(): RegisterCallbackResult {
       const now = new Date();

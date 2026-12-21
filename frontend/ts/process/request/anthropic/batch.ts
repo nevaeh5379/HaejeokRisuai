@@ -361,7 +361,7 @@ async function parseClaudeBatchSubmitResponse(
 
 /**
  * Submits an Anthropic batch request and streams the polled batch result.
- * Anthropic 배치 요청을 제출하고 폴링된 배치 결과를 스트리밍합니다.
+ * Anthropic 배치 요청을 제출하고 폴링된 배치 결과를 스트리밍함.
  */
 export async function requestClaudeBatch(
   replacerURL: string,

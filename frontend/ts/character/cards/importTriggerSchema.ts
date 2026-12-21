@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Zod schema for trigger conditions, mirrored from the protocol trigger types.
- * 프로토콜 트리거 타입에서 미러한 트리거 조건 Zod 스키마입니다.
+ * 프로토콜 트리거 타입에서 미러한 트리거 조건 Zod 스키마.
  */
 const triggerConditionSchema = z.union([
   z.looseObject({ type: z.enum(["var", "value"]), var: z.string(), value: z.string(), operator: z.enum(["=", "!=", ">", "<", ">=", "<=", "null", "true"]), }),
@@ -12,7 +12,7 @@ const triggerConditionSchema = z.union([
 
 /**
  * Zod schema for trigger effects, mirrored from the protocol trigger types.
- * 프로토콜 트리거 타입에서 미러한 트리거 이펙트 Zod 스키마입니다.
+ * 프로토콜 트리거 타입에서 미러한 트리거 이펙트 Zod 스키마.
  */
 const triggerEffectSchema = z.union([
   z.looseObject({ type: z.literal("cutchat"), start: z.string(), end: z.string(), }),
@@ -136,7 +136,7 @@ const triggerEffectSchema = z.union([
 
 /**
  * Zod schema for one trigger script entry.
- * 트리거 스크립트 엔트리 하나의 Zod 스키마입니다.
+ * 트리거 스크립트 엔트리 하나의 Zod 스키마.
  */
 export const triggerscriptSchema = z.looseObject({
   comment: z.string(),

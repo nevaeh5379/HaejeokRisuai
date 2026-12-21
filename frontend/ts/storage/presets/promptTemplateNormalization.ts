@@ -34,7 +34,7 @@ function normalizeCacheRole(
 
 /**
  * Normalizes the role of a plain-style prompt item.
- * 일반 프롬프트 항목의 역할을 정규화합니다.
+ * 일반 프롬프트 항목의 역할을 정규화함.
  */
 function normalizePlainLikeItem(item: PromptItemPlain): void {
   item.role = normalizePromptRole(item.role) ?? "system";
@@ -42,7 +42,7 @@ function normalizePlainLikeItem(item: PromptItemPlain): void {
 
 /**
  * Normalizes the secondary role of a prompt item when present.
- * 보조 역할이 있는 프롬프트 항목의 역할을 정규화합니다.
+ * 보조 역할이 있는 프롬프트 항목의 역할을 정규화함.
  */
 function normalizeRole2Item(
   item: PromptItemTyped | PromptItemAuthorNote,
@@ -54,7 +54,7 @@ function normalizeRole2Item(
 
 /**
  * Normalizes the role of a cached prompt item.
- * 캐시 프롬프트 항목의 역할을 정규화합니다.
+ * 캐시 프롬프트 항목의 역할을 정규화함.
  */
 function normalizeCacheItem(item: PromptItemCache): void {
   item.role = normalizeCacheRole(item.role);
@@ -62,7 +62,7 @@ function normalizeCacheItem(item: PromptItemCache): void {
 
 /**
  * Normalizes a plain-like prompt item after checking its discriminator.
- * 판별자를 확인한 뒤 일반 계열 프롬프트 항목을 정규화합니다.
+ * 판별자를 확인한 뒤 일반 계열 프롬프트 항목을 정규화함.
  */
 function normalizePlainPromptItem(item: PromptItem): void {
   if (item.type === "plain" || item.type === "jailbreak" || item.type === "cot") {
@@ -72,7 +72,7 @@ function normalizePlainPromptItem(item: PromptItem): void {
 
 /**
  * Normalizes a role2 prompt item after checking its discriminator.
- * 판별자를 확인한 뒤 보조 역할 프롬프트 항목을 정규화합니다.
+ * 판별자를 확인한 뒤 보조 역할 프롬프트 항목을 정규화함.
  */
 function normalizeRole2PromptItem(item: PromptItem): void {
   if (
@@ -87,7 +87,7 @@ function normalizeRole2PromptItem(item: PromptItem): void {
 
 /**
  * Normalizes a cache prompt item after checking its discriminator.
- * 판별자를 확인한 뒤 캐시 프롬프트 항목을 정규화합니다.
+ * 판별자를 확인한 뒤 캐시 프롬프트 항목을 정규화함.
  */
 function normalizeCachePromptItem(item: PromptItem): void {
   if (item.type === "cache") normalizeCacheItem(item);
@@ -106,7 +106,7 @@ const PROMPT_ITEM_NORMALIZERS = new Map<string, (item: PromptItem) => void>([
 
 /**
  * Normalizes one prompt item in place using its discriminator.
- * 판별자를 사용해 프롬프트 항목 하나를 제자리에서 정규화합니다.
+ * 판별자를 사용해 프롬프트 항목 하나를 제자리에서 정규화함.
  */
 function normalizePromptItem(item: PromptItem | null | undefined): void {
   if (!item || typeof item !== "object") return;

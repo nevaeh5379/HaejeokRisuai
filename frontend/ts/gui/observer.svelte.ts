@@ -6,11 +6,11 @@ const observedNodes = new WeakSet<HTMLElement>();
 
 /**
  * Opens the floating code context menu with copy and download actions.
- * 복사 및 다운로드 동작을 담은 코드 컨텍스트 메뉴를 엽니다.
+ * 복사 및 다운로드 동작을 담은 코드 컨텍스트 메뉴를 연다.
  *
- * @param node - Highlighted code element. 하이라이트된 코드 요소입니다.
- * @param hlLang - Language suffix for the downloaded file. 다운로드 파일명 접미사 언어입니다.
- * @param event - Triggering context menu event. 메뉴를 트리거한 컨텍스트 메뉴 이벤트입니다.
+ * @param node - Highlighted code element. 하이라이트된 코드 요소.
+ * @param hlLang - Language suffix for the downloaded file. 다운로드 파일명 접미사 언어.
+ * @param event - Triggering context menu event. 메뉴를 트리거한 컨텍스트 메뉴 이벤트.
  */
 function openCodeContextMenu(
   node: HTMLElement,
@@ -67,11 +67,11 @@ function openCodeContextMenu(
 
 /**
  * Downloads the observed code node content and closes the menu afterwards.
- * 관찰된 코드 노드 내용을 다운로드한 후 메뉴를 닫습니다.
+ * 관찰된 코드 노드 내용을 다운로드한 후 메뉴를 닫는다.
  *
- * @param node - Highlighted code element. 하이라이트된 코드 요소입니다.
- * @param hlLang - Language suffix for the downloaded file. 다운로드 파일명 접미사 언어입니다.
- * @param menu - Context menu element to remove. 제거할 컨텍스트 메뉴 요소입니다.
+ * @param node - Highlighted code element. 하이라이트된 코드 요소.
+ * @param hlLang - Language suffix for the downloaded file. 다운로드 파일명 접미사 언어.
+ * @param menu - Context menu element to remove. 제거할 컨텍스트 메뉴 요소.
  */
 async function downloadAndCloseMenu(
   node: HTMLElement,
@@ -84,9 +84,9 @@ async function downloadAndCloseMenu(
 
 /**
  * Handles a `risu-ctrl` attribute value, starting BGM playback when requested.
- * `risu-ctrl` 속성 값을 처리하며 요청 시 BGM 재생을 시작합니다.
+ * `risu-ctrl` 속성 값을 처리하며 요청 시 BGM 재생을 시작한다.
  *
- * @param ctrlName - Raw attribute value. 원본 속성 값입니다.
+ * @param ctrlName - Raw attribute value. 원본 속성 값.
  */
 function handleRisuControl(ctrlName: string) {
   const split = ctrlName.split("___");
@@ -107,9 +107,9 @@ function handleRisuControl(ctrlName: string) {
 
 /**
  * Observes a DOM node once and wires its highlight/control behaviors.
- * DOM 노드를 한 번 관찰하고 하이라이트/컨트롤 동작을 연결합니다.
+ * DOM 노드를 한 번 관찰하고 하이라이트/컨트롤 동작을 연결한다.
  *
- * @param node - Element to observe. 관찰할 요소입니다.
+ * @param node - Element to observe. 관찰할 요소.
  */
 function nodeObserve(node: HTMLElement) {
   if (observedNodes.has(node)) return;
@@ -175,9 +175,9 @@ let lastClaudeObserverURL = "";
  * Registers a Claude request snapshot so the observer can replay cache-warming
  * requests on a timer.
  * 옵저버가 타이머로 캐시 워밍 요청을 재생할 수 있도록 Claude 요청
- * 스냅샷을 등록합니다.
+ * 스냅샷을 등록한다.
  *
- * @param arg - URL, body, and headers of the observed request. 관찰된 요청의 URL, 본문, 헤더입니다.
+ * @param arg - URL, body, and headers of the observed request. 관찰된 요청의 URL, 본문, 헤더.
  */
 export function registerClaudeObserver(arg: {
   url: string;

@@ -74,7 +74,7 @@ async function ask(d: alertData): Promise<string> {
   return get(alertStoreImported).msg;
 }
 
-/** Zod schema validating the card export dialog response. 카드 내보내기 대화상자 응답을 검증하는 Zod 스키마입니다. */
+/** Zod schema validating the card export dialog response. 카드 내보내기 대화상자 응답을 검증하는 Zod 스키마. */
 const cardExportResponseSchema = z.object({
   type: z.string(),
   type2: z.string(),
@@ -82,10 +82,10 @@ const cardExportResponseSchema = z.object({
 
 /**
  * Extracts the display text and stack trace from an arbitrary alert error.
- * 임의의 알림 오류에서 표시 텍스트와 스택 트레이스를 추출합니다.
+ * 임의의 알림 오류에서 표시 텍스트와 스택 트레이스를 추출함.
  *
- * @param msg - Raw error value passed to `alert.error`. `alert.error`에 전달된 원본 오류 값입니다.
- * @returns Trimmed text with optional stack trace. 선택적 스택 트레이스가 포함된 정리된 텍스트입니다.
+ * @param msg - Raw error value passed to `alert.error`. `alert.error`에 전달된 원본 오류 값.
+ * @returns Trimmed text with optional stack trace. 선택적 스택 트레이스가 포함된 정리된 텍스트.
  */
 function resolveErrorText(msg: unknown): {
   text: string;
@@ -114,10 +114,10 @@ function resolveErrorText(msg: unknown): {
 
 /**
  * Resolves the localized sub message for known network failure texts.
- * 알려진 네트워크 실패 텍스트에 대한 지역화된 하위 메시지를 해결합니다.
+ * 알려진 네트워크 실패 텍스트에 대한 지역화된 하위 메시지를 반환함.
  *
- * @param text - Trimmed error text. 정리된 오류 텍스트입니다.
- * @returns Localized sub message, empty for other errors. 다른 오류의 경우 빈 하위 메시지입니다.
+ * @param text - Trimmed error text. 정리된 오류 텍스트.
+ * @returns Localized sub message, empty for other errors. 지역화된 하위 메시지, 다른 오류이면 빈 문자열.
  */
 async function resolveErrorSubmsg(text: string): Promise<string> {
   const isNetworkError =

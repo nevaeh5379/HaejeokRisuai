@@ -496,7 +496,7 @@ async function executeClaudeHttpBranch(
 
 /**
  * Sends a Claude Messages request with caching, batching, Bedrock, and tool support.
- * 캐싱, 배치, Bedrock, 도구 지원을 포함한 Claude Messages 요청을 전송합니다.
+ * 캐싱, 배치, Bedrock, 도구 지원을 포함한 Claude Messages 요청을 전송함.
  */
 export async function requestClaude(
   arg: RequestDataArgumentExtended,

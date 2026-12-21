@@ -8,14 +8,13 @@ export type { JsonValue };
 
 /**
  * Reads a named property from an unknown runtime value and parses it into a
- * plain JSON value, without type assertions or prototype-polluting keys.
- * 타입 단언과 프로토타입 오염 키 없이 알 수 없는 런타임 값에서 이름이
- * 지정된 속성을 읽어 순수 JSON 값으로 구문 분석합니다.
+ * plain JSON value, ignoring prototype-polluting keys.
+ * 프로토타입 오염 키를 무시하고 알 수 없는 런타임 값에서 이름이
+ * 지정된 속성을 읽어 순수 JSON 값으로 구문 분석함.
  *
- * @param value - Runtime value to inspect. 검사할 런타임 값입니다.
- * @param key - Property name to read. 읽을 속성 이름입니다.
- * @returns The parsed property, or `null` when unavailable.
- * 구문 분석된 속성이며, 사용할 수 없으면 `null`입니다.
+ * @param value - Runtime value to inspect. 검사할 런타임 값.
+ * @param key - Property name to read. 읽을 속성 이름.
+ * @returns Parsed property, or `null` when unavailable. 구문 분석된 속성, 없으면 `null`.
  */
 export function readJsonProperty(
   value: unknown,
@@ -27,11 +26,10 @@ export function readJsonProperty(
 
 /**
  * Reads an array from an unknown runtime value as plain JSON values.
- * 알 수 없는 런타임 값에서 배열을 순수 JSON 값으로 읽습니다.
+ * 알 수 없는 런타임 값에서 배열을 순수 JSON 값으로 읽음.
  *
- * @param value - Runtime value to inspect. 검사할 런타임 값입니다.
- * @returns The parsed array, or `null` when it is not an array.
- * 배열이 아니면 `null`입니다.
+ * @param value - Runtime value to inspect. 검사할 런타임 값.
+ * @returns Parsed array, or `null` when it is not an array. 파싱된 배열, 배열이 아니면 `null`.
  */
 export function readJsonArray(value: unknown): readonly JsonValue[] | null {
   const parsed = parseJsonValue(value);
@@ -41,11 +39,10 @@ export function readJsonArray(value: unknown): readonly JsonValue[] | null {
 
 /**
  * Reads a string from a parsed JSON value.
- * 구문 분석된 JSON 값에서 문자열을 읽습니다.
+ * 구문 분석된 JSON 값에서 문자열을 읽음.
  *
- * @param value - Parsed JSON value. 구문 분석된 JSON 값입니다.
- * @returns The string, or `undefined` when the value is not a string.
- * 값이 문자열이 아니면 `undefined`입니다.
+ * @param value - Parsed JSON value. 구문 분석된 JSON 값.
+ * @returns String value, or `undefined` when the value is not a string. 문자열, 문자열이 아니면 `undefined`.
  */
 export function readJsonString(value: JsonValue | null): string | undefined {
   return typeof value === "string" ? value : undefined;
@@ -53,11 +50,10 @@ export function readJsonString(value: JsonValue | null): string | undefined {
 
 /**
  * Reads a finite number from a parsed JSON value.
- * 구문 분석된 JSON 값에서 유한수를 읽습니다.
+ * 구문 분석된 JSON 값에서 유한수를 읽음.
  *
- * @param value - Parsed JSON value. 구문 분석된 JSON 값입니다.
- * @returns The finite number, or `undefined` otherwise.
- * 그 외의 경우 `undefined`입니다.
+ * @param value - Parsed JSON value. 구문 분석된 JSON 값.
+ * @returns Finite number, or `undefined` otherwise. 유한수, 그 외에는 `undefined`.
  */
 export function readJsonNumber(value: JsonValue | null): number | undefined {
   return typeof value === "number" && Number.isFinite(value)
@@ -67,11 +63,10 @@ export function readJsonNumber(value: JsonValue | null): number | undefined {
 
 /**
  * Reads a boolean from a parsed JSON value.
- * 구문 분석된 JSON 값에서 불리언을 읽습니다.
+ * 구문 분석된 JSON 값에서 불리언을 읽음.
  *
- * @param value - Parsed JSON value. 구문 분석된 JSON 값입니다.
- * @returns The boolean, or `undefined` when the value is not a boolean.
- * 값이 불리언이 아니면 `undefined`입니다.
+ * @param value - Parsed JSON value. 구문 분석된 JSON 값.
+ * @returns Boolean value, or `undefined` when the value is not a boolean. 불리언, 불리언이 아니면 `undefined`.
  */
 export function readJsonBoolean(value: JsonValue | null): boolean | undefined {
   return typeof value === "boolean" ? value : undefined;

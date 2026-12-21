@@ -13,12 +13,12 @@ type AuthorNoteStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 
 /**
  * Loads and caches the global author note handle for the current execution.
- * 현재 실행을 위한 전역 저자 노트 핸들을 불러와 캐시합니다.
+ * 현재 실행을 위한 전역 저자 노트 핸들을 불러와 캐시함.
  *
- * @param state - Scripting state holding the cached note. 캐시된 노트를 보관하는 스크립팅 상태입니다.
- * @param storage - SQL storage used to load the note. 노트를 불러올 SQL 저장소입니다.
- * @param noteId - Note identifier from the chat source. 채팅 소스의 노트 식별자입니다.
- * @returns The cached note handle, or null when missing. 캐시된 노트 핸들 또는 없으면 null입니다.
+ * @param state - Scripting state holding the cached note. 캐시된 노트를 보관하는 스크립팅 상태.
+ * @param storage - SQL storage used to load the note. 노트를 불러올 SQL 저장소.
+ * @param noteId - Note identifier from the chat source. 채팅 소스의 노트 식별자.
+ * @returns The cached note handle, or null when missing. 캐시된 노트 핸들 없으면 null.
  */
 async function resolveAuthorNote(
   state: ScriptingEngineState,
@@ -42,12 +42,12 @@ async function resolveAuthorNote(
 
 /**
  * Writes updated content to the resolved global author note.
- * 해석된 전역 저자 노트에 갱신된 내용을 기록합니다.
+ * 해석된 전역 저자 노트에 갱신된 내용을 기록함.
  *
- * @param state - Scripting state receiving the raw note content. 원본 노트 내용을 받는 스크립팅 상태입니다.
- * @param note - Author note handle to update. 갱신할 저자 노트 핸들입니다.
- * @param content - New note content. 새 노트 내용입니다.
- * @returns True when the write succeeds. 쓰기가 성공하면 true입니다.
+ * @param state - Scripting state receiving the raw note content. 원본 노트 내용을 받는 스크립팅 상태.
+ * @param note - Author note handle to update. 갱신할 저자 노트 핸들.
+ * @param content - New note content. 새 노트 내용.
+ * @returns True when the write succeeds. 쓰기가 성공하면 true.
  */
 async function writeGlobalAuthorNote(
   state: ScriptingEngineState,
@@ -70,15 +70,15 @@ async function writeGlobalAuthorNote(
  * Updates the chat-local note or the global author's note depending on the note
  * source, respecting safe ids, edit display ids, and write permissions.
  *
- * 저자 노트 설정기(`setAuthorsNoteMain`)용 스크립팅 API 정의입니다.
+ * 저자 노트 설정기(`setAuthorsNoteMain`)용 스크립팅 API 정의.
  * 노트 소스에 따라 채팅 로컬 노트 또는 글로벌 저자 노트를 갱신하며,
- * 안전한 id, 편집 표시 id, 쓰기 권한을 존중합니다.
+ * 안전한 id, 편집 표시 id, 쓰기 권한을 존중함.
  */
 export const setAuthorsNoteMainApi: ScriptingApiDefinition = {
   name: "setAuthorsNoteMain",
   /**
    * Creates the author's note setter handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 저자 노트 설정기 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 저자 노트 설정기 핸들러를 생성함.
    */
   create: (ctx) => {
     return async (id: string, content: string) => {

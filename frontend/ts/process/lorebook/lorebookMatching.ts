@@ -71,10 +71,10 @@ type ServerDirectiveState = {
 
 /**
  * Builds the cache key for a lore match request.
- * 로어 매치 요청의 캐시 키를 생성합니다.
+ * 로어 매치 요청의 캐시 키를 생성함.
  *
- * @param arg - Match request. 매치 요청입니다.
- * @returns Stable cache key string. 안정적인 캐시 키 문자열입니다.
+ * @param arg - Match request. 매치 요청.
+ * @returns Stable cache key string. 안정적인 캐시 키 문자열.
  */
 export function loreMatchCacheKey(arg: LoreMatchRequest): string {
   return JSON.stringify([
@@ -89,12 +89,12 @@ export function loreMatchCacheKey(arg: LoreMatchRequest): string {
 
 /**
  * Builds candidate text entries for plain and regex matching.
- * 일반 및 정규식 매칭을 위한 후보 텍스트 항목을 생성합니다.
+ * 일반 및 정규식 매칭을 위한 후보 텍스트 항목을 생성함.
  *
- * @param messages - Chat messages to search. 검색할 채팅 메시지입니다.
- * @param arg - Match request. 매치 요청입니다.
- * @param options - Search context options. 검색 컨텍스트 옵션입니다.
- * @returns Candidate entries to search. 검색할 후보 항목입니다.
+ * @param messages - Chat messages to search. 검색할 채팅 메시지.
+ * @param arg - Match request. 매치 요청.
+ * @param options - Search context options. 검색 컨텍스트 옵션.
+ * @returns Candidate entries to search. 검색할 후보 항목.
  */
 function buildMatchCandidates(
   messages: Message[],
@@ -139,12 +139,12 @@ function buildMatchCandidates(
 
 /**
  * Matches candidates against compiled regex keys.
- * 컴파일된 정규식 키로 후보를 매칭합니다.
+ * 컴파일된 정규식 키로 후보를 매칭함.
  *
- * @param candidates - Candidate entries to search. 검색할 후보 항목입니다.
- * @param keys - Raw regex key strings. 원본 정규식 키 문자열입니다.
- * @param matchLog - Log receiving match details. 매치 세부 정보를 받는 로그입니다.
- * @returns True when a regex matches. 정규식이 매칭되면 true입니다.
+ * @param candidates - Candidate entries to search. 검색할 후보 항목.
+ * @param keys - Raw regex key strings. 원본 정규식 키 문자열.
+ * @param matchLog - Log receiving match details. 매치 세부 정보를 받는 로그.
+ * @returns True when a regex matches. 정규식이 매칭되면 true.
  */
 function matchRegexCandidates(
   candidates: MatchText[],
@@ -183,10 +183,10 @@ function matchRegexCandidates(
 
 /**
  * Normalizes candidate text for case-insensitive plain matching.
- * 대소문자 무시 일반 매칭을 위해 후보 텍스트를 정규화합니다.
+ * 대소문자 무시 일반 매칭을 위해 후보 텍스트를 정규화함.
  *
- * @param candidates - Candidate entries to normalize. 정규화할 후보 항목입니다.
- * @returns Normalized candidates. 정규화된 후보입니다.
+ * @param candidates - Candidate entries to normalize. 정규화할 후보 항목.
+ * @returns Normalized candidates. 정규화된 후보.
  */
 function normalizeCandidates(candidates: MatchText[]): MatchText[] {
   const result: MatchText[] = [];
@@ -209,13 +209,13 @@ type MessageScanResult = {
 
 /**
  * Scans one candidate using full-word key matching.
- * 전체 단어 키 매칭을 사용하여 후보 하나를 검사합니다.
+ * 전체 단어 키 매칭을 사용하여 후보 하나를 검사함.
  *
- * @param text - Normalized candidate text. 정규화된 후보 텍스트입니다.
- * @param keys - Search keys. 검색 키입니다.
- * @param allMode - Whether all keys must match. 모든 키가 매칭되어야 하는지 여부입니다.
- * @param matchLog - Log receiving match details. 매치 세부 정보를 받는 로그입니다.
- * @returns Scan outcome flags. 검사 결과 플래그입니다.
+ * @param text - Normalized candidate text. 정규화된 후보 텍스트.
+ * @param keys - Search keys. 검색 키.
+ * @param allMode - Whether all keys must match. 모든 키 매칭 필요 여부.
+ * @param matchLog - Log receiving match details. 매치 세부 정보를 받는 로그.
+ * @returns Scan outcome flags. 검사 결과 플래그.
  */
 function scanFullWord(
   text: MatchText,
@@ -244,13 +244,13 @@ function scanFullWord(
 
 /**
  * Scans one candidate using partial-word key matching.
- * 부분 단어 키 매칭을 사용하여 후보 하나를 검사합니다.
+ * 부분 단어 키 매칭을 사용하여 후보 하나를 검사함.
  *
- * @param text - Normalized candidate text. 정규화된 후보 텍스트입니다.
- * @param keys - Search keys. 검색 키입니다.
- * @param allMode - Whether all keys must match. 모든 키가 매칭되어야 하는지 여부입니다.
- * @param matchLog - Log receiving match details. 매치 세부 정보를 받는 로그입니다.
- * @returns Scan outcome flags. 검사 결과 플래그입니다.
+ * @param text - Normalized candidate text. 정규화된 후보 텍스트.
+ * @param keys - Search keys. 검색 키.
+ * @param allMode - Whether all keys must match. 모든 키 매칭 필요 여부.
+ * @param matchLog - Log receiving match details. 매치 세부 정보를 받는 로그.
+ * @returns Scan outcome flags. 검사 결과 플래그.
  */
 function scanPartialWord(
   text: MatchText,
@@ -280,14 +280,13 @@ function scanPartialWord(
 
 /**
  * Matches normalized candidates using plain key matching.
- * 일반 키 매칭을 사용하여 정규화된 후보를 매칭합니다.
+ * 일반 키 매칭을 사용하여 정규화된 후보를 매칭함.
  *
- * @param candidates - Normalized candidates. 정규화된 후보입니다.
- * @param keys - Search keys. 검색 키입니다.
- * @param fullWordMatching - Whether full-word matching is enabled. 전체 단어 매칭 활성화 여부입니다.
- * @param allMode - Whether all keys must match. 모든 키가 매칭되어야 하는지 여부입니다.
- * @param matchLog - Log receiving match details. 매치 세부 정보를 받는 로그입니다.
- * @returns True when the candidates match. 후보가 매칭되면 true입니다.
+ * @param candidates - Normalized candidates. 정규화된 후보.
+ * @param keys - Search keys. 검색 키.
+ * @param options - Full-word and all-mode matching flags. 전체 단어 및 전체 매칭 플래그.
+ * @param matchLog - Log receiving match details. 매치 세부 정보를 받는 로그.
+ * @returns True when the candidates match. 후보가 매칭되면 true.
  */
 function matchPlainCandidates(
   candidates: MatchText[],
@@ -308,12 +307,12 @@ function matchPlainCandidates(
 
 /**
  * Searches chat messages for a lore match request.
- * 로어 매치 요청에 대해 채팅 메시지를 검색합니다.
+ * 로어 매치 요청에 대해 채팅 메시지를 검색함.
  *
- * @param messages - Chat messages to search. 검색할 채팅 메시지입니다.
- * @param arg - Match request. 매치 요청입니다.
- * @param options - Search context options. 검색 컨텍스트 옵션입니다.
- * @returns True when the request matches. 요청이 매칭되면 true입니다.
+ * @param messages - Chat messages to search. 검색할 채팅 메시지.
+ * @param arg - Match request. 매치 요청.
+ * @param options - Search context options. 검색 컨텍스트 옵션.
+ * @returns True when the request matches. 요청이 매칭되면 true.
  */
 export function searchLoreMatch(
   messages: Message[],
@@ -343,11 +342,11 @@ export function searchLoreMatch(
 
 /**
  * Applies one directive during server-side match request extraction.
- * 서버 측 매치 요청 추출 중 지시문 하나를 적용합니다.
+ * 서버 측 매치 요청 추출 중 지시문 하나를 적용함.
  *
- * @param state - Mutable directive state. 가변 지시문 상태입니다.
- * @param name - Directive name. 지시문 이름입니다.
- * @param arg - Directive arguments. 지시문 인자입니다.
+ * @param state - Mutable directive state. 가변 지시문 상태.
+ * @param name - Directive name. 지시문 이름.
+ * @param arg - Directive arguments. 지시문 인자.
  */
 function applyServerDirective(
   state: ServerDirectiveState,
@@ -384,10 +383,10 @@ function applyServerDirective(
 
 /**
  * Checks whether lore content contains a raw fallback decorator line.
- * 로어 내용에 원본 대체 데코레이터 줄이 있는지 확인합니다.
+ * 로어 내용에 원본 대체 데코레이터 줄이 있는지 확인함.
  *
- * @param content - Lore content text. 로어 내용 텍스트입니다.
- * @returns True when a raw fallback line exists. 원본 대체 줄이 있으면 true입니다.
+ * @param content - Lore content text. 로어 내용 텍스트.
+ * @returns True when a raw fallback line exists. 원본 대체 줄이 있으면 true.
  */
 function hasRawFallbackLine(content: string): boolean {
   for (const line of content.split("\n")) {
@@ -398,12 +397,12 @@ function hasRawFallbackLine(content: string): boolean {
 
 /**
  * Collects match requests from one server-side lore entry.
- * 서버 측 로어 항목 하나에서 매치 요청을 수집합니다.
+ * 서버 측 로어 항목 하나에서 매치 요청을 수집함.
  *
- * @param lore - Lore entry to inspect. 검사할 로어 항목입니다.
- * @param defaults - Default scan settings. 기본 스캔 설정입니다.
- * @param requests - Request map receiving entries. 항목을 받는 요청 맵입니다.
- * @returns False when server matching must be aborted. 서버 매칭을 중단해야 하면 false입니다.
+ * @param lore - Lore entry to inspect. 검사할 로어 항목.
+ * @param defaults - Default scan settings. 기본 스캔 설정.
+ * @param requests - Request map receiving entries. 항목을 받는 요청 맵.
+ * @returns False when server matching must be aborted. 서버 매칭을 중단해야 하면 false.
  */
 function collectLoreServerRequests(
   lore: loreBook,
@@ -432,10 +431,10 @@ function collectLoreServerRequests(
 
 /**
  * Appends the base activation key queries to server directive state.
- * 서버 지시문 상태에 기본 활성화 키 쿼리를 추가합니다.
+ * 서버 지시문 상태에 기본 활성화 키 쿼리를 추가함.
  *
- * @param lore - Lore entry being inspected. 검사할 로어 항목입니다.
- * @param state - Mutable server directive state. 가변 서버 지시문 상태입니다.
+ * @param lore - Lore entry being inspected. 검사할 로어 항목.
+ * @param state - Mutable server directive state. 가변 서버 지시문 상태.
  */
 function appendServerActivationQueries(
   lore: loreBook,
@@ -450,11 +449,11 @@ function appendServerActivationQueries(
 
 /**
  * Adds all collected queries as match requests into the request map.
- * 수집된 모든 쿼리를 매치 요청으로 요청 맵에 추가합니다.
+ * 수집된 모든 쿼리를 매치 요청으로 요청 맵에 추가함.
  *
- * @param lore - Lore entry being inspected. 검사할 로어 항목입니다.
- * @param state - Server directive state. 서버 지시문 상태입니다.
- * @param requests - Request map receiving entries. 항목을 받는 요청 맵입니다.
+ * @param lore - Lore entry being inspected. 검사할 로어 항목.
+ * @param state - Server directive state. 서버 지시문 상태.
+ * @param requests - Request map receiving entries. 항목을 받는 요청 맵.
  */
 function addServerRequests(
   lore: loreBook,
@@ -476,12 +475,12 @@ function addServerRequests(
 
 /**
  * Builds server compute messages for the requested search depth.
- * 요청된 검색 깊이에 대한 서버 계산 메시지를 생성합니다.
+ * 요청된 검색 깊이에 대한 서버 계산 메시지를 생성함.
  *
- * @param messages - Current chat messages. 현재 채팅 메시지입니다.
- * @param searchDepth - Maximum message depth. 최대 메시지 깊이입니다.
- * @param resolveMessageDisplayName - Display name resolver. 표시 이름 해석자입니다.
- * @returns Compute messages. 계산 메시지입니다.
+ * @param messages - Current chat messages. 현재 채팅 메시지.
+ * @param searchDepth - Maximum message depth. 최대 메시지 깊이.
+ * @param resolveMessageDisplayName - Display name resolver. 표시 이름 해석자.
+ * @returns Compute messages. 계산 메시지.
  */
 function buildLoreMatchMessages(
   messages: Message[],
@@ -497,18 +496,11 @@ function buildLoreMatchMessages(
 }
 
 /**
- * Prepares precomputed server-side plain lore matches on Node runtimes.
- * Node 런타임에서 사전 계산된 서버 측 일반 로어 매치를 준비합니다.
- *
- * @param context - Server match context. 서버 매치 컨텍스트입니다.
- * @returns Match result map, or null when unavailable. 매치 결과 맵 또는 사용할 수 없으면 null입니다.
- */
-/**
  * Collects all server-side lore match requests for a context.
- * 컨텍스트에 대한 모든 서버 측 로어 매치 요청을 수집합니다.
+ * 컨텍스트에 대한 모든 서버 측 로어 매치 요청을 수집함.
  *
- * @param context - Server match context. 서버 매치 컨텍스트입니다.
- * @returns Request map, or null when collection is aborted. 요청 맵 또는 수집이 중단되면 null입니다.
+ * @param context - Server match context. 서버 매치 컨텍스트.
+ * @returns Request map, or null when collection is aborted. 요청 맵, 수집이 중단되면 null.
  */
 function collectAllServerRequests(
   context: ServerMatchContext,
@@ -535,10 +527,10 @@ function collectAllServerRequests(
 
 /**
  * Summarizes a request map for a server batch call.
- * 서버 배치 호출을 위해 요청 맵을 요약합니다.
+ * 서버 배치 호출을 위해 요청 맵을 요약함.
  *
- * @param requests - Request map to summarize. 요약할 요청 맵입니다.
- * @returns Keys, values, and maximum search depth. 키, 값, 최대 검색 깊이입니다.
+ * @param requests - Request map to summarize. 요약할 요청 맵.
+ * @returns Keys, values, and maximum search depth. 키, 값, 최대 검색 깊이.
  */
 function summarizeServerRequests(requests: Map<string, LoreMatchRequest>): {
   requestKeys: string[];
@@ -556,6 +548,13 @@ function summarizeServerRequests(requests: Map<string, LoreMatchRequest>): {
   return { requestKeys, requestValues, maxDepth };
 }
 
+/**
+ * Prepares precomputed server-side plain lore matches on Node runtimes.
+ * Node 런타임에서 사전 계산된 서버 측 일반 로어 매치를 준비함.
+ *
+ * @param context - Server match context. 서버 매치 컨텍스트.
+ * @returns Match result map, or null when unavailable. 매치 결과 맵, 사용할 수 없으면 null.
+ */
 export async function prepareServerLoreMatches(
   context: ServerMatchContext,
 ): Promise<Map<string, LoreMatchResult> | null> {
@@ -592,10 +591,10 @@ export async function prepareServerLoreMatches(
 
 /**
  * Resolves recursive lore on the Node compute runtime.
- * Node 계산 런타임에서 재귀 로어를 해석합니다.
+ * Node 계산 런타임에서 재귀 로어를 해석함.
  *
- * @param context - Server recursive context. 서버 재귀 컨텍스트입니다.
- * @returns Recursive lore result, or null when unavailable. 재귀 로어 결과 또는 사용할 수 없으면 null입니다.
+ * @param context - Server recursive context. 서버 재귀 컨텍스트.
+ * @returns Recursive lore result, or null when unavailable. 재귀 로어 결과, 사용할 수 없으면 null.
  */
 export async function prepareServerRecursiveLore(
   context: ServerRecursiveContext,

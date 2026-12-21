@@ -10,16 +10,16 @@ const logger = getLogger(["haejeok", "lua", "llm"]);
  * returns the success flag and the result as an object. The API is only
  * available for ids present in the context's low level id set.
  *
- * `simpleLLM` 스크립팅 API 정의입니다.
+ * `simpleLLM` 스크립팅 API 정의.
  * 단일 사용자 프롬프트를 스트리밍 없이 메인 채팅 모델에 보내고 성공 여부와
- * 결과를 객체로 반환합니다. 이 API는 컨텍스트의 로우 레벨 ID 집합에 포함된
- * ID에 대해서만 사용할 수 있습니다.
+ * 결과를 객체로 반환함. 이 API는 컨텍스트의 로우 레벨 ID 집합에 포함된
+ * ID에 대해서만 사용 가능함.
  */
 export const simpleLlmApi: ScriptingApiDefinition = {
   name: "simpleLLM",
   /**
    * Creates the `simpleLLM` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `simpleLLM` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `simpleLLM` 핸들러를 생성함.
    */
   create: (ctx) => {
     return async (id: string, prompt: string) => {

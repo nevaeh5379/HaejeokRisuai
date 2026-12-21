@@ -64,7 +64,7 @@ interface RecordSettle {
  * 단일 마이크로태스크 내에서 동일 레코드 ID를 대상으로 발생하는 동시
  * `character.read`·`group.read`·`chat.read` 호출을 컬럼 합집합 단일 RPC로
  * 병합한 뒤 각 호출자가 요청한 키만 잘라 반환하고, 상한이 있는 레코드별
- * 필드 캐시를 유지합니다.
+ * 필드 캐시를 유지함.
  */
 export class RecordFieldBatchReader {
   private readonly recordFieldCache = new Map<string, RecordFieldCacheEntry>();
@@ -74,9 +74,9 @@ export class RecordFieldBatchReader {
 
   /**
    * Creates a reader backed by the given record field fetch function.
-   * 레코드 필드 조회 함수에 기반한 리더를 생성합니다.
+   * 레코드 필드 조회 함수에 기반한 리더를 생성함.
    *
-   * @param readRecord - Union-field record RPC fetcher. 필드 합집합 레코드 RPC 조회기입니다.
+   * @param readRecord - Union-field record RPC fetcher. 필드 합집합 레코드 RPC 조회기.
    */
   constructor(readRecord: RecordRead) {
     this.readRecord = readRecord;
@@ -86,12 +86,12 @@ export class RecordFieldBatchReader {
    * Reads only the requested fields of one record, coalescing concurrent
    * reads for the same `(domain, id)` pair.
    * 하나의 레코드에서 요청한 필드만 읽으며, 동일 `(domain, id)` 쌍에 대한
-   * 동시 읽기를 병합합니다.
+   * 동시 읽기를 병합함.
    *
-   * @param domain - Target record domain. 대상 레코드 도메인입니다.
-   * @param id - Record identifier. 레코드 식별자입니다.
-   * @param keys - Requested field names. 요청한 필드 이름 목록입니다.
-   * @returns Partial record containing only the requested keys. 요청한 키만 담은 부분 레코드입니다.
+   * @param domain - Target record domain. 대상 레코드 도메인.
+   * @param id - Record identifier. 레코드 식별자.
+   * @param keys - Requested field names. 요청한 필드 이름 목록.
+   * @returns Partial record containing only the requested keys. 요청한 키만 담은 부분 레코드.
    */
   readFields<T extends object>(
     domain: RecordDomain,
@@ -120,9 +120,9 @@ export class RecordFieldBatchReader {
 
   /**
    * Evicts field cache entries belonging to one root domain.
-   * 하나의 루트 도메인에 속한 필드 캐시 항목을 제거합니다.
+   * 하나의 루트 도메인에 속한 필드 캐시 항목을 제거함.
    *
-   * @param root - Root domain name. 루트 도메인 이름입니다.
+   * @param root - Root domain name. 루트 도메인 이름.
    */
   invalidateDomain(root: string): void {
     for (const [key, entry] of this.recordFieldCache) {
@@ -140,10 +140,10 @@ export class RecordFieldBatchReader {
   /**
    * Drops patched fields from one record's field cache entry before the
    * mutation RPC is sent.
-   * 변이 RPC 전송 전에 하나의 레코드 필드 캐시 항목에서 패치된 필드를 제거합니다.
+   * 변이 RPC 전송 전에 하나의 레코드 필드 캐시 항목에서 패치된 필드를 제거함.
    *
-   * @param cacheKey - Record cache key. 레코드 캐시 키입니다.
-   * @param keys - Patched field names. 패치된 필드 이름 목록입니다.
+   * @param cacheKey - Record cache key. 레코드 캐시 키.
+   * @param keys - Patched field names. 패치된 필드 이름 목록.
    */
   removeFields(cacheKey: string, keys: readonly string[]): void {
     const entry = this.recordFieldCache.get(cacheKey);
@@ -156,10 +156,10 @@ export class RecordFieldBatchReader {
   /**
    * Writes a resolved record patch through to the field cache when the entry
    * is still fresh.
-   * 엔트리가 아직 유효하다면 확인된 레코드 패치를 필드 캐시에 반영합니다.
+   * 엔트리가 아직 유효하다면 확인된 레코드 패치를 필드 캐시에 반영함.
    *
-   * @param cacheKey - Record cache key. 레코드 캐시 키입니다.
-   * @param patch - Resolved patch fields. 확인된 패치 필드입니다.
+   * @param cacheKey - Record cache key. 레코드 캐시 키.
+   * @param patch - Resolved patch fields. 확인된 패치 필드.
    */
   applyPatch(cacheKey: string, patch: JsonObject): void {
     const entry = this.recordFieldCache.get(cacheKey);
@@ -173,7 +173,7 @@ export class RecordFieldBatchReader {
    * Splits requested keys into cached hits and missing keys, reusing a fresh
    * cache entry when available.
    * 요청된 키를 캐시 적중과 누락 키로 나누며, 최신 캐시 엔트리가 있으면
-   * 재사용합니다.
+   * 재사용함.
    */
   private collectPlan(
     batchKey: string,
@@ -275,7 +275,7 @@ export class RecordFieldBatchReader {
    * Merges a successful record response into the field cache and slices each
    * waiter's requested keys.
    * 성공한 레코드 응답을 필드 캐시에 병합하고 각 대기자가 요청한 키만 잘라
-   * 전달합니다.
+   * 전달함.
    */
   private settleSuccess(
     cacheKey: string,
@@ -303,7 +303,7 @@ export class RecordFieldBatchReader {
    * Merges fetched fields into the bounded per-record cache, extending the
    * entry expiry and evicting the oldest entry at capacity.
    * 조회된 필드를 상한이 있는 레코드별 캐시에 병합하며, 엔트리 만료를 연장하고
-   * 용량 초과 시 가장 오래된 엔트리를 제거합니다.
+   * 용량 초과 시 가장 오래된 엔트리를 제거함.
    */
   private mergeCache(
     cacheKey: string,
@@ -345,11 +345,11 @@ export class RecordFieldBatchReader {
 /**
  * Slices the requested keys out of a decoded record, keeping only present
  * keys.
- * 디코딩된 레코드에서 요청한 키만 잘라내며 존재하는 키만 유지합니다.
+ * 디코딩된 레코드에서 요청한 키만 잘라내며 존재하는 키만 유지함.
  *
- * @param record - Decoded record object. 디코딩된 레코드 객체입니다.
- * @param keys - Requested field names. 요청한 필드 이름 목록입니다.
- * @returns Object with only the requested present keys. 요청된 존재 키만 담은 객체입니다.
+ * @param record - Decoded record object. 디코딩된 레코드 객체.
+ * @param keys - Requested field names. 요청한 필드 이름 목록.
+ * @returns Object with only the requested present keys. 요청된 존재 키만 담은 객체.
  */
 function sliceFields(
   record: JsonObject | null,

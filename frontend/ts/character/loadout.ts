@@ -9,7 +9,7 @@ import type { Loadout } from "../../../shared/protocol/domain/loadout.ts";
 /**
  * Reads the display name of the active preset, falling back to the first
  * listed preset.
- * 활성 프리셋의 표시 이름을 읽으며, 없으면 첫 번째 프리셋을 사용합니다.
+ * 활성 프리셋의 표시 이름을 읽고 없으면 첫 번째 프리셋을 사용함.
  */
 async function readActivePresetName(sql: ISqlStorage): Promise<string | null> {
   const active = await sql.preset.active.get();
@@ -23,7 +23,7 @@ async function readActivePresetName(sql: ISqlStorage): Promise<string | null> {
 /**
  * Reads the active persona, falling back to the first listed persona
  * summary.
- * 활성 페르소나를 읽으며, 없으면 첫 번째 페르소나 요약을 사용합니다.
+ * 활성 페르소나를 읽고 없으면 첫 번째 페르소나 요약을 사용함.
  */
 async function readActivePersona(sql: ISqlStorage) {
   const active = await sql.persona.active.get();

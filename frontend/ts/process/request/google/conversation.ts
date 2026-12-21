@@ -29,7 +29,7 @@ type ToolCallSegment =
 
 /**
  * Resolves a stored Google signature modal into a thought signature part.
- * 저장된 Google 서명 모달을 사고 서명 파트로 변환합니다.
+ * 저장된 Google 서명 모달을 사고 서명 파트로 변환함.
  */
 export function resolveGoogleStoredSignature(
   modal: MultiModal,
@@ -178,7 +178,7 @@ async function expandSingleToolCallPart(
 
 /**
  * Expands remembered `<tool_call>` text segments into Google chat function parts.
- * 기억된 `<tool_call>` 텍스트 구간을 Google 채팅 함수 파트로 확장합니다.
+ * 기억된 `<tool_call>` 텍스트 구간을 Google 채팅 함수 파트로 확장함.
  */
 export async function expandGoogleToolCallParts(
   chats: GoogleChatPayload[],
@@ -269,7 +269,7 @@ async function executeSingleGoogleCall(
 
 /**
  * Executes Google function calls and builds function response parts.
- * Google 함수 호출을 실행하고 함수 응답 파트를 생성합니다.
+ * Google 함수 호출을 실행하고 함수 응답 파트를 생성함.
  */
 export async function executeGoogleToolCalls(
   calls: GoogleFunctionCallPayload[],

@@ -4,15 +4,15 @@ import type { RealtimeDatabaseChangeEvent } from "../../../../shared/protocol/sr
  * Canonical wire shape of a database-change realtime event, shared with the
  * server through the protocol package.
  * 서버와 프로토콜 패키지를 통해 공유하는 database-change 실시간 이벤트의
- * 표준 와이어 형태입니다.
+ * 표준 와이어 형태.
  */
 export type DatabaseChangeEvent = RealtimeDatabaseChangeEvent;
 
 /**
  * Mutable working copy of the canonical wire type: the wire payload is
  * readonly, but the queue assembles merged events field by field.
- * 표준 와이어 타입의 가변 작업 사본입니다. 와이어 페이로드는 불변이지만,
- * 큐는 병합된 이벤트를 필드 단위로 조립합니다.
+ * 표준 와이어 타입의 가변 작업 사본. 와이어 페이로드는 불변이지만,
+ * 큐는 병합된 이벤트를 필드 단위로 조립함.
  */
 type MutableDatabaseChangeEvent = {
   -readonly [K in keyof DatabaseChangeEvent]: DatabaseChangeEvent[K];
@@ -20,10 +20,10 @@ type MutableDatabaseChangeEvent = {
 
 /**
  * Adds non-empty strings from a source array into a set.
- * 원본 배열의 비어 있지 않은 문자열을 집합에 추가합니다.
+ * 원본 배열의 비어 있지 않은 문자열을 집합에 추가함.
  *
- * @param target - Destination set. 대상 집합입니다.
- * @param values - Optional source values. 선택적 원본 값입니다.
+ * @param target - Destination set. 대상 집합.
+ * @param values - Optional source values. 선택적 원본 값.
  */
 function addNonEmptyStrings(
   target: Set<string>,
@@ -48,11 +48,11 @@ function mergeStringArrays(
 
 /**
  * Returns the merged value of an optional boolean field.
- * 선택적 불리언 필드의 병합 값을 반환합니다.
+ * 선택적 불리언 필드의 병합 값을 반환함.
  *
- * @param current - Existing field value. 기존 필드 값입니다.
- * @param incoming - Incoming field value. 새 필드 값입니다.
- * @returns Merged boolean value, or undefined when both are absent. 병합된 불리언 값 또는 둘 다 없으면 undefined입니다.
+ * @param current - Existing field value. 기존 필드 값.
+ * @param incoming - Incoming field value. 새 필드 값.
+ * @returns Merged boolean value, or undefined when both are absent. 병합된 불리언 값, 둘 다 없으면 undefined.
  */
 function mergeBooleanField(
   current: boolean | undefined,
@@ -64,11 +64,11 @@ function mergeBooleanField(
 
 /**
  * Merges all array-valued fields of database change events.
- * 데이터베이스 변경 이벤트의 모든 배열 필드를 병합합니다.
+ * 데이터베이스 변경 이벤트의 모든 배열 필드를 병합함.
  *
- * @param merged - Mutable target event. 가변 대상 이벤트입니다.
- * @param current - Existing pending event. 기존 대기 이벤트입니다.
- * @param incoming - Incoming event. 새 이벤트입니다.
+ * @param merged - Mutable target event. 가변 대상 이벤트.
+ * @param current - Existing pending event. 기존 대기 이벤트.
+ * @param incoming - Incoming event. 새 이벤트.
  */
 function mergeArrayFields(
   merged: MutableDatabaseChangeEvent,
@@ -111,11 +111,11 @@ function mergeArrayFields(
 
 /**
  * Merges all boolean-valued fields of database change events.
- * 데이터베이스 변경 이벤트의 모든 불리언 필드를 병합합니다.
+ * 데이터베이스 변경 이벤트의 모든 불리언 필드를 병합함.
  *
- * @param merged - Mutable target event. 가변 대상 이벤트입니다.
- * @param current - Existing pending event. 기존 대기 이벤트입니다.
- * @param incoming - Incoming event. 새 이벤트입니다.
+ * @param merged - Mutable target event. 가변 대상 이벤트.
+ * @param current - Existing pending event. 기존 대기 이벤트.
+ * @param incoming - Incoming event. 새 이벤트.
  */
 function mergeBooleanFields(
   merged: MutableDatabaseChangeEvent,
@@ -165,6 +165,9 @@ function mergeBooleanFields(
  * Combines a burst of database notifications without retaining commit
  * payloads. The newest scalar authority wins while affected IDs/keys form a
  * set, keeping realtime memory proportional to the touched records only.
+ * 커밋 페이로드를 유지하지 않고 연속된 데이터베이스 알림을 병합함. 최신
+ * 스칼라 권한을 우선하고 영향받은 ID/키는 집합으로 유지해 실시간 메모리를
+ * 변경된 레코드 수에 비례하도록 제한함.
  */
 export function mergeDatabaseChanges(
   current: DatabaseChangeEvent | null,
@@ -183,7 +186,10 @@ export function mergeDatabaseChanges(
   return merged;
 }
 
-/** Serial, coalescing queue for SSE database changes. */
+/**
+ * Serial, coalescing queue for SSE database changes.
+ * SSE 데이터베이스 변경을 직렬로 병합 처리하는 큐.
+ */
 export class NodeRealtimeChangeQueue {
   private pending: DatabaseChangeEvent | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -224,9 +230,9 @@ export class NodeRealtimeChangeQueue {
 
   /**
    * Reads the current pending change without control-flow narrowing.
-   * 제어 흐름 좁히기 없이 현재 대기 중인 변경을 읽습니다.
+   * 제어 흐름 좁히기 없이 현재 대기 중인 변경을 읽음.
    *
-   * @returns Current pending change, if any. 현재 대기 중인 변경(있는 경우)입니다.
+   * @returns Current pending change, if any. 현재 대기 중인 변경(있는 경우).
    */
   private currentPending(): DatabaseChangeEvent | null {
     return this.pending;

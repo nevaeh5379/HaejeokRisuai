@@ -39,7 +39,7 @@ function parseStreamedNativeMethod(method: string): StreamedNativeMethod | null 
 
 /**
  * Resolves the request body for one streamed native transport call.
- * 스트리밍 네이티브 전송 호출 하나의 요청 본문을 결정합니다.
+ * 스트리밍 네이티브 전송 호출 하나의 요청 본문을 결정함.
  */
 async function resolveNativeRequestBody(
   init: Parameters<NodeApiFetch>[1],
@@ -90,7 +90,7 @@ export function createCapacitorNodeApiFetch(
 
 /**
  * Reads the current global location origin without relying on optional chaining.
- * 선택적 체이닝 없이 현재 전역 위치의 origin을 읽습니다.
+ * 선택적 체이닝 없이 현재 전역 위치의 origin을 읽음.
  */
 function readGlobalOrigin(): string | undefined {
   const location = objectProperty(globalThis, "location");
@@ -101,7 +101,7 @@ function readGlobalOrigin(): string | undefined {
 
 /**
  * Adapts Tauri HTTP fetch responses to the DOM response shape.
- * Tauri HTTP fetch 응답을 DOM 응답 형태로 변환합니다.
+ * Tauri HTTP fetch 응답을 DOM 응답 형태로 변환함.
  */
 async function callTauriFetch(
   tauriFetch: (

@@ -16,9 +16,10 @@ const fetchLogs: fetchLog[] = [];
 
 /**
  * Retrieves fetch data for a given chat ID.
+ * 주어진 채팅 ID에 해당하는 페치 로그 항목을 조회함.
  *
- * @param {string} id - The chat ID to search for in the fetch log.
- * @returns {fetchLog | null} - The fetch log entry if found, otherwise null.
+ * @param id - Chat ID to search for in the fetch log. 페치 로그에서 검색할 채팅 ID.
+ * @returns Matching fetch log entry, or null when not found. 일치하는 페치 로그 항목, 없으면 null.
  */
 export function getFetchData(id: string) {
   for (const log of fetchLogs) if (log.chatId === id) return log;
@@ -28,16 +29,10 @@ export function getFetchData(id: string) {
 
 /**
  * Adds a fetch log entry.
+ * 페치 로그 항목을 추가함.
  *
- * @param {Object} arg - The arguments for the fetch log entry.
- * @param {unknown} arg.body - The body of the request.
- * @param {{ [key: string]: string }} [arg.headers] - The headers of the request.
- * @param {unknown} arg.response - The response from the request.
- * @param {boolean} arg.success - Whether the request was successful.
- * @param {string} arg.url - The URL of the request.
- * @param {string} [arg.resType] - The response type.
- * @param {string} [arg.chatId] - The chat ID associated with the request.
- * @returns {number} - The index of the added fetch log entry.
+ * @param arg - Arguments for the fetch log entry (body, headers, response, success, url, resType, chatId, status). 페치 로그 항목 인자(body, headers, response, success, url, resType, chatId, status).
+ * @returns Index of the added fetch log entry. 추가된 페치 로그 항목의 인덱스.
  */
 export function addFetchLog(arg: {
   body: unknown;
@@ -71,7 +66,7 @@ export function addFetchLog(arg: {
 
 /**
  * Metadata describing the outcome of a global fetch attempt.
- * 전역 페치 시도의 결과를 설명하는 메타데이터입니다.
+ * 전역 페치 시도의 결과를 설명하는 메타데이터.
  */
 export type FetchLogOutcome = {
   success: boolean;
@@ -121,8 +116,9 @@ export function addFetchLogInGlobalFetch(
 
 /**
  * Retrieves the request log as a formatted string.
+ * 요청 로그를 포맷된 문자열로 반환함.
  *
- * @returns {string} The formatted request log.
+ * @returns Formatted request log. 포맷된 요청 로그 문자열.
  */
 export function getRequestLog() {
   let logString = "";
@@ -140,8 +136,9 @@ export function getRequestLog() {
 
 /**
  * Retrieves the fetch logs array.
+ * 페치 로그 배열을 반환함.
  *
- * @returns {fetchLog[]} The fetch logs array.
+ * @returns Fetch logs array. 페치 로그 배열.
  */
 export function getFetchLogs() {
   return fetchLogs;
@@ -149,9 +146,11 @@ export function getFetchLogs() {
 
 /**
  * Pipes the fetch log to a readable stream.
- * @param {number} fetchLogIndex - The index of the fetch log.
- * @param {ReadableStream<Uint8Array>} readableStream - The readable stream to pipe.
- * @returns {ReadableStream<Uint8Array>} - The new readable stream.
+ * 페치 로그 기록을 위해 읽기 스트림을 분기함.
+ *
+ * @param fetchLogIndex - Index of the fetch log. 페치 로그 인덱스.
+ * @param readableStream - Readable stream to pipe. 분기할 읽기 스트림.
+ * @returns New readable stream for the caller. 호출자가 소비할 새 읽기 스트림.
  */
 export function pipeFetchLog(
   fetchLogIndex: number,

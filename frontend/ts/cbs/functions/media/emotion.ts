@@ -2,7 +2,7 @@ import { CbsDocFunction } from "../../base";
 
 /**
  * Doc-only CBS entry for `{{emotion}}`.
- * `{{emotion}}` 문서 전용 CBS 항목입니다.
+ * `{{emotion}}` 문서 전용 CBS 항목.
  */
 export class EmotionCbsFunction extends CbsDocFunction {
   readonly name = "emotion";

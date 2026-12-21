@@ -40,7 +40,7 @@ const LOCAL_BACKUP_IMPORT_REQUEST_ATTEMPTS = 3;
 /**
  * Mutable counters and buffers shared by the import-stream pump.
  *
- * (KO) 임포트 스트림 펌프가 공유하는 가변 카운터와 버퍼.
+ * 임포트 스트림 펌프가 공유하는 가변 카운터와 버퍼.
  */
 interface PumpCopyContext {
   buffer: Uint8Array;
@@ -55,8 +55,8 @@ interface PumpCopyContext {
  * Copies `value` into the pump buffer, flushing full chunks through
  * `flushChunk`, and returns the updated buffered/offset counters.
  *
- * (KO) `value`를 펌프 버퍼에 복사하고 가득 찬 청크를 `flushChunk`로
- * 플러시하며, 갱신된 buffered/offset 카운터를 반환합니다.
+ * `value`를 펌프 버퍼에 복사하고 가득 찬 청크를 `flushChunk`로
+ * 플러시하며, 갱신된 buffered/offset 카운터를 반환함.
  */
 async function copyValueToPump(
   context: PumpCopyContext,
@@ -98,8 +98,8 @@ async function copyValueToPump(
  * Pumps a backup source stream into fixed-size chunks, invoking
  * `flushChunk` for every full chunk and returning the final offset.
  *
- * (KO) 백업 소스 스트림을 고정 크기 청크로 읽어 청크가 가득찰 때마다
- * `flushChunk`를 호출하고 최종 오프셋을 반환합니다.
+ * 백업 소스 스트림을 고정 크기 청크로 읽어 청크가 가득찰 때마다
+ * `flushChunk`를 호출하고 최종 오프셋을 반환함.
  */
 async function pumpImportSource(
   source: ReadableStream<Uint8Array>,
@@ -431,11 +431,11 @@ export class RemoteLocalBackupClient {
 
   /**
    * Returns the URL and headers for single-request backup upload.
-   * 단일 요청 백업 업로드에 필요한 URL과 헤더를 반환합니다.
+   * 단일 요청 백업 업로드에 필요한 URL과 헤더를 반환함.
    *
-   * @param id - Import job identifier. 가져오기 작업 식별자입니다.
-   * @param uploadToken - Upload token issued by `createImportJob`. `createImportJob`에서 발급한 업로드 토큰입니다.
-   * @returns Upload URL and headers. 업로드 URL과 헤더입니다.
+   * @param id - Import job identifier. 가져오기 작업 식별자.
+   * @param uploadToken - Upload token issued by `createImportJob`. `createImportJob`에서 발급한 업로드 토큰.
+   * @returns Upload URL and headers. 업로드 URL과 헤더.
    */
   getDirectUploadTarget(
     id: string,
@@ -455,11 +455,11 @@ export class RemoteLocalBackupClient {
 
   /**
    * Parses and validates the response from a direct backup upload.
-   * 직접 백업 업로드 응답을 파싱하고 검증합니다.
+   * 직접 백업 업로드 응답을 파싱하고 검증함.
    *
-   * @param status - HTTP status code. HTTP 상태 코드입니다.
-   * @param body - Response body text. 응답 본문 텍스트입니다.
-   * @returns Validated import completion payload. 검증된 가져오기 완료 페이로드입니다.
+   * @param status - HTTP status code. HTTP 상태 코드.
+   * @param body - Response body text. 응답 본문 텍스트.
+   * @returns Validated import completion payload. 검증된 가져오기 완료 페이로드.
    */
   parseImportCompletionResponse(
     status: number,

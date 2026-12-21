@@ -3,7 +3,7 @@ export type ImageType =
 
 /**
  * Checks whether the byte array starts with the JPEG magic bytes.
- * 바이트 배열이 JPEG 매직 바이트로 시작하는지 확인합니다.
+ * 바이트 배열이 JPEG 매직 바이트로 시작하는지 확인함.
  */
 function isJpeg(arr: Uint8Array): boolean {
   return (
@@ -16,7 +16,7 @@ function isJpeg(arr: Uint8Array): boolean {
 
 /**
  * Checks whether the byte array starts with the PNG magic bytes.
- * 바이트 배열이 PNG 매직 바이트로 시작하는지 확인합니다.
+ * 바이트 배열이 PNG 매직 바이트로 시작하는지 확인함.
  */
 function isPng(arr: Uint8Array): boolean {
   return (
@@ -33,7 +33,7 @@ function isPng(arr: Uint8Array): boolean {
 
 /**
  * Checks whether the byte array starts with the GIF magic bytes.
- * 바이트 배열이 GIF 매직 바이트로 시작하는지 확인합니다.
+ * 바이트 배열이 GIF 매직 바이트로 시작하는지 확인함.
  */
 function isGif(arr: Uint8Array): boolean {
   return (
@@ -48,7 +48,7 @@ function isGif(arr: Uint8Array): boolean {
 
 /**
  * Checks whether the byte array starts with the BMP magic bytes.
- * 바이트 배열이 BMP 매직 바이트로 시작하는지 확인합니다.
+ * 바이트 배열이 BMP 매직 바이트로 시작하는지 확인함.
  */
 function isBmp(arr: Uint8Array): boolean {
   return arr[0] === 0x42 && arr[1] === 0x4d;
@@ -56,7 +56,7 @@ function isBmp(arr: Uint8Array): boolean {
 
 /**
  * Checks whether the byte array carries the AVIF "ftypavif" brand.
- * 바이트 배열에 AVIF "ftypavif" 브랜드가 있는지 확인합니다.
+ * 바이트 배열에 AVIF "ftypavif" 브랜드가 있는지 확인함.
  */
 function isAvif(arr: Uint8Array): boolean {
   return (
@@ -73,7 +73,7 @@ function isAvif(arr: Uint8Array): boolean {
 
 /**
  * Checks whether the byte array carries the WEBP "RIFF....WEBP" signature.
- * 바이트 배열에 WEBP "RIFF....WEBP" 시그니처가 있는지 확인합니다.
+ * 바이트 배열에 WEBP "RIFF....WEBP" 시그니처가 있는지 확인함.
  */
 function isWebp(arr: Uint8Array): boolean {
   return (

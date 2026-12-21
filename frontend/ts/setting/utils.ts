@@ -103,10 +103,10 @@ const OBJECT_SETTING_KEYS = [
 
 /**
  * Finds a runtime setting key among the known object-valued keys.
- * 알려진 객체 값 키 중에서 런타임 설정 키를 찾습니다.
+ * 알려진 객체 값 키 중에서 런타임 설정 키를 찾음.
  *
- * @param candidate - Runtime key text to resolve. 확인할 런타임 키 문자열입니다.
- * @returns The matching setting key, or undefined. 일치하는 설정 키 또는 undefined입니다.
+ * @param candidate - Runtime key text to resolve. 확인할 런타임 키 문자열.
+ * @returns The matching setting key, or undefined. 일치하는 설정 키 또는 undefined.
  */
 function findObjectSettingKey(candidate: string): SettingKey | undefined {
   return OBJECT_SETTING_KEYS.find((key) => key === candidate);
@@ -115,7 +115,7 @@ function findObjectSettingKey(candidate: string): SettingKey | undefined {
 
 /**
  * Reads a root setting value through the typed key overloads.
- * 타입 지정 키 오버로드를 통해 루트 설정 값을 읽습니다.
+ * 타입 지정 키 오버로드를 통해 루트 설정 값을 읽음.
  */
 function getSetting(
   key: SettingKey,
@@ -127,9 +127,8 @@ function getSetting(
 }
 
 /**
- * Reads a root setting value from an untrusted key string, walking the object
- * safely without type assertions.
- * 신뢰할 수 없는 키 문자열로 루트 설정 값을 안전하게 읽습니다.
+ * Reads a root setting value from an untrusted key string by walking the object.
+ * 신뢰할 수 없는 키 문자열로 객체를 순회하며 루트 설정 값을 읽음.
  */
 function readSettingValue(key: string, ctx: SettingContext): unknown {
   const presetKey = PRESET_STORE_SETTING_KEYS.find((k) => k === key);
@@ -139,10 +138,10 @@ function readSettingValue(key: string, ctx: SettingContext): unknown {
 
 /**
  * Persists a setting value directly through SQL storage.
- * SQL 저장소를 통해 설정 값을 직접 저장합니다.
+ * SQL 저장소를 통해 설정 값을 직접 저장함.
  *
- * @param key - Root setting key to write. 저장할 루트 설정 키입니다.
- * @param value - Value to persist. 저장할 값입니다.
+ * @param key - Root setting key to write. 저장할 루트 설정 키.
+ * @param value - Value to persist. 저장할 값.
  */
 async function setSetting<K extends SettingKey>(
   key: K,
@@ -202,7 +201,7 @@ export function getSettingValue(item: SettingItem, ctx: SettingContext): unknown
  * Writes one value through a nested bindPath, creating missing intermediate
  * objects, and persists the mutated root object.
  * 중첩 객체를 거쳐 하나 이상의 값을 기록하며, 없는 중간 객체를 생성한 후 변경된
- * 루트 객체를 저장합니다.
+ * 루트 객체를 저장함.
  */
 function writeBindPathValue(
   bindPath: string,

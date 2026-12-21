@@ -2,7 +2,7 @@ import { CbsDocFunction } from "../../base";
 
 /**
  * Doc-only CBS entry for `{{:else}}`.
- * `{{:else}}` 문서 전용 CBS 항목입니다.
+ * `{{:else}}` 문서 전용 CBS 항목.
  */
 export class ElseBlockCbsFunction extends CbsDocFunction {
   readonly name = ":else";

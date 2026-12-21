@@ -67,10 +67,10 @@ interface InvocationContext {
 
 /**
  * Builds sandbox-aware variable accessors for the current script invocation.
- * 현재 스크립트 실행을 위한 샌드박스 인식 변수 접근자를 생성합니다.
+ * 현재 스크립트 실행을 위한 샌드박스 인식 변수 접근자를 생성함.
  *
- * @param arg - Script invocation arguments. 스크립트 실행 인자입니다.
- * @returns Paired variable getter and setter. 쌍을 이루는 변수 조회자와 설정자입니다.
+ * @param arg - Script invocation arguments. 스크립트 실행 인자.
+ * @returns Paired variable getter and setter. 쌍을 이루는 변수 조회자와 설정자.
  */
 export function buildVariableAccessors(
   arg: RunScriptedArg,
@@ -95,11 +95,11 @@ export function buildVariableAccessors(
 
 /**
  * Loads the global author note handle and raw content into the engine state.
- * 전역 저자 노트 핸들과 원본 내용을 엔진 상태에 불러옵니다.
+ * 전역 저자 노트 핸들과 원본 내용을 엔진 상태에 불러옴.
  *
- * @param engineState - Engine state receiving note fields. 노트 필드를 받는 엔진 상태입니다.
- * @param chat - Active chat, if any. 활성 채팅(있는 경우)입니다.
- * @param sql - SQL storage used for note reads. 노트 조회에 사용하는 SQL 저장소입니다.
+ * @param engineState - Engine state receiving note fields. 노트 필드를 받는 엔진 상태.
+ * @param chat - Active chat, if any. 활성 채팅(있는 경우).
+ * @param sql - SQL storage used for note reads. 노트 조회에 사용하는 SQL 저장소.
  */
 async function prepareAuthorNoteState(
   engineState: ScriptingEngineState,
@@ -128,9 +128,9 @@ async function prepareAuthorNoteState(
 
 /**
  * Populates all per-run fields on the pooled scripting engine state.
- * 풀링된 스크립팅 엔진 상태의 실행별 필드를 모두 채웁니다.
+ * 풀링된 스크립팅 엔진 상태의 실행별 필드를 모두 채움.
  *
- * @param execution - Current script execution context. 현재 스크립트 실행 컨텍스트입니다.
+ * @param execution - Current script execution context. 현재 스크립트 실행 컨텍스트.
  */
 export async function prepareExecutionState(
   execution: ScriptedExecution,
@@ -155,11 +155,11 @@ export async function prepareExecutionState(
 
 /**
  * Creates and initializes the pooled Lua runtime for the current script code.
- * 현재 스크립트 코드에 대한 풀링된 Lua 런타임을 생성하고 초기화합니다.
+ * 현재 스크립트 코드에 대한 풀링된 Lua 런타임을 생성하고 초기화함.
  *
- * @param engineState - Engine state to initialize. 초기화할 엔진 상태입니다.
- * @param mode - Script execution mode. 스크립트 실행 모드입니다.
- * @param code - Lua source code. Lua 소스 코드입니다.
+ * @param engineState - Engine state to initialize. 초기화할 엔진 상태.
+ * @param mode - Script execution mode. 스크립트 실행 모드.
+ * @param code - Lua source code. Lua 소스 코드.
  */
 export async function ensureEngineInitialized(
   engineState: ScriptingEngineState,
@@ -189,11 +189,11 @@ export async function ensureEngineInitialized(
 
 /**
  * Registers a new invocation access key in the active permission sets.
- * 활성 권한 집합에 새 실행 접근 키를 등록합니다.
+ * 활성 권한 집합에 새 실행 접근 키를 등록함.
  *
- * @param mode - Script execution mode. 스크립트 실행 모드입니다.
- * @param lowLevelAccess - Whether low-level APIs are granted. 로우 레벨 API 부여 여부입니다.
- * @returns Newly generated access key. 새로 생성된 접근 키입니다.
+ * @param mode - Script execution mode. 스크립트 실행 모드.
+ * @param lowLevelAccess - Whether low-level APIs are granted. 로우 레벨 API 부여 여부.
+ * @returns Newly generated access key. 새로 생성된 접근 키.
  */
 export function registerAccessKey(
   mode: string,
@@ -211,9 +211,9 @@ export function registerAccessKey(
 
 /**
  * Removes an invocation access key from all permission sets.
- * 모든 권한 집합에서 실행 접근 키를 제거합니다.
+ * 모든 권한 집합에서 실행 접근 키를 제거함.
  *
- * @param accessKey - Access key to revoke. 해제할 접근 키입니다.
+ * @param accessKey - Access key to revoke. 해제할 접근 키.
  */
 export function revokeAccessKey(accessKey: string): void {
   ScriptingSafeIds.delete(accessKey);
@@ -223,11 +223,11 @@ export function revokeAccessKey(accessKey: string): void {
 
 /**
  * Resolves a Lua global into a validated callable, or null when absent.
- * Lua 전역 값을 검증된 호출 가능 함수로 해석하거나 없으면 null을 반환합니다.
+ * Lua 전역 값을 검증된 호출 가능 함수로 해석하거나 없으면 null을 반환함.
  *
- * @param engine - Lua engine whose globals are read. 전역 값을 읽을 Lua 엔진입니다.
- * @param name - Global function name. 전역 함수 이름입니다.
- * @returns Validated callable, or null when missing. 검증된 호출 가능 함수 또는 없으면 null입니다.
+ * @param engine - Lua engine whose globals are read. 전역 값을 읽을 Lua 엔진.
+ * @param name - Global function name. 전역 함수 이름.
+ * @returns Validated callable, or null when missing. 검증된 호출 가능 함수, 없으면 null.
  */
 function getLuaCallable(
   engine: NonNullable<ScriptingEngineState["engine"]>,
@@ -240,10 +240,10 @@ function getLuaCallable(
 
 /**
  * Maps a standard invocation mode to its Lua global handler name.
- * 표준 실행 모드를 해당 Lua 전역 핸들러 이름으로 매핑합니다.
+ * 표준 실행 모드를 해당 Lua 전역 핸들러 이름으로 매핑함.
  *
- * @param mode - Script execution mode. 스크립트 실행 모드입니다.
- * @returns Lua global handler name. Lua 전역 핸들러 이름입니다.
+ * @param mode - Script execution mode. 스크립트 실행 모드.
+ * @returns Lua global handler name. Lua 전역 핸들러 이름.
  */
 function handlerNameForMode(mode: string): string {
   if (mode === "input") return "onInput";
@@ -254,10 +254,10 @@ function handlerNameForMode(mode: string): string {
 
 /**
  * Invokes the Lua edit listener bridge for edit modes.
- * 편집 모드에 대해 Lua 편집 리스너 브리지를 호출합니다.
+ * 편집 모드에 대해 Lua 편집 리스너 브리지를 호출함.
  *
- * @param invocation - Invocation details. 호출 세부 정보입니다.
- * @returns Decoded listener result. 디코딩된 리스너 결과입니다.
+ * @param invocation - Invocation details. 호출 세부 정보.
+ * @returns Decoded listener result. 디코딩된 리스너 결과.
  */
 async function invokeEditMode(
   invocation: InvocationContext,
@@ -287,10 +287,10 @@ async function invokeEditMode(
 
 /**
  * Invokes the matching Lua handler for an invocation.
- * 호출에 해당하는 Lua 핸들러를 실행합니다.
+ * 호출에 해당하는 Lua 핸들러를 실행함.
  *
- * @param invocation - Invocation details. 호출 세부 정보입니다.
- * @returns Handler return value, or undefined when missing. 핸들러 반환값 또는 없으면 undefined입니다.
+ * @param invocation - Invocation details. 호출 세부 정보.
+ * @returns Handler return value, or undefined when missing. 핸들러 반환값, 없으면 undefined.
  */
 async function invokeEngineMode(
   invocation: InvocationContext,
@@ -316,11 +316,11 @@ async function invokeEngineMode(
 
 /**
  * Executes the current mode handler on the engine and records stop requests.
- * 엔진에서 현재 모드 핸들러를 실행하고 전송 중단 요청을 기록합니다.
+ * 엔진에서 현재 모드 핸들러를 실행하고 전송 중단 요청을 기록함.
  *
- * @param execution - Current script execution context. 현재 스크립트 실행 컨텍스트입니다.
- * @param accessKey - Invocation access key. 실행 접근 키입니다.
- * @returns Handler return value. 핸들러 반환값입니다.
+ * @param execution - Current script execution context. 현재 스크립트 실행 컨텍스트.
+ * @param accessKey - Invocation access key. 실행 접근 키.
+ * @returns Handler return value. 핸들러 반환값.
  */
 export async function runEngineInvocation(
   execution: ScriptedExecution,
@@ -346,12 +346,12 @@ export async function runEngineInvocation(
 
 /**
  * Merges freshly persisted chat fields with in-memory mutations.
- * 새로 저장된 채팅 필드를 메모리 내 변경 사항과 병합합니다.
+ * 새로 저장된 채팅 필드를 메모리 내 변경 사항과 병합함.
  *
- * @param persisted - Freshly loaded chat fields. 새로 불러온 채팅 필드입니다.
- * @param current - In-memory chat after script execution. 스크립트 실행 후 메모리 내 채팅입니다.
- * @param customSetVar - Whether a custom variable setter was supplied. 커스텀 변수 설정자 제공 여부입니다.
- * @returns Merged chat view. 병합된 채팅 뷰입니다.
+ * @param persisted - Freshly loaded chat fields. 새로 불러온 채팅 필드.
+ * @param current - In-memory chat after script execution. 스크립트 실행 후 메모리 내 채팅.
+ * @param customSetVar - Whether a custom variable setter was supplied. 커스텀 변수 설정자 제공 여부.
+ * @returns Merged chat view. 병합된 채팅 뷰.
  */
 function mergePersistedChat(
   persisted: Omit<Chat, "message">,
@@ -373,11 +373,11 @@ function mergePersistedChat(
 
 /**
  * Refreshes persisted chat fields after execution and commits mutated messages.
- * 실행 후 저장된 채팅 필드를 갱신하고 변경된 메시지를 커밋합니다.
+ * 실행 후 저장된 채팅 필드를 갱신하고 변경된 메시지를 커밋함.
  *
- * @param execution - Current script execution context. 현재 스크립트 실행 컨텍스트입니다.
- * @param previousMessageIds - Message IDs before execution. 실행 전 메시지 ID 목록입니다.
- * @returns Final chat view. 최종 채팅 뷰입니다.
+ * @param execution - Current script execution context. 현재 스크립트 실행 컨텍스트.
+ * @param previousMessageIds - Message IDs before execution. 실행 전 메시지 ID 목록.
+ * @returns Final chat view. 최종 채팅 뷰.
  */
 export async function finalizeExecutionChat(
   execution: ScriptedExecution,
@@ -390,7 +390,7 @@ export async function finalizeExecutionChat(
       chat = mergePersistedChat(persisted, chat, Boolean(execution.arg.setVar));
     } catch {
       // Keep the in-memory chat when the active chat row cannot be re-read.
-      // 활성 채팅 행을 다시 읽을 수 없으면 메모리의 채팅을 유지합니다.
+      // 활성 채팅 행을 다시 읽을 수 없으면 메모리의 채팅을 유지함.
     }
   }
   if (execution.engineState.messagesMutated && chat?.id) {

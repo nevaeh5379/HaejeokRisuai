@@ -19,9 +19,9 @@ const WIDGET_ARTWORK_CACHE_MAX_ENTRIES = MAX_WIDGET_BOT_COUNT + SHORTCUT_LIMIT;
 
 /**
  * Returns the clamped number of bots displayed in Android widgets.
- * Android 위젯에 표시할 봇 개수를 보정해 반환합니다.
+ * Android 위젯에 표시할 봇 개수를 보정해 반환함.
  *
- * @returns Configured bot count clamped to the supported range. 지원 범위로 보정된 설정 봇 개수입니다.
+ * @returns Configured bot count clamped to the supported range. 지원 범위로 보정된 설정 봇 개수.
  */
 export async function getAndroidWidgetBotCount(): Promise<number> {
   const sql = await getSqlStorage();

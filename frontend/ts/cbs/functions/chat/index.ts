@@ -16,9 +16,9 @@ import { HistoryCbsFunction } from "./history";
 
 /**
  * Creates all chat-related CBS entries.
- * 채팅 관련 CBS 항목을 모두 생성합니다.
+ * 채팅 관련 CBS 항목을 모두 생성함.
  *
- * @returns List of chat-related CBS entries. 채팅 관련 CBS 항목 목록입니다.
+ * @returns List of chat-related CBS entries. 채팅 관련 CBS 항목 목록.
  */
 export function createChatCbsEntries(): CbsEntry[] {
   return [

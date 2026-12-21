@@ -437,9 +437,9 @@ const PRESET_CONTEXT_KEYS = [
 
 /**
  * Loads the active settings and preset fields needed to evaluate search visibility.
- * 검색 표시 여부를 평가하는 데 필요한 활성 설정 및 프리셋 필드를 로드합니다.
+ * 검색 표시 여부를 평가하는 데 필요한 활성 설정 및 프리셋 필드를 로드함.
  *
- * @returns A settings context snapshot assembled directly from SQL storage. SQL 저장소에서 직접 조합한 설정 컨텍스트 스냅샷입니다.
+ * @returns A settings context snapshot assembled directly from SQL storage. SQL 저장소에서 직접 조합한 설정 컨텍스트 스냅샷.
  */
 async function currentContext(): Promise<SettingContext> {
   const sql = await getSqlStorage();
@@ -512,7 +512,7 @@ let englishMessagesPromise: Promise<LocaleMessages> | null = null;
  * promise for the English fallback label/help lookups used while ranking
  * settings search results.
  * 설정 검색 결과 순위 산정에 사용되는 영어 폴백 라벨/도움말 조회를 위해
- * 기본 로케일(영어) 메시지 JSON을 한 번만 로드하고 모듈 프롬스를 캐시합니다.
+ * 기본 로케일(영어) 메시지 JSON을 한 번만 로드하고 모듈 프롬스를 캐시함.
  *
  * @returns The cached English message map. / 캐시된 영어 메시지 맵.
  */
@@ -554,7 +554,7 @@ function lowerCombine(primary: string, secondary: string): string {
 
 /**
  * Lowercases and joins keyword lists, or returns an empty string.
- * 키워드 목록을 소문자화하여 결합하거나 빈 문자열을 반환합니다.
+ * 키워드 목록을 소문자화하여 결합하거나 빈 문자열을 반환함.
  *
  * @param keywords - Keyword list, if any. / 키워드 목록(있는 경우).
  * @returns Lowercased joined keywords. / 소문자화하여 결합된 키워드.
@@ -567,7 +567,7 @@ function keywordsToLower(keywords: string[] | undefined): string {
 
 /**
  * Checks that every search term occurs inside the given text.
- * 모든 검색어가 주어진 텍스트 안에 나타나는지 확인합니다.
+ * 모든 검색어가 주어진 텍스트 안에 나타나는지 확인함.
  *
  * @param text - Text to scan. / 스캔할 텍스트.
  * @param terms - Search terms. / 검색어.
@@ -600,7 +600,7 @@ type RankTexts = {
 
 /**
  * Builds the lowercase label/keyword/help texts for a ranking pass.
- * 순위 산정을 위한 소문자 라벨/키워드/도움말 텍스트를 구성합니다.
+ * 순위 산정을 위한 소문자 라벨/키워드/도움말 텍스트를 구성함.
  *
  * @param input - Rank input bundle. / 순위 입력 번들.
  * @returns Lowercase texts for ranking. / 순위를 위한 소문자 텍스트.
@@ -644,7 +644,7 @@ type SearchRankContext = {
  * Builds one ranked search result for a visible settings item, or null when
  * the item does not match the query.
  * 표시 가능한 설정 항목에 대해 순위가 매겨진 검색 결과 하나를 만들며,
- * 쿼리와 일치하지 않으면 null을 반환합니다.
+ * 쿼리와 일치하지 않으면 null을 반환함.
  *
  * @param source - Search source the item belongs to. / 항목이 속한 검색 소스.
  * @param item - Visible settings item. / 표시 가능한 설정 항목.
@@ -688,7 +688,7 @@ function rankSourceItem(
 
 /**
  * Collects ranked results for all visible items of one search source.
- * 하나의 검색 소스에서 표시 가능한 모든 항목에 대한 순위 결과를 수집합니다.
+ * 하나의 검색 소스에서 표시 가능한 모든 항목에 대한 순위 결과를 수집함.
  *
  * @param source - Search source to scan. / 스캔할 검색 소스.
  * @param ctx - Settings context for visibility checks. / 표시 조건 검사를 위한 설정 컨텍스트.
@@ -712,7 +712,7 @@ function collectSourceResults(
 
 /**
  * Checks whether a manual search entry is available on the current platform.
- * 수동 검색 항목이 현재 플랫폼에서 사용 가능한지 확인합니다.
+ * 수동 검색 항목이 현재 플랫폼에서 사용 가능한지 확인함.
  *
  * @param entry - Manual entry to check. / 확인할 수동 항목.
  * @returns True when the entry is visible. / 항목이 표시되면 true.
@@ -738,7 +738,7 @@ function isManualEntryVisible(entry: ManualEntry): boolean {
  * Builds one ranked result for a manual entry, or null when it does not
  * match the query.
  * 수동 항목에 대해 순위가 매겨진 결과 하나를 만들며, 쿼리와 일치하지
- * 않으면 null을 반환합니다.
+ * 않으면 null을 반환함.
  *
  * @param entry - Manual entry to rank. / 순위 산정할 수동 항목.
  * @param rankCtx - Shared query context. / 공유되는 쿼리 컨텍스트.

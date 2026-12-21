@@ -54,10 +54,10 @@ const ALLOWED_DELAYED_EVENT_LISTENERS: ReadonlySet<string> = new Set([
 
 /**
  * Reduces a DOM event to the fields exposed to plugin listeners.
- * 플러그인 리스너에 노출되는 필드로 DOM 이벤트를 축소합니다.
+ * 플러그인 리스너에 노출되는 필드로 DOM 이벤트를 축소함.
  *
- * @param event - DOM event to trim. 축소할 DOM 이벤트입니다.
- * @returns Trimmed event data. 축소된 이벤트 데이터입니다.
+ * @param event - DOM event to trim. 축소할 DOM 이벤트.
+ * @returns Trimmed event data. 축소된 이벤트 데이터.
  */
 function trimPluginEvent(event: Event): PluginEventData {
   if (event instanceof MouseEvent) {
@@ -90,10 +90,10 @@ function trimPluginEvent(event: Event): PluginEventData {
 
 /**
  * Converts a JavaScript style property name to its CSS property name.
- * JavaScript 스타일 속성 이름을 CSS 속성 이름으로 변환합니다.
+ * JavaScript 스타일 속성 이름을 CSS 속성 이름으로 변환함.
  *
- * @param property - Style property name. 스타일 속성 이름입니다.
- * @returns CSS property name. CSS 속성 이름입니다.
+ * @param property - Style property name. 스타일 속성 이름.
+ * @returns CSS property name. CSS 속성 이름.
  */
 function normalizeStyleProperty(property: string): string {
   if (property.startsWith("--") || property.includes("-")) return property;

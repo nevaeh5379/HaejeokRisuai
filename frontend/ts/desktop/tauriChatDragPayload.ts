@@ -28,7 +28,7 @@ const ACTIVE_DRAG_MAX_AGE_MS = 30_000;
 
 /**
  * Clones a chat tab with its own copied file input array.
- * 파일 입력 배열을 복사한 채팅 탭을 복제합니다.
+ * 파일 입력 배열을 복사해 채팅 탭을 복제함.
  */
 export function cloneTab(tab: ChatTab): ChatTab {
   return { ...tab, fileInput: [...tab.fileInput] };
@@ -36,7 +36,7 @@ export function cloneTab(tab: ChatTab): ChatTab {
 
 /**
  * Parses an unknown value into a TauriChatDragPayload.
- * 알 수 없는 값을 TauriChatDragPayload로 파싱합니다.
+ * 알 수 없는 값을 TauriChatDragPayload로 파싱함.
  */
 export function parseDragPayload(
   value: unknown,
@@ -93,7 +93,7 @@ export function publishActiveTauriChatDragPayload(
 
 /**
  * Reads the stored active-drag payload and its started timestamp.
- * 저장된 활성 드래그 페이로드와 시작 시각을 읽습니다.
+ * 저장된 활성 드래그 페이로드와 시작 시각을 읽음.
  */
 function readStoredActiveDrag(): {
   payload: TauriChatDragPayload | null;

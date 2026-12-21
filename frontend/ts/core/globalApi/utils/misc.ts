@@ -5,9 +5,10 @@ const re = /\\/g;
 
 /**
  * Gets the basename of a given path.
+ * 주어진 경로의 파일명(basename)을 반환함.
  *
- * @param {string} data - The path to get the basename from.
- * @returns {string} - The basename of the path.
+ * @param data - Path to extract the basename from. 파일명을 추출할 경로.
+ * @returns Basename of the path. 경로의 파일명.
  */
 export function getBasename(data: string) {
   const splited = data.replace(re, "/").split("/");
@@ -17,9 +18,10 @@ export function getBasename(data: string) {
 
 /**
  * Removes non-Latin characters from a string, replaces multiple spaces with a single space, and trims the string.
+ * 비라틴 문자를 제거하고 연속 공백을 하나로 줄여 앞뒤 공백을 제거함.
  *
- * @param {string} data - The input string to be processed.
- * @returns {string} The processed string with non-Latin characters removed, multiple spaces replaced by a single space, and trimmed.
+ * @param data - Input string to process. 처리할 입력 문자열.
+ * @returns Normalized ASCII string. 정규화된 ASCII 문자열.
  */
 export function trimNonLatin(data: string) {
   return data
@@ -33,8 +35,8 @@ export function trimNonLatin(data: string) {
 /**
  * Looks up a language display name, returning undefined when the locale
  * cannot represent the given code.
- * 언어 표시 이름을 조회하며, 로케일이 주어진 코드를 표현할 수 없으면
- * undefined를 반환합니다.
+ * 언어 표시 이름을 조회하고, 로케일이 주어진 코드를 표현할 수 없으면
+ * undefined를 반환함.
  */
 function lookupLanguageDisplayName(
   displayNames: Intl.DisplayNames,
@@ -90,11 +92,9 @@ export function getVersionString(): string {
 
 /**
  * Writes a value onto a runtime object by walking its prototype chain:
- * accessor setters are invoked, and plain writable data slots are reported
- * without type assertions or `Reflect.set`.
- * 프로토타입 체인을 순회하며 런타임 객체에 값을 씁니다: 접근자 세터는
- * 호출하며, 단순한 데이터 슬롯은 타입 단언이나 `Reflect.set` 없이
- * 보고합니다.
+ * accessor setters are invoked, and plain writable data slots are reported.
+ * 프로토타입 체인을 순회하며 런타임 객체에 값을 씀. 접근자 세터는 호출하고
+ * 일반 쓰기 가능 데이터 슬롯은 쓰기 가능 여부를 반환함.
  */
 function setInstanceProperty(
   target: object,

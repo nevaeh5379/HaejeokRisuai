@@ -44,7 +44,7 @@ function cssPropertyName(property: string): string {
  * avoiding Object.assign (forbidden by the lint rules).
  *
  * 지정한 스타일 속성을 Object.assign(린트 규칙에서 금지) 대신 `setProperty`를
- * 사용해 요소에 적용합니다.
+ * 사용해 요소에 적용함.
  */
 export function applyStyleProperties(
   element: HTMLElement,

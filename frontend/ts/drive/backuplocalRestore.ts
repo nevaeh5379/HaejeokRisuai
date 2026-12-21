@@ -143,7 +143,7 @@ export async function ensureTauriBackupAssetsDirectory(
 
 /**
  * Reads the staged Tauri backup file size, then closes the metadata handle.
- * 스테이징된 Tauri 백업 파일 크기를 읽고 메타데이터 핸들을 닫습니다.
+ * 스테이징된 Tauri 백업 파일 크기를 읽고 메타데이터 핸들을 닫음.
  */
 async function readTauriBackupFileSize(
   handle: Awaited<ReturnType<typeof openFile>>,
@@ -232,7 +232,7 @@ async function restoreLocalBackupSourceUnlocked(
 
 /**
  * Finalizes a restored backup with a relaunch or a clean URL reload.
- * 재시작 또는 정리된 URL 리로드로 복원된 백업을 최종화합니다.
+ * 재시작 또는 정리된 URL 리로드로 복원된 백업을 최종화함.
  */
 async function completeLocalBackupRestore(
   storage: RestoreOutcome["storage"],
@@ -321,7 +321,7 @@ function buildNativeUploadDetail(
 
 /**
  * Computes the committing-stage progress for native asset restores.
- * 네이티브 에셋 복원의 커밋 단계 진행률을 계산합니다.
+ * 네이티브 에셋 복원의 커밋 단계 진행률을 계산함.
  */
 function computeNativeCommitProgress(
   event: NativeImportProgress,
@@ -339,7 +339,7 @@ function computeNativeCommitProgress(
 
 /**
  * Computes the mascot reading progress for one native import event.
- * 하나의 네이티브 가져오기 이벤트에 대한 마스코트 읽기 진행률을 계산합니다.
+ * 하나의 네이티브 가져오기 이벤트에 대한 마스코트 읽기 진행률을 계산함.
  */
 function computeNativeImportProgress(
   event: NativeImportProgress,
@@ -366,7 +366,7 @@ function computeNativeImportProgress(
 
 /**
  * Creates the native import progress listener for one restore session.
- * 하나의 복원 세션에 대한 네이티브 가져오기 진행률 리스너를 생성합니다.
+ * 하나의 복원 세션에 대한 네이티브 가져오기 진행률 리스너를 생성함.
  */
 function createNativeImportProgressListener(
   remote: boolean,
@@ -496,7 +496,7 @@ async function loadCapacitorLocalBackupUnlocked(): Promise<void> {
 
 /**
  * Reads the selected path from a Tauri dialog result, or `null`.
- * Tauri 대화상자 결과에서 선택된 경로를 읽으며, 없으면 `null`을 반환합니다.
+ * Tauri 대화상자 결과에서 선택된 경로를 읽고 없으면 `null`을 반환함.
  */
 function readDialogSelectedPath(value: unknown): string | null {
   if (typeof value === "string") return value.length > 0 ? value : null;
@@ -533,7 +533,7 @@ async function loadTauriLocalBackupUnlocked(): Promise<void> {
 
 /**
  * Reports a failed local backup load to the user.
- * 실패한 로컬 백업 로드 상태를 사용자에게 보고합니다.
+ * 실패한 로컬 백업 로드 상태를 사용자에게 보고함.
  */
 function reportLoadFailure(error: unknown): void {
   console.error(error);

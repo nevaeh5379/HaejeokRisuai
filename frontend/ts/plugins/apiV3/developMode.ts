@@ -17,11 +17,10 @@ type PluginFileHandle = z.infer<typeof fileHandleSchema>;
 /**
  * Returns a picker for plugin files, or `null` when the File System Access
  * API is unsupported by the browser.
- * 플러그인 파일 선택기를 반환하고, 브라우저가 파일 시스템 액세스 API를
- * 지원하지 않을 경우 `null`을 반환합니다.
+ * 플러그인 파일 선택기를 반환하며, 브라우저가 파일 시스템 액세스 API를
+ * 지원하지 않으면 `null`을 반환함.
  *
- * @returns A picker function, or `null` when unsupported. 선택기 함수이거나,
- * 지원하지 않을 경우 `null`입니다.
+ * @returns Picker function, or `null` when unsupported. 선택기 함수, 미지원 시 `null`.
  */
 function getPluginFilePicker(): (() => Promise<PluginFileHandle | null>) | null {
   const candidate: unknown =

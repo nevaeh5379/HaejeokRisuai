@@ -11,7 +11,7 @@ type ChunkPushWriter = (data: Uint8Array) => Promise<void>;
 
 /**
  * Reads a big-endian uint32 chunk length starting at the given position.
- * 주어진 위치부터 시작하는 big-endian uint32 청크 길이를 읽습니다.
+ * 주어진 위치부터 시작하는 big-endian uint32 청크 길이를 읽음.
  */
 function chunkLengthAt(data: Uint8Array, pos: number): number {
   return (
@@ -24,7 +24,7 @@ function chunkLengthAt(data: Uint8Array, pos: number): number {
 
 /**
  * Computes the CRC32 checksum of a byte range.
- * 바이트 범위의 CRC32 체크섬을 계산합니다.
+ * 바이트 범위의 CRC32 체크섬을 계산함.
  */
 function crc32OfBytes(bytes: Uint8Array): number {
   return crc32(Buffer.from(bytes));
@@ -32,7 +32,7 @@ function crc32OfBytes(bytes: Uint8Array): number {
 
 /**
  * Parses a tEXt chunk payload into its key and value parts.
- * tEXt 청크 페이로드를 키와 값 부분으로 파싱합니다.
+ * tEXt 청크 페이로드를 키와 값 부분으로 파싱함.
  */
 function parseTextChunkData(chunkData: Uint8Array): {
   key: string;
@@ -51,7 +51,7 @@ function parseTextChunkData(chunkData: Uint8Array): {
 
 /**
  * Builds the four big-endian bytes of a 32-bit value.
- * 32비트 값의 big-endian 바이트 4개를 만듭니다.
+ * 32비트 값의 big-endian 바이트 4개를 만듦.
  */
 function uint32Bytes(value: number): Uint8Array {
   return new Uint8Array([
@@ -64,7 +64,7 @@ function uint32Bytes(value: number): Uint8Array {
 
 /**
  * Appends a tEXt chunk (length, type, key, NUL, value, CRC) via pushData.
- * pushData를 통해 tEXt 청크(길이, 타입, 키, NUL, 값, CRC)를 추가합니다.
+ * pushData를 통해 tEXt 청크(길이, 타입, 키, NUL, 값, CRC)를 추가함.
  */
 async function appendTextChunk(
   pushData: ChunkPushWriter,
@@ -90,7 +90,7 @@ async function appendTextChunk(
 
 /**
  * Appends the IEND end chunk (length, type, CRC) via pushData.
- * pushData를 통해 IEND 끝 청크(길이, 타입, CRC)를 추가합니다.
+ * pushData를 통해 IEND 끝 청크(길이, 타입, CRC)를 추가함.
  */
 async function appendEndChunk(pushData: ChunkPushWriter): Promise<void> {
   const length = new Uint8Array(new Uint32Array([0]).buffer);
@@ -103,7 +103,7 @@ async function appendEndChunk(pushData: ChunkPushWriter): Promise<void> {
 
 /**
  * Converts a File into a byte array or readable stream chunk source.
- * File을 바이트 배열 또는 읽기 스트림 청크 소스로 변환합니다.
+ * File을 바이트 배열 또는 읽기 스트림 청크 소스로 변환함.
  */
 async function fileToChunkSource(
   file: File,
@@ -114,7 +114,7 @@ async function fileToChunkSource(
 
 /**
  * Creates a slicer reading chunk bytes from bytes or a readable stream.
- * 바이트 또는 읽기 스트림에서 청크 바이트를 읽는 슬라이서를 생성합니다.
+ * 바이트 또는 읽기 스트림에서 청크 바이트를 읽는 슬라이서를 생성함.
  */
 function createChunkSlicer(
   source: Uint8Array | ReadableStream<Uint8Array>,
@@ -145,7 +145,7 @@ function createChunkSlicer(
 
 /**
  * Verifies the CRC32 of a non-stream chunk, throwing on mismatch.
- * 스트림이 아닌 청크의 CRC32를 검증하며 불일치 시 예외를 던집니다.
+ * 스트림이 아닌 청크의 CRC32를 검증하며 불일치 시 예외를 던짐.
  */
 function verifyChunkCrc(data: Uint8Array, pos: number, len: number): void {
   const crc = chunkLengthAt(data, pos + 8 + len);
@@ -155,7 +155,7 @@ function verifyChunkCrc(data: Uint8Array, pos: number, len: number): void {
 
 /**
  * Verifies the CRC32 of a stream chunk read through the slicer.
- * 슬라이서를 통해 읽은 스트림 청크의 CRC32를 검증합니다.
+ * 슬라이서를 통해 읽은 스트림 청크의 CRC32를 검증함.
  */
 async function verifyStreamChunkCrc(
   slice: (start: number, end: number) => Promise<Uint8Array>,
@@ -197,7 +197,7 @@ class StreamChunkWriter {
   }
   /**
    * Forwards one chunk and returns the next position, stripping kept tEXt keys.
-   * 청크 하나를 전달하고 다음 위치를 반환하며 보존되는 tEXt 키를 제거합니다.
+   * 청크 하나를 전달하고 다음 위치를 반환하며 보존되는 tEXt 키를 제거함.
    */
   private async consumeChunk(
     data: Uint8Array,

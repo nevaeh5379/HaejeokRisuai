@@ -127,7 +127,7 @@ async function fetchGoogleAccessToken(jwt: string): Promise<string> {
 
 /**
  * Generates and persists a Vertex AI OAuth access token from service account credentials.
- * 서비스 계정 자격 증명으로 Vertex AI OAuth 액세스 토큰을 생성하고 저장합니다.
+ * 서비스 계정 자격 증명으로 Vertex AI OAuth 액세스 토큰을 생성하고 저장함.
  */
 export async function generateVertexToken(
   email: string,

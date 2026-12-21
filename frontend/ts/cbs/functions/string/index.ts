@@ -41,9 +41,9 @@ import { CodeblockCbsFunction } from "./codeblock";
 
 /**
  * Creates all string and encoding CBS entries.
- * 문자열·인코딩 CBS 항목을 모두 생성합니다.
+ * 문자열·인코딩 CBS 항목을 모두 생성함.
  *
- * @returns List of string and encoding CBS entries. 문자열·인코딩 CBS 항목 목록입니다.
+ * @returns List of string and encoding CBS entries. 문자열·인코딩 CBS 항목 목록.
  */
 export function createStringCbsEntries(): CbsEntry[] {
   return [

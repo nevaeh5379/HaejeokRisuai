@@ -97,7 +97,7 @@ export class HypaProcessorV2<TMetadata> {
 
   /**
    * Loads embedding configuration lazily from SQL storage once per processor.
-   * SQL 저장소에서 프로세서당 한 번 임베딩 설정을 지연 로드합니다.
+   * SQL 저장소에서 프로세서당 한 번 임베딩 설정을 지연 로드함.
    */
   private async ensureSettings(): Promise<void> {
     if (this.settingsLoaded) return;
@@ -123,7 +123,7 @@ export class HypaProcessorV2<TMetadata> {
    * Applies stored overrides only when the caller did not provide explicit
    * values for the custom embedding URL or OpenAI key.
    * 호출자가 커스텀 임베딩 URL이나 OpenAI 키를 명시하지 않은 경우에만
-   * 저장된 재정의값을 적용합니다.
+   * 저장된 재정의값을 적용함.
    */
   private applyExplicitOverrides(
     storedUrl: string | undefined,
@@ -248,7 +248,7 @@ export class HypaProcessorV2<TMetadata> {
    * Prepares context groups, loads cached embeddings, and requeues items
    * whose metadata group missed the cache; returns the context provider.
    * 컨텍스트 그룹을 준비하고 캐시된 임베딩을 로드하며, 메타데이터 그룹이
-   * 캐시 미스인 항목을 다시 대기열에 넣습니다; 컨텍스트 프로바이더를 반환합니다.
+   * 캐시 미스인 항목을 다시 대기열에 넣은 뒤 컨텍스트 제공자를 반환함.
    */
   private async prepareEmbedLoad(
     ebdTexts: EmbeddingText<TMetadata>[],

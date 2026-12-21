@@ -81,11 +81,11 @@ type TriggerInvocation = {
 
 /**
  * Applies a validated Lua edit result over the current content.
- * 검증된 Lua 편집 결과를 현재 내용에 적용합니다.
+ * 검증된 Lua 편집 결과를 현재 내용에 적용함.
  *
- * @param current - Current content value. 현재 내용 값입니다.
- * @param result - Raw result returned by Lua. Lua가 반환한 원본 결과입니다.
- * @returns Updated content, or the current content when invalid. 갱신된 내용 또는 유효하지 않으면 현재 내용입니다.
+ * @param current - Current content value. 현재 내용 값.
+ * @param result - Raw result returned by Lua. Lua가 반환한 원본 결과.
+ * @returns Updated content, or the current content when invalid. 갱신된 내용, 유효하지 않으면 현재 내용.
  */
 function applyEditResult(
   current: string | OpenAIChat[],
@@ -98,10 +98,10 @@ function applyEditResult(
 
 /**
  * Normalizes an edit trigger mode name, returning null for unsupported modes.
- * 편집 트리거 모드 이름을 정규화하며 지원되지 않는 모드는 null을 반환합니다.
+ * 편집 트리거 모드 이름을 정규화하며 지원되지 않는 모드는 null을 반환함.
  *
- * @param mode - Raw trigger mode. 원본 트리거 모드입니다.
- * @returns Normalized mode, or null when the trigger should be skipped. 정규화된 모드 또는 건너뛸 경우 null입니다.
+ * @param mode - Raw trigger mode. 원본 트리거 모드.
+ * @returns Normalized mode, or null when the trigger should be skipped. 정규화된 모드, 건너뛸 경우 null.
  */
 function normalizeEditMode(mode: string): string | null {
   switch (mode) {
@@ -120,11 +120,11 @@ function normalizeEditMode(mode: string): string | null {
 
 /**
  * Parses a raw trigger script object from persistence or JSON at the boundary.
- * 저장소 또는 JSON의 원본 트리거 스크립트 객체를 경계에서 해석합니다.
+ * 저장소 또는 JSON의 원본 트리거 스크립트 객체를 경계에서 해석함.
  *
- * @param raw - Raw trigger value. 원본 트리거 값입니다.
- * @param lowLevelAccess - Access level to enforce on the parsed trigger. 해석된 트리거에 적용할 접근 수준입니다.
- * @returns Parsed runnable trigger, or null when invalid. 해석된 실행 가능 트리거 또는 유효하지 않으면 null입니다.
+ * @param raw - Raw trigger value. 원본 트리거 값.
+ * @param lowLevelAccess - Access level to enforce on the parsed trigger. 해석된 트리거에 적용할 접근 수준.
+ * @returns Parsed runnable trigger, or null when invalid. 해석된 실행 가능 트리거, 유효하지 않으면 null.
  */
 function parseRawTrigger(
   raw: unknown,
@@ -146,12 +146,12 @@ function parseRawTrigger(
 
 /**
  * Collects parsed raw character triggers plus module triggers.
- * 해석된 원본 캐릭터 트리거와 모듈 트리거를 수집합니다.
+ * 해석된 원본 캐릭터 트리거와 모듈 트리거를 수집함.
  *
- * @param char - Source character or group. 원본 캐릭터 또는 그룹입니다.
- * @param moduleTriggers - Triggers supplied by active modules. 활성 모듈이 제공한 트리거입니다.
- * @param lowLevelAccess - Access level to enforce on raw triggers. 원본 트리거에 적용할 접근 수준입니다.
- * @returns Triggers in execution order. 실행 순서대로 정렬된 트리거입니다.
+ * @param char - Source character or group. 원본 캐릭터 또는 그룹.
+ * @param moduleTriggers - Triggers supplied by active modules. 활성 모듈이 제공한 트리거.
+ * @param lowLevelAccess - Access level to enforce on raw triggers. 원본 트리거에 적용할 접근 수준.
+ * @returns Triggers in execution order. 실행 순서대로 정렬된 트리거.
  */
 function collectTriggers(
   char: TriggerCharacter,
@@ -169,12 +169,12 @@ function collectTriggers(
 
 /**
  * Loads active chat context and module triggers for a character.
- * 캐릭터에 대한 활성 채팅 컨텍스트와 모듈 트리거를 불러옵니다.
+ * 캐릭터에 대한 활성 채팅 컨텍스트와 모듈 트리거를 불러옴.
  *
- * @param char - Character or group being executed. 실행할 캐릭터 또는 그룹입니다.
- * @param chatTarget - Optional explicit chat target. 선택적 명시 채팅 대상입니다.
- * @param onePerModule - Whether module triggers run once per module. 모듈 트리거를 모듈당 한 번 실행할지 여부입니다.
- * @returns Resolved chat and module triggers. 해석된 채팅과 모듈 트리거입니다.
+ * @param char - Character or group being executed. 실행할 캐릭터 또는 그룹.
+ * @param chatTarget - Optional explicit chat target. 선택적 명시 채팅 대상.
+ * @param onePerModule - Whether module triggers run once per module. 모듈 트리거를 모듈당 한 번 실행할지 여부.
+ * @returns Resolved chat and module triggers. 해석된 채팅과 모듈 트리거.
  */
 async function loadTriggerRuntime(
   char: TriggerCharacter,
@@ -201,10 +201,10 @@ async function loadTriggerRuntime(
 
 /**
  * Returns the sandbox owner IDs to execute for a trigger.
- * 트리거에 대해 실행할 샌드박스 소유자 ID를 반환합니다.
+ * 트리거에 대해 실행할 샌드박스 소유자 ID를 반환함.
  *
- * @param trigger - Trigger being inspected. 검사할 트리거입니다.
- * @returns Sandbox owner IDs, using undefined for the shared environment. 샌드박스 소유자 ID이며 공유 환경에는 undefined를 사용합니다.
+ * @param trigger - Trigger being inspected. 검사할 트리거.
+ * @returns Sandbox owner IDs, using undefined for the shared environment. 샌드박스 소유자 ID(공유 환경은 undefined).
  */
 function getSandboxOwners(
   trigger: RunnableTrigger,
@@ -215,10 +215,10 @@ function getSandboxOwners(
 
 /**
  * Returns the first triggerlua code string when present.
- * 존재하는 경우 첫 번째 triggerlua 코드 문자열을 반환합니다.
+ * 존재하는 경우 첫 번째 triggerlua 코드 문자열을 반환함.
  *
- * @param trigger - Trigger to inspect. 검사할 트리거입니다.
- * @returns Lua code, or null when the trigger is not a Lua trigger. Lua 코드 또는 Lua 트리거가 아니면 null입니다.
+ * @param trigger - Trigger to inspect. 검사할 트리거.
+ * @returns Lua code, or null when the trigger is not a Lua trigger. Lua 코드, Lua 트리거가 아니면 null.
  */
 function getLuaTriggerCode(trigger: RunnableTrigger): string | null {
   const effect = trigger.effect?.[0];
@@ -228,13 +228,13 @@ function getLuaTriggerCode(trigger: RunnableTrigger): string | null {
 
 /**
  * Builds runScripted arguments for one Lua trigger execution.
- * 단일 Lua 트리거 실행을 위한 runScripted 인자를 생성합니다.
+ * 단일 Lua 트리거 실행을 위한 runScripted 인자를 생성함.
  *
- * @param invocation - Shared trigger invocation fields. 공유 트리거 실행 필드입니다.
- * @param trigger - Trigger being executed. 실행할 트리거입니다.
- * @param code - Lua code to execute. 실행할 Lua 코드입니다.
- * @param owner - Sandbox owner module ID. 샌드박스 소유 모듈 ID입니다.
- * @returns Arguments passed to runScripted. runScripted에 전달할 인자입니다.
+ * @param invocation - Shared trigger invocation fields. 공유 트리거 실행 필드.
+ * @param trigger - Trigger being executed. 실행할 트리거.
+ * @param code - Lua code to execute. 실행할 Lua 코드.
+ * @param owner - Sandbox owner module ID. 샌드박스 소유 모듈 ID.
+ * @returns Arguments passed to runScripted. runScripted에 전달할 인자.
  */
 function buildTriggerArg(
   invocation: TriggerInvocation & { mode: string; data: string | OpenAIChat[]; lowLevelAccess: boolean },
@@ -262,7 +262,7 @@ function buildTriggerArg(
 
 /**
  * Runs Lua edit triggers (editInput, editOutput, editDisplay, editRequest) for a character and active modules.
- * 캐릭터와 활성 모듈에 대해 Lua 편집 트리거(editInput, editOutput, editDisplay, editRequest)를 실행합니다.
+ * 캐릭터와 활성 모듈에 대해 Lua 편집 트리거(editInput, editOutput, editDisplay, editRequest)를 실행함.
  */
 export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
   char: TriggerCharacter,
@@ -316,7 +316,7 @@ export async function runLuaEditTrigger(
 
 /**
  * Runs Lua interaction triggers (onButtonClick or onFormSubmit) for a character and active modules.
- * 캐릭터와 활성 모듈에 대해 Lua 상호작용 트리거(onButtonClick 또는 onFormSubmit)를 실행합니다.
+ * 캐릭터와 활성 모듈에 대해 Lua 상호작용 트리거(onButtonClick 또는 onFormSubmit)를 실행함.
  */
 export async function runLuaInteractionTrigger(
   type: "button" | "form",
@@ -368,7 +368,7 @@ export async function runLuaInteractionTrigger(
 
 /**
  * Convenience wrapper that executes a Lua button click interaction trigger.
- * Lua 버튼 클릭 상호작용 트리거를 실행하는 편의 래퍼 함수입니다.
+ * Lua 버튼 클릭 상호작용 트리거를 실행하는 편의 래퍼 함수.
  */
 export function runLuaButtonTrigger(
   char: character | groupChat | simpleCharacterArgument,

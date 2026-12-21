@@ -6,7 +6,7 @@ import type {
 
 /**
  * Chain of nodes packed into a single lane during lane assignment.
- * 레인 할당 중 하나의 레인에 패킹되는 노드 체인입니다.
+ * 레인 할당 중 하나의 레인에 패킹되는 노드 체인.
  */
 interface PackedChain {
   nodeIds: string[];
@@ -15,13 +15,13 @@ interface PackedChain {
   forkChildren: string[];
 }
 
-/** Child edge candidate used while walking chains. 체인을 순회할 때 사용되는 자식 간선 후보입니다. */
+/** Child edge candidate used while walking chains. 체인을 순회할 때 사용되는 자식 간선 후보. */
 interface ChainChild {
   id: string;
   active: boolean;
 }
 
-/** Mutable state shared while building chains. 체인 빌드 중 공유되는 가변 상태입니다. */
+/** Mutable state shared while building chains. 체인 빌드 중 공유되는 가변 상태. */
 interface ChainBuildContext {
   nodeById: Map<string, RenderedChatNode>;
   children: Map<string, ChainChild[]>;
@@ -32,13 +32,13 @@ interface ChainBuildContext {
   flowOf: (node: RenderedChatNode) => number;
 }
 
-/** Time interval occupied by a chain inside one lane. 한 레인에서 체인이 차지하는 시간 구간입니다. */
+/** Time interval occupied by a chain inside one lane. 한 레인에서 체인이 차지하는 시간 구간. */
 interface LaneInterval {
   start: number;
   end: number;
 }
 
-/** Chain paired with its original insertion index for stable ordering. 안정적 순서를 위해 원래 삽입 인덱스와 짝지어진 체인입니다. */
+/** Chain paired with its original insertion index for stable ordering. 안정적 순서를 위해 원래 삽입 인덱스와 짝지어진 체인. */
 interface OrderedChain {
   chain: PackedChain;
   index: number;
@@ -46,10 +46,10 @@ interface OrderedChain {
 
 /**
  * Picks the primary successor child: the active one, else the first.
- * 주요 후속 자식을 선택: 활성 자식이 없으면 첫 번째 자식을 사용합니다.
+ * 주요 후속 자식을 선택: 활성 자식이 없으면 첫 번째 자식을 사용함.
  *
- * @param childEdges - Child edge candidates. 자식 간선 후보들입니다.
- * @returns Primary child, if any. 있는 경우 주요 자식입니다.
+ * @param childEdges - Child edge candidates. 자식 간선 후보들.
+ * @returns Primary child, if any. 있는 경우 주요 자식.
  */
 function resolvePrimaryChild(childEdges: ChainChild[]): ChainChild | undefined {
   const found = childEdges.find((child) => child.active);
@@ -58,12 +58,12 @@ function resolvePrimaryChild(childEdges: ChainChild[]): ChainChild | undefined {
 
 /**
  * Collects children of the chain that become separate fork chains.
- * 체인의 자식 중 별도 분기 체인이 되는 것들을 수집합니다.
+ * 체인의 자식 중 별도 분기 체인이 되는 것들을 수집함.
  *
- * @param ctx - Shared chain build context. 공유 체인 빌드 컨텍스트입니다.
- * @param chain - Chain collecting forks. 분기를 수집할 체인입니다.
- * @param childEdges - Child edge candidates. 자식 간선 후보들입니다.
- * @param primary - Primary child to skip. 건너뛸 주요 자식입니다.
+ * @param ctx - Shared chain build context. 공유 체인 빌드 컨텍스트.
+ * @param chain - Chain collecting forks. 분기를 수집할 체인.
+ * @param childEdges - Child edge candidates. 자식 간선 후보들.
+ * @param primary - Primary child to skip. 건너뛸 주요 자식.
  */
 function collectForkChildren(
   ctx: ChainBuildContext,
@@ -79,11 +79,11 @@ function collectForkChildren(
 
 /**
  * Resolves the next unvisited node id continuing the chain.
- * 체인을 이어서 진행할 미방문 다음 노드 id를 해결합니다.
+ * 체인을 이어서 진행할 미방문 다음 노드 id를 해결함.
  *
- * @param ctx - Shared chain build context. 공유 체인 빌드 컨텍스트입니다.
- * @param primary - Primary child candidate. 주요 자식 후보입니다.
- * @returns Next node id, or `undefined` to end the chain. 체인 종료를 나타내는 `undefined` 또는 다음 노드 id입니다.
+ * @param ctx - Shared chain build context. 공유 체인 빌드 컨텍스트.
+ * @param primary - Primary child candidate. 주요 자식 후보.
+ * @returns Next node id, or `undefined` to end the chain. 체인 종료를 나타내는 `undefined` 또는 다음 노드 id.
  */
 function nextChainId(
   ctx: ChainBuildContext,
@@ -96,10 +96,10 @@ function nextChainId(
 
 /**
  * Builds one chain starting at `startId`, claiming unvisited successor nodes.
- * `startId`에서 시작하는 체인 하나를 빌드하고, 아직 방문하지 않은 후속 노드를 확보합니다.
+ * `startId`에서 시작하는 체인 하나를 빌드하고, 아직 방문하지 않은 후속 노드를 확보함.
  *
- * @param ctx - Shared chain build context. 공유 체인 빌드 컨텍스트입니다.
- * @param startId - Node id where the chain starts. 체인이 시작하는 노드 id입니다.
+ * @param ctx - Shared chain build context. 공유 체인 빌드 컨텍스트.
+ * @param startId - Node id where the chain starts. 체인이 시작하는 노드 id.
  */
 function buildChain(ctx: ChainBuildContext, startId: string): void {
   if (ctx.chainIdByNodeId.has(startId)) return;
@@ -132,10 +132,10 @@ function buildChain(ctx: ChainBuildContext, startId: string): void {
 
 /**
  * Seeds chains from root nodes and drains fork children into new chains.
- * 루트 노드에서 체인을 시작하고 분기 자식을 새 체인으로 소진합니다.
+ * 루트 노드에서 체인을 시작하고 분기 자식을 새 체인으로 소진함.
  *
- * @param ctx - Shared chain build context. 공유 체인 빌드 컨텍스트입니다.
- * @param graph - Source chat graph. 원본 채팅 그래프입니다.
+ * @param ctx - Shared chain build context. 공유 체인 빌드 컨텍스트.
+ * @param graph - Source chat graph. 원본 채팅 그래프.
  */
 function seedChains(ctx: ChainBuildContext, graph: ChatBranchGraph): void {
   for (const node of graph.nodes) {
@@ -153,11 +153,11 @@ function seedChains(ctx: ChainBuildContext, graph: ChatBranchGraph): void {
 
 /**
  * Writes lane numbers back to every node of every chain.
- * 모든 체인의 모든 노드에 레인 번호를 기록합니다.
+ * 모든 체인의 모든 노드에 레인 번호를 기록함.
  *
- * @param chains - All built chains. 빌드된 모든 체인입니다.
- * @param laneOfChain - Chain index to lane map. 체인 인덱스에서 레인 매핑입니다.
- * @param laneByNodeId - Output node id to lane map. 출력 노드 id에서 레인 매핑입니다.
+ * @param chains - All built chains. 빌드된 모든 체인.
+ * @param laneOfChain - Chain index to lane map. 체인 인덱스에서 레인 매핑.
+ * @param laneByNodeId - Output node id to lane map. 출력 노드 id에서 레인 매핑.
  */
 function applyLanesToNodes(
   chains: PackedChain[],
@@ -172,11 +172,11 @@ function applyLanesToNodes(
 
 /**
  * Checks whether a chain overlaps any occupied interval inside a lane.
- * 체인이 레인 내 차지된 구간과 겹치는지 확인합니다.
+ * 체인이 레인 내 차지된 구간과 겹치는지 확인함.
  *
- * @param intervals - Occupied intervals of the lane. 레인의 차지된 구간들입니다.
- * @param chain - Chain to test. 테스트할 체인입니다.
- * @returns Whether an overlap exists. 겹침이 있으면 `true`입니다.
+ * @param intervals - Occupied intervals of the lane. 레인의 차지된 구간들.
+ * @param chain - Chain to test. 테스트할 체인.
+ * @returns Whether an overlap exists. 겹침이 있으면 `true`.
  */
 function laneOverlaps(intervals: LaneInterval[], chain: PackedChain): boolean {
   for (const interval of intervals) {
@@ -188,11 +188,11 @@ function laneOverlaps(intervals: LaneInterval[], chain: PackedChain): boolean {
 
 /**
  * Finds the first lane whose intervals do not overlap the chain.
- * 체인과 겹치지 않는 구간을 가진 첫 번째 레인을 찾습니다.
+ * 체인과 겹치지 않는 구간을 가진 첫 번째 레인을 찾음.
  *
- * @param laneIntervals - Occupied intervals per lane. 레인별 차지된 구간들입니다.
- * @param chain - Chain looking for a lane. 레인을 찾는 체인입니다.
- * @returns First free lane index. 첫 번째 빈 레인 인덱스입니다.
+ * @param laneIntervals - Occupied intervals per lane. 레인별 차지된 구간들.
+ * @param chain - Chain looking for a lane. 레인을 찾는 체인.
+ * @returns First free lane index. 첫 번째 빈 레인 인덱스.
  */
 function findFreeLane(
   laneIntervals: LaneInterval[][],
@@ -207,12 +207,12 @@ function findFreeLane(
 
 /**
  * Orders chains by start flow and moves the active chain to the front.
- * 체인을 시작 플로우 기준으로 정렬하고 활성 체인을 맨 앞으로 옮깁니다.
+ * 체인을 시작 플로우 기준으로 정렬하고 활성 체인을 맨 앞으로 옮김.
  *
- * @param chains - All built chains. 빌드된 모든 체인입니다.
- * @param chainIdByNodeId - Node id to chain id map. 노드 id에서 체인 id 매핑입니다.
- * @param graph - Source chat graph. 원본 채팅 그래프입니다.
- * @returns Ordered chain entries. 정렬된 체인 항목들입니다.
+ * @param chains - All built chains. 빌드된 모든 체인.
+ * @param chainIdByNodeId - Node id to chain id map. 노드 id에서 체인 id 매핑.
+ * @param graph - Source chat graph. 원본 채팅 그래프.
+ * @returns Ordered chain entries. 정렬된 체인 항목들.
  */
 function orderChains(
   chains: PackedChain[],
@@ -240,11 +240,11 @@ function orderChains(
 
 /**
  * Assigns a lane to every ordered chain, reusing overlapping-free lanes.
- * 모든 정렬된 체인에 레인을 할당하며, 겹침 없는 레인을 재사용합니다.
+ * 모든 정렬된 체인에 레인을 할당하며, 겹침 없는 레인을 재사용함.
  *
- * @param ordered - Ordered chain entries. 정렬된 체인 항목들입니다.
- * @param laneIntervals - Mutable per-lane interval storage. 가변 레인별 구간 저장소입니다.
- * @returns Chain index to lane number map. 체인 인덱스에서 레인 번호 매핑입니다.
+ * @param ordered - Ordered chain entries. 정렬된 체인 항목들.
+ * @param laneIntervals - Mutable per-lane interval storage. 가변 레인별 구간 저장소.
+ * @returns Chain index to lane number map. 체인 인덱스에서 레인 번호 매핑.
  */
 function assignLaneNumbers(
   ordered: OrderedChain[],
@@ -280,7 +280,7 @@ function assignLaneNumbers(
  * 재사용 방식의 레인 할당: 활성 경로는 레인 0을 유지하고, 다른 모든 분기
  * 체인은 자신과 흐름 구간이 겹치지 않는 첫 번째 레인을 차지하여, 채팅
  * 전체에 흩어진 분기들이 각각 거의 빈 레인으로 캔버스를 늘리지 않고
- * 레인을 공유합니다.
+ * 레인을 공유함.
  */
 export function buildChatGraphPackedLanes(
   graph: ChatBranchGraph,

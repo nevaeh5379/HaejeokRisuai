@@ -80,12 +80,12 @@ function initMatcher(): void {
 
 /**
  * Resolves one `{{...}}` CBS expression through the registered callbacks.
- * 등록된 콜백을 통해 하나의 `{{...}}` CBS 식을 해결합니다.
+ * 등록된 콜백을 통해 하나의 `{{...}}` CBS 식을 해결함.
  *
- * @param p1 - Raw expression content. 원본 식 내용입니다.
- * @param matcherArg - Current matcher context. 현재 매처 컨텍스트입니다.
- * @param vars - Parsed variables so far.지금까지 파싱된 변수입니다.
- * @returns Replacement text/object, or `null` when unresolved. 치환 텍스트/객체이며 해결되지 않으면 `null`입니다.
+ * @param p1 - Raw expression content. 원본 식 내용.
+ * @param matcherArg - Current matcher context. 현재 매처 컨텍스트.
+ * @param vars - Parsed variables so far.지금까지 파싱된 변수.
+ * @returns Replacement text/object, or `null` when unresolved. 치환 텍스트/객체이며 해결되지 않으면 `null`.
  */
 function matcher(
   p1: string,
@@ -120,11 +120,11 @@ function matcher(
 
 /**
  * Formats a date according to a CBS date pattern string.
- * CBS 날짜 패턴 문자열에 따라 날짜를 서식합니다.
+ * CBS 날짜 패턴 문자열에 따라 날짜를 서식함.
  *
- * @param main - Pattern string. 패턴 문자열입니다.
- * @param time - Optional timestamp. 선택적 타임스탬프입니다.
- * @returns Formatted date string. 서식된 날짜 문자열입니다.
+ * @param main - Pattern string. 패턴 문자열.
+ * @param time - Optional timestamp. 선택적 타임스탬프.
+ * @returns Formatted date string. 서식된 날짜 문자열.
  */
 const dateTimeFormat = (main: string, time = 0): string => {
   const date = time === 0 ? new Date() : new Date(time);
@@ -168,10 +168,10 @@ const dateTimeFormat = (main: string, time = 0): string => {
 
 /**
  * Handles the deprecated `{#if ...#}` legacy block syntax.
- * 폐기된 `{#if ...#}` 레거시 블록 문법을 처리합니다.
+ * 폐기된 `{#if ...#}` 레거시 블록 문법을 처리함.
  *
- * @param p1 - Raw block content. 원본 블록 내용입니다.
- * @returns Processed content, or `null` when not a legacy block. 처리된 내용이며 레거시 블록이 아니면 `null`입니다.
+ * @param p1 - Raw block content. 원본 블록 내용.
+ * @returns Processed content, or `null` when not a legacy block. 처리된 내용이며 레거시 블록이 아니면 `null`.
  */
 export const legacyBlockMatcher = (p1: string): string | null => {
   const bn = p1.indexOf("\n");
@@ -214,10 +214,10 @@ export type BlockStartResult = {
 
 /**
  * Parses a `§`-separated or JSON list into JSON values.
- * `§` 구분 또는 JSON 목록을 JSON 값으로 파싱합니다.
+ * `§` 구분 또는 JSON 목록을 JSON 값으로 파싱함.
  *
- * @param p1 - Raw list text. 원본 목록 텍스트입니다.
- * @returns Parsed JSON values. 파싱된 JSON 값들입니다.
+ * @param p1 - Raw list text. 원본 목록 텍스트.
+ * @returns Parsed JSON values. 파싱된 JSON 값들.
  */
 export function parseArray(p1: string): JsonValue[] {
   const parsed = parseJsonValue(p1);
@@ -228,10 +228,10 @@ export function parseArray(p1: string): JsonValue[] {
 
 /**
  * Parses a JSON object string, falling back to an empty object.
- * JSON 객체 문자열을 파싱하며 실패 시 빈 객체를 반환합니다.
+ * JSON 객체 문자열을 파싱하며 실패 시 빈 객체를 반환함.
  *
- * @param p1 - Raw object text. 원본 객체 텍스트입니다.
- * @returns Parsed JSON object. 파싱된 JSON 객체입니다.
+ * @param p1 - Raw object text. 원본 객체 텍스트.
+ * @returns Parsed JSON object. 파싱된 JSON 객체.
  */
 export function parseDict(p1: string): JsonObject {
   return parseJsonObject(p1) ?? {};
@@ -239,10 +239,10 @@ export function parseDict(p1: string): JsonObject {
 
 /**
  * Serializes values back into a CBS array literal, escaping `::`.
- * 값을 CBS 배열 리터럴로 직렬화하며 `::`를 이스케이프합니다.
+ * 값을 CBS 배열 리터럴로 직렬화하며 `::`를 이스케이프함.
  *
- * @param p1 - Values to serialize. 직렬화할 값들입니다.
- * @returns JSON string. JSON 문자열입니다.
+ * @param p1 - Values to serialize. 직렬화할 값들.
+ * @returns JSON string. JSON 문자열.
  */
 export function makeArray(p1: JsonValue[]): string {
   return JSON.stringify(
@@ -256,10 +256,10 @@ export function makeArray(p1: JsonValue[]): string {
 
 /**
  * Checks whether a CBS state token is truthy.
- * CBS 상태 토큰이 참인지 확인합니다.
+ * CBS 상태 토큰이 참인지 확인함.
  *
- * @param s - State token. 상태 토큰입니다.
- * @returns `true` for `true`/`1`. `true`/`1`이면 `true`입니다.
+ * @param s - State token. 상태 토큰.
+ * @returns `true` for `true`/`1`. `true`/`1`이면 `true`.
  */
 function isTruthyState(s: string): boolean {
   return s === "true" || s === "1";
@@ -280,10 +280,10 @@ type WhenOperatorHandler = (
 
 /**
  * Pushes a boolean result onto the statement stack.
- * 불리언 결과를 스택에 푸시합니다.
+ * 불리언 결과를 스택에 푸시함.
  *
- * @param statement - Statement stack. 스택입니다.
- * @param value - Boolean result. 불리언 결과입니다.
+ * @param statement - Statement stack. 스택.
+ * @param value - Boolean result. 불리언 결과.
  */
 function pushBool(statement: string[], value: boolean): void {
   statement.push(value ? "1" : "0");
@@ -432,11 +432,11 @@ const whenOperatorHandlers = new Map<string, WhenOperatorHandler>([
 
 /**
  * Reduces a `#when::` operator stack to its final truthiness.
- * `#when::` 연산자 스택을 최종 참/거짓으로 환원합니다.
+ * `#when::` 연산자 스택을 최종 참/거짓으로 환원함.
  *
- * @param statement - Operator statement stack. 연산자 스택입니다.
- * @param ctx - When evaluation context. 평가 컨텍스트입니다.
- * @returns Final truthiness. 최종 참 여부입니다.
+ * @param statement - Operator statement stack. 연산자 스택.
+ * @param ctx - When evaluation context. 평가 컨텍스트.
+ * @returns Final truthiness. 최종 참 여부.
  */
 function evaluateWhenOperators(
   statement: string[],
@@ -456,11 +456,11 @@ function evaluateWhenOperators(
 
 /**
  * Maps the final truthiness and mode to a `#when::` block result.
- * 최종 참 여부와 모드를 `#when::` 블록 결과로 매핑합니다.
+ * 최종 참 여부와 모드를 `#when::` 블록 결과로 매핑함.
  *
- * @param truthy - Final truthiness. 최종 참 여부입니다.
- * @param mode - Resolved mode. 확정된 모드입니다.
- * @returns Block start result. 블록 시작 결과입니다.
+ * @param truthy - Final truthiness. 최종 참 여부.
+ * @param mode - Resolved mode. 확정된 모드.
+ * @returns Block start result. 블록 시작 결과.
  */
 function finalizeWhenResult(truthy: boolean, mode: WhenMode): BlockStartResult {
   if (truthy) {
@@ -476,11 +476,11 @@ function finalizeWhenResult(truthy: boolean, mode: WhenMode): BlockStartResult {
 
 /**
  * Parses a `#when::` expression block.
- * `#when::` 식 블록을 파싱합니다.
+ * `#when::` 식 블록을 파싱함.
  *
- * @param p1 - Raw block text. 원본 블록 텍스트입니다.
- * @param matcherArg - Current matcher context. 현재 매처 컨텍스트입니다.
- * @returns Block start result. 블록 시작 결과입니다.
+ * @param p1 - Raw block text. 원본 블록 텍스트.
+ * @param matcherArg - Current matcher context. 현재 매처 컨텍스트.
+ * @returns Block start result. 블록 시작 결과.
  */
 function parseWhenExpression(
   p1: string,
@@ -498,11 +498,11 @@ function parseWhenExpression(
 
 /**
  * Parses a `#when` block into a new-if result.
- * `#when` 블록을 new-if 결과로 파싱합니다.
+ * `#when` 블록을 new-if 결과로 파싱함.
  *
- * @param p1 - Raw block text. 원본 블록 텍스트입니다.
- * @param matcherArg - Current matcher context. 현재 매처 컨텍스트입니다.
- * @returns Block start result. 블록 시작 결과입니다.
+ * @param p1 - Raw block text. 원본 블록 텍스트.
+ * @param matcherArg - Current matcher context. 현재 매처 컨텍스트.
+ * @returns Block start result. 블록 시작 결과.
  */
 function parseWhenBlock(p1: string, matcherArg: matcherArg): BlockStartResult {
   if (p1.startsWith("#when ")) {
@@ -520,10 +520,10 @@ function parseWhenBlock(p1: string, matcherArg: matcherArg): BlockStartResult {
 
 /**
  * Parses an `#if`/`#if_pure` block.
- * `#if`/`#if_pure` 블록을 파싱합니다.
+ * `#if`/`#if_pure` 블록을 파싱함.
  *
- * @param p1 - Raw block text. 원본 블록 텍스트입니다.
- * @returns Block start result. 블록 시작 결과입니다.
+ * @param p1 - Raw block text. 원본 블록 텍스트.
+ * @returns Block start result. 블록 시작 결과.
  */
 function parseIfBlock(p1: string): BlockStartResult {
   const statement = p1.split(" ", 2);
@@ -539,10 +539,10 @@ function parseIfBlock(p1: string): BlockStartResult {
 
 /**
  * Parses an `#each` block into its loop variable and mode.
- * `#each` 블록을 루프 변수와 모드로 파싱합니다.
+ * `#each` 블록을 루프 변수와 모드로 파싱함.
  *
- * @param p1 - Raw block text. 원본 블록 텍스트입니다.
- * @returns Block start result. 블록 시작 결과입니다.
+ * @param p1 - Raw block text. 원본 블록 텍스트.
+ * @returns Block start result. 블록 시작 결과.
  */
 function parseEachBlock(p1: string): BlockStartResult {
   let t2 = p1.substring(5).trim();
@@ -558,11 +558,11 @@ function parseEachBlock(p1: string): BlockStartResult {
 
 /**
  * Classifies a `{{#...}}` block statement into a block match result.
- * `{{#...}}` 블록 문을 블록 매칭 결과로 분류합니다.
+ * `{{#...}}` 블록 문을 블록 매칭 결과로 분류함.
  *
- * @param p1 - Raw block statement. 원본 블록 문입니다.
- * @param matcherArg - Current matcher context. 현재 매처 컨텍스트입니다.
- * @returns Block start result. 블록 시작 결과입니다.
+ * @param p1 - Raw block statement. 원본 블록 문.
+ * @param matcherArg - Current matcher context. 현재 매처 컨텍스트.
+ * @returns Block start result. 블록 시작 결과.
  */
 export function blockStartMatcher(
   p1: string,
@@ -592,10 +592,10 @@ export function blockStartMatcher(
 
 /**
  * Parses the escape/each/function block prefixes.
- * escape/each/function 블록 접두사를 파싱합니다.
+ * escape/each/function 블록 접두사를 파싱함.
  *
- * @param p1 - Raw block statement. 원본 블록 문입니다.
- * @returns Block result, or `null` when the prefix is absent. 블록 결과이며 접두사가 없으면 `null`입니다.
+ * @param p1 - Raw block statement. 원본 블록 문.
+ * @returns Block result, or `null` when the prefix is absent. 블록 결과이며 접두사가 없으면 `null`.
  */
 function parseSimpleBlock(p1: string): BlockStartResult | null {
   if (p1.startsWith("#escape")) {
@@ -639,10 +639,10 @@ const NORMALIZE_ESCAPES: Record<string, string> = {
 
 /**
  * Unescapes and collapses whitespace inside a normalized block.
- * 정규화된 블록 내부의 이스케이프를 풀고 공백을 정리합니다.
+ * 정규화된 블록 내부의 이스케이프를 풀고 공백을 정리함.
  *
- * @param content - Trimmed block content. 잘라낸 블록 내용입니다.
- * @returns Normalized text. 정규화된 텍스트입니다.
+ * @param content - Trimmed block content. 잘라낸 블록 내용.
+ * @returns Normalized text. 정규화된 텍스트.
  */
 function normalizeBlockContent(content: string): string {
   return content
@@ -659,12 +659,12 @@ function normalizeBlockContent(content: string): string {
 
 /**
  * Finishes a multi-line new-if block by splicing around `{{:else}}`.
- * `{{:else}}` 주변을 잘라내어 여러 행 new-if 블록을 마무리합니다.
+ * `{{:else}}` 주변을 잘라내어 여러 행 new-if 블록을 마무리함.
  *
- * @param lines - Block lines. 블록 행들입니다.
- * @param isTruthyBlock - Whether the block is a truthy new-if. 참 new-if이면 `true`입니다.
- * @param type2 - Optional keep mode. 선택적 keep 모드입니다.
- * @returns Joined remaining lines. 남은 행들을 조인한 텍스트입니다.
+ * @param lines - Block lines. 블록 행들.
+ * @param isTruthyBlock - Whether the block is a truthy new-if. 참 new-if이면 `true`.
+ * @param type2 - Optional keep mode. 선택적 keep 모드.
+ * @returns Joined remaining lines. 남은 행들을 조인한 텍스트.
  */
 function trimEdgeBlankLines(
   lines: string[],
@@ -703,11 +703,11 @@ function spliceNewIfLines(
 
 /**
  * Processes a new-if block body including its `{{:else}}` handling.
- * new-if 블록 본문과 `{{:else}}` 처리를 함께 수행합니다.
+ * new-if 블록 본문과 `{{:else}}` 처리를 함께 수행함.
  *
- * @param p1 - Raw block body. 원본 블록 본문입니다.
- * @param type - Block start result. 블록 시작 결과입니다.
- * @returns Processed content. 처리된 내용입니다.
+ * @param p1 - Raw block body. 원본 블록 본문.
+ * @param type - Block start result. 블록 시작 결과.
+ * @returns Processed content. 처리된 내용.
  */
 function finishNewIf(p1: string, type: BlockStartResult): string {
   const lines = p1.split("\n");
@@ -729,20 +729,20 @@ function finishNewIf(p1: string, type: BlockStartResult): string {
 
 /**
  * Processes the content of a closed block according to its type.
- * 닫힌 블록의 내용을 유형에 따라 처리합니다.
+ * 닫힌 블록의 내용을 유형에 따라 처리함.
  *
- * @param p1 - Raw block body. 원본 블록 본문입니다.
- * @param type - Block start result. 블록 시작 결과입니다.
- * @returns Processed content. 처리된 내용입니다.
+ * @param p1 - Raw block body. 원본 블록 본문.
+ * @param type - Block start result. 블록 시작 결과.
+ * @returns Processed content. 처리된 내용.
  */
 /**
  * Processes the remaining closed-block types after the simple ones.
- * 간단한 유형 이후의 남은 닫힌 블록 유형을 처리합니다.
+ * 간단한 유형 이후의 남은 닫힌 블록 유형을 처리함.
  *
- * @param p1 - Raw block body. 원본 블록 본문입니다.
- * @param p1Trimmed - Trimmed block body. 잘라낸 블록 본문입니다.
- * @param type - Block start result. 블록 시작 결과입니다.
- * @returns Processed content. 처리된 내용입니다.
+ * @param p1 - Raw block body. 원본 블록 본문.
+ * @param p1Trimmed - Trimmed block body. 잘라낸 블록 본문.
+ * @param type - Block start result. 블록 시작 결과.
+ * @returns Processed content. 처리된 내용.
  */
 function finishClosedBlock(
   p1: string,
@@ -768,11 +768,11 @@ function finishClosedBlock(
 
 /**
  * Processes the content of a closed block according to its type.
- * 닫힌 블록의 내용을 유형에 따라 처리합니다.
+ * 닫힌 블록의 내용을 유형에 따라 처리함.
  *
- * @param p1 - Raw block body. 원본 블록 본문입니다.
- * @param type - Block start result. 블록 시작 결과입니다.
- * @returns Processed content. 처리된 내용입니다.
+ * @param p1 - Raw block body. 원본 블록 본문.
+ * @param type - Block start result. 블록 시작 결과.
+ * @returns Processed content. 처리된 내용.
  */
 export function blockEndMatcher(p1: string, type: BlockStartResult): string {
   const p1Trimmed = p1.trim();

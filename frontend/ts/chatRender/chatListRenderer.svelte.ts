@@ -35,7 +35,7 @@ import type {
  * Character fields loaded from SQL storage used to build the simple character
  * argument passed to `Chat.svelte`.
  * `Chat.svelte`에 전달할 심플 캐릭터 인자를 생성하는 데 쓰이는 SQL 저장소
- * 캐릭터 필드입니다.
+ * 캐릭터 필드.
  */
 interface SimpleCharacterFields {
   type?: string;
@@ -52,7 +52,7 @@ interface SimpleCharacterFields {
 
 /**
  * Render inputs shared by every message entry of one sync pass.
- * 한 번의 동기화 패스의 모든 메시지 항목이 공유하는 렌더링 입력값입니다.
+ * 한 번의 동기화 패스의 모든 메시지 항목이 공유하는 렌더링 입력값.
  */
 interface ChatRenderContext {
   chatBody: HTMLDivElement;
@@ -77,10 +77,10 @@ interface ChatRenderContext {
  * Builds the simple character argument for `Chat.svelte` when the loaded
  * character is a script character.
  * 불러온 캐릭터가 스크립트 캐릭터일 때 `Chat.svelte`용 심플 캐릭터 인자를
- * 생성합니다.
+ * 생성함.
  *
- * @param characterFields - Character fields loaded from SQL storage. SQL 저장소에서 불러온 캐릭터 필드입니다.
- * @returns Simple character argument or `null`. 심플 캐릭터 인자 또는 `null`입니다.
+ * @param characterFields - Character fields loaded from SQL storage. SQL 저장소에서 불러온 캐릭터 필드.
+ * @returns Simple character argument or `null`. 심플 캐릭터 인자 또는 `null`.
  */
 function buildSimpleCharacter(
   characterFields: SimpleCharacterFields | null,
@@ -100,13 +100,13 @@ function buildSimpleCharacter(
 /**
  * Resolves the streaming performance mode and the active streaming message
  * index from the configured and per-chat optimization settings.
- * 설정된 및 채팅별 최적화 설정으로부터 스트리밍 성능 모드와 활성
- * 스트리밍 메시지 인덱스를 해결합니다.
+ * 전역 및 채팅별 최적화 설정으로부터 스트리밍 성능 모드와 활성
+ * 스트리밍 메시지 인덱스를 계산함.
  *
- * @param configured - Globally configured optimization mode. 전역 설정된 최적화 모드입니다.
- * @param chatFields - Chat fields loaded from SQL storage. SQL 저장소에서 불러온 채팅 필드입니다.
- * @param messageCount - Total count of messages. 전체 메시지 수입니다.
- * @returns Performance mode and active streaming index. 성능 모드와 활성 스트리밍 인덱스입니다.
+ * @param configured - Globally configured optimization mode. 전역 설정된 최적화 모드.
+ * @param chatFields - Chat fields loaded from SQL storage. SQL 저장소에서 불러온 채팅 필드.
+ * @param messageCount - Total count of messages. 전체 메시지 수.
+ * @returns Performance mode and active streaming index. 성능 모드와 활성 스트리밍 인덱스.
  */
 function resolvePerformanceMode(
   configured: StreamingDisplayOptimizationMode | undefined,
@@ -131,7 +131,7 @@ function resolvePerformanceMode(
 
 /**
  * Per-entry mount request bundling the shared context and entry identity.
- * 공유 컨텍스트와 항목 식별자를 묶은 항목별 마운트 요청입니다.
+ * 공유 컨텍스트와 항목 식별자를 묶은 항목별 마운트 요청.
  */
 interface MountEntryRequest {
   context: ChatRenderContext;
@@ -144,12 +144,12 @@ interface MountEntryRequest {
 
 /**
  * Narrows a mounted Svelte component to a {@link ChatInstance} by probing the
- * exported streaming updater at runtime instead of using type assertions.
- * 타입 단언 대신 런타임에 노출된 스트리밍 갱신기를 조사하여 마운트된
- * Svelte 컴포넌트를 {@link ChatInstance}로 좁힙니다.
+ * exported streaming updater at runtime.
+ * 런타임에 노출된 스트리밍 갱신기를 확인해 마운트된 Svelte 컴포넌트를
+ * {@link ChatInstance}로 좁힘.
  *
- * @param mounted - Component instance returned by `mount`. `mount`가 반환한 컴포넌트 인스턴스입니다.
- * @returns Instance exposing the imperative streaming updater. 명령형 스트리밍 갱신기를 노출하는 인스턴스입니다.
+ * @param mounted - Component instance returned by `mount`. `mount`가 반환한 컴포넌트 인스턴스.
+ * @returns Instance exposing the imperative streaming updater. 명령형 스트리밍 갱신기를 노출하는 인스턴스.
  */
 function narrowChatInstance(mounted: object): ChatInstance {
   const updateStreamingDisplay = objectProperty(
@@ -171,9 +171,9 @@ function narrowChatInstance(mounted: object): ChatInstance {
  * reloads are handled inside `Chat.svelte` via `displayController.revision`.
  *
  * 채팅 목록 컨테이너 내부에 마운트된 `Chat.svelte` 인스턴스들의 명령형 DOM
- * 생명주기를 관리합니다. 구조적 변경(메시지 텍스트, 인덱스, 스트리밍 전환)이
- * 있을 때만 해당 항목을 재마운트하며, 단순 디스플레이 리로드는 `Chat.svelte`
- * 내부의 `displayController.revision`으로 처리합니다.
+ * 생명주기를 관리함. 구조적 변경(메시지 텍스트, 인덱스, 스트리밍 전환)이
+ * 있을 때만 해당 항목을 재마운트하고, 단순 디스플레이 리로드는 `Chat.svelte`
+ * 내부의 `displayController.revision`으로 처리함.
  */
 export class ChatListRenderer {
   private container: HTMLDivElement | null = null;
@@ -182,9 +182,9 @@ export class ChatListRenderer {
 
   /**
    * Binds the target DOM container element that hosts rendered message nodes.
-   * 렌더링된 메시지 노드를 담을 대상 DOM 컨테이너 요소를 연결합니다.
+   * 렌더링된 메시지 노드를 담을 대상 DOM 컨테이너 요소를 연결함.
    *
-   * @param container - Host container element or `null` when detached. 호스트 컨테이너 요소이며 분리 시 `null`입니다.
+   * @param container - Host container element or `null` when detached. 호스트 컨테이너 요소, 분리 시 `null`.
    */
   attach(container: HTMLDivElement | null): void {
     this.container = container;
@@ -192,7 +192,7 @@ export class ChatListRenderer {
 
   /**
    * Unmounts every tracked `Chat` component and clears the container DOM.
-   * 추적 중인 모든 `Chat` 컴포넌트를 언마운트하고 컨테이너 DOM을 비웁니다.
+   * 추적 중인 모든 `Chat` 컴포넌트를 언마운트하고 컨테이너 DOM을 비움.
    */
   clear(): void {
     this.syncSequence += 1;
@@ -210,11 +210,11 @@ export class ChatListRenderer {
    * Reads the active selection, character, chat, and streaming settings directly
    * from SQL storage before mounting message components.
    *
-   * 최신 메시지 목록에 맞추어 마운트된 `Chat` 인스턴스들을 동기화합니다.
+   * 최신 메시지 목록에 맞추어 마운트된 `Chat` 인스턴스들을 동기화함.
    * 메시지 컴포넌트를 마운트하기 전에 활성 선택, 캐릭터, 채팅, 스트리밍 설정을
-   * SQL 저장소에서 직접 읽습니다.
+   * SQL 저장소에서 직접 읽음.
    *
-   * @param input - Current chat list render parameters. 현재 채팅 목록 렌더링 매개변수입니다.
+   * @param input - Current chat list render parameters. 현재 채팅 목록 렌더링 매개변수.
    */
   async sync(input: ChatListSyncInput): Promise<void> {
     const chatBody = this.container;
@@ -256,11 +256,11 @@ export class ChatListRenderer {
    * Loads character/chat settings from SQL storage and resolves the render
    * context for the current sync pass.
    * SQL 저장소에서 캐릭터/채팅 설정을 읽어 현재 동기화 패스의 렌더링
-   * 컨텍스트를 해결합니다.
+   * 컨텍스트를 구성함.
    *
-   * @param input - Current chat list render parameters. 현재 채팅 목록 렌더링 매개변수입니다.
-   * @param chatBody - Host container element. 호스트 컨테이너 요소입니다.
-   * @returns Resolved render context, or `null` when storage is unavailable. 저장소를 사용할 수 없으면 `null`인 해결된 렌더링 컨텍스트입니다.
+   * @param input - Current chat list render parameters. 현재 채팅 목록 렌더링 매개변수.
+   * @param chatBody - Host container element. 호스트 컨테이너 요소.
+   * @returns Resolved render context, or `null` when storage is unavailable. 렌더링 컨텍스트, 저장소를 사용할 수 없으면 `null`.
    */
   private async loadRenderContext(
     input: ChatListSyncInput,
@@ -323,9 +323,9 @@ export class ChatListRenderer {
 
   /**
    * Reads character and chat settings from SQL storage in parallel.
-   * SQL 저장소에서 캐릭터 및 채팅 설정을 병렬로 읽습니다.
+   * SQL 저장소에서 캐릭터 및 채팅 설정을 병렬로 읽음.
    *
-   * @returns Settings plus character/chat field records. 설정과 캐릭터/채팅 필드 레코드입니다.
+   * @returns Settings plus character/chat field records. 설정과 캐릭터/채팅 필드 레코드.
    */
   private async loadSqlRecords(): Promise<{
     settings: { streamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode };
@@ -368,12 +368,12 @@ export class ChatListRenderer {
 
   /**
    * Builds the structural render signature for one message index.
-   * 한 메시지의 구조적 렌더링 시그니처를 생성합니다.
+   * 한 메시지의 구조적 렌더링 시그니처를 생성함.
    *
-   * @param context - Shared render context. 공유 렌더링 컨텍스트입니다.
-   * @param index - Rendered message index. 렌더링된 메시지 인덱스입니다.
-   * @param message - Message being rendered. 렌더링 중인 메시지입니다.
-   * @returns Structural signature for reuse checks. 재사용 판사를 위한 구조적 시그니처입니다.
+   * @param context - Shared render context. 공유 렌더링 컨텍스트.
+   * @param index - Rendered message index. 렌더링된 메시지 인덱스.
+   * @param message - Message being rendered. 렌더링 중인 메시지.
+   * @returns Structural signature for reuse checks. 재사용 검사용 구조적 시그니처.
    */
   private buildSignature(
     context: ChatRenderContext,
@@ -413,14 +413,9 @@ export class ChatListRenderer {
 
   /**
    * Mounts a fresh `Chat` instance or refreshes an existing one in place.
-   * 새로운 `Chat` 인스턴스를 마운트하거나 기존 인스턴스를 제자리에서 갱신합니다.
+   * 새로운 `Chat` 인스턴스를 마운트하거나 기존 인스턴스를 제자리에서 갱신함.
    *
-   * @param context - Shared render context. 공유 렌더링 컨텍스트입니다.
-   * @param key - Stable render map key. 안정적인 렌더 맵 키입니다.
-   * @param signature - New structural signature. 새로운 구조적 시그니처입니다.
-   * @param index - Rendered message index. 렌더링된 메시지 인덱스입니다.
-   * @param message - Message being rendered. 렌더링 중인 메시지입니다.
-   * @param nextKey - Key of the previously rendered entry. 이전에 렌더링된 항목의 키입니다.
+   * @param request - Entry mount request containing context, key, signature, index, message, and nextKey. 컨텍스트, 키, 시그니처, 인덱스, 메시지, nextKey를 담은 항목 마운트 요청.
    */
   private mountOrRefreshEntry(request: MountEntryRequest): void {
     const { context, key, signature, index, message, nextKey } = request;
@@ -480,12 +475,12 @@ export class ChatListRenderer {
 
   /**
    * Resolves the DOM element for an entry, remounting position when needed.
-   * 필요 시 배치 위치를 조정하여 항목의 DOM 요소를 해결합니다.
+   * 필요 시 배치 위치를 조정해 항목의 DOM 요소를 준비함.
    *
-   * @param entry - Existing entry when remounting an old element. 기존 요소를 재마운트할 때의 기존 항목입니다.
-   * @param nextKey - Key of the previously rendered entry. 이전에 렌더링된 항목의 키입니다.
-   * @param chatBody - Host container element. 호스트 컨테이너 요소입니다.
-   * @returns Element hosting the `Chat` instance. `Chat` 인스턴스를 담을 요소입니다.
+   * @param entry - Existing entry when remounting an old element. 기존 요소를 재마운트할 때의 기존 항목.
+   * @param nextKey - Key of the previously rendered entry. 이전에 렌더링된 항목의 키.
+   * @param chatBody - Host container element. 호스트 컨테이너 요소.
+   * @returns Element hosting the `Chat` instance. `Chat` 인스턴스를 담을 요소.
    */
   private ensureElement(
     entry: RenderEntry | undefined,
@@ -508,9 +503,9 @@ export class ChatListRenderer {
 
   /**
    * Unmounts and removes entries whose keys are no longer rendered.
-   * 이제 렌더링되지 않는 키의 항목을 언마운트하고 제거합니다.
+   * 더 이상 렌더링되지 않는 키의 항목을 언마운트하고 제거함.
    *
-   * @param currentKeys - Keys rendered in the latest pass. 최신 패스에서 렌더링된 키들입니다.
+   * @param currentKeys - Keys rendered in the latest pass. 최신 패스에서 렌더링된 키 목록.
    */
   private removeStaleEntries(currentKeys: ReadonlySet<string>): void {
     for (const [key, entry] of this.entries) {
@@ -523,7 +518,7 @@ export class ChatListRenderer {
 
   /**
    * Releases all mounted components and detaches the host container reference.
-   * 마운트된 모든 컴포넌트를 해제하고 호스트 컨테이너 참조를 분리합니다.
+   * 마운트된 모든 컴포넌트를 해제하고 호스트 컨테이너 참조를 분리함.
    */
   dispose(): void {
     this.clear();

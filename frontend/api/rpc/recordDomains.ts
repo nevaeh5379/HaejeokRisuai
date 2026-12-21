@@ -51,10 +51,10 @@ import type { RpcDomainContext } from "./domainContext.ts";
  * Creates the `character` domain with batched field reads and write-through
  * handle references.
  * 필드 단위 배치 읽기와 write-through 핸들 참조를 갖춘 `character` 도메인을
- * 생성합니다.
+ * 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The character domain. 캐릭터 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The character domain. 캐릭터 도메인.
  */
 export function createCharacterDomain(
   ctx: RpcDomainContext,
@@ -116,10 +116,10 @@ export function createCharacterDomain(
 
 /**
  * Creates the `group` domain with batched field reads and handle references.
- * 필드 단위 배치 읽기와 핸들 참조를 갖춘 `group` 도메인을 생성합니다.
+ * 필드 단위 배치 읽기와 핸들 참조를 갖춘 `group` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The group domain. 그룹 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The group domain. 그룹 도메인.
  */
 export function createGroupDomain(
   ctx: RpcDomainContext,
@@ -163,10 +163,10 @@ export function createGroupDomain(
 /**
  * Creates the `chat` domain with batched field reads, folders, and recent
  * listing.
- * 필드 단위 배치 읽기, 폴더, 최근 목록을 갖춘 `chat` 도메인을 생성합니다.
+ * 필드 단위 배치 읽기, 폴더, 최근 목록을 갖춘 `chat` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The chat domain. 채팅 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The chat domain. 채팅 도메인.
  */
 export function createChatDomain(ctx: RpcDomainContext): ISqlStorage["chat"] {
   const chat: ISqlStorage["chat"] = {
@@ -229,10 +229,10 @@ export function createChatDomain(ctx: RpcDomainContext): ISqlStorage["chat"] {
 
 /**
  * Creates the chat position sub-domain (max position query).
- * 채팅 위치 하위 도메인(최대 위치 조회)을 생성합니다.
+ * 채팅 위치 하위 도메인(최대 위치 조회)을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The chat position domain. 채팅 위치 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The chat position domain. 채팅 위치 도메인.
  */
 function createChatPositionDomain(
   ctx: RpcDomainContext,
@@ -245,10 +245,10 @@ function createChatPositionDomain(
 
 /**
  * Creates the chat folder sub-domain (list, create, update, delete, move).
- * 채팅 폴더 하위 도메인(목록, 생성, 수정, 삭제, 이동)을 생성합니다.
+ * 채팅 폴더 하위 도메인(목록, 생성, 수정, 삭제, 이동)을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The chat folder domain. 채팅 폴더 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The chat folder domain. 채팅 폴더 도메인.
  */
 function createChatFolderDomain(
   ctx: RpcDomainContext,
@@ -282,10 +282,10 @@ function createChatFolderDomain(
 /**
  * Creates the `authorNote` domain with handle references and script-write
  * toggles.
- * 핸들 참조와 스크립트 쓰기 토글을 갖춘 `authorNote` 도메인을 생성합니다.
+ * 핸들 참조와 스크립트 쓰기 토글을 갖춘 `authorNote` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The author note domain. 작가 노트 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The author note domain. 작가 노트 도메인.
  */
 export function createAuthorNoteDomain(
   ctx: RpcDomainContext,
@@ -333,10 +333,10 @@ export function createAuthorNoteDomain(
 /**
  * Creates the `persona` domain with handle references and the active
  * persona pointer.
- * 핸들 참조와 활성 페르소나 포인터를 갖춘 `persona` 도메인을 생성합니다.
+ * 핸들 참조와 활성 페르소나 포인터를 갖춘 `persona` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The persona domain. 페르소나 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The persona domain. 페르소나 도메인.
  */
 export function createPersonaDomain(
   ctx: RpcDomainContext,
@@ -392,10 +392,10 @@ export function createPersonaDomain(
  * Creates the `preset` domain with batched field reads and the active
  * preset pointer.
  * 필드 단위 배치 읽기와 활성 프리셋 포인터를 갖춘 `preset` 도메인을
- * 생성합니다.
+ * 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The preset domain. 프리셋 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The preset domain. 프리셋 도메인.
  */
 export function createPresetDomain(
   ctx: RpcDomainContext,
@@ -454,10 +454,10 @@ export function createPresetDomain(
 
 /**
  * Creates the `module` domain with batched reads and handle references.
- * 배치 읽기와 핸들 참조를 갖춘 `module` 도메인을 생성합니다.
+ * 배치 읽기와 핸들 참조를 갖춘 `module` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The module domain. 모듈 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The module domain. 모듈 도메인.
  */
 export function createModuleDomain(
   ctx: RpcDomainContext,
@@ -502,10 +502,10 @@ export function createModuleDomain(
 
 /**
  * Creates the `setting` domain backed by the batched settings reader.
- * 일괄 설정 리더에 기반한 `setting` 도메인을 생성합니다.
+ * 일괄 설정 리더에 기반한 `setting` 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The setting domain. 설정 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The setting domain. 설정 도메인.
  */
 export function createSettingDomain(
   ctx: RpcDomainContext,

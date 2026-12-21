@@ -11,7 +11,7 @@ import {
 
 /**
  * Reads the current page protocol from the global location object.
- * 전역 위치 객체에서 현재 페이지 프로토콜을 읽습니다.
+ * 전역 위치 객체에서 현재 페이지 프로토콜을 읽음.
  */
 function readPageProtocol(): string | undefined {
   const location = objectProperty(globalThis, "location");

@@ -12,7 +12,7 @@ export const ScriptingEngines = new Map<string, ScriptingEngineState>();
 
 /**
  * Returns the initialized Wasmoon LuaFactory instance.
- * 초기화된 Wasmoon LuaFactory 인스턴스를 반환합니다.
+ * 초기화된 Wasmoon LuaFactory 인스턴스를 반환함.
  */
 export function getLuaFactory(): LuaFactory {
   if (!luaFactory) throw new Error("Lua factory is not initialized");
@@ -21,7 +21,7 @@ export function getLuaFactory(): LuaFactory {
 
 /**
  * Creates a Wasmoon LuaFactory and mounts bundled Lua libraries such as json.lua.
- * Wasmoon LuaFactory를 생성하고 json.lua 같은 번들 Lua 라이브러리를 마운트합니다.
+ * Wasmoon LuaFactory를 생성하고 json.lua 같은 번들 Lua 라이브러리를 마운트함.
  */
 async function makeLuaFactory() {
   const _luaFactory = new LuaFactory();
@@ -48,7 +48,7 @@ async function makeLuaFactory() {
 
 /**
  * Lazily initializes the shared LuaFactory once across concurrent callers.
- * 동시 호출 간에 공유 LuaFactory를 한 번만 지연 초기화합니다.
+ * 동시 호출 간에 공유 LuaFactory를 한 번만 지연 초기화함.
  */
 export async function ensureLuaFactory() {
   if (luaFactory) return;
@@ -72,7 +72,7 @@ export async function ensureLuaFactory() {
 
 /**
  * Clears transient per-run execution fields from a scripting engine state.
- * 스크립팅 엔진 상태에서 단일 실행에 종속된 임시 컨텍스트 필드를 비웁니다.
+ * 스크립팅 엔진 상태에서 단일 실행에 종속된 임시 컨텍스트 필드를 비움.
  */
 export function releaseScriptingExecutionContext(
   engineState: ScriptingEngineState,
@@ -95,7 +95,7 @@ export function releaseScriptingExecutionContext(
 
 /**
  * Releases execution context and closes the underlying Lua runtime.
- * 실행 컨텍스트를 해제하고 내부 Lua 런타임을 종료합니다.
+ * 실행 컨텍스트를 해제하고 내부 Lua 런타임을 종료함.
  */
 export function disposeScriptingEngineState(engineState: ScriptingEngineState) {
   releaseScriptingExecutionContext(engineState);
@@ -111,9 +111,9 @@ export function disposeScriptingEngineState(engineState: ScriptingEngineState) {
 
 /**
  * Evicts idle scripting engine instances beyond the configured memory cap.
- * 설정된 메모리 상한을 초과하는 유휴 스크립팅 엔진 인스턴스를 정리합니다.
+ * 설정된 메모리 상한을 초과하는 유휴 스크립팅 엔진 인스턴스를 정리함.
  *
- * @param maxEntries - Maximum retained engine instances. 유지할 최대 엔진 인스턴스 수입니다.
+ * @param maxEntries - Maximum retained engine instances. 유지할 최대 엔진 인스턴스 수.
  */
 export function trimScriptingEngines(maxEntries = 8) {
   if (ScriptingEngines.size <= maxEntries) return;
@@ -128,7 +128,7 @@ export function trimScriptingEngines(maxEntries = 8) {
 
 /**
  * Computes a fast, lightweight FNV-1a 32-bit fingerprint for a Lua script.
- * Lua 스크립트에 대한 빠르고 경량화된 FNV-1a 32비트 지문을 계산합니다.
+ * Lua 스크립트에 대한 경량 FNV-1a 32비트 지문을 계산함.
  */
 function hashLuaCode(code: string): string {
   let hash = 0x811c9dc5;
@@ -141,10 +141,10 @@ function hashLuaCode(code: string): string {
 
 /**
  * Builds the engine pool key prefix for a script and its sandbox scope.
- * 스크립트와 샌드박스 범위에 대한 엔진 풀 키 접두사를 생성합니다.
+ * 스크립트와 샌드박스 범위에 대한 엔진 풀 키 접두사를 생성함.
  *
- * @param scope - Script scope identifiers. 스크립트 범위 식별자입니다.
- * @returns Sandbox key prefix. 샌드박스 키 접두사입니다.
+ * @param scope - Script scope identifiers. 스크립트 범위 식별자.
+ * @returns Sandbox key prefix. 샌드박스 키 접두사.
  */
 function buildSandboxKey(scope: {
   mode: string;
@@ -167,9 +167,9 @@ function buildSandboxKey(scope: {
 
 /**
  * Acquires or creates a pooled Lua engine state keyed by mode, sandbox/module scope, and script fingerprint.
- * 실행 모드, 샌드박스/모듈 범위, 스크립트 지문을 키로 사용하여 풀링된 Lua 엔진 상태를 가져오거나 생성합니다.
+ * 실행 모드, 샌드박스/모듈 범위, 스크립트 지문을 키로 사용하여 풀링된 Lua 엔진 상태를 가져오거나 생성함.
  *
- * @param maxEntries - Maximum retained engine instances. 유지할 최대 엔진 인스턴스 수입니다.
+ * @param maxEntries - Maximum retained engine instances. 유지할 최대 엔진 인스턴스 수.
  */
 export function acquireScriptingEngineState(
   mode: string,

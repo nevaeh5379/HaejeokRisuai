@@ -127,7 +127,7 @@ async function writeLocalBackupInlays(writer: LocalWriter): Promise<void> {
 
 /**
  * Streams Node-storage assets into the backup writer and reports progress.
- * Node 스토리지 에셋을 백업 라이터로 스트리밍하고 진행률을 보고합니다.
+ * Node 스토리지 에셋을 백업 라이터로 스트리밍하고 진행률을 보고함.
  */
 async function streamNodeExportedAssets(
   nodeStorage: NodeStorage,
@@ -161,7 +161,7 @@ async function streamNodeExportedAssets(
 
 /**
  * Exports assets through the Capacitor native transfer channel.
- * 에셋을 Capacitor 네이티브 전송 채널로 내보냅니다.
+ * 에셋을 Capacitor 네이티브 전송 채널로 내보냄.
  */
 async function exportNativeAssetsToWriter(
   writer: LocalWriter,
@@ -182,7 +182,7 @@ async function exportNativeAssetsToWriter(
 
 /**
  * Exports assets by reading them one by one from the local asset storage.
- * 로컬 에셋 스토리지에서 하나씩 읽어 에셋을 내보냅니다.
+ * 로컬 에셋 스토리지에서 하나씩 읽어 에셋을 내보냄.
  */
 async function exportStoredAssetsToWriter(
   writer: LocalWriter,
@@ -357,7 +357,7 @@ function showMissingBackupAssets(
 
 /**
  * Creates the SQL stream export hooks for a streaming database backup.
- * 스트리밍 데이터베이스 백업을 위한 SQL 스트림 내보내기 훅을 생성합니다.
+ * 스트리밍 데이터베이스 백업을 위한 SQL 스트림 내보내기 훅을 생성함.
  */
 function createStreamExportHandlers(
   inventory: StreamingBackupExportInventory,

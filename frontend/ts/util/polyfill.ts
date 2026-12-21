@@ -8,7 +8,7 @@ import { isIOS } from "../core/platform";
 
 /**
  * Typed optional view over globalThis used to install polyfill globals.
- * 폴리플 전역을 설치하는 데 사용되는 globalThis에 대한 타입이 있는 선택적 뷰입니다.
+ * 폴리플 전역을 설치하는 데 사용되는 globalThis에 대한 타입이 있는 선택적 뷰.
  */
 interface PolyfillGlobals {
   polyfilledDragDrop?: boolean;

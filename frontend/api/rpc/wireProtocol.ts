@@ -129,13 +129,14 @@ export type MutationScope =
   | MutationRecordScope;
 
 /**
- * Encodes wire arguments, replacing `undefined` with the `{ __type:
- * "undefined" }` sentinel so optional arguments survive JSON serialization.
+ * Encodes wire arguments, replacing `undefined` with the
+ * `{ __type: "undefined" }` sentinel so optional arguments survive JSON
+ * serialization.
  * 와이어 인수를 인코딩하며, 선택 인자가 JSON 직렬화 후에도 보존되도록
- * `undefined`를 `{ __type: "undefined" }` 센티넬로 대체합니다.
+ * `undefined`를 `{ __type: "undefined" }` 센티넬로 대체한다.
  *
- * @param args - Raw wire arguments. 원시 와이어 인수입니다.
- * @returns Encoded wire argument array. 인코딩된 와이어 인수 배열입니다.
+ * @param args - Raw wire arguments. 원시 와이어 인수.
+ * @returns Encoded wire argument array. 인코딩된 와이어 인수 배열.
  */
 export function encodeWireArgs(
   args: readonly StorageRpcWireArg[],
@@ -146,10 +147,10 @@ export function encodeWireArgs(
 /**
  * Decodes a wire RPC payload into its JavaScript value (`undefined`, `Map`,
  * or the plain result).
- * 와이어 RPC 페이로드를 JavaScript 값(`undefined`, `Map`, 일반 결과)으로 복원합니다.
+ * 와이어 RPC 페이로드를 JavaScript 값(`undefined`, `Map`, 일반 결과)으로 복원한다.
  *
- * @param body - Wire response payload. 와이어 응답 페이로드입니다.
- * @returns Decoded result value. 복원된 결과 값입니다.
+ * @param body - Wire response payload. 와이어 응답 페이로드.
+ * @returns Decoded result value. 복원된 결과 값.
  */
 export function decodeWirePayload(body: RpcWirePayload): unknown {
   if (body.__type === "undefined") return undefined;
@@ -163,10 +164,10 @@ export function decodeWirePayload(body: RpcWirePayload): unknown {
  * Reads a single-RPC wire payload from a parsed JSON body, tolerating
  * non-object bodies by returning an empty payload.
  * 파싱된 JSON 본문에서 단일 RPC 와이어 페이로드를 읽으며, 객체가 아닌
- * 본문에 대해서는 빈 페이로드를 반환해 허용합니다.
+ * 본문에 대해서는 빈 페이로드를 반환한다.
  *
- * @param value - Parsed JSON body. 파싱된 JSON 본문입니다.
- * @returns Wire payload. 와이어 페이로드입니다.
+ * @param value - Parsed JSON body. 파싱된 JSON 본문.
+ * @returns Wire payload. 와이어 페이로드.
  */
 export function toWirePayload(value: unknown): RpcWirePayload {
   const body = asObject(value);
@@ -183,10 +184,10 @@ export function toWirePayload(value: unknown): RpcWirePayload {
  * Reads one item of an HTTP batch response into a wire item, tolerating
  * non-object items by returning an empty item.
  * HTTP 배치 응답의 항목 하나를 와이어 항목으로 읽으며, 객체가 아닌 항목에
- * 대해서는 빈 항목을 반환해 허용합니다.
+ * 대해서는 빈 항목을 반환한다.
  *
- * @param value - Parsed batch item. 파싱된 배치 항목입니다.
- * @returns Batch wire item. 배치 와이어 항목입니다.
+ * @param value - Parsed batch item. 파싱된 배치 항목.
+ * @returns Batch wire item. 배치 와이어 항목.
  */
 export function readWireItem(value: unknown): BatchRpcWireItem {
   const item = asObject(value);
@@ -205,10 +206,10 @@ export function readWireItem(value: unknown): BatchRpcWireItem {
 /**
  * Reads the `results` array of a batch response body, validating every
  * element as JSON.
- * 배치 응답 본문의 `results` 배열을 읽으며 모든 요소를 JSON으로 검증합니다.
+ * 배치 응답 본문의 `results` 배열을 읽으며 모든 요소를 JSON으로 검증한다.
  *
- * @param value - Parsed JSON body. 파싱된 JSON 본문입니다.
- * @returns Parsed results array, or null when absent or invalid. 없거나 잘못된 경우 null인 파싱된 결과 배열입니다.
+ * @param value - Parsed JSON body. 파싱된 JSON 본문.
+ * @returns Parsed results array, or null when absent or invalid. 파싱된 결과 배열, 없거나 잘못된 경우 null.
  */
 export function readBatchResults(
   value: unknown,
@@ -222,10 +223,10 @@ export function readBatchResults(
 
 /**
  * Reads the `error` field of a response body as a string.
- * 응답 본문의 `error` 필드를 문자열로 읽습니다.
+ * 응답 본문의 `error` 필드를 문자열로 읽는다.
  *
- * @param value - Parsed JSON body. 파싱된 JSON 본문입니다.
- * @returns Error detail, or undefined. 오류 상세 또는 undefined입니다.
+ * @param value - Parsed JSON body. 파싱된 JSON 본문.
+ * @returns Error detail, or undefined. 오류 상세 또는 undefined.
  */
 export function readBodyError(value: unknown): string | undefined {
   const body = asObject(value);
@@ -237,12 +238,12 @@ export function readBodyError(value: unknown): string | undefined {
  * Normalizes `message.list` calls with omitted or empty options to the
  * explicit `{ mode: "full" }` form so they share one coalescing cache key.
  * 인수가 생략되었거나 비어 있는 `message.list` 호출을 명시적인
- * `{ mode: "full" }` 형태로 정규화해 동일한 병합 캐시 키를 공유하게 합니다.
+ * `{ mode: "full" }` 형태로 정규화해 동일한 병합 캐시 키를 공유하게 한다.
  *
- * @param domain - Target storage domain. 대상 저장소 도메인입니다.
- * @param method - Target method name. 대상 메서드 이름입니다.
- * @param args - Raw wire arguments. 원시 와이어 인수입니다.
- * @returns Normalized arguments. 정규화된 인수입니다.
+ * @param domain - Target storage domain. 대상 저장소 도메인.
+ * @param method - Target method name. 대상 메서드 이름.
+ * @param args - Raw wire arguments. 원시 와이어 인수.
+ * @returns Normalized arguments. 정규화된 인수.
  */
 export function normalizeReadArgs(
   domain: string,
@@ -259,10 +260,10 @@ export function normalizeReadArgs(
 /**
  * Checks whether a `message.list` options argument is absent or an empty
  * object.
- * `message.list` 옵션 인수가 없거나 빈 객체인지 확인합니다.
+ * `message.list` 옵션 인수가 없거나 빈 객체인지 확인한다.
  *
- * @param value - Options argument. 옵션 인수입니다.
- * @returns True when the options carry no explicit mode. 옵션에 명시적 모드가 없으면 true입니다.
+ * @param value - Options argument. 옵션 인수.
+ * @returns True when the options carry no explicit mode. 옵션에 명시적 모드가 없으면 true.
  */
 function isEmptyMessageOptions(value: StorageRpcWireArg): boolean {
   if (value === undefined) return true;
@@ -275,14 +276,14 @@ function isEmptyMessageOptions(value: StorageRpcWireArg): boolean {
  * RPC: whole-cache reset for root commits, single-key eviction for setting
  * writes, field-level eviction for record patches, and domain eviction
  * otherwise.
- * 변이 RPC 전송 전에 필요한 캐시 무효화 범주를 분류합니다: 루트 커밋은 전체
+ * 변이 RPC 전송 전에 필요한 캐시 무효화 범주를 분류한다: 루트 커밋은 전체
  * 캐시 초기화, 설정 쓰기는 단일 키 제거, 레코드 패치는 필드 단위 제거,
- * 그 외에는 도메인 단위 제거입니다.
+ * 그 외에는 도메인 단위 제거다.
  *
- * @param domain - Target storage domain. 대상 저장소 도메인입니다.
- * @param method - Target method name. 대상 메서드 이름입니다.
- * @param args - Raw wire arguments. 원시 와이어 인수입니다.
- * @returns Invalidation scope to apply. 적용할 무효화 범위입니다.
+ * @param domain - Target storage domain. 대상 저장소 도메인.
+ * @param method - Target method name. 대상 메서드 이름.
+ * @param args - Raw wire arguments. 원시 와이어 인수.
+ * @returns Invalidation scope to apply. 적용할 무효화 범위.
  */
 export function classifyMutation(
   domain: string,
@@ -308,13 +309,13 @@ export function classifyMutation(
 /**
  * Detects a record patch mutation (`character`/`group`/`chat` `update` with a
  * string id and an object patch) and extracts its id and patch fields.
- * 레코드 패치 변이(`문자열 id와 객체 패치를 가진 character/group/chat update`)를
- * 감지해 id와 패치 필드를 추출합니다.
+ * 레코드 패치 변이(문자열 id와 객체 패치를 가진 `character`/`group`/`chat` `update`)를
+ * 감지해 id와 패치 필드를 추출한다.
  *
- * @param domain - Target storage domain. 대상 저장소 도메인입니다.
- * @param method - Target method name. 대상 메서드 이름입니다.
- * @param args - Raw wire arguments. 원시 와이어 인수입니다.
- * @returns Patch descriptor, or null when the call is not a record patch. 레코드 패치가 아니면 null인 패치 서술자입니다.
+ * @param domain - Target storage domain. 대상 저장소 도메인.
+ * @param method - Target method name. 대상 메서드 이름.
+ * @param args - Raw wire arguments. 원시 와이어 인수.
+ * @returns Patch descriptor, or null when the call is not a record patch. 패치 서술자, 레코드 패치가 아니면 null.
  */
 function readRecordPatch(
   domain: string,

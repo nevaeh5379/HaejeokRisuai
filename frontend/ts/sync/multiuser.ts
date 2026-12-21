@@ -100,11 +100,11 @@ type SafeResponseMessage = Extract<ReciveData, { type: "response-chat-safe" }>;
 
 /**
  * Parses an unknown peer message into a validated {@link ReciveData}.
- * 알 수 없는 피어 메시지를 검증된 {@link ReciveData}로 파싱합니다.
+ * 알 수 없는 피어 메시지를 검증된 {@link ReciveData}로 파싱함.
  *
- * @param data - Raw message payload. 원시 메시지 페이로드입니다.
+ * @param data - Raw message payload. 원시 메시지 페이로드.
  * @returns Parsed message or `null` when invalid. 검증된 메시지이며
- *   유효하지 않으면 `null`입니다.
+ *   유효하지 않으면 `null`.
  */
 function parseReciveData(data: unknown): ReciveData | null {
   const parsed = reciveDataSchema.safeParse(data);
@@ -118,10 +118,10 @@ const connections: DataConnection[] = [];
  * Builds the legacy chat payload (fields plus hydrated messages) for the
  * active chat, used for P2P multiuser sync.
  * P2P 멀티유저 동기화에 사용할 활성 채팅의 레거시 페이로드(필드와 메시지)를
- * SQL 저장소에서 생성합니다.
+ * SQL 저장소에서 생성함.
  *
  * @returns Legacy chat payload, or `null` when no chat is selected.
- *   레거시 채팅 페이로드이며 선택된 채팅이 없으면 `null`입니다.
+ *   레거시 채팅 페이로드이며 선택된 채팅이 없으면 `null`.
  */
 async function buildActiveChatPayload(): Promise<LegacyChat | null> {
   const chaId = activeSelection.chaId;
@@ -147,7 +147,7 @@ let latestSyncChat: LegacyChat | null = null;
  * Sends the character snapshot of the active selection to one peer,
  * optionally excluding already-shared asset paths.
  * 활성 선택의 캐릭터 스냅샷을 한 피어에게 보내며, 선택적으로 이미 공유된
- * 에셋 경로를 제외합니다.
+ * 에셋 경로를 제외함.
  */
 async function requestChar(
   connection: DataConnection,
@@ -183,7 +183,7 @@ async function requestChar(
 
 /**
  * Applies a character snapshot received from the host to the active chat.
- * 호스트로부터 받은 캐릭터 스냅샷을 활성 채팅에 적용합니다.
+ * 호스트로부터 받은 캐릭터 스냅샷을 활성 채팅에 적용함.
  */
 async function applyReceivedChar(recivedChar: character): Promise<void> {
   const incoming =
@@ -202,7 +202,7 @@ async function applyReceivedChar(recivedChar: character): Promise<void> {
 
 /**
  * Applies a chat-sync payload locally and relays it to every other peer.
- * 채팅 동기화 페이로드를 로컬에 적용하고 다른 모든 피어에게 중계합니다.
+ * 채팅 동기화 페이로드를 로컬에 적용하고 다른 모든 피어에게 중계함.
  */
 async function relayChatSync(
   connection: DataConnection,
@@ -234,7 +234,7 @@ async function relayChatSync(
  * Finishes a safe-check queue entry once every peer answered, either
  * recording the result of the local wait or responding to the requester.
  * 모든 피어가 응답하면 안전 확인 큐 항목을 마무리하여, 로컬 대기 결과를
- * 기록하거나 요청자에게 응답합니다.
+ * 기록하거나 요청자에게 응답함.
  */
 function finishSafeQueue(queue: SafeCheckQueue, id: string): void {
   if (queue.remaining !== 0) return;
@@ -256,7 +256,7 @@ function finishSafeQueue(queue: SafeCheckQueue, id: string): void {
  * Handles a `request-chat-safe` broadcast received on the host: polls every
  * other peer and completes once the answers are in.
  * 호스트에서 수신한 `request-chat-safe` 브로드캐스트를 처리: 다른 모든
- * 피어에게 묻고 응답이 모이면 마무리합니다.
+ * 피어에게 묻고 응답이 모이면 마무리함.
  */
 function handleSafeRequestFromRoom(
   connection: DataConnection,
@@ -287,7 +287,7 @@ function handleSafeRequestFromRoom(
  * Handles one `response-chat-safe` answer on the host and completes the
  * matching queue entry when the last answer arrived.
  * 호스트에서 `response-chat-safe` 응답 하나를 처리하고 마지막 응답이
- * 도착하면 일치하는 큐 항목을 마무리합니다.
+ * 도착하면 일치하는 큐 항목을 마무리함.
  */
 function handleSafeResponseFromRoom(message: SafeResponseMessage): void {
   const queue = requestChatSafeQueue.get(message.id);
@@ -299,7 +299,7 @@ function handleSafeResponseFromRoom(message: SafeResponseMessage): void {
 
 /**
  * Dispatches one validated message received on a host-side connection.
- * 호스트 측 연결에서 수신한 검증된 메시지 하나를 디스패치합니다.
+ * 호스트 측 연결에서 수신한 검증된 메시지 하나를 디스패치함.
  */
 async function handleRoomData(
   connection: DataConnection,
@@ -328,7 +328,7 @@ async function handleRoomData(
 
 /**
  * Installs the data/close listeners of a host-side peer connection.
- * 호스트 측 피어 연결의 data/close 리스너를 설치합니다.
+ * 호스트 측 피어 연결의 data/close 리스너를 설치함.
  */
 function installRoomConnectionHandlers(connection: DataConnection): void {
   connections.push(connection);
@@ -379,7 +379,7 @@ export async function createMultiuserRoom() {
 /**
  * Imports the host character snapshot as a local character and activates
  * its first chat.
- * 호스트 캐릭터 스냅샷을 로컬 캐릭터로 가져와 첫 채팅을 활성화합니다.
+ * 호스트 캐릭터 스냅샷을 로컬 캐릭터로 가져와 첫 채팅을 활성화함.
  */
 async function importHostCharacter(cha: character): Promise<void> {
   // Persist the host's snapshot as a local preview character and
@@ -398,7 +398,7 @@ async function importHostCharacter(cha: character): Promise<void> {
 
 /**
  * Applies a `receive-chat` payload received on the join side.
- * 조인 측에서 수신한 `receive-chat` 페이로드를 적용합니다.
+ * 조인 측에서 수신한 `receive-chat` 페이로드를 적용함.
  */
 async function applyReceivedChat(incoming: LegacyChat): Promise<void> {
   latestSyncChat = incoming;
@@ -417,7 +417,7 @@ async function applyReceivedChat(incoming: LegacyChat): Promise<void> {
 
 /**
  * Dispatches one validated message received on the join-side connection.
- * 조인 측 연결에서 수신한 검증된 메시지 하나를 디스패치합니다.
+ * 조인 측 연결에서 수신한 검증된 메시지 하나를 디스패치함.
  */
 async function handleJoinData(data: unknown): Promise<void> {
   const message = parseReciveData(data);
@@ -452,7 +452,7 @@ async function handleJoinData(data: unknown): Promise<void> {
 
 /**
  * Waits for the join connection to open, then reports connectivity.
- * 조인 연결이 열리기를 기다린 후 연결 상태를 보고합니다.
+ * 조인 연결이 열리기를 기다린 후 연결 상태를 보고함.
  */
 async function waitForJoinConnection(
   connection: DataConnection,
@@ -496,7 +496,7 @@ async function waitForJoinConnection(
  * Runs the join flow: asks for a room id, connects to the host peer and
  * wires the connection listeners.
  * 조인 흐름을 실행: 방 ID를 묻고 호스트 피어에 연결한 후 연결 리스너를
- * 구성합니다.
+ * 구성함.
  */
 async function runJoinFlow(joinPeer: Peer): Promise<void> {
   const roomId = await alertInput("Enter room id");

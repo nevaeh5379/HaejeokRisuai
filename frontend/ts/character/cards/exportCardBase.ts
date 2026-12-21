@@ -30,7 +30,7 @@ export type RisuLorebookEntry = LorebookEntry & {
 };
 
 /** Shared LorebookEntry fields built from one legacy lorebook entry.
- * 하나의 레거시 loreBook 엔트리에서 생성되는 LorebookEntry 공통 필드입니다. */
+ * 하나의 레거시 loreBook 엔트리에서 생성되는 LorebookEntry 공통 필드. */
 type BaseLoreFields = {
   keys: string[];
   secondary_keys: string[] | undefined;
@@ -47,7 +47,7 @@ type BaseLoreFields = {
 
 /**
  * Builds the shared LorebookEntry fields from one legacy lorebook entry.
- * 하나의 레거시 loreBook 엔트리에서 LorebookEntry 공통 필드를 생성합니다.
+ * 하나의 레거시 loreBook 엔트리에서 LorebookEntry 공통 필드를 생성함.
  */
 function buildLorebookBase(
   lore: character["globalLore"][number],
@@ -80,7 +80,7 @@ function buildLorebookBase(
 
 /**
  * Builds the Risu v2 extension payload of a card.
- * 카드의 Risu v2 확장 페이로드를 생성합니다.
+ * 카드의 Risu v2 확장 페이로드를 생성함.
  */
 function buildRisuaiV2Extensions(char: character): RisuaiV2Extensions {
   return {
@@ -106,7 +106,7 @@ function buildRisuaiV2Extensions(char: character): RisuaiV2Extensions {
 
 /**
  * Applies the fullWordMatching mirror onto the character's lore extensions.
- * 전역 단어 일치 미러를 캐릭터의 로어 확장에 적용합니다.
+ * 전역 단어 일치 미러를 캐릭터의 로어 확장에 적용함.
  */
 function syncLoreExtFullWordMatching(char: character): void {
   char.loreExt ??= {};
@@ -117,7 +117,7 @@ function syncLoreExtFullWordMatching(char: character): void {
 
 /**
  * Builds the shared character_book payload of a card.
- * 카드의 공통 character_book 페이로드를 생성합니다.
+ * 카드의 공통 character_book 페이로드를 생성함.
  */
 function buildCharacterBook<T>(char: character, entries: T[]) {
   return {
@@ -131,7 +131,7 @@ function buildCharacterBook<T>(char: character, entries: T[]) {
 
 /**
  * Builds the creator/version metadata fields of a card.
- * 카드의 제작자/버전 메타데이터 필드를 생성합니다.
+ * 카드의 제작자/버전 메타데이터 필드를 생성함.
  */
 function buildCardMeta(char: character) {
   return {
@@ -185,7 +185,7 @@ export function createBaseV2(char: character) {
   return card;
 }
 
-/** Typed Risu v3 extension payload of a card. 카드의 타입 지정 Risu v3 확장 페이로드입니다. */
+/** Typed Risu v3 extension payload of a card. 카드의 Risu v3 확장 페이로드. */
 export type RisuaiV3Extensions = {
   bias?: [string, number][];
   viewScreen?: character["viewScreen"];
@@ -215,7 +215,7 @@ export type RisuaiV3Extensions = {
 
 /**
  * Builds the Risu v3 extension payload of a card.
- * 카드의 Risu v3 확장 페이로드를 생성합니다.
+ * 카드의 Risu v3 확장 페이로드를 생성함.
  */
 function buildRisuaiV3Extensions(char: character): RisuaiV3Extensions {
   return {
@@ -247,7 +247,7 @@ function buildRisuaiV3Extensions(char: character): RisuaiV3Extensions {
 }
 
 /** Result of building a v3 card: the card plus its typed Risu extensions.
- * v3 카드 빌드 결과: 카드와 타입 지정 Risu 확장 페이로드입니다. */
+ * v3 카드 빌드 결과: 카드와 Risu v3 확장 페이로드. */
 export type BaseV3Build = {
   card: CharacterCardV3;
   risuai: RisuaiV3Extensions;
@@ -255,7 +255,7 @@ export type BaseV3Build = {
 
 /**
  * Collects the v3 card asset list from the character's stored assets.
- * 캐릭터의 저장된 에셋으로 v3 카드 에셋 목록을 수집합니다.
+ * 캐릭터의 저장된 에셋으로 v3 카드 에셋 목록을 수집함.
  */
 function collectV3Assets(
   char: character,
@@ -295,7 +295,7 @@ function collectV3Assets(
 
 /**
  * Collects the v3 lorebook entries from the character's global lore.
- * 캐릭터의 전역 로어에서 v3 loreBook 엔트리를 수집합니다.
+ * 캐릭터의 전역 로어에서 v3 loreBook 엔트리를 수집함.
  */
 function collectV3Lorebook(char: character): RisuLorebookEntry[] {
   const charBook: RisuLorebookEntry[] = [];
@@ -312,7 +312,7 @@ function collectV3Lorebook(char: character): RisuLorebookEntry[] {
 
 /**
  * Builds the v3-only optional metadata fields.
- * v3 전용 선택적 메타데이터 필드를 생성합니다.
+ * v3 전용 선택적 메타데이터 필드를 생성함.
  */
 function buildV3Meta(char: character) {
   return {
@@ -325,7 +325,7 @@ function buildV3Meta(char: character) {
 
 /**
  * Builds the v3 card and its typed Risu extensions.
- * v3 카드와 타입 지정 Risu 확장 페이로드를 빌드합니다.
+ * v3 카드와 Risu v3 확장 페이로드를 빌드함.
  */
 export function buildBaseV3(char: character): BaseV3Build {
   const assets = collectV3Assets(char);

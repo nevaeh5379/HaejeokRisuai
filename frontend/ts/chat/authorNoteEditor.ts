@@ -59,7 +59,7 @@ export class AuthorNoteEditor {
   }
   /**
    * Cancels any pending debounce timer so a flush runs immediately.
-   * 대기 중인 디바운스 타이머를 취소하여 flush가 즉시 실행되도록 합니다.
+   * 대기 중인 디바운스 타이머를 취소해 flush가 즉시 실행되도록 함.
    */
   private cancelTimer(): void {
     if (this.timer) {
@@ -71,7 +71,7 @@ export class AuthorNoteEditor {
    * Starts (or reuses) the pending note save for the given draft and tracks
    * its outcome on `this.error`.
    * 주어진 초안에 대한 저장 대기를 시작(또는 재사용)하고 결과를 `this.error`에
-   * 추적합니다.
+   * 추적함.
    */
   private startPendingSave(draft: string): Promise<void> {
     return this.note

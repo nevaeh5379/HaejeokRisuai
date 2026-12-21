@@ -202,13 +202,13 @@ const rawModelSchema = z.object({
  * Parses a raw price value into a number, mirroring the historical rule:
  * `null`/`undefined`/empty strings and non-numeric values become
  * `undefined`, everything else becomes its numeric value.
- * 원시 가격 값을 숫자로 구문 분석합니다(과거 규칙과 동일): `null`/
+ * 원시 가격 값을 숫자로 구문 분석함(과거 규칙과 동일): `null`/
  * `undefined`/빈 문자열과 숫자가 아닌 값은 `undefined`가 되고,
- * 나머지는 숫자 값이 됩니다.
+ * 나머지는 숫자 값이 됨.
  *
- * @param raw - Raw price value from the API. API의 원시 가격 값입니다.
+ * @param raw - Raw price value from the API. API의 원시 가격 값.
  * @returns Parsed price, or `undefined` when unavailable.
- * 구문 분석된 가격이며, 사용할 수 없으면 `undefined`입니다.
+ * 구문 분석된 가격이며, 사용할 수 없으면 `undefined`.
  */
 function parsePrice(raw: unknown): number | undefined {
   const n = Number(raw);
@@ -219,10 +219,10 @@ function parsePrice(raw: unknown): number | undefined {
  * Converts one raw model entry into `NanoGPTModelInfo`, applying the same
  * fallbacks as the historical mapping (`name || id`, zeroed counters, etc.).
  * 원시 모델 항목 하나를 `NanoGPTModelInfo`로 변환하며, 과거 매핑과 동일한
- * 대체값(`name || id`, 0 카운터 등)을 적용합니다.
+ * 대체값(`name || id`, 0 카운터 등)을 적용함.
  *
- * @param raw - Raw model entry. 원시 모델 항목입니다.
- * @returns Normalized model info. 정규화된 모델 정보입니다.
+ * @param raw - Raw model entry. 원시 모델 항목.
+ * @returns Normalized model info. 정규화된 모델 정보.
  */
 function toNanoGPTModelInfo(raw: z.infer<typeof rawModelSchema>): NanoGPTModelInfo {
   return {
@@ -242,12 +242,12 @@ function toNanoGPTModelInfo(raw: z.infer<typeof rawModelSchema>): NanoGPTModelIn
  * Validates a parsed JSON payload against a schema and returns the typed
  * result, or `null` when the payload does not match.
  * 구문 분석된 JSON 페이로드를 스키마로 검증해 타입된 결과를 반환하며,
- * 일치하지 않으면 `null`을 반환합니다.
+ * 일치하지 않으면 `null`을 반환함.
  *
- * @param schema - Zod schema to validate against. 검증에 사용할 Zod 스키마입니다.
- * @param json - Parsed JSON payload. 구문 분석된 JSON 페이로드입니다.
+ * @param schema - Zod schema to validate against. 검증에 사용할 Zod 스키마.
+ * @param json - Parsed JSON payload. 구문 분석된 JSON 페이로드.
  * @returns Typed payload, or `null` when invalid.
- * 타입된 페이로드이며, 잘못되면 `null`입니다.
+ * 타입된 페이로드이며, 잘못되면 `null`.
  */
 function parseWithSchema<T extends z.ZodType>(
   schema: T,
@@ -311,10 +311,10 @@ export async function getNanoGPTModelProviders(
  * Maps the `data` array of a raw NanoGPT models response into
  * `NanoGPTModelInfo` entries, returning an empty list for invalid payloads.
  * 원시 NanoGPT 모델 응답의 `data` 배열을 `NanoGPTModelInfo` 항목으로
- * 매핑하며, 잘못된 페이로드면 빈 목록을 반환합니다.
+ * 매핑하며, 잘못된 페이로드면 빈 목록을 반환함.
  *
- * @param json - Parsed JSON payload. 구문 분석된 JSON 페이로드입니다.
- * @returns Normalized model list. 정규화된 모델 목록입니다.
+ * @param json - Parsed JSON payload. 구문 분석된 JSON 페이로드.
+ * @returns Normalized model list. 정규화된 모델 목록.
  */
 function mapRawModels(json: unknown): NanoGPTModelInfo[] {
   const parsed = z

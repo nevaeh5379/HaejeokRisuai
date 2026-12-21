@@ -8,16 +8,16 @@ import type {
 } from "./chatGraphTypes";
 import { buildChatMessageGraph } from "./chatGraphBuild";
 
-/** Legacy chat object accepted by {@link getChatBranches}. {@link getChatBranches}가 받는 레거시 채팅 객체입니다. */
+/** Legacy chat object accepted by {@link getChatBranches}. {@link getChatBranches}가 받는 레거시 채팅 객체. */
 type Chat = { message?: Message[] };
 
 /**
  * Builds a chat branch graph from a persisted SQL branch graph snapshot.
- * 저장된 SQL 분기 그래프 스냅샷으로부터 채팅 분기 그래프를 빌드합니다.
+ * 저장된 SQL 분기 그래프 스냅샷으로 채팅 분기 그래프를 빌드한다.
  *
- * @param snapshot - Persisted branch graph data. 저장된 분기 그래프 데이터입니다.
- * @param options - Graph build options. 그래프 빌드 옵션입니다.
- * @returns The rendered chat branch graph. 렌더링된 채팅 분기 그래프입니다.
+ * @param snapshot - Persisted branch graph data. 저장된 분기 그래프 데이터.
+ * @param options - Graph build options. 그래프 빌드 옵션.
+ * @returns Rendered chat branch graph. 렌더링된 채팅 분기 그래프.
  */
 export function getChatBranchesFromPersistentGraph(
   snapshot: SqlChatBranchGraphData,
@@ -57,11 +57,11 @@ export function getChatBranchesFromPersistentGraph(
 
 /**
  * Builds a chat branch graph from a supplied chat or the active chat in SQL storage.
- * 전달된 채팅 또는 SQL 저장소의 활성 채팅으로 채팅 분기 그래프를 생성합니다.
+ * 전달된 채팅 또는 SQL 저장소의 활성 채팅으로 채팅 분기 그래프를 생성한다.
  *
- * @param targetChat - Explicit chat to render; `undefined` loads the active chat. 렌더링할 명시적 채팅이며 `undefined`이면 활성 채팅을 불러옵니다.
- * @param options - Graph build options. 그래프 빌드 옵션입니다.
- * @returns The rendered chat branch graph. 렌더링된 채팅 분기 그래프입니다.
+ * @param targetChat - Explicit chat to render; `undefined` loads the active chat. 렌더링할 명시적 채팅 (`undefined`이면 활성 채팅 로드).
+ * @param options - Graph build options. 그래프 빌드 옵션.
+ * @returns Rendered chat branch graph. 렌더링된 채팅 분기 그래프.
  */
 export async function getChatBranches(
   targetChat?: Chat | null,

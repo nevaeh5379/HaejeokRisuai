@@ -17,7 +17,7 @@ const THUMBNAIL_WARMUP_COUNT = 16;
  * Collects every image path referenced by the character list and the
  * character order folders, keeping only known image extensions.
  * 캐릭터 목록과 캐릭터 순서 폴더가 참조하는 모든 이미지 경로를 수집하며,
- * 알려진 이미지 확장자만 유지합니다.
+ * 알려진 이미지 확장자만 유지함.
  */
 function collectThumbnailKeys(
   characters: SqlCharacterListItem[],
@@ -64,7 +64,7 @@ interface ThumbnailBatchStats {
  * Prepares native thumbnails for every image in fixed-size batches,
  * aggregating the per-batch result counters.
  * 모든 이미지의 네이티브 썸네일을 고정 크기의 배치로 준비하며 배치별
- * 결과 카운터를 집계합니다.
+ * 결과 카운터를 집계함.
  */
 async function prepareThumbnailBatches(
   images: string[],
@@ -97,7 +97,7 @@ async function prepareThumbnailBatches(
  * Decodes the first thumbnails ahead of time so opening the sidebar never
  * waits for decode work.
  * 사이드바를 열 때 디코드 대기 없이 열릴 수 있도록 앞부분의 썸네일을
- * 미리 디코드합니다.
+ * 미리 디코드함.
  */
 async function warmupCharacterIcons(images: string[]): Promise<void> {
   LoadingStatusState.text = "Warming Character Icons...";

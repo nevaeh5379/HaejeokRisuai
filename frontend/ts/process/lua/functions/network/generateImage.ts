@@ -17,10 +17,10 @@ type ParsedImageOptions =
 
 /**
  * Parses and validates image generation options at the Lua bridge boundary.
- * Lua 브리지 경계에서 이미지 생성 옵션을 해석하고 검증합니다.
+ * Lua 브리지 경계에서 이미지 생성 옵션을 해석하고 검증함.
  *
- * @param options - Raw options object from Lua. Lua의 원본 옵션 객체입니다.
- * @returns Validated options or an error message. 검증된 옵션 또는 오류 메시지입니다.
+ * @param options - Raw options object from Lua. Lua의 원본 옵션 객체.
+ * @returns Validated options or an error message. 검증된 옵션 또는 오류 메시지.
  */
 function parseImageOptions(options: unknown): ParsedImageOptions {
   const parsed = imageOptionsSchema.safeParse(options ?? {});
@@ -39,11 +39,11 @@ function parseImageOptions(options: unknown): ParsedImageOptions {
 
 /**
  * Checks low-level access for an image generation invocation.
- * 이미지 생성 호출에 대한 로우 레벨 접근 권한을 확인합니다.
+ * 이미지 생성 호출에 대한 로우 레벨 접근 권한을 확인함.
  *
- * @param ctx - Scripting API context. 스크립팅 API 컨텍스트입니다.
- * @param id - Invocation access key. 실행 접근 키입니다.
- * @returns True when access is granted. 접근이 허용되면 true입니다.
+ * @param ctx - Scripting API context. 스크립팅 API 컨텍스트.
+ * @param id - Invocation access key. 실행 접근 키.
+ * @returns True when access is granted. 접근 허용 시 true.
  */
 function hasImagePermission(ctx: ScriptingApiContext, id: string): boolean {
   if (ctx.lowLevelIds.has(id)) return true;
@@ -62,17 +62,17 @@ function hasImagePermission(ctx: ScriptingApiContext, id: string): boolean {
  * character that is not a group. The API is only available for ids present in
  * the context's low level id set.
  *
- * `generateImage` 스크립팅 API 정의입니다.
+ * `generateImage` 스크립팅 API 정의.
  * 현재 스크립팅 캐릭터를 사용해 AI 이미지를 생성하고 인레이 참조 문자열
- * (`{{inlay::id}}`)을 반환합니다. 방향 옵션을 지정한 경우 "landscape" 또는
- * "portrait"여야 하며, 이미지 생성에는 그룹이 아닌 캐릭터가 필요합니다.
- * 이 API는 컨텍스트의 로우 레벨 ID 집합에 포함된 ID에 대해서만 사용할 수 있습니다.
+ * (`{{inlay::id}}`)을 반환함. 방향 옵션을 지정한 경우 "landscape" 또는
+ * "portrait"여야 하며, 이미지 생성에는 그룹이 아닌 캐릭터가 필요함.
+ * 컨텍스트의 로우 레벨 ID 집합에 포함된 ID에 대해서만 사용 가능함.
  */
 export const generateImageApi: ScriptingApiDefinition = {
   name: "generateImage",
   /**
    * Creates the `generateImage` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `generateImage` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `generateImage` 핸들러를 생성함.
    */
   create: (ctx) => {
     return async (

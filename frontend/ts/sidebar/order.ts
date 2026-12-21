@@ -19,10 +19,10 @@ export class Order {
 
   /**
    * Finds the folder entry whose id matches, scanning in list order.
-   * 목록 순서대로 스캔하여 id가 일치하는 폴더 항목을 찾습니다.
+   * 목록 순서대로 스캔하여 id가 일치하는 폴더 항목을 찾음.
    *
-   * @param id - Folder identifier to look up. 조회할 폴더 식별자입니다.
-   * @returns The matching folder, or `undefined` when absent. 일치하는 폴더가 없으면 `undefined`입니다.
+   * @param id - Folder identifier to look up. 조회할 폴더 식별자.
+   * @returns The matching folder, or `undefined` when absent. 일치하는 폴더가 없으면 `undefined`.
    */
   findFolder(id: string): folder | undefined {
     for (const item of this.items) {

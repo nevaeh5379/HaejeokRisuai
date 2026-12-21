@@ -37,7 +37,7 @@ interface NodeImportUploadContext {
 
 /**
  * Starts the Node import upload through the most suitable transport.
- * 가장 적합한 전송 방식으로 Node 가져오기 업로드를 시작합니다.
+ * 가장 적합한 전송 방식으로 Node 가져오기 업로드를 시작함.
  */
 function startNodeImportUpload(
   context: NodeImportUploadContext,
@@ -94,7 +94,7 @@ async function pollNodeImportOnce(
 
 /**
  * Starts best-effort import progress polling until the upload settles.
- * 업로드가 확정될 때까지 최선의 노력형 가져오기 진행률 폴링을 시작합니다.
+ * 업로드가 확정될 때까지 최선의 노력형 가져오기 진행률 폴링을 시작함.
  */
 function startNodeImportPolling(
   nodeStorage: NodeStorage,
@@ -128,7 +128,7 @@ function startNodeImportPolling(
 
 /**
  * Validates the Node storage instance required by a Node restore.
- * Node 복원에 필요한 NodeStorage 인스턴스를 검증합니다.
+ * Node 복원에 필요한 NodeStorage 인스턴스를 검증함.
  */
 function requireNodeRestoreStorage(): NodeStorage {
   const storage = forageStorage.realStorage;
@@ -140,7 +140,7 @@ function requireNodeRestoreStorage(): NodeStorage {
 
 /**
  * Creates the remote progress applier for one Node import session.
- * 하나의 Node 가져오기 세션에 대한 원격 진행률 적용기를 생성합니다.
+ * 하나의 Node 가져오기 세션에 대한 원격 진행률 적용기를 생성함.
  */
 function createNodeImportProgressApplier(
   directFile: Blob | undefined,
@@ -164,7 +164,7 @@ function createNodeImportProgressApplier(
 
 /**
  * Shows the success alert and reloads to a clean URL after a Node restore.
- * Node 복원 후 성공 알림을 표시하고 정리된 URL로 리로드합니다.
+ * Node 복원 후 성공 알림을 표시하고 정리된 URL로 리로드함.
  */
 function showNodeRestoreSuccess(): void {
   // Do not close the shared Node server's SQL pool from a browser client;

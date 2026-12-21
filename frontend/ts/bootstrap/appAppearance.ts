@@ -8,7 +8,7 @@ import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 /**
  * Updates the height mode of the document based on the value stored in the
  * database, or an explicit value when supplied.
- * 데이터베이스에 저장된 값 또는 명시적으로 전달된 값을 기준으로 문서의 높이 모드를 갱신합니다.
+ * 데이터베이스에 저장된 값 또는 명시적으로 전달된 값을 기준으로 문서의 높이 모드를 갱신함.
  */
 export async function updateHeightMode(heightMode?: string): Promise<void> {
   const resolvedHeightMode =
@@ -40,7 +40,7 @@ export async function updateHeightMode(heightMode?: string): Promise<void> {
  * Applies all persisted appearance-related settings (colorscheme, text
  * theme, animation speed, height mode, GUI size, mobile GUI layout).
  * 저장된 모든 외관 관련 설정(색상 체계, 텍스트 테마, 애니메이션 속도, 높이 모드,
- * GUI 크기, 모바일 GUI 레이아웃)을 적용합니다.
+ * GUI 크기, 모바일 GUI 레이아웃)을 적용함.
  */
 export async function applyStartupAppearance(): Promise<void> {
   const sql = await getSqlStorage();

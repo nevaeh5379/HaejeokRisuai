@@ -56,7 +56,7 @@ export interface PortableDatabaseStreamExportHooks {
 
 /**
  * Builds a shallow clone carrying only the legacy branch fields we remove.
- * 제거할 레거시 브랜치 필드만 담은 얕은 복제본을 만듭니다.
+ * 제거할 레거시 브랜치 필드만 담은 얕은 복제본을 만듦.
  */
 function shallowCloneRecord(value: unknown): {
   branch?: unknown;
@@ -78,7 +78,7 @@ function increment(
 
 /**
  * Clamps a requested database page size to supported limits.
- * 요청된 데이터베이스 페이지 크기를 지원 범위로 제한합니다.
+ * 요청된 데이터베이스 페이지 크기를 지원 범위로 제한함.
  */
 function normalizePageSize(value?: number): number {
   const limits = LOCAL_BACKUP_PERFORMANCE_LIMITS.databasePageRecords;
@@ -88,7 +88,7 @@ function normalizePageSize(value?: number): number {
 
 /**
  * Clamps the requested fragment record limit to the stream format bounds.
- * 요청된 프래그먼트 레코드 한도를 스트림 형식 범위로 제한합니다.
+ * 요청된 프래그먼트 레코드 한도를 스트림 형식 범위로 제한함.
  */
 function normalizeFragmentRecordLimit(value?: number): number {
   const limits = LOCAL_BACKUP_PERFORMANCE_LIMITS.fragmentRecords;
@@ -98,7 +98,7 @@ function normalizeFragmentRecordLimit(value?: number): number {
 
 /**
  * Initializes storage when needed and returns its authoritative sync summary.
- * 필요하면 저장소를 초기화하고 권위 있는 동기화 요약을 반환합니다.
+ * 필요하면 저장소를 초기화하고 권위 있는 동기화 요약을 반환함.
  */
 async function requireBackupSummary(
   storage: ISqlStorage,
@@ -127,7 +127,7 @@ interface StreamExportState {
 
 /**
  * Writes and clears the buffered fragment when it has records.
- * 버퍼에 레코드가 있으면 프래그먼트를 기록하고 비웁니다.
+ * 버퍼에 레코드가 있으면 프래그먼트를 기록하고 비움.
  */
 async function flushStreamFragments(state: StreamExportState): Promise<void> {
   if (state.fragmentRecords.length === 0) return;
@@ -142,7 +142,7 @@ async function flushStreamFragments(state: StreamExportState): Promise<void> {
 
 /**
  * Normalizes one streamed record and appends it to the export state.
- * 스트림 레코드 하나를 정규화해 내보내기 상태에 추가합니다.
+ * 스트림 레코드 하나를 정규화해 내보내기 상태에 추가함.
  */
 async function appendStreamRecord(
   state: StreamExportState,

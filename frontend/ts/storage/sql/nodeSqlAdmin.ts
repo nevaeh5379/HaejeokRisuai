@@ -23,7 +23,7 @@ import { RpcSqlStorage } from "../../../api/rpcSqlStorage";
 import { StorageRpcWebSocketClient } from "../../../api/storageRpcWebSocket";
 import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
-/** Auth provider the connection endpoints expect. 연결 엔드포인트가 기대하는 인증 제공자입니다. */
+/** Auth provider the connection endpoints expect. 연결 엔드포인트가 기대하는 인증 제공자. */
 type RemoteDatabaseAuthProvider = ConstructorParameters<
   typeof RemoteDatabaseAdminClient
 >[1];
@@ -32,7 +32,7 @@ type RemoteDatabaseAuthProvider = ConstructorParameters<
  * Converts typed vendor connection parameters into an index-signature JSON
  * object accepted by the remote backup client.
  * 원격 백업 클라이언트가 받는 인덱스 서명 JSON 객체로 타입된 벤더 연결
- * 매개변수를 변환합니다.
+ * 매개변수를 변환함.
  */
 function vendorParamsToJson(
   params: SqlVendorConnectionParams,
@@ -62,12 +62,12 @@ function vendorParamsToJson(
  * `ISqlStorage` has no notion of an external connection to configure, so the
  * server keeps that surface on separate endpoints. Composing it here keeps the
  * storage contract clean while the settings UI still gets one object.
- * 저장소 RPC 클라이언트 위에 얹은 노드 전용 연결 관리입니다. `ISqlStorage`에는 구성할
- * 외부 연결이라는 개념이 없으므로 서버는 그 표면을 별도 엔드포인트로 유지합니다.
+ * 저장소 RPC 클라이언트 위에 얹은 노드 전용 연결 관리. `ISqlStorage`에는 구성할
+ * 외부 연결이라는 개념이 없으므로 서버는 그 표면을 별도 엔드포인트로 유지함.
  * 이곳에서 합성하면 저장소 계약은 깨끗하게 유지되고 설정 UI는 여전히 하나의 객체를
- * 사용합니다.
+ * 사용함.
  */
-/** Backup replica management endpoints served by the node server. 노드 서버가 제공하는 백업 레플리카 관리 엔드포인트입니다. */
+/** Backup replica management endpoints served by the node server. 노드 서버가 제공하는 백업 레플리카 관리 엔드포인트. */
 export interface NodeSqlStorageBackupAdmin {
   getBackupStatus(): Promise<NodeBackupConfig>;
   testBackupConnection(
@@ -111,8 +111,8 @@ export interface NodeSqlStorageAdmin extends NodeSqlStorageBackupAdmin {
 export type NodeSqlStorage = ISqlStorage & NodeSqlStorageAdmin;
 
 /**
- * Reads a proxy property across the prototype chain without assertions.
- * 타입 단언 없이 프로토타입 체인을 따라 프록시 속성을 읽습니다.
+ * Reads a proxy property across the prototype chain.
+ * 프로토타입 체인을 따라 프록시 속성을 읽음.
  */
 function readProxyProperty(target: object, property: PropertyKey): unknown {
   if (typeof property === "string") return objectProperty(target, property);
@@ -131,7 +131,7 @@ function readProxyProperty(target: object, property: PropertyKey): unknown {
 
 /**
  * Creates the Node-only admin and backup method table bound to the remote clients.
- * 원격 클라이언트에 바인딩된 노드 전용 관리자 및 백업 메서드 테이블을 생성합니다.
+ * 원격 클라이언트에 바인딩된 노드 전용 관리자 및 백업 메서드 테이블을 생성함.
  */
 function createAdminMethods(
   admin: RemoteDatabaseAdminClient,
@@ -162,7 +162,7 @@ function createAdminMethods(
  * @param transport - Fetch transport pointed at the node server.
  * @param apiClient - Node API client used by the connection endpoints.
  * @returns The RPC storage with the node-only connection methods attached.
- *   노드 전용 연결 메서드가 붙은 RPC 저장소입니다.
+ *   노드 전용 연결 메서드가 붙은 RPC 저장소.
  */
 export function createNodeSqlStorage(
   transport: FetchTransport,
@@ -194,7 +194,7 @@ export function createNodeSqlStorage(
   // `this` binding of its mutable state, so the connection methods are layered
   // on with a forwarding proxy instead.
   // 스프레드는 RPC 클라이언트의 프로토타입 메서드를 잃고 가변 상태의 `this` 바인딩도
-  // 깨뜨리므로, 연결 메서드는 전달 프록시로 얹습니다.
+  // 깨뜨리므로, 연결 메서드는 전달 프록시로 얹음.
   const storage = new Proxy(rpc, {
     get(target, property) {
       if (

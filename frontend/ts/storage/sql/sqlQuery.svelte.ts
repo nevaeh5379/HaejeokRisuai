@@ -4,26 +4,26 @@ import {
 } from "./storageEvents.svelte";
 
 /**
- * @typeParam T - Unwrapped value type returned by `query` (without `Promise<>`), which becomes the type of `data` (`T | undefined`). For example, if `query` returns `Promise<SqlChatListItem[]>`, `T` is `SqlChatListItem[]`. `query`가 반환하는 실제 값의 타입(`Promise<>` 제외)이며, `data`의 타입(`T | undefined`)이 됩니다. 예를 들어 `query`가 `Promise<SqlChatListItem[]>`를 반환하면 `T`는 `SqlChatListItem[]`입니다.
+ * @typeParam T - Unwrapped value type returned by `query` (without `Promise<>`), which becomes the type of `data` (`T | undefined`). For example, if `query` returns `Promise<SqlChatListItem[]>`, `T` is `SqlChatListItem[]`. `query`가 반환하는 실제 값의 타입(`Promise<>` 제외)이며, `data`의 타입(`T | undefined`)이 됨. 예를 들어 `query`가 `Promise<SqlChatListItem[]>`를 반환하면 `T`는 `SqlChatListItem[]`.
  */
 export type SqlQueryOptions<T> = {
-  /** Async function that fetches the data. 데이터를 조회하는 비동기 함수입니다. */
+  /** Async function that fetches the data. 데이터를 조회하는 비동기 함수. */
   query: () => Promise<T>;
-  /** Storage domains that trigger a re-run when mutated. 변경 시 쿼리를 다시 실행할 저장소 도메인 목록입니다. */
+  /** Storage domains that trigger a re-run when mutated. 변경 시 쿼리를 다시 실행할 저장소 도메인 목록. */
   domains?: readonly StorageDomain[];
 };
 
 /**
- * @typeParam T - Unwrapped value type stored in `data` (`T | undefined` before first load). `data`에 담기는 조회 결과 값의 타입입니다(최초 로드 전에는 `T | undefined`).
+ * @typeParam T - Unwrapped value type stored in `data` (`T | undefined` before first load). `data`에 담기는 조회 결과 값의 타입(최초 로드 전에는 `T | undefined`).
  */
 export type SqlQuery<T> = {
-  /** Latest resolved result (`undefined` before the first load). 마지막으로 성공한 결과(최초 로드 전에는 `undefined`)입니다. */
+  /** Latest resolved result (`undefined` before the first load). 마지막으로 성공한 결과(최초 로드 전에는 `undefined`). */
   readonly data: T | undefined;
-  /** `true` while a fetch is in flight. 조회가 진행 중이면 `true`입니다. */
+  /** `true` while a fetch is in flight. 조회가 진행 중이면 `true`. */
   readonly loading: boolean;
-  /** Last error (`null` after a successful load). 마지막 오류(성공 시 `null`)입니다. */
+  /** Last error (`null` after a successful load). 마지막 오류(성공 시 `null`). */
   readonly error: Error | null;
-  /** Manually re-runs the query. 쿼리를 수동으로 다시 실행합니다. */
+  /** Manually re-runs the query. 쿼리를 수동으로 다시 실행함. */
   readonly refresh: () => void;
 };
 
@@ -44,19 +44,19 @@ export type SqlQuery<T> = {
  * before the first `await` inside `query`, or Svelte will not track them.
  *
  * 전역 캐시 없이 Svelte 컴포넌트의 화면을 DB 변경과 자동 동기화하기 위한
- * 비동기 SQL 조회 바인딩입니다.
+ * 비동기 SQL 조회 바인딩.
  *
- * **언제 사용하나요:** DB 데이터(캐릭터 설정, 채팅 목록, 로어북 등)를 화면에
+ * **사용 시점:** DB 데이터(캐릭터 설정, 채팅 목록, 로어북 등)를 화면에
  * 표시하면서, 다른 컴포넌트·플러그인·실시간 동기화로 DB가 바뀌었을 때 자동으로
- * 다시 그려야 하는 Svelte 컴포넌트 초기화 시점에 사용합니다. `storageVersion`
+ * 다시 그려야 하는 Svelte 컴포넌트 초기화 시점에 사용함. `storageVersion`
  * 구독, `loading`/`error` 상태, 언마운트·빠른 전환 시 오래된 응답 폐기를 대신
- * 처리합니다.
+ * 처리함.
  *
- * **언제 쓰지 않나요:** 클릭 핸들러나 일반 `.ts` 로직(프롬프트 생성, 트리거,
- * 커맨드 등)에서 단발성으로 읽을 때는 쓰지 말고 `await sql.*`를 직접 호출합니다.
+ * **비권장 시점:** 클릭 핸들러나 일반 `.ts` 로직(프롬프트 생성, 트리거,
+ * 커맨드 등)에서 단발성으로 읽을 때는 쓰지 말고 `await sql.*`를 직접 호출함.
  *
  * **주의:** `activeSelection.chaId` 같은 반응형 값은 `query` 안의 첫 `await`
- * 이전에 동기적으로 읽어야 Svelte가 변경을 추적합니다.
+ * 이전에 동기적으로 읽어야 Svelte가 변경을 추적함.
  *
  * @example
  * ```svelte
@@ -73,9 +73,9 @@ export type SqlQuery<T> = {
  * </script>
  * ```
  *
- * @typeParam T - Unwrapped value type of `data` (the `query` return type without `Promise<>`). For example, `createSqlQuery<SqlChatListItem[]>({ ... })` makes `result.data` have type `SqlChatListItem[] | undefined`. `data`에 담길 실제 값의 타입(`query` 반환 타입에서 `Promise<>`를 뺀 타입)입니다. 예를 들어 `createSqlQuery<SqlChatListItem[]>({ ... })`처럼 지정하면 `result.data`의 타입이 `SqlChatListItem[] | undefined`가 됩니다.
- * @param options - Query function and watched storage domains. 조회 함수와 감시할 저장소 도메인입니다.
- * @returns Reactive handle exposing `data`, `loading`, `error`, and `refresh`. `data`, `loading`, `error`, `refresh`를 제공하는 반응형 핸들입니다.
+ * @typeParam T - Unwrapped value type of `data` (the `query` return type without `Promise<>`). For example, `createSqlQuery<SqlChatListItem[]>({ ... })` makes `result.data` have type `SqlChatListItem[] | undefined`. `data`에 담길 실제 값의 타입(`query` 반환 타입에서 `Promise<>`를 뺀 타입). 예를 들어 `createSqlQuery<SqlChatListItem[]>({ ... })`처럼 지정하면 `result.data`의 타입이 `SqlChatListItem[] | undefined`가 됨.
+ * @param options - Query function and watched storage domains. 조회 함수와 감시할 저장소 도메인.
+ * @returns Reactive handle exposing `data`, `loading`, `error`, and `refresh`. `data`, `loading`, `error`, `refresh`를 제공하는 반응형 핸들.
  */
 export function createSqlQuery<T>(options: SqlQueryOptions<T>): SqlQuery<T> {
   const { query, domains = [] } = options;

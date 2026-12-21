@@ -29,16 +29,12 @@ import {
 
 /**
  * Builds the HTML document loaded into a plugin iframe.
- * 플러그인 iframe에 로드할 HTML 문서를 만듭니다.
+ * 플러그인 iframe에 로드할 HTML 문서를 생성함.
  *
- * @param nonce - Script nonce for the content security policy.
- * @param csp - Content security policy meta content.
- * @param userCode - Plugin code executed after the bridge initialises.
- * @returns Complete iframe HTML document.
- * @param nonce - 콘텐츠 보안 정책의 스크립트 nonce입니다.
- * @param csp - 콘텐츠 보안 정책 메타 콘텐츠입니다.
- * @param userCode - 브리지 초기화가 끝난 뒤 실행할 플러그인 코드입니다.
- * @returns 완성된 iframe HTML 문서입니다.
+ * @param nonce - Script nonce for the content security policy. 콘텐츠 보안 정책의 스크립트 nonce.
+ * @param csp - Content security policy meta content. 콘텐츠 보안 정책 메타 콘텐츠.
+ * @param userCode - Plugin code executed after the bridge initializes. 브리지 초기화 후 실행할 플러그인 코드.
+ * @returns Complete iframe HTML document. 완성된 iframe HTML 문서.
  */
 function buildIframeHtml(
   nonce: string,

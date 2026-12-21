@@ -148,7 +148,7 @@ async function prepareSignedBedrockRequest(
 
 /**
  * Executes an Anthropic Messages request signed for AWS Bedrock.
- * AWS Bedrock용으로 서명된 Anthropic Messages 요청을 실행합니다.
+ * AWS Bedrock용으로 서명된 Anthropic Messages 요청을 실행함.
  */
 export async function executeAnthropicBedrock(
   options: BedrockOptions,

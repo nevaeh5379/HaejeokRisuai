@@ -45,10 +45,10 @@ const RPN_OPERATIONS: ReadonlyMap<string, (a: number, b: number) => number> =
 /**
  * Splits a whitespace-free math expression into number and operator tokens,
  * inserting `"0"` where an operand is missing.
- * 공백이 제거된 수식 문자열을 숫자·연산자 토큰으로 나누고, 피연산자가 빠진 자리는 `"0"`으로 채웁니다.
+ * 공백이 제거된 수식 문자열을 숫자·연산자 토큰으로 나누고, 피연산자가 빠진 자리는 `"0"`으로 채움.
  *
- * @param expression - Whitespace-free expression text. 공백이 제거된 수식 문자열입니다.
- * @returns Token list in source order. 원본 순서를 유지한 토큰 목록입니다.
+ * @param expression - Whitespace-free expression text. 공백이 제거된 수식 문자열.
+ * @returns Token list in source order. 원본 순서를 유지한 토큰 목록.
  */
 function tokenizeExpression(expression: string): string[] {
   const tokens: string[] = [];
@@ -78,11 +78,11 @@ function tokenizeExpression(expression: string): string[] {
 
 /**
  * Checks whether the stack's top operator must be emitted before `current`.
- * `current` 연산자를 처리하기 전에 스택 최상단 연산자를 먼저 출력해야 하는지 확인합니다.
+ * `current` 연산자를 처리하기 전에 스택 최상단 연산자를 먼저 출력해야 하는지 확인함.
  *
- * @param top - Operator currently on top of the operator stack. 연산자 스택 최상단의 연산자입니다.
- * @param current - Incoming operator token. 새로 들어온 연산자 토큰입니다.
- * @returns `true` when the top operator should be popped first. 최상단 연산자를 먼저 꺼내야 하면 `true`입니다.
+ * @param top - Operator currently on top of the operator stack. 연산자 스택 최상단 연산자.
+ * @param current - Incoming operator token. 새로 들어온 연산자 토큰.
+ * @returns `true` when the top operator should be popped first. 최상단 연산자를 먼저 꺼내야 하면 `true`.
  */
 function shouldPopOperator(top: string, current: string): boolean {
   const topOperator = RPN_OPERATORS[top];
@@ -152,11 +152,11 @@ function executeRPNCalculation(text: string): number {
 /**
  * Evaluates a pure numeric/boolean expression string with parentheses and returns the number.
  * Variable tokens (`$var`, `@var`) must be replaced before calling this function.
- * 괄호가 포함된 순수 숫자/논리 수식 문자열을 계산해 숫자로 반환합니다.
- * 변수 토큰(`$var`, `@var`)은 이 함수를 부르기 전에 미리 치환되어 있어야 합니다.
+ * 괄호가 포함된 순수 숫자/논리 수식 문자열을 계산해 숫자로 반환함.
+ * 변수 토큰(`$var`, `@var`)은 호출 전에 미리 치환되어 있어야 함.
  *
- * @param text - Numeric/boolean expression string. 숫자/논리 수식 문자열입니다.
- * @returns Evaluated numeric result. 계산된 숫자 결과입니다.
+ * @param text - Numeric/boolean expression string. 숫자/논리 수식 문자열.
+ * @returns Evaluated numeric result. 계산된 숫자 결과.
  */
 export function calcString(text: string): number {
   const depthText: string[] = [""];

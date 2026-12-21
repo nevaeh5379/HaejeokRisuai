@@ -2,7 +2,7 @@ import { CbsDocFunction } from "../../base";
 
 /**
  * Doc-only CBS entry for `{{#each}}`.
- * `{{#each}}` 문서 전용 CBS 항목입니다.
+ * `{{#each}}` 문서 전용 CBS 항목.
  */
 export class EachBlockCbsFunction extends CbsDocFunction {
   readonly name = "#each";

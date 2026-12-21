@@ -36,7 +36,7 @@ export interface RpcExecutorOptions {
  * in-flight deduplication, WebSocket-first dispatch with safe read fallback,
  * and HTTP batch/single routing — all over the unified
  * `/api/v1/storage/rpc` wire contract.
- * 저장소 RPC를 실행합니다: 변이 캐시 무효화, 진행 중 중복 제거를 포함한 읽기
+ * 저장소 RPC를 실행함: 변이 캐시 무효화, 진행 중 중복 제거를 포함한 읽기
  * 병합, 안전한 읽기 폴백을 동반한 WebSocket 우선 전송, 그리고 통합된
  * `/api/v1/storage/rpc` 와이어 계약 위의 HTTP 배치/단일 라우팅.
  */
@@ -45,9 +45,9 @@ export class RpcExecutor {
 
   /**
    * Creates an executor from the injected collaborators.
-   * 주입된 협업자들로 실행기를 생성합니다.
+   * 주입된 협업자들로 실행기를 생성함.
    *
-   * @param options - Executor collaborators. 실행기 협업자입니다.
+   * @param options - Executor collaborators. 실행기 협업자.
    */
   constructor(options: RpcExecutorOptions) {
     this.options = options;
@@ -57,12 +57,12 @@ export class RpcExecutor {
    * Invokes one storage RPC, applying cache invalidation for mutations and
    * coalescing for reads.
    * 하나의 저장소 RPC를 호출하며, 변이에 대해서는 캐시 무효화를, 읽기에
-   * 대해서는 병합을 적용합니다.
+   * 대해서는 병합을 적용함.
    *
-   * @param domain - Target storage domain. 대상 저장소 도메인입니다.
-   * @param method - Target method name. 대상 메서드 이름입니다.
-   * @param args - Raw wire arguments. 원시 와이어 인수입니다.
-   * @returns Decoded RPC result projected to `T`. `T`로 투영된 복원된 RPC 결과입니다.
+   * @param domain - Target storage domain. 대상 저장소 도메인.
+   * @param method - Target method name. 대상 메서드 이름.
+   * @param args - Raw wire arguments. 원시 와이어 인수.
+   * @returns Decoded RPC result projected to `T`. `T`로 투영된 복원된 RPC 결과.
    */
   async call<T>(
     domain: string,
@@ -79,9 +79,9 @@ export class RpcExecutor {
    * Coalesces a read by cache key: fresh cache hits return immediately,
    * overlapping in-flight reads share one task, and completed reads are
    * remembered in the bounded TTL cache.
-   * 캐시 키로 읽기를 병합합니다: 최신 캐시 적중은 즉시 반환하고,
+   * 캐시 키로 읽기를 병합함: 최신 캐시 적중은 즉시 반환하고,
    * 중복된 진행 중 읽기는 하나의 작업을 공유하며, 완료된 읽기는 상한이 있는
-   * TTL 캐시에 기억합니다.
+   * TTL 캐시에 기억함.
    */
   private async read<T>(
     domain: string,
@@ -111,7 +111,7 @@ export class RpcExecutor {
 
   /**
    * Applies the mutation's cache invalidation scope and executes the RPC.
-   * 변이의 캐시 무효화 범위를 적용한 뒤 RPC를 실행합니다.
+   * 변이의 캐시 무효화 범위를 적용한 뒤 RPC를 실행함.
    */
   private async mutate<T>(
     domain: string,
@@ -130,7 +130,7 @@ export class RpcExecutor {
    * Evicts the record domain's reads, drops the patched fields from the
    * record cache, and writes the resolved patch through after the RPC.
    * 레코드 도메인의 읽기를 제거하고, 레코드 캐시에서 패치된 필드를 지운 뒤,
-   * RPC 성공 후 확인된 패치를 write-through 합니다.
+   * RPC 성공 후 확인된 패치를 write-through 함.
    */
   private async mutateRecord<T>(
     scope: MutationRecordScope,
@@ -164,7 +164,7 @@ export class RpcExecutor {
   /**
    * Routes one encoded RPC: WebSocket first (with HTTP fallback for safe
    * reads), then HTTP batch/single.
-   * 인코딩된 RPC 하나를 라우팅합니다: 먼저 WebSocket(안전한 읽기에 대한 HTTP
+   * 인코딩된 RPC 하나를 라우팅함: 먼저 WebSocket(안전한 읽기에 대한 HTTP
    * 폴백 포함), 그 다음 HTTP 배치/단일.
    */
   private async execute<T>(
@@ -187,7 +187,7 @@ export class RpcExecutor {
    * Tries the WebSocket transport; returns the fallthrough sentinel when the
    * socket is unavailable or a safe read was interrupted by a disconnect.
    * WebSocket 전송을 시도하며, 소켓을 사용할 수 없거나 안전한 읽기가
-   * 연결 끊김으로 중단된 경우 폴백 센티넬을 반환합니다.
+   * 연결 끊김으로 중단된 경우 폴백 센티넬을 반환함.
    */
   private async attemptSocket<T>(
     domain: string,
@@ -204,7 +204,7 @@ export class RpcExecutor {
       return projectWireValue<T>(decodeWirePayload(payload));
     } catch (error) {
       // Safe read fallback to HTTP when the WebSocket disconnects mid-flight.
-      // WebSocket이 전송 중 끊겼을 때 읽기 요청은 HTTP로 안전하게 폴백합니다.
+      // WebSocket이 전송 중 끊겼을 때 읽기 요청은 HTTP로 폴백함.
       if (
         error instanceof StorageRpcWebSocketDisconnectedError &&
         READ_RPC_METHODS.has(method)

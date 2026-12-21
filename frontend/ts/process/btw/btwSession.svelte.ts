@@ -45,7 +45,7 @@ import { ChatTokenizer } from "../../tokenizer/tokenizer";
 
 /**
  * Narrows a field-key list to a non-empty tuple for storage read calls.
- * 저장소 읽기 호출에 사용할 비어 있지 않은 튜플로 필드 키 목록을 좁힙니다.
+ * 저장소 읽기 호출에 사용할 비어 있지 않은 튜플로 필드 키 목록을 좁힘.
  */
 function nonEmptyReadKeys<K>(keys: readonly K[]): [K, ...K[]] {
   const [first, ...rest] = keys;
@@ -58,7 +58,7 @@ const GROUP_READ_KEYS = nonEmptyReadKeys(GROUP_CHAT_KEYS);
 
 /**
  * Builds a domain group room view for callers that do not need hydrated chats.
- * 하이드레이션된 채팅이 필요 없는 호출자를 위해 도메인 그룹 방 뷰를 만듭니다.
+ * 하이드레이션된 채팅이 필요 없는 호출자를 위해 도메인 그룹 방 뷰를 만듦.
  */
 function toGroupRoom(fields: GroupChatFields): groupChat {
   return { ...fields, chats: [], chatFolders: [], chatPage: 0 };
@@ -142,11 +142,11 @@ async function loadPresetByIdData(
 
 /**
  * Loads the full character or group room row by ID directly from SQL storage.
- * ID로 전체 캐릭터 또는 그룹 방 행을 SQL 저장소에서 직접 불러옵니다.
+ * ID로 전체 캐릭터 또는 그룹 방 행을 SQL 저장소에서 직접 불러옴.
  *
- * @param chaId - Character or group ID to read. 조회할 캐릭터 또는 그룹 ID입니다.
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @returns Character or group room, or `null` when missing. 캐릭터 또는 그룹 방이며 없으면 `null`입니다.
+ * @param chaId - Character or group ID to read. 조회할 캐릭터 또는 그룹 ID.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @returns Character or group room, or `null` when missing. 캐릭터 또는 그룹 방, 없으면 `null`.
  */
 async function loadRoomByChaId(
   chaId: string,
@@ -167,11 +167,11 @@ async function loadRoomByChaId(
 
 /**
  * Loads persisted chat fields together with all messages from SQL storage.
- * 저장된 채팅 필드와 전체 메시지를 SQL 저장소에서 함께 불러옵니다.
+ * 저장된 채팅 필드와 전체 메시지를 SQL 저장소에서 함께 불러옴.
  *
- * @param chatId - Chat ID to read. 조회할 채팅 ID입니다.
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @returns Chat view including its message list. 메시지 목록을 포함한 채팅 뷰입니다.
+ * @param chatId - Chat ID to read. 조회할 채팅 ID.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @returns Chat view including its message list. 메시지 목록을 포함한 채팅 뷰.
  */
 async function loadChatView(chatId: string, sql: SqlStorage): Promise<Chat> {
   const [chatFields, messages] = await Promise.all([
@@ -183,11 +183,11 @@ async function loadChatView(chatId: string, sql: SqlStorage): Promise<Chat> {
 
 /**
  * Builds a synchronous per-session character lookup without retaining a global cache.
- * 전역 캐시 없이 세션별 동기 캐릭터 조회 함수를 구성합니다.
+ * 전역 캐시 없이 세션별 동기 캐릭터 조회 함수를 구성함.
  *
- * @param room - Active character or group room. 활성 캐릭터 또는 그룹 방입니다.
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @returns Synchronous lookup returning a blank character for unknown IDs. 알 수 없는 ID에는 빈 캐릭터를 반환하는 동기 조회 함수입니다.
+ * @param room - Active character or group room. 활성 캐릭터 또는 그룹 방.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @returns Synchronous lookup returning a blank character for unknown IDs. 알 수 없는 ID에 빈 캐릭터를 반환하는 동기 조회 함수.
  */
 async function createCharacterLookup(
   room: character | groupChat,
@@ -240,14 +240,15 @@ function createStageTimings(): ChatStageTimings {
 
 /**
  * Resolves BTW coordinates against the resident active character/chat.
+ * 활성 캐릭터 및 채팅에 대해 BTW 좌표를 해석함.
  *
  * @param characterIndex - Character list index the BTW flow was opened with.
- * BTW 흐름이 열릴 때의 캐릭터 목록 인덱스입니다.
+ * BTW 흐름이 열릴 때의 캐릭터 목록 인덱스.
  * @param chatIndex - Active chat index the BTW flow was opened with.
- * BTW 흐름이 열릴 때의 활성 채팅 인덱스입니다.
+ * BTW 흐름이 열릴 때의 활성 채팅 인덱스.
  * @returns The resident room and a live chat view, or `null` when the
  * coordinates no longer match the active selection. 좌표가 활성 선택과
- * 더 이상 일치하지 않으면 `null`입니다.
+ * 더 이상 일치하지 않으면 `null`.
  */
 export async function resolveBtwTarget(
   characterIndex: number,
@@ -289,11 +290,11 @@ function markBtwDirty(chat: Chat, session?: BtwSession) {
 
 /**
  * Converts the active preset record into a portable bot preset fallback.
- * 활성 프리셋 레코드를 이식 가능한 봇 프리셋 대체 값으로 변환합니다.
+ * 활성 프리셋 레코드를 이식 가능한 봇 프리셋 대체 값으로 변환함.
  *
  * @param active - Loaded active preset metadata and settings.
- * 불러온 활성 프리셋 메타데이터와 설정입니다.
- * @returns Portable preset fallback. 이식 가능한 프리셋 대체 값입니다.
+ * 불러온 활성 프리셋 메타데이터와 설정.
+ * @returns Portable preset fallback. 이식 가능한 프리셋 대체 값.
  */
 function activeAsBotPreset(active: ActivePresetData): botPreset {
   return {
@@ -345,10 +346,10 @@ function promptOverridesFromPreset(
     moduleIds: [...config.moduleIds],
     chatVariables: { ...config.toggleValues },
     // Side sessions must not mutate the parent chat through Lua/start/output triggers.
-    // 측면 세션은 Lua/시작/출력 트리거를 통해 부모 채팅을 변경하면 안 됩니다.
+    // 측면 세션은 Lua/시작/출력 트리거를 통해 부모 채팅을 변경하면 안 됨.
     suppressTriggers: true,
     // BTW should see the frozen parent context, not mutate/refresh long-term memory.
-    // BTW는 고정된 부모 컨텍스트를 봐야지 장기 기억을 변경/갱신하면 안 됩니다.
+    // BTW는 고정된 부모 컨텍스트를 봐야지 장기 기억을 변경/갱신하면 안 됨.
     skipMemory: true,
     pluginsEnabled: config.pluginsEnabled,
   };
@@ -499,12 +500,12 @@ export async function syncBtwToggleValues(
 
 /**
  * Collects initial `toggle_*` values for a new session from global chat vars.
- * 새 세션의 초기 `toggle_*` 값을 전역 채팅 변수에서 수집합니다.
+ * 새 세션의 초기 `toggle_*` 값을 전역 채팅 변수에서 수집함.
  *
- * @param room - Active character or group room. 활성 캐릭터 또는 그룹 방입니다.
- * @param chatId - Parent chat ID. 부모 채팅 ID입니다.
- * @param definitions - Parsed toggle definitions. 파싱된 토글 정의입니다.
- * @returns Toggle key-value record. 토글 키-값 레코드입니다.
+ * @param room - Active character or group room. 활성 캐릭터 또는 그룹 방.
+ * @param chatId - Parent chat ID. 부모 채팅 ID.
+ * @param definitions - Parsed toggle definitions. 파싱된 토글 정의.
+ * @returns Toggle key-value record. 토글 키-값 레코드.
  */
 function collectToggleValues(
   room: character | groupChat,
@@ -525,12 +526,12 @@ function collectToggleValues(
  * Resolves the display name for a new session: an explicit name when given,
  * otherwise an auto-incremented `BTW n` label.
  *
- * 새 세션의 표시 이름을 결정합니다: 이름이 주어지면 사용하고, 그렇지 않으면
- * 자동 증가하는 `BTW n` 레이블을 사용합니다.
+ * 새 세션의 표시 이름을 결정함. 이름이 주어지면 사용하고, 그렇지 않으면
+ * 자동 증가하는 `BTW n` 레이블을 사용함.
  *
- * @param name - Explicit session name, if any. 명시된 세션 이름(없을 수 있음)입니다.
- * @param chat - Parent chat whose session count drives the fallback. 대체값의 세션 개수를 결정하는 부모 채팅입니다.
- * @returns Session name. 세션 이름입니다.
+ * @param name - Explicit session name, if any. 명시된 세션 이름(없을 수 있음).
+ * @param chat - Parent chat whose session count drives the fallback. 대체값의 세션 개수를 결정하는 부모 채팅.
+ * @returns Session name. 세션 이름.
  */
 function resolveSessionName(name: string | undefined, chat: Chat): string {
   return name?.trim().slice(0, 48) || `BTW ${(chat.btwSessions?.length ?? 0) + 1}`;
@@ -674,12 +675,12 @@ interface BtwGenerationBundle { assets: BtwPromptAssets; prompt: OkPrompt; plan:
  *
  * 세션에 사용자 질문과 빈 어시스턴트 자리표시자를 추가하고, 새로 만든 세션은
  * 첫 질문으로 자동 이름 지정한 뒤, 스트리밍 갱신을 위해 저장된 어시스턴트
- * 프록시를 반환합니다.
+ * 프록시를 반환함.
  *
- * @param parent - Parent chat being branched. 분기되는 부모 채팅입니다.
- * @param session - BTW session receiving the turn. 턴을 받을 BTW 세션입니다.
- * @param text - Trimmed user question. 정리된 사용자 질문입니다.
- * @returns Assistant proxy and its pre-generated chat ID. 어시스턴트 프록시와 미리 생성된 채팅 ID입니다.
+ * @param parent - Parent chat being branched. 분기되는 부모 채팅.
+ * @param session - BTW session receiving the turn. 턴을 받을 BTW 세션.
+ * @param text - Trimmed user question. 정리된 사용자 질문.
+ * @returns Assistant proxy and its pre-generated chat ID. 어시스턴트 프록시와 미리 생성된 채팅 ID.
  */
 function pushBtwUserTurn(
   parent: Chat,
@@ -706,8 +707,8 @@ function pushBtwUserTurn(
   markBtwDirty(parent, session);
   // Objects inserted into a Svelte deep-state array are proxied. Keep mutating
   // the stored proxy so streaming chunks are rendered and persisted.
-  // Svelte의 깊은 상태 배열에 삽입된 객체는 프록시로 감쌉니다. 스트리밍
-  // 청크가 렌더링되고 저장되도록 저장된 프록시를 계속 변경하세요.
+  // Svelte 깊은 상태 배열에 삽입된 객체는 프록시로 감싸짐. 스트리밍
+  // 청크가 렌더링되고 저장되도록 저장된 프록시를 계속 변경할 것.
   const assistantMessage = session.messages[session.messages.length - 1];
   return { assistantMessage, assistantId };
 }
@@ -717,11 +718,11 @@ function pushBtwUserTurn(
  * overrides, and tokenizer.
  *
  * BTW 생성에 필요한 모든 것(화자, 합성 채팅, 프리셋 재정의, 토크나이저)을
- * 불러옵니다.
+ * 불러옴.
  *
- * @param ctx - Run context. 실행 컨텍스트입니다.
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @returns Prompt assets. 프롬프트 자산입니다.
+ * @param ctx - Run context. 실행 컨텍스트.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @returns Prompt assets. 프롬프트 자산.
  */
 async function prepareBtwGeneration(
   ctx: BtwRunContext,
@@ -762,11 +763,11 @@ async function prepareBtwGeneration(
 /**
  * Builds the generation prompt for a BTW turn, rejecting stopped generations.
  *
- * BTW 턴의 생성 프롬프트를 만들고 중단된 생성을 거부합니다.
+ * BTW 턴의 생성 프롬프트를 만들고 중단된 생성을 거부함.
  *
- * @param assets - Prompt assets. 프롬프트 자산입니다.
- * @param ctx - Run context. 실행 컨텍스트입니다.
- * @returns The successful prompt result. 성공한 프롬프트 결과입니다.
+ * @param assets - Prompt assets. 프롬프트 자산.
+ * @param ctx - Run context. 실행 컨텍스트.
+ * @returns The successful prompt result. 성공한 프롬프트 결과.
  */
 async function createBtwPrompt(
   assets: BtwPromptAssets,
@@ -802,11 +803,11 @@ async function createBtwPrompt(
  * that do not fit the model context.
  *
  * BTW 프롬프트에 대해 노드 또는 로컬 컨텍스트 플랜을 만들고 모델 컨텍스트에
- * 맞지 않는 프롬프트를 거부합니다.
+ * 맞지 않는 프롬프트를 거부함.
  *
- * @param assets - Prompt assets. 프롬프트 자산입니다.
- * @param prompt - Successful prompt result. 성공한 프롬프트 결과입니다.
- * @returns Runtime and plan. 런타임과 플랜입니다.
+ * @param assets - Prompt assets. 프롬프트 자산.
+ * @param prompt - Successful prompt result. 성공한 프롬프트 결과.
+ * @returns Runtime and plan. 런타임과 플랜.
  */
 async function createBtwPlan(
   assets: BtwPromptAssets,
@@ -835,11 +836,11 @@ async function createBtwPlan(
  * generation info, and notifies plugin output listeners when enabled.
  *
  * 모델 응답을 어시스턴트 자리표시자로 스트리밍하고 생성 정보를 확정한 뒤,
- * 활성화된 경우 플러그인 출력 리스너에 알립니다.
+ * 활성화된 경우 플러그인 출력 리스너에 알림.
  *
- * @param ctx - Run context. 실행 컨텍스트입니다.
- * @param bundle - Prompt and plan assets. 프롬프트 및 플랜 자산입니다.
- * @param signal - Abort signal. 중단 시그널입니다.
+ * @param ctx - Run context. 실행 컨텍스트.
+ * @param bundle - Prompt and plan assets. 프롬프트 및 플랜 자산.
+ * @param signal - Abort signal. 중단 시그널.
  */
 async function streamBtwResponse(
   ctx: BtwRunContext,
@@ -886,10 +887,10 @@ async function streamBtwResponse(
 /**
  * Runs the whole BTW generation flow for one turn and marks the chat dirty.
  *
- * 한 턴에 대한 전체 BTW 생성 흐름을 실행하고 채팅을 더러움 표시합니다.
+ * 한 턴에 대한 전체 BTW 생성 흐름을 실행하고 채팅을 더러움 표시함.
  *
- * @param ctx - Run context. 실행 컨텍스트입니다.
- * @param signal - Abort signal. 중단 시그널입니다.
+ * @param ctx - Run context. 실행 컨텍스트.
+ * @param signal - Abort signal. 중단 시그널.
  */
 async function runBtwGeneration(
   ctx: BtwRunContext,
@@ -907,12 +908,12 @@ async function runBtwGeneration(
  * Records a generation failure on the assistant placeholder: cancellation
  * writes a placeholder note, other errors surface in the runtime error map.
  *
- * 어시스턴트 자리표시자에 생성 실패를 기록합니다: 취소는 자리표시자 메모를
- * 쓰고, 다른 오류는 런타임 오류 맵에 드러납니다.
+ * 어시스턴트 자리표시자에 생성 실패를 기록함. 취소는 자리표시자 메모를
+ * 쓰고, 다른 오류는 런타임 오류 맵에 드러남.
  *
- * @param sessionId - Session that failed. 실패한 세션입니다.
- * @param assistantMessage - Assistant placeholder. 어시스턴트 자리표시자입니다.
- * @param error - Caught error. 포착된 오류입니다.
+ * @param sessionId - Session that failed. 실패한 세션.
+ * @param assistantMessage - Assistant placeholder. 어시스턴트 자리표시자.
+ * @param error - Caught error. 포착된 오류.
  */
 function handleBtwGenerationError(
   sessionId: string,

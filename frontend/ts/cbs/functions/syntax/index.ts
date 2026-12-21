@@ -14,9 +14,9 @@ import { PositionCbsFunction } from "./position";
 
 /**
  * Creates all syntax doc-only CBS entries.
- * 문법·블록 문서 전용 CBS 항목을 모두 생성합니다.
+ * 문법·블록 문서 전용 CBS 항목을 모두 생성함.
  *
- * @returns List of syntax doc-only CBS entries. 문법·블록 문서 전용 CBS 항목 목록입니다.
+ * @returns List of syntax doc-only CBS entries. 문법·블록 문서 전용 CBS 항목 목록.
  */
 export function createSyntaxCbsEntries(): CbsEntry[] {
   return [

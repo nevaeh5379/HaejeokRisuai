@@ -114,11 +114,11 @@ type LoreDirectiveState = {
 
 /**
  * Creates the mutable directive accumulator for one lore entry.
- * 하나의 로어 항목에 대한 가변 지시문 누적 상태를 생성합니다.
+ * 하나의 로어 항목에 대한 가변 지시문 누적 상태를 생성함.
  *
- * @param lore - Lorebook entry being prepared. 준비 중인 로어북 항목입니다.
- * @param options - Lore preparation options. 로어 준비 옵션입니다.
- * @returns Initial directive state. 초기 지시문 상태입니다.
+ * @param lore - Lorebook entry being prepared. 준비 중인 로어북 항목.
+ * @param options - Lore preparation options. 로어 준비 옵션.
+ * @returns Initial directive state. 초기 지시문 상태.
  */
 function createDirectiveState(
   lore: loreBook,
@@ -143,12 +143,12 @@ function createDirectiveState(
 
 /**
  * Applies chat-length and greeting range directives.
- * 채팅 길이 및 인사말 범위 지시문을 적용합니다.
+ * 채팅 길이 및 인사말 범위 지시문을 적용함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param name - Directive name. 지시문 이름입니다.
- * @param arg - Directive arguments. 지시문 인자입니다.
- * @param options - Lore preparation options. 로어 준비 옵션입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param name - Directive name. 지시문 이름.
+ * @param arg - Directive arguments. 지시문 인자.
+ * @param options - Lore preparation options. 로어 준비 옵션.
  */
 function applyRangeDirective(
   state: LoreDirectiveState,
@@ -171,11 +171,11 @@ function applyRangeDirective(
 
 /**
  * Applies placement, depth, and role directives.
- * 배치, 깊이, 역할 지시문을 적용합니다.
+ * 배치, 깊이, 역할 지시문을 적용함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param name - Directive name. 지시문 이름입니다.
- * @param arg - Directive arguments. 지시문 인자입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param name - Directive name. 지시문 이름.
+ * @param arg - Directive arguments. 지시문 인자.
  */
 function applyPositionDirective(
   state: LoreDirectiveState,
@@ -234,11 +234,11 @@ function applyNamedPosition(
 
 /**
  * Applies lore injection directives and the max-context priority override.
- * 로어 주입 지시문과 최대 컨텍스트 우선순위 재정의를 적용합니다.
+ * 로어 주입 지시문과 최대 컨텍스트 우선순위 재정의를 적용함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param name - Directive name. 지시문 이름입니다.
- * @param arg - Directive arguments. 지시문 인자입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param name - Directive name. 지시문 이름.
+ * @param arg - Directive arguments. 지시문 인자.
  */
 function applyInjectDirective(
   state: LoreDirectiveState,
@@ -273,11 +273,11 @@ function applyInjectDirective(
 
 /**
  * Applies key search and matching mode directives.
- * 키 검색 및 매칭 모드 지시문을 적용합니다.
+ * 키 검색 및 매칭 모드 지시문을 적용함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param name - Directive name. 지시문 이름입니다.
- * @param arg - Directive arguments. 지시문 인자입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param name - Directive name. 지시문 이름.
+ * @param arg - Directive arguments. 지시문 인자.
  */
 function applySearchDirective(
   state: LoreDirectiveState,
@@ -308,11 +308,11 @@ function applySearchDirective(
 
 /**
  * Applies activation, recursion, and priority state directives.
- * 활성화, 재귀, 우선순위 상태 지시문을 적용합니다.
+ * 활성화, 재귀, 우선순위 상태 지시문을 적용함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param name - Directive name. 지시문 이름입니다.
- * @param arg - Directive arguments. 지시문 인자입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param name - Directive name. 지시문 이름.
+ * @param arg - Directive arguments. 지시문 인자.
  */
 function applyStateDirective(
   state: LoreDirectiveState,
@@ -329,13 +329,13 @@ function applyStateDirective(
 
 /**
  * Routes one lore decorator directive into its accumulator handler.
- * 로어 데코레이터 지시문 하나를 해당 누적 핸들러로 분배합니다.
+ * 로어 데코레이터 지시문 하나를 해당 누적 핸들러로 분배함.
  *
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
- * @param name - Directive name. 지시문 이름입니다.
- * @param arg - Directive arguments. 지시문 인자입니다.
- * @param options - Lore preparation options. 로어 준비 옵션입니다.
- * @returns False when the decorator should fall back. 대체 처리해야 하면 false입니다.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
+ * @param name - Directive name. 지시문 이름.
+ * @param arg - Directive arguments. 지시문 인자.
+ * @param options - Lore preparation options. 로어 준비 옵션.
+ * @returns False when the decorator should fall back. 대체 처리해야 하면 false.
  */
 function applyLoreDirective(
   state: LoreDirectiveState,
@@ -373,10 +373,10 @@ function applyLoreDirective(
 
 /**
  * Checks whether an entry contains an unsafe or non-finite directive state.
- * 항목에 안전하지 않거나 유한하지 않은 지시문 상태가 있는지 확인합니다.
+ * 항목에 안전하지 않거나 유한하지 않은 지시문 상태가 있는지 확인함.
  *
- * @param state - Directive state to validate. 검증할 지시문 상태입니다.
- * @returns True when the entry can be prepared for the server. 서버용으로 준비 가능하면 true입니다.
+ * @param state - Directive state to validate. 검증할 지시문 상태.
+ * @returns True when the entry can be prepared for the server. 서버용으로 준비 가능하면 true.
  */
 function isValidDirectiveState(state: LoreDirectiveState): boolean {
   return (
@@ -388,10 +388,10 @@ function isValidDirectiveState(state: LoreDirectiveState): boolean {
 
 /**
  * Appends the lore entry's base activation key queries when needed.
- * 필요한 경우 로어 항목의 기본 활성화 키 쿼리를 추가합니다.
+ * 필요한 경우 로어 항목의 기본 활성화 키 쿼리를 추가함.
  *
- * @param lore - Lorebook entry. 로어북 항목입니다.
- * @param state - Directive state to mutate. 변경할 지시문 상태입니다.
+ * @param lore - Lorebook entry. 로어북 항목.
+ * @param state - Directive state to mutate. 변경할 지시문 상태.
  */
 function appendActivationQueries(
   lore: loreBook,
@@ -411,12 +411,12 @@ function appendActivationQueries(
 
 /**
  * Prepares one lorebook entry for server-side matching.
- * 서버 측 매칭을 위해 로어북 항목 하나를 준비합니다.
+ * 서버 측 매칭을 위해 로어북 항목 하나를 준비함.
  *
- * @param lore - Lorebook entry. 로어북 항목입니다.
- * @param index - Entry index in the combined lore list. 결합된 로어 목록의 항목 인덱스입니다.
- * @param options - Lore preparation options. 로어 준비 옵션입니다.
- * @returns Prepared entry, or null when unsupported. 준비된 항목 또는 지원되지 않으면 null입니다.
+ * @param lore - Lorebook entry. 로어북 항목.
+ * @param index - Entry index in the combined lore list. 결합된 로어 목록의 항목 인덱스.
+ * @param options - Lore preparation options. 로어 준비 옵션.
+ * @returns Prepared entry, or null when unsupported. 준비된 항목, 지원되지 않으면 null.
  */
 function prepareLoreEntry(
   lore: loreBook,
@@ -457,10 +457,10 @@ function prepareLoreEntry(
 
 /**
  * Checks whether a lore list contains child-mode or raw fallback decorators.
- * 로어 목록에 child 모드 또는 원본 대체 데코레이터가 있는지 확인합니다.
+ * 로어 목록에 child 모드 또는 원본 대체 데코레이터가 있는지 확인함.
  *
- * @param fullLore - Combined lore entries. 결합된 로어 항목입니다.
- * @returns True when server preparation must be skipped. 서버 준비를 건너뛰어야 하면 true입니다.
+ * @param fullLore - Combined lore entries. 결합된 로어 항목.
+ * @returns True when server preparation must be skipped. 서버 준비를 건너뛰어야 하면 true.
  */
 function hasUnsupportedLore(fullLore: loreBook[]): boolean {
   for (const lore of fullLore) {

@@ -5,8 +5,8 @@ import { androidDiagnosticCheckpoint } from "../android/androidCrashDiagnostics"
 /**
  * Initializes runtime domains directly from SQL storage. Persona loading stays
  * outside the best-effort catch because prompts depend on it.
- * SQL 저장소에서 런타임 도메인을 직접 초기화합니다. 프롬프트가 의존하므로
- * 페르소나 로딩은 최선 노력 캐치 블록 밖에 유지합니다.
+ * SQL 저장소에서 런타임 도메인을 직접 초기화함. 프롬프트가 의존하므로
+ * 페르소나 로딩은 최선 노력 캐치 블록 밖에 유지함.
  */
 export async function initRuntimeSettings(storage: ISqlStorage): Promise<void> {
   await androidDiagnosticCheckpoint("startup:custom-models");

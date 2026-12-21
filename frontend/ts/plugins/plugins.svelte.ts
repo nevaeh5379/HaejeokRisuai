@@ -52,11 +52,11 @@ const updateCache = new SvelteMap<
 
 /**
  * Reports whether a candidate version is newer than the current one.
- * 후보 버전이 현재 버전보다 새것인지 보고합니다.
+ * 후보 버전이 현재 버전보다 새것인지 보고함.
  *
- * @param candidate - Candidate version string. 후보 버전 문자열입니다.
- * @param current - Current version string, if known. 현재 버전 문자열이 있으면 그 문자열입니다.
- * @returns `true` when the candidate is newer. 후보가 더 새것이면 `true`입니다.
+ * @param candidate - Candidate version string. 후보 버전 문자열.
+ * @param current - Current version string, if known. 현재 버전 문자열이 있으면 그 문자열.
+ * @returns `true` when the candidate is newer. 후보가 더 새것이면 `true`.
  */
 function isNewerPluginVersion(candidate: string, current: string | undefined): boolean {
   return compareVersions(candidate, current || "0.0.0") === 1;
@@ -64,10 +64,10 @@ function isNewerPluginVersion(candidate: string, current: string | undefined): b
 
 /**
  * Fetches the latest version declared by a plugin update URL, if any.
- * 플러그인 업데이트 URL에서 선언된 최신 버전을 가져옵니다.
+ * 플러그인 업데이트 URL에서 선언된 최신 버전을 가져옴.
  *
- * @param updateURL - Update URL to fetch. 가져올 업데이트 URL입니다.
- * @returns Latest version string, or `null`. 최신 버전 문자열이거나 `null`입니다.
+ * @param updateURL - Update URL to fetch. 가져올 업데이트 URL.
+ * @returns Latest version string, or `null`. 최신 버전 문자열이거나 `null`.
  */
 async function fetchLatestPluginVersion(updateURL: string): Promise<string | null> {
   const response = await fetch(updateURL, {

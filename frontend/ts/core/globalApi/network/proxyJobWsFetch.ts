@@ -20,7 +20,7 @@ type ProxyJobWsArg = {
 
 /**
  * Creates the `/proxy-stream-jobs` job and validates the returned job id.
- * `/proxy-stream-jobs` 작업을 생성하고 반환된 작업 id를 검증합니다.
+ * `/proxy-stream-jobs` 작업을 생성하고 반환된 작업 id를 검증함.
  */
 async function createProxyStreamJob(
   url: string,
@@ -64,7 +64,7 @@ async function createProxyStreamJob(
  * Owns the proxy WebSocket stream lifecycle: response state, header wait,
  * readable stream, and all WebSocket event handlers.
  * 프록시 WebSocket 스트림 생명주기(응답 상태, 헤더 대기, 판독 가능
- * 스트림, 모든 WebSocket 이벤트 핸들러)를 관리합니다.
+ * 스트림, 모든 WebSocket 이벤트 핸들러)를 관리함.
  */
 class ProxyWsStream {
   status = 200;
@@ -106,7 +106,7 @@ class ProxyWsStream {
 
   /**
    * Marks the header wait as satisfied and releases waiters exactly once.
-   * 헤더 대기를 만족 표시하고 대기 중이던 해석기를 정확히 한 번 해제합니다.
+   * 헤더 대기를 만족 표시하고 대기 중이던 해석기를 정확히 한 번 해제함.
    */
   private resolveHeadersOnce(): void {
     if (this.headersReady) return;
@@ -116,7 +116,7 @@ class ProxyWsStream {
 
   /**
    * Switches the stream to an error response with the given status.
-   * 주어진 상태로 스트림을 오류 응답으로 전환합니다.
+   * 주어진 상태로 스트림을 오류 응답으로 전환함.
    */
   private failStream(status: number): void {
     this.status = status;
@@ -126,7 +126,7 @@ class ProxyWsStream {
   /**
    * Closes the stream controller and the WebSocket once, guarding against
    * repeated settlement.
-   * 스트림 컨트롤러와 WebSocket을 한 번만 닫고 중복 종료를 방지합니다.
+   * 스트림 컨트롤러와 WebSocket을 한 번만 닫고 중복 종료를 방지함.
    */
   private closeAndEnd(): void {
     if (this.settled) return;
@@ -150,8 +150,7 @@ class ProxyWsStream {
   /**
    * Reports a proxy job error event as a plain-text error body and ends the
    * stream.
-   * 프록시 작업 오류 이벤트를 평문 오류 본문으로 보고하고 스트림을
-   * 종료합니다.
+   * 프록시 작업 오류 이벤트를 평문 오류 본문으로 보고하고 스트림을 종료함.
    */
   private reportStreamError(
     status: number | undefined,
@@ -170,7 +169,7 @@ class ProxyWsStream {
    * Routes a parsed proxy job event into the readable stream, closing it on
    * `done` and surfacing `error` payloads as a plain-text error body.
    * 파싱된 프록시 작업 이벤트를 판독 가능 스트림으로 전달하고, `done`에서
-   * 스트림을 닫으며 `error` 페이로드를 평문 오류 본문으로 표시합니다.
+   * 스트림을 닫으며 `error` 페이로드를 평문 오류 본문으로 표시함.
    */
   private handleMessage(event: MessageEvent): void {
     const parsed = parseProxyJobWsEvent(
@@ -203,7 +202,7 @@ class ProxyWsStream {
 
   /**
    * Reports a WebSocket transport failure as a 502 plain-text body.
-   * WebSocket 전송 실패를 502 평문 본문으로 보고합니다.
+   * WebSocket 전송 실패를 502 평문 본문으로 보고함.
    */
   private handleError(): void {
     if (!this.controller) return;
@@ -218,7 +217,7 @@ class ProxyWsStream {
    * Ends the stream on socket close, defaulting to a 502 when headers never
    * arrived.
    * 소켓 종료 시 스트림을 종료하고, 헤더가 오지 않았으면 기본적으로
-   * 502로 처리합니다.
+   * 502로 처리함.
    */
   private handleClose(): void {
     if (!this.headersReady) {
@@ -232,7 +231,7 @@ class ProxyWsStream {
    * Handles client aborts: reports 499, enqueues the abort marker, deletes
    * the remote job, and ends the stream.
    * 클라이언트 중단 처리: 499를 보고하고 중단 마커를 큐에 추가한 뒤
-   * 원격 작업을 삭제하고 스트림을 종료합니다.
+   * 원격 작업을 삭제하고 스트림을 종료함.
    */
   abortHandler = (): void => {
     this.failStream(499);
@@ -254,7 +253,7 @@ class ProxyWsStream {
    * Wires the abort handler to the request signal, running it immediately
    * when the signal is already aborted.
    * 중단 핸들러를 요청 시그널에 연결하고, 시그널이 이미 중단된 경우
-   * 즉시 실행합니다.
+   * 즉시 실행함.
    */
   attachAbort(signal: AbortSignal | undefined): void {
     if (signal?.aborted) this.abortHandler();
@@ -264,11 +263,11 @@ class ProxyWsStream {
 
 /**
  * Streams a proxied HTTP request over the Node server's WebSocket proxy job endpoint.
- * Node 서버의 WebSocket 프록시 작업 엔드포인트를 통해 프록시 HTTP 요청을 스트리밍합니다.
+ * Node 서버의 WebSocket 프록시 작업 엔드포인트를 통해 프록시 HTTP 요청을 스트리밍함.
  *
- * @param url - Target upstream URL. / 대상 업스트림 URL입니다.
- * @param arg - Request payload, headers, method, timeout, and optional fetch log index. / 요청 페이로드, 헤더, 메서드, 타임아웃 및 선택적 페치 로그 인덱스입니다.
- * @returns A streaming Response backed by the proxy WebSocket. / 프록시 WebSocket 기반의 스트리밍 Response를 반환합니다.
+ * @param url - Target upstream URL. 대상 업스트림 URL.
+ * @param arg - Request payload, headers, method, timeout, and optional fetch log index. 요청 페이로드, 헤더, 메서드, 타임아웃 및 선택적 페치 로그 인덱스.
+ * @returns Streaming Response backed by the proxy WebSocket. 프록시 WebSocket 기반 스트리밍 Response.
  */
 export async function fetchViaProxyJobWs(
   url: string,

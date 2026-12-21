@@ -135,7 +135,7 @@ export async function groupOrder(
  * and returns its index in the ordered character list.
  *
  * 그룹 채팅 생성용 새 그룹 항목을 SQL 저장소에 직접 만들고
- * 정렬된 캐릭터 목록에서의 인덱스를 반환합니다.
+ * 정렬된 캐릭터 목록에서의 인덱스를 반환함.
  */
 export async function createNewGroup(): Promise<number> {
   const sql = await getSqlStorage();
@@ -150,7 +150,7 @@ export async function createNewGroup(): Promise<number> {
 
 /**
  * Generates a composite avatar image for the active group when applicable.
- * 활성 그룹 채팅의 아바타 이미지를 생성하여 저장합니다.
+ * 활성 그룹 채팅의 아바타 이미지를 생성하여 저장함.
  */
 export async function makeGroupImage(): Promise<void> {
   const chaId = activeSelection.chaId;

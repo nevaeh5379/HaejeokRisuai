@@ -88,7 +88,7 @@ function inferProtocol(interceptor?: string): string {
 /**
  * Parses a request body as a JSON object, returning null when parsing fails or
  * the value is not an object.
- * 요청 본문을 JSON 객체로 파싱하며, 파싱에 실패하거나 객체가 아니면 null을 반환합니다.
+ * 요청 본문을 JSON 객체로 파싱하며, 파싱에 실패하거나 객체가 아니면 null을 반환함.
  */
 function parseJsonObjectSafe(body: string): ReturnType<typeof parseJsonObject> {
   try {
@@ -143,7 +143,7 @@ function abortError(): DOMException {
 /**
  * Resolves after `ms` milliseconds, or rejects early with an AbortError when
  * the given signal aborts first.
- * `ms` 밀리초 후에 resolved 되며, 지정된 signal이 먼저 abort 되면 AbortError로 reject 됩니다.
+ * `ms` 밀리초 후에 resolved 되며, 지정된 signal이 먼저 abort 되면 AbortError로 reject 됨.
  */
 function sleepAbortable(
   signal: AbortSignal | undefined,
@@ -225,7 +225,7 @@ function assertJobCreationSucceeded(created: Response): void {
 /**
  * Extracts the created job id from a successful creation response, throwing
  * when the response carries no job id.
- * 성공한 생성 응답에서 생성된 job id를 추출하며, job id가 없으면 예외를 발생시킵니다.
+ * 성공한 생성 응답에서 생성된 job id를 추출하며, job id가 없으면 예외를 발생시킴.
  */
 async function parseCreatedJobId(created: Response): Promise<string> {
   const parsed: unknown = await created.json();
@@ -247,7 +247,7 @@ interface JobSnapshot {
  * Parses a job record payload into a minimal status/error snapshot, returning
  * null when the payload is not a usable object.
  * job 레코드 페이로드를 최소한의 status/error 스냅샷으로 파싱하며, 사용 가능한 객체가 아니면
- * null을 반환합니다.
+ * null을 반환함.
  */
 function parseJobSnapshot(value: unknown): JobSnapshot | null {
   const obj = parseJsonObject(value);
@@ -261,8 +261,8 @@ function parseJobSnapshot(value: unknown): JobSnapshot | null {
 /**
  * Owns one durable model job stream: attaches to the upstream stream, pumps
  * chunks into a ReadableStream, and reattaches after transient disconnects.
- * 하나의 durable 모델 job 스트림을 관리합니다: 업스트림 스트림에 연결하고, ReadableStream에
- * 청크를 전달하며, 일시적인 연결 끊김 후 다시 연결합니다.
+ * 하나의 durable 모델 job 스트림을 관리함: 업스트림 스트림에 연결하고, ReadableStream에
+ * 청크를 전달하며, 일시적인 연결 끊김 후 다시 연결함.
  */
 class DurableJobStreamPump {
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
@@ -330,8 +330,8 @@ class DurableJobStreamPump {
   /**
    * Attaches to the job stream, retrying with exponential backoff. Throws when
    * every attempt fails or the signal aborts mid-attach.
-   * job 스트림에 연결하며 지수 백오프로 재시도합니다. 모든 시도가 실패하거나 연결 중 signal이
-   * abort 되면 예외를 발생시킵니다.
+   * job 스트림에 연결하며 지수 백오프로 재시도함. 모든 시도가 실패하거나 연결 중 signal이
+   * abort 되면 예외를 발생시킴.
    */
   private async attachStream(): Promise<Response> {
     let lastAttachError: unknown = null;
@@ -366,8 +366,8 @@ class DurableJobStreamPump {
   /**
    * Reattaches to the job stream after a disconnect, respecting the
    * no-progress reattach budget. Returns true when a new reader is installed.
-   * 연결 끊김 후 job 스트림에 다시 연결하며, 진행 없음 재연결 예산을 준수합니다. 새 reader가
-   * 설치되면 true를 반환합니다.
+   * 연결 끊김 후 job 스트림에 다시 연결하며, 진행 없음 재연결 예산을 준수함. 새 reader가
+   * 설치되면 true를 반환함.
    */
   private async reattach(): Promise<boolean> {
     if (this.progressedSinceAttach) this.noProgressReattaches = 0;
@@ -399,8 +399,8 @@ class DurableJobStreamPump {
   /**
    * Consumes one chunk, skipping already-delivered bytes after a reattach.
    * Returns true when the chunk was enqueued, false when it was fully skipped.
-   * 하나의 청크를 소비하며, 재연결 후 이미 전달된 바이트를 건너뜁니다. 청크가 enqueue 되면
-   * true, 완전히 건너뛰면 false를 반환합니다.
+   * 하나의 청크를 소비하며, 재연결 후 이미 전달된 바이트를 건너뜀. 청크가 enqueue 되면
+   * true, 완전히 건너뛰면 false를 반환함.
    */
   private consumeChunk(
     controller: ReadableStreamDefaultController<Uint8Array>,
@@ -424,8 +424,8 @@ class DurableJobStreamPump {
   /**
    * Handles a read failure: aborts, reattaches, or gives up with an error.
    * Returns true when a reattach succeeded and reading should continue.
-   * 읽기 실패를 처리합니다: abort 하거나, 다시 연결하거나, 예외와 함께 포기합니다. 재연결에
-   * 성공해 읽기를 이어가야 하면 true를 반환합니다.
+   * 읽기 실패를 처리함: abort 하거나, 다시 연결하거나, 예외와 함께 포기함. 재연결에
+   * 성공해 읽기를 이어가야 하면 true를 반환함.
    */
   private async handleReadFailure(error: unknown): Promise<boolean> {
     if (this.arg.signal?.aborted) {
@@ -443,8 +443,8 @@ class DurableJobStreamPump {
   /**
    * Reattaches after a non-terminal job status, or gives up with a stream
    * error. Returns true when a reattach succeeded and reading should continue.
-   * 종료 상태가 아닌 job 상태 이후에 다시 연결하거나, 스트림 예외와 함께 포기합니다. 재연결에
-   * 성공해 읽기를 이어가야 하면 true를 반환합니다.
+   * 종료 상태가 아닌 job 상태 이후에 다시 연결하거나, 스트림 예외와 함께 포기함. 재연결에
+   * 성공해 읽기를 이어가야 하면 true를 반환함.
    */
   private async reattachOrGiveUp(
     controller: ReadableStreamDefaultController<Uint8Array>,
@@ -463,8 +463,8 @@ class DurableJobStreamPump {
   /**
    * Handles a completed upstream stream by inspecting the job status. Returns
    * true when a reattach succeeded and reading should continue.
-   * 완료된 업스트림 스트림을 job 상태로 조사하며 처리합니다. 재연결에 성공해 읽기를 이어가야
-   * 하면 true를 반환합니다.
+   * 완료된 업스트림 스트림을 job 상태로 조사하며 처리함. 재연결에 성공해 읽기를 이어가야
+   * 하면 true를 반환함.
    */
   private async handleStreamEnd(
     controller: ReadableStreamDefaultController<Uint8Array>,
@@ -494,7 +494,7 @@ class DurableJobStreamPump {
    * Performs one pull step, returning true when the loop should continue
    * (after a successful reattach) and false when the stream step is finished.
    * 한 번의 pull 단계를 수행하며, 루프를 이어가야 하면 true(재연결 성공 후), 단계를 마쳤으면
-   * false를 반환합니다.
+   * false를 반환함.
    */
   private async pullStep(
     controller: ReadableStreamDefaultController<Uint8Array>,
@@ -516,7 +516,7 @@ class DurableJobStreamPump {
 
   /**
    * Pulls one step from the installed reader, looping across reattaches.
-   * 설치된 reader에서 한 단계씩 읽으며 재연결을 넘어 반복합니다.
+   * 설치된 reader에서 한 단계씩 읽으며 재연결을 넘어 반복함.
    */
   private async pull(
     controller: ReadableStreamDefaultController<Uint8Array>,
@@ -530,7 +530,7 @@ class DurableJobStreamPump {
    * Attaches to the upstream stream and builds the Response returned to the
    * caller, including the upstream status and content type.
    * 업스트림 스트림에 연결하고 호출자에게 반환할 Response를 생성하며 업스트림 상태와
-   * content type을 포함합니다.
+   * content type을 포함함.
    */
   async run(): Promise<Response> {
     const streamResponse = await this.attachStream();

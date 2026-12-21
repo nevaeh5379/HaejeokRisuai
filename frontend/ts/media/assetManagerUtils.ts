@@ -49,7 +49,7 @@ function expandSequenceTokens(
 
 /**
  * Builds the invalid-regex fallback preview with an explanatory error.
- * 정규식이 잘못되었을 때 설명 오류를 담은 대체 미리보기를 만듭니다.
+ * 정규식이 잘못되었을 때 설명 오류를 담은 대체 미리보기를 생성함.
  */
 function invalidRegexPreview(error: unknown): BatchRenamePreview {
   return {
@@ -63,7 +63,7 @@ function invalidRegexPreview(error: unknown): BatchRenamePreview {
 
 /**
  * Builds one preview item per target index, applying pattern and tokens.
- * 대상 인덱스마다 항목 하나를 만들어 패턴과 토큰을 적용합니다.
+ * 대상 인덱스마다 항목 하나를 만들어 패턴과 토큰을 적용함.
  */
 function buildPreviewItems(
   assets: AssetTuple[],
@@ -86,7 +86,7 @@ function buildPreviewItems(
 
 /**
  * Groups final names (renamed or untouched) by owner indices.
- * 최종 이름(변경됨 또는 그대로)을 소유자 인덱스별로 그룹화합니다.
+ * 최종 이름(변경됨 또는 그대로)을 소유자 인덱스별로 그룹화함.
  */
 function groupFinalNameOwners(
   assets: AssetTuple[],
@@ -111,7 +111,7 @@ function groupFinalNameOwners(
 
 /**
  * Marks empty and duplicate preview names in place and counts conflicts.
- * 빈 이름과 중복 이름을 제자리에서 표시하고 충돌 수를 셉니다.
+ * 빈 이름과 중복 이름을 제자리에서 표시하고 충돌 수를 셈.
  */
 function markRenameConflicts(
   items: BatchRenamePreviewItem[],

@@ -22,7 +22,7 @@ type StorageItemResult = Buffer | Uint8Array | null;
 
 /**
  * Resolves the explicit or default asset storage profile.
- * 명시된 또는 기본 에셋 저장소 프로필을 결정합니다.
+ * 명시된 또는 기본 에셋 저장소 프로필을 결정함.
  */
 function resolveStorageProfile(profile?: StorageProfile): StorageProfile {
   if (profile) return profile;
@@ -39,7 +39,7 @@ function resolveStorageProfile(profile?: StorageProfile): StorageProfile {
 
 /**
  * Removes legacy Risu Account sync markers from local storage.
- * 로컬 저장소에서 레거시 Risu Account 동기화 표식을 제거합니다.
+ * 로컬 저장소에서 레거시 Risu Account 동기화 표식을 제거함.
  */
 function clearLegacyAccountMarkers(): void {
   // Remove legacy account-sync markers. Haejeok RisuAI intentionally does
@@ -77,7 +77,7 @@ export class AutoStorage {
 
   /**
    * Reads one item from the active backend with backend-specific options.
-   * 활성 백엔드에서 백엔드별 옵션으로 항목 하나를 읽습니다.
+   * 활성 백엔드에서 백엔드별 옵션으로 항목 하나를 읽음.
    */
   private async readItem(
     key: string,
@@ -136,7 +136,7 @@ export class AutoStorage {
 
   /**
    * Ensures a re-initialization request uses the already configured profile.
-   * 재초기화 요청이 이미 구성된 프로필을 사용하는지 확인합니다.
+   * 재초기화 요청이 이미 구성된 프로필을 사용하는지 확인함.
    */
   private assertProfileCompatible(profile?: StorageProfile): void {
     if (profile && this.profile?.mode !== profile.mode) {
@@ -148,7 +148,7 @@ export class AutoStorage {
 
   /**
    * Creates the concrete backend selected by the storage profile and platform.
-   * 저장소 프로필과 플랫폼에 따라 선택된 구체 백엔드를 생성합니다.
+   * 저장소 프로필과 플랫폼에 따라 선택된 구체 백엔드를 생성함.
    */
   private async createStorage(
     profile: StorageProfile,

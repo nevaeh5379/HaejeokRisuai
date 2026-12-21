@@ -72,10 +72,10 @@ interface TokenizerCacheKey {
 
 /**
  * Builds the cache identity string from a tokenizer cache key.
- * 토크나이저 캐시 키에서 캐시 식별 문자열을 만듭니다.
+ * 토크나이저 캐시 키에서 캐시 식별 문자열을 만듦.
  *
- * @param key - Cache key parts. 캐시 키 부분입니다.
- * @returns Combined identity string. 결합된 식별 문자열입니다.
+ * @param key - Cache key parts. 캐시 키 부분.
+ * @returns Combined identity string. 결합된 식별 문자열.
  */
 function getHash(key: TokenizerCacheKey): string {
   return `${key.data}::${key.aiModel}::${key.customTokenizer}::${key.currentPluginProvider}::${key.googleClaudeTokenizing ? "1" : "0"}::${key.modelInfo.tokenizer}::${key.pluginTokenizer}`;
@@ -109,11 +109,11 @@ export async function encodeWithTokenizer(
 
 /**
  * Resolves the encoding used by a `custom` provider plugin tokenizer.
- * `custom` 프로바이더 플러그인 토크나이저가 사용하는 인코딩을 해석합니다.
+ * `custom` 프로바이더 플러그인 토크나이저가 사용하는 인코딩을 해석함.
  *
- * @param pluginTokenizer - Plugin tokenizer name. 플러그인 토크나이저 이름입니다.
+ * @param pluginTokenizer - Plugin tokenizer name. 플러그인 토크나이저 이름.
  * @returns Tiktoken encoding or `null` when unusable.
- * Tiktoken 인코딩이며, 사용할 수 없으면 `null`입니다.
+ * Tiktoken 인코딩이며, 사용할 수 없으면 `null`.
  */
 function resolvePluginTokenizerEncoding(
   pluginTokenizer: string,
@@ -126,11 +126,11 @@ function resolvePluginTokenizerEncoding(
 
 /**
  * Resolves the encoding declared by the selected model's tokenizer.
- * 선택된 모델의 토크나이저가 선언하는 인코딩을 해석합니다.
+ * 선택된 모델의 토크나이저가 선언하는 인코딩을 해석함.
  *
- * @param modelInfo - Resolved model metadata. 해석된 모델 메타데이터입니다.
+ * @param modelInfo - Resolved model metadata. 해석된 모델 메타데이터.
  * @returns Tiktoken encoding or `null` when undeclared.
- * Tiktoken 인코딩이며, 선언되지 않았으면 `null`입니다.
+ * Tiktoken 인코딩이며, 선언되지 않았으면 `null`.
  */
 function resolveModelTokenizerEncoding(
   modelInfo: LLMModel,
@@ -147,14 +147,14 @@ function resolveModelTokenizerEncoding(
 
 /**
  * Resolves the server-side tiktoken encoding for the effective selection.
- * 유효한 선택에 대한 서버 측 tiktoken 인코딩을 해석합니다.
+ * 유효한 선택에 대한 서버 측 tiktoken 인코딩을 해석함.
  *
- * @param modelInfo - Resolved model metadata. 해석된 모델 메타데이터입니다.
- * @param pluginTokenizer - Plugin tokenizer name. 플러그인 토크나이저 이름입니다.
- * @param aiModel - Selected model id. 선택된 모델 id입니다.
- * @param customTokenizer - User tokenizer override. 사용자 토크나이저 재정의입니다.
+ * @param modelInfo - Resolved model metadata. 해석된 모델 메타데이터.
+ * @param pluginTokenizer - Plugin tokenizer name. 플러그인 토크나이저 이름.
+ * @param aiModel - Selected model id. 선택된 모델 id.
+ * @param customTokenizer - User tokenizer override. 사용자 토크나이저 재정의.
  * @returns Tiktoken encoding or `null` when server counting is impossible.
- * 서버 계산이 불가능하면 `null`입니다.
+ * 서버 계산이 불가능하면 `null`.
  */
 function resolveServerTiktokenEncoding(
   modelInfo: LLMModel,
@@ -208,12 +208,12 @@ const pendingServerTokenBatches = new Map<
  * Coalesces concurrent `/api/tokenize-count` requests for the same encoding
  * issued within the same microtask tick into a single HTTP batch request.
  * 동일 마이크로태스크 틱 안에서 같은 인코딩으로 들어온 `/api/tokenize-count`
- * 요청들을 단일 HTTP 배치 요청으로 병합합니다.
+ * 요청들을 단일 HTTP 배치 요청으로 병합함.
  *
- * @param storage - Active NodeStorage instance. 활성 NodeStorage 인스턴스입니다.
- * @param texts - Texts to count. 토큰 수를 계산할 텍스트 배열입니다.
- * @param encoding - Tiktoken encoding name. Tiktoken 인코딩 이름입니다.
- * @returns Token count per text in matching order. 입력 순서에 대응하는 토큰 수 배열입니다.
+ * @param storage - Active NodeStorage instance. 활성 NodeStorage 인스턴스.
+ * @param texts - Texts to count. 토큰 수를 계산할 텍스트 배열.
+ * @param encoding - Tiktoken encoding name. Tiktoken 인코딩 이름.
+ * @returns Token count per text in matching order. 입력 순서에 대응하는 토큰 수 배열.
  */
 function coalescedServerTokenizeCount(
   storage: NodeStorage,
@@ -264,12 +264,12 @@ interface TokenizerContext {
 
 /**
  * Resolves the tokenizer name declared by the active provider plugin.
- * 활성 프로바이더 플러그인이 선언한 토크나이저 이름을 해석합니다.
+ * 활성 프로바이더 플러그인이 선언한 토크나이저 이름을 해석함.
  *
  * @param currentPluginProvider - Active plugin provider id.
- *   활성 플러그인 프로바이더 id입니다.
+ *   활성 플러그인 프로바이더 id.
  * @returns Plugin tokenizer name, or `"none"` when unset.
- *   설정되지 않았으면 `"none"`입니다.
+ *   설정되지 않았으면 `"none"`.
  */
 function resolvePluginTokenizer(currentPluginProvider: string): string {
   return (
@@ -281,10 +281,10 @@ function resolvePluginTokenizer(currentPluginProvider: string): string {
  * Reads the preset, settings, model, and plugin context used for token
  * accounting, optionally overriding the model used for cache identity.
  * 토큰 계산에 사용되는 프리셋, 설정, 모델, 플러그인 컨텍스트를 읽고,
- * 선택적으로 캐시 식별에 사용할 모델을 재정의합니다.
+ * 선택적으로 캐시 식별에 사용할 모델을 재정의함.
  *
- * @param modelOverride - Optional model id override. 선택적 모델 id 재정의입니다.
- * @returns Resolved tokenizer context. 해석된 토크나이저 컨텍스트입니다.
+ * @param modelOverride - Optional model id override. 선택적 모델 id 재정의.
+ * @returns Resolved tokenizer context. 해석된 토크나이저 컨텍스트.
  */
 async function readTokenizerContext(
   modelOverride?: string,
@@ -315,11 +315,11 @@ async function readTokenizerContext(
  * Counts tokens for texts missing from the count cache, preferring the
  * server batch endpoint and falling back to local encoding.
  * 카운트 캐시에 없는 텍스트들의 토큰 수를 계산하며, 서버 배치 엔드포인트를
- * 우선 사용하고 로컬 인코딩으로 대체합니다.
+ * 우선 사용하고 로컬 인코딩으로 대체함.
  *
- * @param context - Tokenizer context. 토크나이저 컨텍스트입니다.
- * @param missingTexts - Texts without cached counts. 캐시된 수치가 없는 텍스트입니다.
- * @returns Token count per missing text. 누락된 텍스트별 토큰 수입니다.
+ * @param context - Tokenizer context. 토크나이저 컨텍스트.
+ * @param missingTexts - Texts without cached counts. 캐시된 수치가 없는 텍스트.
+ * @returns Token count per missing text. 누락된 텍스트별 토큰 수.
  */
 async function countMissingTexts(
   context: TokenizerContext,
@@ -339,12 +339,12 @@ async function countMissingTexts(
  * Attempts server-side batch tokenization; returns `null` when the server
  * route is unavailable or the request fails.
  * 서버 측 배치 토큰화를 시도하며, 서버 경로를 사용할 수 없거나 요청이
- * 실패하면 `null`을 반환합니다.
+ * 실패하면 `null`을 반환함.
  *
- * @param context - Tokenizer context. 토크나이저 컨텍스트입니다.
- * @param missingTexts - Texts to count. 계산할 텍스트입니다.
+ * @param context - Tokenizer context. 토크나이저 컨텍스트.
+ * @param missingTexts - Texts to count. 계산할 텍스트.
  * @returns Server counts, or `null` when unavailable.
- * 서버 카운트이며, 사용할 수 없으면 `null`입니다.
+ * 서버 카운트이며, 사용할 수 없으면 `null`.
  */
 async function tryServerTokenCount(
   context: TokenizerContext,
@@ -382,10 +382,10 @@ async function tryServerTokenCount(
 /**
  * Writes freshly computed counts into the result array and the optional
  * token count cache.
- * 새로 계산된 수치를 결과 배열과 선택적 토큰 수 캐시에 기록합니다.
+ * 새로 계산된 수치를 결과 배열과 선택적 토큰 수 캐시에 기록함.
  *
  * @param options - Results, texts, indexes, and counts to store.
- *   저장할 결과, 텍스트, 인덱스, 수치입니다.
+ *   저장할 결과, 텍스트, 인덱스, 수치.
  */
 function storeTokenCounts(options: {
   context: TokenizerContext;
@@ -478,10 +478,10 @@ export async function encode(
  * Resolves the tokenize route for the effective openrouter/custom/model
  * selection, mirroring the historical fallback chain.
  * 유효한 openrouter/custom/모델 선택에 대해 토큰화 경로를 해석하며,
- * 과거 대체 체인을 미러링합니다.
+ * 과거 대체 체인을 미러링함.
  *
- * @param context - Tokenizer context. 토크나이저 컨텍스트입니다.
- * @returns Resolved tokenize route. 해석된 토큰화 경로입니다.
+ * @param context - Tokenizer context. 토크나이저 컨텍스트.
+ * @returns Resolved tokenize route. 해석된 토큰화 경로.
  */
 function resolveEncodeRoute(context: TokenizerContext): TokenizeRoute {
   if (context.aiModel === "openrouter" || context.aiModel === "reverse_proxy") {
@@ -557,11 +557,11 @@ async function tokenizeGoogleCloud(text: string) {
 
 /**
  * Tokenizes text through the custom provider plugin tokenizer function.
- * 사용자 정의 프로바이더 플러그인 토크나이저 함수로 텍스트를 토큰화합니다.
+ * 사용자 정의 프로바이더 플러그인 토크나이저 함수로 텍스트를 토큰화함.
  *
- * @param data - Text to tokenize. 토큰화할 텍스트입니다.
+ * @param data - Text to tokenize. 토큰화할 텍스트.
  * @returns Encoded tokens, or `[0]` when no plugin function exists.
- * 인코딩된 토큰이며, 플러그인 함수가 없으면 `[0]`입니다.
+ * 인코딩된 토큰이며, 플러그인 함수가 없으면 `[0]`.
  */
 async function tokenizeWithPluginRoute(
   data: string,
@@ -738,11 +738,11 @@ type StrongBanBias = { [key: number]: number };
  * Parses a cached strong-ban bias payload, rejecting anything that is not a
  * flat object of finite numbers.
  * 캐시된 strong-ban 바이어스 페이로드를 구문 분석하며, 유한수가 아닌
- * 평탄 객체가 아닌 값은 거부합니다.
+ * 평탄 객체가 아닌 값은 거부함.
  *
- * @param raw - Cached JSON text. 캐시된 JSON 텍스트입니다.
+ * @param raw - Cached JSON text. 캐시된 JSON 텍스트.
  * @returns Parsed bias, or `null` when invalid.
- * 구문 분석된 바이어스이며, 잘못되면 `null`입니다.
+ * 구문 분석된 바이어스이며, 잘못되면 `null`.
  */
 function parseStrongBanCache(raw: string): StrongBanBias | null {
   const parsed: unknown = JSON.parse(raw);
@@ -767,10 +767,10 @@ function parseStrongBanCache(raw: string): StrongBanBias | null {
  * Collects the first token of every banned character that tokenizes to a
  * non-empty sequence, which must never be banned.
  * 비어 있지 않은 시퀀스로 토큰화되는 모든 금지 문자의 첫 토큰을 수집하며,
- * 이는 절대 금지되어서는 안 됩니다.
+ * 이는 절대 금지되어서는 안 됨.
  *
- * @param banChars - 조사할 문자입니다.
- * @returns Unbanned first tokens. 금지 해제될 첫 토큰입니다.
+ * @param banChars - Characters to inspect. 조사할 문자.
+ * @returns Unbanned first tokens. 금지 해제될 첫 토큰.
  */
 async function collectUnbanChars(banChars: string): Promise<Set<number>> {
   const unbanChars = new Set<number>();
@@ -783,10 +783,10 @@ async function collectUnbanChars(banChars: string): Promise<Set<number>> {
 
 /**
  * Builds the case/trim variants of the input text used for ban probing.
- * 금지 조사에 사용되는 입력 텍스트의 대소문자/공백 제거 변형을 만듭니다.
+ * 금지 조사에 사용되는 입력 텍스트의 대소문자/공백 제거 변형을 만듦.
  *
- * @param data - Input text. 입력 텍스트입니다.
- * @returns Alternative text variants. 대체 텍스트 변형입니다.
+ * @param data - Input text. 입력 텍스트.
+ * @returns Alternative text variants. 대체 텍스트 변형.
  */
 function buildCharAlternatives(data: string): string[] {
   return [
@@ -803,12 +803,12 @@ function buildCharAlternatives(data: string): string[] {
  * Bans one character and its prefix/suffix variants unless its first token
  * is unbanned.
  * 첫 토큰이 금지 해제되지 않은 한, 한 문자와 그 접두사/접미사 변형을
- * 금지합니다.
+ * 금지함.
  *
- * @param char - Character to ban. 금지할 문자입니다.
- * @param charAlt - Alternative text variants. 대체 텍스트 변형입니다.
- * @param unbanChars - Tokens that must stay unbanned. 금지 해제 유지될 토큰입니다.
- * @param bias - Bias table being mutated. 변경 중인 바이어스 표입니다.
+ * @param char - Character to ban. 금지할 문자.
+ * @param charAlt - Alternative text variants. 대체 텍스트 변형.
+ * @param unbanChars - Tokens that must stay unbanned. 금지 해제 유지될 토큰.
+ * @param bias - Bias table being mutated. 변경 중인 바이어스 표.
  */
 async function banCharWithAlternatives(
   char: string,
@@ -865,11 +865,11 @@ type CharTextSource = Exclude<TokenCharSource, groupChat>;
  * Resolves the active character, falling back to the selected character id
  * from SQL storage.
  * 활성 캐릭터를 해석하며, 필요 시 SQL 저장소에서 선택된 캐릭터 id로
- * 대체합니다.
+ * 대체함.
  *
- * @param char - Caller-supplied character. 호출자가 제공한 캐릭터입니다.
+ * @param char - Caller-supplied character. 호출자가 제공한 캐릭터.
  * @returns Active character, or `null`/`undefined` when unavailable.
- * 활성 캐릭터이며, 사용할 수 없으면 `null`/`undefined`입니다.
+ * 활성 캐릭터이며, 사용할 수 없으면 `null`/`undefined`.
  */
 async function resolveActiveChar(
   char?: CharacterFields | character | groupChat | null,
@@ -891,10 +891,10 @@ async function resolveActiveChar(
 
 /**
  * Strips empty lines and `@@` lorebook directives from one lore entry.
- * 하나의 로어북 항목에서 빈 줄과 `@@` 로어북 지침을 제거합니다.
+ * 하나의 로어북 항목에서 빈 줄과 `@@` 로어북 지침을 제거함.
  *
- * @param content - 원시 로어북 콘텐츠입니다.
- * @returns Stripped text. 제거된 텍스트입니다.
+ * @param content - 원시 로어북 콘텐츠.
+ * @returns Stripped text. 제거된 텍스트.
  */
 function stripLoreContent(content: string): string {
   let stripped = "";
@@ -910,11 +910,11 @@ function stripLoreContent(content: string): string {
 
 /**
  * Builds normalized dynamic texts from the character's global lorebook.
- * 캐릭터의 전역 로어북에서 정규화된 동적 텍스트를 만듭니다.
+ * 캐릭터의 전역 로어북에서 정규화된 동적 텍스트를 만듦.
  *
- * @param active - Active character data. 활성 캐릭터 데이터입니다.
- * @param normalize - Char-name substitution function. 캐릭터 이름 치환 함수입니다.
- * @returns 정규화된 로어북 텍스트입니다.
+ * @param active - Active character data. 활성 캐릭터 데이터.
+ * @param normalize - Char-name substitution function. 캐릭터 이름 치환 함수.
+ * @returns 정규화된 로어북 텍스트.
  */
 function buildDynamicTexts(
   active: CharTextSource,
@@ -937,10 +937,10 @@ interface CharTokenTexts {
 
 /**
  * Collects persistent and dynamic token-counting texts for a character.
- * 캐릭터의 지속적/동적 토큰 계산 텍스트를 수집합니다.
+ * 캐릭터의 지속적/동적 토큰 계산 텍스트를 수집함.
  *
- * @param active - Active character data. 활성 캐릭터 데이터입니다.
- * @returns Texts and the persistent/dynamic split. 텍스트와 지속/동적 경계입니다.
+ * @param active - Active character data. 활성 캐릭터 데이터.
+ * @returns Texts and the persistent/dynamic split. 텍스트와 지속/동적 경계.
  */
 function collectCharTexts(active: CharTextSource): CharTokenTexts {
   const charName = active.name;
@@ -962,12 +962,12 @@ function collectCharTexts(active: CharTextSource): CharTokenTexts {
 
 /**
  * Sums token counts in the half-open range `[from, to)`.
- * 반열린 구간 `[from, to)`의 토큰 수를 합산합니다.
+ * 반열린 구간 `[from, to)`의 토큰 수를 합산함.
  *
- * @param counts - Count array. 수치 배열입니다.
+ * @param counts - Count array. 수치 배열.
  * @param from - Range start (inclusive). 구간 시작(포함).
  * @param to - Range end (exclusive). 구간 끝(불포함).
- * @returns Summed counts. 합산된 수치입니다.
+ * @returns Summed counts. 합산된 수치.
  */
 function sumCounts(counts: number[], from: number, to: number): number {
   let total = 0;

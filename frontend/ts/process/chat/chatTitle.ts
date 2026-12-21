@@ -18,13 +18,8 @@ const recentCount = 12;
 const pending = new Set<string>();
 
 /**
- * Generates a short descriptive title for a chat using the auxiliary model and
- * persists it via `ISqlStorage` if the chat was not renamed in the meantime.
- *
- * 보조 모델을 사용해 채팅의 짧은 제목을 생성하고, 그사이 채팅 이름이 바뀌지
- * 않았으면 `ISqlStorage`에 저장합니다.
- *
- * @param target - Character and chat identifiers to rename. / 이름을 변경할 캐릭터와 채팅 식별자.
+ * Builds a short dialogue excerpt from visible, non-comment messages.
+ * 표시되는 비주석 메시지에서 짧은 대화 발췌본을 구성함.
  */
 function buildExcerpt(messages: Message[]): string {
   return messages
@@ -35,7 +30,7 @@ function buildExcerpt(messages: Message[]): string {
 
 /**
  * Narrows a field-key list to a non-empty tuple for storage read calls.
- * 저장소 읽기 호출에 사용할 비어 있지 않은 튜플로 필드 키 목록을 좁힙니다.
+ * 저장소 읽기 호출에 사용할 비어 있지 않은 튜플로 필드 키 목록을 좁힘.
  */
 function nonEmptyReadKeys<K>(keys: readonly K[]): [K, ...K[]] {
   const [first, ...rest] = keys;
@@ -68,6 +63,15 @@ function extractGeneratedTitle(response: Awaited<ReturnType<typeof requestChatDa
     .trim();
 }
 
+/**
+ * Generates a short descriptive title for a chat using the auxiliary model and
+ * persists it via `ISqlStorage` if the chat was not renamed in the meantime.
+ *
+ * 보조 모델을 사용해 채팅의 짧은 제목을 생성하고, 그사이 채팅 이름이 바뀌지
+ * 않았으면 `ISqlStorage`에 저장함.
+ *
+ * @param target - Character and chat identifiers to rename. 이름을 변경할 캐릭터와 채팅 식별자.
+ */
 export async function renameChatWithAI(target: ChatTitleTarget): Promise<void> {
   if (!target.chatId || pending.has(target.chatId)) {
     return;

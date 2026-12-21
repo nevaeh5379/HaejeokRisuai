@@ -20,11 +20,11 @@ async function readActivePresetFields<K extends keyof PresetFields>(
 
 /**
  * Resolves a display label for a model identifier from current preset/global settings.
- * 현재 프리셋·전역 설정에서 모델 식별자의 표시 레이블을 조회합니다.
+ * 현재 프리셋·전역 설정에서 모델 식별자의 표시 레이블을 조회함.
  *
- * @param id - Internal or provider model identifier. 내부 또는 제공자 모델 식별자입니다.
- * @param registeredName - Optional already-known display name. 선택적으로 이미 알려진 표시 이름입니다.
- * @returns Display label; never substitute into a provider request. 표시 레이블이며 제공자 요청에는 대체하지 않습니다.
+ * @param id - Internal or provider model identifier. 내부 또는 제공자 모델 식별자.
+ * @param registeredName - Optional already-known display name. 선택적 기존 표시 이름.
+ * @returns Display label; never substitute into a provider request. 표시 레이블(제공자 요청에 대체 금지).
  */
 export async function getRequestModelLabel(
   id: string,
@@ -92,10 +92,10 @@ function ollamaModelLabel(
 
 /**
  * Resolves the runtime generation model string from current preset/global settings.
- * 현재 프리셋·전역 설정에서 런타임 생성 모델 문자열을 결정합니다.
+ * 현재 프리셋·전역 설정에서 런타임 생성 모델 문자열을 결정함.
  *
- * @param name - Optional provider/model key overriding the active preset model. 활성 프리셋 모델을 덮어쓸 선택적 제공자·모델 키입니다.
- * @returns Normalized model string used by generation code. 생성 코드가 사용하는 정규화된 모델 문자열입니다.
+ * @param name - Optional provider/model key overriding the active preset model. 활성 프리셋 모델을 덮어쓸 선택적 제공자·모델 키.
+ * @returns Normalized model string used by generation code. 생성 코드가 사용하는 정규화된 모델 문자열.
  */
 export async function getGenerationModelString(name?: string): Promise<string> {
   const sql = await getSqlStorage();

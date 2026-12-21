@@ -14,7 +14,7 @@ import type {
   OldTavernChar,
 } from "./types";
 
-/** Result of converting an optional character book. 선택적 캐릭터북 변환 결과입니다. */
+/** Result of converting an optional character book. 선택적 캐릭터북 변환 결과. */
 type CharbookConversion = {
   lorebook: loreBook[];
   loresettings: loreSettings | undefined;
@@ -23,7 +23,7 @@ type CharbookConversion = {
 
 /**
  * Converts the optional character book attached to an off-spec card.
- * 오프 스펙 카드에 첨부된 선택적 캐릭터북을 변환합니다.
+ * 오프 스펙 카드에 첨부된 선택적 캐릭터북을 변환함.
  */
 function convertOptionalCharbook(
   charbook: CharacterBook | null | undefined,
@@ -110,7 +110,7 @@ function toLoreMode(mode: string | undefined): loreBook["mode"] {
 
 /**
  * Narrows a JSON value to a number, undefined for any other value.
- * JSON 값을 숫자로 좁히며, 그 외 값에는 undefined를 반환합니다.
+ * JSON 값을 숫자로 좁히며, 그 외 값에는 undefined를 반환함.
  */
 function jsonNumber(value: JsonValue | undefined): number | undefined {
   return typeof value === "number" ? value : undefined;
@@ -118,7 +118,7 @@ function jsonNumber(value: JsonValue | undefined): number | undefined {
 
 /**
  * Narrows a JSON value to a lore cache object, null when malformed.
- * JSON 값을 loreBook 캐시 객트로 좁히며, 잘못된 경우 undefined를 반환합니다.
+ * JSON 값을 loreBook 캐시 객체로 좁히며, 잘못된 경우 undefined를 반환함.
  */
 function toLoreCache(value: JsonValue | undefined): loreBook["loreCache"] {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -137,7 +137,7 @@ function toLoreCache(value: JsonValue | undefined): loreBook["loreCache"] {
 
 /**
  * Prefixes each key with a marker line, prepending the result to content.
- * 각 키에 마커 줄을 붙여 결과를 콘텐츠 앞에 추가합니다.
+ * 각 키에 마커 줄을 붙여 결과를 콘텐츠 앞에 추가함.
  */
 function applyKeyMarkers(
   keys: string[],
@@ -153,7 +153,7 @@ function applyKeyMarkers(
 
 /**
  * Applies selective-key logic markers, mutating the entry in place.
- * 선택적 키 논리 마커를 적용하며 엔트리를 제자리에서 변경합니다.
+ * 선택적 키 논리 마커를 적용하며 엔트리를 제자리에서 변경함.
  */
 function applySelectiveLogic(book: charBookEntry, content: string): string {
   const extensions = book.extensions;
@@ -187,7 +187,7 @@ function applySelectiveLogic(book: charBookEntry, content: string): string {
 
 /**
  * Migrates probability and position extension markers into the content.
- * 확률 및 위치 확장 마커를 콘텐츠로 변환합니다.
+ * 확률 및 위치 확장 마커를 콘텐츠로 변환함.
  */
 function migratePositionMarkers(book: charBookEntry, content: string): string {
   let next = content;
@@ -219,7 +219,7 @@ function migratePositionMarkers(book: charBookEntry, content: string): string {
 
 /**
  * Migrates legacy entry extensions into content markers, mutating in place.
- * 레거시 엔트리 확장 콘텐츠를 마커로 변환하며 제자리에서 변경합니다.
+ * 레거시 엔트리 확장 콘텐츠를 마커로 변환하며 제자리에서 변경함.
  */
 function migrateEntryContent(book: charBookEntry, content: string): string {
   let next = migratePositionMarkers(book, content);
@@ -243,7 +243,7 @@ function migrateEntryContent(book: charBookEntry, content: string): string {
 
 /**
  * Builds a legacy lorebook entry from a character book entry.
- * 캐릭터북 엔트리로부터 레거시 loreBook 엔트리를 생성합니다.
+ * 캐릭터북 엔트리로부터 레거시 loreBook 엔트리를 생성함.
  */
 function buildLoreBookEntry(book: charBookEntry, content: string): loreBook {
   return {

@@ -70,7 +70,7 @@ const openAIChatExtraListSchema = z.array(openAIChatExtraSchema);
 /**
  * Normalizes formatted legacy chat messages into provider-ready typed messages
  * at the request boundary.
- * 요청 경계에서 형식화된 레거시 채팅 메시지를 제공자용 타입 메시지로 정규화합니다.
+ * 요청 경계에서 형식화된 레거시 채팅 메시지를 제공자용 메시지로 정규화함.
  */
 export function parseOpenAIChatExtras(
   messages: readonly OpenAIChat[],
@@ -89,7 +89,7 @@ export function parseOpenAIChatExtras(
 
 /**
  * Parses one formatted chat message into the extended provider message shape.
- * 형식화된 채팅 메시지 하나를 확장된 제공자 메시지 형태로 파싱합니다.
+ * 형식화된 채팅 메시지 하나를 확장된 제공자 메시지 형태로 파싱함.
  */
 export function parseOpenAIChatExtra(message: OpenAIChat): OpenAIChatExtra {
   const parsed = openAIChatExtraSchema.safeParse(message);
@@ -215,7 +215,7 @@ export type StoredToolCalls = z.infer<typeof storedToolCallsSchema>;
 
 /**
  * Normalizes stored streaming tool call values into typed function tool calls.
- * 저장된 스트리밍 도구 호출 값을 타입이 지정된 함수 도구 호출로 변환합니다.
+ * 저장된 스트리밍 도구 호출 값을 함수 도구 호출로 변환함.
  */
 export function normalizeStoredToolCalls(
   parsed: StoredToolCalls | null,
@@ -403,7 +403,7 @@ const responseInputItemArraySchema = z.array(responseItemSchema);
 
 /**
  * Validates and normalizes response input items before they are sent to the provider.
- * 제공자에게 전송하기 전에 응답 입력 항목을 검증하고 정규화합니다.
+ * 제공자에게 전송하기 전에 응답 입력 항목을 검증하고 정규화함.
  */
 export function parseResponseInputItems(value: JsonValue): ResponseItem[] {
   const parsed = responseInputItemArraySchema.safeParse(value);
@@ -429,7 +429,7 @@ export type ResponsesStoredCalls = z.infer<typeof responsesStoredCallsSchema>;
 
 /**
  * Normalizes stored Responses API tool calls into typed function call items.
- * 저장된 Responses API 도구 호출을 타입이 지정된 함수 호출 항목으로 정규화합니다.
+ * 저장된 Responses API 도구 호출을 함수 호출 항목으로 정규화함.
  */
 export function normalizeResponsesStoredCalls(
   parsed: ResponsesStoredCalls | null,

@@ -291,7 +291,7 @@ export const colorSchemePresets = colorShemes;
 
 /**
  * Explicit list of every built-in color scheme name.
- * 모든 내장 컬러 스킴 이름의 명시적 목록입니다.
+ * 모든 내장 컬러 스킴 이름의 명시적 목록.
  */
 const COLOR_SCHEME_NAMES = [
   "default",
@@ -372,7 +372,7 @@ export async function updateCustomColorScheme() {
 
 /**
  * Maps theme CSS variable names to color scheme fields.
- * 테마 CSS 변수 이름을 컬러 스킴 필드에 매핑합니다.
+ * 테마 CSS 변수 이름을 컬러 스킴 필드에 매핑함.
  */
 const THEME_CSS_VARIABLES: [string, keyof ColorScheme][] = [
   ["--risu-theme-bgcolor", "bgcolor"],
@@ -388,9 +388,9 @@ const THEME_CSS_VARIABLES: [string, keyof ColorScheme][] = [
 
 /**
  * Applies a color scheme to theme CSS variables and document metadata.
- * 컬러 스킴을 테마 CSS 변수와 문서 메타데이터에 적용합니다.
+ * 컬러 스킴을 테마 CSS 변수와 문서 메타데이터에 적용함.
  *
- * @param colorScheme - Scheme to apply. 적용할 스킴입니다.
+ * @param colorScheme - Scheme to apply. 적용할 스킴.
  */
 function applyColorSchemeCssVariables(colorScheme: ColorScheme): void {
   for (const [cssVar, field] of THEME_CSS_VARIABLES) {
@@ -480,7 +480,7 @@ export async function importColorScheme() {
 
 /**
  * Six font color values applied as `--FontColor*` CSS variables.
- * `--FontColor*` CSS 변수로 적용되는 여섯 가지 글꼴 색상 값입니다.
+ * `--FontColor*` CSS 변수로 적용되는 여섯 가지 글꼴 색상 값.
  */
 interface FontColorPalette {
   standard: string;
@@ -542,10 +542,10 @@ const HIGH_CONTRAST_LIGHT_PALETTE: FontColorPalette = {
 
 /**
  * Writes a font color palette to the `--FontColor*` CSS variables.
- * 글꼴 색상 팔레트를 `--FontColor*` CSS 변수에 기록합니다.
+ * 글꼴 색상 팔레트를 `--FontColor*` CSS 변수에 기록함.
  *
- * @param root - Document root element. 문서 루트 요소입니다.
- * @param palette - Palette to write. 기록할 팔레트입니다.
+ * @param root - Document root element. 문서 루트 요소.
+ * @param palette - Palette to write. 기록할 팔레트.
  */
 function applyFontPalette(root: HTMLElement, palette: FontColorPalette): void {
   root.style.setProperty("--FontColorStandard", palette.standard);
@@ -558,11 +558,11 @@ function applyFontPalette(root: HTMLElement, palette: FontColorPalette): void {
 
 /**
  * Resolves the palette for the standard text theme.
- * 표준 텍스트 테마에 사용되는 팔레트를 해결합니다.
+ * 표준 텍스트 테마에 사용되는 팔레트를 해결함.
  *
- * @param isFluent - Fluent theme active. Fluent 테마 활성 여부입니다.
- * @param colorScheme - Active color scheme type. 활성 컬러 스킴 종류입니다.
- * @returns Matching font color palette. 일치하는 글꼴 색상 팔레트입니다.
+ * @param isFluent - Fluent theme active. Fluent 테마 활성 여부.
+ * @param colorScheme - Active color scheme type. 활성 컬러 스킴 종류.
+ * @returns Matching font color palette. 일치하는 글꼴 색상 팔레트.
  */
 function resolveStandardPalette(
   isFluent: boolean,
@@ -580,7 +580,7 @@ function resolveStandardPalette(
 
 /**
  * Inputs shared by the text theme application helpers.
- * 텍스트 테마 적용 헬퍼들이 공유하는 입력값입니다.
+ * 텍스트 테마 적용 헬퍼들이 공유하는 입력값.
  */
 interface TextThemeContext {
   root: HTMLElement;
@@ -600,9 +600,9 @@ interface TextThemeContext {
 
 /**
  * Applies the custom text theme colors when a custom theme is stored.
- * 커스텀 텍스트 테마가 저장되어 있으면 커스텀 텍스트 테마 색상을 적용합니다.
+ * 커스텀 텍스트 테마가 저장되어 있으면 커스텀 텍스트 테마 색상을 적용함.
  *
- * @param context - Shared text theme context. 공유 텍스트 테마 컨텍스트입니다.
+ * @param context - Shared text theme context. 공유 텍스트 테마 컨텍스트.
  */
 function applyCustomTextTheme(context: TextThemeContext): void {
   const customTextTheme = context.customTextTheme;
@@ -635,10 +635,10 @@ function applyCustomTextTheme(context: TextThemeContext): void {
 
 /**
  * Applies the text theme font colors for the given theme name.
- * 지정된 테마 이름에 대해 텍스트 테마 글꼴 색상을 적용합니다.
+ * 지정된 테마 이름에 대해 텍스트 테마 글꼴 색상을 적용함.
  *
- * @param textTheme - Theme name to apply. 적용할 테마 이름입니다.
- * @param context - Shared text theme context. 공유 텍스트 테마 컨텍스트입니다.
+ * @param textTheme - Theme name to apply. 적용할 테마 이름.
+ * @param context - Shared text theme context. 공유 텍스트 테마 컨텍스트.
  */
 function applyTextTheme(
   textTheme: string | undefined,
@@ -667,12 +667,12 @@ function applyTextTheme(
 
 /**
  * Applies the font family CSS variable for the selected font setting.
- * 선택된 글꼴 설정에 대해 글꼴 패밀리 CSS 변수를 적용합니다.
+ * 선택된 글꼴 설정에 대해 글꼴 패밀리 CSS 변수를 적용함.
  *
- * @param root - Document root element. 문서 루트 요소입니다.
- * @param font - Selected font name. 선택된 글꼴 이름입니다.
- * @param customFont - Custom font family string. 커스텀 글꼴 패밀리 문자열입니다.
- * @param isFluent - Fluent theme active. Fluent 테마 활성 여부입니다.
+ * @param root - Document root element. 문서 루트 요소.
+ * @param font - Selected font name. 선택된 글꼴 이름.
+ * @param customFont - Custom font family string. 커스텀 글꼴 패밀리 문자열.
+ * @param isFluent - Fluent theme active. Fluent 테마 활성 여부.
  */
 function applyFontFamily(
   root: HTMLElement,

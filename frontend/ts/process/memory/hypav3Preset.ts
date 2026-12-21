@@ -27,7 +27,7 @@ const DEFAULT_SETTINGS: HypaV3Settings = {
 
 /**
  * Applies string-valued preset overrides whose runtime type matches.
- * 런타임 타입이 일치하는 문자열형 프리셋 재정의값만 적용합니다.
+ * 런타임 타입이 일치하는 문자열형 프리셋 재정의값만 적용함.
  */
 function applyStringOverrides(
   settings: HypaV3Settings,
@@ -49,7 +49,7 @@ function applyStringOverrides(
 
 /**
  * Applies the first half of numeric preset overrides whose runtime type matches.
- * 런타임 타입이 일치하는 숫자형 프리셋 재정의값의 앞부분만 적용합니다.
+ * 런타임 타입이 일치하는 숫자형 프리셋 재정의값의 앞부분만 적용함.
  */
 function applyNumericOverridesA(
   settings: HypaV3Settings,
@@ -79,7 +79,7 @@ function applyNumericOverridesA(
 
 /**
  * Applies the second half of numeric preset overrides whose runtime type matches.
- * 런타임 타입이 일치하는 숫자형 프리셋 재정의값의 뒷부분만 적용합니다.
+ * 런타임 타입이 일치하는 숫자형 프리셋 재정의값의 뒷부분만 적용함.
  */
 function applyNumericOverridesB(
   settings: HypaV3Settings,
@@ -109,7 +109,7 @@ function applyNumericOverridesB(
 
 /**
  * Applies boolean-valued preset overrides whose runtime type matches.
- * 런타임 타입이 일치하는 불리언형 프리셋 재정의값만 적용합니다.
+ * 런타임 타입이 일치하는 불리언형 프리셋 재정의값만 적용함.
  */
 function applyBooleanOverrides(
   settings: HypaV3Settings,
@@ -145,7 +145,7 @@ function applyBooleanOverrides(
  * Applies each override whose runtime type matches the default value's type,
  * mirroring the legacy Object.assign-based merge without dynamic key writes.
  * 각 재정의값의 런타임 타입이 기본값의 타입과 일치할 때만 적용하며,
- * 동적 키 쓰기를 쓰지 않는 기존의 Object.assign 기반 병합을 그대로 따릅니다.
+ * 동적 키 쓰기를 쓰지 않는 기존의 Object.assign 기반 병합을 그대로 따름.
  */
 function applyMatchingOverrides(
   settings: HypaV3Settings,

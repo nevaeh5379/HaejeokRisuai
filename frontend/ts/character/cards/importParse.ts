@@ -12,10 +12,10 @@ import { triggerscriptSchema } from "./importTriggerSchema";
 
 /**
  * Parses JSON text, throwing on malformed input like `JSON.parse`.
- * 잘못된 입력에서 `JSON.parse`와 동일하게 예외를 던지며 JSON 텍스트를 파싱합니다.
+ * 잘못된 입력에서 `JSON.parse`와 동일하게 예외를 던지며 JSON 텍스트를 파싱한다.
  *
- * @param text - Raw JSON text. 원본 JSON 텍스트입니다.
- * @returns Parsed JSON value (possibly `null`). 파싱된 JSON 값(`null`일 수 있음)입니다.
+ * @param text - Raw JSON text. 원본 JSON 텍스트.
+ * @returns Parsed JSON value (possibly `null`). 파싱된 JSON 값(`null`일 수 있음).
  */
 export function parseJsonText(text: string): JsonValue {
   const value: unknown = JSON.parse(text);
@@ -24,10 +24,10 @@ export function parseJsonText(text: string): JsonValue {
 
 /**
  * Narrows a JSON value to a plain object, undefined otherwise.
- * JSON 값을 일반 객체로 좁히며 그 외에는 undefined를 반환합니다.
+ * JSON 값을 일반 객체로 좁히며 그 외에는 undefined를 반환한다.
  *
- * @param value - Candidate JSON value. 후보 JSON 값입니다.
- * @returns The object view, or undefined. 객체 뷰 또는 undefined입니다.
+ * @param value - Candidate JSON value. 후보 JSON 값.
+ * @returns The object view, or undefined. 객체 뷰 또는 undefined.
  */
 export function toJsonObject(
   value: JsonValue | undefined,
@@ -40,11 +40,11 @@ export function toJsonObject(
 
 /**
  * Reads a string field, undefined when missing or not a string.
- * 문자열 필드를 읽으며 없거나 문자열이 아니면 undefined를 반환합니다.
+ * 문자열 필드를 읽으며 없거나 문자열이 아니면 undefined를 반환한다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @param key - Field key. 필드 키입니다.
- * @returns Field value or undefined. 필드 값 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @param key - Field key. 필드 키.
+ * @returns Field value or undefined. 필드 값 또는 undefined.
  */
 export function jsonText(
   value: JsonObject | undefined,
@@ -56,11 +56,11 @@ export function jsonText(
 
 /**
  * Reads a boolean field, undefined when missing or not a boolean.
- * 불리언 필드를 읽으며 없거나 불리언이 아니면 undefined를 반환합니다.
+ * 불리언 필드를 읽으며 없거나 불리언이 아니면 undefined를 반환한다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @param key - Field key. 필드 키입니다.
- * @returns Field value or undefined. 필드 값 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @param key - Field key. 필드 키.
+ * @returns Field value or undefined. 필드 값 또는 undefined.
  */
 export function jsonBoolean(
   value: JsonObject | undefined,
@@ -72,11 +72,11 @@ export function jsonBoolean(
 
 /**
  * Reads a finite number field, undefined otherwise.
- * 유한한 숫자 필드를 읽으며 그 외에는 undefined를 반환합니다.
+ * 유한한 숫자 필드를 읽으며 그 외에는 undefined를 반환한다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @param key - Field key. 필드 키입니다.
- * @returns Field value or undefined. 필드 값 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @param key - Field key. 필드 키.
+ * @returns Field value or undefined. 필드 값 또는 undefined.
  */
 export function jsonNumber(
   value: JsonObject | undefined,
@@ -89,11 +89,11 @@ export function jsonNumber(
 
 /**
  * Reads a string array field, undefined when malformed.
- * 문자열 배열 필드를 읽으며 잘못된 경우 undefined를 반환합니다.
+ * 문자열 배열 필드를 읽으며 잘못된 경우 undefined를 반환한다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @param key - Field key. 필드 키입니다.
- * @returns String array or undefined. 문자열 배열 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @param key - Field key. 필드 키.
+ * @returns String array or undefined. 문자열 배열 또는 undefined.
  */
 export function jsonStringArray(
   value: JsonObject | undefined,
@@ -111,10 +111,10 @@ export function jsonStringArray(
 
 /**
  * Converts a legacy numeric character version to its string form.
- * 레거시 숫자 캐릭터 버전을 문자열 형태로 변환합니다.
+ * 레거시 숫자 캐릭터 버전을 문자열 형태로 변환한다.
  *
- * @param value - Raw version value. 원본 버전 값입니다.
- * @returns String version, undefined for other values. 문자열 버전 또는 기타 값의 경우 undefined입니다.
+ * @param value - Raw version value. 원본 버전 값.
+ * @returns String version, undefined for other values. 문자열 버전, 기타 값이면 undefined.
  */
 export function toCharacterVersion(
   value: JsonValue | undefined,
@@ -128,10 +128,10 @@ export function toCharacterVersion(
 
 /**
  * Reads a `[string, string]` tuple entry from a list field.
- * 목록 필드에서 `[string, string]` 튜플 엔트리를 읽습니다.
+ * 목록 필드에서 `[string, string]` 튜플 엔트리를 읽는다.
  *
- * @param entry - Raw list entry. 원본 목록 엔트리입니다.
- * @returns Tuple or undefined. 튜플 또는 undefined입니다.
+ * @param entry - Raw list entry. 원본 목록 엔트리.
+ * @returns Tuple or undefined. 튜플 또는 undefined.
  */
 function toStringPairEntry(entry: JsonValue): [string, string] | undefined {
   if (!Array.isArray(entry) || entry.length < 2) return undefined;
@@ -145,10 +145,10 @@ function toStringPairEntry(entry: JsonValue): [string, string] | undefined {
 
 /**
  * Reads a `[string, number]` tuple entry from a list field.
- * 목록 필드에서 `[string, number]` 튜플 엔트리를 읽습니다.
+ * 목록 필드에서 `[string, number]` 튜플 엔트리를 읽는다.
  *
- * @param entry - Raw list entry. 원본 목록 엔트리입니다.
- * @returns Tuple or undefined. 튜플 또는 undefined입니다.
+ * @param entry - Raw list entry. 원본 목록 엔트리.
+ * @returns Tuple or undefined. 튜플 또는 undefined.
  */
 function toStringNumberPairEntry(
   entry: JsonValue,
@@ -165,10 +165,10 @@ function toStringNumberPairEntry(
 
 /**
  * Reads the emotion list of a risuai extension.
- * risuai 확장의 감정 목록을 읽습니다.
+ * risuai 확장의 감정 목록을 읽는다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @returns Emotion tuples or undefined. 감정 튜플 목록 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @returns Emotion tuples or undefined. 감정 튜플 목록 또는 undefined.
  */
 export function jsonEmotions(
   value: JsonObject | undefined,
@@ -185,10 +185,10 @@ export function jsonEmotions(
 
 /**
  * Reads the bias list of a risuai extension.
- * risuai 확장의 bias 목록을 읽습니다.
+ * risuai 확장의 bias 목록을 읽는다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @returns Bias tuples or undefined. bias 튜플 목록 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @returns Bias tuples or undefined. bias 튜플 목록 또는 undefined.
  */
 export function jsonBias(
   value: JsonObject | undefined,
@@ -205,10 +205,10 @@ export function jsonBias(
 
 /**
  * Reads the sdData list of a risuai extension.
- * risuai 확장의 sdData 목록을 읽습니다.
+ * risuai 확장의 sdData 목록을 읽는다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @returns sdData tuples or undefined. sdData 튜플 목록 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @returns sdData tuples or undefined. sdData 튜플 목록 또는 undefined.
  */
 export function jsonSdData(
   value: JsonObject | undefined,
@@ -225,10 +225,10 @@ export function jsonSdData(
 
 /**
  * Reads one additional-asset row, requiring two string cells.
- * 추가 에셋 행 하나를 읽으며 문자열 두 개를 필수로 합니다.
+ * 추가 에셋 행 하나를 읽으며 문자열 두 개를 필수로 요구한다.
  *
- * @param entry - Raw row entry. 원본 행 엔트리입니다.
- * @returns Row of strings or undefined. 문자열 행 또는 undefined입니다.
+ * @param entry - Raw row entry. 원본 행 엔트리.
+ * @returns Row of strings or undefined. 문자열 행 또는 undefined.
  */
 function toAssetRow(entry: JsonValue): string[] | undefined {
   if (!Array.isArray(entry) || entry.length < 2) return undefined;
@@ -245,10 +245,10 @@ function toAssetRow(entry: JsonValue): string[] | undefined {
 
 /**
  * Reads the additionalAssets list of a risuai extension.
- * risuai 확장의 additionalAssets 목록을 읽습니다.
+ * risuai 확장의 additionalAssets 목록을 읽는다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @returns Asset rows or undefined. 에셋 행 목록 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @returns Asset rows or undefined. 에셋 행 목록 또는 undefined.
  */
 export function jsonAdditionalAssets(
   value: JsonObject | undefined,
@@ -265,11 +265,11 @@ export function jsonAdditionalAssets(
 
 /**
  * Reads a string record field, skipping non-string values.
- * 문자열 레코드 필드를 읽으며 문자열이 아닌 값은 건너뜁니다.
+ * 문자열 레코드 필드를 읽으며 문자열이 아닌 값은 건너뛴다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @param key - Field key. 필드 키입니다.
- * @returns String record or undefined. 문자열 레코드 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @param key - Field key. 필드 키.
+ * @returns String record or undefined. 문자열 레코드 또는 undefined.
  */
 export function jsonRecord(
   value: JsonObject | undefined,
@@ -288,10 +288,10 @@ export function jsonRecord(
 
 /**
  * Reads the viewScreen enum of a risuai extension.
- * risuai 확장의 viewScreen 열거형을 읽습니다.
+ * risuai 확장의 viewScreen 열거형을 읽는다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @returns View screen mode or undefined. 뷰 스크린 모드 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @returns View screen mode or undefined. 뷰 스크린 모드 또는 undefined.
  */
 export function jsonViewScreen(
   value: JsonObject | undefined,
@@ -305,10 +305,10 @@ export function jsonViewScreen(
 
 /**
  * Reads the newGenData object of a risuai extension.
- * risuai 확장의 newGenData 객체를 읽습니다.
+ * risuai 확장의 newGenData 객체를 읽는다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @returns newGenData object or undefined. newGenData 객체 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @returns newGenData object or undefined. newGenData 객체 또는 undefined.
  */
 export function jsonNewGenData(
   value: JsonObject | undefined,
@@ -332,10 +332,10 @@ export function jsonNewGenData(
 
 /**
  * Reads the customScripts list of a risuai extension.
- * risuai 확장의 customScripts 목록을 읽습니다.
+ * risuai 확장의 customScripts 목록을 읽는다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @returns Custom scripts or undefined. 커스텀 스크립트 목록 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @returns Custom scripts or undefined. 커스텀 스크립트 목록 또는 undefined.
  */
 export function jsonCustomScripts(
   value: JsonObject | undefined,
@@ -372,10 +372,10 @@ export function jsonCustomScripts(
 
 /**
  * Reads the triggerscript list of a risuai extension via the schema.
- * 스키마를 통해 risuai 확장의 triggerscript 목록을 읽습니다.
+ * 스키마를 통해 risuai 확장의 triggerscript 목록을 읽는다.
  *
- * @param value - Source object. 소스 객체입니다.
- * @returns Trigger scripts or undefined. 트리거 스크립트 목록 또는 undefined입니다.
+ * @param value - Source object. 소스 객체.
+ * @returns Trigger scripts or undefined. 트리거 스크립트 목록 또는 undefined.
  */
 export function jsonTriggerscripts(
   value: JsonObject | undefined,
@@ -392,10 +392,10 @@ export function jsonTriggerscripts(
 
 /**
  * Builds the charBookExtensions view of a raw extensions object.
- * 원본 확장 객체의 charBookExtensions 뷰를 생성합니다.
+ * 원본 확장 객체의 charBookExtensions 뷰를 생성한다.
  *
- * @param value - Raw extensions value. 원본 확장 값입니다.
- * @returns Extensions record. 확장 레코드입니다.
+ * @param value - Raw extensions value. 원본 확장 값.
+ * @returns Extensions record. 확장 레코드.
  */
 function toCharBookExtensions(value: JsonValue | undefined): charBookExtensions {
   const result: charBookExtensions = {};
@@ -409,10 +409,10 @@ function toCharBookExtensions(value: JsonValue | undefined): charBookExtensions 
 
 /**
  * Narrows a position string to the charbook position union.
- * position 문자열을 캐릭터북 position 유니온으로 좁힙니다.
+ * position 문자열을 캐릭터북 position 유니온으로 좁힌다.
  *
- * @param value - Raw position text. 원본 position 텍스트입니다.
- * @returns Position value or undefined. position 값 또는 undefined입니다.
+ * @param value - Raw position text. 원본 position 텍스트.
+ * @returns Position value or undefined. position 값 또는 undefined.
  */
 function toCharBookPosition(
   value: string | undefined,
@@ -423,10 +423,10 @@ function toCharBookPosition(
 
 /**
  * Narrows one raw charbook entry, undefined when required fields are missing.
- * 필수 필드가 없으면 undefined를 반환하며 원본 캐릭터북 엔트리 하나를 좁힙니다.
+ * 필수 필드가 없으면 undefined를 반환하며 원본 캐릭터북 엔트리 하나를 좁힌다.
  *
- * @param value - Raw entry. 원본 엔트리입니다.
- * @returns Charbook entry or undefined. 캐릭터북 엔트리 또는 undefined입니다.
+ * @param value - Raw entry. 원본 엔트리.
+ * @returns Charbook entry or undefined. 캐릭터북 엔트리 또는 undefined.
  */
 function toCharBookEntry(value: JsonValue): charBookEntry | undefined {
   const obj = toJsonObject(value);
@@ -466,10 +466,10 @@ function toCharBookEntry(value: JsonValue): charBookEntry | undefined {
 
 /**
  * Narrows a raw character book, undefined when the entries list is missing.
- * entries 목록이 없으면 undefined를 반환하며 원본 캐릭터북을 좁힙니다.
+ * entries 목록이 없으면 undefined를 반환하며 원본 캐릭터북을 좁힌다.
  *
- * @param value - Raw character book. 원본 캐릭터북입니다.
- * @returns Character book or undefined. 캐릭터북 또는 undefined입니다.
+ * @param value - Raw character book. 원본 캐릭터북.
+ * @returns Character book or undefined. 캐릭터북 또는 undefined.
  */
 export function toCharacterBook(
   value: JsonValue | undefined,
@@ -496,10 +496,10 @@ export function toCharacterBook(
 
 /**
  * Narrows raw v3 assets, requiring a uri string per entry.
- * 각 엔트리별로 uri 문자열을 필수로 하며 원본 v3 에셋을 좁힙니다.
+ * 각 엔트리별로 uri 문자열을 필수로 하며 원본 v3 에셋을 좁힌다.
  *
- * @param value - Raw assets value. 원본 에셋 값입니다.
- * @returns Asset list or undefined. 에셋 목록 또는 undefined입니다.
+ * @param value - Raw assets value. 원본 에셋 값.
+ * @returns Asset list or undefined. 에셋 목록 또는 undefined.
  */
 export function toV3Assets(value: JsonValue | undefined): V3Asset[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -521,10 +521,10 @@ export function toV3Assets(value: JsonValue | undefined): V3Asset[] | undefined 
 
 /**
  * Narrows the risuai extension object into its typed view.
- * risuai 확장 객체를 타입 표현으로 좁힙니다.
+ * risuai 확장 객체를 타입 표현으로 좁힌다.
  *
- * @param value - Raw risuai value. 원본 risuai 값입니다.
- * @returns Typed risuai view or undefined. 타입 표현 risuai 뷰 또는 undefined입니다.
+ * @param value - Raw risuai value. 원본 risuai 값.
+ * @returns Typed risuai view or undefined. 타입 표현 risuai 뷰 또는 undefined.
  */
 export function toRisuaiExtensions(
   value: JsonValue | undefined,
@@ -564,10 +564,10 @@ export function toRisuaiExtensions(
 
 /**
  * Builds the legacy off-spec card view with empty-string defaults.
- * 빈 문자열 기본값으로 레거시 오프 스펙 카드 뷰를 생성합니다.
+ * 빈 문자열 기본값으로 레거시 오프 스펙 카드 뷰를 생성한다.
  *
- * @param value - Raw JSON value. 원본 JSON 값입니다.
- * @returns Legacy card view. 레거시 카드 뷰입니다.
+ * @param value - Raw JSON value. 원본 JSON 값.
+ * @returns Legacy card view. 레거시 카드 뷰.
  */
 export function toLegacyCard(value: JsonValue | undefined): OldTavernChar {
   const obj = toJsonObject(value);
@@ -587,10 +587,10 @@ export function toLegacyCard(value: JsonValue | undefined): OldTavernChar {
 
 /**
  * Checks the legacy card gate fields of a raw JSON value.
- * 원본 JSON 값의 레거시 카드 게이트 필드를 확인합니다.
+ * 원본 JSON 값의 레거시 카드 게이트 필드를 확인한다.
  *
- * @param value - Raw JSON value. 원본 JSON 값입니다.
- * @returns True when legacy gate fields are present. 레거시 게이트 필드가 있으면 true입니다.
+ * @param value - Raw JSON value. 원본 JSON 값.
+ * @returns True when legacy gate fields are present. 레거시 게이트 필드가 있으면 true.
  */
 export function hasLegacyCardFields(value: JsonValue | undefined): boolean {
   const obj = toJsonObject(value);

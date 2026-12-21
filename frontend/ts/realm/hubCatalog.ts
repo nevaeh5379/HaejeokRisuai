@@ -59,7 +59,7 @@ const hubListResponseSchema = z.union([
 
 /**
  * Labels the runtime platform for the hub request header.
- * 허브 요청 헤더용 런타임 플랫폼 라벨입니다.
+ * 허브 요청 헤더용 런타임 플랫폼 라벨.
  */
 function clientKindLabel(): string {
   if (isNodeServer) return "node";

@@ -29,9 +29,9 @@ export type SettingFetch = (keys: readonly string[]) => Promise<JsonObject>;
  * JSON 속성 하나를 읽으며 인덱스 시그니처 타입을 absent 키가 `undefined`인
  * 형태로 넓힙니다.
  *
- * @param obj - Source JSON object. 원본 JSON 객체입니다.
- * @param key - Property key. 속성 키입니다.
- * @returns Property value, or undefined when absent. 속성 값 또는 없을 경우 undefined입니다.
+ * @param obj - Source JSON object. 원본 JSON 객체.
+ * @param key - Property key. 속성 키.
+ * @returns Property value, or undefined when absent. 속성 값 또는 없을 경우 undefined.
  */
 function jsonProperty(
   obj: JsonObject,
@@ -46,7 +46,7 @@ function jsonProperty(
  * deferred payloads), and deduplicates overlapping in-flight reads per key.
  * 동시 발생하는 `setting.get`과 `setting.getMany` 호출을 청크 단위
  * `setting.getMany` RPC로 병합하고, 경량 설정 키만 캐시하며(대용량 지연
- * 페이로드는 절대 캐시하지 않음), 동일 키의 진행 중 조회를 중복 제거합니다.
+ * 페이로드는 캐시하지 않음), 동일 키의 진행 중 조회를 중복 제거함.
  */
 export class SettingBatchReader {
   private readonly settingKeyCache = new Map<string, JsonValue | undefined>();
@@ -61,9 +61,9 @@ export class SettingBatchReader {
 
   /**
    * Creates a reader backed by the given chunked setting fetch function.
-   * 청크 단위 설정 조회 함수에 기반한 리더를 생성합니다.
+   * 청크 단위 설정 조회 함수에 기반한 리더를 생성함.
    *
-   * @param fetchSettings - Chunked `setting.getMany` RPC fetcher. 청크 단위 `setting.getMany` RPC 조회기입니다.
+   * @param fetchSettings - Chunked `setting.getMany` RPC fetcher. 청크 단위 `setting.getMany` RPC 조회기.
    */
   constructor(fetchSettings: SettingFetch) {
     this.fetchSettings = fetchSettings;
@@ -73,10 +73,10 @@ export class SettingBatchReader {
    * Reads the given setting keys, merging cache hits, in-flight reads, and
    * one queued batch fetch into a single result.
    * 지정된 설정 키를 읽으며, 캐시 적중·진행 중 읽기·대기 배치 조회를
-   * 하나의 결과로 병합합니다.
+   * 하나의 결과로 병합함.
    *
-   * @param keys - Setting keys to read. 읽을 설정 키 목록입니다.
-   * @returns Partial map of found keys to their values. 조회된 키-값 부분 맵입니다.
+   * @param keys - Setting keys to read. 읽을 설정 키 목록.
+   * @returns Partial map of found keys to their values. 조회된 키-값 부분 맵.
    */
   readBatched<K extends keyof SettingFields>(
     keys: readonly K[],
@@ -105,9 +105,9 @@ export class SettingBatchReader {
 
   /**
    * Forgets one setting key so the next read refetches it from the server.
-   * 하나의 설정 키를 캐시에서 삭제해 다음 읽기 때 서버에서 다시 조회하게 합니다.
+   * 하나의 설정 키를 캐시에서 삭제해 다음 읽기 때 서버에서 다시 조회하게 함.
    *
-   * @param key - Setting key to forget. 삭제할 설정 키입니다.
+   * @param key - Setting key to forget. 삭제할 설정 키.
    */
   forget(key: string): void {
     this.settingKeyCache.delete(key);
@@ -163,7 +163,7 @@ export class SettingBatchReader {
    * Queues the missing keys behind one batch fetch and schedules its flush
    * on the next microtask.
    * 조회가 필요한 키를 단일 배치 조회 뒤에 대기시키고, 다음 마이크로태스크에서
-   * 플러시를 예약합니다.
+   * 플러시를 예약함.
    */
   private enqueueBatch(missing: string[], result: JsonObject): Promise<void> {
     return new Promise<void>((resolve, reject) => {
@@ -198,7 +198,7 @@ export class SettingBatchReader {
    * Flushes all queued setting keys in chunked `setting.getMany` RPC calls
    * and resolves or rejects every waiting caller.
    * 대기 중인 모든 설정 키를 청크 단위 `setting.getMany` RPC로 일괄 조회해
-   * 대기 호출자들에게 반환하거나 거부합니다.
+   * 대기 호출자들에게 반환하거나 거부함.
    */
   private async flush(): Promise<void> {
     this.settingBatchScheduled = false;
@@ -231,7 +231,7 @@ export class SettingBatchReader {
    * Fetches one chunk, registers per-key in-flight promises before awaiting,
    * and merges the partial response into the combined result.
    * 청크 하나를 조회하고, 대기가 시작되기 전에 키별 진행 중 프로미스를
-   * 등록한 뒤 부분 응답을 병합 결과에 병합합니다.
+   * 등록한 뒤 부분 응답을 병합 결과에 병합함.
    */
   private async fetchChunk(
     chunk: string[],
@@ -257,7 +257,7 @@ export class SettingBatchReader {
    * Merges one fetched key into the combined result and refreshes the key
    * cache when the in-flight entry still belongs to this flush.
    * 조회된 키 하나를 병합 결과에 병합하고, 진행 중 항목이 아직 이번 플러시 것이라면
-   * 키 캐시를 갱신합니다.
+   * 키 캐시를 갱신함.
    */
   private settleKey(
     k: string,
@@ -280,7 +280,7 @@ export class SettingBatchReader {
    * Stores a lightweight key value in the bounded key cache, evicting the
    * oldest entry at capacity.
    * 경량 키 값을 상한이 있는 키 캐시에 저장하고, 용량 초과 시 가장 오래된
-   * 항목을 제거합니다.
+   * 항목을 제거함.
    */
   private cacheValue(k: string, val: JsonValue | undefined): void {
     if (

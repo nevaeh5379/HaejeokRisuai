@@ -36,10 +36,10 @@ async function readAllGroupFields(
 
 /**
  * Loads a character or group by ID/name, or the active selection when ID is empty.
- * ID·이름으로 캐릭터나 그룹을 불러오며 ID가 비어 있으면 현재 선택 항목을 사용합니다.
+ * ID·이름으로 캐릭터나 그룹을 불러오며 ID가 비어 있으면 현재 선택 항목을 사용함.
  *
- * @param id - Character ID or display name; empty selects the active character. 캐릭터 ID·표시 이름이며 빈 값은 활성 캐릭터를 선택합니다.
- * @returns Character/group record, or `undefined` when missing. 캐릭터·그룹 레코드이며 없으면 `undefined`입니다.
+ * @param id - Character ID or display name; empty selects the active character. 캐릭터 ID·표시 이름(빈 값은 활성 캐릭터 선택).
+ * @returns Character/group record, or `undefined` when missing. 캐릭터·그룹 레코드, 없으면 `undefined`.
  */
 export async function getCharacter(
   id: string,

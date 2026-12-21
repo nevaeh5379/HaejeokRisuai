@@ -22,18 +22,18 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 
 declare global {
   interface Window {
-    /** PWA file-handling launch queue. PWA 파일 처리 실행 큐입니다. */
+    /** PWA file-handling launch queue. PWA 파일 처리 실행 큐. */
     launchQueue?: {
       setConsumer: (
         callback: (params: { files?: FileSystemFileHandle[] }) => void,
       ) => void;
     };
-    /** File paths opened by the Tauri shell. Tauri 셸이 연 파일 경로입니다. */
+    /** File paths opened by the Tauri shell. Tauri 셸이 연 파일 경로. */
     tauriOpenedFiles?: string[];
   }
 }
 
-/** Zod schema for a legacy lorebook entry. 레거시 loreBook 엔트리의 Zod 스키마입니다. */
+/** Zod schema for a legacy lorebook entry. 레거시 loreBook 엔트리의 Zod 스키마. */
 const legacyLoreBookSchema = z.looseObject({
   key: z.string(),
   secondkey: z.string(),
@@ -56,7 +56,7 @@ const legacyLoreBookSchema = z.looseObject({
   folder: z.optional(z.string()),
 });
 
-/** Zod schema for a regex custom script. 정규식 커스텀 스크립트의 Zod 스키마입니다. */
+/** Zod schema for a regex custom script. 정규식 커스텀 스크립트의 Zod 스키마. */
 const customScriptSchema = z.looseObject({
   comment: z.string(),
   in: z.string(),
@@ -66,7 +66,7 @@ const customScriptSchema = z.looseObject({
   ableFlag: z.optional(z.boolean()),
 });
 
-/** Zod schema for a module request rule. 모듈 요청 규칙의 Zod 스키마입니다. */
+/** Zod schema for a module request rule. 모듈 요청 규칙의 Zod 스키마. */
 const moduleRequestRuleSchema = z.looseObject({
   enabled: z.boolean(),
   phrases: z.array(z.string()),
@@ -76,7 +76,7 @@ const moduleRequestRuleSchema = z.looseObject({
   matchMode: z.optional(z.enum(["any", "all", "all_request"])),
 });
 
-/** Zod schema for a shared module payload. 공유 모듈 페이로드의 Zod 스키마입니다. */
+/** Zod schema for a shared module payload. 공유 모듈 페이로드의 Zod 스키마. */
 const risuModuleImportSchema = z.looseObject({
   name: z.optional(z.string()),
   description: z.optional(z.string()),
@@ -101,10 +101,10 @@ const risuModuleImportSchema = z.looseObject({
 
 /**
  * Builds a RisuModule from a shared module payload.
- * 공유 모듈 페이로드로부터 RisuModule을 생성합니다.
+ * 공유 모듈 페이로드로부터 RisuModule을 생성한다.
  *
- * @param value - Parsed payload value. 파싱된 페이로드 값입니다.
- * @returns Module with a fresh id, null when invalid. 새 id가 있는 모듈이며 잘못된 경우 null입니다.
+ * @param value - Parsed payload value. 파싱된 페이로드 값.
+ * @returns Module with a fresh id, null when invalid. 새 id가 있는 모듈, 잘못된 경우 null.
  */
 function toImportModule(value: unknown): RisuModule | null {
   const parsed = risuModuleImportSchema.safeParse(value);
@@ -134,10 +134,10 @@ function toImportModule(value: unknown): RisuModule | null {
 
 /**
  * Installs a module into storage and appends it to the module order.
- * 모듈을 저장소에 설치하고 모듈 순서에 추가합니다.
+ * 모듈을 저장소에 설치하고 모듈 순서에 추가한다.
  *
- * @param module - Module to install. 설치할 모듈입니다.
- * @returns The created module id. 생성된 모듈 id입니다.
+ * @param module - Module to install. 설치할 모듈.
+ * @returns The created module id. 생성된 모듈 id.
  */
 async function installModuleToStorage(module: RisuModule): Promise<string> {
   const sql = await getSqlStorage();
@@ -155,10 +155,10 @@ async function installModuleToStorage(module: RisuModule): Promise<string> {
 
 /**
  * Imports one file by name, dispatching on its extension.
- * 확장자로 분기하여 이름별 파일을 가져옵니다.
+ * 확장자로 분기하여 이름별 파일을 가져온다.
  *
- * @param name - File name. 파일 이름입니다.
- * @param data - File bytes. 파일 바이트입니다.
+ * @param name - File name. 파일 이름.
+ * @param data - File bytes. 파일 바이트.
  */
 async function importFileByName(name: string, data: Uint8Array): Promise<void> {
   if (
@@ -190,10 +190,10 @@ async function importFileByName(name: string, data: Uint8Array): Promise<void> {
 
 /**
  * Extracts a file name from a content-disposition header.
- * content-disposition 헤더에서 파일 이름을 추출합니다.
+ * content-disposition 헤더에서 파일 이름을 추출한다.
  *
- * @param contentDisposition - Raw header value. 원본 헤더 값입니다.
- * @returns Decoded file name or null. 디코드된 파일 이름 또는 null입니다.
+ * @param contentDisposition - Raw header value. 원본 헤더 값.
+ * @returns Decoded file name or null. 디코드된 파일 이름 또는 null.
  */
 function getFileNameFromDisposition(
   contentDisposition: string | null,
@@ -210,10 +210,10 @@ function getFileNameFromDisposition(
 
 /**
  * Extracts a file name from a URL path, empty string when invalid.
- * URL 경로에서 파일 이름을 추출하며 잘못된 경우 빈 문자열입니다.
+ * URL 경로에서 파일 이름을 추출하며 잘못된 경우 빈 문자열을 반환한다.
  *
- * @param url - Raw URL. 원본 URL입니다.
- * @returns File name part. 파일 이름 부분입니다.
+ * @param url - Raw URL. 원본 URL.
+ * @returns File name part. 파일 이름 부분.
  */
 function getFileNameFromUrl(url: string): string {
   try {
@@ -226,10 +226,10 @@ function getFileNameFromUrl(url: string): string {
 
 /**
  * Resolves the file name of a fetch response.
- * fetch 응답의 파일 이름을 해결합니다.
+ * fetch 응답의 파일 이름을 해결한다.
  *
- * @param res - Fetch response. fetch 응답입니다.
- * @returns File name. 파일 이름입니다.
+ * @param res - Fetch response. fetch 응답.
+ * @returns File name. 파일 이름.
  */
 function resolveResponseFileName(res: Response): string {
   return (
@@ -240,7 +240,7 @@ function resolveResponseFileName(res: Response): string {
 
 /**
  * Opens the RisuHub realm page for a `realm` query parameter.
- * `realm` 쿼리 매개변수에 대해 RisuHub realm 페이지를 엽니다.
+ * `realm` 쿼리 매개변수에 대해 RisuHub realm 페이지를 연다.
  */
 function handleRealmParam(): void {
   const realmPath = new URLSearchParams(location.search).get("realm");
@@ -251,9 +251,9 @@ function handleRealmParam(): void {
 
 /**
  * Downloads and imports a character from Chub via the `charahub` parameter.
- * `charahub` 매개변수를 통해 Chub에서 캐릭터를 다운로드하여 가져옵니다.
+ * `charahub` 매개변수를 통해 Chub에서 캐릭터를 다운로드하여 가져온다.
  *
- * @returns "failed" on error, "done" otherwise. 오류 시 "failed", 그 외에는 "done"입니다.
+ * @returns "failed" on error, "done" otherwise. 오류 시 "failed", 그 외에는 "done".
  */
 async function handleCharaHubParam(): Promise<"done" | "failed"> {
   const charPath = new URLSearchParams(location.search).get("charahub");
@@ -288,10 +288,10 @@ async function handleCharaHubParam(): Promise<"done" | "failed"> {
 
 /**
  * Fetches and imports the URL carried by an `#import=` hash.
- * `#import=` 해시가 전달하는 URL을 가져와 처리합니다.
+ * `#import=` 해시가 전달하는 URL을 가져와 처리한다.
  *
- * @param hash - Raw location hash. 원본 location 해시입니다.
- * @returns "failed" on error, "done" otherwise. 오류 시 "failed", 그 외에는 "done"입니다.
+ * @param hash - Raw location hash. 원본 location 해시.
+ * @returns "failed" on error, "done" otherwise. 오류 시 "failed", 그 외에는 "done".
  */
 async function handleImportHash(hash: string): Promise<"done" | "failed"> {
   location.hash = "";
@@ -312,7 +312,7 @@ async function handleImportHash(hash: string): Promise<"done" | "failed"> {
 
 /**
  * Opens the settings menu after a successful module import.
- * 모듈 가져오기 성공 후 설정 메뉴를 엽니다.
+ * 모듈 가져오기 성공 후 설정 메뉴를 연다.
  */
 function openModuleSettings(): void {
   alertNormal(m.successImport());
@@ -322,10 +322,10 @@ function openModuleSettings(): void {
 
 /**
  * Installs the module carried by an `#import_module=` hash.
- * `#import_module=` 해시가 전달하는 모듈을 설치합니다.
+ * `#import_module=` 해시가 전달하는 모듈을 설치한다.
  *
- * @param hash - Raw location hash. 원본 location 해시입니다.
- * @returns "declined" when the user declines, "done" otherwise. 사용자가 거부하면 "declined", 그 외에는 "done"입니다.
+ * @param hash - Raw location hash. 원본 location 해시.
+ * @returns "declined" when the user declines, "done" otherwise. 사용자가 거부하면 "declined", 그 외에는 "done".
  */
 async function handleImportModuleHash(
   hash: string,
@@ -351,9 +351,9 @@ async function handleImportModuleHash(
 
 /**
  * Imports the preset carried by an `#import_preset=` hash.
- * `#import_preset=` 해시가 전달하는 프리셋을 가져옵니다.
+ * `#import_preset=` 해시가 전달하는 프리셋을 가져온다.
  *
- * @param hash - Raw location hash. 원본 location 해시입니다.
+ * @param hash - Raw location hash. 원본 location 해시.
  */
 async function handleImportPresetHash(hash: string): Promise<void> {
   const data = hash.replace("#import_preset=", "");
@@ -368,9 +368,9 @@ async function handleImportPresetHash(hash: string): Promise<void> {
 
 /**
  * Imports a character shared through the service worker.
- * 서비스 워커를 통해 공유된 캐릭터를 가져옵니다.
+ * 서비스 워커를 통해 공유된 캐릭터를 가져온다.
  *
- * @returns True on success. 성공 시 true입니다.
+ * @returns True on success. 성공 시 true.
  */
 async function handleShareCharacter(): Promise<boolean> {
   const data = await fetch("/sw/share/character");
@@ -385,9 +385,9 @@ async function handleShareCharacter(): Promise<boolean> {
 
 /**
  * Imports a module shared through the service worker.
- * 서비스 워커를 통해 공유된 모듈을 가져옵니다.
+ * 서비스 워커를 통해 공유된 모듈을 가져온다.
  *
- * @returns True on success. 성공 시 true입니다.
+ * @returns True on success. 성공 시 true.
  */
 async function handleShareModule(): Promise<boolean> {
   const data = await fetch("/sw/share/module");
@@ -406,9 +406,9 @@ async function handleShareModule(): Promise<boolean> {
 
 /**
  * Imports a preset shared through the service worker.
- * 서비스 워커를 통해 공유된 프리셋을 가져옵니다.
+ * 서비스 워커를 통해 공유된 프리셋을 가져온다.
  *
- * @returns True on success. 성공 시 true입니다.
+ * @returns True on success. 성공 시 true.
  */
 async function handleSharePreset(): Promise<boolean> {
   const data = await fetch("/sw/share/preset");
@@ -425,9 +425,9 @@ async function handleSharePreset(): Promise<boolean> {
 
 /**
  * Imports files launched through the PWA launch queue.
- * PWA 실행 큐를 통해 실행된 파일을 가져옵니다.
+ * PWA 실행 큐를 통해 실행된 파일을 가져온다.
  *
- * @param files - Launched file handles. 실행된 파일 핸들입니다.
+ * @param files - Launched file handles. 실행된 파일 핸들.
  */
 async function handleLaunchFiles(files: FileSystemFileHandle[]): Promise<void> {
   for (const f of files) {
@@ -439,7 +439,7 @@ async function handleLaunchFiles(files: FileSystemFileHandle[]): Promise<void> {
 
 /**
  * Registers the PWA launch queue consumer.
- * PWA 실행 큐 소비자를 등록합니다.
+ * PWA 실행 큐 소비자를 등록한다.
  */
 function setupLaunchQueue(): void {
   const launchQueue = window.launchQueue;
@@ -453,7 +453,7 @@ function setupLaunchQueue(): void {
 
 /**
  * Imports files the Tauri shell reports as opened.
- * Tauri 셸이 열렸다고 보고하는 파일을 가져옵니다.
+ * Tauri 셸이 열렸다고 보고하는 파일을 가져온다.
  */
 async function setupTauriOpenedFiles(): Promise<void> {
   const files = window.tauriOpenedFiles;
@@ -466,7 +466,7 @@ async function setupTauriOpenedFiles(): Promise<void> {
 
 /**
  * Registers the Tauri deep-link handler for realm URLs.
- * realm URL에 대한 Tauri 딥 링크 핸들러를 등록합니다.
+ * realm URL에 대한 Tauri 딥 링크 핸들러를 등록한다.
  */
 async function setupDeepLink(): Promise<void> {
   if (!isTauri) return;
@@ -484,15 +484,15 @@ async function setupDeepLink(): Promise<void> {
   });
 }
 
-/** Hash dispatch result. 해시 디스패치 결과입니다. */
+/** Hash dispatch result. 해시 디스패치 결과. */
 type HashDispatch = { value: false | null | undefined; stop: boolean };
 
 /**
  * Dispatches the `#import=` family of hashes.
- * `#import=` 계열 해시를 디스패치합니다.
+ * `#import=` 계열 해시를 디스패치한다.
  *
- * @param hash - Raw location hash. 원본 location 해시입니다.
- * @returns Dispatch result, null for other hashes. 기타 해시의 경우 null인 디스패치 결과입니다.
+ * @param hash - Raw location hash. 원본 location 해시.
+ * @returns Dispatch result, null for other hashes. 디스패치 결과, 기타 해시면 null.
  */
 async function dispatchImportHash(hash: string): Promise<HashDispatch | null> {
   if (hash.startsWith("#import=")) {
@@ -516,10 +516,10 @@ async function dispatchImportHash(hash: string): Promise<HashDispatch | null> {
 
 /**
  * Dispatches the `#share_` family of hashes.
- * `#share_` 계열 해시를 디스패치합니다.
+ * `#share_` 계열 해시를 디스패치한다.
  *
- * @param hash - Raw location hash. 원본 location 해시입니다.
- * @returns "stop" when the flow must stop, "continue" otherwise. 흐름을 멈춰야 하면 "stop", 그 외에는 "continue"입니다.
+ * @param hash - Raw location hash. 원본 location 해시.
+ * @returns "stop" when the flow must stop, "continue" otherwise. 흐름을 멈춰야 하면 "stop", 그 외에는 "continue".
  */
 async function dispatchShareHash(hash: string): Promise<"stop" | "continue"> {
   if (hash.startsWith("#share_character")) {
@@ -536,9 +536,9 @@ async function dispatchShareHash(hash: string): Promise<"stop" | "continue"> {
 
 /**
  * Runs the whole URL/hash driven import flow.
- * URL/해시 기반 가져오기 흐름 전체를 실행합니다.
+ * URL/해시 기반 가져오기 흐름 전체를 실행한다.
  *
- * @returns `null` or `false` early-exit markers. 조기 종료 마커인 `null` 또는 `false`입니다.
+ * @returns `null` or `false` early-exit markers. 조기 종료 마커 `null` 또는 `false`.
  */
 export async function runCharacterUrlImport(): Promise<void | false | null> {
   handleRealmParam();

@@ -28,11 +28,11 @@ export const NoteSource = NoteSourceService.instance;
 /**
  * Reads the effective author note content for a chat. Short-circuits local notes
  * and `NO_AUTHOR_NOTE`, and serves global notes through the read-through cache.
- * 채팅의 유효 저자 노트 내용을 읽습니다. 로컬 노트와 `NO_AUTHOR_NOTE`는 즉시
- * 반환하며, 글로벌 노드는 읽기 캐시를 통해 조회합니다.
+ * 채팅의 유효 저자 노트 내용을 읽음. 로컬 노트와 `NO_AUTHOR_NOTE`는 즉시
+ * 반환하고, 글로벌 노드는 읽기 캐시를 통해 조회함.
  *
- * @param chat - Chat fields containing local note and global note ID. 로컬 노트와 글로벌 노트 ID를 포함한 채팅 필드입니다.
- * @returns Effective author note text. 유효 저자 노트 텍스트입니다.
+ * @param chat - Chat fields containing local note and global note ID. 로컬 노트와 글로벌 노트 ID를 포함한 채팅 필드.
+ * @returns Effective author note text. 유효 저자 노트 텍스트.
  */
 export async function readNote(
   chat: Pick<ChatFields, "note" | "globalAuthorNoteId">,

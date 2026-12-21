@@ -155,10 +155,10 @@ export async function addLorebookFolder(type: number) {
 
 /**
  * Loads the target character and chat for lorebook evaluation.
- * 로어북 평가를 위한 대상 캐릭터와 채팅을 불러옵니다.
+ * 로어북 평가를 위한 대상 캐릭터와 채팅을 불러옴.
  *
- * @param target - Optional explicit chat target. 선택적 명시 채팅 대상입니다.
- * @returns Resolved character and chat rows. 해석된 캐릭터와 채팅 행입니다.
+ * @param target - Optional explicit chat target. 선택적 명시 채팅 대상.
+ * @returns Resolved character and chat rows. 해석된 캐릭터와 채팅 행.
  */
 async function loadLoreTarget(
   target: ChatExecutionTarget | undefined,
@@ -198,10 +198,10 @@ async function loadLoreTarget(
 
 /**
  * Loads character display names referenced by chat messages.
- * 채팅 메시지가 참조하는 캐릭터 표시 이름을 불러옵니다.
+ * 채팅 메시지가 참조하는 캐릭터 표시 이름을 불러옴.
  *
- * @param messages - Chat messages to inspect. 검사할 채팅 메시지입니다.
- * @returns Map of character IDs to names. 캐릭터 ID에서 이름으로의 맵입니다.
+ * @param messages - Chat messages to inspect. 검사할 채팅 메시지.
+ * @returns Map of character IDs to names. 캐릭터 ID와 이름의 맵.
  */
 async function loadCharacterNames(
   messages: Message[],
@@ -231,10 +231,10 @@ type LoreGenerationArg = {
 
 /**
  * Resolves the stored character and chat rows for a lorebook evaluation.
- * 로어북 평가를 위한 저장된 캐릭터 및 채팅 행을 해석합니다.
+ * 로어북 평가를 위한 저장된 캐릭터 및 채팅 행을 해석함.
  *
- * @param target - Optional explicit chat target. 선택적 명시 채팅 대상입니다.
- * @returns Resolved character and chat rows. 해석된 캐릭터와 채팅 행입니다.
+ * @param target - Optional explicit chat target. 선택적 명시 채팅 대상.
+ * @returns Resolved character and chat rows. 해석된 캐릭터와 채팅 행.
  */
 async function resolvePromptTarget(
   target: ChatExecutionTarget | undefined,
@@ -251,13 +251,13 @@ async function resolvePromptTarget(
 
 /**
  * Loads chat variables, user name, and module lorebooks for a prompt.
- * 프롬프트에 대한 채팅 변수, 사용자 이름, 모듈 로어북을 불러옵니다.
+ * 프롬프트에 대한 채팅 변수, 사용자 이름, 모듈 로어북을 불러옴.
  *
- * @param target - Optional explicit chat target. 선택적 명시 채팅 대상입니다.
- * @param generation - Optional generation overrides. 선택적 생성 재정의입니다.
- * @param targetChar - Resolved target character. 해석된 대상 캐릭터입니다.
- * @param resolvedChat - Resolved chat row. 해석된 채팅 행입니다.
- * @returns Prompt source values. 프롬프트 소스 값입니다.
+ * @param target - Optional explicit chat target. 선택적 명시 채팅 대상.
+ * @param generation - Optional generation overrides. 선택적 생성 재정의.
+ * @param targetChar - Resolved target character. 해석된 대상 캐릭터.
+ * @param resolvedChat - Resolved chat row. 해석된 채팅 행.
+ * @returns Prompt source values. 프롬프트 소스 값.
  */
 async function buildPromptSource(
   target: ChatExecutionTarget | undefined,
@@ -289,10 +289,10 @@ async function buildPromptSource(
 
 /**
  * Loads depth and token budget settings for lorebook evaluation.
- * 로어북 평가를 위한 깊이 및 토큰 예산 설정을 불러옵니다.
+ * 로어북 평가를 위한 깊이 및 토큰 예산 설정을 불러옴.
  *
- * @param targetChar - Resolved target character. 해석된 대상 캐릭터입니다.
- * @returns Resolved lore depth and token budget. 해석된 로어 깊이와 토큰 예산입니다.
+ * @param targetChar - Resolved target character. 해석된 대상 캐릭터.
+ * @returns Resolved lore depth and token budget. 해석된 로어 깊이와 토큰 예산.
  */
 async function loadLorePromptSettings(
   targetChar: LoreTargetCharacter,
@@ -312,11 +312,11 @@ async function loadLorePromptSettings(
 
 /**
  * Creates the message display name resolver for lore matching.
- * 로어 매칭을 위한 메시지 표시 이름 해석자를 생성합니다.
+ * 로어 매칭을 위한 메시지 표시 이름 해석자를 생성함.
  *
- * @param targetChar - Resolved target character. 해석된 대상 캐릭터입니다.
- * @param currentChat - Current chat messages. 현재 채팅 메시지입니다.
- * @returns Display name resolver function. 표시 이름 해석 함수입니다.
+ * @param targetChar - Resolved target character. 해석된 대상 캐릭터.
+ * @param currentChat - Current chat messages. 현재 채팅 메시지.
+ * @returns Display name resolver function. 표시 이름 해석 함수.
  */
 async function createDisplayNameResolver(
   targetChar: LoreTargetCharacter,
@@ -335,11 +335,11 @@ async function createDisplayNameResolver(
 
 /**
  * Builds the immutable prompt context for a lorebook evaluation.
- * 로어북 평가를 위한 불변 프롬프트 컨텍스트를 생성합니다.
+ * 로어북 평가를 위한 불변 프롬프트 컨텍스트를 생성함.
  *
- * @param target - Optional explicit chat target. 선택적 명시 채팅 대상입니다.
- * @param generation - Optional generation overrides. 선택적 생성 재정의입니다.
- * @returns Prompt context plus match log. 프롬프트 컨텍스트와 매치 로그입니다.
+ * @param target - Optional explicit chat target. 선택적 명시 채팅 대상.
+ * @param generation - Optional generation overrides. 선택적 생성 재정의.
+ * @returns Prompt context plus match log. 프롬프트 컨텍스트와 매치 로그.
  */
 async function buildLorePromptContext(
   target: ChatExecutionTarget | undefined,
@@ -385,10 +385,10 @@ async function buildLorePromptContext(
 
 /**
  * Runs server-side lore resolution when available.
- * 가능한 경우 서버 측 로어 해석을 실행합니다.
+ * 가능한 경우 서버 측 로어 해석을 실행함.
  *
- * @param ctx - Prompt context. 프롬프트 컨텍스트입니다.
- * @returns Server recursive result and precomputed map. 서버 재귀 결과와 사전 계산 맵입니다.
+ * @param ctx - Prompt context. 프롬프트 컨텍스트.
+ * @returns Server recursive result and precomputed map. 서버 재귀 결과와 사전 계산 맵.
  */
 async function resolveServerLore(ctx: LorePromptContext): Promise<{
   serverRecursiveLore: Awaited<ReturnType<typeof prepareServerRecursiveLore>>;
@@ -428,8 +428,7 @@ export async function loadLoreBookV3Prompt(
     chatVariables?: Record<string, string>;
     /**
      * Evaluates historical illustration lore without writing persistent activation chat variables.
-     *
-     * 한국어: 활성화 관련 영구 채팅 변수를 기록하지 않고 과거 삽화 장면의 로어를 평가하는 옵션.
+     * 활성화 관련 영구 채팅 변수를 기록하지 않고 과거 삽화 장면의 로어를 평가하는 옵션.
      */
     readOnly?: boolean;
   },

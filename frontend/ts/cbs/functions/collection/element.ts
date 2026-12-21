@@ -6,10 +6,10 @@ import type { RegisterCallbackResult } from "../../types";
 
 /**
  * Parses one JSON container step from the current accumulated value.
- * 현재 누적 값에서 다음 JSON 컨테이너 단계를 파싱합니다.
+ * 현재 누적 값에서 다음 JSON 컨테이너 단계를 파싱함.
  *
- * @param current - Current nested JSON value. 현재 중첩 JSON 값입니다.
- * @returns Parsed object or array, or `null` when parsing fails. 파싱된 객체·배열이며 실패하면 `null`입니다.
+ * @param current - Current nested JSON value. 현재 중첩 JSON 값.
+ * @returns Parsed object or array, or `null` when parsing fails. 파싱된 객체·배열, 실패 시 `null`.
  */
 function parseContainer(current: JsonValue): JsonObject | JsonValue[] | null {
   try {
@@ -24,11 +24,11 @@ function parseContainer(current: JsonValue): JsonObject | JsonValue[] | null {
 
 /**
  * Looks up a child value on a parsed JSON object or array.
- * 파싱된 JSON 객체·배열에서 자식 값을 조회합니다.
+ * 파싱된 JSON 객체·배열에서 자식 값을 조회함.
  *
- * @param container - Parsed JSON object or array. 파싱된 JSON 객체·배열입니다.
- * @param key - Property name or array index. 속성 이름 또는 배열 인덱스입니다.
- * @returns Child JSON value, or `null` when missing. 자식 JSON 값이며 없으면 `null`입니다.
+ * @param container - Parsed JSON object or array. 파싱된 JSON 객체·배열.
+ * @param key - Property name or array index. 속성 이름 또는 배열 인덱스.
+ * @returns Child JSON value, or `null` when missing. 자식 JSON 값, 없으면 `null`.
  */
 function selectChild(
   container: JsonObject | JsonValue[],
@@ -39,7 +39,7 @@ function selectChild(
 
 /**
  * CBS function `{{element}}`.
- * `{{element}}` CBS 함수입니다.
+ * `{{element}}` CBS 함수.
  */
 export class ElementCbsFunction extends CbsFunction {
   readonly name = "element";
@@ -49,10 +49,10 @@ export class ElementCbsFunction extends CbsFunction {
 
   /**
    * Runs `{{element}}` and returns the result.
-   * `{{element}}`을 실행해 결과를 반환합니다.
+   * `{{element}}`을 실행해 결과를 반환함.
    *
-   * @param params - Positional CBS execution tuple `[ctx, str, matcherArg, args, vars]`; only used entries are destructured. 위치 기반 CBS 실행 튜플 `[ctx, str, matcherArg, args, vars]`이며 필요한 항목만 구조 분해합니다.
-   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`입니다.
+   * @param params - Positional CBS execution tuple `[ctx, str, matcherArg, args, vars]`; only used entries are destructured. 위치 기반 CBS 실행 튜플 `[ctx, str, matcherArg, args, vars]`, 필요한 항목만 구조 분해함.
+   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(...[, , , args]: CbsExecuteParams): RegisterCallbackResult {
     const agmts = args.slice(1);

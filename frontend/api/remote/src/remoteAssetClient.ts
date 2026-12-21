@@ -60,8 +60,8 @@ function formatStorageValueSize(byteLength: number) {
  * Serializes an unknown value for error messages, returning `undefined`
  * when serialization fails or yields no text.
  *
- * (KO) 에러 메시지용 직렬화로 미지 값을 변환하며, 직렬화 실패하거나
- * 텍스트가 없으면 `undefined`를 반환합니다.
+ * 에러 메시지용 직렬화로 미지 값을 변환하며, 직렬화에 실패하거나
+ * 텍스트가 없으면 `undefined`를 반환함.
  */
 function stringifyErrorValue(error: unknown): string | undefined {
   try {
@@ -130,7 +130,7 @@ function getSetItemContext(key: string, byteLength: number) {
 /**
  * Builds the request headers for a remote asset read request.
  *
- * (KO) 원격 에셋 읽기 요청의 헤더를 구성합니다.
+ * 원격 에셋 읽기 요청의 헤더를 구성함.
  */
 function buildReadHeaders(
   key: string,

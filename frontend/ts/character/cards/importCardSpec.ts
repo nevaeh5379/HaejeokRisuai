@@ -28,7 +28,7 @@ import type {
   V3Asset,
 } from "./importTypes";
 
-/** Accumulated import state of one card. 한 카드의 누적 가져오기 상태입니다. */
+/** Accumulated import state of one card. 한 카드의 누적 가져오기 상태. */
 type CollectedState = {
   image: string | undefined;
   emotions: [string, string][];
@@ -47,7 +47,7 @@ type CollectedState = {
   vits: OnnxModelFiles | undefined;
 };
 
-/** Converted character book information. 변환된 캐릭터북 정보입니다. */
+/** Converted character book information. 변환된 캐릭터북 정보. */
 type CharbookInfo = {
   lorebook: loreBook[];
   loresettings: loreSettings | undefined;
@@ -56,10 +56,10 @@ type CharbookInfo = {
 
 /**
  * Falls back to an empty string for missing text.
- * 없는 문자열에 대해 빈 문자열로 대체합니다.
+ * 없는 문자열에 대해 빈 문자열로 대체함.
  *
- * @param value - Optional text. 선택적 문자열입니다.
- * @returns Text or empty string. 문자열 또는 빈 문자열입니다.
+ * @param value - Optional text. 선택적 문자열.
+ * @returns Text or empty string. 문자열 또는 빈 문자열.
  */
 function textOr(value: string | undefined): string {
   return value ?? "";
@@ -67,10 +67,10 @@ function textOr(value: string | undefined): string {
 
 /**
  * Falls back to an empty list for missing arrays.
- * 없는 배열에 대해 빈 배열로 대체합니다.
+ * 없는 배열에 대해 빈 배열로 대체함.
  *
- * @param value - Optional list. 선택적 배열입니다.
- * @returns List or empty list. 배열 또는 빈 배열입니다.
+ * @param value - Optional list. 선택적 배열.
+ * @returns List or empty list. 배열 또는 빈 배열.
  */
 function orEmpty<T>(value: T[] | undefined): T[] {
   return value ?? [];
@@ -78,11 +78,11 @@ function orEmpty<T>(value: T[] | undefined): T[] {
 
 /**
  * Falls back to the given boolean default.
- * 주어진 불리언 기본값으로 대체합니다.
+ * 주어진 불리언 기본값으로 대체함.
  *
- * @param value - Optional boolean. 선택적 불리언입니다.
- * @param fallback - Default value. 기본값입니다.
- * @returns Boolean value. 불리언 값입니다.
+ * @param value - Optional boolean. 선택적 불리언.
+ * @param fallback - Default value. 기본값.
+ * @returns Boolean value. 불리언 값.
  */
 function boolOr(value: boolean | undefined, fallback: boolean): boolean {
   return value ?? fallback;
@@ -92,9 +92,9 @@ function boolOr(value: boolean | undefined, fallback: boolean): boolean {
  * Resolves an asset reference, throwing when a dictionary asset is missing.
  * 에셋 참조를 해석하며 사전 에셋이 없으면 예외를 던집니다.
  *
- * @param assetDict - Asset id dictionary. 에셋 id 사전입니다.
- * @param key - Asset dictionary key. 에셋 사전 키입니다.
- * @returns Resolved asset id. 해석된 에셋 id입니다.
+ * @param assetDict - Asset id dictionary. 에셋 id 사전.
+ * @param key - Asset dictionary key. 에셋 사전 키.
+ * @returns Resolved asset id. 해석된 에셋 id.
  */
 function lookupAssetById(assetDict: ImportAssetDict, key: string): string {
   const imgp = assetDict[key];
@@ -106,13 +106,13 @@ function lookupAssetById(assetDict: ImportAssetDict, key: string): string {
 
 /**
  * Resolves one base64/hub asset value into a stored asset id.
- * 하나의 base64/허브 에셋 값을 저장된 에셋 id로 해석합니다.
+ * 하나의 base64/허브 에셋 값을 저장된 에셋 id로 해석함.
  *
- * @param value - Asset reference value. 에셋 참조 값입니다.
- * @param mode - Import mode. 가져오기 모드입니다.
- * @param assetDict - Asset id dictionary. 에셋 id 사전입니다.
- * @param fileName - Optional file name. 선택적 파일 이름입니다.
- * @returns Stored asset id. 저장된 에셋 id입니다.
+ * @param value - Asset reference value. 에셋 참조 값.
+ * @param mode - Import mode. 가져오기 모드.
+ * @param assetDict - Asset id dictionary. 에셋 id 사전.
+ * @param fileName - Optional file name. 선택적 파일 이름.
+ * @returns Stored asset id. 저장된 에셋 id.
  */
 async function resolveAssetValue(
   value: string,
@@ -132,12 +132,12 @@ async function resolveAssetValue(
 
 /**
  * Collects the v2 risuai emotion images.
- * v2 risuai 확장 emotion 이미지를 수집합니다.
+ * v2 risuai 확장 emotion 이미지를 수집함.
  *
- * @param risuai - Typed risuai extension. 타입 표현 risuai 확장입니다.
- * @param mode - Import mode. 가져오기 모드입니다.
- * @param assetDict - Asset id dictionary. 에셋 id 사전입니다.
- * @returns Emotion tuples. 감정 튜플 목록입니다.
+ * @param risuai - Typed risuai extension. 타입 표현 risuai 확장.
+ * @param mode - Import mode. 가져오기 모드.
+ * @param assetDict - Asset id dictionary. 에셋 id 사전.
+ * @returns Emotion tuples. 감정 튜플 목록.
  */
 async function collectEmotions(
   risuai: RisuaiExtensions,
@@ -159,12 +159,12 @@ async function collectEmotions(
 
 /**
  * Collects the v2 risuai additional assets.
- * v2 risuai 확장 추가 에셋을 수집합니다.
+ * v2 risuai 확장 추가 에셋을 수집함.
  *
- * @param risuai - Typed risuai extension. 타입 표현 risuai 확장입니다.
- * @param mode - Import mode. 가져오기 모드입니다.
- * @param assetDict - Asset id dictionary. 에셋 id 사전입니다.
- * @returns Additional asset tuples. 추가 에셋 튜플 목록입니다.
+ * @param risuai - Typed risuai extension. 타입 표현 risuai 확장.
+ * @param mode - Import mode. 가져오기 모드.
+ * @param assetDict - Asset id dictionary. 에셋 id 사전.
+ * @returns Additional asset tuples. 추가 에셋 튜플 목록.
  */
 async function collectAdditionalAssets(
   risuai: RisuaiExtensions,
@@ -188,12 +188,12 @@ async function collectAdditionalAssets(
 
 /**
  * Collects the v2 risuai VITS model files.
- * v2 risuai 확장 VITS 모델 파일을 수집합니다.
+ * v2 risuai 확장 VITS 모델 파일을 수집함.
  *
- * @param risuai - Typed risuai extension. 타입 표현 risuai 확장입니다.
- * @param mode - Import mode. 가져오기 모드입니다.
- * @param assetDict - Asset id dictionary. 에셋 id 사전입니다.
- * @returns VITS model files, undefined when empty. 빈 경우 undefined인 VITS 모델 파일입니다.
+ * @param risuai - Typed risuai extension. 타입 표현 risuai 확장.
+ * @param mode - Import mode. 가져오기 모드.
+ * @param assetDict - Asset id dictionary. 에셋 id 사전.
+ * @returns VITS model files, undefined when empty. VITS 모델 파일, 비어 있으면 undefined.
  */
 async function collectVits(
   risuai: RisuaiExtensions,
@@ -219,12 +219,12 @@ async function collectVits(
 
 /**
  * Collects all v2 risuai extension assets into the state.
- * 모든 v2 risuai 확장 에셋을 상태에 수집합니다.
+ * 모든 v2 risuai 확장 에셋을 상태에 수집함.
  *
- * @param risuai - Typed risuai extension. 타입 표현 risuai 확장입니다.
- * @param mode - Import mode. 가져오기 모드입니다.
- * @param assetDict - Asset id dictionary. 에셋 id 사전입니다.
- * @param state - Accumulated state. 누적 상태입니다.
+ * @param risuai - Typed risuai extension. 타입 표현 risuai 확장.
+ * @param mode - Import mode. 가져오기 모드.
+ * @param assetDict - Asset id dictionary. 에셋 id 사전.
+ * @param state - Accumulated state. 누적 상태.
  */
 async function collectV2RisuAssets(
   risuai: RisuaiExtensions,
@@ -239,12 +239,12 @@ async function collectV2RisuAssets(
 
 /**
  * Resolves one v3 asset URI, null when the asset must be skipped.
- * v3 에셋 URI 하나를 해석하며 건너뛰어야 하면 null을 반환합니다.
+ * v3 에셋 URI 하나를 해석하며 건너뛰어야 하면 null을 반환함.
  *
- * @param uri - Asset URI. 에셋 URI입니다.
- * @param assetDict - Asset id dictionary. 에셋 id 사전입니다.
- * @param image - Current main image id. 현재 메인 이미지 id입니다.
- * @returns Asset id or null. 에셋 id 또는 null입니다.
+ * @param uri - Asset URI. 에셋 URI.
+ * @param assetDict - Asset id dictionary. 에셋 id 사전.
+ * @param image - Current main image id. 현재 메인 이미지 id.
+ * @returns Asset id or null. 에셋 id 또는 null.
  */
 async function resolveV3AssetUri(
   uri: string,
@@ -272,12 +272,12 @@ async function resolveV3AssetUri(
 
 /**
  * Dispatches one resolved v3 asset into the collected state.
- * 해석된 v3 에셋 하나를 수집된 상태에 분기합니다.
+ * 해석된 v3 에셋 하나를 수집된 상태에 분기함.
  *
- * @param state - Accumulated state. 누적 상태입니다.
- * @param asset - Normalized v3 asset. 정규화된 v3 에셋입니다.
- * @param fileName - Asset file name. 에셋 파일 이름입니다.
- * @param imgp - Resolved asset id. 해석된 에셋 id입니다.
+ * @param state - Accumulated state. 누적 상태.
+ * @param asset - Normalized v3 asset. 정규화된 v3 에셋.
+ * @param fileName - Asset file name. 에셋 파일 이름.
+ * @param imgp - Resolved asset id. 해석된 에셋 id.
  */
 function dispatchV3Asset(
   state: CollectedState,
@@ -302,11 +302,11 @@ function dispatchV3Asset(
 
 /**
  * Collects the v3 card assets into the state.
- * v3 카드 에셋을 상태에 수집합니다.
+ * v3 카드 에셋을 상태에 수집함.
  *
- * @param assets - Normalized v3 assets. 정규화된 v3 에셋입니다.
- * @param assetDict - Asset id dictionary. 에셋 id 사전입니다.
- * @param state - Accumulated state. 누적 상태입니다.
+ * @param assets - Normalized v3 assets. 정규화된 v3 에셋.
+ * @param assetDict - Asset id dictionary. 에셋 id 사전.
+ * @param state - Accumulated state. 누적 상태.
  */
 async function collectV3Assets(
   assets: V3Asset[],
@@ -327,10 +327,10 @@ async function collectV3Assets(
 
 /**
  * Applies the risuai scalar settings onto the collected state.
- * risuai 스칼라 설정을 수집된 상태에 적용합니다.
+ * risuai 스칼라 설정을 수집된 상태에 적용함.
  *
- * @param state - Accumulated state. 누적 상태입니다.
- * @param risuai - Typed risuai extension. 타입 표현 risuai 확장입니다.
+ * @param state - Accumulated state. 누적 상태.
+ * @param risuai - Typed risuai extension. 타입 표현 risuai 확장.
  */
 function applyRisuaiSettings(state: CollectedState, risuai: RisuaiExtensions): void {
   state.bias = risuai.bias ?? state.bias;
@@ -342,11 +342,11 @@ function applyRisuaiSettings(state: CollectedState, risuai: RisuaiExtensions): v
 
 /**
  * Converts the optional character book, mirroring the import pipeline.
- * 선택적 캐릭터북을 가져오기 파이프라인과 동일하게 변환합니다.
+ * 선택적 캐릭터북을 가져오기 파이프라인과 동일하게 변환함.
  *
- * @param charbook - Raw character book. 원본 캐릭터북입니다.
- * @param overrideLorebook - Overriding lorebook list. 재정의할 loreBook 목록입니다.
- * @returns Converted lorebook information. 변환된 loreBook 정보입니다.
+ * @param charbook - Raw character book. 원본 캐릭터북.
+ * @param overrideLorebook - Overriding lorebook list. 재정의할 loreBook 목록.
+ * @returns Converted lorebook information. 변환된 loreBook 정보.
  */
 function convertCharbookInfo(
   charbook: CharacterBook | undefined,
@@ -371,12 +371,12 @@ function convertCharbookInfo(
 
 /**
  * Builds the core fields of the legacy character object.
- * 레거시 캐릭터 객체의 핵심 필드를 생성합니다.
+ * 레거시 캐릭터 객체의 핵심 필드를 생성함.
  *
- * @param data - Normalized card data. 정규화된 카드 데이터입니다.
- * @param state - Accumulated state. 누적 상태입니다.
- * @param charbookInfo - Converted character book. 변환된 캐릭터북입니다.
- * @returns Legacy character. 레거시 캐릭터입니다.
+ * @param data - Normalized card data. 정규화된 카드 데이터.
+ * @param state - Accumulated state. 누적 상태.
+ * @param charbookInfo - Converted character book. 변환된 캐릭터북.
+ * @returns Legacy character. 레거시 캐릭터.
  */
 function buildCharacterCore(
   data: NormalizedCardData,
@@ -428,11 +428,11 @@ function buildCharacterCore(
 
 /**
  * Applies the risuai-derived optional character fields.
- * risuai에서 파생된 선택적 캐릭터 필드를 적용합니다.
+ * risuai에서 파생된 선택적 캐릭터 필드를 적용함.
  *
- * @param char - Legacy character. 레거시 캐릭터입니다.
- * @param risuai - Typed risuai extension. 타입 표현 risuai 확장입니다.
- * @param state - Accumulated state. 누적 상태입니다.
+ * @param char - Legacy character. 레거시 캐릭터.
+ * @param risuai - Typed risuai extension. 타입 표현 risuai 확장.
+ * @param state - Accumulated state. 누적 상태.
  */
 function applyRisuaiCharFields(
   char: character,
@@ -468,10 +468,10 @@ function applyRisuaiCharFields(
 
 /**
  * Applies the v3-only character fields.
- * v3 전용 캐릭터 필드를 적용합니다.
+ * v3 전용 캐릭터 필드를 적용함.
  *
- * @param char - Legacy character. 레거시 캐릭터입니다.
- * @param data - Normalized card data. 정규화된 카드 데이터입니다.
+ * @param char - Legacy character. 레거시 캐릭터.
+ * @param data - Normalized card data. 정규화된 카드 데이터.
  */
 function applyV3CharFields(char: character, data: NormalizedCardData): void {
   char.group_only_greetings = orEmpty(data.group_only_greetings);
@@ -483,12 +483,12 @@ function applyV3CharFields(char: character, data: NormalizedCardData): void {
 
 /**
  * Builds the legacy character of a normalized card.
- * 정규화된 카드의 레거시 캐릭터를 생성합니다.
+ * 정규화된 카드의 레거시 캐릭터를 생성함.
  *
- * @param card - Normalized card. 정규화된 카드입니다.
- * @param state - Accumulated state. 누적 상태입니다.
- * @param charbookInfo - Converted character book. 변환된 캐릭터북입니다.
- * @returns Legacy character. 레거시 캐릭터입니다.
+ * @param card - Normalized card. 정규화된 카드.
+ * @param state - Accumulated state. 누적 상태.
+ * @param charbookInfo - Converted character book. 변환된 캐릭터북.
+ * @returns Legacy character. 레거시 캐릭터.
  */
 function buildImportedCharacter(
   card: NormalizedCard,
@@ -504,10 +504,10 @@ function buildImportedCharacter(
 
 /**
  * Creates the initial collected state, saving the card image first.
- * 초기 수집 상태를 생성하며 먼저 카드 이미지를 저장합니다.
+ * 초기 수집 상태를 생성하며 먼저 카드 이미지를 저장함.
  *
- * @param options - Import options. 가져오기 옵션입니다.
- * @returns Initial state. 초기 상태입니다.
+ * @param options - Import options. 가져오기 옵션.
+ * @returns Initial state. 초기 상태.
  */
 async function createCollectedState(
   options: CardImportOptions,
@@ -528,10 +528,10 @@ async function createCollectedState(
 
 /**
  * Asks the low-level access confirmation when required.
- * 필요할 때 저수준 접근 확인을 요청합니다.
+ * 필요할 때 저수준 접근 확인을 요청함.
  *
- * @param risuai - Typed risuai extension. 타입 표현 risuai 확장입니다.
- * @returns True when the import may continue. 가져오기를 이어갈 수 있으면 true입니다.
+ * @param risuai - Typed risuai extension. 타입 표현 risuai 확장.
+ * @returns True when the import may continue. 가져오기를 이어갈 수 있으면 true.
  */
 async function confirmLowLevelAccess(
   risuai: RisuaiExtensions | undefined,
@@ -545,9 +545,9 @@ async function confirmLowLevelAccess(
  * Imports a normalized character card into storage.
  * 정규화된 캐릭터 카드를 저장소에 가져옵니다.
  *
- * @param card - Normalized card. 정규화된 카드입니다.
- * @param options - Import options. 가져오기 옵션입니다.
- * @returns The character when requested, true on success, false when declined. 요청 시 캐릭터이며, 성공 시 true, 거부 시 false입니다.
+ * @param card - Normalized card. 정규화된 카드.
+ * @param options - Import options. 가져오기 옵션.
+ * @returns The character when requested, true on success, false when declined. 요청 시 캐릭터, 성공 시 true, 거부 시 false.
  */
 export async function importCardSpec(
   card: NormalizedCard,

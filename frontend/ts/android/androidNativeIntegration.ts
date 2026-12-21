@@ -163,7 +163,7 @@ type SystemPalette = Awaited<
 
 /**
  * Writes the wallpaper-derived palette into Risu's CSS custom properties.
- * 월페이퍼에서 파생된 팔레트를 Risu의 CSS 사용자 정의 속성에 기록합니다.
+ * 월페이퍼에서 파생된 팔레트를 Risu의 CSS 사용자 정의 속성에 기록함.
  */
 /** Picks the light or dark variant of a palette token. */
 function paletteVariant(

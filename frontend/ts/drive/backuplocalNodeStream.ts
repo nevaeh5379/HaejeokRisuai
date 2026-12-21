@@ -38,7 +38,7 @@ interface NodeExportPolling {
 
 /**
  * Reads and validates the Node storage instance required by Node backups.
- * Node 백업에 필요한 NodeStorage 인스턴스를 읽고 검증합니다.
+ * Node 백업에 필요한 NodeStorage 인스턴스를 읽고 검증함.
  */
 function requireNodeStreamStorage(elapsed: NodeExportElapsed): NodeStorage {
   const storage = forageStorage.realStorage;
@@ -55,8 +55,8 @@ function requireNodeStreamStorage(elapsed: NodeExportElapsed): NodeStorage {
 /**
  * Opens the native document writer for a Node-streamed backup, or `null`
  * when the user cancelled the picker.
- * Node 스트리밍 백업을 위한 네이티브 문서 라이터를 엽니다. 사용자가
- * 선택기를 취소한 경우 `null`을 반환합니다.
+ * Node 스트리밍 백업을 위한 네이티브 문서 라이터를 엶. 사용자가
+ * 선택기를 취소한 경우 `null`을 반환함.
  */
 async function openNodeNativeWriter(
   mode: NodeServerBackupMode,
@@ -88,7 +88,7 @@ async function openNodeNativeWriter(
 
 /**
  * Polls the export job progress until stopped, logging terminal states.
- * 종료 상태를 로깅하며 작업 진행률이 중지될 때까지 폴링합니다.
+ * 종료 상태를 로깅하며 작업 진행률이 중지될 때까지 폴링함.
  */
 function startNodeExportProgressPolling(
   nodeStorage: NodeStorage,
@@ -145,7 +145,7 @@ async function pollNodeExportProgressOnce(
 
 /**
  * Streams the finished export through the native writer or an anchor download.
- * 완료된 내보내기를 네이티브 라이터 또는 앵커 다운로드를 통해 스트리밍합니다.
+ * 완료된 내보내기를 네이티브 라이터 또는 앵커 다운로드로 스트리밍함.
  */
 async function streamNodeExport(
   context: NodeExportStreamContext,
@@ -182,7 +182,7 @@ async function streamNodeExport(
 
 /**
  * Creates the export job, downloads the archive, and finalizes the backup.
- * 내보내기 작업을 생성하고 아카이브를 다운로드한 뒤 백업을 최종화합니다.
+ * 내보내기 작업을 생성하고 아카이브를 다운로드한 뒤 백업을 최종화함.
  */
 async function runNodeExportStream(
   context: Omit<NodeExportStreamContext, "jobId">,

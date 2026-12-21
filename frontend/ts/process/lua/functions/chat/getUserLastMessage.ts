@@ -8,15 +8,15 @@ const logger = getLogger(["haejeok", "lua", "chat"]);
  * Returns the data of the most recent message sent by the user,
  * or an empty string when no user message exists.
  *
- * `getUserLastMessage` 스크립팅 API 정의입니다.
+ * `getUserLastMessage` 스크립팅 API 정의.
  * 사용자가 보낸 가장 최근 메시지의 데이터를 반환하며,
- * 사용자 메시지가 없으면 빈 문자열을 반환합니다.
+ * 사용자 메시지가 없으면 빈 문자열을 반환함.
  */
 export const getUserLastMessageApi: ScriptingApiDefinition = {
   name: "getUserLastMessage",
   /**
    * Creates the `getUserLastMessage` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `getUserLastMessage` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `getUserLastMessage` 핸들러를 생성함.
    */
   create: (ctx) => {
     return () => {

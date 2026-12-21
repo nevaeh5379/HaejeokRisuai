@@ -18,8 +18,8 @@ interface LocalSessionOptionsInit {
 }
 
 /**
- * 로컬 채팅 실행기의 세션 준비 옵션과 그룹 구성원 재호출을 묶습니다.
  * Holds session preparation options and group member dispatch for the local chat executor.
+ * 로컬 채팅 실행기의 세션 준비 옵션과 그룹 구성원 재호출을 묶음.
  */
 export class LocalPrepareChatSessionOptions implements PrepareChatSessionOptions {
   readonly chatProcessIndex: number;
@@ -33,10 +33,10 @@ export class LocalPrepareChatSessionOptions implements PrepareChatSessionOptions
   private readonly execute: ChatExecutor["execute"];
 
   /**
-   * 요청 옵션에서 세션 준비에 필요한 값과 실행 콜백을 보관합니다.
    * Stores the values and execution callback needed to prepare the session.
+   * 요청 옵션에서 세션 준비에 필요한 값과 실행 콜백을 보관함.
    *
-   * @param init - 실행 옵션과 오류·취소 처리 정보 / Execution options and error and cancellation context.
+   * @param init - Execution options and error and cancellation context. 실행 옵션과 오류·취소 처리 정보.
    */
   constructor(init: LocalSessionOptionsInit) {
     this.chatProcessIndex = init.chatProcessIndex;
@@ -50,11 +50,11 @@ export class LocalPrepareChatSessionOptions implements PrepareChatSessionOptions
   }
 
   /**
-   * 그룹 구성원을 같은 채팅 대상과 취소 신호로 실행합니다.
    * Runs a group member with the same chat target and cancellation signal.
+   * 그룹 구성원을 같은 채팅 대상과 취소 신호로 실행함.
    *
-   * @param request - 구성원 순서와 추가 토큰, 취소 신호 / Member index, extra tokens, and cancellation signal.
-   * @returns 구성원의 생성 결과 / Member generation result.
+   * @param request - Member index, extra tokens, and cancellation signal. 구성원 순서, 추가 토큰, 취소 신호.
+   * @returns Member generation result. 구성원의 생성 결과.
    */
   sendGroupMember(request: GroupGenerationRequest): Promise<boolean> {
     return this.execute(request.chatProcessIndex, {

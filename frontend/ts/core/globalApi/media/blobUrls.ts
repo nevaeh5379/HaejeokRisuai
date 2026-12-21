@@ -33,9 +33,9 @@ export function onBlobUrlsRevoked(listener: (rev: number) => void) {
 
 /**
  * Revokes a blob object URL, removes it from the live set, and notifies revocation listeners.
- * 블롭 오브젝트 URL을 해제하고 활성 집합에서 제거한 뒤 해제 리스너에 알립니다.
+ * 블롭 오브젝트 URL을 해제하고 활성 집합에서 제거한 뒤 해제 리스너에 알림.
  *
- * @param url - Object URL to revoke. / 해제할 오브젝트 URL입니다.
+ * @param url - Object URL to revoke. 해제할 오브젝트 URL.
  */
 export function revokeObjectUrl(url: string) {
   if (url.startsWith("blob:")) {

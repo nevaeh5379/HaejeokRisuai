@@ -86,7 +86,7 @@ export function parseMultipleValue(value: string | undefined): string[] {
     }
   } catch {
     // Malformed JSON is treated as a single plain-text answer.
-    // 잘못된 JSON은 하나의 일반 텍스트 답변으로 취급됩니다.
+    // 잘못된 JSON은 하나의 일반 텍스트 답변으로 취급함.
   }
   return [value];
 }
@@ -137,20 +137,20 @@ export function applyOnboardingAnswers(
 }
 
 /** Coerces an unknown value to a string, empty when not a string.
- * 문자열이 아닌 경우 빈 문자열이 되는 미지 값의 문자열 변환입니다. */
+ * 문자열이 아닌 경우 빈 문자열을 반환하는 미지 값의 문자열 변환. */
 function coerceString(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
 /** Parses a raw value into an array of unknowns, empty when not an array.
- * 배열이 아닌 경우 빈 배열이 되는 미지 값 배열 파싱입니다. */
+ * 배열이 아닌 경우 빈 배열을 반환하는 미지 값 배열 파싱. */
 function toUnknownArray(value: unknown) {
   const parsed = z.array(z.unknown()).safeParse(value);
   return parsed.success ? parsed.data : [];
 }
 
 /** Coerces one raw onboarding question into a well-formed shape.
- * 원시 온보딩 질문 하나를 올바른 형태로 변환합니다. */
+ * 원시 온보딩 질문 하나를 올바른 형태로 변환함. */
 function normalizeOnboardingQuestion(q: object): OnboardingQuestion {
   const typeValue = objectProperty(q, "type");
   let questionType: OnboardingQuestion["type"] = "single";

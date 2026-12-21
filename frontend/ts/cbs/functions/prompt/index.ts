@@ -27,9 +27,9 @@ import { InternalCallCbsFunction } from "./internalCall";
 
 /**
  * Creates all prompt and system CBS entries.
- * 프롬프트·시스템 CBS 항목을 모두 생성합니다.
+ * 프롬프트·시스템 CBS 항목 목록을 생성함.
  *
- * @returns List of prompt and system CBS entries. 프롬프트·시스템 CBS 항목 목록입니다.
+ * @returns List of prompt and system CBS entries. 프롬프트·시스템 CBS 항목 목록.
  */
 export function createPromptCbsEntries(): CbsEntry[] {
   return [

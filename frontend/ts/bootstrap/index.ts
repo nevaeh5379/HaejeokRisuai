@@ -84,11 +84,11 @@ type StartupSettings = Partial<
 
 /**
  * Reads a Vite environment variable as a trimmed non-empty string.
- * Vite 환경 변수를 공백이 제거된 비어 있지 않은 문자열로 읽습니다.
+ * Vite 환경 변수를 공백이 제거된 비어 있지 않은 문자열로 읽음.
  *
- * @param key - Environment variable key. 환경 변수 키입니다.
+ * @param key - Environment variable key. 환경 변수 키.
  * @returns The trimmed value, or `undefined` when absent/blank.
- *   공백 제거된 값이며 없거나 비어 있으면 `undefined`입니다.
+ *   공백 제거된 값, 없거나 비어 있으면 `undefined`.
  */
 function readEnvTrimmed(key: string): string | undefined {
   const value: unknown = import.meta.env[key];
@@ -99,7 +99,7 @@ function readEnvTrimmed(key: string): string | undefined {
 
 /**
  * Checks whether the Android E2E build flag is enabled.
- * Android E2E 빌드 플래그가 활성화되었는지 확인합니다.
+ * Android E2E 빌드 플래그가 활성화되었는지 확인함.
  */
 function isAndroidE2e(): boolean {
   const value: unknown = import.meta.env.VITE_ANDROID_E2E;
@@ -108,7 +108,7 @@ function isAndroidE2e(): boolean {
 
 /**
  * Resolves the storage profile for an Android E2E remote run.
- * Android E2E 원격 실행에 대한 저장소 프로필을 해석합니다.
+ * Android E2E 원격 실행에 대한 저장소 프로필을 해석함.
  */
 function resolveE2eStorageProfile(): BootstrapStorageProfile | null {
   if (!isAndroidE2e()) return null;
@@ -127,7 +127,7 @@ function resolveE2eStorageProfile(): BootstrapStorageProfile | null {
  * Resolves the default (non-E2E, non-Node) storage profile, probing local
  * SQL state to decide whether existing data should be adopted.
  * 기본(비-E2E, 비-노드) 저장소 프로필을 해석하며, 기존 데이터를 채택할
- *지 판정하기 위해 로컬 SQL 상태를 조사합니다.
+ *지 판정하기 위해 로컬 SQL 상태를 조사함.
  */
 async function resolveDefaultStorageProfile(): Promise<BootstrapStorageProfile> {
   const profiles = StorageProfileRepository.default();
@@ -187,7 +187,7 @@ async function resolveBootstrapStorageProfile(): Promise<BootstrapStorageProfile
 
 /**
  * Configures the LogTape console sink used across the whole app.
- * 앱 전체에서 사용하는 LogTape 콘솔 싱크를 구성합니다.
+ * 앱 전체에서 사용하는 LogTape 콘솔 싱크를 구성함.
  */
 function configureStartupLogging(): void {
   // LogTape: console sink only. WebView console output is forwarded to
@@ -206,7 +206,7 @@ function configureStartupLogging(): void {
 
 /**
  * Creates the remote node API client when the resolved profile is remote.
- * 해석된 프로필이 원격일 때 원격 노드 API 클라이언트를 생성합니다.
+ * 해석된 프로필이 원격일 때 원격 노드 API 클라이언트를 생성함.
  */
 async function createNodeApiClientIfNeeded(
   storageProfile: StorageProfile,
@@ -224,7 +224,7 @@ async function createNodeApiClientIfNeeded(
  * Connects the node asset storage with the E2E remote password when the
  * Android E2E flag supplies one.
  * Android E2E 플래그가 원격 비밀번호를 제공하면 노드 에셋 저장소에
- * 비밀번호로 연결합니다.
+ * 비밀번호로 연결함.
  */
 async function connectE2eNodePassword(): Promise<void> {
   if (!isAndroidE2e()) return;
@@ -238,7 +238,7 @@ async function connectE2eNodePassword(): Promise<void> {
  * Loads the initial startup domains, migrating legacy data first when the
  * database starts uninitialized.
  * 데이터베이스가 미초기화 상태로 시작하면 레거시 데이터를 먼저 마이그레이션한
- * 뒤 초기 시작 도메인을 로드합니다.
+ * 뒤 초기 시작 도메인을 로드함.
  */
 async function loadStartupDomains(
   storage: ISqlStorage,
@@ -260,7 +260,7 @@ async function loadStartupDomains(
 
 /**
  * Syncs the native window decoration preference on Wayland Linux.
- * Wayland Linux에서 네이티브 창 데코레이션 설정을 동기화합니다.
+ * Wayland Linux에서 네이티브 창 데코레이션 설정을 동기화함.
  */
 async function applyLinuxWindowDecoration(
   startupSettings: StartupSettings,
@@ -278,7 +278,7 @@ async function applyLinuxWindowDecoration(
 
 /**
  * Detects an auxiliary chat workspace window from the URL parameters.
- * URL 매개변수에서 보조 채팅 워크스페이스 창을 감지합니다.
+ * URL 매개변수에서 보조 채팅 워크스페이스 창을 감지함.
  */
 function isAuxiliaryChatWindow(): boolean {
   if (!isTauri) return false;
@@ -309,12 +309,12 @@ async function importLinkedCharacterIfRequested(
  * Runs the Tauri-only desktop steps: workspace window restore, opened-file
  * listening, workspace runtime, window shortcuts and the app menu.
  * Tauri 전용 데스크톱 단계: 워크스페이스 창 복원, 연 파일 수신, 워크스페이스
- * 런타임, 창 단축키 및 앱 메뉴를 실행합니다.
+ * 런타임, 창 단축키 및 앱 메뉴를 실행함.
  *
  * @param auxiliaryChatWindow - Whether this is an auxiliary chat window.
- *   보조 채팅 창 여부입니다.
+ *   보조 채팅 창 여부.
  * @returns `false` when the auxiliary window had to close itself. 보조 창이
- *   스스로 닫혀야 하는 경우 `false`입니다.
+ *   스스로 닫혀야 하는 경우 `false`.
  */
 async function runTauriDesktopSteps(
   auxiliaryChatWindow: boolean,
@@ -351,7 +351,7 @@ async function runTauriDesktopSteps(
  * Asks the TOS question once the shell is ready and offers the update check
  * on native platforms afterwards.
  * 셸이 준비되면 TOS 질문을 한 번 하고, 이후 네이티브 플랫폼에서 업데이트
- * 확인을 제안합니다.
+ * 확인을 제안함.
  */
 function handleTosAfterReady(): void {
   void alertTOS().then((a) => {
@@ -387,7 +387,7 @@ interface ChatRuntimeContext {
  * Phase 0-1: resolve the storage profile, initialise forage/SQL storage and
  * install the active storage runtime. Returns `null` when startup must stop.
  * 단계 0-1: 저장소 프로필을 해석하고 forage/SQL 저장소를 초기화한 뒤 활성
- * 저장소 런타임을 설치합니다. 시작을 멈춰야 하면 `null`을 반환합니다.
+ * 저장소 런타임을 설치함. 시작을 멈춰야 하면 `null`을 반환함.
  */
 async function bootstrapStorage(): Promise<BootstrapContext | null> {
   startupPhase.set("core-loading");
@@ -429,7 +429,7 @@ async function bootstrapStorage(): Promise<BootstrapContext | null> {
  * Phase 2-4: load startup domains, install them, apply language settings
  * and initialise the preset domain.
  * 단계 2-4: 시작 도메인을 로드하고 설치하며 언어 설정을 적용하고 프리셋
- * 도메인을 초기화합니다.
+ * 도메인을 초기화함.
  */
 async function bootstrapDomains(
   context: BootstrapContext,
@@ -472,7 +472,7 @@ async function bootstrapDomains(
  * the chat runtime domains. Returns `reload` when the E2E fixture forces a
  * page reload.
  * 단계 5-6: 썸네일, 외관, 셸 표시 준비, 서비스 워커 및 채팅 런타임 도메인.
- * E2E 픽스처가 페이지 새로 고침을 강제하면 `reload`를 반환합니다.
+ * E2E 픽스처가 페이지 새로 고침을 강제하면 `reload`를 반환함.
  */
 async function bootstrapChatRuntime(
   context: BootstrapContext,
@@ -521,9 +521,9 @@ async function bootstrapChatRuntime(
  * Handles a startup failure: reports it through the storage-profile gate
  * for remote profiles and alerts the user otherwise. Returns `true` when
  * the failure was handled by the gate.
- * 시작 실패를 처리합니다: 원격 프로필에서는 저장소 프로필 게이트로 보고하고
- * 그 외에는 사용자에게 경고합니다. 게이트가 실패를 처리하면 `true`를
- * 반환합니다.
+ * 시작 실패를 처리함. 원격 프로필에서는 저장소 프로필 게이트로 보고하고
+ * 그 외에는 사용자에게 경고함. 게이트가 실패를 처리하면 `true`를
+ * 반환함.
  */
 async function handleStartupFailure(
   error: unknown,

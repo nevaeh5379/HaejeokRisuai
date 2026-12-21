@@ -90,7 +90,7 @@ const PURE_BLOCK_TYPES: readonly blockMatch[] = [
 
 /**
  * Internal signal carrying an early `__return__` value out of the parse loop.
- * 파싱 루프에서 조기 `__return__` 값을 꺼내기 위한 내부 신호입니다.
+ * 파싱 루프에서 조기 `__return__` 값을 꺼내기 위한 내부 신호.
  */
 class ForceReturnSignal extends Error {
   readonly value: string;
@@ -103,10 +103,10 @@ class ForceReturnSignal extends Error {
 
 /**
  * Resolves the effective character for the session, including group chats.
- * 그룹 채팅을 포함한 세션의 유효 캐릭터를 결정합니다.
+ * 그룹 채팅을 포함한 세션의 유효 캐릭터를 결정함.
  *
- * @param arg - Parser arguments. 파서 인자입니다.
- * @returns Effective character value. 유효 캐릭터 값입니다.
+ * @param arg - Parser arguments. 파서 인자.
+ * @returns Effective character value. 유효 캐릭터 값.
  */
 function resolveSessionChara(arg: RisuChatParserArg): CharaValue {
   const aChara = arg.chara;
@@ -130,9 +130,9 @@ function resolveSessionChara(arg: RisuChatParserArg): CharaValue {
 
 /**
  * Finds the speaker character for a group chat from the last message.
- * 마지막 메시지에서 그룹 채팅의 화자 캐릭터를 찾습니다.
+ * 마지막 메시지에서 그룹 채팅의 화자 캐릭터를 찾음.
  *
- * @returns Speaker character or `null`. 화자 캐릭터 또는 `null`입니다.
+ * @returns Speaker character or `null`. 화자 캐릭터 또는 `null`.
  */
 function resolveGroupSpeaker(): CharacterFields | character | null {
   const lastSaying = currentParserMessages()?.at(-1)?.saying;
@@ -153,12 +153,12 @@ function resolveGroupSpeaker(): CharacterFields | character | null {
 
 /**
  * Creates the mutable parse session for one `risuChatParser` run.
- * 한 번의 `risuChatParser` 실행에 대한 가변 파싱 세션을 만듭니다.
+ * 한 번의 `risuChatParser` 실행에 대한 가변 파싱 세션을 만듦.
  *
- * @param da - Raw input text. 원본 입력 텍스트입니다.
- * @param arg - Parser arguments. 파서 인자입니다.
- * @param chara - Resolved character. 결정된 캐릭터입니다.
- * @returns Fresh session. 새로운 세션입니다.
+ * @param da - Raw input text. 원본 입력 텍스트.
+ * @param arg - Parser arguments. 파서 인자.
+ * @param chara - Resolved character. 결정된 캐릭터.
+ * @returns Fresh session. 새로운 세션.
  */
 function createSession(
   da: string,
@@ -182,10 +182,10 @@ function createSession(
 
 /**
  * Builds the matcher context object passed to CBS callbacks.
- * CBS 콜백에 전달되는 매처 컨텍스트 객체를 만듭니다.
+ * CBS 콜백에 전달되는 매처 컨텍스트 객체를 만듦.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @returns Matcher context. 매처 컨텍스트입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @returns Matcher context. 매처 컨텍스트.
  */
 function buildMatcherObj(
   session: ParseSession,
@@ -217,10 +217,10 @@ function buildMatcherObj(
 
 /**
  * Appends one character to the current output buffer.
- * 현재 출력 버퍼에 문자 하나를 추가합니다.
+ * 현재 출력 버퍼에 문자 하나를 추가함.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @param ch - Character to append. 추가할 문자입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @param ch - Character to append. 추가할 문자.
  */
 function appendChar(session: ParseSession, ch: string): void {
   session.nested[0] += ch;
@@ -228,9 +228,9 @@ function appendChar(session: ParseSession, ch: string): void {
 
 /**
  * Handles the `{` token of the parse loop.
- * 파싱 루프의 `{` 토큰을 처리합니다.
+ * 파싱 루프의 `{` 토큰을 처리함.
  *
- * @param session - Parse session. 파싱 세션입니다.
+ * @param session - Parse session. 파싱 세션.
  */
 function handleOpenBrace(session: ParseSession): void {
   if (
@@ -247,10 +247,10 @@ function handleOpenBrace(session: ParseSession): void {
 
 /**
  * Checks whether a `}`/`#` token is not a real brace pair start.
- * `}`/`#` 토큰이 실제 중괄호 쌍의 시작이 아닌지 확인합니다.
+ * `}`/`#` 토큰이 실제 중괄호 쌍의 시작이 아닌지 확인함.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @returns `true` when the token should be appended literally. 문자 그대로 추가해야 하면 `true`입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @returns `true` when the token should be appended literally. 문자 그대로 추가해야 하면 `true`.
  */
 function shouldAppendLiteralBrace(session: ParseSession): boolean {
   return (
@@ -262,9 +262,9 @@ function shouldAppendLiteralBrace(session: ParseSession): boolean {
 
 /**
  * Handles the legacy `{#...#}` if statement token.
- * 레거시 `{#...#}` if 문 토큰을 처리합니다.
+ * 레거시 `{#...#}` if 문 토큰을 처리함.
  *
- * @param session - Parse session. 파싱 세션입니다.
+ * @param session - Parse session. 파싱 세션.
  */
 function handleLegacyHash(session: ParseSession): void {
   //legacy if statement, deprecated
@@ -280,11 +280,11 @@ function handleLegacyHash(session: ParseSession): void {
 
 /**
  * Handles a `#`/`:` curly statement inside a closing brace.
- * 닫는 중괄호 내부의 `#`/`:` 중괄호 문을 처리합니다.
+ * 닫는 중괄호 내부의 `#`/`:` 중괄호 문을 처리함.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @param matcherObj - Matcher context. 매처 컨텍스트입니다.
- * @param dat - Statement content. 문 내용입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
+ * @param dat - Statement content. 문 내용.
  */
 function handleCurlyStatement(
   session: ParseSession,
@@ -316,11 +316,11 @@ function handleCurlyStatement(
 
 /**
  * Expands an `#each` block body across every array entry.
- * `#each` 블록 본체를 배열의 모든 항목에 대해 확장합니다.
+ * `#each` 블록 본체를 배열의 모든 항목에 대해 확장함.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @param blockType - Each block result. each 블록 결과입니다.
- * @param matchResult - Processed block body. 처리된 블록 본문입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @param blockType - Each block result. each 블록 결과.
+ * @param matchResult - Processed block body. 처리된 블록 본문.
  */
 function expandEachBlock(
   session: ParseSession,
@@ -359,16 +359,16 @@ function expandEachBlock(
  * Finishes a closed block: each expansion, function registration, or append.
  * 닫힌 블록을 마무리: each 확장, 함수 등록, 또는 추가.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @param dat - Closing statement content. 닫는 문의 내용입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @param dat - Closing statement content. 닫는 문의 내용.
  */
 /**
  * Appends a finished block result according to its block type.
- * 종료된 블록 결과를 블록 유형에 따라 추가합니다.
+ * 종료된 블록 결과를 블록 유형에 따라 추가함.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @param blockType - Block start result. 블록 시작 결과입니다.
- * @param matchResult - Processed block body. 처리된 블록 본문입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @param blockType - Block start result. 블록 시작 결과.
+ * @param matchResult - Processed block body. 처리된 블록 본문.
  */
 function appendBlockResult(
   session: ParseSession,
@@ -402,7 +402,7 @@ function appendBlockResult(
  * Finishes a closed block: each expansion, function registration, or append.
  * 닫힌 블록을 마무리: each 확장, 함수 등록, 또는 추가.
  *
- * @param session - Parse session. 파싱 세션입니다.
+ * @param session - Parse session. 파싱 세션.
  */
 function handleBlockEnd(session: ParseSession): void {
   const blockType = session.blockNestType.get(session.nested.length);
@@ -418,11 +418,11 @@ function handleBlockEnd(session: ParseSession): void {
 
 /**
  * Handles `/` closing statements for open block stacks.
- * 열린 블록 스택에 대한 `/` 닫기 문을 처리합니다.
+ * 열린 블록 스택에 대한 `/` 닫기 문을 처리함.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @param dat - Closing statement content. 닫는 문의 내용입니다.
- * @returns `true` when the statement was consumed. 문을 소비하면 `true`입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @param dat - Closing statement content. 닫는 문의 내용.
+ * @returns `true` when the statement was consumed. 문을 소비하면 `true`.
  */
 function handleSlashBlock(session: ParseSession, dat: string): boolean {
   if (session.stackType[session.nested.length] === 5) {
@@ -439,11 +439,11 @@ function handleSlashBlock(session: ParseSession, dat: string): boolean {
 
 /**
  * Handles a `call::` invocation of a registered function block.
- * 등록된 함수 블록의 `call::` 호출을 처리합니다.
+ * 등록된 함수 블록의 `call::` 호출을 처리함.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @param dat - Statement content. 문 내용입니다.
- * @returns `true` when the statement was consumed. 문을 소비하면 `true`입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @param dat - Statement content. 문 내용.
+ * @returns `true` when the statement was consumed. 문을 소비하면 `true`.
  */
 function handleCallFunction(session: ParseSession, dat: string): boolean {
   if (session.arg.callStack && session.arg.callStack > 20) {
@@ -468,11 +468,11 @@ function handleCallFunction(session: ParseSession, dat: string): boolean {
 
 /**
  * Falls back to CBS matching for an unhandled curly statement.
- * 처리되지 않은 중괄호 문에 대해 CBS 매칭으로 폴백합니다.
+ * 처리되지 않은 중괄호 문에 대해 CBS 매칭으로 폴백함.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @param matcherObj - Matcher context. 매처 컨텍스트입니다.
- * @param dat - Statement content. 문 내용입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
+ * @param dat - Statement content. 문 내용.
  */
 function handleMatcherFallback(
   session: ParseSession,
@@ -496,10 +496,10 @@ function handleMatcherFallback(
 
 /**
  * Handles the `}` token of the parse loop.
- * 파싱 루프의 `}` 토큰을 처리합니다.
+ * 파싱 루프의 `}` 토큰을 처리함.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @param matcherObj - Matcher context. 매처 컨텍스트입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
  */
 function handleCloseBrace(
   session: ParseSession,
@@ -527,10 +527,10 @@ function handleCloseBrace(
 
 /**
  * Runs the token loop until the input is fully consumed.
- * 입력이 모두 소진될 때까지 토큰 루프를 실행합니다.
+ * 입력이 모두 소진될 때까지 토큰 루프를 실행함.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @param matcherObj - Matcher context. 매처 컨텍스트입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
  */
 function runLoop(session: ParseSession, matcherObj: RisuMatcherObj): void {
   while (session.pointer < session.da.length) {
@@ -545,10 +545,10 @@ function runLoop(session: ParseSession, matcherObj: RisuMatcherObj): void {
 
 /**
  * Assembles the nested buffers into the final output string.
- * 중첩된 버퍼들을 최종 출력 문자열로 조립합니다.
+ * 중첩된 버퍼들을 최종 출력 문자열로 조립함.
  *
- * @param session - Parse session. 파싱 세션입니다.
- * @returns Final output. 최종 출력입니다.
+ * @param session - Parse session. 파싱 세션.
+ * @returns Final output. 최종 출력.
  */
 function assembleResult(session: ParseSession): string {
   if (session.nested.length === 1) return session.nested[0];
@@ -564,11 +564,11 @@ function assembleResult(session: ParseSession): string {
 
 /**
  * Runs one parse session, translating early-return signals into results.
- * 한 번의 파싱 세션을 실행하고 조기 반환 신호를 결과로 변환합니다.
+ * 한 번의 파싱 세션을 실행하고 조기 반환 신호를 결과로 변환함.
  *
- * @param da - Raw input text. 원본 입력 텍스트입니다.
- * @param arg - Parser arguments. 파서 인자입니다.
- * @returns Parsed output. 파싱된 출력입니다.
+ * @param da - Raw input text. 원본 입력 텍스트.
+ * @param arg - Parser arguments. 파서 인자.
+ * @returns Parsed output. 파싱된 출력.
  */
 function runRisuChatSession(da: string, arg: RisuChatParserArg): string {
   arg.callStack = (arg.callStack ?? 0) + 1;
@@ -591,11 +591,11 @@ function runRisuChatSession(da: string, arg: RisuChatParserArg): string {
 
 /**
  * Parses Risu CBS markup (`{{...}}`, `{{#block}}`, functions) into display text.
- * Risu CBS 마크업(`{{...}}`, `{{#block}}`, 함수)을 표시 텍스트로 파싱합니다.
+ * Risu CBS 마크업(`{{...}}`, `{{#block}}`, 함수)을 표시 텍스트로 파싱함.
  *
- * @param da - Raw markup text. 원본 마크업 텍스트입니다.
- * @param arg - Optional parsing context options. 선택적 파싱 컨텍스트 옵션입니다.
- * @returns Parsed text. 파싱된 텍스트입니다.
+ * @param da - Raw markup text. 원본 마크업 텍스트.
+ * @param arg - Optional parsing context options. 선택적 파싱 컨텍스트 옵션.
+ * @returns Parsed text. 파싱된 텍스트.
  */
 export function risuChatParser(
   da: string,

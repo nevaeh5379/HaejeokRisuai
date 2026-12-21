@@ -17,17 +17,17 @@ const logger = getLogger(["haejeok", "lua", "llm"]);
  * options string. The API is only available for ids present in the context's
  * low level id set.
  *
- * `LLMMain` 스크립팅 API 정의입니다.
- * 주어진 프롬프트를 메인 채팅 모델에 보내고 결과를 JSON 문자열로 반환합니다.
- * 옵션 문자열을 통해 멀티모달 인레이 확장 및 스트리밍을 지원합니다.
- * 이 API는 컨텍스트의 로우 레벨(low level) ID 집합에 포함된 ID에 대해서만
- * 사용할 수 있습니다.
+ * `LLMMain` 스크립팅 API 정의.
+ * 주어진 프롬프트를 메인 채팅 모델에 보내고 결과를 JSON 문자열로 반환함.
+ * 옵션 문자열을 통해 멀티모달 인레이 확장 및 스트리밍을 지원함.
+ * 이 API는 컨텍스트의 로우 레벨 ID 집합에 포함된 ID에 대해서만
+ * 사용 가능함.
  */
 export const llmMainApi: ScriptingApiDefinition = {
   name: "LLMMain",
   /**
    * Creates the `LLMMain` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `LLMMain` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `LLMMain` 핸들러를 생성함.
    */
   create: (ctx) => {
     return async (

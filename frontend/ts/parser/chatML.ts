@@ -36,11 +36,11 @@ const ROLE_TOKENS: readonly RoleToken[] = [
 /**
  * Splits a ChatML message body into its declared role and remaining content.
  * Defaults to the `user` role when no known role prefix is present.
- * ChatML 메시지 본체를 선언된 역할과 나머지 내용으로 나눕니다.
- * 알려진 역할 접두사가 없으면 기본값 `user` 역할을 사용합니다.
+ * ChatML 메시지 본체를 선언된 역할과 나머지 내용으로 나눔.
+ * 알려진 역할 접두사가 없으면 기본값 `user` 역할을 사용함.
  *
- * @param message - Raw message body after the starter marker. 스타터 마커 이후의 원본 메시지 본체입니다.
- * @returns Parsed role and content. 파싱된 역할과 내용입니다.
+ * @param message - Raw message body after the starter marker. 스타터 마커 이후의 원본 메시지 본체.
+ * @returns Parsed role and content. 파싱된 역할과 내용.
  */
 function splitRole(message: string): { role: ChatMLRole; content: string } {
   for (const token of ROLE_TOKENS) {
@@ -53,10 +53,10 @@ function splitRole(message: string): { role: ChatMLRole; content: string } {
 
 /**
  * Extracts `<Thoughts>...</Thoughts>` blocks out of the message body.
- * 메시지 본체에서 `<Thoughts>...</Thoughts>` 블록을 추출합니다.
+ * 메시지 본체에서 `<Thoughts>...</Thoughts>` 블록을 추출함.
  *
- * @param content - Message body to clean. 정리할 메시지 본체입니다.
- * @returns Body without thought blocks and the extracted thoughts. 사고 블록이 제거된 본체와 추출된 사고 목록입니다.
+ * @param content - Message body to clean. 정리할 메시지 본체.
+ * @returns Body without thought blocks and the extracted thoughts. 사고 블록이 제거된 본체와 추출된 사고 목록.
  */
 function extractThoughts(content: string): {
   content: string;
@@ -75,10 +75,10 @@ function extractThoughts(content: string): {
 
 /**
  * Parses ChatML-formatted data into OpenAI chat messages.
- * ChatML 형식의 데이터를 OpenAI 채팅 메시지로 파싱합니다.
+ * ChatML 형식의 데이터를 OpenAI 채팅 메시지로 파싱함.
  *
- * @param data - Raw ChatML text. 원본 ChatML 텍스트입니다.
- * @returns Parsed messages, or `null` when the data does not start with the starter marker. 스타터 마커로 시작하지 않으면 `null`입니다.
+ * @param data - Raw ChatML text. 원본 ChatML 텍스트.
+ * @returns Parsed messages, or `null` when the data does not start with the starter marker. 파싱된 메시지 목록, 스타터 마커로 시작하지 않으면 `null`.
  */
 export function parseChatML(data: string): OpenAIChat[] | null {
   const trimmedData = data.trim();

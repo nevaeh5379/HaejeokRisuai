@@ -21,9 +21,9 @@ import { RollPCbsFunction } from "./rollP";
 
 /**
  * Creates all math and random CBS entries.
- * 수학·난수 CBS 항목을 모두 생성합니다.
+ * 수학·난수 CBS 항목 목록을 생성함.
  *
- * @returns List of math and random CBS entries. 수학·난수 CBS 항목 목록입니다.
+ * @returns List of math and random CBS entries. 수학·난수 CBS 항목 목록.
  */
 export function createMathCbsEntries(): CbsEntry[] {
   return [

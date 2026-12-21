@@ -340,7 +340,7 @@ async function resolveMessageSpeaker(
  * Renders every message row through the shared HTML parser pipeline,
  * formatting each row with the provided template function.
  * 모든 메시지 행을 공용 HTML 파이프라인으로 렌더링하고, 각 행을 제공된 템플릿
- * 함수로 서식 지정합니다.
+ * 함수로 서식 지정함.
  */
 async function renderChatRows(
   source: ExportChatSource,
@@ -399,7 +399,7 @@ const CHAT_HTML_STYLE = `
 
 /**
  * Builds the standalone HTML document around pre-rendered chat rows.
- * 미리 렌더링된 채팅 행들을 감싸 독립형 HTML 문서를 생성합니다.
+ * 미리 렌더링된 채팅 행들을 감싸 독립형 HTML 문서를 생성함.
  */
 async function buildChatHtmlDocument(
   source: ExportChatSource,

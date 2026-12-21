@@ -363,10 +363,10 @@ export type HelpKey = keyof typeof helpMessageMap;
 
 /**
  * Looks up a localized help message by its key.
- * 키에 해당하는 현지화된 도움말 메시지를 조회합니다.
+ * 키에 해당하는 현지화된 도움말 메시지를 조회함.
  *
  * @param key - Help message key. / 도움말 메시지 키.
- * @returns The localized help text, or an empty string if the key is unknown. / 현지화된 도움말 텍스트이며, 알 수 없는 키이면 빈 문자열을 반환합니다.
+ * @returns The localized help text, or an empty string if the key is unknown. 현지화된 도움말 텍스트, 알 수 없는 키면 빈 문자열.
  */
 export function getHelpMessage(key: string): string {
   const value: unknown = objectProperty(helpMessageMap, key);

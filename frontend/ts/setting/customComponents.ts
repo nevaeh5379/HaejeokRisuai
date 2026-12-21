@@ -6,7 +6,7 @@
  * complex components without circular import issues.
  *
  * Usage in settings data:
- *   { type: 'custom', componentId: 'ModelSelector' }
+ *   `{ type: 'custom', componentId: 'ModelSelector' }`
  *
  * The SettingRenderer will look up the component from this registry
  * and render it dynamically.
@@ -53,8 +53,8 @@ export const customComponents = {
 };
 
 /**
- * Type-safe component ID type.
- * Will be populated as components are added to the registry.
+ * Component ID union type derived from registered custom components.
+ * 등록된 커스텀 컴포넌트에서 파생된 컴포넌트 ID 유니온 타입.
  */
 export type CustomComponentId = keyof typeof customComponents;
 

@@ -35,7 +35,7 @@ interface SimilarCoreOutcome {
 
 /**
  * Runs the similar-summary selection step against a shared token budget.
- * 공유 토큰 예산에 대해 유사 요약 선택 단계를 실행합니다.
+ * 공유 토큰 예산에 대해 유사 요약 선택 단계를 실행함.
  */
 async function selectCoreSimilarSummaries(options: {
   selectionContext: MemorySelectionContext;
@@ -95,7 +95,7 @@ async function selectCoreSimilarSummaries(options: {
  * Runs the important/recent/similar/random selection pipeline with a
  * pluggable similar-search step.
  * 플러그인 가능한 유사 검색 단계를 받아 중요/최근/유사/무작위 선택 파이프라인을
- * 실행합니다.
+ * 실행함.
  */
 export async function selectSummariesCore(options: {
   selectionContext: MemorySelectionContext;
@@ -144,7 +144,7 @@ export async function selectSummariesCore(options: {
 }
 /**
  * Builds the error result used when a similarity search phase fails.
- * 유사도 검색 단계가 실패했을 때 사용하는 오류 결과를 만듭니다.
+ * 유사도 검색 단계가 실패했을 때 사용하는 오류 결과를 생성함.
  */
 export function similaritySearchError(
   tokens: number,
@@ -162,7 +162,7 @@ export function similaritySearchError(
 
 /**
  * Tokenizes each summary and builds a lookup map for selection budgets.
- * 각 요약을 토크나이즈하고 선택 예산용 조회 맵을 만듭니다.
+ * 각 요약을 토크나이즈하고 선택 예산용 조회 맵을 생성함.
  */
 export async function buildSummaryTokenMap(
   data: HypaV3Data,
@@ -206,7 +206,7 @@ export interface RandomSelectionInput {
 
 /**
  * Selects important summaries while the available memory budget allows.
- * 사용 가능한 메모리 예산이 허용하는 한 중요한 요약을 선택합니다.
+ * 사용 가능한 메모리 예산이 허용하는 한 중요한 요약을 선택함.
  */
 export function selectImportantSummaries(
   context: MemorySelectionContext,
@@ -242,7 +242,7 @@ export function selectImportantSummaries(
 
 /**
  * Selects recent summaries from the end until the reserved budget is used.
- * 예약된 예산이 사용할 때까지 최근 요약을 뒤에서부터 선택합니다.
+ * 예약된 예산이 소진될 때까지 최근 요약을 뒤에서부터 선택함.
  */
 export function selectRecentSummaries(
   context: MemorySelectionContext,
@@ -302,7 +302,7 @@ export function selectRecentSummaries(
  * Selects random summaries, reusing token space unused by recent/similar
  * selection.
  * 최근/유사 선택에서 사용되지 않은 토큰 공간을 재사용하여 무작위 요약을
- * 선택합니다.
+ * 선택함.
  */
 export function selectRandomSummaries(
   context: MemorySelectionContext,
@@ -378,7 +378,7 @@ export function selectRandomSummaries(
 
 /**
  * Selects similar summaries within the reserved budget, in ranked order.
- * 예약된 예산 내에서 순위에 따라 유사 요약을 선택합니다.
+ * 예약된 예산 내에서 순위에 따라 유사 요약을 선택함.
  */
 export function selectSimilarSummaries(
   rankedSummaries: Summary[],
@@ -422,7 +422,7 @@ export interface FinalizeSelectionInput {
 
 /**
  * Builds the metrics recording the indices of the last selected summaries.
- * 마지막으로 선택된 요약들의 인덱스를 기록하는 메트릭을 만듭니다.
+ * 마지막으로 선택된 요약들의 인덱스를 기록하는 메트릭을 생성함.
  */
 function buildSelectionMetrics(
   context: MemorySelectionContext,
@@ -442,7 +442,7 @@ function buildSelectionMetrics(
 
 /**
  * Logs the exiting-function summary of a completed HypaV3 run.
- * 완료된 HypaV3 실행의 종료 시점 요약을 로그에 남깁니다.
+ * 완료된 HypaV3 실행의 종료 시점 요약을 로그에 남김.
  */
 export function logExitingFunction(
   tokens: number,
@@ -465,7 +465,7 @@ export function logExitingFunction(
  * Sorts the selected summaries, builds the memory prompt, and assembles the
  * final HypaV3 result with metrics.
  * 선택된 요약을 정렬하고 메모리 프롬프트를 만든 뒤 메트릭을 포함한 최종
- * HypaV3 결과를 조립합니다.
+ * HypaV3 결과를 조립함.
  */
 export async function finalizeMemorySelection(
   context: MemorySelectionContext,

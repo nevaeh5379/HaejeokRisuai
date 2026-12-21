@@ -34,27 +34,27 @@ import {
 
 export interface LocalChatExecutorSink {
   /**
-   * 미리보기용으로 구성된 채팅 메시지를 전달합니다.
    * Passes the prepared chat messages to the preview UI.
+   * 미리보기용으로 구성된 채팅 메시지를 전달함.
    *
-   * @param chats - 미리볼 채팅 메시지 목록 / Chat messages to preview.
+   * @param chats - Chat messages to preview. 미리볼 채팅 메시지 목록.
    */
   setPreviewFormated(chats: OpenAIChat[]): void;
 
   /**
-   * 요청 본문 미리보기 결과를 전달합니다.
    * Passes the request body preview to the UI.
+   * 요청 본문 미리보기 결과를 전달함.
    *
-   * @param body - 미리볼 요청 본문 / Request body to preview.
+   * @param body - Request body to preview. 미리볼 요청 본문.
    */
   setPreviewBody(body: string): void;
 }
 
 /**
- * 채팅 생성의 네 단계 시작 시각과 소요 시간을 0으로 초기화합니다.
  * Initializes the start times and durations of the four generation stages to zero.
+ * 채팅 생성의 네 단계 시작 시각과 소요 시간을 0으로 초기화함.
  *
- * @returns 초기화된 단계별 시간 기록 / Initialized stage timing record.
+ * @returns Initialized stage timing record. 초기화된 단계별 시간 기록.
  */
 function createStageTimings(): ChatStageTimings {
   return {
@@ -210,27 +210,27 @@ function handleModelComplete(state: LocalExecutionState): void {
 }
 
 /**
- * 로컬 런타임으로 채팅 생성을 준비하고 실행한 뒤 응답을 반영합니다.
  * Prepares and runs chat generation through the local runtime, then applies the response.
+ * 로컬 런타임으로 채팅 생성을 준비하고 실행한 뒤 응답을 반영함.
  */
 export class LocalChatExecutor implements ChatExecutor {
   /**
-   * 미리보기 결과를 전달할 대상을 보관합니다.
    * Stores the destination for preview results.
+   * 미리보기 결과를 전달할 대상을 보관함.
    *
-   * @param sink - 미리보기 결과 수신자 / Receiver of preview results.
+   * @param sink - Receiver of preview results. 미리보기 결과 수신자.
    */
   constructor(private readonly sink: LocalChatExecutorSink) {}
 
   /**
-   * 세션과 프롬프트를 준비하고, 모델 요청 및 응답 처리와 생성을 마무리합니다.
    * Prepares the session and prompt, requests the model, processes its response, and finalizes generation.
-   * 미리보기에서는 결과를 sink에 전달하고, 취소 또는 처리 실패 시 일찍 종료합니다.
    * In preview mode, sends the result to the sink; cancellation or failure ends the run early.
+   * 세션과 프롬프트를 준비하고, 모델 요청 및 응답 처리와 생성을 마무리함.
+   * 미리보기에서는 결과를 sink에 전달하며 취소 또는 처리 실패 시 일찍 종료함.
    *
-   * @param chatProcessIndex - 그룹 채팅 생성 순서. -1은 일반 생성을 뜻합니다 / Group generation index; -1 means a regular generation.
-   * @param arg - 이어쓰기, 미리보기, 취소 신호와 대상 채팅 등의 실행 옵션 / Options for continuation, preview, cancellation, and the target chat.
-   * @returns 생성 또는 미리보기가 성공적으로 완료되었는지 여부 / Whether generation or preview completed successfully.
+   * @param chatProcessIndex - Group generation index; -1 means a regular generation. 그룹 채팅 생성 순서(-1은 일반 생성).
+   * @param arg - Options for continuation, preview, cancellation, and the target chat. 이어쓰기, 미리보기, 취소 신호, 대상 채팅 등 실행 옵션.
+   * @returns Whether generation or preview completed successfully. 생성 또는 미리보기 성공 여부.
    */
   async execute(
     chatProcessIndex = -1,
@@ -487,11 +487,11 @@ export class LocalChatExecutor implements ChatExecutor {
 }
 
 /**
- * 지정한 미리보기 수신자에 연결된 로컬 채팅 실행기를 만듭니다.
  * Creates a local chat executor connected to the given preview sink.
+ * 지정한 미리보기 수신자에 연결된 로컬 채팅 실행기를 만듦.
  *
- * @param sink - 미리보기 결과 수신자 / Receiver of preview results.
- * @returns 채팅 실행기 인터페이스 / Chat executor interface.
+ * @param sink - Receiver of preview results. 미리보기 결과 수신자.
+ * @returns Chat executor interface. 채팅 실행기 인터페이스.
  */
 export function createLocalChatExecutor(
   sink: LocalChatExecutorSink,

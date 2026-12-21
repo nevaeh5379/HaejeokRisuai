@@ -25,8 +25,8 @@ const INLAY_PATTERN = /{{(inlay|inlayed|inlayeddata)::(.+?)}}/g;
  * Parses a JSON options string passed from a Lua/Python script.
  * Returns an empty object when the string is missing, invalid JSON, or not an object.
  *
- * Lua/Python 스크립트에서 전달된 JSON 옵션 문자열을 해석합니다.
- * 문자열이 없거나 잘못된 JSON이거나 객체가 아닌 경우 빈 객체를 반환합니다.
+ * Lua/Python 스크립트에서 전달된 JSON 옵션 문자열을 해석함.
+ * 문자열이 없거나 잘못된 JSON이거나 객체가 아닌 경우 빈 객체를 반환함.
  */
 export const parseLuaOptions = (
   optionsStr?: string,
@@ -44,10 +44,10 @@ export const parseLuaOptions = (
 
 /**
  * Maps a Lua prompt role name to an OpenAI chat role.
- * Lua 프롬프트 역할 이름을 OpenAI 채팅 역할로 매핑합니다.
+ * Lua 프롬프트 역할 이름을 OpenAI 채팅 역할로 매핑함.
  *
- * @param role - Raw role string from the Lua payload. Lua 페이로드의 원본 역할 문자열입니다.
- * @returns Normalized OpenAI chat role. 정규화된 OpenAI 채팅 역할입니다.
+ * @param role - Raw role string from the Lua payload. Lua 페이로드의 원본 역할 문자열.
+ * @returns Normalized OpenAI chat role. 정규화된 OpenAI 채팅 역할.
  */
 function normalizePromptRole(role: string): OpenAIChat["role"] {
   switch (role) {
@@ -66,10 +66,10 @@ function normalizePromptRole(role: string): OpenAIChat["role"] {
 
 /**
  * Parses a Lua prompt JSON payload into chat messages at the bridge boundary.
- * 브리지 경계에서 Lua 프롬프트 JSON 페이로드를 채팅 메시지로 해석합니다.
+ * 브리지 경계에서 Lua 프롬프트 JSON 페이로드를 채팅 메시지로 해석함.
  *
- * @param promptStr - JSON string supplied by the Lua script. Lua 스크립트가 제공한 JSON 문자열입니다.
- * @returns Normalized OpenAI chat messages. 정규화된 OpenAI 채팅 메시지입니다.
+ * @param promptStr - JSON string supplied by the Lua script. Lua 스크립트가 제공한 JSON 문자열.
+ * @returns Normalized OpenAI chat messages. 정규화된 OpenAI 채팅 메시지.
  */
 export function parseLuaPrompt(promptStr: string): OpenAIChat[] {
   const raw: unknown = JSON.parse(promptStr);
@@ -81,10 +81,10 @@ export function parseLuaPrompt(promptStr: string): OpenAIChat[] {
 
 /**
  * Removes inlay placeholders from a message and collects their asset IDs.
- * 메시지에서 인레이 자리표시자를 제거하고 해당 에셋 ID를 수집합니다.
+ * 메시지에서 인레이 자리표시자를 제거하고 해당 에셋 ID를 수집함.
  *
- * @param message - Message whose inlay markers are extracted. 인레이 마커를 추출할 메시지입니다.
- * @returns Inlay asset identifiers referenced by the message. 메시지가 참조하는 인레이 에셋 식별자입니다.
+ * @param message - Message whose inlay markers are extracted. 인레이 마커를 추출할 메시지.
+ * @returns Inlay asset identifiers referenced by the message. 메시지가 참조하는 인레이 에셋 식별자.
  */
 function extractInlayIds(message: OpenAIChat): string[] {
   const inlays: string[] = [];
@@ -104,10 +104,10 @@ function extractInlayIds(message: OpenAIChat): string[] {
 
 /**
  * Loads one inlay asset as a multimodal payload.
- * 하나의 인레이 에셋을 멀티모달 페이로드로 불러옵니다.
+ * 하나의 인레이 에셋을 멀티모달 페이로드로 불러옴.
  *
- * @param inlayId - Inlay asset identifier. 인레이 에셋 식별자입니다.
- * @returns Multimodal payload, or null when the asset is missing. 멀티모달 페이로드 또는 에셋이 없으면 null입니다.
+ * @param inlayId - Inlay asset identifier. 인레이 에셋 식별자.
+ * @returns Multimodal payload, or null when the asset is missing. 멀티모달 페이로드 에셋이 없으면 null.
  */
 async function loadInlayMultimodal(
   inlayId: string,
@@ -124,9 +124,9 @@ async function loadInlayMultimodal(
 
 /**
  * Expands inlay markers in prompt messages into multimodal attachments.
- * 프롬프트 메시지의 인레이 마커를 멀티모달 첨부로 확장합니다.
+ * 프롬프트 메시지의 인레이 마커를 멀티모달 첨부로 확장함.
  *
- * @param promptbody - Messages to expand in place. 제자리에서 확장할 메시지입니다.
+ * @param promptbody - Messages to expand in place. 제자리에서 확장할 메시지.
  */
 export async function expandLuaMultimodal(
   promptbody: OpenAIChat[],
@@ -143,10 +143,10 @@ export async function expandLuaMultimodal(
 
 /**
  * Serializes a chat model response into the JSON string expected by Lua.
- * 채팅 모델 응답을 Lua가 기대하는 JSON 문자열로 직렬화합니다.
+ * 채팅 모델 응답을 Lua가 기대하는 JSON 문자열로 직렬화함.
  *
- * @param result - Chat model response to serialize. 직렬화할 채팅 모델 응답입니다.
- * @returns JSON string with success and result fields. success 및 result 필드를 가진 JSON 문자열입니다.
+ * @param result - Chat model response to serialize. 직렬화할 채팅 모델 응답.
+ * @returns JSON string with success and result fields. success 및 result 필드를 가진 JSON 문자열.
  */
 export async function serializeLuaLlmResult(
   result: ChatModelResponse,
@@ -186,8 +186,8 @@ export async function serializeLuaLlmResult(
  * Reads a chat response stream chunk by chunk and collects the streamed text.
  * The most recent string chunk wins, and the reader lock is always released.
  *
- * 채팅 응답 스트림을 청크 단위로 읽으며 스트리밍된 텍스트를 수집합니다.
- * 가장 마지막에 받은 문자열 청크가 우선되며, 리더 락은 항상 해제됩니다.
+ * 채팅 응답 스트림을 청크 단위로 읽으며 스트리밍된 텍스트를 수집함.
+ * 가장 마지막에 받은 문자열 청크가 우선되며, 리더 락은 항상 해제됨.
  */
 export const collectLuaStreamText = async (
   stream: ReadableStream<StreamResponseChunk>,

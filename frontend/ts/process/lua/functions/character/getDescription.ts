@@ -8,15 +8,15 @@ const logger = getLogger(["haejeok", "lua", "character"]);
  * Returns the character's description when the id is a safe id, throwing
  * if the character is missing or is a group.
  *
- * `getDescription` 스크립팅 API 정의입니다.
+ * `getDescription` 스크립팅 API 정의.
  * id가 안전한 id인 경우 캐릭터의 설명을 반환하며, 캐릭터가 없거나 그룹인
- * 경우 예외를 발생시킵니다.
+ * 경우 예외를 발생시킴.
  */
 export const getDescriptionApi: ScriptingApiDefinition = {
   name: "getDescription",
   /**
    * Creates the `getDescription` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `getDescription` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `getDescription` 핸들러를 생성함.
    */
   create: (ctx) => {
     return (id: string) => {

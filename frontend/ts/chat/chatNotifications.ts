@@ -109,11 +109,11 @@ export async function ensureChatNotificationPermission(): Promise<void> {
 /**
  * Extracts the generation id carried by a dedupe key (`model-job:` or
  * `local:` prefixes), or `null` when the key carries none.
- * 중복 제거 키(`model-job:` 또는 `local:` 접두사)가 담한 생성자 ID를 추출하며,
- * 키에 ID가 없으면 `null`을 반환합니다.
+ * 중복 제거 키(`model-job:` 또는 `local:` 접두사)가 담은 생성 ID를 추출하고,
+ * 키에 ID가 없으면 `null`을 반환함.
  *
- * @param dedupeKey - Dedupe key of the notification. 알림의 중복 제거 키입니다.
- * @returns Generation id or `null`. 생성자 ID 또는 `null`입니다.
+ * @param dedupeKey - Dedupe key of the notification. 알림의 중복 제거 키.
+ * @returns Generation id or `null`. 생성 ID 또는 `null`.
  */
 function resolveGenerationId(dedupeKey?: string): string | null {
   if (dedupeKey?.startsWith("model-job:")) {
@@ -127,7 +127,7 @@ function resolveGenerationId(dedupeKey?: string): string | null {
 
 /**
  * Plays the configured message sound, swallowing playback failures.
- * 설정된 메시지 소리를 재생하며 재생 실패는 무시합니다.
+ * 설정된 메시지 소리를 재생하고 재생 실패는 무시함.
  */
 function playMessageSound(): void {
   try {
@@ -150,9 +150,9 @@ interface ResponseSurfaces {
  * Delivers the finished response through the native lifecycle when active,
  * otherwise through a web notification.
  * 활성인 경우 네이티브 라이프사이클을 통해 응답을 전달하고, 그렇지 않으면
- * 웹 알림으로 전달합니다.
+ * 웹 알림으로 전달함.
  *
- * @param surfaces - Title, body and routing ids. 제목, 본문 및 라우팅 ID입니다.
+ * @param surfaces - Title, body and routing ids. 제목, 본문 및 라우팅 ID.
  */
 async function surfaceChatResponse(surfaces: ResponseSurfaces): Promise<void> {
   const { title, body, characterId, chatId } = surfaces;
@@ -195,7 +195,7 @@ interface NotificationSettings {
 
 /**
  * Reads the notification/play-message settings from SQL storage.
- * SQL 저장소에서 알림/메시지 재생 설정을 읽습니다.
+ * SQL 저장소에서 알림/메시지 재생 설정을 읽음.
  */
 async function loadNotificationSettings(): Promise<NotificationSettings> {
   const sql = await getSqlStorage();
@@ -210,7 +210,7 @@ async function loadNotificationSettings(): Promise<NotificationSettings> {
  * Resolves the character/chat route of a notification from the explicit
  * options first and the resolved chat target second.
  * 알림의 캐릭터/채팅 경로를 명시적 옵션을 먼저, 해석된 채팅 대상을 뒤에
- * 결정합니다.
+ * 결정함.
  */
 function resolveNotificationRoute(
   options: ChatResponseNotificationOptions,
@@ -224,7 +224,7 @@ function resolveNotificationRoute(
 
 /**
  * Builds the notification title and compacted body for a finished response.
- * 완료된 응답에 대한 알림 제목과 요약 본문을 작성합니다.
+ * 완료된 응답에 대한 알림 제목과 요약 본문을 작성함.
  */
 async function buildNotificationContent(
   options: ChatResponseNotificationOptions,

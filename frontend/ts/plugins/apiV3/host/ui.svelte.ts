@@ -60,9 +60,9 @@ const removePluginChatPanels = (pluginName: string) => {
 
 /**
  * Validates an icon type at runtime, rejecting values outside the allowed set.
- * 허용된 집합 밖에 있는 값을 거부하며 아이콘 유형을 런타임에 검증합니다.
+ * 허용된 집합 밖에 있는 값을 거부하며 아이콘 유형을 런타임에 검증함.
  *
- * @param iconType - Icon type to validate. 검증할 아이콘 유형입니다.
+ * @param iconType - Icon type to validate. 검증할 아이콘 유형.
  */
 function validateIconType(iconType: string): void {
   if (iconType !== "html" && iconType !== "img" && iconType !== "none") {
@@ -72,9 +72,9 @@ function validateIconType(iconType: string): void {
 
 /**
  * Validates that a UI part name is a non-empty string.
- * UI 요소 이름이 빈 문자열이 아닌 문자열인지 검증합니다.
+ * UI 요소 이름이 빈 문자열이 아닌 문자열인지 검증함.
  *
- * @param name - Name to validate. 검증할 이름입니다.
+ * @param name - Name to validate. 검증할 이름.
  */
 function validateUiName(name: string): void {
   if (typeof name !== "string" || name.trim() === "") {
@@ -84,11 +84,11 @@ function validateUiName(name: string): void {
 
 /**
  * Registers or replaces a settings menu entry.
- * 설정 메뉴 항목을 등록하거나 교체합니다.
+ * 설정 메뉴 항목을 등록하거나 교체함.
  *
- * @param onUnload - Unload callback registrar. 언로드 콜백 등록기입니다.
- * @param request - Setting registration request. 설정 등록 요청입니다.
- * @returns Registered setting ID. 등록된 설정 ID입니다.
+ * @param onUnload - Unload callback registrar. 언로드 콜백 등록기.
+ * @param request - Setting registration request. 설정 등록 요청.
+ * @returns Registered setting ID. 등록된 설정 ID.
  */
 function registerSettingEntry(
   onUnload: UiUnloadHandler,
@@ -119,12 +119,12 @@ function registerSettingEntry(
 
 /**
  * Replaces an existing button definition in any button store, if present.
- * 버튼 스토어 중 하나에 기존 버튼 정의가 있으면 교체합니다.
+ * 버튼 스토어 중 하나에 기존 버튼 정의가 있으면 교체함.
  *
- * @param menuDef - Button definition to place. 배치할 버튼 정의입니다.
- * @param onUnload - Unload callback registrar. 언로드 콜백 등록기입니다.
+ * @param menuDef - Button definition to place. 배치할 버튼 정의.
+ * @param onUnload - Unload callback registrar. 언로드 콜백 등록기.
  * @returns `true` when an existing entry was replaced. 기존 항목을 교체했으면
- * `true`입니다.
+ * `true`.
  */
 function replaceExistingButton(
   menuDef: MenuDef,
@@ -148,11 +148,11 @@ function replaceExistingButton(
 
 /**
  * Appends a new button definition to the store for its location.
- * 위치에 해당하는 스토어에 새 버튼 정의를 추가합니다.
+ * 위치에 해당하는 스토어에 새 버튼 정의를 추가함.
  *
- * @param location - Button location. 버튼 위치입니다.
- * @param menuDef - Button definition to append. 추가할 버튼 정의입니다.
- * @param onUnload - Unload callback registrar. 언로드 콜백 등록기입니다.
+ * @param location - Button location. 버튼 위치.
+ * @param menuDef - Button definition to append. 추가할 버튼 정의.
+ * @param onUnload - Unload callback registrar. 언로드 콜백 등록기.
  */
 function appendButtonByLocation(
   location: "action" | "chat" | "hamburger",
@@ -179,12 +179,12 @@ function appendButtonByLocation(
 
 /**
  * Registers or replaces a menu button.
- * 메뉴 버튼을 등록하거나 교체합니다.
+ * 메뉴 버튼을 등록하거나 교체함.
  *
- * @param onUnload - Unload callback registrar. 언로드 콜백 등록기입니다.
- * @param arg - Button configuration. 버튼 구성입니다.
- * @param callback - Click callback. 클릭 콜백입니다.
- * @returns Registered button ID. 등록된 버튼 ID입니다.
+ * @param onUnload - Unload callback registrar. 언로드 콜백 등록기.
+ * @param arg - Button configuration. 버튼 구성.
+ * @param callback - Click callback. 클릭 콜백.
+ * @returns Registered button ID. 등록된 버튼 ID.
  */
 function registerButtonEntry(
   onUnload: UiUnloadHandler,
@@ -210,13 +210,13 @@ function registerButtonEntry(
 
 /**
  * Registers a body interceptor after checking the `replacer` permission.
- * `replacer` 권한을 확인한 뒤 본문 인터셉터를 등록합니다.
+ * `replacer` 권한을 확인한 뒤 본문 인터셉터를 등록함.
  *
- * @param getPermission - Permission checker. 권한 검사기입니다.
- * @param onUnload - Unload callback registrar. 언로드 콜백 등록기입니다.
- * @param callback - Interceptor callback. 인터셉터 콜백입니다.
+ * @param getPermission - Permission checker. 권한 검사기.
+ * @param onUnload - Unload callback registrar. 언로드 콜백 등록기.
+ * @param callback - Interceptor callback. 인터셉터 콜백.
  * @returns Interceptor ID, or `null` when permission is denied. 인터셉터 ID이거나,
- * 권한이 거부되면 `null`입니다.
+ * 권한이 거부되면 `null`.
  */
 async function registerBodyIntercepterEntry(
   getPermission: UiPermissionChecker,
@@ -246,9 +246,9 @@ async function registerBodyIntercepterEntry(
 
 /**
  * Removes a registered body interceptor by ID.
- * ID로 등록된 본문 인터셉터를 제거합니다.
+ * ID로 등록된 본문 인터셉터를 제거함.
  *
- * @param id - Interceptor ID to remove. 제거할 인터셉터 ID입니다.
+ * @param id - Interceptor ID to remove. 제거할 인터셉터 ID.
  */
 function unregisterBodyIntercepterEntry(id: string): void {
   logger.debug("unregistering body intercepter: {id}", { id });
@@ -258,14 +258,14 @@ function unregisterBodyIntercepterEntry(id: string): void {
 
 /**
  * Sets or removes a chat panel for a plugin.
- * 플러그인의 채팅 패널을 설정하거나 제거합니다.
+ * 플러그인의 채팅 패널을 설정하거나 제거함.
  *
- * @param pluginName - Owning plugin name. 소유 플러그인 이름입니다.
- * @param onUnload - Unload callback registrar. 언로드 콜백 등록기입니다.
+ * @param pluginName - Owning plugin name. 소유 플러그인 이름.
+ * @param onUnload - Unload callback registrar. 언로드 콜백 등록기.
  * @param content - Panel HTML content, or `null` to remove it. 패널 HTML
- * 콘텐츠이거나, 제거하려면 `null`입니다.
- * @param options - Panel options. 패널 옵션입니다.
- * @returns Panel ID. 패널 ID입니다.
+ * 콘텐츠이거나, 제거하려면 `null`.
+ * @param options - Panel options. 패널 옵션.
+ * @returns Panel ID. 패널 ID.
  */
 function setChatPanelEntry(
   pluginName: string,
@@ -303,9 +303,9 @@ function setChatPanelEntry(
 
 /**
  * Removes a UI part by ID from every menu store and from chat panels.
- * 모든 메뉴 스토어와 채팅 패널에서 ID로 UI 요소를 제거합니다.
+ * 모든 메뉴 스토어와 채팅 패널에서 ID로 UI 요소를 제거함.
  *
- * @param id - UI part ID to remove. 제거할 UI 요소 ID입니다.
+ * @param id - UI part ID to remove. 제거할 UI 요소 ID.
  */
 function unregisterUIPartEntry(id: string): void {
   logger.debug("unregistering UI part: {id}", { id });

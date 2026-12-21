@@ -209,7 +209,7 @@ export async function migrateLegacyDatabase(
 
 /**
  * Marks legacy files as migrated in Tauri local file storage.
- * Tauri 로컬 파일 저장소에서 레거시 파일을 마이그레이션됨으로 표시합니다.
+ * Tauri 로컬 파일 저장소에서 레거시 파일을 마이그레이션됨으로 표시함.
  */
 async function markTauriLegacyMigrated(): Promise<void> {
   const { rename, exists } = await import("@tauri-apps/plugin-fs");
@@ -227,7 +227,7 @@ async function markTauriLegacyMigrated(): Promise<void> {
 
 /**
  * Marks legacy browser storage keys as migrated.
- * 브라우저 저장소의 레거시 키를 마이그레이션됨으로 표시합니다.
+ * 브라우저 저장소의 레거시 키를 마이그레이션됨으로 표시함.
  */
 async function markBrowserLegacyMigrated(): Promise<void> {
   const candidates = [

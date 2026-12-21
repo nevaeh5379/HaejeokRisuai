@@ -50,10 +50,10 @@ import type { RpcDomainContext } from "./domainContext.ts";
 
 /**
  * Creates the `table` domain (raw table listing and paged data).
- * `table` 도메인(원시 테이블 목록과 페이지 단위 데이터)을 생성합니다.
+ * `table` 도메인(원시 테이블 목록과 페이지 단위 데이터)을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The table domain. 테이블 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The table domain. 테이블 도메인.
  */
 export function createTableDomain(
   ctx: RpcDomainContext,
@@ -77,10 +77,10 @@ export function createTableDomain(
 
 /**
  * Creates the `stats` domain (token usage and bot chat statistics).
- * `stats` 도메인(토큰 사용량과 봇 채팅 통계)을 생성합니다.
+ * `stats` 도메인(토큰 사용량과 봇 채팅 통계)을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The stats domain. 통계 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The stats domain. 통계 도메인.
  */
 export function createStatsDomain(ctx: RpcDomainContext): ISqlStorage["stats"] {
   return {
@@ -95,10 +95,10 @@ export function createStatsDomain(ctx: RpcDomainContext): ISqlStorage["stats"] {
  * Creates the `revision` domain (revision history, diffs, and restore
  * previews) and records revisions reported by successful restores.
  * `revision` 도메인(리비전 이력, 차이, 복원 미리보기)을 생성하며, 성공한
- * 복원이 보고한 리비전을 기록합니다.
+ * 복원이 보고한 리비전을 기록함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The revision domain. 리비전 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The revision domain. 리비전 도메인.
  */
 export function createRevisionDomain(
   ctx: RpcDomainContext,
@@ -135,10 +135,10 @@ export function createRevisionDomain(
 
 /**
  * Creates the `branch` domain (chat branch listing, graphs, and activation).
- * `branch` 도메인(채팅 브랜치 목록, 그래프, 활성화)을 생성합니다.
+ * `branch` 도메인(채팅 브랜치 목록, 그래프, 활성화)을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The branch domain. 브랜치 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The branch domain. 브랜치 도메인.
  */
 export function createBranchDomain(
   ctx: RpcDomainContext,
@@ -174,10 +174,10 @@ export function createBranchDomain(
  * Creates the `message` domain (save, delete, list, page, and search) and
  * records revisions reported by commit-backed mutations.
  * `message` 도메인(저장, 삭제, 목록, 페이지, 검색)을 생성하며, 커밋 기반
- * 변이가 보고한 리비전을 기록합니다.
+ * 변이가 보고한 리비전을 기록함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The message domain. 메시지 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The message domain. 메시지 도메인.
  */
 export function createMessageDomain(
   ctx: RpcDomainContext,
@@ -231,10 +231,10 @@ export function createMessageDomain(
 
 /**
  * Creates the `plugin` metadata and script storage domain.
- * `plugin` 메타데이터 및 스크립트 저장 도메인을 생성합니다.
+ * `plugin` 메타데이터 및 스크립트 저장 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The plugin domain. 플러그인 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The plugin domain. 플러그인 도메인.
  */
 export function createPluginDomain(
   ctx: RpcDomainContext,
@@ -269,10 +269,10 @@ export function createPluginDomain(
 
 /**
  * Creates the `prompt` domain (root prompt settings view).
- * `prompt` 도메인(루트 프롬프트 설정 뷰)을 생성합니다.
+ * `prompt` 도메인(루트 프롬프트 설정 뷰)을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The prompt domain. 프롬프트 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The prompt domain. 프롬프트 도메인.
  */
 export function createPromptDomain(
   ctx: RpcDomainContext,
@@ -286,10 +286,10 @@ export function createPromptDomain(
 
 /**
  * Creates the `lorebook` domain (positional global books).
- * `lorebook` 도메인(위치 기반 전역 북)을 생성합니다.
+ * `lorebook` 도메인(위치 기반 전역 북)을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The lorebook domain. 로북 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The lorebook domain. 로북 도메인.
  */
 export function createLorebookDomain(
   ctx: RpcDomainContext,
@@ -316,10 +316,10 @@ export function createLorebookDomain(
 
 /**
  * Creates the `script` domain (global regex rules).
- * `script` 도메인(전역 정규식 규칙)을 생성합니다.
+ * `script` 도메인(전역 정규식 규칙)을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The script domain. 스크립트 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The script domain. 스크립트 도메인.
  */
 export function createScriptDomain(
   ctx: RpcDomainContext,
@@ -355,10 +355,10 @@ export function createScriptDomain(
  * Creates the `pluginCustomStorage` domain, projecting unknown plugin values
  * onto wire arguments.
  * 알 수 없는 플러그인 값을 와이어 인수로 투영하는 `pluginCustomStorage`
- * 도메인을 생성합니다.
+ * 도메인을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The plugin custom storage domain. 플러그인 사용자 지정 저장 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The plugin custom storage domain. 플러그인 사용자 지정 저장 도메인.
  */
 export function createPluginCustomStorageDomain(
   ctx: RpcDomainContext,
@@ -384,10 +384,10 @@ export function createPluginCustomStorageDomain(
  * Creates the `coldStorage` domain, projecting unknown archive values onto
  * wire arguments.
  * 알 수 없는 아카이브 값을 와이어 인수로 투영하는 `coldStorage` 도메인을
- * 생성합니다.
+ * 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The cold storage domain. 콜드 스토리지 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The cold storage domain. 콜드 스토리지 도메인.
  */
 export function createColdStorageDomain(
   ctx: RpcDomainContext,
@@ -412,10 +412,10 @@ export function createColdStorageDomain(
 
 /**
  * Creates the `restore` domain (staged portable-backup restore queue).
- * `restore` 도메인(스테이징된 이동식 백업 복원 큐)을 생성합니다.
+ * `restore` 도메인(스테이징된 이동식 백업 복원 큐)을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The restore domain. 복원 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The restore domain. 복원 도메인.
  */
 export function createRestoreDomain(
   ctx: RpcDomainContext,
@@ -430,7 +430,7 @@ export function createRestoreDomain(
     // Progress is reported by the server through the realtime hub, so the RPC
     // call only resolves with the final result and the callback is ignored.
     // 진행률은 서버가 실시간 허브로 보고하므로, RPC 호출은 최종 결과만 반환하며
-    // 콜백은 사용하지 않습니다.
+    // 콜백은 사용하지 않음.
     apply: (): Promise<RestoreApplyResult> =>
       ctx.rpc("restore", "apply", [{}]),
     abort: (): Promise<void> => ctx.rpc("restore", "abort"),
@@ -441,10 +441,10 @@ export function createRestoreDomain(
 
 /**
  * Creates the `assetCatalog` domain (SQL index of the external blob store).
- * `assetCatalog` 도메인(외부 블롭 저장소의 SQL 색인)을 생성합니다.
+ * `assetCatalog` 도메인(외부 블롭 저장소의 SQL 색인)을 생성함.
  *
- * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트입니다.
- * @returns The asset catalog domain. 자산 카탈로그 도메인입니다.
+ * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
+ * @returns The asset catalog domain. 자산 카탈로그 도메인.
  */
 export function createAssetCatalogDomain(
   ctx: RpcDomainContext,

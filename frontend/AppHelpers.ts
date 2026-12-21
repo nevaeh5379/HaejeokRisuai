@@ -33,13 +33,13 @@ import {
 declare global {
   interface Window {
     /** Optional runtime flag injected when legal notices are configured. */
-    /** 법적 고지가 구성된 경우 주입되는 선택적 런타임 플래그입니다. */
+    /** 법적 고지가 구성된 경우 주입되는 선택적 런타임 플래그. */
     __RISU_LEGAL_CONFIGURED__?: boolean;
   }
 }
 
 /** Callbacks needed to dismiss the grid during an Android back press. */
-/** Android 뒤로 가기 중 그리드를 닫는 데 필요한 콜백입니다. */
+/** Android 뒤로 가기 중 그리드를 닫는 데 필요한 콜백. */
 export interface AndroidBackHandlerOptions {
   isGridOpen: () => boolean;
   closeGrid: () => void;
@@ -51,7 +51,7 @@ interface ExitConfirmationState {
 
 /**
  * Schedules low-priority work with requestIdleCallback when available.
- * requestIdleCallback을 사용할 수 있으면 저우선순위 작업을 예약합니다.
+ * requestIdleCallback을 사용할 수 있으면 저우선순위 작업을 예약함.
  */
 export function scheduleIdleTask(callback: () => void): void {
   const requestIdle: typeof window.requestIdleCallback | undefined =
@@ -70,7 +70,7 @@ export function scheduleIdleTask(callback: () => void): void {
 
 /**
  * Reports whether the runtime legal configuration flag is enabled.
- * 런타임 법적 고지 구성 플래그가 활성화되어 있는지 보고합니다.
+ * 런타임 법적 고지 구성 플래그가 활성화되어 있는지 보고함.
  */
 export function isLegalConfigured(): boolean {
   return window.__RISU_LEGAL_CONFIGURED__ === true;
@@ -78,7 +78,7 @@ export function isLegalConfigured(): boolean {
 
 /**
  * Computes the drop effect for internal and external dragged content.
- * 내부 및 외부 드래그 콘텐츠에 대한 드롭 효과를 계산합니다.
+ * 내부 및 외부 드래그 콘텐츠에 대한 드롭 효과를 계산함.
  */
 export function getMainDropEffect(e: DragEvent): DataTransfer["dropEffect"] {
   const types = Array.from(e.dataTransfer?.types ?? []);
@@ -96,7 +96,7 @@ export function getMainDropEffect(e: DragEvent): DataTransfer["dropEffect"] {
 
 /**
  * Marks an outgoing drag as originating inside the RisuAI app.
- * 나가는 드래그가 RisuAI 앱 내부에서 시작되었음을 표시합니다.
+ * 나가는 드래그가 RisuAI 앱 내부에서 시작되었음을 표시함.
  */
 export function markAppInternalDrag(e: DragEvent): void {
   e.dataTransfer?.setData(RISU_APP_INTERNAL_DRAG_TYPE, "true");
@@ -148,7 +148,7 @@ async function importRisumFile(file: File): Promise<void> {
 
 /**
  * Imports a dropped character card file and refreshes character order.
- * 드롭된 캐릭터 카드 파일을 가져오고 캐릭터 순서를 갱신합니다.
+ * 드롭된 캐릭터 카드 파일을 가져오고 캐릭터 순서를 갱신함.
  */
 async function importDroppedCharacter(file: File): Promise<void> {
   const { importCharacterProcess } =
@@ -163,7 +163,7 @@ async function importDroppedCharacter(file: File): Promise<void> {
 
 /**
  * Handles a file or internal drag dropped onto the main application view.
- * 메인 애플리케이션 뷰에 드롭된 파일 또는 내부 드래그를 처리합니다.
+ * 메인 애플리케이션 뷰에 드롭된 파일 또는 내부 드래그를 처리함.
  */
 export async function handleMainDrop(e: DragEvent): Promise<void> {
   const dataTransfer = e.dataTransfer;
@@ -196,7 +196,7 @@ export async function handleMainDrop(e: DragEvent): Promise<void> {
 
 /**
  * Dismisses the highest-priority modal dialog if one is open.
- * 열려 있는 최우선 모달 대화상자를 닫습니다.
+ * 열려 있는 최우선 모달 대화상자를 닫음.
  */
 function dismissModalState(): boolean {
   if (get(alertStore).type !== "none") {
@@ -232,7 +232,7 @@ function dismissModalState(): boolean {
 
 /**
  * Dismisses secondary overlay panels and lists if any are open.
- * 열려 있는 보조 오버레이 패널과 목록을 닫습니다.
+ * 열려 있는 보조 오버레이 패널과 목록을 닫음.
  */
 function dismissPanelState(): boolean {
   if (popupStore.children) {
@@ -264,7 +264,7 @@ function dismissPanelState(): boolean {
 
 /**
  * Dismisses navigation layers such as the grid, settings, and sidebar.
- * 그리드, 설정, 사이드바 같은 탐색 레이어를 닫습니다.
+ * 그리드, 설정, 사이드바 같은 탐색 레이어를 닫음.
  */
 function dismissNavigationState(options: AndroidBackHandlerOptions): boolean {
   if (options.isGridOpen()) {
@@ -289,7 +289,7 @@ function dismissNavigationState(options: AndroidBackHandlerOptions): boolean {
 
 /**
  * Restores the mobile settings return target or closes the selected character.
- * 모바일 설정 복귀 대상을 복원하거나 선택된 캐릭터를 닫습니다.
+ * 모바일 설정 복귀 대상을 복원하거나 선택된 캐릭터를 닫음.
  */
 function dismissMobileContentState(): boolean {
   const mobileSettings = mobileSettingsReturnChar.value;
@@ -313,7 +313,7 @@ function dismissMobileContentState(): boolean {
 
 /**
  * Steps back inside the active mobile GUI navigation stack.
- * 활성 모바일 GUI 탐색 스택 안에서 뒤로 이동합니다.
+ * 활성 모바일 GUI 탐색 스택 안에서 뒤로 이동함.
  */
 function dismissOpenMobileGui(): boolean {
   if (get(MobileGUIStack) === 2 && get(SettingsMenuIndex) > -1) {
@@ -329,7 +329,7 @@ function dismissOpenMobileGui(): boolean {
 
 /**
  * Closes mobile navigation layers while the mobile GUI is inactive.
- * 모바일 GUI가 비활성 상태일 때 모바일 탐색 레이어를 닫습니다.
+ * 모바일 GUI가 비활성 상태일 때 모바일 탐색 레이어를 닫음.
  */
 function dismissClosedMobileGui(): boolean {
   if (get(MobileGUIStack) === 2 && get(SettingsMenuIndex) > -1) {
@@ -345,7 +345,7 @@ function dismissClosedMobileGui(): boolean {
 
 /**
  * Applies Android back navigation rules to the mobile GUI stack.
- * Android 뒤로 가기 규칙을 모바일 GUI 스택에 적용합니다.
+ * Android 뒤로 가기 규칙을 모바일 GUI 스택에 적용함.
  */
 function dismissMobileGuiState(): boolean {
   if (get(MobileGUI)) return dismissOpenMobileGui();
@@ -354,7 +354,7 @@ function dismissMobileGuiState(): boolean {
 
 /**
  * Confirms and exits the app, preventing overlapping confirmation dialogs.
- * 중복 확인 대화상자를 방지하면서 앱 종료를 확인하고 실행합니다.
+ * 중복 확인 대화상자를 방지하면서 앱 종료를 확인하고 실행함.
  */
 async function requestExitConfirmation(
   state: ExitConfirmationState,
@@ -376,7 +376,7 @@ async function requestExitConfirmation(
 
 /**
  * Runs the ordered Android back navigation sequence.
- * 순서대로 Android 뒤로 가기 탐색 시퀀스를 실행합니다.
+ * 순서대로 Android 뒤로 가기 탐색 시퀀스를 실행함.
  */
 async function runAndroidBack(
   options: AndroidBackHandlerOptions,
@@ -392,7 +392,7 @@ async function runAndroidBack(
 
 /**
  * Creates a void-returning Android back listener with isolated pending state.
- * 대기 상태가 격리된 void 반환형 Android 뒤로 가기 리스너를 생성합니다.
+ * 대기 상태가 격리된 void 반환형 Android 뒤로 가기 리스너를 생성함.
  */
 export function createAndroidBackHandler(
   options: AndroidBackHandlerOptions,

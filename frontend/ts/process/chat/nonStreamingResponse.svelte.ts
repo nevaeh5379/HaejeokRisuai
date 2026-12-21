@@ -59,11 +59,11 @@ function getResponses(req: NonStreamingRequest): readonly ResponseTuple[] {
 
 /**
  * Persists one generated response message directly through SQL storage.
- * 생성된 응답 메시지를 SQL 저장소에 직접 저장합니다.
+ * 생성된 응답 메시지를 SQL 저장소에 직접 저장함.
  *
- * @param chatId - Owning chat identifier. 소유 채팅 ID입니다.
- * @param message - Message payload to save. 저장할 메시지 데이터입니다.
- * @param position - Zero-based message position. 0-기반 메시지 위치입니다.
+ * @param chatId - Owning chat identifier. 소유 채팅 ID.
+ * @param message - Message payload to save. 저장할 메시지 데이터.
+ * @param position - Zero-based message position. 0 기반 메시지 위치.
  */
 async function persistResponseMessage(
   chatId: string,

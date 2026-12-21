@@ -23,7 +23,7 @@ type NodeCharXExportEntry = {
 };
 
 /** State for building one CharX export entry list.
- * CharX 내보내기 항목 목록 하나의 빌드 상태입니다. */
+ * CharX 내보내기 항목 목록 하나의 빌드 상태. */
 type CharXEntryBuilder = {
   entries: NodeCharXExportEntry[];
   seenPaths: Set<string>;
@@ -31,7 +31,7 @@ type CharXEntryBuilder = {
   sourcePaths: Map<string, string>;
 };
 
-/** Derived archive naming data for one asset. 하나의 에셋에 대해 파생된 아카이브 이름 데이터입니다. */
+/** Derived archive naming data for one asset. 하나의 에셋에 대해 파생된 아카이브 이름 데이터. */
 type AssetNaming = {
   name: string;
   ext: string;
@@ -41,7 +41,7 @@ type AssetNaming = {
 
 /**
  * Reads a JSON value as a string, undefined otherwise.
- * JSON 값을 문자열로 읽으며, 그 외에는 undefined를 반환합니다.
+ * JSON 값을 문자열로 읽으며, 그 외에는 undefined를 반환함.
  */
 function readJsonString(value: JsonValue | undefined): string | undefined {
   return typeof value === "string" ? value : undefined;
@@ -49,7 +49,7 @@ function readJsonString(value: JsonValue | undefined): string | undefined {
 
 /**
  * Derives the archive naming data for one card asset.
- * 카드 에셋 하나의 아카이브 이름 데이터를 파생합니다.
+ * 카드 에셋 하나의 아카이브 이름 데이터를 파생함.
  */
 function deriveAssetNaming(
   asset: { name: string; ext: string },
@@ -69,7 +69,7 @@ function deriveAssetNaming(
 
 /**
  * Reserves a unique archive path and its meta path in the builder.
- * 빌더에서 고유한 아카이브 경로와 메타 경로를 예약합니다.
+ * 빌더에서 고유한 아카이브 경로와 메타 경로를 예약함.
  */
 function reserveUniquePaths(
   builder: CharXEntryBuilder,
@@ -97,7 +97,7 @@ function reserveUniquePaths(
 
 /**
  * Processes one card asset into archive and meta entries, mutating its URI.
- * 카드 에셋 하나를 아카이브 및 메타 엔트리로 변환하며 URI를 변경합니다.
+ * 카드 에셋 하나를 아카이브 및 메타 엔트리로 변환하며 URI를 변경함.
  */
 function addAssetEntry(
   builder: CharXEntryBuilder,
@@ -137,7 +137,7 @@ function addAssetEntry(
 }
 
 /** Params for starting the server-side CharX export job.
- * 서버 측 CharX 내보내기 작업의 시작 파라미터입니다. */
+ * 서버 측 CharX 내보내기 작업의 시작 파라미터. */
 type NodeCharxExportParams = {
   char: character;
   type: "charx" | "charxJpeg";
@@ -148,7 +148,7 @@ type NodeCharxExportParams = {
 
 /**
  * Starts the server-side CharX export job and triggers the browser download.
- * 서버 측 CharX 내보내기 작업을 시작하고 브라우저 다운로드를 실행합니다.
+ * 서버 측 CharX 내보내기 작업을 시작하고 브라우저 다운로드를 실행함.
  */
 async function startNodeCharxExport(
   params: NodeCharxExportParams,
@@ -191,7 +191,7 @@ async function startNodeCharxExport(
 
 /**
  * Clicks the temporary download anchor and verifies the export completion.
- * 임시 다운로드 앵커를 클릭하고 내보내기 완료 상태를 검증합니다.
+ * 임시 다운로드 앵커를 클릭하고 내보내기 완료 상태를 검증함.
  */
 async function triggerCharxDownload(
   params: NodeCharxExportParams,

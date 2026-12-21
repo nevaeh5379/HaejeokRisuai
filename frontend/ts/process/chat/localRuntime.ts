@@ -112,10 +112,10 @@ function resolveGenerationModel(
 
 /**
  * Creates a local chat generation runtime with settings loaded directly from SQL storage.
- * SQL 저장소에서 설정을 직접 읽어 로컬 채팅 생성 런타임을 만듭니다.
+ * SQL 저장소에서 설정을 직접 읽어 로컬 채팅 생성 런타임을 만듦.
  *
- * @param tokenizer - Tokenizer used for prompt token accounting. 프롬프트 토큰 계산에 사용할 토크나이저입니다.
- * @returns A runtime bound to a snapshot of the current generation settings. 현재 생성 설정 스냅샷에 연결된 런타임입니다.
+ * @param tokenizer - Tokenizer used for prompt token accounting. 프롬프트 토큰 계산에 사용할 토크나이저.
+ * @returns A runtime bound to a snapshot of the current generation settings. 현재 생성 설정 스냅샷에 연결된 런타임.
  */
 export async function createLocalChatGenerationRuntime(
   tokenizer: ChatTokenizer,

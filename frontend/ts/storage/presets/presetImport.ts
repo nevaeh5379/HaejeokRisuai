@@ -23,7 +23,7 @@ type ImportedPresetPayload = Partial<botPreset> & { name?: string };
 
 /**
  * Narrows an unknown value to a non-array object.
- * 미지 값을 배열이 아닌 객체로 좁힙니다.
+ * 미지 값을 배열이 아닌 객체로 좁힘.
  */
 function parseObject(value: unknown): object | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -34,7 +34,7 @@ function parseObject(value: unknown): object | null {
 
 /**
  * Converts a runtime value to a number using JavaScript coercion.
- * 런타임 값을 자바스크립트 변환 규칙으로 숫자로 바꿉니다.
+ * 런타임 값을 자바스크립트 변환 규칙으로 숫자로 바꿈.
  */
 function toNumber(value: unknown): number {
   return typeof value === "number" ? value : Number(value);
@@ -42,7 +42,7 @@ function toNumber(value: unknown): number {
 
 /**
  * Reads a numeric field, falling back only when the value is nullish.
- * 숫자 필드를 읽고 값이 null 또는 undefined일 때만 기본값을 사용합니다.
+ * 숫자 필드를 읽고 값이 null 또는 undefined일 때만 기본값을 사용함.
  */
 function numberOr(value: unknown, fallback: number): number {
   if (value === null || value === undefined) return fallback;
@@ -51,7 +51,7 @@ function numberOr(value: unknown, fallback: number): number {
 
 /**
  * Reads a text field, converting non-string values to strings.
- * 텍스트 필드를 읽고 문자열이 아닌 값은 문자열로 변환합니다.
+ * 텍스트 필드를 읽고 문자열이 아닌 값은 문자열로 변환함.
  */
 function textValue(value: unknown): string {
   if (value === null || value === undefined) return "";
@@ -60,7 +60,7 @@ function textValue(value: unknown): string {
 
 /**
  * Decodes an imported archive preset into its inner object.
- * 가져온 아카이브 프리셋을 내부 객체로 디코딩합니다.
+ * 가져온 아카이브 프리셋을 내부 객체로 디코딩함.
  */
 async function readArchivePreset(data: Uint8Array): Promise<object> {
   const decoded: unknown = decodeMsgpack(fflate.decompressSync(data));
@@ -91,7 +91,7 @@ async function readArchivePreset(data: Uint8Array): Promise<object> {
 
 /**
  * Reads an imported preset file into a plain object without mutating input.
- * 입력을 변경하지 않고 가져온 프리셋 파일을 일반 객체로 읽습니다.
+ * 입력을 변경하지 않고 가져온 프리셋 파일을 일반 객체로 읽음.
  */
 export async function readImportedPreset(
   file: ImportedPresetFile,
@@ -112,7 +112,7 @@ export async function readImportedPreset(
 
 /**
  * Resolves the display name after merging an imported preset with defaults.
- * 기본값과 합친 뒤 가져온 프리셋의 표시 이름을 결정합니다.
+ * 기본값과 합친 뒤 가져온 프리셋의 표시 이름을 결정함.
  */
 export function resolveImportedPresetName(raw: object): string {
   if (!("name" in raw)) return presetTemplate.name ?? "New Preset";
@@ -123,7 +123,7 @@ export function resolveImportedPresetName(raw: object): string {
 
 /**
  * Builds a normal preset payload from an imported object.
- * 가져온 객체로 일반 프리셋 페이로드를 구성합니다.
+ * 가져온 객체로 일반 프리셋 페이로드를 구성함.
  */
 export function buildDefaultImportedPreset(
   raw: object,
@@ -143,7 +143,7 @@ export function buildDefaultImportedPreset(
 
 /**
  * Returns whether an imported object uses the NAI preset format.
- * 가져온 객체가 NAI 프리셋 형식인지 반환합니다.
+ * 가져온 객체가 NAI 프리셋 형식인지 반환함.
  */
 export function isNaiPreset(raw: object): boolean {
   const value = objectProperty(raw, "presetVersion");
@@ -152,7 +152,7 @@ export function isNaiPreset(raw: object): boolean {
 
 /**
  * Builds a NAI preset from its parameters object.
- * 매개변수 객체에서 NAI 프리셋을 구성합니다.
+ * 매개변수 객체에서 NAI 프리셋을 구성함.
  */
 export function buildNaiPreset(raw: object): ImportedPresetPayload {
   const parameters = parseObject(objectProperty(raw, "parameters"));
@@ -197,7 +197,7 @@ export function buildNaiPreset(raw: object): ImportedPresetPayload {
 
 /**
  * Extracts the object entries from a runtime array, ignoring other values.
- * 런타임 배열에서 객체 항목만 추출하고 다른 값은 무시합니다.
+ * 런타임 배열에서 객체 항목만 추출하고 다른 값은 무시함.
  */
 function parseObjectArray(value: unknown): object[] | null {
   if (!Array.isArray(value)) return null;
@@ -211,7 +211,7 @@ function parseObjectArray(value: unknown): object[] | null {
 
 /**
  * Extracts the SillyTavern prompt order array from an imported object.
- * 가져온 객체에서 SillyTavern 프롬프트 순서 배열을 추출합니다.
+ * 가져온 객체에서 SillyTavern 프롬프트 순서 배열을 추출함.
  */
 function getStPromptOrder(raw: object): object[] | null {
   const promptOrder = objectProperty(raw, "prompt_order");
@@ -223,7 +223,7 @@ function getStPromptOrder(raw: object): object[] | null {
 
 /**
  * Returns whether an imported object uses the SillyTavern format.
- * 가져온 객체가 SillyTavern 형식인지 반환합니다.
+ * 가져온 객체가 SillyTavern 형식인지 반환함.
  */
 export function isStPreset(raw: object): boolean {
   return (
@@ -234,7 +234,7 @@ export function isStPreset(raw: object): boolean {
 
 /**
  * Normalizes an imported SillyTavern role to a prompt role.
- * 가져온 SillyTavern 역할을 프롬프트 역할로 정규화합니다.
+ * 가져온 SillyTavern 역할을 프롬프트 역할로 정규화함.
  */
 function normalizeStRole(value: unknown): PromptRole {
   if (value === "user" || value === "bot" || value === "system") return value;
@@ -244,7 +244,7 @@ function normalizeStRole(value: unknown): PromptRole {
 
 /**
  * Creates a plain prompt item from a SillyTavern prompt entry.
- * SillyTavern 프롬프트 항목에서 일반 프롬프트 항목을 만듭니다.
+ * SillyTavern 프롬프트 항목에서 일반 프롬프트 항목을 만듦.
  */
 function stPlainItem(prompt: object, type2: "main" | "normal"): PromptItem {
   return {
@@ -257,7 +257,7 @@ function stPlainItem(prompt: object, type2: "main" | "normal"): PromptItem {
 
 /**
  * Finds a SillyTavern prompt entry by identifier.
- * 식별자로 SillyTavern 프롬프트 항목을 찾습니다.
+ * 식별자로 SillyTavern 프롬프트 항목을 찾음.
  */
 function findStPrompt(
   prompts: readonly object[],
@@ -292,7 +292,7 @@ const ST_FIXED_PROMPTS = new Map<string, () => PromptItem>([
 
 /**
  * Converts one SillyTavern prompt entry to a prompt template item.
- * SillyTavern 프롬프트 항목 하나를 프롬프트 템플릿 항목으로 변환합니다.
+ * SillyTavern 프롬프트 항목 하나를 프롬프트 템플릿 항목으로 변환함.
  */
 function stPromptItem(identifier: unknown, prompt: object): PromptItem | null {
   const key = typeof identifier === "string" ? identifier : "";
@@ -314,7 +314,7 @@ function stPromptItem(identifier: unknown, prompt: object): PromptItem | null {
 
 /**
  * Appends the optional SillyTavern assistant prefill prompts.
- * 선택적 SillyTavern 어시스턴트 프리필 프롬프트를 덧붙입니다.
+ * 선택적 SillyTavern 어시스턴트 프리필 프롬프트를 덧붙.
  */
 function appendStPrefill(template: PromptItem[], raw: object): void {
   const prefill = objectProperty(raw, "assistant_prefill");
@@ -330,7 +330,7 @@ function appendStPrefill(template: PromptItem[], raw: object): void {
 
 /**
  * Builds the prompt template list from an imported SillyTavern preset.
- * 가져온 SillyTavern 프리셋에서 프롬프트 템플릿 목록을 구성합니다.
+ * 가져온 SillyTavern 프리셋에서 프롬프트 템플릿 목록을 구성함.
  */
 function buildStPromptTemplate(
   raw: object,
@@ -355,7 +355,7 @@ function buildStPromptTemplate(
 
 /**
  * Builds a preset payload from a SillyTavern preset object.
- * SillyTavern 프리셋 객체에서 프리셋 페이로드를 구성합니다.
+ * SillyTavern 프리셋 객체에서 프리셋 페이로드를 구성함.
  */
 export function buildStPreset(raw: object): ImportedPresetPayload {
   const order = getStPromptOrder(raw);

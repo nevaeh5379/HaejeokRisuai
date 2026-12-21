@@ -72,8 +72,8 @@ export function generateTextLog(
 }
 
 /**
- * Theme lookup map avoiding key-type assertions.
- * 키 타입 단언을 피하기 위한 테마 조회 맵입니다.
+ * Theme lookup map for the simple HTML fallback export.
+ * 단순 HTML 대체 내보내기에 사용하는 테마 조회 맵.
  */
 const THEME_LOOKUP: ReadonlyMap<string, ThemeInfo> = new Map(
   Object.entries(THEMES),

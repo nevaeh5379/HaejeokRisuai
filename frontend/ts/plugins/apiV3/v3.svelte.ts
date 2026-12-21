@@ -146,14 +146,14 @@ const permissionForage = localforage.createInstance({
 /**
  * Returns the consent prompt title for a permission, or null when the
  * permission has no prompt.
- * 권한에 대한 동의 프롬프트 제목을 반환하고, 프롬프트가 없으면 null을 반환합니다.
+ * 권한에 대한 동의 프롬프트 제목을 반환하고, 프롬프트가 없으면 null을 반환함.
  *
  * @param permissionDesc - Permission whose prompt title is requested.
  * @param pluginName - Plugin name substituted into the prompt.
  * @returns Prompt title, or null when there is no prompt.
- * @param permissionDesc - 프롬프트 제목이 필요한 권한입니다.
- * @param pluginName - 프롬프트에 대입할 플러그인 이름입니다.
- * @returns 프롬프트 제목, 프롬프트가 없으면 null입니다.
+ * @param permissionDesc - 프롬프트 제목이 필요한 권한.
+ * @param pluginName - 프롬프트에 대입할 플러그인 이름.
+ * @returns 프롬프트 제목, 프롬프트가 없으면 null.
  */
 function getPermissionAlertTitle(
   permissionDesc: PluginPermission,
@@ -181,14 +181,14 @@ function getPermissionAlertTitle(
 
 /**
  * Checks whether a periodic permission grant has expired after three days.
- * 주기적 권한 부여가 3일이 지나 만료되었는지 확인합니다.
+ * 주기적 권한 부여가 3일이 지나 만료되었는지 확인함.
  *
  * @param pluginName - Plugin whose grant time is checked.
  * @param permissionDesc - Permission whose grant time is checked.
  * @returns True when there is no grant time or it is older than three days.
- * @param pluginName - 부여 시간을 확인할 플러그인입니다.
- * @param permissionDesc - 부여 시간을 확인할 권한입니다.
- * @returns 부여 시간이 없거나 3일보다 오래되면 true입니다.
+ * @param pluginName - 부여 시간을 확인할 플러그인.
+ * @param permissionDesc - 부여 시간을 확인할 권한.
+ * @returns 부여 시간이 없거나 3일보다 오래되면 true.
  */
 async function isPeriodicPermissionExpired(
   pluginName: string,
@@ -258,10 +258,10 @@ const authorizationHeaders = [
 
 /**
  * Throws when a URL targets a blacklisted host.
- * 차단된 호스트를 대상으로 하는 URL이면 오류를 던집니다.
+ * 차단된 호스트를 대상으로 하는 URL이면 오류를 던짐.
  *
  * @param url - Request URL to check.
- * @param url - 확인할 요청 URL입니다.
+ * @param url - 확인할 요청 URL.
  */
 function assertUrlNotBlacklisted(url: string): void {
   for (const blocked of urlBlacklist) {
@@ -275,12 +275,12 @@ function assertUrlNotBlacklisted(url: string): void {
 
 /**
  * Warns about potentially sensitive authorization headers in a request.
- * 요청에 있는 민감할 수 있는 인증 헤더에 대해 경고합니다.
+ * 요청에 있는 민감할 수 있는 인증 헤더에 대해 경고함.
  *
  * @param headers - Request headers to inspect.
  * @param warning - Warning suffix describing future handling.
- * @param headers - 검사할 요청 헤더입니다.
- * @param warning - 향후 처리 방식을 설명하는 경고 접미사입니다.
+ * @param headers - 검사할 요청 헤더.
+ * @param warning - 향후 처리 방식을 설명하는 경고 접미사.
  */
 function warnSensitiveHeaders(
   headers: { [key: string]: string },
@@ -297,12 +297,12 @@ function warnSensitiveHeaders(
 
 /**
  * Parses a permission string into a known permission, or null.
- * 권한 문자열을 알려진 권한으로 파싱하고, 알 수 없으면 null을 반환합니다.
+ * 권한 문자열을 알려진 권한으로 파싱하고, 알 수 없으면 null을 반환함.
  *
  * @param permission - Permission string supplied by a plugin.
  * @returns Known permission, or null when unrecognised.
- * @param permission - 플러그인이 전달한 권한 문자열입니다.
- * @returns 알려진 권한, 알 수 없으면 null입니다.
+ * @param permission - 플러그인이 전달한 권한 문자열.
+ * @returns 알려진 권한, 알 수 없으면 null.
  */
 function parsePluginPermission(permission: string): PluginPermission | null {
   switch (permission) {
@@ -321,10 +321,10 @@ function parsePluginPermission(permission: string): PluginPermission | null {
 
 /**
  * Returns the platform name reported by `getRuntimeInfo`.
- * `getRuntimeInfo`에서 보고하는 플랫폼 이름을 반환합니다.
+ * `getRuntimeInfo`에서 보고하는 플랫폼 이름을 반환함.
  *
  * @returns One of `node`, `tauri`, or `web`.
- * @returns `node`, `tauri`, `web` 중 하나입니다.
+ * @returns `node`, `tauri`, `web` 중 하나.
  */
 function getRuntimePlatform(): string {
   if (isNodeServer) return "node";
@@ -334,10 +334,10 @@ function getRuntimePlatform(): string {
 
 /**
  * Returns the save method reported by `getRuntimeInfo`.
- * `getRuntimeInfo`에서 보고하는 저장 방식을 반환합니다.
+ * `getRuntimeInfo`에서 보고하는 저장 방식을 반환함.
  *
  * @returns One of `tauri`, `account`, or `local`.
- * @returns `tauri`, `account`, `local` 중 하나입니다.
+ * @returns `tauri`, `account`, `local` 중 하나.
  */
 function getRuntimeSaveMethod(): string {
   if (isTauri) return "tauri";
@@ -358,12 +358,12 @@ type ApiBuilderContext = {
 
 /**
  * Builds the fetch and legacy character accessors for the plugin API.
- * 플러그인 API의 fetch와 레거시 캐릭터 접근자를 만듭니다.
+ * 플러그인 API의 fetch와 레거시 캐릭터 접근자를 만듦.
  *
  * @param context - Plugin, iframe, services, and permission requester.
  * @returns Fetch and character accessor object.
- * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
- * @returns fetch와 캐릭터 접근자 객체입니다.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기.
+ * @returns fetch와 캐릭터 접근자 객체.
  */
 function buildFetchApis(context: ApiBuilderContext) {
   const { services } = context;
@@ -396,12 +396,12 @@ function buildFetchApis(context: ApiBuilderContext) {
 
 /**
  * Builds TTS, script-handler, replacer, and chat-listener accessors.
- * TTS, 스크립트 핸들러, 리플레이서, 채팅 리스너 접근자를 만듭니다.
+ * TTS, 스크립트 핸들러, 리플레이서, 채팅 리스너 접근자를 만듦.
  *
  * @param context - Plugin, iframe, services, and permission requester.
  * @returns Hook registration accessors.
- * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
- * @returns 훅 등록 접근자입니다.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기.
+ * @returns 훅 등록 접근자.
  */
 function buildHookApis(context: ApiBuilderContext) {
   const { plugin, services, getPermission } = context;
@@ -448,12 +448,12 @@ function buildHookApis(context: ApiBuilderContext) {
 
 /**
  * Builds database, asset, appearance, and legacy argument accessors.
- * 데이터베이스, 에셋, 외형, 레거시 인자 접근자를 만듭니다.
+ * 데이터베이스, 에셋, 외형, 레거시 인자 접근자를 만듦.
  *
  * @param context - Plugin, iframe, services, and permission requester.
  * @returns Data-related accessors.
- * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
- * @returns 데이터 관련 접근자입니다.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기.
+ * @returns 데이터 관련 접근자.
  */
 function buildDataApis(context: ApiBuilderContext) {
   const { services, getPermission } = context;
@@ -492,12 +492,12 @@ function buildDataApis(context: ApiBuilderContext) {
 
 /**
  * Builds character, chat, and plugin-argument accessors.
- * 캐릭터, 채팅, 플러그인 인자 접근자를 만듭니다.
+ * 캐릭터, 채팅, 플러그인 인자 접근자를 만듦.
  *
  * @param context - Plugin, iframe, services, and permission requester.
  * @returns Character and chat accessors.
- * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
- * @returns 캐릭터와 채팅 접근자입니다.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기.
+ * @returns 캐릭터와 채팅 접근자.
  */
 function buildCharacterApis(context: ApiBuilderContext) {
   const { plugin, services, getPermission } = context;
@@ -530,12 +530,12 @@ function buildCharacterApis(context: ApiBuilderContext) {
 
 /**
  * Builds container display and root-document accessors.
- * 컨테이너 표시와 루트 문서 접근자를 만듭니다.
+ * 컨테이너 표시와 루트 문서 접근자를 만듦.
  *
  * @param context - Plugin, iframe, services, and permission requester.
  * @returns Container accessors.
- * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
- * @returns 컨테이너 접근자입니다.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기.
+ * @returns 컨테이너 접근자.
  */
 function buildContainerApis(context: ApiBuilderContext) {
   const { iframe, getPermission } = context;
@@ -576,12 +576,12 @@ function buildContainerApis(context: ApiBuilderContext) {
 
 /**
  * Builds UI, MCP, logging, observer, and alert accessors.
- * UI, MCP, 로깅, 옵저버, 알림 접근자를 만듭니다.
+ * UI, MCP, 로깅, 옵저버, 알림 접근자를 만듦.
  *
  * @param context - Plugin, iframe, services, and permission requester.
  * @returns UI accessors.
- * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
- * @returns UI 접근자입니다.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기.
+ * @returns UI 접근자.
  */
 function buildUiApis(context: ApiBuilderContext) {
   const { plugin, getPermission } = context;
@@ -622,12 +622,12 @@ function buildUiApis(context: ApiBuilderContext) {
 
 /**
  * Builds fetch-log and alert accessors.
- * fetch 로그와 알림 접근자를 만듭니다.
+ * fetch 로그와 알림 접근자를 만듦.
  *
  * @param context - Plugin, iframe, services, and permission requester.
  * @returns Alert accessors.
- * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
- * @returns 알림 접근자입니다.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기.
+ * @returns 알림 접근자.
  */
 function buildAlertApis(context: ApiBuilderContext) {
   const { getPermission } = context;
@@ -664,12 +664,12 @@ function buildAlertApis(context: ApiBuilderContext) {
 
 /**
  * Builds runtime-info, permission, and internal storage accessors.
- * 런타임 정보, 권한, 내부 저장소 접근자를 만듭니다.
+ * 런타임 정보, 권한, 내부 저장소 접근자를 만듦.
  *
  * @param context - Plugin, iframe, services, and permission requester.
  * @returns Information and internal storage accessors.
- * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
- * @returns 정보와 내부 저장소 접근자입니다.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기.
+ * @returns 정보와 내부 저장소 접근자.
  */
 function buildInfoAndStorageApis(context: ApiBuilderContext) {
   const { services, getPermission } = context;
@@ -726,12 +726,12 @@ function buildInfoAndStorageApis(context: ApiBuilderContext) {
 
 /**
  * Builds translation-cache and alias accessors.
- * 번역 캐시와 별칭 접근자를 만듭니다.
+ * 번역 캐시와 별칭 접근자를 만듦.
  *
  * @param context - Plugin, iframe, services, and permission requester.
  * @returns Translation-cache accessors.
- * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
- * @returns 번역 캐시 접근자입니다.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기.
+ * @returns 번역 캐시 접근자.
  */
 function buildTranslationApis(context: ApiBuilderContext) {
   void context;
@@ -771,12 +771,12 @@ function buildTranslationApis(context: ApiBuilderContext) {
 
 /**
  * Builds the LLM model requester for the plugin API.
- * 플러그인 API의 LLM 모델 요청기를 만듭니다.
+ * 플러그인 API의 LLM 모델 요청기를 만듦.
  *
  * @param context - Plugin, iframe, services, and permission requester.
  * @returns LLM requester object.
- * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
- * @returns LLM 요청기 객체입니다.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기.
+ * @returns LLM 요청기 객체.
  */
 function buildLlmApi(context: ApiBuilderContext) {
   void context;
@@ -803,16 +803,16 @@ function buildLlmApi(context: ApiBuilderContext) {
 
 /**
  * Sends a message to another plugin's named channel.
- * 다른 플러그인의 이름 있는 채널로 메시지를 보냅니다.
+ * 다른 플러그인의 이름 있는 채널로 메시지를 보냄.
  *
  * @param plugin - Sender plugin metadata.
  * @param targetPluginName - Receiver plugin name.
  * @param channelName - Channel name to post to.
  * @param message - Message payload to send.
- * @param plugin - 보내는 플러그인 메타데이터입니다.
- * @param targetPluginName - 받는 플러그인 이름입니다.
- * @param channelName - 게시할 채널 이름입니다.
- * @param message - 보낼 메시지입니다.
+ * @param plugin - 보내는 플러그인 메타데이터.
+ * @param targetPluginName - 받는 플러그인 이름.
+ * @param channelName - 게시할 채널 이름.
+ * @param message - 보낼 메시지.
  */
 function postPluginChannelMessage(
   plugin: PluginMetadata,
@@ -850,12 +850,12 @@ function postPluginChannelMessage(
 
 /**
  * Builds plugin-channel IPC accessors.
- * 플러그인 채널 IPC 접근자를 만듭니다.
+ * 플러그인 채널 IPC 접근자를 만듦.
  *
  * @param context - Plugin, iframe, services, and permission requester.
  * @returns Channel IPC accessors.
- * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
- * @returns 채널 IPC 접근자입니다.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기.
+ * @returns 채널 IPC 접근자.
  */
 function buildChannelApis(context: ApiBuilderContext) {
   const { plugin } = context;

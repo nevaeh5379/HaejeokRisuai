@@ -80,8 +80,7 @@ export function setUsingSw(value: boolean) {
 /**
  * Reads an asset by key and narrows the storage result into bytes, returning
  * null when the stored value is not a byte array.
- * 키로 에셋을 읽고 저장소 결과를 바이트로 좁혀 저장된 값이 바이트 배열이
- * 아니면 null을 반환합니다.
+ * 키로 에셋을 읽고 저장소 결과를 바이트로 좁혀 바이트 배열이 아니면 null을 반환함.
  */
 async function getAssetBytes(
   key: string,
@@ -92,7 +91,7 @@ async function getAssetBytes(
 
 /**
  * Maps the thumbnail/display flags onto the node storage size selector.
- * 썸네일/디스플레이 플래그를 노드 저장소 크기 선택기에 매핑합니다.
+ * 썸네일/디스플레이 플래그를 노드 저장소 크기 선택기에 매핑함.
  */
 function resolveNativeItemSize(options?: AssetSrcOptions): "display" | "thumb" | "full" {
   if (options?.display) return "display";
@@ -104,7 +103,7 @@ function resolveNativeItemSize(options?: AssetSrcOptions): "display" | "thumb" |
  * Loads one remote native asset item into a tracked object URL and caches it
  * when the request is not transient.
  * 하나의 원격 네이티브 에셋 항목을 추적된 object URL로 로드하고 요청이
- * 일회성이 아닐 때 캐싱합니다.
+ * 일회성이 아닐 때 캐싱함.
  */
 async function loadRemoteNativeAsset(
   storage: NodeStorage,
@@ -166,7 +165,7 @@ async function getRemoteNativeNodeAssetSrc(
 
 /**
  * Computes the resize suffix for Capacitor thumbnail/display requests.
- * Capacitor 썸네일/디스플레이 요청에 대한 리사이즈 접미사를 계산합니다.
+ * Capacitor 썸네일/디스플레이 요청에 대한 리사이즈 접미사를 계산함.
  */
 function resolveResizeKey(
   isThumb: boolean,
@@ -184,8 +183,8 @@ function resolveResizeKey(
 /**
  * Computes the cache variant key for a location, including the Capacitor
  * resize suffix when thumbnail or display sizing is requested.
- * 위치의 캐시 변형 키를 계산하며, 썸네일 또는 디스플레이 크기 조정이
- * 요청되면 Capacitor 리사이즈 접미사를 포함합니다.
+ * 위치의 캐시 변형 키를 계산하고, 썸네일 또는 디스플레이 크기 조정이
+ * 요청되면 Capacitor 리사이즈 접미사를 포함함.
  */
 function resolveCacheVariantKey(
   loc: string,
@@ -202,8 +201,8 @@ function resolveCacheVariantKey(
 /**
  * Resolves an asset location served by the Tauri app-data asset storage,
  * generating and caching thumbnails for `assets/` locations when possible.
- * Tauri 앱 데이터 에셋 저장소가 제공하는 에셋 위치를 해석하며, 가능한
- * 경우 `assets/` 위치의 썸네일을 생성하고 캐싱합니다.
+ * Tauri 앱 데이터 에셋 저장소가 제공하는 에셋 위치를 해석하고, 가능한
+ * 경우 `assets/` 위치의 썸네일을 생성해 캐싱함.
  */
 async function getTauriAssetSrc(
   loc: string,
@@ -243,7 +242,7 @@ async function getTauriAssetSrc(
  * Resolves an asset location served by the node (or remote native node)
  * storage backend, falling back to the batched thumbnail loader.
  * 노드(또는 원격 네이티브 노드) 저장소 백엔드가 제공하는 에셋 위치를
- * 해석하고 일괄 썸네일 로더로 대체합니다.
+ * 해석하고 일괄 썸네일 로더로 대체함.
  */
 async function getNodeAssetSrc(
   loc: string,
@@ -273,7 +272,7 @@ async function getNodeAssetSrc(
  * Registers one asset with the service worker cache through the `/sw/register`
  * endpoint, generating a thumbnail first when requested.
  * 요청 시 먼저 썸네일을 생성한 뒤 `/sw/register` 엔드포인트를 통해
- * 하나의 에셋을 서비스 워커 캐시에 등록합니다.
+ * 하나의 에셋을 서비스 워커 캐시에 등록함.
  */
 async function registerSwAsset(
   cacheKey: string,
@@ -304,8 +303,8 @@ async function registerSwAsset(
 /**
  * Resolves the `/sw/img/` URL for a cache key, registering the asset with
  * the service worker on first use.
- * 최초 사용 시 에셋을 서비스 워커에 등록하며 cacheKey에 대한 `/sw/img/`
- * URL을 해석합니다.
+ * 최초 사용 시 에셋을 서비스 워커에 등록하고 cacheKey에 대한 `/sw/img/`
+ * URL을 해석함.
  */
 async function getSwAssetSrc(
   cacheKey: string,
@@ -335,7 +334,7 @@ async function getSwAssetSrc(
 /**
  * Caches a resolved asset URL with its weight unless the request is
  * transient.
- * 요청이 일회성이 아닐 때 해석된 에셋 URL과 가중치를 캐싱합니다.
+ * 요청이 일회성이 아닐 때 해석된 에셋 URL과 가중치를 캐싱함.
  */
 function cacheAssetUrl(req: BrowserAssetRequest, url: string, weight: number): void {
   if (req.isTransient) return;
@@ -347,8 +346,7 @@ const NATIVE_IMAGE_EXTENSION_RE = /\.(?:png|jpe?g|webp|avif|heic|heif|bmp)$/i;
 
 /**
  * Resolves the app-owned route URL for a non-resized native image asset.
- * 크기가 조정되지 않은 네이티브 이미지 에셋에 대한 앱 소유 경로 URL을
- * 해석합니다.
+ * 크기가 조정되지 않은 네이티브 이미지 에셋에 대한 앱 소유 경로 URL을 해석함.
  */
 function getNativeOriginalAssetUrl(req: BrowserAssetRequest): string | null {
   if (req.isThumb || req.isDisplay) return null;
@@ -362,7 +360,7 @@ function getNativeOriginalAssetUrl(req: BrowserAssetRequest): string | null {
 
 /**
  * Resolves the pre-prepared native thumbnail URL for a thumbnail request.
- * 썸네일 요청에 대해 미리 준비된 네이티브 썸네일 URL을 해석합니다.
+ * 썸네일 요청에 대해 미리 준비된 네이티브 썸네일 URL을 해석함.
  */
 function getPreparedNativeThumbUrl(
   req: BrowserAssetRequest,
@@ -379,7 +377,7 @@ function getPreparedNativeThumbUrl(
 /**
  * Resolves the max width/height bounds for an on-the-fly native thumbnail
  * request.
- * 즉시 네이티브 썸네일 요청에 대한 최대 너비/높이 경계를 해석합니다.
+ * 즉시 네이티브 썸네일 요청에 대한 최대 너비/높이 경계를 해석함.
  */
 function resolveThumbnailBounds(req: BrowserAssetRequest): {
   maxWidth: number;
@@ -395,7 +393,7 @@ function resolveThumbnailBounds(req: BrowserAssetRequest): {
  * Reads an on-the-fly native thumbnail through the Capacitor plugin, falling
  * back to the WebView path when downsampling fails.
  * Capacitor 플러그인을 통해 즉시 네이티브 썸네일을 읽고, 다운샘플링
- * 실패 시 WebView 경로로 대체합니다.
+ * 실패 시 WebView 경로로 대체함.
  */
 async function readNativeThumbnailUrl(
   req: BrowserAssetRequest,
@@ -427,7 +425,7 @@ async function readNativeThumbnailUrl(
  * returning null when no native route applies.
  * Capacitor 네이티브 이미지 플러그인 경로(원본, 준비된 썸네일, 또는
  * 즉시 썸네일)를 통해 네이티브 이미지 에셋 URL을 해석하고, 적용되는
- * 네이티브 경로가 없으면 null을 반환합니다.
+ * 네이티브 경로가 없으면 null을 반환함.
  */
 async function getNativeImageAssetSrc(
   req: BrowserAssetRequest,
@@ -492,7 +490,7 @@ type AssetSrcDispatch = {
  * Dispatches an asset request to the storage-specific resolver and guards
  * the browser/SW section with the shared error fallback.
  * 에셋 요청을 저장소별 해석기에 디스패치하고 브라우저/SW 섹션을 공용
- * 오류 대체값으로 보호합니다.
+ * 오류 대체값으로 보호함.
  */
 async function dispatchAssetSrc(req: AssetSrcDispatch): Promise<string> {
   const realStorage = forageStorage.realStorage;
@@ -544,9 +542,10 @@ export async function getFileSrc(
 
 /**
  * Reads an image file and returns its data.
+ * 이미지 파일을 읽어 바이트 데이터를 반환함.
  *
- * @param {string} data - The path to the image file.
- * @returns {Promise<Uint8Array>} - A promise that resolves to the data of the image file.
+ * @param data - Path to the image file. 이미지 파일 경로.
+ * @returns Image file bytes. 이미지 파일 바이트 데이터.
  */
 export async function readImage(data: string) {
   if (forageStorage.realStorage instanceof TauriAssetStorage) {
@@ -563,11 +562,12 @@ export async function readImage(data: string) {
 
 /**
  * Saves an asset file with the given data, custom ID, and file name.
+ * 주어진 데이터, 사용자 ID, 파일 이름으로 에셋 파일을 저장함.
  *
- * @param {Uint8Array} data - The data of the asset file.
- * @param {string} [customId=''] - The custom ID for the asset file.
- * @param {string} [fileName=''] - The name of the asset file.
- * @returns {Promise<string>} - The promise that resolves to the path of the saved asset file.
+ * @param data - Asset file bytes. 에셋 파일 바이트 데이터.
+ * @param customId - Optional custom ID for the asset file. 에셋 파일의 선택적 사용자 ID.
+ * @param fileName - Optional name of the asset file. 에셋 파일의 선택적 이름.
+ * @returns Saved asset path. 저장된 에셋 경로.
  */
 export async function saveAsset(
   data: Uint8Array,
@@ -602,9 +602,10 @@ export async function saveAsset(
 
 /**
  * Loads an asset file with the given ID.
+ * 주어진 ID의 에셋 파일을 로드함.
  *
- * @param {string} id - The ID of the asset file to load.
- * @returns {Promise<Uint8Array>} - A promise that resolves to the data of the loaded asset file.
+ * @param id - ID of the asset file to load. 로드할 에셋 파일 ID.
+ * @returns Loaded asset bytes. 로드된 에셋 바이트 데이터.
  */
 export async function loadAsset(id: string) {
   if (forageStorage.realStorage instanceof TauriAssetStorage) {

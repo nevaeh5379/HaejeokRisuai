@@ -12,9 +12,9 @@ import { TimeCbsFunction } from "./time";
 
 /**
  * Creates all date and time CBS entries.
- * 날짜·시간 CBS 항목을 모두 생성합니다.
+ * 날짜·시간 CBS 항목을 모두 생성함.
  *
- * @returns List of date and time CBS entries. 날짜·시간 CBS 항목 목록입니다.
+ * @returns List of date and time CBS entries. 날짜·시간 CBS 항목 목록.
  */
 export function createTimeCbsEntries(): CbsEntry[] {
   return [

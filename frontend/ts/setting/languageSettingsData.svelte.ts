@@ -38,7 +38,7 @@ type LocaleMessages = JsonObject;
  * Each entry is a thunk so Vite splits every locale JSON into its own
  * lazy chunk that is only fetched when a translation download needs it.
  * 각 항목은 thunk이므로 Vite가 모든 로케일 JSON을 별도의 지연 청크로
- * 나누고 번역 다운로드에 필요할 때만 가져오게 합니다.
+ * 나누고 번역 다운로드에 필요할 때만 가져오게 함.
  */
 const localeMessageLoaders = {
   de: () => import("../../../messages/de.json"),
@@ -52,12 +52,12 @@ const localeMessageLoaders = {
 
 /**
  * Loads the raw translation JSON of a language code as a lazy chunk.
- * 언어 코드에 해당하는 원본 번역 JSON을 지연 청크로 로드합니다.
+ * 언어 코드에 해당하는 원본 번역 JSON을 지연 청크로 로드함.
  *
  * Legacy codes such as "cn" are first resolved to their Paraglide locale,
  * so callers can pass any stored language identifier directly.
  * "cn"과 같은 레거시 코드는 먼저 Paraglide 로케일로 변환되므로
- * 호출자는 저장된 언어 식별자를 그대로 전달할 수 있습니다.
+ * 호출자는 저장된 언어 식별자를 그대로 전달할 수 있음.
  *
  * @param lang - Language code whose messages should be downloaded. / 다운로드할 메시지의 언어 코드.
  * @returns The message map of the resolved locale. / 변환된 로케일의 메시지 맵.
@@ -72,7 +72,7 @@ async function loadLocaleMessages(lang: string): Promise<LocaleMessages> {
  * Handles the UI language select change, including the translang flow that
  * lets the user export or pick a custom language JSON.
  * 사용자 지정 언어 JSON을 내보내거나 선택하게 하는 translang 흐름을
- * 포함하여 UI 언어 셀렉트 변경을 처리합니다.
+ * 포함하여 UI 언어 셀렉트 변경을 처리함.
  *
  * @param val - Selected option value. / 선택된 옵션 값.
  * @param ctx - Setting context. / 설정 컨텍스트.
@@ -121,7 +121,7 @@ async function handleUiLanguageChange(
 
 /**
  * Reads the message of a caught value, preferring Error instances.
- * 포획된 값의 메시지를 읽되 Error 인스턴스를 우선합니다.
+ * 포획된 값의 메시지를 읽되 Error 인스턴스를 우선함.
  *
  * @param error - Caught value. / 포획된 값.
  * @returns The message string. / 메시지 문자열.
@@ -132,7 +132,7 @@ function caughtMessage(error: unknown): string {
 
 /**
  * Imports a previously exported translation cache JSON file.
- * 이전에 내보낸 번역 캐시 JSON 파일을 가져옵니다.
+ * 이전에 내보낸 번역 캐시 JSON 파일을 가져옴.
  */
 async function importTranslationCache(): Promise<void> {
   try {

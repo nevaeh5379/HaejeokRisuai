@@ -9,7 +9,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getCurrentTranslatorPresetFromState } from "./presets";
 
 /** Character shape accepted by translation processing helpers.
- * 번역 처리 헬퍼가 허용하는 캐릭터 형태입니다. */
+ * 번역 처리 헬퍼가 허용하는 캐릭터 형태. */
 export type TranslationCharacter =
   | CharacterFields
   | character
@@ -17,7 +17,7 @@ export type TranslationCharacter =
   | simpleCharacterArgument;
 
 /** Signature of the lazily loaded Bergamot translation function.
- * 지연 로드되는 Bergamot 번역 함수의 시그니처입니다. */
+ * 지연 로드되는 Bergamot 번역 함수의 시그니처. */
 export type BergamotTranslateFn = (
   text: string,
   from: string,
@@ -30,7 +30,7 @@ let bergamotTranslate: BergamotTranslateFn | null = null;
 /**
  * Loads the Bergamot translator module once and returns its translate
  * function.
- * Bergamot 번역기 모듈을 한 번만 로드하고 번역 함수를 반환합니다.
+ * Bergamot 번역기 모듈을 한 번만 로드하고 번역 함수를 반환함.
  *
  * @returns The Bergamot translate function. / Bergamot 번역 함수.
  */
@@ -44,10 +44,10 @@ export async function loadBergamotTranslate(): Promise<BergamotTranslateFn> {
 
 /**
  * Loads the selected character's fields for translation processing.
- * 번역 처리에 필요한 선택된 캐릭터의 필드를 로드합니다.
+ * 번역 처리에 필요한 선택된 캐릭터의 필드를 로드함.
  *
- * @param chaId - Character ID to load, or `null` when none is selected. 로드할 캐릭터 ID이며 선택된 캐릭터가 없으면 `null`입니다.
- * @returns Character fields, or `undefined` when unavailable. 캐릭터 필드이며 사용할 수 없으면 `undefined`입니다.
+ * @param chaId - Character ID to load, or `null` when none is selected. 로드할 캐릭터 ID이며 선택된 캐릭터가 없으면 `null`.
+ * @returns Character fields, or `undefined` when unavailable. 캐릭터 필드이며 사용할 수 없으면 `undefined`.
  */
 export async function readTranslationCharacter(
   chaId: string | null,
@@ -66,7 +66,7 @@ export async function readTranslationCharacter(
  * Reads preset fields from the active preset, or from the first preset when
  * none is active.
  * 활성 프리셋에서 프리셋 필드를 읽되, 활성 프리셋이 없으면 첫 번째
- * 프리셋에서 읽습니다.
+ * 프리셋에서 읽음.
  *
  * @param keys - Preset field keys to read. / 읽을 프리셋 필드 키.
  * @returns The picked preset fields, or null when no preset exists. / 선택된 프리셋 필드이며, 프리셋이 없으면 null.
@@ -84,9 +84,9 @@ export async function readPresetFields<K extends keyof PresetFields>(
 
 /**
  * Loads the active translator preset directly from SQL-backed settings.
- * SQL 기반 설정에서 활성 번역기 프리셋을 직접 로드합니다.
+ * SQL 기반 설정에서 활성 번역기 프리셋을 직접 로드함.
  *
- * @returns The current translator preset. 현재 번역기 프리셋입니다.
+ * @returns The current translator preset. 현재 번역기 프리셋.
  */
 export async function getCurrentTranslatorPreset(): Promise<TranslatorPreset> {
   const sql = await getSqlStorage();

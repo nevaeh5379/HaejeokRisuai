@@ -2,7 +2,7 @@ import { CbsDocFunction } from "../../base";
 
 /**
  * Doc-only CBS entry for `{{#escape}}`.
- * `{{#escape}}` 문서 전용 CBS 항목입니다.
+ * `{{#escape}}` 문서 전용 CBS 항목.
  */
 export class EscapeBlockCbsFunction extends CbsDocFunction {
   readonly name = "#escape";

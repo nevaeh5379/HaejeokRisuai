@@ -21,7 +21,7 @@ interface pEdittransScript {
 }
 
 /** Extra options for edittrans regex application.
- * edittrans 정규식 적용을 위한 추가 옵션입니다. */
+ * edittrans 정규식 적용을 위한 추가 옵션. */
 export type EdittransOptions = {
   chatID?: number;
   chatTarget?: ChatExecutionTarget;
@@ -31,7 +31,7 @@ export type EdittransOptions = {
  * Collects edittrans scripts from the preset, modules, and the always-existing
  * character.
  * 프리셋, 모듈, 그리고 항상 존재하는 캐릭터로부터 edittrans 스크립트를
- * 수집합니다.
+ * 수집함.
  *
  * @param alwaysExistChar - Character used for module script lookup. / 모듈 스크립트 조회에 사용되는 캐릭터.
  * @param options - Edittrans options. / edittrans 옵션.
@@ -68,7 +68,7 @@ async function collectEdittransScripts(
 }
 
 /** Parsed custom flag metadata of one edittrans script.
- * 하나의 edittrans 스크립트를 파싱한 커스텀 플래그 메타데이터입니다. */
+ * 하나의 edittrans 스크립트를 파싱한 커스텀 플래그 메타데이터. */
 type ParsedEdittransFlags = {
   flag: string;
   order: number;
@@ -78,7 +78,7 @@ type ParsedEdittransFlags = {
 
 /**
  * Parses custom flags such as `<order N>` out of the raw flag string.
- * 원본 플래그 문자열에서 `<order N>` 등의 커스텀 플래그를 파싱합니다.
+ * 원본 플래그 문자열에서 `<order N>` 등의 커스텀 플래그를 파싱함.
  *
  * @param rawFlag - Flag string possibly containing custom metadata. / 커스텀 메타데이터를 포함할 수 있는 플래그 문자열.
  * @returns Parsed flag, order, actions, and order-change marker. / 파싱된 플래그, 순서, 액션, 순서 변경 표시.
@@ -120,7 +120,7 @@ function parseEdittransFlags(rawFlag: string): ParsedEdittransFlags {
 
 /**
  * Filters edittrans scripts and normalizes their flags.
- * edittrans 스크립트를 필터링하고 플래그를 정규화합니다.
+ * edittrans 스크립트를 필터링하고 플래그를 정규화함.
  *
  * @param scripts - Raw scripts to filter. / 필터링할 원본 스크립트.
  * @returns Parsed edittrans scripts sorted when orders changed. / 순서가 변경된 경우 정렬된 파싱된 edittrans 스크립트.
@@ -152,7 +152,7 @@ function parseEdittransScripts(scripts: customscript[]): pEdittransScript[] {
 
 /**
  * Expands capture/group references of one match into the output script.
- * 한 일치 항목의 캡처/그룹 참조를 출력 스크립트로 확장합니다.
+ * 한 일치 항목의 캡처/그룹 참조를 출력 스크립트로 확장함.
  *
  * @param outScript - Output script template. / 출력 스크립트 템플릿.
  * @param matched - The regular expression match. / 정규식 일치 항목.
@@ -182,7 +182,7 @@ function buildOutScript(outScript: string, matched: RegExpMatchArray): string {
  * Applies a move-style script by removing all matches and re-inserting their
  * outputs above or below the text.
  * 이동 방식 스크립트를 적용하기 위해 모든 일치 항목을 제거하고 그
- * 출력을 텍스트 위나 아래에 다시 삽입합니다.
+ * 출력을 텍스트 위나 아래에 다시 삽입함.
  *
  * @param text - Text to transform. / 변환할 텍스트.
  * @param reg - Compiled script regex. / 컴파일된 스크립트 정규식.
@@ -212,7 +212,7 @@ function applyMoveScript(
  * Applies one parsed edittrans script to the text, logging and keeping the
  * text unchanged when the script fails.
  * 파싱된 edittrans 스크립트 하나를 텍스트에 적용하며, 실패 시 로그를
- * 남기고 텍스트를 유지합니다.
+ * 남기고 텍스트를 유지함.
  *
  * @param text - Text to transform. / 변환할 텍스트.
  * @param pscript - Parsed script to apply. / 적용할 파싱된 스크립트.
@@ -250,10 +250,10 @@ function applyEdittransScript(
 
 /**
  * Applies the character's edittrans regex scripts to the translated text.
- * 캐릭터의 edittrans 정규식 스크립트를 번역된 텍스트에 적용합니다.
+ * 캐릭터의 edittrans 정규식 스크립트를 번역된 텍스트에 적용함.
  *
  * @param text - Text to transform. / 변환할 텍스트.
- * @param charArg - Character argument; empty string skips processing. / 캐릭터 인자; 빈 문자열이면 처리를 건너뜁니다.
+ * @param charArg - Character argument; empty string skips processing. / 캐릭터 인자; 빈 문자열이면 처리를 건너뜀.
  * @param alwaysExistChar - Character used for module scripts. / 모듈 스크립트에 사용되는 캐릭터.
  * @param options - Chat ID and execution target options. / 채팅 ID 및 실행 대상 옵션.
  * @returns The transformed text. / 변환된 텍스트.

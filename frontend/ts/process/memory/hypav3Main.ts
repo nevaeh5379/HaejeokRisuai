@@ -175,7 +175,7 @@ function shouldStopMainSummarization(
  * Attempts one summarization batch, appending the summary on success and
  * reporting the error result on failure.
  * 요약 배치를 한 번 시도하며, 성공하면 요약을 추가하고 실패하면 오류
- * 결과를 보고합니다.
+ * 결과를 보고함.
  */
 async function attemptMainSummarization(
   state: MainLoopState,
@@ -213,7 +213,7 @@ type MainLoopExit =
 
 /**
  * Checks the early-exit conditions of the standard summarization loop.
- * 표준 요약 루트의 조기 종료 조건을 확인합니다.
+ * 표준 요약 루프의 조기 종료 조건을 확인함.
  */
 function checkMainLoopExit(
   state: MainLoopState,
@@ -249,7 +249,7 @@ function logMainStopping(
 
 /**
  * Runs one iteration of the standard summarization loop.
- * 표준 요약 루트의 한 반복을 실행합니다.
+ * 표준 요약 루프의 한 반복을 실행함.
  */
 async function runMainIteration(
   state: MainLoopState,
@@ -280,8 +280,8 @@ async function runMainIteration(
 /**
  * Runs the sequential summarization loop of the standard HypaV3 flow,
  * appending summaries until the token target is met.
- * 표준 HypaV3 흐름의 순차 요약 루트를 실행하여 토큰 목표를 달성할 때까지
- * 요약을 추가합니다.
+ * 표준 HypaV3 흐름의 순차 요약 루프를 실행하여 토큰 목표를 달성할 때까지
+ * 요약을 추가함.
  */
 async function runMainSummarizationLoop(
   state: MainLoopState,
@@ -322,7 +322,7 @@ function logMainSummarizationPhase(options: {
 /**
  * Reserves memory tokens for the standard flow and reports the adjusted
  * token budget.
- * 표준 흐름의 메모리 토큰을 예약하고 조정된 토큰 예산을 보고합니다.
+ * 표준 흐름의 메모리 토큰을 예약하고 조정된 토큰 예산을 보고함.
  */
 async function reserveMainMemoryTokens(options: {
   hasSummaries: boolean;
@@ -423,7 +423,7 @@ function buildMainSummaryChunks(
 /**
  * Summarizes recent chats for similarity correction, pushing the result onto
  * the query list.
- * 유사도 보정을 위해 최근 채팅을 요약하여 쿼리 목록에 추가합니다.
+ * 유사도 보정을 위해 최근 채팅을 요약하여 쿼리 목록에 추가함.
  */
 async function appendSimilarityCorrectionSummary(
   queries: string[],
@@ -615,7 +615,7 @@ function buildMainEmptyResult(
 /**
  * Runs the memory selection pipeline and finalizes the standard HypaV3
  * result.
- * 메모리 선택 파이프라인을 실행하고 표준 HypaV3 결과를 확정합니다.
+ * 메모리 선택 파이프라인을 실행하고 표준 HypaV3 결과를 확정함.
  */
 async function runMainSelection(options: MainSelectionRun): Promise<HypaV3Result> {
   const summaryTokenMap = await buildSummaryTokenMap(

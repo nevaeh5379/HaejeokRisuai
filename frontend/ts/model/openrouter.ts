@@ -60,13 +60,13 @@ type RawOpenRouterModel = z.infer<typeof rawModelSchema>;
  * Converts a raw OpenRouter pricing string or number into a per-1M-token
  * price, mirroring the historical rule: missing/empty/non-numeric values
  * become `undefined`, everything else is scaled by 1,000,000.
- * 원시 OpenRouter 가격 문자열이나 숫자를 100만 토큰당 가격으로 변환합니다
+ * 원시 OpenRouter 가격 문자열이나 숫자를 100만 토큰당 가격으로 변환함
  * (과거 규칙과 동일): 누락/빈/숫자가 아닌 값은 `undefined`가 되고,
- * 나머지는 1,000,000배 환산됩니다.
+ * 나머지는 1,000,000배 환산됨.
  *
- * @param raw - Raw pricing value. 원시 가격 값입니다.
+ * @param raw - Raw pricing value. 원시 가격 값.
  * @returns Scaled per-1M price, or `undefined` when unavailable.
- * 100만 토큰당 변환 가격이며, 사용할 수 없으면 `undefined`입니다.
+ * 100만 토큰당 변환 가격이며, 사용할 수 없으면 `undefined`.
  */
 function toPrice1M(raw: string | number | undefined): PriceEntry {
   const n = Number(raw);
@@ -79,10 +79,10 @@ function toPrice1M(raw: string | number | undefined): PriceEntry {
  * Converts one raw OpenRouter model entry into `OpenRouterModelInfo`,
  * keeping the historical price-weighted display and name formatting.
  * 원시 OpenRouter 모델 항목 하나를 `OpenRouterModelInfo`로 변환하며,
- * 과거의 가격 가중 표시와 이름 형식을 유지합니다.
+ * 과거의 가격 가중 표시와 이름 형식을 유지함.
  *
- * @param model - Raw model entry. 원시 모델 항목입니다.
- * @returns Normalized model info. 정규화된 모델 정보입니다.
+ * @param model - Raw model entry. 원시 모델 항목.
+ * @returns Normalized model info. 정규화된 모델 정보.
  */
 function toOpenRouterModelInfo(model: RawOpenRouterModel): OpenRouterModelInfo {
   const price =

@@ -115,7 +115,7 @@ async function loadActivePreset(storage?: ISqlStorage) {
 
 /**
  * Narrows a field-key list to a non-empty tuple for storage read calls.
- * 저장소 읽기 호출에 사용할 비어 있지 않은 튜플로 필드 키 목록을 좁힙니다.
+ * 저장소 읽기 호출에 사용할 비어 있지 않은 튜플로 필드 키 목록을 좁힘.
  */
 function nonEmptyReadKeys<K>(keys: readonly K[]): [K, ...K[]] {
   const [first, ...rest] = keys;
@@ -128,7 +128,7 @@ const GROUP_READ_KEYS = nonEmptyReadKeys(GROUP_CHAT_KEYS);
 
 /**
  * Builds a domain group room view for callers that do not need hydrated chats.
- * 하이드레이션된 채팅이 필요 없는 호출자를 위해 도메인 그룹 방 뷰를 만듭니다.
+ * 하이드레이션된 채팅이 필요 없는 호출자를 위해 도메인 그룹 방 뷰를 만듦.
  */
 function toGroupRoom(fields: GroupChatFields): groupChat {
   return { ...fields, chats: [], chatFolders: [], chatPage: 0 };
@@ -200,8 +200,8 @@ export interface ReadyChatSession extends IChatSession {
   currentChar: character;
   currentChat: Chat;
   /**
-   * 생성 시점의 author note 스냅샷을 포함한 실행 대상입니다.
    * Execution target carrying the author note snapshot read for this generation.
+   * 생성 시점의 author note 스냅샷을 포함한 실행 대상.
    */
   chatTarget: ChatExecutionTarget;
   promptInfo: MessagePresetInfo;

@@ -183,7 +183,7 @@ async function runSubModelSummary(
 
 /**
  * Summarizes the serialized chat with the configured SupaMemory model.
- * 설정된 SupaMemory 모델로 직렬화된 채팅을 요약합니다.
+ * 설정된 SupaMemory 모델로 직렬화된 채팅을 요약함.
  */
 export async function summary(
   stringlizedChat: string,

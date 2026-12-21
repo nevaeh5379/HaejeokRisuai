@@ -141,7 +141,7 @@ function imageMacroFormats(trimmedName: string): MacroFormatOption[] {
 
 /**
  * Returns audio macro format options for a trimmed asset name.
- * 잘라낸 에셋 이름에 대한 오디오 매크로 형식 옵션을 반환합니다.
+ * 잘라낸 에셋 이름에 대한 오디오 매크로 형식 옵션을 반환함.
  */
 function audioMacroFormats(trimmedName: string): MacroFormatOption[] {
   return [
@@ -170,7 +170,7 @@ function audioMacroFormats(trimmedName: string): MacroFormatOption[] {
 
 /**
  * Returns video macro format options for a trimmed asset name.
- * 잘라낸 에셋 이름에 대한 비디오 매크로 형식 옵션을 반환합니다.
+ * 잘라낸 에셋 이름에 대한 비디오 매크로 형식 옵션을 반환함.
  */
 function videoMacroFormats(trimmedName: string): MacroFormatOption[] {
   return [
@@ -194,7 +194,7 @@ function videoMacroFormats(trimmedName: string): MacroFormatOption[] {
 
 /**
  * Returns font macro format options for a trimmed asset name.
- * 잘라낸 에셋 이름에 대한 폰트 매크로 형식 옵션을 반환합니다.
+ * 잘라낸 에셋 이름에 대한 폰트 매크로 형식 옵션을 반환함.
  */
 function fontMacroFormats(trimmedName: string): MacroFormatOption[] {
   return [
@@ -213,7 +213,7 @@ function fontMacroFormats(trimmedName: string): MacroFormatOption[] {
 
 /**
  * Returns raw/path macro format options for a trimmed asset name.
- * 잘라낸 에셋 이름에 대한 원본/경로 매크로 형식 옵션을 반환합니다.
+ * 잘라낸 에셋 이름에 대한 원본/경로 매크로 형식 옵션을 반환함.
  */
 function rawMacroFormats(trimmedName: string): MacroFormatOption[] {
   return [
@@ -232,7 +232,7 @@ function rawMacroFormats(trimmedName: string): MacroFormatOption[] {
 
 /**
  * Returns multiple macro format options for a given asset.
- * 주어진 에셋에 대한 여러 매크로 형식 옵션을 반환합니다.
+ * 주어진 에셋에 대한 여러 매크로 형식 옵션을 반환함.
  */
 export function getAvailableMacroFormats(
   extension: string,

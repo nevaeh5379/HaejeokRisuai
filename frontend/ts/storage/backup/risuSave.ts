@@ -37,15 +37,15 @@ const magicRisuSaveHeader = new Uint8Array(RISU_SAVE_BLOCK_HEADER_BYTES);
 /**
  * Root-level JSON value already produced by `JSON.parse`. Nested containers
  * stay opaque so large backup payloads are never recursively walked or cloned.
- * 이미 `JSON.parse`로 생성된 루트 수준 JSON 값입니다. 중첩 컨테이너는
+ * 이미 `JSON.parse`로 생성된 루트 수준 JSON 값. 중첩 컨테이너는
  * 불투명하게 유지하여 대형 백업 페이로드를 재귀적으로 순회하거나 복제하지
- * 않습니다.
+ * 않음.
  */
 export type DecodedRisuSaveValue = null | boolean | number | string | object;
 
 /**
  * Decoded RisuSave root object whose nested values remain opaque.
- * 중첩 값이 불투명하게 유지되는 디코딩된 RisuSave 루트 객체입니다.
+ * 중첩 값이 불투명하게 유지되는 디코딩된 RisuSave 루트 객체.
  */
 export type DecodedRisuSaveDatabase = {
   [key: string]: DecodedRisuSaveValue | undefined;
@@ -53,7 +53,7 @@ export type DecodedRisuSaveDatabase = {
 
 /**
  * Narrows a runtime value to a root JSON value without walking containers.
- * 컨테이너를 순회하지 않고 런타임 값을 루트 JSON 값으로 좁힙니다.
+ * 컨테이너를 순회하지 않고 런타임 값을 루트 JSON 값으로 좁힘.
  */
 function toDecodedRisuSaveValue(value: unknown): DecodedRisuSaveValue {
   if (
@@ -86,7 +86,7 @@ const rootComponentSchema = z.looseObject({
 
 /**
  * Builds a buffer with a fixed magic header prepended.
- * 고정 매직 헤더를 앞에 붙인 버퍼를 만듭니다.
+ * 고정 매직 헤더를 앞에 붙인 버퍼를 만듦.
  */
 function prependHeader(payload: Uint8Array, header: Uint8Array): Uint8Array {
   const result = new Uint8Array(payload.length + header.length);
@@ -97,7 +97,7 @@ function prependHeader(payload: Uint8Array, header: Uint8Array): Uint8Array {
 
 /**
  * Asynchronously compresses bytes with fflate.
- * fflate로 바이트를 비동기 압축합니다.
+ * fflate로 바이트를 비동기 압축함.
  */
 function compressAsync(payload: Uint8Array): Promise<Uint8Array> {
   return new Promise<Uint8Array>((resolve, reject) => {
@@ -208,7 +208,7 @@ const SIMPLE_BLOCK_FIELDS = new Map<number, string>([
 
 /**
  * Reads one framed RisuSave block at the given byte offset.
- * 지정한 바이트 오프셋에서 프레임으로 감싼 RisuSave 블록 하나를 읽습니다.
+ * 지정한 바이트 오프셋에서 프레임으로 감싼 RisuSave 블록 하나를 읽음.
  */
 function readSaveBlock(
   data: Uint8Array,
@@ -243,7 +243,7 @@ function readSaveBlock(
 
 /**
  * Scans all local blocks from a RisuSave byte stream.
- * RisuSave 바이트 스트림에서 모든 로컬 블록을 스캔합니다.
+ * RisuSave 바이트 스트림에서 모든 로컬 블록을 스캔함.
  */
 function scanSaveBlocks(data: Uint8Array): SaveBlock[] {
   const blocks: SaveBlock[] = [];
@@ -259,7 +259,7 @@ function scanSaveBlocks(data: Uint8Array): SaveBlock[] {
 
 /**
  * Decodes block content into text, optionally decompressing gzip bytes.
- * 블록 내용을 텍스트로 디코딩하며 필요하면 gzip 바이트를 압축 해제합니다.
+ * 블록 내용을 텍스트로 디코딩하며 필요하면 gzip 바이트를 압축 해제함.
  */
 async function decodeBlockContent(
   block: SaveBlock,
@@ -287,7 +287,7 @@ async function decodeBlockContent(
 
 /**
  * Parses one JSON block payload without recursively re-validating the tree.
- * 트리를 재귀적으로 다시 검증하지 않고 JSON 블록 페이로드 하나를 파싱합니다.
+ * 트리를 재귀적으로 다시 검증하지 않고 JSON 블록 페이로드 하나를 파싱함.
  */
 function parseBlockJson(content: string): DecodedRisuSaveValue {
   const parsed: unknown = JSON.parse(content);
@@ -296,7 +296,7 @@ function parseBlockJson(content: string): DecodedRisuSaveValue {
 
 /**
  * Narrows a decoded value to a shallow plain object copy.
- * 디코딩된 값을 얕은 일반 객체 사본으로 좁힙니다.
+ * 디코딩된 값을 얕은 일반 객체 사본으로 좁힘.
  */
 function asJsonObjectValue(
   value: DecodedRisuSaveValue | undefined,
@@ -318,7 +318,7 @@ function asJsonObjectValue(
 
 /**
  * Narrows a decoded value to a plain object or throws.
- * 디코딩된 값을 일반 객체로 좁히거나 예외를 던집니다.
+ * 디코딩된 값을 일반 객체로 좁히거나 예외를 던짐.
  */
 function requireJsonObject(value: DecodedRisuSaveValue): DecodedRisuSaveDatabase {
   const result = asJsonObjectValue(value);
@@ -328,7 +328,7 @@ function requireJsonObject(value: DecodedRisuSaveValue): DecodedRisuSaveDatabase
 
 /**
  * Parses a cached directory block entry from localForage.
- * localForage에서 캐시된 디렉터리 블록 항목을 파싱합니다.
+ * localForage에서 캐시된 디렉터리 블록 항목을 파싱함.
  */
 function parseDirectoryEntry(
   value: unknown,
@@ -342,7 +342,7 @@ function parseDirectoryEntry(
 
 /**
  * Creates a deferred block that loads a directory entry from localForage.
- * localForage에서 디렉터리 항목을 불러오는 지연 블록을 만듭니다.
+ * localForage에서 디렉터리 항목을 불러오는 지연 블록을 만듦.
  */
 function createDirectoryBlock(state: DecodeState, dirKey: string): SaveBlock {
   return {
@@ -365,7 +365,7 @@ function createDirectoryBlock(state: DecodeState, dirKey: string): SaveBlock {
 
 /**
  * Loads remote block bytes from Tauri storage or localForage.
- * Tauri 저장소 또는 localForage에서 원격 블록 바이트를 불러옵니다.
+ * Tauri 저장소 또는 localForage에서 원격 블록 바이트를 불러옴.
  */
 async function loadRemoteBlockData(
   fileName: string,
@@ -386,7 +386,7 @@ async function loadRemoteBlockData(
 
 /**
  * Creates a deferred block for a remote RisuSave reference.
- * 원격 RisuSave 참조를 위한 지연 블록을 만듭니다.
+ * 원격 RisuSave 참조를 위한 지연 블록을 만듦.
  */
 function createRemoteBlock(parsed: DecodedRisuSaveValue): SaveBlock {
   const info = remoteBlockSchema.safeParse(parsed);
@@ -413,7 +413,7 @@ function createRemoteBlock(parsed: DecodedRisuSaveValue): SaveBlock {
 
 /**
  * Appends deferred directory blocks from a root directory value.
- * 루트 디렉터리 값에서 지연 디렉터리 블록을 추가합니다.
+ * 루트 디렉터리 값에서 지연 디렉터리 블록을 추가함.
  */
 function appendDirectoryBlocks(
   state: DecodeState,
@@ -430,7 +430,7 @@ function appendDirectoryBlocks(
 
 /**
  * Applies a decoded root block, including deferred directory entries.
- * 지연 디렉터리 항목을 포함해 디코딩된 루트 블록을 적용합니다.
+ * 지연 디렉터리 항목을 포함해 디코딩된 루트 블록을 적용함.
  */
 function applyRootBlock(
   state: DecodeState,
@@ -449,7 +449,7 @@ function applyRootBlock(
 
 /**
  * Appends a decoded character block to the database character list.
- * 디코딩된 캐릭터 블록을 데이터베이스 캐릭터 목록에 추가합니다.
+ * 디코딩된 캐릭터 블록을 데이터베이스 캐릭터 목록에 추가함.
  */
 function appendCharacterBlock(
   state: DecodeState,
@@ -468,7 +468,7 @@ function appendCharacterBlock(
 
 /**
  * Applies a decoded key-value block under the upstream save KV object.
- * 디코딩된 키-값 블록을 업스트림 저장 KV 객체 아래에 적용합니다.
+ * 디코딩된 키-값 블록을 업스트림 저장 KV 객체 아래에 적용함.
  */
 function applyKvBlock(
   state: DecodeState,
@@ -486,7 +486,7 @@ function applyKvBlock(
 
 /**
  * Applies a decoded root-component block to the database.
- * 디코딩된 루트 컴포넌트 블록을 데이터베이스에 적용합니다.
+ * 디코딩된 루트 컴포넌트 블록을 데이터베이스에 적용함.
  */
 function applyRootComponentBlock(
   state: DecodeState,
@@ -503,7 +503,7 @@ function applyRootComponentBlock(
 
 /**
  * Dispatches one decoded block to the matching database mutation.
- * 디코딩된 블록 하나를 해당 데이터베이스 변경 작업으로 분배합니다.
+ * 디코딩된 블록 하나를 해당 데이터베이스 변경 작업으로 분배함.
  */
 function applyDecodedBlock(
   state: DecodeState,
@@ -545,7 +545,7 @@ function applyDecodedBlock(
 
 /**
  * Finalizes the decoded database and restores the default preset fallback.
- * 디코딩된 데이터베이스를 마무리하고 기본 프리셋 대체 값을 복원합니다.
+ * 디코딩된 데이터베이스를 마무리하고 기본 프리셋 대체 값을 복원함.
  */
 function finalizeDecodedDatabase(
   database: DecodedRisuSaveDatabase,
@@ -561,7 +561,7 @@ function finalizeDecodedDatabase(
 export class RisuSaveDecoder {
   /**
    * Processes one block, loading and decoding its payload before dispatch.
-   * 페이로드를 불러오고 디코딩한 뒤 블록 하나를 처리하고 분배합니다.
+   * 페이로드를 불러오고 디코딩한 뒤 블록 하나를 처리하고 분배함.
    */
   private async processBlock(
     state: DecodeState,
@@ -613,7 +613,7 @@ export class RisuSaveDecoder {
 
 /**
  * Decodes data according to its RisuSave header format.
- * RisuSave 헤더 형식에 따라 데이터를 디코딩합니다.
+ * RisuSave 헤더 형식에 따라 데이터를 디코딩함.
  */
 async function decodeByHeader(data: Uint8Array): Promise<unknown> {
   switch (checkHeader(data)) {

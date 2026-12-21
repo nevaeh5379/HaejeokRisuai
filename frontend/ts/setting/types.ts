@@ -8,9 +8,9 @@
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 
-/** Snapshot of root settings used by the settings renderer. 설정 렌더러가 사용하는 루트 설정 스냅샷입니다. */
+/** Snapshot of root settings used by the settings renderer. 설정 렌더러가 사용하는 루트 설정 스냅샷. */
 export type SettingsState = SettingFields;
-/** Snapshot of active preset fields used by the settings renderer. 설정 렌더러가 사용하는 활성 프리셋 필드 스냅샷입니다. */
+/** Snapshot of active preset fields used by the settings renderer. 설정 렌더러가 사용하는 활성 프리셋 필드 스냅샷. */
 export type PresetState = PresetFields;
 
 export type SettingKey = keyof SettingsState;
@@ -192,7 +192,7 @@ export interface SettingItem {
   /**
    * Optional setter function for the setting's value.
    * Values flow through the data-driven UI untyped; consumers narrow at runtime.
-   * 값은 데이터 기반 UI를 통해 타입 없이 흐르며, 소비 측에서 런타임에 좁힙니다.
+   * 값은 데이터 기반 UI를 통해 타입 없이 흐르며, 소비 측에서 런타임에 좁힘.
    */
   setValue?: (ctx: SettingContext, val: unknown) => void;
 

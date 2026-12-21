@@ -48,10 +48,10 @@ const NAMED_COLORS: Record<string, string> = {
 
 /**
  * Parses a `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa` hex color string.
- * `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa` 16진수 색상 문자열을 파싱합니다.
+ * `#rgb`/`#rgba`/`#rrggbb`/`#rrggbbaa` 16진수 색상 문자열을 파싱함.
  *
- * @param str - Lowercased trimmed color string. 소문자화된 정리된 색상 문자열입니다.
- * @returns Parsed RGBA or `null` when not a supported hex format. 지원하는 16진수 형식이 아니면 `null`입니다.
+ * @param str - Lowercased trimmed color string. 소문자화된 정리된 색상 문자열.
+ * @returns Parsed RGBA or `null` when not a supported hex format. 지원하는 16진수 형식이 아니면 `null`.
  */
 function parseHexColor(str: string): RGBA | null {
   if (!str.startsWith("#")) return null;
@@ -77,10 +77,10 @@ function parseHexColor(str: string): RGBA | null {
 
 /**
  * Parses an `rgb()`/`rgba()` functional color string.
- * `rgb()`/`rgba()` 함수형 색상 문자열을 파싱합니다.
+ * `rgb()`/`rgba()` 함수형 색상 문자열을 파싱함.
  *
- * @param str - Lowercased trimmed color string. 소문자화된 정리된 색상 문자열입니다.
- * @returns Parsed RGBA or `null` when not rgb-like. rgb 형태가 아니면 `null`입니다.
+ * @param str - Lowercased trimmed color string. 소문자화된 정리된 색상 문자열.
+ * @returns Parsed RGBA or `null` when not rgb-like. rgb 형태가 아니면 `null`.
  */
 function parseRgbColorString(str: string): RGBA | null {
   const rgbMatch = str.match(
@@ -100,10 +100,10 @@ function parseRgbColorString(str: string): RGBA | null {
 
 /**
  * Parses an `hsl()`/`hsla()` functional color string.
- * `hsl()`/`hsla()` 함수형 색상 문자열을 파싱합니다.
+ * `hsl()`/`hsla()` 함수형 색상 문자열을 파싱함.
  *
- * @param str - Lowercased trimmed color string. 소문자화된 정리된 색상 문자열입니다.
- * @returns Parsed RGBA or `null` when not hsl-like. hsl 형태가 아니면 `null`입니다.
+ * @param str - Lowercased trimmed color string. 소문자화된 정리된 색상 문자열.
+ * @returns Parsed RGBA or `null` when not hsl-like. hsl 형태가 아니면 `null`.
  */
 function parseHslColorString(str: string): RGBA | null {
   const hslMatch = str.match(
@@ -291,9 +291,9 @@ export type ColorRole = "bg" | "fg" | "border";
 
 /**
  * Adapts neutral/accent text color toward the light theme (OKLCH engine).
- * 중립/강조 텍스트 색상을 라이트 테마 방향으로 변환합니다(OKLCH 엔진).
+ * 중립/강조 텍스트 색상을 라이트 테마 방향으로 변환함(OKLCH 엔진).
  *
- * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상입니다.
+ * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상.
  */
 function adaptOklchTextToLight(oklch: OKLCH): void {
   // Intelligent text adaptation:
@@ -313,10 +313,10 @@ function adaptOklchTextToLight(oklch: OKLCH): void {
 
 /**
  * Adapts an OKLCH color toward the light theme for one color role.
- * 한 색상 역할에 대해 OKLCH 색상을 라이트 테마 방향으로 변환합니다.
+ * 한 색상 역할에 대해 OKLCH 색상을 라이트 테마 방향으로 변환함.
  *
- * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상입니다.
- * @param role - Color role of the element. 요소의 색상 역할입니다.
+ * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상.
+ * @param role - Color role of the element. 요소의 색상 역할.
  */
 function adaptOklchToLight(oklch: OKLCH, role: ColorRole): void {
   if (role === "bg") {
@@ -336,10 +336,10 @@ function adaptOklchToLight(oklch: OKLCH, role: ColorRole): void {
 
 /**
  * Adapts an OKLCH color toward the dark theme for one color role.
- * 한 색상 역할에 대해 OKLCH 색상을 다크 테마 방향으로 변환합니다.
+ * 한 색상 역할에 대해 OKLCH 색상을 다크 테마 방향으로 변환함.
  *
- * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상입니다.
- * @param role - Color role of the element. 요소의 색상 역할입니다.
+ * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상.
+ * @param role - Color role of the element. 요소의 색상 역할.
  */
 function adaptOklchToDark(oklch: OKLCH, role: ColorRole): void {
   if (role === "bg") {
@@ -370,9 +370,9 @@ export function adaptColorOklch(
 
 /**
  * Adapts neutral/accent text color toward the light theme (Colord engine).
- * 중립/강조 텍스트 색상을 라이트 테마 방향으로 변환합니다(Colord 엔진).
+ * 중립/강조 텍스트 색상을 라이트 테마 방향으로 변환함(Colord 엔진).
  *
- * @param hsl - HSL color to mutate. 변환할 HSL 색상입니다.
+ * @param hsl - HSL color to mutate. 변환할 HSL 색상.
  */
 function adaptHslColordTextToLight(hsl: HSL): void {
   const isColored = hsl.s > 0.15;
@@ -388,10 +388,10 @@ function adaptHslColordTextToLight(hsl: HSL): void {
 
 /**
  * Adapts an HSL color toward the light theme for one color role.
- * 한 색상 역할에 대해 HSL 색상을 라이트 테마 방향으로 변환합니다.
+ * 한 색상 역할에 대해 HSL 색상을 라이트 테마 방향으로 변환함.
  *
- * @param hsl - HSL color to mutate. 변환할 HSL 색상입니다.
- * @param role - Color role of the element. 요소의 색상 역할입니다.
+ * @param hsl - HSL color to mutate. 변환할 HSL 색상.
+ * @param role - Color role of the element. 요소의 색상 역할.
  */
 function adaptHslColordToLight(hsl: HSL, role: ColorRole): void {
   if (role === "bg") {
@@ -411,10 +411,10 @@ function adaptHslColordToLight(hsl: HSL, role: ColorRole): void {
 
 /**
  * Adapts an HSL color toward the dark theme for one color role.
- * 한 색상 역할에 대해 HSL 색상을 다크 테마 방향으로 변환합니다.
+ * 한 색상 역할에 대해 HSL 색상을 다크 테마 방향으로 변환함.
  *
- * @param hsl - HSL color to mutate. 변환할 HSL 색상입니다.
- * @param role - Color role of the element. 요소의 색상 역할입니다.
+ * @param hsl - HSL color to mutate. 변환할 HSL 색상.
+ * @param role - Color role of the element. 요소의 색상 역할.
  */
 function adaptHslColordToDark(hsl: HSL, role: ColorRole): void {
   if (role === "bg") {
@@ -442,9 +442,9 @@ export function adaptColorColord(
 
 /**
  * Adapts neutral/accent text color toward the light theme (Leonardo engine).
- * 중립/강조 텍스트 색상을 라이트 테마 방향으로 변환합니다(Leonardo 엔진).
+ * 중립/강조 텍스트 색상을 라이트 테마 방향으로 변환함(Leonardo 엔진).
  *
- * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상입니다.
+ * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상.
  */
 function adaptOklchLeonardoTextToLight(oklch: OKLCH): void {
   const isColored = oklch.c > 0.035;
@@ -460,10 +460,10 @@ function adaptOklchLeonardoTextToLight(oklch: OKLCH): void {
 
 /**
  * Adapts an OKLCH color toward the light theme (Leonardo algorithm).
- * 한 색상 역할에 대해 OKLCH 색상을 라이트 테마 방향으로 변환합니다(Leonardo 알고리즘).
+ * 한 색상 역할에 대해 OKLCH 색상을 라이트 테마 방향으로 변환함(Leonardo 알고리즘).
  *
- * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상입니다.
- * @param role - Color role of the element. 요소의 색상 역할입니다.
+ * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상.
+ * @param role - Color role of the element. 요소의 색상 역할.
  */
 function adaptOklchLeonardoToLight(oklch: OKLCH, role: ColorRole): void {
   if (role === "bg") {
@@ -483,10 +483,10 @@ function adaptOklchLeonardoToLight(oklch: OKLCH, role: ColorRole): void {
 
 /**
  * Adapts an OKLCH color toward the dark theme (Leonardo algorithm).
- * 한 색상 역할에 대해 OKLCH 색상을 다크 테마 방향으로 변환합니다(Leonardo 알고리즘).
+ * 한 색상 역할에 대해 OKLCH 색상을 다크 테마 방향으로 변환함(Leonardo 알고리즘).
  *
- * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상입니다.
- * @param role - Color role of the element. 요소의 색상 역할입니다.
+ * @param oklch - OKLCH color to mutate. 변환할 OKLCH 색상.
+ * @param role - Color role of the element. 요소의 색상 역할.
  */
 function adaptOklchLeonardoToDark(oklch: OKLCH, role: ColorRole): void {
   if (role === "bg") {
@@ -514,9 +514,9 @@ export function adaptColorLeonardo(
 
 /**
  * Adapts neutral/accent text color toward the light theme (DarkReader engine).
- * 중립/강조 텍스트 색상을 라이트 테마 방향으로 변환합니다(DarkReader 엔진).
+ * 중립/강조 텍스트 색상을 라이트 테마 방향으로 변환함(DarkReader 엔진).
  *
- * @param hsl - HSL color to mutate. 변환할 HSL 색상입니다.
+ * @param hsl - HSL color to mutate. 변환할 HSL 색상.
  */
 function adaptHslDarkReaderTextToLight(hsl: HSL): void {
   const isColored = hsl.s > 0.15;
@@ -529,10 +529,10 @@ function adaptHslDarkReaderTextToLight(hsl: HSL): void {
 
 /**
  * Adapts an HSL color toward the light theme (DarkReader algorithm).
- * 한 색상 역할에 대해 HSL 색상을 라이트 테마 방향으로 변환합니다(DarkReader 알고리즘).
+ * 한 색상 역할에 대해 HSL 색상을 라이트 테마 방향으로 변환함(DarkReader 알고리즘).
  *
- * @param hsl - HSL color to mutate. 변환할 HSL 색상입니다.
- * @param role - Color role of the element. 요소의 색상 역할입니다.
+ * @param hsl - HSL color to mutate. 변환할 HSL 색상.
+ * @param role - Color role of the element. 요소의 색상 역할.
  */
 function adaptHslDarkReaderToLight(hsl: HSL, role: ColorRole): void {
   if (role === "bg") {
@@ -549,10 +549,10 @@ function adaptHslDarkReaderToLight(hsl: HSL, role: ColorRole): void {
 
 /**
  * Adapts an HSL color toward the dark theme (DarkReader algorithm).
- * 한 색상 역할에 대해 HSL 색상을 다크 테마 방향으로 변환합니다(DarkReader 알고리즘).
+ * 한 색상 역할에 대해 HSL 색상을 다크 테마 방향으로 변환함(DarkReader 알고리즘).
  *
- * @param hsl - HSL color to mutate. 변환할 HSL 색상입니다.
- * @param role - Color role of the element. 요소의 색상 역할입니다.
+ * @param hsl - HSL color to mutate. 변환할 HSL 색상.
+ * @param role - Color role of the element. 요소의 색상 역할.
  */
 function adaptHslDarkReaderToDark(hsl: HSL, role: ColorRole): void {
   if (role === "bg") {
@@ -690,10 +690,10 @@ const STYLE_BORDER_PROPS = new Set([
 
 /**
  * Resolves the color role used to adapt an inline style property.
- * 인라인 스타일 속성을 변환할 때 사용하는 색상 역할을 해결합니다.
+ * 인라인 스타일 속성을 변환할 때 사용하는 색상 역할을 해결함.
  *
- * @param prop - Lowercased CSS property name. 소문자화된 CSS 속성 이름입니다.
- * @returns Color role, or `null` when the property has no colors. 색상 역할을 가지지 않으면 `null`입니다.
+ * @param prop - Lowercased CSS property name. 소문자화된 CSS 속성 이름.
+ * @returns Color role, or `null` when the property has no colors. 색상 역할을 가지지 않으면 `null`.
  */
 function resolveStyleRole(prop: string): ColorRole | null {
   if (STYLE_BG_PROPS.has(prop)) return "bg";

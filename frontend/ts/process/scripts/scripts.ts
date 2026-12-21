@@ -97,7 +97,7 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
  * Preloaded SQL context shared across repeated `processScript` / `processScriptFull`
  * calls within a single prompt build or streaming turn to avoid redundant RPC round-trips.
  * 단일 프롬프트 생성이나 스트리밍 턴 안에서 반복되는 `processScript` / `processScriptFull`
- * 호출 간에 공유하여 중복 RPC 왕복을 막는 사전 로드 SQL 컨텍스트입니다.
+ * 호출 간에 공유하여 중복 RPC 왕복을 막는 사전 로드 SQL 컨텍스트.
  */
 export interface ScriptExecutionContext {
   authorNoteContent?: string;
@@ -165,11 +165,11 @@ function resolveModuleRoomForScripts(
  * Loads script execution dependencies once so loops (e.g. history formatting or
  * streaming display ticks) can reuse them without repeating SQL queries.
  * 루프(히스토리 포맷팅, 스트리밍 표시 틱 등)에서 SQL 조회를 반복하지 않도록
- * 스크립트 실행 의존성을 한 번만 로드합니다.
+ * 스크립트 실행 의존성을 한 번만 로드함.
  *
- * @param char - Active character, group, or simple character target. 활성 캐릭터, 그룹 또는 단순 캐릭터 대상입니다.
- * @param chatTarget - Optional chat execution target. 선택적 채팅 실행 대상입니다.
- * @returns Reusable script execution context. 재사용 가능한 스크립트 실행 컨텍스트입니다.
+ * @param char - Active character, group, or simple character target. 활성 캐릭터, 그룹 또는 단순 캐릭터 대상.
+ * @param chatTarget - Optional chat execution target. 선택적 채팅 실행 대상.
+ * @returns Reusable script execution context. 재사용 가능한 스크립트 실행 컨텍스트.
  */
 export async function prepareScriptExecutionContext(
   char: CharacterFields | character | groupChat | simpleCharacterArgument,

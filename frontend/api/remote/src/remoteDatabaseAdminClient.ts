@@ -87,7 +87,7 @@ interface TableDataQueryOptions {
 /**
  * Builds the query parameters for a table-data rows request.
  *
- * (KO) 테이블 데이터 행 요청의 쿼리 매개변수를 구성합니다.
+ * 테이블 데이터 행 요청의 쿼리 매개변수를 구성함.
  */
 function buildTableDataParams(options: TableDataQueryOptions): URLSearchParams {
   const params = new URLSearchParams({

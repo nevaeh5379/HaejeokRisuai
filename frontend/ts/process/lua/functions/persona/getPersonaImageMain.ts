@@ -12,16 +12,16 @@ const logger = getLogger(["haejeok", "lua", "persona"]);
  * (`{{inlayed::id}}`), or an empty string when the persona icon is missing,
  * cannot be read, or the inlay creation fails.
  *
- * `getPersonaImageMain` 스크립팅 API 정의입니다.
+ * `getPersonaImageMain` 스크립팅 API 정의.
  * 페르소나의 메인 이미지를 인레이 참조(`{{inlayed::id}}`) 형태로 반환하며,
  * 페르소나 아이콘이 없거나 이미지를 읽을 수 없거나 인레이 생성에 실패한 경우
- * 빈 문자열을 반환합니다.
+ * 빈 문자열을 반환함.
  */
 export const getPersonaImageMainApi: ScriptingApiDefinition = {
   name: "getPersonaImageMain",
   /**
    * Creates the `getPersonaImageMain` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `getPersonaImageMain` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `getPersonaImageMain` 핸들러를 생성함.
    */
   create: (ctx) => {
     return async (id: string) => {

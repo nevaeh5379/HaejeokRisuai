@@ -294,8 +294,8 @@ export const sqlConfiguredStore = writable<boolean | null>(null);
 /**
  * Synchronizes the `supaMemory` flag for the character at the given index,
  * enabling it when the active hypaV3 preset requests an always-on toggle.
- * 주어진 인덱스의 캐릭터에 대해 `supaMemory` 플래그를 동기화하며, 활성
- * hypaV3 프리셋이 항상 켜지도록 요구하면 이를 활성화합니다.
+ * 주어진 인덱스의 캐릭터에 대해 `supaMemory` 플래그를 동기화하고, 활성
+ * hypaV3 프리셋이 항상 켜지도록 요구하면 이를 활성화함.
  */
 async function syncSupaMemoryForCharacter(index: number): Promise<void> {
   try {

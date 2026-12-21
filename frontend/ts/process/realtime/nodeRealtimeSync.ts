@@ -87,9 +87,9 @@ const EXCLUDED_SETTINGS_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
  *
  * Only queries `sql.chat.list` for characters that actually have open tabs in
  * `chatTabsStore`, instead of enumerating every character in the database.
- * 원격에서 삭제된 캐릭터·채팅을 가리키는 열린 채팅 탭만 정리합니다. 전체
+ * 원격에서 삭제된 캐릭터·채팅을 가리키는 열린 채팅 탭만 정리함. 전체
  * 캐릭터를 순회하는 대신 `chatTabsStore`에 실제로 열려 있는 탭의 캐릭터만
- * 조회합니다.
+ * 조회함.
  */
 async function pruneInvalidChatTabs(): Promise<void> {
   const openTabs = chatTabsStore.tabs;
@@ -197,10 +197,10 @@ type ChangeAnalysis = {
 
 /**
  * Extracts normalized identifiers and domain flags from a database change.
- * 데이터베이스 변경에서 정규화된 식별자와 도메인 플래그를 추출합니다.
+ * 데이터베이스 변경에서 정규화된 식별자와 도메인 플래그를 추출함.
  *
- * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트입니다.
- * @returns Analyzed change fields. 분석된 변경 필드입니다.
+ * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트.
+ * @returns Analyzed change fields. 분석된 변경 필드.
  */
 function analyzeDatabaseChange(change: DatabaseChangeEvent): ChangeAnalysis {
   const characterIds = uniqueStrings(change.characterIds ?? []);
@@ -239,11 +239,11 @@ function analyzeDatabaseChange(change: DatabaseChangeEvent): ChangeAnalysis {
 
 /**
  * Determines whether a root-only database change requires a full resync.
- * 루트 전용 데이터베이스 변경에 전체 재동기화가 필요한지 판단합니다.
+ * 루트 전용 데이터베이스 변경에 전체 재동기화가 필요한지 판단함.
  *
- * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트입니다.
- * @param analysis - Analyzed change fields. 분석된 변경 필드입니다.
- * @returns True when a full resync is required. 전체 재동기화가 필요하면 true입니다.
+ * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트.
+ * @param analysis - Analyzed change fields. 분석된 변경 필드.
+ * @returns True when a full resync is required. 전체 재동기화가 필요하면 true.
  */
 function needsFullResync(
   change: DatabaseChangeEvent,
@@ -260,10 +260,10 @@ function needsFullResync(
 
 /**
  * Emits setting and plugin-storage invalidation notifications.
- * 설정 및 플러그인 저장소 무효화 알림을 발생시킵니다.
+ * 설정 및 플러그인 저장소 무효화 알림을 발생시킴.
  *
- * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트입니다.
- * @param analysis - Analyzed change fields. 분석된 변경 필드입니다.
+ * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트.
+ * @param analysis - Analyzed change fields. 분석된 변경 필드.
  */
 function notifySettingsAndStorage(
   change: DatabaseChangeEvent,
@@ -283,9 +283,9 @@ function notifySettingsAndStorage(
 
 /**
  * Refreshes persona, module, and preset domains sequentially.
- * 페르소나, 모듈, 프리셋 도메인을 순차적으로 새로고침합니다.
+ * 페르소나, 모듈, 프리셋 도메인을 순차적으로 새로고침함.
  *
- * @param analysis - Analyzed change fields. 분석된 변경 필드입니다.
+ * @param analysis - Analyzed change fields. 분석된 변경 필드.
  */
 async function refreshDomains(analysis: ChangeAnalysis): Promise<void> {
   // Domain refreshes stay sequential so large persona/module/preset documents
@@ -303,10 +303,10 @@ async function refreshDomains(analysis: ChangeAnalysis): Promise<void> {
 
 /**
  * Reloads plugins when a plugin-related change arrives.
- * 플러그인 관련 변경이 도착하면 플러그인을 다시 불러옵니다.
+ * 플러그인 관련 변경이 도착하면 플러그인을 다시 불러옴.
  *
- * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트입니다.
- * @param analysis - Analyzed change fields. 분석된 변경 필드입니다.
+ * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트.
+ * @param analysis - Analyzed change fields. 분석된 변경 필드.
  */
 async function refreshPlugins(
   change: DatabaseChangeEvent,
@@ -326,10 +326,10 @@ async function refreshPlugins(
 
 /**
  * Refreshes character summaries when the character index changed.
- * 캐릭터 인덱스가 변경되면 캐릭터 요약을 새로고침합니다.
+ * 캐릭터 인덱스가 변경되면 캐릭터 요약을 새로고침함.
  *
- * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트입니다.
- * @param analysis - Analyzed change fields. 분석된 변경 필드입니다.
+ * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트.
+ * @param analysis - Analyzed change fields. 분석된 변경 필드.
  */
 async function refreshCharacters(
   change: DatabaseChangeEvent,
@@ -347,9 +347,9 @@ async function refreshCharacters(
 
 /**
  * Refreshes chat views for affected chats that are not generating locally.
- * 로컬에서 생성 중이 아닌 영향을 받은 채팅 뷰를 새로고침합니다.
+ * 로컬에서 생성 중이 아닌 영향을 받은 채팅 뷰를 새로고침함.
  *
- * @param analysis - Analyzed change fields. 분석된 변경 필드입니다.
+ * @param analysis - Analyzed change fields. 분석된 변경 필드.
  */
 async function refreshChats(analysis: ChangeAnalysis): Promise<void> {
   const refreshableChatIds = analysis.chatIds.filter(
@@ -385,11 +385,11 @@ async function applyDatabaseChange(
 
 /**
  * Alerts the user when their own remote job finishes while the page is hidden.
- * 페이지가 숨겨진 동안 자신의 원격 작업이 완료되면 사용자에게 알립니다.
+ * 페이지가 숨겨진 동안 자신의 원격 작업이 완료되면 사용자에게 알림.
  *
- * @param event - Realtime model job event. 실시간 모델 작업 이벤트입니다.
- * @param job - Job summary from the event. 이벤트의 작업 요약입니다.
- * @param chatId - Target chat identifier. 대상 채팅 식별자입니다.
+ * @param event - Realtime model job event. 실시간 모델 작업 이벤트.
+ * @param job - Job summary from the event. 이벤트의 작업 요약.
+ * @param chatId - Target chat identifier. 대상 채팅 식별자.
  */
 function notifyOwnModelJobTerminal(
   event: RealtimeModelJobEvent,
@@ -497,10 +497,10 @@ type JsonParseResult =
 
 /**
  * Parses raw SSE data text into an unknown JSON value.
- * 원본 SSE 데이터 텍스트를 unknown JSON 값으로 해석합니다.
+ * 원본 SSE 데이터 텍스트를 unknown JSON 값으로 해석함.
  *
- * @param rawData - Raw JSON text. 원본 JSON 텍스트입니다.
- * @returns Parse result with success flag. 성공 플래그가 포함된 파싱 결과입니다.
+ * @param rawData - Raw JSON text. 원본 JSON 텍스트.
+ * @returns Parse result with success flag. 성공 플래그가 포함된 파싱 결과.
  */
 function parseRawJson(rawData: string): JsonParseResult {
   try {
@@ -513,7 +513,7 @@ function parseRawJson(rawData: string): JsonParseResult {
 
 /**
  * Enqueues a full resync request for a malformed database delta.
- * 잘못된 데이터베이스 델타에 대해 전체 재동기화 요청을 큐에 넣습니다.
+ * 잘못된 데이터베이스 델타에 대해 전체 재동기화 요청을 큐에 넣음.
  */
 function enqueueInvalidDatabaseChange(): void {
   databaseChangeQueue?.enqueue({
@@ -525,9 +525,9 @@ function enqueueInvalidDatabaseChange(): void {
 
 /**
  * Handles a validated database-change event.
- * 검증된 database-change 이벤트를 처리합니다.
+ * 검증된 database-change 이벤트를 처리함.
  *
- * @param change - Validated database change payload. 검증된 데이터베이스 변경 페이로드입니다.
+ * @param change - Validated database change payload. 검증된 데이터베이스 변경 페이로드.
  */
 function handleDatabaseChangeEvent(change: DatabaseChangeEvent): void {
   if (change.sourceClientId === getNodeClientSessionId()) return;
@@ -536,9 +536,9 @@ function handleDatabaseChangeEvent(change: DatabaseChangeEvent): void {
 
 /**
  * Handles an illustration progress event by lazily refreshing the illustration.
- * 삽화 진행 이벤트를 처리하여 삽화를 지연 새로고침합니다.
+ * 삽화 진행 이벤트를 처리하여 삽화를 지연 새로고침함.
  *
- * @param data - Validated illustration progress payload. 검증된 삽화 진행 페이로드입니다.
+ * @param data - Validated illustration progress payload. 검증된 삽화 진행 페이로드.
  */
 function handleIllustrationProgress(
   data: RealtimeEventMap["illustration-progress"],
@@ -553,10 +553,10 @@ function handleIllustrationProgress(
 
 /**
  * Handles a generation-state event using the current setting.
- * 현재 설정을 사용하여 generation-state 이벤트를 처리합니다.
+ * 현재 설정을 사용하여 generation-state 이벤트를 처리함.
  *
- * @param storage - SQL storage for reading settings. 설정을 읽을 SQL 저장소입니다.
- * @param data - Validated generation state payload. 검증된 생성 상태 페이로드입니다.
+ * @param storage - SQL storage for reading settings. 설정을 읽을 SQL 저장소.
+ * @param data - Validated generation state payload. 검증된 생성 상태 페이로드.
  */
 async function handleGenerationStateEvent(
   storage: ISqlStorage,
@@ -569,10 +569,10 @@ async function handleGenerationStateEvent(
 
 /**
  * Handles a ready event by updating connection status and active generations.
- * ready 이벤트를 처리하여 연결 상태와 활성 생성을 갱신합니다.
+ * ready 이벤트를 처리하여 연결 상태와 활성 생성을 갱신함.
  *
- * @param storage - SQL storage for reading settings. 설정을 읽을 SQL 저장소입니다.
- * @param data - Validated ready payload. 검증된 ready 페이로드입니다.
+ * @param storage - SQL storage for reading settings. 설정을 읽을 SQL 저장소.
+ * @param data - Validated ready payload. 검증된 ready 페이로드.
  */
 async function handleReadyEvent(
   storage: ISqlStorage,
@@ -586,9 +586,9 @@ async function handleReadyEvent(
 
 /**
  * Handles a resync-required event by updating the cursor and queueing a resync.
- * resync-required 이벤트를 처리하여 커서를 갱신하고 재동기화를 큐에 넣습니다.
+ * resync-required 이벤트를 처리하여 커서를 갱신하고 재동기화를 큐에 넣음.
  *
- * @param data - Validated resync payload. 검증된 재동기화 페이로드입니다.
+ * @param data - Validated resync payload. 검증된 재동기화 페이로드.
  */
 function handleResyncRequiredEvent(
   data: RealtimeEventMap["resync-required"],
@@ -602,11 +602,11 @@ function handleResyncRequiredEvent(
 
 /**
  * Dispatches a validated realtime event frame to its handler.
- * 검증된 실시간 이벤트 프레임을 해당 핸들러로 전달합니다.
+ * 검증된 실시간 이벤트 프레임을 해당 핸들러로 전달함.
  *
- * @param storage - SQL storage context. SQL 저장소 컨텍스트입니다.
- * @param frame - Validated event frame. 검증된 이벤트 프레임입니다.
- * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부입니다.
+ * @param storage - SQL storage context. SQL 저장소 컨텍스트.
+ * @param frame - Validated event frame. 검증된 이벤트 프레임.
+ * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부.
  */
 async function dispatchParsedFrame(
   storage: ISqlStorage,
@@ -648,14 +648,14 @@ async function dispatchEvent(
   if (!parsed.ok) return;
   // The SSE/WebSocket boundary is untrusted: JSON.parse results are narrowed
   // against the shared event map instead of being cast blindly.
-  // SSE/WebSocket 경계는 신뢰할 수 없으므로, JSON.parse 결과를 무분별하게
-  // 캐스팅하지 않고 공유 이벤트 맵으로 좁힙니다.
+  // SSE/WebSocket 경계는 신뢰할 수 없으므로, JSON.parse 결과를
+  // 공유 이벤트 맵으로 검증해 좁힘.
   const frame = parseRealtimeEvent(eventName, parsed.value);
   if (frame === null) {
     // A malformed database delta has no deletion authority. Request a full
     // refresh instead of silently leaving the local client stale.
     // 잘못된 DB 델타는 삭제 권한이 없으므로, 무시해 로컬 상태를
-    // 낡은 채로 두지 않고 전체 동기화를 요청합니다.
+    // 낡은 채로 두지 않고 전체 동기화를 요청함.
     if (eventName === "database-change") enqueueInvalidDatabaseChange();
     return;
   }
@@ -670,10 +670,10 @@ type SseFrame = {
 
 /**
  * Parses one SSE frame block into its event name, id, and data.
- * SSE 프레임 블록 하나를 이벤트 이름, ID, 데이터로 해석합니다.
+ * SSE 프레임 블록 하나를 이벤트 이름, ID, 데이터로 해석함.
  *
- * @param frameText - Raw SSE frame text. 원본 SSE 프레임 텍스트입니다.
- * @returns Parsed SSE frame fields. 해석된 SSE 프레임 필드입니다.
+ * @param frameText - Raw SSE frame text. 원본 SSE 프레임 텍스트.
+ * @returns Parsed SSE frame fields. 해석된 SSE 프레임 필드.
  */
 function parseSseFrame(frameText: string): SseFrame {
   let eventName = "message";
@@ -698,12 +698,12 @@ function parseSseFrame(frameText: string): SseFrame {
 
 /**
  * Dispatches one parsed SSE frame and returns its replay cursor update.
- * 해석된 SSE 프레임 하나를 전달하고 재생 커서 갱신 값을 반환합니다.
+ * 해석된 SSE 프레임 하나를 전달하고 재생 커서 갱신 값을 반환함.
  *
- * @param storage - SQL storage context. SQL 저장소 컨텍스트입니다.
- * @param frame - Parsed SSE frame. 해석된 SSE 프레임입니다.
- * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부입니다.
- * @returns Event id to store, or null when unchanged. 저장할 이벤트 ID 또는 변경 없으면 null입니다.
+ * @param storage - SQL storage context. SQL 저장소 컨텍스트.
+ * @param frame - Parsed SSE frame. 해석된 SSE 프레임.
+ * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부.
+ * @returns Event id to store, or null when unchanged. 저장할 이벤트 ID, 변경 없으면 null.
  */
 async function processSseFrame(
   storage: ISqlStorage,
@@ -763,12 +763,12 @@ function scheduleReconnect(
 
 /**
  * Connects the realtime event stream over the native WebSocket transport.
- * 네이티브 WebSocket 전송을 통해 실시간 이벤트 스트림에 연결합니다.
+ * 네이티브 WebSocket 전송을 통해 실시간 이벤트 스트림에 연결함.
  *
- * @param storage - SQL storage context. SQL 저장소 컨텍스트입니다.
- * @param apiClient - Node API client. 노드 API 클라이언트입니다.
- * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부입니다.
- * @param signal - Abort signal for the connection. 연결용 중단 신호입니다.
+ * @param storage - SQL storage context. SQL 저장소 컨텍스트.
+ * @param apiClient - Node API client. 노드 API 클라이언트.
+ * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부.
+ * @param signal - Abort signal for the connection. 연결용 중단 신호.
  */
 async function connectViaWebSocket(
   storage: ISqlStorage,
@@ -798,12 +798,12 @@ async function connectViaWebSocket(
 
 /**
  * Connects the realtime event stream over the SSE fetch transport.
- * SSE fetch 전송을 통해 실시간 이벤트 스트림에 연결합니다.
+ * SSE fetch 전송을 통해 실시간 이벤트 스트림에 연결함.
  *
- * @param storage - SQL storage context. SQL 저장소 컨텍스트입니다.
- * @param apiClient - Node API client. 노드 API 클라이언트입니다.
- * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부입니다.
- * @param signal - Abort signal for the connection. 연결용 중단 신호입니다.
+ * @param storage - SQL storage context. SQL 저장소 컨텍스트.
+ * @param apiClient - Node API client. 노드 API 클라이언트.
+ * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부.
+ * @param signal - Abort signal for the connection. 연결용 중단 신호.
  */
 async function connectViaSse(
   storage: ISqlStorage,

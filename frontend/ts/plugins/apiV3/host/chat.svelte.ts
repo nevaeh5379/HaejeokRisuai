@@ -29,10 +29,10 @@ type ParseRisuChatOptions = {
 
 /**
  * Converts a non-empty readonly key list into a non-empty tuple.
- * 비어 있지 않은 읽기 전용 키 목록을 비어 있지 않은 튜플로 변환합니다.
+ * 비어 있지 않은 읽기 전용 키 목록을 비어 있지 않은 튜플로 변환함.
  *
- * @param keys - Key list to convert. 변환할 키 목록입니다.
- * @returns Non-empty tuple of the same keys. 동일한 키들의 비어 있지 않은 튜플입니다.
+ * @param keys - Key list to convert. 변환할 키 목록.
+ * @returns Non-empty tuple of the same keys. 동일한 키들의 비어 있지 않은 튜플.
  */
 function toNonEmptyKeyTuple<K extends string>(
   first: K,
@@ -48,9 +48,9 @@ const CHARACTER_READ_KEYS = toNonEmptyKeyTuple(
 
 /**
  * Resolves the active character and chat for a parse request.
- * 파싱 요청에 사용할 활성 캐릭터와 채팅을 확인합니다.
+ * 파싱 요청에 사용할 활성 캐릭터와 채팅을 확인함.
  *
- * @returns Active character and chat IDs. 활성 캐릭터와 채팅 ID입니다.
+ * @returns Active character and chat IDs. 활성 캐릭터와 채팅 ID.
  */
 function resolveParseTarget(): { chaId: string; chatId: string } {
   const chaId = activeSelection.chaId;
@@ -62,11 +62,11 @@ function resolveParseTarget(): { chaId: string; chatId: string } {
 
 /**
  * Validates a requested message index against the loaded messages.
- * 로드된 메시지에 대해 요청된 메시지 인덱스를 검증합니다.
+ * 로드된 메시지에 대해 요청된 메시지 인덱스를 검증함.
  *
- * @param options - Parse options. 파싱 옵션입니다.
- * @param messageCount - Number of loaded messages. 로드된 메시지 수입니다.
- * @returns Validated message index. 검증된 메시지 인덱스입니다.
+ * @param options - Parse options. 파싱 옵션.
+ * @param messageCount - Number of loaded messages. 로드된 메시지 수.
+ * @returns Validated message index. 검증된 메시지 인덱스.
  */
 function resolveMessageIndex(
   options: ParseRisuChatOptions | undefined,
@@ -81,10 +81,10 @@ function resolveMessageIndex(
 
 /**
  * Builds CBS conditions from parse options.
- * 파싱 옵션으로부터 CBS 조건을 만듭니다.
+ * 파싱 옵션으로부터 CBS 조건을 만듦.
  *
- * @param options - Parse options. 파싱 옵션입니다.
- * @returns Merged CBS conditions. 병합된 CBS 조건입니다.
+ * @param options - Parse options. 파싱 옵션.
+ * @returns Merged CBS conditions. 병합된 CBS 조건.
  */
 function buildCbsConditions(
   options: ParseRisuChatOptions | undefined,
@@ -100,11 +100,11 @@ function buildCbsConditions(
  * Resolves the AI model of the active preset, falling back to the first
  * stored preset when no preset is active.
  * 활성 프리셋의 AI 모델을 확인하고, 활성 프리셋이 없을 경우 저장된 첫 번째
- * 프리셋으로 대체합니다.
+ * 프리셋으로 대체함.
  *
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
  * @returns Active AI model identifier, or an empty string. 활성 AI 모델
- * 식별자이거나, 없으면 빈 문자열입니다.
+ * 식별자이거나, 없으면 빈 문자열.
  */
 async function resolveActiveAiModel(sql: ISqlStorage): Promise<string> {
   const activePreset = await sql.preset.active.get();
@@ -118,11 +118,11 @@ async function resolveActiveAiModel(sql: ISqlStorage): Promise<string> {
 
 /**
  * Appends a user message to a chat at the next message position.
- * 채팅의 다음 메시지 위치에 사용자 메시지를 추가합니다.
+ * 채팅의 다음 메시지 위치에 사용자 메시지를 추가함.
  *
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @param chatId - Target chat ID. 대상 채팅 ID입니다.
- * @param message - Message text to append. 추가할 메시지 텍스트입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @param chatId - Target chat ID. 대상 채팅 ID.
+ * @param message - Message text to append. 추가할 메시지 텍스트.
  */
 async function appendUserMessage(
   sql: ISqlStorage,

@@ -66,16 +66,16 @@ export const storageVersion = $state<Record<StorageDomain, number>>({
 /**
  * Reactive per-key revision counters for root settings. Read a property inside
  * a Svelte effect or derived to re-run only when that setting key changes.
- * 루트 설정의 키별 반응형 버전 카운터입니다. Svelte effect나 derived 안에서
- * 프로퍼티를 읽으면 해당 설정 키가 변경될 때만 다시 실행됩니다.
+ * 루트 설정의 키별 반응형 버전 카운터. Svelte effect나 derived 안에서
+ * 프로퍼티를 읽으면 해당 설정 키가 변경될 때만 다시 실행됨.
  */
 export const settingKeyVersions = $state<Record<string, number>>({});
 
 /**
  * Reactive revision counter bumped when every root setting is invalidated,
  * such as after a full storage replace.
- * 전체 루트 설정이 무효화될 때 증가하는 반응형 버전 카운터입니다.
- * 저장소 전체 교체 같은 경우에 사용합니다.
+ * 전체 루트 설정이 무효화될 때 증가하는 반응형 버전 카운터.
+ * 저장소 전체 교체 같은 경우에 사용함.
  */
 export const settingResetVersion = $state({ value: 0 });
 
@@ -86,9 +86,9 @@ export const settingResetVersion = $state({ value: 0 });
  *
  * 지정한 루트 설정 키들의 반응형 버전 카운터를 읽어, 해당 키 중 하나(또는 전체
  * 설정)가 변경될 때만 감싸고 있는 Svelte `$effect`나 `$derived`가 다시 실행되게
- * 합니다. 첫 번째 `await` 이전에 동기적으로 호출해야 합니다.
+ * 함. 첫 번째 `await` 이전에 동기적으로 호출해야 함.
  *
- * @param keys - Root setting keys to track. 추적할 루트 설정 키 목록입니다.
+ * @param keys - Root setting keys to track. 추적할 루트 설정 키 목록.
  */
 export function trackSettingKeys(keys: readonly string[]): void {
   void settingResetVersion.value;
@@ -109,11 +109,11 @@ const pendingBatchedSettingKeys = new SvelteSet<string>();
 /**
  * Subscribes a callback to be invoked whenever a specific storage domain
  * changes in SQL storage.
- * 특정 SQL 저장소 도메인이 변경될 때 호출될 콜백을 구독합니다.
+ * 특정 SQL 저장소 도메인이 변경될 때 호출될 콜백을 구독함.
  *
- * @param domain - Storage domain to observe. 관찰할 저장소 도메인입니다.
- * @param listener - Callback invoked on mutation or realtime invalidation. 변경 또는 실시간 무효화 시 실행되는 콜백입니다.
- * @returns Unsubscribe function. 구독 해제 함수입니다.
+ * @param domain - Storage domain to observe. 관찰할 저장소 도메인.
+ * @param listener - Callback invoked on mutation or realtime invalidation. 변경 또는 실시간 무효화 시 실행되는 콜백.
+ * @returns Unsubscribe function. 구독 해제 함수.
  */
 export function onStorageChanged(
   domain: StorageDomain,
@@ -179,9 +179,9 @@ async function dispatchSettingKeyAsync(key: string): Promise<void> {
  * Increments reactive counters for specific root setting keys and notifies
  * setting-domain listeners.
  * 특정 루트 설정 키의 반응형 카운터를 증가시키고 setting 도메인 구독자에게
- * 알립니다.
+ * 알림.
  *
- * @param keys - Setting keys whose persisted values changed. 영속 값이 변경된 설정 키 목록입니다.
+ * @param keys - Setting keys whose persisted values changed. 영속 값이 변경된 설정 키 목록.
  */
 export function notifySettingChanged(...keys: string[]): void {
   const unique = [...new SvelteSet(keys)];
@@ -202,12 +202,12 @@ export function notifySettingChanged(...keys: string[]): void {
  * Domain change signals emitted during the batch are coalesced and dispatched
  * once per domain when the outermost batch exits.
  *
- * 재진입 가능한 알림 배치 범위 안에서 비동기 작업을 실행합니다. 배치 도중
+ * 재진입 가능한 알림 배치 범위 안에서 비동기 작업을 실행함. 배치 도중
  * 발생한 도메인 변경 시그널은 하나로 병합되어 최외곽 배치가 종료될 때
- * 도메인당 1회만 발사됩니다.
+ * 도메인당 1회만 발사됨.
  *
- * @param fn - Async operation performing one or more storage writes. 하나 이상의 저장소 쓰기를 수행하는 비동기 작업입니다.
- * @returns Resolved value of `fn`. `fn`의 반환값입니다.
+ * @param fn - Async operation performing one or more storage writes. 하나 이상의 저장소 쓰기를 수행하는 비동기 작업.
+ * @returns Resolved value of `fn`. `fn`의 반환값.
  */
 async function flushBatchedNotifications(): Promise<void> {
   const domains = [...pendingBatchedDomains];
@@ -238,9 +238,9 @@ export async function batchStorageNotifications<T>(
 
 /**
  * Increments the reactive version counter for one or more storage domains.
- * 하나 이상의 저장소 도메인에 대한 반응형 버전 카운터를 증가시키고 구독자에게 알립니다.
+ * 하나 이상의 저장소 도메인에 대한 반응형 버전 카운터를 증가시키고 구독자에게 알림.
  *
- * @param domains - Domains whose persisted SQL state has changed. 영속 SQL 상태가 변경된 도메인 목록입니다.
+ * @param domains - Domains whose persisted SQL state has changed. 영속 SQL 상태가 변경된 도메인 목록.
  */
 export function notifyStorageChanged(...domains: StorageDomain[]): void {
   if (batchDepth > 0) {
@@ -260,9 +260,9 @@ export function notifyStorageChanged(...domains: StorageDomain[]): void {
  * low-RAM Android devices during realtime sync).
  *
  * 하나 이상의 저장소 도메인 버전을 증가시키고 등록된 구독자를 순차적으로
- * `await`합니다(실시간 동기화 중 저메모리 Android 기기의 메모리 피크를 억제합니다).
+ * `await`함(실시간 동기화 중 저메모리 Android 기기의 메모리 피크를 억제함).
  *
- * @param domains - Domains whose persisted SQL state has changed. 영속 SQL 상태가 변경된 도메인 목록입니다.
+ * @param domains - Domains whose persisted SQL state has changed. 영속 SQL 상태가 변경된 도메인 목록.
  */
 export async function notifyStorageChangedAsync(
   ...domains: StorageDomain[]

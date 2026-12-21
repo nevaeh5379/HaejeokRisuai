@@ -79,7 +79,7 @@ $effect.root(() => {
 
 /**
  * Resolves the target message id from either a message index or a raw chat id.
- * 메시지 인덱스 또는 원본 채트 id로부터 대상 메시지 id를 해석합니다.
+ * 메시지 인덱스 또는 원본 채트 id로부터 대상 메시지 id를 해석함.
  */
 async function resolveTargetMessageId(
   chatId: string,

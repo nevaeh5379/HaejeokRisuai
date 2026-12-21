@@ -1,7 +1,7 @@
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
-/** Asset types that map directly to a same-named directory. 같은 이름의 디렉터리에 직접 매핑되는 에셋 타입입니다. */
+/** Asset types that map directly to a same-named directory. 같은 이름의 디렉터리에 직접 매핑되는 에셋 타입. */
 const DIRECT_ASSET_TYPES: ReadonlySet<string> = new Set([
   "emotion",
   "background",
@@ -9,7 +9,7 @@ const DIRECT_ASSET_TYPES: ReadonlySet<string> = new Set([
   "icon",
 ]);
 
-/** File extension to content category mapping. 파일 확장자와 콘텐츠 분류 매핑입니다. */
+/** File extension to content category mapping. 파일 확장자와 콘텐츠 분류 매핑. */
 const EXTENSION_CONTENT_TYPES: ReadonlyMap<string, string> = new Map([
   ["png", "image"],
   ["jpg", "image"],

@@ -6,8 +6,8 @@ import { readStreamLines } from "./readStreamLines";
  * Parses one newline-delimited JSON line into a JSON object, returning
  * `null` for blank or invalid lines.
  *
- * (KO) 줄 단위 JSON 한 줄을 JSON 객체로 파싱하며, 빈 줄이거나 유효하지
- * 않은 줄이면 `null`을 반환합니다.
+ * 줄 단위 JSON 한 줄을 JSON 객체로 파싱하며, 빈 줄이거나 유효하지
+ * 않은 줄이면 `null`을 반환함.
  */
 export function parseNdjsonEvent(line: string): JsonObject | null {
   if (!line.trim()) return null;
@@ -23,8 +23,8 @@ export function parseNdjsonEvent(line: string): JsonObject | null {
  * Iterates newline-delimited JSON events from a stream reader, skipping
  * blank and invalid lines. Errors thrown by the handler propagate.
  *
- * (KO) 스트림 리더에서 줄 단위 JSON 이벤트를 반복하며 빈 줄과 유효하지
- * 않은 줄은 건너뜁니다. 핸들러가 던진 에러는 그대로 전파됩니다.
+ * 스트림 리더에서 줄 단위 JSON 이벤트를 반복하며 빈 줄과 유효하지
+ * 않은 줄은 건너뜀. 핸들러가 던진 에러는 그대로 전파함.
  */
 export async function forEachNdjsonEvent(
   reader: ReadableStreamDefaultReader<Uint8Array>,

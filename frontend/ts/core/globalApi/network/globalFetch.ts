@@ -34,8 +34,7 @@ type GlobalFetchRoute = {
 /**
  * Computes whether the plain fetch transport must be forced for the given
  * host and request flags.
- * 주어진 호스트와 요청 플래그에 대해 일반 페치 전송을 강제해야 하는지
- * 계산합니다.
+ * 주어진 호스트와 요청 플래그에 대해 일반 페치 전송을 강제해야 하는지 계산함.
  */
 function computeForcePlainFetch(
   urlHost: string,
@@ -53,8 +52,8 @@ function computeForcePlainFetch(
 /**
  * Resolves the transport routing flags for a global fetch attempt from the
  * URL, host allowlist, and persisted plain-fetch setting.
- * URL, 호스트 허용 목록, 및 저장된 일반 페치 설정으로부터 전역 페치 시도의
- * 전송 라우팅 플래그를 해석합니다.
+ * URL, 호스트 허용 목록, 저장된 일반 페치 설정으로부터 전역 페치 시도의
+ * 전송 라우팅 플래그를 해석함.
  */
 function resolveRoute(
   url: string,
@@ -101,8 +100,8 @@ function getBlockedMessage(url: string, route: GlobalFetchRoute): string | null 
 /**
  * Runs every registered body interceptor, replacing the request body with
  * each truthy interceptor result in registration order.
- * 등록된 모든 바디 인터셉터를 실행하며, 등록 순서대로 각 참인 인터셉터
- * 결과로 요청 바디를 교체합니다.
+ * 등록된 모든 바디 인터셉터를 실행하고, 등록 순서대로 각 참인 인터셉터
+ * 결과로 요청 바디를 교체함.
  */
 async function applyBodyInterceptors(arg: GlobalFetchArgs): Promise<void> {
   const interceptorId = arg.interceptor;
@@ -120,8 +119,8 @@ async function applyBodyInterceptors(arg: GlobalFetchArgs): Promise<void> {
 /**
  * Builds a GlobalFetchResult from a durable model job response, honoring the
  * raw-response flag and falling back to plain text when JSON parsing fails.
- * 원본 응답 플래그를 존중하고 JSON 파싱 실패 시 일반 텍스트로 대체하여
- * 내구성 모델 작업 응답으로부터 GlobalFetchResult를 생성합니다.
+ * 원본 응답 플래그를 존중하고 JSON 파싱 실패 시 일반 텍스트로 대체해
+ * 내구성 모델 작업 응답으로부터 GlobalFetchResult를 생성함.
  */
 async function buildDurableResult(
   response: Response,
@@ -172,8 +171,8 @@ async function buildDurableResult(
 /**
  * Attempts the durable model job transport when eligible, returning null to
  * fall back to the legacy path or a result when the job handled the request.
- * 자격가 있을 때 내구성 모델 작업 전송을 시도하고, 레거시 경로로 대체하려면
- * null을 반환하거나 작업이 요청을 처리한 경우 결과를 반환합니다.
+ * 자격이 있을 때 내구성 모델 작업 전송을 시도하고, 레거시 경로로 대체하려면
+ * null을, 작업이 요청을 처리한 경우 결과를 반환함.
  */
 async function tryDurableModelJob(
   url: string,
@@ -221,7 +220,7 @@ async function tryDurableModelJob(
  * Picks the concrete transport implementation for the resolved route flags
  * and executes the request with it.
  * 해석된 라우팅 플래그에 따라 구체적인 전송 구현을 선택하고 해당 구현으로
- * 요청을 실행합니다.
+ * 요청을 실행함.
  */
 async function runTransport(
   url: string,
@@ -248,10 +247,11 @@ async function runTransport(
 
 /**
  * Performs a global fetch request.
+ * 전역 페치 요청을 수행함.
  *
- * @param {string} url - The URL to fetch.
- * @param {GlobalFetchArgs} [arg={}] - The arguments for the fetch request.
- * @returns {Promise<GlobalFetchResult>} - The result of the fetch request.
+ * @param url - URL to fetch. 요청할 URL.
+ * @param arg - Arguments for the fetch request. 페치 요청 인자.
+ * @returns Result of the fetch request. 페치 요청 결과.
  */
 export async function globalFetch(
   url: string,
@@ -303,8 +303,8 @@ export async function globalFetch(
 /**
  * Stringifies a request body, preserving the undefined result that
  * `JSON.stringify` produces for non-serializable values.
- * 요청 바디를 문자열화하며, 직렬화할 수 없는 값에 대해
- * `JSON.stringify`가 반환하는 undefined 결과를 보존합니다.
+ * 요청 바디를 문자열화하고, 직렬화할 수 없는 값에 대해
+ * `JSON.stringify`가 반환하는 undefined 결과를 보존함.
  */
 function stringifyBody(body: unknown): string | undefined {
   return JSON.stringify(body);
@@ -312,10 +312,11 @@ function stringifyBody(body: unknown): string | undefined {
 
 /**
  * Performs a fetch request using plain fetch.
+ * 일반 fetch를 사용해 요청을 수행함.
  *
- * @param {string} url - The URL to fetch.
- * @param {GlobalFetchArgs} arg - The arguments for the fetch request.
- * @returns {Promise<GlobalFetchResult>} - The result of the fetch request.
+ * @param url - URL to fetch. 요청할 URL.
+ * @param arg - Arguments for the fetch request. 페치 요청 인자.
+ * @returns Result of the fetch request. 페치 요청 결과.
  */
 async function fetchWithPlainFetch(
   url: string,
@@ -363,10 +364,11 @@ async function fetchWithPlainFetch(
 
 /**
  * Performs a fetch request using userscript provided fetch.
+ * 사용자 스크립트 제공 fetch를 사용해 요청을 수행함.
  *
- * @param {string} url - The URL to fetch.
- * @param {GlobalFetchArgs} arg - The arguments for the fetch request.
- * @returns {Promise<GlobalFetchResult>} - The result of the fetch request.
+ * @param url - URL to fetch. 요청할 URL.
+ * @param arg - Arguments for the fetch request. 페치 요청 인자.
+ * @returns Result of the fetch request. 페치 요청 결과.
  */
 async function fetchWithUSFetch(
   url: string,
@@ -401,10 +403,11 @@ async function fetchWithUSFetch(
 
 /**
  * Performs a fetch request using Tauri.
+ * Tauri HTTP 클라이언트를 사용해 요청을 수행함.
  *
- * @param {string} url - The URL to fetch.
- * @param {GlobalFetchArgs} arg - The arguments for the fetch request.
- * @returns {Promise<GlobalFetchResult>} - The result of the fetch request.
+ * @param url - URL to fetch. 요청할 URL.
+ * @param arg - Arguments for the fetch request. 페치 요청 인자.
+ * @returns Result of the fetch request. 페치 요청 결과.
  */
 async function fetchWithTauri(
   url: string,
@@ -439,7 +442,7 @@ async function fetchWithTauri(
 
 /**
  * Builds the `/proxy2` relay headers for a proxied global fetch request.
- * 프록시된 전역 페치 요청을 위한 `/proxy2` 중계 헤더를 생성합니다.
+ * 프록시된 전역 페치 요청을 위한 `/proxy2` 중계 헤더를 생성함.
  */
 function buildProxyHeaders(
   url: string,
@@ -467,7 +470,7 @@ function buildProxyHeaders(
 
 /**
  * Returns the Content-Type for a proxied request based on the body kind.
- * 바디 종류에 따라 프록시 요청의 Content-Type을 반환합니다.
+ * 바디 종류에 따라 프록시 요청의 Content-Type을 반환함.
  */
 function proxyContentType(arg: GlobalFetchArgs): string {
   return arg.body instanceof URLSearchParams
@@ -478,8 +481,8 @@ function proxyContentType(arg: GlobalFetchArgs): string {
 /**
  * Builds the final proxied result from the response text, parsing JSON when
  * possible and explaining likely HTML error pages otherwise.
- * 응답 텍스트로부터 최종 프록시 결과를 생성하며, 가능하면 JSON으로
- * 파싱하고 그렇지 않으면 잘못된 HTML 오류 페이지를 설명합니다.
+ * 응답 텍스트로부터 최종 프록시 결과를 생성하고, 가능하면 JSON으로
+ * 파싱하며 그렇지 않으면 HTML 오류 페이지 안내를 반환함.
  */
 function buildProxyTextResult(
   response: Response,
@@ -520,10 +523,11 @@ function buildProxyTextResult(
 
 /**
  * Performs a fetch request using a proxy.
+ * 프록시를 사용해 요청을 수행함.
  *
- * @param {string} url - The URL to fetch.
- * @param {GlobalFetchArgs} arg - The arguments for the fetch request.
- * @returns {Promise<GlobalFetchResult>} - The result of the fetch request.
+ * @param url - URL to fetch. 요청할 URL.
+ * @param arg - Arguments for the fetch request. 페치 요청 인자.
+ * @returns Result of the fetch request. 페치 요청 결과.
  */
 async function fetchWithProxy(
   url: string,

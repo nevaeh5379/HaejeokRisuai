@@ -6,7 +6,7 @@ import { isRealmCreatorBlocked } from "../../realm/realmBlocking";
 import { hubURL } from "../../realm/hub";
 import type { hubType } from "../../realm/hubCatalog";
 
-/** Zod schema validating a realm info response. Realm 정보 응답을 검증하는 Zod 스키마입니다. */
+/** Zod schema validating a realm info response. Realm 정보 응답을 검증하는 Zod 스키마. */
 const hubInfoSchema = z.object({
   name: z.string(),
   desc: z.string(),

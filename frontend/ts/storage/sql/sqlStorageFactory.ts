@@ -70,8 +70,8 @@ const NESTED_MUTATION_SUBDOMAINS: Partial<
 };
 
 /**
- * Reads a property across the prototype chain without type assertions.
- * 타입 단언 없이 프로토타입 체인을 따라 속성을 읽습니다.
+ * Reads a property across the prototype chain.
+ * 프로토타입 체인을 따라 속성을 읽음.
  */
 function readProxyProperty(target: object, property: PropertyKey): unknown {
   if (typeof property === "string") return objectProperty(target, property);
@@ -90,7 +90,7 @@ function readProxyProperty(target: object, property: PropertyKey): unknown {
 
 /**
  * Invokes a runtime method while tracking save activity.
- * 저장 활동을 추적하면서 런타임 메서드를 호출합니다.
+ * 저장 활동을 추적하면서 런타임 메서드를 호출함.
  */
 async function invokeWrappedMethod(
   fn: unknown,
@@ -112,7 +112,7 @@ async function invokeWrappedMethod(
 
 /**
  * Wraps a nested mutation subdomain in a forwarding proxy.
- * 중첩 변경 하위 도메인을 전달 프록시로 감쌉니다.
+ * 중첩 변경 하위 도메인을 전달 프록시로 감쌈.
  */
 interface NestedDomainWrapInput {
   value: object;
@@ -152,7 +152,7 @@ function wrapNestedDomainObject(input: NestedDomainWrapInput): object {
 
 /**
  * Builds an async wrapper for one mutating domain method.
- * 변경 도메인 메서드 하나에 대한 비동기 래퍼를 만듭니다.
+ * 변경 도메인 메서드 하나에 대한 비동기 래퍼를 만듦.
  */
 function createDomainMutationWrapper(
   fn: unknown,
@@ -283,7 +283,7 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
 
 /**
  * Returns whether the Android E2E remote storage URL is configured.
- * Android E2E 원격 저장소 URL이 설정되어 있는지 반환합니다.
+ * Android E2E 원격 저장소 URL이 설정되어 있는지 반환함.
  */
 function hasAndroidE2ERemoteUrl(): boolean {
   const env: unknown = import.meta.env;
@@ -295,7 +295,7 @@ function hasAndroidE2ERemoteUrl(): boolean {
 
 /**
  * Detects whether the configured storage profile requires the node runtime.
- * 구성된 저장소 프로필이 노드 런타임을 요구하는지 감지합니다.
+ * 구성된 저장소 프로필이 노드 런타임을 요구하는지 감지함.
  */
 function isRemoteStorageProfile(): boolean {
   if (isNodeServer) return true;

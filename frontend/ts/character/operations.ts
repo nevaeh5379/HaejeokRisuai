@@ -42,7 +42,7 @@ type CharacterFormatTarget =
  * in the ordered character list.
  *
  * SQL 저장소에 빈 캐릭터를 직접 생성한 뒤 정렬된 캐릭터 목록에서의
- * 인덱스를 반환합니다.
+ * 인덱스를 반환함.
  */
 export async function createNewCharacter(): Promise<number> {
   const sql = await getSqlStorage();
@@ -124,7 +124,7 @@ export async function changeCharImage(
 
 /**
  * Writes `lastInteraction` for the character at a list index, when present.
- * 목록 인덱스의 캐릭터에 `lastInteraction`을 기록하며, 없으면 아무것도 하지 않습니다.
+ * 목록 인덱스의 캐릭터에 `lastInteraction`을 기록하며, 없으면 무시함.
  */
 async function updateInteractionByIndex(
   index: number,
@@ -144,7 +144,7 @@ async function updateInteractionByIndex(
  * Updates the `lastInteraction` timestamp of a character addressed by list
  * index or by object reference.
  * 목록 인덱스 또는 객체 참조로 지정된 캐릭터의 `lastInteraction` 타임스탬프를
- * 갱신합니다.
+ * 갱신함.
  */
 export async function characterFormatUpdate(
   indexOrCharacter: CharacterFormatTarget,
@@ -165,7 +165,7 @@ export async function characterFormatUpdate(
 
 /**
  * Asks for double confirmation before a normal removal, false when declined.
- * 일반 제거 전 이중 확인을 요청하며, 거부된 경우 false를 반환합니다.
+ * 일반 제거 전 이중 확인을 요청하고 거부되면 false를 반환함.
  */
 async function confirmCharRemoval(name: string): Promise<boolean> {
   const conf = await alertConfirm(m.removeConfirm() + name);
@@ -177,7 +177,7 @@ async function confirmCharRemoval(name: string): Promise<boolean> {
 
 /**
  * Permanently deletes the character at `chaId` together with its chats.
- * 캐릭터의 채팅과 함께 `chaId`의 캐릭터를 영구 삭제합니다.
+ * 캐릭터의 채팅과 함께 `chaId`의 캐릭터를 영구 삭제함.
  */
 async function deleteCharacterPermanently(chaId: string): Promise<void> {
   const sql = await getSqlStorage();

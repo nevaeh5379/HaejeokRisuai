@@ -86,7 +86,7 @@ function buildNodeV3Request(options: {
  * Delegates the HypaV3 run to the Node backend when supported, returning the
  * delegated result or null when the browser must handle it.
  * 지원될 경우 HypaV3 실행을 Node 백엔드에 위임하고, 위임된 결과 또는
- * 브라우저가 처리해야 함을 나타내는 null을 반환합니다.
+ * 브라우저가 처리해야 함을 나타내는 null을 반환함.
  */
 async function tryNodeHypaV3(
   options: HypaV3FlowOptions,
@@ -132,7 +132,7 @@ async function tryNodeHypaV3(
  * Wraps unexpected HypaV3 failures with the flow log prefix, preserving the
  * original error as the cause.
  * 예기치 않은 HypaV3 실패를 흐름 로그 접두어로 감싸고 원래 오류를 원인으로
- * 보존합니다.
+ * 보존함.
  */
 function wrapHypaV3Error(error: unknown): never {
   if (error instanceof Error) {

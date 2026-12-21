@@ -43,9 +43,9 @@ export type LocalBackupSqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 
 /**
  * Reads local backup performance settings directly from SQL storage.
- * SQL 저장소에서 로컬 백업 성능 설정을 직접 읽습니다.
+ * SQL 저장소에서 로컬 백업 성능 설정을 직접 읽음.
  *
- * @returns Normalized local backup performance settings. 정규화된 로컬 백업 성능 설정입니다.
+ * @returns Normalized local backup performance settings. 정규화된 로컬 백업 성능 설정.
  */
 export async function getLocalBackupPerformance(): Promise<LocalBackupPerformanceSettings> {
   const sql = await getSqlStorage();
@@ -81,7 +81,7 @@ const portableBackupDraftSchema = z.record(z.string(), z.json());
 
 /**
  * Bridges a legacy database snapshot into the portable backup draft shape.
- * 레거시 데이터베이스 스냅샷을 이식 가능한 백업 초안 형태로 변환합니다.
+ * 레거시 데이터베이스 스냅샷을 이식 가능한 백업 초안 형태로 변환함.
  */
 function toPortableBackupDraft(db: Database) {
   const parsed = portableBackupDraftSchema.safeParse(db);
@@ -151,7 +151,7 @@ export { LEGACY_DATABASE_ENTRY_NAME } from "@risuai/backup-core/entryPolicy";
 
 /**
  * Reports whether the active storage is the remote Node storage client.
- * 활성 스토리지가 원격 Node 스토리지 클라이언트인지 보고합니다.
+ * 활성 스토리지가 원격 Node 스토리지 클라이언트인지 반환함.
  */
 export function usesRemoteBackupApi(storage: unknown): boolean {
   return storage instanceof NodeStorage;

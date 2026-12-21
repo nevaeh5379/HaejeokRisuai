@@ -8,15 +8,15 @@ const logger = getLogger(["haejeok", "lua", "chat"]);
  * Returns all chat messages as a JSON string, where each entry contains
  * the `role`, `data`, and `time` fields.
  *
- * `getFullChatMain` 스크립팅 API 정의입니다.
+ * `getFullChatMain` 스크립팅 API 정의.
  * 모든 채팅 메시지를 JSON 문자열로 반환하며, 각 항목은
- * `role`, `data`, `time` 필드를 포함합니다.
+ * `role`, `data`, `time` 필드를 포함함.
  */
 export const getFullChatMainApi: ScriptingApiDefinition = {
   name: "getFullChatMain",
   /**
    * Creates the `getFullChatMain` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `getFullChatMain` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `getFullChatMain` 핸들러를 생성함.
    */
   create: (ctx) => {
     return () => {

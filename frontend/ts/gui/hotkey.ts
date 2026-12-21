@@ -30,20 +30,20 @@ import { defaultHotkeys } from "./defaulthotkeys";
 import type { Hotkey } from "@risuai/protocol/domain/hotkeys.ts";
 import { RISU_SIDEBAR_DRAG_TYPE } from "./dragTypes";
 
-/** SQL storage API surface used by hotkey actions. 핫키 액션이 사용하는 SQL 저장소 API 표면입니다. */
+/** SQL storage API surface used by hotkey actions. 핫키 액션이 사용하는 SQL 저장소 API 표면. */
 type SqlStorageApi = Awaited<ReturnType<typeof getSqlStorage>>;
 
-/** Outcome of dispatching a single hotkey action.핫키 액션 하나의 실행 결과입니다. */
+/** Outcome of dispatching a single hotkey action.핫키 액션 하나의 실행 결과. */
 type HotkeyActionOutcome = "handled" | "unhandled" | "abort";
 
-/** Shared inputs for hotkey action handlers. 핫키 액션 핸들러들의 공유 입력값입니다. */
+/** Shared inputs for hotkey action handlers. 핫키 액션 핸들러들의 공유 입력값. */
 interface HotkeyContext {
   sql: SqlStorageApi;
   ev: KeyboardEvent;
   enableScrollToActiveChar: boolean | undefined;
 }
 
-/** Hotkey actions that simply click a DOM element. 단순히 DOM 요소를 클릭하는 핫키 액션들입니다. */
+/** Hotkey actions that simply click a DOM element. 단순히 DOM 요소를 클릭하는 핫키 액션들. */
 const HOTKEY_CLICK_SELECTORS = new Map<string, string>([
   ["reroll", ".button-icon-reroll"],
   ["unreroll", ".button-icon-unreroll"],
@@ -53,7 +53,7 @@ const HOTKEY_CLICK_SELECTORS = new Map<string, string>([
   ["send", ".button-icon-send"],
 ]);
 
-/** Ctrl+number shortcuts switching to a preset slot. 프리셋 슬롯으로 전환하는 Ctrl+숫자 단축키입니다. */
+/** Ctrl+number shortcuts switching to a preset slot. 프리셋 슬롯으로 전환하는 Ctrl+숫자 단축키. */
 const CTRL_NUMBER_PRESETS = new Map<string, number>([
   ["1", 0],
   ["2", 1],
@@ -66,7 +66,7 @@ const CTRL_NUMBER_PRESETS = new Map<string, number>([
   ["9", 8],
 ]);
 
-/** Simple state-toggle hotkey actions, all reporting "handled". 모두 "handled"를 보고하는 단순 상태 토글 핫키 액션들입니다. */
+/** Simple state-toggle hotkey actions, all reporting "handled". 모두 "handled"를 보고하는 단순 상태 토글 핫키 액션들. */
 const HOTKEY_TOGGLE_HANDLERS = new Map<string, () => void>([
   ["settings", () => { settingsOpen.set(!get(settingsOpen)); }],
   ["home", () => { selectedCharID.set(-1); }],
@@ -91,7 +91,7 @@ const HOTKEY_TOGGLE_HANDLERS = new Map<string, () => void>([
   ["quickMenu", () => { void quickMenu(); }],
 ]);
 
-/** Hotkey actions with bespoke DOM side effects. 고유한 DOM 부수 효과가 있는 핫키 액션들입니다. */
+/** Hotkey actions with bespoke DOM side effects. 고유한 DOM 부수 효과가 있는 핫키 액션들. */
 const HOTKEY_EXTRA_HANDLERS = new Map<string, () => void>([
   [
     "edit",
@@ -122,11 +122,11 @@ async function quickMenu() {
 
 /**
  * Moves the selected character index by one step in alphabetical order.
- * 알파벳 순서로 선택된 캐릭터 인덱스를 한 단계 이동합니다.
+ * 알파벳 순서로 선택된 캐릭터 인덱스를 한 단계 이동함.
  *
- * @param ctx - Shared hotkey context. 공유 핫키 컨텍스트입니다.
- * @param direction - `-1` for previous, `+1` for next. 이전이면 `-1`, 다음이면 `+1`입니다.
- * @returns Dispatch outcome for the outer handler. 외부 핸들러를 위한 실행 결과입니다.
+ * @param ctx - Shared hotkey context. 공유 핫키 컨텍스트.
+ * @param direction - `-1` for previous, `+1` for next. 이전이면 `-1`, 다음이면 `+1`.
+ * @returns Dispatch outcome for the outer handler. 외부 핸들러를 위한 실행 결과.
  */
 async function moveCharacterSelection(
   ctx: HotkeyContext,
@@ -155,10 +155,10 @@ async function moveCharacterSelection(
 
 /**
  * Runs the preview-request hotkey: sends a dummy chat and shows its prompt.
- * 미리보기 요청 핫키를 실행: 더미 채팅을 보내고 그 프롬프트를 표시합니다.
+ * 미리보기 요청 핫키를 실행: 더미 채팅을 보내고 그 프롬프트를 표시함.
  *
- * @param ctx - Shared hotkey context. 공유 핫키 컨텍스트입니다.
- * @returns Always `"abort"` so the outer handler stops processing. 외부 핸들러 처리를 멈추기 위해 항상 `"abort"`입니다.
+ * @param ctx - Shared hotkey context. 공유 핫키 컨텍스트.
+ * @returns Always `"abort"` so the outer handler stops processing. 외부 핸들러 처리를 멈추기 위해 항상 `"abort"`.
  */
 async function handlePreviewRequest(
   ctx: HotkeyContext,
@@ -190,11 +190,11 @@ async function handlePreviewRequest(
 
 /**
  * Handles one non-click hotkey action and reports its outcome.
- * 하나의 클릭 이외 핫키 액션을 처리하고 그 결과를 보고합니다.
+ * 하나의 클릭 이외 핫키 액션을 처리하고 그 결과를 보고함.
  *
- * @param hotkey - Matched hotkey definition. 일치한 핫키 정의입니다.
- * @param ctx - Shared hotkey context. 공유 핫키 컨텍스트입니다.
- * @returns Dispatch outcome. 실행 결과입니다.
+ * @param hotkey - Matched hotkey definition. 일치한 핫키 정의.
+ * @param ctx - Shared hotkey context. 공유 핫키 컨텍스트.
+ * @returns Dispatch outcome. 실행 결과.
  */
 function dispatchHotkeyAction(
   hotkey: Hotkey,
@@ -235,9 +235,9 @@ function dispatchHotkeyAction(
 
 /**
  * Handles the Escape/Enter keys while an alert or settings panel is open.
- * 알림 또는 설정 패널이 열려 있는 동안 Escape/Enter 키를 처리합니다.
+ * 알림 또는 설정 패널이 열려 있는 동안 Escape/Enter 키를 처리함.
  *
- * @param ev - Keydown event. keydown 이벤트입니다.
+ * @param ev - Keydown event. keydown 이벤트.
  */
 function handleEscapeAndEnter(ev: KeyboardEvent): void {
   if (ev.key === "Escape") {
@@ -264,9 +264,9 @@ function handleEscapeAndEnter(ev: KeyboardEvent): void {
 
 /**
  * Handles Ctrl+number shortcuts that switch to a preset slot.
- * 프리셋 슬롯으로 전환하는 Ctrl+숫자 단축키를 처리합니다.
+ * 프리셋 슬롯으로 전환하는 Ctrl+숫자 단축키를 처리함.
  *
- * @param ev - Keydown event. keydown 이벤트입니다.
+ * @param ev - Keydown event. keydown 이벤트.
  */
 function handleCtrlNumberShortcut(ev: KeyboardEvent): void {
   if (!ev.ctrlKey) return;
@@ -279,9 +279,9 @@ function handleCtrlNumberShortcut(ev: KeyboardEvent): void {
 
 /**
  * Processes a keydown event against the persisted hotkey list.
- * 저장된 핫키 목록에 대해 keydown 이벤트를 처리합니다.
+ * 저장된 핫키 목록에 대해 keydown 이벤트를 처리함.
  *
- * @param ev - Keydown event. keydown 이벤트입니다.
+ * @param ev - Keydown event. keydown 이벤트.
  */
 async function handleKeyDown(ev: KeyboardEvent): Promise<void> {
   if (
@@ -373,11 +373,11 @@ export function initHotkey() {
 
 /**
  * Checks whether the modifier keys of the hotkey match the event.
- * 핫키의 수식 키들이 이벤트와 일치하는지 확인합니다.
+ * 핫키의 수식 키들이 이벤트와 일치하는지 확인함.
  *
- * @param hotkey - Hotkey definition. 핫키 정의입니다.
- * @param ev - Keyboard event. 키보드 이벤트입니다.
- * @returns Whether all modifiers match. 모든 수식 키가 일치하면 `true`입니다.
+ * @param hotkey - Hotkey definition. 핫키 정의.
+ * @param ev - Keyboard event. 키보드 이벤트.
+ * @returns Whether all modifiers match. 모든 수식 키가 일치하면 `true`.
  */
 function hotkeyModifiersMatch(hotkey: Hotkey, ev: KeyboardEvent): boolean {
   return (
@@ -403,7 +403,7 @@ export function hotkeyMatches(hotkey: Hotkey, ev: KeyboardEvent): boolean {
 
 /**
  * Whether `el` accepts text input.
- * `el`이 텍스트 입력을 받는지 여부입니다.
+ * `el`이 텍스트 입력을 받는지 여부.
  */
 function isTypingTarget(el: Element | null): boolean {
   if (!el) return false;
@@ -428,11 +428,11 @@ function focusQuery(query: string) {
 
 let mobileGestureInitialized = false;
 
-/** Elements where swipe gestures must not start. 스와이프 제스처를 시작하면 안 되는 요소들입니다. */
+/** Elements where swipe gestures must not start. 스와이프 제스처를 시작하면 안 되는 요소들. */
 const GESTURE_BLOCK_SELECTOR =
   "button, input, select, textarea, [role='slider'], [role='tab'], .no-gesture, pre, code, [data-no-swipe]";
 
-/** Tracked pointer press used for swipe detection. 스와이프 감지에 사용되는 추적 포인터 누름입니다. */
+/** Tracked pointer press used for swipe detection. 스와이프 감지에 사용되는 추적 포인터 누름. */
 interface PressedPointer {
   x: number;
   y: number;
@@ -441,10 +441,10 @@ interface PressedPointer {
 
 /**
  * Checks whether a touch target sits inside a gesture-blocked element.
- * 터치 대상이 제스처 차단 요소 내부에 있는지 확인합니다.
+ * 터치 대상이 제스처 차단 요소 내부에 있는지 확인함.
  *
- * @param target - Raw touch target. 원본 터치 대상입니다.
- * @returns Whether the gesture should be ignored. 제스처를 무시해야 하면 `true`입니다.
+ * @param target - Raw touch target. 원본 터치 대상.
+ * @returns Whether the gesture should be ignored. 제스처를 무시해야 하면 `true`.
  */
 function isGestureBlockedTarget(target: EventTarget | null): boolean {
   return (
@@ -454,9 +454,9 @@ function isGestureBlockedTarget(target: EventTarget | null): boolean {
 
 /**
  * Navigates between home tabs (Realm, Characters, Settings).
- * 홈 탭(Realm, Characters, Settings) 간에 이동합니다.
+ * 홈 탭(Realm, Characters, Settings) 간에 이동함.
  *
- * @param moveX - Horizontal movement delta. 수평 이동 delta입니다.
+ * @param moveX - Horizontal movement delta. 수평 이동 delta.
  */
 function navigateHomeTabs(moveX: number): void {
   // Home tabs navigation (0: Realm, 1: Characters, 2: Settings)
@@ -466,9 +466,9 @@ function navigateHomeTabs(moveX: number): void {
 
 /**
  * Navigates between sidebar sub-panels.
- * 사이드바 하위 패널 간에 이동합니다.
+ * 사이드바 하위 패널 간에 이동함.
  *
- * @param moveX - Horizontal movement delta. 수평 이동 delta입니다.
+ * @param moveX - Horizontal movement delta. 수평 이동 delta.
  */
 function navigateSidebar(moveX: number): void {
   // Inside sidebar sub-panels navigation
@@ -478,10 +478,10 @@ function navigateSidebar(moveX: number): void {
 
 /**
  * Navigates chat-screen edge swipes (back / open sidebar).
- * 채팅 화면 가장자리 스와이프(뒤로 / 사이드바 열기)를 내비게이션합니다.
+ * 채팅 화면 가장자리 스와이프(뒤로 / 사이드바 열기)를 내비게이션함.
  *
- * @param moveX - Horizontal movement delta. 수평 이동 delta입니다.
- * @param startX - Pointer start x coordinate. 포인터 시작 x 좌표입니다.
+ * @param moveX - Horizontal movement delta. 수평 이동 delta.
+ * @param startX - Pointer start x coordinate. 포인터 시작 x 좌표.
  */
 function navigateChatEdge(moveX: number, startX: number): void {
   // Inside chat screen: edge swipe gestures
@@ -497,10 +497,10 @@ function navigateChatEdge(moveX: number, startX: number): void {
 
 /**
  * Applies home-tab, sidebar, or edge-swipe navigation for a swipe.
- * 스와이프에 대한 홈 탭, 사이드바, 또는 가장자리 스와이프 내비게이션을 적용합니다.
+ * 스와이프에 대한 홈 탭, 사이드바, 또는 가장자리 스와이프 내비게이션을 적용함.
  *
- * @param moveX - Horizontal movement delta. 수평 이동 delta입니다.
- * @param startX - Pointer start x coordinate. 포인터 시작 x 좌표입니다.
+ * @param moveX - Horizontal movement delta. 수평 이동 delta.
+ * @param startX - Pointer start x coordinate. 포인터 시작 x 좌표.
  */
 function applySwipeNavigation(moveX: number, startX: number): void {
   const currentCharId = get(selectedCharID);
@@ -513,10 +513,10 @@ function applySwipeNavigation(moveX: number, startX: number): void {
 
 /**
  * Validates a pointer swipe and applies navigation when it qualifies.
- * 포인터 스와이프를 검증하고 조건을 만족하면 내비게이션을 적용합니다.
+ * 포인터 스와이프를 검증하고 조건을 만족하면 내비게이션을 적용함.
  *
- * @param press - Tracked pointer press. 추적된 포인터 누름입니다.
- * @param touch - Touch that ended the gesture. 제스처를 끝낸 터치입니다.
+ * @param press - Tracked pointer press. 추적된 포인터 누름.
+ * @param touch - Touch that ended the gesture. 제스처를 끝낸 터치.
  */
 function handleSwipeGesture(press: PressedPointer, touch: Touch): void {
   const moveX = touch.clientX - press.x;
@@ -586,11 +586,11 @@ export function initMobileGesture() {
 
 /**
  * Reads the preset summary at an index, tolerating out-of-range indices.
- * 범위를 벗어난 인덱스도 허용하여 지정 인덱스의 프리셋 요약을 읽습니다.
+ * 범위를 벗어난 인덱스도 허용하여 지정 인덱스의 프리셋 요약을 읽음.
  *
- * @param summaries - Preset summaries list. 프리셋 요약 목록입니다.
- * @param num - Requested index. 요청된 인덱스입니다.
- * @returns Summary at the index, or `undefined` when out of range. 인덱스의 요약이며 범위 밖이면 `undefined`입니다.
+ * @param summaries - Preset summaries list. 프리셋 요약 목록.
+ * @param num - Requested index. 요청된 인덱스.
+ * @returns Summary at the index, or `undefined` when out of range. 인덱스의 요약이며 범위 밖이면 `undefined`.
  */
 function presetSummaryAt(
   summaries: { name: string }[],

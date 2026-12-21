@@ -9,9 +9,9 @@ import type {
  * that module does not export a runtime list, so the values are repeated
  * here for schema validation.
  *
- * (KO) `shared/chat/providerRouting.ts`의 `ProviderRoute` 유니언을 미러합니다.
+ * `shared/chat/providerRouting.ts`의 `ProviderRoute` 유니언을 미러링함.
  * 해당 모듈은 런타임 목록을 내보내지 않으므로 스키마 검증을 위해 값을
- * 여기에 반복 정의합니다.
+ * 여기에 반복 정의함.
  */
 const providerRoutes = [
   "openai",

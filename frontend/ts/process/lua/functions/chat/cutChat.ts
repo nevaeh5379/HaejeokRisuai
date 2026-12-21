@@ -9,15 +9,15 @@ const logger = getLogger(["haejeok", "lua", "chat"]);
  * range when the id is a safe id and a chat exists, marking the messages as
  * mutated.
  *
- * `cutChat` 스크립팅 API 정의입니다.
+ * `cutChat` 스크립팅 API 정의.
  * id가 안전한 id이고 채팅이 존재하는 경우 현재 채팅 메시지 목록을
- * 주어진 `[start, end)` 슬라이스 범위로 자르며, 메시지가 변경되었음을 표시합니다.
+ * 주어진 `[start, end)` 슬라이스 범위로 자르며, 메시지가 변경되었음을 표시함.
  */
 export const cutChatApi: ScriptingApiDefinition = {
   name: "cutChat",
   /**
    * Creates the `cutChat` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `cutChat` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `cutChat` 핸들러를 생성함.
    */
   create: (ctx) => {
     return (id: string, start: number, end: number) => {

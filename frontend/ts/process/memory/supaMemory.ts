@@ -171,7 +171,7 @@ function findNewChatIndex(chats: OpenAIChat[]): number {
 /**
  * Discards the leading `count` chats, subtracting their token costs from the
  * running budget.
- * 앞쪽 `count`개의 채팅을 버리고 진행 중인 토큰 예산에서 해당 토큰을 뺍니다.
+ * 앞쪽 `count`개의 채팅을 버리고 진행 중인 토큰 예산에서 해당 토큰을 뺌.
  */
 function discardSupaPrefix(state: SupaState, count: number): void {
   if (count <= 0) return;
@@ -191,7 +191,7 @@ function stripPunctuation(value: string): string {
 
 /**
  * Validates stored hypa memory data at the system boundary.
- * 시스템 경계에서 저장된 hypa 메모리 데이터를 검증합니다.
+ * 시스템 경계에서 저장된 hypa 메모리 데이터를 검증함.
  */
 function parseHypaData(data: string): HypaData[] | null {
   const parsed = z.array(hypaEntrySchema).safeParse(JSON.parse(data.trim()));
@@ -262,7 +262,7 @@ function loadHypaMemoryData(
 
 /**
  * Loads the persisted supa memory payload into the run state.
- * 저장된 supa 메모리 페이로드를 실행 상태에 로드합니다.
+ * 저장된 supa 메모리 페이로드를 실행 상태에 로드함.
  */
 async function loadSupaMemoryData(
   state: SupaState,
@@ -305,7 +305,7 @@ function buildHypaRetrievalTexts(state: SupaState): string[] {
 
 /**
  * Runs the hypa similarity search for asHyper runs and records the result.
- * asHyper 실행에 대한 hypa 유사도 검색을 실행하고 결과를 기록합니다.
+ * asHyper 실행에 대한 hypa 유사도 검색을 실행하고 결과를 기록함.
  */
 async function runHypaSimilarity(
   state: SupaState,
@@ -442,7 +442,7 @@ async function runSupaSubModelSummary(
  * Summarizes the given text with the configured SupaMemory model, returning
  * either the summary or an error result.
  * 설정된 SupaMemory 모델로 주어진 텍스트를 요약하여 요약문 또는 오류
- * 결과를 반환합니다.
+ * 결과를 반환함.
  */
 async function runSupaSummarize(
   stringlizedChat: string,
@@ -482,7 +482,7 @@ interface AccumulateResult {
 
 /**
  * Accumulates chats into one summary chunk up to the chunk size limit.
- * 청크 크기 제한까지 채팅을 요약 청크 하나로 누적합니다.
+ * 청크 크기 제한까지 채팅을 요약 청크 하나로 누적함.
  */
 function accumulateSupaChunk(
   state: SupaState,
@@ -529,8 +529,8 @@ interface ExhaustionOutcome {
 /**
  * Handles running out of chats while filling a chunk: summarizes the memory
  * once, then shrinks the chunk size until it gives up.
- * 청크를 채우는 동안 채팅이 떨어지는 상황을 처리합니다: 메모리를 한 번
- * 요약한 뒤 포기할 때까지 청크 크기를 줄입니다.
+ * 청크를 채우는 동안 채팅이 떨어지는 상황을 처리함: 메모리를 한 번
+ * 요약한 뒤 포기할 때까지 청크 크기를 줄임.
  */
 async function handleChunkExhaustion(options: {
   state: SupaState;
@@ -576,7 +576,7 @@ async function handleChunkExhaustion(options: {
  * Fills one summary chunk, restoring the token budget whenever the chats run
  * out before the chunk is complete.
  * 하나의 요약 청크를 채우며, 청크가 완성되기 전에 채팅이 떨어지면 토큰
- * 예산을 복원합니다.
+ * 예산을 복원함.
  */
 async function fillSupaChunk(
   state: SupaState,
@@ -615,7 +615,7 @@ async function fillSupaChunk(
  * Appends the summarized chunk text into the running supa memory, reusing
  * leftover token space from recent paragraphs.
  * 요약된 청크 텍스트를 진행 중인 supa 메모리에 추가하며, 최근 단락에서
- * 남은 토큰 공간을 재사용합니다.
+ * 남은 토큰 공간을 재사용함.
  */
 async function appendSummarizedChunk(
   state: SupaState,
@@ -653,7 +653,7 @@ async function appendSummarizedChunk(
 
 /**
  * Runs the SupaMemory summarization loop until the tokens fit the context.
- * 토큰이 컨텍스트에 맞을 때까지 SupaMemory 요약 루트를 실행합니다.
+ * 토큰이 컨텍스트에 맞을 때까지 SupaMemory 요약 루프를 실행함.
  */
 async function runSupaSummarizationLoop(
   state: SupaState,
@@ -733,8 +733,8 @@ function buildSupaFinalResult(state: SupaState): SupaMemoryResult {
 /**
  * Runs the overflowing SupaMemory path: loads stored memory, optionally runs
  * hypa similarity, and summarizes until the tokens fit the context.
- * 넘치는 SupaMemory 경로를 실행합니다: 저장된 메모리를 로드하고, 선택적으로
- * hypa 유사도를 실행하며, 토큰이 컨텍스트에 맞을 때까지 요약합니다.
+ * 넘치는 SupaMemory 경로를 실행함: 저장된 메모리를 로드하고, 선택적으로
+ * hypa 유사도를 실행하며, 토큰이 컨텍스트에 맞을 때까지 요약함.
  */
 async function runSupaOverflow(
   state: SupaState,

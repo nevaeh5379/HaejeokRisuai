@@ -23,7 +23,7 @@ export function writeLegacyPresetFields(root: JsonObject): JsonObject;
  * Shallow-copies a runtime value and moves current preset keys to their legacy
  * aliases, returning non-object inputs unchanged.
  * 현재 프리셋 키를 레거시 별칭으로 옮기며 런타임 값을 얕게 복사하고,
- * 객체가 아닌 입력은 그대로 반환합니다.
+ * 객체가 아닌 입력은 그대로 반환함.
  */
 export function writeLegacyPresetFields(root: unknown): unknown;
 export function writeLegacyPresetFields(root: unknown): unknown {

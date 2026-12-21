@@ -23,16 +23,16 @@ type UpsertLoreBookOptions = z.infer<typeof upsertLoreBookOptionsSchema>;
  * active chat, then persists the updated local lorebooks. An existing
  * lorebook with the same name is removed first.
  *
- * `upsertLocalLoreBook` 스크립팅 API 정의입니다.
+ * `upsertLocalLoreBook` 스크립팅 API 정의.
  * id가 안전한 id이고 선택된 캐릭터가 활성 채팅을 가진 캐릭터인 경우, 현재
  * 채팅에 주어진 이름의 로컬 로어북을 추가하거나 교체한 뒤 업데이트된 로컬
- * 로어북을 저장합니다. 같은 이름의 기존 로어북은 먼저 제거됩니다.
+ * 로어북을 저장함. 같은 이름의 기존 로어북은 먼저 제거함.
  */
 export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
   name: "upsertLocalLoreBook",
   /**
    * Creates the `upsertLocalLoreBook` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `upsertLocalLoreBook` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `upsertLocalLoreBook` 핸들러를 생성함.
    */
   create: (ctx) => {
     return async (
@@ -81,13 +81,13 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
 
 /**
  * Replaces a named local lorebook entry while preserving other entries.
- * 다른 항목을 유지하면서 이름이 지정된 로컬 로어북 항목을 교체합니다.
+ * 다른 항목을 유지하면서 이름이 지정된 로컬 로어북 항목을 교체함.
  *
- * @param localLore - Existing local lorebooks. 기존 로컬 로어북입니다.
- * @param name - Lorebook comment name to replace. 교체할 로어북 주석 이름입니다.
- * @param content - New lorebook content. 새 로어북 내용입니다.
- * @param options - Validated upsert options. 검증된 업서트 옵션입니다.
- * @returns Updated local lorebook list. 갱신된 로컬 로어북 목록입니다.
+ * @param localLore - Existing local lorebooks. 기존 로컬 로어북.
+ * @param name - Lorebook comment name to replace. 교체할 로어북 주석 이름.
+ * @param content - New lorebook content. 새 로어북 내용.
+ * @param options - Validated upsert options. 검증된 업서트 옵션.
+ * @returns Updated local lorebook list. 갱신된 로컬 로어북 목록.
  */
 function updateLocalLoreBooks(
   localLore: Array<{

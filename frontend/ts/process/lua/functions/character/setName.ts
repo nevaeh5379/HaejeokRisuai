@@ -8,15 +8,15 @@ const logger = getLogger(["haejeok", "lua", "character"]);
  * Sets the character's name when the id is a safe id, throwing on invalid
  * data types.
  *
- * `setName` 스크립팅 API 정의입니다.
+ * `setName` 스크립팅 API 정의.
  * id가 안전한 id인 경우 캐릭터의 이름을 설정하며, 잘못된 데이터 타입인 경우
- * 예외를 발생시킵니다.
+ * 예외를 발생시킴.
  */
 export const setNameApi: ScriptingApiDefinition = {
   name: "setName",
   /**
    * Creates the `setName` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `setName` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `setName` 핸들러를 생성함.
    */
   create: (ctx) => {
     return (id: string, name: string) => {

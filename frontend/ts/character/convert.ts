@@ -14,7 +14,7 @@ type ModuleLorebook = NonNullable<RisuModule["lorebook"]>;
 
 /**
  * Validates the phrase list of one raw rule, null when malformed.
- * 원시 규칙의 문구 목록을 검증하며, 잘못된 경우 null을 반환합니다.
+ * 원시 규칙의 문구 목록을 검증하고 잘못된 경우 null을 반환함.
  */
 function toRulePhrases(value: JsonValue | undefined): string[] | null {
   if (!Array.isArray(value)) return null;
@@ -28,7 +28,7 @@ function toRulePhrases(value: JsonValue | undefined): string[] | null {
 
 /**
  * Narrows a raw value to a known rule role, undefined otherwise.
- * 원시 값을 잘 알려진 규칙 역할로 좁히며, 그 외에는 undefined를 반환합니다.
+ * 원시 값을 알려진 규칙 역할로 좁히고 그 외에는 undefined를 반환함.
  */
 function toRuleRole(value: JsonValue | undefined): ModuleRequestRule["role"] {
   if (value === "user") return "user";
@@ -39,7 +39,7 @@ function toRuleRole(value: JsonValue | undefined): ModuleRequestRule["role"] {
 
 /**
  * Narrows a raw value to a known match mode, undefined otherwise.
- * 원시 값을 잘 알려진 일치 모드로 좁히며, 그 외에는 undefined를 반환합니다.
+ * 원시 값을 알려진 일치 모드로 좁히고 그 외에는 undefined를 반환함.
  */
 function toRuleMatchMode(
   value: JsonValue | undefined,
@@ -52,7 +52,7 @@ function toRuleMatchMode(
 
 /**
  * Applies the optional rule fields onto the rule in place.
- * 선택적 규칙 필드를 규칙에 제자리에서 적용합니다.
+ * 선택적 규칙 필드를 규칙에 제자리에서 적용함.
  */
 function applyOptionalRuleFields(
   rule: ModuleRequestRule,
@@ -70,7 +70,7 @@ function applyOptionalRuleFields(
 
 /**
  * Validates one raw module request rule, null when malformed.
- * 원시 모듈 요청 규칙 하나를 검증하며, 잘못된 경우 null을 반환합니다.
+ * 원시 모듈 요청 규칙 하나를 검증하고 잘못된 경우 null을 반환함.
  */
 function toModuleRequestRule(value: JsonValue): ModuleRequestRule | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -86,7 +86,7 @@ function toModuleRequestRule(value: JsonValue): ModuleRequestRule | null {
 
 /**
  * Parses raw extension data into module request rules, undefined when absent.
- * 원시 확장 데이터를 모듈 요청 규칙으로 파싱하며, 없으면 undefined를 반환합니다.
+ * 원시 확장 데이터를 모듈 요청 규칙으로 파싱하고 없으면 undefined를 반환함.
  */
 function toModuleRequestRules(
   value: JsonValue | undefined,
@@ -101,8 +101,8 @@ function toModuleRequestRules(
 }
 
 /**
- * Applies first-message lore content, extracting <FM> and <FM_alt> blocks.
- * 첫 메시지 loreBook 콘텐츠를 적용하며 <FM> 및 <FM_alt> 블록을 추출합니다.
+ * Applies first-message lore content, extracting `<FM>` and `<FM_alt>` blocks.
+ * 첫 메시지 loreBook 콘텐츠를 적용하며 `<FM>` 및 `<FM_alt>` 블록을 추출함.
  */
 function applyFirstMessageLore(
   char: character,
@@ -126,8 +126,8 @@ function applyFirstMessageLore(
 }
 
 /**
- * Applies @@indicator lore entries from a module onto the character.
- * 모듈의 @@indicator loreBook 엔트리를 캐릭터에 적용합니다.
+ * Applies `@@indicator` lore entries from a module onto the character.
+ * 모듈의 `@@indicator` loreBook 엔트리를 캐릭터에 적용함.
  */
 function applyModuleLoreEntries(
   char: character,
@@ -163,7 +163,7 @@ function applyModuleLoreEntries(
 
 /**
  * Copies the simple scalar fields from a module onto the character.
- * 모듈의 단순 스칼라 필드를 캐릭터에 복사합니다.
+ * 모듈의 단순 스칼라 필드를 캐릭터에 복사함.
  */
 function assignModuleScalars(char: character, m: RisuModule): void {
   char.name = m.name;
@@ -181,7 +181,7 @@ function assignModuleScalars(char: character, m: RisuModule): void {
 
 /**
  * Stores module sub-model fields on the character's extension bag.
- * 모듈 하위 모델 필드를 캐릭터의 확장 가방에 저장합니다.
+ * 모듈 하위 모델 필드를 캐릭터의 확장 필드에 저장함.
  */
 function applyModuleSubModel(char: character, m: RisuModule): void {
   if (m.subModel) {
@@ -210,7 +210,7 @@ export function convertModuleToCharacter(m: RisuModule): character {
 
 /**
  * Builds a constant lorebook entry carrying module indicator content.
- * 모듈 인디케이터 콘텐츠를 담은 상수 loreBook 엔트리를 생성합니다.
+ * 모듈 인디케이터 콘텐츠를 담은 상수 loreBook 엔트리를 생성함.
  */
 function buildIndicatorLoreEntry(
   comment: string,

@@ -108,15 +108,13 @@ interface OpenAiSpeechParams {
 let sourceNode: AudioBufferSourceNode | null = null;
 
 /**
- * Copies a Uint8Array view into a standalone ArrayBuffer without type
- * assertions, so decoded audio can be handed to WebAudio APIs that require a
- * concrete ArrayBuffer.
+ * Copies a Uint8Array view into a standalone ArrayBuffer so decoded audio can
+ * be handed to WebAudio APIs that require a concrete ArrayBuffer.
+ * Uint8Array 뷰를 독립된 ArrayBuffer로 복사해 구체적인 ArrayBuffer를 요구하는
+ * WebAudio API에 디코드된 오디오를 넘길 수 있게 함.
  *
- * 타입 단언 없이 Uint8Array 뷰를 독립된 ArrayBuffer로 복사하여, 구체적인
- * ArrayBuffer를 요구하는 WebAudio API에 디코드된 오디오를 넘길 수 있게 합니다.
- *
- * @param bytes - Source bytes. 원본 바이트입니다.
- * @returns A fresh ArrayBuffer holding the same bytes. 같은 바이트를 담은 새로운 ArrayBuffer입니다.
+ * @param bytes - Source bytes. 원본 바이트.
+ * @returns A fresh ArrayBuffer holding the same bytes. 같은 바이트를 담은 새 ArrayBuffer.
  */
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const buffer = new ArrayBuffer(bytes.byteLength);
@@ -127,12 +125,11 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 /**
  * Decodes an unknown globalFetch payload into text for error reporting,
  * accepting both Uint8Array bodies and stringified error messages.
+ * 오류 보고용 텍스트로 알 수 없는 globalFetch 페이로드를 디코드하며,
+ * Uint8Array 본문과 문자열화된 오류 메시지 모두 허용함.
  *
- * 오류 보고용 텍스트로 알 수 없는 globalFetch 페이로드를 디코드합니다.
- * Uint8Array 본문과 문자열화된 오류 메시지 모두 받아들입니다.
- *
- * @param data - Payload to describe. 설명할 페이로드입니다.
- * @returns Decoded text. 디코드된 텍스트입니다.
+ * @param data - Payload to describe. 설명할 페이로드.
+ * @returns Decoded text. 디코드된 텍스트.
  */
 function decodeResponseText(data: unknown): string {
   if (data instanceof Uint8Array) return new TextDecoder().decode(data);
@@ -141,11 +138,10 @@ function decodeResponseText(data: unknown): string {
 
 /**
  * Builds the hook context handed to TTS pre/postprocessor hooks.
+ * TTS 전/후처리기 후크에 전달할 후크 컨텍스트를 생성함.
  *
- * TTS 전/후처리기 후크에 전달될 후크 컨텍스트를 만듭니다.
- *
- * @param character - Character being spoken for. 발화 대상 캐릭터입니다.
- * @returns Hook context. 후크 컨텍스트입니다.
+ * @param character - Character being spoken for. 발화 대상 캐릭터.
+ * @returns Hook context. 후크 컨텍스트.
  */
 function hookContext(character: TtsCharacter): TtsHookContext {
   return { ttsMode: character.ttsMode ?? "", characterId: character.chaId };
@@ -154,15 +150,14 @@ function hookContext(character: TtsCharacter): TtsHookContext {
 /**
  * Applies one postprocessor hook to a fresh disposable copy of the audio and
  * interprets its replacement / mimeType / skip semantics.
- *
  * 오디오의 새로운 소멸 가능 사본에 후처리기 후크 하나를 적용하고 대체 /
- * mimeType / skip 의미를 해석합니다.
+ * mimeType / skip 의미를 해석함.
  *
- * @param hook - Postprocessor hook. 후처리기 후크입니다.
- * @param audio - Current base audio. 현재 기본 오디오입니다.
- * @param mimeType - Current MIME type. 현재 MIME 타입입니다.
- * @param ctx - Shared hook context. 공유 후크 컨텍스트입니다.
- * @returns Next audio, MIME type, and skip flag. 다음 오디오, MIME 타입, skip 플래그입니다.
+ * @param hook - Postprocessor hook. 후처리기 후크.
+ * @param audio - Current base audio. 현재 기본 오디오.
+ * @param mimeType - Current MIME type. 현재 MIME 타입.
+ * @param ctx - Shared hook context. 공유 후크 컨텍스트.
+ * @returns Next audio, MIME type, and skip flag. 다음 오디오, MIME 타입, skip 플래그.
  */
 async function applyPostprocessor(
   hook: TTSHookFn<AfterTTSContext, AfterTTSResult>,
@@ -208,19 +203,18 @@ async function applyPostprocessor(
  * mimeType, and whether a hook requested a skip.
  *
  * 등록된 모든 TTS 후처리기 후크에 오디오 바이트를 전달하며 오디오 대체 /
- * mimeType / skip 의미를 존중합니다. 각 후크 호출 전에 현재 기본 오디오의
- * 새로운 슬라이스 하나를 후크의 소멸 가능 사본으로 전달합니다 — 플러그인
- * 샌드박스의 postMessage 계층이 해당 버퍼를 iframe으로 전이시키고 호스트 쪽에서
- * 무력화하기 때문에, 하나의 슬라이스를 여러 후크에서 재사용하면 첫 번째 후크
- * 이후의 모든 후크가 분리된 버퍼를 받게 됩니다.
+ * mimeType / skip 의미를 존중함. 각 후크 호출 전에 현재 기본 오디오의
+ * 새로운 슬라이스를 소멸 가능 사본으로 전달함 — 플러그인 샌드박스의
+ * postMessage 계층이 해당 버퍼를 iframe으로 전이하고 호스트 쪽에서 무력화하므로,
+ * 하나의 슬라이스를 여러 후크에서 재사용하면 첫 번째 이후 모든 후크가 분리된
+ * 버퍼를 받게 됨.
  *
- * 최종 오디오 바이트(후크에 의해 대체될 수 있음), 최종 mimeType, 그리고 후크가
- * skip을 요청했는지를 반환합니다.
+ * 최종 오디오 바이트(후크에 의해 대체될 수 있음), 최종 mimeType, skip 요청 여부를 반환함.
  *
- * @param audio - Raw encoded audio. 인코딩된 원본 오디오입니다.
- * @param mimeType - Audio MIME type. 오디오 MIME 타입입니다.
- * @param ctx - Shared hook context. 공유 후크 컨텍스트입니다.
- * @returns Final audio, MIME type, and skip flag. 최종 오디오, MIME 타입, skip 플래그입니다.
+ * @param audio - Raw encoded audio. 인코딩된 원본 오디오.
+ * @param mimeType - Audio MIME type. 오디오 MIME 타입.
+ * @param ctx - Shared hook context. 공유 후크 컨텍스트.
+ * @returns Final audio, MIME type, and skip flag. 최종 오디오, MIME 타입, skip 플래그.
  */
 async function runPostprocessorPipeline(
   audio: ArrayBuffer,
@@ -266,11 +260,10 @@ async function playAudio(
 
 /**
  * Plays decoded audio through a GainNode so a custom volume can be applied.
+ * GainNode를 경유해 디코드된 오디오를 재생하며 사용자 지정 볼륨을 적용함.
  *
- * GainNode를 경유하여 디코드된 오디오를 재생하여 사용자 지정 볼륨을 적용합니다.
- *
- * @param audio - Decoded-ready audio bytes. 디코드 가능한 오디오 바이트입니다.
- * @param volume - Gain value applied to playback. 재생에 적용될 게인 값입니다.
+ * @param audio - Decoded-ready audio bytes. 디코드 가능한 오디오 바이트.
+ * @param volume - Gain value applied to playback. 재생에 적용할 게인 값.
  */
 async function playAudioWithGain(
   audio: ArrayBuffer,
@@ -290,12 +283,10 @@ async function playAudioWithGain(
 /**
  * Resolves the character to speak for, falling back to the resident active
  * selection when no character was passed in.
+ * 발화 대상 캐릭터를 해석하며, 캐릭터가 전달되지 않으면 현재 활성 선택을 사용함.
  *
- * 발화 대상 캐릭터를 해석합니다. 캐릭터가 전달되지 않으면 현재 활성 선택을
- * 대체 값으로 사용합니다.
- *
- * @param input - Caller-provided character, if any. 호출자가 전달한 캐릭터(없을 수 있음)입니다.
- * @returns The character to use, or `null` when unresolvable. 사용할 캐릭터이며 없으면 `null`입니다.
+ * @param input - Caller-provided character, if any. 호출자가 전달한 캐릭터(선택적).
+ * @returns The character to use, or `null` when unresolvable. 사용할 캐릭터, 없으면 `null`.
  */
 async function resolveTtsCharacter(
   input: TtsCharacterInput,
@@ -309,10 +300,9 @@ async function resolveTtsCharacter(
 
 /**
  * Loads the TTS provider credentials and endpoints from settings.
+ * 설정에서 TTS 프로바이더 자격 증명과 엔드포인트를 불러옴.
  *
- * 설정으로부터 TTS 프로바이더 자격 증명과 엔드포인트를 불러옵니다.
- *
- * @returns Populated settings record. 값이 채워진 설정 레코드입니다.
+ * @returns Populated settings record. 값이 채워진 설정 레코드.
  */
 async function loadTtsSettings(): Promise<TtsSettings> {
   const sql = await getSqlStorage();
@@ -337,13 +327,12 @@ async function loadTtsSettings(): Promise<TtsSettings> {
 /**
  * Strips emphasis asterisks and, for quote-only characters, keeps just the
  * quoted segments joined together (empty string when nothing is quoted).
- *
  * 강조 별표를 제거하고, 인용문만 읽는 캐릭터의 경우 인용된 구간만 이어 붙여
- * 유지합니다(인용문이 없으면 빈 문자열).
+ * 유지함(인용문이 없으면 빈 문자열).
  *
- * @param character - Character whose reading mode applies. 읽기 모드가 적용될 캐릭터입니다.
- * @param text - Raw message text. 원본 메시지 텍스트입니다.
- * @returns Text ready for the preprocessor pipeline. 전처리 파이프라인에 전달될 텍스트입니다.
+ * @param character - Character whose reading mode applies. 읽기 모드가 적용될 캐릭터.
+ * @param text - Raw message text. 원본 메시지 텍스트.
+ * @returns Text ready for the preprocessor pipeline. 전처리 파이프라인용 텍스트.
  */
 function applyTtsTextPreparation(character: TtsCharacter, text: string): string {
   const stripped = text.replace(/\*/g, "");
@@ -442,11 +431,10 @@ async function speakWithVoicevox(
 
 /**
  * Plays a successful OpenAI speech response or reports its failure payload.
+ * 성공한 OpenAI 음성 응답을 재생하거나 실패 페이로드를 보고함.
  *
- * 성공한 OpenAI 음성 응답을 재생하거나 실패 페이로드를 보고합니다.
- *
- * @param response - globalFetch result. globalFetch 결과입니다.
- * @param ctx - Hook context for playback. 재생용 후크 컨텍스트입니다.
+ * @param response - globalFetch result. globalFetch 결과.
+ * @param ctx - Hook context for playback. 재생용 후크 컨텍스트.
  */
 async function reportOpenAiAudioResult(
   response: GlobalFetchResult,
@@ -472,13 +460,12 @@ async function reportOpenAiAudioResult(
 /**
  * Resolves the OpenAI-compatible endpoint and API key for speech synthesis,
  * preferring the enabled per-character config over global settings.
+ * 음성 합성용 OpenAI 호환 엔드포인트와 API 키를 해석하며, 활성화된
+ * 캐릭터별 설정을 전역 설정보다 우선함.
  *
- * 음성 합성을 위한 OpenAI 호환 엔드포인트와 API 키를 해석하며, 활성화된
- * 캐릭터별 설정을 전역 설정보다 우선합니다.
- *
- * @param cfg - Enabled per-character config, if any. 활성화된 캐릭터별 설정(없을 수 있음)입니다.
- * @param settings - Global TTS settings. 전역 TTS 설정입니다.
- * @returns Base URL and API key. 기본 URL과 API 키입니다.
+ * @param cfg - Enabled per-character config, if any. 활성화된 캐릭터별 설정(선택적).
+ * @param settings - Global TTS settings. 전역 TTS 설정.
+ * @returns Base URL and API key. 기본 URL과 API 키.
  */
 function resolveOpenAiCredentials(
   cfg: OpenAiTtsConfig | null,
@@ -495,13 +482,12 @@ function resolveOpenAiCredentials(
 /**
  * Resolves the OpenAI speech model, voice, and response format, applying the
  * same legacy fallbacks as the original single-config path.
- *
  * OpenAI 음성 모델, 음성, 응답 형식을 해석하며 기존과 동일한 레거시 대체값을
- * 적용합니다.
+ * 적용함.
  *
- * @param cfg - Enabled per-character config, if any. 활성화된 캐릭터별 설정(없을 수 있음)입니다.
- * @param character - Character whose `oaiVoice` is the voice fallback. `oaiVoice`가 음성 대체값인 캐릭터입니다.
- * @returns Model, voice, and format. 모델, 음성, 형식입니다.
+ * @param cfg - Enabled per-character config, if any. 활성화된 캐릭터별 설정(선택적).
+ * @param character - Character whose `oaiVoice` is the voice fallback. `oaiVoice`가 음성 대체값인 캐릭터.
+ * @returns Model, voice, and format. 모델, 음성, 형식.
  */
 function resolveOpenAiSpeechParams(
   cfg: OpenAiTtsConfig | null,
@@ -569,13 +555,12 @@ async function speakWithNovelAi(
 /**
  * Handles one Hugging Face inference response: retries after the server's
  * estimated delay on 503, otherwise plays or reports the outcome.
+ * Hugging Face 추론 응답 하나를 처리함: 503이면 서버가 안내한 예상 지연 후
+ * 재시도하고, 그 외에는 재생 또는 보고함.
  *
- * Hugging Face 추론 응답 하나를 처리합니다: 503이면 서버가 안내한 예상 지연
- * 후 재시도하고, 그 외에는 재생 또는 보고합니다.
- *
- * @param response - Inference response. 추론 응답입니다.
- * @param character - Character being spoken for. 발화 대상 캐릭터입니다.
- * @returns `"retry"` when the caller should loop, otherwise `"done"`. 호출자가 반복해야 하면 `"retry"`, 아니면 `"done"`입니다.
+ * @param response - Inference response. 추론 응답.
+ * @param character - Character being spoken for. 발화 대상 캐릭터.
+ * @returns `"retry"` when the caller should loop, otherwise `"done"`. 반복 필요 시 `"retry"`, 아니면 `"done"`.
  */
 async function handleHfAudioResponse(
   response: Response,
@@ -609,14 +594,13 @@ async function handleHfAudioResponse(
 /**
  * Requests Hugging Face inference audio, recursively retrying while the
  * server answers 503 with an estimated load time.
- *
  * 서버가 예상 로딩 시간과 함께 503으로 응답하는 동안 재귀적으로 재시도하며
- * Hugging Face 추론 오디오를 요청합니다.
+ * Hugging Face 추론 오디오를 요청함.
  *
- * @param spokenText - Text to synthesize. 합성할 텍스트입니다.
- * @param character - Character being spoken for. 발화 대상 캐릭터입니다.
- * @param settings - Provider credentials. 프로바이더 자격 증명입니다.
- * @param hfTTS - Hugging Face TTS config. Hugging Face TTS 설정입니다.
+ * @param spokenText - Text to synthesize. 합성할 텍스트.
+ * @param character - Character being spoken for. 발화 대상 캐릭터.
+ * @param settings - Provider credentials. 프로바이더 자격 증명.
+ * @param hfTTS - Hugging Face TTS config. Hugging Face TTS 설정.
  */
 async function requestHfAudio(
   spokenText: string,
@@ -658,13 +642,12 @@ async function speakWithHuggingface(
 /**
  * Resolves the GPT-SoVITS reference-audio path, querying the server's
  * `/get_path` endpoint when the auto-path option is enabled.
+ * GPT-SoVITS 참조 오디오 경로를 해석함. 자동 경로 옵션이 켜져 있으면 서버의
+ * `/get_path` 엔드포인트를 조회함.
  *
- * GPT-SoVITS 참조 오디오 경로를 해석합니다. 자동 경로 옵션이 켜져 있으면
- * 서버의 `/get_path` 엔드포인트를 조회합니다.
- *
- * @param cfg - GPT-SoVITS config. GPT-SoVITS 설정입니다.
- * @param refAudioFileName - Reference audio file name. 참조 오디오 파일 이름입니다.
- * @returns Full reference-audio path, if configured. 설정된 경우 전체 참조 오디오 경로입니다.
+ * @param cfg - GPT-SoVITS config. GPT-SoVITS 설정.
+ * @param refAudioFileName - Reference audio file name. 참조 오디오 파일 이름.
+ * @returns Full reference-audio path, if configured. 설정된 경우 전체 참조 오디오 경로.
  */
 async function resolveGptSoVitsRefAudioPath(
   cfg: GptSoVitsConfig,
@@ -689,13 +672,12 @@ async function resolveGptSoVitsRefAudioPath(
 /**
  * Plays GPT-SoVITS audio, routing through a GainNode graph when a custom
  * volume is configured so plugin postprocessors still run first.
+ * 사용자 지정 볼륨이 설정된 경우 GainNode 그래프를 경유해 GPT-SoVITS 오디오를
+ * 재생하되, 플러그인 후처리기가 먼저 실행되도록 함.
  *
- * 사용자 지정 볼륨이 설정된 경우 GainNode 그래프를 경유하여 GPT-SoVITS 오디오를
- * 재생하되, 플러그인 후처리기가 먼저 실행되도록 합니다.
- *
- * @param audio - Encoded audio bytes. 인코딩된 오디오 바이트입니다.
- * @param volume - Configured volume (1 means passthrough). 설정된 볼륨(1은 통과)입니다.
- * @param ctx - Hook context. 후크 컨텍스트입니다.
+ * @param audio - Encoded audio bytes. 인코딩된 오디오 바이트.
+ * @param volume - Configured volume (1 means passthrough). 설정된 볼륨(1은 통과).
+ * @param ctx - Hook context. 후크 컨텍스트.
  */
 async function playGptSoVitsAudio(
   audio: Uint8Array,
@@ -711,8 +693,8 @@ async function playGptSoVitsAudio(
   // playAudio directly. Run the postprocessor pipeline first to honor plugin
   // hooks consistently, then build the gain-enabled graph with the final bytes.
   // 볼륨이 1.0이 아니면 오디오 그래프에 GainNode가 필요하므로 playAudio로 직접
-  // 라우팅할 수 없습니다. 플러그인 후크를 일관되게 존중하기 위해 먼저 후처리
-  // 파이프라인을 실행한 다음, 최종 바이트로 게인이 포함된 그래프를 만듭니다.
+  // 라우팅할 수 없음. 플러그인 후크를 일관되게 적용하기 위해 먼저 후처리
+  // 파이프라인을 실행한 뒤, 최종 바이트로 게인이 포함된 그래프를 생성함.
   const processed = await runPostprocessorPipeline(buffer, "audio/wav", ctx);
   if (processed.skip) return;
   await playAudioWithGain(processed.audio, volume);
@@ -805,12 +787,11 @@ async function speakWithFishSpeech(
 
 /**
  * Dispatches the prepared text to the character's configured TTS provider.
+ * 준비된 텍스트를 캐릭터에 설정된 TTS 프로바이더로 전달함.
  *
- * 준비된 텍스트를 캐릭터에 설정된 TTS 프로바이더로 전달합니다.
- *
- * @param text - Text ready for synthesis. 합성 준비가 된 텍스트입니다.
- * @param character - Character whose `ttsMode` selects the provider. `ttsMode`가 프로바이더를 선택하는 캐릭터입니다.
- * @param settings - Provider credentials. 프로바이더 자격 증명입니다.
+ * @param text - Text ready for synthesis. 합성 준비가 된 텍스트.
+ * @param character - Character whose `ttsMode` selects the provider. `ttsMode`가 프로바이더를 선택하는 캐릭터.
+ * @param settings - Provider credentials. 프로바이더 자격 증명.
  */
 async function dispatchTtsMode(
   text: string,
@@ -937,7 +918,7 @@ export function FixNAITTS(data: character) {
     // string "undefined".
     // CharConfig.svelte의 $effect.pre 초기화기가 사용하는 기본값을 그대로
     // 반영하여, `version`을 삽입하고 `customvoice`로 분기하는 NovelAI 요청 URL이
-    // 문자열 "undefined" 대신 유효한 값을 받도록 합니다.
+    // 문자열 "undefined" 대신 유효한 값을 받도록 함.
     data.naittsConfig = {
       customvoice: false,
       voice: "Anananan",

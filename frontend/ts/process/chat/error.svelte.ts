@@ -24,10 +24,10 @@ interface ResolvedErrorChat {
 
 /**
  * Resolves the active chat and its messages when it matches the error target.
- * 오류 대상과 일치하는 활성 채팅과 해당 메시지를 조회합니다.
+ * 오류 대상과 일치하는 활성 채팅과 해당 메시지를 조회함.
  *
- * @param context - Error handling context carrying the optional target chat ID. 선택적 대상 채팅 ID를 담은 오류 처리 문맥입니다.
- * @returns Active chat ID and messages, or `null` when unavailable. 활성 채팅 ID와 메시지이며 사용할 수 없으면 `null`입니다.
+ * @param context - Error handling context carrying the optional target chat ID. 선택적 대상 채팅 ID를 담은 오류 처리 문맥.
+ * @returns Active chat ID and messages, or `null` when unavailable. 활성 채팅 ID와 메시지, 사용할 수 없으면 `null`.
  */
 async function resolveErrorChat(
   context: ChatErrorContext,
@@ -96,7 +96,8 @@ async function handleChatError(context: ChatErrorContext, error: string) {
  * Cancellations must not be reported as failures because the server already
  * broadcasts an `aborted` lifecycle event, and a second `failed` event would
  * show other clients an error alert for an intentional cancellation.
- * 오류가 실패가 아니라 의도적인 취소를 나타내는지 확인합니다.
+ * 오류가 실패가 아니라 의도적인 취소를 나타내는지 확인함.
+ * 서버가 이미 `aborted` 이벤트를 브로드캐스트하므로 취소를 실패로 다시 보고하지 않음.
  */
 export function isCancellationError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";

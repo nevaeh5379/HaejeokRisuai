@@ -26,7 +26,7 @@ let modelList: HordeModel[] | "loading" | null = null;
  * Reads the current module-level model list snapshot so callers can observe
  * concurrent updates without stale control-flow narrowing.
  * 동시 업데이트를 관찰할 수 있도록 모듈 레벨 모델 목록의 현재 스냅샷을
- * 읽습니다(오래된 제어 흐름 좁히기 방지).
+ * 읽음(오래된 제어 흐름 좁히기 방지).
  */
 function currentModelList(): HordeModel[] | "loading" | null {
   return modelList;
@@ -36,10 +36,10 @@ function currentModelList(): HordeModel[] | "loading" | null {
  * Converts one raw JSON entry of the Horde status response into a
  * `HordeModel`, falling back to neutral defaults for missing fields.
  * Horde 상태 응답의 원시 JSON 항목 하나를 `HordeModel`로 변환하며,
- * 누락된 필드에는 중립적인 기본값을 사용합니다.
+ * 누락된 필드에는 중립적인 기본값을 사용함.
  *
- * @param item - Raw JSON entry. 원시 JSON 항목입니다.
- * @returns Normalized model entry. 정규화된 모델 항목입니다.
+ * @param item - Raw JSON entry. 원시 JSON 항목.
+ * @returns Normalized model entry. 정규화된 모델 항목.
  */
 function toHordeModel(item: JsonValue): HordeModel {
   return {
@@ -57,7 +57,7 @@ function toHordeModel(item: JsonValue): HordeModel {
  * Fetches the stable Horde text model list once and caches it for later
  * callers, which either await the in-flight load or reuse the cached list.
  * Stable Horde 텍스트 모델 목록을 한 번 가져와 캐싱하며, 이후 호출자는
- * 진행 중인 로드를 기다리거나 캐시된 목록을 재사용합니다.
+ * 진행 중인 로드를 기다리거나 캐시된 목록을 재사용함.
  */
 export async function getHordeModels(): Promise<HordeModel[]> {
   const state = currentModelList();

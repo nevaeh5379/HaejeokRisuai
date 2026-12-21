@@ -2,7 +2,7 @@ import { CbsDocFunction } from "../../base";
 
 /**
  * Doc-only CBS entry for `{{#if_pure}}`.
- * `{{#if_pure}}` 문서 전용 CBS 항목입니다.
+ * `{{#if_pure}}` 문서 전용 CBS 항목.
  */
 export class IfPureBlockCbsFunction extends CbsDocFunction {
   readonly name = "#if_pure";

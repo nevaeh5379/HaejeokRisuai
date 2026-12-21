@@ -4,7 +4,7 @@ import type {
 } from "@risuai/protocol/src/illustration.ts";
 
 /** State shape of a single illustration slot used by the test fixture.
- * 테스트 픽스처에서 사용하는 단일 일러스트레이션 슬롯의 상태 형태입니다. */
+ * 테스트 픽스처에서 사용하는 단일 일러스트레이션 슬롯의 상태 형태. */
 type IllustrationSlotItemState = {
   id: string;
   status: string;

@@ -49,8 +49,10 @@ function escapeRegExp(str: string): string {
 
 /**
  * Creates a regular expression pattern for a single character in Korean search.
- * Handles choseong (e.g. 'ㄱ' -> [ㄱ가-깋]), in-progress syllables (e.g. '호' -> [호-홓]),
+ * Handles choseong (e.g. `'ㄱ'` → `[ㄱ가-깋]`), in-progress syllables (e.g. `'호'` → `[호-홓]`),
  * and standard characters.
+ * 한국어 검색에서 단일 문자에 대한 정규식 패턴을 생성함.
+ * 초성(예: `'ㄱ'` → `[ㄱ가-깋]`), 조합 중인 음절(예: `'호'` → `[호-홓]`), 일반 문자를 처리함.
  */
 function charToPattern(ch: string, isLastChar: boolean): string {
   const code = ch.charCodeAt(0);
@@ -160,7 +162,7 @@ export interface MatchResult {
 
 /**
  * Normalized strings shared by every matching strategy.
- * 모든 매칭 전략이 공유하는 정규화된 문자열 모음입니다.
+ * 모든 매칭 전략이 공유하는 정규화된 문자열 모음.
  */
 interface KoreanMatchContext {
   target: string;
@@ -176,7 +178,7 @@ type KoreanMatchStrategy = (context: KoreanMatchContext) => MatchResult | null;
 
 /**
  * Matches exact, prefix, substring, and whitespace-insensitive equality.
- * 완전 일치, 접두어, 부분 문자열, 공백 무시 일치를 매칭합니다.
+ * 완전 일치, 접두어, 부분 문자열, 공백 무시 일치를 매칭함.
  */
 function matchBasic(context: KoreanMatchContext): MatchResult | null {
   if (context.targetLower === context.queryLower)
@@ -192,7 +194,7 @@ function matchBasic(context: KoreanMatchContext): MatchResult | null {
 
 /**
  * Matches with the dynamic Korean search regex, rewarding prefix hits.
- * 동적 한글 검색 정규식으로 매칭하며 접두어 일치를 보상합니다.
+ * 동적 한글 검색 정규식으로 매칭하며 접두어 일치를 보상함.
  */
 function matchRegex(context: KoreanMatchContext): MatchResult | null {
   const regex = buildKoreanSearchRegex(context.queryLower);
@@ -205,7 +207,7 @@ function matchRegex(context: KoreanMatchContext): MatchResult | null {
 
 /**
  * Matches Jamo-disassembled forms via es-hangul disassemble.
- * es-hangul의 disassemble로 자모 분해 형태를 매칭합니다.
+ * es-hangul의 disassemble로 자모 분해 형태를 매칭함.
  */
 function matchJamo(context: KoreanMatchContext): MatchResult | null {
   try {
@@ -232,7 +234,7 @@ function matchJamo(context: KoreanMatchContext): MatchResult | null {
 
 /**
  * Matches pure choseong substrings via es-hangul getChoseong.
- * es-hangul의 getChoseong으로 순수 초성 부분 문자열을 매칭합니다.
+ * es-hangul의 getChoseong으로 순수 초성 부분 문자열을 매칭함.
  */
 function matchChoseong(context: KoreanMatchContext): MatchResult | null {
   try {
@@ -254,7 +256,7 @@ function matchChoseong(context: KoreanMatchContext): MatchResult | null {
 
 /**
  * Compares phonetically normalized target and romanized query strings.
- * 음운 정규화된 대상과 로마자 쿼리 문자열을 비교합니다.
+ * 음운 정규화된 대상과 로마자 쿼리 문자열을 비교함.
  */
 function matchPhonetic(
   context: KoreanMatchContext,
@@ -274,7 +276,7 @@ function matchPhonetic(
 
 /**
  * Matches a romanized candidate against the target with equality checks.
- * 로마자화 후보를 대상과 동등성 검사로 매칭합니다.
+ * 로마자화 후보를 대상과 동등성 검사로 매칭함.
  */
 function matchRomanizedCandidate(
   context: KoreanMatchContext,
@@ -290,8 +292,8 @@ function matchRomanizedCandidate(
 }
 
 /**
- * Matches Hangul queries through their romanization ("아로나" -> "Arona").
- * 한글 쿼리를 로마자화를 통해 매칭합니다 ("아로나" -> "Arona").
+ * Matches Hangul queries through their romanization (`"아로나"` → `"Arona"`).
+ * 한글 쿼리를 로마자화를 통해 매칭함 (`"아로나"` → `"Arona"`).
  */
 function matchRomanized(context: KoreanMatchContext): MatchResult | null {
   if (!/[가-힣]/.test(context.queryNorm)) return null;
@@ -308,8 +310,8 @@ function matchRomanized(context: KoreanMatchContext): MatchResult | null {
 }
 
 /**
- * Falls back to QWERTY-to-Hangul conversion ("fltn" -> "리수").
- * QWERTY-한글 변환으로 대체합니다 ("fltn" -> "리수").
+ * Falls back to QWERTY-to-Hangul conversion (`"fltn"` → `"리수"`).
+ * QWERTY-한글 변환으로 대체함 (`"fltn"` → `"리수"`).
  */
 function matchQwerty(context: KoreanMatchContext): MatchResult | null {
   if (!/[a-zA-Z]/.test(context.queryNorm)) return null;
@@ -374,7 +376,7 @@ export function matchKoreanText(
 
 /**
  * Finds the best weighted tag score for the query.
- * 쿼리에 대해 가중치가 적용된 최고의 태그 점수를 찾습니다.
+ * 쿼리에 대해 가중치가 적용된 최고의 태그 점수를 찾음.
  */
 function bestTagMatch(
   tags: string[] | undefined,

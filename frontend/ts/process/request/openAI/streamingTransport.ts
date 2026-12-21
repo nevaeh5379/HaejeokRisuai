@@ -88,7 +88,7 @@ async function sendOpenAIStreamingRequest(
 
 /**
  * Sends a streaming OpenAI-compatible request and returns a streamed response.
- * 스트리밍 OpenAI 호환 요청을 전송하고 스트리밍 응답을 반환합니다.
+ * 스트리밍 OpenAI 호환 요청을 전송하고 스트리밍 응답을 반환함.
  */
 export async function requestOpenAIStreamingTransport(
   ...args: [

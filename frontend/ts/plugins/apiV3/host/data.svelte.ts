@@ -188,12 +188,12 @@ export async function loadPluginRecords(): Promise<RisuPlugin[]> {
  * The plugin database keeps its historical "all modules" semantics even though
  * the reactive module state only holds fully loaded active modules.
  *
- * 모든 설치 모듈을 SQL 저장소에서 레거시 객체로 불러옵니다. 반응형 모듈
+ * 모든 설치 모듈을 SQL 저장소에서 레거시 객체로 불러옴. 반응형 모듈
  * 상태는 완전히 로드된 활성 모듈만 보유하지만, 플러그인 데이터베이스는
- * 과거의 "전체 모듈" 의미를 유지합니다.
+ * 과거의 "전체 모듈" 의미를 유지함.
  *
  * @returns Legacy module definitions in stored position order.
- *   저장된 위치 순서의 레거시 모듈 정의 목록입니다.
+ *   저장된 위치 순서의 레거시 모듈 정의 목록.
  */
 export async function loadPluginModules(): Promise<RisuModule[]> {
   logger.debug("loading plugin modules");
@@ -316,10 +316,10 @@ export function setPluginArgument(
 
 /**
  * Loads every plugin custom storage entry as a plain record.
- * 플러그인 사용자 정의 저장소의 모든 항목을 일반 레코드로 불러옵니다.
+ * 플러그인 사용자 정의 저장소의 모든 항목을 일반 레코드로 불러옴.
  *
- * @param storage - SQL storage instance to read from. 조회할 SQL 저장소 인스턴스입니다.
- * @returns Record mapping stored keys to values. 저장된 키와 값을 매핑한 레코드입니다.
+ * @param storage - SQL storage instance to read from. 조회할 SQL 저장소 인스턴스.
+ * @returns Record mapping stored keys to values. 저장된 키와 값을 매핑한 레코드.
  */
 async function loadPluginCustomStorageMap(
   storage: ISqlStorage,
@@ -366,10 +366,10 @@ type SettingDatabaseKey =
 
 /**
  * Parses a database key into a preset field key, or returns `null`.
- * 데이터베이스 키를 프리셋 필드 키로 파싱하거나, 없으면 `null`을 반환합니다.
+ * 데이터베이스 키를 프리셋 필드 키로 파싱하거나, 없으면 `null`을 반환함.
  *
- * @param key - Database key to parse. 파싱할 데이터베이스 키입니다.
- * @returns Preset field key, or `null`. 프리셋 필드 키이거나 `null`입니다.
+ * @param key - Database key to parse. 파싱할 데이터베이스 키.
+ * @returns Preset field key, or `null`. 프리셋 필드 키이거나 `null`.
  */
 function parsePresetDatabaseKey(key: string): PresetDatabaseKey | null {
   switch (key) {
@@ -389,10 +389,10 @@ function parsePresetDatabaseKey(key: string): PresetDatabaseKey | null {
 
 /**
  * Parses a database key into a setting field key, or returns `null`.
- * 데이터베이스 키를 설정 필드 키로 파싱하거나, 없으면 `null`을 반환합니다.
+ * 데이터베이스 키를 설정 필드 키로 파싱하거나, 없으면 `null`을 반환함.
  *
- * @param key - Database key to parse. 파싱할 데이터베이스 키입니다.
- * @returns Setting field key, or `null`. 설정 필드 키이거나 `null`입니다.
+ * @param key - Database key to parse. 파싱할 데이터베이스 키.
+ * @returns Setting field key, or `null`. 설정 필드 키이거나 `null`.
  */
 function parseSettingDatabaseKey(key: string): SettingDatabaseKey | null {
   switch (key) {
@@ -413,18 +413,18 @@ function parseSettingDatabaseKey(key: string): SettingDatabaseKey | null {
 
 /**
  * Reads one plugin database field from storage, preserving its field type.
- * 저장소에서 플러그인 데이터베이스 필드 하나를 읽고 필드 타입을 보존합니다.
+ * 저장소에서 플러그인 데이터베이스 필드 하나를 읽고 필드 타입을 보존함.
  *
- * @param key - Database key to read. 읽을 데이터베이스 키입니다.
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @returns Field value, or `undefined` when absent. 필드 값, 없으면 `undefined`입니다.
+ * @param key - Database key to read. 읽을 데이터베이스 키.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
+ * @returns Field value, or `undefined` when absent. 필드 값, 없으면 `undefined`.
  */
 /**
  * Parses a database key into a special (non-preset, non-setting) key.
- * 데이터베이스 키를 특수(프리셋·설정 아님) 키로 파싱합니다.
+ * 데이터베이스 키를 특수(프리셋·설정 아님) 키로 파싱함.
  *
- * @param key - Database key to parse. 파싱할 데이터베이스 키입니다.
- * @returns Special key, or `null`. 특수 키이거나 `null`입니다.
+ * @param key - Database key to parse. 파싱할 데이터베이스 키.
+ * @returns Special key, or `null`. 특수 키이거나 `null`.
  */
 type SpecialDatabaseKey =
   | "enabledModules"
@@ -518,12 +518,12 @@ async function readSpecialDatabaseEntry(
 
 /**
  * Reads one plugin database field from storage, preserving its field type.
- * 저장소에서 플러그인 데이터베이스 필드 하나를 읽고 필드 타입을 보존합니다.
+ * 저장소에서 플러그인 데이터베이스 필드 하나를 읽고 필드 타입을 보존함.
  *
- * @param key - Database key to read. 읽을 데이터베이스 키입니다.
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param key - Database key to read. 읽을 데이터베이스 키.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
  * @returns Partial field entry, or an empty object when not synchronously readable.
- * 동기적으로 읽을 수 없는 경우 빈 객체인 부분 필드 항목입니다.
+ * 동기적으로 읽을 수 없는 경우 빈 객체인 부분 필드 항목.
  */
 async function readDatabaseKey(
   key: PluginDatabaseKey,
@@ -564,11 +564,11 @@ export async function getPluginDatabase(
 
 /**
  * Validates that a runtime value is an array of strings.
- * 런타임 값이 문자열 배열인지 검증합니다.
+ * 런타임 값이 문자열 배열인지 검증함.
  *
- * @param value - Runtime value to validate. 검증할 런타임 값입니다.
- * @param key - Database key, for error messages. 오류 메시지에 사용할 데이터베이스 키입니다.
- * @returns Validated string array. 검증된 문자열 배열입니다.
+ * @param value - Runtime value to validate. 검증할 런타임 값.
+ * @param key - Database key, for error messages. 오류 메시지에 사용할 데이터베이스 키.
+ * @returns Validated string array. 검증된 문자열 배열.
  */
 function parseStringArray(value: unknown, key: PluginDatabaseKey): string[] {
   if (!Array.isArray(value)) {
@@ -586,19 +586,19 @@ function parseStringArray(value: unknown, key: PluginDatabaseKey): string[] {
 
 /**
  * Applies one preset database field, skipping absent values.
- * 프리셋 데이터베이스 필드 하나를 적용하고, 없는 값은 건너뜁니다.
+ * 프리셋 데이터베이스 필드 하나를 적용하고, 없는 값은 건너뜀.
  *
- * @param key - Preset field key. 프리셋 필드 키입니다.
- * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param key - Preset field key. 프리셋 필드 키.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
  */
 /**
  * Writes one preset field when it is present.
- * 값이 있을 때 프리셋 필드 하나를 씁니다.
+ * 값이 있을 때 프리셋 필드 하나를 씀.
  *
- * @param key - Preset field key. 프리셋 필드 키입니다.
- * @param fieldValue - Field value, or `undefined` to skip. 필드 값, 건너뛰려면 `undefined`입니다.
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param key - Preset field key. 프리셋 필드 키.
+ * @param fieldValue - Field value, or `undefined` to skip. 필드 값, 건너뛰려면 `undefined`.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
  */
 async function setPresetFieldIfDefined<K extends keyof PresetFields>(
   key: K,
@@ -612,11 +612,11 @@ async function setPresetFieldIfDefined<K extends keyof PresetFields>(
 
 /**
  * Writes one setting field when it is present.
- * 값이 있을 때 설정 필드 하나를 씁니다.
+ * 값이 있을 때 설정 필드 하나를 씀.
  *
- * @param key - Setting field key. 설정 필드 키입니다.
- * @param fieldValue - Field value, or `undefined` to skip. 필드 값, 건너뛰려면 `undefined`입니다.
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param key - Setting field key. 설정 필드 키.
+ * @param fieldValue - Field value, or `undefined` to skip. 필드 값, 건너뛰려면 `undefined`.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
  */
 async function setSettingFieldIfDefined<K extends keyof SettingFields>(
   key: K,
@@ -630,11 +630,11 @@ async function setSettingFieldIfDefined<K extends keyof SettingFields>(
 
 /**
  * Applies one preset database field, skipping absent values.
- * 프리셋 데이터베이스 필드 하나를 적용하고, 없는 값은 건너뜁니다.
+ * 프리셋 데이터베이스 필드 하나를 적용하고, 없는 값은 건너뜀.
  *
- * @param key - Preset field key. 프리셋 필드 키입니다.
- * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param key - Preset field key. 프리셋 필드 키.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
  */
 async function applyPresetDatabaseField(
   key: PresetDatabaseKey,
@@ -671,11 +671,11 @@ async function applyPresetDatabaseField(
 
 /**
  * Applies one setting database field, skipping absent values.
- * 설정 데이터베이스 필드 하나를 적용하고, 없는 값은 건너뜁니다.
+ * 설정 데이터베이스 필드 하나를 적용하고, 없는 값은 건너뜀.
  *
- * @param key - Setting field key. 설정 필드 키입니다.
- * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param key - Setting field key. 설정 필드 키.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
  */
 async function applySettingDatabaseField(
   key: SettingDatabaseKey,
@@ -723,9 +723,9 @@ async function applyCharactersDatabaseField(value: PluginDatabase): Promise<void
 
 /**
  * Applies the `modules` database key.
- * `modules` 데이터베이스 키를 적용합니다.
+ * `modules` 데이터베이스 키를 적용함.
  *
- * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
  */
 async function applyModulesDatabaseField(value: PluginDatabase): Promise<void> {
   const modules = value.modules;
@@ -737,10 +737,10 @@ async function applyModulesDatabaseField(value: PluginDatabase): Promise<void> {
 
 /**
  * Applies the `enabledModules` database key.
- * `enabledModules` 데이터베이스 키를 적용합니다.
+ * `enabledModules` 데이터베이스 키를 적용함.
  *
- * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
  */
 async function applyEnabledModulesDatabaseField(
   value: PluginDatabase,
@@ -752,10 +752,10 @@ async function applyEnabledModulesDatabaseField(
 
 /**
  * Applies the `plugins` database key, unless in lite mode.
- * 라이트 모드가 아닐 경우 `plugins` 데이터베이스 키를 적용합니다.
+ * 라이트 모드가 아닐 경우 `plugins` 데이터베이스 키를 적용함.
  *
- * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
- * @param lite - Whether lite mode is active. 라이트 모드 활성화 여부입니다.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
+ * @param lite - Whether lite mode is active. 라이트 모드 활성화 여부.
  */
 async function applyPluginsDatabaseField(
   value: PluginDatabase,
@@ -771,9 +771,9 @@ async function applyPluginsDatabaseField(
 
 /**
  * Applies the `personas` database key.
- * `personas` 데이터베이스 키를 적용합니다.
+ * `personas` 데이터베이스 키를 적용함.
  *
- * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
  */
 async function applyPersonasDatabaseField(value: PluginDatabase): Promise<void> {
   const personas = value.personas;
@@ -785,9 +785,9 @@ async function applyPersonasDatabaseField(value: PluginDatabase): Promise<void> 
 
 /**
  * Applies the `selectedPersona` database key.
- * `selectedPersona` 데이터베이스 키를 적용합니다.
+ * `selectedPersona` 데이터베이스 키를 적용함.
  *
- * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
  */
 async function applySelectedPersonaDatabaseField(
   value: PluginDatabase,
@@ -800,10 +800,10 @@ async function applySelectedPersonaDatabaseField(
 
 /**
  * Applies the `pluginCustomStorage` database key.
- * `pluginCustomStorage` 데이터베이스 키를 적용합니다.
+ * `pluginCustomStorage` 데이터베이스 키를 적용함.
  *
- * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
  */
 async function applyPluginCustomStorageDatabaseField(
   value: PluginDatabase,
@@ -822,12 +822,12 @@ async function applyPluginCustomStorageDatabaseField(
  * Applies a non-preset, non-setting database key, falling back to custom
  * storage for unknown keys.
  * 프리셋·설정이 아닌 데이터베이스 키를 적용하고, 알 수 없는 키는 사용자 정의
- * 저장소로 대체합니다.
+ * 저장소로 대체함.
  *
- * @param key - Database key. 데이터베이스 키입니다.
- * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @param lite - Whether lite mode is active. 라이트 모드 활성화 여부입니다.
+ * @param key - Database key. 데이터베이스 키.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
+ * @param lite - Whether lite mode is active. 라이트 모드 활성화 여부.
  */
 async function applyOtherDatabaseField(
   key: string,

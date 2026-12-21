@@ -82,7 +82,7 @@ export class HypaProcesser {
 
   /**
    * Loads embedding configuration lazily from SQL storage once per processor.
-   * SQL 저장소에서 프로세서당 한 번 임베딩 설정을 지연 로드합니다.
+   * SQL 저장소에서 프로세서당 한 번 임베딩 설정을 지연 로드함.
    */
   protected async ensureSettings(): Promise<void> {
     if (this.settingsLoaded) return;
@@ -311,9 +311,12 @@ export class HypaProcesser {
   }
 
   /**
-   * Prepare a Node-side text vector index without materializing every cached
+   * Prepares a Node-side text vector index without materializing every cached
    * embedding in browser memory. Only vectors missing from the server index are
    * read from IndexedDB or requested from the embedding API.
+   * 브라우저 메모리에 모든 캐시된 임베딩을 적재하지 않고 Node 측 텍스트 벡터
+   * 인덱스를 준비함. 서버 인덱스에 없는 벡터만 IndexedDB에서 읽거나 임베딩
+   * API로 요청함.
    */
   async prepareServerTextIndex(texts: string[]): Promise<boolean> {
     await this.ensureSettings();
@@ -410,7 +413,7 @@ export class HypaProcesser {
    * Loads embeddings for the given texts from cache, embedding the uncached
    * remainder through the configured provider.
    * 주어진 텍스트의 임베딩을 캐시에서 로드하고, 캐시에 없는 나머지는
-   * 설정된 프로세서로 임베딩합니다.
+   * 설정된 제공자로 임베딩함.
    */
   private async loadEmbeddingsByText(
     uniqueTexts: string[],

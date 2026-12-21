@@ -26,9 +26,9 @@ const PERSONA_LIST_LIMIT = 1000;
  * Sends only changed persona fields, reorders only moved personas, and removes
  * personas omitted from `setDatabase({ personas })`.
  *
- * 사용자 페르소나를 위한 플러그인 V3 레거시 컬렉션 동기화기입니다. 변경된
+ * 사용자 페르소나를 위한 플러그인 V3 레거시 컬렉션 동기화기. 변경된
  * 필드만 업데이트하고, 위치가 바뀐 페르소나만 이동하며, `setDatabase({ personas })`에서
- * 제외된 페르소나만 삭제합니다.
+ * 제외된 페르소나만 삭제함.
  */
 export class PersonaCollectionSync extends LegacyCollectionSync<
   RisuPersona,

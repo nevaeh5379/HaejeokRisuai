@@ -4,11 +4,11 @@ import type { ActiveChatView, RegisterCallbackResult } from "../../types";
 
 /**
  * Finds the latest user message and the user message right before it.
- * 최신 사용자 메시지와 그 직전 사용자 메시지를 찾습니다.
+ * 최신 사용자 메시지와 그 직전 사용자 메시지를 찾음.
  *
- * @param chat - Active chat view containing messages. 메시지를 담은 활성 채팅 뷰입니다.
- * @param fromIndex - Index to start scanning backwards from. 뒤로 스캔을 시작할 인덱스입니다.
- * @returns Latest user message and previous user message when found. 찾은 최신·이전 사용자 메시지입니다.
+ * @param chat - Active chat view containing messages. 메시지를 담은 활성 채팅 뷰.
+ * @param fromIndex - Index to start scanning backwards from. 뒤로 스캔을 시작할 인덱스.
+ * @returns Latest user message and previous user message when found. 찾은 최신·이전 사용자 메시지.
  */
 function findUserMessagePair(
   chat: ActiveChatView,
@@ -34,10 +34,10 @@ function findUserMessagePair(
 
 /**
  * Formats a millisecond duration as `HH:MM:SS`.
- * 밀리초 단위 기간을 `HH:MM:SS` 형식으로 서식합니다.
+ * 밀리초 단위 기간을 `HH:MM:SS` 형식으로 서식함.
  *
- * @param durationMs - Duration in milliseconds. 밀리초 단위 기간입니다.
- * @returns Formatted duration string. 서식된 기간 문자열입니다.
+ * @param durationMs - Duration in milliseconds. 밀리초 단위 기간.
+ * @returns Formatted duration string. 서식된 기간 문자열.
  */
 function formatDuration(durationMs: number): string {
   let seconds = Math.floor(durationMs / 1000);
@@ -56,7 +56,7 @@ function formatDuration(durationMs: number): string {
 
 /**
  * CBS function `{{messageidleduration}}`.
- * `{{messageidleduration}}` CBS 함수입니다.
+ * `{{messageidleduration}}` CBS 함수.
  */
 export class MessageIdleDurationCbsFunction extends CbsFunction {
   readonly name = "messageidleduration";
@@ -66,10 +66,10 @@ export class MessageIdleDurationCbsFunction extends CbsFunction {
 
   /**
    * Runs `{{messageidleduration}}` and returns the result.
-   * `{{messageidleduration}}`을 실행해 결과를 반환합니다.
+   * `{{messageidleduration}}`을 실행해 결과를 반환함.
    *
-   * @param params - Positional CBS execution tuple `[ctx, str, matcherArg, args, vars]`; only used entries are destructured. 위치 기반 CBS 실행 튜플 `[ctx, str, matcherArg, args, vars]`이며 필요한 항목만 구조 분해합니다.
-   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`입니다.
+   * @param params - Positional CBS execution tuple `[ctx, str, matcherArg, args, vars]`; only used entries are destructured. 위치 기반 CBS 실행 튜플 `[ctx, str, matcherArg, args, vars]`. 필요한 항목만 구조 분해함.
+   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(...[ctx, , matcherArg]: CbsExecuteParams): RegisterCallbackResult {
     if (matcherArg.tokenizeAccurate) return `00:00:00`;

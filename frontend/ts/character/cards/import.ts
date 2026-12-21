@@ -28,8 +28,8 @@ import type {
  * Imports a `.json` character file argument.
  * `.json` 캐릭터 파일 인자를 가져옵니다.
  *
- * @param f - Input file argument. 입력 파일 인자입니다.
- * @returns The new index on success, otherwise null. 성공 시 새 인덱스이며 그 외에는 null입니다.
+ * @param f - Input file argument. 입력 파일 인자.
+ * @returns The new index on success, otherwise null. 성공 시 새 인덱스, 그 외에는 null.
  */
 async function importJsonFile(f: ImportProcessFile): Promise<number | null> {
   if (f.data instanceof ReadableStream) return null;
@@ -55,10 +55,10 @@ async function importJsonFile(f: ImportProcessFile): Promise<number | null> {
 
 /**
  * Runs the whole character import pipeline for one file argument.
- * 파일 인자 하나에 대한 캐릭터 가져오기 파이프라인 전체를 실행합니다.
+ * 파일 인자 하나에 대한 캐릭터 가져오기 파이프라인 전체를 실행함.
  *
- * @param f - Input file argument. 입력 파일 인자입니다.
- * @returns The character when requested, otherwise the new index or null. 요청 시 캐릭터이며, 그 외에는 새 인덱스 또는 null입니다.
+ * @param f - Input file argument. 입력 파일 인자.
+ * @returns The character when requested, otherwise the new index or null. 요청 시 캐릭터, 그 외에는 새 인덱스 또는 null.
  */
 async function runImportProcess(
   f: ImportProcessFile,
@@ -115,10 +115,10 @@ export async function importCharacter() {
 
 /**
  * Imports one character file, optionally returning the created character.
- * 캐릭터 파일 하나를 가져오며 선택적으로 생성된 캐릭터를 반환합니다.
+ * 캐릭터 파일 하나를 가져오며 선택적으로 생성된 캐릭터를 반환함.
  *
- * @param f - Input file argument. 입력 파일 인자입니다.
- * @returns The created character when `returnCharacter` is true, otherwise the new index or null. `returnCharacter`가 true면 생성된 캐릭터, 그 외에는 새 인덱스 또는 null입니다.
+ * @param f - Input file argument. 입력 파일 인자.
+ * @returns The created character when `returnCharacter` is true, otherwise the new index or null. `returnCharacter`가 true면 생성된 캐릭터, 그 외에는 새 인덱스 또는 null.
  */
 export async function importCharacterProcess(
   f: ImportProcessFile & { returnCharacter: true },
@@ -136,9 +136,9 @@ export async function importCharacterProcess(
  * Fetches one charx path through Tauri and imports it.
  * Tauri를 통해 charx 경로 하나를 가져와 가져옵니다.
  *
- * @param path - Full file path. 전체 파일 경로입니다.
- * @param name - File base name. 파일 기본 이름입니다.
- * @param convertFileSrc - Tauri file URL converter. Tauri 파일 URL 변환기입니다.
+ * @param path - Full file path. 전체 파일 경로.
+ * @param name - File base name. 파일 기본 이름.
+ * @param convertFileSrc - Tauri file URL converter. Tauri 파일 URL 변환기.
  */
 async function importCharxPath(
   path: string,
@@ -168,7 +168,7 @@ async function importCharxPath(
  * Imports the given Tauri file paths through the shared import queue.
  * 주어진 Tauri 파일 경로를 공유 가져오기 큐를 통해 가져옵니다.
  *
- * @param paths - File paths to import. 가져올 파일 경로입니다.
+ * @param paths - File paths to import. 가져올 파일 경로.
  */
 async function importFiles(paths: string[]): Promise<void> {
   const { convertFileSrc } = await import("@tauri-apps/api/core");
@@ -186,9 +186,9 @@ const importQueue = Promise.resolve();
 
 /**
  * Enqueues character file imports so they run one after another.
- * 캐릭터 파일 가져오기를 순차적으로 실행되도록 대기열에 넣습니다.
+ * 캐릭터 파일 가져오기를 순차적으로 실행되도록 대기열에 넣음.
  *
- * @param paths - File paths to import. 가져올 파일 경로입니다.
+ * @param paths - File paths to import. 가져올 파일 경로.
  */
 export async function enqueueFiles(paths: string[]) {
   return importQueue
@@ -200,7 +200,7 @@ export async function enqueueFiles(paths: string[]) {
 
 /**
  * Runs the URL/hash driven import flow.
- * URL/해시 기반 가져오기 흐름을 실행합니다.
+ * URL/해시 기반 가져오기 흐름을 실행함.
  */
 export async function characterURLImport() {
   return await runCharacterUrlImport();
@@ -210,11 +210,11 @@ export async function characterURLImport() {
  * Imports a spec character card into storage.
  * 스펙 캐릭터 카드를 저장소에 가져옵니다.
  *
- * @param card - Spec card. 스펙 카드입니다.
- * @param img - Optional card image. 선택적 카드 이미지입니다.
- * @param mode - Import mode. 가져오기 모드입니다.
- * @param options - Extra options. 추가 옵션입니다.
- * @returns The character when requested, otherwise the success flag. 요청 시 캐릭터이며, 그 외에는 성공 여부입니다.
+ * @param card - Spec card. 스펙 카드.
+ * @param img - Optional card image. 선택적 카드 이미지.
+ * @param mode - Import mode. 가져오기 모드.
+ * @param options - Extra options. 추가 옵션.
+ * @returns The character when requested, otherwise the success flag. 요청 시 캐릭터, 그 외에는 성공 여부.
  */
 export async function importCharacterCardSpec(
   card: CharacterCardV2Risu | CharacterCardV3,

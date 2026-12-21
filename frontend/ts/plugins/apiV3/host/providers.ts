@@ -33,11 +33,11 @@ type ProviderFunction = (
 
 /**
  * Builds the identity fields of a plugin provider model.
- * 플러그인 제공자 모델의 식별 필드를 만듭니다.
+ * 플러그인 제공자 모델의 식별 필드를 생성함.
  *
- * @param name - Provider name. 제공자 이름입니다.
- * @param options - Provider options. 제공자 옵션입니다.
- * @returns Identity fields for the model. 모델의 식별 필드입니다.
+ * @param name - Provider name. 제공자 이름.
+ * @param options - Provider options. 제공자 옵션.
+ * @returns Identity fields for the model. 모델의 식별 필드.
  */
 function providerModelIdentity(
   name: string,
@@ -52,11 +52,11 @@ function providerModelIdentity(
 
 /**
  * Builds the display name fields of a plugin provider model.
- * 플러그인 제공자 모델의 표시 이름 필드를 만듭니다.
+ * 플러그인 제공자 모델의 표시 이름 필드를 생성함.
  *
- * @param name - Provider name fallback. 제공자 이름 폴백입니다.
- * @param options - Provider options. 제공자 옵션입니다.
- * @returns Display name fields for the model. 모델의 표시 이름 필드입니다.
+ * @param name - Provider name fallback. 제공자 이름 폴백.
+ * @param options - Provider options. 제공자 옵션.
+ * @returns Display name fields for the model. 모델의 표시 이름 필드.
  */
 function providerModelNames(
   name: string,
@@ -71,10 +71,10 @@ function providerModelNames(
 
 /**
  * Builds the capability fields of a plugin provider model.
- * 플러그인 제공자 모델의 기능 필드를 만듭니다.
+ * 플러그인 제공자 모델의 기능 필드를 생성함.
  *
- * @param options - Provider options. 제공자 옵션입니다.
- * @returns Capability fields for the model. 모델의 기능 필드입니다.
+ * @param options - Provider options. 제공자 옵션.
+ * @returns Capability fields for the model. 모델의 기능 필드.
  */
 function providerModelCapabilities(options?: PluginV3ProviderOptions) {
   return {
@@ -98,11 +98,11 @@ function providerModelCapabilities(options?: PluginV3ProviderOptions) {
 
 /**
  * Builds the `LLMModel` metadata exposed for a plugin provider.
- * 플러그인 제공자를 위해 노출되는 `LLMModel` 메타데이터를 만듭니다.
+ * 플러그인 제공자에 노출할 `LLMModel` 메타데이터를 생성함.
  *
- * @param name - Provider name. 제공자 이름입니다.
- * @param options - Provider options. 제공자 옵션입니다.
- * @returns Model metadata for the provider. 제공자의 모델 메타데이터입니다.
+ * @param name - Provider name. 제공자 이름.
+ * @param options - Provider options. 제공자 옵션.
+ * @returns Model metadata for the provider. 제공자의 모델 메타데이터.
  */
 function buildPluginProviderModel(
   name: string,
@@ -116,12 +116,12 @@ function buildPluginProviderModel(
 
 /**
  * Registers a provider function and its options in the plugin stores.
- * 플러그인 스토어에 제공자 함수와 옵션을 등록합니다.
+ * 플러그인 스토어에 제공자 함수와 옵션을 등록함.
  *
- * @param name - Provider name. 제공자 이름입니다.
- * @param func - Provider implementation. 제공자 구현입니다.
- * @param options - Provider options. 제공자 옵션입니다.
- * @param getPermission - Permission checker. 권한 검사기입니다.
+ * @param name - Provider name. 제공자 이름.
+ * @param func - Provider implementation. 제공자 구현.
+ * @param options - Provider options. 제공자 옵션.
+ * @param getPermission - Permission checker. 권한 검사기.
  */
 function registerProviderEntry(
   name: string,

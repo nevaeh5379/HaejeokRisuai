@@ -1,9 +1,9 @@
 /**
  * Parses RPG dice notation such as `2d6` or `20` into dice count and sides.
- * `2d6` 또는 `20` 같은 RPG 주사위 표기를 주사위 개수와 면 수로 해석합니다.
+ * `2d6` 또는 `20` 같은 RPG 주사위 표기를 주사위 개수와 면 수로 해석함.
  *
- * @param text - Dice notation string. 주사위 표기 문자열입니다.
- * @returns Parsed dice count and side count. 해석된 주사위 개수와 면 수입니다.
+ * @param text - Dice notation string. 주사위 표기 문자열.
+ * @returns Parsed dice count and side count. 해석된 주사위 개수와 면 수.
  */
 export function parseDiceNotation(text: string): {
   num: number;

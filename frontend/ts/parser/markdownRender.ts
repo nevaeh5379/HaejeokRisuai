@@ -67,10 +67,10 @@ type SanitizedAttributeInfo = {
 
 /**
  * Removes iframe nodes unless they point at the YouTube embed host.
- * YouTube 임베드 호스트가 아닌 iframe 노드를 제거합니다.
+ * YouTube 임베드 호스트가 아닌 iframe 노드를 제거함.
  *
- * @param node - Iframe element. iframe 요소입니다.
- * @returns `true` when the node was removed. 노드가 제거되면 `true`입니다.
+ * @param node - Iframe element. iframe 요소.
+ * @returns `true` when the node was removed. 노드가 제거되면 `true`.
  */
 function removeNonEmbedIframe(node: Element): boolean {
   const src = node.getAttribute("src") || "";
@@ -81,9 +81,9 @@ function removeNonEmbedIframe(node: Element): boolean {
 
 /**
  * Applies the image hiding/loading policy to a sanitized img node.
- * 새니티즈된 img 노드에 이미지 숨김/로딩 정책을 적용합니다.
+ * 새니티즈된 img 노드에 이미지 숨김/로딩 정책을 적용함.
  *
- * @param node - Img element. img 요소입니다.
+ * @param node - Img element. img 요소.
  */
 function handleSanitizedImage(node: Element): void {
   // Hide external images when hideAllImages is enabled
@@ -115,9 +115,9 @@ DOMPurify.addHook("uponSanitizeElement", (node, data) => {
 
 /**
  * Returns whether the dark color scheme is active.
- * 다크 색상 스킴이 활성인지 반환합니다.
+ * 다크 색상 스킴이 활성인지 반환함.
  *
- * @returns `true` for the dark scheme. 다크 스킴이면 `true`입니다.
+ * @returns `true` for the dark scheme. 다크 스킴이면 `true`.
  */
 function isDarkTheme(): boolean {
   return get(ColorSchemeTypeStore) === "dark";
@@ -125,9 +125,9 @@ function isDarkTheme(): boolean {
 
 /**
  * Returns the configured color adaptation engine.
- * 설정된 색상 조정 엔진을 반환합니다.
+ * 설정된 색상 조정 엔진을 반환함.
  *
- * @returns Color engine. 색상 엔진입니다.
+ * @returns Color engine. 색상 엔진.
  */
 function currentColorEngine(): ColorAdaptEngine {
   return currentParserSettings().colorAdaptEngine ?? "oklch";
@@ -135,9 +135,9 @@ function currentColorEngine(): ColorAdaptEngine {
 
 /**
  * Strips background image URLs and adapts an inline style attribute.
- * 배경 이미지 URL을 제거하고 인라인 스타일 속성을 조정합니다.
+ * 배경 이미지 URL을 제거하고 인라인 스타일 속성을 조정함.
  *
- * @param data - Attribute data. 속성 데이터입니다.
+ * @param data - Attribute data. 속성 데이터.
  */
 function adaptStyleAttr(data: SanitizedAttributeInfo): void {
   const settings = currentParserSettings();
@@ -166,9 +166,9 @@ function adaptStyleAttr(data: SanitizedAttributeInfo): void {
 
 /**
  * Adapts a background-color attribute value.
- * 배경색 속성 값을 조정합니다.
+ * 배경색 속성 값을 조정함.
  *
- * @param data - Attribute data. 속성 데이터입니다.
+ * @param data - Attribute data. 속성 데이터.
  */
 function adaptBgColorAttr(data: SanitizedAttributeInfo): void {
   const settings = currentParserSettings();
@@ -184,9 +184,9 @@ function adaptBgColorAttr(data: SanitizedAttributeInfo): void {
 
 /**
  * Adapts a foreground color attribute value.
- * 전경색 속성 값을 조정합니다.
+ * 전경색 속성 값을 조정함.
  *
- * @param data - Attribute data. 속성 데이터입니다.
+ * @param data - Attribute data. 속성 데이터.
  */
 function adaptColorAttr(data: SanitizedAttributeInfo): void {
   const settings = currentParserSettings();
@@ -202,9 +202,9 @@ function adaptColorAttr(data: SanitizedAttributeInfo): void {
 
 /**
  * Prefixes every non-namespaced class name with `x-risu-`.
- * 네임스페이스가 없는 모든 클래스 이름에 `x-risu-`를 붙입니다.
+ * 네임스페이스가 없는 모든 클래스 이름에 `x-risu-`를 붙.
  *
- * @param data - Attribute data. 속성 데이터입니다.
+ * @param data - Attribute data. 속성 데이터.
  */
 function scopeClassAttr(data: SanitizedAttributeInfo): void {
   if (!data.attrValue) return;
@@ -222,10 +222,10 @@ function scopeClassAttr(data: SanitizedAttributeInfo): void {
 
 /**
  * Opens external links in a new tab and blanks unsafe hrefs.
- * 외부 링크는 새 탭에서 열고 안전하지 않은 href는 비웁니다.
+ * 외부 링크는 새 탭에서 열고 안전하지 않은 href는 비움.
  *
- * @param node - Anchor element. 앵커 요소입니다.
- * @param data - Attribute data. 속성 데이터입니다.
+ * @param node - Anchor element. 앵커 요소.
+ * @param data - Attribute data. 속성 데이터.
  */
 function handleHrefAttr(
   node: Element,
@@ -285,10 +285,10 @@ const replacements = [
 
 /**
  * Restores placeholder characters back to their literal symbols.
- * 플레이스홀더 문자를 다시 리터럴 기호로 복원합니다.
+ * 플레이스홀더 문자를 다시 리터럴 기호로 복원함.
  *
- * @param text - Text with placeholders. 플레이스홀더가 들어간 텍스트입니다.
- * @returns Unescaped text. 이스케이프가 풀린 텍스트입니다.
+ * @param text - Text with placeholders. 플레이스홀더가 들어간 텍스트.
+ * @returns Unescaped text. 이스케이프가 풀린 텍스트.
  */
 export function risuUnescape(text: string): string {
   return text.replace(/[\uE9b8-\uE9bf]/g, (f) => {
@@ -299,10 +299,10 @@ export function risuUnescape(text: string): string {
 
 /**
  * Escapes literal curly brace and parenthesis characters into placeholders.
- * 리터럴 중괄호/괄호 문자를 플레이스홀더로 이스케이프합니다.
+ * 리터럴 중괄호/괄호 문자를 플레이스홀더로 이스케이프함.
  *
- * @param text - Text to escape. 이스케이프할 텍스트입니다.
- * @returns Escaped text. 이스케이프된 텍스트입니다.
+ * @param text - Text to escape. 이스케이프할 텍스트.
+ * @returns Escaped text. 이스케이프된 텍스트.
  */
 export function risuEscape(text: string): string {
   return text.replace(/[{}()]/g, (f) => {
@@ -323,10 +323,10 @@ export function risuEscape(text: string): string {
 
 /**
  * Renders `$$...$$` KaTeX blocks, falling back to the raw match on error.
- * `$$...$$` KaTeX 블록을 렌더링하고 실패 시 원본 일치 그대로 반환합니다.
+ * `$$...$$` KaTeX 블록을 렌더링하고 실패 시 원본 일치 그대로 반환함.
  *
- * @param text - Markdown source. 마크다운 원본입니다.
- * @returns Text with rendered KaTeX. KaTeX가 렌더링된 텍스트입니다.
+ * @param text - Markdown source. 마크다운 원본.
+ * @returns Text with rendered KaTeX. KaTeX가 렌더링된 텍스트.
  */
 function renderKaTeX(text: string): string {
   return text.replace(/\$\$(.*?)\$\$/gs, (match: string, content: string) => {
@@ -350,11 +350,11 @@ function renderKaTeX(text: string): string {
 
 /**
  * Replaces all quote placeholders with the configured quote characters.
- * 모든 따옴표 플레이스홀더를 설정된 따옴표 문자로 바꿉니다.
+ * 모든 따옴표 플레이스홀더를 설정된 따옴표 문자로 바꿈.
  *
- * @param text - Markdown output. 마크다운 출력입니다.
- * @param quotes - Quote characters. 따옴표 문자들입니다.
- * @returns Text with plain quotes. 일반 따옴표로 바뀐 텍스트입니다.
+ * @param text - Markdown output. 마크다운 출력.
+ * @param quotes - Quote characters. 따옴표 문자들.
+ * @returns Text with plain quotes. 일반 따옴표로 바뀐 텍스트.
  */
 function replaceQuotePairs(text: string, quotes: string[]): string {
   return text
@@ -366,11 +366,11 @@ function replaceQuotePairs(text: string, quotes: string[]): string {
 
 /**
  * Wraps quoted spans into blockquote markup.
- * 인용 구간을 인용문 마크업으로 감쌉니다.
+ * 인용 구간을 인용문 마크업으로 감쌈.
  *
- * @param text - Markdown output. 마크다운 출력입니다.
- * @param quotes - Quote characters. 따옴표 문자들입니다.
- * @returns Text with blockquote markup. 인용문 마크업이 들어간 텍스트입니다.
+ * @param text - Markdown output. 마크다운 출력.
+ * @param quotes - Quote characters. 따옴표 문자들.
+ * @returns Text with blockquote markup. 인용문 마크업이 들어간 텍스트.
  */
 function applyBlockquoteStyling(text: string, quotes: string[]): string {
   return text
@@ -387,11 +387,11 @@ function applyBlockquoteStyling(text: string, quotes: string[]): string {
 
 /**
  * Wraps unstyled quote spans in highlight marks.
- * 스타일 없는 인용 구간을 하이라이트 마크로 감쌉니다.
+ * 스타일 없는 인용 구간을 하이라이트 마크로 감쌈.
  *
- * @param text - Markdown output. 마크다운 출력입니다.
- * @param quotes - Quote characters. 따옴표 문자들입니다.
- * @returns Text with quote marks. 따옴표 마크가 들어간 텍스트입니다.
+ * @param text - Markdown output. 마크다운 출력.
+ * @param quotes - Quote characters. 따옴표 문자들.
+ * @returns Text with quote marks. 따옴표 마크가 들어간 텍스트.
  */
 function wrapQuoteMarks(text: string, quotes: string[]): string {
   return text
@@ -403,11 +403,11 @@ function wrapQuoteMarks(text: string, quotes: string[]): string {
 
 /**
  * Renders markdown through the given markdown-it instance with quote styling.
- * 지정된 markdown-it 인스턴스로 마크다운을 렌더링하고 따옴표 스타일을 적용합니다.
+ * 지정된 markdown-it 인스턴스로 마크다운을 렌더링하고 따옴표 스타일을 적용함.
  *
- * @param mdInstance - Markdown-it instance. markdown-it 인스턴스입니다.
- * @param data - Markdown source. 마크다운 원본입니다.
- * @returns Rendered HTML. 렌더링된 HTML입니다.
+ * @param mdInstance - Markdown-it instance. markdown-it 인스턴스.
+ * @param data - Markdown source. 마크다운 원본.
+ * @returns Rendered HTML. 렌더링된 HTML.
  */
 function renderMarkdown(mdInstance: MarkdownItInstance, data: string): string {
   const settings = currentParserSettings();
@@ -591,10 +591,10 @@ const HLJS_ENTRIES: Record<string, HljsEntry | undefined> = {
 
 /**
  * Resolves a highlight.js language alias to its registration details.
- * 하이라이트js 언어 별칭을 등록 정보로 해석합니다.
+ * 하이라이트js 언어 별칭을 등록 정보로 해석함.
  *
- * @param alias - Language alias from the code fence. 코드 펜스의 언어 별칭입니다.
- * @returns Language name, file extension, and lazy module. 언어 이름, 파일 확장자, 지연 로드 모듈입니다.
+ * @param alias - Language alias from the code fence. 코드 펜스의 언어 별칭.
+ * @returns Language name, file extension, and lazy module. 언어 이름, 파일 확장자, 지연 로드 모듈.
  */
 async function resolveHljsEntry(alias: string): Promise<{
   lang: string;
@@ -614,14 +614,14 @@ async function resolveHljsEntry(alias: string): Promise<{
 
 /**
  * Replaces one highlight placeholder with escaped, error, or highlighted code.
- * 하이라이트 플레이스홀더를 이스케이프/에러/강조된 코드로 대체합니다.
+ * 하이라이트 플레이스홀더를 이스케이프/에러/강조된 코드로 대체함.
  *
- * @param rendered - Rendered markdown so far. 지금까지 렌더링된 마크다운입니다.
- * @param placeholder - Placeholder text. 플레이스홀더 텍스트입니다.
- * @param code - Code content. 코드 내용입니다.
- * @param lang - Resolved language. 해석된 언어입니다.
- * @param fileExt - File extension label. 파일 확장자 레이블입니다.
- * @returns Updated rendered markdown. 갱신된 렌더링 마크다운입니다.
+ * @param rendered - Rendered markdown so far. 지금까지 렌더링된 마크다운.
+ * @param placeholder - Placeholder text. 플레이스홀더 텍스트.
+ * @param code - Code content. 코드 내용.
+ * @param lang - Resolved language. 해석된 언어.
+ * @param fileExt - File extension label. 파일 확장자 레이블.
+ * @returns Updated rendered markdown. 갱신된 렌더링 마크다운.
  */
 function renderPlaceholderCode(
   rendered: string,
@@ -654,11 +654,11 @@ function renderPlaceholderCode(
 
 /**
  * Processes a single highlight placeholder inside the rendered markdown.
- * 렌더링된 마크다운에서 단일 하이라이트 플레이스홀더를 처리합니다.
+ * 렌더링된 마크다운에서 단일 하이라이트 플레이스홀더를 처리함.
  *
- * @param rendered - Rendered markdown so far. 지금까지 렌더링된 마크다운입니다.
- * @param placeholder - Placeholder match. 플레이스홀더 일치입니다.
- * @returns Updated rendered markdown. 갱신된 렌더링 마크다운입니다.
+ * @param rendered - Rendered markdown so far. 지금까지 렌더링된 마크다운.
+ * @param placeholder - Placeholder match. 플레이스홀더 일치.
+ * @returns Updated rendered markdown. 갱신된 렌더링 마크다운.
  */
 async function renderHighlightPlaceholder(
   rendered: string,
@@ -679,10 +679,10 @@ async function renderHighlightPlaceholder(
 
 /**
  * Renders markdown and replaces highlight.js code placeholders lazily.
- * 마크다운을 렌더링하고 하이라이트js 코드 플레이스홀더를 지연 치환합니다.
+ * 마크다운을 렌더링하고 하이라이트js 코드 플레이스홀더를 지연 치환함.
  *
- * @param data - Markdown source. 마크다운 원본입니다.
- * @returns Rendered HTML with highlighted code. 코드가 강조된 렌더링 HTML입니다.
+ * @param data - Markdown source. 마크다운 원본.
+ * @returns Rendered HTML with highlighted code. 코드가 강조된 렌더링 HTML.
  */
 export async function renderHighlightableMarkdown(
   data: string,
@@ -789,10 +789,10 @@ const styleRegex = /<style>(.+?)<\/style>/gms;
 
 /**
  * Encodes `<style>` bodies into hex-encoded `<risu-style>` placeholders.
- * `<style>` 본체를 hex 인코딩된 `<risu-style>` 플레이스홀더로 변환합니다.
+ * `<style>` 본체를 hex 인코딩된 `<risu-style>` 플레이스홀더로 변환함.
  *
- * @param txt - Markdown source. 마크다운 원본입니다.
- * @returns Text with encoded style blocks. 인코딩된 스타일 블록이 들어간 텍스트입니다.
+ * @param txt - Markdown source. 마크다운 원본.
+ * @returns Text with encoded style blocks. 인코딩된 스타일 블록이 들어간 텍스트.
  */
 export function encodeStyle(txt: string): string {
   return txt.replaceAll(styleRegex, (f: string, c1: string) => {
@@ -802,10 +802,10 @@ export function encodeStyle(txt: string): string {
 
 /**
  * Prefixes one CSS selector with the `.chattext` scope and adapts class names.
- * 하나의 CSS 선택자에 `.chattext` 스코프를 붙이고 클래스 이름을 조정합니다.
+ * 하나의 CSS 선택자에 `.chattext` 스코프를 붙이고 클래스 이름을 조정함.
  *
- * @param selector - Raw selector. 원본 선택자입니다.
- * @returns Scoped selector. 스코프가 붙은 선택자입니다.
+ * @param selector - Raw selector. 원본 선택자.
+ * @returns Scoped selector. 스코프가 붙은 선택자.
  */
 function scopeSelector(selector: string): string {
   const parser = cssSelectorParser((root) => {
@@ -821,10 +821,10 @@ function scopeSelector(selector: string): string {
 
 /**
  * Maps a CSS property name to its color adaptation role.
- * CSS 속성 이름을 색상 조정 역할에 매핑합니다.
+ * CSS 속성 이름을 색상 조정 역할에 매핑함.
  *
- * @param prop - Lowercased property name. 소문자 변환된 속성 이름입니다.
- * @returns Color role or `null`. 색상 역할 또는 `null`입니다.
+ * @param prop - Lowercased property name. 소문자 변환된 속성 이름.
+ * @returns Color role or `null`. 색상 역할 또는 `null`.
  */
 function resolveColorRole(prop: string): ColorRole | null {
   if (
@@ -848,11 +848,11 @@ function resolveColorRole(prop: string): ColorRole | null {
 
 /**
  * Adapts one declaration value to the current color scheme.
- * 하나의 선언 값을 현재 색상 스킴에 맞게 조정합니다.
+ * 하나의 선언 값을 현재 색상 스킴에 맞게 조정함.
  *
- * @param decl - Declaration node. 선언 노드입니다.
- * @param isDark - Whether the dark scheme is active. 다크 스킴 활성 여부입니다.
- * @param engine - Color adaptation engine. 색상 조정 엔진입니다.
+ * @param decl - Declaration node. 선언 노드.
+ * @param isDark - Whether the dark scheme is active. 다크 스킴 활성 여부.
+ * @param engine - Color adaptation engine. 색상 조정 엔진.
  */
 function adaptDeclarationColor(
   decl: CssDeclarationAST,
@@ -867,9 +867,9 @@ function adaptDeclarationColor(
 
 /**
  * Adapts all declarations of a CSS rule to the current color scheme.
- * CSS 규칙의 모든 선언을 현재 색상 스킴에 맞게 조정합니다.
+ * CSS 규칙의 모든 선언을 현재 색상 스킴에 맞게 조정함.
  *
- * @param rule - Rule node. 규칙 노드입니다.
+ * @param rule - Rule node. 규칙 노드.
  */
 function adaptRuleDeclarations(rule: CssRuleAST): void {
   const isDark = get(ColorSchemeTypeStore) === "dark";
@@ -883,9 +883,9 @@ function adaptRuleDeclarations(rule: CssRuleAST): void {
 
 /**
  * Scopes selectors and adapts colors of a single CSS rule.
- * 단일 CSS 규칙의 선택자를 스코프하고 색상을 조정합니다.
+ * 단일 CSS 규칙의 선택자를 스코프하고 색상을 조정함.
  *
- * @param rule - Rule node. 규칙 노드입니다.
+ * @param rule - Rule node. 규칙 노드.
  */
 function decodeCssRule(rule: CssRuleAST): void {
   for (let i = 0; i < rule.selectors.length; i++) {
@@ -900,10 +900,10 @@ function decodeCssRule(rule: CssRuleAST): void {
 
 /**
  * Recursively scopes selectors and adapts colors of a decoded CSS rule.
- * 디코드된 CSS 규칙의 선택자를 재귀적으로 스코프하고 색상을 조정합니다.
+ * 디코드된 CSS 규칙의 선택자를 재귀적으로 스코프하고 색상을 조정함.
  *
- * @param rule - CSS AST node. CSS AST 노드입니다.
- * @returns The same rule node. 동일한 규칙 노드입니다.
+ * @param rule - CSS AST node. CSS AST 노드.
+ * @returns The same rule node. 동일한 규칙 노드.
  */
 function decodeStyleRule<T extends CssAtRuleAST | CssDeclarationAST>(
   rule: T,
@@ -930,12 +930,12 @@ function decodeStyleRule<T extends CssAtRuleAST | CssDeclarationAST>(
 
 /**
  * Sanitizes markdown output and rewrites encoded `<risu-style>` blocks.
- * 마크다운 출력을 새니티즈하고 인코딩된 `<risu-style>` 블록을 다시 씁니다.
+ * 마크다운 출력을 새니티즈하고 인코딩된 `<risu-style>` 블록을 다시 씀.
  *
- * @param data - Markdown HTML. 마크다운 HTML입니다.
- * @param purifyConfig - DOMPurify config. DOMPurify 설정입니다.
- * @param settings - Optional settings snapshot. 선택적 설정 스냅샷입니다.
- * @returns Sanitized HTML. 새니티즈된 HTML입니다.
+ * @param data - Markdown HTML. 마크다운 HTML.
+ * @param purifyConfig - DOMPurify config. DOMPurify 설정.
+ * @param settings - Optional settings snapshot. 선택적 설정 스냅샷.
+ * @returns Sanitized HTML. 새니티즈된 HTML.
  */
 export function trimMarkdown(
   data: string,
@@ -970,7 +970,7 @@ export function trimMarkdown(
   });
 }
 
-/** Onboarding purify config exposed for the onboarding parser. 온보딩 파서를 위해 노출하는 온보딩 새니티즈 설정입니다. */
+/** Onboarding purify config exposed for the onboarding parser. 온보딩 파서를 위해 노출하는 온보딩 새니티즈 설정. */
 export { onboardingPurifyConfig };
 
 const metaCodes = [
@@ -986,10 +986,10 @@ const encodedMetadataCache = new Map<string, string>();
 
 /**
  * Encodes a model short name into zero-width watermark metadata.
- * 모델 약칭을 제로 너비 워터마크 메타데이터로 인코딩합니다.
+ * 모델 약칭을 제로 너비 워터마크 메타데이터로 인코딩함.
  *
- * @param modelShortName - Model short name. 모델 약칭입니다.
- * @returns Encoded zero-width string. 인코딩된 제로 너비 문자열입니다.
+ * @param modelShortName - Model short name. 모델 약칭.
+ * @returns Encoded zero-width string. 인코딩된 제로 너비 문자열.
  */
 function encodeMetadata(modelShortName: string): string {
   const metadata =
@@ -1021,11 +1021,11 @@ function encodeMetadata(modelShortName: string): string {
 
 /**
  * Appends watermark metadata to paragraph tags when legally required.
- * 법적으로 요구되는 경우 단락 태그에 워터마크 메타데이터를 추가합니다.
+ * 법적으로 요구되는 경우 단락 태그에 워터마크 메타데이터를 추가함.
  *
- * @param data - Rendered HTML. 렌더링된 HTML입니다.
- * @param modelShortName - Model short name. 모델 약칭입니다.
- * @returns HTML with embedded metadata. 메타데이터가 내장된 HTML입니다.
+ * @param data - Rendered HTML. 렌더링된 HTML.
+ * @param modelShortName - Model short name. 모델 약칭.
+ * @returns HTML with embedded metadata. 메타데이터가 내장된 HTML.
  */
 export function addMetadataToElement(data: string, modelShortName: string) {
   if (!aiWatermarkingLawApplies()) return data;
@@ -1047,10 +1047,10 @@ export function addMetadataToElement(data: string, modelShortName: string) {
 
 /**
  * Trims leading whitespace of translated lines and re-renders markdown.
- * 번역된 행들의 선행 공백을 자르고 마크다운을 다시 렌더링합니다.
+ * 번역된 행들의 선행 공백을 자르고 마크다운을 다시 렌더링함.
  *
- * @param data - Translated markdown. 번역된 마크다운입니다.
- * @returns Rendered HTML. 렌더링된 HTML입니다.
+ * @param data - Translated markdown. 번역된 마크다운.
+ * @returns Rendered HTML. 렌더링된 HTML.
  */
 export async function postTranslationParse(data: string): Promise<string> {
   const lines = data.split("\n");
@@ -1065,11 +1065,11 @@ export async function postTranslationParse(data: string): Promise<string> {
 
 /**
  * Sanitizes markdown for safe plain display without links or styles.
- * 링크와 스타일 없이 안전하게 표시하기 위해 마크다운을 새니티즈합니다.
+ * 링크와 스타일 없이 안전하게 표시하기 위해 마크다운을 새니티즈함.
  *
- * @param data - Markdown source. 마크다운 원본입니다.
- * @param arg - Optional forbid tags. 선택적 금지 태그입니다.
- * @returns Sanitized HTML. 새니티즈된 HTML입니다.
+ * @param data - Markdown source. 마크다운 원본.
+ * @param arg - Optional forbid tags. 선택적 금지 태그.
+ * @returns Sanitized HTML. 새니티즈된 HTML.
  */
 export function parseMarkdownSafe(
   data: string,
@@ -1085,16 +1085,16 @@ export function parseMarkdownSafe(
 
 /**
  * Applies markdown rendering to a DOM node and its children.
- * DOM 노드와 자식들에 마크다운 렌더링을 적용합니다.
+ * DOM 노드와 자식들에 마크다운 렌더링을 적용함.
  *
- * @param node - Node to process. 처리할 노드입니다.
+ * @param node - Node to process. 처리할 노드.
  */
 /**
  * Copies inline styles from the source node's parent onto the span.
- * 원본 노드의 부모에서 인라인 스타일을 span으로 복사합니다.
+ * 원본 노드의 부모에서 인라인 스타일을 span으로 복사함.
  *
- * @param span - Replacement span. 대체할 span입니다.
- * @param node - Source node. 원본 노드입니다.
+ * @param span - Replacement span. 대체할 span.
+ * @param node - Source node. 원본 노드.
  */
 function inheritParentStyle(span: HTMLSpanElement, node: Node): void {
   const parent = node.parentNode;
@@ -1111,9 +1111,9 @@ function inheritParentStyle(span: HTMLSpanElement, node: Node): void {
 
 /**
  * Replaces a text node with its rendered markdown when they differ.
- * 텍스트 노드가 렌더링된 마크다운과 다를 때 thereof 교체합니다.
+ * 텍스트 노드가 렌더링된 마크다운과 다를 때 thereof 교체함.
  *
- * @param node - Text node. 텍스트 노드입니다.
+ * @param node - Text node. 텍스트 노드.
  */
 function applyMarkdownToTextNode(node: Node): void {
   const text = node.textContent;
@@ -1133,9 +1133,9 @@ function applyMarkdownToTextNode(node: Node): void {
 
 /**
  * Applies markdown rendering to a DOM node and its children.
- * DOM 노드와 자식들에 마크다운 렌더링을 적용합니다.
+ * DOM 노드와 자식들에 마크다운 렌더링을 적용함.
  *
- * @param node - Node to process. 처리할 노드입니다.
+ * @param node - Node to process. 처리할 노드.
  */
 export function applyMarkdownToNode(node: Node) {
   if (node.nodeType === Node.TEXT_NODE) {

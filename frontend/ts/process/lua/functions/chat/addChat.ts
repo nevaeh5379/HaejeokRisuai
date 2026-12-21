@@ -9,15 +9,15 @@ const logger = getLogger(["haejeok", "lua", "chat"]);
  * current chat when the id is a safe id and a chat exists, marking the
  * messages as mutated.
  *
- * `addChat` 스크립팅 API 정의입니다.
+ * `addChat` 스크립팅 API 정의.
  * id가 안전한 id이고 채팅이 존재하는 경우 주어진 역할과 값으로 새 메시지를
- * 현재 채팅의 끝에 추가하며, 메시지가 변경되었음을 표시합니다.
+ * 현재 채팅의 끝에 추가하며, 메시지가 변경되었음을 표시함.
  */
 export const addChatApi: ScriptingApiDefinition = {
   name: "addChat",
   /**
    * Creates the `addChat` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `addChat` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `addChat` 핸들러를 생성함.
    */
   create: (ctx) => {
     return (id: string, role: string, value: string) => {

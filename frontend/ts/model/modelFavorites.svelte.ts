@@ -6,10 +6,10 @@ const MAX_RECENT_MODELS = 10;
  * Validates a persisted JSON payload and returns its string entries, or an
  * empty list when the payload is missing, malformed, or not a string array.
  * 저장된 JSON 페이로드를 검증해 문자열 항목을 반환하며, 페이로드가
- * 없거나 잘못되었거나 문자열 배열이 아니면 빈 목록을 반환합니다.
+ * 없거나 잘못되었거나 문자열 배열이 아니면 빈 목록을 반환함.
  *
- * @param item - Raw JSON text from localStorage. localStorage의 원시 JSON 텍스트입니다.
- * @returns Validated string list. 검증된 문자열 목록입니다.
+ * @param item - Raw JSON text from localStorage. localStorage의 원시 JSON 텍스트.
+ * @returns Validated string list. 검증된 문자열 목록.
  */
 function parseStringList(item: string): string[] {
   const parsed: unknown = JSON.parse(item);

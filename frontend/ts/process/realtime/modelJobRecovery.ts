@@ -122,10 +122,10 @@ const geminiResponseSchema = z.looseObject({
 
 /**
  * Converts a validated provider text field into a string.
- * 검증된 공급자 텍스트 필드를 문자열로 변환합니다.
+ * 검증된 공급자 텍스트 필드를 문자열로 변환함.
  *
- * @param value - Validated provider text value. 검증된 공급자 텍스트 값입니다.
- * @returns Concatenated text content. 연결된 텍스트 내용입니다.
+ * @param value - Validated provider text value. 검증된 공급자 텍스트 값.
+ * @returns Concatenated text content. 연결된 텍스트 내용.
  */
 function asText(value: ProviderText | null | undefined): string {
   if (typeof value === "string") return value;
@@ -140,10 +140,10 @@ function asText(value: ProviderText | null | undefined): string {
 
 /**
  * Decodes an OpenAI-shaped response object.
- * OpenAI 형태의 응답 객체를 디코딩합니다.
+ * OpenAI 형태의 응답 객체를 디코딩함.
  *
- * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값입니다.
- * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론입니다.
+ * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값.
+ * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론.
  */
 function decodeOpenAIJson(value: unknown): DecodedProviderText {
   const parsed = openAiResponseSchema.safeParse(value);
@@ -161,10 +161,10 @@ function decodeOpenAIJson(value: unknown): DecodedProviderText {
 
 /**
  * Decodes a Responses API delta event when present.
- * Responses API 델타 이벤트가 있으면 디코딩합니다.
+ * Responses API 델타 이벤트가 있으면 디코딩함.
  *
- * @param data - Validated Responses API payload. 검증된 Responses API 페이로드입니다.
- * @returns Decoded delta, or null when the payload is not a delta. 디코딩된 델타 또는 델타가 아니면 null입니다.
+ * @param data - Validated Responses API payload. 검증된 Responses API 페이로드.
+ * @returns Decoded delta, or null when the payload is not a delta. 디코딩된 델타, 델타가 아니면 null.
  */
 function decodeResponsesDelta(
   data: z.infer<typeof responsesResponseSchema>,
@@ -183,10 +183,10 @@ function decodeResponsesDelta(
 
 /**
  * Decodes output items from a Responses API payload.
- * Responses API 페이로드의 출력 항목을 디코딩합니다.
+ * Responses API 페이로드의 출력 항목을 디코딩함.
  *
- * @param output - Validated output items. 검증된 출력 항목입니다.
- * @returns Aggregated text and reasoning. 집계된 텍스트와 추론입니다.
+ * @param output - Validated output items. 검증된 출력 항목.
+ * @returns Aggregated text and reasoning. 집계된 텍스트와 추론.
  */
 function decodeResponsesOutput(
   output: Array<z.infer<typeof responsesItemSchema>>,
@@ -207,10 +207,10 @@ function decodeResponsesOutput(
 
 /**
  * Decodes a Responses API response object.
- * Responses API 응답 객체를 디코딩합니다.
+ * Responses API 응답 객체를 디코딩함.
  *
- * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값입니다.
- * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론입니다.
+ * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값.
+ * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론.
  */
 function decodeResponsesJson(value: unknown): DecodedProviderText {
   const parsed = responsesResponseSchema.safeParse(value);
@@ -227,10 +227,10 @@ function decodeResponsesJson(value: unknown): DecodedProviderText {
 
 /**
  * Decodes a list of Anthropic content blocks.
- * Anthropic 콘텐츠 블록 목록을 디코딩합니다.
+ * Anthropic 콘텐츠 블록 목록을 디코딩함.
  *
- * @param content - Validated content blocks. 검증된 콘텐츠 블록입니다.
- * @returns Aggregated text and reasoning. 집계된 텍스트와 추론입니다.
+ * @param content - Validated content blocks. 검증된 콘텐츠 블록.
+ * @returns Aggregated text and reasoning. 집계된 텍스트와 추론.
  */
 function decodeAnthropicContent(
   content: Array<z.infer<typeof anthropicBlockSchema>>,
@@ -246,10 +246,10 @@ function decodeAnthropicContent(
 
 /**
  * Decodes an Anthropic response object.
- * Anthropic 응답 객체를 디코딩합니다.
+ * Anthropic 응답 객체를 디코딩함.
  *
- * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값입니다.
- * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론입니다.
+ * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값.
+ * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론.
  */
 function decodeAnthropicJson(value: unknown): DecodedProviderText {
   const parsed = anthropicResponseSchema.safeParse(value);
@@ -268,10 +268,10 @@ function decodeAnthropicJson(value: unknown): DecodedProviderText {
 
 /**
  * Decodes a Gemini response object.
- * Gemini 응답 객체를 디코딩합니다.
+ * Gemini 응답 객체를 디코딩함.
  *
- * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값입니다.
- * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론입니다.
+ * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값.
+ * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론.
  */
 function decodeGeminiJson(value: unknown): DecodedProviderText {
   const parsed = geminiResponseSchema.safeParse(value);
@@ -290,10 +290,10 @@ function decodeGeminiJson(value: unknown): DecodedProviderText {
 
 /**
  * Selects the provider decoder for a durable job protocol name.
- * 영구 작업 프로토콜 이름에 맞는 공급자 디코더를 선택합니다.
+ * 영구 작업 프로토콜 이름에 맞는 공급자 디코더를 선택함.
  *
- * @param protocol - Stored protocol name. 저장된 프로토콜 이름입니다.
- * @returns Decoder function for the protocol. 프로토콜용 디코더 함수입니다.
+ * @param protocol - Stored protocol name. 저장된 프로토콜 이름.
+ * @returns Decoder function for the protocol. 프로토콜용 디코더 함수.
  */
 function selectDecoder(
   protocol: string | null | undefined,
@@ -312,10 +312,10 @@ function selectDecoder(
 
 /**
  * Parses a JSON payload into an unknown value without throwing.
- * 예외 없이 JSON 페이로드를 unknown 값으로 해석합니다.
+ * 예외 없이 JSON 페이로드를 unknown 값으로 해석함.
  *
- * @param raw - Raw JSON text. 원본 JSON 텍스트입니다.
- * @returns Parse result with success flag. 성공 플래그가 포함된 파싱 결과입니다.
+ * @param raw - Raw JSON text. 원본 JSON 텍스트.
+ * @returns Parse result with success flag. 성공 플래그가 포함된 파싱 결과.
  */
 function parseJsonUnknown(raw: string): { ok: true; value: unknown } | { ok: false } {
   try {
@@ -455,11 +455,11 @@ const previewFlushes = new Set<string>();
 
 /**
  * Locates an existing recovered message for a generation.
- * 생성에 대한 기존 복구 메시지를 찾습니다.
+ * 생성에 대한 기존 복구 메시지를 찾음.
  *
- * @param messages - Messages in the target chat. 대상 채팅의 메시지입니다.
- * @param generationId - Generation identifier. 생성 식별자입니다.
- * @returns Matching message, or undefined when absent. 일치하는 메시지 또는 없으면 undefined입니다.
+ * @param messages - Messages in the target chat. 대상 채팅의 메시지.
+ * @param generationId - Generation identifier. 생성 식별자.
+ * @returns Matching message, or undefined when absent. 일치하는 메시지, 없으면 undefined.
  */
 function findRecoveredMessage(
   messages: readonly Message[],
@@ -478,12 +478,12 @@ function findRecoveredMessage(
 
 /**
  * Builds a new recovered char message for a remote job.
- * 원격 작업을 위한 새 복구 캐릭터 메시지를 생성합니다.
+ * 원격 작업을 위한 새 복구 캐릭터 메시지를 생성함.
  *
- * @param job - Remote model job. 원격 모델 작업입니다.
- * @param generationId - Generation identifier. 생성 식별자입니다.
- * @param text - Recovered message text. 복구된 메시지 텍스트입니다.
- * @returns New message ready for persistence. 저장 준비가 된 새 메시지입니다.
+ * @param job - Remote model job. 원격 모델 작업.
+ * @param generationId - Generation identifier. 생성 식별자.
+ * @param text - Recovered message text. 복구된 메시지 텍스트.
+ * @returns New message ready for persistence. 저장 준비가 된 새 메시지.
  */
 function createRecoveredMessage(
   job: DurableModelJobRecord,
@@ -506,10 +506,10 @@ function createRecoveredMessage(
 
 /**
  * Schedules a serialized recovered-preview write for a running remote job.
- * 실행 중인 원격 작업의 복구 미리보기 쓰기를 순차적으로 예약합니다.
+ * 실행 중인 원격 작업의 복구 미리보기 쓰기를 순차적으로 예약함.
  *
- * @param job - Remote job being recovered. 복구 중인 원격 작업입니다.
- * @param text - Latest decoded preview text. 최신으로 디코딩된 미리보기 텍스트입니다.
+ * @param job - Remote job being recovered. 복구 중인 원격 작업.
+ * @param text - Latest decoded preview text. 최신으로 디코딩된 미리보기 텍스트.
  */
 function schedulePreviewRecoveredText(
   job: DurableModelJobRecord,
@@ -582,12 +582,12 @@ async function clearRecoveredPreview(
 
 /**
  * Updates an existing recovered message during final slotting.
- * 최종 슬롯 배치 중 기존 복구 메시지를 갱신합니다.
+ * 최종 슬롯 배치 중 기존 복구 메시지를 갱신함.
  *
- * @param job - Remote job being finalized. 마무리 중인 원격 작업입니다.
- * @param existing - Existing chat message. 기존 채팅 메시지입니다.
- * @param generationId - Generation identifier. 생성 식별자입니다.
- * @param text - Final recovered text. 최종 복구 텍스트입니다.
+ * @param job - Remote job being finalized. 마무리 중인 원격 작업.
+ * @param existing - Existing chat message. 기존 채팅 메시지.
+ * @param generationId - Generation identifier. 생성 식별자.
+ * @param text - Final recovered text. 최종 복구 텍스트.
  */
 async function updateRecoveredSlotMessage(
   job: DurableModelJobRecord,
@@ -661,9 +661,9 @@ async function recoverTerminalJob(job: DurableModelJobRecord): Promise<void> {
 
 /**
  * Notifies the user when a recovered job finishes while the page is hidden.
- * 페이지가 숨겨진 동안 복구된 작업이 완료되면 사용자에게 알립니다.
+ * 페이지가 숨겨진 동안 복구된 작업이 완료되면 사용자에게 알림.
  *
- * @param terminal - Terminal remote job. 종료 상태의 원격 작업입니다.
+ * @param terminal - Terminal remote job. 종료 상태의 원격 작업.
  */
 function notifyHiddenCompletedJob(terminal: DurableModelJobRecord): void {
   if (document.visibilityState === "visible") return;
@@ -675,10 +675,10 @@ function notifyHiddenCompletedJob(terminal: DurableModelJobRecord): void {
 
 /**
  * Applies the terminal state of an active remote job recovery attempt.
- * 활성 원격 작업 복구 시도의 종료 상태를 적용합니다.
+ * 활성 원격 작업 복구 시도의 종료 상태를 적용함.
  *
- * @param terminal - Terminal remote job. 종료 상태의 원격 작업입니다.
- * @param raw - Raw journal contents read during recovery. 복구 중 읽은 원본 저널 내용입니다.
+ * @param terminal - Terminal remote job. 종료 상태의 원격 작업.
+ * @param raw - Raw journal contents read during recovery. 복구 중 읽은 원본 저널 내용.
  */
 async function applyActiveTerminal(
   terminal: DurableModelJobRecord,

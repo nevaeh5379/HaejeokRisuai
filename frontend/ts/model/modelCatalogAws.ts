@@ -9,7 +9,7 @@ import {
 
 /**
  * Static AWS Bedrock Claude catalog entries.
- * 정적 AWS Bedrock Claude 카탈로그 항목입니다.
+ * 정적 AWS Bedrock Claude 카탈로그 항목.
  */
 export const AwsBedrockClaudeModels: LLMModel[] = [
   {

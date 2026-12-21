@@ -5,7 +5,7 @@ import type {
 
 /**
  * Mounted `Chat.svelte` component handle exposing imperative streaming updates.
- * 마운트된 `Chat.svelte` 컴포넌트 핸들로, 스트리밍 중 직접 갱신 메서드를 노출합니다.
+ * 마운트된 `Chat.svelte` 컴포넌트 핸들로, 스트리밍 중 직접 갱신 메서드를 노출함.
  */
 export interface ChatInstance {
   updateStreamingDisplay?: (state: {
@@ -20,9 +20,9 @@ export interface ChatInstance {
  * component must be remounted. Display-only reloads are intentionally excluded
  * so that `Chat` instances stay mounted and re-parse in place.
  *
- * `Chat` 컴포넌트를 재마운트해야 하는지 판단하기 위한 메시지 구조 스냅샷입니다.
- * 단순 디스플레이 리로드는 의도적으로 제외하여, `Chat` 인스턴스가 언마운트되지 않고
- * 제자리에서 재파싱되도록 유지합니다.
+ * `Chat` 컴포넌트를 재마운트해야 하는지 판단하기 위한 메시지 구조 스냅샷.
+ * 단순 디스플레이 리로드는 의도적으로 제외해, `Chat` 인스턴스가 언마운트되지 않고
+ * 제자리에서 재파싱되도록 유지함.
  */
 export interface RenderSignature {
   data: string;
@@ -41,7 +41,7 @@ export interface RenderSignature {
 
 /**
  * Active rendered message entry tracked by {@link ChatListRenderer}.
- * {@link ChatListRenderer}가 추적하는 활성 렌더링 메시지 항목입니다.
+ * {@link ChatListRenderer}가 추적하는 활성 렌더링 메시지 항목.
  */
 export interface RenderEntry {
   signature: RenderSignature;
@@ -53,7 +53,7 @@ export interface RenderEntry {
 
 /**
  * Inclusive message index range `[loadEnd, loadStart]` rendered in reverse order.
- * 역순으로 렌더링할 포함 인덱스 범위 `[loadEnd, loadStart]`입니다.
+ * 역순으로 렌더링할 포함 인덱스 범위 `[loadEnd, loadStart]`.
  */
 export interface LoadWindow {
   loadStart: number;
@@ -62,7 +62,7 @@ export interface LoadWindow {
 
 /**
  * Input parameters passed to {@link ChatListRenderer.sync}.
- * {@link ChatListRenderer.sync}에 전달되는 입력 매개변수입니다.
+ * {@link ChatListRenderer.sync}에 전달되는 입력 매개변수.
  */
 export interface ChatListSyncInput {
   messages: Message[];

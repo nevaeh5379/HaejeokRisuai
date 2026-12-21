@@ -13,7 +13,7 @@ const choiceTextSchema = z.object({
  * Validates an OpenAI-shaped embeddings payload at the system boundary and
  * returns the vector matrix, or null when the shape is invalid.
  * 시스템 경계에서 OpenAI 형태의 임베딩 응답을 검증하여 벡터 행렬을
- * 반환하며, 구조가 잘못되면 null을 반환합니다.
+ * 반환하며, 구조가 잘못되면 null을 반환함.
  */
 export function parseEmbeddingVectors(data: unknown): number[][] | null {
   const parsed = embeddingsResponseSchema.safeParse(data);
@@ -24,7 +24,7 @@ export function parseEmbeddingVectors(data: unknown): number[][] | null {
 
 /**
  * Validates a single `{ embedding: [...] }` item at the system boundary.
- * 시스템 경계에서 개별 `{ embedding: [...] }` 항목을 검증합니다.
+ * 시스템 경계에서 개별 `{ embedding: [...] }` 항목을 검증함.
  */
 export function parseEmbeddingItem(data: unknown): number[] | null {
   const parsed = embeddingSchema.safeParse(data);
@@ -37,7 +37,7 @@ export function parseEmbeddingItem(data: unknown): number[] | null {
  * Validates grouped contextual embeddings shaped like
  * `{ data: [{ data: [{ embedding }] }] }` at the system boundary.
  * `{ data: [{ data: [{ embedding }] }] }` 형태의 그룹 컨텍스트 임베딩을
- * 시스템 경계에서 검증합니다.
+ * 시스템 경계에서 검증함.
  */
 export function parseGroupedEmbeddings(data: unknown): number[][][] | null {
   const parsed = groupedEmbeddingsSchema.safeParse(data);
@@ -51,7 +51,7 @@ export function parseGroupedEmbeddings(data: unknown): number[][][] | null {
 /**
  * Reads the first embedding of each group from a contextual query response
  * validated at the system boundary.
- * 시스템 경계에서 검증된 컨텍스트 쿼리 응답에서 각 그룹의 첫 임베딩을 읽습니다.
+ * 시스템 경계에서 검증된 컨텍스트 쿼리 응답에서 각 그룹의 첫 임베딩을 읽음.
  */
 export function parseQueryEmbeddings(data: unknown): number[][] | null {
   const parsed = groupedEmbeddingsSchema.safeParse(data);
@@ -70,7 +70,7 @@ export function parseQueryEmbeddings(data: unknown): number[][] | null {
  * Reads `choices[0].text` from an OpenAI completions payload validated at the
  * system boundary, returning the trimmed text or null when blank.
  * 시스템 경계에서 검증된 OpenAI completions 응답에서 `choices[0].text`를
- * 읽어 트림된 텍스트를 반환하며, 비어 있으면 null을 반환합니다.
+ * 읽어 트림된 텍스트를 반환하며, 비어 있으면 null을 반환함.
  */
 export function parseChoiceText(data: unknown): string | null {
   const parsed = choiceTextSchema.safeParse(data);

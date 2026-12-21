@@ -59,7 +59,7 @@ let activeUpdateCheck: Promise<void> | null = null;
  * Parses a raw stored value into a validated update reminder, returning null
  * when the value is not an object carrying a string version.
  * 원본 저장 값을 검증된 업데이트 리마인드로 파싱하고, 문자열 버전이 없는
- * 객체가 아니면 null을 반환합니다.
+ * 객체가 아니면 null을 반환함.
  */
 function parseUpdateReminder(value: unknown): UpdateReminder | null {
   const parsed = parseJsonObject(value);

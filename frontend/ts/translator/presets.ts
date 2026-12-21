@@ -31,7 +31,7 @@ const translatorPresetEncryptionKey = "risutl";
 
 /**
  * Parses an unknown value into a validated translator preset, or `null`.
- * 알 수 없는 값을 검증된 번역사 프리셋으로 파싱하며, 실패 시 `null`을 반환합니다.
+ * 알 수 없는 값을 검증된 번역사 프리셋으로 파싱하며, 실패 시 `null`을 반환함.
  */
 function parseTranslatorPresetValue(value: unknown): TranslatorPreset | null {
   if (typeof value !== "object" || value === null) return null;
@@ -64,7 +64,7 @@ function getBytes(value: unknown): Uint8Array | null {
 
 /**
  * Parses an unknown container into the encrypted preset byte payload, or `null`.
- * 알 수 없는 컨테이너를 암호화된 프리셋 바이트 페이로드로 파싱하며, 실패 시 `null`을 반환합니다.
+ * 알 수 없는 컨테이너를 암호화된 프리셋 바이트 페이로드로 파싱하며, 실패 시 `null`을 반환함.
  */
 function parseEncryptedTranslatorPresetFile(value: unknown): Uint8Array | null {
   if (typeof value !== "object" || value === null) return null;

@@ -29,10 +29,10 @@ type OllamaTagModel = {
  * Converts one raw JSON entry of the Ollama `/api/tags` response into an
  * `OllamaTagModel`, using `undefined` for every missing field.
  * Ollama `/api/tags` 응답의 원시 JSON 항목 하나를 `OllamaTagModel`로
- * 변환하며, 누락된 모든 필드에는 `undefined`를 사용합니다.
+ * 변환하며, 누락된 모든 필드에는 `undefined`를 사용함.
  *
- * @param item - Raw JSON entry. 원시 JSON 항목입니다.
- * @returns Normalized tag model. 정규화된 태그 모델입니다.
+ * @param item - Raw JSON entry. 원시 JSON 항목.
+ * @returns Normalized tag model. 정규화된 태그 모델.
  */
 function toOllamaTagModel(item: JsonValue): OllamaTagModel {
   const detailsValue = readJsonProperty(item, "details");
@@ -98,10 +98,10 @@ export async function getOllamaModels(
  * Builds the human-readable description parts of a tag model: remote
  * coordinates plus every available detail field, joined with " / ".
  * 태그 모델의 사람이 읽을 수 있는 설명 부분(원격 좌표와 사용 가능한
- * 모든 상세 필드)을 만들어 " / "로 연결합니다.
+ * 모든 상세 필드)을 만들어 " / "로 연결함.
  *
- * @param model - Normalized tag model. 정규화된 태그 모델입니다.
- * @returns Joined description string. 연결된 설명 문자열입니다.
+ * @param model - Normalized tag model. 정규화된 태그 모델.
+ * @returns Joined description string. 연결된 설명 문자열.
  */
 function buildDescription(model: OllamaTagModel): string {
   const details = model.details;

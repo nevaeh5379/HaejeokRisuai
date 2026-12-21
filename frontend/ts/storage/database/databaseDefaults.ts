@@ -53,7 +53,7 @@ const NON_SETTINGS_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
 
 /**
  * Validates that an input is a non-array object and returns it unchanged.
- * 입력이 배열이 아닌 객체인지 검증하고 변경 없이 반환합니다.
+ * 입력이 배열이 아닌 객체인지 검증하고 변경 없이 반환함.
  */
 const objectInputSchema = z.looseObject({});
 
@@ -79,7 +79,7 @@ function assertSettingsOwnership(input: object): void {
 
 /**
  * Normalizes all settings domains in place on the provided object.
- * 제공된 객체에 모든 설정 도메인을 제자리에서 정규화합니다.
+ * 제공된 객체에 모든 설정 도메인을 제자리에서 정규화함.
  */
 function normalizeSettingsObject(input: object): void {
   assertSettingsOwnership(input);
@@ -178,8 +178,8 @@ type LegacyPresetFieldTarget = {
 };
 
 /**
- * Migrates legacy preset field aliases in place without exposing a cast.
- * 타입 단언 없이 레거시 프리셋 필드 별칭을 제자리에서 마이그레이션합니다.
+ * Migrates legacy preset field aliases in place.
+ * 레거시 프리셋 필드 별칭을 제자리에서 마이그레이션함.
  */
 function migrateLegacyPresetFields(root: LegacyPresetFieldTarget): void {
   if (root.NAISettings == null && root.NAIsettings != null) {
@@ -198,7 +198,7 @@ function migrateLegacyPresetFields(root: LegacyPresetFieldTarget): void {
 
 /**
  * Mirrors legacy persona fields into the normalized persona shape.
- * 레거시 페르소나 필드를 정규화된 페르소나 형태로 반영합니다.
+ * 레거시 페르소나 필드를 정규화된 페르소나 형태로 반영함.
  */
 function normalizeLegacyPersonaMirrors(data: AggregateDatabaseTarget): {
   username: string;
@@ -220,7 +220,7 @@ function normalizeLegacyPersonaMirrors(data: AggregateDatabaseTarget): {
 
 /**
  * Ensures a persona entry has a boolean largePortrait value.
- * 페르소나 항목에 불리언 largePortrait 값을 보장합니다.
+ * 페르소나 항목에 불리언 largePortrait 값을 보장함.
  */
 function normalizePersonaEntry(item: unknown): unknown {
   if (item === null || typeof item !== "object" || Array.isArray(item)) {
@@ -232,7 +232,7 @@ function normalizePersonaEntry(item: unknown): unknown {
 
 /**
  * Ensures the legacy persona list is populated and normalized.
- * 레거시 페르소나 목록이 채워지고 정규화되도록 보장합니다.
+ * 레거시 페르소나 목록이 채워지고 정규화되도록 보장함.
  */
 function normalizePersonas(
   data: AggregateDatabaseTarget,
@@ -261,7 +261,7 @@ function normalizePersonas(
 
 /**
  * Repairs an out-of-range selected persona index.
- * 범위를 벗어난 선택된 페르소나 인덱스를 보정합니다.
+ * 범위를 벗어난 선택된 페르소나 인덱스를 보정함.
  */
 function normalizeSelectedPersona(data: AggregateDatabaseTarget): void {
   const selected = objectProperty(data, "selectedPersona");
@@ -276,7 +276,7 @@ function normalizeSelectedPersona(data: AggregateDatabaseTarget): void {
 
 /**
  * Normalizes a single portable preset entry while preserving other fields.
- * 다른 필드를 보존하면서 단일 휴대용 프리셋 항목을 정규화합니다.
+ * 다른 필드를 보존하면서 단일 휴대용 프리셋 항목을 정규화함.
  */
 function normalizePortablePresetEntry(item: unknown): unknown {
   if (item === null || typeof item !== "object" || Array.isArray(item)) {
@@ -297,7 +297,7 @@ function normalizePortablePresetEntry(item: unknown): unknown {
 
 /**
  * Ensures legacy bot presets exist and are normalized.
- * 레거시 봇 프리셋이 존재하고 정규화되도록 보장합니다.
+ * 레거시 봇 프리셋이 존재하고 정규화되도록 보장함.
  */
 function normalizeBotPresets(data: AggregateDatabaseTarget): void {
   let presets = objectProperty(data, "botPresets");
@@ -318,7 +318,7 @@ function normalizeBotPresets(data: AggregateDatabaseTarget): void {
 
 /**
  * Normalizes a single chat streaming state entry.
- * 단일 채팅 스트리밍 상태 항목을 정규화합니다.
+ * 단일 채팅 스트리밍 상태 항목을 정규화함.
  */
 function normalizeChatStreaming(item: unknown): unknown {
   if (item === null || typeof item !== "object" || Array.isArray(item)) {
@@ -333,7 +333,7 @@ function normalizeChatStreaming(item: unknown): unknown {
 
 /**
  * Normalizes streaming state across chats of one character or group.
- * 캐릭터 또는 그룹의 채팅 전반에 걸쳐 스트리밍 상태를 정규화합니다.
+ * 캐릭터 또는 그룹의 채팅 전반에 걸쳐 스트리밍 상태를 정규화함.
  */
 function normalizeCharacterStreaming(item: unknown): unknown {
   if (item === null || typeof item !== "object" || Array.isArray(item)) {
@@ -346,7 +346,7 @@ function normalizeCharacterStreaming(item: unknown): unknown {
 
 /**
  * Resets runtime streaming flags for all character chats.
- * 모든 캐릭터 채팅의 런타임 스트리밍 플래그를 초기화합니다.
+ * 모든 캐릭터 채팅의 런타임 스트리밍 플래그를 초기화함.
  */
 function normalizeCharacterStreamingList(
   data: AggregateDatabaseTarget,
@@ -375,7 +375,7 @@ function normalizeAggregateDomains(data: AggregateDatabaseTarget): void {
 
 /**
  * Runs all database default normalizers in place on the target object.
- * 대상 객체에 모든 데이터베이스 기본값 정규화기를 제자리에서 실행합니다.
+ * 대상 객체에 모든 데이터베이스 기본값 정규화기를 제자리에서 실행함.
  */
 function normalizeDatabaseObject(input: object): void {
   migrateLegacyPresetFields(input);
@@ -391,7 +391,7 @@ function normalizeDatabaseObject(input: object): void {
 
 /**
  * Detects whether the runtime plugins field contains at least one entry.
- * 런타임 plugins 필드에 하나 이상의 항목이 있는지 감지합니다.
+ * 런타임 plugins 필드에 하나 이상의 항목이 있는지 감지함.
  */
 function objectHasPlugins(input: object): boolean {
   const plugins = objectProperty(input, "plugins");

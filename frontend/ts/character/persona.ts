@@ -103,7 +103,7 @@ export async function exportUserPersona() {
 
 /**
  * Extracts the base64 persona chunk value embedded in a PNG file.
- * PNG 파일에 임베드된 base64 페르소나 청크 값을 추출합니다.
+ * PNG 파일에 임베드된 base64 페르소나 청크 값을 추출함.
  */
 async function readPersonaChunk(
   data: Uint8Array,
@@ -124,8 +124,7 @@ async function readPersonaChunk(
 /**
  * Persists a persona card parsed from decoded chunk data, alerting on
  * invalid payloads.
- * 디코드된 청크 데이터에서 파싱된 페르소나 카드를 저장하며, 잘못된 페이로드에
- * 대해서는 알림을 표시합니다.
+ * 디코드된 청크 데이터에서 파싱된 페르소나 카드를 저장하고 잘못된 페이로드는 알림으로 표시함.
  */
 async function savePersonaCard(
   decoded: string,

@@ -53,7 +53,7 @@ function createTabId(): string {
 
 /**
  * Resolves the active-selection character/chat pair through SQL reads.
- * 활성 선택 캐릭터/채팅 쌍을 SQL 조회로 해석합니다.
+ * 활성 선택 캐릭터/채팅 쌍을 SQL 조회로 해석함.
  */
 async function findActiveSelectionTarget(
   chatId: string,
@@ -80,7 +80,7 @@ async function findActiveSelectionTarget(
 /**
  * Resolves a chat target through the recent-chat list when it is not the
  * active selection.
- * 활성 선택이 아닌 채팅 대상은 최근 채팅 목록으로 해석합니다.
+ * 활성 선택이 아닌 채팅 대상은 최근 채팅 목록으로 해석함.
  */
 async function findRecentChatTarget(chatId: string): Promise<ChatTarget | null> {
   try {
@@ -241,10 +241,10 @@ export class ChatTabsStore {
 
   /**
    * Fetches display names for a tab targeting the active character/chat.
-   * 활성 캐릭터/채팅을 대상으로 하는 탭의 표시 이름을 조회합니다.
+   * 활성 캐릭터/채팅을 대상으로 하는 탭의 표시 이름을 조회함.
    *
-   * @param tab - Tab whose display names should be refreshed. 표시 이름을 갱신할 탭입니다.
-   * @param characterId - Character ID currently targeted by the tab. 탭이 대상으로 하는 캐릭터 ID입니다.
+   * @param tab - Tab whose display names should be refreshed. 표시 이름을 갱신할 탭.
+   * @param characterId - Character ID currently targeted by the tab. 탭이 대상으로 하는 캐릭터 ID.
    */
   private async loadActiveTargetNames(
     tab: ChatTab,
@@ -421,8 +421,8 @@ export class ChatTabsStore {
   /**
    * Repairs one group after its tabs were removed: drops the group when it
    * became empty, otherwise promotes a replacement active tab.
-   * 탭 제거 후 한 그룹을 복구합니다: 그룹이 비었으면 제거하고, 그렇지 않으면
-   * 대체 활성 탭을 승격합니다.
+   * 탭 제거 후 한 그룹을 복구함: 그룹이 비었으면 제거하고, 그렇지 않으면
+   * 대체 활성 탭을 승격함.
    */
   private repairGroupAfterRemoval(
     groupId: string,
@@ -442,8 +442,8 @@ export class ChatTabsStore {
   /**
    * Removes a group that lost all of its tabs, refocusing the neighbouring
    * group when the removed one was focused.
-   * 모든 탭을 잃은 그룹을 제거하며, 제거된 그룹에 포커스가 있었다면 인접
-   * 그룹으로 포커스를 옮깁니다.
+   * 모든 탭을 잃은 그룹을 제거하고, 제거된 그룹에 포커스가 있었다면 인접
+   * 그룹으로 포커스를 옮김.
    */
   private removeEmptyGroup(
     group: ChatTabGroup,
@@ -472,7 +472,7 @@ export class ChatTabsStore {
 
   /**
    * Promotes a remaining tab to active when the group lost its active tab.
-   * 그룹이 활성 탭을 잃었을 때 남은 탭을 활성 탭으로 승격합니다.
+   * 그룹이 활성 탭을 잃었을 때 남은 탭을 활성 탭으로 승격함.
    */
   private promoteReplacementTab(
     group: ChatTabGroup,
@@ -523,7 +523,7 @@ export class ChatTabsStore {
   /**
    * Removes the group that just lost its only tab and returns the focus
    * result for the caller.
-   * 유일한 탭을 막 잃은 그룹을 제거하고 호출자를 위한 포커스 결과를 반환합니다.
+   * 유일한 탭을 잃은 그룹을 제거하고 호출자를 위한 포커스 결과를 반환함.
    */
   private closeLastTabGroup(
     group: ChatTabGroup,
@@ -546,7 +546,7 @@ export class ChatTabsStore {
    * Elects the next active tab inside a group after the active tab was
    * closed, propagating the focus change to the caller.
    * 활성 탭이 닫힌 후 그룹 내의 다음 활성 탭을 선출하고 포커스 변경을
-   * 호출자에게 전달합니다.
+   * 호출자에게 전달함.
    */
   private electNextActiveInGroup(
     group: ChatTabGroup,
@@ -568,7 +568,7 @@ export class ChatTabsStore {
 
   /**
    * Builds the "nothing changed" close result with the current active tab.
-   * "아무것도 변경되지 않음" close 결과를 현재 활성 탭과 함께 만듭니다.
+   * "아무것도 변경되지 않음" close 결과를 현재 활성 탭과 함께 생성함.
    */
   private unchangedCloseResult(): {
     activeChanged: boolean;
@@ -773,8 +773,8 @@ interface LocatedCharacter {
 /**
  * Locates the tab's character in the SQL catalog, pruning the tab when the
  * character is gone. Returns `null` on lookup failure or missing character.
- * 탭의 캐릭터를 SQL 카탈로그에서 찾고, 캐릭터가 없으면 탭을 정리합니다.
- * 조회 실패거나 캐릭터가 없으면 `null`을 반환합니다.
+ * 탭의 캐릭터를 SQL 카탈로그에서 찾고, 캐릭터가 없으면 탭을 정리함.
+ * 조회 실패이거나 캐릭터가 없으면 `null`을 반환함.
  */
 async function locateTabCharacter(
   tab: ChatTab,
@@ -804,7 +804,7 @@ async function locateTabCharacter(
  * Verifies the tab's chat still exists under its character, pruning the tab
  * when it does not.
  * 탭의 채팅이 해당 캐릭터 아래에 아직 존재하는지 확인하고, 없으면 탭을
- * 정리합니다.
+ * 정리함.
  */
 async function verifyTabChat(sql: SqlStorage, tab: ChatTab): Promise<boolean> {
   try {
@@ -824,8 +824,8 @@ async function verifyTabChat(sql: SqlStorage, tab: ChatTab): Promise<boolean> {
 /**
  * Activates an already-verified tab and guards against concurrent
  * navigation and realtime sync removals.
- * 이미 검증된 탭을 활성화하며 동시 내비게이션과 실시간 동기화 삭제를
- * 방지합니다.
+ * 이미 검증된 탭을 활성화하고 동시 내비게이션과 실시간 동기화 삭제를
+ * 방지함.
  */
 async function activateVerifiedTab(
   tab: ChatTab,

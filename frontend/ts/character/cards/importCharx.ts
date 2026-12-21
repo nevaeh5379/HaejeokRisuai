@@ -13,10 +13,10 @@ import type { ImportProcessFile, NormalizedCard } from "./importTypes";
 
 /**
  * Applies module triggers and scripts onto a normalized card.
- * 모듈 트리거와 스크립트를 정규화된 카드에 적용합니다.
+ * 모듈 트리거와 스크립트를 정규화된 카드에 적용함.
  *
- * @param card - Normalized card. 정규화된 카드입니다.
- * @param md - Parsed module. 파싱된 모듈입니다.
+ * @param card - Normalized card. 정규화된 카드.
+ * @param md - Parsed module. 파싱된 모듈.
  */
 function applyModuleToCard(card: NormalizedCard, md: RisuModule): void {
   const risuai = card.data.risuai ?? {};
@@ -29,8 +29,8 @@ function applyModuleToCard(card: NormalizedCard, md: RisuModule): void {
  * Imports a charx/jpeg card file into storage.
  * charx/jpeg 카드 파일을 저장소에 가져옵니다.
  *
- * @param f - Input file argument. 입력 파일 인자입니다.
- * @returns The character when requested, otherwise the new index or null. 요청 시 캐릭터이며, 그 외에는 새 인덱스 또는 null입니다.
+ * @param f - Input file argument. 입력 파일 인자.
+ * @returns The character when requested, otherwise the new index or null. 요청 시 캐릭터, 그 외에는 새 인덱스 또는 null.
  */
 export async function importCharxFile(
   f: ImportProcessFile,

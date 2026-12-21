@@ -12,7 +12,7 @@ import {
 
 /**
  * Reads and parses JSON from localStorage, returning null when absent.
- * localStorage에서 JSON을 읽어 파싱하며, 없으면 null을 반환합니다.
+ * localStorage에서 JSON을 읽어 파싱하고 없으면 null을 반환함.
  */
 export function readStoredJson(key: string): unknown {
   if (typeof localStorage === "undefined") return null;
@@ -28,7 +28,7 @@ export function readStoredJson(key: string): unknown {
 
 /**
  * Serializes a value into localStorage, warning on persistence failure.
- * 값을 직렬화하여 localStorage에 저장하며, 실패 시 경고를 출력합니다.
+ * 값을 직렬화해 localStorage에 저장하고 실패 시 경고를 출력함.
  */
 export function writeStorage(key: string, value: unknown): void {
   if (typeof localStorage === "undefined") return;
@@ -44,7 +44,7 @@ export function writeStorage(key: string, value: unknown): void {
 
 /**
  * Removes a key from localStorage, ignoring failures.
- * localStorage에서 키를 제거하며, 실패는 무시합니다.
+ * localStorage에서 키를 제거하고 실패는 무시함.
  */
 export function removeStorage(key: string): void {
   if (typeof localStorage === "undefined") return;
@@ -57,7 +57,7 @@ export function removeStorage(key: string): void {
 
 /**
  * Parses stored bounds values into a ChatWorkspaceBounds.
- * 저장된 bounds 값을 ChatWorkspaceBounds로 파싱합니다.
+ * 저장된 bounds 값을 ChatWorkspaceBounds로 파싱함.
  */
 function parseBounds(value: object): ChatWorkspaceBounds | null {
   const x = objectProperty(value, "x");
@@ -77,7 +77,7 @@ function parseBounds(value: object): ChatWorkspaceBounds | null {
 
 /**
  * Parses a persisted chat tabs snapshot from stored JSON.
- * 저장된 JSON에서 지속된 채팅 탭 스냅샷을 파싱합니다.
+ * 저장된 JSON에서 지속된 채팅 탭 스냅샷을 파싱함.
  */
 export function parseStoredTabsSnapshot(
   value: unknown,
@@ -92,7 +92,7 @@ export function parseStoredTabsSnapshot(
 
 /**
  * Parses one persisted workspace window state entry.
- * 지속된 워크스페이스 창 상태 항목 하나를 파싱합니다.
+ * 지속된 워크스페이스 창 상태 항목 하나를 파싱함.
  */
 function parseWorkspaceWindowState(
   value: unknown,
@@ -115,7 +115,7 @@ function parseWorkspaceWindowState(
 
 /**
  * Parses a persisted workspace snapshot from stored JSON.
- * 저장된 JSON에서 지속된 워크스페이스 스냅샷을 파싱합니다.
+ * 저장된 JSON에서 지속된 워크스페이스 스냅샷을 파싱함.
  */
 export function parseStoredWorkspaceSnapshot(
   value: unknown,

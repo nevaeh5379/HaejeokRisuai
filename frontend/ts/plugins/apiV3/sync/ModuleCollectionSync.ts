@@ -31,11 +31,11 @@ const MODULE_PAGE_SIZE = 50;
 
 /**
  * Assigns one typed module patch field without bypassing the type system.
- * 타입 시스템을 우회하지 않고 모듈 패치 필드 하나를 할당합니다.
+ * 타입 시스템을 우회하지 않고 모듈 패치 필드 하나를 할당함.
  *
- * @param patch - Patch object to assign into. 할당할 패치 객체입니다.
- * @param key - Patch field key. 패치 필드 키입니다.
- * @param value - Patch field value. 패치 필드 값입니다.
+ * @param patch - Patch object to assign into. 할당할 패치 객체.
+ * @param key - Patch field key. 패치 필드 키.
+ * @param value - Patch field value. 패치 필드 값.
  */
 function assignModulePatchField<K extends keyof ModuleUpdate>(
   patch: ModuleUpdate,
@@ -52,10 +52,10 @@ function assignModulePatchField<K extends keyof ModuleUpdate>(
  * Haejeok-only fields (`folderId`, `subModel`, `subModelRequestRules`) are
  * preserved server-side without hydrating inactive modules into RAM.
  *
- * 설치된 모듈을 위한 플러그인 V3 레거시 컬렉션 동기화기입니다. 모듈별
+ * 설치된 모듈을 위한 플러그인 V3 레거시 컬렉션 동기화기. 모듈별
  * `module.read` 대신 페이지 단위 `module.list(..., ...keys)`를 사용하고,
  * 변경된 레거시 키만 `module.update(id, patch)`로 전송해 비활성 모듈을
- * 메모리에 올리지 않고도 해적리스 전용 필드를 서버 측에서 보존합니다.
+ * 메모리에 올리지 않고도 해적리스 전용 필드를 서버 측에서 보존함.
  */
 export class ModuleCollectionSync extends LegacyCollectionSync<
   RisuModule,

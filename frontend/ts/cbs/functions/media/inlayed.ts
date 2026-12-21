@@ -2,7 +2,7 @@ import { CbsDocFunction } from "../../base";
 
 /**
  * Doc-only CBS entry for `{{inlayed}}`.
- * `{{inlayed}}` 문서 전용 CBS 항목입니다.
+ * `{{inlayed}}` 문서 전용 CBS 항목.
  */
 export class InlayedCbsFunction extends CbsDocFunction {
   readonly name = "inlayed";

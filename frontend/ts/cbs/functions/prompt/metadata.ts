@@ -38,10 +38,10 @@ const MODEL_METADATA: ReadonlyMap<string, (modelInfo: LLMModel) => string> =
 
 /**
  * Resolves the current runtime type label used by the `risutype` metadata key.
- * `risutype` 메타데이터 키에서 쓰는 현재 실행 환경 유형 라벨을 결정합니다.
+ * `risutype` 메타데이터 키에서 사용하는 현재 실행 환경 유형 라벨을 결정함.
  *
- * @param ctx - Shared CBS runtime context. CBS 실행 컨텍스트입니다.
- * @returns `"local"`, `"node"`, or `"web"`. `"local"`, `"node"`, 또는 `"web"`입니다.
+ * @param ctx - Shared CBS runtime context. CBS 실행 컨텍스트.
+ * @returns `"local"`, `"node"`, or `"web"`. `"local"`, `"node"`, 또는 `"web"`.
  */
 function resolveRisuType(ctx: CbsContext): string {
   if (ctx.isTauri) return "local";
@@ -51,7 +51,7 @@ function resolveRisuType(ctx: CbsContext): string {
 
 /**
  * CBS function `{{metadata}}`.
- * `{{metadata}}` CBS 함수입니다.
+ * `{{metadata}}` CBS 함수.
  */
 export class MetadataCbsFunction extends CbsFunction {
   readonly name = "metadata";
@@ -61,10 +61,10 @@ export class MetadataCbsFunction extends CbsFunction {
 
   /**
    * Runs `{{metadata}}` and returns the result.
-   * `{{metadata}}`을 실행해 결과를 반환합니다.
+   * `{{metadata}}` 실행 결과를 반환함.
    *
-   * @param params - Positional CBS execution tuple `[ctx, str, matcherArg, args, vars]`; only used entries are destructured. 위치 기반 CBS 실행 튜플 `[ctx, str, matcherArg, args, vars]`이며 필요한 항목만 구조 분해합니다.
-   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`입니다.
+   * @param params - Positional CBS execution tuple `[ctx, str, matcherArg, args, vars]`; only used entries are destructured. 위치 기반 CBS 실행 튜플 `[ctx, str, matcherArg, args, vars]`, 필요한 항목만 구조 분해.
+   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(...[ctx, , , args]: CbsExecuteParams): RegisterCallbackResult {
     const db = ctx.getSettings();

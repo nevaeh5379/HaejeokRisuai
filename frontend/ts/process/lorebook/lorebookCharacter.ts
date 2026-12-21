@@ -5,10 +5,10 @@ import type { LoreTargetCharacter } from "./lorebookPromptTypes";
 
 /**
  * Converts a stored character or group row into a parser character value.
- * 저장된 캐릭터 또는 그룹 행을 파서 캐릭터 값으로 변환합니다.
+ * 저장된 캐릭터 또는 그룹 행을 파서 캐릭터 값으로 변환함.
  *
- * @param char - Stored lore target character. 저장된 로어 대상 캐릭터입니다.
- * @returns Character value accepted by the chat parser. 채팅 파서가 허용하는 캐릭터 값입니다.
+ * @param char - Stored lore target character. 저장된 로어 대상 캐릭터.
+ * @returns Character value accepted by the chat parser. 채팅 파서가 허용하는 캐릭터 값.
  */
 export function toParserCharacter(
   char: LoreTargetCharacter,
@@ -26,10 +26,10 @@ export function toParserCharacter(
 
 /**
  * Converts a stored lore target into the module lookup character shape.
- * 저장된 로어 대상을 모듈 조회용 캐릭터 형태로 변환합니다.
+ * 저장된 로어 대상을 모듈 조회용 캐릭터 형태로 변환함.
  *
- * @param char - Stored lore target character. 저장된 로어 대상 캐릭터입니다.
- * @returns Character subset used for module resolution. 모듈 해석에 사용하는 캐릭터 부분 집합입니다.
+ * @param char - Stored lore target character. 저장된 로어 대상 캐릭터.
+ * @returns Character subset used for module resolution. 모듈 해석에 사용하는 캐릭터 부분 집합.
  */
 export function toModuleCharacter(
   char: LoreTargetCharacter,

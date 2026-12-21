@@ -19,12 +19,12 @@ interface StreamPortMessage {
 
 /**
  * Checks whether a value can be transferred over postMessage as-is.
- * 값이 postMessage로 그대로 전달 가능한지 확인합니다.
+ * 값이 postMessage로 그대로 전달 가능한지 확인함.
  *
  * @param obj - Value to inspect.
  * @returns True when the value is a transferable object.
- * @param obj - 검사할 값입니다.
- * @returns 전달 가능한 객체이면 true입니다.
+ * @param obj - 검사할 값.
+ * @returns 전달 가능한 객체이면 true.
  */
 function isTransferable(obj: object): boolean {
   if (
@@ -41,12 +41,12 @@ function isTransferable(obj: object): boolean {
 
 /**
  * Collects transferables from arrays and plain objects recursively.
- * 배열과 일반 객체에서 전달 가능한 값을 재귀적으로 수집합니다.
+ * 배열과 일반 객체에서 전달 가능한 값을 재귀적으로 수집함.
  *
  * @param obj - Container value to traverse.
  * @param transferables - Accumulator receiving transferables.
- * @param obj - 순회할 컨테이너 값입니다.
- * @param transferables - 전달 가능한 값을 받는 누적기입니다.
+ * @param obj - 순회할 컨테이너 값.
+ * @param transferables - 전달 가능한 값을 받는 누적기.
  */
 function collectFromContainer(
   obj: object,
@@ -64,14 +64,14 @@ function collectFromContainer(
 
 /**
  * Collects transferable values from a value graph for postMessage.
- * postMessage를 위해 값 그래프에서 전달 가능한 값을 수집합니다.
+ * postMessage를 위해 값 그래프에서 전달 가능한 값을 수집함.
  *
  * @param obj - Value graph to traverse.
  * @param transferables - Accumulator receiving transferables.
  * @returns The accumulator with transferables appended.
- * @param obj - 순회할 값 그래프입니다.
- * @param transferables - 전달 가능한 값을 받는 누적기입니다.
- * @returns 전달 가능한 값이 추가된 누적기입니다.
+ * @param obj - 순회할 값 그래프.
+ * @param transferables - 전달 가능한 값을 받는 누적기.
+ * @returns 전달 가능한 값이 추가된 누적기.
  */
 export function collectTransferables(
   obj: unknown,
@@ -92,12 +92,12 @@ export function collectTransferables(
 
 /**
  * Reads a stream-port protocol message using own-property checks.
- * 자체 속성 검사를 사용해 스트림 포트 프로토콜 메시지를 읽습니다.
+ * 자체 속성 검사를 사용해 스트림 포트 프로토콜 메시지를 읽음.
  *
  * @param data - Port message payload.
  * @returns Parsed stream message, or null when malformed.
- * @param data - 포트 메시지 페이로드입니다.
- * @returns 파싱된 스트림 메시지, 잘못되면 null입니다.
+ * @param data - 포트 메시지 페이로드.
+ * @returns 파싱된 스트림 메시지, 잘못되면 null.
  */
 function readStreamPortMessage(data: unknown): StreamPortMessage | null {
   if (!data || typeof data !== "object") return null;
@@ -115,12 +115,12 @@ function readStreamPortMessage(data: unknown): StreamPortMessage | null {
 
 /**
  * Pumps a readable stream to a message port honouring pull credits.
- * pull 크레딧을 지키며 읽기 가능한 스트림을 메시지 포트로 펌핑합니다.
+ * pull 크레딧을 지키며 읽기 가능한 스트림을 메시지 포트로 펌핑함.
  *
  * @param state - Shared pump state for one bridged stream.
  * @returns Promise resolving when the pump drains or finishes.
- * @param state - 하나의 브리지된 스트림 공유 펌프 상태입니다.
- * @returns 펌프가 비워지거나 끝나면 해결되는 Promise입니다.
+ * @param state - 하나의 브리지된 스트림 공유 펌프 상태.
+ * @returns 펌프가 비워지거나 끝나면 해결되는 Promise.
  */
 async function pumpStream(state: {
   reader: ReadableStreamDefaultReader<DynamicValue>;
@@ -162,18 +162,18 @@ async function pumpStream(state: {
 
 /**
  * Bridges one readable stream over a message channel.
- * 읽기 가능한 스트림 하나를 메시지 채널로 브리지합니다.
+ * 읽기 가능한 스트림 하나를 메시지 채널로 브리지함.
  *
  * @param value - Value that may be a readable stream.
  * @param ports - Accumulator receiving the far port.
  * @param cleanups - Accumulator receiving teardown callbacks.
  * @param activeCleanups - Global registry of active stream cleanups.
  * @returns Stream-port reference, or the original value.
- * @param value - 읽기 가능한 스트림일 수 있는 값입니다.
- * @param ports - 반대쪽 포트를 받는 누적기입니다.
- * @param cleanups - 정리 콜백을 받는 누적기입니다.
- * @param activeCleanups - 활성 스트림 정리 콜백 전역 레지스트리입니다.
- * @returns 스트림 포트 참조, 또는 원래 값입니다.
+ * @param value - 읽기 가능한 스트림일 수 있는 값.
+ * @param ports - 반대쪽 포트를 받는 누적기.
+ * @param cleanups - 정리 콜백을 받는 누적기.
+ * @param activeCleanups - 활성 스트림 정리 콜백 전역 레지스트리.
+ * @returns 스트림 포트 참조, 또는 원래 값.
  */
 function bridgeReadableStream(
   value: unknown,
@@ -233,14 +233,14 @@ function bridgeReadableStream(
 
 /**
  * Replaces readable streams in a result with stream-port references.
- * 결과 안의 읽기 가능한 스트림을 스트림 포트 참조로 바꿉니다.
+ * 결과 안의 읽기 가능한 스트림을 스트림 포트 참조로 바꿈.
  *
  * @param obj - Result value to transform.
  * @param activeCleanups - Global registry of active stream cleanups.
  * @returns Transformed result together with ports and cleanups.
- * @param obj - 변환할 결과 값입니다.
- * @param activeCleanups - 활성 스트림 정리 콜백 전역 레지스트리입니다.
- * @returns 변환된 결과와 포트, 정리 콜백입니다.
+ * @param obj - 변환할 결과 값.
+ * @param activeCleanups - 활성 스트림 정리 콜백 전역 레지스트리.
+ * @returns 변환된 결과와 포트, 정리 콜백.
  */
 export function replaceStreamsWithPorts(
   obj: unknown,
@@ -265,16 +265,16 @@ export function replaceStreamsWithPorts(
 
 /**
  * Recreates one readable stream from a received message port.
- * 받은 메시지 포트에서 읽기 가능한 스트림 하나를 다시 만듭니다.
+ * 받은 메시지 포트에서 읽기 가능한 스트림 하나를 다시 만듦.
  *
  * @param value - Value that may be a stream-port reference.
  * @param ports - Received ports by index.
  * @param activeCleanups - Global registry of active stream cleanups.
  * @returns Reconstructed stream, or the original value.
- * @param value - 스트림 포트 참조일 수 있는 값입니다.
- * @param ports - 인덱스별 받은 포트입니다.
- * @param activeCleanups - 활성 스트림 정리 콜백 전역 레지스트리입니다.
- * @returns 다시 만든 스트림, 또는 원래 값입니다.
+ * @param value - 스트림 포트 참조일 수 있는 값.
+ * @param ports - 인덱스별 받은 포트.
+ * @param activeCleanups - 활성 스트림 정리 콜백 전역 레지스트리.
+ * @returns 다시 만든 스트림, 또는 원래 값.
  */
 function reconstructStreamValue(
   value: unknown,
@@ -330,16 +330,16 @@ function reconstructStreamValue(
 
 /**
  * Reconstructs readable streams from stream-port references.
- * 스트림 포트 참조에서 읽기 가능한 스트림을 다시 만듭니다.
+ * 스트림 포트 참조에서 읽기 가능한 스트림을 다시 만듦.
  *
  * @param obj - Value containing stream-port references.
  * @param ports - Received ports by index.
  * @param activeCleanups - Global registry of active stream cleanups.
  * @returns Value with streams reconstructed.
- * @param obj - 스트림 포트 참조를 담은 값입니다.
- * @param ports - 인덱스별 받은 포트입니다.
- * @param activeCleanups - 활성 스트림 정리 콜백 전역 레지스트리입니다.
- * @returns 스트림이 다시 만들어진 값입니다.
+ * @param obj - 스트림 포트 참조를 담은 값.
+ * @param ports - 인덱스별 받은 포트.
+ * @param activeCleanups - 활성 스트림 정리 콜백 전역 레지스트리.
+ * @returns 스트림이 다시 만들어진 값.
  */
 export function reconstructStreamsFromPorts(
   obj: unknown,

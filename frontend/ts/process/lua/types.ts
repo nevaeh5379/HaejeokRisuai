@@ -85,12 +85,12 @@ export interface ScriptingApiContext {
 export interface ScriptingApiDefinition {
   /**
    * API name exposed to Lua.
-   * Lua에 노출되는 API 이름입니다.
+   * Lua에 노출되는 API 이름.
    */
   name: string;
   /**
    * Creates the API handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 API 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 API 핸들러를 생성함.
    */
   create: (ctx: ScriptingApiContext) => LuaApiFunction;
 }

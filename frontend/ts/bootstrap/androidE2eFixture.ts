@@ -62,7 +62,7 @@ type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 /**
  * Creates a fixture module, applies its patch and appends it to the module
  * order when missing.
- * 픽스처 모듈을 생성하고 패치를 적용한 뒤 모듈 순서에 없으면 추가합니다.
+ * 픽스처 모듈을 생성하고 패치를 적용한 뒤 모듈 순서에 없으면 추가함.
  */
 async function installFixtureModule(
   sql: SqlStorage,
@@ -83,7 +83,7 @@ async function installFixtureModule(
  * Ensures the action module stays enabled while the prompt module stays
  * disabled for the E2E run.
  * E2E 실행 동안 액션 모듈은 활성 상태로 유지하고 프롬프트 모듈은 비활성
- * 상태로 유지합니다.
+ * 상태로 유지함.
  */
 async function ensureFixtureModulesEnabled(sql: SqlStorage): Promise<void> {
   const currentEnabledModules =
@@ -105,7 +105,7 @@ async function ensureFixtureModulesEnabled(sql: SqlStorage): Promise<void> {
  * Points the target preset at the prompt module namespace so prompt-selected
  * rendering is exercised.
  * 대상 프리셋을 프롬프트 모듈 네임스페이스로 지정하여 프롬프트 선택
- * 렌더링을 실행합니다.
+ * 렌더링을 실행함.
  */
 async function applyPromptNamespaceToPreset(sql: SqlStorage): Promise<void> {
   const activePreset = await sql.preset.active.get();
@@ -124,7 +124,7 @@ async function applyPromptNamespaceToPreset(sql: SqlStorage): Promise<void> {
 /**
  * Creates the blank fixture character carrying the E2E prompt marker
  * message.
- * E2E 프롬프트 마커 메시지를 담은 빈 픽스처 캐릭터를 생성합니다.
+ * E2E 프롬프트 마커 메시지를 담은 빈 픽스처 캐릭터를 생성함.
  */
 async function createFixtureCharacter(sql: SqlStorage): Promise<void> {
   const character = createBlankChar();
@@ -170,7 +170,7 @@ export async function prepareAndroidE2eFixture(): Promise<"ready" | "reload"> {
   // The active list only holds activated modules, so installation checks must
   // consult the full catalog instead.
   // 활성 목록에는 활성화된 모듈만 있으므로, 설치 여부는 전체 카탈로그로
-  // 확인해야 합니다.
+  // 확인해야 함.
   const isInstalled = (id: string) =>
     moduleCatalog.some((module) => module.id === id);
   if (existingCharacter && isInstalled(moduleId) && isInstalled(promptModuleId)) {

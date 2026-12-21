@@ -10,16 +10,16 @@ const logger = getLogger(["haejeok", "lua", "util"]);
  * frontend to refresh that chat message. The API is only available for ids
  * present in the context's safe id set.
  *
- * `reloadChat` 스크립팅 API 정의입니다.
+ * `reloadChat` 스크립팅 API 정의.
  * 주어진 인덱스의 채팅 새로고침 카운터를 증가시켜 프론트엔드가 해당 채팅
- * 메시지를 새로고침하도록 요청합니다. 이 API는 컨텍스트의 안전(id) ID
- * 집합에 포함된 ID에 대해서만 사용할 수 있습니다.
+ * 메시지를 새로고침하도록 요청함. 컨텍스트의 안전 ID 집합에 포함된 ID에
+ * 대해서만 사용 가능함.
  */
 export const reloadChatApi: ScriptingApiDefinition = {
   name: "reloadChat",
   /**
    * Creates the `reloadChat` handler bound to the given scripting context.
-   * 주어진 스크립팅 컨텍스트에 바인딩된 `reloadChat` 핸들러를 생성합니다.
+   * 주어진 스크립팅 컨텍스트에 바인딩된 `reloadChat` 핸들러를 생성함.
    */
   create: (ctx) => {
     return (id: string, index: number) => {

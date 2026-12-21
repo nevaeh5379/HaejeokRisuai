@@ -24,7 +24,7 @@ import {
 /**
  * Narrows a JSON value to an optional string field.
  *
- * (KO) JSON 값을 선택적 문자열 필드로 좁힙니다.
+ * JSON 값을 선택적 문자열 필드로 좁힘.
  */
 function optionalString(value: JsonValue | undefined): string | undefined {
   return typeof value === "string" ? value : undefined;
@@ -33,7 +33,7 @@ function optionalString(value: JsonValue | undefined): string | undefined {
 /**
  * Narrows a JSON value to an optional number field.
  *
- * (KO) JSON 값을 선택적 숫자 필드로 좁힙니다.
+ * JSON 값을 선택적 숫자 필드로 좁힘.
  */
 function optionalNumber(value: JsonValue | undefined): number | undefined {
   return typeof value === "number" ? value : undefined;
@@ -43,8 +43,8 @@ function optionalNumber(value: JsonValue | undefined): number | undefined {
  * Converts a parsed NDJSON event into a typed {@link NodeBackupProgressEvent},
  * keeping unknown extra keys from the server.
  *
- * (KO) 파싱된 NDJSON 이벤트를 타입이 지정된 {@link NodeBackupProgressEvent}로
- * 변환하며, 서버의 알려지지 않은 추가 키는 그대로 유지합니다.
+ * 파싱된 NDJSON 이벤트를 타입이 지정된 {@link NodeBackupProgressEvent}로
+ * 변환하며, 서버의 알려지지 않은 추가 키는 그대로 유지함.
  */
 function toBackupProgressEvent(event: JsonObject): NodeBackupProgressEvent {
   const type = event.type;
@@ -72,8 +72,8 @@ function toBackupProgressEvent(event: JsonObject): NodeBackupProgressEvent {
  * Builds a {@link NodeBackupFullSyncResult} from a parsed NDJSON `done`
  * event, defaulting `success` to true when the server omits it.
  *
- * (KO) 파싱된 NDJSON `done` 이벤트로부터 {@link NodeBackupFullSyncResult}를
- * 생성하며, 서버가 `success`를 생략하면 true로 기본값을 정합니다.
+ * 파싱된 NDJSON `done` 이벤트로부터 {@link NodeBackupFullSyncResult}를
+ * 생성하며, 서버가 `success`를 생략하면 true로 기본값을 정함.
  */
 function toFullSyncResult(
   event: JsonObject,

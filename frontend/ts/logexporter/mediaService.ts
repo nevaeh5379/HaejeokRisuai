@@ -10,7 +10,7 @@ import { getFFmpeg } from "./ffmpegClient";
  * conversion are delegated to a real ffmpeg build, loaded on demand from CDN
  * so it never touches the initial bundle.
  *
- * The @ffmpeg/ffmpeg wrapper is replaced by ffmpegClient.ts: its worker is a
+ * The `@ffmpeg/ffmpeg` wrapper is replaced by ffmpegClient.ts: its worker is a
  * MODULE worker under this app's build (vite worker.format='es'), where the
  * classic UMD core cannot be importScripts'd and the ESM core fails with an
  * FS error — the "failed to import ffmpeg-core.js" failure. A classic blob
@@ -29,10 +29,10 @@ async function toFFmpegData(blob: Blob): Promise<Uint8Array> {
 
 /**
  * Copies a byte array into a fresh ArrayBuffer-backed view suitable for BlobPart.
- * BlobPart에 적합한 새 ArrayBuffer 기반 뷰로 바이트 배열을 복사합니다.
+ * BlobPart에 적합한 새 ArrayBuffer 기반 뷰로 바이트 배열을 복사함.
  *
- * @param data - Byte array returned by ffmpeg. ffmpeg가 반환한 바이트 배열입니다.
- * @returns ArrayBuffer-backed byte view. ArrayBuffer 기반 바이트 뷰입니다.
+ * @param data - Byte array returned by ffmpeg. ffmpeg가 반환한 바이트 배열.
+ * @returns ArrayBuffer-backed byte view. ArrayBuffer 기반 바이트 뷰.
  */
 function toBlobBytes(data: Uint8Array): Uint8Array<ArrayBuffer> {
   const copy = new Uint8Array(data.byteLength);
