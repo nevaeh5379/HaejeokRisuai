@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
+import { z } from "zod";
 import type {
   ProxyStreamArgs,
   ProxyStreamJob,
@@ -7,7 +8,18 @@ import type {
 import { normalizeAuthHeader } from "../http/headerValues.ts";
 import { toServerError } from "../http/serverError.ts";
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+
+const tokenClientDataSchema = z.object({
+  refresh_token: z.unknown().optional(),
+  client_id: z.unknown().optional(),
+  client_secret: z.unknown().optional(),
+});
+
+const tokenResponseSchema = z.object({
+  access_token: z.unknown().optional(),
+  refresh_token: z.unknown().optional(),
+  expires_in: z.unknown().optional(),
+});
 import {
   normalizeForwardHeaders,
 } from "./proxyHeaders.ts";
@@ -112,30 +124,34 @@ function readStringValue(value: unknown): string {
 }
 
 function readTokenClientData(value: unknown): TokenClientData {
-  const parsed = parseJsonObject(value);
+  const parsed = tokenClientDataSchema.safeParse(parseJsonObject(value));
+  if (!parsed.success) {
+    return {
+      refresh_token: undefined,
+      client_id: undefined,
+      client_secret: undefined,
+    };
+  }
   return {
-    refresh_token: parsed
-      ? readStringValue(objectProperty(parsed, "refresh_token"))
-      : undefined,
-    client_id: parsed
-      ? readStringValue(objectProperty(parsed, "client_id"))
-      : undefined,
-    client_secret: parsed
-      ? readStringValue(objectProperty(parsed, "client_secret"))
-      : undefined,
+    refresh_token: readStringValue(parsed.data.refresh_token),
+    client_id: readStringValue(parsed.data.client_id),
+    client_secret: readStringValue(parsed.data.client_secret),
   };
 }
 
 function readTokenResponse(value: unknown): TokenResponseData {
-  const parsed = parseJsonObject(value);
-  const expiresIn = parsed ? objectProperty(parsed, "expires_in") : undefined;
+  const parsed = tokenResponseSchema.safeParse(parseJsonObject(value));
+  if (!parsed.success) {
+    return {
+      access_token: undefined,
+      refresh_token: undefined,
+      expires_in: undefined,
+    };
+  }
+  const expiresIn = parsed.data.expires_in;
   return {
-    access_token: parsed
-      ? readStringValue(objectProperty(parsed, "access_token"))
-      : undefined,
-    refresh_token: parsed
-      ? readStringValue(objectProperty(parsed, "refresh_token"))
-      : undefined,
+    access_token: readStringValue(parsed.data.access_token),
+    refresh_token: readStringValue(parsed.data.refresh_token),
     expires_in:
       typeof expiresIn === "number" && Number.isFinite(expiresIn)
         ? expiresIn

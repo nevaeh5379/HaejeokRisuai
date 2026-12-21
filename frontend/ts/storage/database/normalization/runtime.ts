@@ -15,7 +15,6 @@ import type {
   DatabaseSettings as Database,
   StreamingDisplayOptimizationMode,
 } from "@risuai/protocol/domain/database.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import {
   defaultArray,
   defaultBoolean,
@@ -212,9 +211,7 @@ function parseStreamingDisplayMode(
 }
 
 function migrateStreamingDisplayMode(data: RuntimeDatabaseTarget): void {
-  const legacy = parseStreamingDisplayMode(
-    objectProperty(data, "largeChatPerformanceMode"),
-  );
+  const legacy = parseStreamingDisplayMode(data.largeChatPerformanceMode);
   assignDefaultIfMissing(
     data,
     "streamingDisplayOptimizationMode",
@@ -231,10 +228,10 @@ function normalizeRuntimeImageCache(
   data: RuntimeDatabaseTarget,
 ): { [K in ImageCacheLimitKey]: number } {
   const settings: ImageCacheSettings = {};
-  const lowSpecMode = objectProperty(data, "lowSpecMode");
+  const lowSpecMode = data.lowSpecMode;
   if (typeof lowSpecMode === "boolean") settings.lowSpecMode = lowSpecMode;
   for (const key of IMAGE_CACHE_LIMIT_KEYS) {
-    const value = objectProperty(data, key);
+    const value = data[key];
     if (typeof value === "number") settings[key] = value;
   }
   const normalized = {

@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 
 export const STORAGE_SYNC_PROTOCOL_VERSION = 1;
 
@@ -84,7 +83,8 @@ function isNonNegativeInteger(value: unknown): boolean {
 }
 
 function normalizedRecords(value: unknown) {
-  const records = parseJsonObject(objectProperty(parseJsonObject(value) ?? {}, "records")) ?? {};
+  const parsed = parseJsonObject(value);
+  const records = parseJsonObject(parsed?.records) ?? {};
   return {
     settings: normalizeNonNegativeInteger(records.settings),
     characters: normalizeNonNegativeInteger(records.characters),
@@ -111,15 +111,12 @@ export async function createStorageSyncSummary(
     assetStorage.getStats(),
   ]);
   const stats = parseJsonObject(assetStats) ?? {};
+  const dbSummary = parseJsonObject(database) ?? {};
   return {
     protocolVersion: STORAGE_SYNC_PROTOCOL_VERSION,
     supportsPluginRecords: true,
-    revision: normalizeNonNegativeInteger(
-      objectProperty(parseJsonObject(database) ?? {}, "revision"),
-    ),
-    initialized: Boolean(
-      objectProperty(parseJsonObject(database) ?? {}, "initialized"),
-    ),
+    revision: normalizeNonNegativeInteger(dbSummary.revision),
+    initialized: Boolean(dbSummary.initialized),
     records: normalizedRecords(database),
     assets: {
       count: normalizeNonNegativeInteger(stats.totalObjects),

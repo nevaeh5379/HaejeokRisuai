@@ -2,21 +2,16 @@ import { requestChatData } from "../request/chatRequestOrchestrator";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPToolCallContext } from "./mcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { z } from "zod";
 
 const chatMessageInputSchema = z.object({
   role: z.enum(["system", "user", "assistant", "function"]),
   content: z.string(),
 });
-type ChatMessageInput = z.infer<typeof chatMessageInputSchema>;
-const chatMessageInputListSchema = z.array(chatMessageInputSchema);
-
-function parseMessagesInput(value: unknown): ChatMessageInput[] | null {
-  const parsed = chatMessageInputListSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
+const runLLMArgsSchema = z.object({
+  model: z.string().min(1),
+  messages: z.array(chatMessageInputSchema),
+});
 
 export class AIAccessClient extends MCPClientLike {
   private directoryHandle: FileSystemDirectoryHandle | null = null;
@@ -76,13 +71,8 @@ export class AIAccessClient extends MCPClientLike {
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[]> {
     if (methodName === "runLLM") {
-      const parsedArgs = parseJsonObject(args);
-      const modelValue = parsedArgs ? objectProperty(parsedArgs, "model") : undefined;
-      const messagesValue = parsedArgs
-        ? objectProperty(parsedArgs, "messages")
-        : undefined;
-      const messages = parseMessagesInput(messagesValue);
-      if (!modelValue || !messages || !Array.isArray(messagesValue)) {
+      const parsed = runLLMArgsSchema.safeParse(args);
+      if (!parsed.success) {
         return [
           {
             type: "text",
@@ -93,12 +83,12 @@ export class AIAccessClient extends MCPClientLike {
 
       const r = await requestChatData(
         {
-          formated: messages,
+          formated: parsed.data.messages,
           bias: {},
           currentChar: context?.currentChar,
           triggerTarget: context?.chatTarget,
         },
-        modelValue === "lite" ? "otherAx" : "model",
+        parsed.data.model === "lite" ? "otherAx" : "model",
       );
 
       return [

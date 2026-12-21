@@ -14,7 +14,6 @@
 import type { SqlDialect } from "../../../../drivers/common/sqlDialect.ts";
 import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import { groupMessageRows } from "../../../../drivers/common/sqlStorageCommon.ts";
 import type {
   MessageGenerationRow,
@@ -81,9 +80,8 @@ export async function migrateLegacyBranchStateWith(
   const decode = options.decodeState ?? decodeLegacyBranchState;
   const branchState = parseJsonObject(decode(legacy.branchState));
   if (branchState === null) return false;
-  const branches = objectProperty(branchState, "branches");
-  if (!Array.isArray(branches)) return false;
-  if (branches.length <= 1) return false;
+  const branches = branchState.branches;
+  if (!Array.isArray(branches) || branches.length <= 1) return false;
 
   const messages = await options.readLinearMessages();
   const plan = buildLegacyBranchMigrationPlan(

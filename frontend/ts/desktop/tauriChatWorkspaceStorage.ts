@@ -1,7 +1,6 @@
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 import type { ChatTabsSnapshot } from "../chat/chatTabs.svelte";
 import type {
-  ChatWorkspaceBounds,
   ChatWorkspaceSnapshot,
   ChatWorkspaceWindowState,
 } from "../chat/chatWorkspace";
@@ -55,25 +54,30 @@ export function removeStorage(key: string): void {
   }
 }
 
-/**
- * Parses stored bounds values into a ChatWorkspaceBounds.
- * 저장된 bounds 값을 ChatWorkspaceBounds로 파싱함.
- */
-function parseBounds(value: object): ChatWorkspaceBounds | null {
-  const x = objectProperty(value, "x");
-  const y = objectProperty(value, "y");
-  const width = objectProperty(value, "width");
-  const height = objectProperty(value, "height");
-  if (
-    typeof x !== "number" ||
-    typeof y !== "number" ||
-    typeof width !== "number" ||
-    typeof height !== "number"
-  ) {
-    return null;
-  }
-  return { x, y, width, height };
-}
+const WorkspaceBoundsSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+
+const RawTabsSnapshotSchema = z.object({
+  tabs: z.unknown().optional(),
+  groups: z.unknown().optional(),
+  focusedGroupId: z.string(),
+});
+
+const RawWorkspaceWindowStateSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["main", "auxiliary"]),
+  tabs: z.unknown().optional(),
+  bounds: z.unknown().optional(),
+});
+
+const RawWorkspaceSnapshotSchema = z.object({
+  version: z.literal(1),
+  windows: z.array(z.unknown()),
+});
 
 /**
  * Parses a persisted chat tabs snapshot from stored JSON.
@@ -82,12 +86,12 @@ function parseBounds(value: object): ChatWorkspaceBounds | null {
 export function parseStoredTabsSnapshot(
   value: unknown,
 ): ChatTabsSnapshot | null {
-  if (!value || typeof value !== "object") return null;
-  const tabs = parseChatTabList(objectProperty(value, "tabs"));
-  const groups = parseChatTabGroupList(objectProperty(value, "groups"));
-  const focusedGroupId = objectProperty(value, "focusedGroupId");
-  if (!tabs || !groups || typeof focusedGroupId !== "string") return null;
-  return { tabs, groups, focusedGroupId };
+  const parsed = RawTabsSnapshotSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const tabs = parseChatTabList(parsed.data.tabs);
+  const groups = parseChatTabGroupList(parsed.data.groups);
+  if (!tabs || !groups) return null;
+  return { tabs, groups, focusedGroupId: parsed.data.focusedGroupId };
 }
 
 /**
@@ -97,19 +101,17 @@ export function parseStoredTabsSnapshot(
 function parseWorkspaceWindowState(
   value: unknown,
 ): ChatWorkspaceWindowState | null {
-  if (!value || typeof value !== "object") return null;
-  const id = objectProperty(value, "id");
-  const kind = objectProperty(value, "kind");
-  if (typeof id !== "string") return null;
-  if (kind !== "main" && kind !== "auxiliary") return null;
-  const tabs = parseStoredTabsSnapshot(objectProperty(value, "tabs"));
+  const parsed = RawWorkspaceWindowStateSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const tabs = parseStoredTabsSnapshot(parsed.data.tabs);
   if (!tabs) return null;
-  const state: ChatWorkspaceWindowState = { id, kind, tabs };
-  const boundsValue = objectProperty(value, "bounds");
-  if (boundsValue && typeof boundsValue === "object") {
-    const bounds = parseBounds(boundsValue);
-    if (bounds) state.bounds = bounds;
-  }
+  const state: ChatWorkspaceWindowState = {
+    id: parsed.data.id,
+    kind: parsed.data.kind,
+    tabs,
+  };
+  const bounds = WorkspaceBoundsSchema.safeParse(parsed.data.bounds);
+  if (bounds.success) state.bounds = bounds.data;
   return state;
 }
 
@@ -120,12 +122,10 @@ function parseWorkspaceWindowState(
 export function parseStoredWorkspaceSnapshot(
   value: unknown,
 ): ChatWorkspaceSnapshot | null {
-  if (!value || typeof value !== "object") return null;
-  if (objectProperty(value, "version") !== 1) return null;
-  const windowsValue = objectProperty(value, "windows");
-  if (!Array.isArray(windowsValue)) return null;
+  const parsed = RawWorkspaceSnapshotSchema.safeParse(value);
+  if (!parsed.success) return null;
   const windows: ChatWorkspaceWindowState[] = [];
-  for (const item of windowsValue) {
+  for (const item of parsed.data.windows) {
     const state = parseWorkspaceWindowState(item);
     if (!state) return null;
     windows.push(state);

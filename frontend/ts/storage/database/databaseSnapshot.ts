@@ -1,6 +1,5 @@
 import { getSqlStorage } from "../sql/sqlStorageFactory";
 import { safeStructuredClone } from "../../util/polyfill";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
@@ -46,8 +45,8 @@ async function loadActivePreset(sql: SqlStorage) {
     };
   }
   const raw = await sql.preset.read(presetId, ...ALL_PRESET_READ_KEYS);
-  const rawName = objectProperty(raw, "name");
-  const rawImage = objectProperty(raw, "image");
+  const rawName = raw.name;
+  const rawImage = raw.image;
   return {
     id: presetId,
     name: typeof rawName === "string" ? rawName : "",

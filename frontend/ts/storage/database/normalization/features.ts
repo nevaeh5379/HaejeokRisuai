@@ -6,7 +6,6 @@ import { LLMFormat } from "../../../model/types";
 import type { DatabaseSettings as Database } from "@risuai/protocol/domain/database.ts";
 import type { JsonValue } from "@risuai/protocol/json.ts";
 import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { z } from "zod";
 import {
   defaultBoolean,
@@ -326,19 +325,36 @@ type FeatureDatabaseTarget = {
   translatorPresetId?: unknown;
 };
 
+const hypaV3SettingsSchema = z.looseObject({
+  summarizationPrompt: z.unknown().optional(),
+});
+
+const hypaV3PresetEntrySchema = z.object({
+  name: z.unknown().optional(),
+  settings: z.unknown().optional(),
+});
+
+const hypaV3PresetSettingsSchema = z.looseObject({});
+
+const hotkeyActionSchema = z.object({
+  action: z.unknown().optional(),
+});
+
+const separateParametersSchema = z.looseObject({
+  memory: z.unknown().optional(),
+  emotion: z.unknown().optional(),
+  translate: z.unknown().optional(),
+  otherAx: z.unknown().optional(),
+  overrides: z.unknown().optional(),
+});
+
 function createDefaultHypaV3Preset(data: FeatureDatabaseTarget) {
-  const rawSettings = objectProperty(data, "hypaV3Settings");
-  const settings =
-    rawSettings !== null &&
-    typeof rawSettings === "object" &&
-    !Array.isArray(rawSettings)
-      ? { ...rawSettings }
-      : {};
-  const prompt =
-    rawSettings !== null && typeof rawSettings === "object"
-      ? objectProperty(rawSettings, "summarizationPrompt")
-      : undefined;
-  const supaPrompt = objectProperty(data, "supaMemoryPrompt");
+  const parsedSettings = hypaV3SettingsSchema.safeParse(data.hypaV3Settings);
+  const settings = parsedSettings.success ? { ...parsedSettings.data } : {};
+  const prompt = parsedSettings.success
+    ? parsedSettings.data.summarizationPrompt
+    : undefined;
+  const supaPrompt = data.supaMemoryPrompt;
   let summarizationPrompt = "";
   if (typeof prompt === "string") {
     summarizationPrompt = prompt;
@@ -352,32 +368,25 @@ function createDefaultHypaV3Preset(data: FeatureDatabaseTarget) {
 }
 
 function normalizeHypaV3PresetEntry(preset: unknown, index: number) {
-  const nameValue =
-    preset !== null && typeof preset === "object"
-      ? objectProperty(preset, "name")
-      : undefined;
-  const settingsValue =
-    preset !== null && typeof preset === "object"
-      ? objectProperty(preset, "settings")
-      : undefined;
+  const parsedPreset = hypaV3PresetEntrySchema.safeParse(preset);
+  const nameValue = parsedPreset.success ? parsedPreset.data.name : undefined;
+  const settingsValue = parsedPreset.success
+    ? parsedPreset.data.settings
+    : undefined;
   const name =
     typeof nameValue === "string" && nameValue
       ? nameValue
       : `Preset ${index + 1}`;
-  const settings =
-    settingsValue !== null &&
-    typeof settingsValue === "object" &&
-    !Array.isArray(settingsValue)
-      ? { ...settingsValue }
-      : {};
+  const parsedSettings = hypaV3PresetSettingsSchema.safeParse(settingsValue);
+  const settings = parsedSettings.success ? { ...parsedSettings.data } : {};
   return createHypaV3Preset(name, settings);
 }
 
 function normalizeHypaV3Presets(data: FeatureDatabaseTarget): void {
-  if (objectProperty(data, "hypaV3Presets") == null) {
+  if (data.hypaV3Presets == null) {
     data.hypaV3Presets = [createDefaultHypaV3Preset(data)];
   }
-  const presets = objectProperty(data, "hypaV3Presets");
+  const presets = data.hypaV3Presets;
   if (Array.isArray(presets)) {
     data.hypaV3Presets = presets.map(normalizeHypaV3PresetEntry);
   }
@@ -419,12 +428,12 @@ function readJsonArray(value: unknown): JsonValue[] | null {
 }
 
 function readHotkeyAction(hotkey: unknown): unknown {
-  if (hotkey === null || typeof hotkey !== "object") return undefined;
-  return objectProperty(hotkey, "action");
+  const parsed = hotkeyActionSchema.safeParse(hotkey);
+  return parsed.success ? parsed.data.action : undefined;
 }
 
 function normalizeHotkeys(data: FeatureDatabaseTarget): void {
-  const existing = objectProperty(data, "hotkeys");
+  const existing = data.hotkeys;
   const existingItems = readJsonArray(existing);
   if (!existing) {
     data.hotkeys = safeStructuredClone(defaultHotkeys);
@@ -443,7 +452,7 @@ function normalizeHotkeys(data: FeatureDatabaseTarget): void {
   }
 
   if (data.enableScrollToActiveChar === false) {
-    const hotkeys = readJsonArray(objectProperty(data, "hotkeys"));
+    const hotkeys = readJsonArray(data.hotkeys);
     if (hotkeys !== null) {
       data.hotkeys = hotkeys.filter(
         (hotkey) => readHotkeyAction(hotkey) !== "scrollToActiveChar",
@@ -495,20 +504,20 @@ function normalizeComfyConfig(data: FeatureDatabaseTarget) {
 }
 
 function ensureFeatureCollections(data: FeatureDatabaseTarget): void {
-  if (objectProperty(data, "globalChatVariables") == null) {
+  if (data.globalChatVariables == null) {
     data.globalChatVariables = {};
   }
-  if (objectProperty(data, "customQuotesData") == null) {
+  if (data.customQuotesData == null) {
     data.customQuotesData = ["“", "”", "‘", "’"];
   }
-  if (objectProperty(data, "customFlags") == null) data.customFlags = [];
-  if (objectProperty(data, "banCharacterset") == null) {
+  if (data.customFlags == null) data.customFlags = [];
+  if (data.banCharacterset == null) {
     data.banCharacterset = [];
   }
-  if (objectProperty(data, "OaiCompAPIKeys") == null) {
+  if (data.OaiCompAPIKeys == null) {
     data.OaiCompAPIKeys = {};
   }
-  if (objectProperty(data, "modelTools") == null) data.modelTools = [];
+  if (data.modelTools == null) data.modelTools = [];
 }
 
 function hasAllSeparateValues(values: {
@@ -532,14 +541,7 @@ function valueOrEmptyObject(value: unknown): unknown {
 }
 
 function ensureSeparateParameters(data: FeatureDatabaseTarget): void {
-  const raw = objectProperty(data, "seperateParameters");
-  const base =
-    raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  const memory = objectProperty(base, "memory");
-  const emotion = objectProperty(base, "emotion");
-  const translate = objectProperty(base, "translate");
-  const otherAx = objectProperty(base, "otherAx");
-  const overrides = objectProperty(base, "overrides");
+  const raw = data.seperateParameters;
   if (raw == null) {
     data.seperateParameters = {
       memory: {},
@@ -550,6 +552,9 @@ function ensureSeparateParameters(data: FeatureDatabaseTarget): void {
     };
     return;
   }
+  const parsed = separateParametersSchema.safeParse(raw);
+  const base = parsed.success ? parsed.data : {};
+  const { memory, emotion, translate, otherAx, overrides } = base;
   if (
     hasAllSeparateValues({ memory, emotion, translate, otherAx, overrides })
   ) {
@@ -566,10 +571,10 @@ function ensureSeparateParameters(data: FeatureDatabaseTarget): void {
 }
 
 function normalizeTranslatorState(data: FeatureDatabaseTarget): void {
-  const prompt = objectProperty(data, "translatorPrompt");
-  const maxResponse = objectProperty(data, "translatorMaxResponse");
-  const presets = readJsonArray(objectProperty(data, "translatorPresets"));
-  const presetId = objectProperty(data, "translatorPresetId");
+  const prompt = data.translatorPrompt;
+  const maxResponse = data.translatorMaxResponse;
+  const presets = readJsonArray(data.translatorPresets);
+  const presetId = data.translatorPresetId;
   const state = {
     ...(typeof prompt === "string" ? { translatorPrompt: prompt } : {}),
     ...(typeof maxResponse === "number"

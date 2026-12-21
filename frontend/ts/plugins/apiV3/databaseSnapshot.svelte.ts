@@ -1,9 +1,13 @@
+import { z } from "zod";
 import type { SnapshotOperation, SnapshotValue } from "./databaseTransfer";
 import {
   isPluginDatabaseKey,
   type PluginDatabaseFields,
 } from "./host/databaseTypes";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+
+const toJsonOwnerSchema = z.object({
+  toJSON: z.function(),
+});
 
 export const DATABASE_BATCH_OPERATIONS = 256;
 const DATABASE_BATCH_TEXT_UNITS = 64 * 1024;
@@ -153,9 +157,9 @@ class SnapshotEncoder {
     ) {
       return { handled: false };
     }
-    const toJson = objectProperty(value, "toJSON");
-    if (typeof toJson !== "function") return { handled: false };
-    const result: unknown = Reflect.apply(toJson, value, []);
+    const parsed = toJsonOwnerSchema.safeParse(value);
+    if (!parsed.success) return { handled: false };
+    const result: unknown = Reflect.apply(parsed.data.toJSON, value, []);
     return { handled: true, result };
   }
 

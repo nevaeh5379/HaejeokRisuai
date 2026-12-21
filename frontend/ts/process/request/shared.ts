@@ -1,8 +1,8 @@
+import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 import type { JsonValue } from "@risuai/protocol/json.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 import { parseAdditionalParamJsonValue } from "./additionalParams";
 
@@ -39,6 +39,26 @@ export function isReasoningCapabilityParameter(
   return REASONING_CAPABILITY_PARAMETERS_SET.has(parameter);
 }
 
+const BLOCKED_NESTED_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+const nestedObjectSchema = z.looseObject({});
+
+/**
+ * Reads a nested object property safely without prototype chain traversal.
+ * 프로토타입 체인 탐색 없이 중첩 객체 속성을 안전하게 읽습니다.
+ */
+function readChildObject(obj: object, key: string): object {
+  if (BLOCKED_NESTED_KEYS.has(key)) return {};
+  const parsedObj = nestedObjectSchema.safeParse(obj);
+  if (!parsedObj.success || !Object.hasOwn(parsedObj.data, key)) return {};
+  const parsedChild = nestedObjectSchema.safeParse(parsedObj.data[key]);
+  return parsedChild.success ? parsedChild.data : {};
+}
+
 function setNestedObjectValue<T extends object>(
   obj: T,
   parts: string[],
@@ -48,9 +68,7 @@ function setNestedObjectValue<T extends object>(
   if (!head) return obj;
   if (rest.length === 0) return { ...obj, [head]: value };
 
-  const existing = objectProperty(obj, head);
-  const child =
-    typeof existing === "object" && existing !== null ? existing : {};
+  const child = readChildObject(obj, head);
   return { ...obj, [head]: setNestedObjectValue(child, rest, value) };
 }
 

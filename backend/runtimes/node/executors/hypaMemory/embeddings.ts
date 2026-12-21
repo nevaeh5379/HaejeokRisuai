@@ -1,4 +1,4 @@
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+import { z } from "zod";
 import { parseJsonValue } from "../../../../../shared/protocol/jsonValue.ts";
 import type { JsonValue } from "../../../../../shared/protocol/json.ts";
 import type { HypaConfig, HypaModel } from "./types.ts";
@@ -67,13 +67,18 @@ export async function fetchJson(
   return data;
 }
 
+const embeddingDataEnvelopeSchema = z.object({
+  data: z.unknown().optional(),
+});
+
+const embeddingItemSchema = z.object({
+  embedding: z.unknown().optional(),
+});
+
 /** Reads the `data` array out of an embedding response. 임베딩 응답에서 `data` 배열을 꺼내는 함수. */
 function readEmbeddingDataArray(data: JsonValue): JsonValue[] {
-  const root =
-    data && typeof data === "object" && !Array.isArray(data) ? data : null;
-  const items = parseJsonValue(
-    root === null ? undefined : objectProperty(root, "data"),
-  );
+  const parsed = embeddingDataEnvelopeSchema.safeParse(data);
+  const items = parseJsonValue(parsed.success ? parsed.data.data : undefined);
   if (!Array.isArray(items)) {
     throw new Error("Embedding response has no data array");
   }
@@ -82,17 +87,16 @@ function readEmbeddingDataArray(data: JsonValue): JsonValue[] {
 
 /** Extracts one finite embedding vector from a response item. 응답 항목에서 유한 임베딩 벡터 하나를 추출하는 함수. */
 function readEmbeddingVector(item: JsonValue): number[] {
-  const raw =
-    item && typeof item === "object" && !Array.isArray(item)
-      ? objectProperty(item, "embedding")
-      : undefined;
-  const values = parseJsonValue(raw);
+  const parsed = embeddingItemSchema.safeParse(item);
+  const values = parseJsonValue(
+    parsed.success ? parsed.data.embedding : undefined,
+  );
   if (!Array.isArray(values)) {
     throw new Error("Embedding response item has no embedding array");
   }
   const vector = values.flatMap((value): number[] => {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? [parsed] : [];
+    const num = Number(value);
+    return Number.isFinite(num) ? [num] : [];
   });
   if (vector.length !== values.length) {
     throw new Error("Embedding response item has a non-finite embedding");
@@ -216,13 +220,8 @@ function appendVoyageBatchGroups(
   groupsData: JsonValue[],
 ): void {
   for (const group of groupsData) {
-    const groupRoot =
-      group && typeof group === "object" && !Array.isArray(group)
-        ? group
-        : null;
-    const items = parseJsonValue(
-      groupRoot === null ? undefined : objectProperty(groupRoot, "data"),
-    );
+    const parsed = embeddingDataEnvelopeSchema.safeParse(group);
+    const items = parseJsonValue(parsed.success ? parsed.data.data : undefined);
     if (!Array.isArray(items)) {
       throw new Error("Voyage embedding response has no data array");
     }

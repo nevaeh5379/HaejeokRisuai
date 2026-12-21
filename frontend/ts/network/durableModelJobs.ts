@@ -1,7 +1,6 @@
+import { z } from "zod";
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import { getNodeClientSessionId } from "./nodeClientSession";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type {
   CreateModelJobRequest,
   DurableModelJobRecord,
@@ -85,15 +84,31 @@ function inferProtocol(interceptor?: string): string {
   return "openai";
 }
 
+const StreamFlagSchema = z.object({
+  stream: z.literal(true),
+});
+
+const ToolsFieldSchema = z.object({
+  tools: z.array(z.unknown()).min(1),
+});
+
+const CreatedJobIdSchema = z.object({
+  jobId: z.string().min(1),
+});
+
+const JobSnapshotSchema = z.object({
+  status: z.string(),
+  error: z.string().nullable().catch(null),
+});
+
 /**
- * Parses a request body as a JSON object, returning null when parsing fails or
- * the value is not an object.
- * 요청 본문을 JSON 객체로 파싱하며, 파싱에 실패하거나 객체가 아니면 null을 반환함.
+ * Parses a JSON string safely, returning null when parsing fails.
+ * JSON 문자열을 안전하게 파싱하며, 파싱에 실패하면 null을 반환함.
  */
-function parseJsonObjectSafe(body: string): ReturnType<typeof parseJsonObject> {
+function parseJsonSafe(body: string): unknown {
   try {
     const parsed: unknown = JSON.parse(body);
-    return parseJsonObject(parsed);
+    return parsed;
   } catch {
     return null;
   }
@@ -104,16 +119,11 @@ function isStreamingRequest(
   body: string,
 ): boolean {
   if (interceptor?.toLowerCase().includes("stream")) return true;
-  const parsed = parseJsonObjectSafe(body);
-  if (parsed === null) return false;
-  return objectProperty(parsed, "stream") === true;
+  return StreamFlagSchema.safeParse(parseJsonSafe(body)).success;
 }
 
 function isRecoverableRequest(body: string): boolean {
-  const parsed = parseJsonObjectSafe(body);
-  if (parsed === null) return true;
-  const tools = objectProperty(parsed, "tools");
-  return !(Array.isArray(tools) && tools.length > 0);
+  return !ToolsFieldSchema.safeParse(parseJsonSafe(body)).success;
 }
 
 async function authHeaders(): Promise<Record<string, string>> {
@@ -229,12 +239,11 @@ function assertJobCreationSucceeded(created: Response): void {
  */
 async function parseCreatedJobId(created: Response): Promise<string> {
   const parsed: unknown = await created.json();
-  const obj = parseJsonObject(parsed);
-  const jobId = obj === null ? undefined : objectProperty(obj, "jobId");
-  if (typeof jobId !== "string" || !jobId) {
+  const result = CreatedJobIdSchema.safeParse(parsed);
+  if (!result.success) {
     throw new Error("Model job creation returned no job id.");
   }
-  return jobId;
+  return result.data.jobId;
 }
 
 /** Minimal job snapshot used to decide how the durable stream should end. */
@@ -250,12 +259,8 @@ interface JobSnapshot {
  * null을 반환함.
  */
 function parseJobSnapshot(value: unknown): JobSnapshot | null {
-  const obj = parseJsonObject(value);
-  if (obj === null) return null;
-  const status = objectProperty(obj, "status");
-  const error = objectProperty(obj, "error");
-  if (typeof status !== "string") return null;
-  return { status, error: typeof error === "string" ? error : null };
+  const parsed = JobSnapshotSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /**

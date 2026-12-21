@@ -13,7 +13,6 @@ import {
   parseJsonObject,
   parseJsonValue,
 } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import type {
   PromptItem,
@@ -84,18 +83,38 @@ function normalizeImportedPromptRole(role: unknown): PromptRole {
   return "system";
 }
 
+const BLOCKED_OBJECT_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+/**
+ * Reads a non-blocked own property value from a parsed JSON object.
+ * 파싱된 JSON 객체에서 차단되지 않은 자체 속성 값을 읽습니다.
+ */
+function readOwnJsonProperty(
+  obj: JsonObject,
+  key: string,
+): JsonValue | undefined {
+  if (BLOCKED_OBJECT_KEYS.has(key) || !Object.hasOwn(obj, key)) {
+    return undefined;
+  }
+  return obj[key];
+}
+
 function readString(obj: JsonObject, key: string): string | undefined {
-  const value = objectProperty(obj, key);
+  const value = readOwnJsonProperty(obj, key);
   return typeof value === "string" ? value : undefined;
 }
 
 function readBoolean(obj: JsonObject, key: string): boolean | undefined {
-  const value = objectProperty(obj, key);
+  const value = readOwnJsonProperty(obj, key);
   return typeof value === "boolean" ? value : undefined;
 }
 
 function readArrayProperty(obj: JsonObject, key: string): JsonValue[] | null {
-  const value = objectProperty(obj, key);
+  const value = readOwnJsonProperty(obj, key);
   if (!Array.isArray(value)) return null;
   const result: JsonValue[] = [];
   for (const item of value) {
@@ -117,15 +136,15 @@ function readStringArrayProperty(obj: JsonObject, key: string): string[] {
 }
 
 function hasProperty(obj: JsonObject, key: string): boolean {
-  const value = objectProperty(obj, key);
+  const value = readOwnJsonProperty(obj, key);
   return value !== null && value !== undefined;
 }
 
 function isStChatPresetJson(obj: JsonObject): boolean {
   return (
     hasProperty(obj, "chat_completion_source") &&
-    Array.isArray(objectProperty(obj, "prompts")) &&
-    Array.isArray(objectProperty(obj, "prompt_order"))
+    Array.isArray(readOwnJsonProperty(obj, "prompts")) &&
+    Array.isArray(readOwnJsonProperty(obj, "prompt_order"))
   );
 }
 
@@ -210,7 +229,7 @@ function readStPrompts(root: JsonObject | null): StPromptEntry[] {
     result.push({
       identifier: readString(obj, "identifier"),
       content: readString(obj, "content"),
-      role: objectProperty(obj, "role"),
+      role: readOwnJsonProperty(obj, "role"),
     });
   }
   return result;
@@ -487,7 +506,7 @@ interface ParamUpdateInput {
 function applyParamUpdate(input: ParamUpdateInput): void {
   const sourceName = input.getname || input.setname;
   const multiplier = input.multiplier ?? 1;
-  const rawValue = objectProperty(input.data, sourceName);
+  const rawValue = readOwnJsonProperty(input.data, sourceName);
   if (input.state.samplers.includes(sourceName)) {
     input.state.preset[input.setname] = Number(rawValue) * multiplier;
   } else {
@@ -508,7 +527,7 @@ function applySamplerParams(
 ): void {
   for (const key of OobaParams) {
     if (!state.samplers.includes(key)) continue;
-    const value = objectProperty(data, key);
+    const value = readOwnJsonProperty(data, key);
     if (value === undefined || value === null) continue;
     state.oobaData = applyOobaParam(state.oobaData, key, value);
   }

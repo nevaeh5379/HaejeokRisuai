@@ -1,4 +1,10 @@
 //TODO Files requiring code review
+const BLOCKED_PATCH_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
 import type {
   customscript,
   loreBook,
@@ -20,7 +26,6 @@ import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
 import protocolSettings from "../../../shared/protocol/settings.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import { isArrayValue } from "../../common/valueGuards.ts";
 import {
@@ -369,8 +374,10 @@ export async function updatePersona(
     if (idx === -1) throw new Error(`Persona not found: ${id}`);
     let next: NormalizedPersona = { ...list[idx] };
     for (const [key, value] of Object.entries(patch)) {
-      if (key === "id" || key === "position") continue;
-      const patchValue = objectProperty(patch, key);
+      if (BLOCKED_PATCH_KEYS.has(key) || key === "id" || key === "position") {
+        continue;
+      }
+      const patchValue: unknown = value;
       if (patchValue === undefined) Reflect.deleteProperty(next, key);
       else next = withProperty(next, key, value);
     }
@@ -560,7 +567,7 @@ function normalizeLorebooks(raw: unknown): StoredLorebook[] {
     const parsed = parseJsonObject(item);
     if (!parsed) return [];
     const name = parsed.name;
-    const data = objectProperty(parsed, "data");
+    const data = parsed.data;
     return [{
       name: typeof name === "string" ? name : "",
       data: isArrayValue(data)
@@ -799,7 +806,8 @@ export async function updateScript(
     assertValidIndex(position, scripts.length, "script");
     let next: customscript = { ...scripts[position] };
     for (const [key, value] of Object.entries(patch)) {
-      const patchValue = objectProperty(patch, key);
+      if (BLOCKED_PATCH_KEYS.has(key)) continue;
+      const patchValue: unknown = value;
       if (patchValue === undefined) Reflect.deleteProperty(next, key);
       else next = withProperty(next, key, value);
     }

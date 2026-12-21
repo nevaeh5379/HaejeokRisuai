@@ -1,5 +1,20 @@
 import type { StorageSyncDirection } from "@risuai/storage-remote/nodeApiClient";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
+
+const storageMethodsSchema = z.object({
+  getItem: z.function(),
+  setItem: z.function(),
+  removeItem: z.function(),
+});
+
+const storageSyncResumeStateSchema = z.object({
+  version: z.literal(1),
+  serverOrigin: z.string(),
+  sessionId: z.string(),
+  direction: z.enum(["local-to-remote", "remote-to-local"]),
+  sourceRevision: z.number().int().refine(Number.isSafeInteger),
+  createdAt: z.number().finite(),
+});
 
 const STORAGE_SYNC_RESUME_KEY = "risuai.storageSync.resume.v1";
 
@@ -27,19 +42,13 @@ function callStorageMethod(
 }
 
 function readDefaultStorage(): StorageSyncResumeStorage | null {
-  const candidate = objectProperty(globalThis, "localStorage");
+  if (typeof localStorage === "undefined") return null;
+  const candidate: unknown = localStorage;
   if (candidate === null || typeof candidate !== "object") return null;
   try {
-    const getItem = objectProperty(candidate, "getItem");
-    const setItem = objectProperty(candidate, "setItem");
-    const removeItem = objectProperty(candidate, "removeItem");
-    if (
-      typeof getItem !== "function" ||
-      typeof setItem !== "function" ||
-      typeof removeItem !== "function"
-    ) {
-      return null;
-    }
+    const parsed = storageMethodsSchema.safeParse(candidate);
+    if (!parsed.success) return null;
+    const { getItem, setItem, removeItem } = parsed.data;
     return {
       getItem: (key) => {
         const value = callStorageMethod(getItem, candidate, [key]);
@@ -61,48 +70,9 @@ function defaultStorage(): StorageSyncResumeStorage | null {
   return readDefaultStorage();
 }
 
-function parseResumeDirection(value: unknown): StorageSyncDirection | null {
-  if (value === "local-to-remote") return "local-to-remote";
-  if (value === "remote-to-local") return "remote-to-local";
-  return null;
-}
-
-function parseSafeInteger(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isSafeInteger(value)) return null;
-  return value;
-}
-
-function parseFiniteNumber(value: unknown): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value)) return null;
-  return value;
-}
-
 function parseResumeState(value: unknown): StorageSyncResumeState | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  const version = objectProperty(value, "version");
-  if (version !== 1) return null;
-  const serverOrigin = objectProperty(value, "serverOrigin");
-  if (typeof serverOrigin !== "string") return null;
-  const sessionId = objectProperty(value, "sessionId");
-  if (typeof sessionId !== "string") return null;
-  const direction = parseResumeDirection(objectProperty(value, "direction"));
-  if (!direction) return null;
-  const sourceRevision = parseSafeInteger(
-    objectProperty(value, "sourceRevision"),
-  );
-  if (sourceRevision === null) return null;
-  const createdAt = parseFiniteNumber(objectProperty(value, "createdAt"));
-  if (createdAt === null) return null;
-  return {
-    version: 1,
-    serverOrigin,
-    sessionId,
-    direction,
-    sourceRevision,
-    createdAt,
-  };
+  const parsed = storageSyncResumeStateSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function parseJsonValue(text: string): unknown {

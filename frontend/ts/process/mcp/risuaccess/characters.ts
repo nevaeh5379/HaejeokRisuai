@@ -6,7 +6,6 @@ import type {
   loreBook,
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type {
   CharacterFields,
   CharacterUpdate,
@@ -128,8 +127,7 @@ function normalizeCharacterRegexScriptArgs(
 }
 
 function getCustomScripts(char: CharacterFields): customscript[] {
-  const value = objectProperty(char, "customscript");
-  if (Array.isArray(value)) return char.customscript;
+  if (Array.isArray(char.customscript)) return char.customscript;
   char.customscript = [];
   return char.customscript;
 }
@@ -137,15 +135,13 @@ function getCustomScripts(char: CharacterFields): customscript[] {
 function getTriggerScripts(
   char: CharacterFields,
 ): triggerscript[] | undefined {
-  const value = objectProperty(char, "triggerscript");
-  return Array.isArray(value) ? char.triggerscript : undefined;
+  return Array.isArray(char.triggerscript) ? char.triggerscript : undefined;
 }
 
 function getFirstTriggerEffect(char: CharacterFields) {
   const trigger = getTriggerScripts(char)?.at(0);
   if (!trigger) return undefined;
-  const effects = objectProperty(trigger, "effect");
-  return Array.isArray(effects) ? trigger.effect.at(0) : undefined;
+  return Array.isArray(trigger.effect) ? trigger.effect.at(0) : undefined;
 }
 
 function buildCharacterPatch(data: JsonObject): CharacterUpdate {

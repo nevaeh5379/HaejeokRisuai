@@ -6,19 +6,13 @@ import {
 import type { MCPToolCallContext } from "../mcp";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import { getSqlStorage } from "../../../storage/sql/sqlStorageFactory";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
-import type { JsonObject } from "@risuai/protocol/json.ts";
+import { z } from "zod";
 
-function readString(obj: JsonObject, key: string): string | undefined {
-  const value = objectProperty(obj, key);
-  return typeof value === "string" ? value : undefined;
-}
-
-function readNumber(obj: JsonObject, key: string): number | undefined {
-  const value = objectProperty(obj, key);
-  return typeof value === "number" ? value : undefined;
-}
+const getChatHistoryArgsSchema = z.object({
+  id: z.string().optional().catch(undefined),
+  count: z.number().optional().catch(undefined),
+  offset: z.number().optional().catch(undefined),
+});
 
 type LookupResult =
   | { ok: true; id: string; name: string }
@@ -157,11 +151,12 @@ export class ChatHandler extends MCPToolHandler {
     context?: MCPToolCallContext,
   ): Promise<RPCToolCallContent[] | null> {
     if (toolName === "risu-get-chat-history") {
-      const obj = parseJsonObject(args) ?? {};
+      const parsed = getChatHistoryArgsSchema.safeParse(args);
+      const data = parsed.success ? parsed.data : {};
       return await this.getChatHistory(
-        readString(obj, "id") ?? "",
-        readNumber(obj, "count"),
-        readNumber(obj, "offset"),
+        data.id ?? "",
+        data.count,
+        data.offset,
         context,
       );
     }

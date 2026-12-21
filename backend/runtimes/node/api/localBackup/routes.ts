@@ -1,5 +1,6 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { z } from "zod";
 import { isOctetStream, normalizeAuthHeader } from "../../http/headerValues.ts";
 import { requestChunks } from "../../http/requestStream.ts";
 import { toServerError } from "../../http/serverError.ts";
@@ -17,8 +18,10 @@ import type {
   LocalBackupDbStreamFinalizeResponse,
   LocalBackupErrorMapping,
 } from "../../backup/localBackupService.ts";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+
+const dbStreamFinalizeBodySchema = z.object({
+  manifest: z.unknown().optional(),
+});
 
 /** Dependencies for local backup routes. 로컬 백업 라우트의 의존성. */
 export interface LocalBackupRouteDependencies {
@@ -344,13 +347,13 @@ function registerDatabaseStreamRoutes(
     deps.requireAuth,
     async (c) => {
       try {
-        const body = parseJsonObject(
+        const parsed = dbStreamFinalizeBodySchema.safeParse(
           await c.req.json<unknown>().catch(() => undefined),
         );
         return c.json(
           await deps.finalizeDbStreamSession(
             c.req.param("sessionId"),
-            body ? objectProperty(body, "manifest") : undefined,
+            parsed.success ? parsed.data.manifest : undefined,
             c.req.header("x-risu-client-id"),
           ),
         );

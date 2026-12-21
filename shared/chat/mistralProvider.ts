@@ -1,5 +1,5 @@
+import { z } from "zod";
 import type { ChatFailureResponse, ChatSuccessResponse } from "./types.ts";
-import { objectProperty } from "../protocol/objectProperty.ts";
 
 export interface MistralMessage {
   role: string;
@@ -65,26 +65,36 @@ function formatMistralMessages(
   return result;
 }
 
-function readObjectProperty(value: unknown, key: string): unknown {
-  if (!value || typeof value !== "object") return undefined;
-  return objectProperty(value, key);
-}
+const mistralSuccessSchema = z.object({
+  choices: z.array(
+    z.object({
+      message: z.object({
+        content: z.unknown().optional(),
+      }),
+    }),
+  ),
+});
+
+const mistralErrorSchema = z.object({
+  error: z.object({
+    message: z.string(),
+  }),
+});
 
 function readMistralSuccessContent(data: unknown): string | null {
-  const choices = readObjectProperty(data, "choices");
-  if (!Array.isArray(choices) || choices.length === 0) return null;
+  const parsed = mistralSuccessSchema.safeParse(data);
+  if (!parsed.success || parsed.data.choices.length === 0) return null;
 
-  const message = readObjectProperty(choices[0], "message");
-  if (!message || typeof message !== "object") return null;
-  const content = readObjectProperty(message, "content");
+  const content = parsed.data.choices[0].message.content;
   if (content === undefined || content === null) return "";
   return typeof content === "string" ? content : String(content);
 }
 
 function readMistralErrorMessage(data: unknown): string {
-  const error = readObjectProperty(data, "error");
-  const message = readObjectProperty(error, "message");
-  if (typeof message === "string" && message) return message;
+  const parsed = mistralErrorSchema.safeParse(data);
+  if (parsed.success && parsed.data.error.message) {
+    return parsed.data.error.message;
+  }
   return JSON.stringify(data);
 }
 

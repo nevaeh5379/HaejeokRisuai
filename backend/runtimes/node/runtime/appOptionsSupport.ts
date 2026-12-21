@@ -1,7 +1,14 @@
+import { z } from "zod";
 import type { BackupVendor } from "../api/db/backup/routes.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import type { GenerationStateInput } from "../http/realtimeEvents.ts";
 import type { StorageSyncFinalizeStatus } from "../sync/storageSyncFinalize.ts";
+
+const generationStateInputSchema = z.object({
+  chatId: z.unknown().optional(),
+  lifecycleId: z.unknown().optional(),
+  state: z.unknown().optional(),
+  error: z.unknown().optional(),
+});
 
 /** View of the storage-sync finalize gate. 저장소 동기화 finalize 게이트 뷰. */
 export interface FinalizeGateView {
@@ -44,13 +51,12 @@ export function generationStateInput(
   value: unknown,
 ): GenerationStateInput | null | undefined {
   if (value === undefined) return undefined;
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
+  const parsed = generationStateInputSchema.safeParse(value);
+  if (!parsed.success) return null;
   return {
-    chatId: objectProperty(value, "chatId"),
-    lifecycleId: objectProperty(value, "lifecycleId"),
-    state: objectProperty(value, "state"),
-    error: objectProperty(value, "error"),
+    chatId: parsed.data.chatId,
+    lifecycleId: parsed.data.lifecycleId,
+    state: parsed.data.state,
+    error: parsed.data.error,
   };
 }

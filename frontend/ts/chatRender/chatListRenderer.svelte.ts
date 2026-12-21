@@ -7,11 +7,15 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type {
   simpleCharacterArgument,
 } from "src/ts/parser/parserState.svelte";
+import { z } from "zod";
 import type {
   customscript,
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+
+const chatInstanceHostSchema = z.object({
+  updateStreamingDisplay: z.function(),
+});
 import { chatFoldedStateMessageIndex } from "src/ts/core/globalApi.svelte";
 import { getAbsoluteChatMessageIndex } from "src/ts/chat/chatLoadPages";
 import { illustrationDisplayLayout } from "src/ts/process/illustration/illustrationDisplay";
@@ -152,11 +156,9 @@ interface MountEntryRequest {
  * @returns Instance exposing the imperative streaming updater. 명령형 스트리밍 갱신기를 노출하는 인스턴스.
  */
 function narrowChatInstance(mounted: object): ChatInstance {
-  const updateStreamingDisplay = objectProperty(
-    mounted,
-    "updateStreamingDisplay",
-  );
-  if (typeof updateStreamingDisplay !== "function") return {};
+  const parsed = chatInstanceHostSchema.safeParse(mounted);
+  if (!parsed.success) return {};
+  const updateStreamingDisplay = parsed.data.updateStreamingDisplay;
   return {
     updateStreamingDisplay: (state) => {
       void Reflect.apply(updateStreamingDisplay, mounted, [state]);

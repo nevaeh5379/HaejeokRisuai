@@ -6,7 +6,6 @@ import type {
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import { z } from "zod";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { safeStructuredClone } from "../../util/polyfill";
 import { presetTemplate } from "../presets/presetDefaults";
 import { SETTINGS_STORE_EXCLUDED_KEYS } from "../sql/sqlDeferredSettings";
@@ -56,6 +55,21 @@ const NON_SETTINGS_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
  * 입력이 배열이 아닌 객체인지 검증하고 변경 없이 반환함.
  */
 const objectInputSchema = z.looseObject({});
+const personaEntrySchema = z.looseObject({
+  largePortrait: z.unknown().optional(),
+});
+const portablePresetEntrySchema = z.looseObject({
+  promptTemplate: z.unknown().optional(),
+  openrouterProvider: z.unknown().optional(),
+  localNetworkMode: z.unknown().optional(),
+  localNetworkTimeoutSec: z.unknown().optional(),
+});
+const characterChatsSchema = z.looseObject({
+  chats: z.unknown().optional(),
+});
+const pluginsInputSchema = z.object({
+  plugins: z.unknown().optional(),
+});
 
 function requireObject(input: unknown, label: string): object {
   const parsed = objectInputSchema.safeParse(input);
@@ -223,11 +237,10 @@ function normalizeLegacyPersonaMirrors(data: AggregateDatabaseTarget): {
  * 페르소나 항목에 불리언 largePortrait 값을 보장함.
  */
 function normalizePersonaEntry(item: unknown): unknown {
-  if (item === null || typeof item !== "object" || Array.isArray(item)) {
-    return item;
-  }
-  if (objectProperty(item, "largePortrait") != null) return item;
-  return { ...item, largePortrait: false };
+  const parsed = personaEntrySchema.safeParse(item);
+  if (!parsed.success) return item;
+  if (parsed.data.largePortrait != null) return item;
+  return { ...parsed.data, largePortrait: false };
 }
 
 /**
@@ -243,7 +256,7 @@ function normalizePersonas(
     personaPrompt: string;
   },
 ): void {
-  const existing = objectProperty(data, "personas");
+  const existing = data.personas;
   if (!Array.isArray(existing) || existing.length === 0) {
     data.personas = [
       {
@@ -264,8 +277,8 @@ function normalizePersonas(
  * 범위를 벗어난 선택된 페르소나 인덱스를 보정함.
  */
 function normalizeSelectedPersona(data: AggregateDatabaseTarget): void {
-  const selected = objectProperty(data, "selectedPersona");
-  const personas = objectProperty(data, "personas");
+  const selected = data.selectedPersona;
+  const personas = data.personas;
   const valid =
     typeof selected === "number" &&
     Number.isInteger(selected) &&
@@ -279,16 +292,19 @@ function normalizeSelectedPersona(data: AggregateDatabaseTarget): void {
  * 다른 필드를 보존하면서 단일 휴대용 프리셋 항목을 정규화함.
  */
 function normalizePortablePresetEntry(item: unknown): unknown {
-  if (item === null || typeof item !== "object" || Array.isArray(item)) {
-    return item;
-  }
-  const template = objectProperty(item, "promptTemplate");
-  const provider = objectProperty(item, "openrouterProvider");
+  const parsed = portablePresetEntrySchema.safeParse(item);
+  if (!parsed.success) return item;
+  const {
+    promptTemplate: template,
+    openrouterProvider: provider,
+    localNetworkMode,
+    localNetworkTimeoutSec,
+  } = parsed.data;
   const entry = {
-    ...item,
+    ...parsed.data,
     ...(Array.isArray(template) ? { promptTemplate: template } : {}),
-    localNetworkMode: objectProperty(item, "localNetworkMode"),
-    localNetworkTimeoutSec: objectProperty(item, "localNetworkTimeoutSec"),
+    localNetworkMode,
+    localNetworkTimeoutSec,
     ...(provider !== undefined ? { openrouterProvider: provider } : {}),
   };
   normalizePortablePreset(entry);
@@ -300,7 +316,7 @@ function normalizePortablePresetEntry(item: unknown): unknown {
  * 레거시 봇 프리셋이 존재하고 정규화되도록 보장함.
  */
 function normalizeBotPresets(data: AggregateDatabaseTarget): void {
-  let presets = objectProperty(data, "botPresets");
+  let presets = data.botPresets;
   if (!Array.isArray(presets) || presets.length === 0) {
     data.botPresets = [
       {
@@ -308,7 +324,7 @@ function normalizeBotPresets(data: AggregateDatabaseTarget): void {
         name: "Default",
       },
     ];
-    presets = objectProperty(data, "botPresets");
+    presets = data.botPresets;
   }
   if (Array.isArray(presets)) {
     data.botPresets = presets.map(normalizePortablePresetEntry);
@@ -336,12 +352,13 @@ function normalizeChatStreaming(item: unknown): unknown {
  * 캐릭터 또는 그룹의 채팅 전반에 걸쳐 스트리밍 상태를 정규화함.
  */
 function normalizeCharacterStreaming(item: unknown): unknown {
-  if (item === null || typeof item !== "object" || Array.isArray(item)) {
-    return item;
-  }
-  const chats = objectProperty(item, "chats");
-  if (!Array.isArray(chats)) return item;
-  return { ...item, chats: chats.map(normalizeChatStreaming) };
+  const parsed = characterChatsSchema.safeParse(item);
+  if (!parsed.success) return item;
+  if (!Array.isArray(parsed.data.chats)) return item;
+  return {
+    ...parsed.data,
+    chats: parsed.data.chats.map(normalizeChatStreaming),
+  };
 }
 
 /**
@@ -351,7 +368,7 @@ function normalizeCharacterStreaming(item: unknown): unknown {
 function normalizeCharacterStreamingList(
   data: AggregateDatabaseTarget,
 ): void {
-  const characters = objectProperty(data, "characters");
+  const characters = data.characters;
   if (Array.isArray(characters)) {
     data.characters = characters.map(normalizeCharacterStreaming);
   }
@@ -394,8 +411,12 @@ function normalizeDatabaseObject(input: object): void {
  * 런타임 plugins 필드에 하나 이상의 항목이 있는지 감지함.
  */
 function objectHasPlugins(input: object): boolean {
-  const plugins = objectProperty(input, "plugins");
-  return Array.isArray(plugins) && plugins.length > 0;
+  const parsed = pluginsInputSchema.safeParse(input);
+  return (
+    parsed.success &&
+    Array.isArray(parsed.data.plugins) &&
+    parsed.data.plugins.length > 0
+  );
 }
 
 export function normalizeDatabaseDefaults(data: Database): Database;

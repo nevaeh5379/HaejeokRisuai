@@ -8,7 +8,6 @@ import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { NoteSource } from "../../chat/authorNote";
 import { getCachedAuthorNote } from "../../storage/sql/character/authorNoteCache.svelte";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
@@ -21,7 +20,6 @@ import { getModuleTriggers } from "../modules/modules";
 import type { ChatVarTarget } from "../../parser/chatVar.svelte";
 import type {
   additonalSysPrompt,
-  triggerCondition,
   triggerEffect,
   triggerMode,
   triggerscript,
@@ -60,108 +58,77 @@ type TriggerArg = {
   tempVars?: Record<string, string>;
 };
 
-const TRIGGER_TYPES = new Set([
-  "start",
-  "manual",
-  "output",
-  "input",
-  "display",
-  "request",
-]);
+const triggerScriptSchema = z.object({
+  comment: z.string(),
+  type: z.enum(["start", "manual", "output", "input", "display", "request"]),
+  conditions: z.array(triggerConditionSchema),
+  effect: z.array(triggerEffectSchema),
+  lowLevelAccess: z.boolean().optional().catch(undefined),
+  subModel: z.string().optional().catch(undefined),
+  sourceModuleId: z.string().optional().catch(undefined),
+  sandboxGroupId: z.string().optional().catch(undefined),
+  sandboxGroupName: z.string().optional().catch(undefined),
+  sandboxInstanceId: z.string().optional().catch(undefined),
+  sandboxOwnerModuleIds: z.array(z.string()).optional().catch(undefined),
+  sandboxModuleIds: z.array(z.string()).optional().catch(undefined),
+});
 
-const conditionSchema = triggerConditionSchema;
-const effectSchema = triggerEffectSchema;
+type ParsedTriggerScript = z.infer<typeof triggerScriptSchema>;
 
-function parseTriggerType(value: unknown): triggerscript["type"] | null {
-  if (typeof value !== "string" || !TRIGGER_TYPES.has(value)) return null;
-  switch (value) {
-    case "start":
-    case "manual":
-    case "output":
-    case "input":
-    case "display":
-    case "request":
-      return value;
-    default:
-      return null;
-  }
-}
-
-function readStringArrayValue(value: unknown): string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const result: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string") return undefined;
-    result.push(item);
-  }
-  return result;
-}
-
-function parseConditionArray(value: unknown): triggerCondition[] | null {
-  if (!Array.isArray(value)) return null;
-  const parsed = z.array(conditionSchema).safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-function parseEffectArray(value: unknown): triggerEffect[] | null {
-  if (!Array.isArray(value)) return null;
-  const parsed = z.array(effectSchema).safeParse(value);
-  return parsed.success ? parsed.data : null;
-}
-
-function parseTriggerCore(value: object): triggerscript | null {
-  const comment = objectProperty(value, "comment");
-  if (typeof comment !== "string") return null;
-  const type = parseTriggerType(objectProperty(value, "type"));
-  if (type === null) return null;
-  const conditions = parseConditionArray(objectProperty(value, "conditions"));
-  if (!conditions) return null;
-  const effect = parseEffectArray(objectProperty(value, "effect"));
-  if (!effect) return null;
-  return { comment, type, conditions, effect };
-}
-
+/**
+ * Copies defined optional metadata fields from a parsed trigger script.
+ * 파싱된 트리거 스크립트에서 정의된 선택적 메타데이터 필드를 복사합니다.
+ */
 function applyTriggerStringMetadata(
-  value: object,
+  parsed: ParsedTriggerScript,
   trigger: triggerscript,
 ): void {
-  const lowLevelAccess = objectProperty(value, "lowLevelAccess");
-  if (typeof lowLevelAccess === "boolean") {
-    trigger.lowLevelAccess = lowLevelAccess;
+  if (parsed.lowLevelAccess !== undefined) {
+    trigger.lowLevelAccess = parsed.lowLevelAccess;
   }
-  const stringKeys = [
-    "subModel",
-    "sourceModuleId",
-    "sandboxGroupId",
-    "sandboxGroupName",
-    "sandboxInstanceId",
-  ] as const;
-  for (const key of stringKeys) {
-    const stringValue = optionalString(objectProperty(value, key));
-    if (stringValue !== undefined) trigger[key] = stringValue;
+  if (parsed.subModel !== undefined) trigger.subModel = parsed.subModel;
+  if (parsed.sourceModuleId !== undefined) {
+    trigger.sourceModuleId = parsed.sourceModuleId;
+  }
+  if (parsed.sandboxGroupId !== undefined) {
+    trigger.sandboxGroupId = parsed.sandboxGroupId;
+  }
+  if (parsed.sandboxGroupName !== undefined) {
+    trigger.sandboxGroupName = parsed.sandboxGroupName;
+  }
+  if (parsed.sandboxInstanceId !== undefined) {
+    trigger.sandboxInstanceId = parsed.sandboxInstanceId;
   }
 }
 
+/**
+ * Copies defined sandbox module ID arrays from a parsed trigger script.
+ * 파싱된 트리거 스크립트에서 정의된 샌드박스 모듈 ID 배열을 복사합니다.
+ */
 function applyTriggerSandboxMetadata(
-  value: object,
+  parsed: ParsedTriggerScript,
   trigger: triggerscript,
 ): void {
-  const ownerIds = readStringArrayValue(
-    objectProperty(value, "sandboxOwnerModuleIds"),
-  );
-  if (ownerIds !== undefined) trigger.sandboxOwnerModuleIds = ownerIds;
-  const moduleIds = readStringArrayValue(
-    objectProperty(value, "sandboxModuleIds"),
-  );
-  if (moduleIds !== undefined) trigger.sandboxModuleIds = moduleIds;
+  if (parsed.sandboxOwnerModuleIds !== undefined) {
+    trigger.sandboxOwnerModuleIds = parsed.sandboxOwnerModuleIds;
+  }
+  if (parsed.sandboxModuleIds !== undefined) {
+    trigger.sandboxModuleIds = parsed.sandboxModuleIds;
+  }
 }
 
 function parseTriggerScriptUnknown(value: unknown): triggerscript | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const trigger = parseTriggerCore(value);
-  if (!trigger) return null;
-  applyTriggerStringMetadata(value, trigger);
-  applyTriggerSandboxMetadata(value, trigger);
+  const result = triggerScriptSchema.safeParse(value);
+  if (!result.success) return null;
+  const parsed = result.data;
+  const trigger: triggerscript = {
+    comment: parsed.comment,
+    type: parsed.type,
+    conditions: parsed.conditions,
+    effect: parsed.effect,
+  };
+  applyTriggerStringMetadata(parsed, trigger);
+  applyTriggerSandboxMetadata(parsed, trigger);
   return trigger;
 }
 
@@ -267,12 +234,11 @@ async function loadPresetTemplateVariables(
 }
 
 function updateIndent(effect: triggerEffect, runtime: TriggerRuntime): void {
-  const indentValue = objectProperty(effect, "indent");
-  if (typeof indentValue === "number" && indentValue >= 0) {
-    runtime.currentIndent = indentValue;
+  if (!("indent" in effect)) {
+    runtime.currentIndent = 0;
     return;
   }
-  if (!("indent" in effect)) runtime.currentIndent = 0;
+  if (effect.indent >= 0) runtime.currentIndent = effect.indent;
 }
 
 function isAllowedEffect(mode: triggerMode, type: string): boolean {

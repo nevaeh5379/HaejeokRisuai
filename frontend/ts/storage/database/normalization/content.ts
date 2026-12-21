@@ -1,7 +1,7 @@
 import { IMAGE_PROVIDER_IDS } from "@risuai/protocol/src/imageGeneration.ts";
 import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 import {
   defaultBoolean,
   defaultNumber,
@@ -172,18 +172,15 @@ function applyContentScalarDefaults(
   }
 }
 
+const naiImgConfigSchema = z.looseObject({
+  v4_prompt: z.unknown().optional(),
+});
+
 function migrateNovelAiV4Config(data: ContentDatabaseTarget): void {
-  const rawConfig = objectProperty(data, "NAIImgConfig");
-  if (
-    rawConfig === null ||
-    typeof rawConfig !== "object" ||
-    Array.isArray(rawConfig)
-  ) {
-    return;
-  }
-  if (objectProperty(rawConfig, "v4_prompt") != null) return;
+  const parsed = naiImgConfigSchema.safeParse(data.NAIImgConfig);
+  if (!parsed.success || parsed.data.v4_prompt != null) return;
   data.NAIImgConfig = {
-    ...rawConfig,
+    ...parsed.data,
     autoSmea: false,
     use_coords: false,
     legacy_uc: false,
@@ -193,12 +190,12 @@ function migrateNovelAiV4Config(data: ContentDatabaseTarget): void {
 }
 
 function normalizeLoreBookState(data: ContentDatabaseTarget): void {
-  if (objectProperty(data, "loreBook") == null) {
+  if (data.loreBook == null) {
     data.loreBookPage = 0;
     data.loreBook = [{ name: "My First LoreBook", data: [] }];
   }
-  const loreBook = objectProperty(data, "loreBook");
-  const loreBookPage = objectProperty(data, "loreBookPage");
+  const loreBook = data.loreBook;
+  const loreBookPage = data.loreBookPage;
   if (
     loreBookPage == null ||
     (Array.isArray(loreBook) && loreBook.length < Number(loreBookPage))
@@ -210,7 +207,7 @@ function normalizeLoreBookState(data: ContentDatabaseTarget): void {
 function normalizePersonaPromptFormatting(
   data: ContentDatabaseTarget,
 ): void {
-  const order = objectProperty(data, "formatingOrder");
+  const order = data.formatingOrder;
   if (!Array.isArray(order)) return;
   if (!order.includes("personaPrompt")) {
     order.splice(order.indexOf("main"), 0, "personaPrompt");
@@ -222,10 +219,10 @@ export function normalizeContentDatabaseSettings(
 ): void {
   const parsed = parseDefaults(contentScalarDefaults, data);
   applyContentScalarDefaults(data, parsed);
-  if (objectProperty(data, "bias") == null) data.bias = [];
+  if (data.bias == null) data.bias = [];
   const sdConfig = mergeDefaults(sdConfigDefaults, data.sdConfig);
   data.sdConfig = sdConfig;
-  if (objectProperty(data, "NAIImgConfig") == null) {
+  if (data.NAIImgConfig == null) {
     data.NAIImgConfig = {
       width: 1024,
       height: 1024,
@@ -266,6 +263,6 @@ export function normalizeContentDatabaseSettings(
   const novelai = mergeDefaults(novelAiDefaults, data.novelai);
   data.novelai = novelai;
   normalizeLoreBookState(data);
-  if (objectProperty(data, "globalscript") == null) data.globalscript = [];
+  if (data.globalscript == null) data.globalscript = [];
   normalizePersonaPromptFormatting(data);
 }

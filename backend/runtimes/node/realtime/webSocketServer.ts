@@ -10,9 +10,32 @@ import type {
 import type { AuthService } from "../auth/authService.ts";
 import type { RealtimeEventHub } from "../http/realtimeEvents.ts";
 import type { ProxyService } from "../proxy/proxyService.ts";
+import { z } from "zod";
 import { parseJsonObject, parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import type { JsonValue, JsonObject } from "../../../../shared/protocol/json.ts";
+
+const authMessageSchema = z.object({
+  type: z.unknown().optional(),
+  auth: z.unknown().optional(),
+  clientId: z.unknown().optional(),
+  lastEventId: z.unknown().optional(),
+});
+
+const rpcCallSchema = z.object({
+  domain: z.unknown().optional(),
+  method: z.unknown().optional(),
+  args: z.unknown().optional(),
+});
+
+const rpcFrameSchema = z.object({
+  id: z.unknown().optional(),
+  type: z.unknown().optional(),
+  domain: z.unknown().optional(),
+  method: z.unknown().optional(),
+  args: z.unknown().optional(),
+  calls: z.unknown().optional(),
+  ts: z.unknown().optional(),
+});
 
 const STORAGE_RPC_WS_MAX_PAYLOAD = 128 * 1024 * 1024;
 const STORAGE_RPC_WS_MAX_BATCH = 256;
@@ -152,15 +175,13 @@ async function handleUpgrade(
 }
 
 async function authenticateRealtime(
-  message: JsonObject,
+  message: z.infer<typeof authMessageSchema>,
   deps: WebSocketServerDependencies,
 ): Promise<boolean> {
-  if (objectProperty(message, "type") !== "authenticate") {
+  if (message.type !== "authenticate") {
     throw new Error("Authentication required");
   }
-  return deps.auth.isAuthorizedHeaders(
-    authHeaders(objectProperty(message, "auth")),
-  );
+  return deps.auth.isAuthorizedHeaders(authHeaders(message.auth));
 }
 
 async function handleRealtimeMessage(
@@ -168,11 +189,13 @@ async function handleRealtimeMessage(
   ws: WebSocket,
   deps: WebSocketServerDependencies,
 ): Promise<boolean> {
-  const message = parseMessage(raw);
-  if (!message || !(await authenticateRealtime(message, deps))) return false;
+  const parsed = authMessageSchema.safeParse(parseMessage(raw));
+  if (!parsed.success || !(await authenticateRealtime(parsed.data, deps))) {
+    return false;
+  }
   deps.realtime.connectWebSocket(ws, {
-    clientId: objectProperty(message, "clientId"),
-    lastEventId: objectProperty(message, "lastEventId"),
+    clientId: parsed.data.clientId,
+    lastEventId: parsed.data.lastEventId,
   });
   return true;
 }
@@ -207,11 +230,14 @@ function safeSend(ws: WebSocket, payload: unknown): void {
 }
 
 function readRpcCall(value: unknown): RpcCall {
-  const call = parseJsonObject(value);
+  const parsed = rpcCallSchema.safeParse(parseJsonObject(value));
+  if (!parsed.success) {
+    return { domain: undefined, method: undefined, args: [] };
+  }
   return {
-    domain: call ? readString(objectProperty(call, "domain")) || undefined : undefined,
-    method: call ? readString(objectProperty(call, "method")) || undefined : undefined,
-    args: readArgs(call ? objectProperty(call, "args") : undefined),
+    domain: readString(parsed.data.domain) || undefined,
+    method: readString(parsed.data.method) || undefined,
+    args: readArgs(parsed.data.args),
   };
 }
 
@@ -255,18 +281,18 @@ function sendBatchError(
 
 async function handleRpcFrame(
   ws: WebSocket,
-  frame: JsonObject,
+  frame: z.infer<typeof rpcFrameSchema>,
   dispatchRpc: BackendApiRouter["dispatchRpc"],
   sourceClientId: string | null,
 ): Promise<void> {
-  const id = objectProperty(frame, "id");
+  const id = frame.id;
   if (typeof id !== "number" || !Number.isSafeInteger(id)) return;
-  const type = objectProperty(frame, "type");
+  const type = frame.type;
   if (type === "rpc") {
     const outcome = await dispatchRpc({
-      domain: readString(objectProperty(frame, "domain")) || undefined,
-      method: readString(objectProperty(frame, "method")) || undefined,
-      args: readArgs(objectProperty(frame, "args")),
+      domain: readString(frame.domain) || undefined,
+      method: readString(frame.method) || undefined,
+      args: readArgs(frame.args),
       sourceClientId,
     });
     if (outcome.ok) {
@@ -284,7 +310,7 @@ async function handleRpcFrame(
     return;
   }
   if (type !== "rpc_batch") return;
-  const calls = objectProperty(frame, "calls");
+  const calls = frame.calls;
   if (!Array.isArray(calls)) {
     sendBatchError(ws, id, "calls array is required", 400);
     return;
@@ -311,24 +337,28 @@ async function handleStorageMessage(
   ws: WebSocket,
   deps: WebSocketServerDependencies,
 ): Promise<boolean> {
-  const message = parseMessage(raw);
-  if (!message || !(await authenticateRealtime(message, deps))) return false;
-  const clientId = readString(objectProperty(message, "clientId"));
+  const parsed = authMessageSchema.safeParse(parseMessage(raw));
+  if (!parsed.success || !(await authenticateRealtime(parsed.data, deps))) {
+    return false;
+  }
+  const clientId = readString(parsed.data.clientId);
   const sourceClientId = clientId.length > 0 ? clientId : null;
   safeSend(ws, { type: "authenticated" });
   const dispatchRpc = deps.storageRpc;
   if (!dispatchRpc) throw new Error("Storage RPC unavailable");
   ws.on("message", (frameRaw) => {
-    const frame = parseMessage(frameRaw);
-    if (!frame) return;
-    if (objectProperty(frame, "type") === "ping") {
+    const parsedFrame = rpcFrameSchema.safeParse(parseMessage(frameRaw));
+    if (!parsedFrame.success) return;
+    if (parsedFrame.data.type === "ping") {
       safeSend(ws, {
         type: "pong",
-        ts: objectProperty(frame, "ts") ?? Date.now(),
+        ts: parsedFrame.data.ts ?? Date.now(),
       });
       return;
     }
-    void handleRpcFrame(ws, frame, dispatchRpc, sourceClientId).catch(() => {});
+    void handleRpcFrame(ws, parsedFrame.data, dispatchRpc, sourceClientId).catch(
+      () => {},
+    );
   });
   return true;
 }

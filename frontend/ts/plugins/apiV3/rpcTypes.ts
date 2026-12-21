@@ -1,5 +1,18 @@
 import { z } from "zod";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+
+const errorMessageSchema = z.object({
+  message: z.string().min(1),
+});
+
+const remoteRequiredSchema = z.object({
+  __classType: z.literal("REMOTE_REQUIRED"),
+});
+
+const BLOCKED_METHOD_NAMES: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
 
 /** Untyped value crossing the sandbox boundary. */
 export type ApiArgument = unknown;
@@ -141,10 +154,8 @@ export function createRandomId(prefix: string): string {
 export function describeError(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message) return error.message;
   if (typeof error === "string" && error) return error;
-  if (error && typeof error === "object") {
-    const message = objectProperty(error, "message");
-    if (typeof message === "string" && message) return message;
-  }
+  const parsed = errorMessageSchema.safeParse(error);
+  if (parsed.success) return parsed.data.message;
   if (error) return String(error);
   return fallback;
 }
@@ -239,8 +250,7 @@ export function parseStreamPortRef(value: unknown): StreamPortRef | null {
  * @returns True when the value is marked `REMOTE_REQUIRED`. `REMOTE_REQUIRED` 표시가 있으면 true.
  */
 export function isRemoteRequired(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  return objectProperty(value, "__classType") === "REMOTE_REQUIRED";
+  return remoteRequiredSchema.safeParse(value).success;
 }
 
 /**
@@ -257,9 +267,10 @@ export function invokeMethod(
   name: string,
   args: ApiArgument[],
 ): MethodCallResult {
-  const candidate = objectProperty(target, name);
-  if (typeof candidate !== "function") return { found: false };
-  const value: unknown = Reflect.apply(candidate, target, args);
+  if (BLOCKED_METHOD_NAMES.has(name)) return { found: false };
+  const parsed = z.object({ [name]: z.function() }).safeParse(target);
+  if (!parsed.success) return { found: false };
+  const value: unknown = Reflect.apply(parsed.data[name], target, args);
   return { found: true, value };
 }
 

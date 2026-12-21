@@ -5,19 +5,19 @@ import {
   type SqlCommitResult,
 } from "./sqlCommit";
 import { beginSave } from "./saveActivity.svelte";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 
 type SqlCommitStorage = Pick<ISqlStorage, "commit" | "getRevision">;
 
 const storageQueues = new WeakMap<SqlCommitStorage, Promise<void>>();
 
+const conflictRevisionSchema = z.object({
+  currentRevision: z.number().refine(Number.isSafeInteger),
+});
+
 function conflictRevision(error: unknown): number | null {
-  if (typeof error !== "object" || error === null) return null;
-  const current = objectProperty(error, "currentRevision");
-  if (typeof current === "number" && Number.isSafeInteger(current)) {
-    return current;
-  }
-  return null;
+  const parsed = conflictRevisionSchema.safeParse(error);
+  return parsed.success ? parsed.data.currentRevision : null;
 }
 
 /**

@@ -1,5 +1,17 @@
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
+
+/**
+ * Compares object entry tuples by key in UTF-16 code unit order.
+ * 객체 엔트리 튜플을 키의 UTF-16 코드 단위 순서로 비교한다.
+ */
+function compareEntryKeys(
+  a: readonly [string, unknown],
+  b: readonly [string, unknown],
+): number {
+  if (a[0] < b[0]) return -1;
+  if (a[0] > b[0]) return 1;
+  return 0;
+}
 
 function canonicalizeJsonText(value: string): JsonValue {
   const trimmed = value.trim();
@@ -22,8 +34,8 @@ function canonicalizeRelationValue(value: unknown): JsonValue {
   if (Array.isArray(value)) return value.map(canonicalizeRelationValue);
   if (typeof value === "object") {
     const sorted: JsonObject = {};
-    for (const key of Object.keys(value).sort()) {
-      sorted[key] = canonicalizeRelationValue(objectProperty(value, key));
+    for (const [key, entry] of Object.entries(value).sort(compareEntryKeys)) {
+      sorted[key] = canonicalizeRelationValue(entry);
     }
     return sorted;
   }

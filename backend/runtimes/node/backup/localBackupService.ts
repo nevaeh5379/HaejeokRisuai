@@ -1,6 +1,5 @@
 import * as fsSync from "node:fs";
 import * as path from "node:path";
-import { Writable } from "node:stream";
 import { RESTORE_APPLY_BATCH_RECORDS } from "../../../../drivers/common/restoreRecords.ts";
 import {
   LocalBackupDatabaseStreamStore,
@@ -33,7 +32,6 @@ import type {
   LocalBackupImportUploadState,
 } from "../../../../shared/backup/src/api.ts";
 import type { RestoreRecord } from "../../../../shared/storage/src/sqlStorage.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import { parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
 import type {
   ServerSqlStorage,
@@ -78,6 +76,12 @@ const dbStreamFinalizeResponseSchema = z.object({
   revision: z.number(),
   sourceRevision: z.number(),
   recordCount: z.number(),
+});
+
+const dbStreamRecordsInputSchema = z.object({
+  fragmentIndex: z.unknown().optional(),
+  records: z.unknown().optional(),
+  fragmentComplete: z.unknown().optional(),
 });
 
 /** Facade used by local-backup route modules. 로컬 백업 라우트 모듈이 사용하는 파사드. */
@@ -183,13 +187,12 @@ function acquireFinalizeGate(
 
 /** Extracts stream-store record input from the route body. 라우트 본문에서 스트림 저장소 레코드 입력을 추출한다. */
 function dbStreamRecordsInput(value: unknown) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return {};
-  }
+  const parsed = dbStreamRecordsInputSchema.safeParse(value);
+  if (!parsed.success) return {};
   return {
-    fragmentIndex: objectProperty(value, "fragmentIndex"),
-    records: objectProperty(value, "records"),
-    fragmentComplete: objectProperty(value, "fragmentComplete"),
+    fragmentIndex: parsed.data.fragmentIndex,
+    records: parsed.data.records,
+    fragmentComplete: parsed.data.fragmentComplete,
   };
 }
 
@@ -385,74 +388,6 @@ async function abortRestore(
   }
 }
 
-/** Restore asset write stream view. 복원 자산 기록 스트림 뷰. */
-interface RestoreAssetWriterView {
-  stream: Writable;
-  done(): Promise<unknown>;
-  abort?(): Promise<void>;
-}
-
-/** Restore asset storage handle view. 복원 자산 저장소 핸들 뷰. */
-interface RestoreAssetStorageView {
-  createWriteStream(
-    key: string,
-    options: { generateThumbnail: boolean },
-  ): RestoreAssetWriterView;
-}
-
-/** Calls an asset writer method and wraps its result in a Promise. 자산 기록기 메서드를 호출하고 결과를 Promise로 반환한다. */
-function callRestoreWriterMethod(
-  fn: unknown,
-  receiver: object,
-): Promise<unknown> {
-  if (typeof fn !== "function") {
-    throw new Error("Asset write stream method is unavailable");
-  }
-  const result: unknown = Reflect.apply(fn, receiver, []);
-  return Promise.resolve(result);
-}
-
-/** Adapts a runtime handle to `RestoreAssetWriterView`. 런타임 핸들을 `RestoreAssetWriterView`로 변환한다. */
-function viewRestoreAssetWriter(value: unknown): RestoreAssetWriterView {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("Asset write stream is unavailable");
-  }
-  const stream = objectProperty(value, "stream");
-  if (!(stream instanceof Writable)) {
-    throw new Error("Asset write stream is not writable");
-  }
-  const done = objectProperty(value, "done");
-  const abort = objectProperty(value, "abort");
-  return {
-    stream,
-    done: () => callRestoreWriterMethod(done, value),
-    ...(typeof abort === "function"
-      ? {
-          abort: async () => {
-            await callRestoreWriterMethod(abort, value);
-          },
-        }
-      : {}),
-  };
-}
-
-/** Adapts an asset storage handle for direct restore. 직접 복원용 자산 저장소 핸들을 변환한다. */
-function viewRestoreAssetStorage(value: unknown): RestoreAssetStorageView {
-  if (!value || typeof value !== "object") {
-    throw new Error("Asset storage is unavailable");
-  }
-  return {
-    createWriteStream: (key, options) => {
-      const fn = objectProperty(value, "createWriteStream");
-      if (typeof fn !== "function") {
-        throw new Error("Asset storage lacks createWriteStream");
-      }
-      const stream: unknown = Reflect.apply(fn, value, [key, options]);
-      return viewRestoreAssetWriter(stream);
-    },
-  };
-}
-
 /** Builds the restore-session adapter for the import service. 가져오기 서비스용 복원 세션 어댑터를 생성한다. */
 function createRestoreAdapter(deps: {
   storageRuntime: StorageRuntime;
@@ -486,7 +421,7 @@ function createRestoreAdapter(deps: {
         },
         async openAsset(key: string, size: number) {
           return await openDirectRestoreAsset(
-            viewRestoreAssetStorage(deps.assetStorageManager.getStorage()),
+            deps.assetStorageManager,
             key,
             size,
             catalog.add,

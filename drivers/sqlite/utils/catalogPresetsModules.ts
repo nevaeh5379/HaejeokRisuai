@@ -9,7 +9,6 @@ import type {
 import { hashAuthorNote } from "../../../shared/protocol/src/authorNotes.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import { z } from "zod";
 import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
@@ -142,14 +141,22 @@ export async function readPreset<K extends keyof PresetFields>(
  * @param patch - Partial preset fields to merge.
  * @param onRevision - Optional callback invoked with the new storage revision.
  */
+const BLOCKED_PATCH_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
 function mergePresetData(
   previous: JsonObject,
   patch: PresetUpdate,
 ): JsonObject {
   const data: JsonObject = { ...previous };
   for (const [key, value] of Object.entries(patch)) {
-    if (key === "id" || key === "position") continue;
-    const patchValue = objectProperty(patch, key);
+    if (BLOCKED_PATCH_KEYS.has(key) || key === "id" || key === "position") {
+      continue;
+    }
+    const patchValue: unknown = value;
     if (patchValue === undefined) delete data[key];
     else data[key] = parseJsonValue(value) ?? null;
   }
@@ -557,8 +564,10 @@ export async function updateModule(
     const next: JsonObject = { ...existing };
     delete next.position;
     for (const [k, v] of Object.entries(patch)) {
-      if (k === "id" || k === "position") continue;
-      const patchValue = objectProperty(patch, k);
+      if (BLOCKED_PATCH_KEYS.has(k) || k === "id" || k === "position") {
+        continue;
+      }
+      const patchValue: unknown = v;
       if (patchValue === undefined) delete next[k];
       else next[k] = v;
     }

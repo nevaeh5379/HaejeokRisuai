@@ -1,5 +1,5 @@
+import { z } from "zod";
 import { isTauriWindows } from "../core/platform";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 export type WindowsBackdropEffect = "acrylic" | "mica" | "tabbed";
 
@@ -19,15 +19,13 @@ const DEFAULT_PREFERENCES: WindowsTransparencyPreferences = {
 
 let eventListenerReady = false;
 
-function normalizeEffect(effect: unknown): WindowsBackdropEffect {
-  return effect === "mica" || effect === "tabbed" ? effect : "acrylic";
-}
-
-function normalizeEnabled(enabled: unknown): boolean {
-  return typeof enabled === "boolean"
-    ? enabled
-    : DEFAULT_PREFERENCES.enabled;
-}
+const RawPreferencesSchema = z.object({
+  enabled: z.boolean().catch(DEFAULT_PREFERENCES.enabled),
+  effect: z
+    .enum(["acrylic", "mica", "tabbed"])
+    .catch(DEFAULT_PREFERENCES.effect),
+  opacity: z.unknown().optional(),
+});
 
 function normalizeOpacity(opacity: unknown): number {
   const numeric = Number(opacity);
@@ -39,20 +37,12 @@ function normalizeOpacity(opacity: unknown): number {
 function normalizePreferences(
   value: unknown,
 ): WindowsTransparencyPreferences {
-  const source: object | null =
-    value !== null && typeof value === "object" && !Array.isArray(value)
-      ? value
-      : null;
+  const parsed = RawPreferencesSchema.safeParse(value);
+  if (!parsed.success) return { ...DEFAULT_PREFERENCES };
   return {
-    enabled: normalizeEnabled(
-      source ? objectProperty(source, "enabled") : undefined,
-    ),
-    effect: normalizeEffect(
-      source ? objectProperty(source, "effect") : undefined,
-    ),
-    opacity: normalizeOpacity(
-      source ? objectProperty(source, "opacity") : undefined,
-    ),
+    enabled: parsed.data.enabled,
+    effect: parsed.data.effect,
+    opacity: normalizeOpacity(parsed.data.opacity),
   };
 }
 

@@ -1,9 +1,9 @@
+import { z } from "zod";
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
 import {
   parseJsonObject,
   parseJsonValue,
 } from "../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import type {
   DriverConfig,
   DriverPlatform,
@@ -71,6 +71,89 @@ interface RpcErrorDescriptor {
 
 const MAX_RPC_BATCH_SIZE = 256;
 
+const BLOCKED_RPC_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+const undefinedSentinelSchema = z.object({
+  __type: z.literal("undefined"),
+});
+
+const driverActionBodySchema = z.object({
+  config: z.unknown().optional(),
+});
+
+const rawRpcCallSchema = z.object({
+  domain: z.string().optional().catch(undefined),
+  method: z.string().optional().catch(undefined),
+  args: z.unknown().optional(),
+});
+
+const rpcBatchBodySchema = z.object({
+  calls: z.array(z.unknown()),
+});
+
+/**
+ * Builds an explicit map of RPC-accessible `ISqlStorage` domain objects.
+ * RPC로 접근 가능한 `ISqlStorage` 도메인 객체의 명시적 맵을 생성함.
+ */
+function getStorageDomainMap(storage: ISqlStorage): ReadonlyMap<string, object> {
+  return new Map<string, object>([
+    ["table", storage.table],
+    ["stats", storage.stats],
+    ["revision", storage.revision],
+    ["chat", storage.chat],
+    ["chat.position", storage.chat.position],
+    ["chat.folder", storage.chat.folder],
+    ["message", storage.message],
+    ["branch", storage.branch],
+    ["plugin", storage.plugin],
+    ["plugin.script", storage.plugin.script],
+    ["character", storage.character],
+    ["group", storage.group],
+    ["authorNote", storage.authorNote],
+    ["authorNote.scriptWrite", storage.authorNote.scriptWrite],
+    ["persona", storage.persona],
+    ["persona.active", storage.persona.active],
+    ["preset", storage.preset],
+    ["preset.active", storage.preset.active],
+    ["lorebook", storage.lorebook],
+    ["module", storage.module],
+    ["prompt", storage.prompt],
+    ["script", storage.script],
+    ["pluginCustomStorage", storage.pluginCustomStorage],
+    ["setting", storage.setting],
+    ["coldStorage", storage.coldStorage],
+    ["restore", storage.restore],
+    ["assetCatalog", storage.assetCatalog],
+  ]);
+}
+
+/**
+ * Validates and invokes a method on an RPC storage target while blocking prototype-pollution keys.
+ * 프로토타입 오염 키를 차단하면서 RPC 저장소 대상의 메서드를 검증하고 호출함.
+ */
+function invokeTypedMethod(
+  target: object,
+  method: string,
+  label: string,
+  args: RpcArgument[],
+): unknown {
+  if (BLOCKED_RPC_KEYS.has(method)) {
+    throw new Error(`Unknown storage method: ${label}`);
+  }
+  const methodSchema = z.object({
+    [method]: z.function(),
+  });
+  const parsed = methodSchema.safeParse(target);
+  if (!parsed.success) {
+    throw new Error(`Unknown storage method: ${label}`);
+  }
+  return Reflect.apply(parsed.data[method], target, args);
+}
+
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -111,33 +194,6 @@ function readRevision(storage: ISqlStorage): number | null {
   }
 }
 
-function invokeStorageMethod(
-  target: object,
-  method: string,
-  args: RpcArgument[],
-): unknown {
-  const fn = objectProperty(target, method);
-  if (typeof fn !== "function") {
-    throw new Error(`Unknown storage method: ${method}`);
-  }
-  return Reflect.apply(fn, target, args);
-}
-
-function resolveStorageDomain(storage: ISqlStorage, domain: string): object {
-  let target: object = storage;
-  for (const part of domain.split(".")) {
-    if (!(part in target)) {
-      throw new Error(`Unknown storage domain: ${domain}`);
-    }
-    const next = objectProperty(target, part);
-    if (!next || typeof next !== "object") {
-      throw new Error(`Unknown storage domain: ${domain}`);
-    }
-    target = next;
-  }
-  return target;
-}
-
 function handleStorageRpc(
   storage: ISqlStorage,
   domain: string,
@@ -145,19 +201,17 @@ function handleStorageRpc(
   args: RpcArgument[],
 ): unknown {
   if (domain === "root") {
-    return invokeStorageMethod(storage, method, args);
+    return invokeTypedMethod(storage, method, method, args);
   }
-  const target = resolveStorageDomain(storage, domain);
-  const fn = objectProperty(target, method);
-  if (typeof fn !== "function") {
-    throw new Error(`Unknown storage method: ${domain}.${method}`);
+  const target = getStorageDomainMap(storage).get(domain);
+  if (!target) {
+    throw new Error(`Unknown storage domain: ${domain}`);
   }
-  return Reflect.apply(fn, target, args);
+  return invokeTypedMethod(target, method, `${domain}.${method}`, args);
 }
 
 function isUndefinedSentinel(value: unknown): boolean {
-  const parsed = parseJsonObject(value);
-  return parsed ? objectProperty(parsed, "__type") === "undefined" : false;
+  return undefinedSentinelSchema.safeParse(value).success;
 }
 
 function decodeRpcArgs(rawArgs: unknown): RpcArgument[] {
@@ -264,7 +318,8 @@ async function handleDriverAction(
     return errorResponse(`Storage driver not found: ${driverId}`, 404);
   }
   const body = await readJsonObject(request);
-  const rawConfig = objectProperty(body, "config");
+  const parsedBody = driverActionBodySchema.safeParse(body);
+  const rawConfig = parsedBody.success ? parsedBody.data.config : undefined;
   const config = toDriverConfig(
     rawConfig === undefined ? undefined : parseJsonValue(rawConfig) ?? undefined,
   );
@@ -318,15 +373,7 @@ async function readStorageRpcCall(
   request: Request,
 ): Promise<StorageRpcCallInput> {
   const body = await readJsonObject(request);
-  return {
-    domain: readOptionalString(objectProperty(body, "domain")),
-    method: readOptionalString(objectProperty(body, "method")),
-    args: readJsonArray(objectProperty(body, "args")),
-  };
-}
-
-function readOptionalString(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
+  return normalizeBatchCall(body);
 }
 
 function readJsonArray(value: unknown): JsonValue[] {
@@ -365,11 +412,14 @@ async function handleStorageState(
 }
 
 function normalizeBatchCall(value: unknown): StorageRpcCallInput {
-  const call = parseJsonObject(value);
+  const parsed = rawRpcCallSchema.safeParse(value);
+  if (!parsed.success) {
+    return { domain: undefined, method: undefined, args: [] };
+  }
   return {
-    domain: call ? readOptionalString(objectProperty(call, "domain")) : undefined,
-    method: call ? readOptionalString(objectProperty(call, "method")) : undefined,
-    args: readJsonArray(call ? objectProperty(call, "args") : undefined),
+    domain: parsed.data.domain,
+    method: parsed.data.method,
+    args: readJsonArray(parsed.data.args),
   };
 }
 
@@ -393,10 +443,11 @@ async function handleRpcBatch(
   request: Request,
 ): Promise<Response> {
   const body = await readJsonObject(request);
-  const rawCalls = objectProperty(body, "calls");
-  if (!Array.isArray(rawCalls)) {
+  const parsedBody = rpcBatchBodySchema.safeParse(body);
+  if (!parsedBody.success) {
     return errorResponse("calls array is required", 400);
   }
+  const rawCalls = parsedBody.data.calls;
   if (rawCalls.length > MAX_RPC_BATCH_SIZE) {
     return errorResponse(
       `Batch size ${rawCalls.length} exceeds limit of ${MAX_RPC_BATCH_SIZE}`,

@@ -1,8 +1,16 @@
+import { z } from "zod";
 import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { CbsFunction, type CbsExecuteParams } from "../../base";
 import type { RegisterCallbackResult } from "../../types";
+
+const BLOCKED_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+const ARRAY_INDEX_PATTERN = /^(0|[1-9]\d*)$/;
 
 /**
  * Parses one JSON container step from the current accumulated value.
@@ -34,7 +42,14 @@ function selectChild(
   container: JsonObject | JsonValue[],
   key: string,
 ): JsonValue | null {
-  return parseJsonValue(objectProperty(container, key));
+  if (BLOCKED_KEYS.has(key)) return null;
+  if (Array.isArray(container)) {
+    if (key === "length") return container.length;
+    if (!ARRAY_INDEX_PATTERN.test(key)) return null;
+    return parseJsonValue(container[Number(key)]);
+  }
+  const parsed = z.object({ [key]: z.unknown() }).safeParse(container);
+  return parsed.success ? parseJsonValue(parsed.data[key]) : null;
 }
 
 /**

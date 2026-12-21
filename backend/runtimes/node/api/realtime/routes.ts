@@ -1,6 +1,9 @@
 import { Hono, type MiddlewareHandler } from "hono";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+import { z } from "zod";
+
+const generationCancelBodySchema = z.object({
+  chatId: z.string(),
+});
 
 /**
  * Dependencies for the realtime control routes. Request bodies pass through
@@ -56,11 +59,10 @@ export function createRealtimeRoutes(deps: RealtimeRouteDependencies) {
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const body = parseJsonObject(
+      const parsed = generationCancelBodySchema.safeParse(
         await c.req.json<unknown>().catch(() => undefined),
       );
-      const rawChatId = body ? objectProperty(body, "chatId") : undefined;
-      const chatId = typeof rawChatId === "string" ? rawChatId.trim() : "";
+      const chatId = parsed.success ? parsed.data.chatId.trim() : "";
       if (!chatId || chatId.length > 256) {
         return c.json({ error: "Invalid chat id" }, 400);
       }

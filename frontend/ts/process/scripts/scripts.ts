@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { readNote } from "../../chat/authorNote";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
@@ -13,8 +14,6 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 import { downloadFile } from "../../core/globalApi.svelte";
 import { alertError, alertNormal } from "../../gui/alert";
@@ -254,6 +253,11 @@ function appendScripts(target: customscript[], scripts: customscript[]) {
   for (const script of scripts) target.push(script);
 }
 
+const importedRegexSchema = z.object({
+  type: z.literal("regex"),
+  data: z.unknown(),
+});
+
 export async function importRegex(
   scripts?: customscript[],
 ): Promise<customscript[]> {
@@ -263,15 +267,11 @@ export async function importRegex(
 
   try {
     const raw: unknown = JSON.parse(Buffer.from(filedata).toString("utf-8"));
-    const imported = parseJsonObject(raw);
-    if (imported === null) {
-      void alertError("File invaid or corrupted");
-      return target;
-    }
-    const type = objectProperty(imported, "type");
-    const data = objectProperty(imported, "data");
+    const imported = importedRegexSchema.safeParse(raw);
     const parsed =
-      type === "regex" && data ? parseCustomScriptArray(data) : null;
+      imported.success && imported.data.data
+        ? parseCustomScriptArray(imported.data.data)
+        : null;
     if (parsed !== null) {
       appendScripts(target, parsed);
       return target;
@@ -415,10 +415,12 @@ async function attachAuthorNoteTarget(
 }
 
 function readDefaultVariablesForTarget(
-  char: object,
+  char: CharacterFields | character | groupChat | simpleCharacterArgument,
 ): { defaultVariables: string } | undefined {
-  const value = objectProperty(char, "defaultVariables");
-  return typeof value === "string" ? { defaultVariables: value } : undefined;
+  if ("defaultVariables" in char && typeof char.defaultVariables === "string") {
+    return { defaultVariables: char.defaultVariables };
+  }
+  return undefined;
 }
 
 function shouldLoadAuthorNote(

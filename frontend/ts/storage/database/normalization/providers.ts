@@ -9,7 +9,6 @@ import {
   promptSettingsDefaults,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import { normalizePromptTemplate } from "../../presets/promptTemplateNormalization";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { assignDefaultIfMissing } from "./normalizeUtils";
 import {
   defaultBoolean,
@@ -368,7 +367,7 @@ export function normalizeProviderDatabaseSettings(
     openrouterProvider: migratedProvider,
   });
   applyProviderNestedDefaults(data, nestedDefaults);
-  const currentCustom = objectProperty(data, "customColorScheme");
+  const currentCustom = data.customColorScheme;
   const customSchemeDefault =
     data.colorSchemeName === "custom" ? data.colorScheme : defaultColorScheme;
   const customColorScheme = mergeDefaults(

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   encodeJsonValue,
   decodeJsonValue,
@@ -8,7 +9,10 @@ import type {
   JsonValue,
   SqlBindValue,
 } from "../../../../shared/protocol/json.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+
+const oracleErrorSchema = z.object({
+  errorNum: z.unknown(),
+});
 type SqlVendor = "postgres" | "oracle" | "azure";
 
 type QueryResult = { rows?: JsonObject[] };
@@ -227,10 +231,10 @@ export class LocalBackupImportRecordStore {
       `);
       await connection.commit?.();
     } catch (error) {
-      const errorNumber =
-        error && typeof error === "object"
-          ? Number(objectProperty(error, "errorNum"))
-          : Number.NaN;
+      const parsedError = oracleErrorSchema.safeParse(error);
+      const errorNumber = parsedError.success
+        ? Number(parsedError.data.errorNum)
+        : Number.NaN;
       if (errorNumber !== 955) {
         throw error;
       }

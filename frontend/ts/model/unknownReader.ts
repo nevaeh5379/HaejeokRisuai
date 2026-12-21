@@ -1,10 +1,18 @@
+import { z } from "zod";
 import {
   parseJsonValue,
 } from "../../../shared/protocol/jsonValue.ts";
 import type { JsonValue } from "../../../shared/protocol/json.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 
 export type { JsonValue };
+
+const BLOCKED_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+const ARRAY_INDEX_PATTERN = /^(0|[1-9]\d*)$/;
 
 /**
  * Reads a named property from an unknown runtime value and parses it into a
@@ -20,8 +28,16 @@ export function readJsonProperty(
   value: unknown,
   key: string,
 ): JsonValue | null {
+  if (BLOCKED_KEYS.has(key)) return null;
   if (typeof value !== "object" || value === null) return null;
-  return parseJsonValue(objectProperty(value, key));
+  if (Array.isArray(value)) {
+    if (key === "length") return value.length;
+    if (!ARRAY_INDEX_PATTERN.test(key)) return null;
+    const item: unknown = value[Number(key)];
+    return parseJsonValue(item);
+  }
+  const parsed = z.object({ [key]: z.unknown() }).safeParse(value);
+  return parsed.success ? parseJsonValue(parsed.data[key]) : null;
 }
 
 /**

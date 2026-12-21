@@ -1,6 +1,15 @@
 "use strict";
 
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+import { z } from "zod";
+
+const diagnosticErrorSchema = z.object({
+  code: z.unknown().optional(),
+  errno: z.unknown().optional(),
+  syscall: z.unknown().optional(),
+  address: z.unknown().optional(),
+  port: z.unknown().optional(),
+  message: z.unknown().optional(),
+});
 
 const DEFAULT_STORAGE_STARTUP_TIMEOUT_MS = 180000;
 const DEFAULT_STORAGE_CONNECT_TIMEOUT_MS = 30000;
@@ -210,16 +219,30 @@ function describeStorageTarget(
   return `${vendor || "unknown"} storage`;
 }
 
-function readErrorProperty(error: unknown, key: string): unknown {
-  if (typeof error !== "object" || error === null) return undefined;
-  return objectProperty(error, key);
+/**
+ * Extracts diagnostic fields from an unknown thrown error object.
+ * 알 수 없는 예외 객체에서 진단 필드를 추출한다.
+ *
+ * @param error - Unknown error value. 알 수 없는 예외 값.
+ * @returns Parsed diagnostic fields, or null when not an object. 파싱된 진단 필드, 객체가 아니면 null.
+ */
+function parseDiagnosticError(error: unknown) {
+  const parsed = diagnosticErrorSchema.safeParse(error);
+  return parsed.success ? parsed.data : null;
 }
 
 function errorDiagnostic(error: unknown): string {
-  if (typeof error !== "object" || error === null) return "";
+  const parsed = parseDiagnosticError(error);
+  if (!parsed) return "";
+  const entries = [
+    ["code", parsed.code],
+    ["errno", parsed.errno],
+    ["syscall", parsed.syscall],
+    ["address", parsed.address],
+    ["port", parsed.port],
+  ] as const;
   const fields: string[] = [];
-  for (const key of ["code", "errno", "syscall", "address", "port"]) {
-    const value = objectProperty(error, key);
+  for (const [key, value] of entries) {
     if (value !== undefined && value !== null && value !== "") {
       fields.push(`${key}=${sanitizeSensitiveText(value)}`);
     }
@@ -229,7 +252,7 @@ function errorDiagnostic(error: unknown): string {
 }
 
 function readErrorText(error: unknown): unknown {
-  const message = readErrorProperty(error, "message");
+  const message = parseDiagnosticError(error)?.message;
   if (message) return message;
   return error || "Unknown error";
 }
@@ -249,9 +272,10 @@ const STARTUP_ERROR_HINTS: Record<string, string> = {
 };
 
 function startupErrorHint(error: unknown): string {
-  const rawCode = readErrorProperty(error, "code");
+  const parsed = parseDiagnosticError(error);
+  const rawCode = parsed?.code;
   const code = typeof rawCode === "string" ? rawCode : "";
-  const message = String(readErrorProperty(error, "message") || "").toLowerCase();
+  const message = String(parsed?.message || "").toLowerCase();
   if (code === "RISUAI_STARTUP_TIMEOUT") {
     return "The active operation is shown in the last progress line. Check database reachability, locks, and server load, or raise RISU_STORAGE_STARTUP_TIMEOUT_MS.";
   }

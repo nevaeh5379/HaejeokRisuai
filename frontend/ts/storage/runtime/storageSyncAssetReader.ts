@@ -1,5 +1,5 @@
 import { Sha256 } from "@aws-crypto/sha256-js";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 
 import {
   compareStorageSyncAssetKeys,
@@ -94,6 +94,12 @@ function parseAssetChunk(value: unknown): Uint8Array {
   return value;
 }
 
+const syncAssetBackendSchema = z.object({
+  listSyncAssetKeys: z.function(),
+  getSyncAssetSize: z.function(),
+  readSyncAssetChunk: z.function(),
+});
+
 export function createStorageSyncAssetReader(
   storage: unknown,
 ): StorageSyncAssetReader {
@@ -103,14 +109,10 @@ export function createStorageSyncAssetReader(
       "bounded_asset_read_unsupported",
     );
   }
-  const listSyncAssetKeys = objectProperty(storage, "listSyncAssetKeys");
-  const getSyncAssetSize = objectProperty(storage, "getSyncAssetSize");
-  const readSyncAssetChunk = objectProperty(storage, "readSyncAssetChunk");
-  if (
-    typeof listSyncAssetKeys === "function" &&
-    typeof getSyncAssetSize === "function" &&
-    typeof readSyncAssetChunk === "function"
-  ) {
+  const parsed = syncAssetBackendSchema.safeParse(storage);
+  if (parsed.success) {
+    const { listSyncAssetKeys, getSyncAssetSize, readSyncAssetChunk } =
+      parsed.data;
     return {
       listKeys: async (prefix) =>
         parseStringArray(

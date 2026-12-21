@@ -1,5 +1,7 @@
 import type { JsonObject } from "@risuai/protocol/json.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
+
+const shallowObjectSchema = z.record(z.string(), z.unknown());
 
 /** Aliases belong only to aggregate backups and their external API format. */
 const legacyPresetKeys = {
@@ -27,11 +29,9 @@ export function writeLegacyPresetFields(root: JsonObject): JsonObject;
  */
 export function writeLegacyPresetFields(root: unknown): unknown;
 export function writeLegacyPresetFields(root: unknown): unknown {
-  if (!root || typeof root !== "object" || Array.isArray(root)) return root;
-  const entries: [string, unknown][] = [];
-  for (const key of Object.keys(root)) {
-    entries.push([key, objectProperty(root, key)]);
-  }
+  const parsed = shallowObjectSchema.safeParse(root);
+  if (!parsed.success) return root;
+  const entries: [string, unknown][] = Object.entries(parsed.data);
   for (const [legacy, current] of Object.entries(legacyPresetKeys)) {
     const currentIndex = entries.findIndex(([key]) => key === current);
     if (currentIndex < 0) continue;

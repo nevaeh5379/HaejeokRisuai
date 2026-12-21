@@ -1,13 +1,21 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { z } from "zod";
 import { getClientAddress } from "../../http/clientAddress.ts";
 import type {
   AuthEvaluation,
   ProxyStreamArgs,
   ProxyStreamJob,
 } from "../../serverTypes.ts";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+
+const proxyStreamBodySchema = z.object({
+  url: z.unknown().optional(),
+  method: z.unknown().optional(),
+  bodyBase64: z.unknown().optional(),
+  heartbeatSec: z.unknown().optional(),
+  timeoutMs: z.unknown().optional(),
+  headers: z.unknown().optional(),
+});
 
 /** Dependencies for reverse, hub, and streaming proxy routes. */
 export interface ProxyRouteDependencies {
@@ -45,14 +53,24 @@ function readString(value: unknown): string {
 }
 
 function readBody(value: unknown): ProxyStreamBody {
-  const parsed = parseJsonObject(value);
+  const parsed = proxyStreamBodySchema.safeParse(value);
+  if (!parsed.success) {
+    return {
+      url: undefined,
+      method: undefined,
+      bodyBase64: undefined,
+      heartbeatSec: undefined,
+      timeoutMs: undefined,
+      headers: undefined,
+    };
+  }
   return {
-    url: parsed ? objectProperty(parsed, "url") : undefined,
-    method: parsed ? objectProperty(parsed, "method") : undefined,
-    bodyBase64: parsed ? objectProperty(parsed, "bodyBase64") : undefined,
-    heartbeatSec: parsed ? objectProperty(parsed, "heartbeatSec") : undefined,
-    timeoutMs: parsed ? objectProperty(parsed, "timeoutMs") : undefined,
-    headers: parsed ? objectProperty(parsed, "headers") : undefined,
+    url: parsed.data.url,
+    method: parsed.data.method,
+    bodyBase64: parsed.data.bodyBase64,
+    heartbeatSec: parsed.data.heartbeatSec,
+    timeoutMs: parsed.data.timeoutMs,
+    headers: parsed.data.headers,
   };
 }
 

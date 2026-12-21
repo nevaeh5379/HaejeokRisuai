@@ -1,14 +1,30 @@
 import * as crypto from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
+import { z } from "zod";
 import type { JsonValue } from "../../../../shared/protocol/json.ts";
 import {
   parseJsonObject,
   parseJsonValue,
 } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import type { AuthEvaluation } from "../serverTypes.ts";
 import { normalizeAuthHeader } from "../http/headerValues.ts";
+
+const trustedPublicKeySchema = z.object({
+  kty: z.string().min(1),
+  crv: z.string().min(1),
+  x: z.string().min(1),
+  y: z.string().min(1),
+});
+
+const jwtHeaderSchema = z.object({
+  alg: z.unknown().optional(),
+});
+
+const jwtPayloadSchema = z.object({
+  exp: z.unknown().optional(),
+  pub: z.unknown().optional(),
+});
 
 interface JwtParts {
   readonly headerText: string;
@@ -85,19 +101,15 @@ function decodeJsonObject(text: string): Record<string, JsonValue> | null {
   );
 }
 
-function readString(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
-
 function readPublicKey(value: unknown): TrustedPublicKey | null {
-  const parsed = parseJsonObject(value);
-  if (!parsed) return null;
-  const kty = readString(objectProperty(parsed, "kty"));
-  const crv = readString(objectProperty(parsed, "crv"));
-  const x = readString(objectProperty(parsed, "x"));
-  const y = readString(objectProperty(parsed, "y"));
-  if (!kty || !crv || !x || !y) return null;
-  return { kty, crv, x, y };
+  const parsed = trustedPublicKeySchema.safeParse(parseJsonObject(value));
+  if (!parsed.success) return null;
+  return {
+    kty: parsed.data.kty,
+    crv: parsed.data.crv,
+    x: parsed.data.x,
+    y: parsed.data.y,
+  };
 }
 
 function readExpiry(value: unknown): number | null {
@@ -108,17 +120,19 @@ function readExpiry(value: unknown): number | null {
 function decodeJwt(token: string): DecodedJwt | null {
   const parts = splitJwt(token);
   if (!parts) return null;
-  const header = decodeJsonObject(parts.headerText);
-  const payload = decodeJsonObject(parts.payloadText);
-  if (!header || !payload) return null;
-  const pub = parseJsonObject(objectProperty(payload, "pub"));
+  const header = jwtHeaderSchema.safeParse(decodeJsonObject(parts.headerText));
+  const payload = jwtPayloadSchema.safeParse(
+    decodeJsonObject(parts.payloadText),
+  );
+  if (!header.success || !payload.success) return null;
+  const pub = parseJsonObject(payload.data.pub);
   if (!pub || !readPublicKey(pub)) return null;
   return {
     headerText: parts.headerText,
     payloadText: parts.payloadText,
-    header: { alg: objectProperty(header, "alg") },
+    header: { alg: header.data.alg },
     payload: {
-      exp: readExpiry(objectProperty(payload, "exp")),
+      exp: readExpiry(payload.data.exp),
       pub,
     },
     signature: parts.signature,

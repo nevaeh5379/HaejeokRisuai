@@ -15,7 +15,6 @@ import type {
   triggerMode,
   triggerscript,
 } from "../../../../shared/protocol/domain/triggers.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { getRecordItem } from "./triggerJson";
 
 export type TriggerChat = ChatFields & { message: Message[] };
@@ -228,10 +227,8 @@ export class TriggerRuntime {
   }
 
   ensureGlobalLore(): loreBook[] {
-    const value = objectProperty(this.char, "globalLore");
-    if (value === undefined || value === null) {
+    if (!Array.isArray(this.char.globalLore)) {
       this.char.globalLore = [];
-      return this.char.globalLore;
     }
     return this.char.globalLore;
   }

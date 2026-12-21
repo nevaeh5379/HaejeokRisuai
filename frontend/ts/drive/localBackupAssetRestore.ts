@@ -5,8 +5,15 @@ import {
   type RestoredAssetBatch,
 } from "@risuai/backup-core/restoreBatch";
 import { z } from "zod";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { forageStorage } from "../core/globalApi.svelte";
+
+const forageReadySchema = z.object({
+  ready: z.function(),
+});
+
+const forageDbInfoContainerSchema = z.object({
+  _dbInfo: z.unknown(),
+});
 import { NodeStorage } from "../storage/files/nodeStorage";
 
 export type LocalBackupAssetRestoreMode = "node" | "tauri" | "browser";
@@ -66,10 +73,13 @@ function parseForageIdbInfo(value: unknown): ForageIdbInfo | null {
 async function getLocalForageIdb(): Promise<ForageIdbInfo | null> {
   try {
     const storage: object = forageStorage.realStorage;
-    const ready = objectProperty(storage, "ready");
-    if (typeof ready !== "function") return null;
-    await ready.call(storage);
-    return parseForageIdbInfo(objectProperty(storage, "_dbInfo"));
+    const readyParsed = forageReadySchema.safeParse(storage);
+    if (!readyParsed.success) return null;
+    await Reflect.apply(readyParsed.data.ready, storage, []);
+    const infoParsed = forageDbInfoContainerSchema.safeParse(storage);
+    return infoParsed.success
+      ? parseForageIdbInfo(infoParsed.data._dbInfo)
+      : null;
   } catch {
     return null;
   }

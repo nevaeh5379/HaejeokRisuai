@@ -8,7 +8,6 @@ import type { PostgresDatabase } from "../type.ts";
 import type { ChatFields } from "../../../shared/protocol/domain/chat.ts";
 import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import {
   CHAT_FIELD_STORAGE,
   rebuildLore,
@@ -152,26 +151,30 @@ function readMemory<K extends "hypaV2Data" | "hypaV3Data">(
 }
 
 /** Reads a string field of a runtime row, or `undefined` when absent. 런타임 행의 문자열 필드를 읽는다(없으면 `undefined`). */
-function rowText(source: object, key: string): string | undefined {
-  const value = objectProperty(source, key);
+function rowText(source: JsonObject, key: string): string | undefined {
+  if (!Object.hasOwn(source, key)) return undefined;
+  const value = source[key];
   return typeof value === "string" ? value : undefined;
 }
 
 /** Reads a numeric field of a runtime row, or `undefined` when absent. 런타임 행의 숫자 필드를 읽는다(없으면 `undefined`). */
-function rowNumber(source: object, key: string): number | undefined {
-  const value = objectProperty(source, key);
+function rowNumber(source: JsonObject, key: string): number | undefined {
+  if (!Object.hasOwn(source, key)) return undefined;
+  const value = source[key];
   return typeof value === "number" ? value : undefined;
 }
 
 /** Reads a boolean field of a runtime row, or `undefined` when absent. 런타임 행의 불리언 필드를 읽는다(없으면 `undefined`). */
-function rowBoolean(source: object, key: string): boolean | undefined {
-  const value = objectProperty(source, key);
+function rowBoolean(source: JsonObject, key: string): boolean | undefined {
+  if (!Object.hasOwn(source, key)) return undefined;
+  const value = source[key];
   return typeof value === "boolean" ? value : undefined;
 }
 
 /** Object rows under one relation key, dropping non-object entries. 관계 키 아래 객체 행(비객체 제외). */
 function relationObjects(source: JsonObject, key: string): JsonObject[] {
-  const list = asUnknownArray(objectProperty(source, key)) ?? [];
+  const raw = Object.hasOwn(source, key) ? source[key] : undefined;
+  const list = asUnknownArray(raw) ?? [];
   const rows: JsonObject[] = [];
   for (const item of list) {
     if (item !== null && typeof item === "object" && !Array.isArray(item)) {
@@ -198,18 +201,21 @@ function scriptStateValue(
 }
 
 /** `chat.attributes` rows, dropping keyless entries. 키가 없는 항목을 제외한 `chat.attributes` 행. */
-function snapshotAttributes(items: object[]): AttributeRow[] {
+function snapshotAttributes(items: readonly JsonObject[]): AttributeRow[] {
   const rows: AttributeRow[] = [];
   for (const item of items) {
     const key = rowText(item, "key");
     if (key === undefined) continue;
-    rows.push({ key, value: jsonValue(objectProperty(item, "value")) });
+    rows.push({
+      key,
+      value: jsonValue(Object.hasOwn(item, "value") ? item.value : undefined),
+    });
   }
   return rows;
 }
 
 /** `chat.bookmarks` rows, dropping keyless entries. 키가 없는 항목을 제외한 `chat.bookmarks` 행. */
-function snapshotBookmarks(items: object[]): ChatBookmarkRow[] {
+function snapshotBookmarks(items: readonly JsonObject[]): ChatBookmarkRow[] {
   const rows: ChatBookmarkRow[] = [];
   for (const item of items) {
     const messageId = rowText(item, "message_id");
@@ -225,7 +231,7 @@ function snapshotBookmarks(items: object[]): ChatBookmarkRow[] {
 }
 
 /** `chat.memory` rows, dropping typeless entries. 타입이 없는 항목을 제외한 `chat.memory` 행. */
-function snapshotMemory(items: object[]): ChatMemoryRow[] {
+function snapshotMemory(items: readonly JsonObject[]): ChatMemoryRow[] {
   const rows: ChatMemoryRow[] = [];
   for (const item of items) {
     const memoryType = rowText(item, "memory_type");
@@ -233,14 +239,18 @@ function snapshotMemory(items: object[]): ChatMemoryRow[] {
     rows.push({
       chat_id: rowText(item, "chat_id") ?? "",
       memory_type: memoryType,
-      payload: jsonValue(objectProperty(item, "payload")),
+      payload: jsonValue(
+        Object.hasOwn(item, "payload") ? item.payload : undefined,
+      ),
     });
   }
   return rows;
 }
 
 /** `chat.suggestions` rows, dropping contentless entries. 내용이 없는 항목을 제외한 `chat.suggestions` 행. */
-function snapshotSuggestions(items: object[]): ChatSuggestionRow[] {
+function snapshotSuggestions(
+  items: readonly JsonObject[],
+): ChatSuggestionRow[] {
   const rows: ChatSuggestionRow[] = [];
   for (const item of items) {
     const content = rowText(item, "content");
@@ -255,7 +265,7 @@ function snapshotSuggestions(items: object[]): ChatSuggestionRow[] {
 }
 
 /** `chat.modules` rows, dropping idless entries. ID가 없는 항목을 제외한 `chat.modules` 행. */
-function snapshotModules(items: object[]): ChatModuleRow[] {
+function snapshotModules(items: readonly JsonObject[]): ChatModuleRow[] {
   const rows: ChatModuleRow[] = [];
   for (const item of items) {
     const moduleId = rowText(item, "module_id");
@@ -270,7 +280,7 @@ function snapshotModules(items: object[]): ChatModuleRow[] {
 }
 
 /** Script-state row, or `null` when keyless. script-state 행(키가 없으면 `null`). */
-function scriptStateRow(item: object): ChatScriptStateRow | null {
+function scriptStateRow(item: JsonObject): ChatScriptStateRow | null {
   const key = rowText(item, "key");
   const valueType = rowText(item, "value_type");
   if (key === undefined) return null;
@@ -289,7 +299,9 @@ function scriptStateRow(item: object): ChatScriptStateRow | null {
 }
 
 /** `chat.script_state` rows, dropping invalid entries. 유효하지 않은 항목을 제외한 `chat.script_state` 행. */
-function snapshotScriptState(items: object[]): ChatScriptStateRow[] {
+function snapshotScriptState(
+  items: readonly JsonObject[],
+): ChatScriptStateRow[] {
   const rows: ChatScriptStateRow[] = [];
   for (const item of items) {
     const built = scriptStateRow(item);
@@ -317,7 +329,7 @@ const NUMBER_SNAPSHOT_COLUMNS = ["position", "first_message_index"] as const;
 function snapshotColumns<T>(
   row: JsonObject,
   columns: readonly string[],
-  read: (source: object, key: string) => T | undefined,
+  read: (source: JsonObject, key: string) => T | undefined,
 ): { [key: string]: T } {
   const values: { [key: string]: T } = {};
   for (const column of columns) {
@@ -337,7 +349,9 @@ function chatSnapshotRow(row: JsonObject): ChatRawRow {
   const numbers = snapshotColumns(row, NUMBER_SNAPSHOT_COLUMNS, rowNumber);
   const booleans = snapshotColumns(row, ["is_streaming"], rowBoolean);
   const mode = rowText(row, "streaming_optimization_mode");
-  const lastMessageTime = objectProperty(row, "last_message_time");
+  const lastMessageTime = Object.hasOwn(row, "last_message_time")
+    ? row.last_message_time
+    : undefined;
   return {
     id,
     character_id: texts.character_id,

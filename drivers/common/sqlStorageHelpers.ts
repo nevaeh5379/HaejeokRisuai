@@ -13,7 +13,6 @@ import {
   parseJsonObject,
   parseJsonValue,
 } from "../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import protocolSettings from "../../shared/protocol/settings.ts";
 
 const DEFAULT_MAX_COLD_STORAGE_KEYS = 250000;
@@ -133,7 +132,7 @@ function validateColdChat(
 ): SqlRow {
   const chat = parseJsonObject(value);
   if (!chat) throw new PayloadError("Cold storage character chat data is invalid");
-  validateColdMessages(objectProperty(chat, "message"), PayloadError);
+  validateColdMessages(chat.message, PayloadError);
   return chat;
 }
 
@@ -146,8 +145,7 @@ function validateColdCharacter(
   if (!character) {
     throw new PayloadError("Cold storage character data is invalid");
   }
-  const rawChats = objectProperty(character, "chats");
-  const chats = rawChats === undefined ? [] : rawChats;
+  const chats = Object.hasOwn(character, "chats") ? character.chats : [];
   if (!Array.isArray(chats)) {
     throw new PayloadError("Cold storage character data is invalid");
   }
@@ -176,11 +174,11 @@ function validateColdRecord(
   if (Object.hasOwn(record, "character")) {
     return validateColdCharacter(
       record,
-      objectProperty(record, "character") ?? null,
+      record.character ?? null,
       PayloadError,
     );
   }
-  const message = objectProperty(record, "message");
+  const message = record.message;
   const messages = validateColdMessages(message, PayloadError);
   return { ...record, message: messages };
 }
@@ -459,7 +457,7 @@ function normalizeData(
   PayloadError: PayloadErrorConstructor,
 ) {
   const row = parseJsonObject(value);
-  const data = parseJsonObject(objectProperty(row ?? {}, "data"));
+  const data = row ? parseJsonObject(row.data) : null;
   if (!row || !data) {
     throw new PayloadError(`${field ?? "data"} must be a JSON object`);
   }

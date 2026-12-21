@@ -6,7 +6,6 @@ import type {
   groupChat,
   OnboardingQuestion,
 } from "@risuai/protocol/domain/database.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import { getChatVar, setChatVar } from "../parser/chatVar.svelte";
@@ -136,46 +135,53 @@ export function applyOnboardingAnswers(
   }
 }
 
-/** Coerces an unknown value to a string, empty when not a string.
- * 문자열이 아닌 경우 빈 문자열을 반환하는 미지 값의 문자열 변환. */
-function coerceString(value: unknown): string {
-  return typeof value === "string" ? value : "";
-}
+const RawOptionSchema = z.object({
+  label: z.string().catch(""),
+  value: z.string().catch(""),
+});
 
-/** Parses a raw value into an array of unknowns, empty when not an array.
- * 배열이 아닌 경우 빈 배열을 반환하는 미지 값 배열 파싱. */
-function toUnknownArray(value: unknown) {
-  const parsed = z.array(z.unknown()).safeParse(value);
-  return parsed.success ? parsed.data : [];
-}
+const RawOnboardingQuestionSchema = z.object({
+  id: z.string().catch(""),
+  title: z.string().catch(""),
+  description: z.string().catch(""),
+  type: z.enum(["single", "multiple", "text"]).catch("single"),
+  varName: z.string().catch(""),
+  required: z.boolean().catch(false),
+  placeholder: z.string().catch(""),
+  options: z.array(z.unknown()).catch([]),
+});
+
+const RawOnboardingSchema = z.object({
+  enabled: z.boolean().catch(false),
+  mode: z.enum(["form", "html"]).catch("form"),
+  title: z.string().catch(""),
+  description: z.string().catch(""),
+  html: z.string().catch(""),
+  floatingButton: z.boolean().catch(false),
+  questions: z.array(z.unknown()).catch([]),
+});
 
 /** Coerces one raw onboarding question into a well-formed shape.
  * 원시 온보딩 질문 하나를 올바른 형태로 변환함. */
-function normalizeOnboardingQuestion(q: object): OnboardingQuestion {
-  const typeValue = objectProperty(q, "type");
-  let questionType: OnboardingQuestion["type"] = "single";
-  if (typeValue === "multiple") questionType = "multiple";
-  else if (typeValue === "text") questionType = "text";
-
-  const optionsValue = toUnknownArray(objectProperty(q, "options"));
-  const normalizedOptions: { label: string; value: string }[] = [];
-  for (const o of optionsValue) {
-    if (!o || typeof o !== "object") continue;
-    normalizedOptions.push({
-      label: coerceString(objectProperty(o, "label")),
-      value: coerceString(objectProperty(o, "value")),
-    });
+function normalizeOnboardingQuestion(raw: unknown): OnboardingQuestion | null {
+  const parsed = RawOnboardingQuestionSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const q = parsed.data;
+  const options: { label: string; value: string }[] = [];
+  for (const item of q.options) {
+    const option = RawOptionSchema.safeParse(item);
+    if (option.success) options.push(option.data);
   }
 
   return {
-    id: coerceString(objectProperty(q, "id")) || v4(),
-    title: coerceString(objectProperty(q, "title")),
-    description: coerceString(objectProperty(q, "description")),
-    type: questionType,
-    varName: coerceString(objectProperty(q, "varName")),
-    required: objectProperty(q, "required") === true,
-    placeholder: coerceString(objectProperty(q, "placeholder")),
-    options: normalizedOptions,
+    id: q.id || v4(),
+    title: q.title,
+    description: q.description,
+    type: q.type,
+    varName: q.varName,
+    required: q.required,
+    placeholder: q.placeholder,
+    options,
   };
 }
 
@@ -183,22 +189,22 @@ function normalizeOnboardingQuestion(q: object): OnboardingQuestion {
 export function normalizeOnboarding(
   raw: unknown,
 ): CharacterOnboarding | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
-
-  const questions = toUnknownArray(objectProperty(raw, "questions"));
-  const normalizedQuestions: OnboardingQuestion[] = [];
-  for (const q of questions) {
-    if (!q || typeof q !== "object") continue;
-    normalizedQuestions.push(normalizeOnboardingQuestion(q));
+  const parsed = RawOnboardingSchema.safeParse(raw);
+  if (!parsed.success) return undefined;
+  const data = parsed.data;
+  const questions: OnboardingQuestion[] = [];
+  for (const item of data.questions) {
+    const question = normalizeOnboardingQuestion(item);
+    if (question) questions.push(question);
   }
 
   return {
-    enabled: objectProperty(raw, "enabled") === true,
-    mode: objectProperty(raw, "mode") === "html" ? "html" : "form",
-    title: coerceString(objectProperty(raw, "title")),
-    description: coerceString(objectProperty(raw, "description")),
-    html: coerceString(objectProperty(raw, "html")),
-    floatingButton: objectProperty(raw, "floatingButton") === true,
-    questions: normalizedQuestions,
+    enabled: data.enabled,
+    mode: data.mode,
+    title: data.title,
+    description: data.description,
+    html: data.html,
+    floatingButton: data.floatingButton,
+    questions,
   };
 }

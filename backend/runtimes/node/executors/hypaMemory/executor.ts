@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Hono, MiddlewareHandler } from "hono";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+import { z } from "zod";
 import type {
   HypaAction,
   HypaAdvanceResult,
@@ -195,16 +195,21 @@ function registerRoutes(
   });
 }
 
+const continuationBodySchema = z.object({
+  actionId: z.unknown().optional(),
+  value: z.unknown().optional(),
+});
+
 /** Parses the continue request body into action id and value. 이어 요청 본문을 동작 id와 값으로 파싱하는 함수. */
 function parseContinuationBody(body: unknown): {
   actionId: unknown;
   value: unknown;
 } {
-  const parsed =
-    body && typeof body === "object" && !Array.isArray(body) ? body : null;
+  const parsed = continuationBodySchema.safeParse(body);
+  if (!parsed.success) return { actionId: undefined, value: undefined };
   return {
-    actionId: parsed === null ? undefined : objectProperty(parsed, "actionId"),
-    value: parsed === null ? undefined : objectProperty(parsed, "value"),
+    actionId: parsed.data.actionId,
+    value: parsed.data.value,
   };
 }
 

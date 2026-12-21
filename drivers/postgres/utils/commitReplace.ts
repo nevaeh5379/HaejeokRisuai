@@ -14,7 +14,6 @@ import type {
 } from "../../../shared/protocol/src/sqlCommit.ts";
 import { asUnknownArray } from "../../common/relationalRows.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { commitChanges } from "./commitChanges.ts";
@@ -34,7 +33,7 @@ function listObjects(value: unknown): JsonObject[] {
 
 /** Non-empty string id of one row, or the generated fallback. */
 function rowId(row: JsonObject, key: string, fallback: () => string): string {
-  const value = objectProperty(row, key);
+  const value = Object.hasOwn(row, key) ? row[key] : undefined;
   return typeof value === "string" && value.length > 0 ? value : fallback();
 }
 
@@ -118,7 +117,7 @@ function collectMessageUpserts(
   chatId: string,
 ): SqlMessageUpsert[] {
   const messageUpserts: SqlMessageUpsert[] = [];
-  const msgList = listObjects(objectProperty(chatObj, "message"));
+  const msgList = listObjects(chatObj.message);
   for (let mi = 0; mi < msgList.length; mi++) {
     const msgObj = msgList[mi];
     const msgId = rowId(msgObj, "chatId", randomUUID);
@@ -140,7 +139,7 @@ function collectChatUpserts(
 ): CharacterChatUpserts {
   const chatUpserts: SqlChatUpsert[] = [];
   const messageUpserts: SqlMessageUpsert[] = [];
-  const chatList = listObjects(objectProperty(charObj, "chats"));
+  const chatList = listObjects(charObj.chats);
   for (let hi = 0; hi < chatList.length; hi++) {
     const chatObj = chatList[hi];
     const nestedChatId = rowId(chatObj, "id", randomUUID);

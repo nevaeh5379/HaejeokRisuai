@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import * as path from "path";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+import { z } from "zod";
 import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
 import type { JsonObject } from "../../../../../shared/protocol/json.ts";
 import { errorMessage } from "./assetErrorInfo.ts";
@@ -123,36 +123,42 @@ function trimOrKeep(value: unknown, fallback: string): string {
   return typeof value === "string" && value !== "" ? value.trim() : fallback;
 }
 
-/** Reads a string field from a parsed config object. 파싱된 설정 객체에서 문자열 필드를 읽는다. */
-function stringField(
-  source: JsonObject,
-  key: string,
-  fallback: string,
-): string {
-  const value = objectProperty(source, key);
+/** Raw stored S3 config file schema. 저장된 원시 S3 설정 파일 스키마. */
+const storedS3ConfigRawSchema = z.object({
+  enabled: z.unknown().optional(),
+  endpoint: z.unknown().optional(),
+  bucket: z.unknown().optional(),
+  accessKeyId: z.unknown().optional(),
+  secretAccessKey: z.unknown().optional(),
+  region: z.unknown().optional(),
+  forcePathStyle: z.unknown().optional(),
+  autoCreateBucket: z.unknown().optional(),
+});
+
+/** Raw stored Azure SQL config file schema. 저장된 원시 Azure SQL 설정 파일 스키마. */
+const storedAzureConfigRawSchema = z.object({
+  enabled: z.unknown().optional(),
+  server: z.unknown().optional(),
+  database: z.unknown().optional(),
+  user: z.unknown().optional(),
+  password: z.unknown().optional(),
+  port: z.unknown().optional(),
+  poolMax: z.unknown().optional(),
+});
+
+/** Reads a string field value with a fallback. 폴백과 함께 문자열 필드 값을 읽는다. */
+function stringOrDefault(value: unknown, fallback: string): string {
   return typeof value === "string" ? value : fallback;
 }
 
-/** Reads a boolean field from a parsed config object. 파싱된 설정 객체에서 불리언 필드를 읽는다. */
-function booleanField(
-  source: JsonObject,
-  key: string,
-  fallback: boolean,
-): boolean {
-  const value = objectProperty(source, key);
+/** Reads a boolean field value with a fallback. 폴백과 함께 불리언 필드 값을 읽는다. */
+function booleanOrDefault(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
-/** Reads a finite numeric field from a parsed config object. 파싱된 설정 객체에서 유한한 수치 필드를 읽는다. */
-function numberField(
-  source: JsonObject,
-  key: string,
-  fallback: number,
-): number {
-  const value = objectProperty(source, key);
-  return typeof value === "number" && Number.isFinite(value)
-    ? value
-    : fallback;
+/** Reads a finite numeric field value with a fallback. 폴백과 함께 유한한 수치 필드 값을 읽는다. */
+function numberOrDefault(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
 /** Builds the default stored S3 config. 기본 저장 S3 설정을 생성한다. */
@@ -187,26 +193,24 @@ function mergeStoredS3Config(
   defaults: StoredS3Config,
   parsed: JsonObject | null,
 ): StoredS3Config {
-  if (!parsed) return defaults;
+  const raw = storedS3ConfigRawSchema.safeParse(parsed);
+  if (!raw.success) return defaults;
   return {
-    enabled: booleanField(parsed, "enabled", defaults.enabled),
-    endpoint: stringField(parsed, "endpoint", defaults.endpoint),
-    bucket: stringField(parsed, "bucket", defaults.bucket),
-    accessKeyId: stringField(parsed, "accessKeyId", defaults.accessKeyId),
-    secretAccessKey: stringField(
-      parsed,
-      "secretAccessKey",
+    enabled: booleanOrDefault(raw.data.enabled, defaults.enabled),
+    endpoint: stringOrDefault(raw.data.endpoint, defaults.endpoint),
+    bucket: stringOrDefault(raw.data.bucket, defaults.bucket),
+    accessKeyId: stringOrDefault(raw.data.accessKeyId, defaults.accessKeyId),
+    secretAccessKey: stringOrDefault(
+      raw.data.secretAccessKey,
       defaults.secretAccessKey,
     ),
-    region: stringField(parsed, "region", defaults.region),
-    forcePathStyle: booleanField(
-      parsed,
-      "forcePathStyle",
+    region: stringOrDefault(raw.data.region, defaults.region),
+    forcePathStyle: booleanOrDefault(
+      raw.data.forcePathStyle,
       defaults.forcePathStyle,
     ),
-    autoCreateBucket: booleanField(
-      parsed,
-      "autoCreateBucket",
+    autoCreateBucket: booleanOrDefault(
+      raw.data.autoCreateBucket,
       defaults.autoCreateBucket,
     ),
   };
@@ -217,15 +221,16 @@ function mergeStoredAzureConfig(
   defaults: StoredAzureConfig,
   parsed: JsonObject | null,
 ): StoredAzureConfig {
-  if (!parsed) return defaults;
+  const raw = storedAzureConfigRawSchema.safeParse(parsed);
+  if (!raw.success) return defaults;
   return {
-    enabled: booleanField(parsed, "enabled", defaults.enabled),
-    server: stringField(parsed, "server", defaults.server),
-    database: stringField(parsed, "database", defaults.database),
-    user: stringField(parsed, "user", defaults.user),
-    password: stringField(parsed, "password", defaults.password),
-    port: numberField(parsed, "port", defaults.port),
-    poolMax: numberField(parsed, "poolMax", defaults.poolMax),
+    enabled: booleanOrDefault(raw.data.enabled, defaults.enabled),
+    server: stringOrDefault(raw.data.server, defaults.server),
+    database: stringOrDefault(raw.data.database, defaults.database),
+    user: stringOrDefault(raw.data.user, defaults.user),
+    password: stringOrDefault(raw.data.password, defaults.password),
+    port: numberOrDefault(raw.data.port, defaults.port),
+    poolMax: numberOrDefault(raw.data.poolMax, defaults.poolMax),
   };
 }
 

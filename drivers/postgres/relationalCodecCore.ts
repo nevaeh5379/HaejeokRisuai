@@ -3,12 +3,27 @@
 // the concrete JSON/SQL shapes the writers and readers need, throwing on
 // values the previous `any`-based codec would have handed to PostgreSQL.
 
+import { z } from "zod";
 import { decodeJsonValue, encodeJsonValue } from "./jsonCodec.ts";
 import { parseJsonObject, parseJsonValue } from "../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import { asUnknownArray } from "../common/relationalRows.ts";
 import { projectFields } from "../common/fieldProjection.ts";
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
+
+const positionRowSchema = z.looseObject({
+  position: z.unknown().optional(),
+});
+
+/**
+ * Reads an own enumerable property from an object by key.
+ * 객체에서 키에 해당하는 고유 열거 가능 속성 값을 읽는다.
+ */
+function readOwnField(source: object, key: string): unknown {
+  for (const [entryKey, value] of Object.entries(source)) {
+    if (entryKey === key) return value;
+  }
+  return undefined;
+}
 
 /** Converts an arbitrary value into a stored JSON value (null when absent). */
 export function jsonValue(value: unknown): JsonValue {
@@ -36,16 +51,16 @@ export function containsNul(
   if (typeof value === "string") return value.includes("\0");
   if (!value || typeof value !== "object" || seen.has(value)) return false;
   seen.add(value);
-  return Object.keys(value).some((key) => {
+  return Object.entries(value).some(([key, entry]) => {
     if (key.includes("\0")) return true;
-    return containsNul(objectProperty(value, key), seen);
+    return containsNul(entry, seen);
   });
 }
 
 /** Reads one field of a runtime item as a stored JSON value. */
 export function itemField(item: unknown, key: string): JsonValue {
   if (!item || typeof item !== "object") return null;
-  return jsonValue(objectProperty(item, key));
+  return jsonValue(readOwnField(item, key));
 }
 
 /** Reads one field of a runtime item as nullable text. */
@@ -65,8 +80,9 @@ export function itemText(item: unknown, key: string): string {
 
 /** Sorts relation rows by their `position` column like the legacy codec. */
 export function positionOf(value: JsonValue): number {
-  if (!value || typeof value !== "object") return 0;
-  return Number(objectProperty(value, "position"));
+  const parsed = positionRowSchema.safeParse(value);
+  if (!parsed.success) return 0;
+  return Number(parsed.data.position);
 }
 
 /** Applies decoded attribute rows onto a rebuilt JSON object. */
@@ -75,9 +91,10 @@ export function applyAttributes(target: JsonObject, rows: unknown): void {
   for (const raw of rows) {
     const row = parseJsonObject(raw);
     if (row === null) continue;
-    const key = objectProperty(row, "key");
+    const key = Object.hasOwn(row, "key") ? row.key : undefined;
     if (typeof key !== "string") continue;
-    target[key] = jsonValue(decodeJson(objectProperty(row, "value")));
+    const value = Object.hasOwn(row, "value") ? row.value : undefined;
+    target[key] = jsonValue(decodeJson(value));
   }
 }
 
@@ -105,14 +122,14 @@ export function scalarValue(value: unknown): string | number | boolean | null {
 
 /** Required text field of a row (id-style columns). */
 export function requireText(source: object, key: string): string {
-  const value = objectProperty(source, key);
+  const value = readOwnField(source, key);
   if (typeof value === "string") return value;
   throw new Error(`Missing text field "${key}"`);
 }
 
 /** Required numeric field of a row (position-style columns). */
 export function requireNumber(source: object, key: string): number {
-  const value = objectProperty(source, key);
+  const value = readOwnField(source, key);
   if (typeof value === "number") return value;
   throw new Error(`Missing numeric field "${key}"`);
 }
@@ -167,7 +184,7 @@ export function coreBoolean(value: unknown, fallback: boolean): boolean {
 
 /** Reads one relation list out of a runtime source, rejecting NUL values. */
 export function relationalList(source: object, property: string): JsonValue[] {
-  const value = objectProperty(source, property);
+  const value = readOwnField(source, property);
   if (!value) return [];
   if (containsNul(value)) throw new Error("includes \\0.");
   const list = asUnknownArray(value);
@@ -179,7 +196,7 @@ export function relationalList(source: object, property: string): JsonValue[] {
 
 /** Reads one related list, defaulting anything non-array to empty. */
 export function relatedList(source: object, key: string): JsonValue[] {
-  return asUnknownArray(objectProperty(source, key)) ?? [];
+  return asUnknownArray(readOwnField(source, key)) ?? [];
 }
 
 /** Maps list items through a row builder, skipping non-conforming items. */
@@ -224,9 +241,9 @@ export function remainingAttributeRows(
   consumed: ReadonlySet<string>,
 ): Array<{ key: string; value: JsonValue }> {
   const rows: Array<{ key: string; value: JsonValue }> = [];
-  for (const key of Object.keys(source)) {
+  for (const [key, value] of Object.entries(source)) {
     if (consumed.has(key)) continue;
-    rows.push({ key, value: jsonColumn(objectProperty(source, key)) });
+    rows.push({ key, value: jsonColumn(value) });
   }
   return rows;
 }

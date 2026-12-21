@@ -1,5 +1,9 @@
+import { z } from "zod";
 import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+
+const promptTemplateFieldSchema = z.object({
+  promptTemplate: z.unknown(),
+});
 import { legacyDatabaseSchema } from "../storage/database/legacyDatabaseSchema";
 import { forageStorage } from "../core/globalApi.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
@@ -423,13 +427,16 @@ async function prepareLegacyDatabaseSnapshot(
     normalizePortableBackupSnapshot(decodedDb),
   );
   const dbData = prepared.database;
+  const promptTemplateField = promptTemplateFieldSchema.safeParse(dbData);
   console.info("[LocalBackupRestore] Decoded database summary", {
     databaseBytes: databaseByteLength,
     characters: countSnapshotArray(dbData.characters),
     personas: countSnapshotArray(dbData.personas),
     modules: countSnapshotArray(dbData.modules),
     botPresets: countSnapshotArray(dbData.botPresets),
-    promptTemplate: countSnapshotArray(objectProperty(dbData, "promptTemplate")),
+    promptTemplate: promptTemplateField.success
+      ? countSnapshotArray(promptTemplateField.data.promptTemplate)
+      : null,
   });
   normalizeDatabaseDefaults(dbData);
   dbData.pluginCustomStorage = await restoreUpstreamPluginStorage(

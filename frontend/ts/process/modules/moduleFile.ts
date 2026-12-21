@@ -7,9 +7,9 @@ import {
   alertStore,
   alertWait,
 } from "../../gui/alert";
-import type { JsonObject } from "@risuai/protocol/json.ts";
+import { z } from "zod";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
 import type { RisuModule } from "../../../../shared/protocol/domain/modules.ts";
 import {
@@ -42,6 +42,22 @@ import { installModule, loadModuleById } from "./moduleStorage";
 const MAX_CONCURRENT_ASSET_SAVES = 10;
 const RETRY_DELAY_MS = 5000;
 const MAX_RETRIES = 3;
+
+const moduleFileMainSchema = z.object({
+  type: z.literal("risuModule"),
+  module: z.unknown(),
+});
+
+/**
+ * Reads an own property value from a parsed JSON object.
+ * 파싱된 JSON 객체에서 자체 속성 값을 읽습니다.
+ */
+function readOwnJsonValue(
+  obj: JsonObject,
+  key: string,
+): JsonValue | undefined {
+  return Object.hasOwn(obj, key) ? obj[key] : undefined;
+}
 
 type AssetTask = {
   index: number;
@@ -267,11 +283,9 @@ async function runAssetTasks(
 }
 
 function parseModuleFileMain(mainRaw: unknown): RisuModule | null {
-  const mainObj = parseJsonObject(mainRaw);
-  if (!mainObj || objectProperty(mainObj, "type") !== "risuModule") {
-    return null;
-  }
-  return parseRisuModule(objectProperty(mainObj, "module"));
+  const parsed = moduleFileMainSchema.safeParse(mainRaw);
+  if (!parsed.success) return null;
+  return parseRisuModule(parsed.data.module);
 }
 
 export async function readModule(buf: Buffer): Promise<RisuModule | undefined> {
@@ -391,7 +405,7 @@ async function importRisuModuleData(
     void alertError(m.errors_noData());
     return "handled";
   }
-  if (objectProperty(data, "lowLevelAccess")) {
+  if (readOwnJsonValue(data, "lowLevelAccess")) {
     const conf = await alertConfirm(m.lowLevelAccessConfirm());
     if (!conf) return false;
   }
@@ -419,7 +433,7 @@ async function importLorebookData(
 }
 
 async function importRegexData(data: JsonObject): Promise<"handled"> {
-  const regex = parseCustomScriptArray(objectProperty(data, "data")) ?? [];
+  const regex = parseCustomScriptArray(readOwnJsonValue(data, "data")) ?? [];
   const module: RisuModule = {
     name: readJsonString(data, "name") || "Imported Regex",
     description:
@@ -438,7 +452,7 @@ async function handleJsonImportedModule(
   if (type === "risuModule") return await importRisuModuleData(importData);
   // importData.type === 'risu' in conflict with HypaV3 preset exports
   // difference: record vs. array
-  const dataValue = objectProperty(importData, "data");
+  const dataValue = readOwnJsonValue(importData, "data");
   if (type === "risu" && dataValue && Array.isArray(dataValue)) {
     const lores = parseLoreBookArray(dataValue) ?? [];
     return await importLorebookData(
@@ -447,7 +461,7 @@ async function handleJsonImportedModule(
       "Converted from risu lorebook",
     );
   }
-  const entriesValue = objectProperty(importData, "entries");
+  const entriesValue = readOwnJsonValue(importData, "entries");
   if (entriesValue) {
     const lores = convertExternalLorebookValue(entriesValue) ?? [];
     return await importLorebookData(

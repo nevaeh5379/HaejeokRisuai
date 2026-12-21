@@ -1,7 +1,10 @@
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
+
+const rollDiceArgsSchema = z.object({
+  notation: z.string(),
+});
 
 export class DiceClient extends MCPClientLike {
   constructor() {
@@ -36,13 +39,11 @@ export class DiceClient extends MCPClientLike {
     args: unknown,
   ): Promise<RPCToolCallContent[]> {
     if (toolName === "rollDice") {
-      const parsedArgs = parseJsonObject(args);
-      const notationValue = parsedArgs
-        ? objectProperty(parsedArgs, "notation")
-        : undefined;
-      if (typeof notationValue !== "string") {
+      const parsed = rollDiceArgsSchema.safeParse(args);
+      if (!parsed.success) {
         return Promise.reject(new Error("Invalid dice notation"));
       }
+      const notationValue = parsed.data.notation;
       const result = rollDice(notationValue);
       return Promise.resolve([
         {

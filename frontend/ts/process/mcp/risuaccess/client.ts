@@ -5,7 +5,11 @@ import { CharacterHandler } from "./characters";
 import { ChatHandler } from "./chats";
 import { ModuleHandler } from "./modules";
 import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
+
+const argsWithIdSchema = z.object({
+  id: z.json().optional(),
+});
 
 const ADDITIONAL_SERVER_INFO = `
 <About Risuai Features>
@@ -68,9 +72,10 @@ function injectDefaultCharacterId(
   context?: MCPToolCallContext,
 ): unknown {
   const parsedArgs = parseJsonObject(args);
-  const hasId = parsedArgs
-    ? Boolean(objectProperty(parsedArgs, "id"))
-    : false;
+  const parsedId = parsedArgs
+    ? argsWithIdSchema.safeParse(parsedArgs)
+    : undefined;
+  const hasId = parsedId?.success ? Boolean(parsedId.data.id) : false;
   if (!hasId && context?.currentChar?.chaId) {
     return { ...(parsedArgs ?? {}), id: context.currentChar.chaId };
   }

@@ -1,4 +1,4 @@
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+import { z } from "zod";
 import type { JsonValue } from "../../../../../shared/protocol/json.ts";
 import type {
   HypaCharacter,
@@ -17,12 +17,41 @@ import {
   parseJsonValue,
 } from "../../../../../shared/protocol/jsonValue.ts";
 
+const BLOCKED_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+const chatMessageEnvelopeSchema = z.object({
+  role: z.unknown().optional(),
+  content: z.unknown().optional(),
+  memo: z.unknown().optional(),
+});
+
+const startRequestEnvelopeSchema = z.object({
+  mode: z.unknown().optional(),
+  chats: z.unknown().optional(),
+  currentTokens: z.unknown().optional(),
+  maxContextTokens: z.unknown().optional(),
+  config: z.unknown().optional(),
+  room: z.unknown().optional(),
+  character: z.unknown().optional(),
+});
+
 /** Reads one property from a non-array object source, else `undefined`. 배열이 아닌 객체 소스에서 속성 하나를 읽거나 `undefined`를 반환. */
 export function readProperty(source: unknown, key: string): unknown {
   if (!source || typeof source !== "object" || Array.isArray(source)) {
     return undefined;
   }
-  return objectProperty(source, key);
+  if (BLOCKED_KEYS.has(key)) return undefined;
+  for (const [entryKey, entryValue] of Object.entries(source)) {
+    if (entryKey === key) {
+      const value: unknown = entryValue;
+      return value;
+    }
+  }
+  return undefined;
 }
 
 /** Coerces a value to a display string mirroring the legacy `value || ""`. 레거시 `value || ""`와 동일한 표시 문자열 변환. */
@@ -110,12 +139,13 @@ function requireObject(value: unknown, message: string): object {
 /** Parses one chat message, throwing `TypeError` for invalid shapes. 잘못된 형태는 `TypeError`로 거부하는 채팅 메시지 파서. */
 export function parseChatMessage(raw: unknown, index: number): HypaChatMessage {
   const source = requireObject(raw, `chats[${index}] must be an object`);
-  const role = parseHypaRole(objectProperty(source, "role"));
-  const content = objectProperty(source, "content");
+  const parsed = chatMessageEnvelopeSchema.safeParse(source);
+  const role = parseHypaRole(parsed.success ? parsed.data.role : undefined);
+  const content = parsed.success ? parsed.data.content : undefined;
   if (role === null || typeof content !== "string") {
     throw new TypeError(`chats[${index}] has an invalid role or content`);
   }
-  const memo = objectProperty(source, "memo");
+  const memo = parsed.success ? parsed.data.memo : undefined;
   const extras = parseJsonObject(source) ?? {};
   return {
     ...extras,
@@ -232,8 +262,7 @@ export function parseCharacter(raw: unknown): HypaCharacter {
 }
 
 /** Validates a token budget field, throwing `TypeError` when invalid. 잘못된 토큰 예산 필드는 `TypeError`로 거부하는 검증. */
-function parseTokenBudget(input: object, key: string): number {
-  const value = objectProperty(input, key);
+function parseTokenBudget(value: unknown, key: string): number {
   if (
     typeof value !== "number" ||
     !Number.isFinite(value) ||
@@ -263,16 +292,23 @@ function parseObjectBlock(value: unknown): object {
 
 /** Parses and validates the whole start request body. 시작 요청 본문 전체를 파싱하고 검증하는 함수. */
 export function parseStartRequest(input: unknown): HypaStartRequest {
-  const body = requireObject(input, "Request body must be an object");
-  const mode = parseHypaMode(objectProperty(body, "mode"));
+  const parsed = startRequestEnvelopeSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new TypeError("Request body must be an object");
+  }
+  const body = parsed.data;
+  const mode = parseHypaMode(body.mode);
   if (mode === null) {
     throw new TypeError("mode must be legacy, v2, or v3");
   }
-  const chats = parseChatsField(objectProperty(body, "chats"));
-  const currentTokens = parseTokenBudget(body, "currentTokens");
-  const maxContextTokens = parseTokenBudget(body, "maxContextTokens");
+  const chats = parseChatsField(body.chats);
+  const currentTokens = parseTokenBudget(body.currentTokens, "currentTokens");
+  const maxContextTokens = parseTokenBudget(
+    body.maxContextTokens,
+    "maxContextTokens",
+  );
   const config = parseHypaConfig(
-    requireObject(objectProperty(body, "config"), "config must be an object"),
+    requireObject(body.config, "config must be an object"),
   );
   return {
     mode,
@@ -280,9 +316,7 @@ export function parseStartRequest(input: unknown): HypaStartRequest {
     currentTokens,
     maxContextTokens,
     config,
-    room: parseRoom(parseObjectBlock(objectProperty(body, "room"))),
-    character: parseCharacter(
-      parseObjectBlock(objectProperty(body, "character")),
-    ),
+    room: parseRoom(parseObjectBlock(body.room)),
+    character: parseCharacter(parseObjectBlock(body.character)),
   };
 }

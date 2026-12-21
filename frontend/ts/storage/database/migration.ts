@@ -1,5 +1,5 @@
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { normalizeDatabaseDefaults } from "./databaseDefaults";
 import { legacyDatabaseSchema } from "./legacyDatabaseSchema";
@@ -33,10 +33,9 @@ export interface LegacyDatabaseInfo {
   stats: LegacyDatabaseStats;
 }
 
-function readObjectProperty(value: unknown, key: string): unknown {
-  if (value === null || typeof value !== "object") return undefined;
-  return objectProperty(value, key);
-}
+const characterChatsSchema = z.object({
+  chats: z.unknown().optional(),
+});
 
 function countArrayLength(value: unknown): number {
   return Array.isArray(value) ? value.length : 0;
@@ -46,20 +45,23 @@ function countCharacterChats(characters: unknown): number {
   if (!Array.isArray(characters)) return 0;
   let chatCount = 0;
   for (const character of characters) {
-    chatCount += countArrayLength(readObjectProperty(character, "chats"));
+    const parsed = characterChatsSchema.safeParse(character);
+    if (parsed.success) {
+      chatCount += countArrayLength(parsed.data.chats);
+    }
   }
   return chatCount;
 }
 
 export function extractDatabaseStats(legacyDb: Database): LegacyDatabaseStats {
-  const characters = objectProperty(legacyDb, "characters");
-  const username = objectProperty(legacyDb, "username");
+  const characters = legacyDb.characters;
+  const username = legacyDb.username;
 
   return {
     characterCount: countArrayLength(characters),
     chatCount: countCharacterChats(characters),
-    presetCount: countArrayLength(objectProperty(legacyDb, "botPresets")),
-    moduleCount: countArrayLength(objectProperty(legacyDb, "modules")),
+    presetCount: countArrayLength(legacyDb.botPresets),
+    moduleCount: countArrayLength(legacyDb.modules),
     username: typeof username === "string" ? username : undefined,
   };
 }
@@ -188,9 +190,6 @@ export async function migrateLegacyDatabase(
   try {
     onProgress?.("Migrating data to SQL storage...");
     normalizeDatabaseDefaults(legacyDb);
-    if (objectProperty(legacyDb, "pluginCustomStorage") == null) {
-      legacyDb.pluginCustomStorage = {};
-    }
     const replaced = await storage.replace(legacyDb, onProgress);
     if (!replaced) {
       throw new Error("SQL storage rejected the migrated database");

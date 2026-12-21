@@ -1,5 +1,5 @@
+import { z } from "zod";
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import {
   SQL_DATABASE_VENDORS,
 } from "../../../../shared/protocol/storageConfig.ts";
@@ -58,21 +58,52 @@ export interface StoredDbConfig {
   backup: BackupSection | null;
 }
 
-/** Reads a string property, returning undefined otherwise. 문자열 속성을 읽고 그 외에는 undefined를 반환한다. */
-function readStringProperty(
-  source: object,
-  key: string,
-): string | undefined {
-  const value = objectProperty(source, key);
-  return typeof value === "string" ? value : undefined;
-}
+/** Raw vendor connection parameter schema. 원시 벤더 연결 파라미터 스키마. */
+const vendorParamsRawSchema = z.object({
+  connectionString: z.unknown().optional(),
+  server: z.unknown().optional(),
+  database: z.unknown().optional(),
+  user: z.unknown().optional(),
+  password: z.unknown().optional(),
+  tnsAlias: z.unknown().optional(),
+  walletPath: z.unknown().optional(),
+  walletPassword: z.unknown().optional(),
+  port: z.unknown().optional(),
+  poolMax: z.unknown().optional(),
+});
 
-/** Reads a positive safe-integer property, returning undefined otherwise. 양의 안전 정수 속성을 읽고 그 외에는 undefined를 반환한다. */
-function readPositiveIntegerProperty(
-  source: object,
-  key: string,
-): number | undefined {
-  const value = objectProperty(source, key);
+/** Raw backup mirroring section schema. 원시 백업 미러링 섹션 스키마. */
+const mirroringSectionRawSchema = z.object({
+  enabled: z.unknown().optional(),
+});
+
+/** Raw backup snapshot section schema. 원시 백업 스냅샷 섹션 스키마. */
+const snapshotSectionRawSchema = z.object({
+  enabled: z.unknown().optional(),
+  intervalMinutes: z.unknown().optional(),
+});
+
+/** Raw backup configuration section schema. 원시 백업 설정 섹션 스키마. */
+const backupSectionRawSchema = z.object({
+  vendor: z.unknown().optional(),
+  enabled: z.unknown().optional(),
+  poolMax: z.unknown().optional(),
+  params: z.unknown().optional(),
+  mirroring: z.unknown().optional(),
+  snapshot: z.unknown().optional(),
+});
+
+/** Raw stored DB config schema. 원시 저장 DB 설정 스키마. */
+const storedDbConfigRawSchema = z.object({
+  vendor: z.unknown().optional(),
+  enabled: z.unknown().optional(),
+  poolMax: z.unknown().optional(),
+  params: z.unknown().optional(),
+  backup: z.unknown().optional(),
+});
+
+/** Returns the value when it is a positive safe integer, otherwise undefined. 양의 안전 정수이면 값을 반환하고 그 외에는 undefined를 반환한다. */
+function readOptionalPositiveInteger(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? value
     : undefined;
@@ -101,47 +132,44 @@ export function parseBooleanFlag(value: unknown): boolean {
 
 /** Parses vendor connection parameters into a normalized record. 벤더 연결 파라미터를 정규화된 레코드로 파싱한다. */
 export function parseVendorParams(value: unknown): VendorConnectionParams {
-  const parsed = parseJsonObject(value);
-  if (!parsed) return {};
+  const raw = vendorParamsRawSchema.safeParse(parseJsonObject(value));
+  if (!raw.success) return {};
   const params: VendorConnectionParams = {};
   for (const key of PARAM_STRING_KEYS) {
-    const text = readStringProperty(parsed, key);
-    if (text !== undefined) params[key] = text;
+    const text = raw.data[key];
+    if (typeof text === "string") params[key] = text;
   }
-  const port = readPositiveIntegerProperty(parsed, "port");
+  const port = readOptionalPositiveInteger(raw.data.port);
   if (port !== undefined) params.port = port;
-  const poolMax = readPositiveIntegerProperty(parsed, "poolMax");
+  const poolMax = readOptionalPositiveInteger(raw.data.poolMax);
   if (poolMax !== undefined) params.poolMax = poolMax;
   return params;
 }
 
 /** Parses a backup configuration section, returning null when invalid. 백업 설정 섹션을 파싱하고 유효하지 않으면 null을 반환한다. */
 export function parseBackupSection(value: unknown): BackupSection | null {
-  const parsed = parseJsonObject(value);
-  if (!parsed) return null;
-  const vendor = parseVendor(objectProperty(parsed, "vendor"));
+  const raw = backupSectionRawSchema.safeParse(parseJsonObject(value));
+  if (!raw.success) return null;
+  const vendor = parseVendor(raw.data.vendor);
   if (!vendor) return null;
-  const mirroring = parseJsonObject(objectProperty(parsed, "mirroring"));
-  const snapshot = parseJsonObject(objectProperty(parsed, "snapshot"));
+  const mirroring = mirroringSectionRawSchema.safeParse(
+    parseJsonObject(raw.data.mirroring),
+  );
+  const snapshot = snapshotSectionRawSchema.safeParse(
+    parseJsonObject(raw.data.snapshot),
+  );
   return {
     vendor,
-    enabled: objectProperty(parsed, "enabled") === true,
-    poolMax: readPositiveIntegerOrDefault(
-      objectProperty(parsed, "poolMax"),
-      10,
-    ),
-    params: parseVendorParams(objectProperty(parsed, "params")),
+    enabled: raw.data.enabled === true,
+    poolMax: readPositiveIntegerOrDefault(raw.data.poolMax, 10),
+    params: parseVendorParams(raw.data.params),
     mirroring: {
-      enabled:
-        mirroring !== null && objectProperty(mirroring, "enabled") === true,
+      enabled: mirroring.success && mirroring.data.enabled === true,
     },
     snapshot: {
-      enabled:
-        snapshot !== null && objectProperty(snapshot, "enabled") === true,
+      enabled: snapshot.success && snapshot.data.enabled === true,
       intervalMinutes: readPositiveIntegerOrDefault(
-        snapshot === null
-          ? undefined
-          : objectProperty(snapshot, "intervalMinutes"),
+        snapshot.success ? snapshot.data.intervalMinutes : undefined,
         DEFAULT_BACKUP_INTERVAL_MINUTES,
       ),
     },
@@ -150,8 +178,8 @@ export function parseBackupSection(value: unknown): BackupSection | null {
 
 /** Parses the stored DB config payload. 저장된 DB 설정 페이로드를 파싱한다. */
 export function parseStoredDbConfig(value: unknown): StoredDbConfig {
-  const parsed = parseJsonObject(value);
-  if (!parsed) {
+  const raw = storedDbConfigRawSchema.safeParse(parseJsonObject(value));
+  if (!raw.success) {
     return {
       vendor: null,
       enabled: false,
@@ -160,13 +188,13 @@ export function parseStoredDbConfig(value: unknown): StoredDbConfig {
       backup: null,
     };
   }
-  const vendor = objectProperty(parsed, "vendor");
+  const vendor = raw.data.vendor;
   return {
     vendor: typeof vendor === "string" ? vendor : null,
-    enabled: objectProperty(parsed, "enabled") === true,
-    poolMax: readPositiveIntegerOrDefault(objectProperty(parsed, "poolMax"), 10),
-    params: parseVendorParams(objectProperty(parsed, "params")),
-    backup: parseBackupSection(objectProperty(parsed, "backup")),
+    enabled: raw.data.enabled === true,
+    poolMax: readPositiveIntegerOrDefault(raw.data.poolMax, 10),
+    params: parseVendorParams(raw.data.params),
+    backup: parseBackupSection(raw.data.backup),
   };
 }
 

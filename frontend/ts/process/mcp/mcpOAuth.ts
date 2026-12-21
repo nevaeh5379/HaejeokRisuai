@@ -1,24 +1,42 @@
 import { v4 } from "uuid";
 import { fetchNative, openURL } from "../../core/globalApi.svelte";
 import { alertInput } from "../../gui/alert";
-import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 import type { MCPClient } from "./mcplib";
 
 const SHARED_TEXT_ENCODER = new TextEncoder();
+
+const tokenResponseSchema = z.object({
+  access_token: z.string().optional().catch(undefined),
+  refresh_token: z.string().optional().catch(undefined),
+});
+
+const discoveryResponseSchema = z.object({
+  authorization_endpoint: z.string().optional().catch(undefined),
+  token_endpoint: z.string().optional().catch(undefined),
+  registration_endpoint: z.string().optional().catch(undefined),
+});
+
+const registerClientResponseSchema = z.object({
+  client_id: z.string().min(1),
+  client_secret: z.string().min(1),
+});
+
+const authHelperResponseSchema = z.object({
+  success: z.literal(true),
+  payload: z
+    .object({
+      code: z.string().optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
+});
 
 type DiscoveryUrls = {
   authorization_endpoint: string;
   token_endpoint: string;
   registration_endpoint: string;
 };
-
-function readStringField(value: unknown, key: string): string | undefined {
-  const obj = parseJsonObject(value);
-  if (!obj) return undefined;
-  const field = objectProperty(obj, key);
-  return typeof field === "string" ? field : undefined;
-}
 
 async function tryRefreshToken(client: MCPClient): Promise<boolean> {
   const getRefreshToken = client.getRefreshToken;
@@ -38,8 +56,8 @@ async function tryRefreshToken(client: MCPClient): Promise<boolean> {
   });
   if (tokenResponse.status === 200) return false;
   const raw: unknown = await tokenResponse.json();
-  const accessToken = readStringField(raw, "access_token");
-  client.accessToken = accessToken ?? null;
+  const parsed = tokenResponseSchema.safeParse(raw);
+  client.accessToken = parsed.success ? (parsed.data.access_token ?? null) : null;
   return true;
 }
 
@@ -58,15 +76,14 @@ async function discoverUrls(discoveryUrl: URL): Promise<DiscoveryUrls> {
   };
   if (oauthResponse.status !== 200) return defaults;
   const raw: unknown = await oauthResponse.json();
+  const parsed = discoveryResponseSchema.safeParse(raw);
+  const data = parsed.success ? parsed.data : {};
   return {
     authorization_endpoint:
-      readStringField(raw, "authorization_endpoint") ??
-      defaults.authorization_endpoint,
-    token_endpoint:
-      readStringField(raw, "token_endpoint") ?? defaults.token_endpoint,
+      data.authorization_endpoint ?? defaults.authorization_endpoint,
+    token_endpoint: data.token_endpoint ?? defaults.token_endpoint,
     registration_endpoint:
-      readStringField(raw, "registration_endpoint") ??
-      defaults.registration_endpoint,
+      data.registration_endpoint ?? defaults.registration_endpoint,
   };
 }
 
@@ -92,12 +109,14 @@ async function registerClient(
     throw new Error("Failed to register client with OAuth server");
   }
   const raw: unknown = await registerResponse.json();
-  const clientId = readStringField(raw, "client_id");
-  const clientSecret = readStringField(raw, "client_secret");
-  if (!clientId || !clientSecret) {
+  const parsed = registerClientResponseSchema.safeParse(raw);
+  if (!parsed.success) {
     throw new Error("Failed to register client with OAuth server");
   }
-  return { clientId, clientSecret };
+  return {
+    clientId: parsed.data.client_id,
+    clientSecret: parsed.data.client_secret,
+  };
 }
 
 async function buildAuthorizationUrl(
@@ -143,15 +162,11 @@ async function requestAuthorizationCode(): Promise<string> {
   );
 
   const raw: unknown = await authHelperResponse.json();
-  const helperObj = parseJsonObject(raw);
-  if (!helperObj || objectProperty(helperObj, "success") !== true) {
+  const parsed = authHelperResponseSchema.safeParse(raw);
+  if (!parsed.success) {
     throw new Error("Failed to get authorization code from helper");
   }
-  const payloadObj = parseJsonObject(objectProperty(helperObj, "payload"));
-  const payloadCode = payloadObj
-    ? objectProperty(payloadObj, "code")
-    : undefined;
-  return typeof payloadCode === "string" ? payloadCode : "";
+  return parsed.data.payload?.code ?? "";
 }
 
 type TokenExchangeContext = {
@@ -195,7 +210,9 @@ async function exchangeAuthorizationCode(
   }
 
   const raw: unknown = await tokenResponse.json();
-  const refreshToken = readStringField(raw, "refresh_token") ?? "";
+  const parsed = tokenResponseSchema.safeParse(raw);
+  const data = parsed.success ? parsed.data : {};
+  const refreshToken = data.refresh_token ?? "";
   if (client.registerRefreshToken) {
     client.registerRefreshToken({
       clientId,
@@ -204,7 +221,7 @@ async function exchangeAuthorizationCode(
       tokenUrl: discoveryURLS.token_endpoint,
     });
   }
-  client.accessToken = readStringField(raw, "access_token") ?? null;
+  client.accessToken = data.access_token ?? null;
 }
 
 export async function performOAuthLogin(client: MCPClient): Promise<void> {

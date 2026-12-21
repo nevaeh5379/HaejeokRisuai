@@ -1,6 +1,10 @@
+import { z } from "zod";
 import { isCapacitorAndroid, isTauri } from "./platform";
 import { nativeAppControl } from "../android/nativeAppControl";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
+
+const SafeModeGlobalSchema = z.object({
+  __HAEJEOK_SAFE_MODE__: z.literal(true),
+});
 
 let launchMode: Promise<boolean> | undefined;
 
@@ -12,7 +16,7 @@ async function resolveSafeMode(): Promise<boolean> {
   if (new URLSearchParams(globalThis.location.search).get("safe") === "1") {
     return true;
   }
-  if (objectProperty(globalThis, "__HAEJEOK_SAFE_MODE__") === true) {
+  if (SafeModeGlobalSchema.safeParse(globalThis).success) {
     return true;
   }
   if (isTauri) {

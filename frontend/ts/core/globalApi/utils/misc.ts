@@ -1,5 +1,4 @@
 import { appVer, appSubVer } from "../../appVersion";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
 
 const re = /\\/g;
 
@@ -90,6 +89,32 @@ export function getVersionString(): string {
   return versionString;
 }
 
+const BLOCKED_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+/**
+ * Reads a value from a runtime object by walking its prototype chain while
+ * blocking `Object.prototype` keys.
+ * `Object.prototype` 키를 차단하며 프로토타입 체인을 순회해 런타임 객체에서
+ * 값을 읽음.
+ */
+function getInstanceProperty(target: object, key: string): unknown {
+  if (BLOCKED_KEYS.has(key)) return undefined;
+  let current: object | null = target;
+  while (current !== null && current !== Object.prototype) {
+    const desc = Object.getOwnPropertyDescriptor(current, key);
+    if (desc) {
+      const value: unknown = desc.get ? desc.get.call(target) : desc.value;
+      return value;
+    }
+    current = Reflect.getPrototypeOf(current);
+  }
+  return undefined;
+}
+
 /**
  * Writes a value onto a runtime object by walking its prototype chain:
  * accessor setters are invoked, and plain writable data slots are reported.
@@ -134,7 +159,7 @@ export function toGetter<T extends object>(
         throw new Error(`Access to property '${String(prop)}' is restricted`);
       }
 
-      const value = objectProperty(realInstance, String(prop));
+      const value = getInstanceProperty(realInstance, String(prop));
 
       if (typeof value === "function") {
         const bound: unknown = value.bind(realInstance);

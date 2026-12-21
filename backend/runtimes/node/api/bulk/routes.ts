@@ -1,6 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import * as fs from "fs/promises";
+import { z } from "zod";
 import { toServerError } from "../../http/serverError.ts";
 import { Packet } from "../../http/packet.ts";
 import { streamResponse, type ByteSink } from "../../http/streamResponse.ts";
@@ -8,12 +9,19 @@ import { requestChunks } from "../../http/requestStream.ts";
 import { prefetchInOrder } from "../../util/bulkReadPrefetch.ts";
 import { normalizeAuthHeader } from "../../http/headerValues.ts";
 import type { AssetReadResult } from "../../serverTypes.ts";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
 import {
   BulkWriteAccumulator,
   type BulkAssetStorage,
 } from "./bulkWriteProtocol.ts";
+
+const readBulkBodySchema = z.object({
+  filePaths: z.unknown().optional(),
+  prefix: z.unknown().optional(),
+  thumb: z.unknown().optional(),
+  size: z.unknown().optional(),
+  width: z.unknown().optional(),
+  height: z.unknown().optional(),
+});
 
 /** Dependencies for the bulk asset routes. 벌크 자산 라우트의 의존성. */
 export interface BulkRouteDependencies {
@@ -46,14 +54,24 @@ interface ReadBulkBody {
 }
 
 function readBody(value: unknown): ReadBulkBody {
-  const parsed = parseJsonObject(value);
+  const parsed = readBulkBodySchema.safeParse(value);
+  if (!parsed.success) {
+    return {
+      filePaths: undefined,
+      prefix: undefined,
+      thumb: undefined,
+      size: undefined,
+      width: undefined,
+      height: undefined,
+    };
+  }
   return {
-    filePaths: parsed ? objectProperty(parsed, "filePaths") : undefined,
-    prefix: parsed ? objectProperty(parsed, "prefix") : undefined,
-    thumb: parsed ? objectProperty(parsed, "thumb") : undefined,
-    size: parsed ? objectProperty(parsed, "size") : undefined,
-    width: parsed ? objectProperty(parsed, "width") : undefined,
-    height: parsed ? objectProperty(parsed, "height") : undefined,
+    filePaths: parsed.data.filePaths,
+    prefix: parsed.data.prefix,
+    thumb: parsed.data.thumb,
+    size: parsed.data.size,
+    width: parsed.data.width,
+    height: parsed.data.height,
   };
 }
 

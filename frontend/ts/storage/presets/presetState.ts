@@ -6,7 +6,6 @@ import {
   PRESET_SETTING_KEYS,
   retainsMissingPresetField,
 } from "@risuai/protocol/domain/presetSchema.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { normalizePromptTemplate } from "./promptTemplateNormalization";
 
 const clone = rfdc();
@@ -31,14 +30,11 @@ function applyRetainedPresetFields(
   incoming: Partial<PresetSettings>,
   previous: PresetSettings,
 ): PresetSettings {
-  const entries: [string, unknown][] = [];
-  for (const key of Object.keys(state)) {
-    entries.push([key, objectProperty(state, key)]);
-  }
+  const entries: [string, unknown][] = Object.entries(state);
   for (const key of PRESET_SETTING_KEYS) {
-    const incomingValue = objectProperty(incoming, key);
+    const incomingValue = incoming[key];
     if (incomingValue != null || !retainsMissingPresetField(key)) continue;
-    const previousValue = objectProperty(previous, key);
+    const previousValue = previous[key];
     const index = entries.findIndex(([entryKey]) => entryKey === key);
     if (index >= 0) entries[index] = [key, previousValue];
     else entries.push([key, previousValue]);

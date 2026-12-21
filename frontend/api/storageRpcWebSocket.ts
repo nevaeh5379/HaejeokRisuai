@@ -1,11 +1,5 @@
-import { objectProperty } from "../../shared/protocol/objectProperty.ts";
-import {
-  asBoolean,
-  asEntries,
-  asNumber,
-  asObject,
-  asString,
-} from "./rpc/wireFields.ts";
+import { z } from "zod";
+import { asEntries } from "./rpc/wireFields.ts";
 
 /**
  * Wire payload shape returned by a storage RPC invocation over WebSocket.
@@ -478,6 +472,18 @@ function eventText(data: unknown): string {
   return String(data);
 }
 
+const socketRpcFrameSchema = z.object({
+  type: z.string().optional().catch(undefined),
+  id: z.number().optional().catch(undefined),
+  result: z.unknown().optional(),
+  __type: z.string().optional().catch(undefined),
+  entries: z.unknown().optional(),
+  error: z.string().optional().catch(undefined),
+  ok: z.boolean().optional().catch(undefined),
+  code: z.string().optional().catch(undefined),
+  status: z.number().optional().catch(undefined),
+});
+
 /**
  * Parses one socket text frame into control fields and a wire payload,
  * returning null for unparseable or non-object frames.
@@ -494,19 +500,20 @@ function parseFrame(text: string): SocketRpcFrame | null {
   } catch {
     return null;
   }
-  const frame = asObject(parsed);
-  if (!frame) return null;
+  const result = socketRpcFrameSchema.safeParse(parsed);
+  if (!result.success) return null;
+  const frame = result.data;
   return {
-    type: asString(objectProperty(frame, "type")),
-    id: asNumber(objectProperty(frame, "id")),
+    type: frame.type,
+    id: frame.id,
     payload: {
-      result: objectProperty(frame, "result"),
-      __type: asString(objectProperty(frame, "__type")),
-      entries: asEntries(objectProperty(frame, "entries")),
-      error: asString(objectProperty(frame, "error")),
-      ok: asBoolean(objectProperty(frame, "ok")),
-      code: asString(objectProperty(frame, "code")),
-      status: asNumber(objectProperty(frame, "status")),
+      result: frame.result,
+      __type: frame.__type,
+      entries: asEntries(frame.entries),
+      error: frame.error,
+      ok: frame.ok,
+      code: frame.code,
+      status: frame.status,
     },
   };
 }

@@ -4,7 +4,6 @@ import type {
   JsonValue,
 } from "../../shared/protocol/json.ts";
 import { parseJsonValue } from "../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import { canUseText } from "./jsonCodec.ts";
 import type { RelationRows } from "./settingRelationTables.ts";
 import {
@@ -50,8 +49,8 @@ function array(value: unknown): JsonValue[] {
 function record(value: unknown): JsonRecord {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const result: JsonRecord = {};
-  for (const key of Object.keys(value)) {
-    result[key] = parseJsonValue(objectProperty(value, key)) ?? undefined;
+  for (const [key, entry] of Object.entries(value)) {
+    result[key] = parseJsonValue(entry) ?? undefined;
   }
   return result;
 }

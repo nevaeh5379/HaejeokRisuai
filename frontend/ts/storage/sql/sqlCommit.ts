@@ -8,7 +8,6 @@ import type {
 } from "@risuai/protocol/domain/legacy/character.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import type { AuthorNoteRow } from "@risuai/protocol/src/authorNotes.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 import { isLegacyPersonaMirrorKey } from "./sqlDeferredSettings";
@@ -227,17 +226,27 @@ function ensureUniqueMessageIds(messages: Message[]): string[] {
   return messageIds;
 }
 
+const databaseAuthorNotesSchema = z.object({
+  globalAuthorNotes: authorNoteRowsSchema,
+});
+
+const databaseAuthorNoteSettingsSchema = z.object({
+  globalAuthorNoteSettings: z.object({
+    allowScriptWrite: z.literal(true),
+  }),
+});
+
+const missingPluginStorageSchema = z.object({
+  pluginCustomStorage: z.null().optional(),
+});
+
 function readAuthorNoteRows(database: Database): AuthorNoteRow[] {
-  const parsed = authorNoteRowsSchema.safeParse(
-    objectProperty(database, "globalAuthorNotes"),
-  );
-  return parsed.success ? parsed.data : [];
+  const parsed = databaseAuthorNotesSchema.safeParse(database);
+  return parsed.success ? parsed.data.globalAuthorNotes : [];
 }
 
 function readAuthorNoteScriptWrite(database: Database): boolean {
-  const settings = objectProperty(database, "globalAuthorNoteSettings");
-  if (settings === null || typeof settings !== "object") return false;
-  return objectProperty(settings, "allowScriptWrite") === true;
+  return databaseAuthorNoteSettingsSchema.safeParse(database).success;
 }
 
 function buildAuthorNoteRestore(database: Database) {
@@ -251,7 +260,7 @@ function buildAuthorNoteRestore(database: Database) {
 }
 
 function ensurePluginStorage(database: Database): void {
-  if (objectProperty(database, "pluginCustomStorage") == null) {
+  if (missingPluginStorageSchema.safeParse(database).success) {
     database.pluginCustomStorage = {};
   }
 }

@@ -6,7 +6,7 @@ import type {
   PromptRole,
 } from "@risuai/protocol/domain/promptTypes.ts";
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 import { decryptBuffer } from "../../util/util";
 import { safeStructuredClone } from "../../util/polyfill";
 import { decodeRPack } from "../../rpack/rpack_js";
@@ -20,6 +20,70 @@ export interface ImportedPresetFile {
 }
 
 type ImportedPresetPayload = Partial<botPreset> & { name?: string };
+
+const archiveContainerSchema = z.object({
+  presetVersion: z.unknown().optional(),
+  type: z.unknown().optional(),
+  preset: z.unknown().optional(),
+  pres: z.unknown().optional(),
+});
+
+const importedMetaSchema = z.object({
+  name: z.unknown().optional(),
+  image: z.unknown().optional(),
+  id: z.unknown().optional(),
+  presetVersion: z.unknown().optional(),
+});
+
+const naiPresetSchema = z.object({
+  parameters: z.unknown().optional(),
+});
+
+const naiParametersSchema = z.object({
+  repetition_penalty_presence: z.unknown().optional(),
+  temperature: z.unknown().optional(),
+  max_length: z.unknown().optional(),
+  top_k: z.unknown().optional(),
+  top_p: z.unknown().optional(),
+  top_a: z.unknown().optional(),
+  typical_p: z.unknown().optional(),
+  tail_free_sampling: z.unknown().optional(),
+  repetition_penalty: z.unknown().optional(),
+  repetition_penalty_range: z.unknown().optional(),
+  repetition_penalty_slope: z.unknown().optional(),
+  repetition_penalty_frequency: z.unknown().optional(),
+  cfg_scale: z.unknown().optional(),
+  mirostat_lr: z.unknown().optional(),
+  mirostat_tau: z.unknown().optional(),
+});
+
+const stPresetSchema = z.object({
+  prompt_order: z.unknown().optional(),
+  prompts: z.unknown().optional(),
+  assistant_prefill: z.unknown().optional(),
+  temperature: z.unknown().optional(),
+  frequency_penalty: z.unknown().optional(),
+  presence_penalty: z.unknown().optional(),
+  top_p: z.unknown().optional(),
+});
+
+const stPromptOrderGroupSchema = z.object({
+  order: z.unknown().optional(),
+});
+
+const stPromptOrderEntrySchema = z.object({
+  enabled: z.unknown().optional(),
+  identifier: z.unknown().optional(),
+});
+
+const stPromptSchema = z.looseObject({
+  identifier: z.unknown().optional(),
+  content: z.unknown().optional(),
+  role: z.unknown().optional(),
+});
+
+type StPromptOrderEntry = z.infer<typeof stPromptOrderEntrySchema>;
+type StPromptEntry = z.infer<typeof stPromptSchema>;
 
 /**
  * Narrows an unknown value to a non-array object.
@@ -64,17 +128,15 @@ function textValue(value: unknown): string {
  */
 async function readArchivePreset(data: Uint8Array): Promise<object> {
   const decoded: unknown = decodeMsgpack(fflate.decompressSync(data));
-  const container = parseObject(decoded);
-  if (!container) throw new TypeError("Invalid preset archive");
+  const container = archiveContainerSchema.safeParse(decoded);
+  if (!container.success) throw new TypeError("Invalid preset archive");
 
-  const version = objectProperty(container, "presetVersion");
-  const type = objectProperty(container, "type");
+  const { presetVersion: version, type, preset, pres } = container.data;
   if ((version !== 0 && version !== 2) || type !== "preset") {
     throw new Error("Unsupported preset archive format");
   }
 
-  const encrypted =
-    objectProperty(container, "preset") ?? objectProperty(container, "pres");
+  const encrypted = preset ?? pres;
   let encryptedBytes: Uint8Array | null = null;
   if (encrypted instanceof Uint8Array) encryptedBytes = encrypted;
   else if (encrypted instanceof ArrayBuffer) {
@@ -116,7 +178,8 @@ export async function readImportedPreset(
  */
 export function resolveImportedPresetName(raw: object): string {
   if (!("name" in raw)) return presetTemplate.name ?? "New Preset";
-  const value = objectProperty(raw, "name");
+  const parsed = importedMetaSchema.safeParse(raw);
+  const value = parsed.success ? parsed.data.name : undefined;
   if (value === null || value === undefined) return "Imported";
   return typeof value === "string" ? value : String(value);
 }
@@ -134,10 +197,13 @@ export function buildDefaultImportedPreset(
     name: resolveImportedPresetName(raw),
     promptTemplate: normalizePromptTemplate(settings.promptTemplate),
   };
-  const image = objectProperty(raw, "image");
-  if (typeof image === "string") result.image = image;
-  const id = objectProperty(raw, "id");
-  if (typeof id === "string") result.id = id;
+  const parsed = importedMetaSchema.safeParse(raw);
+  if (parsed.success && typeof parsed.data.image === "string") {
+    result.image = parsed.data.image;
+  }
+  if (parsed.success && typeof parsed.data.id === "string") {
+    result.id = parsed.data.id;
+  }
   return result;
 }
 
@@ -146,7 +212,8 @@ export function buildDefaultImportedPreset(
  * 가져온 객체가 NAI 프리셋 형식인지 반환함.
  */
 export function isNaiPreset(raw: object): boolean {
-  const value = objectProperty(raw, "presetVersion");
+  const parsed = importedMetaSchema.safeParse(raw);
+  const value = parsed.success ? parsed.data.presetVersion : undefined;
   return Boolean(value) && toNumber(value) >= 3;
 }
 
@@ -155,56 +222,51 @@ export function isNaiPreset(raw: object): boolean {
  * 매개변수 객체에서 NAI 프리셋을 구성함.
  */
 export function buildNaiPreset(raw: object): ImportedPresetPayload {
-  const parameters = parseObject(objectProperty(raw, "parameters"));
-  if (!parameters) {
+  const parsedPreset = naiPresetSchema.safeParse(raw);
+  const parsedParams = naiParametersSchema.safeParse(
+    parsedPreset.success ? parsedPreset.data.parameters : undefined,
+  );
+  if (!parsedParams.success) {
     throw new TypeError("NAI preset parameters must be an object");
   }
+  const parameters = parsedParams.data;
 
   const pr = safeStructuredClone(prebuiltPresets.NAI);
   const nai = pr.NAISettings;
-  const presence = toNumber(
-    objectProperty(parameters, "repetition_penalty_presence"),
-  );
-  pr.temperature = toNumber(objectProperty(parameters, "temperature")) * 100;
-  pr.maxResponse = toNumber(objectProperty(parameters, "max_length"));
-  nai.topK = toNumber(objectProperty(parameters, "top_k"));
-  nai.topP = toNumber(objectProperty(parameters, "top_p"));
-  nai.topA = toNumber(objectProperty(parameters, "top_a"));
-  nai.typicalp = toNumber(objectProperty(parameters, "typical_p"));
-  nai.tailFreeSampling = toNumber(
-    objectProperty(parameters, "tail_free_sampling"),
-  );
-  nai.repetitionPenalty = toNumber(
-    objectProperty(parameters, "repetition_penalty"),
-  );
-  nai.repetitionPenaltyRange = toNumber(
-    objectProperty(parameters, "repetition_penalty_range"),
-  );
-  nai.repetitionPenaltySlope = toNumber(
-    objectProperty(parameters, "repetition_penalty_slope"),
-  );
-  nai.frequencyPenalty = toNumber(
-    objectProperty(parameters, "repetition_penalty_frequency"),
-  );
+  const presence = toNumber(parameters.repetition_penalty_presence);
+  pr.temperature = toNumber(parameters.temperature) * 100;
+  pr.maxResponse = toNumber(parameters.max_length);
+  nai.topK = toNumber(parameters.top_k);
+  nai.topP = toNumber(parameters.top_p);
+  nai.topA = toNumber(parameters.top_a);
+  nai.typicalp = toNumber(parameters.typical_p);
+  nai.tailFreeSampling = toNumber(parameters.tail_free_sampling);
+  nai.repetitionPenalty = toNumber(parameters.repetition_penalty);
+  nai.repetitionPenaltyRange = toNumber(parameters.repetition_penalty_range);
+  nai.repetitionPenaltySlope = toNumber(parameters.repetition_penalty_slope);
+  nai.frequencyPenalty = toNumber(parameters.repetition_penalty_frequency);
   nai.repostitionPenaltyPresence = presence;
   pr.PresensePenalty = presence * 100;
-  nai.cfg_scale = toNumber(objectProperty(parameters, "cfg_scale"));
-  nai.mirostat_lr = toNumber(objectProperty(parameters, "mirostat_lr"));
-  nai.mirostat_tau = toNumber(objectProperty(parameters, "mirostat_tau"));
+  nai.cfg_scale = toNumber(parameters.cfg_scale);
+  nai.mirostat_lr = toNumber(parameters.mirostat_lr);
+  nai.mirostat_tau = toNumber(parameters.mirostat_tau);
   pr.name = resolveImportedPresetName(raw);
   return pr;
 }
 
 /**
- * Extracts the object entries from a runtime array, ignoring other values.
- * 런타임 배열에서 객체 항목만 추출하고 다른 값은 무시함.
+ * Extracts validated entries from a runtime array, ignoring invalid items.
+ * 런타임 배열에서 유효한 항목만 추출하고 잘못된 항목은 무시함.
  */
-function parseObjectArray(value: unknown): object[] | null {
+function parseSchemaArray<T>(
+  value: unknown,
+  schema: z.ZodType<T>,
+): T[] | null {
   if (!Array.isArray(value)) return null;
-  const items: object[] = [];
+  const items: T[] = [];
   for (const entry of value) {
-    const parsed = parseObject(entry);
-    if (parsed) items.push(parsed);
+    const parsed = schema.safeParse(entry);
+    if (parsed.success) items.push(parsed.data);
   }
   return items;
 }
@@ -213,12 +275,14 @@ function parseObjectArray(value: unknown): object[] | null {
  * Extracts the SillyTavern prompt order array from an imported object.
  * 가져온 객체에서 SillyTavern 프롬프트 순서 배열을 추출함.
  */
-function getStPromptOrder(raw: object): object[] | null {
-  const promptOrder = objectProperty(raw, "prompt_order");
+function getStPromptOrder(raw: object): StPromptOrderEntry[] | null {
+  const parsed = stPresetSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const promptOrder = parsed.data.prompt_order;
   if (!Array.isArray(promptOrder)) return null;
-  const first = parseObject(promptOrder[0]);
-  if (!first) return null;
-  return parseObjectArray(objectProperty(first, "order"));
+  const first = stPromptOrderGroupSchema.safeParse(promptOrder[0]);
+  if (!first.success) return null;
+  return parseSchemaArray(first.data.order, stPromptOrderEntrySchema);
 }
 
 /**
@@ -226,9 +290,11 @@ function getStPromptOrder(raw: object): object[] | null {
  * 가져온 객체가 SillyTavern 형식인지 반환함.
  */
 export function isStPreset(raw: object): boolean {
+  const parsed = stPresetSchema.safeParse(raw);
   return (
+    parsed.success &&
     getStPromptOrder(raw) !== null &&
-    Array.isArray(objectProperty(raw, "prompts"))
+    Array.isArray(parsed.data.prompts)
   );
 }
 
@@ -246,12 +312,15 @@ function normalizeStRole(value: unknown): PromptRole {
  * Creates a plain prompt item from a SillyTavern prompt entry.
  * SillyTavern 프롬프트 항목에서 일반 프롬프트 항목을 만듦.
  */
-function stPlainItem(prompt: object, type2: "main" | "normal"): PromptItem {
+function stPlainItem(
+  prompt: StPromptEntry,
+  type2: "main" | "normal",
+): PromptItem {
   return {
     type: "plain",
     type2,
-    text: textValue(objectProperty(prompt, "content")),
-    role: normalizeStRole(objectProperty(prompt, "role")),
+    text: textValue(prompt.content),
+    role: normalizeStRole(prompt.role),
   };
 }
 
@@ -260,11 +329,11 @@ function stPlainItem(prompt: object, type2: "main" | "normal"): PromptItem {
  * 식별자로 SillyTavern 프롬프트 항목을 찾음.
  */
 function findStPrompt(
-  prompts: readonly object[],
+  prompts: readonly StPromptEntry[],
   identifier: unknown,
-): object | null {
+): StPromptEntry | null {
   for (const prompt of prompts) {
-    if (objectProperty(prompt, "identifier") === identifier) return prompt;
+    if (prompt.identifier === identifier) return prompt;
   }
   return null;
 }
@@ -294,7 +363,10 @@ const ST_FIXED_PROMPTS = new Map<string, () => PromptItem>([
  * Converts one SillyTavern prompt entry to a prompt template item.
  * SillyTavern 프롬프트 항목 하나를 프롬프트 템플릿 항목으로 변환함.
  */
-function stPromptItem(identifier: unknown, prompt: object): PromptItem | null {
+function stPromptItem(
+  identifier: unknown,
+  prompt: StPromptEntry,
+): PromptItem | null {
   const key = typeof identifier === "string" ? identifier : "";
   if (ST_IGNORED_IDENTIFIERS.has(key)) return null;
   const fixed = ST_FIXED_PROMPTS.get(key);
@@ -304,8 +376,8 @@ function stPromptItem(identifier: unknown, prompt: object): PromptItem | null {
     return {
       type: "jailbreak",
       type2: "normal",
-      text: textValue(objectProperty(prompt, "content")),
-      role: normalizeStRole(objectProperty(prompt, "role")),
+      text: textValue(prompt.content),
+      role: normalizeStRole(prompt.role),
     };
   }
   console.log(prompt);
@@ -316,8 +388,10 @@ function stPromptItem(identifier: unknown, prompt: object): PromptItem | null {
  * Appends the optional SillyTavern assistant prefill prompts.
  * 선택적 SillyTavern 어시스턴트 프리필 프롬프트를 덧붙.
  */
-function appendStPrefill(template: PromptItem[], raw: object): void {
-  const prefill = objectProperty(raw, "assistant_prefill");
+function appendStPrefill(
+  template: PromptItem[],
+  prefill: unknown,
+): void {
   if (!prefill) return;
   template.push({ type: "postEverything" });
   template.push({
@@ -333,23 +407,23 @@ function appendStPrefill(template: PromptItem[], raw: object): void {
  * 가져온 SillyTavern 프리셋에서 프롬프트 템플릿 목록을 구성함.
  */
 function buildStPromptTemplate(
-  raw: object,
-  prompts: readonly object[],
-  order: readonly object[],
+  prefill: unknown,
+  prompts: readonly StPromptEntry[],
+  order: readonly StPromptOrderEntry[],
 ): PromptItem[] {
   const template: PromptItem[] = [];
   for (const entryObject of order) {
-    if (!objectProperty(entryObject, "enabled")) continue;
-    const identifier = objectProperty(entryObject, "identifier") ?? "";
+    if (!entryObject.enabled) continue;
+    const identifier = entryObject.identifier ?? "";
     const prompt = findStPrompt(prompts, identifier);
     if (!prompt) {
       console.log("Prompt not found", entryObject);
       continue;
     }
-    const item = stPromptItem(objectProperty(prompt, "identifier"), prompt);
+    const item = stPromptItem(prompt.identifier, prompt);
     if (item) template.push(item);
   }
-  appendStPrefill(template, raw);
+  appendStPrefill(template, prefill);
   return template;
 }
 
@@ -358,21 +432,26 @@ function buildStPromptTemplate(
  * SillyTavern 프리셋 객체에서 프리셋 페이로드를 구성함.
  */
 export function buildStPreset(raw: object): ImportedPresetPayload {
+  const parsed = stPresetSchema.safeParse(raw);
   const order = getStPromptOrder(raw);
-  const prompts = parseObjectArray(objectProperty(raw, "prompts"));
-  if (!order || !prompts) {
+  const prompts = parsed.success
+    ? parseSchemaArray(parsed.data.prompts, stPromptSchema)
+    : null;
+  if (!parsed.success || !order || !prompts) {
     throw new TypeError("Invalid SillyTavern preset");
   }
 
   const pr = safeStructuredClone(presetTemplate);
-  const template = buildStPromptTemplate(raw, prompts, order);
+  const template = buildStPromptTemplate(
+    parsed.data.assistant_prefill,
+    prompts,
+    order,
+  );
   pr.promptTemplate = normalizePromptTemplate(template) ?? [];
-  pr.temperature = numberOr(objectProperty(raw, "temperature"), 0.8) * 100;
-  pr.frequencyPenalty =
-    numberOr(objectProperty(raw, "frequency_penalty"), 0.7) * 100;
-  pr.PresensePenalty =
-    toNumber(objectProperty(raw, "presence_penalty")) * 0.7 * 100;
-  pr.top_p = numberOr(objectProperty(raw, "top_p"), 1);
+  pr.temperature = numberOr(parsed.data.temperature, 0.8) * 100;
+  pr.frequencyPenalty = numberOr(parsed.data.frequency_penalty, 0.7) * 100;
+  pr.PresensePenalty = toNumber(parsed.data.presence_penalty) * 0.7 * 100;
+  pr.top_p = numberOr(parsed.data.top_p, 1);
   pr.name = "Imported ST Preset";
   return pr;
 }

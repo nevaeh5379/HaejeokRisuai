@@ -5,9 +5,9 @@
 
 import * as fs from "fs";
 import * as path from "path";
+import { z } from "zod";
 import { SQL_DATABASE_VENDORS } from "../../../../shared/protocol/storageConfig.ts";
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import {
   StorageRevisionConflictError,
   StoragePayloadError,
@@ -258,32 +258,73 @@ function readPoolMaxSetting(value: unknown): number {
     : 10;
 }
 
+/** Raw backup mirroring section schema. 원시 백업 미러링 섹션 스키마. */
+const mirroringSectionRawSchema = z.object({
+  enabled: z.unknown().optional(),
+});
+
+/** Raw backup snapshot section schema. 원시 백업 스냅샷 섹션 스키마. */
+const snapshotSectionRawSchema = z.object({
+  enabled: z.unknown().optional(),
+  intervalMinutes: z.unknown().optional(),
+});
+
+/** Raw backup config section schema. 원시 백업 설정 섹션 스키마. */
+const backupConfigRawSchema = z.object({
+  vendor: z.unknown().optional(),
+  enabled: z.unknown().optional(),
+  poolMax: z.unknown().optional(),
+  params: z.unknown().optional(),
+  snapshot: z.unknown().optional(),
+  mirroring: z.unknown().optional(),
+});
+
+/** Raw vendor connection parameters schema. 원시 벤더 연결 파라미터 스키마. */
+const vendorParamsRawSchema = z.object({
+  connectionString: z.unknown().optional(),
+  server: z.unknown().optional(),
+  database: z.unknown().optional(),
+  user: z.unknown().optional(),
+  password: z.unknown().optional(),
+  tnsAlias: z.unknown().optional(),
+  walletPath: z.unknown().optional(),
+  walletPassword: z.unknown().optional(),
+  port: z.unknown().optional(),
+  poolMax: z.unknown().optional(),
+});
+
+/** Parsed raw vendor connection parameters. 파싱된 원시 벤더 연결 파라미터. */
+type VendorParamsRaw = z.infer<typeof vendorParamsRawSchema>;
+
 // Normalize the backup settings section (missing fields fall back to defaults).
 // Returns null when the vendor is unsupported (inactive section).
 // 백업 설정 섹션 정규화 (부족한 필드는 기본값으로 채움).
 // 지원 벤더가 없으면 null (비활성 섹션).
 function normalizeBackupConfigSection(raw?: unknown): BackupSection | null {
-  if (!raw || typeof raw !== "object") return null;
+  const parsed = backupConfigRawSchema.safeParse(raw);
+  if (!parsed.success) return null;
 
-  const vendor = parseVendor(objectProperty(raw, "vendor"));
+  const vendor = parseVendor(parsed.data.vendor);
   if (!vendor) return null;
 
-  const snapshot = parseJsonObject(objectProperty(raw, "snapshot"));
-  const mirroring = parseJsonObject(objectProperty(raw, "mirroring"));
+  const snapshot = snapshotSectionRawSchema.safeParse(
+    parseJsonObject(parsed.data.snapshot),
+  );
+  const mirroring = mirroringSectionRawSchema.safeParse(
+    parseJsonObject(parsed.data.mirroring),
+  );
   return {
     vendor,
-    enabled: objectProperty(raw, "enabled") === true,
-    poolMax: readPoolMaxSetting(objectProperty(raw, "poolMax")),
-    params: parseVendorParams(objectProperty(raw, "params")),
+    enabled: parsed.data.enabled === true,
+    poolMax: readPoolMaxSetting(parsed.data.poolMax),
+    params: parseVendorParams(parsed.data.params),
     mirroring: {
-      enabled: mirroring !== null && objectProperty(mirroring, "enabled") === true,
+      enabled: mirroring.success && mirroring.data.enabled === true,
     },
     snapshot: {
-      enabled: snapshot !== null && objectProperty(snapshot, "enabled") === true,
+      enabled: snapshot.success && snapshot.data.enabled === true,
       intervalMinutes: clampSnapshotIntervalMinutes(
-        snapshot === null
-          ? undefined
-          : objectProperty(snapshot, "intervalMinutes"),
+        snapshot.success ? snapshot.data.intervalMinutes : undefined,
       ),
     },
   };
@@ -301,21 +342,18 @@ const ORACLE_PARAM_KEYS = [
 /** String parameter keys trimmed for Azure. Azure용 트리밍 문자열 파라미터 키. */
 const AZURE_PARAM_KEYS = ["server", "database", "user", "password"] as const;
 
-/** Reads a trimmed non-empty string parameter. 트리밍된 비어 있지 않은 문자열 파라미터를 읽는다. */
-function readTrimmedParam(source: object, key: string): string | undefined {
-  const value = objectProperty(source, key);
+/** Reads a trimmed non-empty string value. 트리밍된 비어 있지 않은 문자열 값을 읽는다. */
+function trimNonEmptyString(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed ? trimmed : undefined;
 }
 
-/** Coerces a parameter into a positive safe integer when possible. 가능한 경우 파라미터를 양의 안전 정수로 변환한다. */
-function readCoercedIntegerParam(
-  source: object,
-  key: string,
+/** Coerces a value into a positive safe integer when possible. 가능한 경우 값을 양의 안전 정수로 변환한다. */
+function coercePositiveInteger(
+  value: unknown,
   fallback: string,
 ): number | undefined {
-  const value = objectProperty(source, key);
   const parsed = Number.parseInt(String(value || fallback), 10);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
@@ -323,18 +361,20 @@ function readCoercedIntegerParam(
 /** Assigns the normalized pool size when valid. 유효할 때 정규화된 풀 크기를 할당한다. */
 function assignPoolMaxParam(
   params: VendorConnectionParams,
-  rawParams: object,
+  rawParams: VendorParamsRaw,
 ): void {
-  const poolMax = readCoercedIntegerParam(rawParams, "poolMax", "10");
+  const poolMax = coercePositiveInteger(rawParams.poolMax, "10");
   if (poolMax !== undefined) params.poolMax = poolMax;
 }
 
 // Normalize per-vendor connection parameters (blank values removed).
 // 벤더별 연결 파라미터 정규화 (빈 값 제거).
 /** Normalizes postgres connection parameters. postgres 연결 파라미터를 정규화한다. */
-function normalizePostgresParams(rawParams: object): VendorConnectionParams {
+function normalizePostgresParams(
+  rawParams: VendorParamsRaw,
+): VendorConnectionParams {
   const params: VendorConnectionParams = {};
-  const connectionString = readTrimmedParam(rawParams, "connectionString");
+  const connectionString = trimNonEmptyString(rawParams.connectionString);
   if (connectionString !== undefined) {
     params.connectionString = connectionString;
   }
@@ -343,10 +383,12 @@ function normalizePostgresParams(rawParams: object): VendorConnectionParams {
 }
 
 /** Normalizes oracle connection parameters. oracle 연결 파라미터를 정규화한다. */
-function normalizeOracleParams(rawParams: object): VendorConnectionParams {
+function normalizeOracleParams(
+  rawParams: VendorParamsRaw,
+): VendorConnectionParams {
   const params: VendorConnectionParams = {};
   for (const key of ORACLE_PARAM_KEYS) {
-    const value = readTrimmedParam(rawParams, key);
+    const value = trimNonEmptyString(rawParams[key]);
     if (value !== undefined) params[key] = value;
   }
   assignPoolMaxParam(params, rawParams);
@@ -354,13 +396,15 @@ function normalizeOracleParams(rawParams: object): VendorConnectionParams {
 }
 
 /** Normalizes azure connection parameters. azure 연결 파라미터를 정규화한다. */
-function normalizeAzureParams(rawParams: object): VendorConnectionParams {
+function normalizeAzureParams(
+  rawParams: VendorParamsRaw,
+): VendorConnectionParams {
   const params: VendorConnectionParams = {};
   for (const key of AZURE_PARAM_KEYS) {
-    const value = readTrimmedParam(rawParams, key);
+    const value = trimNonEmptyString(rawParams[key]);
     if (value !== undefined) params[key] = value;
   }
-  const port = readCoercedIntegerParam(rawParams, "port", "1433");
+  const port = coercePositiveInteger(rawParams.port, "1433");
   if (port !== undefined) params.port = port;
   assignPoolMaxParam(params, rawParams);
   return params;
@@ -370,9 +414,11 @@ function normalizeVendorParams(
   vendor?: string,
   rawParams: object = {},
 ): VendorConnectionParams {
-  if (vendor === "postgres") return normalizePostgresParams(rawParams);
-  if (vendor === "oracle") return normalizeOracleParams(rawParams);
-  if (vendor === "azure") return normalizeAzureParams(rawParams);
+  const parsed = vendorParamsRawSchema.safeParse(rawParams);
+  if (!parsed.success) return {};
+  if (vendor === "postgres") return normalizePostgresParams(parsed.data);
+  if (vendor === "oracle") return normalizeOracleParams(parsed.data);
+  if (vendor === "azure") return normalizeAzureParams(parsed.data);
   return {};
 }
 

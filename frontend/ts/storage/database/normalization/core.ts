@@ -3,7 +3,6 @@ import {
   defaultMainPrompt,
 } from "@risuai/protocol/domain/defaultPrompts.ts";
 import type { DatabaseSettings as Database } from "@risuai/protocol/domain/database.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { normalizePromptTemplate } from "../../presets/promptTemplateNormalization";
 import {
   defaultBoolean,
@@ -143,12 +142,12 @@ export function normalizeCoreDatabaseSettings(
   const legacyNavigationBarSetting = data.autoHideAndroidNavigationBar;
   const parsed = parseDefaults(coreScalarDefaults, data);
   applyCoreScalarDefaults(data, parsed);
-  if (objectProperty(data, "characterOrder") == null) data.characterOrder = [];
+  if (data.characterOrder == null) data.characterOrder = [];
   if (!hadSidebarNavigationBarSetting && legacyNavigationBarSetting === true) {
     data.autoHideAndroidNavigationBarInSidebar = true;
   }
 
-  if (objectProperty(data, "formatingOrder") == null) {
+  if (data.formatingOrder == null) {
     data.formatingOrder = [
       "main",
       "description",
@@ -161,7 +160,7 @@ export function normalizeCoreDatabaseSettings(
       "authorNote",
     ];
   }
-  if (objectProperty(data, "pluginCustomStorage") == null) {
+  if (data.pluginCustomStorage == null) {
     data.pluginCustomStorage = {};
   }
   if (Array.isArray(data.promptTemplate)) {

@@ -1,14 +1,8 @@
+import { z } from "zod";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import protocolSettings from "../../../shared/protocol/settings.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
-import {
-  asBoolean,
-  asEntries,
-  asNumber,
-  asObject,
-  asString,
-} from "./wireFields.ts";
+import { asEntries } from "./wireFields.ts";
 import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 
 /** Relative HTTP path for a single storage RPC call. */
@@ -159,6 +153,27 @@ export function decodeWirePayload(body: RpcWirePayload): unknown {
   return body.result;
 }
 
+const wirePayloadSchema = z.object({
+  result: z.unknown().optional(),
+  __type: z.string().optional().catch(undefined),
+  entries: z.unknown().optional(),
+  error: z.string().optional().catch(undefined),
+});
+
+const batchWireItemSchema = wirePayloadSchema.extend({
+  ok: z.boolean().optional().catch(undefined),
+  code: z.string().optional().catch(undefined),
+  status: z.number().optional().catch(undefined),
+});
+
+const batchResultsEnvelopeSchema = z.object({
+  results: z.unknown().optional(),
+});
+
+const bodyErrorSchema = z.object({
+  error: z.string().optional().catch(undefined),
+});
+
 /**
  * Reads a single-RPC wire payload from a parsed JSON body, tolerating
  * non-object bodies by returning an empty payload.
@@ -169,13 +184,13 @@ export function decodeWirePayload(body: RpcWirePayload): unknown {
  * @returns Wire payload. 와이어 페이로드.
  */
 export function toWirePayload(value: unknown): RpcWirePayload {
-  const body = asObject(value);
-  if (!body) return {};
+  const parsed = wirePayloadSchema.safeParse(value);
+  if (!parsed.success) return {};
   return {
-    result: objectProperty(body, "result"),
-    __type: asString(objectProperty(body, "__type")),
-    entries: asEntries(objectProperty(body, "entries")),
-    error: asString(objectProperty(body, "error")),
+    result: parsed.data.result,
+    __type: parsed.data.__type,
+    entries: asEntries(parsed.data.entries),
+    error: parsed.data.error,
   };
 }
 
@@ -189,16 +204,16 @@ export function toWirePayload(value: unknown): RpcWirePayload {
  * @returns Batch wire item. 배치 와이어 항목.
  */
 export function readWireItem(value: unknown): BatchRpcWireItem {
-  const item = asObject(value);
-  if (!item) return {};
+  const parsed = batchWireItemSchema.safeParse(value);
+  if (!parsed.success) return {};
   return {
-    ok: asBoolean(objectProperty(item, "ok")),
-    code: asString(objectProperty(item, "code")),
-    status: asNumber(objectProperty(item, "status")),
-    error: asString(objectProperty(item, "error")),
-    __type: asString(objectProperty(item, "__type")),
-    result: objectProperty(item, "result"),
-    entries: asEntries(objectProperty(item, "entries")),
+    ok: parsed.data.ok,
+    code: parsed.data.code,
+    status: parsed.data.status,
+    error: parsed.data.error,
+    __type: parsed.data.__type,
+    result: parsed.data.result,
+    entries: asEntries(parsed.data.entries),
   };
 }
 
@@ -213,9 +228,9 @@ export function readWireItem(value: unknown): BatchRpcWireItem {
 export function readBatchResults(
   value: unknown,
 ): Array<JsonValue | undefined> | null {
-  const body = asObject(value);
-  if (!body) return null;
-  const parsed = parseJsonValue(objectProperty(body, "results"));
+  const parsedBody = batchResultsEnvelopeSchema.safeParse(value);
+  if (!parsedBody.success) return null;
+  const parsed = parseJsonValue(parsedBody.data.results);
   if (!Array.isArray(parsed)) return null;
   return parsed;
 }
@@ -228,9 +243,9 @@ export function readBatchResults(
  * @returns Error detail, or undefined. 오류 상세 또는 undefined.
  */
 export function readBodyError(value: unknown): string | undefined {
-  const body = asObject(value);
-  if (!body) return undefined;
-  return asString(objectProperty(body, "error"));
+  const parsed = bodyErrorSchema.safeParse(value);
+  if (!parsed.success) return undefined;
+  return parsed.data.error;
 }
 
 /**

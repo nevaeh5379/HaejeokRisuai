@@ -1,6 +1,5 @@
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import type { JsonValue } from "@risuai/protocol/json.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 import { beginSave } from "./saveActivity.svelte";
 import {
   notifyAllStorageChanged,
@@ -35,75 +34,38 @@ const STORAGE_DOMAINS: readonly StorageDomain[] = [
   "setting",
 ];
 
-const DOMAIN_MUTATION_METHODS: Record<StorageDomain, ReadonlySet<string>> = {
-  authorNote: new Set(["create", "update", "delete"]),
-  branch: new Set(["create", "activate"]),
-  character: new Set(["create", "update"]),
-  chat: new Set(["create", "update", "delete", "move"]),
-  lorebook: new Set(["create", "update", "delete", "move"]),
-  message: new Set(["save", "delete"]),
-  module: new Set(["create", "update", "delete", "move"]),
-  persona: new Set(["create", "update", "delete", "move"]),
-  plugin: new Set([
-    "upsert",
-    "upsertMany",
-    "delete",
-    "deleteMany",
-    "setEnabled",
-    "reorder",
-  ]),
-  pluginCustomStorage: new Set(["set", "delete", "clear"]),
-  preset: new Set(["create", "update", "delete", "move"]),
-  prompt: new Set(["update"]),
-  script: new Set(["create", "update", "delete", "move"]),
-  setting: new Set(["set", "delete"]),
-};
+const cacheInvalidatorSchema = z.object({
+  invalidateReadCache: z.function(),
+});
 
-const NESTED_MUTATION_SUBDOMAINS: Partial<
-  Record<StorageDomain, Readonly<Record<string, ReadonlySet<string>>>>
-> = {
-  authorNote: { scriptWrite: new Set(["set"]) },
-  chat: { folder: new Set(["create", "update", "delete", "move"]) },
-  persona: { active: new Set(["set"]) },
-  plugin: { script: new Set(["upsert", "upsertMany"]) },
-  preset: { active: new Set(["set"]) },
-};
+const initErrorReaderSchema = z.object({
+  getLastInitError: z.function(),
+});
+
+const androidE2ERemoteEnvSchema = z.object({
+  VITE_ANDROID_E2E: z.literal("TRUE"),
+  VITE_ANDROID_E2E_REMOTE_URL: z.string(),
+});
 
 /**
- * Reads a property across the prototype chain.
- * 프로토타입 체인을 따라 속성을 읽음.
+ * Runs a storage mutation while tracking save activity and broadcasting domain invalidation.
+ * 저장 활동을 추적하고 도메인 무효화를 알리면서 저장소 변경 작업을 실행함.
  */
-function readProxyProperty(target: object, property: PropertyKey): unknown {
-  if (typeof property === "string") return objectProperty(target, property);
-  let current: object | null = target;
-  while (current !== null && current !== Object.prototype) {
-    const descriptor = Object.getOwnPropertyDescriptor(current, property);
-    if (descriptor) {
-      return descriptor.get
-        ? Reflect.apply(descriptor.get, target, [])
-        : descriptor.value;
-    }
-    current = Reflect.getPrototypeOf(current);
-  }
-  return undefined;
-}
-
-/**
- * Invokes a runtime method while tracking save activity.
- * 저장 활동을 추적하면서 런타임 메서드를 호출함.
- */
-async function invokeWrappedMethod(
-  fn: unknown,
-  receiver: object,
-  args: JsonValue[],
-  onSuccess: () => void,
-): Promise<unknown> {
+async function runTrackedMutation<T>(
+  domain: StorageDomain,
+  method: string,
+  run: () => Promise<T>,
+  settingKey?: string,
+): Promise<T> {
   const finish = beginSave();
   try {
-    const result: unknown =
-      typeof fn === "function" ? Reflect.apply(fn, receiver, args) : undefined;
-    await Promise.resolve(result);
-    onSuccess();
+    const result = await run();
+    logger.debug("SQL mutation: {domain}.{method}", { domain, method });
+    if (domain === "setting" && settingKey !== undefined) {
+      notifySettingChanged(settingKey);
+    } else {
+      notifyStorageChanged(domain);
+    }
     return result;
   } finally {
     finish();
@@ -111,127 +73,309 @@ async function invokeWrappedMethod(
 }
 
 /**
- * Wraps a nested mutation subdomain in a forwarding proxy.
- * 중첩 변경 하위 도메인을 전달 프록시로 감쌈.
+ * Wraps the `authorNote` domain with mutation tracking.
+ * `authorNote` 도메인에 변경 추적을 적용함.
  */
-interface NestedDomainWrapInput {
-  value: object;
-  prop: string;
-  nestedMutators: ReadonlySet<string>;
-  domain: StorageDomain;
-  nestedCache: Map<string, object>;
-}
-
-function wrapNestedDomainObject(input: NestedDomainWrapInput): object {
-  const { value, prop, nestedMutators, domain, nestedCache } = input;
-  const cached = nestedCache.get(prop);
-  if (cached) return cached;
-  const wrapped = new Proxy(value, {
-    get(subObj, subProp) {
-      const subVal = readProxyProperty(subObj, subProp);
-      if (
-        typeof subProp === "string" &&
-        nestedMutators.has(subProp) &&
-        typeof subVal === "function"
-      ) {
-        return async (...args: JsonValue[]): Promise<unknown> =>
-          await invokeWrappedMethod(subVal, subObj, args, () => {
-            logger.debug("SQL mutation: {domain}.{method}", {
-              domain,
-              method: `${prop}.${subProp}`,
-            });
-            notifyStorageChanged(domain);
-          });
-      }
-      return subVal;
+function wrapAuthorNoteDomain(
+  authorNote: ISqlStorage["authorNote"],
+): ISqlStorage["authorNote"] {
+  return {
+    ...authorNote,
+    create: (name, content) =>
+      runTrackedMutation("authorNote", "create", () =>
+        authorNote.create(name, content),
+      ),
+    update: (id, patch) =>
+      runTrackedMutation("authorNote", "update", () =>
+        authorNote.update(id, patch),
+      ),
+    delete: (id) =>
+      runTrackedMutation("authorNote", "delete", () => authorNote.delete(id)),
+    scriptWrite: {
+      ...authorNote.scriptWrite,
+      set: (enabled) =>
+        runTrackedMutation("authorNote", "scriptWrite.set", () =>
+          authorNote.scriptWrite.set(enabled),
+        ),
     },
-  });
-  nestedCache.set(prop, wrapped);
-  return wrapped;
+  };
 }
 
 /**
- * Builds an async wrapper for one mutating domain method.
- * 변경 도메인 메서드 하나에 대한 비동기 래퍼를 만듦.
+ * Wraps the `chat` domain and its `folder` subdomain with mutation tracking.
+ * `chat` 도메인 및 `folder` 하위 도메인에 변경 추적을 적용함.
  */
-function createDomainMutationWrapper(
-  fn: unknown,
-  receiver: object,
-  domain: StorageDomain,
-  method: string,
-): (...args: JsonValue[]) => Promise<unknown> {
-  return async (...args: JsonValue[]): Promise<unknown> =>
-    await invokeWrappedMethod(fn, receiver, args, () => {
-      logger.debug("SQL mutation: {domain}.{method}", {
-        domain,
-        method,
-      });
-      if (
-        domain === "setting" &&
-        (method === "set" || method === "delete") &&
-        typeof args[0] === "string"
-      ) {
-        notifySettingChanged(args[0]);
-      } else {
-        notifyStorageChanged(domain);
-      }
-    });
-}
-
-function wrapDomainProxy<T extends object>(
-  domain: StorageDomain,
-  target: T,
-): T {
-  const mutators = DOMAIN_MUTATION_METHODS[domain];
-  const nestedMap = NESTED_MUTATION_SUBDOMAINS[domain];
-  const nestedCache = new Map<string, object>();
-
-  return new Proxy(target, {
-    get(obj, prop) {
-      const value = readProxyProperty(obj, prop);
-      if (typeof prop !== "string") return value;
-      const nestedMutators = nestedMap?.[prop];
-      if (
-        nestedMutators &&
-        value !== null &&
-        typeof value === "object"
-      ) {
-        return wrapNestedDomainObject({
-          value,
-          prop,
-          nestedMutators,
-          domain,
-          nestedCache,
-        });
-      }
-      if (mutators.has(prop) && typeof value === "function") {
-        return createDomainMutationWrapper(value, obj, domain, prop);
-      }
-      return value;
+function wrapChatDomain(chat: ISqlStorage["chat"]): ISqlStorage["chat"] {
+  return {
+    ...chat,
+    create: (characterId, name, position) =>
+      runTrackedMutation("chat", "create", () =>
+        chat.create(characterId, name, position),
+      ),
+    update: (id, patch) =>
+      runTrackedMutation("chat", "update", () => chat.update(id, patch)),
+    delete: (id) => runTrackedMutation("chat", "delete", () => chat.delete(id)),
+    move: (id, position) =>
+      runTrackedMutation("chat", "move", () => chat.move(id, position)),
+    folder: {
+      ...chat.folder,
+      create: (characterId, name, position) =>
+        runTrackedMutation("chat", "folder.create", () =>
+          chat.folder.create(characterId, name, position),
+        ),
+      update: (characterId, folderId, patch) =>
+        runTrackedMutation("chat", "folder.update", () =>
+          chat.folder.update(characterId, folderId, patch),
+        ),
+      delete: (characterId, folderId) =>
+        runTrackedMutation("chat", "folder.delete", () =>
+          chat.folder.delete(characterId, folderId),
+        ),
+      move: (characterId, folderId, position) =>
+        runTrackedMutation("chat", "folder.move", () =>
+          chat.folder.move(characterId, folderId, position),
+        ),
     },
-  });
+  };
 }
 
-function parseStorageDomain(value: string): StorageDomain | null {
-  for (const domain of STORAGE_DOMAINS) {
-    if (domain === value) return domain;
-  }
-  return null;
+/**
+ * Wraps the `persona` and `preset` domains with mutation tracking.
+ * `persona` 및 `preset` 도메인에 변경 추적을 적용함.
+ */
+function wrapSelectionDomains(inner: ISqlStorage): Pick<ISqlStorage, "persona" | "preset"> {
+  const { persona, preset } = inner;
+  return {
+    persona: {
+      ...persona,
+      create: (name) =>
+        runTrackedMutation("persona", "create", () => persona.create(name)),
+      update: (id, patch) =>
+        runTrackedMutation("persona", "update", () => persona.update(id, patch)),
+      delete: (id) =>
+        runTrackedMutation("persona", "delete", () => persona.delete(id)),
+      move: (id, position) =>
+        runTrackedMutation("persona", "move", () => persona.move(id, position)),
+      active: {
+        ...persona.active,
+        set: (id) =>
+          runTrackedMutation("persona", "active.set", () =>
+            persona.active.set(id),
+          ),
+      },
+    },
+    preset: {
+      ...preset,
+      create: (name) =>
+        runTrackedMutation("preset", "create", () => preset.create(name)),
+      update: (id, patch) =>
+        runTrackedMutation("preset", "update", () => preset.update(id, patch)),
+      delete: (id) =>
+        runTrackedMutation("preset", "delete", () => preset.delete(id)),
+      move: (id, position) =>
+        runTrackedMutation("preset", "move", () => preset.move(id, position)),
+      active: {
+        ...preset.active,
+        set: (id) =>
+          runTrackedMutation("preset", "active.set", () =>
+            preset.active.set(id),
+          ),
+      },
+    },
+  };
 }
 
-function resolveWrappedDomain(
-  target: ISqlStorage,
-  prop: string,
-  domain: StorageDomain,
-  wrappedDomains: Map<string, object>,
-): unknown {
-  const domainObj = readProxyProperty(target, prop);
-  if (!domainObj || typeof domainObj !== "object") return domainObj;
-  const existing = wrappedDomains.get(prop);
-  if (existing) return existing;
-  const wrapped = wrapDomainProxy(domain, domainObj);
-  wrappedDomains.set(prop, wrapped);
-  return wrapped;
+/**
+ * Wraps the `plugin` domain and its `script` subdomain with mutation tracking.
+ * `plugin` 도메인 및 `script` 하위 도메인에 변경 추적을 적용함.
+ */
+function wrapPluginDomain(
+  plugin: ISqlStorage["plugin"],
+): ISqlStorage["plugin"] {
+  return {
+    ...plugin,
+    upsert: (item) =>
+      runTrackedMutation("plugin", "upsert", () => plugin.upsert(item)),
+    upsertMany: (items) =>
+      runTrackedMutation("plugin", "upsertMany", () =>
+        plugin.upsertMany(items),
+      ),
+    delete: (id) =>
+      runTrackedMutation("plugin", "delete", () => plugin.delete(id)),
+    deleteMany: (ids) =>
+      runTrackedMutation("plugin", "deleteMany", () => plugin.deleteMany(ids)),
+    setEnabled: (id, enabled) =>
+      runTrackedMutation("plugin", "setEnabled", () =>
+        plugin.setEnabled(id, enabled),
+      ),
+    reorder: (ids) =>
+      runTrackedMutation("plugin", "reorder", () => plugin.reorder(ids)),
+    script: {
+      ...plugin.script,
+      upsert: (script) =>
+        runTrackedMutation("plugin", "script.upsert", () =>
+          plugin.script.upsert(script),
+        ),
+      upsertMany: (scripts) =>
+        runTrackedMutation("plugin", "script.upsertMany", () =>
+          plugin.script.upsertMany(scripts),
+        ),
+    },
+  };
+}
+
+/**
+ * Wraps the `lorebook`, `module`, and `script` domains with mutation tracking.
+ * `lorebook`, `module`, `script` 도메인에 변경 추적을 적용함.
+ */
+function wrapContentDomains(
+  inner: ISqlStorage,
+): Pick<ISqlStorage, "lorebook" | "module" | "script"> {
+  const { lorebook, module, script } = inner;
+  return {
+    lorebook: {
+      ...lorebook,
+      create: (name) =>
+        runTrackedMutation("lorebook", "create", () => lorebook.create(name)),
+      update: (position, patch) =>
+        runTrackedMutation("lorebook", "update", () =>
+          lorebook.update(position, patch),
+        ),
+      delete: (position) =>
+        runTrackedMutation("lorebook", "delete", () => lorebook.delete(position)),
+      move: (position, to) =>
+        runTrackedMutation("lorebook", "move", () => lorebook.move(position, to)),
+    },
+    module: {
+      ...module,
+      create: (name) =>
+        runTrackedMutation("module", "create", () => module.create(name)),
+      update: (id, patch) =>
+        runTrackedMutation("module", "update", () => module.update(id, patch)),
+      delete: (id) =>
+        runTrackedMutation("module", "delete", () => module.delete(id)),
+      move: (id, position) =>
+        runTrackedMutation("module", "move", () => module.move(id, position)),
+    },
+    script: {
+      ...script,
+      create: (value, position) =>
+        runTrackedMutation("script", "create", () =>
+          script.create(value, position),
+        ),
+      update: (position, patch) =>
+        runTrackedMutation("script", "update", () =>
+          script.update(position, patch),
+        ),
+      delete: (position) =>
+        runTrackedMutation("script", "delete", () => script.delete(position)),
+      move: (position, to) =>
+        runTrackedMutation("script", "move", () => script.move(position, to)),
+    },
+  };
+}
+
+/**
+ * Wraps the `branch`, `character`, and `message` domains with mutation tracking.
+ * `branch`, `character`, `message` 도메인에 변경 추적을 적용함.
+ */
+function wrapRecordDomains(
+  inner: ISqlStorage,
+): Pick<ISqlStorage, "branch" | "character" | "message"> {
+  const { branch, character, message } = inner;
+  return {
+    branch: {
+      ...branch,
+      create: (input) =>
+        runTrackedMutation("branch", "create", () => branch.create(input)),
+      activate: (chatId, branchId) =>
+        runTrackedMutation("branch", "activate", () =>
+          branch.activate(chatId, branchId),
+        ),
+    },
+    character: {
+      ...character,
+      create: (name, chaId) =>
+        runTrackedMutation("character", "create", () =>
+          character.create(name, chaId),
+        ),
+      update: (id, patch) =>
+        runTrackedMutation("character", "update", () =>
+          character.update(id, patch),
+        ),
+    },
+    message: {
+      ...message,
+      save: (chatId, msg) =>
+        runTrackedMutation("message", "save", () => message.save(chatId, msg)),
+      delete: (chatId, messageId) =>
+        runTrackedMutation("message", "delete", () =>
+          message.delete(chatId, messageId),
+        ),
+    },
+  };
+}
+
+/**
+ * Wraps the `prompt`, `pluginCustomStorage`, and `setting` domains with mutation tracking.
+ * `prompt`, `pluginCustomStorage`, `setting` 도메인에 변경 추적을 적용함.
+ */
+function wrapKvDomains(
+  inner: ISqlStorage,
+): Pick<ISqlStorage, "prompt" | "pluginCustomStorage" | "setting"> {
+  const { prompt, pluginCustomStorage, setting } = inner;
+  return {
+    prompt: {
+      ...prompt,
+      update: (patch) =>
+        runTrackedMutation("prompt", "update", () => prompt.update(patch)),
+    },
+    pluginCustomStorage: {
+      ...pluginCustomStorage,
+      set: (key, value) =>
+        runTrackedMutation("pluginCustomStorage", "set", () =>
+          pluginCustomStorage.set(key, value),
+        ),
+      delete: (key) =>
+        runTrackedMutation("pluginCustomStorage", "delete", () =>
+          pluginCustomStorage.delete(key),
+        ),
+      clear: () =>
+        runTrackedMutation("pluginCustomStorage", "clear", () =>
+          pluginCustomStorage.clear(),
+        ),
+    },
+    setting: {
+      ...setting,
+      set: (key, value) =>
+        runTrackedMutation(
+          "setting",
+          "set",
+          () => setting.set(key, value),
+          key,
+        ),
+      delete: (key) =>
+        runTrackedMutation("setting", "delete", () => setting.delete(key), key),
+    },
+  };
+}
+
+/**
+ * Attaches optional `getLastInitError` forwarding when exposed by the underlying backend.
+ * 하위 백엔드가 `getLastInitError`를 노출하는 경우 선택적으로 전달 메서드를 연결함.
+ */
+function withOptionalInitErrorReader(
+  inner: ISqlStorage,
+  wrapped: ISqlStorage,
+): ISqlStorage {
+  const parsedErrorReader = initErrorReaderSchema.safeParse(inner);
+  if (!parsedErrorReader.success) return wrapped;
+  const readLastInitError = parsedErrorReader.data.getLastInitError;
+  const result: ISqlStorage & { getLastInitError: () => unknown } = {
+    ...wrapped,
+    getLastInitError: (): unknown => Reflect.apply(readLastInitError, inner, []),
+  };
+  return result;
 }
 
 /**
@@ -242,9 +386,9 @@ function resolveWrappedDomain(
  * @param inner - Underlying SQL storage driver/RPC client.
  */
 function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
-  const wrappedDomains = new Map<string, object>();
-  const invalidate = objectProperty(inner, "invalidateReadCache");
-  if (typeof invalidate === "function") {
+  const parsedInvalidator = cacheInvalidatorSchema.safeParse(inner);
+  if (parsedInvalidator.success) {
+    const invalidate = parsedInvalidator.data.invalidateReadCache;
     for (const domain of STORAGE_DOMAINS) {
       onStorageChanged(domain, (changedKey) => {
         Reflect.apply(invalidate, inner, [domain, changedKey]);
@@ -252,33 +396,43 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
     }
   }
 
-  return new Proxy(inner, {
-    get(target, prop) {
-      if (prop === "replace") {
-        return async (
-          ...args: Parameters<ISqlStorage["replace"]>
-        ): ReturnType<ISqlStorage["replace"]> => {
-          const finish = beginSave();
-          try {
-            const result = await target.replace(...args);
-            notifyAllStorageChanged();
-            return result;
-          } finally {
-            finish();
-          }
-        };
+  const wrapped: ISqlStorage = {
+    table: inner.table,
+    stats: inner.stats,
+    revision: inner.revision,
+    group: inner.group,
+    coldStorage: inner.coldStorage,
+    restore: inner.restore,
+    assetCatalog: inner.assetCatalog,
+    backendKind: inner.backendKind,
+    isEnabled: () => inner.isEnabled(),
+    getRevision: () => inner.getRevision(),
+    getState: () => inner.getState(),
+    init: () => inner.init(),
+    close: () => inner.close(),
+    getStorageSyncSummary: () => inner.getStorageSyncSummary(),
+    exportSnapshot: () => inner.exportSnapshot(),
+    commit: (commit) => inner.commit(commit),
+    replace: async (database, onProgress) => {
+      const finish = beginSave();
+      try {
+        const result = await inner.replace(database, onProgress);
+        notifyAllStorageChanged();
+        return result;
+      } finally {
+        finish();
       }
-
-      if (typeof prop === "string") {
-        const domain = parseStorageDomain(prop);
-        if (domain) {
-          return resolveWrappedDomain(target, prop, domain, wrappedDomains);
-        }
-      }
-
-      return readProxyProperty(target, prop);
     },
-  });
+    authorNote: wrapAuthorNoteDomain(inner.authorNote),
+    chat: wrapChatDomain(inner.chat),
+    plugin: wrapPluginDomain(inner.plugin),
+    ...wrapSelectionDomains(inner),
+    ...wrapContentDomains(inner),
+    ...wrapRecordDomains(inner),
+    ...wrapKvDomains(inner),
+  };
+
+  return withOptionalInitErrorReader(inner, wrapped);
 }
 
 /**
@@ -286,11 +440,11 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
  * Android E2E 원격 저장소 URL이 설정되어 있는지 반환함.
  */
 function hasAndroidE2ERemoteUrl(): boolean {
-  const env: unknown = import.meta.env;
-  if (env === null || typeof env !== "object") return false;
-  const flag = objectProperty(env, "VITE_ANDROID_E2E");
-  const url = objectProperty(env, "VITE_ANDROID_E2E_REMOTE_URL");
-  return flag === "TRUE" && typeof url === "string" && url.trim().length > 0;
+  const parsed = androidE2ERemoteEnvSchema.safeParse(import.meta.env);
+  return (
+    parsed.success &&
+    parsed.data.VITE_ANDROID_E2E_REMOTE_URL.trim().length > 0
+  );
 }
 
 /**

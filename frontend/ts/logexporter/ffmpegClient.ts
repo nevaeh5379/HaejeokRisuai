@@ -16,7 +16,7 @@
  */
 
 import { toBlobURL } from "@ffmpeg/util";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 
 const CORE_VERSION = "0.12.10";
 const CORE_BASE_URL = `https://unpkg.com/@ffmpeg/core@${CORE_VERSION}/dist/umd`;
@@ -94,32 +94,20 @@ interface WorkerReply {
   data?: ArrayBuffer;
 }
 
+const WorkerReplySchema = z.object({
+  id: z.number(),
+  type: z.string(),
+  ok: z.boolean(),
+  error: z.string().optional().catch(undefined),
+  ret: z.number().optional().catch(undefined),
+  logs: z.string().optional().catch(undefined),
+  data: z.instanceof(ArrayBuffer).optional().catch(undefined),
+});
+
 /** Validates an untrusted postMessage payload into a WorkerReply. */
 function parseWorkerReply(value: unknown): WorkerReply | null {
-  if (!value || typeof value !== "object") return null;
-  const id = objectProperty(value, "id");
-  const type = objectProperty(value, "type");
-  const ok = objectProperty(value, "ok");
-  if (
-    typeof id !== "number" ||
-    typeof type !== "string" ||
-    typeof ok !== "boolean"
-  ) {
-    return null;
-  }
-  const error = objectProperty(value, "error");
-  const ret = objectProperty(value, "ret");
-  const logs = objectProperty(value, "logs");
-  const data = objectProperty(value, "data");
-  return {
-    id,
-    type,
-    ok,
-    error: typeof error === "string" ? error : undefined,
-    ret: typeof ret === "number" ? ret : undefined,
-    logs: typeof logs === "string" ? logs : undefined,
-    data: data instanceof ArrayBuffer ? data : undefined,
-  };
+  const parsed = WorkerReplySchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /** Throws when ffmpeg's exit code signals failure, including a log tail. */

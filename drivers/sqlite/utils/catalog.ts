@@ -18,7 +18,6 @@ import type {
   JsonObject,
 } from "../../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { pluginApiVersion } from "../../common/relationalRows.ts";
 import {
   normalizePagination,
@@ -908,7 +907,7 @@ async function indexColdMessage(
   position: number,
   value: JsonObject,
 ): Promise<void> {
-  const generation = parseJsonObject(objectProperty(value, "generationInfo"));
+  const generation = parseJsonObject(value.generationInfo);
   await tx.execute(
     `INSERT INTO cold_messages (archive_id, position, message_id, role, content_text, sent_time, sender_name, model, input_tokens, output_tokens)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -927,7 +926,8 @@ async function indexColdMessages(
   value: unknown,
 ): Promise<void> {
   const archive = parseJsonObject(value);
-  const rawMessages = objectProperty(archive ?? {}, "message");
+  if (!archive) return;
+  const rawMessages = archive.message;
   if (!Array.isArray(rawMessages)) return;
   for (let index = 0; index < rawMessages.length; index++) {
     const message = parseJsonObject(rawMessages[index]);

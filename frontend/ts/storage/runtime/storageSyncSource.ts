@@ -1,6 +1,6 @@
 import { Sha256 } from "@aws-crypto/sha256-js";
 import { hashAuthorNote } from "@risuai/protocol/src/authorNotes.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 import { encodeStorageSyncValue } from "@risuai/protocol/storageSyncValueCodec.ts";
 import type { LegacyBackupSqlRecord } from "@risuai/backup-core/legacyRecords";
 import type {
@@ -107,19 +107,32 @@ async function assertAuthoritativeRevision(
 
   return summary;
 }
+const settingKeysCapableSchema = z.object({
+  keys: z.function(),
+});
+
+const settingGetManyCapableSchema = z.object({
+  getMany: z.function(),
+});
+
+const branchGraphPageCapableSchema = z.object({
+  graphPage: z.function(),
+});
+
 async function* iterateSettings(
   storage: ISqlStorage,
   expectedRevision: number,
 ): AsyncGenerator<StorageSyncSqlRecord> {
-  if (typeof objectProperty(storage.setting, "keys") !== "function") {
+  if (!settingKeysCapableSchema.safeParse(storage.setting).success) {
     throw new Error(
       "This SQL backend cannot enumerate persisted setting keys.",
     );
   }
 
   const keys = [...new Set(await storage.setting.keys())].sort();
-  const hasGetMany =
-    typeof objectProperty(storage.setting, "getMany") === "function";
+  const hasGetMany = settingGetManyCapableSchema.safeParse(
+    storage.setting,
+  ).success;
   for (let offset = 0; offset < keys.length; offset += SETTING_BATCH_SIZE) {
     assertCachedRevision(storage, expectedRevision);
     const batch = keys.slice(offset, offset + SETTING_BATCH_SIZE);
@@ -225,7 +238,7 @@ async function* iterateColdStorage(
   }
 }
 function requireBranchPageLoader(storage: ISqlStorage) {
-  if (typeof objectProperty(storage.branch, "graphPage") !== "function") {
+  if (!branchGraphPageCapableSchema.safeParse(storage.branch).success) {
     throw new Error(
       "This SQL backend cannot page branch graph messages. Upgrade the storage implementation before syncing.",
     );

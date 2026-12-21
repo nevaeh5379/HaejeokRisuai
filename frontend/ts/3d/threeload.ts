@@ -1,6 +1,14 @@
 // Legacy file - not currently in use
 
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
+
+const mmdLoaderModuleSchema = z.object({
+  MMDLoader: z.unknown(),
+});
+
+const mmdAnimationModuleSchema = z.object({
+  MMDAnimationHelper: z.unknown(),
+});
 
 const {
   Scene,
@@ -29,19 +37,16 @@ const mmdAnimationModule: unknown = await loadOptionalModule(
   "three/examples/jsm/animation/MMDAnimationHelper",
 );
 
-/**
- * Reads a named member from a module namespace object.
- * 모듈 네임스페이스 객체에서 이름이 지정된 멤버를 읽음.
- */
-function moduleMember(value: unknown, name: string): unknown {
-  if (typeof value === "object" && value !== null) {
-    return objectProperty(value, name);
-  }
-  return undefined;
-}
+const parsedMmdLoader = mmdLoaderModuleSchema.safeParse(mmdLoaderModule);
+const MMDLoader: unknown = parsedMmdLoader.success
+  ? parsedMmdLoader.data.MMDLoader
+  : undefined;
 
-const MMDLoader = moduleMember(mmdLoaderModule, "MMDLoader");
-const MMDAnimationHelper = moduleMember(mmdAnimationModule, "MMDAnimationHelper");
+const parsedMmdAnimation =
+  mmdAnimationModuleSchema.safeParse(mmdAnimationModule);
+const MMDAnimationHelper: unknown = parsedMmdAnimation.success
+  ? parsedMmdAnimation.data.MMDAnimationHelper
+  : undefined;
 
 export {
   Scene,

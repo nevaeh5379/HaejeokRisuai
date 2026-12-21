@@ -1,6 +1,5 @@
 import { z } from "zod";
 import type { JsonObject } from "./json.ts";
-import { objectProperty } from "./objectProperty.ts";
 
 const SPECIAL_TAG = "__risu_storage_sync_special_v1_4bd9821f__";
 const OBJECT_TAG = "__risu_storage_sync_object_v1_4bd9821f__";
@@ -109,37 +108,28 @@ const SPECIAL_VALUES = new Map<string, unknown>([
   ["-0", -0],
 ]);
 
+const specialEnvelopeSchema = z.strictObject({
+  [SPECIAL_TAG]: z.string(),
+});
+
+const taggedObjectEnvelopeSchema = z.strictObject({
+  [OBJECT_TAG]: z.array(z.tuple([z.string(), z.unknown()])),
+});
+
 function decodeSpecial(value: unknown): SpecialValue {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    Object.keys(value).length !== 1
-  ) {
-    return { matched: false, value };
-  }
-  const tag = objectProperty(value, SPECIAL_TAG);
-  if (typeof tag !== "string" || !SPECIAL_VALUES.has(tag)) {
-    return { matched: false, value };
-  }
+  const parsed = specialEnvelopeSchema.safeParse(value);
+  if (!parsed.success) return { matched: false, value };
+  const tag = parsed.data[SPECIAL_TAG];
+  if (!SPECIAL_VALUES.has(tag)) return { matched: false, value };
   return { matched: true, value: SPECIAL_VALUES.get(tag) };
 }
 
 function decodeTaggedEntries(
-  taggedEntries: unknown,
-  fallback: object,
-): unknown {
-  if (!Array.isArray(taggedEntries)) return fallback;
+  taggedEntries: [string, unknown][],
+): SyncJsonObject {
   const decoded: SyncJsonObject = {};
-  for (const entry of taggedEntries) {
-    if (
-      !Array.isArray(entry) ||
-      entry.length !== 2 ||
-      typeof entry[0] !== "string"
-    ) {
-      return decodeStorageSyncObject(fallback);
-    }
-    defineValue(decoded, entry[0], decodeStorageSyncValue(entry[1]));
+  for (const [key, value] of taggedEntries) {
+    defineValue(decoded, key, decodeStorageSyncValue(value));
   }
   return decoded;
 }
@@ -151,13 +141,9 @@ function decodeStorageSyncValue(value: unknown): unknown {
 
   const special = decodeSpecial(value);
   if (special.matched) return special.value;
-  const taggedEntries = objectProperty(value, OBJECT_TAG);
-  const isTagged =
-    Object.keys(value).length === 1 &&
-    Object.hasOwn(value, OBJECT_TAG) &&
-    Array.isArray(taggedEntries);
-  return isTagged
-    ? decodeTaggedEntries(taggedEntries, value)
+  const tagged = taggedObjectEnvelopeSchema.safeParse(value);
+  return tagged.success
+    ? decodeTaggedEntries(tagged.data[OBJECT_TAG])
     : decodeStorageSyncObject(value);
 }
 

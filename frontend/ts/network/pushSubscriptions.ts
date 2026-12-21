@@ -1,7 +1,11 @@
+import { z } from "zod";
 import { getNodeServerProxyAuth } from "../storage/files/nodeStorage";
 import { getNodeClientSessionId } from "../network/nodeClientSession";
 import { isCapacitor, isNodeServer } from "../core/platform";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+
+const VapidPublicKeySchema = z.object({
+  publicKey: z.string().min(1),
+});
 
 const SUBSCRIBED_ENDPOINT_KEY = "risuPushSubscribedEndpoint";
 
@@ -65,12 +69,11 @@ async function ensurePushSubscription(
   });
   if (!keyResponse.ok) return null;
   const keyData: unknown = await keyResponse.json();
-  if (typeof keyData !== "object" || keyData === null) return null;
-  const publicKey = objectProperty(keyData, "publicKey");
-  if (typeof publicKey !== "string" || !publicKey) return null;
+  const parsed = VapidPublicKeySchema.safeParse(keyData);
+  if (!parsed.success) return null;
   return registration.pushManager.subscribe({
     userVisibleOnly: true,
-    applicationServerKey: urlBase64ToUint8Array(publicKey),
+    applicationServerKey: urlBase64ToUint8Array(parsed.data.publicKey),
   });
 }
 

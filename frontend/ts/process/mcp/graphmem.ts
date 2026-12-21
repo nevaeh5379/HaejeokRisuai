@@ -2,8 +2,25 @@ import { getChatVar, setChatVar } from "src/ts/parser/chatVar.svelte";
 import { MCPClientLike } from "./internalmcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { HypaProcesser } from "../memory/hypamemory";
-import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
+import { z } from "zod";
+
+const graphIndexSchema = z.object({
+  name: z.string(),
+  summary: z.string(),
+  connections: z.array(z.json()).optional().catch(undefined),
+});
+
+const writeMemoryArgsSchema = z.object({
+  name: z.json().optional(),
+  summary: z.json().optional(),
+  connections: z.json().optional(),
+});
+
+const readMemoryArgsSchema = z.object({
+  query: z.json().optional(),
+  search_depth: z.json().optional(),
+});
 
 type GraphIndex = {
   name: string;
@@ -21,15 +38,12 @@ function parseStringArray(value: unknown): string[] {
 }
 
 function parseGraphIndex(value: unknown): GraphIndex | null {
-  const obj = parseJsonObject(value);
-  if (!obj) return null;
-  const name = objectProperty(obj, "name");
-  const summary = objectProperty(obj, "summary");
-  if (typeof name !== "string" || typeof summary !== "string") return null;
+  const parsed = graphIndexSchema.safeParse(value);
+  if (!parsed.success) return null;
   return {
-    name,
-    summary,
-    connections: parseStringArray(objectProperty(obj, "connections")),
+    name: parsed.data.name,
+    summary: parsed.data.summary,
+    connections: parseStringArray(parsed.data.connections),
   };
 }
 
@@ -133,21 +147,13 @@ export class GraphMemClient extends MCPClientLike {
   }
 
   private handleWriteMemory(args: unknown): Promise<RPCToolCallContent[]> {
-    const parsedArgs = parseJsonObject(args);
-    const nameValue = parsedArgs
-      ? objectProperty(parsedArgs, "name")
-      : undefined;
-    const summaryValue = parsedArgs
-      ? objectProperty(parsedArgs, "summary")
-      : undefined;
-    const connectionsValue = parsedArgs
-      ? objectProperty(parsedArgs, "connections")
-      : undefined;
-    const name = typeof nameValue === "string" ? nameValue : String(nameValue);
+    const parsed = writeMemoryArgsSchema.safeParse(args);
+    const data = parsed.success ? parsed.data : {};
+    const name = typeof data.name === "string" ? data.name : String(data.name);
     const summary =
-      typeof summaryValue === "string" ? summaryValue : String(summaryValue);
+      typeof data.summary === "string" ? data.summary : String(data.summary);
     const connections =
-      connectionsValue === undefined ? [] : parseStringArray(connectionsValue);
+      data.connections === undefined ? [] : parseStringArray(data.connections);
 
     const graph = loadGraph();
     graph.push({ name, summary, connections });
@@ -161,13 +167,10 @@ export class GraphMemClient extends MCPClientLike {
   private async handleReadMemory(
     args: unknown,
   ): Promise<RPCToolCallContent[]> {
-    const parsedArgs = parseJsonObject(args);
-    const queryValue = parsedArgs
-      ? objectProperty(parsedArgs, "query")
-      : undefined;
-    const depthValue = parsedArgs
-      ? objectProperty(parsedArgs, "search_depth")
-      : undefined;
+    const parsed = readMemoryArgsSchema.safeParse(args);
+    const data = parsed.success ? parsed.data : {};
+    const queryValue = data.query;
+    const depthValue = data.search_depth;
     let searchDepth = 2;
     if (typeof depthValue === "number") searchDepth = depthValue;
     else if (depthValue !== undefined) searchDepth = Number(depthValue);

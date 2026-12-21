@@ -1,6 +1,7 @@
 // Legacy character splitter/rebuilder: flattens a character document into
 // `character.*` rows and reassembles one from its relation rows.
 
+import { z } from "zod";
 import type {
   CharacterAssetRow,
   CharacterBiasRow,
@@ -14,7 +15,6 @@ import type {
   CharacterSplit,
 } from "../common/relationalRows.ts";
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
-import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import { decodeJsonValue } from "./jsonCodec.ts";
 import { rebuildLore, splitLore } from "./relationalCodecLore.ts";
 import {
@@ -65,9 +65,67 @@ const CONSUMED_KEYS = [
   "globalLore",
 ];
 
-function textOf(source: object, key: string): string | null {
-  return nullableText(objectProperty(source, key));
-}
+const rawChatFolderSchema = z.looseObject({
+  id: z.unknown().optional(),
+  name: z.unknown().optional(),
+  color: z.unknown().optional(),
+  folded: z.unknown().optional(),
+});
+
+const rawScriptSchema = z.looseObject({
+  comment: z.unknown().optional(),
+  in: z.unknown().optional(),
+  out: z.unknown().optional(),
+  type: z.unknown().optional(),
+  flag: z.unknown().optional(),
+  ableFlag: z.unknown().optional(),
+});
+
+const rawCardAssetSchema = z.looseObject({
+  type: z.unknown().optional(),
+  uri: z.unknown().optional(),
+  name: z.unknown().optional(),
+  ext: z.unknown().optional(),
+});
+
+const rawCharacterSourceSchema = z.looseObject({
+  type: z.unknown().optional(),
+  name: z.unknown().optional(),
+  firstMessage: z.unknown().optional(),
+  chatPage: z.unknown().optional(),
+  image: z.unknown().optional(),
+  desc: z.unknown().optional(),
+  notes: z.unknown().optional(),
+  creatorNotes: z.unknown().optional(),
+  systemPrompt: z.unknown().optional(),
+  postHistoryInstructions: z.unknown().optional(),
+  personality: z.unknown().optional(),
+  scenario: z.unknown().optional(),
+  exampleMessage: z.unknown().optional(),
+  creator: z.unknown().optional(),
+  characterVersion: z.unknown().optional(),
+  nickname: z.unknown().optional(),
+  viewScreen: z.unknown().optional(),
+  firstMsgIndex: z.unknown().optional(),
+  utilityBot: z.unknown().optional(),
+  private: z.unknown().optional(),
+  realmId: z.unknown().optional(),
+  license: z.unknown().optional(),
+  defaultVariables: z.unknown().optional(),
+  additionalText: z.unknown().optional(),
+  translatorNote: z.unknown().optional(),
+  backgroundHTML: z.unknown().optional(),
+  backgroundCSS: z.unknown().optional(),
+  creation_date: z.unknown().optional(),
+  modification_date: z.unknown().optional(),
+  lastInteraction: z.unknown().optional(),
+  trashTime: z.unknown().optional(),
+});
+
+const storedCharacterRowSchema = z.looseObject({
+  id: z.unknown().optional(),
+  kind: z.unknown().optional(),
+});
 
 function greetingRows(
   id: string,
@@ -114,16 +172,18 @@ function chatFolderRows(
   return mappedRows(
     list,
     (folder, position): CharacterChatFolderRow | null => {
-      if (!folder || typeof folder !== "object") return null;
-      const folderId = textOf(folder, "id");
+      const parsed = rawChatFolderSchema.safeParse(folder);
+      if (!parsed.success) return null;
+      const data = parsed.data;
+      const folderId = nullableText(data.id);
       if (folderId === null) return null;
       return {
         character_id: id,
         position,
         folder_id: folderId,
-        name: textOf(folder, "name"),
-        color: textOf(folder, "color"),
-        folded: coreBoolean(objectProperty(folder, "folded"), false),
+        name: nullableText(data.name),
+        color: nullableText(data.color),
+        folded: coreBoolean(data.folded, false),
       };
     },
   );
@@ -137,17 +197,19 @@ function scriptRows(
   return mappedRows(
     list,
     (script, position): CharacterScriptRow | null => {
-      if (!script || typeof script !== "object") return null;
+      const parsed = rawScriptSchema.safeParse(script);
+      if (!parsed.success) return null;
+      const data = parsed.data;
       return {
         character_id: id,
         script_kind: kind,
         position,
-        comment: textOf(script, "comment"),
-        input_text: textOf(script, "in"),
-        output_text: textOf(script, "out"),
-        script_type: textOf(script, "type"),
-        flag: textOf(script, "flag"),
-        able_flag: nullableBoolean(objectProperty(script, "ableFlag")),
+        comment: nullableText(data.comment),
+        input_text: nullableText(data.in),
+        output_text: nullableText(data.out),
+        script_type: nullableText(data.type),
+        flag: nullableText(data.flag),
+        able_flag: nullableBoolean(data.ableFlag),
         trigger_payload: kind === "custom" ? null : jsonColumn(script),
       };
     },
@@ -187,15 +249,16 @@ function cardAssetRow(
   asset: JsonValue,
   position: number,
 ): CharacterAssetRow {
-  const card = asset && typeof asset === "object" ? asset : {};
+  const parsed = rawCardAssetSchema.safeParse(asset);
+  const card = parsed.success ? parsed.data : {};
   return {
     character_id: id,
     position,
     asset_source: "character-card",
-    asset_type: textOf(card, "type"),
-    uri: textOf(card, "uri"),
-    name: textOf(card, "name"),
-    extension: textOf(card, "ext"),
+    asset_type: nullableText(card.type),
+    uri: nullableText(card.uri),
+    name: nullableText(card.name),
+    extension: nullableText(card.ext),
     extra_value: null,
   };
 }
@@ -228,40 +291,41 @@ function groupMemberRows(id: string, source: object): CharacterGroupMemberRow[] 
 }
 
 function characterCoreRow(row: object, source: object): CharacterCoreRow {
+  const parsed = rawCharacterSourceSchema.parse(source);
   return {
     id: requireText(row, "id"),
     position: requireNumber(row, "position"),
-    kind: objectProperty(source, "type") === "group" ? "group" : "character",
-    name: coreText(objectProperty(source, "name")),
-    first_message: coreText(objectProperty(source, "firstMessage")),
-    chat_page: coreNumber(objectProperty(source, "chatPage"), 0),
-    image: textOf(source, "image"),
-    description: textOf(source, "desc"),
-    notes: textOf(source, "notes"),
-    creator_notes: textOf(source, "creatorNotes"),
-    system_prompt: textOf(source, "systemPrompt"),
-    post_history_instructions: textOf(source, "postHistoryInstructions"),
-    personality: textOf(source, "personality"),
-    scenario: textOf(source, "scenario"),
-    example_message: textOf(source, "exampleMessage"),
-    creator: textOf(source, "creator"),
-    character_version: textOf(source, "characterVersion"),
-    nickname: textOf(source, "nickname"),
-    view_screen: textOf(source, "viewScreen"),
-    first_message_index: nullableNumber(objectProperty(source, "firstMsgIndex")),
-    utility_bot: nullableBoolean(objectProperty(source, "utilityBot")),
-    is_private: nullableBoolean(objectProperty(source, "private")),
-    realm_id: textOf(source, "realmId"),
-    license: textOf(source, "license"),
-    default_variables: textOf(source, "defaultVariables"),
-    additional_text: textOf(source, "additionalText"),
-    translator_note: textOf(source, "translatorNote"),
-    background_html: textOf(source, "backgroundHTML"),
-    background_css: textOf(source, "backgroundCSS"),
-    creation_time: nullableNumber(objectProperty(source, "creation_date")),
-    modification_time: nullableNumber(objectProperty(source, "modification_date")),
-    last_interaction_time: nullableNumber(objectProperty(source, "lastInteraction")),
-    trash_time: nullableNumber(objectProperty(source, "trashTime")),
+    kind: parsed.type === "group" ? "group" : "character",
+    name: coreText(parsed.name),
+    first_message: coreText(parsed.firstMessage),
+    chat_page: coreNumber(parsed.chatPage, 0),
+    image: nullableText(parsed.image),
+    description: nullableText(parsed.desc),
+    notes: nullableText(parsed.notes),
+    creator_notes: nullableText(parsed.creatorNotes),
+    system_prompt: nullableText(parsed.systemPrompt),
+    post_history_instructions: nullableText(parsed.postHistoryInstructions),
+    personality: nullableText(parsed.personality),
+    scenario: nullableText(parsed.scenario),
+    example_message: nullableText(parsed.exampleMessage),
+    creator: nullableText(parsed.creator),
+    character_version: nullableText(parsed.characterVersion),
+    nickname: nullableText(parsed.nickname),
+    view_screen: nullableText(parsed.viewScreen),
+    first_message_index: nullableNumber(parsed.firstMsgIndex),
+    utility_bot: nullableBoolean(parsed.utilityBot),
+    is_private: nullableBoolean(parsed.private),
+    realm_id: nullableText(parsed.realmId),
+    license: nullableText(parsed.license),
+    default_variables: nullableText(parsed.defaultVariables),
+    additional_text: nullableText(parsed.additionalText),
+    translator_note: nullableText(parsed.translatorNote),
+    background_html: nullableText(parsed.backgroundHTML),
+    background_css: nullableText(parsed.backgroundCSS),
+    creation_time: nullableNumber(parsed.creation_date),
+    modification_time: nullableNumber(parsed.modification_date),
+    last_interaction_time: nullableNumber(parsed.lastInteraction),
+    trash_time: nullableNumber(parsed.trashTime),
   };
 }
 
@@ -325,8 +389,9 @@ function applyScalarColumns(
   row: object,
   shallow: boolean,
 ): void {
+  const rowValues = new Map<string, unknown>(Object.entries(row));
   for (const [property, column] of Object.entries(characterScalars(shallow))) {
-    const raw = objectProperty(row, column);
+    const raw = rowValues.get(column);
     if (raw === null || raw === undefined) continue;
     character[property] = CHARACTER_BIGINT_COLUMNS.has(column)
       ? Number(raw)
@@ -455,7 +520,8 @@ export function rebuildCharacter(
 ): JsonObject {
   const character: JsonObject = {};
   const shallow = options.shallow === true;
-  if (objectProperty(row, "kind") === "group") {
+  const parsedRow = storedCharacterRowSchema.parse(row);
+  if (parsedRow.kind === "group") {
     character.type = "group";
     applyGroupColumns(character, related);
   }
@@ -469,7 +535,7 @@ export function rebuildCharacter(
     chatFolderRow,
   );
   if (!shallow) applyDeepColumns(character, related);
-  character.chaId = jsonValue(objectProperty(row, "id"));
+  character.chaId = jsonValue(parsedRow.id);
   character.chats = relatedList(related, "chats");
   return character;
 }

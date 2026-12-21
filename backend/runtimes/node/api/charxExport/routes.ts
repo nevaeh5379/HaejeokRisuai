@@ -1,5 +1,6 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { randomBytes } from "node:crypto";
+import { z } from "zod";
 import type { CharxExportService } from "../../backup/charxExportService.ts";
 import { toServerError } from "../../http/serverError.ts";
 import type {
@@ -7,8 +8,18 @@ import type {
   CharxExportEntry,
   CharxExportJob,
 } from "../../serverTypes.ts";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+
+const charxExportEntrySchema = z.object({
+  name: z.string().optional().catch(undefined),
+  source: z.string().optional().catch(undefined),
+  dataBase64: z.string().optional().catch(undefined),
+});
+
+const charxExportBodySchema = z.object({
+  entries: z.array(z.unknown()).optional().catch(undefined),
+  filename: z.string().optional().catch(undefined),
+  previewSource: z.string().optional().catch(undefined),
+});
 
 /** Dependencies for CharX export routes. CharX 내보내기 라우트의 의존성. */
 export interface CharxExportRouteDependencies {
@@ -20,31 +31,27 @@ export interface CharxExportRouteDependencies {
   service: CharxExportService;
 }
 
-function optionalString(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
 function toEntry(value: unknown): CharxExportEntry {
-  const parsed = parseJsonObject(value);
+  const parsed = charxExportEntrySchema.safeParse(value);
+  if (!parsed.success) {
+    return { name: undefined, source: undefined, dataBase64: undefined };
+  }
   return {
-    name: parsed ? optionalString(objectProperty(parsed, "name")) : undefined,
-    source: parsed ? optionalString(objectProperty(parsed, "source")) : undefined,
-    dataBase64: parsed
-      ? optionalString(objectProperty(parsed, "dataBase64"))
-      : undefined,
+    name: parsed.data.name,
+    source: parsed.data.source,
+    dataBase64: parsed.data.dataBase64,
   };
 }
 
 function toBody(value: unknown): CharxExportBody {
-  const parsed = parseJsonObject(value);
-  const rawEntries = parsed ? objectProperty(parsed, "entries") : undefined;
-  const entries = Array.isArray(rawEntries) ? rawEntries.map(toEntry) : [];
+  const parsed = charxExportBodySchema.safeParse(value);
+  if (!parsed.success) {
+    return { entries: [], filename: undefined, previewSource: undefined };
+  }
   return {
-    entries,
-    filename: parsed ? optionalString(objectProperty(parsed, "filename")) : undefined,
-    previewSource: parsed
-      ? optionalString(objectProperty(parsed, "previewSource"))
-      : undefined,
+    entries: (parsed.data.entries ?? []).map(toEntry),
+    filename: parsed.data.filename,
+    previewSource: parsed.data.previewSource,
   };
 }
 

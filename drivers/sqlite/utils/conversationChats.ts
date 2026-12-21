@@ -7,7 +7,6 @@ import type {
 import type { RecentChat, SqlChatListItem } from "../../../shared/storage/src/sqlStorage.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import { z } from "zod";
 import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
@@ -183,14 +182,22 @@ export async function readManyChats<K extends keyof ChatFields>(
  * @param patch - Partial chat fields to merge.
  * @param onRevision - Optional callback invoked with the new storage revision.
  */
+const BLOCKED_PATCH_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
 function mergeChatData(
   previous: JsonObject,
   patch: ChatUpdate,
 ): JsonObject {
   const data: JsonObject = { ...previous };
   for (const [key, value] of Object.entries(patch)) {
-    if (key === "id" || key === "position") continue;
-    const patchValue = objectProperty(patch, key);
+    if (BLOCKED_PATCH_KEYS.has(key) || key === "id" || key === "position") {
+      continue;
+    }
+    const patchValue: unknown = value;
     if (patchValue === undefined || (key === "folderId" && value === null)) {
       delete data[key];
     } else {

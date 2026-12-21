@@ -1,4 +1,4 @@
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+import { z } from "zod";
 import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
 import type { JsonValue } from "../../../../../shared/protocol/json.ts";
 import type {
@@ -122,13 +122,18 @@ function appendMatchingChunks(
   }
 }
 
+const v2DataEnvelopeSchema = z.object({
+  lastMainChunkID: z.unknown().optional(),
+});
+
 /** Clones the current v2 data shape and coerces fields. 현재 v2 데이터 형태를 복제하고 필드를 변환한다. */
 function cloneV2Data(raw: object): V2Data {
+  const envelope = v2DataEnvelopeSchema.safeParse(raw);
   const rawChunks = readJsonList(raw, "chunks");
   const rawMainChunks = readJsonList(raw, "mainChunks");
   return {
     lastMainChunkID: coerceNumberWithDefault(
-      objectProperty(raw, "lastMainChunkID"),
+      envelope.success ? envelope.data.lastMainChunkID : undefined,
       0,
     ),
     chunks: rawChunks.map((chunk) => ({

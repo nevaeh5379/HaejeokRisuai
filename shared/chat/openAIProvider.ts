@@ -1,6 +1,6 @@
+import { z } from "zod";
 import type { JsonObject, JsonValue } from "../protocol/json.ts";
 import { parseJsonValue } from "../protocol/jsonValue.ts";
-import { objectProperty } from "../protocol/objectProperty.ts";
 import type { MultiModal } from "./types.ts";
 import { resolveNanoGPTTransportUrl } from "./nanoGPTProvider.ts";
 
@@ -35,27 +35,68 @@ const DEFAULT_OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const DEFAULT_OPENAI_COMPLETIONS_URL =
   "https://api.openai.com/v1/completions";
 
-function readObjectProperty(value: unknown, key: string): unknown {
-  if (!value || typeof value !== "object") return undefined;
-  return objectProperty(value, key);
-}
+const openAIToolCallFnSchema = z.object({
+  name: z.string().optional().catch(undefined),
+  arguments: z.string().optional().catch(undefined),
+});
+
+const openAIToolCallLikeSchema = z.object({
+  id: z.string().optional().catch(undefined),
+  type: z.string().optional().catch(undefined),
+  function: openAIToolCallFnSchema.optional().catch(undefined),
+});
+
+const openAIToolCallsResponseSchema = z.object({
+  choices: z.array(
+    z.object({
+      message: z
+        .object({
+          tool_calls: z.array(z.unknown()).optional().catch(undefined),
+        })
+        .optional()
+        .catch(undefined),
+    }),
+  ),
+});
+
+const openAIReasoningResponseSchema = z.object({
+  choices: z
+    .array(
+      z
+        .object({
+          reasoning_content: z.unknown().optional(),
+          message: z
+            .object({
+              content: z.unknown().optional(),
+              reasoning_content: z.unknown().optional(),
+              reasoning: z.unknown().optional(),
+            })
+            .optional()
+            .catch(undefined),
+        })
+        .optional()
+        .catch(undefined),
+    )
+    .optional()
+    .catch(undefined),
+});
 
 function readToolCallLike(value: unknown): OpenAIToolCallLike | null {
-  if (!value || typeof value !== "object") return null;
+  const parsed = openAIToolCallLikeSchema.safeParse(value);
+  if (!parsed.success) return null;
 
   const result: OpenAIToolCallLike = {};
-  const id = objectProperty(value, "id");
-  const type = objectProperty(value, "type");
-  if (typeof id === "string") result.id = id;
-  if (typeof type === "string") result.type = type;
+  if (parsed.data.id !== undefined) result.id = parsed.data.id;
+  if (parsed.data.type !== undefined) result.type = parsed.data.type;
 
-  const fn = objectProperty(value, "function");
-  if (fn && typeof fn === "object") {
+  if (parsed.data.function !== undefined) {
     const fnResult: { name?: string | null; arguments?: string } = {};
-    const name = objectProperty(fn, "name");
-    const args = objectProperty(fn, "arguments");
-    if (typeof name === "string") fnResult.name = name;
-    if (typeof args === "string") fnResult.arguments = args;
+    if (parsed.data.function.name !== undefined) {
+      fnResult.name = parsed.data.function.name;
+    }
+    if (parsed.data.function.arguments !== undefined) {
+      fnResult.arguments = parsed.data.function.arguments;
+    }
     result.function = fnResult;
   }
 
@@ -64,13 +105,12 @@ function readToolCallLike(value: unknown): OpenAIToolCallLike | null {
 
 function collectOpenAIToolCalls(data: unknown): OpenAIToolCallLike[] {
   const collected: OpenAIToolCallLike[] = [];
-  const choices = readObjectProperty(data, "choices");
-  if (!Array.isArray(choices)) return collected;
+  const parsed = openAIToolCallsResponseSchema.safeParse(data);
+  if (!parsed.success) return collected;
 
-  for (const choice of choices) {
-    const message = readObjectProperty(choice, "message");
-    const toolCalls = readObjectProperty(message, "tool_calls");
-    if (!Array.isArray(toolCalls) || toolCalls.length === 0) continue;
+  for (const choice of parsed.data.choices) {
+    const toolCalls = choice.message?.tool_calls;
+    if (!toolCalls || toolCalls.length === 0) continue;
 
     for (const toolCall of toolCalls) {
       const like = readToolCallLike(toolCall);
@@ -290,35 +330,31 @@ function shouldKeepNormalizedMessage(message: OpenAIProviderMessage): boolean {
   );
 }
 
-function toDeveloperRoleMessage(
-  message: OpenAIProviderMessage,
-): OpenAIProviderMessage {
-  if (message.role === "system") message.role = "developer";
+function toDeveloperRoleMessage<T extends OpenAIProviderMessage>(
+  message: T,
+): T {
+  const mutable: OpenAIProviderMessage = message;
+  if (mutable.role === "system") mutable.role = "developer";
   return message;
 }
 
 function normalizeOpenAIProviderMessages<T extends OpenAIProviderMessage>(
   messages: T[],
-  options?: OpenAINormalizeOptions,
-): T[];
-function normalizeOpenAIProviderMessages(
-  messages: OpenAIProviderMessage[],
   options: OpenAINormalizeOptions = {},
-): OpenAIProviderMessage[] {
-  const normalized = messages;
+): (T | { role: "system" | "developer"; content: string })[] {
   const oobaSystemPrompts: string[] = [];
-  for (let i = 0; i < normalized.length; i++) {
-    const message = normalized[i];
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i];
     if (message.role !== "function") {
-      normalizeNonFunctionMessage(message, i, normalized.length, options);
+      normalizeNonFunctionMessage(message, i, messages.length, options);
     }
     collectOobaSystemPrompt(message, options, oobaSystemPrompts);
   }
-  if (oobaSystemPrompts.length > 0) {
-    normalized.push({ role: "system", content: oobaSystemPrompts.join("\n") });
-  }
+  let result: (T | { role: "system" | "developer"; content: string })[] =
+    oobaSystemPrompts.length > 0
+      ? [...messages, { role: "system", content: oobaSystemPrompts.join("\n") }]
+      : [...messages];
 
-  let result = normalized;
   if (options.newOAIHandle) result = result.filter(shouldKeepNormalizedMessage);
   if (options.developerRole) result = result.map(toDeveloperRoleMessage);
   return result;
@@ -627,10 +663,10 @@ const THINK_CLOSE_TAG = "</think>";
 const THINK_OPEN_TAG = "<think>";
 const THOUGHTS_WRAPPER = "<Thoughts>";
 
-function readFirstChoice(data: unknown): unknown {
-  const choices = readObjectProperty(data, "choices");
-  if (!Array.isArray(choices) || choices.length === 0) return undefined;
-  return choices[0];
+function readFirstChoice(data: unknown) {
+  const parsed = openAIReasoningResponseSchema.safeParse(data);
+  if (!parsed.success) return undefined;
+  return parsed.data.choices?.[0];
 }
 
 function wrapThoughts(text: unknown, result: string): string {
@@ -650,41 +686,63 @@ function extractDeepSeekReasoning(result: string): {
   };
 }
 
+/**
+ * Extracts `<think>...</think>` reasoning blocks when DeepSeek thinking output is enabled.
+ * DeepSeek 추론 출력이 활성화된 경우 `<think>...</think>` 추론 블록을 추출함.
+ */
+function applyDeepSeekReasoningOutput(
+  result: string,
+  enabled: boolean | undefined,
+  reasoningContentField: unknown,
+): string {
+  if (!enabled || reasoningContentField) return result;
+  const extracted = extractDeepSeekReasoning(result);
+  if (!extracted.reasoning) return extracted.rest;
+  const reasoning = extracted.reasoning.replace(
+    new RegExp(THINK_OPEN_TAG, "gms"),
+    "",
+  );
+  return wrapThoughts(reasoning, extracted.rest);
+}
+
+/**
+ * Wraps the result with optional reasoning content and OpenRouter reasoning blocks.
+ * 선택적인 추론 콘텐츠와 OpenRouter 추론 블록으로 결과를 감쌈.
+ */
+function wrapReasoningFields(
+  result: string,
+  reasoningContentField: unknown,
+  openRouterReasoning: unknown,
+): string {
+  let next = result;
+  if (reasoningContentField && !next.startsWith(THOUGHTS_WRAPPER)) {
+    next = wrapThoughts(reasoningContentField, next);
+  }
+  if (openRouterReasoning) next = wrapThoughts(openRouterReasoning, next);
+  return next;
+}
+
 function formatOpenAIReasoningText(
   data: unknown,
   options?: { deepSeekThinkingOutput?: boolean },
 ): string {
   const choice = readFirstChoice(data);
-  const message = readObjectProperty(choice, "message");
-  let result = "";
-  const content = readObjectProperty(message, "content");
-  if (typeof content === "string") result = content;
-
+  const message = choice?.message;
+  const initialContent =
+    typeof message?.content === "string" ? message.content : "";
   const reasoningContentField =
-    readObjectProperty(choice, "reasoning_content") ??
-    readObjectProperty(message, "reasoning_content");
+    choice?.reasoning_content ?? message?.reasoning_content;
 
-  if (options?.deepSeekThinkingOutput && !reasoningContentField) {
-    const extracted = extractDeepSeekReasoning(result);
-    result = extracted.rest;
-    if (extracted.reasoning) {
-      const reasoning = extracted.reasoning.replace(
-        new RegExp(THINK_OPEN_TAG, "gms"),
-        "",
-      );
-      result = wrapThoughts(reasoning, result);
-    }
-  }
-  if (reasoningContentField && !result.startsWith(THOUGHTS_WRAPPER)) {
-    result = wrapThoughts(reasoningContentField, result);
-  }
-
-  const openRouterReasoning = readObjectProperty(message, "reasoning");
-  if (openRouterReasoning) {
-    result = wrapThoughts(openRouterReasoning, result);
-  }
-
-  return result;
+  const withDeepSeek = applyDeepSeekReasoningOutput(
+    initialContent,
+    options?.deepSeekThinkingOutput,
+    reasoningContentField,
+  );
+  return wrapReasoningFields(
+    withDeepSeek,
+    reasoningContentField,
+    message?.reasoning,
+  );
 }
 
 export {

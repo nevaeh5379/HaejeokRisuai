@@ -4,7 +4,7 @@ import {
   type NodeApiFetch,
   createSameOriginNodeApiClient,
 } from "@risuai/storage-remote/nodeApiClient";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 
 export * from "@risuai/storage-remote/nodeApiClient";
 
@@ -88,15 +88,19 @@ export function createCapacitorNodeApiFetch(
   };
 }
 
+const globalOriginSchema = z.object({
+  location: z.object({
+    origin: z.string(),
+  }),
+});
+
 /**
- * Reads the current global location origin without relying on optional chaining.
- * 선택적 체이닝 없이 현재 전역 위치의 origin을 읽음.
+ * Reads the current global location origin.
+ * 현재 전역 위치의 origin을 읽음.
  */
 function readGlobalOrigin(): string | undefined {
-  const location = objectProperty(globalThis, "location");
-  if (location === null || typeof location !== "object") return undefined;
-  const origin = objectProperty(location, "origin");
-  return typeof origin === "string" ? origin : undefined;
+  const parsed = globalOriginSchema.safeParse(globalThis);
+  return parsed.success ? parsed.data.location.origin : undefined;
 }
 
 /**

@@ -21,7 +21,6 @@ import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { FetchTransport } from "../../../api/transport";
 import { RpcSqlStorage } from "../../../api/rpcSqlStorage";
 import { StorageRpcWebSocketClient } from "../../../api/storageRpcWebSocket";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 /** Auth provider the connection endpoints expect. 연결 엔드포인트가 기대하는 인증 제공자. */
 type RemoteDatabaseAuthProvider = ConstructorParameters<
@@ -111,22 +110,92 @@ export interface NodeSqlStorageAdmin extends NodeSqlStorageBackupAdmin {
 export type NodeSqlStorage = ISqlStorage & NodeSqlStorageAdmin;
 
 /**
- * Reads a proxy property across the prototype chain.
- * 프로토타입 체인을 따라 프록시 속성을 읽음.
+ * RPC storage client composed with the Node-only admin and backup methods.
+ * 노드 전용 관리자 및 백업 메서드를 합성한 RPC 저장소 클라이언트.
  */
-function readProxyProperty(target: object, property: PropertyKey): unknown {
-  if (typeof property === "string") return objectProperty(target, property);
-  let current: object | null = target;
-  while (current !== null && current !== Object.prototype) {
-    const descriptor = Object.getOwnPropertyDescriptor(current, property);
-    if (descriptor) {
-      return descriptor.get
-        ? Reflect.apply(descriptor.get, target, [])
-        : descriptor.value;
-    }
-    current = Reflect.getPrototypeOf(current);
+class NodeRpcSqlStorage extends RpcSqlStorage implements NodeSqlStorageAdmin {
+  private readonly admin: NodeSqlStorageAdmin;
+
+  constructor(
+    transport: FetchTransport,
+    wsTransport: StorageRpcWebSocketClient | undefined,
+    admin: NodeSqlStorageAdmin,
+  ) {
+    super(transport, "node", undefined, wsTransport);
+    this.admin = admin;
   }
-  return undefined;
+
+  getServerConfig(): Promise<NodePostgresServerConfig> {
+    return this.admin.getServerConfig();
+  }
+
+  configureServer(
+    update: NodePostgresServerConfigUpdate,
+  ): Promise<NodePostgresServerConfig> {
+    return this.admin.configureServer(update);
+  }
+
+  getDatabaseConfig(): Promise<RemoteDatabaseConfig> {
+    return this.admin.getDatabaseConfig();
+  }
+
+  applyDatabaseConfig(
+    vendor: DbVendor,
+    params: SqlVendorConnectionParams,
+    migrate: boolean,
+  ): Promise<RemoteDatabaseConfig> {
+    return this.admin.applyDatabaseConfig(vendor, params, migrate);
+  }
+
+  retryDatabaseConnection(): Promise<RemoteDatabaseConfig> {
+    return this.admin.retryDatabaseConnection();
+  }
+
+  testConnection(
+    vendor: DbVendor,
+    params: SqlVendorConnectionParams,
+  ): Promise<{ success: boolean; error?: string }> {
+    return this.admin.testConnection(vendor, params);
+  }
+
+  migrateLegacyData(): Promise<{
+    success: boolean;
+    migrated: number;
+    skipped: number;
+  }> {
+    return this.admin.migrateLegacyData();
+  }
+
+  getBackupStatus(): Promise<NodeBackupConfig> {
+    return this.admin.getBackupStatus();
+  }
+
+  testBackupConnection(
+    vendor: DbVendor,
+    params: SqlVendorConnectionParams,
+  ): Promise<{ success: boolean; error?: string }> {
+    return this.admin.testBackupConnection(vendor, params);
+  }
+
+  configureBackup(update: NodeBackupConfigUpdate): Promise<NodeBackupConfig> {
+    return this.admin.configureBackup(update);
+  }
+
+  resyncBackup(
+    onProgress?: (event: NodeBackupProgressEvent) => void,
+  ): Promise<NodeBackupFullSyncResult> {
+    return this.admin.resyncBackup(onProgress);
+  }
+
+  restoreFromBackup(
+    onProgress?: (event: NodeBackupProgressEvent) => void,
+  ): Promise<NodeBackupFullSyncResult> {
+    return this.admin.restoreFromBackup(onProgress);
+  }
+
+  removeBackup(): Promise<NodeBackupConfig> {
+    return this.admin.removeBackup();
+  }
 }
 
 /**
@@ -169,13 +238,7 @@ export function createNodeSqlStorage(
   apiClient: NodeApiClient,
   getAuth: RemoteDatabaseAuthProvider,
   clientId: string,
-): NodeSqlStorage;
-export function createNodeSqlStorage(
-  transport: FetchTransport,
-  apiClient: NodeApiClient,
-  getAuth: RemoteDatabaseAuthProvider,
-  clientId: string,
-): unknown {
+): NodeSqlStorage {
   const wsTransport =
     typeof globalThis.WebSocket === "function"
       ? new StorageRpcWebSocketClient({
@@ -184,53 +247,9 @@ export function createNodeSqlStorage(
           clientId,
         })
       : undefined;
-  const rpc = new RpcSqlStorage(transport, "node", undefined, wsTransport);
   const adminMethods = createAdminMethods(
     new RemoteDatabaseAdminClient(apiClient, getAuth, clientId),
     new RemoteDatabaseBackupClient(apiClient, getAuth, clientId),
   );
-
-  // A spread would drop the prototype methods of the RPC client and break the
-  // `this` binding of its mutable state, so the connection methods are layered
-  // on with a forwarding proxy instead.
-  // 스프레드는 RPC 클라이언트의 프로토타입 메서드를 잃고 가변 상태의 `this` 바인딩도
-  // 깨뜨리므로, 연결 메서드는 전달 프록시로 얹음.
-  const storage = new Proxy(rpc, {
-    get(target, property) {
-      if (
-        typeof property === "string" &&
-        Object.hasOwn(adminMethods, property)
-      ) {
-        return objectProperty(adminMethods, property);
-      }
-      const value = readProxyProperty(target, property);
-      if (typeof value !== "function") return value;
-      const bound: unknown = value.bind(target);
-      return bound;
-    },
-    has(target, property) {
-      if (
-        typeof property === "string" &&
-        Object.hasOwn(adminMethods, property)
-      ) {
-        return true;
-      }
-      return property in target;
-    },
-    getOwnPropertyDescriptor(target, property) {
-      if (
-        typeof property === "string" &&
-        Object.hasOwn(adminMethods, property)
-      ) {
-        return {
-          configurable: true,
-          enumerable: true,
-          writable: true,
-          value: objectProperty(adminMethods, property),
-        };
-      }
-      return Reflect.getOwnPropertyDescriptor(target, property);
-    },
-  });
-  return storage;
+  return new NodeRpcSqlStorage(transport, wsTransport, adminMethods);
 }

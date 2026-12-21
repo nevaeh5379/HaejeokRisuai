@@ -1,4 +1,4 @@
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+import { z } from "zod";
 import { loadMssql } from "../../util/runtimeModules.ts";
 import { toEpochMillis } from "./assetConvert.ts";
 import type { IRecordSet, IResult } from "mssql";
@@ -17,6 +17,22 @@ export function readRowList(
   return result.recordset;
 }
 
+/** Schema for an asset detail result row. 자산 상세 결과 행 스키마. */
+const detailEntryRowSchema = z.object({
+  asset_key: z.string(),
+  size: z.unknown().optional(),
+  mtime: z.unknown().optional(),
+});
+
+/** Reads a string column value from one row object. 단일 행 객체에서 문자열 컬럼 값을 읽는다. */
+function readStringColumn(row: unknown, column: string): string | undefined {
+  if (!row || typeof row !== "object") return undefined;
+  for (const [key, value] of Object.entries(row)) {
+    if (key === column && typeof value === "string") return value;
+  }
+  return undefined;
+}
+
 /** Collects a string column across all result rows. 모든 결과 행에서 문자열 컬럼을 수집한다. */
 export function collectStringColumn(
   result: IResult<unknown>,
@@ -26,20 +42,17 @@ export function collectStringColumn(
   const values: string[] = [];
   if (!rows) return values;
   for (const row of rows) {
-    const value =
-      row && typeof row === "object" ? objectProperty(row, column) : undefined;
-    if (typeof value === "string") values.push(value);
+    const value = readStringColumn(row, column);
+    if (value !== undefined) values.push(value);
   }
   return values;
 }
 
 /** Builds an asset detail entry from a result row. 결과 행에서 자산 상세 항목을 생성한다. */
 export function toDetailEntry(row: unknown): AssetDetailEntry | null {
-  if (!row || typeof row !== "object") return null;
-  const key = objectProperty(row, "asset_key");
-  if (typeof key !== "string") return null;
-  const size = objectProperty(row, "size");
-  const mtime = objectProperty(row, "mtime");
+  const parsed = detailEntryRowSchema.safeParse(row);
+  if (!parsed.success) return null;
+  const { asset_key: key, size, mtime } = parsed.data;
   return {
     key,
     size: Number(size) || 0,

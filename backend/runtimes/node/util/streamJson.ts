@@ -1,7 +1,6 @@
 "use strict";
 
 import { Readable } from "stream";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import type { JsonValue } from "../../../../shared/protocol/json.ts";
 
 const DEFAULT_CHUNK_BYTES = 64 * 1024;
@@ -113,12 +112,8 @@ function* serializeObject(
 ): Generator<JsonChunk> {
   yield "{";
   let wroteProperty = false;
-  for (const propertyKey of Object.keys(value)) {
-    const parts = serializeValue(
-      objectProperty(value, propertyKey),
-      propertyKey,
-      ancestors,
-    );
+  for (const [propertyKey, propertyValue] of Object.entries(value)) {
+    const parts = serializeValue(propertyValue, propertyKey, ancestors);
     const first = parts.next();
     if (first.done || first.value === undefined) continue;
     if (wroteProperty) yield ",";

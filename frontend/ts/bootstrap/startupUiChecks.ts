@@ -1,6 +1,14 @@
+import { z } from "zod";
 import { alertError, alertMd, waitAlert } from "../gui/alert";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import * as m from "src/paraglide/messages";
+
+const errorTargetFieldSchema = z.object({
+  target: z.unknown(),
+});
+
+const standaloneNavigatorSchema = z.object({
+  standalone: z.literal(true),
+});
 
 /**
  * Updates the error handling by adding custom handlers for errors and
@@ -13,10 +21,8 @@ export function updateErrorHandling() {
     const error: unknown = event.error;
     console.error(error);
     if (!error) return;
-    if (
-      typeof error === "object" &&
-      objectProperty(error, "target") instanceof Worker
-    ) {
+    const targetParsed = errorTargetFieldSchema.safeParse(error);
+    if (targetParsed.success && targetParsed.data.target instanceof Worker) {
       return;
     }
     void alertError(error);
@@ -58,10 +64,9 @@ export async function warnNightlyIfNeeded(): Promise<void> {
  */
 export async function persistStorageIfStandalone(): Promise<void> {
   try {
-    const standaloneFlag: unknown = objectProperty(window.navigator, "standalone");
     const isInStandaloneMode =
       window.matchMedia("(display-mode: standalone)").matches ||
-      standaloneFlag === true ||
+      standaloneNavigatorSchema.safeParse(window.navigator).success ||
       document.referrer.includes("android-app://");
     if (isInStandaloneMode) await navigator.storage.persist();
   } catch {

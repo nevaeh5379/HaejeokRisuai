@@ -5,7 +5,26 @@
  * @module storageProfile
  */
 
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
+
+const storageProfileRawSchema = z.discriminatedUnion("mode", [
+  z.object({
+    version: z.literal(1),
+    mode: z.literal("local"),
+  }),
+  z.object({
+    version: z.literal(1),
+    mode: z.literal("remote"),
+    baseUrl: z.string(),
+    allowInsecureHttp: z.boolean(),
+  }),
+]);
+
+const storageMethodsSchema = z.object({
+  getItem: z.function(),
+  setItem: z.function(),
+  removeItem: z.function(),
+});
 
 /**
  * The key used to store and retrieve the storage profile from `localStorage`.
@@ -362,20 +381,10 @@ export class StorageProfileFactory {
    * @returns A `StorageProfile` instance, or `null` if the data cannot be parsed. / `StorageProfile` 인스턴스 또는 파싱 실패 시 `null`.
    */
   static parse(value: unknown): StorageProfile | null {
-    if (!value || typeof value !== "object") return null;
-    const version = objectProperty(value, "version");
-    if (version !== 1) return null;
-    const mode = objectProperty(value, "mode");
-    if (mode === "local") return StorageProfileFactory.local();
-    if (mode !== "remote") return null;
-    const baseUrl = objectProperty(value, "baseUrl");
-    const allowInsecureHttp = objectProperty(value, "allowInsecureHttp");
-    if (
-      typeof baseUrl !== "string" ||
-      typeof allowInsecureHttp !== "boolean"
-    ) {
-      return null;
-    }
+    const parsed = storageProfileRawSchema.safeParse(value);
+    if (!parsed.success) return null;
+    if (parsed.data.mode === "local") return StorageProfileFactory.local();
+    const { baseUrl, allowInsecureHttp } = parsed.data;
 
     const url = RemoteStorageUrl.tryParse(baseUrl, {
       allowInsecureHttp,
@@ -413,18 +422,12 @@ function callStorageFunction(
 }
 
 function readLocalStorageStore(): StorageProfileStore | null {
-  const candidate = objectProperty(globalThis, "localStorage");
+  if (typeof localStorage === "undefined") return null;
+  const candidate: unknown = localStorage;
   if (candidate === null || typeof candidate !== "object") return null;
-  const getItem = objectProperty(candidate, "getItem");
-  const setItem = objectProperty(candidate, "setItem");
-  const removeItem = objectProperty(candidate, "removeItem");
-  if (
-    typeof getItem !== "function" ||
-    typeof setItem !== "function" ||
-    typeof removeItem !== "function"
-  ) {
-    return null;
-  }
+  const parsed = storageMethodsSchema.safeParse(candidate);
+  if (!parsed.success) return null;
+  const { getItem, setItem, removeItem } = parsed.data;
   return {
     getItem: (key) => {
       const value = callStorageFunction(getItem, candidate, [key]);

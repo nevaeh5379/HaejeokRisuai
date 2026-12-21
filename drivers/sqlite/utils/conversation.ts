@@ -13,7 +13,6 @@ import type {
 } from "../../../shared/storage/src/sqlStorage.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import { messageSchema } from "../../common/domainSchemas.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import { z } from "zod";
 import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
@@ -71,6 +70,7 @@ const branchGraphMessageRowSchema = z.object({
   parent_message_id: z.string().nullable(),
   origin_branch_id: z.string(),
 });
+const legacyMessageIdSchema = z.object({ id: z.string().min(1) });
 
 export {
   countCharacters,
@@ -217,9 +217,7 @@ function generationValues(generation: JsonObject | null): JsonSafeValue[] {
 }
 
 function messageInsertValues(input: UpsertMessageInput): JsonSafeValue[] {
-  const generation = parseJsonObject(
-    objectProperty(input.message, "generationInfo"),
-  );
+  const generation = parseJsonObject(input.message.generationInfo);
   const { chatId, messageId, position, message } = input;
   return [
     chatId,
@@ -370,14 +368,13 @@ export async function saveMessage(
   message: Message & { position: number },
   onRevision?: (rev: number) => void,
 ): Promise<SqlCommitResult> {
-  const rawMessageId =
-    typeof message.chatId === "string" && message.chatId.length > 0
-      ? message.chatId
-      : objectProperty(message, "id");
-  const messageId =
-    typeof rawMessageId === "string" && rawMessageId.length > 0
-      ? rawMessageId
-      : null;
+  let messageId: string | null = null;
+  if (typeof message.chatId === "string" && message.chatId.length > 0) {
+    messageId = message.chatId;
+  } else {
+    const parsedId = legacyMessageIdSchema.safeParse(message);
+    if (parsedId.success) messageId = parsedId.data.id;
+  }
   if (!messageId) {
     throw new StoragePayloadError("message must have a non-empty chatId");
   }

@@ -4,13 +4,79 @@ import { fetchNative } from "../../core/globalApi.svelte";
 import { alertInput } from "../../gui/alert";
 import localforage from "localforage";
 import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type { JsonObject } from "@risuai/protocol/json.ts";
+import { z } from "zod";
 import { getGoogleSearchTools } from "./googlesearchTools";
 
-type ImageSize = ImageSearchArgs["imageSize"];
-type ImageType = ImageSearchArgs["imageType"];
-type ImageColorType = ImageSearchArgs["imageColorType"];
+const safeSchema = z.enum(["active", "off"]);
+const imageSizeSchema = z.enum([
+  "huge",
+  "icon",
+  "large",
+  "medium",
+  "small",
+  "xlarge",
+  "xxlarge",
+]);
+const imageTypeSchema = z.enum([
+  "clipart",
+  "face",
+  "lineart",
+  "stock",
+  "photo",
+  "animated",
+]);
+const imageColorTypeSchema = z.enum(["color", "gray", "mono", "trans"]);
+
+const webSearchArgsSchema = z.object({
+  query: z.string().optional().catch(undefined),
+  num: z.number().optional().catch(undefined),
+  start: z.number().optional().catch(undefined),
+  dateRestrict: z.string().optional().catch(undefined),
+  siteSearch: z.string().optional().catch(undefined),
+  fileType: z.string().optional().catch(undefined),
+  language: z.string().optional().catch(undefined),
+  safe: safeSchema.optional().catch(undefined),
+});
+
+const imageSearchArgsSchema = z.object({
+  query: z.string().optional().catch(undefined),
+  num: z.number().optional().catch(undefined),
+  start: z.number().optional().catch(undefined),
+  imageSize: imageSizeSchema.optional().catch(undefined),
+  imageType: imageTypeSchema.optional().catch(undefined),
+  imageColorType: imageColorTypeSchema.optional().catch(undefined),
+  safe: safeSchema.optional().catch(undefined),
+});
+
+const searchImageSchema = z.object({
+  thumbnailLink: z.string().optional().catch(undefined),
+  contextLink: z.string().optional().catch(undefined),
+  width: z.number().optional().catch(undefined),
+  height: z.number().optional().catch(undefined),
+  byteSize: z.number().optional().catch(undefined),
+});
+
+const searchResultItemSchema = z.object({
+  title: z.string().optional().catch(undefined),
+  link: z.string().optional().catch(undefined),
+  displayLink: z.string().optional().catch(undefined),
+  snippet: z.string().optional().catch(undefined),
+  image: searchImageSchema.optional().catch(undefined),
+});
+
+const searchInformationSchema = z.object({
+  totalResults: z.json().optional().catch(undefined),
+  searchTime: z.json().optional().catch(undefined),
+});
+
+const searchResponseSchema = z.object({
+  searchInformation: searchInformationSchema.optional().catch(undefined),
+  items: z.array(z.json()).optional().catch(undefined),
+});
+
+type SearchResultItem = z.infer<typeof searchResultItemSchema>;
+type SearchImage = z.infer<typeof searchImageSchema>;
 
 interface WebSearchArgs {
   query: string;
@@ -39,111 +105,58 @@ interface GoogleSearchCredentials {
   searchEngineId: string;
 }
 
-function readString(obj: JsonObject, key: string): string | undefined {
-  const value = objectProperty(obj, key);
-  return typeof value === "string" ? value : undefined;
-}
-
-function readNumber(obj: JsonObject, key: string): number | undefined {
-  const value = objectProperty(obj, key);
-  return typeof value === "number" ? value : undefined;
-}
-
-function parseSafe(value: string | undefined): "active" | "off" | undefined {
-  if (value === "active" || value === "off") return value;
-  return undefined;
-}
-
 function parseWebSearchArgs(args: unknown): WebSearchArgs {
-  const obj = parseJsonObject(args) ?? {};
+  const parsed = webSearchArgsSchema.safeParse(args);
+  const data = parsed.success ? parsed.data : {};
   return {
-    query: readString(obj, "query") ?? "",
-    num: readNumber(obj, "num"),
-    start: readNumber(obj, "start"),
-    dateRestrict: readString(obj, "dateRestrict"),
-    siteSearch: readString(obj, "siteSearch"),
-    fileType: readString(obj, "fileType"),
-    language: readString(obj, "language"),
-    safe: parseSafe(readString(obj, "safe")),
+    query: data.query ?? "",
+    num: data.num,
+    start: data.start,
+    dateRestrict: data.dateRestrict,
+    siteSearch: data.siteSearch,
+    fileType: data.fileType,
+    language: data.language,
+    safe: data.safe,
   };
-}
-
-function parseImageSize(value: string | undefined): ImageSize {
-  if (value === "huge") return value;
-  if (value === "icon") return value;
-  if (value === "large") return value;
-  if (value === "medium") return value;
-  if (value === "small") return value;
-  if (value === "xlarge") return value;
-  if (value === "xxlarge") return value;
-  return undefined;
-}
-
-function parseImageType(value: string | undefined): ImageType {
-  if (value === "clipart") return value;
-  if (value === "face") return value;
-  if (value === "lineart") return value;
-  if (value === "stock") return value;
-  if (value === "photo") return value;
-  if (value === "animated") return value;
-  return undefined;
-}
-
-function parseImageColorType(value: string | undefined): ImageColorType {
-  if (value === "color") return value;
-  if (value === "gray") return value;
-  if (value === "mono") return value;
-  if (value === "trans") return value;
-  return undefined;
 }
 
 function parseImageSearchArgs(args: unknown): ImageSearchArgs {
-  const obj = parseJsonObject(args) ?? {};
+  const parsed = imageSearchArgsSchema.safeParse(args);
+  const data = parsed.success ? parsed.data : {};
   return {
-    query: readString(obj, "query") ?? "",
-    num: readNumber(obj, "num"),
-    start: readNumber(obj, "start"),
-    imageSize: parseImageSize(readString(obj, "imageSize")),
-    imageType: parseImageType(readString(obj, "imageType")),
-    imageColorType: parseImageColorType(readString(obj, "imageColorType")),
-    safe: parseSafe(readString(obj, "safe")),
+    query: data.query ?? "",
+    num: data.num,
+    start: data.start,
+    imageSize: data.imageSize,
+    imageType: data.imageType,
+    imageColorType: data.imageColorType,
+    safe: data.safe,
   };
 }
 
-function readStringValue(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
-function readNumberValue(value: unknown): number | undefined {
-  return typeof value === "number" ? value : undefined;
-}
-
 function buildBaseResultItem(
-  item: JsonObject,
+  item: SearchResultItem,
   position: number,
 ): { [key: string]: string | number | undefined } {
-  const title = objectProperty(item, "title");
-  const snippet = objectProperty(item, "snippet");
   return {
     position,
-    title: readStringValue(title) ?? "No title",
-    link: readStringValue(objectProperty(item, "link")),
-    displayLink: readStringValue(objectProperty(item, "displayLink")),
-    snippet: readStringValue(snippet) ?? "No snippet available",
+    title: item.title ?? "No title",
+    link: item.link,
+    displayLink: item.displayLink,
+    snippet: item.snippet ?? "No snippet available",
   };
 }
 
 function buildImageFields(
-  item: JsonObject,
+  image: SearchImage | undefined,
 ): { [key: string]: string | number | undefined } {
-  const imageObj = parseJsonObject(objectProperty(item, "image"));
-  if (!imageObj) return {};
+  if (!image) return {};
   return {
-    thumbnail: readStringValue(objectProperty(imageObj, "thumbnailLink")),
-    contextLink: readStringValue(objectProperty(imageObj, "contextLink")),
-    width: readNumberValue(objectProperty(imageObj, "width")),
-    height: readNumberValue(objectProperty(imageObj, "height")),
-    size: readNumberValue(objectProperty(imageObj, "byteSize")),
+    thumbnail: image.thumbnailLink,
+    contextLink: image.contextLink,
+    width: image.width,
+    height: image.height,
+    size: image.byteSize,
   };
 }
 
@@ -152,10 +165,11 @@ function buildResultItem(
   position: number,
   image: boolean,
 ): { [key: string]: string | number | undefined } {
-  const item = parseJsonObject(itemValue) ?? {};
+  const parsed = searchResultItemSchema.safeParse(itemValue);
+  const item = parsed.success ? parsed.data : {};
   const base = buildBaseResultItem(item, position);
   if (!image) return base;
-  return { ...base, ...buildImageFields(item) };
+  return { ...base, ...buildImageFields(item.image) };
 }
 
 function extractSearchInfo(data: JsonObject): {
@@ -163,11 +177,15 @@ function extractSearchInfo(data: JsonObject): {
   searchTime: unknown;
   items: unknown;
 } {
-  const info = parseJsonObject(objectProperty(data, "searchInformation"));
+  const parsed = searchResponseSchema.safeParse(data);
+  if (!parsed.success) {
+    return { totalResults: undefined, searchTime: undefined, items: undefined };
+  }
+  const info = parsed.data.searchInformation;
   return {
-    totalResults: info ? objectProperty(info, "totalResults") : undefined,
-    searchTime: info ? objectProperty(info, "searchTime") : undefined,
-    items: objectProperty(data, "items"),
+    totalResults: info?.totalResults,
+    searchTime: info?.searchTime,
+    items: parsed.data.items,
   };
 }
 

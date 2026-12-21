@@ -1,5 +1,5 @@
 import { Fragment, Manifest } from "@risuai/backup-core/stream/databaseBackup";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 import {
   type PortableDatabaseStreamFragment,
   type PortableDatabaseStreamManifest,
@@ -23,13 +23,17 @@ export interface PortableDatabaseStreamRestoreCapable {
   ): Promise<PortableDatabaseStreamRestoreSession>;
 }
 
+const streamRestoreCapableSchema = z.object({
+  beginPortableDatabaseStreamRestore: z.unknown(),
+});
+
 export function hasPortableDatabaseStreamRestore(
   storage: unknown,
 ): boolean {
-  if (!storage || typeof storage !== "object") return false;
+  const parsed = streamRestoreCapableSchema.safeParse(storage);
   return (
-    typeof objectProperty(storage, "beginPortableDatabaseStreamRestore") ===
-    "function"
+    parsed.success &&
+    typeof parsed.data.beginPortableDatabaseStreamRestore === "function"
   );
 }
 
@@ -51,18 +55,30 @@ const RECORD_TYPES: PortableDatabaseStreamPersistedRecord["type"][] = [
 
 type RecordType = PortableDatabaseStreamPersistedRecord["type"];
 
-/**
- * Validates and returns a supported streamed record type.
- * 지원되는 스트림 레코드 종류를 검증하고 반환함.
- */
-function parseRecordType(record: object): RecordType | null {
-  const type = objectProperty(record, "type");
-  if (typeof type !== "string") return null;
-  for (const candidate of RECORD_TYPES) {
-    if (candidate === type) return candidate;
-  }
-  return null;
-}
+const recordTypeSchema = z.enum([
+  "meta",
+  "author-note",
+  "author-note-settings",
+  "setting",
+  "plugin-storage",
+  "plugin",
+  "module",
+  "preset",
+  "character",
+  "chat",
+  "branch",
+  "active-branch",
+  "message",
+]);
+
+const recordEnvelopeSchema = z.object({
+  type: recordTypeSchema,
+});
+
+const metaRecordSchema = z.object({
+  formatVersion: z.literal(1),
+  revision: z.number(),
+});
 
 function increment(
   counts: Partial<Record<RecordType, number>>,
@@ -90,13 +106,11 @@ export class PortableDatabaseStreamValidator {
   }
 
   private acceptRecord(record: unknown): void {
-    if (!record || typeof record !== "object") {
+    const parsedRecord = recordEnvelopeSchema.safeParse(record);
+    if (!parsedRecord.success) {
       throw new Error("Invalid streaming database record");
     }
-    const type = parseRecordType(record);
-    if (type === null) {
-      throw new Error("Invalid streaming database record");
-    }
+    const type = parsedRecord.data.type;
 
     this.totalRecords++;
     increment(this.counts, type);
@@ -105,18 +119,16 @@ export class PortableDatabaseStreamValidator {
       throw new Error("Duplicate streaming database metadata");
     }
 
-    const formatVersion = objectProperty(record, "formatVersion");
-    const revision = objectProperty(record, "revision");
+    const parsedMeta = metaRecordSchema.safeParse(record);
     if (
-      formatVersion !== 1 ||
-      typeof revision !== "number" ||
-      !Number.isSafeInteger(revision) ||
-      revision < 0
+      !parsedMeta.success ||
+      !Number.isSafeInteger(parsedMeta.data.revision) ||
+      parsedMeta.data.revision < 0
     ) {
       throw new Error("Invalid streaming database metadata");
     }
 
-    this.sourceRevision = revision;
+    this.sourceRevision = parsedMeta.data.revision;
   }
 
   /**

@@ -1,6 +1,5 @@
+import { z } from "zod";
 import type { RealtimeDatabaseChangeEvent } from "../../../../shared/protocol/src/realtimeEvents.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import type { StorageRpcInvocation } from "../../../api/router.ts";
 
 /**
@@ -15,29 +14,35 @@ export type StorageMutation = RealtimeDatabaseChangeEvent;
  */
 type MutationDescriber = (invocation: StorageRpcInvocation) => StorageMutation;
 
+/** Schema for create-call results exposing an `id` field. `id` 필드를 노출하는 생성 호출 결과 스키마. */
+const idResultSchema = z.object({
+  id: z.string(),
+});
+
+/** Schema for branch creation arguments exposing a `chatId` field. `chatId` 필드를 노출하는 브랜치 생성 인자 스키마. */
+const chatIdArgSchema = z.object({
+  chatId: z.string(),
+});
+
 /** Reads an ID argument without trusting its runtime shape. */
 function idAt(invocation: StorageRpcInvocation, index: number): string | null {
   const value = invocation.args[index];
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-/** Reads a string field from an object argument. */
-function fieldAt(
+/** Reads the `chatId` field from an object argument. 객체 인자에서 `chatId` 필드를 읽는다. */
+function chatIdAt(
   invocation: StorageRpcInvocation,
   index: number,
-  field: string,
-): unknown {
-  const value = invocation.args[index];
-  if (!value || typeof value !== "object") return undefined;
-  const parsed = parseJsonObject(value);
-  return parsed === null ? undefined : objectProperty(parsed, field);
+): string | null {
+  const parsed = chatIdArgSchema.safeParse(invocation.args[index]);
+  return parsed.success ? parsed.data.chatId : null;
 }
 
 /** Reads the `id` field from a create-call result, if present. 생성 호출 결과에서 `id` 필드를 읽는다. */
-function resultIdAt(invocation: StorageRpcInvocation): unknown {
-  const created = invocation.result;
-  if (!created || typeof created !== "object") return undefined;
-  return objectProperty(created, "id");
+function resultIdAt(invocation: StorageRpcInvocation): string | null {
+  const parsed = idResultSchema.safeParse(invocation.result);
+  return parsed.success ? parsed.data.id : null;
 }
 
 /** Chat-scoped event helper. 채팅 범위 이벤트 도우미. */
@@ -65,15 +70,9 @@ function character(characterId: string | null, action: string): StorageMutation 
 const DESCRIBERS: Readonly<Record<string, MutationDescriber | undefined>> = {
   "root.replace": () => ({ action: "database-replace", replaceAll: true }),
 
-  "character.create": (call) => {
-    const id = resultIdAt(call);
-    return character(typeof id === "string" ? id : null, "character-create");
-  },
+  "character.create": (call) => character(resultIdAt(call), "character-create"),
   "character.update": (call) => character(idAt(call, 0), "character-update"),
-  "group.create": (call) => {
-    const id = resultIdAt(call);
-    return character(typeof id === "string" ? id : null, "group-create");
-  },
+  "group.create": (call) => character(resultIdAt(call), "group-create"),
   "group.update": (call) => character(idAt(call, 0), "group-update"),
 
   "authorNote.create": () => ({ action: "author-note-create" }),
@@ -120,13 +119,7 @@ const DESCRIBERS: Readonly<Record<string, MutationDescriber | undefined>> = {
   "message.save": (call) => chat(idAt(call, 0), "message-save"),
   "message.delete": (call) => chat(idAt(call, 0), "message-delete"),
 
-  "branch.create": (call) => {
-    const chatId = fieldAt(call, 0, "chatId");
-    return chat(
-      typeof chatId === "string" ? chatId : null,
-      "chat-branch-create",
-    );
-  },
+  "branch.create": (call) => chat(chatIdAt(call, 0), "chat-branch-create"),
   "branch.activate": (call) => chat(idAt(call, 0), "chat-branch-activate"),
 
   "setting.set": (call) => {

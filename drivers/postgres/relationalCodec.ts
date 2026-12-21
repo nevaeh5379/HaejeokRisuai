@@ -11,7 +11,6 @@ import type {
   JsonValue,
 } from "../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import { asUnknownArray } from "../common/relationalRows.ts";
 import { projectRuntimeFields } from "../common/fieldProjection.ts";
 import { characterFieldsBase } from "../common/projectionBases.ts";
@@ -187,9 +186,9 @@ export function encodeCharacterPatch(
     attributeKeys: [],
     attributes: [],
   };
-  for (const key of Object.keys(patch)) {
+  for (const [key, rawValue] of Object.entries(patch)) {
     if (key === "chaId" || key === "type") continue;
-    const value = objectProperty(patch, key);
+    const value: unknown = rawValue;
     if (value === undefined) continue;
     const column = characterColumnByName(key);
     const relation = characterRelationByName(key);

@@ -1,8 +1,29 @@
+import { z } from "zod";
 import type {
   LoreMatchLog,
   LoreMatchResult,
 } from "../../../../shared/protocol/compute.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+
+const loreScanMessageSchema = z.object({
+  role: z.unknown().optional(),
+  displayName: z.unknown().optional(),
+  data: z.unknown().optional(),
+});
+
+const loreScanRequestSchema = z.object({
+  keys: z.unknown().optional(),
+  searchDepth: z.unknown().optional(),
+  regex: z.unknown().optional(),
+  all: z.unknown().optional(),
+  fullWordMatching: z.unknown().optional(),
+  dontSearchWhenRecursive: z.unknown().optional(),
+});
+
+const loreRecursiveEntrySchema = z.object({
+  source: z.unknown().optional(),
+  prompt: z.unknown().optional(),
+  data: z.unknown().optional(),
+});
 
 interface LoreScanOptions {
   username?: unknown;
@@ -34,11 +55,6 @@ const MAX_LORE_SEARCH_DEPTH = 10000;
 const MAX_LORE_REGEX_PATTERN_LENGTH = 2048;
 const LORE_REGEX_FLAGS = /^[dgimsuvy]*$/;
 
-function readField(value: unknown, key: string): unknown {
-  if (value === null || typeof value !== "object") return undefined;
-  return objectProperty(value, key);
-}
-
 function normalizeKeys(keys: unknown): string[] {
   if (!Array.isArray(keys)) return [];
   return keys
@@ -65,11 +81,11 @@ function buildMessageList(
 ): LoreMessageEntry[] {
   const sliced = messages.slice(messages.length - depth, messages.length);
   return sliced.map((msg, index) => {
-    const isUser = readField(msg, "role") === "user";
-    const displayName = isUser
-      ? username
-      : readField(msg, "displayName") || charName;
-    const data = String(readField(msg, "data") ?? "");
+    const parsed = loreScanMessageSchema.safeParse(msg);
+    const raw = parsed.success ? parsed.data : {};
+    const isUser = raw.role === "user";
+    const displayName = isUser ? username : raw.displayName || charName;
+    const data = String(raw.data ?? "");
     return {
       source: `message ${index} by ${isUser ? "user" : "char"}`,
       prompt: `\x01{{${displayName}}}:${data}\x01`,
@@ -79,28 +95,32 @@ function buildMessageList(
 }
 
 function toRequestView(value: unknown): LoreScanRequestView {
+  const parsed = loreScanRequestSchema.safeParse(value);
+  const raw = parsed.success ? parsed.data : {};
   return {
-    keys: normalizeKeys(readField(value, "keys")),
+    keys: normalizeKeys(raw.keys),
     searchDepth: Math.min(
       MAX_LORE_SEARCH_DEPTH,
-      Math.max(0, Math.floor(Number(readField(value, "searchDepth")) || 0)),
+      Math.max(0, Math.floor(Number(raw.searchDepth) || 0)),
     ),
-    regex: Boolean(readField(value, "regex")),
-    all: readField(value, "all") === true,
-    fullWordMatching: Boolean(readField(value, "fullWordMatching")),
-    dontSearchWhenRecursive: Boolean(
-      readField(value, "dontSearchWhenRecursive"),
-    ),
+    regex: Boolean(raw.regex),
+    all: raw.all === true,
+    fullWordMatching: Boolean(raw.fullWordMatching),
+    dontSearchWhenRecursive: Boolean(raw.dontSearchWhenRecursive),
   };
 }
 
 function toRecursiveEntries(value: unknown): LoreMessageEntry[] {
   if (!Array.isArray(value)) return [];
-  return value.map((item) => ({
-    source: `lorebook ${String(readField(item, "source") ?? "")}`,
-    prompt: String(readField(item, "prompt") ?? ""),
-    data: String(readField(item, "data") ?? ""),
-  }));
+  return value.map((item) => {
+    const parsed = loreRecursiveEntrySchema.safeParse(item);
+    const raw = parsed.success ? parsed.data : {};
+    return {
+      source: `lorebook ${String(raw.source ?? "")}`,
+      prompt: String(raw.prompt ?? ""),
+      data: String(raw.data ?? ""),
+    };
+  });
 }
 
 function stripCommentTags(text: string): string {

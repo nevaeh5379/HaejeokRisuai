@@ -8,7 +8,7 @@ import type {
   SqlCommit,
   SqlCommitResult,
 } from "../../../../shared/protocol/src/sqlCommit.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
 import type { BackendApiRouter } from "../../../api/router.ts";
 import { createStorageRouter } from "../api/storageRouter.ts";
 import { createStorageMutationObserver } from "../storage/mutationObserver.ts";
@@ -179,13 +179,47 @@ function asNumber(value: number): number {
   return Number(value);
 }
 
-/** Binds a proxied storage method to its receiver. 프록시된 저장소 메서드를 수신자에 바인딩한다. */
-function bindProxyMethod(target: object, value: unknown): unknown {
-  if (typeof value !== "function") return value;
-  const bound: unknown = Reflect.apply(Function.prototype.bind, value, [
-    target,
-  ]);
-  return bound;
+/**
+ * Builds a typed RPC storage view that forwards all `ISqlStorage` operations while making `close` a no-op.
+ * `close`를 무효화하면서 모든 `ISqlStorage` 작업을 전달하는 타입 안전한 RPC 저장소 뷰를 생성한다.
+ *
+ * @param active - Active shared storage handle. 활성 공유 저장소 핸들.
+ * @returns Storage view safe for remote RPC dispatch. 원격 RPC 디스패치에 안전한 저장소 뷰.
+ */
+function createRpcStorageView(active: ISqlStorage): ISqlStorage {
+  return {
+    table: active.table,
+    stats: active.stats,
+    revision: active.revision,
+    chat: active.chat,
+    message: active.message,
+    branch: active.branch,
+    backendKind: active.backendKind,
+    plugin: active.plugin,
+    character: active.character,
+    group: active.group,
+    authorNote: active.authorNote,
+    persona: active.persona,
+    preset: active.preset,
+    lorebook: active.lorebook,
+    module: active.module,
+    prompt: active.prompt,
+    script: active.script,
+    pluginCustomStorage: active.pluginCustomStorage,
+    setting: active.setting,
+    coldStorage: active.coldStorage,
+    restore: active.restore,
+    assetCatalog: active.assetCatalog,
+    isEnabled: () => active.isEnabled(),
+    getRevision: () => active.getRevision(),
+    getState: () => active.getState(),
+    init: () => active.init(),
+    close: async () => {},
+    getStorageSyncSummary: () => active.getStorageSyncSummary(),
+    exportSnapshot: () => active.exportSnapshot(),
+    commit: (commit) => active.commit(commit),
+    replace: (database, onProgress) => active.replace(database, onProgress),
+  };
 }
 
 /** Services required by the HTTP app and process lifecycle. HTTP 앱과 프로세스 생명주기에 필요한 서비스 모음. */
@@ -378,19 +412,8 @@ function createStorageRpcRouting(
   registry.register(postgresDriver);
   // Protect the shared server storage pool from remote client `root.close` RPCs.
   // 원격 클라이언트의 `root.close` RPC가 공유 서버 저장소 풀을 닫지 못하도록 보호한다.
-  const getRpcStorage = () => {
-    const active = storage.getStorage();
-    return new Proxy(active, {
-      get(target, prop) {
-        if (prop === "close") return async () => {};
-        const value: unknown =
-          typeof prop === "string"
-            ? objectProperty(target, prop)
-            : Object.getOwnPropertyDescriptor(target, prop)?.value;
-        return bindProxyMethod(target, value);
-      },
-    });
-  };
+  const getRpcStorage = (): ISqlStorage =>
+    createRpcStorageView(storage.getStorage());
   const router = createStorageRouter({
     drivers: registry,
     getStorage: getRpcStorage,

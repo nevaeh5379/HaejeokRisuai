@@ -1,6 +1,6 @@
+import { z } from "zod";
 import type { JsonObject } from "./json.ts";
 import { parseJsonObject } from "./jsonValue.ts";
-import { objectProperty } from "./objectProperty.ts";
 import type {
   ChatFailureResponse,
   ChatSuccessResponse,
@@ -48,6 +48,11 @@ type NormalizedNodeProviderRequest =
   | { value: NodeProviderExecutionRequest; error?: never }
   | { value?: never; error: string };
 
+const rawProviderExecutionRequestSchema = z.object({
+  format: z.unknown().optional(),
+  payload: z.unknown().optional(),
+});
+
 function parseFormat(value: unknown): number | null {
   if (
     typeof value !== "number" ||
@@ -66,15 +71,19 @@ function normalizeNodeProviderExecutionRequest(
 function normalizeNodeProviderExecutionRequest(
   input?: unknown,
 ): NormalizedNodeProviderRequest {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
+  if (Array.isArray(input)) {
+    return { error: "Request body must be an object" };
+  }
+  const parsed = rawProviderExecutionRequestSchema.safeParse(input);
+  if (!parsed.success) {
     return { error: "Request body must be an object" };
   }
 
-  const format = parseFormat(objectProperty(input, "format"));
+  const format = parseFormat(parsed.data.format);
   if (format === null) {
     return { error: "format must be an integer from 0 to 1000" };
   }
-  const payload = parseJsonObject(objectProperty(input, "payload"));
+  const payload = parseJsonObject(parsed.data.payload);
   if (!payload) return { error: "payload must be an object" };
 
   return { value: { format, payload } };

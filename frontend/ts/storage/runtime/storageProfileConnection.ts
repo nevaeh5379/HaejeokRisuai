@@ -1,5 +1,5 @@
 import { isCapacitor, isNodeServer, isTauri } from "../../core/platform";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 import { NodeStorage } from "../files/nodeStorage";
 import { createRemoteNodeApiClient } from "./nodeApiClient";
 import type { NodeApiClient } from "@risuai/storage-remote/nodeApiClient";
@@ -9,15 +9,19 @@ import {
   type StorageProfilePlatform,
 } from "./storageProfile";
 
+const globalProtocolSchema = z.object({
+  location: z.object({
+    protocol: z.string(),
+  }),
+});
+
 /**
  * Reads the current page protocol from the global location object.
  * 전역 위치 객체에서 현재 페이지 프로토콜을 읽음.
  */
 function readPageProtocol(): string | undefined {
-  const location = objectProperty(globalThis, "location");
-  if (location === null || typeof location !== "object") return undefined;
-  const protocol = objectProperty(location, "protocol");
-  return typeof protocol === "string" ? protocol : undefined;
+  const parsed = globalProtocolSchema.safeParse(globalThis);
+  return parsed.success ? parsed.data.location.protocol : undefined;
 }
 
 export function getCurrentStorageProfilePlatform(): StorageProfilePlatform {

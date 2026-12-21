@@ -1,8 +1,12 @@
 import { Hono, type Context } from "hono";
 import type { Configuration } from "openid-client";
+import { z } from "zod";
 import { loadOpenid } from "../../util/runtimeModules.ts";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
+
+const oauthRegistrationSchema = z.object({
+  client_id: z.string().catch(""),
+  client_secret: z.string().catch(""),
+});
 
 /**
  * Mutable OAuth2 client state shared with the node server.
@@ -26,10 +30,6 @@ export interface OAuthRouteDependencies {
   getRequestUrl: (request: Request) => URL;
   /** Persists the exchanged access token. 교환된 액세스 토큰을 영속화한다. */
   commitAccessToken: (accessToken: string) => void;
-}
-
-function readString(value: unknown): string {
-  return typeof value === "string" ? value : "";
 }
 
 async function registerClient(
@@ -75,12 +75,12 @@ async function registerClient(
     );
     return null;
   }
-  const registrationData = parseJsonObject(await registrationResponse.json());
-  const clientId = registrationData
-    ? readString(objectProperty(registrationData, "client_id"))
-    : "";
-  const clientSecret = registrationData
-    ? readString(objectProperty(registrationData, "client_secret"))
+  const registration = oauthRegistrationSchema.safeParse(
+    await registrationResponse.json(),
+  );
+  const clientId = registration.success ? registration.data.client_id : "";
+  const clientSecret = registration.success
+    ? registration.data.client_secret
     : "";
   oauthData.client_id = clientId;
   oauthData.client_secret = clientSecret;

@@ -2,6 +2,7 @@
  * Prepared submodel tag-request execution and parsing for the Node executor.
  * Node 실행기의 보조 모델 태그 요청 실행 및 파싱 모듈.
  */
+import { z } from "zod";
 import {
   describeIllustrationError,
   IllustrationRequestError,
@@ -10,7 +11,6 @@ import {
 } from "../../../../shared/protocol/src/illustration.ts";
 import type { IllustrationRecord } from "../../../../shared/protocol/src/illustrationRunner.ts";
 import { illustrationJobKey } from "../../../../shared/protocol/src/illustrationRunner.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import {
@@ -32,6 +32,17 @@ export interface TagRequestContext {
   inputs: Map<string, IllustrationTagRequest | undefined>;
 }
 
+const echoBodySchema = z.object({
+  delayMs: z.unknown().optional(),
+  message: z.unknown().optional(),
+});
+
+const tagRequestEnvelopeSchema = z.object({
+  url: z.unknown().optional(),
+  body: z.unknown().optional(),
+  headers: z.unknown().optional(),
+});
+
 /**
  * Waits out an Echo delay and returns the echoed message.
  * Echo 지연을 기다린 뒤 응답 메시지를 반환한다.
@@ -39,11 +50,12 @@ export interface TagRequestContext {
 export async function echoTagMessage(
   body: JsonObject,
 ): Promise<string> {
-  const delayMs = Number(objectProperty(body, "delayMs")) || 0;
+  const parsed = echoBodySchema.safeParse(body);
+  const delayMs = Number(parsed.success ? parsed.data.delayMs : undefined) || 0;
   await new Promise((resolve) =>
     setTimeout(resolve, Math.min(HORDE_POLL_TIMEOUT_MS, Math.max(0, delayMs))),
   );
-  const message = objectProperty(body, "message");
+  const message = parsed.success ? parsed.data.message : undefined;
   return String(message ?? "Echo Message");
 }
 
@@ -189,14 +201,15 @@ export function parseTagRequest(
   value: unknown,
 ): IllustrationTagRequest | undefined {
   if (value === undefined) return undefined;
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+  const parsed = tagRequestEnvelopeSchema.safeParse(value);
+  if (!parsed.success) {
     throw new TypeError("Invalid submodel request");
   }
-  const url = objectProperty(value, "url");
+  const url = parsed.data.url;
   if (typeof url !== "string") throw new TypeError("Invalid submodel url");
-  const body = parseJsonObject(objectProperty(value, "body"));
+  const body = parseJsonObject(parsed.data.body);
   if (!body) throw new TypeError("Invalid submodel body");
-  const headers = parseTagRequestHeaders(objectProperty(value, "headers"));
+  const headers = parseTagRequestHeaders(parsed.data.headers);
   const request: IllustrationTagRequest = { url, headers, body };
   if ("stream" in body) body.stream = false;
   if (Buffer.byteLength(JSON.stringify(request)) > MAX_TAG_REQUEST_BYTES) {

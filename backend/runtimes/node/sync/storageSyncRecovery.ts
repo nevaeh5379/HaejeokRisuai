@@ -5,9 +5,9 @@ import * as fs from "fs";
 import * as path from "path";
 import { pipeline } from "stream/promises";
 import { Readable, Transform, type Writable } from "stream";
+import { z } from "zod";
 import type { JsonObject } from "../../../../shared/protocol/json.ts";
-import { parseJsonObject, parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+import { parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
 import type {
   AssetPlan,
@@ -17,6 +17,42 @@ import type {
 
 const RECOVERY_VERSION = 1;
 const RECOVERY_ASSET_CONCURRENCY = 2;
+
+const recoveryDatabasePointSchema = z.object({
+  storageRevision: z.number(),
+  revisionId: z.number().nullable().optional(),
+  initialized: z.boolean(),
+});
+
+const recoveryAssetRecordSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  existed: z.boolean(),
+  size: z.number().optional(),
+  sha256: z.string().optional(),
+});
+
+const recoverySnapshotSchema = z.object({
+  version: z.literal(RECOVERY_VERSION),
+  id: z.string(),
+  state: z.enum(["preparing", "prepared", "current"]),
+  sessionId: z.string(),
+  serverRevision: z.number(),
+  assetPlanSha256: z.string(),
+  createdAt: z.number(),
+  database: recoveryDatabasePointSchema,
+  assets: z.array(recoveryAssetRecordSchema),
+  promotedAt: z.number().optional().catch(undefined),
+});
+
+const currentPointerSchema = z.object({
+  version: z.literal(RECOVERY_VERSION),
+  id: z.string(),
+});
+
+const summaryInitializedSchema = z.object({
+  initialized: z.unknown().optional(),
+});
 
 class StorageSyncRecoveryError extends Error {
   readonly code: string;
@@ -205,140 +241,43 @@ async function writeAssetFromFile(
   );
 }
 
-function snapshotString(source: object, key: string): string | null {
-  const field = objectProperty(source, key);
-  return typeof field === "string" ? field : null;
-}
-
-function snapshotNumber(source: object, key: string): number | null {
-  const field = objectProperty(source, key);
-  return typeof field === "number" ? field : null;
-}
-
-function parseDatabasePoint(value: unknown): RecoveryDatabasePoint | null {
-  if (!value || typeof value !== "object") return null;
-  const storageRevision = objectProperty(value, "storageRevision");
-  const revisionId = objectProperty(value, "revisionId");
-  const initialized = objectProperty(value, "initialized");
-  if (typeof storageRevision !== "number" || typeof initialized !== "boolean") {
-    return null;
-  }
-  if (
-    revisionId !== null &&
-    revisionId !== undefined &&
-    typeof revisionId !== "number"
-  ) {
-    return null;
-  }
-  return {
-    storageRevision,
-    revisionId: revisionId ?? null,
-    initialized,
+/**
+ * Converts a validated asset record into the snapshot representation without undefined optional keys.
+ * 검증된 에셋 레코드를 undefined 선택적 키가 없는 스냅샷 표현으로 변환합니다.
+ */
+function toAssetRecord(
+  parsed: z.infer<typeof recoveryAssetRecordSchema>,
+): RecoveryAssetRecord {
+  const record: RecoveryAssetRecord = {
+    id: parsed.id,
+    key: parsed.key,
+    existed: parsed.existed,
   };
-}
-
-interface AssetRecordIdentity {
-  id: string;
-  key: string;
-  existed: boolean;
-}
-
-interface AssetRecordHashes {
-  size?: number;
-  sha256?: string;
-}
-
-function parseAssetIdentity(value: object): AssetRecordIdentity | null {
-  const id = objectProperty(value, "id");
-  const key = objectProperty(value, "key");
-  const existed = objectProperty(value, "existed");
-  if (
-    typeof id !== "string" ||
-    typeof key !== "string" ||
-    typeof existed !== "boolean"
-  ) {
-    return null;
-  }
-  return { id, key, existed };
-}
-
-function parseAssetHashes(value: object): AssetRecordHashes | null {
-  const size = objectProperty(value, "size");
-  const sha256 = objectProperty(value, "sha256");
-  if (size !== undefined && typeof size !== "number") return null;
-  if (sha256 !== undefined && typeof sha256 !== "string") return null;
-  const hashes: AssetRecordHashes = {};
-  if (typeof size === "number") hashes.size = size;
-  if (typeof sha256 === "string") hashes.sha256 = sha256;
-  return hashes;
-}
-
-function parseAssetRecord(value: unknown): RecoveryAssetRecord | null {
-  if (!value || typeof value !== "object") return null;
-  const identity = parseAssetIdentity(value);
-  const hashes = parseAssetHashes(value);
-  if (!identity || !hashes) return null;
-  return { ...identity, ...hashes };
-}
-
-function parseSnapshotState(value: unknown): RecoverySnapshot["state"] | null {
-  if (value === "preparing" || value === "prepared" || value === "current") {
-    return value;
-  }
-  return null;
-}
-
-interface SnapshotScalars {
-  id: string;
-  state: RecoverySnapshot["state"];
-  sessionId: string;
-  serverRevision: number;
-  assetPlanSha256: string;
-  createdAt: number;
-}
-
-function parseSnapshotScalars(parsed: JsonObject): SnapshotScalars | null {
-  const version = objectProperty(parsed, "version");
-  if (version !== RECOVERY_VERSION) return null;
-  const id = objectProperty(parsed, "id");
-  const state = parseSnapshotState(objectProperty(parsed, "state"));
-  const sessionId = snapshotString(parsed, "sessionId");
-  const serverRevision = snapshotNumber(parsed, "serverRevision");
-  const assetPlanSha256 = snapshotString(parsed, "assetPlanSha256");
-  const createdAt = snapshotNumber(parsed, "createdAt");
-  if (typeof id !== "string" || !state) return null;
-  if (
-    sessionId === null ||
-    serverRevision === null ||
-    assetPlanSha256 === null ||
-    createdAt === null
-  ) {
-    return null;
-  }
-  return { id, state, sessionId, serverRevision, assetPlanSha256, createdAt };
+  if (parsed.size !== undefined) record.size = parsed.size;
+  if (parsed.sha256 !== undefined) record.sha256 = parsed.sha256;
+  return record;
 }
 
 function parseRecoverySnapshot(value: unknown): RecoverySnapshot | null {
-  const parsed = parseJsonObject(value);
-  if (!parsed) return null;
-  const scalars = parseSnapshotScalars(parsed);
-  const database = parseDatabasePoint(objectProperty(parsed, "database"));
-  const assetsValue = objectProperty(parsed, "assets");
-  if (!scalars || !database || !Array.isArray(assetsValue)) return null;
-  const assets: RecoveryAssetRecord[] = [];
-  for (const item of assetsValue) {
-    const record = parseAssetRecord(item);
-    if (!record) return null;
-    assets.push(record);
-  }
-  const promotedAt = snapshotNumber(parsed, "promotedAt");
+  const parsed = recoverySnapshotSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const data = parsed.data;
   const snapshot: RecoverySnapshot = {
     version: RECOVERY_VERSION,
-    ...scalars,
-    database,
-    assets,
+    id: data.id,
+    state: data.state,
+    sessionId: data.sessionId,
+    serverRevision: data.serverRevision,
+    assetPlanSha256: data.assetPlanSha256,
+    createdAt: data.createdAt,
+    database: {
+      storageRevision: data.database.storageRevision,
+      revisionId: data.database.revisionId ?? null,
+      initialized: data.database.initialized,
+    },
+    assets: data.assets.map(toAssetRecord),
   };
-  if (promotedAt !== null) snapshot.promotedAt = promotedAt;
+  if (data.promotedAt !== undefined) snapshot.promotedAt = data.promotedAt;
   return snapshot;
 }
 
@@ -419,11 +358,9 @@ class StorageSyncRecoveryStore {
       const pointer = parseJsonValue(
         JSON.parse(fs.readFileSync(this.currentPath(), "utf8")),
       );
-      if (!pointer || typeof pointer !== "object") return null;
-      if (objectProperty(pointer, "version") !== RECOVERY_VERSION) return null;
-      const pointerId = objectProperty(pointer, "id");
-      if (typeof pointerId !== "string") return null;
-      return this.read(snapshotId(pointerId));
+      const parsed = currentPointerSchema.safeParse(pointer);
+      if (!parsed.success) return null;
+      return this.read(snapshotId(parsed.data.id));
     } catch (error) {
       if (errorCode(error) === "ENOENT") return null;
       throw error;
@@ -541,7 +478,7 @@ class StorageSyncRecoveryStore {
     if (existing) return existing;
 
     await this.resetSnapshotDirectory(id);
-    const summary = parseJsonObject(session.summary) ?? {};
+    const summary = summaryInitializedSchema.safeParse(session.summary);
     const metadata: RecoverySnapshot = {
       version: RECOVERY_VERSION,
       id,
@@ -553,7 +490,9 @@ class StorageSyncRecoveryStore {
       database: {
         storageRevision: Number(session.serverRevision),
         revisionId: null,
-        initialized: Boolean(objectProperty(summary, "initialized")),
+        initialized: summary.success
+          ? Boolean(summary.data.initialized)
+          : false,
       },
       assets: [],
     };

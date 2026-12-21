@@ -4,12 +4,17 @@ import * as fs from "fs";
 import * as fsp from "fs/promises";
 import * as path from "path";
 import webpush from "web-push";
+import { z } from "zod";
 import type { JsonValue } from "../../../../shared/protocol/json.ts";
 import {
   parseJsonObject,
   parseJsonValue,
 } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+
+const pushErrorSchema = z.object({
+  code: z.unknown().optional(),
+  statusCode: z.unknown().optional(),
+});
 
 const SUBSCRIPTIONS_FILE = "push-subscriptions.json";
 // A subscription whose push endpoint keeps failing (expired/unsubscribed)
@@ -93,9 +98,16 @@ function generateVapidKeys(): VapidKeyPair {
   return webpush.generateVAPIDKeys();
 }
 
-function readErrorProperty(error: unknown, key: string): unknown {
-  if (typeof error !== "object" || error === null) return undefined;
-  return objectProperty(error, key);
+/**
+ * Extracts known error properties from an unknown thrown error object.
+ * 알 수 없는 예외 객체에서 알려진 오류 속성을 추출한다.
+ *
+ * @param error - Unknown error value. 알 수 없는 예외 값.
+ * @returns Parsed error fields, or null when not an object. 파싱된 오류 필드, 객체가 아니면 null.
+ */
+function parsePushError(error: unknown) {
+  const parsed = pushErrorSchema.safeParse(error);
+  return parsed.success ? parsed.data : null;
 }
 
 function toLoggable(value: unknown): JsonValue | object {
@@ -224,7 +236,7 @@ function loadPersistedSubscriptions(state: PushManagerState): void {
       JSON.parse(fs.readFileSync(state.filePath, "utf8")),
     );
   } catch (error) {
-    if (readErrorProperty(error, "code") !== "ENOENT") {
+    if (parsePushError(error)?.code !== "ENOENT") {
       state.logger.warn?.(
         "[push] failed to load subscriptions",
         toLoggable(error),
@@ -271,7 +283,7 @@ async function sendNotification(
     subscription.failures = 0;
     return true;
   } catch (error) {
-    const rawStatusCode = readErrorProperty(error, "statusCode");
+    const rawStatusCode = parsePushError(error)?.statusCode;
     const statusCode =
       typeof rawStatusCode === "number" ? rawStatusCode : undefined;
     if (statusCode === 404 || statusCode === 410) {

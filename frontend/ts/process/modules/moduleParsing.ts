@@ -3,9 +3,8 @@ import {
   triggerConditionSchema,
   triggerEffectSchema,
 } from "../../character/cards/importTriggerSchema";
-import type { JsonObject } from "@risuai/protocol/json.ts";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { ModuleRequestRule } from "@risuai/protocol/domain/moduleRequestRules.ts";
 import type {
@@ -20,19 +19,38 @@ import type {
 import { decodeRPack, encodeRPack } from "../../rpack/rpack_js";
 
 const bytesSchema = z.instanceof(Uint8Array);
+const BLOCKED_OBJECT_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+/**
+ * Reads a non-blocked own property value from a parsed JSON object.
+ * 파싱된 JSON 객체에서 차단되지 않은 자체 속성 값을 읽습니다.
+ */
+function readOwnJsonValue(
+  obj: JsonObject,
+  key: string,
+): JsonValue | undefined {
+  if (BLOCKED_OBJECT_KEYS.has(key) || !Object.hasOwn(obj, key)) {
+    return undefined;
+  }
+  return obj[key];
+}
 
 function readString(obj: JsonObject, key: string): string | undefined {
-  const value = objectProperty(obj, key);
+  const value = readOwnJsonValue(obj, key);
   return typeof value === "string" ? value : undefined;
 }
 
 function readNumber(obj: JsonObject, key: string): number | undefined {
-  const value = objectProperty(obj, key);
+  const value = readOwnJsonValue(obj, key);
   return typeof value === "number" ? value : undefined;
 }
 
 function readBoolean(obj: JsonObject, key: string): boolean | undefined {
-  const value = objectProperty(obj, key);
+  const value = readOwnJsonValue(obj, key);
   return typeof value === "boolean" ? value : undefined;
 }
 
@@ -104,17 +122,17 @@ function parseLoreBookNestedOptions(
   obj: JsonObject,
   entry: loreBook,
 ): void {
-  const extentions = parseJsonObject(objectProperty(obj, "extentions"));
+  const extentions = parseJsonObject(readOwnJsonValue(obj, "extentions"));
   if (extentions) {
     const caseSensitive = readBoolean(extentions, "risu_case_sensitive");
     if (caseSensitive !== undefined) {
       entry.extentions = { risu_case_sensitive: caseSensitive };
     }
   }
-  const loreCache = parseJsonObject(objectProperty(obj, "loreCache"));
+  const loreCache = parseJsonObject(readOwnJsonValue(obj, "loreCache"));
   if (loreCache) {
     const key = readString(loreCache, "key");
-    const data = readStringArray(objectProperty(loreCache, "data"));
+    const data = readStringArray(readOwnJsonValue(loreCache, "data"));
     if (key !== undefined && data !== undefined) {
       entry.loreCache = { key, data };
     }
@@ -147,7 +165,7 @@ function parseLoreBook(value: unknown): loreBook | null {
     insertorder: readNumber(obj, "insertorder") ?? 0,
     comment: readString(obj, "comment") ?? "",
     content: readString(obj, "content") ?? "",
-    mode: parseLoreMode(objectProperty(obj, "mode")),
+    mode: parseLoreMode(readOwnJsonValue(obj, "mode")),
     alwaysActive: readBoolean(obj, "alwaysActive") ?? false,
     selective: readBoolean(obj, "selective") ?? false,
   };
@@ -198,9 +216,9 @@ function parseTriggerScriptFromObject(
 ): triggerscript {
   const trigger: triggerscript = {
     comment: readString(obj, "comment") ?? "",
-    type: parseTriggerType(objectProperty(obj, "type")),
-    conditions: parseConditions(objectProperty(obj, "conditions")),
-    effect: parseEffects(objectProperty(obj, "effect")),
+    type: parseTriggerType(readOwnJsonValue(obj, "type")),
+    conditions: parseConditions(readOwnJsonValue(obj, "conditions")),
+    effect: parseEffects(readOwnJsonValue(obj, "effect")),
   };
   const lowLevelAccess = readBoolean(obj, "lowLevelAccess");
   if (lowLevelAccess !== undefined) trigger.lowLevelAccess = lowLevelAccess;
@@ -209,7 +227,7 @@ function parseTriggerScriptFromObject(
   const sourceModuleId = readString(obj, "sourceModuleId");
   if (sourceModuleId !== undefined) trigger.sourceModuleId = sourceModuleId;
   const sandboxOwnerModuleIds = readStringArray(
-    objectProperty(obj, "sandboxOwnerModuleIds"),
+    readOwnJsonValue(obj, "sandboxOwnerModuleIds"),
   );
   if (sandboxOwnerModuleIds !== undefined) {
     trigger.sandboxOwnerModuleIds = sandboxOwnerModuleIds;
@@ -225,7 +243,7 @@ function parseTriggerScriptFromObject(
     trigger.sandboxInstanceId = sandboxInstanceId;
   }
   const sandboxModuleIds = readStringArray(
-    objectProperty(obj, "sandboxModuleIds"),
+    readOwnJsonValue(obj, "sandboxModuleIds"),
   );
   if (sandboxModuleIds !== undefined) trigger.sandboxModuleIds = sandboxModuleIds;
   return trigger;
@@ -308,7 +326,7 @@ function parseModuleRequestRule(value: unknown): ModuleRequestRule | null {
   const obj = parseJsonObject(value);
   if (!obj) return null;
   const enabled = readBoolean(obj, "enabled");
-  const phrases = readStringArray(objectProperty(obj, "phrases"));
+  const phrases = readStringArray(readOwnJsonValue(obj, "phrases"));
   if (enabled === undefined || phrases === undefined) return null;
   const rule: ModuleRequestRule = { enabled, phrases };
   const sourceModuleId = readString(obj, "sourceModuleId");
@@ -363,18 +381,18 @@ function assignOptionalModuleCollections(
   module: RisuModule,
   obj: JsonObject,
 ): void {
-  const lorebook = parseLoreBookArray(objectProperty(obj, "lorebook"));
+  const lorebook = parseLoreBookArray(readOwnJsonValue(obj, "lorebook"));
   if (lorebook) module.lorebook = lorebook;
-  const regex = parseCustomScriptArray(objectProperty(obj, "regex"));
+  const regex = parseCustomScriptArray(readOwnJsonValue(obj, "regex"));
   if (regex) module.regex = regex;
-  const trigger = parseTriggerScriptArray(objectProperty(obj, "trigger"));
+  const trigger = parseTriggerScriptArray(readOwnJsonValue(obj, "trigger"));
   if (trigger) module.trigger = trigger;
-  const assets = parseAssets(objectProperty(obj, "assets"));
+  const assets = parseAssets(readOwnJsonValue(obj, "assets"));
   if (assets) module.assets = assets;
-  const mcp = parseMCPModule(objectProperty(obj, "mcp"));
+  const mcp = parseMCPModule(readOwnJsonValue(obj, "mcp"));
   if (mcp) module.mcp = mcp;
   const rules = parseModuleRequestRules(
-    objectProperty(obj, "subModelRequestRules"),
+    readOwnJsonValue(obj, "subModelRequestRules"),
   );
   if (rules) module.subModelRequestRules = rules;
 }
@@ -445,14 +463,14 @@ function firstJoinedKeys(
 }
 
 function parseExternalLorebookEntry(obj: JsonObject): loreBook {
-  const keyArray = readStringArray(objectProperty(obj, "key"));
-  const keysArray = readStringArray(objectProperty(obj, "keys"));
-  const keywordsArray = readStringArray(objectProperty(obj, "keywords"));
+  const keyArray = readStringArray(readOwnJsonValue(obj, "key"));
+  const keysArray = readStringArray(readOwnJsonValue(obj, "keys"));
+  const keywordsArray = readStringArray(readOwnJsonValue(obj, "keywords"));
   const secondaryKeys = readStringArray(
-    objectProperty(obj, "secondary_keys"),
+    readOwnJsonValue(obj, "secondary_keys"),
   );
   const contextConfig = parseJsonObject(
-    objectProperty(obj, "contextConfig"),
+    readOwnJsonValue(obj, "contextConfig"),
   );
   const budgetPriority = contextConfig
     ? readNumber(contextConfig, "budgetPriority")
@@ -493,8 +511,9 @@ export function convertExternalLorebookValue(
   const entries = parseJsonObject(value);
   if (!entries) return null;
   const lore: loreBook[] = [];
-  for (const key of Object.keys(entries)) {
-    const obj = parseJsonObject(objectProperty(entries, key));
+  for (const [key, entryValue] of Object.entries(entries)) {
+    if (BLOCKED_OBJECT_KEYS.has(key)) continue;
+    const obj = parseJsonObject(entryValue);
     if (obj) lore.push(parseExternalLorebookEntry(obj));
   }
   return lore;

@@ -2,7 +2,6 @@ import type { Database } from "../../../shared/protocol/domain/legacy/database.t
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { SqlCommit } from "../../../shared/protocol/src/sqlCommit.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 
 function jsonArray(value: JsonValue | undefined): JsonValue[] {
   return Array.isArray(value) ? value : [];
@@ -27,8 +26,7 @@ function rootUpserts(database: JsonObject) {
 }
 
 function pluginStorageUpserts(database: JsonObject) {
-  const value = objectProperty(database, "pluginCustomStorage");
-  const record = parseJsonObject(value);
+  const record = parseJsonObject(database.pluginCustomStorage);
   if (!record) return [];
   return Object.entries(record).map(([key, value]) => ({ key, value }));
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Hono, MiddlewareHandler } from "hono";
+import { z } from "zod";
 import {
   isIllustrationBusy,
   needsIllustrationTags,
@@ -19,7 +20,6 @@ import {
   type IllustrationTarget,
 } from "../../../../shared/protocol/src/illustration.ts";
 import type { SettingFields } from "../../../../shared/protocol/domain/setting.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import type { ISqlStorage } from "../../../../shared/storage/src/sqlStorage.ts";
 import type {
   SqlCommit,
@@ -227,9 +227,26 @@ function hasControlCharacter(value: string): boolean {
   return false;
 }
 
-/** Reads and validates a target identifier field. 대상 식별자 필드를 읽어 검증한다. */
-function readTargetField(source: object, key: string): string {
-  const value = objectProperty(source, key);
+const illustrationTargetEnvelopeSchema = z.object({
+  characterId: z.unknown().optional(),
+  chatId: z.unknown().optional(),
+  messageId: z.unknown().optional(),
+  illustrationId: z.unknown().optional(),
+});
+
+const illustrationJobInputSchema = illustrationTargetEnvelopeSchema.extend({
+  version: z.unknown().optional(),
+  action: z.unknown().optional(),
+  tagRequest: z.unknown().optional(),
+  selectedImageId: z.string().optional().catch(undefined),
+});
+
+const retryBodySchema = z.object({
+  action: z.unknown().optional(),
+});
+
+/** Validates a target identifier field value. 대상 식별자 필드 값을 검증한다. */
+function validateTargetField(value: unknown, key: string): string {
   if (
     typeof value !== "string" ||
     !value.length ||
@@ -246,14 +263,18 @@ function readTargetField(source: object, key: string): string {
  * HTTP 입력의 대상 ID를 검증하고 허용된 필드만 복사한다.
  */
 function normalizeTarget(value: unknown): IllustrationTarget {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+  const parsed = illustrationTargetEnvelopeSchema.safeParse(value);
+  if (!parsed.success) {
     throw new TypeError("Invalid illustration target");
   }
   return {
-    characterId: readTargetField(value, "characterId"),
-    chatId: readTargetField(value, "chatId"),
-    messageId: readTargetField(value, "messageId"),
-    illustrationId: readTargetField(value, "illustrationId"),
+    characterId: validateTargetField(parsed.data.characterId, "characterId"),
+    chatId: validateTargetField(parsed.data.chatId, "chatId"),
+    messageId: validateTargetField(parsed.data.messageId, "messageId"),
+    illustrationId: validateTargetField(
+      parsed.data.illustrationId,
+      "illustrationId",
+    ),
   };
 }
 
@@ -447,21 +468,13 @@ async function resolveIllustrationContext(
   };
 }
 
-/** Reads the selected image id for regeneration. 재생성할 선택 이미지 id를 읽는다. */
-function parseSelectedImageId(value: unknown): string | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return undefined;
-  }
-  const selected = objectProperty(value, "selectedImageId");
-  return typeof selected === "string" ? selected : undefined;
-}
-
 /** Parsed job input fields. 파싱된 잡 입력 필드. */
 interface ParsedJobInput {
-  source: object;
   target: IllustrationTarget;
   version: number;
   action?: IllustrationAction;
+  tagRequest: unknown;
+  selectedImageId?: string;
 }
 
 /** Validates the action discriminator of an acceptance request. 접수 요청의 액션 판별자를 검증한다. */
@@ -475,11 +488,12 @@ function parseJobAction(value: unknown): IllustrationAction | undefined {
 
 /** Validates target, version, and action of an acceptance request. 접수 요청의 대상, 버전, 액션을 검증한다. */
 function parseIllustrationJobInput(raw: unknown): ParsedJobInput {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+  const parsed = illustrationJobInputSchema.safeParse(raw);
+  if (!parsed.success) {
     throw new TypeError("Invalid illustration target");
   }
   const target = normalizeTarget(raw);
-  const version = objectProperty(raw, "version");
+  const version = parsed.data.version;
   if (
     typeof version !== "number" ||
     !Number.isSafeInteger(version) ||
@@ -488,10 +502,11 @@ function parseIllustrationJobInput(raw: unknown): ParsedJobInput {
     throw new TypeError("Invalid illustration version");
   }
   return {
-    source: raw,
     target,
     version,
-    action: parseJobAction(objectProperty(raw, "action")),
+    action: parseJobAction(parsed.data.action),
+    tagRequest: parsed.data.tagRequest,
+    selectedImageId: parsed.data.selectedImageId,
   };
 }
 
@@ -600,7 +615,7 @@ async function runAcceptance(
   ) {
     return { runId: context.runId, illustration: existingItem };
   }
-  const request = parseTagRequest(objectProperty(input.source, "tagRequest"));
+  const request = parseTagRequest(input.tagRequest);
   const key = illustrationJobKey(target);
   context.accepting.add(key);
   let record: IllustrationRecord | null;
@@ -611,7 +626,7 @@ async function runAcceptance(
       change: buildAcceptanceChange(context.runId, {
         action: input.action,
         illustration,
-        selectedImageId: parseSelectedImageId(input.source),
+        selectedImageId: input.selectedImageId,
         request,
       }),
       interrupt: Boolean(input.action),
@@ -729,7 +744,8 @@ function withRetryAction(body: unknown): unknown {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return { action: "retry" };
   }
-  const action = objectProperty(body, "action");
+  const parsed = retryBodySchema.safeParse(body);
+  const action = parsed.success ? parsed.data.action : undefined;
   return { ...body, action: action ?? "retry" };
 }
 

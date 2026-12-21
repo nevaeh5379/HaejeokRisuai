@@ -1,8 +1,28 @@
 "use strict";
 
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+import { z } from "zod";
 import { createStorageSyncSummary } from "./storageSync.ts";
+
+const summaryFieldsSchema = z.object({
+  protocolVersion: z.unknown().optional(),
+  revision: z.unknown().optional(),
+  initialized: z.unknown().optional(),
+  records: z.unknown().optional(),
+  assets: z.unknown().optional(),
+});
+
+const skippedAssetsResultSchema = z.object({
+  verifiedCount: z.unknown().optional(),
+});
+
+const sqlValidationResultSchema = z.object({
+  sourceRevision: z.unknown().optional(),
+  recordCount: z.unknown().optional(),
+});
+
+const applyReadyAssetsResultSchema = z.object({
+  applied: z.unknown().optional(),
+});
 import type {
   RecoveryAssetStorage,
   StorageSyncRecoveryStore,
@@ -25,13 +45,14 @@ class StorageSyncFinalizeError extends Error {
 }
 
 function summaryFingerprint(summary?: unknown): string {
-  const parsed = parseJsonObject(summary) ?? {};
+  const parsed = summaryFieldsSchema.safeParse(summary);
+  const fields = parsed.success ? parsed.data : {};
   return JSON.stringify({
-    protocolVersion: objectProperty(parsed, "protocolVersion"),
-    revision: objectProperty(parsed, "revision"),
-    initialized: objectProperty(parsed, "initialized"),
-    records: objectProperty(parsed, "records"),
-    assets: objectProperty(parsed, "assets"),
+    protocolVersion: fields.protocolVersion,
+    revision: fields.revision,
+    initialized: fields.initialized,
+    records: fields.records,
+    assets: fields.assets,
   });
 }
 
@@ -143,9 +164,13 @@ async function preflightStorageSyncFinalize(
     session,
     assetStorage,
   );
-  const skipped = parseJsonObject(skippedAssets) ?? {};
-  const validation = parseJsonObject(await sqlStaging.validate(session)) ?? {};
-  const sourceRevision = objectProperty(validation, "sourceRevision");
+  const skipped = skippedAssetsResultSchema.safeParse(skippedAssets);
+  const skippedData = skipped.success ? skipped.data : {};
+  const validation = sqlValidationResultSchema.safeParse(
+    await sqlStaging.validate(session),
+  );
+  const validationData = validation.success ? validation.data : {};
+  const sourceRevision = validationData.sourceRevision;
   if (sourceRevision !== session.peerRevision) {
     throw new StorageSyncFinalizeError(
       "Validated SQL source revision does not match the sync session",
@@ -157,8 +182,8 @@ async function preflightStorageSyncFinalize(
     status: "ready",
     targetRevision: currentSummary.revision,
     sourceRevision,
-    recordCount: objectProperty(validation, "recordCount"),
-    skippedAssetsVerified: objectProperty(skipped, "verifiedCount"),
+    recordCount: validationData.recordCount,
+    skippedAssetsVerified: skippedData.verifiedCount,
   };
 }
 
@@ -336,9 +361,9 @@ async function applyStagedSync(
     recoveryStore,
     applySqlRecords,
   } = options;
-  const assets = parseJsonObject(
+  const assets = applyReadyAssetsResultSchema.safeParse(
     await assetStaging.applyReadyAssets(session, assetStorage),
-  ) ?? {};
+  );
   const transaction = await sqlStorage.runStorageSyncFinalizeTransaction(
     Number(session.serverRevision),
     async (client, transactionContext) => {
@@ -357,7 +382,10 @@ async function applyStagedSync(
       return { sqlResult };
     },
   );
-  return { assetsApplied: objectProperty(assets, "applied"), transaction };
+  return {
+    assetsApplied: assets.success ? assets.data.applied : undefined,
+    transaction,
+  };
 }
 
 async function rollbackAssets(

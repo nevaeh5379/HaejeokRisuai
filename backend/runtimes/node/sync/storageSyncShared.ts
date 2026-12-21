@@ -1,9 +1,25 @@
 "use strict";
 
 import * as fs from "node:fs";
+import { z } from "zod";
 import { STORAGE_SYNC_CHUNK_SIZE_BYTES } from "./storageSync.ts";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+
+const assetPlanEntrySchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  state: z.string(),
+  size: z.number(),
+  sha256: z.string(),
+});
+
+const assetPlanSchema = z.object({
+  remainingBytes: z.number(),
+  assets: z.array(assetPlanEntrySchema),
+});
+
+const errorCodeSchema = z.object({
+  code: z.string(),
+});
 
 /** Runtime view of a storage-sync session carried into finalize/recovery. */
 export interface FinalizeSessionView {
@@ -31,41 +47,10 @@ export interface AssetPlan {
   assets: AssetPlanEntry[];
 }
 
-function parsePlanEntry(value: unknown): AssetPlanEntry | null {
-  if (!value || typeof value !== "object") return null;
-  const id = objectProperty(value, "id");
-  const key = objectProperty(value, "key");
-  const state = objectProperty(value, "state");
-  const size = objectProperty(value, "size");
-  const sha256 = objectProperty(value, "sha256");
-  if (
-    typeof id !== "string" ||
-    typeof key !== "string" ||
-    typeof state !== "string" ||
-    typeof size !== "number" ||
-    typeof sha256 !== "string"
-  ) {
-    return null;
-  }
-  return { id, key, state, size, sha256 };
-}
-
 /** Validates a staging plan into an `AssetPlan`. 스테이징 플랜을 `AssetPlan`으로 검증한다. */
 export function parseAssetPlan(value: unknown): AssetPlan | null {
-  const parsed = parseJsonObject(value);
-  if (!parsed) return null;
-  const remainingBytes = objectProperty(parsed, "remainingBytes");
-  const assets = objectProperty(parsed, "assets");
-  if (typeof remainingBytes !== "number" || !Array.isArray(assets)) {
-    return null;
-  }
-  const entries: AssetPlanEntry[] = [];
-  for (const item of assets) {
-    const entry = parsePlanEntry(item);
-    if (!entry) return null;
-    entries.push(entry);
-  }
-  return { remainingBytes, assets: entries };
+  const parsed = assetPlanSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /** Factory building the sync-specific error thrown while validating a chunk. 청크 검증 중 발생시킬 동기화 오류 팩토리. */
@@ -137,8 +122,8 @@ export async function writeFileChunk(
 
 /** Checks whether a caught error carries the given Node error code. 오류가 지정된 Node 오류 코드를 가지는지 확인한다. */
 export function hasErrorCode(error: unknown, code: string): boolean {
-  if (!error || typeof error !== "object") return false;
-  return objectProperty(error, "code") === code;
+  const parsed = errorCodeSchema.safeParse(error);
+  return parsed.success && parsed.data.code === code;
 }
 
 /** Reports the size of a file, treating a missing file as zero bytes. 파일 크기를 반환하며 없는 파일은 0바이트로 취급한다. */

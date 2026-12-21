@@ -5,8 +5,8 @@ import * as stream from "stream";
 import * as crypto from "crypto";
 import { pipeline } from "stream/promises";
 import { loadMssql } from "../../util/runtimeModules.ts";
+import { z } from "zod";
 import type { IResult } from "mssql";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
 import { rowText, toRowBuffer } from "./assetConvert.ts";
 import {
   collectStringColumn,
@@ -107,6 +107,36 @@ interface AzureThumbnailRequest {
   localThumbPath: string;
   key: string;
 }
+
+/** Schema for an asset file row. 자산 파일 행 스키마. */
+const assetFileRowSchema = z.object({
+  content: z.unknown().optional(),
+  content_type: z.unknown().optional(),
+  size: z.unknown().optional(),
+});
+
+/** Schema for an asset file metadata row. 자산 파일 메타데이터 행 스키마. */
+const assetFileMetaRowSchema = z.object({
+  size: z.unknown().optional(),
+  actual_size: z.unknown().optional(),
+  content_type: z.unknown().optional(),
+});
+
+/** Schema for a streamed asset chunk row. 스트리밍 자산 청크 행 스키마. */
+const assetChunkRowSchema = z.object({
+  chunk: z.unknown().optional(),
+});
+
+/** Schema for a cached thumbnail row. 캐시된 썸네일 행 스키마. */
+const assetThumbnailRowSchema = z.object({
+  content: z.unknown().optional(),
+});
+
+/** Schema for an aggregate storage stats row. 저장소 통계 집계 행 스키마. */
+const assetStatsRowSchema = z.object({
+  total_objects: z.unknown().optional(),
+  total_size: z.unknown().optional(),
+});
 
 /** Azure SQL (Microsoft SQL Server) asset storage backend. Azure SQL(Microsoft SQL Server) 자산 저장소 백엔드. */
 export class AzureSqlAssetStorage {
@@ -300,12 +330,12 @@ export class AzureSqlAssetStorage {
     const rows = readRowList(result);
     if (!rows || rows.length === 0) return { exists: false };
 
-    const row: unknown = rows[0];
-    if (!row || typeof row !== "object") return { exists: false };
-    const buffer = toRowBuffer(objectProperty(row, "content"));
+    const parsed = assetFileRowSchema.safeParse(rows[0]);
+    if (!parsed.success) return { exists: false };
+    const buffer = toRowBuffer(parsed.data.content);
     if (!buffer) return { exists: false };
-    const contentType = rowText(objectProperty(row, "content_type"));
-    const size = objectProperty(row, "size");
+    const contentType = rowText(parsed.data.content_type);
+    const size = parsed.data.size;
     return {
       exists: true,
       buffer,
@@ -331,12 +361,15 @@ export class AzureSqlAssetStorage {
       return { exists: false };
     }
 
-    const row: unknown = metaRows[0];
-    if (!row || typeof row !== "object") return { exists: false };
-    const size = objectProperty(row, "size");
-    const actualSize = objectProperty(row, "actual_size");
+    const parsed = assetFileMetaRowSchema.safeParse(metaRows[0]);
+    if (!parsed.success) return { exists: false };
+    const {
+      size,
+      actual_size: actualSize,
+      content_type: rawContentType,
+    } = parsed.data;
     const contentLength = Number(size != null ? size : actualSize || 0);
-    const contentType = rowText(objectProperty(row, "content_type"));
+    const contentType = rowText(rawContentType);
     const chunkSize = 1024 * 1024;
 
     async function* readChunks(): AsyncGenerator<Buffer> {
@@ -351,10 +384,8 @@ export class AzureSqlAssetStorage {
           .query(AZURE_SELECT_CHUNK_SQL);
         const rows = readRowList(result);
         const first = rows && rows.length > 0 ? rows[0] : undefined;
-        const value =
-          first && typeof first === "object"
-            ? objectProperty(first, "chunk")
-            : undefined;
+        const parsedChunk = assetChunkRowSchema.safeParse(first);
+        const value = parsedChunk.success ? parsedChunk.data.chunk : undefined;
         const chunk = value !== undefined ? toRowBuffer(value) : null;
         if (!chunk || chunk.length === 0) {
           throw new Error(
@@ -461,9 +492,8 @@ export class AzureSqlAssetStorage {
   ): Promise<AssetReadResult | null> {
     const rows = readRowList(result);
     if (!rows || rows.length === 0) return null;
-    const row: unknown = rows[0];
-    const content =
-      row && typeof row === "object" ? objectProperty(row, "content") : undefined;
+    const parsed = assetThumbnailRowSchema.safeParse(rows[0]);
+    const content = parsed.success ? parsed.data.content : undefined;
     const buffer = toRowBuffer(content);
     if (!buffer) return null;
     await cacheThumbBufferLocally(this.thumbDir, localThumbPath, buffer);
@@ -773,15 +803,11 @@ export class AzureSqlAssetStorage {
       .request()
       .query(AZURE_STATS_SQL);
     const rows = readRowList(result);
-    const row: unknown = rows && rows.length > 0 ? rows[0] : undefined;
-    const totalObjects =
-      row && typeof row === "object"
-        ? objectProperty(row, "total_objects")
-        : undefined;
-    const totalSize =
-      row && typeof row === "object"
-        ? objectProperty(row, "total_size")
-        : undefined;
+    const parsed = assetStatsRowSchema.safeParse(
+      rows && rows.length > 0 ? rows[0] : undefined,
+    );
+    const totalObjects = parsed.success ? parsed.data.total_objects : undefined;
+    const totalSize = parsed.success ? parsed.data.total_size : undefined;
     return {
       storageType: "azuresql",
       bucketName: this.config.database,

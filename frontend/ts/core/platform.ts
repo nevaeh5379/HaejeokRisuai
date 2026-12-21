@@ -1,7 +1,23 @@
 import { Capacitor } from "@capacitor/core";
 import { isTauri as detectTauri } from "@tauri-apps/api/core";
 import * as tauriOs from "@tauri-apps/plugin-os";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
+import { z } from "zod";
+
+const ChromeWebViewHostSchema = z.object({
+  chrome: z.object({
+    webview: z.unknown(),
+  }),
+});
+
+const NodeServerGlobalSchema = z.object({
+  __NODE__: z.unknown(),
+});
+
+const TauriInternalsSchema = z.object({
+  __TAURI_INTERNALS__: z.object({
+    invoke: z.unknown(),
+  }),
+});
 
 type UserAgentDataLike = {
   platform?: string;
@@ -38,9 +54,8 @@ const browserNavigator: BrowserNavigator =
  */
 function isWindowsWebViewHost(): boolean {
   if (typeof window === "undefined") return false;
-  const chrome = objectProperty(window, "chrome");
-  if (!chrome || typeof chrome !== "object") return false;
-  return Boolean(objectProperty(chrome, "webview"));
+  const parsed = ChromeWebViewHostSchema.safeParse(window);
+  return parsed.success && Boolean(parsed.data.chrome.webview);
 }
 
 export const isTauri: boolean = detectTauri() || isWindowsWebViewHost();
@@ -65,9 +80,9 @@ export const isTauriLinux: boolean = tauriOsType === "linux";
 export const isCapacitor: boolean = !isTauri && Capacitor.isNativePlatform();
 export const isCapacitorAndroid: boolean =
   isCapacitor && Capacitor.getPlatform() === "android";
-export const isNodeServer: boolean = Boolean(
-  objectProperty(globalThis, "__NODE__"),
-);
+const nodeGlobalParsed = NodeServerGlobalSchema.safeParse(globalThis);
+export const isNodeServer: boolean =
+  nodeGlobalParsed.success && Boolean(nodeGlobalParsed.data.__NODE__);
 export const isWeb: boolean =
   typeof location !== "undefined" &&
   !isTauri &&
@@ -90,9 +105,8 @@ export const isFirefox: boolean =
  */
 function getTauriInvoke(): unknown {
   if (typeof window === "undefined") return undefined;
-  const internals = objectProperty(window, "__TAURI_INTERNALS__");
-  if (!internals || typeof internals !== "object") return undefined;
-  return objectProperty(internals, "invoke");
+  const parsed = TauriInternalsSchema.safeParse(window);
+  return parsed.success ? parsed.data.__TAURI_INTERNALS__.invoke : undefined;
 }
 
 export function isTauriRuntimeReady(): boolean {

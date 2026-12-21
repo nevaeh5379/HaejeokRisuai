@@ -1,11 +1,8 @@
 import { v4 } from "uuid";
 import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { fetchNative } from "../../core/globalApi.svelte";
-import {
-  parseJsonObject,
-  parseJsonValue,
-} from "@risuai/protocol/jsonValue.ts";
+import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
+import { z } from "zod";
 import { performOAuthLogin } from "./mcpOAuth.ts";
 import {
   parsePrompts,
@@ -134,6 +131,21 @@ type HttpResponseContext = {
   initMethod: "init" | "none";
   httpStatus: number;
 };
+
+const sseEndpointResultSchema = z.object({
+  endpoint: z.string().min(1),
+});
+const promptsListResultSchema = z.object({
+  prompts: z.array(z.json()),
+  nextCursor: z.string().optional().catch(undefined),
+});
+const toolsListResultSchema = z.object({
+  tools: z.array(z.json()),
+  nextCursor: z.string().optional().catch(undefined),
+});
+const toolCallResultSchema = z.object({
+  content: z.array(z.json()).optional().catch(undefined),
+});
 
 function headersToRecord(headers: Headers): Record<string, string> {
   const result: Record<string, string> = {};
@@ -655,16 +667,13 @@ export class MCPClient {
       connection.status,
       headersToRecord(connection.headers),
     );
-    const resultObj = parseJsonObject(connectionResult.rpc.result);
-    const endpoint = resultObj
-      ? objectProperty(resultObj, "endpoint")
-      : undefined;
-    if (typeof endpoint !== "string" || !endpoint) {
+    const parsed = sseEndpointResultSchema.safeParse(connectionResult.rpc.result);
+    if (!parsed.success) {
       throw new Error("Failed to get endpoint from MCP server");
     }
 
     const baseUrl = new URL(this.url).origin;
-    this.sseEndpoint = `${baseUrl}${endpoint}`;
+    this.sseEndpoint = `${baseUrl}${parsed.data.endpoint}`;
     return await this.sendInitializeRequest();
   }
 
@@ -725,14 +734,13 @@ export class MCPClient {
       const args: JsonObject = {};
       if (cursor) args.cursor = cursor;
       const response = await this.request("prompts/list", args);
-      const resultObj = parseJsonObject(response.rpc.result);
-      if (!resultObj) break;
-      const pagePrompts = parsePrompts(objectProperty(resultObj, "prompts"));
+      const parsed = promptsListResultSchema.safeParse(response.rpc.result);
+      if (!parsed.success) break;
+      const pagePrompts = parsePrompts(parsed.data.prompts);
       if (!pagePrompts) break;
       prompts.push(...pagePrompts);
-      const nextCursor = objectProperty(resultObj, "nextCursor");
-      if (typeof nextCursor === "string" && nextCursor) {
-        cursor = nextCursor;
+      if (parsed.data.nextCursor) {
+        cursor = parsed.data.nextCursor;
       } else break;
     }
     return prompts;
@@ -757,14 +765,13 @@ export class MCPClient {
       if (cursor) args.cursor = cursor;
       const response = await this.request("tools/list", args);
       console.log("MCP Tools List Response", response);
-      const resultObj = parseJsonObject(response.rpc.result);
-      if (!resultObj) break;
-      const pageTools = parseTools(objectProperty(resultObj, "tools"));
+      const parsed = toolsListResultSchema.safeParse(response.rpc.result);
+      if (!parsed.success) break;
+      const pageTools = parseTools(parsed.data.tools);
       if (!pageTools) break;
       tools.push(...pageTools);
-      const nextCursor = objectProperty(resultObj, "nextCursor");
-      if (typeof nextCursor === "string" && nextCursor) {
-        cursor = nextCursor;
+      if (parsed.data.nextCursor) {
+        cursor = parsed.data.nextCursor;
       } else break;
     }
     return tools;
@@ -806,9 +813,9 @@ export class MCPClient {
       ];
     }
 
-    const resultObj = parseJsonObject(response.rpc.result);
+    const parsed = toolCallResultSchema.safeParse(response.rpc.result);
     return parseToolCallContents(
-      resultObj ? objectProperty(resultObj, "content") : undefined,
+      parsed.success ? parsed.data.content : undefined,
     );
   }
 

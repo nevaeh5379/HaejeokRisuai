@@ -1,7 +1,7 @@
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import type { JsonRecord } from "@risuai/protocol/json.ts";
 import { SvelteMap } from "svelte/reactivity";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 
 import type { BackupAssetScope } from "@risuai/backup-core/assetScope";
 
@@ -245,13 +245,14 @@ export const PluginStorageDomainHandler: DomainHandler<JsonRecord> = {
   },
 };
 
+const folderImageItemSchema = z.object({
+  name: z.unknown().optional(),
+  img: z.unknown().optional(),
+  imgFile: z.unknown().optional(),
+});
+
 function readOptionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
-}
-
-function readObjectProperty(value: unknown, key: string): unknown {
-  if (value === null || typeof value !== "object") return undefined;
-  return objectProperty(value, key);
 }
 
 function collectFolderImageAssets(
@@ -260,16 +261,17 @@ function collectFolderImageAssets(
 ): void {
   if (!Array.isArray(order)) return;
   for (const item of order) {
-    if (typeof item === "string" || !item || typeof item !== "object") continue;
-    const rawName = readObjectProperty(item, "name");
+    const parsed = folderImageItemSchema.safeParse(item);
+    if (!parsed.success) continue;
+    const rawName = parsed.data.name;
     const name = typeof rawName === "string" ? rawName : "";
     addAsset(
-      readOptionalString(readObjectProperty(item, "img")),
+      readOptionalString(parsed.data.img),
       "Folder",
       `${name} Folder Image`,
     );
     addAsset(
-      readOptionalString(readObjectProperty(item, "imgFile")),
+      readOptionalString(parsed.data.imgFile),
       "Folder",
       `${name} Folder Image File`,
     );
@@ -284,8 +286,7 @@ export const SettingsDomainHandler: DomainHandler<Partial<Database>> = {
     addAsset(db.customBackground, "User Settings", "Custom Background");
 
     if (scope !== "essential") return;
-    const order = objectProperty(db, "characterOrder");
-    collectFolderImageAssets(order, addAsset);
+    collectFolderImageAssets(db.characterOrder, addAsset);
   },
   ensureDomain(db) {
     db.botPresets ??= [];

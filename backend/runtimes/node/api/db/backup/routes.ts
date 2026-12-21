@@ -4,7 +4,6 @@ import { getRemoteAddress } from "../../../http/clientAddress.ts";
 import type { ISqlStorage } from "../../../../../../shared/storage/src/sqlStorage.ts";
 import type { JsonObject } from "../../../../../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../../../shared/protocol/objectProperty.ts";
 import type {
   BackupParams,
   BackupVendor,
@@ -300,7 +299,7 @@ function registerTestRoute(app: Hono, deps: BackupRouteDependencies): void {
       try {
         const body = asRecord(await c.req.json<unknown>().catch(() => undefined));
         const vendor = supportedVendor(body.vendor, deps.supportedVendors);
-        const params = asRecord(objectProperty(body, "params"));
+        const params = asRecord(body.params);
         if (!vendor) {
           return c.json(
             { success: false, error: `Unsupported vendor: ${String(body.vendor)}` },
@@ -334,13 +333,13 @@ function readConfigurationInput(body: JsonObject): {
   mirroring: { enabled: boolean };
   snapshot: { enabled: boolean; intervalMinutes: unknown };
 } {
-  const mirroringInput = asRecord(objectProperty(body, "mirroring"));
-  const snapshotInput = asRecord(objectProperty(body, "snapshot"));
+  const mirroringInput = asRecord(body.mirroring);
+  const snapshotInput = asRecord(body.snapshot);
   return {
     mirroring: { enabled: mirroringInput.enabled === true },
     snapshot: {
       enabled: snapshotInput.enabled === true,
-      intervalMinutes: objectProperty(snapshotInput, "intervalMinutes"),
+      intervalMinutes: snapshotInput.intervalMinutes,
     },
   };
 }
@@ -351,7 +350,7 @@ async function applyBackupConfiguration(
 ): Promise<Response> {
   const body = asRecord(await c.req.json().catch(() => undefined));
   const vendor = supportedVendor(body.vendor, deps.supportedVendors);
-  const params = asRecord(objectProperty(body, "params"));
+  const params = asRecord(body.params);
   if (!vendor) {
     throw new deps.StoragePayloadError(
       `Unsupported vendor: ${String(body.vendor)}`,

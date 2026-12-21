@@ -10,7 +10,6 @@ import type {
   SettingValueType,
 } from "../common/relationalRows.ts";
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
-import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import { canUseText } from "./jsonCodec.ts";
 
 /** Member columns of one `system.setting_values` row. `system.setting_values` 행의 멤버 컬럼. */
@@ -246,8 +245,7 @@ function visitChildren(
     return;
   }
   if (current && typeof current === "object") {
-    for (const childKey of Object.keys(current)) {
-      const child = objectProperty(current, childKey);
+    for (const [childKey, child] of Object.entries(current)) {
       visit(child, { nodeId, memberKey: childKey, position: null }, depth + 1);
     }
   }

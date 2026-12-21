@@ -26,7 +26,6 @@ import {
   splitSetting,
 } from "../settingsCodec.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
@@ -71,8 +70,12 @@ export function entryText(
   source: object,
   key: string,
 ): string | undefined {
-  const value = objectProperty(source, key);
-  return typeof value === "string" ? value : undefined;
+  for (const [entryKey, value] of Object.entries(source)) {
+    if (entryKey === key) {
+      return typeof value === "string" ? value : undefined;
+    }
+  }
+  return undefined;
 }
 
 const {

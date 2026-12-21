@@ -1,5 +1,6 @@
 //TODO Files requiring code review
 import { sql, type Kysely, type Transaction } from "kysely";
+import { z } from "zod";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
 import type { NodePostgresMessageSearchResult } from "../../../shared/protocol/databaseApi.ts";
 import type { SqlCommitResult } from "../../../shared/protocol/src/sqlCommit.ts";
@@ -9,7 +10,6 @@ import type {
 } from "../../../shared/storage/src/sqlStorage.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { splitMessage } from "../relationalCodec.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import type {
   AttributeRow,
   MessageGenerationRow,
@@ -359,6 +359,10 @@ export async function upsertMessageInTransaction(
   return { chatId: input.chatId, id: core.id, position: core.position };
 }
 
+const legacyMessageIdSchema = z.looseObject({
+  id: z.string(),
+});
+
 /**
  * Saves one message atomically through the revision-guarded write path and links it to the active branch.
  * 리비전 검증 쓰기 경로로 메시지 하나를 원자적으로 저장하고 활성 브랜치에 연결한다.
@@ -372,12 +376,12 @@ export async function saveMessage(
   if (typeof chatId !== "string" || chatId.trim().length === 0) {
     throw new PostgresPayloadError("chatId must be a non-empty string");
   }
-  const rawId = objectProperty(message, "id");
   const chatIdText =
     typeof message.chatId === "string" && message.chatId.length > 0
       ? message.chatId
       : undefined;
-  const fallbackId = typeof rawId === "string" ? rawId : undefined;
+  const parsedId = legacyMessageIdSchema.safeParse(message);
+  const fallbackId = parsedId.success ? parsedId.data.id : undefined;
   const messageId = chatIdText ?? fallbackId;
   if (messageId === undefined || messageId.trim().length === 0) {
     throw new PostgresPayloadError("message must have a non-empty chatId");

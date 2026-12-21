@@ -1,3 +1,4 @@
+import { z } from "zod";
 import * as m from "src/paraglide/messages";
 import { alertModuleSelect, alertNormal } from "../../gui/alert";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -9,7 +10,6 @@ import type {
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { checkPersonaBinded } from "../../util/util";
 import {
   HideIconStore,
@@ -80,19 +80,24 @@ function deduplicateModuleById(modules: RisuModule[]) {
   return newModules;
 }
 
+const moduleChatFieldsSchema = z.object({
+  modules: z.unknown().optional(),
+  bindedPersona: z.string().optional().catch(undefined),
+});
+
 function resolveCurrentChat(
   character: ModuleCharacter | undefined,
   chat: ModuleChat | undefined,
 ): ModuleChat | undefined {
   if (chat) return chat;
   if (!character || !("chats" in character)) return undefined;
-  const rawChat = character.chats.at(character.chatPage);
+  const rawChat: unknown = character.chats.at(character.chatPage);
   if (!rawChat) return undefined;
-  const modulesValue = objectProperty(rawChat, "modules");
-  const bindedValue = objectProperty(rawChat, "bindedPersona");
+  const parsed = moduleChatFieldsSchema.safeParse(rawChat);
+  if (!parsed.success) return { modules: undefined, bindedPersona: undefined };
   return {
-    modules: readJsonStringArray(modulesValue),
-    bindedPersona: typeof bindedValue === "string" ? bindedValue : undefined,
+    modules: readJsonStringArray(parsed.data.modules),
+    bindedPersona: parsed.data.bindedPersona,
   };
 }
 

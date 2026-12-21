@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   activeSelection,
   selectCharacter,
@@ -21,7 +22,6 @@ import { GROUP_CHAT_KEYS } from "@risuai/protocol/domain/groupChat.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message, groupChat } from "@risuai/protocol/domain/database.ts";
 import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { findCharacterIndexbyId } from "../../character/lookup";
 import { alertInput, alertMd, alertNormal, alertSelect } from "../../gui/alert";
@@ -170,13 +170,15 @@ type CommandHandler = (
   args: CommandArgs,
 ) => CommandResult | Promise<CommandResult>;
 
+const groupRoomTypeSchema = z.object({ type: z.literal("group") });
+
 async function readCommandRoom(
   sql: ISqlStorage,
   charId: string,
 ): Promise<CommandRoom | null> {
   try {
     const fields = await sql.character.read(charId, ...CHARACTER_READ_KEYS);
-    if (objectProperty(fields, "type") === "group") {
+    if (groupRoomTypeSchema.safeParse(fields).success) {
       return toGroupRoom(await sql.group.read(charId, ...GROUP_READ_KEYS));
     }
     return fields;

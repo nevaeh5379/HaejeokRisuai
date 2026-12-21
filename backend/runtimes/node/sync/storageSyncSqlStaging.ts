@@ -3,8 +3,8 @@
 import * as crypto from "crypto";
 import * as fs from "fs";
 import * as path from "path";
+import { z } from "zod";
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
 import {
   StorageSyncSqlRecordError,
@@ -30,6 +30,18 @@ const MAX_SYNC_SQL_RECORDS = 5_000_000;
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const HEX64_PATTERN = /^[0-9a-f]{64}$/;
 const EMPTY_SHA256 = crypto.createHash("sha256").digest("hex");
+
+const sqlPlanInputSchema = z.object({
+  formatVersion: z.unknown().optional(),
+  size: z.unknown().optional(),
+  recordCount: z.unknown().optional(),
+  sha256: z.unknown().optional(),
+});
+
+const sqlStreamProgressSchema = z.object({
+  offset: z.number().refine((n) => Number.isSafeInteger(n) && n >= 0),
+  state: z.string(),
+});
 
 /** Failure raised while validating or staging storage-sync SQL streams. 저장소 동기화 SQL 스트림 검증·스테이징 실패. */
 class StorageSyncSqlError extends Error {
@@ -94,11 +106,12 @@ function isBoundedInteger(value: number, max: number): boolean {
 
 /** Validates SQL stream plan fields without throwing. 예외를 던지지 않고 SQL 스트림 플랜 필드를 검증한다. */
 function parsePlanFields(input: unknown): SqlStreamPlan | null {
-  const parsed = parseJsonObject(input) ?? {};
-  const formatVersion = Number(objectProperty(parsed, "formatVersion"));
-  const size = Number(objectProperty(parsed, "size"));
-  const recordCount = Number(objectProperty(parsed, "recordCount"));
-  const sha256Value = objectProperty(parsed, "sha256");
+  const parsed = sqlPlanInputSchema.safeParse(input);
+  if (!parsed.success) return null;
+  const formatVersion = Number(parsed.data.formatVersion);
+  const size = Number(parsed.data.size);
+  const recordCount = Number(parsed.data.recordCount);
+  const sha256Value = parsed.data.sha256;
   const sha256 =
     typeof sha256Value === "string" ? sha256Value.toLowerCase() : "";
   if (
@@ -126,18 +139,13 @@ function normalizePlan(input: unknown): SqlStreamPlan {
 function parseSqlStreamState(value: unknown): SqlStreamState | null {
   const plan = parsePlanFields(value);
   if (!plan) return null;
-  const parsed = parseJsonObject(value) ?? {};
-  const offset = objectProperty(parsed, "offset");
-  const state = objectProperty(parsed, "state");
-  if (
-    typeof offset !== "number" ||
-    !Number.isSafeInteger(offset) ||
-    offset < 0 ||
-    typeof state !== "string"
-  ) {
-    return null;
-  }
-  return { ...plan, offset, state };
+  const progress = sqlStreamProgressSchema.safeParse(value);
+  if (!progress.success) return null;
+  return {
+    ...plan,
+    offset: progress.data.offset,
+    state: progress.data.state,
+  };
 }
 
 /** Serializes the session SQL plan for API responses. API 응답용 세션 SQL 플랜을 직렬화한다. */

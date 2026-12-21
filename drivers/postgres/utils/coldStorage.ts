@@ -1,12 +1,12 @@
 //TODO Files requiring code review
 
 import { sql, type Kysely, type Transaction } from "kysely";
+import { z } from "zod";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { decodeJsonValue, encodeJsonValue } from "../jsonCodec.ts";
 import { splitMessage } from "../relationalCodec.ts";
 import { asUnknownArray } from "../../common/relationalRows.ts";
 import type { JsonValue } from "../../../shared/protocol/json.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginAuditRevision } from "./revision.ts";
 
@@ -123,9 +123,22 @@ export async function getColdStorageItem(
   return null;
 }
 
-/** Reads one string field of a runtime object, undefined when absent. */
-function rowText(source: object, key: string): string | undefined {
-  const value = objectProperty(source, key);
+const coldChatMirrorSchema = z.looseObject({
+  id: z.unknown().optional(),
+  name: z.unknown().optional(),
+  note: z.unknown().optional(),
+  message: z.unknown(),
+});
+
+const coldMessageIdSchema = z.looseObject({
+  chatId: z.unknown().optional(),
+});
+
+/**
+ * Returns `value` when it is a string, otherwise `undefined`.
+ * `value`가 문자열이면 그대로 반환하고, 아니면 `undefined`를 반환한다.
+ */
+function optionalText(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
@@ -139,16 +152,14 @@ type ColdChatMirror = {
 
 /** Reads the optional embedded chat mirror of a cold archive value. */
 function coldChatMirror(value: unknown): ColdChatMirror | null {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return null;
-  }
-  const messages = asUnknownArray(objectProperty(value, "message"));
+  const parsed = coldChatMirrorSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const messages = asUnknownArray(parsed.data.message);
   if (messages === null) return null;
-  const chatId = rowText(value, "id");
   return {
-    chatId: chatId ?? null,
-    name: rowText(value, "name") ?? "",
-    note: rowText(value, "note") ?? "",
+    chatId: optionalText(parsed.data.id) ?? null,
+    name: optionalText(parsed.data.name) ?? "",
+    note: optionalText(parsed.data.note) ?? "",
     messages,
   };
 }
@@ -238,7 +249,10 @@ async function mirrorColdMessage(
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return;
   }
-  const chatId = rowText(message, "chatId");
+  const parsedId = coldMessageIdSchema.safeParse(message);
+  const chatId = parsedId.success
+    ? optionalText(parsedId.data.chatId)
+    : undefined;
   const msgId =
     chatId !== undefined && chatId.length > 0 ? chatId : `cold-msg-${position}`;
   const split = splitMessage({

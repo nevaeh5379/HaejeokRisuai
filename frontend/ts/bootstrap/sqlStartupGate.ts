@@ -9,11 +9,12 @@ import {
   isNodeSqlStorageAdmin,
   type ISqlStorage,
 } from "@risuai/storage-core/sqlStorage";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type { NodeSqlStorageRuntime } from "@risuai/protocol/storageConfig.ts";
 
-/** Runtime check for a zero-argument method returning any value. */
-const errorReaderSchema = z.function();
+/** Runtime check for a storage backend exposing `getLastInitError`. */
+const errorReaderHostSchema = z.object({
+  getLastInitError: z.function(),
+});
 
 /**
  * Reads the last native SQLite initialization error when the storage
@@ -26,10 +27,13 @@ const errorReaderSchema = z.function();
  *   텍스트, 사용할 수 없으면 `null`.
  */
 function readNativeSqlInitError(storage: ISqlStorage): string | null {
-  const probe = objectProperty(storage, "getLastInitError");
-  const parsed = errorReaderSchema.safeParse(probe);
+  const parsed = errorReaderHostSchema.safeParse(storage);
   if (!parsed.success) return null;
-  const error: unknown = parsed.data();
+  const error: unknown = Reflect.apply(
+    parsed.data.getLastInitError,
+    storage,
+    [],
+  );
   if (!error) return null;
   return String(error);
 }

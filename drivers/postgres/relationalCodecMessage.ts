@@ -1,6 +1,7 @@
 // Legacy message splitter/rebuilder: flattens one message document into
 // `chat.messages` rows and reassembles a message from its relation rows.
 
+import { z } from "zod";
 import type {
   AttributeRow,
   MessageCoreRow,
@@ -10,7 +11,6 @@ import type {
   MessageSplit,
 } from "../common/relationalRows.ts";
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
-import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import {
   applyAttributes,
   containsNul,
@@ -57,8 +57,78 @@ const CONSUMED_KEYS = [
   "promptInfo",
 ];
 
-function columnText(source: object, key: string): string | null {
-  const value = objectProperty(source, key);
+const rawMessageSourceSchema = z.looseObject({
+  role: z.unknown().optional(),
+  data: z.unknown().optional(),
+  saying: z.unknown().optional(),
+  time: z.unknown().optional(),
+  name: z.unknown().optional(),
+  otherUser: z.unknown().optional(),
+  disabled: z.unknown().optional(),
+  isComment: z.unknown().optional(),
+  generationInfo: z.unknown().optional(),
+  promptInfo: z.unknown().optional(),
+});
+
+type RawMessageSource = z.infer<typeof rawMessageSourceSchema>;
+
+const rawStageTimingSchema = z.looseObject({
+  stage1: z.unknown().optional(),
+  stage2: z.unknown().optional(),
+  stage3: z.unknown().optional(),
+  stage4: z.unknown().optional(),
+});
+
+const rawGenerationInfoSchema = z.looseObject({
+  model: z.unknown().optional(),
+  generationId: z.unknown().optional(),
+  inputTokens: z.unknown().optional(),
+  outputTokens: z.unknown().optional(),
+  maxContext: z.unknown().optional(),
+  stageTiming: z.unknown().optional(),
+});
+
+const storedMessageRowSchema = z.looseObject({
+  id: z.unknown().optional(),
+  role: z.unknown().optional(),
+  content_binary: z.unknown().optional(),
+  content_text: z.unknown().optional(),
+  saying_character_id: z.unknown().optional(),
+  sent_time: z.unknown().optional(),
+  sender_name: z.unknown().optional(),
+  other_user: z.unknown().optional(),
+  disabled_scope: z.unknown().optional(),
+  is_comment: z.unknown().optional(),
+});
+
+type StoredMessageRow = z.infer<typeof storedMessageRowSchema>;
+
+const storedGenerationSchema = z.looseObject({
+  model: z.unknown().optional(),
+  generation_id: z.unknown().optional(),
+  input_tokens: z.unknown().optional(),
+  output_tokens: z.unknown().optional(),
+  max_context: z.unknown().optional(),
+  stage1_time: z.unknown().optional(),
+  stage2_time: z.unknown().optional(),
+  stage3_time: z.unknown().optional(),
+  stage4_time: z.unknown().optional(),
+});
+
+const storedPromptInfoSchema = z.looseObject({
+  prompt_name: z.unknown().optional(),
+});
+
+const storedMessageRelatedSchema = z.looseObject({
+  generation: z.unknown().optional(),
+  promptInfo: z.unknown().optional(),
+});
+
+/**
+ * Validates a nullable text column value, throwing when non-string.
+ * nullable 텍스트 컬럼 값을 검증하며 문자열이 아니면 예외를 던진다.
+ */
+function nullableTextField(value: unknown, key: string): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "string") return value;
   throw new Error(`Expected text field "${key}"`);
@@ -72,85 +142,79 @@ function disabledScope(value: unknown): DisabledScope | null {
   throw new Error(`Unsupported message disabled scope: ${String(value)}`);
 }
 
-function messageContentText(source: object): string {
-  const value = objectProperty(source, "data");
+function messageContentText(value: unknown): string {
   if (typeof value === "string") return value;
   return String(value ?? "");
 }
 
 function safeText(
-  source: object,
+  value: unknown,
   property: string,
   attributes: AttributeRow[],
   consumed: Set<string>,
 ): string | null {
-  const value = objectProperty(source, property);
   consumed.add(property);
   if (typeof value === "string" && value.includes("\0")) {
     attributes.push({ key: property, value: jsonColumn(value) });
     return null;
   }
-  if (value === null || value === undefined) return null;
-  if (typeof value === "string") return value;
-  throw new Error(`Expected text field "${property}"`);
+  return nullableTextField(value, property);
 }
 
 function messageCoreRow(
   row: object,
-  source: object,
+  source: RawMessageSource,
   attributes: AttributeRow[],
   consumed: Set<string>,
 ): MessageCoreSplitRow {
-  const content = messageContentText(source);
+  const content = messageContentText(source.data);
   const hasNul = content.includes("\0");
   return {
     chat_id: requireText(row, "chatId"),
     id: requireText(row, "id"),
     position: requireNumber(row, "position"),
-    role: objectProperty(source, "role") === "char" ? "char" : "user",
+    role: source.role === "char" ? "char" : "user",
     content_text: hasNul ? null : content,
     content_binary: hasNul ? Buffer.from(content, "utf16le") : null,
-    saying_character_id: safeText(source, "saying", attributes, consumed),
-    sent_time: nullableNumber(objectProperty(source, "time")),
-    sender_name: safeText(source, "name", attributes, consumed),
-    other_user: nullableBoolean(objectProperty(source, "otherUser")),
-    disabled_scope: disabledScope(objectProperty(source, "disabled")),
-    is_comment: nullableBoolean(objectProperty(source, "isComment")),
+    saying_character_id: safeText(source.saying, "saying", attributes, consumed),
+    sent_time: nullableNumber(source.time),
+    sender_name: safeText(source.name, "name", attributes, consumed),
+    other_user: nullableBoolean(source.otherUser),
+    disabled_scope: disabledScope(source.disabled),
+    is_comment: nullableBoolean(source.isComment),
   };
-}
-
-function stageTime(generation: object, stage: string): number | null {
-  const timing = objectProperty(generation, "stageTiming");
-  if (!timing || typeof timing !== "object") return null;
-  return nullableNumber(objectProperty(timing, stage));
 }
 
 function generationRow(
   row: object,
-  source: object,
+  source: RawMessageSource,
   attributes: AttributeRow[],
   consumed: Set<string>,
 ): MessageGenerationRow | null {
-  const raw = objectProperty(source, "generationInfo");
+  const raw = source.generationInfo;
   consumed.add("generationInfo");
   const generation = containsNul(raw) ? null : raw;
   if (raw && generation === null) {
     attributes.push({ key: "generationInfo", value: jsonColumn(raw) });
     return null;
   }
-  if (!generation || typeof generation !== "object") return null;
+  const parsed = rawGenerationInfoSchema.safeParse(generation);
+  if (!parsed.success) return null;
+  const info = parsed.data;
+  const timingParsed = rawStageTimingSchema.safeParse(info.stageTiming);
+  const timing = timingParsed.success ? timingParsed.data : null;
   return {
     chat_id: requireText(row, "chatId"),
     message_id: requireText(row, "id"),
-    model: columnText(generation, "model"),
-    generation_id: columnText(generation, "generationId"),
-    input_tokens: nullableNumber(objectProperty(generation, "inputTokens")),
-    output_tokens: nullableNumber(objectProperty(generation, "outputTokens")),
-    max_context: nullableNumber(objectProperty(generation, "maxContext")),
-    stage1_time: stageTime(generation, "stage1"),
-    stage2_time: stageTime(generation, "stage2"),
-    stage3_time: stageTime(generation, "stage3"),
-    stage4_time: stageTime(generation, "stage4"),
+    model: nullableTextField(info.model, "model"),
+    generation_id: nullableTextField(info.generationId, "generationId"),
+    input_tokens: nullableNumber(info.inputTokens),
+    output_tokens: nullableNumber(info.outputTokens),
+    max_context: nullableNumber(info.maxContext),
+    stage1_time: timing ? nullableNumber(timing.stage1) : null,
+    stage2_time: timing ? nullableNumber(timing.stage2) : null,
+    stage3_time: timing ? nullableNumber(timing.stage3) : null,
+    stage4_time: timing ? nullableNumber(timing.stage4) : null,
   };
 }
 
@@ -171,11 +235,11 @@ function toggleRow(
 
 function promptSplit(
   row: object,
-  source: object,
+  source: RawMessageSource,
   attributes: AttributeRow[],
   consumed: Set<string>,
 ): MessagePromptSplit | null {
-  const raw = objectProperty(source, "promptInfo");
+  const raw = source.promptInfo;
   consumed.add("promptInfo");
   const info = containsNul(raw) ? null : raw;
   if (raw && info === null) {
@@ -185,11 +249,12 @@ function promptSplit(
   if (!info || typeof info !== "object") return null;
   const chatId = requireText(row, "chatId");
   const messageId = requireText(row, "id");
+  const promptName = itemField(info, "promptName");
   return {
     info: {
       chat_id: chatId,
       message_id: messageId,
-      prompt_name: columnText(info, "promptName"),
+      prompt_name: nullableTextField(promptName, "promptName"),
     },
     toggles: relatedList(info, "promptToggles").map((item, position) =>
       toggleRow(chatId, messageId, item, position),
@@ -206,11 +271,12 @@ function promptSplit(
 /** Splits one message document into its relational rows. */
 export function splitMessage(row: MessageSplitInput): MessageSplitResult {
   const source = splitSource(row.data);
+  const parsed = rawMessageSourceSchema.parse(source);
   const attributes: AttributeRow[] = [];
   const consumed = new Set<string>();
-  const core = messageCoreRow(row, source, attributes, consumed);
-  const generation = generationRow(row, source, attributes, consumed);
-  const prompt = promptSplit(row, source, attributes, consumed);
+  const core = messageCoreRow(row, parsed, attributes, consumed);
+  const generation = generationRow(row, parsed, attributes, consumed);
+  const prompt = promptSplit(row, parsed, attributes, consumed);
   markConsumed(consumed, CONSUMED_KEYS);
   return {
     core,
@@ -222,30 +288,27 @@ export function splitMessage(row: MessageSplitInput): MessageSplitResult {
 
 // ---------------------------------------------------------------- rebuild
 
-function messageContent(row: object): string {
-  const binary = objectProperty(row, "content_binary");
+function messageContent(row: StoredMessageRow): string {
+  const binary = row.content_binary;
   if (binary instanceof Uint8Array) {
     return Buffer.from(binary).toString("utf16le");
   }
-  const text = objectProperty(row, "content_text");
+  const text = row.content_text;
   return text === null || text === undefined ? "" : String(text);
 }
 
-function applySimpleColumns(message: JsonObject, row: object): void {
-  const saying = objectProperty(row, "saying_character_id");
-  if (saying !== null) message.saying = jsonValue(saying);
-  const sentTime = objectProperty(row, "sent_time");
-  if (sentTime !== null) message.time = Number(sentTime);
-  const senderName = objectProperty(row, "sender_name");
-  if (senderName !== null) message.name = jsonValue(senderName);
-  const otherUser = objectProperty(row, "other_user");
-  if (otherUser !== null) message.otherUser = jsonValue(otherUser);
-  const isComment = objectProperty(row, "is_comment");
-  if (isComment !== null) message.isComment = jsonValue(isComment);
+function applySimpleColumns(message: JsonObject, row: StoredMessageRow): void {
+  if (row.saying_character_id !== null) {
+    message.saying = jsonValue(row.saying_character_id);
+  }
+  if (row.sent_time !== null) message.time = Number(row.sent_time);
+  if (row.sender_name !== null) message.name = jsonValue(row.sender_name);
+  if (row.other_user !== null) message.otherUser = jsonValue(row.other_user);
+  if (row.is_comment !== null) message.isComment = jsonValue(row.is_comment);
 }
 
-function applyDisabledScope(message: JsonObject, row: object): void {
-  const scope = objectProperty(row, "disabled_scope");
+function applyDisabledScope(message: JsonObject, row: StoredMessageRow): void {
+  const scope = row.disabled_scope;
   if (scope === null) return;
   if (scope === "false") {
     message.disabled = false;
@@ -271,29 +334,35 @@ const STAGE_COLUMNS = [
   ["stage4_time", "stage4"],
 ] as const;
 
-function applyGenerationInfo(message: JsonObject, related: object): void {
-  const generation = objectProperty(related, "generation");
-  if (!generation || typeof generation !== "object") return;
+function applyGenerationInfo(message: JsonObject, rawGeneration: unknown): void {
+  const parsed = storedGenerationSchema.safeParse(rawGeneration);
+  if (!parsed.success) return;
+  const generation = parsed.data;
   const info: JsonObject = {};
   for (const [column, property] of GENERATION_COLUMNS) {
-    const value = objectProperty(generation, column);
+    const value = generation[column];
     if (value !== null) info[property] = jsonValue(value);
   }
   const timing: JsonObject = {};
   for (const [column, property] of STAGE_COLUMNS) {
-    const value = objectProperty(generation, column);
+    const value = generation[column];
     if (value !== null) timing[property] = Number(value);
   }
   if (Object.keys(timing).length) info.stageTiming = timing;
   message.generationInfo = info;
 }
 
-function applyPromptInfo(message: JsonObject, related: object): void {
-  const info = objectProperty(related, "promptInfo");
-  if (!info || typeof info !== "object") return;
+function applyPromptInfo(
+  message: JsonObject,
+  rawInfo: unknown,
+  related: object,
+): void {
+  const parsed = storedPromptInfoSchema.safeParse(rawInfo);
+  if (!parsed.success) return;
   const prompt: JsonObject = {};
-  const name = objectProperty(info, "prompt_name");
-  if (name !== null) prompt.promptName = jsonValue(name);
+  if (parsed.data.prompt_name !== null) {
+    prompt.promptName = jsonValue(parsed.data.prompt_name);
+  }
   const toggles = relatedList(related, "promptToggles");
   if (toggles.length) {
     prompt.promptToggles = toggles.map((item) => ({
@@ -312,15 +381,17 @@ function applyPromptInfo(message: JsonObject, related: object): void {
 
 /** Reassembles one message from its core row and relation rows. */
 export function rebuildMessage(row: object, related: object = {}): JsonObject {
+  const parsedRow = storedMessageRowSchema.parse(row);
+  const parsedRelated = storedMessageRelatedSchema.parse(related);
   const message: JsonObject = {
-    role: jsonValue(objectProperty(row, "role")),
-    data: messageContent(row),
+    role: jsonValue(parsedRow.role),
+    data: messageContent(parsedRow),
   };
-  applySimpleColumns(message, row);
-  applyDisabledScope(message, row);
-  applyGenerationInfo(message, related);
-  applyPromptInfo(message, related);
+  applySimpleColumns(message, parsedRow);
+  applyDisabledScope(message, parsedRow);
+  applyGenerationInfo(message, parsedRelated.generation);
+  applyPromptInfo(message, parsedRelated.promptInfo, related);
   applyAttributes(message, relatedList(related, "attributes"));
-  message.chatId = jsonValue(objectProperty(row, "id"));
+  message.chatId = jsonValue(parsedRow.id);
   return message;
 }

@@ -1,7 +1,7 @@
+import { z } from "zod";
 import type { AssetCatalogEntry } from "../../../../shared/storage/src/sqlStorage.ts";
 import type { AssetEntry, AssetStorage } from "../serverTypes.ts";
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import { toServerError } from "../http/serverError.ts";
 import type { AssetStorageManager } from "./assetStorage.ts";
 import type {
@@ -50,19 +50,44 @@ interface AssetConfigView {
   bucket?: string;
 }
 
+/** Storage handle runtime type schema. 저장소 핸들 런타임 타입 스키마. */
+const storageTypeSchema = z.object({
+  type: z.string(),
+});
+
+/** Asset storage config view schema. 자산 저장소 설정 뷰 스키마. */
+const assetConfigViewSchema = z.object({
+  endpoint: z.unknown().optional(),
+  bucket: z.unknown().optional(),
+});
+
+/** Asset entry object schema. 자산 엔트리 객체 스키마. */
+const assetEntrySchema = z.object({
+  key: z.string(),
+  size: z.unknown().optional(),
+});
+
+/** Storage handle providing `getAssetDetails`. `getAssetDetails`를 제공하는 저장소 핸들 스키마. */
+const assetDetailsHandleSchema = z.object({
+  getAssetDetails: z.unknown().optional(),
+});
+
+/** Result schema returned by `getAssetDetails`. `getAssetDetails`가 반환하는 결과 스키마. */
+const assetDetailsResultSchema = z.object({
+  assets: z.array(assetEntrySchema.nullable().catch(null)),
+});
+
 /** Reads the runtime `type` tag of a storage handle. 저장소 핸들의 런타임 `type` 태그를 읽는다. */
 function readManagedStorageType(value: unknown): string {
-  if (!value || typeof value !== "object") return "";
-  const type = objectProperty(value, "type");
-  return typeof type === "string" ? type : "";
+  const parsed = storageTypeSchema.safeParse(value);
+  return parsed.success ? parsed.data.type : "";
 }
 
 /** Extracts endpoint and bucket strings from an asset config object. 자산 설정 객체에서 endpoint/bucket 문자열을 추출한다. */
 function viewAssetConfig(value: unknown): AssetConfigView {
-  const parsed = parseJsonObject(value);
-  if (!parsed) return {};
-  const endpoint = objectProperty(parsed, "endpoint");
-  const bucket = objectProperty(parsed, "bucket");
+  const parsed = assetConfigViewSchema.safeParse(parseJsonObject(value));
+  if (!parsed.success) return {};
+  const { endpoint, bucket } = parsed.data;
   return {
     ...(typeof endpoint === "string" ? { endpoint } : {}),
     ...(typeof bucket === "string" ? { bucket } : {}),
@@ -78,11 +103,9 @@ function readManagedAssetConfig(
 
 /** Extracts key and size from an asset entry object. 자산 엔트리 객체에서 키와 크기를 추출한다. */
 function viewAssetEntry(value: unknown): AssetEntry | null {
-  const parsed = parseJsonObject(value);
-  if (!parsed) return null;
-  const key = objectProperty(parsed, "key");
-  if (typeof key !== "string") return null;
-  const size = objectProperty(parsed, "size");
+  const parsed = assetEntrySchema.safeParse(parseJsonObject(value));
+  if (!parsed.success) return null;
+  const { key, size } = parsed.data;
   return {
     key,
     ...(typeof size === "number" || size === null ? { size } : {}),
@@ -93,20 +116,21 @@ function viewAssetEntry(value: unknown): AssetEntry | null {
 async function readManagedAssetDetails(
   value: unknown,
 ): Promise<AssetEntry[]> {
-  if (!value || typeof value !== "object") {
+  const handle = assetDetailsHandleSchema.safeParse(value);
+  if (!handle.success) {
     throw new Error("Managed asset storage is unavailable");
   }
-  const fn = objectProperty(value, "getAssetDetails");
+  const fn = handle.data.getAssetDetails;
   if (typeof fn !== "function") {
     throw new Error("Managed asset storage lacks getAssetDetails");
   }
   const result: unknown = await Promise.resolve(
     Reflect.apply(fn, value, []),
   );
-  const assets = objectProperty(result ?? {}, "assets");
-  if (!Array.isArray(assets)) return [];
+  const parsed = assetDetailsResultSchema.safeParse(result);
+  if (!parsed.success) return [];
   const entries: AssetEntry[] = [];
-  for (const item of assets) {
+  for (const item of parsed.data.assets) {
     const entry = viewAssetEntry(item);
     if (entry !== null) entries.push(entry);
   }

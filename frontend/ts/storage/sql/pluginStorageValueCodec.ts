@@ -1,6 +1,6 @@
 import type { JsonObject } from "@risuai/protocol/json.ts";
 import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 
 const PLUGIN_STORAGE_ENCODING_KEY = "__risuai_plugin_storage_encoding__";
 const PLUGIN_STORAGE_ENCODING = "base64-json-v1";
@@ -51,21 +51,16 @@ function requiresEncoding(
   return false;
 }
 
+const encodedPluginStorageValueSchema = z.strictObject({
+  [PLUGIN_STORAGE_ENCODING_KEY]: z.literal(PLUGIN_STORAGE_ENCODING),
+  data: z.string(),
+});
+
 function parseEncodedPluginStorageValue(
   value: unknown,
 ): EncodedPluginStorageValue | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const keys = Object.keys(value);
-  const data = objectProperty(value, "data");
-  if (
-    keys.length !== 2 ||
-    objectProperty(value, PLUGIN_STORAGE_ENCODING_KEY) !==
-      PLUGIN_STORAGE_ENCODING ||
-    typeof data !== "string"
-  ) {
-    return null;
-  }
-  return { [PLUGIN_STORAGE_ENCODING_KEY]: PLUGIN_STORAGE_ENCODING, data };
+  const parsed = encodedPluginStorageValueSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function stringifyUnknownValue(value: unknown): string | undefined {

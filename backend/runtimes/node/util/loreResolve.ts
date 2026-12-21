@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { matchLoreRequest } from "./loreMatch.ts";
 import type {
   LoreMatchLog,
@@ -5,7 +6,33 @@ import type {
   LoreMessage,
   LoreResolveResponse,
 } from "../../../../shared/protocol/compute.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
+
+const loreMessageSchema = z.object({
+  role: z.unknown().optional(),
+  data: z.unknown().optional(),
+  displayName: z.unknown().optional(),
+});
+
+const loreQuerySchema = z.object({
+  keys: z.unknown().optional(),
+  negative: z.unknown().optional(),
+  all: z.unknown().optional(),
+});
+
+const loreEntrySchema = z.object({
+  index: z.unknown().optional(),
+  activated: z.unknown().optional(),
+  forceState: z.unknown().optional(),
+  alwaysActive: z.unknown().optional(),
+  searchQueries: z.unknown().optional(),
+  scanDepth: z.unknown().optional(),
+  regex: z.unknown().optional(),
+  fullWordMatching: z.unknown().optional(),
+  dontSearchWhenRecursive: z.unknown().optional(),
+  recursive: z.unknown().optional(),
+  content: z.unknown().optional(),
+  source: z.unknown().optional(),
+});
 
 interface LoreQueryView {
   keys: unknown;
@@ -82,26 +109,28 @@ function toText(value: unknown): string {
 }
 
 function toLoreMessage(value: unknown): LoreMessage {
-  if (value === null || typeof value !== "object") {
+  const parsed = loreMessageSchema.safeParse(value);
+  if (!parsed.success) {
     return { role: "", data: "" };
   }
   const message: LoreMessage = {
-    role: toText(objectProperty(value, "role")),
-    data: toText(objectProperty(value, "data")),
+    role: toText(parsed.data.role),
+    data: toText(parsed.data.data),
   };
-  const displayName = objectProperty(value, "displayName");
+  const displayName = parsed.data.displayName;
   if (displayName) message.displayName = toText(displayName);
   return message;
 }
 
 function toQueryView(value: unknown): LoreQueryView {
-  if (value === null || typeof value !== "object") {
+  const parsed = loreQuerySchema.safeParse(value);
+  if (!parsed.success) {
     return { keys: undefined, negative: false, all: undefined };
   }
   return {
-    keys: objectProperty(value, "keys"),
-    negative: Boolean(objectProperty(value, "negative")),
-    all: objectProperty(value, "all"),
+    keys: parsed.data.keys,
+    negative: Boolean(parsed.data.negative),
+    all: parsed.data.all,
   };
 }
 
@@ -111,27 +140,28 @@ function toQueryViews(value: unknown): LoreQueryView[] | null {
 }
 
 function toEntryView(value: unknown): LoreEntryView {
-  if (value === null || typeof value !== "object") {
+  const parsed = loreEntrySchema.safeParse(value);
+  if (!parsed.success) {
     throw new TypeError("Every lore entry must be an object");
   }
-  const index = objectProperty(value, "index");
+  const raw = parsed.data;
+  const index = raw.index;
   if (typeof index !== "number") {
     throw new TypeError("Every lore entry index must be a number");
   }
-  const source = objectProperty(value, "source");
+  const source = raw.source;
   return {
     index,
-    activated: objectProperty(value, "activated") !== false,
-    forceState: objectProperty(value, "forceState"),
-    alwaysActive: Boolean(objectProperty(value, "alwaysActive")),
-    searchQueries: toQueryViews(objectProperty(value, "searchQueries")),
-    scanDepth: objectProperty(value, "scanDepth"),
-    regex: objectProperty(value, "regex") === true,
-    fullWordMatching: objectProperty(value, "fullWordMatching") === true,
-    dontSearchWhenRecursive:
-      objectProperty(value, "dontSearchWhenRecursive") === true,
-    recursive: Boolean(objectProperty(value, "recursive")),
-    content: toText(objectProperty(value, "content")),
+    activated: raw.activated !== false,
+    forceState: raw.forceState,
+    alwaysActive: Boolean(raw.alwaysActive),
+    searchQueries: toQueryViews(raw.searchQueries),
+    scanDepth: raw.scanDepth,
+    regex: raw.regex === true,
+    fullWordMatching: raw.fullWordMatching === true,
+    dontSearchWhenRecursive: raw.dontSearchWhenRecursive === true,
+    recursive: Boolean(raw.recursive),
+    content: toText(raw.content),
     source:
       source === undefined || source === null
         ? `lorebook ${index}`

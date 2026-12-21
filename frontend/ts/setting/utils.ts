@@ -1,9 +1,39 @@
+import { z } from "zod";
 import type { SettingItem, SettingContext, SettingKey } from "./types";
 import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { JsonObject } from "@risuai/protocol/json.ts";
 import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+
+const BLOCKED_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+const ARRAY_INDEX_PATTERN = /^(0|[1-9]\d*)$/;
+
+/**
+ * Reads a single dynamic property from a runtime object or array while blocking
+ * prototype-polluting keys.
+ * 프로토타입 오염 키를 차단하며 런타임 객체 또는 배열에서 단일 동적 속성을 읽음.
+ *
+ * @param target - Object or array to inspect. 검사할 객체 또는 배열.
+ * @param key - Property name or array index. 속성 이름 또는 배열 인덱스.
+ * @returns Property value, or `undefined` when missing or blocked. 속성 값, 없거나 차단되면 `undefined`.
+ */
+function readSafeProperty(target: unknown, key: string): unknown {
+  if (BLOCKED_KEYS.has(key)) return undefined;
+  if (typeof target !== "object" || target === null) return undefined;
+  if (Array.isArray(target)) {
+    if (key === "length") return target.length;
+    if (!ARRAY_INDEX_PATTERN.test(key)) return undefined;
+    const item: unknown = target[Number(key)];
+    return item;
+  }
+  const parsed = z.object({ [key]: z.unknown() }).safeParse(target);
+  return parsed.success ? parsed.data[key] : undefined;
+}
 import {
   isPresetStoreSettingKey,
   PRESET_STORE_SETTING_KEYS,
@@ -133,7 +163,7 @@ function getSetting(
 function readSettingValue(key: string, ctx: SettingContext): unknown {
   const presetKey = PRESET_STORE_SETTING_KEYS.find((k) => k === key);
   if (presetKey !== undefined) return ctx.preset[presetKey];
-  return objectProperty(ctx.db, key);
+  return readSafeProperty(ctx.db, key);
 }
 
 /**
@@ -184,10 +214,7 @@ export function getSettingValue(item: SettingItem, ctx: SettingContext): unknown
     let value: unknown =
       root === undefined ? undefined : readSettingValue(root, ctx);
     for (const part of parts) {
-      value =
-        typeof value === "object" && value !== null
-          ? objectProperty(value, part)
-          : undefined;
+      value = readSafeProperty(value, part);
     }
 
     return value;

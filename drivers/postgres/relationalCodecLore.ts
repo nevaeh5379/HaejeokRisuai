@@ -1,9 +1,9 @@
 // Lorebook row mapping shared by the character and chat splitters/rebuilders.
 
+import { z } from "zod";
 import type { loreBook } from "../../shared/protocol/domain/database.ts";
 import type { JsonValue } from "../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import {
   coreBoolean,
   coreNumber,
@@ -59,34 +59,78 @@ function loreCachePayload(value: unknown): LoreCache | null {
   return { key, data: data.map(loreCacheText) };
 }
 
-function caseSensitiveOf(entry: object): boolean | null {
-  const extentions = objectProperty(entry, "extentions");
-  if (!extentions || typeof extentions !== "object") return null;
-  return nullableBoolean(objectProperty(extentions, "risu_case_sensitive"));
+const loreExtentionsSchema = z.looseObject({
+  risu_case_sensitive: z.unknown().optional(),
+});
+
+const rawLoreEntrySchema = z.looseObject({
+  id: z.unknown().optional(),
+  key: z.unknown().optional(),
+  secondkey: z.unknown().optional(),
+  insertorder: z.unknown().optional(),
+  comment: z.unknown().optional(),
+  content: z.unknown().optional(),
+  mode: z.unknown().optional(),
+  alwaysActive: z.unknown().optional(),
+  selective: z.unknown().optional(),
+  extentions: z.unknown().optional(),
+  activationPercent: z.unknown().optional(),
+  useRegex: z.unknown().optional(),
+  bookVersion: z.unknown().optional(),
+  folder: z.unknown().optional(),
+  loreCache: z.unknown().optional(),
+});
+
+const storedLoreRowSchema = z.looseObject({
+  primary_key: z.unknown().optional(),
+  secondary_key: z.unknown().optional(),
+  insert_order: z.unknown().optional(),
+  comment: z.unknown().optional(),
+  content: z.unknown().optional(),
+  mode: z.unknown().optional(),
+  always_active: z.unknown().optional(),
+  selective: z.unknown().optional(),
+  case_sensitive: z.unknown().optional(),
+  activation_percent: z.unknown().optional(),
+  use_regex: z.unknown().optional(),
+  book_version: z.unknown().optional(),
+  lore_id: z.unknown().optional(),
+  folder: z.unknown().optional(),
+  cache_payload: z.unknown().optional(),
+});
+
+type StoredLoreRow = z.infer<typeof storedLoreRowSchema>;
+
+function caseSensitiveOf(rawExtentions: unknown): boolean | null {
+  const parsed = loreExtentionsSchema.safeParse(rawExtentions);
+  if (!parsed.success) return null;
+  return nullableBoolean(parsed.data.risu_case_sensitive);
 }
 
 /** Flattens one lorebook entry into relation-row columns. */
 function loreRowFields(entry: JsonValue, position: number): LoreRowFields {
-  if (!entry || typeof entry !== "object") {
+  const parsed = rawLoreEntrySchema.safeParse(entry);
+  if (!parsed.success) {
     throw new Error("Lorebook entry must be an object");
   }
+  const data = parsed.data;
   return {
     position,
-    lore_id: itemTextOrNull(entry, "id"),
-    primary_key: coreText(objectProperty(entry, "key")),
-    secondary_key: coreText(objectProperty(entry, "secondkey")),
-    insert_order: coreNumber(objectProperty(entry, "insertorder"), 0),
-    comment: coreText(objectProperty(entry, "comment")),
-    content: coreText(objectProperty(entry, "content")),
-    mode: loreMode(objectProperty(entry, "mode") ?? "normal"),
-    always_active: coreBoolean(objectProperty(entry, "alwaysActive"), false),
-    selective: coreBoolean(objectProperty(entry, "selective"), false),
-    case_sensitive: caseSensitiveOf(entry),
-    activation_percent: nullableNumber(objectProperty(entry, "activationPercent")),
-    use_regex: nullableBoolean(objectProperty(entry, "useRegex")),
-    book_version: nullableNumber(objectProperty(entry, "bookVersion")),
-    folder: itemTextOrNull(entry, "folder"),
-    cache_payload: loreCachePayload(objectProperty(entry, "loreCache")),
+    lore_id: itemTextOrNull(data, "id"),
+    primary_key: coreText(data.key),
+    secondary_key: coreText(data.secondkey),
+    insert_order: coreNumber(data.insertorder, 0),
+    comment: coreText(data.comment),
+    content: coreText(data.content),
+    mode: loreMode(data.mode ?? "normal"),
+    always_active: coreBoolean(data.alwaysActive, false),
+    selective: coreBoolean(data.selective, false),
+    case_sensitive: caseSensitiveOf(data.extentions),
+    activation_percent: nullableNumber(data.activationPercent),
+    use_regex: nullableBoolean(data.useRegex),
+    book_version: nullableNumber(data.bookVersion),
+    folder: itemTextOrNull(data, "folder"),
+    cache_payload: loreCachePayload(data.loreCache),
   };
 }
 
@@ -102,16 +146,16 @@ export function splitLore<O extends object>(
 }
 
 /** Required lorebook columns of one stored row. */
-function loreRequiredFields(row: object): loreBook {
+function loreRequiredFields(row: StoredLoreRow): loreBook {
   return {
     key: itemText(row, "primary_key"),
     secondkey: itemText(row, "secondary_key"),
-    insertorder: coreNumber(objectProperty(row, "insert_order"), 0),
+    insertorder: coreNumber(row.insert_order, 0),
     comment: itemText(row, "comment"),
     content: itemText(row, "content"),
-    mode: loreMode(objectProperty(row, "mode")),
-    alwaysActive: coreBoolean(objectProperty(row, "always_active"), false),
-    selective: coreBoolean(objectProperty(row, "selective"), false),
+    mode: loreMode(row.mode),
+    alwaysActive: coreBoolean(row.always_active, false),
+    selective: coreBoolean(row.selective, false),
   };
 }
 
@@ -120,8 +164,8 @@ function loreCacheText(item: JsonValue): string {
   throw new Error("Lorebook cache data must contain text");
 }
 
-function loreCache(row: object): loreBook["loreCache"] {
-  const cache = parseJsonObject(objectProperty(row, "cache_payload"));
+function loreCache(row: StoredLoreRow): loreBook["loreCache"] {
+  const cache = parseJsonObject(row.cache_payload);
   if (!cache) return undefined;
   const key = cache.key;
   const data = cache.data;
@@ -135,27 +179,23 @@ function isPresent(value: unknown): boolean {
 }
 
 /** Optional lorebook columns of one stored row. */
-function applyLoreOptional(row: object, lore: loreBook): void {
-  const caseSensitive = objectProperty(row, "case_sensitive");
-  if (isPresent(caseSensitive)) {
-    lore.extentions = { risu_case_sensitive: coreBoolean(caseSensitive, false) };
+function applyLoreOptional(row: StoredLoreRow, lore: loreBook): void {
+  if (isPresent(row.case_sensitive)) {
+    lore.extentions = {
+      risu_case_sensitive: coreBoolean(row.case_sensitive, false),
+    };
   }
-  const activationPercent = objectProperty(row, "activation_percent");
-  if (isPresent(activationPercent)) {
-    lore.activationPercent = coreNumber(activationPercent, 0);
+  if (isPresent(row.activation_percent)) {
+    lore.activationPercent = coreNumber(row.activation_percent, 0);
   }
-  const useRegex = objectProperty(row, "use_regex");
-  if (isPresent(useRegex)) {
-    lore.useRegex = coreBoolean(useRegex, false);
+  if (isPresent(row.use_regex)) {
+    lore.useRegex = coreBoolean(row.use_regex, false);
   }
-  const bookVersion = objectProperty(row, "book_version");
-  if (isPresent(bookVersion)) {
-    lore.bookVersion = coreNumber(bookVersion, 0);
+  if (isPresent(row.book_version)) {
+    lore.bookVersion = coreNumber(row.book_version, 0);
   }
-  const loreId = objectProperty(row, "lore_id");
-  if (isPresent(loreId)) lore.id = itemText(row, "lore_id");
-  const folder = objectProperty(row, "folder");
-  if (isPresent(folder)) {
+  if (isPresent(row.lore_id)) lore.id = itemText(row, "lore_id");
+  if (isPresent(row.folder)) {
     lore.folder = itemText(row, "folder");
   }
   const cache = loreCache(row);
@@ -164,10 +204,11 @@ function applyLoreOptional(row: object, lore: loreBook): void {
 
 /** Rebuilds one lorebook value from its stored row. */
 export function rebuildLore(row: unknown): loreBook {
-  if (!row || typeof row !== "object") {
+  const parsed = storedLoreRowSchema.safeParse(row);
+  if (!parsed.success) {
     throw new Error("Lorebook row must be an object");
   }
-  const lore = loreRequiredFields(row);
-  applyLoreOptional(row, lore);
+  const lore = loreRequiredFields(parsed.data);
+  applyLoreOptional(parsed.data, lore);
   return lore;
 }

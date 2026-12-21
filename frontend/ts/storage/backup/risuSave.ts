@@ -3,7 +3,6 @@ import { Packr, Unpackr, decode } from "msgpackr/index-no-eval";
 import * as fflate from "fflate";
 import { z } from "zod";
 import { presetTemplate } from "../presets/presetDefaults";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import {
   LEGACY_COMPRESSED_DATABASE_HEADER_BYTES,
   LEGACY_RAW_DATABASE_HEADER_BYTES,
@@ -74,6 +73,11 @@ function createDecodedDatabase(): DecodedRisuSaveDatabase {
   return database;
 }
 
+const shallowObjectSchema = z.record(z.string(), z.unknown());
+const directoryEntrySchema = z.object({
+  type: z.number(),
+  data: z.string(),
+});
 const directorySchema = z.array(z.string());
 const remoteBlockSchema = z.looseObject({
   name: z.string(),
@@ -301,17 +305,11 @@ function parseBlockJson(content: string): DecodedRisuSaveValue {
 function asJsonObjectValue(
   value: DecodedRisuSaveValue | undefined,
 ): DecodedRisuSaveDatabase | null {
-  if (
-    value === undefined ||
-    value === null ||
-    typeof value !== "object" ||
-    Array.isArray(value)
-  ) {
-    return null;
-  }
+  const parsed = shallowObjectSchema.safeParse(value);
+  if (!parsed.success) return null;
   const result = createDecodedDatabase();
-  for (const key of Object.keys(value)) {
-    result[key] = toDecodedRisuSaveValue(objectProperty(value, key));
+  for (const [key, entryValue] of Object.entries(parsed.data)) {
+    result[key] = toDecodedRisuSaveValue(entryValue);
   }
   return result;
 }
@@ -333,11 +331,8 @@ function requireJsonObject(value: DecodedRisuSaveValue): DecodedRisuSaveDatabase
 function parseDirectoryEntry(
   value: unknown,
 ): { type: number; data: string } | null {
-  if (!value || typeof value !== "object") return null;
-  const type = objectProperty(value, "type");
-  const data = objectProperty(value, "data");
-  if (typeof type !== "number" || typeof data !== "string") return null;
-  return { type, data };
+  const parsed = directoryEntrySchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /**
@@ -436,10 +431,8 @@ function applyRootBlock(
   state: DecodeState,
   rootData: DecodedRisuSaveDatabase,
 ): void {
-  for (const rootKey of Object.keys(rootData)) {
-    const rootValue = toDecodedRisuSaveValue(
-      objectProperty(rootData, rootKey),
-    );
+  for (const [rootKey, rawValue] of Object.entries(rootData)) {
+    const rootValue = toDecodedRisuSaveValue(rawValue);
     if (!state.database[rootKey] && !rootKey.startsWith("__")) {
       state.database[rootKey] = rootValue;
     }

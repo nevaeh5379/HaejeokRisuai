@@ -18,7 +18,6 @@ import {
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { SqlCharacterListItem } from "../../../shared/storage/src/sqlStorage.ts";
 import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { z } from "zod";
 import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision } from "./revision.ts";
@@ -348,6 +347,12 @@ export async function readManyCharacters<K extends keyof CharacterFields>(
  * @param patch - Partial character fields to merge.
  * @param onRevision - Optional callback invoked with the new storage revision.
  */
+const BLOCKED_PATCH_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
 function mergeEntityData(
   previous: JsonObject,
   patch: object,
@@ -355,9 +360,8 @@ function mergeEntityData(
 ): JsonObject {
   const data: JsonObject = { ...previous };
   for (const [key, value] of Object.entries(patch)) {
-    if (immutableKeys.has(key)) continue;
-    const patchValue = objectProperty(patch, key);
-    if (patchValue === undefined) delete data[key];
+    if (BLOCKED_PATCH_KEYS.has(key) || immutableKeys.has(key)) continue;
+    if (value === undefined) delete data[key];
     else data[key] = jsonValue(value);
   }
   return data;

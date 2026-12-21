@@ -1,10 +1,10 @@
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 import type { ChatTab } from "../chat/chatTabs.svelte";
 import {
   createTransferId,
   getCurrentChatWorkspaceWindowId,
 } from "./tauriChatWindowGeometry";
-import { parseChatTab, requiredText } from "./tauriChatTabParsing";
+import { parseChatTab } from "./tauriChatTabParsing";
 import {
   readStoredJson,
   removeStorage,
@@ -26,6 +26,18 @@ interface StoredTauriChatDragPayload {
 const ACTIVE_DRAG_STORAGE_KEY = "risu:chat-workspace-active-drag";
 const ACTIVE_DRAG_MAX_AGE_MS = 30_000;
 
+const RawDragPayloadSchema = z.object({
+  sourceWindowId: z.string().min(1),
+  sourceWindowLabel: z.string().min(1),
+  transferId: z.string().min(1),
+  tab: z.unknown(),
+});
+
+const RawStoredActiveDragSchema = z.object({
+  payload: z.unknown().optional(),
+  startedAt: z.unknown().optional(),
+});
+
 /**
  * Clones a chat tab with its own copied file input array.
  * 파일 입력 배열을 복사해 채팅 탭을 복제함.
@@ -41,14 +53,16 @@ export function cloneTab(tab: ChatTab): ChatTab {
 export function parseDragPayload(
   value: unknown,
 ): TauriChatDragPayload | null {
-  if (!value || typeof value !== "object") return null;
-  const sourceWindowId = requiredText(value, "sourceWindowId");
-  const sourceWindowLabel = requiredText(value, "sourceWindowLabel");
-  const transferId = requiredText(value, "transferId");
-  const tab = parseChatTab(objectProperty(value, "tab"));
-  if (!sourceWindowId || !sourceWindowLabel || !transferId) return null;
+  const parsed = RawDragPayloadSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const tab = parseChatTab(parsed.data.tab);
   if (!tab) return null;
-  return { sourceWindowId, sourceWindowLabel, transferId, tab };
+  return {
+    sourceWindowId: parsed.data.sourceWindowId,
+    sourceWindowLabel: parsed.data.sourceWindowLabel,
+    transferId: parsed.data.transferId,
+    tab,
+  };
 }
 
 export function createTauriChatDragPayload(
@@ -100,12 +114,13 @@ function readStoredActiveDrag(): {
   startedAt: unknown;
 } {
   const stored = readStoredJson(ACTIVE_DRAG_STORAGE_KEY);
-  if (!stored || typeof stored !== "object") {
+  const parsed = RawStoredActiveDragSchema.safeParse(stored);
+  if (!parsed.success) {
     return { payload: null, startedAt: undefined };
   }
   return {
-    payload: parseDragPayload(objectProperty(stored, "payload")),
-    startedAt: objectProperty(stored, "startedAt"),
+    payload: parseDragPayload(parsed.data.payload),
+    startedAt: parsed.data.startedAt,
   };
 }
 

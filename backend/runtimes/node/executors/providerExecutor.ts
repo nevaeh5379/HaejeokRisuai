@@ -34,10 +34,10 @@ import {
   buildStableHordeStatusUrl,
 } from "../../../../shared/chat/hordeProvider.ts";
 import type { Hono, MiddlewareHandler } from "hono";
+import { z } from "zod";
 import { LLM_FORMATS } from "../../../../shared/protocol/modelFormat.ts";
 import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import {
   normalizeNodeProviderExecutionRequest,
   normalizeNodeProviderTransportRequest,
@@ -438,6 +438,10 @@ function readHordeWarning(job: JsonObject): string {
   return message ? `with ${message}` : "";
 }
 
+const hordeGenerationSchema = z.object({
+  text: z.string().optional().catch(undefined),
+});
+
 /**
  * Reads the first generated text of a completed Horde response.
  * 완료된 Horde 응답의 첫 생성 텍스트를 읽는 함수.
@@ -454,12 +458,11 @@ function readHordeCompletion(data: JsonObject): NodeProviderSerializableResponse
       noRetry: true,
     };
   }
-  const first: unknown = generations[0];
-  const text =
-    first && typeof first === "object"
-      ? objectProperty(first, "text")
-      : undefined;
-  return { type: "success", result: typeof text === "string" ? text : "" };
+  const parsed = hordeGenerationSchema.safeParse(generations[0]);
+  return {
+    type: "success",
+    result: parsed.success ? (parsed.data.text ?? "") : "",
+  };
 }
 
 /** Polling inputs for one Horde status loop. Horde 상태 루프 한 회차의 폴링 입력. */

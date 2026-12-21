@@ -5,9 +5,9 @@ import * as fs from "fs";
 import * as path from "path";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
+import { z } from "zod";
 import type { JsonObject, JsonValue } from "../../../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import { writeJsonAtomic } from "./storageSyncPersistence.ts";
 import { STORAGE_SYNC_MAX_CONCURRENCY } from "./storageSync.ts";
 import type {
@@ -28,6 +28,23 @@ const MAX_SYNC_ASSET_KEY_BYTES = 16 * 1024;
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const ASSET_ID_PATTERN = /^[0-9a-f]{64}$/;
 const EMPTY_SHA256 = crypto.createHash("sha256").digest("hex");
+
+const manifestAssetSchema = z.object({
+  id: z.string(),
+  key: z.string().min(1),
+  size: z.unknown(),
+  sha256: z.string(),
+});
+
+const stagedAssetSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  size: z.number(),
+  sha256: z.string(),
+  offset: z.number().refine((n) => Number.isSafeInteger(n) && n >= 0),
+  state: z.string(),
+  uploading: z.boolean().optional().catch(undefined),
+});
 
 /** Failure raised while validating or staging storage-sync assets. 저장소 동기화 에셋 검증·스테이징 실패. */
 class StorageSyncAssetError extends Error {
@@ -89,7 +106,12 @@ function readActiveAssetFunction(
   storage: object,
   key: "read" | "openReadStream",
 ): ((key: string) => Promise<OpenedAssetBody | null | undefined>) | null {
-  const fn = objectProperty(storage, key);
+  let fn: unknown;
+  if (key === "read" && "read" in storage) {
+    fn = storage.read;
+  } else if (key === "openReadStream" && "openReadStream" in storage) {
+    fn = storage.openReadStream;
+  }
   if (typeof fn !== "function") return null;
   return (assetKey: string) =>
     Promise.resolve(Reflect.apply(fn, undefined, [assetKey]));
@@ -102,7 +124,8 @@ function createWriteStreamFunction(
   hexPath: string,
   options: { generateThumbnail: boolean },
 ) => Promise<AssetWriteStreamHandle>) | null {
-  const fn = objectProperty(storage, "createWriteStream");
+  if (!("createWriteStream" in storage)) return null;
+  const fn = storage.createWriteStream;
   if (typeof fn !== "function") return null;
   return (hexPath: string, options: { generateThumbnail: boolean }) =>
     Promise.resolve(Reflect.apply(fn, undefined, [hexPath, options]));
@@ -144,18 +167,12 @@ interface AssetStagingSession {
 
 /** Parses and validates a raw manifest entry. 원본 매니페스트 엔트리를 파싱하고 검증한다. */
 function parseManifestAsset(value: unknown): ManifestAsset | null {
-  const parsed = parseJsonObject(value);
-  if (!parsed) return null;
-  const id = objectProperty(parsed, "id");
-  const key = objectProperty(parsed, "key");
-  const size = Number(objectProperty(parsed, "size"));
-  const sha256Value = objectProperty(parsed, "sha256");
-  const sha256 =
-    typeof sha256Value === "string" ? sha256Value.toLowerCase() : "";
+  const parsed = manifestAssetSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const key = parsed.data.key;
+  const size = Number(parsed.data.size);
+  const sha256 = parsed.data.sha256.toLowerCase();
   if (
-    typeof id !== "string" ||
-    typeof key !== "string" ||
-    key.length === 0 ||
     Buffer.byteLength(key, "utf8") > MAX_SYNC_ASSET_KEY_BYTES ||
     !Number.isSafeInteger(size) ||
     size < 0 ||
@@ -202,50 +219,21 @@ function normalizeManifest(assets: unknown): ManifestAsset[] {
   return normalized;
 }
 
-/** Parses the staged progress fields of an asset entry. 에셋 엔트리의 스테이징 진행 필드를 파싱한다. */
-function parseStagedProgress(
-  parsed: JsonObject,
-): { offset: number; state: string } | null {
-  const offset = objectProperty(parsed, "offset");
-  const state = objectProperty(parsed, "state");
-  if (
-    typeof offset !== "number" ||
-    !Number.isSafeInteger(offset) ||
-    offset < 0 ||
-    typeof state !== "string"
-  ) {
-    return null;
-  }
-  return { offset, state };
-}
-
 /** Parses a staged asset entry with its upload state. 업로드 상태와 함께 스테이징 에셋 엔트리를 파싱한다. */
 function parseStagedAsset(value: unknown): StagedAsset | null {
-  const parsed = parseJsonObject(value);
-  if (!parsed) return null;
-  const id = objectProperty(parsed, "id");
-  const key = objectProperty(parsed, "key");
-  const size = objectProperty(parsed, "size");
-  const sha256 = objectProperty(parsed, "sha256");
-  const uploading = objectProperty(parsed, "uploading");
-  const progress = parseStagedProgress(parsed);
-  if (
-    typeof id !== "string" ||
-    typeof key !== "string" ||
-    typeof size !== "number" ||
-    typeof sha256 !== "string" ||
-    !progress
-  ) {
-    return null;
-  }
+  const parsed = stagedAssetSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const data = parsed.data;
   return {
-    id,
-    key,
-    size,
-    sha256,
-    offset: progress.offset,
-    state: progress.state,
-    ...(typeof uploading === "boolean" ? { uploading } : {}),
+    id: data.id,
+    key: data.key,
+    size: data.size,
+    sha256: data.sha256,
+    offset: data.offset,
+    state: data.state,
+    ...(typeof data.uploading === "boolean"
+      ? { uploading: data.uploading }
+      : {}),
   };
 }
 
@@ -407,7 +395,7 @@ function savedAssetsById(
   const saved = new Map<string, JsonObject>();
   for (const entry of entries) {
     const parsed = parseJsonObject(entry);
-    const id = parsed ? objectProperty(parsed, "id") : null;
+    const id = parsed ? parsed.id : null;
     if (parsed && typeof id === "string") saved.set(id, parsed);
   }
   return saved;
@@ -670,8 +658,8 @@ class StorageSyncStagingStore {
   ): Promise<StagedAsset> {
     if (
       saved &&
-      objectProperty(saved, "state") === "skipped" &&
-      Number(objectProperty(saved, "offset")) === asset.size
+      saved.state === "skipped" &&
+      Number(saved.offset) === asset.size
     ) {
       return { ...asset, offset: asset.size, state: "skipped" };
     }

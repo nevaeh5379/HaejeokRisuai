@@ -1,4 +1,5 @@
 import { v4 } from "uuid";
+import { z } from "zod";
 import * as m from "src/paraglide/messages";
 import {
   alertCardExport,
@@ -29,7 +30,6 @@ import { reencodeImage } from "../../process/files/inlays";
 import { PngChunk } from "../../media/pngChunk";
 import { CharXWriter } from "../../process/files/processzip";
 import { exportModuleLegacy } from "../../process/modules/modules";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { safeStructuredClone } from "../../util/polyfill";
 import { getCharXAssetDirectory } from "./assets";
 import type { CharacterCardV3 } from "@risuai/ccardlib";
@@ -76,10 +76,25 @@ const EXPORT_FILE_NAMES: Record<ExportType, [string, string]> = {
   charxJpeg: ["CharX Embeded Jpeg", "jpeg"],
 };
 
+/** Runtime schema matching the optional legacy `detailsLoaded` flag.
+ * 선택적 레거시 `detailsLoaded` 플래그에 대응하는 런타임 스키마. */
+const ShallowCharacterFlagSchema = z.object({
+  detailsLoaded: z.boolean().optional(),
+});
+
+/**
+ * Checks whether a character object explicitly marks `detailsLoaded` as false.
+ * 캐릭터 객체에 `detailsLoaded`가 명시적으로 false로 표시되어 있는지 확인함.
+ */
+function hasUnloadedDetails(char: character | groupChat): boolean {
+  const parsed = ShallowCharacterFlagSchema.safeParse(char);
+  return parsed.success && parsed.data.detailsLoaded === false;
+}
+
 export async function hydrateCharacterForExport(
   char: character | groupChat,
 ): Promise<character | groupChat> {
-  if (objectProperty(char, "detailsLoaded") !== false) return char;
+  if (!hasUnloadedDetails(char)) return char;
 
   if (!char.chaId) {
     throw new Error("Cannot export shallow character without an id");
@@ -188,7 +203,7 @@ export async function exportChar(charaID: number): Promise<string> {
  */
 async function prepareCharacterForExport(char: character): Promise<character> {
   let target = char;
-  if (objectProperty(char, "detailsLoaded") === false) {
+  if (hasUnloadedDetails(char)) {
     const loaded = await hydrateCharacterForExport(char);
     if (loaded !== char && loaded.type !== "group") {
       target = { ...char, ...safeStructuredClone(loaded) };
