@@ -10,6 +10,7 @@
     } from "@risuai/chat-core/googleProvider.ts";
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
+    import { z } from "zod";
 
     /**
      * Explicit lookup maps from Paraglide message functions, keyed by safety category and threshold.
@@ -33,13 +34,40 @@
         HARM_BLOCK_THRESHOLD_UNSPECIFIED: m.googleSafetySettings_thresholds_HARM_BLOCK_THRESHOLD_UNSPECIFIED,
     };
 
+    const thresholdSchema = z.enum(GOOGLE_SAFETY_THRESHOLDS);
+
+    /**
+     * Parses a select value into a known Google safety threshold.
+     * 선택 값을 알려진 Google 안전 임계값으로 파싱합니다.
+     *
+     * @param value - Raw select value. 원시 선택 값입니다.
+     * @returns Parsed threshold, or `null` for an unknown value. 파싱한 임계값이며 알 수 없는 값이면 `null`입니다.
+     */
+    function parseThreshold(value: string): GoogleSafetyThreshold | null {
+        const parsed = thresholdSchema.safeParse(value);
+        return parsed.success ? parsed.data : null;
+    }
+
+    /**
+     * Handles a threshold select change for one safety category.
+     * 안전 카테고리 하나의 임계값 선택 변경을 처리합니다.
+     *
+     * @param category - Safety category being edited. 편집 중인 안전 카테고리입니다.
+     * @param value - Raw select value. 원시 선택 값입니다.
+     */
+    function handleThresholdChange(category: GoogleSafetyCategory, value: string): void {
+        const threshold = parseThreshold(value);
+        if (threshold === null) return;
+        void setThreshold(category, threshold);
+    }
+
     const id = $props.id();
     const presetQuery = createSqlQuery({
         domains: ["preset"],
         query: async () => {
             const sql = await getSqlStorage();
             const active = await sql.preset.active.get();
-            const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+            const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 })).at(0)?.id ?? null;
             if (!targetId) return { googleSafetySettings: undefined };
             const fields = await sql.preset.read(targetId, "googleSafetySettings");
             return { googleSafetySettings: fields.googleSafetySettings };
@@ -67,10 +95,10 @@
         }
         const sql = await getSqlStorage();
         const active = await sql.preset.active.get();
-        const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+        const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 })).at(0)?.id ?? null;
         if (targetId) {
             await sql.preset.update(targetId, {
-                googleSafetySettings: next as Record<GoogleSafetyCategory, GoogleSafetyThreshold>,
+                googleSafetySettings: next,
             });
         }
     }
@@ -79,7 +107,7 @@
 <details class="mt-2 border-t border-darkborderc/40 pt-2 text-textcolor">
     <summary class="cursor-pointer text-sm font-medium">{m.googleSafetySettings_title()}</summary>
     <div class="mt-3 flex flex-col gap-3">
-        {#each GOOGLE_SAFETY_CATEGORIES as category}
+        {#each GOOGLE_SAFETY_CATEGORIES as category (category)}
             <div class="flex flex-col gap-1">
                 <label for={`${id}-${category}`} class="text-xs text-textcolor2 [overflow-wrap:anywhere]">
                     {categoryLabels[category]()} ({category})
@@ -89,9 +117,10 @@
                     size="sm"
                     className="w-full min-w-0"
                     value={safetySettings?.[category] ?? "OFF"}
-                    onchange={(event) => setThreshold(category, event.currentTarget.value as GoogleSafetyThreshold)}
+                    onchange={(event: Event & { currentTarget: EventTarget & HTMLSelectElement }) =>
+                        handleThresholdChange(category, event.currentTarget.value)}
                 >
-                    {#each GOOGLE_SAFETY_THRESHOLDS as threshold}
+                    {#each GOOGLE_SAFETY_THRESHOLDS as threshold (threshold)}
                         <OptionInput value={threshold}>{thresholdLabels[threshold]()} ({threshold})</OptionInput>
                     {/each}
                 </SelectInput>

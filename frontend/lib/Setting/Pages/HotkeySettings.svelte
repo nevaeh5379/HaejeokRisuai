@@ -8,7 +8,6 @@
     import { untrack } from "svelte";
 
     const settingsKeys = ["hotkeys"] as const;
-    const settingsDefaults = { hotkeys: defaultHotkeys };
     const settingsQuery = createSqlQuery({
         query: async () => {
             trackSettingKeys(settingsKeys);
@@ -16,7 +15,6 @@
             return sql.setting.getMany(settingsKeys);
         },
     });
-    const settings = $derived({ ...settingsDefaults, ...(settingsQuery.data ?? {}) });
     let hotkeys = $state<Hotkey[]>([]);
     let hydrated = $state(false);
     let pendingWrites = 0;
@@ -25,35 +23,35 @@
      *
      * 한국어: 단축키 액션별 Paraglide 메시지 함수의 명시적 조회 맵.
      */
-    const hotkeyDescriptions: Record<string, () => string> = {
-        reroll: m.hotkeyDesc_reroll,
-        unreroll: m.hotkeyDesc_unreroll,
-        translate: m.hotkeyDesc_translate,
-        remove: m.hotkeyDesc_remove,
-        edit: m.hotkeyDesc_edit,
-        copy: m.hotkeyDesc_copy,
-        send: m.hotkeyDesc_send,
-        settings: m.hotkeyDesc_settings,
-        home: m.hotkeyDesc_home,
-        presets: m.hotkeyDesc_presets,
-        persona: m.hotkeyDesc_persona,
-        modelSelect: m.hotkeyDesc_modelSelect,
-        toggleCSS: m.hotkeyDesc_toggleCSS,
-        prevChar: m.hotkeyDesc_prevChar,
-        nextChar: m.hotkeyDesc_nextChar,
-        quickMenu: m.hotkeyDesc_quickMenu,
-        quickSettings: m.hotkeyDesc_quickSettings,
-        toggleVoice: m.hotkeyDesc_toggleVoice,
-        toggleLog: m.hotkeyDesc_toggleLog,
-        previewRequest: m.hotkeyDesc_previewRequest,
-        import: m.hotkeyDesc_import,
-        export: m.hotkeyDesc_export,
-        webcam: m.hotkeyDesc_webcam,
-        focusInput: m.hotkeyDesc_focusInput,
-        scrollToActiveChar: m.hotkeyDesc_scrollToActiveChar,
-        popupEditor: m.hotkeyDesc_popupEditor,
-        loadout: m.hotkeyDesc_loadout,
-    };
+    const hotkeyDescriptions = new Map<string, () => string>([
+        ["reroll", m.hotkeyDesc_reroll],
+        ["unreroll", m.hotkeyDesc_unreroll],
+        ["translate", m.hotkeyDesc_translate],
+        ["remove", m.hotkeyDesc_remove],
+        ["edit", m.hotkeyDesc_edit],
+        ["copy", m.hotkeyDesc_copy],
+        ["send", m.hotkeyDesc_send],
+        ["settings", m.hotkeyDesc_settings],
+        ["home", m.hotkeyDesc_home],
+        ["presets", m.hotkeyDesc_presets],
+        ["persona", m.hotkeyDesc_persona],
+        ["modelSelect", m.hotkeyDesc_modelSelect],
+        ["toggleCSS", m.hotkeyDesc_toggleCSS],
+        ["prevChar", m.hotkeyDesc_prevChar],
+        ["nextChar", m.hotkeyDesc_nextChar],
+        ["quickMenu", m.hotkeyDesc_quickMenu],
+        ["quickSettings", m.hotkeyDesc_quickSettings],
+        ["toggleVoice", m.hotkeyDesc_toggleVoice],
+        ["toggleLog", m.hotkeyDesc_toggleLog],
+        ["previewRequest", m.hotkeyDesc_previewRequest],
+        ["import", m.hotkeyDesc_import],
+        ["export", m.hotkeyDesc_export],
+        ["webcam", m.hotkeyDesc_webcam],
+        ["focusInput", m.hotkeyDesc_focusInput],
+        ["scrollToActiveChar", m.hotkeyDesc_scrollToActiveChar],
+        ["popupEditor", m.hotkeyDesc_popupEditor],
+        ["loadout", m.hotkeyDesc_loadout],
+    ]);
 
     /**
      * Persists the complete hotkey list to root settings.
@@ -86,15 +84,15 @@
 
     $effect(() => {
         if (settingsQuery.data == null) return;
-        const incoming = settings.hotkeys ?? defaultHotkeys;
-        const incomingJson = JSON.stringify(incoming) ?? "";
+        const incoming = settingsQuery.data.hotkeys ?? defaultHotkeys;
+        const incomingJson = JSON.stringify(incoming);
         if (!untrack(() => hydrated)) {
             hotkeys = incoming.map((hotkey) => ({ ...hotkey }));
             hydrated = true;
             return;
         }
         if (pendingWrites > 0) return;
-        const localJson = untrack(() => JSON.stringify(hotkeys) ?? "");
+        const localJson = untrack(() => JSON.stringify(hotkeys));
         if (incomingJson !== localJson) {
             hotkeys = incoming.map((hotkey) => ({ ...hotkey }));
         }
@@ -115,9 +113,9 @@
             </tr>
         </thead>
         <tbody>
-            {#each hotkeys as hotkey, index}
+            {#each hotkeys as hotkey, index (index)}
                 <tr>
-                    <td>{hotkeyDescriptions[hotkey.action]?.() ?? hotkey.action}</td>
+                    <td>{hotkeyDescriptions.get(hotkey.action)?.() ?? hotkey.action}</td>
                     <td>
 
                         <button
@@ -154,7 +152,7 @@
                     </td>
                     <td>
                         <input
-                            value={hotkey.key === ' ' ? "SPACE" : hotkey.key?.toLocaleUpperCase()}
+                            value={hotkey.key === ' ' ? "SPACE" : hotkey.key.toLocaleUpperCase()}
                             class="bg-bgcolor border-none w-16"
                             onkeydown={(e) => {
                                 e.preventDefault();

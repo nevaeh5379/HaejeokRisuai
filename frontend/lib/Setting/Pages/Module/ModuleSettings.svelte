@@ -3,12 +3,9 @@
   import * as m from "src/paraglide/messages";
 
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-    import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { createCharacterFromLegacy } from "src/ts/plugins/legacyStorageBridge";
-    import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-    import type { ModuleUpdate } from "@risuai/protocol/domain/module.ts";
-    import { safeStructuredClone } from "src/ts/util/polyfill";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import ModuleMenu from "src/lib/Setting/Pages/Module/ModuleMenu.svelte";
     import ModuleSandboxGroups from "src/lib/Setting/Pages/Module/ModuleSandboxGroups.svelte";
@@ -16,264 +13,30 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     import type { RisuModule, ModuleFolder } from "@risuai/protocol/domain/modules.ts";
     import { SquarePen, TrashIcon, Globe, Share2Icon, PlusIcon, HardDriveUpload, Waypoints, UserIcon, FolderPlus, FolderIcon, ChevronDown, ChevronRight, FolderInput, GripVertical } from "@lucide/svelte";
     import { v4 } from "uuid";
+    import { safeStructuredClone } from "src/ts/util/polyfill";
     import { tooltip } from "src/ts/gui/tooltip";
     import { alertConfirm, alertNormal, alertSelect, alertInput } from "src/ts/gui/alert";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
-    import { onDestroy, tick } from "svelte";
+    import { SvelteSet } from "svelte/reactivity";
+    import { onDestroy } from "svelte";
     import { importMCPModule } from "src/ts/process/mcp/mcp";
     import { convertModuleToCharacter } from "src/ts/character/convert";
     import { checkCharOrder } from "src/ts/character/order";
     import { getModelInfo } from "src/ts/model/modellist";
-    import { sortableOptions } from "src/ts/util/util";
-
-    type ModuleCatalogEntry = Pick<
-        RisuModule,
-        | "id"
-        | "name"
-        | "description"
-        | "namespace"
-        | "folderId"
-        | "hideIcon"
-        | "icon"
-        | "mcp"
-        | "subModel"
-        | "lowLevelAccess"
-        | "subModelRequestRules"
-    >;
-
-    type ModuleRootItem =
-        | {
-              type: "folder";
-              folder: ModuleFolder;
-              modules: ModuleCatalogEntry[];
-          }
-        | { type: "module"; module: ModuleCatalogEntry };
-
-    const MODULE_CATALOG_KEYS = [
-        "name",
-        "description",
-        "namespace",
-        "folderId",
-        "hideIcon",
-        "icon",
-        "mcp",
-        "subModel",
-        "lowLevelAccess",
-        "subModelRequestRules",
-    ] as const;
-
-    async function listModuleCatalog(storage?: ISqlStorage): Promise<ModuleCatalogEntry[]> {
-        const sql = storage ?? (await getSqlStorage());
-        const total = await sql.module.count();
-        if (total === 0) return [];
-        const rows = await sql.module.list(
-            { offset: 0, limit: total },
-            ...MODULE_CATALOG_KEYS,
-        );
-        return rows.map((row) => ({
-            id: row.id,
-            name: row.name,
-            description: row.description,
-            namespace: row.namespace,
-            folderId: row.folderId,
-            hideIcon: row.hideIcon,
-            icon: row.icon,
-            mcp: row.mcp,
-            subModel: row.subModel,
-            lowLevelAccess: row.lowLevelAccess,
-            subModelRequestRules: row.subModelRequestRules,
-        }));
-    }
-
-    async function loadModuleById(
-        id: string,
-        storage?: ISqlStorage,
-    ): Promise<RisuModule | null> {
-        const sql = storage ?? (await getSqlStorage());
-        try {
-            const { position: _position, ...module } = await sql.module.read(id);
-            return module;
-        } catch {
-            return null;
-        }
-    }
-
-    async function installModule(
-        module: RisuModule,
-        storage?: ISqlStorage,
-    ): Promise<string> {
-        const sql = storage ?? (await getSqlStorage());
-        return batchStorageNotifications(async () => {
-            const created = await sql.module.create(module.name || "Untitled Module");
-            const { id: _ignoredId, ...patch } = module;
-            await created.update(patch);
-            const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
-            if (!currentOrder.includes(created.id)) {
-                await sql.setting.set("moduleOrder", [...currentOrder, created.id]);
-            }
-            return created.id;
-        });
-    }
-
-    async function updateModule(
-        id: string,
-        patch: ModuleUpdate,
-        storage?: ISqlStorage,
-    ): Promise<void> {
-        const sql = storage ?? (await getSqlStorage());
-        await sql.module.update(id, patch);
-    }
-
-    async function removeModule(id: string, storage?: ISqlStorage): Promise<void> {
-        const sql = storage ?? (await getSqlStorage());
-        await batchStorageNotifications(async () => {
-            await sql.module.delete(id);
-            const settings = await sql.setting.getMany([
-                "enabledModules",
-                "moduleOrder",
-                "moduleSandboxGroups",
-            ]);
-            const enabled = (settings.enabledModules ?? []).filter((x) => x !== id);
-            await sql.setting.set("enabledModules", enabled);
-            if (settings.moduleOrder) {
-                await sql.setting.set(
-                    "moduleOrder",
-                    settings.moduleOrder.filter((x) => x !== id),
-                );
-            }
-            if (settings.moduleSandboxGroups) {
-                const nextGroups = settings.moduleSandboxGroups.map((group) => ({
-                    ...group,
-                    members: group.members.filter((member) => member.moduleId !== id),
-                }));
-                await sql.setting.set("moduleSandboxGroups", nextGroups);
-            }
-        });
-    }
-
-    async function toggleModule(id: string, storage?: ISqlStorage): Promise<boolean> {
-        const sql = storage ?? (await getSqlStorage());
-        const current = (await sql.setting.get("enabledModules")) ?? [];
-        const exists = current.includes(id);
-        const next = exists ? current.filter((x) => x !== id) : [...current, id];
-        await sql.setting.set("enabledModules", next);
-        return !exists;
-    }
-
-    function buildModuleRootItems(
-        catalog: readonly ModuleCatalogEntry[],
-        folders: readonly ModuleFolder[],
-        order: readonly string[],
-    ): ModuleRootItem[] {
-        const folderMap = new Map<string, ModuleFolder>();
-        for (const folder of folders) {
-            folderMap.set(folder.id, folder);
-        }
-        const modulesByFolder = new Map<string, ModuleCatalogEntry[]>();
-        const rootModules = new Map<string, ModuleCatalogEntry>();
-        for (const mod of catalog) {
-            if (mod.folderId && folderMap.has(mod.folderId)) {
-                const list = modulesByFolder.get(mod.folderId) ?? [];
-                list.push(mod);
-                modulesByFolder.set(mod.folderId, list);
-            } else {
-                rootModules.set(mod.id, mod);
-            }
-        }
-
-        const items: ModuleRootItem[] = [];
-        const seen = new Set<string>();
-        for (const id of order) {
-            if (seen.has(id)) continue;
-            const folder = folderMap.get(id);
-            if (folder) {
-                seen.add(id);
-                items.push({
-                    type: "folder",
-                    folder,
-                    modules: modulesByFolder.get(folder.id) ?? [],
-                });
-                continue;
-            }
-            const mod = rootModules.get(id);
-            if (mod) {
-                seen.add(id);
-                items.push({ type: "module", module: mod });
-            }
-        }
-        for (const folder of folders) {
-            if (!seen.has(folder.id)) {
-                items.push({
-                    type: "folder",
-                    folder,
-                    modules: modulesByFolder.get(folder.id) ?? [],
-                });
-            }
-        }
-        for (const mod of rootModules.values()) {
-            if (!seen.has(mod.id)) {
-                items.push({ type: "module", module: mod });
-            }
-        }
-        return items;
-    }
-
-    async function addModuleFolder(
-        name: string,
-        storage?: ISqlStorage,
-    ): Promise<ModuleFolder> {
-        const sql = storage ?? (await getSqlStorage());
-        const folder: ModuleFolder = { id: v4(), name, color: "" };
-        await batchStorageNotifications(async () => {
-            const settings = await sql.setting.getMany(["moduleFolders", "moduleOrder"]);
-            await sql.setting.set("moduleFolders", [
-                ...(settings.moduleFolders ?? []),
-                folder,
-            ]);
-            await sql.setting.set("moduleOrder", [
-                ...(settings.moduleOrder ?? []),
-                folder.id,
-            ]);
-        });
-        return folder;
-    }
-
-    async function renameModuleFolder(
-        folderId: string,
-        name: string,
-        storage?: ISqlStorage,
-    ): Promise<void> {
-        const sql = storage ?? (await getSqlStorage());
-        const folders = (await sql.setting.get("moduleFolders")) ?? [];
-        await sql.setting.set(
-            "moduleFolders",
-            folders.map((f) => (f.id === folderId ? { ...f, name } : f)),
-        );
-    }
-
-    async function removeModuleFolder(
-        folderId: string,
-        storage?: ISqlStorage,
-    ): Promise<void> {
-        const sql = storage ?? (await getSqlStorage());
-        await batchStorageNotifications(async () => {
-            const catalog = await listModuleCatalog(sql);
-            for (const mod of catalog) {
-                if (mod.folderId === folderId) {
-                    await sql.module.update(mod.id, { folderId: undefined });
-                }
-            }
-            const settings = await sql.setting.getMany(["moduleFolders", "moduleOrder"]);
-            await sql.setting.set(
-                "moduleFolders",
-                (settings.moduleFolders ?? []).filter((f) => f.id !== folderId),
-            );
-            await sql.setting.set(
-                "moduleOrder",
-                (settings.moduleOrder ?? []).filter((id) => id !== folderId),
-            );
-        });
-    }
+    import { createModuleSortableController } from "./moduleSortable";
+    import { buildModuleRootItems, filterModuleRootItems, type ModuleCatalogEntry } from "./moduleRootItems";
+    import {
+        addModuleFolder,
+        installModule,
+        listModuleCatalog,
+        loadModuleById,
+        removeModule,
+        removeModuleFolder,
+        renameModuleFolder,
+        reorderModulePositions,
+        toggleModule,
+        updateModule
+    } from "./moduleStorage";
 
     let tempModule:RisuModule = $state({
         name: '',
@@ -284,7 +47,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     let moduleTab = $state<'modules' | 'bundles'>('modules')
     let moduleSearch = $state('')
     let charConversionMode = $state(false)
-    let openFolders = $state<Set<string>>(new Set())
+    let openFolders = new SvelteSet<string>()
     const appSettingsKeys = ["enableModuleSubModel"] as const;
     const appSettingsDefaults = { enableModuleSubModel: false };
     const settingsQuery = createSqlQuery({
@@ -335,16 +98,79 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     let rootItems = $derived(buildModuleRootItems(modules, moduleFolders, moduleQuery.data?.order ?? []))
     let moduleIntergration = $derived(presetQuery.data?.moduleIntergration ?? "")
 
+    let rootEle: HTMLDivElement | undefined = $state()
+    let sorted = $state(0)
+
+    let displayItems = $derived(filterModuleRootItems(rootItems, moduleSearch.trim().toLowerCase()))
+
     /**
-     * Persists a complete module position order by moving each record to its index.
-     * 각 모듈 기록을 해당 인덱스로 이동해 전체 모듈 위치 순서를 저장합니다.
+     * Toggles the expanded state of one folder in the module list.
+     * 모듈 목록에서 폴더 하나의 확장 상태를 토글합니다.
      *
-     * @param orderedIds - Module IDs in desired position order. 원하는 위치 순서의 모듈 ID 목록입니다.
+     * @param id - Folder ID to toggle. 토글할 폴더 ID입니다.
      */
-    async function reorderModulePositions(orderedIds: string[]): Promise<void> {
-        const sql = await getSqlStorage();
-        for (let i = 0; i < orderedIds.length; i += 1) {
-            await sql.module.move(orderedIds[i], i);
+    function toggleFolder(id: string) {
+        if (openFolders.has(id)) {
+            openFolders.delete(id)
+        } else {
+            openFolders.add(id)
+        }
+    }
+
+    /**
+     * Opens one folder by ID without closing the others.
+     * 다른 폴더를 닫지 않고 폴더 하나를 엽니다.
+     *
+     * @param id - Folder ID to open. 열 폴더 ID입니다.
+     */
+    function openFolderById(id: string) {
+        openFolders.add(id)
+    }
+
+    async function createFolder() {
+        const name = await alertInput(m.folderName())
+        if (!name || name.trim() === '') return
+        await addModuleFolder(name.trim())
+    }
+
+    async function renameFolder(folder: ModuleFolder) {
+        const name = await alertInput(m.changeFolderName(), undefined, folder.name)
+        if (!name || name.trim() === '') return
+        await renameModuleFolder(folder.id, name.trim())
+    }
+
+    async function removeFolder(folder: ModuleFolder) {
+        const d = await alertConfirm(m.removeFolderConfirm())
+        if (!d) return
+        await removeModuleFolder(folder.id)
+    }
+
+    /**
+     * Asks the user which folder to move a module into, or out to the root.
+     * 모듈을 이동할 폴더를 사용자에게 질문하고 루트로의 이동도 선택하게 합니다.
+     *
+     * @param module - Module to move. 이동할 모듈입니다.
+     */
+    async function moveModuleToFolder(module: ModuleCatalogEntry) {
+        const folders = moduleFolders
+        if (folders.length === 0) {
+            alertNormal(m.noFolder())
+            return
+        }
+        const isInsideFolder = module.folderId !== undefined
+        const options = isInsideFolder
+            ? [m.removeFromFolder() || m.noFolder(), ...folders.map((f) => f.name)]
+            : folders.map((f) => f.name)
+        const sel = parseInt(await alertSelect(options))
+        if (Number.isNaN(sel)) return
+        if (isInsideFolder) {
+            if (sel === 0) {
+                await moveModule(module.id, undefined)
+            } else {
+                await moveModule(module.id, folders[sel - 1].id)
+            }
+        } else {
+            await moveModule(module.id, folders[sel].id)
         }
     }
 
@@ -360,9 +186,9 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
         const order = rootItems.map((item) =>
             item.type === "folder" ? item.folder.id : item.module.id,
         );
-        const [moved] = order.splice(oldIndex, 1);
-        if (moved === undefined) return;
-        order.splice(newIndex, 0, moved);
+        const removed = order.splice(oldIndex, 1);
+        if (removed.length === 0) return;
+        order.splice(newIndex, 0, ...removed);
         await sql.setting.set("moduleOrder", order);
     }
 
@@ -375,7 +201,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
      */
     async function reorderFolderModules(folderId: string, orderedIds: string[]): Promise<void> {
         const allIds = modules.map((module) => module.id);
-        const folderIds = new Set(
+        const folderIds = new SvelteSet(
             modules.filter((module) => module.folderId === folderId).map((module) => module.id),
         );
         const slots = allIds
@@ -383,10 +209,27 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
             .filter((index) => index >= 0);
         const next = [...allIds];
         slots.forEach((slot, index) => {
-            const id = orderedIds[index];
-            if (id !== undefined) next[slot] = id;
+            next[slot] = orderedIds[index];
         });
         await reorderModulePositions(next);
+    }
+
+    /**
+     * Resolves the global insertion index for a folder-targeted module move.
+     * 폴더 대상 모듈 이동에 대한 전역 삽입 인덱스를 계산합니다.
+     *
+     * @param remainingIds - IDs excluding the moved module. 이동 모듈을 제외한 ID 목록입니다.
+     * @param targetFolderIds - IDs of modules already in the target folder. 대상 폴더에 이미 있는 모듈 ID 목록입니다.
+     * @param insertIndex - Desired index inside the target folder. 대상 폴더 내 원하는 인덱스입니다.
+     * @returns Global index in remainingIds. remainingIds 내 전역 인덱스입니다.
+     */
+    function resolveGlobalIndex(remainingIds: string[], targetFolderIds: string[], insertIndex: number): number {
+        if (targetFolderIds.length === 0) return remainingIds.length;
+        if (insertIndex === 0) return remainingIds.indexOf(targetFolderIds[0]);
+        if (insertIndex >= targetFolderIds.length) {
+            return remainingIds.indexOf(targetFolderIds[targetFolderIds.length - 1]) + 1;
+        }
+        return remainingIds.indexOf(targetFolderIds[insertIndex]);
     }
 
     /**
@@ -412,26 +255,13 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
             const insertIndex = targetIndex === undefined
                 ? targetFolderIds.length
                 : Math.max(0, Math.min(targetIndex, targetFolderIds.length));
-            let globalIndex: number;
-            if (targetFolderIds.length === 0) {
-                globalIndex = remainingIds.length;
-            } else if (insertIndex === 0) {
-                globalIndex = remainingIds.indexOf(targetFolderIds[0]);
-            } else if (insertIndex >= targetFolderIds.length) {
-                globalIndex =
-                    remainingIds.indexOf(targetFolderIds[targetFolderIds.length - 1]) + 1;
-            } else {
-                globalIndex = remainingIds.indexOf(targetFolderIds[insertIndex]);
-            }
             desiredIds = [...remainingIds];
-            desiredIds.splice(globalIndex, 0, moduleId);
+            desiredIds.splice(resolveGlobalIndex(remainingIds, targetFolderIds, insertIndex), 0, moduleId);
         } else {
             desiredIds = [...remainingIds, moduleId];
         }
         await sql.module.update(moduleId, { folderId });
-        for (let i = 0; i < desiredIds.length; i += 1) {
-            await sql.module.move(desiredIds[i], i);
-        }
+        await reorderModulePositions(desiredIds);
         const order = [...((await sql.setting.get("moduleOrder")) ?? [])].filter(
             (id) => id !== moduleId,
         );
@@ -446,442 +276,75 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
         }
     }
 
-    let rootEle: HTMLDivElement | undefined = $state()
-    let sorted = $state(0)
-    let rootStb: any = null
-    let folderStbMap = new Map<string, any>()
-    let hoverFolderId: string | null = null
-    let hoverFolderTimer: any = null
-    let scrollPos = 0
-
-    let displayItems = $derived.by(() => {
-        const q = moduleSearch.trim().toLowerCase()
-        if (!q) return rootItems
-        const result: ModuleRootItem[] = []
-        for (const item of rootItems) {
-            if (item.type === 'folder') {
-                const matchingModules = item.modules.filter((m) =>
-                    m.name.toLowerCase().includes(q) ||
-                    (m.description && m.description.toLowerCase().includes(q))
-                )
-                if (matchingModules.length > 0 || item.folder.name.toLowerCase().includes(q)) {
-                    result.push({
-                        type: 'folder',
-                        folder: item.folder,
-                        modules: matchingModules,
-                    })
-                }
-            } else {
-                if (
-                    item.module.name.toLowerCase().includes(q) ||
-                    (item.module.description && item.module.description.toLowerCase().includes(q))
-                ) {
-                    result.push(item)
-                }
-            }
-        }
-        return result
+    const rootSortable = createModuleSortableController({
+        getRootEle: () => rootEle,
+        getModules: () => modules,
+        getOpenFolders: () => openFolders,
+        getSorted: () => sorted,
+        isSearchActive: () => moduleSearch !== '',
+        onRootItemMoved: moveModuleRootItem,
+        onFolderModulesReordered: reorderFolderModules,
+        onModuleMoved: moveModule,
+        onSortFinished: () => { sorted += 1 },
+        openFolder: openFolderById
     })
 
-    function toggleFolder(id: string) {
-        const next = new Set(openFolders)
-        if (next.has(id)) {
-            next.delete(id)
-        } else {
-            next.add(id)
-        }
-        openFolders = next
-    }
-
-    async function createFolder() {
-        const name = await alertInput(m.folderName())
-        if (!name || name.trim() === '') return
-        await addModuleFolder(name.trim())
-    }
-
-    async function renameFolder(folder: ModuleFolder) {
-        const name = await alertInput(m.changeFolderName(), undefined, folder.name)
-        if (!name || name.trim() === '') return
-        await renameModuleFolder(folder.id, name.trim())
-    }
-
-    async function removeFolder(folder: ModuleFolder) {
-        const d = await alertConfirm(m.removeFolderConfirm())
-        if (!d) return
-        await removeModuleFolder(folder.id)
-    }
-
-    async function moveModuleToFolder(module: ModuleCatalogEntry) {
-        const folders = moduleFolders
-        if (folders.length === 0) {
-            alertNormal(m.noFolder())
-            return
-        }
-        const isInsideFolder = module.folderId !== undefined
-        const options = isInsideFolder
-            ? [m.removeFromFolder() || m.noFolder(), ...folders.map((f) => f.name)]
-            : folders.map((f) => f.name)
-        const sel = parseInt(await alertSelect(options))
-        if (Number.isNaN(sel)) return
-        if (isInsideFolder) {
-            if (sel === 0) {
-                await moveModule(module.id, undefined)
-            } else {
-                const folder = folders[sel - 1]
-                if (folder) {
-                    await moveModule(module.id, folder.id)
-                }
-            }
-        } else {
-            const folder = folders[sel]
-            if (folder) {
-                await moveModule(module.id, folder.id)
-            }
-        }
-    }
-
-    let isDragging = false
-    let autoScrollRaf: number | null = null
-    let autoScrollSpeed = 0
-    let scrollTargetEl: HTMLElement | null = null
-    let lastTouchX = 0
-    let lastTouchY = 0
-
-    function findScrollParent(el: HTMLElement | null | undefined): HTMLElement | null {
-        let node = el?.parentElement ?? null
-        while (node && node !== document.body && node !== document.documentElement) {
-            const style = window.getComputedStyle(node)
-            const overflowY = style.overflowY
-            if (
-                (overflowY === 'auto' || overflowY === 'scroll') &&
-                node.scrollHeight > node.clientHeight
-            ) {
-                return node
-            }
-            node = node.parentElement
-        }
-        return (document.scrollingElement as HTMLElement) || document.documentElement
-    }
-
-    function autoScrollTick() {
-        if (!isDragging || autoScrollSpeed === 0) {
-            autoScrollRaf = null
-            return
-        }
-
-        let scrolled = false
-        if (rootEle && rootEle.scrollHeight > rootEle.clientHeight + 4) {
-            if (autoScrollSpeed > 0 && rootEle.scrollTop + rootEle.clientHeight < rootEle.scrollHeight - 2) {
-                rootEle.scrollTop += autoScrollSpeed
-                scrolled = true
-            } else if (autoScrollSpeed < 0 && rootEle.scrollTop > 2) {
-                rootEle.scrollTop += autoScrollSpeed
-                scrolled = true
-            }
-        }
-
-        if (!scrolled) {
-            if (!scrollTargetEl || !scrollTargetEl.isConnected) {
-                scrollTargetEl = findScrollParent(rootEle)
-            }
-            if (scrollTargetEl) {
-                scrollTargetEl.scrollTop += autoScrollSpeed
-            }
-        }
-
-        try {
-            const target = document.elementFromPoint(lastTouchX, lastTouchY)
-            if (target) {
-                target.dispatchEvent(new PointerEvent('pointermove', {
-                    bubbles: true,
-                    cancelable: true,
-                    clientX: lastTouchX,
-                    clientY: lastTouchY,
-                }))
-            }
-        } catch {}
-
-        autoScrollRaf = requestAnimationFrame(autoScrollTick)
-    }
-
-    function handlePointerMoveForScroll(e: PointerEvent | TouchEvent) {
-        if (!isDragging) {
-            stopAutoScroll()
-            return
-        }
-
-        const touch = 'touches' in e && e.touches.length > 0 ? e.touches[0] : (e as PointerEvent)
-        if (!touch || touch.clientY === undefined) return
-
-        lastTouchX = touch.clientX
-        lastTouchY = touch.clientY
-
-        const clientY = touch.clientY
-        const vh = window.innerHeight
-        const threshold = 120
-
-        let speed = 0
-
-        // 1. Check relative to rootEle if rootEle has internal scroll
-        if (rootEle && rootEle.scrollHeight > rootEle.clientHeight + 4) {
-            const rect = rootEle.getBoundingClientRect()
-            if (clientY > rect.bottom - 80 && clientY < rect.bottom + 60) {
-                const ratio = Math.min(1, Math.max(0, (clientY - (rect.bottom - 80)) / 80))
-                speed = Math.round(4 + ratio * 20)
-            } else if (clientY < rect.top + 80 && clientY > rect.top - 60) {
-                const ratio = Math.min(1, Math.max(0, (rect.top + 80 - clientY) / 80))
-                speed = -Math.round(4 + ratio * 20)
-            }
-        }
-
-        // 2. If not scrolling rootEle or rootEle is near edge, check viewport edges (for outer container)
-        if (speed === 0) {
-            if (clientY > vh - threshold) {
-                const ratio = Math.min(1, Math.max(0, (clientY - (vh - threshold)) / threshold))
-                speed = Math.round(4 + ratio * 20)
-            } else if (clientY < threshold) {
-                const ratio = Math.min(1, Math.max(0, (threshold - clientY) / threshold))
-                speed = -Math.round(4 + ratio * 20)
-            }
-        }
-
-        autoScrollSpeed = speed
-
-        if (autoScrollSpeed !== 0 && !autoScrollRaf) {
-            autoScrollRaf = requestAnimationFrame(autoScrollTick)
-        }
-    }
-
-    function startAutoScroll() {
-        stopAutoScroll()
-        scrollTargetEl = findScrollParent(rootEle)
-        window.addEventListener('pointermove', handlePointerMoveForScroll, { passive: true })
-        window.addEventListener('touchmove', handlePointerMoveForScroll, { passive: true })
-    }
-
-    function stopAutoScroll() {
-        if (autoScrollRaf) {
-            cancelAnimationFrame(autoScrollRaf)
-            autoScrollRaf = null
-        }
-        autoScrollSpeed = 0
-        window.removeEventListener('pointermove', handlePointerMoveForScroll)
-        window.removeEventListener('touchmove', handlePointerMoveForScroll)
-    }
-
-    const sortableMergedOptions = {
-        ...sortableOptions,
-        delay: 0,
-        delayOnTouchOnly: false,
-        touchStartThreshold: 3,
-        scroll: true,
-        scrollSensitivity: 100,
-        scrollSpeed: 20,
-        bubbleScroll: true,
-        forceAutoScrollFallback: true,
-    }
-
-    function destroyRootSortable() {
-        if (isDragging) return
-        if (rootStb) {
-            try { rootStb.destroy() } catch {}
-            rootStb = null
-        }
-    }
-
-    function destroySortable() {
-        if (hoverFolderTimer) {
-            clearTimeout(hoverFolderTimer)
-            hoverFolderTimer = null
-        }
-        hoverFolderId = null
-        if (isDragging) return
-        destroyRootSortable()
-        for (const stb of folderStbMap.values()) {
-            try { stb.destroy() } catch {}
-        }
-        folderStbMap.clear()
-    }
-
-    const checkFolderHover = (event: any) => {
-        if (event.related?.className?.indexOf?.('no-sort') !== -1) return false
-        const folderEl = event.related?.closest?.('[data-folder-id]')
-        if (folderEl) {
-            const fId = folderEl.getAttribute('data-folder-id')
-            if (fId && !openFolders.has(fId)) {
-                if (hoverFolderId !== fId) {
-                    if (hoverFolderTimer) clearTimeout(hoverFolderTimer)
-                    hoverFolderId = fId
-                    hoverFolderTimer = setTimeout(() => {
-                        if (hoverFolderId === fId) {
-                            const next = new Set(openFolders)
-                            next.add(fId)
-                            openFolders = next
-                        }
-                    }, 500)
-                }
-            }
-        } else {
-            if (hoverFolderTimer) {
-                clearTimeout(hoverFolderTimer)
-                hoverFolderTimer = null
-            }
-            hoverFolderId = null
-        }
-        return true
-    }
-
-    const handleSortEnd = async (evt: any) => {
-        isDragging = false
-        stopAutoScroll()
-        if (hoverFolderTimer) {
-            clearTimeout(hoverFolderTimer)
-            hoverFolderTimer = null
-        }
-        hoverFolderId = null
-
-        const fromEl: HTMLElement = evt.from
-        const toEl: HTMLElement = evt.to
-        const itemEl: HTMLElement = evt.item
-        const oldIndex: number | undefined = evt.oldIndex
-        const newIndex: number | undefined = evt.newIndex
-
-        if (oldIndex === undefined || newIndex === undefined) return
-        if (fromEl === toEl && oldIndex === newIndex) return
-
-        scrollPos = rootEle?.scrollTop ?? 0
-
-        if (fromEl === toEl) {
-            if (fromEl === rootEle) {
-                await moveModuleRootItem(oldIndex, newIndex)
-            } else {
-                const folderId = fromEl.getAttribute('data-folder-container-id')
-                if (folderId) {
-                    const fModules = modules.filter((module) => module.folderId === folderId)
-                    const copy = fModules.map((m) => m.id)
-                    const [moved] = copy.splice(oldIndex, 1)
-                    if (moved !== undefined) {
-                        copy.splice(newIndex, 0, moved)
-                    }
-                    await reorderFolderModules(folderId, copy)
-                }
-            }
-        } else {
-            const moduleId = itemEl.getAttribute('data-module-id')
-            if (itemEl.parentNode) {
-                itemEl.remove()
-            }
-            if (!moduleId) return
-
-            if (toEl === rootEle) {
-                await moveModule(moduleId, undefined, newIndex)
-            } else {
-                const targetFolderId = toEl.getAttribute('data-folder-container-id')
-                if (targetFolderId) {
-                    await moveModule(moduleId, targetFolderId, newIndex)
-                }
-            }
-        }
-        sorted += 1
-    }
-
+    /**
+     * Svelte action wiring one folder container into the shared sortable controller.
+     * 폴더 컨테이너 하나를 공유 sortable 컨트롤러에 연결하는 Svelte 액션입니다.
+     *
+     * @param node - Folder container element. 폴더 컨테이너 요소입니다.
+     * @param folderId - Folder ID. 폴더 ID입니다.
+     * @returns Action cleanup handle. 액션 정리 핸들입니다.
+     */
     function folderSortable(node: HTMLElement, folderId: string) {
-        let stb: any = null
-        let cancelled = false
-
-        import('sortablejs').then(({ default: Sortable }) => {
-            if (cancelled || !node) return
-            stb = Sortable.create(node, {
-                ...sortableMergedOptions,
-                handle: '.module-drag-handle',
-                draggable: '.sortable-item',
-                animation: 150,
-                group: {
-                    name: 'modules-group',
-                    pull: true,
-                    put: (to: any, from: any, dragEl: HTMLElement) => {
-                        return dragEl.getAttribute('data-item-type') !== 'folder'
-                    },
-                },
-                onStart: () => {
-                    isDragging = true
-                    startAutoScroll()
-                },
-                onMove: checkFolderHover,
-                onEnd: handleSortEnd,
-            })
-            folderStbMap.set(folderId, stb)
-        })
-
-        return {
-            destroy() {
-                cancelled = true
-                if (stb) {
-                    try { stb.destroy() } catch {}
-                }
-                folderStbMap.delete(folderId)
-            }
-        }
+        return rootSortable.folderSortable(node, folderId)
     }
 
     $effect(() => {
-        const _search = moduleSearch
-        const _sorted = sorted
-        const _ele = rootEle
+        const search = moduleSearch
+        const sortedVersion = sorted
+        const ele = rootEle
 
-        if (!_ele || _search !== '') {
-            if (!isDragging) destroySortable()
+        if (!ele || search !== '') {
+            if (!rootSortable.isDragging()) rootSortable.destroyAll()
             return
         }
 
-        let cancelled = false
-        tick().then(async () => {
-            if (cancelled || !_ele || moduleSearch !== '' || isDragging) return
-            destroyRootSortable()
-            const { default: Sortable } = await import('sortablejs')
-            if (cancelled || !_ele || moduleSearch !== '' || isDragging) return
-
-            if (scrollPos > 0) {
-                _ele.scrollTop = scrollPos
-            }
-
-            rootStb = Sortable.create(_ele, {
-                ...sortableMergedOptions,
-                handle: '.root-drag-handle',
-                draggable: '.sortable-item',
-                animation: 150,
-                group: {
-                    name: 'modules-group',
-                    pull: (to: any, from: any, dragEl: HTMLElement) => {
-                        if (dragEl.getAttribute('data-item-type') === 'folder') {
-                            return to.el === _ele
-                        }
-                        return true
-                    },
-                    put: (to: any, from: any, dragEl: HTMLElement) => {
-                        return true
-                    },
-                },
-                onStart: () => {
-                    isDragging = true
-                    startAutoScroll()
-                },
-                onMove: checkFolderHover,
-                onEnd: handleSortEnd,
-            })
-        })
-
-        return () => {
-            cancelled = true
-            if (!isDragging) destroyRootSortable()
-        }
+        return rootSortable.refreshRootSortable(ele, sortedVersion)
     })
 
     onDestroy(() => {
-        stopAutoScroll()
-        destroySortable()
+        rootSortable.stopAutoScroll()
+        rootSortable.destroyAll()
         refreshModules()
     })
+
+    /**
+     * Picks the CSS class for the enable/disable globe button.
+     * 활성화/비활성화 글로브 버튼의 CSS 클래스를 선택합니다.
+     *
+     * @param enabled - Whether the module is enabled. 모듈이 활성화되었는지 여부입니다.
+     * @param integrated - Whether the module namespace is in the preset integration list. 모듈 네임스페이스가 프리셋 통합 목록에 있는지 여부입니다.
+     * @returns Button class string. 버튼 클래스 문자열입니다.
+     */
+    function enableButtonClass(enabled: boolean, integrated: boolean): string {
+        if (enabled) return "mr-2 cursor-pointer text-blue-500"
+        if (integrated) return "text-amber-500 hover:text-green-500 mr-2 cursor-pointer"
+        return "text-textcolor2 hover:text-green-500 mr-2 cursor-pointer"
+    }
+
+    /**
+     * Checks whether a module namespace is listed in the preset integration list.
+     * 모듈 네임스페이스가 프리셋 통합 목록에 나열되어 있는지 확인합니다.
+     *
+     * @param namespace - Module namespace, if any. 모듈 네임스페이스(있는 경우).
+     * @returns True when integrated. 통합되어 있으면 true입니다.
+     */
+    function isNamespaceIntegrated(namespace: string | undefined): boolean {
+        if (!namespace) return false
+        return moduleIntergration.split(',').map((s) => s.trim()).includes(namespace)
+    }
 </script>
 {#if mode === 0}
     <h2 class="sr-only">{m.modules()}</h2>
@@ -897,6 +360,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
             onclick={() => moduleTab = 'bundles'}
         >{m.moduleSandboxGroups_tab()}</button>
     </div>
+
 
     {#if moduleTab === 'modules'}
     <TextInput placeholder={m.search()} bind:value={moduleSearch} />
@@ -974,7 +438,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                                         data-item-type="module"
                                         data-module-id={fmodule.id}
                                     >
-                                        {@render moduleRow(fmodule, false, mIdx, item.modules.length, mIdx !== 0)}
+                                        {@render moduleRow(fmodule, false, mIdx !== 0)}
                                     </div>
                                 {/each}
                             </div>
@@ -986,7 +450,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                         data-item-type="module"
                         data-module-id={item.module.id}
                     >
-                        {@render moduleRow(item.module, true, i, displayItems.length, false)}
+                        {@render moduleRow(item.module, true, false)}
                     </div>
                 {/if}
             {/each}
@@ -994,7 +458,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     </div>
 
     <div class="flex mr-2 mt-4">
-        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.createModule()} onclick={async () => {
+        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.createModule()} onclick={() => {
             tempModule = {
                 name: '',
                 description: '',
@@ -1007,18 +471,18 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
         <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.createFolder()} onclick={createFolder}>
             <FolderPlus />
         </button>
-        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" onclick={async () => {
+        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" onclick={() => {
             charConversionMode = !charConversionMode
         }}>
             <UserIcon />
         </button>
-        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.importModule()} onclick={async () => {
-            importMCPModule()
+        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.importModule()} onclick={() => {
+            void importMCPModule()
         }}>
             <Waypoints />
         </button>
-        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.importModule()} onclick={async () => {
-            importModule()
+        <button class="text-textcolor2 hover:text-blue-500 mr-2 cursor-pointer" use:tooltip={m.importModule()} onclick={() => {
+            void importModule()
         }}>
             <HardDriveUpload  />
         </button>
@@ -1044,7 +508,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
     {/if}
 {/if}
 
-{#snippet moduleRow(rmodule: ModuleCatalogEntry, isRoot: boolean, index: number, totalCount: number, showDivider: boolean)}
+{#snippet moduleRow(rmodule: ModuleCatalogEntry, isRoot: boolean, showDivider: boolean)}
     {#if showDivider}
         <div class="border-t-1 border-selected/50"></div>
     {/if}
@@ -1071,18 +535,12 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                     const char = convertModuleToCharacter(module)
                     await createCharacterFromLegacy(char)
                     alertNormal(m.successfullyConverted())
-                    checkCharOrder()
+                    void checkCharOrder()
                 }}>
                     <UserIcon size={18}/>
                 </button>
             {:else}
-                <button class={(enabledModules.includes(rmodule.id)) ?
-                        "mr-2 cursor-pointer text-blue-500" :
-                        rmodule.namespace &&
-                        moduleIntergration.split(',').map((s: string) => s.trim()).includes(rmodule.namespace) ?
-                        "text-amber-500 hover:text-green-500 mr-2 cursor-pointer" :
-                        "text-textcolor2 hover:text-green-500 mr-2 cursor-pointer"
-                    } use:tooltip={m.enableGlobal()} onclick={async (e) => {
+                <button class={enableButtonClass(enabledModules.includes(rmodule.id), isNamespaceIntegrated(rmodule.namespace))} use:tooltip={m.enableGlobal()} onclick={async (e) => {
                     e.stopPropagation()
                     await toggleModule(rmodule.id)
                     charConversionMode = false
@@ -1096,10 +554,10 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
                         const loaded = await loadModuleById(rmodule.id)
                         if (!loaded) return
                         if(sel === 0){
-                            exportModule(loaded)
+                            void exportModule(loaded)
                         }
                         else{
-                            exportModuleLegacy(loaded)
+                            void exportModuleLegacy(loaded)
                         }
                         charConversionMode = false
                     }}>
@@ -1146,7 +604,7 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
         {#if appSettings.enableModuleSubModel && rmodule.subModel}
             <span class="text-xs px-2 py-0.5 rounded-md bg-selected/50 text-textcolor border border-darkborderc flex items-center gap-1">
                 <span class="text-textcolor2">{m.submodel()}:</span>
-                {getModelInfo(rmodule.subModel)?.fullName || rmodule.subModel}
+                {getModelInfo(rmodule.subModel).fullName || rmodule.subModel}
             </span>
         {/if}
     </div>

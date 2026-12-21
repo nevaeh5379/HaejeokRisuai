@@ -9,13 +9,13 @@
         PackageIcon,
         ServerIcon,
         SettingsIcon,
-        ShieldCheckIcon,
         Trash2Icon,
         UserIcon,
         XIcon
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import { formatBytes } from './utils'
     import type { NodeBackupConfig } from 'src/ts/storage/sql/nodeStorageTypes'
+    import type { NodeS3Stats } from "@risuai/storage-remote/nodeS3Storage"
     import type { NodeS3ServerConfig, NodeStorageSummary, TabType, ViewTarget } from './types'
 
     interface Props {
@@ -63,6 +63,32 @@
         onCleanOrphans,
         onClose
     }: Props = $props()
+
+    // `config` is accepted for parent API compatibility; the sidebar UI does not render it.
+    // `config`은 상위 페이지 API 호환을 위해 받으며, 사이드바 UI는 이를 렌더링하지 않습니다.
+    $effect(() => {
+        void config
+    })
+
+    function activeStatsOf(summary: NodeStorageSummary | null): NodeS3Stats | null {
+        if (!summary) return null
+        if (summary.activeType === 's3') return summary.s3
+        if (summary.activeType === 'azuresql') return summary.azuresql
+        return summary.localFs
+    }
+
+    const activeStats = $derived(activeStatsOf(storageSummary))
+
+    const totalObjectsText = $derived.by(() => {
+        if (storageSummary?.activeType === 's3' || storageSummary?.activeType === 'azuresql') {
+            return activeStats?.totalObjects.toLocaleString()
+        }
+        return (activeStats?.totalObjects ?? 0).toLocaleString()
+    })
+
+    const activeSizeBytes = $derived(activeStats?.totalSizeBytes ?? 0)
+
+    const localFsTotalObjects = $derived(storageSummary?.localFs.totalObjects ?? 0)
 </script>
 
 <aside class="flex h-full w-full flex-col bg-darkbg/95 text-textcolor select-none border-r border-darkborderc overflow-hidden">
@@ -102,13 +128,13 @@
                 <div class="rounded-lg bg-darkbg p-2 border border-darkborderc/60">
                     <div class="text-[10px] text-textcolor2 uppercase">{m.storageTotalAssets()}</div>
                     <div class="text-xs font-bold text-textcolor font-mono mt-0.5">
-                        {(storageSummary?.activeType === 's3' ? storageSummary?.s3?.totalObjects : storageSummary?.activeType === 'azuresql' ? storageSummary?.azuresql?.totalObjects : storageSummary?.localFs?.totalObjects ?? 0)?.toLocaleString()}
+                        {totalObjectsText}
                     </div>
                 </div>
                 <div class="rounded-lg bg-darkbg p-2 border border-darkborderc/60">
                     <div class="text-[10px] text-textcolor2 uppercase">{m.storageTotalSize()}</div>
                     <div class="text-xs font-bold text-textcolor font-mono mt-0.5">
-                        {formatBytes(storageSummary?.activeType === 's3' ? (storageSummary?.s3?.totalSizeBytes ?? 0) : storageSummary?.activeType === 'azuresql' ? (storageSummary?.azuresql?.totalSizeBytes ?? 0) : (storageSummary?.localFs?.totalSizeBytes ?? 0))}
+                        {formatBytes(activeSizeBytes)}
                     </div>
                 </div>
             </div>
@@ -119,7 +145,7 @@
                 <div class="flex items-center justify-between">
                     <span class="flex items-center gap-1.5">
                         <FolderArchiveIcon class="h-3 w-3 text-indigo-400" />
-                        <span>{m.storageLocalFs() ?? '로컬'}</span>
+                        <span>{m.storageLocalFs()}</span>
                         {#if storageSummary?.activeType === 'fs'}
                             <span class="rounded-full bg-indigo-500/15 border border-indigo-500/30 px-1.5 py-0.1 text-[9px] font-semibold text-indigo-300">
                                 {m.storageActive()}
@@ -127,8 +153,8 @@
                         {/if}
                     </span>
                     <div class="flex items-center gap-1.5">
-                        <span class="font-mono text-textcolor">{formatBytes(storageSummary?.localFs?.totalSizeBytes ?? 0)}</span>
-                        {#if storageSummary?.activeType !== 'fs' && (storageSummary?.localFs?.totalObjects ?? 0) > 0}
+                        <span class="font-mono text-textcolor">{formatBytes(storageSummary?.localFs.totalSizeBytes ?? 0)}</span>
+                        {#if storageSummary?.activeType !== 'fs' && localFsTotalObjects > 0}
                             <button
                                 type="button"
                                 class="rounded-md bg-rose-500/20 px-1 py-0.2 text-[9px] font-semibold text-rose-300 hover:bg-rose-500/30 transition-colors cursor-pointer"
@@ -160,7 +186,7 @@
                 <div class="flex items-center justify-between">
                     <span class="flex items-center gap-1.5">
                         <DatabaseIcon class="h-3 w-3 text-sky-400" />
-                        <span>{m.storageAzureSql() ?? 'Azure SQL'}</span>
+                        <span>{m.storageAzureSql()}</span>
                         {#if storageSummary?.activeType === 'azuresql'}
                             <span class="rounded-full bg-sky-500/15 border border-sky-500/30 px-1.5 py-0.1 text-[9px] font-semibold text-sky-300">
                                 {m.storageActive()}
@@ -175,7 +201,7 @@
         <!-- ── 2. NAVIGATION TABS (탐색 및 관리) ── -->
         <section class="space-y-1">
             <div class="px-1 text-[11px] font-semibold uppercase tracking-wider text-textcolor2">
-                {m.menuSideBar() ?? 'Navigation'}
+                {m.menuSideBar()}
             </div>
 
             <div class="space-y-1">
@@ -320,7 +346,7 @@
         {#if orphanCount === 0 && totalMissingAssets === 0}
             <div class="flex items-center gap-1.5 rounded-lg bg-bgcolor/50 border border-darkborderc/60 px-2.5 py-1.5 text-[11px] text-textcolor2">
                 <CheckCircle2Icon class="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                <span class="truncate">{m.storageAllAssetsPresent() ?? '연결된 에셋 정상'}</span>
+                <span class="truncate">{m.storageAllAssetsPresent()}</span>
             </div>
         {/if}
     </div>

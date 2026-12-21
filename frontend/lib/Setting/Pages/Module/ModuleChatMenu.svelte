@@ -1,5 +1,6 @@
 <script lang="ts">
     import { CircleCheckIcon, Waypoints, XIcon, FolderIcon, ChevronDown, ChevronRight } from "@lucide/svelte";
+    import { SvelteSet } from "svelte/reactivity";
     import * as m from "src/paraglide/messages";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
@@ -10,47 +11,11 @@
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
-    import type { ModuleFolder, RisuModule } from "@risuai/protocol/domain/modules.ts";
     import type { CharacterUpdate } from "@risuai/protocol/domain/character.ts";
     import type { ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
     import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
     import { getModelInfo } from "src/ts/model/modellist";
-
-    type ModuleCatalogEntry = Pick<
-        RisuModule,
-        | "id"
-        | "name"
-        | "description"
-        | "namespace"
-        | "folderId"
-        | "hideIcon"
-        | "icon"
-        | "mcp"
-        | "subModel"
-        | "lowLevelAccess"
-        | "subModelRequestRules"
-    >;
-
-    type ModuleRootItem =
-        | {
-              type: "folder";
-              folder: ModuleFolder;
-              modules: ModuleCatalogEntry[];
-          }
-        | { type: "module"; module: ModuleCatalogEntry };
-
-    const MODULE_CATALOG_KEYS = [
-        "name",
-        "description",
-        "namespace",
-        "folderId",
-        "hideIcon",
-        "icon",
-        "mcp",
-        "subModel",
-        "lowLevelAccess",
-        "subModelRequestRules",
-    ] as const;
+    import { buildModuleRootItems, filterModuleRootItems, MODULE_CATALOG_KEYS, type ModuleCatalogEntry } from "./moduleRootItems";
 
     async function updateActiveCharacter(patch: CharacterUpdate, storage?: ISqlStorage) {
         const chaId = activeSelection.chaId;
@@ -66,70 +31,12 @@
         await sql.chat.update(chatId, patch);
     }
 
-    function buildModuleRootItems(
-        catalog: readonly ModuleCatalogEntry[],
-        folders: readonly ModuleFolder[],
-        order: readonly string[],
-    ): ModuleRootItem[] {
-        const folderMap = new Map<string, ModuleFolder>();
-        for (const folder of folders) {
-            folderMap.set(folder.id, folder);
-        }
-        const modulesByFolder = new Map<string, ModuleCatalogEntry[]>();
-        const rootModules = new Map<string, ModuleCatalogEntry>();
-        for (const mod of catalog) {
-            if (mod.folderId && folderMap.has(mod.folderId)) {
-                const list = modulesByFolder.get(mod.folderId) ?? [];
-                list.push(mod);
-                modulesByFolder.set(mod.folderId, list);
-            } else {
-                rootModules.set(mod.id, mod);
-            }
-        }
-
-        const items: ModuleRootItem[] = [];
-        const seen = new Set<string>();
-        for (const id of order) {
-            if (seen.has(id)) continue;
-            const folder = folderMap.get(id);
-            if (folder) {
-                seen.add(id);
-                items.push({
-                    type: "folder",
-                    folder,
-                    modules: modulesByFolder.get(folder.id) ?? [],
-                });
-                continue;
-            }
-            const mod = rootModules.get(id);
-            if (mod) {
-                seen.add(id);
-                items.push({ type: "module", module: mod });
-            }
-        }
-        for (const folder of folders) {
-            if (!seen.has(folder.id)) {
-                items.push({
-                    type: "folder",
-                    folder,
-                    modules: modulesByFolder.get(folder.id) ?? [],
-                });
-            }
-        }
-        for (const mod of rootModules.values()) {
-            if (!seen.has(mod.id)) {
-                items.push({ type: "module", module: mod });
-            }
-        }
-        return items;
-    }
-
     interface Props {
-        close?: any;
+        close?: (id: string) => void;
         alertMode?: boolean;
     }
 
-    let { close = (i:string) => {}, alertMode = false }: Props = $props();
+    let { close = () => {}, alertMode = false }: Props = $props();
     let moduleSearch = $state('')
     const moduleSubModelKeys = ["enableModuleSubModel"] as const;
     const settingsQuery = createSqlQuery({
@@ -194,55 +101,40 @@
     let currentCharacter = $derived(charChatQuery.data?.character ?? null)
     let currentChat = $derived(charChatQuery.data?.chat ?? null)
     let rootItems = $derived(buildModuleRootItems(modules, folders, moduleQuery.data?.order ?? []))
-    let openFolders = $state<Set<string>>(new Set())
+    let openFolders = new SvelteSet<string>()
     let initializedFolderExpansion = false
 
     $effect(() => {
         const loadedFolders = folders
         if (!initializedFolderExpansion && loadedFolders.length > 0) {
             initializedFolderExpansion = true
-            openFolders = new Set(loadedFolders.map((f) => f.id))
+            for (const f of loadedFolders) openFolders.add(f.id)
         }
     })
 
     function toggleFolder(id: string) {
-        const next = new Set(openFolders)
-        if (next.has(id)) {
-            next.delete(id)
+        if (openFolders.has(id)) {
+            openFolders.delete(id)
         } else {
-            next.add(id)
+            openFolders.add(id)
         }
-        openFolders = next
     }
 
-    let displayItems = $derived.by(() => {
-        const q = moduleSearch.trim().toLowerCase()
-        if (!q) return rootItems
-        const result: ModuleRootItem[] = []
-        for (const item of rootItems) {
-            if (item.type === 'folder') {
-                const matchingModules = item.modules.filter((m) =>
-                    m.name.toLowerCase().includes(q) ||
-                    (m.description && m.description.toLowerCase().includes(q))
-                )
-                if (matchingModules.length > 0 || item.folder.name.toLowerCase().includes(q)) {
-                    result.push({
-                        type: 'folder',
-                        folder: item.folder,
-                        modules: matchingModules,
-                    })
-                }
-            } else {
-                if (
-                    item.module.name.toLowerCase().includes(q) ||
-                    (item.module.description && item.module.description.toLowerCase().includes(q))
-                ) {
-                    result.push(item)
-                }
-            }
-        }
-        return result
-    })
+    let displayItems = $derived(filterModuleRootItems(rootItems, moduleSearch.trim().toLowerCase()))
+
+    /**
+     * Picks the CSS class for the enable button based on current chat/character membership.
+     * 현재 채팅/캐릭터 소속 여부에 따라 활성화 버튼의 CSS 클래스를 선택합니다.
+     *
+     * @param inChat - Whether the module is in the current chat. 모듈이 현재 채팅에 있으면 true입니다.
+     * @param inCharacter - Whether the module is in the current character. 모듈이 현재 캐릭터에 있으면 true입니다.
+     * @returns Button class string. 버튼 클래스 문자열입니다.
+     */
+    function enableButtonClass(inChat: boolean, inCharacter: boolean): string {
+        if (inChat) return "mr-2 cursor-pointer text-blue-500"
+        if (inCharacter) return "mr-2 cursor-pointer text-violet-500"
+        return "text-textcolor2 hover:text-blue-400 mr-2 cursor-pointer"
+    }
 
 </script>
 
@@ -333,12 +225,12 @@
         {/if}
         {#if appSettings.enableModuleSubModel && rmodule.subModel}
             <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-selected/50 text-textcolor2 border border-darkborderc shrink-0">
-                {getModelInfo(rmodule.subModel)?.fullName || rmodule.subModel}
+                {getModelInfo(rmodule.subModel).fullName || rmodule.subModel}
             </span>
         {/if}
         <div class="grow flex justify-end">
             {#if alertMode}
-                <button class={"text-textcolor2 mr-2 cursor-pointer hover:text-blue-500 transition-colors"} onclick={async (e) => {
+                <button class="text-textcolor2 mr-2 cursor-pointer hover:text-blue-500 transition-colors" onclick={(e) => {
                     e.stopPropagation()
                     close(rmodule.id)
                 }}>
@@ -348,12 +240,7 @@
                 <button class="mr-2 text-textcolor2 cursor-not-allowed" aria-labelledby="disabled">
                 </button>
             {:else}
-                <button class={(currentChat?.modules?.includes(rmodule.id)) ?
-                        "mr-2 cursor-pointer text-blue-500" :
-                        (currentCharacter?.modules?.includes(rmodule.id)) ?
-                        "mr-2 cursor-pointer text-violet-500" :
-                        "text-textcolor2 hover:text-blue-400 mr-2 cursor-pointer"
-                } onclick={async (e) => {
+                <button class={enableButtonClass(currentChat?.modules?.includes(rmodule.id) ?? false, currentCharacter?.modules?.includes(rmodule.id) ?? false)} onclick={(e) => {
                     e.stopPropagation()
                     if (!currentChat) return
                     const selectedModules = currentChat.modules ?? []
@@ -365,7 +252,7 @@
                     })
                     displayController.reload()
                 }}
-                oncontextmenu={async (e) => {
+                oncontextmenu={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
                     if (!currentCharacter) return

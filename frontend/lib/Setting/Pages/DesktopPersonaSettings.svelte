@@ -26,9 +26,8 @@
     CheckIcon,
     SearchIcon,
     XIcon,
-    ImageOffIcon,
   } from "@lucide/svelte";
-  import { getCurrentlyColorScheme, isLight } from "src/ts/gui/colorscheme";
+  import { isLight } from "src/ts/gui/colorscheme";
 
   type LoadedPersona = Omit<PersonaFields, "note" | "largePortrait"> & {
     note: string;
@@ -49,6 +48,8 @@
     note: "",
     largePortrait: false,
   };
+  const personaPromptPlaceholder =
+    "Put the description of this persona here.\nExample: [<user> is a 20 year old girl.]";
 
   let personas = $state<LoadedPersona[]>([]);
   let personasReady = $state(false);
@@ -70,12 +71,12 @@
     },
   });
   let activeId = $derived(
-    activePersonaQuery.data?.id ?? personas[0]?.id ?? "",
+    activePersonaQuery.data?.id ?? personas.at(0)?.id ?? "",
   );
   let selectedPersona = $derived(
-    personas.find((p) => p.id === activeId) ?? personas[0] ?? emptyPersona,
+    personas.find((p) => p.id === activeId) ?? personas.at(0) ?? emptyPersona,
   );
-  let selectedPersonaIcon = $derived(selectedPersona.icon ?? "");
+  let selectedPersonaIcon = $derived(selectedPersona.icon || "");
 
   async function loadPersonas() {
     const storage = await getSqlStorage();
@@ -97,7 +98,7 @@
 
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
   function persistSelectedPatch(patch: PersonaUpdate) {
-    const id = selectedPersona?.id;
+    const id = selectedPersona.id;
     if (!id) return;
     if (saveTimer) clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
@@ -127,26 +128,39 @@
       });
   });
 
+  /**
+   * Persists persona order after a drag-and-drop reorder.
+   * 드래그 앤 드롭 재정렬 후 페르소나 순서를 저장합니다.
+   *
+   * @param container - Persona list container element. 페르소나 목록 컨테이너 요소입니다.
+   */
+  async function handlePersonaDrop(container: HTMLDivElement): Promise<void> {
+    const ids: string[] = [];
+    container.querySelectorAll("[data-risu-id]").forEach((e) => {
+      const id = e.getAttribute("data-risu-id");
+      if (id) ids.push(id);
+    });
+    const storage = await getSqlStorage();
+    for (let pos = 0; pos < ids.length; pos++) {
+      await storage.persona.move(ids[pos], pos);
+    }
+    try {
+      stb?.destroy();
+    } catch {
+      // Ignore cleanup errors from an already-destroyed sortable instance.
+      // 이미 파괴된 sortable 인스턴스의 정리 오류를 무시합니다.
+    }
+    sorted += 1;
+    await sleep(1);
+    createStb();
+  }
+
   const createStb = () => {
     const container = ele;
     if (!container || searchQuery.trim() !== "") return;
     stb = Sortable.create(container, {
-      onEnd: async () => {
-        const ids: string[] = [];
-        container.querySelectorAll("[data-risu-id]").forEach((e) => {
-          const id = e.getAttribute("data-risu-id");
-          if (id) ids.push(id);
-        });
-        const storage = await getSqlStorage();
-        for (let pos = 0; pos < ids.length; pos++) {
-          await storage.persona.move(ids[pos], pos);
-        }
-        try {
-          stb?.destroy();
-        } catch (error) {}
-        sorted += 1;
-        await sleep(1);
-        createStb();
+      onEnd: () => {
+        void handlePersonaDrop(container);
       },
       ...sortableOptions,
     });
@@ -163,7 +177,10 @@
     if (stb) {
       try {
         stb.destroy();
-      } catch (error) {}
+      } catch {
+        // Ignore cleanup errors from an already-destroyed sortable instance.
+      // 이미 파괴된 sortable 인스턴스의 정리 오류를 무시합니다.
+      }
     }
   });
 
@@ -205,7 +222,7 @@
 
   async function deleteCurrentPersona() {
     if (personas.length <= 1 || !selectedPersona.id) return;
-    const currentName = selectedPersona.name ?? "";
+    const currentName = selectedPersona.name || "";
     const d = await alertConfirm(`${m.removeConfirm()}${currentName}`);
     if (d) {
       const deletingId = selectedPersona.id;
@@ -288,8 +305,9 @@
                 tabindex="0"
                 onclick={() => void changeUserPersona(persona.id)}
                 onkeydown={(e) => {
-                  if (e.key === "Enter" || e.key === " ")
+                  if (e.key === "Enter" || e.key === " ") {
                     void changeUserPersona(persona.id);
+                  }
                 }}
               >
                 <!-- Avatar Thumbnail (Supports Large Portrait) -->
@@ -360,7 +378,7 @@
           <div class="flex flex-col items-center gap-1 shrink-0">
             <button
               onclick={() => selectUserImg()}
-              class="group relative rounded-xl overflow-hidden border-2 border-darkborderc bg-darkbg hover:border-selected transition-all shadow-sm shrink-0 cursor-pointer {selectedPersona?.largePortrait
+              class="group relative rounded-xl overflow-hidden border-2 border-darkborderc bg-darkbg hover:border-selected transition-all shadow-sm shrink-0 cursor-pointer {selectedPersona.largePortrait
                 ? 'w-20 h-28 sm:w-22 sm:h-32'
                 : 'w-20 h-20 sm:w-22 sm:h-22'}"
               title="Change Avatar"
@@ -372,7 +390,7 @@
                   <UserIcon size={32} />
                 </div>
               {:else}
-                {#await getCharImage(selectedPersonaIcon, selectedPersona?.largePortrait ? "lgcss" : "css")}
+                {#await getCharImage(selectedPersonaIcon, selectedPersona.largePortrait ? "lgcss" : "css")}
                   <div class="w-full h-full bg-darkbg animate-pulse"></div>
                 {:then im}
                   <div class="w-full h-full" style={im}></div>
@@ -453,10 +471,10 @@
           <div class="flex-1 w-full min-h-0">
             <TextAreaInput
               autocomplete="off"
-              height={"full"}
+              height="full"
               bind:value={selectedPersona.personaPrompt}
               onInput={() => persistSelectedPatch({ personaPrompt: selectedPersona.personaPrompt })}
-              placeholder={`Put the description of this persona here.\nExample: [<user> is a 20 year old girl.]`}
+              placeholder={personaPromptPlaceholder}
               fullwidth
             />
           </div>
@@ -487,7 +505,7 @@
             <div class="flex items-center text-xs">
               <Check
                 bind:check={selectedPersona.largePortrait}
-                onChange={(checked) => persistSelectedPatch({ largePortrait: checked })}
+                onChange={(checked: boolean) => persistSelectedPatch({ largePortrait: checked })}
                 name={m.largePortrait()}
               />
             </div>

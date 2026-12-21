@@ -20,8 +20,8 @@
         XIcon
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import StorageTargetSelector from '../components/StorageTargetSelector.svelte'
-    import { extractOriginalKeyFromThumbnail, formatBytes, generateKeyCandidates, isAudioFile, isImageFile, isThumbnailKey, sortAssetFiles } from '../utils'
-    import type { AssetUsageMap, FileFilterType, FileSortType, NodeS3ServerConfig, NodeStorageAssetDetails, NodeStorageAssetItem, NodeStorageSummary, ViewTarget } from '../types'
+    import { extractOriginalKeyFromThumbnail, formatBytes, generateKeyCandidates, isAudioFile, isImageFile, isThumbnailKey } from '../utils'
+    import type { AssetUsageInfo, AssetUsageMap, FileFilterType, FileSortType, NodeS3ServerConfig, NodeStorageAssetDetails, NodeStorageAssetItem, NodeStorageSummary, ViewTarget } from '../types'
 
     interface Props {
         assetDetails: NodeStorageAssetDetails | null
@@ -73,6 +73,8 @@
     let pageSize = $state(50)
     let copiedKey = $state<string | null>(null)
 
+    const SORT_VALUES = ['size_desc', 'size_asc', 'name_asc', 'name_desc'] as const
+
     async function copyKey(key: string) {
         try {
             await navigator.clipboard.writeText(key)
@@ -85,7 +87,15 @@
         }
     }
 
-    function getAssetUsages(key: string) {
+    function findFirstUsage(map: AssetUsageMap, candidates: string[]): AssetUsageInfo[] {
+        for (const cand of candidates) {
+            const found = map.get(cand)
+            if (found && found.length > 0) return found
+        }
+        return []
+    }
+
+    function getAssetUsages(key: string): AssetUsageInfo[] {
         if (!assetUsageMap) return []
         const direct = assetUsageMap.get(key)
         if (direct && direct.length > 0) return direct
@@ -93,20 +103,12 @@
         if (isThumbnailKey(key)) {
             const originalKey = extractOriginalKeyFromThumbnail(key)
             if (originalKey) {
-                const candidates = generateKeyCandidates(originalKey)
-                for (const cand of candidates) {
-                    const found = assetUsageMap.get(cand)
-                    if (found && found.length > 0) return found
-                }
+                const originalUsages = findFirstUsage(assetUsageMap, generateKeyCandidates(originalKey))
+                if (originalUsages.length > 0) return originalUsages
             }
         }
 
-        const candidates = generateKeyCandidates(key)
-        for (const cand of candidates) {
-            const found = assetUsageMap.get(cand)
-            if (found && found.length > 0) return found
-        }
-        return []
+        return findFirstUsage(assetUsageMap, generateKeyCandidates(key))
     }
 
     function getDisplayName(key: string): string {
@@ -121,6 +123,21 @@
             return 'Thumb'
         }
         return key
+    }
+
+    const fileComparators: Record<FileSortType, (a: NodeStorageAssetItem, b: NodeStorageAssetItem) => number> = {
+        size_desc: (a, b) => b.size - a.size,
+        size_asc: (a, b) => a.size - b.size,
+        name_asc: (a, b) =>
+            getDisplayName(a.key).localeCompare(getDisplayName(b.key), undefined, {
+                numeric: true,
+                sensitivity: 'base'
+            }),
+        name_desc: (a, b) =>
+            getDisplayName(b.key).localeCompare(getDisplayName(a.key), undefined, {
+                numeric: true,
+                sensitivity: 'base'
+            })
     }
 
     const filteredAndSortedFiles = $derived.by(() => {
@@ -153,27 +170,7 @@
             list = list.filter((f) => orphanSet.has(f.key))
         }
 
-        if (fileSort === 'size_desc') {
-            return list.sort((a, b) => b.size - a.size)
-        } else if (fileSort === 'size_asc') {
-            return list.sort((a, b) => a.size - b.size)
-        } else if (fileSort === 'name_asc') {
-            return list.sort((a, b) =>
-                getDisplayName(a.key).localeCompare(getDisplayName(b.key), undefined, {
-                    numeric: true,
-                    sensitivity: 'base'
-                })
-            )
-        } else if (fileSort === 'name_desc') {
-            return list.sort((a, b) =>
-                getDisplayName(b.key).localeCompare(getDisplayName(a.key), undefined, {
-                    numeric: true,
-                    sensitivity: 'base'
-                })
-            )
-        }
-
-        return list
+        return list.sort(fileComparators[fileSort])
     })
 
     const totalItems = $derived(filteredAndSortedFiles.length)
@@ -207,12 +204,20 @@
     }
 
     function handlePageSizeChange(e: Event) {
-        const target = e.target as HTMLSelectElement
-        const newSize = parseInt(target.value, 10)
+        const select = e.currentTarget
+        if (!(select instanceof HTMLSelectElement)) return
+        const newSize = parseInt(select.value, 10)
         if (!isNaN(newSize) && newSize > 0) {
             pageSize = newSize
             page = 1
         }
+    }
+
+    function handleSortChange(event: Event) {
+        const select = event.currentTarget
+        if (!(select instanceof HTMLSelectElement)) return
+        const next = SORT_VALUES.find((value) => value === select.value)
+        if (next) setSort(next)
     }
 
     function goToPage(p: number) {
@@ -222,7 +227,7 @@
     function toggleHeaderSort(column: 'key' | 'size') {
         if (column === 'key') {
             fileSort = fileSort === 'name_asc' ? 'name_desc' : 'name_asc'
-        } else if (column === 'size') {
+        } else {
             fileSort = fileSort === 'size_desc' ? 'size_asc' : 'size_desc'
         }
         page = 1
@@ -254,6 +259,34 @@
                 onToggleSelectFile(file.key)
             }
         }
+    }
+
+    $effect(() => {
+        for (const file of pagedFiles) {
+            if (isImageFile(file.key)) onLoadThumbnail(file.key)
+        }
+    })
+
+    function ownerPillClass(ownerType: AssetUsageInfo['ownerType']): string {
+        if (ownerType === 'bot') return 'bg-blue-500/15 border border-blue-500/30 text-blue-300'
+        if (ownerType === 'module') return 'bg-purple-500/15 border border-purple-500/30 text-purple-300'
+        if (ownerType === 'persona') return 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
+        if (ownerType === 'background') return 'bg-cyan-500/15 border border-cyan-500/30 text-cyan-300'
+        return 'bg-darkbutton border border-darkborderc text-textcolor2'
+    }
+
+    function ownerCardPillClass(ownerType: AssetUsageInfo['ownerType']): string {
+        if (ownerType === 'bot') return 'bg-blue-500/15 border border-blue-500/30 text-blue-300'
+        if (ownerType === 'module') return 'bg-purple-500/15 border border-purple-500/30 text-purple-300'
+        if (ownerType === 'persona') return 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
+        return 'bg-darkbutton border border-darkborderc text-textcolor2'
+    }
+
+    function ownerTypeShortLabel(ownerType: AssetUsageInfo['ownerType']): string {
+        if (ownerType === 'bot') return m.storageTypeBot()
+        if (ownerType === 'module') return m.storageTypeModule()
+        if (ownerType === 'persona') return m.storageTypePersona()
+        return ''
     }
 </script>
 
@@ -330,7 +363,7 @@
                 <span class="text-xs text-textcolor2 hidden md:inline">{m.storageSort()}:</span>
                 <select
                     value={fileSort}
-                    onchange={(e) => setSort((e.target as HTMLSelectElement).value as FileSortType)}
+                    onchange={handleSortChange}
                     class="rounded-lg border border-darkborderc bg-darkbg px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-medium text-textcolor focus:border-darkborderc/90 focus:outline-hidden cursor-pointer"
                 >
                     <option value="size_desc">{m.storageSortSizeDesc()}</option>
@@ -401,7 +434,7 @@
         <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-darkborderc bg-selected px-3.5 py-2 text-xs text-textcolor animate-in fade-in duration-150">
             <div class="flex items-center gap-2">
                 <span>
-                    <strong>{selectedFileKeys.size}</strong> {m.storageFiles() ?? 'files'} selected.
+                    <strong>{selectedFileKeys.size}</strong> {m.storageFiles()} selected.
                 </span>
                 {#if isCurrentPageAllSelected && totalItems > pagedFiles.length && !isAllFilteredSelected}
                     <span class="text-textcolor2">({pagedFiles.length} on this page)</span>
@@ -453,7 +486,7 @@
                                     class="group inline-flex items-center gap-1.5 font-semibold text-textcolor2 hover:text-textcolor transition-colors cursor-pointer"
                                     onclick={() => toggleHeaderSort('key')}
                                 >
-                                    <span>{m.storageColumnOriginalName() ?? '에셋 이름 / 파일명'}</span>
+                                    <span>{m.storageColumnOriginalName()}</span>
                                     {#if fileSort === 'name_asc'}
                                         <ArrowUpIcon class="h-3.5 w-3.5 text-textcolor" />
                                     {:else if fileSort === 'name_desc'}
@@ -463,8 +496,8 @@
                                     {/if}
                                 </button>
                             </th>
-                            <th class="w-44 sm:w-52 px-3 py-2.5">{m.storageColumnUsage() ?? '사용처 (소속)'}</th>
-                            <th class="w-28 px-3 py-2.5 text-center">{m.storageColumnType() ?? '유형'}</th>
+                            <th class="w-44 sm:w-52 px-3 py-2.5">{m.storageColumnUsage()}</th>
+                            <th class="w-28 px-3 py-2.5 text-center">{m.storageColumnType()}</th>
                             <th class="w-24 sm:w-28 px-3 py-2.5 text-right">
                                 <button
                                     type="button"
@@ -515,7 +548,6 @@
                                             title="Preview"
                                         >
                                             {#if isImageFile(file.key)}
-                                                {@const _ = onLoadThumbnail(file.key)}
                                                 {#if thumbnailUrls.has(file.key)}
                                                     <img loading="lazy" src={thumbnailUrls.get(file.key)} alt="" class="h-full w-full object-cover" />
                                                 {:else}
@@ -545,7 +577,7 @@
                                                 type="button"
                                                 class="shrink-0 p-1 rounded-sm hover:bg-darkbutton text-textcolor2 hover:text-textcolor transition-colors cursor-pointer"
                                                 onclick={() => copyKey(file.key)}
-                                                title={copiedKey === file.key ? 'Copied key!' : (m.storageCopyKey() ?? 'Copy Asset Key')}
+                                                title={copiedKey === file.key ? 'Copied key!' : m.storageCopyKey()}
                                             >
                                                 {#if copiedKey === file.key}
                                                     <CheckIcon class="h-3 w-3 text-emerald-400" />
@@ -560,17 +592,9 @@
                                     <td class="w-44 sm:w-52 px-3 py-2">
                                         {#if usages.length > 0}
                                             <div class="flex items-center gap-1 flex-wrap">
-                                                <span class="rounded-md px-2 py-0.5 text-xs font-medium truncate max-w-[170px] inline-flex items-center gap-1 {
-                                                    usages[0].ownerType === 'bot' ? 'bg-blue-500/15 border border-blue-500/30 text-blue-300' :
-                                                    usages[0].ownerType === 'module' ? 'bg-purple-500/15 border border-purple-500/30 text-purple-300' :
-                                                    usages[0].ownerType === 'persona' ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300' :
-                                                    usages[0].ownerType === 'background' ? 'bg-cyan-500/15 border border-cyan-500/30 text-cyan-300' :
-                                                    'bg-darkbutton border border-darkborderc text-textcolor2'
-                                                }" title={usages[0].ownerName}>
+                                                <span class="rounded-md px-2 py-0.5 text-xs font-medium truncate max-w-[170px] inline-flex items-center gap-1 {ownerPillClass(usages[0].ownerType)}" title={usages[0].ownerName}>
                                                     <span class="text-[9px] opacity-75 font-bold">
-                                                        {usages[0].ownerType === 'bot' ? (m.storageTypeBot() ?? '캐릭터') :
-                                                         usages[0].ownerType === 'module' ? (m.storageTypeModule() ?? '모듈') :
-                                                         usages[0].ownerType === 'persona' ? (m.storageTypePersona() ?? '페르소나') : ''}
+                                                        {ownerTypeShortLabel(usages[0].ownerType)}
                                                     </span>
                                                     <span class="truncate">{usages[0].ownerName}</span>
                                                 </span>
@@ -583,7 +607,7 @@
                                         {:else if isThumb}
                                             <span class="rounded bg-darkbutton border border-darkborderc/40 px-1.5 py-0.5 text-[10px] font-medium text-textcolor2">Thumb</span>
                                         {:else}
-                                            <span class="rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[11px] font-semibold text-amber-300">{m.storageUnusedOrphan() ?? '미사용'}</span>
+                                            <span class="rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[11px] font-semibold text-amber-300">{m.storageUnusedOrphan()}</span>
                                         {/if}
                                     </td>
 
@@ -667,7 +691,6 @@
                                 onclick={() => onOpenPreview(file.key)}
                             >
                                 {#if isImageFile(file.key)}
-                                    {@const _ = onLoadThumbnail(file.key)}
                                     {#if thumbnailUrls.has(file.key)}
                                         <img loading="lazy" src={thumbnailUrls.get(file.key)} alt="" class="h-full w-full object-cover" />
                                     {:else}
@@ -685,12 +708,7 @@
                                 <div class="flex items-center justify-between gap-1 flex-wrap">
                                     <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
                                         {#if usages.length > 0}
-                                            <span class="rounded-md px-1.5 py-0.2 text-[10px] font-medium truncate max-w-[120px] {
-                                                usages[0].ownerType === 'bot' ? 'bg-blue-500/15 border border-blue-500/30 text-blue-300' :
-                                                usages[0].ownerType === 'module' ? 'bg-purple-500/15 border border-purple-500/30 text-purple-300' :
-                                                usages[0].ownerType === 'persona' ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300' :
-                                                'bg-darkbutton border border-darkborderc text-textcolor2'
-                                            }">
+                                            <span class="rounded-md px-1.5 py-0.2 text-[10px] font-medium truncate max-w-[120px] {ownerCardPillClass(usages[0].ownerType)}">
                                                 {usages[0].ownerName}
                                             </span>
                                             <span class="rounded-md bg-darkbutton border border-darkborderc/60 px-1.5 py-0.2 text-[9px] font-medium text-textcolor2">
@@ -699,7 +717,7 @@
                                         {:else if isThumb}
                                             <span class="rounded bg-darkbutton border border-darkborderc/40 px-1.5 py-0.5 text-[10px] font-medium text-textcolor2">Thumb</span>
                                         {:else}
-                                            <span class="rounded bg-amber-500/20 border border-amber-500/30 px-1.5 py-0.2 text-[9px] font-bold text-amber-300">{m.storageUnusedOrphan() ?? '미사용'}</span>
+                                            <span class="rounded bg-amber-500/20 border border-amber-500/30 px-1.5 py-0.2 text-[9px] font-bold text-amber-300">{m.storageUnusedOrphan()}</span>
                                         {/if}
                                     </div>
                                     <span class="rounded-md bg-darkbutton border border-darkborderc/40 px-1.5 py-0.5 text-[10px] font-semibold text-textcolor">
@@ -720,7 +738,7 @@
                                         type="button"
                                         class="shrink-0 p-0.5 text-textcolor2/60 hover:text-textcolor transition-colors cursor-pointer"
                                         onclick={() => copyKey(file.key)}
-                                        title={copiedKey === file.key ? 'Copied key!' : (m.storageCopyKey() ?? 'Copy Asset Key')}
+                                        title={copiedKey === file.key ? 'Copied key!' : m.storageCopyKey()}
                                     >
                                         {#if copiedKey === file.key}
                                             <CheckIcon class="h-3 w-3 text-emerald-400" />
@@ -825,7 +843,7 @@
     {#if selectedFileKeys.size > 0}
         <div class="fixed bottom-3 left-4 right-4 z-50 flex items-center justify-between rounded-xl border border-darkborderc bg-darkbg/95 p-3 shadow-2xl backdrop-blur-md sm:hidden animate-in slide-in-from-bottom duration-200">
             <span class="text-xs font-semibold text-textcolor">
-                {selectedFileKeys.size} {m.storageFiles() ?? 'files'} selected
+                {selectedFileKeys.size} {m.storageFiles()} selected
             </span>
             <button
                 type="button"

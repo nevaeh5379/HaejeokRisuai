@@ -37,24 +37,21 @@
     const totalMissing = $derived(bots.reduce((sum, b) => sum + b.missingAssetsCount, 0))
     const botsWithMissingCount = $derived(bots.filter((b) => b.missingAssetsCount > 0).length)
 
+    const botComparators: Record<BotSortType, (a: BotStorageInfo, b: BotStorageInfo) => number> = {
+        size_desc: (a, b) => b.totalSizeBytes - a.totalSizeBytes,
+        size_asc: (a, b) => a.totalSizeBytes - b.totalSizeBytes,
+        count_desc: (a, b) => b.totalAssets - a.totalAssets,
+        name_asc: (a, b) => a.name.localeCompare(b.name),
+        missing_desc: (a, b) => b.missingAssetsCount - a.missingAssetsCount || b.totalSizeBytes - a.totalSizeBytes
+    }
+
     const filteredBots = $derived.by(() => {
         let list = [...bots]
         if (botSearch.trim()) {
             const query = botSearch.trim().toLowerCase()
             list = list.filter((b) => b.name.toLowerCase().includes(query))
         }
-        if (botSort === 'size_desc') {
-            list.sort((a, b) => b.totalSizeBytes - a.totalSizeBytes)
-        } else if (botSort === 'size_asc') {
-            list.sort((a, b) => a.totalSizeBytes - b.totalSizeBytes)
-        } else if (botSort === 'count_desc') {
-            list.sort((a, b) => b.totalAssets - a.totalAssets)
-        } else if (botSort === 'name_asc') {
-            list.sort((a, b) => a.name.localeCompare(b.name))
-        } else if (botSort === 'missing_desc') {
-            list.sort((a, b) => b.missingAssetsCount - a.missingAssetsCount || b.totalSizeBytes - a.totalSizeBytes)
-        }
-        return list
+        return list.sort(botComparators[botSort])
     })
 </script>
 

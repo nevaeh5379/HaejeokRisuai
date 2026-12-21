@@ -3,7 +3,7 @@
 import * as m from "src/paraglide/messages";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import { PRESET_SETTING_KEYS, createPresetSettings, presetSchema, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
     import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 
     import Accordion from 'src/lib/UI/Accordion.svelte';
@@ -25,6 +25,10 @@ import * as m from "src/paraglide/messages";
         "image",
         ...PRESET_SETTING_KEYS,
     ];
+    const separateParametersSnapshotSchema = presetSchema.pick({
+        seperateParametersEnabled: true,
+        seperateParameters: true,
+    });
 
     const presetQuery = createSqlQuery({
         domains: ["preset"],
@@ -50,7 +54,7 @@ import * as m from "src/paraglide/messages";
             );
             return {
                 id: targetId,
-                name: raw.name ?? "",
+                name: raw.name,
                 image: raw.image ?? "",
                 settings: createPresetSettings(raw),
             };
@@ -94,7 +98,8 @@ import * as m from "src/paraglide/messages";
         };
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastSnapshot) return;
-        const previous = JSON.parse(lastSnapshot) as typeof snapshot;
+        const parsedSnapshot: unknown = JSON.parse(lastSnapshot);
+        const previous = separateParametersSnapshotSchema.parse(parsedSnapshot);
         lastSnapshot = serialized;
         const patch: PresetUpdate = {};
         if (snapshot.seperateParametersEnabled !== previous.seperateParametersEnabled) {
@@ -110,9 +115,9 @@ import * as m from "src/paraglide/messages";
 <Accordion name={m.seperateParameters()} styled>
     <CheckInput bind:check={seperateParametersEnabled} name={m.seperateParametersEnabled()} />
     {#if seperateParametersEnabled}
-        {#each paramKeys as param}
+        {#each paramKeys as param (param)}
             <Accordion name={paramLabels[param]} styled>
-                <AllSeperateParameters bind:value={seperateParameters[param as ParamKey]} paramKey={param} />
+                <AllSeperateParameters bind:value={seperateParameters[param]} paramKey={param} />
             </Accordion>
         {/each}
     {/if}

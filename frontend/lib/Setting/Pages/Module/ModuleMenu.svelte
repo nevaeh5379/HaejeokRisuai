@@ -3,10 +3,8 @@
     import TextInput from "src/lib/UI/GUI/TextInput.svelte";
     import ModelList from "src/lib/UI/ModelList.svelte";
     import ModuleRequestRules from "./ModuleRequestRules.svelte";
-import type { loreBook } from "@risuai/protocol/domain/database.ts";
     import LoreBookList from "src/lib/SideBars/LoreBook/LoreBookList.svelte";
-    import { type CCLorebook, convertExternalLorebook } from "src/ts/process/lorebook/lorebook.svelte";
-import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
+    import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     import { DownloadIcon, FolderPlusIcon, HardDriveUploadIcon, PlusIcon, TrashIcon } from "@lucide/svelte";
     import RegexList from "src/lib/SideBars/Scripts/RegexList.svelte";
     import TriggerList from "src/lib/SideBars/Scripts/TriggerList.svelte";
@@ -18,6 +16,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     import { exportRegex, importRegex } from "src/ts/process/scripts/scripts";
     import { selectMultipleFile } from "src/ts/util/util";
     import { getMimeType } from "src/ts/media";
+    import { parseImportedLorebooks } from "./lorebookImport";
     
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -48,21 +47,21 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     let assetFilePath:string[] = $state([])
 
     $effect.pre(() => {
-        if(appSettings.useAdditionalAssetsPreview){
-            if(currentModule?.assets){
-                for(let i = 0; i < currentModule.assets.length; i++){
-                    if(currentModule.assets[i].length > 2 && currentModule.assets[i][2]) {
-                        assetFileExtensions[i] = currentModule.assets[i][2]
-                    } else {
-                        assetFileExtensions[i] = currentModule.assets[i][1].split('.').pop() ?? ''
-                    }
-                    getFileSrc(currentModule.assets[i][1]).then((filePath) => {
-                        assetFilePath[i] = filePath
-                    })
-                }
+        if (!appSettings.useAdditionalAssetsPreview) return
+        const assets = currentModule.assets
+        if (!assets) return
+        for (let i = 0; i < assets.length; i++) {
+            const asset = assets[i]
+            if (asset[2]) {
+                assetFileExtensions[i] = asset[2]
+            } else {
+                assetFileExtensions[i] = asset[1].split('.').pop() ?? ''
             }
+            void getFileSrc(asset[1]).then((filePath) => {
+                assetFilePath[i] = filePath
+            })
         }
-    });
+    })
 
     function addLorebook(){
         if(Array.isArray(currentModule.lorebook)){
@@ -112,7 +111,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 
             alertNormal(m.successExport())
         } catch (error) {
-            alertError(`${error}`)
+            void alertError(`${error}`)
         }
     }
 
@@ -125,20 +124,11 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
         }
         try {
             for(const f of lorebook){
-                const importedlore = JSON.parse(Buffer.from(f.data).toString('utf-8'))
-                if(importedlore.type === 'risu' && importedlore.data){
-                    const datas:loreBook[] = importedlore.data
-                    for(const data of datas){
-                        lore.push(data)
-                    }
-                }
-                else if(importedlore.entries){
-                    const entries:{[key:string]:CCLorebook} = importedlore.entries
-                    lore.push(...convertExternalLorebook(entries))
-                }
+                const imported = parseImportedLorebooks(Buffer.from(f.data).toString('utf-8'))
+                lore.push(...imported)
             }
         } catch (error) {
-            alertError(`${error}`)
+            void alertError(`${error}`)
         }
     }
 
@@ -152,19 +142,6 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
             })
 
             currentModule.regex = currentModule.regex
-        }
-    }
-
-    function addTrigger(){
-        if(Array.isArray(currentModule.trigger)){
-            currentModule.trigger.push({
-                conditions: [],
-                type: 'start',
-                comment: '',
-                effect: []
-            })
-
-            currentModule.trigger = currentModule.trigger
         }
     }
 </script>
@@ -245,7 +222,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
         <button onclick={() => {addLorebook()}} class="hover:text-textcolor cursor-pointer ml-1">
             <PlusIcon />
         </button>
-        <button onclick={() => {exportLoreBook()}} class="hover:text-textcolor cursor-pointer ml-2">
+        <button onclick={() => { void exportLoreBook() }} class="hover:text-textcolor cursor-pointer ml-2">
             <DownloadIcon />
         </button>
         <button onclick={() => {
@@ -253,7 +230,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
         }} class="hover:text-textcolor ml-2  cursor-pointer">
             <FolderPlusIcon />
         </button>
-        <button onclick={() => {importLoreBook()}} class="hover:text-textcolor cursor-pointer ml-2">
+        <button onclick={() => { void importLoreBook() }} class="hover:text-textcolor cursor-pointer ml-2">
             <HardDriveUploadIcon />
         </button>
     </div>
@@ -269,7 +246,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
             addRegex()
         }}><PlusIcon /></button>
         <button class="font-medium cursor-pointer hover:text-green-500" onclick={() => {
-            exportRegex(currentModule.regex)
+            void exportRegex(currentModule.regex)
         }}><DownloadIcon /></button>
         <button class="font-medium cursor-pointer hover:text-green-500" onclick={async () => {
             currentModule.regex = await importRegex(currentModule.regex)
@@ -303,17 +280,16 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
                     </button>
                 </th>
             </tr>
-            {#if (!currentModule.assets) || currentModule.assets.length === 0}
+            {#if currentModule.assets.length === 0}
                 <tr>
                     <td colspan="3">{m.noData()}</td>
                 </tr>
             {:else}
-                {#each currentModule.assets as assets, i}
+                {#each currentModule.assets as assets, i (i)}
                     <tr>
                         <td class="font-medium truncate">
                             {#if assetFilePath[i] && appSettings.useAdditionalAssetsPreview}
                                 {#if ['mp4', 'webm', 'mkv', 'mov', 'avi'].includes(assetFileExtensions[i])}
-                                <!-- svelte-ignore a11y_media_has_caption -->
                                     <video controls class="mt-2 px-2 w-full m-1 rounded-md"><source src={assetFilePath[i]} type={getMimeType(assetFileExtensions[i])}></video>
                                 {:else if ['mp3', 'wav', 'ogg', 'flac', 'aac'].includes(assetFileExtensions[i])}
                                     <audio controls class="mt-2 px-2 w-full h-16 m-1 rounded-md" loop><source src={assetFilePath[i]} type={getMimeType(assetFileExtensions[i])}></audio>

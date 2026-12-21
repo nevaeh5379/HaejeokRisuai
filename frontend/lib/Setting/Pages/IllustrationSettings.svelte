@@ -16,17 +16,12 @@ import {
 
   let { characterId }: { characterId?: string } = $props();
   const settingsKeys = ["illustration"] as const;
-  const settingsDefaults = { illustration: { ...DEFAULT_ILLUSTRATION_SETTINGS } };
   const settingsQuery = createSqlQuery({
     query: async () => {
       trackSettingKeys(settingsKeys);
       const sql = await getSqlStorage();
       return sql.setting.getMany(settingsKeys);
     },
-  });
-  const settings = $derived({
-    ...settingsDefaults,
-    ...(settingsQuery.data ?? {}),
   });
   const charQuery = createSqlQuery({
     domains: ["character"],
@@ -51,7 +46,7 @@ import {
       );
     },
   });
-  const globalIllustration = $derived(settings.illustration);
+  const globalIllustration = $derived(settingsQuery.data?.illustration);
   const char = $derived(characterId ? charQuery.data ?? undefined : undefined);
   const own = $derived(
     characterId
@@ -101,17 +96,38 @@ import {
     if (characterId) {
       const current = charQuery.data;
       if (!current) return;
-      const next = { ...current, [key]: value } as IllustrationOverrides;
-      if (value === undefined) delete next[key];
+      const next: IllustrationOverrides = { ...current };
+      if (value === undefined) {
+        delete next[key];
+      } else {
+        next[key] = value;
+      }
       void saveCharacterIllustration(characterId, next);
     } else {
-      const next = {
+      const next: IllustrationSettings = {
         ...DEFAULT_ILLUSTRATION_SETTINGS,
         ...(globalIllustration ?? {}),
-        [key]: value,
-      } as IllustrationSettings;
-      if (value === undefined) delete (next as Partial<IllustrationSettings>)[key];
+      };
+      if (value === undefined) {
+        delete next[key];
+      } else {
+        next[key] = value;
+      }
       void saveGlobalIllustration(next);
+    }
+  }
+
+  /**
+   * Updates tag request mode from a raw select value.
+   * 원시 선택 값에서 태그 요청 모드를 갱신합니다.
+   *
+   * @param value - Raw select value. 원시 선택 값입니다.
+   */
+  function setTagRequestMode(value: string): void {
+    if (value === "inherit") {
+      set("tagRequestMode", undefined);
+    } else {
+      set("tagRequestMode", value === "parallel" ? "parallel" : "sequential");
     }
   }
   function setDisplayWidth(input: HTMLInputElement) {
@@ -165,7 +181,7 @@ import {
       value={characterId && own.generationCount === undefined ? "inherit" : String(effective.generationCount)}
       onchange={(e) => set("generationCount", e.currentTarget.value === "inherit" ? undefined : Number(e.currentTarget.value))}>
       {#if characterId}<option value="inherit">{m.illustration_inherit()} ({effective.generationCount})</option>{/if}
-      {#each [1, 2, 3, 4, 5, 6, 7, 8] as count}<option value={String(count)}>{count}</option>{/each}
+      {#each [1, 2, 3, 4, 5, 6, 7, 8] as count (count)}<option value={String(count)}>{count}</option>{/each}
     </select>
   </label>
   <label class="flex items-center justify-between gap-2">
@@ -175,7 +191,7 @@ import {
     </span>
     <select class="rounded border border-darkborderc bg-darkbg p-1 text-textcolor" aria-label={m.illustration_tagRequestMode()}
       value={characterId && own.tagRequestMode === undefined ? "inherit" : effective.tagRequestMode}
-      onchange={(e) => set("tagRequestMode", e.currentTarget.value === "inherit" ? undefined : e.currentTarget.value === "parallel" ? "parallel" : "sequential")}>
+      onchange={(e) => setTagRequestMode(e.currentTarget.value)}>
       {#if characterId}<option value="inherit">{m.illustration_inherit()} ({tagRequestModeMessages[effective.tagRequestMode]()})</option>{/if}
       <option value="sequential">{m.illustration_sequential()}</option>
       <option value="parallel">{m.illustration_parallel()}</option>
@@ -183,7 +199,7 @@ import {
   </label>
   {#if characterId}<p class="text-sm text-textcolor2">{m.illustration_characterHelp()}</p>{/if}
   {#if isNodeServer && browserSubmodel}<p class="text-sm text-draculared">{m.illustration_appFallback()}</p>{/if}
-  {#each booleans as key}
+  {#each booleans as key (key)}
     <label class="flex items-center justify-between gap-2">
       <span>{booleanLabels[key]()}</span>
       <select class="rounded border border-darkborderc bg-darkbg p-1 text-textcolor" value={own[key] === undefined ? "inherit" : String(own[key])}
@@ -214,7 +230,7 @@ import {
       value={own.recentMessages ?? ""} placeholder={String(effective.recentMessages)}
       oninput={(e) => set("recentMessages", e.currentTarget.value === "" && characterId ? undefined : Math.max(0, Math.floor(Number(e.currentTarget.value))))} />
   </label>
-  {#each texts as key}
+  {#each texts as key (key)}
     <label class="flex flex-col gap-1">
       <span>{textLabels[key]()}</span>
       <textarea class="min-h-20 rounded border border-darkborderc bg-darkbg p-2 text-textcolor" value={own[key] ?? ""}

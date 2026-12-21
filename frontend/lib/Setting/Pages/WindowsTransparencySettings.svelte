@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { z } from "zod";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
     import * as m from "src/paraglide/messages";
@@ -11,10 +12,10 @@
         getWindowsTransparencyPreferences,
         applyWindowsTransparencyToDocument,
         setWindowsTransparencyPreferences,
-        type WindowsBackdropEffect,
         type WindowsTransparencyPreferences,
     } from "src/ts/desktop/windowsTransparency";
 
+    const backdropEffectSchema = z.enum(["acrylic", "mica", "tabbed"]);
     const settingsKeys = ["colorSchemeName"] as const;
     const settingsDefaults = { colorSchemeName: "" };
     const settingsQuery = createSqlQuery({
@@ -43,6 +44,21 @@
         preferences = { ...preferences, opacity };
         applyWindowsTransparencyToDocument(preferences);
     }
+
+    /**
+     * Updates the selected Windows backdrop effect from a select change event.
+     * 선택 변경 이벤트에서 선택된 Windows 백드롭 효과를 갱신합니다.
+     *
+     * @param event - Native select change event. 네이티브 선택 변경 이벤트입니다.
+     */
+    function handleBackdropEffectChange(
+        event: Event & { currentTarget: EventTarget & HTMLSelectElement },
+    ) {
+        const parsed = backdropEffectSchema.safeParse(event.currentTarget.value);
+        if (parsed.success) {
+            updatePreferences({ effect: parsed.data });
+        }
+    }
 </script>
 
 <section class="mt-5 rounded-lg border border-darkborderc bg-darkbg/35 p-4">
@@ -70,8 +86,8 @@
                     class:border-darkborderc={!isWindowsFluentTheme() || colorSchemeName !== "fluent-dark"}
                     class:bg-darkbutton={!isWindowsFluentTheme() || colorSchemeName !== "fluent-dark"}
                     onclick={() => {
-                        setUITheme("windows");
-                        changeColorScheme("fluent-dark");
+                        void setUITheme("windows");
+                        void changeColorScheme("fluent-dark");
                         if (!preferences.enabled) {
                             updatePreferences({ enabled: true, effect: "mica" });
                         }
@@ -89,8 +105,8 @@
                     class:border-darkborderc={!isWindowsFluentTheme() || colorSchemeName !== "fluent-light"}
                     class:bg-darkbutton={!isWindowsFluentTheme() || colorSchemeName !== "fluent-light"}
                     onclick={() => {
-                        setUITheme("windows");
-                        changeColorScheme("fluent-light");
+                        void setUITheme("windows");
+                        void changeColorScheme("fluent-light");
                         if (!preferences.enabled) {
                             updatePreferences({ enabled: true, effect: "mica" });
                         }
@@ -104,8 +120,8 @@
                         type="button"
                         class="rounded px-2.5 py-1.5 text-xs text-textcolor2 hover:text-textcolor border border-darkborderc hover:bg-darkbutton transition-all cursor-pointer"
                         onclick={() => {
-                            setUITheme("default");
-                            changeColorScheme("default");
+                            void setUITheme("default");
+                            void changeColorScheme("default");
                         }}
                         title="기본 테마로 복원"
                     >
@@ -125,7 +141,7 @@
 
     <Check
         check={preferences.enabled}
-        onChange={(enabled) => updatePreferences({ enabled })}
+        onChange={(enabled: boolean) => updatePreferences({ enabled })}
         name={m.useWindowsTransparency()}
     />
 
@@ -134,10 +150,7 @@
             <span>{m.windowsBackdropEffect()}</span>
             <SelectInput
                 value={preferences.effect}
-                onchange={(event) =>
-                    updatePreferences({
-                        effect: event.currentTarget.value as WindowsBackdropEffect,
-                    })}
+                onchange={handleBackdropEffectChange}
                 className="w-full disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={!preferences.enabled}
             >

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { z } from "zod";
     import * as m from "src/paraglide/messages";
     import { openURL } from "src/ts/core/globalApi.svelte";
 
@@ -11,16 +12,18 @@
         V: string[],
     }
 
-    interface supporterL{
-        amount: number,
-        name: string,
-    }
+    const supporterSchema = z.object({
+        amount: z.number(),
+        name: z.string(),
+    });
+    const supporterListSchema = z.array(supporterSchema);
 
     async function loadSupporters() {
 
         const supp = await fetch("https://sv.risuai.xyz/patreon/list")
 
-        const list = await supp.json() as supporterL[]
+        const payload: unknown = await supp.json()
+        const list = supporterListSchema.parse(payload)
         const thanks:supporters = {
             //random names
             I: list.filter((v) => v.amount < 5).map((v) => v.name),
@@ -58,7 +61,7 @@
 {:then supporter}
     <h3 class="text-xl font-bold mt-4">Supporter V</h3>
     <div class="flex w-full max-w-full flex-wrap gap-2"> 
-        {#each supporter.V as support}
+        {#each supporter.V as support, index (`${index}-${support}`)}
             <div class="flex flex-col items-center justify-center border-selected border rounded-sm">
                 <div class="flex justify-center items-center py-4 px-8">
                     <span class="font-black prism-font prism-font-gold text-3xl">{support}</span>
@@ -68,7 +71,7 @@
     </div>
     <h3 class="text-xl font-bold mt-4">Supporter IV</h3>
     <div class="flex w-full max-w-3xl flex-wrap gap-2"> 
-        {#each supporter.IV as support}
+        {#each supporter.IV as support, index (`${index}-${support}`)}
             <div class="flex flex-col items-center justify-center border-selected border rounded-sm">
                 <div class="flex justify-center items-center py-4 px-8">
                     <span class="font-black prism-font prism-font-silver text-2xl">{support}</span>
@@ -78,7 +81,7 @@
     </div>
     <h3 class="text-xl font-bold mt-4">Supporter III</h3>
     <div class="flex w-full max-w-3xl flex-wrap gap-2"> 
-        {#each supporter.III as support}
+        {#each supporter.III as support, index (`${index}-${support}`)}
             <!-- make a card -->
             <div class="flex flex-col items-center justify-center border-selected border rounded-sm">
                 <div class="w-32 flex justify-center items-center py-3 px-6">
@@ -89,7 +92,7 @@
     </div>
     <h3 class="text-xl font-bold mt-4">Supporter II</h3>
     <div class="flex w-full max-w-3xl flex-wrap gap-2"> 
-        {#each supporter.II as support}
+        {#each supporter.II as support, index (`${index}-${support}`)}
             <!-- make a card -->
             <div class="flex flex-col items-center justify-center border-selected border rounded-sm">
                 <div class="w-32 flex justify-center items-center p-1">
@@ -100,7 +103,7 @@
     </div>
     <h3 class="text-xl font-bold mt-4">Supporter I</h3>
     <div class="flex w-full max-w-3xl flex-wrap gap-2"> 
-        {#each supporter.I as support}
+        {#each supporter.I as support, index (`${index}-${support}`)}
             <!-- make a card -->
             <div class="flex flex-col items-center justify-center border-selected border rounded-sm">
                 <div class="w-32 flex justify-center items-center p-1">

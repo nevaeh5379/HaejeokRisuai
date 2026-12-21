@@ -11,13 +11,6 @@
     } from "src/ts/desktop/linuxWindowIntegration";
 
     const settingsKeys = ["linuxWindowDecoration", "linuxCsdSidebarOpacity"] as const;
-    const settingsDefaults: {
-        linuxWindowDecoration: LinuxWindowDecoration;
-        linuxCsdSidebarOpacity: number;
-    } = {
-        linuxWindowDecoration: "ssd",
-        linuxCsdSidebarOpacity: 94,
-    };
     const settingsQuery = createSqlQuery({
         query: async () => {
             trackSettingKeys(settingsKeys);
@@ -25,17 +18,37 @@
             return sql.setting.getMany(settingsKeys);
         },
     });
-    const settings = $derived({
-        ...settingsDefaults,
-        ...(settingsQuery.data ?? {}),
-    });
     let requested = $state<LinuxWindowDecoration>("ssd");
     let opacity = $state(94);
 
     $effect(() => {
-        requested = settings.linuxWindowDecoration ?? "ssd";
-        opacity = settings.linuxCsdSidebarOpacity ?? 94;
+        requested = settingsQuery.data?.linuxWindowDecoration ?? "ssd";
+        opacity = settingsQuery.data?.linuxCsdSidebarOpacity ?? 94;
     });
+
+    /**
+     * Parses a select value into a supported Linux window decoration.
+     * 선택 값을 지원되는 Linux 창 장식으로 파싱합니다.
+     *
+     * @param value - Raw select value. 원시 선택 값입니다.
+     * @returns Parsed decoration, or `null` for an unknown value. 파싱한 장식이며 알 수 없는 값이면 `null`입니다.
+     */
+    function parseWindowDecoration(value: string): LinuxWindowDecoration | null {
+        if (value === "ssd" || value === "csd") return value;
+        return null;
+    }
+
+    /**
+     * Handles a window decoration select change.
+     * 창 장식 선택 변경을 처리합니다.
+     *
+     * @param event - Select change event. 선택 변경 이벤트입니다.
+     */
+    function handleDecorationChange(event: Event & { currentTarget: EventTarget & HTMLSelectElement }): void {
+        const value = parseWindowDecoration(event.currentTarget.value);
+        if (value === null) return;
+        void updateDecoration(value);
+    }
 
     /**
      * Saves the selected window decoration and notifies the Linux window host.
@@ -67,10 +80,7 @@
 
 <SelectInput
     value={requested}
-    onchange={(event) =>
-        void updateDecoration(
-            event.currentTarget.value as LinuxWindowDecoration,
-        )}
+    onchange={handleDecorationChange}
     className="mt-5 w-full"
 >
     <option class="bg-darkbg text-textcolor" value="ssd">

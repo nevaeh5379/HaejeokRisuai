@@ -34,10 +34,8 @@
         query: async () => {
             const sql = await getSqlStorage();
             const active = await sql.preset.active.get();
-            const targetId =
-                active?.id ??
-                (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-                null;
+            const firstPreset = (await sql.preset.list({ offset: 0, limit: 1 })).at(0);
+            const targetId = active?.id ?? firstPreset?.id ?? null;
             if (!targetId) {
                 return {
                     id: null,
@@ -49,7 +47,7 @@
             const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
             return {
                 id: targetId,
-                name: raw.name ?? "",
+                name: raw.name,
                 image: raw.image ?? "",
                 settings: createPresetSettings(raw),
             };
@@ -65,12 +63,12 @@
         const settings = presetQuery.data?.settings;
         if (!settings) return;
         const incomingArgs: OobaChatCompletionRequestParams = {
-            ...(settings.reverseProxyOobaArgs ?? { mode: "instruct" as const }),
+            ...settings.reverseProxyOobaArgs,
         };
         const incomingStop = Array.isArray(settings.localStopStrings)
             ? [...settings.localStopStrings]
             : undefined;
-        const incomingJson = JSON.stringify([incomingArgs, incomingStop ?? null]) ?? "";
+        const incomingJson = JSON.stringify([incomingArgs, incomingStop ?? null]);
         if (!untrack(() => hydrated)) {
             oobaArgs = incomingArgs;
             localStopStrings = incomingStop;
@@ -80,7 +78,7 @@
         }
         if (pendingWrites > 0) return;
         const localJson = untrack(() =>
-            JSON.stringify([oobaArgs, localStopStrings ?? null]) ?? "",
+            JSON.stringify([oobaArgs, localStopStrings ?? null]),
         );
         if (incomingJson !== localJson) {
             oobaArgs = incomingArgs;
@@ -91,7 +89,7 @@
 
     $effect(() => {
         if (!hydrated) return;
-        const json = JSON.stringify([oobaArgs, localStopStrings ?? null]) ?? "";
+        const json = JSON.stringify([oobaArgs, localStopStrings ?? null]);
         if (json === lastPersistedJson) return;
         lastPersistedJson = json;
         const argsSnapshot: OobaChatCompletionRequestParams = { ...oobaArgs };
@@ -102,10 +100,8 @@
         void (async () => {
             const sql = await getSqlStorage();
             const active = await sql.preset.active.get();
-            const targetId =
-                active?.id ??
-                (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-                null;
+            const firstPreset = (await sql.preset.list({ offset: 0, limit: 1 })).at(0);
+            const targetId = active?.id ?? firstPreset?.id ?? null;
             if (targetId) {
                 await sql.preset.update(targetId, {
                     reverseProxyOobaArgs: argsSnapshot,
@@ -236,10 +232,10 @@
                         localStopStrings = [...(localStopStrings ?? []), ''];
                     }}><PlusIcon /></button>
                 </div>
-                {#each localStopStrings as stopString, i}
+                {#each localStopStrings as stopString, i (i)}
                     <div class="flex w-full">
                         <div class="grow">
-                            <TextInput marginBottom bind:value={() => localStopStrings?.[i] ?? "", (value: string) => {
+                            <TextInput marginBottom bind:value={() => stopString, (value: string) => {
                                 localStopStrings = (localStopStrings ?? []).map((item, index) => index === i ? value : item);
                             }} fullwidth fullh/>
                         </div>

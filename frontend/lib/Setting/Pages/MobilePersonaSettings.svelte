@@ -59,22 +59,22 @@
                 ))[0] ?? null;
         },
     });
-    let activeId = $derived(activePersonaQuery.data?.id ?? personas[0]?.id ?? '');
+    let activeId = $derived(activePersonaQuery.data?.id ?? personas.at(0)?.id ?? '');
     let selectedPersona = $derived(
-        personas.find((p) => p.id === activeId) ?? personas[0]
+        personas.find((p) => p.id === activeId) ?? personas.at(0)
     );
     let selectedPersonaIcon = $derived(selectedPersona?.icon ?? '');
 
     async function loadPersonas() {
         const storage = await getSqlStorage();
-        personas = (await storage.persona.list(
+        personas = await storage.persona.list(
             { offset: 0, limit: 1000 },
             'name',
             'icon',
             'personaPrompt',
             'note',
             'largePortrait',
-        )) as PersonaFields[];
+        );
         personasReady = true;
     }
 
@@ -151,7 +151,7 @@
 
     async function deleteCurrentPersona() {
         if (personas.length <= 1 || !selectedPersona) return;
-        const currentName = selectedPersona.name ?? '';
+        const currentName = selectedPersona.name;
         const d = await alertConfirm(`${m.removeConfirm()}${currentName}`);
         if (d) {
             const deletingId = selectedPersona.id;
@@ -410,6 +410,7 @@
             </div>
 
             <!-- Edit Form Body (Scrollable) -->
+            {#if selectedPersona}
             <div class="flex flex-col gap-3 flex-1 min-h-0 overflow-y-auto pr-0.5 pb-2">
                 <!-- Top Card: Avatar + Name + Note -->
                 <div class="p-3 rounded-xl border border-darkborderc bg-darkbg/35 flex flex-col sm:flex-row items-center sm:items-start gap-3">
@@ -417,7 +418,7 @@
                     <div class="flex flex-col items-center gap-1.5 shrink-0">
                         <button
                             onclick={() => selectUserImg()}
-                            class="group relative rounded-xl overflow-hidden border-2 border-darkborderc bg-darkbg hover:border-selected transition-all shadow-sm shrink-0 cursor-pointer {selectedPersona?.largePortrait ? 'w-20 h-28' : 'w-20 h-20'}"
+                            class="group relative rounded-xl overflow-hidden border-2 border-darkborderc bg-darkbg hover:border-selected transition-all shadow-sm shrink-0 cursor-pointer {selectedPersona.largePortrait ? 'w-20 h-28' : 'w-20 h-20'}"
                             title="Change Avatar"
                         >
                             {#if selectedPersonaIcon === ''}
@@ -425,7 +426,7 @@
                                     <UserIcon size={32} />
                                 </div>
                             {:else}
-                                {#await getCharImage(selectedPersonaIcon, selectedPersona?.largePortrait ? 'lgcss' : 'css')}
+                                {#await getCharImage(selectedPersonaIcon, selectedPersona.largePortrait ? 'lgcss' : 'css')}
                                     <div class="w-full h-full bg-darkbg animate-pulse"></div>
                                 {:then im}
                                     <div class="w-full h-full" style={im}></div>
@@ -488,11 +489,9 @@
 
 
                         <!-- Large Portrait Checkbox -->
-                        {#if selectedPersona}
-                            <div class="pt-0.5">
-                                <Check bind:check={selectedPersona.largePortrait} onChange={(checked) => persistSelectedPatch({ largePortrait: checked })} name={m.largePortrait() || "세로형 큰 이미지"} />
-                            </div>
-                        {/if}
+                        <div class="pt-0.5">
+                            <Check bind:check={selectedPersona.largePortrait} onChange={(checked: boolean) => persistSelectedPatch({ largePortrait: checked })} name={m.largePortrait() || "세로형 큰 이미지"} />
+                        </div>
                     </div>
                 </div>
 
@@ -502,7 +501,7 @@
                     <div class="w-full h-36">
                         <TextAreaInput 
                             autocomplete="off" 
-                            height={"full"} 
+                            height="full" 
                             bind:value={selectedPersona.personaPrompt}
                             onInput={() => persistSelectedPatch({ personaPrompt: selectedPersona.personaPrompt })}
                             placeholder={`페르소나에 대한 설명이나 프롬프트를 입력하세요.\n예: [{{user}}는 활발하고 정의감이 넘치는 모험가이다.]`} 
@@ -544,6 +543,7 @@
                     </div>
                 </div>
             </div>
+            {/if}
         </div>
     {/if}
 </div>

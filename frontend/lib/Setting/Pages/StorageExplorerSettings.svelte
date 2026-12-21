@@ -1,5 +1,6 @@
 <script lang="ts">
     import { onDestroy, onMount } from 'svelte'
+    import { SvelteMap, SvelteSet } from 'svelte/reactivity'
     import { CircleAlertIcon } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import { alertConfirm, alertError, alertNormal } from 'src/ts/gui/alert'
     import { getMimeType } from 'src/ts/media'
@@ -34,6 +35,13 @@
         TabType,
         ViewTarget
     } from './StorageExplorer/types'
+    import {
+        createStorageExplorerSettingsBackendForm,
+        createStorageExplorerSettingsImageBlob,
+        findStorageExplorerSettingsImage,
+        getStorageExplorerSettingsErrorMessage,
+        resolveStorageExplorerSettingsViewTarget,
+    } from './StorageExplorerSettingsHelpers'
 
     interface Props {
         close?: () => void
@@ -83,14 +91,14 @@
 
     // Target asset details
     let assetDetails = $state<NodeStorageAssetDetails | null>(null)
-    let assetMap = $state<Map<string, NodeStorageAssetItem>>(new Map())
+    const assetMap: Map<string, NodeStorageAssetItem> = new SvelteMap()
 
     // Analyzed bot and module data
     let botAnalysis = $state<BotStorageInfo[]>([])
     let moduleAnalysis = $state<ModuleStorageInfo[]>([])
     let orphanAssets = $state<NodeStorageAssetItem[]>([])
     let orphanSizeBytes = $state(0)
-    let assetUsageMap = $state<AssetUsageMap>(new Map())
+    const assetUsageMap: AssetUsageMap = new SvelteMap()
 
     const missingBotAssetsCount = $derived(botAnalysis.reduce((sum, b) => sum + b.missingAssetsCount, 0))
     const missingModuleAssetsCount = $derived(moduleAnalysis.reduce((sum, m) => sum + m.missingAssetsCount, 0))
@@ -106,13 +114,13 @@
     let resyncingCatalog = $state(false)
 
     // File selection
-    let selectedFileKeys = $state<Set<string>>(new Set())
+    const selectedFileKeys: Set<string> = new SvelteSet()
 
     // Thumbnail cache
-    let thumbnailUrls = $state<Map<string, string>>(new Map())
-    const pendingThumbnails = new Set<string>()
-    let thumbnailBatchTimer: any = null
-    const pendingBatchUpdates = new Map<string, string>()
+    const thumbnailUrls: Map<string, string> = new SvelteMap()
+    const pendingThumbnails = new SvelteSet<string>()
+    let thumbnailBatchTimer: ReturnType<typeof setTimeout> | null = null
+    const pendingBatchUpdates = new SvelteMap<string, string>()
     let thumbnailGeneration = 0
 
     function flushThumbnailBatch() {
@@ -121,7 +129,6 @@
             thumbnailUrls.set(k, v)
         }
         pendingBatchUpdates.clear()
-        thumbnailUrls = new Map(thumbnailUrls)
         thumbnailBatchTimer = null
     }
 
@@ -144,9 +151,90 @@
         for (const url of pendingBatchUpdates.values()) {
             URL.revokeObjectURL(url)
         }
-        thumbnailUrls = new Map()
+        thumbnailUrls.clear()
         pendingBatchUpdates.clear()
         pendingThumbnails.clear()
+    }
+
+    /**
+     * Applies a server configuration to the editable backend form.
+     * 서버 구성을 편집 가능한 백엔드 폼에 적용합니다.
+     *
+     * @param nextConfig - Server configuration to apply. 적용할 서버 구성입니다.
+     */
+    function applyBackendConfig(nextConfig: NodeS3ServerConfig) {
+        const form = createStorageExplorerSettingsBackendForm(nextConfig)
+        config = nextConfig
+        enabled = form.enabled
+        storageType = form.storageType
+        endpoint = form.endpoint
+        bucket = form.bucket
+        region = form.region
+        forcePathStyle = form.forcePathStyle
+        autoCreateBucket = form.autoCreateBucket
+        accessKeyId = form.accessKeyId
+        azureServer = form.azureServer
+        azureDatabase = form.azureDatabase
+        azureUser = form.azureUser
+        azurePort = form.azurePort
+    }
+
+    /**
+     * Loads the active server configuration and resolves the explorer target.
+     * 활성 서버 구성을 불러오고 탐색기 표시 대상을 결정합니다.
+     *
+     * @param storage - Node storage client. 노드 저장소 클라이언트입니다.
+     */
+    async function loadStorageConfiguration(storage: ReturnType<typeof getNodeStorage>) {
+        try {
+            storageSummary = await storage.s3.getStorageSummary()
+            applyBackendConfig(storageSummary.config)
+        } catch {
+            applyBackendConfig(await storage.s3.getServerConfig())
+        }
+        viewTarget = resolveStorageExplorerSettingsViewTarget(storageType, enabled)
+    }
+
+    /**
+     * Applies a completed storage analysis result to the UI state.
+     * 완료된 저장소 분석 결과를 UI 상태에 적용합니다.
+     *
+     * @param result - Storage analysis result. 저장소 분석 결과입니다.
+     */
+    function applyAnalysisResult(result: Awaited<ReturnType<typeof runStorageAnalysis>>) {
+        botAnalysis = result.bots
+        moduleAnalysis = result.modules
+        orphanAssets = result.orphanAssets
+        orphanSizeBytes = result.orphanSizeBytes
+        assetUsageMap.clear()
+        for (const [key, usages] of result.assetUsageMap) {
+            assetUsageMap.set(key, usages)
+        }
+    }
+
+    /**
+     * Prompts for an empty S3 catalog and resyncs it when confirmed.
+     * 비어 있는 S3 카탈로그를 확인한 뒤 승인되면 다시 동기화합니다.
+     *
+     * @param storage - Node storage client. 노드 저장소 클라이언트입니다.
+     * @returns Whether the empty catalog was resynced. 빈 카탈로그 재동기화 여부입니다.
+     */
+    async function promptAndResyncEmptyCatalog(storage: ReturnType<typeof getNodeStorage>): Promise<boolean> {
+        if (viewTarget !== 's3' || !assetDetails?.catalogEmpty) return false
+        const shouldPopulate = await alertConfirm(m.storageEmptyCatalogConfirm())
+        if (!shouldPopulate) return false
+        resyncingCatalog = true
+        try {
+            const result = await storage.s3.resyncAssetCatalog()
+            alertNormal(m.storageResyncCatalogSuccess({ count: result.count }))
+            await loadTargetAssets(false)
+            return true
+        } catch (error) {
+            void alertError(error)
+            return false
+        } finally {
+            resyncingCatalog = false
+        }
     }
 
     async function loadData() {
@@ -154,53 +242,15 @@
         loadError = ''
         try {
             const storage = getNodeStorage()
-
-            try {
-                storageSummary = await storage.s3.getStorageSummary()
-                config = storageSummary.config
-                enabled = config.enabled
-                storageType = config.storageType || 'fs'
-                endpoint = config.endpoint || ''
-                bucket = config.bucket || 'risuai-assets'
-                region = config.region || 'us-east-1'
-                forcePathStyle = config.forcePathStyle
-                autoCreateBucket = config.autoCreateBucket
-                accessKeyId = config.accessKeyId || ''
-                azureServer = config.azureServer || ''
-                azureDatabase = config.azureDatabase || ''
-                azureUser = config.azureUser || ''
-                azurePort = String(config.azurePort || 1433)
-
-                const active = config.storageType
-                if (active === 'azuresql') {
-                    viewTarget = 'azuresql'
-                } else if (active === 's3' && config.enabled) {
-                    viewTarget = 's3'
-                } else {
-                    viewTarget = 'fs'
-                }
-            } catch {
-                config = await storage.s3.getServerConfig()
-                enabled = config.enabled
-                storageType = config.storageType || 'fs'
-                if (storageType === 'azuresql') {
-                    viewTarget = 'azuresql'
-                } else if (storageType === 's3' && config.enabled) {
-                    viewTarget = 's3'
-                } else {
-                    viewTarget = 'fs'
-                }
-            }
-
+            await loadStorageConfiguration(storage)
             try {
                 backupConfig = await storage.sql.getBackupStatus()
             } catch {
                 backupConfig = null
             }
-
             await loadTargetAssets()
-        } catch (error: any) {
-            loadError = error?.message || `${error}`
+        } catch (error: unknown) {
+            loadError = getStorageExplorerSettingsErrorMessage(error)
         } finally {
             loading = false
         }
@@ -219,37 +269,18 @@
         try {
             const storage = getNodeStorage()
             assetDetails = await storage.s3.getAssetDetails(viewTarget)
+            if (promptForEmptyCatalog && await promptAndResyncEmptyCatalog(storage)) return
 
-            if (viewTarget === 's3' && assetDetails.catalogEmpty && promptForEmptyCatalog) {
-                const shouldPopulate = await alertConfirm(m.storageEmptyCatalogConfirm())
-                if (shouldPopulate) {
-                    resyncingCatalog = true
-                    try {
-                        const result = await storage.s3.resyncAssetCatalog()
-                        alertNormal(m.storageResyncCatalogSuccess({ count: result.count }))
-                        await loadTargetAssets(false)
-                        return
-                    } catch (error) {
-                        alertError(error)
-                    } finally {
-                        resyncingCatalog = false
-                    }
-                }
-            }
-
-            const map = new Map<string, NodeStorageAssetItem>()
+            const map = new SvelteMap<string, NodeStorageAssetItem>()
             for (const item of assetDetails.assets) {
                 map.set(item.key, item)
             }
-            assetMap = map
-
-            const result = await runStorageAnalysis(assetMap, assetDetails)
-            botAnalysis = result.bots
-            moduleAnalysis = result.modules
-            orphanAssets = result.orphanAssets
-            orphanSizeBytes = result.orphanSizeBytes
-            assetUsageMap = result.assetUsageMap
-        } catch (err: any) {
+            assetMap.clear()
+            for (const [key, item] of map) {
+                assetMap.set(key, item)
+            }
+            applyAnalysisResult(await runStorageAnalysis(assetMap, assetDetails))
+        } catch (err: unknown) {
             console.warn('Failed to load asset details for target:', viewTarget, err)
             assetDetails = {
                 storageType: viewTarget,
@@ -257,13 +288,8 @@
                 totalSizeBytes: 0,
                 assets: []
             }
-            assetMap = new Map()
-            const result = await runStorageAnalysis(assetMap, assetDetails)
-            botAnalysis = result.bots
-            moduleAnalysis = result.modules
-            orphanAssets = result.orphanAssets
-            orphanSizeBytes = result.orphanSizeBytes
-            assetUsageMap = result.assetUsageMap
+            assetMap.clear()
+            applyAnalysisResult(await runStorageAnalysis(assetMap, assetDetails))
         }
     }
 
@@ -272,7 +298,6 @@
         viewTarget = target
         loading = true
         selectedFileKeys.clear()
-        selectedFileKeys = new Set(selectedFileKeys)
         clearThumbnailCache()
         await loadTargetAssets()
         loading = false
@@ -284,22 +309,14 @@
         const generation = thumbnailGeneration
         const target = viewTarget
         try {
-            const candidates = generateKeyCandidates(key)
-            for (const candidate of candidates) {
-                try {
-                    const data = await readImageFromTarget(candidate, target)
-                    if (generation !== thumbnailGeneration) return
-                    if (data && data.length > 0) {
-                        const blob = new Blob([data as unknown as BlobPart], { type: getMimeType(candidate) })
-                        const url = URL.createObjectURL(blob)
-                        scheduleThumbnailUpdate(key, url)
-                        return
-                    }
-                } catch {
-                    if (generation !== thumbnailGeneration) return
-                    // Next candidate
-                }
-            }
+            const image = await findStorageExplorerSettingsImage(
+                generateKeyCandidates(key),
+                (candidate) => readImageFromTarget(candidate, target),
+                () => generation === thumbnailGeneration,
+            )
+            if (!image) return
+            const blob = createStorageExplorerSettingsImageBlob(image.data, getMimeType(image.key))
+            scheduleThumbnailUpdate(key, URL.createObjectURL(blob))
         } finally {
             if (generation === thumbnailGeneration) pendingThumbnails.delete(key)
         }
@@ -322,7 +339,7 @@
                 if (result.success) {
                     alertNormal(result.message || m.azureSqlConnectionSuccess())
                 } else {
-                    alertError(result.message || m.azureSqlConnectionFailed())
+                    void alertError(result.message || m.azureSqlConnectionFailed())
                 }
             } else {
                 const result = await storage.s3.testConnection({
@@ -339,14 +356,53 @@
                 if (result.success) {
                     alertNormal(result.message || m.s3ConnectionSuccess())
                 } else {
-                    alertError(result.message || m.s3ConnectionFailed())
+                    void alertError(result.message || m.s3ConnectionFailed())
                 }
             }
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             testingConnection = false
         }
+    }
+
+    /**
+     * Persists the backend configuration for the selected storage type.
+     * 선택한 저장 유형에 대한 백엔드 구성을 저장합니다.
+     *
+     * @param storage - Node storage client. 노드 저장소 클라이언트입니다.
+     */
+    async function configureBackend(storage: ReturnType<typeof getNodeStorage>) {
+        if (storageType === 'azuresql') {
+            await storage.s3.configureServer({
+                enabled,
+                storageType: 'azuresql',
+                azureServer: azureServer.trim(),
+                azureDatabase: azureDatabase.trim(),
+                azureUser: azureUser.trim(),
+                azurePassword: azurePassword || undefined,
+                azurePort: parseInt(azurePort, 10) || 1433
+            })
+            return
+        }
+        if (storageType === 's3') {
+            await storage.s3.configureServer({
+                enabled,
+                storageType: 's3',
+                endpoint: endpoint.trim(),
+                bucket: bucket.trim(),
+                region: region.trim(),
+                accessKeyId: accessKeyId.trim() || undefined,
+                secretAccessKey: secretAccessKey.trim() || undefined,
+                forcePathStyle,
+                autoCreateBucket
+            })
+            return
+        }
+        await storage.s3.configureServer({
+            enabled: false,
+            storageType: 'fs'
+        })
     }
 
     async function applyConfiguration() {
@@ -355,46 +411,18 @@
 
         busy = true
         try {
-            const storage = getNodeStorage()
-            if (storageType === 'azuresql') {
-                await storage.s3.configureServer({
-                    enabled,
-                    storageType: 'azuresql',
-                    azureServer: azureServer.trim(),
-                    azureDatabase: azureDatabase.trim(),
-                    azureUser: azureUser.trim(),
-                    azurePassword: azurePassword || undefined,
-                    azurePort: parseInt(azurePort, 10) || 1433
-                })
-            } else if (storageType === 's3') {
-                await storage.s3.configureServer({
-                    enabled,
-                    storageType: 's3',
-                    endpoint: endpoint.trim(),
-                    bucket: bucket.trim(),
-                    region: region.trim(),
-                    accessKeyId: accessKeyId.trim() || undefined,
-                    secretAccessKey: secretAccessKey.trim() || undefined,
-                    forcePathStyle,
-                    autoCreateBucket
-                })
-            } else {
-                await storage.s3.configureServer({
-                    enabled: false,
-                    storageType: 'fs'
-                })
-            }
+            await configureBackend(getNodeStorage())
             alertNormal(m.s3ApplySuccess())
             setTimeout(() => location.reload(), 300)
         } catch (error) {
-            alertError(error)
+            void alertError(error)
             busy = false
         }
     }
 
     async function migrateToS3() {
         if (!config?.enabled) {
-            alertError(m.s3MustBeEnabledToMigrate())
+            void alertError(m.s3MustBeEnabledToMigrate())
             return
         }
         if (!await alertConfirm(m.s3MigrateConfirm())) return
@@ -418,7 +446,7 @@
             alertNormal(m.s3MigrateSuccess({ migrated: result.migrated, skipped: result.skipped, total: result.total }))
             await loadData()
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             migrating = false
             activeTask = null
@@ -447,7 +475,7 @@
             alertNormal(m.s3RollbackSuccess({ downloaded: result.downloaded, total: result.total }))
             await loadData()
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             rollingBack = false
             activeTask = null
@@ -470,7 +498,7 @@
             alertNormal(m.storageCleanOrphanSuccess({ count: result.deleted, size: formattedSize }))
             await loadData()
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             cleaningOrphans = false
         }
@@ -487,14 +515,14 @@
             alertNormal(m.storageResyncCatalogSuccess({ count: result.count }))
             await loadTargetAssets()
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             resyncingCatalog = false
         }
     }
 
     async function purgeLocalFsAssets() {
-        const localSize = storageSummary?.localFs?.totalSizeBytes ?? 0
+        const localSize = storageSummary?.localFs.totalSizeBytes ?? 0
         const formattedSize = formatBytes(localSize)
         if (!await alertConfirm(m.storagePurgeLocalFsConfirm({ size: formattedSize }))) {
             return
@@ -507,7 +535,7 @@
             alertNormal(m.storagePurgeLocalFsSuccess({ count: result.deleted, size: formatBytes(result.freedBytes) }))
             await loadData()
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             purgingLocal = false
         }
@@ -520,10 +548,9 @@
                 const storage = getNodeStorage()
                 await storage.s3.deleteAssetKeys([key], viewTarget)
                 selectedFileKeys.delete(key)
-                selectedFileKeys = new Set(selectedFileKeys)
                 await loadData()
             } catch (error) {
-                alertError(error)
+                void alertError(error)
             } finally {
                 busy = false
             }
@@ -541,10 +568,9 @@
             const result = await storage.s3.deleteAssetKeys(keysToDelete, viewTarget)
             alertNormal(m.storageDeleteSuccess({ count: result.deleted }))
             selectedFileKeys.clear()
-            selectedFileKeys = new Set(selectedFileKeys)
             await loadData()
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             busy = false
         }
@@ -556,14 +582,16 @@
         } else {
             selectedFileKeys.add(key)
         }
-        selectedFileKeys = new Set(selectedFileKeys)
     }
 
     function toggleSelectAll(currentList: NodeStorageAssetItem[]) {
         if (selectedFileKeys.size === currentList.length && currentList.length > 0) {
             selectedFileKeys.clear()
         } else {
-            selectedFileKeys = new Set(currentList.map((f) => f.key))
+            selectedFileKeys.clear()
+            for (const file of currentList) {
+                selectedFileKeys.add(file.key)
+            }
         }
     }
 
@@ -572,7 +600,7 @@
         try {
             const data = await readImageFromTarget(key, viewTarget)
             if (data && data.length > 0) {
-                const blob = new Blob([data as unknown as BlobPart], { type: getMimeType(key) })
+                const blob = createStorageExplorerSettingsImageBlob(data, getMimeType(key))
                 previewImageUrl = URL.createObjectURL(blob)
             }
         } catch {
@@ -589,7 +617,7 @@
     }
 
     onMount(() => {
-        loadData()
+        void loadData()
     })
 
     onDestroy(() => {
@@ -601,7 +629,7 @@
 </script>
 
 <svelte:window
-    onkeydown={(e) => {
+    onkeydown={(e: KeyboardEvent) => {
         if (e.key === 'Escape') {
             if (previewAssetKey) {
                 closePreview()
@@ -647,7 +675,7 @@
                 {purgingLocal}
                 {cleaningOrphans}
                 {busy}
-                onSelectTab={(t) => (currentTab = t)}
+                onSelectTab={(t: TabType) => { currentTab = t }}
                 onPurgeLocalFs={purgeLocalFsAssets}
                 onCleanOrphans={cleanOrphanAssets}
             />
@@ -679,7 +707,7 @@
                     {purgingLocal}
                     {cleaningOrphans}
                     {busy}
-                    onSelectTab={(t) => {
+                    onSelectTab={(t: TabType) => {
                         currentTab = t
                         mobileSidebarOpen = false
                     }}
@@ -722,7 +750,7 @@
                         {busy}
                         {thumbnailUrls}
                         onLoadThumbnail={loadThumbnail}
-                        onSelectBot={(bot) => selectedBot = bot}
+                        onSelectBot={(bot: BotStorageInfo) => { selectedBot = bot }}
                         onSwitchTarget={switchViewTarget}
                     />
                 {/if}
@@ -737,7 +765,7 @@
                         {busy}
                         {thumbnailUrls}
                         onLoadThumbnail={loadThumbnail}
-                        onSelectModule={(mod) => selectedModule = mod}
+                        onSelectModule={(mod: ModuleStorageInfo) => { selectedModule = mod }}
                         onSwitchTarget={switchViewTarget}
                     />
                 {/if}
@@ -766,7 +794,7 @@
                         {rollingBack}
                         {purgingLocal}
                         {backupConfig}
-                        onSelectBackend={(type) => {
+                        onSelectBackend={(type: AssetStorageType) => {
                             storageType = type
                             enabled = type !== 'fs'
                         }}

@@ -22,7 +22,7 @@
       await storage.authorNote.scriptWrite.set(value);
       enabled = value;
     }
-    catch (e) { alertError(String(e)); }
+    catch (e) { void alertError(String(e)); }
     finally { ready = true; }
   }} />
   {m.globalAuthorNote_allowScriptWrite()}

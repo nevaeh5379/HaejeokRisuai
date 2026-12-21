@@ -27,7 +27,7 @@
     $effect(() => {
         if (settingsQuery.data == null) return;
         const incoming = settingsQuery.data.globalscript ?? [];
-        const incomingJson = JSON.stringify(incoming) ?? "";
+        const incomingJson = JSON.stringify(incoming);
         if (!untrack(() => hydrated)) {
             globalscript = incoming.map((script) => ({ ...script }));
             lastPersistedJson = incomingJson;
@@ -35,7 +35,7 @@
             return;
         }
         if (pendingWrites > 0) return;
-        const localJson = untrack(() => JSON.stringify(globalscript) ?? "");
+        const localJson = untrack(() => JSON.stringify(globalscript));
         if (incomingJson !== localJson) {
             globalscript = incoming.map((script) => ({ ...script }));
             lastPersistedJson = incomingJson;
@@ -44,7 +44,7 @@
 
     $effect(() => {
         if (!hydrated) return;
-        const json = JSON.stringify(globalscript) ?? "";
+        const json = JSON.stringify(globalscript);
         if (json === lastPersistedJson) return;
         lastPersistedJson = json;
         const snapshot = globalscript.map((script) => ({ ...script }));
@@ -71,7 +71,7 @@
         ];
     }}><PlusIcon /></button>
     <button class="font-medium cursor-pointer hover:text-green-500" onclick={() => {
-        exportRegex(globalscript)
+        void exportRegex(globalscript);
     }}><DownloadIcon /></button>
     <button class="font-medium cursor-pointer hover:text-green-500" onclick={async () => {
         globalscript = await importRegex(globalscript.map((script) => ({ ...script })))

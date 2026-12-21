@@ -235,14 +235,26 @@
     };
   }
 
+  /**
+   * Reads the stored canvas position of one sandbox group.
+   * 샌드박스 그룹 하나의 저장된 캔버스 위치를 읽습니다.
+   *
+   * @param id - Sandbox group ID. 샌드박스 그룹 ID입니다.
+   * @returns Stored position, if any. 저장된 위치(있는 경우).
+   */
+  function readStoredPosition(id: string): Position | undefined {
+    return positions[id];
+  }
+
   function groupPosition(group: ModuleSandboxGroup, index: number): Position {
-    const position = positions[group.id] ?? group.position;
+    const saved = readStoredPosition(group.id);
+    const candidate = saved ?? group.position;
     if (
-      position &&
-      Number.isFinite(position.x) &&
-      Number.isFinite(position.y)
+      candidate &&
+      Number.isFinite(candidate.x) &&
+      Number.isFinite(candidate.y)
     ) {
-      return position;
+      return candidate;
     }
     return defaultPosition(index);
   }
@@ -255,8 +267,9 @@
   }
 
   async function createGroupAt(event: MouseEvent) {
-    if (event.target !== event.currentTarget) return;
-    const canvas = event.currentTarget as HTMLDivElement;
+    const canvas = event.currentTarget;
+    if (!(canvas instanceof HTMLDivElement)) return;
+    if (event.target !== canvas) return;
     const rect = canvas.getBoundingClientRect();
     await createGroup({
       x: Math.max(0, Math.round(event.clientX - rect.left - 150)),
@@ -265,8 +278,9 @@
   }
 
   async function removeGroup(id: string) {
-    if (!(await alertConfirm(m.moduleSandboxGroups_removeGroupConfirm())))
+    if (!(await alertConfirm(m.moduleSandboxGroups_removeGroupConfirm()))) {
       return;
+    }
     await removeModuleSandboxGroup(id);
     delete positions[id];
     delete moduleChoice[id];
@@ -278,7 +292,9 @@
       undefined,
       group.name,
     );
-    if (!name?.trim()) return;
+    if (!name.trim()) {
+      return;
+    }
     await updateModuleSandboxGroup(group.id, { name: name.trim() });
   }
 
@@ -295,8 +311,8 @@
     index: number,
   ) {
     if (event.button !== 0) return;
-    const target = event.target as HTMLElement;
-    if (target.closest("button, input, select")) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && target.closest("button, input, select")) return;
     const origin = groupPosition(group, index);
     dragging = {
       groupId: group.id,
@@ -328,9 +344,7 @@
     const completed = dragging;
     dragging = null;
     const position = positions[completed.groupId];
-    if (position) {
-      await updateModuleSandboxGroup(completed.groupId, { position });
-    }
+    await updateModuleSandboxGroup(completed.groupId, { position });
   }
 
   function moduleName(moduleId: string) {
@@ -397,7 +411,7 @@
           </div>
           <ModelList
             value={group.subModel}
-            onChange={(value) =>
+            onChange={(value: string) =>
               updateModuleSandboxGroup(group.id, { subModel: value })}
             blankable
             noneText={m.moduleSandboxGroups_defaultShort()}

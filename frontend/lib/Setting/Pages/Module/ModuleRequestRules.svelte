@@ -52,6 +52,8 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
   let selectedRole = $state<ModuleRequestRule["role"]>();
   const fieldClass = "w-full rounded border border-darkborderc bg-darkbg p-2 text-textcolor";
   const buttonClass = "rounded border border-darkborderc bg-darkbutton px-3 py-2 text-textcolor hover:bg-selected transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40";
+  const MATCH_MODE_VALUES = ["any", "all", "all_request"] as const;
+  const ROLE_VALUES = ["user", "assistant", "system"] as const;
 
   function addRule(phrases: string[] = [], sourceModuleId?: string, role?: ModuleRequestRule["role"], matchMode?: ModuleRequestRule["matchMode"]) {
     const safeSourceId = sourceModuleId === currentModule.id ? undefined : sourceModuleId;
@@ -69,11 +71,13 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
   }
 
   function decisionText(decision: ModuleRuleDecision) {
-    return decision.status === "matched"
-      ? `${m.moduleRequestRules_matched()}: ${decision.modules.map((module) => module.name).join(", ")}`
-      : decision.status === "conflict"
-        ? `${m.moduleRequestRules_conflict()}: ${decision.modules.map((module) => module.name).join(", ")}`
-        : m.moduleRequestRules_unmatched();
+    if (decision.status === "matched") {
+      return `${m.moduleRequestRules_matched()}: ${decision.modules.map((module) => module.name).join(", ")}`
+    }
+    if (decision.status === "conflict") {
+      return `${m.moduleRequestRules_conflict()}: ${decision.modules.map((module) => module.name).join(", ")}`
+    }
+    return m.moduleRequestRules_unmatched()
   }
 
   function preview(request: CapturedModuleRequest) {
@@ -84,7 +88,8 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
   }
 
   function rememberSelection(event: Event, requestId: number, role: string) {
-    const target = event.currentTarget as HTMLTextAreaElement;
+    const target = event.currentTarget;
+    if (!(target instanceof HTMLTextAreaElement)) return;
     selectedText = target.value.slice(target.selectionStart, target.selectionEnd);
     selectedRequestId = requestId;
     selectedRole = role === "user" || role === "assistant" || role === "system" ? role : undefined;
@@ -97,7 +102,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
     <Help text={`${m.moduleRequestRules_description()}\n\n${m.moduleRequestRules_fallbackHelp()}`} name={m.moduleRequestRules_title()} />
   </div>
   {#if !currentModule.subModel}<p class="text-sm text-draculared">{m.moduleRequestRules_noModel()}</p>{/if}
-  {#each currentModule.subModelRequestRules ?? [] as rule, index}
+  {#each currentModule.subModelRequestRules ?? [] as rule, index (index)}
     <div class="flex flex-col gap-3 rounded border border-darkborderc p-3">
       <div class="flex items-center justify-between gap-2">
         <label class="flex items-center gap-2"><input type="checkbox" checked={rule.enabled} onchange={(event) => updateRule(index, { enabled: event.currentTarget.checked })} />{m.moduleRequestRules_enabled()} #{index + 1}</label>
@@ -108,7 +113,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
           <label for={`rule-phrases-${index}`}>{m.moduleRequestRules_phrases()}</label>
           <Help text={m.moduleRequestRules_phrasesHelp()} name={m.moduleRequestRules_phrases()} />
         </div>
-        <textarea id={`rule-phrases-${index}`} class={fieldClass} rows="3" value={(rule.phrases ?? []).join("\n")} oninput={(event) => updateRule(index, { phrases: event.currentTarget.value.split(/\r?\n/) })}></textarea>
+        <textarea id={`rule-phrases-${index}`} class={fieldClass} rows="3" value={rule.phrases.join("\n")} oninput={(event) => updateRule(index, { phrases: event.currentTarget.value.split(/\r?\n/) })}></textarea>
       </div>
       <label>{m.moduleRequestRules_source()}
         <select class={fieldClass} value={rule.sourceModuleId ?? ""} onchange={(event) => updateRule(index, { sourceModuleId: event.currentTarget.value || undefined })}>
@@ -121,14 +126,20 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
         <summary class="cursor-pointer">{m.moduleRequestRules_advanced()}</summary>
         <div class="mt-2 flex flex-col gap-2">
           <label>{m.moduleRequestRules_matchMode()}
-            <select class={fieldClass} value={rule.matchMode ?? "any"} onchange={(event) => updateRule(index, { matchMode: event.currentTarget.value as ModuleRequestRule["matchMode"] })}>
+            <select class={fieldClass} value={rule.matchMode ?? "any"} onchange={(event) => {
+              const matchMode = MATCH_MODE_VALUES.find((mode) => mode === event.currentTarget.value)
+              updateRule(index, { matchMode })
+            }}>
               <option value="any">{m.moduleRequestRules_matchModeAny()}</option>
               <option value="all">{m.moduleRequestRules_matchModeAll()}</option>
               <option value="all_request">{m.moduleRequestRules_matchModeAllRequest()}</option>
             </select>
           </label>
           <label>{m.moduleRequestRules_role()}
-            <select class={fieldClass} value={rule.role ?? ""} onchange={(event) => updateRule(index, { role: (event.currentTarget.value || undefined) as ModuleRequestRule["role"] })}>
+            <select class={fieldClass} value={rule.role ?? ""} onchange={(event) => {
+              const role = ROLE_VALUES.find((value) => value === event.currentTarget.value)
+              updateRule(index, { role })
+            }}>
               <option value="">{m.moduleRequestRules_anyRole()}</option>
               <option value="user">user</option><option value="assistant">assistant</option><option value="system">system</option>
             </select>
@@ -148,7 +159,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 
   <details>
     <summary class="cursor-pointer">{m.moduleRequestRules_recent()}</summary>
-    {#each $recentModuleRuleDecisions as entry}
+    {#each $recentModuleRuleDecisions as entry, index (index)}
       <div class="mt-2 rounded border border-darkborderc p-2 text-sm">
         <div>{m.moduleRequestRules_source()}: {moduleName(entry.sourceModuleId)}</div>
         <div>{decisionText(entry.decision)}</div>
@@ -179,7 +190,7 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
           <p class="text-sm" aria-live="polite">{m.moduleRequestRules_preview()}: {decisionText(result)} {result.model ? `→ ${result.model}` : ""}</p>
         {/if}
         {#if !request.activeModuleIds.includes(currentModule.id)}<p class="text-sm text-textcolor2">{m.moduleRequestRules_inactive()}</p>{/if}
-        {#each request.messages as message, index}
+        {#each request.messages as message, index (index)}
           <label class="text-sm">#{index + 1} · {message.role}
             <textarea class={fieldClass} readonly rows="4" value={message.content} onselect={(event) => rememberSelection(event, request.id, message.role)}></textarea>
           </label>

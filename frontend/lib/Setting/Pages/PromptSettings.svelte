@@ -25,16 +25,16 @@ import { tokenizePreset } from "src/ts/process/chat/prompt";
     import { onDestroy, onMount } from "svelte";
 import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts.ts";
     import AuxModelSelectors from './Model/AuxModelSelectors.svelte'
+    import { SvelteSet } from "svelte/reactivity";
 
     let sorted = 0
-    let warns: string[] = $state([])
     let tokens = $state(0)
     let extokens = $state(0)
     let draggedIndex = $state(-1)
     let dragOverIndex = $state(-1)
-    let openedItemIndices = $state(new Set<number>())
+    let openedItemIndices = new SvelteSet<number>()
 
-    type EditablePreset = Omit<PresetSettings, "promptTemplate"> & {
+    type EditablePreset = PresetSettings & {
         promptTemplate: PromptItem[];
     };
     const defaultActivePreset: EditablePreset = {
@@ -43,6 +43,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
     };
     let activePreset = $state<EditablePreset>(structuredClone($state.snapshot(defaultActivePreset)));
     let lastPresetSnapshot = "";
+    let previousPresetSnapshot: EditablePreset | null = null;
 
     const promptSettingKeys = [
         "showUnrecommended",
@@ -77,6 +78,42 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         await active.update(patch);
     }
 
+    /**
+     * Assigns one changed editable preset field into a partial update map.
+     * 변경된 편집 가능 프리셋 필드 하나를 부분 업데이트 맵에 기록합니다.
+     *
+     * @param patch - Partial preset update being assembled. 조립 중인 부분 프리셋 업데이트입니다.
+     * @param key - Field key to update. 갱신할 필드 키입니다.
+     * @param value - New field value. 새 필드 값입니다.
+     */
+    function setPresetPatchField<K extends keyof EditablePreset>(
+        patch: Partial<EditablePreset>,
+        key: K,
+        value: EditablePreset[K],
+    ): void {
+        patch[key] = value;
+    }
+
+    /**
+     * Builds a partial preset update containing only fields that changed.
+     * 변경된 필드만 포함하는 부분 프리셋 업데이트를 생성합니다.
+     *
+     * @param previous - Previous preset snapshot. 이전 프리셋 스냅샷입니다.
+     * @param current - Current preset snapshot. 현재 프리셋 스냅샷입니다.
+     * @returns Partial preset update for changed fields. 변경된 필드에 대한 부분 프리셋 업데이트입니다.
+     */
+    function buildPresetPatch(
+        previous: EditablePreset,
+        current: EditablePreset,
+    ): Partial<EditablePreset> {
+        const patch: Partial<EditablePreset> = {};
+        for (const key of PRESET_SETTING_KEYS) {
+            if (JSON.stringify(previous[key]) === JSON.stringify(current[key])) continue;
+            setPresetPatchField(patch, key, current[key]);
+        }
+        return patch;
+    }
+
     const settingsQuery = createSqlQuery({
         query: async () => {
             trackSettingKeys(promptSettingKeys);
@@ -88,6 +125,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         structuredClone($state.snapshot(defaultPromptSettings)),
     );
     let lastSettingsSnapshot = "";
+    let previousSettingsSnapshot: Pick<SettingFields, PromptSettingKey> | null = null;
     const presetQuery = createSqlQuery({
         domains: ["preset"],
         query: async () => {
@@ -96,7 +134,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
             let targetId: string | null = active?.id ?? null;
             if (!targetId) {
                 const first = await sql.preset.list({ offset: 0, limit: 1 });
-                targetId = first[0]?.id ?? null;
+                targetId = first.at(0)?.id ?? null;
             }
             if (!targetId) {
                 return {
@@ -109,7 +147,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
             const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
             return {
                 id: targetId,
-                name: raw.name ?? "",
+                name: raw.name,
                 image: raw.image ?? "",
                 settings: createPresetSettings(raw),
             };
@@ -127,23 +165,21 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         if (serialized === lastPresetSnapshot) return;
         activePreset = next;
         lastPresetSnapshot = serialized;
+        previousPresetSnapshot = structuredClone($state.snapshot(next));
     });
 
     $effect(() => {
         if (!presetQuery.data) return;
-        const snapshot = $state.snapshot(activePreset) as unknown as Record<string, unknown>;
+        const snapshot: EditablePreset = $state.snapshot(activePreset);
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastPresetSnapshot) return;
-        const previous = JSON.parse(lastPresetSnapshot) as Record<string, unknown>;
+        const previous = previousPresetSnapshot;
         lastPresetSnapshot = serialized;
-        const patch: Record<string, unknown> = {};
-        for (const key of Object.keys(snapshot)) {
-            if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
-                patch[key] = snapshot[key];
-            }
-        }
+        previousPresetSnapshot = structuredClone($state.snapshot(snapshot));
+        if (!previous) return;
+        const patch = buildPresetPatch(previous, snapshot);
         if (Object.keys(patch).length > 0) {
-            void updateActivePreset(patch as PresetUpdate);
+            void updateActivePreset(patch);
         }
     });
 
@@ -154,6 +190,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         if (serialized === lastSettingsSnapshot) return;
         appSettings = incoming;
         lastSettingsSnapshot = serialized;
+        previousSettingsSnapshot = structuredClone($state.snapshot(incoming));
     });
 
     $effect(() => {
@@ -161,8 +198,10 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         const snapshot = $state.snapshot(appSettings);
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastSettingsSnapshot) return;
-        const previous = JSON.parse(lastSettingsSnapshot) as Record<string, unknown>;
+        const previous = previousSettingsSnapshot;
         lastSettingsSnapshot = serialized;
+        previousSettingsSnapshot = structuredClone($state.snapshot(snapshot));
+        if (!previous) return;
         void (async () => {
             const sql = await getSqlStorage();
             for (const key of promptSettingKeys) {
@@ -186,15 +225,13 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         extokens = await tokenizePreset(prest, false)
     }
 
-    $effect.pre(() => {
-    warns = templateCheck(activePreset.promptTemplate)
-  });
+    const warns = $derived(templateCheck(activePreset.promptTemplate));
   $effect.pre(() => {
-    executeTokenize(activePreset.promptTemplate)
+    void executeTokenize(activePreset.promptTemplate)
   });
 
   function getDisplayTemplate() {
-    return activePreset.promptTemplate.map((item: any, i: number) => ({
+    return activePreset.promptTemplate.map((item, i) => ({
       item,
       originalIndex: i,
       displayIndex: i
@@ -212,7 +249,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
     const adjustedDropIndex = draggedIndex < dragOverIndex ? dragOverIndex - 1 : dragOverIndex
     items.splice(adjustedDropIndex, 0, movedItem)
 
-    return items.map((item: any, displayIndex: number) => ({
+    return items.map((item, displayIndex) => ({
       ...item,
       displayIndex
     }))
@@ -229,7 +266,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
     const adjustedDropIndex = draggedIndex < dragOverIndex ? dragOverIndex - 1 : dragOverIndex
     templates.splice(adjustedDropIndex, 0, movedItem)
 
-    const newOpenedIndices = new Set<number>()
+    const newOpenedIndices = new SvelteSet<number>()
     openedItemIndices.forEach((index) => {
       if (index === draggedIndex) {
         newOpenedIndices.add(adjustedDropIndex)
@@ -257,9 +294,9 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
   const handleKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey && e.altKey && e.key === 'o') {
       if (openedItemIndices.size === activePreset.promptTemplate.length) {
-        openedItemIndices = new Set<number>()
+        openedItemIndices = new SvelteSet<number>()
       } else {
-        openedItemIndices = new Set(activePreset.promptTemplate.map((_: any, i: number) => i))
+        openedItemIndices = new SvelteSet(activePreset.promptTemplate.keys())
       }
     }
   }
@@ -274,23 +311,23 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
 
   let addNewPromptOpen = $state(false)
 
-  const promptTypeOptions: { type: string; label: string; defaults: Partial<PromptItem> }[] = [
-    { type: 'plain', label: m.formating_plain(), defaults: { type: 'plain', text: '', role: 'system', type2: 'normal' } as any },
-    { type: 'jailbreak', label: m.formating_jailbreak(), defaults: { type: 'jailbreak', text: '', role: 'system', type2: 'normal' } as any },
-    { type: 'chat', label: m.Chat(), defaults: { type: 'chat', rangeStart: -1000, rangeEnd: 'end' } as any },
-    { type: 'persona', label: m.formating_personaPrompt(), defaults: { type: 'persona' } as any },
-    { type: 'description', label: m.formating_description(), defaults: { type: 'description' } as any },
-    { type: 'authornote', label: m.formating_authorNote(), defaults: { type: 'authornote' } as any },
-    { type: 'lorebook', label: m.formating_lorebook(), defaults: { type: 'lorebook' } as any },
-    { type: 'memory', label: m.formating_memory(), defaults: { type: 'memory' } as any },
-    { type: 'postEverything', label: m.formating_postEverything(), defaults: { type: 'postEverything' } as any },
-    { type: 'chatML', label: 'ChatML', defaults: { type: 'chatML', text: '' } as any },
-    { type: 'cache', label: m.cachePoint() ?? 'Cache', defaults: { type: 'cache', name: '', depth: 1, role: 'all' } as any },
+  const promptTypeOptions: { type: string; label: string; defaults: PromptItem }[] = [
+    { type: 'plain', label: m.formating_plain(), defaults: { type: 'plain', text: '', role: 'system', type2: 'normal' } },
+    { type: 'jailbreak', label: m.formating_jailbreak(), defaults: { type: 'jailbreak', text: '', role: 'system', type2: 'normal' } },
+    { type: 'chat', label: m.Chat(), defaults: { type: 'chat', rangeStart: -1000, rangeEnd: 'end' } },
+    { type: 'persona', label: m.formating_personaPrompt(), defaults: { type: 'persona' } },
+    { type: 'description', label: m.formating_description(), defaults: { type: 'description' } },
+    { type: 'authornote', label: m.formating_authorNote(), defaults: { type: 'authornote' } },
+    { type: 'lorebook', label: m.formating_lorebook(), defaults: { type: 'lorebook' } },
+    { type: 'memory', label: m.formating_memory(), defaults: { type: 'memory' } },
+    { type: 'postEverything', label: m.formating_postEverything(), defaults: { type: 'postEverything' } },
+    { type: 'chatML', label: 'ChatML', defaults: { type: 'chatML', text: '' } },
+    { type: 'cache', label: m.cachePoint(), defaults: { type: 'cache', name: '', depth: 1, role: 'all' } },
   ]
 
-  function addPromptWithType(defaults: Partial<PromptItem>) {
-    let value = activePreset.promptTemplate ?? []
-    value.push(defaults as PromptItem)
+  function addPromptWithType(defaults: PromptItem) {
+    const value = activePreset.promptTemplate
+    value.push(defaults)
     activePreset.promptTemplate = value
     addNewPromptOpen = false
   }
@@ -321,7 +358,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
     <div class="text-red-500 flex flex-col items-start p-2 rounded-md border-red-500 border mt-4">
         <h2 class="text-xl font-bold">Warning</h2>
         <div class="border-b border-b-red-500 mt-1 mb-2 w-full"></div>
-        {#each warns as warn}
+        {#each warns as warn, i (i)}
             <span class="ml-4">{warn}</span>
         {/each}
     </div>
@@ -335,9 +372,9 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
             class="text-xs px-2 py-1 rounded border border-darkborderc text-textcolor2 hover:text-textcolor hover:bg-selected transition-colors flex items-center gap-1 cursor-pointer"
             onclick={() => {
                 if (openedItemIndices.size === activePreset.promptTemplate.length) {
-                    openedItemIndices = new Set<number>()
+                    openedItemIndices = new SvelteSet<number>()
                 } else {
-                    openedItemIndices = new Set(activePreset.promptTemplate.map((_: any, i: number) => i))
+                    openedItemIndices = new SvelteSet(activePreset.promptTemplate.keys())
                 }
             }}
         >
@@ -350,7 +387,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
                 <div class="text-textcolor2">No Format</div>
         {/if}
         {#key sorted}
-            {#each getReorderedTemplate() as { item: prompt, originalIndex, displayIndex }}
+            {#each getReorderedTemplate() as { originalIndex, displayIndex } (originalIndex)}
                 <PromptDataItem
                     bind:promptItem={activePreset.promptTemplate[originalIndex]}
                     isDragging={draggedIndex === originalIndex}
@@ -366,7 +403,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
                         templates.splice(originalIndex, 1)
                         activePreset.promptTemplate = templates
 
-                        const newOpenedIndices = new Set<number>()
+                        const newOpenedIndices = new SvelteSet<number>()
                         openedItemIndices.forEach((index) => {
                             if (index === originalIndex) {
                                 return
@@ -391,7 +428,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
                         templates[originalIndex + 1] = temp
                         activePreset.promptTemplate = templates
 
-                        const newOpenedIndices = new Set<number>()
+                        const newOpenedIndices = new SvelteSet<number>()
                         openedItemIndices.forEach((index) => {
                             if (index === originalIndex) {
                                 newOpenedIndices.add(originalIndex + 1)
@@ -413,7 +450,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
                         templates[originalIndex - 1] = temp
                         activePreset.promptTemplate = templates
 
-                        const newOpenedIndices = new Set<number>()
+                        const newOpenedIndices = new SvelteSet<number>()
                         openedItemIndices.forEach((index) => {
                             if (index === originalIndex) {
                                 newOpenedIndices.add(originalIndex - 1)
@@ -442,7 +479,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="fixed inset-0 z-40" onclick={() => { addNewPromptOpen = false }}></div>
             <div class="absolute left-0 bottom-full mb-1 z-50 bg-darkbg border border-darkborderc rounded-lg shadow-lg py-1 min-w-48 max-h-64 overflow-y-auto">
-                {#each promptTypeOptions as opt}
+                {#each promptTypeOptions as opt (opt.type)}
                     <button
                         class="w-full text-left px-3 py-1.5 text-sm text-textcolor hover:bg-selected transition-colors cursor-pointer"
                         onclick={() => addPromptWithType(opt.defaults)}
@@ -511,7 +548,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
     {/if}
 
     {#snippet fallbackModelList(arg:'model'|'memory'|'translate'|'emotion'|'otherAx')}
-        {#each activePreset.fallbackModels[arg] as model, i}
+        {#each Array.from(activePreset.fallbackModels[arg].keys()) as i (i)}
             <span class="text-textcolor mt-4">
                 {m.model()} {i + 1}
             </span>
@@ -519,12 +556,12 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         {/each}
         <div class="flex gap-2">
             <button class="bg-selected text-textcolor p-2 rounded-md" onclick={() => {
-                let value = activePreset.fallbackModels[arg] ?? []
+                const value = activePreset.fallbackModels[arg]
                 value.push('')
                 activePreset.fallbackModels[arg] = value
             }}><PlusIcon /></button>
             <button class="bg-red-500 text-white p-2 rounded-md" onclick={() => {
-                let value = activePreset.fallbackModels[arg] ?? []
+                const value = activePreset.fallbackModels[arg]
                 value.pop()
                 activePreset.fallbackModels[arg] = value
             }}><TrashIcon /></button>
@@ -538,16 +575,16 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         <Accordion name={m.model()} styled>
             {@render fallbackModelList('model')}
         </Accordion>
-        <Accordion name={"Memory"} styled>
+        <Accordion name="Memory" styled>
             {@render fallbackModelList('memory')}
         </Accordion>
-        <Accordion name={"Translations"} styled>
+        <Accordion name="Translations" styled>
             {@render fallbackModelList('translate')}
         </Accordion>
-        <Accordion name={"Emotion"} styled>
+        <Accordion name="Emotion" styled>
             {@render fallbackModelList('emotion')}
         </Accordion>
-        <Accordion name={"OtherAx"} styled>
+        <Accordion name="OtherAx" styled>
             {@render fallbackModelList('otherAx')}
         </Accordion>
     </Accordion>

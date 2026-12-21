@@ -27,17 +27,22 @@
     }: Props = $props()
 
     const targetLabel = $derived.by(() => {
-        if (viewTarget === 's3') return m.storageTargetS3() ?? 'S3 / RustFS'
-        if (viewTarget === 'azuresql') return m.storageAzureSql() ?? 'Azure SQL'
-        return m.storageLocalFs() ?? 'Local FS'
+        if (viewTarget === 's3') return m.storageTargetS3()
+        if (viewTarget === 'azuresql') return m.storageAzureSql()
+        return m.storageLocalFs()
+    })
+
+    const targetBadgeClass = $derived.by(() => {
+        if (viewTarget === 'fs') return 'bg-indigo-500/15 border-indigo-500/30 text-indigo-300'
+        if (viewTarget === 's3') return 'bg-blue-500/15 border-blue-500/30 text-blue-300'
+        return 'bg-sky-500/15 border-sky-500/30 text-sky-300'
     })
 
     const tabLabel = $derived.by(() => {
         if (currentTab === 'bots') return m.storageTabBots()
         if (currentTab === 'modules') return m.storageTabModules()
         if (currentTab === 'files') return m.storageTabAllFiles()
-        if (currentTab === 'backend') return m.storageTabBackend()
-        return ''
+        return m.storageTabBackend()
     })
 </script>
 
@@ -63,7 +68,7 @@
                     {tabLabel}
                 </h3>
             {:else}
-                <span class="rounded-md border px-2 py-0.5 font-semibold text-[10px] sm:text-xs shrink-0 {viewTarget === 'fs' ? 'bg-indigo-500/15 border-indigo-500/30 text-indigo-300' : (viewTarget === 's3' ? 'bg-blue-500/15 border-blue-500/30 text-blue-300' : 'bg-sky-500/15 border-sky-500/30 text-sky-300')}">
+                <span class="rounded-md border px-2 py-0.5 font-semibold text-[10px] sm:text-xs shrink-0 {targetBadgeClass}">
                     {targetLabel}
                 </span>
                 <span class="text-textcolor2">/</span>
@@ -93,7 +98,7 @@
             type="button"
             class="flex h-9 w-9 items-center justify-center rounded-lg text-textcolor2 hover:bg-darkbutton hover:text-textcolor transition-colors cursor-pointer"
             onclick={onClose}
-            title={m.storageClose() ?? 'Close'}
+            title={m.storageClose()}
             aria-label="Close"
         >
             <XIcon class="h-5 w-5" />

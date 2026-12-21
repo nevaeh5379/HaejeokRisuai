@@ -2,405 +2,135 @@
 
   import IllustrationSettings from "./IllustrationSettings.svelte";
   import ComfyWorkflowSettings from "./ComfyWorkflowSettings.svelte";
-import Check from "src/lib/UI/GUI/CheckInput.svelte";
-    import * as m from "src/paraglide/messages";
-    import Help from "src/lib/Others/Help.svelte";
-    import { selectSingleFile } from "src/ts/util/util";
-    import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-    import { normalizeSettingsDefaults } from "src/ts/storage/database/databaseDefaults";
-    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
-    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-    import { createPresetSettings, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
-    import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
-    import { saveAsset, downloadFile, globalFetch } from "src/ts/core/globalApi.svelte";
-    import { isTauri } from "src/ts/core/platform"
-    import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
-    import TextInput from "src/lib/UI/GUI/TextInput.svelte";
-    import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
-    import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
-    import SliderInput from "src/lib/UI/GUI/SliderInput.svelte";
-    import { getCharImage } from "src/ts/character/image";
-    import Accordion from "src/lib/UI/Accordion.svelte";
-    import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
-    import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
-    import { untrack } from "svelte";
-    import { tokenizePreset } from "src/ts/process/chat/prompt";
-    import { getCharToken } from "src/ts/tokenizer/tokenizer";
-    import { PlusIcon, PencilIcon, TrashIcon, DownloadIcon, HardDriveUploadIcon } from "@lucide/svelte";
-    import { alertError, alertInput, alertConfirm, alertNormal } from "src/ts/gui/alert";
-    import { createHypaV3Preset } from "src/ts/process/memory/hypav3";
+  import Check from "src/lib/UI/GUI/CheckInput.svelte";
+  import * as m from "src/paraglide/messages";
+  import Help from "src/lib/Others/Help.svelte";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { isTauri } from "src/ts/core/platform";
+  import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
+  import TextInput from "src/lib/UI/GUI/TextInput.svelte";
+  import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
+  import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
+  import SliderInput from "src/lib/UI/GUI/SliderInput.svelte";
+  import Accordion from "src/lib/UI/Accordion.svelte";
+  import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
+  import { untrack } from "svelte";
+  import OtherBotSettingsNai from "./OtherBotSettingsNai.svelte";
+  import OtherBotSettingsWaveSpeed from "./OtherBotSettingsWaveSpeed.svelte";
+  import OtherBotSettingsMemory from "./OtherBotSettingsMemory.svelte";
+  import {
+    createOtherBotSettingsDefaults,
+    otherBotSettingKeys,
+    type OtherBotSettingsState,
+  } from "./OtherBotSettingsHelpers";
 
-    interface Props {
-        targetSubmenu?: number;
+  interface Props {
+    targetSubmenu?: number;
+  }
+
+  let { targetSubmenu }: Props = $props();
+
+  const defaultOtherBotSettings = createOtherBotSettingsDefaults();
+  const settingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(otherBotSettingKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(otherBotSettingKeys);
+    },
+  });
+  const settingsValues = $derived({
+    ...defaultOtherBotSettings,
+    ...(settingsQuery.data ?? {}),
+  });
+  let appSettings = $state<OtherBotSettingsState>(
+    structuredClone($state.snapshot(defaultOtherBotSettings)),
+  );
+  let lastSettingsSnapshot = "";
+  let previousSettingsSnapshot: OtherBotSettingsState | null = null;
+  let submenu = $state(-1);
+  let submenuInitialized = $state(false);
+
+  $effect(() => {
+    if (settingsQuery.data == null) return;
+    const incoming = structuredClone($state.snapshot(settingsValues));
+    if (incoming.NAIImgConfig.vibe_data && !incoming.NAIImgConfig.reference_strength_multiple) {
+      incoming.NAIImgConfig.reference_strength_multiple = [0.7];
     }
-
-    let { targetSubmenu }: Props = $props();
-
-    const otherBotSettingKeys = [
-        "useLegacyGUI",
-        "useChatIllustrations",
-        "loreBookToken",
-        "sdProvider",
-        "webUiUrl",
-        "sdSteps",
-        "sdCFG",
-        "sdConfig",
-        "NAIImgUrl",
-        "NAIApiKey",
-        "NAIImgModel",
-        "NAII2I",
-        "NAIImgConfig",
-        "openAIKey",
-        "dallEQuality",
-        "stabilityKey",
-        "stabilityModel",
-        "stabllityStyle",
-        "comfyUiUrl",
-        "comfyConfig",
-        "falToken",
-        "falModel",
-        "falLora",
-        "falLoraScale",
-        "ImagenModel",
-        "ImagenImageSize",
-        "ImagenAspectRatio",
-        "ImagenPersonGeneration",
-        "google",
-        "openaiCompatImage",
-        "wavespeedImage",
-        "hideApiKey",
-        "ttsAutoSpeech",
-        "elevenLabKey",
-        "voicevoxUrl",
-        "huggingfaceKey",
-        "fishSpeechKey",
-        "emotionProcesser",
-        "hypaV3",
-        "hypav2",
-        "supaModelType",
-        "hanuraiEnable",
-        "memoryAlgorithmType",
-        "hanuraiTokens",
-        "hanuraiSplit",
-        "supaMemoryKey",
-        "supaMemoryPrompt",
-        "hypaChunkSize",
-        "hypaAllocatedTokens",
-        "hypaV3Presets",
-        "hypaV3PresetId",
-        "maxSupaChunkSize",
-        "hypaMemory",
-        "hypaModel",
-        "hypaCustomSettings",
-        "voyageApiKey",
-    ] as const;
-    type OtherBotSettingKey = (typeof otherBotSettingKeys)[number];
-    const otherSettingsDefaults = normalizeSettingsDefaults({});
-    const allSettingsDefaults = {
-        ...otherSettingsDefaults,
-        useLegacyGUI: false,
-        stabilityKey: "",
-        falToken: "",
-        falLora: "",
-        hypaV3: false,
-        hypav2: false,
-        memoryAlgorithmType: "none",
-        hypaMemory: false,
-    } as unknown as SettingFields;
-    const defaultOtherBotSettings = Object.fromEntries(
-        otherBotSettingKeys.map((key) => [key, structuredClone($state.snapshot(allSettingsDefaults[key]))]),
-    ) as Pick<SettingFields, OtherBotSettingKey>;
-    const settingsQuery = createSqlQuery({
-        query: async () => {
-            trackSettingKeys(otherBotSettingKeys);
-            const sql = await getSqlStorage();
-            return sql.setting.getMany(otherBotSettingKeys);
-        },
-    });
-    const settingsValues = $derived({
-        ...defaultOtherBotSettings,
-        ...(settingsQuery.data ?? {}),
-    });
-    const presetReadKeys: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-    ];
-    let appSettings = $state<Pick<SettingFields, OtherBotSettingKey>>(
-        structuredClone($state.snapshot(defaultOtherBotSettings)),
-    );
-    let lastSettingsSnapshot = "";
-    let submenu = $state(-1);
-    let submenuInitialized = $state(false);
-
-    $effect(() => {
-        if (settingsQuery.data == null) return;
-        const incoming = structuredClone($state.snapshot(settingsValues));
-        if (incoming.NAIImgConfig.vibe_data && !incoming.NAIImgConfig.reference_strength_multiple) {
-            incoming.NAIImgConfig.reference_strength_multiple = [0.7];
-        }
-        const serialized = JSON.stringify(incoming);
-        if (serialized === lastSettingsSnapshot) return;
-        appSettings = incoming;
-        lastSettingsSnapshot = serialized;
-        if (!submenuInitialized) {
-            submenu = appSettings.useLegacyGUI ? -1 : 0;
-            submenuInitialized = true;
-        }
-    });
-
-    $effect(() => {
-        if (settingsQuery.data == null) return;
-        const snapshot = $state.snapshot(appSettings);
-        const serialized = JSON.stringify(snapshot);
-        if (serialized === lastSettingsSnapshot) return;
-        const previous = JSON.parse(lastSettingsSnapshot) as Record<string, unknown>;
-        lastSettingsSnapshot = serialized;
-        void (async () => {
-            const sql = await getSqlStorage();
-            for (const key of otherBotSettingKeys) {
-                if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
-                    await sql.setting.set(key, snapshot[key]);
-                }
-            }
-        })();
-    });
-
-    $effect(() => {
-        if (targetSubmenu !== undefined && !appSettings.useLegacyGUI) {
-            submenu = targetSubmenu;
-        }
-    });
-
-    // HypaV3
-    $effect(() => {
-        const settings = appSettings.hypaV3Presets?.[appSettings.hypaV3PresetId]?.settings;
-        const currentValue = settings?.similarMemoryRatio;
-
-        if (!currentValue) return;
-
-        untrack(() => {
-            const newValue = Math.min(currentValue, 1);
-
-            settings.similarMemoryRatio = newValue;
-
-            if (newValue + settings.recentMemoryRatio > 1) {
-                settings.recentMemoryRatio = 1 - newValue;
-            }
-        })
-    });
-
-    $effect(() => {
-        const settings = appSettings.hypaV3Presets?.[appSettings.hypaV3PresetId]?.settings;
-        const currentValue = settings?.recentMemoryRatio;
-
-        if (!currentValue) return;
-
-        untrack(() => {
-            const newValue = Math.min(currentValue, 1);
-
-            settings.recentMemoryRatio = newValue;
-
-            if (newValue + settings.similarMemoryRatio > 1) {
-                settings.similarMemoryRatio = 1 - newValue;
-            }
-        })
-    });
-
-    async function getMaxMemoryRatio(): Promise<number> {
-        const chaId = activeSelection.chaId;
-        const sql = await getSqlStorage();
-        const [active, charFields] = await Promise.all([
-            (async () => {
-                const activePreset = await sql.preset.active.get();
-                let targetId = activePreset?.id ?? null;
-                if (!targetId) {
-                    const first = await sql.preset.list({ offset: 0, limit: 1 });
-                    targetId = first[0]?.id ?? null;
-                }
-                if (!targetId) {
-                    return {
-                        id: null,
-                        name: "",
-                        image: "",
-                        settings: createPresetSettings(),
-                    };
-                }
-                const raw = await sql.preset.read(targetId, ...presetReadKeys);
-                return {
-                    id: targetId,
-                    name: raw.name ?? "",
-                    image: raw.image ?? "",
-                    settings: createPresetSettings(raw),
-                };
-            })(),
-            chaId ? sql.character.read(chaId, "loreSettings") : Promise.resolve(null),
-        ]);
-        const promptTemplateToken = await tokenizePreset(active.settings.promptTemplate ?? []);
-        if (!chaId) return 0;
-        const charToken = await getCharToken();
-        const maxLoreToken = charFields?.loreSettings?.tokenBudget ?? appSettings.loreBookToken;
-        const maxResponse = active.settings.maxResponse;
-        const requiredToken = promptTemplateToken + charToken.persistant + Math.min(charToken.dynamic, maxLoreToken) + maxResponse * 3;
-        const maxContext = active.settings.maxContext;
-
-        if (maxContext === 0) {
-            return 0;
-        }
-
-        const maxMemoryRatio = Math.max((maxContext - requiredToken) / maxContext, 0);
-
-        return parseFloat(maxMemoryRatio.toFixed(2));
+    const serialized = JSON.stringify(incoming);
+    if (serialized === lastSettingsSnapshot) return;
+    appSettings = incoming;
+    lastSettingsSnapshot = serialized;
+    previousSettingsSnapshot = structuredClone($state.snapshot(incoming));
+    if (!submenuInitialized) {
+      submenu = appSettings.useLegacyGUI ? -1 : 0;
+      submenuInitialized = true;
     }
-    // End HypaV3
+  });
 
-    // wavespeed
-    interface WavespeedModel {
-        model_id: string;
-        name: string;
-        base_price: number;
-        supportsImageInput: boolean;
-        supportsLoras: boolean;
-    }
-    interface LoraItem {
-        path: string;
-        scale: number;
-    }
-    let wavespeedModels = $state<WavespeedModel[]>([]);
-    let isWavespeedLoading = $state(false);
-    let wavespeedSearchQuery = $state("");
-    let wavespeedLoras = $state<LoraItem[]>([
-        { path: "", scale: 1.0 },
-        { path: "", scale: 1.0 },
-        { path: "", scale: 1.0 }
-    ]);
-
-    /**
-     * Fetch models from WaveSpeed API dynamically
-     * https://wavespeed.ai/docs/docs-common-api/models
-     */
-    async function fetchWavespeedModels() {
-        if (!appSettings.wavespeedImage.key || appSettings.wavespeedImage.key.trim() === '') {
-            alertError('WaveSpeed API Key not set');
-            return [];
+  $effect(() => {
+    if (settingsQuery.data == null) return;
+    const snapshot = $state.snapshot(appSettings);
+    const serialized = JSON.stringify(snapshot);
+    if (serialized === lastSettingsSnapshot) return;
+    const previous = previousSettingsSnapshot;
+    lastSettingsSnapshot = serialized;
+    previousSettingsSnapshot = structuredClone($state.snapshot(snapshot));
+    if (!previous) return;
+    void (async () => {
+      const sql = await getSqlStorage();
+      for (const key of otherBotSettingKeys) {
+        if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
+          await sql.setting.set(key, snapshot[key]);
         }
+      }
+    })();
+  });
 
-        isWavespeedLoading = true;
-        try {
-            const result = await globalFetch('https://api.wavespeed.ai/api/v3/models', {
-                method: 'GET',
-                headers: {
-                    'Authorization': `Bearer ${appSettings.wavespeedImage.key}`
-                },
-            });
-
-            if (!result.ok || !result.data) {
-                alertError('Failed to fetch WaveSpeed models');
-                return;
-            }
-
-            let responseData;
-            try {
-                responseData = typeof result.data === 'string' ? JSON.parse(result.data) : result.data;
-            } catch (e) {
-                alertError('Failed to parse WaveSpeed response');
-                return;
-            }
-
-            if (responseData.code !== 200 || !Array.isArray(responseData.data)) {
-                alertError('Invalid WaveSpeed API response');
-                return;
-            }
-
-            // Filter, transform, and sort models by name
-            const filteredModels: WavespeedModel[] = responseData.data
-              .filter((model: any) =>
-                model.type === 'text-to-image' || model.type === 'image-to-image'
-              )
-              .map((model: any) => {
-                  // Check if model supports LoRAs
-                  const supportsLoras = model.api_schema?.api_schemas?.some((schema: any) =>
-                    schema.request_schema?.properties?.loras !== undefined
-                  ) ?? false;
-
-                  return {
-                      model_id: model.model_id,
-                      name: model.name,
-                      base_price: model.base_price,
-                      type: model.type,
-                      supportsImageInput: model.type === 'image-to-image',
-                      supportsLoras: supportsLoras,
-                  };
-              })
-              .sort((a: WavespeedModel, b: WavespeedModel) => a.name.localeCompare(b.model_id));
-
-            wavespeedModels = filteredModels;
-            alertNormal(`Successfully loaded ${filteredModels.length} models`);
-        } catch (error) {
-            alertError(`Failed to fetch models: ${error}`);
-        } finally {
-            isWavespeedLoading = false;
-        }
+  $effect(() => {
+    if (targetSubmenu !== undefined && !appSettings.useLegacyGUI) {
+      submenu = targetSubmenu;
     }
+  });
 
-    /**
-     * Handle model selection change
-     */
-    function handleModelChange() {
-        const selectedModel = wavespeedModels.find(m => m.model_id === appSettings.wavespeedImage.model);
+  // HypaV3
+  $effect(() => {
+    const settings = appSettings.hypaV3Presets.at(appSettings.hypaV3PresetId)?.settings;
+    if (!settings) return;
+    const currentValue = settings.similarMemoryRatio;
 
-        // Reset reference_mode for text-to-image models
-        if (selectedModel?.supportsImageInput) {
-            appSettings.wavespeedImage.reference_mode = '';
-            appSettings.wavespeedImage.reference_image = '';
-            appSettings.wavespeedImage.reference_base64image = '';
-        }
+    if (!currentValue) return;
 
-        // Reset loras if model doesn't support them
-        if (!selectedModel?.supportsLoras) {
-            appSettings.wavespeedImage.loras = [];
-        }
-    }
+    untrack(() => {
+      const newValue = Math.min(currentValue, 1);
 
-    /**
-     * Get display name for a WaveSpeed model
-     * @param model - The model to get display name for
-     */
-    function getModelDisplayName(model: WavespeedModel): string {
-        const imageInputIcon = model.supportsImageInput ? '✓' : '✗';
-        const loraIcon = model.supportsLoras ? '✓' : '✗';
-        return `${model.name} (price: ${model.base_price}) [${imageInputIcon} Image] [${loraIcon} LoRA]`;
-    }
+      settings.similarMemoryRatio = newValue;
 
-    /**
-     * Filter and sort models based on search query
-     */
-    function getFilteredModels(): WavespeedModel[] {
-        if (wavespeedSearchQuery === "") return wavespeedModels;
-
-        const searchTerms = wavespeedSearchQuery.toLowerCase().trim().split(/\s+/);
-        return wavespeedModels.filter(model => {
-            const modelText = (model.name + " " + model.model_id).toLowerCase();
-            return searchTerms.every(term => modelText.includes(term));
-        });
-    }
-
-    $effect(() => {
-        // Sync loras to DB, filtering out empty URLs
-        if (appSettings.wavespeedImage) {
-            appSettings.wavespeedImage.loras = wavespeedLoras
-              .filter(item => item.path && item.path.trim() !== "")
-              .map(item => ({
-                  path: item.path,
-                  scale: item.scale
-              }));
-        }
+      if (newValue + settings.recentMemoryRatio > 1) {
+        settings.recentMemoryRatio = 1 - newValue;
+      }
     });
-    // End wavespeed
+  });
+
+  $effect(() => {
+    const settings = appSettings.hypaV3Presets.at(appSettings.hypaV3PresetId)?.settings;
+    if (!settings) return;
+    const currentValue = settings.recentMemoryRatio;
+
+    if (!currentValue) return;
+
+    untrack(() => {
+      const newValue = Math.min(currentValue, 1);
+
+      settings.recentMemoryRatio = newValue;
+
+      if (newValue + settings.similarMemoryRatio > 1) {
+        settings.similarMemoryRatio = 1 - newValue;
+      }
+    });
+  });
+  // End HypaV3
 </script>
 <h2 class="mb-2 text-2xl font-bold mt-2">{m.otherBots()}</h2>
 
@@ -488,341 +218,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
             {/if}
         {/if}
 
-        {#if appSettings.sdProvider === 'novelai'}
-            <span class="text-textcolor mt-2">Novel AI {m.providerURL()}</span>
-            <TextInput size="sm" marginBottom placeholder="https://image.novelai.net" bind:value={appSettings.NAIImgUrl}/>
-            <span class="text-textcolor">API Key</span>
-            <TextInput size="sm" marginBottom placeholder="pst-..." bind:value={appSettings.NAIApiKey}/>
-
-            <span class="text-textcolor">Model</span>
-            <SelectInput className="mb-4" bind:value={appSettings.NAIImgModel} >
-                <OptionInput value="nai-diffusion-5-full" >nai-diffusion-5-full</OptionInput>
-                <OptionInput value="nai-diffusion-5-curated" >nai-diffusion-5-curated</OptionInput>
-                <OptionInput value="nai-diffusion-4-5-full" >nai-diffusion-4-5-full</OptionInput>
-                <OptionInput value="nai-diffusion-4-5-curated" >nai-diffusion-4-5-curated</OptionInput>
-                <OptionInput value="nai-diffusion-4-full" >nai-diffusion-4-full</OptionInput>
-                <OptionInput value="nai-diffusion-4-curated-preview" >nai-diffusion-4-curated-preview</OptionInput>
-                <OptionInput value="nai-diffusion-3" >nai-diffusion-3</OptionInput>
-                <OptionInput value="nai-diffusion-furry-3" >nai-diffusion-furry-3</OptionInput>
-                <OptionInput value="nai-diffusion-2" >nai-diffusion-2</OptionInput>
-
-            </SelectInput>
-
-            <span class="text-textcolor">Width</span>
-            <NumberInput size="sm" marginBottom min={0} max={2048} bind:value={appSettings.NAIImgConfig.width}/>
-            <span class="text-textcolor">Height</span>
-            <NumberInput size="sm" marginBottom min={0} max={2048} bind:value={appSettings.NAIImgConfig.height}/>
-            <span class="text-textcolor">Sampler</span>
-
-            {#if appSettings.NAIImgModel === 'nai-diffusion-4-full'
-            || appSettings.NAIImgModel === 'nai-diffusion-4-curated-preview'
-            || appSettings.NAIImgModel === 'nai-diffusion-4-5-full'
-            || appSettings.NAIImgModel === 'nai-diffusion-4-5-curated'}
-                <SelectInput className="mb-4" bind:value={appSettings.NAIImgConfig.sampler}>
-                    <OptionInput value="k_euler_ancestral" >Euler Ancestral</OptionInput>
-                    <OptionInput value="k_dpmpp_2s_ancestral" >DPM++ 2S Ancestral</OptionInput>
-                    <OptionInput value="k_dpmpp_2m_sde" >DPM++ 2M SDE</OptionInput>
-                    <OptionInput value="k_euler" >Euler</OptionInput>
-                    <OptionInput value="k_dpmpp_2m" >DPM++ 2M</OptionInput>
-                    <OptionInput value="k_dpmpp_sde" >DPM++ SDE</OptionInput>
-                </SelectInput>
-            {:else}
-                <SelectInput className="mb-4" bind:value={appSettings.NAIImgConfig.sampler}>
-                    <OptionInput value="k_euler_ancestral" >Euler Ancestral</OptionInput>
-                    <OptionInput value="k_dpmpp_2s_ancestral" >DPM++ 2S Ancestral</OptionInput>
-                    <OptionInput value="k_dpmpp_sde" >DPM++ SDE</OptionInput>
-                    <OptionInput value="k_euler" >Euler</OptionInput>
-                    <OptionInput value="k_dpmpp_2m" >DPM++ 2M</OptionInput>
-                    <OptionInput value="k_dpmpp_2s" >DPM++ 2S</OptionInput>
-                    <OptionInput value="ddim_v3" >DDIM</OptionInput>
-                </SelectInput>
-            {/if}
-
-            <span class="text-textcolor">Noise Schedule</span>
-            <SelectInput className="mb-4" bind:value={appSettings.NAIImgConfig.noise_schedule}>
-                <OptionInput value="native" >native</OptionInput>
-                <OptionInput value="karras" >karras</OptionInput>
-                <OptionInput value="exponential" >exponential</OptionInput>
-                <OptionInput value="polyexponential" >polyexponential</OptionInput>
-            </SelectInput>
-
-            <span class="text-textcolor">steps</span>
-            <NumberInput size="sm" marginBottom min={0} max={2048} bind:value={appSettings.NAIImgConfig.steps}/>
-            <span class="text-textcolor">CFG scale</span>
-            <NumberInput size="sm" marginBottom min={0} max={2048} bind:value={appSettings.NAIImgConfig.scale}/>
-            <span class="text-textcolor">CFG rescale</span>
-            <NumberInput size="sm" marginBottom min={0} max={1} bind:value={appSettings.NAIImgConfig.cfg_rescale}/>
-
-            <span class="text-textcolor">Image Reference</span>
-            <SelectInput className="mb-4" bind:value={appSettings.NAIImgConfig.reference_mode}>
-                <OptionInput value="" >None</OptionInput>
-                <OptionInput value="vibe" >Vibe Trasfer</OptionInput>
-                {#if appSettings.NAIImgModel === 'nai-diffusion-4-5-full' || appSettings.NAIImgModel === 'nai-diffusion-4-5-curated'}
-                    <OptionInput value="character" >Character Reference</OptionInput>
-                {/if}
-            </SelectInput>
-
-            {#if appSettings.NAIImgConfig.reference_mode === 'vibe'}
-                <div class="relative">
-                <button class="mb-4" onclick={async () => {
-                    const file = await selectSingleFile(['naiv4vibe'])
-                    if(!file){
-                        return null
-                    }
-                    try {
-                        const vibeData = JSON.parse(new TextDecoder().decode(file.data))
-                        if (vibeData.version !== 1 || vibeData.identifier !== "novelai-vibe-transfer") {
-                            alertError("Invalid vibe file. Version must be 1.")
-                            return
-                        }
-
-                        // Store the vibe data
-                        appSettings.NAIImgConfig.vibe_data = vibeData
-
-                        // Set the thumbnail as preview image for display
-                        if (vibeData.thumbnail) {
-                            // Clear the array and add the thumbnail
-                            appSettings.NAIImgConfig.reference_image_multiple = [];
-
-                            // Set default model selection based on current model
-                            if (appSettings.NAIImgModel.includes('nai-diffusion-4-full')) {
-                                appSettings.NAIImgConfig.vibe_model_selection = 'v4full';
-                            } else if (appSettings.NAIImgModel.includes('nai-diffusion-4-curated')) {
-                                appSettings.NAIImgConfig.vibe_model_selection = 'v4curated';
-                            } else if (appSettings.NAIImgModel.includes('nai-diffusion-4-5-full')) {
-                                appSettings.NAIImgConfig.vibe_model_selection = 'v4-5full';
-                            } else if (appSettings.NAIImgModel.includes('nai-diffusion-4-5-curated')) {
-                                appSettings.NAIImgConfig.vibe_model_selection = 'v4-5curated';
-                            }
-
-                            // Set InfoExtracted to the first value for the selected model
-                            const selectedModel = appSettings.NAIImgConfig.vibe_model_selection;
-                            if (selectedModel && vibeData.encodings[selectedModel]) {
-                                const encodings = vibeData.encodings[selectedModel];
-                                const firstKey = Object.keys(encodings)[0];
-                                if (firstKey) {
-                                    appSettings.NAIImgConfig.InfoExtracted = Number(encodings[firstKey].params.information_extracted);
-                                }
-                            }
-                        }
-
-                        // Initialize reference_strength_multiple if not set
-                        if (!appSettings.NAIImgConfig.reference_strength_multiple || !Array.isArray(appSettings.NAIImgConfig.reference_strength_multiple)) {
-                            appSettings.NAIImgConfig.reference_strength_multiple = [0.7];
-                        }
-                    } catch (error) {
-                        alertError("Error parsing vibe file: " + error)
-                    }
-                }}>
-                    {#if !appSettings.NAIImgConfig.vibe_data || !appSettings.NAIImgConfig.vibe_data.thumbnail}
-                        <div class="rounded-md h-20 w-20 shadow-lg bg-textcolor2 cursor-pointer hover:text-green-500 flex items-center justify-center">
-                            <span class="text-sm">Upload<br />Vibe</span>
-                        </div>
-                    {:else}
-                        <img src={appSettings.NAIImgConfig.vibe_data.thumbnail} alt="Vibe Preview" class="rounded-md h-40 shadow-lg bg-textcolor2 cursor-pointer hover:text-green-500" />
-                    {/if}
-                </button>
-
-                {#if appSettings.NAIImgConfig.vibe_data}
-                    <button
-                        onclick={() => {
-                            appSettings.NAIImgConfig.vibe_data = undefined;
-                            appSettings.NAIImgConfig.vibe_model_selection = undefined;
-                        }}
-                        class="absolute top-2 right-2 bg-red-500 hover:bg-red-700 text-white font-bold py-1 px-2 rounded-sm"
-                    >
-                        Delete
-                    </button>
-                {/if}
-
-                </div>
-
-                {#if appSettings.NAIImgConfig.vibe_data}
-
-                    <span class="text-textcolor">Vibe Model</span>
-                    <SelectInput className="mb-2" bind:value={() => appSettings.NAIImgConfig.vibe_model_selection ?? "", (v: string | number) => {
-                        appSettings.NAIImgConfig.vibe_model_selection = v === "" ? undefined : String(v);
-                    }} onchange={(e) => {
-                        // When vibe model changes, set InfoExtracted to the first value
-                        if (appSettings.NAIImgConfig.vibe_data?.encodings &&
-                            appSettings.NAIImgConfig.vibe_model_selection &&
-                            appSettings.NAIImgConfig.vibe_data.encodings[appSettings.NAIImgConfig.vibe_model_selection]) {
-                            const encodings = appSettings.NAIImgConfig.vibe_data.encodings[appSettings.NAIImgConfig.vibe_model_selection];
-                            const firstKey = Object.keys(encodings)[0];
-                            if (firstKey) {
-                                appSettings.NAIImgConfig.InfoExtracted = Number(encodings[firstKey].params.information_extracted);
-                            }
-                        }
-                    }}>
-                        {#if appSettings.NAIImgConfig.vibe_data.encodings?.v4full}
-                            <OptionInput value="v4full">nai-diffusion-4-full</OptionInput>
-                        {/if}
-                        {#if appSettings.NAIImgConfig.vibe_data.encodings?.v4curated}
-                            <OptionInput value="v4curated">nai-diffusion-4-curated</OptionInput>
-                        {/if}
-                        {#if appSettings.NAIImgConfig.vibe_data.encodings?.['v4-5full']}
-                            <OptionInput value="v4-5full">nai-diffusion-4-5-full</OptionInput>
-                        {/if}
-                        {#if appSettings.NAIImgConfig.vibe_data.encodings?.['v4-5curated']}
-                            <OptionInput value="v4-5curated">nai-diffusion-4-5-curated</OptionInput>
-                        {/if}
-                    </SelectInput>
-
-                    <span class="text-textcolor">Information Extracted</span>
-                    <SelectInput className="mb-2" bind:value={appSettings.NAIImgConfig.InfoExtracted}>
-                        {#if appSettings.NAIImgConfig.vibe_model_selection && appSettings.NAIImgConfig.vibe_data.encodings?.[appSettings.NAIImgConfig.vibe_model_selection]}
-                            {#each Object.entries(appSettings.NAIImgConfig.vibe_data.encodings[appSettings.NAIImgConfig.vibe_model_selection] ?? {}) as [key, value]}
-                                <OptionInput value={(value as any).params.information_extracted}>{(value as any).params.information_extracted}</OptionInput>
-                            {/each}
-                        {/if}
-                    </SelectInput>
-
-                    <span class="text-textcolor">Reference Strength Multiple</span>
-                    <SliderInput marginBottom min={0} max={1} step={0.1} fixed={2} bind:value={appSettings.NAIImgConfig.reference_strength_multiple![0]} />
-                {/if}
-            {/if}
-
-            {#if appSettings.NAIImgConfig.reference_mode === 'character' &&
-                (appSettings.NAIImgModel === 'nai-diffusion-4-5-full' || appSettings.NAIImgModel === 'nai-diffusion-4-5-curated')}
-
-                <div class="relative">
-                    <button class="mb-2" onclick={async () => {
-                        const img = await selectSingleFile([
-                            'jpg',
-                            'jpeg',
-                            'png',
-                            'webp'
-                        ])
-                        if(!img){
-                            return null
-                        }
-
-                        const imageData = img.data;
-
-                        appSettings.NAIImgConfig.character_base64image = Buffer.from(imageData).toString('base64');
-                        const saveId = await saveAsset(imageData)
-                        appSettings.NAIImgConfig.character_image = saveId
-                        console.log('Character image set:', appSettings.NAIImgConfig.character_image)
-                    }}>
-                        {#if !appSettings.NAIImgConfig.character_image || appSettings.NAIImgConfig.character_image === ''}
-                            <div class="rounded-md h-20 w-20 shadow-lg bg-textcolor2 cursor-pointer hover:text-green-500 flex items-center justify-center">
-                                <span class="text-sm">Upload<br />Image</span>
-                            </div>
-                        {:else}
-                            {#await getCharImage(appSettings.NAIImgConfig.character_image, 'plain')}
-                                <div class="rounded-md h-20 w-20 shadow-lg bg-textcolor2 cursor-pointer hover:text-green-500 flex items-center justify-center">
-                                    <span class="text-sm">Uploading<br />Image..</span>
-                                </div>
-                            {:then im}
-                                <img src={im} class="rounded-md h-40 shadow-lg bg-textcolor2 cursor-pointer hover:text-green-500" alt="Base Preview"/>
-                            {/await}
-                        {/if}
-                    </button>
-
-                    {#if appSettings.NAIImgConfig.character_image && appSettings.NAIImgConfig.character_image !== ''}
-                        <button
-                            onclick={() => {
-                                appSettings.NAIImgConfig.character_image = '';
-                                appSettings.NAIImgConfig.character_base64image = '';
-                            }}
-                            class="absolute top-2 right-2 bg-red-500 hover:bg-red-700 text-white font-bold py-1 px-2 rounded-sm"
-                        >
-                            Delete
-                        </button>
-                    {/if}
-                </div>
-
-                <span class="text-textcolor2 text-xs mb-2 block">Leave blank to use the character's default image.</span>
-
-                <Check className="mb-4" bind:check={appSettings.NAIImgConfig.style_aware} name="Style Aware"/>
-
-            {/if}
-
-
-
-
-            {#if (appSettings.NAIImgModel === 'nai-diffusion-3' || appSettings.NAIImgModel === 'nai-diffusion-furry-3' || appSettings.NAIImgModel === 'nai-diffusion-2')
-            && appSettings.NAIImgConfig.sampler !== 'ddim_v3'}
-                <Check bind:check={appSettings.NAIImgConfig.sm} name="Use SMEA"/>
-            {/if}
-
-            {#if appSettings.NAIImgModel === 'nai-diffusion-3' && appSettings.NAIImgConfig.sampler !== 'ddim_v3'}
-                <Check bind:check={appSettings.NAIImgConfig.sm_dyn} name='Use DYN'/>
-            {/if}
-
-            {#if appSettings.NAIImgModel === 'nai-diffusion-4-5-full' || appSettings.NAIImgModel === 'nai-diffusion-4-5-curated'
-            || appSettings.NAIImgModel === 'nai-diffusion-4-full' || appSettings.NAIImgModel === 'nai-diffusion-4-curated-preview'
-            || appSettings.NAIImgModel === 'nai-diffusion-3' || appSettings.NAIImgModel === 'nai-diffusion-furry-3'}
-                <Check bind:check={appSettings.NAIImgConfig.variety_plus} name="Variety+"/>
-            {/if}
-
-            {#if appSettings.NAIImgModel === 'nai-diffusion-3' || appSettings.NAIImgModel === 'nai-diffusion-furry-3' || appSettings.NAIImgModel === 'nai-diffusion-2'}
-                <Check bind:check={appSettings.NAIImgConfig.decrisp} name="Decrisp"/>
-            {/if}
-
-            {#if appSettings.NAIImgModel === 'nai-diffusion-4-full'
-            || appSettings.NAIImgModel === 'nai-diffusion-4-curated-preview'}
-                <Check bind:check={appSettings.NAIImgConfig.legacy_uc} name='Use legacy uc'/>
-            {/if}
-
-            <Check className="mt-4 mb-4" bind:check={appSettings.NAII2I} name="Enable I2I"/>
-
-            {#if appSettings.NAII2I}
-                <div class="relative">
-                    <button class="mb-2" onclick={async () => {
-                        const img = await selectSingleFile([
-                            'jpg',
-                            'jpeg',
-                            'png',
-                            'webp'
-                        ])
-                        if(!img){
-                            return null
-                        }
-                        appSettings.NAIImgConfig.base64image = Buffer.from(img.data).toString('base64');
-                        const saveId = await saveAsset(img.data)
-                        appSettings.NAIImgConfig.image = saveId
-                    }}>
-                        {#if !appSettings.NAIImgConfig.image || appSettings.NAIImgConfig.image === ''}
-                            <div class="rounded-md h-20 w-20 shadow-lg bg-textcolor2 cursor-pointer hover:text-green-500 flex items-center justify-center">
-                                <span class="text-sm">Upload<br />Image</span>
-                            </div>
-                        {:else}
-                            {#await getCharImage(appSettings.NAIImgConfig.image, 'plain')}
-                                <div class="rounded-md h-20 w-20 shadow-lg bg-textcolor2 cursor-pointer hover:text-green-500 flex items-center justify-center">
-                                    <span class="text-sm">Uploading<br />Image..</span>
-                                </div>
-                            {:then im}
-                                <img src={im} class="rounded-md h-40 shadow-lg bg-textcolor2 cursor-pointer hover:text-green-500" alt="Base Preview"/>
-                            {/await}
-                        {/if}
-                    </button>
-
-                    {#if appSettings.NAIImgConfig.image && appSettings.NAIImgConfig.image !== ''}
-                        <button
-                            onclick={() => {
-                                appSettings.NAIImgConfig.image = '';
-                                appSettings.NAIImgConfig.base64image = '';
-                            }}
-                            class="absolute top-2 right-2 bg-red-500 hover:bg-red-700 text-white font-bold py-1 px-2 rounded-sm"
-                        >
-                            Delete
-                        </button>
-                    {/if}
-                </div>
-                <span class="text-textcolor2 text-xs block">Leave blank to use the character's default image.</span>
-
-
-                <span class="text-textcolor mt-2">Strength</span>
-                <SliderInput min={0} max={0.99} step={0.01} fixed={2} bind:value={appSettings.NAIImgConfig.strength}/>
-                <span class="text-textcolor mt-2">Noise</span>
-                <SliderInput min={0} max={0.99} step={0.01} fixed={2} bind:value={appSettings.NAIImgConfig.noise}/>
-
-
-            {/if}
-        {/if}
-
-
+        <OtherBotSettingsNai {appSettings} />
 
         {#if appSettings.sdProvider === 'dalle'}
             <span class="text-textcolor">OpenAI API Key</span>
@@ -934,7 +330,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
 
         {#if appSettings.sdProvider === 'Imagen'}
             <span class="text-textcolor mt-2">GoogleAI API Key</span>
-            <TextInput marginBottom={true} size={"sm"} placeholder="..." hideText={appSettings.hideApiKey} bind:value={appSettings.google.accessToken}/>
+            <TextInput marginBottom={true} size="sm" placeholder="..." hideText={appSettings.hideApiKey} bind:value={appSettings.google.accessToken}/>
 
             <span class="text-textcolor">Model</span>
             <SelectInput className="mb-4" bind:value={appSettings.ImagenModel}>
@@ -997,130 +393,7 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
             </SelectInput>
         {/if}
 
-        {#if appSettings.sdProvider === 'wavespeed'}
-            <span class="text-textcolor">API Key</span>
-            <TextInput size="sm" marginBottom placeholder="sk-..." hideText={appSettings.hideApiKey} bind:value={appSettings.wavespeedImage.key}/>
-
-            <span class="text-textcolor">Model</span>
-            <button
-              class="px-3 py-2 bg-darkbutton rounded-md hover:bg-textcolor2 transition-colors disabled:opacity-50"
-              disabled={isWavespeedLoading}
-              onclick={fetchWavespeedModels}
-            >
-                {isWavespeedLoading ? 'Loading...' : 'Refresh Models'}
-            </button>
-            <TextInput
-              bind:value={wavespeedSearchQuery}
-              placeholder="Search models..."
-              size="sm"
-              marginBottom
-            />
-            <SelectInput className="mb-4" bind:value={appSettings.wavespeedImage.model} onchange={handleModelChange}>
-                <OptionInput value="" >Select a model...</OptionInput>
-                {#if wavespeedModels.length > 0}
-                    {#each getFilteredModels() as model}
-                        <OptionInput value={model.model_id}>
-                            {getModelDisplayName(model)}
-                        </OptionInput>
-                    {/each}
-                {:else if appSettings.wavespeedImage.model}
-                    <OptionInput value={appSettings.wavespeedImage.model}> {appSettings.wavespeedImage.model} </OptionInput>
-                {/if}
-            </SelectInput>
-
-            <span class="text-textcolor mt-4">LoRAs</span>
-            {#if wavespeedModels.find(m => m.model_id === appSettings.wavespeedImage.model)?.supportsLoras}
-                {#each wavespeedLoras as lora, index}
-                    <TextInput
-                      size="sm"
-                      marginBottom
-                      marginTop
-                      placeholder={`LoRA ${index + 1} URL (optional)`}
-                      bind:value={lora.path}
-                    />
-                    <SliderInput
-                      marginBottom
-                      min={0}
-                      max={4}
-                      step={0.1}
-                      fixed={1}
-                      bind:value={lora.scale}
-                    />
-                {/each}
-                <span class="text-textcolor2 text-xs mb-2 block">
-                    Only .safetensors files are supported. Use owner/model-name (Hugging Face) or direct URL (Civitai).
-                </span>
-            {:else}
-                <span class="text-textcolor2 text-xs mb-2 block">
-                    Model does not support LoRA. Or refresh model list to update model status.
-                </span>
-            {/if}
-
-            <span class="text-textcolor">Image Reference</span>
-            {#if wavespeedModels.find(m => m.model_id === appSettings.wavespeedImage.model)?.supportsImageInput}
-                <SelectInput className="mb-4" bind:value={appSettings.wavespeedImage.reference_mode}>
-                    <OptionInput value="" >None</OptionInput>
-                    <OptionInput value="image" >Upload Image</OptionInput>
-                    <OptionInput value="character" >Use Character Image</OptionInput>
-                </SelectInput>
-
-                {#if appSettings.wavespeedImage.reference_mode === 'image'}
-                    <div class="relative">
-                        <button class="mb-2" onclick={async () => {
-                            const img = await selectSingleFile([
-                                'jpg',
-                                'jpeg',
-                                'png',
-                                'webp'
-                            ])
-                            if(!img){
-                                return null
-                            }
-
-                            const imageData = img.data;
-
-                            appSettings.wavespeedImage.reference_base64image = Buffer.from(imageData).toString('base64');
-                            const saveId = await saveAsset(imageData)
-                            appSettings.wavespeedImage.reference_image = saveId
-                            console.log('Character image set:', appSettings.wavespeedImage.reference_image)
-                        }}>
-                            {#if !appSettings.wavespeedImage.reference_image || appSettings.wavespeedImage.reference_image === ''}
-                                <div class="rounded-md h-20 w-20 shadow-lg bg-textcolor2 cursor-pointer hover:text-green-500 flex items-center justify-center">
-                                    <span class="text-sm">Upload<br />Image</span>
-                                </div>
-                            {:else}
-                                {#await getCharImage(appSettings.wavespeedImage.reference_image, 'plain')}
-                                    <div class="rounded-md h-20 w-20 shadow-lg bg-textcolor2 cursor-pointer hover:text-green-500 flex items-center justify-center">
-                                        <span class="text-sm">Uploading<br />Image..</span>
-                                    </div>
-                                {:then im}
-                                    <img src={im} class="rounded-md h-40 shadow-lg bg-textcolor2 cursor-pointer hover:text-green-500" alt="Base Preview"/>
-                                {/await}
-                            {/if}
-                        </button>
-
-                        {#if appSettings.wavespeedImage.reference_image && appSettings.wavespeedImage.reference_image !== ''}
-                            <button
-                              onclick={() => {
-                                    appSettings.wavespeedImage.reference_image = '';
-                                    appSettings.wavespeedImage.reference_base64image = '';
-                                }}
-                              class="absolute top-2 right-2 bg-red-500 hover:bg-red-700 text-white font-bold py-1 px-2 rounded-sm"
-                            >
-                                Delete
-                            </button>
-                        {/if}
-                    </div>
-                {/if}
-                {#if appSettings.wavespeedImage.reference_mode === 'character'}
-                    <span class="text-textcolor2 text-xs mb-2 block">Use the character's default image.</span>
-                {/if}
-            {:else}
-                <span class="text-textcolor2 text-xs mb-2 block">
-                    Model does not support image input. Or refresh model list to update model status.
-                </span>
-            {/if}
-        {/if}
+        <OtherBotSettingsWaveSpeed {appSettings} />
     </Accordion>
 {/if}
 
@@ -1161,326 +434,6 @@ import Check from "src/lib/UI/GUI/CheckInput.svelte";
 {/if}
 
 {#if submenu === 0 || submenu === -1}
-    <Accordion name={m.longTermMemory()} styled disabled={submenu !== -1}>
-        <span class="text-textcolor mt-4">{m.type()}</span>
-
-        <SelectInput className="mb-4" value={
-            appSettings.hypaV3 ? 'hypaV3' :
-            appSettings.hypav2 ? 'hypaV2' :
-            appSettings.supaModelType !== 'none' ? 'supaMemory' :
-            appSettings.hanuraiEnable ? 'hanuraiMemory' : 'none'
-        } onchange={(v) => {
-            const value = v.currentTarget.value
-            if (value === 'supaMemory'){
-                appSettings.supaModelType = 'distilbart'
-                appSettings.memoryAlgorithmType = 'supaMemory'
-                appSettings.hypav2 = false
-                appSettings.hanuraiEnable = false
-                appSettings.hypaV3 = false
-            } else if (value === 'hanuraiMemory'){
-                appSettings.supaModelType = 'none'
-                appSettings.memoryAlgorithmType = 'hanuraiMemory'
-                appSettings.hypav2 = false
-                appSettings.hanuraiEnable = true
-                appSettings.hypaV3 = false
-            } else if (value === 'hypaV2') {
-                appSettings.supaModelType = 'distilbart'
-                appSettings.memoryAlgorithmType = 'hypaMemoryV2'
-                appSettings.hypav2= true
-                appSettings.hanuraiEnable = false
-                appSettings.hypaV3 = false
-            } else if (value === 'hypaV3') {
-                appSettings.memoryAlgorithmType = 'hypaMemoryV3'
-                appSettings.supaModelType = 'none'
-                appSettings.hanuraiEnable = false
-                appSettings.hypav2 = false
-                appSettings.hypaV3 = true
-            } else {
-                appSettings.supaModelType = 'none'
-                appSettings.memoryAlgorithmType = 'none'
-                appSettings.hypav2 = false
-                appSettings.hanuraiEnable = false
-                appSettings.hypaV3 = false
-            }
-        }}>
-            <OptionInput value="none" >None</OptionInput>
-            <OptionInput value="supaMemory" >{m.SuperMemory()}</OptionInput>
-            <OptionInput value="hypaV2" >{m.HypaMemory()} V2</OptionInput>
-            <OptionInput value="hanuraiMemory" >{m.hanuraiMemory()}</OptionInput>
-            <OptionInput value="hypaV3" >{m.HypaMemory()} V3</OptionInput>
-        </SelectInput>
-
-        {#if appSettings.hanuraiEnable}
-            <span class="mb-2 text-textcolor2 text-sm text-wrap wrap-break-word max-w-full">{m.hanuraiDesc()}</span>
-            <span>Chunk Size</span>
-            <NumberInput size="sm" marginBottom bind:value={appSettings.hanuraiTokens} min={100} />
-            <div class="flex mb-4">
-                <Check bind:check={appSettings.hanuraiSplit} name="Text Spliting"/>
-            </div>
-        {:else if appSettings.hypav2}
-            <span class="mb-2 text-textcolor2 text-sm text-wrap wrap-break-word max-w-full">{m.hypaV2Desc()}</span>
-            <span class="text-textcolor mt-4">{m.SuperMemory()} {m.model()}</span>
-            <SelectInput className="mt-2 mb-2" bind:value={appSettings.supaModelType}>
-                <OptionInput value="distilbart">distilbart-cnn-6-6 (Free/Local)</OptionInput>
-                <OptionInput value="instruct35">OpenAI 3.5 Turbo Instruct</OptionInput>
-                <OptionInput value="subModel">{m.submodel()}</OptionInput>
-            </SelectInput>
-            {#if appSettings.supaModelType === 'davinci' || appSettings.supaModelType === 'curie' || appSettings.supaModelType === 'instruct35'}
-            <span class="text-textcolor">{m.SuperMemory()} OpenAI Key</span>
-            <TextInput size="sm" marginBottom bind:value={appSettings.supaMemoryKey}/>
-            {/if}
-            <span class="text-textcolor">{m.summarizationPrompt()} <Help key="summarizationPrompt" /></span>
-            <TextAreaInput size="sm" bind:value={appSettings.supaMemoryPrompt} placeholder="Leave it blank to use default"/>
-            <span class="text-textcolor">{m.hypaChunkSize()}</span>
-            <NumberInput size="sm" marginBottom bind:value={appSettings.hypaChunkSize} min={100} />
-            <span class="text-textcolor">{m.hypaAllocatedTokens()}</span>
-            <NumberInput size="sm" marginBottom bind:value={appSettings.hypaAllocatedTokens} min={100} />
-        {:else if appSettings.hypaV3}
-            <span class="max-w-full mb-6 text-sm text-wrap wrap-break-word text-textcolor2">{m.hypaV3Settings_descriptionLabel()}</span>
-            <span class="text-textcolor">Preset</span>
-            <select class={"risu-select border border-darkborderc focus:border-borderc rounded-md shadow-xs text-textcolor bg-transparent focus:ring-borderc focus:ring-2 focus:outline-hidden transition-colors duration-200 text-md px-4 py-2 mb-1"}
-                bind:value={appSettings.hypaV3PresetId}
-            >
-                {#each appSettings.hypaV3Presets as preset, i}
-                    <option class="bg-darkbg appearance-none" value={i}>{preset.name}</option>
-                {/each}
-            </select>
-
-            <div class="flex items-center mb-8">
-                <button class="mr-2 text-textcolor2 hover:text-green-500 cursor-pointer" onclick={() => {
-                    const newPreset = createHypaV3Preset()
-                    const presets = appSettings.hypaV3Presets
-
-                    presets.push(newPreset)
-                    appSettings.hypaV3Presets = presets
-                    appSettings.hypaV3PresetId = appSettings.hypaV3Presets.length - 1
-                }}>
-                    <PlusIcon size={24}/>
-                </button>
-
-                <button class="mr-2 text-textcolor2 hover:text-green-500 cursor-pointer" onclick={async () => {
-                    const presets = appSettings.hypaV3Presets
-
-                    if(presets.length === 0){
-                        alertError("There must be least one preset.")
-                        return
-                    }
-
-                    const id = appSettings.hypaV3PresetId
-                    const preset = presets[id]
-                    const newName = await alertInput(`Enter new name for ${preset.name}`, [], preset.name)
-
-                    if (!newName || newName.trim().length === 0) return
-
-                    preset.name = newName
-                    appSettings.hypaV3Presets = presets
-                }}>
-                    <PencilIcon size={24}/>
-                </button>
-
-                <button class="mr-2 text-textcolor2 hover:text-green-500 cursor-pointer" onclick={async (e) => {
-                    const presets = appSettings.hypaV3Presets
-
-                    if(presets.length <= 1){
-                        alertError("There must be least one preset.")
-                        return
-                    }
-
-                    const id = appSettings.hypaV3PresetId
-                    const preset = presets[id]
-                    const confirmed = await alertConfirm(`${m.removeConfirm()}${preset.name}`)
-
-                    if (!confirmed) return
-
-                    appSettings.hypaV3PresetId = 0
-                    presets.splice(id, 1)
-                    appSettings.hypaV3Presets = presets
-                }}>
-                    <TrashIcon size={24}/>
-                </button>
-
-                <div class="ml-2 mr-4 w-px h-full bg-darkborderc"></div>
-
-                <button class="mr-2 text-textcolor2 hover:text-green-500 cursor-pointer" onclick={async() => {
-                    try {
-                        const presets = appSettings.hypaV3Presets
-
-                        if(presets.length === 0){
-                            alertError("There must be least one preset.")
-                            return
-                        }
-
-                        const id = appSettings.hypaV3PresetId
-                        const preset = presets[id]
-                        const bytesExport = Buffer.from(JSON.stringify({
-                            type: 'risu',
-                            ver: 1,
-                            data: preset
-                        }), 'utf-8')
-
-                        await downloadFile(`hypaV3_export_${preset.name}.json`, bytesExport)
-                        alertNormal(m.successExport())
-                    } catch (error) {
-                        alertError(`${error}`)
-                    }
-                }}>
-                    <DownloadIcon size={24}/>
-                </button>
-
-                <button class="mr-2 text-textcolor2 hover:text-green-500 cursor-pointer" onclick={async() => {
-                    try {
-                        const selectedFile = await selectSingleFile(['json'])
-                        if(!selectedFile) return
-                        const bytesImport = selectedFile.data
-
-                        if(!bytesImport) return
-
-                        const objImport = JSON.parse(Buffer.from(bytesImport).toString('utf-8'))
-
-                        if(objImport.type !== 'risu' || !objImport.data) return
-
-                        const newPreset = createHypaV3Preset(
-                            objImport.data.name || "Imported Preset",
-                            objImport.data.settings || {}
-                        );
-                        const presets = appSettings.hypaV3Presets
-
-                        presets.push(newPreset)
-                        appSettings.hypaV3Presets = presets
-                        appSettings.hypaV3PresetId = appSettings.hypaV3Presets.length - 1
-
-                        alertNormal(m.successImport())
-                    } catch (error) {
-                        alertError(`${error}`)
-                    }
-                }}>
-                    <HardDriveUploadIcon size={24}/>
-                </button>
-            </div>
-
-            {#if appSettings.hypaV3Presets?.[appSettings.hypaV3PresetId]?.settings}
-                {@const settings = appSettings.hypaV3Presets[appSettings.hypaV3PresetId].settings}
-
-                <span class="text-textcolor">{m.summarizationPrompt()} <Help key="summarizationPrompt"/></span>
-                <div class="mb-4">
-                    <TextAreaInput size="sm" placeholder={m.hypaV3Settings_supaMemoryPromptPlaceHolder()} bind:value={settings.summarizationPrompt} />
-                </div>
-                <span class="text-textcolor">{m.reSummarizationPrompt()} <Help key="reSummarizationPrompt"/></span>
-                <div class="mb-4">
-                    <TextAreaInput size="sm" placeholder={m.hypaV3Settings_supaMemoryPromptPlaceHolder()} bind:value={settings.reSummarizationPrompt} />
-                </div>
-                {#await getMaxMemoryRatio() then maxMemoryRatio}
-                <span class="text-textcolor">{m.hypaV3Settings_maxMemoryTokensRatioLabel()}</span>
-                <NumberInput marginBottom disabled size="sm" value={maxMemoryRatio} />
-                {:catch error}
-                <span class="mb-4 text-red-400">{m.hypaV3Settings_maxMemoryTokensRatioError()}</span>
-                {/await}
-                <span class="text-textcolor">{m.hypaV3Settings_memoryTokensRatioLabel()} <Help key="hypaV3MemoryTokensRatio"/></span>
-                <SliderInput marginBottom min={0} max={1} step={0.01} fixed={2} bind:value={settings.memoryTokensRatio} />
-                <span class="text-textcolor">{m.hypaV3Settings_extraSummarizationRatioLabel()} <Help key="hypaV3ExtraSummarizationRatio"/></span>
-                <SliderInput marginBottom min={0} max={1 - settings.memoryTokensRatio} step={0.01} fixed={2} bind:value={settings.extraSummarizationRatio} />
-                <span class="text-textcolor">{m.hypaV3Settings_maxChatsPerSummaryLabel()} <Help key="hypaV3MaxChatsPerSummary"/></span>
-                <NumberInput marginBottom size="sm" min={1} bind:value={settings.maxChatsPerSummary} />
-                <span class="text-textcolor">{m.hypaV3Settings_queryChatCountLabel()} <Help key="hypaV3QueryChatCount"/></span>
-                <NumberInput marginBottom size="sm" min={1} max={20} bind:value={settings.queryChatCount} />
-                <span class="text-textcolor">{m.hypaV3Settings_summaryChunkSeparatorLabel()} <Help key="hypaV3SummaryChunkSeparator"/></span>
-                <TextInput marginBottom size="sm" bind:value={settings.summaryChunkSeparator} />
-                <span class="text-textcolor">{m.hypaV3Settings_recentMemoryRatioLabel()} <Help key="hypaV3RecentMemoryRatio"/></span>
-                <SliderInput marginBottom min={0} max={1} step={0.01} fixed={2} bind:value={settings.recentMemoryRatio} />
-                <span class="text-textcolor">{m.hypaV3Settings_similarMemoryRatioLabel()} <Help key="hypaV3SimilarMemoryRatio"/></span>
-                <SliderInput marginBottom min={0} max={1} step={0.01} fixed={2} bind:value={settings.similarMemoryRatio} />
-                <span class="text-textcolor">{m.hypaV3Settings_randomMemoryRatioLabel()} <Help key="hypaV3RandomMemoryRatio"/></span>
-                <NumberInput marginBottom disabled size="sm" value={parseFloat((1 - settings.recentMemoryRatio - settings.similarMemoryRatio).toFixed(2))} />
-                <div class="mb-2 flex items-center">
-                    <Check name={m.hypaV3Settings_preserveOrphanedMemoryLabel()} bind:check={settings.preserveOrphanedMemory} />
-                    <Help key="hypaV3PreserveOrphanedMemory"/>
-                </div>
-                <div class="mb-2 flex items-center">
-                    <Check name={m.hypaV3Settings_applyRegexScriptWhenRerollingLabel()} bind:check={settings.processRegexScript} />
-                    <Help key="hypaV3ProcessRegexScript"/>
-                </div>
-                <div class="mb-2 flex items-center">
-                    <Check name={m.hypaV3Settings_doNotSummarizeUserMessageLabel()} bind:check={settings.doNotSummarizeUserMessage} />
-                    <Help key="hypaV3DoNotSummarizeUserMessage"/>
-                </div>
-                <Accordion name="Advanced Settings" styled>
-                    <div class="mb-2 flex items-center">
-                        <Check name="Use Experimental Implementation" bind:check={settings.useExperimentalImpl} />
-                        <Help key="hypaV3UseExperimentalImpl"/>
-                    </div>
-                    <div class="mb-2 flex items-center">
-                        <Check name="Always Toggle On" bind:check={settings.alwaysToggleOn} />
-                        <Help key="hypaV3AlwaysToggleOn"/>
-                    </div>
-                    {#if settings.useExperimentalImpl}
-                        <span class="text-textcolor">Summarization Requests Per Minute <Help key="hypaV3SummarizationRequestsPerMinute"/></span>
-                        <NumberInput marginBottom size="sm" min={1} bind:value={settings.summarizationRequestsPerMinute} />
-                        <span class="text-textcolor">Summarization Max Concurrent <Help key="hypaV3SummarizationMaxConcurrent"/></span>
-                        <NumberInput marginBottom size="sm" min={1} max={10} bind:value={settings.summarizationMaxConcurrent} />
-                        <span class="text-textcolor">Embedding Requests Per Minute <Help key="hypaV3EmbeddingRequestsPerMinute"/></span>
-                        <NumberInput marginBottom size="sm" min={1} bind:value={settings.embeddingRequestsPerMinute} />
-                        <span class="text-textcolor">Embedding Max Concurrent <Help key="hypaV3EmbeddingMaxConcurrent"/></span>
-                        <NumberInput marginBottom size="sm" min={1} max={10} bind:value={settings.embeddingMaxConcurrent} />
-                    {:else}
-                        <div class="mb-2 flex items-center">
-                            <Check name={m.hypaV3Settings_enableSimilarityCorrectionLabel()} bind:check={settings.enableSimilarityCorrection} />
-                            <Help key="hypaV3EnableSimilarityCorrection"/>
-                        </div>
-                    {/if}
-                </Accordion>
-            {/if}
-
-            <div class="mb-8"></div>
-        {:else if (appSettings.supaModelType !== 'none' && appSettings.hypav2 === false && appSettings.hypaV3 === false)}
-            <span class="mb-2 text-textcolor2 text-sm text-wrap wrap-break-word max-w-full">{m.supaDesc()}</span>
-            <span class="text-textcolor mt-4">{m.SuperMemory()} {m.model()}</span>
-            <SelectInput className="mt-2 mb-2" bind:value={appSettings.supaModelType}>
-                <OptionInput value="distilbart" >distilbart-cnn-6-6 (Free/Local)</OptionInput>
-                <OptionInput value="instruct35" >OpenAI 3.5 Turbo Instruct</OptionInput>
-                <OptionInput value="subModel" >{m.submodel()}</OptionInput>
-            </SelectInput>
-            <span class="text-textcolor">{m.maxSupaChunkSize()}</span>
-            <NumberInput size="sm" marginBottom bind:value={appSettings.maxSupaChunkSize} min={100} />
-            {#if appSettings.supaModelType === 'davinci' || appSettings.supaModelType === 'curie' || appSettings.supaModelType === 'instruct35'}
-                <span class="text-textcolor">{m.SuperMemory()} OpenAI Key</span>
-                <TextInput size="sm" marginBottom bind:value={appSettings.supaMemoryKey}/>
-            {/if}
-            {#if appSettings.supaModelType !== 'none'}
-                <span class="text-textcolor">{m.SuperMemory()} Prompt</span>
-                <TextInput size="sm" marginBottom bind:value={appSettings.supaMemoryPrompt} placeholder="Leave it blank to use default"/>
-            {/if}
-            <div class="flex mb-4">
-                <Check bind:check={appSettings.hypaMemory} name={m.enable() + ' ' + m.HypaMemory()}/>
-            </div>
-        {/if}
-
-        <span class="text-textcolor">{m.embedding()} <Help key="embedding"/></span>
-        <SelectInput className="mb-4" bind:value={appSettings.hypaModel}>
-            <OptionInput value="openai3small">OpenAI text-embedding-3-small</OptionInput>
-            <OptionInput value="openai3large">OpenAI text-embedding-3-large</OptionInput>
-            <OptionInput value="ada">OpenAI Ada</OptionInput>
-            <OptionInput value="voyageContext3">Voyage Context 3</OptionInput>
-            <OptionInput value="custom">Custom (OpenAI-compatible)</OptionInput>
-        </SelectInput>
-
-        {#if appSettings.hypaModel === 'openai3small' || appSettings.hypaModel === 'openai3large' || appSettings.hypaModel === 'ada'}
-            <span class="text-textcolor">OpenAI API Key</span>
-            <TextInput size="sm" marginBottom bind:value={appSettings.supaMemoryKey}/>
-        {/if}
-
-        {#if appSettings.hypaModel === 'custom'}
-            <span class="text-textcolor">URL</span>
-            <TextInput size="sm" marginBottom bind:value={appSettings.hypaCustomSettings.url}/>
-            <span class="text-textcolor">Key/Password</span>
-            <TextInput size="sm" marginBottom bind:value={appSettings.hypaCustomSettings.key}/>
-            <span class="text-textcolor">Request Model</span>
-            <TextInput size="sm" marginBottom bind:value={appSettings.hypaCustomSettings.model}/>
-        {/if}
-
-        {#if appSettings.hypaModel === 'voyageContext3'}
-            <span class="text-textcolor">Voyage API Key</span>
-            <TextInput size="sm" marginBottom hideText={appSettings.hideApiKey} bind:value={appSettings.voyageApiKey}/>
-        {/if}
-
-    </Accordion>
+    <OtherBotSettingsMemory {appSettings} disabled={submenu !== -1} />
 {/if}
+

@@ -54,7 +54,7 @@ import * as m from "src/paraglide/messages";
         const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
         return {
             id: targetId,
-            name: raw.name ?? "",
+            name: raw.name,
             image: raw.image ?? "",
             settings: createPresetSettings(raw),
         };
@@ -77,15 +77,25 @@ import * as m from "src/paraglide/messages";
         query: () => loadActivePreset(),
     });
     const activePreset = $derived(presetQuery.data?.settings ?? createPresetSettings());
+    interface ProviderLists {
+        order: string[];
+        only: string[];
+        ignore: string[];
+    }
+    /**
+     * Creates empty OpenRouter provider lists for a preset without provider settings.
+     * 프로바이더 설정이 없는 프리셋을 위한 빈 OpenRouter 프로바이더 목록을 생성합니다.
+     *
+     * @returns Empty provider lists. 빈 프로바이더 목록입니다.
+     */
+    function emptyProviderLists(): ProviderLists {
+        return { order: [], only: [], ignore: [] };
+    }
     const provider = $derived(
-        activePreset.openrouterProvider ?? {
-            order: [] as string[],
-            only: [] as string[],
-            ignore: [] as string[],
-        },
+        activePreset.openrouterProvider ?? emptyProviderLists(),
     );
 
-    type ProviderField = "order" | "only" | "ignore";
+    type ProviderField = keyof ProviderLists;
 
     /**
      * Returns a mutable copy of the active preset's OpenRouter provider lists.
@@ -146,13 +156,13 @@ import * as m from "src/paraglide/messages";
 
 <Accordion name={`OpenRouter ${m.settings()}`} styled>
     <div class="flex items-center mb-4">
-        <Check check={settings.openrouterFallback} onChange={(value) => { void persistSetting("openrouterFallback", value) }} name={m.openRouterFallback()}/>
+        <Check check={settings.openrouterFallback} onChange={(value: boolean) => { void persistSetting("openrouterFallback", value) }} name={m.openRouterFallback()}/>
     </div>
     <div class="flex items-center mb-4">
-        <Check check={settings.openrouterMiddleOut} onChange={(value) => { void persistSetting("openrouterMiddleOut", value) }} name={m.openRouterMiddleOut()}/>
+        <Check check={settings.openrouterMiddleOut} onChange={(value: boolean) => { void persistSetting("openrouterMiddleOut", value) }} name={m.openRouterMiddleOut()}/>
     </div>
     <div class="flex items-center mb-4">
-        <Check check={activePreset.useInstructPrompt} onChange={(value) => { void updateActivePreset({ useInstructPrompt: value }) }} name={m.useInstructPrompt()}/>
+        <Check check={activePreset.useInstructPrompt} onChange={(value: boolean) => { void updateActivePreset({ useInstructPrompt: value }) }} name={m.useInstructPrompt()}/>
     </div>
     {#await getOpenRouterProviders()}
         <Accordion name={m.openRouterProviderOrder()} help="openRouterProviderOrder" styled>
@@ -166,11 +176,11 @@ import * as m from "src/paraglide/messages";
         </Accordion>
     {:then openRouterProviders}
         <Accordion name={m.openRouterProviderOrder()} help="openRouterProviderOrder" styled>
-            {#each provider.order as _, i}
+            {#each provider.order as currentValue, i (i)}
                 <span class="text-textcolor mt-4">
                     {m.provider()} {i + 1}
                 </span>
-                <OpenrouterProviderList value={provider.order[i]} onChange={(value) => { void setProviderItem("order", i, value) }} options={openRouterProviders} />
+                <OpenrouterProviderList value={currentValue} onChange={(value: string) => { void setProviderItem("order", i, value) }} options={openRouterProviders} />
             {/each}
             <div class="flex gap-2">
                 <button class="bg-selected text-textcolor p-2 rounded-md" onclick={() => {
@@ -187,11 +197,11 @@ import * as m from "src/paraglide/messages";
         </Accordion>
 
         <Accordion name={m.openRouterProviderOnly()} help="openRouterProviderOnly" styled>
-            {#each provider.only as model, i}
+            {#each provider.only as model, i (i)}
                 <span class="text-textcolor mt-4">
                     {m.provider()} {i + 1}
                 </span>
-                <OpenrouterProviderList value={provider.only[i]} onChange={(value) => { void setProviderItem("only", i, value) }} options={openRouterProviders} />
+                <OpenrouterProviderList value={model} onChange={(value: string) => { void setProviderItem("only", i, value) }} options={openRouterProviders} />
             {/each}
             <div class="flex gap-2">
                 <button class="bg-selected text-textcolor p-2 rounded-md" onclick={() => {
@@ -208,11 +218,11 @@ import * as m from "src/paraglide/messages";
         </Accordion>
 
         <Accordion name={m.openRouterProviderIgnore()} help="openRouterProviderIgnore" styled>
-            {#each provider.ignore as model, i}
+            {#each provider.ignore as model, i (i)}
                 <span class="text-textcolor mt-4">
                     {m.provider()} {i + 1}
                 </span>
-                <OpenrouterProviderList value={provider.ignore[i]} onChange={(value) => { void setProviderItem("ignore", i, value) }} options={openRouterProviders} />
+                <OpenrouterProviderList value={model} onChange={(value: string) => { void setProviderItem("ignore", i, value) }} options={openRouterProviders} />
             {/each}
             <div class="flex gap-2">
                 <button class="bg-selected text-textcolor p-2 rounded-md" onclick={() => {

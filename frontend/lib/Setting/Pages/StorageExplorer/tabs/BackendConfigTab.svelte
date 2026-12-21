@@ -3,42 +3,30 @@
     import {
         AlertCircleIcon,
         ArrowRightLeftIcon,
-        CheckCircle2Icon,
-        CheckIcon,
         CircleQuestionMarkIcon,
-        ClockIcon,
         DatabaseIcon,
         DownloadIcon,
         FolderArchiveIcon,
         HardDriveIcon,
-        InfoIcon,
         LayersIcon,
         RefreshCwIcon,
         ServerIcon,
-        ShieldAlertIcon,
         ShieldCheckIcon,
-        ShieldIcon,
         Trash2Icon,
         UploadIcon,
         ZapIcon
     } from '@lucide/svelte'
-    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";
+    import Button from 'src/lib/UI/GUI/Button.svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
-    import NumberInput from 'src/lib/UI/GUI/NumberInput.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import { alertConfirm, alertError, alertNormal } from 'src/ts/gui/alert'
     import type { NodeVectorCacheStats } from 'src/ts/storage/files/nodeStorage'
-    import { formatBytes, getNodeStorage } from '../utils'
-    import {
-        buildSqlVendorParams,
-        isSqlVendorParamsComplete,
-        type DbVendor,
-        type NodeBackupConfig,
-        type NodeBackupProgressEvent,
-        type SqlVendorConnectionParams,
-        type SqlVendorFormValues
-    } from 'src/ts/storage/sql/nodeStorageTypes'
+    import { getNodeStorage } from '../utils'
+    import type { NodeBackupConfig } from 'src/ts/storage/sql/nodeStorageTypes'
     import type { AssetStorageType, NodeS3ServerConfig, NodeStorageSummary } from '../types'
+    import BackupDatabaseSection from './BackupDatabaseSection.svelte'
+    import VectorCacheSection from './VectorCacheSection.svelte'
 
     interface Props {
         config: NodeS3ServerConfig | null
@@ -62,7 +50,6 @@
         rollingBack: boolean
         purgingLocal: boolean
         backupConfig?: NodeBackupConfig | null
-        initialSection?: 'assets' | 'backup'
         onSelectBackend: (type: AssetStorageType) => void
         onTestConnection: () => void
         onApplyConfiguration: () => void
@@ -94,7 +81,6 @@
         rollingBack,
         purgingLocal,
         backupConfig = null,
-        initialSection = 'assets',
         onSelectBackend,
         onTestConnection,
         onApplyConfiguration,
@@ -110,253 +96,7 @@
     let vectorCacheLoading = $state(false)
     let vectorCacheClearing = $state(false)
     let vectorCacheError = $state('')
-
-    // ── Backup DB Local States ──
-    let localBackup = $state<NodeBackupConfig | null>(null)
-    let backupLoadError = $state('')
-    let backupTesting = $state(false)
-    let backupResyncing = $state(false)
-    let backupRestoring = $state(false)
-    let backupRemoving = $state(false)
-    let backupApplying = $state(false)
-    let backupProgressData = $state<NodeBackupProgressEvent | null>(null)
-
-    $effect(() => {
-        if (initialSection) {
-            activeSection = initialSection
-        }
-    })
-
-    $effect(() => {
-        if (backupConfig) {
-            localBackup = backupConfig
-            if (backupConfig.configured && backupConfig.vendor) {
-                backupVendor = backupConfig.vendor
-                const p = backupConfig.params || {}
-                backupPgConnectionString = p.connectionString || ''
-                backupPoolMax = p.poolMax || 10
-                if (backupConfig.vendor === 'oracle') {
-                    backupOracleUser = p.user || ''
-                    backupOracleTnsAlias = p.tnsAlias || ''
-                    backupOracleWalletPath = p.walletPath || ''
-                } else if (backupConfig.vendor === 'azure') {
-                    backupAzureHost = p.server || ''
-                    backupAzureDatabase = p.database || ''
-                    backupAzureUsername = p.user || ''
-                    backupAzurePort = p.port || 1433
-                }
-                backupMirroring = Boolean(backupConfig.mirroring?.enabled)
-                backupSnapshotEnabled = Boolean(backupConfig.snapshot?.enabled)
-                backupSnapshotInterval = backupConfig.snapshot?.intervalMinutes || 60
-            }
-        }
-    })
-
-    let backupVendor = $state<DbVendor>('postgres')
-    let backupPgConnectionString = $state('')
-    let backupOracleUser = $state('')
-    let backupOraclePassword = $state('')
-    let backupOracleTnsAlias = $state('')
-    let backupOracleWalletPath = $state('')
-    let backupOracleWalletPassword = $state('')
-    let backupAzureHost = $state('')
-    let backupAzureDatabase = $state('')
-    let backupAzureUsername = $state('')
-    let backupAzurePassword = $state('')
-    let backupAzurePort = $state(1433)
-    let backupPoolMax = $state(10)
-    let backupMirroring = $state(true)
-    let backupSnapshotEnabled = $state(false)
-    let backupSnapshotInterval = $state(60)
-
-    function getBackupFormValues(vendor: DbVendor): SqlVendorFormValues {
-        return {
-            connectionString: backupPgConnectionString,
-            server: backupAzureHost,
-            database: backupAzureDatabase,
-            user: vendor === 'oracle' ? backupOracleUser : backupAzureUsername,
-            password: vendor === 'oracle' ? backupOraclePassword : backupAzurePassword,
-            tnsAlias: backupOracleTnsAlias,
-            walletPath: backupOracleWalletPath,
-            walletPassword: backupOracleWalletPassword,
-            port: backupAzurePort,
-            poolMax: backupPoolMax
-        }
-    }
-
-    function buildBackupParams(vendor: DbVendor): SqlVendorConnectionParams {
-        return buildSqlVendorParams(vendor, getBackupFormValues(vendor))
-    }
-
-    function isBackupParamsComplete(vendor: DbVendor): boolean {
-        return isSqlVendorParamsComplete(vendor, getBackupFormValues(vendor))
-    }
-
-    async function refreshBackupStatus() {
-        backupLoadError = ''
-        try {
-            const storage = getNodeStorage()
-            localBackup = await storage.sql.getBackupStatus()
-            if (localBackup.configured && localBackup.vendor) {
-                backupVendor = localBackup.vendor
-                const p = localBackup.params || {}
-                backupPgConnectionString = p.connectionString || ''
-                backupPoolMax = p.poolMax || 10
-                if (localBackup.vendor === 'oracle') {
-                    backupOracleUser = p.user || ''
-                    backupOracleTnsAlias = p.tnsAlias || ''
-                    backupOracleWalletPath = p.walletPath || ''
-                } else if (localBackup.vendor === 'azure') {
-                    backupAzureHost = p.server || ''
-                    backupAzureDatabase = p.database || ''
-                    backupAzureUsername = p.user || ''
-                    backupAzurePort = p.port || 1433
-                }
-                backupMirroring = Boolean(localBackup.mirroring?.enabled)
-                backupSnapshotEnabled = Boolean(localBackup.snapshot?.enabled)
-                backupSnapshotInterval = localBackup.snapshot?.intervalMinutes || 60
-            }
-            onBackupUpdated?.()
-        } catch (error) {
-            localBackup = null
-            backupLoadError = `${error}`
-        }
-    }
-
-    async function testBackupConnection() {
-        if (!backupVendor) {
-            alertError(m.sqlSelectVendorFirst())
-            return
-        }
-        if (!isBackupParamsComplete(backupVendor)) {
-            alertError(m.sqlConfigIncomplete())
-            return
-        }
-        backupTesting = true
-        try {
-            const storage = getNodeStorage()
-            const result = await storage.sql.testBackupConnection(backupVendor, buildBackupParams(backupVendor))
-            if (result.success) {
-                alertNormal(m.sqlConnectionSuccess())
-            } else {
-                alertError(result.error || m.sqlConnectionFailed())
-            }
-        } catch (error) {
-            alertError(error)
-        } finally {
-            backupTesting = false
-        }
-    }
-
-    async function applyBackupConfiguration() {
-        if (!backupVendor) {
-            alertError(m.sqlSelectVendorFirst())
-            return
-        }
-        if (!isBackupParamsComplete(backupVendor)) {
-            alertError(m.sqlConfigIncomplete())
-            return
-        }
-        if (!await alertConfirm(m.sqlBackupApplyConfirm())) {
-            return
-        }
-        backupApplying = true
-        try {
-            const storage = getNodeStorage()
-            localBackup = await storage.sql.configureBackup({
-                vendor: backupVendor,
-                params: buildBackupParams(backupVendor),
-                mirroring: { enabled: backupMirroring },
-                snapshot: { enabled: backupSnapshotEnabled, intervalMinutes: backupSnapshotInterval }
-            })
-            alertNormal(m.sqlBackupApplySuccess())
-            await refreshBackupStatus()
-        } catch (error) {
-            alertError(error)
-        } finally {
-            backupApplying = false
-        }
-    }
-
-    async function resyncBackupNow() {
-        if (!await alertConfirm(m.sqlBackupResyncConfirm())) {
-            return
-        }
-        backupResyncing = true
-        backupProgressData = {
-            stage: 'reading',
-            percentage: 5,
-            message: m.sqlBackupProgressReading()
-        }
-        try {
-            const storage = getNodeStorage()
-            await storage.sql.resyncBackup((event) => {
-                backupProgressData = event
-            })
-            alertNormal(m.sqlBackupResyncSuccess())
-            await refreshBackupStatus()
-        } catch (error) {
-            alertError(error)
-        } finally {
-            backupResyncing = false
-            setTimeout(() => {
-                backupProgressData = null
-            }, 1200)
-        }
-    }
-
-    async function restoreFromBackupNow() {
-        if (!await alertConfirm(m.sqlBackupRestoreToMainConfirm())) {
-            return
-        }
-        backupRestoring = true
-        backupProgressData = {
-            stage: 'reading',
-            percentage: 5,
-            message: m.sqlBackupProgressRestoring()
-        }
-        try {
-            const storage = getNodeStorage()
-            await storage.sql.restoreFromBackup((event) => {
-                backupProgressData = event
-            })
-            alertNormal(m.sqlBackupRestoreToMainSuccess())
-            setTimeout(() => location.reload(), 500)
-        } catch (error) {
-            alertError(error)
-            backupRestoring = false
-            backupProgressData = null
-        }
-    }
-
-    async function removeBackupConfiguration() {
-        if (!await alertConfirm(m.sqlBackupRemoveConfirm())) {
-            return
-        }
-        backupRemoving = true
-        try {
-            const storage = getNodeStorage()
-            await storage.sql.removeBackup()
-            alertNormal(m.sqlBackupRemoveSuccess())
-            localBackup = null
-            await refreshBackupStatus()
-        } catch (error) {
-            alertError(error)
-        } finally {
-            backupRemoving = false
-        }
-    }
-
-    function formatTime(value: string | null | undefined) {
-        if (!value) return m.sqlBackupNever()
-        return new Date(value).toLocaleString()
-    }
-
-    function queryCacheHitRate() {
-        if (!vectorCache) return 0
-        const total = vectorCache.query.hits + vectorCache.query.misses
-        return total > 0 ? Math.round((vectorCache.query.hits / total) * 100) : 0
-    }
+    let backupStatus = $state<NodeBackupConfig | null>(null)
 
     async function refreshVectorCache() {
         if (vectorCacheLoading) return
@@ -379,15 +119,14 @@
             alertNormal(`벡터 캐시를 정리했습니다. 디스크 ${cleared.vector.diskIndexes}개, 메모리 ${cleared.vector.memoryIndexes}개, 쿼리 ${cleared.query.entries}개를 제거했습니다.`)
             await refreshVectorCache()
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             vectorCacheClearing = false
         }
     }
 
     onMount(() => {
-        refreshBackupStatus()
-        refreshVectorCache()
+        void refreshVectorCache()
     })
 </script>
 
@@ -416,12 +155,12 @@
             >
                 <ShieldCheckIcon class="h-4 w-4 shrink-0" />
                 <span>{m.sqlBackupTitle()}</span>
-                {#if localBackup?.configured}
-                    <span class="rounded-full px-1.5 py-0.2 text-[10px] font-mono shrink-0 {localBackup.enabled ? 'bg-darkbutton border border-darkborderc text-textcolor flex items-center gap-1' : 'bg-darkbutton text-textcolor2'}">
-                        {#if localBackup.enabled}
+                {#if backupStatus?.configured}
+                    <span class="rounded-full px-1.5 py-0.2 text-[10px] font-mono shrink-0 {backupStatus.enabled ? 'bg-darkbutton border border-darkborderc text-textcolor flex items-center gap-1' : 'bg-darkbutton text-textcolor2'}">
+                        {#if backupStatus.enabled}
                             <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
                         {/if}
-                        {localBackup.enabled ? m.storageActive() : m.storageInactive()}
+                        {backupStatus.enabled ? m.storageActive() : m.storageInactive()}
                     </span>
                 {/if}
             </button>
@@ -431,7 +170,7 @@
                 class="flex items-center gap-2 rounded-lg px-3.5 py-1.5 transition-all cursor-pointer {activeSection === 'cache' ? 'bg-selected text-textcolor font-semibold shadow-xs' : 'text-textcolor2 hover:text-textcolor'}"
                 onclick={() => {
                     activeSection = 'cache'
-                    refreshVectorCache()
+                    void refreshVectorCache()
                 }}
             >
                 <ZapIcon class="h-4 w-4 shrink-0" />
@@ -520,7 +259,7 @@
                             <div class="text-[11px] text-textcolor2 truncate">RustFS, MinIO, S3, R2</div>
                         </div>
                     </div>
-                    {#if config?.storageType === 's3' && config?.enabled}
+                    {#if config?.storageType === 's3' && config.enabled}
                         <span class="rounded-full bg-blue-500/15 border border-blue-500/30 px-2 py-0.5 text-[10px] font-semibold text-blue-300 shrink-0 flex items-center gap-1">
                             <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
                             {m.storageActive()}
@@ -545,7 +284,7 @@
                             <div class="text-[11px] text-textcolor2 truncate">Azure SQL / MSSQL Blob</div>
                         </div>
                     </div>
-                    {#if config?.storageType === 'azuresql' && config?.enabled}
+                    {#if config?.storageType === 'azuresql' && config.enabled}
                         <span class="rounded-full bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 text-[10px] font-semibold text-sky-300 shrink-0 flex items-center gap-1">
                             <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
                             {m.storageActive()}
@@ -859,7 +598,7 @@
                         </div>
 
                         <!-- Purge Redundant Local Files (if applicable) -->
-                        {#if config?.enabled && (storageSummary?.localFs?.totalObjects ?? 0) > 0}
+                        {#if config?.enabled && (storageSummary?.localFs.totalObjects ?? 0) > 0}
                             <div class="flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3">
                                 <div class="flex items-center gap-3 min-w-0">
                                     <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-500/20 text-rose-400 border border-rose-500/40">
@@ -870,7 +609,7 @@
                                             {m.storagePurgeLocalFs()}
                                         </div>
                                         <div class="text-[11px] text-rose-300/80 truncate">
-                                            중복 로컬 파일 {(storageSummary?.localFs?.totalObjects ?? 0).toLocaleString()}개 정리
+                                            중복 로컬 파일 {(storageSummary?.localFs.totalObjects ?? 0).toLocaleString()}개 정리
                                         </div>
                                     </div>
                                 </div>
@@ -900,527 +639,24 @@
     <!-- SECTION 2: VECTOR / EMBEDDING CACHE                          -->
     <!-- ══════════════════════════════════════════════════════════════ -->
     {#if activeSection === 'cache'}
-        <div class="rounded-2xl border border-darkborderc bg-darkbg p-4 sm:p-5 shadow-xs space-y-5">
-            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-darkborderc/60 pb-4">
-                <div class="flex items-center gap-3">
-                    <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-darkbutton border border-darkborderc text-amber-300">
-                        <ZapIcon class="h-5 w-5" />
-                    </div>
-                    <div>
-                        <h3 class="text-sm sm:text-base font-bold text-textcolor">서버 벡터 캐시</h3>
-                        <p class="mt-0.5 text-xs text-textcolor2">Hypa 검색용 문서 벡터와 반복 쿼리 임베딩의 현재 사용량을 확인합니다.</p>
-                    </div>
-                </div>
-                <div class="flex items-center gap-2">
-                    <button
-                        type="button"
-                        class="flex items-center gap-1.5 rounded-lg border border-darkborderc bg-darkbutton px-3 py-2 text-xs text-textcolor2 hover:text-textcolor disabled:opacity-50 cursor-pointer"
-                        onclick={refreshVectorCache}
-                        disabled={vectorCacheLoading || vectorCacheClearing}
-                    >
-                        <RefreshCwIcon class="h-3.5 w-3.5 {vectorCacheLoading ? 'animate-spin' : ''}" />
-                        새로고침
-                    </button>
-                    <button
-                        type="button"
-                        class="flex items-center gap-1.5 rounded-lg border border-draculared/40 bg-draculared/10 px-3 py-2 text-xs text-draculared hover:bg-draculared/15 disabled:opacity-50 cursor-pointer"
-                        onclick={clearVectorCacheNow}
-                        disabled={vectorCacheLoading || vectorCacheClearing}
-                    >
-                        <Trash2Icon class="h-3.5 w-3.5" />
-                        {vectorCacheClearing ? '정리 중...' : '캐시 비우기'}
-                    </button>
-                </div>
-            </div>
-
-            {#if vectorCacheError}
-                <div class="rounded-xl border border-draculared/40 bg-draculared/10 p-3 text-xs text-draculared">{vectorCacheError}</div>
-            {:else if vectorCache}
-                <div class="grid grid-cols-1 gap-3 lg:grid-cols-3">
-                    <div class="rounded-xl border border-darkborderc bg-bgcolor/40 p-4 space-y-3">
-                        <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-semibold text-textcolor">RAM Vector Index</span>
-                            <span class="rounded-full bg-darkbutton px-2 py-0.5 text-[10px] font-mono text-textcolor2">{vectorCache.vector.memory.indexes} indexes</span>
-                        </div>
-                        <div class="text-2xl font-bold text-textcolor">{formatBytes(vectorCache.vector.memory.bytes)}</div>
-                        <div class="grid grid-cols-2 gap-2 text-[11px] text-textcolor2">
-                            <span>Vectors</span><span class="text-right font-mono text-textcolor">{vectorCache.vector.memory.vectors}</span>
-                            <span>Global limit</span><span class="text-right font-mono text-textcolor">{formatBytes(vectorCache.vector.limits.memoryBytes)}</span>
-                        </div>
-                    </div>
-
-                    <div class="rounded-xl border border-darkborderc bg-bgcolor/40 p-4 space-y-3">
-                        <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-semibold text-textcolor">Persistent Vector Cache</span>
-                            <span class="rounded-full bg-darkbutton px-2 py-0.5 text-[10px] font-mono text-textcolor2">{vectorCache.vector.disk.indexes} indexes</span>
-                        </div>
-                        <div class="text-2xl font-bold text-textcolor">{formatBytes(vectorCache.vector.disk.bytes)}</div>
-                        <div class="grid grid-cols-2 gap-2 text-[11px] text-textcolor2">
-                            <span>Vectors</span><span class="text-right font-mono text-textcolor">{vectorCache.vector.disk.vectors}</span>
-                            <span>Disk limit</span><span class="text-right font-mono text-textcolor">{formatBytes(vectorCache.vector.limits.diskBytes)}</span>
-                            <span>Pending writes</span><span class="text-right font-mono text-textcolor">{vectorCache.vector.disk.pendingWrites}</span>
-                        </div>
-                    </div>
-
-                    <div class="rounded-xl border border-darkborderc bg-bgcolor/40 p-4 space-y-3">
-                        <div class="flex items-center justify-between gap-2">
-                            <span class="text-xs font-semibold text-textcolor">Query Embedding LRU</span>
-                            <span class="rounded-full bg-darkbutton px-2 py-0.5 text-[10px] font-mono text-textcolor2">{queryCacheHitRate()}% hit</span>
-                        </div>
-                        <div class="text-2xl font-bold text-textcolor">{formatBytes(vectorCache.query.bytes)}</div>
-                        <div class="grid grid-cols-2 gap-2 text-[11px] text-textcolor2">
-                            <span>Entries</span><span class="text-right font-mono text-textcolor">{vectorCache.query.entries}</span>
-                            <span>Hits / Misses</span><span class="text-right font-mono text-textcolor">{vectorCache.query.hits} / {vectorCache.query.misses}</span>
-                            <span>Coalesced</span><span class="text-right font-mono text-textcolor">{vectorCache.query.coalesced}</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="flex items-start gap-2.5 rounded-xl border border-darkborderc bg-bgcolor/40 p-3.5 text-xs text-textcolor2">
-                    <InfoIcon class="h-4 w-4 shrink-0 mt-0.5" />
-                    <span class="leading-relaxed">캐시를 비워도 채팅이나 Hypa 메모리 데이터는 삭제되지 않습니다. 다음 검색에서 필요한 임베딩만 자동으로 다시 생성됩니다.</span>
-                </div>
-            {:else if vectorCacheLoading}
-                <div class="flex min-h-36 items-center justify-center gap-2 text-sm text-textcolor2">
-                    <RefreshCwIcon class="h-4 w-4 animate-spin" />
-                    캐시 상태를 불러오는 중...
-                </div>
-            {/if}
-        </div>
+        <VectorCacheSection
+            stats={vectorCache}
+            loading={vectorCacheLoading}
+            clearing={vectorCacheClearing}
+            error={vectorCacheError}
+            onRefresh={refreshVectorCache}
+            onClear={clearVectorCacheNow}
+        />
     {/if}
-
     <!-- ══════════════════════════════════════════════════════════════ -->
     <!-- SECTION 3: BACKUP DATABASE                                   -->
     <!-- ══════════════════════════════════════════════════════════════ -->
     {#if activeSection === 'backup'}
-        <!-- Backup Vendor Selector Cards (Full Width) -->
-        <div class="rounded-2xl border border-darkborderc bg-darkbg p-4 sm:p-5 shadow-xs space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2.5">
-                    <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-darkbutton text-textcolor border border-darkborderc">
-                        <ShieldCheckIcon class="h-5 w-5" />
-                    </div>
-                    <div class="flex items-center gap-2">
-                        <h3 class="text-sm sm:text-base font-bold text-textcolor">{m.sqlBackupTitle()}</h3>
-                        <button
-                            type="button"
-                            class="text-textcolor2 hover:text-textcolor transition-colors cursor-pointer p-0.5"
-                            title={m.sqlBackupDescription()}
-                            onclick={() => alertNormal(m.sqlBackupDescription())}
-                            aria-label="도움말"
-                        >
-                            <CircleQuestionMarkIcon size={14} />
-                        </button>
-                    </div>
-                </div>
-
-                <div class="flex items-center gap-2">
-                    {#if localBackup}
-                        <span class="rounded-full px-2.5 py-0.5 text-xs font-medium {localBackup.enabled ? 'bg-darkbutton border border-darkborderc text-textcolor flex items-center gap-1' : 'bg-darkbutton text-textcolor2'}">
-                            {#if localBackup.enabled}
-                                <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                            {/if}
-                            {localBackup.enabled ? m.sqlBackupStatusEnabled() : m.sqlBackupStatusDisabled()}
-                        </span>
-                    {/if}
-                    <button
-                        type="button"
-                        class="p-1.5 text-textcolor2 hover:text-textcolor hover:bg-darkbutton rounded-lg transition-colors cursor-pointer"
-                        onclick={refreshBackupStatus}
-                        title="Refresh Backup Status"
-                    >
-                        <RefreshCwIcon class="h-4 w-4" />
-                    </button>
-                </div>
-            </div>
-
-            {#if backupLoadError}
-                <div class="rounded-xl border border-draculared/50 bg-draculared/10 p-3 text-xs text-draculared">
-                    {backupLoadError}
-                </div>
-            {/if}
-
-            <!-- Vendor Selector Cards -->
-            <div class="space-y-2 pt-1">
-                <span class="text-xs font-semibold uppercase tracking-wider text-textcolor2">{m.sqlBackupChooseVendor()}</span>
-                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <button
-                        type="button"
-                        class="rounded-xl border p-4 text-left transition-all cursor-pointer {backupVendor === 'postgres' ? 'border-darkborderc bg-selected text-textcolor ring-1 ring-darkborderc shadow-xs font-medium' : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-darkbg text-textcolor2'}"
-                        onclick={() => backupVendor = 'postgres'}
-                        title={m.sqlVendorPostgresDesc()}
-                    >
-                        <div class="text-xs sm:text-sm font-bold text-textcolor">{m.sqlVendorPostgres()}</div>
-                        <div class="mt-1 text-[11px] text-textcolor2 truncate">{m.sqlVendorPostgresDesc()}</div>
-                    </button>
-
-                    <button
-                        type="button"
-                        class="rounded-xl border p-4 text-left transition-all cursor-pointer {backupVendor === 'oracle' ? 'border-darkborderc bg-selected text-textcolor ring-1 ring-darkborderc shadow-xs font-medium' : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-darkbg text-textcolor2'}"
-                        onclick={() => backupVendor = 'oracle'}
-                        title={m.sqlVendorOracleDesc()}
-                    >
-                        <div class="text-xs sm:text-sm font-bold text-textcolor">{m.sqlVendorOracle()}</div>
-                        <div class="mt-1 text-[11px] text-textcolor2 truncate">{m.sqlVendorOracleDesc()}</div>
-                    </button>
-
-                    <button
-                        type="button"
-                        class="rounded-xl border p-4 text-left transition-all cursor-pointer {backupVendor === 'azure' ? 'border-darkborderc bg-selected text-textcolor ring-1 ring-darkborderc shadow-xs font-medium' : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-darkbg text-textcolor2'}"
-                        onclick={() => backupVendor = 'azure'}
-                        title={m.sqlVendorAzureDesc()}
-                    >
-                        <div class="text-xs sm:text-sm font-bold text-textcolor">{m.sqlVendorAzure()}</div>
-                        <div class="mt-1 text-[11px] text-textcolor2 truncate">{m.sqlVendorAzureDesc()}</div>
-                    </button>
-                </div>
-            </div>
-        </div>
-
-        <!-- 2-Column Responsive Dashboard for Backup (Desktop lg:grid-cols-12) -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-            <!-- Left Main Column: Form & Options (7 cols) -->
-            <div class="lg:col-span-7 xl:col-span-7 space-y-5">
-                <!-- Connection Form Card -->
-                <div class="rounded-2xl border border-darkborderc bg-darkbg p-4 sm:p-6 shadow-xs space-y-4">
-                    <h4 class="text-sm font-bold text-textcolor flex items-center gap-2 border-b border-darkborderc/60 pb-3">
-                        <DatabaseIcon class="h-4 w-4 text-textcolor" />
-                        <span>백업 데이터베이스 연결 정보</span>
-                    </h4>
-
-                    {#if backupVendor === 'postgres'}
-                        <div class="space-y-4">
-                            <div>
-                                <label class="block text-xs font-medium text-textcolor2" for="backup-pg-connection-string">
-                                    {m.postgresConnectionString()}
-                                </label>
-                                <TextInput
-                                    id="backup-pg-connection-string"
-                                    bind:value={backupPgConnectionString}
-                                    fullwidth={true}
-                                    placeholder="postgresql://user:password@host:5432/backup_database"
-                                    className="mt-1 text-xs"
-                                />
-                            </div>
-
-                            <div class="w-full sm:w-48">
-                                <label class="block text-xs font-medium text-textcolor2" for="backup-pool-size">{m.postgresPoolSize()}</label>
-                                <NumberInput id="backup-pool-size" bind:value={backupPoolMax} min={1} max={100} fullwidth={true} className="mt-1 text-xs" />
-                            </div>
-                        </div>
-                    {:else if backupVendor === 'oracle'}
-                        <div class="space-y-4">
-                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-user">{m.oracleUser()}</label>
-                                    <TextInput id="backup-oracle-user" bind:value={backupOracleUser} fullwidth={true} className="mt-1 text-xs" />
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-password">{m.oraclePassword()}</label>
-                                    <TextInput id="backup-oracle-password" bind:value={backupOraclePassword} hideText={true} fullwidth={true} className="mt-1 text-xs" />
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-tns">{m.oracleTnsAlias()}</label>
-                                    <TextInput id="backup-oracle-tns" bind:value={backupOracleTnsAlias} fullwidth={true} className="mt-1 text-xs" />
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-pool">{m.postgresPoolSize()}</label>
-                                    <NumberInput id="backup-oracle-pool" bind:value={backupPoolMax} min={1} max={100} fullwidth={true} className="mt-1 text-xs" />
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-wallet">{m.oracleWalletPath()}</label>
-                                    <TextInput id="backup-oracle-wallet" bind:value={backupOracleWalletPath} fullwidth={true} className="mt-1 text-xs" />
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-oracle-wallet-password">{m.oracleWalletPassword()}</label>
-                                    <TextInput id="backup-oracle-wallet-password" bind:value={backupOracleWalletPassword} hideText={true} fullwidth={true} className="mt-1 text-xs" />
-                                </div>
-                            </div>
-                        </div>
-                    {:else if backupVendor === 'azure'}
-                        <div class="space-y-4">
-                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                                <div class="sm:col-span-2">
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-azure-host">{m.azureHost()}</label>
-                                    <TextInput id="backup-azure-host" bind:value={backupAzureHost} fullwidth={true} placeholder="server.database.windows.net" className="mt-1 text-xs" />
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-azure-port">{m.azurePort()}</label>
-                                    <NumberInput id="backup-azure-port" bind:value={backupAzurePort} min={1} max={65535} fullwidth={true} className="mt-1 text-xs" />
-                                </div>
-                            </div>
-
-                            <div>
-                                <label class="block text-xs font-medium text-textcolor2" for="backup-azure-database">{m.azureDatabase()}</label>
-                                <TextInput id="backup-azure-database" bind:value={backupAzureDatabase} fullwidth={true} className="mt-1 text-xs" />
-                            </div>
-
-                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-azure-username">{m.azureUsername()}</label>
-                                    <TextInput id="backup-azure-username" bind:value={backupAzureUsername} fullwidth={true} className="mt-1 text-xs" />
-                                </div>
-                                <div>
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-azure-password">{m.azurePassword()}</label>
-                                    <TextInput id="backup-azure-password" bind:value={backupAzurePassword} hideText={true} fullwidth={true} className="mt-1 text-xs" />
-                                </div>
-                            </div>
-
-                            <div class="w-full sm:w-48">
-                                <label class="block text-xs font-medium text-textcolor2" for="backup-azure-pool">{m.postgresPoolSize()}</label>
-                                <NumberInput id="backup-azure-pool" bind:value={backupPoolMax} min={1} max={100} fullwidth={true} className="mt-1 text-xs" />
-                            </div>
-                        </div>
-                    {/if}
-                </div>
-
-                <!-- Backup Options: Mirroring & Snapshot -->
-                <div class="rounded-2xl border border-darkborderc bg-darkbg p-4 sm:p-5 shadow-xs space-y-4">
-                    <h4 class="text-sm font-bold text-textcolor flex items-center gap-2 border-b border-darkborderc/60 pb-3">
-                        <ClockIcon class="h-4 w-4 text-textcolor" />
-                        <span>복제 및 스냅샷 옵션</span>
-                    </h4>
-
-                    <div class="rounded-xl border border-darkborderc/80 bg-bgcolor/40 p-3.5 space-y-3">
-                        <div class="flex items-center gap-2">
-                            <CheckInput bind:check={backupMirroring} name={m.sqlBackupMirroring()} />
-                            <button
-                                type="button"
-                                class="text-textcolor2/70 hover:text-textcolor p-0.5 transition-colors cursor-pointer"
-                                title={m.sqlBackupMirroringDescription()}
-                                onclick={() => alertNormal(m.sqlBackupMirroringDescription())}
-                                aria-label="도움말"
-                            >
-                                <CircleQuestionMarkIcon size={14} />
-                            </button>
-                        </div>
-
-                        <div class="space-y-2 pt-2 border-t border-darkborderc/40">
-                            <div class="flex items-center gap-2">
-                                <CheckInput bind:check={backupSnapshotEnabled} name={m.sqlBackupSnapshot()} />
-                                <button
-                                    type="button"
-                                    class="text-textcolor2/70 hover:text-textcolor p-0.5 transition-colors cursor-pointer"
-                                    title={m.sqlBackupSnapshotDescription()}
-                                    onclick={() => alertNormal(m.sqlBackupSnapshotDescription())}
-                                    aria-label="도움말"
-                                >
-                                    <CircleQuestionMarkIcon size={14} />
-                                </button>
-                            </div>
-
-                            {#if backupSnapshotEnabled}
-                                <div class="pl-6 pt-1 w-full sm:w-64">
-                                    <label class="block text-xs font-medium text-textcolor2" for="backup-snapshot-interval">
-                                        {m.sqlBackupSnapshotInterval()}
-                                    </label>
-                                    <NumberInput
-                                        id="backup-snapshot-interval"
-                                        bind:value={backupSnapshotInterval}
-                                        min={5}
-                                        max={1440}
-                                        fullwidth={true}
-                                        className="mt-1 text-xs"
-                                    />
-                                </div>
-                            {/if}
-                        </div>
-                    </div>
-
-                    <!-- Action Toolbar -->
-                    <div class="flex flex-wrap items-center gap-2.5 pt-2">
-                        <Button disabled={busy || backupTesting} onclick={testBackupConnection}>
-                            {backupTesting ? m.s3Testing() : m.s3TestConnection()}
-                        </Button>
-
-                        <Button className="bg-selected hover:opacity-90 font-medium" disabled={busy || backupApplying} onclick={applyBackupConfiguration}>
-                            {backupApplying ? m.s3Applying() : m.sqlBackupApply()}
-                        </Button>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Right Sidebar Column: Live Status & Actions (5 cols) -->
-            <div class="lg:col-span-5 xl:col-span-5 space-y-5">
-                <!-- Live Status Dashboard -->
-                {#if localBackup?.configured}
-                    <div class="rounded-2xl border border-darkborderc bg-darkbg p-4 sm:p-5 shadow-xs text-xs text-textcolor2 space-y-4">
-                        <div class="flex items-center justify-between border-b border-darkborderc/60 pb-3">
-                            <span class="font-bold text-textcolor text-sm flex items-center gap-2">
-                                <ShieldCheckIcon class="h-4 w-4 text-textcolor" />
-                                <span>백업 복제 상태</span>
-                            </span>
-                            {#if localBackup.inFlight && !backupResyncing && !backupRestoring}
-                                <span class="text-xs text-textcolor2 font-mono animate-pulse">{m.sqlBackupInProgress()}</span>
-                            {/if}
-                        </div>
-
-                        <!-- 3 Metric Tiles -->
-                        <div class="grid grid-cols-3 gap-2 font-mono">
-                            <div class="rounded-xl bg-bgcolor/40 p-2.5 border border-darkborderc/60 text-center">
-                                <div class="text-[10px] text-textcolor2 uppercase font-medium">{m.sqlBackupPrimaryRevision()}</div>
-                                <div class="text-base font-bold text-textcolor mt-0.5">#{localBackup.primaryRevision ?? '—'}</div>
-                            </div>
-
-                            <div class="rounded-xl bg-bgcolor/40 p-2.5 border border-darkborderc/60 text-center">
-                                <div class="text-[10px] text-textcolor2 uppercase font-medium">{m.sqlBackupBackupRevision()}</div>
-                                <div class="text-base font-bold text-textcolor mt-0.5">#{localBackup.backupRevision ?? '—'}</div>
-                            </div>
-
-                            <div class="rounded-xl bg-bgcolor/40 p-2.5 border border-darkborderc/60 text-center">
-                                <div class="text-[10px] text-textcolor2 uppercase font-medium">{m.sqlBackupLag()}</div>
-                                <div class="text-base font-bold mt-0.5 {(localBackup.lag ?? 0) > 0 ? 'text-amber-400' : 'text-textcolor'}">
-                                    {localBackup.lag ?? 0}
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="space-y-1.5 pt-1 text-[11px] border-t border-darkborderc/40">
-                            <p class="flex items-center justify-between py-0.5">
-                                <span>{m.sqlBackupLastMirror()}:</span>
-                                <span class="text-textcolor font-mono">{formatTime(localBackup.lastMirrorAt)}</span>
-                            </p>
-                            <p class="flex items-center justify-between py-0.5">
-                                <span>{m.sqlBackupLastSnapshot()}:</span>
-                                <span class="text-textcolor font-mono">{formatTime(localBackup.lastSnapshotAt)}</span>
-                            </p>
-                            <p class="flex items-center justify-between py-0.5">
-                                <span>{m.sqlBackupLastFullSync()}:</span>
-                                <span class="text-textcolor font-mono">{formatTime(localBackup.lastFullSyncAt)}</span>
-                            </p>
-                        </div>
-
-                        {#if localBackup.lastMirrorError}
-                            <p class="text-xs text-draculared bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl">{m.sqlBackupLastError()}: {localBackup.lastMirrorError}</p>
-                        {/if}
-                        {#if localBackup.lastSnapshotError}
-                            <p class="text-xs text-draculared bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl">{m.sqlBackupLastError()}: {localBackup.lastSnapshotError}</p>
-                        {/if}
-                        {#if localBackup.lastFullSyncError}
-                            <p class="text-xs text-draculared bg-rose-500/10 border border-rose-500/20 p-2.5 rounded-xl">{m.sqlBackupLastError()}: {localBackup.lastFullSyncError}</p>
-                        {/if}
-                    </div>
-
-                    <!-- Maintenance & Recovery Card -->
-                    <div class="rounded-2xl border border-darkborderc bg-darkbg p-4 sm:p-5 shadow-xs space-y-4">
-                        <h4 class="text-sm font-bold text-textcolor flex items-center gap-2 border-b border-darkborderc/60 pb-3">
-                            <ZapIcon class="h-4 w-4 text-textcolor" />
-                            <span>유지보수 및 복구 도구</span>
-                        </h4>
-
-                        <div class="space-y-2.5">
-                            <!-- Full Resync Action Item -->
-                            <div class="flex items-center justify-between gap-3 rounded-xl border border-darkborderc/80 bg-bgcolor/40 p-3">
-                                <div class="flex items-center gap-3 min-w-0">
-                                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-darkbutton text-textcolor border border-darkborderc">
-                                        <RefreshCwIcon class="h-4 w-4 {backupResyncing ? 'animate-spin' : ''}" />
-                                    </div>
-                                    <div class="min-w-0">
-                                        <div class="text-xs font-bold text-textcolor">
-                                            {m.sqlBackupResync()}
-                                        </div>
-                                        <div class="text-[11px] text-textcolor2 truncate">메인 데이터베이스 전체 백업</div>
-                                    </div>
-                                </div>
-                                <Button
-                                    size="sm"
-                                    disabled={busy || backupResyncing}
-                                    onclick={resyncBackupNow}
-                                    className="shrink-0 inline-flex items-center gap-1.5 font-medium"
-                                >
-                                    {#if backupResyncing}
-                                        <RefreshCwIcon class="h-3.5 w-3.5 animate-spin" />
-                                        <span>{m.sqlBackupResyncBusy()}</span>
-                                    {:else}
-                                        <span>백업 실행</span>
-                                    {/if}
-                                </Button>
-                            </div>
-
-                            <!-- Restore to Main Action Item -->
-                            <div class="flex items-center justify-between gap-3 rounded-xl border border-darkborderc/80 bg-bgcolor/40 p-3">
-                                <div class="flex items-center gap-3 min-w-0">
-                                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-darkbutton text-textcolor border border-darkborderc">
-                                        <ZapIcon class="h-4 w-4" />
-                                    </div>
-                                    <div class="min-w-0">
-                                        <div class="text-xs font-bold text-textcolor">
-                                            {m.sqlBackupRestoreToMain()}
-                                        </div>
-                                        <div class="text-[11px] text-textcolor2 truncate">백업 DB의 데이터를 메인 DB로 복원</div>
-                                    </div>
-                                </div>
-                                <Button
-                                    size="sm"
-                                    className="shrink-0 inline-flex items-center gap-1.5 font-medium"
-                                    disabled={busy || backupRestoring}
-                                    onclick={restoreFromBackupNow}
-                                >
-                                    {#if backupRestoring}
-                                        <RefreshCwIcon class="h-3.5 w-3.5 animate-spin" />
-                                        <span>{m.sqlBackupRestoringBusy()}</span>
-                                    {:else}
-                                        <span>복구 실행</span>
-                                    {/if}
-                                </Button>
-                            </div>
-
-                            <!-- Remove Backup Action Item -->
-                            <div class="flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3">
-                                <div class="flex items-center gap-3 min-w-0">
-                                    <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-500/20 text-rose-400 border border-rose-500/40">
-                                        <Trash2Icon class="h-4 w-4" />
-                                    </div>
-                                    <div class="min-w-0">
-                                        <div class="text-xs font-bold text-rose-200">
-                                            {m.sqlBackupRemove()}
-                                        </div>
-                                        <div class="text-[11px] text-rose-300/80 truncate">백업 데이터베이스 연결 해제</div>
-                                    </div>
-                                </div>
-                                <Button
-                                    size="sm"
-                                    className="shrink-0 inline-flex items-center gap-1.5 bg-rose-600/30 hover:bg-rose-600/50 text-rose-200 border-rose-500/40 font-medium"
-                                    disabled={busy || backupRemoving}
-                                    onclick={removeBackupConfiguration}
-                                >
-                                    <Trash2Icon class="h-3.5 w-3.5" />
-                                    <span>해제</span>
-                                </Button>
-                            </div>
-                        </div>
-                    </div>
-                {:else}
-                    <!-- Information Card when not configured -->
-                    <div class="rounded-2xl border border-darkborderc/70 bg-darkbg/60 p-4 sm:p-5 shadow-xs space-y-3 text-xs text-textcolor2">
-                        <div class="flex items-center gap-2 font-semibold text-textcolor text-sm">
-                            <ShieldIcon class="h-4.5 w-4.5 text-textcolor" />
-                            <span>백업 데이터베이스 소개</span>
-                        </div>
-                        <p class="leading-relaxed">
-                            메인 데이터베이스와 독립된 별도의 2차 SQL 데이터베이스를 구성하여 실시간 미러링 및 주기적 스냅샷 백업을 수행합니다.
-                        </p>
-                        <ul class="space-y-1.5 text-[11px] leading-relaxed list-disc list-inside pt-1">
-                            <li><strong class="text-textcolor">실시간 미러링</strong>: 메인 DB 변경 즉시 동기화</li>
-                            <li><strong class="text-textcolor">정기 스냅샷</strong>: 지정된 주기마다 전체 일관성 백업</li>
-                            <li><strong class="text-textcolor">원클릭 복구</strong>: 장애 발생 시 백업에서 메인 DB로 즉시 복구</li>
-                        </ul>
-                    </div>
-                {/if}
-
-                <!-- Real-time Progress HUD for Sync/Restore -->
-                {#if (backupResyncing || backupRestoring) && backupProgressData}
-                    <div class="rounded-2xl border border-darkborderc bg-selected p-4 text-textcolor shadow-md animate-in fade-in duration-200">
-                        <div class="flex items-center justify-between text-xs font-semibold">
-                            <span>{backupProgressData.message || (backupRestoring ? m.sqlBackupProgressRestoring() : m.sqlBackupResyncBusy())}</span>
-                            <span class="font-mono text-textcolor">{backupProgressData.percentage}%</span>
-                        </div>
-                        <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-darkbg">
-                            <div class="h-full bg-textcolor2 transition-all duration-300" style="width: {backupProgressData.percentage}%"></div>
-                        </div>
-                    </div>
-                {/if}
-            </div>
-        </div>
+        <BackupDatabaseSection
+            busy={busy}
+            initialConfig={backupConfig}
+            onUpdated={onBackupUpdated}
+            onStatusChange={(status: NodeBackupConfig | null) => backupStatus = status}
+        />
     {/if}
 </div>

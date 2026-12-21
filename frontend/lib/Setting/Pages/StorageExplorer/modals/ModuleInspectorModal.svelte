@@ -58,6 +58,12 @@
         return Array.from(types)
     })
 
+    $effect(() => {
+        for (const asset of filteredAssets) {
+            if (isImageFile(asset.key)) onLoadThumbnail(asset.key)
+        }
+    })
+
     async function copyKey(key: string) {
         try {
             await navigator.clipboard.writeText(key)
@@ -133,7 +139,7 @@
                 <input
                     type="text"
                     bind:value={modalSearch}
-                    placeholder={m.storageSearchAssetsInModal() ?? 'Search asset name or key...'}
+                    placeholder={m.storageSearchAssetsInModal()}
                     class="w-full rounded-lg border border-darkborderc bg-darkbg py-1.5 pl-8 pr-7 text-xs text-textcolor placeholder-textcolor2 focus:border-darkborderc/90 focus:outline-hidden"
                 />
                 {#if modalSearch}
@@ -156,7 +162,7 @@
                         class="rounded-md px-2.5 py-1 text-xs transition-colors cursor-pointer whitespace-nowrap {assetFilter === 'all' ? 'bg-selected text-textcolor font-medium' : 'text-textcolor2 hover:text-textcolor'}"
                         onclick={() => (assetFilter = 'all')}
                     >
-                        {m.storageFilterAll() ?? 'All'} ({module.assets.length})
+                        {m.storageFilterAll()} ({module.assets.length})
                     </button>
                     {#if module.missingAssetsCount > 0}
                         <button
@@ -205,7 +211,6 @@
                                     title={m.storagePreview()}
                                 >
                                     {#if isImageFile(asset.key)}
-                                        {@const _ = onLoadThumbnail(asset.key)}
                                         {#if thumbnailUrls.has(asset.key)}
                                             <img src={thumbnailUrls.get(asset.key)} alt="" class="h-full w-full object-cover" />
                                         {:else}
@@ -248,7 +253,7 @@
                                             type="button"
                                             class="shrink-0 p-0.5 text-textcolor2 hover:text-textcolor transition-colors cursor-pointer"
                                             onclick={() => copyName(displayName)}
-                                            title={copiedName === displayName ? 'Copied name!' : (m.storageCopyOriginalName() ?? 'Copy Original Name')}
+                                            title={copiedName === displayName ? 'Copied name!' : m.storageCopyOriginalName()}
                                         >
                                             {#if copiedName === displayName}
                                                 <CheckIcon class="h-3 w-3 text-green-400" />
@@ -268,7 +273,7 @@
                                         type="button"
                                         class="shrink-0 p-0.5 text-textcolor2 hover:text-textcolor transition-colors cursor-pointer"
                                         onclick={() => copyKey(asset.key)}
-                                        title={copiedKey === asset.key ? 'Copied key!' : (m.storageCopyKey() ?? 'Copy Asset Key')}
+                                        title={copiedKey === asset.key ? 'Copied key!' : m.storageCopyKey()}
                                     >
                                         {#if copiedKey === asset.key}
                                             <CheckIcon class="h-3 w-3 text-green-400" />

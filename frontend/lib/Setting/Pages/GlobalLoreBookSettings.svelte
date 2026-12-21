@@ -12,7 +12,6 @@
 
   let { openLoreList = $bindable(false) }: Props = $props();
   const settingsKeys = ["loreBook", "loreBookPage"] as const;
-  const settingsDefaults = { loreBook: [], loreBookPage: 0 };
   const settingsQuery = createSqlQuery({
     query: async () => {
       trackSettingKeys(settingsKeys);
@@ -20,12 +19,11 @@
       return sql.setting.getMany(settingsKeys);
     },
   });
-  const settings = $derived({
-    ...settingsDefaults,
-    ...(settingsQuery.data ?? {}),
-  });
-  const loreBooks = $derived(settings.loreBook ?? []);
-  const currentLoreBook = $derived(loreBooks[settings.loreBookPage ?? 0] ?? loreBooks[0]);
+  const loreBooks = $derived(settingsQuery.data?.loreBook ?? []);
+  const loreBookPage = $derived(settingsQuery.data?.loreBookPage ?? 0);
+  const currentLoreBook = $derived(
+    loreBooks.at(Math.max(0, loreBookPage)) ?? loreBooks.at(0),
+  );
 </script>
 <h2 class="mb-2 text-2xl font-bold mt-2">{m.globalLoreBook()} <Help key="lorebook" /></h2>
 <button onclick={() => {openLoreList = true}} class="mt-4 drop-shadow-lg p-3 flex justify-center items-center ml-2 mr-2 rounded-lg bg-selected mb-4">{currentLoreBook?.name ?? ""}</button>

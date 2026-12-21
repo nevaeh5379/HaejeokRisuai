@@ -16,7 +16,6 @@
   import { storageVersion } from "src/ts/storage/sql/storageEvents.svelte";
   import {
     checkPluginUpdate,
-    createBlankPlugin,
     importPlugin,
     loadPlugins,
     togglePluginEnabled,
@@ -55,6 +54,70 @@
     await storage.plugin.upsert($state.snapshot(plugin));
   }
 
+  /**
+   * Reads optional argument metadata without assuming the runtime map contains the key.
+   * 런타임 맵에 키가 존재한다고 가정하지 않고 선택적 인자 메타데이터를 읽습니다.
+   *
+   * @param plugin - Plugin metadata to inspect. 검사할 플러그인 메타데이터입니다.
+   * @param arg - Argument key to look up. 조회할 인자 키입니다.
+   * @returns Argument metadata when present, otherwise undefined. 존재하면 인자 메타데이터, 없으면 undefined입니다.
+   */
+  function getArgMeta(plugin: PluginMetadata, arg: string) {
+    return Object.hasOwn(plugin.argMeta, arg) ? plugin.argMeta[arg] : undefined;
+  }
+
+  /**
+   * Reads a plugin argument as a string for text-based controls.
+   * 텍스트 기반 컨트롤을 위해 플러그인 인자를 문자열로 읽습니다.
+   *
+   * @param plugin - Plugin metadata containing the argument. 인자를 포함한 플러그인 메타데이터입니다.
+   * @param arg - Argument key to read. 읽을 인자 키입니다.
+   * @returns Current argument value coerced to a string. 문자열로 변환된 현재 인자 값입니다.
+   */
+  function readRealArgString(plugin: PluginMetadata, arg: string): string {
+    if (!Object.hasOwn(plugin.realArg, arg)) return "";
+    const value = plugin.realArg[arg];
+    return typeof value === "string" ? value : String(value);
+  }
+
+  /**
+   * Writes a string value into a plugin argument map.
+   * 문자열 값을 플러그인 인자 맵에 기록합니다.
+   *
+   * @param plugin - Plugin metadata to mutate. 변경할 플러그인 메타데이터입니다.
+   * @param arg - Argument key to update. 갱신할 인자 키입니다.
+   * @param value - New string value. 새 문자열 값입니다.
+   */
+  function writeRealArgString(plugin: PluginMetadata, arg: string, value: string) {
+    plugin.realArg[arg] = value;
+  }
+
+  /**
+   * Reads a plugin argument as a number for numeric controls.
+   * 숫자 컨트롤을 위해 플러그인 인자를 숫자로 읽습니다.
+   *
+   * @param plugin - Plugin metadata containing the argument. 인자를 포함한 플러그인 메타데이터입니다.
+   * @param arg - Argument key to read. 읽을 인자 키입니다.
+   * @returns Current argument value coerced to a number. 숫자로 변환된 현재 인자 값입니다.
+   */
+  function readRealArgNumber(plugin: PluginMetadata, arg: string): number {
+    if (!Object.hasOwn(plugin.realArg, arg)) return 0;
+    const value = plugin.realArg[arg];
+    return typeof value === "number" ? value : Number(value);
+  }
+
+  /**
+   * Writes a numeric value into a plugin argument map.
+   * 숫자 값을 플러그인 인자 맵에 기록합니다.
+   *
+   * @param plugin - Plugin metadata to mutate. 변경할 플러그인 메타데이터입니다.
+   * @param arg - Argument key to update. 갱신할 인자 키입니다.
+   * @param value - New numeric value. 새 숫자 값입니다.
+   */
+  function writeRealArgNumber(plugin: PluginMetadata, arg: string, value: number) {
+    plugin.realArg[arg] = value;
+  }
+
   $effect(() => {
     void storageVersion.plugin;
     void loadPluginSettings();
@@ -79,7 +142,7 @@
   </div>
 {:else}
   <div class="border-solid border-darkborderc p-2 flex flex-col border-1">
-    {#if !plugins || plugins.length === 0}
+    {#if plugins.length === 0}
       <span class="text-textcolor2">{m.noPlugins()}</span>
     {/if}
     {#each plugins as plugin, i (plugin.id)}
@@ -126,7 +189,7 @@
         {/if}
 
         {#if plugin.customLink}
-          {#each plugin.customLink as link}
+          {#each plugin.customLink as link (link.link)}
             {#if typeof link.link === "string" && (link.link.startsWith("http://") || link.link.startsWith("https://"))}
               <a
                 href={link.link}
@@ -151,7 +214,7 @@
                     m.pluginUpdateFoundInstallIt(),
                   );
                   if (v) {
-                    updatePlugin(plugin);
+                    void updatePlugin(plugin);
                   }
                 }}
               >
@@ -185,10 +248,8 @@
             if (v) {
               const storage = await getSqlStorage();
               const active = await storage.preset.active.get();
-              const targetId =
-                active?.id ??
-                (await storage.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-                null;
+              const firstPreset = (await storage.preset.list({ offset: 0, limit: 1 })).at(0);
+              const targetId = active?.id ?? firstPreset?.id ?? null;
               if (targetId) {
                 const fields = await storage.preset.read(
                   targetId,
@@ -217,10 +278,11 @@
         <!--List up args-->
       {:else if Object.keys(plugin.arguments).filter((i) => !i.startsWith("hidden_")).length > 0 && showParams.includes(i)}
         <div class="flex flex-col mt-2 bg-dark-900/50 p-3">
-          {#each Object.keys(plugin.arguments) as arg}
+          {#each Object.keys(plugin.arguments) as arg (arg)}
+            {@const meta = getArgMeta(plugin, arg)}
             {#if !arg.startsWith("hidden_")}
-              {#if typeof plugin?.argMeta?.[arg]?.divider === "string"}
-                {#if plugin?.argMeta?.[arg]?.divider}
+              {#if typeof meta?.divider === "string"}
+                {#if meta.divider}
                   <div class="flex items-center mt-6">
                     <div
                       aria-hidden="true"
@@ -228,7 +290,7 @@
                     ></div>
                     <div class="relative flex justify-center">
                       <span class="px-2 text-sm text-textarea text-nowrap">
-                        {plugin?.argMeta?.[arg]?.divider}
+                        {meta.divider}
                       </span>
                     </div>
                     <div
@@ -244,32 +306,32 @@
                 {/if}
               {/if}
               <span class="mb-2 mt-6">
-                {plugin?.argMeta?.[arg]?.name || arg}
+                {meta?.name || arg}
               </span>
-              {#if plugin?.argMeta?.[arg]?.description}
+              {#if meta?.description}
                 <span class="mb-2 text-sm text-textcolor2">
-                  {plugin?.argMeta?.[arg]?.description}
+                  {meta.description}
                 </span>
               {/if}
               {#if Array.isArray(plugin.arguments[arg])}
                 <SelectInput
                   className="mt-2 mb-4"
-                  bind:value={plugins[i].realArg[arg] as string}
+                  bind:value={() => readRealArgString(plugins[i], arg), (value: string) => { writeRealArgString(plugins[i], arg, value); }}
                   onchange={() => void savePluginArg(plugins[i])}
                 >
-                  {#each plugin.arguments[arg] as a}
+                  {#each plugin.arguments[arg] as a (a)}
                     <OptionInput value={a}>a</OptionInput>
                   {/each}
                 </SelectInput>
               {:else if plugin.arguments[arg] === "string"}
-                {#if plugin?.argMeta?.[arg]?.textarea}
+                {#if meta?.textarea}
                   <TextAreaInput
-                    bind:value={plugins[i].realArg[arg] as string}
+                    bind:value={() => readRealArgString(plugins[i], arg), (value: string) => { writeRealArgString(plugins[i], arg, value); }}
                     onInput={() => void savePluginArg(plugins[i])}
-                    placeholder={plugin?.argMeta?.[arg]?.placeholder}
+                    placeholder={meta.placeholder}
                   />
-                {:else if plugin?.argMeta?.[arg]?.radio}
-                  {#each plugin?.argMeta?.[arg]?.radio?.split(",") as radioOption}
+                {:else if meta?.radio}
+                  {#each meta.radio.split(",") as radioOption (radioOption)}
                     <CheckInput
                       check={plugins[i].realArg[arg] ===
                         radioOption.split("|").at(-1)}
@@ -286,13 +348,13 @@
                   {/each}
                 {:else}
                   <TextInput
-                    bind:value={plugins[i].realArg[arg] as string}
+                    bind:value={() => readRealArgString(plugins[i], arg), (value: string) => { writeRealArgString(plugins[i], arg, value); }}
                     oninput={() => void savePluginArg(plugins[i])}
-                    placeholder={plugin?.argMeta?.[arg]?.placeholder}
+                    placeholder={meta?.placeholder}
                   />
                 {/if}
-              {:else if plugin.arguments[arg] === "int"}
-                {#if plugin?.argMeta?.[arg]?.checkbox}
+              {:else}
+                {#if meta?.checkbox}
                   <CheckInput
                     check={plugins[i].realArg[arg] === "1"}
                     onChange={(e) => {
@@ -300,12 +362,12 @@
                       void savePluginArg(plugins[i]);
                     }}
                     margin={false}
-                    name={plugin?.argMeta?.[arg]?.checkbox === "1"
+                    name={meta.checkbox === "1"
                       ? m.enable()
-                      : plugin?.argMeta?.[arg]?.checkbox}
+                      : meta.checkbox}
                   />
-                {:else if plugin?.argMeta?.[arg]?.radio}
-                  {#each plugin?.argMeta?.[arg]?.radio?.split(",") as radioOption}
+                {:else if meta?.radio}
+                  {#each meta.radio.split(",") as radioOption (radioOption)}
                     <CheckInput
                       check={plugins[i].realArg[arg] ===
                         parseInt(radioOption.split("|").at(-1) ?? "", 10)}
@@ -324,9 +386,9 @@
                   {/each}
                 {:else}
                   <NumberInput
-                    bind:value={plugins[i].realArg[arg] as number}
+                    bind:value={() => readRealArgNumber(plugins[i], arg), (value: number) => { writeRealArgNumber(plugins[i], arg, value); }}
                     onChange={() => void savePluginArg(plugins[i])}
-                    placeholder={plugin?.argMeta?.[arg]?.placeholder}
+                    placeholder={meta?.placeholder}
                   />
                 {/if}
               {/if}
@@ -339,7 +401,7 @@
   <div class="text-textcolor2 mt-2 flex gap-2">
     <button
       onclick={() => {
-        importPlugin();
+        void importPlugin();
       }}
       class="hover:text-textcolor cursor-pointer"
       data-testid="settings-plugin-import-button"
@@ -362,10 +424,11 @@
             break;
           case 1: {
             const response = await fetch("/plugin_start.7z");
-            if (!response.ok)
+            if (!response.ok) {
               throw new Error(
                 `Failed to load plugin template (${response.status})`,
               );
+            }
             await downloadFile(
               "plugin_starter.7z",
               await response.arrayBuffer(),

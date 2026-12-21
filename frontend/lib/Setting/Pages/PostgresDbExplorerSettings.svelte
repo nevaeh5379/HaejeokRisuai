@@ -1,5 +1,6 @@
 <script lang="ts">
     import { onDestroy, onMount } from 'svelte'
+    import { SvelteMap, SvelteSet } from 'svelte/reactivity'
     import {
         RefreshCwIcon,
         SettingsIcon,
@@ -44,8 +45,8 @@
     let error = $state('')
 
     // Thumbnail cache for Bot avatars in Stats tab
-    let thumbnailUrls = $state<Map<string, string>>(new Map())
-    const thumbnailLoads = new Set<string>()
+    let thumbnailUrls = new SvelteMap<string, string>()
+    const thumbnailLoads = new SvelteSet<string>()
     let thumbnailCacheDisposed = false
     let remoteBotStats = $state<BotChatStats[] | null>(null)
 
@@ -105,7 +106,7 @@
             totalOutputTokens,
             totalTokens: totalInputTokens + totalOutputTokens,
             totalModules: moduleCount,
-            totalLorebooks: (loreBook?.length ?? 0),
+            totalLorebooks: loreBook.length,
             totalTables: tables.length,
             totalRows
         }
@@ -118,52 +119,119 @@
         return forageStorage.realStorage
     }
 
-    function setThumbnailUrl(key: string, url: string) {
-        if (thumbnailCacheDisposed) {
-            if (url.startsWith('blob:')) URL.revokeObjectURL(url)
-            return
-        }
-        const previous = thumbnailUrls.get(key)
-        if (previous?.startsWith('blob:') && previous !== url) {
-            URL.revokeObjectURL(previous)
-        }
-        thumbnailUrls.delete(key)
-        thumbnailUrls.set(key, url)
-        const maxEntries = lowSpecMode ? 64 : 256
+    /**
+     * Revokes an object URL when it uses the blob protocol.
+     * blob 프로토콜을 사용하는 객체 URL을 해제합니다.
+     *
+     * @param url - Candidate object URL. 후보 객체 URL입니다.
+     */
+    function revokeBlobUrl(url: string | undefined) {
+        if (url?.startsWith('blob:')) URL.revokeObjectURL(url)
+    }
+
+    /**
+     * Evicts the oldest thumbnail URLs until the cache fits the limit.
+     * 캐시가 한도에 맞을 때까지 가장 오래된 썸네일 URL을 제거합니다.
+     *
+     * @param maxEntries - Maximum number of cached URLs. 캐시할 최대 URL 수입니다.
+     */
+    function trimThumbnailCache(maxEntries: number) {
         while (thumbnailUrls.size > maxEntries) {
             const oldestKey = thumbnailUrls.keys().next().value
             if (!oldestKey) break
-            const oldestUrl = thumbnailUrls.get(oldestKey)
-            if (oldestUrl?.startsWith('blob:')) URL.revokeObjectURL(oldestUrl)
+            revokeBlobUrl(thumbnailUrls.get(oldestKey))
             thumbnailUrls.delete(oldestKey)
         }
-        thumbnailUrls = new Map(thumbnailUrls)
+    }
+
+    /**
+     * Stores a thumbnail URL and evicts stale entries.
+     * 썸네일 URL을 저장하고 오래된 항목을 제거합니다.
+     *
+     * @param key - Avatar asset key. 아바타 에셋 키입니다.
+     * @param url - Resolved thumbnail URL. 확인된 썸네일 URL입니다.
+     */
+    function setThumbnailUrl(key: string, url: string) {
+        if (thumbnailCacheDisposed) {
+            revokeBlobUrl(url)
+            return
+        }
+        const previous = thumbnailUrls.get(key)
+        if (previous && previous !== url) revokeBlobUrl(previous)
+        thumbnailUrls.set(key, url)
+        trimThumbnailCache(lowSpecMode ? 64 : 256)
+    }
+
+    /**
+     * Checks whether the key is already a directly usable URL.
+     * 키가 이미 직접 사용 가능한 URL인지 확인합니다.
+     *
+     * @param key - Avatar asset key or URL. 아바타 에셋 키 또는 URL입니다.
+     * @returns Whether the key can be used directly. 키를 직접 사용할 수 있는지 여부입니다.
+     */
+    function isDirectThumbnailUrl(key: string) {
+        return key.startsWith('data:') || key.startsWith('http:') || key.startsWith('https:')
+    }
+
+    /**
+     * Copies thumbnail bytes into a standalone ArrayBuffer BlobPart.
+     * 썸네일 바이트를 독립적인 ArrayBuffer BlobPart로 복사합니다.
+     *
+     * @param data - Thumbnail bytes to copy. 복사할 썸네일 바이트입니다.
+     * @returns Copied bytes backed by a plain ArrayBuffer. 일반 ArrayBuffer로 저장된 복사된 바이트입니다.
+     */
+    function copyBlobBytes(data: Uint8Array): ArrayBuffer {
+        const buffer = new ArrayBuffer(data.byteLength)
+        new Uint8Array(buffer).set(data)
+        return buffer
+    }
+
+    /**
+     * Reads one avatar thumbnail from node storage.
+     * 노드 저장소에서 아바타 썸네일 하나를 읽습니다.
+     *
+     * @param key - Avatar asset key. 아바타 에셋 키입니다.
+     * @returns Thumbnail bytes, or null when unavailable. 썸네일 바이트 또는 사용할 수 없으면 null입니다.
+     */
+    async function readNodeThumbnail(key: string): Promise<Uint8Array | null> {
+        try {
+            const data = await getNodeStorage().getItem(key)
+            return data && data.length > 0 ? new Uint8Array(data) : null
+        } catch {
+            return null
+        }
+    }
+
+    /**
+     * Reads one avatar thumbnail from browser asset storage.
+     * 브라우저 에셋 저장소에서 아바타 썸네일 하나를 읽습니다.
+     *
+     * @param key - Avatar asset key. 아바타 에셋 키입니다.
+     * @returns Thumbnail bytes, or null when unavailable. 썸네일 바이트 또는 사용할 수 없으면 null입니다.
+     */
+    async function readForageThumbnail(key: string): Promise<Uint8Array | null> {
+        try {
+            const data: unknown = await forageStorage.getItem(key)
+            return data instanceof Uint8Array && data.length > 0
+                ? new Uint8Array(data)
+                : null
+        } catch {
+            return null
+        }
     }
 
     async function loadThumbnail(key: string) {
         if (!key || thumbnailUrls.has(key) || thumbnailLoads.has(key)) return
         thumbnailLoads.add(key)
         try {
-            if (key.startsWith('data:') || key.startsWith('http:') || key.startsWith('https:')) {
+            if (isDirectThumbnailUrl(key)) {
                 setThumbnailUrl(key, key)
                 return
             }
-            try {
-                const storage = getNodeStorage()
-                const data = await storage.getItem(key)
-                if (data && data.length > 0) {
-                    const blob = new Blob([data as unknown as BlobPart], { type: getMimeType(key) })
-                    setThumbnailUrl(key, URL.createObjectURL(blob))
-                    return
-                }
-            } catch {}
-            try {
-                const data = await forageStorage.getItem(key)
-                if (data && data.length > 0) {
-                    const blob = new Blob([data as unknown as BlobPart], { type: getMimeType(key) })
-                    setThumbnailUrl(key, URL.createObjectURL(blob))
-                }
-            } catch {}
+            const data = await readNodeThumbnail(key) ?? await readForageThumbnail(key)
+            if (!data) return
+            const blob = new Blob([copyBlobBytes(data)], { type: getMimeType(key) })
+            setThumbnailUrl(key, URL.createObjectURL(blob))
         } finally {
             thumbnailLoads.delete(key)
         }
@@ -173,7 +241,7 @@
         for (const url of thumbnailUrls.values()) {
             URL.revokeObjectURL(url)
         }
-        thumbnailUrls = new Map()
+        thumbnailUrls = new SvelteMap()
     }
 
     async function refreshTables() {
@@ -195,7 +263,7 @@
     }
 
     onMount(() => {
-        refreshTables()
+        void refreshTables()
     })
 
     onDestroy(() => {
@@ -206,7 +274,7 @@
 </script>
 
 <svelte:window
-    onkeydown={(e) => {
+    onkeydown={(e: KeyboardEvent) => {
         if (e.key === 'Escape') {
             close()
         }
@@ -214,8 +282,6 @@
 />
 
 <!-- Backdrop Overlay -->
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-3 md:p-5 lg:p-6 animate-in fade-in duration-200"
     onclick={close}
@@ -261,7 +327,7 @@
             tableCount={tables.length}
             revisionCount={revisions.length}
             botCount={botStats.length}
-            onSelectTab={(tab) => {
+            onSelectTab={(tab: DbExplorerTabType) => {
                 currentTab = tab
             }}
         />
@@ -300,7 +366,7 @@
                         {configEnabled}
                         onRefreshAll={refreshTables}
                         onGoToConfig={() => currentTab = 'config'}
-                        loadTableData={(table, options) => getNodeStorage().sql.table.data(table, options)}
+                        loadTableData={(table: string, options: { offset?: number; limit?: number; sortColumn?: string; sortOrder?: 'asc' | 'desc'; search?: string; columns?: string[] }) => getNodeStorage().sql.table.data(table, options)}
                     />
                 {/if}
             </main>

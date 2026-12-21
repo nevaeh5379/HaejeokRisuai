@@ -28,11 +28,28 @@
         onSwitchTarget
     }: Props = $props()
 
+    // `config`, `thumbnailUrls`, and `onLoadThumbnail` are accepted for parent API
+    // compatibility; the module cards do not render thumbnails.
+    // `config`, `thumbnailUrls`, `onLoadThumbnail`은 상위 페이지 API 호환을 위해 받으며, 모듈 카드는 썸네일을 렌더링하지 않습니다.
+    $effect(() => {
+        void config
+        void thumbnailUrls
+        void onLoadThumbnail
+    })
+
     let moduleSearch = $state('')
     let moduleSort = $state<ModuleSortType>('size_desc')
 
     const totalMissing = $derived(modules.reduce((sum, m) => sum + m.missingAssetsCount, 0))
     const modulesWithMissingCount = $derived(modules.filter((m) => m.missingAssetsCount > 0).length)
+
+    const moduleComparators: Record<ModuleSortType, (a: ModuleStorageInfo, b: ModuleStorageInfo) => number> = {
+        size_desc: (a, b) => b.totalSizeBytes - a.totalSizeBytes,
+        size_asc: (a, b) => a.totalSizeBytes - b.totalSizeBytes,
+        count_desc: (a, b) => b.totalAssets - a.totalAssets,
+        name_asc: (a, b) => a.name.localeCompare(b.name),
+        missing_desc: (a, b) => b.missingAssetsCount - a.missingAssetsCount || b.totalSizeBytes - a.totalSizeBytes
+    }
 
     const filteredModules = $derived.by(() => {
         let list = [...modules]
@@ -40,18 +57,7 @@
             const query = moduleSearch.trim().toLowerCase()
             list = list.filter((m) => m.name.toLowerCase().includes(query))
         }
-        if (moduleSort === 'size_desc') {
-            list.sort((a, b) => b.totalSizeBytes - a.totalSizeBytes)
-        } else if (moduleSort === 'size_asc') {
-            list.sort((a, b) => a.totalSizeBytes - b.totalSizeBytes)
-        } else if (moduleSort === 'count_desc') {
-            list.sort((a, b) => b.totalAssets - a.totalAssets)
-        } else if (moduleSort === 'name_asc') {
-            list.sort((a, b) => a.name.localeCompare(b.name))
-        } else if (moduleSort === 'missing_desc') {
-            list.sort((a, b) => b.missingAssetsCount - a.missingAssetsCount || b.totalSizeBytes - a.totalSizeBytes)
-        }
-        return list
+        return list.sort(moduleComparators[moduleSort])
     })
 </script>
 

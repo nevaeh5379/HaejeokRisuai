@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { z } from "zod";
     import type { HelpKey } from "src/lang";
     import * as m from "src/paraglide/messages";
     import { alertConfirm, alertError, alertNormal } from "src/ts/gui/alert";
@@ -48,6 +49,12 @@
         localBackupWriterBufferKiB: DEFAULT_LOCAL_BACKUP_PERFORMANCE.writerBufferKiB,
         localBackupProgressUpdateMs: DEFAULT_LOCAL_BACKUP_PERFORMANCE.progressUpdateMs,
     };
+    const backupPerformanceSnapshotSchema = z.object({
+        localBackupDatabasePageRecords: z.number(),
+        localBackupFragmentRecords: z.number(),
+        localBackupWriterBufferKiB: z.number(),
+        localBackupProgressUpdateMs: z.number(),
+    });
     const settingsQuery = createSqlQuery({
         query: async () => {
             trackSettingKeys(backupPerformanceKeys);
@@ -69,14 +76,10 @@
         if (settingsInitialized || settingsQuery.data == null) return;
         const values = settings;
         const merged: BackupPerformanceSettings = structuredClone($state.snapshot({
-            localBackupDatabasePageRecords:
-                values.localBackupDatabasePageRecords ?? defaultBackupPerformance.localBackupDatabasePageRecords,
-            localBackupFragmentRecords:
-                values.localBackupFragmentRecords ?? defaultBackupPerformance.localBackupFragmentRecords,
-            localBackupWriterBufferKiB:
-                values.localBackupWriterBufferKiB ?? defaultBackupPerformance.localBackupWriterBufferKiB,
-            localBackupProgressUpdateMs:
-                values.localBackupProgressUpdateMs ?? defaultBackupPerformance.localBackupProgressUpdateMs,
+            localBackupDatabasePageRecords: values.localBackupDatabasePageRecords,
+            localBackupFragmentRecords: values.localBackupFragmentRecords,
+            localBackupWriterBufferKiB: values.localBackupWriterBufferKiB,
+            localBackupProgressUpdateMs: values.localBackupProgressUpdateMs,
         }));
         appSettings = merged;
         lastSettingsSnapshot = JSON.stringify($state.snapshot(merged));
@@ -88,7 +91,8 @@
         const snapshot = $state.snapshot(appSettings);
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastSettingsSnapshot) return;
-        const previous = JSON.parse(lastSettingsSnapshot) as Record<string, unknown>;
+        const parsedPrevious: unknown = JSON.parse(lastSettingsSnapshot);
+        const previous = backupPerformanceSnapshotSchema.parse(parsedPrevious);
         lastSettingsSnapshot = serialized;
         void (async () => {
             const sql = await getSqlStorage();
@@ -135,12 +139,12 @@
         try {
             const result = await migrateLocalInlaysToServer();
             if (result.failed > 0) {
-                alertError(m.inlayMigrationPartial({ migrated: result.migrated, failed: result.failed }));
+                void alertError(m.inlayMigrationPartial({ migrated: result.migrated, failed: result.failed }));
             } else {
                 alertNormal(m.inlayMigrationDone({ count: result.migrated }));
             }
         } catch (error) {
-            alertError(error);
+            void alertError(error);
         } finally {
             inlayMigrating = false;
         }
@@ -155,20 +159,20 @@
 
     async function saveNativeBackup() {
         if (await alertConfirm(m.backupConfirm())) {
-            SaveLocalBackup("native");
+            void SaveLocalBackup("native");
         }
     }
 
     async function saveCompatibleBackup() {
         if (await alertConfirm(m.backupConfirm())) {
-            SaveLocalBackup("compatible");
+            void SaveLocalBackup("compatible");
         }
     }
 
     async function saveDriveBackup() {
         if (await alertConfirm(m.backupConfirm())) {
             localStorage.setItem("backup", "save");
-            checkDriver(isTauri || isNodeServer ? "savetauri" : "save");
+            void checkDriver(isTauri || isNodeServer ? "savetauri" : "save");
         }
     }
 
@@ -177,7 +181,7 @@
             (await alertConfirm(m.backupLoadConfirm())) &&
             (await alertConfirm(m.backupLoadConfirm2()))
         ) {
-            LoadLocalBackup();
+            void LoadLocalBackup();
         }
     }
 
@@ -186,7 +190,7 @@
             (await alertConfirm(m.backupLoadConfirm())) &&
             (await alertConfirm(m.backupLoadConfirm2()))
         ) {
-            loadInternalBackup();
+            void loadInternalBackup();
         }
     }
 
@@ -196,13 +200,13 @@
             (await alertConfirm(m.backupLoadConfirm2()))
         ) {
             localStorage.setItem("backup", "load");
-            checkDriver(isTauri || isNodeServer ? "loadtauri" : "load");
+            void checkDriver(isTauri || isNodeServer ? "loadtauri" : "load");
         }
     }
 
     async function cleanUnusedColdStorage() {
         if (await alertConfirm(m.cleanColdStorageConfirm())) {
-            cleanColdStorage();
+            void cleanColdStorage();
         }
     }
 </script>
@@ -222,10 +226,10 @@
         help="backupSaveSection"
         bind:open={backupSaveOpen}
     >
-        {@render backupAction("backup.saveNative", "saveBackupLocalNative", saveNativeBackup, m.saveBackupLocalNative())}
-        {@render backupAction("backup.saveCompatible", "saveBackupLocalCompatible", saveCompatibleBackup, m.saveBackupLocalCompatible())}
-        {@render backupAction("backup.savePartial", "savePartialLocalBackup", SavePartialLocalBackup, m.savePartialLocalBackup())}
-        {@render backupAction("backup.saveDrive", "savebackup", saveDriveBackup, m.savebackup())}
+        {@render backupAction("backup.saveNative", "saveBackupLocalNative", () => { void saveNativeBackup(); }, m.saveBackupLocalNative())}
+        {@render backupAction("backup.saveCompatible", "saveBackupLocalCompatible", () => { void saveCompatibleBackup(); }, m.saveBackupLocalCompatible())}
+        {@render backupAction("backup.savePartial", "savePartialLocalBackup", () => { void SavePartialLocalBackup(); }, m.savePartialLocalBackup())}
+        {@render backupAction("backup.saveDrive", "savebackup", () => { void saveDriveBackup(); }, m.savebackup())}
     </CollapsibleSettingsSection>
 
     <CollapsibleSettingsSection
@@ -301,9 +305,9 @@
         help="backupRestoreSection"
         bind:open={backupRestoreOpen}
     >
-        {@render backupAction("backup.loadLocal", "loadBackupLocal", restoreLocalBackup, m.loadBackupLocal())}
-        {@render backupAction("backup.loadInternal", "loadInternalBackup", restoreInternalBackup, m.loadInternalBackup())}
-        {@render backupAction("backup.loadDrive", "loadbackup", loadDriveBackup, m.loadbackup())}
+        {@render backupAction("backup.loadLocal", "loadBackupLocal", () => { void restoreLocalBackup(); }, m.loadBackupLocal())}
+        {@render backupAction("backup.loadInternal", "loadInternalBackup", () => { void restoreInternalBackup(); }, m.loadInternalBackup())}
+        {@render backupAction("backup.loadDrive", "loadbackup", () => { void loadDriveBackup(); }, m.loadbackup())}
     </CollapsibleSettingsSection>
 
     <CollapsibleSettingsSection
@@ -311,15 +315,15 @@
         help="dataToolsSection"
         bind:open={dataToolsOpen}
     >
-        {@render backupAction("backup.cleanColdStorage", "cleanColdStorage", cleanUnusedColdStorage, m.cleanColdStorage())}
+        {@render backupAction("backup.cleanColdStorage", "cleanColdStorage", () => { void cleanUnusedColdStorage(); }, m.cleanColdStorage())}
         {#if isRemoteStorage}
             <div class="flex items-center gap-2" data-setting-id="backup.inlayMigration">
-                <Button className="grow" disabled={inlayMigrating} onclick={uploadInlayImages}>
+                <Button className="grow" disabled={inlayMigrating} onclick={() => { void uploadInlayImages(); }}>
                     {inlayMigrating ? m.inlayMigrationRunning() : m.inlayMigrationButton()}
                 </Button>
                 <Help key="inlayMigration" />
             </div>
         {/if}
-        {@render backupAction("backup.exportDataset", "exportAsDataset", exportAsDataset, m.exportAsDataset())}
+        {@render backupAction("backup.exportDataset", "exportAsDataset", () => { void exportAsDataset(); }, m.exportAsDataset())}
     </CollapsibleSettingsSection>
 </div>

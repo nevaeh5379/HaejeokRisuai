@@ -1,5 +1,6 @@
 <script lang="ts">
     import { onMount } from 'svelte'
+    import { z } from 'zod'
     import {
         CopyIcon,
         DatabaseIcon,
@@ -25,7 +26,7 @@
     let newKey = $state('')
     let search = $state('')
     let editor = $state('')
-    let loadedValue = $state<any>(undefined)
+    let loadedValue = $state<unknown>(undefined)
     let busy = $state(false)
     let saving = $state(false)
     let error = $state('')
@@ -45,7 +46,8 @@
 
     const valueBytes = $derived.by(() => {
         try {
-            return new TextEncoder().encode(JSON.stringify(loadedValue) ?? '').byteLength
+            const serialized = loadedValue === undefined ? '' : JSON.stringify(loadedValue)
+            return new TextEncoder().encode(serialized).byteLength
         } catch {
             return 0
         }
@@ -62,9 +64,30 @@
         return `${bytes} B`
     }
 
-    function serialize(value: any) {
-        const json = JSON.stringify(value, null, 2)
-        return json === undefined ? 'null' : json
+    const jsonValueSchema = z.json()
+
+    /**
+     * Parses editor text through the JSON schema before persisting it.
+     * 저장하기 전에 편집기 텍스트를 JSON 스키마로 파싱합니다.
+     *
+     * @param source - JSON text from the editor. 편집기의 JSON 텍스트입니다.
+     * @returns Parsed JSON value. 파싱된 JSON 값입니다.
+     */
+    function parseEditor(source: string) {
+        const raw: unknown = JSON.parse(source)
+        return jsonValueSchema.parse(raw)
+    }
+
+    /**
+     * Serializes a storage value for the editor, normalizing undefined to null.
+     * undefined를 null로 정규화하여 저장소 값을 편집기용으로 직렬화합니다.
+     *
+     * @param value - Value to serialize. 직렬화할 값입니다.
+     * @returns Pretty-printed JSON text. 보기 좋게 들여쓴 JSON 텍스트입니다.
+     */
+    function serialize(value: unknown) {
+        const normalized = value === undefined ? null : value
+        return JSON.stringify(normalized, null, 2)
     }
 
     async function refreshKeys() {
@@ -122,7 +145,7 @@
         saving = true
         error = ''
         try {
-            const parsed = JSON.parse(editor)
+            const parsed = parseEditor(editor)
             const sql = await getSqlStorage()
             await sql.pluginCustomStorage.set(selectedKey, parsed)
             loadedValue = parsed
@@ -147,7 +170,7 @@
         saving = true
         error = ''
         try {
-            const parsed = JSON.parse(editor)
+            const parsed = parseEditor(editor)
             const sql = await getSqlStorage()
             await sql.pluginCustomStorage.set(nextKey, parsed)
             await sql.pluginCustomStorage.delete(selectedKey)
@@ -188,7 +211,7 @@
 
     function prettyPrint() {
         try {
-            editor = JSON.stringify(JSON.parse(editor), null, 2)
+            editor = JSON.stringify(parseEditor(editor), null, 2)
             dirty = true
             error = ''
         } catch {
@@ -203,7 +226,7 @@
     })
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
+<svelte:window onkeydown={(event: KeyboardEvent) => event.key === 'Escape' && close()} />
 
 <div
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-3 md:p-5 lg:p-6"
@@ -272,7 +295,7 @@
                             {keys.length === 0 ? m.pluginStorageExplorerEmpty() : m.pluginStorageExplorerNoMatches()}
                         </div>
                     {:else}
-                        {#each filteredKeys as key}
+                        {#each filteredKeys as key (key)}
                             <button
                                 class="w-full rounded-lg px-3 py-2.5 text-left text-sm transition-colors flex items-center gap-2 {selectedKey === key ? 'bg-violet-500/15 text-textcolor border border-violet-500/25' : 'hover:bg-darkbutton text-textcolor2 border border-transparent'}"
                                 onclick={() => selectKey(key)}
