@@ -34,7 +34,7 @@ import {
   normalizedPersonaSchema,
 } from "../../common/domainSchemas.ts";
 import { promptFieldsBase } from "../../common/projectionBases.ts";
-import { settingKeySchema } from "../../common/settingKeys.ts";
+import { parseKnownSettingKeys } from "../../common/settingKeys.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision, recordAuditEvent } from "./revision.ts";
 
@@ -191,7 +191,7 @@ export async function listSettingKeys(
   const rows = await db.query<{ key: string }>(
     "SELECT key FROM settings ORDER BY key ASC",
   );
-  return rows.map((r) => settingKeySchema.parse(r.key));
+  return parseKnownSettingKeys(rows.map((r) => r.key));
 }
 
 /**

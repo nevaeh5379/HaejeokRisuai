@@ -20,7 +20,7 @@ import {
   withProperty,
 } from "../../common/fieldProjection.ts";
 import { promptFieldsBase } from "../../common/projectionBases.ts";
-import { settingKeySchema } from "../../common/settingKeys.ts";
+import { parseKnownSettingKeys } from "../../common/settingKeys.ts";
 import {
   rebuildSettings,
   splitSetting,
@@ -363,7 +363,7 @@ export async function listSettingKeys(
     .select("key")
     .orderBy("key", "asc")
     .execute();
-  return rows.map((r) => settingKeySchema.parse(r.key));
+  return parseKnownSettingKeys(rows.map((r) => r.key));
 }
 
 /**

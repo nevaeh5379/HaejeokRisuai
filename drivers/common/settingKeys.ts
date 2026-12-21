@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SettingFields } from "../../shared/storage/src/sqlStorageTypes.ts";
 
 /** Every persisted root setting key known to the protocol. */
 const SETTING_KEYS = [
@@ -83,3 +84,27 @@ export const settingKeySchema = z.enum(SETTING_KEYS);
 
 /** Typed root setting key inferred from the schema. */
 export type SettingKey = z.infer<typeof settingKeySchema>;
+
+type AssertNever<T extends never> = T;
+export type SettingKeyExhaustivenessCheck = [
+  AssertNever<Exclude<keyof SettingFields, SettingKey>>,
+  AssertNever<Exclude<SettingKey, keyof SettingFields>>,
+];
+
+/**
+ * Filters raw persisted setting keys down to keys recognized by the current
+ * protocol, safely ignoring legacy or removed rows stored in existing databases.
+ * 저장된 원시 설정 키 목록에서 현재 프로토콜이 인식하는 키만 추려내며, 기존
+ * 데이터베이스에 남아 있는 레거시·제거된 키 행은 안전하게 무시합니다.
+ *
+ * @param keys - Raw key strings read from the settings table. 설정 테이블에서 읽은 원시 키 문자열 목록입니다.
+ * @returns Validated protocol setting keys. 검증된 프로토콜 설정 키 목록입니다.
+ */
+export function parseKnownSettingKeys(keys: readonly string[]): SettingKey[] {
+  const result: SettingKey[] = [];
+  for (const key of keys) {
+    const parsed = settingKeySchema.safeParse(key);
+    if (parsed.success) result.push(parsed.data);
+  }
+  return result;
+}
