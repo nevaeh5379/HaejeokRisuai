@@ -172,6 +172,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.13.0",
     "eslint-plugin-sonarjs": "^4.2.3",
+    "eslint-plugin-svelte": "^3.24.1",
     "fast-check": "^4.10.2",
     "globals": "^17.13.0",
     "happy-dom": "^21.0.4",

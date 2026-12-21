@@ -1,9 +1,34 @@
 import js from "@eslint/js";
 import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
 import sonarjs from "eslint-plugin-sonarjs";
+import svelte from "eslint-plugin-svelte";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 import { defineConfig, globalIgnores } from "eslint/config";
+import svelteConfig from "./svelte.config.js";
+
+const TYPE_CHECKED_PROJECTS = [
+  "./tsconfig.json",
+  "./tsconfig.node.json",
+  "./shared/protocol/tsconfig.json",
+  "./shared/storage/tsconfig.json",
+  "./shared/backup/tsconfig.json",
+  "./frontend/api/remote/tsconfig.json",
+  "./backend/runtimes/node/tsconfig.server.json",
+];
+
+const STRICT_TYPE_AWARE_RULES = {
+  "@typescript-eslint/no-floating-promises": "error",
+  "@typescript-eslint/no-misused-promises": "error",
+  "@typescript-eslint/no-unsafe-argument": "error",
+  "@typescript-eslint/no-unsafe-assignment": "error",
+  "@typescript-eslint/no-unsafe-call": "error",
+  "@typescript-eslint/no-unsafe-member-access": "error",
+  "@typescript-eslint/no-unsafe-return": "error",
+  "@typescript-eslint/no-unnecessary-condition": "error",
+  "@typescript-eslint/only-throw-error": "error",
+  "@typescript-eslint/require-await": "error",
+} as const;
 
 export default defineConfig([
   globalIgnores([
@@ -50,6 +75,7 @@ export default defineConfig([
     },
   },
   tseslint.configs.recommended,
+  ...svelte.configs.recommended,
   {
     files: ["**/*.{ts,mts,cts}"],
     ignores: [
@@ -73,33 +99,32 @@ export default defineConfig([
     ],
     languageOptions: {
       parserOptions: {
-        project: [
-          "./tsconfig.json",
-          "./tsconfig.node.json",
-          "./shared/protocol/tsconfig.json",
-          "./shared/storage/tsconfig.json",
-          "./shared/backup/tsconfig.json",
-          "./frontend/api/remote/tsconfig.json",
-          "./backend/runtimes/node/tsconfig.server.json",
-        ],
+        project: TYPE_CHECKED_PROJECTS,
         tsconfigRootDir: import.meta.dirname,
+        extraFileExtensions: [".svelte"],
+      },
+    },
+    rules: STRICT_TYPE_AWARE_RULES,
+  },
+  {
+    files: ["**/*.svelte", "**/*.svelte.{ts,mts,cts}"],
+    languageOptions: {
+      globals: { ...globals.browser, ...globals.node },
+      parserOptions: {
+        project: TYPE_CHECKED_PROJECTS,
+        tsconfigRootDir: import.meta.dirname,
+        extraFileExtensions: [".svelte"],
+        parser: tseslint.parser,
+        svelteConfig,
       },
     },
     rules: {
-      "@typescript-eslint/no-floating-promises": "error",
-      "@typescript-eslint/no-misused-promises": "error",
-      "@typescript-eslint/no-unsafe-argument": "error",
-      "@typescript-eslint/no-unsafe-assignment": "error",
-      "@typescript-eslint/no-unsafe-call": "error",
-      "@typescript-eslint/no-unsafe-member-access": "error",
-      "@typescript-eslint/no-unsafe-return": "error",
-      "@typescript-eslint/no-unnecessary-condition": "error",
-      "@typescript-eslint/only-throw-error": "error",
-      "@typescript-eslint/require-await": "error",
+      curly: ["error", "multi-line"],
+      ...STRICT_TYPE_AWARE_RULES,
     },
   },
   {
-    files: ["**/*.{ts,mts,cts}"],
+    files: ["**/*.{ts,mts,cts,svelte}"],
     plugins: {
       "@eslint-community/eslint-comments": eslintComments,
       sonarjs,
