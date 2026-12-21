@@ -11,76 +11,166 @@ import { processScriptFull } from "src/ts/process/scripts/scripts";
 import { getModelInfo } from "src/ts/model/modellist";
 import { getModuleLorebooks } from "src/ts/process/modules/modules";
 import type { Message } from "@risuai/protocol/domain/database.ts";
-import {
-  CHARACTER_KEYS,
-  type CharacterFields,
-} from "@risuai/protocol/domain/character.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["haejeok", "plugin", "api"]);
-const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
-  keyof CharacterFields,
-  ...(keyof CharacterFields)[],
-];
+
+type ParseRisuChatOptions = {
+  messageIndex?: number;
+  role?: string;
+  processRegex?: boolean;
+  runVar?: boolean;
+  rmVar?: boolean;
+  tokenizeAccurate?: boolean;
+  cbsConditions?: CbsConditions;
+};
+
+/**
+ * Converts a non-empty readonly key list into a non-empty tuple.
+ * 비어 있지 않은 읽기 전용 키 목록을 비어 있지 않은 튜플로 변환합니다.
+ *
+ * @param keys - Key list to convert. 변환할 키 목록입니다.
+ * @returns Non-empty tuple of the same keys. 동일한 키들의 비어 있지 않은 튜플입니다.
+ */
+function toNonEmptyKeyTuple<K extends string>(
+  first: K,
+  ...rest: readonly K[]
+): [K, ...K[]] {
+  return [first, ...rest];
+}
+
+const CHARACTER_READ_KEYS = toNonEmptyKeyTuple(
+  CHARACTER_KEYS[0],
+  ...CHARACTER_KEYS.slice(1),
+);
+
+/**
+ * Resolves the active character and chat for a parse request.
+ * 파싱 요청에 사용할 활성 캐릭터와 채팅을 확인합니다.
+ *
+ * @returns Active character and chat IDs. 활성 캐릭터와 채팅 ID입니다.
+ */
+function resolveParseTarget(): { chaId: string; chatId: string } {
+  const chaId = activeSelection.chaId;
+  if (!chaId) throw new Error("No character selected");
+  const chatId = activeSelection.chatId;
+  if (!chatId) throw new Error("No active chat found");
+  return { chaId, chatId };
+}
+
+/**
+ * Validates a requested message index against the loaded messages.
+ * 로드된 메시지에 대해 요청된 메시지 인덱스를 검증합니다.
+ *
+ * @param options - Parse options. 파싱 옵션입니다.
+ * @param messageCount - Number of loaded messages. 로드된 메시지 수입니다.
+ * @returns Validated message index. 검증된 메시지 인덱스입니다.
+ */
+function resolveMessageIndex(
+  options: ParseRisuChatOptions | undefined,
+  messageCount: number,
+): number {
+  const chatID = options?.messageIndex ?? -1;
+  if (!Number.isInteger(chatID) || chatID < -1 || chatID >= messageCount) {
+    throw new Error(`Invalid messageIndex: ${chatID}`);
+  }
+  return chatID;
+}
+
+/**
+ * Builds CBS conditions from parse options.
+ * 파싱 옵션으로부터 CBS 조건을 만듭니다.
+ *
+ * @param options - Parse options. 파싱 옵션입니다.
+ * @returns Merged CBS conditions. 병합된 CBS 조건입니다.
+ */
+function buildCbsConditions(
+  options: ParseRisuChatOptions | undefined,
+): CbsConditions {
+  const role = options?.role;
+  return {
+    ...(role ? { chatRole: role } : {}),
+    ...(options?.cbsConditions ?? {}),
+  };
+}
+
+/**
+ * Resolves the AI model of the active preset, falling back to the first
+ * stored preset when no preset is active.
+ * 활성 프리셋의 AI 모델을 확인하고, 활성 프리셋이 없을 경우 저장된 첫 번째
+ * 프리셋으로 대체합니다.
+ *
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @returns Active AI model identifier, or an empty string. 활성 AI 모델
+ * 식별자이거나, 없으면 빈 문자열입니다.
+ */
+async function resolveActiveAiModel(sql: ISqlStorage): Promise<string> {
+  const activePreset = await sql.preset.active.get();
+  if (activePreset) {
+    return (await activePreset.get("aiModel")).aiModel;
+  }
+  const firstPresets = await sql.preset.list({ offset: 0, limit: 1 });
+  if (firstPresets.length === 0) return "";
+  return (await sql.preset.read(firstPresets[0].id, "aiModel")).aiModel;
+}
+
+/**
+ * Appends a user message to a chat at the next message position.
+ * 채팅의 다음 메시지 위치에 사용자 메시지를 추가합니다.
+ *
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param chatId - Target chat ID. 대상 채팅 ID입니다.
+ * @param message - Message text to append. 추가할 메시지 텍스트입니다.
+ */
+async function appendUserMessage(
+  sql: ISqlStorage,
+  chatId: string,
+  message: string,
+): Promise<void> {
+  const appendedUserMessage: Message = {
+    role: "user",
+    data: message,
+    chatId: v4(),
+    time: Date.now(),
+  };
+  const existingMessages = await sql.message.list(chatId, {
+    mode: "full",
+  });
+  await sql.message.save(chatId, {
+    ...appendedUserMessage,
+    position: existingMessages.length,
+  });
+}
 
 export const pluginChat = {
-  parseRisuChat: async (
-    text: string,
-    options?: {
-      messageIndex?: number;
-      role?: string;
-      processRegex?: boolean;
-      runVar?: boolean;
-      rmVar?: boolean;
-      tokenizeAccurate?: boolean;
-      cbsConditions?: CbsConditions;
-    },
-  ) => {
+  parseRisuChat: async (text: string, options?: ParseRisuChatOptions) => {
     logger.debug("parsing risu chat");
-    const chaId = activeSelection.chaId;
-    if (!chaId) throw new Error("No character selected");
-
-    const chatId = activeSelection.chatId;
-    if (!chatId) throw new Error("No active chat found");
-
+    const { chaId, chatId } = resolveParseTarget();
     const sql = await getSqlStorage();
     const [char, , messages] = await Promise.all([
       sql.character.read(chaId, ...CHARACTER_READ_KEYS),
       sql.chat.read(chatId, "id"),
       sql.message.list(chatId, { mode: "full" }),
     ]);
-
     const chatTarget = {
       characterId: chaId,
       chatId,
     };
-    const chatID = options?.messageIndex ?? -1;
-    if (
-      !Number.isInteger(chatID) ||
-      chatID < -1 ||
-      chatID >= messages.length
-    ) {
-      throw new Error(`Invalid messageIndex: ${chatID}`);
-    }
-
-    const role = options?.role;
-    const cbsConditions: CbsConditions = {
-      ...(role ? { chatRole: role } : {}),
-      ...(options?.cbsConditions ?? {}),
-    };
-    const parsed = risuChatParser(text ?? "", {
+    const chatID = resolveMessageIndex(options, messages.length);
+    const cbsConditions = buildCbsConditions(options);
+    const parsed = risuChatParser(text, {
       chara: char,
       chatID,
-      role,
+      role: options?.role,
       runVar: options?.runVar,
       rmVar: options?.rmVar,
       tokenizeAccurate: options?.tokenizeAccurate,
       chatTarget,
       cbsConditions,
     });
-
     if (!options?.processRegex) return parsed;
-
     return (
       await processScriptFull(
         char,
@@ -103,8 +193,8 @@ export const pluginChat = {
       sql.character.read(chaId, "globalLore"),
       chatId ? sql.chat.read(chatId, "localLore") : Promise.resolve(null),
     ]);
-    const characterLore = charFields.globalLore ?? [];
-    const chatLore = chatFields?.localLore ?? [];
+    const characterLore = charFields.globalLore;
+    const chatLore = chatFields ? chatFields.localLore : [];
     const moduleLore = await getModuleLorebooks();
     return $state
       .snapshot(characterLore.concat(chatLore).concat(moduleLore))
@@ -117,17 +207,7 @@ export const pluginChat = {
     }
 
     const sql = await getSqlStorage();
-    const activePreset = await sql.preset.active.get();
-    let aiModel = "";
-    if (activePreset) {
-      aiModel = (await activePreset.get("aiModel")).aiModel ?? "";
-    } else {
-      const firstPresets = await sql.preset.list({ offset: 0, limit: 1 });
-      if (firstPresets.length > 0) {
-        aiModel =
-          (await sql.preset.read(firstPresets[0].id, "aiModel")).aiModel ?? "";
-      }
-    }
+    const aiModel = await resolveActiveAiModel(sql);
     if (getModelInfo(aiModel).id.startsWith("pluginmodel:::"))
     // Executing plugin provider is block because it can be used for loopholes for ipc right now.
     {
@@ -147,19 +227,7 @@ export const pluginChat = {
     }
 
     if (message) {
-      const appendedUserMessage: Message = {
-        role: "user",
-        data: message,
-        chatId: v4(),
-        time: Date.now(),
-      };
-      const existingMessages = await sql.message.list(chatId, {
-        mode: "full",
-      });
-      await sql.message.save(chatId, {
-        ...appendedUserMessage,
-        position: existingMessages.length,
-      });
+      await appendUserMessage(sql, chatId, message);
     }
 
     const { sendChat: processSendChat } =

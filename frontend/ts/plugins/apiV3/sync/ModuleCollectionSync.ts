@@ -30,6 +30,22 @@ const PLUGIN_MODULE_KEYS = [
 const MODULE_PAGE_SIZE = 50;
 
 /**
+ * Assigns one typed module patch field without bypassing the type system.
+ * 타입 시스템을 우회하지 않고 모듈 패치 필드 하나를 할당합니다.
+ *
+ * @param patch - Patch object to assign into. 할당할 패치 객체입니다.
+ * @param key - Patch field key. 패치 필드 키입니다.
+ * @param value - Patch field value. 패치 필드 값입니다.
+ */
+function assignModulePatchField<K extends keyof ModuleUpdate>(
+  patch: ModuleUpdate,
+  key: K,
+  value: ModuleUpdate[K],
+): void {
+  patch[key] = value;
+}
+
+/**
  * Legacy Plugin V3 collection synchronizer for installed modules.
  * Uses paged `module.list(..., ...keys)` instead of per-module `module.read`
  * and sends only changed legacy keys to `module.update(id, patch)`, so
@@ -77,7 +93,7 @@ export class ModuleCollectionSync extends LegacyCollectionSync<
 
   protected async updateItem(
     id: string,
-    patch: Partial<ModuleUpdate>,
+    patch: Partial<Pick<RisuModule, keyof ModuleUpdate & keyof RisuModule>>,
     incoming: RisuModule,
     existing: ModuleFields,
   ): Promise<void> {
@@ -101,8 +117,9 @@ export class ModuleCollectionSync extends LegacyCollectionSync<
     const created = await storage.module.create(converted.name);
     const patch: ModuleUpdate = {};
     for (const key of PLUGIN_MODULE_KEYS) {
-      if (converted[key] !== undefined) {
-        Object.assign(patch, { [key]: converted[key] });
+      const patchValue = converted[key];
+      if (patchValue !== undefined) {
+        assignModulePatchField(patch, key, patchValue);
       }
     }
     await created.update(patch);

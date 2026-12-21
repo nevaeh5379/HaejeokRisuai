@@ -23,6 +23,136 @@ import { getLogger } from "@logtape/logtape";
 const logger = getLogger(["haejeok", "plugin", "api"]);
 
 type PluginV3ProviderOptions = PluginV2ProviderOptions & { model?: LLMModel };
+type ProviderFunction = (
+  arg: PluginV2ProviderArgument,
+  abortSignal?: AbortSignal,
+) => Promise<{
+  success: boolean;
+  content: string | ReadableStream<string>;
+}>;
+
+/**
+ * Builds the identity fields of a plugin provider model.
+ * 플러그인 제공자 모델의 식별 필드를 만듭니다.
+ *
+ * @param name - Provider name. 제공자 이름입니다.
+ * @param options - Provider options. 제공자 옵션입니다.
+ * @returns Identity fields for the model. 모델의 식별 필드입니다.
+ */
+function providerModelIdentity(
+  name: string,
+  options?: PluginV3ProviderOptions,
+) {
+  return {
+    id: `pluginmodel:::${name}`,
+    ...providerModelNames(name, options),
+    internalID: options?.model?.internalID ?? `pluginmodel:::${name}`,
+  };
+}
+
+/**
+ * Builds the display name fields of a plugin provider model.
+ * 플러그인 제공자 모델의 표시 이름 필드를 만듭니다.
+ *
+ * @param name - Provider name fallback. 제공자 이름 폴백입니다.
+ * @param options - Provider options. 제공자 옵션입니다.
+ * @returns Display name fields for the model. 모델의 표시 이름 필드입니다.
+ */
+function providerModelNames(
+  name: string,
+  options?: PluginV3ProviderOptions,
+) {
+  return {
+    name: options?.model?.name ?? name,
+    shortName: options?.model?.shortName ?? name,
+    fullName: options?.model?.fullName ?? name,
+  };
+}
+
+/**
+ * Builds the capability fields of a plugin provider model.
+ * 플러그인 제공자 모델의 기능 필드를 만듭니다.
+ *
+ * @param options - Provider options. 제공자 옵션입니다.
+ * @returns Capability fields for the model. 모델의 기능 필드입니다.
+ */
+function providerModelCapabilities(options?: PluginV3ProviderOptions) {
+  return {
+    provider: LLMProvider.AsIs,
+    format: LLMFormat.Plugin,
+    flags: options?.model?.flags ?? [LLMFlags.hasFullSystemPrompt],
+    parameters: options?.model?.parameters ?? [
+      "temperature",
+      "top_p",
+      "frequency_penalty",
+      "presence_penalty",
+      "repetition_penalty",
+      "min_p",
+      "top_a",
+      "top_k",
+      "thinking_tokens",
+    ],
+    tokenizer: options?.model?.tokenizer ?? LLMTokenizer.Unknown,
+  };
+}
+
+/**
+ * Builds the `LLMModel` metadata exposed for a plugin provider.
+ * 플러그인 제공자를 위해 노출되는 `LLMModel` 메타데이터를 만듭니다.
+ *
+ * @param name - Provider name. 제공자 이름입니다.
+ * @param options - Provider options. 제공자 옵션입니다.
+ * @returns Model metadata for the provider. 제공자의 모델 메타데이터입니다.
+ */
+function buildPluginProviderModel(
+  name: string,
+  options?: PluginV3ProviderOptions,
+): LLMModel {
+  return {
+    ...providerModelIdentity(name, options),
+    ...providerModelCapabilities(options),
+  };
+}
+
+/**
+ * Registers a provider function and its options in the plugin stores.
+ * 플러그인 스토어에 제공자 함수와 옵션을 등록합니다.
+ *
+ * @param name - Provider name. 제공자 이름입니다.
+ * @param func - Provider implementation. 제공자 구현입니다.
+ * @param options - Provider options. 제공자 옵션입니다.
+ * @param getPermission - Permission checker. 권한 검사기입니다.
+ */
+function registerProviderEntry(
+  name: string,
+  func: ProviderFunction,
+  options: PluginV3ProviderOptions | undefined,
+  getPermission: (
+    permission: PluginPermission,
+    reconfirm?: boolean | "periodically",
+  ) => Promise<boolean>,
+): void {
+  const provs = get(customProviderStore);
+  provs.push(name);
+  pluginV2.providers.set(name, (arg, abortSignal) => {
+    return runWithPluginPermission(
+      () => getPermission("provider", "periodically"),
+      async () => {
+        //mode is overridden to v3, due to vulnerabilities using mode.
+        //Alternative to mode will be added in future
+        arg.mode = "v3";
+        return func(arg, abortSignal);
+      },
+      {
+        success: false,
+        content: m.providerPermissionDenied(),
+      },
+    );
+  });
+  pluginV2.providerOptions.set(name, options ?? {});
+  customProviderStore.set(provs);
+}
+
 export function createProviderApi(
   getPermission: (
     permission: PluginPermission,
@@ -32,62 +162,15 @@ export function createProviderApi(
   return {
     addProvider: (
       name: string,
-      func: (
-        arg: PluginV2ProviderArgument,
-        abortSignal?: AbortSignal,
-      ) => Promise<{
-        success: boolean;
-        content: string | ReadableStream<string>;
-      }>,
+      func: ProviderFunction,
       options?: PluginV3ProviderOptions,
     ) => {
       logger.debug("adding provider: {name}", { name });
       console.warn(
         `[WARN] addProvider is a powerful API that can potentially be unsafe if used incorrectly. addProvider's functionality might be limited or changed in future updates to ensure security. please use other APIs if possible.`,
       );
-      const provs = get(customProviderStore);
-      provs.push(name);
-      pluginV2.providers.set(name, (arg, abortSignal) => {
-        return runWithPluginPermission(
-          () => getPermission("provider", "periodically"),
-          async () => {
-            //mode is overridden to v3, due to vulnerabilities using mode.
-            //Alternative to mode will be added in future
-            arg.mode = "v3";
-            return func(arg, abortSignal);
-          },
-          {
-            success: false,
-            content: m.providerPermissionDenied(),
-          },
-        );
-      });
-      pluginV2.providerOptions.set(name, options ?? {});
-      customProviderStore.set(provs);
-
-      const modelData: LLMModel = {
-        id: `pluginmodel:::${name}`,
-        name: options?.model?.name ?? name,
-        shortName: options?.model?.shortName ?? name,
-        fullName: options?.model?.fullName ?? name,
-        internalID: options?.model?.internalID ?? `pluginmodel:::${name}`,
-        provider: LLMProvider.AsIs,
-        format: LLMFormat.Plugin,
-        flags: options?.model?.flags ?? [LLMFlags.hasFullSystemPrompt],
-        parameters: options?.model?.parameters ?? [
-          "temperature",
-          "top_p",
-          "frequency_penalty",
-          "presence_penalty",
-          "repetition_penalty",
-          "min_p",
-          "top_a",
-          "top_k",
-          "thinking_tokens",
-        ],
-        tokenizer: options?.model?.tokenizer ?? LLMTokenizer.Unknown,
-      };
-      customV3ProviderMetaStore.push(modelData);
+      registerProviderEntry(name, func, options, getPermission);
+      customV3ProviderMetaStore.push(buildPluginProviderModel(name, options));
     },
   };
 }

@@ -59,13 +59,15 @@ export function createPluginServices() {
     loadPlugins,
     readImage: (path: string) => {
       logger.debug("reading image: {path}", { path });
-      if (path.startsWith("assets/")) path = path.slice(7);
-      if (path.includes("/") || path.includes("\\")) {
+      const normalizedPath = path.startsWith("assets/")
+        ? path.slice(7)
+        : path;
+      if (normalizedPath.includes("/") || normalizedPath.includes("\\")) {
         throw new Error(
           "readImage path cannot contain path separators, except assets/ prefix.",
         );
       }
-      return readImage("assets/" + path);
+      return readImage("assets/" + normalizedPath);
     },
     saveAsset: (data: Uint8Array) => {
       logger.debug("saving asset");

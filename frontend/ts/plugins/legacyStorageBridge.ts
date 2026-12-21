@@ -1,11 +1,9 @@
 import {
   CHARACTER_KEYS,
-  type CharacterFields,
   type CharacterUpdate,
 } from "@risuai/protocol/domain/character.ts";
 import {
   GROUP_CHAT_KEYS,
-  type GroupChatFields,
   type GroupChatUpdate,
 } from "@risuai/protocol/domain/groupChat.ts";
 import type {
@@ -13,6 +11,10 @@ import type {
   ChatUpdate,
 } from "@risuai/protocol/domain/chat.ts";
 import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";
+import type {
+  character,
+  groupChat as LegacyGroup,
+} from "@risuai/protocol/domain/legacy/character.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { InFlightGroup } from "src/ts/storage/sql/inFlight";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -30,14 +32,30 @@ import {
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["haejeok", "plugin"]);
-const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
-  keyof CharacterFields,
-  ...(keyof CharacterFields)[],
-];
-const GROUP_READ_KEYS = GROUP_CHAT_KEYS as [
-  keyof GroupChatFields,
-  ...(keyof GroupChatFields)[],
-];
+
+/**
+ * Converts a non-empty readonly key list into a non-empty tuple.
+ * 비어 있지 않은 읽기 전용 키 목록을 비어 있지 않은 튜플로 변환합니다.
+ *
+ * @param first - First key. 첫 번째 키입니다.
+ * @param rest - Remaining keys. 나머지 키들입니다.
+ * @returns Non-empty tuple of the keys. 키들의 비어 있지 않은 튜플입니다.
+ */
+function toNonEmptyKeyTuple<K extends string>(
+  first: K,
+  ...rest: readonly K[]
+): [K, ...K[]] {
+  return [first, ...rest];
+}
+
+const CHARACTER_READ_KEYS = toNonEmptyKeyTuple(
+  CHARACTER_KEYS[0],
+  ...CHARACTER_KEYS.slice(1),
+);
+const GROUP_READ_KEYS = toNonEmptyKeyTuple(
+  GROUP_CHAT_KEYS[0],
+  ...GROUP_CHAT_KEYS.slice(1),
+);
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
   "characterId",
@@ -175,10 +193,20 @@ export async function loadLegacyDatabaseSnapshot(
     });
   } finally {
     activeLegacySnapshotLoads -= 1;
-    if (cachedLegacySnapshot === null && activeLegacySnapshotLoads === 0) {
+    if (!hasCachedLegacySnapshot() && activeLegacySnapshotLoads === 0) {
       detachLegacyInvalidationListeners();
     }
   }
+}
+
+/**
+ * Reports whether a legacy database snapshot is currently cached.
+ * 현재 레거시 데이터베이스 스냅샷이 캐시되어 있는지 보고합니다.
+ *
+ * @returns `true` when a snapshot is cached. 스냅샷이 캐시되어 있으면 `true`입니다.
+ */
+function hasCachedLegacySnapshot(): boolean {
+  return cachedLegacySnapshot !== null;
 }
 
 /**
@@ -196,7 +224,7 @@ export async function loadAllCharacterSnapshots(
   logger.debug("loading All Character Snapshots....");
   const db = await loadLegacyDatabaseSnapshot(storage);
   if (db && Array.isArray(db.characters)) {
-    return structuredClone(db.characters as LegacyCharacter[]);
+    return structuredClone(db.characters);
   }
   return [];
 }
@@ -216,7 +244,7 @@ export async function loadAllPluginSnapshots(
   logger.debug("loading All Plugin Snapshots....");
   const db = await loadLegacyDatabaseSnapshot(storage);
   if (db && Array.isArray(db.plugins)) {
-    return structuredClone(db.plugins as RisuPlugin[]);
+    return structuredClone(db.plugins);
   }
   return null;
 }
@@ -287,77 +315,97 @@ export async function loadChatSnapshot(
  * @param target - Character index or `chaId`.
  * @param storage - Optional SQL storage instance.
  */
+/**
+ * Looks up a character in the cached aggregate snapshot.
+ * 캐시된 통합 스냅샷에서 캐릭터를 찾습니다.
+ *
+ * @param target - Character index or `chaId`. 캐릭터 인덱스이거나 `chaId`입니다.
+ * @returns Cached character, `null` when the cache is present but has no
+ * hit, or `undefined` when no cache is present. 캐시된 캐릭터이거나, 캐시는
+ * 있지만 일치 항목이 없으면 `null`, 캐시가 없으면 `undefined`입니다.
+ */
+function cachedCharacterSnapshot(
+  target: SnapshotTarget,
+): LegacyCharacter | null | undefined {
+  if (!cachedLegacySnapshot) return undefined;
+  const chars = cachedLegacySnapshot.characters;
+  if (!chars) {
+    logger.error("cachedLegacySnapshot.characters is null or undefined");
+    return null;
+  }
+  const hit =
+    typeof target === "number"
+      ? chars[target]
+      : chars.find((c) => c.chaId === target);
+  return hit ? structuredClone(hit) : null;
+}
+
+/**
+ * Loads one character with all of its chats and messages from storage.
+ * 저장소에서 하나의 캐릭터와 모든 채팅·메시지를 불러옵니다.
+ *
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param chaId - Target character ID. 대상 캐릭터 ID입니다.
+ * @returns Legacy character, or `null` on failure. 레거시 캐릭터이거나,
+ * 실패하면 `null`입니다.
+ */
+async function loadCharacterFromStorage(
+  sql: ISqlStorage,
+  chaId: string,
+): Promise<LegacyCharacter | null> {
+  try {
+    const [record, chatRows, chatFolders] = await Promise.all([
+      sql.character
+        .read(chaId, ...CHARACTER_READ_KEYS)
+        .then((fields) => ({ kind: "character" as const, fields }))
+        .catch(async () => ({
+          kind: "group" as const,
+          fields: await sql.group.read(chaId, ...GROUP_READ_KEYS),
+        })),
+      sql.chat.list(chaId),
+      sql.chat.folder.list(chaId),
+    ]);
+    const chatIds = chatRows.map((row) => row.id);
+    if (chatIds.length === 0) {
+      return record.kind === "group"
+        ? toLegacyGroup(record.fields, [], chatFolders, 0)
+        : toLegacyCharacter(record.fields, [], chatFolders, 0);
+    }
+    const [chatList, messageList] = await Promise.all([
+      sql.chat.readMany(chatIds, CHAT_READ_KEYS),
+      sql.message.listMany(chatIds, { mode: "full" }),
+    ]);
+    const legacyChats = chatList.map((chat) => {
+      const messages = messageList[chat.id] ?? [];
+      if (messages.length === 0) {
+        logger.debug("Chat has no messages: {chatId}", { chatId: chat.id });
+      }
+      return toLegacyChat(chat, messages);
+    });
+    return record.kind === "group"
+      ? toLegacyGroup(record.fields, legacyChats, chatFolders, 0)
+      : toLegacyCharacter(record.fields, legacyChats, chatFolders, 0);
+  } catch (error) {
+    logger.error("Failed to load Character Snapshot: {error}", { error });
+    return null;
+  }
+}
+
 export async function loadCharacterSnapshot(
   target: SnapshotTarget,
   storage?: ISqlStorage,
 ): Promise<LegacyCharacter | null> {
   logger.debug("loading Character Snapshot: {target}", { target });
-
-  // 캐시에 찾는 캐릭터 객체가 있을 경우
-  if (cachedLegacySnapshot) {
-    const chars = cachedLegacySnapshot.characters;
-
-    if (!chars) {
-      logger.error("cachedLegacySnapshot.characters is null or undefined");
-      return null;
-    }
-    const hit =
-      typeof target === "number"
-        ? chars[target]
-        : chars.find((c) => c?.chaId === target);
-    if (hit) return structuredClone(hit);
-  }
-
-  // 없을 경우
+  const cached = cachedCharacterSnapshot(target);
+  if (cached !== undefined) return cached;
   const sql = storage ?? (await getSqlStorage());
   const chaId = await resolveCharacterId(target, sql);
   if (!chaId) {
     logger.debug("Character not found: {target}", { target });
     return null;
   }
-
-  const load = async (): Promise<LegacyCharacter | null> => {
-    try {
-      const [record, chatRows, chatFolders] = await Promise.all([
-        sql.character
-          .read(chaId, ...CHARACTER_READ_KEYS)
-          .then((fields) => ({ kind: "character" as const, fields }))
-          .catch(async () => ({
-            kind: "group" as const,
-            fields: await sql.group.read(chaId, ...GROUP_READ_KEYS),
-          })),
-        sql.chat.list(chaId),
-        sql.chat.folder.list(chaId),
-      ]);
-      const chatIds = chatRows.map((row) => row.id);
-      if (chatIds.length === 0) {
-        return record.kind === "group"
-          ? toLegacyGroup(record.fields, [], chatFolders, 0)
-          : toLegacyCharacter(record.fields, [], chatFolders, 0);
-      }
-
-      const [chatList, messageList] = await Promise.all([
-        sql.chat.readMany(chatIds, CHAT_READ_KEYS),
-        sql.message.listMany(chatIds, { mode: "full" }),
-      ]);
-
-      const legacyChats = chatList.map((chat) => {
-        const messages = messageList[chat.id] ?? [];
-        if (messages.length === 0) {
-          logger.debug("Chat has no messages: {chatId}", { chatId: chat.id });
-        }
-        return toLegacyChat(chat, messages);
-      });
-
-      return record.kind === "group"
-        ? toLegacyGroup(record.fields, legacyChats, chatFolders, 0)
-        : toLegacyCharacter(record.fields, legacyChats, chatFolders, 0);
-    } catch (error) {
-      logger.error("Failed to load Character Snapshot: {error}", { error });
-      return null;
-    }
-  };
-
+  const load = (): Promise<LegacyCharacter | null> =>
+    loadCharacterFromStorage(sql, chaId);
   let result: LegacyCharacter | null;
   if (storage) {
     result = await load();
@@ -368,7 +416,7 @@ export async function loadCharacterSnapshot(
       result = await inFlightCharacterSnapshots.run(chaId, load);
     } finally {
       activeLegacySnapshotLoads -= 1;
-      if (cachedLegacySnapshot === null && activeLegacySnapshotLoads === 0) {
+      if (!hasCachedLegacySnapshot() && activeLegacySnapshotLoads === 0) {
         detachLegacyInvalidationListeners();
       }
     }
@@ -384,24 +432,15 @@ export async function loadCharacterSnapshot(
  * @param legacy - Legacy chat payload from Plugin V3.
  * @param storage - Optional SQL storage instance.
  */
-export async function saveChatSnapshot(
-  characterId: string,
-  chatId: string,
-  legacy: LegacyChat | DomainChatSnapshot,
-  storage?: ISqlStorage,
-): Promise<void> {
-  logger.debug("saving Chat Snapshot: {characterId}/{chatId}", {
-    characterId,
-    chatId,
-  });
-  const sql = storage ?? (await getSqlStorage());
-  const current = await loadChatSnapshot(characterId, chatId, sql);
-  const converted =
-    "bookmarkNames" in legacy
-      ? fromLegacyChat(legacy as LegacyChat, current ?? undefined)
-      : (legacy as DomainChatSnapshot);
-
-  const patch: ChatUpdate = {
+/**
+ * Builds the update patch for a legacy chat.
+ * 레거시 채팅의 업데이트 패치를 만듭니다.
+ *
+ * @param converted - Converted chat snapshot. 변환된 채팅 스냅샷입니다.
+ * @returns Chat update patch. 채팅 업데이트 패치입니다.
+ */
+function buildChatPatch(converted: DomainChatSnapshot): ChatUpdate {
+  return {
     note: converted.note,
     name: converted.name,
     localLore: converted.localLore,
@@ -424,14 +463,28 @@ export async function saveChatSnapshot(
     GLGlobalVariables: converted.GLGlobalVariables,
     onboardingDone: converted.onboardingDone,
   };
-  await sql.chat.update(chatId, patch);
+}
 
+/**
+ * Reconciles stored messages with a converted chat snapshot.
+ * 저장된 메시지를 변환된 채팅 스냅샷과 조정합니다.
+ *
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param chatId - Target chat ID. 대상 채팅 ID입니다.
+ * @param current - Current chat snapshot, if any. 현재 채팅 스냅샷이 있으면 그 스냅샷입니다.
+ * @param converted - Converted chat snapshot. 변환된 채팅 스냅샷입니다.
+ */
+async function syncChatMessages(
+  sql: ISqlStorage,
+  chatId: string,
+  current: DomainChatSnapshot | null,
+  converted: DomainChatSnapshot,
+): Promise<void> {
   const existingMessages = current?.message ?? [];
-  const nextIds = new Set(
-    converted.message
-      .map((m) => m.chatId)
-      .filter((id): id is string => Boolean(id)),
-  );
+  const nextIds = new Set<string>();
+  for (const message of converted.message) {
+    if (message.chatId) nextIds.add(message.chatId);
+  }
   for (const oldMsg of existingMessages) {
     if (oldMsg.chatId && !nextIds.has(oldMsg.chatId)) {
       await sql.message.delete(chatId, oldMsg.chatId);
@@ -442,6 +495,27 @@ export async function saveChatSnapshot(
   }
 }
 
+export async function saveChatSnapshot(
+  characterId: string,
+  chatId: string,
+  legacy: LegacyChat | DomainChatSnapshot,
+  storage?: ISqlStorage,
+): Promise<void> {
+  logger.debug("saving Chat Snapshot: {characterId}/{chatId}", {
+    characterId,
+    chatId,
+  });
+  const sql = storage ?? (await getSqlStorage());
+  const current = await loadChatSnapshot(characterId, chatId, sql);
+  const converted =
+    "bookmarkNames" in legacy
+      ? fromLegacyChat(legacy, current ?? undefined)
+      : legacy;
+
+  await sql.chat.update(chatId, buildChatPatch(converted));
+  await syncChatMessages(sql, chatId, current, converted);
+}
+
 /**
  * Persists a legacy character mutation back into {@link ISqlStorage}.
  *
@@ -449,15 +523,15 @@ export async function saveChatSnapshot(
  * @param value - Legacy character payload from Plugin V3.
  * @param storage - Optional SQL storage instance.
  */
-export async function saveCharacterSnapshot(
-  chaId: string,
-  value: LegacyCharacter,
-  storage?: ISqlStorage,
-): Promise<void> {
-  logger.debug("saving Character Snapshot: {chaId}", { chaId });
-  const sql = storage ?? (await getSqlStorage());
-  if (value.type === "group") {
-    const groupPatch: GroupChatUpdate = {
+/**
+ * Builds the update patch for a legacy group character.
+ * 레거시 그룹 캐릭터의 업데이트 패치를 만듭니다.
+ *
+ * @param value - Legacy group character. 레거시 그룹 캐릭터입니다.
+ * @returns Group update patch. 그룹 업데이트 패치입니다.
+ */
+function buildGroupCharacterPatch(value: LegacyGroup): GroupChatUpdate {
+  return {
       name: value.name,
       image: value.image,
       firstMessage: value.firstMessage,
@@ -491,16 +565,18 @@ export async function saveCharacterSnapshot(
       lowLevelAccess: value.lowLevelAccess,
       hideChatIcon: value.hideChatIcon,
       lastInteraction: value.lastInteraction,
-    };
-    await sql.group.update(chaId, groupPatch);
-    for (const chat of value.chats ?? []) {
-      if (chat.id) {
-        await saveChatSnapshot(chaId, chat.id, chat, sql);
-      }
-    }
-    return;
-  }
-  const patch: CharacterUpdate = {
+  };
+}
+
+/**
+ * Builds the first half of the update patch for a legacy character.
+ * 레거시 캐릭터 업데이트 패치의 앞부분을 만듭니다.
+ *
+ * @param value - Legacy character. 레거시 캐릭터입니다.
+ * @returns Partial character update. 부분 캐릭터 업데이트입니다.
+ */
+function buildCharacterPatchPrimary(value: character): CharacterUpdate {
+  return {
     name: value.name,
     image: value.image,
     firstMessage: value.firstMessage,
@@ -540,6 +616,18 @@ export async function saveCharacterSnapshot(
     additionalAssets: value.additionalAssets,
     ttsReadOnlyQuoted: value.ttsReadOnlyQuoted,
     replaceGlobalNote: value.replaceGlobalNote,
+  };
+}
+
+/**
+ * Builds the second half of the update patch for a legacy character.
+ * 레거시 캐릭터 업데이트 패치의 뒷부분을 만듭니다.
+ *
+ * @param value - Legacy character. 레거시 캐릭터입니다.
+ * @returns Partial character update. 부분 캐릭터 업데이트입니다.
+ */
+function buildCharacterPatchSecondary(value: character): CharacterUpdate {
+  return {
     backgroundHTML: value.backgroundHTML,
     reloadKeys: value.reloadKeys,
     backgroundCSS: value.backgroundCSS,
@@ -581,13 +669,46 @@ export async function saveCharacterSnapshot(
     moduleNamespace: value.moduleNamespace,
     customModuleToggle: value.customModuleToggle,
   };
-  await sql.character.update(chaId, patch);
+}
 
-  for (const chat of value.chats ?? []) {
+/**
+ * Persists every chat of a legacy character that carries an ID.
+ * ID를 가진 레거시 캐릭터의 모든 채팅을 저장합니다.
+ *
+ * @param chaId - Owning character ID. 소유 캐릭터 ID입니다.
+ * @param chats - Legacy chats to persist. 저장할 레거시 채팅들입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ */
+async function saveCharacterChats(
+  chaId: string,
+  chats: readonly LegacyChat[],
+  sql: ISqlStorage,
+): Promise<void> {
+  for (const chat of chats) {
     if (chat.id) {
       await saveChatSnapshot(chaId, chat.id, chat, sql);
     }
   }
+}
+
+export async function saveCharacterSnapshot(
+  chaId: string,
+  value: LegacyCharacter,
+  storage?: ISqlStorage,
+): Promise<void> {
+  logger.debug("saving Character Snapshot: {chaId}", { chaId });
+  const sql = storage ?? (await getSqlStorage());
+  if (value.type === "group") {
+    await sql.group.update(chaId, buildGroupCharacterPatch(value));
+    await saveCharacterChats(chaId, value.chats, sql);
+    return;
+  }
+  const patch: CharacterUpdate = {
+    ...buildCharacterPatchPrimary(value),
+    ...buildCharacterPatchSecondary(value),
+  };
+  await sql.character.update(chaId, patch);
+  await saveCharacterChats(chaId, value.chats, sql);
 }
 
 /**
@@ -613,7 +734,7 @@ export async function createCharacterFromLegacy(
 
   const withoutChats: LegacyCharacter = { ...value, chaId, chats: [] };
   await saveCharacterSnapshot(chaId, withoutChats, sql);
-  for (const chat of value.chats ?? []) {
+  for (const chat of value.chats) {
     const createdChat = await sql.chat.create(chaId, chat.name || "New Chat");
     await saveChatSnapshot(
       chaId,

@@ -38,8 +38,22 @@ export type PluginDatabaseFields = Omit<
 export type PluginDatabase = Partial<PluginDatabaseFields> &
   PluginStorageRecord;
 
-export function isPluginDatabaseKey(key: string): key is PluginDatabaseKey {
-  return allowedDbKeys.some((allowed) => allowed === key);
+/**
+ * Parses a runtime key into a {@link PluginDatabaseKey}, or returns `null`
+ * when the key is not one of the allowed database keys.
+ *
+ * 런타임 키를 {@link PluginDatabaseKey}로 파싱하고, 허용된 데이터베이스 키가
+ * 아닐 경우 `null`을 반환합니다.
+ *
+ * @param key - Runtime key to parse. 파싱할 런타임 키입니다.
+ * @returns The matching plugin database key, or `null`. 일치하는 플러그인
+ * 데이터베이스 키이거나, 없으면 `null`입니다.
+ */
+export function isPluginDatabaseKey(key: string): PluginDatabaseKey | null {
+  for (const allowed of allowedDbKeys) {
+    if (allowed === key) return allowed;
+  }
+  return null;
 }
 
 export type PluginDatabaseLite = Omit<

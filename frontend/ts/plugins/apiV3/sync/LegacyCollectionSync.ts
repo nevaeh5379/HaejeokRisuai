@@ -1,4 +1,3 @@
-import type { JsonObject } from "@risuai/protocol/json.ts";
 import {
   batchStorageNotifications,
   onStorageChanged,
@@ -49,6 +48,70 @@ const DEFAULT_IDLE_TTL_MS = 60_000;
  * @param b - Second value to compare. 비교할 두 번째 값입니다.
  * @returns `true` if structurally equal. 구조적으로 같으면 `true`입니다.
  */
+/**
+ * Compares two array values element by element.
+ * 두 배열 값을 요소별로 비교합니다.
+ *
+ * @param a - First value. 첫 번째 값입니다.
+ * @param b - Second value. 두 번째 값입니다.
+ * @returns `true` when both are arrays of the same length with deep-equal
+ * elements. 길이가 같고 요소가 깊이 같으면 `true`입니다.
+ */
+function deepEqualArrays(a: unknown, b: unknown): boolean {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (!deepEqual(a[i], b[i])) return false;
+  }
+  return true;
+}
+
+/**
+ * Compares two typed array views byte by byte.
+ * 두 타이프드 배열 뷰를 바이트 단위로 비교합니다.
+ *
+ * @param a - First value. 첫 번째 값입니다.
+ * @param b - Second value. 두 번째 값입니다.
+ * @returns `true` when both are views with identical bytes. 둘 다 뷰이고
+ * 바이트가 동일하면 `true`입니다.
+ */
+function deepEqualViews(a: unknown, b: unknown): boolean {
+  if (!ArrayBuffer.isView(a) || !ArrayBuffer.isView(b)) return false;
+  if (a.byteLength !== b.byteLength) return false;
+  const viewA = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  const viewB = new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+  for (let i = 0; i < viewA.length; i++) {
+    if (viewA[i] !== viewB[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Compares two plain records, treating missing keys and keys set to
+ * `undefined` as equivalent.
+ * 두 일반 레코드를 비교하며, 키가 누락된 경우와 `undefined`인 경우를
+ * 동일하게 취급합니다.
+ *
+ * @param a - First record. 첫 번째 레코드입니다.
+ * @param b - Second record. 두 번째 레코드입니다.
+ * @returns `true` when the records are structurally equal. 구조적으로 같으면
+ * `true`입니다.
+ */
+function deepEqualRecords(a: object, b: object): boolean {
+  const entriesA: [string, unknown][] = Object.entries(a);
+  const entriesB: [string, unknown][] = Object.entries(b);
+  const valuesB = new Map(entriesB);
+  for (const [key, valueA] of entriesA) {
+    if (!deepEqual(valueA, valuesB.get(key))) return false;
+  }
+  const keysA = new Set(entriesA.map(([key]) => key));
+  for (const [key, valueB] of entriesB) {
+    if (!keysA.has(key) && valueB !== undefined) return false;
+  }
+  return true;
+}
+
 export function deepEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (
@@ -59,45 +122,11 @@ export function deepEqual(a: unknown, b: unknown): boolean {
   ) {
     return false;
   }
-
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
-      return false;
-    }
-    for (let i = 0; i < a.length; i++) {
-      if (!deepEqual(a[i], b[i])) return false;
-    }
-    return true;
-  }
-
+  if (Array.isArray(a) || Array.isArray(b)) return deepEqualArrays(a, b);
   if (ArrayBuffer.isView(a) || ArrayBuffer.isView(b)) {
-    if (
-      !ArrayBuffer.isView(a) ||
-      !ArrayBuffer.isView(b) ||
-      a.byteLength !== b.byteLength
-    ) {
-      return false;
-    }
-    const viewA = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
-    const viewB = new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
-    for (let i = 0; i < viewA.length; i++) {
-      if (viewA[i] !== viewB[i]) return false;
-    }
-    return true;
+    return deepEqualViews(a, b);
   }
-
-  const recA = a as JsonObject;
-  const recB = b as JsonObject;
-  const keysA = Object.keys(recA);
-  const keysB = Object.keys(recB);
-
-  for (const key of keysA) {
-    if (!deepEqual(recA[key], recB[key])) return false;
-  }
-  for (const key of keysB) {
-    if (!(key in recA) && recB[key] !== undefined) return false;
-  }
-  return true;
+  return deepEqualRecords(a, b);
 }
 
 /**
@@ -199,7 +228,7 @@ export abstract class LegacyCollectionSync<
    */
   protected abstract updateItem(
     id: string,
-    patch: Partial<TPatch>,
+    patch: Partial<Pick<TLegacy, keyof TPatch & keyof TLegacy>>,
     incoming: TLegacy,
     existing: TExisting,
   ): Promise<void>;
@@ -313,6 +342,63 @@ export abstract class LegacyCollectionSync<
    *
    * @param incoming - Full incoming legacy array from `setDatabase`. `setDatabase`로 전달된 전체 레거시 배열입니다.
    */
+  /**
+   * Applies field-level updates and a possible move for one existing record.
+   * 기존 레코드 하나에 필드 단위 업데이트와 가능한 이동을 적용합니다.
+   *
+   * @param id - Record ID. 레코드 ID입니다.
+   * @param item - Incoming legacy item. 전달된 레거시 항목입니다.
+   * @param current - Stored record. 저장된 레코드입니다.
+   * @param index - Target index. 대상 인덱스입니다.
+   * @returns `true` when anything changed. 변경이 있었으면 `true`입니다.
+   */
+  private async syncExistingItem(
+    id: string,
+    item: TLegacy,
+    current: TExisting,
+    index: number,
+  ): Promise<boolean> {
+    let changed = false;
+    const { patch, changed: fieldsChanged } = buildPartialPatch(
+      this.toLegacy(current),
+      item,
+      this.patchKeys,
+    );
+    if (fieldsChanged) {
+      await this.updateItem(id, patch, item, current);
+      changed = true;
+    }
+    if (this.moveItem && this.shouldMove && this.shouldMove(current, index)) {
+      await this.moveItem(id, index, current);
+      changed = true;
+    }
+    return changed;
+  }
+
+  /**
+   * Deletes stored records that were omitted from the incoming array.
+   * 전달된 배열에서 빠진 저장된 레코드를 삭제합니다.
+   *
+   * @param existing - Stored records. 저장된 레코드들입니다.
+   * @param keptIds - IDs retained by the incoming array. 전달된 배열이 유지한 ID들입니다.
+   * @returns `true` when any record was deleted. 레코드가 삭제되었으면 `true`입니다.
+   */
+  private async deleteMissingItems(
+    existing: TExisting[],
+    keptIds: ReadonlySet<string>,
+  ): Promise<boolean> {
+    if (!this.deleteItem) return false;
+    let changed = false;
+    for (const item of existing) {
+      const existingId = this.getId(item);
+      if (existingId && !keptIds.has(existingId)) {
+        await this.deleteItem(existingId);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
   async syncAll(incoming: readonly TLegacy[]): Promise<void> {
     await batchStorageNotifications(async () => {
       const existing = await this.loadOrReuseExisting();
@@ -321,60 +407,25 @@ export abstract class LegacyCollectionSync<
         const id = this.getId(item);
         if (id) existingById.set(id, item);
       }
-
       const keptIds = new Set<string>();
       let changed = false;
-
       for (let index = 0; index < incoming.length; index++) {
         const item = incoming[index];
         const id = this.getId(item);
         const current = id ? existingById.get(id) : undefined;
-
         if (current && id) {
           keptIds.add(id);
-          const currentLegacy = this.toLegacy(current);
-          const { patch, changed: fieldsChanged } = buildPartialPatch(
-            currentLegacy,
-            item,
-            this.patchKeys,
-          );
-          if (fieldsChanged) {
-            await this.updateItem(
-              id,
-              patch as Partial<TPatch>,
-              item,
-              current,
-            );
-            changed = true;
-          }
-          if (
-            this.moveItem &&
-            this.shouldMove &&
-            this.shouldMove(current, index)
-          ) {
-            await this.moveItem(id, index, current);
-            changed = true;
-          }
+          changed =
+            (await this.syncExistingItem(id, item, current, index)) ||
+            changed;
         } else {
-          const createdId = await this.createItem(item, index);
-          keptIds.add(createdId);
+          keptIds.add(await this.createItem(item, index));
           changed = true;
         }
       }
-
-      if (this.deleteItem) {
-        for (const item of existing) {
-          const existingId = this.getId(item);
-          if (existingId && !keptIds.has(existingId)) {
-            await this.deleteItem(existingId);
-            changed = true;
-          }
-        }
-      }
-
-      if (changed) {
-        this.invalidate();
-      }
+      changed =
+        (await this.deleteMissingItems(existing, keptIds)) || changed;
+      if (changed) this.invalidate();
     });
   }
 }

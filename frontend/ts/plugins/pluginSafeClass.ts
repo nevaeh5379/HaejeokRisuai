@@ -71,17 +71,20 @@ export class SafeLocalPluginStorage {
 
 export const SafeIdbFactory = {
   databases: async (): Promise<{ name: string; version: number }[]> => {
-    if ("databases" in indexedDB) {
-      const r = await indexedDB.databases();
-      return r
-        .filter((db) => db.name && db.name.startsWith("safe_plugin_"))
-        .map((db) => ({
-          name: db.name!.substring("safe_plugin_".length),
+    if (!("databases" in indexedDB)) return [];
+    const databases = await indexedDB.databases();
+    const result: { name: string; version: number }[] = [];
+    for (const db of databases) {
+      if (db.name && db.name.startsWith("safe_plugin_")) {
+        result.push({
+          name: db.name.substring("safe_plugin_".length),
           version: db.version ?? 0,
-        }));
-    } else return [];
+        });
+      }
+    }
+    return result;
   },
-  deleteDatabase: async (name: string): Promise<IDBOpenDBRequest> => {
+  deleteDatabase: (name: string): IDBOpenDBRequest => {
     return indexedDB.deleteDatabase(`safe_plugin_${name}`);
   },
   open: (name: string, version?: number): IDBOpenDBRequest => {
@@ -288,35 +291,35 @@ export const SafeDocument = {
   head: document.head,
   createElement: (tagName: string): HTMLElement => {
     console.log("Creating element:", tagName);
-    tagName = tagName.toLowerCase().trim();
-    if (!tagWhitelist.includes(tagName.toLowerCase())) {
+    const normalizedTagName = tagName.toLowerCase().trim();
+    if (!tagWhitelist.includes(normalizedTagName)) {
       throw new Error(
-        `Creation of <${tagName}> elements is not allowed in plugin context.`,
+        `Creation of <${normalizedTagName}> elements is not allowed in plugin context.`,
       );
     }
 
-    if (tagName.toLowerCase() === "a") {
+    if (normalizedTagName === "a") {
       console.error(`
                 Creation of <a> elements is restricted. due to potential security risks. Creating a <div> instead.
                 Use document.createAnchorElement(href: string) from the plugin API to create safe anchor elements.
             `);
-      return restrictElement(document.createElement("div")) as HTMLElement;
+      return restrictElement(document.createElement("div"));
     }
-    return restrictElement(document.createElement(tagName));
+    return restrictElement(document.createElement(normalizedTagName));
   },
   createTextNode: (data: string): Text => {
     return restrictElement(document.createTextNode(data));
   },
   createElementNS: (namespaceURI: string, qualifiedName: string): Element => {
     console.log("Creating namespaced element:", qualifiedName);
-    qualifiedName = qualifiedName.toLowerCase().trim();
-    if (!tagWhitelist.includes(qualifiedName.toLowerCase())) {
+    const normalizedQualifiedName = qualifiedName.toLowerCase().trim();
+    if (!tagWhitelist.includes(normalizedQualifiedName)) {
       throw new Error(
-        `Creation of <${qualifiedName}> elements is not allowed in plugin context.`,
+        `Creation of <${normalizedQualifiedName}> elements is not allowed in plugin context.`,
       );
     }
 
-    if (qualifiedName.toLowerCase() === "a") {
+    if (normalizedQualifiedName === "a") {
       console.error(`
                 Creation of <a> elements is restricted. due to potential security risks. Creating a <div> instead.
                 Use document.createAnchorElement(href: string) from the plugin API to create safe anchor elements.
@@ -324,7 +327,7 @@ export const SafeDocument = {
       return restrictElement(document.createElementNS(namespaceURI, "div"));
     }
     return restrictElement(
-      document.createElementNS(namespaceURI, qualifiedName),
+      document.createElementNS(namespaceURI, normalizedQualifiedName),
     );
   },
   createAnchorElement: (href: string): HTMLAnchorElement => {
@@ -370,7 +373,7 @@ export const SafeDocument = {
         "type",
         "username",
       ],
-    }) as HTMLAnchorElement;
+    });
   },
 
   //add safe methods as needed

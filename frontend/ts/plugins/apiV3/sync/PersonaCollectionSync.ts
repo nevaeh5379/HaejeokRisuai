@@ -59,7 +59,7 @@ export class PersonaCollectionSync extends LegacyCollectionSync<
 
   protected async updateItem(
     id: string,
-    patch: Partial<PersonaUpdate>,
+    patch: Partial<Pick<RisuPersona, keyof PersonaUpdate & keyof RisuPersona>>,
     incoming: RisuPersona,
     existing: PersonaFields,
   ): Promise<void> {

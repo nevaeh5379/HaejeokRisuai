@@ -1,11 +1,240 @@
 import type { SnapshotOperation, SnapshotValue } from "./databaseTransfer";
-import type {
-  PluginDatabaseFields,
-  PluginDatabaseKey,
+import {
+  isPluginDatabaseKey,
+  type PluginDatabaseFields,
 } from "./host/databaseTypes";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 export const DATABASE_BATCH_OPERATIONS = 256;
 const DATABASE_BATCH_TEXT_UNITS = 64 * 1024;
+
+type SnapshotSourceEntry = {
+  key: string;
+  read: () => unknown;
+  asynchronous: boolean;
+};
+
+/**
+ * Encodes database values into bounded snapshot operation batches.
+ * 데이터베이스 값을 제한된 배치 크기의 스냅샷 연산으로 인코딩합니다.
+ */
+class SnapshotEncoder {
+  #batch: SnapshotOperation[] = [];
+  #textUnits = 0;
+  #nextId = 0;
+  #nativeOperations: SnapshotOperation[] = [];
+  #post: (operations: SnapshotOperation[]) => void;
+
+  constructor(post: (operations: SnapshotOperation[]) => void) {
+    this.#post = post;
+  }
+
+  get nativeOperations(): SnapshotOperation[] {
+    return this.#nativeOperations;
+  }
+
+  /**
+   * Accounts for the text size carried by one operation.
+   * 연산 하나가 운반하는 텍스트 크기를 누적합니다.
+   *
+   * @param operation - Operation to account for. 누적할 연산입니다.
+   */
+  #accountTextUnits(operation: SnapshotOperation): void {
+    if (operation[0] === "set") {
+      if (typeof operation[2] === "string") this.#textUnits += operation[2].length;
+      if (operation[3][0] === 0 && typeof operation[3][1] === "string") {
+        this.#textUnits += operation[3][1].length;
+      }
+    } else if (
+      operation[0] === "root" &&
+      operation[2][0] === 0 &&
+      typeof operation[2][1] === "string"
+    ) {
+      this.#textUnits += operation[2][1].length;
+    }
+  }
+
+  flush(): void {
+    if (!this.#batch.length) return;
+    const operations = this.#batch;
+    this.#batch = [];
+    this.#textUnits = 0;
+    this.#post(operations);
+  }
+
+  emit(operation: SnapshotOperation): void {
+    this.#batch.push(operation);
+    this.#accountTextUnits(operation);
+    if (
+      this.#batch.length >= DATABASE_BATCH_OPERATIONS ||
+      this.#textUnits >= DATABASE_BATCH_TEXT_UNITS
+    ) {
+      this.flush();
+    }
+  }
+
+  /**
+   * Encodes one top-level root value with a fresh identity map.
+   * 새로운 식별자 맵으로 최상위 루트 값 하나를 인코딩합니다.
+   *
+   * @param root - Root value to encode. 인코딩할 루트 값입니다.
+   * @returns Encoded snapshot value. 인코딩된 스냅샷 값입니다.
+   */
+  encodeRoot(root: unknown): SnapshotValue {
+    return this.encode(root, new WeakMap<object, number>(), null, true);
+  }
+
+  encode(
+    value: unknown,
+    cloned: WeakMap<object, number>,
+    original: object | null,
+    topLevel: boolean,
+  ): SnapshotValue {
+    if (
+      value === null ||
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean" ||
+      typeof value === "undefined"
+    ) {
+      return [0, value];
+    }
+    if (typeof value !== "object") return [0, undefined];
+    return this.encodeObject(value, cloned, original, topLevel);
+  }
+
+  /**
+   * Encodes an object value: a revisited identity, an array, a plain object,
+   * a `toJSON` result, or an opaque native leaf.
+   * オブジェクト値をエンコードします。再訪した同一性、配列、通常のオブジェクト、
+   * `toJSON` の結果、または不透明なネイティブ・リーフとして処理します。
+   *
+   * @param value - Object value to encode. エンコードするオブジェクト値です。
+   * @param cloned - Identity map for this root. このルートの同一性マップです。
+   * @param original - Original instance mapped to the same id, if any. 同じ id に
+   * マップされた元のインスタンスがあればそれです。
+   * @param topLevel - Whether the value is a root value. ルート値かどうかです。
+   * @returns Encoded snapshot value. エンコードされたスナップショット値です。
+   */
+  encodeObject(
+    value: object,
+    cloned: WeakMap<object, number>,
+    original: object | null,
+    topLevel: boolean,
+  ): SnapshotValue {
+    const previous = cloned.get(value);
+    if (previous !== undefined) return [1, previous];
+    if (Array.isArray(value)) return this.encodeArray(value, cloned, original);
+    if (Object.getPrototypeOf(value) === Object.prototype) {
+      return this.encodePlainObject(value, cloned, original);
+    }
+    const toJson = this.callToJson(value);
+    if (toJson.handled) {
+      return this.encode(toJson.result, cloned, value, topLevel);
+    }
+    return this.encodeNative(value, topLevel);
+  }
+
+  /**
+   * Calls a value's `toJSON` method when it is present and eligible.
+   * 자격이 있는 경우 값의 `toJSON` 메서드를 호출합니다.
+   *
+   * @param value - Object to inspect. 검사할 객체입니다.
+   * @returns Whether a result was produced and, if so, that result. 결과가
+   * 생성되었는지와, 생성되었다면 그 결과입니다.
+   */
+  callToJson(
+    value: object,
+  ): { handled: true; result: unknown } | { handled: false } {
+    if (
+      value instanceof Map ||
+      value instanceof Set ||
+      value instanceof Date
+    ) {
+      return { handled: false };
+    }
+    const toJson = objectProperty(value, "toJSON");
+    if (typeof toJson !== "function") return { handled: false };
+    const result: unknown = Reflect.apply(toJson, value, []);
+    return { handled: true, result };
+  }
+
+  /**
+   * Encodes an array, emitting element operations in index order.
+   * 배열을 인코딩하고 인덱스 순서대로 요소 연산을 내보냅니다.
+   *
+   * @param value - Array to encode. 인코딩할 배열입니다.
+   * @param cloned - Identity map for this root. 이 루트의 식별자 맵입니다.
+   * @param original - Original instance mapped to the same id, if any. 동일한
+   * id로 매핑할 원래 인스턴스가 있으면 그 인스턴스입니다.
+   * @returns Encoded reference to the array node. 배열 노드에 대한 인코딩된 참조입니다.
+   */
+  encodeArray<T>(
+    value: readonly T[],
+    cloned: WeakMap<object, number>,
+    original: object | null,
+  ): SnapshotValue {
+    const id = this.#nextId++;
+    cloned.set(value, id);
+    if (original !== null) cloned.set(original, id);
+    this.emit(["array", id, value.length]);
+    for (let i = 0; i < value.length; i++) {
+      if (i in value) {
+        this.emit(["set", id, i, this.encode(value[i], cloned, null, false)]);
+      }
+    }
+    return [1, id];
+  }
+
+  /**
+   * Encodes a plain object, emitting property operations in key order.
+   * 일반 객체를 인코딩하고 키 순서대로 속성 연산을 내보냅니다.
+   *
+   * @param value - Plain object to encode. 인코딩할 일반 객체입니다.
+   * @param cloned - Identity map for this root. 이 루트의 식별자 맵입니다.
+   * @param original - Original instance mapped to the same id, if any. 동일한
+   * id로 매핑할 원래 인스턴스가 있으면 그 인스턴스입니다.
+   * @returns Encoded reference to the object node. 객체 노드에 대한 인코딩된 참조입니다.
+   */
+  encodePlainObject(
+    value: object,
+    cloned: WeakMap<object, number>,
+    original: object | null,
+  ): SnapshotValue {
+    const id = this.#nextId++;
+    cloned.set(value, id);
+    if (original !== null) cloned.set(original, id);
+    this.emit(["object", id]);
+    for (const [property, propertyValue] of Object.entries(value)) {
+      const entryValue: unknown = propertyValue;
+      this.emit([
+        "set",
+        id,
+        property,
+        this.encode(entryValue, cloned, null, false),
+      ]);
+    }
+    return [1, id];
+  }
+
+  /**
+   * Defers an opaque native leaf to the final structured-clone batch.
+   * 불투명한 네이티브 리프를 마지막 구조화 클론 배치로 미룹니다.
+   *
+   * @param value - Native value to defer. 미룰 네이티브 값입니다.
+   * @param topLevel - Whether the value is a root value. 루트 값인지 여부입니다.
+   * @returns Encoded reference to the native node. 네이티브 노드에 대한 인코딩된 참조입니다.
+   */
+  encodeNative(value: object, topLevel: boolean): SnapshotValue {
+    const id = this.#nextId++;
+    this.#nativeOperations.push([
+      topLevel ? "rootNative" : "native",
+      id,
+      $state.snapshot(value),
+    ]);
+    return [1, id];
+  }
+}
 
 // Host-only envelope. Ordinary arrays/objects are traversed, not deep-copied.
 // Plain data uses bounded batches. Opaque native leaves are cloned together to
@@ -13,11 +242,7 @@ const DATABASE_BATCH_TEXT_UNITS = 64 * 1024;
 export class DatabaseSnapshotTransfer {
   constructor(
     private source:
-      | (() => Iterable<{
-          key: string;
-          read: () => unknown;
-          asynchronous: boolean;
-        }>)
+      | (() => Iterable<SnapshotSourceEntry>)
       | undefined,
   ) {}
 
@@ -25,140 +250,82 @@ export class DatabaseSnapshotTransfer {
     const source = this.source;
     this.source = undefined;
     if (!source) throw new Error("Database snapshot already transferred");
-    let batch: SnapshotOperation[] = [];
-    let textUnits = 0;
-    let nextId = 0;
-    const nativeOperations: SnapshotOperation[] = [];
-    const flush = () => {
-      if (!batch.length) return;
-      const operations = batch;
-      batch = [];
-      textUnits = 0;
-      post(operations);
-    };
-    const emit = (operation: SnapshotOperation) => {
-      batch.push(operation);
-      if (operation[0] === "set") {
-        textUnits += typeof operation[2] === "string" ? operation[2].length : 0;
-        if (operation[3][0] === 0 && typeof operation[3][1] === "string") {
-          textUnits += operation[3][1].length;
-        }
-      } else if (
-        operation[0] === "root" &&
-        operation[2][0] === 0 &&
-        typeof operation[2][1] === "string"
-      ) {
-        textUnits += operation[2][1].length;
-      }
-
-      if (
-        batch.length >= DATABASE_BATCH_OPERATIONS ||
-        textUnits >= DATABASE_BATCH_TEXT_UNITS
-      ) {
-        flush();
-      }
-    };
-
+    const encoder = new SnapshotEncoder(post);
     // Traverse each key synchronously. Await only the existing lazy plugin load,
     // at its original position in allowedKeys, preserving legacy read timing.
     for (const entry of source()) {
-      const key = entry.key;
       const root = entry.asynchronous ? await entry.read() : entry.read();
-      const cloned = new WeakMap<object, number>();
-      const encode = (
-        value: unknown,
-        original: object | null = null,
-        topLevel = false,
-      ): SnapshotValue => {
-        if (typeof value === "object" && value !== null) {
-          const previous = cloned.get(value);
-          if (previous !== undefined) return [1, previous];
-          if (!(value instanceof Map) && !(value instanceof Set)) {
-            if (Array.isArray(value)) {
-              const id = nextId++;
-              cloned.set(value, id);
-              if (original !== null) cloned.set(original, id);
-              emit(["array", id, value.length]);
-              for (let i = 0; i < value.length; i++) {
-                const element = value[i];
-                if (i in value) emit(["set", id, i, encode(element)]);
-              }
-              return [1, id];
-            }
-            if (Object.getPrototypeOf(value) === Object.prototype) {
-              const id = nextId++;
-              cloned.set(value, id);
-              if (original !== null) cloned.set(original, id);
-              emit(["object", id]);
-              for (const property of Object.keys(value)) {
-                emit([
-                  "set",
-                  id,
-                  property,
-                  encode(Reflect.get(value, property)),
-                ]);
-              }
-              return [1, id];
-            }
-            // Match Svelte's snapshot conversion for class instances, including
-            // references from a toJSON result back to its original instance.
-            if (
-              !(value instanceof Date) &&
-              "toJSON" in value &&
-              typeof value.toJSON === "function"
-            ) {
-              return encode(value.toJSON(), value, topLevel);
-            }
-          }
-          const id = nextId++;
-          // Native structured-clone types retain Svelte's existing semantics.
-          // Plain character/chat/message graphs never take this fallback.
-          nativeOperations.push([
-            topLevel ? "rootNative" : "native",
-            id,
-            $state.snapshot(value),
-          ]);
-          return [1, id];
-        }
-        return [0, value];
-      };
-      emit(["root", key, encode(root, null, true)]);
-      flush();
+      encoder.emit(["root", entry.key, encoder.encodeRoot(root)]);
+      encoder.flush();
     }
     // Map/Set snapshots retain raw child references, even across allowed keys.
     // Clone opaque leaves together to preserve their native identity relations.
-    if (nativeOperations.length) post(nativeOperations);
+    if (encoder.nativeOperations.length) post(encoder.nativeOperations);
   }
 }
 
+/**
+ * Inputs for {@link prepareDatabaseSnapshot}.
+ * {@link prepareDatabaseSnapshot}의 입력입니다.
+ */
+export type DatabaseSnapshotSource = {
+  database: Partial<PluginDatabaseFields>;
+  allowedKeys: readonly string[];
+  loadPlugins: () => Promise<unknown>;
+  includeOnly?: string[] | "all";
+  loadCharacters?: () => Promise<unknown>;
+  loadModules?: () => Promise<unknown>;
+};
+
+/**
+ * Resolves how one snapshot key is read, including lazy asynchronous loads.
+ * 스냅샷 키 하나를 어떻게 읽을지, 지연 비동기 로드를 포함해 확인합니다.
+ *
+ * @param key - Database key to resolve. 확인할 데이터베이스 키입니다.
+ * @param source - Snapshot source inputs. 스냅샷 소스 입력입니다.
+ * @returns Read function and whether it is asynchronous. 읽기 함수와 비동기
+ * 여부입니다.
+ */
+function resolveSnapshotEntry(
+  key: string,
+  source: DatabaseSnapshotSource,
+): SnapshotSourceEntry {
+  if (key === "plugins") {
+    return { key, read: source.loadPlugins, asynchronous: true };
+  }
+  if (key === "characters" && source.loadCharacters) {
+    return { key, read: source.loadCharacters, asynchronous: true };
+  }
+  if (key === "modules" && source.loadModules) {
+    return { key, read: source.loadModules, asynchronous: true };
+  }
+  return {
+    key,
+    read: () => {
+      const parsed = isPluginDatabaseKey(key);
+      return parsed ? source.database[parsed] : undefined;
+    },
+    asynchronous: false,
+  };
+}
+
+/**
+ * Prepares a bounded snapshot transfer over the allowed database keys.
+ * 허용된 데이터베이스 키들에 대해 제한된 스냅샷 전송을 준비합니다.
+ *
+ * @param source - Snapshot source inputs. 스냅샷 소스 입력입니다.
+ * @returns Transfer handle for sending the snapshot. 스냅샷을 전송할 전송 핸들입니다.
+ */
 export function prepareDatabaseSnapshot(
-  database: Partial<PluginDatabaseFields>,
-  allowedKeys: readonly string[],
-  loadPlugins: () => Promise<unknown>,
-  includeOnly: string[] | "all" = "all",
-  loadCharacters?: () => Promise<unknown>,
-  loadModules?: () => Promise<unknown>,
+  source: DatabaseSnapshotSource,
 ): DatabaseSnapshotTransfer {
-  const keys = allowedKeys.filter(
+  const includeOnly = source.includeOnly ?? "all";
+  const keys = source.allowedKeys.filter(
     (key) => includeOnly === "all" || includeOnly.includes(key),
   );
   return new DatabaseSnapshotTransfer(function* () {
     for (const key of keys) {
-      yield {
-        key,
-        read:
-          key === "plugins"
-            ? loadPlugins
-            : key === "characters" && loadCharacters
-              ? loadCharacters
-              : key === "modules" && loadModules
-                ? loadModules
-                : () => database[key as PluginDatabaseKey],
-        asynchronous:
-          key === "plugins" ||
-          (key === "characters" && Boolean(loadCharacters)) ||
-          (key === "modules" && Boolean(loadModules)),
-      };
+      yield resolveSnapshotEntry(key, source);
     }
   });
 }

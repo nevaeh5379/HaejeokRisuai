@@ -10,6 +10,84 @@ type TrackedEventListener = {
 };
 const pluginEventListeners: TrackedEventListener[] = [];
 
+type PluginEventData = {
+  type: string;
+  clientX?: number;
+  clientY?: number;
+  button?: number;
+  buttons?: number;
+  key?: string;
+  code?: string;
+  repeat?: boolean;
+  altKey?: boolean;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+  metaKey?: boolean;
+};
+
+const ALLOWED_DOCUMENT_EVENT_LISTENERS: ReadonlySet<string> = new Set([
+  "click",
+  "dblclick",
+  "contextmenu",
+  "mousedown",
+  "mouseup",
+  "mousemove",
+  "mouseover",
+  "mouseleave",
+  "pointercancel",
+  "pointerdown",
+  "pointerenter",
+  "pointerleave",
+  "pointermove",
+  "pointerout",
+  "pointerover",
+  "pointerup",
+  "scroll",
+  "scrollend",
+]);
+
+const ALLOWED_DELAYED_EVENT_LISTENERS: ReadonlySet<string> = new Set([
+  "keydown",
+  "keyup",
+  "keypress",
+]);
+
+/**
+ * Reduces a DOM event to the fields exposed to plugin listeners.
+ * 플러그인 리스너에 노출되는 필드로 DOM 이벤트를 축소합니다.
+ *
+ * @param event - DOM event to trim. 축소할 DOM 이벤트입니다.
+ * @returns Trimmed event data. 축소된 이벤트 데이터입니다.
+ */
+function trimPluginEvent(event: Event): PluginEventData {
+  if (event instanceof MouseEvent) {
+    return {
+      type: event.type,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      button: event.button,
+      buttons: event.buttons,
+      altKey: event.altKey,
+      ctrlKey: event.ctrlKey,
+      shiftKey: event.shiftKey,
+      metaKey: event.metaKey,
+    };
+  }
+  if (event instanceof KeyboardEvent) {
+    return {
+      type: event.type,
+      key: event.key,
+      code: event.code,
+      repeat: event.repeat,
+      altKey: event.altKey,
+      ctrlKey: event.ctrlKey,
+      shiftKey: event.shiftKey,
+      metaKey: event.metaKey,
+    };
+  }
+  return { type: event.type };
+}
+
 class SafeElement {
   #element: HTMLElement;
   #eventTarget: EventTarget; // Differs from #element for SafeDocument
@@ -42,7 +120,10 @@ class SafeElement {
 
   public cloneNode(deep: boolean = false): SafeElement {
     const cloned = this.#element.cloneNode(deep);
-    return new SafeElement(cloned as HTMLElement);
+    if (!(cloned instanceof HTMLElement)) {
+      throw new Error("Cloned node is not an element");
+    }
+    return new SafeElement(cloned);
   }
 
   public prepend(child: SafeElement) {
@@ -88,10 +169,10 @@ class SafeElement {
     return this.#element.getAttribute(name);
   }
   public setStyle(property: string, value: string) {
-    Reflect.set(this.#element.style, property, value);
+    this.#element.style[property] = value;
   }
   public getStyle(property: string): string {
-    const value: unknown = Reflect.get(this.#element.style, property);
+    const value: unknown = this.#element.style[property];
     return typeof value === "string" ? value : "";
   }
   public getStyleAttribute(): string {
@@ -201,132 +282,66 @@ class SafeElement {
   }
   #eventIdMap = new Map<string, TrackedEventListener>();
 
-  public async addEventListener(
+  #trackListener(
     type: string,
-    listener: (event: {
-      type: string;
-      clientX?: number;
-      clientY?: number;
-      button?: number;
-      buttons?: number;
-      key?: string;
-      code?: string;
-      repeat?: boolean;
-      altKey?: boolean;
-      ctrlKey?: boolean;
-      shiftKey?: boolean;
-      metaKey?: boolean;
-    }) => void,
+    listener: EventListener,
+    options: AddEventListenerOptions,
+  ): string {
+    const id = v4();
+    const tracked: TrackedEventListener = {
+      eventTarget: this.#eventTarget,
+      type,
+      listener,
+      options,
+    };
+    this.#eventIdMap.set(id, tracked);
+    pluginEventListeners.push(tracked);
+    tracked.eventTarget.addEventListener(
+      tracked.type,
+      tracked.listener,
+      tracked.options,
+    );
+    return id;
+  }
+
+  public addEventListener(
+    type: string,
+    listener: (event: PluginEventData) => void,
     options?: boolean | AddEventListenerOptions,
   ): Promise<string> {
     const realOptions =
       typeof options === "boolean" ? { capture: options } : options || {};
-
-    //allowed with unlimited
-    const allowedDocumentEventListeners = [
-      "click",
-      "dblclick",
-      "contextmenu",
-      "mousedown",
-      "mouseup",
-      "mousemove",
-      "mouseover",
-      "mouseleave",
-      "pointercancel",
-      "pointerdown",
-      "pointerenter",
-      "pointerleave",
-      "pointermove",
-      "pointerout",
-      "pointerover",
-      "pointerup",
-      "scroll",
-      "scrollend",
-    ];
-
-    //allowed, but it has fingerprinting issues,
-    //so it will be delayed random ms.
-    const allowedDelayedEventListeners = ["keydown", "keyup", "keypress"];
-
-    const id = v4();
-
-    const trimEvent = (event: MouseEvent | KeyboardEvent | Event) => {
-      if (event instanceof MouseEvent) {
-        return {
-          type: event.type,
-          clientX: event.clientX,
-          clientY: event.clientY,
-          button: event.button,
-          buttons: event.buttons,
-          altKey: event.altKey,
-          ctrlKey: event.ctrlKey,
-          shiftKey: event.shiftKey,
-          metaKey: event.metaKey,
-        };
-      } else if (event instanceof KeyboardEvent) {
-        return {
-          type: event.type,
-          key: event.key,
-          code: event.code,
-          repeat: event.repeat,
-          altKey: event.altKey,
-          ctrlKey: event.ctrlKey,
-          shiftKey: event.shiftKey,
-          metaKey: event.metaKey,
-        };
-      } else {
-        return {
-          type: event.type,
-        };
-      }
-    };
-
-    if (allowedDocumentEventListeners.includes(type)) {
-      const modifiedListener = (event: Event) => {
-        listener(trimEvent(event));
-      };
-      const tracked: TrackedEventListener = {
-        eventTarget: this.#eventTarget,
-        type,
-        listener: modifiedListener as EventListenerOrEventListenerObject,
-        options: realOptions,
-      };
-      this.#eventIdMap.set(id, tracked);
-      pluginEventListeners.push(tracked);
-      tracked.eventTarget.addEventListener(
-        tracked.type,
-        tracked.listener,
-        tracked.options,
-      );
-      return id;
-    } else if (allowedDelayedEventListeners.includes(type)) {
-      const modifiedListener = (event: Event) => {
-        // This jitter is not security-sensitive; Math.random avoids needless
-        // cryptographic sampling and the modulo/scaling bias CodeQL warns about.
-        const delay = Math.floor(Math.random() * 100); // 0-99 ms
-        setTimeout(() => {
-          listener(trimEvent(event));
-        }, delay);
-      };
-      const tracked: TrackedEventListener = {
-        eventTarget: this.#eventTarget,
-        type,
-        listener: modifiedListener as EventListenerOrEventListenerObject,
-        options: realOptions,
-      };
-      this.#eventIdMap.set(id, tracked);
-      pluginEventListeners.push(tracked);
-      tracked.eventTarget.addEventListener(
-        tracked.type,
-        tracked.listener,
-        tracked.options,
-      );
-      return id;
-    } else {
-      throw new Error(
-        `Event listener of type '${type}' is not allowed for security reasons.`,
+    if (ALLOWED_DOCUMENT_EVENT_LISTENERS.has(type)) {
+      return Promise.resolve(
+        this.#trackListener(
+          type,
+          (event: Event) => {
+            listener(trimPluginEvent(event));
+          },
+          realOptions,
+        ),
       );
     }
+    if (ALLOWED_DELAYED_EVENT_LISTENERS.has(type)) {
+      //allowed, but it has fingerprinting issues, so it will be delayed random ms.
+      return Promise.resolve(
+        this.#trackListener(
+          type,
+          (event: Event) => {
+            // This jitter is not security-sensitive; Math.random avoids needless
+            // cryptographic sampling and the modulo/scaling bias CodeQL warns about.
+            const delay = Math.floor(Math.random() * 100); // 0-99 ms
+            setTimeout(() => {
+              listener(trimPluginEvent(event));
+            }, delay);
+          },
+          realOptions,
+        ),
+      );
+    }
+    throw new Error(
+      `Event listener of type '${type}' is not allowed for security reasons.`,
+    );
   }
 
   public removeEventListener(
@@ -362,19 +377,20 @@ export class SafeDocument extends SafeElement {
     super(document.documentElement, document);
   }
   createElement(tagName: string): SafeElement {
-    if (!tagWhitelist.includes(tagName.toLowerCase())) {
+    let normalizedTagName = tagName.toLowerCase();
+    if (!tagWhitelist.includes(normalizedTagName)) {
       console.warn(
         `Creation of <${tagName}> elements is restricted. Creating a <div> instead.`,
       );
-      tagName = "div";
+      normalizedTagName = "div";
     }
-    if (tagName.toLowerCase() === "a") {
+    if (normalizedTagName === "a") {
       console.warn(
         `<a> can be created but href attribute cannot be set directly for security reasons. Use .createAnchorElement(href: string) to create safe anchor elements.`,
       );
     }
 
-    const element = document.createElement(tagName);
+    const element = document.createElement(normalizedTagName);
     return new SafeElement(element);
   }
   createAnchorElement(href: string): SafeElement {
@@ -463,7 +479,10 @@ export class SafeMutationObserver {
 
           return {
             type: mutation.type,
-            target: new SafeElement(mutation.target as HTMLElement),
+            target:
+              mutation.target instanceof HTMLElement
+                ? new SafeElement(mutation.target)
+                : new SafeElement(document.documentElement),
             addedNodes: elementMapHelper(mutation.addedNodes),
             removedNodes: elementMapHelper(mutation.removedNodes),
           };
@@ -486,8 +505,8 @@ export class SafeMutationObserver {
     element.setAttribute("x-identifier", identifier);
     const rawElement = document.querySelector(
       `[x-identifier="${identifier}"]`,
-    ) as HTMLElement;
-    if (rawElement) {
+    );
+    if (rawElement instanceof Element) {
       this.#observer.observe(rawElement, options);
       element.setAttribute("x-identifier", "");
     }

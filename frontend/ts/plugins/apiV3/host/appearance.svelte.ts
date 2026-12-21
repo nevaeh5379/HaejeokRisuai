@@ -20,9 +20,9 @@ const fallbackCustomTextTheme = {
 };
 
 export const appearanceApi = {
-  changeColorScheme: async (name: string) => {
+  changeColorScheme: (name: string) => {
     logger.debug("changing color scheme: {name}", { name });
-    changeColorScheme(name);
+    return changeColorScheme(name);
   },
   setColorScheme: async (scheme: ColorScheme) => {
     logger.debug("setting color scheme");
@@ -44,7 +44,8 @@ export const appearanceApi = {
       }
     }
 
-    if (scheme.type !== "light" && scheme.type !== "dark") {
+    const schemeType: unknown = scheme.type;
+    if (schemeType !== "light" && schemeType !== "dark") {
       throw new Error('Invalid color scheme type: must be "light" or "dark"');
     }
 
@@ -52,7 +53,7 @@ export const appearanceApi = {
     await sql.setting.set("colorSchemeName", "custom");
     await sql.setting.set("customColorScheme", scheme);
     await sql.setting.set("colorScheme", scheme);
-    updateColorScheme();
+    await updateColorScheme();
   },
   getColorScheme: async () => {
     logger.debug("getting color scheme");
@@ -74,7 +75,7 @@ export const appearanceApi = {
 
     const sql = await getSqlStorage();
     await sql.setting.set("textTheme", name);
-    updateTextThemeAndCSS();
+    await updateTextThemeAndCSS();
   },
   setCustomTextTheme: async (theme: {
     FontColorStandard: string;
@@ -102,7 +103,7 @@ export const appearanceApi = {
     const sql = await getSqlStorage();
     await sql.setting.set("textTheme", "custom");
     await sql.setting.set("customTextTheme", theme);
-    updateTextThemeAndCSS();
+    await updateTextThemeAndCSS();
   },
   getTextTheme: async () => {
     logger.debug("getting text theme");

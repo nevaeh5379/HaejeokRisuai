@@ -80,10 +80,11 @@ export function addPluginReplacer(
   ...[name, callback]: ReplacerRegistration
 ): void {
   logger.debug("adding plugin replacer: {name}", { name });
-  if (name === "beforeRequest") pluginHooks.replacerbeforeRequest.add(callback);
-  else if (name === "afterRequest") {
+  if (name === "beforeRequest") {
+    pluginHooks.replacerbeforeRequest.add(callback);
+  } else {
     pluginHooks.replacerafterRequest.add(callback);
-  } else throw new Error(`replacer handler named ${name} not found`);
+  }
 }
 
 export function removePluginReplacer(
@@ -92,9 +93,9 @@ export function removePluginReplacer(
   logger.debug("removing plugin replacer: {name}", { name });
   if (name === "beforeRequest") {
     pluginHooks.replacerbeforeRequest.delete(callback);
-  } else if (name === "afterRequest") {
+  } else {
     pluginHooks.replacerafterRequest.delete(callback);
-  } else throw new Error(`replacer handler named ${name} not found`);
+  }
 }
 
 export type ScriptMode = "display" | "output" | "input" | "process";
@@ -103,27 +104,20 @@ export function addScriptHandler(
   callback: EditFunction,
 ): void {
   logger.debug("adding script handler: {mode}", { mode });
-  const handlers = pluginHooks[`edit${mode}`];
-  if (!handlers) throw new Error(`script handler named ${mode} not found`);
-  handlers.add(callback);
+  pluginHooks[`edit${mode}`].add(callback);
 }
 export function removeScriptHandler(
   mode: ScriptMode,
   callback: EditFunction,
 ): void {
   logger.debug("removing script handler: {mode}", { mode });
-  const handlers = pluginHooks[`edit${mode}`];
-  if (!handlers) throw new Error(`script handler named ${mode} not found`);
-  handlers.delete(callback);
+  pluginHooks[`edit${mode}`].delete(callback);
 }
 export function addChatListener(
   mode: "output",
   callback: ChatOutputListener,
 ): void {
   logger.debug("adding chat listener: {mode}", { mode });
-  if (mode !== "output") {
-    throw new Error(`chat listener mode ${mode} not found`);
-  }
   pluginHooks.chatOutput.add(callback);
 }
 export function removeChatListener(
@@ -131,8 +125,5 @@ export function removeChatListener(
   callback: ChatOutputListener,
 ): void {
   logger.debug("removing chat listener: {mode}", { mode });
-  if (mode !== "output") {
-    throw new Error(`chat listener mode ${mode} not found`);
-  }
   pluginHooks.chatOutput.delete(callback);
 }

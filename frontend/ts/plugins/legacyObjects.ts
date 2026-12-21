@@ -99,24 +99,72 @@ function fromLegacyBookmarks(
   }));
 }
 
+/**
+ * Extracts string bookmark IDs from a runtime bookmarks value.
+ * 런타임 북마크 값에서 문자열 북마크 ID를 추출합니다.
+ *
+ * @param bookmarks - Runtime bookmarks value. 런타임 북마크 값입니다.
+ * @returns String bookmark IDs. 문자열 북마크 ID들입니다.
+ */
+function stringBookmarkIds(
+  bookmarks: readonly (string | ChatBookmark)[],
+): string[] {
+  const ids: string[] = [];
+  for (const bookmark of bookmarks) {
+    if (typeof bookmark === "string") ids.push(bookmark);
+  }
+  return ids;
+}
+
+/**
+ * Extracts domain bookmark records from a typed bookmarks array.
+ * 타입이 있는 북마크 배열에서 도메인 북마크 레코드를 추출합니다.
+ *
+ * @param bookmarks - Typed bookmarks array. 타입이 있는 북마크 배열입니다.
+ * @returns Domain bookmark records. 도메인 북마크 레코드들입니다.
+ */
+function domainBookmarks(
+  bookmarks: readonly (string | ChatBookmark)[],
+): ChatBookmark[] {
+  const result: ChatBookmark[] = [];
+  for (const bookmark of bookmarks) {
+    if (typeof bookmark !== "string") result.push(bookmark);
+  }
+  return result;
+}
+
+/**
+ * Converts either bookmark representation into legacy bookmark fields.
+ * 두 가지 북마크 표현을 모두 레거시 북마크 필드로 변환합니다.
+ *
+ * @param value - Chat value carrying bookmarks. 북마크를 담은 채팅 값입니다.
+ * @returns Legacy bookmark fields. 레거시 북마크 필드입니다.
+ */
+function legacyBookmarkFields(
+  value: DomainChatSnapshot | LegacyChat,
+): Pick<LegacyChat, "bookmarks" | "bookmarkNames"> {
+  const bookmarks = value.bookmarks;
+  if (!bookmarks) return toLegacyBookmarks();
+  if (bookmarks.length === 0) return toLegacyBookmarks([]);
+  if (typeof bookmarks[0] === "string") {
+    return {
+      bookmarks: stringBookmarkIds(bookmarks),
+      bookmarkNames: "bookmarkNames" in value ? value.bookmarkNames : undefined,
+    };
+  }
+  return toLegacyBookmarks(domainBookmarks(bookmarks));
+}
+
 function legacyChat(
   value: DomainChatSnapshot | LegacyChat,
-  messages = (value.message ?? []).map(legacyMessage),
+  messages = value.message.map(legacyMessage),
 ): LegacyChat {
-  const bookmarkFields = Array.isArray(value.bookmarks) &&
-    value.bookmarks.length > 0 &&
-    typeof value.bookmarks[0] === "string"
-    ? {
-        bookmarks: value.bookmarks as string[],
-        bookmarkNames:
-          "bookmarkNames" in value ? value.bookmarkNames : undefined,
-      }
-    : toLegacyBookmarks(value.bookmarks as readonly ChatBookmark[] | undefined);
+  const bookmarkFields = legacyBookmarkFields(value);
   return {
     message: messages,
     note: value.note,
     name: value.name,
-    localLore: (value.localLore ?? []).map(legacyLorebook),
+    localLore: value.localLore.map(legacyLorebook),
     sdData: value.sdData,
     supaMemoryData: value.supaMemoryData,
     hypaV2Data: value.hypaV2Data,
@@ -142,8 +190,8 @@ function legacyChat(
 
 function legacyCharacter(
   value: character,
-  chats = (value.chats ?? []).map((chat) => legacyChat(chat)),
-  triggers = (value.triggerscript ?? []).map(legacyTrigger),
+  chats = value.chats.map((chat) => legacyChat(chat)),
+  triggers = value.triggerscript.map(legacyTrigger),
 ): character {
   return {
     type: value.type,
@@ -158,7 +206,7 @@ function legacyCharacter(
     viewScreen: value.viewScreen,
     bias: value.bias,
     emotionImages: value.emotionImages,
-    globalLore: (value.globalLore ?? []).map(legacyLorebook),
+    globalLore: value.globalLore.map(legacyLorebook),
     chaId: value.chaId,
     sdData: value.sdData,
     newGenData: value.newGenData,
@@ -190,6 +238,12 @@ function legacyCharacter(
     additionalAssets: value.additionalAssets,
     ttsReadOnlyQuoted: value.ttsReadOnlyQuoted,
     replaceGlobalNote: value.replaceGlobalNote,
+    ...legacyCharacterSecondary(value),
+  };
+}
+
+function legacyCharacterSecondary(value: character) {
+  return {
     backgroundHTML: value.backgroundHTML,
     reloadKeys: value.reloadKeys,
     backgroundCSS: value.backgroundCSS,
@@ -237,7 +291,7 @@ function legacyCharacter(
 
 function legacyGroup(
   value: LegacyGroup,
-  chats = (value.chats ?? []).map((chat) => legacyChat(chat)),
+  chats = value.chats.map((chat) => legacyChat(chat)),
 ): LegacyGroup {
   return {
     type: value.type,
@@ -251,7 +305,7 @@ function legacyGroup(
     characters: value.characters,
     characterTalks: value.characterTalks,
     characterActive: value.characterActive,
-    globalLore: (value.globalLore ?? []).map(legacyLorebook),
+    globalLore: value.globalLore.map(legacyLorebook),
     autoMode: value.autoMode,
     useCharacterLore: value.useCharacterLore,
     emotionImages: value.emotionImages,
@@ -272,6 +326,12 @@ function legacyGroup(
     oneAtTime: value.oneAtTime,
     virtualscript: value.virtualscript,
     lorePlus: value.lorePlus,
+    ...legacyGroupSecondary(value),
+  };
+}
+
+function legacyGroupSecondary(value: LegacyGroup) {
+  return {
     trashTime: value.trashTime,
     nickname: value.nickname,
     defaultVariables: value.defaultVariables,
@@ -395,6 +455,12 @@ function legacyPreset(value: PresetFields): botPreset {
     openrouterProvider: value.openrouterProvider,
     useInstructPrompt: value.useInstructPrompt,
     customPromptTemplateToggle: value.customPromptTemplateToggle,
+    ...legacyPresetSecondary(value),
+  };
+}
+
+function legacyPresetSecondary(value: PresetFields) {
+  return {
     templateDefaultVariables: value.templateDefaultVariables,
     moduleIntergration: value.moduleIntergration,
     top_k: value.top_k,
@@ -465,7 +531,7 @@ function legacyPlugin(value: PluginMetadata & { script: string }): RisuPlugin {
     arguments: value.arguments,
     realArg: value.realArg,
     version: value.version,
-    customLink: (value.customLink ?? []).map((link) => ({
+    customLink: value.customLink.map((link) => ({
       link: link.link,
       hoverText: link.hoverText,
     })),
@@ -566,7 +632,7 @@ function applyChat(
   const messages = new Map(
     current?.message.map((message) => [message.chatId, message]),
   );
-  const nextMessages = (value.message ?? []).map((message) =>
+  const nextMessages = value.message.map((message) =>
     applyMessage(
       message,
       message.chatId ? messages.get(message.chatId) : undefined,
@@ -582,23 +648,48 @@ function applyChat(
     bookmarks: fromLegacyBookmarks(value.bookmarks, value.bookmarkNames),
   };
 }
+/**
+ * Finds the stored trigger an incoming trigger should merge into.
+ * 들어온 트리거가 병합될 저장된 트리거를 찾습니다.
+ *
+ * @param matching - Triggers with the same comment and type. 댓글과 유형이
+ * 동일한 트리거들입니다.
+ * @param current - Stored triggers. 저장된 트리거들입니다.
+ * @param index - Incoming trigger index. 들어온 트리거 인덱스입니다.
+ * @param value - Incoming trigger. 들어온 트리거입니다.
+ * @returns Matching stored trigger, or `undefined`. 일치하는 저장된 트리거이거나
+ * `undefined`입니다.
+ */
+function previousTrigger(
+  matching: readonly triggerscript[],
+  current: readonly triggerscript[],
+  index: number,
+  value: LegacyTrigger,
+): triggerscript | undefined {
+  if (matching.length === 1) return matching[0];
+  if (
+    index < current.length &&
+    current[index].comment === value.comment &&
+    current[index].type === value.type
+  ) {
+    return current[index];
+  }
+  return undefined;
+}
+
 function applyTriggers(
   values: readonly LegacyTrigger[],
   current: readonly triggerscript[] = [],
 ): triggerscript[] {
-  return (values ?? []).map((value, index) => {
+  return values.map((value, index) => {
     const matching = current.filter(
       (trigger) =>
         trigger.comment === value.comment && trigger.type === value.type,
     );
-    const previous =
-      matching.length === 1
-        ? matching[0]
-        : current[index]?.comment === value.comment &&
-            current[index]?.type === value.type
-          ? current[index]
-          : undefined;
-    return { ...previous, ...legacyTrigger(value) };
+    return {
+      ...previousTrigger(matching, current, index, value),
+      ...legacyTrigger(value),
+    };
   });
 }
 function applyModule(value: RisuModule, current?: DomainModule): DomainModule {
@@ -622,17 +713,38 @@ export function fromLegacyChat(
 ): DomainChatSnapshot {
   return structuredClone(applyChat(value, current));
 }
-export function fromLegacyCharacter(
+/**
+ * Indexes current chats by ID for merging incoming chats.
+ * 들어온 채팅 병합을 위해 현재 채팅을 ID로 인덱싱합니다.
+ *
+ * @param current - Current character snapshot, if any. 현재 캐릭터 스냅샷이
+ * 있으면 그 스냅샷입니다.
+ * @returns Map from chat ID to current chat. 채팅 ID에서 현재 채팅으로의 맵입니다.
+ */
+function indexChatsById(
+  current: CharacterSnapshot | undefined,
+): Map<string, LegacyChat> {
+  const chats = new Map<string, LegacyChat>();
+  for (const chat of current?.chats ?? []) {
+    if (chat.id) chats.set(chat.id, chat);
+  }
+  return chats;
+}
+
+/**
+ * Merges incoming chats against current chats by ID.
+ * ID 기준으로 들어온 채팅을 현재 채팅과 병합합니다.
+ *
+ * @param value - Incoming legacy character. 들어온 레거시 캐릭터입니다.
+ * @param chatsById - Current chats indexed by ID. ID로 인덱싱된 현재 채팅들입니다.
+ * @returns Merged legacy chats. 병합된 레거시 채팅들입니다.
+ */
+function mergeIncomingChats(
   value: LegacyCharacter,
-  current?: CharacterSnapshot,
-): CharacterSnapshot {
-  const chats = new Map<string, LegacyChat>(
-    (current?.chats ?? [])
-      .filter((chat): chat is LegacyChat & { id: string } => Boolean(chat.id))
-      .map((chat) => [chat.id, chat] as const),
-  );
-  const nextChats = (value.chats ?? []).map((chat) => {
-    const existing = chat.id ? chats.get(chat.id) : undefined;
+  chatsById: Map<string, LegacyChat>,
+): LegacyChat[] {
+  return value.chats.map((chat) => {
+    const existing = chat.id ? chatsById.get(chat.id) : undefined;
     const merged = applyChat(
       chat,
       existing
@@ -647,23 +759,64 @@ export function fromLegacyCharacter(
     );
     return legacyChat(merged, merged.message);
   });
+}
+
+/**
+ * Builds a merged legacy group character.
+ * 병합된 레거시 그룹 캐릭터를 만듭니다.
+ *
+ * @param value - Incoming group character. 들어온 그룹 캐릭터입니다.
+ * @param current - Current snapshot, if any. 현재 스냅샷이 있으면 그 스냅샷입니다.
+ * @param nextChats - Merged chats. 병합된 채팅들입니다.
+ * @returns Merged group character. 병합된 그룹 캐릭터입니다.
+ */
+function buildMergedGroup(
+  value: LegacyGroup,
+  current: CharacterSnapshot | undefined,
+  nextChats: LegacyChat[],
+): LegacyGroup {
+  return {
+    ...(current?.type === "group" ? current : undefined),
+    ...legacyGroup(value, nextChats),
+  };
+}
+
+/**
+ * Builds a merged legacy single character.
+ * 병합된 레거시 단일 캐릭터를 만듭니다.
+ *
+ * @param value - Incoming character. 들어온 캐릭터입니다.
+ * @param current - Current snapshot, if any. 현재 스냅샷이 있으면 그 스냅샷입니다.
+ * @param nextChats - Merged chats. 병합된 채팅들입니다.
+ * @returns Merged character. 병합된 캐릭터입니다.
+ */
+function buildMergedCharacter(
+  value: character,
+  current: CharacterSnapshot | undefined,
+  nextChats: LegacyChat[],
+): character {
+  return {
+    ...(current?.type !== "group" ? current : undefined),
+    ...legacyCharacter(
+      value,
+      nextChats,
+      applyTriggers(
+        value.triggerscript,
+        current?.type !== "group" ? current?.triggerscript : undefined,
+      ),
+    ),
+  };
+}
+
+export function fromLegacyCharacter(
+  value: LegacyCharacter,
+  current?: CharacterSnapshot,
+): CharacterSnapshot {
+  const nextChats = mergeIncomingChats(value, indexChatsById(current));
   return structuredClone(
     value.type === "group"
-      ? {
-          ...(current?.type === "group" ? current : undefined),
-          ...legacyGroup(value, nextChats),
-        }
-      : {
-          ...(current?.type !== "group" ? current : undefined),
-          ...legacyCharacter(
-            value,
-            nextChats,
-            applyTriggers(
-              value.triggerscript,
-              current?.type !== "group" ? current?.triggerscript : undefined,
-            ),
-          ),
-        },
+      ? buildMergedGroup(value, current, nextChats)
+      : buildMergedCharacter(value, current, nextChats),
   );
 }
 export function fromLegacyModule(

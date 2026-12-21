@@ -41,7 +41,7 @@ export class CharacterCollectionSync
       const existing = await loadAllCharacterSnapshots();
       const byId = new Map(existing.map((c) => [c.chaId, c]));
       for (const value of incoming) {
-        if (!value?.chaId) continue;
+        if (!value.chaId) continue;
         const current = byId.get(value.chaId);
         if (current && deepEqual(current, value)) {
           continue;

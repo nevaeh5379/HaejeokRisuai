@@ -20,13 +20,14 @@ import { changeUserPersona } from "src/ts/character/persona";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin.ts";
 import type { RisuModule } from "@risuai/protocol/domain/legacy/module.ts";
-import type { RisuPersona } from "@risuai/protocol/domain/legacy/persona.ts";
 import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
 import type {
   PluginMetadata,
   PluginScript,
   PluginStorageValue,
 } from "@risuai/protocol/domain/pluginTypes.ts";
+import type { PersonaFields } from "@risuai/protocol/domain/persona.ts";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import {
   toLegacyCharacterSnapshot,
   toLegacyChatSnapshot,
@@ -58,7 +59,9 @@ const personaCollectionSync = new PersonaCollectionSync();
 
 type SnapshotTarget = number | string;
 
-async function loadActivePersonaFromStorage(storage: ISqlStorage) {
+async function loadActivePersonaFromStorage(
+  storage: ISqlStorage,
+): Promise<PersonaFields | null> {
   const active = await storage.persona.active.get();
   if (active) return active.get();
   const first = await storage.persona.list(
@@ -151,10 +154,10 @@ export async function savePluginChat(
   }
   if (!characterId) return;
   const current = await loadChatSnapshot(characterId, chat);
-  if (!current) return;
+  if (!current || !current.id) return;
   await saveChatSnapshot(
     characterId,
-    current.id!,
+    current.id,
     fromLegacyChat(value, current),
   );
 }
@@ -344,10 +347,115 @@ async function loadPluginCustomStorageMap(
   return result;
 }
 
-async function readDatabaseKey(
-  key: PluginDatabaseKey,
+type PresetDatabaseKey =
+  | "moduleIntergration"
+  | "temperature"
+  | "maxContext"
+  | "maxResponse"
+  | "frequencyPenalty"
+  | "PresensePenalty"
+  | "seperateModelsForAxModels"
+  | "seperateModels";
+
+type SettingDatabaseKey =
+  | "pluginV2"
+  | "askRemoval"
+  | "theme"
+  | "textTheme"
+  | "lineHeight"
+  | "customCSS"
+  | "guiHTML"
+  | "colorSchemeName"
+  | "characterOrder";
+
+/**
+ * Parses a database key into a preset field key, or returns `null`.
+ * 데이터베이스 키를 프리셋 필드 키로 파싱하거나, 없으면 `null`을 반환합니다.
+ *
+ * @param key - Database key to parse. 파싱할 데이터베이스 키입니다.
+ * @returns Preset field key, or `null`. 프리셋 필드 키이거나 `null`입니다.
+ */
+function parsePresetDatabaseKey(key: string): PresetDatabaseKey | null {
+  switch (key) {
+    case "moduleIntergration":
+    case "temperature":
+    case "maxContext":
+    case "maxResponse":
+    case "frequencyPenalty":
+    case "PresensePenalty":
+    case "seperateModelsForAxModels":
+    case "seperateModels":
+      return key;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Parses a database key into a setting field key, or returns `null`.
+ * 데이터베이스 키를 설정 필드 키로 파싱하거나, 없으면 `null`을 반환합니다.
+ *
+ * @param key - Database key to parse. 파싱할 데이터베이스 키입니다.
+ * @returns Setting field key, or `null`. 설정 필드 키이거나 `null`입니다.
+ */
+function parseSettingDatabaseKey(key: string): SettingDatabaseKey | null {
+  switch (key) {
+    case "pluginV2":
+    case "askRemoval":
+    case "theme":
+    case "textTheme":
+    case "lineHeight":
+    case "customCSS":
+    case "guiHTML":
+    case "colorSchemeName":
+    case "characterOrder":
+      return key;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Reads one plugin database field from storage, preserving its field type.
+ * 저장소에서 플러그인 데이터베이스 필드 하나를 읽고 필드 타입을 보존합니다.
+ *
+ * @param key - Database key to read. 읽을 데이터베이스 키입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @returns Field value, or `undefined` when absent. 필드 값, 없으면 `undefined`입니다.
+ */
+/**
+ * Parses a database key into a special (non-preset, non-setting) key.
+ * 데이터베이스 키를 특수(프리셋·설정 아님) 키로 파싱합니다.
+ *
+ * @param key - Database key to parse. 파싱할 데이터베이스 키입니다.
+ * @returns Special key, or `null`. 특수 키이거나 `null`입니다.
+ */
+function parseSpecialDatabaseKey(
+  key: string,
+): "enabledModules" | "personas" | "selectedPersona" | "pluginCustomStorage" | null {
+  switch (key) {
+    case "enabledModules":
+    case "personas":
+    case "selectedPersona":
+    case "pluginCustomStorage":
+      return key;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Reads one special database field from storage.
+ * 특수 데이터베이스 필드 하나를 저장소에서 읽습니다.
+ *
+ * @param key - Special database key. 특수 데이터베이스 키입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @returns Field value. 필드 값입니다.
+ */
+async function readSpecialDatabaseField<K extends "enabledModules" | "personas" | "selectedPersona" | "pluginCustomStorage">(
+  key: K,
   storage: ISqlStorage,
-): Promise<unknown> {
+): Promise<PluginDatabaseFields[K] | undefined> {
   switch (key) {
     case "enabledModules":
       return (await storage.setting.get("enabledModules")) ?? [];
@@ -359,49 +467,46 @@ async function readDatabaseKey(
       const active = await loadActivePersonaFromStorage(storage);
       return active?.position ?? 0;
     }
-    case "moduleIntergration":
-    case "temperature":
-    case "maxContext":
-    case "maxResponse":
-    case "frequencyPenalty":
-    case "PresensePenalty":
-    case "seperateModelsForAxModels":
-    case "seperateModels":
-      return await readActivePresetField(key, storage);
-    case "pluginV2":
-      return await storage.setting.get("pluginV2");
     case "pluginCustomStorage":
-      return await loadPluginCustomStorageMap(storage);
-    case "askRemoval":
-      return await storage.setting.get("askRemoval");
-    case "theme":
-      return await storage.setting.get("theme");
-    case "textTheme":
-      return await storage.setting.get("textTheme");
-    case "lineHeight":
-      return await storage.setting.get("lineHeight");
-    case "customCSS":
-      return await storage.setting.get("customCSS");
-    case "guiHTML":
-      return await storage.setting.get("guiHTML");
-    case "colorSchemeName":
-      return await storage.setting.get("colorSchemeName");
-    case "characterOrder":
-      return await storage.setting.get("characterOrder");
-    case "modules":
-    case "characters":
-    case "plugins":
-      throw new Error(`Database key requires asynchronous loading: ${key}`);
+      return loadPluginCustomStorageMap(storage);
   }
 }
 
-function requireArray<T>(
-  value: unknown,
-  key: PluginDatabaseKey,
-): asserts value is T[] {
-  if (!Array.isArray(value)) {
-    throw new TypeError(`Plugin database ${key} must be an array`);
-  }
+/**
+ * Reads one plugin database field from storage, preserving its field type.
+ * 저장소에서 플러그인 데이터베이스 필드 하나를 읽고 필드 타입을 보존합니다.
+ *
+ * @param key - Database key to read. 읽을 데이터베이스 키입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @returns Field value, or `undefined` when absent. 필드 값, 없으면 `undefined`입니다.
+ */
+async function readDatabaseKey<K extends PluginDatabaseKey>(
+  key: K,
+  storage: ISqlStorage,
+): Promise<PluginDatabaseFields[K] | undefined> {
+  const presetKey = parsePresetDatabaseKey(key);
+  if (presetKey) return readActivePresetField(presetKey, storage);
+  const settingKey = parseSettingDatabaseKey(key);
+  if (settingKey) return storage.setting.get(settingKey);
+  const specialKey = parseSpecialDatabaseKey(key);
+  if (specialKey) return readSpecialDatabaseField(specialKey, storage);
+  throw new Error(`Database key requires asynchronous loading: ${key}`);
+}
+
+/**
+ * Assigns one typed plugin database field without bypassing the type system.
+ * 타입 시스템을 우회하지 않고 플러그인 데이터베이스 필드 하나를 할당합니다.
+ *
+ * @param target - Database object to assign into. 할당할 데이터베이스 객체입니다.
+ * @param key - Field key. 필드 키입니다.
+ * @param value - Field value. 필드 값입니다.
+ */
+function assignPluginDatabaseField<K extends PluginDatabaseKey>(
+  target: Partial<PluginDatabaseFields>,
+  key: K,
+  value: PluginDatabaseFields[K] | undefined,
+): void {
+  target[key] = value;
 }
 
 export async function getPluginDatabase(
@@ -416,188 +521,345 @@ export async function getPluginDatabase(
     if (key === "characters" || key === "modules" || key === "plugins") {
       continue;
     }
-    Object.assign(database, { [key]: await readDatabaseKey(key, sql) });
+    assignPluginDatabaseField(database, key, await readDatabaseKey(key, sql));
   }
-  return prepareDatabaseSnapshot(
+  return prepareDatabaseSnapshot({
     database,
-    allowedDbKeys,
-    loadPluginRecords,
+    allowedKeys: allowedDbKeys,
+    loadPlugins: loadPluginRecords,
     includeOnly,
-    loadPluginCharacters,
-    loadPluginModules,
-  );
+    loadCharacters: loadPluginCharacters,
+    loadModules: loadPluginModules,
+  });
+}
+
+/**
+ * Validates that a runtime value is an array of strings.
+ * 런타임 값이 문자열 배열인지 검증합니다.
+ *
+ * @param value - Runtime value to validate. 검증할 런타임 값입니다.
+ * @param key - Database key, for error messages. 오류 메시지에 사용할 데이터베이스 키입니다.
+ * @returns Validated string array. 검증된 문자열 배열입니다.
+ */
+function parseStringArray(value: unknown, key: PluginDatabaseKey): string[] {
+  if (!Array.isArray(value)) {
+    throw new TypeError(`Plugin database ${key} must be an array`);
+  }
+  const result: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string") {
+      throw new TypeError("Module IDs must be strings");
+    }
+    result.push(entry);
+  }
+  return result;
+}
+
+/**
+ * Applies one preset database field, skipping absent values.
+ * 프리셋 데이터베이스 필드 하나를 적용하고, 없는 값은 건너뜁니다.
+ *
+ * @param key - Preset field key. 프리셋 필드 키입니다.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ */
+/**
+ * Writes one preset field when it is present.
+ * 값이 있을 때 프리셋 필드 하나를 씁니다.
+ *
+ * @param key - Preset field key. 프리셋 필드 키입니다.
+ * @param fieldValue - Field value, or `undefined` to skip. 필드 값, 건너뛰려면 `undefined`입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ */
+async function setPresetFieldIfDefined<K extends keyof PresetFields>(
+  key: K,
+  fieldValue: PresetFields[K] | undefined,
+  storage: ISqlStorage,
+): Promise<void> {
+  if (fieldValue !== undefined) {
+    await updateActivePresetFields({ [key]: fieldValue }, storage);
+  }
+}
+
+/**
+ * Writes one setting field when it is present.
+ * 값이 있을 때 설정 필드 하나를 씁니다.
+ *
+ * @param key - Setting field key. 설정 필드 키입니다.
+ * @param fieldValue - Field value, or `undefined` to skip. 필드 값, 건너뛰려면 `undefined`입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ */
+async function setSettingFieldIfDefined<K extends keyof SettingFields>(
+  key: K,
+  fieldValue: SettingFields[K] | undefined,
+  storage: ISqlStorage,
+): Promise<void> {
+  if (fieldValue !== undefined) {
+    await storage.setting.set(key, fieldValue);
+  }
+}
+
+/**
+ * Applies one preset database field, skipping absent values.
+ * 프리셋 데이터베이스 필드 하나를 적용하고, 없는 값은 건너뜁니다.
+ *
+ * @param key - Preset field key. 프리셋 필드 키입니다.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ */
+async function applyPresetDatabaseField(
+  key: PresetDatabaseKey,
+  value: PluginDatabase,
+  storage: ISqlStorage,
+): Promise<void> {
+  switch (key) {
+    case "moduleIntergration":
+      await setPresetFieldIfDefined("moduleIntergration", value.moduleIntergration, storage);
+      break;
+    case "temperature":
+      await setPresetFieldIfDefined("temperature", value.temperature, storage);
+      break;
+    case "maxContext":
+      await setPresetFieldIfDefined("maxContext", value.maxContext, storage);
+      break;
+    case "maxResponse":
+      await setPresetFieldIfDefined("maxResponse", value.maxResponse, storage);
+      break;
+    case "frequencyPenalty":
+      await setPresetFieldIfDefined("frequencyPenalty", value.frequencyPenalty, storage);
+      break;
+    case "PresensePenalty":
+      await setPresetFieldIfDefined("PresensePenalty", value.PresensePenalty, storage);
+      break;
+    case "seperateModelsForAxModels":
+      await setPresetFieldIfDefined("seperateModelsForAxModels", value.seperateModelsForAxModels, storage);
+      break;
+    case "seperateModels":
+      await setPresetFieldIfDefined("seperateModels", value.seperateModels, storage);
+      break;
+  }
+}
+
+/**
+ * Applies one setting database field, skipping absent values.
+ * 설정 데이터베이스 필드 하나를 적용하고, 없는 값은 건너뜁니다.
+ *
+ * @param key - Setting field key. 설정 필드 키입니다.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ */
+async function applySettingDatabaseField(
+  key: SettingDatabaseKey,
+  value: PluginDatabase,
+  storage: ISqlStorage,
+): Promise<void> {
+  switch (key) {
+    case "pluginV2":
+      await setSettingFieldIfDefined("pluginV2", value.pluginV2, storage);
+      break;
+    case "askRemoval":
+      await setSettingFieldIfDefined("askRemoval", value.askRemoval, storage);
+      break;
+    case "theme":
+      await setSettingFieldIfDefined("theme", value.theme, storage);
+      break;
+    case "textTheme":
+      await setSettingFieldIfDefined("textTheme", value.textTheme, storage);
+      break;
+    case "lineHeight":
+      await setSettingFieldIfDefined("lineHeight", value.lineHeight, storage);
+      break;
+    case "customCSS":
+      await setSettingFieldIfDefined("customCSS", value.customCSS, storage);
+      break;
+    case "guiHTML":
+      await setSettingFieldIfDefined("guiHTML", value.guiHTML, storage);
+      break;
+    case "colorSchemeName":
+      await setSettingFieldIfDefined("colorSchemeName", value.colorSchemeName, storage);
+      break;
+    case "characterOrder":
+      await setSettingFieldIfDefined("characterOrder", value.characterOrder, storage);
+      break;
+  }
+}
+
+async function applyCharactersDatabaseField(value: PluginDatabase): Promise<void> {
+  const characters = value.characters;
+  if (!Array.isArray(characters)) {
+    throw new TypeError("Plugin database characters must be an array");
+  }
+  await savePluginCharacters(characters);
+}
+
+/**
+ * Applies the `modules` database key.
+ * `modules` 데이터베이스 키를 적용합니다.
+ *
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ */
+async function applyModulesDatabaseField(value: PluginDatabase): Promise<void> {
+  const modules = value.modules;
+  if (!Array.isArray(modules)) {
+    throw new TypeError("Plugin database modules must be an array");
+  }
+  await moduleCollectionSync.syncAll(modules);
+}
+
+/**
+ * Applies the `enabledModules` database key.
+ * `enabledModules` 데이터베이스 키를 적용합니다.
+ *
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ */
+async function applyEnabledModulesDatabaseField(
+  value: PluginDatabase,
+  storage: ISqlStorage,
+): Promise<void> {
+  const modules = parseStringArray(value.enabledModules, "enabledModules");
+  await storage.setting.set("enabledModules", [...new Set(modules)]);
+}
+
+/**
+ * Applies the `plugins` database key, unless in lite mode.
+ * 라이트 모드가 아닐 경우 `plugins` 데이터베이스 키를 적용합니다.
+ *
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ * @param lite - Whether lite mode is active. 라이트 모드 활성화 여부입니다.
+ */
+async function applyPluginsDatabaseField(
+  value: PluginDatabase,
+  lite: boolean,
+): Promise<void> {
+  if (lite) return;
+  const plugins = value.plugins;
+  if (!Array.isArray(plugins)) {
+    throw new TypeError("Plugin database plugins must be an array");
+  }
+  await replacePluginRecords(await handlePluginInstallViaPlugin(plugins));
+}
+
+/**
+ * Applies the `personas` database key.
+ * `personas` 데이터베이스 키를 적용합니다.
+ *
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ */
+async function applyPersonasDatabaseField(value: PluginDatabase): Promise<void> {
+  const personas = value.personas;
+  if (!Array.isArray(personas)) {
+    throw new TypeError("Plugin database personas must be an array");
+  }
+  await personaCollectionSync.syncAll(personas);
+}
+
+/**
+ * Applies the `selectedPersona` database key.
+ * `selectedPersona` 데이터베이스 키를 적용합니다.
+ *
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ */
+async function applySelectedPersonaDatabaseField(
+  value: PluginDatabase,
+): Promise<void> {
+  if (typeof value.selectedPersona !== "number") {
+    throw new TypeError("Persona index must be a number");
+  }
+  await changeUserPersona(value.selectedPersona);
+}
+
+/**
+ * Applies the `pluginCustomStorage` database key.
+ * `pluginCustomStorage` 데이터베이스 키를 적용합니다.
+ *
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ */
+async function applyPluginCustomStorageDatabaseField(
+  value: PluginDatabase,
+  storage: ISqlStorage,
+): Promise<void> {
+  if (value.pluginCustomStorage === undefined) return;
+  await storage.pluginCustomStorage.clear();
+  for (const [customKey, customValue] of Object.entries(
+    value.pluginCustomStorage,
+  )) {
+    await storage.pluginCustomStorage.set(customKey, customValue);
+  }
+}
+
+/**
+ * Applies a non-preset, non-setting database key, falling back to custom
+ * storage for unknown keys.
+ * 프리셋·설정이 아닌 데이터베이스 키를 적용하고, 알 수 없는 키는 사용자 정의
+ * 저장소로 대체합니다.
+ *
+ * @param key - Database key. 데이터베이스 키입니다.
+ * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @param lite - Whether lite mode is active. 라이트 모드 활성화 여부입니다.
+ */
+async function applyOtherDatabaseField(
+  key: string,
+  value: PluginDatabase,
+  storage: ISqlStorage,
+  lite: boolean,
+): Promise<void> {
+  switch (key) {
+    case "characters":
+      await applyCharactersDatabaseField(value);
+      break;
+    case "modules":
+      await applyModulesDatabaseField(value);
+      break;
+    case "enabledModules":
+      await applyEnabledModulesDatabaseField(value, storage);
+      break;
+    case "plugins":
+      await applyPluginsDatabaseField(value, lite);
+      break;
+    case "personas":
+      await applyPersonasDatabaseField(value);
+      break;
+    case "selectedPersona":
+      await applySelectedPersonaDatabaseField(value);
+      break;
+    case "pluginCustomStorage":
+      await applyPluginCustomStorageDatabaseField(value, storage);
+      break;
+    default:
+      await storage.pluginCustomStorage.set(key, value[key]);
+  }
 }
 
 export async function setPluginDatabase(
   value: PluginDatabase,
   lite = false,
 ): Promise<void> {
-  if (!value || typeof value !== "object") return;
+  const untypedValue: unknown = value;
+  if (!untypedValue || typeof untypedValue !== "object") return;
   logger.debug("setting plugin database: {keys}", {
     keys: Object.keys(value).join(", "),
   });
   await batchStorageNotifications(async () => {
     const storage = await getSqlStorage();
     for (const key of Object.keys(value)) {
-      switch (key) {
-        case "characters": {
-          const characters = value.characters;
-          requireArray<LegacyCharacter>(characters, key);
-          await savePluginCharacters(characters);
-          break;
-        }
-        case "modules": {
-          const modules = value.modules;
-          requireArray<RisuModule>(modules, key);
-          await moduleCollectionSync.syncAll(modules);
-          break;
-        }
-        case "enabledModules": {
-          const modules = value.enabledModules;
-          requireArray<string>(modules, key);
-          if (!modules.every((id): id is string => typeof id === "string")) {
-            throw new TypeError("Module IDs must be strings");
-          }
-          await storage.setting.set("enabledModules", [...new Set(modules)]);
-          break;
-        }
-        case "plugins": {
-          if (lite) break;
-          requireArray<NonNullable<PluginDatabaseFields["plugins"]>>(
-            value.plugins,
-            key,
-          );
-          await replacePluginRecords(
-            await handlePluginInstallViaPlugin(value.plugins),
-          );
-          break;
-        }
-        case "personas": {
-          const personas = value.personas;
-          requireArray<RisuPersona>(personas, key);
-          await personaCollectionSync.syncAll(personas);
-          break;
-        }
-        case "selectedPersona":
-          if (typeof value.selectedPersona !== "number") {
-            throw new TypeError("Persona index must be a number");
-          }
-          await changeUserPersona(value.selectedPersona);
-          break;
-        case "moduleIntergration":
-          if (value.moduleIntergration !== undefined)
-            await updateActivePresetFields(
-              { moduleIntergration: value.moduleIntergration },
-              storage,
-            );
-          break;
-        case "temperature":
-          if (value.temperature !== undefined)
-            await updateActivePresetFields(
-              { temperature: value.temperature },
-              storage,
-            );
-          break;
-        case "maxContext":
-          if (value.maxContext !== undefined)
-            await updateActivePresetFields(
-              { maxContext: value.maxContext },
-              storage,
-            );
-          break;
-        case "maxResponse":
-          if (value.maxResponse !== undefined)
-            await updateActivePresetFields(
-              { maxResponse: value.maxResponse },
-              storage,
-            );
-          break;
-        case "frequencyPenalty":
-          if (value.frequencyPenalty !== undefined)
-            await updateActivePresetFields(
-              { frequencyPenalty: value.frequencyPenalty },
-              storage,
-            );
-          break;
-        case "PresensePenalty":
-          if (value.PresensePenalty !== undefined)
-            await updateActivePresetFields(
-              { PresensePenalty: value.PresensePenalty },
-              storage,
-            );
-          break;
-        case "seperateModelsForAxModels":
-          if (value.seperateModelsForAxModels !== undefined)
-            await updateActivePresetFields(
-              { seperateModelsForAxModels: value.seperateModelsForAxModels },
-              storage,
-            );
-          break;
-        case "seperateModels":
-          if (value.seperateModels !== undefined)
-            await updateActivePresetFields(
-              { seperateModels: value.seperateModels },
-              storage,
-            );
-          break;
-        case "pluginV2":
-          if (value.pluginV2 !== undefined)
-            await storage.setting.set("pluginV2", value.pluginV2);
-          break;
-        case "pluginCustomStorage":
-          if (value.pluginCustomStorage !== undefined) {
-            await storage.pluginCustomStorage.clear();
-            for (const [customKey, customValue] of Object.entries(
-              value.pluginCustomStorage,
-            )) {
-              await storage.pluginCustomStorage.set(customKey, customValue);
-            }
-          }
-          break;
-        case "askRemoval":
-          if (value.askRemoval !== undefined)
-            await storage.setting.set("askRemoval", value.askRemoval);
-          break;
-        case "theme":
-          if (value.theme !== undefined)
-            await storage.setting.set("theme", value.theme);
-          break;
-        case "textTheme":
-          if (value.textTheme !== undefined)
-            await storage.setting.set("textTheme", value.textTheme);
-          break;
-        case "lineHeight":
-          if (value.lineHeight !== undefined)
-            await storage.setting.set("lineHeight", value.lineHeight);
-          break;
-        case "customCSS":
-          if (value.customCSS !== undefined)
-            await storage.setting.set("customCSS", value.customCSS);
-          break;
-        case "guiHTML":
-          if (value.guiHTML !== undefined)
-            await storage.setting.set("guiHTML", value.guiHTML);
-          break;
-        case "colorSchemeName":
-          if (value.colorSchemeName !== undefined)
-            await storage.setting.set(
-              "colorSchemeName",
-              value.colorSchemeName,
-            );
-          break;
-        case "characterOrder":
-          if (value.characterOrder !== undefined)
-            await storage.setting.set(
-              "characterOrder",
-              value.characterOrder,
-            );
-          break;
-        default:
-          await storage.pluginCustomStorage.set(key, value[key]);
+      const presetKey = parsePresetDatabaseKey(key);
+      if (presetKey) {
+        await applyPresetDatabaseField(presetKey, value, storage);
+        continue;
       }
+      const settingKey = parseSettingDatabaseKey(key);
+      if (settingKey) {
+        await applySettingDatabaseField(settingKey, value, storage);
+        continue;
+      }
+      await applyOtherDatabaseField(key, value, storage, lite);
     }
   });
 }
+
 export const pluginStorage = {
   getItem: async (key: string): Promise<PluginStorageValue> => {
     logger.debug("pluginStorage.getItem: {key}", { key });
@@ -651,7 +913,7 @@ export async function getPluginDatabaseView(): Promise<PluginDatabase> {
     if (key === "characters" || key === "modules" || key === "plugins") {
       continue;
     }
-    Object.assign(view, { [key]: await readDatabaseKey(key, sql) });
+    assignPluginDatabaseField(view, key, await readDatabaseKey(key, sql));
   }
   return view;
 }
