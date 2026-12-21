@@ -52,21 +52,21 @@ export type NormalizedSettingsState = Partial<DatabaseSettings> &
 const NON_SETTINGS_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
 
 /**
- * Validates that an input is a non-array JSON object and returns it unchanged.
- * 입력이 배열이 아닌 JSON 객체인지 검증하고 변경 없이 반환합니다.
+ * Validates that an input is a non-array object and returns it unchanged.
+ * 입력이 배열이 아닌 객체인지 검증하고 변경 없이 반환합니다.
  */
-const jsonObjectSchema = z.custom<JsonObject>(
-  (value) =>
-    value !== null && typeof value === "object" && !Array.isArray(value),
-);
+const objectInputSchema = z.looseObject({});
 
-function requireObject(input: unknown, label: string): JsonObject {
-  const parsed = jsonObjectSchema.safeParse(input);
+function requireObject(input: unknown, label: string): object {
+  const parsed = objectInputSchema.safeParse(input);
   if (!parsed.success) {
     throw new TypeError(`${label} must be a non-array object`);
   }
+  if (input === null || typeof input !== "object") {
+    throw new TypeError(`${label} must be a non-array object`);
+  }
 
-  return parsed.data;
+  return input;
 }
 
 function assertSettingsOwnership(input: object): void {

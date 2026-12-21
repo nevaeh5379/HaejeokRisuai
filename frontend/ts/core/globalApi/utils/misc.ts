@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { appVer, appSubVer } from "../../appVersion";
 import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
 
@@ -89,10 +88,6 @@ export function getVersionString(): string {
   return versionString;
 }
 
-const constructorSchema = z.custom<new (...args: never[]) => object>(
-  (value) => typeof value === "function",
-);
-
 /**
  * Writes a value onto a runtime object by walking its prototype chain:
  * accessor setters are invoked, and plain writable data slots are reported
@@ -129,9 +124,9 @@ export function toGetter<T extends object>(
     restrictChildren: string[];
   },
 ): T {
-  const dummyTarget = () => {};
+  const target = getterFn();
 
-  const handler: ProxyHandler<() => void> = {
+  const handler: ProxyHandler<T> = {
     get(_target, prop) {
       const realInstance = getterFn();
 
@@ -169,11 +164,6 @@ export function toGetter<T extends object>(
       return Reflect.ownKeys(realInstance);
     },
 
-    construct(_target, argArray: readonly never[]) {
-      const Ctor = constructorSchema.parse(getterFn());
-      return new Ctor(...argArray);
-    },
-
     deleteProperty(_target, prop) {
       const realInstance = getterFn();
       return Reflect.deleteProperty(realInstance, prop);
@@ -185,9 +175,5 @@ export function toGetter<T extends object>(
     },
   };
 
-  const proxy = new Proxy(dummyTarget, handler);
-  const proxySchema = z.custom<T>(
-    (value) => typeof value === "object" && value !== null,
-  );
-  return proxySchema.parse(proxy);
+  return new Proxy(target, handler);
 }

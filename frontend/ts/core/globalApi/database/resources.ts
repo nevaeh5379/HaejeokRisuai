@@ -6,6 +6,10 @@ import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import { z } from "zod";
 import { getBasename } from "../utils/misc";
 import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
+import {
+  legacyCharacterSchema,
+  legacyGroupChatSchema,
+} from "../../../storage/database/legacyEntitySchemas";
 
 type ResourceSettings = Partial<
   Pick<
@@ -24,9 +28,10 @@ type ModuleResourceRecord = {
   icon?: string;
 };
 
-const coldCharacterSchema = z.custom<character | groupChat>(
-  (value) => typeof value === "object" && value !== null && !Array.isArray(value),
-);
+const coldCharacterSchema = z.union([
+  legacyCharacterSchema,
+  legacyGroupChatSchema,
+]);
 
 /**
  * Resolves a character whose payload lives in cold storage, replacing it

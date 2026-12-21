@@ -1,17 +1,11 @@
 import { BaseDirectory, readDir, readFile } from "@tauri-apps/plugin-fs";
-import { z } from "zod";
 import { isTauri } from "../../platform";
 import { alertNormal, alertSelect } from "../../../gui/alert";
 import { decodeRisuSave } from "../../../storage/backup/risuSave";
 import { installStartupData } from "../../../storage/database/databaseLifecycle";
 import { forageStorage } from "../storage";
 import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-
-const decodedDatabaseSchema = z.custom<Database>(
-  (value) =>
-    typeof value === "object" && value !== null && !Array.isArray(value),
-);
+import { legacyDatabaseSchema } from "../../../storage/database/legacyDatabaseSchema";
 
 /**
  * Retrieves the database backups.
@@ -73,7 +67,7 @@ export async function loadInternalBackup() {
   const decodedRaw: unknown = await decodeRisuSave(
     new Uint8Array(Buffer.from(data)),
   );
-  const decoded = decodedDatabaseSchema.safeParse(decodedRaw);
+  const decoded = legacyDatabaseSchema.safeParse(decodedRaw);
   if (!decoded.success) {
     throw new Error("Decoded backup is not a database object");
   }

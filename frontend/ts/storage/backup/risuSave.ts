@@ -3,8 +3,6 @@ import { Packr, Unpackr, decode } from "msgpackr/index-no-eval";
 import * as fflate from "fflate";
 import { z } from "zod";
 import { presetTemplate } from "../presets/presetDefaults";
-import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import {
   LEGACY_COMPRESSED_DATABASE_HEADER_BYTES,
@@ -37,33 +35,54 @@ const magicStreamCompressedHeader = new Uint8Array(
 const magicRisuSaveHeader = new Uint8Array(RISU_SAVE_BLOCK_HEADER_BYTES);
 
 /**
- * Returns whether a runtime value is a non-null, non-array object.
- * 런타임 값이 null이 아니고 배열이 아닌 객체인지 반환합니다.
+ * Root-level JSON value already produced by `JSON.parse`. Nested containers
+ * stay opaque so large backup payloads are never recursively walked or cloned.
+ * 이미 `JSON.parse`로 생성된 루트 수준 JSON 값입니다. 중첩 컨테이너는
+ * 불투명하게 유지하여 대형 백업 페이로드를 재귀적으로 순회하거나 복제하지
+ * 않습니다.
  */
-function isRecordObject(value: unknown): boolean {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
+export type DecodedRisuSaveValue = null | boolean | number | string | object;
 
 /**
- * O(1) root check for values already produced by `JSON.parse`, avoiding
- * recursive full-tree walks and per-object allocations on large backups.
- * 이미 `JSON.parse`로 생성된 값에 대한 O(1) 루트 검사로, 대형 백업에서
- * 재귀 전체 순회와 객체별 배열 할당을 피합니다.
+ * Decoded RisuSave root object whose nested values remain opaque.
+ * 중첩 값이 불투명하게 유지되는 디코딩된 RisuSave 루트 객체입니다.
  */
-function isParsedJsonRoot(value: unknown): boolean {
-  return (
+export type DecodedRisuSaveDatabase = {
+  [key: string]: DecodedRisuSaveValue | undefined;
+};
+
+/**
+ * Narrows a runtime value to a root JSON value without walking containers.
+ * 컨테이너를 순회하지 않고 런타임 값을 루트 JSON 값으로 좁힙니다.
+ */
+function toDecodedRisuSaveValue(value: unknown): DecodedRisuSaveValue {
+  if (
     value === null ||
     typeof value === "string" ||
     typeof value === "boolean" ||
-    typeof value === "number" ||
-    typeof value === "object"
-  );
+    typeof value === "number"
+  ) {
+    return value;
+  }
+  if (typeof value === "object") return value;
+  throw new TypeError("RisuSave block must contain JSON data");
 }
 
-const jsonValueSchema = z.custom<JsonValue>(isParsedJsonRoot);
-const databaseSchema = z.custom<Database>(isRecordObject);
-type LegacyBotPreset = Database["botPresets"][number];
-const legacyBotPresetSchema = z.custom<LegacyBotPreset>(isRecordObject);
+function createDecodedDatabase(): DecodedRisuSaveDatabase {
+  const database: DecodedRisuSaveDatabase = {};
+  Reflect.setPrototypeOf(database, null);
+  return database;
+}
+
+const directorySchema = z.array(z.string());
+const remoteBlockSchema = z.looseObject({
+  name: z.string(),
+  type: z.number(),
+});
+const rootComponentSchema = z.looseObject({
+  key: z.string(),
+  data: z.unknown(),
+});
 
 /**
  * Builds a buffer with a fixed magic header prepended.
@@ -171,7 +190,7 @@ interface BlockReadResult {
 
 interface DecodeState {
   blocks: Array<SaveBlock | undefined>;
-  database: JsonObject;
+  database: DecodedRisuSaveDatabase;
   loadedBlocks: Set<string>;
 }
 
@@ -267,28 +286,41 @@ async function decodeBlockContent(
 }
 
 /**
- * Parses one JSON block payload and validates its JSON shape.
- * JSON 블록 페이로드 하나를 파싱하고 JSON 형태인지 검증합니다.
+ * Parses one JSON block payload without recursively re-validating the tree.
+ * 트리를 재귀적으로 다시 검증하지 않고 JSON 블록 페이로드 하나를 파싱합니다.
  */
-function parseBlockJson(content: string): JsonValue {
+function parseBlockJson(content: string): DecodedRisuSaveValue {
   const parsed: unknown = JSON.parse(content);
-  return jsonValueSchema.parse(parsed);
+  return toDecodedRisuSaveValue(parsed);
 }
 
 /**
- * Narrows a JSON value to a plain JSON object.
- * JSON 값을 일반 JSON 객체로 좁힙니다.
+ * Narrows a decoded value to a shallow plain object copy.
+ * 디코딩된 값을 얕은 일반 객체 사본으로 좁힙니다.
  */
-function asJsonObjectValue(value: JsonValue | undefined): JsonObject | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  return value;
+function asJsonObjectValue(
+  value: DecodedRisuSaveValue | undefined,
+): DecodedRisuSaveDatabase | null {
+  if (
+    value === undefined ||
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value)
+  ) {
+    return null;
+  }
+  const result = createDecodedDatabase();
+  for (const key of Object.keys(value)) {
+    result[key] = toDecodedRisuSaveValue(objectProperty(value, key));
+  }
+  return result;
 }
 
 /**
- * Narrows a JSON value to a plain JSON object or throws.
- * JSON 값을 일반 JSON 객체로 좁히거나 예외를 던집니다.
+ * Narrows a decoded value to a plain object or throws.
+ * 디코딩된 값을 일반 객체로 좁히거나 예외를 던집니다.
  */
-function requireJsonObject(value: JsonValue): JsonObject {
+function requireJsonObject(value: DecodedRisuSaveValue): DecodedRisuSaveDatabase {
   const result = asJsonObjectValue(value);
   if (!result) throw new TypeError("RisuSave block must be an object");
   return result;
@@ -356,13 +388,12 @@ async function loadRemoteBlockData(
  * Creates a deferred block for a remote RisuSave reference.
  * 원격 RisuSave 참조를 위한 지연 블록을 만듭니다.
  */
-function createRemoteBlock(parsed: JsonValue): SaveBlock {
-  const info = requireJsonObject(parsed);
-  const name = info.name;
-  const type = info.type;
-  if (typeof name !== "string" || typeof type !== "number") {
+function createRemoteBlock(parsed: DecodedRisuSaveValue): SaveBlock {
+  const info = remoteBlockSchema.safeParse(parsed);
+  if (!info.success) {
     throw new TypeError("Invalid RisuSave remote block");
   }
+  const { name, type } = info.data;
   const fileName = `remotes/${name}.local.bin`;
   return {
     name,
@@ -384,14 +415,15 @@ function createRemoteBlock(parsed: JsonValue): SaveBlock {
  * Appends deferred directory blocks from a root directory value.
  * 루트 디렉터리 값에서 지연 디렉터리 블록을 추가합니다.
  */
-function appendDirectoryBlocks(state: DecodeState, value: JsonValue): void {
-  if (!Array.isArray(value)) {
+function appendDirectoryBlocks(
+  state: DecodeState,
+  value: DecodedRisuSaveValue,
+): void {
+  const parsed = directorySchema.safeParse(value);
+  if (!parsed.success) {
     throw new TypeError("Invalid RisuSave directory");
   }
-  for (const dirKey of value) {
-    if (typeof dirKey !== "string") {
-      throw new TypeError("Invalid RisuSave directory entry");
-    }
+  for (const dirKey of parsed.data) {
     state.blocks.push(createDirectoryBlock(state, dirKey));
   }
 }
@@ -400,9 +432,14 @@ function appendDirectoryBlocks(state: DecodeState, value: JsonValue): void {
  * Applies a decoded root block, including deferred directory entries.
  * 지연 디렉터리 항목을 포함해 디코딩된 루트 블록을 적용합니다.
  */
-function applyRootBlock(state: DecodeState, rootData: JsonObject): void {
+function applyRootBlock(
+  state: DecodeState,
+  rootData: DecodedRisuSaveDatabase,
+): void {
   for (const rootKey of Object.keys(rootData)) {
-    const rootValue = rootData[rootKey];
+    const rootValue = toDecodedRisuSaveValue(
+      objectProperty(rootData, rootKey),
+    );
     if (!state.database[rootKey] && !rootKey.startsWith("__")) {
       state.database[rootKey] = rootValue;
     }
@@ -414,29 +451,34 @@ function applyRootBlock(state: DecodeState, rootData: JsonObject): void {
  * Appends a decoded character block to the database character list.
  * 디코딩된 캐릭터 블록을 데이터베이스 캐릭터 목록에 추가합니다.
  */
-function appendCharacterBlock(state: DecodeState, parsed: JsonValue): void {
-  const existing: unknown = state.database.characters;
+function appendCharacterBlock(
+  state: DecodeState,
+  parsed: DecodedRisuSaveValue,
+): void {
+  const existing = state.database.characters;
   if (existing === null || existing === undefined) {
     state.database.characters = [parsed];
     return;
   }
-  const characters = state.database.characters;
-  if (!Array.isArray(characters)) {
+  if (!Array.isArray(existing)) {
     throw new TypeError("RisuSave characters field is not a list");
   }
-  characters.push(parsed);
+  existing.push(parsed);
 }
 
 /**
  * Applies a decoded key-value block under the upstream save KV object.
  * 디코딩된 키-값 블록을 업스트림 저장 KV 객체 아래에 적용합니다.
  */
-function applyKvBlock(state: DecodeState, name: string, parsed: JsonValue): void {
+function applyKvBlock(
+  state: DecodeState,
+  name: string,
+  parsed: DecodedRisuSaveValue,
+): void {
   if (!name.startsWith("kv:")) return;
   let spaces = asJsonObjectValue(state.database.upstreamSaveKV);
   if (!spaces) {
-    spaces = {};
-    Reflect.setPrototypeOf(spaces, null);
+    spaces = createDecodedDatabase();
   }
   spaces[name.slice(3)] = parsed;
   state.database.upstreamSaveKV = spaces;
@@ -446,13 +488,17 @@ function applyKvBlock(state: DecodeState, name: string, parsed: JsonValue): void
  * Applies a decoded root-component block to the database.
  * 디코딩된 루트 컴포넌트 블록을 데이터베이스에 적용합니다.
  */
-function applyRootComponentBlock(state: DecodeState, parsed: JsonValue): void {
-  const component = requireJsonObject(parsed);
-  const key = component.key;
-  if (typeof key !== "string") {
+function applyRootComponentBlock(
+  state: DecodeState,
+  parsed: DecodedRisuSaveValue,
+): void {
+  const component = rootComponentSchema.safeParse(parsed);
+  if (!component.success) {
     throw new TypeError("Invalid RisuSave root component");
   }
-  state.database[key] = component.data;
+  const value = component.data.data;
+  state.database[component.data.key] =
+    value === undefined ? undefined : toDecodedRisuSaveValue(value);
 }
 
 /**
@@ -462,7 +508,7 @@ function applyRootComponentBlock(state: DecodeState, parsed: JsonValue): void {
 function applyDecodedBlock(
   state: DecodeState,
   block: SaveBlock,
-  parsed: JsonValue,
+  parsed: DecodedRisuSaveValue,
 ): void {
   const type = block.type;
   if (type === RisuSaveType.ROOT) {
@@ -501,13 +547,15 @@ function applyDecodedBlock(
  * Finalizes the decoded database and restores the default preset fallback.
  * 디코딩된 데이터베이스를 마무리하고 기본 프리셋 대체 값을 복원합니다.
  */
-function finalizeDecodedDatabase(database: JsonObject): Database {
-  const db = databaseSchema.parse(database);
-  if (!Array.isArray(db.botPresets) || db.botPresets.length === 0) {
-    db.botPresets = [legacyBotPresetSchema.parse(presetTemplate)];
-    db.botPresetsId = 0;
+function finalizeDecodedDatabase(
+  database: DecodedRisuSaveDatabase,
+): DecodedRisuSaveDatabase {
+  const presets = database.botPresets;
+  if (!Array.isArray(presets) || presets.length === 0) {
+    database.botPresets = [presetTemplate];
+    database.botPresetsId = 0;
   }
-  return db;
+  return database;
 }
 
 export class RisuSaveDecoder {
@@ -534,11 +582,11 @@ export class RisuSaveDecoder {
     applyDecodedBlock(state, block, parsed);
   }
 
-  async decode(data: Uint8Array): Promise<Database> {
+  async decode(data: Uint8Array): Promise<DecodedRisuSaveDatabase> {
     const blocks = scanSaveBlocks(data);
     const state: DecodeState = {
       blocks,
-      database: {},
+      database: createDecodedDatabase(),
       loadedBlocks: new Set(blocks.map((block) => block.name)),
     };
     for (let index = 0; index < state.blocks.length; index++) {

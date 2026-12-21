@@ -1,7 +1,8 @@
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import { objectProperty } from "@risuai/protocol/objectProperty.ts";
-import { z } from "zod";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { normalizeDatabaseDefaults } from "./databaseDefaults";
+import { legacyDatabaseSchema } from "./legacyDatabaseSchema";
 import { restoreUpstreamPluginStorage } from "@risuai/backup-core/upstreamPluginStorage";
 import { getColdStorageItem } from "../../process/coldstorage/coldstorage.svelte";
 import { decodeRisuSave } from "../backup/risuSave";
@@ -31,11 +32,6 @@ export interface LegacyDatabaseInfo {
   db: Database;
   stats: LegacyDatabaseStats;
 }
-
-const legacyDatabaseSchema = z.custom<Database>(
-  (value) =>
-    value !== null && typeof value === "object" && !Array.isArray(value),
-);
 
 function readObjectProperty(value: unknown, key: string): unknown {
   if (value === null || typeof value !== "object") return undefined;
@@ -148,7 +144,7 @@ export async function parseLegacyDatabaseBytes(
     if (!decoded.success) return null;
     const legacyDb = decoded.data;
     legacyDb.pluginCustomStorage = await restoreUpstreamPluginStorage(
-      legacyDb.pluginCustomStorage,
+      parseJsonObject(legacyDb.pluginCustomStorage) ?? undefined,
       getColdStorageItem,
     );
     const stats = extractDatabaseStats(legacyDb);

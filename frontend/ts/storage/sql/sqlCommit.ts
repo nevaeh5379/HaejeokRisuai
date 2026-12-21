@@ -168,35 +168,25 @@ export function sqlMessageData(value: Message): unknown {
   return data;
 }
 
-const chatArraySchema = z.custom<Chat[]>((value) => Array.isArray(value));
-const messageArraySchema = z.custom<Message[]>((value) => Array.isArray(value));
-const legacyCharacterArraySchema = z.custom<Array<character | groupChat>>(
-  (value) => Array.isArray(value),
-);
-const authorNoteRowsSchema = z.array(
-  z.custom<AuthorNoteRow>(
-    (value) =>
-      value !== null && typeof value === "object" && !Array.isArray(value),
-  ),
-);
+const authorNoteRowSchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  content: z.string(),
+  contentHash: z.string(),
+  updatedAt: z.number(),
+});
+const authorNoteRowsSchema = z.array(authorNoteRowSchema);
 
-function readChats(value: object): Chat[] {
-  const parsed = chatArraySchema.safeParse(objectProperty(value, "chats"));
-  return parsed.success ? parsed.data : [];
+function readChats(value: character | groupChat): Chat[] {
+  return value.chats;
 }
 
-function readMessages(value: object): Message[] {
-  const parsed = messageArraySchema.safeParse(
-    objectProperty(value, "message"),
-  );
-  return parsed.success ? parsed.data : [];
+function readMessages(value: Chat): Message[] {
+  return value.message;
 }
 
 function readCharacters(database: Database): Array<character | groupChat> {
-  const parsed = legacyCharacterArraySchema.safeParse(
-    objectProperty(database, "characters"),
-  );
-  return parsed.success ? parsed.data : [];
+  return database.characters;
 }
 
 function ensureCharacterId(value: character | groupChat): string {
@@ -465,9 +455,7 @@ export function buildSqlReplaceRootCommit(
   database: Database,
   baseRevision: number,
 ): SqlCommit {
-  const withoutCharacters = { ...database };
-  Reflect.deleteProperty(withoutCharacters, "characters");
-  return buildSqlReplaceCommit(withoutCharacters, baseRevision);
+  return buildSqlReplaceCommit({ ...database, characters: [] }, baseRevision);
 }
 
 interface CharacterEntityCommitInput {

@@ -4,20 +4,16 @@ import type {
   PortableBranchGraphMap,
 } from "@risuai/backup-core/portableBranches";
 import { portableBranchPath } from "@risuai/backup-core/portableBranches";
-import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { z } from "zod";
 import { createEmptySqlCommit, sqlMessageData } from "./sqlCommit";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 
 type Branch = PortableBranchGraph["branches"][number];
 
-const portableMessageSchema = z.custom<Message>((value) => {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  const role = objectProperty(value, "role");
-  const data = objectProperty(value, "data");
-  return (role === "user" || role === "char") && typeof data === "string";
+const portableMessageSchema = z.looseObject({
+  role: z.enum(["user", "char"]),
+  data: z.string(),
+  chatId: z.string().optional(),
 });
 
 function firstBranch(graph: PortableBranchGraph): Branch | undefined {
