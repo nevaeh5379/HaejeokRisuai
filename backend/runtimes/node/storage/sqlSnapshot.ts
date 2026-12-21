@@ -22,39 +22,8 @@ import {
   rebuildDatabaseGraph,
   rebuildPluginRecords,
 } from "../../../../drivers/common/sqlStorageCommon.ts";
-import type {
-  BotPresetDataRow,
-  CharacterAttributeRow,
-  CharacterBiasRow,
-  CharacterChatFolderRow,
-  CharacterCoreRow,
-  CharacterEmotionRow,
-  CharacterGreetingRow,
-  CharacterGroupMemberRow,
-  CharacterLoreRow,
-  CharacterModuleRow,
-  CharacterScriptRow,
-  CharacterSdRow,
-  CharacterTagRow,
-  ChatAttributeRow,
-  ChatBookmarkRow,
-  ChatLoreRow,
-  ChatMemoryRow,
-  ChatModuleRow,
-  ChatScriptStateRow,
-  ChatSuggestionRow,
-  MessageAttributeRow,
-  MessageGenerationRow,
-  MessagePromptInfoRow,
-  MessagePromptItemRow,
-  MessagePromptToggleRow,
-  ModuleRecordRow,
-  PluginRecordRow,
-  PluginScriptRow,
-  SettingScalarRow,
-  SettingValueRow,
-} from "../../../../drivers/common/relationalRows.ts";
 import { asRows, decodePresetData } from "../../../../drivers/common/relationalRows.ts";
+import { botPresetDataRowSchema, characterAttributeRowSchema, characterBiasRowSchema, characterChatFolderRowSchema, characterCoreRowSchema, characterEmotionRowSchema, characterGreetingRowSchema, characterGroupMemberRowSchema, characterLoreRowSchema, characterModuleRowSchema, characterScriptRowSchema, characterSdRowSchema, characterTagRowSchema, chatAttributeRowSchema, chatBookmarkRowSchema, chatLoreRowSchema, chatMemoryRowSchema, chatModuleRowSchema, chatScriptStateRowSchema, chatSuggestionRowSchema, messageAttributeRowSchema, messageGenerationRowSchema, messagePromptInfoRowSchema, messagePromptItemRowSchema, messagePromptToggleRowSchema, moduleRecordRowSchema, pluginRecordRowSchema, pluginScriptRowSchema, settingScalarRowSchema, settingValueRowSchema, sqlObjectRowSchema } from "../../../../drivers/common/rowSchemas.ts";
 import {
   rebuildCharacter,
   rebuildMessage,
@@ -113,8 +82,8 @@ export async function exportDatabaseSnapshotWith(
   const read: SnapshotReader = (table) => rows.get(table) ?? [];
 
   const settingsDatabase = rebuildSettings(
-    asRows<SettingScalarRow>(read("system.settings")),
-    asRows<SettingValueRow>(read("system.setting_values")),
+    asRows(read("system.settings"), settingScalarRowSchema),
+    asRows(read("system.setting_values"), settingValueRowSchema),
   );
   // Root settings that have no value rows still need their scalar column.
   for (const row of read("system.settings")) {
@@ -151,16 +120,16 @@ export async function exportDatabaseSnapshotWith(
  * 모듈 레코드 행과 값 행에서 `modules` 섹션을 채웁니다.
  */
 function applyModulesSection(database: SqlRow, read: SnapshotReader): void {
-  const moduleRecords = asRows<ModuleRecordRow>(read("system.module_records"));
+  const moduleRecords = asRows(read("system.module_records"), moduleRecordRowSchema);
   if (moduleRecords.length === 0) {
     database.modules = database.modules || [];
     return;
   }
   const rebuiltModules = rebuildSettings(
     moduleRecords.map((row) => ({ key: row.module_id })),
-    asRows<SettingValueRow>(
+    asRows(
       withSettingKey(read("system.module_values"), "module_id"),
-    ),
+      settingValueRowSchema),
   );
   database.modules = moduleRecords.map((row) => ({
     ...decodePresetData(rebuiltModules[row.module_id]),
@@ -179,16 +148,16 @@ function applyPluginsSection(
 ): void {
   const decodeScript = options.decodeScript ?? ((value: string) => value);
   const pluginScriptMap = new Map<string, string>(
-    asRows<PluginScriptRow>(read("system.plugin_scripts")).map((row) => [
+    asRows(read("system.plugin_scripts"), pluginScriptRowSchema).map((row) => [
       row.plugin_id,
       decodeScript(row.script),
     ]),
   );
   database.plugins = rebuildPluginRecords(
-    asRows<PluginRecordRow>(read("system.plugin_records")),
-    asRows<SettingValueRow>(
+    asRows(read("system.plugin_records"), pluginRecordRowSchema),
+    asRows(
       withSettingKey(read("system.plugin_values"), "plugin_id"),
-    ),
+      settingValueRowSchema),
   ).map((plugin) => {
     const script = pluginScriptMap.get(plugin.id);
     if (script === undefined) {
@@ -207,7 +176,7 @@ function applyPluginsSection(
  * `botPresets` 섹션을 채우고 활성 프리셋 위치를 결정합니다.
  */
 function applyBotPresetsSection(database: SqlRow, read: SnapshotReader): void {
-  const presetRows = asRows<BotPresetDataRow>(read("system.bot_presets"));
+  const presetRows = asRows(read("system.bot_presets"), botPresetDataRowSchema);
   if (presetRows.length === 0) {
     database.botPresets = database.botPresets || [];
     database.botPresetsId = database.botPresetsId || 0;
@@ -231,47 +200,47 @@ function applyBotPresetsSection(database: SqlRow, read: SnapshotReader): void {
  */
 function applyGraphSection(database: SqlRow, read: SnapshotReader): void {
   const characterRelations = createCharacterRelations({
-    attributes: asRows<CharacterAttributeRow>(read("character.attributes")),
-    tags: asRows<CharacterTagRow>(read("character.tags")),
-    greetings: asRows<CharacterGreetingRow>(read("character.greetings")),
-    biases: asRows<CharacterBiasRow>(read("character.biases")),
-    emotions: asRows<CharacterEmotionRow>(read("character.emotions")),
-    modules: asRows<CharacterModuleRow>(read("character.modules")),
-    groupMembers: asRows<CharacterGroupMemberRow>(
+    attributes: asRows(read("character.attributes"), characterAttributeRowSchema),
+    tags: asRows(read("character.tags"), characterTagRowSchema),
+    greetings: asRows(read("character.greetings"), characterGreetingRowSchema),
+    biases: asRows(read("character.biases"), characterBiasRowSchema),
+    emotions: asRows(read("character.emotions"), characterEmotionRowSchema),
+    modules: asRows(read("character.modules"), characterModuleRowSchema),
+    groupMembers: asRows(
       read("character.group_members"),
-    ),
-    chatFolders: asRows<CharacterChatFolderRow>(read("character.chat_folders")),
-    scripts: asRows<CharacterScriptRow>(read("character.scripts")),
-    sdData: asRows<CharacterSdRow>(read("character.sd_data")),
-    assets: asRows(read("character.assets")),
-    lore: asRows<CharacterLoreRow>(read("character.lore_entries")),
+      characterGroupMemberRowSchema),
+    chatFolders: asRows(read("character.chat_folders"), characterChatFolderRowSchema),
+    scripts: asRows(read("character.scripts"), characterScriptRowSchema),
+    sdData: asRows(read("character.sd_data"), characterSdRowSchema),
+    assets: asRows(read("character.assets"), sqlObjectRowSchema),
+    lore: asRows(read("character.lore_entries"), characterLoreRowSchema),
   });
   const chatRelations = createChatRelations({
-    attributes: asRows<ChatAttributeRow>(read("chat.attributes")),
-    suggestions: asRows<ChatSuggestionRow>(read("chat.suggestions")),
-    modules: asRows<ChatModuleRow>(read("chat.modules")),
-    scriptState: asRows<ChatScriptStateRow>(read("chat.script_state")),
-    bookmarks: asRows<ChatBookmarkRow>(read("chat.bookmarks")),
-    memory: asRows<ChatMemoryRow>(read("chat.memory")),
-    lore: asRows<ChatLoreRow>(read("chat.lore_entries")),
+    attributes: asRows(read("chat.attributes"), chatAttributeRowSchema),
+    suggestions: asRows(read("chat.suggestions"), chatSuggestionRowSchema),
+    modules: asRows(read("chat.modules"), chatModuleRowSchema),
+    scriptState: asRows(read("chat.script_state"), chatScriptStateRowSchema),
+    bookmarks: asRows(read("chat.bookmarks"), chatBookmarkRowSchema),
+    memory: asRows(read("chat.memory"), chatMemoryRowSchema),
+    lore: asRows(read("chat.lore_entries"), chatLoreRowSchema),
   });
   const messageRelations = createMessageRelations({
-    attributes: asRows<MessageAttributeRow>(read("chat.message_attributes")),
-    generations: asRows<MessageGenerationRow>(read("chat.message_generation")),
-    promptInfos: asRows<MessagePromptInfoRow>(read("chat.message_prompt_info")),
-    promptToggles: asRows<MessagePromptToggleRow>(
+    attributes: asRows(read("chat.message_attributes"), messageAttributeRowSchema),
+    generations: asRows(read("chat.message_generation"), messageGenerationRowSchema),
+    promptInfos: asRows(read("chat.message_prompt_info"), messagePromptInfoRowSchema),
+    promptToggles: asRows(
       read("chat.message_prompt_toggles"),
-    ),
-    promptItems: asRows<MessagePromptItemRow>(
+      messagePromptToggleRowSchema),
+    promptItems: asRows(
       read("chat.message_prompt_items"),
-    ),
+      messagePromptItemRowSchema),
   });
 
   rebuildDatabaseGraph({
     database,
-    characters: asRows<CharacterCoreRow>(read("character.characters")),
-    chats: asRows(read("chat.chats")),
-    messages: asRows(read("chat.messages")),
+    characters: asRows(read("character.characters"), characterCoreRowSchema),
+    chats: asRows(read("chat.chats"), sqlObjectRowSchema),
+    messages: asRows(read("chat.messages"), sqlObjectRowSchema),
     characterRelations,
     chatRelations,
     messageRelations,

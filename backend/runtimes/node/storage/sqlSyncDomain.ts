@@ -15,7 +15,8 @@ import {
   mergeLegacyModulesIntoPayload,
   rebuildPluginRecords,
 } from "../../../../drivers/common/sqlStorageCommon.ts";
-import type { SettingScalarRow, SettingValueRow } from "../../../../drivers/common/relationalRows.ts";
+import type { SettingValueRow } from "../../../../drivers/common/relationalRows.ts";
+import { settingScalarRowSchema, settingValueRowSchema } from "../../../../drivers/common/rowSchemas.ts";
 import { asRows } from "../../../../drivers/common/relationalRows.ts";
 import { rebuildSettings, splitSetting } from "../../../../drivers/postgres/settingsCodec.ts";
 
@@ -46,12 +47,12 @@ async function readSettingValue(
   dialect: SqlDialect,
   key: string,
 ): Promise<SqlRow> {
-  const settingRows = asRows<SettingScalarRow>(
+  const settingRows = asRows(
     await dialect.selectByKey("system.settings", "key", key),
-  );
-  const valueRows = asRows<SettingValueRow>(
+    settingScalarRowSchema);
+  const valueRows = asRows(
     await dialect.selectByKey("system.setting_values", "setting_key", key),
-  );
+    settingValueRowSchema);
   const rebuilt: SqlRow = rebuildSettings(settingRows, valueRows);
   for (const row of settingRows) {
     if (!Object.prototype.hasOwnProperty.call(rebuilt, row.key)) {

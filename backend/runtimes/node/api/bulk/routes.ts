@@ -1,7 +1,6 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import * as fs from "fs/promises";
-import { z } from "zod";
 import { toServerError } from "../../http/serverError.ts";
 import { Packet } from "../../http/packet.ts";
 import { streamResponse, type ByteSink } from "../../http/streamResponse.ts";
@@ -45,14 +44,6 @@ interface ReadBulkBody {
   width: unknown;
   height: unknown;
 }
-
-const assetReadResultSchema = z.custom<AssetReadResult>(
-  (value) => Boolean(value) && typeof value === "object",
-);
-const prefetchEntrySchema = z.union([
-  z.object({ item: z.string(), error: z.unknown() }),
-  z.object({ item: z.string(), value: assetReadResultSchema }),
-]);
 
 function readBody(value: unknown): ReadBulkBody {
   const parsed = parseJsonObject(value);
@@ -239,29 +230,32 @@ function readBulkOptions(c: Context, body: ReadBulkBody): ReadBulkOptions {
   };
 }
 
+/** One prefetched bulk asset: its loaded result or the failure to load it. 하나씩 미리 읽은 벌크 자산 하나: 로드된 결과 또는 로드 실패입니다. */
+type PrefetchEntry =
+  | { item: string; value: AssetReadResult }
+  | { item: string; error: unknown };
+
 async function streamPrefetched(
   sink: ByteSink,
-  prefetchedAssets: AsyncIterable<unknown>,
+  prefetchedAssets: AsyncIterable<PrefetchEntry>,
 ): Promise<void> {
   let fileId = 0;
-  for await (const raw of prefetchedAssets) {
-    const entry = prefetchEntrySchema.safeParse(raw);
-    if (!entry.success) continue;
-    if (!("value" in entry.data)) {
+  for await (const entry of prefetchedAssets) {
+    if (!("value" in entry)) {
       console.error(
         "Error prefetching %s in read-bulk:",
-        entry.data.item,
-        entry.data.error,
+        entry.item,
+        entry.error,
       );
       continue;
     }
     try {
-      await writeAssetResult(sink, fileId, entry.data.item, entry.data.value);
+      await writeAssetResult(sink, fileId, entry.item, entry.value);
       fileId += 1;
     } catch (error) {
       console.error(
         "Error reading %s in read-bulk:",
-        entry.data.item,
+        entry.item,
         error,
       );
     }

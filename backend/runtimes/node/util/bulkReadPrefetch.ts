@@ -1,9 +1,9 @@
 const DEFAULT_BULK_READ_PREFETCH = 4;
 const MAX_BULK_READ_PREFETCH = 8;
 
-interface PrefetchValue<T> {
+interface PrefetchValue<T, V> {
   item: T;
-  value: unknown;
+  value: V;
 }
 
 interface PrefetchError<T> {
@@ -11,7 +11,7 @@ interface PrefetchError<T> {
   error: unknown;
 }
 
-type PrefetchResult<T> = PrefetchValue<T> | PrefetchError<T>;
+type PrefetchResult<T, V> = PrefetchValue<T, V> | PrefetchError<T>;
 
 function normalizePrefetchConcurrency(value?: unknown): number {
   if (value === undefined || value === null || value === "") {
@@ -23,14 +23,14 @@ function normalizePrefetchConcurrency(value?: unknown): number {
   return Math.min(MAX_BULK_READ_PREFETCH, Math.max(1, parsed));
 }
 
-async function* prefetchInOrder<T>(
+async function* prefetchInOrder<T, V>(
   items: Iterable<T>,
-  load: (item: T) => Promise<unknown>,
+  load: (item: T) => Promise<V>,
   concurrency?: unknown,
-): AsyncGenerator<PrefetchResult<T>> {
+): AsyncGenerator<PrefetchResult<T, V>> {
   const values = Array.from(items);
   const limit = normalizePrefetchConcurrency(concurrency);
-  const pending = new Map<number, Promise<PrefetchResult<T>>>();
+  const pending = new Map<number, Promise<PrefetchResult<T, V>>>();
   let nextToStart = 0;
 
   const start = (index: number): void => {
@@ -38,7 +38,7 @@ async function* prefetchInOrder<T>(
     const result = Promise.resolve()
       .then(() => load(item))
       .then(
-        (value: unknown) => ({ item, value }),
+        (value: V) => ({ item, value }),
         (error: unknown) => ({ item, error }),
       );
     pending.set(index, result);

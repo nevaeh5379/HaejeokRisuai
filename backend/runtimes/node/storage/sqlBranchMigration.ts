@@ -19,13 +19,11 @@ import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import { groupMessageRows } from "../../../../drivers/common/sqlStorageCommon.ts";
 import type {
-  MessageAttributeRow,
   MessageGenerationRow,
   MessagePromptInfoRow,
-  MessagePromptItemRow,
-  MessagePromptToggleRow,
 } from "../../../../drivers/common/relationalRows.ts";
 import { asRows } from "../../../../drivers/common/relationalRows.ts";
+import { messageAttributeRowSchema, messageGenerationRowSchema, messagePromptInfoRowSchema, messagePromptItemRowSchema, messagePromptToggleRowSchema } from "../../../../drivers/common/rowSchemas.ts";
 import type { MessageSplit } from "../../../../drivers/common/relationalRows.ts";
 import { rebuildMessage, splitMessage } from "../../../../drivers/postgres/relationalCodec.ts";
 import {
@@ -283,25 +281,25 @@ export function rebuildLinearMessages(rows: {
   promptItems: readonly SqlRow[];
 }): SqlRow[] {
   const attributes = groupMessageRows(
-    asRows<MessageAttributeRow>(rows.attributes),
+    asRows(rows.attributes, messageAttributeRowSchema),
   );
   const generations = new Map<string, MessageGenerationRow>(
-    asRows<MessageGenerationRow>(rows.generations).map((row) => [
+    asRows(rows.generations, messageGenerationRowSchema).map((row) => [
       `${row.chat_id}\0${row.message_id}`,
       row,
     ]),
   );
   const promptInfos = new Map<string, MessagePromptInfoRow>(
-    asRows<MessagePromptInfoRow>(rows.promptInfos).map((row) => [
+    asRows(rows.promptInfos, messagePromptInfoRowSchema).map((row) => [
       `${row.chat_id}\0${row.message_id}`,
       row,
     ]),
   );
   const promptToggles = groupMessageRows(
-    asRows<MessagePromptToggleRow>(rows.promptToggles),
+    asRows(rows.promptToggles, messagePromptToggleRowSchema),
   );
   const promptItems = groupMessageRows(
-    asRows<MessagePromptItemRow>(rows.promptItems),
+    asRows(rows.promptItems, messagePromptItemRowSchema),
   );
   return rows.messages.map((row) => {
     const key = `${row.chat_id}\0${row.id}`;

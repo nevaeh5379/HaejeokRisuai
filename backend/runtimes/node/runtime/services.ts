@@ -1,14 +1,14 @@
 import { existsSync, mkdirSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import * as path from "node:path";
 import { StorageDriverRegistry } from "../../../../shared/storage/src/driverSpi.ts";
 import { postgresDriver } from "../../../../drivers/postgres/driver.ts";
-import type { LegacyObject } from "../serverTypes.ts";
+import type { AssetReadResult, LegacyObject } from "../serverTypes.ts";
 import type {
   SqlCommit,
   SqlCommitResult,
 } from "../../../../shared/protocol/src/sqlCommit.ts";
 import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
-import { z } from "zod";
 import type { BackendApiRouter } from "../../../api/router.ts";
 import { createStorageRouter } from "../api/storageRouter.ts";
 import { createStorageMutationObserver } from "../storage/mutationObserver.ts";
@@ -116,28 +116,60 @@ interface IllustrationAssets {
   remove(keys: string[]): Promise<unknown>;
 }
 
-/** Validates the illustration asset handle methods without replacing the instance. */
-const illustrationAssetsSchema = z.custom<IllustrationAssets>((value) => {
-  if (!value || typeof value !== "object") return false;
-  return (
-    typeof objectProperty(value, "read") === "function" &&
-    typeof objectProperty(value, "write") === "function" &&
-    typeof objectProperty(value, "remove") === "function"
-  );
-});
+/** Managed asset backend surface the illustration adapter needs. 삽화 어댑터가 필요한 관리형 자산 백엔드 표면입니다. */
+interface ManagedAssetStorage {
+  read(key: string): Promise<AssetReadResult>;
+  write(key: string, content: Uint8Array): Promise<unknown>;
+  remove(keys: string[]): Promise<unknown>;
+}
+
+/**
+ * Reads one managed asset as bytes for the illustration image adapter.
+ * 삽화 이미지 어댑터를 위해 관리형 자산 하나를 바이트로 읽습니다.
+ *
+ * @param storage - Managed asset backend. 관리형 자산 백엔드입니다.
+ * @param key - Encoded asset key. 인코딩한 자산 키입니다.
+ * @returns Asset bytes, or empty bytes when the asset does not exist.
+ *   자산 바이트, 자산이 없으면 빈 바이트입니다.
+ */
+async function readIllustrationAssetBytes(
+  storage: ManagedAssetStorage,
+  key: string,
+): Promise<Uint8Array> {
+  const result = await storage.read(key);
+  if (!result.exists) return new Uint8Array(0);
+  if (result.buffer) return result.buffer;
+  if (result.stream) {
+    const chunks: Buffer[] = [];
+    for await (const chunk of result.stream) {
+      chunks.push(Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
+  }
+  if (result.filePath) return await readFile(result.filePath);
+  throw new Error("Illustration asset has no readable content");
+}
+
+/**
+ * Adapts a managed asset backend to the illustration image asset contract.
+ * 관리형 자산 백엔드를 삽화 이미지 자산 계약에 맞춥니다.
+ *
+ * @param storage - Managed asset backend. 관리형 자산 백엔드입니다.
+ * @returns Illustration asset handle. 삽화 자산 핸들입니다.
+ */
+function createIllustrationAssets(
+  storage: ManagedAssetStorage,
+): IllustrationAssets {
+  return {
+    read: (key) => readIllustrationAssetBytes(storage, key),
+    write: (key, data) => storage.write(key, data),
+    remove: (keys) => storage.remove(keys),
+  };
+}
 
 /** Typed pass-through bridging legacy factories that still report `any`. 레거시 팩터리의 `any`를 잇는 타입 투영입니다. */
 function asService<T>(value: T): T {
   return value;
-}
-
-/** Bridges the untyped illustration asset handle. 타입 없는 삽화 자산 핸들을 잇습니다. */
-function asIllustrationAssets(value: unknown): IllustrationAssets {
-  const parsed = illustrationAssetsSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new Error("Illustration asset storage is unavailable");
-  }
-  return parsed.data;
 }
 
 /** Bridges the untyped prefetch helper into the numeric bulk setting. 타입 없는 프리페치 도우미의 수치를 잇습니다. */
@@ -307,7 +339,7 @@ function createExecutorServices(deps: {
     createHypaMemoryExecutor(),
   );
   const illustrationImages = createIllustrationImages(
-    () => asIllustrationAssets(deps.assetStorage.getStorage()),
+    () => createIllustrationAssets(deps.assetStorage.getStorage()),
     deps.assetCatalog.upsertEntries,
     deps.assetCatalog.removeKeys,
   );

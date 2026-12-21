@@ -1,6 +1,5 @@
 "use strict";
 
-import { z } from "zod";
 import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 
 const DEFAULT_STORAGE_STARTUP_TIMEOUT_MS = 180000;
@@ -281,32 +280,36 @@ type StartupStageOptions = {
 };
 
 /** Startup diagnostic fields stamped onto thrown errors. 던져진 에러에 각인되는 시작 진단 필드. */
-interface StartupAnnotationTarget {
+type StartupAnnotationTarget = Error & {
   startupOperation?: string;
   startupScope?: string;
-}
+};
 
-/** Validates untrusted errors without replacing the thrown object. */
-const startupAnnotationSchema = z.custom<StartupAnnotationTarget>(
-  (value) => typeof value === "object" && value !== null,
-);
-
+/**
+ * Stamps the active operation and scope onto a thrown error when unset.
+ * 설정되지 않은 경우 던져진 에러에 활성 동작과 범위를 각인합니다.
+ *
+ * @param error - Thrown value. 던져진 값입니다.
+ * @param operation - Startup operation to record. 기록할 시작 동작입니다.
+ * @param scope - Startup scope to record. 기록할 시작 범위입니다.
+ * @returns Nothing. 아무것도 반환하지 않습니다.
+ */
 function annotateStartupError(
   error: unknown,
   operation: string,
   scope: string,
 ): void {
-  const parsed = startupAnnotationSchema.safeParse(error);
-  if (!parsed.success) return;
-  const annotated = parsed.data;
-  const currentOperation = annotated.startupOperation;
-  const currentScope = annotated.startupScope;
+  if (!(error instanceof Error)) return;
+  const annotated: StartupAnnotationTarget = error;
   annotated.startupOperation =
-    typeof currentOperation === "string" && currentOperation
-      ? currentOperation
+    typeof annotated.startupOperation === "string" &&
+    annotated.startupOperation
+      ? annotated.startupOperation
       : operation;
   annotated.startupScope =
-    typeof currentScope === "string" && currentScope ? currentScope : scope;
+    typeof annotated.startupScope === "string" && annotated.startupScope
+      ? annotated.startupScope
+      : scope;
 }
 
 function logStartupFailure(
