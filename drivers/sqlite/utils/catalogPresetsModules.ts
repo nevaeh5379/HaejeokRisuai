@@ -497,7 +497,7 @@ export async function readModule(
     description: typeof raw.description === "string" ? raw.description : "",
   };
   let full = emptyTypedObject(moduleFieldsBase());
-  for (const key of Object.keys(raw)) {
+  for (const key of Object.keys(combined)) {
     full = withProperty(full, key, combined[key]);
   }
   return full;
@@ -531,7 +531,7 @@ export async function readManyModules(
       description: typeof raw.description === "string" ? raw.description : "",
     };
     let full = emptyTypedObject(moduleFieldsBase());
-    for (const key of Object.keys(raw)) {
+    for (const key of Object.keys(combined)) {
       full = withProperty(full, key, combined[key]);
     }
     byId.set(row.module_id, full);

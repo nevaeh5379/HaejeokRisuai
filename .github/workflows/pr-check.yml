@@ -174,10 +174,26 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: risuai
+          POSTGRES_PASSWORD: risuai
+          POSTGRES_DB: risuaitest
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd="pg_isready -U risuai -d risuaitest"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-node-pnpm
       - name: Run unit tests
+        env:
+          TEST_POSTGRES_URL: postgresql://risuai:risuai@127.0.0.1:55432/risuaitest
         run: pnpm test
 
   android-test:
