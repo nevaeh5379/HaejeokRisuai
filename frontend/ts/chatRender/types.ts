@@ -45,6 +45,7 @@ export interface RenderSignature {
  */
 export interface RenderEntry {
   signature: RenderSignature;
+  mounted: object;
   instance: ChatInstance;
   element: HTMLDivElement;
   messageState: { value: Message };

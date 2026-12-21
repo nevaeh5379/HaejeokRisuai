@@ -1,4 +1,5 @@
 import { mount, unmount } from "svelte";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import Chat from "src/lib/ChatScreens/Chat.svelte";
 import { getCharImage } from "src/ts/character/image";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -176,7 +177,7 @@ function narrowChatInstance(mounted: object): ChatInstance {
  */
 export class ChatListRenderer {
   private container: HTMLDivElement | null = null;
-  private readonly entries = new Map<string, RenderEntry>();
+  private readonly entries = new SvelteMap<string, RenderEntry>();
   private syncSequence = 0;
 
   /**
@@ -194,8 +195,9 @@ export class ChatListRenderer {
    * 추적 중인 모든 `Chat` 컴포넌트를 언마운트하고 컨테이너 DOM을 비웁니다.
    */
   clear(): void {
-    for (const { instance } of this.entries.values()) {
-      void unmount(instance);
+    this.syncSequence += 1;
+    for (const { mounted } of this.entries.values()) {
+      void unmount(mounted);
     }
     this.entries.clear();
     if (this.container) {
@@ -228,7 +230,7 @@ export class ChatListRenderer {
       return;
     }
 
-    const currentKeys = new Set<string>();
+    const currentKeys = new SvelteSet<string>();
     let nextKey: string | null = null;
     for (let i = context.loadStart; i >= context.loadEnd; i--) {
       if (i < 0) break;
@@ -438,7 +440,7 @@ export class ChatListRenderer {
     }
 
     const element = this.ensureElement(entry, nextKey, context.chatBody);
-    if (entry) void unmount(entry.instance);
+    if (entry) void unmount(entry.mounted);
 
     const messageState = $state({ value: message });
     const mounted = mount(Chat, {
@@ -473,7 +475,7 @@ export class ChatListRenderer {
     });
     const instance = narrowChatInstance(mounted);
 
-    this.entries.set(key, { signature, instance, element, messageState });
+    this.entries.set(key, { signature, mounted, instance, element, messageState });
   }
 
   /**
@@ -510,10 +512,10 @@ export class ChatListRenderer {
    *
    * @param currentKeys - Keys rendered in the latest pass. 최신 패스에서 렌더링된 키들입니다.
    */
-  private removeStaleEntries(currentKeys: Set<string>): void {
+  private removeStaleEntries(currentKeys: ReadonlySet<string>): void {
     for (const [key, entry] of this.entries) {
       if (currentKeys.has(key)) continue;
-      void unmount(entry.instance);
+      void unmount(entry.mounted);
       entry.element.remove();
       this.entries.delete(key);
     }
