@@ -6,7 +6,7 @@ import { toServerError } from "../http/serverError.ts";
 import type { AssetStorageManager } from "./assetStorage.ts";
 import type { StorageRuntime } from "./storageRuntime.ts";
 
-/** SQL-backed asset catalog operations used by asset and backup routes. 자산·백업 라우트가 사용하는 SQL 기반 자산 카탈로그 작업입니다. */
+/** SQL-backed asset catalog operations used by asset and backup routes. 자산·백업 라우트가 사용하는 SQL 기반 자산 카탈로그 작업. */
 export interface AssetCatalogService {
   canUse(): boolean;
   resolveKeys(
@@ -25,32 +25,26 @@ export interface AssetCatalogService {
   removeKeys(keys: readonly string[]): Promise<void>;
 }
 
-/** Shared runtime dependencies of every catalog operation. 모든 카탈로그 작업이 공유하는 런타임 의존성입니다. */
+/** Shared runtime dependencies of catalog operations. 카탈로그 작업이 공유하는 런타임 의존성. */
 interface AssetCatalogDeps {
   storageRuntime: StorageRuntime;
   assetStorageManager: AssetStorageManager;
 }
 
-/** Minimal typed view of one asset storage config object. 하나의 자산 저장소 설정 객체의 최소 타입 뷰입니다. */
+/** Minimal view of an asset storage config object. 자산 저장소 설정 객체의 최소 뷰. */
 interface AssetConfigView {
   endpoint?: string;
   bucket?: string;
 }
 
-/**
- * Reads the runtime `type` tag of one untyped storage handle.
- * 타입 없는 하나의 저장소 핸들의 런타임 `type` 태그를 읽습니다.
- */
+/** Reads the runtime `type` tag of a storage handle. 저장소 핸들의 런타임 `type` 태그를 읽는다. */
 function readManagedStorageType(value: unknown): string {
   if (!value || typeof value !== "object") return "";
   const type = objectProperty(value, "type");
   return typeof type === "string" ? type : "";
 }
 
-/**
- * Views one untyped asset config object as endpoint/bucket strings.
- * 타입 없는 하나의 자산 설정 객체를 endpoint/bucket 문자열 뷰로 봅니다.
- */
+/** Extracts endpoint and bucket strings from an asset config object. 자산 설정 객체에서 endpoint/bucket 문자열을 추출한다. */
 function viewAssetConfig(value: unknown): AssetConfigView {
   const parsed = parseJsonObject(value);
   if (!parsed) return {};
@@ -62,20 +56,14 @@ function viewAssetConfig(value: unknown): AssetConfigView {
   };
 }
 
-/**
- * Reads the active manager S3 config view.
- * 활성 관리자의 S3 설정 뷰를 읽습니다.
- */
+/** Reads the active manager S3 config view. 활성 관리자의 S3 설정 뷰를 읽는다. */
 function readManagedAssetConfig(
   manager: AssetStorageManager,
 ): AssetConfigView {
   return viewAssetConfig(manager.s3Config);
 }
 
-/**
- * Views one untyped asset entry, keeping only its key and size.
- * 타입 없는 하나의 자산 엔트리를 보고 키와 크기만 유지합니다.
- */
+/** Extracts key and size from an asset entry object. 자산 엔트리 객체에서 키와 크기를 추출한다. */
 function viewAssetEntry(value: unknown): AssetEntry | null {
   const parsed = parseJsonObject(value);
   if (!parsed) return null;
@@ -88,10 +76,7 @@ function viewAssetEntry(value: unknown): AssetEntry | null {
   };
 }
 
-/**
- * Calls `getAssetDetails` on one untyped handle and parses its asset list.
- * 타입 없는 하나의 핸들에서 `getAssetDetails`를 호출하고 자산 목록을 파싱합니다.
- */
+/** Calls `getAssetDetails` on a handle and parses its asset list. 핸들에서 `getAssetDetails`를 호출하고 자산 목록을 파싱한다. */
 async function readManagedAssetDetails(
   value: unknown,
 ): Promise<AssetEntry[]> {
@@ -115,14 +100,14 @@ async function readManagedAssetDetails(
   return entries;
 }
 
-/** Reports whether the SQL storage is usable. SQL 저장소를 사용할 수 있는지 보고합니다. */
+/** Reports whether the SQL storage is usable. SQL 저장소를 사용할 수 있는지 반환한다. */
 function canUseStorage(deps: AssetCatalogDeps): boolean {
   return deps.storageRuntime.getStorage().isEnabled();
 }
 
 /**
  * Derives the catalog source identity of the active S3 asset storage.
- * 활성 S3 자산 저장소의 카탈로그 소스 식별자를 도출합니다.
+ * 활성 S3 자산 저장소의 카탈로그 소스 식별자를 도출한다.
  */
 function getSourceId(deps: AssetCatalogDeps): string | null {
   const activeType = readManagedStorageType(
@@ -176,8 +161,8 @@ async function listAllEntries(deps: AssetCatalogDeps): Promise<AssetCatalogEntry
 }
 
 /**
- * Resolves the asset keys of one prefix, preferring the SQL catalog.
- * 하나의 접두사 자산 키를 해석하며, SQL 카탈로그를 우선합니다.
+ * Resolves the asset keys of a prefix, preferring the SQL catalog.
+ * 접두사의 자산 키를 해석하며 SQL 카탈로그를 우선한다.
  */
 async function resolveKeys(
   deps: AssetCatalogDeps,
@@ -225,7 +210,7 @@ async function resolveKeys(
 
 /**
  * Replaces the whole catalog from the active S3 asset storage.
- * 활성 S3 자산 저장소에서 카탈로그 전체를 교체합니다.
+ * 활성 S3 자산 저장소에서 카탈로그 전체를 교체한다.
  */
 async function resyncFull(
   deps: AssetCatalogDeps,
@@ -256,7 +241,7 @@ async function resyncFull(
 
 /**
  * Builds the catalog-backed asset details listing.
- * 카탈로그 기반 자산 상세 목록을 만듭니다.
+ * 카탈로그 기반 자산 상세 목록을 생성한다.
  */
 async function getCatalogedDetails(
   deps: AssetCatalogDeps,
@@ -304,7 +289,7 @@ function deriveDeleteKeys(keys: readonly string[]): string[] {
 
 /**
  * Records uploaded assets in the catalog, warning instead of throwing by default.
- * 업로드된 자산을 카탈로그에 기록하며, 기본적으로는 던지지 않고 경고합니다.
+ * 업로드된 자산을 카탈로그에 기록하며, 기본적으로 예외 대신 경고를 남긴다.
  */
 async function upsertEntries(
   deps: AssetCatalogDeps,
@@ -345,12 +330,11 @@ async function removeKeys(
 
 /**
  * Creates the asset catalog service around the active SQL and asset storage.
- * 활성 SQL 저장소와 자산 저장소를 중심으로 자산 카탈로그 서비스를 만듭니다.
+ * 활성 SQL 저장소와 자산 저장소를 중심으로 자산 카탈로그 서비스를 생성한다.
  *
- * @param storageRuntime - Primary storage runtime. 기본 저장소 런타임입니다.
- * @param assetStorageManager - Active asset storage manager. 활성 자산 저장소
- *   관리자입니다.
- * @returns Asset catalog facade. 자산 카탈로그 파사드입니다.
+ * @param storageRuntime - Primary storage runtime. 기본 저장소 런타임.
+ * @param assetStorageManager - Active asset storage manager. 활성 자산 저장소 관리자.
+ * @returns Asset catalog facade. 자산 카탈로그 파사드.
  */
 export function createAssetCatalogService(
   storageRuntime: StorageRuntime,

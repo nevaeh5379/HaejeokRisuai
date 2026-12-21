@@ -1,16 +1,10 @@
 "use strict";
 
 /**
- * The dialect vocabulary: the only place where a vendor's SQL is written.
- *
- * A dialect instance is bound to one already-open connection/transaction, so
- * transaction ownership, locking (`FOR UPDATE` / `WITH (UPDLOCK, HOLDLOCK)` /
- * `SET CONSTRAINTS ALL DEFERRED`) and progress reporting stay in the driver.
- * 트랜잭션 소유권·잠금·진행률은 드라이버에 남고, 방언 인스턴스는 이미 열린
- * 커넥션에 바인딩됩니다.
- *
- * Every method takes a logical table name from `sqlTables.ts` and row objects
- * keyed by canonical (PostgreSQL) column names.
+ * Vendor-specific SQL dialect bound to an open connection/transaction.
+ * Transaction ownership, locking, and progress reporting stay in the driver.
+ * 이미 열린 커넥션/트랜잭션에 바인딩되는 벤더별 SQL 방언.
+ * 트랜잭션 소유권, 잠금, 진행률 보고는 드라이버가 담당한다.
  */
 
 import type { SqlBindValue, JsonObject, JsonValue } from "../../shared/protocol/json.ts";
@@ -21,16 +15,15 @@ import { sqlTable, sqlTableColumns } from "./sqlTables.ts";
 export type SqlRow = JsonObject;
 
 /**
- * A value a dialect can write to any column kind: JSON for `json` columns,
- * raw bytes for `binary` columns, a timestamp for `timestamp` columns.
- * 방언이 모든 컬럼 종류에 기록할 수 있는 값: JSON, 원시 바이트, 타임스탬프.
+ * Value a dialect can write to any column kind (JSON, raw bytes, or timestamp).
+ * 방언이 모든 컬럼 종류에 기록할 수 있는 값(JSON, 원시 바이트, 타임스탬프).
  */
 export type SqlWriteValue = JsonValue | Uint8Array | Date;
 
 /** A row as handed to a dialect write method; keys are canonical column names. */
 export type SqlWriteRow = { [key: string]: SqlWriteValue };
 
-/** One "delete rows whose position >= length" instruction. */
+/** One "delete rows whose position \>= length" instruction. */
 export type PositionalPruneSpec = {
   readonly ownerId: string;
   readonly length: number;
@@ -83,8 +76,8 @@ export function encodeJsonValue(value: unknown): string | null {
 }
 
 /**
- * The vendor-independent statements every driver needs.
- * 모든 메서드는 이미 열린 트랜잭션 안에서 호출됩니다.
+ * Vendor-independent statements called inside an open transaction.
+ * 이미 열린 트랜잭션 안에서 호출하는 벤더 독립 SQL 문 모음.
  */
 export interface SqlDialect {
   /** `INSERT` every row of a writable table. */

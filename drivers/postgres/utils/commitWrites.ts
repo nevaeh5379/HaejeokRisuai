@@ -6,14 +6,12 @@ const MAX_PG_QUERY_PARAMS = 30000;
 const BULK_INSERT_BATCH_ROWS = 500;
 
 /**
- * Inserts rows in bounded batches so PostgreSQL never exceeds its 65,535 bind
- * parameter limit.
- * PostgreSQL의 65,535 바인드 파라미터 제한을 넘지 않도록 행을 제한된 배치로
- * 나누어 삽입합니다.
+ * Inserts rows in bounded batches to stay within PostgreSQL's 65,535 bind parameter limit.
+ * PostgreSQL의 65,535 바인드 파라미터 제한을 넘지 않도록 행을 배치 단위로 삽입한다.
  *
- * @param trx - Active database transaction. 활성 데이터베이스 트랜잭션입니다.
- * @param table - Target table name. 대상 테이블 이름입니다.
- * @param rows - Rows to insert. 삽입할 행 목록입니다.
+ * @param trx - Active database transaction. 활성 데이터베이스 트랜잭션.
+ * @param table - Target table name. 대상 테이블 이름.
+ * @param rows - Rows to insert. 삽입할 행 목록.
  */
 export async function insertBatchedInTrx<TB extends keyof PostgresDatabase & string>(
   trx: Transaction<PostgresDatabase>,
@@ -37,14 +35,14 @@ export async function insertBatchedInTrx<TB extends keyof PostgresDatabase & str
   }
 }
 
-/** Inputs of one full-document character upsert. */
+/** Inputs of a full-document character upsert. 전체 문서 캐릭터 업서트 입력. */
 type CharacterUpsertInput = {
   id: string;
   position: number;
   data: unknown;
 };
 
-/** Inserts the script and lore relation rows of one split character. */
+/** Inserts script and lore relation rows of a split character. 분리된 캐릭터의 스크립트·로어 관계 행을 삽입한다. */
 async function insertCharacterPayloadRelations(
   trx: Transaction<PostgresDatabase>,
   split: ReturnType<typeof splitCharacter>,
@@ -80,10 +78,8 @@ async function insertCharacterPayloadRelations(
 }
 
 /**
- * Performs a snapshot/commit full-document character upsert within a transaction.
- *
- * @param trx - Active database transaction.
- * @param input - Character ID, position and full payload.
+ * Performs a full-document character upsert within a transaction.
+ * 트랜잭션 안에서 전체 문서 캐릭터 업서트를 수행한다.
  */
 export async function upsertCharacterInTrx(
   trx: Transaction<PostgresDatabase>,
@@ -143,7 +139,7 @@ export async function upsertCharacterInTrx(
   await insertCharacterPayloadRelations(trx, split);
 }
 
-/** Inputs of one full-document chat upsert. */
+/** Inputs of a full-document chat upsert. 전체 문서 채팅 업서트 입력. */
 export type ChatUpsertInput = {
   id: string;
   characterId: string;
@@ -151,7 +147,7 @@ export type ChatUpsertInput = {
   data: unknown;
 };
 
-/** Inserts the memory and lore relation rows of one split chat. */
+/** Inserts memory and lore relation rows of a split chat. 분리된 채팅의 메모리·로어 관계 행을 삽입한다. */
 async function insertChatPayloadRelations(
   trx: Transaction<PostgresDatabase>,
   split: ReturnType<typeof splitChat>,
@@ -182,10 +178,8 @@ async function insertChatPayloadRelations(
 }
 
 /**
- * Performs a snapshot/commit full-document chat upsert within a transaction.
- *
- * @param trx - Active database transaction.
- * @param input - Chat ID, owning character, position and full payload.
+ * Performs a full-document chat upsert within a transaction.
+ * 트랜잭션 안에서 전체 문서 채팅 업서트를 수행한다.
  */
 export async function upsertChatInTrx(
   trx: Transaction<PostgresDatabase>,
@@ -237,7 +231,7 @@ export async function upsertChatInTrx(
   await insertChatPayloadRelations(trx, split);
 }
 
-/** Reorders the bot presets to `order`, appending untouched ones. */
+/** Reorders bot presets to `order`, appending untouched ones. 지정한 `order`로 봇 프리셋 순서를 바꾸고 나머지는 뒤에 붙인다. */
 export async function reorderPresetsInTrx(
   trx: Transaction<PostgresDatabase>,
   order: readonly string[],

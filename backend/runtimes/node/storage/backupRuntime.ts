@@ -15,7 +15,7 @@ import type {
 import { toServerError } from "../http/serverError.ts";
 import type { StorageRuntime } from "./storageRuntime.ts";
 
-/** Passive backup replica runtime. 패시브 백업 레플리카 런타임입니다. */
+/** Passive backup replica runtime. 패시브 백업 레플리카 런타임. */
 export interface BackupRuntimeService {
   readonly runtime: BackupRuntime;
   getStorage(): ServerSqlStorage | null;
@@ -41,7 +41,7 @@ export interface BackupRuntimeService {
   close(): Promise<void>;
 }
 
-/** Mutable state shared by every backup operation. 모든 백업 작업이 공유하는 가변 상태입니다. */
+/** Mutable state shared by backup operations. 백업 작업이 공유하는 가변 상태. */
 interface BackupRuntimeState {
   storage: ServerSqlStorage | null;
   config: BackupConfig;
@@ -50,14 +50,14 @@ interface BackupRuntimeState {
   mirrorChain: Promise<void>;
 }
 
-/** Dependencies every backup helper receives. 모든 백업 도우미가 받는 의존성입니다. */
+/** Dependencies passed to backup helpers. 백업 도우미가 받는 의존성. */
 interface BackupServiceContext {
   savePath: string;
   storageRuntime: StorageRuntime;
   state: BackupRuntimeState;
 }
 
-/** Builds the inactive default backup config. 비활성 기본 백업 설정을 만듭니다. */
+/** Builds the inactive default backup config. 비활성 기본 백업 설정을 생성한다. */
 function emptyBackupConfig(): BackupConfig {
   return {
     vendor: null,
@@ -143,10 +143,10 @@ async function awaitBackgroundMirror(
  *
  * The primary write already succeeded, so the replica gets the same commit with
  * only `baseRevision` replaced by the replica's current revision.
- * 커밋 하나를 패시브 백업 레플리카에 재생합니다. 프라이머리 쓰기는 이미 성공했으므로,
- * `baseRevision`만 레플리카의 현재 리비전으로 바꿔 같은 커밋을 적용합니다.
+ * 커밋 하나를 패시브 백업 레플리카에 재생한다. 프라이머리 쓰기는 이미 성공했으므로,
+ * `baseRevision`만 레플리카의 현재 리비전으로 바꿔 같은 커밋을 적용한다.
  *
- * @param commit - Commit accepted by the primary storage. 프라이머리 저장소가 받아들인 커밋입니다.
+ * @param commit - Commit accepted by primary storage. 프라이머리 저장소가 수락한 커밋.
  */
 async function mirrorCommitToBackup(
   context: BackupServiceContext,
@@ -166,12 +166,12 @@ async function mirrorCommitToBackup(
  *
  * A full snapshot is the only complete mirror: domain-level writes do not carry
  * a replayable commit, so they reach the replica through this path.
- * 프라이머리 데이터베이스 전체를 백업 레플리카로 복사합니다. 도메인 단위 쓰기는
- * 재생 가능한 커밋을 갖지 않으므로, 이 경로가 유일하게 완전한 미러입니다.
+ * 프라이머리 데이터베이스 전체를 백업 레플리카로 복사한다. 도메인 단위 쓰기는
+ * 재생 가능한 커밋을 갖지 않으므로 이 경로가 유일하게 완전한 미러다.
  *
- * @param onProgress - Optional progress reporter. 선택적 진행률 보고 함수입니다.
- * @returns Result summary, or a skip marker when the primary is empty.
- *   결과 요약이거나, 프라이머리가 비어 있을 때의 건너뜀 표시입니다.
+ * @param onProgress - Optional progress reporter. 선택적 진행률 보고 함수.
+ * @returns Result summary, or a skip marker when primary is empty.
+ *   결과 요약, 프라이머리가 비어 있으면 건너뜀 표시.
  */
 async function mirrorFullBackupToBackup(
   context: BackupServiceContext,
@@ -227,9 +227,10 @@ async function runBackupSnapshot(
 
 /**
  * Restores the backup replica into the main database.
+ * 백업 레플리카를 메인 데이터베이스로 복원한다.
  *
- * @param onProgress - Optional progress reporter. 선택적 진행률 보고 함수입니다.
- * @returns Result summary for the backup route. 백업 라우트에 반환할 결과 요약입니다.
+ * @param onProgress - Optional progress reporter. 선택적 진행률 보고 함수.
+ * @returns Result summary for the backup route. 백업 라우트에 반환할 결과 요약.
  */
 async function restoreBackupToMainDatabase(
   context: BackupServiceContext,
@@ -402,11 +403,11 @@ async function closeBackupRuntime(
 
 /**
  * Creates the passive backup replica service.
- * 패시브 백업 레플리카 서비스를 만듭니다.
+ * 패시브 백업 레플리카 서비스를 생성한다.
  *
- * @param savePath - Server data directory. 서버 데이터 디렉터리입니다.
- * @param storageRuntime - Primary storage runtime. 기본 저장소 런타임입니다.
- * @returns Backup replica facade. 백업 레플리카 파사드입니다.
+ * @param savePath - Server data directory. 서버 데이터 디렉터리.
+ * @param storageRuntime - Primary storage runtime. 기본 저장소 런타임.
+ * @returns Backup replica facade. 백업 레플리카 파사드.
  */
 export function createBackupRuntime(
   savePath: string,

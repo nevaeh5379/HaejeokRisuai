@@ -1,5 +1,5 @@
 // Field-location schema constants shared by the relational codec family.
-// Every mapping here is a compile-time constant, never SQL supplied by a caller.
+// 관계 코덱이 공유하는 필드 위치 스키마 상수.
 
 import type {
   CharacterFields,
@@ -14,7 +14,7 @@ import type {
 import type { ChatsTable } from "../../shared/protocol/tables/chat.ts";
 import type { CharacterRelationName } from "../common/relationalRows.ts";
 
-/** Field mappings are schema constants, never SQL supplied by a caller. */
+/** Field mappings are compile-time schema constants. 컴파일 타임 스키마 상수 필드 매핑. */
 export const CHARACTER_FIELD_COLUMNS = {
   name: "name",
   image: "image",
@@ -49,7 +49,7 @@ export const CHARACTER_FIELD_COLUMNS = {
   Record<keyof CharacterFields, keyof CharactersTable>
 >;
 
-/** Character columns that arrive as bigint and must be read back as numbers. */
+/** Character columns read back as numbers instead of bigint strings. bigint 문자열 대신 숫자로 읽는 캐릭터 컬럼. */
 export const CHARACTER_BIGINT_COLUMNS: ReadonlySet<string> = new Set([
   "creation_time",
   "modification_time",
@@ -57,9 +57,7 @@ export const CHARACTER_BIGINT_COLUMNS: ReadonlySet<string> = new Set([
   "trash_time",
 ]);
 
-/** Scalar character columns copied into a shallow character projection.
- *  `chatPage` is a storage column, not a `CharacterFields` key, so this map
- *  is typed through its column index instead of a `satisfies` constraint. */
+/** Scalar character columns copied into a shallow character projection (`chatPage` is storage-only). 얕은 캐릭터 투영에 복사하는 스칼라 컬럼(`chatPage`는 저장소 전용). */
 const SHALLOW_CHARACTER_SCALARS = {
   name: "name",
   image: "image",
@@ -82,13 +80,13 @@ const SHALLOW_CHARACTER_SCALARS = {
 
 export { SHALLOW_CHARACTER_SCALARS };
 
-/** Column index over every character field, for cast-free keyed lookup. */
+/** Column index over every character field. 모든 캐릭터 필드의 컬럼 인덱스. */
 const CHARACTER_COLUMN_INDEX: { [key: string]: keyof CharactersTable } =
   CHARACTER_FIELD_COLUMNS;
 const SHALLOW_COLUMN_INDEX: { [key: string]: keyof CharactersTable } =
   SHALLOW_CHARACTER_SCALARS;
 
-/** The legacy splitter's scalar map: exported columns plus `chat_page`. */
+/** Scalar map for the legacy splitter: exported columns plus `chat_page`. 레거시 스플리터의 스칼라 맵(내보낸 컬럼과 `chat_page`). */
 const CHARACTER_SCALARS_INDEX: { [key: string]: keyof CharactersTable } = {
   ...CHARACTER_COLUMN_INDEX,
   chatPage: "chat_page",
@@ -102,7 +100,7 @@ export function characterScalars(shallow: boolean): {
   return shallow ? SHALLOW_COLUMN_INDEX : CHARACTER_SCALARS_INDEX;
 }
 
-/** Chat scalar field mappings, used by the legacy chat splitter. */
+/** Chat scalar field mappings for the legacy chat splitter. 레거시 채팅 스플리터의 스칼라 필드 매핑. */
 export const CHAT_SCALARS = {
   name: "name",
   note: "note",
@@ -117,7 +115,7 @@ export const CHAT_SCALARS = {
   lastDate: "last_message_time",
 } as const satisfies Partial<Record<keyof ChatFields, keyof ChatsTable>>;
 
-/** Chat relations stored in their own table instead of a `chat.chats` column. */
+/** Chat relations stored in separate tables instead of `chat.chats`. `chat.chats` 대신 별도 테이블에 저장되는 채팅 관계. */
 export type ChatRelationKey =
   | "lore"
   | "suggestions"
@@ -126,23 +124,21 @@ export type ChatRelationKey =
   | "bookmarks"
   | "memory";
 
-/** Where one persisted chat field is stored. */
+/** Storage location of a persisted chat field. 영속 채팅 필드의 저장 위치. */
 export type ChatFieldLocation =
   | { readonly kind: "column"; readonly column: keyof ChatsTable }
   | { readonly kind: "relation"; readonly relation: ChatRelationKey }
   | { readonly kind: "branch" }
   | { readonly kind: "attribute" };
 
-/** Storage location of a chat field plus the value a read returns when absent. */
+/** Storage location of a chat field and its default value when absent. 채팅 필드의 저장 위치와 없을 때 반환할 기본값. */
 export type ChatFieldStorage = ChatFieldLocation & {
   readonly fallback?: () => unknown;
 };
 
 /**
- * Storage location of every persisted chat field, declared once.
- * `satisfies Record<keyof ChatFields, …>` keeps the table exhaustive: adding a
- * field to `ChatFields` without classifying it here fails the type check, so a
- * reader never has to infer where a field lives at call time.
+ * Exhaustive storage location map for every persisted chat field.
+ * 모든 영속 채팅 필드의 저장 위치 맵.
  */
 export const CHAT_FIELD_STORAGE = {
   id: { kind: "column", column: "id" },
@@ -180,7 +176,7 @@ export const CHAT_FIELD_STORAGE = {
 
 export interface CharacterRelation {
   table: keyof CharacterTables;
-  /** The property returned by splitCharacter/rebuildCharacter. */
+  /** Property returned by `splitCharacter`/`rebuildCharacter`. `splitCharacter`/`rebuildCharacter`가 반환하는 속성. */
   related: CharacterRelationName;
   discriminator?: readonly [column: string, value: string];
 }
@@ -233,7 +229,7 @@ export function characterColumn(
   return characterColumnByName(key);
 }
 
-/** Cast-free keyed lookup over the schema constants (runtime keys). */
+/** Looks up a character column name by runtime field key. 런타임 필드 키로 캐릭터 컬럼 이름을 조회한다. */
 export function characterColumnByName(key: string): string | undefined {
   return Object.hasOwn(CHARACTER_COLUMN_INDEX, key)
     ? CHARACTER_COLUMN_INDEX[key]
@@ -246,7 +242,7 @@ export function characterRelation(
   return characterRelationByName(key);
 }
 
-/** Cast-free keyed lookup over the schema constants (runtime keys). */
+/** Looks up a character relation spec by runtime field key. 런타임 필드 키로 캐릭터 관계 스펙을 조회한다. */
 export function characterRelationByName(
   key: string,
 ): CharacterRelation | undefined {
@@ -256,22 +252,17 @@ export function characterRelationByName(
 }
 
 /**
- * A true attribute field is one stored in `character.attributes`: it is
- * neither a column in `CHARACTER_FIELD_COLUMNS` nor a relation in
- * `CHARACTER_RELATIONS`, and it is not `chaId` or `type`, which are derived
- * from the row itself.
- * Example usage: if (isCharacterAttributeKey(key)) storeAsAttribute(key);
- *
- * 참 속성 필드란 `character.attributes`에 저장되는 필드를 말합니다.
- * `CHARACTER_FIELD_COLUMNS`의 열도 `CHARACTER_RELATIONS`의 관계도 아니며,
- * 행 자체에서 파생되는 `chaId`나 `type`도 아닙니다.
- * 사용 예: if (isCharacterAttributeKey(key)) storeAsAttribute(key);
+ * Returns `true` for fields stored in `character.attributes` (not a column in
+ * `CHARACTER_FIELD_COLUMNS`, not a relation in `CHARACTER_RELATIONS`, and not
+ * derived `chaId`/`type`).
+ * `character.attributes`에 저장되는 속성 필드(`CHARACTER_FIELD_COLUMNS` 컬럼,
+ * `CHARACTER_RELATIONS` 관계, 파생 필드 `chaId`/`type`이 아닌 필드)면 `true`를 반환한다.
  */
 export function isCharacterAttributeKey(key: keyof CharacterFields): boolean {
   return isCharacterAttributeKeyByName(key);
 }
 
-/** Runtime-keyed variant of {@link isCharacterAttributeKey}. */
+/** Runtime-keyed variant of {@link isCharacterAttributeKey}. {@link isCharacterAttributeKey}의 런타임 키 버전. */
 export function isCharacterAttributeKeyByName(key: string): boolean {
   return (
     key !== "chaId" &&
@@ -281,14 +272,14 @@ export function isCharacterAttributeKeyByName(key: string): boolean {
   );
 }
 
-/** Input row of the legacy character splitter. */
+/** Input row of the legacy character splitter. 레거시 캐릭터 스플리터 입력 행. */
 export interface CharacterSplitInput {
   id: string;
   position: number;
   data: unknown;
 }
 
-/** Input row of the legacy chat splitter. */
+/** Input row of the legacy chat splitter. 레거시 채팅 스플리터 입력 행. */
 export interface ChatSplitInput {
   id: string;
   characterId: string;
@@ -296,7 +287,7 @@ export interface ChatSplitInput {
   data: unknown;
 }
 
-/** Input row of the legacy message splitter. */
+/** Input row of the legacy message splitter. 레거시 메시지 스플리터 입력 행. */
 export interface MessageSplitInput {
   id: string;
   chatId: string;
@@ -304,6 +295,6 @@ export interface MessageSplitInput {
   data: unknown;
 }
 
-/** Re-exported for the codec's public surface; see the character domain. */
+/** Re-exported from the character domain. 캐릭터 도메인에서 재내보낸다. */
 export type { CharacterUpdate };
 export type { loreBook };

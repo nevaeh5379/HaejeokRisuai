@@ -1,27 +1,27 @@
 import type { Writable } from "node:stream";
 
-/** Payload written through one asset write stream call. 자산 기록 스트림 호출로 기록되는 페이로드입니다. */
+/** Payload written through an asset write stream call. 자산 기록 스트림으로 기록되는 페이로드. */
 export type AssetWriteContent = Buffer | Uint8Array | string;
 
-/** Handle returned by the createWriteStream implementations. createWriteStream 구현체가 반환하는 핸들입니다. */
+/** Handle returned by `createWriteStream`. `createWriteStream`이 반환하는 핸들. */
 export interface AssetWriteStreamHandle {
   stream: Writable;
   done(): Promise<{ success: boolean }>;
   abort(): Promise<void>;
 }
 
-/** Options accepted by remote storage write streams. 원격 저장소 기록 스트림이 수신하는 옵션입니다. */
+/** Options accepted by remote storage write streams. 원격 저장소 기록 스트림 옵션. */
 export interface StreamWriteOptions {
   generateThumbnail?: boolean;
 }
 
-/** Options accepted by thumbnail reads. 썸네일 읽기가 수신하는 옵션입니다. */
+/** Options accepted by thumbnail reads. 썸네일 읽기 옵션. */
 export interface ThumbnailReadOptions {
   width?: unknown;
   height?: unknown;
 }
 
-/** Aggregate object/byte counters reported by one storage backend. 하나의 저장소 백엔드가 보고하는 객체/바이트 합계입니다. */
+/** Aggregate object/byte counters reported by a storage backend. 저장소 백엔드의 객체/바이트 합계. */
 export interface AssetStorageStats {
   storageType?: string;
   bucketName?: string;
@@ -30,14 +30,14 @@ export interface AssetStorageStats {
   totalSizeBytes: number;
 }
 
-/** One per-asset detail row of a storage listing. 저장소 목록의 자산별 상세 행 하나입니다. */
+/** Per-asset detail row of a storage listing. 저장소 목록의 자산별 상세 행. */
 export interface AssetDetailEntry {
   key: string;
   size: number;
   mtime: number;
 }
 
-/** Full asset listing report of one storage backend. 하나의 저장소 백엔드 전체 자산 목록 보고서입니다. */
+/** Full asset listing report of a storage backend. 저장소 백엔드의 전체 자산 목록 보고서. */
 export interface AssetDetailsReport {
   storageType?: string;
   bucketName?: string;
@@ -47,12 +47,12 @@ export interface AssetDetailsReport {
   assets: AssetDetailEntry[];
 }
 
-/** Result of removing one or more assets. 하나 이상의 자산을 제거한 결과입니다. */
+/** Result of removing one or more assets. 자산 제거 결과. */
 export interface AssetRemovalResult {
   success: boolean;
 }
 
-/** Normalized connection settings for the S3 storage backend. S3 저장소 백엔드의 정규화된 연결 설정입니다. */
+/** Normalized connection settings for the S3 storage backend. S3 저장소 백엔드의 정규화된 연결 설정. */
 export interface S3ConnectionSettings {
   endpoint: string;
   bucket: string;
@@ -63,7 +63,7 @@ export interface S3ConnectionSettings {
   autoCreateBucket: boolean;
 }
 
-/** Loose input accepted by S3 connection tests. S3 연결 테스트가 수신하는 느슨한 입력입니다. */
+/** Input accepted by S3 connection tests. S3 연결 테스트 입력. */
 export interface S3ConnectionTestInput {
   endpoint?: unknown;
   bucket?: unknown;
@@ -74,14 +74,14 @@ export interface S3ConnectionTestInput {
   autoCreateBucket?: unknown;
 }
 
-/** Result of one S3 connection test. 하나의 S3 연결 테스트 결과입니다. */
+/** Result of an S3 connection test. S3 연결 테스트 결과. */
 export interface S3ConnectionTestResult {
   success: boolean;
   bucketExists: boolean;
   message: string;
 }
 
-/** Normalized connection settings for the Azure SQL storage backend. Azure SQL 저장소 백엔드의 정규화된 연결 설정입니다. */
+/** Normalized connection settings for the Azure SQL storage backend. Azure SQL 저장소 백엔드의 정규화된 연결 설정. */
 export interface AzureConnectionSettings {
   server: string;
   database: string;
@@ -91,7 +91,7 @@ export interface AzureConnectionSettings {
   poolMax: number;
 }
 
-/** Loose input accepted by Azure SQL connection tests. Azure SQL 연결 테스트가 수신하는 느슨한 입력입니다. */
+/** Input accepted by Azure SQL connection tests. Azure SQL 연결 테스트 입력. */
 export interface AzureConnectionTestInput {
   server?: unknown;
   database?: unknown;
@@ -101,14 +101,14 @@ export interface AzureConnectionTestInput {
   poolMax?: unknown;
 }
 
-/** Result of one Azure SQL connection test. 하나의 Azure SQL 연결 테스트 결과입니다. */
+/** Result of an Azure SQL connection test. Azure SQL 연결 테스트 결과. */
 export interface AzureConnectionTestResult {
   success: boolean;
   bucketExists: boolean;
   message: string;
 }
 
-/** Active storage selection used by the manager. 관리자가 사용하는 활성 저장소 선택입니다. */
+/** Active storage selection used by the manager. 관리자가 사용하는 활성 저장소 선택. */
 export interface ActiveAssetConfig {
   enabled?: boolean;
   storageType?: string;
@@ -128,7 +128,7 @@ export interface ActiveAssetConfig {
   poolMax?: number;
 }
 
-/** Config update payload accepted by the manager. 관리자가 수신하는 설정 업데이트 페이로드입니다. */
+/** Config update payload accepted by the manager. 관리자가 수신하는 설정 업데이트 페이로드. */
 export interface AssetConfigUpdate {
   storageType?: string;
   enabled?: unknown;

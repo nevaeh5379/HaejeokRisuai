@@ -7,21 +7,21 @@ import type {
 import * as notes from "../../../../shared/protocol/src/authorNoteSql.ts";
 import type { AuthorNoteSql } from "../../../../shared/protocol/src/authorNoteSql.ts";
 
-/** Vendor union accepted by the note adapter. 노트 어댑터가 받아들이는 벤더 유니온입니다. */
+/** Vendor union accepted by the note adapter. 노트 어댑터가 허용하는 벤더 유니온. */
 export type AuthorNoteVendor = "postgres" | "oracle" | "azure";
 
-/** Bind marker carrying one CLOB value and its driver type constant. 드라이버 타입 상수와 CLOB 값을 담은 바인드 표식입니다. */
+/** Bind marker carrying a CLOB value and its driver type constant. CLOB 값과 드라이버 타입 상수를 담은 바인드 표식. */
 interface OracleClobBind {
   val: SqlBindValue;
   type: number;
 }
 
-/** One bind value accepted by the Oracle note client. Oracle 노트 클라이언트가 받아들이는 하나의 바인드 값입니다. */
+/** Bind value accepted by the Oracle note client. Oracle 노트 클라이언트가 허용하는 바인드 값. */
 type OracleBind = SqlBindValue | OracleClobBind;
 
-/** Typed view of one Oracle note connection. 타입 지정 Oracle 노트 연결 뷰입니다. */
+/** Oracle note connection view. Oracle 노트 연결 뷰. */
 export interface OracleNoteClient {
-  /** Legacy raw-connection escape hatch. 레거시 원시 연결 우회 경로입니다. */
+  /** Legacy raw-connection escape hatch. 레거시 원시 연결 우회 경로. */
   __risuRawConnection?: OracleNoteClient;
   execute(
     sql: string,
@@ -31,18 +31,18 @@ export interface OracleNoteClient {
   close(): Promise<void>;
 }
 
-/** Typed view of one Azure SQL note request. 타입 지정 Azure SQL 노트 요청 뷰입니다. */
+/** Azure SQL note request view. Azure SQL 노트 요청 뷰. */
 export interface AzureNoteRequest {
   input(name: string, type: object, value: SqlBindValue): AzureNoteRequest;
   query(): Promise<{ recordset?: JsonObject[] }>;
 }
 
-/** Typed view of one Azure SQL note pool. 타입 지정 Azure SQL 노트 풀 뷰입니다. */
+/** Azure SQL note pool view. Azure SQL 노트 풀 뷰. */
 export interface AzureNotePool {
   request(): AzureNoteRequest;
 }
 
-/** Typed view of the storage handle connections are borrowed from. 연결을 대여받는 저장소 핸들의 타입 지정 뷰입니다. */
+/** Storage handle view from which connections are borrowed. 연결을 대여하는 저장소 핸들 뷰. */
 export interface AuthorNoteStorage {
   assertEnabled?(): void;
   pool: {
@@ -52,23 +52,23 @@ export interface AuthorNoteStorage {
   getPool(): Promise<AzureNotePool>;
 }
 
-/** Typed surface of the loaded mssql module. 로드된 mssql 모듈의 타입 지정 표면입니다. */
+/** Loaded mssql module surface. 로드된 mssql 모듈 표면. */
 type MssqlModule = Awaited<ReturnType<typeof loadMssql>>;
 
-/** Builds the per-vendor placeholder for one bind position. 하나의 바인드 위치에 대한 벤더별 자리표시자를 만듭니다. */
+/** Builds the per-vendor placeholder for a bind position. 바인드 위치의 벤더별 자리표시자를 생성한다. */
 function bindPlaceholder(vendor: AuthorNoteVendor, index: number): string {
   if (vendor === "postgres") return `$${index}`;
   if (vendor === "oracle") return `:${index}`;
   return `@p${index}`;
 }
 
-/** Rewrites every `?` placeholder into the vendor's bind syntax. 모든 `?` 자리표시자를 벤더의 바인드 문법으로 다시 씁니다. */
+/** Rewrites every `?` placeholder into the vendor's bind syntax. 모든 `?` 자리표시자를 벤더의 바인드 문법으로 변환한다. */
 function convertPlaceholders(sql: string, vendor: AuthorNoteVendor): string {
   let index = 0;
   return sql.replace(/\?/g, () => bindPlaceholder(vendor, ++index));
 }
 
-/** Reports whether one bind value is stored as a CLOB. 하나의 바인드 값이 CLOB으로 저장되는지 보고합니다. */
+/** Reports whether a bind value is stored as a CLOB. 바인드 값이 CLOB으로 저장되는지 반환한다. */
 function isClobBind(sql: string, index: number): boolean {
   if (/INSERT INTO global_author_notes/.test(sql)) {
     return index === 1 || index === 2;
@@ -81,14 +81,14 @@ function isClobBind(sql: string, index: number): boolean {
   );
 }
 
-/** Maps one bind value to its T-SQL parameter type. 하나의 바인드 값을 T-SQL 파라미터 타입에 매핑합니다. */
+/** Maps a bind value to its T-SQL parameter type. 바인드 값을 T-SQL 파라미터 타입에 매핑한다. */
 function mssqlInputType(mssql: MssqlModule, value: SqlBindValue): object {
   if (typeof value === "number") return mssql.BigInt;
   if (typeof value === "boolean") return mssql.Bit;
   return mssql.NVarChar(mssql.MAX);
 }
 
-/** Lower-cases every column key of one result row. 하나의 결과 행에서 모든 컬럼 키를 소문자로 변환합니다. */
+/** Lower-cases every column key of a result row. 결과 행의 모든 컬럼 키를 소문자로 변환한다. */
 function lowerCaseRowKeys(row: JsonObject): JsonObject {
   const lowerRow: JsonObject = {};
   const keys = Object.keys(row);
@@ -147,7 +147,7 @@ async function runOracleNotes(
   return (result.rows ?? []).map(lowerCaseRowKeys);
 }
 
-/** Union of the three vendor client shapes. 세 벤더 클라이언트 형태의 유니온입니다. */
+/** Union of the three vendor client shapes. 세 벤더 클라이언트 형태의 유니온. */
 export type AuthorNoteClient = PoolClient | OracleNoteClient | AzureNotePool;
 
 function requirePostgresClient(

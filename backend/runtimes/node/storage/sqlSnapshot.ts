@@ -4,11 +4,10 @@
  * One `exportDatabaseSnapshot()` for every vendor.
  *
  * The snapshot is a fixed list of `SELECT *` reads (`SNAPSHOT_TABLES`) plus the
- * same assembly: settings, modules, plugins, presets, plugin storage and the
- * character/chat/message graph. Only the statement text and the JSON/script
- * decoding differ, and those come from the dialect and the driver.
+ * same assembly. Only the statement text and JSON/script decoding come from
+ * the dialect and driver.
  * 스냅샷은 고정된 테이블 목록 조회와 동일한 조립으로 이루어지므로 한 번만
- * 구현하고, 문장은 방언이, 스크립트 디코딩은 드라이버가 제공합니다.
+ * 구현하고, 문장은 방언이, 스크립트 디코딩은 드라이버가 제공한다.
  */
 
 import type { SqlDialect, SqlRow } from "../../../../drivers/common/sqlDialect.ts";
@@ -54,7 +53,7 @@ export type SnapshotOptions = {
   decodePluginStorageValue?: (value: JsonValue) => JsonValue;
 };
 
-/** Reads one snapshot table out of the preloaded row map. 미리 로드된 행 맵에서 하나의 스냅샷 테이블을 읽습니다. */
+/** Reads a snapshot table from the preloaded row map. 미리 로드된 행 맵에서 스냅샷 테이블을 읽는다. */
 type SnapshotReader = (table: string) => SqlRow[];
 
 /** Alias used by `rebuildSettings`: relation tables store `<x>_id AS setting_key`. */
@@ -116,8 +115,8 @@ export async function exportDatabaseSnapshotWith(
 }
 
 /**
- * Fills the `modules` section from the module record and value rows.
- * 모듈 레코드 행과 값 행에서 `modules` 섹션을 채웁니다.
+ * Fills the `modules` section from module record and value rows.
+ * 모듈 레코드 행과 값 행에서 `modules` 섹션을 채운다.
  */
 function applyModulesSection(database: SqlRow, read: SnapshotReader): void {
   const moduleRecords = asRows(read("system.module_records"), moduleRecordRowSchema);
@@ -139,7 +138,7 @@ function applyModulesSection(database: SqlRow, read: SnapshotReader): void {
 
 /**
  * Fills the `plugins` section, attaching each plugin's decoded script.
- * 각 플러그인의 디코드된 스크립트를 붙여 `plugins` 섹션을 채웁니다.
+ * 각 플러그인의 디코드된 스크립트를 붙여 `plugins` 섹션을 채운다.
  */
 function applyPluginsSection(
   database: SqlRow,
@@ -173,7 +172,7 @@ function applyPluginsSection(
 
 /**
  * Fills the `botPresets` section and resolves the active preset position.
- * `botPresets` 섹션을 채우고 활성 프리셋 위치를 결정합니다.
+ * `botPresets` 섹션을 채우고 활성 프리셋 위치를 결정한다.
  */
 function applyBotPresetsSection(database: SqlRow, read: SnapshotReader): void {
   const presetRows = asRows(read("system.bot_presets"), botPresetDataRowSchema);
@@ -196,7 +195,7 @@ function applyBotPresetsSection(database: SqlRow, read: SnapshotReader): void {
 
 /**
  * Rebuilds the character/chat/message graph inside the assembled database.
- * 조립된 데이터베이스 안에서 캐릭터/채팅/메시지 그래프를 재구성합니다.
+ * 조립된 데이터베이스 안에서 캐릭터/채팅/메시지 그래프를 재구성한다.
  */
 function applyGraphSection(database: SqlRow, read: SnapshotReader): void {
   const characterRelations = createCharacterRelations({
@@ -267,8 +266,8 @@ function scalarSettingValue(row: SqlRow): JsonValue {
 }
 
 /**
- * Parses JSON text, falling back to the raw text when it is malformed.
- * JSON 텍스트를 파싱하며, 형식이 잘못된 경우 원시 텍스트로 폴백합니다.
+ * Parses JSON text, falling back to the raw text when malformed.
+ * JSON 텍스트를 파싱하며 형식이 잘못되면 원시 텍스트로 폴백한다.
  */
 function parseJsonText(text: string): JsonValue {
   try {

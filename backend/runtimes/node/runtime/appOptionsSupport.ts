@@ -9,7 +9,7 @@ import type {
 } from "../serverTypes.ts";
 import type { AssetStorageManager } from "../storage/assetStorage.ts";
 
-/** Typed view of the untyped asset storage manager. 타입 없는 자산 저장소 관리자의 타입 뷰입니다. */
+/** View of the asset storage manager. 자산 저장소 관리자 뷰. */
 export interface AssetManagerView {
   azureConfig: LegacyObject;
   config: LegacyObject;
@@ -22,7 +22,7 @@ export interface AssetManagerView {
   setConfig(body: LegacyObject): Promise<LegacyObject>;
 }
 
-/** Typed view of one active asset storage handle. 활성 자산 저장소 핸들 하나의 타입 뷰입니다. */
+/** View of one active asset storage handle. 활성 자산 저장소 핸들 뷰. */
 export interface AssetHandleView {
   createWriteStream(filePath: string): AssetWriteStreamView;
   generateMissingThumbnails(
@@ -45,60 +45,60 @@ export interface AssetHandleView {
   type: string;
 }
 
-/** Typed view of one asset write stream. 자산 기록 스트림 하나의 타입 뷰입니다. */
+/** View of one asset write stream. 자산 기록 스트림 뷰. */
 export interface AssetWriteStreamView {
   abort(): Promise<void>;
   done(): Promise<void>;
   stream: Writable;
 }
 
-/** Typed view of the storage-sync finalize gate. 저장소 동기화 finalize 게이트의 타입 뷰입니다. */
+/** View of the storage-sync finalize gate. 저장소 동기화 finalize 게이트 뷰. */
 export interface FinalizeGateView {
   enterRequest(): (() => void) | null;
   status(): LegacyObject;
 }
 
-/** Bridges an untyped legacy object into the JSON route shape. 타입 없는 레거시 객체를 JSON 라우트 형태로 잇습니다. */
+/** Normalizes a dynamic object into the JSON route shape. 동적 객체를 JSON 라우트 형태로 변환한다. */
 export function asLegacyObject(value: unknown): LegacyObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   return { ...value };
 }
 
-/** Bridges an untyped promise into the JSON route shape. 타입 없는 프로미스를 JSON 라우트 형태로 잇습니다. */
+/** Normalizes a promise result into the JSON route shape. 프로미스 결과를 JSON 라우트 형태로 변환한다. */
 export function asLegacyPromise(
   value: unknown,
 ): Promise<LegacyObject> {
   return Promise.resolve(value).then((resolved) => asLegacyObject(resolved));
 }
 
-/** Bridges the untyped finalize gate. 타입 없는 finalize 게이트를 잇습니다. */
+/** Returns the finalize gate view. finalize 게이트 뷰를 반환한다. */
 export function viewFinalizeGate(gate: FinalizeGateView): FinalizeGateView {
   return gate;
 }
 
-/** Bridges untyped boolean helper results. 타입 없는 불리언 도우미 결과를 잇습니다. */
+/** Converts a value to boolean. 값을 불리언으로 변환한다. */
 export function asBooleanFlag(value: boolean): boolean {
   return Boolean(value);
 }
 
-/** Bridges untyped text helper results. 타입 없는 텍스트 도우미 결과를 잇습니다. */
+/** Converts a value to string. 값을 문자열로 변환한다. */
 export function asText(value: string): string {
   return String(value);
 }
 
-/** Bridges the untyped vendor list. 타입 없는 벤더 목록을 잇습니다. */
+/** Clones the vendor list. 벤더 목록을 복사한다. */
 export function asVendorList(
   value: readonly BackupVendor[],
 ): readonly BackupVendor[] {
   return [...value];
 }
 
-/** Bridges the untyped sync-summary promise. 타입 없는 동기화 요약 프로미스를 잇습니다. */
+/** Returns the sync-summary promise. 동기화 요약 프로미스를 반환한다. */
 export function asSummary(value: Promise<LegacyObject>): Promise<LegacyObject> {
   return value;
 }
 
-/** Bridges the untyped connection-test result. 타입 없는 연결 테스트 결과를 잇습니다. */
+/** Clones the connection-test result. 연결 테스트 결과를 복사한다. */
 export function asTestResult(value: {
   success: boolean;
   error?: string;
@@ -106,7 +106,7 @@ export function asTestResult(value: {
   return { ...value };
 }
 
-/** Parses one generation-state body without type predicates. 타입 술어 없이 생성 상태 본문 하나를 파싱합니다. */
+/** Parses a generation-state body. 생성 상태 본문을 파싱한다. */
 export function generationStateInput(
   value: unknown,
 ): GenerationStateInput | null | undefined {
@@ -122,7 +122,7 @@ export function generationStateInput(
   };
 }
 
-/** Calls one object method and returns its caller-typed promise. 객체 메서드 하나를 호출하고 호출자 타입 프로미스를 반환합니다. */
+/** Calls an object method and returns its promise. 객체 메서드를 호출하고 프로미스를 반환한다. */
 function callMethodPromise<T>(
   target: object,
   key: string,
@@ -139,12 +139,12 @@ function callMethodPromise<T>(
   return result;
 }
 
-/** Calls one no-argument object method. 인자 없는 객체 메서드 하나를 호출합니다. */
+/** Calls a no-argument object method. 인자 없는 객체 메서드를 호출한다. */
 function callVoidMethod<T>(target: object, key: string): Promise<T> {
   return callMethodPromise<T>(target, key);
 }
 
-/** Calls one one-argument object method. 인자 하나를 받는 객체 메서드 하나를 호출합니다. */
+/** Calls a single-string-argument object method. 문자열 인자 하나를 받는 객체 메서드를 호출한다. */
 function callStringMethod<T>(
   target: object,
   key: string,
@@ -153,7 +153,7 @@ function callStringMethod<T>(
   return callMethodPromise<T>(target, key, [arg]);
 }
 
-/** Calls one string-array method. 문자열 배열 메서드 하나를 호출합니다. */
+/** Calls a string-array object method. 문자열 배열을 받는 객체 메서드를 호출한다. */
 function callKeysMethod<T>(
   target: object,
   key: string,
@@ -162,7 +162,7 @@ function callKeysMethod<T>(
   return callMethodPromise<T>(target, key, [keys]);
 }
 
-/** Calls one progress-callback method. 진행률 콜백 메서드 하나를 호출합니다. */
+/** Calls a progress-callback object method. 진행률 콜백 메서드를 호출한다. */
 function callProgressMethod<T>(
   target: object,
   key: string,
@@ -172,7 +172,7 @@ function callProgressMethod<T>(
   return callMethodPromise<T>(target, key, [savePath, onProgress]);
 }
 
-/** Views one runtime object as an asset write stream. 런타임 객체 하나를 자산 기록 스트림으로 봅니다. */
+/** Adapts a runtime object as an asset write stream. 런타임 객체를 자산 기록 스트림으로 변환한다. */
 function viewWriteStream(value: unknown): AssetWriteStreamView {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Asset write stream is unavailable");
@@ -188,7 +188,7 @@ function viewWriteStream(value: unknown): AssetWriteStreamView {
   };
 }
 
-/** Views one runtime handle as the asset storage surface. 런타임 핸들 하나를 자산 저장소 표면으로 봅니다. */
+/** Adapts a runtime handle to the asset storage surface. 런타임 핸들을 자산 저장소 표면으로 변환한다. */
 function viewAssetHandle(value: unknown): AssetHandleView {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Active asset storage is unavailable");
@@ -237,7 +237,7 @@ function viewAssetHandle(value: unknown): AssetHandleView {
   };
 }
 
-/** Bridges the untyped asset storage manager. 타입 없는 자산 저장소 관리자를 잇습니다. */
+/** Adapts the asset storage manager to `AssetManagerView`. 자산 저장소 관리자를 `AssetManagerView`로 변환한다. */
 export function viewAssetManager(
   manager: AssetStorageManager,
 ): AssetManagerView {

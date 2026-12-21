@@ -4,7 +4,7 @@ import { loadSharp } from "../../util/runtimeModules.ts";
 import { normalizeAssetHexFilename } from "./assetKeyPaths.ts";
 import type { AssetReadResult } from "../../serverTypes.ts";
 
-/** Standard thumbnail cache sizes removed together with one asset. 자산과 함께 제거되는 표준 썸네일 캐시 치수 목록입니다. */
+/** Standard thumbnail cache sizes removed together with an asset. 자산과 함께 제거되는 표준 썸네일 캐시 크기 목록. */
 const STANDARD_THUMB_SIZES: readonly string[] = [
   "128x128",
   "256x256",
@@ -12,10 +12,7 @@ const STANDARD_THUMB_SIZES: readonly string[] = [
   "64x64",
 ];
 
-/**
- * Renders one WebP thumbnail buffer, returning null when Sharp is unavailable.
- * Sharp를 사용할 수 없으면 null을 반환하며 WebP 썸네일 버퍼를 렌더링합니다.
- */
+/** Renders a WebP thumbnail buffer, returning null when Sharp is unavailable. Sharp를 사용할 수 없으면 null을 반환하며 WebP 썸네일 버퍼를 렌더링한다. */
 export async function createThumbnailBuffer(
   buffer: Buffer,
   width: number = 128,
@@ -40,10 +37,7 @@ export async function createThumbnailBuffer(
   }
 }
 
-/**
- * Removes every cached thumbnail file belonging to one hex asset.
- * 하나의 16진수 자산에 속한 모든 캐시 썸네일 파일을 제거합니다.
- */
+/** Removes every cached thumbnail file belonging to a hex asset. 16진수 자산에 속한 모든 캐시 썸네일 파일을 제거한다. */
 export async function removeThumbnailsForHex(
   thumbDir: string,
   hexPath?: string,
@@ -60,10 +54,7 @@ export async function removeThumbnailsForHex(
   );
 }
 
-/**
- * Reads one cached local thumbnail as a read result, if the cache file exists.
- * 캐시 파일이 존재하면 하나의 로컬 캐시 썸네일을 읽기 결과로 반환합니다.
- */
+/** Reads a cached local thumbnail as a read result if the file exists. 캐시 파일이 존재하면 로컬 캐시 썸네일을 읽기 결과로 반환한다. */
 export async function readLocalThumbCache(
   thumbDir: string,
   thumbPath: string,
@@ -82,10 +73,7 @@ export async function readLocalThumbCache(
   }
 }
 
-/**
- * Writes one thumbnail buffer into the local cache directory best-effort.
- * 썸네일 버퍼 하나를 로컬 캐시 디렉터리에 최선 방식으로 기록합니다.
- */
+/** Writes a thumbnail buffer into the local cache directory on a best-effort basis. 썸네일 버퍼를 로컬 캐시 디렉터리에 최선 시도로 기록한다. */
 export async function cacheThumbBufferLocally(
   thumbDir: string,
   thumbPath: string,
@@ -97,14 +85,11 @@ export async function cacheThumbBufferLocally(
     }
     await fs.promises.writeFile(thumbPath, thumbBuffer);
   } catch {
-    // Local thumbnail caching is best effort. 로컬 썸네일 캐싱은 최선 방식입니다.
+    // Local thumbnail caching is best effort. 로컬 썸네일 캐싱은 최선 시도로 수행한다.
   }
 }
 
-/**
- * Deletes cached thumbnail files whose names start with any removed hex path.
- * 제거된 16진수 경로로 시작하는 이름의 캐시 썸네일 파일들을 삭제합니다.
- */
+/** Deletes cached thumbnail files whose names start with any removed hex path. 제거된 16진수 경로로 시작하는 캐시 썸네일 파일들을 삭제한다. */
 export async function removeThumbCacheFiles(
   thumbDir: string,
   hexPaths: readonly string[],
@@ -114,14 +99,11 @@ export async function removeThumbCacheFiles(
     const thumbFiles = await fs.promises.readdir(thumbDir);
     await removeMatchingThumbFiles(thumbDir, thumbFiles, hexPaths);
   } catch {
-    // Cache cleanup is best effort. 캐시 정리는 최선 방식입니다.
+    // Cache cleanup is best effort. 캐시 정리는 최선 시도로 수행한다.
   }
 }
 
-/**
- * Deletes cached thumbnail files matching any of the removed hex paths.
- * 제거된 16진수 경로들과 일치하는 캐시 썸네일 파일들을 삭제합니다.
- */
+/** Deletes cached thumbnail files matching any removed hex path. 제거된 16진수 경로와 일치하는 캐시 썸네일 파일들을 삭제한다. */
 async function removeMatchingThumbFiles(
   thumbDir: string,
   thumbFiles: string[],

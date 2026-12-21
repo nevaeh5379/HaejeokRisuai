@@ -80,7 +80,7 @@ import type {
 } from "./assetStorageTypes.ts";
 import type { AssetReadResult } from "../../serverTypes.ts";
 
-/** Loose constructor input for the Azure SQL storage backend. Azure SQL 저장소 백엔드의 느슨한 생성자 입력입니다. */
+/** Constructor input for the Azure SQL storage backend. Azure SQL 저장소 백엔드 생성자 입력. */
 export interface AzureStorageConstructorInput {
   server?: string;
   database?: string;
@@ -91,7 +91,7 @@ export interface AzureStorageConstructorInput {
   savePath?: string;
 }
 
-/** Lookup fields for one cached Azure thumbnail. 하나의 캐시된 Azure 썸네일을 위한 조회 필드입니다. */
+/** Lookup fields for a cached Azure thumbnail. 캐시된 Azure 썸네일 조회 필드. */
 interface AzureThumbnailLookup {
   key: string;
   width: number;
@@ -99,7 +99,7 @@ interface AzureThumbnailLookup {
   localThumbPath: string;
 }
 
-/** Everything needed to persist one generated Azure thumbnail. 생성된 Azure 썸네일을 저장하는 데 필요한 모든 정보입니다. */
+/** Inputs required to persist a generated Azure thumbnail. 생성된 Azure 썸네일 저장에 필요한 정보. */
 interface AzureThumbnailRequest {
   originalBuffer: Buffer;
   width: number;
@@ -108,32 +108,32 @@ interface AzureThumbnailRequest {
   key: string;
 }
 
-/** Azure SQL (Microsoft SQL Server) asset storage backend. Azure SQL(Microsoft SQL Server) 자산 저장소 백엔드입니다. */
+/** Azure SQL (Microsoft SQL Server) asset storage backend. Azure SQL(Microsoft SQL Server) 자산 저장소 백엔드. */
 export class AzureSqlAssetStorage {
-  /** Normalized connection settings. 정규화된 연결 설정입니다. */
+  /** Normalized connection settings. 정규화된 연결 설정. */
   config: AzureConnectionSettings;
 
-  /** Local cache root for streamed thumbnails. 스트리밍 썸네일을 위한 로컬 캐시 루트입니다. */
+  /** Local cache root for streamed thumbnails. 스트리밍 썸네일용 로컬 캐시 루트. */
   savePath: string;
 
-  /** Local thumbnail cache directory. 로컬 썸네일 캐시 디렉터리입니다. */
+  /** Local thumbnail cache directory. 로컬 썸네일 캐시 디렉터리. */
   thumbDir: string;
 
-  /** Discriminant storage type identifier. 식별자 저장소 타입입니다. */
+  /** Discriminant storage type identifier. 저장소 타입 식별자. */
   readonly type = "azuresql";
 
-  /** Lazily loaded mssql module. 지연 로딩된 mssql 모듈입니다. */
+  /** Lazily loaded mssql module. 지연 로딩된 mssql 모듈. */
   sql: MssqlModule | null = null;
 
-  /** Active connection pool. 활성 연결 풀입니다. */
+  /** Active connection pool. 활성 연결 풀. */
   pool: AzurePool | null = null;
 
-  /** In-flight pool creation promise. 진행 중인 풀 생성 프로미스입니다. */
+  /** In-flight pool creation promise. 진행 중인 풀 생성 프로미스. */
   poolPromise: Promise<AzurePool> | null = null;
 
   /**
-   * Builds one Azure SQL storage backend from loose configuration.
-   * 느슨한 설정으로 하나의 Azure SQL 저장소 백엔드를 만듭니다.
+   * Creates an Azure SQL storage backend from configuration.
+   * 설정으로 Azure SQL 저장소 백엔드를 생성한다.
    */
   constructor(config: AzureStorageConstructorInput, savePath: string = "") {
     this.config = {
@@ -152,8 +152,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Tests one loose Azure SQL configuration against its server.
-   * 느슨한 Azure SQL 설정 하나를 서버에 대해 테스트합니다.
+   * Tests an Azure SQL configuration against its server.
+   * Azure SQL 설정을 서버에 대해 테스트한다.
    */
   static async testConnection(
     config: AzureConnectionTestInput,
@@ -201,15 +201,15 @@ export class AzureSqlAssetStorage {
         try {
           await pool.close();
         } catch {
-          // Pool close is best effort. 풀 종단은 최선 방식입니다.
+          // Pool close is best effort. 풀 종료는 최선 시도로 수행한다.
         }
       }
     }
   }
 
   /**
-   * Returns the loaded mssql module, throwing when it is missing.
-   * 누락된 경우 예외를 던지며 로드된 mssql 모듈을 반환합니다.
+   * Returns the loaded mssql module, throwing when missing.
+   * 로드된 mssql 모듈을 반환하며, 없으면 예외를 던진다.
    */
   _sqlApi(): MssqlModule {
     return requireSqlModule(this.sql);
@@ -217,7 +217,7 @@ export class AzureSqlAssetStorage {
 
   /**
    * Reuses or creates the shared connection pool.
-   * 공유 연결 풀을 재사용하거나 생성합니다.
+   * 공유 연결 풀을 재사용하거나 생성한다.
    */
   async _getPool(): Promise<AzurePool> {
     if (this.pool && this.pool.connected) return this.pool;
@@ -244,15 +244,15 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Initializes the thumbnail cache and the asset schema.
-   * 썸네일 캐시와 자산 스키마를 초기화합니다.
+   * Initializes the thumbnail cache and asset schema.
+   * 썸네일 캐시와 자산 스키마를 초기화한다.
    */
   async init(): Promise<void> {
     if (!fs.existsSync(this.thumbDir)) {
       try {
         fs.mkdirSync(this.thumbDir, { recursive: true });
       } catch {
-        // Directory creation is best effort. 디렉터리 생성은 최선 방식입니다.
+        // Directory creation is best effort. 디렉터리 생성은 최선 시도로 수행한다.
       }
     }
 
@@ -272,22 +272,22 @@ export class AzureSqlAssetStorage {
 
   /**
    * Closes the shared connection pool.
-   * 공유 연결 풀을 닫습니다.
+   * 공유 연결 풀을 닫는다.
    */
   async close(): Promise<void> {
     if (this.pool) {
       try {
         await this.pool.close();
       } catch {
-        // Pool close is best effort. 풀 종단은 최선 방식입니다.
+        // Pool close is best effort. 풀 종료는 최선 시도로 수행한다.
       }
       this.pool = null;
     }
   }
 
   /**
-   * Reads one hex asset from the asset_files table.
-   * asset_files 테이블에서 하나의 16진수 자산을 읽습니다.
+   * Reads a hex asset from the asset_files table.
+   * asset_files 테이블에서 16진수 자산을 읽는다.
    */
   async read(hexPath: string): Promise<AssetReadResult> {
     const pool = await this._getPool();
@@ -315,8 +315,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Streams one hex asset from the asset_files table in chunks.
-   * asset_files 테이블에서 하나의 16진수 자산을 청크로 스트리밍합니다.
+   * Streams a hex asset from the asset_files table in chunks.
+   * asset_files 테이블에서 16진수 자산을 청크로 스트리밍한다.
    */
   async openReadStream(hexPath: string): Promise<AssetReadResult> {
     const pool = await this._getPool();
@@ -376,8 +376,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Reads a cached or freshly generated WebP thumbnail for one hex asset.
-   * 하나의 16진수 자산에 대해 캐시된 또는 새로 생성된 WebP 썸네일을 읽습니다.
+   * Reads a cached or freshly generated WebP thumbnail for a hex asset.
+   * 16진수 자산의 캐시된 또는 새로 생성된 WebP 썸네일을 읽는다.
    */
   async readThumbnail(
     hexPath: string,
@@ -390,8 +390,8 @@ export class AzureSqlAssetStorage {
     const key = hexToKey(safeHexPath);
     if (!isImageKey(key)) return this.read(hexPath);
 
-    // 1. Local disk cache, then the DB thumbnail table
-    // 로컬 디스크 캐시, 다음 DB 썸네일 테이블을 확인합니다.
+    // Check local disk cache, then the DB thumbnail table.
+    // 로컬 디스크 캐시를 먼저 확인하고 DB 썸네일 테이블을 확인한다.
     const localThumbPath = resolveThumbnailCachePath(
       this.thumbDir,
       safeHexPath,
@@ -407,8 +407,7 @@ export class AzureSqlAssetStorage {
     });
     if (cached) return cached;
 
-    // 2. Generate from original
-    // 원본에서 생성합니다.
+    // Generate from original. 원본에서 생성한다.
     const original = await this.read(hexPath);
     if (
       !original.exists ||
@@ -430,7 +429,7 @@ export class AzureSqlAssetStorage {
 
   /**
    * Checks the local disk cache and then the thumbnail table.
-   * 로컬 디스크 캐시를 다음 썸네일 테이블을 확인합니다.
+   * 로컬 디스크 캐시 다음 썸네일 테이블을 확인한다.
    */
   async readCachedAzureThumbnail(
     request: AzureThumbnailLookup,
@@ -453,8 +452,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Reads one cached thumbnail row from the thumbnail table.
-   * 썸네일 테이블에서 캐시된 썸네일 행 하나를 읽습니다.
+   * Reads a cached thumbnail row from the thumbnail table.
+   * 썸네일 테이블에서 캐시된 썸네일 행을 읽는다.
    */
   async readDbThumbnailRow(
     result: IResult<unknown>,
@@ -478,8 +477,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Generates one thumbnail and persists it to the thumbnail table.
-   * 썸네일 하나를 생성하고 썸네일 테이블에 저장합니다.
+   * Generates a thumbnail and persists it to the thumbnail table.
+   * 썸네일을 생성하고 썸네일 테이블에 저장한다.
    */
   async persistGeneratedAzureThumbnail(
     request: AzureThumbnailRequest,
@@ -496,8 +495,8 @@ export class AzureSqlAssetStorage {
         request.localThumbPath,
         thumbBuffer,
       );
-      // Persist thumbnail to DB (best-effort)
-      // 썸네일을 DB에 저장합니다(최선 방식).
+      // Persist thumbnail to DB (best effort).
+      // 썸네일을 DB에 저장한다(최선 시도).
       try {
         await this.mergeThumbnailRow(
           request.key,
@@ -528,8 +527,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Upserts one thumbnail row into the thumbnail table.
-   * 썸네일 테이블에 썸네일 행 하나를 upsert합니다.
+   * Upserts a thumbnail row into the thumbnail table.
+   * 썸네일 테이블에 썸네일 행을 upsert한다.
    */
   async mergeThumbnailRow(
     key: string,
@@ -550,8 +549,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Upserts one asset file row into the asset_files table.
-   * asset_files 테이블에 자산 파일 행 하나를 upsert합니다.
+   * Upserts an asset file row into the asset_files table.
+   * asset_files 테이블에 자산 파일 행을 upsert한다.
    */
   async _upsertFile(
     key: string,
@@ -570,8 +569,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Writes one asset body and queues eager thumbnail generation.
-   * 자산 본문 하나를 기록하고 즉시 썸네일 생성을 대기시킵니다.
+   * Writes an asset body and queues eager thumbnail generation.
+   * 자산 본문을 기록하고 즉시 썸네일 생성을 대기시킨다.
    */
   async write(
     hexPath: string,
@@ -592,8 +591,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Best-effort eagerly generates and persists one thumbnail.
-   * 최선 방식으로 하나의 썸네일을 즉시 생성하고 저장합니다.
+   * Best-effort eagerly generates and persists a thumbnail.
+   * 최선 시도로 썸네일을 즉시 생성하고 저장한다.
    */
   async _eagerGenerateThumbnail(
     hexPath: string,
@@ -616,14 +615,14 @@ export class AzureSqlAssetStorage {
       await cacheThumbBufferLocally(this.thumbDir, localThumbPath, thumbBuffer);
       await this.mergeThumbnailRow(key, width, height, thumbBuffer);
     } catch {
-      // Eager thumbnail generation is best-effort
-      // 즉시 썸네일 생성은 최선 방식입니다.
+      // Eager thumbnail generation is best effort.
+      // 즉시 썸네일 생성은 최선 시도로 수행한다.
     }
   }
 
   /**
-   * Streams one local file into storage through the write stream.
-   * 로컬 파일 하나를 기록 스트림을 통해 저장소로 스트리밍합니다.
+   * Streams a local file into storage through the write stream.
+   * 로컬 파일을 기록 스트림을 통해 저장소로 스트리밍한다.
    */
   async writeFromPath(
     hexPath: string,
@@ -643,7 +642,7 @@ export class AzureSqlAssetStorage {
 
   /**
    * Opens a chunked upload stream staged under a temporary key.
-   * 임시 키로 단계별 저장된 청크 업로드 스트림을 엽니다.
+   * 임시 키로 단계별 저장되는 청크 업로드 스트림을 연다.
    */
   createWriteStream(hexPath: string): AssetWriteStreamHandle {
     const key = hexToKey(hexPath);
@@ -693,7 +692,7 @@ export class AzureSqlAssetStorage {
 
   /**
    * Removes assets and their thumbnails from the database and cache.
-   * 데이터베이스와 캐시에서 자산과 썸네일을 제거합니다.
+   * 데이터베이스와 캐시에서 자산과 썸네일을 제거한다.
    */
   async remove(hexPaths: string | string[]): Promise<AssetRemovalResult> {
     const paths = Array.isArray(hexPaths) ? hexPaths : [hexPaths];
@@ -737,7 +736,7 @@ export class AzureSqlAssetStorage {
 
   /**
    * Lists every stored asset key, honoring an optional prefix.
-   * 선택적 접두사를 존중하며 저장된 모든 자산 키를 나열합니다.
+   * 선택적 접두사에 맞는 저장된 자산 키를 나열한다.
    */
   async list(prefix: string = ""): Promise<string[]> {
     const pool = await this._getPool();
@@ -749,8 +748,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Reports whether one hex asset key exists in the table.
-   * 하나의 16진수 자산 키가 테이블에 존재하는지 보고합니다.
+   * Reports whether a hex asset key exists in the table.
+   * 16진수 자산 키가 테이블에 존재하는지 반환한다.
    */
   async exists(hexPath: string): Promise<boolean> {
     const key = hexToKey(hexPath);
@@ -766,7 +765,7 @@ export class AzureSqlAssetStorage {
 
   /**
    * Aggregates object count and total bytes from the asset table.
-   * 자산 테이블에서 객체 수와 전체 바이트를 집계합니다.
+   * 자산 테이블에서 객체 수와 전체 바이트를 집계한다.
    */
   async getStats(): Promise<AssetStorageStats> {
     const pool = await this._getPool();
@@ -794,7 +793,7 @@ export class AzureSqlAssetStorage {
 
   /**
    * Lists every stored asset with size and modification details.
-   * 모든 저장 자산의 크기와 수정 정보 상세를 나열합니다.
+   * 모든 저장 자산의 크기와 수정 상세를 나열한다.
    */
   async getAssetDetails(): Promise<AssetDetailsReport> {
     const pool = await this._getPool();
@@ -822,8 +821,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Upserts one migrated local file into the asset table.
-   * 마이그레이션된 로컬 파일 하나를 자산 테이블에 upsert합니다.
+   * Upserts a migrated local file into the asset table.
+   * 마이그레이션된 로컬 파일을 자산 테이블에 upsert한다.
    */
   async upsertMigratedFile(savePath: string, hexName: string): Promise<void> {
     const key = hexToKey(hexName);
@@ -833,8 +832,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Migrates one local directory of hex files into the asset table.
-   * 16진수 파일의 로컬 디렉터리 하나를 자산 테이블로 마이그레이션합니다.
+   * Migrates a local directory of hex files into the asset table.
+   * 16진수 파일의 로컬 디렉터리를 자산 테이블로 마이그레이션한다.
    */
   async migrateFromLocal(
     savePath: string,
@@ -850,8 +849,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Downloads one migrated key back into the local directory.
-   * 마이그레이션된 키 하나를 로컬 디렉터리로 다시 다운로드합니다.
+   * Downloads a migrated key back into the local directory.
+   * 마이그레이션된 키를 로컬 디렉터리로 다시 다운로드한다.
    */
   async downloadMigratedKey(savePath: string, key: string): Promise<boolean> {
     const hexName = keyToHex(key);
@@ -868,7 +867,7 @@ export class AzureSqlAssetStorage {
 
   /**
    * Rolls the stored asset listing back into a local directory.
-   * 저장된 자산 목록을 로컬 디렉터리로 롤백합니다.
+   * 저장된 자산 목록을 로컬 디렉터리로 롤백한다.
    */
   async rollbackToLocal(
     savePath: string,
@@ -883,8 +882,8 @@ export class AzureSqlAssetStorage {
   }
 
   /**
-   * Builds one backfill thumbnail for a key, reporting its outcome.
-   * 키에 대한 백필 썸네일 하나를 생성하고 결과를 보고합니다.
+   * Builds a backfill thumbnail for a key and reports its outcome.
+   * 키에 대한 백필 썸네일을 생성하고 결과를 반환한다.
    */
   async azureBackfillThumbnail(
     key: string,
@@ -914,7 +913,7 @@ export class AzureSqlAssetStorage {
 
   /**
    * Generates and persists missing thumbnails across the asset table.
-   * 자산 테이블 전체에서 누락된 썸네일을 생성하고 저장합니다.
+   * 자산 테이블 전체에서 누락된 썸네일을 생성하고 저장한다.
    */
   async generateMissingThumbnails(
     onProgress?: ThumbnailProgressSink,

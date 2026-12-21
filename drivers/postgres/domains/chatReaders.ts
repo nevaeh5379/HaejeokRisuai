@@ -14,7 +14,7 @@ import type {
 } from "../../common/relationalRows.ts";
 import type { PostgresDomainContext } from "./shared.ts";
 
-/** Row shape each chat relation reader resolves to. */
+/** Row shape each chat relation reader resolves to. 각 채팅 관계 로더가 반환하는 행 형태. */
 type ChatRelationReaderRow = {
   lore: ChatLoreRow;
   suggestions: ChatSuggestionRow;
@@ -25,9 +25,8 @@ type ChatRelationReaderRow = {
 };
 
 /**
- * Shared chat relation, attribute, and active-branch loaders used by
- * both `ChatStorage` and `BranchStorage`.
- * `ChatStorage`와 `BranchStorage`에서 공유하는 채팅 관계, 속성, 활성 브랜치 로더 클래스입니다.
+ * Shared chat relation, attribute, and active-branch loaders used by `ChatStorage` and `BranchStorage`.
+ * `ChatStorage`와 `BranchStorage`에서 공유하는 채팅 관계·속성·활성 브랜치 로더다.
  */
 
 export class ChatReaders {
@@ -39,9 +38,8 @@ export class ChatReaders {
 
 
   /**
-   * Loader of every chat relation, keyed by the relation name used in
-   * `CHAT_FIELD_STORAGE`. `Record<ChatRelationKey, …>` makes an added relation
-   * a compile error until its reader exists.
+   * Loader of every chat relation, keyed by the relation name in `CHAT_FIELD_STORAGE`.
+   * `CHAT_FIELD_STORAGE`의 관계 이름을 키로 하는 모든 채팅 관계 로더 맵이다.
    */
   readonly chatRelationReaders: {
     [K in ChatRelationKey]: (id: string) => Promise<ChatRelationReaderRow[K][]>;
@@ -54,7 +52,7 @@ export class ChatReaders {
     memory: (id: string) => this.readChatMemory(id),
   };
 
-  /** Reads only the relations the requested fields need, in one round trip. */
+  /** Reads only the relations needed by the requested fields in one round trip. 요청 필드에 필요한 관계만 한 번의 조회로 읽는다. */
   async readChatRelations<K extends ChatRelationKey>(
     id: string,
     keys: readonly K[],
@@ -147,8 +145,8 @@ export class ChatReaders {
   }
 
   /**
-   * Batch loader of chat attributes grouped by `chat_id`.
-   * `chat_id`별로 그룹화된 채팅 속성 배치 로더입니다.
+   * Batch-loads chat attributes grouped by `chat_id`.
+   * 채팅 속성을 `chat_id`별로 묶어 배치 로드한다.
    */
   async readChatAttributesMany(
     ids: readonly string[],
@@ -175,7 +173,7 @@ export class ChatReaders {
     return map;
   }
 
-  /** Batched raw readers for every chat relation, filtered by `ids`. */
+  /** Batched raw readers for every chat relation filtered by `ids`. `ids`로 필터링한 모든 채팅 관계의 배치 로더. */
   private chatBatchReaders(ids: readonly string[]) {
     const readers: {
       [K in ChatRelationKey]: () => Promise<
@@ -232,8 +230,8 @@ export class ChatReaders {
   }
 
   /**
-   * Batch loader of requested chat relations grouped by `chat_id`.
-   * 요청된 채팅 관계 테이블을 `chat_id`별로 묶어 배치 조회합니다.
+   * Batch-loads requested chat relations grouped by `chat_id`.
+   * 요청된 채팅 관계 테이블을 `chat_id`별로 묶어 배치 조회한다.
    */
   async readChatRelationsMany<K extends ChatRelationKey>(
     ids: readonly string[],
@@ -268,8 +266,8 @@ export class ChatReaders {
   }
 
   /**
-   * Batch loader of active branch IDs keyed by `chat_id`.
-   * `chat_id`별 활성 브랜치 ID를 배치 조회합니다.
+   * Batch-loads active branch IDs keyed by `chat_id`.
+   * 활성 브랜치 ID를 `chat_id`별로 배치 조회한다.
    */
   async readChatActiveBranchesMany(
     ids: readonly string[],

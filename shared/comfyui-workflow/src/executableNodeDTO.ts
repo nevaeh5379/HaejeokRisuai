@@ -164,12 +164,15 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
   }
 
   /**
-   * Resolves the executable node & link IDs for a given input slot.
-   * @param slot The slot index of the input.
-   * @param visited Leave empty unless overriding this method.
-   * A set of unique IDs, used to guard against infinite recursion.
-   * If overriding, ensure that the set is passed on all recursive calls.
-   * @returns The node and the origin ID / slot index of the output.
+   * Resolves the executable node and link IDs for a given input slot.
+   * 지정한 입력 슬롯의 실행 노드 및 링크 ID를 해석함.
+   * @param slot - The slot index of the input. 입력 슬롯 인덱스.
+   * @param visited - Leave empty unless overriding this method.
+   * A set of unique IDs used to guard against infinite recursion;
+   * pass this set on all recursive calls when overriding.
+   * 메서드를 재정의하지 않는 한 비워 두는 매개변수.
+   * 무한 재귀를 방지하기 위한 고유 ID 집합이며, 재정의 시 모든 재귀 호출에 전달함.
+   * @returns The node and the origin ID / slot index of the output. 노드와 출력의 원본 ID 및 슬롯 인덱스.
    */
   resolveInput(
     slot: number,
@@ -303,10 +306,12 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
 
   /**
    * Determines whether this output is a valid endpoint for a link (non-virtual, non-bypass).
-   * @param slot The slot index of the output.
-   * @param type The type of the input
-   * @param visited A set of unique IDs to guard against infinite recursion. See {@link resolveInput}.
-   * @returns The node and the origin ID / slot index of the output.
+   * 이 출력이 링크의 유효한 종단점인지(가상 노드 및 바이패스 제외) 판별함.
+   * @param slot - The slot index of the output. 출력 슬롯 인덱스.
+   * @param type - The type of the input. 입력 타입.
+   * @param visited - A set of unique IDs to guard against infinite recursion. See {@link resolveInput}.
+   * 무한 재귀를 방지하기 위한 고유 ID 집합. {@link resolveInput} 참조.
+   * @returns The node and the origin ID / slot index of the output. 노드와 출력의 원본 ID 및 슬롯 인덱스.
    */
   resolveOutput(
     slot: number,
@@ -416,9 +421,10 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
   /**
    * Finds the index of the input slot on this node that matches the given output {@link slot} index.
    * Used when bypassing nodes.
-   * @param slot The output slot index on this node
-   * @param type The type of the final target input (so type list matches are accurate)
-   * @returns The index of the input slot on this node, otherwise `-1`.
+   * 주어진 출력 {@link slot} 인덱스에 대응하는 입력 슬롯 인덱스를 찾음. 노드를 바이패스할 때 사용함.
+   * @param slot - The output slot index on this node. 이 노드의 출력 슬롯 인덱스.
+   * @param type - The type of the final target input (so type list matches are accurate). 최종 대상 입력 타입(타입 목록 매칭 정확도용).
+   * @returns The index of the input slot on this node, otherwise `-1`. 이 노드의 입력 슬롯 인덱스, 없으면 `-1`.
    */
   private _getBypassSlotIndex(slot: number, type: SlotType) {
     const { inputs } = this;
@@ -449,9 +455,11 @@ export class ExecutableNodeDTO implements ExecutableLGraphNode {
 
   /**
    * Resolves the link inside a subgraph node, from the subgraph IO node to the node inside the subgraph.
-   * @param slot The slot index of the output on the subgraph node.
-   * @param visited A set of unique IDs to guard against infinite recursion. See {@link resolveInput}.
-   * @returns A DTO for the node, and the origin ID / slot index of the output.
+   * 서브그래프 IO 노드에서 서브그래프 내부 노드로 이어지는 링크를 해석함.
+   * @param slot - The slot index of the output on the subgraph node. 서브그래프 노드의 출력 슬롯 인덱스.
+   * @param visited - A set of unique IDs to guard against infinite recursion. See {@link resolveInput}.
+   * 무한 재귀를 방지하기 위한 고유 ID 집합. {@link resolveInput} 참조.
+   * @returns A DTO for the node, and the origin ID / slot index of the output. 노드 DTO와 출력의 원본 ID 및 슬롯 인덱스.
    */
   private _resolveSubgraphOutput(
     slot: number,

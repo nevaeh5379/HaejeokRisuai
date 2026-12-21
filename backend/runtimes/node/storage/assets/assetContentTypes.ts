@@ -1,8 +1,8 @@
 import fs from "node:fs";
 
 /**
- * Maps one lower-cased file extension to its MIME content type.
- * 하나의 소문자 파일 확장자를 MIME 콘텐츠 타입에 매핑합니다.
+ * Maps a lower-cased file extension to its MIME content type.
+ * 소문자 파일 확장자를 MIME 콘텐츠 타입에 매핑한다.
  */
 const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
   png: "image/png",
@@ -45,7 +45,7 @@ const CONTENT_TYPE_BY_EXTENSION: Record<string, string> = {
 
 /**
  * Resolves the MIME content type for an asset key from its extension.
- * 자산 키의 확장자로 MIME 콘텐츠 타입을 해석합니다.
+ * 자산 키의 확장자로 MIME 콘텐츠 타입을 해석한다.
  */
 export function getContentType(key: string): string {
   const ext = key.split(".").pop();
@@ -53,15 +53,15 @@ export function getContentType(key: string): string {
 }
 
 /**
- * Looks up one extension in the content-type map, when present.
- * 확장자를 콘텐츠 타입 맵에서 조회하며 존재하면 반환합니다.
+ * Looks up an extension in the content-type map.
+ * 확장자를 콘텐츠 타입 맵에서 조회한다.
  */
 function lookupContentType(ext: string | undefined): string | undefined {
   if (ext === undefined) return undefined;
   return CONTENT_TYPE_BY_EXTENSION[ext.toLowerCase()];
 }
 
-/** One magic-byte matcher paired with the content type it detects. 감지된 콘텐츠 타입과 짝을 이루는 매직 바이트 확인기 하나입니다. */
+/** Magic-byte matcher paired with its detected content type. 감지된 콘텐츠 타입과 짝을 이루는 매직 바이트 확인기. */
 interface HeaderMatcher {
   matches(data: Buffer): boolean;
   contentType: string;
@@ -69,7 +69,7 @@ interface HeaderMatcher {
 
 /**
  * Detects the AVIF/avis brand box inside an ISO container header.
- * ISO 컨테이너 헤더 안에서 AVIF/avis 브랜드 박스를 감지합니다.
+ * ISO 컨테이너 헤더 안에서 AVIF/avis 브랜드 박스를 감지한다.
  */
 function matchesAvifBrand(data: Buffer): boolean {
   if (data.length < 12 || data.subarray(4, 8).toString("ascii") !== "ftyp") {
@@ -79,7 +79,7 @@ function matchesAvifBrand(data: Buffer): boolean {
   return brands.includes("avif") || brands.includes("avis");
 }
 
-/** Ordered magic-byte matchers applied to a file header. 파일 헤더에 적용되는 순서대로 정렬된 매직 바이트 확인기 목록입니다. */
+/** Ordered magic-byte matchers applied to a file header. 파일 헤더에 적용되는 매직 바이트 확인기 목록. */
 const HEADER_MATCHERS: readonly HeaderMatcher[] = [
   {
     matches: (data: Buffer): boolean =>
@@ -131,7 +131,7 @@ const HEADER_MATCHERS: readonly HeaderMatcher[] = [
 
 /**
  * Detects an image content type from a file header buffer.
- * 파일 헤더 버퍼에서 이미지 콘텐츠 타입을 감지합니다.
+ * 파일 헤더 버퍼에서 이미지 콘텐츠 타입을 감지한다.
  */
 export function detectContentTypeFromHeader(
   header?: Buffer | Uint8Array,
@@ -148,7 +148,7 @@ export function detectContentTypeFromHeader(
 
 /**
  * Reads the first header bytes of a local file and detects its image type.
- * 로컬 파일의 앞부분 헤더 바이트를 읽어 이미지 타입을 감지합니다.
+ * 로컬 파일의 앞부분 헤더 바이트를 읽어 이미지 타입을 감지한다.
  */
 export async function detectFileContentType(
   fullPath: string,

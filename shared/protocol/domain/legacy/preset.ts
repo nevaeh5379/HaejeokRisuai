@@ -11,7 +11,7 @@ import type {
   DynamicOutput,
 } from "./database.ts";
 import type { customscript } from "./script.ts";
-/** Upstream compatibility declarations, kwaroran/Risuai@39f1ac1472d0ef6907ee933c4cf25182ee2aec9f. */
+/** Upstream compatibility declarations, `kwaroran/Risuai@39f1ac1472d0ef6907ee933c4cf25182ee2aec9f`. */
 export interface botPreset {
   name?: string;
   apiType?: string;

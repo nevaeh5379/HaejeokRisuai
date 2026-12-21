@@ -25,7 +25,7 @@ import {
 } from "./branch.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
-/** Aggregate row of one recent chat summary. */
+/** Aggregate row of a recent chat summary. 최근 채팅 요약 집계 행. */
 type RecentChatRow = {
   character_id: string;
   character_name: string;
@@ -39,7 +39,7 @@ type RecentChatRow = {
   last_message_text: string | null;
 };
 
-/** Maps one recent-chat row onto its summary entry. */
+/** Maps a recent-chat row to its summary entry. 최근 채팅 행을 요약 항목으로 변환한다. */
 function mapRecentChatRow(row: RecentChatRow): RecentChat {
   return {
     characterId: row.character_id,
@@ -58,11 +58,7 @@ function mapRecentChatRow(row: RecentChatRow): RecentChat {
 
 /**
  * Lists recent chats across non-trashed characters, pinning `activeChatId` first when provided.
- *
- * @param db - Kysely database instance.
- * @param rawLimit - Maximum number of recent chats to return (default 50, capped at 100).
- * @param activeChatId - Optional chat ID to pin at the top of the list.
- * @returns Ordered list of recent chat summaries.
+ * 삭제되지 않은 캐릭터의 최근 채팅을 조회한다. `activeChatId`가 있으면 맨 앞에 고정한다.
  */
 export async function listRecentChats(
   db: Kysely<PostgresDatabase>,
@@ -107,7 +103,7 @@ export async function listRecentChats(
   return result.rows.map(mapRecentChatRow);
 }
 
-/** Inputs of one message upsert inside an open transaction. */
+/** Inputs of a message upsert inside a transaction. 트랜잭션 내 메시지 업서트 입력. */
 type UpsertMessageInput = {
   chatId: string;
   messageId: string;
@@ -115,7 +111,7 @@ type UpsertMessageInput = {
   data: unknown;
 };
 
-/** Core `chat.messages` columns written by one message upsert. */
+/** Core `chat.messages` columns written by a message upsert. 메시지 업서트가 기록하는 `chat.messages` 핵심 컬럼. */
 type MessageCoreWrite = {
   chat_id: string;
   id: string;
@@ -131,7 +127,7 @@ type MessageCoreWrite = {
   is_comment: boolean | null;
 };
 
-/** Inserts or updates the core `chat.messages` row. */
+/** Inserts or updates the core `chat.messages` row. `chat.messages` 핵심 행을 삽입하거나 갱신한다. */
 async function upsertMessageCoreRow(
   trx: Transaction<PostgresDatabase>,
   core: MessageCoreWrite,
@@ -171,7 +167,7 @@ async function upsertMessageCoreRow(
     .execute();
 }
 
-/** Replaces the attribute rows of one message, deleting stale keys. */
+/** Replaces message attribute rows, deleting stale keys. 메시지 속성 행을 교체하고 남은 키를 삭제한다. */
 async function upsertMessageAttributes(
   trx: Transaction<PostgresDatabase>,
   chatId: string,
@@ -213,7 +209,7 @@ async function upsertMessageAttributes(
     .execute();
 }
 
-/** Replaces the generation row of one message, deleting it when absent. */
+/** Replaces the message generation row, deleting it when absent. 메시지 생성 행을 교체하고 없으면 삭제한다. */
 async function upsertMessageGeneration(
   trx: Transaction<PostgresDatabase>,
   chatId: string,
@@ -249,7 +245,7 @@ async function upsertMessageGeneration(
     .execute();
 }
 
-/** Replaces the prompt-info row of one message, deleting it when absent. */
+/** Replaces the message prompt-info row, deleting it when absent. 메시지 프롬프트 정보 행을 교체하고 없으면 삭제한다. */
 async function upsertMessagePromptInfo(
   trx: Transaction<PostgresDatabase>,
   chatId: string,
@@ -277,7 +273,7 @@ async function upsertMessagePromptInfo(
     .execute();
 }
 
-/** Replaces the prompt-toggle rows of one message, pruning stale positions. */
+/** Replaces message prompt-toggle rows, pruning stale positions. 메시지 프롬프트 토글 행을 교체하고 남은 위치를 정리한다. */
 async function upsertMessagePromptToggles(
   trx: Transaction<PostgresDatabase>,
   chatId: string,
@@ -305,7 +301,7 @@ async function upsertMessagePromptToggles(
     .execute();
 }
 
-/** Replaces the prompt-item rows of one message, pruning stale positions. */
+/** Replaces message prompt-item rows, pruning stale positions. 메시지 프롬프트 항목 행을 교체하고 남은 위치를 정리한다. */
 async function upsertMessagePromptItems(
   trx: Transaction<PostgresDatabase>,
   chatId: string,
@@ -338,11 +334,8 @@ async function upsertMessagePromptItems(
 }
 
 /**
- * Upserts a single split message and all of its child tables within an existing transaction.
- *
- * @param trx - Active database transaction.
- * @param input - Chat ID, message ID, position and raw payload to split and persist.
- * @returns Summary of the persisted message identity and position.
+ * Upserts a split message and its child tables within an existing transaction.
+ * 기존 트랜잭션에서 분리된 메시지와 자식 테이블을 업서트한다.
  */
 export async function upsertMessageInTransaction(
   trx: Transaction<PostgresDatabase>,
@@ -367,14 +360,8 @@ export async function upsertMessageInTransaction(
 }
 
 /**
- * Saves one message atomically through the revision-guarded write path and links
- * it to the chat's active branch.
- *
- * @param db - Kysely database instance.
- * @param chatId - Owning chat ID.
- * @param message - Message payload including its position.
- * @param onRevision - Optional callback invoked with the new storage revision.
- * @returns Commit result containing the incremented revision.
+ * Saves one message atomically through the revision-guarded write path and links it to the active branch.
+ * 리비전 검증 쓰기 경로로 메시지 하나를 원자적으로 저장하고 활성 브랜치에 연결한다.
  */
 export async function saveMessage(
   db: Kysely<PostgresDatabase>,
@@ -415,13 +402,8 @@ export async function saveMessage(
 }
 
 /**
- * Deletes a message from a chat, detaching it from the branch graph first.
- *
- * @param db - Kysely database instance.
- * @param chatId - Owning chat ID.
- * @param messageId - Message ID to delete.
- * @param onRevision - Optional callback invoked with the new storage revision.
- * @returns Commit result containing the incremented revision.
+ * Deletes a message from a chat after detaching it from the branch graph.
+ * 브랜치 그래프에서 분리한 뒤 채팅에서 메시지를 삭제한다.
  */
 export async function deleteMessage(
   db: Kysely<PostgresDatabase>,
@@ -454,11 +436,7 @@ export async function deleteMessage(
 
 /**
  * Lists all messages on the active branch of a chat.
- *
- * @param db - Kysely database instance.
- * @param chatId - Chat ID to query.
- * @param options - Optional hydration mode (`"full"` or `"generation"`).
- * @returns Ordered messages along the active branch.
+ * 채팅의 활성 브랜치에 있는 모든 메시지를 조회한다.
  */
 export async function listMessages(
   db: Kysely<PostgresDatabase>,
@@ -480,12 +458,12 @@ export async function listMessages(
 
 /**
  * Lists active-branch messages for multiple chats in a single transaction.
- * 단일 트랜잭션에서 여러 채팅의 활성 브랜치 메시지를 일괄 조회합니다.
+ * 단일 트랜잭션에서 여러 채팅의 활성 브랜치 메시지를 일괄 조회한다.
  *
- * @param db - Kysely database instance. Kysely 데이터베이스 인스턴스입니다.
- * @param chatIds - Chat IDs to query. 조회할 채팅 ID 목록입니다.
- * @param options - Optional hydration mode (`"full"` or `"generation"`). 선택적 하이드레이션 모드(`"full"` 또는 `"generation"`)입니다.
- * @returns Map of chat ID to ordered active-branch messages. 채팅 ID별 활성 브랜치 메시지 배열 맵입니다.
+ * @param db - Kysely database instance. Kysely 데이터베이스 인스턴스.
+ * @param chatIds - Chat IDs to query. 조회할 채팅 ID 목록.
+ * @param options - Optional hydration mode (`"full"` or `"generation"`). 선택적 하이드레이션 모드(`"full"` 또는 `"generation"`).
+ * @returns Map of chat ID to ordered active-branch messages. 채팅 ID별 활성 브랜치 메시지 배열 맵.
  */
 export async function listMessagesMany(
   db: Kysely<PostgresDatabase>,
@@ -500,12 +478,7 @@ export async function listMessagesMany(
 
 /**
  * Loads a paginated slice of messages on the active branch of a chat.
- *
- * @param db - Kysely database instance.
- * @param chatId - Chat ID to query.
- * @param before - Optional exclusive upper message index; omit to read from the end.
- * @param limit - Maximum number of messages to return.
- * @returns Page result with messages, offset, total count, and `hasMore` flag.
+ * 채팅 활성 브랜치의 메시지 페이지를 로드한다.
  */
 export async function pageMessages(
   db: Kysely<PostgresDatabase>,
@@ -529,7 +502,7 @@ export async function pageMessages(
   });
 }
 
-/** Aggregate row of one message search hit. */
+/** Aggregate row of a message search hit. 메시지 검색 결과 집계 행. */
 type MessageSearchRow = {
   storage_state: "active" | "cold";
   archive_id: string | null;
@@ -545,7 +518,7 @@ type MessageSearchRow = {
   snippet: string;
 };
 
-/** Maps one search hit row onto its result entry. */
+/** Maps a search hit row to its result entry. 검색 결과 행을 반환 항목으로 변환한다. */
 function mapMessageSearchRow(
   row: MessageSearchRow,
 ): NodePostgresMessageSearchResult {
@@ -567,12 +540,7 @@ function mapMessageSearchRow(
 
 /**
  * Searches messages across active and/or cold storage using PostgreSQL full-text search.
- *
- * @param db - Kysely database instance.
- * @param rawQuery - Non-empty search query string (up to 1024 characters).
- * @param rawScope - Search scope (`"all"`, `"active"`, or `"cold"`).
- * @param rawLimit - Maximum number of results (default 50, capped at 500).
- * @returns Ranked search results with highlighted snippets.
+ * PostgreSQL 전문 검색으로 활성/콜드 스토리지 메시지를 검색한다.
  */
 export async function searchMessages(
   db: Kysely<PostgresDatabase>,

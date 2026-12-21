@@ -12,8 +12,8 @@ import {
 const lorebookLog = namespaceLogger("lorebook");
 
 /**
- * PostgreSQL `LorebookStorage` implementation conforming to `ISqlStorage["lorebook"]`.
- * `ISqlStorage["lorebook"]` 계약을 구현하는 PostgreSQL `LorebookStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["lorebook"]` implementation.
+ * PostgreSQL `ISqlStorage["lorebook"]` 구현체다.
  */
 export class LorebookStorage implements ISqlStorageDomain<"lorebook"> {
   private readonly ctx: PostgresDomainContext;
@@ -24,7 +24,8 @@ export class LorebookStorage implements ISqlStorageDomain<"lorebook"> {
 
 
   /**
-   * Count total global lorebooks
+   * Counts total global lorebooks.
+   * 전체 전역 로어북 수를 반환한다.
    */
   async count(): Promise<number> {
     const startedAt = Date.now();
@@ -38,7 +39,8 @@ export class LorebookStorage implements ISqlStorageDomain<"lorebook"> {
   }
 
   /**
-   * Book names only; entries remain unloaded. Ordered by position
+   * Lists book names ordered by position without loading entries.
+   * 항목을 로드하지 않고 위치순으로 로어북 이름을 조회한다.
    */
   async list(options: {
       offset: number;
@@ -58,7 +60,8 @@ export class LorebookStorage implements ISqlStorageDomain<"lorebook"> {
   }
 
   /**
-   * Read full lorebook by position
+   * Reads a full lorebook by position.
+   * 위치로 전체 로어북을 읽는다.
    */
   async read(position: number): Promise<LorebookFields> {
     const startedAt = Date.now();
@@ -72,7 +75,8 @@ export class LorebookStorage implements ISqlStorageDomain<"lorebook"> {
   }
 
   /**
-   * Update lorebook by position
+   * Updates a lorebook by position.
+   * 위치로 로어북을 수정한다.
    */
   async update(position: number, patch: LorebookUpdate): Promise<void> {
     const startedAt = Date.now();
@@ -93,7 +97,8 @@ export class LorebookStorage implements ISqlStorageDomain<"lorebook"> {
   }
 
   /**
-   * Appends an empty book and returns its position
+   * Appends an empty book and returns its position.
+   * 빈 로어북을 끝에 추가하고 위치를 반환한다.
    */
   async create(name: string): Promise<number> {
     const startedAt = Date.now();
@@ -111,7 +116,8 @@ export class LorebookStorage implements ISqlStorageDomain<"lorebook"> {
   }
 
   /**
-   * Delete lorebook at position
+   * Deletes the lorebook at the given position.
+   * 지정한 위치의 로어북을 삭제한다.
    */
   async delete(position: number): Promise<void> {
     const startedAt = Date.now();
@@ -128,7 +134,8 @@ export class LorebookStorage implements ISqlStorageDomain<"lorebook"> {
   }
 
   /**
-   * Move lorebook from one position to another
+   * Moves a lorebook from one position to another.
+   * 로어북을 다른 위치로 이동한다.
    */
   async move(position: number, to: number): Promise<void> {
     const startedAt = Date.now();

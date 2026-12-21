@@ -2,6 +2,7 @@ import js from "@eslint/js";
 import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
 import sonarjs from "eslint-plugin-sonarjs";
 import svelte from "eslint-plugin-svelte";
+import tsdoc from "eslint-plugin-tsdoc";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 import { defineConfig, globalIgnores } from "eslint/config";
@@ -129,8 +130,10 @@ export default defineConfig([
     plugins: {
       "@eslint-community/eslint-comments": eslintComments,
       sonarjs,
+      tsdoc,
     },
     rules: {
+      "tsdoc/syntax": "warn",
       "@eslint-community/eslint-comments/no-use": "error",
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-non-null-assertion": "error",

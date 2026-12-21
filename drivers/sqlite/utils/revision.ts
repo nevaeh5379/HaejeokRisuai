@@ -43,10 +43,8 @@ function parseJsonRecord(raw: string | null): JsonObject | null {
 }
 
 /**
- * Narrows an audited JSON value to a bindable scalar. Key and scalar columns
- * never hold objects or arrays, so those fall back to `NULL`.
- * 감사된 JSON 값을 바인딩 가능한 스칼라로 좁힙니다. 키·스칼라 컬럼은 객체나
- * 배열을 갖지 않으므로 그외 값은 `NULL`로 저장합니다.
+ * Narrows an audited JSON value to a bindable scalar, falling back to `null` for objects or arrays.
+ * 감사된 JSON 값을 바인딩 가능한 스칼라로 좁히며 객체나 배열은 `null`로 처리한다.
  */
 function toBindValue(value: JsonValue | undefined): SqlBindValue {
   return typeof value === "string" ||

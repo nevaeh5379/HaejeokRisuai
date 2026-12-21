@@ -3,23 +3,19 @@ import { toEpochMillis } from "./assetConvert.ts";
 import { isImageKey } from "./assetKeyPaths.ts";
 import type { AssetDetailEntry } from "./assetStorageTypes.ts";
 
-/** One bucket listing page of image keys and existing thumbnails.
- * 이미지 키와 기존 썸네일로 이루어진 하나의 버킷 목록 페이지입니다. */
+/** Bucket listing page of image keys and existing thumbnails. 이미지 키와 기존 썸네일로 이루어진 버킷 목록 페이지. */
 export interface BucketContentsPage {
   imageKeys: string[];
   existingThumbs: Set<string>;
 }
 
-/** One page aggregate of object count and bytes. 객체 수와 바이트의 페이지 집계입니다. */
+/** Page aggregate of object count and bytes. 객체 수와 바이트의 페이지 집계. */
 export interface ListPageAggregate {
   objects: number;
   bytes: number;
 }
 
-/**
- * Collects image keys and thumbnail keys from one listing page.
- * 하나의 목록 페이지에서 이미지 키와 썸네일 키를 수집합니다.
- */
+/** Collects image keys and thumbnail keys from a listing page. 목록 페이지에서 이미지 키와 썸네일 키를 수집한다. */
 export function collectBucketContents(
   response: ListObjectsV2CommandOutput,
   page: BucketContentsPage,
@@ -33,10 +29,7 @@ export function collectBucketContents(
   }
 }
 
-/**
- * Collects non-thumbnail asset keys from one listing page.
- * 하나의 목록 페이지에서 썸네일이 아닌 자산 키를 수집합니다.
- */
+/** Collects non-thumbnail asset keys from a listing page. 목록 페이지에서 썸네일이 아닌 자산 키를 수집한다. */
 export function collectListPageKeys(
   response: ListObjectsV2CommandOutput,
   keys: string[],
@@ -50,10 +43,7 @@ export function collectListPageKeys(
   }
 }
 
-/**
- * Aggregates object count and bytes of one listing page.
- * 하나의 목록 페이지의 객체 수와 바이트를 집계합니다.
- */
+/** Aggregates object count and bytes of a listing page. 목록 페이지의 객체 수와 바이트를 집계한다. */
 export function sumListPage(
   response: ListObjectsV2CommandOutput,
 ): ListPageAggregate {
@@ -69,10 +59,7 @@ export function sumListPage(
   return { objects, bytes };
 }
 
-/**
- * Collects detail entries of one listing page and returns its bytes.
- * 하나의 목록 페이지의 상세 항목을 수집하고 바이트를 반환합니다.
- */
+/** Collects detail entries of a listing page and returns its bytes. 목록 페이지의 상세 항목을 수집하고 바이트를 반환한다. */
 export function collectDetailPage(
   response: ListObjectsV2CommandOutput,
   assets: AssetDetailEntry[],

@@ -43,28 +43,28 @@ const NON_NULLABLE_CHARACTER_COLUMNS = new Set<string>([
   "first_message",
 ]);
 
-/** Cast-free keyed lookup over the chat field storage schema constant. */
+/** Keyed lookup over the chat field storage schema constant. 채팅 필드 저장소 스키마 상수의 키 조회 맵. */
 const CHAT_STORAGE_BY_KEY = new Map<string, ChatFieldStorage>(
   Object.entries(CHAT_FIELD_STORAGE),
 );
 
-/** Identity columns never projected from fallback attribute rows. */
+/** Identity columns never projected from fallback attribute rows. 폴백 속성 행에서 투영하지 않는 식별자 컬럼. */
 const CHAT_FALLBACK_SKIP_KEYS = new Set(["id", "characterId", "position"]);
 
-/** Group array attributes collected for `character.group_members`. */
+/** Group array attributes collected for `character.group_members`. `character.group_members`로 수집하는 그룹 배열 속성. */
 const GROUP_ARRAY_KEYS = new Set([
   "characters",
   "characterTalks",
   "characterActive",
 ]);
 
-/** One legacy fallback attribute row read from `*.attributes`. */
+/** One legacy fallback attribute row read from `*.attributes`. `*.attributes`에서 읽은 레거시 폴백 속성 행. */
 type FallbackAttrRow = { key: string; value: JsonValue };
 
-/** Normalized `chat.script_state` scalar map. */
+/** Normalized `chat.script_state` scalar map. 정규화된 `chat.script_state` 스칼라 맵. */
 type ScriptStateMap = Record<string, string | number | boolean | null>;
 
-/** Group array payload collected while reading character fallback rows. */
+/** Group array payload collected while reading character fallback rows. 캐릭터 폴백 행 읽기 중 수집한 그룹 배열 페이로드. */
 type CharacterFallbackGroups = {
   characters?: string[];
   talks?: number[];
@@ -81,13 +81,11 @@ function setProperty<T extends object>(
 
 /**
  * Recursively strips NUL (`\0`) characters from strings, arrays, and plain object
- * keys and values so legacy fallback rows can be migrated into typed PostgreSQL
- * columns and relation tables.
- * 레거시 폴백 행을 타입이 지정된 PostgreSQL 컬럼과 관계 테이블로 이관할 수 있도록
- * 문자열, 배열, 일반 객체의 키와 값에서 NUL(`\0`) 문자를 재귀적으로 제거합니다.
+ * keys and values for migration into PostgreSQL columns and relation tables.
+ * PostgreSQL 컬럼과 관계 테이블 이관을 위해 문자열·배열·일반 객체의 키와 값에서 NUL(`\0`) 문자를 재귀적으로 제거한다.
  *
- * @param value - Decoded legacy attribute value. 디코딩된 레거시 속성 값입니다.
- * @returns Sanitized value free of NUL characters. NUL 문자가 제거된 값입니다.
+ * @param value - Decoded legacy attribute value. 디코딩된 레거시 속성 값.
+ * @returns Sanitized value free of NUL characters. NUL 문자가 제거된 값.
  */
 export function stripNul(
   value: JsonValue | undefined,
@@ -113,22 +111,20 @@ function stripNulValue(value: JsonValue): JsonValue {
   return value;
 }
 
-/** Decode one legacy attribute value and strip NUL characters from it. */
+/** Decodes one legacy attribute value and strips NUL characters. 레거시 속성 값 하나를 디코딩하고 NUL 문자를 제거한다. */
 function decodeFallbackAttr(value: JsonValue): JsonValue | undefined {
   return stripNul(parseJsonValue(decodeJsonValue(value)) ?? undefined);
 }
 
 /**
- * Normalizes a legacy `scriptstate` object so every entry is a supported
- * `chat.script_state` scalar (`string | number | boolean | null`). Entries whose
- * value is `undefined` are omitted; unsupported legacy values are stringified to
- * avoid data loss during migration.
- * 레거시 `scriptstate` 객체를 `chat.script_state`가 지원하는 스칼라 타입
- * (`string | number | boolean | null`)으로 정규화합니다. `undefined` 항목은 생략하고,
- * 마이그레이션 중 데이터 유실을 막기 위해 비정형 레거시 값은 문자열로 변환합니다.
+ * Normalizes a legacy `scriptstate` object so every entry is a `chat.script_state`
+ * scalar (`string | number | boolean | null`). Omits `undefined` entries and
+ * stringifies unsupported values to prevent data loss.
+ * 레거시 `scriptstate` 객체를 `chat.script_state` 스칼라 타입으로 정규화한다.
+ * `undefined` 항목은 생략하고 비정형 값은 데이터 유실 방지를 위해 문자열로 변환한다.
  *
- * @param raw - Sanitized legacy scriptstate value. NUL이 제거된 레거시 scriptstate 값입니다.
- * @returns Normalized scriptstate record, or `null` if input is not an object. 정규화된 scriptstate 객체이며 입력이 객체가 아니면 `null`입니다.
+ * @param raw - Sanitized legacy scriptstate value. NUL이 제거된 레거시 scriptstate 값.
+ * @returns Normalized scriptstate record, or `null` if input is not an object. 정규화된 객체, 입력이 객체가 아니면 `null`.
  */
 function normalizeLegacyScriptState(
   raw: JsonValue | undefined,
@@ -155,9 +151,9 @@ function normalizeLegacyScriptState(
  * Ensures `chat.script_state` and `cold.chat_script_state` CHECK constraints
  * allow `value_type = 'null'` on pre-existing databases.
  * 기존 데이터베이스의 `chat.script_state`와 `cold.chat_script_state` CHECK 제약 조건이
- * `value_type = 'null'`을 허용하도록 갱신합니다.
+ * `value_type = 'null'`을 허용하도록 갱신한다.
  *
- * @param db - Kysely PostgreSQL database instance. Kysely PostgreSQL 데이터베이스 인스턴스입니다.
+ * @param db - Kysely PostgreSQL database instance. Kysely PostgreSQL 데이터베이스 인스턴스.
  */
 export async function migrateScriptStateNullConstraint(
   db: Kysely<PostgresDatabase>,
@@ -224,7 +220,7 @@ export async function migrateScriptStateNullConstraint(
   });
 }
 
-/** Group fallback rows by their owner id, preserving first-seen order. */
+/** Groups fallback rows by owner ID, preserving first-seen order. 폴백 행을 처음 본 순서대로 소유자 ID별로 묶는다. */
 function groupFallbackRows<TRow extends FallbackAttrRow>(
   rows: readonly TRow[],
   idOf: (row: TRow) => string,
@@ -239,7 +235,7 @@ function groupFallbackRows<TRow extends FallbackAttrRow>(
   return groups;
 }
 
-/** True when a fallback chat key is projected into columns or relations. */
+/** Returns `true` when a fallback chat key maps to columns or relations. 폴백 채팅 키가 컬럼이나 관계에 매핑되면 `true`를 반환한다. */
 function isProjectedChatKey(key: string): boolean {
   const storage = CHAT_STORAGE_BY_KEY.get(key);
   if (!storage) return false;
@@ -247,7 +243,7 @@ function isProjectedChatKey(key: string): boolean {
   return !CHAT_FALLBACK_SKIP_KEYS.has(key);
 }
 
-/** Build the `chatPatch` input from legacy chat fallback attribute rows. */
+/** Builds the `chatPatch` input from legacy chat fallback attribute rows. 레거시 채팅 폴백 속성 행으로 `chatPatch` 입력을 만든다. */
 function buildChatFallbackPatch(attrRows: readonly FallbackAttrRow[]): ChatUpdate {
   let patch: ChatUpdate = {};
   for (const attr of attrRows) {
@@ -266,7 +262,7 @@ function buildChatFallbackPatch(attrRows: readonly FallbackAttrRow[]): ChatUpdat
   return patch;
 }
 
-/** Collect one group array attribute into the group payload. */
+/** Collects one group array attribute into the group payload. 그룹 배열 속성 하나를 그룹 페이로드에 모은다. */
 function collectGroupArray(
   groups: CharacterFallbackGroups,
   key: string,
@@ -282,7 +278,7 @@ function collectGroupArray(
   }
 }
 
-/** Build the `characterPatch` input plus group arrays from fallback rows. */
+/** Builds the `characterPatch` input and group arrays from fallback rows. 폴백 행으로 `characterPatch` 입력과 그룹 배열을 만든다. */
 function buildCharacterFallbackPatch(attrRows: readonly FallbackAttrRow[]): {
   patch: CharacterUpdate;
   groups: CharacterFallbackGroups;
@@ -307,7 +303,7 @@ function buildCharacterFallbackPatch(attrRows: readonly FallbackAttrRow[]): {
   return { patch, groups };
 }
 
-/** True when an empty column slot accepts a non-empty string value. */
+/** Returns `true` when an empty column slot accepts a non-empty string. 빈 컬럼 슬롯에 비어 있지 않은 문자열을 채울 수 있으면 `true`를 반환한다. */
 function acceptsStringFill(existing: unknown, incoming: unknown): boolean {
   return (
     (existing === "" || existing == null) &&
@@ -317,8 +313,8 @@ function acceptsStringFill(existing: unknown, incoming: unknown): boolean {
 }
 
 /**
- * Only fill canonical columns when the current column is empty/null so
- * newer writes made after fallback removal are never overwritten.
+ * Fills canonical columns only when empty/null so newer writes are never overwritten.
+ * 최신 쓰기를 덮어쓰지 않도록 현재 값이 비어 있거나 null인 컬럼만 채운다.
  */
 async function updateChatColumns(
   trx: Transaction<PostgresDatabase>,
@@ -348,7 +344,7 @@ async function updateChatColumns(
   }
 }
 
-/** Character counterpart of {@link updateChatColumns}. */
+/** Character counterpart of {@link updateChatColumns}. {@link updateChatColumns}의 캐릭터 버전. */
 async function updateCharacterColumns(
   trx: Transaction<PostgresDatabase>,
   characterId: string,
@@ -377,7 +373,7 @@ async function updateCharacterColumns(
   }
 }
 
-/** One `chat.memory` row batch produced by the hypa relation mappers. */
+/** One `chat.memory` row batch produced by hypa relation mappers. hypa 관계 매퍼가 생성한 `chat.memory` 행 배치. */
 type ChatMemoryRowList = NonNullable<ChatRelationRows["hypaV2Data"]>;
 
 async function insertChatMemoryRows(
@@ -397,7 +393,7 @@ async function insertChatMemoryRows(
   await insertBatched(trx, "chat.memory", memoryRows);
 }
 
-/** Insert every missing `chat.*` relation batch produced by the patch. */
+/** Inserts missing `chat.*` relation batches produced by the patch. 패치가 생성한 누락된 `chat.*` 관계 배치를 삽입한다. */
 async function insertMissingChatRelations(
   trx: Transaction<PostgresDatabase>,
   chatId: string,
@@ -427,7 +423,7 @@ async function insertMissingChatRelations(
   }
 }
 
-/** Shift asset positions past the rows already stored for one character. */
+/** Shifts asset positions past rows already stored for a character. 이미 저장된 캐릭터 에셋 행 뒤로 위치를 민다. */
 async function shiftAssetPositions(
   trx: Transaction<PostgresDatabase>,
   characterId: string,
@@ -479,7 +475,7 @@ async function insertCharacterRelationRows(
   await insertBatched(trx, relation.table, relationRows);
 }
 
-/** Insert every missing `character.*` relation batch produced by the patch. */
+/** Inserts missing `character.*` relation batches produced by the patch. 패치가 생성한 누락된 `character.*` 관계 배치를 삽입한다. */
 async function insertMissingCharacterRelations(
   trx: Transaction<PostgresDatabase>,
   characterId: string,
@@ -492,7 +488,7 @@ async function insertMissingCharacterRelations(
   }
 }
 
-/** Insert group members once per group character, when none exist yet. */
+/** Inserts group members once per group character when none exist. 멤버가 없는 그룹 캐릭터에 대해 멤버를 한 번 삽입한다. */
 async function insertGroupMembersIfAbsent(
   trx: Transaction<PostgresDatabase>,
   characterId: string,
@@ -520,11 +516,11 @@ async function insertGroupMembersIfAbsent(
 }
 
 /**
- * Migrates legacy non-attribute fallback rows stored in `chat.attributes` into
- * their canonical `chat.chats` columns and `chat.*` relation tables, stripping
- * NUL characters from legacy values and removing migrated fallback rows.
- * `chat.attributes`에 남아 있는 레거시 비-속성 폴백 행을 본래 `chat.chats` 컬럼과
- * `chat.*` 관계 테이블로 이관하고, 레거시 값의 NUL 문자를 제거한 뒤 폴백 행을 삭제합니다.
+ * Migrates legacy non-attribute fallback rows from `chat.attributes` into
+ * `chat.chats` columns and `chat.*` relation tables, stripping NUL characters
+ * and deleting migrated rows.
+ * `chat.attributes`의 레거시 비-속성 폴백 행을 `chat.chats` 컬럼과 `chat.*` 관계 테이블로
+ * 이관하고, NUL 문자를 제거한 뒤 이관된 행을 삭제한다.
  */
 async function migrateChatFallbackGroup(
   trx: Transaction<PostgresDatabase>,
@@ -563,11 +559,11 @@ async function migrateChatFallbackGroup(
 }
 
 /**
- * Migrates legacy non-attribute fallback rows stored in `character.attributes`
- * into their canonical `character.characters` columns and `character.*` relation
- * tables, stripping NUL characters and removing migrated fallback rows.
- * `character.attributes`에 남아 있는 레거시 비-속성 폴백 행을 본래 `character.characters`
- * 컬럼과 `character.*` 관계 테이블로 이관하고, NUL 문자를 제거한 뒤 폴백 행을 삭제합니다.
+ * Migrates legacy non-attribute fallback rows from `character.attributes` into
+ * `character.characters` columns and `character.*` relation tables, stripping
+ * NUL characters and deleting migrated rows.
+ * `character.attributes`의 레거시 비-속성 폴백 행을 `character.characters` 컬럼과
+ * `character.*` 관계 테이블로 이관하고, NUL 문자를 제거한 뒤 이관된 행을 삭제한다.
  */
 async function migrateCharacterFallbackGroup(
   trx: Transaction<PostgresDatabase>,
@@ -610,12 +606,11 @@ async function migrateCharacterFallbackGroup(
 }
 
 /**
- * Migrates legacy non-attribute fallback rows stored in `chat.attributes` into
- * their canonical `chat.chats` columns and `chat.*` relation tables, stripping
- * NUL characters from legacy values and removing migrated fallback rows.
+ * Migrates legacy non-attribute fallback rows from `chat.attributes` within a transaction.
+ * 트랜잭션 안에서 `chat.attributes`의 레거시 비-속성 폴백 행을 이관한다.
  *
- * @param trx - Active database transaction. 활성 데이터베이스 트랜잭션입니다.
- * @returns Number of migrated chat fallback attribute rows. 이관된 채팅 폴백 속성 행 수입니다.
+ * @param trx - Active database transaction. 활성 데이터베이스 트랜잭션.
+ * @returns Number of migrated rows. 이관된 행 수.
  */
 async function migrateChatAttributesInTrx(
   trx: Transaction<PostgresDatabase>,
@@ -639,12 +634,11 @@ async function migrateChatAttributesInTrx(
 }
 
 /**
- * Migrates legacy non-attribute fallback rows stored in `character.attributes`
- * into their canonical `character.characters` columns and `character.*` relation
- * tables, stripping NUL characters and removing migrated fallback rows.
+ * Migrates legacy non-attribute fallback rows from `character.attributes` within a transaction.
+ * 트랜잭션 안에서 `character.attributes`의 레거시 비-속성 폴백 행을 이관한다.
  *
- * @param trx - Active database transaction. 활성 데이터베이스 트랜잭션입니다.
- * @returns Number of migrated character fallback attribute rows. 이관된 캐릭터 폴백 속성 행 수입니다.
+ * @param trx - Active database transaction. 활성 데이터베이스 트랜잭션.
+ * @returns Number of migrated rows. 이관된 행 수.
  */
 async function migrateCharacterAttributesInTrx(
   trx: Transaction<PostgresDatabase>,
@@ -666,12 +660,11 @@ async function migrateCharacterAttributesInTrx(
 }
 
 /**
- * Runs all idempotent PostgreSQL schema constraint updates and legacy
- * `attributes` fallback data migrations during `PostgresStorage.init()`.
- * `PostgresStorage.init()` 과정에서 모든 멱등 PostgreSQL 스키마 제약 갱신과
- * 레거시 `attributes` 폴백 데이터 마이그레이션을 실행합니다.
+ * Runs idempotent schema constraint updates and legacy `attributes` fallback
+ * data migrations during `PostgresStorage.init()`.
+ * `PostgresStorage.init()` 중 멱등 스키마 제약 갱신과 레거시 `attributes` 폴백 마이그레이션을 실행한다.
  *
- * @param db - Kysely PostgreSQL database instance. Kysely PostgreSQL 데이터베이스 인스턴스입니다.
+ * @param db - Kysely PostgreSQL database instance. Kysely PostgreSQL 데이터베이스 인스턴스.
  */
 export async function runAttributesFallbackMigration(
   db: Kysely<PostgresDatabase>,

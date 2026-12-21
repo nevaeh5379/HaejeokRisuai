@@ -58,14 +58,14 @@ const POSTGRES_SCHEMA_VERSION = 4;
 const RELATIONAL_SCHEMA_LAYOUT = "relational-schema-v3";
 
 /**
- * Root logger of the PostgreSQL driver; namespace loggers hang under it.
- * PostgreSQL 드라이버의 루트 로거이며 네임스페이스 로거가 그 아래 붙습니다.
+ * Root logger for the PostgreSQL driver; namespace loggers hang under it.
+ * PostgreSQL 드라이버 루트 로거. 네임스페이스 로거가 이 아래에 붙는다.
  */
 const driverLog = getLogger(["haejeok", "storage", "postgres"]);
 
 export type PostgresStorageContract = PostgresStorage;
 
-/** Minimal injectable pool for character statement execution. */
+/** Minimal injectable pool for character statement execution. 캐릭터 쿼리 실행용 최소 주입 풀 인터페이스. */
 type PoolLike = {
   connect(): Promise<PostgresPoolClient>;
   end(): Promise<void>;
@@ -154,10 +154,8 @@ export class PostgresStorage implements ISqlStorage {
   }
 
   /**
-   * Restore queue operations of this instance, created on first use because the
-   * namespace needs the Kysely handle the constructor assigns.
-   * 이 인스턴스의 복원 큐 작업입니다. 네임스페이스가 생성자가 할당하는 Kysely
-   * 핸들을 필요로 하므로 처음 사용할 때 만듭니다.
+   * Lazily creates restore queue operations using the instance's Kysely handle.
+   * 인스턴스의 Kysely 핸들을 사용해 복원 큐 작업을 지연 생성한다.
    */
   private restoreOps() {
     this.restoreNamespace ??= restoreUtils.createPostgresRestore(
@@ -190,7 +188,8 @@ export class PostgresStorage implements ISqlStorage {
   }
 
   /**
-   * Release backend resources before a page reload or application shutdown
+   * Releases backend resources before reload or shutdown.
+   * 리로드나 종료 전에 백엔드 리소스를 해제한다.
    */
   async close(): Promise<void> {
     const startedAt = Date.now();
@@ -202,21 +201,24 @@ export class PostgresStorage implements ISqlStorage {
   }
 
   /**
-   * Check if storage backend is enabled
+   * Returns whether the storage backend is enabled.
+   * 저장소 백엔드 활성화 여부를 반환한다.
    */
   isEnabled(): boolean {
     return this.enabled;
   }
 
   /**
-   * Get current storage revision
+   * Returns the current storage revision.
+   * 현재 저장소 리비전을 반환한다.
    */
   getRevision(): number {
     return this.currentRevision;
   }
 
   /**
-   * Reads authoritative metadata for initial loading and cross-query consistency checks
+   * Reads authoritative metadata for initial loading and consistency checks.
+   * 초기 로드와 일관성 검증을 위한 기준 메타데이터를 읽는다.
    */
   async getState(): Promise<State> {
     const startedAt = Date.now();
@@ -240,7 +242,7 @@ export class PostgresStorage implements ISqlStorage {
     };
   }
 
-  /** Apply `schema.sql` and verify the stored schema version/layout. */
+  /** Applies `schema.sql` and verifies the stored schema version/layout. `schema.sql`을 적용하고 스키마 버전·레이아웃을 검증한다. */
   private async initSchema() {
     const schemaSql = await fs.readFile(
       path.join(POSTGRES_DIR, "schema.sql"),
@@ -270,7 +272,7 @@ export class PostgresStorage implements ISqlStorage {
     return meta;
   }
 
-  /** Create the `last_message_time` trigger and its function if missing. */
+  /** Creates the `last_message_time` trigger and function if missing. `last_message_time` 트리거와 함수가 없으면 생성한다. */
   private async initMessageTrigger(): Promise<void> {
     const existingTrigger = await sql`
       SELECT 1 FROM pg_trigger
@@ -302,7 +304,8 @@ export class PostgresStorage implements ISqlStorage {
   }
 
   /**
-   * Initialise the backend (open DB, apply schema, connect to remote)
+   * Initializes the backend (opens DB, applies schema, connects).
+   * 백엔드를 초기화한다(DB 연결, 스키마 적용).
    */
   async init(): Promise<boolean> {
     if (this.enabled) return true;
@@ -330,7 +333,8 @@ export class PostgresStorage implements ISqlStorage {
   }
 
   /**
-   * Get summary of synchronized storage records and revision
+   * Returns a summary of synchronized storage records and revision.
+   * 동기화된 저장소 레코드와 리비전 요약을 반환한다.
    */
   async getStorageSyncSummary(): Promise<SqlStorageSyncSummary | null> {
     const startedAt = Date.now();
@@ -388,7 +392,8 @@ export class PostgresStorage implements ISqlStorage {
   }
 
   /**
-   * Export aggregate database snapshot
+   * Exports an aggregate database snapshot.
+   * 전체 데이터베이스 스냅샷을 내보낸다.
    */
   async exportSnapshot(): Promise<SqlDatabaseSnapshotResult | null> {
     const startedAt = Date.now();
@@ -406,7 +411,8 @@ export class PostgresStorage implements ISqlStorage {
   }
 
   /**
-   * Commit atomic storage mutations
+   * Commits atomic storage mutations.
+   * 원자적 저장소 변경을 커밋한다.
    */
   async commit(commit: SqlCommit): Promise<SqlCommitResult> {
     const startedAt = Date.now();
@@ -431,7 +437,8 @@ export class PostgresStorage implements ISqlStorage {
   }
 
   /**
-   * Replace database contents entirely from a snapshot
+   * Replaces database contents entirely from a snapshot.
+   * 스냅샷으로 데이터베이스 전체 내용을 교체한다.
    */
   async replace(
     database: Database,

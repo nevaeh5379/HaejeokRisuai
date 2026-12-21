@@ -436,12 +436,8 @@ export async function listMessages(
 }
 
 /**
- * Lists active-branch messages for multiple chats in a single SQLite transaction.
- * 단일 SQLite 트랜잭션에서 여러 채팅의 활성 브랜치 메시지를 일괄 조회합니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param chatIds - Chat IDs to query. 조회할 채팅 ID 목록입니다.
- * @returns Map of chat ID to ordered active-branch messages. 채팅 ID별 활성 브랜치 메시지 배열 맵입니다.
+ * Lists active-branch messages for multiple chats in a single transaction.
+ * 단일 트랜잭션에서 여러 채팅의 활성 브랜치 메시지를 일괄 조회한다.
  */
 export async function listMessagesMany(
   db: ISqliteExecutor,

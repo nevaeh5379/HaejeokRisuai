@@ -2,17 +2,17 @@ import type { MiddlewareHandler } from "hono";
 import { getClientAddress } from "./clientAddress.ts";
 
 /**
- * Options of the fixed-window rate limiter.
- * 고정 창 속도 제한 옵션입니다.
+ * Options for the fixed-window rate limiter.
+ * 고정 창 속도 제한기 옵션.
  */
 export interface HonoRateLimitOptions {
-  /** Window length in milliseconds. 밀리초 단위 창 길이입니다. */
+  /** Window length in milliseconds. 창 길이(ms). */
   windowMs: number;
-  /** Maximum requests allowed per window per key. 키당 창 허용 최대 요청 수입니다. */
+  /** Maximum requests allowed per window per key. 키당 창 허용 최대 요청 수. */
   max: number;
-  /** JSON body sent with the 429 response. 429 응답과 함께 보내는 JSON 본문입니다. */
+  /** JSON body sent with the 429 response. 429 응답 JSON 본문. */
   message: { error: string };
-  /** Requests exempt from counting. 카운팅에서 제외되는 요청입니다. */
+  /** Requests exempt from counting. 카운팅 제외 요청 판별 함수. */
   skip?: (request: { method?: string; path?: string }) => boolean;
 }
 
@@ -24,12 +24,11 @@ interface RateLimitWindow {
 const SWEEP_INTERVAL = 1000;
 
 /**
- * Builds a fixed-window Hono rate limiter keyed by the trusted client address.
- * 신뢰된 클라이언트 주소를 키로 하는 고정 창 Hono 속도 제한기를 만듭니다.
+ * Builds a fixed-window Hono rate limiter keyed by client address.
+ * 클라이언트 주소를 키로 하는 고정 창 Hono 속도 제한기를 생성한다.
  *
- * @param options - Window, limit, and skip configuration. 창, 제한, 건너뛰기
- *   설정입니다.
- * @returns Hono middleware. Hono 미들웨어입니다.
+ * @param options - Window, limit, and skip configuration. 창, 제한, 제외 설정.
+ * @returns Hono middleware. Hono 미들웨어.
  */
 export function createHonoRateLimiter(
   options: HonoRateLimitOptions,

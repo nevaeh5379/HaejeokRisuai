@@ -44,7 +44,7 @@ export class BoundedAssetBatch {
     return this.#maxBytes;
   }
 
-  /** True once the batch meets either limit (>= maxFiles OR >= maxBytes). */
+  /** True once the batch meets either limit (`>= maxFiles` OR `>= maxBytes`). */
   get full(): boolean {
     return this.#map.size >= this.#maxFiles || this.#bytes >= this.#maxBytes;
   }

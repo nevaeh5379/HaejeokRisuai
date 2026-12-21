@@ -39,14 +39,14 @@ import {
   type VendorConnectionParams,
 } from "./storageConfigParsing.ts";
 
-/** Postgres-compatible connection settings kept for legacy config endpoints. 레거시 설정 엔드포인트를 위해 유지하는 Postgres 호환 연결 설정입니다. */
+/** Postgres-compatible connection settings kept for config endpoints. 설정 엔드포인트용 Postgres 호환 연결 설정. */
 export interface PostgresServerConfig {
   enabled: boolean;
   connectionString: string;
   poolMax: number;
 }
 
-/** Public storage configuration surface used by route dependency assembly. 라우트 의존성 조립이 사용하는 공개 저장소 설정 표면입니다. */
+/** Public storage configuration surface used by route dependency assembly. 라우트 의존성 조립이 사용하는 공개 저장소 설정 표면. */
 export interface StorageRuntime {
   readonly savePath: string;
   getStorage(): ServerSqlStorage;
@@ -79,11 +79,9 @@ export interface StorageRuntime {
 }
 
 /**
- * Masked, response-safe view of the stored vendor connection params: secrets
- * are replaced by presence booleans. Mirrors `SqlVendorConnectionParams` from
- * shared/protocol/storageConfig.ts as a plain type alias so the response stays
- * assignable to `Record<string, unknown>` API contracts. 저장된 벤더 연결
- * 파라미터의 마스킹된 응답 안전 뷰이며, 비밀은 존재 여부 boolean으로 대체됩니다.
+ * Masked view of the stored vendor connection params where secrets are replaced
+ * by presence booleans.
+ * 비밀값을 존재 여부 boolean으로 대체한 저장 벤더 연결 파라미터의 마스킹 뷰.
  */
 type MaskedDbParams = {
   connectionString?: string;
@@ -100,7 +98,7 @@ type MaskedDbParams = {
   hasWalletPassword?: boolean;
 };
 
-/** Shape returned by the generic database config endpoint. 범용 데이터베이스 설정 엔드포인트가 반환하는 형태입니다. */
+/** Shape returned by the generic database config endpoint. 범용 데이터베이스 설정 엔드포인트 응답 형태. */
 export interface DbConfigResponse {
   vendor: SqlVendor;
   enabled: boolean;
@@ -113,17 +111,17 @@ export interface DbConfigResponse {
   runtime: PrimaryStorageRuntime;
 }
 
-/** One in-flight primary storage initialization attempt. 진행 중인 기본 저장소 초기화 시도 하나입니다. */
+/** In-flight primary storage initialization attempt. 진행 중인 기본 저장소 초기화 시도. */
 interface PrimaryStorageAttempt {
   storage: ServerSqlStorage;
   rawPromise: Promise<boolean>;
   guardedPromise: Promise<boolean>;
 }
 
-/** Startup settings snapshot shared by every runtime stage. 모든 런타임 단계가 공유하는 시작 설정 스냅샷입니다. */
+/** Startup settings snapshot shared by runtime stages. 런타임 단계가 공유하는 시작 설정 스냅샷. */
 type StorageStartupSettings = ReturnType<typeof readStorageStartupSettings>;
 
-/** Mutable state owned by one storage runtime facade. 하나의 저장소 런타임 파사드가 소유하는 가변 상태입니다. */
+/** Mutable state owned by a storage runtime facade. 저장소 런타임 파사드가 소유하는 가변 상태. */
 interface StorageRuntimeState {
   savePath: string;
   postgresConfigPath: string;
@@ -137,17 +135,14 @@ interface StorageRuntimeState {
   assetStorageInitialized: boolean;
 }
 
-/** Bootstrap hints needed to persist the initial PostgreSQL config. 최초 PostgreSQL 설정을 저장하는 데 필요한 부팅 힌트입니다. */
+/** Bootstrap hints needed to persist the initial PostgreSQL config. 최초 PostgreSQL 설정 저장에 필요한 부팅 힌트. */
 interface BootstrapHints {
   managedByEnvironment: boolean;
   configExists: boolean;
   bootstrapUrl: string;
 }
 
-/**
- * Reads the legacy `__postgres_config.json` file into a typed config.
- * 레거시 `__postgres_config.json` 파일을 타입 지정 설정으로 읽습니다.
- */
+/** Reads the legacy `__postgres_config.json` file. 레거시 `__postgres_config.json` 파일을 읽는다. */
 function readStoredPostgresConfig(configPath: string): PostgresServerConfig {
   if (!existsSync(configPath)) {
     return { enabled: false, connectionString: "", poolMax: 10 };
@@ -183,8 +178,7 @@ function readStoredPostgresConfig(configPath: string): PostgresServerConfig {
 /**
  * Resolves the initial PostgreSQL server config from environment, bootstrap
  * URL, and the stored legacy config.
- * 환경 변수, 부팅 URL, 저장된 레거시 설정에서 최초 PostgreSQL 서버 설정을
- * 해석합니다.
+ * 환경 변수, 부팅 URL, 저장된 레거시 설정에서 최초 PostgreSQL 서버 설정을 해석한다.
  */
 function resolveInitialPostgresServerConfig(input: {
   managedByEnvironment: boolean;
@@ -210,10 +204,7 @@ function resolveInitialPostgresServerConfig(input: {
   return input.storedConfig;
 }
 
-/**
- * Validates a PostgreSQL connection string payload.
- * PostgreSQL 연결 문자열 페이로드를 검증합니다.
- */
+/** Validates a PostgreSQL connection string payload. PostgreSQL 연결 문자열 페이로드를 검증한다. */
 function validatePostgresConnectionString(value: unknown): string {
   if (
     typeof value !== "string" ||
@@ -245,15 +236,12 @@ function validatePostgresConnectionString(value: unknown): string {
   return value;
 }
 
-/** Identity mask kept for legacy response parity. 레거시 응답 일관성을 위해 유지하는 항등 마스킹입니다. */
+/** Identity mask kept for response parity. 응답 일관성용 항등 마스킹. */
 function maskPostgresConnectionString(value: string): string {
   return value || "";
 }
 
-/**
- * Validates a PostgreSQL pool size payload.
- * PostgreSQL 풀 크기 페이로드를 검증합니다.
- */
+/** Validates a PostgreSQL pool size payload. PostgreSQL 풀 크기 페이로드를 검증한다. */
 function normalizePostgresPoolMax(value: unknown): number {
   const parsed = Number.parseInt(String(value), 10);
   if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 100) {
@@ -264,10 +252,7 @@ function normalizePostgresPoolMax(value: unknown): number {
   return parsed;
 }
 
-/**
- * Builds the API failure record for one primary storage error.
- * 하나의 기본 저장소 오류에 대한 API 실패 레코드를 만듭니다.
- */
+/** Builds the API failure record for a primary storage error. 기본 저장소 오류의 API 실패 레코드를 생성한다. */
 function createPrimaryStorageFailure(
   error: ServerError,
 ): PrimaryStorageFailure {
@@ -285,10 +270,7 @@ function createPrimaryStorageFailure(
   };
 }
 
-/**
- * Builds the masked params view for the PostgreSQL vendor.
- * PostgreSQL 벤더에 대한 마스킹된 파라미터 뷰를 만듭니다.
- */
+/** Builds the masked params view for PostgreSQL. PostgreSQL 마스킹 파라미터 뷰를 생성한다. */
 function maskStoredPostgresParams(
   params: VendorConnectionParams,
   fallback: PostgresServerConfig,
@@ -301,10 +283,7 @@ function maskStoredPostgresParams(
   };
 }
 
-/**
- * Builds the masked params view for the Oracle vendor.
- * Oracle 벤더에 대한 마스킹된 파라미터 뷰를 만듭니다.
- */
+/** Builds the masked params view for Oracle. Oracle 마스킹 파라미터 뷰를 생성한다. */
 function maskStoredOracleParams(
   params: VendorConnectionParams,
 ): MaskedDbParams {
@@ -318,10 +297,7 @@ function maskStoredOracleParams(
   };
 }
 
-/**
- * Builds the masked params view for the Azure vendor.
- * Azure 벤더에 대한 마스킹된 파라미터 뷰를 만듭니다.
- */
+/** Builds the masked params view for Azure. Azure 마스킹 파라미터 뷰를 생성한다. */
 function maskStoredAzureParams(params: VendorConnectionParams): MaskedDbParams {
   return {
     server: params.server || "",
@@ -333,10 +309,7 @@ function maskStoredAzureParams(params: VendorConnectionParams): MaskedDbParams {
   };
 }
 
-/**
- * Dispatches the masked params builder for the effective vendor.
- * 유효 벤더에 따라 마스킹된 파라미터 생성기를 분기합니다.
- */
+/** Dispatches the masked params builder for the effective vendor. 유효 벤더의 마스킹 파라미터 생성기를 선택한다. */
 function buildMaskedDbParams(
   effectiveVendor: string,
   params: VendorConnectionParams,
@@ -354,10 +327,7 @@ function buildMaskedDbParams(
   return {};
 }
 
-/**
- * Updates the exposed primary storage runtime state.
- * 노출되는 기본 저장소 런타임 상태를 갱신합니다.
- */
+/** Updates the exposed primary storage runtime state. 노출되는 기본 저장소 런타임 상태를 갱신한다. */
 function setPrimaryStorageRuntime(
   state: StorageRuntimeState,
   status: PrimaryStorageRuntime["status"],
@@ -378,27 +348,21 @@ function setPrimaryStorageRuntime(
   };
 }
 
-/**
- * Returns a response-safe copy of the runtime state.
- * 런타임 상태의 응답 안전 사본을 반환합니다.
- */
+/** Returns a shallow copy of the runtime state. 런타임 상태 사본을 반환한다. */
 function getRuntimeResponse(state: StorageRuntimeState): PrimaryStorageRuntime {
   return { ...state.runtime };
 }
 
-/**
- * Reports whether the primary storage runtime is ready.
- * 기본 저장소 런타임이 준비되었는지 보고합니다.
- */
+/** Reports whether the primary storage runtime is ready. 기본 저장소 런타임 준비 여부를 반환한다. */
 function isStorageReady(state: StorageRuntimeState): boolean {
   return state.runtime.status === "ready";
 }
 
 /**
- * Runs one storage initialization, aborting a stale restore for the primary
- * storage once asset storage has been initialized.
- * 저장소 초기화 한 번을 수행하고, 자산 저장소 초기화 이후 기본 저장소의
- * 오래된 복원을 중단합니다.
+ * Runs storage initialization, aborting a stale restore for primary storage
+ * once asset storage has been initialized.
+ * 저장소 초기화를 수행하고, 자산 저장소 초기화 이후 기본 저장소의 오래된 복원을
+ * 중단한다.
  */
 async function runStorageInit(
   state: StorageRuntimeState,
@@ -412,10 +376,7 @@ async function runStorageInit(
   return true;
 }
 
-/**
- * Records the outcome of a successful initialization settlement.
- * 성공한 초기화 정산의 결과를 기록합니다.
- */
+/** Records the outcome of a settled initialization. 초기화 정산 결과를 기록한다. */
 function recordInitializeSuccess(
   state: StorageRuntimeState,
   storage: ServerSqlStorage,
@@ -436,10 +397,7 @@ function recordInitializeSuccess(
   void storage.close().catch(() => {});
 }
 
-/**
- * Records a failed initialization for the primary storage.
- * 기본 저장소의 실패한 초기화를 기록합니다.
- */
+/** Records a failed initialization for primary storage. 기본 저장소의 초기화 실패를 기록한다. */
 function recordInitializeFailure(
   state: StorageRuntimeState,
   storage: ServerSqlStorage,
@@ -454,10 +412,9 @@ function recordInitializeFailure(
 }
 
 /**
- * Initializes one storage behind the startup stage guard, reusing an
- * in-flight attempt for the same storage instance.
- * 시작 단계 가드 뒤에서 저장소 하나를 초기화하고, 동일한 저장소 인스턴스에
- * 대한 진행 중 시도를 재사용합니다.
+ * Initializes storage behind the startup stage guard, reusing an in-flight
+ * attempt for the same storage instance.
+ * 시작 단계 가드 뒤에서 저장소를 초기화하며 동일 인스턴스의 진행 중 시도를 재사용한다.
  */
 async function initializeStorage(
   state: StorageRuntimeState,
@@ -505,10 +462,7 @@ async function initializeStorage(
   }
 }
 
-/**
- * Atomically persists the legacy PostgreSQL server config file.
- * 레거시 PostgreSQL 서버 설정 파일을 원자적으로 저장합니다.
- */
+/** Atomically persists the legacy PostgreSQL server config file. 레거시 PostgreSQL 서버 설정 파일을 원자적으로 저장한다. */
 async function persistPostgresServerConfig(
   configPath: string,
   config: PostgresServerConfig,
@@ -521,10 +475,7 @@ async function persistPostgresServerConfig(
   await fs.rename(temporaryPath, configPath);
 }
 
-/**
- * Builds the generic DB config response from stored and runtime state.
- * 저장된 상태와 런타임 상태로부터 범용 DB 설정 응답을 만듭니다.
- */
+/** Builds the generic DB config response from stored and runtime state. 저장 상태와 런타임 상태로 범용 DB 설정 응답을 생성한다. */
 function buildDbConfigResponse(state: StorageRuntimeState): DbConfigResponse {
   const stored = parseStoredDbConfig(readStoredDbConfig(state.savePath));
   const effectiveVendor = stored.vendor || state.dbVendor;
@@ -547,10 +498,7 @@ function buildDbConfigResponse(state: StorageRuntimeState): DbConfigResponse {
   };
 }
 
-/**
- * Builds the legacy PostgreSQL config response.
- * 레거시 PostgreSQL 설정 응답을 만듭니다.
- */
+/** Builds the legacy PostgreSQL config response. 레거시 PostgreSQL 설정 응답을 생성한다. */
 async function getPostgresConfigResponse(
   state: StorageRuntimeState,
 ): Promise<LegacyObject> {
@@ -578,9 +526,8 @@ async function getPostgresConfigResponse(
 
 /**
  * Validates a replacement storage inside the startup stage and aborts its
- * restore queue, closing the candidate when validation fails.
- * 시작 단계 안에서 교체 저장소를 검증하고 복원 큐를 중단하며, 검증 실패 시
- * 후보를 종료합니다.
+ * restore queue, closing the candidate on failure.
+ * 시작 단계 안에서 교체 저장소를 검증하고 복원 큐를 중단하며 실패 시 후보를 종료한다.
  */
 async function validateReplacementStorage(
   state: StorageRuntimeState,
@@ -617,10 +564,9 @@ async function validateReplacementStorage(
 }
 
 /**
- * Persists a replacement configuration, rolling back the stored config,
- * the PostgreSQL config, and the candidate storage on failure.
- * 교체 설정을 저장하고, 실패 시 저장된 설정, PostgreSQL 설정, 후보
- * 저장소를 롤백합니다.
+ * Persists a replacement configuration, rolling back stored config, PostgreSQL
+ * config, and candidate storage on failure.
+ * 교체 설정을 저장하고 실패 시 저장 설정, PostgreSQL 설정, 후보 저장소를 롤백한다.
  */
 async function persistReplacementConfiguration(
   state: StorageRuntimeState,
@@ -660,10 +606,7 @@ async function persistReplacementConfiguration(
   }
 }
 
-/**
- * Closes the previous storage after a swap, warning without throwing.
- * 교체 후 이전 저장소를 종료하고, 던지지 않고 경고합니다.
- */
+/** Closes the previous storage after a swap, warning without throwing. 교체 후 이전 저장소를 닫으며 예외 대신 경고를 남긴다. */
 async function retirePreviousStorage(
   previousStorage: ServerSqlStorage,
 ): Promise<void> {
@@ -678,10 +621,9 @@ async function retirePreviousStorage(
 }
 
 /**
- * Replaces the active configuration after validating a candidate storage,
- * swapping state, and retiring the previous storage.
- * 후보 저장소를 검증하고 상태를 교체한 뒤 이전 저장소를 종료하여 활성
- * 설정을 교체합니다.
+ * Replaces the active configuration after validating candidate storage,
+ * swapping state, and retiring previous storage.
+ * 후보 저장소를 검증하고 상태를 교체한 뒤 이전 저장소를 종료해 활성 설정을 교체한다.
  */
 async function replaceConfiguration(
   state: StorageRuntimeState,
@@ -737,10 +679,7 @@ async function replaceConfiguration(
   return response;
 }
 
-/**
- * Assembles the public storage runtime facade over one state object.
- * 하나의 상태 객체 위에서 공개 저장소 런타임 파사드를 조립합니다.
- */
+/** Assembles the public storage runtime facade over a state object. 상태 객체 위에 공개 저장소 런타임 파사드를 조립한다. */
 function createRuntimeFacade(
   state: StorageRuntimeState,
   bootstrap: BootstrapHints,
@@ -784,13 +723,12 @@ function createRuntimeFacade(
 }
 
 /**
- * Creates and owns the primary SQL storage, its connection configuration, and
- * the startup/recovery state exposed to the API.
- * 기본 SQL 저장소와 연결 설정, API에 노출되는 시작/복구 상태를 생성하고
- * 소유합니다.
+ * Creates and owns primary SQL storage, its connection configuration, and the
+ * startup/recovery state exposed to the API.
+ * 기본 SQL 저장소, 연결 설정, API에 노출되는 시작/복구 상태를 생성하고 소유한다.
  *
- * @param savePath - Server data directory. 서버 데이터 디렉터리입니다.
- * @returns Storage runtime facade. 저장소 런타임 파사드입니다.
+ * @param savePath - Server data directory. 서버 데이터 디렉터리.
+ * @returns Storage runtime facade. 저장소 런타임 파사드.
  */
 export async function createStorageRuntime(
   savePath: string,

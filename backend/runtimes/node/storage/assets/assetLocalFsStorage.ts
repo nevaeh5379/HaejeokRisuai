@@ -24,26 +24,20 @@ import type {
 } from "./assetStorageTypes.ts";
 import type { AssetReadResult } from "../../serverTypes.ts";
 
-/** Local filesystem asset storage backend. 로컬 파일시스템 자산 저장소 백엔드입니다. */
+/** Local filesystem asset storage backend. 로컬 파일시스템 자산 저장소 백엔드. */
 export class LocalFsStorage {
-  /** Discriminant storage type identifier. 식별자 저장소 타입입니다. */
+  /** Discriminant storage type identifier. 저장소 타입 식별자. */
   readonly type = "fs";
 
-  /** Root directory holding the asset files. 자산 파일을 저장하는 루트 디렉터리입니다. */
+  /** Root directory holding the asset files. 자산 파일을 저장하는 루트 디렉터리. */
   savePath: string;
 
-  /**
-   * Builds one local filesystem storage root.
-   * 하나의 로컬 파일시스템 저장소 루트를 만듭니다.
-   */
+  /** Creates a local filesystem storage root. 로컬 파일시스템 저장소 루트를 생성한다. */
   constructor(savePath: string) {
     this.savePath = savePath;
   }
 
-  /**
-   * Ensures the storage root directory exists.
-   * 저장소 루트 디렉터리가 존재하도록 합니다.
-   */
+  /** Ensures the storage root directory exists. 저장소 루트 디렉터리가 존재하도록 보장한다. */
   init(): Promise<void> {
     if (!fs.existsSync(this.savePath)) {
       fs.mkdirSync(this.savePath, { recursive: true });
@@ -52,8 +46,8 @@ export class LocalFsStorage {
   }
 
   /**
-   * Reads one hex asset from disk with a lazy validated read stream.
-   * 지연 검증 읽기 스트림으로 디스크에서 하나의 16진수 자산을 읽습니다.
+   * Reads a hex asset from disk with a lazy validated read stream.
+   * 지연 검증 읽기 스트림으로 디스크에서 16진수 자산을 읽는다.
    */
   async read(hexPath: string): Promise<AssetReadResult> {
     const rootPath = path.resolve(this.savePath);
@@ -91,17 +85,14 @@ export class LocalFsStorage {
     };
   }
 
-  /**
-   * Opens one hex asset as a read result (same as read for local files).
-   * (로컬 파일에서는 read와 동일한) 하나의 16진수 자산을 읽기 결과로 엽니다.
-   */
+  /** Opens a hex asset as a read result (same as `read` for local files). 16진수 자산을 읽기 결과로 연다(로컬 파일에서는 `read`와 동일). */
   async openReadStream(hexPath: string): Promise<AssetReadResult> {
     return this.read(hexPath);
   }
 
   /**
-   * Reads a cached or freshly generated WebP thumbnail for one hex asset.
-   * 하나의 16진수 자산에 대해 캐시된 또는 새로 생성된 WebP 썸네일을 읽습니다.
+   * Reads a cached or freshly generated WebP thumbnail for a hex asset.
+   * 16진수 자산의 캐시된 또는 새로 생성된 WebP 썸네일을 읽는다.
    */
   async readThumbnail(
     hexPath: string,
@@ -145,10 +136,7 @@ export class LocalFsStorage {
     return generated ?? original;
   }
 
-  /**
-   * Generates and caches one local WebP thumbnail, best effort.
-   * 로컬 WebP 썸네일 하나를 생성하고 캐시하며, 최선 방식으로 시도합니다.
-   */
+  /** Generates and caches a local WebP thumbnail on a best-effort basis. 로컬 WebP 썸네일을 최선 시도로 생성하고 캐시한다. */
   async generateLocalThumbnail(
     originalPath: string,
     thumbPath: string | null,
@@ -178,15 +166,15 @@ export class LocalFsStorage {
         contentType: "image/webp",
       };
     } catch {
-      // fallback to original if thumbnail creation fails
-      // 썸네일 생성 실패 시 원본으로 폴백합니다.
+      // Fall back to original if thumbnail creation fails.
+      // 썸네일 생성 실패 시 원본으로 폴백한다.
       return null;
     }
   }
 
   /**
-   * Writes one hex asset buffer and refreshes its thumbnail asynchronously.
-   * 하나의 16진수 자산 버퍼를 기록하고 썸네일을 비동기로 갱신합니다.
+   * Writes a hex asset buffer and refreshes its thumbnail asynchronously.
+   * 16진수 자산 버퍼를 기록하고 썸네일을 비동기로 갱신한다.
    */
   async write(
     hexPath: string,
@@ -225,8 +213,8 @@ export class LocalFsStorage {
   }
 
   /**
-   * Moves one source file into storage and regenerates its thumbnail.
-   * 소스 파일 하나를 저장소로 이동시키고 썸네일을 다시 생성합니다.
+   * Moves a source file into storage and regenerates its thumbnail.
+   * 소스 파일을 저장소로 이동시키고 썸네일을 다시 생성한다.
    */
   async writeFromPath(
     hexPath: string,
@@ -270,8 +258,8 @@ export class LocalFsStorage {
   }
 
   /**
-   * Opens a write stream for one hex asset, refreshing thumbnails when done.
-   * 하나의 16진수 자산에 대한 기록 스트림을 열고 완료 시 썸네일을 갱신합니다.
+   * Opens a write stream for a hex asset and refreshes thumbnails when done.
+   * 16진수 자산의 기록 스트림을 열고 완료 시 썸네일을 갱신한다.
    */
   createWriteStream(hexPath: string): AssetWriteStreamHandle {
     const safeHexPath = normalizeAssetHexFilename(hexPath);
@@ -305,7 +293,7 @@ export class LocalFsStorage {
 
   /**
    * Removes one or more hex assets together with their cached thumbnails.
-   * 하나의 이상의 16진수 자산과 캐시된 썸네일을 함께 제거합니다.
+   * 하나 이상의 16진수 자산과 캐시된 썸네일을 함께 제거한다.
    */
   async remove(hexPaths: string | string[]): Promise<AssetRemovalResult> {
     const paths = Array.isArray(hexPaths) ? hexPaths : [hexPaths];
@@ -317,18 +305,15 @@ export class LocalFsStorage {
       try {
         if (fs.existsSync(fullPath)) await fs.promises.rm(fullPath);
       } catch {
-        // Ignore removal errors if file is absent
-        // 파일이 없는 경우 제거 오류를 무시합니다.
+        // Ignore removal errors if file is absent.
+        // 파일이 없는 경우 제거 오류를 무시한다.
       }
       await removeThumbnailsForHex(thumbDir, safeHexPath);
     }
     return { success: true };
   }
 
-  /**
-   * Lists decoded asset keys under the storage root, honoring a prefix.
-   * 저장소 루트 아래의 자산 키를 접두사와 함께 나열합니다.
-   */
+  /** Lists decoded asset keys under the storage root, honoring a prefix. 저장소 루트 아래의 자산 키를 접두사 필터와 함께 나열한다. */
   async list(prefix: string = ""): Promise<string[]> {
     if (!fs.existsSync(this.savePath)) return [];
 
@@ -345,20 +330,14 @@ export class LocalFsStorage {
     return result;
   }
 
-  /**
-   * Reports whether one joined asset path exists on disk.
-   * 하나의 결합된 자산 경로가 디스크에 존재하는지 보고합니다.
-   */
+  /** Reports whether a joined asset path exists on disk. 결합된 자산 경로가 디스크에 존재하는지 반환한다. */
   exists(hexPath: string): Promise<boolean> {
     return Promise.resolve(
       fs.existsSync(path.join(this.savePath, hexPath)),
     );
   }
 
-  /**
-   * Aggregates object count and total bytes of the storage root.
-   * 저장소 루트의 객체 수와 전체 바이트를 집계합니다.
-   */
+  /** Aggregates object count and total bytes of the storage root. 저장소 루트의 객체 수와 전체 바이트를 집계한다. */
   async getStats(): Promise<AssetStorageStats> {
     if (!fs.existsSync(this.savePath)) {
       return { totalObjects: 0, totalSizeBytes: 0 };
@@ -378,8 +357,7 @@ export class LocalFsStorage {
           totalSizeBytes += stat.size;
         }
       } catch {
-        // Ignore stat errors
-        // stat 오류를 무시합니다.
+        // Ignore stat errors. stat 오류를 무시한다.
       }
     }
     return {
@@ -389,10 +367,7 @@ export class LocalFsStorage {
     };
   }
 
-  /**
-   * Lists every stored asset with size and modification time details.
-   * 모든 저장 자산의 크기와 수정 시간 상세를 나열합니다.
-   */
+  /** Lists every stored asset with size and modification time details. 모든 저장 자산의 크기와 수정 시간 상세를 나열한다. */
   async getAssetDetails(): Promise<AssetDetailsReport> {
     if (!fs.existsSync(this.savePath)) {
       return {
@@ -421,8 +396,7 @@ export class LocalFsStorage {
           totalSizeBytes += stat.size;
         }
       } catch {
-        // Ignore stat error
-        // stat 오류를 무시합니다.
+        // Ignore stat error. stat 오류를 무시한다.
       }
     }
     return {
@@ -433,10 +407,7 @@ export class LocalFsStorage {
     };
   }
 
-  /**
-   * Deletes every local asset file and reports freed bytes.
-   * 모든 로컬 자산 파일을 삭제하고 해제된 바이트를 보고합니다.
-   */
+  /** Deletes every local asset file and reports freed bytes. 모든 로컬 자산 파일을 삭제하고 해제된 바이트를 반환한다. */
   async cleanLocalAssets(): Promise<{ deleted: number; freedBytes: number }> {
     if (!fs.existsSync(this.savePath)) return { deleted: 0, freedBytes: 0 };
 
@@ -454,8 +425,7 @@ export class LocalFsStorage {
           freedBytes += stat.size;
         }
       } catch {
-        // Ignore unlink error
-        // unlink 오류를 무시합니다.
+        // Ignore unlink error. unlink 오류를 무시한다.
       }
     }
     return { deleted, freedBytes };

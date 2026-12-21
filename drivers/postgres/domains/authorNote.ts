@@ -13,8 +13,8 @@ import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } f
 const authorNoteLog = namespaceLogger("authorNote");
 
 /**
- * PostgreSQL `AuthorNoteStorage` implementation conforming to `ISqlStorage["authorNote"]`.
- * `ISqlStorage["authorNote"]` 계약을 구현하는 PostgreSQL `AuthorNoteStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["authorNote"]` implementation.
+ * PostgreSQL `ISqlStorage["authorNote"]` 구현체다.
  */
 
 export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
@@ -26,7 +26,8 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
 
 
   /**
-   * Creates a handle without querying or checking existence
+   * Creates a handle without querying or checking existence.
+   * 조회나 존재 확인 없이 핸들을 생성한다.
    */
   ref(id: string): AuthorNote {
     return new AuthorNote(
@@ -37,7 +38,8 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
   }
 
   /**
-   * Checks existence and returns a handle; rejects with AuthorNoteError("missing")
+   * Checks existence and returns a handle; rejects with `AuthorNoteError("missing")`.
+   * 존재를 확인해 핸들을 반환한다. 없으면 `AuthorNoteError("missing")`으로 거부한다.
    */
   async load(id: string): Promise<AuthorNote> {
     const startedAt = Date.now();
@@ -60,7 +62,8 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
   }
 
   /**
-   * Reads all note fields, including content
+   * Reads all note fields, including content.
+   * 본문을 포함한 모든 노트 필드를 읽는다.
    */
   async read(id: string): Promise<AuthorNoteFields> {
     const startedAt = Date.now();
@@ -86,7 +89,8 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
   }
 
   /**
-   * Atomic patch; unspecified fields are preserved
+   * Atomically patches the note; unspecified fields are preserved.
+   * 노트를 원자적으로 부분 수정하며, 지정하지 않은 필드는 유지한다.
    */
   async update(id: string, patch: AuthorNoteUpdate): Promise<void> {
     const startedAt = Date.now();
@@ -148,7 +152,8 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
   }
 
   /**
-   * Creates a new author note
+   * Creates a new author note.
+   * 새 작가 노트를 생성한다.
    */
   async create(name: string, content = ""): Promise<AuthorNote> {
     const startedAt = Date.now();
@@ -186,7 +191,8 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
   }
 
   /**
-   * Deletes author note by ID
+   * Deletes an author note by ID.
+   * ID로 작가 노트를 삭제한다.
    */
   async delete(id: string): Promise<void> {
     const startedAt = Date.now();
@@ -220,7 +226,8 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
   }
 
   /**
-   * Total number of author notes
+   * Returns the total number of author notes.
+   * 전체 작가 노트 수를 반환한다.
    */
   async count(): Promise<number> {
     const startedAt = Date.now();
@@ -238,7 +245,8 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
   }
 
   /**
-   * Bounded range ordered by name then ID; never loads content
+   * Lists a bounded range ordered by name then ID without loading content.
+   * 본문을 로드하지 않고 이름·ID 순으로 정렬된 범위를 조회한다.
    */
   async list<K extends "name" | "updatedAt" = never>(
       options: { offset: number; limit: number },
@@ -285,7 +293,8 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
 
   readonly scriptWrite = {
     /**
-     * Get script write permission for author notes
+     * Gets script write permission for author notes.
+     * 작가 노트의 스크립트 쓰기 권한을 조회한다.
      */
     get: async (): Promise<boolean> => {
       const startedAt = Date.now();
@@ -304,7 +313,8 @@ export class AuthorNoteStorage implements ISqlStorageDomain<"authorNote"> {
     },
 
     /**
-     * Set script write permission for author notes
+     * Sets script write permission for author notes.
+     * 작가 노트의 스크립트 쓰기 권한을 설정한다.
      */
     set: async (enabled: boolean): Promise<void> => {
       const startedAt = Date.now();

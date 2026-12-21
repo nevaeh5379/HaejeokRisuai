@@ -62,7 +62,7 @@ import {
 } from "../api/storage/routes.ts";
 import { mapServerError } from "./serverError.ts";
 
-/** Builds a JSON error response without asserting the status code. */
+/** Builds a JSON error response with a validated HTTP status code. 검증된 HTTP 상태 코드로 JSON 오류 응답을 생성한다. */
 function jsonErrorResponse(
   body: { error: string; code?: string },
   status: number,
@@ -75,7 +75,7 @@ function jsonErrorResponse(
   });
 }
 
-/** Dependencies assembled by the Node process composition root. Node 프로세스 조립 루트가 조립하는 의존성입니다. */
+/** Dependencies assembled by the Node process composition root. Node 프로세스 조립 루트가 구성하는 의존성. */
 export interface NodeServerAppOptions {
   dbConfig: DbConfigRouteDependencies;
   auth: AuthRouteDependencies;
@@ -92,21 +92,18 @@ export interface NodeServerAppOptions {
   bulk: BulkRouteDependencies;
   proxy: ProxyRouteDependencies;
   storage: StorageRouteDependencies;
-  /** Registers process-wide middleware before route groups. 라우트 그룹 전에
-   * 프로세스 전역 미들웨어를 등록합니다. */
+  /** Registers process-wide middleware before route groups. 라우트 그룹 전에 프로세스 전역 미들웨어를 등록한다. */
   configureMiddleware?: (app: Hono) => void;
-  /** Registers Hono-native route modules that are not sub-apps. 서브 앱이 아닌
-   * Hono 네이티브 라우트 모듈을 등록합니다. */
+  /** Registers Hono-native route modules that are not sub-apps. 서브 앱이 아닌 Hono 네이티브 라우트 모듈을 등록한다. */
   configureRoutes?: (app: Hono) => void;
 }
 
 /**
- * Builds the root Hono application of the Node server.
- * Node 서버의 루트 Hono 애플리케이션을 만듭니다.
+ * Builds the root Hono application for the Node server.
+ * Node 서버의 루트 Hono 애플리케이션을 생성한다.
  *
- * @param options - Dependency bundles and composition hooks.
- *   의존성 번들과 조립 훅입니다.
- * @returns The root Hono application. 루트 Hono 애플리케이션입니다.
+ * @param options - Dependency bundles and composition hooks. 의존성 번들과 조립 훅.
+ * @returns Root Hono application. 루트 Hono 애플리케이션.
  */
 export function createNodeServerApp(options: NodeServerAppOptions) {
   const app = new Hono();

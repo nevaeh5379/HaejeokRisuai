@@ -10,8 +10,8 @@ import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } f
 const assetCatalogLog = namespaceLogger("assetCatalog");
 
 /**
- * PostgreSQL `AssetCatalogStorage` implementation conforming to `ISqlStorage["assetCatalog"]`.
- * `ISqlStorage["assetCatalog"]` 계약을 구현하는 PostgreSQL `AssetCatalogStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["assetCatalog"]` implementation.
+ * PostgreSQL `ISqlStorage["assetCatalog"]` 구현체다.
  */
 
 export class AssetCatalogStorage implements ISqlStorageDomain<"assetCatalog"> {
@@ -23,7 +23,8 @@ export class AssetCatalogStorage implements ISqlStorageDomain<"assetCatalog"> {
 
 
   /**
-   * Reads the catalog mirror state without touching catalog rows
+   * Reads the catalog mirror state without touching catalog rows.
+   * 카탈로그 행을 건드리지 않고 미러 상태를 읽는다.
    */
   async state(): Promise<AssetCatalogState> {
     const startedAt = Date.now();
@@ -39,7 +40,8 @@ export class AssetCatalogStorage implements ISqlStorageDomain<"assetCatalog"> {
   }
 
   /**
-   * Reads one ordered slice of the catalog under a prefix
+   * Reads one ordered slice of the catalog under a prefix.
+   * 접두사 아래 카탈로그의 정렬된 한 구간을 읽는다.
    */
   async page(
       prefix: string,
@@ -67,7 +69,8 @@ export class AssetCatalogStorage implements ISqlStorageDomain<"assetCatalog"> {
   }
 
   /**
-   * Counts catalog rows under a prefix without reading them
+   * Counts catalog rows under a prefix without reading them.
+   * 행을 읽지 않고 접두사 아래 카탈로그 행 수를 센다.
    */
   async count(prefix = ""): Promise<number> {
     const startedAt = Date.now();
@@ -82,7 +85,8 @@ export class AssetCatalogStorage implements ISqlStorageDomain<"assetCatalog"> {
   }
 
   /**
-   * Reports catalog object count and total byte size
+   * Reports catalog object count and total byte size.
+   * 카탈로그 객체 수와 전체 바이트 크기를 반환한다.
    */
   async stats(): Promise<AssetCatalogStats> {
     const startedAt = Date.now();
@@ -97,7 +101,8 @@ export class AssetCatalogStorage implements ISqlStorageDomain<"assetCatalog"> {
   }
 
   /**
-   * Writes entries, overwriting rows with the same key
+   * Writes entries, overwriting rows with the same key.
+   * 항목을 기록하며, 같은 키의 행은 덮어쓴다.
    */
   async upsert(entries: readonly AssetCatalogInput[]): Promise<number> {
     const startedAt = Date.now();
@@ -116,7 +121,8 @@ export class AssetCatalogStorage implements ISqlStorageDomain<"assetCatalog"> {
   }
 
   /**
-   * Deletes the given keys and returns the number removed
+   * Deletes the given keys and returns the number removed.
+   * 지정한 키를 삭제하고 삭제된 행 수를 반환한다.
    */
   async remove(keys: readonly string[]): Promise<number> {
     const startedAt = Date.now();
@@ -132,7 +138,8 @@ export class AssetCatalogStorage implements ISqlStorageDomain<"assetCatalog"> {
   }
 
   /**
-   * Replaces every catalog row inside a non-empty prefix
+   * Replaces every catalog row inside a non-empty prefix.
+   * 비어 있지 않은 접두사 안의 모든 카탈로그 행을 교체한다.
    */
   async replace(
       prefix: string,
@@ -157,7 +164,8 @@ export class AssetCatalogStorage implements ISqlStorageDomain<"assetCatalog"> {
   }
 
   /**
-   * Replaces the whole catalog and records the mirror state
+   * Replaces the whole catalog and records the mirror state.
+   * 전체 카탈로그를 교체하고 미러 상태를 기록한다.
    */
   async replaceAll(
       entries: readonly AssetCatalogInput[],

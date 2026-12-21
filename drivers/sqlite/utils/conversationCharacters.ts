@@ -214,14 +214,8 @@ export async function createCharacter(
 }
 
 /**
- * Projects requested character fields from a SQLite row, applying protocol
- * defaults for missing fields to match the PostgreSQL driver.
- * SQLite 행에서 요청된 캐릭터 필드를 투영하며, PostgreSQL 드라이버와 일치하도록
- * 누락된 필드에 프로토콜 기본값을 적용합니다.
- *
- * @param row - Raw character row from the `characters` table. `characters` 테이블의 원시 캐릭터 행입니다.
- * @param keys - Field names to project. 투영할 필드 이름 목록입니다.
- * @returns Projected character fields. 투영된 캐릭터 필드입니다.
+ * Projects requested character fields from a SQLite row, applying protocol defaults for missing fields.
+ * SQLite 행에서 요청된 캐릭터 필드를 투영하며 누락된 필드에 프로토콜 기본값을 적용한다.
  */
 const IDENTITY_KEYS = new Set(["chaId", "type", "id", "position"]);
 
@@ -442,11 +436,8 @@ export async function maxCharacterPosition(db: ISqliteExecutor): Promise<number>
 const VALID_GROUP_VIEW_SCREENS = new Set(["single", "multiple", "none", "emp"]);
 
 /**
- * Verifies that a group chat row (`kind = 'group'`) exists in SQLite.
- * SQLite에 그룹 채팅 행(`kind = 'group'`)이 존재하는지 검증합니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param id - Group chat ID. 그룹 채팅 ID입니다.
+ * Verifies that a group chat row (`kind = 'group'`) exists.
+ * 그룹 채팅 행(`kind = 'group'`)이 존재하는지 검증한다.
  */
 export async function assertGroupExists(
   db: ISqliteExecutor,
@@ -460,14 +451,8 @@ export async function assertGroupExists(
 }
 
 /**
- * Creates a new group chat row (`kind = 'group'`) appended at the end and returns its ID.
- * 새 그룹 채팅 행(`kind = 'group'`)을 끝에 추가하고 그 ID를 반환합니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param name - Display name. 표시 이름입니다.
- * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전을 전달받는 선택적 콜백입니다.
- * @param chaId - Optional explicit group chat ID. 선택적 명시 그룹 채팅 ID입니다.
- * @returns Created group chat ID. 생성된 그룹 채팅 ID입니다.
+ * Creates a group chat row (`kind = 'group'`) at the end and returns its ID.
+ * 그룹 채팅 행(`kind = 'group'`)을 끝에 추가하고 ID를 반환한다.
  */
 export async function createGroup(
   db: ISqliteExecutor,
@@ -510,14 +495,8 @@ export async function createGroup(
 }
 
 /**
- * Projects requested group chat fields from a SQLite row, applying protocol
- * defaults for missing fields to match the PostgreSQL driver.
- * SQLite 행에서 요청된 그룹 채팅 필드를 투영하며, PostgreSQL 드라이버와 일치하도록
- * 누락된 필드에 프로토콜 기본값을 적용합니다.
- *
- * @param row - Raw group row from the `characters` table. `characters` 테이블의 원시 그룹 행입니다.
- * @param keys - Validated field names to project. 투영할 검증된 필드 이름 목록입니다.
- * @returns Projected group chat fields. 투영된 그룹 채팅 필드입니다.
+ * Projects requested group chat fields from a SQLite row, applying protocol defaults for missing fields.
+ * SQLite 행에서 요청된 그룹 채팅 필드를 투영하며 누락된 필드에 프로토콜 기본값을 적용한다.
  */
 function projectGroupRow<K extends keyof GroupChatFields>(
   row: {
@@ -560,12 +539,7 @@ function projectGroupRow<K extends keyof GroupChatFields>(
 
 /**
  * Reads only the requested fields of a group chat by ID.
- * ID로 그룹 채팅의 요청된 필드만 읽습니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param id - Group chat ID. 그룹 채팅 ID입니다.
- * @param keys - Non-empty list of fields to project. 투영할 비어 있지 않은 필드 목록입니다.
- * @returns Projected group chat fields. 투영된 그룹 채팅 필드입니다.
+ * ID로 그룹 채팅의 요청된 필드만 읽는다.
  */
 export async function readGroup<K extends keyof GroupChatFields>(
   db: ISqliteExecutor,
@@ -588,13 +562,8 @@ export async function readGroup<K extends keyof GroupChatFields>(
 }
 
 /**
- * Batch-reads requested fields for multiple group chats in one query; missing and non-group IDs are omitted.
- * 여러 그룹 채팅의 요청된 필드를 단일 쿼리로 일괄 조회하며, 없거나 그룹이 아닌 ID는 제외됩니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param ids - Group chat IDs to read. 조회할 그룹 채팅 ID 목록입니다.
- * @param keys - Fields to project. 투영할 필드 목록입니다.
- * @returns Projected group chat records. 투영된 그룹 채팅 레코드 목록입니다.
+ * Batch-reads requested fields for multiple group chats in one query, omitting missing and non-group IDs.
+ * 여러 그룹 채팅의 요청된 필드를 단일 쿼리로 일괄 조회하며 없거나 그룹이 아닌 ID는 제외한다.
  */
 export async function readManyGroups<K extends keyof GroupChatFields>(
   db: ISqliteExecutor,
@@ -622,13 +591,8 @@ export async function readManyGroups<K extends keyof GroupChatFields>(
 }
 
 /**
- * Partially updates a group chat atomically in SQLite.
- * SQLite에서 그룹 채팅을 원자적으로 부분 수정합니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param id - Group chat ID. 그룹 채팅 ID입니다.
- * @param patch - Partial group chat fields to merge. 병합할 부분 그룹 채팅 필드입니다.
- * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전을 전달받는 선택적 콜백입니다.
+ * Partially updates a group chat atomically.
+ * 그룹 채팅을 원자적으로 부분 수정한다.
  */
 export async function updateGroup(
   db: ISqliteExecutor,

@@ -4,13 +4,11 @@
  * One `migrateLegacyBranchState()` for every vendor.
  *
  * The legacy `branchState` blob is planned by the shared
- * `buildLegacyBranchMigrationPlan`, and applying the plan is the same sequence
- * of deletes and inserts on every driver: only the statements differ, and the
- * dialect owns those. Two reads stay with the driver because they are single
- * vendor queries with no shared logic: the legacy state itself and the linear
- * message list.
- * 브랜치 마이그레이션 계획은 공용 모듈이 만들고, 적용 순서도 동일하므로 한 번만
- * 구현합니다. 방언별 단일 조회 두 개만 드라이버가 제공합니다.
+ * `buildLegacyBranchMigrationPlan`, and applying the plan follows the same
+ * delete/insert sequence on every driver. Only the dialect statements and two
+ * vendor reads stay with the driver.
+ * 브랜치 마이그레이션 계획은 공용 모듈이 만들고 적용 순서도 동일하므로 한 번만
+ * 구현한다. 방언별 문장과 단일 조회 두 개만 드라이버가 제공한다.
  */
 
 import type { SqlDialect } from "../../../../drivers/common/sqlDialect.ts";
@@ -55,7 +53,7 @@ export type BranchMigrationOptions = {
   newId: () => string;
 };
 
-/** One raw SQL row: dynamic JSON straight out of the driver. 드라이버가 반환한 원시 SQL 행입니다. */
+/** Raw SQL row returned by the driver. 드라이버가 반환한 원시 SQL 행. */
 type SqlRow = JsonObject;
 
 /** Parses JSON text and passes everything else through unchanged. */
@@ -99,8 +97,8 @@ export async function migrateLegacyBranchStateWith(
 }
 
 /**
- * Writes one migration plan: replace the graph, then the messages.
- * 하나의 마이그레이션 계획을 기록합니다. 그래프를 교체한 뒤 메시지를 기록합니다.
+ * Writes a migration plan: replace the graph, then the messages.
+ * 마이그레이션 계획을 기록한다. 그래프를 교체한 뒤 메시지를 기록한다.
  */
 async function applyBranchMigrationPlan(
   dialect: SqlDialect,
@@ -142,8 +140,8 @@ async function applyBranchMigrationPlan(
 }
 
 /**
- * Inserts every child-table row rebuilt from the split messages.
- * 분할된 메시지로부터 재구성한 자식 테이블 행들을 모두 삽입합니다.
+ * Inserts child-table rows rebuilt from split messages.
+ * 분할된 메시지에서 재구성한 자식 테이블 행들을 삽입한다.
  */
 async function insertMessageChildRows(
   dialect: SqlDialect,
@@ -200,8 +198,8 @@ async function insertMessageChildRows(
 }
 
 /**
- * Inserts the prompt toggle and prompt item child rows of the split messages.
- * 분할된 메시지의 프롬프트 토글 및 프롬프트 항목 자식 행들을 삽입합니다.
+ * Inserts prompt toggle and prompt item child rows of split messages.
+ * 분할된 메시지의 프롬프트 토글 및 프롬프트 항목 자식 행들을 삽입한다.
  */
 async function insertPromptChildRows(
   dialect: SqlDialect,
@@ -234,8 +232,8 @@ async function insertPromptChildRows(
 }
 
 /**
- * Inserts the migrated branch, link and active-branch rows of the plan.
- * 마이그레이션된 계획의 브랜치, 링크 및 활성 브랜치 행들을 삽입합니다.
+ * Inserts the migrated branch, link, and active-branch rows of the plan.
+ * 마이그레이션 계획의 브랜치, 링크 및 활성 브랜치 행들을 삽입한다.
  */
 async function insertBranchRows(
   dialect: SqlDialect,

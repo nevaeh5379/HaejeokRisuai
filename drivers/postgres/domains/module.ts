@@ -9,8 +9,8 @@ import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } f
 const moduleLog = namespaceLogger("module");
 
 /**
- * PostgreSQL `ModuleStorage` implementation conforming to `ISqlStorage["module"]`.
- * `ISqlStorage["module"]` 계약을 구현하는 PostgreSQL `ModuleStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["module"]` implementation.
+ * PostgreSQL `ISqlStorage["module"]` 구현체다.
  */
 
 export class ModuleStorage implements ISqlStorageDomain<"module"> {
@@ -22,7 +22,8 @@ export class ModuleStorage implements ISqlStorageDomain<"module"> {
 
 
   /**
-   * Creates a handle without querying or checking existence
+   * Creates a handle without querying or checking existence.
+   * 조회나 존재 확인 없이 핸들을 생성한다.
    */
   ref(id: string): Module {
     return new Module(
@@ -33,7 +34,8 @@ export class ModuleStorage implements ISqlStorageDomain<"module"> {
   }
 
   /**
-   * Checks existence; rejects if missing
+   * Checks existence and returns a handle; rejects if missing.
+   * 존재를 확인해 핸들을 반환하며, 없으면 거부한다.
    */
   async load(id: string): Promise<Module> {
     const startedAt = Date.now();
@@ -44,7 +46,8 @@ export class ModuleStorage implements ISqlStorageDomain<"module"> {
   }
 
   /**
-   * Read full module fields
+   * Reads full module fields.
+   * 전체 모듈 필드를 읽는다.
    */
   async read(id: string): Promise<ModuleFields> {
     const startedAt = Date.now();
@@ -59,7 +62,7 @@ export class ModuleStorage implements ISqlStorageDomain<"module"> {
 
   /**
    * Batch-reads full module fields for multiple IDs.
-   * 여러 ID의 전체 모듈 필드를 일괄 조회합니다.
+   * 여러 ID의 전체 모듈 필드를 일괄 조회한다.
    */
   async readMany(ids: readonly string[]): Promise<ModuleFields[]> {
     const startedAt = Date.now();
@@ -73,7 +76,8 @@ export class ModuleStorage implements ISqlStorageDomain<"module"> {
   }
 
   /**
-   * Update module
+   * Updates a module.
+   * 모듈을 수정한다.
    */
   async update(id: string, patch: ModuleUpdate): Promise<void> {
     const startedAt = Date.now();
@@ -94,7 +98,8 @@ export class ModuleStorage implements ISqlStorageDomain<"module"> {
   }
 
   /**
-   * Create module
+   * Creates a module.
+   * 모듈을 생성한다.
    */
   async create(name: string): Promise<Module> {
     const startedAt = Date.now();
@@ -112,7 +117,8 @@ export class ModuleStorage implements ISqlStorageDomain<"module"> {
   }
 
   /**
-   * Delete module
+   * Deletes a module.
+   * 모듈을 삭제한다.
    */
   async delete(id: string): Promise<void> {
     const startedAt = Date.now();
@@ -125,7 +131,8 @@ export class ModuleStorage implements ISqlStorageDomain<"module"> {
   }
 
   /**
-   * Count total modules
+   * Counts total modules.
+   * 전체 모듈 수를 반환한다.
    */
   async count(): Promise<number> {
     const startedAt = Date.now();
@@ -139,7 +146,8 @@ export class ModuleStorage implements ISqlStorageDomain<"module"> {
   }
 
   /**
-   * Ordered by position then ID; scripts, lore and assets are read only if requested
+   * Lists modules ordered by position then ID; scripts, lore, and assets load only when requested.
+   * 위치·ID 순으로 모듈을 조회한다. 스크립트·로어·에셋은 요청 시에만 읽는다.
    */
   async list<K extends keyof ModuleFields = never>(
       options: { offset: number; limit: number },
@@ -162,7 +170,8 @@ export class ModuleStorage implements ISqlStorageDomain<"module"> {
   }
 
   /**
-   * Move module to new position
+   * Moves a module to a new position.
+   * 모듈을 새 위치로 이동한다.
    */
   async move(id: string, position: number): Promise<void> {
     const startedAt = Date.now();

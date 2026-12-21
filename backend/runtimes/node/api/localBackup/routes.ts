@@ -8,7 +8,7 @@ import type { LocalBackupErrorMapping } from "../../backup/localBackupService.ts
 import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
 
-/** Dependencies for local backup routes. 로컬 백업 라우트의 의존성입니다. */
+/** Dependencies for local backup routes. 로컬 백업 라우트의 의존성. */
 export interface LocalBackupRouteDependencies {
   limiter: MiddlewareHandler;
   requireAuth: MiddlewareHandler;
@@ -362,7 +362,7 @@ function registerDatabaseStreamRoutes(
   );
 }
 
-/** Builds the local backup routes. 로컬 백업 라우트를 만듭니다. */
+/** Builds the local backup routes. 로컬 백업 라우트를 생성한다. */
 export function createLocalBackupRoutes(deps: LocalBackupRouteDependencies) {
   const app = new Hono();
   registerImportRoutes(app, deps);

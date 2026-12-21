@@ -19,7 +19,7 @@ import type { StorageRuntime } from "../storage/storageRuntime.ts";
 import type { AssetStorageManager } from "../storage/assetStorage.ts";
 import type { createBulkRestoreMutations } from "./bulkRestoreMutations.ts";
 
-/** Storage-sync session and finalize service. 저장소 동기화 세션·finalize 서비스입니다. */
+/** Storage-sync session and finalize service. 저장소 동기화 세션·finalize 서비스. */
 export interface StorageSyncService {
   readonly finalizeGate: StorageSyncFinalizeGate;
   readonly chunkSizeBytes: number;
@@ -211,7 +211,7 @@ function createSessionHandlers(context: StorageServiceContext): {
 
 /**
  * Creates the storage-sync service and its on-disk staging stores.
- * 저장소 동기화 서비스와 디스크 스테이징 저장소를 만듭니다.
+ * 저장소 동기화 서비스와 디스크 스테이징 저장소를 생성한다.
  */
 export function createStorageSyncService(
   savePath: string,

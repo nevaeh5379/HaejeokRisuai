@@ -6,8 +6,8 @@ import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts
 import type { LegacyObject } from "../../serverTypes.ts";
 
 /**
- * Dependencies the postgres-config routes reach through accessors.
- * postgres-config 라우트가 접근기를 통해 도달하는 의존성입니다.
+ * Dependencies for the postgres-config routes.
+ * postgres-config 라우트의 의존성.
  */
 export interface PostgresConfigRouteDependencies {
   limiter: MiddlewareHandler;
@@ -150,8 +150,8 @@ function registerConfigRoute(
 }
 
 /**
- * Builds the postgres-config routes with the node server's storage bound to
- * them. 노드 서버의 저장소를 연결해 postgres-config 라우트를 만듭니다.
+ * Builds the postgres-config routes bound to the node server storage.
+ * 노드 서버 저장소를 연결한 postgres-config 라우트를 생성한다.
  */
 export function createPostgresConfigRoutes(
   deps: PostgresConfigRouteDependencies,

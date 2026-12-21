@@ -224,12 +224,14 @@ function pruneDanglingInputs(output: ComfyApiWorkflow): void {
 
 /**
  * Converts the current graph workflow for sending to the API.
- * @note Node widgets are updated before serialization to prepare queueing.
+ * 현재 그래프 워크플로를 API 전송용 형식으로 변환함.
+ * @remarks Node widgets are updated before serialization to prepare queueing.
+ * 대기열 등록 준비를 위해 직렬화 전에 노드 위젯을 갱신함.
  *
- * @param graph The graph to convert.
- * @param options The options for the conversion.
- *  - `sortNodes`: Whether to sort the nodes by execution order.
- * @returns The workflow and node links
+ * @param graph - The graph to convert. 변환할 그래프.
+ * @param options - Conversion options (`sortNodes`: whether to sort nodes by execution order).
+ * 변환 옵션(`sortNodes`: 실행 순서대로 노드 정렬 여부).
+ * @returns The workflow and node links. 워크플로와 노드 링크.
  */
 export const graphToPrompt = async (
   graph: WorkflowGraph,

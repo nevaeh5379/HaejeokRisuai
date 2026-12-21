@@ -1,6 +1,6 @@
 /**
- * Typed model-job execution for the Node server.
- * Node 서버의 모델 잡 실행을 타이핑한 구현입니다.
+ * Durable model-job execution for the Node server.
+ * Node 서버의 내구성 모델 잡 실행 모듈.
  */
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -42,30 +42,30 @@ const TERMINAL = new Set<string>(MODEL_JOB_TERMINAL_STATUSES);
 
 /**
  * Minimal logger contract expected from the host server.
- * 호스트 서버가 제공해야 하는 최소 로거 계약입니다.
+ * 호스트 서버가 제공해야 하는 최소 로거 계약.
  */
 interface JobLogger {
   error: (message: string, ...args: LogArg[]) => void;
   warn?: (message: string, ...args: LogArg[]) => void;
 }
 
-/** Extra logger payload: JSON-safe values plus caught errors. 로거 추가 페이로드: JSON 안전 값과 캐치된 오류입니다. */
+/** Extra logger payload: JSON-safe values or caught errors. 로거 추가 페이로드 (JSON 안전 값 또는 오류). */
 type LogArg = JsonValue | Error;
 
 /**
- * Lifecycle phase emitted for the durable model-job realtime event.
- * 내구성 모델 잡 실시간 이벤트로 전파되는 생명주기 단계입니다.
+ * Lifecycle phase emitted for durable model-job realtime events.
+ * 내구성 모델 잡 실시간 이벤트의 생명주기 단계.
  */
 type ModelJobEventPhase = "created" | "terminal";
 
-/** Realtime listener invoked for created/terminal job phases. 생성·종료 단계에서 호출되는 실시간 리스너입니다. */
+/** Realtime listener invoked for created/terminal job phases. 생성 및 종료 단계에서 호출되는 실시간 리스너. */
 type ModelJobEventHandler = (
   phase: ModelJobEventPhase,
   job: DurableModelJobRecord,
   context: { sourceClientId?: string | null },
 ) => void;
 
-/** In-flight state tracked per running job. / 진행 중 잡마다 추적하는 상태입니다. */
+/** In-flight state tracked per running job. 실행 중인 잡별 진행 상태. */
 interface ActiveModelJob {
   id: string;
   controller: AbortController;
@@ -74,7 +74,7 @@ interface ActiveModelJob {
   sourceClientId: string | null;
 }
 
-/** Mutable state shared by every model-job helper. 모든 모델 잡 보조 함수가 공유하는 가변 상태입니다. */
+/** Mutable state shared by model-job helpers. 모델 잡 헬퍼가 공유하는 가변 상태. */
 interface ModelJobContext {
   root: string;
   metadataPath: string;
@@ -85,35 +85,35 @@ interface ModelJobContext {
   writeChain: Promise<void>;
 }
 
-/** Journal write-failure holder readable outside its listener. 리스너 밖에서도 읽을 수 있는 저널 쓰기 실패 홀더입니다. */
+/** Journal write-failure holder readable outside its listener. 리스너 외부에서 읽을 수 있는 저널 쓰기 실패 홀더. */
 interface WriteFailureState {
   error: Error | null;
 }
 
-/** Result shape for createJob. / 잡 생성 결과 형태입니다. */
+/** Result shape for `createJob`. `createJob` 결과 형태. */
 type CreateJobResult =
   | { jobId: string; runPromise: Promise<void> }
   | { error: string; httpStatus: number; jobId?: string };
 
-/** Result shape for claim/delete. / 잡 요청·삭제 결과 형태입니다. */
+/** Result shape for claim/delete operations. claim/delete 작업 결과 형태. */
 type MutationJobResult =
   | { success: true; aborted?: boolean; deleted?: boolean }
   | { error: string; httpStatus: number };
 
-/** Route registration options. / 라우트 등록 옵션입니다. */
+/** Route registration options. 라우트 등록 옵션. */
 interface RouteOptions {
   auth?: MiddlewareHandler;
   limiter?: MiddlewareHandler;
 }
 
-/** Options accepted by createModelJobManager. / 관리자 생성 옵션입니다. */
+/** Options accepted by `createModelJobManager`. `createModelJobManager` 옵션. */
 export interface ModelJobManagerOptions {
   saveDir?: string;
   logger?: JobLogger;
   onEvent?: ModelJobEventHandler | null;
 }
 
-/** Public manager surface. / 관리자의 공개 인터페이스입니다. */
+/** Public manager interface. 관리자의 공개 인터페이스. */
 export interface ModelJobManager {
   registerRoutes(app: Hono, options?: RouteOptions): void;
   createJob(
@@ -134,10 +134,9 @@ export interface ModelJobManager {
 
 /**
  * Checks whether a running record still has a live, non-aborted request.
- * A record whose in-flight request was already aborted must not block a new
- * generation for the chat.
- * 실행 중 레코드가 중단되지 않은 활성 요청을 아직 가지고 있는지 확인합니다.
- * 진행 중 요청이 이미 중단된 레코드는 채팅의 새 생성을 막아서는 안 됩니다.
+ * Aborted requests must not block a new generation for the chat.
+ * 실행 중 레코드가 중단되지 않은 활성 요청을 가지는지 확인한다.
+ * 이미 중단된 요청은 채팅의 새 생성을 막지 않는다.
  */
 function isRunningModelJobActive(
   record: DurableModelJobRecord,
@@ -150,25 +149,12 @@ function isRunningModelJobActive(
   return !job.controller.signal.aborted;
 }
 
-/**
- * Resolves the journal file path for one job.
- * 잡 하나의 저널 파일 경로를 결정하는 함수.
- *
- * @param root - Model-job save directory. 모델 잡 저장 디렉터리.
- * @param jobId - Job identifier. 잡 식별자.
- * @returns Absolute journal path. 절대 저널 경로.
- */
+/** Resolves the journal file path for a job. 잡의 저널 파일 경로를 반환한다. */
 function journalPathFor(root: string, jobId: string): string {
   return path.join(root, `${jobId}.journal`);
 }
 
-/**
- * Loads the metadata sidecar, ignoring first-run and damaged files.
- * 사이드카를 읽되 최초 실행·손상 파일은 무시하는 함수.
- *
- * @param metadataPath - Sidecar file path. 사이드카 파일 경로.
- * @returns Parsed durable records. 파싱된 내구성 레코드 목록.
- */
+/** Loads the metadata sidecar, ignoring first-run and damaged files. 사이드카를 읽으며 최초 실행 또는 손상 파일은 무시한다. */
 function loadModelJobRecords(metadataPath: string): DurableModelJobRecord[] {
   try {
     const parsed: unknown = JSON.parse(
@@ -181,13 +167,7 @@ function loadModelJobRecords(metadataPath: string): DurableModelJobRecord[] {
   return [];
 }
 
-/**
- * Serializes metadata writes through the shared write chain.
- * 공유 쓰기 체인으로 메타데이터 쓰기를 직렬화하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @returns The chained write promise. 체인된 쓰기 프라미스.
- */
+/** Serializes metadata writes through the shared write chain. 공유 쓰기 체인으로 메타데이터 쓰기를 직렬화한다. */
 function persistRecords(context: ModelJobContext): Promise<void> {
   const snapshot = JSON.stringify(context.records, null, 2);
   context.writeChain = context.writeChain
@@ -205,14 +185,7 @@ function persistRecords(context: ModelJobContext): Promise<void> {
   return context.writeChain;
 }
 
-/**
- * Finds one durable record by identifier.
- * 식별자로 내구성 레코드 하나를 찾는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param jobId - Job identifier. 잡 식별자.
- * @returns The record, or null when absent. 레코드 또는 누락 시 null.
- */
+/** Finds a durable record by identifier. 식별자로 내구성 레코드를 찾는다. */
 function findRecord(
   context: ModelJobContext,
   jobId: string,
@@ -220,14 +193,7 @@ function findRecord(
   return context.records.find((record) => record.id === jobId) || null;
 }
 
-/**
- * Merges live in-flight progress into a public record view.
- * 진행 중 상태를 공개 레코드 뷰에 병합하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param record - Stored record or null. 저장 레코드 또는 null.
- * @returns The merged public record, or null. 병합된 공개 레코드 또는 null.
- */
+/** Merges live in-flight progress into a public record view. 진행 중 상태를 공개 레코드 뷰에 병합한다. */
 function publicRecord(
   context: ModelJobContext,
   record: DurableModelJobRecord | null,
@@ -242,15 +208,7 @@ function publicRecord(
   return merged;
 }
 
-/**
- * Broadcasts one lifecycle event, never leaking listener failures.
- * 리스너 실패를 흘려보내지 않고 생명주기 이벤트 하나를 브로드캐스트하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param type - Lifecycle phase. 생명주기 단계.
- * @param record - Stored record. 저장 레코드.
- * @param eventContext - Origin client metadata. 출처 클라이언트 메타데이터.
- */
+/** Broadcasts a lifecycle event while swallowing listener failures. 리스너 실패를 전파하지 않고 생명주기 이벤트를 브로드캐스트한다. */
 function emitEvent(
   context: ModelJobContext,
   type: ModelJobEventPhase,
@@ -269,25 +227,13 @@ function emitEvent(
   }
 }
 
-/**
- * Wakes every queued waiter of one job.
- * 잡 하나의 대기 중인 알림 모두를 깨우는 함수.
- *
- * @param job - Active job state. 활성 잡 상태.
- */
+/** Wakes every queued waiter for a job. 잡의 대기 중인 모든 알림을 깨운다. */
 function notifyWaiters(job: ActiveModelJob): void {
   const waiters = job.waiters.splice(0);
   for (const wake of waiters) wake();
 }
 
-/**
- * Waits for the next journal update with a bounded tail timeout.
- * 제한된 대기 시간으로 다음 저널 갱신을 기다리는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param jobId - Job identifier. 잡 식별자.
- * @returns Resolves on update, wake or timeout. 갱신·알림·시간 초과 시 해결되는 프라미스.
- */
+/** Waits for the next journal update with a bounded timeout. 제한된 대기 시간으로 다음 저널 갱신을 기다린다. */
 function waitForEvent(context: ModelJobContext, jobId: string): Promise<void> {
   const job = context.activeJobs.get(jobId);
   if (!job) return Promise.resolve();
@@ -306,12 +252,7 @@ function waitForEvent(context: ModelJobContext, jobId: string): Promise<void> {
   });
 }
 
-/**
- * Drops expired and overflowed terminal records with their journals.
- * 만료·초과된 종료 레코드를 저널과 함께 제거하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- */
+/** Drops expired and overflowed terminal records along with their journals. 만료 또는 초과된 종료 레코드를 저널과 함께 제거한다. */
 function cleanupRecords(context: ModelJobContext): void {
   const now = Date.now();
   const terminal = context.records.filter((record) =>
@@ -351,37 +292,19 @@ function cleanupRecords(context: ModelJobContext): void {
   void persistRecords(context);
 }
 
-/**
- * Converts any caught value into an Error for logging and status.
- * 캐치된 임의 값을 로거·상태용 Error로 바꾸는 함수.
- *
- * @param error - Caught value. 캐치된 값.
- * @returns An Error instance. Error 인스턴스.
- */
+/** Converts any caught value into an `Error`. 캐치된 값을 `Error`로 변환한다. */
 function toError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-/**
- * Resolves the terminal status of a finished run.
- * 종료된 실행의 최종 상태를 결정하는 함수.
- *
- * @param failure - Captured failure, if any. 캡처된 실패 또는 없음.
- * @param aborted - Whether the job signal was aborted. 잡 신호 중단 여부.
- * @returns The persisted terminal status. 저장될 종료 상태.
- */
+/** Resolves the terminal status of a finished run. 종료된 실행의 최종 상태를 결정한다. */
 function finalStatus(failure: Error | null, aborted: boolean): ModelJobStatus {
   if (!failure) return "done";
   if (failure.name === "AbortError" || aborted) return "aborted";
   return "failed";
 }
 
-/**
- * Throws the shared AbortError when the job was cancelled.
- * 잡이 취소된 경우 공통 AbortError를 발생시키는 함수.
- *
- * @param job - Active job state. 활성 잡 상태.
- */
+/** Throws an `AbortError` when the job was cancelled. 잡이 취소된 경우 `AbortError`를 던진다. */
 function throwIfJobAborted(job: ActiveModelJob): void {
   if (!job.controller.signal.aborted) return;
   const error = new Error("Model job aborted");
@@ -389,14 +312,7 @@ function throwIfJobAborted(job: ActiveModelJob): void {
   throw error;
 }
 
-/**
- * Stores upstream status and content type on the durable record.
- * 상단 상태·콘텐츠 타입을 내구성 레코드에 저장하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param jobId - Job identifier. 잡 식별자.
- * @param upstream - Resolved upstream response. 결정된 상단 응답.
- */
+/** Stores upstream status and content type on the durable record. 상단 상태와 콘텐츠 타입을 내구성 레코드에 저장한다. */
 function applyUpstreamMetadata(
   context: ModelJobContext,
   jobId: string,
@@ -409,15 +325,7 @@ function applyUpstreamMetadata(
   record.contentType = typeof contentType === "string" ? contentType : null;
 }
 
-/**
- * Streams the upstream body into the journal with backpressure.
- * 배압을 적용해 상단 본문을 저널로 스트리밍하는 함수.
- *
- * @param job - Active job state. 활성 잡 상태.
- * @param body - Upstream response stream. 상단 응답 스트림.
- * @param stream - Journal write stream. 저널 쓰기 스트림.
- * @param writeFailure - Shared journal failure holder. 공유 저널 실패 홀더.
- */
+/** Streams the upstream body into the journal with backpressure. 배압을 적용해 상단 본문을 저널로 스트리밍한다. */
 async function copyUpstreamBody(
   job: ActiveModelJob,
   body: Readable,
@@ -437,14 +345,7 @@ async function copyUpstreamBody(
   if (writeFailure.error) throw writeFailure.error;
 }
 
-/**
- * Persists the terminal record, emits the event and frees the job slot.
- * 종료 레코드를 저장하고 이벤트를 전파하며 잡 슬롯을 해제하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param job - Finished job state. 종료된 잡 상태.
- * @param failure - Captured failure, if any. 캡처된 실패 또는 없음.
- */
+/** Persists the terminal record, emits the event, and frees the job slot. 종료 레코드를 저장하고 이벤트를 전파한 뒤 잡 슬롯을 해제한다. */
 async function finalizeJobRun(
   context: ModelJobContext,
   job: ActiveModelJob,
@@ -468,14 +369,7 @@ async function finalizeJobRun(
   notifyWaiters(job);
 }
 
-/**
- * Runs one job: fetch upstream, journal bytes, finalize state.
- * 잡 하나 실행: 상단 조회·바이트 저널링·상태 종료 처리.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param job - Active job state. 활성 잡 상태.
- * @param arg - Upstream request description. 상단 요청 정보.
- */
+/** Runs a job: fetch upstream, journal bytes, and finalize state. 잡을 실행해 상단 조회, 바이트 저널링, 종료 처리를 수행한다. */
 async function runJob(
   context: ModelJobContext,
   job: ActiveModelJob,
@@ -504,13 +398,7 @@ async function runJob(
   }
 }
 
-/**
- * Builds the upstream request from a normalized create request.
- * 정규화된 생성 요청으로 상단 요청을 구성하는 함수.
- *
- * @param request - Normalized create request. 정규화된 생성 요청.
- * @returns Upstream transport arguments. 상단 전송 인자.
- */
+/** Builds the upstream request from a normalized create request. 정규화된 생성 요청으로 상단 요청을 구성한다. */
 function buildUpstreamRequest(
   request: NormalizedCreateModelJobRequest,
 ): UpstreamRequestArg {
@@ -523,15 +411,7 @@ function buildUpstreamRequest(
   };
 }
 
-/**
- * Registers a new job, starts the detached run and returns its handle.
- * 새 잡을 등록하고 독립 실행을 시작해 핸들을 반환하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param request - Normalized create request. 정규화된 생성 요청.
- * @param eventContext - Origin client metadata. 출처 클라이언트 메타데이터.
- * @returns Job identifier and run promise. 잡 식별자와 실행 프라미스.
- */
+/** Registers a new job, starts the detached run, and returns its handle. 새 잡을 등록하고 독립 실행을 시작해 핸들을 반환한다. */
 function startModelJob(
   context: ModelJobContext,
   request: NormalizedCreateModelJobRequest,
@@ -564,14 +444,7 @@ function startModelJob(
   return { jobId: id, runPromise };
 }
 
-/**
- * Finds the live recoverable job already running for one chat.
- * 한 채팅에서 이미 실행 중인 활성 복구 가능 잡을 찾는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param chatId - Chat identifier. 채팅 식별자.
- * @returns The running record, or null. 실행 중 레코드 또는 null.
- */
+/** Finds the live recoverable job already running for a chat. 채팅에서 실행 중인 활성 복구 가능 잡을 찾는다. */
 function findRunningForChat(
   context: ModelJobContext,
   chatId: string,
@@ -585,15 +458,7 @@ function findRunningForChat(
   );
 }
 
-/**
- * Validates a create request and starts the job unless one already runs.
- * 생성 요청을 검증하고 이미 실행 중이 아니면 잡을 시작하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param arg - Raw create request. 원시 생성 요청.
- * @param eventContext - Origin client metadata. 출처 클라이언트 메타데이터.
- * @returns Created job handle or a client error. 생성된 잡 핸들 또는 클라이언트 오류.
- */
+/** Validates a create request and starts the job unless one is already running. 생성 요청을 검증하고 이미 실행 중이 아니면 잡을 시작한다. */
 function createJobRecord(
   context: ModelJobContext,
   arg: unknown,
@@ -617,14 +482,7 @@ function createJobRecord(
   return startModelJob(context, request, eventContext);
 }
 
-/**
- * Publicizes records, dropping any null view.
- * 레코드를 공개 뷰로 바꾸고 null을 제외하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param records - Stored records. 저장 레코드 목록.
- * @returns Public record views. 공개 레코드 뷰 목록.
- */
+/** Converts records to public views, omitting null entries. 레코드를 공개 뷰로 변환하고 null 항목을 제외한다. */
 function publicizeRecords(
   context: ModelJobContext,
   records: DurableModelJobRecord[],
@@ -637,14 +495,7 @@ function publicizeRecords(
   return result;
 }
 
-/**
- * Lists durable records for one requested filter.
- * 요청한 필터별 내구성 레코드를 나열하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param filter - Requested filter. 요청한 필터.
- * @returns Public records for the filter. 필터별 공개 레코드.
- */
+/** Lists durable records matching the requested filter. 요청한 필터에 맞는 내구성 레코드 목록을 반환한다. */
 function listJobRecords(
   context: ModelJobContext,
   filter: "active" | "unclaimed" | "running",
@@ -678,14 +529,7 @@ function listJobRecords(
   );
 }
 
-/**
- * Marks one terminal record as claimed by a client.
- * 종료된 레코드 하나를 클라이언트 요청 상태로 표시하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param jobId - Job identifier. 잡 식별자.
- * @returns Success or a client error. 성공 또는 클라이언트 오류.
- */
+/** Marks a terminal record as claimed by a client. 종료된 레코드를 클라이언트 수령 상태로 표시한다. */
 async function claimJobRecord(
   context: ModelJobContext,
   jobId: string,
@@ -701,14 +545,7 @@ async function claimJobRecord(
   return { success: true };
 }
 
-/**
- * Aborts a live job or deletes a finished one with its journal.
- * 활성 잡을 중단하거나 종료된 잡을 저널과 함께 삭제하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param jobId - Job identifier. 잡 식별자.
- * @returns Success flags or a client error. 성공 플래그 또는 클라이언트 오류.
- */
+/** Aborts a live job or deletes a finished one with its journal. 활성 잡을 중단하거나 종료된 잡을 저널과 함께 삭제한다. */
 async function deleteJobRecord(
   context: ModelJobContext,
   jobId: string,
@@ -730,15 +567,7 @@ async function deleteJobRecord(
   return { success: true, deleted: true };
 }
 
-/**
- * Polls until the journal starts receiving upstream bytes.
- * 저널이 상단 바이트 수신을 시작할 때까지 폴링하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param jobId - Job identifier. 잡 식별자.
- * @param signal - Client disconnect signal. 클라이언트 연결 끊김 신호.
- * @returns The waiting record, or null when gone. 대기 중인 레코드 또는 사라졌으면 null.
- */
+/** Polls until the journal starts receiving upstream bytes. 저널이 상단 바이트 수신을 시작할 때까지 폴링한다. */
 async function waitForUpstreamStart(
   context: ModelJobContext,
   jobId: string,
@@ -758,13 +587,7 @@ async function waitForUpstreamStart(
   return record;
 }
 
-/**
- * Builds the streaming response headers for one job.
- * 잡 하나의 스트리밍 응답 헤더를 만드는 함수.
- *
- * @param record - Durable record. 내구성 레코드.
- * @returns Response headers. 응답 헤더.
- */
+/** Builds streaming response headers for a job. 잡의 스트리밍 응답 헤더를 생성한다. */
 function buildStreamHeaders(record: DurableModelJobRecord): Headers {
   const headers = new Headers({
     "content-type": record.contentType || "application/octet-stream",
@@ -779,15 +602,7 @@ function buildStreamHeaders(record: DurableModelJobRecord): Headers {
   return headers;
 }
 
-/**
- * Pumps journal bytes into the response sink until the job ends.
- * 잡 종료까지 저널 바이트를 응답 싱크로 끌어내는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param jobId - Job identifier. 잡 식별자.
- * @param signal - Client disconnect signal. 클라이언트 연결 끊김 신호.
- * @param sink - Response byte sink. 응답 바이트 싱크.
- */
+/** Pumps journal bytes into the response sink until the job ends. 잡 종료 시까지 저널 바이트를 응답 싱크로 전송한다. */
 async function pumpJournal(
   context: ModelJobContext,
   jobId: string,
@@ -828,15 +643,7 @@ async function pumpJournal(
   }
 }
 
-/**
- * Streams one job journal as a response, waiting for upstream start.
- * 상단 시작을 기다려 잡 저널 하나를 응답으로 스트리밍하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param jobId - Job identifier. 잡 식별자.
- * @param signal - Client disconnect signal. 클라이언트 연결 끊김 신호.
- * @returns The streaming response. 스트리밍 응답.
- */
+/** Streams a job journal as a response after upstream starts. 상단 시작을 기다린 뒤 잡 저널을 응답으로 스트리밍한다. */
 async function streamJournal(
   context: ModelJobContext,
   jobId: string,
@@ -851,13 +658,7 @@ async function streamJournal(
   });
 }
 
-/**
- * Maps an internal status onto a client error status literal.
- * 내부 상태를 클라이언트 오류 상태 리터럴로 바꾸는 함수.
- *
- * @param status - Internal status. 내부 상태.
- * @returns A contentful client error status. 본문이 있는 클라이언트 오류 상태.
- */
+/** Maps an internal status code to a client error status literal. 내부 상태 코드를 클라이언트 오류 상태 리터럴로 매핑한다. */
 function toJobErrorStatus(status: number): 400 | 404 | 409 | 413 {
   if (status === 404) return 404;
   if (status === 409) return 409;
@@ -865,14 +666,7 @@ function toJobErrorStatus(status: number): 400 | 404 | 409 | 413 {
   return 400;
 }
 
-/**
- * Resolves the list filter from query flags without nested ternaries.
- * 중첩 삼항 없이 쿼리 플래그에서 목록 필터를 결정하는 함수.
- *
- * @param active - Active filter query value. 활성 필터 쿼리 값.
- * @param unclaimed - Unclaimed filter query value. 미요청 필터 쿼리 값.
- * @returns The filter or null when neither flag is set. 필터 또는 두 플래그 모두 없을 때 null.
- */
+/** Resolves the list filter from query flags. 쿼리 플래그에서 목록 필터를 결정한다. */
 function listFilterFromQuery(
   active: string | undefined,
   unclaimed: string | undefined,
@@ -882,14 +676,7 @@ function listFilterFromQuery(
   return null;
 }
 
-/**
- * Registers collection routes for creating and listing jobs.
- * 잡 생성·목록 컬렉션 라우트를 등록하는 함수.
- *
- * @param app - Hono application. Hono 앱.
- * @param guards - Route guard middlewares. 라우트 보호 미들웨어.
- * @param manager - Model-job manager surface. 모델 잡 관리자 표면.
- */
+/** Registers collection routes for creating and listing jobs. 잡 생성 및 목록 조회 라우트를 등록한다. */
 function registerCollectionRoutes(
   app: Hono,
   guards: MiddlewareHandler[],
@@ -923,14 +710,7 @@ function registerCollectionRoutes(
   });
 }
 
-/**
- * Registers per-job routes for streaming, reading, claiming and deleting.
- * 잡별 스트리밍·조회·요청·삭제 라우트를 등록하는 함수.
- *
- * @param app - Hono application. Hono 앱.
- * @param guards - Route guard middlewares. 라우트 보호 미들웨어.
- * @param manager - Model-job manager surface. 모델 잡 관리자 표면.
- */
+/** Registers per-job routes for streaming, reading, claiming, and deleting. 잡별 스트리밍, 조회, 수령, 삭제 라우트를 등록한다. */
 function registerItemRoutes(
   app: Hono,
   guards: MiddlewareHandler[],
@@ -974,14 +754,7 @@ function registerItemRoutes(
   });
 }
 
-/**
- * Registers all model-job routes with caller-provided guards.
- * 전달받은 보호 미들웨어로 모든 모델 잡 라우트를 등록하는 함수.
- *
- * @param app - Hono application. Hono 앱.
- * @param options - Auth and limiter middlewares. 인증·제한 미들웨어.
- * @param manager - Model-job manager surface. 모델 잡 관리자 표면.
- */
+/** Registers all model-job routes with the provided guards. 전달받은 보호 미들웨어로 모든 모델 잡 라우트를 등록한다. */
 function registerModelJobRoutes(
   app: Hono,
   options: RouteOptions,
@@ -992,12 +765,7 @@ function registerModelJobRoutes(
   registerItemRoutes(app, guards, manager);
 }
 
-/**
- * Marks jobs interrupted by a server restart as failed.
- * 서버 재시작으로 중단된 잡을 실패로 표시하는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- */
+/** Marks jobs interrupted by a server restart as failed. 서버 재시작으로 중단된 잡을 실패로 표시한다. */
 function recoverInterruptedJobs(context: ModelJobContext): void {
   const restartTime = Date.now();
   let recovered = false;
@@ -1011,13 +779,7 @@ function recoverInterruptedJobs(context: ModelJobContext): void {
   if (recovered) void persistRecords(context);
 }
 
-/**
- * Stops the cleanup timer and waits for every active job to drain.
- * 정리 타이머를 멈추고 모든 활성 잡의 종료를 기다리는 함수.
- *
- * @param context - Shared model-job state. 공유 모델 잡 상태.
- * @param cleanupTimer - Interval handle. 인터벌 핸들.
- */
+/** Stops the cleanup timer and waits for active jobs to finish. 정리 타이머를 멈추고 모든 활성 잡의 종료를 기다린다. */
 async function closeManager(
   context: ModelJobContext,
   cleanupTimer: NodeJS.Timeout,
@@ -1036,10 +798,10 @@ async function closeManager(
 
 /**
  * Creates the durable model-job manager for the Node server.
- * Node 서버의 내구성 모델 잡 관리자를 만드는 함수.
+ * Node 서버의 내구성 모델 잡 관리자를 생성한다.
  *
- * @param options - Save directory, logger and event hook. 저장 디렉터리·로거·이벤트 훅.
- * @returns The manager surface. 관리자 표면.
+ * @param options - Save directory, logger, and event hook. 저장 디렉터리, 로거, 이벤트 훅.
+ * @returns Manager instance. 관리자 인스턴스.
  */
 export function createModelJobManager({
   saveDir,

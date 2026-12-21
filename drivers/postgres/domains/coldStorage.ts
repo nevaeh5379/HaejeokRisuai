@@ -4,8 +4,8 @@ import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } f
 const coldStorageLog = namespaceLogger("coldStorage");
 
 /**
- * PostgreSQL `ColdStorage` implementation conforming to `ISqlStorage["coldStorage"]`.
- * `ISqlStorage["coldStorage"]` 계약을 구현하는 PostgreSQL `ColdStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["coldStorage"]` implementation.
+ * PostgreSQL `ISqlStorage["coldStorage"]` 구현체다.
  */
 
 export class ColdStorage implements ISqlStorageDomain<"coldStorage"> {
@@ -17,7 +17,8 @@ export class ColdStorage implements ISqlStorageDomain<"coldStorage"> {
 
 
   /**
-   * Total number of cold storage archives
+   * Returns the total number of cold storage archives.
+   * 전체 콜드 스토리지 아카이브 수를 반환한다.
    */
   async count(): Promise<number> {
     const startedAt = Date.now();
@@ -31,7 +32,8 @@ export class ColdStorage implements ISqlStorageDomain<"coldStorage"> {
   }
 
   /**
-   * Keys only, ordered lexically
+   * Returns archive keys ordered lexically.
+   * 사전순으로 정렬된 아카이브 키를 반환한다.
    */
   async keys(options: {
       offset: number;
@@ -51,7 +53,8 @@ export class ColdStorage implements ISqlStorageDomain<"coldStorage"> {
   }
 
   /**
-   * Missing archives return null
+   * Reads a cold storage payload; returns `null` when missing.
+   * 콜드 스토리지 페이로드를 읽는다. 없으면 `null`을 반환한다.
    */
   async get(key: string): Promise<unknown | null> {
     const startedAt = Date.now();
@@ -66,7 +69,8 @@ export class ColdStorage implements ISqlStorageDomain<"coldStorage"> {
   }
 
   /**
-   * Set cold storage payload
+   * Sets a cold storage payload.
+   * 콜드 스토리지 페이로드를 저장한다.
    */
   async set(key: string, value: unknown): Promise<void> {
     const startedAt = Date.now();
@@ -79,7 +83,8 @@ export class ColdStorage implements ISqlStorageDomain<"coldStorage"> {
   }
 
   /**
-   * Deletes specified archives and returns the number removed; duplicate keys count once
+   * Deletes specified archives and returns the number removed; duplicate keys count once.
+   * 지정한 아카이브를 삭제하고 삭제된 수를 반환한다. 중복 키는 한 번만 센다.
    */
   async delete(keys: readonly string[]): Promise<number> {
     const startedAt = Date.now();
@@ -96,7 +101,8 @@ export class ColdStorage implements ISqlStorageDomain<"coldStorage"> {
   }
 
   /**
-   * Prune archives not in the retained list
+   * Prunes archives not in the retained list.
+   * 보존 목록에 없는 아카이브를 정리한다.
    */
   async prune(retainedKeys: readonly string[]): Promise<number> {
     const startedAt = Date.now();

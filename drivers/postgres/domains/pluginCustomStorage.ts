@@ -5,8 +5,8 @@ import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } f
 const pluginStorageLog = namespaceLogger("pluginCustomStorage");
 
 /**
- * PostgreSQL `PluginCustomStorage` implementation conforming to `ISqlStorage["pluginCustomStorage"]`.
- * `ISqlStorage["pluginCustomStorage"]` 계약을 구현하는 PostgreSQL `PluginCustomStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["pluginCustomStorage"]` implementation.
+ * PostgreSQL `ISqlStorage["pluginCustomStorage"]` 구현체다.
  */
 
 export class PluginCustomStorage implements ISqlStorageDomain<"pluginCustomStorage"> {
@@ -18,7 +18,8 @@ export class PluginCustomStorage implements ISqlStorageDomain<"pluginCustomStora
 
 
   /**
-   * Total number of plugin custom storage keys
+   * Returns the total number of plugin custom storage keys.
+   * 전체 플러그인 커스텀 스토리지 키 수를 반환한다.
    */
   async count(): Promise<number> {
     const startedAt = Date.now();
@@ -32,7 +33,8 @@ export class PluginCustomStorage implements ISqlStorageDomain<"pluginCustomStora
   }
 
   /**
-   * Keys only, ordered lexically
+   * Returns keys ordered lexically.
+   * 사전순으로 정렬된 키를 반환한다.
    */
   async keys(options: {
       offset: number;
@@ -55,7 +57,8 @@ export class PluginCustomStorage implements ISqlStorageDomain<"pluginCustomStora
   }
 
   /**
-   * Missing keys return undefined
+   * Reads a value; returns `undefined` when missing.
+   * 값을 읽는다. 키가 없으면 `undefined`를 반환한다.
    */
   async get(key: string): Promise<PluginStorageValue> {
     const startedAt = Date.now();
@@ -70,7 +73,8 @@ export class PluginCustomStorage implements ISqlStorageDomain<"pluginCustomStora
   }
 
   /**
-   * Set plugin custom storage value
+   * Sets a plugin custom storage value.
+   * 플러그인 커스텀 스토리지 값을 저장한다.
    */
   async set(key: string, value: PluginStorageValue): Promise<void> {
     const startedAt = Date.now();
@@ -88,7 +92,8 @@ export class PluginCustomStorage implements ISqlStorageDomain<"pluginCustomStora
   }
 
   /**
-   * Missing keys are a no-op
+   * Deletes a key; missing keys are a no-op.
+   * 키를 삭제한다. 없는 키는 무시한다.
    */
   async delete(key: string): Promise<void> {
     const startedAt = Date.now();
@@ -105,7 +110,8 @@ export class PluginCustomStorage implements ISqlStorageDomain<"pluginCustomStora
   }
 
   /**
-   * Clear all plugin custom storage entries
+   * Clears all plugin custom storage entries.
+   * 모든 플러그인 커스텀 스토리지 항목을 비운다.
    */
   async clear(): Promise<void> {
     const startedAt = Date.now();

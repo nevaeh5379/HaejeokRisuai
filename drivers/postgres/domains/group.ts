@@ -60,11 +60,11 @@ const GROUP_MEMBER_KEYS = new Set<keyof GroupChatFields>([
   "characterActive",
 ]);
 
-/** Cast-free keyed lookup over the group column schema constant. */
+/** Keyed lookup over the group column schema constant. 그룹 컬럼 스키마 상수의 키 조회 맵. */
 const GROUP_COLUMN_INDEX: { [key: string]: keyof CharactersTable } =
   GROUP_FIELD_COLUMNS;
 
-/** Cast-free keyed lookup over the shared character relation constants. */
+/** Keyed lookup over the shared character relation constants. 공용 캐릭터 관계 상수의 키 조회 맵. */
 const GROUP_RELATION_INDEX: { [key: string]: CharacterRelation } =
   CHARACTER_RELATIONS;
 
@@ -84,7 +84,7 @@ const GROUP_RELATION_KEYS: readonly GroupSharedRelationKey[] = [
 ];
 const GROUP_RELATION_KEY_SET = new Set<string>(GROUP_RELATION_KEYS);
 
-/** One member of `CHARACTER_RELATIONS` for a shared group relation key. */
+/** One member of `CHARACTER_RELATIONS` for a shared group relation key. 공용 그룹 관계 키에 대한 `CHARACTER_RELATIONS` 멤버. */
 type GroupRelationSpec =
   (typeof CHARACTER_RELATIONS)[GroupSharedRelationKey];
 
@@ -122,14 +122,14 @@ function setNullableColumn(
   return { ...target, [column]: value === undefined ? null : value };
 }
 
-/** Row payload loaded for one group projection. */
+/** Row payload loaded for one group projection. 단일 그룹 투영을 위해 로드한 행 페이로드. */
 type GroupReadLoad = {
   attributes: JsonRecord;
   relations: Partial<Record<string, JsonObject[]>>;
   members: Selectable<GroupMembersTable>[];
 };
 
-/** Selected `character.characters` row projected by a group read. */
+/** Selected `character.characters` row projected by a group read. 그룹 읽기에서 투영할 `character.characters` 행. */
 type GroupReadRow = Partial<Selectable<CharactersTable>>;
 
 function memberProjection(
@@ -189,13 +189,12 @@ function projectGroupKey(
 /**
  * Projects requested group chat fields from a PostgreSQL row plus loaded
  * attributes, shared relations, and `character.group_members` rows.
- * PostgreSQL 행과 로드된 속성, 공용 관계, `character.group_members` 행에서
- * 요청된 그룹 채팅 필드를 투영합니다.
+ * PostgreSQL 행과 로드된 속성·공용 관계·`character.group_members` 행에서 요청된 그룹 채팅 필드를 투영한다.
  *
- * @param row - Selected columns from `character.characters`. `character.characters`에서 조회한 컬럼입니다.
- * @param keys - Validated field keys to project. 투영할 검증된 필드 키 목록입니다.
- * @param loaded - Loaded attributes, shared relations and member rows. 로드된 속성, 공용 관계, 멤버 행입니다.
- * @returns Projected group chat fields. 투영된 그룹 채팅 필드입니다.
+ * @param row - Selected columns from `character.characters`. `character.characters`에서 조회한 컬럼.
+ * @param keys - Field keys to project. 투영할 필드 키 목록.
+ * @param loaded - Loaded attributes, shared relations, and member rows. 로드된 속성·공용 관계·멤버 행.
+ * @returns Projected group chat fields. 투영된 그룹 채팅 필드.
  */
 function decodeGroupReadRow<K extends keyof GroupChatFields>(
   row: GroupReadRow,
@@ -219,8 +218,8 @@ function decodeGroupReadRow<K extends keyof GroupChatFields>(
 }
 
 /**
- * PostgreSQL `GroupStorage` implementation conforming to `ISqlStorage["group"]`.
- * `ISqlStorage["group"]` 계약을 구현하는 PostgreSQL `GroupStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["group"]` implementation.
+ * PostgreSQL `ISqlStorage["group"]` 구현체다.
  */
 export class GroupStorage implements ISqlStorageDomain<"group"> {
   private readonly ctx: PostgresDomainContext;
@@ -230,8 +229,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
   }
 
   /**
-   * Batch loader of `character.attributes` grouped by `character_id`.
-   * `character_id`별로 묶인 캐릭터 속성 배치 로더입니다.
+   * Batch-loads `character.attributes` grouped by `character_id`.
+   * `character.attributes`를 `character_id`별로 묶어 배치 로드한다.
    */
   private async readAttributesMany(
     ids: readonly string[],
@@ -254,8 +253,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
   }
 
   /**
-   * Batch loader of `character.group_members` grouped by `group_id`.
-   * `group_id`별로 묶인 그룹 멤버 배치 로더입니다.
+   * Batch-loads `character.group_members` grouped by `group_id`.
+   * `character.group_members`를 `group_id`별로 묶어 배치 로드한다.
    */
   private async readMembersMany(
     ids: readonly string[],
@@ -321,8 +320,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
   }
 
   /**
-   * Batch loader of shared character relation tables grouped by `character_id`.
-   * `character_id`별로 묶인 공용 캐릭터 관계 테이블 배치 로더입니다.
+   * Batch-loads shared character relation tables grouped by `character_id`.
+   * 공용 캐릭터 관계 테이블을 `character_id`별로 묶어 배치 로드한다.
    */
   private async readRelationsMany(
     ids: readonly string[],
@@ -371,7 +370,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
   }
 
   /**
-   * Splits validated read keys into columns, member and attribute projections.
+   * Splits read keys into column, member, and attribute projections.
+   * 읽기 키를 컬럼·멤버·속성 투영으로 나눈다.
    */
   private planGroupKeys(
     unique: readonly (keyof GroupChatFields)[],
@@ -399,7 +399,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
 
   /**
    * Creates a lazy group chat handle without querying the database.
-   * 데이터베이스를 조회하지 않고 지연 그룹 채팅 핸들을 생성합니다.
+   * 데이터베이스 조회 없이 지연 그룹 채팅 핸들을 생성한다.
    */
   ref(id: string): GroupChat {
     return new GroupChat(
@@ -410,8 +410,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
   }
 
   /**
-   * Loads a group chat handle after verifying that the row exists with `kind = 'group'`.
-   * `kind = 'group'` 행의 존재를 확인한 뒤 그룹 채팅 핸들을 반환합니다.
+   * Loads a group chat handle after verifying the row exists with `kind = 'group'`.
+   * `kind = 'group'` 행의 존재를 확인한 뒤 그룹 채팅 핸들을 반환한다.
    */
   async load(id: string): Promise<GroupChat> {
     const startedAt = Date.now();
@@ -430,7 +430,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
 
   /**
    * Creates a new group chat row (`kind = 'group'`) and returns its handle.
-   * 새 그룹 채팅 행(`kind = 'group'`)을 생성하고 핸들을 반환합니다.
+   * 새 그룹 채팅 행(`kind = 'group'`)을 생성하고 핸들을 반환한다.
    */
   async create(name: string, chaId?: string): Promise<GroupChat> {
     const startedAt = Date.now();
@@ -453,7 +453,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
 
   /**
    * Reads only the requested fields of a group chat.
-   * 그룹 채팅에서 요청된 필드만 읽습니다.
+   * 그룹 채팅에서 요청된 필드만 읽는다.
    */
   async read<K extends keyof GroupChatFields>(
     id: string,
@@ -494,7 +494,7 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
 
   /**
    * Batch-reads requested fields for multiple group chats; missing and non-group IDs are omitted.
-   * 여러 그룹 채팅의 요청된 필드를 일괄 조회하며, 없거나 그룹이 아닌 ID는 제외됩니다.
+   * 여러 그룹 채팅의 요청된 필드를 일괄 조회하며, 없거나 그룹이 아닌 ID는 제외한다.
    */
   async readMany<K extends keyof GroupChatFields>(
     ids: readonly string[],
@@ -651,7 +651,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
   }
 
   /**
-   * Classifies a group patch into column, relation and attribute deltas.
+   * Classifies a group patch into column, relation, and attribute deltas.
+   * 그룹 패치를 컬럼·관계·속성 변경분으로 분류한다.
    */
   private classifyGroupPatch(
     id: string,
@@ -693,10 +694,8 @@ export class GroupStorage implements ISqlStorageDomain<"group"> {
   }
 
   /**
-   * Partially updates a group chat atomically, safely merging partial member array patches
-   * into `character.group_members`.
-   * 그룹 채팅을 원자적으로 부분 수정하며, 멤버 배열의 부분 패치도 `character.group_members`에
-   * 안전하게 병합합니다.
+   * Atomically updates a group chat, merging partial member array patches into `character.group_members`.
+   * 그룹 채팅을 원자적으로 부분 수정하며, 멤버 배열의 부분 패치를 `character.group_members`에 병합한다.
    */
   async update(id: string, patch: GroupChatUpdate): Promise<void> {
     const startedAt = Date.now();

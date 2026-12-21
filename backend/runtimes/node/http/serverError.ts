@@ -1,20 +1,12 @@
 import type { ServerError } from "../serverTypes.ts";
 
 /**
- * Narrows a thrown value into the server error shape.
+ * Narrows a thrown value into the server error shape while preserving vendor
+ * fields (`code`, `status`, `revision`).
+ * 예외 값을 서버 오류 형태로 좁히며 벤더 필드(`code`, `status`, `revision`)를 유지한다.
  *
- * `strict` makes catch-clause variables `unknown`, and this server reads vendor
- * fields (`code`, `status`, `revision`) that only exist on the driver's error
- * subclasses. The narrowing keeps those reads type-safe without losing the
- * fields the response layers report.
- * `strict` 때문에 catch 변수는 `unknown`이 되지만, 이 서버는 드라이버 오류
- * 하위 클래스에만 있는 벤더 필드(`code`, `status`, `revision`)를 읽습니다. 이
- * 좁히기를 통해 응답 계층이 보고하는 필드를 잃지 않으면서 타입 안전성을
- * 유지합니다.
- *
- * @param error - Thrown value of any type. 임의 타입의 발생 값입니다.
- * @returns The same error when it is an Error, otherwise a wrapping Error.
- *   Error이면 그대로, 아니면 감싼 Error입니다.
+ * @param error - Thrown value. 발생한 예외 값.
+ * @returns Original Error instance, or a wrapping Error. Error이면 그대로, 아니면 감싼 Error.
  */
 export function toServerError(error: unknown): ServerError {
   if (error instanceof Error) return error;
@@ -53,18 +45,15 @@ const FRIENDLY_ERROR_MESSAGES: Record<string, string> = {
 };
 
 /**
- * The status and JSON body one failed request maps to.
- * 하나의 실패한 요청이 매핑되는 상태와 JSON 본문입니다.
+ * Status code and JSON body mapped from a failed request.
+ * 실패한 요청이 매핑되는 상태 코드와 JSON 본문.
  */
 export interface MappedServerError {
   status: number;
   body: { error: string; code?: string };
 }
 
-/**
- * Picks the first integer status candidate, falling back to 500.
- * 정수 상태 후보 중 첫 것을 고르고, 없으면 500으로 대체합니다.
- */
+/** Picks the first integer status candidate, falling back to 500. 정수 상태 후보 중 첫 값을 고르며 없으면 500을 반환한다. */
 function resolveStatusCode(
   status: number | undefined,
   fallbackStatus: number | undefined,
@@ -74,10 +63,7 @@ function resolveStatusCode(
   return 500;
 }
 
-/**
- * Finds the first friendly-error key among the error name and vendor fields.
- * 에러 이름과 벤더 필드 중 첫friendly 에러 키를 찾습니다.
- */
+/** Finds the first friendly-error key among error name and vendor fields. 오류 이름과 벤더 필드에서 첫 친숙한 오류 키를 찾는다. */
 function firstFriendlyErrorKey(values: (string | undefined)[]): string {
   for (const value of values) {
     if (typeof value === "string" && Object.hasOwn(FRIENDLY_ERROR_MESSAGES, value)) {
@@ -89,13 +75,11 @@ function firstFriendlyErrorKey(values: (string | undefined)[]): string {
 
 /**
  * Maps a thrown value into the error response used by the root Hono app.
- * 발생 값을 루트 Hono 앱이 사용하는 에러 응답으로 매핑합니다.
+ * 예외 값을 루트 Hono 앱의 오류 응답으로 매핑한다.
  *
- * @param error - Thrown value of any type. 임의 타입의 발생 값입니다.
- * @param context - Method and path used for the server-side log line.
- *   서버 측 로그 줄에 쓰이는 메서드와 경로입니다.
- * @returns The status and body to send to the client. 클라이언트에 보낼 상태와
- *   본문입니다.
+ * @param error - Thrown value. 발생한 예외 값.
+ * @param context - Method and path for server-side logging. 서버 로그용 메서드 및 경로.
+ * @returns Status code and JSON body for the client. 클라이언트용 상태 코드와 JSON 본문.
  */
 export function mapServerError(
   error: unknown,
@@ -122,10 +106,8 @@ export function mapServerError(
     );
   }
 
-  // The code key is absent rather than undefined, so the mapped body matches
-  // the serialized wire shape exactly.
-  // code 키는 undefined가 아니라 부재 상태로, 매핑된 본문이 직렬화된 와이어
-  // 형태와 정확히 일치하게 합니다.
+  // Omit `code` rather than setting it to undefined to match the wire shape.
+  // 와이어 형식과 일치하도록 `code` 키는 undefined 대신 생략한다.
   const body: { error: string; code?: string } = { error: message };
   if (errorKey !== "") body.code = errorKey;
 

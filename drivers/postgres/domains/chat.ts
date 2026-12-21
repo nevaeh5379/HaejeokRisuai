@@ -32,7 +32,7 @@ import { type ISqlStorageDomain,
 
 const chatLog = namespaceLogger("chat");
 
-/** Row shape read back from `character.chat_folders` for reordering. */
+/** Row shape read back from `character.chat_folders` for reordering. 재정렬 시 `character.chat_folders`에서 읽는 행 형태. */
 type ChatFolderRowShape = {
   folder_id: string;
   name: string | null;
@@ -41,8 +41,8 @@ type ChatFolderRowShape = {
 };
 
 /**
- * PostgreSQL `ChatStorage` implementation conforming to `ISqlStorage["chat"]`.
- * `ISqlStorage["chat"]` 계약을 구현하는 PostgreSQL `ChatStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["chat"]` implementation.
+ * PostgreSQL `ISqlStorage["chat"]` 구현체다.
  */
 
 export class ChatStorage implements ISqlStorageDomain<"chat"> {
@@ -56,7 +56,8 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
 
 
   /**
-   * Creates a handle without querying or checking existence
+   * Creates a handle without querying or checking existence.
+   * 조회나 존재 확인 없이 핸들을 생성한다.
    */
   ref(id: string): Chat {
     return new Chat(
@@ -67,7 +68,8 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
   }
 
   /**
-   * Checks existence and returns a handle; rejects for a missing chat
+   * Checks existence and returns a handle; rejects for a missing chat.
+   * 존재를 확인해 핸들을 반환하며, 채팅이 없으면 거부한다.
    */
   async load(id: string): Promise<Chat> {
     const startedAt = Date.now();
@@ -85,8 +87,9 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
   }
 
   /**
-   * Reads only requested fields; does not hydrate messages or unrelated large fields
-   * TODO: Implement projection query for chat columns
+   * Reads only requested fields without hydrating messages or unrelated large fields.
+   * 메시지나 무관한 대용량 필드를 로드하지 않고 요청 필드만 읽는다.
+   * TODO: Implement projection query for chat columns.
    */
   async read<K extends keyof ChatFields>(
       id: string,
@@ -132,11 +135,11 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
 
   /**
    * Reads requested fields for multiple chats in batched queries; missing IDs are omitted.
-   * 여러 채팅의 요청 필드를 배치 쿼리로 조회하며, 존재하지 않는 ID는 생략합니다.
+   * 여러 채팅의 요청 필드를 배치 쿼리로 조회하며, 없는 ID는 생략한다.
    *
-   * @param ids - Chat IDs to read. 조회할 채팅 ID 목록입니다.
-   * @param keys - Chat fields to project. 조회할 채팅 필드 키 목록입니다.
-   * @returns Projected chat records ordered by requested IDs. 요청 ID 순서의 채팅 필드 목록입니다.
+   * @param ids - Chat IDs to read. 조회할 채팅 ID 목록.
+   * @param keys - Chat fields to project. 조회할 채팅 필드 키 목록.
+   * @returns Projected chat records ordered by requested IDs. 요청 ID 순서의 채팅 필드 목록.
    */
   async readMany<K extends keyof ChatFields>(
       ids: readonly string[],
@@ -205,7 +208,8 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
   }
 
   /**
-   * Atomic patch: omitted fields survive; supplied collections replace only that field
+   * Atomically patches chat memory rows; omitted fields survive and supplied collections replace only that field.
+   * 채팅 메모리 행을 원자적으로 부분 수정한다. 생략된 필드는 유지하고 전달된 컬렉션은 해당 필드만 교체한다.
    */
   private async upsertChatMemoryRows(
     trx: Transaction<PostgresDatabase>,
@@ -337,7 +341,8 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
       id,
       patchKeys: Object.keys(patch),
     });
-    // undefined는 생략된 필드로 취급합니다. 모든 필드가 undefined인 경우 건너 뜁니다.
+    // Treat undefined as omitted; skip if all fields are undefined.
+    // undefined는 생략된 필드로 취급하며, 모두 undefined면 건너뛴다.
     if (typedKeys(patch).every((key) => patch[key] === undefined)) {
       chatLog.debug("chat.update skipped: empty patch", { id });
       return;
@@ -367,7 +372,8 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
   }
 
   /**
-   * Count chats for a character
+   * Counts chats for a character.
+   * 캐릭터의 채팅 수를 반환한다.
    */
   async count(characterId: string): Promise<number> {
     const startedAt = Date.now();
@@ -387,8 +393,9 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
   }
 
   /**
-   * Bounded range ordered by position then ID
-   * TODO: Implement paged chat list query
+   * Lists a bounded range ordered by position then ID.
+   * 위치·ID 순으로 정렬된 범위를 조회한다.
+   * TODO: Implement paged chat list query.
    */
   async list(
       characterId: string,
@@ -441,7 +448,8 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
   }
 
   /**
-   * Appends if position is omitted; parent and initial chat state are persisted atomically
+   * Creates a chat, appending if position is omitted; persists parent and initial state atomically.
+   * 채팅을 생성한다. 위치가 생략되면 끝에 추가하며, 부모와 초기 상태를 원자적으로 저장한다.
    */
   async create(
       characterId: string,
@@ -504,7 +512,8 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
   }
 
   /**
-   * Deletes the chat and its owned records atomically; rejects for a missing chat
+   * Deletes the chat and its owned records atomically; rejects for a missing chat.
+   * 채팅과 소유 레코드를 원자적으로 삭제하며, 채팅이 없으면 거부한다.
    */
   async delete(id: string): Promise<void> {
     const startedAt = Date.now();
@@ -525,7 +534,8 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
   }
 
   /**
-   * Moves within the same character, updating affected sibling positions atomically
+   * Moves a chat within the same character, updating affected sibling positions atomically.
+   * 같은 캐릭터 내에서 채팅 위치를 옮기고 영향받는 형제 위치를 원자적으로 갱신한다.
    */
   async move(id: string, position: number): Promise<void> {
     if (!Number.isInteger(position) || position < 0) {
@@ -580,7 +590,8 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
   }
 
   /**
-   * Lightweight feed; activeChatId pins the opened chat ahead of the limit
+   * Lists recent chats; `activeChatId` pins the opened chat ahead of the limit.
+   * 최근 채팅 목록을 조회한다. `activeChatId`는 제한보다 앞에 고정한다.
    */
   async listRecent(
       limit?: number,
@@ -605,8 +616,11 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
 
   readonly position = {
     /**
-     * @param id character id.
-     * @return value max position. or -1 if character has no any chats.
+     * Returns the max chat position for a character, or `-1` if none exist.
+     * 캐릭터의 최대 채팅 위치를 반환하며, 채팅이 없으면 `-1`을 반환한다.
+     *
+     * @param id - Character ID. 캐릭터 ID.
+     * @returns Max position, or `-1`. 최대 위치 또는 `-1`.
      */
     max: async (id: string): Promise<number> => {
       const startedAt = Date.now();

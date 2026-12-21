@@ -2,24 +2,18 @@ import { errorMessage, errorName, errorStatusCode } from "./assetErrorInfo.ts";
 import type { S3ClientType, S3Sdk } from "./assetS3Client.ts";
 import type { S3ConnectionTestResult } from "./assetStorageTypes.ts";
 
-/**
- * Reads one loose config value as text, defaulting to the empty string.
- * 느슨한 설정 값 하나를 텍스트로 읽며 기본값은 빈 문자열입니다.
- */
+/** Reads a config value as text, defaulting to the empty string. 설정 값을 텍스트로 읽으며 기본값은 빈 문자열이다. */
 export function optionalText(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
-/** S3 credentials resolved from environment variables. 환경 변수에서 해석된 S3 자격 증명입니다. */
+/** S3 credentials resolved from environment variables. 환경 변수에서 해석된 S3 자격 증명. */
 export interface S3EnvironmentCredentials {
   accessKeyId: string;
   secretAccessKey: string;
 }
 
-/**
- * Resolves S3 credentials from the environment fallback variables.
- * 환경 변수 폴백에서 S3 자격 증명을 해석합니다.
- */
+/** Resolves S3 credentials from environment fallback variables. 환경 변수 폴백에서 S3 자격 증명을 해석한다. */
 export function resolveS3Credentials(): S3EnvironmentCredentials | null {
   if (process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY) {
     return {
@@ -36,10 +30,7 @@ export function resolveS3Credentials(): S3EnvironmentCredentials | null {
   return null;
 }
 
-/**
- * Creates the missing bucket or reports why it stays missing.
- * 누락된 버킷을 생성하거나 왜 누락된 상태로 남는지 보고합니다.
- */
+/** Creates the missing bucket or reports why it remains missing. 누락된 버킷을 생성하거나 누락 상태를 반환한다. */
 async function handleMissingBucket(
   client: S3ClientType,
   sdk: S3Sdk,
@@ -69,10 +60,7 @@ async function handleMissingBucket(
   }
 }
 
-/**
- * Probes bucket access and reports the S3 connection test outcome.
- * 버킷 접근을 확인하고 S3 연결 테스트 결과를 보고합니다.
- */
+/** Probes bucket access and reports the S3 connection test outcome. 버킷 접근을 확인하고 S3 연결 테스트 결과를 반환한다. */
 export async function probeBucketAccess(
   client: S3ClientType,
   sdk: S3Sdk,
@@ -99,10 +87,7 @@ export async function probeBucketAccess(
   }
 }
 
-/**
- * Formats one failed S3 connection attempt into a test result.
- * 실패한 S3 연결 시도를 테스트 결과로 서식화합니다.
- */
+/** Formats a failed S3 connection attempt into a test result. 실패한 S3 연결 시도를 테스트 결과로 포맷한다. */
 export function formatConnectionFailure(
   error: unknown,
 ): S3ConnectionTestResult {

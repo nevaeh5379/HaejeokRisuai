@@ -5,23 +5,16 @@ import protocolSettings from "../../shared/protocol/settings.ts";
 const { LEGACY_PERSONA_MIRROR_KEYS } = protocolSettings;
 
 /**
- * One neutral description of the tables the three SQL drivers share.
- *
- * The Azure, Oracle and PostgreSQL drivers store the same schema, so the
- * tables, their write columns, their neutral column types and their read
- * order are described once here. `SqlDialect` implementations turn a spec
- * into dialect SQL; no driver writes a column or type array of its own.
- *
- * 세 드라이버가 같은 스키마를 다루므로 테이블·쓰기 컬럼·중립 타입·정렬은 여기서
- * 한 번만 정의하고, 방언 구현이 이 명세로 SQL을 만듭니다.
+ * Shared description of the tables across SQL drivers: write columns, neutral types, and read order.
+ * Dialect implementations generate SQL from these specs.
+ * SQL 드라이버가 공유하는 테이블 명세(쓰기 컬럼, 중립 타입, 조회 정렬 순서).
+ * 방언 구현이 이 명세를 기반으로 SQL을 생성한다.
  *
  * 규칙
- * - 컬럼 이름은 PostgreSQL 스키마 이름이 정본입니다. Oracle의 예약어 회피
- *   이름(`key` → `key_value` 등)은 Oracle 방언 내부 표가 변환합니다.
- * - `columns`는 **쓰기 집합**입니다(테이블 전체 컬럼이 아닙니다). DB가 기본값으로
- *   채우는 컬럼은 여기 넣지 않습니다. 이 순서가 바인딩 순서입니다.
- * - `orderBy`는 조회 정렬입니다. 스냅샷(`selectOrdered`)이 그대로 씁니다.
- * - `key`가 있으면 `upsertRows`, 없으면 `insertRows`만 의미가 있습니다.
+ * - 컬럼 이름은 PostgreSQL 스키마 이름이 정본이다. Oracle 예약어 회피 이름(`key` → `key_value` 등)은 Oracle 방언 내부 표가 변환한다.
+ * - `columns`는 쓰기 집합이며 바인딩 순서를 결정한다. DB 기본값 컬럼은 제외한다.
+ * - `orderBy`는 `selectOrdered` 스냅샷 조회 정렬이다.
+ * - `key`가 있으면 `upsertRows`, 없으면 `insertRows`만 사용한다.
  */
 
 /** Neutral column types. Every observed driver type maps onto one of these. */
@@ -284,8 +277,8 @@ const TABLES_BY_NAME: ReadonlyMap<string, SqlTableSpec> = new Map(
 );
 
 /**
- * Tables the snapshot reads, in the order the drivers always read them.
- * 스냅샷이 읽는 테이블 목록이며 순서는 기존 드라이버와 같습니다.
+ * Tables read by the snapshot in fixed order.
+ * 스냅샷이 읽는 테이블 목록(고정 순서).
  */
 export const SNAPSHOT_TABLES: readonly string[] = [
   "system.settings",

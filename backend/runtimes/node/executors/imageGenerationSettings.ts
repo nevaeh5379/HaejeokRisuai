@@ -1,6 +1,6 @@
 /**
- * Type-safe assembly of image-provider settings from stored root settings.
- * 저장된 루트 설정에서 이미지 제공자 설정을 타입 안전하게 조립하는 모듈입니다.
+ * Assembly of image-provider settings from stored root settings.
+ * 저장된 루트 설정에서 이미지 제공자 설정을 조립하는 모듈.
  */
 import {
   getComfyGenerationConfig,
@@ -9,7 +9,7 @@ import {
 } from "../../../../shared/protocol/src/imageGeneration.ts";
 import type { SettingFields } from "../../../../shared/protocol/domain/setting.ts";
 
-/** One image-provider setting key read from root settings. 루트 설정에서 읽는 이미지 제공자 설정 키 하나. */
+/** Image-provider setting key read from root settings. 루트 설정에서 읽는 이미지 제공자 설정 키. */
 type ImageSettingKey = (typeof IMAGE_GENERATION_SETTING_KEYS)[number];
 
 /** Raw stored values for every image-provider setting key. 모든 이미지 제공자 설정 키의 원시 저장 값. */
@@ -24,25 +24,12 @@ interface ImageSettingStorage {
   ): Promise<SettingFields[K] | undefined>;
 }
 
-/**
- * Falls back to a default when a stored setting is missing.
- * 저장된 설정이 없을 때 기본값으로 대체하는 함수.
- *
- * @param value - Stored value or undefined. 저장 값 또는 undefined.
- * @param fallback - Default value. 기본값.
- * @returns The stored value or the fallback. 저장 값 또는 대체값.
- */
+/** Returns `value`, or `fallback` when undefined. `value`가 undefined이면 `fallback`을 반환한다. */
 function orDefault<T>(value: T | undefined, fallback: T): T {
   return value === undefined ? fallback : value;
 }
 
-/**
- * Maps a stored provider selection onto a registered provider id.
- * 저장된 제공자 선택을 등록된 제공자 id로 바꾸는 함수.
- *
- * @param value - Stored sdProvider selection. 저장된 sdProvider 선택값.
- * @returns A registered provider id. 등록된 제공자 id.
- */
+/** Maps a stored provider selection to a registered provider id. 저장된 제공자 선택값을 등록된 제공자 id로 매핑한다. */
 function normalizeSdProvider(
   value: ImageSettingValues["sdProvider"],
 ): ImageGenerationSettings["sdProvider"] {
@@ -50,12 +37,7 @@ function normalizeSdProvider(
   return value;
 }
 
-/**
- * Builds the empty WebUI sampling defaults.
- * 빈 WebUI 샘플링 기본값을 만드는 함수.
- *
- * @returns Default sdConfig. 기본 sdConfig.
- */
+/** Builds default WebUI sampling settings. 기본 WebUI 샘플링 설정을 생성한다. */
 function createDefaultSdConfig(): ImageGenerationSettings["sdConfig"] {
   return {
     width: 0,
@@ -69,12 +51,7 @@ function createDefaultSdConfig(): ImageGenerationSettings["sdConfig"] {
   };
 }
 
-/**
- * Builds the empty NovelAI image defaults.
- * 빈 NovelAI 이미지 기본값을 만드는 함수.
- *
- * @returns Default NAIImgConfig. 기본 NAIImgConfig.
- */
+/** Builds default NovelAI image settings. 기본 NovelAI 이미지 설정을 생성한다. */
 function createDefaultNaiImgConfig(): ImageGenerationSettings["NAIImgConfig"] {
   return {
     width: 0,
@@ -112,12 +89,7 @@ function createDefaultNaiImgConfig(): ImageGenerationSettings["NAIImgConfig"] {
   };
 }
 
-/**
- * Builds the empty ComfyUI workflow defaults.
- * 빈 ComfyUI 워크플로 기본값을 만드는 함수.
- *
- * @returns Default ComfyConfig. 기본 ComfyConfig.
- */
+/** Builds default ComfyUI workflow settings. 기본 ComfyUI 워크플로 설정을 생성한다. */
 function createDefaultComfyConfig(): ImageGenerationSettings["comfyConfig"] {
   return {
     workflow: "",
@@ -129,13 +101,7 @@ function createDefaultComfyConfig(): ImageGenerationSettings["comfyConfig"] {
   };
 }
 
-/**
- * Reads every image-provider setting key from root settings.
- * 모든 이미지 제공자 설정 키를 루트 설정에서 읽는 함수.
- *
- * @param storage - Settings reader. 설정 리더.
- * @returns Raw stored values per key. 키별 원시 저장 값.
- */
+/** Reads every image-provider setting key from root settings. 루트 설정에서 모든 이미지 제공자 설정 키를 읽는다. */
 export async function readImageSettingValues(
   storage: ImageSettingStorage,
 ): Promise<ImageSettingValues> {
@@ -172,13 +138,7 @@ export async function readImageSettingValues(
   };
 }
 
-/**
- * Fills missing provider settings with empty defaults and snapshots Comfy.
- * 누락된 제공자 설정을 빈 기본값으로 채우고 Comfy를 스냅샷하는 함수.
- *
- * @param values - Raw stored values. 원시 저장 값.
- * @returns Complete image generation settings. 완성된 이미지 생성 설정.
- */
+/** Fills missing provider settings with defaults and snapshots Comfy config. 누락된 제공자 설정을 기본값으로 채우고 Comfy 설정을 스냅샷한다. */
 export function buildImageGenerationSettings(
   values: ImageSettingValues,
 ): ImageGenerationSettings {
@@ -231,13 +191,7 @@ export function buildImageGenerationSettings(
   };
 }
 
-/**
- * Loads the complete image generation settings for one job.
- * 잡 하나의 완성된 이미지 생성 설정을 읽는 함수.
- *
- * @param storage - Settings reader. 설정 리더.
- * @returns Complete image generation settings. 완성된 이미지 생성 설정.
- */
+/** Loads the complete image generation settings for a job. 작업의 전체 이미지 생성 설정을 불러온다. */
 export async function loadImageGenerationSettings(
   storage: ImageSettingStorage,
 ): Promise<ImageGenerationSettings> {

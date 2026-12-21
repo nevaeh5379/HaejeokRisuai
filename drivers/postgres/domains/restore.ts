@@ -12,8 +12,8 @@ const restoreLog = namespaceLogger("restore");
 type RestoreOps = ReturnType<typeof restoreUtils.createPostgresRestore>;
 
 /**
- * PostgreSQL `RestoreStorage` implementation conforming to `ISqlStorage["restore"]`.
- * `ISqlStorage["restore"]` 계약을 구현하는 PostgreSQL `RestoreStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["restore"]` implementation.
+ * PostgreSQL `ISqlStorage["restore"]` 구현체다.
  */
 
 export class RestoreStorage implements ISqlStorageDomain<"restore"> {
@@ -39,8 +39,8 @@ export class RestoreStorage implements ISqlStorageDomain<"restore"> {
     });
   }
   async append(records: readonly RestoreRecord[]): Promise<void> {
-    // Append runs once per streamed batch, so it stays at trace level.
-    // append는 스트림 배치마다 호출되므로 trace 레벨로 둡니다.
+    // Append runs once per streamed batch, so log at trace level.
+    // append는 스트림 배치마다 호출되므로 trace 레벨로 남긴다.
     const startedAt = Date.now();
     restoreLog.trace("restore.append start", { count: records.length });
     await this.getRestoreOps().append(records);

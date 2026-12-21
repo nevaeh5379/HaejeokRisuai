@@ -229,18 +229,16 @@ export interface ParsedPresetPatch {
 }
 
 /**
- * Computes the SHA-256 hex digest stored in system.bot_presets.content_hash.
- * Example usage:
- * const hash = computePresetHash(serializedJson);
+ * Computes the SHA-256 hex digest stored in `system.bot_presets.content_hash`.
+ * `system.bot_presets.content_hash`에 저장할 SHA-256 16진수 해시를 계산한다.
  */
 export function computePresetHash(serialized: string): string {
   return createHash("sha256").update(serialized).digest("hex");
 }
 
 /**
- * Validates the preset name passed to preset.create.
- * Example usage:
- * validateCreateName(name);
+ * Validates the preset name passed to `preset.create`.
+ * `preset.create`에 전달된 프리셋 이름을 검증한다.
  */
 export function validateCreateName(name: string): void {
   if (typeof name !== "string") {
@@ -250,8 +248,7 @@ export function validateCreateName(name: string): void {
 
 /**
  * Validates non-negative integer pagination bounds for preset list queries.
- * Example usage:
- * const { offset, limit } = validateListPagination(options);
+ * 프리셋 목록 조회의 음이 아닌 정수 페이지네이션 범위를 검증한다.
  */
 export function validateListPagination(options: {
   offset: number;
@@ -267,9 +264,8 @@ export function validateListPagination(options: {
 }
 
 /**
- * Validates the target position for preset.move.
- * Example usage:
- * validateMovePosition(position);
+ * Validates the target position for `preset.move`.
+ * `preset.move`의 대상 위치를 검증한다.
  */
 export function validateMovePosition(position: number): void {
   if (!Number.isSafeInteger(position) || position < 0) {
@@ -280,9 +276,8 @@ export function validateMovePosition(position: number): void {
 }
 
 /**
- * Validates and deduplicates requested keys for preset.read.
- * Example usage:
- * const unique = validateReadKeys(keys);
+ * Validates and deduplicates requested keys for `preset.read`.
+ * `preset.read`에서 요청한 키를 검증하고 중복을 제거한다.
  */
 // export function validateReadKeys<K extends keyof PresetFields>(
 //   keys: readonly K[],
@@ -299,9 +294,8 @@ export function validateMovePosition(position: number): void {
 // }
 
 /**
- * Validates and deduplicates requested keys for preset.list.
- * Example usage:
- * const unique = validateListKeys(keys);
+ * Validates and deduplicates requested keys for `preset.list`.
+ * `preset.list`에서 요청한 키를 검증하고 중복을 제거한다.
  */
 export function validateListKeys<K extends keyof PresetFields>(
   keys: readonly K[],
@@ -314,12 +308,7 @@ export function validateListKeys<K extends keyof PresetFields>(
   return [...new Set(keys)];
 }
 
-/**
- * Validates a PresetUpdate patch and separates set fields from cleared optional fields.
- * Example usage:
- * const parsed = parseUpdatePatch(patch);
- */
-/** Pushes one defined patch entry, validating dedicated string columns. */
+/** Pushes a defined patch entry, validating dedicated string columns. 정의된 패치 항목을 추가하고 전용 문자열 컬럼을 검증한다. */
 function pushSetEntry(
   setEntries: Array<[string, unknown]>,
   key: string,
@@ -357,9 +346,8 @@ export function parseUpdatePatch(patch: PresetUpdate): ParsedPresetPatch {
 }
 
 /**
- * Plans the minimal SQL column and JSONB key projections for a preset query.
- * Example usage:
- * const plan = planPresetRead(keys, false);
+ * Plans minimal SQL column and JSONB key projections for a preset query.
+ * 프리셋 쿼리에 필요한 최소 SQL 컬럼과 JSONB 키 투영을 계획한다.
  */
 export function planPresetRead(
   keys: readonly (keyof PresetFields)[],
@@ -408,9 +396,8 @@ export function planPresetRead(
 }
 
 /**
- * Builds the default column and serialized JSONB values for a new preset row.
- * Example usage:
- * const record = buildInitialPresetRecord("My Preset");
+ * Builds default column and serialized JSONB values for a new preset row.
+ * 새 프리셋 행의 기본 컬럼과 직렬화된 JSONB 값을 생성한다.
  */
 export function buildInitialPresetRecord(name: string): {
   nameColumn: string;
@@ -443,7 +430,7 @@ export function buildInitialPresetRecord(name: string): {
   };
 }
 
-/** Dedicated string column updates of one preset patch. */
+/** Dedicated string column updates of a preset patch. 프리셋 패치의 전용 문자열 컬럼 갱신 값. */
 type PresetColumnUpdates = Partial<{
   name: string;
   image: string;
@@ -451,7 +438,7 @@ type PresetColumnUpdates = Partial<{
   ai_model: string;
 }>;
 
-/** Applies one string patch entry onto the dedicated columns. */
+/** Applies a string patch entry onto dedicated columns. 문자열 패치 항목을 전용 컬럼에 적용한다. */
 function applyPresetColumnUpdate(
   columnUpdates: PresetColumnUpdates,
   key: string,
@@ -478,9 +465,8 @@ function applyPresetColumnUpdate(
 }
 
 /**
- * Applies a validated preset patch onto an existing stored JSONB document.
- * Example usage:
- * const next = applyPresetPatch(existing.data, parsed);
+ * Applies a validated preset patch onto an existing JSONB document.
+ * 검증된 프리셋 패치를 기존 JSONB 문서에 적용한다.
  */
 export function applyPresetPatch(
   existingData: unknown,
@@ -517,9 +503,8 @@ export function applyPresetPatch(
 }
 
 /**
- * Decodes a projected preset row into the requested subset of PresetFields.
- * Example usage:
- * const fields = decodePresetRow(row, keys);
+ * Decodes a projected preset row into the requested subset of `PresetFields`.
+ * 투영된 프리셋 행을 요청된 `PresetFields` 부분집합으로 디코딩한다.
  */
 export function decodePresetRow<K extends keyof PresetFields>(
   row: PresetQueryRow,
@@ -537,9 +522,8 @@ export function decodePresetRow<K extends keyof PresetFields>(
 }
 
 /**
- * Decodes a projected preset row into a preset list item with id and position.
- * Example usage:
- * const item = decodePresetListRow(row, keys);
+ * Decodes a projected preset row into a preset list item with `id` and `position`.
+ * 투영된 프리셋 행을 `id`와 `position`이 포함된 목록 항목으로 디코딩한다.
  */
 export function decodePresetListRow<K extends keyof PresetFields>(
   row: PresetQueryRow,
@@ -566,9 +550,8 @@ export function decodePresetListRow<K extends keyof PresetFields>(
 }
 
 /**
- * Reads the persisted active bot preset ID from system.settings / system.setting_values.
- * Example usage:
- * const activeId = await readActivePresetId(db);
+ * Reads the persisted active bot preset ID from `system.settings` / `system.setting_values`.
+ * `system.settings` / `system.setting_values`에서 활성 봇 프리셋 ID를 읽는다.
  */
 export async function readActivePresetId(
   executor: Kysely<PostgresDatabase> | Transaction<PostgresDatabase>,
@@ -604,9 +587,8 @@ export async function readActivePresetId(
 }
 
 /**
- * Persists the active bot preset ID into system.settings and system.setting_values.
- * Example usage:
- * await writeActivePresetId(trx, presetId);
+ * Persists the active bot preset ID into `system.settings` and `system.setting_values`.
+ * 활성 봇 프리셋 ID를 `system.settings`와 `system.setting_values`에 저장한다.
  */
 export async function writeActivePresetId(
   trx: Transaction<PostgresDatabase>,
@@ -642,9 +624,8 @@ export async function writeActivePresetId(
 }
 
 /**
- * Removes the persisted active bot preset ID from system.settings.
- * Example usage:
- * await clearActivePresetId(trx);
+ * Removes the persisted active bot preset ID from `system.settings`.
+ * `system.settings`에서 활성 봇 프리셋 ID를 제거한다.
  */
 export async function clearActivePresetId(
   trx: Transaction<PostgresDatabase>,
@@ -679,7 +660,7 @@ function decodeDedicatedString(
   return { present: false, value: undefined };
 }
 
-/** Value of one dedicated string field, with a default fallback. */
+/** Value of a dedicated string field with a default fallback. 기본 폴백을 포함한 전용 문자열 필드 값. */
 function dedicatedValue(
   row: PresetQueryRow,
   column: "api_type" | "ai_model",

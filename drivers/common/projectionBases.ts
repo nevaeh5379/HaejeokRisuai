@@ -9,10 +9,8 @@ import type { PresetFields } from "../../shared/protocol/domain/preset.ts";
 import { createPresetSettings } from "../../shared/protocol/domain/presetSchema.ts";
 
 /**
- * Creates a fresh character projection base with protocol defaults.
- * 프로토콜 기본값으로 새 캐릭터 투영 기준 객체를 만듭니다.
- *
- * @returns A fresh typed character base. 새로 만든 타입 캐릭터 기준 객체입니다.
+ * Creates a character projection base with protocol defaults.
+ * 프로토콜 기본값으로 캐릭터 투영 기준 객체를 만든다.
  */
 export function characterFieldsBase(): CharacterFields {
   return {
@@ -47,10 +45,8 @@ export function characterFieldsBase(): CharacterFields {
 }
 
 /**
- * Creates a fresh group chat projection base with protocol defaults.
- * 프로토콜 기본값으로 새 그룹 채팅 투영 기준 객체를 만듭니다.
- *
- * @returns A fresh typed group chat base. 새로 만든 타입 그룹 채팅 기준 객체입니다.
+ * Creates a group chat projection base with protocol defaults.
+ * 프로토콜 기본값으로 그룹 채팅 투영 기준 객체를 만든다.
  */
 export function groupChatFieldsBase(): GroupChatFields {
   return {
@@ -71,10 +67,8 @@ export function groupChatFieldsBase(): GroupChatFields {
 }
 
 /**
- * Creates a fresh chat projection base with empty required fields.
- * 빈 필수 필드로 새 채팅 투영 기준 객체를 만듭니다.
- *
- * @returns A fresh typed chat base. 새로 만든 타입 채팅 기준 객체입니다.
+ * Creates a chat projection base with empty required fields.
+ * 빈 필수 필드로 채팅 투영 기준 객체를 만든다.
  */
 export function chatFieldsBase(): ChatFields {
   return {
@@ -88,10 +82,8 @@ export function chatFieldsBase(): ChatFields {
 }
 
 /**
- * Creates a fresh module projection base with empty required fields.
- * 빈 필수 필드로 새 모듈 투영 기준 객체를 만듭니다.
- *
- * @returns A fresh typed module base. 새로 만든 타입 모듈 기준 객체입니다.
+ * Creates a module projection base with empty required fields.
+ * 빈 필수 필드로 모듈 투영 기준 객체를 만든다.
  */
 export function moduleFieldsBase(): ModuleFields {
   return {
@@ -103,10 +95,8 @@ export function moduleFieldsBase(): ModuleFields {
 }
 
 /**
- * Creates a fresh persona projection base with empty required fields.
- * 빈 필수 필드로 새 페르소나 투영 기준 객체를 만듭니다.
- *
- * @returns A fresh typed persona base. 새로 만든 타입 페르소나 기준 객체입니다.
+ * Creates a persona projection base with empty required fields.
+ * 빈 필수 필드로 페르소나 투영 기준 객체를 만든다.
  */
 export function personaFieldsBase(): PersonaFields {
   return {
@@ -119,10 +109,8 @@ export function personaFieldsBase(): PersonaFields {
 }
 
 /**
- * Creates a fresh author note projection base with empty required fields.
- * 빈 필수 필드로 새 작성자 노트 투영 기준 객체를 만듭니다.
- *
- * @returns A fresh typed author note base. 새로 만든 타입 작성자 노트 기준 객체입니다.
+ * Creates an author note projection base with empty required fields.
+ * 빈 필수 필드로 작성자 노트 투영 기준 객체를 만든다.
  */
 export function authorNoteFieldsBase(): AuthorNoteFields {
   return {
@@ -136,10 +124,8 @@ export function authorNoteFieldsBase(): AuthorNoteFields {
 let cachedPresetBase: PresetFields | null = null;
 
 /**
- * Returns a preset projection base carrying every protocol default.
- * 모든 프로토콜 기본값을 담은 프리셋 투영 기준 객체를 반환합니다.
- *
- * @returns A typed preset base. 타입 프리셋 기준 객체입니다.
+ * Returns a cached preset projection base with protocol defaults.
+ * 프로토콜 기본값을 담은 캐시된 프리셋 투영 기준 객체를 반환한다.
  */
 export function presetFieldsBase(): PresetFields {
   cachedPresetBase ??= {
@@ -152,10 +138,8 @@ export function presetFieldsBase(): PresetFields {
 }
 
 /**
- * Creates a fresh prompt settings projection base with empty defaults.
- * 빈 기본값으로 새 프롬프트 설정 투영 기준 객체를 만듭니다.
- *
- * @returns A fresh typed prompt settings base. 새로 만든 타입 프롬프트 설정 기준 객체입니다.
+ * Creates a prompt settings projection base with protocol defaults.
+ * 프로토콜 기본값으로 프롬프트 설정 투영 기준 객체를 만든다.
  */
 export function promptFieldsBase(): PromptFields {
   const preset = createPresetSettings();

@@ -23,16 +23,16 @@ import type { PostgresDatabase } from "../type.ts";
 
 type DbOrTrx = Kysely<PostgresDatabase> | Transaction<PostgresDatabase>;
 
-/** Table and column names of the catalog, kept in one place for both statements. */
+/** Table and column names of the catalog. 카탈로그 테이블·컬럼 이름. */
 const CATALOG_TABLE = "system.asset_catalog" as const;
 const CATALOG_STATE_TABLE = "system.asset_catalog_state" as const;
 
 /**
  * Reads the catalog mirror state.
+ * 카탈로그 미러 상태를 읽는다.
  *
- * @param db - Kysely database or transaction handle. Kysely 데이터베이스 또는 트랜잭션 핸들입니다.
- * @returns Mirror state, defaulting to an uninitialized catalog when the singleton row is absent.
- *   미러 상태입니다. 싱글턴 행이 없으면 미초기화 상태를 기본값으로 돌려줍니다.
+ * @param db - Kysely database or transaction handle. Kysely 데이터베이스 또는 트랜잭션 핸들.
+ * @returns Mirror state; defaults to uninitialized when the singleton row is absent. 미러 상태(싱글턴 행이 없으면 미초기화 기본값).
  */
 export async function readCatalogState(
   db: DbOrTrx,
@@ -50,19 +50,14 @@ export async function readCatalogState(
 }
 
 /**
- * Reads one ordered slice of catalog rows under a prefix.
+ * Reads one ordered slice of catalog rows under a prefix, counting the total in
+ * the same query.
+ * 접두사 아래 카탈로그 행의 정렬된 구간 하나를 읽고, 같은 쿼리에서 전체 개수도 함께 센다.
  *
- * The total is counted in the same round trip so a caller never has to issue a
- * second query to decide whether more rows exist.
- * 접두사 아래 카탈로그 행의 정렬된 구간 하나를 읽습니다. 전체 개수를 같은 왕복에서
- * 함께 세므로, 호출자가 다음 페이지 여부를 판단하려고 쿼리를 한 번 더 보내지 않아도
- * 됩니다.
- *
- * @param db - Kysely database or transaction handle. Kysely 데이터베이스 또는 트랜잭션 핸들입니다.
- * @param prefix - Key prefix to filter by; empty means the whole catalog.
- *   필터로 사용할 키 접두사입니다. 비어 있으면 카탈로그 전체입니다.
- * @param options - Requested offset and limit. 요청한 시작 위치와 개수입니다.
- * @returns The decoded page and its total. 디코딩된 페이지와 전체 개수입니다.
+ * @param db - Kysely database or transaction handle. Kysely 데이터베이스 또는 트랜잭션 핸들.
+ * @param prefix - Key prefix to filter by; empty means the whole catalog. 필터 키 접두사(빈 문자열이면 전체).
+ * @param options - Requested offset and limit. 시작 위치와 개수.
+ * @returns Decoded page and total count. 디코딩된 페이지와 전체 개수.
  */
 export async function listCatalogPage(
   db: DbOrTrx,
@@ -97,11 +92,11 @@ export async function listCatalogPage(
 
 /**
  * Counts catalog rows under a prefix without reading them.
+ * 행을 읽지 않고 접두사 아래 카탈로그 행 수를 센다.
  *
- * @param db - Kysely database or transaction handle. Kysely 데이터베이스 또는 트랜잭션 핸들입니다.
- * @param prefix - Key prefix to filter by; empty means the whole catalog.
- *   필터로 사용할 키 접두사입니다. 비어 있으면 카탈로그 전체입니다.
- * @returns Number of matching rows. 조건에 맞는 행 수입니다.
+ * @param db - Kysely database or transaction handle. Kysely 데이터베이스 또는 트랜잭션 핸들.
+ * @param prefix - Key prefix to filter by; empty means the whole catalog. 필터 키 접두사(빈 문자열이면 전체).
+ * @returns Number of matching rows. 조건에 맞는 행 수.
  */
 export async function countCatalogRows(
   db: DbOrTrx,
@@ -128,9 +123,10 @@ export async function countCatalogRows(
 
 /**
  * Reports catalog object count and total byte size.
+ * 카탈로그 객체 수와 전체 바이트 크기를 반환한다.
  *
- * @param db - Kysely database or transaction handle. Kysely 데이터베이스 또는 트랜잭션 핸들입니다.
- * @returns Aggregate totals. 집계 값입니다.
+ * @param db - Kysely database or transaction handle. Kysely 데이터베이스 또는 트랜잭션 핸들.
+ * @returns Aggregate totals. 집계 값.
  */
 export async function readCatalogStats(
   db: DbOrTrx,
@@ -150,10 +146,11 @@ export async function readCatalogStats(
 
 /**
  * Writes catalog entries, overwriting rows with the same key.
+ * 카탈로그 엔트리를 기록하며 같은 키 행은 덮어쓴다.
  *
- * @param db - Kysely database handle. Kysely 데이터베이스 핸들입니다.
- * @param entries - Entries to write. 기록할 엔트리입니다.
- * @returns Number of written entries. 기록한 엔트리 수입니다.
+ * @param db - Kysely database handle. Kysely 데이터베이스 핸들.
+ * @param entries - Entries to write. 기록할 엔트리.
+ * @returns Number of written entries. 기록한 엔트리 수.
  */
 export async function upsertCatalogEntries(
   db: Kysely<PostgresDatabase>,
@@ -170,11 +167,11 @@ export async function upsertCatalogEntries(
 
 /**
  * Deletes the given catalog keys.
+ * 지정한 카탈로그 키를 삭제한다.
  *
- * @param db - Kysely database handle. Kysely 데이터베이스 핸들입니다.
- * @param keys - Keys to delete. 삭제할 키입니다.
- * @returns Number of removed rows; duplicate keys count once.
- *   삭제한 행 수입니다. 중복 키는 한 번만 셉니다.
+ * @param db - Kysely database handle. Kysely 데이터베이스 핸들.
+ * @param keys - Keys to delete. 삭제할 키.
+ * @returns Number of removed rows; duplicate keys count once. 삭제된 행 수(중복 키는 1회 계산).
  */
 export async function removeCatalogKeys(
   db: Kysely<PostgresDatabase>,
@@ -192,13 +189,13 @@ export async function removeCatalogKeys(
 
 /**
  * Replaces every catalog row inside a non-empty prefix in one transaction.
+ * 단일 트랜잭션에서 비어 있지 않은 접두사 아래 모든 카탈로그 행을 교체한다.
  *
- * @param db - Kysely database handle. Kysely 데이터베이스 핸들입니다.
- * @param prefix - Non-empty prefix whose rows are replaced. 행을 교체할 비어 있지 않은 접두사입니다.
- * @param entries - Entries to write after the prefix is cleared.
- *   접두사 구간을 비운 뒤 기록할 엔트리입니다.
- * @returns Number of written entries. 기록한 엔트리 수입니다.
- * @throws RangeError when the prefix is empty. 접두사가 비어 있으면 발생합니다.
+ * @param db - Kysely database handle. Kysely 데이터베이스 핸들.
+ * @param prefix - Non-empty prefix whose rows are replaced. 교체할 비어 있지 않은 접두사.
+ * @param entries - Entries to write after clearing the prefix. 접두사를 비운 뒤 기록할 엔트리.
+ * @returns Number of written entries. 기록한 엔트리 수.
+ * @throws RangeError when the prefix is empty. 접두사가 비어 있으면 발생한다.
  */
 export async function replaceCatalogPrefix(
   db: Kysely<PostgresDatabase>,
@@ -221,25 +218,17 @@ export async function replaceCatalogPrefix(
 
 /**
  * Replaces the whole catalog and records the mirror state.
+ * Clears state before the first write and restores it after the last so an
+ * interrupted mirror leaves `initialized = false`. Writes in batches to avoid
+ * holding a pooled connection across one long transaction.
+ * 전체 카탈로그를 교체하고 미러 상태를 기록한다. 첫 쓰기 전에 상태를 비우고 마지막 쓰기
+ * 뒤에 복원해 중단 시 `initialized = false`가 남도록 한다. 커넥션 장기 점유를 피하기 위해
+ * 배치 단위로 기록한다.
  *
- * The state is cleared before the first write and restored after the last one,
- * so an interrupted mirror leaves `initialized = false` instead of claiming a
- * complete catalog that is actually partial.
- * 상태를 첫 쓰기 전에 비우고 마지막 쓰기 뒤에 복원합니다. 미러링이 중단되면
- * 실제로는 일부만 기록된 카탈로그를 완전한 것으로 주장하지 않고
- * `initialized = false`가 남습니다.
- *
- * Rows are written in batches rather than inside one long transaction, so a
- * bucket with tens of thousands of objects does not hold a pooled connection
- * for the whole mirror.
- * 행은 하나의 긴 트랜잭션이 아니라 배치 단위로 기록되므로, 객체가 수만 개인
- * 버킷을 미러링할 때 커넥션 풀을 오래 점유하지 않습니다.
- *
- * @param db - Kysely database handle. Kysely 데이터베이스 핸들입니다.
- * @param entries - Entries that mirror the blob store. 블롭 저장소를 반영하는 엔트리입니다.
- * @param sourceId - Identity of the mirrored store; null when unknown.
- *   미러링한 저장소의 식별자입니다. 알 수 없으면 null입니다.
- * @returns Number of written entries. 기록한 엔트리 수입니다.
+ * @param db - Kysely database handle. Kysely 데이터베이스 핸들.
+ * @param entries - Entries mirroring the blob store. 블롭 저장소를 반영하는 엔트리.
+ * @param sourceId - Mirrored store identity, or `null` when unknown. 미러링된 저장소 식별자, 알 수 없으면 `null`.
+ * @returns Number of written entries. 기록한 엔트리 수.
  */
 export async function replaceAllCatalogEntries(
   db: Kysely<PostgresDatabase>,
@@ -272,10 +261,11 @@ export async function replaceAllCatalogEntries(
 }
 
 /**
- * Inserts one batch of catalog rows, updating the metadata of existing keys.
+ * Inserts one batch of catalog rows, updating metadata for existing keys.
+ * 카탈로그 행 배치를 삽입하며 기존 키의 메타데이터는 갱신한다.
  *
- * @param trx - Open transaction. 열린 트랜잭션입니다.
- * @param entries - Normalized entries of this batch. 이 배치의 정규화된 엔트리입니다.
+ * @param trx - Open transaction. 활성 트랜잭션.
+ * @param entries - Normalized entries of this batch. 이 배치의 정규화된 엔트리.
  */
 async function writeCatalogRows(
   trx: Transaction<PostgresDatabase>,

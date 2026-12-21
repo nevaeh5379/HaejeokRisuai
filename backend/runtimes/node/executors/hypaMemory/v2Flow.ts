@@ -61,7 +61,7 @@ interface V2RunState {
   chunkSize: number;
 }
 
-/** Parses one raw v2 main chunk during migration. 마이그레이션 중 원시 v2 메인 청크 하나를 파싱하는 함수. */
+/** Parses a raw v2 main chunk during migration. 마이그레이션 중 원시 v2 메인 청크를 파싱한다. */
 function parseMigrationMainChunk(
   item: unknown,
 ): { targetId: string; text: string } | null {
@@ -70,7 +70,7 @@ function parseMigrationMainChunk(
   return { targetId, text: toText(readProperty(item, "text")) };
 }
 
-/** Migrates legacy mainChunks/chunks shapes into the current shape. 레거시 mainChunks/chunks 형태를 현재 형태로 마이그레이션하는 함수. */
+/** Migrates legacy mainChunks/chunks shapes into the current shape. 레거시 mainChunks/chunks 형태를 현재 형태로 마이그레이션한다. */
 function migrateV2Data(
   rawMainChunks: JsonValue[],
   rawChunks: JsonValue[],
@@ -106,7 +106,7 @@ function migrateV2Data(
   return data;
 }
 
-/** Appends chunks whose targetId matches one migrated main chunk. 대상 id가 마이그레이된 메인 청크와 일치하는 청크를 추가하는 함수. */
+/** Appends chunks whose targetId matches the migrated main chunk. targetId가 마이그레이션된 메인 청크와 일치하는 청크를 추가한다. */
 function appendMatchingChunks(
   data: V2Data,
   id: number,
@@ -122,7 +122,7 @@ function appendMatchingChunks(
   }
 }
 
-/** Clones the current v2 data shape, coercing fields safely. 현재 v2 데이터 형태를 안전하게 변환해 복제하는 함수. */
+/** Clones the current v2 data shape and coerces fields. 현재 v2 데이터 형태를 복제하고 필드를 변환한다. */
 function cloneV2Data(raw: object): V2Data {
   const rawChunks = readJsonList(raw, "chunks");
   const rawMainChunks = readJsonList(raw, "mainChunks");
@@ -149,7 +149,7 @@ function cloneV2Data(raw: object): V2Data {
   };
 }
 
-/** Normalizes the untrusted v2 room payload. 신뢰할 수 없는 v2 방 페이로드를 정규화하는 함수. */
+/** Normalizes an untrusted v2 room payload. 외부 v2 방 페이로드를 정규화한다. */
 export function normalizeV2Data(
   raw: unknown,
   chats: HypaChatMessage[],
@@ -169,7 +169,7 @@ export function normalizeV2Data(
   return cloneV2Data(raw);
 }
 
-/** Drops chunks whose chat memos disappeared. 채팅 메모리가 사라진 청크를 제거하는 함수. */
+/** Drops chunks whose chat memos disappeared. 채팅 메모가 사라진 청크를 제거한다. */
 function pruneV2Data(data: V2Data, chats: HypaChatMessage[]): void {
   const memoSet = new Set(chats.map((chat) => chat.memo));
   data.mainChunks = data.mainChunks.filter((chunk) =>
@@ -182,7 +182,7 @@ function pruneV2Data(data: V2Data, chats: HypaChatMessage[]): void {
   data.lastMainChunkID = data.mainChunks.at(-1)?.id ?? 0;
 }
 
-/** Moves the scan index past the last summarized chat. 마지막 요약 채팅 이후로 스캔 인덱스를 이동하는 함수. */
+/** Moves the scan index past the last summarized chat. 마지막 요약 채팅 이후로 스캔 인덱스를 이동한다. */
 function adjustIdxToLastMainChunk(state: V2RunState): void {
   const lastMain = state.data.mainChunks.at(-1);
   if (!lastMain) return;
@@ -196,7 +196,7 @@ function adjustIdxToLastMainChunk(state: V2RunState): void {
     .reduce((sum, value) => sum + value, 0);
 }
 
-/** Builds the error message for an empty batch. 빈 배치에 대한 오류 메시지를 만드는 함수. */
+/** Builds the error message for an empty batch. 빈 배치의 오류 메시지를 생성한다. */
 function v2BatchErrorMessage(state: V2RunState): string {
   if (state.idx >= state.chats.length - 4) {
     return `[HypaV2] Input tokens (${state.currentTokens}) exceeds max context size (${state.maxContextTokens}), but can't summarize last 4 messages. Please increase max context size to at least ${state.currentTokens}.`;
@@ -205,7 +205,7 @@ function v2BatchErrorMessage(state: V2RunState): string {
   return `[HypaV2] Message tokens (${tokens}) exceeds chunk size (${state.chunkSize}). Please increase chunk size to at least ${tokens}.`;
 }
 
-/** Summarizes one batch and records the new chunks. 한 배치를 요약하고 새 청크를 기록하는 제너레이터. */
+/** Summarizes a batch and records the new chunks. 배치를 요약하고 새 청크를 기록한다. */
 async function* summarizeV2Batch(
   state: V2RunState,
   batch: HypaChatMessage[],
@@ -238,7 +238,7 @@ interface V2BatchScan {
   tokens: number;
 }
 
-/** Collects one v2 batch window. v2 배치 창 하나를 모으는 함수. */
+/** Collects a v2 batch window. v2 배치 창을 수집한다. */
 function collectV2Batch(state: V2RunState): V2BatchScan {
   const batch: HypaChatMessage[] = [];
   let tokens = 0;
@@ -257,7 +257,7 @@ function collectV2Batch(state: V2RunState): V2BatchScan {
   return { batch, tokens };
 }
 
-/** Loops v2 batch summarization until the context fits. 컨텍스트가 맞을 때까지 v2 배치 요약을 반복하는 제너레이터. */
+/** Loops v2 batch summarization until the context fits. 컨텍스트 한도에 맞을 때까지 v2 배치 요약을 반복한다. */
 async function* summarizeV2Batches(
   state: V2RunState,
 ): AsyncGenerator<HypaAction, string | null, unknown> {
@@ -280,7 +280,7 @@ async function* summarizeV2Batches(
   return null;
 }
 
-/** Builds the final v2 result after batching. 배치 후 최종 v2 결과를 만드는 제너레이터. */
+/** Builds the final v2 result after batching. 배치 요약 후 최종 v2 결과를 생성한다. */
 async function* buildV2FinalResult(
   state: V2RunState,
   lastTwoChats: HypaChatMessage[],
@@ -319,7 +319,7 @@ async function* buildV2FinalResult(
   };
 }
 
-/** Selects main-chunk text within half the allocated budget. 할당 예산의 절반 이내로 메인 청크 텍스트를 선택하는 제너레이터. */
+/** Selects main-chunk text within half the allocated budget. 할당 예산 절반 이내로 메인 청크 텍스트를 선택한다. */
 async function* selectV2MainPrompt(
   state: V2RunState,
 ): AsyncGenerator<HypaAction, { text: string; tokens: number }, unknown> {
@@ -339,7 +339,7 @@ async function* selectV2MainPrompt(
   return { text: mainPrompt, tokens: mainPromptTokens };
 }
 
-/** Ranks chunks against recent queries and returns candidate texts. 최근 쿼리와 청크를 순위 매겨 후보 텍스트를 반환하는 함수. */
+/** Ranks chunks against recent queries and returns candidate texts. 최근 쿼리로 청크 순위를 매겨 후보 텍스트를 반환한다. */
 async function buildV2Candidates(state: V2RunState): Promise<string[]> {
   const prefix = "search_document: ";
   const documents = state.data.chunks
@@ -372,7 +372,7 @@ async function buildV2Candidates(state: V2RunState): Promise<string[]> {
     .map(([index]) => documents[index].substring(prefix.length));
 }
 
-/** Appends candidate texts within the remaining detail budget. 남은 상세 예산이내로 후보 텍스트를 추가하는 함수. */
+/** Appends candidate texts within the remaining detail budget. 남은 상세 예산 이내로 후보 텍스트를 추가한다. */
 function selectV2Details(
   candidateTexts: string[],
   candidateCounts: number[],
@@ -393,7 +393,7 @@ function selectV2Details(
   return details;
 }
 
-/** Runs the v2 memory strategy. v2 메모리 전략을 실행하는 제너레이터. */
+/** Runs the v2 memory strategy. v2 메모리 전략을 실행한다. */
 export async function* runV2(
   request: HypaStartRequest,
   context: HypaExecutionContext,

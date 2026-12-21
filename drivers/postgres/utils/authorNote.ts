@@ -20,9 +20,8 @@ export interface AuthorNoteListSelection {
 }
 
 /**
- * Rejects attempts to modify or delete the reserved NO_AUTHOR_NOTE entry.
- * Example usage:
- * assertMutableAuthorNoteId(id);
+ * Rejects attempts to modify or delete the reserved `NO_AUTHOR_NOTE` entry.
+ * 예약된 `NO_AUTHOR_NOTE` 항목의 수정·삭제 시도를 거부한다.
  */
 export function assertMutableAuthorNoteId(id: string): void {
   if (id === NO_AUTHOR_NOTE) {
@@ -32,8 +31,7 @@ export function assertMutableAuthorNoteId(id: string): void {
 
 /**
  * Validates non-negative integer pagination bounds for author note list queries.
- * Example usage:
- * const { offset, limit } = validateListPagination(options);
+ * 작가 노트 목록 조회의 음이 아닌 정수 페이지네이션 범위를 검증한다.
  */
 export function validateListPagination(options: {
   offset: number;
@@ -50,8 +48,7 @@ export function validateListPagination(options: {
 
 /**
  * Validates requested metadata keys for author note list queries.
- * Example usage:
- * const selection = validateListKeys(keys);
+ * 작가 노트 목록 조회에서 요청한 메타데이터 키를 검증한다.
  */
 export function validateListKeys(
   keys: readonly AuthorNoteListKey[],
@@ -79,8 +76,7 @@ export function validateListKeys(
 
 /**
  * Validates inputs for creating a global author note.
- * Example usage:
- * validateCreateInput(name, content);
+ * 전역 작가 노트 생성 입력을 검증한다.
  */
 export function validateCreateInput(name: string, content: string): void {
   if (typeof name !== "string") {
@@ -93,8 +89,7 @@ export function validateCreateInput(name: string, content: string): void {
 
 /**
  * Validates an author note patch and returns whether any field is specified.
- * Example usage:
- * if (!validateUpdatePatch(patch)) return;
+ * 작가 노트 패치를 검증하고 지정된 필드가 있는지 반환한다.
  */
 export function validateUpdatePatch(patch: AuthorNoteUpdate): boolean {
   if (patch.name !== undefined && typeof patch.name !== "string") {
@@ -107,9 +102,8 @@ export function validateUpdatePatch(patch: AuthorNoteUpdate): boolean {
 }
 
 /**
- * Computes the SHA-256 hex digest stored in system.global_author_notes.content_hash.
- * Example usage:
- * const hash = await computeContentHash(content);
+ * Computes the SHA-256 hex digest stored in `system.global_author_notes.content_hash`.
+ * `system.global_author_notes.content_hash`에 저장할 SHA-256 16진수 해시를 계산한다.
  */
 export async function computeContentHash(content: string): Promise<string> {
   if (content === "") return EMPTY_AUTHOR_NOTE_HASH;
@@ -117,9 +111,8 @@ export async function computeContentHash(content: string): Promise<string> {
 }
 
 /**
- * Maps a global_author_notes row into domain AuthorNoteFields.
- * Example usage:
- * const fields = toAuthorNoteFields(row);
+ * Maps a `global_author_notes` row into `AuthorNoteFields`.
+ * `global_author_notes` 행을 `AuthorNoteFields`로 변환한다.
  */
 export function toAuthorNoteFields(row: {
   id: string;
@@ -137,9 +130,8 @@ export function toAuthorNoteFields(row: {
 }
 
 /**
- * Maps a projected global_author_notes row into a lightweight list item.
- * Example usage:
- * const item = toAuthorNoteListItem(row, selection);
+ * Maps a projected `global_author_notes` row into a lightweight list item.
+ * 투영된 `global_author_notes` 행을 경량 목록 항목으로 변환한다.
  */
 export function toAuthorNoteListItem<K extends AuthorNoteListKey>(
   row: {

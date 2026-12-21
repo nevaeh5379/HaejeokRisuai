@@ -10,13 +10,13 @@ import type {
 import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
 
-/** Dependencies for CharX export routes. CharX 내보내기 라우트의 의존성입니다. */
+/** Dependencies for CharX export routes. CharX 내보내기 라우트의 의존성. */
 export interface CharxExportRouteDependencies {
-  /** Per-route rate limiter. 라우트 단위 속도 제한기입니다. */
+  /** Per-route rate limiter. 라우트 단위 속도 제한기. */
   limiter: MiddlewareHandler;
-  /** Per-route authentication middleware. 라우트 단위 인증 미들웨어입니다. */
+  /** Per-route authentication middleware. 라우트 단위 인증 미들웨어. */
   requireAuth: MiddlewareHandler;
-  /** CharX export service. CharX 내보내기 서비스입니다. */
+  /** CharX export service. CharX 내보내기 서비스. */
   service: CharxExportService;
 }
 
@@ -162,11 +162,10 @@ function registerDownloadRoutes(
 
 /**
  * Builds the CharX export routes.
- * CharX 내보내기 라우트를 만듭니다.
+ * CharX 내보내기 라우트를 생성한다.
  *
- * @param deps - Middleware and CharX service. 미들웨어와 CharX 서비스입니다.
- * @returns The route app to mount under `/api`. `/api` 아래에 마운트할 라우트
- *   앱입니다.
+ * @param deps - Middleware and CharX service. 미들웨어와 CharX 서비스.
+ * @returns Route app to mount under `/api`. `/api` 아래에 마운트할 라우트 앱.
  */
 export function createCharxExportRoutes(deps: CharxExportRouteDependencies) {
   const app = new Hono();

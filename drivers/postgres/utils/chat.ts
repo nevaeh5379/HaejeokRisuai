@@ -54,11 +54,7 @@ type ChatFieldReaders = {
 
 /**
  * Finds the last decoded attribute value matching `key`, or `undefined` if absent.
- * `key`와 일치하는 마지막 디코딩 속성 값을 반환하며, 없으면 `undefined`를 반환합니다.
- *
- * @param rows - Attribute rows loaded for the chat. 채팅에 대해 로드된 속성 행 목록입니다.
- * @param key - Target chat attribute key. 조회할 채팅 속성 키입니다.
- * @returns Decoded attribute value or `undefined`. 디코딩된 속성 값 또는 `undefined`입니다.
+ * `key`와 일치하는 마지막 디코딩 속성 값을 반환한다. 없으면 `undefined`를 반환한다.
  */
 const hypaV2DataSchema = z.looseObject({
   lastMainChunkID: z.number(),
@@ -143,12 +139,7 @@ function readRawMemory<K extends "hypaV2Data" | "hypaV3Data">(
 
 /**
  * Finds the decoded memory payload for the given memory type.
- * 지정된 메모리 타입의 디코딩된 메모리 페이로드를 반환합니다.
- *
- * @param rows - Memory rows loaded for the chat. 채팅에 대해 로드된 메모리 행 목록입니다.
- * @param kind - Memory type discriminator. 메모리 타입 구분자입니다.
- * @param schema - Concrete schema of the stored payload. 저장된 페이로드의 구체 스키마입니다.
- * @returns Decoded memory payload or `undefined`. 디코딩된 메모리 페이로드 또는 `undefined`입니다.
+ * 지정한 메모리 타입의 디코딩된 페이로드를 반환한다.
  */
 function readMemory<K extends "hypaV2Data" | "hypaV3Data">(
   rows: readonly ChatMemoryRow[] | undefined,
@@ -160,25 +151,25 @@ function readMemory<K extends "hypaV2Data" | "hypaV3Data">(
   return schema.parse(decoded);
 }
 
-/** Reads one string field of a runtime row, undefined when absent. */
+/** Reads a string field of a runtime row, or `undefined` when absent. 런타임 행의 문자열 필드를 읽는다(없으면 `undefined`). */
 function rowText(source: object, key: string): string | undefined {
   const value = objectProperty(source, key);
   return typeof value === "string" ? value : undefined;
 }
 
-/** Reads one numeric field of a runtime row, undefined when absent. */
+/** Reads a numeric field of a runtime row, or `undefined` when absent. 런타임 행의 숫자 필드를 읽는다(없으면 `undefined`). */
 function rowNumber(source: object, key: string): number | undefined {
   const value = objectProperty(source, key);
   return typeof value === "number" ? value : undefined;
 }
 
-/** Reads one boolean field of a runtime row, undefined when absent. */
+/** Reads a boolean field of a runtime row, or `undefined` when absent. 런타임 행의 불리언 필드를 읽는다(없으면 `undefined`). */
 function rowBoolean(source: object, key: string): boolean | undefined {
   const value = objectProperty(source, key);
   return typeof value === "boolean" ? value : undefined;
 }
 
-/** Object rows under one relation key, dropping non-object entries. */
+/** Object rows under one relation key, dropping non-object entries. 관계 키 아래 객체 행(비객체 제외). */
 function relationObjects(source: JsonObject, key: string): JsonObject[] {
   const list = asUnknownArray(objectProperty(source, key)) ?? [];
   const rows: JsonObject[] = [];
@@ -190,7 +181,7 @@ function relationObjects(source: JsonObject, key: string): JsonObject[] {
   return rows;
 }
 
-/** Maps one runtime script-state row onto its projected value. */
+/** Maps a runtime script-state row to its projected value. 런타임 script-state 행을 투영 값으로 변환한다. */
 function scriptStateValue(
   item: ChatScriptStateRow,
 ): string | number | boolean | null {
@@ -206,7 +197,7 @@ function scriptStateValue(
   }
 }
 
-/** Runtime rows of `chat.attributes`, dropping keyless entries. */
+/** `chat.attributes` rows, dropping keyless entries. 키가 없는 항목을 제외한 `chat.attributes` 행. */
 function snapshotAttributes(items: object[]): AttributeRow[] {
   const rows: AttributeRow[] = [];
   for (const item of items) {
@@ -217,7 +208,7 @@ function snapshotAttributes(items: object[]): AttributeRow[] {
   return rows;
 }
 
-/** Runtime rows of `chat.bookmarks`, dropping keyless entries. */
+/** `chat.bookmarks` rows, dropping keyless entries. 키가 없는 항목을 제외한 `chat.bookmarks` 행. */
 function snapshotBookmarks(items: object[]): ChatBookmarkRow[] {
   const rows: ChatBookmarkRow[] = [];
   for (const item of items) {
@@ -233,7 +224,7 @@ function snapshotBookmarks(items: object[]): ChatBookmarkRow[] {
   return rows;
 }
 
-/** Runtime rows of `chat.memory`, dropping typeless entries. */
+/** `chat.memory` rows, dropping typeless entries. 타입이 없는 항목을 제외한 `chat.memory` 행. */
 function snapshotMemory(items: object[]): ChatMemoryRow[] {
   const rows: ChatMemoryRow[] = [];
   for (const item of items) {
@@ -248,7 +239,7 @@ function snapshotMemory(items: object[]): ChatMemoryRow[] {
   return rows;
 }
 
-/** Runtime rows of `chat.suggestions`, dropping contentless entries. */
+/** `chat.suggestions` rows, dropping contentless entries. 내용이 없는 항목을 제외한 `chat.suggestions` 행. */
 function snapshotSuggestions(items: object[]): ChatSuggestionRow[] {
   const rows: ChatSuggestionRow[] = [];
   for (const item of items) {
@@ -263,7 +254,7 @@ function snapshotSuggestions(items: object[]): ChatSuggestionRow[] {
   return rows;
 }
 
-/** Runtime rows of `chat.modules`, dropping idless entries. */
+/** `chat.modules` rows, dropping idless entries. ID가 없는 항목을 제외한 `chat.modules` 행. */
 function snapshotModules(items: object[]): ChatModuleRow[] {
   const rows: ChatModuleRow[] = [];
   for (const item of items) {
@@ -278,7 +269,7 @@ function snapshotModules(items: object[]): ChatModuleRow[] {
   return rows;
 }
 
-/** One validated script-state row, or null when keyless. */
+/** Script-state row, or `null` when keyless. script-state 행(키가 없으면 `null`). */
 function scriptStateRow(item: object): ChatScriptStateRow | null {
   const key = rowText(item, "key");
   const valueType = rowText(item, "value_type");
@@ -297,7 +288,7 @@ function scriptStateRow(item: object): ChatScriptStateRow | null {
   };
 }
 
-/** Runtime rows of `chat.script_state`, dropping invalid entries. */
+/** `chat.script_state` rows, dropping invalid entries. 유효하지 않은 항목을 제외한 `chat.script_state` 행. */
 function snapshotScriptState(items: object[]): ChatScriptStateRow[] {
   const rows: ChatScriptStateRow[] = [];
   for (const item of items) {
@@ -307,7 +298,7 @@ function snapshotScriptState(items: object[]): ChatScriptStateRow[] {
   return rows;
 }
 
-/** Scalar text columns copied from a loose snapshot row. */
+/** Scalar text columns copied from a snapshot row. 스냅샷 행에서 복사하는 스칼라 텍스트 컬럼. */
 const TEXT_SNAPSHOT_COLUMNS = [
   "character_id",
   "name",
@@ -319,10 +310,10 @@ const TEXT_SNAPSHOT_COLUMNS = [
   "folder_id",
 ] as const;
 
-/** Scalar numeric columns copied from a loose snapshot row. */
+/** Scalar numeric columns copied from a snapshot row. 스냅샷 행에서 복사하는 스칼라 숫자 컬럼. */
 const NUMBER_SNAPSHOT_COLUMNS = ["position", "first_message_index"] as const;
 
-/** Reads the listed columns with `read`, keeping only present values. */
+/** Reads listed columns with `read`, keeping present values. `read`로 지정된 컬럼을 읽어 존재하는 값만 유지한다. */
 function snapshotColumns<T>(
   row: JsonObject,
   columns: readonly string[],
@@ -336,7 +327,7 @@ function snapshotColumns<T>(
   return values;
 }
 
-/** Chat scalar columns read from a loose snapshot row. */
+/** Chat scalar columns read from a snapshot row. 스냅샷 행에서 읽은 채팅 스칼라 컬럼. */
 function chatSnapshotRow(row: JsonObject): ChatRawRow {
   const id = rowText(row, "id");
   if (id === undefined) {
@@ -372,7 +363,7 @@ function chatSnapshotRow(row: JsonObject): ChatRawRow {
   };
 }
 
-/** Typed relation rows read from a loose snapshot relation object. */
+/** Relation rows read from a snapshot relation object. 스냅샷 관계 객체에서 읽은 관계 행. */
 function chatSnapshotRelations(
   related: JsonObject,
 ): ChatRebuildRelations {
@@ -481,13 +472,13 @@ const CHAT_FIELD_READERS: ChatFieldReaders = {
 };
 
 /**
- * Projects exactly the requested chat fields from a SQL row and its loaded relations.
- * SQL 행과 로드된 관계 데이터에서 요청된 채팅 필드만 정확히 투영합니다.
+ * Projects requested chat fields from a SQL row and its loaded relations.
+ * SQL 행과 로드된 관계 데이터에서 요청된 채팅 필드만 투영한다.
  *
- * @param row - Chat row containing at least `id` and any selected scalar columns. `id`와 선택된 스칼라 컬럼을 포함한 채팅 행입니다.
- * @param keys - Chat field keys to project. 투영할 채팅 필드 키 목록입니다.
- * @param related - Related rows and optional active branch ID loaded for the chat. 채팅에 대해 로드된 관계 행 및 선택적 활성 브랜치 ID입니다.
- * @returns Projected object containing only the requested fields. 요청된 필드만 포함한 투영 객체입니다.
+ * @param row - Chat row with at least `id` and selected scalar columns. `id`와 선택된 스칼라 컬럼을 포함한 행.
+ * @param keys - Chat field keys to project. 투영할 채팅 필드 키 목록.
+ * @param related - Related rows and optional active branch ID. 로드된 관계 행과 선택적 활성 브랜치 ID.
+ * @returns Projected object with only requested fields. 요청된 필드만 포함한 투영 객체.
  */
 export function rebuild<K extends keyof ChatFields>(
   row: ChatRawRow,
@@ -509,16 +500,12 @@ export function rebuild<K extends keyof ChatFields>(
   return projectFields(result, keys);
 }
 
-/** Every chat field key, in reader order. */
+/** All chat field keys in reader order. 로더 순서의 모든 채팅 필드 키. */
 const ALL_CHAT_FIELD_KEYS = typedKeys(CHAT_FIELD_READERS);
 
 /**
- * Rebuilds one full chat projection for the snapshot graph: every chat field
- * plus the hydrated `message` list the graph passes through `related.messages`.
- * The graph hands loose JSON rows and relations, so both are narrowed here;
- * the field readers validate the values they project at runtime.
- * 스냅샷 그래프용 채팅 전체 투영: 모든 채팅 필드와 `related.messages`로 넘어온
- * 메시지 목록을 조립합니다. 그래프가 느슨한 JSON 행을 넘기므로 여기서 좁힙니다.
+ * Rebuilds a full chat projection for the snapshot graph, including hydrated `related.messages`.
+ * 스냅샷 그래프용 전체 채팅 투영(`related.messages` 포함)을 조립한다.
  */
 export function rebuildChatSnapshot(
   row: JsonObject,
@@ -534,7 +521,7 @@ export function rebuildChatSnapshot(
   };
 }
 
-/** Projections one chat read needs, one entry per storage location. */
+/** Projections needed for a chat read, grouped by storage location. 저장 위치별로 묶인 채팅 읽기 투영. */
 export type ChatReadPlan = {
   columns: (keyof ChatsTable)[];
   attributeKeys: (keyof ChatFields)[];
@@ -543,9 +530,10 @@ export type ChatReadPlan = {
 };
 
 /**
- * Groups the requested chat fields by where `CHAT_FIELD_STORAGE` says they live.
- * `id` is always selected so the row can be identified. A storage kind this
- * switch does not handle fails to compile instead of silently reading nothing.
+ * Groups requested chat fields by storage location in `CHAT_FIELD_STORAGE`.
+ * Always selects `id` for row identification.
+ * `CHAT_FIELD_STORAGE` 기준으로 요청된 채팅 필드를 저장 위치별로 묶는다.
+ * 행 식별을 위해 `id`는 항상 선택한다.
  */
 export function planChatRead(
   keys: readonly (keyof ChatFields)[],
@@ -587,12 +575,7 @@ export function planChatRead(
 
 /**
  * Checks whether a chat row exists inside the given transaction.
- *
- * @param id - Chat id to look up.
- * @param trx - Transaction used for the lookup.
- * @returns `true` when the chat exists, otherwise `false`.
- * @example
- * if (!(await chat.exists(id, trx))) throw new Error(`Chat not found: ${id}`);
+ * 주어진 트랜잭션에서 채팅 행의 존재 여부를 확인한다.
  */
 export async function exists(
   id: string,
@@ -608,12 +591,7 @@ export async function exists(
 
 /**
  * Updates the chat row's column values and refreshes `updated_at`.
- *
- * @param id - Chat id to update.
- * @param columns - Column values to write.
- * @param trx - Transaction used for the update.
- * @example
- * await chat.updateColumns("chat-id", { name: "New Name" }, trx);
+ * 채팅 행의 컬럼 값을 수정하고 `updated_at`을 갱신한다.
  */
 export async function updateColumns(
   id: string,
@@ -629,8 +607,8 @@ export async function updateColumns(
 
 export const position = {
   /**
-   * @param id character id.
-   * @return value max position. or -1 if character has no any chats.
+   * Returns the max chat position for a character, or `-1` if none exist.
+   * 캐릭터의 최대 채팅 위치를 반환한다. 채팅이 없으면 `-1`을 반환한다.
    */
   max: async (
     id: string,

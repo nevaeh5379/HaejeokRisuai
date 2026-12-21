@@ -51,8 +51,9 @@ export function compressWidgetInputSlots(graph: SerializedWorkflow) {
 
 /**
  * Duplication to handle the legacy link arrays in the root workflow.
+ * 루트 워크플로의 레거시 링크 배열 처리를 위한 중복 구현.
  * @see compressWidgetInputSlots
- * @param subgraph The subgraph to compress widget input slots for.
+ * @param subgraphs - The subgraphs to compress widget input slots for. 위젯 입력 슬롯을 압축할 서브그래프 목록.
  */
 function compressSubgraphWidgetInputSlots(
   subgraphs: ExportedSubgraph[] | undefined,

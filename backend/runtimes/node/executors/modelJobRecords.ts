@@ -1,6 +1,6 @@
 /**
  * Parsing and construction helpers for durable model-job records.
- * 내구성 모델 잡 레코드의 파싱·생성 보조 함수입니다.
+ * 내구성 모델 잡 레코드의 파싱 및 생성 헬퍼 모듈.
  */
 import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import { MODEL_JOB_STATUSES } from "../../../../shared/protocol/modelJobs.ts";
@@ -10,14 +10,7 @@ import type {
   NormalizedCreateModelJobRequest,
 } from "../../../../shared/protocol/modelJobs.ts";
 
-/**
- * Reads one string property without a type assertion.
- * 단언 없이 문자열 속성 하나를 읽는 함수.
- *
- * @param source - Parsed record source. 파싱된 레코드 원본.
- * @param key - Property key. 속성 키.
- * @returns The string value, or null when absent or of another type. 문자열 값 또는 그 밖의 타입·누락 시 null.
- */
+/** Reads a string property, or null when absent or invalid. 문자열 속성을 읽고 없거나 유효하지 않으면 null을 반환한다. */
 function parseStringField(
   source: object,
   key: string,
@@ -26,27 +19,13 @@ function parseStringField(
   return typeof value === "string" ? value : null;
 }
 
-/**
- * Reads one finite number property without a type assertion.
- * 단언 없이 유한한 숫자 속성 하나를 읽는 함수.
- *
- * @param source - Parsed record source. 파싱된 레코드 원본.
- * @param key - Property key. 속성 키.
- * @returns The number value, or null when absent or invalid. 숫자 값 또는 그 밖의 타입·누락 시 null.
- */
+/** Reads a finite number property, or null when absent or invalid. 유한한 숫자 속성을 읽고 없거나 유효하지 않으면 null을 반환한다. */
 function parseNumberField(source: object, key: string): number | null {
   const value = objectProperty(source, key);
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/**
- * Reads one lifecycle status without a type assertion.
- * 단언 없이 생명주기 상태 하나를 읽는 함수.
- *
- * @param source - Parsed record source. 파싱된 레코드 원본.
- * @param key - Property key. 속성 키.
- * @returns A known status, or null when absent or unknown. 알려진 상태 또는 그 밖의 값이면 null.
- */
+/** Reads a lifecycle status, or null when unknown. 생명주기 상태를 읽고 알 수 없는 값이면 null을 반환한다. */
 function parseStatusField(
   source: object,
   key: string,
@@ -55,15 +34,7 @@ function parseStatusField(
   return MODEL_JOB_STATUSES.find((status) => status === value) ?? null;
 }
 
-/**
- * Reads one string property with a fallback, without a type assertion.
- * 단언 없이 대체값과 함께 문자열 속성 하나를 읽는 함수.
- *
- * @param source - Parsed record source. 파싱된 레코드 원본.
- * @param key - Property key. 속성 키.
- * @param fallback - Value used when the property is missing. 속성 누락 시 사용할 값.
- * @returns The string value or the fallback. 문자열 값 또는 대체값.
- */
+/** Reads a string property, returning `fallback` when absent or invalid. 문자열 속성을 읽고 없거나 유효하지 않으면 `fallback`을 반환한다. */
 function parseStringOrDefault(
   source: object,
   key: string,
@@ -73,15 +44,7 @@ function parseStringOrDefault(
   return typeof value === "string" ? value : fallback;
 }
 
-/**
- * Reads one finite number property with a fallback, without an assertion.
- * 단언 없이 대체값과 함께 유한한 숫자 속성 하나를 읽는 함수.
- *
- * @param source - Parsed record source. 파싱된 레코드 원본.
- * @param key - Property key. 속성 키.
- * @param fallback - Value used when the property is missing. 속성 누락 시 사용할 값.
- * @returns The number value or the fallback. 숫자 값 또는 대체값.
- */
+/** Reads a finite number property, returning `fallback` when absent or invalid. 유한한 숫자 속성을 읽고 없거나 유효하지 않으면 `fallback`을 반환한다. */
 function parseNumberOrDefault(
   source: object,
   key: string,
@@ -93,15 +56,7 @@ function parseNumberOrDefault(
     : fallback;
 }
 
-/**
- * Reads one boolean property with a fallback, without a type assertion.
- * 단언 없이 대체값과 함께 불리언 속성 하나를 읽는 함수.
- *
- * @param source - Parsed record source. 파싱된 레코드 원본.
- * @param key - Property key. 속성 키.
- * @param fallback - Value used when the property is missing. 속성 누락 시 사용할 값.
- * @returns The boolean value or the fallback. 불리언 값 또는 대체값.
- */
+/** Reads a boolean property, returning `fallback` when absent or invalid. 불리언 속성을 읽고 없거나 유효하지 않으면 `fallback`을 반환한다. */
 function parseBooleanOrDefault(
   source: object,
   key: string,
@@ -118,13 +73,7 @@ interface RequiredRecordFields {
   status: ModelJobStatus;
 }
 
-/**
- * Reads the identity fields every durable record must carry.
- * 모든 내구성 레코드가 반드시 가져야 하는 식별 필드를 읽는 함수.
- *
- * @param source - Parsed record source. 파싱된 레코드 원본.
- * @returns The identity fields, or null when any is invalid. 식별 필드 또는 잘못된 경우 null.
- */
+/** Reads the required identity fields of a durable record. 내구성 레코드의 필수 식별 필드를 읽는다. */
 function parseRequiredRecordFields(
   source: object,
 ): RequiredRecordFields | null {
@@ -135,13 +84,7 @@ function parseRequiredRecordFields(
   return { id, chatId, status };
 }
 
-/**
- * Parses one untrusted sidecar entry into a durable record.
- * 신뢰할 수 없는 사이드카 항목 하나를 내구성 레코드로 파싱하는 함수.
- *
- * @param value - Raw parsed JSON entry. 원시 파싱 JSON 항목.
- * @returns The record, or null when required fields are missing or invalid. 필수 필드 누락·잘못된 경우 null.
- */
+/** Parses an untrusted sidecar entry into a durable record, or null if invalid. 외부 사이드카 항목을 내구성 레코드로 파싱한다 (유효하지 않으면 null). */
 export function parseModelJobRecord(
   value: unknown,
 ): DurableModelJobRecord | null {
@@ -151,14 +94,7 @@ export function parseModelJobRecord(
   return buildDurableRecord(value, required);
 }
 
-/**
- * Completes a durable record from its parsed source object.
- * 파싱된 원본 객체로 내구성 레코드를 완성하는 함수.
- *
- * @param source - Parsed record source. 파싱된 레코드 원본.
- * @param required - Already validated identity fields. 이미 검증된 식별 필드.
- * @returns The completed durable record. 완성된 내구성 레코드.
- */
+/** Builds a durable record from its parsed source object and identity fields. 파싱된 원본 객체와 식별 필드로 내구성 레코드를 구성한다. */
 function buildDurableRecord(
   source: object,
   required: RequiredRecordFields,
@@ -186,13 +122,7 @@ function buildDurableRecord(
   return record;
 }
 
-/**
- * Parses the whole sidecar array, dropping damaged entries.
- * 사이드카 배열 전체를 파싱하고 손상된 항목을 제외하는 함수.
- *
- * @param value - Raw parsed JSON value. 원시 파싱 JSON 값.
- * @returns Durable records for every accepted entry. 허용된 항목별 내구성 레코드.
- */
+/** Parses the sidecar array, dropping invalid entries. 사이드카 배열을 파싱하고 유효하지 않은 항목을 제외한다. */
 export function parseModelJobRecords(value: unknown): DurableModelJobRecord[] {
   if (!Array.isArray(value)) return [];
   const records: DurableModelJobRecord[] = [];
@@ -203,14 +133,7 @@ export function parseModelJobRecords(value: unknown): DurableModelJobRecord[] {
   return records;
 }
 
-/**
- * Builds the durable record for a newly accepted model job.
- * 새로 접수된 모델 잡의 내구성 레코드를 만드는 함수.
- *
- * @param request - Normalized create request. 정규화된 생성 요청.
- * @param id - Fresh job identifier. 새 잡 식별자.
- * @returns The initial running record. 초기 실행 상태 레코드.
- */
+/** Builds the initial durable record for a newly accepted model job. 새로 접수된 모델 잡의 초기 내구성 레코드를 생성한다. */
 export function createModelJobRecord(
   request: NormalizedCreateModelJobRequest,
   id: string,

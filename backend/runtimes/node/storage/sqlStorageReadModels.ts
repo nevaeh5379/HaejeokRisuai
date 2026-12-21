@@ -3,11 +3,10 @@
 /**
  * Vendor-neutral read models.
  *
- * Every SQL driver selects the same columns for these queries and then shapes
- * them into the same API response. Only the dialect differs, so the shaping is
- * implemented once here and the drivers keep their own SQL.
+ * Every SQL driver selects the same columns and shapes them into the same API
+ * response. Only the dialect SQL stays in each driver.
  * 세 벤더 모두 같은 컬럼을 조회해 같은 응답 형태로 가공하므로, 가공 로직은 여기서
- * 한 번만 구현하고 각 드라이버는 자기 SQL만 유지합니다.
+ * 한 번만 구현하고 각 드라이버는 자기 SQL만 유지한다.
  */
 
 import { createHash } from "node:crypto";
@@ -41,8 +40,8 @@ function keepRowSnapshot(value: unknown): unknown {
 }
 
 /**
- * Decodes an audit snapshot a driver returned as JSON text.
- * 문자열로 온 감사 스냅샷을 파싱합니다.
+ * Decodes an audit snapshot returned as JSON text.
+ * 문자열로 온 감사 스냅샷을 파싱한다.
  */
 function parseJsonSnapshot(value: unknown): unknown {
   if (typeof value !== "string") return value;
@@ -62,8 +61,8 @@ function decodePresent(
 }
 
 /**
- * Normalizes one decoded `database_initialized` value to the row's flag type.
- * 디코드된 `database_initialized` 값을 행의 플래그 타입으로 정규화합니다.
+ * Normalizes a decoded `database_initialized` value to the row's flag type.
+ * 디코드된 `database_initialized` 값을 행의 플래그 타입으로 정규화한다.
  */
 function decodeInitializedFlag(
   value: boolean | null,
@@ -279,12 +278,12 @@ function buildRestorePreview(auditRows: readonly AuditLogEntryRow[]): {
   };
 }
 
-/** Coerces one raw row value to a number, falling back to zero. 하나의 원시 행 값을 0으로 폴백하며 숫자로 변환합니다. */
+/** Coerces a raw row value to a number, falling back to zero. 원시 행 값을 0으로 폴백하며 숫자로 변환한다. */
 function numberOrZero(value: unknown): number {
   return Number(value || 0);
 }
 
-/** Rounds one raw row value to a number, falling back to zero. 하나의 원시 행 값을 0으로 폴백하며 숫자로 반올림합니다. */
+/** Rounds a raw row value to a number, falling back to zero. 원시 행 값을 0으로 폴백하며 숫자로 반올림한다. */
 function roundedNumberOrZero(value: unknown): number {
   return Math.round(Number(value) || 0);
 }

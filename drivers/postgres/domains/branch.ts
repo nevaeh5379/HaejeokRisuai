@@ -11,8 +11,8 @@ import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } f
 const branchLog = namespaceLogger("branch");
 
 /**
- * PostgreSQL `BranchStorage` implementation conforming to `ISqlStorage["branch"]`.
- * `ISqlStorage["branch"]` 계약을 구현하는 PostgreSQL `BranchStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["branch"]` implementation.
+ * PostgreSQL `ISqlStorage["branch"]` 구현체다.
  */
 
 export class BranchStorage implements ISqlStorageDomain<"branch"> {
@@ -24,7 +24,8 @@ export class BranchStorage implements ISqlStorageDomain<"branch"> {
 
 
   /**
-   * Lists all branches for a chat
+   * Lists all branches for a chat.
+   * 채팅의 모든 브랜치를 조회한다.
    */
   async list(chatId: string): Promise<SqlChatBranchSummary[]> {
     const startedAt = Date.now();
@@ -39,7 +40,8 @@ export class BranchStorage implements ISqlStorageDomain<"branch"> {
   }
 
   /**
-   * Retrieves branch graph data
+   * Retrieves branch graph data.
+   * 브랜치 그래프 데이터를 조회한다.
    */
   async graph(chatId: string): Promise<SqlChatBranchGraphData> {
     const startedAt = Date.now();
@@ -55,7 +57,8 @@ export class BranchStorage implements ISqlStorageDomain<"branch"> {
   }
 
   /**
-   * Retrieves a paginated slice of branch graph data
+   * Retrieves a paginated slice of branch graph data.
+   * 브랜치 그래프 데이터의 페이지네이션 구간을 조회한다.
    */
   async graphPage(
       chatId: string,
@@ -81,7 +84,8 @@ export class BranchStorage implements ISqlStorageDomain<"branch"> {
   }
 
   /**
-   * Loads messages belonging to a branch
+   * Loads messages belonging to a branch.
+   * 브랜치에 속한 메시지를 로드한다.
    */
   async messages(
       chatId: string,
@@ -114,7 +118,8 @@ export class BranchStorage implements ISqlStorageDomain<"branch"> {
   }
 
   /**
-   * Creates a new chat branch
+   * Creates a new chat branch.
+   * 새 채팅 브랜치를 생성한다.
    */
   async create(
       input: SqlCreateChatBranchInput,
@@ -141,7 +146,8 @@ export class BranchStorage implements ISqlStorageDomain<"branch"> {
   }
 
   /**
-   * Activates a branch for the chat
+   * Activates a branch for the chat.
+   * 채팅의 브랜치를 활성화한다.
    */
   async activate(chatId: string, branchId: string): Promise<void> {
     const startedAt = Date.now();

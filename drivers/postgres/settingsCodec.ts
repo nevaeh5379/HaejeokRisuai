@@ -13,16 +13,16 @@ import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
 import { objectProperty } from "../../shared/protocol/objectProperty.ts";
 import { canUseText } from "./jsonCodec.ts";
 
-/** Member columns of one `system.setting_values` row. */
+/** Member columns of one `system.setting_values` row. `system.setting_values` 행의 멤버 컬럼. */
 type SettingMemberColumns = Pick<
   SettingValueKeyColumns,
   "member_key" | "encoded_member_key" | "position"
 >;
 
 /**
- * Value that each stored kind decodes to. `array` and `object` decode to the
- * empty seed that the child rows of the same setting then fill in.
- * `array`/`object`는 같은 설정의 자식 행이 채워 넣을 빈 시작값으로 디코딩합니다.
+ * Decoded value type for each stored kind. `array` and `object` start as empty
+ * containers filled by child rows of the same setting.
+ * 저장 kind별 디코딩 결과 타입. `array`와 `object`는 같은 설정의 자식 행이 채우는 빈 컨테이너로 시작한다.
  */
 type SettingDecodedValues = {
   null: null;
@@ -34,17 +34,15 @@ type SettingDecodedValues = {
   object: JsonObject;
 };
 
-/** Value of any stored kind, used where the row is not narrowed. */
+/** Value of any stored kind. 모든 저장 kind의 값. */
 type SettingDecodedValue = SettingDecodedValues[SettingValueType];
 
-/** Key-only `system.settings` row; the value itself lives in the value rows. */
+/** Key-only `system.settings` row. 키만 포함하는 `system.settings` 행. */
 type SettingKeyRow = Pick<SettingScalarRow, "key">;
 
 /**
- * Value row as it arrives from a Kysely `SELECT`: every payload column is
- * nullable and `value_type` is the full kind union.
- * Kysely `SELECT`로 수신되는 값 행: 모든 페이로드 컬럼이 nullable이며
- * `value_type`은 전체 kind 유니온입니다.
+ * Value row returned from Kysely `SELECT` with nullable payload columns.
+ * 페이로드 컬럼이 nullable인 Kysely `SELECT` 값 행.
  */
 export type SettingValueRowLike = SettingValueKeyColumns & {
   value_type: SettingValueType;
@@ -54,16 +52,16 @@ export type SettingValueRowLike = SettingValueKeyColumns & {
   boolean_value: boolean | null;
 };
 
-/** Rows produced by `splitSetting`: the root row and every value node. */
+/** Output of `splitSetting`: root row and all value nodes. `splitSetting` 결과(루트 행과 모든 값 노드). */
 type SettingSplit = { setting: SettingKeyRow; values: SettingValueRow[] };
 
-/** Row and depth limits of the `splitSetting` walk. */
+/** Row and depth limits for `splitSetting`. `splitSetting`의 행 수·깊이 제한. */
 type SplitSettingOptions = { maxRows?: number; maxDepth?: number };
 
-/** Place of a value inside its parent: an object key or an array index. */
+/** Position of a value inside its parent: object key or array index. 부모 내 값의 위치(객체 키 또는 배열 인덱스). */
 type SettingMember = string | number;
 
-/** One node of the `splitSetting` walk: its id and its place in the tree. */
+/** Tree node tracked during `splitSetting`. `splitSetting` 탐색 중 추적하는 트리 노드. */
 type SettingTreeNode = {
   nodeId: number;
   memberKey: string | null;
@@ -113,7 +111,7 @@ function decodeMember(row: SettingValueRowLike): SettingMember {
     : decodeUtf16(row.encoded_member_key);
 }
 
-/** Columns that carry no payload, spread into every value row. */
+/** Empty payload columns spread into every value row. 모든 값 행에 펼치는 빈 페이로드 컬럼. */
 const UNSET_VALUE_COLUMNS = {
   text_value: null,
   encoded_text_value: null,
@@ -122,8 +120,8 @@ const UNSET_VALUE_COLUMNS = {
 } as const;
 
 /**
- * One value row for the given locating columns. The value's runtime type
- * selects the row kind, and only that kind's own column is populated.
+ * Encodes one value row, populating only the column matching the value's runtime type.
+ * 런타임 타입에 해당하는 컬럼만 채워 값 행 하나를 인코딩한다.
  */
 function encodeValueRow(
   columns: SettingValueKeyColumns,
@@ -256,13 +254,12 @@ function visitChildren(
 }
 
 /**
- * Decodes one value row. The row kind decides the result type: the switch
- * narrows the discriminated row, so each kind's own column is read directly.
- * 행의 kind가 결과 타입을 정하므로, switch가 판별 유니온을 좁혀
- * 각 kind의 컬럼을 캐스트 없이 읽습니다.
+ * Decodes one value row according to its `value_type` kind.
+ * `value_type`에 따라 값 행 하나를 디코딩한다.
  */
 function decodeValueByKind(row: SettingValueRowLike): SettingDecodedValue {
-  // Read through the alias: a legacy row can carry a kind this codec never wrote.
+  // Read via alias because legacy rows may carry unknown kinds.
+  // 레거시 행에 알 수 없는 kind가 있을 수 있으므로 별칭으로 읽는다.
   const kind: string = row.value_type;
   switch (row.value_type) {
     case "null":
@@ -286,7 +283,7 @@ function decodeValueByKind(row: SettingValueRowLike): SettingDecodedValue {
   }
 }
 
-/** Attaches one child value to the parent value its row points at. */
+/** Attaches a child value to its parent container. 자식 값을 부모 컨테이너에 연결한다. */
 function attachToParent(
   parent: JsonObject | JsonValue[],
   member: SettingMember,

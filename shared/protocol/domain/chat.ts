@@ -50,11 +50,8 @@ export interface ChatFields {
 }
 
 /**
- * Partial update payload for a chat. Pass `folderId: null` to clear a chat's
- * folder assignment across both local SQLite and remote JSON RPC / PostgreSQL.
- *
- * 채팅 부분 수정 페이로드입니다. 로컬 SQLite와 원격 JSON RPC / PostgreSQL
- * 모두에서 폴더 지정을 해제하려면 `folderId: null`을 전달합니다.
+ * Partial update payload for a chat. Pass `folderId: null` to clear folder assignment.
+ * 채팅 부분 수정 페이로드. 폴더 지정을 해제하려면 `folderId: null`을 전달한다.
  */
 export type ChatUpdate = Omit<Partial<ChatFields>, "folderId"> & {
   folderId?: string | null;
@@ -62,16 +59,13 @@ export type ChatUpdate = Omit<Partial<ChatFields>, "folderId"> & {
 
 /**
  * Partial update payload for a chat folder.
- * 채팅 폴더 부분 수정 페이로드입니다.
+ * 채팅 폴더 부분 수정 페이로드.
  */
 export type ChatFolderUpdate = Partial<ChatFolder>;
 
 /**
- * Constrains a chat patch type so that keys outside {@link ChatFields} are
- * rejected at compile time even when passed through a variable.
- *
- * 변수로 전달될 때도 {@link ChatFields}에 없는 초과 키가 컴파일 타임에
- * 거부되도록 채팅 패치 타입을 제약합니다.
+ * Constrains a chat patch type so excess keys outside {@link ChatFields} fail type-checking.
+ * {@link ChatFields}에 없는 초과 키를 컴파일 타임에 거부하도록 채팅 패치 타입을 제약한다.
  */
 export type ExactChatUpdate<T> = ChatUpdate & {
   [K in Exclude<keyof T, keyof ChatFields>]?: never;

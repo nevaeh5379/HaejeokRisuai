@@ -1,47 +1,37 @@
 import type { ByteSink } from "./streamResponse.ts";
 
 /**
- * 대량 에셋 전송에 쓰이는 바이너리 패킷을 만들고 스트림에 기록합니다.
  * Creates binary packets for bulk asset transfer and writes them to a stream.
+ * 대량 에셋 전송용 바이너리 패킷을 생성하고 스트림에 기록한다.
  *
  * @remarks
- * 한 파일은 헤더(0x01), 데이터 청크(0x02) 여러 개, 종료(0x03) 순서로 전송됩니다.
- * 각 패킷의 `fileId`는 같은 파일을 가리키며, 여러 파일의 패킷을 한 스트림에 이어 붙일 수 있습니다.
  * A file is sent as a header (0x01), zero or more data chunks (0x02), and an end
  * packet (0x03). The shared `fileId` identifies the file across those packets;
  * packets for multiple files can be concatenated in one stream.
+ * 한 파일은 헤더(0x01), 데이터 청크(0x02) 0개 이상, 종료(0x03) 순서로 전송한다.
+ * 각 패킷의 `fileId`는 같은 파일을 가리키며 여러 파일의 패킷을 한 스트림에 이어 붙일 수 있다.
  *
- * 모든 다중 바이트 정수는 빅 엔디언으로 기록됩니다. 이 객체는 패킷을 인코딩하며,
- * 전송 순서나 입력값의 범위를 검사하지 않습니다.
- * All multibyte integers use big-endian byte order. This object encodes packets;
- * it does not validate their order or the range of input values.
+ * All multibyte integers use big-endian byte order. This object encodes packets
+ * without validating order or input ranges.
+ * 모든 다중 바이트 정수는 빅 엔디언으로 기록한다. 전송 순서나 입력 범위는 검사하지 않는다.
  */
 export const Packet = {
   /**
-   * 파일 이름과 전체 크기를 담은 헤더 패킷을 만듭니다.
    * Creates a header packet containing a file name and its total size.
+   * 파일 이름과 전체 크기를 담은 헤더 패킷을 생성한다.
    *
    * @remarks
-   * 바이트 순서: `0x01`(1바이트), `fileId`(부호 없는 32비트), UTF-8 이름의
-   * **바이트 길이**(부호 없는 32비트), 이름 바이트, `fileSize`(부호 없는 64비트).
-   * 이름의 문자 수가 아닌 인코딩된 바이트 수를 기록합니다.
-   * Byte layout: `0x01` (1 byte), `fileId` (unsigned 32-bit), the UTF-8 name's
-   * **byte length** (unsigned 32-bit), name bytes, and `fileSize` (unsigned
-   * 64-bit). The length counts encoded bytes, not characters.
+   * Byte layout: `0x01` (1 byte), `fileId` (unsigned 32-bit), UTF-8 name
+   * **byte length** (unsigned 32-bit), name bytes, and `fileSize` (unsigned 64-bit).
+   * `fileSize` is converted from `number` to `BigInt`, so callers must stay within
+   * JavaScript's safe integer range.
+   * 바이트 순서: `0x01`(1바이트), `fileId`(uint32), UTF-8 이름 **바이트 길이**(uint32),
+   * 이름 바이트, `fileSize`(uint64). `fileSize`는 `BigInt`로 변환하므로 안전한 정수 범위여야 한다.
    *
-   * `fileSize`는 `number`에서 `BigInt`로 변환됩니다. 큰 크기를 정확히 표현하려면
-   * 호출자가 JavaScript의 안전한 정수 범위 안에서 값을 전달해야 합니다.
-   * `fileSize` is converted from `number` to `BigInt`; callers must stay within
-   * JavaScript's safe integer range to preserve an exact size.
-   *
-   * @param fileId - 같은 파일의 청크 및 종료 패킷과 공유할 ID.
-   *   Identifier shared with this file's chunk and end packets.
-   * @param name - UTF-8로 인코딩할 파일 이름.
-   *   File name to encode as UTF-8.
-   * @param fileSize - 모든 청크를 합친 파일 크기(바이트).
-   *   Total file size in bytes across all chunks.
-   * @returns 새로 할당한 완전한 헤더 패킷.
-   *   A newly allocated, complete header packet.
+   * @param fileId - Identifier shared with this file's chunk and end packets. 청크/종료 패킷과 공유할 ID.
+   * @param name - File name to encode as UTF-8. UTF-8로 인코딩할 파일 이름.
+   * @param fileSize - Total file size in bytes across all chunks. 전체 파일 크기(바이트).
+   * @returns Newly allocated header packet. 새로 할당한 헤더 패킷.
    */
   createHeader(fileId: number, name: string, fileSize: number): Buffer {
     const nameBuffer: Buffer = Buffer.from(name, "utf8");
@@ -63,26 +53,19 @@ export const Packet = {
   },
 
   /**
-   * 파일의 데이터 조각 하나를 청크 패킷으로 감쌉니다.
    * Wraps one piece of file data in a chunk packet.
+   * 파일 데이터 조각 하나를 청크 패킷으로 감싼다.
    *
    * @remarks
-   * 바이트 순서: `0x02`(1바이트), `fileId`(부호 없는 32비트), `data`의
-   * 바이트 길이(부호 없는 32비트), 데이터 바이트입니다.
-   * Byte layout: `0x02` (1 byte), `fileId` (unsigned 32-bit), the byte length
-   * of `data` (unsigned 32-bit), followed by the data bytes.
+   * Byte layout: `0x02` (1 byte), `fileId` (unsigned 32-bit), byte length
+   * of `data` (unsigned 32-bit), and data bytes. `Buffer.concat` copies data,
+   * so callers should bound chunk sizes.
+   * 바이트 순서: `0x02`(1바이트), `fileId`(uint32), `data` 바이트 길이(uint32), 데이터 바이트.
+   * `Buffer.concat`이 데이터를 복사하므로 청크 크기를 제한해야 한다.
    *
-   * `Buffer.concat`이 데이터까지 새 버퍼에 복사하므로, 호출자는 한 번에 담을
-   * 청크 크기를 제한해 메모리 사용량을 조절해야 합니다.
-   * `Buffer.concat` copies the data into a new buffer. Callers should bound
-   * chunk sizes to control peak memory use.
-   *
-   * @param fileId - 앞서 보낸 헤더와 같은 파일 ID.
-   *   The file identifier from the preceding header.
-   * @param data - 이 청크에 담을 원본 바이트.
-   *   Source bytes for this chunk.
-   * @returns 청크 헤더와 데이터를 이어 붙인 새 버퍼.
-   *   A new buffer containing the chunk header and data.
+   * @param fileId - File identifier from the preceding header. 이전 헤더의 파일 ID.
+   * @param data - Source bytes for this chunk. 청크 원본 바이트.
+   * @returns New buffer containing the chunk header and data. 청크 헤더와 데이터를 합친 새 버퍼.
    */
   createChunk(fileId: number, data: Buffer): Buffer {
     const header: Buffer = Buffer.alloc(1 + 4 + 4);
@@ -94,23 +77,17 @@ export const Packet = {
   },
 
   /**
-   * 한 파일의 데이터 전송이 끝났음을 알리는 패킷을 만듭니다.
    * Creates a packet marking the end of one file's data.
+   * 파일 데이터 전송 종료를 알리는 패킷을 생성한다.
    *
    * @remarks
-   * 바이트 순서: `0x03`(1바이트), `fileId`(부호 있는 32비트)입니다.
-   * 이 형식에는 길이나 데이터가 없으며, 현재 구현은 종료 패킷의 ID를
-   * `writeInt32BE`로 기록합니다. 따라서 파일 ID는 부호 있는 32비트 범위여야
-   * 세 종류의 패킷 모두에 같은 값을 사용할 수 있습니다.
-   * Byte layout: `0x03` (1 byte), then `fileId` (signed 32-bit). This packet
-   * has no length or data field. The implementation uses `writeInt32BE` for
-   * the end packet, so a file ID must fit the signed 32-bit range to be usable
-   * across all three packet types.
+   * Byte layout: `0x03` (1 byte), then `fileId` (signed 32-bit via `writeInt32BE`).
+   * File IDs must fit the signed 32-bit range to match across all packet types.
+   * 바이트 순서: `0x03`(1바이트), `fileId`(int32, `writeInt32BE`).
+   * 모든 패킷 종류에서 같은 값을 쓰려면 부호 있는 32비트 범위여야 한다.
    *
-   * @param fileId - 종료할 파일의 헤더 및 청크와 같은 ID.
-   *   The identifier from the file's header and chunks.
-   * @returns 새로 할당한 5바이트 종료 패킷.
-   *   A newly allocated five-byte end packet.
+   * @param fileId - Identifier from the file's header and chunks. 헤더/청크와 같은 파일 ID.
+   * @returns Newly allocated 5-byte end packet. 새로 할당한 5바이트 종료 패킷.
    */
   createEnd(fileId: number): Buffer {
     const packet: Buffer = Buffer.alloc(1 + 4);
@@ -121,24 +98,12 @@ export const Packet = {
   },
 
   /**
-   * 패킷을 출력 스트림에 기록하고 배압이 풀릴 때까지 기다립니다.
    * Writes a packet to a byte sink and waits for backpressure to clear.
+   * 패킷을 바이트 싱크에 기록하고 배압이 풀릴 때까지 대기한다.
    *
-   * @remarks
-   * 싱크의 Promise를 `await`하면 호출자가 다음 청크를 너무 빨리 만들거나
-   * 읽어 메모리를 늘리는 일을 줄일 수 있습니다.
-   * Awaiting the sink lets the caller avoid producing or reading more chunks
-   * before the response stream can accept them.
-   *
-   * 반환된 Promise는 전송 완료를 보장하지 않으며 스트림을 종료하지도 않습니다.
-   * The returned promise does not guarantee delivery or end the stream.
-   *
-   * @param sink - 패킷을 받을 Web Streams 싱크. Web Streams sink receiving the
-   *   packet.
-   * @param packet - 기록할 완전한 패킷 버퍼.
-   *   Complete packet buffer to write.
-   * @returns 싱크가 청크를 수락하면 완료되는 Promise.
-   *   A promise that resolves when the sink accepts the chunk.
+   * @param sink - Web Streams sink receiving the packet. 패킷을 받을 Web Streams 싱크.
+   * @param packet - Complete packet buffer to write. 기록할 패킷 버퍼.
+   * @returns Promise resolving when the sink accepts the chunk. 싱크가 청크를 수락하면 완료되는 Promise.
    */
   async write(sink: ByteSink, packet: Buffer): Promise<void> {
     await sink(packet);

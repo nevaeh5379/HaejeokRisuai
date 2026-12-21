@@ -1,6 +1,5 @@
-// Public surface of the legacy relational codec family. The heavy lifting
-// lives in the `relationalCodec*.ts` helpers; every historical export is
-// re-exported here so no caller changes.
+// Re-exports the legacy relational codec surface implemented in `relationalCodec*.ts`.
+// `relationalCodec*.ts`에 구현된 레거시 관계 코덱의 공개 인터페이스를 재내보낸다.
 
 import type {
   CharacterFields,
@@ -141,7 +140,7 @@ function decodeCharacterField(
   return value;
 }
 
-/** Both read paths decode only the projection requested by the caller. */
+/** Decodes only the projection requested by the caller. 호출자가 요청한 투영 필드만 디코딩한다. */
 export function decodeCharacterReadRow<K extends keyof CharacterFields>(
   row: CharacterReadRow,
   keys: readonly K[],
@@ -172,11 +171,10 @@ export interface EncodedCharacterPatch {
 }
 
 /**
- * Reuse the legacy relational mapping; only true attribute fields reach
- * `character.attributes`, because NUL-containing values are rejected before
- * the patch is encoded.
- * 레거시 관계 매핑을 재사용합니다. NUL 문자열은 패치 인코딩 전에 거부되므로
- * 참 속성 필드만 `character.attributes`에 도달합니다.
+ * Encodes a character patch using the legacy relational mapping; NUL-containing
+ * values are rejected before encoding so only true attribute fields reach `character.attributes`.
+ * 레거시 관계 매핑으로 캐릭터 패치를 인코딩한다. NUL 포함 값은 인코딩 전에 거부되므로
+ * 실제 속성 필드만 `character.attributes`에 도달한다.
  * @deprecated Retained for legacy PostgresStorage; use typed table writes in NPostgresStorage.
  */
 export function encodeCharacterPatch(

@@ -53,7 +53,8 @@ function decodeRisuDb(data) {
 }
 
 /**
- * Streaming parser for RisuAI .bin backup archive files (> 2GB safe).
+ * Streaming parser for RisuAI .bin backup archive files (\> 2GB safe).
+ * RisuAI .bin 백업 아카이브 파일용 스트리밍 파서(2GB 초과 파일 지원).
  */
 function parseBackupArchive(filePath) {
   const resolvedPath = path.resolve(process.cwd(), filePath);

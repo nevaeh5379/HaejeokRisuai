@@ -370,10 +370,8 @@ function databaseBaseChunk7(): Pick<Database, "ImagenModel" | "ImagenImageSize" 
 }
 
 /**
- * Creates a typed base object containing every required legacy database field.
- * 모든 필수 레거시 데이터베이스 필드를 담은 타입 기준 객체를 만듭니다.
- *
- * @returns A typed legacy database base. 타입이 지정된 레거시 데이터베이스 기준 객체입니다.
+ * Creates a base object containing every required legacy database field.
+ * 모든 필수 레거시 데이터베이스 필드를 담은 기준 객체를 만든다.
  */
 export function databaseBase(): Database {
   return {

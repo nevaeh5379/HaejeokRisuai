@@ -85,13 +85,8 @@ export class SqliteWriteQueue {
 }
 
 /**
- * Splits a multi-statement SQL script into individual executable statements,
- * stripping leading comments while preserving semicolons inside quotes and comments.
- * 다중 문 SQL 스크립트를 개별 실행 가능 문장으로 분할합니다.
- * 선행 주석은 제거하며 따옴표와 주석 내부의 세미콜론은 보존합니다.
- *
- * @param script - Semicolon-separated SQL text. 세미콜론으로 구분된 SQL 텍스트입니다.
- * @returns Non-empty SQL statements. 비어 있지 않은 SQL 문장 배열입니다.
+ * Splits a multi-statement SQL script into individual statements, stripping leading comments while preserving semicolons inside quotes and comments.
+ * 다중 문 SQL 스크립트를 개별 문장으로 분할한다. 선행 주석은 제거하고 따옴표와 주석 내부의 세미콜론은 보존한다.
  */
 class SqlStatementSplitter {
   private readonly statements: string[] = [];

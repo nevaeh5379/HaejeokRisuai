@@ -5,8 +5,8 @@ import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } f
 const settingLog = namespaceLogger("setting");
 
 /**
- * PostgreSQL `SettingStorage` implementation conforming to `ISqlStorage["setting"]`.
- * `ISqlStorage["setting"]` 계약을 구현하는 PostgreSQL `SettingStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["setting"]` implementation.
+ * PostgreSQL `ISqlStorage["setting"]` 구현체다.
  */
 
 export class SettingStorage implements ISqlStorageDomain<"setting"> {
@@ -18,7 +18,8 @@ export class SettingStorage implements ISqlStorageDomain<"setting"> {
 
 
   /**
-   * Missing keys return undefined
+   * Reads a setting value; returns `undefined` when missing.
+   * 설정 값을 읽는다. 키가 없으면 `undefined`를 반환한다.
    */
   async get<K extends keyof SettingFields>(
       key: K,

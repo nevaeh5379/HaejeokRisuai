@@ -6,8 +6,7 @@ const MAX_SEARCH_LIMIT = 500;
 
 /**
  * Escapes PostgreSQL LIKE/ILIKE wildcard and escape characters (`\`, `%`, `_`).
- * Example usage:
- * const pattern = `%${escapeLikePattern(query)}%`;
+ * PostgreSQL LIKE/ILIKE 와일드카드 및 이스케이프 문자(`\`, `%`, `_`)를 이스케이프한다.
  */
 export function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, "\\$&");
@@ -15,8 +14,7 @@ export function escapeLikePattern(value: string): string {
 
 /**
  * Validates and trims a character search query string.
- * Example usage:
- * const tag = normalizeSearchQuery(rawTag, "tag");
+ * 캐릭터 검색어 문자열을 검증하고 앞뒤 공백을 제거한다.
  */
 export function normalizeSearchQuery(
   raw: unknown,
@@ -35,9 +33,8 @@ export function normalizeSearchQuery(
 }
 
 /**
- * Parses and clamps a character search limit into `[1, 500]`, defaulting to `100`.
- * Example usage:
- * const limit = normalizeSearchLimit(rawLimit);
+ * Clamps a character search limit into `[1, 500]`, defaulting to `100`.
+ * 캐릭터 검색 제한을 `[1, 500]`으로 보정한다. 기본값은 `100`이다.
  */
 export function normalizeSearchLimit(rawLimit?: number): number {
   if (rawLimit === undefined) return DEFAULT_SEARCH_LIMIT;
@@ -49,8 +46,7 @@ export function normalizeSearchLimit(rawLimit?: number): number {
 
 /**
  * Validates non-negative integer pagination bounds for character list queries.
- * Example usage:
- * const { offset, limit } = validateListPagination(options);
+ * 캐릭터 목록 조회의 음이 아닌 정수 페이지네이션 범위를 검증한다.
  */
 export function validateListPagination(options: {
   offset: number;

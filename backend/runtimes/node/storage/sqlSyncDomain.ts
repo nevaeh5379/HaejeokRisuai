@@ -3,11 +3,10 @@
 /**
  * Shared `sync()` domain blocks.
  *
- * Each block is one step of a sync payload: the ordering rules (delete, bump
- * positions, upsert, replace children, apply order) are identical for every
- * vendor, so they live here once and the dialect supplies the statements.
+ * Ordering rules are identical across vendors, so they live here once while
+ * each dialect supplies the statements.
  * `sync()` 블록은 벤더와 무관한 순서 규칙으로 이루어지므로 여기서 한 번만
- * 구현하고, 문장은 방언이 만듭니다.
+ * 구현하고, 문장은 방언이 생성한다.
  */
 
 import type { SqlDialect, SqlRow } from "../../../../drivers/common/sqlDialect.ts";
@@ -64,8 +63,8 @@ async function readSettingValue(
 }
 
 /**
- * Writes one upserted module record together with its replaced value rows.
- * 하나의 업서트된 모듈 레코드와 그 교체된 값 행들을 함께 기록합니다.
+ * Writes an upserted module record together with its replaced value rows.
+ * 업서트된 모듈 레코드와 교체된 값 행들을 함께 기록한다.
  */
 async function upsertModuleWithValues(
   dialect: SqlDialect,

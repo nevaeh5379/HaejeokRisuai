@@ -28,16 +28,12 @@ const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const HEX64_PATTERN = /^[0-9a-f]{64}$/;
 const EMPTY_SHA256 = crypto.createHash("sha256").digest("hex");
 
-/** Failure raised while validating or staging storage-sync SQL streams.
- * 저장소 동기화 SQL 스트림을 검증하거나 스테이징하는 중 발생하는 실패입니다.
- */
+/** Failure raised while validating or staging storage-sync SQL streams. 저장소 동기화 SQL 스트림 검증·스테이징 실패. */
 class StorageSyncSqlError extends Error {
   readonly code: string;
   recordIndex?: number | null;
 
-  /** Creates a SQL staging error with an optional error code.
-   * 선택적 오류 코드를 가진 SQL 스테이징 오류를 만듭니다.
-   */
+  /** Creates a SQL staging error with an optional error code. 선택적 오류 코드를 가진 SQL 스테이징 오류를 생성한다. */
   constructor(message?: string, code: string = "invalid_sql_stream") {
     super(message);
     this.name = "StorageSyncSqlError";
@@ -45,9 +41,7 @@ class StorageSyncSqlError extends Error {
   }
 }
 
-/** Builds a storage-sync SQL error with the given code.
- * 지정된 코드로 저장소 동기화 SQL 오류를 만듭니다.
- */
+/** Builds a storage-sync SQL error with the given code. 지정된 코드로 저장소 동기화 SQL 오류를 생성한다. */
 function makeSqlError(
   message: string,
   code: string = "invalid_sql_stream",
@@ -55,9 +49,7 @@ function makeSqlError(
   return new StorageSyncSqlError(message, code);
 }
 
-/** Validated SQL stream plan fields.
- * 검증된 SQL 스트림 플랜 필드입니다.
- */
+/** Validated SQL stream plan fields. 검증된 SQL 스트림 플랜 필드. */
 interface SqlStreamPlan {
   formatVersion: number;
   size: number;
@@ -65,24 +57,18 @@ interface SqlStreamPlan {
   sha256: string;
 }
 
-/** SQL stream plan plus its on-disk staging progress.
- * 디스크 스테이징 진행 상태가 추가된 SQL 스트림 플랜입니다.
- */
+/** SQL stream plan with its on-disk staging progress. 디스크 스테이징 진행 상태가 포함된 SQL 스트림 플랜. */
 interface SqlStreamState extends SqlStreamPlan {
   offset: number;
   state: string;
 }
 
-/** Serialized SQL stream plan returned to API consumers.
- * API 소비자에게 반환되는 직렬화된 SQL 스트림 플랜입니다.
- */
+/** Serialized SQL stream plan returned to API consumers. API 소비자에게 반환되는 직렬화된 SQL 스트림 플랜. */
 interface SerializedSqlPlan extends SqlStreamState {
   status: unknown;
 }
 
-/** Mutable view of the storage-sync session mutated by SQL staging.
- * SQL 스테이징이 변경하는 저장소 동기화 세션의 가변 뷰입니다.
- */
+/** Mutable view of the storage-sync session mutated by SQL staging. SQL 스테이징이 변경하는 저장소 동기화 세션의 가변 뷰. */
 interface SqlStagingSession {
   id?: unknown;
   role?: unknown;
@@ -93,23 +79,17 @@ interface SqlStagingSession {
   peerRevision?: unknown;
 }
 
-/** Options accepted by SQL stream validation.
- * SQL 스트림 검증이 허용하는 옵션입니다.
- */
+/** Options accepted by SQL stream validation. SQL 스트림 검증 옵션. */
 interface SqlValidateOptions {
   onRecord?: (record: StorageSyncSqlRecord, index: number) => unknown;
 }
 
-/** Checks whether a number is a non-negative safe integer within a bound.
- * 경계 내의 음이 아닌 안전 정수인지 확인합니다.
- */
+/** Checks whether a number is a non-negative safe integer within a bound. 범위 내 음이 아닌 안전 정수인지 확인한다. */
 function isBoundedInteger(value: number, max: number): boolean {
   return Number.isSafeInteger(value) && value >= 0 && value <= max;
 }
 
-/** Validates SQL stream plan fields without throwing.
- * 발생시키지 않고 SQL 스트림 플랜 필드를 검증합니다.
- */
+/** Validates SQL stream plan fields without throwing. 예외를 던지지 않고 SQL 스트림 플랜 필드를 검증한다. */
 function parsePlanFields(input: unknown): SqlStreamPlan | null {
   const parsed = parseJsonObject(input) ?? {};
   const formatVersion = Number(objectProperty(parsed, "formatVersion"));
@@ -130,9 +110,7 @@ function parsePlanFields(input: unknown): SqlStreamPlan | null {
   return { formatVersion, size, recordCount, sha256 };
 }
 
-/** Validates and normalizes an incoming SQL stream plan descriptor.
- * 수신된 SQL 스트림 플랜 서술자를 검증하고 정규화합니다.
- */
+/** Validates and normalizes an incoming SQL stream plan descriptor. 수신된 SQL 스트림 플랜 서술자를 검증하고 정규화한다. */
 function normalizePlan(input: unknown): SqlStreamPlan {
   const plan = parsePlanFields(input);
   if (!plan) {
@@ -141,9 +119,7 @@ function normalizePlan(input: unknown): SqlStreamPlan {
   return plan;
 }
 
-/** Parses the persisted SQL stream state attached to a session.
- * 세션에 첨부된 영속화된 SQL 스트림 상태를 구문 분석합니다.
- */
+/** Parses the persisted SQL stream state attached to a session. 세션에 첨부된 영속 SQL 스트림 상태를 파싱한다. */
 function parseSqlStreamState(value: unknown): SqlStreamState | null {
   const plan = parsePlanFields(value);
   if (!plan) return null;
@@ -161,9 +137,7 @@ function parseSqlStreamState(value: unknown): SqlStreamState | null {
   return { ...plan, offset, state };
 }
 
-/** Serializes the session SQL plan for API responses.
- * API 응답을 위해 세션 SQL 플랜을 직렬화합니다.
- */
+/** Serializes the session SQL plan for API responses. API 응답용 세션 SQL 플랜을 직렬화한다. */
 function serializePlan(session: SqlStagingSession): SerializedSqlPlan {
   const state = parseSqlStreamState(session.sql);
   if (!state) {
@@ -175,9 +149,7 @@ function serializePlan(session: SqlStagingSession): SerializedSqlPlan {
   return { ...state, status: session.status };
 }
 
-/** Converts a session peer revision into the record validator option.
- * 세션 피어 리비전을 레코드 검증기 옵션으로 변환합니다.
- */
+/** Converts a session peer revision into the record validator option. 세션 피어 리비전을 레코드 검증기 옵션으로 변환한다. */
 function parseExpectedSourceRevision(
   value: unknown,
 ): number | null | undefined {
@@ -186,22 +158,16 @@ function parseExpectedSourceRevision(
   return undefined;
 }
 
-/** On-disk staging store for storage-sync SQL streams.
- * 저장소 동기화 SQL 스트림용 디스크 스테이징 저장소입니다.
- */
+/** On-disk staging store for storage-sync SQL streams. 저장소 동기화 SQL 스트림용 디스크 스테이징 저장소. */
 class StorageSyncSqlStagingStore {
   private readonly rootPath: string;
 
-  /** Creates a staging store rooted at the given directory.
-   * 지정된 디렉터리를 루트로 하는 스테이징 저장소를 만듭니다.
-   */
+  /** Creates a staging store rooted at the given directory. 지정된 디렉터리를 루트로 하는 스테이징 저장소를 생성한다. */
   constructor(rootPath: string) {
     this.rootPath = path.resolve(rootPath);
   }
 
-  /** Resolves and validates the on-disk directory for a session.
-   * 세션의 디스크 디렉터리를 해석하고 검증합니다.
-   */
+  /** Resolves and validates the on-disk directory for a session. 세션의 디스크 디렉터리를 해석하고 검증한다. */
   sessionDirectory(sessionId: string): string {
     if (!SESSION_ID_PATTERN.test(sessionId)) {
       throw new StorageSyncSqlError("Invalid storage sync session id");
@@ -210,23 +176,17 @@ class StorageSyncSqlStagingStore {
     return path.join(this.rootPath, sessionId);
   }
 
-  /** Resolves the staged SQL file path for a session.
-   * 세션의 스테이징된 SQL 파일 경로를 해석합니다.
-   */
+  /** Resolves the staged SQL file path for a session. 세션의 스테이징된 SQL 파일 경로를 해석한다. */
   filePath(sessionId: string): string {
     return path.join(this.sessionDirectory(sessionId), "sql.ndjson.part");
   }
 
-  /** Resolves the SQL plan file path for a session.
-   * 세션의 SQL 플랜 파일 경로를 해석합니다.
-   */
+  /** Resolves the SQL plan file path for a session. 세션의 SQL 플랜 파일 경로를 해석한다. */
   planPath(sessionId: string): string {
     return path.join(this.sessionDirectory(sessionId), "sql-plan.json");
   }
 
-  /** Persists the SQL plan file for a session.
-   * 세션의 SQL 플랜 파일을 영속화합니다.
-   */
+  /** Persists the SQL plan file for a session. 세션의 SQL 플랜 파일을 영속화한다. */
   persistPlan(session: SqlStagingSession): void {
     const state = parseSqlStreamState(session.sql);
     if (!state) {
@@ -243,9 +203,7 @@ class StorageSyncSqlStagingStore {
     });
   }
 
-  /** Declares and initializes a SQL stream plan for a target session.
-   * 대상 세션에 대한 SQL 스트림 플랜을 선언하고 초기화합니다.
-   */
+  /** Declares and initializes a SQL stream plan for a target session. 대상 세션의 SQL 스트림 플랜을 선언하고 초기화한다. */
   async plan(
     session: SqlStagingSession,
     input: unknown,
@@ -299,16 +257,12 @@ class StorageSyncSqlStagingStore {
     return serializePlan(session);
   }
 
-  /** Returns the serialized SQL plan for the session.
-   * 세션의 직렬화된 SQL 플랜을 반환합니다.
-   */
+  /** Returns the serialized SQL plan for the session. 세션의 직렬화된 SQL 플랜을 반환한다. */
   getPlan(session: SqlStagingSession): SerializedSqlPlan {
     return serializePlan(session);
   }
 
-  /** Appends one SQL stream chunk to the staged file.
-   * 스테이징된 파일에 SQL 스트림 청크를 추가합니다.
-   */
+  /** Appends a SQL stream chunk to the staged file. 스테이징된 파일에 SQL 스트림 청크를 추가한다. */
   async writeChunk(
     session: SqlStagingSession,
     offset: unknown,
@@ -360,9 +314,7 @@ class StorageSyncSqlStagingStore {
     }
   }
 
-  /** Finalizes the SQL stream once its full size arrives, verifying the checksum.
-   * SQL 스트림 전체 크기가 도착하면 체크섬을 검증하며 스트림을 마무리합니다.
-   */
+  /** Finalizes the SQL stream once its full size arrives, verifying the checksum. 전체 크기가 도착하면 체크섬을 검증하고 SQL 스트림을 마무리한다. */
   private async finalizeSqlWrite(
     filePath: string,
     state: SqlStreamState,
@@ -386,9 +338,7 @@ class StorageSyncSqlStagingStore {
     session.status = "sql-ready";
   }
 
-  /** Validates the staged SQL stream records.
-   * 스테이징된 SQL 스트림 레코드를 검증합니다.
-   */
+  /** Validates the staged SQL stream records. 스테이징된 SQL 스트림 레코드를 검증한다. */
   async validate(
     session: SqlStagingSession,
     options: SqlValidateOptions = {},
@@ -421,9 +371,7 @@ class StorageSyncSqlStagingStore {
     }
   }
 
-  /** Restores SQL staging state from disk for a session.
-   * 세션에 대해 디스크로부터 SQL 스테이징 상태를 복원합니다.
-   */
+  /** Restores SQL staging state from disk for a session. 디스크에서 세션의 SQL 스테이징 상태를 복원한다. */
   async hydrateSession(session: SqlStagingSession): Promise<boolean> {
     if (session.sql) return true;
     const sessionId = requireSessionId(session);
@@ -443,9 +391,7 @@ class StorageSyncSqlStagingStore {
     return true;
   }
 
-  /** Loads and validates the persisted SQL plan file.
-   * 영속화된 SQL 플랜 파일을 로드하고 검증합니다.
-   */
+  /** Loads and validates the persisted SQL plan file. 영속 SQL 플랜 파일을 로드하고 검증한다. */
   private async loadPersistedPlan(
     sessionId: string,
   ): Promise<SqlStreamPlan | null> {
@@ -468,9 +414,7 @@ class StorageSyncSqlStagingStore {
     return plan;
   }
 
-  /** Hydrates the staged SQL file state for a validated plan.
-   * 검증된 플랜에 대해 스테이징된 SQL 파일 상태를 하이드레이션합니다.
-   */
+  /** Hydrates the staged SQL file state for a validated plan. 검증된 플랜의 스테이징 SQL 파일 상태를 하이드레이션한다. */
   private async hydrateSqlStream(
     filePath: string,
     plan: SqlStreamPlan,
@@ -504,9 +448,7 @@ class StorageSyncSqlStagingStore {
     return { ...plan, offset: actualSize, state };
   }
 
-  /** Removes the staged SQL file and plan for a session.
-   * 세션의 스테이징된 SQL 파일과 플랜을 제거합니다.
-   */
+  /** Removes the staged SQL file and plan for a session. 세션의 스테이징 SQL 파일과 플랜을 제거한다. */
   async cleanupSql(sessionId: string): Promise<void> {
     await Promise.all([
       fs.promises.rm(this.filePath(sessionId), { force: true }),

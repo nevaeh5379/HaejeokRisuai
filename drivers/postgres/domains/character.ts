@@ -35,18 +35,18 @@ import { type ISqlStorageDomain,
 
 const characterLog = namespaceLogger("character");
 
-/** Cast-free keyed lookup over the character column schema constant. */
+/** Keyed lookup over the character column schema constant. 캐릭터 컬럼 스키마 상수의 키 조회 맵. */
 const FIELD_COLUMN_INDEX: { [key: string]: keyof CharactersTable } =
   CHARACTER_FIELD_COLUMNS;
 
-/** Relation keys of the schema constant, in declaration order. */
+/** Relation keys of the schema constant, in declaration order. 선언 순서의 스키마 상수 관계 키. */
 const RELATION_KEYS = typedKeys(CHARACTER_RELATIONS);
 
-/** One member of the `CHARACTER_RELATIONS` schema constant. */
+/** One member of the `CHARACTER_RELATIONS` schema constant. `CHARACTER_RELATIONS` 스키마 상수의 단일 멤버. */
 type CharacterRelationSpec =
   (typeof CHARACTER_RELATIONS)[keyof typeof CHARACTER_RELATIONS];
 
-/** Column, relation and attribute keys requested by one read projection. */
+/** Column, relation, and attribute keys requested by one read projection. 단일 읽기 투영이 요청한 컬럼·관계·속성 키. */
 type CharacterKeyPlan = {
   columns: Set<keyof CharactersTable>;
   relationKeys: (keyof typeof CHARACTER_RELATIONS)[];
@@ -69,8 +69,8 @@ function planCharacterKeys(
 }
 
 /**
- * PostgreSQL `CharacterStorage` implementation conforming to `ISqlStorage["character"]`.
- * `ISqlStorage["character"]` 계약을 구현하는 PostgreSQL `CharacterStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["character"]` implementation.
+ * PostgreSQL `ISqlStorage["character"]` 구현체다.
  */
 
 export class CharacterStorage implements ISqlStorageDomain<"character"> {
@@ -81,12 +81,12 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   }
 
   /**
-   * Batch loader of character attributes grouped by `character_id`.
-   * `character_id`별로 묶인 캐릭터 속성 배치 로더입니다.
+   * Batch-loads character attributes grouped by `character_id`.
+   * 캐릭터 속성을 `character_id`별로 묶어 배치 로드한다.
    *
-   * @param ids - Character IDs to load. 조회할 캐릭터 ID 목록입니다.
-   * @param keys - Attribute keys to select. 조회할 속성 키 목록입니다.
-   * @returns Map of character ID to key/value attribute object. 캐릭터 ID별 속성 키/값 맵입니다.
+   * @param ids - Character IDs to load. 조회할 캐릭터 ID 목록.
+   * @param keys - Attribute keys to select. 조회할 속성 키 목록.
+   * @returns Map of character ID to key/value attribute object. 캐릭터 ID별 속성 키/값 맵.
    */
   private async readCharacterAttributesMany(
     ids: readonly string[],
@@ -152,12 +152,12 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   }
 
   /**
-   * Batch loader of requested character relation tables grouped by `character_id`.
-   * 요청된 캐릭터 관계 테이블을 `character_id`별로 묶어 배치 조회합니다.
+   * Batch-loads requested character relation tables grouped by `character_id`.
+   * 요청된 캐릭터 관계 테이블을 `character_id`별로 묶어 배치 조회한다.
    *
-   * @param ids - Character IDs to load. 조회할 캐릭터 ID 목록입니다.
-   * @param keys - Relation field keys to load. 조회할 관계 필드 키 목록입니다.
-   * @returns Map of character ID to relation rows keyed by field name. 캐릭터 ID별 관계 행 맵입니다.
+   * @param ids - Character IDs to load. 조회할 캐릭터 ID 목록.
+   * @param keys - Relation field keys to load. 조회할 관계 필드 키 목록.
+   * @returns Map of character ID to relation rows keyed by field name. 캐릭터 ID별 관계 행 맵.
    */
   private async readCharacterRelationsMany(
     ids: readonly string[],
@@ -186,12 +186,12 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   }
 
   /**
-   * Checks whether a character row exists, locking the row when run inside a transaction.
-   * 캐릭터 행의 존재 여부를 확인하며, 트랜잭션 내부에서는 행을 잠급니다.
+   * Checks whether a character row exists, locking the row inside a transaction.
+   * 캐릭터 행 존재 여부를 확인하며, 트랜잭션 내부에서는 행을 잠근다.
    *
-   * @param id - Character ID to check. 확인할 캐릭터 ID입니다.
-   * @param trx - Optional active transaction. 선택적 활성 트랜잭션입니다.
-   * @returns `true` if the character exists. 캐릭터가 존재하면 `true`입니다.
+   * @param id - Character ID to check. 확인할 캐릭터 ID.
+   * @param trx - Optional active transaction. 선택적 활성 트랜잭션.
+   * @returns `true` if the character exists. 캐릭터 존재 여부.
    */
   private async characterExists(
     id: string,
@@ -218,7 +218,8 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
 
 
   /**
-   * Number of stored character and group rows, without hydrating documents
+   * Returns the number of stored character and group rows without hydrating documents.
+   * 문서를 로드하지 않고 저장된 캐릭터 및 그룹 행 수를 반환한다.
    */
   async count(): Promise<number> {
     const startedAt = Date.now();
@@ -236,7 +237,8 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   }
 
   /**
-   * Bounded range ordered by position, then ID; no chats or detailed fields
+   * Lists a bounded range ordered by position then ID without chats or detailed fields.
+   * 채팅이나 상세 필드 없이 위치·ID 순으로 정렬된 범위를 조회한다.
    */
   async list(options: {
       offset: number;
@@ -280,10 +282,8 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
         name: row.name,
         image: row.image,
         type: row.kind,
-        // The contract keeps both timestamps optional; the row reports bigint
-        // strings, so they are normalized to numbers here.
-        // 계약에서 두 타임스탬프는 선택 값입니다. 행은 bigint 문자열로 보고하므로
-        // 여기서 숫자로 정규화합니다.
+        // Normalize bigint timestamp strings to numbers.
+        // bigint 타임스탬프 문자열을 숫자로 정규화한다.
         trashTime: row.trash_time === null ? null : Number(row.trash_time),
         lastInteraction:
           row.last_interaction_time === null
@@ -299,7 +299,8 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   }
 
   /**
-   * Search characters by tag
+   * Searches characters by tag.
+   * 태그로 캐릭터를 검색한다.
    */
   async searchByTag(
       tag: string,
@@ -348,7 +349,8 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
   }
 
   /**
-   * Search characters by name
+   * Searches characters by name.
+   * 이름으로 캐릭터를 검색한다.
    */
   async searchByName(
       name: string,

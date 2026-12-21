@@ -1,6 +1,6 @@
 /**
  * Upstream HTTP transport for durable model jobs.
- * 내구성 모델 잡의 상단 HTTP 전송 계층입니다.
+ * 내구성 모델 잡의 상단 HTTP 전송 계층.
  */
 import http from "node:http";
 import https from "node:https";
@@ -9,7 +9,7 @@ import type { Readable } from "node:stream";
 const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 const MAX_TIMEOUT_MS = 60 * 60 * 1000;
 
-/** Upstream request description consumed by requestUpstream. / 상단 요청 정보입니다. */
+/** Upstream request description consumed by `requestUpstream`. `requestUpstream`에 전달되는 상단 요청 정보. */
 export interface UpstreamRequestArg {
   targetUrl: string;
   method: string;
@@ -19,20 +19,14 @@ export interface UpstreamRequestArg {
   signal?: AbortSignal;
 }
 
-/** Resolved upstream response handle. / 상단 응답 핸들입니다. */
+/** Resolved upstream response handle. 상단 응답 핸들. */
 export interface UpstreamResponse {
   status: number;
   headers: Record<string, string | string[] | undefined>;
   body: Readable;
 }
 
-/**
- * Clamps the requested job timeout into the accepted range.
- * 요청된 작업 제한 시간을 허용 범위 안으로 조정하는 함수.
- *
- * @param value - Raw timeout input. 원시 제한 시간 입력값.
- * @returns A bounded positive timeout in milliseconds. 밀리초 단위의 제한된 양수 제한 시간.
- */
+/** Clamps the requested job timeout into the allowed range (ms). 요청된 작업 제한 시간을 허용 범위(ms) 안으로 조정한다. */
 export function normalizeTimeout(value: unknown): number {
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_TIMEOUT_MS;
@@ -40,13 +34,8 @@ export function normalizeTimeout(value: unknown): number {
 }
 
 /**
- * Copies caller headers, dropping hop-by-hop and proxy-auth headers.
- * The journal must never persist secrets from the request.
- * 호출자 헤더에서 홉별·프록시 인증 헤더를 제거해 복사합니다.
- * 저널에는 요청의 비밀이 절대 남지 않아야 합니다.
- *
- * @param input - Raw header bag. 원시 헤더 모음.
- * @returns Lower-cased safe headers. 소문자 변환된 안전한 헤더.
+ * Copies caller headers, dropping hop-by-hop and proxy-auth headers so secrets are never journaled.
+ * 비밀 정보가 저널에 남지 않도록 홉별 및 프록시 인증 헤더를 제거해 복사한다.
  */
 export function normalizeHeaders(input: unknown): Record<string, string> {
   const out: Record<string, string> = {};
@@ -74,13 +63,7 @@ export function normalizeHeaders(input: unknown): Record<string, string> {
   return out;
 }
 
-/**
- * Sends one upstream request and resolves with its response stream.
- * 상단 요청 하나를 보내 응답 스트림과 함께 해결되는 함수.
- *
- * @param arg - Target URL, method, headers and optional body. 대상 URL·메서드·헤더·선택적 본문.
- * @returns Resolves with status, headers and the response stream. 상태·헤더·응답 스트림으로 해결되는 프라미스.
- */
+/** Sends an upstream request and resolves with its response stream. 상단 요청을 보내고 응답 스트림과 함께 완료한다. */
 export function requestUpstream(arg: UpstreamRequestArg): Promise<UpstreamResponse> {
   return new Promise((resolve, reject) => {
     const parsed = new URL(arg.targetUrl);

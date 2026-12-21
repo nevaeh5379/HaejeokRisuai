@@ -66,7 +66,7 @@ export function assertValidIndex(
   }
 }
 
-/** Reads one string field of a runtime object, undefined when absent. */
+/** Reads a string field of a runtime object, or `undefined` when absent. 런타임 객체의 문자열 필드를 읽는다(없으면 `undefined`). */
 export function entryText(
   source: object,
   key: string,
@@ -83,15 +83,12 @@ const {
   decodeBool: (value) => Boolean(value),
 });
 
-/** One relation table declaration of the settings codec. */
+/** Relation table declaration of the settings codec. 설정 코덱의 관계 테이블 선언. */
 type RelationDef = (typeof SETTING_RELATION_DEFINITIONS)[number];
 
 /**
  * Reads a single root setting value inside a database or transaction handle.
- *
- * @param db - Database or transaction handle.
- * @param key - Root setting key.
- * @returns Stored value, or `undefined` if the key does not exist.
+ * 데이터베이스 또는 트랜잭션 핸들에서 단일 루트 설정 값을 읽는다.
  */
 export async function readSettingInTrx<K extends keyof SettingFields>(
   db: DbOrTrx,
@@ -101,7 +98,7 @@ export async function readSettingInTrx<K extends keyof SettingFields>(
   return values[key];
 }
 
-/** Scalar settings row of the `system.settings` table. */
+/** Scalar settings row of `system.settings`. `system.settings`의 스칼라 설정 행. */
 type ScalarSettingRow = {
   key: string;
   text_val: string | null;
@@ -109,7 +106,7 @@ type ScalarSettingRow = {
   bool_val: boolean | null;
 };
 
-/** Writes scalar rows into `result`, collecting complex keys for later. */
+/** Writes scalar rows into `result`, collecting complex keys for later. 스칼라 행을 `result`에 기록하고 복합 키를 모은다. */
 function collectScalarSettings(
   result: JsonObject,
   settingsRows: readonly ScalarSettingRow[],
@@ -128,7 +125,7 @@ function collectScalarSettings(
   }
 }
 
-/** Loads the value trees of the collected complex keys into `result`. */
+/** Loads value trees of collected complex keys into `result`. 수집된 복합 키의 값 트리를 `result`에 로드한다. */
 async function loadComplexSettings(
   db: DbOrTrx,
   complexKeys: readonly string[],
@@ -161,11 +158,11 @@ async function loadComplexSettings(
 }
 
 /**
- * Copies found settings into the typed partial result shape.
- * 발견된 설정을 타입이 지정된 부분 결과 형태로 복사합니다.
+ * Copies found settings into a partial result object.
+ * 조회된 설정을 부분 결과 객체로 복사한다.
  *
- * @param values - Decoded settings keyed by name. 이름별로 디코딩된 설정입니다.
- * @returns A partial settings object carrying only found keys. 발견된 키만 담은 부분 설정 객체입니다.
+ * @param values - Decoded settings keyed by name. 이름별로 디코딩된 설정.
+ * @returns Partial settings object with found keys only. 조회된 키만 담은 부분 설정 객체.
  */
 function toPartialSettings<K extends keyof SettingFields>(
   values: JsonObject,
@@ -178,11 +175,8 @@ function toPartialSettings<K extends keyof SettingFields>(
 }
 
 /**
- * Batch-reads requested root settings; absent keys are omitted from the returned record.
- *
- * @param db - Database or transaction handle.
- * @param keys - Setting keys to read.
- * @returns Partial record of found setting keys to their decoded values.
+ * Batch-reads requested root settings; absent keys are omitted.
+ * 요청된 루트 설정을 일괄 조회하며 없는 키는 제외한다.
  */
 export async function readSettingsManyInTrx<K extends keyof SettingFields>(
   db: DbOrTrx,
@@ -215,7 +209,7 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
   return toPartialSettings<K>(result);
 }
 
-/** Writes the non-scalar value tree of one setting key in batches. */
+/** Writes the non-scalar value tree of a setting key in batches. 설정 키의 비스칼라 값 트리를 배치로 기록한다. */
 async function writeSettingValues(
   trx: Transaction<PostgresDatabase>,
   key: string,
@@ -229,7 +223,7 @@ async function writeSettingValues(
   }
 }
 
-/** Inserts the projected rows of one relation table in bounded batches. */
+/** Inserts projected rows of a relation table in bounded batches. 관계 테이블의 투영 행을 배치로 삽입한다. */
 async function insertProjectedRelationRows(
   trx: Transaction<PostgresDatabase>,
   def: RelationDef,
@@ -256,7 +250,7 @@ async function insertProjectedRelationRows(
   }
 }
 
-/** Deletes and rewrites the relational projections of one setting key. */
+/** Deletes and rewrites relational projections of a setting key. 설정 키의 관계 투영을 삭제 후 다시 기록한다. */
 async function writeSettingRelations(
   trx: Transaction<PostgresDatabase>,
   key: string,
@@ -281,10 +275,7 @@ async function writeSettingRelations(
 
 /**
  * Writes a single root setting value and updates its value tree and relational projections.
- *
- * @param trx - Active database transaction.
- * @param key - Root setting key.
- * @param value - Value to persist, or `undefined` to delete the key.
+ * 단일 루트 설정 값을 기록하고 값 트리와 관계 투영을 갱신한다.
  */
 export async function writeSettingInTrx(
   trx: Transaction<PostgresDatabase>,
@@ -338,9 +329,7 @@ export async function writeSettingInTrx(
 
 /**
  * Deletes a single root setting key (cascading value trees and relational projections).
- *
- * @param trx - Active database transaction.
- * @param key - Root setting key to delete.
+ * 단일 루트 설정 키를 삭제한다(값 트리와 관계 투영 연쇄 삭제).
  */
 export async function deleteSettingInTrx(
   trx: Transaction<PostgresDatabase>,
@@ -351,9 +340,7 @@ export async function deleteSettingInTrx(
 
 /**
  * Lists all persisted root setting keys ordered lexically.
- *
- * @param db - Database or transaction handle.
- * @returns Lexically ordered setting keys.
+ * 저장된 모든 루트 설정 키를 사전순으로 조회한다.
  */
 export async function listSettingKeys(
   db: DbOrTrx,
@@ -368,11 +355,7 @@ export async function listSettingKeys(
 
 /**
  * Persists a single setting atomically with revision tracking.
- *
- * @param db - Kysely database instance.
- * @param key - Root setting key.
- * @param value - Value to persist.
- * @param onRevision - Optional callback invoked with the new storage revision.
+ * 리비전 추적과 함께 단일 설정을 원자적으로 저장한다.
  */
 export async function setSetting<K extends keyof SettingFields>(
   db: Kysely<PostgresDatabase>,
@@ -390,10 +373,7 @@ export async function setSetting<K extends keyof SettingFields>(
 
 /**
  * Deletes a single setting atomically with revision tracking.
- *
- * @param db - Kysely database instance.
- * @param key - Root setting key to delete.
- * @param onRevision - Optional callback invoked with the new storage revision.
+ * 리비전 추적과 함께 단일 설정을 원자적으로 삭제한다.
  */
 export async function deleteSetting<K extends keyof SettingFields>(
   db: Kysely<PostgresDatabase>,
@@ -409,10 +389,8 @@ export async function deleteSetting<K extends keyof SettingFields>(
 }
 
 /**
- * Reads prompt-related root settings as a typed `PromptFields` object.
- *
- * @param db - Database or transaction handle.
- * @returns Current prompt settings.
+ * Reads prompt-related root settings as `PromptFields`.
+ * 프롬프트 관련 루트 설정을 `PromptFields`로 읽는다.
  */
 export async function readPromptSettings(
   db: DbOrTrx,
@@ -429,10 +407,7 @@ export async function readPromptSettings(
 
 /**
  * Updates prompt-related root settings atomically.
- *
- * @param db - Kysely database instance.
- * @param patch - Partial prompt settings to update.
- * @param onRevision - Optional callback invoked with the new storage revision.
+ * 프롬프트 관련 루트 설정을 원자적으로 수정한다.
  */
 export async function updatePromptSettings(
   db: Kysely<PostgresDatabase>,

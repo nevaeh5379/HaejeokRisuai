@@ -5,18 +5,12 @@ import {
 } from "../../../../shared/protocol/storageConfig.ts";
 import type { SqlVendor } from "../serverTypes.ts";
 
-/**
- * Plain supported-vendor names used for membership checks without `any`.
- * `any` 없이 멤버십 검사에 사용하는 평문 지원 벤더 이름 목록입니다.
- */
+/** Supported vendor names used for membership checks. 멤버십 검사에 사용하는 지원 벤더 이름 목록. */
 export const SUPPORTED_VENDOR_NAMES: readonly string[] = [
   ...SQL_DATABASE_VENDORS,
 ];
 
-/**
- * Fallback snapshot interval used when the stored section omits a valid value.
- * 저장된 섹션이 유효한 값을 생략할 때 사용하는 폴백 스냅샷 간격입니다.
- */
+/** Fallback snapshot interval when the stored section omits a valid value. 저장 섹션에 유효 값이 없을 때의 폴백 스냅샷 간격. */
 const DEFAULT_BACKUP_INTERVAL_MINUTES = 60;
 
 /** String parameter keys recognized for every vendor in stored configs. */
@@ -31,10 +25,7 @@ const PARAM_STRING_KEYS = [
   "walletPassword",
 ] as const;
 
-/**
- * Normalized per-vendor connection parameters parsed from untyped input.
- * 타입 없는 입력에서 파싱한 벤더별 정규화 연결 파라미터입니다.
- */
+/** Normalized per-vendor connection parameters. 벤더별 정규화 연결 파라미터. */
 export interface VendorConnectionParams {
   connectionString?: string;
   server?: string;
@@ -48,10 +39,7 @@ export interface VendorConnectionParams {
   poolMax?: number;
 }
 
-/**
- * Normalized backup configuration section read back from the config file.
- * 설정 파일에서 다시 읽은 정규화 백업 설정 섹션입니다.
- */
+/** Normalized backup configuration section read from the config file. 설정 파일에서 읽은 정규화 백업 설정 섹션. */
 export interface BackupSection {
   vendor: SqlVendor;
   enabled: boolean;
@@ -61,10 +49,7 @@ export interface BackupSection {
   snapshot: { enabled: boolean; intervalMinutes: number };
 }
 
-/**
- * Typed view of the stored `__db_config.json` payload.
- * 저장된 `__db_config.json` 페이로드의 타입 지정 뷰입니다.
- */
+/** Stored `__db_config.json` payload shape. 저장된 `__db_config.json` 페이로드 형태. */
 export interface StoredDbConfig {
   vendor: string | null;
   enabled: boolean;
@@ -73,10 +58,7 @@ export interface StoredDbConfig {
   backup: BackupSection | null;
 }
 
-/**
- * Reads one string property, returning undefined for any other value.
- * 하나의 문자열 속성을 읽고, 그 외 값에는 undefined를 반환합니다.
- */
+/** Reads a string property, returning undefined otherwise. 문자열 속성을 읽고 그 외에는 undefined를 반환한다. */
 function readStringProperty(
   source: object,
   key: string,
@@ -85,10 +67,7 @@ function readStringProperty(
   return typeof value === "string" ? value : undefined;
 }
 
-/**
- * Reads one positive safe-integer property, returning undefined otherwise.
- * 하나의 양의 안전 정수 속성을 읽고, 그렇지 않으면 undefined를 반환합니다.
- */
+/** Reads a positive safe-integer property, returning undefined otherwise. 양의 안전 정수 속성을 읽고 그 외에는 undefined를 반환한다. */
 function readPositiveIntegerProperty(
   source: object,
   key: string,
@@ -99,10 +78,7 @@ function readPositiveIntegerProperty(
     : undefined;
 }
 
-/**
- * Reads one positive safe integer, falling back when the value is invalid.
- * 하나의 양의 안전 정수를 읽고, 값이 유효하지 않으면 폴백합니다.
- */
+/** Reads a positive safe integer, falling back when invalid. 양의 안전 정수를 읽고 유효하지 않으면 폴백한다. */
 function readPositiveIntegerOrDefault(
   value: unknown,
   fallback: number,
@@ -112,27 +88,18 @@ function readPositiveIntegerOrDefault(
     : fallback;
 }
 
-/**
- * Parses one runtime value into a supported SQL vendor, or null.
- * 하나의 런타임 값을 지원되는 SQL 벤더로 파싱하고, 그렇지 않으면 null을 반환합니다.
- */
+/** Parses a runtime value into a supported SQL vendor, or null. 런타임 값을 지원 SQL 벤더로 파싱하고, 아니면 null을 반환한다. */
 export function parseVendor(value: unknown): SqlVendor | null {
   if (typeof value !== "string") return null;
   return SQL_DATABASE_VENDORS.find((vendor) => vendor === value) ?? null;
 }
 
-/**
- * Parses one runtime value into a strict boolean flag.
- * 하나의 런타임 값을 엄격한 boolean 플래그로 파싱합니다.
- */
+/** Parses a runtime value into a strict boolean flag. 런타임 값을 엄격한 boolean 플래그로 파싱한다. */
 export function parseBooleanFlag(value: unknown): boolean {
   return value === true;
 }
 
-/**
- * Parses untyped vendor connection parameters into a typed record.
- * 타입 없는 벤더 연결 파라미터를 타입 지정 레코드로 파싱합니다.
- */
+/** Parses vendor connection parameters into a normalized record. 벤더 연결 파라미터를 정규화된 레코드로 파싱한다. */
 export function parseVendorParams(value: unknown): VendorConnectionParams {
   const parsed = parseJsonObject(value);
   if (!parsed) return {};
@@ -148,10 +115,7 @@ export function parseVendorParams(value: unknown): VendorConnectionParams {
   return params;
 }
 
-/**
- * Parses one backup configuration section, returning null when invalid.
- * 하나의 백업 설정 섹션을 파싱하고, 유효하지 않으면 null을 반환합니다.
- */
+/** Parses a backup configuration section, returning null when invalid. 백업 설정 섹션을 파싱하고 유효하지 않으면 null을 반환한다. */
 export function parseBackupSection(value: unknown): BackupSection | null {
   const parsed = parseJsonObject(value);
   if (!parsed) return null;
@@ -184,10 +148,7 @@ export function parseBackupSection(value: unknown): BackupSection | null {
   };
 }
 
-/**
- * Parses the stored DB config payload into a fully typed structure.
- * 저장된 DB 설정 페이로드를 완전한 타입 지정 구조로 파싱합니다.
- */
+/** Parses the stored DB config payload. 저장된 DB 설정 페이로드를 파싱한다. */
 export function parseStoredDbConfig(value: unknown): StoredDbConfig {
   const parsed = parseJsonObject(value);
   if (!parsed) {
@@ -209,19 +170,13 @@ export function parseStoredDbConfig(value: unknown): StoredDbConfig {
   };
 }
 
-/**
- * Describes a thrown value the way the legacy driver reported errors.
- * 레거시 드라이버가 오류를 보고하던 방식과 동일하게 던져진 값을 설명합니다.
- */
+/** Formats a thrown value as an error description string. 던져진 값을 오류 설명 문자열로 포맷한다. */
 export function describeThrownError(error: unknown): string {
   if (error instanceof Error) return error.message || String(error);
   return String(error);
 }
 
-/**
- * Converts a caught value into an Error so it can be rethrown type-safely.
- * 캐치된 값을 타입 안전히 다시 던질 수 있도록 Error로 변환합니다.
- */
+/** Converts a caught value into an Error instance. 캐치된 값을 Error 인스턴스로 변환한다. */
 export function toRethrowableError(error: unknown): Error {
   if (error instanceof Error) return error;
   return new Error(String(error), { cause: error });

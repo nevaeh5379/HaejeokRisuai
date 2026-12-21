@@ -6,24 +6,24 @@ import { loadS3 } from "../../util/runtimeModules.ts";
 import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
 import { MIGRATE_CONCURRENCY } from "./assetMigration.ts";
 
-/** Loaded S3 SDK module surface. 로드된 S3 SDK 모듈 표면입니다. */
+/** Loaded S3 SDK module surface. 로드된 S3 SDK 모듈 표면. */
 export type S3Sdk = Awaited<ReturnType<typeof loadS3>>;
 
-/** Typed S3 client instance. 타입 지정된 S3 클라이언트 인스턴스입니다. */
+/** S3 client instance type. S3 클라이언트 인스턴스 타입. */
 export type S3ClientType = S3Client;
 
-/** Typed multipart upload manager. 타입 지정된 멀티파트 업로드 관리자입니다. */
+/** Multipart upload manager type. 멀티파트 업로드 관리자 타입. */
 export type S3UploadType = Upload;
 
-/** Body payload of one S3 GetObject response. 하나의 S3 GetObject 응답 바이트 본문입니다. */
+/** Body payload of an S3 GetObject response. S3 GetObject 응답 바이트 본문. */
 export type S3ResponseBody = GetObjectCommandOutput["Body"];
 
-/** Cached SDK module so 19k+ requests reuse one lazy import. 19k+ 요청이 하나의 지연 임포트를 재사용하도록 캐시된 SDK 모듈입니다. */
+/** Cached SDK module so requests reuse one lazy import. 요청들이 지연 임포트 하나를 재사용하도록 캐시한 SDK 모듈. */
 let cachedS3Sdk: S3Sdk | null = null;
 
 /**
  * Lazily loads (once) the S3 SDK module bundle.
- * S3 SDK 모듈 번들을 (한 번만) 지연 로딩합니다.
+ * S3 SDK 모듈 번들을 한 번만 지연 로딩한다.
  */
 export async function ensureS3Sdk(): Promise<S3Sdk> {
   if (!cachedS3Sdk) cachedS3Sdk = await loadS3();
@@ -32,7 +32,7 @@ export async function ensureS3Sdk(): Promise<S3Sdk> {
 
 /**
  * Returns the given client or throws when the S3 client is not ready.
- * S3 클라이언트가 준비되지 않으면 예외를 던지며 주어진 클라이언트를 반환합니다.
+ * S3 클라이언트가 준비되지 않으면 예외를 던지며 주어진 클라이언트를 반환한다.
  */
 export function requireS3Client(client: S3ClientType | null): S3ClientType {
   if (!client) throw new Error("S3 client is not initialized");
@@ -40,10 +40,10 @@ export function requireS3Client(client: S3ClientType | null): S3ClientType {
 }
 
 /**
- * Creates shared keep-alive agents so many S3 requests reuse TCP/TLS
- * connections instead of paying handshake cost per request.
- * 많은 S3 요청이 요청별 핸드셰이크 비용 대신 TCP/TLS 연결을 재사용하도록
- * 공유 keep-alive 에이전트를 만듭니다.
+ * Creates shared keep-alive agents so S3 requests reuse TCP/TLS connections
+ * instead of paying handshake cost per request.
+ * S3 요청이 매번 핸드셰이크 비용을 내지 않고 TCP/TLS 연결을 재사용하도록
+ * 공유 keep-alive 에이전트를 생성한다.
  */
 export function createHttpAgents(): {
   httpAgent: http.Agent;
@@ -88,8 +88,8 @@ export function createHttpAgents(): {
 }
 
 /**
- * Converts one S3 response body into a Buffer when it is fully readable.
- * 완전히 읽을 수 있는 S3 응답 본문을 Buffer로 변환합니다.
+ * Converts an S3 response body into a Buffer when fully readable.
+ * 완전히 읽을 수 있는 S3 응답 본문을 Buffer로 변환한다.
  */
 export async function getS3BodyBuffer(
   body: S3ResponseBody,
@@ -108,8 +108,8 @@ export async function getS3BodyBuffer(
 }
 
 /**
- * Concatenates one async-iterable S3 body into a single Buffer.
- * 하나의 비동기 반복 가능 S3 본문을 하나의 Buffer로 합칩니다.
+ * Concatenates an async-iterable S3 body into a single Buffer.
+ * 비동기 반복 가능 S3 본문을 단일 Buffer로 합친다.
  */
 async function collectBodyChunks(
   body: NonNullable<S3ResponseBody>,

@@ -50,7 +50,7 @@ function parsePlanEntry(value: unknown): AssetPlanEntry | null {
   return { id, key, state, size, sha256 };
 }
 
-/** Validates an untyped staging plan into a concrete `AssetPlan`. */
+/** Validates a staging plan into an `AssetPlan`. 스테이징 플랜을 `AssetPlan`으로 검증한다. */
 export function parseAssetPlan(value: unknown): AssetPlan | null {
   const parsed = parseJsonObject(value);
   if (!parsed) return null;
@@ -68,14 +68,10 @@ export function parseAssetPlan(value: unknown): AssetPlan | null {
   return { remainingBytes, assets: entries };
 }
 
-/** Factory building the sync-specific error thrown while validating a chunk.
- * 청크 검증 중 발생시킬 동기화 전용 오류를 만드는 팩토리입니다.
- */
+/** Factory building the sync-specific error thrown while validating a chunk. 청크 검증 중 발생시킬 동기화 오류 팩토리. */
 export type ChunkErrorFactory = (message: string, code: string) => Error;
 
-/** Validates a chunk payload size and converts it into a Node buffer.
- * 청크 페이로드 크기를 검증하고 Node 버퍼로 변환합니다.
- */
+/** Validates a chunk payload size and converts it into a Node buffer. 청크 페이로드 크기를 검증하고 Node 버퍼로 변환한다. */
 export function requireChunkBuffer(
   data: unknown,
   label: string,
@@ -93,9 +89,7 @@ export function requireChunkBuffer(
   return Buffer.from(data);
 }
 
-/** Validates that a chunk offset continues the staged entry exactly.
- * 청크 오프셋이 스테이징된 엔트리를 정확히 이어가는지 검증합니다.
- */
+/** Validates that a chunk offset continues the staged entry exactly. 청크 오프셋이 스테이징 엔트리를 정확히 이어가는지 검증한다. */
 export function requireChunkOffset(
   entryOffset: number,
   offset: unknown,
@@ -116,9 +110,7 @@ export function requireChunkOffset(
   return offset;
 }
 
-/** Writes a chunk buffer fully at the given file offset.
- * 청크 버퍼를 지정된 파일 오프셋에 완전히 기록합니다.
- */
+/** Writes a chunk buffer fully at the given file offset. 청크 버퍼를 지정된 파일 오프셋에 완전히 기록한다. */
 export async function writeFileChunk(
   filePath: string,
   offset: number,
@@ -143,17 +135,13 @@ export async function writeFileChunk(
   }
 }
 
-/** Checks whether a caught error carries the given Node error code.
- * 잡아낸 오류가 지정된 Node 오류 코드를 가지고 있는지 확인합니다.
- */
+/** Checks whether a caught error carries the given Node error code. 오류가 지정된 Node 오류 코드를 가지는지 확인한다. */
 export function hasErrorCode(error: unknown, code: string): boolean {
   if (!error || typeof error !== "object") return false;
   return objectProperty(error, "code") === code;
 }
 
-/** Reports the size of a file, treating a missing file as zero bytes.
- * 파일의 크기를 보고하며, 없는 파일은 0 바이트로 취급합니다.
- */
+/** Reports the size of a file, treating a missing file as zero bytes. 파일 크기를 반환하며 없는 파일은 0바이트로 취급한다. */
 export async function statFileIfExists(
   filePath: string,
 ): Promise<{ size: number; exists: boolean }> {
@@ -165,9 +153,7 @@ export async function statFileIfExists(
   }
 }
 
-/** Reads the validated session id from a session view.
- * 세션 뷰에서 검증된 세션 id를 읽습니다.
- */
+/** Reads the validated session id from a session view. 세션 뷰에서 검증된 세션 id를 읽는다. */
 export function requireSessionId(session: { id?: unknown }): string {
   const id = session.id;
   if (typeof id !== "string") {

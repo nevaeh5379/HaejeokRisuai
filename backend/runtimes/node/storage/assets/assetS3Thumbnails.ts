@@ -12,7 +12,7 @@ import type {
 } from "./assetStorageTypes.ts";
 import type { AssetReadResult } from "../../serverTypes.ts";
 
-/** Storage surface the S3 thumbnail helpers borrow. S3 썸네일 도우미가 빌려 쓰는 저장소 표면입니다. */
+/** Storage surface borrowed by the S3 thumbnail helpers. S3 썸네일 도우미가 사용하는 저장소 표면. */
 export interface S3ThumbnailHost {
   client: S3ClientType | null;
   config: S3ConnectionSettings;
@@ -21,7 +21,7 @@ export interface S3ThumbnailHost {
   read(hexPath: string): Promise<AssetReadResult>;
 }
 
-/** Everything needed to generate and cache one S3 thumbnail. 하나의 S3 썸네일을 생성하고 캐시하는 데 필요한 모든 정보입니다. */
+/** Inputs required to generate and cache an S3 thumbnail. S3 썸네일 생성 및 캐시에 필요한 정보. */
 export interface S3ThumbnailRequest {
   originalBuffer: Buffer;
   width: number;
@@ -31,10 +31,7 @@ export interface S3ThumbnailRequest {
   key: string;
 }
 
-/**
- * Checks the local disk cache and then the S3 thumbnail cache.
- * 로컬 디스크 캐시를 다음 S3 썸네일 캐시를 확인합니다.
- */
+/** Checks the local disk cache and then the S3 thumbnail cache. 로컬 디스크 캐시 다음 S3 썸네일 캐시를 확인한다. */
 export async function readCachedS3ThumbnailPath(
   host: S3ThumbnailHost,
   localThumbPath: string,
@@ -45,10 +42,7 @@ export async function readCachedS3ThumbnailPath(
   return readCachedS3Thumbnail(host, thumbKey, localThumbPath);
 }
 
-/**
- * Reads one already-cached thumbnail object from the S3 bucket.
- * S3 버킷에서 이미 캐시된 썸네일 객체 하나를 읽습니다.
- */
+/** Reads a cached thumbnail object from the S3 bucket. S3 버킷에서 캐시된 썸네일 객체를 읽는다. */
 export async function readCachedS3Thumbnail(
   host: S3ThumbnailHost,
   thumbKey: string,
@@ -73,16 +67,13 @@ export async function readCachedS3Thumbnail(
       contentLength: buffer.length,
     };
   } catch {
-    // If not found in S3, proceed to generate from original
-    // S3에서 찾을 수 없으면 원본에서 생성을 진행합니다.
+    // If not found in S3, proceed to generate from original.
+    // S3에서 찾을 수 없으면 원본에서 생성한다.
     return null;
   }
 }
 
-/**
- * Generates one thumbnail, caches it locally, and queues the S3 upload.
- * 썸네일 하나를 생성하고 로컬에 캐시한 뒤 S3 업로드를 대기시킵니다.
- */
+/** Generates a thumbnail, caches it locally, and queues the S3 upload. 썸네일을 생성하고 로컬에 캐시한 뒤 S3 업로드를 대기시킨다. */
 export async function tryGenerateS3Thumbnail(
   host: S3ThumbnailHost,
   request: S3ThumbnailRequest,
@@ -134,10 +125,7 @@ export async function tryGenerateS3Thumbnail(
   }
 }
 
-/**
- * Best-effort eagerly generates and persists one 128x128 thumbnail.
- * 최선 방식으로 하나의 128x128 썸네일을 즉시 생성하고 저장합니다.
- */
+/** Best-effort eagerly generates and persists a 128x128 thumbnail. 최선 시도로 128x128 썸네일을 즉시 생성하고 저장한다. */
 export async function eagerGenerateS3Thumbnail(
   host: S3ThumbnailHost,
   hexPath: string,
@@ -171,7 +159,7 @@ export async function eagerGenerateS3Thumbnail(
       }),
     );
   } catch {
-    // Eager thumbnail generation is best-effort
-    // 즉시 썸네일 생성은 최선 방식입니다.
+    // Eager thumbnail generation is best effort.
+    // 즉시 썸네일 생성은 최선 시도로 수행한다.
   }
 }

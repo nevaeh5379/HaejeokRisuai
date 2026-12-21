@@ -1,6 +1,6 @@
 /**
  * Prepared submodel tag-request execution and parsing for the Node executor.
- * Node 실행기를 위한 준비된 보조 모델 태그 요청 실행·파싱 모듈입니다.
+ * Node 실행기의 보조 모델 태그 요청 실행 및 파싱 모듈.
  */
 import {
   describeIllustrationError,
@@ -34,10 +34,7 @@ export interface TagRequestContext {
 
 /**
  * Waits out an Echo delay and returns the echoed message.
- * Echo 지연을 기다린 뒤 메아리친 메시지를 반환하는 함수.
- *
- * @param body - Prepared Echo body. 준비된 Echo 본문.
- * @returns The echoed message text. 메아리친 메시지 텍스트.
+ * Echo 지연을 기다린 뒤 응답 메시지를 반환한다.
  */
 export async function echoTagMessage(
   body: JsonObject,
@@ -51,13 +48,8 @@ export async function echoTagMessage(
 }
 
 /**
- * Polls a Horde async job until it finishes, faults or times out.
- * Horde 비동기 잡이 완료·오류·시간 초과까지 폴링하는 함수.
- *
- * @param fetchImpl - Transport used for status checks. 상태 조회에 사용할 전송 함수.
- * @param request - Prepared Horde tag request. 준비된 Horde 태그 요청.
- * @param data - Submission response carrying the job id. 잡 id를 담은 제출 응답.
- * @returns Decoded tag text. 디코딩된 태그 텍스트.
+ * Polls a Horde async job until it finishes, faults, or times out.
+ * Horde 비동기 잡이 완료, 오류 또는 시간 초과될 때까지 폴링한다.
  */
 async function pollHordeTagResult(
   fetchImpl: typeof fetch,
@@ -84,14 +76,7 @@ async function pollHordeTagResult(
   throw new Error("The submodel job timed out");
 }
 
-/**
- * Reads and validates the Horde job id from the submission response.
- * 제출 응답에서 Horde 잡 id를 읽어 검증하는 함수.
- *
- * @param data - Submission response. 제출 응답.
- * @returns The job id. 잡 id.
- * @throws When the id is missing. / id가 없으면.
- */
+/** Reads and validates the Horde job id from the submission response. 제출 응답에서 Horde 잡 id를 읽어 검증한다. */
 function readHordeJobId(data: unknown): string {
   const jobId = readCandidate(data, ["id"]);
   if (typeof jobId !== "string") {
@@ -100,15 +85,7 @@ function readHordeJobId(data: unknown): string {
   return jobId;
 }
 
-/**
- * Fetches one Horde status update, rejecting non-OK responses.
- * Horde 상태 갱신 하나를 조회하고 OK가 아닌 응답을 거부하는 함수.
- *
- * @param fetchImpl - Transport used for the check. 조회에 사용할 전송 함수.
- * @param request - Prepared Horde tag request. 준비된 Horde 태그 요청.
- * @param url - Status URL. 상태 조회 URL.
- * @returns The status response. 상태 응답.
- */
+/** Fetches a Horde status update and rejects non-OK responses. Horde 상태 갱신을 조회하고 비정상 응답을 거부한다. */
 async function fetchHordeStatus(
   fetchImpl: typeof fetch,
   request: IllustrationTagRequest,
@@ -129,14 +106,13 @@ async function fetchHordeStatus(
 }
 
 /**
- * Executes the transient submodel request, including Echo delays and Horde result polling.
+ * Executes the transient submodel request, including Echo delays and Horde polling.
+ * 임시 보관한 보조 모델 요청을 실행하며 Echo 지연 및 Horde 결과 조회를 처리한다.
  *
- * 한국어: 작업 중 임시 보관한 보조 모델 요청을 실행하고 Echo 지연·Horde 결과 조회도 처리하는 함수.
- *
- * @param context - Transport and prepared-request state. 전송·준비 요청 상태.
- * @param target - Stable slot identifiers. 안정적인 삽화 대상 ID.
+ * @param context - Transport and prepared-request state. 전송 및 준비 요청 상태.
+ * @param target - Stable slot identifiers. 삽화 대상 식별자.
  * @param record - Record carrying the requested version. 요청 버전을 담은 레코드.
- * @returns Tag text written by the submodel. 보조 모델이 작성한 태그 텍스트.
+ * @returns Tag text written by the submodel. 보조 모델이 생성한 태그 텍스트.
  */
 export async function runTagRequest(
   context: TagRequestContext,
@@ -159,14 +135,7 @@ export async function runTagRequest(
   return decodeIllustrationTagResponse(data);
 }
 
-/**
- * Sends the prepared tag request and parses its JSON response.
- * 준비된 태그 요청을 보내 JSON 응답을 파싱하는 함수.
- *
- * @param fetchImpl - Transport used for the call. 호출에 사용할 전송 함수.
- * @param request - Prepared tag request. 준비된 태그 요청.
- * @returns Parsed response data. 파싱된 응답 데이터.
- */
+/** Sends the prepared tag request and parses its JSON response. 준비된 태그 요청을 보내 JSON 응답을 파싱한다. */
 async function sendTagRequest(
   fetchImpl: typeof fetch,
   request: IllustrationTagRequest,
@@ -187,14 +156,7 @@ async function sendTagRequest(
   return response.json();
 }
 
-/**
- * Parses and sanitizes the caller-supplied submodel headers.
- * 호출자가 제공한 보조 모델 헤더를 파싱·정제하는 함수.
- *
- * @param value - Raw headers bag. 원시 헤더 모음.
- * @returns Allowed headers with a JSON content type. JSON 콘텐츠 타입이 포함된 허용 헤더.
- * @throws For non-string values or header injection. / 문자열이 아닌 값·헤더 주입 시.
- */
+/** Parses and sanitizes caller-supplied submodel headers. 호출자가 제공한 보조 모델 헤더를 파싱하고 정제한다. */
 function parseTagRequestHeaders(value: unknown): Record<string, string> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -217,11 +179,11 @@ function parseTagRequestHeaders(value: unknown): Record<string, string> {
 
 /**
  * Parses the optional prepared submodel request from untrusted input.
- * 신뢰할 수 없는 입력에서 선택적 준비 보조 모델 요청을 파싱하는 함수.
+ * 외부 입력에서 선택적 보조 모델 요청을 파싱한다.
  *
  * @param value - Raw tagRequest field. 원시 tagRequest 필드.
- * @returns The prepared request, or undefined when absent. 준비 요청 또는 없으면 undefined.
- * @throws For invalid url, body, headers or oversized requests. / 잘못된 url·본문·헤더·크기 초과 시.
+ * @returns Prepared request, or undefined when absent. 준비된 요청, 없으면 undefined.
+ * @throws For invalid url, body, headers, or oversized requests. 잘못된 url, 본문, 헤더 또는 크기 초과 시 예외를 던진다.
  */
 export function parseTagRequest(
   value: unknown,

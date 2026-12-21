@@ -32,7 +32,7 @@ export type DbConfigRouteDependencies = {
 
 /**
  * Parses the JSON body with a schema, returning a 400 response when invalid.
- * JSON 본문을 스키마로 파싱하고, 올바르지 않으면 400 응답을 반환합니다.
+ * JSON 본문을 스키마로 파싱하고, 올바르지 않으면 400 응답을 반환한다.
  */
 async function readJson<S extends z.ZodType>(
   c: Context,
@@ -160,8 +160,8 @@ function registerRetryRoute(app: Hono, deps: DbConfigRouteDependencies): void {
 }
 
 /**
- * Builds the `/api/db-config` routes with the node server's storage bound to it.
- * 노드 서버의 저장소를 연결해 `/api/db-config` 라우트를 만듭니다.
+ * Builds the `/api/db-config` routes bound to the node server storage.
+ * 노드 서버 저장소를 연결한 `/api/db-config` 라우트를 생성한다.
  */
 export function createDbConfigRoutes(deps: DbConfigRouteDependencies) {
   const app = new Hono();

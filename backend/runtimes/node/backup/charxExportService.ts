@@ -10,12 +10,12 @@ import { loadSharp } from "../util/runtimeModules.ts";
 import { streamZip } from "../util/zipStream.ts";
 import { streamResponse, type ByteSink } from "../http/streamResponse.ts";
 
-/** Encodes one logical asset name to its hex storage key. 하나의 논리 자산 이름을 16진수 저장소 키로 인코딩합니다. */
+/** Encodes a logical asset name to its hex storage key. 논리 자산 이름을 16진수 저장소 키로 인코딩한다. */
 function hexAssetKey(key: string): string {
   return String(keyToHex(key));
 }
 
-/** One archive member prepared for ZIP streaming. ZIP 스트리밍을 위해 준비된 아카이브 멤버 하나입니다. */
+/** Archive member prepared for ZIP streaming. ZIP 스트리밍을 위해 준비된 아카이브 멤버. */
 interface CharxZipEntry {
   name: string;
   size?: number;
@@ -26,7 +26,7 @@ interface CharxZipEntry {
   }>;
 }
 
-/** Prepared export metadata used to build the response headers. 응답 헤더를 만드는 데 쓰는 준비된 내보내기 메타데이터입니다. */
+/** Prepared export metadata for building response headers. 응답 헤더 생성에 쓰이는 내보내기 메타데이터. */
 export interface PreparedCharxExport {
   entries: CharxZipEntry[];
   isJpeg: boolean;
@@ -36,7 +36,7 @@ export interface PreparedCharxExport {
   };
 }
 
-/** CharX export job store and streaming operations. CharX 내보내기 작업 저장소와 스트리밍 작업입니다. */
+/** CharX export job store and streaming operations. CharX 내보내기 작업 저장소와 스트리밍 기능. */
 export interface CharxExportService {
   readonly jobs: Map<string, CharxExportJob>;
   readonly maxJobs: number;
@@ -51,35 +51,35 @@ export interface CharxExportService {
   ): Response;
 }
 
-/** Asset-storage surface CharX needs. CharX에 필요한 자산 저장소 표면입니다. */
+/** Asset-storage surface required by CharX export. CharX 내보내기에 필요한 자산 저장소 표면. */
 interface CharxAssetStorage {
   openReadStream?(key: string): Promise<AssetReadResult>;
   read(key: string): Promise<AssetReadResult>;
 }
 
-/** Sharp JPEG transform surface used by the preview pipeline. 미리보기 파이프라인이 사용하는 Sharp JPEG 변환 표면입니다. */
+/** Sharp JPEG transform surface used by the preview pipeline. 미리보기 파이프라인이 사용하는 Sharp JPEG 변환 표면. */
 interface SharpJpegTransform extends NodeJS.WritableStream {
   [Symbol.asyncIterator](): AsyncIterableIterator<Uint8Array>;
 }
 
-/** Sharp module factory surface. Sharp 모듈 팩토리 표면입니다. */
+/** Sharp module factory surface. Sharp 모듈 팩토리 표면. */
 type SharpFactory = () => {
   jpeg(options: { quality: number }): SharpJpegTransform;
 };
 
-/** Bridges the untyped asset-storage manager. 타입 없는 자산 저장소 관리자를 잇습니다. */
+/** Returns the asset storage from the manager. 관리자에서 자산 저장소를 반환한다. */
 function charxAssetStorage(manager: {
   getStorage(): CharxAssetStorage;
 }): CharxAssetStorage {
   return manager.getStorage();
 }
 
-/** Bridges the untyped sharp module import. 타입 없는 sharp 모듈 임료를 잇습니다. */
+/** Narrows the sharp module import to `SharpFactory`. sharp 모듈 임포트를 `SharpFactory`로 반환한다. */
 function asSharpFactory(value: SharpFactory): SharpFactory {
   return value;
 }
 
-/** Validates one CharX asset source path. CharX 자산 소스 경로를 검증합니다. */
+/** Validates a CharX asset source path. CharX 자산 소스 경로를 검증한다. */
 function validateAssetPath(source: string): string {
   const normalized = source.replace(/\\/g, "/");
   if (
@@ -92,7 +92,7 @@ function validateAssetPath(source: string): string {
   return normalized;
 }
 
-/** Validates the optional JPEG preview source path. 선택적 JPEG 미리보기 소스 경로를 검증합니다. */
+/** Validates the optional JPEG preview source path. 선택적 JPEG 미리보기 소스 경로를 검증한다. */
 function validatePreviewPath(source: string): string {
   const normalized = source.replace(/\\/g, "/");
   if (
@@ -105,7 +105,7 @@ function validatePreviewPath(source: string): string {
   return normalized;
 }
 
-/** Normalizes and validates one CharX entry name. CharX 항목 이름 하나를 정규화하고 검증합니다. */
+/** Normalizes and validates a CharX entry name. CharX 항목 이름을 정규화하고 검증한다. */
 function normalizeEntryName(value: unknown): string {
   if (
     typeof value !== "string" ||
@@ -123,7 +123,7 @@ function normalizeEntryName(value: unknown): string {
   return parts.join("/");
 }
 
-/** Validates one manifest entry and returns its inline byte count. 매니페스트 항목 하나를 검증하고 인라인 바이트 수를 반환합니다. */
+/** Validates a manifest entry and returns its inline character count. 매니페스트 항목을 검증하고 인라인 문자 수를 반환한다. */
 function validateEntryForManifest(entry: CharxExportEntry): number {
   normalizeEntryName(entry.name);
   if (typeof entry.source === "string") {
@@ -134,7 +134,7 @@ function validateEntryForManifest(entry: CharxExportEntry): number {
   throw new Error(`CharX entry has no source or inline data: ${entry.name}`);
 }
 
-/** Validates the manifest shape and inline metadata size. 매니페스트 형태와 인라인 메타데이터 크기를 검증합니다. */
+/** Validates the manifest shape and inline metadata size. 매니페스트 형태와 인라인 메타데이터 크기를 검증한다. */
 function validateManifest(body: CharxExportBody): void {
   const requestedEntries = body.entries;
   if (!Array.isArray(requestedEntries) || requestedEntries.length === 0) {
@@ -152,7 +152,7 @@ function validateManifest(body: CharxExportBody): void {
   }
 }
 
-/** Opens one asset entry for streaming. 스트리밍을 위해 자산 항목 하나를 엽니다. */
+/** Opens an asset entry for streaming. 스트리밍용 자산 항목을 연다. */
 async function openAssetEntry(
   storage: CharxAssetStorage,
   source: string,
@@ -178,7 +178,7 @@ async function openAssetEntry(
   return { source: sourceBody, size };
 }
 
-/** Prepares one manifest entry, rejecting duplicate names. 매니페스트 항목 하나를 준비하고 중복 이름을 거절합니다. */
+/** Prepares a manifest entry and rejects duplicates. 매니페스트 항목을 준비하고 중복 이름을 거부한다. */
 function prepareEntry(
   entry: CharxExportEntry,
   seenNames: Set<string>,
@@ -200,7 +200,7 @@ function prepareEntry(
   return { name, size: data.length, source: data };
 }
 
-/** Resolves the safe download file name. 안전한 다운로드 파일 이름을 결정합니다. */
+/** Resolves the download file name. 다운로드 파일 이름을 결정한다. */
 function resolveDownloadName(filename: unknown, isJpeg: boolean): string {
   const requested =
     typeof filename === "string" ? filename : "character.charx";
@@ -216,7 +216,7 @@ function resolveDownloadName(filename: unknown, isJpeg: boolean): string {
   return safeName.endsWith(".charx") ? safeName : `${safeName}.charx`;
 }
 
-/** Loads the optional JPEG preview body. 선택적 JPEG 미리보기 본문을 로드합니다. */
+/** Loads the optional JPEG preview body. 선택적 JPEG 미리보기 본문을 불러온다. */
 async function loadPreviewEntry(
   storage: CharxAssetStorage,
   body: CharxExportBody,
@@ -237,7 +237,7 @@ async function loadPreviewEntry(
   return { body: previewBody };
 }
 
-/** Streams the JPEG preview prefix, when present. 존재하는 경우 JPEG 미리보기 접두사를 스트리밍합니다. */
+/** Streams the JPEG preview prefix when present. 미리보기가 있으면 JPEG 접두사를 스트리밍한다. */
 async function streamPreviewPrefix(
   sink: ByteSink,
   preview: PreparedCharxExport["preview"],
@@ -259,7 +259,7 @@ async function streamPreviewPrefix(
   return prefixSize;
 }
 
-/** Streams one prepared CharX export as a Web Response. 준비된 CharX 내보내기를 하나 Web Response로 스트리밍합니다. */
+/** Streams a prepared CharX export as a Web Response. 준비된 CharX 내보내기를 Web Response로 스트리밍한다. */
 function streamPreparedCharxExport(
   prepared: PreparedCharxExport,
   onFinish?: (error?: unknown) => void,
@@ -290,11 +290,10 @@ function streamPreparedCharxExport(
 
 /**
  * Creates the CharX export service.
- * CharX 내보내기 서비스를 만듭니다.
+ * CharX 내보내기 서비스를 생성한다.
  *
- * @param assetStorageManager - Active asset storage manager. 활성 자산 저장소
- *   관리자입니다.
- * @returns CharX export facade. CharX 내보내기 파사드입니다.
+ * @param assetStorageManager - Active asset storage manager. 활성 자산 저장소 관리자.
+ * @returns CharX export facade. CharX 내보내기 파사드.
  */
 export function createCharxExportService(
   assetStorageManager: AssetStorageManager,

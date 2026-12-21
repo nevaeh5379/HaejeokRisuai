@@ -75,7 +75,7 @@ import type {
   ListObjectsV2CommandOutput,
 } from "@aws-sdk/client-s3";
 
-/** Loose constructor input for the S3 storage backend. S3 저장소 백엔드의 느슨한 생성자 입력입니다. */
+/** Constructor input for the S3 storage backend. S3 저장소 백엔드 생성자 입력. */
 export interface S3StorageConstructorInput {
   endpoint?: string;
   bucket?: string;
@@ -87,7 +87,7 @@ export interface S3StorageConstructorInput {
   savePath?: string;
 }
 
-/** Normalized input for building one S3 client. 하나의 S3 클라이언트 생성을 위한 정규화된 입력입니다. */
+/** Normalized input for creating an S3 client. S3 클라이언트 생성용 정규화 입력. */
 export interface S3ClientCreationInput {
   endpoint?: string;
   region?: string;
@@ -96,38 +96,32 @@ export interface S3ClientCreationInput {
   secretAccessKey?: string;
 }
 
-/**
- * Reports whether one SDK error means the object key is missing.
- * 하나의 SDK 오류가 객체 키 누락을 의미하는지 보고합니다.
- */
+/** Reports whether an SDK error indicates a missing object key. SDK 오류가 객체 키 누락을 뜻하는지 반환한다. */
 function isMissingKeyError(err: unknown): boolean {
   return errorName(err) === "NoSuchKey" || errorStatusCode(err) === 404;
 }
 
-/** S3 (AWS) asset storage backend. S3(AWS) 자산 저장소 백엔드입니다. */
+/** S3 (AWS) asset storage backend. S3(AWS) 자산 저장소 백엔드. */
 export class S3AssetStorage {
-  /** Normalized connection settings. 정규화된 연결 설정입니다. */
+  /** Normalized connection settings. 정규화된 연결 설정. */
   config: S3ConnectionSettings;
 
-  /** Local cache root for streamed thumbnails. 스트리밍 썸네일을 위한 로컬 캐시 루트입니다. */
+  /** Local cache root for streamed thumbnails. 스트리밍 썸네일용 로컬 캐시 루트. */
   savePath: string;
 
-  /** Local thumbnail cache directory. 로컬 썸네일 캐시 디렉터리입니다. */
+  /** Local thumbnail cache directory. 로컬 썸네일 캐시 디렉터리. */
   thumbDir: string;
 
-  /** Discriminant storage type identifier. 식별자 저장소 타입입니다. */
+  /** Discriminant storage type identifier. 저장소 타입 식별자. */
   readonly type = "s3";
 
-  /** Lazily initialized S3 client. 지연 초기화되는 S3 클라이언트입니다. */
+  /** Lazily initialized S3 client. 지연 초기화되는 S3 클라이언트. */
   client: S3ClientType | null = null;
 
-  /** In-flight client creation promise. 진행 중인 클라이언트 생성 프로미스입니다. */
+  /** In-flight client creation promise. 진행 중인 클라이언트 생성 프로미스. */
   clientPromise: Promise<void> | null = null;
 
-  /**
-   * Builds one S3 storage backend from loose configuration.
-   * 느슨한 설정으로 하나의 S3 저장소 백엔드를 만듭니다.
-   */
+  /** Creates an S3 storage backend from configuration. 설정으로 S3 저장소 백엔드를 생성한다. */
   constructor(config: S3StorageConstructorInput, savePath: string = "") {
     this.config = {
       endpoint: config.endpoint || "",
@@ -143,10 +137,7 @@ export class S3AssetStorage {
     this.thumbDir = path.join(this.savePath, "__s3_thumbs");
   }
 
-  /**
-   * Builds one configured S3 client with shared keep-alive agents.
-   * 공유 keep-alive 에이전트로 구성된 하나의 S3 클라이언트를 만듭니다.
-   */
+  /** Creates a configured S3 client with shared keep-alive agents. 공유 keep-alive 에이전트로 구성된 S3 클라이언트를 생성한다. */
   static async createClient(
     config: S3ClientCreationInput,
   ): Promise<S3ClientType> {
@@ -190,10 +181,7 @@ export class S3AssetStorage {
     return new sdk.S3Client(clientConfig);
   }
 
-  /**
-   * Tests one loose S3 configuration against its endpoint.
-   * 하나의 느슨한 S3 설정을 엔드포인트에 대해 테스트합니다.
-   */
+  /** Tests an S3 configuration against its endpoint. S3 설정을 엔드포인트에 대해 테스트한다. */
   static async testConnection(
     config: S3ConnectionTestInput,
   ): Promise<S3ConnectionTestResult> {
@@ -231,10 +219,7 @@ export class S3AssetStorage {
     }
   }
 
-  /**
-   * Ensures the shared S3 client exists.
-   * 공유 S3 클라이언트가 존재하도록 합니다.
-   */
+  /** Ensures the shared S3 client exists. 공유 S3 클라이언트가 존재하도록 보장한다. */
   async ensureClient(): Promise<void> {
     await ensureS3Sdk();
     if (this.client) return;
@@ -253,10 +238,7 @@ export class S3AssetStorage {
     await pending;
   }
 
-  /**
-   * Initializes the client, thumbnail cache, and optional bucket creation.
-   * 클라이언트, 썸네일 캐시, 선택적 버킷 생성을 초기화합니다.
-   */
+  /** Initializes the client, thumbnail cache, and optional bucket creation. 클라이언트, 썸네일 캐시, 선택적 버킷 생성을 초기화한다. */
   async init(): Promise<void> {
     await this.ensureClient();
     const client = requireS3Client(this.client);
@@ -265,17 +247,14 @@ export class S3AssetStorage {
       try {
         fs.mkdirSync(this.thumbDir, { recursive: true });
       } catch {
-        // Directory creation is best effort. 디렉터리 생성은 최선 방식입니다.
+        // Directory creation is best effort. 디렉터리 생성은 최선 시도로 수행한다.
       }
     }
 
     await this.ensureBucketCreated(client, sdk);
   }
 
-  /**
-   * Creates the configured bucket when it is missing.
-   * 설정된 버킷이 없을 때 생성합니다.
-   */
+  /** Creates the configured bucket when missing. 설정된 버킷이 없을 때 생성한다. */
   async ensureBucketCreated(
     client: S3ClientType,
     sdk: S3Sdk,
@@ -285,10 +264,7 @@ export class S3AssetStorage {
     if (!exists) await this.createBucketOrWarn(client, sdk);
   }
 
-  /**
-   * Reports whether the configured bucket exists.
-   * 설정된 버킷이 존재하는지 보고합니다.
-   */
+  /** Reports whether the configured bucket exists. 설정된 버킷이 존재하는지 반환한다. */
   async bucketExists(client: S3ClientType, sdk: S3Sdk): Promise<boolean> {
     try {
       await client.send(
@@ -303,10 +279,7 @@ export class S3AssetStorage {
     }
   }
 
-  /**
-   * Creates the bucket, warning instead of throwing on failure.
-   * 버킷을 생성하되 실패 시 예외 대신 경고합니다.
-   */
+  /** Creates the bucket, warning instead of throwing on failure. 버킷을 생성하되 실패 시 예외 대신 경고를 남긴다. */
   async createBucketOrWarn(client: S3ClientType, sdk: S3Sdk): Promise<void> {
     try {
       await client.send(
@@ -320,10 +293,7 @@ export class S3AssetStorage {
     }
   }
 
-  /**
-   * Reads one hex asset from S3 into a buffer.
-   * S3에서 하나의 16진수 자산을 버퍼로 읽습니다.
-   */
+  /** Reads a hex asset from S3 into a buffer. S3에서 16진수 자산을 버퍼로 읽는다. */
   async read(hexPath: string): Promise<AssetReadResult> {
     await this.ensureClient();
     const client = requireS3Client(this.client);
@@ -351,10 +321,7 @@ export class S3AssetStorage {
     }
   }
 
-  /**
-   * Opens one hex asset from S3, streaming when the body is iterable.
-   * 본문이 반복 가능할 때 스트리밍하여 S3에서 하나의 16진수 자산을 엽니다.
-   */
+  /** Opens a hex asset from S3, streaming when the body is iterable. 본문이 반복 가능할 때 스트리밍하여 S3에서 16진수 자산을 연다. */
   async openReadStream(hexPath: string): Promise<AssetReadResult> {
     await this.ensureClient();
     const client = requireS3Client(this.client);
@@ -377,10 +344,7 @@ export class S3AssetStorage {
     }
   }
 
-  /**
-   * Builds the open-stream result from one GetObject response.
-   * 하나의 GetObject 응답에서 오픈-스트림 결과를 만듭니다.
-   */
+  /** Builds the open-stream result from a GetObject response. GetObject 응답에서 오픈-스트림 결과를 생성한다. */
   async buildOpenStreamResult(
     response: GetObjectCommandOutput,
     key: string,
@@ -407,10 +371,7 @@ export class S3AssetStorage {
     };
   }
 
-  /**
-   * Reads a cached or freshly generated WebP thumbnail for one hex asset.
-   * 하나의 16진수 자산에 대해 캐시된 또는 새로 생성된 WebP 썸네일을 읽습니다.
-   */
+  /** Reads a cached or freshly generated WebP thumbnail for a hex asset. 16진수 자산의 캐시된 또는 새로 생성된 WebP 썸네일을 읽는다. */
   async readThumbnail(
     hexPath: string,
     options: ThumbnailReadOptions = {},
@@ -431,8 +392,8 @@ export class S3AssetStorage {
     );
     if (!localThumbPath) return { exists: false };
 
-    // 1. Check local disk cache, then the S3 thumbnail cache
-    // 로컬 디스크 캐시, 다음 S3 썸네일 캐시를 확인합니다.
+    // Check local disk cache, then the S3 thumbnail cache.
+    // 로컬 디스크 캐시를 먼저 확인하고 S3 썸네일 캐시를 확인한다.
     const thumbKey = `thumbnails/${key}_${width}x${height}.webp`;
     const cached = await readCachedS3ThumbnailPath(
       this,
@@ -441,8 +402,8 @@ export class S3AssetStorage {
     );
     if (cached) return cached;
 
-    // 2. Not in any thumbnail cache: read original from S3
-    // 어쨌든 썸네일 캐시에 없으면 S3에서 원본을 읽습니다.
+    // Not in any thumbnail cache: read original from S3.
+    // 썸네일 캐시에 없으면 S3에서 원본을 읽는다.
     const original = await this.read(hexPath);
     if (
       !original.exists ||
@@ -452,8 +413,8 @@ export class S3AssetStorage {
       return { exists: false };
     }
 
-    // 3. Generate thumbnail, cache locally and upload to S3
-    // 썸네일을 생성하고 로컬에 캐시한 뒤 S3에 업로드합니다.
+    // Generate thumbnail, cache locally, and upload to S3.
+    // 썸네일을 생성하고 로컬에 캐시한 뒤 S3에 업로드한다.
     const generated = await tryGenerateS3Thumbnail(this, {
       originalBuffer: original.buffer,
       width,
@@ -465,10 +426,7 @@ export class S3AssetStorage {
     return generated ?? original;
   }
 
-  /**
-   * Best-effort eagerly generates and persists one thumbnail.
-   * 최선 방식으로 하나의 썸네일을 즉시 생성하고 저장합니다.
-   */
+  /** Best-effort eagerly generates and persists a thumbnail. 최선 시도로 썸네일을 즉시 생성하고 저장한다. */
   async eagerGenerateThumbnail(
     hexPath: string,
     key: string,
@@ -477,10 +435,7 @@ export class S3AssetStorage {
     await eagerGenerateS3Thumbnail(this, hexPath, key, buffer);
   }
 
-  /**
-   * Writes one asset body to S3 and queues eager thumbnail generation.
-   * 자산 본문 하나를 S3에 기록하고 즉시 썸네일 생성을 대기시킵니다.
-   */
+  /** Writes an asset body to S3 and queues eager thumbnail generation. 자산 본문을 S3에 기록하고 즉시 썸네일 생성을 대기시킨다. */
   async write(
     hexPath: string,
     content: AssetWriteContent,
@@ -510,10 +465,7 @@ export class S3AssetStorage {
     return { success: true };
   }
 
-  /**
-   * Uploads one local file to S3 and removes it afterwards.
-   * 로컬 파일 하나를 S3에 업로드한 뒤 제거합니다.
-   */
+  /** Uploads a local file to S3 and removes it afterwards. 로컬 파일을 S3에 업로드한 뒤 제거한다. */
   async writeFromPath(
     hexPath: string,
     sourcePath: string,
@@ -529,7 +481,7 @@ export class S3AssetStorage {
       try {
         fileBuffer = await fs.promises.readFile(sourcePath);
       } catch {
-        // Buffer read is best effort. 버퍼 읽기는 최선 방식입니다.
+        // Buffer read is best effort. 버퍼 읽기는 최선 시도로 수행한다.
       }
     }
 
@@ -551,10 +503,7 @@ export class S3AssetStorage {
     return { success: true };
   }
 
-  /**
-   * Opens a multipart upload stream for one hex asset.
-   * 하나의 16진수 자산에 대한 멀티파트 업로드 스트림을 엽니다.
-   */
+  /** Opens a multipart upload stream for a hex asset. 16진수 자산용 멀티파트 업로드 스트림을 연다. */
   createWriteStream(
     hexPath: string,
     options: StreamWriteOptions = {},
@@ -608,16 +557,13 @@ export class S3AssetStorage {
         try {
           await upload?.abort();
         } catch {
-          // Abort is best effort. 중단은 최선 방식입니다.
+          // Abort is best effort. 중단은 최선 시도로 수행한다.
         }
       },
     };
   }
 
-  /**
-   * Removes assets and their thumbnails from S3 and the local cache.
-   * S3와 로컬 캐시에서 자산과 썸네일을 제거합니다.
-   */
+  /** Removes assets and their thumbnails from S3 and the local cache. S3와 로컬 캐시에서 자산과 썸네일을 제거한다. */
   async remove(hexPaths: string | string[]): Promise<AssetRemovalResult> {
     await this.ensureClient();
     const client = requireS3Client(this.client);
@@ -643,8 +589,7 @@ export class S3AssetStorage {
           }),
         );
       } catch {
-        // Ignore if not found
-        // 찾지 못한 경우 무시합니다.
+        // Ignore if not found. 찾지 못한 경우 무시한다.
       }
       return { success: true };
     }
@@ -666,10 +611,7 @@ export class S3AssetStorage {
     return { success: true };
   }
 
-  /**
-   * Lists bucket contents once, splitting image keys from thumbnail keys.
-   * 버킷 내용을 한 번 나열하며 이미지 키와 썸네일 키를 분리합니다.
-   */
+  /** Lists bucket contents once, splitting image keys from thumbnail keys. 버킷 내용을 한 번 나열하며 이미지 키와 썸네일 키를 분리한다. */
   async listBucketContents(): Promise<BucketContentsPage> {
     const client = requireS3Client(this.client);
     const sdk = await ensureS3Sdk();
@@ -694,10 +636,7 @@ export class S3AssetStorage {
     return page;
   }
 
-  /**
-   * Generates and persists missing 128x128 thumbnails across the bucket.
-   * 버킷 전체에서 누락된 128x128 썸네일을 생성하고 저장합니다.
-   */
+  /** Generates and persists missing 128x128 thumbnails across the bucket. 버킷 전체에서 누락된 128x128 썸네일을 생성하고 저장한다. */
   async generateMissingThumbnails(
     onProgress?: ThumbnailProgressSink,
   ): Promise<ThumbnailBackfillResult> {
@@ -714,10 +653,7 @@ export class S3AssetStorage {
     });
   }
 
-  /**
-   * Builds one backfill thumbnail for a key, reporting its outcome.
-   * 키에 대한 백필 썸네일 하나를 생성하고 결과를 보고합니다.
-   */
+  /** Builds a backfill thumbnail for a key and reports its outcome. 키에 대한 백필 썸네일을 생성하고 결과를 반환한다. */
   async generateBackfillThumbnail(
     key: string,
     hexPath: string,
@@ -751,10 +687,7 @@ export class S3AssetStorage {
     return "created";
   }
 
-  /**
-   * Lists non-thumbnail asset keys, honoring an optional prefix.
-   * 선택적 접두사를 존중하며 썸네일이 아닌 자산 키를 나열합니다.
-   */
+  /** Lists non-thumbnail asset keys, honoring an optional prefix. 선택적 접두사에 맞는 비썸네일 자산 키를 나열한다. */
   async list(prefix: string = ""): Promise<string[]> {
     await this.ensureClient();
     const client = requireS3Client(this.client);
@@ -778,10 +711,7 @@ export class S3AssetStorage {
     return keys;
   }
 
-  /**
-   * Reports whether one hex asset key exists in the bucket.
-   * 하나의 16진수 자산 키가 버킷에 존재하는지 보고합니다.
-   */
+  /** Reports whether a hex asset key exists in the bucket. 16진수 자산 키가 버킷에 존재하는지 반환한다. */
   async exists(hexPath: string): Promise<boolean> {
     await this.ensureClient();
     const client = requireS3Client(this.client);
@@ -800,10 +730,7 @@ export class S3AssetStorage {
     }
   }
 
-  /**
-   * Aggregates bucket object count and total bytes.
-   * 버킷의 객체 수와 전체 바이트를 집계합니다.
-   */
+  /** Aggregates bucket object count and total bytes. 버킷의 객체 수와 전체 바이트를 집계한다. */
   async getStats(): Promise<AssetStorageStats> {
     await this.ensureClient();
     const client = requireS3Client(this.client);
@@ -835,10 +762,7 @@ export class S3AssetStorage {
     };
   }
 
-  /**
-   * Lists every bucket object with size and modification details.
-   * 모든 버킷 객체를 크기와 수정 정보와 함께 나열합니다.
-   */
+  /** Lists every bucket object with size and modification details. 모든 버킷 객체를 크기와 수정 정보와 함께 나열한다. */
   async getAssetDetails(): Promise<AssetDetailsReport> {
     await this.ensureClient();
     const client = requireS3Client(this.client);
@@ -869,10 +793,7 @@ export class S3AssetStorage {
     };
   }
 
-  /**
-   * Uploads one local file during migration, streaming large files.
-   * 마이그레이션 중 로컬 파일 하나를 큰 파일은 스트리밍하여 업로드합니다.
-   */
+  /** Uploads a local file during migration, streaming large files. 마이그레이션 중 로컬 파일을 업로드하며 큰 파일은 스트리밍한다. */
   async uploadMigratedFile(
     savePath: string,
     hexName: string,
@@ -913,10 +834,7 @@ export class S3AssetStorage {
     }
   }
 
-  /**
-   * Migrates one local directory of hex files into the bucket.
-   * 16진수 파일의 로컬 디렉터리 하나를 버킷으로 마이그레이션합니다.
-   */
+  /** Migrates a local directory of hex files into the bucket. 16진수 파일의 로컬 디렉터리를 버킷으로 마이그레이션한다. */
   async migrateFromLocal(
     savePath: string,
     onProgress?: MigrationProgressSink,
@@ -931,18 +849,15 @@ export class S3AssetStorage {
     });
   }
 
-  /**
-   * Downloads one migrated key back into the local directory.
-   * 마이그레이션된 키 하나를 로컬 디렉터리로 다시 다운로드합니다.
-   */
+  /** Downloads a migrated key back into the local directory. 마이그레이션된 키를 로컬 디렉터리로 다시 다운로드한다. */
   async downloadMigratedKey(savePath: string, key: string): Promise<boolean> {
     const hexName = keyToHex(key);
     const localFilePath = path.join(savePath, hexName);
     const result = await this.read(hexName);
     if (!result.exists) return false;
     if (result.stream) {
-      // Stream-to-disk: avoids buffering whole body in memory.
-      // 스트림-디스크: 전체 본문을 메모리에 버퍼링하지 않습니다.
+      // Stream to disk to avoid buffering the whole body in memory.
+      // 전체 본문을 메모리에 버퍼링하지 않도록 디스크로 스트리밍한다.
       const writeStream = fs.createWriteStream(localFilePath);
       writeStream.on("error", () => {});
       await pipeline(result.stream, writeStream);
@@ -952,10 +867,7 @@ export class S3AssetStorage {
     return true;
   }
 
-  /**
-   * Rolls the bucket listing back into a local directory.
-   * 버킷 목록을 로컬 디렉터리로 롤백합니다.
-   */
+  /** Rolls the bucket listing back into a local directory. 버킷 목록을 로컬 디렉터리로 롤백한다. */
   async rollbackToLocal(
     savePath: string,
     onProgress?: MigrationProgressSink,

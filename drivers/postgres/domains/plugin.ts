@@ -12,8 +12,8 @@ import { namespaceLogger, type PostgresDomainContext } from "./shared.ts";
 const pluginLog = namespaceLogger("plugin");
 
 /**
- * PostgreSQL `PluginStorage` implementation conforming to `IPluginStorage`.
- * `IPluginStorage` 계약을 구현하는 PostgreSQL `PluginStorage` 클래스입니다.
+ * PostgreSQL `IPluginStorage` implementation.
+ * PostgreSQL `IPluginStorage` 구현체다.
  */
 
 export class PluginStorage implements IPluginStorage {
@@ -26,7 +26,8 @@ export class PluginStorage implements IPluginStorage {
 
   readonly script = {
     /**
-     * Load plugin script by ID
+     * Loads a plugin script by ID.
+     * ID로 플러그인 스크립트를 로드한다.
      */
     load: async (pluginId: string): Promise<PluginScript | null> => {
       const startedAt = Date.now();
@@ -42,7 +43,8 @@ export class PluginStorage implements IPluginStorage {
     },
 
     /**
-     * Upsert plugin script
+     * Upserts a plugin script.
+     * 플러그인 스크립트를 업서트한다.
      */
     upsert: async (script: PluginScript): Promise<void> => {
       const startedAt = Date.now();
@@ -62,7 +64,8 @@ export class PluginStorage implements IPluginStorage {
     },
 
     /**
-     * Batch upsert plugin scripts
+     * Batch-upserts plugin scripts.
+     * 플러그인 스크립트를 일괄 업서트한다.
      */
     upsertMany: async (scripts: readonly PluginScript[]): Promise<void> => {
       const startedAt = Date.now();
@@ -82,7 +85,8 @@ export class PluginStorage implements IPluginStorage {
   };
 
   /**
-   * Load plugin metadata by ID
+   * Loads plugin metadata by ID.
+   * ID로 플러그인 메타데이터를 로드한다.
    */
   async load(pluginId: string): Promise<PluginMetadata | null> {
     const startedAt = Date.now();
@@ -97,7 +101,8 @@ export class PluginStorage implements IPluginStorage {
   }
 
   /**
-   * Load all plugins
+   * Loads all plugins.
+   * 모든 플러그인을 로드한다.
    */
   async loadAll(options?: PluginLoadOptions): Promise<PluginMetadata[]> {
     const startedAt = Date.now();
@@ -113,7 +118,8 @@ export class PluginStorage implements IPluginStorage {
   }
 
   /**
-   * Upsert plugin metadata
+   * Upserts plugin metadata.
+   * 플러그인 메타데이터를 업서트한다.
    */
   async upsert(plugin: PluginMetadata): Promise<void> {
     const startedAt = Date.now();
@@ -130,7 +136,8 @@ export class PluginStorage implements IPluginStorage {
   }
 
   /**
-   * Batch upsert plugin metadata
+   * Batch-upserts plugin metadata.
+   * 플러그인 메타데이터를 일괄 업서트한다.
    */
   async upsertMany(plugins: readonly PluginMetadata[]): Promise<void> {
     const startedAt = Date.now();
@@ -147,7 +154,8 @@ export class PluginStorage implements IPluginStorage {
   }
 
   /**
-   * Delete plugin by ID
+   * Deletes a plugin by ID.
+   * ID로 플러그인을 삭제한다.
    */
   async delete(pluginId: string): Promise<void> {
     const startedAt = Date.now();
@@ -165,7 +173,8 @@ export class PluginStorage implements IPluginStorage {
   }
 
   /**
-   * Batch delete plugins by ID
+   * Batch-deletes plugins by ID.
+   * ID로 플러그인을 일괄 삭제한다.
    */
   async deleteMany(pluginIds: readonly string[]): Promise<void> {
     const startedAt = Date.now();
@@ -183,7 +192,8 @@ export class PluginStorage implements IPluginStorage {
   }
 
   /**
-   * Set plugin enabled state
+   * Sets plugin enabled state.
+   * 플러그인 활성화 상태를 설정한다.
    */
   async setEnabled(pluginId: string, enabled: boolean): Promise<void> {
     const startedAt = Date.now();
@@ -202,7 +212,8 @@ export class PluginStorage implements IPluginStorage {
   }
 
   /**
-   * Reorder plugins by given ID sequence
+   * Reorders plugins by the given ID sequence.
+   * 지정한 ID 순서대로 플러그인을 재정렬한다.
    */
   async reorder(pluginIds: readonly string[]): Promise<void> {
     const startedAt = Date.now();

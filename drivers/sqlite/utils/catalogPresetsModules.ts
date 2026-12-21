@@ -454,13 +454,8 @@ export async function readModule(
 }
 
 /**
- * Batch-reads full module fields for multiple IDs in one SQLite query,
- * omitting missing IDs and preserving requested order.
- * 단일 SQLite 쿼리로 여러 ID의 전체 모듈 필드를 일괄 조회하며, 누락된 ID는 제외하고 요청 순서를 유지합니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param ids - Module IDs to read. 조회할 모듈 ID 목록입니다.
- * @returns Full module fields in requested order. 요청 순서대로 정렬된 전체 모듈 필드 목록입니다.
+ * Batch-reads full module fields for multiple IDs in one query, omitting missing IDs and preserving requested order.
+ * 단일 쿼리로 여러 ID의 전체 모듈 필드를 일괄 조회하며 누락된 ID는 제외하고 요청 순서를 유지한다.
  */
 export async function readManyModules(
   db: ISqliteExecutor,

@@ -3,28 +3,15 @@ import type { RealtimeDatabaseChangeEvent } from "../../../../shared/protocol/sr
 /**
  * Raised when a bulk restore path needs a driver capability that `ISqlStorage`
  * does not expose yet.
- *
- * The storage-sync and streaming local-backup restores used to call driver
- * internals that only the removed node-server adapter exposed
- * (`applyStorageSyncSqlRecords`, `_bulkInsertRows`,
- * `runStorageSyncFinalizeTransaction`). Those calls no longer exist, so the
- * endpoint reports a capability gap instead of failing with a TypeError halfway
- * through a restore.
- * 대량 복원 경로가 아직 `ISqlStorage`에 없는 드라이버 기능을 필요로 할 때
- * 발생합니다. 저장소 동기화와 스트리밍 로컬 백업 복원은 삭제된 노드 서버 어댑터만
- * 노출하던 드라이버 내부(`applyStorageSyncSqlRecords`, `_bulkInsertRows`,
- * `runStorageSyncFinalizeTransaction`)를 호출했습니다. 그 호출은 더 이상 존재하지
- * 않으므로, 복원 도중 TypeError로 실패하는 대신 기능 부재를 보고합니다.
+ * 대량 복원 경로가 아직 `ISqlStorage`에 없는 드라이버 기능을 필요로 할 때 발생한다.
  */
 export class StorageSyncFinalizeUnavailableError extends Error {
-  /** HTTP status the global error handler answers with. 전역 오류 처리기가 응답할 HTTP 상태입니다. */
+  /** HTTP status returned by the global error handler. 전역 오류 처리기가 응답하는 HTTP 상태. */
   readonly status = 501;
-  /** Machine-readable reason returned to the client. 클라이언트에 반환할 기계 판독용 사유입니다. */
+  /** Machine-readable reason returned to the client. 클라이언트에 반환하는 기계 판독용 사유. */
   readonly code = "storage_sync_finalize_unavailable";
 
-  /**
-   * @param detail - Missing driver capability. 누락된 드라이버 기능입니다.
-   */
+  /** @param detail - Missing driver capability. 누락된 드라이버 기능. */
   constructor(detail: string) {
     super(
       `Bulk restore is unavailable until the storage driver exposes ${detail}. ` +
@@ -34,7 +21,7 @@ export class StorageSyncFinalizeUnavailableError extends Error {
   }
 }
 
-/** Input of one storage-sync finalize request. 저장소 동기화 완료 요청 하나의 입력입니다. */
+/** Input of a storage-sync finalize request. 저장소 동기화 완료 요청 입력. */
 export interface BulkRestoreInput {
   readonly session: { readonly id: string; readonly status: string };
   readonly sqlStaging: object;
@@ -44,40 +31,32 @@ export interface BulkRestoreInput {
   readonly gate: object;
 }
 
-/** Prepared stream handed over by the local-backup streaming store. 로컬 백업 스트리밍 저장소가 넘기는 준비된 스트림입니다. */
+/** Prepared stream handed over by the local-backup streaming store. 로컬 백업 스트리밍 저장소가 넘기는 준비된 스트림. */
 export interface BulkRestorePrepared {
   readonly sourceRevision: number;
   readonly recordCount: number;
   readonly rollback?: () => Promise<void>;
 }
 
-/**
- * Bulk restore surface used by the restore routes.
- *
- * Both paths fail fast until the postgres driver owns the staging apply step.
- * Keeping the surface stable means the routes do not change when that lands.
- * 복원 라우트가 사용하는 대량 복원 표면입니다. postgres 드라이버가 스테이징 적용
- * 단계를 소유할 때까지 두 경로 모두 즉시 실패합니다. 표면을 고정해 두면 그 작업이
- * 들어와도 라우트는 바뀌지 않습니다.
- */
-/** Result of an applied bulk restore. 적용된 대량 복원의 결과입니다. */
+/** Result of an applied bulk restore. 적용된 대량 복원 결과. */
 export interface BulkRestoreResult {
-  /** Revision after the restore committed. 복원 커밋 이후의 리비전입니다. */
+  /** Revision after the restore committed. 복원 커밋 이후의 리비전. */
   revision: number;
-  /** Revision record created by the restore, when the driver reports one. 드라이버가 보고할 경우 복원이 만든 리비전 레코드입니다. */
+  /** Revision record created by the restore, when reported. 드라이버가 보고하는 복원 생성 리비전 레코드. */
   revisionId?: number;
 }
 
+/** Bulk restore surface used by the restore routes. 복원 라우트가 사용하는 대량 복원 표면. */
 export interface BulkRestoreMutations {
   /**
    * Applies a staged storage-sync session to the primary database.
-   * 스테이징된 저장소 동기화 세션을 프라이머리 데이터베이스에 적용합니다.
+   * 스테이징된 저장소 동기화 세션을 프라이머리 데이터베이스에 적용한다.
    */
   storageSyncFinalize(input: BulkRestoreInput): Promise<BulkRestoreResult>;
 
   /**
    * Applies a streamed local-backup database to the primary database.
-   * 스트리밍된 로컬 백업 데이터베이스를 프라이머리 데이터베이스에 적용합니다.
+   * 스트리밍된 로컬 백업 데이터베이스를 프라이머리 데이터베이스에 적용한다.
    */
   localBackupStreamFinalize(
     input: { prepared: BulkRestorePrepared },
@@ -87,12 +66,11 @@ export interface BulkRestoreMutations {
 
 /**
  * Creates the bulk restore mutations.
+ * 대량 복원 뮤테이션을 생성한다.
  *
- * @param broadcast - Realtime sink, unused until a restore can succeed. It stays
- *   in the signature so the success path needs no route change later.
- *   실시간 전파 함수입니다. 복원이 성공할 수 있게 되기 전까지는 사용하지 않습니다.
- *   서명에 남겨 두면 나중에 성공 경로를 추가할 때 라우트를 바꾸지 않아도 됩니다.
- * @returns The bulk restore surface. 대량 복원 표면입니다.
+ * @param broadcast - Realtime sink, currently unused until restore is implemented.
+ *   실시간 전파 함수, 복원 구현 전까지 미사용.
+ * @returns Bulk restore surface. 대량 복원 표면.
  */
 export function createBulkRestoreMutations(
   broadcast: (event: RealtimeDatabaseChangeEvent) => void,

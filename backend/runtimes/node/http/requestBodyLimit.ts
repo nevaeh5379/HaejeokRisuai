@@ -13,7 +13,7 @@ const UNIT_MULTIPLIERS: Record<string, number> = {
 
 /**
  * Parses a human-readable byte size.
- * 사람이 읽는 바이트 크기를 파싱합니다.
+ * 사람이 읽는 형식의 바이트 크기를 파싱한다.
  */
 function parseByteSize(value: string, fallback: number): number {
   const match = /^(\d+(?:\.\d+)?)\s*(b|kb|mb|gb)?$/i.exec(value.trim());
@@ -25,12 +25,10 @@ function parseByteSize(value: string, fallback: number): number {
 }
 
 /**
- * Applies the general and storage-RPC body limits while leaving the custom
- * streaming upload routes untouched.
- * 커스텀 스트리밍 업로드 라우트는 건드리지 않고 일반 요청과 저장소 RPC 본문
- * 한도를 적용합니다.
+ * Applies body limits to general and storage-RPC requests while skipping streaming uploads.
+ * 스트리밍 업로드 라우트는 제외하고 일반 요청과 저장소 RPC 본문 한도를 적용한다.
  *
- * @returns Hono body-limit middleware. Hono 본문 한도 미들웨어입니다.
+ * @returns Hono body-limit middleware. Hono 본문 한도 미들웨어.
  */
 export function createRequestBodyLimitMiddleware(): MiddlewareHandler {
   const postgresLimitLabel =

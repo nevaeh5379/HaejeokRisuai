@@ -127,21 +127,15 @@ export interface BotPresetSummary {
 }
 
 /**
- * One record of a portable backup restore queue.
- *
- * Records are self-describing: each one names its own kind and carries the data
- * needed to write it, so the storage backend can apply them without the original
- * backup file.
- * 포터블 백업 복원 큐의 레코드 하나입니다. 레코드는 자기 서술적이어서 각자 종류를
- * 밝히고 기록에 필요한 데이터를 함께 담습니다. 따라서 저장소 백엔드는 원본 백업
- * 파일 없이도 레코드를 적용할 수 있습니다.
+ * Self-describing record in a portable backup restore queue.
+ * 포터블 백업 복원 큐의 자기 서술적 레코드.
  */
 export type RestoreRecord =
   LegacyBackupSqlRecord | { type: "cold-storage"; key: string; value: string };
 
 /**
  * Progress reported while staged restore records are applied.
- * 스테이징된 복원 레코드를 적용하는 동안 보고되는 진행 상황입니다.
+ * 스테이징된 복원 레코드 적용 진행 상황.
  */
 export interface RestoreApplyProgress {
   /** `applying` writes records; `committing` is the final revision bump. */
@@ -150,60 +144,54 @@ export interface RestoreApplyProgress {
   total: number;
 }
 
-/** Outcome of one restore apply run. 복원 적용 실행 한 번의 결과입니다. */
+/** Outcome of a restore apply run. 복원 적용 실행 결과. */
 export interface RestoreApplyResult {
-  /** Revision after the last applied batch. 마지막 배치 적용 이후의 리비전입니다. */
+  /** Revision after the last applied batch. 마지막 배치 적용 이후 리비전. */
   revision: number;
   applied: number;
   total: number;
 }
 
-/** Remaining work of a restore queue. 복원 큐의 남은 작업량입니다. */
+/** Remaining work of a restore queue. 복원 큐 잔여 작업량. */
 export interface RestoreStagingStatus {
-  /** Records still waiting to be applied. 아직 적용되지 않은 레코드 수입니다. */
+  /** Records still waiting to be applied. 적용 대기 중인 레코드 수. */
   staged: number;
-  /** Records applied by earlier runs. 이전 실행에서 적용된 레코드 수입니다. */
+  /** Records applied by earlier runs. 이전 실행에서 적용된 레코드 수. */
   applied: number;
-  /** Records appended since `begin()`. `begin()` 이후 추가된 레코드 수입니다. */
+  /** Records appended since `begin()`. `begin()` 이후 추가된 레코드 수. */
   total: number;
-  /** Source revision declared by the backup. 백업이 선언한 원본 리비전입니다. */
+  /** Source revision declared by the backup. 백업이 선언한 원본 리비전. */
   sourceRevision: number;
 }
 
 /**
- * One entry handed to the catalog when the external blob store is indexed.
- * 외부 블롭 저장소를 색인할 때 카탈로그에 넘기는 항목 하나입니다.
+ * Entry handed to the catalog when indexing the external blob store.
+ * 외부 블롭 저장소 색인 시 카탈로그에 전달하는 항목.
  */
 export interface AssetCatalogInput {
   /** Blob key, for example `assets/thumbnail/uuid.webp`. */
   key: string;
-  /**
-   * Byte size reported by the blob store. Omit when the backend cannot report it.
-   * 블롭 저장소가 보고한 바이트 크기입니다. 백엔드가 알 수 없으면 생략합니다.
-   */
+  /** Byte size reported by the blob store. 블롭 저장소가 보고한 바이트 크기. */
   size?: number | null;
-  /**
-   * Opaque version tag from the blob store. Omit when the backend cannot report it.
-   * 블롭 저장소의 불투명한 버전 태그입니다. 백엔드가 알 수 없으면 생략합니다.
-   */
+  /** Opaque version tag from the blob store. 블롭 저장소의 불투명 버전 태그. */
   etag?: string | null;
 }
 
 /**
- * One catalog row as read back from SQL.
- * SQL에서 읽어온 카탈로그 행 하나입니다.
+ * Catalog row read back from SQL.
+ * SQL에서 읽어온 카탈로그 행.
  */
 export interface AssetCatalogEntry {
   key: string;
   size: number | null;
   etag: string | null;
-  /** Epoch milliseconds of the last catalog write for this key, or null when unrecorded. */
+  /** Epoch milliseconds of the last catalog write, or `null` when unrecorded. */
   updatedAt: number | null;
 }
 
 /**
- * Bounded slice of the catalog. The full key list is never materialized.
- * 카탈로그의 범위가 제한된 구간입니다. 전체 키 목록은 만들어지지 않습니다.
+ * Bounded slice of the catalog.
+ * 범위가 제한된 카탈로그 구간.
  */
 export interface AssetCatalogPage {
   entries: AssetCatalogEntry[];
@@ -213,23 +201,20 @@ export interface AssetCatalogPage {
 }
 
 /**
- * Whether the catalog mirrors the whole blob store, and which store it mirrors.
- * 카탈로그가 블롭 저장소 전체를 반영하는지, 그리고 어느 저장소인지를 나타냅니다.
+ * Whether the catalog mirrors the whole blob store and which store it mirrors.
+ * 카탈로그의 전체 미러링 여부와 대상 저장소 식별 정보.
  */
 export interface AssetCatalogState {
   initialized: boolean;
-  /**
-   * Identity of the mirrored blob store (vendor, endpoint, bucket, scope).
-   * 미러링한 블롭 저장소의 식별자입니다(벤더, 엔드포인트, 버킷, 범위).
-   */
+  /** Identity of the mirrored blob store (vendor, endpoint, bucket, scope). 미러링한 블롭 저장소 식별자. */
   sourceId: string | null;
-  /** Epoch milliseconds of the last full mirror, or null when never mirrored. */
+  /** Epoch milliseconds of the last full mirror, or `null` when never mirrored. */
   syncedAt: number | null;
 }
 
 /**
  * Aggregate catalog counters used by the storage explorer.
- * 저장소 탐색기가 사용하는 카탈로그 집계 값입니다.
+ * 저장소 탐색기가 사용하는 카탈로그 집계 값.
  */
 export interface AssetCatalogStats {
   totalObjects: number;

@@ -9,8 +9,8 @@ import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } f
 const personaLog = namespaceLogger("persona");
 
 /**
- * PostgreSQL `PersonaStorage` implementation conforming to `ISqlStorage["persona"]`.
- * `ISqlStorage["persona"]` 계약을 구현하는 PostgreSQL `PersonaStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["persona"]` implementation.
+ * PostgreSQL `ISqlStorage["persona"]` 구현체다.
  */
 
 export class PersonaStorage implements ISqlStorageDomain<"persona"> {
@@ -22,7 +22,8 @@ export class PersonaStorage implements ISqlStorageDomain<"persona"> {
 
 
   /**
-   * Creates a handle without querying or checking existence
+   * Creates a handle without querying or checking existence.
+   * 조회나 존재 확인 없이 핸들을 생성한다.
    */
   ref(id: string): Persona {
     return new Persona(
@@ -33,7 +34,8 @@ export class PersonaStorage implements ISqlStorageDomain<"persona"> {
   }
 
   /**
-   * Checks existence; rejects if missing
+   * Checks existence and returns a handle; rejects if missing.
+   * 존재를 확인해 핸들을 반환하며, 없으면 거부한다.
    */
   async load(id: string): Promise<Persona> {
     const startedAt = Date.now();
@@ -44,7 +46,8 @@ export class PersonaStorage implements ISqlStorageDomain<"persona"> {
   }
 
   /**
-   * Read all fields of a persona
+   * Reads all fields of a persona.
+   * 페르소나의 모든 필드를 읽는다.
    */
   async read(id: string): Promise<PersonaFields> {
     const startedAt = Date.now();
@@ -58,7 +61,8 @@ export class PersonaStorage implements ISqlStorageDomain<"persona"> {
   }
 
   /**
-   * Update persona fields
+   * Updates persona fields.
+   * 페르소나 필드를 수정한다.
    */
   async update(id: string, patch: PersonaUpdate): Promise<void> {
     const startedAt = Date.now();
@@ -79,7 +83,8 @@ export class PersonaStorage implements ISqlStorageDomain<"persona"> {
   }
 
   /**
-   * Create a new persona
+   * Creates a new persona.
+   * 새 페르소나를 생성한다.
    */
   async create(name: string): Promise<Persona> {
     const startedAt = Date.now();
@@ -97,7 +102,8 @@ export class PersonaStorage implements ISqlStorageDomain<"persona"> {
   }
 
   /**
-   * Delete a persona
+   * Deletes a persona.
+   * 페르소나를 삭제한다.
    */
   async delete(id: string): Promise<void> {
     const startedAt = Date.now();
@@ -110,7 +116,8 @@ export class PersonaStorage implements ISqlStorageDomain<"persona"> {
   }
 
   /**
-   * Count total personas
+   * Counts total personas.
+   * 전체 페르소나 수를 반환한다.
    */
   async count(): Promise<number> {
     const startedAt = Date.now();
@@ -124,7 +131,8 @@ export class PersonaStorage implements ISqlStorageDomain<"persona"> {
   }
 
   /**
-   * Ordered by position then ID; no icon or embedded module is read unless requested
+   * Lists personas ordered by position then ID; icons and embedded modules load only when requested.
+   * 위치·ID 순으로 페르소나를 조회한다. 아이콘과 내장 모듈은 요청 시에만 읽는다.
    */
   async list<K extends keyof PersonaFields = never>(
       options: { offset: number; limit: number },
@@ -147,7 +155,8 @@ export class PersonaStorage implements ISqlStorageDomain<"persona"> {
   }
 
   /**
-   * Move persona to new position
+   * Moves a persona to a new position.
+   * 페르소나를 새 위치로 이동한다.
    */
   async move(id: string, position: number): Promise<void> {
     const startedAt = Date.now();
@@ -167,7 +176,8 @@ export class PersonaStorage implements ISqlStorageDomain<"persona"> {
 
   readonly active = {
     /**
-     * Get currently selected active persona
+     * Gets the active persona.
+     * 현재 활성 페르소나를 조회한다.
      */
     get: async (): Promise<Persona | null> => {
       const startedAt = Date.now();
@@ -181,7 +191,8 @@ export class PersonaStorage implements ISqlStorageDomain<"persona"> {
     },
 
     /**
-     * Set currently selected active persona
+     * Sets the active persona.
+     * 현재 활성 페르소나를 설정한다.
      */
     set: async (id: string): Promise<void> => {
       const startedAt = Date.now();

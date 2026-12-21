@@ -398,7 +398,7 @@ async function handleHubProxy(
 
 /**
  * Creates the proxy service for reverse, hub, and streaming proxy routes.
- * 리버스·허브·스트리밍 프록시 라우트를 위한 프록시 서비스를 만듭니다.
+ * 리버스·허브·스트리밍 프록시 라우트를 위한 프록시 서비스를 생성한다.
  */
 const streamJobControllers = new WeakMap<
   ProxyService,
@@ -434,7 +434,7 @@ export function createProxyService(
   return service;
 }
 
-/** Starts periodic cleanup of finished streaming jobs. 완료된 작업의 정리를 시작합니다. */
+/** Starts periodic cleanup of finished streaming jobs. 완료된 작업의 정리를 시작한다. */
 export function startProxyStreamJobGc(service: ProxyService): void {
   const controller = streamJobControllers.get(service);
   if (!controller) return;

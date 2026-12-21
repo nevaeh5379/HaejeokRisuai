@@ -1,25 +1,25 @@
 import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import type { RestoreRecord } from "../../../../shared/storage/src/sqlStorage.ts";
 
-/** Reads one required string property. 필수 문자열 속성 하나를 읽습니다. */
+/** Reads a required string property. 필수 문자열 속성을 읽는다. */
 function readString(value: object, key: string): string | null {
   const property = objectProperty(value, key);
   return typeof property === "string" ? property : null;
 }
 
-/** Reads one optional string property. 선택 문자열 속성 하나를 읽습니다. */
+/** Reads an optional string property. 선택 문자열 속성을 읽는다. */
 function readOptionalString(value: object, key: string): string | undefined {
   const property = objectProperty(value, key);
   return typeof property === "string" ? property : undefined;
 }
 
-/** Reads one required number property. 필수 숫자 속성 하나를 읽습니다. */
+/** Reads a required number property. 필수 숫자 속성을 읽는다. */
 function readNumber(value: object, key: string): number | null {
   const property = objectProperty(value, key);
   return typeof property === "number" ? property : null;
 }
 
-/** Parses one `author-note` record. `author-note` 레코드 하나를 파싱합니다. */
+/** Parses an `author-note` record. `author-note` 레코드를 파싱한다. */
 function parseAuthorNote(value: object): RestoreRecord | null {
   const data = objectProperty(value, "data");
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
@@ -43,14 +43,14 @@ function parseAuthorNote(value: object): RestoreRecord | null {
   };
 }
 
-/** Parses one `author-note-settings` record. `author-note-settings` 레코드 하나를 파싱합니다. */
+/** Parses an `author-note-settings` record. `author-note-settings` 레코드를 파싱한다. */
 function parseAuthorNoteSettings(value: object): RestoreRecord | null {
   const allowScriptWrite = objectProperty(value, "allowScriptWrite");
   if (typeof allowScriptWrite !== "boolean") return null;
   return { type: "author-note-settings", allowScriptWrite };
 }
 
-/** Parses one `meta` record. `meta` 레코드 하나를 파싱합니다. */
+/** Parses a `meta` record. `meta` 레코드를 파싱한다. */
 function parseMeta(value: object): RestoreRecord | null {
   if (objectProperty(value, "formatVersion") !== 1) return null;
   const revision = readNumber(value, "revision");
@@ -58,7 +58,7 @@ function parseMeta(value: object): RestoreRecord | null {
   return { type: "meta", formatVersion: 1, revision };
 }
 
-/** Parses one keyed record with an opaque value. 불투명 값을 가진 키 레코드 하나를 파싱합니다. */
+/** Parses a keyed record with an opaque value. 불투명 값을 가진 키 레코드를 파싱한다. */
 function parseKeyed(
   value: object,
   type: "setting" | "plugin-storage",
@@ -72,7 +72,7 @@ function parseKeyed(
   return { type: "plugin-storage", key, value: data };
 }
 
-/** Parses one positioned record with opaque data. 불투명 데이터를 가진 위치 기반 레코드 하나를 파싱합니다. */
+/** Parses a positioned record with opaque data. 불투명 데이터를 가진 위치 기반 레코드를 파싱한다. */
 function parsePositioned(
   value: object,
   type: "module" | "preset" | "character",
@@ -90,7 +90,7 @@ function parsePositioned(
   return { type: "character", position, id, data };
 }
 
-/** Parses one `plugin` record. `plugin` 레코드 하나를 파싱합니다. */
+/** Parses a `plugin` record. `plugin` 레코드를 파싱한다. */
 function parsePlugin(value: object): RestoreRecord | null {
   const id = readString(value, "id");
   const position = readNumber(value, "position");
@@ -105,7 +105,7 @@ function parsePlugin(value: object): RestoreRecord | null {
   };
 }
 
-/** Parses one `chat` record. `chat` 레코드 하나를 파싱합니다. */
+/** Parses a `chat` record. `chat` 레코드를 파싱한다. */
 function parseChat(value: object): RestoreRecord | null {
   const characterId = readString(value, "characterId");
   const id = readString(value, "id");
@@ -120,14 +120,14 @@ function parseChat(value: object): RestoreRecord | null {
   };
 }
 
-/** Parses one `branch` record. `branch` 레코드 하나를 파싱합니다. */
+/** Parses a `branch` record. `branch` 레코드를 파싱한다. */
 function parseBranch(value: object): RestoreRecord | null {
   const chatId = readString(value, "chatId");
   if (chatId === null) return null;
   return { type: "branch", chatId, data: objectProperty(value, "data") };
 }
 
-/** Parses one `active-branch` record. `active-branch` 레코드 하나를 파싱합니다. */
+/** Parses an `active-branch` record. `active-branch` 레코드를 파싱한다. */
 function parseActiveBranch(value: object): RestoreRecord | null {
   const chatId = readString(value, "chatId");
   const branchId = readString(value, "branchId");
@@ -135,7 +135,7 @@ function parseActiveBranch(value: object): RestoreRecord | null {
   return { type: "active-branch", chatId, branchId };
 }
 
-/** Parses one `message` record. `message` 레코드 하나를 파싱합니다. */
+/** Parses a `message` record. `message` 레코드를 파싱한다. */
 function parseMessage(value: object): RestoreRecord | null {
   const chatId = readString(value, "chatId");
   const id = readString(value, "id");
@@ -154,7 +154,7 @@ function parseMessage(value: object): RestoreRecord | null {
   };
 }
 
-/** Parses one `cold-storage` record. `cold-storage` 레코드 하나를 파싱합니다. */
+/** Parses a `cold-storage` record. `cold-storage` 레코드를 파싱한다. */
 function parseColdStorage(value: object): RestoreRecord | null {
   const key = readString(value, "key");
   const stored = readString(value, "value");
@@ -162,7 +162,7 @@ function parseColdStorage(value: object): RestoreRecord | null {
   return { type: "cold-storage", key, value: stored };
 }
 
-/** Parses the remaining restore record types. 나머지 복원 레코드 종류를 파싱합니다. */
+/** Parses the remaining restore record types. 나머지 복원 레코드 종류를 파싱한다. */
 function parseRemainingRestoreRecord(
   value: object,
   type: string,
@@ -175,7 +175,7 @@ function parseRemainingRestoreRecord(
   return null;
 }
 
-/** Dispatches one restore record by its declared type. 선언된 종류별로 복원 레코드 하나를 분배합니다. */
+/** Dispatches a restore record by its declared type. 선언된 종류별로 복원 레코드를 분배한다. */
 function parseRestoreRecordOfType(
   value: object,
   type: string,
@@ -194,15 +194,11 @@ function parseRestoreRecordOfType(
 }
 
 /**
- * Parses a streamed backup record into the restore contract.
+ * Parses a streamed backup record into the restore contract, returning null for unrecognized values.
+ * 스트리밍된 백업 레코드를 복원 계약 형태로 파싱하며, 인식할 수 없는 값은 null을 반환한다.
  *
- * The stream parser yields self-describing records; this re-validates the
- * shape without type predicates and returns null for anything unrecognized.
- * 스트림 파서는 자기 서술적 레코드를 산출합니다; 여기서는 타입 술어 없이 형태를
- * 다시 검증하며, 알 수 없는 값에는 null을 반환합니다.
- *
- * @param value - Record from the stream parser. 스트림 파서가 만든 레코드입니다.
- * @returns The restore record, or null. 복원 레코드, 또는 null입니다.
+ * @param value - Record from the stream parser. 스트림 파서에서 나온 레코드.
+ * @returns Parsed restore record, or null. 파싱된 복원 레코드, 인식 불가 시 null.
  */
 export function parseRestoreRecord(value: unknown): RestoreRecord | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {

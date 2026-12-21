@@ -5,8 +5,8 @@ import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
 
 /**
- * The mutable OAuth2 client state shared with the node server.
- * 노드 서버와 공유되는 가변 OAuth2 클라이언트 상태입니다.
+ * Mutable OAuth2 client state shared with the node server.
+ * 노드 서버와 공유되는 가변 OAuth2 클라이언트 상태.
  */
 export interface OAuthDataState {
   client_id: string;
@@ -16,16 +16,15 @@ export interface OAuthDataState {
 }
 
 /**
- * Node-server state and helpers the OAuth2 routes reach through accessors.
- * OAuth2 라우트가 접근기를 통해 도달하는 노드 서버 상태와 헬퍼입니다.
+ * Node-server state and helpers accessed by the OAuth2 routes.
+ * OAuth2 라우트가 접근하는 노드 서버 상태와 헬퍼.
  */
 export interface OAuthRouteDependencies {
-  /** The shared OAuth2 client state. 공유되는 OAuth2 클라이언트 상태입니다. */
+  /** Shared OAuth2 client state. 공유되는 OAuth2 클라이언트 상태. */
   getOAuthData: () => OAuthDataState;
-  /** Absolute request URL used for redirect and token endpoints. 리다이렉트
-   * 및 토큰 엔드포인트에 쓰이는 절대 요청 URL입니다. */
+  /** Absolute request URL used for redirect and token endpoints. 리다이렉트 및 토큰 엔드포인트에 쓰이는 절대 요청 URL. */
   getRequestUrl: (request: Request) => URL;
-  /** Persists the exchanged access token. 교환된 액세스 토큰을 영속화합니다. */
+  /** Persists the exchanged access token. 교환된 액세스 토큰을 영속화한다. */
   commitAccessToken: (accessToken: string) => void;
 }
 
@@ -122,8 +121,8 @@ async function handleLogin(
 }
 
 /**
- * Builds the OAuth2 login routes with the node server's state bound to them.
- * 노드 서버의 상태를 연결해 OAuth2 로그인 라우트를 만듭니다.
+ * Builds the OAuth2 login routes bound to the node server state.
+ * 노드 서버 상태를 연결한 OAuth2 로그인 라우트를 생성한다.
  */
 export function createOAuthRoutes(deps: OAuthRouteDependencies) {
   const app = new Hono();

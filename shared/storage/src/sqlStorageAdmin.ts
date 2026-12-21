@@ -51,10 +51,13 @@ export interface INodeSqlStorageAdmin extends ISqlStorage {
 
 /**
  * Narrows a storage to the Node-server admin surface.
+ * 저장소를 Node 서버 관리자 인터페이스로 좁힘.
  *
- * Returns the storage when it runs on the Node backend (`backendKind ===
- * "node"`, which is exactly when the admin operations above are available),
+ * Returns the storage when it runs on the Node backend (`backendKind === "node"`,
+ * which is exactly when the admin operations above are available),
  * otherwise `null`.
+ * Node 백엔드(`backendKind === "node"`, 위 관리자 작업이 가능한 경우)에서
+ * 실행 중이면 저장소를 반환하고, 그렇지 않으면 `null`을 반환함.
  */
 export function isNodeSqlStorageAdmin(
   storage: ISqlStorage,

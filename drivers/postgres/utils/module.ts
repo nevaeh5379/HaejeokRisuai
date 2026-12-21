@@ -46,7 +46,7 @@ function buildModuleFields(
   };
 }
 
-/** Value-tree rows of several modules ordered by module and node. */
+/** Value-tree rows of modules ordered by module and node. 모듈·노드 순으로 정렬된 모듈 값 트리 행. */
 async function loadModuleValueRows(db: DbOrTrx, ids: readonly string[]) {
   return db
     .selectFrom("system.module_values")
@@ -103,11 +103,7 @@ async function replaceModuleValuesInTrx(
 
 /**
  * Upserts a module record and its value tree inside an existing transaction.
- *
- * @param trx - Active database transaction.
- * @param moduleId - Module ID.
- * @param position - Zero-based display position.
- * @param data - Module payload fields.
+ * 기존 트랜잭션에서 모듈 레코드와 값 트리를 업서트한다.
  */
 export async function upsertModuleInTrx(
   trx: Transaction<PostgresDatabase>,
@@ -135,10 +131,8 @@ export async function upsertModuleInTrx(
 }
 
 /**
- * Checks module existence and throws if the module record does not exist.
- *
- * @param db - Database or transaction handle.
- * @param id - Module ID to check.
+ * Checks module existence and throws if missing.
+ * 모듈 존재 여부를 확인하고 없으면 예외를 던진다.
  */
 export async function assertModuleExists(
   db: DbOrTrx,
@@ -156,10 +150,7 @@ export async function assertModuleExists(
 
 /**
  * Reads a full module record by ID.
- *
- * @param db - Database or transaction handle.
- * @param id - Module ID to read.
- * @returns Full module fields including position.
+ * ID로 전체 모듈 레코드를 읽는다.
  */
 export async function readModule(
   db: DbOrTrx,
@@ -202,13 +193,14 @@ export async function readModule(
 }
 
 /**
- * Batch-reads full module records for multiple IDs in two queries (`module_records` + `module_values`),
- * omitting missing IDs and preserving the requested order.
- * 여러 모듈 ID의 전체 레코드를 일괄 조회하며, 존재하지 않는 ID는 제외하고 요청 순서를 유지합니다.
+ * Batch-reads full module records in two queries (`module_records` + `module_values`),
+ * omitting missing IDs and preserving requested order.
+ * 두 쿼리(`module_records` + `module_values`)로 여러 모듈 레코드를 일괄 조회한다.
+ * 없는 ID는 제외하고 요청 순서를 유지한다.
  *
- * @param db - Database or transaction handle. 데이터베이스 또는 트랜잭션 핸들입니다.
- * @param ids - Module IDs to read. 조회할 모듈 ID 목록입니다.
- * @returns Full module fields in requested order. 요청 순서대로 정렬된 전체 모듈 필드 목록입니다.
+ * @param db - Database or transaction handle. 데이터베이스 또는 트랜잭션 핸들.
+ * @param ids - Module IDs to read. 조회할 모듈 ID 목록.
+ * @returns Full module fields in requested order. 요청 순서의 전체 모듈 필드 목록.
  */
 export async function readManyModules(
   db: DbOrTrx,
@@ -248,11 +240,7 @@ export async function readManyModules(
 
 /**
  * Partially updates a module record atomically.
- *
- * @param db - Kysely database instance.
- * @param id - Module ID to update.
- * @param patch - Partial module fields to merge.
- * @param onRevision - Optional callback invoked with the new storage revision.
+ * 모듈 레코드를 원자적으로 부분 수정한다.
  */
 export async function updateModule(
   db: Kysely<PostgresDatabase>,
@@ -294,11 +282,7 @@ export async function updateModule(
 
 /**
  * Creates a new module appended at the end and returns its ID.
- *
- * @param db - Kysely database instance.
- * @param name - Display name of the new module.
- * @param onRevision - Optional callback invoked with the new storage revision.
- * @returns Generated module ID.
+ * 끝에 새 모듈을 추가하고 ID를 반환한다.
  */
 export async function createModule(
   db: Kysely<PostgresDatabase>,
@@ -340,10 +324,7 @@ export async function createModule(
 
 /**
  * Deletes a module and shifts subsequent positions atomically.
- *
- * @param db - Kysely database instance.
- * @param id - Module ID to delete.
- * @param onRevision - Optional callback invoked with the new storage revision.
+ * 모듈을 삭제하고 뒤쪽 위치를 원자적으로 당긴다.
  */
 export async function deleteModule(
   db: Kysely<PostgresDatabase>,
@@ -399,9 +380,7 @@ export async function deleteModule(
 
 /**
  * Counts total stored module records.
- *
- * @param db - Database or transaction handle.
- * @returns Total number of modules.
+ * 저장된 전체 모듈 레코드 수를 반환한다.
  */
 export async function countModules(db: DbOrTrx): Promise<number> {
   const row = await db
@@ -413,11 +392,7 @@ export async function countModules(db: DbOrTrx): Promise<number> {
 
 /**
  * Lists paged modules ordered by position then ID; hydrates value trees only when extra keys are requested.
- *
- * @param db - Database or transaction handle.
- * @param options - Pagination offset and limit.
- * @param keys - Optional additional `ModuleFields` keys to project.
- * @returns Paged module list items.
+ * 위치·ID 순으로 모듈 페이지를 조회한다. 추가 키 요청 시에만 값 트리를 로드한다.
  */
 export async function listModules<K extends keyof ModuleFields = never>(
   db: DbOrTrx,
@@ -477,11 +452,7 @@ export async function listModules<K extends keyof ModuleFields = never>(
 
 /**
  * Moves a module to a new position atomically.
- *
- * @param db - Kysely database instance.
- * @param id - Module ID to move.
- * @param position - Zero-based destination position.
- * @param onRevision - Optional callback invoked with the new storage revision.
+ * 모듈을 새 위치로 원자적으로 이동한다.
  */
 export async function moveModule(
   db: Kysely<PostgresDatabase>,
@@ -553,9 +524,7 @@ export async function moveModule(
 
 /**
  * Reorders modules atomically inside an existing transaction.
- *
- * @param trx - Active database transaction.
- * @param moduleIds - Desired ordered list of module IDs.
+ * 기존 트랜잭션에서 모듈 순서를 원자적으로 변경한다.
  */
 export async function reorderModulesInTrx(
   trx: Transaction<PostgresDatabase>,

@@ -17,8 +17,8 @@ const statsLog = namespaceLogger("stats");
 const revisionLog = namespaceLogger("revision");
 
 /**
- * PostgreSQL `TableStorage` implementation conforming to `ISqlStorage["table"]`.
- * `ISqlStorage["table"]` 계약을 구현하는 PostgreSQL `TableStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["table"]` implementation.
+ * PostgreSQL `ISqlStorage["table"]` 구현체다.
  */
 export class TableStorage implements ISqlStorageDomain<"table"> {
   private readonly ctx: PostgresDomainContext;
@@ -29,7 +29,8 @@ export class TableStorage implements ISqlStorageDomain<"table"> {
 
 
   /**
-   * List all database tables and column schemas
+   * Lists all database tables and column schemas.
+   * 모든 데이터베이스 테이블과 컬럼 스키마를 조회한다.
    */
   async list(): Promise<NodePostgresTableInfo[]> {
     const startedAt = Date.now();
@@ -43,7 +44,8 @@ export class TableStorage implements ISqlStorageDomain<"table"> {
   }
 
   /**
-   * Fetch paged table data with sorting and filtering
+   * Fetches paged table data with sorting and filtering.
+   * 정렬·필터링을 적용해 테이블 데이터를 페이지 단위로 조회한다.
    */
   async data(
       table: string,
@@ -91,8 +93,8 @@ export class TableStorage implements ISqlStorageDomain<"table"> {
 }
 
 /**
- * PostgreSQL `StatsStorage` implementation conforming to `ISqlStorage["stats"]`.
- * `ISqlStorage["stats"]` 계약을 구현하는 PostgreSQL `StatsStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["stats"]` implementation.
+ * PostgreSQL `ISqlStorage["stats"]` 구현체다.
  */
 export class StatsStorage implements ISqlStorageDomain<"stats"> {
   private readonly ctx: PostgresDomainContext;
@@ -103,7 +105,8 @@ export class StatsStorage implements ISqlStorageDomain<"stats"> {
 
 
   /**
-   * Aggregated token usage by model
+   * Returns aggregated token usage by model.
+   * 모델별 집계된 토큰 사용량을 반환한다.
    */
   async tokenUsage(): Promise<NodePostgresTokenUsage[]> {
     const startedAt = Date.now();
@@ -117,7 +120,8 @@ export class StatsStorage implements ISqlStorageDomain<"stats"> {
   }
 
   /**
-   * Chat statistics per bot
+   * Returns chat statistics per bot.
+   * 봇별 채팅 통계를 반환한다.
    */
   async botChats(): Promise<NodePostgresBotChatStats[]> {
     const startedAt = Date.now();
@@ -133,8 +137,8 @@ export class StatsStorage implements ISqlStorageDomain<"stats"> {
 }
 
 /**
- * PostgreSQL `RevisionStorage` implementation conforming to `ISqlStorage["revision"]`.
- * `ISqlStorage["revision"]` 계약을 구현하는 PostgreSQL `RevisionStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["revision"]` implementation.
+ * PostgreSQL `ISqlStorage["revision"]` 구현체다.
  */
 export class RevisionStorage implements ISqlStorageDomain<"revision"> {
   private readonly ctx: PostgresDomainContext;
@@ -145,7 +149,8 @@ export class RevisionStorage implements ISqlStorageDomain<"revision"> {
 
 
   /**
-   * List recent storage revisions
+   * Lists recent storage revisions.
+   * 최근 저장소 리비전 목록을 조회한다.
    */
   async list(limit?: number): Promise<NodePostgresRevision[]> {
     const startedAt = Date.now();
@@ -159,7 +164,8 @@ export class RevisionStorage implements ISqlStorageDomain<"revision"> {
   }
 
   /**
-   * Get revision details and changed entities
+   * Gets revision details and changed entities.
+   * 리비전 상세 정보와 변경된 엔티티를 조회한다.
    */
   async details(
       revisionId: number,
@@ -179,7 +185,8 @@ export class RevisionStorage implements ISqlStorageDomain<"revision"> {
   }
 
   /**
-   * Compute diff between two revisions
+   * Computes the diff between two revisions.
+   * 두 리비전 간의 차이를 계산한다.
    */
   async diff(
       baseId: number,
@@ -203,7 +210,8 @@ export class RevisionStorage implements ISqlStorageDomain<"revision"> {
   }
 
   /**
-   * Preview changes before restoring revision
+   * Previews changes before restoring a revision.
+   * 리비전 복원 전 변경 사항을 미리 본다.
    */
   async previewRestore(
       revisionId: number,
@@ -223,7 +231,8 @@ export class RevisionStorage implements ISqlStorageDomain<"revision"> {
   }
 
   /**
-   * Restore storage state to a specific revision
+   * Restores storage state to a specific revision.
+   * 저장소 상태를 지정한 리비전으로 복원한다.
    */
   async restore(
       revisionId: number,

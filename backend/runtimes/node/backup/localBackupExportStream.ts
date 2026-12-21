@@ -46,7 +46,7 @@ import { iterateServerBackupPlugins } from "../sync/portableServerPluginExport.t
 import { Packet } from "../http/packet.ts";
 import { streamResponse, type ByteSink } from "../http/streamResponse.ts";
 
-/** Typed preset field key schema. 타입 지정 프리셋 필드 키 스키마입니다. */
+/** Preset field key schema. 프리셋 필드 키 스키마. */
 const presetFieldKeySchema = z.enum(PRESET_SETTING_KEYS);
 
 const ALL_PRESET_KEYS: readonly ["name", "image", ...(keyof PresetFields)[]] = [
@@ -55,10 +55,10 @@ const ALL_PRESET_KEYS: readonly ["name", "image", ...(keyof PresetFields)[]] = [
   ...z.array(presetFieldKeySchema).parse(PRESET_SETTING_KEYS),
 ] as const;
 
-/** Any value a portable preset document field can hold. 포터블 프리셋 문서 필드가 가질 수 있는 모든 값입니다. */
+/** Value held by a portable preset document field. 포터블 프리셋 문서 필드의 값 타입. */
 type PresetDocumentValue = PresetFields[keyof PresetFields] | null | undefined;
 
-/** One preset read back as its portable document. 프리셋 문서를 이름 키 값 형태로 담은 타입입니다. */
+/** Preset read back as its portable document. 포터블 문서 형태의 프리셋. */
 type PortablePresetDocument = Record<string, PresetDocumentValue>;
 
 const CHARACTER_KEYS_TUPLE: [
@@ -97,7 +97,7 @@ const ALL_CHAT_KEYS_TUPLE: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   ...ALL_CHAT_KEYS,
 ];
 
-/** Settings excluded from the portable setting dump. 포터블 설정 덤프에서 제외되는 설정입니다. */
+/** Settings excluded from the portable setting dump. 포터블 설정 덤프에서 제외되는 설정. */
 const EXCLUDED_SETTINGS = new Set([
   "characters",
   "modules",
@@ -106,57 +106,57 @@ const EXCLUDED_SETTINGS = new Set([
   "pluginCustomStorage",
 ]);
 
-/** One preset read back as its portable document. 포터블 문서 형태로 읽은 프리셋 하나입니다. */
+/** Preset row read back as its portable document. 포터블 문서 형태로 읽은 프리셋 행. */
 interface PortablePresetRow {
   id: string;
   position: number;
-  /** Unset fields are omitted; the writer serializes this document as-is. */
+  /** Unset fields are omitted; the writer serializes this document as-is. 미설정 필드는 생략되며 기록기는 문서를 그대로 직렬화한다. */
   preset: PortablePresetDocument;
 }
 
-/** One module read back as its legacy document. 레거시 문서 형태로 읽은 모듈 하나입니다. */
+/** Module row read back as its legacy document. 레거시 문서 형태로 읽은 모듈 행. */
 interface PortableModuleRow {
   id: string;
   position: number;
   data: RisuModule;
 }
 
-/** Progress update reported while streaming the portable database. 포터블 데이터베이스 스트리밍 중 보고되는 진행률입니다. */
+/** Progress update reported while streaming the portable database. 포터블 데이터베이스 스트리밍 진행률 갱신. */
 type LocalBackupProgressUpdate = {
   stage: LocalBackupProgress["stage"];
   current?: number;
   total?: number;
 };
 
-/** Progress reporter callback. 진행률 보고 콜백입니다. */
+/** Progress reporter callback. 진행률 보고 콜백. */
 type LocalBackupProgressReporter = (
   progress: LocalBackupProgressUpdate,
 ) => void;
 
-/** Archive entry writer callback. 아카이브 항목 기록기 콜백입니다. */
+/** Archive entry writer callback. 아카이브 항목 기록 콜백. */
 type PortableWriteEntry = (
   name: string,
   source: Uint8Array | AsyncIterable<Uint8Array>,
   size: number,
 ) => Promise<void>;
 
-/** Shared emit context for the portable database stream. 포터블 데이터베이스 스트림의 공유 방출 컨텍스트입니다. */
+/** Shared emit context for the portable database stream. 포터블 데이터베이스 스트림의 공유 방출 컨텍스트. */
 interface PortableEmitContext {
   storageRuntime: StorageRuntime;
   writer: PortableExportWriter;
   pageSize: number;
 }
 
-/** Portable writer surface the emit helpers consume. 방출 헬퍼가 사용하는 포터블 기록기 표면입니다. */
+/** Portable writer used by emit helpers. 방출 헬퍼가 사용하는 포터블 기록기. */
 type PortableExportWriter = PortableDatabaseExportWriter;
 
-/** Options accepted by the portable database stream. 포터블 데이터베이스 스트림이 받는 옵션입니다. */
+/** Options accepted by the portable database stream. 포터블 데이터베이스 스트림 옵션. */
 interface PortableStreamOptions extends LocalBackupArchiveStreamOptions {
   onRecord?: (record: LegacyBackupSqlRecord) => void;
   onProgress?: LocalBackupProgressReporter;
 }
 
-/** Dependencies for the export streaming pipeline. 내보내기 스트리밍 파이프라인의 의존성입니다. */
+/** Dependencies for the export streaming pipeline. 내보내기 스트리밍 파이프라인 의존성. */
 export interface LocalBackupExportStreamDependencies {
   storageRuntime: StorageRuntime;
   assetStorageManager: AssetStorageManager;
@@ -164,14 +164,14 @@ export interface LocalBackupExportStreamDependencies {
   exportJobs: LocalBackupExportJobStore;
 }
 
-/** Bridges the untyped asset manager handle. 타입 없는 자산 관리자 핸들을 잇습니다. */
+/** Returns the asset storage from the manager. 관리자에서 자산 저장소를 반환한다. */
 function assetManagerStorage(manager: {
   getStorage(): AssetStorage;
 }): AssetStorage {
   return manager.getStorage();
 }
 
-/** Reads every chat row for one character. 한 캐릭터의 모든 채팅 행을 읽습니다. */
+/** Reads every chat row for one character. 캐릭터의 모든 채팅 행을 읽는다. */
 async function readAllChatRows(
   storageRuntime: StorageRuntime,
   characterId: string,
@@ -184,7 +184,7 @@ async function readAllChatRows(
   });
 }
 
-/** Reads every plugin custom storage key. 모든 플러그인 커스텀 저장소 키를 읽습니다. */
+/** Reads every plugin custom storage key. 모든 플러그인 커스텀 저장소 키를 읽는다. */
 async function readAllPluginCustomStorageKeys(
   storageRuntime: StorageRuntime,
 ): Promise<string[]> {
@@ -202,12 +202,12 @@ async function readAllPluginCustomStorageKeys(
   return keys;
 }
 
-/** Encodes one logical asset name to its hex storage key. 하나의 논리 자산 이름을 16진수 저장소 키로 인코딩합니다. */
+/** Encodes a logical asset name to its hex storage key. 논리 자산 이름을 16진수 저장소 키로 인코딩한다. */
 function hexAssetKey(key: string): string {
   return String(keyToHex(key));
 }
 
-/** Opens one server-backup storage entry. 서버 백업 저장소 항목 하나를 엽니다. */
+/** Opens a server-backup storage entry. 서버 백업 저장소 항목을 연다. */
 async function openServerBackupStorageEntry(
   storage: AssetStorage,
   key: string,
@@ -223,7 +223,7 @@ async function openServerBackupStorageEntry(
   };
 }
 
-/** Lists the server-backup asset keys. 서버 백업 자산 키를 나열합니다. */
+/** Lists server-backup asset keys. 서버 백업 자산 키 목록을 반환한다. */
 async function listServerBackupAssetKeys(
   storage: AssetStorage,
   assetCatalog: AssetCatalogService,
@@ -235,7 +235,7 @@ async function listServerBackupAssetKeys(
   return resolved.keys;
 }
 
-/** Enumerates cold storage keys for the portable backup. 휴대용 백업을 위해 콜드 스토리지 키를 열거합니다. */
+/** Enumerates cold storage keys for the portable backup. 포터블 백업용 콜드 스토리지 키를 열거한다. */
 async function listServerBackupColdStorageKeys(
   storageRuntime: StorageRuntime,
 ): Promise<string[]> {
@@ -252,7 +252,7 @@ async function listServerBackupColdStorageKeys(
   return keys;
 }
 
-/** Loads the cold storage items for the compatible backup. 호환 백업을 위해 콜드 스토리지 항목을 로드합니다. */
+/** Loads cold storage items for the compatible backup. 호환 백업용 콜드 스토리지 항목을 불러온다. */
 async function loadServerBackupColdStorageItems(storageRuntime: StorageRuntime) {
   const items = [];
   for (const key of await listServerBackupColdStorageKeys(storageRuntime)) {
@@ -263,7 +263,7 @@ async function loadServerBackupColdStorageItems(storageRuntime: StorageRuntime) 
   return items;
 }
 
-/** Asserts the database revision did not move during backup. 백업 중 데이터베이스 리비전이 움직이지 않았음을 확인합니다. */
+/** Asserts the database revision did not change during backup. 백업 중 데이터베이스 리비전 변경 여부를 확인한다. */
 async function assertServerBackupRevision(
   storageRuntime: StorageRuntime,
   expectedRevision: number,
@@ -276,7 +276,7 @@ async function assertServerBackupRevision(
   }
 }
 
-/** Loads a portable database snapshot with full branch graphs. 전체 분기 그래프를 포함한 포터블 데이터베이스 스냅샷을 읽습니다. */
+/** Loads a portable database snapshot with full branch graphs. 전체 분기 그래프를 포함한 포터블 데이터베이스 스냅샷을 불러온다. */
 async function buildPortableServerDatabase(
   storageRuntime: StorageRuntime,
 ) {
@@ -302,7 +302,7 @@ async function buildPortableServerDatabase(
   );
 }
 
-/** Reads every preset, in positional order. 모든 프리셋을 순서대로 읽습니다. */
+/** Reads every preset in positional order. 모든 프리셋을 위치 순서대로 읽는다. */
 async function readAllPresetRows(
   storageRuntime: StorageRuntime,
 ): Promise<PortablePresetRow[]> {
@@ -327,7 +327,7 @@ async function readAllPresetRows(
   return rows;
 }
 
-/** Reads every module, in positional order. 모든 모듈을 순서대로 읽습니다. */
+/** Reads every module in positional order. 모든 모듈을 위치 순서대로 읽는다. */
 async function readAllModuleRows(
   storageRuntime: StorageRuntime,
 ): Promise<PortableModuleRow[]> {
@@ -348,7 +348,7 @@ async function readAllModuleRows(
   return rows;
 }
 
-/** Emits the setting dump and author-note settings. 설정 덤프와 작성자 노트 설정을 방출합니다. */
+/** Emits the setting dump and author-note settings. 설정 덤프와 작성자 노트 설정을 방출한다. */
 async function emitSettings(ctx: PortableEmitContext) {
   const storageRuntime = ctx.storageRuntime;
   const keys = await storageRuntime.getStorage().setting.keys();
@@ -369,7 +369,7 @@ async function emitSettings(ctx: PortableEmitContext) {
   await ctx.writer.emit({ type: "author-note-settings", allowScriptWrite });
 }
 
-/** Emits the author notes. 작성자 노트를 방출합니다. */
+/** Emits author notes. 작성자 노트를 방출한다. */
 async function emitAuthorNotes(ctx: PortableEmitContext) {
   const storageRuntime = ctx.storageRuntime;
   const pageSize = ctx.pageSize;
@@ -401,7 +401,7 @@ async function emitAuthorNotes(ctx: PortableEmitContext) {
   }
 }
 
-/** Emits the module and preset rows. 모듈 및 프리셋 행을 방출합니다. */
+/** Emits module and preset rows. 모듈 및 프리셋 행을 방출한다. */
 async function emitModulesAndPresets(ctx: PortableEmitContext) {
   const storageRuntime = ctx.storageRuntime;
   for (const [position, module] of (await readAllModuleRows(storageRuntime))
@@ -424,7 +424,7 @@ async function emitModulesAndPresets(ctx: PortableEmitContext) {
   }
 }
 
-/** Emits the plugin records and plugin custom storage. 플러그인 레코드와 플러그인 커스텀 저장소를 방출합니다. */
+/** Emits plugin records and plugin custom storage. 플러그인 레코드와 커스텀 저장소를 방출한다. */
 async function emitPluginData(ctx: PortableEmitContext) {
   const storageRuntime = ctx.storageRuntime;
   for await (const plugin of iterateServerBackupPlugins(
@@ -443,13 +443,13 @@ async function emitPluginData(ctx: PortableEmitContext) {
   }
 }
 
-/** Branch page state collected for one chat. 한 채팅에 대해 수집된 분기 페이지 상태입니다. */
+/** Branch page state collected for a chat. 채팅에서 수집한 분기 페이지 상태. */
 interface BranchPageState {
   branches: SqlChatBranchSummary[];
   activeBranchId: string | undefined;
 }
 
-/** Strips the routing chatId from one branch message payload. 분기 메시지 페이로드에서 라우팅 chatId를 제거합니다. */
+/** Strips the routing chatId from a branch message payload. 분기 메시지 페이로드에서 라우팅 chatId를 제거한다. */
 function branchMessageData(message: object): unknown {
   const entries = Object.entries(message).filter(
     ([key]) => key !== "chatId",
@@ -457,7 +457,7 @@ function branchMessageData(message: object): unknown {
   return Object.fromEntries(entries);
 }
 
-/** Emits the messages of one branch page. 분기 페이지 하나의 메시지를 방출합니다. */
+/** Emits messages for a branch page. 분기 페이지의 메시지를 방출한다. */
 async function emitPageMessages(
   ctx: PortableEmitContext,
   chatId: string,
@@ -484,7 +484,7 @@ async function emitPageMessages(
   }
 }
 
-/** Pages through one chat's branch graph, emitting messages. 한 채팅의 분기 그래프를 페이지 단위로 순회하며 메시지를 방출합니다. */
+/** Pages through a chat branch graph and emits messages. 채팅 분기 그래프를 페이지 단위로 순회하며 메시지를 방출한다. */
 async function collectBranchPages(
   ctx: PortableEmitContext,
   chatId: string,
@@ -519,7 +519,7 @@ async function collectBranchPages(
   return state;
 }
 
-/** Emits the branches and active branch of one chat. 한 채팅의 분기와 활성 분기를 방출합니다. */
+/** Emits branches and active branch for a chat. 채팅의 분기와 활성 분기를 방출한다. */
 async function emitChatBranches(ctx: PortableEmitContext, chatId: string) {
   const state = await collectBranchPages(ctx, chatId);
   for (const branch of state.branches) {
@@ -534,7 +534,7 @@ async function emitChatBranches(ctx: PortableEmitContext, chatId: string) {
   }
 }
 
-/** Emits one chat with its messages and branches. 메시지와 분기를 포함한 채팅 하나를 방출합니다. */
+/** Emits a chat with its messages and branches. 메시지와 분기를 포함한 채팅을 방출한다. */
 async function emitChat(
   ctx: PortableEmitContext,
   characterId: string,
@@ -555,7 +555,7 @@ async function emitChat(
   await emitChatBranches(ctx, summary.id);
 }
 
-/** Emits one character with its chats. 채팅을 포함한 캐릭터 하나를 방출합니다. */
+/** Emits a character with its chats. 채팅을 포함한 캐릭터를 방출한다. */
 async function emitCharacter(
   ctx: PortableEmitContext,
   shell: { chaId: string },
@@ -577,7 +577,7 @@ async function emitCharacter(
   }
 }
 
-/** Streams the portable server database through the archive writer. 아카이브 기록기를 통해 포터블 서버 데이터베이스를 스트리밍합니다. */
+/** Streams the portable server database through the archive writer. 아카이브 기록기를 통해 포터블 서버 데이터베이스를 스트리밍한다. */
 async function streamPortableServerDatabase(
   storageRuntime: StorageRuntime,
   writeEntry: PortableWriteEntry,
@@ -630,7 +630,7 @@ async function streamPortableServerDatabase(
   return manifest;
 }
 
-/** Builds the archive entry writer for one byte sink. 바이트 싱크 하나에 대한 아카이브 항목 기록기를 만듭니다. */
+/** Builds the archive entry writer for a byte sink. 바이트 싱크용 아카이브 항목 기록기를 생성한다. */
 function createArchiveWriteEntry(sink: ByteSink): PortableWriteEntry {
   return async (
     name: string,
@@ -645,7 +645,7 @@ function createArchiveWriteEntry(sink: ByteSink): PortableWriteEntry {
     );
 }
 
-/** Builds the compatible-database part of the export adapter. 내보내기 어댑터의 호환 데이터베이스 부분을 만듭니다. */
+/** Builds the compatible-database part of the export adapter. 내보내기 어댑터의 호환 데이터베이스 부분을 생성한다. */
 async function prepareCompatibleDatabase(
   storageRuntime: StorageRuntime,
 ) {
@@ -673,7 +673,7 @@ async function prepareCompatibleDatabase(
   };
 }
 
-/** Builds the archive export adapter. 아카이브 내보내기 어댑터를 만듭니다. */
+/** Builds the archive export adapter. 아카이브 내보내기 어댑터를 생성한다. */
 function createExportAdapter(
   deps: LocalBackupExportStreamDependencies,
   storage: AssetStorage,
@@ -717,14 +717,14 @@ function createExportAdapter(
   };
 }
 
-/** Stream input for one local-backup archive. 로컬 백업 아카이브 하나의 스트림 입력입니다. */
+/** Stream input for a local-backup archive. 로컬 백업 아카이브 스트림 입력. */
 interface ServerBackupStreamInput {
   mode?: LocalBackupMode;
   options?: LocalBackupArchiveStreamOptions;
   onProgress?: LocalBackupProgressReporter;
 }
 
-/** Streams one local-backup archive to the byte sink. 바이트 싱크로 로컬 백업 아카이브 하나를 스트리밍합니다. */
+/** Streams a local-backup archive to the byte sink. 로컬 백업 아카이브를 바이트 싱크로 스트리밍한다. */
 async function streamServerLocalBackup(
   deps: LocalBackupExportStreamDependencies,
   sink: ByteSink,
@@ -743,7 +743,7 @@ async function streamServerLocalBackup(
   });
 }
 
-/** Begins one export job and streams its archive as a Web Response. 하나의 내보내기 작업을 시작하고 그 아카이브를 Web Response로 스트리밍합니다. */
+/** Begins an export job and streams its archive as a Web Response. 내보내기 작업을 시작하고 아카이브를 Web Response로 스트리밍한다. */
 function createExportResponse(
   deps: LocalBackupExportStreamDependencies,
   jobId: string,

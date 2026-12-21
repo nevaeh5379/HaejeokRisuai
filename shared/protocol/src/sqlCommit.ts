@@ -35,10 +35,8 @@ export interface SqlPresetUpsert {
   id: string;
   position?: number;
   /**
-   * Preset document. The validator checks that it is an object; the storage
-   * backend hashes and stores it as opaque JSON.
-   * 프리셋 문서입니다. 검증기는 객체인지만 확인하며, 저장소 백엔드는 이를 불투명한
-   * JSON으로 해시하고 저장합니다.
+   * Preset document stored as opaque JSON.
+   * 불투명 JSON으로 저장되는 프리셋 문서.
    */
   data: object;
 }
@@ -171,21 +169,14 @@ export interface NormalizedSqlCommit {
 }
 
 /**
- * Validates a raw SQL commit body and returns the normalized commit consumed by
- * storage backends. The raw body is unknown until these runtime checks pass.
- * 원시 SQL 커밋 본문을 검증하고 저장소 백엔드가 소비하는 정규화 커밋을 반환합니다.
- * 원시 본문은 이 런타임 검사가 통과할 때까지 unknown입니다.
+ * Validates a raw SQL commit body and returns the normalized commit.
+ * 원시 SQL 커밋 본문을 검증하고 정규화된 커밋을 반환한다.
  */
 export type SqlCommitValidator = (rawPayload: unknown) => NormalizedSqlCommit;
 
 /**
- * A compact, payload-free description of the realtime domains and entity IDs
- * an SQL commit touched. It is derived once from the normalized commit right
- * after validation and never carries row data, so it is safe to broadcast and
- * to coalesce in low-memory clients.
- * SQL 커밋이 건드린 실시간 영역과 엔터티 ID를 압축적으로, 페이로드 없이
- * 설명합니다. 검증 직후 정규화 커밋에서 한 번만 도출되며 행 데이터를 담지
- * 않으므로 전파와 저메모리 클라이언트 병합에 안전합니다.
+ * Compact, payload-free summary of realtime domains and entity IDs touched by an SQL commit.
+ * SQL 커밋이 변경한 실시간 영역과 엔터티 ID의 압축 요약(행 데이터 제외).
  */
 export interface SqlCommitImpact {
   readonly action: string;
@@ -205,47 +196,28 @@ export interface SqlCommitImpact {
 }
 
 /**
- * Internal callback installed on mutation options. Vendors invoke it once per
- * validated commit; databaseMutations keeps the impact in memory and only
- * forwards it to the realtime hub after the mutation succeeds. The channel is
- * a symbol property, so it can never appear in serialized HTTP responses.
- * 뮤테이션 옵션에 설치되는 내부 콜백입니다. 벤더는 검증된 커밋마다 한 번
- * 호출하고, databaseMutations는 그 영향을 메모리에 보관한 뒤 쓰기가 성공한
- * 후에만 실시간 허브로 전달합니다. 심볼 프로퍼티라서 직렬화된 HTTP 응답에는
- * 절대 나타나지 않습니다.
+ * Internal callback installed on mutation options to receive commit impact after validation.
+ * 검증 후 커밋 영향을 전달받기 위해 뮤테이션 옵션에 설치하는 내부 콜백.
  */
 export type SqlCommitImpactSink = (impact: SqlCommitImpact) => void;
 
 /**
- * Non-enumerable option key that carries the internal impact sink between
- * databaseMutations and the storage vendors. Symbol.for keeps the key stable
- * even when the protocol module is inlined into separate generated bundles.
- * databaseMutations와 저장소 벤더 사이에서 내부 영향 콜백을 전달하는,
- * 열거되지 않는 옵션 키입니다. Symbol.for를 사용하므로 프로토콜 모듈이 서로
- * 다른 생성 번들에 인라인되어도 같은 키를 공유합니다.
+ * Non-enumerable `Symbol.for` key carrying the internal impact sink across bundles.
+ * 번들 간 내부 영향 콜백 전달용 비열거 `Symbol.for` 키.
  */
 export const SQL_COMMIT_IMPACT_CHANNEL: symbol = Symbol.for(
   "risuai.sqlCommitImpactSink",
 );
 
 /**
- * Internal registry that carries the impact sink between databaseMutations
- * and the storage vendors. The sink stays off the options object entirely, so
- * plain spreads and JSON responses cannot leak it.
- * databaseMutations와 저장소 벤더 사이에서 내부 영향 콜백을 전달하는 내부
- * 레지스트리입니다. 콜백은 옵션 객체 위에 노출되지 않으므로 일반 스프레드나
- * JSON 응답으로 새어 나갈 수 없습니다.
+ * Private registry keeping the impact sink off the options object so spreads and JSON cannot leak it.
+ * 스프레드나 JSON 직렬화로 노출되지 않도록 영향 콜백을 별도로 보관하는 비공개 레지스트리.
  */
 const IMPACT_SINKS = new WeakMap<object, SqlCommitImpactSink>();
 
 /**
- * Installs the internal impact sink on an options object. The sink is kept in
- * a private registry, so plain spreads and JSON responses cannot leak it.
- * 옵션 객체에 내부 영향 콜백을 설치합니다. 콜백은 비공개 레지스트리에
- * 보관되므로 일반 스프레드나 JSON 응답으로 새어 나가지 않습니다.
- *
- * @param options - Mutation options traveling into storage.sync(). storage.sync()로 전달되는 뮤테이션 옵션입니다.
- * @param sink - Callback receiving the derived impact. 도출된 영향을 받는 콜백입니다.
+ * Registers an internal impact sink for an options object.
+ * 옵션 객체에 내부 영향 콜백을 등록한다.
  */
 export function attachSqlCommitImpactSink(
   options: object,
@@ -255,13 +227,8 @@ export function attachSqlCommitImpactSink(
 }
 
 /**
- * Reads the impact sink previously attached to mutation options, tolerating
- * plain objects, option wrappers, and legacy function-form options.
- * 뮤테이션 옵션에 설치된 영향 콜백을 읽습니다. 일반 객체, 옵션 래퍼,
- * 구식 함수 형태 옵션까지 모두 허용합니다.
- *
- * @param options - Raw options value. 원시 옵션 값입니다.
- * @returns The installed sink, or null when absent. 설치된 콜백 또는 null입니다.
+ * Reads the impact sink previously attached to `options`, or `null` when absent.
+ * `options`에 등록된 영향 콜백을 읽으며 없으면 `null`을 반환한다.
  */
 export function readSqlCommitImpactSink(
   options: unknown,
@@ -276,16 +243,6 @@ export function readSqlCommitImpactSink(
   };
 }
 
-/**
- * Derives the compact realtime impact from an already validated, normalized
- * commit. IDs and keys are copied by reference-free value into plain arrays so
- * callers may not mutate the normalized commit through the impact.
- * 이미 검증된 정규화 커밋에서 압축된 실시간 영향을 도출합니다. ID와 키는
- * 정규화 커밋을 통해 변경할 수 없도록 값 배열로 복사됩니다.
- *
- * @param commit - Normalized commit from the SQL commit validator. SQL 커밋 검증기가 만든 정규화 커밋입니다.
- * @returns The compact impact description. 압축된 영향 설명입니다.
- */
 function chatIds(commit: NormalizedSqlCommit): string[] {
   const ids = new Set<string>();
   for (const message of commit.messages) ids.add(message.chatId);
@@ -350,6 +307,10 @@ function pluginsChanged(commit: NormalizedSqlCommit, replaceAll: boolean) {
   );
 }
 
+/**
+ * Derives a compact realtime impact summary from a normalized commit.
+ * 정규화된 커밋에서 압축된 실시간 영향 요약을 도출한다.
+ */
 export function deriveSqlCommitImpact(
   commit: NormalizedSqlCommit,
 ): SqlCommitImpact {

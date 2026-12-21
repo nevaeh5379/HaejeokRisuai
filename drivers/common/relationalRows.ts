@@ -124,12 +124,9 @@ type SettingValueEmptyColumns = {
 };
 
 /**
- * Value columns of a row, one shape per `value_type`. Only the column of the
- * row's own kind is populated. The schemas cross-check `text_value` against
- * `encoded_text_value` but leave that pairing to the settings codec, which is
- * the only writer of these tables.
- * 값 컬럼은 value_type별로 해당 컬럼만 채웁니다. kind와 컬럼의 짝은 스키마가
- * 아니라 이 테이블의 유일한 기록 주체인 settings codec이 보장합니다.
+ * Value columns of a row, one shape per `value_type`. Pairing between kind and
+ * column is enforced by the settings codec, the sole writer of these tables.
+ * `value_type`별 값 컬럼 형태. kind와 컬럼의 짝은 이 테이블의 유일한 기록 주체인 settings codec이 보장한다.
  */
 export type SettingValuePayloadColumns = {
   null: SettingValueEmptyColumns;
@@ -168,9 +165,8 @@ export type SettingValueRowOf<TType extends SettingValueType> =
   } & SettingValuePayloadColumns[TType];
 
 /**
- * Row of a `system.setting_values`-style flattened value table. `value_type`
- * discriminates the row, so narrowing the kind narrows its value columns too.
- * `value_type`가 행을 판별하므로, kind를 좁히면 값 컬럼도 함께 좁아집니다.
+ * Row of a `system.setting_values`-style flattened value table discriminated by `value_type`.
+ * `value_type`으로 판별되는 `system.setting_values` 계열 평탄화 값 테이블의 행.
  */
 export type SettingValueRow = {
   [TType in SettingValueType]: SettingValueRowOf<TType>;
@@ -982,12 +978,8 @@ export type ColdStorageSummaryRow = {
 };
 
 /**
- * Parses a raw `SELECT *` result list with the concrete row schema its query produces.
- * 원시 `SELECT *` 결과 목록을 해당 쿼리가 만드는 구체적인 행 스키마로 파싱합니다.
- *
- * @param rows - Raw SQL rows. 원시 SQL 행 목록입니다.
- * @param schema - Concrete schema of one row. 행 하나의 구체 스키마입니다.
- * @returns Parsed typed rows. 파싱된 타입 행 목록입니다.
+ * Parses raw `SELECT *` rows with the given Zod row schema.
+ * 원시 `SELECT *` 행 목록을 지정된 Zod 행 스키마로 파싱한다.
  */
 export function asRows<TRow>(
   rows: readonly JsonValue[],

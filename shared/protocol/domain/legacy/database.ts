@@ -18,7 +18,7 @@ import type { LLMFlagValue as LLMFlags } from "../../modelFlags.ts";
 import type { LLMFormatValue as LLMFormat } from "../../modelFormat.ts";
 import type { LLMTokenizerValue as LLMTokenizer } from "../../modelTokenizer.ts";
 
-/** Upstream compatibility declarations, kwaroran/Risuai@39f1ac1472d0ef6907ee933c4cf25182ee2aec9f. */
+/** Upstream compatibility declarations, `kwaroran/Risuai@39f1ac1472d0ef6907ee933c4cf25182ee2aec9f`. */
 export interface Database {
   characters: (character | groupChat)[];
   apiType: string;

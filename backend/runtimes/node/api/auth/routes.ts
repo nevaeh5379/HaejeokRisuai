@@ -8,29 +8,23 @@ import {
 } from "./schema.ts";
 
 /**
- * Node-server state and helpers the auth routes reach through accessors, so
- * the route module stays decoupled from the server module's internals.
- * 인증 라우트가 접근기를 통해 도달하는 노드 서버 상태와 헬퍼입니다. 따라서
- * 라우트 모듈은 서버 모듈 내부와 결합되지 않습니다.
+ * Node-server state and helpers accessed by the auth routes.
+ * 인증 라우트가 접근하는 노드 서버 상태와 헬퍼이다.
  */
 export interface AuthRouteDependencies {
-  /** Whether the request carries a valid auth token. 요청이 유효한 인증
-   * 토큰을 갖췄는지 여부입니다. */
+  /** Whether the request carries a valid auth token. 유효한 인증 토큰 포함 여부. */
   isAuthorized: (request: Request) => Promise<boolean>;
-  /** Current password, empty while unset. 현재 비밀번호이며, 미설정 시 빈
-   * 문자열입니다. */
+  /** Current password, empty while unset. 현재 비밀번호 (미설정 시 빈 문자열). */
   getPassword: () => string;
-  /** Stores the first password and persists it. 최초 비밀번호를 저장하고
-   * 영속화합니다. */
+  /** Stores and persists the first password. 최초 비밀번호를 저장하고 영속화한다. */
   commitPassword: (value: string) => void;
-  /** Remembers a client public key hash and persists the list. 클라이언트
-   * 공개키 해시를 기억하고 목록을 영속화합니다. */
+  /** Remembers a client public key hash and persists the list. 클라이언트 공개키 해시를 기억하고 목록을 영속화한다. */
   rememberPublicKey: (publicKey: unknown) => Promise<void>;
 }
 
 /**
  * Parses the JSON body with a schema, returning a 400 response when invalid.
- * JSON 본문을 스키마로 파싱하고, 올바르지 않으면 400 응답을 반환합니다.
+ * JSON 본문을 스키마로 파싱하고, 올바르지 않으면 400 응답을 반환한다.
  */
 async function readJson<S extends z.ZodType>(
   c: Context,
@@ -43,13 +37,11 @@ async function readJson<S extends z.ZodType>(
 }
 
 /**
- * Builds the core authentication routes with the node server's state bound
- * to them.
- * 노드 서버의 상태를 연결해 핵심 인증 라우트를 만듭니다.
+ * Builds the core authentication routes bound to the node server state.
+ * 노드 서버 상태를 연결한 핵심 인증 라우트를 생성한다.
  *
- * @param deps - State accessors and helpers. 상태 접근기와 헬퍼입니다.
- * @returns The route app to mount under `/api`. `/api` 아래에 마운트할 라우트
- *   앱입니다.
+ * @param deps - State accessors and helpers. 상태 접근기와 헬퍼.
+ * @returns Route app to mount under `/api`. `/api` 아래에 마운트할 라우트 앱.
  */
 export function createAuthRoutes(deps: AuthRouteDependencies) {
   const app = new Hono();

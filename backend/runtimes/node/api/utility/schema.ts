@@ -1,10 +1,8 @@
 import { z } from "zod";
 
 /**
- * Body of `POST /api/tokenize-count`: the texts to count and the encoding
- * name. Element shapes stay open because the tokenizer validates them.
- * `POST /api/tokenize-count`의 본문: 개수를 셀 텍스트들과 인코딩 이름입니다.
- * 요소 형태는 토크나이저가 검증하므로 열려 있습니다.
+ * Body of `POST /api/tokenize-count`: texts to count and encoding name.
+ * `POST /api/tokenize-count` 본문: 개수를 셀 텍스트 목록과 인코딩 이름.
  */
 export const tokenizeCountRequestSchema = z.object({
   texts: z.array(z.unknown()).optional(),
@@ -12,10 +10,10 @@ export const tokenizeCountRequestSchema = z.object({
 });
 
 /**
- * Body of `POST /api/lore-match-batch`: chat messages and lore scan
- * requests. Non-array values fall back to empty lists.
- * `POST /api/lore-match-batch`의 본문: 채팅 메시지들과 로어 스캔 요청들입니다.
- * 배열이 아닌 값은 빈 목록으로 대체됩니다.
+ * Body of `POST /api/lore-match-batch`: chat messages and lore scan requests.
+ * Non-array values fall back to empty lists.
+ * `POST /api/lore-match-batch` 본문: 채팅 메시지와 로어 스캔 요청 목록.
+ * 배열이 아닌 값은 빈 목록으로 대체한다.
  */
 export const loreMatchBatchRequestSchema = z.object({
   messages: z.array(z.unknown()).catch([]),
@@ -25,12 +23,8 @@ export const loreMatchBatchRequestSchema = z.object({
 });
 
 /**
- * Body of `POST /api/lore-resolve`: chat messages and lore entries. The
- * resolver validates their shapes and throws a type error otherwise, so the
- * boundary stays open.
- * `POST /api/lore-resolve`의 본문: 채팅 메시지들과 로어 엔트리들입니다.
- * 리졸버가 형태를 검증하고 그 외에는 타입 오류를 던지므로 경계는 열려
- * 있습니다.
+ * Body of `POST /api/lore-resolve`: chat messages and lore entries.
+ * `POST /api/lore-resolve` 본문: 채팅 메시지와 로어 항목.
  */
 export const loreResolveRequestSchema = z.object({
   messages: z.unknown().optional(),
@@ -40,10 +34,8 @@ export const loreResolveRequestSchema = z.object({
 });
 
 /**
- * Body shared by the vector-index POST routes. The index identifier and
- * payload shapes stay open because the vector index module validates them.
- * vector-index POST 라우트들이 공유하는 본문입니다. 인덱스 식별자와 페이로드
- * 형태는 vector index 모듈이 검증하므로 열려 있습니다.
+ * Body shared by the vector-index POST routes.
+ * vector-index POST 라우트가 공유하는 본문.
  */
 export const vectorIndexRequestSchema = z.object({
   indexId: z.unknown().optional(),

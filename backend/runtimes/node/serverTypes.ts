@@ -38,7 +38,7 @@ export interface PrimaryStorageRuntime {
 }
 /**
  * Outcome of one authentication evaluation shared by all Hono routes.
- * 모든 Hono 라우트가 공유하는 한 번의 인증 평가 결과입니다.
+ * 모든 Hono 라우트가 공유하는 인증 평가 결과.
  */
 export type AuthEvaluation =
   { ok: true } | { ok: false; status: number; error: string };
@@ -138,7 +138,7 @@ export interface ServerSqlStorageVendorFields {
  *
  * Everything storage-related is the shared `ISqlStorage` contract; the vendor
  * fields only describe how to identify and close the configured target.
- * 노드 서버가 전달하는 저장소 핸들입니다. 저장소 관련 동작은 모두 공용
- * `ISqlStorage` 계약이며, 벤더 필드는 구성된 대상의 식별과 종료 방법만 설명합니다.
+ * 노드 서버가 전달하는 저장소 핸들. 저장소 관련 동작은 모두 공용
+ * `ISqlStorage` 계약이며, 벤더 필드는 구성된 대상의 식별과 종료 방법만 설명한다.
  */
 export type ServerSqlStorage = ISqlStorage & ServerSqlStorageVendorFields;

@@ -91,13 +91,8 @@ export async function readChat<K extends keyof ChatFields>(
 }
 
 /**
- * Reads requested fields for multiple chats in batched SQLite queries; missing IDs are omitted.
- * 여러 채팅의 요청 필드를 배치 SQLite 쿼리로 조회하며, 존재하지 않는 ID는 생략합니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param ids - Chat IDs to read. 조회할 채팅 ID 목록입니다.
- * @param keys - Chat fields to project. 조회할 채팅 필드 키 목록입니다.
- * @returns Projected chat records ordered by requested IDs. 요청 ID 순서로 정렬된 채팅 필드 목록입니다.
+ * Reads requested fields for multiple chats in batched queries, omitting missing IDs.
+ * 여러 채팅의 요청 필드를 배치 쿼리로 조회하며 존재하지 않는 ID는 생략한다.
  */
 export async function readManyChats<K extends keyof ChatFields>(
   db: ISqliteExecutor,
@@ -421,10 +416,7 @@ export async function maxChatPosition(
 
 /**
  * Normalizes a raw `chatFolders` JSON array into valid {@link ChatFolder} entries.
- * 원시 `chatFolders` JSON 배열을 유효한 {@link ChatFolder} 항목 목록으로 정규화합니다.
- *
- * @param raw - Raw `chatFolders` value from `characters.data_json`. `characters.data_json`의 원시 `chatFolders` 값입니다.
- * @returns Normalized folder list. 정규화된 폴더 목록입니다.
+ * 원시 `chatFolders` JSON 배열을 유효한 {@link ChatFolder} 항목 목록으로 정규화한다.
  */
 function normalizeChatFolders(raw: unknown): ChatFolder[] {
   if (!Array.isArray(raw)) return [];
@@ -445,11 +437,7 @@ function normalizeChatFolders(raw: unknown): ChatFolder[] {
 
 /**
  * Lists chat folders belonging to a character in stored order.
- * 캐릭터에 속한 채팅 폴더 목록을 저장된 순서대로 조회합니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
- * @returns Ordered chat folders. 정렬된 채팅 폴더 목록입니다.
+ * 캐릭터에 속한 채팅 폴더 목록을 저장된 순서대로 조회한다.
  */
 export async function listChatFolders(
   db: ISqliteExecutor,
@@ -466,14 +454,7 @@ export async function listChatFolders(
 
 /**
  * Creates a chat folder on a character and returns it.
- * 캐릭터에 채팅 폴더를 생성하고 반환합니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
- * @param name - Display name of the folder. 폴더 표시 이름입니다.
- * @param position - Optional zero-based insertion index. 선택적 0-기반 삽입 위치입니다.
- * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전으로 호출되는 선택적 콜백입니다.
- * @returns Created chat folder. 생성된 채팅 폴더입니다.
+ * 캐릭터에 채팅 폴더를 생성하고 반환한다.
  */
 export interface CreateChatFolderInput {
   characterId: string;
@@ -528,13 +509,7 @@ export async function createChatFolder(
 
 /**
  * Updates fields on an existing chat folder and cascades ID renames to chats.
- * 기존 채팅 폴더의 필드를 수정하고 ID 변경 시 채팅 참조에도 반영합니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
- * @param folderId - Target folder ID. 대상 폴더 ID입니다.
- * @param patch - Partial folder fields to update. 수정할 폴더 필드입니다.
- * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전으로 호출되는 선택적 콜백입니다.
+ * 기존 채팅 폴더의 필드를 수정하고 ID 변경 시 채팅 참조에도 반영한다.
  */
 export interface UpdateChatFolderInput {
   characterId: string;
@@ -637,12 +612,7 @@ export async function updateChatFolder(
 
 /**
  * Deletes a chat folder and clears `folderId` on chats belonging to it.
- * 채팅 폴더를 삭제하고 해당 폴더에 속한 채팅의 `folderId`를 비웁니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
- * @param folderId - Target folder ID. 대상 폴더 ID입니다.
- * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전으로 호출되는 선택적 콜백입니다.
+ * 채팅 폴더를 삭제하고 해당 폴더에 속한 채팅의 `folderId`를 비운다.
  */
 export async function deleteChatFolder(
   db: ISqliteExecutor,
@@ -692,13 +662,7 @@ export async function deleteChatFolder(
 
 /**
  * Moves a chat folder to a new zero-based position within its owning character.
- * 소유 캐릭터 내에서 채팅 폴더를 새 0-기반 위치로 이동합니다.
- *
- * @param db - SQLite executor. SQLite 실행기입니다.
- * @param characterId - Owning character ID. 소유 캐릭터 ID입니다.
- * @param folderId - Target folder ID. 대상 폴더 ID입니다.
- * @param position - Target zero-based position. 목표 0-기반 위치입니다.
- * @param onRevision - Optional callback invoked with the new storage revision. 새 저장소 리비전으로 호출되는 선택적 콜백입니다.
+ * 소유 캐릭터 내에서 채팅 폴더를 새 0-기반 위치로 이동한다.
  */
 export interface MoveChatFolderInput {
   characterId: string;

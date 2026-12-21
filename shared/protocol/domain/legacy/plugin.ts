@@ -1,4 +1,4 @@
-/** Upstream plugin records, kwaroran/Risuai@39f1ac1472d0ef6907ee933c4cf25182ee2aec9f. */
+/** Upstream plugin records, `kwaroran/Risuai@39f1ac1472d0ef6907ee933c4cf25182ee2aec9f`. */
 interface ProviderPlugin {
   name: string;
   displayName?: string;

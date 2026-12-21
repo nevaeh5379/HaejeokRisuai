@@ -1,7 +1,7 @@
 // Storage Driver abstraction layer: PostgreSQL/Oracle/Azure behind one interface.
-// Storage Driver 추상화 레이어: PostgreSQL/Oracle/Azure를 동일한 인터페이스 뒤에서 제공합니다.
+// Storage Driver 추상화 레이어: PostgreSQL/Oracle/Azure를 동일한 인터페이스 뒤에서 제공한다.
 // server.cjs uses this factory to pick the implementation by vendor.
-// server.cjs는 이 팩토리를 통해 벤더에 따른 구현체를 사용합니다.
+// server.cjs는 이 팩토리를 통해 벤더에 따른 구현체를 사용한다.
 
 import * as fs from "fs";
 import * as path from "path";
@@ -24,10 +24,10 @@ import {
 
 const __dirname = import.meta.dirname;
 
-// Supported vendor list. 지원되는 벤더 목록입니다.
+// Supported vendor list. 지원 벤더 목록.
 const SUPPORTED_VENDORS: readonly string[] = [...SQL_DATABASE_VENDORS];
 
-/** Typed shape of the Azure SQL settings read from environment variables. 환경 변수에서 읽은 Azure SQL 설정의 타입 지정 형태입니다. */
+/** Azure SQL settings read from environment variables. 환경 변수에서 읽은 Azure SQL 설정. */
 export interface AzureEnvConfig {
   server: string;
   database: string;
@@ -37,7 +37,7 @@ export interface AzureEnvConfig {
   poolMax: number;
 }
 
-/** Typed shape of the Oracle settings read from environment variables. 환경 변수에서 읽은 Oracle 설정의 타입 지정 형태입니다. */
+/** Oracle settings read from environment variables. 환경 변수에서 읽은 Oracle 설정. */
 export interface OracleEnvConfig {
   user: string;
   password: string;
@@ -47,7 +47,7 @@ export interface OracleEnvConfig {
   poolMax: number;
 }
 
-/** Config payload accepted by `writeStoredDbConfig`. `writeStoredDbConfig`가 받아들이는 설정 페이로드입니다. */
+/** Config payload accepted by `writeStoredDbConfig`. `writeStoredDbConfig`가 허용하는 설정 페이로드. */
 export interface StoredDbConfigInput {
   vendor?: string | null;
   enabled?: boolean;
@@ -92,8 +92,8 @@ function resolveVendor(options: { vendor?: string } = {}): string {
 }
 
 /**
- * Applies one env-file line to `process.env` when the key is unset.
- * 키가 설정되지 않은 경우 env 파일 한 줄을 `process.env`에 적용합니다.
+ * Applies an env-file line to `process.env` when the key is unset.
+ * 키가 설정되지 않은 경우 env 파일 한 줄을 `process.env`에 적용한다.
  */
 function applyEnvLine(line: string): void {
   const trimmed = line.trim();
@@ -113,8 +113,8 @@ function applyEnvLine(line: string): void {
 }
 
 /**
- * Loads one vendor env file from the candidate paths, returning the path used.
- * 후보 경로에서 하나의 벤더 env 파일을 로드하고 사용된 경로를 반환합니다.
+ * Loads a vendor env file from candidate paths and returns the path used.
+ * 후보 경로에서 벤더 env 파일을 로드하고 사용된 경로를 반환한다.
  */
 function loadVendorEnvFile(
   filename: string,
@@ -145,7 +145,7 @@ function loadAzureEnvFile(customPath?: string | null): string | null {
 }
 
 // Build the Azure SQL settings object from environment variables.
-// 환경 변수에서 Azure SQL 설정 객체를 생성합니다.
+// 환경 변수에서 Azure SQL 설정 객체를 생성한다.
 function readAzureConfigFromEnv(): AzureEnvConfig {
   return {
     server: process.env.AZURE_HOST || "",
@@ -164,7 +164,7 @@ function loadOracleEnvFile(customPath?: string | null): string | null {
 }
 
 // Build the Oracle settings object from environment variables.
-// 환경 변수에서 Oracle 설정 객체를 생성합니다.
+// 환경 변수에서 Oracle 설정 객체를 생성한다.
 function readOracleConfigFromEnv(): OracleEnvConfig {
   return {
     user: process.env.ORACLE_USER || "",
@@ -184,11 +184,10 @@ function getDbConfigPath(savePath?: string): string {
   return path.join(savePath, "__db_config.json");
 }
 
-// Read the stored config file (vendor + common settings + per-vendor connection
-// parameters + optional backup settings). It holds secrets, so the file mode
-// stays 0600.
-// 저장소 설정 파일 읽기 (벤더 + 공통 설정 + 벤더별 연결 파라미터 + 선택적 백업
-// 설정). 비밀번호 등 민감 정보를 포함하므로 파일 권한은 0600으로 유지합니다.
+// Read the stored config file (vendor, common settings, per-vendor connection
+// params, optional backup settings). Mode stays 0600 because it holds secrets.
+// 저장소 설정 파일 읽기 (벤더, 공통 설정, 벤더별 연결 파라미터, 선택적 백업
+// 설정). 민감 정보를 포함하므로 파일 권한은 0600으로 유지한다.
 function readStoredDbConfig(savePath?: string): StoredDbConfig {
   const configPath = getDbConfigPath(savePath);
   if (!fs.existsSync(configPath)) {
@@ -231,7 +230,7 @@ function writeStoredDbConfig(
     fs.chmodSync(configPath, 0o600);
   } catch {
     // Permission change failures are ignored (Windows etc.).
-    // 권한 변경 실패는 무시합니다 (Windows 등).
+    // 권한 변경 실패는 무시한다 (Windows 등).
   }
 }
 
@@ -241,10 +240,7 @@ const MIN_BACKUP_SNAPSHOT_INTERVAL_MINUTES = 5;
 const MAX_BACKUP_SNAPSHOT_INTERVAL_MINUTES = 1440;
 const DEFAULT_BACKUP_SNAPSHOT_INTERVAL_MINUTES = 60;
 
-/**
- * Clamps one snapshot interval candidate into the supported minute range.
- * 하나의 스냅샷 간격 후보를 지원되는 분 범위 내에 가둡니다.
- */
+/** Clamps a snapshot interval candidate into the supported minute range. 스냅샷 간격 후보를 지원 범위(분)로 제한한다. */
 function clampSnapshotIntervalMinutes(value: unknown): number {
   const parsed = Number.parseInt(String(value), 10);
   return Number.isFinite(parsed) && parsed > 0
@@ -255,10 +251,7 @@ function clampSnapshotIntervalMinutes(value: unknown): number {
     : DEFAULT_BACKUP_SNAPSHOT_INTERVAL_MINUTES;
 }
 
-/**
- * Reads one positive safe-integer pool size, defaulting to 10.
- * 하나의 양의 안전 정수 풀 크기를 읽고, 기본값은 10입니다.
- */
+/** Reads a positive safe-integer pool size, defaulting to 10. 양의 안전 정수 풀 크기를 읽으며 기본값은 10이다. */
 function readPoolMaxSetting(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0
     ? value
@@ -296,7 +289,7 @@ function normalizeBackupConfigSection(raw?: unknown): BackupSection | null {
   };
 }
 
-/** String parameter keys trimmed per vendor. 벤더별로 트리밍되는 문자열 파라미터 키입니다. */
+/** String parameter keys trimmed for Oracle. Oracle용 트리밍 문자열 파라미터 키. */
 const ORACLE_PARAM_KEYS = [
   "user",
   "password",
@@ -305,13 +298,10 @@ const ORACLE_PARAM_KEYS = [
   "walletPassword",
 ] as const;
 
-/** String parameter keys trimmed for Azure. Azure를 위해 트리밍되는 문자열 파라미터 키입니다. */
+/** String parameter keys trimmed for Azure. Azure용 트리밍 문자열 파라미터 키. */
 const AZURE_PARAM_KEYS = ["server", "database", "user", "password"] as const;
 
-/**
- * Reads one trimmed non-empty string parameter.
- * 하나의 트리밍된 비어 있지 않은 문자열 파라미터를 읽습니다.
- */
+/** Reads a trimmed non-empty string parameter. 트리밍된 비어 있지 않은 문자열 파라미터를 읽는다. */
 function readTrimmedParam(source: object, key: string): string | undefined {
   const value = objectProperty(source, key);
   if (typeof value !== "string") return undefined;
@@ -319,10 +309,7 @@ function readTrimmedParam(source: object, key: string): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
-/**
- * Coerces one parameter into a positive safe integer, if possible.
- * 하나의 파라미터를 가능한 경우 양의 안전 정수로 변환합니다.
- */
+/** Coerces a parameter into a positive safe integer when possible. 가능한 경우 파라미터를 양의 안전 정수로 변환한다. */
 function readCoercedIntegerParam(
   source: object,
   key: string,
@@ -333,10 +320,7 @@ function readCoercedIntegerParam(
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-/**
- * Assigns the normalized pool size when it is valid.
- * 유효할 때 정규화된 풀 크기를 할당합니다.
- */
+/** Assigns the normalized pool size when valid. 유효할 때 정규화된 풀 크기를 할당한다. */
 function assignPoolMaxParam(
   params: VendorConnectionParams,
   rawParams: object,
@@ -347,10 +331,7 @@ function assignPoolMaxParam(
 
 // Normalize per-vendor connection parameters (blank values removed).
 // 벤더별 연결 파라미터 정규화 (빈 값 제거).
-/**
- * Normalizes the postgres connection parameters.
- * postgres 연결 파라미터를 정규화합니다.
- */
+/** Normalizes postgres connection parameters. postgres 연결 파라미터를 정규화한다. */
 function normalizePostgresParams(rawParams: object): VendorConnectionParams {
   const params: VendorConnectionParams = {};
   const connectionString = readTrimmedParam(rawParams, "connectionString");
@@ -361,10 +342,7 @@ function normalizePostgresParams(rawParams: object): VendorConnectionParams {
   return params;
 }
 
-/**
- * Normalizes the oracle connection parameters.
- * oracle 연결 파라미터를 정규화합니다.
- */
+/** Normalizes oracle connection parameters. oracle 연결 파라미터를 정규화한다. */
 function normalizeOracleParams(rawParams: object): VendorConnectionParams {
   const params: VendorConnectionParams = {};
   for (const key of ORACLE_PARAM_KEYS) {
@@ -375,10 +353,7 @@ function normalizeOracleParams(rawParams: object): VendorConnectionParams {
   return params;
 }
 
-/**
- * Normalizes the azure connection parameters.
- * azure 연결 파라미터를 정규화합니다.
- */
+/** Normalizes azure connection parameters. azure 연결 파라미터를 정규화한다. */
 function normalizeAzureParams(rawParams: object): VendorConnectionParams {
   const params: VendorConnectionParams = {};
   for (const key of AZURE_PARAM_KEYS) {
@@ -422,10 +397,10 @@ function isVendorConfigComplete(
   return false;
 }
 
-// Whether the settings come from the environment (not changeable in the browser).
-// Returns true when all three vendors are configured via environment variables.
-// 환경 변수 기반 설정인지 (브라우저에서 변경 불가).
-// 세 벤더 모두 환경 변수로 설정된 경우 true입니다.
+// Whether settings come from the environment (not changeable in browser).
+// Returns true when configured via environment variables.
+// 환경 변수 기반 설정인지 여부 (브라우저에서 변경 불가).
+// 환경 변수로 설정된 경우 true.
 function isStorageManagedByEnvironment(vendor?: string): boolean {
   if (vendor === "postgres") return Boolean(process.env.DATABASE_URL);
 
@@ -460,10 +435,7 @@ export {
   DEFAULT_BACKUP_SNAPSHOT_INTERVAL_MINUTES,
 };
 
-/**
- * Removes the backup section from the stored config file.
- * 저장된 설정 파일에서 백업 섹션을 제거합니다.
- */
+/** Removes the backup section from the stored config file. 저장된 설정 파일에서 백업 섹션을 제거한다. */
 function removeBackupConfig(savePath?: string): void {
   const stored = readStoredDbConfig(savePath);
   writeStoredDbConfig(savePath, { ...stored, backup: null });

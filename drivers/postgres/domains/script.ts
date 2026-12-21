@@ -5,8 +5,8 @@ import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } f
 const scriptLog = namespaceLogger("script");
 
 /**
- * PostgreSQL `ScriptStorage` implementation conforming to `ISqlStorage["script"]`.
- * `ISqlStorage["script"]` 계약을 구현하는 PostgreSQL `ScriptStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["script"]` implementation.
+ * PostgreSQL `ISqlStorage["script"]` 구현체다.
  */
 
 export class ScriptStorage implements ISqlStorageDomain<"script"> {
@@ -18,7 +18,8 @@ export class ScriptStorage implements ISqlStorageDomain<"script"> {
 
 
   /**
-   * Count total global scripts
+   * Counts total global scripts.
+   * 전체 전역 스크립트 수를 반환한다.
    */
   async count(): Promise<number> {
     const startedAt = Date.now();
@@ -32,7 +33,8 @@ export class ScriptStorage implements ISqlStorageDomain<"script"> {
   }
 
   /**
-   * Ordered by position; rule input/output text is loaded only through read()
+   * Lists scripts ordered by position; rule input/output text loads only through `read()`.
+   * 위치순으로 스크립트를 조회한다. 규칙 입출력 텍스트는 `read()`에서만 로드한다.
    */
   async list(options: {
       offset: number;
@@ -58,7 +60,8 @@ export class ScriptStorage implements ISqlStorageDomain<"script"> {
   }
 
   /**
-   * Read custom script by position
+   * Reads a custom script by position.
+   * 위치로 커스텀 스크립트를 읽는다.
    */
   async read(position: number): Promise<customscript> {
     const startedAt = Date.now();
@@ -72,7 +75,8 @@ export class ScriptStorage implements ISqlStorageDomain<"script"> {
   }
 
   /**
-   * Update custom script at position
+   * Updates the custom script at the given position.
+   * 지정한 위치의 커스텀 스크립트를 수정한다.
    */
   async update(
       position: number,
@@ -96,7 +100,8 @@ export class ScriptStorage implements ISqlStorageDomain<"script"> {
   }
 
   /**
-   * Appends when position is omitted and returns the inserted position
+   * Creates a script, appending when position is omitted, and returns its inserted position.
+   * 스크립트를 생성한다. 위치 생략 시 끝에 추가하며 삽입 위치를 반환한다.
    */
   async create(value: customscript, position?: number): Promise<number> {
     const startedAt = Date.now();
@@ -118,7 +123,8 @@ export class ScriptStorage implements ISqlStorageDomain<"script"> {
   }
 
   /**
-   * Delete script at position
+   * Deletes the script at the given position.
+   * 지정한 위치의 스크립트를 삭제한다.
    */
   async delete(position: number): Promise<void> {
     const startedAt = Date.now();
@@ -135,7 +141,8 @@ export class ScriptStorage implements ISqlStorageDomain<"script"> {
   }
 
   /**
-   * Move script from one position to another
+   * Moves a script from one position to another.
+   * 스크립트를 다른 위치로 이동한다.
    */
   async move(position: number, to: number): Promise<void> {
     const startedAt = Date.now();

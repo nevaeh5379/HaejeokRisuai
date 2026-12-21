@@ -2,10 +2,10 @@ import { cors } from "hono/cors";
 import type { MiddlewareHandler } from "hono";
 
 /**
- * Creates the CORS policy for the Node API routes.
- * Node API 라우트용 CORS 정책을 만듭니다.
+ * Creates the CORS middleware for the Node API routes.
+ * Node API 라우트용 CORS 미들웨어를 생성한다.
  *
- * @returns Hono CORS middleware. Hono CORS 미들웨어입니다.
+ * @returns Hono CORS middleware. Hono CORS 미들웨어.
  */
 function createRemoteCorsMiddleware(): MiddlewareHandler {
   return cors({

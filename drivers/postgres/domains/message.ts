@@ -10,8 +10,8 @@ import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } f
 const messageLog = namespaceLogger("message");
 
 /**
- * PostgreSQL `MessageStorage` implementation conforming to `ISqlStorage["message"]`.
- * `ISqlStorage["message"]` 계약을 구현하는 PostgreSQL `MessageStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["message"]` implementation.
+ * PostgreSQL `ISqlStorage["message"]` 구현체다.
  */
 
 export class MessageStorage implements ISqlStorageDomain<"message"> {
@@ -23,7 +23,8 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
 
 
   /**
-   * Saves one message through the revision-guarded commit path
+   * Saves one message through the revision-guarded commit path.
+   * 리비전 검증 커밋 경로로 메시지 하나를 저장한다.
    */
   async save(
       chatId: string,
@@ -52,7 +53,8 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
   }
 
   /**
-   * Deletes a message by ID
+   * Deletes a message by ID.
+   * ID로 메시지를 삭제한다.
    */
   async delete(
       chatId: string,
@@ -76,7 +78,8 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
   }
 
   /**
-   * Lists messages for a chat
+   * Lists messages for a chat.
+   * 채팅의 메시지를 조회한다.
    */
   async list(
       chatId: string,
@@ -102,11 +105,11 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
 
   /**
    * Lists active-branch messages for multiple chats in a single batched pass.
-   * 여러 채팅의 활성 브랜치 메시지를 단일 배치 조회로 불러옵니다.
+   * 여러 채팅의 활성 브랜치 메시지를 단일 배치 조회로 불러온다.
    *
-   * @param chatIds - Chat IDs to load messages for. 메시지를 조회할 채팅 ID 목록입니다.
-   * @param options - Optional hydration mode. 선택적 하이드레이션 모드입니다.
-   * @returns Record mapping each chat ID to its ordered active-branch messages. 채팅 ID별 활성 브랜치 메시지 배열 맵입니다.
+   * @param chatIds - Chat IDs to load messages for. 메시지를 조회할 채팅 ID 목록.
+   * @param options - Optional hydration mode. 선택적 하이드레이션 모드.
+   * @returns Record mapping each chat ID to its ordered active-branch messages. 채팅 ID별 활성 브랜치 메시지 배열 맵.
    */
   async listMany(
       chatIds: readonly string[],
@@ -135,7 +138,8 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
   }
 
   /**
-   * Fetches a paginated slice of messages
+   * Fetches a paginated slice of messages.
+   * 메시지의 페이지네이션 구간을 조회한다.
    */
   async page(
       chatId: string,
@@ -165,7 +169,8 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
   }
 
   /**
-   * Searches message text across scopes
+   * Searches message text across scopes.
+   * 범위 내에서 메시지 텍스트를 검색한다.
    */
   async search(
       query: string,

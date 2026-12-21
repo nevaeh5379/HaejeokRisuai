@@ -29,15 +29,11 @@ const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const ASSET_ID_PATTERN = /^[0-9a-f]{64}$/;
 const EMPTY_SHA256 = crypto.createHash("sha256").digest("hex");
 
-/** Failure raised while validating or staging storage-sync assets.
- * 저장소 동기화 에셋을 검증하거나 스테이징하는 중 발생하는 실패입니다.
- */
+/** Failure raised while validating or staging storage-sync assets. 저장소 동기화 에셋 검증·스테이징 실패. */
 class StorageSyncAssetError extends Error {
   readonly code: string;
 
-  /** Creates an asset staging error with an optional error code.
-   * 선택적 오류 코드를 가진 에셋 스테이징 오류를 만듭니다.
-   */
+  /** Creates an asset staging error with an optional error code. 선택적 오류 코드를 가진 에셋 스테이징 오류를 생성한다. */
   constructor(message?: string, code: string = "invalid_asset_manifest") {
     super(message);
     this.name = "StorageSyncAssetError";
@@ -45,9 +41,7 @@ class StorageSyncAssetError extends Error {
   }
 }
 
-/** Builds a storage-sync asset error with the given code.
- * 지정된 코드로 저장소 동기화 에셋 오류를 만듭니다.
- */
+/** Builds a storage-sync asset error with the given code. 지정된 코드로 저장소 동기화 에셋 오류를 생성한다. */
 function makeAssetError(
   message: string,
   code: string = "invalid_asset_manifest",
@@ -55,23 +49,17 @@ function makeAssetError(
   return new StorageSyncAssetError(message, code);
 }
 
-/** Converts an asset key into its hex representation.
- * 에셋 키를 16진수 표현으로 변환합니다.
- */
+/** Converts an asset key into its hex representation. 에셋 키를 16진수 표현으로 변환한다. */
 function keyToHex(key: string): string {
   return Buffer.from(key, "utf8").toString("hex");
 }
 
-/** Computes the SHA-256 asset id for an asset key.
- * 에셋 키에 대한 SHA-256 에셋 id를 계산합니다.
- */
+/** Computes the SHA-256 asset id for an asset key. 에셋 키의 SHA-256 에셋 id를 계산한다. */
 function assetIdForKey(key: string): string {
   return crypto.createHash("sha256").update(key, "utf8").digest("hex");
 }
 
-/** Validates an asset id and returns it when it is well formed.
- * 에셋 id를 검증하고 형태가 올바르면 그대로 반환합니다.
- */
+/** Validates an asset id and returns it when well formed. 에셋 id를 검증하고 유효하면 반환한다. */
 function validateAssetId(assetId: unknown): string {
   if (typeof assetId !== "string" || !ASSET_ID_PATTERN.test(assetId)) {
     throw new StorageSyncAssetError("Invalid storage sync asset id");
@@ -80,9 +68,7 @@ function validateAssetId(assetId: unknown): string {
   return assetId;
 }
 
-/** Hashes a buffer, byte array, or readable stream with SHA-256.
- * 버퍼, 바이트 배열, 또는 읽기 가능한 스트림을 SHA-256으로 해시합니다.
- */
+/** Hashes a buffer, byte array, or readable stream with SHA-256. 버퍼, 바이트 배열, 또는 읽기 스트림을 SHA-256으로 해시한다. */
 async function hashReadable(
   source: Buffer | Uint8Array | Readable,
 ): Promise<string> {
@@ -98,9 +84,7 @@ async function hashReadable(
   return hash.digest("hex");
 }
 
-/** Reads an asset read function from an unknown active-storage value.
- * 알 수 없는 활성 저장소 값에서 에셋 읽기 함수를 읽습니다.
- */
+/** Reads an asset read function from an active storage object. 활성 저장소 객체에서 에셋 읽기 함수를 읽는다. */
 function readActiveAssetFunction(
   storage: object,
   key: "read" | "openReadStream",
@@ -111,9 +95,7 @@ function readActiveAssetFunction(
     Promise.resolve(Reflect.apply(fn, undefined, [assetKey]));
 }
 
-/** Reads the createWriteStream function from an unknown active-storage value.
- * 알 수 없는 활성 저장소 값에서 createWriteStream 함수를 읽습니다.
- */
+/** Reads `createWriteStream` from an active storage object. 활성 저장소 객체에서 `createWriteStream` 함수를 읽는다. */
 function createWriteStreamFunction(
   storage: object,
 ): ((
@@ -126,9 +108,7 @@ function createWriteStreamFunction(
     Promise.resolve(Reflect.apply(fn, undefined, [hexPath, options]));
 }
 
-/** Raw manifest entry before staging state is attached.
- * 스테이징 상태가 붙기 이전의 원본 매니페스트 엔트리입니다.
- */
+/** Raw manifest entry before staging state is attached. 스테이징 상태가 붙기 전의 원본 매니페스트 엔트리. */
 interface ManifestAsset {
   id: string;
   key: string;
@@ -136,18 +116,14 @@ interface ManifestAsset {
   sha256: string;
 }
 
-/** Staged asset entry including its upload progress state.
- * 업로드 진행 상태를 포함한 스테이징된 에셋 엔트리입니다.
- */
+/** Staged asset entry including its upload progress state. 업로드 진행 상태를 포함한 스테이징 에셋 엔트리. */
 interface StagedAsset extends ManifestAsset {
   offset: number;
   state: string;
   uploading?: boolean;
 }
 
-/** Serialized asset plan returned to API consumers.
- * API 소비자에게 반환되는 직렬화된 에셋 플랜입니다.
- */
+/** Serialized asset plan returned to API consumers. API 소비자에게 반환되는 직렬화된 에셋 플랜. */
 interface SerializedAssetPlan {
   status: string;
   assets: StagedAsset[];
@@ -157,9 +133,7 @@ interface SerializedAssetPlan {
   remainingBytes: number;
 }
 
-/** Mutable view of the storage-sync session mutated by asset staging.
- * 에셋 스테이징이 변경하는 저장소 동기화 세션의 가변 뷰입니다.
- */
+/** Mutable view of the storage-sync session mutated by asset staging. 에셋 스테이징이 변경하는 저장소 동기화 세션의 가변 뷰. */
 interface AssetStagingSession {
   id?: unknown;
   role?: unknown;
@@ -168,9 +142,7 @@ interface AssetStagingSession {
   activeUploads?: unknown;
 }
 
-/** Parses and validates one raw manifest entry.
- * 하나의 원본 매니페스트 엔트리를 구문 분석하고 검증합니다.
- */
+/** Parses and validates a raw manifest entry. 원본 매니페스트 엔트리를 파싱하고 검증한다. */
 function parseManifestAsset(value: unknown): ManifestAsset | null {
   const parsed = parseJsonObject(value);
   if (!parsed) return null;
@@ -194,9 +166,7 @@ function parseManifestAsset(value: unknown): ManifestAsset | null {
   return { id: assetIdForKey(key), key, size, sha256 };
 }
 
-/** Validates a raw asset manifest and computes asset ids and total size.
- * 원본 에셋 매니페스트를 검증하고 에셋 id와 전체 크기를 계산합니다.
- */
+/** Validates a raw asset manifest and computes asset ids and total size. 원본 에셋 매니페스트를 검증하고 에셋 id와 전체 크기를 계산한다. */
 function normalizeManifest(assets: unknown): ManifestAsset[] {
   if (!Array.isArray(assets) || assets.length > MAX_SYNC_ASSETS) {
     throw new StorageSyncAssetError(
@@ -232,9 +202,7 @@ function normalizeManifest(assets: unknown): ManifestAsset[] {
   return normalized;
 }
 
-/** Parses the staged progress fields of an asset entry.
- * 에셋 엔트리의 스테이징 진행 필드를 구문 분석합니다.
- */
+/** Parses the staged progress fields of an asset entry. 에셋 엔트리의 스테이징 진행 필드를 파싱한다. */
 function parseStagedProgress(
   parsed: JsonObject,
 ): { offset: number; state: string } | null {
@@ -251,9 +219,7 @@ function parseStagedProgress(
   return { offset, state };
 }
 
-/** Parses one staged asset entry with its upload state.
- * 업로드 상태와 함께 하나의 스테이징된 에셋 엔트리를 구문 분석합니다.
- */
+/** Parses a staged asset entry with its upload state. 업로드 상태와 함께 스테이징 에셋 엔트리를 파싱한다. */
 function parseStagedAsset(value: unknown): StagedAsset | null {
   const parsed = parseJsonObject(value);
   if (!parsed) return null;
@@ -283,9 +249,7 @@ function parseStagedAsset(value: unknown): StagedAsset | null {
   };
 }
 
-/** Parses the session asset map into staged asset entries.
- * 세션 에셋 맵을 스테이징된 에셋 엔트리로 구문 분석합니다.
- */
+/** Parses the session asset map into staged asset entries. 세션 에셋 맵을 스테이징 에셋 엔트리로 파싱한다. */
 function parseAssetMap(value: unknown): Record<string, StagedAsset> | null {
   const parsed = parseJsonObject(value);
   if (!parsed) return null;
@@ -298,9 +262,7 @@ function parseAssetMap(value: unknown): Record<string, StagedAsset> | null {
   return assets;
 }
 
-/** Looks up one staged asset entry by id.
- * id로 하나의 스테이징된 에셋 엔트리를 조회합니다.
- */
+/** Looks up a staged asset entry by id. id로 스테이징 에셋 엔트리를 조회한다. */
 function findStagedAsset(
   assets: Record<string, StagedAsset>,
   id: string,
@@ -308,9 +270,7 @@ function findStagedAsset(
   return Object.hasOwn(assets, id) ? assets[id] : null;
 }
 
-/** Serializes the session asset map into the API-facing plan shape.
- * 세션 에셋 맵을 API용 플랜 형태로 직렬화합니다.
- */
+/** Serializes the session asset map into the API-facing plan shape. 세션 에셋 맵을 API용 플랜 형태로 직렬화한다. */
 function serializeAssetPlan(
   session: AssetStagingSession,
 ): SerializedAssetPlan {
@@ -349,9 +309,7 @@ function serializeAssetPlan(
   };
 }
 
-/** Updates the session asset status from the current asset map.
- * 현재 에셋 맵으로부터 세션 에셋 상태를 갱신합니다.
- */
+/** Updates the session asset status from the current asset map. 현재 에셋 맵에서 세션 에셋 상태를 갱신한다. */
 function syncAssetsStatus(session: AssetStagingSession): void {
   const assets = parseAssetMap(session.assets) ?? {};
   session.status = Object.values(assets).every(
@@ -361,9 +319,7 @@ function syncAssetsStatus(session: AssetStagingSession): void {
     : "receiving-assets";
 }
 
-/** Validates the session role and resolves the asset being uploaded.
- * 세션 역할을 검증하고 업로드 중인 에셋을 확인합니다.
- */
+/** Validates the session role and resolves the asset being uploaded. 세션 역할을 검증하고 업로드 중인 에셋을 확인한다. */
 function requireChunkTarget(
   session: AssetStagingSession,
   assetId: unknown,
@@ -380,9 +336,7 @@ function requireChunkTarget(
   return asset;
 }
 
-/** Opens an active asset for hashing, preferring the streaming read path.
- * 해시를 위해 활성 에셋을 열며 스트리밍 읽기 경로를 우선합니다.
- */
+/** Opens an active asset for hashing, preferring the streaming read path. 해시를 위해 활성 에셋을 열며 스트리밍 읽기 경로를 우선한다. */
 async function openActiveAsset(
   storage: unknown,
   key: string,
@@ -399,9 +353,7 @@ async function openActiveAsset(
   );
 }
 
-/** Reads the declared byte-length hint from an opened asset body.
- * 열린 에셋 본문에서 선언된 바이트 길이 힌트를 읽습니다.
- */
+/** Reads the declared byte-length hint from an opened asset body. 열린 에셋 본문에서 선언된 바이트 길이 힌트를 읽는다. */
 function readLengthHint(view: OpenedAssetBody): unknown {
   const contentLength = view.contentLength;
   if (contentLength !== undefined && contentLength !== null) {
@@ -410,9 +362,7 @@ function readLengthHint(view: OpenedAssetBody): unknown {
   return view.buffer instanceof Uint8Array ? view.buffer.length : undefined;
 }
 
-/** Hashes an active asset when its declared size matches the staged entry.
- * 선언된 크기가 스테이징된 엔트리와 일치할 때 활성 에셋을 해시합니다.
- */
+/** Hashes an active asset when its declared size matches the staged entry. 선언된 크기가 스테이징 엔트리와 일치할 때 활성 에셋을 해시한다. */
 async function hashActiveAsset(
   storage: unknown,
   asset: ManifestAsset,
@@ -428,9 +378,7 @@ async function hashActiveAsset(
   return await hashReadable(source);
 }
 
-/** Creates a worker that classifies manifest assets against active hashes.
- * 활성 해시와 대조하여 매니페스트 에셋을 분류하는 워커를 만듭니다.
- */
+/** Creates a worker that classifies manifest assets against active hashes. 활성 해시와 대조해 매니페스트 에셋을 분류하는 워커를 생성한다. */
 function createPlanWorker(
   manifest: readonly ManifestAsset[],
   planned: Map<string, StagedAsset>,
@@ -452,9 +400,7 @@ function createPlanWorker(
   };
 }
 
-/** Indexes persisted raw entries by their asset id.
- * 영속화된 원본 엔트리를 에셋 id로 인덱싱합니다.
- */
+/** Indexes persisted raw entries by their asset id. 영속 원본 엔트리를 에셋 id로 인덱싱한다. */
 function savedAssetsById(
   entries: readonly JsonValue[],
 ): Map<string, JsonObject> {
@@ -467,22 +413,16 @@ function savedAssetsById(
   return saved;
 }
 
-/** On-disk staging store for storage-sync assets.
- * 저장소 동기화 에셋용 디스크 스테이징 저장소입니다.
- */
+/** On-disk staging store for storage-sync assets. 저장소 동기화 에셋용 디스크 스테이징 저장소. */
 class StorageSyncStagingStore {
   private readonly rootPath: string;
 
-  /** Creates a staging store rooted at the given directory.
-   * 지정된 디렉터리를 루트로 하는 스테이징 저장소를 만듭니다.
-   */
+  /** Creates a staging store rooted at the given directory. 지정된 디렉터리를 루트로 하는 스테이징 저장소를 생성한다. */
   constructor(rootPath: string) {
     this.rootPath = path.resolve(rootPath);
   }
 
-  /** Resolves and validates the on-disk directory for a session.
-   * 세션의 디스크 디렉터리를 해석하고 검증합니다.
-   */
+  /** Resolves and validates the on-disk directory for a session. 세션의 디스크 디렉터리를 해석하고 검증한다. */
   sessionDirectory(sessionId: string): string {
     if (!SESSION_ID_PATTERN.test(sessionId)) {
       throw new StorageSyncAssetError("Invalid storage sync session id");
@@ -491,9 +431,7 @@ class StorageSyncStagingStore {
     return path.join(this.rootPath, sessionId);
   }
 
-  /** Resolves the partial-file path for one staged asset.
-   * 하나의 스테이징된 에셋에 대한 부분 파일 경로를 해석합니다.
-   */
+  /** Resolves the partial-file path for a staged asset. 스테이징 에셋의 부분 파일 경로를 해석한다. */
   assetPath(sessionId: string, assetId: unknown): string {
     const validatedAssetId = validateAssetId(assetId);
     return path.join(
@@ -503,16 +441,12 @@ class StorageSyncStagingStore {
     );
   }
 
-  /** Resolves the asset plan file path for a session.
-   * 세션의 에셋 플랜 파일 경로를 해석합니다.
-   */
+  /** Resolves the asset plan file path for a session. 세션의 에셋 플랜 파일 경로를 해석한다. */
   planPath(sessionId: string): string {
     return path.join(this.sessionDirectory(sessionId), "assets-plan.json");
   }
 
-  /** Persists the asset plan file for a session.
-   * 세션의 에셋 플랜 파일을 영속화합니다.
-   */
+  /** Persists the asset plan file for a session. 세션의 에셋 플랜 파일을 영속화한다. */
   persistPlan(session: AssetStagingSession): void {
     const assets = parseAssetMap(session.assets);
     if (!assets) {
@@ -534,9 +468,7 @@ class StorageSyncStagingStore {
     });
   }
 
-  /** Plans asset staging for a target session from a raw manifest.
-   * 원본 매니페스트로부터 대상 세션의 에셋 스테이징을 계획합니다.
-   */
+  /** Plans asset staging for a target session from a raw manifest. 원본 매니페스트에서 대상 세션의 에셋 스테이징을 계획한다. */
   async planAssets(
     session: AssetStagingSession,
     assets: unknown,
@@ -585,9 +517,7 @@ class StorageSyncStagingStore {
     }
   }
 
-  /** Writes empty staged assets and marks their checksum-verified state ready.
-   * 빈 스테이징 에셋을 쓰고 체크섬이 검증된 상태를 준비 완료로 표시합니다.
-   */
+  /** Writes empty staged assets and marks checksum-verified entries ready. 빈 스테이징 에셋을 기록하고 체크섬 검증을 마친 항목을 준비 완료로 표시한다. */
   private async finalizeEmptyAssets(
     sessionId: string,
     planned: Map<string, StagedAsset>,
@@ -608,9 +538,7 @@ class StorageSyncStagingStore {
     }
   }
 
-  /** Appends one asset chunk to the staged file and updates asset state.
-   * 스테이징된 파일에 에셋 청크를 추가하고 에셋 상태를 갱신합니다.
-   */
+  /** Appends an asset chunk to the staged file and updates asset state. 스테이징 파일에 에셋 청크를 추가하고 상태를 갱신한다. */
   async writeAssetChunk(
     session: AssetStagingSession,
     assetId: unknown,
@@ -668,9 +596,7 @@ class StorageSyncStagingStore {
     }
   }
 
-  /** Restores asset staging state from disk for a session.
-   * 세션에 대해 디스크로부터 에셋 스테이징 상태를 복원합니다.
-   */
+  /** Restores asset staging state from disk for a session. 디스크에서 세션의 에셋 스테이징 상태를 복원한다. */
   async hydrateSession(session: AssetStagingSession): Promise<boolean> {
     if (session.assets) return true;
     const sessionId = requireSessionId(session);
@@ -687,9 +613,7 @@ class StorageSyncStagingStore {
     return true;
   }
 
-  /** Loads and validates the persisted asset plan file.
-   * 영속화된 에셋 플랜 파일을 로드하고 검증합니다.
-   */
+  /** Loads and validates the persisted asset plan file. 영속 에셋 플랜 파일을 로드하고 검증한다. */
   private async loadPersistedManifest(
     sessionId: string,
   ): Promise<{
@@ -721,9 +645,7 @@ class StorageSyncStagingStore {
     return { manifest, saved: savedAssetsById(parsed.assets) };
   }
 
-  /** Hydrates every manifest entry into a staged asset map.
-   * 모든 매니페스트 엔트리를 스테이징된 에셋 맵으로 하이드레이션합니다.
-   */
+  /** Hydrates every manifest entry into a staged asset map. 모든 매니페스트 엔트리를 스테이징 에셋 맵으로 하이드레이션한다. */
   private async hydrateManifest(
     sessionId: string,
     manifest: readonly ManifestAsset[],
@@ -740,9 +662,7 @@ class StorageSyncStagingStore {
     return hydrated;
   }
 
-  /** Hydrates one staged asset entry from its on-disk partial file.
-   * 디스크의 부분 파일로부터 하나의 스테이징된 에셋 엔트리를 하이드레이션합니다.
-   */
+  /** Hydrates a staged asset entry from its on-disk partial file. 디스크 부분 파일에서 스테이징 에셋 엔트리를 하이드레이션한다. */
   private async hydrateAssetFromDisk(
     sessionId: string,
     asset: ManifestAsset,
@@ -773,9 +693,7 @@ class StorageSyncStagingStore {
     return { ...asset, offset: resolved.offset, state: resolved.state };
   }
 
-  /** Resolves the staged state and offset for one asset from its disk file.
-   * 디스크 파일로부터 하나의 에셋에 대한 스테이징 상태와 오프셋을 해석합니다.
-   */
+  /** Resolves the staged state and offset for an asset from its disk file. 디스크 파일에서 에셋의 스테이징 상태와 오프셋을 해석한다. */
   private async resolveAssetState(
     filePath: string,
     asset: ManifestAsset,
@@ -805,9 +723,7 @@ class StorageSyncStagingStore {
     return fallback;
   }
 
-  /** Streams every ready staged asset into the active asset storage.
-   * 준비 완료된 모든 스테이징 에셋을 활성 에셋 저장소로 스트림 전송합니다.
-   */
+  /** Streams every ready staged asset into active asset storage. 준비 완료된 스테이징 에셋을 활성 에셋 저장소로 스트림 전송한다. */
   async applyReadyAssets(
     session: AssetStagingSession,
     activeStorage?: unknown,
@@ -852,9 +768,7 @@ class StorageSyncStagingStore {
     return { applied: readyAssets.length };
   }
 
-  /** Streams one ready staged asset into the active asset storage.
-   * 준비 완료된 하나의 스테이징 에셋을 활성 에셋 저장소로 스트림 전송합니다.
-   */
+  /** Streams a ready staged asset into active asset storage. 준비 완료된 스테이징 에셋을 활성 에셋 저장소로 스트림 전송한다. */
   private async applyReadyAsset(
     sessionId: string,
     asset: StagedAsset,
@@ -885,9 +799,7 @@ class StorageSyncStagingStore {
     }
   }
 
-  /** Returns the serialized asset plan for the session.
-   * 세션의 직렬화된 에셋 플랜을 반환합니다.
-   */
+  /** Returns the serialized asset plan for the session. 세션의 직렬화된 에셋 플랜을 반환한다. */
   getPlan(session: AssetStagingSession): SerializedAssetPlan {
     if (!session.assets) {
       throw new StorageSyncAssetError(
@@ -898,9 +810,7 @@ class StorageSyncStagingStore {
     return serializeAssetPlan(session);
   }
 
-  /** Verifies that skipped assets still match their declared checksums.
-   * 건너뛴 에셋들이 여전히 선언된 체크섬과 일치하는지 검증합니다.
-   */
+  /** Verifies that skipped assets still match their declared checksums. 건너뛴 에셋이 선언된 체크섬과 일치하는지 검증한다. */
   async verifySkippedAssets(
     session: AssetStagingSession,
     activeStorage?: unknown,
@@ -938,9 +848,7 @@ class StorageSyncStagingStore {
     return { verifiedCount: skipped.length };
   }
 
-  /** Removes the staged asset files and plan for a session.
-   * 세션의 스테이징된 에셋 파일과 플랜을 제거합니다.
-   */
+  /** Removes staged asset files and plan for a session. 세션의 스테이징 에셋 파일과 플랜을 제거한다. */
   async cleanupAssets(sessionId: string): Promise<void> {
     await Promise.all([
       fs.promises.rm(path.join(this.sessionDirectory(sessionId), "assets"), {
@@ -951,9 +859,7 @@ class StorageSyncStagingStore {
     ]);
   }
 
-  /** Removes the whole staging directory for a session.
-   * 세션의 전체 스테이징 디렉터리를 제거합니다.
-   */
+  /** Removes the whole staging directory for a session. 세션의 전체 스테이징 디렉터리를 제거한다. */
   async cleanup(sessionId: string): Promise<void> {
     await fs.promises.rm(this.sessionDirectory(sessionId), {
       recursive: true,
@@ -962,9 +868,7 @@ class StorageSyncStagingStore {
   }
 }
 
-/** Finalizes an asset once its full size arrives, verifying the checksum.
- * 에셋 전체 크기가 도착하면 체크섬을 검증하며 에셋을 마무리합니다.
- */
+/** Finalizes an asset once its full size arrives, verifying the checksum. 전체 크기가 도착하면 체크섬을 검증하고 에셋을 마무리한다. */
 async function completeAssetWrite(
   filePath: string,
   asset: StagedAsset,

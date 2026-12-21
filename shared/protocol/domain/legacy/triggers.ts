@@ -5,7 +5,7 @@ import type {
 
 export * from "./triggersAdvanced.ts";
 
-/** Upstream trigger data, kwaroran/Risuai@39f1ac1472d0ef6907ee933c4cf25182ee2aec9f. */
+/** Upstream trigger data, `kwaroran/Risuai@39f1ac1472d0ef6907ee933c4cf25182ee2aec9f`. */
 export interface triggerscript {
   comment: string;
   type: "start" | "manual" | "output" | "input" | "display" | "request";

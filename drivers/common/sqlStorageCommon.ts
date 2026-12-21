@@ -548,14 +548,8 @@ function rebuildDatabaseGraph(options: RebuildDatabaseGraphOptions): SqlRow {
   return database;
 }
 
-// ---------------------------------------------------------------------------
-// Vendor-neutral row mappers
-//
-// Every SQL vendor stores the same logical row, so anything that is not a
-// dialect decision belongs here instead of in three near-identical copies.
-// 벤더마다 같은 논리적 행을 저장하므로, 방언 판단이 아닌 변환은 여기서 한 번만
-// 구현합니다.
-// ---------------------------------------------------------------------------
+// Vendor-neutral row mappers shared across SQL drivers.
+// SQL 드라이버 간에 공유하는 벤더 중립 행 매퍼.
 
 /** Extension columns of one `system.plugin_values`-backed plugin record. */
 function pluginExtensionData(data: unknown): SqlRow {
@@ -602,9 +596,8 @@ function rebuildPluginRecords(
 const DB_EXPLORER_IDENTIFIER_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
- * Builds the database-explorer identifier validator around a vendor's payload
- * error type and wording.
- * 벤더마다 에러 타입과 문구만 다르므로 검증 규칙은 공용으로 둡니다.
+ * Builds the database-explorer identifier validator with vendor-specific error wording.
+ * 벤더별 에러 타입과 문구로 데이터베이스 탐색기 식별자 검증기를 만든다.
  */
 function createDbExplorerIdentifierValidator(options: {
   PayloadError: new (message?: string) => Error;
@@ -646,11 +639,8 @@ type ScalarSettingRow<TBoolean> = ScalarSettingColumns<TBoolean> & {
 };
 
 /**
- * Builds the scalar setting column mappers around a vendor's boolean encoding.
- * Vendors only differ in how `bool_val` is stored, so the decoding rules —
- * including the legacy JSON text form — live here.
- * 벤더는 `bool_val` 저장 방식만 다르므로, 레거시 JSON 텍스트 형식 해석을 포함한
- * 나머지 규칙은 공용으로 둡니다.
+ * Builds scalar setting column mappers around a vendor's boolean encoding.
+ * 벤더별 불리언 인코딩에 맞춘 스칼라 설정 컬럼 매퍼를 만든다.
  */
 function createSettingColumnMappers<TBoolean>(options: {
   encodeBool: (value: boolean) => TBoolean;
@@ -706,14 +696,8 @@ function createSettingColumnMappers<TBoolean>(options: {
   return { mapSettingValueToColumns, mapColumnsToSettingValue };
 }
 
-// ---------------------------------------------------------------------------
-// Vendor-neutral sync helpers
-//
-// `sync()` differs between vendors only in SQL dialect. Option parsing, cache
-// invalidation and the result shape are the same everywhere, so they live here.
-// 세 벤더의 `sync()`는 SQL 방언만 다르므로, 방언과 무관한 처리는 여기서 한 번만
-// 구현합니다.
-// ---------------------------------------------------------------------------
+// Vendor-neutral sync helpers shared across SQL drivers.
+// SQL 드라이버 간에 공유하는 벤더 중립 sync 헬퍼.
 
 /** Progress sink of `sync`, accepting both the legacy and current option form. */
 type SyncProgressOptions = SyncOptions & {
@@ -853,8 +837,8 @@ function buildSyncResult<
 }
 
 /**
- * Standard `sync` result for vendors that do not report change counts.
- * 변경 카운트를 보고하지 않는 벤더용 변형입니다.
+ * Builds a `sync` result for vendors that do not report change counts.
+ * 변경 카운트를 보고하지 않는 벤더용 `sync` 결과를 만든다.
  */
 function buildRevisionResult<
   TNote extends { id: string; contentHash: string; updatedAt: unknown },

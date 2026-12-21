@@ -26,22 +26,17 @@ const RECORDS_TABLE = "system.restore_records" as const;
 
 /**
  * Parses a stored payload back into a restore record.
+ * 저장된 페이로드를 복원 레코드로 파싱한다.
  *
- * Payloads are written from typed records, so only the shape is re-checked here;
- * the field-level validation happened at `append()`.
- * 저장된 페이로드를 복원 레코드로 좁힙니다. 페이로드는 타입이 있는 레코드에서
- * 기록되므로 여기서는 형태만 다시 확인하며, 필드 단위 검증은 `append()`에서
- * 이미 끝났습니다.
- *
- * @param value - Decoded payload. 디코딩된 페이로드입니다.
- * @returns The parsed record, or null when the shape does not match. 형태가 맞지 않으면 null입니다.
+ * @param value - Decoded payload. 디코딩된 페이로드.
+ * @returns Parsed record, or `null` when the shape does not match. 파싱된 레코드, 형태 불일치 시 `null`.
  */
 function parseRestoreRecord(value: unknown): RestoreRecord | null {
   const parsed = restoreRecordSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 
-/** Queue state read back with the remaining record count. 남은 레코드 수와 함께 읽은 큐 상태입니다. */
+/** Queue state read back with the remaining record count. 남은 레코드 수와 함께 읽은 큐 상태. */
 type QueueState = {
   sourceRevision: number;
   total: number;
@@ -51,9 +46,10 @@ type QueueState = {
 
 /**
  * Reads the declared queue state.
+ * 선언된 큐 상태를 읽는다.
  *
- * @param db - Kysely database handle. Kysely 데이터베이스 핸들입니다.
- * @returns Queue state, or null when no restore was declared. 큐 상태이거나, 선언된 복원이 없으면 null입니다.
+ * @param db - Kysely database handle. Kysely 데이터베이스 핸들.
+ * @returns Queue state, or `null` when no restore was declared. 큐 상태, 선언된 복원이 없으면 `null`.
  */
 async function readQueueState(
   db: Kysely<PostgresDatabase>,
@@ -85,12 +81,12 @@ async function readQueueState(
 
 /**
  * Reads the next staged batch strictly after `afterSequence`.
- * `afterSequence`보다 큰 시퀀스의 다음 스테이징 배치를 읽습니다.
+ * `afterSequence`보다 큰 시퀀스의 다음 스테이징 배치를 읽는다.
  *
- * @param db - Kysely database handle. Kysely 데이터베이스 핸들입니다.
- * @param afterSequence - Cursor sequence number. 시작 커서 시퀀스 번호입니다.
- * @param limit - Maximum records to read. 읽을 최대 레코드 수입니다.
- * @returns The batch with its last sequence, or null when empty. 마지막 시퀀스를 포함한 배치이거나, 비었으면 null입니다.
+ * @param db - Kysely database handle. Kysely 데이터베이스 핸들.
+ * @param afterSequence - Cursor sequence number. 시작 커서 시퀀스 번호.
+ * @param limit - Maximum records to read. 읽을 최대 레코드 수.
+ * @returns Batch with its last sequence, or `null` when empty. 마지막 시퀀스를 포함한 배치, 비었으면 `null`.
  */
 async function readRestoreBatch(
   db: Kysely<PostgresDatabase>,
@@ -121,7 +117,7 @@ async function readRestoreBatch(
   return { records, lastSequence };
 }
 
-/** Counts the remaining staged records. 남은 스테이징 레코드 수입니다. */
+/** Counts remaining staged records. 남은 스테이징 레코드 수를 센다. */
 async function restoreRemainingCount(
   db: Kysely<PostgresDatabase>,
 ): Promise<number> {
@@ -132,14 +128,14 @@ async function restoreRemainingCount(
   return Number(row?.count ?? 0);
 }
 
-/** Branch graph input of one restore apply step. */
+/** Branch graph input of a restore apply step. 복원 적용 단계의 브랜치 그래프 입력. */
 type RestoreBranchGraphInput = {
   chatIds: readonly string[];
   branches: readonly RestoreBranchRow[];
   activeBranches: readonly { chatId: string; branchId: string }[];
 };
 
-/** Replaces the branch graphs of the affected chats. 영향받은 채팅의 브랜치 그래프를 교체합니다. */
+/** Replaces branch graphs of affected chats. 영향받은 채팅의 브랜치 그래프를 교체한다. */
 async function replaceRestoreBranchGraphs(
   db: Kysely<PostgresDatabase>,
   input: RestoreBranchGraphInput,
@@ -201,7 +197,7 @@ async function replaceRestoreBranchGraphs(
   });
 }
 
-/** Upserts the message-to-branch links of one restore apply step. */
+/** Upserts message-to-branch links for a restore apply step. 복원 적용 단계의 메시지-브랜치 링크를 업서트한다. */
 async function upsertRestoreMessageBranchLinks(
   db: Kysely<PostgresDatabase>,
   links: readonly RestoreMessageBranchLink[],
@@ -230,9 +226,10 @@ async function upsertRestoreMessageBranchLinks(
 
 /**
  * Clears the previous queue and declares a new restore.
+ * 이전 큐를 비우고 새 복원을 선언한다.
  *
- * @param db - Kysely database handle. Kysely 데이터베이스 핸들입니다.
- * @param input - Source revision and expected record count. 원본 리비전과 예상 레코드 수입니다.
+ * @param db - Kysely database handle. Kysely 데이터베이스 핸들.
+ * @param input - Source revision and expected record count. 원본 리비전과 예상 레코드 수.
  */
 async function beginRestoreQueue(
   db: Kysely<PostgresDatabase>,
@@ -270,9 +267,10 @@ async function beginRestoreQueue(
 
 /**
  * Appends self-describing records to the queue.
+ * 자기 서술형 레코드를 큐에 추가한다.
  *
- * @param db - Kysely database handle. Kysely 데이터베이스 핸들입니다.
- * @param records - Records to stage. 스테이징할 레코드입니다.
+ * @param db - Kysely database handle. Kysely 데이터베이스 핸들.
+ * @param records - Records to stage. 스테이징할 레코드.
  */
 async function appendRestoreRecords(
   db: Kysely<PostgresDatabase>,
@@ -302,12 +300,13 @@ async function appendRestoreRecords(
 
 /**
  * Applies every staged record through the ordinary domain write path.
+ * 스테이징된 모든 레코드를 일반 도메인 쓰기 경로로 적용한다.
  *
- * @param db - Kysely database handle. Kysely 데이터베이스 핸들입니다.
- * @param storage - Storage the staged records are applied through. 스테이징된 레코드를 적용할 저장소입니다.
- * @param staging - Staging port read by the apply loop. 적용 루프가 읽는 스테이징 포트입니다.
- * @param onProgress - Optional progress reporter. 선택적 진행률 보고 함수입니다.
- * @returns Applied count and the resulting revision. 적용된 개수와 결과 리비전입니다.
+ * @param db - Kysely database handle. Kysely 데이터베이스 핸들.
+ * @param storage - Storage the staged records are applied through. 스테이징된 레코드를 적용할 저장소.
+ * @param staging - Staging port read by the apply loop. 적용 루프가 읽는 스테이징 포트.
+ * @param onProgress - Optional progress reporter. 선택적 진행률 보고 함수.
+ * @returns Applied count and resulting revision. 적용된 개수와 결과 리비전.
  */
 async function applyRestoreQueue(
   db: Kysely<PostgresDatabase>,
@@ -326,7 +325,7 @@ async function applyRestoreQueue(
   });
 }
 
-/** Discards the remaining queue without applying it. 남은 큐를 적용 없이 버립니다. */
+/** Discards the remaining queue without applying it. 남은 큐를 적용 없이 버린다. */
 async function abortRestoreQueue(db: Kysely<PostgresDatabase>): Promise<void> {
   await db.transaction().execute(async (trx) => {
     await trx.deleteFrom(RECORDS_TABLE).execute();
@@ -345,10 +344,11 @@ async function abortRestoreQueue(db: Kysely<PostgresDatabase>): Promise<void> {
 
 /**
  * Creates the PostgreSQL restore queue operations.
+ * PostgreSQL 복원 큐 작업을 생성한다.
  *
- * @param db - Kysely database handle. Kysely 데이터베이스 핸들입니다.
- * @param storage - Storage the staged records are applied through. 스테이징된 레코드를 적용할 저장소입니다.
- * @returns The `restore` namespace of the driver. 드라이버의 `restore` 네임스페이스입니다.
+ * @param db - Kysely database handle. Kysely 데이터베이스 핸들.
+ * @param storage - Storage the staged records are applied through. 스테이징된 레코드를 적용할 저장소.
+ * @returns The `restore` namespace of the driver. 드라이버의 `restore` 네임스페이스.
  */
 export function createPostgresRestore(
   db: Kysely<PostgresDatabase>,
@@ -369,8 +369,9 @@ export function createPostgresRestore(
   return {
     /**
      * Clears the previous queue and declares a new restore.
+     * 이전 큐를 비우고 새 복원을 선언한다.
      *
-     * @param input - Source revision and expected record count. 원본 리비전과 예상 레코드 수입니다.
+     * @param input - Source revision and expected record count. 원본 리비전과 예상 레코드 수.
      */
     begin: async (input: {
       sourceRevision: number;
@@ -381,8 +382,9 @@ export function createPostgresRestore(
 
     /**
      * Appends self-describing records to the queue.
+     * 자기 서술형 레코드를 큐에 추가한다.
      *
-     * @param records - Records to stage. 스테이징할 레코드입니다.
+     * @param records - Records to stage. 스테이징할 레코드.
      */
     append: async (records: readonly RestoreRecord[]): Promise<void> => {
       await appendRestoreRecords(db, records);
@@ -390,24 +392,26 @@ export function createPostgresRestore(
 
     /**
      * Applies every staged record through the ordinary domain write path.
+     * 스테이징된 모든 레코드를 일반 도메인 쓰기 경로로 적용한다.
      *
-     * @param options - Optional progress reporter. 선택적 진행률 보고 함수입니다.
-     * @returns Applied count and the resulting revision. 적용된 개수와 결과 리비전입니다.
+     * @param options - Optional progress reporter. 선택적 진행률 보고 함수.
+     * @returns Applied count and resulting revision. 적용된 개수와 결과 리비전.
      */
     apply: async (options?: {
       onProgress?: (progress: RestoreApplyProgress) => void;
     }): Promise<RestoreApplyResult> =>
       applyRestoreQueue(db, storage, staging, options?.onProgress),
 
-    /** Discards the remaining queue without applying it. 남은 큐를 적용 없이 버립니다. */
+    /** Discards the remaining queue without applying it. 남은 큐를 적용 없이 버린다. */
     abort: async (): Promise<void> => {
       await abortRestoreQueue(db);
     },
 
     /**
      * Reads the queue state.
+     * 큐 상태를 읽는다.
      *
-     * @returns Queue state, or null when no restore was declared. 큐 상태이거나, 선언된 복원이 없으면 null입니다.
+     * @returns Queue state, or `null` when no restore was declared. 큐 상태, 선언된 복원이 없으면 `null`.
      */
     status: async (): Promise<RestoreStagingStatus | null> => {
       const state = await readQueueState(db);

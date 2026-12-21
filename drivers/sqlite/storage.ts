@@ -80,10 +80,8 @@ import * as settingUtils from "./utils/setting.ts";
 import { createConversationNamespaces } from "./storageConversationNamespaces.ts";
 
 /**
- * Projects decoded JSON setting values onto the caller-declared partial
- * setting shape without unchecked assertions.
- * 검사가 없는 단언 없이 디코딩된 JSON 설정 값을 호출자가 선언한 부분
- * 설정 형태에 투영합니다.
+ * Projects decoded JSON setting values onto a partial setting shape.
+ * 디코딩된 JSON 설정 값을 부분 설정 형태에 투영한다.
  */
 function toPartialSettings<K extends keyof SettingFields>(
   values: JsonObject,
@@ -135,8 +133,8 @@ export class SqliteStorage implements ISqlStorage {
   > | null = null;
 
   /**
-   * Restore queue operations of this instance, created on first use.
-   * 이 인스턴스의 복원 큐 작업이며 처음 사용할 때 만듭니다.
+   * Restore queue operations created on first use.
+   * 처음 사용할 때 생성하는 복원 큐 작업.
    */
   private restoreOps() {
     this.restoreNamespace ??= restoreUtils.createSqliteRestore(

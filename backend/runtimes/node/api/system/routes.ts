@@ -10,25 +10,22 @@ import type { PrimaryStorageRuntime } from "../../serverTypes.ts";
 const gzipAsync = promisify(gzip);
 
 /**
- * Server state the system routes reach through accessors. Neither route is
- * rate limited or authenticated.
- * 시스템 라우트가 접근기를 통해 도달하는 서버 상태입니다. 두 라우트 모두
- * 속도 제한과 인증이 없습니다.
+ * Server state accessed by the system routes (neither rate limited nor authenticated).
+ * 시스템 라우트가 접근하는 서버 상태 (속도 제한 및 인증 없음).
  */
 export interface SystemRouteDependencies {
-  /** Primary storage runtime snapshot. 프라이머리 저장소 런타임 스냅샷입니다. */
+  /** Primary storage runtime snapshot. 프라이머리 저장소 런타임 스냅샷. */
   getRuntime: () => PrimaryStorageRuntime;
-  /** Active SQL vendor. 활성 SQL 벤더입니다. */
+  /** Active SQL vendor. 활성 SQL 벤더. */
   getVendor: () => string;
 }
 
 /**
  * Builds the system information routes (health, client capabilities).
- * 시스템 정보 라우트(헬스, 클라이언트 능력)를 만듭니다.
+ * 시스템 정보 라우트(헬스, 클라이언트 능력)를 생성한다.
  *
- * @param deps - Middleware and state accessors. 미들웨어와 상태 접근기입니다.
- * @returns The route app to mount under `/api`. `/api` 아래에 마운트할 라우트
- *   앱입니다.
+ * @param deps - State accessors. 상태 접근기.
+ * @returns Route app to mount under `/api`. `/api` 아래에 마운트할 라우트 앱.
  */
 export function createSystemRoutes(deps: SystemRouteDependencies) {
   const app = new Hono();
@@ -65,12 +62,10 @@ export function createSystemRoutes(deps: SystemRouteDependencies) {
 
 export type SystemRoutes = ReturnType<typeof createSystemRoutes>;
 /**
- * Builds the root index route: serves dist/index.html with the injected
- * runtime flags, gzipped when the client accepts it.
- * 루트 인덱스 라우트: 주입된 런타임 플래그와 함께 dist/index.html을
- * 서빙하고, 클라이언트가 gzip을 수용하면 압축한다.
+ * Builds the root index route serving `dist/index.html` with injected runtime flags.
+ * 런타임 플래그를 주입한 `dist/index.html`을 서빙하는 루트 인덱스 라우트를 생성한다.
  *
- * @returns The route app to mount at `/`. `/`에 마운트할 라우트 앱입니다.
+ * @returns Route app to mount at `/`. `/`에 마운트할 라우트 앱.
  */
 export function createSystemRootRoutes() {
   const app = new Hono();

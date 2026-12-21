@@ -397,7 +397,7 @@ function attachProxyConnection(
 
 /**
  * Attaches realtime, storage RPC, and proxy-stream WebSocket endpoints.
- * 실시간·저장소 RPC·프록시 스트림 웹소켓 엔드포인트를 연결합니다.
+ * 실시간·저장소 RPC·프록시 스트림 웹소켓 엔드포인트를 연결한다.
  */
 export function attachWebSocketServer(
   server: ServerType,

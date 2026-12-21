@@ -15,7 +15,7 @@ import {
   type BulkAssetStorage,
 } from "./bulkWriteProtocol.ts";
 
-/** Dependencies the bulk asset routes reach through accessors. */
+/** Dependencies for the bulk asset routes. 벌크 자산 라우트의 의존성. */
 export interface BulkRouteDependencies {
   limiter: MiddlewareHandler;
   requireAuth: MiddlewareHandler;
@@ -230,7 +230,7 @@ function readBulkOptions(c: Context, body: ReadBulkBody): ReadBulkOptions {
   };
 }
 
-/** One prefetched bulk asset: its loaded result or the failure to load it. 하나씩 미리 읽은 벌크 자산 하나: 로드된 결과 또는 로드 실패입니다. */
+/** One prefetched bulk asset result or load error. 미리 읽은 벌크 자산 결과 또는 로드 오류. */
 type PrefetchEntry =
   | { item: string; value: AssetReadResult }
   | { item: string; error: unknown };
@@ -385,7 +385,7 @@ async function handleWriteBulk(
   }
 }
 
-/** Builds the bulk asset read and write routes. 벌크 자산 라우트를 만듭니다. */
+/** Builds the bulk asset read and write routes. 벌크 자산 읽기/쓰기 라우트를 생성한다. */
 export function createBulkRoutes(deps: BulkRouteDependencies) {
   const app = new Hono();
   app.post(

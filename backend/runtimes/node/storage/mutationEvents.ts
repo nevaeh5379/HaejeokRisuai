@@ -4,14 +4,14 @@ import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import type { StorageRpcInvocation } from "../../../api/router.ts";
 
 /**
- * One realtime event derived from a storage RPC call.
- * 저장소 RPC 호출 하나에서 도출한 실시간 이벤트 하나입니다.
+ * Realtime event derived from a storage RPC call.
+ * 저장소 RPC 호출에서 도출된 실시간 이벤트.
  */
 export type StorageMutation = RealtimeDatabaseChangeEvent;
 
 /**
  * Builds the event for a call, or null when the call is not a broadcast write.
- * 호출에 대한 이벤트를 만들거나, 전파할 쓰기가 아니면 null을 반환합니다.
+ * 호출에 대한 이벤트를 생성하거나, 전파 대상 쓰기가 아니면 null을 반환한다.
  */
 type MutationDescriber = (invocation: StorageRpcInvocation) => StorageMutation;
 
@@ -33,27 +33,21 @@ function fieldAt(
   return parsed === null ? undefined : objectProperty(parsed, field);
 }
 
-/** Reads the `id` field from a create-call result, if present. 생성 호출 결과에서 `id` 필드를 읽습니다. */
+/** Reads the `id` field from a create-call result, if present. 생성 호출 결과에서 `id` 필드를 읽는다. */
 function resultIdAt(invocation: StorageRpcInvocation): unknown {
   const created = invocation.result;
   if (!created || typeof created !== "object") return undefined;
   return objectProperty(created, "id");
 }
 
-/**
- * Chat-scoped event helper.
- * 채팅 범위 이벤트 도우미입니다.
- */
+/** Chat-scoped event helper. 채팅 범위 이벤트 도우미. */
 function chat(chatId: string | null, action: string): StorageMutation {
   return chatId
     ? { action, chatIds: [chatId], charactersChanged: false }
     : { action, replaceAll: true };
 }
 
-/**
- * Character-scoped event helper.
- * 캐릭터 범위 이벤트 도우미입니다.
- */
+/** Character-scoped event helper. 캐릭터 범위 이벤트 도우미. */
 function character(characterId: string | null, action: string): StorageMutation {
   return characterId
     ? { action, characterIds: [characterId], charactersChanged: true }
@@ -63,14 +57,10 @@ function character(characterId: string | null, action: string): StorageMutation 
 /**
  * Describers keyed by `<domain>.<method>`.
  *
- * Only writes that the realtime contract can express appear here; everything
- * else is a read or has no client-visible field, so it stays silent. The
- * entries mirror the mutation table the pre-RPC server carried, but keyed by the
- * RPC path instead of by a hand-written operation object.
- * `<domain>.<method>` 키의 설명자입니다. 실시간 계약으로 표현할 수 있는 쓰기만
- * 여기에 있습니다. 나머지는 읽기이거나 클라이언트가 볼 필드가 없어 조용히
- * 지나갑니다. 항목은 RPC 이전 서버가 들고 있던 뮤테이션 표를 RPC 경로 키로 옮긴
- * 것입니다.
+ * Only writes expressible in the realtime contract appear here; reads and
+ * writes without client-visible fields stay silent.
+ * `<domain>.<method>` 키의 설명자. 실시간 계약으로 표현 가능한 쓰기만 포함하며,
+ * 읽기나 클라이언트에 보이는 필드가 없는 쓰기는 제외한다.
  */
 const DESCRIBERS: Readonly<Record<string, MutationDescriber | undefined>> = {
   "root.replace": () => ({ action: "database-replace", replaceAll: true }),
@@ -205,16 +195,14 @@ const DESCRIBERS: Readonly<Record<string, MutationDescriber | undefined>> = {
 /**
  * Describes the realtime effect of a storage RPC call.
  *
- * `commit` is absent from the table because its effect cannot be read from the
- * method name: the commit payload itself says which chats and keys it touched,
- * so the caller derives it before broadcasting.
- * 저장소 RPC 호출의 실시간 영향을 설명합니다. `commit`은 표에 없습니다. 그 효과는
- * 메서드 이름으로 알 수 없고 커밋 본문이 어느 채팅과 키를 건드렸는지 담고 있으므로,
- * 호출자가 전파 전에 직접 도출합니다.
+ * `commit` is absent from the table because its effect cannot be derived from
+ * the method name; the caller derives it from the commit payload before
+ * broadcasting.
+ * 저장소 RPC 호출의 실시간 영향을 설명한다. `commit`은 메서드 이름으로 효과를
+ * 알 수 없으므로 표에서 제외되며, 호출자가 전파 전에 커밋 본문에서 도출한다.
  *
- * @param invocation - Call the router accepted. 라우터가 받아들인 호출입니다.
- * @returns The event to broadcast, or null when the call has none.
- *   전파할 이벤트이거나, 없으면 null입니다.
+ * @param invocation - Call accepted by the router. 라우터가 수락한 호출.
+ * @returns Event to broadcast, or null when the call has none. 전파할 이벤트, 없으면 null.
  */
 export function describeStorageMutation(
   invocation: StorageRpcInvocation,

@@ -72,7 +72,7 @@ import { isHexAssetPath } from "../http/headerValues.ts";
 import type { Hono, MiddlewareHandler } from "hono";
 import { HttpStatusError } from "./protocolError.ts";
 
-/** Push delivery surface the app options and lifecycle consume. 앱 옵션과 생명주기가 사용하는 푸시 전달 표면입니다. */
+/** Push delivery surface consumed by app options and lifecycle. 앱 옵션과 생명주기가 사용하는 푸시 전달 표면. */
 export interface PushService {
   notifyChatResponse(input: {
     title: string;
@@ -86,37 +86,37 @@ export interface PushService {
   close(): Promise<void>;
 }
 
-/** Route-registration options shared by the node executors. 노드 실행기가 공유하는 라우트 등록 옵션입니다. */
+/** Route-registration options shared by node executors. 노드 실행기가 공유하는 라우트 등록 옵션. */
 export interface ExecutorRouteOptions {
   auth?: MiddlewareHandler;
   limiter?: MiddlewareHandler;
   getScope?: (request: Request) => Promise<string>;
 }
 
-/** Chat planning executor surface. 채팅 계획 실행기 표면입니다. */
+/** Chat planning executor surface. 채팅 계획 실행기 표면. */
 export interface ChatExecutorService {
   registerRoutes(app: Hono, options?: ExecutorRouteOptions): void;
 }
 
-/** Provider executor surface. 프로바이더 실행기 표면입니다. */
+/** Provider executor surface. 프로바이더 실행기 표면. */
 export interface ProviderExecutorService {
   registerRoutes(app: Hono, options?: ExecutorRouteOptions): void;
 }
 
-/** Hypa memory executor surface. 하이파 메모리 실행기 표면입니다. */
+/** Hypa memory executor surface. 하이파 메모리 실행기 표면. */
 export interface HypaMemoryExecutorService extends ChatExecutorService {
   getQueryCacheStats(scope: string): unknown;
   clearQueryCache(scope: string): unknown;
 }
 
-/** Illustration image asset contract. 삽화 이미지 자산 계약입니다. */
+/** Illustration image asset contract. 삽화 이미지 자산 계약. */
 interface IllustrationAssets {
   read(key: string): Promise<Uint8Array>;
   write(key: string, data: Uint8Array): Promise<unknown>;
   remove(keys: string[]): Promise<unknown>;
 }
 
-/** Managed asset backend surface the illustration adapter needs. 삽화 어댑터가 필요한 관리형 자산 백엔드 표면입니다. */
+/** Managed asset backend surface required by the illustration adapter. 삽화 어댑터가 요구하는 관리형 자산 백엔드 표면. */
 interface ManagedAssetStorage {
   read(key: string): Promise<AssetReadResult>;
   write(key: string, content: Uint8Array): Promise<unknown>;
@@ -125,12 +125,11 @@ interface ManagedAssetStorage {
 
 /**
  * Reads one managed asset as bytes for the illustration image adapter.
- * 삽화 이미지 어댑터를 위해 관리형 자산 하나를 바이트로 읽습니다.
+ * 삽화 이미지 어댑터를 위해 관리형 자산을 바이트로 읽는다.
  *
- * @param storage - Managed asset backend. 관리형 자산 백엔드입니다.
- * @param key - Encoded asset key. 인코딩한 자산 키입니다.
- * @returns Asset bytes, or empty bytes when the asset does not exist.
- *   자산 바이트, 자산이 없으면 빈 바이트입니다.
+ * @param storage - Managed asset backend. 관리형 자산 백엔드.
+ * @param key - Encoded asset key. 인코딩한 자산 키.
+ * @returns Asset bytes, or empty bytes when missing. 자산 바이트, 없으면 빈 바이트.
  */
 async function readIllustrationAssetBytes(
   storage: ManagedAssetStorage,
@@ -152,10 +151,10 @@ async function readIllustrationAssetBytes(
 
 /**
  * Adapts a managed asset backend to the illustration image asset contract.
- * 관리형 자산 백엔드를 삽화 이미지 자산 계약에 맞춥니다.
+ * 관리형 자산 백엔드를 삽화 이미지 자산 계약에 맞춘다.
  *
- * @param storage - Managed asset backend. 관리형 자산 백엔드입니다.
- * @returns Illustration asset handle. 삽화 자산 핸들입니다.
+ * @param storage - Managed asset backend. 관리형 자산 백엔드.
+ * @returns Illustration asset handle. 삽화 자산 핸들.
  */
 function createIllustrationAssets(
   storage: ManagedAssetStorage,
@@ -167,17 +166,17 @@ function createIllustrationAssets(
   };
 }
 
-/** Typed pass-through bridging legacy factories that still report `any`. 레거시 팩터리의 `any`를 잇는 타입 투영입니다. */
+/** Returns the service value as the target type. 서비스 값을 대상 타입으로 반환한다. */
 function asService<T>(value: T): T {
   return value;
 }
 
-/** Bridges the untyped prefetch helper into the numeric bulk setting. 타입 없는 프리페치 도우미의 수치를 잇습니다. */
+/** Converts a value to a number. 값을 숫자로 변환한다. */
 function asNumber(value: number): number {
   return Number(value);
 }
 
-/** Binds one proxied storage method to its receiver. 프록시된 저장소 메서드 하나를 수신자에 바인딩합니다. */
+/** Binds a proxied storage method to its receiver. 프록시된 저장소 메서드를 수신자에 바인딩한다. */
 function bindProxyMethod(target: object, value: unknown): unknown {
   if (typeof value !== "function") return value;
   const bound: unknown = Reflect.apply(Function.prototype.bind, value, [
@@ -186,7 +185,7 @@ function bindProxyMethod(target: object, value: unknown): unknown {
   return bound;
 }
 
-/** Everything the HTTP app and process lifecycle need. HTTP 앱과 프로세스 생명주기에 필요한 모든 것입니다. */
+/** Services required by the HTTP app and process lifecycle. HTTP 앱과 프로세스 생명주기에 필요한 서비스 모음. */
 export interface NodeServices {
   readonly savePath: string;
   readonly storage: StorageRuntime;
@@ -239,24 +238,23 @@ export interface NodeServices {
 }
 
 /**
- * Builds one Hono rate limiter from the shared options shape.
- * 공유 옵션 형태로 Hono 속도 제한기 하나를 만듭니다.
+ * Builds a Hono rate limiter from the shared options shape.
+ * 공유 옵션 형태로 Hono 속도 제한기를 생성한다.
  *
- * @param options - Rate-limit window and response options. 속도 제한 창과
- *   응답 옵션입니다.
- * @returns Hono middleware. Hono 미들웨어입니다.
+ * @param options - Rate-limit window and response options. 속도 제한 창과 응답 옵션.
+ * @returns Hono middleware. Hono 미들웨어.
  */
 function rateLimiter(options: HonoRateLimitOptions): MiddlewareHandler {
   return createHonoRateLimiter(options);
 }
 
-/** Resolves the save directory from the environment. 환경에서 저장 디렉터리를 결정합니다. */
+/** Resolves the save directory from the environment. 환경에서 저장 디렉터리를 결정한다. */
 function resolveSavePath(): string {
   const configured = process.env.RISU_SAVE_PATH;
   return configured ? path.resolve(configured) : path.join(process.cwd(), "save");
 }
 
-/** Wires model-job events into realtime broadcast and push delivery. 모델 잡 이벤트를 실시간 브로드캐스트와 푸시 전달에 연결합니다. */
+/** Wires model-job events into realtime broadcast and push delivery. 모델 잡 이벤트를 실시간 브로드캐스트와 푸시 전달에 연결한다. */
 function createModelJobs(
   savePath: string,
   realtime: RealtimeEventHub,
@@ -283,7 +281,7 @@ function createModelJobs(
   });
 }
 
-/** Builds the auth middlewares and rate limiters. 인증 미들웨어와 속도 제한기를 만듭니다. */
+/** Builds the auth middlewares and rate limiters. 인증 미들웨어와 속도 제한기를 생성한다. */
 function createHttpGuards(auth: AuthService) {
   const tooMany = { error: "Too many requests. Please retry shortly." };
   return {
@@ -321,7 +319,7 @@ function createHttpGuards(auth: AuthService) {
   };
 }
 
-/** Builds the executor services and the server commit hook. 실행기 서비스와 서버 커밋 훅을 만듭니다. */
+/** Builds the executor services and server commit hook. 실행기 서비스와 서버 커밋 훅을 생성한다. */
 function createExecutorServices(deps: {
   storage: StorageRuntime;
   storageObserver: ReturnType<typeof createStorageMutationObserver>;
@@ -368,7 +366,7 @@ function createExecutorServices(deps: {
   };
 }
 
-/** Builds the protected storage RPC router and its fetch hook. 보호된 저장소 RPC 라우터와 fetch 훅을 만듭니다. */
+/** Builds the protected storage RPC router and its fetch hook. 보호된 저장소 RPC 라우터와 fetch 훅을 생성한다. */
 function createStorageRpcRouting(
   storage: StorageRuntime,
   storageObserver: ReturnType<typeof createStorageMutationObserver>,
@@ -376,7 +374,7 @@ function createStorageRpcRouting(
   const registry = new StorageDriverRegistry();
   registry.register(postgresDriver);
   // Protect the shared server storage pool from remote client `root.close` RPCs.
-  // 원격 클라이언트의 `root.close` RPC가 공유 서버 저장소 풀을 닫지 못하도록 보호합니다.
+  // 원격 클라이언트의 `root.close` RPC가 공유 서버 저장소 풀을 닫지 못하도록 보호한다.
   const getRpcStorage = () => {
     const active = storage.getStorage();
     return new Proxy(active, {
@@ -426,7 +424,7 @@ function createStorageRpcRouting(
   return { storageRpcFetch, dispatchStorageRpc };
 }
 
-/** Builds the bulk transfer settings. 벌크 전송 설정을 만듭니다. */
+/** Builds the bulk transfer settings. 벌크 전송 설정을 생성한다. */
 function createBulkSettings() {
   const maxOpenFiles = Math.max(
     1,
@@ -461,7 +459,7 @@ function createBulkSettings() {
   };
 }
 
-/** Builds the backup runtime and storage-sync cluster. 백업 런타임과 저장소 동기화 클러스터를 만듭니다. */
+/** Builds the backup runtime and storage-sync cluster. 백업 런타임과 저장소 동기화 클러스터를 생성한다. */
 function createSyncCluster(deps: {
   savePath: string;
   storage: StorageRuntime;
@@ -489,7 +487,7 @@ function createSyncCluster(deps: {
   return { backup, storageObserver, storageSync };
 }
 
-/** Builds the local-backup, proxy, and CharX services. 로컬 백업·프록시·CharX 서비스를 만듭니다. */
+/** Builds the local-backup, proxy, and CharX services. 로컬 백업·프록시·CharX 서비스를 생성한다. */
 function createBackupServices(deps: {
   savePath: string;
   storage: StorageRuntime;
@@ -515,7 +513,7 @@ function createBackupServices(deps: {
   return { localBackup, proxy, charx };
 }
 
-/** Builds the process lifecycle hooks. 프로세스 생명주기 훅을 만듭니다. */
+/** Builds the process lifecycle hooks. 프로세스 생명주기 훅을 생성한다. */
 function createLifecycleHooks(
   storage: StorageRuntime,
   backup: BackupRuntimeService,
@@ -539,9 +537,9 @@ function createLifecycleHooks(
 
 /**
  * Creates all long-lived services used by the Node server.
- * Node 서버가 사용하는 모든 장기 서비스를 만듭니다.
+ * Node 서버가 사용하는 모든 장기 서비스를 생성한다.
  *
- * @returns Service container. 서비스 컨테이너입니다.
+ * @returns Service container. 서비스 컨테이너.
  */
 export async function createNodeServices(): Promise<NodeServices> {
   const savePath = resolveSavePath();

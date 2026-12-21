@@ -34,7 +34,7 @@ interface TrustedPublicKey {
   readonly y: string;
 }
 
-/** Authentication state shared by HTTP and WebSocket entry points. HTTP와 웹소켓 진입점이 공유하는 인증 상태입니다. */
+/** Authentication state shared by HTTP and WebSocket entry points. HTTP와 WebSocket 진입점이 공유하는 인증 상태. */
 export interface AuthService {
   readonly authCodePath: string;
   getPassword(): string;
@@ -48,10 +48,10 @@ export interface AuthService {
 
 /**
  * Hashes a JSON value with SHA-256.
- * JSON 값을 SHA-256으로 해시합니다.
+ * JSON 값을 SHA-256으로 해시한다.
  *
- * @param json - Value to hash. 해시할 값입니다.
- * @returns Hex digest. 16진수 다이제스트입니다.
+ * @param json - Value to hash. 해시할 값.
+ * @returns Hex digest. 16진수 다이제스트.
  */
 export function hashJSON(json: unknown): string {
   const hash = crypto.createHash("sha256");
@@ -59,7 +59,7 @@ export function hashJSON(json: unknown): string {
   return hash.digest("hex");
 }
 
-/** Extracts the auth token from headers, falling back to query parameters. */
+/** Extracts the auth token from headers or query parameters. 헤더 또는 쿼리 파라미터에서 인증 토큰을 추출한다. */
 function requestToken(request: Request): string {
   const url = new URL(request.url);
   return normalizeAuthHeader(
@@ -270,10 +270,10 @@ function rememberPublicKey(state: AuthState, publicKey: unknown): Promise<void> 
 
 /**
  * Creates the authentication service and loads persisted credentials.
- * 인증 서비스를 만들고 영속화된 자격 증명을 읽습니다.
+ * 인증 서비스를 생성하고 영속화된 자격 증명을 불러온다.
  *
- * @param savePath - Server data directory. 서버 데이터 디렉터리입니다.
- * @returns Authentication facade. 인증 파사드입니다.
+ * @param savePath - Server data directory. 서버 데이터 디렉터리.
+ * @returns Authentication facade. 인증 파사드.
  */
 export function createAuthService(savePath: string): AuthService {
   const state: AuthState = {

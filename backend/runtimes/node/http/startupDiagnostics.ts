@@ -36,7 +36,7 @@ function readBoundedInteger(
   return parsed;
 }
 
-/** Startup timings shared by every relational storage driver. */
+/** Startup timings shared by relational storage drivers. 관계형 저장소 드라이버가 공유하는 시작 타이밍. */
 type StorageStartupSettings = {
   startupTimeoutMs: number;
   connectTimeoutMs: number;
@@ -181,7 +181,7 @@ function describeOracleTarget(
   return `${alias}${walletPath ? " (wallet configured)" : ""}`;
 }
 
-/** Vendor-agnostic connection fields a storage target may expose. */
+/** Vendor-agnostic connection fields exposed by a storage target. 저장소 대상이 노출하는 벤더 무관 연결 필드. */
 type StorageTargetDescriptor = {
   enabled?: boolean;
   connectionString?: string;
@@ -287,12 +287,7 @@ type StartupAnnotationTarget = Error & {
 
 /**
  * Stamps the active operation and scope onto a thrown error when unset.
- * 설정되지 않은 경우 던져진 에러에 활성 동작과 범위를 각인합니다.
- *
- * @param error - Thrown value. 던져진 값입니다.
- * @param operation - Startup operation to record. 기록할 시작 동작입니다.
- * @param scope - Startup scope to record. 기록할 시작 범위입니다.
- * @returns Nothing. 아무것도 반환하지 않습니다.
+ * 미설정 시 예외 객체에 활성 동작과 범위를 기록한다.
  */
 function annotateStartupError(
   error: unknown,

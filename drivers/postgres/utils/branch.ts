@@ -51,10 +51,8 @@ function assertNonEmptyId(value: unknown, label: string): string {
 
 /**
  * Ensures root branch records, linear branch links, and active branch pointers
- * exist for each specified chat that has not yet been initialized.
- *
- * @param trx - Database or transaction handle.
- * @param chatIds - Chat IDs to initialize branch graphs for.
+ * exist for each specified chat that has not been initialized yet.
+ * 아직 초기화되지 않은 각 채팅에 대해 루트 브랜치 레코드·선형 링크·활성 브랜치 포인터를 보장한다.
  */
 export async function ensureChatBranchGraphs(
   trx: DbOrTrx,
@@ -114,11 +112,8 @@ export async function ensureChatBranchGraphs(
 }
 
 /**
- * Ensures the branch graph exists for a chat and returns its active branch ID.
- *
- * @param trx - Database or transaction handle.
- * @param chatId - Chat ID to inspect or initialize.
- * @returns Active branch ID, or `null` if the chat does not exist.
+ * Ensures the branch graph exists for a chat and returns its active branch ID, or `null` if missing.
+ * 채팅의 브랜치 그래프를 보장하고 활성 브랜치 ID를 반환한다. 채팅이 없으면 `null`을 반환한다.
  */
 export async function ensureChatBranchGraph(
   trx: DbOrTrx,
@@ -143,7 +138,7 @@ export async function ensureChatBranchGraph(
   return created?.branch_id ?? null;
 }
 
-/** One branch head reached by an insert batch. */
+/** One branch head reached by an insert batch. 삽입 배치에서 도달한 브랜치 헤드. */
 type BranchHead = {
   chatId: string;
   branchId: string;
@@ -151,7 +146,7 @@ type BranchHead = {
   position: number;
 };
 
-/** Keeps the deepest inserted message per branch as the new head. */
+/** Keeps the deepest inserted message per branch as the new head. 브랜치별로 가장 깊은 삽입 메시지를 새 헤드로 유지한다. */
 function collectBranchHeads(
   incoming: readonly { chatId: string; id: string; position: number }[],
   inserted: readonly {
@@ -182,11 +177,8 @@ function collectBranchHeads(
 }
 
 /**
- * Links newly inserted messages to each chat's active branch and advances the
- * active branch head pointer.
- *
- * @param trx - Database or transaction handle.
- * @param incoming - Newly persisted message descriptors.
+ * Links newly inserted messages to each chat's active branch and advances the head pointer.
+ * 새로 삽입된 메시지를 각 채팅의 활성 브랜치에 연결하고 헤드 포인터를 전진시킨다.
  */
 export async function linkIncomingMessagesToActiveBranches(
   trx: DbOrTrx,
@@ -247,9 +239,7 @@ export async function linkIncomingMessagesToActiveBranches(
 
 /**
  * Re-parents children and branch heads before deleting messages from `chat.messages`.
- *
- * @param trx - Database or transaction handle.
- * @param deletions - Per-chat lists of message IDs being deleted.
+ * `chat.messages`에서 메시지를 삭제하기 전에 자식과 브랜치 헤드의 부모를 재연결한다.
  */
 export async function detachMessagesFromBranchGraph(
   trx: DbOrTrx,
@@ -293,10 +283,10 @@ export async function detachMessagesFromBranchGraph(
   }
 }
 
-/** Message relation row carrying its chat and message keys. */
+/** Message relation row carrying its chat and message keys. 채팅·메시지 키를 가진 메시지 관계 행. */
 type MessageRelationRow = { chat_id: string; message_id: string };
 
-/** Message relation rows loaded for one hydration pass. */
+/** Message relation rows loaded for one hydration pass. 단일 하이드레이션용으로 로드한 메시지 관계 행. */
 type HydrationRelations = {
   attributes: readonly MessageRelationRow[];
   generations: readonly MessageRelationRow[];
@@ -305,7 +295,7 @@ type HydrationRelations = {
   promptItems: readonly MessageRelationRow[];
 };
 
-/** Groups rows by their chat/message key, preserving row order. */
+/** Groups rows by chat/message key, preserving row order. 행 순서를 유지하며 채팅·메시지 키별로 묶는다. */
 function groupRowsByMessage<T extends MessageRelationRow>(
   rows: readonly T[],
 ): Map<string, T[]> {
@@ -319,7 +309,7 @@ function groupRowsByMessage<T extends MessageRelationRow>(
   return grouped;
 }
 
-/** Loads generation and prompt rows for a full hydration pass. */
+/** Loads generation and prompt rows for full hydration. 전체 하이드레이션용 생성·프롬프트 행을 로드한다. */
 function loadFullMessageRelations(
   trx: DbOrTrx,
   chatIds: readonly string[],
@@ -357,7 +347,7 @@ function loadFullMessageRelations(
   ]);
 }
 
-/** Loads the relation rows one hydration mode needs. */
+/** Loads the relation rows needed by a hydration mode. 하이드레이션 모드에 필요한 관계 행을 로드한다. */
 async function loadMessageRelations(
   trx: DbOrTrx,
   chatIds: readonly string[],
@@ -400,7 +390,7 @@ async function loadMessageRelations(
   return { attributes, generations, promptInfos, promptToggles, promptItems };
 }
 
-/** Rebuilds message rows with their loaded relation rows. */
+/** Rebuilds message rows with their loaded relation rows. 로드된 관계 행으로 메시지 행을 재구성한다. */
 function hydrateMessageRows(
   messageRows: readonly JsonObject[],
   relations: HydrationRelations,
@@ -449,12 +439,12 @@ async function hydrateMessages(
 
 /**
  * Loads ordered active-branch messages for multiple chats in one batched pass.
- * 여러 채팅의 활성 브랜치 메시지를 단일 배치 조회로 순서대로 불러옵니다.
+ * 여러 채팅의 활성 브랜치 메시지를 단일 배치 조회로 순서대로 불러온다.
  *
- * @param trx - Database or transaction handle. 데이터베이스 또는 트랜잭션 핸들입니다.
- * @param chatIds - Chat IDs to load active-branch messages for. 활성 브랜치 메시지를 조회할 채팅 ID 목록입니다.
- * @param mode - Hydration mode for returned messages. 반환할 메시지의 하이드레이션 모드입니다.
- * @returns Record mapping each requested chat ID to its ordered active-branch messages. 요청한 각 채팅 ID별 활성 브랜치 메시지 배열 맵입니다.
+ * @param trx - Database or transaction handle. 데이터베이스 또는 트랜잭션 핸들.
+ * @param chatIds - Chat IDs to load. 조회할 채팅 ID 목록.
+ * @param mode - Hydration mode. 하이드레이션 모드.
+ * @returns Record mapping each chat ID to its ordered active-branch messages. 채팅 ID별 활성 브랜치 메시지 배열 맵.
  */
 export async function loadActiveBranchMessagesMany(
   trx: DbOrTrx,
@@ -512,7 +502,7 @@ export async function loadActiveBranchMessagesMany(
   return result;
 }
 
-/** Window bounds of one branch message page. */
+/** Window bounds of a branch message page. 브랜치 메시지 페이지의 범위. */
 function branchPageWindow(
   total: number,
   options: { before?: number; limit?: number },
@@ -532,12 +522,7 @@ function branchPageWindow(
 
 /**
  * Loads a paged slice of messages along a branch path from root to head.
- *
- * @param trx - Database or transaction handle.
- * @param chatId - Chat ID.
- * @param branchId - Target branch ID.
- * @param options - Optional pagination (`before`, `limit`) and hydration `mode`.
- * @returns Message page along the requested branch.
+ * 루트에서 헤드까지의 브랜치 경로에서 메시지 페이지를 로드한다.
  */
 export async function loadBranchPage(
   trx: DbOrTrx,
@@ -597,11 +582,8 @@ export async function loadBranchPage(
 }
 
 /**
- * Lists all branches belonging to a chat ordered by creation time and ID.
- *
- * @param db - Kysely database instance.
- * @param chatId - Chat ID.
- * @returns Ordered branch summaries.
+ * Lists all branches of a chat ordered by creation time and ID.
+ * 생성 시간·ID 순으로 채팅의 모든 브랜치를 조회한다.
  */
 export async function listChatBranches(
   db: Kysely<PostgresDatabase>,
@@ -630,7 +612,7 @@ export async function listChatBranches(
   });
 }
 
-/** Branch rows of one chat joined with its active branch pointer. */
+/** Branch rows of a chat joined with its active branch pointer. 활성 브랜치 포인터와 조인한 채팅 브랜치 행. */
 async function loadBranchRowsWithActive(trx: DbOrTrx, chatId: string) {
   return trx
     .selectFrom("chat.branches as branch")
@@ -651,7 +633,7 @@ async function loadBranchRowsWithActive(trx: DbOrTrx, chatId: string) {
     .execute();
 }
 
-/** Link summaries for branch-linked message rows. */
+/** Link summaries for branch-linked message rows. 브랜치 연결 메시지 행의 링크 요약. */
 function mapBranchLinks(rows: readonly JsonObject[]) {
   return rows.map((row) => ({
     messageId: String(row.id),
@@ -665,10 +647,7 @@ function mapBranchLinks(rows: readonly JsonObject[]) {
 
 /**
  * Loads the complete branch graph (branches, active branch ID, messages, links) for a chat.
- *
- * @param db - Kysely database instance.
- * @param chatId - Chat ID.
- * @returns Full chat branch graph data.
+ * 채팅의 전체 브랜치 그래프(브랜치·활성 ID·메시지·링크)를 로드한다.
  */
 export async function loadChatBranchGraph(
   db: Kysely<PostgresDatabase>,
@@ -701,13 +680,8 @@ export async function loadChatBranchGraph(
 }
 
 /**
- * Loads a paginated slice of the chat branch graph.
- *
- * @param db - Kysely database instance.
- * @param chatId - Chat ID.
- * @param rawOffset - Zero-based offset into branch-linked messages.
- * @param rawLimit - Maximum number of linked messages to load (capped at 1000).
- * @returns Paginated branch graph data.
+ * Loads a paginated slice of the chat branch graph (`rawLimit` capped at 1000).
+ * 채팅 브랜치 그래프의 페이지 구간을 로드한다(`rawLimit` 최대 1000).
  */
 export async function loadChatBranchGraphPage(
   db: Kysely<PostgresDatabase>,
@@ -757,12 +731,7 @@ export async function loadChatBranchGraphPage(
 
 /**
  * Loads messages scoped to a specific branch.
- *
- * @param db - Kysely database instance.
- * @param chatId - Chat ID.
- * @param branchId - Branch ID to read messages from.
- * @param options - Optional message limit and hydration mode.
- * @returns Ordered messages along the specified branch.
+ * 지정한 브랜치의 메시지를 로드한다.
  */
 export async function loadBranchMessages(
   db: Kysely<PostgresDatabase>,
@@ -786,7 +755,7 @@ export async function loadBranchMessages(
   });
 }
 
-/** Validated fields of one chat branch creation request. */
+/** Validated fields of a branch creation request. 검증된 브랜치 생성 요청 필드. */
 type ChatBranchCreateRequest = {
   chatId: string;
   branchId: string;
@@ -796,7 +765,7 @@ type ChatBranchCreateRequest = {
   createdAt: number;
 };
 
-/** Validates and normalizes one chat branch creation request. */
+/** Validates and normalizes a branch creation request. 브랜치 생성 요청을 검증·정규화한다. */
 function normalizeBranchCreateInput(
   input: SqlCreateChatBranchInput,
 ): ChatBranchCreateRequest {
@@ -824,7 +793,7 @@ function normalizeBranchCreateInput(
   };
 }
 
-/** Resolves the parent branch to fork from, checking that it exists. */
+/** Resolves the parent branch to fork from and verifies it exists. 분기할 부모 브랜치를 찾고 존재를 확인한다. */
 async function resolveParentBranchId(
   trx: DbOrTrx,
   chatId: string,
@@ -853,7 +822,7 @@ async function resolveParentBranchId(
   return parentBranchId;
 }
 
-/** Inserts the new branch row and activates it. */
+/** Inserts the new branch row and activates it. 새 브랜치 행을 삽입하고 활성화한다. */
 async function insertChatBranch(
   trx: DbOrTrx,
   request: ChatBranchCreateRequest,
@@ -895,11 +864,7 @@ async function insertChatBranch(
 
 /**
  * Creates a new branch on a chat and activates it atomically.
- *
- * @param db - Kysely database instance.
- * @param input - Branch creation parameters.
- * @param onRevision - Optional callback invoked with the new storage revision.
- * @returns Summary of the newly created branch.
+ * 채팅에 새 브랜치를 생성하고 원자적으로 활성화한다.
  */
 export async function createChatBranch(
   db: Kysely<PostgresDatabase>,
@@ -927,11 +892,7 @@ export async function createChatBranch(
 
 /**
  * Sets the active branch pointer for a chat.
- *
- * @param db - Kysely database instance.
- * @param chatId - Chat ID.
- * @param branchId - Existing branch ID to activate.
- * @param onRevision - Optional callback invoked with the new storage revision.
+ * 채팅의 활성 브랜치 포인터를 설정한다.
  */
 export async function activateChatBranch(
   db: Kysely<PostgresDatabase>,

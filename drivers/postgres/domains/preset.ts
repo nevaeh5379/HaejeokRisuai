@@ -14,8 +14,8 @@ import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } f
 const presetLog = namespaceLogger("preset");
 
 /**
- * PostgreSQL `PresetStorage` implementation conforming to `ISqlStorage["preset"]`.
- * `ISqlStorage["preset"]` 계약을 구현하는 PostgreSQL `PresetStorage` 클래스입니다.
+ * PostgreSQL `ISqlStorage["preset"]` implementation.
+ * PostgreSQL `ISqlStorage["preset"]` 구현체다.
  */
 
 export class PresetStorage implements ISqlStorageDomain<"preset"> {
@@ -71,7 +71,8 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
 
 
   /**
-   * Creates a handle without querying or checking existence
+   * Creates a handle without querying or checking existence.
+   * 조회나 존재 확인 없이 핸들을 생성한다.
    */
   ref(id: string): Preset {
     return new Preset(
@@ -82,7 +83,8 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
   }
 
   /**
-   * Checks existence; rejects if missing
+   * Checks existence and returns a handle; rejects if missing.
+   * 존재를 확인해 핸들을 반환하며, 없으면 거부한다.
    */
   async load(id: string): Promise<Preset> {
     const startedAt = Date.now();
@@ -102,7 +104,8 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
   }
 
   /**
-   * Reads only requested fields, excluding unrelated prompts and model settings
+   * Reads only requested fields, excluding unrelated prompts and model settings.
+   * 무관한 프롬프트와 모델 설정을 제외하고 요청된 필드만 읽는다.
    */
   async read<K extends keyof PresetFields>(
       id: string,
@@ -133,7 +136,8 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
   }
 
   /**
-   * Update preset fields
+   * Updates preset fields.
+   * 프리셋 필드를 수정한다.
    */
   async update(id: string, patch: PresetUpdate): Promise<void> {
     const startedAt = Date.now();
@@ -183,7 +187,8 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
   }
 
   /**
-   * Create new preset
+   * Creates a new preset.
+   * 새 프리셋을 생성한다.
    */
   async create(name: string): Promise<Preset> {
     const startedAt = Date.now();
@@ -228,7 +233,8 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
   }
 
   /**
-   * Delete preset
+   * Deletes a preset.
+   * 프리셋을 삭제한다.
    */
   async delete(id: string): Promise<void> {
     const startedAt = Date.now();
@@ -290,7 +296,8 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
   }
 
   /**
-   * Count total presets
+   * Counts total presets.
+   * 전체 프리셋 수를 반환한다.
    */
   async count(): Promise<number> {
     const startedAt = Date.now();
@@ -308,7 +315,8 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
   }
 
   /**
-   * Ordered by position then ID; always includes identity and ordering
+   * Lists presets ordered by position then ID; always includes identity and ordering.
+   * 위치·ID 순으로 프리셋을 조회하며, 항상 식별자와 정렬 정보를 포함한다.
    */
   async list<K extends keyof PresetFields = never>(
       options: { offset: number; limit: number },
@@ -351,7 +359,8 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
   }
 
   /**
-   * Move preset to new position
+   * Moves a preset to a new position.
+   * 프리셋을 새 위치로 이동한다.
    */
   async move(id: string, position: number): Promise<void> {
     presetUtils.validateMovePosition(position);
@@ -425,7 +434,8 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
 
   readonly active = {
     /**
-     * Get active preset
+     * Gets the active preset.
+     * 활성 프리셋을 조회한다.
      */
     get: async (): Promise<Preset | null> => {
       const startedAt = Date.now();
@@ -453,7 +463,8 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
     },
 
     /**
-     * Set active preset
+     * Sets the active preset.
+     * 활성 프리셋을 설정한다.
      */
     set: async (id: string): Promise<void> => {
       const startedAt = Date.now();

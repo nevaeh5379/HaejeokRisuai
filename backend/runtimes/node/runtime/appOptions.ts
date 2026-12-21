@@ -71,12 +71,10 @@ const recoveryApiPrefixes = [
 
 /**
  * Checks whether an API path stays available while SQL storage is recovering.
- * SQL 저장소 복구 중에도 사용할 수 있는 API 경로인지 검사합니다.
+ * SQL 저장소 복구 중에도 사용할 수 있는 API 경로인지 검사한다.
  *
- * @param requestPath - Request path without the query. 쿼리를 제외한 요청
- *   경로입니다.
- * @returns Whether the path is part of the recovery surface. 복구 표면에
- *   속하는 경로인지 여부입니다.
+ * @param requestPath - Request path without the query. 쿼리를 제외한 요청 경로.
+ * @returns Whether the path is part of the recovery surface. 복구 표면에 속하는 경로 여부.
  */
 function isRecoveryApiRequest(requestPath: string): boolean {
   return recoveryApiPrefixes.some(
@@ -86,12 +84,10 @@ function isRecoveryApiRequest(requestPath: string): boolean {
 
 /**
  * Checks whether a request is allowed to drive an in-progress restore.
- * 진행 중인 복원을 제어할 수 있는 요청인지 검사합니다.
+ * 진행 중인 복원을 제어할 수 있는 요청인지 검사한다.
  *
- * @param requestPath - Request path without the query. 쿼리를 제외한 요청
- *   경로입니다.
- * @returns Whether the request controls finalization. finalize를 제어하는
- *   요청인지 여부입니다.
+ * @param requestPath - Request path without the query. 쿼리를 제외한 요청 경로.
+ * @returns Whether the request controls finalization. finalize를 제어하는 요청 여부.
  */
 function isFinalizeControlRequest(requestPath: string): boolean {
   return (
@@ -105,10 +101,10 @@ function isFinalizeControlRequest(requestPath: string): boolean {
 
 /**
  * Builds the public request URL used for OAuth redirects.
- * OAuth 리다이렉트에 쓰는 공개 요청 URL을 만듭니다.
+ * OAuth 리다이렉트에 쓰는 공개 요청 URL을 생성한다.
  *
- * @param request - Incoming Web Request. 들어오는 Web Request입니다.
- * @returns Absolute public request URL. 절대 공개 요청 URL입니다.
+ * @param request - Incoming Web Request. 들어오는 Web Request.
+ * @returns Absolute public request URL. 절대 공개 요청 URL.
  */
 function getRequestUrl(request: Request): URL {
   const url = new URL(request.url);
@@ -122,7 +118,7 @@ function getRequestUrl(request: Request): URL {
   return new URL(url.pathname + url.search, `${protocol}://${host}`);
 }
 
-/** Wraps one response body so the finalize gate releases on completion. 완료가 될 때까지 finalize 게이트를 유지하기 위해 응답 본문을 감쌉니다. */
+/** Wraps one response body so the finalize gate releases on completion. 완료될 때까지 finalize 게이트를 유지하도록 응답 본문을 감싼다. */
 function trackResponseBody(
   response: Response,
   body: ReadableStream<Uint8Array>,
@@ -159,7 +155,7 @@ function trackResponseBody(
   });
 }
 
-/** Builds the middleware that rejects API calls while storage is down. 저장소 장애 중 API 호출을 거절하는 미들웨어를 만듭니다. */
+/** Builds the middleware that rejects API calls while storage is down. 저장소 장애 중 API 호출을 거절하는 미들웨어를 생성한다. */
 function createStorageReadyMiddleware(services: NodeServices) {
   return async (c: Context, next: () => Promise<void>) => {
     if (services.storage.isReady() || isRecoveryApiRequest(c.req.path)) {
@@ -177,7 +173,7 @@ function createStorageReadyMiddleware(services: NodeServices) {
   };
 }
 
-/** Builds the middleware that serializes writes around the finalize gate. finalize 게이트 주변에서 쓰기를 직렬화하는 미들웨어를 만듭니다. */
+/** Builds the middleware that serializes writes around the finalize gate. finalize 게이트 주변에서 쓰기를 직렬화하는 미들웨어를 생성한다. */
 function createFinalizeGateMiddleware(
   services: NodeServices,
   gate: FinalizeGateView,
@@ -225,7 +221,7 @@ function createFinalizeGateMiddleware(
   };
 }
 
-/** Registers the per-route auth limiters. 라우트별 인증 속도 제한기를 등록합니다. */
+/** Registers the per-route auth limiters. 라우트별 인증 속도 제한기를 등록한다. */
 function registerAuthRouteLimiters(
   app: Hono,
   services: NodeServices,
@@ -240,10 +236,10 @@ function registerAuthRouteLimiters(
 
 /**
  * Creates the process-wide Hono middleware registration callback.
- * 프로세스 전역 Hono 미들웨어 등록 콜백을 만듭니다.
+ * 프로세스 전역 Hono 미들웨어 등록 콜백을 생성한다.
  *
- * @param services - Long-lived services. 장기 서비스입니다.
- * @returns Middleware registration callback. 미들웨어 등록 콜백입니다.
+ * @param services - Long-lived services. 장기 서비스.
+ * @returns Middleware registration callback. 미들웨어 등록 콜백.
  */
 function configureMiddleware(services: NodeServices) {
   const gate = viewFinalizeGate(services.storageSync.finalizeGate);
@@ -268,10 +264,10 @@ function configureMiddleware(services: NodeServices) {
 /**
  * Creates the Hono-native route registration callback for executors and
  * backup routes.
- * 실행기와 백업 라우트를 위한 Hono 네이티브 라우트 등록 콜백을 만듭니다.
+ * 실행기와 백업 라우트를 위한 Hono 네이티브 라우트 등록 콜백을 생성한다.
  *
- * @param services - Long-lived services. 장기 서비스입니다.
- * @returns Route registration callback. 라우트 등록 콜백입니다.
+ * @param services - Long-lived services. 장기 서비스.
+ * @returns Route registration callback. 라우트 등록 콜백.
  */
 function configureRoutes(services: NodeServices) {
   return (app: Hono): void => {
@@ -335,7 +331,7 @@ function configureRoutes(services: NodeServices) {
   };
 }
 
-/** Builds the db-config route section. db-config 라우트 섹션을 만듭니다. */
+/** Builds the db-config route section. db-config 라우트 섹션을 생성한다. */
 function buildDbConfigSection(
   services: NodeServices,
   storage: NodeServices["storage"],
@@ -384,7 +380,7 @@ function buildDbConfigSection(
   };
 }
 
-/** Builds the auth and oauth route sections. 인증 및 OAuth 라우트 섹션을 만듭니다. */
+/** Builds the auth and oauth route sections. 인증 및 OAuth 라우트 섹션을 생성한다. */
 function buildAuthSections(
   services: NodeServices,
   auth: NodeServices["auth"],
@@ -410,7 +406,7 @@ function buildAuthSections(
   };
 }
 
-/** Builds the utility, system, realtime, and push route sections. 유틸리티·시스템·실시간·푸시 라우트 섹션을 만듭니다. */
+/** Builds the utility, system, realtime, and push route sections. 유틸리티·시스템·실시간·푸시 라우트 섹션을 생성한다. */
 function buildSimpleSections(
   services: NodeServices,
   storage: NodeServices["storage"],
@@ -463,7 +459,7 @@ function buildSimpleSections(
   };
 }
 
-/** Builds the postgres-config route section. postgres-config 라우트 섹션을 만듭니다. */
+/** Builds the postgres-config route section. postgres-config 라우트 섹션을 생성한다. */
 function buildPostgresConfigSection(
   services: NodeServices,
   storage: NodeServices["storage"],
@@ -492,7 +488,7 @@ function buildPostgresConfigSection(
   };
 }
 
-/** Builds the storage-sync route section. 저장소 동기화 라우트 섹션을 만듭니다. */
+/** Builds the storage-sync route section. 저장소 동기화 라우트 섹션을 생성한다. */
 function buildStorageSyncSection(
   services: NodeServices,
   storage: NodeServices["storage"],
@@ -531,12 +527,12 @@ function buildStorageSyncSection(
   };
 }
 
-/** Encodes one logical asset name to its hex storage key. 하나의 논리 자산 이름을 16진수 저장소 키로 인코딩합니다. */
+/** Encodes one logical asset name to its hex storage key. 논리 자산 이름을 16진수 저장소 키로 인코딩한다. */
 function hexAssetKey(key: string): string {
   return String(keyToHex(key));
 }
 
-/** Removes active-storage assets for one delete operation. 삭제 작업 하나의 활성 저장소 자산을 제거합니다. */
+/** Removes active-storage assets for one delete operation. 삭제 작업의 활성 저장소 자산을 제거한다. */
 async function removeActiveAssets(
   assetStorage: AssetManagerView,
   keys: string[],
@@ -545,7 +541,7 @@ async function removeActiveAssets(
   return { deleted: keys.length };
 }
 
-/** Streams one asset upload through the active storage writer. 활성 저장소 기록기를 통해 자산 업로드 하나를 스트리밍합니다. */
+/** Streams one asset upload through the active storage writer. 활성 저장소 기록기를 통해 자산 업로드를 스트리밍한다. */
 async function writeAssetUpload(
   services: NodeServices,
   assetStorage: AssetManagerView,
@@ -580,7 +576,7 @@ async function writeAssetUpload(
   }
 }
 
-/** Removes asset keys from storage and the catalog. 저장소와 카탈로그에서 자산 키를 제거합니다. */
+/** Removes asset keys from storage and the catalog. 저장소와 카탈로그에서 자산 키를 제거한다. */
 async function deleteAssetKeys(
   services: NodeServices,
   assetStorage: AssetManagerView,
@@ -602,7 +598,7 @@ async function deleteAssetKeys(
   return result;
 }
 
-/** Builds the asset mutation operations. 자산 변경 작업을 만듭니다. */
+/** Builds the asset mutation operations. 자산 변경 작업을 생성한다. */
 function buildAssetOperations(
   services: NodeServices,
   assetStorage: AssetManagerView,
@@ -660,7 +656,7 @@ function buildAssetOperations(
   };
 }
 
-/** Builds the asset route section. 자산 라우트 섹션을 만듭니다. */
+/** Builds the asset route section. 자산 라우트 섹션을 생성한다. */
 function buildAssetSection(
   services: NodeServices,
   assetStorage: AssetManagerView,
@@ -691,7 +687,7 @@ function buildAssetSection(
   };
 }
 
-/** Builds the bulk route section. 벌크 라우트 섹션을 만듭니다. */
+/** Builds the bulk route section. 벌크 라우트 섹션을 생성한다. */
 function buildBulkSection(
   services: NodeServices,
   assetStorage: AssetManagerView,
@@ -719,7 +715,7 @@ function buildBulkSection(
   };
 }
 
-/** Builds the proxy route section. 프록시 라우트 섹션을 만듭니다. */
+/** Builds the proxy route section. 프록시 라우트 섹션을 생성한다. */
 function buildProxySection(services: NodeServices): ProxyRouteDependencies {
   return {
     limiter: services.authenticatedLimiter,
@@ -745,10 +741,10 @@ function buildProxySection(services: NodeServices): ProxyRouteDependencies {
 
 /**
  * Builds the root Hono app dependencies from the service container.
- * 서비스 컨테이너에서 루트 Hono 앱 의존성을 만듭니다.
+ * 서비스 컨테이너에서 루트 Hono 앱 의존성을 생성한다.
  *
- * @param services - Long-lived services. 장기 서비스입니다.
- * @returns Hono app options. Hono 앱 옵션입니다.
+ * @param services - Long-lived services. 장기 서비스.
+ * @returns Hono app options. Hono 앱 옵션.
  */
 export function createNodeAppOptions(
   services: NodeServices,

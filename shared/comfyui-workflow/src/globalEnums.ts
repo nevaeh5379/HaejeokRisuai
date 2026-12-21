@@ -132,9 +132,10 @@ export enum Alignment {
 
 /**
  * Checks if the bitwise {@link flag} is set in the {@link flagSet}.
- * @param flagSet The unknown set of flags - will be checked for the presence of {@link flag}
- * @param flag The flag to check for
- * @returns `true` if the flag is set, `false` otherwise.
+ * 비트 {@link flag}가 {@link flagSet}에 설정되어 있는지 검사함.
+ * @param flagSet - The flag set to check for the presence of {@link flag}. {@link flag} 포함 여부를 확인할 플래그 집합.
+ * @param flag - The flag to check for. 확인할 플래그.
+ * @returns `true` if the flag is set, `false` otherwise. 플래그가 설정되어 있으면 `true`, 아니면 `false`.
  */
 export function hasFlag(flagSet: number, flag: number): boolean {
   return (flagSet & flag) === flag;
