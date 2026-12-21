@@ -1,5 +1,6 @@
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { JsonObject } from "@risuai/protocol/json.ts";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { getHelpMessage } from "src/lang";
@@ -463,10 +464,10 @@ async function currentContext(): Promise<SettingContext> {
     position: 0,
     name: "",
   };
-  const db = {
+  const db: Partial<SettingsState> = {
     ...createPresetSettings(),
     ...settingValues,
-  } as unknown as SettingsState;
+  };
   return {
     db,
     preset,
@@ -517,7 +518,7 @@ let englishMessagesPromise: Promise<LocaleMessages> | null = null;
  */
 function getEnglishMessages(): Promise<LocaleMessages> {
   englishMessagesPromise ??= import("../../../messages/en.json").then(
-    (mod) => mod.default as LocaleMessages,
+    (mod) => parseJsonObject(mod.default) ?? {},
   );
   return englishMessagesPromise;
 }
@@ -544,64 +545,227 @@ function englishHelp(
   const value = english[`help_${item.helpKey}`];
   return typeof value === "string" ? value : "";
 }
-function rankMatch(
-  query: string,
-  terms: string[],
-  primaryLabel: string,
-  secondaryLabel: string,
-  keywords: string[] | undefined,
-  primaryHelp: string,
-  secondaryHelp: string,
-): number {
-  const labelText = secondaryLabel
-    ? `${primaryLabel} ${secondaryLabel}`.toLowerCase()
-    : primaryLabel.toLowerCase();
-  const keywordText =
-    keywords && keywords.length > 0 ? keywords.join(" ").toLowerCase() : "";
-  const helpText = secondaryHelp
-    ? `${primaryHelp} ${secondaryHelp}`.toLowerCase()
-    : primaryHelp.toLowerCase();
-  const allText = `${labelText} ${keywordText} ${helpText}`;
+/** Lowercases `secondary` and joins it to `primary`, or lowercases `primary` alone. */
+function lowerCombine(primary: string, secondary: string): string {
+  return secondary
+    ? `${primary} ${secondary}`.toLowerCase()
+    : primary.toLowerCase();
+}
 
-  for (let i = 0; i < terms.length; i++) {
-    if (!allText.includes(terms[i])) return -1;
-  }
+/**
+ * Lowercases and joins keyword lists, or returns an empty string.
+ * 키워드 목록을 소문자화하여 결합하거나 빈 문자열을 반환합니다.
+ *
+ * @param keywords - Keyword list, if any. / 키워드 목록(있는 경우).
+ * @returns Lowercased joined keywords. / 소문자화하여 결합된 키워드.
+ */
+function keywordsToLower(keywords: string[] | undefined): string {
+  return keywords && keywords.length > 0
+    ? keywords.join(" ").toLowerCase()
+    : "";
+}
 
-  if (
-    primaryLabel.toLowerCase() === query ||
-    (secondaryLabel && secondaryLabel.toLowerCase() === query)
-  ) {
-    return 0;
+/**
+ * Checks that every search term occurs inside the given text.
+ * 모든 검색어가 주어진 텍스트 안에 나타나는지 확인합니다.
+ *
+ * @param text - Text to scan. / 스캔할 텍스트.
+ * @param terms - Search terms. / 검색어.
+ * @returns True when all terms are contained. / 모든 검색어가 포함되면 true.
+ */
+function containsAllTerms(text: string, terms: string[]): boolean {
+  for (const term of terms) {
+    if (!text.includes(term)) return false;
   }
-  if (
-    primaryLabel.toLowerCase().startsWith(query) ||
-    (secondaryLabel && secondaryLabel.toLowerCase().startsWith(query))
-  ) {
+  return true;
+}
+
+/** Input bundle for ranking one search result against the query. */
+type RankMatchInput = {
+  query: string;
+  terms: string[];
+  primaryLabel: string;
+  secondaryLabel: string;
+  keywords: string[] | undefined;
+  primaryHelp: string;
+  secondaryHelp: string;
+};
+
+/** Precomputed lowercase text used for ranking one search result. */
+type RankTexts = {
+  allText: string;
+  labelText: string;
+  keywordText: string;
+};
+
+/**
+ * Builds the lowercase label/keyword/help texts for a ranking pass.
+ * 순위 산정을 위한 소문자 라벨/키워드/도움말 텍스트를 구성합니다.
+ *
+ * @param input - Rank input bundle. / 순위 입력 번들.
+ * @returns Lowercase texts for ranking. / 순위를 위한 소문자 텍스트.
+ */
+function buildRankTexts(input: RankMatchInput): RankTexts {
+  const labelText = lowerCombine(input.primaryLabel, input.secondaryLabel);
+  const keywordText = keywordsToLower(input.keywords);
+  const helpText = lowerCombine(input.primaryHelp, input.secondaryHelp);
+  return {
+    allText: `${labelText} ${keywordText} ${helpText}`,
+    labelText,
+    keywordText,
+  };
+}
+
+function rankMatch(input: RankMatchInput): number {
+  const texts = buildRankTexts(input);
+  if (!containsAllTerms(texts.allText, input.terms)) return -1;
+
+  const primaryLower = input.primaryLabel.toLowerCase();
+  const secondaryLower = input.secondaryLabel.toLowerCase();
+  if (primaryLower === input.query || secondaryLower === input.query) return 0;
+  if (primaryLower.startsWith(input.query) || secondaryLower.startsWith(input.query)) {
     return 1;
   }
-
-  let allInLabel = true;
-  for (let i = 0; i < terms.length; i++) {
-    if (!labelText.includes(terms[i])) {
-      allInLabel = false;
-      break;
-    }
-  }
-
-  if (allInLabel) return 2;
-
-  if (keywordText) {
-    let allInKeywords = true;
-    for (let i = 0; i < terms.length; i++) {
-      if (!keywordText.includes(terms[i])) {
-        allInKeywords = false;
-        break;
-      }
-    }
-
-    if (allInKeywords) return 3;
+  if (containsAllTerms(texts.labelText, input.terms)) return 2;
+  if (texts.keywordText !== "" && containsAllTerms(texts.keywordText, input.terms)) {
+    return 3;
   }
   return 4;
+}
+
+/** Query-wide context shared by all ranking passes of one search. */
+type SearchRankContext = {
+  query: string;
+  terms: string[];
+  englishMessages: LocaleMessages;
+};
+
+/**
+ * Builds one ranked search result for a visible settings item, or null when
+ * the item does not match the query.
+ * 표시 가능한 설정 항목에 대해 순위가 매겨진 검색 결과 하나를 만들며,
+ * 쿼리와 일치하지 않으면 null을 반환합니다.
+ *
+ * @param source - Search source the item belongs to. / 항목이 속한 검색 소스.
+ * @param item - Visible settings item. / 표시 가능한 설정 항목.
+ * @param rankCtx - Shared query context. / 공유되는 쿼리 컨텍스트.
+ * @returns The ranked result, or null. / 순위가 매겨진 결과 또는 null.
+ */
+function rankSourceItem(
+  source: SearchSource,
+  item: SettingItem,
+  rankCtx: SearchRankContext,
+): SettingSearchResult | null {
+  const label = getLabel(item);
+  if (!label) return null;
+  const help = itemHelp(item);
+  const rank = rankMatch({
+    query: rankCtx.query,
+    terms: rankCtx.terms,
+    primaryLabel: label,
+    secondaryLabel: englishLabel(item, rankCtx.englishMessages),
+    keywords: item.keywords,
+    primaryHelp: help,
+    secondaryHelp: englishHelp(item, rankCtx.englishMessages),
+  });
+  if (rank < 0) return null;
+  return {
+    key: `${source.menuIndex}:${source.subTab ?? ""}:${item.id}`,
+    label,
+    location: [source.pageLabel(), source.tabLabel?.()]
+      .filter(Boolean)
+      .join(" · "),
+    help: help || undefined,
+    target: {
+      kind: "menu",
+      menuIndex: source.menuIndex,
+      subTab: source.subTab,
+      itemId: item.id,
+    },
+    rank,
+  };
+}
+
+/**
+ * Collects ranked results for all visible items of one search source.
+ * 하나의 검색 소스에서 표시 가능한 모든 항목에 대한 순위 결과를 수집합니다.
+ *
+ * @param source - Search source to scan. / 스캔할 검색 소스.
+ * @param ctx - Settings context for visibility checks. / 표시 조건 검사를 위한 설정 컨텍스트.
+ * @param rankCtx - Shared query context. / 공유되는 쿼리 컨텍스트.
+ * @returns Ranked results in source order. / 소스 순서의 순위 결과.
+ */
+function collectSourceResults(
+  source: SearchSource,
+  ctx: SettingContext,
+  rankCtx: SearchRankContext,
+): SettingSearchResult[] {
+  const visibleItems: SettingItem[] = [];
+  collectVisible(source.items, ctx, visibleItems);
+  const results: SettingSearchResult[] = [];
+  for (const item of visibleItems) {
+    const result = rankSourceItem(source, item, rankCtx);
+    if (result) results.push(result);
+  }
+  return results;
+}
+
+/**
+ * Checks whether a manual search entry is available on the current platform.
+ * 수동 검색 항목이 현재 플랫폼에서 사용 가능한지 확인합니다.
+ *
+ * @param entry - Manual entry to check. / 확인할 수동 항목.
+ * @returns True when the entry is visible. / 항목이 표시되면 true.
+ */
+function isManualEntryVisible(entry: ManualEntry): boolean {
+  if (
+    isTauri &&
+    (entry.target.kind === "dbExplorer" ||
+      entry.target.kind === "storageExplorer")
+  ) {
+    return false;
+  }
+  if (
+    entry.target.kind === "menu" &&
+    !isMenuAvailable(entry.target.menuIndex)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Builds one ranked result for a manual entry, or null when it does not
+ * match the query.
+ * 수동 항목에 대해 순위가 매겨진 결과 하나를 만들며, 쿼리와 일치하지
+ * 않으면 null을 반환합니다.
+ *
+ * @param entry - Manual entry to rank. / 순위 산정할 수동 항목.
+ * @param rankCtx - Shared query context. / 공유되는 쿼리 컨텍스트.
+ * @returns The ranked result, or null. / 순위가 매겨진 결과 또는 null.
+ */
+function rankManualEntry(
+  entry: ManualEntry,
+  rankCtx: SearchRankContext,
+): SettingSearchResult | null {
+  const label = entry.label();
+  const rank = rankMatch({
+    query: rankCtx.query,
+    terms: rankCtx.terms,
+    primaryLabel: label,
+    secondaryLabel: "",
+    keywords: entry.keywords,
+    primaryHelp: "",
+    secondaryHelp: "",
+  });
+  if (rank < 0) return null;
+  return {
+    key: entry.id,
+    label,
+    location: entry.location?.() ?? "",
+    target: entry.target,
+    rank,
+  };
 }
 
 export async function searchSettings(
@@ -613,70 +777,18 @@ export async function searchSettings(
   if (terms.length === 0) return [];
   const ctx = await currentContext();
   const englishMessages = await getEnglishMessages();
+  const rankCtx: SearchRankContext = { query, terms, englishMessages };
   const results: SettingSearchResult[] = [];
-  const visibleItems: SettingItem[] = [];
 
   for (const source of sources) {
     if (!isMenuAvailable(source.menuIndex)) continue;
-    visibleItems.length = 0;
-    collectVisible(source.items, ctx, visibleItems);
-    for (let i = 0; i < visibleItems.length; i++) {
-      const item = visibleItems[i];
-      const label = getLabel(item);
-      if (!label) continue;
-      const help = itemHelp(item);
-      const rank = rankMatch(
-        query,
-        terms,
-        label,
-        englishLabel(item, englishMessages),
-        item.keywords,
-        help,
-        englishHelp(item, englishMessages),
-      );
-      if (rank < 0) continue;
-      results.push({
-        key: `${source.menuIndex}:${source.subTab ?? ""}:${item.id}`,
-        label,
-        location: [source.pageLabel(), source.tabLabel?.()]
-          .filter(Boolean)
-          .join(" · "),
-        help: help || undefined,
-        target: {
-          kind: "menu",
-          menuIndex: source.menuIndex,
-          subTab: source.subTab,
-          itemId: item.id,
-        },
-        rank,
-      });
-    }
+    results.push(...collectSourceResults(source, ctx, rankCtx));
   }
 
   for (const entry of manualEntries) {
-    if (
-      isTauri &&
-      (entry.target.kind === "dbExplorer" ||
-        entry.target.kind === "storageExplorer")
-    ) {
-      continue;
-    }
-    if (
-      entry.target.kind === "menu" &&
-      !isMenuAvailable(entry.target.menuIndex)
-    ) {
-      continue;
-    }
-    const label = entry.label();
-    const rank = rankMatch(query, terms, label, "", entry.keywords, "", "");
-    if (rank < 0) continue;
-    results.push({
-      key: entry.id,
-      label,
-      location: entry.location?.() ?? "",
-      target: entry.target,
-      rank,
-    });
+    if (!isManualEntryVisible(entry)) continue;
+    const result = rankManualEntry(entry, rankCtx);
+    if (result) results.push(result);
   }
 
   results.sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label));
@@ -692,7 +804,8 @@ export function scrollToSettingAnchor(itemId: string, attempt = 0): void {
   const wrapper = document.querySelector<HTMLElement>(
     `[data-setting-id="${CSS.escape(itemId)}"]`,
   );
-  const target = (wrapper?.firstElementChild as HTMLElement | null) ?? wrapper;
+  const child = wrapper?.firstElementChild;
+  const target: Element | null = child ?? wrapper;
   if (target) {
     target.scrollIntoView({ behavior: "smooth", block: "center" });
     target.animate(

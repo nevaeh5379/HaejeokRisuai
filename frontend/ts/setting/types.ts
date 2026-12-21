@@ -30,7 +30,7 @@ import type { LLMModel } from "../model/types";
  * Context passed to condition functions for visibility checks
  */
 export interface SettingContext {
-  db: SettingsState;
+  db: Partial<SettingsState>;
   preset: PresetState;
   modelInfo: LLMModel;
   subModelInfo: LLMModel;
@@ -187,18 +187,19 @@ export interface SettingItem {
    * Receives each domain separately so callbacks cannot mistake a partial
    * store for the complete database.
    */
-  getValue?: (ctx: SettingContext) => any;
+  getValue?: (ctx: SettingContext) => unknown;
 
   /**
    * Optional setter function for the setting's value.
-   * TODO: Consider making SettingItem generic or using discriminated unions to eliminate `any` from accessor signatures.
+   * Values flow through the data-driven UI untyped; consumers narrow at runtime.
+   * 값은 데이터 기반 UI를 통해 타입 없이 흐르며, 소비 측에서 런타임에 좁힙니다.
    */
-  setValue?: (ctx: SettingContext, val: any) => void;
+  setValue?: (ctx: SettingContext, val: unknown) => void;
 
   /**
    * Optional callback fired when the value changes (useful for side-effects like CSS updates)
    */
-  onChange?: (val: any, ctx: SettingContext) => void;
+  onChange?: (val: unknown, ctx: SettingContext) => void;
 }
 
 /**

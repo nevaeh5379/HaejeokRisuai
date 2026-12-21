@@ -350,33 +350,49 @@ export const modelSpecificParameterItems: SettingItem[] = [
  * All basic parameter items combined for Parameters tab
  * Order: maxContext, maxResponse, seed, thinkingType, thinkingTokens, adaptiveThinkingEffort, temperature, topK, minP, topA, repetitionPenalty, reasoningEffort, verbosity, topP, frequencyPenalty, presencePenalty
  */
+/**
+ * Selects items by id, preserving the given order and skipping missing ids.
+ * 지정된 순서를 유지하며 id로 항목을 선택하고, 없는 id는 건너뜁니다.
+ */
+function pickItemsByIds(
+  items: SettingItem[],
+  ids: readonly string[],
+): SettingItem[] {
+  const result: SettingItem[] = [];
+  for (const id of ids) {
+    const found = items.find((item) => item.id === id);
+    if (found) result.push(found);
+  }
+  return result;
+}
+
 export const allBasicParameterItems: SettingItem[] = [
   // Basic settings (always shown)
   ...basicParameterItems,
   seedSetting,
 
   // Model-specific sampling parameters (in user-specified order)
-  modelSpecificParameterItems.find((i) => i.id === "params.thinkingType")!,
-  modelSpecificParameterItems.find(
-    (i) => i.id === "params.deepseekThinkingType",
-  )!,
-  modelSpecificParameterItems.find((i) => i.id === "params.thinkingTokens")!,
-  modelSpecificParameterItems.find(
-    (i) => i.id === "params.adaptiveThinkingEffort",
-  )!,
-  modelSpecificParameterItems.find(
-    (i) => i.id === "params.deepseekReasoningEffort",
-  )!,
+  ...pickItemsByIds(modelSpecificParameterItems, [
+    "params.thinkingType",
+    "params.deepseekThinkingType",
+    "params.thinkingTokens",
+    "params.adaptiveThinkingEffort",
+    "params.deepseekReasoningEffort",
+  ]),
   ...samplingParameterItems, // temperature
-  modelSpecificParameterItems.find((i) => i.id === "params.topK")!,
-  modelSpecificParameterItems.find((i) => i.id === "params.minP")!,
-  modelSpecificParameterItems.find((i) => i.id === "params.topA")!,
-  modelSpecificParameterItems.find((i) => i.id === "params.repetitionPenalty")!,
-  modelSpecificParameterItems.find((i) => i.id === "params.reasoningEffort")!,
-  modelSpecificParameterItems.find((i) => i.id === "params.verbosity")!,
-  penaltyParameterItems.find((i) => i.id === "params.topP")!,
-  penaltyParameterItems.find((i) => i.id === "params.frequencyPenalty")!,
-  penaltyParameterItems.find((i) => i.id === "params.presencePenalty")!,
+  ...pickItemsByIds(modelSpecificParameterItems, [
+    "params.topK",
+    "params.minP",
+    "params.topA",
+    "params.repetitionPenalty",
+    "params.reasoningEffort",
+    "params.verbosity",
+  ]),
+  ...pickItemsByIds(penaltyParameterItems, [
+    "params.topP",
+    "params.frequencyPenalty",
+    "params.presencePenalty",
+  ]),
   // NOTE: separateParametersItem is now handled via custom component below
 ];
 
@@ -386,6 +402,6 @@ export const allBasicParameterItems: SettingItem[] = [
 export const separateParametersItem: SettingItem = {
   id: "params.separateParameters",
   type: "custom",
-  componentId: "SeparateParametersSection" as any,
+  componentId: "SeparateParametersSection",
   keywords: ["separate", "parameters", "memory", "emotion", "translate"],
 };

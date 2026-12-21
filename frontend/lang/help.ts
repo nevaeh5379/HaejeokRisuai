@@ -177,6 +177,7 @@ import {
   help_inlayMigration,
   help_exportAsDataset,
 } from "src/paraglide/messages";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 const helpMessageMap = {
   "model": help_model,
@@ -368,6 +369,8 @@ export type HelpKey = keyof typeof helpMessageMap;
  * @returns The localized help text, or an empty string if the key is unknown. / 현지화된 도움말 텍스트이며, 알 수 없는 키이면 빈 문자열을 반환합니다.
  */
 export function getHelpMessage(key: string): string {
-  const fn = helpMessageMap[key as HelpKey];
-  return typeof fn === "function" ? fn() : "";
+  const value: unknown = objectProperty(helpMessageMap, key);
+  if (typeof value !== "function") return "";
+  const result: unknown = Reflect.apply(value, undefined, []);
+  return typeof result === "string" ? result : "";
 }

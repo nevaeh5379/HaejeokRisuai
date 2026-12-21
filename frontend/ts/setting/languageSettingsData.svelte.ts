@@ -5,8 +5,9 @@
  * Uses `.svelte.ts` extension to support reactive `langState` via Svelte 5 runes.
  */
 
-import type { SettingItem } from "./types";
+import type { SettingItem, SettingContext } from "./types";
 import type { JsonObject } from "@risuai/protocol/json.ts";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { isTauri } from "../core/platform";
 import { changeLanguage, resolveLocale } from "src/lang";
 import * as m from "src/paraglide/messages";
@@ -64,7 +65,124 @@ const localeMessageLoaders = {
 async function loadLocaleMessages(lang: string): Promise<LocaleMessages> {
   const loader = localeMessageLoaders[resolveLocale(lang)];
   const module = await loader();
-  return module.default as LocaleMessages;
+  return parseJsonObject(module.default) ?? {};
+}
+
+/**
+ * Handles the UI language select change, including the translang flow that
+ * lets the user export or pick a custom language JSON.
+ * 사용자 지정 언어 JSON을 내보내거나 선택하게 하는 translang 흐름을
+ * 포함하여 UI 언어 셀렉트 변경을 처리합니다.
+ *
+ * @param val - Selected option value. / 선택된 옵션 값.
+ * @param ctx - Setting context. / 설정 컨텍스트.
+ */
+async function handleUiLanguageChange(
+  val: unknown,
+  ctx: SettingContext,
+): Promise<void> {
+  if (val === "translang") {
+    const j = await alertSelect([
+      "Continue Translating Existing Language",
+      "Make a new language",
+    ]);
+
+    if (parseInt(j) === 0) {
+      const langs = ["de", "ko", "cn", "vi", "zh-Hant"];
+      const lang = parseInt(await alertSelect(langs));
+      const selected = langs[lang];
+      await changeLanguage(selected);
+      const messages = await loadLocaleMessages(selected);
+      void downloadFile(
+        "lang.json",
+        new TextEncoder().encode(JSON.stringify(messages, null, 4)),
+      );
+      alertNormal(
+        "Downloaded JSON, translate it, and send it to the dev by discord DM and email. I will add it to the next version.",
+      );
+    } else {
+      const messages = await loadLocaleMessages("en");
+      void downloadFile(
+        "lang.json",
+        new TextEncoder().encode(JSON.stringify(messages, null, 4)),
+      );
+      alertNormal(
+        "Downloaded JSON, translate it, and send it to the dev by discord DM and email. I will add it to the next version.",
+      );
+    }
+
+    ctx.db.language = "en";
+  }
+
+  await sleep(10);
+  await changeLanguage(ctx.db.language ?? "");
+  langState.changed = true;
+}
+
+/**
+ * Reads the message of a caught value, preferring Error instances.
+ * 포획된 값의 메시지를 읽되 Error 인스턴스를 우선합니다.
+ *
+ * @param error - Caught value. / 포획된 값.
+ * @returns The message string. / 메시지 문자열.
+ */
+function caughtMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Imports a previously exported translation cache JSON file.
+ * 이전에 내보낸 번역 캐시 JSON 파일을 가져옵니다.
+ */
+async function importTranslationCache(): Promise<void> {
+  try {
+    const files = await selectFileByDom([".json"]);
+    if (!files || files.length === 0) return;
+    if (!files[0].name.endsWith(".json")) {
+      void alertError("Invalid file type. Please select a .json file.");
+      return;
+    }
+    const text = await files[0].text();
+    const parsed: unknown = JSON.parse(text);
+    const data = parseJsonObject(parsed);
+    if (data === null) {
+      void alertError("Invalid JSON format");
+      return;
+    }
+    const entries: [string, string][] = [];
+    for (const [key, value] of Object.entries(data)) {
+      if (typeof value !== "string") {
+        void alertError("Invalid JSON format");
+        return;
+      }
+      entries.push([key, value]);
+    }
+
+    const confirmed = await alertConfirm(
+      m.importTranslationCacheConfirm(),
+    );
+    if (!confirmed) return;
+    alertWait(m.loading());
+    const { count, failed } = await importLLMCacheFromJSON(
+      Object.fromEntries(entries),
+    );
+    if (failed > 0) {
+      void alertError(
+        m.importTranslationCacheFailed()
+          .replace("{0}", String(count))
+          .replace("{1}", String(failed)),
+      );
+    } else {
+      alertNormal(
+        m.importTranslationCacheSuccess().replace(
+          "{0}",
+          String(count),
+        ),
+      );
+    }
+  } catch (e) {
+    void alertError(caughtMessage(e));
+  }
 }
 
 export const languageSettingsItems: SettingItem[] = [
@@ -93,43 +211,8 @@ export const languageSettingsItems: SettingItem[] = [
         { value: "translang", label: "[Translate in your own language]" },
       ],
     },
-    onChange: async (val, ctx) => {
-      if (val === "translang") {
-        const j = await alertSelect([
-          "Continue Translating Existing Language",
-          "Make a new language",
-        ]);
-
-        if (parseInt(j) === 0) {
-          const langs = ["de", "ko", "cn", "vi", "zh-Hant"];
-          const lang = parseInt(await alertSelect(langs));
-          const selected = langs[lang];
-          await changeLanguage(selected);
-          const messages = await loadLocaleMessages(selected);
-          downloadFile(
-            "lang.json",
-            new TextEncoder().encode(JSON.stringify(messages, null, 4)),
-          );
-          alertNormal(
-            "Downloaded JSON, translate it, and send it to the dev by discord DM and email. I will add it to the next version.",
-          );
-        } else {
-          const messages = await loadLocaleMessages("en");
-          downloadFile(
-            "lang.json",
-            new TextEncoder().encode(JSON.stringify(messages, null, 4)),
-          );
-          alertNormal(
-            "Downloaded JSON, translate it, and send it to the dev by discord DM and email. I will add it to the next version.",
-          );
-        }
-
-        ctx.db.language = "en";
-      }
-
-      await sleep(10);
-      await changeLanguage(ctx.db.language);
-      langState.changed = true;
+    onChange: (val, ctx) => {
+      void handleUiLanguageChange(val, ctx);
     },
   },
 
@@ -209,10 +292,11 @@ export const languageSettingsItems: SettingItem[] = [
     id: "lang.deeplKey",
     type: "text",
     labelKey: "deeplKey",
-    getValue: (ctx) => ctx.db.deeplOptions.key,
+    getValue: (ctx) => ctx.db.deeplOptions?.key,
     setValue: (ctx, value: unknown) => {
       if (typeof value === "string") {
-        ctx.db.deeplOptions = { ...ctx.db.deeplOptions, key: value };
+        const current = ctx.db.deeplOptions ?? { key: "", freeApi: false };
+        ctx.db.deeplOptions = { ...current, key: value };
       }
     },
     classes: "mt-4",
@@ -224,10 +308,11 @@ export const languageSettingsItems: SettingItem[] = [
     id: "lang.deeplFree",
     type: "check",
     labelKey: "deeplFreeKey",
-    getValue: (ctx) => ctx.db.deeplOptions.freeApi,
+    getValue: (ctx) => ctx.db.deeplOptions?.freeApi,
     setValue: (ctx, value: unknown) => {
       if (typeof value === "boolean") {
-        ctx.db.deeplOptions = { ...ctx.db.deeplOptions, freeApi: value };
+        const current = ctx.db.deeplOptions ?? { key: "", freeApi: false };
+        ctx.db.deeplOptions = { ...current, freeApi: value };
       }
     },
     classes: "mt-2",
@@ -239,10 +324,11 @@ export const languageSettingsItems: SettingItem[] = [
     id: "lang.deeplXUrl",
     type: "text",
     labelKey: "deeplXUrl",
-    getValue: (ctx) => ctx.db.deeplXOptions.url,
+    getValue: (ctx) => ctx.db.deeplXOptions?.url,
     setValue: (ctx, value: unknown) => {
       if (typeof value === "string") {
-        ctx.db.deeplXOptions = { ...ctx.db.deeplXOptions, url: value };
+        const current = ctx.db.deeplXOptions ?? { url: "", token: "" };
+        ctx.db.deeplXOptions = { ...current, url: value };
       }
     },
     classes: "mt-4",
@@ -254,10 +340,11 @@ export const languageSettingsItems: SettingItem[] = [
     id: "lang.deeplXToken",
     type: "text",
     labelKey: "deeplXToken",
-    getValue: (ctx) => ctx.db.deeplXOptions.token,
+    getValue: (ctx) => ctx.db.deeplXOptions?.token,
     setValue: (ctx, value: unknown) => {
       if (typeof value === "string") {
-        ctx.db.deeplXOptions = { ...ctx.db.deeplXOptions, token: value };
+        const current = ctx.db.deeplXOptions ?? { url: "", token: "" };
+        ctx.db.deeplXOptions = { ...current, token: value };
       }
     },
     classes: "mt-4",
@@ -378,8 +465,8 @@ export const languageSettingsItems: SettingItem[] = [
             new TextEncoder().encode(json),
           );
           alertNormal(m.exportTranslationCacheSuccess());
-        } catch (e: any) {
-          alertError(e.message);
+        } catch (e) {
+          void alertError(caughtMessage(e));
         }
       },
     },
@@ -392,52 +479,8 @@ export const languageSettingsItems: SettingItem[] = [
     classes: "mt-2",
     condition: (ctx) => !!ctx.db.translator && ctx.db.translatorType === "llm",
     options: {
-      onClick: async () => {
-        try {
-          const files = await selectFileByDom([".json"]);
-          if (!files || files.length === 0) return;
-          if (!files[0].name.endsWith(".json")) {
-            alertError("Invalid file type. Please select a .json file.");
-            return;
-          }
-          const text = await files[0].text();
-          const data = JSON.parse(text);
-          if (typeof data !== "object" || Array.isArray(data)) {
-            alertError("Invalid JSON format");
-            return;
-          }
-          for (const [key, value] of Object.entries(data)) {
-            if (typeof key !== "string" || typeof value !== "string") {
-              alertError("Invalid JSON format");
-              return;
-            }
-          }
-
-          const confirmed = await alertConfirm(
-            m.importTranslationCacheConfirm(),
-          );
-          if (!confirmed) return;
-          alertWait(m.loading());
-          const { count, failed } = await importLLMCacheFromJSON(
-            data as Record<string, string>,
-          );
-          if (failed > 0) {
-            alertError(
-              m.importTranslationCacheFailed()
-                .replace("{0}", String(count))
-                .replace("{1}", String(failed)),
-            );
-          } else {
-            alertNormal(
-              m.importTranslationCacheSuccess().replace(
-                "{0}",
-                String(count),
-              ),
-            );
-          }
-        } catch (e: any) {
-          alertError(e.message);
-        }
+      onClick: () => {
+        void importTranslationCache();
       },
     },
   },
@@ -458,8 +501,8 @@ export const languageSettingsItems: SettingItem[] = [
           alertWait(m.loading());
           await clearLLMCache();
           alertNormal(m.clearTranslationCacheSuccess());
-        } catch (e: any) {
-          alertError(e.message);
+        } catch (e) {
+          void alertError(caughtMessage(e));
         }
       },
     },

@@ -12,8 +12,6 @@
  * and render it dynamically.
  */
 
-import type { Component } from "svelte";
-
 // Import custom components here
 import SeparateParametersSection from "src/lib/Setting/Pages/SeparateParametersSection.svelte";
 import TranslatorPresetSettings from "src/lib/Setting/Pages/Language/TranslatorPresetSettings.svelte";
@@ -38,27 +36,19 @@ export interface CustomComponentProps {
   defaultColor: string;
 }
 
-type RegisteredCustomComponent = Component<Partial<CustomComponentProps>>;
-
-function registerCustomComponent(
-  component: object,
-): RegisteredCustomComponent {
-  return component as unknown as RegisteredCustomComponent;
-}
-
-export const customComponents: Record<string, RegisteredCustomComponent> = {
-  SeparateParametersSection: registerCustomComponent(SeparateParametersSection),
-  TranslatorPresetSettings: registerCustomComponent(TranslatorPresetSettings),
-  BanCharacterSetSettings: registerCustomComponent(BanCharacterSetSettings),
-  CustomModelsSettings: registerCustomComponent(CustomModelsSettings),
-  SettingsExportButtons: registerCustomComponent(SettingsExportButtons),
-  CustomSidebarConfig: registerCustomComponent(CustomSidebarConfigButton),
-  ColorSchemeSelect: registerCustomComponent(ColorSchemeSelect),
-  CustomColorSchemeEditor: registerCustomComponent(CustomColorSchemeEditor),
-  CustomTextThemeEditor: registerCustomComponent(CustomTextThemeEditor),
-  CustomBackgroundToggle: registerCustomComponent(CustomBackgroundToggle),
-  NullableTextColorToggle: registerCustomComponent(NullableTextColorToggle),
-  NotificationToggle: registerCustomComponent(NotificationToggle),
+export const customComponents = {
+  SeparateParametersSection,
+  TranslatorPresetSettings,
+  BanCharacterSetSettings,
+  CustomModelsSettings,
+  SettingsExportButtons,
+  CustomSidebarConfig: CustomSidebarConfigButton,
+  ColorSchemeSelect,
+  CustomColorSchemeEditor,
+  CustomTextThemeEditor,
+  CustomBackgroundToggle,
+  NullableTextColorToggle,
+  NotificationToggle,
   // Add more as we migrate complex settings
 };
 

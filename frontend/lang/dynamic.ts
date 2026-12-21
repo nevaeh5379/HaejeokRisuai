@@ -1,5 +1,5 @@
 import * as m from "src/paraglide/messages";
-import type { JsonValue } from "@risuai/protocol/json.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 /**
  * Resolves a localized message by its flat key name at runtime.
@@ -9,9 +9,8 @@ import type { JsonValue } from "@risuai/protocol/json.ts";
  * @returns The localized string if found, or undefined. / 찾은 경우 현지화된 문자열을, 없으면 undefined를 반환합니다.
  */
 export function getMessageByKey(key: string): string | undefined {
-  const fn = (m as unknown as Record<string, JsonValue>)[key];
-  if (typeof fn === "function") {
-    return (fn as () => string)();
-  }
-  return undefined;
+  const value = objectProperty(m, key);
+  if (typeof value !== "function") return undefined;
+  const result: unknown = Reflect.apply(value, undefined, []);
+  return typeof result === "string" ? result : undefined;
 }

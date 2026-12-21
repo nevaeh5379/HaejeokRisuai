@@ -1,7 +1,9 @@
 import type { SettingItem, SettingContext, SettingKey } from "./types";
-import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
+import type { JsonObject } from "@risuai/protocol/json.ts";
+import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { isPresetStoreSettingKey } from "../storage/sql/sqlDeferredSettings";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { getMessageByKey } from "src/lang/dynamic";
@@ -24,29 +26,41 @@ import { displaySettingsItems } from "./displaySettingsData.svelte";
  */
 export const UNINITIALIZED = Symbol("uninitialized");
 
+/** Root setting value domain used by the data-driven UI. */
+type RootSettingValue = SettingFields[SettingKey];
+
 /**
- * Reads a setting value from the provided settings/preset snapshot.
- * 제공된 설정/프리셋 스냅샷에서 설정 값을 읽습니다.
- *
- * @param key - Root setting or preset key to read. 읽을 루트 설정 또는 프리셋 키입니다.
- * @param ctx - Current settings context snapshot. 현재 설정 컨텍스트 스냅샷입니다.
- * @returns The current value from the owning snapshot. 소유 스냅샷의 현재 값입니다.
+ * Reads a root setting value through the typed key overloads.
+ * 타입 지정 키 오버로드를 통해 루트 설정 값을 읽습니다.
  */
-function getSetting(key: SettingKey, ctx: SettingContext) {
+function getSetting(
+  key: SettingKey,
+  ctx: SettingContext,
+): RootSettingValue | undefined {
   if (isPresetStoreSettingKey(key)) return ctx.preset[key];
   return ctx.db[key];
+}
+
+/**
+ * Reads a root setting value from an untrusted key string, walking the object
+ * safely without type assertions.
+ * 신뢰할 수 없는 키 문자열로 루트 설정 값을 safely 읽고, 타입 단언 없이 객체를 안전하게 순회합니다.
+ */
+function readSettingValue(key: string, ctx: SettingContext): unknown {
+  if (isPresetStoreSettingKey(key)) return ctx.preset[key];
+  return objectProperty(ctx.db, key);
 }
 
 /**
  * Persists a setting value directly through SQL storage.
  * SQL 저장소를 통해 설정 값을 직접 저장합니다.
  *
- * @param key - Root setting or preset key to write. 저장할 루트 설정 또는 프리셋 키입니다.
+ * @param key - Root setting key to write. 저장할 루트 설정 키입니다.
  * @param value - Value to persist. 저장할 값입니다.
  */
-async function setSetting(
-  key: SettingKey,
-  value: unknown,
+async function setSetting<K extends SettingKey>(
+  key: K,
+  value: SettingFields[K],
 ): Promise<void> {
   if (isPresetStoreSettingKey(key)) {
     const sql = await getSqlStorage();
@@ -57,15 +71,13 @@ async function setSetting(
       targetId = first[0]?.id ?? null;
     }
     if (targetId) {
-      await sql.preset.update(
-        targetId,
-        { [key]: value as PresetSettings[typeof key] } as PresetUpdate,
-      );
+      const patch: PresetUpdate = { [key]: value };
+      await sql.preset.update(targetId, patch);
     }
     return;
   }
   const sql = await getSqlStorage();
-  await sql.setting.set(key, value as SettingFields[typeof key]);
+  await sql.setting.set(key, value);
 }
 
 export function getLabel(item: SettingItem): string {
@@ -77,41 +89,73 @@ export function getLabel(item: SettingItem): string {
   return item.fallbackLabel ?? "";
 }
 
-export function getSettingValue(item: SettingItem, ctx: SettingContext): any {
+export function getSettingValue(item: SettingItem, ctx: SettingContext): unknown {
   if (item.getValue) return item.getValue(ctx);
 
   if (item.bindPath) {
     const parts = item.bindPath.split(".");
+    const root = parts.shift();
     // SettingPath checks the root and nested key when the item is defined.
-    let value: any = getSetting(parts.shift() as SettingKey, ctx);
-    for (const part of parts) value = value?.[part];
+    let value: unknown =
+      root === undefined ? undefined : readSettingValue(root, ctx);
+    for (const part of parts) {
+      value =
+        typeof value === "object" && value !== null
+          ? objectProperty(value, part)
+          : undefined;
+    }
 
     return value;
   }
-  if (item.bindKey) return getSetting(item.bindKey, ctx);
+  if (item.bindKey) return readSettingValue(item.bindKey, ctx);
 
   return undefined;
 }
 
+/**
+ * Writes one value through a nested bindPath, creating missing intermediate
+ * objects, and persists the mutated root object.
+ * 중첩 객체를 거쳐 하나 이상의 값을 기록하며, 없는 중간 객체를 생성한 후 변경된
+ * 루트 객체를 저장합니다.
+ */
+function writeBindPathValue(
+  bindPath: string,
+  newValue: RootSettingValue,
+  ctx: SettingContext,
+): void {
+  const parts = bindPath.split(".");
+  const root = parts.shift();
+  const leaf = parts.pop();
+  if (root === undefined || leaf === undefined) return;
+  const state = parseJsonObject(readSettingValue(root, ctx)) ?? {};
+  let obj: JsonObject = state;
+  for (const part of parts) {
+    const next = obj[part];
+    if (typeof next === "object" && next !== null && !Array.isArray(next)) {
+      obj = next;
+    } else {
+      const created: JsonObject = {};
+      obj[part] = created;
+      obj = created;
+    }
+  }
+  obj[leaf] = parseJsonValue(newValue) ?? null;
+  void setSetting(root, state);
+}
+
 export function setSettingValue(
   item: SettingItem,
-  newValue: any,
+  newValue: RootSettingValue,
   ctx: SettingContext,
 ): void {
   if (item.setValue) {
     item.setValue(ctx, newValue);
     if (item.bindKey) {
-      void setSetting(item.bindKey, getSetting(item.bindKey, ctx));
+      const current = getSetting(item.bindKey, ctx);
+      if (current !== undefined) void setSetting(item.bindKey, current);
     }
   } else if (item.bindPath) {
-    const parts = item.bindPath.split(".");
-    const root = parts.shift() as SettingKey;
-    const state: any = getSetting(root, ctx) ?? {};
-    let obj: any = state;
-    for (let i = 0; i < parts.length - 1; i++) obj = obj[parts[i]] ??= {};
-
-    obj[parts[parts.length - 1]] = newValue;
-    void setSetting(root, state);
+    writeBindPathValue(item.bindPath, newValue, ctx);
   } else if (item.bindKey) {
     void setSetting(item.bindKey, newValue);
   }
