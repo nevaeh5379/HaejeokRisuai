@@ -280,7 +280,7 @@ function parseChatsField(value: unknown): HypaChatMessage[] {
   if (!Array.isArray(parsed) || parsed.length > 4096) {
     throw new TypeError("chats must be an array of at most 4096 messages");
   }
-  return parsed.map((item) => parseChatMessage(item));
+  return parsed.map((item, index) => parseChatMessage(item, index));
 }
 
 /** Parses a defaulted object sub-block. 기본값이 적용된 객체 하위 블록을 파싱하는 함수. */
