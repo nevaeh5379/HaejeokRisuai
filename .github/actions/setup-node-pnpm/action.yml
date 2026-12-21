@@ -1,0 +1,40 @@
+name: Setup Node and pnpm
+description: Installs Node.js 24, pnpm 12.14.0, restores the pnpm store cache, and runs frozen-lockfile install.
+
+inputs:
+  cache-prefix:
+    description: Optional prefix for the pnpm store cache key
+    required: false
+    default: pnpm-store
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v6
+      with:
+        node-version: 24
+
+    - name: Install pnpm
+      shell: bash
+      run: |
+        npm install --global pnpm@12.14.0
+        pnpm --version
+
+    - name: Get pnpm store directory
+      id: pnpm-cache
+      shell: bash
+      run: |
+        echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+    - name: Setup pnpm cache
+      uses: actions/cache@v5
+      with:
+        path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+        key: ${{ runner.os }}-${{ inputs.cache-prefix }}-${{ hashFiles('**/pnpm-lock.yaml') }}
+        restore-keys: |
+          ${{ runner.os }}-${{ inputs.cache-prefix }}-
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
