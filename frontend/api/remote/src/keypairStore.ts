@@ -49,7 +49,8 @@ export function openKeypairStoreDB(name = ""): Promise<IDBDatabase> {
     };
 
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () =>
+      reject(request.error ?? new Error("IndexedDB request failed"));
   });
 }
 
@@ -68,7 +69,7 @@ export async function saveKeypairStore(name: string, keyPair: StoredKeyPair) {
     };
     tx.onerror = () => {
       db.close();
-      reject(tx.error);
+      reject(tx.error ?? new Error("IndexedDB transaction failed"));
     };
     tx.onabort = () => {
       db.close();
@@ -107,7 +108,7 @@ export async function getKeypairStore(
     };
     tx.onerror = () => {
       db.close();
-      reject(tx.error);
+      reject(tx.error ?? new Error("IndexedDB transaction failed"));
     };
     tx.onabort = () => {
       db.close();

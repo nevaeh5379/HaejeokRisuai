@@ -438,24 +438,21 @@ export function blobToUint8Array(data: Blob) {
       } else reject(new Error("reader.result is not ArrayBuffer"));
     };
     reader.onerror = () => {
-      reject(reader.error);
+      reject(reader.error ?? new Error("FileReader failed"));
     };
     reader.readAsArrayBuffer(data);
   });
 }
 
 export function sfc32(a: number, b: number, c: number, d: number) {
-  let stateA = a | 0;
-  let stateB = b | 0;
-  let stateC = c | 0;
-  let stateD = d | 0;
+  const state = new Int32Array([a, b, c, d]);
   return function () {
-    const t = (((stateA + stateB) | 0) + stateD) | 0;
-    stateD = (stateD + 1) | 0;
-    stateA = stateB ^ (stateB >>> 9);
-    stateB = (stateC + (stateC << 3)) | 0;
-    stateC = (stateC << 21) | (stateC >>> 11);
-    stateC = (stateC + t) | 0;
+    const t = Math.imul(state[0] + state[1] + state[3], 1);
+    state[3] += 1;
+    state[0] = state[1] ^ (state[1] >>> 9);
+    state[1] = state[2] + (state[2] << 3);
+    state[2] = (state[2] << 21) | (state[2] >>> 11);
+    state[2] += t;
     return (t >>> 0) / 4294967296;
   };
 }

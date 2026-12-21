@@ -132,7 +132,7 @@ function classifyErrorText(text: string, name: unknown): IllustrationErrorCode {
 function statusFromError(error: unknown, text: string): number {
   const status = errorProperty(error, "status");
   if (typeof status === "number") return status;
-  const match = /\b(?:HTTP|status(?: code)?)\s*[:=]?\s*([45]\d{2})\b/i.exec(text);
+  const match = /\b(?:HTTP|status(?: code)?)(?:\s*[:=]\s*|\s+)([45]\d{2})\b/i.exec(text);
   return match ? Number(match[1]) : Number.NaN;
 }
 

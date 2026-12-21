@@ -388,7 +388,9 @@ function normalizeHypaV3Presets(data: FeatureDatabaseTarget): void {
   }
   const presets = data.hypaV3Presets;
   if (Array.isArray(presets)) {
-    data.hypaV3Presets = presets.map(normalizeHypaV3PresetEntry);
+    data.hypaV3Presets = presets.map((entry) =>
+      normalizeHypaV3PresetEntry(entry),
+    );
   }
 }
 

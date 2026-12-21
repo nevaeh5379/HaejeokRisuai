@@ -148,10 +148,13 @@ function adaptStyleAttr(data: SanitizedAttributeInfo): void {
       "",
     );
     // Also remove background property if it contains url()
-    data.attrValue = data.attrValue.replace(
-      /background:\s*[^;]*url\([^)]*\)[^;]*;?/gi,
-      "",
-    );
+    data.attrValue = data.attrValue
+      .split(";")
+      .filter((decl) => {
+        const lower = decl.trim().toLowerCase();
+        return !(lower.startsWith("background:") && lower.includes("url("));
+      })
+      .join(";");
   }
 
   // Automatically adapt inline style colors to the current theme
@@ -374,13 +377,13 @@ function replaceQuotePairs(text: string, quotes: string[]): string {
  */
 function applyBlockquoteStyling(text: string, quotes: string[]): string {
   return text
-    .replace(/\uE9b0(.+?)\uE9b1/gmu, (full: string, content: string) => {
+    .replace(/\uE9b0([^\uE9b1\n]+)\uE9b1/gu, (full: string, content: string) => {
       const marked = content
         .replace(/\uE9b2/gu, '<mark risu-mark="quote1">' + quotes[2])
         .replace(/\uE9b3/gu, quotes[3] + "</mark>");
       return `<br><br><mark risu-mark="blockquote2">${quotes[0]}${marked}${quotes[1]}</mark><br><br>`;
     })
-    .replace(/\uE9b2(.+?)\uE9b3/gmu, (full: string, content: string) => {
+    .replace(/\uE9b2([^\uE9b3\n]+)\uE9b3/gu, (full: string, content: string) => {
       return `<br><br><mark risu-mark="blockquote1">${quotes[2]}${content}${quotes[3]}</mark><br><br>`;
     });
 }

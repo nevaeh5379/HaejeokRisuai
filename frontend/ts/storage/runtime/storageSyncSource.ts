@@ -129,7 +129,9 @@ async function* iterateSettings(
     );
   }
 
-  const keys = [...new Set(await storage.setting.keys())].sort();
+  const keys = [...new Set(await storage.setting.keys())].sort((a, b) =>
+    a.localeCompare(b),
+  );
   const hasGetMany = settingGetManyCapableSchema.safeParse(
     storage.setting,
   ).success;
@@ -158,7 +160,7 @@ async function* iteratePluginStorage(
     count > 0
       ? await storage.pluginCustomStorage.keys({ offset: 0, limit: count })
       : [];
-  const keys = [...new Set(rawKeys)].sort();
+  const keys = [...new Set(rawKeys)].sort((a, b) => a.localeCompare(b));
   for (const key of keys) {
     yield {
       type: "plugin-storage",

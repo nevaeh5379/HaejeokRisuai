@@ -445,7 +445,7 @@ function formatToAIN(name: string, content: string) {
       content: string;
     }[] = [];
     let lastEndIndex = 0;
-    const regex = /「(.*?)」/g;
+    const regex = /「([^」\n]*)」/g;
     let match = regex.exec(str);
 
     while (match !== null) {

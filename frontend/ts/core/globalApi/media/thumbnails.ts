@@ -310,11 +310,12 @@ function nativeThumbnailCacheKey(loc: string, width: number, height: number) {
 }
 
 export function encodeNativeAssetKey(loc: string) {
-  return Buffer.from(loc, "utf8")
+  let encoded = Buffer.from(loc, "utf8")
     .toString("base64")
     .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
+    .replace(/\//g, "_");
+  while (encoded.endsWith("=")) encoded = encoded.slice(0, -1);
+  return encoded;
 }
 
 export function getPreparedNativeThumbnailSrc(

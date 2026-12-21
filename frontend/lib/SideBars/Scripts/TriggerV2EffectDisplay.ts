@@ -102,7 +102,7 @@ export function formatEffectDisplay(
         return `<span class="text-red-500">${m.triggerDesc_v2UnsupportedTriggerDesc()}</span>`;
     }
     const template = getTriggerDescription(type + "Desc") || type;
-    const text = template.replace(/{{(.+?)}}/g, (_match, fieldName: string) =>
+    const text = template.replace(/\{\{([^}]+)\}\}/g, (_match, fieldName: string) =>
         formatFieldHtml(effect, fieldName),
     );
     const indent = getEffectIndent(effect);

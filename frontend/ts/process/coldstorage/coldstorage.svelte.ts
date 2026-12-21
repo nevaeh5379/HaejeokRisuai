@@ -418,9 +418,9 @@ async function removeColdStorageItems(keys: string[]) {
 }
 
 export function listColdDataKeys(
-  db: Pick<Database, "characters"> = { characters: [] },
+  db?: Pick<Database, "characters">,
 ): Promise<string[]> {
-  return Promise.resolve(listColdDataKeysFromDb(db));
+  return Promise.resolve(listColdDataKeysFromDb(db ?? { characters: [] }));
 }
 
 export type ColdStorageBackupPayload = {
@@ -431,7 +431,7 @@ export type ColdStorageBackupPayload = {
 };
 
 export async function collectColdStorageBackupPayloads(
-  db: Pick<Database, "characters"> = { characters: [] },
+  db?: Pick<Database, "characters">,
   onProgress?: (current: number, total: number, key?: string) => void,
 ): Promise<{
   payloads: ColdStorageBackupPayload[];

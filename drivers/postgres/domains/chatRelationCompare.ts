@@ -60,10 +60,10 @@ function sameRelationRows(
   if (existingRows.length === 0) return true;
   const existingKeys = existingRows
     .map((row) => JSON.stringify(canonicalizeRelationValue(row)))
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
   const nextKeys = nextRows
     .map((row) => JSON.stringify(canonicalizeRelationValue(row)))
-    .sort();
+    .sort((a, b) => a.localeCompare(b));
   for (let i = 0; i < existingKeys.length; i++) {
     if (existingKeys[i] !== nextKeys[i]) return false;
   }

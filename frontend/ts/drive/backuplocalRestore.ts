@@ -188,16 +188,19 @@ export async function restoreInlayBackupEntry(
   return restoreInlayBackupEntryCore(inlayKey, data, { decode, write });
 }
 
+const DEFAULT_PARSER_PROGRESS = { start: 2, end: 90 } as const;
+
 async function restoreLocalBackupSourceUnlocked(
   file: LocalBackupSource,
-  parserProgress: { start: number; end: number } = { start: 2, end: 90 },
+  parserProgress?: { start: number; end: number },
   options: LocalBackupRestoreOptions = {},
 ): Promise<void> {
+  const progress = parserProgress ?? DEFAULT_PARSER_PROGRESS;
   const state = createRestoreSessionState();
   try {
     const archive = await restoreArchiveWithHandlers(
       file,
-      parserProgress,
+      progress,
       state,
     );
     state.archive = archive;
@@ -279,13 +282,14 @@ async function runLocalBackupRestore<T>(
 
 async function restoreLocalBackupSource(
   file: LocalBackupSource,
-  parserProgress: { start: number; end: number } = { start: 2, end: 90 },
+  parserProgress?: { start: number; end: number },
 ): Promise<void> {
+  const progress = parserProgress ?? DEFAULT_PARSER_PROGRESS;
   reportLocalBackupRestoreProgress("reading", {
-    percent: parserProgress.start,
+    percent: progress.start,
   });
   await runLocalBackupRestore(() =>
-    restoreLocalBackupSourceUnlocked(file, parserProgress),
+    restoreLocalBackupSourceUnlocked(file, progress),
   );
 }
 

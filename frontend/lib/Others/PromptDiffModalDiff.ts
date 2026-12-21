@@ -284,8 +284,9 @@ async function computeDiffCardLine(prompt1: PromptCard[], prompt2: PromptCard[])
   });
   const parts: CardDiffSummaryPart[] = [];
   const counts = emptyCounts();
-  for (let i = 0; i < arrayDiffs.length; i++) {
-    i = processCardChange(arrayDiffs, i, parts, counts);
+  let i = 0;
+  while (i < arrayDiffs.length) {
+    i = processCardChange(arrayDiffs, i, parts, counts) + 1;
   }
   return { parts, counts };
 }
@@ -517,7 +518,14 @@ export async function computeDiffFlat(
  * @returns Normalized text. 정규화된 텍스트.
  */
 function normalizeText(s: string): string {
-  return s.trim().replace(/^[\s>*\-•]+/, "").replace(/\s+/g, " ").replace(/[!?.,]+$/, "").toLowerCase();
+  let text = s.trim();
+  while (text.length > 0 && " \t\r\n>*-•".includes(text[0])) {
+    text = text.slice(1);
+  }
+  while (text.length > 0 && "!?.,".includes(text[text.length - 1])) {
+    text = text.slice(0, -1);
+  }
+  return text.replace(/\s+/g, " ").toLowerCase();
 }
 
 /**

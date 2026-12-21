@@ -643,7 +643,9 @@ const COMFY_POLL_INTERVAL_MS = 1000;
 export function createComfyUrlBuilder(
   comfyUiUrl: string,
 ): (pathname: string, params?: Record<string, string>) => string {
-  const baseUrl = new URL(comfyUiUrl.replace(/\/+$/, "") + "/");
+  let trimmed = comfyUiUrl;
+  while (trimmed.endsWith("/")) trimmed = trimmed.slice(0, -1);
+  const baseUrl = new URL(trimmed + "/");
   return (pathname, params = {}) => {
     const url = new URL(pathname.replace(/^\/+/, ""), baseUrl);
     for (const [key, value] of Object.entries(params)) {

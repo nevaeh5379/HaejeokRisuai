@@ -5,8 +5,45 @@ import * as path from "node:path";
 import * as zlib from "node:zlib";
 import type { Context, MiddlewareHandler } from "hono";
 
-const HASHED_ASSET_REGEX =
-  /-[a-zA-Z0-9_-]{8,}\.(js|css|png|jpg|jpeg|gif|webp|svg|woff|woff2|ttf|eot|wasm|ico|json|map)$/;
+const HASHED_ASSET_EXTENSIONS = new Set([
+  "js",
+  "css",
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "svg",
+  "woff",
+  "woff2",
+  "ttf",
+  "eot",
+  "wasm",
+  "ico",
+  "json",
+  "map",
+]);
+
+const HASH_SEGMENT_REGEX = /^[a-zA-Z0-9_-]+$/;
+
+/**
+ * Checks whether a static file name contains an immutable content hash suffix.
+ * 정적 파일 이름에 불변 콘텐츠 해시 접미사가 포함되어 있는지 확인함.
+ */
+function isHashedAssetPath(fileName: string): boolean {
+  const dot = fileName.lastIndexOf(".");
+  if (dot <= 0) return false;
+  const ext = fileName.slice(dot + 1);
+  if (!HASHED_ASSET_EXTENSIONS.has(ext)) return false;
+  const stem = fileName.slice(0, dot);
+  let dash = stem.indexOf("-");
+  while (dash !== -1) {
+    const hash = stem.slice(dash + 1);
+    if (hash.length >= 8 && HASH_SEGMENT_REGEX.test(hash)) return true;
+    dash = stem.indexOf("-", dash + 1);
+  }
+  return false;
+}
 
 const COMPRESSIBLE_EXTENSIONS = new Set([
   ".js",
@@ -64,7 +101,7 @@ function isPassthroughPath(requestPath: string): boolean {
 function cacheControlFor(resolvedPath: string, fileName: string): string {
   if (
     resolvedPath.includes(`${path.sep}assets${path.sep}`) ||
-    HASHED_ASSET_REGEX.test(fileName)
+    isHashedAssetPath(fileName)
   ) {
     return "public, max-age=31536000, immutable";
   }

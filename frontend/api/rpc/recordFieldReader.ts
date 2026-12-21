@@ -256,7 +256,7 @@ export class RecordFieldBatchReader {
 
   /** Sends one union-field RPC for a pending batch. */
   private flushBatch(batch: PendingRecordBatch): void {
-    const mergedFields = [...batch.fields].sort();
+    const mergedFields = [...batch.fields].sort((a, b) => a.localeCompare(b));
     const cacheKey = `${batch.domain}:${batch.id}`;
     void this.readRecord(batch.domain, batch.id, mergedFields).then(
       (fullRecord) =>

@@ -28,7 +28,8 @@ class CacheDB {
       };
 
       request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error);
+      request.onerror = () =>
+        reject(request.error ?? new Error("IndexedDB request failed"));
     });
   }
 
@@ -55,7 +56,8 @@ class CacheDB {
         resolve(result.buffer);
       };
 
-      request.onerror = () => reject(request.error);
+      request.onerror = () =>
+        reject(request.error ?? new Error("IndexedDB request failed"));
     });
   }
 
@@ -71,7 +73,8 @@ class CacheDB {
       const request = store.put({ url, checksum, buffer });
 
       request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
+      request.onerror = () =>
+        reject(request.error ?? new Error("IndexedDB request failed"));
     });
   }
 
@@ -83,7 +86,8 @@ class CacheDB {
       const request = store.clear();
 
       request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
+      request.onerror = () =>
+        reject(request.error ?? new Error("IndexedDB request failed"));
     });
   }
 }

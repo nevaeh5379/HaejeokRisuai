@@ -120,9 +120,10 @@ export function queryProviderFingerprint(config: HypaConfig): string {
 
 /** Appends the `/embeddings` suffix to an endpoint URL. 엔드포인트 URL에 `/embeddings` 접미사를 붙이는 함수. */
 export function appendEmbeddingsPath(url?: unknown): string {
-  return String(url).endsWith("/embeddings")
-    ? String(url)
-    : `${String(url).replace(/\/+$/, "")}/embeddings`;
+  let raw = String(url);
+  if (raw.endsWith("/embeddings")) return raw;
+  while (raw.endsWith("/")) raw = raw.slice(0, -1);
+  return `${raw}/embeddings`;
 }
 
 /** Returns a cached entry without touching its recency. 최신성 없이 캐시 항목을 반환하는 함수. */

@@ -138,10 +138,11 @@ function buildReadedContent(
     arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingOutput) &&
     !state.reasoningFromStructured
   ) {
-    readed["0"] = readed["0"].replace(/(.*)<\/think>/gms, (_match, p1: string) => {
-      currentReasoning = p1;
-      return "";
-    });
+    const closeIndex = readed["0"].lastIndexOf("</think>");
+    if (closeIndex !== -1) {
+      currentReasoning = readed["0"].slice(0, closeIndex);
+      readed["0"] = readed["0"].slice(closeIndex + "</think>".length);
+    }
     if (currentReasoning) {
       currentReasoning = currentReasoning.replace(/<think>/gm, "");
     }

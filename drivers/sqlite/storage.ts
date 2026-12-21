@@ -171,12 +171,20 @@ export class SqliteStorage implements ISqlStorage {
   }
 
   /**
+   * Returns the cached storage revision number.
+   * 캐시된 저장소 리비전 번호를 반환한다.
+   */
+  private readCachedRevision(): number {
+    return this.currentRevision;
+  }
+
+  /**
    * Returns the cached current storage revision number.
    *
    * @returns Current revision number.
    */
   getRevision(): number {
-    return this.currentRevision;
+    return this.readCachedRevision();
   }
 
   /**

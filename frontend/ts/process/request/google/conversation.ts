@@ -184,7 +184,8 @@ export async function expandGoogleToolCallParts(
   chats: GoogleChatPayload[],
   arg: RequestDataArgumentExtended,
 ): Promise<void> {
-  for (let index = 0; index < chats.length; index++) {
+  let index = 0;
+  while (index < chats.length) {
     const chat = chats[index];
     for (let partIndex = 0; partIndex < chat.parts.length; partIndex++) {
       const part = chat.parts[partIndex];
@@ -198,6 +199,7 @@ export async function expandGoogleToolCallParts(
       });
       if (nextIndex !== null) index = nextIndex;
     }
+    index += 1;
   }
 }
 

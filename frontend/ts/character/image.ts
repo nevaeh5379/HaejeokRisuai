@@ -337,28 +337,30 @@ const NODE_IMAGE_BATCH_SIZE = 48;
 
 export function getCharImageBatchCacheKey(
   loc: string,
-  options: CharImageOptions = { size: "display" },
+  options?: CharImageOptions,
 ): string {
-  const sizeKey = options.size ?? (options.thumbnail ? "thumb" : "full");
+  const resolved = options ?? { size: "display" };
+  const sizeKey = resolved.size ?? (resolved.thumbnail ? "thumb" : "full");
   const dimensionKey =
-    options.width !== undefined || options.height !== undefined
-      ? `${sizeKey}_${options.width ?? 0}x${options.height ?? 0}`
+    resolved.width !== undefined || resolved.height !== undefined
+      ? `${sizeKey}_${resolved.width ?? 0}x${resolved.height ?? 0}`
       : sizeKey;
   return `${dimensionKey}_${loc}`;
 }
 
 export async function getAssetsBatch(
   locs: string[],
-  options: CharImageOptions = { size: "full" },
+  options?: CharImageOptions,
 ): Promise<Map<string, string>> {
-  const size = options.size ?? (options.thumbnail ? "thumb" : "full");
+  const resolved = options ?? { size: "full" };
+  const size = resolved.size ?? (resolved.thumbnail ? "thumb" : "full");
   const wantsOriginal =
     size === "full" &&
-    options.thumbnail !== true &&
-    options.width === undefined &&
-    options.height === undefined;
+    resolved.thumbnail !== true &&
+    resolved.width === undefined &&
+    resolved.height === undefined;
 
-  if (!wantsOriginal) return getCharImagesBatch(locs, options);
+  if (!wantsOriginal) return getCharImagesBatch(locs, resolved);
 
   const imageSettings = await readCharacterImageSettings();
   fullImageBlobCache.configure(imageSettings);
@@ -621,13 +623,14 @@ async function tryNodeStorageBulkPath(
 
 export async function getCharImagesBatch(
   locs: string[],
-  options: CharImageOptions = { size: "display" },
+  options?: CharImageOptions,
 ): Promise<Map<string, string>> {
+  const resolved = options ?? { size: "display" };
   const result = new Map<string, string>();
   if (locs.length === 0) return result;
   const imageSettings = await readCharacterImageSettings();
   fullImageBlobCache.configure(imageSettings);
-  const context: CharImageBatchContext = { locs, options, result };
+  const context: CharImageBatchContext = { locs, options: resolved, result };
   if (imageSettings.hideAllImages) {
     for (const loc of locs) result.set(loc, "/none.webp");
     return result;

@@ -321,8 +321,16 @@ export class RpcSqlStorage implements ISqlStorage {
     return this.enabled;
   }
 
-  getRevision(): number {
+  /**
+   * Returns the cached storage revision number.
+   * 캐시된 저장소 리비전 번호를 반환한다.
+   */
+  private readCachedRevision(): number {
     return this.currentRevision;
+  }
+
+  getRevision(): number {
+    return this.readCachedRevision();
   }
 
   async getState(): Promise<State> {

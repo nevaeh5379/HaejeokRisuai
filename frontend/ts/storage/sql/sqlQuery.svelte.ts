@@ -93,27 +93,18 @@ export function createSqlQuery<T>(options: SqlQueryOptions<T>): SqlQuery<T> {
     loading = true;
     error = null;
 
-    let promise: Promise<T>;
-    try {
-      promise = query();
-    } catch (reason: unknown) {
-      error = reason instanceof Error ? reason : new Error(String(reason));
-      loading = false;
-      return;
-    }
-
-    void promise.then(
-      (value) => {
+    void (async () => {
+      try {
+        const value = await query();
         if (capturedGeneration !== generation || seq !== sequence) return;
         data = value;
         loading = false;
-      },
-      (reason: unknown) => {
+      } catch (reason: unknown) {
         if (capturedGeneration !== generation || seq !== sequence) return;
         error = reason instanceof Error ? reason : new Error(String(reason));
         loading = false;
-      },
-    );
+      }
+    })();
   };
 
   $effect(() => {

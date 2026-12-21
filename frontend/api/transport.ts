@@ -83,7 +83,10 @@ export function createHttpFetchTransport(
   baseUrl = "",
   authToken?: string,
 ): FetchTransport {
-  const normalizedBase = baseUrl.replace(/\/+$/, "");
+  let normalizedBase = baseUrl;
+  while (normalizedBase.endsWith("/")) {
+    normalizedBase = normalizedBase.slice(0, -1);
+  }
   return async (input, init) => {
     const targetUrl = resolveTargetUrl(resolveRawUrl(input), normalizedBase);
     const headers = buildHeaders(input, init, authToken);

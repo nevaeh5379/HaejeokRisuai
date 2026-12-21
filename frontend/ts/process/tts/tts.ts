@@ -337,7 +337,7 @@ async function loadTtsSettings(): Promise<TtsSettings> {
 function applyTtsTextPreparation(character: TtsCharacter, text: string): string {
   const stripped = text.replace(/\*/g, "");
   if (!character.ttsReadOnlyQuoted) return stripped;
-  const matches = stripped.match(/["「](.*?)["」]/g);
+  const matches = stripped.match(/["「]([^"」\n]*)["」]/g);
   if (!matches || matches.length === 0) return "";
   return matches.map((match) => match.slice(1, -1)).join("");
 }
@@ -471,10 +471,8 @@ function resolveOpenAiCredentials(
   cfg: OpenAiTtsConfig | null,
   settings: TtsSettings,
 ): { baseURL: string; apiKey: string } {
-  const baseURL = (cfg?.baseURL?.trim() || "https://api.openai.com/v1").replace(
-    /\/+$/,
-    "",
-  );
+  let baseURL = cfg?.baseURL?.trim() || "https://api.openai.com/v1";
+  while (baseURL.endsWith("/")) baseURL = baseURL.slice(0, -1);
   const apiKey = (cfg?.apiKey || settings.openAIKey || "").trim();
   return { baseURL, apiKey };
 }

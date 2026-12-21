@@ -252,9 +252,7 @@ function stripHtmlTags(input: string): string {
  */
 function cleanSnippet(text: string): string {
   if (!text) return "";
-  const withoutMarkdown = text
-    .replace(/!\[.*?\]\(.*?\)/g, "")
-    .replace(/\[.*?\]\(.*?\)/g, "");
+  const withoutMarkdown = text.replace(/!?\[[^\]]*\]\([^)]*\)/g, "");
   return stripHtmlTags(withoutMarkdown).replace(/[\r\n\t]+/g, " ").trim();
 }
 
