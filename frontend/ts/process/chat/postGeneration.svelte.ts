@@ -21,7 +21,7 @@ interface EmotionState {
 }
 
 function getEmotionState(currentChar: character): EmotionState {
-  const map = get(CharEmotion) as EmotionMap;
+  const map = get(CharEmotion);
   const history = map[currentChar.chaId] ?? [];
   if (history.length > 4) history.splice(0, 1);
 
@@ -143,55 +143,52 @@ function buildModelEmotionPrompt(
   ];
 }
 
+interface EmotionModelContext {
+  currentChar: character;
+  state: EmotionState;
+  abortSignal: AbortSignal;
+  throwError: (error: string) => void;
+}
+
 function handleModelEmotionResponse(
   response: ChatModelResponse,
-  currentChar: character,
-  state: EmotionState,
-  abortSignal: AbortSignal,
-  throwError: (error: string) => void,
+  context: EmotionModelContext,
 ) {
   if (response.type === "fail") {
-    if (!abortSignal.aborted) throwError(response.result);
+    if (!context.abortSignal.aborted) context.throwError(response.result);
     return;
   }
   if (response.type === "streaming" || response.type === "multiline") {
-    if (!abortSignal.aborted) throwError("Unexpected response type");
+    if (!context.abortSignal.aborted) {
+      context.throwError("Unexpected response type");
+    }
     return;
   }
   try {
-    commitEmotionFromText(currentChar, state, response.result);
+    commitEmotionFromText(context.currentChar, context.state, response.result);
   } catch (error) {
-    throwError(m.errors_httpError() + `${error}`);
+    context.throwError(m.errors_httpError() + `${error}`);
   }
 }
 
 async function processModelEmotion(
-  currentChar: character,
-  state: EmotionState,
   result: string,
-  abortSignal: AbortSignal,
-  throwError: (error: string) => void,
+  context: EmotionModelContext,
 ) {
-  const emotionList = state.assets.map((asset) => asset[0]);
+  const emotionList = context.state.assets.map((asset) => asset[0]);
   const sql = await getSqlStorage();
   const emotionPrompt2 = await sql.setting.get("emotionPrompt2");
   const response = await requestChatData(
     {
       formated: buildModelEmotionPrompt(emotionList, result, emotionPrompt2),
-      bias: await buildEmotionBias(emotionList, state.history),
-      currentChar,
+      bias: await buildEmotionBias(emotionList, context.state.history),
+      currentChar: context.currentChar,
       maxTokens: 30,
     },
     "emotion",
-    abortSignal,
+    context.abortSignal,
   );
-  handleModelEmotionResponse(
-    response,
-    currentChar,
-    state,
-    abortSignal,
-    throwError,
-  );
+  handleModelEmotionResponse(response, context);
 }
 
 async function buildImageGenerationTranscript() {
@@ -261,13 +258,12 @@ async function processEmotionEffects(
   if (emotionProcesser === "embedding") {
     await processEmbeddingEmotion(options.currentChar, state, options.result);
   } else {
-    await processModelEmotion(
-      options.currentChar,
+    await processModelEmotion(options.result, {
+      currentChar: options.currentChar,
       state,
-      options.result,
-      options.abortSignal,
-      options.throwError,
-    );
+      abortSignal: options.abortSignal,
+      throwError: options.throwError,
+    });
   }
 
   return { returnEarly: true, emoChanged };

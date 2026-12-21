@@ -6,6 +6,7 @@ import {
   createChatGenerationPlan,
   executeChatModelRequest,
 } from "@risuai/chat-core/generation.ts";
+import type { ChatGenerationPlan } from "@risuai/chat-core/generation.ts";
 import type {
   ChatExecutor,
   ChatSendOptions,
@@ -20,7 +21,7 @@ import { tryCreateNodeChatGenerationPlan } from "./nodePlanner";
 import { processChatResponse } from "./response.svelte";
 import { finalizeChatGeneration } from "./generationFinalizer.svelte";
 import { createChatErrorHandler, type ChatErrorContext } from "./error.svelte";
-import { prepareChatSession } from "./session.svelte";
+import { prepareChatSession, type ReadyChatSession } from "./session.svelte";
 import { LocalPrepareChatSessionOptions } from "./localSessionOptions";
 import { buildGenerationPrompt } from "./promptPipeline";
 import {
@@ -68,6 +69,146 @@ function createStageTimings(): ChatStageTimings {
   };
 }
 
+interface LocalRunSetup {
+  chatProcessIndex: number;
+  arg: ChatSendOptions;
+  abortSignal: AbortSignal;
+  errorContext: ChatErrorContext;
+  throwError: (error: string) => void;
+  stageTimings: ChatStageTimings;
+  generationStartedAt: number;
+}
+
+type PromptResult = Extract<
+  Awaited<ReturnType<typeof buildGenerationPrompt>>,
+  { ok: true }
+>;
+type ReadyPlan = Extract<ChatGenerationPlan, { ok: true }>;
+type LocalRuntime = Awaited<ReturnType<typeof createLocalChatGenerationRuntime>>;
+type ReadyResponse = Extract<
+  Awaited<ReturnType<typeof processChatResponse>>,
+  { ok: true }
+>;
+
+interface LocalExecutionState {
+  setup: LocalRunSetup;
+  session: ReadyChatSession;
+  currentChat: ReadyChatSession["currentChat"];
+  prompt: PromptResult;
+  plan: ReadyPlan;
+  runtime: LocalRuntime;
+  generationInfo: MessageGenerationInfo;
+  trackGeneration: boolean;
+}
+
+function isAborted(signal: AbortSignal): boolean {
+  return signal.aborted;
+}
+
+function createGenerationInfo(
+  plan: ReadyPlan,
+  maxContextTokens: number,
+  stageTimings: ChatStageTimings,
+): MessageGenerationInfo {
+  return {
+    model: plan.generationModel,
+    generationId: plan.generationId,
+    inputTokens: plan.inputTokens,
+    outputTokens: plan.outputTokens,
+    maxContext: maxContextTokens,
+    stageTiming: {
+      stage1: stageTimings.stage1Duration,
+      stage2: stageTimings.stage2Duration,
+      stage3: 0,
+      stage4: 0,
+    },
+  };
+}
+
+async function createPlan(
+  runtime: LocalRuntime,
+  formated: OpenAIChat[],
+  maxContextTokens: number,
+  tokenizer: ReadyChatSession["tokenizer"],
+): Promise<ChatGenerationPlan> {
+  return (
+    (await tryCreateNodeChatGenerationPlan({
+      formated,
+      maxContextTokens,
+      tokenizer,
+      runtime,
+    })) ??
+    (await createChatGenerationPlan(runtime, {
+      formated,
+      maxContextTokens,
+    }))
+  );
+}
+
+function buildPromptForSession(
+  setup: LocalRunSetup,
+  session: ReadyChatSession,
+) {
+  return buildGenerationPrompt({
+    currentChar: session.currentChar,
+    currentChat: session.currentChat,
+    nowChatroom: session.nowChatroom,
+    tokenizer: session.tokenizer,
+    maxContextTokens: session.maxContextTokens,
+    selectedChar: session.selectedChar,
+    selectedChat: session.selectedChat,
+    stageTimings: setup.stageTimings,
+    promptInfo: session.promptInfo,
+    continued: setup.arg.continue,
+    findCharacter: session.findCharacter,
+    throwError: setup.throwError,
+    chatTarget: session.chatTarget,
+  });
+}
+
+async function startTracking(state: LocalExecutionState): Promise<void> {
+  startChatGenerationStats({
+    generationId: state.plan.generationId,
+    selectedChar: state.session.selectedChar,
+    selectedChat: state.session.selectedChat,
+    model: await getRequestModelLabel(state.plan.generationModel),
+    startedAt: state.setup.generationStartedAt,
+  });
+}
+
+function recordFirstResponse(
+  state: LocalExecutionState,
+  req: ChatModelResponse,
+): void {
+  if (
+    !state.trackGeneration ||
+    req.type === "streaming" ||
+    req.type === "fail"
+  ) {
+    return;
+  }
+  const firstResponse =
+    req.type === "success" ? req.result : (req.result[0]?.[1] ?? "");
+  recordChatGenerationText(
+    state.plan.generationId,
+    firstResponse,
+    Date.now(),
+    state.setup.stageTimings.stage3Start,
+  );
+}
+
+function handleModelComplete(state: LocalExecutionState): void {
+  const completedAt = Date.now();
+  state.setup.stageTimings.stage3Duration =
+    completedAt - state.setup.stageTimings.stage3Start;
+  if (state.generationInfo.stageTiming) {
+    state.generationInfo.stageTiming.stage3 =
+      state.setup.stageTimings.stage3Duration;
+  }
+  state.setup.stageTimings.stage4Start = completedAt;
+  setChatProcessStage(state.currentChat.id, 4);
+}
+
 /**
  * 로컬 런타임으로 채팅 생성을 준비하고 실행한 뒤 응답을 반영합니다.
  * Prepares and runs chat generation through the local runtime, then applies the response.
@@ -101,110 +242,93 @@ export class LocalChatExecutor implements ChatExecutor {
       selectedChat: -1,
       targetChatId: arg.targetChatId,
     };
-    const throwError = createChatErrorHandler(errorContext);
-    const stageTimings = createStageTimings();
-    const generationStartedAt = Date.now();
-
+    const setup: LocalRunSetup = {
+      chatProcessIndex,
+      arg,
+      abortSignal,
+      errorContext,
+      throwError: createChatErrorHandler(errorContext),
+      stageTimings: createStageTimings(),
+      generationStartedAt: Date.now(),
+    };
     const session = await prepareChatSession(
       new LocalPrepareChatSessionOptions({
         chatProcessIndex,
         arg,
         abortSignal,
         errorContext,
-        throwError,
+        throwError: setup.throwError,
         execute: (index, options) => this.execute(index, options),
       }),
     );
     if (session.status === "done") return session.result;
+    return await this.runReadySession(setup, session);
+  }
 
-    const {
-      selectedChar,
-      selectedChat,
-      nowChatroom,
-      currentChar,
-      promptInfo,
-      tokenizer,
-      maxContextTokens,
-      findCharacter,
-      chatTarget,
-    } = session;
-    let currentChat = session.currentChat;
-    let generationInfo: MessageGenerationInfo | undefined;
-
-    const prompt = await buildGenerationPrompt({
-      currentChar,
-      currentChat,
-      nowChatroom,
-      tokenizer,
-      maxContextTokens,
-      selectedChar,
-      selectedChat,
-      stageTimings,
-      promptInfo,
-      continued: arg.continue,
-      findCharacter,
-      throwError,
-      chatTarget,
-    });
+  private async runReadySession(
+    setup: LocalRunSetup,
+    session: ReadyChatSession,
+  ): Promise<boolean> {
+    const prompt = await buildPromptForSession(setup, session);
     if (!prompt.ok) return false;
-    currentChat = prompt.currentChat;
-
-    const runtime = await createLocalChatGenerationRuntime(tokenizer);
-    const plan =
-      (await tryCreateNodeChatGenerationPlan({
-        formated: prompt.formated,
-        maxContextTokens,
-        tokenizer,
-        runtime,
-      })) ??
-      (await createChatGenerationPlan(runtime, {
-        formated: prompt.formated,
-        maxContextTokens,
-      }));
+    const runtime = await createLocalChatGenerationRuntime(session.tokenizer);
+    const plan = await createPlan(
+      runtime,
+      prompt.formated,
+      session.maxContextTokens,
+      session.tokenizer,
+    );
     if (plan.ok === false) {
-      throwError(
+      setup.throwError(
         m.errors_toomuchtoken() +
           "\n\nAt token rechecking. Required Tokens: " +
           plan.requiredTokens,
       );
       return false;
     }
-    if (abortSignal.aborted) return false;
+    if (isAborted(setup.abortSignal)) return false;
 
-    const { generationId, generationModel, inputTokens, outputTokens } = plan;
-    generationInfo = {
-      model: generationModel,
-      generationId,
-      inputTokens,
-      outputTokens,
-      maxContext: maxContextTokens,
-      stageTiming: {
-        stage1: stageTimings.stage1Duration,
-        stage2: stageTimings.stage2Duration,
-        stage3: 0,
-        stage4: 0,
-      },
-    };
-    errorContext.generationInfo = generationInfo;
-
+    const generationInfo = createGenerationInfo(
+      plan,
+      session.maxContextTokens,
+      setup.stageTimings,
+    );
+    setup.errorContext.generationInfo = generationInfo;
+    const currentChat = prompt.currentChat;
     setChatProcessStage(currentChat.id, 3);
-    stageTimings.stage3Start = Date.now();
-    if (arg.preview) {
+    setup.stageTimings.stage3Start = Date.now();
+    if (setup.arg.preview) {
       this.sink.setPreviewFormated(plan.formated);
       return true;
     }
 
-    const trackGeneration = !arg.previewPrompt;
-    if (trackGeneration) {
-      startChatGenerationStats({
-        generationId,
-        selectedChar,
-        selectedChat,
-        model: await getRequestModelLabel(generationModel),
-        startedAt: generationStartedAt,
-      });
+    const state: LocalExecutionState = {
+      setup,
+      session,
+      currentChat,
+      prompt,
+      plan,
+      runtime,
+      generationInfo,
+      trackGeneration: !setup.arg.previewPrompt,
+    };
+    if (state.trackGeneration) await startTracking(state);
+    const model = await this.requestModelPhase(state);
+    if (!model.ok) return false;
+    if (setup.arg.previewPrompt && model.req.type === "success") {
+      this.sink.setPreviewBody(model.req.result);
+      return true;
     }
+    recordFirstResponse(state, model.req);
+    const response = await this.processResponsePhase(state, model.req);
+    if (!response) return false;
+    return await this.finalizePhase(state, model.req, response);
+  }
 
+  private async requestModelPhase(
+    state: LocalExecutionState,
+  ): Promise<{ ok: true; req: ChatModelResponse } | { ok: false }> {
+    const { setup, session, currentChat, prompt, plan, runtime } = state;
     let req: ChatModelResponse;
     try {
       req = await executeChatModelRequest(
@@ -213,159 +337,147 @@ export class LocalChatExecutor implements ChatExecutor {
           plan,
           biases: prompt.biases,
           triggerTarget: {
-            characterId: nowChatroom.chaId,
-            chatId: currentChat.id!,
+            characterId: session.nowChatroom.chaId,
+            chatId: currentChat.id,
           },
-          currentChar,
-          isGroupChat: nowChatroom.type === "group",
-          continueGeneration: arg.continue,
-          previewBody: arg.previewPrompt,
-          escape: nowChatroom.type === "character" && nowChatroom.escapeOutput,
+          currentChar: session.currentChar,
+          isGroupChat: session.nowChatroom.type === "group",
+          continueGeneration: setup.arg.continue,
+          previewBody: setup.arg.previewPrompt,
+          escape:
+            session.nowChatroom.type === "character" &&
+            session.nowChatroom.escapeOutput,
           durableChatId: currentChat.id,
-          speakerId: currentChar.chaId,
+          speakerId: session.currentChar.chaId,
         },
-        abortSignal,
+        setup.abortSignal,
       );
     } catch (error) {
-      if (trackGeneration) cancelChatGenerationStats(generationId);
+      if (state.trackGeneration) {
+        cancelChatGenerationStats(plan.generationId);
+      }
       throw error;
     }
-    if (abortSignal.aborted) {
-      if (trackGeneration) cancelChatGenerationStats(generationId);
-      return false;
+    if (isAborted(setup.abortSignal)) {
+      if (state.trackGeneration) {
+        cancelChatGenerationStats(plan.generationId);
+      }
+      return { ok: false };
     }
 
     console.log(req);
     if (req.model) {
       const resolvedModel = runtime.getGenerationModel(req.model);
-      generationInfo.model = resolvedModel;
-      if (trackGeneration) {
+      state.generationInfo.model = resolvedModel;
+      if (state.trackGeneration) {
         updateChatGenerationModel(
-          generationId,
+          plan.generationId,
           await getRequestModelLabel(resolvedModel),
         );
       }
-
-      console.log(generationInfo.model, req.model);
+      console.log(state.generationInfo.model, req.model);
     }
+    return { ok: true, req };
+  }
 
-    if (arg.previewPrompt && req.type === "success") {
-      this.sink.setPreviewBody(req.result);
-      return true;
-    }
-
-    if (trackGeneration && req.type !== "streaming" && req.type !== "fail") {
-      const firstResponse =
-        req.type === "success" ? req.result : (req.result[0]?.[1] ?? "");
-      recordChatGenerationText(
-        generationId,
-        firstResponse,
-        Date.now(),
-        stageTimings.stage3Start,
-      );
-    }
-
+  private async processResponsePhase(
+    state: LocalExecutionState,
+    req: ChatModelResponse,
+  ): Promise<ReadyResponse | null> {
     let response: Awaited<ReturnType<typeof processChatResponse>>;
     try {
       response = await processChatResponse({
         req,
-        abortSignal,
-        selectedChar,
-        selectedChat,
-        currentChar,
-        nowChatroom,
-        currentChat,
-        continueGeneration: arg.continue,
-        generationInfo,
-        promptInfo,
-        generationId,
-        /**
-         * 모델 응답 완료 시 3단계 시간을 기록하고 후처리 단계로 전환합니다.
-         * Records stage three timing and switches to postprocessing when the model completes.
-         */
-        onModelComplete: () => {
-          const completedAt = Date.now();
-          stageTimings.stage3Duration = completedAt - stageTimings.stage3Start;
-          if (generationInfo.stageTiming) {
-            generationInfo.stageTiming.stage3 = stageTimings.stage3Duration;
-          }
-
-          stageTimings.stage4Start = completedAt;
-          setChatProcessStage(currentChat.id, 4);
-        },
-        /**
-         * 응답 내용의 앞뒤 공백을 제거합니다.
-         * Trims leading and trailing whitespace from response content.
-         *
-         * @param data - 원본 응답 내용 / Original response content.
-         * @returns 공백을 제거한 내용 / Trimmed content.
-         */
+        abortSignal: state.setup.abortSignal,
+        selectedChar: state.session.selectedChar,
+        selectedChat: state.session.selectedChat,
+        currentChar: state.session.currentChar,
+        nowChatroom: state.session.nowChatroom,
+        currentChat: state.currentChat,
+        continueGeneration: state.setup.arg.continue,
+        generationInfo: state.generationInfo,
+        promptInfo: state.session.promptInfo,
+        generationId: state.plan.generationId,
+        onModelComplete: () => handleModelComplete(state),
         reformatContent: (data) => data.trim(),
-        throwError,
+        throwError: state.setup.throwError,
       });
     } catch (error) {
-      if (trackGeneration) cancelChatGenerationStats(generationId);
+      if (state.trackGeneration) {
+        cancelChatGenerationStats(state.plan.generationId);
+      }
       throw error;
     }
     if (!response.ok) {
-      if (trackGeneration) cancelChatGenerationStats(generationId);
-      return false;
+      if (state.trackGeneration) {
+        cancelChatGenerationStats(state.plan.generationId);
+      }
+      return null;
     }
-
-    if (trackGeneration) {
-      completeChatGenerationStats(generationId, response.result);
+    if (state.trackGeneration) {
+      completeChatGenerationStats(
+        state.plan.generationId,
+        response.result,
+      );
     }
+    return response;
+  }
 
-    currentChat = response.currentChat;
+  private continueFromState(
+    state: LocalExecutionState,
+    resultTokens: number,
+  ): Promise<boolean> {
+    const { setup } = state;
+    return this.execute(setup.chatProcessIndex, {
+      chatAdditonalTokens: setup.arg.chatAdditonalTokens,
+      continue: true,
+      signal: setup.abortSignal,
+      usedContinueTokens: resultTokens,
+      targetCharacterId: setup.arg.targetCharacterId,
+      targetChatId: setup.arg.targetChatId,
+    });
+  }
+
+  private resendFromState(state: LocalExecutionState): Promise<boolean> {
+    const { setup } = state;
+    return this.execute(setup.chatProcessIndex, {
+      signal: setup.abortSignal,
+      targetCharacterId: setup.arg.targetCharacterId,
+      targetChatId: setup.arg.targetChatId,
+    });
+  }
+
+  private async finalizePhase(
+    state: LocalExecutionState,
+    req: ChatModelResponse,
+    response: ReadyResponse,
+  ): Promise<boolean> {
+    const { setup, session, generationInfo } = state;
+    const currentChat = response.currentChat;
     const illustrationMessageId = currentChat.message.at(-1)?.chatId;
-    return finalizeChatGeneration({
+    return await finalizeChatGeneration({
       req,
       result: response.result,
       emoChanged: response.emoChanged,
       resendChat: response.resendChat,
-      selectedChar,
-      selectedChat,
-      chatProcessIndex,
-      currentChar,
+      selectedChar: session.selectedChar,
+      selectedChat: session.selectedChat,
+      chatProcessIndex: setup.chatProcessIndex,
+      currentChar: session.currentChar,
       generationInfo,
-      stageTimings,
-      abortSignal,
-      usedContinueTokens: arg.usedContinueTokens,
-      chatAdditonalTokens: arg.chatAdditonalTokens,
-      throwError,
-      /**
-       * 기존 취소 신호와 채팅 대상을 유지하며 이어쓰기를 실행합니다.
-       * Continues generation with the same cancellation signal and chat target.
-       *
-       * @param resultTokens - 이어쓰기 판단에 사용할 누적 출력 토큰 수 / Accumulated output tokens used for continuation.
-       * @returns 이어쓰기 실행 결과 / Continuation result.
-       */
+      stageTimings: setup.stageTimings,
+      abortSignal: setup.abortSignal,
+      usedContinueTokens: setup.arg.usedContinueTokens,
+      chatAdditonalTokens: setup.arg.chatAdditonalTokens,
+      throwError: setup.throwError,
       continueGeneration: (resultTokens) =>
-        this.execute(chatProcessIndex, {
-          chatAdditonalTokens: arg.chatAdditonalTokens,
-          continue: true,
-          signal: abortSignal,
-          usedContinueTokens: resultTokens,
-          targetCharacterId: arg.targetCharacterId,
-          targetChatId: arg.targetChatId,
-        }),
-      /**
-       * 기존 취소 신호와 채팅 대상을 유지하며 생성을 다시 요청합니다.
-       * Requests generation again with the same cancellation signal and chat target.
-       *
-       * @returns 재요청 실행 결과 / Retry result.
-       */
-      resendGeneration: () =>
-        this.execute(chatProcessIndex, {
-          signal: abortSignal,
-          targetCharacterId: arg.targetCharacterId,
-          targetChatId: arg.targetChatId,
-        }),
-      illustrationContext: prompt.illustrationContext,
+        this.continueFromState(state, resultTokens),
+      resendGeneration: () => this.resendFromState(state),
+      illustrationContext: state.prompt.illustrationContext,
       illustrationTarget:
-        prompt.illustrationContext && currentChat.id && illustrationMessageId
+        state.prompt.illustrationContext && currentChat.id && illustrationMessageId
           ? {
-              characterId: currentChar.chaId,
+              characterId: session.currentChar.chaId,
               chatId: currentChat.id,
               messageId: illustrationMessageId,
             }

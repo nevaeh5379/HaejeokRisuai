@@ -91,48 +91,71 @@ function markStreamingActive(
   })();
 }
 
+function findOutputMessageIndex(
+  messages: Message[],
+  outputMessageId?: string,
+): number {
+  if (!outputMessageId) return -1;
+  return messages.findIndex((m) => m.chatId === outputMessageId);
+}
+
+interface InlayPersistenceTarget {
+  sql: Awaited<ReturnType<typeof getSqlStorage>>;
+  chatId: string;
+}
+
+async function applyResolvedInlay(
+  messages: Message[],
+  outputMessageId: string | undefined,
+  resolved: string,
+  target?: InlayPersistenceTarget,
+): Promise<void> {
+  const asyncIndex = findOutputMessageIndex(messages, outputMessageId);
+  if (asyncIndex === -1) return;
+  messages[asyncIndex].data = resolved;
+  if (target) {
+    await target.sql.message.save(target.chatId, {
+      ...messages[asyncIndex],
+      position: asyncIndex,
+    });
+  }
+}
+
 async function applyStreamingInlay(
   options: StreamingOptions,
   currentChat: Chat,
   outputMessageId?: string,
 ) {
   const messages = currentChat.message;
-  const messageIndex = outputMessageId
-    ? messages.findIndex((m) => m.chatId === outputMessageId)
-    : -1;
+  const messageIndex = findOutputMessageIndex(messages, outputMessageId);
+  if (messageIndex === -1) return currentChat;
   const outputMessage = messages[messageIndex];
-  if (!outputMessage) return currentChat;
-  const chatId = currentChat.id ?? activeSelection.chatId ?? options.currentChat.id;
+  const chatId = currentChat.id;
 
   const inlay = runInlayScreen(options.currentChar, outputMessage.data);
   outputMessage.data = inlay.text;
-  if (chatId) {
-    const sql = await getSqlStorage();
-    await sql.message.save(chatId, {
-      ...outputMessage,
-      position: messageIndex,
-    });
-    if (!inlay.promise) return currentChat;
-    const resolved = await inlay.promise;
-    const asyncIndex = outputMessageId
-      ? messages.findIndex((m) => m.chatId === outputMessageId)
-      : -1;
-    if (asyncIndex !== -1) {
-      messages[asyncIndex].data = resolved;
-      await sql.message.save(chatId, {
-        ...messages[asyncIndex],
-        position: asyncIndex,
-      });
+  if (!chatId) {
+    if (inlay.promise) {
+      await applyResolvedInlay(
+        messages,
+        outputMessageId,
+        await inlay.promise,
+      );
     }
-  } else if (inlay.promise) {
-    const resolved = await inlay.promise;
-    const asyncIndex = outputMessageId
-      ? messages.findIndex((m) => m.chatId === outputMessageId)
-      : -1;
-    if (asyncIndex !== -1) {
-      messages[asyncIndex].data = resolved;
-    }
+    return currentChat;
   }
+  const sql = await getSqlStorage();
+  await sql.message.save(chatId, {
+    ...outputMessage,
+    position: messageIndex,
+  });
+  if (!inlay.promise) return currentChat;
+  await applyResolvedInlay(
+    messages,
+    outputMessageId,
+    await inlay.promise,
+    { sql, chatId },
+  );
   return currentChat;
 }
 
@@ -151,7 +174,7 @@ async function finalizeStreamingOutput(
     triggered.currentChat,
     outputMessageId,
   );
-  const listenerChatId = currentChat.id ?? activeSelection.chatId;
+  const listenerChatId = currentChat.id;
   const messageSnapshot = snapshotTriggeredMessages(currentChat.message);
   await runChatOutputListeners(
     options.currentChar,
@@ -192,9 +215,8 @@ async function streamResponseBody(options: StreamingOptions) {
     selectedChar: options.selectedChar,
     selectedChat: options.selectedChat,
     nowChatroom: options.nowChatroom,
-    characterId:
-      activeSelection.chaId ?? options.nowChatroom.chaId ?? options.currentChar.chaId,
-    chatId: activeSelection.chatId ?? options.currentChat.id ?? "",
+    characterId: activeSelection.chaId ?? options.nowChatroom.chaId,
+    chatId: activeSelection.chatId ?? options.currentChat.id,
     messages: options.currentChat.message,
     msgIndex: target.msgIndex,
     prefix: target.prefix,

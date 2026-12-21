@@ -21,20 +21,13 @@ import { buildChatHistory } from "./historyBuilder";
 import { applyChatMemory } from "./memory";
 import type { ChatStageTimings, OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import {
-  generationOverride,
-  type ChatGenerationOverrides,
-} from "./generationContext";
+import type { ChatGenerationOverrides } from "./generationContext";
 import {
   applyMemoryPromptPolicy,
   applyTriggerPromptPolicy,
   buildPromptBiases,
   insertDepthPrompts,
 } from "@risuai/chat-core/prompt.ts";
-
-type LorePrompt = Awaited<
-  ReturnType<typeof import("../lorebook/lorebook.svelte").loadLoreBookV3Prompt>
->;
 
 type PreparedPromptSections = Awaited<ReturnType<typeof preparePromptSections>>;
 type ReadyChatHistory = Extract<
@@ -137,7 +130,7 @@ async function buildHistoryStage(
     ok: true as const,
     renderContext,
     estimate,
-    history: history as ReadyChatHistory,
+    history,
   };
 }
 
@@ -227,22 +220,17 @@ export interface BuildGenerationPromptOptions {
   generation?: ChatGenerationOverrides;
 }
 
-/**
- * Assembles the main chat prompt and captures context actually used for automatic illustrations.
- *
- * 한국어: 메인 채팅 프롬프트를 구성하고 자동 삽화에 사용할 실제 생성 문맥을 캡처하는 함수.
- *
- * @param options - Character/chat snapshots and prompt-generation dependencies. / 캐릭터·채팅 사본과 프롬프트 생성 의존성.
- * @returns Prepared prompt data, or an unsuccessful result when history/memory preparation fails. / 준비된 프롬프트 정보 또는 이력·메모리 준비 실패 결과.
- * @remarks
- * Enabled one-to-one chats reserve and append marker instructions. The returned illustration context
- * reuses this request's descriptions, persona, active lore and included memory without rerunning them.
- * 한국어: 삽화를 켠 1:1 채팅은 표식 지침 토큰을 예약하고 지침을 추가.
- * 반환한 삽화 문맥은 해당 요청의 설명·페르소나·활성 로어·실제 포함 메모리를 재실행 없이 재사용.
- */
-export async function buildGenerationPrompt(
+type IllustrationSettings = ReturnType<typeof resolveIllustrationSettings>;
+
+interface PromptStage {
+  sections: PreparedPromptSections;
+  illustration: IllustrationSettings;
+  markerInstructions: OpenAIChat[];
+}
+
+async function preparePromptStage(
   options: BuildGenerationPromptOptions,
-) {
+): Promise<PromptStage> {
   setChatProcessStage(options.currentChat.id, 1);
   options.stageTimings.stage1Start = Date.now();
   const sections = await preparePromptSections(
@@ -271,10 +259,68 @@ export async function buildGenerationPrompt(
           },
         ]
       : [];
+  return { sections, illustration, markerInstructions };
+}
+
+interface IllustrationContextInput {
+  options: BuildGenerationPromptOptions;
+  formated: OpenAIChat[];
+  sections: PreparedPromptSections;
+  illustration: IllustrationSettings;
+}
+
+function buildIllustrationContext(input: IllustrationContextInput) {
+  const { options, sections, illustration } = input;
+  if (!illustration.enabled || options.nowChatroom.type === "group") {
+    return undefined;
+  }
+  return {
+    description: sections.illustrationDescription,
+    persona: sections.unformated.personaPrompt
+      .map((m) => m.content)
+      .join("\n\n"),
+    lorebook: illustration.includeLorebook
+      ? sections.lorepmt.actives
+          .map((lore) =>
+            risuChatParser(sections.resolvePosition(lore.prompt), {
+              chara: options.currentChar,
+              chatTarget: createExecutionTarget(options),
+            }),
+          )
+          .join("\n\n")
+      : undefined,
+    memory: illustration.includeMemory
+      ? input.formated
+          .filter(
+            (m) => m.memo === "supaMemory" || m.memo === "hypaMemory",
+          )
+          .map((m) => m.content)
+          .join("\n\n")
+      : undefined,
+  };
+}
+
+/**
+ * Assembles the main chat prompt and captures context actually used for automatic illustrations.
+ *
+ * 한국어: 메인 채팅 프롬프트를 구성하고 자동 삽화에 사용할 실제 생성 문맥을 캡처하는 함수.
+ *
+ * @param options - Character/chat snapshots and prompt-generation dependencies. / 캐릭터·채팅 사본과 프롬프트 생성 의존성.
+ * @returns Prepared prompt data, or an unsuccessful result when history/memory preparation fails. / 준비된 프롬프트 정보 또는 이력·메모리 준비 실패 결과.
+ * @remarks
+ * Enabled one-to-one chats reserve and append marker instructions. The returned illustration context
+ * reuses this request's descriptions, persona, active lore and included memory without rerunning them.
+ * 한국어: 삽화를 켠 1:1 채팅은 표식 지침 토큰을 예약하고 지침을 추가.
+ * 반환한 삽화 문맥은 해당 요청의 설명·페르소나·활성 로어·실제 포함 메모리를 재실행 없이 재사용.
+ */
+export async function buildGenerationPrompt(
+  options: BuildGenerationPromptOptions,
+) {
+  const stage = await preparePromptStage(options);
   const historyStage = await buildHistoryStage(
     options,
-    sections,
-    markerInstructions,
+    stage.sections,
+    stage.markerInstructions,
   );
   if (!historyStage.ok) return { ok: false as const };
   const memory = await applyMemoryStage(options, historyStage.history);
@@ -282,22 +328,22 @@ export async function buildGenerationPrompt(
 
   const memories = applyHistoryPromptDecorations(
     options,
-    sections,
+    stage.sections,
     historyStage,
     memory,
   );
   const formated = await renderGenerationPrompt(
     options,
-    sections,
+    stage.sections,
     historyStage,
     memories,
   );
-  formated.push(...markerInstructions);
+  formated.push(...stage.markerInstructions);
   return {
     ok: true as const,
     formated,
     biases: buildPromptBiases(
-      sections.runtime.preset.bias.concat(options.currentChar.bias),
+      stage.sections.runtime.preset.bias.concat(options.currentChar.bias),
       (text) =>
         risuChatParser(text, {
           chara: options.currentChar,
@@ -305,32 +351,11 @@ export async function buildGenerationPrompt(
         }),
     ),
     currentChat: memory.currentChat,
-    illustrationContext:
-      illustration.enabled && options.nowChatroom.type !== "group"
-        ? {
-            description: sections.illustrationDescription,
-            persona: sections.unformated.personaPrompt
-              .map((m) => m.content)
-              .join("\n\n"),
-            lorebook: illustration.includeLorebook
-              ? sections.lorepmt.actives
-                  .map((lore) =>
-                    risuChatParser(sections.resolvePosition(lore.prompt), {
-                      chara: options.currentChar,
-                      chatTarget: createExecutionTarget(options),
-                    }),
-                  )
-                  .join("\n\n")
-              : undefined,
-            memory: illustration.includeMemory
-              ? formated
-                  .filter(
-                    (m) => m.memo === "supaMemory" || m.memo === "hypaMemory",
-                  )
-                  .map((m) => m.content)
-                  .join("\n\n")
-              : undefined,
-          }
-        : undefined,
+    illustrationContext: buildIllustrationContext({
+      options,
+      formated,
+      sections: stage.sections,
+      illustration: stage.illustration,
+    }),
   };
 }

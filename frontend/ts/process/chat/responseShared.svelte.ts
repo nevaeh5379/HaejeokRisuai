@@ -60,12 +60,15 @@ export function findMessageIndexByChatId(chat: Chat, chatId?: string) {
 }
 
 export async function runChatOutputListeners(
-  char: character,
-  chat: Chat,
-  characterIndex: number,
-  chatIndex: number,
-  messageIndex: number,
+  ...args: [
+    char: character,
+    chat: Chat,
+    characterIndex: number,
+    chatIndex: number,
+    messageIndex: number,
+  ]
 ) {
+  const [char, chat, characterIndex, chatIndex, messageIndex] = args;
   if (pluginV2.chatOutput.size === 0) return;
   const charSnapshot = toLegacyCharacterSnapshot($state.snapshot(char));
   const chatSnapshot = toLegacyChatSnapshot($state.snapshot(chat));
@@ -105,6 +108,8 @@ export async function applyOutputTrigger(
   _selectedChar: number,
   _selectedChat: number,
 ) {
+  void _selectedChar;
+  void _selectedChat;
   const chatId = activeSelection.chatId;
   const characterId = activeSelection.chaId ?? currentChar.chaId;
   if (!chatId) {
@@ -121,9 +126,9 @@ export async function applyOutputTrigger(
   ]);
   let currentChat: Chat = {
     ...chatFields,
-    id: chatFields.id ?? chatId,
+    id: chatFields.id,
     message: messages,
-  } as Chat;
+  };
   const enrichedChatTarget = await loadChatVarTarget(chatTarget, {
     character: currentChar,
     chat: currentChat,

@@ -8,7 +8,17 @@ import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import type { botPreset } from "@risuai/protocol/domain/database.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
+import {
+  parseJsonObject,
+  parseJsonValue,
+} from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
+import type {
+  PromptItem,
+  PromptRole,
+} from "../../../../shared/protocol/domain/promptTypes.ts";
 
 async function saveConvertedPresetToStorage(
   preset: Partial<botPreset> & { id?: string; name?: string },
@@ -23,59 +33,47 @@ async function saveConvertedPresetToStorage(
   };
   if (preset.id) {
     await sql.preset.update(preset.id, patch);
-    if (position !== undefined) {
-      await sql.preset.move(preset.id, position);
-    }
+    await sql.preset.move(preset.id, position);
     return preset.id;
   }
   const created = await sql.preset.create(patch.name ?? "New Preset");
   await created.update(patch);
-  if (position !== undefined) {
-    await sql.preset.move(created.id, position);
-  }
+  await sql.preset.move(created.id, position);
   return created.id;
 }
 
-import type {
-  PromptItem,
-  PromptType,
-  PromptSettings,
-  PromptRole,
-  PromptItemPlain,
-  PromptItemChatML,
-  PromptItemTyped,
-  PromptItemAuthorNote,
-  PromptItemChat,
-  PromptItemCache,
-} from "../../../../shared/protocol/domain/promptTypes.ts";
 export async function tokenizePreset(
   prompts: PromptItem[],
   consti: boolean = false,
 ) {
   let total = 0;
   for (const prompt of prompts) {
-    switch (prompt.type) {
-      case "plain":
-      case "jailbreak": {
-        total += await tokenizeAccurate(prompt.text, consti);
-        break;
-      }
-      case "persona":
-      case "description":
-      case "lorebook":
-      case "postEverything":
-      case "authornote":
-      case "memory": {
-        if (prompt.innerFormat) {
-          total += await tokenizeAccurate(prompt.innerFormat, consti);
-        }
-
-        break;
-      }
-    }
+    total += await tokenizePresetItem(prompt, consti);
   }
 
   return total;
+}
+
+async function tokenizePresetItem(
+  prompt: PromptItem,
+  consti: boolean,
+): Promise<number> {
+  if (prompt.type === "plain" || prompt.type === "jailbreak") {
+    return await tokenizeAccurate(prompt.text, consti);
+  }
+  if (
+    prompt.type === "persona" ||
+    prompt.type === "description" ||
+    prompt.type === "lorebook" ||
+    prompt.type === "postEverything" ||
+    prompt.type === "authornote" ||
+    prompt.type === "memory"
+  ) {
+    if (prompt.innerFormat) {
+      return await tokenizeAccurate(prompt.innerFormat, consti);
+    }
+  }
+  return 0;
 }
 
 function normalizeImportedPromptRole(role: unknown): PromptRole {
@@ -86,34 +84,84 @@ function normalizeImportedPromptRole(role: unknown): PromptRole {
   return "system";
 }
 
-export function detectPromptJSONType(text: string) {
-  function notNull<T>(x: T | null): x is T {
-    return x !== null && x !== undefined;
-  }
+function readString(obj: JsonObject, key: string): string | undefined {
+  const value = objectProperty(obj, key);
+  return typeof value === "string" ? value : undefined;
+}
 
+function readBoolean(obj: JsonObject, key: string): boolean | undefined {
+  const value = objectProperty(obj, key);
+  return typeof value === "boolean" ? value : undefined;
+}
+
+function readArrayProperty(obj: JsonObject, key: string): JsonValue[] | null {
+  const value = objectProperty(obj, key);
+  if (!Array.isArray(value)) return null;
+  const result: JsonValue[] = [];
+  for (const item of value) {
+    const parsed = parseJsonValue(item);
+    if (parsed === null) return null;
+    result.push(parsed);
+  }
+  return result;
+}
+
+function readStringArrayProperty(obj: JsonObject, key: string): string[] {
+  const values = readArrayProperty(obj, key);
+  if (!values) return [];
+  const result: string[] = [];
+  for (const value of values) {
+    if (typeof value === "string") result.push(value);
+  }
+  return result;
+}
+
+function hasProperty(obj: JsonObject, key: string): boolean {
+  const value = objectProperty(obj, key);
+  return value !== null && value !== undefined;
+}
+
+function isStChatPresetJson(obj: JsonObject): boolean {
+  return (
+    hasProperty(obj, "chat_completion_source") &&
+    Array.isArray(objectProperty(obj, "prompts")) &&
+    Array.isArray(objectProperty(obj, "prompt_order"))
+  );
+}
+
+function isParametersJson(obj: JsonObject): boolean {
+  return (
+    hasProperty(obj, "temp") &&
+    hasProperty(obj, "rep_pen") &&
+    hasProperty(obj, "min_length")
+  );
+}
+
+function isStContextJson(obj: JsonObject): boolean {
+  return (
+    hasProperty(obj, "story_string") && hasProperty(obj, "chat_start")
+  );
+}
+
+function isStInstJson(obj: JsonObject): boolean {
+  return (
+    hasProperty(obj, "input_sequence") &&
+    hasProperty(obj, "output_sequence")
+  );
+}
+
+export function detectPromptJSONType(text: string) {
   try {
-    const parsed = JSON.parse(text);
-    if (
-      notNull(parsed.chat_completion_source) &&
-      Array.isArray(parsed.prompts) &&
-      Array.isArray(parsed.prompt_order)
-    ) {
-      return "STCHAT";
-    } else if (
-      notNull(parsed.temp) &&
-      notNull(parsed.rep_pen) &&
-      notNull(parsed.min_length)
-    ) {
-      return "PARAMETERS";
-    } else if (notNull(parsed.story_string) && notNull(parsed.chat_start)) {
-      return "STCONTEXT";
-    } else if (
-      notNull(parsed.input_sequence) &&
-      notNull(parsed.output_sequence)
-    ) {
-      return "STINST";
-    }
-  } catch (e) {}
+    const parsedValue: unknown = JSON.parse(text);
+    const parsed = parseJsonObject(parsedValue);
+    if (!parsed) return "NOTSUPPORTED";
+    if (isStChatPresetJson(parsed)) return "STCHAT";
+    if (isParametersJson(parsed)) return "PARAMETERS";
+    if (isStContextJson(parsed)) return "STCONTEXT";
+    if (isStInstJson(parsed)) return "STINST";
+  } catch {
+    return "NOTSUPPORTED";
+  }
   return "NOTSUPPORTED";
 }
 
@@ -140,93 +188,110 @@ type InstData = {
   name: string;
 };
 
-export function stChatConvert(pre: any): PromptItem[] {
-  //ST preset
+interface StPromptEntry {
+  identifier?: string;
+  content?: string;
+  role?: unknown;
+}
+
+interface StOrderEntry {
+  identifier: string;
+  enabled: boolean;
+}
+
+function readStPrompts(root: JsonObject | null): StPromptEntry[] {
+  if (!root) return [];
+  const rawPrompts = readArrayProperty(root, "prompts");
+  if (!rawPrompts) return [];
+  const result: StPromptEntry[] = [];
+  for (const item of rawPrompts) {
+    const obj = parseJsonObject(item);
+    if (!obj) continue;
+    result.push({
+      identifier: readString(obj, "identifier"),
+      content: readString(obj, "content"),
+      role: objectProperty(obj, "role"),
+    });
+  }
+  return result;
+}
+
+function readStOrder(root: JsonObject | null): StOrderEntry[] {
+  if (!root) return [];
+  const promptOrder = readArrayProperty(root, "prompt_order");
+  const firstOrder = promptOrder?.at(0);
+  const orderObj = parseJsonObject(firstOrder);
+  if (!orderObj) return [];
+  const rawOrder = readArrayProperty(orderObj, "order");
+  if (!rawOrder) return [];
+  const result: StOrderEntry[] = [];
+  for (const item of rawOrder) {
+    const obj = parseJsonObject(item);
+    if (!obj) continue;
+    if (readBoolean(obj, "enabled")) {
+      result.push({
+        identifier: readString(obj, "identifier") ?? "",
+        enabled: true,
+      });
+    }
+  }
+  return result;
+}
+
+const ST_FIXED_PROMPTS: {
+  [key: string]: PromptItem | null | undefined;
+} = {
+  dialogueExamples: null,
+  charPersonality: null,
+  scenario: null,
+  worldInfoAfter: null,
+  chatHistory: { type: "chat", rangeEnd: "end", rangeStart: 0 },
+  worldInfoBefore: { type: "lorebook" },
+  charDescription: { type: "description" },
+  personaDescription: { type: "persona" },
+};
+
+function convertStPromptItem(prompt: StPromptEntry): PromptItem | null {
+  const fixed = prompt.identifier
+    ? ST_FIXED_PROMPTS[prompt.identifier]
+    : undefined;
+  if (fixed !== undefined) return fixed;
+  const text = prompt.content ?? "";
+  const role = normalizeImportedPromptRole(prompt.role);
+  if (prompt.identifier === "main") {
+    return { type: "plain", type2: "main", text, role };
+  }
+  if (prompt.identifier === "jailbreak" || prompt.identifier === "nsfw") {
+    return { type: "jailbreak", type2: "normal", text, role };
+  }
+  console.log(prompt);
+  return { type: "plain", type2: "normal", text, role };
+}
+
+export function stChatConvert(pre: unknown): PromptItem[] {
+  const root = parseJsonObject(pre);
+  const prompts = readStPrompts(root);
+  const order = readStOrder(root);
   const promptTemplate: PromptItem[] = [];
 
-  function findPrompt(identifier: number) {
-    return pre.prompts.find((p: any) => p.identifier === identifier);
+  for (const entry of order) {
+    const prompt = prompts.find((p) => p.identifier === entry.identifier);
+    if (!prompt) {
+      console.log("Prompt not found", entry);
+      continue;
+    }
+    const converted = convertStPromptItem(prompt);
+    if (converted) promptTemplate.push(converted);
   }
-
-  for (const prompt of pre?.prompt_order?.[0]?.order ?? []) {
-    if (!prompt?.enabled) continue;
-
-    const p = findPrompt(prompt?.identifier ?? "");
-    if (p) {
-      switch (p.identifier) {
-        case "main": {
-          promptTemplate.push({
-            type: "plain",
-            type2: "main",
-            text: p.content ?? "",
-            role: normalizeImportedPromptRole(p.role),
-          });
-          break;
-        }
-        case "jailbreak":
-        case "nsfw": {
-          promptTemplate.push({
-            type: "jailbreak",
-            type2: "normal",
-            text: p.content ?? "",
-            role: normalizeImportedPromptRole(p.role),
-          });
-          break;
-        }
-        case "dialogueExamples":
-        case "charPersonality":
-        case "scenario": {
-          break; //ignore
-        }
-        case "chatHistory": {
-          promptTemplate.push({
-            type: "chat",
-            rangeEnd: "end",
-            rangeStart: 0,
-          });
-          break;
-        }
-        case "worldInfoBefore": {
-          promptTemplate.push({
-            type: "lorebook",
-          });
-          break;
-        }
-        case "worldInfoAfter": {
-          break;
-        }
-        case "charDescription": {
-          promptTemplate.push({
-            type: "description",
-          });
-          break;
-        }
-        case "personaDescription": {
-          promptTemplate.push({
-            type: "persona",
-          });
-          break;
-        }
-        default: {
-          console.log(p);
-          promptTemplate.push({
-            type: "plain",
-            type2: "normal",
-            text: p.content ?? "",
-            role: normalizeImportedPromptRole(p.role),
-          });
-        }
-      }
-    } else console.log("Prompt not found", prompt);
-  }
-  if (pre?.assistant_prefill) {
-    promptTemplate.push({
-      type: "postEverything",
-    });
+  const assistantPrefill = root
+    ? readString(root, "assistant_prefill")
+    : undefined;
+  if (assistantPrefill) {
+    promptTemplate.push({ type: "postEverything" });
     promptTemplate.push({
       type: "plain",
       type2: "main",
-      text: `{{#if {{prefill_supported}}}}${pre?.assistant_prefill}{{/if}}`,
+      text: `{{#if {{prefill_supported}}}}${assistantPrefill}{{/if}}`,
       role: "bot",
     });
   }
@@ -270,11 +335,80 @@ export const OobaParams = [
   "grammar_string",
 ];
 
-export async function promptConvertion(
-  files: { name: string; content: string; type: string }[],
-) {
-  const preset = safeStructuredClone(presetTemplate);
-  let instData = {
+type OobaSetter<T> = (
+  target: OobaChatCompletionRequestParams,
+  value: T,
+) => OobaChatCompletionRequestParams;
+
+const OOBA_NUMERIC_SETTERS: {
+  [key: string]: OobaSetter<number> | undefined;
+} = {
+  min_p: (t, v) => ({ ...t, min_p: v }),
+  top_k: (t, v) => ({ ...t, top_k: v }),
+  repetition_penalty: (t, v) => ({ ...t, repetition_penalty: v }),
+  repetition_penalty_range: (t, v) => ({ ...t, repetition_penalty_range: v }),
+  typical_p: (t, v) => ({ ...t, typical_p: v }),
+  tfs: (t, v) => ({ ...t, tfs: v }),
+  top_a: (t, v) => ({ ...t, top_a: v }),
+  epsilon_cutoff: (t, v) => ({ ...t, epsilon_cutoff: v }),
+  eta_cutoff: (t, v) => ({ ...t, eta_cutoff: v }),
+  guidance_scale: (t, v) => ({ ...t, guidance_scale: v }),
+  penalty_alpha: (t, v) => ({ ...t, penalty_alpha: v }),
+  mirostat_mode: (t, v) => ({ ...t, mirostat_mode: v }),
+  mirostat_tau: (t, v) => ({ ...t, mirostat_tau: v }),
+  mirostat_eta: (t, v) => ({ ...t, mirostat_eta: v }),
+  seed: (t, v) => ({ ...t, seed: v }),
+  encoder_repetition_penalty: (t, v) => ({
+    ...t,
+    encoder_repetition_penalty: v,
+  }),
+  no_repeat_ngram_size: (t, v) => ({ ...t, no_repeat_ngram_size: v }),
+  min_length: (t, v) => ({ ...t, min_length: v }),
+  num_beams: (t, v) => ({ ...t, num_beams: v }),
+  length_penalty: (t, v) => ({ ...t, length_penalty: v }),
+  truncation_length: (t, v) => ({ ...t, truncation_length: v }),
+  max_tokens_second: (t, v) => ({ ...t, max_tokens_second: v }),
+};
+
+const OOBA_BOOLEAN_SETTERS: {
+  [key: string]: OobaSetter<boolean> | undefined;
+} = {
+  temperature_last: (t, v) => ({ ...t, temperature_last: v }),
+  do_sample: (t, v) => ({ ...t, do_sample: v }),
+  early_stopping: (t, v) => ({ ...t, early_stopping: v }),
+  auto_max_new_tokens: (t, v) => ({ ...t, auto_max_new_tokens: v }),
+  ban_eos_token: (t, v) => ({ ...t, ban_eos_token: v }),
+  add_bos_token: (t, v) => ({ ...t, add_bos_token: v }),
+  skip_special_tokens: (t, v) => ({ ...t, skip_special_tokens: v }),
+};
+
+const OOBA_STRING_SETTERS: {
+  [key: string]: OobaSetter<string> | undefined;
+} = {
+  tokenizer: (t, v) => ({ ...t, tokenizer: v }),
+  negative_prompt: (t, v) => ({ ...t, negative_prompt: v }),
+  custom_token_bans: (t, v) => ({ ...t, custom_token_bans: v }),
+  grammar_string: (t, v) => ({ ...t, grammar_string: v }),
+};
+
+function applyOobaParam(
+  target: OobaChatCompletionRequestParams,
+  key: string,
+  rawValue: unknown,
+): OobaChatCompletionRequestParams {
+  const numeric = OOBA_NUMERIC_SETTERS[key];
+  if (numeric) return numeric(target, Number(rawValue));
+  const boolean = OOBA_BOOLEAN_SETTERS[key];
+  if (boolean) return boolean(target, Boolean(rawValue));
+  const string = OOBA_STRING_SETTERS[key];
+  if (string) {
+    return string(target, typeof rawValue === "string" ? rawValue : "");
+  }
+  return target;
+}
+
+function createEmptyInstData(): InstData {
+  return {
     system_prompt: "",
     input_sequence: "",
     output_sequence: "",
@@ -294,174 +428,208 @@ export async function promptConvertion(
     last_input_sequence: "",
     name: "",
   };
-  let story_string = "";
-  let chat_start = "";
-  preset.name = "";
+}
 
-  let type = "";
+function stringField(obj: JsonObject, key: string): string {
+  return readString(obj, key) ?? "";
+}
 
-  files = files
-    .filter((x) => x.type !== "NOTSUPPORTED")
-    .sort((a, b) => {
-      return typePriority.indexOf(a.type) - typePriority.indexOf(b.type);
-    });
-
-  if (files.findIndex((x) => x.type === "STINST") !== -1) type = "STINST";
-
-  if (files.findIndex((x) => x.type === "STCHAT") !== -1) {
-    if (type !== "") {
-      alertError(`Both ${type} and STCHAT are not supported together.`);
-      return;
-    }
-    type = "STCHAT";
-  }
-
-  let samplers: string[] = [];
-
-  type PresetNumericParamKey =
-    | "temperature"
-    | "top_p"
-    | "top_k"
-    | "top_a"
-    | "min_p"
-    | "repetition_penalty"
-    | "frequencyPenalty"
-    | "PresensePenalty";
-
-  const oobaData: OobaChatCompletionRequestParams = {
-    mode: "instruct",
+function parseInstData(obj: JsonObject): InstData {
+  return {
+    system_prompt: stringField(obj, "system_prompt"),
+    input_sequence: stringField(obj, "input_sequence"),
+    output_sequence: stringField(obj, "output_sequence"),
+    last_output_sequence: stringField(obj, "last_output_sequence"),
+    system_sequence: stringField(obj, "system_sequence"),
+    stop_sequence: stringField(obj, "stop_sequence"),
+    system_sequence_prefix: stringField(obj, "system_sequence_prefix"),
+    system_sequence_suffix: stringField(obj, "system_sequence_suffix"),
+    first_output_sequence: stringField(obj, "first_output_sequence"),
+    output_suffix: stringField(obj, "output_suffix"),
+    input_suffix: stringField(obj, "input_suffix"),
+    system_suffix: stringField(obj, "system_suffix"),
+    user_alignment_message: stringField(obj, "user_alignment_message"),
+    system_same_as_user: readBoolean(obj, "system_same_as_user") ?? false,
+    last_system_sequence: stringField(obj, "last_system_sequence"),
+    first_input_sequence: stringField(obj, "first_input_sequence"),
+    last_input_sequence: stringField(obj, "last_input_sequence"),
+    name: stringField(obj, "name"),
   };
+}
 
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    const data = JSON.parse(file.content);
+type PresetNumericParamKey =
+  | "temperature"
+  | "top_p"
+  | "top_k"
+  | "top_a"
+  | "min_p"
+  | "repetition_penalty"
+  | "frequencyPenalty"
+  | "PresensePenalty";
 
-    const getParam = (
-      setname: PresetNumericParamKey,
-      getname: string = "",
-      arg: {
-        multiplier?: number;
-      } = {},
-    ) => {
-      const sourceName = getname || setname;
-      const multiplier = arg.multiplier ?? 1;
-      const rawValue = data[sourceName];
-      if (samplers.includes(sourceName)) {
-        preset[setname] = Number(rawValue) * multiplier;
-      } else {
-        preset[setname] = -1000;
-      }
+interface PromptConversionState {
+  preset: botPreset;
+  instData: InstData;
+  samplers: string[];
+  oobaData: OobaChatCompletionRequestParams;
+  storyString: string;
+  chatStart: string;
+}
 
-      if (OobaParams.includes(sourceName)) {
-        Object.assign(oobaData, { [sourceName]: rawValue });
-      }
-    };
+interface ParamUpdateInput {
+  state: PromptConversionState;
+  data: JsonObject;
+  setname: PresetNumericParamKey;
+  getname?: string;
+  multiplier?: number;
+}
 
-    preset.name ||= instData.name ?? "";
-    switch (file.type) {
-      case "STINST": {
-        instData = data as InstData;
-        if (data.system_same_as_user) {
-          instData.system_sequence = "";
-          instData.system_sequence_prefix = instData.input_sequence;
-          instData.system_sequence_suffix = instData.output_sequence;
-        }
-        break;
-      }
-      case "PARAMETERS": {
-        samplers = data.samplers;
-        getParam("temperature", "temp", { multiplier: 100 });
-        getParam("top_p");
-        getParam("top_k");
-        getParam("top_a");
-        getParam("min_p");
-        getParam("repetition_penalty", "rep_pen");
-        getParam("frequencyPenalty", "freq_pen", { multiplier: 100 });
-        getParam("PresensePenalty", "presence_penalty", { multiplier: 100 });
-        for (const key of OobaParams) {
-          if (
-            samplers.includes(key) &&
-            data[key] !== undefined &&
-            data[key] !== null
-          ) {
-            Object.assign(oobaData, { [key]: data[key] });
-          }
-        }
-
-        break;
-      }
-      case "STCONTEXT": {
-        story_string = data.story_string;
-        chat_start = data.chat_start;
-        break;
-      }
-      case "STCHAT": {
-        samplers = [];
-        getParam("temperature", "temperature", { multiplier: 100 });
-        getParam("top_p");
-        getParam("top_k");
-        getParam("top_a");
-        getParam("min_p");
-        getParam("repetition_penalty", "repetition_penalty");
-        getParam("frequencyPenalty", "frequency_penalty", { multiplier: 100 });
-        getParam("PresensePenalty", "presence_penalty", { multiplier: 100 });
-        const prompts = stChatConvert(data);
-        preset.promptTemplate = prompts;
-      }
-    }
+function applyParamUpdate(input: ParamUpdateInput): void {
+  const sourceName = input.getname || input.setname;
+  const multiplier = input.multiplier ?? 1;
+  const rawValue = objectProperty(input.data, sourceName);
+  if (input.state.samplers.includes(sourceName)) {
+    input.state.preset[input.setname] = Number(rawValue) * multiplier;
+  } else {
+    input.state.preset[input.setname] = -1000;
   }
-
-  if (type === "STCHAT") {
-    preset.aiModel = "openrouter";
-    preset.subModel = "openrouter";
-    const sql = await getSqlStorage();
-    const position = await sql.preset.count();
-    await saveConvertedPresetToStorage(preset, position, sql);
-
-    alertNormal(
-      "Preset converted successfully. You can find it in bot setting presets",
+  if (OobaParams.includes(sourceName)) {
+    input.state.oobaData = applyOobaParam(
+      input.state.oobaData,
+      sourceName,
+      rawValue,
     );
-    return;
   }
+}
 
-  preset.reverseProxyOobaArgs = oobaData;
+function applySamplerParams(
+  state: PromptConversionState,
+  data: JsonObject,
+): void {
+  for (const key of OobaParams) {
+    if (!state.samplers.includes(key)) continue;
+    const value = objectProperty(data, key);
+    if (value === undefined || value === null) continue;
+    state.oobaData = applyOobaParam(state.oobaData, key, value);
+  }
+}
 
-  preset.promptTemplate = [
-    {
-      type: "plain",
-      type2: "main",
-      text: "",
-      role: "system",
-    },
-    {
-      type: "description",
-    },
-    {
-      type: "persona",
-    },
-    {
-      type: "lorebook",
-    },
-    {
-      type: "chat",
-      rangeStart: 0,
-      rangeEnd: "end",
-    },
-    {
-      type: "authornote",
-    },
-    {
-      type: "plain",
-      type2: "globalNote",
-      text: "",
-      role: "system",
-    },
-  ];
+function applyParametersFile(
+  state: PromptConversionState,
+  data: JsonObject,
+): void {
+  state.samplers = readStringArrayProperty(data, "samplers");
+  applyParamUpdate({
+    state,
+    data,
+    setname: "temperature",
+    getname: "temp",
+    multiplier: 100,
+  });
+  applyParamUpdate({ state, data, setname: "top_p" });
+  applyParamUpdate({ state, data, setname: "top_k" });
+  applyParamUpdate({ state, data, setname: "top_a" });
+  applyParamUpdate({ state, data, setname: "min_p" });
+  applyParamUpdate({
+    state,
+    data,
+    setname: "repetition_penalty",
+    getname: "rep_pen",
+  });
+  applyParamUpdate({
+    state,
+    data,
+    setname: "frequencyPenalty",
+    getname: "freq_pen",
+    multiplier: 100,
+  });
+  applyParamUpdate({
+    state,
+    data,
+    setname: "PresensePenalty",
+    getname: "presence_penalty",
+    multiplier: 100,
+  });
+  applySamplerParams(state, data);
+}
 
-  //build a jinja template from the instData
-  let jinja = "";
+function applyStChatParameters(
+  state: PromptConversionState,
+  data: JsonObject,
+): void {
+  state.samplers = [];
+  applyParamUpdate({
+    state,
+    data,
+    setname: "temperature",
+    getname: "temperature",
+    multiplier: 100,
+  });
+  applyParamUpdate({ state, data, setname: "top_p" });
+  applyParamUpdate({ state, data, setname: "top_k" });
+  applyParamUpdate({ state, data, setname: "top_a" });
+  applyParamUpdate({ state, data, setname: "min_p" });
+  applyParamUpdate({
+    state,
+    data,
+    setname: "repetition_penalty",
+    getname: "repetition_penalty",
+  });
+  applyParamUpdate({
+    state,
+    data,
+    setname: "frequencyPenalty",
+    getname: "frequency_penalty",
+    multiplier: 100,
+  });
+  applyParamUpdate({
+    state,
+    data,
+    setname: "PresensePenalty",
+    getname: "presence_penalty",
+    multiplier: 100,
+  });
+  state.preset.promptTemplate = stChatConvert(data);
+}
 
-  jinja += story_string
+function applyInstFile(
+  state: PromptConversionState,
+  data: JsonObject,
+): void {
+  const instData = parseInstData(data);
+  if (instData.system_same_as_user) {
+    instData.system_sequence = "";
+    instData.system_sequence_prefix = instData.input_sequence;
+    instData.system_sequence_suffix = instData.output_sequence;
+  }
+  state.instData = instData;
+}
+
+function applyConversionFile(
+  state: PromptConversionState,
+  fileType: string,
+  data: JsonObject,
+): void {
+  switch (fileType) {
+    case "STINST":
+      applyInstFile(state, data);
+      break;
+    case "PARAMETERS":
+      applyParametersFile(state, data);
+      break;
+    case "STCONTEXT":
+      state.storyString = readString(data, "story_string") ?? "";
+      state.chatStart = readString(data, "chat_start") ?? "";
+      break;
+    case "STCHAT":
+      applyStChatParameters(state, data);
+      break;
+  }
+}
+
+function buildJinjaTemplate(state: PromptConversionState): string {
+  const instData = state.instData;
+  let jinja = state.storyString
     .replace(/{{user}}/gi, "{{risu_user}}")
     .replace(/{{user}}/gi, "{{risu_user}}")
     .replace(/{{system_prompt}}/gi, instData.system_prompt)
@@ -469,7 +637,7 @@ export async function promptConvertion(
     .replace(/{{#if (.+?){{\/if}}/gis, "")
     .replace(/{{(.+?)}}/gi, "")
     .replace(/\n\n+/g, "\n\n");
-  jinja += chat_start;
+  jinja += state.chatStart;
   jinja += `{% for message in messages %}`;
   jinja += `{% if message.role == 'user' %}`;
   jinja += instData.input_sequence;
@@ -490,20 +658,90 @@ export async function promptConvertion(
   jinja += `{% endif %}`;
   jinja += `{% endfor %}`;
   jinja += instData.output_sequence;
+  return jinja;
+}
 
-  preset.instructChatTemplate = "jinja";
-  preset.JinjaTemplate = jinja;
-  preset.aiModel = "openrouter";
-  preset.subModel = "openrouter";
-  preset.useInstructPrompt = true;
+function buildLegacyPromptTemplate(): PromptItem[] {
+  return [
+    { type: "plain", type2: "main", text: "", role: "system" },
+    { type: "description" },
+    { type: "persona" },
+    { type: "lorebook" },
+    { type: "chat", rangeStart: 0, rangeEnd: "end" },
+    { type: "authornote" },
+    { type: "plain", type2: "globalNote", text: "", role: "system" },
+  ];
+}
 
-  preset.name ||= "Converted from JSON";
-
+async function saveStChatPreset(state: PromptConversionState): Promise<void> {
+  state.preset.aiModel = "openrouter";
+  state.preset.subModel = "openrouter";
   const sql = await getSqlStorage();
   const position = await sql.preset.count();
-  await saveConvertedPresetToStorage(preset, position, sql);
-
-  alertNormal(
+  await saveConvertedPresetToStorage(state.preset, position, sql);
+  void alertNormal(
     "Preset converted successfully. You can find it in bot setting presets",
   );
+}
+
+async function saveLegacyPreset(state: PromptConversionState): Promise<void> {
+  state.preset.reverseProxyOobaArgs = state.oobaData;
+  state.preset.promptTemplate = buildLegacyPromptTemplate();
+  state.preset.instructChatTemplate = "jinja";
+  state.preset.JinjaTemplate = buildJinjaTemplate(state);
+  state.preset.aiModel = "openrouter";
+  state.preset.subModel = "openrouter";
+  state.preset.useInstructPrompt = true;
+  state.preset.name ||= "Converted from JSON";
+  const sql = await getSqlStorage();
+  const position = await sql.preset.count();
+  await saveConvertedPresetToStorage(state.preset, position, sql);
+  void alertNormal(
+    "Preset converted successfully. You can find it in bot setting presets",
+  );
+}
+
+export async function promptConvertion(
+  files: { name: string; content: string; type: string }[],
+) {
+  const sortedFiles = files
+    .filter((x) => x.type !== "NOTSUPPORTED")
+    .sort((a, b) => {
+      return typePriority.indexOf(a.type) - typePriority.indexOf(b.type);
+    });
+  let type = "";
+  if (sortedFiles.findIndex((x) => x.type === "STINST") !== -1) {
+    type = "STINST";
+  }
+  if (sortedFiles.findIndex((x) => x.type === "STCHAT") !== -1) {
+    if (type !== "") {
+      void alertError(`Both ${type} and STCHAT are not supported together.`);
+      return;
+    }
+    type = "STCHAT";
+  }
+
+  const preset = safeStructuredClone(presetTemplate);
+  preset.name = "";
+  const state: PromptConversionState = {
+    preset,
+    instData: createEmptyInstData(),
+    samplers: [],
+    oobaData: { mode: "instruct" },
+    storyString: "",
+    chatStart: "",
+  };
+
+  for (const file of sortedFiles) {
+    const parsedValue: unknown = JSON.parse(file.content);
+    const data = parseJsonObject(parsedValue) ?? {};
+    state.preset.name ||= state.instData.name;
+    applyConversionFile(state, file.type, data);
+  }
+
+  if (type === "STCHAT") {
+    await saveStChatPreset(state);
+    return;
+  }
+  await saveLegacyPreset(state);
 }

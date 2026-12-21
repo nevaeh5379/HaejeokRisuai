@@ -3,7 +3,8 @@ import {
   CHARACTER_KEYS,
   type CharacterFields,
 } from "@risuai/protocol/domain/character.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { requestChatData } from "../request/chatRequestOrchestrator";
@@ -25,6 +26,33 @@ const pending = new Set<string>();
  *
  * @param target - Character and chat identifiers to rename. / 이름을 변경할 캐릭터와 채팅 식별자.
  */
+function buildExcerpt(messages: Message[]): string {
+  return messages
+    .filter((m) => !m.isComment && !m.disabled && m.data.trim())
+    .map((m) => `${m.role}: ${m.data.slice(0, 600)}`)
+    .join("\n");
+}
+
+async function readCurrentCharacter(
+  sql: ISqlStorage,
+  target: ChatTitleTarget,
+): Promise<CharacterFields | undefined> {
+  if (activeSelection.chaId !== target.characterId) return undefined;
+  return await sql.character.read(target.characterId, ...CHARACTER_KEYS);
+}
+
+function extractGeneratedTitle(response: Awaited<ReturnType<typeof requestChatData>>): string {
+  if (response.type === "fail") {
+    throw new Error(response.result || m.aiChatTitleFailed());
+  }
+  if (response.type !== "success") return "";
+  return response.result
+    .trim()
+    .split(/\r?\n/, 1)[0]
+    .replace(/^["“]|["”]$/g, "")
+    .trim();
+}
+
 export async function renameChatWithAI(target: ChatTitleTarget): Promise<void> {
   if (!target.chatId || pending.has(target.chatId)) {
     return;
@@ -36,24 +64,12 @@ export async function renameChatWithAI(target: ChatTitleTarget): Promise<void> {
     const recent = (
       await sql.message.page(target.chatId, undefined, recentCount)
     ).messages;
-    const excerpt = recent
-      .filter((m) => !m.isComment && !m.disabled && m.data.trim())
-      .map((m) => `${m.role}: ${m.data.slice(0, 600)}`)
-      .join("\n");
+    const excerpt = buildExcerpt(recent);
     if (!excerpt) {
       throw new Error(m.aiChatTitleEmpty());
     }
 
-    const currentChar: character | undefined =
-      activeSelection.chaId === target.characterId
-        ? ((await sql.character.read(
-            target.characterId,
-            ...(CHARACTER_KEYS as [
-              keyof CharacterFields,
-              ...(keyof CharacterFields)[],
-            ]),
-          )) as unknown as character)
-        : undefined;
+    const currentChar = await readCurrentCharacter(sql, target);
 
     const response = await requestChatData(
       {
@@ -74,16 +90,7 @@ export async function renameChatWithAI(target: ChatTitleTarget): Promise<void> {
       },
       "submodel",
     );
-    if (response.type === "fail") {
-      throw new Error(response.result || m.aiChatTitleFailed());
-    }
-    const title =
-      response.type === "success" &&
-      response.result
-        .trim()
-        .split(/\r?\n/, 1)[0]
-        .replace(/^["“]|["”]$/g, "")
-        .trim();
+    const title = extractGeneratedTitle(response);
     if (!title) {
       throw new Error(m.aiChatTitleFailed());
     }

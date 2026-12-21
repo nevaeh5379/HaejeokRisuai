@@ -65,19 +65,18 @@ function appendInlayError(
 }
 
 async function handleChatError(context: ChatErrorContext, error: string) {
-  let inlayErrorResponse = false;
   try {
     const sql = await getSqlStorage();
-    inlayErrorResponse =
+    const inlayErrorResponse =
       (await sql.setting.get("inlayErrorResponse")) ?? false;
     if (!inlayErrorResponse) {
-      alertError(error);
+      void alertError(error);
       return;
     }
 
     const resolved = await resolveErrorChat(context);
     if (!resolved) {
-      alertError(error);
+      void alertError(error);
       return;
     }
     const message = appendInlayError(resolved.messages, error, context);
@@ -88,7 +87,7 @@ async function handleChatError(context: ChatErrorContext, error: string) {
     });
   } catch (caught) {
     console.error(caught);
-    alertError(error);
+    void alertError(error);
   }
 }
 

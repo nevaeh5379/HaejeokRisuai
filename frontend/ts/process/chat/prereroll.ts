@@ -1,25 +1,21 @@
-const rerolls: { [key: string]: string[] } = {};
-const rerollIndex: { [key: string]: number } = {};
+const rerolls: { [key: string]: string[] | undefined } = {};
+const rerollIndex: { [key: string]: number | undefined } = {};
 
 export function Prereroll(genId: string) {
-  if (rerolls[genId]) {
-    let index = rerollIndex[genId];
-    index += 1;
-    rerollIndex[genId] = index;
-    return rerolls[genId][index] ?? null;
-  }
-  return null;
+  const values = rerolls[genId];
+  if (!values) return null;
+  const index = (rerollIndex[genId] ?? 0) + 1;
+  rerollIndex[genId] = index;
+  return values[index] ?? null;
 }
 export function PreUnreroll(genId: string) {
-  if (rerolls[genId]) {
-    let index = rerollIndex[genId];
-    index -= 1;
-    if (index < 0) return null;
+  const values = rerolls[genId];
+  if (!values) return null;
+  const index = (rerollIndex[genId] ?? 0) - 1;
+  if (index < 0) return null;
 
-    rerollIndex[genId] = index;
-    return rerolls[genId][index] ?? null;
-  }
-  return null;
+  rerollIndex[genId] = index;
+  return values[index] ?? null;
 }
 
 export function addRerolls(genId: string, values: string[]) {

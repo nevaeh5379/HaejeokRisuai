@@ -42,7 +42,6 @@ import { getSelectedFirstMessage } from "../../chat/firstMessageSelection";
 type LorePrompt = Awaited<
   ReturnType<typeof import("../lorebook/lorebook.svelte").loadLoreBookV3Prompt>
 >;
-type DepthPrompt = LorePrompt["actives"][number];
 type Chat = ChatFields & { message: Message[] };
 
 function getActiveMessages(chat: Chat) {
@@ -60,17 +59,20 @@ function getActiveMessages(chat: Chat) {
   return { messages, reset };
 }
 
-async function addFirstMessage(
-  chats: OpenAIChat[],
-  currentChar: character,
-  nowChatroom: character | groupChat,
-  currentChat: Chat,
-  usingPromptTemplate: boolean,
-  chatTarget: ChatExecutionTarget,
-  activePreset: PresetSettings,
-  generation?: ChatGenerationOverrides,
-  scriptContext?: ScriptExecutionContext,
-) {
+interface AddFirstMessageInput {
+  chats: OpenAIChat[];
+  currentChar: character;
+  nowChatroom: character | groupChat;
+  currentChat: Chat;
+  usingPromptTemplate: boolean;
+  chatTarget: ChatExecutionTarget;
+  activePreset: PresetSettings;
+  generation?: ChatGenerationOverrides;
+  scriptContext?: ScriptExecutionContext;
+}
+
+async function addFirstMessage(input: AddFirstMessageInput) {
+  const { chats, currentChar, nowChatroom, currentChat, chatTarget } = input;
   const active = getActiveMessages(currentChat);
   if (nowChatroom.type === "group" || active.reset) return null;
 
@@ -85,7 +87,7 @@ async function addFirstMessage(
   });
   const chat: OpenAIChat = {
     role: "assistant",
-    content: generation?.suppressTriggers
+    content: input.generation?.suppressTriggers
       ? parsedFirstMessage
       : await processScript(
           nowChatroom,
@@ -93,15 +95,15 @@ async function addFirstMessage(
           "editprocess",
           {},
           chatTarget,
-          scriptContext,
+          input.scriptContext,
         ),
   };
   const promptSettings = generationOverride(
-    generation,
+    input.generation,
     "promptSettings",
-    activePreset.promptSettings,
+    input.activePreset.promptSettings,
   );
-  if (usingPromptTemplate && promptSettings.sendName) {
+  if (input.usingPromptTemplate && promptSettings.sendName) {
     chat.content = `${currentChar.name}: ${chat.content}`;
     chat.attr = ["nameAdded"];
   }
@@ -111,21 +113,69 @@ async function addFirstMessage(
 
 function extractInlayReferences(content: string, role: Message["role"]) {
   const inlays: string[] = [];
-  if (role === "char") {
-    content = content.replace(
-      /{{(inlay|inlayed|inlayeddata)::(.+?)}}/g,
-      (_match: string, kind: string, value: string) => {
-        if (value && kind === "inlayeddata") inlays.push(value);
-        return "";
-      },
-    );
-  } else {
+  if (role !== "char") {
     inlays.push(
       ...(content.match(/{{(inlay|inlayed|inlayeddata)::(.+?)}}/g) ?? []),
     );
+    return { content, inlays };
   }
 
-  return { content, inlays };
+  const stripped = content.replace(
+    /{{(inlay|inlayed|inlayeddata)::(.+?)}}/g,
+    (_match: string, kind: string, value: string) => {
+      if (value && kind === "inlayeddata") inlays.push(value);
+      return "";
+    },
+  );
+  return { content: stripped, inlays };
+}
+
+type InlayData = NonNullable<Awaited<ReturnType<typeof getInlayAsset>>>;
+
+async function appendImageInlay(
+  data: InlayData,
+  multimodals: MultiModal[],
+  supportsImage: boolean,
+): Promise<string> {
+  if (supportsImage) {
+    multimodals.push({
+      type: "image",
+      base64: data.data,
+      width: data.width,
+      height: data.height,
+    });
+    return "";
+  }
+  const caption = await runImageEmbedding(data.data);
+  return `[${caption[0].generated_text}]`;
+}
+
+async function resolveInlayAsset(
+  inlay: string,
+  multimodals: MultiModal[],
+  supportsImage: boolean,
+): Promise<string> {
+  const name = inlay
+    .replace("{{inlayed::", "")
+    .replace("{{inlay::", "")
+    .replace("}}", "")
+    .replace("{{inlayeddata::", "");
+  const data = await getInlayAsset(name);
+  if (!data) return "";
+  if (data.type === "image") {
+    return await appendImageInlay(data, multimodals, supportsImage);
+  }
+  if (
+    (data.type === "video" || data.type === "audio") &&
+    multimodals.length === 0
+  ) {
+    multimodals.push({ type: data.type, base64: data.data });
+    return "";
+  }
+  if (data.type === "signature") {
+    multimodals.push({ type: "signature", base64: data.data });
+  }
+  return "";
 }
 
 async function resolveInlays(
@@ -135,60 +185,44 @@ async function resolveInlays(
 ) {
   const multimodals: MultiModal[] = [];
   const modelInfo = getModelInfo(activePreset.aiModel);
+  const supportsImage = modelInfo.flags.includes(LLMFlags.hasImageInput);
+  let result = content;
   for (const inlay of inlays) {
-    const name = inlay
-      .replace("{{inlayed::", "")
-      .replace("{{inlay::", "")
-      .replace("}}", "")
-      .replace("{{inlayeddata::", "");
-    const data = await getInlayAsset(name);
-    if (data?.type === "image") {
-      if (modelInfo.flags.includes(LLMFlags.hasImageInput)) {
-        multimodals.push({
-          type: "image",
-          base64: data.data,
-          width: data.width,
-          height: data.height,
-        });
-      } else {
-        const caption = await runImageEmbedding(data.data);
-        content += `[${caption[0].generated_text}]`;
-      }
-    } else if (
-      (data?.type === "video" || data?.type === "audio") &&
-      multimodals.length === 0
-    ) {
-      multimodals.push({ type: data.type, base64: data.data });
-    } else if (data?.type === "signature") {
-      multimodals.push({ type: "signature", base64: data.data });
-    }
-
-    content = content.replace(inlay, "");
+    result += await resolveInlayAsset(inlay, multimodals, supportsImage);
+    result = result.replace(inlay, "");
   }
-  return { content, multimodals };
+  return { content: result, multimodals };
 }
 
-async function resolveAssetPrompts(
-  content: string,
-  multimodals: MultiModal[],
-  currentChar: character,
-  moduleRoom: character | groupChat,
-  moduleIds?: string[],
-) {
+interface AssetPromptInput {
+  content: string;
+  multimodals: MultiModal[];
+  currentChar: character;
+  moduleRoom: character | groupChat;
+  moduleIds?: string[];
+}
+
+async function resolveAssetPrompts(input: AssetPromptInput) {
   const assetPromises: Promise<void>[] = [];
-  const moduleAssets = await getModuleAssets(moduleRoom, moduleIds);
-  const assets = (currentChar.additionalAssets ?? []).concat(moduleAssets);
-  content = content.replace(
+  const moduleAssets = await getModuleAssets(
+    input.moduleRoom,
+    input.moduleIds,
+  );
+  const assets = (input.currentChar.additionalAssets ?? []).concat(
+    moduleAssets,
+  );
+  const content = input.content.replace(
     /\{\{asset_?prompt::(.+?)\}\}/gimsu,
-    (_match, name) => {
+    (_match: string, name: string) => {
       const asset = assets.find((entry) => entry[0] === name);
       const imagePath =
-        asset?.[1] ?? (name === "icon" ? (currentChar.image ?? "") : null);
+        asset?.[1] ??
+        (name === "icon" ? (input.currentChar.image ?? "") : null);
       if (imagePath !== null) {
         assetPromises.push(
           (async () => {
             const data = await readImage(imagePath);
-            multimodals.push({
+            input.multimodals.push({
               type: "image",
               base64: `data:image/png;base64,${Buffer.from(data).toString("base64")}`,
             });
@@ -203,66 +237,89 @@ async function resolveAssetPrompts(
   return content;
 }
 
-function resolveMessageRole(
-  message: Message,
-  currentChar: character,
-  nowChatroom: character | groupChat,
-  usingPromptTemplate: boolean,
-  findCharacter: (id: string) => character,
-  content: string,
-  chatTarget: ChatExecutionTarget,
-  activePreset: PresetSettings,
-  generation?: ChatGenerationOverrides,
-) {
-  let role: "user" | "assistant" | "system" =
-    message.role === "user" ? "user" : "assistant";
-  const promptSettings = generationOverride(
-    generation,
-    "promptSettings",
-    activePreset.promptSettings,
-  );
-  const speaker = findCharacter(message.saying ?? "");
-  const shouldWrapName =
-    (nowChatroom.type === "group" && speaker.chaId !== currentChar.chaId) ||
-    (nowChatroom.type === "group" &&
-      activePreset.groupOtherBotRole === "assistant") ||
-    (usingPromptTemplate && promptSettings.sendName);
+interface MessageRoleInput {
+  message: Message;
+  currentChar: character;
+  nowChatroom: character | groupChat;
+  usingPromptTemplate: boolean;
+  findCharacter: (id: string) => character;
+  content: string;
+  chatTarget: ChatExecutionTarget;
+  activePreset: PresetSettings;
+  generation?: ChatGenerationOverrides;
+}
 
-  if (!shouldWrapName) return { role, content };
+function normalizeMessageRole(value: string): Message["role"] | null {
+  if (value === "user" || value === "assistant" || value === "system") {
+    return value;
+  }
+  return null;
+}
+
+function shouldWrapRoleName(
+  input: MessageRoleInput,
+  speaker: character,
+  sendName: boolean,
+): boolean {
+  if (input.nowChatroom.type !== "group") {
+    return input.usingPromptTemplate && sendName;
+  }
+  return (
+    speaker.chaId !== input.currentChar.chaId ||
+    input.activePreset.groupOtherBotRole === "assistant" ||
+    (input.usingPromptTemplate && sendName)
+  );
+}
+
+function resolveMessageRole(input: MessageRoleInput) {
+  let role: "user" | "assistant" | "system" =
+    input.message.role === "user" ? "user" : "assistant";
+  const promptSettings = generationOverride(
+    input.generation,
+    "promptSettings",
+    input.activePreset.promptSettings,
+  );
+  const speaker = input.findCharacter(input.message.saying ?? "");
+  const shouldWrapName = shouldWrapRoleName(
+    input,
+    speaker,
+    promptSettings.sendName,
+  );
+
+  if (!shouldWrapName) return { role, content: input.content };
 
   const format =
-    activePreset.groupTemplate ||
-    `<{{char}}\'s Message>\n{{slot}}\n</{{char}}\'s Message>`;
-  content = risuChatParser(format, {
+    input.activePreset.groupTemplate ||
+    `<{{char}}'s Message>\n{{slot}}\n</{{char}}'s Message>`;
+  const content = risuChatParser(format, {
     chara: speaker.name,
-    chatTarget,
-  }).replace("{{slot}}", content);
-  role = ["user", "assistant", "system"].includes(
-    activePreset.groupOtherBotRole,
-  )
-    ? (activePreset.groupOtherBotRole as typeof role)
-    : "assistant";
+    chatTarget: input.chatTarget,
+  }).replace("{{slot}}", input.content);
+  role =
+    normalizeMessageRole(input.activePreset.groupOtherBotRole) ?? "assistant";
   return { role, content };
 }
 
-function extractThoughts(
-  content: string,
-  index: number,
-  messageCount: number,
-  activePreset: PresetSettings,
-  generation?: ChatGenerationOverrides,
-) {
+interface ThoughtsInput {
+  content: string;
+  index: number;
+  messageCount: number;
+  activePreset: PresetSettings;
+  generation?: ChatGenerationOverrides;
+}
+
+function extractThoughts(input: ThoughtsInput) {
   const thoughts: string[] = [];
   const maxDepth =
     generationOverride(
-      generation,
+      input.generation,
       "promptSettings",
-      activePreset.promptSettings,
-    )?.maxThoughtTagDepth ?? -1;
-  content = content.replace(
+      input.activePreset.promptSettings,
+    ).maxThoughtTagDepth ?? -1;
+  const content = input.content.replace(
     /<Thoughts>(.+)<\/Thoughts>/gms,
-    (_match, thought) => {
-      if (maxDepth === -1 || maxDepth - messageCount <= index) {
+    (_match: string, thought: string) => {
+      if (maxDepth === -1 || maxDepth - input.messageCount <= input.index) {
         thoughts.push(thought);
       }
       return "";
@@ -271,90 +328,81 @@ function extractThoughts(
   return { content, thoughts };
 }
 
-async function resolveHistoryMessagePayload(
-  message: Message,
-  index: number,
-  currentChar: character,
-  nowChatroom: character | groupChat,
-  chatTarget: ChatExecutionTarget,
-  activePreset: PresetSettings,
-  generation?: ChatGenerationOverrides,
-  scriptContext?: ScriptExecutionContext,
-) {
+interface HistoryPayloadInput {
+  message: Message;
+  index: number;
+  currentChar: character;
+  nowChatroom: character | groupChat;
+  chatTarget: ChatExecutionTarget;
+  activePreset: PresetSettings;
+  generation?: ChatGenerationOverrides;
+  scriptContext?: ScriptExecutionContext;
+}
+
+async function resolveHistoryMessagePayload(input: HistoryPayloadInput) {
+  const { message, currentChar, nowChatroom, chatTarget } = input;
   const parsed = risuChatParser(message.data, {
     chara: currentChar,
     role: message.role,
     chatTarget,
   });
-  const processed = generation?.suppressTriggers
+  const processed = input.generation?.suppressTriggers
     ? { data: parsed, emoChanged: false }
     : await processScriptFull(
         nowChatroom,
         parsed,
         "editprocess",
-        index,
+        input.index,
         { chatRole: message.role },
         chatTarget,
-        scriptContext,
+        input.scriptContext,
       );
   const extracted = extractInlayReferences(processed.data, message.role);
   const resolved = await resolveInlays(
     extracted.content,
     extracted.inlays,
-    activePreset,
+    input.activePreset,
   );
-  const content = await resolveAssetPrompts(
-    resolved.content,
-    resolved.multimodals,
+  const content = await resolveAssetPrompts({
+    content: resolved.content,
+    multimodals: resolved.multimodals,
     currentChar,
-    nowChatroom,
-    generation?.moduleIds,
-  );
+    moduleRoom: nowChatroom,
+    moduleIds: input.generation?.moduleIds,
+  });
   return { content, multimodals: resolved.multimodals };
 }
 
+interface FormatHistoryMessageInput extends HistoryPayloadInput {
+  messageCount: number;
+  usingPromptTemplate: boolean;
+  findCharacter: (id: string) => character;
+}
+
 async function formatHistoryMessage(
-  message: Message,
-  index: number,
-  messageCount: number,
-  currentChar: character,
-  nowChatroom: character | groupChat,
-  usingPromptTemplate: boolean,
-  findCharacter: (id: string) => character,
-  chatTarget: ChatExecutionTarget,
-  activePreset: PresetSettings,
-  generation?: ChatGenerationOverrides,
-  scriptContext?: ScriptExecutionContext,
+  input: FormatHistoryMessageInput,
 ): Promise<OpenAIChat> {
+  const { message, currentChar, nowChatroom, chatTarget } = input;
   message.chatId ??= v4();
-  const payload = await resolveHistoryMessagePayload(
-    message,
-    index,
-    currentChar,
-    nowChatroom,
-    chatTarget,
-    activePreset,
-    generation,
-    scriptContext,
-  );
-  const roleResult = resolveMessageRole(
+  const payload = await resolveHistoryMessagePayload(input);
+  const roleResult = resolveMessageRole({
     message,
     currentChar,
     nowChatroom,
-    usingPromptTemplate,
-    findCharacter,
-    payload.content,
+    usingPromptTemplate: input.usingPromptTemplate,
+    findCharacter: input.findCharacter,
+    content: payload.content,
     chatTarget,
-    activePreset,
-    generation,
-  );
-  const thoughtResult = extractThoughts(
-    roleResult.content,
-    index,
-    messageCount,
-    activePreset,
-    generation,
-  );
+    activePreset: input.activePreset,
+    generation: input.generation,
+  });
+  const thoughtResult = extractThoughts({
+    content: roleResult.content,
+    index: input.index,
+    messageCount: input.messageCount,
+    activePreset: input.activePreset,
+    generation: input.generation,
+  });
   const chat: OpenAIChat = {
     role: roleResult.role,
     content: thoughtResult.content,
@@ -400,7 +448,7 @@ async function initializeHistory(
   );
   if (
     !activePreset.aiModel.startsWith("novelai") &&
-    !promptSettings?.trimStartNewChat
+    !promptSettings.trimStartNewChat
   ) {
     chats.push({
       role: "system",
@@ -409,17 +457,17 @@ async function initializeHistory(
     });
   }
 
-  const firstMessage = await addFirstMessage(
+  const firstMessage = await addFirstMessage({
     chats,
-    options.currentChar,
-    options.nowChatroom,
-    options.currentChat,
-    options.usingPromptTemplate,
-    options.chatTarget,
+    currentChar: options.currentChar,
+    nowChatroom: options.nowChatroom,
+    currentChat: options.currentChat,
+    usingPromptTemplate: options.usingPromptTemplate,
+    chatTarget: options.chatTarget,
     activePreset,
-    options.generation,
+    generation: options.generation,
     scriptContext,
-  );
+  });
   if (firstMessage) {
     currentTokens += await options.tokenizer.tokenizeChat(firstMessage);
   }
@@ -458,54 +506,57 @@ async function runStartTrigger(
     };
   }
 
-  currentChat = triggerResult.chat;
-  if (currentChat.id && currentChat.id === activeSelection.chatId) {
-    const chatPatch = diffChatUpdate(beforeChat, currentChat);
+  const triggeredChat = triggerResult.chat;
+  if (triggeredChat.id && triggeredChat.id === activeSelection.chatId) {
+    const chatPatch = diffChatUpdate(beforeChat, triggeredChat);
     if (chatPatch) {
       const sql = await getSqlStorage();
-      await sql.chat.update(currentChat.id, chatPatch);
+      await sql.chat.update(triggeredChat.id, chatPatch);
     }
   }
-  active = getActiveMessages(currentChat);
-  currentTokens += triggerResult.tokens;
+  active = getActiveMessages(triggeredChat);
+  const nextTokens = currentTokens + triggerResult.tokens;
   return {
     stopSending: !!triggerResult.stopSending,
-    currentChat,
-    currentTokens,
+    currentChat: triggeredChat,
+    currentTokens: nextTokens,
     active,
     triggerResult,
   };
 }
 
-async function appendHistoryMessages(
-  options: BuildChatHistoryOptions,
-  chats: OpenAIChat[],
-  messages: Message[],
-  currentTokens: number,
-  activePreset: PresetSettings,
-  scriptContext?: ScriptExecutionContext,
-) {
+interface AppendHistoryInput {
+  options: BuildChatHistoryOptions;
+  chats: OpenAIChat[];
+  messages: Message[];
+  currentTokens: number;
+  activePreset: PresetSettings;
+  scriptContext?: ScriptExecutionContext;
+}
+
+async function appendHistoryMessages(input: AppendHistoryInput) {
+  const { options, chats, messages } = input;
   const historyStart = chats.length;
   for (let index = 0; index < messages.length; index++) {
     chats.push(
-      await formatHistoryMessage(
-        messages[index],
+      await formatHistoryMessage({
+        message: messages[index],
         index,
-        messages.length,
-        options.currentChar,
-        options.nowChatroom,
-        options.usingPromptTemplate,
-        options.findCharacter,
-        options.chatTarget,
-        activePreset,
-        options.generation,
-        scriptContext,
-      ),
+        messageCount: messages.length,
+        currentChar: options.currentChar,
+        nowChatroom: options.nowChatroom,
+        usingPromptTemplate: options.usingPromptTemplate,
+        findCharacter: options.findCharacter,
+        chatTarget: options.chatTarget,
+        activePreset: input.activePreset,
+        generation: options.generation,
+        scriptContext: input.scriptContext,
+      }),
     );
   }
 
   return (
-    currentTokens +
+    input.currentTokens +
     (await options.tokenizer.tokenizeChats(chats.slice(historyStart)))
   );
 }
@@ -519,6 +570,7 @@ async function collectDepthPrompts(
       (prompt.pos === "depth" && prompt.depth > 0) ||
       prompt.pos === "reverse_depth",
   );
+  let nextTokens = currentTokens;
   if (depthPrompts.length > 0) {
     const depthPromptChats: OpenAIChat[] = depthPrompts.map((depthPrompt) => ({
       role: depthPrompt.role,
@@ -527,19 +579,19 @@ async function collectDepthPrompts(
         chatTarget: options.chatTarget,
       }),
     }));
-    currentTokens += await options.tokenizer.tokenizeChats(depthPromptChats);
+    nextTokens += await options.tokenizer.tokenizeChats(depthPromptChats);
   }
 
-  return { depthPrompts: depthPrompts as DepthPrompt[], currentTokens };
+  return { depthPrompts, currentTokens: nextTokens };
 }
 
 export async function buildChatHistory(options: BuildChatHistoryOptions) {
-  let { currentChat } = options;
+  let currentChat = options.currentChat;
   const sql = await getSqlStorage();
   const activePresetHandle = await sql.preset.active.get();
   const activePresetId =
     activePresetHandle?.id ??
-    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 })).at(0)?.id ??
     null;
   const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
     "id",
@@ -574,14 +626,14 @@ export async function buildChatHistory(options: BuildChatHistoryOptions) {
     return { stopSending: true as const, currentChat, currentTokens };
   }
 
-  currentTokens = await appendHistoryMessages(
+  currentTokens = await appendHistoryMessages({
     options,
     chats,
-    triggered.active.messages,
+    messages: triggered.active.messages,
     currentTokens,
     activePreset,
     scriptContext,
-  );
+  });
   const depth = await collectDepthPrompts(options, currentTokens);
   return {
     stopSending: false as const,

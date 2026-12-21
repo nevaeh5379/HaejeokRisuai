@@ -52,8 +52,16 @@ import {
 } from "../../sync/multiuser";
 import type { ChatErrorContext } from "./error.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
+import {
+  toLegacyCharacter,
+  toLegacyGroup,
+} from "../../plugins/legacyObjects";
 
 type Chat = ChatFields & { message: Message[] };
+
+function textOr(value: unknown, fallback: string): string {
+  return typeof value === "string" ? value : fallback;
+}
 
 const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
   "id",
@@ -77,10 +85,10 @@ async function listPresetSummaries(storage?: ISqlStorage) {
   return rows.map((row) => ({
     id: row.id,
     position: row.position,
-    name: row.name ?? "",
-    image: row.image ?? "",
-    apiType: row.apiType ?? "",
-    aiModel: row.aiModel ?? "",
+    name: textOr(row.name, ""),
+    image: textOr(row.image, ""),
+    apiType: textOr(row.apiType, ""),
+    aiModel: textOr(row.aiModel, ""),
     hash: "",
   }));
 }
@@ -104,19 +112,17 @@ async function loadActivePreset(storage?: ISqlStorage) {
   const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
   return {
     id: targetId,
-    name: raw.name ?? "",
-    image: raw.image ?? "",
+    name: textOr(raw.name, ""),
+    image: textOr(raw.image, ""),
     settings: createPresetSettings(raw),
   };
 }
 
-const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
-  keyof CharacterFields,
-  ...(keyof CharacterFields)[],
+const CHARACTER_READ_KEYS: [keyof CharacterFields, ...(keyof CharacterFields)[]] = [
+  ...CHARACTER_KEYS,
 ];
-const GROUP_READ_KEYS = GROUP_CHAT_KEYS as [
-  keyof GroupChatFields,
-  ...(keyof GroupChatFields)[],
+const GROUP_READ_KEYS: [keyof GroupChatFields, ...(keyof GroupChatFields)[]] = [
+  ...GROUP_CHAT_KEYS,
 ];
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
@@ -209,7 +215,7 @@ async function createCharacterLookup(
     for (const id of ids) {
       try {
         const fields = await storage.character.read(id, ...CHARACTER_READ_KEYS);
-        cache.set(id, fields as unknown as character);
+        cache.set(id, toLegacyCharacter(fields, [], [], 0));
       } catch {
         const fallback = await findCharacterbyId(id);
         cache.set(id, fallback);
@@ -262,7 +268,7 @@ async function synchronizePeer(
   setChatProcessStage(chatId, 4);
   const safe = await peerSafeCheck();
   if (!safe) {
-    peerRevertChat();
+    void peerRevertChat();
     throwError(m.otherUserRequesting());
     return false;
   }
@@ -296,13 +302,13 @@ function buildPromptInfo(
       return [{ key: toggleValue, value: selected ?? "" }];
     }
     if (toggle.type === "text") {
-      return [{ key: toggleValue, value: raw ?? "" }];
+      return [{ key: toggleValue, value: textOr(raw, "") }];
     }
 
     return raw === "1" ? [{ key: toggleValue, value: "ON" }] : [];
   });
   return {
-    promptName: preset.name ?? "",
+    promptName: textOr(preset.name, ""),
     promptToggles,
   };
 }
@@ -316,7 +322,7 @@ function getGroupOrder(
   return selectGroupGenerationOrder({
     candidates: room.characters.map((id, index) => ({
       id,
-      name: findCharacter(id)?.name ?? "",
+      name: findCharacter(id).name,
       talkness: room.characterActive[index] ? room.characterTalks[index] : -1,
       index,
     })),
@@ -332,7 +338,7 @@ async function initializeGeneration(options: PrepareChatSessionOptions) {
   return synchronizePeer(options.throwError, options.targetChatId);
 }
 
-async function loadSelectedChat(options: PrepareChatSessionOptions) {
+function applyTargetSelection(options: PrepareChatSessionOptions): void {
   if (
     options.targetCharacterId &&
     options.targetCharacterId !== activeSelection.chaId
@@ -344,42 +350,58 @@ async function loadSelectedChat(options: PrepareChatSessionOptions) {
   ) {
     selectChat(options.targetChatId);
   }
+}
+
+async function loadRoom(
+  sql: ISqlStorage,
+  characterId: string,
+): Promise<character | groupChat | null> {
+  try {
+    const fields = await sql.character.read(
+      characterId,
+      ...CHARACTER_READ_KEYS,
+    );
+    return toLegacyCharacter(fields, [], [], 0);
+  } catch {
+    try {
+      const fields = await sql.group.read(characterId, ...GROUP_READ_KEYS);
+      return toLegacyGroup(fields, [], [], 0);
+    } catch {
+      return null;
+    }
+  }
+}
+
+function touchInteraction(
+  sql: ISqlStorage,
+  room: character | groupChat,
+  characterId: string,
+): void {
+  if (!hasSqlStorage()) return;
+  const timestamp = Date.now();
+  room.lastInteraction = timestamp;
+  const touch =
+    room.type === "group"
+      ? sql.group.update(characterId, { lastInteraction: timestamp })
+      : sql.character.update(characterId, { lastInteraction: timestamp });
+  void touch.catch((error) =>
+    console.error("[session] Failed to touch interaction:", error),
+  );
+}
+
+async function loadSelectedChat(options: PrepareChatSessionOptions) {
+  applyTargetSelection(options);
   const sql = await getSqlStorage();
   const characterId = activeSelection.chaId;
   const chatId = activeSelection.chatId;
   if (!characterId || !chatId) return null;
 
-  const room = await (async (): Promise<character | groupChat | null> => {
-    try {
-      const fields = await sql.character.read(
-        characterId,
-        ...CHARACTER_READ_KEYS,
-      );
-      return fields as unknown as character;
-    } catch {
-      try {
-        const fields = await sql.group.read(characterId, ...GROUP_READ_KEYS);
-        return fields as unknown as groupChat;
-      } catch {
-        return null;
-      }
-    }
-  })();
+  const room = await loadRoom(sql, characterId);
   if (!room) return null;
 
   const selectedChar = await findCharacterIndexbyId(characterId);
   options.errorContext.selectedChar = selectedChar;
-  if (hasSqlStorage()) {
-    const timestamp = Date.now();
-    room.lastInteraction = timestamp;
-    const touch =
-      room.type === "group"
-        ? sql.group.update(characterId, { lastInteraction: timestamp })
-        : sql.character.update(characterId, { lastInteraction: timestamp });
-    void touch.catch((error) =>
-      console.error("[session] Failed to touch interaction:", error),
-    );
-  }
+  touchInteraction(sql, room, characterId);
   const chatList = await sql.chat.list(characterId);
   const selectedChat = chatList.findIndex((item) => item.id === chatId);
   if (selectedChat === -1) return null;
@@ -400,18 +422,24 @@ async function loadSelectedChat(options: PrepareChatSessionOptions) {
     selectedChar,
     selectedChat,
     nowChatroom: room,
-    chatFields: chatFields as ChatFields,
+    chatFields,
     messages,
   };
 }
 
+interface GroupRunContext {
+  options: PrepareChatSessionOptions;
+  room: character | groupChat;
+  calculatedChatTokens: number;
+  findCharacter: (id: string) => character;
+  messages: readonly Message[];
+}
+
 async function runGroupGeneration(
-  options: PrepareChatSessionOptions,
+  context: GroupRunContext,
   room: groupChat,
-  calculatedChatTokens: number,
-  findCharacter: (id: string) => character,
-  messages: readonly Message[],
 ) {
+  const { options, calculatedChatTokens, findCharacter, messages } = context;
   for (const entry of getGroupOrder(room, findCharacter, messages)) {
     const result = await options.sendGroupMember({
       chatProcessIndex: entry.index,
@@ -423,13 +451,8 @@ async function runGroupGeneration(
   return true;
 }
 
-async function resolveCurrentCharacter(
-  options: PrepareChatSessionOptions,
-  room: character | groupChat,
-  calculatedChatTokens: number,
-  findCharacter: (id: string) => character,
-  messages: readonly Message[],
-) {
+async function resolveCurrentCharacter(context: GroupRunContext) {
+  const { options, room, findCharacter } = context;
   if (room.type !== "group") {
     return { status: "ready" as const, currentChar: room };
   }
@@ -437,22 +460,12 @@ async function resolveCurrentCharacter(
   if (options.chatProcessIndex === -1) {
     return {
       status: "done" as const,
-      result: await runGroupGeneration(
-        options,
-        room,
-        calculatedChatTokens,
-        findCharacter,
-        messages,
-      ),
+      result: await runGroupGeneration(context, room),
     };
   }
 
   const characterId = room.characters[options.chatProcessIndex];
   const currentChar = findCharacter(characterId);
-  if (!currentChar) {
-    options.throwError(`cannot find character: ${characterId}`);
-    return { status: "done" as const, result: false };
-  }
   return { status: "ready" as const, currentChar };
 }
 
@@ -463,19 +476,31 @@ function createTokenizer(additionalTokens: number, aiModel: string) {
   );
 }
 
-async function buildReadySession(
-  options: PrepareChatSessionOptions,
-  selection: NonNullable<Awaited<ReturnType<typeof loadSelectedChat>>>,
-  currentChar: character,
-  calculatedChatTokens: number,
-  findCharacter: (id: string) => character,
-  preset: Awaited<ReturnType<typeof loadActivePreset>>,
+interface ReadySessionInput {
+  options: PrepareChatSessionOptions;
+  selection: NonNullable<Awaited<ReturnType<typeof loadSelectedChat>>>;
+  currentChar: character;
+  calculatedChatTokens: number;
+  findCharacter: (id: string) => character;
+  preset: Awaited<ReturnType<typeof loadActivePreset>>;
   settings: {
     promptInfoInsideChat?: boolean;
     globalChatVariables?: { [key: string]: string };
-  },
-  moduleToggles: string,
+  };
+  moduleToggles: string;
+}
+
+async function buildReadySession(
+  input: ReadySessionInput,
 ): Promise<ReadyChatSession> {
+  const {
+    options,
+    selection,
+    currentChar,
+    calculatedChatTokens,
+    findCharacter,
+    preset,
+  } = input;
   options.errorContext.currentChar = currentChar;
   const tokenizer = createTokenizer(
     options.chatAdditonalTokens ?? calculatedChatTokens,
@@ -493,7 +518,10 @@ async function buildReadySession(
     {
       character: currentChar,
       chat: currentChat,
-      templateDefaultVariables: preset.settings.templateDefaultVariables ?? "",
+      templateDefaultVariables: textOr(
+        preset.settings.templateDefaultVariables,
+        "",
+      ),
     },
   );
   const chatTargetWithNote = await runCurrentChatVariables(
@@ -512,8 +540,8 @@ async function buildReadySession(
     promptInfo: buildPromptInfo(
       selection.nowChatroom,
       preset,
-      settings,
-      moduleToggles,
+      input.settings,
+      input.moduleToggles,
     ),
     tokenizer,
     maxContextTokens: preset.settings.maxContext,
@@ -543,23 +571,24 @@ export async function prepareChatSession(
     selection.nowChatroom,
     sql,
   );
-  const speaker = await resolveCurrentCharacter(
+  const groupContext: GroupRunContext = {
     options,
-    selection.nowChatroom,
+    room: selection.nowChatroom,
     calculatedChatTokens,
     findCharacter,
-    selection.messages,
-  );
+    messages: selection.messages,
+  };
+  const speaker = await resolveCurrentCharacter(groupContext);
   if (speaker.status === "done") return speaker;
   const moduleToggles = await getModuleToggles(selection.nowChatroom);
-  return buildReadySession(
+  return buildReadySession({
     options,
     selection,
-    speaker.currentChar,
+    currentChar: speaker.currentChar,
     calculatedChatTokens,
     findCharacter,
     preset,
     settings,
     moduleToggles,
-  );
+  });
 }

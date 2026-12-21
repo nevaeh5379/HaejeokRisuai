@@ -59,17 +59,18 @@ async function trimHistoryToContext(
   }
 
   const tokenCounts = await tokenizer.tokenizeChatsDetailed(chats);
+  let remainingTokens = currentTokens;
   let removeCount = 0;
-  while (currentTokens > maxContextTokens && removeCount < chats.length - 1) {
-    currentTokens -= tokenCounts[removeCount++];
+  while (remainingTokens > maxContextTokens && removeCount < chats.length - 1) {
+    remainingTokens -= tokenCounts[removeCount++];
   }
 
-  if (currentTokens > maxContextTokens) {
-    return { ok: false as const, chats, currentTokens };
+  if (remainingTokens > maxContextTokens) {
+    return { ok: false as const, chats, currentTokens: remainingTokens };
   }
 
   if (removeCount > 0) chats.splice(0, removeCount);
-  return { ok: true as const, chats, currentTokens };
+  return { ok: true as const, chats, currentTokens: remainingTokens };
 }
 
 export interface ApplyChatMemoryOptions {

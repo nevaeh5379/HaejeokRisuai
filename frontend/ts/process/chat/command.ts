@@ -16,12 +16,13 @@ import {
 } from "../../storage/sql/messagePersistence";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
+import type { GroupChatFields } from "@risuai/protocol/domain/groupChat.ts";
+import { GROUP_CHAT_KEYS } from "@risuai/protocol/domain/groupChat.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-import type {
-  Message,
-  groupChat,
-} from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
+import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { findCharacterIndexbyId } from "../../character/lookup";
 import { alertInput, alertMd, alertNormal, alertSelect } from "../../gui/alert";
 import { sayTTS } from "../tts/tts";
@@ -36,10 +37,13 @@ export interface CommandTargetCoordinates {
 }
 
 type Chat = ChatFields & { message: Message[] };
+type CommandRoom = CharacterFields | GroupChatFields;
 
-const CHARACTER_READ_KEYS = [...CHARACTER_KEYS] as [
-  keyof CharacterFields,
-  ...(keyof CharacterFields)[],
+const CHARACTER_READ_KEYS: [keyof CharacterFields, ...(keyof CharacterFields)[]] =
+  [...CHARACTER_KEYS];
+
+const GROUP_READ_KEYS: [keyof GroupChatFields, ...(keyof GroupChatFields)[]] = [
+  ...GROUP_CHAT_KEYS,
 ];
 
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
@@ -73,308 +77,7 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "activeBtwSessionId",
 ];
 
-export async function processMultiCommand(
-  command: string,
-  target?: CommandTargetCoordinates,
-) {
-  let pipe = "";
-  const splited: string[] = [];
-  let lastIndex = 0;
-  let quoteDepth = false;
-  for (let i = 0; i < command.length; i++) {
-    const char = command[i];
-    if (char === '"') quoteDepth = !quoteDepth;
-    else if (char === "|" && quoteDepth === false) {
-      splited.push(command.slice(lastIndex, i));
-      lastIndex = i + 1;
-    }
-  }
-  splited.push(command.slice(lastIndex));
-  console.log(splited);
-  for (let i = 0; i < splited.length; i++) {
-    const result = await processCommand(splited[i].trim(), pipe, target);
-    console.log(pipe);
-    if (result === false) return false;
-    else pipe = result;
-  }
-  return pipe;
-}
-
-async function processCommand(
-  command: string,
-  pipe: string,
-  target?: CommandTargetCoordinates,
-): Promise<false | string> {
-  const sql = await getSqlStorage();
-  if (target && target.characterIndex >= 0) {
-    const items = await sql.character.list({
-      offset: target.characterIndex,
-      limit: 1,
-    });
-    if (items[0]?.chaId) {
-      selectCharacter(items[0].chaId);
-    }
-  }
-  const charId = activeSelection.chaId;
-  if (!charId) return false;
-  const currentChar = (await sql.character.read(
-    charId,
-    ...CHARACTER_READ_KEYS,
-  )) as unknown as character | groupChat;
-  if (!currentChar) return false;
-  const chatList = await sql.chat.list(charId);
-  if (target && target.chatIndex >= 0) {
-    const targetChat = chatList[target.chatIndex];
-    if (targetChat && targetChat.id !== activeSelection.chatId) {
-      selectChat(targetChat.id);
-    }
-  }
-  const chatId = activeSelection.chatId;
-  if (!chatId) return false;
-  const currentChat = (await sql.chat.read(
-    chatId,
-    ...CHAT_READ_KEYS,
-  )) as ChatFields;
-  if (!currentChat?.id) return false;
-  let messages = await sql.message.list(currentChat.id, { mode: "full" });
-  const chatTarget =
-    currentChar?.chaId && currentChat?.id
-      ? { characterId: currentChar.chaId, chatId: currentChat.id }
-      : undefined;
-  let { commandName, arg, namedArg } = commandParser(command, pipe);
-
-  if (!arg) arg = pipe;
-
-  arg = risuChatParser(arg, {
-    chara: currentChar.type === "character" ? currentChar : null,
-    chatTarget,
-  });
-
-  const namedArgKeys = Object.keys(namedArg);
-  for (const key of namedArgKeys) {
-    namedArg[key] = risuChatParser(namedArg[key], {
-      chara: currentChar.type === "character" ? currentChar : null,
-      chatTarget,
-    });
-  }
-
-  switch (commandName) {
-    case "btw": {
-      const { openBtwPanel } = await import("../btw/btwSession.svelte");
-      const characterIndex = await findCharacterIndexbyId(charId);
-      const chatIndex = chatList.findIndex((c) => c.id === currentChat.id);
-      await openBtwPanel(characterIndex, chatIndex, arg);
-      return pipe;
-    }
-    //STScript compatibility commands
-    case "input": {
-      pipe = await alertInput(arg);
-      return pipe;
-    }
-    case "echo":
-    case "popup": {
-      alertNormal(arg);
-      return pipe;
-    }
-    case "pass": {
-      pipe = arg;
-      return pipe;
-    }
-    case "buttons": {
-      if (namedArg.labels) {
-        try {
-          const JSONLabels = JSON.parse(namedArg.labels);
-          if (Array.isArray(JSONLabels)) pipe = await alertSelect(JSONLabels);
-        } catch (error) {}
-      }
-
-      return pipe;
-    }
-    case "setinput": {
-      //NOT IMPLEMENTED
-      return false;
-    }
-    case "speak": {
-      if (currentChar.type === "character") {
-        await sayTTS(currentChar, arg);
-        return pipe;
-      }
-      if (currentChar.type === "group")
-      //NOT IMPLEMENTED
-      {
-        return pipe;
-      }
-
-      return pipe;
-    }
-    case "send": {
-      await saveChatMessage(currentChat.id, {
-        role: "user",
-        data: arg,
-      });
-      return pipe;
-    }
-    case "sendas": {
-      //name not implemented
-      await saveChatMessage(currentChat.id, {
-        role: "char",
-        data: arg,
-      });
-      return pipe;
-    }
-    case "comment": {
-      //works differently, but its close enough
-      const addition = `<Comment>\n${arg}\n</Comment>`;
-      const last = messages[messages.length - 1];
-      if (last) {
-        last.data += addition;
-        await saveChatMessage(currentChat.id, last);
-      }
-      return pipe;
-    }
-    case "cut": {
-      if (arg.includes("-")) {
-        const [start, end] = arg.split("-");
-        const kept = messages.slice(parseInt(start), parseInt(end));
-        const keptIds = new Set(
-          kept.map((m) => m.chatId).filter((id): id is string => Boolean(id)),
-        );
-        await deleteChatMessages(
-          currentChat.id,
-          messages
-            .map((m) => m.chatId)
-            .filter(
-              (id): id is string => id !== undefined && !keptIds.has(id),
-            ),
-        );
-      } else if (!isNaN(parseInt(arg))) {
-        const index = parseInt(arg);
-        const target = messages[index];
-        if (target?.chatId) {
-          await deleteChatMessages(currentChat.id, [target.chatId]);
-        }
-      } else {
-        //For risu, doesn'ts work for STScript
-        const id = arg;
-        await deleteChatMessages(currentChat.id, [id]);
-      }
-      return pipe;
-    }
-    case "del": {
-      const size = parseInt(arg);
-      if (!isNaN(size)) {
-        const keepFrom = Math.max(0, messages.length - size);
-        await deleteChatMessages(
-          currentChat.id,
-          messages
-            .slice(0, keepFrom)
-            .map((m) => m.chatId)
-            .filter((id): id is string => Boolean(id)),
-        );
-      }
-
-      return pipe;
-    }
-    case "len": {
-      try {
-        const parsed = JSON.parse(arg);
-        if (Array.isArray(parsed)) pipe = parsed.length.toString();
-      } catch (error) {}
-      return pipe;
-    }
-    case "multisend": {
-      const splited = arg.split("|||");
-      let clearMode = false;
-      if (splited[0] && splited[0].trim() === "clear") {
-        clearMode = true;
-        splited.shift();
-      }
-      for (const e of splited) {
-        if (clearMode) {
-          await deleteChatMessages(
-            currentChat.id,
-            messages
-              .map((m) => m.chatId)
-              .filter((id): id is string => Boolean(id)),
-          );
-        }
-
-        await saveChatMessage(currentChat.id, {
-          role: "user",
-          data: e,
-        });
-        await sendChat(-1);
-      }
-      return "";
-    }
-    case "setvar": {
-      console.log(namedArg, arg);
-      const chat = currentChat;
-      if (!chat) return "";
-      chat.scriptstate = chat.scriptstate ?? {};
-      chat.scriptstate["$" + namedArg["key"]] = arg;
-      console.log(chat.scriptstate);
-
-      await sql.chat.update(currentChat.id, { scriptstate: chat.scriptstate });
-      return "";
-    }
-    case "addvar": {
-      const chat = currentChat;
-      if (!chat) return "";
-      chat.scriptstate = chat.scriptstate ?? {};
-      chat.scriptstate["$" + namedArg["key"]] = (
-        Number(chat.scriptstate["$" + namedArg["key"]]) + Number(arg)
-      ).toString();
-
-      await sql.chat.update(currentChat.id, { scriptstate: chat.scriptstate });
-      return "";
-    }
-    case "getvar": {
-      const chat = currentChat;
-      if (!chat) return "";
-      chat.scriptstate = chat.scriptstate ?? {};
-      pipe = chat.scriptstate["$" + namedArg["key"]]?.toString() ?? "null";
-      return pipe;
-    }
-    case "test_lorebook": {
-      const p = await loadLoreBookV3Prompt();
-      console.log(p);
-      alertNormal(p.actives.map((e) => e.prompt).join("§"));
-      return JSON.stringify(p);
-    }
-    case "trigger": {
-      const triggerChar = currentChar;
-      if (!triggerChar || triggerChar.type === "group") return pipe;
-
-      const triggeredChatId = currentChat.id;
-      const beforeChat = snapshotChatFields(currentChat);
-      const messageSnapshot = snapshotTriggeredMessages(messages);
-      const triggerResult = await runTrigger(triggerChar, "manual", {
-        chat: { ...currentChat, message: messages } as Chat,
-        manualName: arg,
-      });
-      if (triggerResult?.chat) {
-        const replaced = triggerResult.chat;
-        if (Array.isArray(replaced.message)) {
-          messages = replaced.message;
-        }
-        const chatPatch = diffChatUpdate(beforeChat, replaced);
-        if (chatPatch) {
-          await sql.chat.update(triggeredChatId, chatPatch);
-        }
-      }
-      if (triggeredChatId) {
-        await commitTriggeredMessages(
-          triggeredChatId,
-          messageSnapshot,
-          messages,
-        );
-      }
-
-      return pipe;
-    }
-    case "?": {
-      alertMd(`
+const HELP_MESSAGE = `
             # /input [text]
             - Show input dialog
             - Return input text
@@ -428,17 +131,417 @@ async function processCommand(
             - Run trigger
             # /?
             - Show help
-            `);
-      return "help";
+            `;
+
+interface CommandContext {
+  sql: ISqlStorage;
+  charId: string;
+  currentChar: CommandRoom;
+  currentChat: ChatFields;
+  messages: Message[];
+  chatList: Awaited<ReturnType<ISqlStorage["chat"]["list"]>>;
+  chatTarget?: { characterId: string; chatId: string };
+}
+
+interface CommandArgs {
+  arg: string;
+  namedArg: { [key: string]: string };
+  pipe: string;
+}
+
+type CommandResult = false | string;
+type CommandHandler = (
+  context: CommandContext,
+  args: CommandArgs,
+) => CommandResult | Promise<CommandResult>;
+
+async function readCommandRoom(
+  sql: ISqlStorage,
+  charId: string,
+): Promise<CommandRoom | null> {
+  try {
+    const fields = await sql.character.read(charId, ...CHARACTER_READ_KEYS);
+    if (objectProperty(fields, "type") === "group") {
+      return await sql.group.read(charId, ...GROUP_READ_KEYS);
+    }
+    return fields;
+  } catch {
+    try {
+      return await sql.group.read(charId, ...GROUP_READ_KEYS);
+    } catch {
+      return null;
     }
   }
-  return false;
+}
+
+async function selectTargetCharacter(
+  sql: ISqlStorage,
+  characterIndex: number,
+): Promise<void> {
+  if (characterIndex < 0) return;
+  const items = await sql.character.list({ offset: characterIndex, limit: 1 });
+  const selected = items.at(0);
+  if (selected?.chaId) selectCharacter(selected.chaId);
+}
+
+function selectTargetChat(
+  chatList: Awaited<ReturnType<ISqlStorage["chat"]["list"]>>,
+  chatIndex: number,
+): void {
+  if (chatIndex < 0) return;
+  const targetChat = chatList.at(chatIndex);
+  if (targetChat && targetChat.id !== activeSelection.chatId) {
+    selectChat(targetChat.id);
+  }
+}
+
+async function resolveCommandContext(
+  target?: CommandTargetCoordinates,
+): Promise<CommandContext | null> {
+  const sql = await getSqlStorage();
+  if (target) await selectTargetCharacter(sql, target.characterIndex);
+  const charId = activeSelection.chaId;
+  if (!charId) return null;
+  const currentChar = await readCommandRoom(sql, charId);
+  if (!currentChar) return null;
+  const chatList = await sql.chat.list(charId);
+  if (target) selectTargetChat(chatList, target.chatIndex);
+  const chatId = activeSelection.chatId;
+  if (!chatId) return null;
+  const currentChat = await sql.chat.read(chatId, ...CHAT_READ_KEYS);
+  if (!currentChat.id) return null;
+  const messages = await sql.message.list(currentChat.id, { mode: "full" });
+  const chatTarget =
+    currentChar.chaId && currentChat.id
+      ? { characterId: currentChar.chaId, chatId: currentChat.id }
+      : undefined;
+  return {
+    sql,
+    charId,
+    currentChar,
+    currentChat,
+    messages,
+    chatList,
+    chatTarget,
+  };
+}
+
+function collectMessageIds(
+  messages: readonly Message[],
+  exclude?: ReadonlySet<string>,
+): string[] {
+  const ids: string[] = [];
+  for (const message of messages) {
+    if (message.chatId && !exclude?.has(message.chatId)) {
+      ids.push(message.chatId);
+    }
+  }
+  return ids;
+}
+
+function parseStringArray(raw: string): string[] | null {
+  try {
+    const rawParsed: unknown = JSON.parse(raw);
+    const value = parseJsonValue(rawParsed);
+    if (!Array.isArray(value)) return null;
+    return value.map((item) => (typeof item === "string" ? item : String(item)));
+  } catch {
+    return null;
+  }
+}
+
+async function handleBtw(
+  context: CommandContext,
+  args: CommandArgs,
+): Promise<CommandResult> {
+  const { openBtwPanel } = await import("../btw/btwSession.svelte");
+  const characterIndex = await findCharacterIndexbyId(context.charId);
+  const chatIndex = context.chatList.findIndex(
+    (c) => c.id === context.currentChat.id,
+  );
+  await openBtwPanel(characterIndex, chatIndex, args.arg);
+  return args.pipe;
+}
+
+async function handleButtons(
+  _context: CommandContext,
+  args: CommandArgs,
+): Promise<CommandResult> {
+  const labels = args.namedArg.labels;
+  if (!labels) return args.pipe;
+  const parsedLabels = parseStringArray(labels);
+  if (!parsedLabels) return args.pipe;
+  return await alertSelect(parsedLabels);
+}
+
+async function handleSend(
+  context: CommandContext,
+  args: CommandArgs,
+  role: "user" | "char",
+): Promise<CommandResult> {
+  await saveChatMessage(context.currentChat.id, {
+    role,
+    data: args.arg,
+  });
+  return args.pipe;
+}
+
+async function handleSpeak(
+  context: CommandContext,
+  args: CommandArgs,
+): Promise<CommandResult> {
+  if (context.currentChar.type === "character") {
+    await sayTTS(context.currentChar, args.arg);
+  }
+  return args.pipe;
+}
+
+async function handleComment(
+  context: CommandContext,
+  args: CommandArgs,
+): Promise<CommandResult> {
+  const addition = `<Comment>\n${args.arg}\n</Comment>`;
+  const last = context.messages.at(-1);
+  if (last) {
+    last.data += addition;
+    await saveChatMessage(context.currentChat.id, last);
+  }
+  return args.pipe;
+}
+
+async function handleCut(
+  context: CommandContext,
+  args: CommandArgs,
+): Promise<CommandResult> {
+  if (args.arg.includes("-")) {
+    const [start, end] = args.arg.split("-");
+    const kept = context.messages.slice(parseInt(start), parseInt(end));
+    const keptIds = new Set(collectMessageIds(kept));
+    await deleteChatMessages(
+      context.currentChat.id,
+      collectMessageIds(context.messages, keptIds),
+    );
+  } else if (!Number.isNaN(parseInt(args.arg))) {
+    const target = context.messages.at(parseInt(args.arg));
+    if (target?.chatId) {
+      await deleteChatMessages(context.currentChat.id, [target.chatId]);
+    }
+  } else {
+    await deleteChatMessages(context.currentChat.id, [args.arg]);
+  }
+  return args.pipe;
+}
+
+async function handleDelete(
+  context: CommandContext,
+  args: CommandArgs,
+): Promise<CommandResult> {
+  const size = parseInt(args.arg);
+  if (!Number.isNaN(size)) {
+    const keepFrom = Math.max(0, context.messages.length - size);
+    await deleteChatMessages(
+      context.currentChat.id,
+      collectMessageIds(context.messages.slice(0, keepFrom)),
+    );
+  }
+  return args.pipe;
+}
+
+function handleLength(
+  _context: CommandContext,
+  args: CommandArgs,
+): CommandResult {
+  try {
+    const parsed: unknown = JSON.parse(args.arg);
+    if (Array.isArray(parsed)) return parsed.length.toString();
+  } catch {
+    // Invalid JSON leaves the pipe unchanged.
+  }
+  return args.pipe;
+}
+
+async function clearAllMessages(context: CommandContext): Promise<void> {
+  await deleteChatMessages(
+    context.currentChat.id,
+    collectMessageIds(context.messages),
+  );
+}
+
+async function handleMultiSend(
+  context: CommandContext,
+  args: CommandArgs,
+): Promise<CommandResult> {
+  const splited = args.arg.split("|||");
+  const clearMode = splited.at(0)?.trim() === "clear";
+  if (clearMode) splited.shift();
+  for (const entry of splited) {
+    if (clearMode) await clearAllMessages(context);
+    await saveChatMessage(context.currentChat.id, {
+      role: "user",
+      data: entry,
+    });
+    await sendChat(-1);
+  }
+  return "";
+}
+
+async function handleSetVar(
+  context: CommandContext,
+  args: CommandArgs,
+): Promise<CommandResult> {
+  console.log(args.namedArg, args.arg);
+  const scriptstate = context.currentChat.scriptstate ?? {};
+  scriptstate["$" + args.namedArg["key"]] = args.arg;
+  await context.sql.chat.update(context.currentChat.id, { scriptstate });
+  return "";
+}
+
+async function handleAddVar(
+  context: CommandContext,
+  args: CommandArgs,
+): Promise<CommandResult> {
+  const scriptstate = context.currentChat.scriptstate ?? {};
+  const key = "$" + args.namedArg["key"];
+  scriptstate[key] = (Number(scriptstate[key]) + Number(args.arg)).toString();
+  await context.sql.chat.update(context.currentChat.id, { scriptstate });
+  return "";
+}
+
+function handleGetVar(
+  context: CommandContext,
+  args: CommandArgs,
+): CommandResult {
+  const scriptstate = context.currentChat.scriptstate ?? {};
+  return scriptstate["$" + args.namedArg["key"]]?.toString() ?? "null";
+}
+
+async function handleTestLorebook(): Promise<CommandResult> {
+  const p = await loadLoreBookV3Prompt();
+  console.log(p);
+  alertNormal(p.actives.map((e) => e.prompt).join("§"));
+  return JSON.stringify(p);
+}
+
+async function handleTrigger(
+  context: CommandContext,
+  args: CommandArgs,
+): Promise<CommandResult> {
+  const triggerChar = context.currentChar;
+  if (triggerChar.type === "group") return args.pipe;
+  const triggeredChatId = context.currentChat.id;
+  const beforeChat = snapshotChatFields(context.currentChat);
+  const messageSnapshot = snapshotTriggeredMessages(context.messages);
+  const chat: Chat = { ...context.currentChat, message: context.messages };
+  const triggerResult = await runTrigger(triggerChar, "manual", {
+    chat,
+    manualName: args.arg,
+  });
+  if (triggerResult?.chat) {
+    const replaced = triggerResult.chat;
+    if (Array.isArray(replaced.message)) {
+      context.messages = replaced.message;
+    }
+    const chatPatch = diffChatUpdate(beforeChat, replaced);
+    if (chatPatch) await context.sql.chat.update(triggeredChatId, chatPatch);
+  }
+  await commitTriggeredMessages(
+    triggeredChatId,
+    messageSnapshot,
+    context.messages,
+  );
+  return args.pipe;
+}
+
+function handleHelp(): CommandResult {
+  alertMd(HELP_MESSAGE);
+  return "help";
+}
+
+const COMMAND_HANDLERS: { [key: string]: CommandHandler | undefined } = {
+  btw: handleBtw,
+  input: async (_context, args) => await alertInput(args.arg),
+  echo: (_context, args) => {
+    alertNormal(args.arg);
+    return args.pipe;
+  },
+  popup: (_context, args) => {
+    alertNormal(args.arg);
+    return args.pipe;
+  },
+  pass: (_context, args) => args.arg,
+  buttons: handleButtons,
+  setinput: () => false,
+  speak: handleSpeak,
+  send: (context, args) => handleSend(context, args, "user"),
+  sendas: (context, args) => handleSend(context, args, "char"),
+  comment: handleComment,
+  cut: handleCut,
+  del: handleDelete,
+  len: handleLength,
+  multisend: handleMultiSend,
+  setvar: handleSetVar,
+  addvar: handleAddVar,
+  getvar: handleGetVar,
+  test_lorebook: handleTestLorebook,
+  trigger: handleTrigger,
+  "?": handleHelp,
+};
+
+export async function processMultiCommand(
+  command: string,
+  target?: CommandTargetCoordinates,
+) {
+  let pipe = "";
+  const splited: string[] = [];
+  let lastIndex = 0;
+  let quoteDepth = false;
+  for (let i = 0; i < command.length; i++) {
+    const char = command[i];
+    if (char === '"') quoteDepth = !quoteDepth;
+    else if (char === "|" && quoteDepth === false) {
+      splited.push(command.slice(lastIndex, i));
+      lastIndex = i + 1;
+    }
+  }
+  splited.push(command.slice(lastIndex));
+  console.log(splited);
+  for (let i = 0; i < splited.length; i++) {
+    const result = await processCommand(splited[i].trim(), pipe, target);
+    console.log(pipe);
+    if (result === false) return false;
+    pipe = result;
+  }
+  return pipe;
+}
+
+async function processCommand(
+  command: string,
+  pipe: string,
+  target?: CommandTargetCoordinates,
+): Promise<false | string> {
+  const context = await resolveCommandContext(target);
+  if (!context) return false;
+  const { commandName, arg, namedArg } = commandParser(command, pipe);
+  const resolvedArg = arg || pipe;
+  const parsedArg = risuChatParser(resolvedArg, {
+    chara: context.currentChar,
+    chatTarget: context.chatTarget,
+  });
+  const named: { [key: string]: string } = {};
+  for (const key of Object.keys(namedArg)) {
+    named[key] = risuChatParser(namedArg[key], {
+      chara: context.currentChar,
+      chatTarget: context.chatTarget,
+    });
+  }
+  const handler = COMMAND_HANDLERS[commandName];
+  if (!handler) return false;
+  return await handler(context, { arg: parsedArg, namedArg: named, pipe });
 }
 
 function commandParser(command: string, pipe: string) {
-  if (command.startsWith("/")) command = command.slice(1);
-
-  const sliced = command.split(" ").filter((e) => e != "");
+  const normalized = command.startsWith("/") ? command.slice(1) : command;
+  const sliced = normalized.split(" ").filter((e) => e !== "");
   const commandName = sliced[0];
   const argArray: string[] = [];
   const namedArg: { [key: string]: string } = {};
@@ -451,7 +554,7 @@ function commandParser(command: string, pipe: string) {
 
   const arg = argArray
     .join(" ")
-    .replace("{{pipe}}", pipe) //STScript compatibility
-    .replace("{{slot}}", pipe); //Risu default
+    .replace("{{pipe}}", pipe)
+    .replace("{{slot}}", pipe);
   return { commandName, arg, namedArg };
 }

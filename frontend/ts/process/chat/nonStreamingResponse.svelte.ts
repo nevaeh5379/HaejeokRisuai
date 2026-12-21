@@ -31,7 +31,7 @@ type NonStreamingRequest = Exclude<
   { type: "streaming" } | { type: "fail" }
 >;
 
-type ResponseTuple = readonly [string, string];
+type ResponseTuple = readonly [Message["role"], string];
 
 interface NonStreamingSettings {
   removeIncompleteResponse: boolean;
@@ -54,8 +54,7 @@ interface NonStreamingOptions {
 
 function getResponses(req: NonStreamingRequest): readonly ResponseTuple[] {
   if (req.type === "success") return [["char", req.result]];
-  if (req.type === "multiline") return req.result;
-  return [];
+  return req.result;
 }
 
 /**
@@ -75,27 +74,30 @@ async function persistResponseMessage(
   await sql.message.save(chatId, { ...message, position });
 }
 
-async function processResponseContent(
-  options: NonStreamingOptions,
-  content: string,
-  msgIndex: number,
-  removeIncompleteResponse: boolean,
-  previousContent = "",
-) {
+interface ResponseContentInput {
+  options: NonStreamingOptions;
+  content: string;
+  msgIndex: number;
+  removeIncompleteResponse: boolean;
+  previousContent: string;
+}
+
+async function processResponseContent(input: ResponseContentInput) {
+  const { options } = input;
   const characterId = activeSelection.chaId ?? options.currentChar.chaId;
   const chatId = activeSelection.chatId ?? options.currentChat.id;
   const processed = await processScriptFull(
     options.nowChatroom,
-    options.reformatContent(previousContent + content),
+    options.reformatContent(input.previousContent + input.content),
     "editoutput",
-    msgIndex,
+    input.msgIndex,
     {},
     {
       characterId,
       chatId,
     },
   );
-  if (removeIncompleteResponse) {
+  if (input.removeIncompleteResponse) {
     processed.data = trimUntilPunctuation(processed.data);
   }
 
@@ -109,11 +111,11 @@ async function processResponseContent(
 
 function createGeneratedMessage(
   options: NonStreamingOptions,
-  role: string,
+  role: Message["role"],
   data: string,
 ): Message {
   return {
-    role: role as "char",
+    role,
     data,
     saying: options.currentChar.chaId,
     time: Date.now(),
@@ -158,13 +160,13 @@ async function processSingleResponse(
   const isContinuation = index === 0 && !!options.continueGeneration;
   const msgIndex = isContinuation ? messages.length - 1 : messages.length;
   const previousContent = isContinuation ? messages[msgIndex].data : "";
-  return processResponseContent(
+  return processResponseContent({
     options,
-    response[1],
+    content: response[1],
     msgIndex,
     removeIncompleteResponse,
     previousContent,
-  );
+  });
 }
 
 async function notifyOutputListener(

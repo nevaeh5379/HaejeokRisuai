@@ -38,40 +38,49 @@ async function readGroupFields(
   }
 }
 
+async function maybeAddFirstMessage(charId: string): Promise<void> {
+  if (!(await alertConfirm(m.askLoadFirstMsg()))) return;
+  const found = await findCharacterbyId(charId);
+  const message = {
+    role: "char" as const,
+    data: found.firstMessage,
+    saying: charId,
+    time: Date.now(),
+  };
+  const chatId = activeSelection.chatId;
+  if (chatId) await saveChatMessage(chatId, message);
+}
+
+async function appendGroupChar(
+  sql: ISqlStorage,
+  chaId: string,
+  group: GroupFields,
+  charId: string,
+): Promise<void> {
+  await maybeAddFirstMessage(charId);
+  group.characters.push(charId);
+  group.characterTalks.push((1 / 6) * 4);
+  group.characterActive.push(true);
+  await sql.group.update(chaId, {
+    characters: group.characters,
+    characterTalks: group.characterTalks,
+    characterActive: group.characterActive,
+  });
+}
+
 export async function addGroupChar() {
   const chaId = activeSelection.chaId;
   if (!chaId) return;
   const sql = await getSqlStorage();
   const group = await readGroupFields(sql, chaId);
-  if (group && group.type === "group") {
-    const res = await alertSelectChar();
-    if (res) {
-      if (group.characters.includes(res)) {
-        alertError(m.errors_alreadyCharInGroup());
-      } else {
-        if (await alertConfirm(m.askLoadFirstMsg())) {
-          const found = await findCharacterbyId(res);
-          const message = {
-            role: "char" as const,
-            data: found.firstMessage,
-            saying: res,
-            time: Date.now(),
-          };
-          const chatId = activeSelection.chatId;
-          if (chatId) await saveChatMessage(chatId, message);
-        }
-
-        group.characters.push(res);
-        group.characterTalks.push((1 / 6) * 4);
-        group.characterActive.push(true);
-        await sql.group.update(chaId, {
-          characters: group.characters,
-          characterTalks: group.characterTalks,
-          characterActive: group.characterActive,
-        });
-      }
-    }
+  if (!group) return;
+  const res = await alertSelectChar();
+  if (!res) return;
+  if (group.characters.includes(res)) {
+    void alertError(m.errors_alreadyCharInGroup());
+    return;
   }
+  await appendGroupChar(sql, chaId, group, res);
 }
 
 export async function rmCharFromGroup(index: number) {
@@ -79,16 +88,15 @@ export async function rmCharFromGroup(index: number) {
   if (!chaId) return;
   const sql = await getSqlStorage();
   const group = await readGroupFields(sql, chaId);
-  if (group && group.type === "group") {
-    group.characters.splice(index, 1);
-    group.characterTalks.splice(index, 1);
-    group.characterActive.splice(index, 1);
-    await sql.group.update(chaId, {
-      characters: group.characters,
-      characterTalks: group.characterTalks,
-      characterActive: group.characterActive,
-    });
-  }
+  if (!group) return;
+  group.characters.splice(index, 1);
+  group.characterTalks.splice(index, 1);
+  group.characterActive.splice(index, 1);
+  await sql.group.update(chaId, {
+    characters: group.characters,
+    characterTalks: group.characterTalks,
+    characterActive: group.characterActive,
+  });
 }
 
 export type GroupOrder = {
@@ -115,7 +123,11 @@ export async function groupOrder(
       name: names.get(char.id) ?? "Unknown Character",
     })),
     input,
-  ).map(({ name: _name, ...char }) => char);
+  ).map((char) => ({
+    id: char.id,
+    talkness: char.talkness,
+    index: char.index,
+  }));
 }
 
 /**

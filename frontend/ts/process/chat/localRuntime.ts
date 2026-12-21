@@ -34,6 +34,82 @@ async function loadRuntimePresetSettings(sql: ISqlStorage) {
   return createPresetSettings(raw);
 }
 
+async function loadRuntimeModelSettings(sql: ISqlStorage) {
+  return await sql.setting.getMany([
+    "reverseProxyOobaMode",
+    "nanogptRequestModelName",
+    "nanogptRequestModel",
+    "nanogptUseSubscriptionEndpoint",
+    "ollamaCloudModelName",
+    "ollamaCloudModel",
+    "ollamaModelName",
+    "ollamaModel",
+  ]);
+}
+
+type RuntimePresetSettings = Awaited<
+  ReturnType<typeof loadRuntimePresetSettings>
+>;
+type RuntimeModelSettings = Awaited<ReturnType<typeof loadRuntimeModelSettings>>;
+
+function resolveReverseProxyModel(
+  preset: RuntimePresetSettings,
+  modelSettings: RuntimeModelSettings,
+): string {
+  return (
+    "custom-" +
+    (modelSettings.reverseProxyOobaMode
+      ? "ooba"
+      : preset.customProxyRequestModel)
+  );
+}
+
+function formatNanoGptModel(settings: RuntimeModelSettings): string {
+  const modelLabel =
+    settings.nanogptRequestModelName ||
+    settings.nanogptRequestModel ||
+    "";
+  return (
+    "NanoGPT " +
+    modelLabel +
+    (settings.nanogptUseSubscriptionEndpoint ? " [SUB]" : "")
+  );
+}
+
+function formatOllamaModel(
+  resolvedName: string,
+  settings: RuntimeModelSettings,
+): string {
+  const modelLabel =
+    resolvedName === "ollama-cloud"
+      ? settings.ollamaCloudModelName ||
+        settings.ollamaCloudModel ||
+        ""
+      : settings.ollamaModelName || settings.ollamaModel || "";
+  return `Ollama ${resolvedName === "ollama-cloud" ? "Cloud" : "Local"} ${modelLabel}`;
+}
+
+function resolveGenerationModel(
+  name: string | undefined,
+  preset: RuntimePresetSettings,
+  modelSettings: RuntimeModelSettings,
+): string {
+  const resolvedName = name ?? preset.aiModel;
+  switch (resolvedName) {
+    case "reverse_proxy":
+      return resolveReverseProxyModel(preset, modelSettings);
+    case "openrouter":
+      return "openrouter-" + preset.openrouterRequestModel;
+    case "nanogpt":
+      return formatNanoGptModel(modelSettings);
+    case "ollama-hosted":
+    case "ollama-cloud":
+      return formatOllamaModel(resolvedName, modelSettings);
+    default:
+      return resolvedName;
+  }
+}
+
 /**
  * Creates a local chat generation runtime with settings loaded directly from SQL storage.
  * SQL 저장소에서 설정을 직접 읽어 로컬 채팅 생성 런타임을 만듭니다.
@@ -48,65 +124,20 @@ export async function createLocalChatGenerationRuntime(
   const [presetSettings, rememberToolUsage, modelSettings] = await Promise.all([
     loadRuntimePresetSettings(sql),
     sql.setting.get("rememberToolUsage"),
-    sql.setting.getMany([
-      "reverseProxyOobaMode",
-      "nanogptRequestModelName",
-      "nanogptRequestModel",
-      "nanogptUseSubscriptionEndpoint",
-      "ollamaCloudModelName",
-      "ollamaCloudModel",
-      "ollamaModelName",
-      "ollamaModel",
-    ]),
+    loadRuntimeModelSettings(sql),
   ]);
   const generationSettings = {
     maxResponseTokens: presetSettings.maxResponse,
     imageResponse: presetSettings.outputImageModal,
     rememberToolUsage: rememberToolUsage ?? true,
   };
-  const getGenerationModel = (name?: string): string => {
-    const resolvedName = name ?? presetSettings.aiModel ?? "";
-    switch (resolvedName) {
-      case "reverse_proxy":
-        return (
-          "custom-" +
-          (modelSettings.reverseProxyOobaMode
-            ? "ooba"
-            : (presetSettings.customProxyRequestModel ?? ""))
-        );
-      case "openrouter":
-        return "openrouter-" + (presetSettings.openrouterRequestModel ?? "");
-      case "nanogpt": {
-        const modelLabel =
-          modelSettings.nanogptRequestModelName ||
-          modelSettings.nanogptRequestModel ||
-          "";
-        return (
-          "NanoGPT " +
-          modelLabel +
-          (modelSettings.nanogptUseSubscriptionEndpoint ? " [SUB]" : "")
-        );
-      }
-      case "ollama-hosted":
-      case "ollama-cloud": {
-        const modelLabel =
-          resolvedName === "ollama-cloud"
-            ? modelSettings.ollamaCloudModelName ||
-              modelSettings.ollamaCloudModel ||
-              ""
-            : modelSettings.ollamaModelName || modelSettings.ollamaModel || "";
-        return `Ollama ${resolvedName === "ollama-cloud" ? "Cloud" : "Local"} ${modelLabel}`;
-      }
-      default:
-        return resolvedName;
-    }
-  };
 
   return {
     tokenizeChatsDetailed: (chats) => tokenizer.tokenizeChatsDetailed(chats),
     getGenerationSettings: () => generationSettings,
     createGenerationId: v4,
-    getGenerationModel,
+    getGenerationModel: (name) =>
+      resolveGenerationModel(name, presetSettings, modelSettings),
     requestModel: (request, signal) =>
       requestChatData(request, "model", signal),
     registerGenerationContext: registerDurableGenerationContext,

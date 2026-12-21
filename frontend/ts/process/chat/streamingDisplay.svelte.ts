@@ -148,6 +148,14 @@ interface FlushRuntime {
   queued: boolean;
 }
 
+function isFlushQueued(runtime: FlushRuntime): boolean {
+  return runtime.queued;
+}
+
+function hasPendingResult(state: StreamDisplayState): boolean {
+  return state.pendingResult !== null;
+}
+
 function clearFlushSchedule(runtime: FlushRuntime) {
   if (runtime.timer !== null) clearTimeout(runtime.timer);
   if (runtime.frame !== null) cancelAnimationFrame(runtime.frame);
@@ -175,7 +183,7 @@ function flushPendingResults(
       if (next !== null) {
         await writeDisplayResult(options, state, next, deferPostProcessing);
       }
-    } while (runtime.queued || state.pendingResult !== null);
+    } while (isFlushQueued(runtime) || hasPendingResult(state));
   })().finally(() => {
     runtime.promise = null;
   });
@@ -245,45 +253,45 @@ async function readNextStreamingChunk(
   }
 }
 
+interface StreamingChunkControls {
+  coalesceDisplay: boolean;
+  deferPostProcessing: boolean;
+  scheduleFlush: () => void;
+}
+
 async function applyStreamingChunk(
   options: StreamDisplayOptions,
   state: StreamDisplayState,
   value: Record<string, string>,
-  coalesceDisplay: boolean,
-  deferPostProcessing: boolean,
-  scheduleFlush: () => void,
+  controls: StreamingChunkControls,
 ) {
   state.receivedResult = true;
   state.lastResponseChunk = value;
   state.result = normalizeChunk(value, state.removeIncompleteResponse);
   recordChatGenerationText(options.generationId, state.result);
-  if (coalesceDisplay) {
+  if (controls.coalesceDisplay) {
     state.pendingResult = state.result;
-    scheduleFlush();
+    controls.scheduleFlush();
     return;
   }
-  await writeDisplayResult(options, state, state.result, deferPostProcessing);
+  await writeDisplayResult(
+    options,
+    state,
+    state.result,
+    controls.deferPostProcessing,
+  );
 }
 
 async function readStreamingChunks(
   options: StreamDisplayOptions,
   state: StreamDisplayState,
-  coalesceDisplay: boolean,
-  deferPostProcessing: boolean,
-  scheduleFlush: () => void,
+  controls: StreamingChunkControls,
 ) {
   while (!state.streamAborted) {
     const read = await readNextStreamingChunk(options, state);
     if (!read) break;
     if (read.value) {
-      await applyStreamingChunk(
-        options,
-        state,
-        read.value,
-        coalesceDisplay,
-        deferPostProcessing,
-        scheduleFlush,
-      );
+      await applyStreamingChunk(options, state, read.value, controls);
     }
 
     if (read.done) break;
@@ -313,23 +321,32 @@ async function applyFinalPostProcessing(
   await persistTargetMessage(options, state, true);
 }
 
+interface StreamingFinishOptions {
+  coalesceDisplay: boolean;
+  deferPostProcessing: boolean;
+  flush: () => Promise<void>;
+}
+
+function throwStreamingError(error: unknown): never {
+  if (error instanceof Error) throw error;
+  throw new Error(String(error));
+}
+
 async function finishStreamingDisplay(
   options: StreamDisplayOptions,
   state: StreamDisplayState,
-  coalesceDisplay: boolean,
-  deferPostProcessing: boolean,
-  flush: () => Promise<void>,
+  finish: StreamingFinishOptions,
 ) {
-  if (coalesceDisplay) {
+  if (finish.coalesceDisplay) {
     try {
-      await flush();
+      await finish.flush();
     } catch (error) {
       state.flushError ??= error;
     }
   }
 
-  if (state.flushError !== null) throw state.flushError;
-  if (deferPostProcessing && state.receivedResult) {
+  if (state.flushError !== null) throwStreamingError(state.flushError);
+  if (finish.deferPostProcessing && state.receivedResult) {
     await applyFinalPostProcessing(options, state);
   } else if (state.receivedResult) {
     await persistTargetMessage(options, state, true);
@@ -380,6 +397,27 @@ function createAbortReader(
   };
 }
 
+async function collectStreamingResult(
+  options: StreamDisplayOptions,
+  state: StreamDisplayState,
+  aborted: boolean,
+) {
+  const rerolls = aborted
+    ? []
+    : await processStreamingRerollValues(
+        options,
+        Object.values(state.lastResponseChunk),
+        targetMessage(options)?.data ?? "",
+      );
+  return {
+    result: state.result,
+    emoChanged: state.emoChanged,
+    lastResponseChunk: state.lastResponseChunk,
+    rerolls,
+    aborted,
+  };
+}
+
 export async function consumeStreamingDisplay(options: StreamDisplayOptions) {
   const sql = await getSqlStorage();
   const [removeIncompleteResponse, scriptContext] = await Promise.all([
@@ -398,16 +436,15 @@ export async function consumeStreamingDisplay(options: StreamDisplayOptions) {
   const coalesceDisplay = options.performanceMode !== "off";
   const controller = createFlushController(options, state, deferPostProcessing);
   const abortReader = createAbortReader(options, state);
+  const controls: StreamingChunkControls = {
+    coalesceDisplay,
+    deferPostProcessing,
+    scheduleFlush: controller.schedule,
+  };
 
   options.abortSignal.addEventListener("abort", abortReader, { once: true });
   try {
-    await readStreamingChunks(
-      options,
-      state,
-      coalesceDisplay,
-      deferPostProcessing,
-      controller.schedule,
-    );
+    await readStreamingChunks(options, state, controls);
     if (!state.streamAborted && !options.abortSignal.aborted)
     // Final display scripts and output triggers may call auxiliary models.
     // They belong to post-processing, after the main response has ended.
@@ -417,32 +454,16 @@ export async function consumeStreamingDisplay(options: StreamDisplayOptions) {
   } finally {
     options.abortSignal.removeEventListener("abort", abortReader);
     try {
-      await finishStreamingDisplay(
-        options,
-        state,
+      await finishStreamingDisplay(options, state, {
         coalesceDisplay,
         deferPostProcessing,
-        controller.flush,
-      );
+        flush: controller.flush,
+      });
     } finally {
       resetStreamingState(options);
     }
   }
 
   const aborted = state.streamAborted || options.abortSignal.aborted;
-  const rerolls = aborted
-    ? []
-    : await processStreamingRerollValues(
-        options,
-        Object.values(state.lastResponseChunk),
-        targetMessage(options)?.data ?? "",
-      );
-
-  return {
-    result: state.result,
-    emoChanged: state.emoChanged,
-    lastResponseChunk: state.lastResponseChunk,
-    rerolls,
-    aborted,
-  };
+  return await collectStreamingResult(options, state, aborted);
 }

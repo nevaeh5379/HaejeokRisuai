@@ -13,8 +13,13 @@ import {
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 
 type Chat = ChatFields & { message: Message[] };
+
+function textOr(value: unknown, fallback: string): string {
+  return typeof value === "string" ? value : fallback;
+}
 
 /**
  * Runtime preset and global settings needed to prepare prompt sections.
@@ -123,13 +128,20 @@ function resolvePromptTemplate(
   return { promptTemplate, usingPromptTemplate };
 }
 
+function parseLegacyRole(value: string | undefined): OpenAIChat["role"] {
+  if (value === "user" || value === "assistant" || value === "system") {
+    return value;
+  }
+  return "system";
+}
+
 function parseLegacyPrompt(data: string): OpenAIChat[] {
   const normalized = data.startsWith("@@") ? data : `@@system\n${data}`;
   const parts = normalized.split(/@@@?(user|assistant|system)\n/);
   const chats: OpenAIChat[] = [];
   for (let i = 1; i < parts.length; i += 2) {
     chats.push({
-      role: parts[i] as "user" | "assistant" | "system",
+      role: parseLegacyRole(parts[i]),
       content: parts[i + 1]?.trim() || "",
     });
   }
@@ -137,21 +149,24 @@ function parseLegacyPrompt(data: string): OpenAIChat[] {
   return chats;
 }
 
-function buildLegacyMainPrompts(
-  sections: PromptSections,
-  currentChar: character,
-  runtime: PromptRuntimeSettings,
-  target?: ChatExecutionTarget,
-  generation?: ChatGenerationOverrides,
-) {
+interface LegacyPromptInput {
+  sections: PromptSections;
+  currentChar: character;
+  runtime: PromptRuntimeSettings;
+  target?: ChatExecutionTarget;
+  generation?: ChatGenerationOverrides;
+}
+
+function buildLegacyMainPrompts(input: LegacyPromptInput) {
+  const { sections, currentChar, runtime, target, generation } = input;
   const baseMainPrompt = generationOverride(
     generation,
     "mainPrompt",
     runtime.preset.mainPrompt,
   );
+  const systemPrompt = textOr(currentChar.systemPrompt, "");
   const mainPrompt =
-    currentChar.systemPrompt?.replaceAll("{{original}}", baseMainPrompt) ||
-    baseMainPrompt;
+    systemPrompt.replaceAll("{{original}}", baseMainPrompt) || baseMainPrompt;
   const promptPreprocess = generationOverride(
     generation,
     "promptPreprocess",
@@ -194,20 +209,16 @@ function buildLegacyMainPrompts(
   }
 }
 
-function buildLegacyGlobalNote(
-  sections: PromptSections,
-  currentChar: character,
-  runtime: PromptRuntimeSettings,
-  target?: ChatExecutionTarget,
-  generation?: ChatGenerationOverrides,
-) {
+function buildLegacyGlobalNote(input: LegacyPromptInput) {
+  const { sections, currentChar, runtime, target, generation } = input;
   const baseGlobalNote = generationOverride(
     generation,
     "globalNote",
     runtime.preset.globalNote,
   );
+  const replaceGlobalNote = textOr(currentChar.replaceGlobalNote, "");
   const globalNote =
-    currentChar.replaceGlobalNote?.replaceAll("{{original}}", baseGlobalNote) ||
+    replaceGlobalNote.replaceAll("{{original}}", baseGlobalNote) ||
     baseGlobalNote;
   sections.globalNote.push(
     ...parseLegacyPrompt(
@@ -216,28 +227,28 @@ function buildLegacyGlobalNote(
   );
 }
 
-function buildLegacyPromptSections(
-  sections: PromptSections,
-  currentChar: character,
-  promptTemplate: PromptItem[] | null | undefined,
-  runtime: PromptRuntimeSettings,
-  target?: ChatExecutionTarget,
-  generation?: ChatGenerationOverrides,
-) {
-  if (currentChar.utilityBot || promptTemplate) return;
-  buildLegacyMainPrompts(sections, currentChar, runtime, target, generation);
-  buildLegacyGlobalNote(sections, currentChar, runtime, target, generation);
+interface LegacySectionsInput extends LegacyPromptInput {
+  promptTemplate: PromptItem[] | null | undefined;
 }
 
-async function buildAuthorAndControlPrompts(
-  sections: PromptSections,
-  currentChar: character,
-  currentChat: Chat,
-  usingPromptTemplate: boolean,
-  runtime: PromptRuntimeSettings,
-  target?: ChatExecutionTarget,
-  generation?: ChatGenerationOverrides,
-) {
+function buildLegacyPromptSections(input: LegacySectionsInput) {
+  if (input.currentChar.utilityBot || input.promptTemplate) return;
+  buildLegacyMainPrompts(input);
+  buildLegacyGlobalNote(input);
+}
+
+interface AuthorControlInput {
+  sections: PromptSections;
+  currentChar: character;
+  currentChat: Chat;
+  usingPromptTemplate: boolean;
+  runtime: PromptRuntimeSettings;
+  target?: ChatExecutionTarget;
+  generation?: ChatGenerationOverrides;
+}
+
+async function buildAuthorAndControlPrompts(input: AuthorControlInput) {
+  const { sections, currentChar, currentChat, runtime, target } = input;
   const authorNote = resolveNote(
     target?.authorNoteContent ?? currentChat.note,
     await getAuthorNoteDefaultText(),
@@ -253,13 +264,13 @@ async function buildAuthorAndControlPrompts(
   }
 
   const promptSettings = generationOverride(
-    generation,
+    input.generation,
     "promptSettings",
     runtime.preset.promptSettings,
   );
   if (
     runtime.chainOfThought &&
-    !(usingPromptTemplate && promptSettings.customChainOfThought)
+    !(input.usingPromptTemplate && promptSettings.customChainOfThought)
   ) {
     sections.postEverything.push({
       role: "system",
@@ -269,13 +280,16 @@ async function buildAuthorAndControlPrompts(
   }
 }
 
-async function buildDescriptionText(
-  currentChar: character,
-  currentChat: Chat,
-  runtime: PromptRuntimeSettings,
-  target?: ChatExecutionTarget,
-  generation?: ChatGenerationOverrides,
-) {
+interface DescriptionInput {
+  currentChar: character;
+  currentChat: Chat;
+  runtime: PromptRuntimeSettings;
+  target?: ChatExecutionTarget;
+  generation?: ChatGenerationOverrides;
+}
+
+async function buildDescriptionText(input: DescriptionInput) {
+  const { currentChar, currentChat, runtime, target, generation } = input;
   const promptPreprocess = generationOverride(
     generation,
     "promptPreprocess",
@@ -327,58 +341,69 @@ function appendGroupSpeakerInstruction(
   });
 }
 
-async function buildDescriptionPrompt(
-  sections: PromptSections,
-  currentChar: character,
-  currentChat: Chat,
-  nowChatroom: character | groupChat,
-  runtime: PromptRuntimeSettings,
-  target?: ChatExecutionTarget,
-  generation?: ChatGenerationOverrides,
-) {
+interface DescriptionPromptInput extends DescriptionInput {
+  sections: PromptSections;
+  nowChatroom: character | groupChat;
+}
+
+async function buildDescriptionPrompt(input: DescriptionPromptInput) {
   const prompt: OpenAIChat = {
     role: "system",
-    content: await buildDescriptionText(
-      currentChar,
-      currentChat,
-      runtime,
-      target,
-      generation,
-    ),
+    content: await buildDescriptionText(input),
   };
-  sections.description.push(prompt);
-  appendGroupSpeakerInstruction(sections, currentChar, nowChatroom);
+  input.sections.description.push(prompt);
+  appendGroupSpeakerInstruction(
+    input.sections,
+    input.currentChar,
+    input.nowChatroom,
+  );
   return prompt;
 }
 
 type LorePrompt = Awaited<ReturnType<typeof loadLoreBookV3Prompt>>;
+
+function replaceDepthTokens(
+  result: string,
+  positionRegex: RegExp,
+  lorePrompt: LorePrompt,
+): { text: string; replaced: boolean } {
+  let replaced = false;
+  const text = result.replace(
+    positionRegex,
+    (_match: string, position: string) => {
+      replaced = true;
+      return lorePrompt.actives
+        .filter((active) => active.pos === `pt_${position}`)
+        .map((active) => active.prompt)
+        .join("\n");
+    },
+  );
+  return { text, replaced };
+}
 
 function createPositionResolver(lorePrompt: LorePrompt) {
   const positionRegex = /{{position::(.+?)}}/g;
   return (text: string, maxDepth = 5) => {
     let result = text;
     for (let depth = 0; depth < maxDepth; depth++) {
-      let replaced = false;
-      result = result.replace(positionRegex, (_match, position) => {
-        replaced = true;
-        return lorePrompt.actives
-          .filter((active) => active.pos === `pt_${position}`)
-          .map((active) => active.prompt)
-          .join("\n");
-      });
-      if (!replaced) break;
+      const step = replaceDepthTokens(result, positionRegex, lorePrompt);
+      result = step.text;
+      if (!step.replaced) break;
     }
     return result.replace(positionRegex, "");
   };
 }
 
-function buildLorebookSections(
-  sections: PromptSections,
-  currentChar: character,
-  lorePrompt: LorePrompt,
-  resolvePosition: (text: string, maxDepth?: number) => string,
-  target?: ChatExecutionTarget,
-) {
+interface LoreSectionInput {
+  sections: PromptSections;
+  currentChar: character;
+  lorePrompt: LorePrompt;
+  resolvePosition: (text: string, maxDepth?: number) => string;
+  target?: ChatExecutionTarget;
+}
+
+function buildLorebookSections(input: LoreSectionInput) {
+  const { sections, currentChar, lorePrompt, resolvePosition, target } = input;
   const toChat = (lorebook: LorePrompt["actives"][number]): OpenAIChat => ({
     role: lorebook.role,
     content: risuChatParser(resolvePosition(lorebook.prompt), {
@@ -407,13 +432,8 @@ function buildLorebookSections(
   }
 }
 
-function appendDepthZeroLorebookPrompts(
-  sections: PromptSections,
-  currentChar: character,
-  lorePrompt: LorePrompt,
-  resolvePosition: (text: string, maxDepth?: number) => string,
-  target?: ChatExecutionTarget,
-) {
+function appendDepthZeroLorebookPrompts(input: LoreSectionInput) {
+  const { sections, currentChar, lorePrompt, resolvePosition, target } = input;
   const append = (assistant: boolean) => {
     for (const lorebook of lorePrompt.actives) {
       if (
@@ -489,23 +509,24 @@ function createPositionParser(
   }
 
   return (text: string, location: string) => {
+    let result = text;
     for (const lore of byLocation.get(location) ?? []) {
       const inject = lore.inject;
       if (!inject) continue;
       switch (inject.operation) {
         case "append":
-          text += ` ${lore.prompt}`;
+          result += ` ${lore.prompt}`;
           break;
         case "prepend":
-          text = `${lore.prompt} ${text}`;
+          result = `${lore.prompt} ${result}`;
           break;
         case "replace":
-          text = text.replace(inject.param, lore.prompt);
+          result = result.replace(inject.param, lore.prompt);
           break;
       }
     }
 
-    return resolvePosition(text);
+    return resolvePosition(result);
   };
 }
 
@@ -520,6 +541,168 @@ function createDescriptionPromptGetter(
     const prompts = safeStructuredClone(sections.description);
     applyPromptBlockRole([prompts[beforeDescriptionCount]], role);
     return prompts;
+  };
+}
+
+async function loadActivePresetSettings(sql: ISqlStorage) {
+  const active = await sql.preset.active.get();
+  let targetId: string | null = active?.id ?? null;
+  if (!targetId) {
+    const first = await sql.preset.list({ offset: 0, limit: 1 });
+    targetId = first.at(0)?.id ?? null;
+  }
+  if (!targetId) return createPresetSettings();
+  const raw = await sql.preset.read(
+    targetId,
+    "id",
+    "position",
+    "name",
+    "image",
+    ...PRESET_SETTING_KEYS,
+  );
+  return createPresetSettings(raw);
+}
+
+async function loadPromptRuntimeSettings(
+  sql: ISqlStorage,
+): Promise<PromptRuntimeSettings> {
+  const [preset, settingValues] = await Promise.all([
+    loadActivePresetSettings(sql),
+    sql.setting.getMany([
+      "jailbreakToggle",
+      "chainOfThought",
+      "additionalPrompt",
+      "descriptionPrefix",
+      "illustration",
+      "useChatIllustrations",
+      "promptInfoInsideChat",
+      "promptTextInfoInsideChat",
+      "automaticCachePoint",
+    ]),
+  ]);
+  return {
+    preset,
+    jailbreakToggle: settingValues.jailbreakToggle ?? false,
+    chainOfThought: settingValues.chainOfThought ?? false,
+    additionalPrompt: settingValues.additionalPrompt ?? "",
+    descriptionPrefix: settingValues.descriptionPrefix ?? "",
+    illustration: settingValues.illustration,
+    useChatIllustrations: settingValues.useChatIllustrations === true,
+    promptInfoInsideChat: settingValues.promptInfoInsideChat ?? false,
+    promptTextInfoInsideChat: settingValues.promptTextInfoInsideChat ?? false,
+    automaticCachePoint: settingValues.automaticCachePoint ?? false,
+  };
+}
+
+interface PromptSectionsInput {
+  currentChar: character;
+  currentChat: Chat;
+  nowChatroom: character | groupChat;
+  target?: ChatExecutionTarget;
+  generation?: ChatGenerationOverrides;
+}
+
+interface LoreStageInput {
+  sections: PromptSections;
+  currentChar: character;
+  currentChat: Chat;
+  scopedTarget: ChatExecutionTarget;
+  generation?: ChatGenerationOverrides;
+}
+
+async function prepareLoreStage(input: LoreStageInput) {
+  const lorePrompt = await loadLoreBookV3Prompt(input.scopedTarget, {
+    chat: input.currentChat,
+    moduleIds: input.generation?.moduleIds,
+    chatVariables: input.generation?.chatVariables,
+  });
+  const resolvePosition = createPositionResolver(lorePrompt);
+  const loreInput: LoreSectionInput = {
+    sections: input.sections,
+    currentChar: input.currentChar,
+    lorePrompt,
+    resolvePosition,
+    target: input.scopedTarget,
+  };
+  buildLorebookSections(loreInput);
+  await addPersonaAndInlayPrompts(
+    input.sections,
+    input.currentChar,
+    input.scopedTarget,
+  );
+  appendDepthZeroLorebookPrompts(loreInput);
+  return { lorePrompt, resolvePosition };
+}
+
+function buildScopedTarget(
+  input: PromptSectionsInput,
+  authorNoteContent: string,
+): ChatExecutionTarget {
+  return {
+    characterId: input.nowChatroom.chaId,
+    chatId: input.currentChat.id,
+    ...input.target,
+    authorNoteContent,
+    globalVariables:
+      input.generation?.chatVariables ?? input.target?.globalVariables,
+  };
+}
+
+async function preparePromptSectionsFor(input: PromptSectionsInput) {
+  const { currentChar, currentChat, nowChatroom, target, generation } = input;
+  const [authorNoteContent, sql] = await Promise.all([
+    target?.authorNoteContent ?? readNote(currentChat),
+    getSqlStorage(),
+  ]);
+  const runtime = await loadPromptRuntimeSettings(sql);
+  const sections = createPromptSections();
+  const scopedTarget = buildScopedTarget(input, authorNoteContent);
+  const { promptTemplate, usingPromptTemplate } = resolvePromptTemplate(
+    currentChar,
+    runtime,
+    generation,
+  );
+  const legacyInput: LegacyPromptInput = {
+    sections,
+    currentChar,
+    runtime,
+    target: scopedTarget,
+    generation,
+  };
+  buildLegacyPromptSections({ ...legacyInput, promptTemplate });
+  await buildAuthorAndControlPrompts({
+    sections,
+    currentChar,
+    currentChat,
+    usingPromptTemplate,
+    runtime,
+    target: scopedTarget,
+    generation,
+  });
+  const descriptionPrompt = await buildDescriptionPrompt({
+    ...legacyInput,
+    currentChat,
+    nowChatroom,
+  });
+  const { lorePrompt, resolvePosition } = await prepareLoreStage({
+    sections,
+    currentChar,
+    currentChat,
+    scopedTarget,
+    generation,
+  });
+
+  return {
+    runtime,
+    illustrationDescription: descriptionPrompt.content,
+    authorNoteContent,
+    unformated: sections,
+    promptTemplate,
+    usingPromptTemplate,
+    lorepmt: lorePrompt,
+    resolvePosition,
+    positionParser: createPositionParser(lorePrompt, resolvePosition),
+    getDescriptionPrompts: createDescriptionPromptGetter(sections, lorePrompt),
   };
 }
 
@@ -538,131 +721,20 @@ function createDescriptionPromptGetter(
  * 한국어: 삽화에 사용할 설명 내용은 로어가 설명 구간에 합쳐지기 전의 독립 값으로 별도 반환.
  */
 export async function preparePromptSections(
-  currentChar: character,
-  currentChat: Chat,
-  nowChatroom: character | groupChat,
-  target?: ChatExecutionTarget,
-  generation?: ChatGenerationOverrides,
+  ...args: [
+    currentChar: character,
+    currentChat: Chat,
+    nowChatroom: character | groupChat,
+    target?: ChatExecutionTarget,
+    generation?: ChatGenerationOverrides,
+  ]
 ) {
-  const [authorNoteContent, sql] = await Promise.all([
-    target?.authorNoteContent ?? readNote(currentChat),
-    getSqlStorage(),
-  ]);
-  const [activePresetSettings, settingValues] = await Promise.all([
-    (async (): Promise<PresetSettings> => {
-      const active = await sql.preset.active.get();
-      let targetId: string | null = active?.id ?? null;
-      if (!targetId) {
-        const first = await sql.preset.list({ offset: 0, limit: 1 });
-        targetId = first[0]?.id ?? null;
-      }
-      if (!targetId) return createPresetSettings();
-      const raw = await sql.preset.read(
-        targetId,
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-      );
-      return createPresetSettings(raw);
-    })(),
-    sql.setting.getMany([
-      "jailbreakToggle",
-      "chainOfThought",
-      "additionalPrompt",
-      "descriptionPrefix",
-      "illustration",
-      "useChatIllustrations",
-      "promptInfoInsideChat",
-      "promptTextInfoInsideChat",
-      "automaticCachePoint",
-    ]),
-  ]);
-  const runtime: PromptRuntimeSettings = {
-    preset: activePresetSettings,
-    jailbreakToggle: settingValues.jailbreakToggle ?? false,
-    chainOfThought: settingValues.chainOfThought ?? false,
-    additionalPrompt: settingValues.additionalPrompt ?? "",
-    descriptionPrefix: settingValues.descriptionPrefix ?? "",
-    illustration: settingValues.illustration,
-    useChatIllustrations: settingValues.useChatIllustrations === true,
-    promptInfoInsideChat: settingValues.promptInfoInsideChat ?? false,
-    promptTextInfoInsideChat: settingValues.promptTextInfoInsideChat ?? false,
-    automaticCachePoint: settingValues.automaticCachePoint ?? false,
-  };
-  const sections = createPromptSections();
-  const scopedTarget: ChatExecutionTarget = {
-    characterId: nowChatroom.chaId ?? "",
-    chatId: currentChat.id ?? "",
-    ...target,
-    authorNoteContent,
-    globalVariables: generation?.chatVariables ?? target?.globalVariables,
-  };
-  const { promptTemplate, usingPromptTemplate } = resolvePromptTemplate(
-    currentChar,
-    runtime,
-    generation,
-  );
-  buildLegacyPromptSections(
-    sections,
-    currentChar,
-    promptTemplate,
-    runtime,
-    scopedTarget,
-    generation,
-  );
-  await buildAuthorAndControlPrompts(
-    sections,
-    currentChar,
-    currentChat,
-    usingPromptTemplate,
-    runtime,
-    scopedTarget,
-    generation,
-  );
-
-  const descriptionPrompt = await buildDescriptionPrompt(
-    sections,
+  const [currentChar, currentChat, nowChatroom, target, generation] = args;
+  return await preparePromptSectionsFor({
     currentChar,
     currentChat,
     nowChatroom,
-    runtime,
-    scopedTarget,
+    target,
     generation,
-  );
-  const lorePrompt = await loadLoreBookV3Prompt(scopedTarget, {
-    chat: currentChat,
-    moduleIds: generation?.moduleIds,
-    chatVariables: generation?.chatVariables,
   });
-  const resolvePosition = createPositionResolver(lorePrompt);
-  buildLorebookSections(
-    sections,
-    currentChar,
-    lorePrompt,
-    resolvePosition,
-    scopedTarget,
-  );
-  await addPersonaAndInlayPrompts(sections, currentChar, scopedTarget);
-  appendDepthZeroLorebookPrompts(
-    sections,
-    currentChar,
-    lorePrompt,
-    resolvePosition,
-    scopedTarget,
-  );
-
-  return {
-    runtime,
-    illustrationDescription: descriptionPrompt.content,
-    authorNoteContent,
-    unformated: sections,
-    promptTemplate,
-    usingPromptTemplate,
-    lorepmt: lorePrompt,
-    resolvePosition,
-    positionParser: createPositionParser(lorePrompt, resolvePosition),
-    getDescriptionPrompts: createDescriptionPromptGetter(sections, lorePrompt),
-  };
 }

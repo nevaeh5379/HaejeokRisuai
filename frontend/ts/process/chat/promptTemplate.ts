@@ -73,19 +73,31 @@ function appendPromptInfo(
   });
 }
 
-function formatTypedPrompts(
-  prompts: OpenAIChat[],
-  role: PromptRole | undefined,
-  innerFormat: string | undefined,
-  location: string,
-  context: RenderContext,
-  capturePromptInfo: boolean,
-  defaultText = "",
-  usePositionParser = true,
-) {
+interface FormatTypedPromptsInput {
+  prompts: OpenAIChat[];
+  role: PromptRole | undefined;
+  innerFormat: string | undefined;
+  location: string;
+  context: RenderContext;
+  capturePromptInfo: boolean;
+  defaultText?: string;
+  usePositionParser?: boolean;
+}
+
+function formatTypedPrompts(input: FormatTypedPromptsInput) {
+  const {
+    prompts,
+    role,
+    innerFormat,
+    location,
+    context,
+    capturePromptInfo,
+  } = input;
   applyPromptBlockRole(prompts, role);
   const promptInfo: OpenAIChat[] = [];
   if (!innerFormat || prompts.length === 0) return { prompts, promptInfo };
+  const usePositionParser = input.usePositionParser ?? true;
+  const defaultText = input.defaultText ?? "";
 
   for (const prompt of prompts) {
     const format = usePositionParser
@@ -197,14 +209,14 @@ function renderPersonaCard(
   context: RenderContext,
   capturePromptInfo: boolean,
 ) {
-  return formatTypedPrompts(
-    safeStructuredClone(context.unformated.personaPrompt),
-    card.role2,
-    card.innerFormat,
-    card.type,
+  return formatTypedPrompts({
+    prompts: safeStructuredClone(context.unformated.personaPrompt),
+    role: card.role2,
+    innerFormat: card.innerFormat,
+    location: card.type,
     context,
     capturePromptInfo,
-  );
+  });
 }
 
 function renderDescriptionCard(
@@ -212,14 +224,14 @@ function renderDescriptionCard(
   context: RenderContext,
   capturePromptInfo: boolean,
 ) {
-  return formatTypedPrompts(
-    context.getDescriptionPrompts(card.role2),
-    undefined,
-    card.innerFormat,
-    card.type,
+  return formatTypedPrompts({
+    prompts: context.getDescriptionPrompts(card.role2),
+    role: undefined,
+    innerFormat: card.innerFormat,
+    location: card.type,
     context,
     capturePromptInfo,
-  );
+  });
 }
 
 function renderAuthorNoteCard(
@@ -227,15 +239,15 @@ function renderAuthorNoteCard(
   context: RenderContext,
   capturePromptInfo: boolean,
 ) {
-  return formatTypedPrompts(
-    safeStructuredClone(context.unformated.authorNote),
-    card.role2,
-    card.innerFormat,
-    card.type,
+  return formatTypedPrompts({
+    prompts: safeStructuredClone(context.unformated.authorNote),
+    role: card.role2,
+    innerFormat: card.innerFormat,
+    location: card.type,
     context,
     capturePromptInfo,
-    card.defaultText || "",
-  );
+    defaultText: card.defaultText || "",
+  });
 }
 
 function renderMemoryCard(
@@ -244,16 +256,16 @@ function renderMemoryCard(
   memories: OpenAIChat[],
   capturePromptInfo: boolean,
 ) {
-  return formatTypedPrompts(
-    safeStructuredClone(memories),
-    card.role2,
-    card.innerFormat,
-    card.type,
+  return formatTypedPrompts({
+    prompts: safeStructuredClone(memories),
+    role: card.role2,
+    innerFormat: card.innerFormat,
+    location: card.type,
     context,
     capturePromptInfo,
-    "",
-    false,
-  );
+    defaultText: "",
+    usePositionParser: false,
+  });
 }
 
 function renderTypedCard(
@@ -294,13 +306,12 @@ function renderPostEverythingCard(context: RenderContext): RenderedCard {
   return { prompts, promptInfo: [] };
 }
 
-function renderCard(
+function renderTypedCardIfPresent(
   card: PromptItem,
   context: RenderContext,
-  memories: OpenAIChat[] = [],
-  capturePromptInfo = false,
-): RenderedCard {
-  if (!isCardEnabled(card, context)) return { prompts: [], promptInfo: [] };
+  memories: OpenAIChat[],
+  capturePromptInfo: boolean,
+): RenderedCard | null {
   if (
     card.type === "persona" ||
     card.type === "description" ||
@@ -309,7 +320,14 @@ function renderCard(
   ) {
     return renderTypedCard(card, context, memories, capturePromptInfo);
   }
+  return null;
+}
 
+function renderPlainCardIfPresent(
+  card: PromptItem,
+  context: RenderContext,
+  capturePromptInfo: boolean,
+): RenderedCard | null {
   if (
     card.type === "plain" ||
     card.type === "jailbreak" ||
@@ -317,21 +335,56 @@ function renderCard(
   ) {
     return renderPlainCard(card, context, capturePromptInfo);
   }
+  return null;
+}
 
+function renderSimpleCard(
+  card: PromptItem,
+  context: RenderContext,
+): RenderedCard | null {
   if (card.type === "lorebook") {
     return { prompts: context.unformated.lorebook, promptInfo: [] };
   }
-
   if (card.type === "postEverything") return renderPostEverythingCard(context);
   if (card.type === "chatML") {
-    return {
-      prompts: (parseChatML(card.text) ?? []) as OpenAIChat[],
-      promptInfo: [],
-    };
+    return { prompts: parseChatML(card.text) ?? [], promptInfo: [] };
   }
-
   if (card.type === "chat") return renderChatCard(card, context);
-  return { prompts: [], promptInfo: [] };
+  return null;
+}
+
+function renderCard(
+  card: PromptItem,
+  context: RenderContext,
+  memories: OpenAIChat[] = [],
+  capturePromptInfo = false,
+): RenderedCard {
+  if (!isCardEnabled(card, context)) return { prompts: [], promptInfo: [] };
+  const typed = renderTypedCardIfPresent(
+    card,
+    context,
+    memories,
+    capturePromptInfo,
+  );
+  if (typed) return typed;
+  const plain = renderPlainCardIfPresent(card, context, capturePromptInfo);
+  if (plain) return plain;
+  return renderSimpleCard(card, context) ?? { prompts: [], promptInfo: [] };
+}
+
+function collectUnformatedPrompts(sections: PromptSections): OpenAIChat[] {
+  return [
+    ...sections.main,
+    ...sections.jailbreak,
+    ...sections.chats,
+    ...sections.lorebook,
+    ...sections.globalNote,
+    ...sections.authorNote,
+    ...sections.lastChat,
+    ...sections.description,
+    ...sections.postEverything,
+    ...sections.personaPrompt,
+  ];
 }
 
 export async function estimatePromptTemplateTokens(options: {
@@ -344,7 +397,7 @@ export async function estimatePromptTemplateTokens(options: {
   let hasCachePoint = false;
 
   if (!options.promptTemplate) {
-    const allPrompts = Object.values(options.context.unformated).flat();
+    const allPrompts = collectUnformatedPrompts(options.context.unformated);
     if (allPrompts.length > 0) {
       tokens += await options.tokenizer.tokenizeChats(allPrompts);
     }
@@ -373,32 +426,36 @@ export async function estimatePromptTemplateTokens(options: {
   return { tokens, supaMemoryCardUsed, hasCachePoint };
 }
 
+function modelMergesSystem(aiModel: string): boolean {
+  if (aiModel.startsWith("gpt")) return true;
+  if (aiModel.startsWith("claude")) return true;
+  return aiModel === "openrouter" || aiModel === "reverse_proxy";
+}
+
+function mergeSystemPrompt(target: OpenAIChat[], chat: OpenAIChat): void {
+  const previous = target.at(-1);
+  if (
+    previous?.role === "system" &&
+    previous.memo === chat.memo &&
+    previous.name === chat.name
+  ) {
+    previous.content += `\n\n${chat.content}`;
+  } else target.push(chat);
+}
+
 function mergePrompts(
   target: OpenAIChat[],
   prompts: OpenAIChat[],
   aiModel: string,
 ) {
-  const mergeSystem =
-    aiModel.startsWith("gpt") ||
-    aiModel.startsWith("claude") ||
-    aiModel === "openrouter" ||
-    aiModel === "reverse_proxy";
-
+  const mergeSystem = modelMergesSystem(aiModel);
   for (const chat of prompts) {
     if (!chat.content.trim() && !chat.multimodals?.length) continue;
-    if (!mergeSystem || chat.role !== "system") {
+    if (mergeSystem && chat.role === "system") {
+      mergeSystemPrompt(target, chat);
+    } else {
       target.push(chat);
-      continue;
     }
-
-    const previous = target.at(-1);
-    if (
-      previous?.role === "system" &&
-      previous.memo === chat.memo &&
-      previous.name === chat.name
-    ) {
-      previous.content += `\n\n${chat.content}`;
-    } else target.push(chat);
   }
 }
 
@@ -444,8 +501,9 @@ function appendContinuePrompt(options: FormatPromptOptions) {
       options.continued,
       options.context.runtime.preset.aiModel,
     )
-  )
+  ) {
     return;
+  }
   options.context.unformated.postEverything.push({
     role: "system",
     content: "[Continue the last response]",
@@ -490,14 +548,13 @@ function renderLegacyPromptOrder(
   options: FormatPromptOptions,
   formated: OpenAIChat[],
 ) {
-  const formatOrder =
-    safeStructuredClone(
-      generationOverride(
-        options.context.generation,
-        "formatingOrder",
-        options.context.runtime.preset.formatingOrder,
-      ),
-    ) ?? [];
+  const formatOrder = safeStructuredClone(
+    generationOverride(
+      options.context.generation,
+      "formatingOrder",
+      options.context.runtime.preset.formatingOrder,
+    ),
+  );
   formatOrder.push("postEverything");
   const aiModel = options.context.runtime.preset.aiModel;
   for (const key of formatOrder) {
