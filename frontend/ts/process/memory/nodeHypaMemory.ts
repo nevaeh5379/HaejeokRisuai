@@ -27,6 +27,10 @@ type HypaSessionResponse<T> =
   | { status: "done"; result: T }
   | { status: "action"; sessionId: string; action: HypaAction };
 
+type ActionOutcome =
+  | { ok: true; text: string }
+  | { ok: false; error: string };
+
 export type NodeHypaResult<T> =
   { handled: false } | { handled: true; result: T };
 
@@ -50,29 +54,24 @@ function parseActionMessages(
   }));
 }
 
-async function executeAction(
-  action: HypaAction,
-  tokenizer: ChatTokenizer,
+async function runTokenizeTexts(texts: string[]): Promise<number[]> {
+  const counts: number[] = [];
+  for (const text of texts) counts.push(await countPlainTokens(text));
+  return counts;
+}
+
+async function runDistilbart(text: string): Promise<ActionOutcome> {
+  try {
+    return { ok: true, text: await runSummarizer(text) };
+  } catch (error) {
+    return { ok: false, error: String(error) };
+  }
+}
+
+async function runSummarizeAction(
+  action: Extract<HypaAction, { type: "summarize" }>,
   context: HypaGenerationContext,
-): Promise<unknown> {
-  if (action.type === "tokenize") {
-    return await tokenizer.tokenizeChatsDetailed(action.messages);
-  }
-
-  if (action.type === "tokenize-texts") {
-    const counts: number[] = [];
-    for (const text of action.texts) counts.push(await countPlainTokens(text));
-    return counts;
-  }
-
-  if (action.type === "distilbart") {
-    try {
-      return { ok: true, text: await runSummarizer(action.text) };
-    } catch (error) {
-      return { ok: false, error: String(error) };
-    }
-  }
-
+): Promise<ActionOutcome> {
   const messages = parseActionMessages(
     action.messages,
     action.parseContents,
@@ -97,9 +96,60 @@ async function executeAction(
     return { ok: false, error: response.result };
   }
 
-  return response.result?.trim()
+  return response.result.trim()
     ? { ok: true, text: response.result }
     : { ok: false, error: "Empty summary returned" };
+}
+
+async function executeAction(
+  action: HypaAction,
+  tokenizer: ChatTokenizer,
+  context: HypaGenerationContext,
+): Promise<unknown> {
+  if (action.type === "tokenize") {
+    return await tokenizer.tokenizeChatsDetailed(action.messages);
+  }
+
+  if (action.type === "tokenize-texts") {
+    return await runTokenizeTexts(action.texts);
+  }
+
+  if (action.type === "distilbart") {
+    return await runDistilbart(action.text);
+  }
+
+  return await runSummarizeAction(action, context);
+}
+
+/**
+ * Reads the HTTP status carried by a thrown error, if any.
+ * 발생한 오류가 실은 HTTP 상태 코드를 읽어옵니다.
+ */
+function readErrorStatus(error: unknown): number {
+  if (typeof error !== "object" || error === null) return Number.NaN;
+  const status = "status" in error ? error.status : undefined;
+  return Number(status);
+}
+
+function isMissingSessionRoute(error: unknown): boolean {
+  const status = readErrorStatus(error);
+  return status === 404 || status === 405;
+}
+
+/**
+ * Starts a server-side Hypa session; returns null when the route is missing.
+ * 서버측 Hypa 세션을 시작하며, 라우트가 없으면 null을 반환합니다.
+ */
+async function startHypaSession<T>(
+  storage: NodeStorage,
+  request: unknown,
+): Promise<HypaSessionResponse<T> | null> {
+  try {
+    return await storage.startHypaMemorySession(request);
+  } catch (error) {
+    if (isMissingSessionRoute(error)) return null;
+    throw error;
+  }
 }
 
 /**
@@ -118,16 +168,9 @@ export async function tryRunNodeHypaMemory<T>(
   }
 
   const storage = forageStorage.realStorage;
-  let response: HypaSessionResponse<T>;
-  try {
-    response = await storage.startHypaMemorySession(request);
-  } catch (error) {
-    const status = Number((error as any)?.status);
-    if (status === 404 || status === 405) return { handled: false };
-
-    throw error;
-  }
-
+  const initial = await startHypaSession<T>(storage, request);
+  if (initial === null) return { handled: false };
+  let response: HypaSessionResponse<T> = initial;
   let sessionId = response.status === "action" ? response.sessionId : "";
   try {
     while (response.status === "action") {

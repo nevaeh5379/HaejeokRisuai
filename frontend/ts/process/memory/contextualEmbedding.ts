@@ -2,6 +2,10 @@ import { globalFetch } from "src/ts/core/globalApi.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
 import { contextHash, type VectorArray } from "./hypamemory";
+import {
+  parseGroupedEmbeddings,
+  parseQueryEmbeddings,
+} from "./apiResponse";
 
 export interface ContextualEmbeddingProvider {
   readonly modelId: string;
@@ -44,7 +48,10 @@ class VoyageContext3Provider implements ContextualEmbeddingProvider {
   async embedDocumentGroups(groups: string[][]): Promise<VectorArray[][]> {
     const apiKey = await this.getApiKey();
     const batches = this.batchGroups(groups);
-    const allResults: VectorArray[][] = new Array(groups.length);
+    const allResults: VectorArray[][] = Array.from(
+      { length: groups.length },
+      () => [],
+    );
 
     let groupOffset = 0;
     for (const batch of batches) {
@@ -60,15 +67,17 @@ class VoyageContext3Provider implements ContextualEmbeddingProvider {
         },
       });
 
-      if (!response.ok || !response.data.data) {
+      if (!response.ok) {
+        throw new Error(JSON.stringify(response.data));
+      }
+
+      const parsed = parseGroupedEmbeddings(response.data);
+      if (!parsed || parsed.length !== batch.length) {
         throw new Error(JSON.stringify(response.data));
       }
 
       for (let i = 0; i < batch.length; i++) {
-        const groupEmbeddings: VectorArray[] = response.data.data[i].data.map(
-          (item: { embedding: VectorArray }) => item.embedding,
-        );
-        allResults[groupOffset + i] = groupEmbeddings;
+        allResults[groupOffset + i] = parsed[i];
       }
 
       groupOffset += batch.length;
@@ -91,14 +100,16 @@ class VoyageContext3Provider implements ContextualEmbeddingProvider {
       },
     });
 
-    if (!response.ok || !response.data.data) {
+    if (!response.ok) {
       throw new Error(JSON.stringify(response.data));
     }
 
-    return response.data.data.map(
-      (group: { data: { embedding: VectorArray }[] }) =>
-        group.data[0].embedding,
-    );
+    const parsed = parseQueryEmbeddings(response.data);
+    if (!parsed || parsed.length !== queries.length) {
+      throw new Error(JSON.stringify(response.data));
+    }
+
+    return parsed;
   }
 
   getCacheKeySuffix(contextTexts?: string[]): string {

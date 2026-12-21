@@ -17,16 +17,18 @@ export interface TaskResult<TData> {
   error?: Error;
 }
 
+interface QueueEntry {
+  run: () => void;
+  cancel: (error: Error) => void;
+}
+
 export class TaskRateLimiter {
   private static readonly LOG_PREFIX = "[TaskRateLimiter]";
   public readonly options: Required<TaskRateLimiterOptions>;
   public taskQueueChangeCallback: ((queuedCount: number) => void) | null = null;
   private timestamps: number[] = [];
   private active: number = 0;
-  private queue: Array<{
-    task: () => Promise<TaskResult<unknown>>;
-    resolve: (result: TaskResult<unknown>) => void;
-  }> = [];
+  private queue: QueueEntry[] = [];
 
   public constructor(options?: TaskRateLimiterOptions) {
     this.options = {
@@ -44,24 +46,71 @@ export class TaskRateLimiter {
     task: () => Promise<TData>,
   ): Promise<TaskResult<TData>> {
     return new Promise<TaskResult<TData>>((resolve) => {
-      this.queue.push({
-        task: async () => {
-          try {
-            const data = await task();
-            return { success: true, data };
-          } catch (error) {
-            return {
-              success: false,
-              error: error instanceof Error ? error : new Error(String(error)),
-            };
-          }
-        },
-        resolve: (result) => resolve(result as TaskResult<TData>),
-      });
+      this.enqueue(task, resolve);
 
       this.taskQueueChangeCallback?.(this.queue.length);
       this.processNextFromQueue();
     });
+  }
+
+  private enqueue<TData>(
+    task: () => Promise<TData>,
+    resolve: (result: TaskResult<TData>) => void,
+  ): void {
+    this.queue.push({
+      run: () => {
+        void this.runQueuedTask(task, resolve);
+      },
+      cancel: (error) => {
+        resolve({ success: false, error });
+      },
+    });
+  }
+
+  private async runQueuedTask<TData>(
+    task: () => Promise<TData>,
+    resolve: (result: TaskResult<TData>) => void,
+  ): Promise<void> {
+    this.active++;
+    this.taskQueueChangeCallback?.(this.queue.length);
+    this.timestamps.push(Date.now());
+
+    // Debug log for task start
+    console.debug(
+      TaskRateLimiter.LOG_PREFIX,
+      "Task started:",
+      "\nTasks in last minute:",
+      this.timestamps.length + "/" + this.options.tasksPerMinute,
+      "\nActive tasks:",
+      this.active + "/" + this.options.maxConcurrentTasks,
+      "\nWaiting tasks in queue:",
+      this.queue.length,
+    );
+
+    const result = await this.runTaskSafely(task);
+    resolve(result);
+
+    if (!result.success && this.options.failFast) {
+      this.cancelPendingTasks("Task canceled due to previous failure");
+    }
+
+    // Prevents call stack overflow while maintaining concurrency limits
+    this.active--;
+    queueMicrotask(() => this.processNextFromQueue());
+  }
+
+  private async runTaskSafely<TData>(
+    task: () => Promise<TData>,
+  ): Promise<TaskResult<TData>> {
+    try {
+      const data = await task();
+      return { success: true, data };
+    } catch (error) {
+      return {
+        success: false,
+        error: error instanceof Error ? error : new Error(String(error)),
+      };
+    }
   }
 
   public async executeBatch<TData>(
@@ -87,7 +136,7 @@ export class TaskRateLimiter {
     while (this.queue.length > 0) {
       const item = this.queue.shift();
       if (!item) break;
-      item.resolve({ success: false, error });
+      item.cancel(error);
     }
 
     this.taskQueueChangeCallback?.(this.queue.length);
@@ -101,18 +150,7 @@ export class TaskRateLimiter {
     if (this.queue.length === 0) return;
 
     if (this.active >= this.options.maxConcurrentTasks) {
-      // Debug log for concurrency limit hit
-      console.debug(
-        TaskRateLimiter.LOG_PREFIX,
-        "Concurrency limit hit:",
-        "\nTasks in last minute:",
-        this.timestamps.length + "/" + this.options.tasksPerMinute,
-        "\nActive tasks:",
-        this.active + "/" + this.options.maxConcurrentTasks,
-        "\nWaiting tasks in queue:",
-        this.queue.length,
-      );
-
+      this.logConcurrencyLimit();
       return;
     }
 
@@ -121,43 +159,20 @@ export class TaskRateLimiter {
     );
 
     if (this.timestamps.length >= this.options.tasksPerMinute) {
-      const oldestTimestamp = Math.min(...this.timestamps);
-      const timeUntilExpiry = Math.max(
-        100,
-        60 * 1000 - (Date.now() - oldestTimestamp),
-      );
-
-      // Debug log for rate limit hit
-      console.debug(
-        TaskRateLimiter.LOG_PREFIX,
-        "Rate limit hit:",
-        "\nTasks in last minute:",
-        this.timestamps.length + "/" + this.options.tasksPerMinute,
-        "\nActive tasks:",
-        this.active + "/" + this.options.maxConcurrentTasks,
-        "\nWaiting tasks in queue:",
-        this.queue.length,
-        "\nWill retry in:",
-        timeUntilExpiry + "ms",
-      );
-
-      // Wait until rate limit window advances before retrying
-      setTimeout(() => this.processNextFromQueue(), timeUntilExpiry);
+      this.scheduleRateLimitRetry();
       return;
     }
 
     const item = this.queue.shift();
     if (!item) return;
-    const { task, resolve } = item;
+    item.run();
+  }
 
-    this.active++;
-    this.taskQueueChangeCallback?.(this.queue.length);
-    this.timestamps.push(Date.now());
-
-    // Debug log for task start
+  private logConcurrencyLimit(): void {
+    // Debug log for concurrency limit hit
     console.debug(
       TaskRateLimiter.LOG_PREFIX,
-      "Task started:",
+      "Concurrency limit hit:",
       "\nTasks in last minute:",
       this.timestamps.length + "/" + this.options.tasksPerMinute,
       "\nActive tasks:",
@@ -165,21 +180,31 @@ export class TaskRateLimiter {
       "\nWaiting tasks in queue:",
       this.queue.length,
     );
+  }
 
-    task()
-      .then((result) => {
-        resolve(result);
+  private scheduleRateLimitRetry(): void {
+    const oldestTimestamp = Math.min(...this.timestamps);
+    const timeUntilExpiry = Math.max(
+      100,
+      60 * 1000 - (Date.now() - oldestTimestamp),
+    );
 
-        if (!result.success && this.options.failFast) {
-          this.cancelPendingTasks("Task canceled due to previous failure");
-        }
-      })
-      .finally(() => {
-        this.active--;
+    // Debug log for rate limit hit
+    console.debug(
+      TaskRateLimiter.LOG_PREFIX,
+      "Rate limit hit:",
+      "\nTasks in last minute:",
+      this.timestamps.length + "/" + this.options.tasksPerMinute,
+      "\nActive tasks:",
+      this.active + "/" + this.options.maxConcurrentTasks,
+      "\nWaiting tasks in queue:",
+      this.queue.length,
+      "\nWill retry in:",
+      timeUntilExpiry + "ms",
+    );
 
-        // Prevents call stack overflow while maintaining concurrency limits
-        queueMicrotask(() => this.processNextFromQueue());
-      });
+    // Wait until rate limit window advances before retrying
+    setTimeout(() => this.processNextFromQueue(), timeUntilExpiry);
   }
 }
 

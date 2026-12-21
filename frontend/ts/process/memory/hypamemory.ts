@@ -1,9 +1,11 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import localforage from "localforage";
 import { forageStorage, globalFetch } from "src/ts/core/globalApi.svelte";
+import type { GlobalFetchResult } from "src/ts/core/globalApi/network/shared.ts";
 import { appendLastPath } from "src/ts/util/util";
 
 import { isContextModel, getContextProvider } from "./contextualEmbedding";
+import { parseEmbeddingVectors } from "./apiResponse";
 import { isNodeServer } from "src/ts/core/platform";
 import { NodeStorage } from "src/ts/storage/files/nodeStorage";
 import {
@@ -13,23 +15,33 @@ import {
 } from "./vectorIndexSignature";
 
 import type { HypaModel } from "../../../../shared/protocol/domain/hypaModel.ts";
+import type { VectorIndexSearchResult } from "../../../../shared/protocol/compute.ts";
 export const DEFAULT_HYPA_MODEL: HypaModel = "openai3small";
 const EMBEDDING_CACHE_BATCH_SIZE = 128;
 
-const supportedHypaModels = new Set<HypaModel>([
+const SUPPORTED_HYPA_MODELS = [
   "custom",
   "ada",
   "openai3small",
   "openai3large",
   "voyageContext3",
-]);
+] as const;
+
+const OPENAI_EMBEDDING_MODELS: Record<
+  "ada" | "openai3small" | "openai3large",
+  string
+> = {
+  ada: "text-embedding-ada-002",
+  openai3small: "text-embedding-3-small",
+  openai3large: "text-embedding-3-large",
+};
 
 export function normalizeHypaModel(model: unknown): HypaModel {
-  if (
-    typeof model === "string" &&
-    supportedHypaModels.has(model as HypaModel)
-  ) {
-    return model as HypaModel;
+  if (typeof model === "string") {
+    const found = SUPPORTED_HYPA_MODELS.find(
+      (candidate) => candidate === model,
+    );
+    if (found) return found;
   }
 
   return DEFAULT_HYPA_MODEL;
@@ -86,7 +98,7 @@ export class HypaProcesser {
         : this.requestedModel,
     );
     if (!this.explicitCustomEmbeddingUrl) {
-      this.customEmbeddingUrl = settings.hypaCustomSettings?.url?.trim() || "";
+      this.customEmbeddingUrl = settings.hypaCustomSettings?.url.trim() || "";
     }
     this.hypaCustomSettings = settings.hypaCustomSettings ?? {};
     this.supaMemoryKey = settings.supaMemoryKey ?? "";
@@ -115,78 +127,93 @@ export class HypaProcesser {
   ): Promise<VectorArray[]> {
     await this.ensureSettings();
     if (isContextModel(this.model)) {
-      const provider = getContextProvider(this.model);
-      if (!provider) {
-        throw new Error(`No context provider for model: ${this.model}`);
-      }
-      const inputs: string[] = Array.isArray(input) ? input : [input];
-      if (inputType === "query") return await provider.embedQueries(inputs);
-
-      const groups = inputs.map((s) => [s]);
-      const results = await provider.embedDocumentGroups(groups);
-      return results.map((group) => group[0]);
+      return await this.getEmbedsFromContextProvider(input, inputType);
     }
-    let gf = null;
+
+    const response = await this.fetchEmbeddingResponse(input);
+    if (!response.ok) throw new Error(JSON.stringify(response.data));
+
+    const vectors = parseEmbeddingVectors(response.data);
+    if (!vectors) throw new Error(JSON.stringify(response.data));
+
+    return vectors;
+  }
+
+  private async getEmbedsFromContextProvider(
+    input: string[] | string,
+    inputType: "query" | "document",
+  ): Promise<VectorArray[]> {
+    const provider = getContextProvider(this.model);
+    if (!provider) {
+      throw new Error(`No context provider for model: ${this.model}`);
+    }
+    const inputs: string[] = Array.isArray(input) ? input : [input];
+    if (inputType === "query") return await provider.embedQueries(inputs);
+
+    const groups = inputs.map((s) => [s]);
+    const results = await provider.embedDocumentGroups(groups);
+    return results.map((group) => group[0]);
+  }
+
+  private async fetchEmbeddingResponse(
+    input: string[] | string,
+  ): Promise<GlobalFetchResult> {
     if (this.model === "custom") {
-      if (!this.customEmbeddingUrl) {
-        throw new Error("Custom model requires a Custom Server URL");
-      }
-
-      const { customEmbeddingUrl } = this;
-      const replaceUrl = customEmbeddingUrl.endsWith("/embeddings")
-        ? customEmbeddingUrl
-        : appendLastPath(customEmbeddingUrl, "embeddings");
-
-      const db = this;
-      const fetchArgs = {
-        headers: {
-          ...(db.hypaCustomSettings?.key?.trim()
-            ? { Authorization: "Bearer " + db.hypaCustomSettings.key.trim() }
-            : {}),
-        },
-        body: {
-          input: input,
-          ...(db.hypaCustomSettings?.model?.trim()
-            ? { model: db.hypaCustomSettings.model.trim() }
-            : {}),
-        },
-      };
-
-      gf = await globalFetch(replaceUrl.toString(), fetchArgs);
+      return await this.fetchCustomEmbeddings(input);
     }
+    const model = this.model;
     if (
-      this.model === "ada" ||
-      this.model === "openai3small" ||
-      this.model === "openai3large"
+      model === "ada" ||
+      model === "openai3small" ||
+      model === "openai3large"
     ) {
-      const models = {
-        ada: "text-embedding-ada-002",
-        openai3small: "text-embedding-3-small",
-        openai3large: "text-embedding-3-large",
-      };
-
-      gf = await globalFetch("https://api.openai.com/v1/embeddings", {
-        headers: {
-          Authorization:
-            "Bearer " + (this.oaikey?.trim() || this.supaMemoryKey.trim()),
-        },
-        body: {
-          input: input,
-          model: models[this.model],
-        },
-      });
-    }
-    if (!gf) throw new Error(`Unsupported model: ${this.model}`);
-    const data = gf.data;
-
-    if (!gf.ok) throw JSON.stringify(gf.data);
-
-    const result: number[][] = [];
-    for (let i = 0; i < data.data.length; i++) {
-      result.push(data.data[i].embedding);
+      return await this.fetchOpenAIEmbeddings(input, model);
     }
 
-    return result;
+    throw new Error(`Unsupported model: ${this.model}`);
+  }
+
+  private async fetchCustomEmbeddings(
+    input: string[] | string,
+  ): Promise<GlobalFetchResult> {
+    if (!this.customEmbeddingUrl) {
+      throw new Error("Custom model requires a Custom Server URL");
+    }
+
+    const customEmbeddingUrl = this.customEmbeddingUrl;
+    const replaceUrl = customEmbeddingUrl.endsWith("/embeddings")
+      ? customEmbeddingUrl
+      : appendLastPath(customEmbeddingUrl, "embeddings");
+    const customKey = this.hypaCustomSettings.key?.trim();
+    const customModel = this.hypaCustomSettings.model?.trim();
+
+    const fetchArgs = {
+      headers: {
+        ...(customKey ? { Authorization: "Bearer " + customKey } : {}),
+      },
+      body: {
+        input: input,
+        ...(customModel ? { model: customModel } : {}),
+      },
+    };
+
+    return await globalFetch(replaceUrl.toString(), fetchArgs);
+  }
+
+  private async fetchOpenAIEmbeddings(
+    input: string[] | string,
+    model: "ada" | "openai3small" | "openai3large",
+  ): Promise<GlobalFetchResult> {
+    return await globalFetch("https://api.openai.com/v1/embeddings", {
+      headers: {
+        Authorization:
+          "Bearer " + (this.oaikey.trim() || this.supaMemoryKey.trim()),
+      },
+      body: {
+        input: input,
+        model: OPENAI_EMBEDDING_MODELS[model],
+      },
+    });
   }
 
   async testText(text: string) {
@@ -200,22 +227,21 @@ export class HypaProcesser {
   }
 
   private getEmbeddingCacheKey(text: string): string {
+    const customModel = this.hypaCustomSettings.model?.trim();
     const suffix =
-      this.model === "custom" && this.hypaCustomSettings?.model?.trim()
-        ? `-${this.hypaCustomSettings.model.trim()}`
-        : "";
+      this.model === "custom" && customModel ? `-${customModel}` : "";
     return text + "|" + this.model + suffix;
   }
 
   private getServerVectorIndexId(): string | null {
     if (!this.serverIndexId || isContextModel(this.model)) return null;
+    const customModel =
+      this.model === "custom" ? this.hypaCustomSettings.model?.trim() || "" : "";
     return [
       this.serverIndexId,
       this.model,
       this.model === "custom" ? this.customEmbeddingUrl : "",
-      this.model === "custom"
-        ? this.hypaCustomSettings?.model?.trim() || ""
-        : "",
+      customModel,
     ].join("|");
   }
 
@@ -270,12 +296,14 @@ export class HypaProcesser {
     const existingContents = new Set(
       this.vectors.map((vector) => vector.content),
     );
-    texts = texts.filter((text) => !existingContents.has(text));
-    if (texts.length === 0) return;
+    const pendingTexts = texts.filter(
+      (text) => !existingContents.has(text),
+    );
+    if (pendingTexts.length === 0) return;
 
-    const vectors = await this.embedDocuments(texts);
+    const vectors = await this.embedDocuments(pendingTexts);
     const memoryVectors: memoryVector[] = vectors.map((embedding, index) => ({
-      content: texts[index],
+      content: pendingTexts[index],
       embedding,
     }));
     await this.saveCachedVectors(memoryVectors);
@@ -319,57 +347,11 @@ export class HypaProcesser {
         revision,
       );
       if (status.missingIds.length > 0) {
-        const missing = status.missingIds
-          .map((id) => ({ id, index: Number(id) }))
-          .filter(
-            (entry) =>
-              Number.isSafeInteger(entry.index) &&
-              entry.index >= 0 &&
-              entry.index < texts.length,
-          );
-        const uniqueTexts = [
-          ...new Set(missing.map((entry) => texts[entry.index])),
-        ];
-        const cached = await this.loadCachedVectors(uniqueTexts);
-        const embeddingByText = new Map<string, VectorArray>();
-        const uncachedTexts: string[] = [];
-
-        for (let i = 0; i < uniqueTexts.length; i++) {
-          const vector = cached[i];
-          if (vector?.embedding?.length) {
-            embeddingByText.set(uniqueTexts[i], vector.embedding);
-          } else uncachedTexts.push(uniqueTexts[i]);
-        }
-
-        if (uncachedTexts.length > 0) {
-          const embeddings = await this.embedDocuments(uncachedTexts);
-          const generated = uncachedTexts.map((content, index) => ({
-            content,
-            embedding: embeddings[index],
-          }));
-          await this.saveCachedVectors(generated);
-          for (const vector of generated) {
-            embeddingByText.set(vector.content, vector.embedding);
-          }
-        }
-
-        await storage.vectorIndexUpsert(
+        await this.upsertMissingTextVectors(
+          storage,
           indexId,
-          missing.map((entry) => {
-            const content = texts[entry.index];
-            const embedding = embeddingByText.get(content);
-            if (!embedding) {
-              throw new Error(
-                `Missing embedding for vector index entry ${entry.id}`,
-              );
-            }
-
-            return {
-              id: entry.id,
-              signature: vectorContentSignature(content),
-              embedding: Array.from(embedding),
-            };
-          }),
+          texts,
+          status.missingIds,
         );
       }
 
@@ -383,6 +365,80 @@ export class HypaProcesser {
       this.serverIndexedContents = null;
       return false;
     }
+  }
+
+  private async upsertMissingTextVectors(
+    storage: NodeStorage,
+    indexId: string,
+    texts: string[],
+    missingIds: string[],
+  ): Promise<void> {
+    const missing = missingIds
+      .map((id) => ({ id, index: Number(id) }))
+      .filter(
+        (entry) =>
+          Number.isSafeInteger(entry.index) &&
+          entry.index >= 0 &&
+          entry.index < texts.length,
+      );
+    const uniqueTexts = [
+      ...new Set(missing.map((entry) => texts[entry.index])),
+    ];
+    const embeddingByText = await this.loadEmbeddingsByText(uniqueTexts);
+
+    await storage.vectorIndexUpsert(
+      indexId,
+      missing.map((entry) => {
+        const content = texts[entry.index];
+        const embedding = embeddingByText.get(content);
+        if (!embedding) {
+          throw new Error(
+            `Missing embedding for vector index entry ${entry.id}`,
+          );
+        }
+
+        return {
+          id: entry.id,
+          signature: vectorContentSignature(content),
+          embedding: Array.from(embedding),
+        };
+      }),
+    );
+  }
+
+  /**
+   * Loads embeddings for the given texts from cache, embedding the uncached
+   * remainder through the configured provider.
+   * 주어진 텍스트의 임베딩을 캐시에서 로드하고, 캐시에 없는 나머지는
+   * 설정된 프로세서로 임베딩합니다.
+   */
+  private async loadEmbeddingsByText(
+    uniqueTexts: string[],
+  ): Promise<Map<string, VectorArray>> {
+    const cached = await this.loadCachedVectors(uniqueTexts);
+    const embeddingByText = new Map<string, VectorArray>();
+    const uncachedTexts: string[] = [];
+
+    for (let i = 0; i < uniqueTexts.length; i++) {
+      const vector = cached[i];
+      if (vector && vector.embedding.length > 0) {
+        embeddingByText.set(uniqueTexts[i], vector.embedding);
+      } else uncachedTexts.push(uniqueTexts[i]);
+    }
+
+    if (uncachedTexts.length > 0) {
+      const embeddings = await this.embedDocuments(uncachedTexts);
+      const generated = uncachedTexts.map((content, index) => ({
+        content,
+        embedding: embeddings[index],
+      }));
+      await this.saveCachedVectors(generated);
+      for (const vector of generated) {
+        embeddingByText.set(vector.content, vector.embedding);
+      }
+    }
+
+    return embeddingByText;
   }
 
   async similaritySearch(query: string, topK?: number) {
@@ -409,10 +465,10 @@ export class HypaProcesser {
 
     const memoryVectors = this.vectors;
     const sim = similarity;
-    const ranked: [string, number][] = new Array(memoryVectors.length);
+    const ranked: [string, number][] = [];
     for (let i = 0; i < memoryVectors.length; i++) {
       const vector = memoryVectors[i];
-      ranked[i] = [vector.content, sim(query, vector.embedding)];
+      ranked.push([vector.content, sim(query, vector.embedding)]);
     }
     ranked.sort((a, b) => b[1] - a[1]);
     return topK && topK < ranked.length ? ranked.slice(0, topK) : ranked;
@@ -439,48 +495,17 @@ export class HypaProcesser {
           "dot",
           topK,
         );
-        return (ranked[0] ?? []).flatMap(([id, score]) => {
-          const content = this.serverIndexedContents?.[Number(id)];
-          return content ? [[content, score] as [string, number]] : [];
-        });
+        return this.rankServerIndexedResults(ranked);
       }
 
-      const descriptors = this.vectors.map((vector, index) => ({
-        id: String(index),
-        signature: vectorContentSignature(vector.content),
-      }));
-      const status = await storage.vectorIndexStatus(
-        indexId,
-        descriptors,
-        vectorDescriptorRevision(descriptors),
-      );
-      if (status.missingIds.length > 0) {
-        const missing = new Set(status.missingIds);
-        await storage.vectorIndexUpsert(
-          indexId,
-          this.vectors.flatMap((vector, index) =>
-            missing.has(String(index))
-              ? [
-                  {
-                    id: String(index),
-                    signature: vectorContentSignature(vector.content),
-                    embedding: Array.from(vector.embedding),
-                  },
-                ]
-              : [],
-          ),
-        );
-      }
+      await this.upsertMissingBrowserVectors(storage, indexId);
       const ranked = await storage.vectorIndexSearch(
         indexId,
         [Array.from(query)],
         "dot",
         topK,
       );
-      return (ranked[0] ?? []).flatMap(([id, score]) => {
-        const vector = this.vectors[Number(id)];
-        return vector ? [[vector.content, score] as [string, number]] : [];
-      });
+      return this.rankBrowserVectorResults(ranked);
     } catch (error) {
       console.warn(
         "[HypaProcesser] Server vector search failed; using browser fallback",
@@ -493,6 +518,77 @@ export class HypaProcesser {
       }
       return null;
     }
+  }
+
+  private async upsertMissingBrowserVectors(
+    storage: NodeStorage,
+    indexId: string,
+  ): Promise<void> {
+    const descriptors = this.vectors.map((vector, index) => ({
+      id: String(index),
+      signature: vectorContentSignature(vector.content),
+    }));
+    const status = await storage.vectorIndexStatus(
+      indexId,
+      descriptors,
+      vectorDescriptorRevision(descriptors),
+    );
+    if (status.missingIds.length === 0) return;
+
+    const missing = new Set(status.missingIds);
+    await storage.vectorIndexUpsert(
+      indexId,
+      this.vectors.flatMap((vector, index) =>
+        missing.has(String(index))
+          ? [
+              {
+                id: String(index),
+                signature: vectorContentSignature(vector.content),
+                embedding: Array.from(vector.embedding),
+              },
+            ]
+          : [],
+      ),
+    );
+  }
+
+  private rankServerIndexedResults(
+    ranked: VectorIndexSearchResult,
+  ): [string, number][] {
+    const indexed = this.serverIndexedContents;
+    const rows = ranked.length > 0 ? ranked[0] : [];
+    const results: [string, number][] = [];
+    for (const [id, score] of rows) {
+      const position = Number(id);
+      const content: string | undefined =
+        indexed !== null && position >= 0 && position < indexed.length
+          ? indexed[position]
+          : undefined;
+      if (content !== undefined) {
+        const pair: [string, number] = [content, score];
+        results.push(pair);
+      }
+    }
+    return results;
+  }
+
+  private rankBrowserVectorResults(
+    ranked: VectorIndexSearchResult,
+  ): [string, number][] {
+    const rows = ranked.length > 0 ? ranked[0] : [];
+    const results: [string, number][] = [];
+    for (const [id, score] of rows) {
+      const position = Number(id);
+      const vector: memoryVector | undefined =
+        position >= 0 && position < this.vectors.length
+          ? this.vectors[position]
+          : undefined;
+      if (vector !== undefined) {
+        const pair: [string, number] = [vector.content, score];
+        results.push(pair);
+      }
+    }
+    return results;
   }
 
   similarityCheck(query1: number[], query2: number[]) {
