@@ -1,20 +1,41 @@
 <script lang="ts">
-    import { PlusIcon, ArrowLeftIcon, DownloadIcon, UploadIcon } from "@lucide/svelte";
     import * as m from "src/paraglide/messages";
     import Button from "src/lib/UI/GUI/Button.svelte";
-    import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
-    import OptionInput from "src/lib/UI/GUI/OptionInput.svelte";
     import Portal from "src/lib/UI/GUI/Portal.svelte";
-    import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
-    import TextInput from "src/lib/UI/GUI/TextInput.svelte";
-    import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
-    import Help from "src/lib/Others/Help.svelte";
-    import { displayAllowList, requestAllowList } from "src/ts/process/scripts/triggers";
-    import type { triggerEffectV2, triggerEffect, triggerscript, triggerV2IfAdvanced } from "@risuai/protocol/domain/triggers.ts";
+    import type { triggerEffect, triggerEffectV2, triggerscript } from "@risuai/protocol/domain/triggers.ts";
     import { onDestroy, onMount } from "svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import TriggerV2ContextMenu from "./TriggerV2ContextMenu.svelte";
+    import TriggerV2EffectEditor from "./TriggerV2EffectEditor.svelte";
+    import TriggerV2EffectPanel from "./TriggerV2EffectPanel.svelte";
+    import {
+        collectEffectClipboard,
+        deleteEffectAt,
+        getV2Effect,
+        hasExistingElse,
+        moveEffectInArray,
+        pasteClipboardEffects,
+        swapEffectPair,
+    } from "./TriggerV2EffectHelpers.ts";
+    import { createDefaultEffect } from "./TriggerV2DefaultEffects.ts";
+    import { getAvailableTriggerCategories } from "./TriggerV2Metadata.ts";
+    import { createTriggerV2ScrollManager } from "./TriggerV2ScrollManager.ts";
+    import {
+        buildContextMenuStyle,
+        createTriggerClipboard,
+        createTriggerSelectionRange,
+        deleteSelectedTriggers,
+        exportTriggersToFile,
+        moveMultipleTriggersArray,
+        moveSingleTrigger,
+        openTriggerImportDialog,
+        pasteTriggers,
+        type TriggerV2Clipboard,
+    } from "./TriggerV2TriggerHelpers.ts";
+    import TriggerV2TriggerList from "./TriggerV2TriggerList.svelte";
+    import TriggerV2TriggerTypePicker from "./TriggerV2TriggerTypePicker.svelte";
 
     const rootKeys = ["showDeprecatedTriggerV2"] as const;
     const settingsQuery = createSqlQuery({
@@ -28,4271 +49,698 @@
         showDeprecatedTriggerV2: false,
         ...(settingsQuery.data ?? {}),
     });
-    import { RISU_EFFECT_DRAG_TYPE, RISU_TRIGGER_DRAG_TYPE } from "src/ts/gui/dragTypes";
-    import { downloadFile } from "src/ts/files/downloadFile";
 
     interface Props {
         value?: triggerscript[];
         lowLevelAble?: boolean;
     }
 
-    const effectCategories = {
-        'Special': [
-            'v2GetDisplayState',
-            'v2SetDisplayState',
-            'v2GetRequestState',
-            'v2SetRequestState',
-            'v2GetRequestStateRole',
-            'v2SetRequestStateRole',
-            'v2GetRequestStateLength'
-        ],
-        'Control': [
-            'v2SetVar',
-            'v2DeclareLocalVar',
-            'v2Calculate',
-            'v2IfAdvanced',
-            'v2LoopNTimes',
-            'v2Loop',
-            'v2BreakLoop',
-            'v2Command',
-            'v2ConsoleLog',
-            'v2RunTrigger',
-            'v2StopTrigger',
-            'v2Comment'
-        ],
-        'Chat': [
-            'v2CutChat',
-            'v2ModifyChat',
-            'v2Impersonate',
-            'v2GetLastMessage',
-            'v2GetLastUserMessage',
-            'v2GetLastCharMessage',
-            'v2GetMessageAtIndex',
-            'v2GetMessageCount',
-            'v2GetFirstMessage',
-            'v2QuickSearchChat'
-        ],
-        'Low Level': [
-            'v2SendAIprompt',
-            'v2ImgGen',
-            'v2CheckSimilarity',
-            'v2RunLLM'
-        ],
-        'Alert': [
-            'v2ShowAlert',
-            'v2GetAlertInput',
-            'v2GetAlertSelect'
-        ],
-        'Lorebook V2': [
-            'v2GetAllLorebooks',
-            'v2GetLorebookByName',
-            'v2GetLorebookByIndex',
-            'v2CreateLorebook',
-            'v2ModifyLorebookByIndex',
-            'v2DeleteLorebookByIndex',
-            'v2GetLorebookCountNew',
-            'v2SetLorebookAlwaysActive'
-        ],
-        'String': [
-            'v2RegexTest',
-            'v2ExtractRegex',
-            'v2GetCharAt',
-            'v2GetCharCount',
-            'v2ToLowerCase',
-            'v2ToUpperCase',
-            'v2SetCharAt',
-            'v2SplitString',
-            'v2ConcatString',
-            'v2ReplaceString'
-        ],
-        'Data': [
-            'v2GetCharacterDesc',
-            'v2SetCharacterDesc',
-            'v2GetPersonaDesc',
-            'v2SetPersonaDesc',
-            'v2GetReplaceGlobalNote',
-            'v2SetReplaceGlobalNote',
-            'v2GetAuthorNote',
-            'v2SetAuthorNote'
-        ],
-        'Array': [
-            'v2MakeArrayVar',
-            'v2GetArrayVarLength',
-            'v2GetArrayVar',
-            'v2SetArrayVar',
-            'v2PushArrayVar',
-            'v2PopArrayVar',
-            'v2ShiftArrayVar',
-            'v2UnshiftArrayVar',
-            'v2SpliceArrayVar',
-            'v2SliceArrayVar',
-            'v2GetIndexOfValueInArrayVar',
-            'v2RemoveIndexFromArrayVar',
-            'v2JoinArrayVar'
-        ],
-        'Dictionary': [
-            'v2MakeDictVar',
-            'v2GetDictVar',
-            'v2SetDictVar',
-            'v2DeleteDictKey',
-            'v2HasDictKey',
-            'v2ClearDict',
-            'v2GetDictSize',
-            'v2GetDictKeys',
-            'v2GetDictValues'
-        ],
-        'Others': [
-            'v2Random',
-            'v2UpdateGUI',
-            'v2SystemPrompt',
-            'v2UpdateChatAt',
-            'v2Wait',
-            'v2StopPromptSending',
-            'v2Tokenize'
-        ],
-        'Deprecated': [
-            'v2If',
-            'v2ModifyLorebook',
-            'v2GetLorebook',
-            'v2GetLorebookCount',
-            'v2GetLorebookEntry',
-            'v2SetLorebookActivation',
-            'v2GetLorebookIndexViaName'
-        ]
-    }
-
-    const triggerCategoryLabels: Record<string, () => string> = {
-        Special: m.triggerCategories_Special,
-        Control: m.triggerCategories_Control,
-        Chat: m.triggerCategories_Chat,
-        "Low Level": m["triggerCategories_Low Level"],
-        Alert: m.triggerCategories_Alert,
-        "Lorebook V2": m["triggerCategories_Lorebook V2"],
-        String: m.triggerCategories_String,
-        Data: m.triggerCategories_Data,
-        Array: m.triggerCategories_Array,
-        Others: m.triggerCategories_Others,
-        Deprecated: m.triggerCategories_Deprecated
-    }
-
-    const triggerDescriptions: Record<string, () => string> = {
-        v2Header: m.triggerDesc_v2Header, v2HeaderDesc: m.triggerDesc_v2HeaderDesc,
-        v2If: m.triggerDesc_v2If, v2IfDesc: m.triggerDesc_v2IfDesc,
-        v2Else: m.triggerDesc_v2Else, v2ElseDesc: m.triggerDesc_v2ElseDesc,
-        v2EndIndent: m.triggerDesc_v2EndIndent, v2EndIndentDesc: m.triggerDesc_v2EndIndentDesc,
-        v2SetVar: m.triggerDesc_v2SetVar, v2SetVarDesc: m.triggerDesc_v2SetVarDesc,
-        v2Loop: m.triggerDesc_v2Loop, v2LoopDesc: m.triggerDesc_v2LoopDesc,
-        v2BreakLoop: m.triggerDesc_v2BreakLoop, v2BreakLoopDesc: m.triggerDesc_v2BreakLoopDesc,
-        v2RunTrigger: m.triggerDesc_v2RunTrigger, v2RunTriggerDesc: m.triggerDesc_v2RunTriggerDesc,
-        v2ConsoleLog: m.triggerDesc_v2ConsoleLog, v2ConsoleLogDesc: m.triggerDesc_v2ConsoleLogDesc,
-        v2StopTrigger: m.triggerDesc_v2StopTrigger, v2StopTriggerDesc: m.triggerDesc_v2StopTriggerDesc,
-        v2CutChat: m.triggerDesc_v2CutChat, v2CutChatDesc: m.triggerDesc_v2CutChatDesc,
-        v2ModifyChat: m.triggerDesc_v2ModifyChat, v2ModifyChatDesc: m.triggerDesc_v2ModifyChatDesc,
-        v2SystemPrompt: m.triggerDesc_v2SystemPrompt, v2SystemPromptDesc: m.triggerDesc_v2SystemPromptDesc,
-        v2Impersonate: m.triggerDesc_v2Impersonate, v2ImpersonateDesc: m.triggerDesc_v2ImpersonateDesc,
-        v2Command: m.triggerDesc_v2Command, v2CommandDesc: m.triggerDesc_v2CommandDesc,
-        v2SendAIprompt: m.triggerDesc_v2SendAIprompt, v2SendAIpromptDesc: m.triggerDesc_v2SendAIpromptDesc,
-        v2ImgGen: m.triggerDesc_v2ImgGen, v2ImgGenDesc: m.triggerDesc_v2ImgGenDesc,
-        v2CheckSimilarity: m.triggerDesc_v2CheckSimilarity, v2CheckSimilarityDesc: m.triggerDesc_v2CheckSimilarityDesc,
-        v2RunLLM: m.triggerDesc_v2RunLLM, v2RunLLMDesc: m.triggerDesc_v2RunLLMDesc,
-        v2ShowAlert: m.triggerDesc_v2ShowAlert, v2ShowAlertDesc: m.triggerDesc_v2ShowAlertDesc,
-        v2ExtractRegex: m.triggerDesc_v2ExtractRegex, v2ExtractRegexDesc: m.triggerDesc_v2ExtractRegexDesc,
-        v2RegexTest: m.triggerDesc_v2RegexTest, v2RegexTestDesc: m.triggerDesc_v2RegexTestDesc,
-        v2GetLastMessage: m.triggerDesc_v2GetLastMessage, v2GetLastMessageDesc: m.triggerDesc_v2GetLastMessageDesc,
-        v2GetMessageAtIndex: m.triggerDesc_v2GetMessageAtIndex, v2GetMessageAtIndexDesc: m.triggerDesc_v2GetMessageAtIndexDesc,
-        v2GetMessageCount: m.triggerDesc_v2GetMessageCount, v2GetMessageCountDesc: m.triggerDesc_v2GetMessageCountDesc,
-        v2GetLorebook: m.triggerDesc_v2GetLorebook, v2GetLorebookDesc: m.triggerDesc_v2GetLorebookDesc,
-        v2GetLorebookCount: m.triggerDesc_v2GetLorebookCount, v2GetLorebookCountDesc: m.triggerDesc_v2GetLorebookCountDesc,
-        v2GetLorebookEntry: m.triggerDesc_v2GetLorebookEntry, v2GetLorebookEntryDesc: m.triggerDesc_v2GetLorebookEntryDesc,
-        v2SetLorebookActivation: m.triggerDesc_v2SetLorebookActivation, v2SetLorebookActivationDesc: m.triggerDesc_v2SetLorebookActivationDesc,
-        v2GetLorebookIndexViaName: m.triggerDesc_v2GetLorebookIndexViaName, v2GetLorebookIndexViaNameDesc: m.triggerDesc_v2GetLorebookIndexViaNameDesc,
-        v2ModifyLorebook: m.triggerDesc_v2ModifyLorebook, v2ModifyLorebookDesc: m.triggerDesc_v2ModifyLorebookDesc,
-        v2LoopNTimes: m.triggerDesc_v2LoopNTimes, v2LoopNTimesDesc: m.triggerDesc_v2LoopNTimesDesc,
-        v2Random: m.triggerDesc_v2Random, v2RandomDesc: m.triggerDesc_v2RandomDesc,
-        v2GetCharAt: m.triggerDesc_v2GetCharAt, v2GetCharAtDesc: m.triggerDesc_v2GetCharAtDesc,
-        v2GetCharCount: m.triggerDesc_v2GetCharCount, v2GetCharCountDesc: m.triggerDesc_v2GetCharCountDesc,
-        v2ToLowerCase: m.triggerDesc_v2ToLowerCase, v2ToLowerCaseDesc: m.triggerDesc_v2ToLowerCaseDesc,
-        v2ToUpperCase: m.triggerDesc_v2ToUpperCase, v2ToUpperCaseDesc: m.triggerDesc_v2ToUpperCaseDesc,
-        v2SetCharAt: m.triggerDesc_v2SetCharAt, v2SetCharAtDesc: m.triggerDesc_v2SetCharAtDesc,
-        v2SplitString: m.triggerDesc_v2SplitString, v2SplitStringDesc: m.triggerDesc_v2SplitStringDesc,
-        v2GetCharacterDesc: m.triggerDesc_v2GetCharacterDesc, v2GetCharacterDescDesc: m.triggerDesc_v2GetCharacterDescDesc,
-        v2SetCharacterDesc: m.triggerDesc_v2SetCharacterDesc, v2SetCharacterDescDesc: m.triggerDesc_v2SetCharacterDescDesc,
-        v2GetPersonaDesc: m.triggerDesc_v2GetPersonaDesc, v2GetPersonaDescDesc: m.triggerDesc_v2GetPersonaDescDesc,
-        v2SetPersonaDesc: m.triggerDesc_v2SetPersonaDesc, v2SetPersonaDescDesc: m.triggerDesc_v2SetPersonaDescDesc,
-        v2GetReplaceGlobalNote: m.triggerDesc_v2GetReplaceGlobalNote, v2GetReplaceGlobalNoteDesc: m.triggerDesc_v2GetReplaceGlobalNoteDesc,
-        v2SetReplaceGlobalNote: m.triggerDesc_v2SetReplaceGlobalNote, v2SetReplaceGlobalNoteDesc: m.triggerDesc_v2SetReplaceGlobalNoteDesc,
-        v2GetAuthorNote: m.triggerDesc_v2GetAuthorNote, v2GetAuthorNoteDesc: m.triggerDesc_v2GetAuthorNoteDesc,
-        v2SetAuthorNote: m.triggerDesc_v2SetAuthorNote, v2SetAuthorNoteDesc: m.triggerDesc_v2SetAuthorNoteDesc,
-        v2Comment: m.triggerDesc_v2Comment, v2CommentDesc: m.triggerDesc_v2CommentDesc,
-        v2DeclareLocalVar: m.triggerDesc_v2DeclareLocalVar, v2DeclareLocalVarDesc: m.triggerDesc_v2DeclareLocalVarDesc,
-        v2MakeArrayVar: m.triggerDesc_v2MakeArrayVar, v2MakeArrayVarDesc: m.triggerDesc_v2MakeArrayVarDesc,
-        v2GetArrayVarLength: m.triggerDesc_v2GetArrayVarLength, v2GetArrayVarLengthDesc: m.triggerDesc_v2GetArrayVarLengthDesc,
-        v2GetArrayVar: m.triggerDesc_v2GetArrayVar, v2GetArrayVarDesc: m.triggerDesc_v2GetArrayVarDesc,
-        v2SetArrayVar: m.triggerDesc_v2SetArrayVar, v2SetArrayVarDesc: m.triggerDesc_v2SetArrayVarDesc,
-        v2PushArrayVar: m.triggerDesc_v2PushArrayVar, v2PushArrayVarDesc: m.triggerDesc_v2PushArrayVarDesc,
-        v2PopArrayVar: m.triggerDesc_v2PopArrayVar, v2PopArrayVarDesc: m.triggerDesc_v2PopArrayVarDesc,
-        v2ShiftArrayVar: m.triggerDesc_v2ShiftArrayVar, v2ShiftArrayVarDesc: m.triggerDesc_v2ShiftArrayVarDesc,
-        v2UnshiftArrayVar: m.triggerDesc_v2UnshiftArrayVar, v2UnshiftArrayVarDesc: m.triggerDesc_v2UnshiftArrayVarDesc,
-        v2SpliceArrayVar: m.triggerDesc_v2SpliceArrayVar, v2SpliceArrayVarDesc: m.triggerDesc_v2SpliceArrayVarDesc,
-        v2SliceArrayVar: m.triggerDesc_v2SliceArrayVar, v2SliceArrayVarDesc: m.triggerDesc_v2SliceArrayVarDesc,
-        v2GetIndexOfValueInArrayVar: m.triggerDesc_v2GetIndexOfValueInArrayVar, v2GetIndexOfValueInArrayVarDesc: m.triggerDesc_v2GetIndexOfValueInArrayVarDesc,
-        v2RemoveIndexFromArrayVar: m.triggerDesc_v2RemoveIndexFromArrayVar, v2RemoveIndexFromArrayVarDesc: m.triggerDesc_v2RemoveIndexFromArrayVarDesc,
-        v2JoinArrayVar: m.triggerDesc_v2JoinArrayVar, v2JoinArrayVarDesc: m.triggerDesc_v2JoinArrayVarDesc,
-        v2MakeDictVar: m.triggerDesc_v2MakeDictVar, v2MakeDictVarDesc: m.triggerDesc_v2MakeDictVarDesc,
-        v2GetDictVar: m.triggerDesc_v2GetDictVar, v2GetDictVarDesc: m.triggerDesc_v2GetDictVarDesc,
-        v2SetDictVar: m.triggerDesc_v2SetDictVar, v2SetDictVarDesc: m.triggerDesc_v2SetDictVarDesc,
-        v2DeleteDictKey: m.triggerDesc_v2DeleteDictKey, v2DeleteDictKeyDesc: m.triggerDesc_v2DeleteDictKeyDesc,
-        v2HasDictKey: m.triggerDesc_v2HasDictKey, v2HasDictKeyDesc: m.triggerDesc_v2HasDictKeyDesc,
-        v2ClearDict: m.triggerDesc_v2ClearDict, v2ClearDictDesc: m.triggerDesc_v2ClearDictDesc,
-        v2GetDictSize: m.triggerDesc_v2GetDictSize, v2GetDictSizeDesc: m.triggerDesc_v2GetDictSizeDesc,
-        v2GetDictKeys: m.triggerDesc_v2GetDictKeys, v2GetDictKeysDesc: m.triggerDesc_v2GetDictKeysDesc,
-        v2GetDictValues: m.triggerDesc_v2GetDictValues, v2GetDictValuesDesc: m.triggerDesc_v2GetDictValuesDesc,
-        v2ConcatString: m.triggerDesc_v2ConcatString, v2ConcatStringDesc: m.triggerDesc_v2ConcatStringDesc,
-        v2GetLastUserMessage: m.triggerDesc_v2GetLastUserMessage, v2GetLastUserMessageDesc: m.triggerDesc_v2GetLastUserMessageDesc,
-        v2GetLastCharMessage: m.triggerDesc_v2GetLastCharMessage, v2GetLastCharMessageDesc: m.triggerDesc_v2GetLastCharMessageDesc,
-        v2GetFirstMessage: m.triggerDesc_v2GetFirstMessage, v2GetFirstMessageDesc: m.triggerDesc_v2GetFirstMessageDesc,
-        v2GetAlertInput: m.triggerDesc_v2GetAlertInput, v2GetAlertInputDesc: m.triggerDesc_v2GetAlertInputDesc,
-        v2GetAlertSelect: m.triggerDesc_v2GetAlertSelect, v2GetAlertSelectDesc: m.triggerDesc_v2GetAlertSelectDesc,
-        v2UnsupportedTrigger: m.triggerDesc_v2UnsupportedTrigger, v2UnsupportedTriggerDesc: m.triggerDesc_v2UnsupportedTriggerDesc,
-        v2GetDisplayState: m.triggerDesc_v2GetDisplayState, v2GetDisplayStateDesc: m.triggerDesc_v2GetDisplayStateDesc,
-        v2SetDisplayState: m.triggerDesc_v2SetDisplayState, v2SetDisplayStateDesc: m.triggerDesc_v2SetDisplayStateDesc,
-        v2UpdateGUI: m.triggerDesc_v2UpdateGUI, v2UpdateGUIDesc: m.triggerDesc_v2UpdateGUIDesc,
-        v2UpdateChatAt: m.triggerDesc_v2UpdateChatAt, v2UpdateChatAtDesc: m.triggerDesc_v2UpdateChatAtDesc,
-        v2Wait: m.triggerDesc_v2Wait, v2WaitDesc: m.triggerDesc_v2WaitDesc,
-        v2GetRequestState: m.triggerDesc_v2GetRequestState, v2GetRequestStateDesc: m.triggerDesc_v2GetRequestStateDesc,
-        v2SetRequestState: m.triggerDesc_v2SetRequestState, v2SetRequestStateDesc: m.triggerDesc_v2SetRequestStateDesc,
-        v2GetRequestStateRole: m.triggerDesc_v2GetRequestStateRole, v2GetRequestStateRoleDesc: m.triggerDesc_v2GetRequestStateRoleDesc,
-        v2SetRequestStateRole: m.triggerDesc_v2SetRequestStateRole, v2SetRequestStateRoleDesc: m.triggerDesc_v2SetRequestStateRoleDesc,
-        v2GetRequestStateLength: m.triggerDesc_v2GetRequestStateLength, v2GetRequestStateLengthDesc: m.triggerDesc_v2GetRequestStateLengthDesc,
-        v2IfAdvanced: m.triggerDesc_v2IfAdvanced, v2IfAdvancedDesc: m.triggerDesc_v2IfAdvancedDesc,
-        v2QuickSearchChat: m.triggerDesc_v2QuickSearchChat, v2QuickSearchChatDesc: m.triggerDesc_v2QuickSearchChatDesc,
-        v2StopPromptSending: m.triggerDesc_v2StopPromptSending, v2StopPromptSendingDesc: m.triggerDesc_v2StopPromptSendingDesc,
-        v2Tokenize: m.triggerDesc_v2Tokenize, v2TokenizeDesc: m.triggerDesc_v2TokenizeDesc,
-        v2GetAllLorebooks: m.triggerDesc_v2GetAllLorebooks, v2GetAllLorebooksDesc: m.triggerDesc_v2GetAllLorebooksDesc,
-        v2GetLorebookByName: m.triggerDesc_v2GetLorebookByName, v2GetLorebookByNameDesc: m.triggerDesc_v2GetLorebookByNameDesc,
-        v2GetLorebookByIndex: m.triggerDesc_v2GetLorebookByIndex, v2GetLorebookByIndexDesc: m.triggerDesc_v2GetLorebookByIndexDesc,
-        v2CreateLorebook: m.triggerDesc_v2CreateLorebook, v2CreateLorebookDesc: m.triggerDesc_v2CreateLorebookDesc,
-        v2ModifyLorebookByIndex: m.triggerDesc_v2ModifyLorebookByIndex, v2ModifyLorebookByIndexDesc: m.triggerDesc_v2ModifyLorebookByIndexDesc,
-        v2DeleteLorebookByIndex: m.triggerDesc_v2DeleteLorebookByIndex, v2DeleteLorebookByIndexDesc: m.triggerDesc_v2DeleteLorebookByIndexDesc,
-        v2GetLorebookCountNew: m.triggerDesc_v2GetLorebookCountNew, v2GetLorebookCountNewDesc: m.triggerDesc_v2GetLorebookCountNewDesc,
-        v2SetLorebookAlwaysActive: m.triggerDesc_v2SetLorebookAlwaysActive, v2SetLorebookAlwaysActiveDesc: m.triggerDesc_v2SetLorebookAlwaysActiveDesc,
-        v2Calculate: m.triggerDesc_v2Calculate, v2CalculateDesc: m.triggerDesc_v2CalculateDesc,
-        v2ReplaceString: m.triggerDesc_v2ReplaceString, v2ReplaceStringDesc: m.triggerDesc_v2ReplaceStringDesc
-    }
-
-    /**
-     * Resolves a trigger category key to its localized label via an explicit message map, preserving tree-shaking.
-     * 명시적인 메시지 맵을 통해 트리거 카테고리 키를 현지화된 레이블로 변환하여 트리 쉐이킹을 보존합니다.
-     *
-     * @param key - Trigger category key (e.g. "Special", "Low Level"). / 트리거 카테고리 키 (예: "Special", "Low Level").
-     * @returns The localized category label, falling back to the raw key when not found. / 현지화된 카테고리 레이블을 반환하며, 찾을 수 없는 경우 원본 키로 대체합니다.
-     */
-    const getTriggerCategoryLabel = (key: string) => triggerCategoryLabels[key]?.() ?? key
-
-    /**
-     * Resolves a trigger description key to its localized text via an explicit message map, preserving tree-shaking.
-     * 명시적인 메시지 맵을 통해 트리거 설명 키를 현지화된 텍스트로 변환하여 트리 쉐이킹을 보존합니다.
-     *
-     * @param key - Trigger description key (e.g. "v2SetVar", "v2SetVarDesc"). / 트리거 설명 키 (예: "v2SetVar", "v2SetVarDesc").
-     * @returns The localized description text, falling back to the raw key when not found. / 현지화된 설명 텍스트를 반환하며, 찾을 수 없는 경우 원본 키로 대체합니다.
-     */
-    const getTriggerDescription = (key: string) => triggerDescriptions[key]?.() ?? key
-    const getEffectField = (effect: triggerEffect, key: string): unknown =>
-        Reflect.get(effect, key)
-
-    let lastClickTime = 0
     let { value = $bindable([]), lowLevelAble = false }: Props = $props();
     let selectedIndex = $state(0);
     let selectedEffectIndex = $state(-1);
     let selectedTriggerIndices = $state<number[]>([]);
     let lastSelectedTriggerIndex = $state(-1);
-    let menuMode = $state(0)
+    let menuMode = $state(0);
     let isDragging = $state(false);
     let dragOverIndex = $state(-1);
-    let isEffectDragging = $state(false);
-    let effectDragOverIndex = $state(-1);
-    let editTrigger:triggerEffectV2 = $state({ type: 'v2Else', indent: 0 })
-    let addElse = $state(false)
-    let selectMode = $state(0) //0 = trigger 1 = effect
-    let contextMenu = $state(false)
-    let contextMenuLoc = $state({x: 0, y: 0, style: ''})
-    let selectedTriggerIndex = $state(0)
-    let selectedEffectIndexSaved = $state(-1)
-    let effectElements = $state<HTMLButtonElement[]>([])
-    let guideLineKey = $state(0)
-    let selectedCategory = $state('Control')
-    let isMobileScreen = $state(false)
-    let previousMenuMode = $state(0)    
-    let menu0Container = $state<HTMLDivElement | null>(null)
-    let triggerScrollRef = $state<HTMLDivElement | null>(null)
-    
-    let isRestoringMode = $state(false)
-    let previousSelectedTriggerIndex = $state(-1)
-    
-    const scrollManager = $state({
-        mode0ScrollPosition: { menu0: 0, trigger: 0 },
-        otherModeScrollPositions: new Map([
-            [1, { menu0: 0, trigger: 0 }],
-            [2, { menu0: 0, trigger: 0 }],
-            [3, { menu0: 0, trigger: 0 }]
-        ]),
-        autoScrollInterval: null as number | null,
-        scrollSpeed: 8,
-        scrollThreshold: 50,
-        
-        saveMode0ScrollPositions() {
-            try {
-                if (menu0Container) {
-                    this.mode0ScrollPosition.menu0 = menu0Container.scrollTop
-                }
-                if (triggerScrollRef && typeof triggerScrollRef.scrollTop === 'number') {
-                    this.mode0ScrollPosition.trigger = triggerScrollRef.scrollTop
-                }
-            } catch (e) {
-                console.warn('Failed to save mode0 scroll positions:', e)
-            }
-        },
-        
-        restoreMode0ScrollPositions() {
-            try {
-                setTimeout(() => {
-                    if (menu0Container) {
-                        menu0Container.scrollTop = this.mode0ScrollPosition.menu0
-                    }
-                    if (triggerScrollRef && triggerScrollRef.scrollTop !== null && triggerScrollRef.scrollTop !== undefined) {
-                        triggerScrollRef.scrollTop = this.mode0ScrollPosition.trigger
-                    }
-                }, 10)
-            } catch (e) {
-                console.warn('Failed to restore mode0 scroll positions:', e)
-            }
-        },
-        
-        saveOtherModeScrollPositions(mode: number) {
-            try {
-                if (mode === 0) return
-                
-                const positions = this.otherModeScrollPositions.get(mode) || { menu0: 0, trigger: 0 }
-                if (menu0Container) {
-                    positions.menu0 = menu0Container.scrollTop
-                }
-                if (triggerScrollRef && typeof triggerScrollRef.scrollTop === 'number') {
-                    positions.trigger = triggerScrollRef.scrollTop
-                }
-                this.otherModeScrollPositions.set(mode, positions)
-            } catch (e) {
-                console.warn('Failed to save other mode scroll positions:', e)
-            }
-        },
-        
-        restoreOtherModeScrollPositions(mode: number) {
-            try {
-                if (mode === 0) return
-                
-                const positions = this.otherModeScrollPositions.get(mode) || { menu0: 0, trigger: 0 }
-                setTimeout(() => {
-                    if (menu0Container) {
-                        menu0Container.scrollTop = positions.menu0
-                    }
-                    if (triggerScrollRef && triggerScrollRef.scrollTop !== null && triggerScrollRef.scrollTop !== undefined) {
-                        triggerScrollRef.scrollTop = positions.trigger
-                    }
-                }, 10)
-            } catch (e) {
-                console.warn('Failed to restore other mode scroll positions:', e)
-            }
-        },
-        
-        resetEffectScrollInMode0() {
-            try {
-                if (menu0Container) {
-                    menu0Container.scrollTop = 0
-                    this.mode0ScrollPosition.menu0 = 0
-                }
-            } catch (e) {
-                console.warn('Failed to reset effect scroll in mode0:', e)
-            }
-        },
-        
-        handleTriggerScroll() {
-            try {
-                if (triggerScrollRef && typeof triggerScrollRef.scrollTop === 'number') {
-                    if (menuMode === 0) {
-                        this.mode0ScrollPosition.trigger = triggerScrollRef.scrollTop
-                    } else {
-                        const positions = this.otherModeScrollPositions.get(menuMode) || { menu0: 0, trigger: 0 }
-                        positions.trigger = triggerScrollRef.scrollTop
-                        this.otherModeScrollPositions.set(menuMode, positions)
-                    }
-                }
-            } catch (e) {
-                console.warn('Failed to handle trigger scroll:', e)
-            }
-        },
-        
-        handleMenu0Scroll() {
-            try {
-                if (menu0Container && typeof menu0Container.scrollTop === 'number') {
-                    if (menuMode === 0) {
-                        this.mode0ScrollPosition.menu0 = menu0Container.scrollTop
-                    } else {
-                        const positions = this.otherModeScrollPositions.get(menuMode) || { menu0: 0, trigger: 0 }
-                        positions.menu0 = menu0Container.scrollTop
-                        this.otherModeScrollPositions.set(menuMode, positions)
-                    }
-                }
-            } catch (e) {
-                console.warn('Failed to handle menu0 scroll:', e)
-            }
-        },
-        
-        stopAutoScroll() {
-            if (this.autoScrollInterval !== null) {
-                window.clearInterval(this.autoScrollInterval)
-                this.autoScrollInterval = null
-            }
-        },
-        
-        startAutoScroll(container: HTMLElement, direction: 'up' | 'down', speed?: number) {
-            this.stopAutoScroll()
-            const scrollSpeed = speed || this.scrollSpeed
+    let editTrigger: triggerEffectV2 = $state({ type: "v2Else", indent: 0 });
+    let addElse = $state(false);
+    let selectMode = $state(0);
+    let contextMenu = $state(false);
+    let contextMenuLoc = $state({ x: 0, y: 0, style: "" });
+    let selectedTriggerIndex = $state(0);
+    let selectedEffectIndexSaved = $state(-1);
+    let guideLineKey = $state(0);
+    let selectedCategory = $state("Control");
+    let isMobileScreen = $state(false);
+    let previousMenuMode = $state(0);
+    let menu0Container = $state<HTMLDivElement | null>(null);
+    let triggerScrollRef = $state<HTMLDivElement | null>(null);
+    let isRestoringMode = $state(false);
+    let previousSelectedTriggerIndex = $state(-1);
+    let clipboard: TriggerV2Clipboard | null = $state(null);
+    const currentEffect = $derived(value.at(selectedIndex)?.effect.at(selectedEffectIndex));
 
-            this.autoScrollInterval = window.setInterval(() => {
-                if (!container) return
-                
-                const scrollAmount = direction === 'up' ? -scrollSpeed : scrollSpeed
-                container.scrollBy(0, scrollAmount)
-                
-                if ((direction === 'up' && container.scrollTop <= 0) || 
-                    (direction === 'down' && container.scrollTop >= container.scrollHeight - container.clientHeight)) {
-                    this.stopAutoScroll()
-                }
-            }, 16)
-        },
-        
-        checkAutoScrollZone(mouseY: number, containerRect: DOMRect): 'up' | 'down' | null {
-            const topZone = containerRect.top + this.scrollThreshold
-            const bottomZone = containerRect.bottom - this.scrollThreshold
-
-            if (mouseY < topZone) {
-                return 'up'
-            } else if (mouseY > bottomZone) {
-                return 'down'
-            }
-            
-            return null
-        }
-    })
-
-
-    type VirtualClipboard = {
-        type: 'trigger',
-        value: triggerscript[]
-    }|{
-        type: 'effect',
-        value: triggerEffect[]
-    }
-    let clipboard:VirtualClipboard | null = $state(null)
+    const scrollManager = createTriggerV2ScrollManager({
+        getMenuMode: () => menuMode,
+        getMenu0Container: () => menu0Container,
+        getTriggerScrollRef: () => triggerScrollRef,
+    });
 
     $effect(() => {
-        if (!value || value.length === 0) {
+        if (value.length === 0) {
             value = [{
-                comment: '',
-                type: 'start',
+                comment: "",
+                type: "start",
                 conditions: [],
-                effect: []
+                effect: [],
             }];
         }
     });
 
-
     $effect(() => {
-        if (value && value.length > 0) {
+        if (value.length > 0) {
             if (selectedIndex >= value.length) {
-                selectedIndex = Math.max(0, value.length - 1)
-                selectedTriggerIndex = selectedIndex
+                selectedIndex = Math.max(0, value.length - 1);
+                selectedTriggerIndex = selectedIndex;
             } else if (selectedIndex < 0) {
-                selectedIndex = 0
-                selectedTriggerIndex = 0
+                selectedIndex = 0;
+                selectedTriggerIndex = 0;
             }
         }
-    })
-    
-    $effect(() => {
-        if(previousMenuMode !== menuMode) {
-            if(previousMenuMode === 0 && menuMode !== 0) {
-                scrollManager.saveMode0ScrollPositions()
+    });
+
+    function restoreSelectionFromSaved(): void {
+        const savedTrigger = value.at(selectedTriggerIndex);
+        if (savedTrigger) {
+            selectedIndex = selectedTriggerIndex;
+            if (selectedEffectIndexSaved >= 0 && selectedEffectIndexSaved < savedTrigger.effect.length) {
+                selectedEffectIndex = selectedEffectIndexSaved;
             }
-            else if(previousMenuMode !== 0) {
-                scrollManager.saveOtherModeScrollPositions(previousMenuMode)
-            }
-            
-            if(menuMode === 0 && previousMenuMode !== 0){
-                addElse = false
-                isRestoringMode = true
-                scrollManager.restoreMode0ScrollPositions()
-                
-                if(selectedTriggerIndex > 0) {
-                    setTimeout(() => {
-                        try {
-                            if(value && value.length > selectedTriggerIndex) {
-                                selectedIndex = selectedTriggerIndex
-                                if(selectedEffectIndexSaved >= 0 && value[selectedTriggerIndex]?.effect && selectedEffectIndexSaved < value[selectedTriggerIndex].effect.length) {
-                                    selectedEffectIndex = selectedEffectIndexSaved
-                                }
-                            } else if(value && value.length > 1) {
-                                selectedIndex = 1
-                                selectedTriggerIndex = 1
-                            } else {
-                                selectedIndex = 0
-                                selectedTriggerIndex = 0
-                            }
-                        } catch(e) {
-                            console.warn('Failed to restore trigger selection:', e)
-                        }
-                        setTimeout(() => {
-                            isRestoringMode = false
-                        }, 10)
-                    }, 15)
-                } else {
-                    setTimeout(() => {
-                        isRestoringMode = false
-                    }, 25)
-                }
-            }
-            else if(menuMode !== 0) {
-                scrollManager.restoreOtherModeScrollPositions(menuMode)
-                if(previousMenuMode === 0) {
-                    clearTriggerSelection()
-                }
-            }
-            
-            if (menuMode === 0) {
-                previousSelectedTriggerIndex = selectedTriggerIndex
-            }
-            
-            previousMenuMode = menuMode
+            return;
         }
-    })
+        if (value.length > 1) {
+            selectedIndex = 1;
+            selectedTriggerIndex = 1;
+            return;
+        }
+        selectedIndex = 0;
+        selectedTriggerIndex = 0;
+    }
+
+    function restoreTriggerSelectionAfterModeChange(): void {
+        addElse = false;
+        isRestoringMode = true;
+        scrollManager.restoreMode0ScrollPositions();
+        if (selectedTriggerIndex > 0) {
+            setTimeout(() => {
+                try {
+                    restoreSelectionFromSaved();
+                } catch (error) {
+                    console.warn("Failed to restore trigger selection:", error);
+                }
+                setTimeout(() => {
+                    isRestoringMode = false;
+                }, 10);
+            }, 15);
+        } else {
+            setTimeout(() => {
+                isRestoringMode = false;
+            }, 25);
+        }
+    }
+
+    function savePreviousMenuScroll(previous: number, next: number): void {
+        if (previous === 0 && next !== 0) {
+            scrollManager.saveMode0ScrollPositions();
+        } else if (previous !== 0) {
+            scrollManager.saveOtherModeScrollPositions(previous);
+        }
+    }
+
+    function handleMenuModeTransition(previous: number, next: number): void {
+        savePreviousMenuScroll(previous, next);
+        if (next === 0 && previous !== 0) {
+            restoreTriggerSelectionAfterModeChange();
+        } else if (next !== 0) {
+            scrollManager.restoreOtherModeScrollPositions(next);
+            if (previous === 0) {
+                clearTriggerSelection();
+            }
+        }
+        if (next === 0) {
+            previousSelectedTriggerIndex = selectedTriggerIndex;
+        }
+        previousMenuMode = next;
+    }
 
     $effect(() => {
-        if (menuMode === 0 && selectedIndex !== selectedTriggerIndex && selectedIndex >= 0 && value && value.length > selectedIndex) {
-            selectedTriggerIndex = selectedIndex
-            selectedEffectIndex = -1
+        if (previousMenuMode !== menuMode) {
+            handleMenuModeTransition(previousMenuMode, menuMode);
         }
-    })
+    });
+
+    $effect(() => {
+        if (menuMode === 0 && selectedIndex !== selectedTriggerIndex && selectedIndex >= 0 && value.length > selectedIndex) {
+            selectedTriggerIndex = selectedIndex;
+            selectedEffectIndex = -1;
+        }
+    });
 
     $effect(() => {
         if (menuMode === 0 && selectedTriggerIndex >= 0 && !isRestoringMode && previousSelectedTriggerIndex !== selectedTriggerIndex) {
-            scrollManager.resetEffectScrollInMode0()
-            previousSelectedTriggerIndex = selectedTriggerIndex
+            scrollManager.resetEffectScrollInMode0();
+            previousSelectedTriggerIndex = selectedTriggerIndex;
         }
-    })
+    });
 
     $effect(() => {
-        if(menuMode === 0 && selectedIndex >= 0 && value && value.length > selectedIndex) {
-            setTimeout(() => updateGuideLines(), 10)
-            setTimeout(() => updateGuideLines(), 50)
+        if (menuMode === 0 && selectedIndex >= 0 && value.length > selectedIndex) {
+            setTimeout(() => updateGuideLines(), 10);
+            setTimeout(() => updateGuideLines(), 50);
         }
-    })
+    });
 
     $effect(() => {
-        if(selectedIndex >= 0 && value && value[selectedIndex]?.effect) {
-            value[selectedIndex].effect.length
-            if(menuMode === 0) {
-                setTimeout(() => updateGuideLines(), 10)
-                setTimeout(() => updateGuideLines(), 100)
+        const effects = value.at(selectedIndex)?.effect;
+        if (selectedIndex >= 0 && effects) {
+            const effectCount = effects.length;
+            if (menuMode === 0 && effectCount >= 0) {
+                setTimeout(() => updateGuideLines(), 10);
+                setTimeout(() => updateGuideLines(), 100);
             }
         }
-    })
+    });
 
-    const getFilteredTriggers = () => {
-        const allCategories: Record<string, string[]> = settings.showDeprecatedTriggerV2 
-            ? effectCategories
-            : Object.fromEntries(Object.entries(effectCategories).filter(([key]) => key !== 'Deprecated'))
-        
-        const categoryTriggers = allCategories[selectedCategory] || []
-        return categoryTriggers.filter(checkSupported)
-    }
-
-    const getAvailableCategories = () => {
-        const allCategories: Record<string, string[]> = settings.showDeprecatedTriggerV2 
-            ? effectCategories
-            : Object.fromEntries(Object.entries(effectCategories).filter(([key]) => key !== 'Deprecated'))
-        
-        return Object.keys(allCategories).filter(category => {
-            const categoryTriggers = allCategories[category] || []
-            return categoryTriggers.some(checkSupported)
-        })
+    function getAvailableCategories(): string[] {
+        const triggerType = value.at(selectedIndex)?.type;
+        return getAvailableTriggerCategories(settings.showDeprecatedTriggerV2, triggerType, lowLevelAble);
     }
 
     $effect(() => {
-        const availableCategories = getAvailableCategories()
-        if (availableCategories.length > 0 && !availableCategories.includes(selectedCategory)) {
-            selectedCategory = availableCategories[0]
+        const availableCategories = getAvailableCategories();
+        if (availableCategories.length === 0) return;
+        if (availableCategories.includes(selectedCategory)) return;
+        const firstCategory = availableCategories.at(0);
+        if (firstCategory) {
+            selectedCategory = firstCategory;
         }
-    })
+    });
 
-    const close = () => {
+    function updateGuideLines(): void {
+        guideLineKey += 1;
+    }
+
+    function close(): void {
         selectedIndex = 0;
         selectedTriggerIndex = 0;
         selectedEffectIndexSaved = -1;
     }
 
-    const isMultipleSelected = () => {
-        return selectedTriggerIndices.length > 0
+    function clearTriggerSelection(): void {
+        selectedTriggerIndices = [];
+        lastSelectedTriggerIndex = -1;
     }
 
-    const isTriggerSelected = (index: number) => {
-        return selectedTriggerIndices.includes(index)
+    function handleOpenEditor(event: MouseEvent): void {
+        event.stopPropagation();
+        menuMode = 0;
+        selectedIndex = 1;
+        selectedTriggerIndices = [1];
+        lastSelectedTriggerIndex = 1;
+        selectedTriggerIndex = 1;
     }
 
-    const clearTriggerSelection = () => {
-        selectedTriggerIndices = []
-        lastSelectedTriggerIndex = -1
+    function handleAddTrigger(): void {
+        value.push({
+            comment: "",
+            type: "manual",
+            conditions: [],
+            effect: [],
+        });
+        selectedIndex = value.length - 1;
     }
 
-    const importTriggers = () => {
-        const input = document.createElement('input')
-        input.type = 'file'
-        input.accept = '.json'
-        input.onchange = async (event) => {
-            const file = (event.target as HTMLInputElement)?.files?.[0]
-            if (!file) return
-            
-            try {
-                const text = await file.text()
-                const importedTriggers = JSON.parse(text)
-                
-                if (!Array.isArray(importedTriggers)) {
-                    return
-                }
-                
-                for (const trigger of importedTriggers) {
-                    if (!trigger.hasOwnProperty('comment') || 
-                        !trigger.hasOwnProperty('type') ||
-                        !trigger.hasOwnProperty('conditions') ||
-                        !trigger.hasOwnProperty('effect') ||
-                        !Array.isArray(trigger.conditions) ||
-                        !Array.isArray(trigger.effect)) {
-                        return
-                    }
-                }
-                
-                for (const trigger of importedTriggers) {
-                    value.push(trigger)
-                }
-                
-            } catch (error) {
-                console.error('Import error:', error)
-            }
-        }
-        
-        input.click()
+    function handleExportTriggers(): void {
+        void exportTriggersToFile(value);
     }
 
-    const selectTriggerRange = (startIndex: number, endIndex: number) => {
-        const start = Math.min(startIndex, endIndex)
-        const end = Math.max(startIndex, endIndex)
-        const range = []
-        for (let i = start; i <= end; i++) {
-            if (i > 0) {
-                range.push(i)
-            }
-        }
-        selectedTriggerIndices = range
+    function handleImportTriggers(): void {
+        openTriggerImportDialog(value);
     }
 
-    const handleTriggerClick = (index: number, event: MouseEvent) => {
-        event.preventDefault()
-        event.stopPropagation()
-        
+    function handleTriggerClick(index: number, event: MouseEvent): void {
+        event.preventDefault();
+        event.stopPropagation();
         if (event.shiftKey && lastSelectedTriggerIndex !== -1) {
-            selectTriggerRange(lastSelectedTriggerIndex, index)
+            selectedTriggerIndices = createTriggerSelectionRange(lastSelectedTriggerIndex, index);
         } else {
-            selectedTriggerIndices = [index]
-            lastSelectedTriggerIndex = index
-            selectedIndex = index
-            selectedTriggerIndex = index
+            selectedTriggerIndices = [index];
+            lastSelectedTriggerIndex = index;
+            selectedIndex = index;
+            selectedTriggerIndex = index;
         }
-        selectMode = 0
+        selectMode = 0;
     }
 
-    const checkSupported = (e:string) => {
-        if(!value || value.length === 0 || selectedIndex < 0 || selectedIndex >= value.length || !value[selectedIndex]){
-            return false
-        }
-        if(value[selectedIndex].type === 'display'){
-            return displayAllowList.includes(e)
-        }
-        if(value[selectedIndex].type === 'request'){
-            return requestAllowList.includes(e)
-        }
-        if(effectCategories['Special'].includes(e)){
-            return false
-        }
-
-        if(lowLevelAble){
-            return true
-        }
-        return !effectCategories['Low Level'].includes(e)
-    }
-    const makeDefaultEditType = (type:string) => {
-        switch(type){
-            case 'v2SetVar':
-                editTrigger = {
-                    type: 'v2SetVar',
-                    operator: '=',
-                    var: '',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2If':
-                editTrigger = {
-                    type: 'v2If',
-                    indent: 0,
-                    condition: '=',
-                    targetType: 'value',
-                    target: '',
-                    source: ''
-                }
-                break;
-            case 'v2IfAdvanced':
-                editTrigger = {
-                    type: 'v2IfAdvanced',
-                    indent: 0,
-                    condition: '=',
-                    targetType: 'value',
-                    target: '',
-                    sourceType: 'value',
-                    source: '',
-                }
-                break;
-            case 'v2Else':
-                editTrigger = {
-                    type: 'v2Else',
-                    indent: 0
-                }
-                break;
-            case 'v2Loop':
-                editTrigger = {
-                    type: 'v2Loop',
-                    indent: 0,
-                }
-                break;
-            case 'v2LoopNTimes':
-                editTrigger = {
-                    type: 'v2LoopNTimes',
-                    indent: 0,
-                    value: '',
-                    valueType: 'value'
-                }
-                break;
-            case 'v2BreakLoop':
-                editTrigger = {
-                    type: 'v2BreakLoop',
-                    indent: 0
-                }
-                break;
-            case 'v2RunTrigger':
-                editTrigger = {
-                    type: 'v2RunTrigger',
-                    indent: 0,
-                    target: ''
-                }
-                break;
-            case 'v2ConsoleLog':
-                editTrigger = {
-                    type: 'v2ConsoleLog',
-                    indent: 0,
-                    sourceType: 'value',
-                    source: ''
-                }
-                break;
-            case 'v2StopTrigger':
-                editTrigger = {
-                    type: 'v2StopTrigger',
-                    indent: 0
-                }
-                break;
-            case 'v2CutChat':
-                editTrigger = {
-                    type: 'v2CutChat',
-                    indent: 0,
-                    start: '0',
-                    end: '0',
-                    startType: 'value',
-                    endType: 'value'
-                }
-                break;
-            case 'v2ModifyChat':
-                editTrigger = {
-                    type: 'v2ModifyChat',
-                    index: '',
-                    indexType: 'value',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2SystemPrompt':
-                editTrigger = {
-                    type: 'v2SystemPrompt',
-                    location: 'start',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2Impersonate':
-                editTrigger = {
-                    type: 'v2Impersonate',
-                    role: 'user',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2Command':
-                editTrigger = {
-                    type: 'v2Command',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2SendAIprompt':
-                editTrigger = {
-                    type: 'v2SendAIprompt',
-                    indent: 0
-                }
-                break;
-            case 'v2ImgGen':
-                editTrigger = {
-                    type: 'v2ImgGen',
-                    value: '',
-                    valueType: 'value',
-                    negValue: '',
-                    negValueType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2CheckSimilarity':
-                editTrigger = {
-                    type: 'v2CheckSimilarity',
-                    source: '',
-                    sourceType: 'value',
-                    value: '',
-                    valueType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2RunLLM':
-                editTrigger = {
-                    type: 'v2RunLLM',
-                    value: '',
-                    valueType: 'value',
-                    outputVar: '',
-                    indent: 0,
-                    model: 'model',
-                    streaming: false
-                }
-                break;
-            case 'v2ShowAlert':
-                editTrigger = {
-                    type: 'v2ShowAlert',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2ExtractRegex':
-                editTrigger = {
-                    type: 'v2ExtractRegex',
-                    value: '',
-                    valueType: 'value',
-                    regex: '',
-                    regexType: 'value',
-                    flags: '',
-                    flagsType: 'value',
-                    result: '',
-                    resultType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2GetLastMessage':
-                editTrigger = {
-                    type: 'v2GetLastMessage',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2GetMessageAtIndex':
-                editTrigger = {
-                    type: 'v2GetMessageAtIndex',
-                    index: '',
-                    indexType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2GetMessageCount':
-                editTrigger = {
-                    type: 'v2GetMessageCount',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2ModifyLorebook':
-                editTrigger = {
-                    type: 'v2ModifyLorebook',
-                    target: '',
-                    targetType: 'value',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2GetLorebook':
-                editTrigger = {
-                    type: 'v2GetLorebook',
-                    target: '',
-                    targetType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2GetLorebookCount':
-                editTrigger = {
-                    type: 'v2GetLorebookCount',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2GetLorebookEntry':
-                editTrigger = {
-                    type: 'v2GetLorebookEntry',
-                    index: '',
-                    indexType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2SetLorebookActivation':
-                editTrigger = {
-                    type: 'v2SetLorebookActivation',
-                    index: '',
-                    indexType: 'value',
-                    value: true,
-                    indent: 0
-                }
-                break;
-            case 'v2GetLorebookIndexViaName':
-                editTrigger = {
-                    type: 'v2GetLorebookIndexViaName',
-                    name: '',
-                    nameType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2Random':
-                editTrigger = {
-                    type: 'v2Random',
-                    outputVar: '',
-                    min: '0',
-                    max: '100',
-                    minType: 'value',
-                    maxType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2GetCharAt':
-                editTrigger = {
-                    type: 'v2GetCharAt',
-                    source: '',
-                    sourceType: 'value',
-                    index: '',
-                    indexType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2GetCharCount':
-                editTrigger = {
-                    type: 'v2GetCharCount',
-                    source: '',
-                    sourceType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2ToLowerCase':
-                editTrigger = {
-                    type: 'v2ToLowerCase',
-                    source: '',
-                    sourceType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2ToUpperCase':
-                editTrigger = {
-                    type: 'v2ToUpperCase',
-                    source: '',
-                    sourceType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2SetCharAt':
-                editTrigger = {
-                    type: 'v2SetCharAt',
-                    source: '',
-                    sourceType: 'value',
-                    index: '',
-                    indexType: 'value',
-                    value: '',
-                    valueType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2SplitString':
-                editTrigger = {
-                    type: 'v2SplitString',
-                    source: '',
-                    sourceType: 'value',
-                    delimiter: '',
-                    delimiterType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2JoinArrayVar':
-                editTrigger = {
-                    type: 'v2JoinArrayVar',
-                    var: '',
-                    varType: 'value',
-                    delimiter: '',
-                    delimiterType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2GetCharacterDesc':
-                editTrigger = {
-                    type: 'v2GetCharacterDesc',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2SetCharacterDesc':
-                editTrigger = {
-                    type: 'v2SetCharacterDesc',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2GetPersonaDesc':
-                editTrigger = {
-                    type: 'v2GetPersonaDesc',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2SetPersonaDesc':
-                editTrigger = {
-                    type: 'v2SetPersonaDesc',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2MakeArrayVar':
-                editTrigger = {
-                    type: 'v2MakeArrayVar',
-                    var: '',
-                    indent: 0
-                }
-                break;
-            case 'v2GetArrayVarLength':
-                editTrigger = {
-                    type: 'v2GetArrayVarLength',
-                    var: '',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2GetArrayVar':
-                editTrigger = {
-                    type: 'v2GetArrayVar',
-                    var: '',
-                    index: '',
-                    indexType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2SetArrayVar':
-                editTrigger = {
-                    type: 'v2SetArrayVar',
-                    var: '',
-                    index: '',
-                    indexType: 'value',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2Tokenize':{
-                editTrigger = {
-                    type: 'v2Tokenize',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0,
-                    outputVar: ""
-                }
-                break;
-            }
-            case 'v2PushArrayVar':
-                editTrigger = {
-                    type: 'v2PushArrayVar',
-                    var: '',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2PopArrayVar':
-                editTrigger = {
-                    type: 'v2PopArrayVar',
-                    var: '',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2ShiftArrayVar':
-                editTrigger = {
-                    type: 'v2ShiftArrayVar',
-                    var: '',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2UnshiftArrayVar':
-                editTrigger = {
-                    type: 'v2UnshiftArrayVar',
-                    var: '',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2SpliceArrayVar':
-                editTrigger = {
-                    type: 'v2SpliceArrayVar',
-                    var: '',
-                    start: '',
-                    startType: 'value',
-                    item: '',
-                    itemType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2SliceArrayVar':
-                editTrigger = {
-                    type: 'v2SliceArrayVar',
-                    var: '',
-                    start: '',
-                    startType: 'value',
-                    end: '',
-                    endType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2GetIndexOfValueInArrayVar':
-                editTrigger = {
-                    type: 'v2GetIndexOfValueInArrayVar',
-                    var: '',
-                    value: '',
-                    valueType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2RemoveIndexFromArrayVar':
-                editTrigger = {
-                    type: 'v2RemoveIndexFromArrayVar',
-                    var: '',
-                    index: '',
-                    indexType: 'value',
-                    indent: 0
-                }
-                break;
-            case 'v2ConcatString':
-                editTrigger = {
-                    type: 'v2ConcatString',
-                    source1: '',
-                    source1Type: 'value',
-                    source2: '',
-                    source2Type: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            case 'v2GetLastUserMessage':{
-                editTrigger = {
-                    type: 'v2GetLastUserMessage',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetLastCharMessage':{
-                editTrigger = {
-                    type: 'v2GetLastCharMessage',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetFirstMessage':{
-                editTrigger = {
-                    type: 'v2GetFirstMessage',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetAlertInput':{
-                editTrigger = {
-                    type: 'v2GetAlertInput',
-                    outputVar: '',
-                    indent: 0,
-                    display: '',
-                    displayType: 'value'
-                }
-                break;
-            }
-            case 'v2GetAlertSelect':{
-                editTrigger = {
-                    type: 'v2GetAlertSelect',
-                    display: '',
-                    displayType: 'value',
-                    value: '',
-                    valueType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetDisplayState':{
-                editTrigger = {
-                    type: 'v2GetDisplayState',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2SetDisplayState':{
-                editTrigger = {
-                    type: 'v2SetDisplayState',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2UpdateGUI':{
-                editTrigger = {
-                    type: 'v2UpdateGUI',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2UpdateChatAt':{
-                editTrigger = {
-                    type: 'v2UpdateChatAt',
-                    index: '0',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2Wait':{
-                editTrigger = {
-                    type: 'v2Wait',
-                    value: '1',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetRequestState':{
-                editTrigger = {
-                    type: 'v2GetRequestState',
-                    outputVar: '',
-                    index: '',
-                    indexType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2SetRequestState':{
-                editTrigger = {
-                    type: 'v2SetRequestState',
-                    value: '',
-                    valueType: 'value',
-                    index: '',
-                    indexType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetRequestStateRole':{
-                editTrigger = {
-                    type: 'v2GetRequestStateRole',
-                    outputVar: '',
-                    index: '',
-                    indexType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2SetRequestStateRole':{
-                editTrigger = {
-                    type: 'v2SetRequestStateRole',
-                    value: '',
-                    valueType: 'value',
-                    index: '',
-                    indexType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetRequestStateLength':{
-                editTrigger = {
-                    type: 'v2GetRequestStateLength',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2StopPromptSending':{
-                editTrigger = {
-                    type: 'v2StopPromptSending',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2QuickSearchChat':{
-                editTrigger = {
-                    type: 'v2QuickSearchChat',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0,
-                    condition: 'loose',
-                    depth: '3',
-                    depthType: 'value',
-                    outputVar: ''
-                }
-                break;
-            }
-            case 'v2GetAllLorebooks':{
-                editTrigger = {
-                    type: 'v2GetAllLorebooks',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2RegexTest':{
-                editTrigger = {
-                    type: 'v2RegexTest',
-                    value: '',
-                    valueType: 'value',
-                    regex: '',
-                    regexType: 'value',
-                    flags: '',
-                    flagsType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetLorebookByName':{
-                editTrigger = {
-                    type: 'v2GetLorebookByName',
-                    name: '',
-                    nameType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetLorebookByIndex':{
-                editTrigger = {
-                    type: 'v2GetLorebookByIndex',
-                    index: '',
-                    indexType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2CreateLorebook':{
-                editTrigger = {
-                    type: 'v2CreateLorebook',
-                    name: '',
-                    nameType: 'value',
-                    key: '',
-                    keyType: 'value',
-                    content: '',
-                    contentType: 'value',
-                    insertOrder: '100',
-                    insertOrderType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2ModifyLorebookByIndex':{
-                editTrigger = {
-                    type: 'v2ModifyLorebookByIndex',
-                    index: '',
-                    indexType: 'value',
-                    name: '{{slot}}',
-                    nameType: 'value',
-                    key: '{{slot}}',
-                    keyType: 'value',
-                    content: '{{slot}}',
-                    contentType: 'value',
-                    insertOrder: '{{slot}}',
-                    insertOrderType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2DeleteLorebookByIndex':{
-                editTrigger = {
-                    type: 'v2DeleteLorebookByIndex',
-                    index: '',
-                    indexType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetLorebookCountNew':{
-                editTrigger = {
-                    type: 'v2GetLorebookCountNew',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2SetLorebookAlwaysActive':{
-                editTrigger = {
-                    type: 'v2SetLorebookAlwaysActive',
-                    index: '',
-                    indexType: 'value',
-                    value: true,
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetReplaceGlobalNote':{
-                editTrigger = {
-                    type: 'v2GetReplaceGlobalNote',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2SetReplaceGlobalNote':{
-                editTrigger = {
-                    type: 'v2SetReplaceGlobalNote',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetAuthorNote':{
-                editTrigger = {
-                    type: 'v2GetAuthorNote',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2SetAuthorNote':{
-                editTrigger = {
-                    type: 'v2SetAuthorNote',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2MakeDictVar':{
-                editTrigger = {
-                    type: 'v2MakeDictVar',
-                    var: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetDictVar':{
-                editTrigger = {
-                    type: 'v2GetDictVar',
-                    var: '',
-                    varType: 'value',
-                    key: '',
-                    keyType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2SetDictVar':{
-                editTrigger = {
-                    type: 'v2SetDictVar',
-                    var: '',
-                    varType: 'value',
-                    key: '',
-                    keyType: 'value',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2DeleteDictKey':{
-                editTrigger = {
-                    type: 'v2DeleteDictKey',
-                    var: '',
-                    varType: 'value',
-                    key: '',
-                    keyType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2HasDictKey':{
-                editTrigger = {
-                    type: 'v2HasDictKey',
-                    var: '',
-                    varType: 'value',
-                    key: '',
-                    keyType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2ClearDict':{
-                editTrigger = {
-                    type: 'v2ClearDict',
-                    var: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetDictSize':{
-                editTrigger = {
-                    type: 'v2GetDictSize',
-                    var: '',
-                    varType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetDictKeys':{
-                editTrigger = {
-                    type: 'v2GetDictKeys',
-                    var: '',
-                    varType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2GetDictValues':{
-                editTrigger = {
-                    type: 'v2GetDictValues',
-                    var: '',
-                    varType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2Calculate':{
-                editTrigger = {
-                    type: 'v2Calculate',
-                    expression: '',
-                    expressionType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2ReplaceString':{
-                editTrigger = {
-                    type: 'v2ReplaceString',
-                    source: '',
-                    sourceType: 'value',
-                    regex: '',
-                    regexType: 'value',
-                    result: '',
-                    resultType: 'value',
-                    replacement: '',
-                    replacementType: 'value',
-                    flags: '',
-                    flagsType: 'value',
-                    outputVar: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2Comment':{
-                editTrigger = {
-                    type: 'v2Comment',
-                    value: '',
-                    indent: 0
-                }
-                break;
-            }
-            case 'v2DeclareLocalVar':{
-                editTrigger = {
-                    type: 'v2DeclareLocalVar',
-                    var: '',
-                    value: '',
-                    valueType: 'value',
-                    indent: 0
-                }
-                break;
-            }
-        }
+    function handleTriggerContextMenu(event: MouseEvent, index: number): void {
+        handleContextMenu(event, 0, index);
     }
 
-    const deleteEffect = () => {
-        const type = value[selectedIndex].effect[selectedEffectIndex]
-        value[selectedIndex].effect.splice(selectedEffectIndex, 1)
-        if(type.type === 'v2If' || type.type === 'v2IfAdvanced' || type.type === 'v2Loop' || type.type === 'v2Else' || type.type === 'v2LoopNTimes'){
-            let pointer = selectedEffectIndex
-            let indent = (type as triggerEffectV2).indent
-            while(pointer < value[selectedIndex].effect.length){
-                if(value[selectedIndex].effect[pointer].type === 'v2EndIndent' && (value[selectedIndex].effect[pointer] as triggerEffectV2).indent === indent + 1){
-                    value[selectedIndex].effect.splice(pointer, 1)
-                    if(value?.[selectedIndex]?.effect?.[pointer]?.type === 'v2Else'){
-                        value[selectedIndex].effect.splice(pointer, 1)
-                        continue
-                    }
-                    else{
-                        break
-                    }
-                }
-                (value[selectedIndex].effect[pointer] as triggerEffectV2).indent -= 1
-                pointer += 1
-            }
-        }
-
-
-        selectedEffectIndex -= 1
-        if(selectedEffectIndex < 0){
-            selectedEffectIndex = 0
-        }
-        updateGuideLines()
+    function handleEffectPanelContextMenu(event: MouseEvent, effectIndex: number, effect: triggerEffect | null): void {
+        handleContextMenu(event, 1, effectIndex, effect);
     }
 
-    const copyEffect = () => {
-        const type = value[selectedIndex].effect[selectedEffectIndex]
-        
-        if(type.type === 'v2If' || type.type === 'v2IfAdvanced' || type.type === 'v2Loop' || type.type === 'v2LoopNTimes'){
-            const blockRange = getBlockRange(selectedEffectIndex)
-            const blockEffects = value[selectedIndex].effect.slice(blockRange.start, blockRange.end + 1)
-            clipboard = {
-                type: 'effect',
-                value: safeStructuredClone(blockEffects)
+    function handleContextMenu(
+        event: MouseEvent,
+        mode: number,
+        effectIndex = -1,
+        effect: triggerEffect | null = null,
+    ): void {
+        contextMenu = true;
+        selectMode = mode;
+        const clickX = event.clientX;
+        const clickY = event.clientY;
+        contextMenuLoc = {
+            x: clickX,
+            y: clickY,
+            style: buildContextMenuStyle(clickX, clickY, window.innerWidth, window.innerHeight),
+        };
+        if (mode === 1) {
+            selectedEffectIndex = effectIndex;
+            if (effect) {
+                const v2Effect = getV2Effect(effect);
+                if (v2Effect) editTrigger = v2Effect;
             }
-            return
+        } else if (mode === 0 && !selectedTriggerIndices.includes(effectIndex)) {
+            selectedTriggerIndices = [effectIndex];
+            lastSelectedTriggerIndex = effectIndex;
+            selectedIndex = effectIndex;
         }
-        
-        if(type.type === 'v2Else'){
-            return
-        }
-        
-        clipboard = {
-            type: 'effect',
-            value: safeStructuredClone([type])
-        }
+        event.preventDefault();
+        event.stopPropagation();
     }
 
-    const getInsertIndent = (insertIndex: number): number => {
-        if (insertIndex === 0) {
-            return 0
-        }
-        
-        if (insertIndex >= value[selectedIndex].effect.length) {
-            if (value[selectedIndex].effect.length === 0) {
-                return 0
-            }
-            const lastEffect = value[selectedIndex].effect[value[selectedIndex].effect.length - 1] as triggerEffectV2
-            if (lastEffect.type === 'v2EndIndent') {
-                return lastEffect.indent - 1
-            }
-            return lastEffect.indent
-        }
-        
-        const targetEffect = value[selectedIndex].effect[insertIndex] as triggerEffectV2
-        const prevEffect = insertIndex > 0 ? value[selectedIndex].effect[insertIndex - 1] as triggerEffectV2 : null
-        
-        if (targetEffect.type === 'v2EndIndent') {
-            return targetEffect.indent
-        }
-        
-        if (targetEffect.type === 'v2Else') {
-            return targetEffect.indent
-        }
-        
-        if (prevEffect && (prevEffect.type === 'v2If' || prevEffect.type === 'v2IfAdvanced' || 
-                          prevEffect.type === 'v2Loop' || prevEffect.type === 'v2LoopNTimes')) {
-            return prevEffect.indent + 1
-        }
-        
-        if (prevEffect && prevEffect.type === 'v2Else') {
-            return prevEffect.indent + 1
-        }
-        
-        if (prevEffect && prevEffect.type === 'v2EndIndent') {
-            return prevEffect.indent - 1
-        }
-        
-        if (prevEffect) {
-            return prevEffect.indent
-        }
-        
-        return targetEffect.indent
+    function copySelectedEffect(): void {
+        const effects = value.at(selectedIndex)?.effect;
+        if (!effects) return;
+        const copied = collectEffectClipboard(effects, selectedEffectIndex);
+        if (!copied) return;
+        clipboard = { type: "effect", value: copied };
     }
 
-    const pasteEffect = async () => {
-        if(clipboard?.type !== 'effect'){
-            return
-        }
-
-        let insertIndex = selectedEffectIndex === -1 ? value[selectedIndex].effect.length : selectedEffectIndex
-        const targetIndent = getInsertIndent(insertIndex)
-        
-        const firstEffect = clipboard.value[0] as triggerEffectV2
-        const isBlock = firstEffect && (
-            firstEffect.type === 'v2If' || 
-            firstEffect.type === 'v2IfAdvanced' || 
-            firstEffect.type === 'v2Loop' || 
-            firstEffect.type === 'v2LoopNTimes'
-        )
-        
-        if (isBlock) {
-            const baseIndent = firstEffect.indent
-            const indentDifference = targetIndent - baseIndent
-            
-            for(const effect of clipboard.value){
-                const clonedEffect = safeStructuredClone(effect) as triggerEffectV2
-                clonedEffect.indent = (effect as triggerEffectV2).indent + indentDifference
-                value[selectedIndex].effect.splice(insertIndex, 0, clonedEffect)
-                insertIndex += 1
-            }
-        } else {
-            for(const effect of clipboard.value){
-                const clonedEffect = safeStructuredClone(effect) as triggerEffectV2
-                clonedEffect.indent = targetIndent
-                value[selectedIndex].effect.splice(insertIndex, 0, clonedEffect)
-                insertIndex += 1
-            }
-        }
-        
-        selectedEffectIndex = insertIndex - 1
-        updateGuideLines()
-    }
-
-    const copyTrigger = () => {
-        if (isMultipleSelected()) {
-            const selectedTriggers = selectedTriggerIndices.map(index => value[index]).filter(Boolean)
-            clipboard = {
-                type: 'trigger',
-                value: safeStructuredClone(selectedTriggers)
-            }
-        } else {
-            clipboard = {
-                type: 'trigger',
-                value: safeStructuredClone([value[selectedIndex]])
-            }
-        }
-    }
-
-    const pasteTrigger = async () => {
-        if(clipboard?.type !== 'trigger'){
-            return
-        }
-
-        let insertIndex = selectedIndex
-        for(const trigger of clipboard.value){
-            value.splice(insertIndex, 0, safeStructuredClone(trigger))
-            insertIndex += 1
-        }
-        selectedIndex = insertIndex - 1
-        clearTriggerSelection()
-    }
-
-    const deleteTrigger = () => {
-        if (isMultipleSelected()) {
-            if (selectedTriggerIndices.length >= value.length - 1) {
-                return
-            }
-            
-            const sortedIndices = [...selectedTriggerIndices].sort((a, b) => b - a)
-            for (const index of sortedIndices) {
-                if (index > 0 && index < value.length) {
-                    value.splice(index, 1)
-                }
-            }
-            
-            clearTriggerSelection()
-            selectedIndex = Math.max(1, Math.min(selectedIndex, value.length - 1))
-        } else {
-            if(value.length <= 2){
-                return
-            }
-            value.splice(selectedIndex, 1)
-            selectedIndex -= 1
-            if(selectedIndex < 1){
-                selectedIndex = 1
-            }
-            clearTriggerSelection()
-        }
-    }
-
-    const moveTrigger = (fromIndex: number, toIndex: number) => {
-        if (fromIndex === toIndex || fromIndex === 0 || toIndex === 0) return;
-        if (fromIndex < 0 || toIndex < 0 || fromIndex >= value.length || toIndex > value.length) return;
-        if (!value[fromIndex]) return;
-        
-        if (isMultipleSelected() && isTriggerSelected(fromIndex)) {
-            moveMultipleTriggers(toIndex);
-        } else {
-            let triggers = [...value];
-            const movedItem = triggers.splice(fromIndex, 1)[0];
-            if (!movedItem) return;
-            
-            const adjustedToIndex = fromIndex < toIndex ? toIndex - 1 : toIndex;
-            triggers.splice(adjustedToIndex, 0, movedItem);
-            
-            if (selectedIndex === fromIndex) {
-                selectedIndex = adjustedToIndex;
-            } else if (fromIndex < selectedIndex && adjustedToIndex >= selectedIndex) {
-                selectedIndex = selectedIndex - 1;
-            } else if (fromIndex > selectedIndex && adjustedToIndex <= selectedIndex) {
-                selectedIndex = selectedIndex + 1;
-            }
-            
-            value = triggers;
-        }
-    }
-
-    const moveMultipleTriggers = (toIndex: number) => {
-        const sortedIndices = [...selectedTriggerIndices].sort((a, b) => a - b);
-        const triggersToMove = sortedIndices.map(index => value[index]);
-        
-        let triggers = [...value];
-        
-        for (let i = sortedIndices.length - 1; i >= 0; i--) {
-            triggers.splice(sortedIndices[i], 1);
-        }
-        
-        let insertIndex = toIndex;
-        for (let i = 0; i < sortedIndices.length; i++) {
-            if (sortedIndices[i] < toIndex) {
-                insertIndex--;
-            }
-        }
-        
-        insertIndex = Math.max(1, insertIndex);
-        
-        for (let i = 0; i < triggersToMove.length; i++) {
-            triggers.splice(insertIndex + i, 0, triggersToMove[i]);
-        }
-        
-        const newSelectedIndices = [];
-        for (let i = 0; i < triggersToMove.length; i++) {
-            newSelectedIndices.push(insertIndex + i);
-        }
-        
-        selectedTriggerIndices = newSelectedIndices;
-        selectedIndex = newSelectedIndices[0];
-        lastSelectedTriggerIndex = newSelectedIndices[0];
-        
-        value = triggers;
-    }
-
-    const isTriggerDrag = (e: DragEvent) => {
-        return e.dataTransfer?.types.includes(RISU_TRIGGER_DRAG_TYPE) ?? false;
-    }
-
-    const handleTriggerAutoScroll = (e: DragEvent) => {
-        if (!isMobileScreen && isDragging && triggerScrollRef && isTriggerDrag(e)) {
-            const rect = triggerScrollRef.getBoundingClientRect()
-            const autoScrollDirection = scrollManager.checkAutoScrollZone(e.clientY, rect)
-
-            if (autoScrollDirection) {
-                scrollManager.startAutoScroll(triggerScrollRef, autoScrollDirection)
-            } else {
-                scrollManager.stopAutoScroll()
-            }
-        }
-    }
-
-    const handleTriggerDragOver = (e: DragEvent) => {
-        if (!isMobileScreen && isTriggerDrag(e)) {
-            handleTriggerAutoScroll(e)
-            e.preventDefault()
-            e.stopPropagation()
-            if (e.dataTransfer) {
-                e.dataTransfer.dropEffect = 'move'
-            }
-        }
-    }
-
-    const markTriggerDrag = (e: DragEvent, index: number) => {
-        if (!e.dataTransfer) return;
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', 'trigger');
-        e.dataTransfer.setData(RISU_TRIGGER_DRAG_TYPE, index.toString());
-    }
-
-    const handleTriggerDrop = (targetIndex: number, e: DragEvent) => {
-        if (!isTriggerDrag(e)) {
-            return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        const sourceIndex = parseInt(e.dataTransfer?.getData(RISU_TRIGGER_DRAG_TYPE) || '0');
-        moveTrigger(sourceIndex, targetIndex);
-    }
-
-    const getBlockRange = (startIndex: number): { start: number, end: number } => {
-        if (!value || !value[selectedIndex] || !value[selectedIndex].effect) {
-            return { start: startIndex, end: startIndex };
-        }
-        
-        const effects = value[selectedIndex].effect;
-        const startEffect = effects[startIndex] as triggerEffectV2;
-        
-        if (!startEffect || 
-            (startEffect.type !== 'v2If' && startEffect.type !== 'v2IfAdvanced' && 
-             startEffect.type !== 'v2Loop' && startEffect.type !== 'v2LoopNTimes')) {
-            return { start: startIndex, end: startIndex };
-        }
-        
-        let pointer = startIndex + 1;
-        const indent = startEffect.indent;
-        
-        while (pointer < effects.length) {
-            const currentEffect = effects[pointer] as triggerEffectV2;
-            if (currentEffect.type === 'v2EndIndent' && currentEffect.indent === indent + 1) {
-                let endIndex = pointer;
-                
-                if (pointer + 1 < effects.length) {
-                    const nextEffect = effects[pointer + 1] as triggerEffectV2;
-                    if (nextEffect.type === 'v2Else' && nextEffect.indent === indent) {
-                        pointer += 2;
-                        while (pointer < effects.length) {
-                            const elseEffect = effects[pointer] as triggerEffectV2;
-                            if (elseEffect.type === 'v2EndIndent' && elseEffect.indent === indent + 1) {
-                                endIndex = pointer;
-                                break;
-                            }
-                            pointer++;
-                        }
-                    }
-                }
-                
-                return { start: startIndex, end: endIndex };
-            }
-            pointer++;
-        }
-        
-        return { start: startIndex, end: startIndex };
-    }
-
-    const canMoveEffect = (fromIndex: number, toIndex: number): boolean => {
-        if (!value || !value[selectedIndex] || !value[selectedIndex].effect) return false;
-        if (fromIndex === toIndex) return false;
-        if (fromIndex < 0 || toIndex < 0) return false;
-        if (fromIndex >= value[selectedIndex].effect.length || toIndex > value[selectedIndex].effect.length) return false;
-        
-        const fromEffect = value[selectedIndex].effect[fromIndex] as triggerEffectV2;
-        if (!fromEffect) return false;
-        
-        if (fromEffect.type === 'v2EndIndent' || fromEffect.type === 'v2Else') {
-            return false;
-        }
-        
-        if (fromEffect.type === 'v2If' || fromEffect.type === 'v2IfAdvanced' || 
-            fromEffect.type === 'v2Loop' || fromEffect.type === 'v2LoopNTimes') {
-            const blockRange = getBlockRange(fromIndex);
-            
-            if (toIndex > blockRange.start && toIndex <= blockRange.end + 1) {
-                return false;
-            }
-        }
-        
-        if (toIndex < value[selectedIndex].effect.length) {
-            const targetEffect = value[selectedIndex].effect[toIndex] as triggerEffectV2;
-            if (targetEffect && targetEffect.type === 'v2Else' && toIndex > 0) {
-                const prevEffect = value[selectedIndex].effect[toIndex - 1] as triggerEffectV2;
-                if (prevEffect && prevEffect.type === 'v2EndIndent') {
-                    const blockIndent = prevEffect.indent - 1;
-                    for (let i = toIndex - 2; i >= 0; i--) {
-                        const checkEffect = value[selectedIndex].effect[i] as triggerEffectV2;
-                        if (checkEffect.indent === blockIndent) {
-                            if (checkEffect.type === 'v2If' || checkEffect.type === 'v2IfAdvanced') {
-                                return false;
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        if (toIndex > 0 && toIndex < value[selectedIndex].effect.length) {
-            const prevEffect = value[selectedIndex].effect[toIndex - 1] as triggerEffectV2;
-            const targetEffect = value[selectedIndex].effect[toIndex] as triggerEffectV2;
-            
-            if (prevEffect && prevEffect.type === 'v2EndIndent' && 
-                targetEffect && targetEffect.type === 'v2Else') {
-                return false;
-            }
-        }
-
-        try {
-            const targetIndent = getInsertIndent(toIndex);
-            if (targetIndent < 0 || targetIndent > 10) {
-                return false;
-            }
-        } catch(e) {
-            return false;
-        }
-        
-        return true;
-    }
-
-    const moveEffect = (fromIndex: number, toIndex: number) => {
-        if (!canMoveEffect(fromIndex, toIndex)) return;
-        
-        let effects = [...value[selectedIndex].effect];
-        const fromEffect = effects[fromIndex] as triggerEffectV2;
-        
-        if (fromEffect.type === 'v2If' || fromEffect.type === 'v2IfAdvanced' || 
-            fromEffect.type === 'v2Loop' || fromEffect.type === 'v2LoopNTimes') {
-            
-            const blockRange = getBlockRange(fromIndex);
-            const blockSize = blockRange.end - blockRange.start + 1;
-            
-            const targetIndent = getInsertIndent(toIndex);
-            
-            const movedBlock = effects.splice(blockRange.start, blockSize);
-            if (movedBlock.length === 0) return;
-                
-            const adjustedToIndex = blockRange.start < toIndex ? toIndex - blockSize : toIndex;
-            
-            const originalIndent = (movedBlock[0] as triggerEffectV2).indent;
-            const indentDifference = targetIndent - originalIndent;
-            
-            movedBlock.forEach((effect) => {
-                const effectV2 = effect as triggerEffectV2;
-                effectV2.indent += indentDifference;
-            });
-            
-            effects.splice(adjustedToIndex, 0, ...movedBlock);
-            
-            if (selectedEffectIndex >= blockRange.start && selectedEffectIndex <= blockRange.end) {
-                const offsetInBlock = selectedEffectIndex - blockRange.start;
-                selectedEffectIndex = adjustedToIndex + offsetInBlock;
-            } else if (blockRange.start < selectedEffectIndex && adjustedToIndex >= selectedEffectIndex) {
-                selectedEffectIndex = selectedEffectIndex - blockSize;
-            } else if (blockRange.start > selectedEffectIndex && adjustedToIndex <= selectedEffectIndex) {
-                selectedEffectIndex = selectedEffectIndex + blockSize;
-            }
-            
-        } else {
-            const targetIndent = getInsertIndent(toIndex);
-            
-            const movedItem = effects.splice(fromIndex, 1)[0];
-            if (!movedItem) return;
-            
-            const adjustedToIndex = fromIndex < toIndex ? toIndex - 1 : toIndex;
-            
-            (movedItem as triggerEffectV2).indent = targetIndent;
-            
-            effects.splice(adjustedToIndex, 0, movedItem);
-            
-            if (selectedEffectIndex === fromIndex) {
-                selectedEffectIndex = adjustedToIndex;
-            } else if (fromIndex < selectedEffectIndex && adjustedToIndex >= selectedEffectIndex) {
-                selectedEffectIndex = selectedEffectIndex - 1;
-            } else if (fromIndex > selectedEffectIndex && adjustedToIndex <= selectedEffectIndex) {
-                selectedEffectIndex = selectedEffectIndex + 1;
-            }
-        }
-        
-        value[selectedIndex].effect = effects;
+    function pasteEffectFromClipboard(): void {
+        if (clipboard?.type !== "effect") return;
+        const effects = value.at(selectedIndex)?.effect;
+        if (!effects) return;
+        const insertIndex = selectedEffectIndex === -1 ? effects.length : selectedEffectIndex;
+        selectedEffectIndex = pasteClipboardEffects(effects, clipboard.value, insertIndex);
         updateGuideLines();
     }
 
-    const isEffectDrag = (e: DragEvent) => {
-        return e.dataTransfer?.types.includes(RISU_EFFECT_DRAG_TYPE) ?? false;
+    function deleteSelectedEffect(): void {
+        const trigger = value.at(selectedIndex);
+        if (!trigger) return;
+        selectedEffectIndex = deleteEffectAt(trigger.effect, selectedEffectIndex);
+        updateGuideLines();
     }
 
-    const handleEffectAutoScroll = (e: DragEvent) => {
-        if (!isMobileScreen && isEffectDragging && menu0Container && isEffectDrag(e)) {
-            const rect = menu0Container.getBoundingClientRect()
-            const autoScrollDirection = scrollManager.checkAutoScrollZone(e.clientY, rect)
-
-            if (autoScrollDirection) {
-                scrollManager.startAutoScroll(menu0Container, autoScrollDirection)
-            } else {
-                scrollManager.stopAutoScroll()
-            }
-        }
+    function copyTrigger(): void {
+        clipboard = createTriggerClipboard(value, selectedIndex, selectedTriggerIndices);
     }
 
-    const handleEffectDragOver = (e: DragEvent) => {
-        if (!isMobileScreen && isEffectDragging && isEffectDrag(e)) {
-            handleEffectAutoScroll(e)
-            e.preventDefault()
-            e.stopPropagation()
-            if (e.dataTransfer) {
-                e.dataTransfer.dropEffect = 'move'
-            }
-        }
+    function pasteTriggerFromClipboard(): void {
+        if (clipboard?.type !== "trigger") return;
+        selectedIndex = pasteTriggers(value, clipboard.value, selectedIndex);
+        clearTriggerSelection();
     }
 
-    const markEffectDrag = (e: DragEvent, index: number) => {
-        if (!e.dataTransfer) return;
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', 'effect');
-        e.dataTransfer.setData(RISU_EFFECT_DRAG_TYPE, index.toString());
+    function deleteTrigger(): void {
+        const nextSelected = deleteSelectedTriggers(value, selectedTriggerIndices, selectedIndex);
+        if (nextSelected === null) return;
+        clearTriggerSelection();
+        selectedIndex = nextSelected;
     }
 
-    const handleEffectDrop = (targetIndex: number, e: DragEvent) => {
-        if (!isEffectDrag(e)) {
+    function isValidTriggerMove(fromIndex: number, toIndex: number): boolean {
+        const rangeValid = fromIndex >= 0 && fromIndex < value.length && toIndex >= 0 && toIndex <= value.length;
+        if (!rangeValid) return false;
+        if (fromIndex === 0 || toIndex === 0 || fromIndex === toIndex) return false;
+        return value.at(fromIndex) !== undefined;
+    }
+
+    function applyMultipleTriggerMove(fromIndex: number, toIndex: number): void {
+        const result = moveMultipleTriggersArray(value, selectedTriggerIndices, toIndex);
+        value = result.value;
+        selectedTriggerIndices = result.selectedTriggerIndices;
+        selectedIndex = result.selectedIndex;
+        lastSelectedTriggerIndex = result.lastSelectedTriggerIndex;
+    }
+
+    function moveTrigger(fromIndex: number, toIndex: number): void {
+        if (!isValidTriggerMove(fromIndex, toIndex)) return;
+        if (selectedTriggerIndices.length > 0 && selectedTriggerIndices.includes(fromIndex)) {
+            applyMultipleTriggerMove(fromIndex, toIndex);
             return;
         }
-        e.preventDefault();
-        e.stopPropagation();
-        const sourceIndex = parseInt(e.dataTransfer?.getData(RISU_EFFECT_DRAG_TYPE) || '0');
-        moveEffect(sourceIndex, targetIndex);
-    }
-
-    const handleKeydown = (e:KeyboardEvent) => {
-        if(e.key === 'Escape'){
-            if(contextMenu){
-                contextMenu = false
-                return
-            }
-            if(menuMode === 0){
-                close()
-            }
-            else{
-                if(selectedIndex > 0) {
-                    selectedTriggerIndex = selectedIndex;
-                    selectedEffectIndexSaved = selectedEffectIndex;
-                }
-                menuMode = 0
-            }
-        }
-        if(selectedIndex > 0 && selectedEffectIndex !== -1 && menuMode === 0 && selectMode === 1){
-            if(e.key === 'ArrowUp'){
-                if(selectedEffectIndex > 0){
-                    selectedEffectIndex -= 1
-
-                    if(e.altKey){
-                        const before = value[selectedIndex].effect[selectedEffectIndex] as triggerEffectV2
-                        const after = value[selectedIndex].effect[selectedEffectIndex + 1] as triggerEffectV2
-                        if(
-                            before.type !== 'v2EndIndent' && after.type !== 'v2EndIndent'
-                            && before.type !== 'v2If' && after.type !== 'v2If'
-                            && before.type !== 'v2IfAdvanced' && after.type !== 'v2IfAdvanced'
-                            && before.type !== 'v2Loop' && after.type !== 'v2Loop'
-                            && before.type !== 'v2LoopNTimes' && after.type !== 'v2LoopNTimes'
-                            && before.indent === after.indent
-                        ){
-                            value[selectedIndex].effect[selectedEffectIndex] = after
-                            value[selectedIndex].effect[selectedEffectIndex + 1] = before
-                        }
-                    }
-                }
-                e.preventDefault()
-            }
-            if(e.key === 'ArrowDown'){
-                if(selectedEffectIndex < value[selectedIndex].effect.length - 1){
-                    selectedEffectIndex += 1
-
-                    if(e.altKey){
-                        const before = value[selectedIndex].effect[selectedEffectIndex] as triggerEffectV2
-                        const after = value[selectedIndex].effect[selectedEffectIndex - 1] as triggerEffectV2
-                        if(
-                            before.type !== 'v2EndIndent' && after.type !== 'v2EndIndent'
-                            && before.type !== 'v2If' && after.type !== 'v2If'
-                            && before.type !== 'v2IfAdvanced' && after.type !== 'v2IfAdvanced'
-                            && before.type !== 'v2Loop' && after.type !== 'v2Loop'
-                            && before.type !== 'v2LoopNTimes' && after.type !== 'v2LoopNTimes'
-                            && before.indent === after.indent
-                        ){
-                            value[selectedIndex].effect[selectedEffectIndex] = after
-                            value[selectedIndex].effect[selectedEffectIndex - 1] = before
-                        }
-                    }
-                }
-                e.preventDefault()
-            }
-            if(e.key === 'c' && e.ctrlKey){
-                copyEffect()
-                e.preventDefault()
-            }
-            if(e.key === 'v' && e.ctrlKey){
-                //paste
-                pasteEffect()
-                e.preventDefault()
-            }
-            if(e.key === 'Delete'){
-                deleteEffect()
-                e.preventDefault()
-            }
-        }
-        if(selectedIndex > 0 && menuMode === 0 && selectMode === 0){
-            if(e.key === 'ArrowUp'){
-                if(selectedIndex > 1){
-                    selectedIndex -= 1
-
-                    if(e.altKey){
-                        const before = value[selectedIndex]
-                        const after = value[selectedIndex + 1]
-                        value[selectedIndex] = after
-                        value[selectedIndex + 1] = before
-                    }
-                }
-                e.preventDefault()
-            }
-            if(e.key === 'ArrowDown'){
-                if(selectedIndex < value.length - 1){
-                    selectedIndex += 1
-
-                    if(e.altKey){
-                        const before = value[selectedIndex]
-                        const after = value[selectedIndex - 1]
-                        value[selectedIndex] = after
-                        value[selectedIndex - 1] = before
-                    }
-                }
-                e.preventDefault()
-            }
-            if(e.key === 'c' && e.ctrlKey){
-                copyTrigger()
-                e.preventDefault()
-            }
-            if(e.key === 'v' && e.ctrlKey){
-                pasteTrigger()
-                e.preventDefault()
-            }
-            //Delete is forrbidden due to the fact that misclicks can cause huge data loss
+        const result = moveSingleTrigger(value, fromIndex, toIndex, selectedIndex);
+        if (result) {
+            value = result.value;
+            selectedIndex = result.selectedIndex;
         }
     }
 
-    const handleContextMenu = (e: MouseEvent, mode: number, effectIndex: number = -1, effect: triggerEffect | null = null) => {
-        contextMenu = true
-        selectMode = mode
-        
-        const clickPos = {x: e.clientX, y: e.clientY}
-        
-        const yPosition = clickPos.y > (window.innerHeight * 0.75)
-            ? `bottom: ${window.innerHeight - clickPos.y}px;`
-            : `top: ${clickPos.y}px;`
-        
-        const xPosition = clickPos.x > (window.innerWidth * 0.75)
-            ? `right: ${window.innerWidth - clickPos.x}px;`
-            : `left: ${clickPos.x}px;`
-        
-        contextMenuLoc = {
-            x: clickPos.x, 
-            y: clickPos.y,
-            style: `${yPosition} ${xPosition}`
-        }
-        
-        if (mode === 1) {
-            selectedEffectIndex = effectIndex
-            
-            if (effect) {
-                editTrigger = effect as triggerEffectV2
-            }
-        } else if (mode === 0) {
-            if (!isTriggerSelected(effectIndex)) {
-                selectedTriggerIndices = [effectIndex]
-                lastSelectedTriggerIndex = effectIndex
-                selectedIndex = effectIndex
-            }
-        }
-        
-        e.preventDefault()
-        e.stopPropagation()
+    function moveEffect(fromIndex: number, toIndex: number): void {
+        const trigger = value.at(selectedIndex);
+        if (!trigger) return;
+        const moved = moveEffectInArray(trigger.effect, fromIndex, toIndex, selectedEffectIndex);
+        if (!moved) return;
+        trigger.effect = moved.effects;
+        selectedEffectIndex = moved.selectedEffectIndex;
+        updateGuideLines();
     }
 
-    const formatEffectDisplay = (effect:triggerEffect) => {
-        const type = effect.type
-
-        if(!checkSupported(type)){
-            return `<span class="text-red-500">${m.triggerDesc_v2UnsupportedTriggerDesc()}</span>`
+    function editEffectFromMenu(): void {
+        contextMenu = false;
+        const trigger = value.at(selectedIndex);
+        if (!trigger) return;
+        const effect = trigger.effect.at(selectedEffectIndex);
+        if (!effect) return;
+        if (effect.type === "v2If" || effect.type === "v2IfAdvanced") {
+            addElse = hasExistingElse(trigger.effect, selectedEffectIndex);
         }
-
-        const txt = (getTriggerDescription(type + 'Desc') || type).replace(/{{(.+?)}}/g, (match, p1) => {
-            const d = getEffectField(effect, p1)
-            
-            if(type === 'v2Comment' && p1 === 'value') {
-                return `<span class="text-gray-400">${d || ''}</span>`
-            }
-            
-            if(typeof d === 'boolean'){
-                return `<span class="text-blue-500">${d ? 'true' : 'false'}</span>`
-            }
-            
-            if(p1.endsWith('Type')){
-                return `<span class="text-blue-500">${d || 'null' }</span>`
-            }
-            if(p1 === 'condition' || p1 === 'operator'){
-                return `<span class="text-green-500">${d || 'null'}</span>`
-            }
-            if(getEffectField(effect, p1 + 'Type') === 'var'){
-                return `<span class="text-yellow-500">${d || 'null'}</span>`
-            }
-            if(getEffectField(effect, p1 + 'Type') === 'value'){
-                return `<span class="text-green-500">"${d}"</span>`
-            }
-            if(effect.type === 'v2If' && p1 === 'source'){
-                return `<span class="text-yellow-500">${d || 'null'}</span>`
-            }
-            if(effect.type === 'v2SetVar' && p1 === 'var'){
-                return `<span class="text-yellow-500">${d || 'null'}</span>`
-            }
-            if(effect.type === 'v2DeclareLocalVar' && p1 === 'var'){
-                return `<span class="text-cyan-500">${d || 'null'}</span>`
-            }
-            return `<span class="text-blue-500">${d || 'null'}</span>`
-        })
-
-        if(type === 'v2Comment') {
-            return `<div class="text-gray-500 italic line-clamp-4" style="margin-left:${(effect as triggerEffectV2).indent}rem; word-break: break-all; overflow-wrap: break-word;">// ${txt}</div>`
+        if (selectedIndex > 0) {
+            selectedTriggerIndex = selectedIndex;
+            selectedEffectIndexSaved = selectedEffectIndex;
         }
-
-        return `<div class="text-purple-500 line-clamp-4" style="margin-left:${(effect as triggerEffectV2).indent}rem; word-break: break-all; overflow-wrap: break-word;">${txt}</div>`
-    }
-    
-    const updateGuideLines = () => {
-        guideLineKey += 1
+        menuMode = 3;
     }
 
+    function copyEffectFromMenu(): void {
+        copySelectedEffect();
+        contextMenu = false;
+    }
 
+    function deleteEffectFromMenu(): void {
+        deleteSelectedEffect();
+        contextMenu = false;
+    }
 
+    function pasteEffectFromMenu(): void {
+        pasteEffectFromClipboard();
+        contextMenu = false;
+    }
+
+    function copyTriggerFromMenu(): void {
+        copyTrigger();
+        contextMenu = false;
+    }
+
+    function pasteTriggerFromMenu(): void {
+        pasteTriggerFromClipboard();
+        contextMenu = false;
+    }
+
+    function deleteTriggerFromMenu(): void {
+        deleteTrigger();
+        contextMenu = false;
+    }
+
+    function handlePickerBack(): void {
+        if (selectedIndex > 0) {
+            selectedTriggerIndex = selectedIndex;
+            selectedEffectIndexSaved = selectedEffectIndex;
+        }
+        menuMode = 0;
+    }
+
+    function handleSelectTriggerType(type: string): void {
+        const nextEffect = createDefaultEffect(type);
+        if (nextEffect) {
+            editTrigger = nextEffect;
+        }
+        if (selectedIndex > 0) {
+            selectedTriggerIndex = selectedIndex;
+            selectedEffectIndexSaved = selectedEffectIndex;
+        }
+        menuMode = 2;
+    }
+
+    function handleEscapeKey(): void {
+        if (contextMenu) {
+            contextMenu = false;
+            return;
+        }
+        if (menuMode === 0) {
+            close();
+            return;
+        }
+        if (selectedIndex > 0) {
+            selectedTriggerIndex = selectedIndex;
+            selectedEffectIndexSaved = selectedEffectIndex;
+        }
+        menuMode = 0;
+    }
+
+    function moveEffectSelectionUp(event: KeyboardEvent, effects: triggerEffect[]): void {
+        if (selectedEffectIndex > 0) {
+            selectedEffectIndex -= 1;
+            if (event.altKey) {
+                swapEffectPair(effects, selectedEffectIndex, selectedEffectIndex + 1);
+            }
+        }
+        event.preventDefault();
+    }
+
+    function moveEffectSelectionDown(event: KeyboardEvent, effects: triggerEffect[]): void {
+        if (selectedEffectIndex < effects.length - 1) {
+            selectedEffectIndex += 1;
+            if (event.altKey) {
+                swapEffectPair(effects, selectedEffectIndex, selectedEffectIndex - 1);
+            }
+        }
+        event.preventDefault();
+    }
+
+    function handleEffectShortcutKey(event: KeyboardEvent): void {
+        if (event.key === "c" && event.ctrlKey) {
+            copySelectedEffect();
+            event.preventDefault();
+            return;
+        }
+        if (event.key === "v" && event.ctrlKey) {
+            pasteEffectFromClipboard();
+            event.preventDefault();
+            return;
+        }
+        if (event.key === "Delete") {
+            deleteSelectedEffect();
+            event.preventDefault();
+        }
+    }
+
+    function handleEffectModeKeydown(event: KeyboardEvent): void {
+        if (!(selectedIndex > 0 && selectedEffectIndex !== -1 && menuMode === 0 && selectMode === 1)) return;
+        const effects = value.at(selectedIndex)?.effect;
+        if (!effects) return;
+        if (event.key === "ArrowUp") {
+            moveEffectSelectionUp(event, effects);
+            return;
+        }
+        if (event.key === "ArrowDown") {
+            moveEffectSelectionDown(event, effects);
+            return;
+        }
+        handleEffectShortcutKey(event);
+    }
+
+    function moveTriggerSelectionUp(event: KeyboardEvent): void {
+        if (selectedIndex > 1) {
+            selectedIndex -= 1;
+            if (event.altKey) {
+                const before = value.at(selectedIndex);
+                const after = value.at(selectedIndex + 1);
+                if (before && after) {
+                    value[selectedIndex] = after;
+                    value[selectedIndex + 1] = before;
+                }
+            }
+        }
+        event.preventDefault();
+    }
+
+    function moveTriggerSelectionDown(event: KeyboardEvent): void {
+        if (selectedIndex < value.length - 1) {
+            selectedIndex += 1;
+            if (event.altKey) {
+                const before = value.at(selectedIndex);
+                const after = value.at(selectedIndex - 1);
+                if (before && after) {
+                    value[selectedIndex] = after;
+                    value[selectedIndex - 1] = before;
+                }
+            }
+        }
+        event.preventDefault();
+    }
+
+    function handleTriggerModeKeydown(event: KeyboardEvent): void {
+        if (!(selectedIndex > 0 && menuMode === 0 && selectMode === 0)) return;
+        if (event.key === "ArrowUp") {
+            moveTriggerSelectionUp(event);
+            return;
+        }
+        if (event.key === "ArrowDown") {
+            moveTriggerSelectionDown(event);
+            return;
+        }
+        if (event.key === "c" && event.ctrlKey) {
+            copyTrigger();
+            event.preventDefault();
+            return;
+        }
+        if (event.key === "v" && event.ctrlKey) {
+            pasteTriggerFromClipboard();
+            event.preventDefault();
+        }
+    }
+
+    function handleKeydown(event: KeyboardEvent): void {
+        if (event.key === "Escape") {
+            handleEscapeKey();
+            return;
+        }
+        handleEffectModeKeydown(event);
+        handleTriggerModeKeydown(event);
+    }
 
     onMount(() => {
         const checkMobileScreen = () => {
-            isMobileScreen = window.innerWidth < 768
-        }
-        
-        checkMobileScreen()
-        window.addEventListener('resize', checkMobileScreen)
-        
-        window.addEventListener('keydown', handleKeydown);
-        window.addEventListener('resize', updateGuideLines);
-        
-        const handleGlobalClick = (e: MouseEvent) => {
+            isMobileScreen = window.innerWidth < 768;
+        };
+        checkMobileScreen();
+        window.addEventListener("resize", checkMobileScreen);
+        window.addEventListener("keydown", handleKeydown);
+        window.addEventListener("resize", updateGuideLines);
+        const handleGlobalClick = () => {
             if (contextMenu) {
-                contextMenu = false
+                contextMenu = false;
             }
-        }
-        
-        const handleGlobalContextMenu = (e: MouseEvent) => {
+        };
+        const handleGlobalContextMenu = (event: MouseEvent) => {
             if (contextMenu) {
-                e.preventDefault()
+                event.preventDefault();
             }
-        }
-        
-        document.addEventListener('click', handleGlobalClick, true);
-        document.addEventListener('contextmenu', handleGlobalContextMenu, true);
-        
+        };
+        document.addEventListener("click", handleGlobalClick, true);
+        document.addEventListener("contextmenu", handleGlobalContextMenu, true);
         return () => {
-            window.removeEventListener('resize', checkMobileScreen)
-            document.removeEventListener('click', handleGlobalClick, true);
-            document.removeEventListener('contextmenu', handleGlobalContextMenu, true);
-        }
-    })
+            window.removeEventListener("resize", checkMobileScreen);
+            document.removeEventListener("click", handleGlobalClick, true);
+            document.removeEventListener("contextmenu", handleGlobalContextMenu, true);
+        };
+    });
 
     onDestroy(() => {
-        window.removeEventListener('keydown', handleKeydown);
-        window.removeEventListener('resize', updateGuideLines);
+        window.removeEventListener("keydown", handleKeydown);
+        window.removeEventListener("resize", updateGuideLines);
         scrollManager.stopAutoScroll();
-    })
+    });
 </script>
 
 <div
     class="contain w-full max-w-full mt-2 flex flex-col border-selected border-1 bg-darkbg rounded-md"
 >
-    <Button onclick={(e) => {
-        e.stopPropagation()
-        menuMode = 0
-        selectedIndex = 1
-        selectedTriggerIndices = [1]
-        lastSelectedTriggerIndex = 1
-        selectedTriggerIndex = 1
-    }}>
+    <Button onclick={handleOpenEditor}>
         {m.edit()}
     </Button>
 </div>
-
-
-
 
 {#if selectedIndex > 0}
 <Portal>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="text-textcolor absolute top-0 bottom-0 bg-black/50 max-w-full w-full h-full z-[920] flex justify-center items-center" 
-         onclick={(e) => {
-             if (e.target === e.currentTarget) {
-                 contextMenu = false
+    <div class="text-textcolor absolute top-0 bottom-0 bg-black/50 max-w-full w-full h-full z-[920] flex justify-center items-center"
+         onclick={(event) => {
+             if (event.target === event.currentTarget) {
+                 contextMenu = false;
                  if (menuMode === 0) {
-                     clearTriggerSelection()
+                     clearTriggerSelection();
                  }
              }
          }}
-         oncontextmenu={(e) => {
-             if (e.target === e.currentTarget) {
-                 e.preventDefault()
-                 contextMenu = false
+         oncontextmenu={(event) => {
+             if (event.target === event.currentTarget) {
+                 event.preventDefault();
+                 contextMenu = false;
              }
          }}
     >
         {#if contextMenu}
-            <div class="absolute flex-col gap-2 w-28 p-2 flex bg-darkbg border border-darkborderc rounded-md z-50" style={contextMenuLoc.style} 
-                 onclick={(e) => {
-                     e.stopPropagation()
-                 }}
-                 oncontextmenu={(e) => {
-                     e.preventDefault()
-                     e.stopPropagation()
-                 }}
-            >
-                {#if selectedTriggerIndices.length > 1 && selectMode === 0}
-                    <div class="text-textcolor2 text-xs border-b border-darkborderc pb-2 mb-2">
-                        {selectedTriggerIndices.length} selected
-                    </div>
-                {/if}
-                
-                {#if selectMode === 1}
-                    {#if selectedEffectIndex !== -1 && value[selectedIndex].effect[selectedEffectIndex].type !== 'v2EndIndent'}
-                        <button class="text-textcolor2 hover:text-textcolor" onclick={(e) => {
-                            e.stopPropagation()
-                            const currentEffect = value[selectedIndex].effect[selectedEffectIndex] as triggerEffectV2
-                            if(currentEffect.type === 'v2If' || currentEffect.type === 'v2IfAdvanced'){
-                                let hasExistingElse = false
-                                let pointer = selectedEffectIndex + 1
-                                let indent = currentEffect.indent
-                                
-                                while(pointer < value[selectedIndex].effect.length){
-                                    const effect = value[selectedIndex].effect[pointer] as triggerEffectV2
-                                    if(effect.type === 'v2EndIndent' && effect.indent === indent + 1){
-                                        if(pointer + 1 < value[selectedIndex].effect.length){
-                                            const nextEffect = value[selectedIndex].effect[pointer + 1] as triggerEffectV2
-                                            if(nextEffect.type === 'v2Else' && nextEffect.indent === indent){
-                                                hasExistingElse = true
-                                            }
-                                        }
-                                        break
-                                    }
-                                    pointer++
-                                }
-                                
-                                addElse = hasExistingElse
-                            }
-                            
-                            if(selectedIndex > 0) {
-                                selectedTriggerIndex = selectedIndex;
-                                selectedEffectIndexSaved = selectedEffectIndex;
-                            }
-                            menuMode = 3
-                            contextMenu = false
-                        }}>
-                            {m.edit()}
-                        </button>
-                        
-                        <button class="text-textcolor2 hover:text-textcolor" onclick={(e) => {
-                            e.stopPropagation()
-                            copyEffect()
-                            contextMenu = false
-                        }}>
-                            {m.copy()}
-                        </button>
-                        
-                        <button class="text-textcolor2 hover:text-textcolor" onclick={(e) => {
-                            e.stopPropagation()
-                            deleteEffect()
-                            contextMenu = false
-                        }}>
-                            {m.remove()}
-                        </button>
-                    {/if}
-                    
-                    <button class="text-textcolor2 hover:text-textcolor" onclick={(e) => {
-                        e.stopPropagation()
-                        pasteEffect()
-                        contextMenu = false
-                    }}>
-                        {m.paste()}
-                    </button>
-                    
-                {:else if selectMode === 0}
-                    <button class="text-textcolor2 hover:text-textcolor" onclick={(e) => {
-                        e.stopPropagation()
-                        copyTrigger()
-                        contextMenu = false
-                    }}>
-                        {m.copy()}
-                    </button>
-                    
-                    <button class="text-textcolor2 hover:text-textcolor" onclick={(e) => {
-                        e.stopPropagation()
-                        pasteTrigger()
-                        contextMenu = false
-                    }}>
-                        {m.paste()}
-                    </button>
-                    
-                    <button class="text-textcolor2 hover:text-textcolor" onclick={(e) => {
-                        e.stopPropagation()
-                        deleteTrigger()
-                        contextMenu = false
-                    }}>
-                        {m.remove()}
-                    </button>
-                {/if}
-            </div>
+            <TriggerV2ContextMenu
+                style={contextMenuLoc.style}
+                selectedTriggerIndices={selectedTriggerIndices}
+                selectMode={selectMode}
+                {currentEffect}
+                onEditEffect={editEffectFromMenu}
+                onCopyEffect={copyEffectFromMenu}
+                onDeleteEffect={deleteEffectFromMenu}
+                onPasteEffect={pasteEffectFromMenu}
+                onCopyTrigger={copyTriggerFromMenu}
+                onPasteTrigger={pasteTriggerFromMenu}
+                onDeleteTrigger={deleteTriggerFromMenu}
+            />
         {/if}
-        <div class="max-w-full p-2 border border-darkborderc bg-bgcolor flex max-h-full flex-col-reverse md:flex-row overflow-y-auto md:overflow-y-visible" 
-             class:w-7xl={menuMode === 0} 
-             class:w-3xl={menuMode !== 0} 
-             class:h-full={menuMode!==2}
-             onclick={(e) => {
+        <div class="max-w-full p-2 border border-darkborderc bg-bgcolor flex max-h-full flex-col-reverse md:flex-row overflow-y-auto md:overflow-y-visible"
+             class:w-7xl={menuMode === 0}
+             class:w-3xl={menuMode !== 0}
+             class:h-full={menuMode !== 2}
+             onclick={() => {
                  if (contextMenu) {
-                     contextMenu = false
+                     contextMenu = false;
                  }
              }}
-             oncontextmenu={(e) => {
+             oncontextmenu={(event) => {
                  if (contextMenu) {
-                     e.preventDefault()
+                     event.preventDefault();
                  }
              }}
         >
             {#if menuMode === 0}
-                <div class="pr-2 md:w-96 flex flex-col md:h-full mt-2 md:mt-0">
-                    <div class="flex-1 flex flex-col overflow-y-auto" bind:this={triggerScrollRef} onscroll={scrollManager.handleTriggerScroll} 
-                         ondragover={handleTriggerDragOver}
-                         ondragleave={(e) => {
-                             if (!isMobileScreen) {
-                                 const rect = e.currentTarget.getBoundingClientRect()
-                                 const mouseX = e.clientX
-                                 const mouseY = e.clientY
-                                 
-                                 if (mouseX < rect.left || mouseX > rect.right || 
-                                     mouseY < rect.top || mouseY > rect.bottom) {
-                                     dragOverIndex = -1
-                                     scrollManager.stopAutoScroll()
-                                 }
-                             }
-                         }}>
-                        {#each value as trigger, i}
-                            {#if i === 0}
-                                <!-- Header, skip the first trigger -->
-                            {:else}
-                                                        <div class="w-full h-0.5 min-h-0.5 transition-all duration-200" 
-                            class:hover:bg-gray-600={!isMobileScreen && !isDragging}
-                            class:h-0.5={!isDragging || dragOverIndex !== i}
-                            class:h-1={isDragging && dragOverIndex === i}
-                            class:bg-blue-500={isDragging && dragOverIndex === i}
-                            class:shadow-lg={isDragging && dragOverIndex === i}
-                            role="listitem"
-                            ondragover={handleTriggerDragOver}
-                            ondrop={(e) => {
-                                if (!isMobileScreen) {
-                                    handleTriggerDrop(i, e)
-                                    dragOverIndex = -1
-                                }
-                            }}>
-                        </div>
-                                
-                                <button
-                                    class="p-2 text-start trigger-item select-none"
-                                    class:hover:cursor-grab={!isMobileScreen}
-                                    class:active:cursor-grabbing={!isMobileScreen}
-                                    class:text-textcolor2={!isTriggerSelected(i) && selectedIndex !== i}
-                                    class:text-textcolor={isTriggerSelected(i) || selectedIndex === i}
-                                    class:hover:text-textcolor={!isTriggerSelected(i) && selectedIndex !== i}
-                                    class:bg-darkbg={selectedIndex === i && !isMultipleSelected()}
-                                    class:bg-selected={isTriggerSelected(i)}
-                                    style="user-select: none;"
-                                    draggable={!isMobileScreen}
-                                    ondragstart={(e) => {
-                                        if (isMobileScreen) {
-                                            e.preventDefault()
-                                            return
-                                        }
-                                        isDragging = true
-                                        markTriggerDrag(e, i)
-                                        
-                                        const dragElement = document.createElement('div')
-                                        if (isMultipleSelected() && isTriggerSelected(i)) {
-                                            dragElement.textContent = `${selectedTriggerIndices.length} triggers selected`
-                                        } else {
-                                            dragElement.textContent = trigger?.comment || 'Unnamed Trigger'
-                                        }
-                                        dragElement.className = 'absolute -top-96 -left-96 px-4 py-2 bg-darkbg text-textcolor2 rounded-sm text-sm whitespace-nowrap shadow-lg pointer-events-none z-50'
-                                        document.body.appendChild(dragElement)
-                                        e.dataTransfer?.setDragImage(dragElement, 10, 10)
-                                        
-                                        setTimeout(() => {
-                                            document.body.removeChild(dragElement)
-                                        }, 0)
-                                    }}
-                                    ondragend={(e) => {
-                                        isDragging = false
-                                        dragOverIndex = -1
-                                        scrollManager.stopAutoScroll()
-                                    }}
-                                    ondragover={(e) => {
-                                        if (!isMobileScreen && isTriggerDrag(e)) {
-                                            handleTriggerDragOver(e)
-                                            const rect = e.currentTarget.getBoundingClientRect()
-                                            const mouseY = e.clientY
-                                            const elementCenter = rect.top + rect.height / 2
-                                            
-                                            if (mouseY < elementCenter) {
-                                                dragOverIndex = i
-                                            } else {
-                                                dragOverIndex = i + 1
-                                            }
-                                        }
-                                    }}
-                                    ondragleave={(e) => {
-                                        if (!isMobileScreen) {
-                                            const rect = e.currentTarget.getBoundingClientRect()
-                                            const mouseX = e.clientX
-                                            const mouseY = e.clientY
-                                            
-                                            if (mouseX < rect.left || mouseX > rect.right || 
-                                                mouseY < rect.top || mouseY > rect.bottom) {
-                                                dragOverIndex = -1
-                                            }
-                                        }
-                                    }}
-                                    ondrop={(e) => {
-                                        if (!isMobileScreen) {
-                                            handleTriggerDrop(dragOverIndex, e)
-                                            dragOverIndex = -1
-                                        }
-                                    }}
-                                    onclick={(event) => {
-                                        handleTriggerClick(i, event)
-                                    }}
-                                    oncontextmenu={(e) => {
-                                        e.preventDefault()
-                                        handleContextMenu(e, 0, i)
-                                    }}
-                                >
-                                    {trigger?.comment || 'Unnamed Trigger'}
-                                </button>
-                            {/if}
-                        {/each}
-                        
-                        <div class="w-full h-0.5 min-h-0.5 transition-all duration-200" 
-                            class:hover:bg-gray-600={!isMobileScreen && !isDragging}
-                            class:h-0.5={!isDragging || dragOverIndex !== value.length}
-                            class:h-1={isDragging && dragOverIndex === value.length}
-                            class:bg-blue-500={isDragging && dragOverIndex === value.length}
-                            class:shadow-lg={isDragging && dragOverIndex === value.length}
-                            role="listitem"
-                            ondragover={(e) => {
-                                if (!isMobileScreen && isTriggerDrag(e)) {
-                                    handleTriggerDragOver(e)
-                                    dragOverIndex = value.length
-                                }
-                            }} 
-                            ondrop={(e) => {
-                                if (!isMobileScreen) {
-                                    handleTriggerDrop(value.length, e)
-                                    dragOverIndex = -1
-                                }
-                            }}>
-                        </div>
-                    </div>
-                    <div class="flex gap-2">
-                        <button class="p-2 border-t-darkborderc text-start text-textcolor2 hover:text-textcolor focus:bg-bgcolor" onclick={() => {
-                            value.push({
-                                comment: "",
-                                type: "manual",
-                                conditions: [],
-                                effect: []
-                            })
-                            selectedIndex = value.length - 1
-                        }}>
-                            <PlusIcon />
-                        </button>
-                        <button class="p-2 border-t-darkborderc text-start text-textcolor2 hover:text-textcolor focus:bg-bgcolor" onclick={async () => {
-                            const triggersToExport = value.slice(1);
-                            const jsonData = JSON.stringify(triggersToExport, null, 2);
-                            await downloadFile(`triggers-${new Date().getTime()}.json`, jsonData);
-                        }}>
-                            <DownloadIcon />
-                        </button>
-                        <button class="p-2 border-t-darkborderc text-start text-textcolor2 hover:text-textcolor focus:bg-bgcolor" onclick={() => {
-                            importTriggers()
-                        }}>
-                            <UploadIcon />
-                        </button>
-                    </div>
-                    <Button className="mt-2" onclick={(e) => {
-                        e?.stopPropagation();
-                        close();
-                    }}>Close</Button>
-                </div>
-
-                <div class="md:flex-1 bg-darkbg flex-col flex h-svh min-h-svh md:h-auto md:min-h-0">
-                    <div class="mb-0 grid grid-cols-2 items-stretch" onclick={() => {
-                        selectMode = 1
-                        selectedEffectIndex = -1
-                    }}>
-                        <div class="p-2 flex flex-col h-full min-h-18">
-                            <span class="block text-textcolor2">{m.name()}</span>
-                            <div class="flex-1 min-h-10 flex">
-                                <TextInput className="flex-1" value={value && value[selectedIndex] ? (value[selectedIndex].comment || '') : ''} onchange={(e) => {
-                                if (!value || !value[selectedIndex] || selectedIndex < 0 || selectedIndex >= value.length) return;
-                                const comment = e.currentTarget.value
-                                const prev = value[selectedIndex].comment
-                                for(let i = 1; i < value.length; i++){
-                                    if (!value[i] || !value[i].effect) continue;
-                                    for(let j = 0; j < value[i].effect.length; j++){
-                                        const effect = value[i].effect[j]
-                                        if(effect && effect.type === 'v2RunTrigger' && effect.target === prev){
-                                            effect.target = comment
-                                        }
-                                    }
-                                }
-                                value[selectedIndex].comment = comment
-                            }} />
-                            </div>
-                        </div>
-                        <div class="p-2 flex flex-col h-full min-h-18">
-                            <span class="block text-textcolor2">{m.triggerOn()}</span>
-                            {#if value && value[selectedIndex] && selectedIndex >= 0 && selectedIndex < value.length}
-                                <div class="flex-1 min-h-10 flex">
-                                    <SelectInput className="flex-1" bind:value={value[selectedIndex].type}>
-                                    <OptionInput value="start">{m.triggerStart()}</OptionInput>
-                                    <OptionInput value="output">{m.triggerOutput()}</OptionInput>
-                                    <OptionInput value="input">{m.triggerInput()}</OptionInput>
-                                    <OptionInput value="manual">{m.triggerManual()}</OptionInput>
-                                    <OptionInput value="display">{m.editDisplay()}</OptionInput>
-                                    <OptionInput value="request">{m.editProcess()}</OptionInput>
-                                </SelectInput>
-                                </div>
-                            {/if}
-                        </div>
-                    </div>
-
-                    <!-- <div class="mx-2 mb-2 p-2 bg-darkbg2 border border-darkborderc rounded-md">
-                        <div class="flex flex-wrap gap-2">
-                            <button class="px-3 py-1 text-xs bg-blue-600 hover:bg-blue-700 text-white rounded-md transition-colors">
-                                TBD
-                            </button>
-                        </div>
-                    </div> -->
-                    
-                    <div class="border border-darkborderc mx-2 mb-2 rounded-md flex-1 overflow-x-hidden overflow-y-auto relative" bind:this={menu0Container}
-                         onscroll={scrollManager.handleMenu0Scroll}
-                         ondragover={handleEffectDragOver}
-                         ondragleave={(e) => {
-                             if (!isMobileScreen && isEffectDragging) {
-                                 const rect = e.currentTarget.getBoundingClientRect()
-                                 const mouseX = e.clientX
-                                 const mouseY = e.clientY
-                                 
-                                 if (mouseX < rect.left || mouseX > rect.right || 
-                                     mouseY < rect.top || mouseY > rect.bottom) {
-                                     effectDragOverIndex = -1
-                                     scrollManager.stopAutoScroll()
-                                 }
-                             }
-                         }}>
-                        {#key guideLineKey}
-                            {#each (value && value[selectedIndex] && value[selectedIndex].effect) ? value[selectedIndex].effect : [] as effect, i}
-                                {#if effect.type === 'v2If' || effect.type === 'v2IfAdvanced' || effect.type === 'v2Loop' || effect.type === 'v2LoopNTimes' || effect.type === 'v2Else'}
-                                    {@const blockIndent = (effect as triggerEffectV2).indent}
-                                    {@const endIndex = (value && value[selectedIndex] && value[selectedIndex].effect) ? value[selectedIndex].effect.findIndex((e, idx) => 
-                                        idx > i && e.type === 'v2EndIndent' && (e as triggerEffectV2).indent === blockIndent + 1
-                                    ) : -1}
-                                    {#if endIndex !== -1 && effectElements[i] && effectElements[endIndex] && menu0Container}
-                                        {@const startElement = effectElements[i]}
-                                        {@const endElement = effectElements[endIndex]}
-                                        {@const startRect = startElement.getBoundingClientRect()}
-                                        {@const endRect = endElement.getBoundingClientRect()}
-                                        {@const containerRect = menu0Container.getBoundingClientRect()}
-                                        {#if startRect.width > 0 && endRect.width > 0 && startRect.height > 0 && endRect.height > 0}
-                                            {@const startTop = startRect.bottom - containerRect.top + menu0Container.scrollTop}
-                                            {@const endTop = endRect.top - containerRect.top + menu0Container.scrollTop + endRect.height * 0.5}
-                                            {#if endTop > startTop}
-                                                <div 
-                                                    class="absolute w-px bg-gray-600 opacity-40"
-                                                    style="left: {0.5 + blockIndent * 1}rem; top: {startTop}px; height: {endTop - startTop}px;"
-                                                ></div>
-                                                <div 
-                                                    class="absolute h-px bg-gray-600 opacity-40"
-                                                    style="left: {0.5 + blockIndent * 1}rem; top: {endTop}px; width: 0.5rem;"
-                                                ></div>
-                                            {/if}
-                                        {/if}
-                                    {/if}
-                                {/if}
-                            {/each}
-                        {/key}
-                        
-                        {#each (value && value[selectedIndex] && value[selectedIndex].effect) ? value[selectedIndex].effect : [] as effect, i}
-                            <div class="w-full h-0.5 min-h-0.5 transition-all duration-200" 
-                                class:hover:bg-gray-600={!isMobileScreen && !isEffectDragging}
-                                class:h-0.5={!isEffectDragging || effectDragOverIndex !== i}
-                                class:h-1={isEffectDragging && effectDragOverIndex === i}
-                                class:bg-blue-500={isEffectDragging && effectDragOverIndex === i}
-                                class:shadow-lg={isEffectDragging && effectDragOverIndex === i}
-                                role="listitem"
-                                ondragover={handleEffectDragOver}
-                                ondrop={(e) => {
-                                    if (!isMobileScreen && isEffectDragging) {
-                                        handleEffectDrop(i, e)
-                                        effectDragOverIndex = -1
-                                    }
-                                }}>
-                            </div>
-
-                            <div class="flex items-center w-full relative"
-                                class:hover:bg-selected={selectedEffectIndex !== i}
-                                class:bg-selected={selectedEffectIndex === i}
-                                ondragover={(e) => {
-                                    if (!isMobileScreen && isEffectDragging && isEffectDrag(e)) {
-                                        handleEffectDragOver(e)
-                                        const rect = e.currentTarget.getBoundingClientRect()
-                                        const mouseY = e.clientY
-                                        const elementCenter = rect.top + rect.height / 2
-                                        
-                                        if (mouseY < elementCenter) {
-                                            effectDragOverIndex = i
-                                        } else {
-                                            effectDragOverIndex = i + 1
-                                        }
-                                    }
-                                }}
-                                ondragleave={(e) => {
-                                    if (!isMobileScreen && isEffectDragging) {
-                                        const rect = e.currentTarget.getBoundingClientRect()
-                                        const mouseX = e.clientX
-                                        const mouseY = e.clientY
-                                        
-                                        if (mouseX < rect.left || mouseX > rect.right || 
-                                            mouseY < rect.top || mouseY > rect.bottom) {
-                                            effectDragOverIndex = -1
-                                        }
-                                    }
-                                }}
-                                ondrop={(e) => {
-                                    if (!isMobileScreen && isEffectDragging) {
-                                        handleEffectDrop(effectDragOverIndex, e)
-                                        effectDragOverIndex = -1
-                                    }
-                                }}>
-                                <button class="flex-1 p-2 text-start text-purple-500 relative break-all whitespace-normal overflow-hidden"
-                                    bind:this={effectElements[i]}
-                                    onclick={() => {
-                                        if(selectedEffectIndex === i && lastClickTime + 500 > Date.now()){
-                                            if(selectedIndex > 0) {
-                                                selectedTriggerIndex = selectedIndex;
-                                                selectedEffectIndexSaved = selectedEffectIndex;
-                                            }
-                                            menuMode = 1
-                                        }
-
-                                        selectMode = 1
-                                        lastClickTime = Date.now()
-                                        selectedEffectIndex = i
-                                    }}
-                                    oncontextmenu={(e) => handleContextMenu(e, 1, i, effect)}
-                                >
-                                    {#if effect.type === 'v2EndIndent'}
-                                        <div class="text-textcolor" style:margin-left={effect.indent + 'rem'}>...</div>
-                                    {:else}
-                                        {@html formatEffectDisplay(effect)}
-                                    {/if}
-                                </button>
-                                
-                                {#if effect.type !== 'v2EndIndent' && effect.type !== 'v2Else'}
-                                    <div class="w-8 h-full flex items-center justify-center cursor-move opacity-30 hover:opacity-70 transition-opacity"
-                                         draggable={!isMobileScreen}
-                                         onclick={(e) => {
-                                             e.stopPropagation();
-                                         }}
-                                         oncontextmenu={(e) => {
-                                             e.stopPropagation();
-                                             e.preventDefault();
-                                         }}
-                                         ondragstart={(e) => {
-                                             if (isMobileScreen) {
-                                                 e.preventDefault()
-                                                 return
-                                             }
-                                             isEffectDragging = true
-                                             markEffectDrag(e, i)
-                                             
-                                             const dragElement = document.createElement('div')
-                                             dragElement.textContent = formatEffectDisplay(effect).replace(/<[^>]*>/g, '') || 'Effect'
-                                             dragElement.className = 'absolute -top-96 -left-96 px-4 py-2 bg-darkbg text-textcolor2 rounded-sm text-sm whitespace-nowrap shadow-lg pointer-events-none z-50'
-                                             document.body.appendChild(dragElement)
-                                             e.dataTransfer?.setDragImage(dragElement, 10, 10)
-                                             
-                                             setTimeout(() => {
-                                                 document.body.removeChild(dragElement)
-                                             }, 0)
-                                         }}
-                                         ondragend={(e) => {
-                                             isEffectDragging = false
-                                             effectDragOverIndex = -1
-                                             scrollManager.stopAutoScroll()
-                                         }}>
-                                        <div class="text-textcolor2 text-xs select-none">⋮⋮</div>
-                                    </div>
-                                {:else}
-                                    <div class="w-8 h-full flex items-center justify-center">
-                                        <div class="text-textcolor2 opacity-20 text-xs select-none"></div>
-                                    </div>
-                                {/if}
-                            </div>
-                        {/each}
-                        
-                        <div class="w-full h-0.5 min-h-0.5 transition-all duration-200" 
-                            class:hover:bg-gray-600={!isMobileScreen && !isEffectDragging}
-                            class:h-0.5={!isEffectDragging || effectDragOverIndex !== (value && value[selectedIndex] && value[selectedIndex].effect ? value[selectedIndex].effect.length : 0)}
-                            class:h-1={isEffectDragging && effectDragOverIndex === (value && value[selectedIndex] && value[selectedIndex].effect ? value[selectedIndex].effect.length : 0)}
-                            class:bg-blue-500={isEffectDragging && effectDragOverIndex === (value && value[selectedIndex] && value[selectedIndex].effect ? value[selectedIndex].effect.length : 0)}
-                            class:shadow-lg={isEffectDragging && effectDragOverIndex === (value && value[selectedIndex] && value[selectedIndex].effect ? value[selectedIndex].effect.length : 0)}
-                            role="listitem"
-                            ondragover={handleEffectDragOver}
-                            ondrop={(e) => {
-                                if (!isMobileScreen && isEffectDragging) {
-                                    handleEffectDrop(value && value[selectedIndex] && value[selectedIndex].effect ? value[selectedIndex].effect.length : 0, e)
-                                    effectDragOverIndex = -1
-                                }
-                            }}>
-                        </div>
-                        
-                        <button class="p-2 w-full text-start hover:bg-selected" onclick={() => {
-                            //add effect
-                            if(lastClickTime + 500 > Date.now()){
-                                selectedEffectIndex = -1
-                                if(selectedIndex > 0) {
-                                    selectedTriggerIndex = selectedIndex;
-                                    selectedEffectIndexSaved = selectedEffectIndex;
-                                }
-                                menuMode = 1
-                            }
-                            lastClickTime = Date.now()
-                        }} oncontextmenu={(e) => handleContextMenu(e, 1)}>
-                            ...
-                        </button>
-                    </div>
-                </div>
+                <TriggerV2TriggerList
+                    {value}
+                    {selectedIndex}
+                    {selectedTriggerIndices}
+                    {isMobileScreen}
+                    {scrollManager}
+                    bind:triggerScrollRef
+                    bind:isDragging
+                    bind:dragOverIndex
+                    onAddTrigger={handleAddTrigger}
+                    onExport={handleExportTriggers}
+                    onImport={handleImportTriggers}
+                    onClose={close}
+                    onTriggerClick={handleTriggerClick}
+                    onTriggerContextMenu={handleTriggerContextMenu}
+                    onMoveTrigger={moveTrigger}
+                />
+                <TriggerV2EffectPanel
+                    bind:value
+                    {selectedIndex}
+                    bind:selectedEffectIndex
+                    bind:selectedTriggerIndex
+                    bind:selectedEffectIndexSaved
+                    bind:menuMode
+                    bind:selectMode
+                    {guideLineKey}
+                    {isMobileScreen}
+                    bind:menu0Container
+                    {lowLevelAble}
+                    {scrollManager}
+                    onMoveEffect={moveEffect}
+                    onEffectContextMenu={handleEffectPanelContextMenu}
+                />
             {:else if menuMode === 1}
-                <div class="flex-1 bg-darkbg flex flex-col md:flex-row overflow-y-auto md:overflow-y-visible">
-                    <div class="w-full md:w-48 border-b md:border-b-0 md:border-r border-darkborderc flex flex-col">
-                        <div class="p-4 border-b border-darkborderc flex items-center min-h-16">
-                            <button class="border-t-darkborderc text-start text-textcolor2 hover:text-textcolor" onclick={() => {
-                                if(selectedIndex > 0) {
-                                    selectedTriggerIndex = selectedIndex;
-                                    selectedEffectIndexSaved = selectedEffectIndex;
-                                }
-                                menuMode = 0
-                            }}>
-                                <ArrowLeftIcon />
-                            </button>
-                            <h3 class="ml-4 text-lg font-medium text-textcolor md:hidden">{getTriggerCategoryLabel(selectedCategory)}</h3>
-                        </div>
-                        <div class="hidden md:flex md:flex-1 md:flex-col md:overflow-y-auto">
-                            {#each getAvailableCategories() as category}
-                                <button 
-                                    class="w-full p-3 text-left hover:bg-selected hover:text-textcolor transition-colors"
-                                    class:bg-selected={selectedCategory === category}
-                                    class:text-textcolor={selectedCategory === category}
-                                    class:text-textcolor2={selectedCategory !== category}
-                                    onclick={() => {
-                                        selectedCategory = category
-                                    }}
-                                >
-                                    {getTriggerCategoryLabel(category)}
-                                    {#if category === 'Deprecated'}
-                                        <span class="text-xs opacity-60 ml-1">(Deprecated)</span>
-                                    {/if}
-                                </button>
-                            {/each}
-                        </div>
-                        <div class="p-4 border-b border-darkborderc md:hidden">
-                            <SelectInput bind:value={selectedCategory}>
-                                {#each getAvailableCategories() as category}
-                                    <OptionInput value={category}>{getTriggerCategoryLabel(category)}</OptionInput>
-                                {/each}
-                            </SelectInput>
-                        </div>
-                        <div class="hidden md:block p-4 border-t border-darkborderc">
-                            <div class="text-textcolor2 text-xs">
-                                <CheckInput check={settings.showDeprecatedTriggerV2} name={m.showDeprecatedTriggerV2()} grayText onChange={async (value: boolean) => {
-                                    const sql = await getSqlStorage();
-                                    await sql.setting.set("showDeprecatedTriggerV2", value);
-                                }} />
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div class="flex-1 flex flex-col overflow-y-auto">
-                        <div class="hidden md:flex p-4 border-b border-darkborderc items-center min-h-16">
-                            <h3 class="text-lg font-medium text-textcolor">{getTriggerCategoryLabel(selectedCategory)}</h3>
-                        </div>
-                        <div class="flex-1 overflow-y-auto">
-                            {#each getFilteredTriggers() as type}
-                                <button 
-                                    class="w-full p-3 text-left hover:bg-selected transition-colors text-textcolor2 hover:text-textcolor" 
-                                    class:opacity-60={effectCategories.Deprecated.includes(type)} 
-                                    onclick={(e) => {
-                                        e.stopPropagation()
-                                        makeDefaultEditType(type)
-                                        if(selectedIndex > 0) {
-                                            selectedTriggerIndex = selectedIndex;
-                                            selectedEffectIndexSaved = selectedEffectIndex;
-                                        }
-                                        menuMode = 2
-                                    }}
-                                >
-                                    <div>
-                                        {getTriggerDescription(type)}
-                                        {#if effectCategories.Deprecated.includes(type)}
-                                            <span class="text-xs opacity-60 ml-1">(Deprecated)</span>
-                                        {/if}
-                                    </div>
-                                </button>
-                            {/each}
-                        </div>
-                        <div class="md:hidden p-4 border-t border-darkborderc">
-                            <div class="text-textcolor2 text-xs">
-                                <CheckInput check={settings.showDeprecatedTriggerV2} name={m.showDeprecatedTriggerV2()} grayText onChange={async (value: boolean) => {
-                                    const sql = await getSqlStorage();
-                                    await sql.setting.set("showDeprecatedTriggerV2", value);
-                                }} />
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <TriggerV2TriggerTypePicker
+                    triggerType={value.at(selectedIndex)?.type}
+                    bind:selectedCategory
+                    showDeprecated={settings.showDeprecatedTriggerV2}
+                    {lowLevelAble}
+                    onBack={handlePickerBack}
+                    onSelectType={handleSelectTriggerType}
+                />
             {:else if menuMode === 2 || menuMode === 3}
-                <div class="flex-1 flex-col flex overflow-y-auto">
-                    <div class="flex items-center gap-2 mb-4">
-                        <button class="p-2 border-t-darkborderc text-start text-textcolor2 hover:text-textcolor" onclick={() => {
-                            if(menuMode === 3 && selectedIndex > 0) {
-                                selectedTriggerIndex = selectedIndex;
-                                selectedEffectIndexSaved = selectedEffectIndex;
-                            }
-                            menuMode = menuMode === 2 ? 1 : 0
-                        }}>
-                            <ArrowLeftIcon />
-                        </button>
-                        <h2 class="text-xl">
-                            {triggerDescriptions[editTrigger.type]?.() ?? editTrigger.type}
-                        </h2>
-                    </div>
-                    {#if editTrigger.type === 'v2SetVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_varName()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_operator()}</span>
-                        <SelectInput bind:value={editTrigger.operator}>
-                            <OptionInput value="=">{m.triggerInputLabels_operatorSet()}</OptionInput>
-                            <OptionInput value="+=">{m.triggerInputLabels_operatorAdd()}</OptionInput>
-                            <OptionInput value="-=">{m.triggerInputLabels_operatorSubtract()}</OptionInput>
-                            <OptionInput value="*=">{m.triggerInputLabels_operatorMultiply()}</OptionInput>
-                            <OptionInput value="/=">{m.triggerInputLabels_operatorDivide()}</OptionInput>
-                            <OptionInput value="%=">{m.triggerInputLabels_operatorModulo()}</OptionInput>
-                        </SelectInput>
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput highlight bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2If' || editTrigger.type === 'v2IfAdvanced'}
-                        
-                        <span class="block text-textcolor">{editTrigger.type === 'v2If' ? m.triggerInputLabels_varName() : 'A'}</span>
-                        {#if editTrigger.type === 'v2IfAdvanced'}
-                            <SelectInput bind:value={editTrigger.sourceType}>
-                                <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                                <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                            </SelectInput>
-                        {/if}
-                        <TextInput bind:value={editTrigger.source} />
-
-                        <span class="block text text-textcolor">{m.triggerInputLabels_condition()}</span>
-                        <SelectInput bind:value={editTrigger.condition} onchange={(e) => {
-                            if(e.currentTarget.value === '≡'){
-                                const trg = editTrigger as triggerV2IfAdvanced
-                                trg.condition = '≡'
-                                trg.target = 'true'
-                                trg.targetType = 'value'
-                            }
-                        }}>
-                            <OptionInput value="=">{m.triggerInputLabels_conditionEqual()}</OptionInput>
-                            <OptionInput value="!=">{m.triggerInputLabels_conditionNotEqual()}</OptionInput>
-                            <OptionInput value=">">{m.triggerInputLabels_conditionGreater()}</OptionInput>
-                            <OptionInput value="<">{m.triggerInputLabels_conditionLess()}</OptionInput>
-                            <OptionInput value=">=">{m.triggerInputLabels_conditionGreaterEqual()}</OptionInput>
-                            <OptionInput value="<=">{m.triggerInputLabels_conditionLessEqual()}</OptionInput>
-                            {#if editTrigger.type === 'v2IfAdvanced'}
-                                <OptionInput value="≒">{m.triggerInputLabels_conditionSimilar()}</OptionInput>
-                                <OptionInput value="∋">{m.triggerInputLabels_conditionContains()}</OptionInput>
-                                <OptionInput value="∈">{m.triggerInputLabels_conditionIn()}</OptionInput>
-                                <OptionInput value="∌">{m.triggerInputLabels_conditionNotContains()}</OptionInput>
-                                <OptionInput value="∉">{m.triggerInputLabels_conditionNotIn()}</OptionInput>
-                                <OptionInput value="≡">{m.triggerInputLabels_conditionTruthy()}</OptionInput>
-                            {/if}
-                        </SelectInput>
-
-                        <span class="block text-textcolor">{editTrigger.type === 'v2If' ? m.triggerInputLabels_value() : 'B'}</span>
-                        {#if editTrigger.condition === '≡'}
-                            <SelectInput bind:value={editTrigger.target}>
-                                <OptionInput value="true">{m.triggerInputLabels_boolTrue()}</OptionInput>
-                                <OptionInput value="false">{m.triggerInputLabels_boolFalse()}</OptionInput>
-                                <OptionInput value="null">{m.triggerInputLabels_boolNull()}</OptionInput>
-                            </SelectInput>
-                        {:else}
-                            <SelectInput bind:value={editTrigger.targetType}>
-                                <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                                <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                            </SelectInput>
-                            <TextInput bind:value={editTrigger.target} />
-                        {/if}
-
-                        <CheckInput bind:check={addElse} name={m.triggerInputLabels_addElse()} className="mt-4"/>
-                    {:else if editTrigger.type === 'v2RunTrigger'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_trigger()}</span>
-                        <SelectInput bind:value={editTrigger.target}>
-                            {#each value as trigger, i}
-                                {#if i === 0}
-                                    <!-- Header, skip the first trigger -->
-                                {:else}
-                                    <OptionInput value={trigger.comment}>{trigger.comment || 'Unnamed Trigger'}</OptionInput>
-                                {/if}
-                            {/each}
-                        </SelectInput>
-                    {:else if editTrigger.type === 'v2ConsoleLog'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.source} />
-
-                    {:else if editTrigger.type === 'v2ShowAlert'}
-                        <span>{m.triggerInputLabels_alertContent()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-
-                    {:else if editTrigger.type === 'v2RunLLM'}
-                        <span>{m.triggerInputLabels_prompt()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput highlight bind:value={editTrigger.value} />
-
-                        <span>{m.triggerInputLabels_model()}</span>
-                        <SelectInput bind:value={editTrigger.model}>
-                            <OptionInput value="model">{m.triggerInputLabels_modelMain()}</OptionInput>
-                            <OptionInput value="submodel">{m.triggerInputLabels_modelSub()}</OptionInput>
-                        </SelectInput>
-
-                        <CheckInput bind:check={editTrigger.streaming} name={m.streaming()}/>
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2CheckSimilarity'}
-                        <span>{m.triggerInputLabels_source()}</span>
-                        <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.source} />
-                        <span>{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2CutChat'}
-                        <span>{m.triggerInputLabels_start()}</span>
-                        <SelectInput bind:value={editTrigger.startType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.start} />
-                        <span>{m.triggerInputLabels_end()}</span>
-                        <SelectInput bind:value={editTrigger.endType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.end} />
-                        
-                    {:else if editTrigger.type === 'v2Command'}
-                        <span>{m.triggerInputLabels_cmd()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-
-                    {:else if editTrigger.type === 'v2SystemPrompt'}
-                        <span>{m.triggerInputLabels_location()}</span>
-                        <SelectInput bind:value={editTrigger.location}>
-                            <OptionInput value="start">{m.triggerInputLabels_sysStart()}</OptionInput>
-                            <OptionInput value="historyend">{m.triggerInputLabels_sysHistoryEnd()}</OptionInput>
-                            <OptionInput value="promptend">{m.triggerInputLabels_sysPromptEnd()}</OptionInput>
-                        </SelectInput>
-                        <span>{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput highlight bind:value={editTrigger.value} />
-
-                    {:else if editTrigger.type === 'v2Impersonate'}
-                        <span>{m.triggerInputLabels_role()}</span>
-                        <SelectInput bind:value={editTrigger.role}>
-                            <OptionInput value="user">{m.triggerInputLabels_roleUser()}</OptionInput>
-                            <OptionInput value="char">{m.triggerInputLabels_roleChar()}</OptionInput>
-                        </SelectInput>
-                        <span>{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput highlight bind:value={editTrigger.value} />
-
-                    {:else if editTrigger.type === 'v2ModifyChat'}
-                        <span>{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                        <span>{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput highlight bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2LoopNTimes'}
-                        <span>{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2GetLastMessage'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2GetMessageAtIndex'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2GetMessageCount'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2ModifyLorebook'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_target()}</span>
-                        <SelectInput bind:value={editTrigger.targetType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.target} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-
-                    {:else if editTrigger.type === 'v2GetLorebook'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_target()}</span>
-                        <SelectInput bind:value={editTrigger.targetType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.target} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2GetLorebookCountNew'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2GetLorebookEntry'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2SetLorebookActivation'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                        <CheckInput bind:check={editTrigger.value} name={m.triggerInputLabels_alwaysActive()} className="mt-4" />
-                    {:else if editTrigger.type === 'v2GetLorebookIndexViaName'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_name()}</span>
-                        <SelectInput bind:value={editTrigger.nameType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.name} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2Random'}
-                        <span class="block text text-textcolor">{m.triggerInputLabels_min()}</span>
-                        <SelectInput bind:value={editTrigger.minType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.min} />
-                        <span class="block text text-textcolor">{m.triggerInputLabels_max()}</span>
-                        <SelectInput bind:value={editTrigger.maxType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.max} />
-
-                        <span class="block text text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetCharAt'}
-                        <span>{m.triggerInputLabels_source()}</span>
-                        <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.source} />
-                        <span>{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    
-
-                    {:else if editTrigger.type === 'v2GetCharCount'}
-                        <span>{m.triggerInputLabels_source()}</span>
-                        <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.source} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    
-                    {:else if editTrigger.type === 'v2ImgGen'}
-                        <span>{m.triggerInputLabels_prompt()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput highlight bind:value={editTrigger.value} />
-
-                        <span>{m.triggerInputLabels_negPrompt()}</span>
-                        <SelectInput bind:value={editTrigger.negValueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput highlight bind:value={editTrigger.negValue} />
-
-                        <span>{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2ToLowerCase'}
-                        <span>{m.triggerInputLabels_source()}</span>
-                        <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.source} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2ToUpperCase'}
-                        <span>{m.triggerInputLabels_source()}</span>
-                        <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.source} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2SetCharAt'}
-                        <span>{m.triggerInputLabels_source()}</span>
-                        <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.source} />
-                        <span>{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                        <span>{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2SplitString'}
-                        <span>{m.triggerInputLabels_source()}</span>
-                        <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.source} />
-                        <span>{m.triggerInputLabels_delimiter()}</span>
-                        <SelectInput bind:value={editTrigger.delimiterType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                            <OptionInput value="regex">{m.triggerInputLabels_regex()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.delimiter} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2JoinArrayVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span>{m.triggerInputLabels_delimiter()}</span>
-                        <SelectInput bind:value={editTrigger.delimiterType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.delimiter} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2GetCharacterDesc'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2SetCharacterDesc'}
-                        <span>{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput highlight  bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2GetPersonaDesc'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2SetPersonaDesc'}
-                        <span>{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput highlight  bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2ExtractRegex'}
-                        <span>{m.triggerInputLabels_source()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-                        <span>{m.triggerInputLabels_regex()}</span>
-                        <SelectInput bind:value={editTrigger.regexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.regex} />
-
-                        <span>{m.triggerInputLabels_resultFormat()}</span>
-                        <SelectInput bind:value={editTrigger.resultType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.result} />
-
-                        <span>{m.triggerInputLabels_flags()}</span>
-                        <SelectInput bind:value={editTrigger.flagsType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.flags} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2MakeArrayVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-
-                    {:else if editTrigger.type === 'v2GetArrayVarLength'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2GetArrayVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2SetArrayVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-
-                    {:else if editTrigger.type === 'v2PushArrayVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-
-                    {:else if editTrigger.type === 'v2PopArrayVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2ShiftArrayVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-
-                    {:else if editTrigger.type === 'v2UnshiftArrayVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-
-                    {:else if editTrigger.type === 'v2SpliceArrayVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_start()}</span>
-                        <SelectInput bind:value={editTrigger.startType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.start} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.itemType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.item} />
-                    {:else if editTrigger.type === 'v2SliceArrayVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_start()}</span>
-                        <SelectInput bind:value={editTrigger.startType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.start} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_end()}</span>
-                        <SelectInput bind:value={editTrigger.endType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.end} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetIndexOfValueInArrayVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-
-                        <TextInput bind:value={editTrigger.value} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2RemoveIndexFromArrayVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                    {:else if editTrigger.type === 'v2ConcatString'}
-                        <span class="block text-textcolor">A</span>
-                        <SelectInput bind:value={editTrigger.source1Type}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.source1} />
-
-                        <span class="block text-textcolor">B</span>
-                        <SelectInput bind:value={editTrigger.source2Type}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.source2} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetLastUserMessage'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetLastCharMessage'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetFirstMessage'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetAlertInput'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_alertContent()}</span>
-                        <SelectInput bind:value={editTrigger.displayType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.display} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetAlertSelect'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_alertContent()}</span>
-                        <SelectInput bind:value={editTrigger.displayType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.display} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_options()} <Help key="v2GetAlertSelect" /></span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetDisplayState'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2SetDisplayState'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2Wait'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2GetRequestState'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetRequestStateRole'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2SetRequestState'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2SetRequestStateRole'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2GetRequestStateLength'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2QuickSearchChat'}
-                        <span class="block text-textcolor">{m.value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.value()}</OptionInput>
-                            <OptionInput value="var">{m.var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-
-                        <span class="block text-textcolor">{m.condition()}</span>
-                        <SelectInput bind:value={editTrigger.condition}>
-                            <OptionInput value="loose">loose</OptionInput>
-                            <OptionInput value="strict">strict</OptionInput>
-                            <OptionInput value="regex">regex</OptionInput>
-                        </SelectInput>
-
-                        <span class="block text-textcolor">{m.depth()}</span>
-                        <SelectInput bind:value={editTrigger.depthType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.depth} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2Tokenize'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetAllLorebooks'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetLorebookByName'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_name()}</span>
-                        <SelectInput bind:value={editTrigger.nameType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.name} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetLorebookByIndex'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2CreateLorebook'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_name()}</span>
-                        <SelectInput bind:value={editTrigger.nameType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.name} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_activationKeys()}</span>
-                        <SelectInput bind:value={editTrigger.keyType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.key} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_prompt()}</span>
-                        <SelectInput bind:value={editTrigger.contentType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput bind:value={editTrigger.content} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_insertOrder()}</span>
-                        <SelectInput bind:value={editTrigger.insertOrderType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.insertOrder} />
-                    {:else if editTrigger.type === 'v2ModifyLorebookByIndex'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_name()}</span>
-                        <SelectInput bind:value={editTrigger.nameType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.name} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_activationKeys()}</span>
-                        <SelectInput bind:value={editTrigger.keyType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.key} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_prompt()}</span>
-                        <SelectInput bind:value={editTrigger.contentType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput bind:value={editTrigger.content} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_insertOrder()}</span>
-                        <SelectInput bind:value={editTrigger.insertOrderType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.insertOrder} />
-                    {:else if editTrigger.type === 'v2DeleteLorebookByIndex'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                    {:else if editTrigger.type === 'v2SetLorebookAlwaysActive'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <SelectInput bind:value={editTrigger.indexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.index} />
-                        <CheckInput bind:check={editTrigger.value} name={m.triggerInputLabels_alwaysActive()} className="mt-4" />
-                    {:else if editTrigger.type === 'v2UpdateChatAt'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_index()}</span>
-                        <TextInput bind:value={editTrigger.index} />
-                    {:else if editTrigger.type === 'v2RegexTest'}
-                        <span>{m.triggerInputLabels_source()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-                        <span>{m.triggerInputLabels_regex()}</span>
-                        <SelectInput bind:value={editTrigger.regexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.regex} />
-
-                        <span>{m.triggerInputLabels_flags()}</span>
-                        <SelectInput bind:value={editTrigger.flagsType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.flags} />
-
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()} <Help key="v2RegexTest" /></span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetReplaceGlobalNote'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2SetReplaceGlobalNote'}
-                        <span>{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput highlight bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2GetAuthorNote'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2SetAuthorNote'}
-                        <span>{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput highlight bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2MakeDictVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                    {:else if editTrigger.type === 'v2GetDictVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_key()}</span>
-                        <SelectInput bind:value={editTrigger.keyType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.key} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2SetDictVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_key()}</span>
-                        <SelectInput bind:value={editTrigger.keyType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.key} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2DeleteDictKey'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_key()}</span>
-                        <SelectInput bind:value={editTrigger.keyType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.key} />
-                    {:else if editTrigger.type === 'v2HasDictKey'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_key()}</span>
-                        <SelectInput bind:value={editTrigger.keyType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.key} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2ClearDict'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                    {:else if editTrigger.type === 'v2GetDictSize'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetDictKeys'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2GetDictValues'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_var()}</span>
-                        <SelectInput bind:value={editTrigger.varType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2Calculate'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_expression()} <Help key="v2Calculate" /></span>
-                        <SelectInput bind:value={editTrigger.expressionType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextAreaInput highlight bind:value={editTrigger.expression} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2ReplaceString'}
-                        <span>{m.triggerInputLabels_source()}</span>
-                        <SelectInput bind:value={editTrigger.sourceType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.source} />
-                        <span>{m.triggerInputLabels_regex()}</span>
-                        <SelectInput bind:value={editTrigger.regexType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.regex} />
-                        <span>{m.triggerInputLabels_resultFormat()}</span>
-                        <SelectInput bind:value={editTrigger.resultType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.result} />
-                        <span>{m.triggerInputLabels_replacement()}</span>
-                        <SelectInput bind:value={editTrigger.replacementType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.replacement} />
-                        <span>{m.triggerInputLabels_flags()}</span>
-                        <SelectInput bind:value={editTrigger.flagsType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.flags} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_outputVar()}</span>
-                        <TextInput bind:value={editTrigger.outputVar} />
-                    {:else if editTrigger.type === 'v2Comment'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <TextInput bind:value={editTrigger.value} />
-                    {:else if editTrigger.type === 'v2DeclareLocalVar'}
-                        <span class="block text-textcolor">{m.triggerInputLabels_varName()}</span>
-                        <TextInput bind:value={editTrigger.var} />
-                        <span class="block text-textcolor">{m.triggerInputLabels_value()}</span>
-                        <SelectInput bind:value={editTrigger.valueType}>
-                            <OptionInput value="value">{m.triggerInputLabels_value()}</OptionInput>
-                            <OptionInput value="var">{m.triggerInputLabels_var()}</OptionInput>
-                        </SelectInput>
-                        <TextInput bind:value={editTrigger.value} />
-                    {:else}
-                        <span>{m.noConfig()}</span>
-                    {/if}
-
-                    <Button className="mt-4" onclick={() => {
-                        if(!value || !value[selectedIndex] || selectedIndex < 0 || selectedIndex >= value.length) return;
-                        if(selectedEffectIndex === -1){
-                            value[selectedIndex].effect.push(editTrigger)
-
-                            if(editTrigger.type === 'v2If'  || editTrigger.type === 'v2IfAdvanced' || editTrigger.type === 'v2Loop' || editTrigger.type === 'v2Else' || editTrigger.type === 'v2LoopNTimes'){
-                                value[selectedIndex].effect.push({
-                                    type: 'v2EndIndent',
-                                    indent: editTrigger.indent + 1,
-                                    endOfLoop: editTrigger.type === 'v2Loop' || editTrigger.type === 'v2LoopNTimes'
-                                })
-
-                                if(addElse){
-                                    value[selectedIndex].effect.push({
-                                        type: 'v2Else',
-                                        indent: editTrigger.indent
-                                    })
-                                    value[selectedIndex].effect.push({
-                                        type: 'v2EndIndent',
-                                        indent: editTrigger.indent + 1
-                                    })
-                                }
-                            }
-                        }
-                        else if(menuMode === 2){
-                            editTrigger.indent = (value[selectedIndex].effect[selectedEffectIndex] as triggerEffectV2).indent
-                            if(editTrigger.type === 'v2If' || editTrigger.type === 'v2IfAdvanced' || editTrigger.type === 'v2Loop' || editTrigger.type === 'v2LoopNTimes' || editTrigger.type === 'v2Else'){
-                                value[selectedIndex].effect.splice(selectedEffectIndex, 0, {
-                                    type: 'v2EndIndent',
-                                    indent: editTrigger.indent + 1,
-                                    endOfLoop: editTrigger.type === 'v2Loop' || editTrigger.type === 'v2LoopNTimes'
-                                })
-                                
-                                if(addElse){
-                                    value[selectedIndex].effect.splice(selectedEffectIndex, 0, {
-                                        type: 'v2Else',
-                                        indent: editTrigger.indent
-                                    })
-                                    value[selectedIndex].effect.splice(selectedEffectIndex, 0, {
-                                        type: 'v2EndIndent',
-                                        indent: editTrigger.indent + 1
-                                    })
-                                }
-                            }
-                            value[selectedIndex].effect.splice(selectedEffectIndex, 0, editTrigger)
-                        }
-                        else if(menuMode === 3){
-                            const originalEffect = value[selectedIndex].effect[selectedEffectIndex] as triggerEffectV2
-                            const isIfType = editTrigger.type === 'v2If' || editTrigger.type === 'v2IfAdvanced'
-                            
-                            if(isIfType){
-                                let hasExistingElse = false
-                                let elseIndex = -1
-                                let endIndentIndex = -1
-                                
-                                let pointer = selectedEffectIndex + 1
-                                let indent = originalEffect.indent
-                                while(pointer < value[selectedIndex].effect.length){
-                                    const effect = value[selectedIndex].effect[pointer] as triggerEffectV2
-                                    if(effect.type === 'v2EndIndent' && effect.indent === indent + 1){
-                                        endIndentIndex = pointer
-                                        break
-                                    }
-                                    pointer++
-                                }
-                                
-                                if(endIndentIndex !== -1 && endIndentIndex + 1 < value[selectedIndex].effect.length){
-                                    const nextEffect = value[selectedIndex].effect[endIndentIndex + 1] as triggerEffectV2
-                                    if(nextEffect.type === 'v2Else' && nextEffect.indent === indent){
-                                        hasExistingElse = true
-                                        elseIndex = endIndentIndex + 1
-                                    }
-                                }
-                                
-                                if(addElse && !hasExistingElse){
-                                    value[selectedIndex].effect.splice(endIndentIndex + 1, 0, {
-                                        type: 'v2Else',
-                                        indent: indent
-                                    })
-                                    value[selectedIndex].effect.splice(endIndentIndex + 2, 0, {
-                                        type: 'v2EndIndent',
-                                        indent: indent + 1
-                                    })
-                                }
-                                else if(!addElse && hasExistingElse){
-                                    let elseEndIndex = -1
-                                    pointer = elseIndex + 1
-                                    while(pointer < value[selectedIndex].effect.length){
-                                        const effect = value[selectedIndex].effect[pointer] as triggerEffectV2
-                                        if(effect.type === 'v2EndIndent' && effect.indent === indent + 1){
-                                            elseEndIndex = pointer
-                                            break
-                                        }
-                                        pointer++
-                                    }
-                                    
-                                    if(elseEndIndex !== -1){
-                                        value[selectedIndex].effect.splice(elseIndex, elseEndIndex - elseIndex + 1)
-                                    }
-                                }
-                            }
-                            
-                            value[selectedIndex].effect[selectedEffectIndex] = editTrigger
-                        }
-                        else{
-                            value[selectedIndex].effect[selectedEffectIndex] = editTrigger
-                        }
-                        if(selectedIndex > 0) {
-                            selectedTriggerIndex = selectedIndex;
-                            selectedEffectIndexSaved = selectedEffectIndex;
-                        }
-                        menuMode = 0
-                        updateGuideLines()
-                    }}>Save</Button>
-
-                    {#if menuMode === 3}
-                        <Button className="mt-2" onclick={() => {
-                            deleteEffect()
-                            selectedEffectIndex = -1
-                            if(selectedIndex > 0) {
-                                selectedTriggerIndex = selectedIndex;
-                                selectedEffectIndexSaved = selectedEffectIndex;
-                            }
-                            menuMode = 0
-                        }}>Delete</Button>
-                    {/if}
-                </div>
+                <TriggerV2EffectEditor
+                    bind:value
+                    bind:editTrigger
+                    bind:addElse
+                    {selectedIndex}
+                    bind:selectedEffectIndex
+                    bind:selectedTriggerIndex
+                    bind:selectedEffectIndexSaved
+                    bind:menuMode
+                    onGuideLinesUpdate={updateGuideLines}
+                />
             {/if}
         </div>
     </div>

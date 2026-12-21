@@ -117,7 +117,7 @@ import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/d
       if (data === lastHydratedData) return;
       lastHydratedData = data;
       char = {
-        name: data.name ?? "",
+        name: data.name,
         onboarding: toEditableOnboarding(data.onboarding),
       };
       lastOnboardingSnapshot = JSON.stringify(char.onboarding ?? null);
@@ -174,7 +174,7 @@ import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/d
 <CheckInput
     check={!!char.onboarding?.enabled}
     name={m.onboardingEnable()}
-    onChange={(check) => {
+    onChange={(check: boolean) => {
         if(check && !char.onboarding){
             char.onboarding = createEditableOnboarding()
             return
@@ -202,7 +202,7 @@ import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/d
 
         {#if char.onboarding.mode === 'html'}
             <span class="text-textcolor2 text-sm">HTML</span>
-            <TextAreaInput highlight margin="none" autocomplete="off" bind:value={char.onboarding.html} placeholder={'<button risu-change-var-name="route" risu-change-var-value="a">A</button>'} />
+            <TextAreaInput highlight margin="none" autocomplete="off" bind:value={char.onboarding.html} placeholder='<button risu-change-var-name="route" risu-change-var-value="a">A</button>' />
             <span class="text-xs text-textcolor2">{m.onboardingHTMLHint()}</span>
         {:else}
             <span class="text-textcolor2 text-sm">{m.description()}</span>
@@ -249,7 +249,7 @@ import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/d
                         <TextInput size="sm" fullwidth bind:value={question.placeholder} placeholder={m.onboardingPlaceholder()} />
                     {:else}
                         <div class="flex flex-col gap-1.5">
-                            {#each question.options as option, j}
+                            {#each question.options as option, j (j)}
                                 <div class="flex items-center gap-2">
                                     <TextInput size="sm" className="flex-1 min-w-0" bind:value={option.label} placeholder={m.onboardingOptionLabel()} />
                                     <TextInput size="sm" className="flex-1 min-w-0" bind:value={option.value} placeholder={option.label || m.onboardingOptionValue()} />

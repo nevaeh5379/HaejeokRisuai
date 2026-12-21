@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import * as m from "src/paraglide/messages";
-  import { NoteSource } from "src/ts/chat/authorNote";
+  import { NoteSource, type NoteSelection } from "src/ts/chat/authorNote";
   import { AuthorNoteEditor } from "src/ts/chat/authorNoteEditor";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
+  import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
+  import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
   import { getAuthorNoteDefaultText } from "src/ts/util/util";
   import { alertConfirm, alertInput } from "src/ts/gui/alert";
   import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
@@ -13,10 +15,9 @@
   let notes = $state<readonly AuthorNoteListItem[]>([]);
   let editor = $state.raw<AuthorNoteEditor | null>(null);
   let version = $state(0);
-  let inputText = $state("");
+  let inputText = $derived(draft);
   let localNote = $state("");
   let defaultNoteText = $state("");
-  $effect(() => { inputText = draft; });
   $effect(() => {
     let cancelled = false;
     void getAuthorNoteDefaultText().then((text) => {
@@ -28,13 +29,37 @@
   let busy = $state(false);
   let selection = $state("local");
   let disposed = false;
-  const draft = $derived.by(() => { version; return editor?.draft ?? ""; });
-  const saveError = $derived.by(() => { version; return editor?.error; });
-  const editorReady = $derived.by(() => { version; return editor?.isReady ?? false; });
+  const draft = $derived.by(() => { void version; return editor?.draft ?? ""; });
+  const saveError = $derived.by(() => { void version; return editor?.error ?? null; });
+  const editorReady = $derived.by(() => { void version; return editor?.isReady ?? false; });
   const buttonClass = "rounded bg-darkbutton px-3 py-1 text-textcolor hover:bg-selected disabled:opacity-50";
   async function loadNoteList(): Promise<AuthorNoteListItem[]> {
     const storage = await getSqlStorage();
     return storage.authorNote.list({ offset: 0, limit: 1000 }, "name", "updatedAt");
+  }
+  function isDisposed(): boolean {
+    return disposed;
+  }
+  function resolveSelection(source: NoteSelection, noteList: readonly AuthorNoteListItem[]): string {
+    if (source.mode === "local") return "local";
+    return noteList.some((note) => note.id === source.noteId) ? source.noteId : "__none__";
+  }
+  async function loadNoteIfPresent(storage: ISqlStorage, id: string): Promise<AuthorNote | null> {
+    let note: AuthorNote | null = null;
+    try {
+      note = await storage.authorNote.load(id);
+    } catch (err) {
+      if (!(err instanceof AuthorNoteError && err.code === "missing")) throw err;
+    }
+    return note;
+  }
+  async function openEditor(storage: ISqlStorage, id: string) {
+    const note = await loadNoteIfPresent(storage, id);
+    if (!note || isDisposed()) return;
+    const nextEditor = new AuthorNoteEditor(note, () => version++);
+    editor = nextEditor;
+    await nextEditor.load();
+    if (isDisposed()) await nextEditor.detach();
   }
   async function load() {
     busy = true;
@@ -45,18 +70,12 @@
         storage.chat.read(chatId, "note", "globalAuthorNoteId"),
       ]);
       notes = noteList;
-      localNote = chatFields.note ?? "";
-      if (disposed) return;
+      localNote = chatFields.note;
+      if (isDisposed()) return;
       const source = NoteSource.get(chatFields);
-      selection = source.mode === "local" ? "local" : notes.some((note) => note.id === source.noteId) ? source.noteId : "__none__";
+      selection = resolveSelection(source, notes);
       if (selection !== "local" && selection !== "__none__") {
-        let note = null;
-        try {
-          note = await storage.authorNote.load(selection);
-        } catch (err) {
-          if (!(err instanceof AuthorNoteError && err.code === "missing")) throw err;
-        }
-        if (note && !disposed) { editor = new AuthorNoteEditor(note, () => version++); const loading = editor; await loading.load(); if (disposed) await loading.detach(); }
+        await openEditor(storage, selection);
       }
     } catch (e) { error = String(e); }
     finally { busy = false; }
@@ -75,7 +94,7 @@
     const storage = await getSqlStorage();
     await storage.chat.update(chatId, { note: localNote });
   }
-  $effect(() => { chatId; untrack(() => void load()); });
+  $effect(() => { void chatId; untrack(() => void load()); });
   onDestroy(() => { disposed = true; if (editor) void editor.detach(); });
 </script>
 
@@ -90,7 +109,7 @@
     <button class={buttonClass} disabled={busy} onclick={() => action(async () => {
       await editor?.flush();
       const name = await alertInput(m.globalAuthorNote_name());
-      if (name == null || name === '') return;
+      if (name === '') return;
       const storage = await getSqlStorage();
       const note = await storage.authorNote.create(name);
       await switchTo(note.id);
@@ -98,7 +117,7 @@
     {#if selection !== 'local' && selection !== '__none__'}
       <button class={buttonClass} disabled={busy} onclick={() => action(async () => {
         const name = await alertInput(m.globalAuthorNote_name());
-        if (name == null || name === '') return;
+        if (name === '') return;
         const storage = await getSqlStorage();
         await storage.authorNote.update(selection, { name });
         notes = await loadNoteList();

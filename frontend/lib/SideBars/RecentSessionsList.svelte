@@ -9,11 +9,11 @@
     import { getPreparedNativeThumbnailSrc, preloadThumbnails, preloadThumbnailsDecoded } from 'src/ts/core/globalApi.svelte';
     import { isCapacitor } from 'src/ts/core/platform';
     import { shouldEagerLoadRecentSessionThumbnails } from 'src/ts/gui/recentSessionThumbnails';
-    import { resolveRecentChatActiveTarget } from 'src/ts/chat/recentChatActivity';
     import { getSafeNavigatorLanguages } from 'src/ts/util/locale';
     import { sideBarStore, selectedCharID } from 'src/ts/core/stores.svelte';
     import { displayController } from 'src/ts/chatRender';
     import SidebarAvatar from './SidebarAvatar.svelte';
+    import { buildRecentSessionItems, fetchRecentSessionFeed, type SessionItem } from './recentSessionsHelpers';
     import {
         MessageSquareIcon,
         SearchIcon,
@@ -76,31 +76,6 @@
         return agoFormatter.format(-year, 'year');
     }
 
-    interface SessionItem {
-        charIndex: number;
-        chatIndex: number;
-        chatId?: string;
-        characterName: string;
-        characterImage?: string;
-        characterId?: string;
-        isGroup: boolean;
-        chatName: string;
-        folderName?: string;
-        lastMessageSnippet: string;
-        timestamp: number;
-        agoText: string;
-    }
-
-    function cleanSnippet(text: string): string {
-        if (!text) return '';
-        return text
-            .replace(/!\[.*?\]\(.*?\)/g, '') // remove markdown images
-            .replace(/\[.*?\]\(.*?\)/g, '') // remove markdown links
-            .replace(/<[^>]*>/g, '') // remove HTML tags
-            .replace(/[\r\n\t]+/g, ' ') // collapse whitespaces
-            .trim();
-    }
-
     let allSessions = $state<SessionItem[]>([]);
     let refreshToken = 0;
     const settingsKeys = [
@@ -137,112 +112,9 @@
         const activeChatIdSelection = activeSelection.chatId;
         try {
             const storage = await getSqlStorage();
-            const total = await storage.character.count();
-            const items = total > 0
-                ? await storage.character.list({ offset: 0, limit: total })
-                : [];
-            const activeCharacterIndex = activeChaId
-                ? items.findIndex((item) => item.chaId === activeChaId)
-                : -1;
-            const activeChats = activeChaId
-                ? await storage.chat.list(activeChaId)
-                : [];
-            const activeChatIndex = activeChatIdSelection
-                ? activeChats.findIndex((chat) => chat.id === activeChatIdSelection)
-                : -1;
-            // Let the backend pin only the chat that was actually opened so it
-            // survives LIMIT. The UI then overlays newer in-memory activity while
-            // the lightweight character touch is still waiting to be persisted.
-            const activeTarget = resolveRecentChatActiveTarget(
-                items.map((item, index) => ({
-                    chaId: item.chaId,
-                    trashTime: item.trashTime ?? undefined,
-                    lastInteraction: item.lastInteraction ?? undefined,
-                    chatPage: index === activeCharacterIndex ? activeChatIndex : -1,
-                    chats: index === activeCharacterIndex ? activeChats : [],
-                })),
-                activeCharacterIndex,
-            );
-            const pinnedChatId = activeTarget?.chatId;
-            const rows = await storage.chat.listRecent(50, pinnedChatId);
-            const folderChaIds = Array.from(
-                new Set(
-                    rows
-                        .filter((row) => Boolean(row.folderId))
-                        .map((row) => row.characterId),
-                ),
-            );
-            const folderNamesByChar = new Map<string, Map<string, string>>();
-            if (folderChaIds.length > 0) {
-                const folderLists = await Promise.all(
-                    folderChaIds.map(async (chaId) => {
-                        try {
-                            return [chaId, await storage.chat.folder.list(chaId)] as const;
-                        } catch {
-                            return [chaId, []] as const;
-                        }
-                    }),
-                );
-                for (const [chaId, folders] of folderLists) {
-                    const byId = new Map<string, string>();
-                    for (const folder of folders) {
-                        if (folder.name) byId.set(folder.id, folder.name);
-                    }
-                    folderNamesByChar.set(chaId, byId);
-                }
-            }
-            let activeLastMessage: { data?: unknown; time?: number } | undefined;
-            if (activeChatIdSelection) {
-                const page = await storage.message.page(activeChatIdSelection, undefined, 1);
-                activeLastMessage = page.messages.at(-1);
-            }
+            const feed = await fetchRecentSessionFeed(storage, activeChaId, activeChatIdSelection);
             if (token !== refreshToken) return;
-            const indexById = new Map(
-                items.map((character, index) => [character.chaId, index]),
-            );
-            allSessions = rows.flatMap((row) => {
-                const charIndex = indexById.get(row.characterId);
-                const listItem = charIndex !== undefined
-                    ? items[charIndex]
-                    : undefined;
-                const isActiveCharacter = row.characterId === activeChaId;
-                const localChat = isActiveCharacter
-                    ? activeChats.find((chat) => chat.id === row.chatId)
-                    : undefined;
-                const isRowActiveChat = row.chatId === activeChatIdSelection;
-                const localLastMessage = isRowActiveChat ? activeLastMessage : undefined;
-                const ownTimestamp = Math.max(
-                    row.lastDate ?? 0,
-                    localChat?.lastDate ?? 0,
-                    localLastMessage?.time ?? 0,
-                );
-                const timestamp = row.chatId === pinnedChatId
-                    ? Math.max(ownTimestamp, activeTarget?.timestamp ?? 0)
-                    : ownTimestamp;
-                const lastMessageSnippet = cleanSnippet(
-                    typeof localLastMessage?.data === 'string'
-                        ? localLastMessage.data
-                        : (row.lastMessage ?? ''),
-                );
-                const folderName = row.folderId
-                    ? folderNamesByChar.get(row.characterId)?.get(row.folderId)
-                    : undefined;
-                return [{
-                    charIndex: charIndex ?? -1,
-                    chatIndex: row.chatPosition,
-                    chatId: row.chatId,
-                    characterName: row.characterName || listItem?.name || 'Unknown',
-                    characterImage: row.characterImage ?? listItem?.image ?? undefined,
-                    characterId: row.characterId,
-                    isGroup: row.characterType === 'group',
-                    chatName: row.chatName || `${m.Chat()} ${row.chatPosition + 1}`,
-                    folderName,
-                    lastMessageSnippet,
-                    timestamp,
-                    agoText: makeAgoText(timestamp),
-                } satisfies SessionItem];
-            });
-            allSessions.sort((a, b) => b.timestamp - a.timestamp);
+            allSessions = buildRecentSessionItems(feed, makeAgoText);
         } catch (error) {
             console.warn('[RecentSessions] SQL feed failed; keeping the previous feed', error);
         }
@@ -262,7 +134,7 @@
         void $selectedCharID;
         void displayController.revision;
         if (!$sideBarStore) return;
-        const delayMs = Math.max(0, Number(settings.animationSpeed ?? 0.2) * 1000 + 32);
+        const delayMs = Math.max(0, Number(settings.animationSpeed) * 1000 + 32);
         const timer = window.setTimeout(() => void refreshSessions(), delayMs);
         return () => window.clearTimeout(timer);
     });
@@ -302,13 +174,18 @@
         const decodeAll = () => {
             void preloadThumbnailsDecoded(locations);
         };
-        const idle = (globalThis as any).requestIdleCallback;
+        const idle: typeof window.requestIdleCallback | undefined = window.requestIdleCallback;
         if (typeof idle === 'function') {
             idle(() => decodeAll(), { timeout: 2500 });
         } else {
             setTimeout(decodeAll, 400);
         }
     });
+
+    function getSessionAvatarSource(image: string | undefined): string | (() => Promise<string>) {
+        if (!image) return '/none.webp';
+        return () => recentThumbnail(image);
+    }
 
     async function selectSession(item: SessionItem) {
         const { changeChar } = await import('../../ts/character/operations');
@@ -344,7 +221,7 @@
         <div class="flex items-center gap-2">
             <ClockIcon size={18} class="text-textcolor2" />
             <h2 class="text-base font-bold text-textcolor m-0">
-                {m.recentSessions() ?? 'Recent Sessions'}
+                {m.recentSessions()}
             </h2>
         </div>
         {#if allSessions.length > 0}
@@ -366,7 +243,7 @@
             <input
                 type="text"
                 bind:value={searchInput}
-                placeholder={m.searchSessions() ?? 'Search sessions...'}
+                placeholder={m.searchSessions()}
                 class="rs-recent-session-search w-full bg-bgcolor border border-darkborderc rounded-lg pl-8 pr-8 py-1.5 text-xs text-textcolor placeholder-textcolor2/60 focus:outline-none focus:border-selected transition-colors"
             />
             {#if searchInput}
@@ -398,7 +275,7 @@
                     Welcome to RisuAI!
                 </h3>
                 <p class="text-xs text-textcolor2 max-w-xs">
-                    {m.noRecentSessions() ?? 'Select a bot to start chatting'}
+                    {m.noRecentSessions()}
                 </p>
             </div>
         {:else if filteredSessions.length === 0}
@@ -408,7 +285,7 @@
             >
                 <SearchIcon size={24} class="text-textcolor2/60 mb-2" />
                 <p class="text-xs text-textcolor2">
-                    {m.noMatchingSessions() ?? 'No sessions found matching your search'}
+                    {m.noMatchingSessions()}
                 </p>
             </div>
         {:else}
@@ -421,9 +298,7 @@
                     <!-- Avatar with Group Badge -->
                     <div class="relative shrink-0">
                         <SidebarAvatar
-                            src={session.characterImage
-                                ? () => recentThumbnail(session.characterImage!)
-                                : '/none.webp'}
+                            src={getSessionAvatarSource(session.characterImage)}
                             size="40"
                             rounded={settings.roundIcons}
                             name={session.characterName}

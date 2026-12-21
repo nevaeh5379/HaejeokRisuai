@@ -90,8 +90,8 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
     const moduleTogglesQuery = createSqlQuery({
         domains: ["character", "chat", "module", "persona", "preset"],
         query: async () => {
-            activeSelection.chaId;
-            activeSelection.chatId;
+            void activeSelection.chaId;
+            void activeSelection.chatId;
             return getModuleToggles();
         },
     });
@@ -124,21 +124,29 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
             (charToggle ?? '')
         )
 
-        let groupOpen = false
+        let currentGroup: sidebarToggleGroup | null = null
+        const grouped: sidebarToggle[] = []
         // group toggles together between group ... groupEnd
-        return ungrouped.reduce<sidebarToggle[]>((acc, toggle) => {
+        for (const toggle of ungrouped) {
             if (toggle.type === 'group') {
-                groupOpen = true
-                acc.push(toggle)
+                currentGroup = toggle
+                grouped.push(toggle)
             } else if (toggle.type === 'groupEnd') {
-                groupOpen = false
-            } else if (groupOpen) {
-                (acc.at(-1) as sidebarToggleGroup).children.push(toggle)
+                currentGroup = null
+            } else if (currentGroup) {
+                currentGroup.children.push(toggle)
             } else {
-                acc.push(toggle)
+                grouped.push(toggle)
             }
-            return acc
-        }, [])
+        }
+        return grouped
+    })
+
+    let memoryToggleLabel = $derived.by(() => {
+        if (settings.hypaV3) return m.ToggleHypaMemory()
+        if (settings.hanuraiEnable) return m.hanuraiMemory()
+        if (settings.hypaMemory) return m.ToggleHypaMemory()
+        return m.ToggleSuperMemory()
     })
 
     const getGlobalChatVarNH = (key: string) => {
@@ -164,20 +172,20 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
 {/snippet}
 
 {#snippet toggles(items: sidebarToggle[], reverse: boolean = false)}
-    {#each items as toggle, index}
+    {#each items as toggle, index (index)}
         {#if toggle.type === 'group' && toggle.children.length > 0}
             <div class="w-full">
                 <Accordion styled name={toggle.value}>
-                    {@render toggles((toggle as sidebarToggleGroup).children, reverse)}
+                    {@render toggles(toggle.children, reverse)}
                 </Accordion>
             </div>
         {:else if toggle.type === 'select'}
             <div class="w-full flex gap-2 mt-2 items-center">
                 <span>{@render getToggleDisplayName(toggle)}</span>
-                <SelectInput className="w-32" value={getGlobalChatVarNH(`toggle_${toggle.key}`)} onchange={(e) => {
+                <SelectInput className="w-32" value={getGlobalChatVarNH(`toggle_${toggle.key}`)} onchange={(e: Event & { currentTarget: EventTarget & HTMLSelectElement }) => {
                     setGlobalChatVar(`toggle_${toggle.key}`, e.currentTarget.value)
                 }}>
-                    {#each toggle.options as option, i}
+                    {#each toggle.options as option, i (i)}
                         <OptionInput value={i.toString()}>{option}</OptionInput>
                     {/each}
                 </SelectInput>
@@ -185,18 +193,19 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
         {:else if toggle.type === 'text'}
             <div class="w-full flex gap-2 mt-2 items-center">
                 <span>{@render getToggleDisplayName(toggle)}</span>
-                <TextInput className="w-32" value={getGlobalChatVarNH(`toggle_${toggle.key}`)} onchange={(e) => {
+                <TextInput className="w-32" value={getGlobalChatVarNH(`toggle_${toggle.key}`)} onchange={(e: Event & { currentTarget: EventTarget & HTMLInputElement }) => {
                     setGlobalChatVar(`toggle_${toggle.key}`, e.currentTarget.value)
                 }} />
             </div>
         {:else if toggle.type === 'textarea'}
             <div class="w-full flex gap-2 mt-2 items-start">
                 <span class="mt-1.5">{@render getToggleDisplayName(toggle)}</span>
-                <TextAreaInput className="w-32" height='20' value={getGlobalChatVarNH(`toggle_${toggle.key}`)} onchange={(e) => {
-                    if(e.currentTarget instanceof HTMLDivElement){
-                        setGlobalChatVar(`toggle_${toggle.key}`, e.currentTarget.innerText)
+                <TextAreaInput className="w-32" height='20' value={getGlobalChatVarNH(`toggle_${toggle.key}`)} onchange={(e: { currentTarget: HTMLTextAreaElement | HTMLDivElement }) => {
+                    const target = e.currentTarget
+                    if(target instanceof HTMLDivElement){
+                        setGlobalChatVar(`toggle_${toggle.key}`, target.innerText)
                     } else {
-                        setGlobalChatVar(`toggle_${toggle.key}`, e.currentTarget.value)
+                        setGlobalChatVar(`toggle_${toggle.key}`, target.value)
                     }
                 }} />
             </div>
@@ -242,12 +251,12 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
         {@render toggles(groupedToggles, true)}
         {#if charData && (settings.supaModelType !== 'none' || settings.hanuraiEnable || settings.hypaV3)}
             <div class="flex mt-2 items-center w-full">
-                <CheckInput check={charData?.supaMemory ?? false} onChange={() => void (async () => {
+                <CheckInput check={charData.supaMemory ?? false} onChange={() => void (async () => {
                     const chaId = activeSelection.chaId;
                     if (!chaId) return;
                     const sql = await getSqlStorage();
-                    await sql.character.update(chaId, { supaMemory: !(charData?.supaMemory ?? false) });
-                })()} reverse name={settings.hypaV3 ? m.ToggleHypaMemory() : settings.hanuraiEnable ? m.hanuraiMemory() : settings.hypaMemory ? m.ToggleHypaMemory() : m.ToggleSuperMemory()}/>
+                    await sql.character.update(chaId, { supaMemory: !(charData.supaMemory ?? false) });
+                })()} reverse name={memoryToggleLabel}/>
             </div>
         {/if}
     </div>
@@ -265,12 +274,12 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
     {@render toggles(groupedToggles)}
     {#if charData && (settings.supaModelType !== 'none' || settings.hanuraiEnable || settings.hypaV3)}
         <div class="flex mt-2 items-center">
-            <CheckInput check={charData?.supaMemory ?? false} onChange={() => void (async () => {
+            <CheckInput check={charData.supaMemory ?? false} onChange={() => void (async () => {
                     const chaId = activeSelection.chaId;
                     if (!chaId) return;
                     const sql = await getSqlStorage();
-                    await sql.character.update(chaId, { supaMemory: !(charData?.supaMemory ?? false) });
-                })()} name={settings.hypaV3 ? m.ToggleHypaMemory() : settings.hanuraiEnable ? m.hanuraiMemory() : settings.hypaMemory ? m.ToggleHypaMemory() : m.ToggleSuperMemory()}/>
+                    await sql.character.update(chaId, { supaMemory: !(charData.supaMemory ?? false) });
+                })()} name={memoryToggleLabel}/>
         </div>
     {/if}
     {#if charData}

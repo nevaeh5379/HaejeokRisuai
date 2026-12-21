@@ -1,6 +1,9 @@
 <script lang="ts">
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { z } from "zod";
+  import { get } from "svelte/store";
+  import type { OpenAIChat } from "@risuai/chat-core/types.ts";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import NumberInput from "../UI/GUI/NumberInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
@@ -30,8 +33,65 @@ import { v4 } from "uuid";
     let instructType = $state('chatml')
     let instructCustom = $state('')
 
+    function isDoingChat(): boolean {
+        return get(doingChat)
+    }
+
+    function getRoleLabel(role: OpenAIChat["role"]): string {
+        switch (role) {
+            case "function": return "📐 Function"
+            case "user": return "😐 User"
+            case "system": return "⚙️ System"
+            case "assistant": return "✨ Assistant"
+            default: return "🤔 Unknown role"
+        }
+    }
+
+    function formatCodeBlock(text: string): string {
+        return '```\n' + text.replaceAll('```', '\\`\\`\\`') + '\n```\n'
+    }
+
+    function formatPromptBlock(body: string): string {
+        const parsed: unknown = JSON.parse(body)
+        return '```json\n' + JSON.stringify(parsed, null, 2).replaceAll('```', '\\`\\`\\`') + '\n```\n'
+    }
+
+    function joinSameRoleMessages(messages: OpenAIChat[]): OpenAIChat[] {
+        const result: OpenAIChat[] = []
+        let latestRole = ''
+        for (const message of messages) {
+            if (message.role === latestRole) {
+                const previous = result[result.length - 1]
+                previous.content += '\n' + message.content
+            } else {
+                result.push(message)
+                latestRole = message.role
+            }
+        }
+        return result
+    }
+
+    function formatFormattedMessages(messages: OpenAIChat[]): string {
+        let md = ''
+        for (const current of messages) {
+            md += '### ' + getRoleLabel(current.role) + '\n'
+            const modals = current.multimodals
+            if (modals && modals.length > 0) {
+                md += `> ${modals.length} non-text content(s) included\n`
+            }
+            if (current.thoughts && current.thoughts.length > 0) {
+                md += `> ${current.thoughts.length} thought(s) included\n`
+            }
+            if (current.cachePoint) {
+                md += '> Cache point\n'
+            }
+            md += formatCodeBlock(current.content)
+        }
+        return md
+    }
+
     const preview = async () => {
-        if($doingChat){
+        if (isDoingChat()) {
             return false
         }
         alertWait("Loading...")
@@ -40,73 +100,26 @@ import { v4 } from "uuid";
             previewPrompt: previewJoin === 'prompt'
         })
 
-        let md = ''
-        const styledRole = {
-            "function": "📐 Function",
-            "user": "😐 User",
-            "system": "⚙️ System",
-            "assistant": "✨ Assistant",
-        }
-
-        if(previewJoin === 'prompt'){
-            md += '### Prompt\n'
-            md += '```json\n' + JSON.stringify(JSON.parse(previewBody), null, 2).replaceAll('```', '\\`\\`\\`') + '\n```\n'
-            alertMd(md)
+        if (previewJoin === 'prompt') {
+            alertMd('### Prompt\n' + formatPromptBlock(previewBody))
             return
         }
 
         let formated = safeStructuredClone(previewFormated)
-
-        if(previewJoin === 'yes'){
-            let newFormated = []
-            let latestRole = ''
-
-            for(let i=0;i<formated.length;i++){
-                if(formated[i].role === latestRole){
-                    newFormated[newFormated.length - 1].content += '\n' + formated[i].content
-                }else{
-                    newFormated.push(formated[i])
-                    latestRole = formated[i].role
-                }
-            }
-
-            formated = newFormated
+        if (previewJoin === 'yes') {
+            formated = joinSameRoleMessages(formated)
         }
 
-        if(previewMode === 'instruct'){
+        if (previewMode === 'instruct') {
             const instructed = await applyChatTemplate(formated, {
                 type: instructType,
                 custom: instructCustom
             })
-
-            md += '### Instruction\n'
-            md += '```\n' + instructed.replaceAll('```', '\\`\\`\\`') + '\n```\n'
-            alertMd(md)
+            alertMd('### Instruction\n' + formatCodeBlock(instructed))
             return
         }
 
-        for(let i=0;i<formated.length;i++){
-            const current = formated[i]
-            if(!current) continue
-
-            md += '### ' + (styledRole[current.role] ?? '🤔 Unknown role') + '\n'
-            const modals = current.multimodals
-
-            if(modals && modals.length > 0){
-                md += `> ${modals.length} non-text content(s) included\n`
-            }
-
-            if(current.thoughts && current.thoughts.length > 0){
-                md += `> ${current.thoughts.length} thought(s) included\n`
-            }
-
-            if(current.cachePoint){
-                md += `> Cache point\n`
-            }
-
-            md += '```\n' + current.content.replaceAll('```', '\\`\\`\\`') + '\n```\n'
-        }
-        alertMd(md)
+        alertMd(formatFormattedMessages(formated))
     }
 
     let autopilot = $state<string[]>([])
@@ -128,14 +141,18 @@ import { v4 } from "uuid";
     });
     let promptTemplate = $derived(presetQuery.data?.promptTemplate);
 
+    const [firstCharacterKey, ...restCharacterKeys] = CHARACTER_KEYS;
+    const characterReadKeys: [keyof CharacterFields, ...(keyof CharacterFields)[]] = [
+        firstCharacterKey,
+        ...restCharacterKeys,
+    ];
     const characterQuery = createSqlQuery({
         domains: ["character"],
         query: async () => {
             const chaId = activeSelection.chaId;
             if (!chaId) return null;
             const sql = await getSqlStorage();
-            const keys = CHARACTER_KEYS as unknown as [keyof CharacterFields, ...(keyof CharacterFields)[]];
-            return sql.character.read(chaId, ...keys);
+            return sql.character.read(chaId, ...characterReadKeys);
         },
     });
 
@@ -198,19 +215,23 @@ import { v4 } from "uuid";
         }, 400)
         return () => clearTimeout(timer)
     })
+    let autopilotIndices = $derived(autopilot.map((value, index) => {
+        void value
+        return index
+    }))
 </script>
 
-<Accordion styled name={"Variables"}>
+<Accordion styled name="Variables">
     <div class="rounded-md border border-darkborderc grid grid-cols-2 gap-2 p-2">
         {#if scriptstate && Object.keys(scriptstate).length > 0}
-            {#each Object.keys(scriptstate) as key}
+            {#each Object.keys(scriptstate) as key (key)}
                 <span>{key}</span>
                 {#if typeof scriptstate[key] === "object"}
                     <div class="p-2 text-center">Object</div>
                 {:else if typeof scriptstate[key] === "string"}
-                    <TextInput bind:value={scriptstate[key] as string} />
+                    <TextInput bind:value={scriptstate[key]} />
                 {:else if typeof scriptstate[key] === "number"}
-                    <NumberInput bind:value={scriptstate[key] as number} />
+                    <NumberInput bind:value={scriptstate[key]} />
                 {/if}
             {/each}
         {:else}
@@ -219,7 +240,7 @@ import { v4 } from "uuid";
     </div>
 </Accordion>
 
-<Accordion styled name={"Tokens"}>
+<Accordion styled name="Tokens">
     <div class="rounded-md border border-darkborderc grid grid-cols-2 gap-2 p-2">
         {#await getCharToken(characterQuery.data)}
             <span>Character Persistant</span>
@@ -252,9 +273,9 @@ import { v4 } from "uuid";
     <span class="text-sm text-textcolor2">This is a estimate. The actual token count may be different.</span>
 </Accordion>
 
-<Accordion styled name={"Autopilot"}>
+<Accordion styled name="Autopilot">
     <div class="flex flex-col p-2 border border-darkborderc rounded-md">
-        {#each autopilot as text, i}
+        {#each autopilotIndices as i (i)}
             <TextAreaInput bind:value={autopilot[i]} />
         {/each}
     </div>
@@ -282,9 +303,10 @@ import { v4 } from "uuid";
             }
             const file = new TextDecoder().decode(selected.data)
             if(selected.name.endsWith('.json')){
-                const parsed = JSON.parse(file)
-                if(Array.isArray(parsed)){
-                    autopilot = parsed
+                const parsed: unknown = JSON.parse(file)
+                const result = z.array(z.string()).safeParse(parsed)
+                if(result.success){
+                    autopilot = result.data
                 }
             }
             if(selected.name.endsWith('.csv')){
@@ -319,7 +341,7 @@ import { v4 } from "uuid";
             const page = await sql.message.page(chatId, undefined, 1)
             const position = page.total
             await sql.message.save(chatId, { ...message, position })
-            if($doingChat){
+            if(isDoingChat()){
                 return
             }
             await sendChat(i);
@@ -329,7 +351,7 @@ import { v4 } from "uuid";
 </Accordion>
 
 
-<Accordion styled name={"Preview Prompt"}>
+<Accordion styled name="Preview Prompt">
     <span>Type</span>
     <SelectInput bind:value={previewMode}>
         <OptionInput value="chat">Chat</OptionInput>
@@ -338,7 +360,7 @@ import { v4 } from "uuid";
     {#if previewMode === 'instruct'}
         <span>Instruction Type</span>
         <SelectInput bind:value={instructType}>
-            {#each Object.keys(chatTemplates) as template}
+            {#each Object.keys(chatTemplates) as template (template)}
                 <OptionInput value={template}>{template}</OptionInput>
             {/each}
             <OptionInput value="jinja">Custom Jinja</OptionInput>
@@ -354,10 +376,10 @@ import { v4 } from "uuid";
         <OptionInput value="no">Without Join</OptionInput>
         <OptionInput value="prompt">As Request</OptionInput>
     </SelectInput>
-    <Button className="mt-2" onclick={() => {preview()}}>Run</Button>
+    <Button className="mt-2" onclick={() => { void preview() }}>Run</Button>
 </Accordion>
 
-<Accordion styled name={"Preview Lorebook"}>
+<Accordion styled name="Preview Lorebook">
     <Button className="mt-2" onclick={async () => {
         const lorebookResult = await loadLoreBookV3Prompt()
         const html = `

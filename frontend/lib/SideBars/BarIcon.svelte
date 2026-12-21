@@ -2,7 +2,7 @@
 
 <script lang="ts">
   interface Props {
-    onClick?: any;
+    onClick?: (event: MouseEvent) => void;
     additionalStyle?: string | Promise<string>;
     children?: import("svelte").Snippet;
     "data-testid"?: string;

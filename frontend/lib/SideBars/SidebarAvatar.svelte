@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
   import { tooltipRight } from "src/ts/gui/tooltip";
 
   type LazySource = string | Promise<string> | (() => string | Promise<string>);
@@ -15,40 +16,41 @@
 
   function getSharedObserver(): IntersectionObserver {
     if (sharedObserver) return sharedObserver;
-    sharedObserver = new IntersectionObserver(
+    const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           if (!entry.isIntersecting) continue;
-          const target = observedAvatars.get(entry.target as HTMLSpanElement);
+          const target = observedAvatars.get(entry.target);
           if (target) {
             // Lazy-load only once. Hiding the sidebar must not tear down
             // already decoded avatars and force recreation on the next open.
             target.reveal(true);
-            sharedObserver!.unobserve(entry.target as HTMLSpanElement);
-            observedAvatars.delete(entry.target as HTMLSpanElement);
+            observer.unobserve(entry.target);
+            observedAvatars.delete(entry.target);
           }
         }
       },
       { rootMargin: '320px' },
     );
-    return sharedObserver;
+    sharedObserver = observer;
+    return observer;
   }
 
-  const observedAvatars = new Map<Element, ObservedAvatar>();
+  const observedAvatars = new SvelteMap<Element, ObservedAvatar>();
 
   interface Props {
     rounded: boolean;
     src: LazySource;
     name: string;
     size?: string;
-    onClick?: any;
+    onClick?: (event: MouseEvent) => void;
     bordered?: boolean;
     color?: string;
     backgroundimg?: LazySource;
     children?: import('svelte').Snippet;
     oncontextmenu?: (event: MouseEvent & {
         currentTarget: EventTarget & HTMLSpanElement;
-    }) => any
+    }) => void
     chaId?: string;
     eager?: boolean;
   }
@@ -68,6 +70,25 @@
     eager = false
   }: Props = $props();
 
+  function resolveLazySource(source: LazySource, visible: boolean): string | Promise<string> {
+    if (typeof source !== 'function') return source;
+    if (!visible) return '';
+    return source();
+  }
+
+  function getAvatarColorClass(colorValue: string): string {
+    switch (colorValue) {
+      case 'red': return 'bg-red-700/50';
+      case 'yellow': return 'bg-yellow-700/50';
+      case 'green': return 'bg-green-700/50';
+      case 'blue': return 'bg-blue-700/50';
+      case 'indigo': return 'bg-indigo-700/50';
+      case 'purple': return 'bg-purple-700/50';
+      case 'pink': return 'bg-pink-700/50';
+      default: return 'bg-darkbg/50';
+    }
+  }
+
   let avatarElement: HTMLSpanElement;
   // Eager mode (short lists like recent sessions whose thumbnails are
   // batch-preloaded) skips the intersection dance entirely: rows are fully
@@ -79,8 +100,9 @@
   $effect(() => {
     if (eager) sourceVisible = true;
   });
-  let resolvedSrc = $derived(typeof src === 'function' ? (sourceVisible ? src() : '') : src);
-  let resolvedBackground = $derived(typeof backgroundimg === 'function' ? (sourceVisible ? backgroundimg() : '') : backgroundimg);
+  let resolvedSrc = $derived(resolveLazySource(src, sourceVisible));
+  let resolvedBackground = $derived(resolveLazySource(backgroundimg, sourceVisible));
+  let avatarColorClass = $derived(getAvatarColorClass(color));
 
   onMount(() => {
     if (eager || typeof IntersectionObserver === 'undefined') {
@@ -118,36 +140,18 @@
     {#if src === "slot"}
       {#await resolvedBackground}
       <div
-        class="bg-skin-border sidebar-avatar rounded-md bg-top flex items-center justify-center {
-          color === 'red' ? 'bg-red-700/50' :
-          color === 'yellow' ? 'bg-yellow-700/50' :
-          color === 'green' ? 'bg-green-700/50' :
-          color === 'blue' ? 'bg-blue-700/50' :
-          color === 'indigo' ? 'bg-indigo-700/50' :
-          color === 'purple' ? 'bg-purple-700/50' :
-          color === 'pink' ? 'bg-pink-700/50' :
-          'bg-darkbg/50'
-        }"
+        class="bg-skin-border sidebar-avatar rounded-md bg-top flex items-center justify-center {avatarColorClass}"
         style:width={size + "px"}
         style:height={size + "px"}
-        style:minWidth={size + "px"}
+        style:min-width={size + "px"}
         class:rounded-md={!rounded} class:rounded-full={rounded}
       ></div>
       {:then resolvedBgImg}
       <div
-        class="bg-skin-border sidebar-avatar rounded-md bg-top flex items-center justify-center {
-          color === 'red' ? 'bg-red-700/50' :
-          color === 'yellow' ? 'bg-yellow-700/50' :
-          color === 'green' ? 'bg-green-700/50' :
-          color === 'blue' ? 'bg-blue-700/50' :
-          color === 'indigo' ? 'bg-indigo-700/50' :
-          color === 'purple' ? 'bg-purple-700/50' :
-          color === 'pink' ? 'bg-pink-700/50' :
-          'bg-darkbg/50'
-        }"
+        class="bg-skin-border sidebar-avatar rounded-md bg-top flex items-center justify-center {avatarColorClass}"
         style:width={size + "px"}
         style:height={size + "px"}
-        style:minWidth={size + "px"}
+        style:min-width={size + "px"}
         style:background-image={resolvedBgImg ? `url('${resolvedBgImg}')` : undefined}
         style:background-size={resolvedBgImg ? "cover" : undefined}
         style:background-position={resolvedBgImg ? "center" : undefined}
@@ -165,7 +169,7 @@
             class="bg-skin-border sidebar-avatar rounded-md bg-top"
             style:width={size + "px"}
             style:height={size + "px"}
-            style:minWidth={size + "px"}
+            style:min-width={size + "px"}
             class:rounded-md={!rounded} class:rounded-full={rounded}
           ></div>
         {:then img}
@@ -176,7 +180,7 @@
               aria-label="avatar"
               style:width={size + "px"}
               style:height={size + "px"}
-              style:minWidth={size + "px"}
+              style:min-width={size + "px"}
               class:rounded-md={!rounded} class:rounded-full={rounded}
             >
               <img src={img} alt="avatar" class="w-full h-full rounded-[inherit]" />
@@ -191,7 +195,7 @@
             class="bg-skin-border sidebar-avatar rounded-md object-cover object-top"
             style:width={size + "px"}
             style:height={size + "px"}
-            style:minWidth={size + "px"}
+            style:min-width={size + "px"}
             class:rounded-md={!rounded} class:rounded-full={rounded}
             alt="avatar"
           />
@@ -202,7 +206,7 @@
           class="bg-skin-border sidebar-avatar rounded-md bg-top"
           style:width={size + "px"}
           style:height={size + "px"}
-          style:minWidth={size + "px"}
+          style:min-width={size + "px"}
           class:rounded-md={!rounded} class:rounded-full={rounded}
         ></div>
       {/if}
@@ -212,7 +216,7 @@
       class="bg-skin-border sidebar-avatar rounded-md bg-top"
       style:width={size + "px"}
       style:height={size + "px"}
-      style:minWidth={size + "px"}
+      style:min-width={size + "px"}
       class:rounded-md={!rounded} class:rounded-full={rounded} 
 ></div>
   {/if}
