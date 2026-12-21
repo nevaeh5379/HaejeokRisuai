@@ -54,6 +54,8 @@ const relationMappers: RelationMappers = {
   scriptstate: (id, values) => {
     const rows: Insertable<ChatTables["chat.script_state"]>[] = [];
     for (const [key, value] of Object.entries(values)) {
+      const entryValue: unknown = value;
+      if (entryValue === undefined) continue;
       const row: Insertable<ChatTables["chat.script_state"]> = {
         chat_id: id,
         key,

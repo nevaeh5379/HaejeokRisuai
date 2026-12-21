@@ -179,7 +179,7 @@ jobs:
         image: postgres:17-alpine
         env:
           POSTGRES_USER: risuai
-          POSTGRES_PASSWORD: risuai
+          POSTGRES_HOST_AUTH_METHOD: trust
           POSTGRES_DB: risuaitest
         ports:
           - 55432:5432
@@ -193,7 +193,7 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
       - name: Run unit tests
         env:
-          TEST_POSTGRES_URL: postgresql://risuai:risuai@127.0.0.1:55432/risuaitest
+          TEST_POSTGRES_URL: postgresql://risuai@127.0.0.1:55432/risuaitest
         run: pnpm test
 
   android-test:
