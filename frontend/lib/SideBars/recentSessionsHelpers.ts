@@ -220,6 +220,30 @@ export async function fetchRecentSessionFeed(
 }
 
 /**
+ * Removes HTML tags in a single character-scanning pass without leaving angle brackets behind.
+ * 단일 문자 스캔으로 꺾쇠 괄호를 남기지 않고 HTML 태그를 제거함.
+ *
+ * @param input - Text that may contain HTML tags. HTML 태그가 포함될 수 있는 텍스트.
+ * @returns Text with all tag segments removed. 모든 태그 구간이 제거된 텍스트.
+ */
+function stripHtmlTags(input: string): string {
+  let result = "";
+  let inTag = false;
+  for (const ch of input) {
+    if (ch === "<") {
+      inTag = true;
+      continue;
+    }
+    if (ch === ">") {
+      inTag = false;
+      continue;
+    }
+    if (!inTag) result += ch;
+  }
+  return result;
+}
+
+/**
  * Strips markdown and HTML noise from a message snippet.
  * 메시지 스니펫에서 마크다운과 HTML 노이즈를 제거함.
  *
@@ -228,12 +252,10 @@ export async function fetchRecentSessionFeed(
  */
 function cleanSnippet(text: string): string {
   if (!text) return "";
-  return text
+  const withoutMarkdown = text
     .replace(/!\[.*?\]\(.*?\)/g, "")
-    .replace(/\[.*?\]\(.*?\)/g, "")
-    .replace(/<[^>]*>/g, "")
-    .replace(/[\r\n\t]+/g, " ")
-    .trim();
+    .replace(/\[.*?\]\(.*?\)/g, "");
+  return stripHtmlTags(withoutMarkdown).replace(/[\r\n\t]+/g, " ").trim();
 }
 
 /**
