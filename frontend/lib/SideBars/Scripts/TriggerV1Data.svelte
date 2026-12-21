@@ -9,6 +9,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
     import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
     import Help from "src/lib/Others/Help.svelte";
+    import { createDefaultTriggerEffect } from "./triggerV1DataEffects";
 
 
     interface Props {
@@ -84,7 +85,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
                 {#if value.conditions.length === 0}
                     <span class="text-textcolor2 text-sm">{m.always()}</span>
                 {/if}
-                {#each value.conditions as cond,i}
+                {#each value.conditions as cond,i (i)}
                     {#if i > 0}
                         <hr class="border-selected my-4" />
                     {/if}
@@ -192,7 +193,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
                 {#if value.effect.length === 0}
                     <span class="text-textcolor2 text-sm">{m.noEffect()}</span>
                 {/if}
-                {#each value.effect as effect,i}
+                {#each value.effect as effect,i (i)}
                     {#if i > 0}
                         <hr class="border-selected my-4" />
                     {/if}
@@ -205,111 +206,9 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
 
                     </span>
                     <SelectInput bind:value={effect.type} size="sm" onchange={() => {
-                        if(effect.type === 'systemprompt'){
-                            value.effect[i] = {
-                                type: 'systemprompt',
-                                value: '',
-                                location: 'historyend'
-                            }
-                        }
-                        else if(effect.type === 'setvar'){
-                            value.effect[i] = {
-                                type: 'setvar',
-                                var: '',
-                                value: '',
-                                operator: '='
-                            }
-                        }
-                        else if(effect.type === 'impersonate'){
-                            value.effect[i] = {
-                                type: 'impersonate',
-                                role: 'char',
-                                value: ''
-                            }
-                        }
-                        else if(effect.type === 'command'){
-                            value.effect[i] = {
-                                type: 'command',
-                                value: ''
-                            }
-                        }
-                        else if(effect.type === 'stop'){
-                            value.effect[i] = {
-                                type: 'stop',
-                            }
-                        }
-                        else if(effect.type === 'runtrigger'){
-                            value.effect[i] = {
-                                type: 'runtrigger',
-                                value: ''
-                            }
-                        }
-                        else if(effect.type === 'runLLM'){
-                            value.effect[i] = {
-                                type: 'runLLM',
-                                value: '',
-                                inputVar: ''
-                            }
-                        }
-                        else if(effect.type === 'checkSimilarity'){
-                            value.effect[i] = {
-                                type: 'checkSimilarity',
-                                source: '',
-                                value: '',
-                                inputVar: ''
-                            }
-                        }
-                        else if(effect.type === 'showAlert'){
-                            value.effect[i] = {
-                                type: 'showAlert',
-                                alertType: 'normal',
-                                value: '',
-                                inputVar: ''
-                            }
-                        }
-                        else if(effect.type === 'extractRegex'){
-                            value.effect[i] ={
-                                type: 'extractRegex',
-                                value: '',
-                                regex: '',
-                                flags: '',
-                                inputVar: '',
-                                result:''
-                            }
-                        }
-                        else if(effect.type === 'runImgGen'){
-                            value.effect[i] = {
-                                type: 'runImgGen',
-                                value: '',
-                                negValue: '',
-                                inputVar: ''
-                            }
-                        }
-                        else if(effect.type === 'sendAIprompt'){
-                            value.effect[i] = {
-                                type: 'sendAIprompt'                           
-                            }
-                        }
-                        else if(effect.type === 'cutchat'){
-                            value.effect[i] = {
-                                type: 'cutchat',
-                                start: '',
-                                end: ''                           
-                            }
-                        }
-                        else if(effect.type === 'modifychat'){
-                            value.effect[i] = {
-                                type: 'modifychat',
-                                value: '',
-                                index: ''
-                            }
-                        }
-                        else if(effect.type === 'runAxLLM'){
-                            value.effect[i] = {
-                                type: 'runAxLLM',
-                                value: '',
-                                inputVar: ''
-                            }
+                        const nextEffect = createDefaultTriggerEffect(effect.type)
+                        if (nextEffect !== null) {
+                            value.effect[i] = nextEffect
                         }
                     }}>
                         <OptionInput value="setvar">{m.triggerEffSetVar()}</OptionInput>

@@ -28,7 +28,6 @@
     import type { ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
     import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
     import * as m from "src/paraglide/messages";
-    import { getFileSrc } from "src/ts/core/globalApi.svelte";
     import { selectMultipleFile } from "src/ts/util/util";
     import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
     import SelectInput from "src/lib/UI/GUI/SelectInput.svelte";
@@ -109,7 +108,7 @@
             .map((item, idx) => ({ item, originalIndex: idx }))
             .filter(({ item }) => {
                 const name = item[0] || "";
-                const ext = item[2] || item[1]?.split(".").pop() || "";
+                const ext = item[2] || item[1].split(".").pop() || "";
                 const cat = getAssetCategory(ext);
 
                 const matchesSearch =
@@ -141,13 +140,12 @@
 
     // Cache resolved file src URLs for visible assets only (efficient!)
     const MISSING_ASSET_SRC = "/none.webp";
-    let assetSrcMap = $state<Record<string, string>>({});
+    let assetSrcMap = $state<Record<string, string | undefined>>({});
 
     $effect(() => {
-        if (!paginatedAssets) return;
         const pathsToLoad = paginatedAssets
             .map(({ item }) => item[1])
-            .filter((p): p is string => Boolean(p && assetSrcMap[p] === undefined));
+            .filter((p) => p !== "" && assetSrcMap[p] === undefined);
 
         if (pathsToLoad.length === 0) return;
 
@@ -166,11 +164,11 @@
     });
 
     async function handleAddFiles() {
-        if (currentChar?.type !== "character") return;
+        if (!currentChar) return;
         const files = await selectMultipleFile(SUPPORTED_ASSET_EXTENSIONS);
         if (!files || files.length === 0) return;
 
-        const updated = await processAssetUploads(files, currentChar?.additionalAssets ?? []);
+        const updated = await processAssetUploads(files, currentChar.additionalAssets ?? []);
         void updateActiveCharacter({ additionalAssets: updated });
     }
 
@@ -188,20 +186,20 @@
 
     function handleDelete(e: MouseEvent, originalIndex: number) {
         e.stopPropagation();
-        if (currentChar?.type !== "character" || !currentChar.additionalAssets) return;
+        if (!currentChar || !currentChar.additionalAssets) return;
         if (activeSelection.chatId) {
             void updateActiveChat({ fmIndex: -1 });
         }
         const assetName = currentChar.additionalAssets[originalIndex]?.[0];
         const updated = [...currentChar.additionalAssets];
         updated.splice(originalIndex, 1);
-        const patch: Record<string, unknown> = { additionalAssets: updated };
+        const patch: CharacterUpdate = { additionalAssets: updated };
         if (assetName && currentChar.additionalAssetFolderAssignments?.[assetName]) {
             const assignments = { ...currentChar.additionalAssetFolderAssignments };
             delete assignments[assetName];
             patch.additionalAssetFolderAssignments = assignments;
         }
-        void updateActiveCharacter(patch as never);
+        void updateActiveCharacter(patch);
     }
 
     function togglePromptExclude(e: MouseEvent, assetId: string) {
@@ -229,18 +227,18 @@
         e.preventDefault();
         e.stopPropagation();
         isDragging = false;
-        if (currentChar?.type !== "character") return;
+        if (!currentChar) return;
 
         const files = e.dataTransfer?.files;
         if (!files || files.length === 0) return;
 
         const fileArray = Array.from(files);
-        const updated = await processAssetUploads(fileArray, currentChar?.additionalAssets ?? []);
+        const updated = await processAssetUploads(fileArray, currentChar.additionalAssets ?? []);
         void updateActiveCharacter({ additionalAssets: updated });
     }
 </script>
 
-{#if currentChar && currentChar.type === "character"}
+{#if currentChar}
     <div class="flex flex-col gap-3 w-full">
         <!-- Header Bar -->
         <div class="flex items-center justify-between gap-2">
@@ -260,7 +258,7 @@
                     type="button"
                     class="p-1.5 rounded-md hover:bg-textcolor/10 text-textcolor2 hover:text-textcolor transition-colors cursor-pointer border border-darkborderc"
                     title={m.openFloatingManager()}
-                    onmouseenter={() => { import("src/lib/Others/AssetManagerModal.svelte"); }}
+                    onmouseenter={() => { void import("src/lib/Others/AssetManagerModal.svelte"); }}
                     onclick={() => openFloatingModal(selectedCategory)}
                 >
                     <Maximize2Icon size={16} />
@@ -324,17 +322,17 @@
         <!-- Category Filter Bar (Full width 5-column grid, no horizontal scroll) -->
         <div class="grid grid-cols-5 gap-1 w-full text-xs">
             {#each [
-                { id: "all", label: m.filterAll(), fullLabel: m.filterAll(), icon: LayersIcon },
-                { id: "image", label: m.filterImages(), fullLabel: m.filterImages(), icon: ImageIcon },
-                { id: "audio", label: m.filterAudio(), fullLabel: m.filterAudio(), icon: MusicIcon },
-                { id: "video", label: m.filterVideo(), fullLabel: m.filterVideo(), icon: VideoIcon },
-                { id: "font", label: "기타", fullLabel: m.filterFonts(), icon: FileTextIcon }
-            ] as cat}
+                { id: "all" as const, label: m.filterAll(), fullLabel: m.filterAll(), icon: LayersIcon },
+                { id: "image" as const, label: m.filterImages(), fullLabel: m.filterImages(), icon: ImageIcon },
+                { id: "audio" as const, label: m.filterAudio(), fullLabel: m.filterAudio(), icon: MusicIcon },
+                { id: "video" as const, label: m.filterVideo(), fullLabel: m.filterVideo(), icon: VideoIcon },
+                { id: "font" as const, label: "기타", fullLabel: m.filterFonts(), icon: FileTextIcon }
+            ] as cat (cat.id)}
                 <button
                     type="button"
                     class="py-1 px-1 rounded-md transition-colors flex items-center justify-center gap-1 cursor-pointer truncate {selectedCategory === cat.id ? 'bg-selected text-white font-semibold shadow-sm' : 'bg-darkbg text-textcolor2 hover:text-textcolor border border-darkborderc/60'}"
                     title={cat.fullLabel}
-                    onclick={() => { selectedCategory = cat.id as AssetCategory; currentPage = 0; }}
+                    onclick={() => { selectedCategory = cat.id; currentPage = 0; }}
                 >
                     <cat.icon size={12} class="shrink-0" />
                     <span class="text-[11px] truncate">{cat.label}</span>
@@ -377,10 +375,10 @@
             {:else if sidebarViewMode === "grid2" || sidebarViewMode === "grid3"}
                 <!-- Visual Image Grid Gallery -->
                 <div class="grid gap-2 {sidebarViewMode === 'grid2' ? 'grid-cols-2' : 'grid-cols-3'}">
-                    {#each paginatedAssets as { item: asset, originalIndex }}
+                    {#each paginatedAssets as { item: asset, originalIndex } (originalIndex)}
                         {@const name = asset[0]}
                         {@const assetId = asset[1]}
-                        {@const ext = (asset[2] || asset[1]?.split(".").pop() || "png").toLowerCase()}
+                        {@const ext = (asset[2] || asset[1].split(".").pop() || "png").toLowerCase()}
                         {@const cat = getAssetCategory(ext)}
                         {@const srcUrl = assetSrcMap[assetId]}
                         {@const isExcluded = currentChar.prebuiltAssetExclude?.includes(assetId)}
@@ -495,10 +493,10 @@
             {:else}
                 <!-- List View -->
                 <div class="flex flex-col gap-1.5">
-                    {#each paginatedAssets as { item: asset, originalIndex }}
+                    {#each paginatedAssets as { item: asset, originalIndex } (originalIndex)}
                         {@const name = asset[0]}
                         {@const assetId = asset[1]}
-                        {@const ext = (asset[2] || asset[1]?.split(".").pop() || "png").toLowerCase()}
+                        {@const ext = (asset[2] || asset[1].split(".").pop() || "png").toLowerCase()}
                         {@const cat = getAssetCategory(ext)}
                         {@const srcUrl = assetSrcMap[assetId]}
                         {@const isExcluded = currentChar.prebuiltAssetExclude?.includes(assetId)}
@@ -529,7 +527,7 @@
                                     type="text"
                                     value={currentChar.additionalAssets?.[originalIndex]?.[0] ?? ""}
                                     onchange={(event) => {
-                                        const assets = (currentChar.additionalAssets ?? []).map((a) => [...a] as [string, string, string]);
+                                        const assets = (currentChar.additionalAssets ?? []).map((a): [string, string, string] => [a[0], a[1], a[2]]);
                                         if (assets[originalIndex]) {
                                             assets[originalIndex][0] = event.currentTarget.value;
                                         }
@@ -629,7 +627,7 @@
         {/if}
         <div class="flex flex-col gap-1">
             <span class="text-xs text-textcolor2">{m.assetStyle()}</span>
-            <SelectInput className="mb-1" value={currentChar.prebuiltAssetStyle ?? ""} onchange={(event) => void updateActiveCharacter({ prebuiltAssetStyle: event.currentTarget.value })}>
+            <SelectInput className="mb-1" value={currentChar.prebuiltAssetStyle ?? ""} onchange={(event: Event & { currentTarget: EventTarget & HTMLSelectElement }) => void updateActiveCharacter({ prebuiltAssetStyle: event.currentTarget.value })}>
                 <OptionInput value="">{m.static()}</OptionInput>
                 <OptionInput value="dynamic">{m.dynamic()}</OptionInput>
             </SelectInput>

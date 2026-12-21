@@ -22,9 +22,9 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";import 
       return
     }
     stb = Sortable.create(element, {
-      onEnd: async () => {
+      onEnd: () => {
         let idx: number[] = []
-        element.querySelectorAll('[data-risu-idx2]').forEach((e, i) => {
+        element.querySelectorAll('[data-risu-idx2]').forEach((e) => {
           const idxAttr = e.getAttribute('data-risu-idx2')
           if (idxAttr === null) return
           idx.push(parseInt(idxAttr))
@@ -36,10 +36,9 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";import 
         value = newValue
         try {
           stb?.destroy()
-        } catch (error) {}
+        } catch (error) { void error }
         sorted += 1
-        await sleep(1)
-        createStb()
+        void sleep(1).then(createStb)
       },
       ...sortableOptions,
     })
@@ -50,7 +49,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";import 
     if (stb) {
       try {
         stb.destroy()
-      } catch (error) {}
+      } catch (error) { void error }
     }
   }
   const onClose = () => {
@@ -66,7 +65,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";import 
     if (stb) {
       try {
         stb.destroy()
-      } catch (error) {}
+      } catch (error) { void error }
     }
   })
 </script>
@@ -79,7 +78,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";import 
     {#if value.length === 0}
       <div class="text-textcolor2">No Scripts</div>
     {/if}
-    {#each value as triggerscript, i}
+    {#each value as triggerscript, i (triggerscript)}
       <TriggerData
         idx={i}
         bind:value={value[i]}

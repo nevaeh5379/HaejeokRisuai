@@ -29,10 +29,10 @@ interface Props {
   }: Props = $props();
 
     const checkFlagContain = (flag:string, matchFlag:string) => {
-        if(flag.length === 1){
-            matchFlag = (value.flag ?? '').replace(/<(.+?)>/g, '')
-        }
-        return matchFlag.includes(flag)
+        const effectiveFlag = flag.length === 1
+            ? (value.flag ?? '').replace(/<(.+?)>/g, '')
+            : matchFlag
+        return effectiveFlag.includes(flag)
     }
 
     const toggleFlag = (flag:string) => {
@@ -48,7 +48,7 @@ interface Props {
 
     const getOrder = (flag:string) => {
         const order = flag.match(/<order (-?\d+)>/)?.[1]
-        if(order === undefined || order === null){
+        if(order === undefined){
             return 0
         }
         return parseInt(order)
@@ -111,11 +111,11 @@ interface Props {
     {#if open}
         <div class="seperator p-2">
             <span class="text-textcolor mt-6">{m.name()}</span>
-            <TextInput size="sm" bind:value={value.comment} onchange={(e) => {
+            <TextInput size="sm" bind:value={value.comment} onchange={() => {
                 displayController.reload()
             }} />
             <span class="text-textcolor mt-4">Modification Type</span>
-            <SelectInput bind:value={value.type} onchange={(e) => {
+            <SelectInput bind:value={value.type} onchange={() => {
                 displayController.reload()
             }}>
                 <OptionInput value="editinput">{m.editInput()}</OptionInput>
@@ -137,7 +137,7 @@ interface Props {
                 <Accordion styled name="FLAGS">
                     <span class="text-textcolor mt-3">Normal Flag</span>
                     <div class="grid w-full grid-cols-2 rounded-md border border-darkborderc">
-                        {#each flags as flag, i}
+                        {#each flags as flag, i (flag[1])}
                             <button class="w-full bg-darkbg border-darkborderc text-sm py-1"
                                 class:border-r-1={i % 2 === 0}
                                 class:border-b-1={i < flags.length - 2}

@@ -31,7 +31,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
     }
 
     let { value = $bindable([]), lowLevelAble = false }: Props = $props();
-    let v1Enabled = $derived(value?.[0]?.effect?.[0]?.type !== 'triggercode' && value?.[0]?.effect?.[0]?.type !== 'triggerlua' && value?.[0]?.effect?.[0]?.type !== 'v2Header')
+    let v1Enabled = $derived(value[0]?.effect?.[0]?.type !== 'triggercode' && value[0]?.effect?.[0]?.type !== 'triggerlua' && value[0]?.effect?.[0]?.type !== 'v2Header')
 
     const loadTriggerV1List = () => import("./TriggerV1List.svelte").then(m => m.default)
 </script>
@@ -40,7 +40,7 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
     {#if v1Enabled || settings.showDeprecatedTriggerV1 }
         <button class="bg-bgcolor py-1 rounded-md text-sm px-2" class:ring-1={v1Enabled} onclick={(async (e) => {
             e.stopPropagation()
-            const codeType = value?.[0]?.effect?.[0]?.type
+            const codeType = value[0]?.effect?.[0]?.type
             if(codeType === 'triggercode' || codeType === 'triggerlua' || codeType === 'v2Header'){
                 const t = await alertConfirm(m.triggerSwitchWarn())
                 if(!t){
@@ -51,10 +51,10 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
         })}>V1</button>
     {/if}
     <button class="bg-bgcolor py-1 rounded-md text-sm px-2" class:ring-1={
-        value?.[0]?.effect?.[0]?.type === 'v2Header'
+        value[0]?.effect?.[0]?.type === 'v2Header'
     } onclick={(async (e) => {
         e.stopPropagation()
-        const codeType = value?.[0]?.effect?.[0]?.type
+        const codeType = value[0]?.effect?.[0]?.type
         if(codeType !== 'v2Header'){
             const t = await alertConfirm(m.triggerSwitchWarn())
             if(!t){
@@ -77,10 +77,10 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
             }]
         }
     })}>V2</button>
-    <button class="bg-bgcolor py-1 rounded-md text-sm px-2" class:ring-1={value?.[0]?.effect?.[0]?.type === 'triggerlua'} onclick={(async (e) => {
+    <button class="bg-bgcolor py-1 rounded-md text-sm px-2" class:ring-1={value[0]?.effect?.[0]?.type === 'triggerlua'} onclick={(async (e) => {
         e.stopPropagation()
-        if(value?.[0]?.effect?.[0]?.type !== 'triggerlua'){
-            if(value && value.length > 0){
+        if(value[0]?.effect?.[0]?.type !== 'triggerlua'){
+            if(value.length > 0){
                 const t = await alertConfirm(m.triggerSwitchWarn())
                 if(!t){
                     return
@@ -101,12 +101,12 @@ import type { triggerscript } from "@risuai/protocol/domain/database.ts";
 {#if v1Enabled}
     <span class="text-draculared">{m.triggerV1Warning()}</span>
 {/if}
-{#if value?.[0]?.effect?.[0]?.type === 'triggerlua'}
+{#if value[0]?.effect?.[0]?.type === 'triggerlua'}
     <TextAreaInput margin="both" autocomplete="off" bind:value={value[0].effect[0].code} popupLanguage="lua"></TextAreaInput>
     <Button onclick={() => {
         openURL(hubURL + '/redirect/docs/lua')
     }}>{m.helpBlock()}</Button>
-{:else if value?.[0]?.effect?.[0]?.type === 'v2Header'}
+{:else if value[0]?.effect?.[0]?.type === 'v2Header'}
     <TriggerV2List bind:value={value} lowLevelAble={lowLevelAble}/>
 {:else}
     {#await loadTriggerV1List() then TriggerV1List}

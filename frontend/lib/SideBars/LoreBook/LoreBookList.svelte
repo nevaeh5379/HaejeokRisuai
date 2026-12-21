@@ -10,8 +10,8 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     import { sleep, sortableOptions } from "src/ts/util/util";
     import { v4 } from "uuid";
     import { alertError } from "src/ts/gui/alert";
-
-    let reinitializeSortable = false;
+    import { SvelteSet } from "svelte/reactivity";
+    import { reorderLoreBooks, revertSortableDomMove } from "./loreBookDrag";
 
     interface Props {
         globalMode?: boolean;
@@ -48,7 +48,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             if (!chaId) return [];
             const sql = await getSqlStorage();
             const fields = await sql.character.read(chaId, "globalLore");
-            return fields.globalLore ?? [];
+            return fields.globalLore;
         },
     });
     const localLoreQuery = createSqlQuery({
@@ -58,7 +58,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             if (!chatId) return [];
             const sql = await getSqlStorage();
             const fields = await sql.chat.read(chatId, "localLore");
-            return fields.localLore ?? [];
+            return fields.localLore;
         },
     });
 
@@ -163,14 +163,16 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
         const json = JSON.stringify(globalBookLore);
         if (json === lastGlobalBookLoreJson) return;
         lastGlobalBookLoreJson = json;
-        const timer = setTimeout(async () => {
-            const page = settings.loreBookPage;
-            const books = structuredClone($state.snapshot(settings.loreBook));
-            if (!books[page]) return;
-            books[page].data = structuredClone($state.snapshot(globalBookLore));
-            lastGlobalBookLoreJson = JSON.stringify(globalBookLore);
-            const sql = await getSqlStorage();
-            await sql.setting.set("loreBook", books);
+        const timer = setTimeout(() => {
+            void (async () => {
+                const page = settings.loreBookPage;
+                const books = structuredClone($state.snapshot(settings.loreBook));
+                if (!books[page]) return;
+                books[page].data = structuredClone($state.snapshot(globalBookLore));
+                lastGlobalBookLoreJson = JSON.stringify(globalBookLore);
+                const sql = await getSqlStorage();
+                await sql.setting.set("loreBook", books);
+            })();
         }, 400);
         return () => clearTimeout(timer);
     });
@@ -229,6 +231,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             stb?.destroy()
         } catch (error) {
             // Ignore destroy failure (may already be removed)
+            void error
         }
 
         // Svelte reactivity trigger - force re-render {#key} block by changing sorted value
@@ -261,6 +264,50 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
         }
     }
     
+    const getActiveLoreArray = (): loreBook[] => {
+        if (externalLoreBooks) return externalLoreBooks;
+        if (submenu === 1) return localLore;
+        if (globalMode) return globalBookLore;
+        return globalLore;
+    };
+
+    const applyLoreArray = (next: loreBook[]): void => {
+        if (externalLoreBooks) {
+            externalLoreBooks.splice(0, externalLoreBooks.length, ...next);
+        } else if (submenu === 1) {
+            localLore = next;
+        } else if (globalMode) {
+            globalBookLore = next;
+        } else {
+            globalLore = next;
+        }
+    };
+
+    const finalizeDrag = async (evt: Sortable.SortableEvent): Promise<void> => {
+        const oldIndex = evt.oldIndex;
+        const newIndex = evt.newIndex;
+        if (oldIndex === undefined || newIndex === undefined) {
+            void alertError('Error: oldIndex or newIndex is undefined');
+            await recreateStb();
+            return;
+        }
+        if (oldIndex === newIndex && evt.from === evt.to) {
+            await recreateStb();
+            return;
+        }
+        revertSortableDomMove(evt, oldIndex);
+        const next = reorderLoreBooks({
+            currentArray: getActiveLoreArray(),
+            oldIndex,
+            newIndex,
+            sourceFolder: evt.from.getAttribute('data-show-folder') || '',
+            targetFolder: evt.to.getAttribute('data-show-folder') || '',
+        });
+        if (next === null) return;
+        applyLoreArray(next);
+        await recreateStb();
+    };
+
     const createStb = () => {
         if (!ele) return;
         stb = Sortable.create(ele, {
@@ -272,177 +319,8 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             chosenClass: "risu-chosen-item", // Class for the item being dragged
             ghostClass: "risu-ghost-item",  // Class for the drop placeholder
 
-            onEnd: async (evt) => {
-                
-                // Basic condition check
-                if (!evt.from || !evt.to) {
-                    alertError('Error: \'evt.from\' or \'evt.to\' is null');
-                    await recreateStb();
-                    return;
-                }
-                
-                if (evt.oldIndex === undefined || evt.newIndex === undefined) {
-                    alertError('Error: oldIndex or newIndex is undefined');
-                    await recreateStb();
-                    return;
-                }
-                
-                // Cancel movement
-                if (evt.oldIndex === evt.newIndex && evt.from === evt.to) {
-                    await recreateStb();
-                    return;
-                }
-
-                // ===== Stage 1: Revert SortableJS DOM manipulation =====
-                // SortableJS automatically manipulates DOM upon drag completion,
-                // but Svelte uses data-driven rendering, so DOM manipulation must be invalidated
-                const originalParent = evt.from;    // Drag start container
-                const originalIndex = evt.oldIndex; // Drag start position
-                
-                // Invalidate DOM manipulation: return item to original position
-                // (so Svelte can render correctly after data change)
-                if (originalParent && evt.item.parentNode !== originalParent) {
-                    const referenceNode = originalParent.children[originalIndex];
-                    if (referenceNode) {
-                        // Insert before if another element exists at original position
-                        originalParent.insertBefore(evt.item, referenceNode);
-                    } else {
-                        // Append to end if original position was last
-                        originalParent.appendChild(evt.item);
-                    }
-                }
-
-                // ===== Stage 2: Collect drag event information =====
-                // Identify source and target folders (using data-show-folder attribute)
-                const sourceFolder = evt.from.getAttribute('data-show-folder') || '';
-                const targetFolder = evt.to.getAttribute('data-show-folder') || '';
-                const oldIndex = evt.oldIndex; // Drag start index provided by SortableJS
-                const newIndex = evt.newIndex; // Drag end index provided by SortableJS
-                
-                // ===== Stage 3: Identify current data array =====
-                // Select the correct data array based on component props and state
-                let currentArray: loreBook[];
-                if (externalLoreBooks) {
-                    // Use externally passed lorebook array
-                    currentArray = externalLoreBooks;
-                } else if (submenu === 1) {
-                    // Use local chat lorebook
-                    currentArray = localLore;
-                } else if (globalMode) {
-                    // Use global lorebook
-                    currentArray = globalBookLore;
-                } else {
-                    // Use character global lorebook (default)
-                    currentArray = globalLore;
-                }
-
-                const sourceIdx = oldIndex; // Store SortableJS provided index
-                
-                let realSourceIdx = sourceIdx;
-
-                // Abort if invalid index (0 is valid index, so check !== undefined)
-                if (realSourceIdx === undefined || realSourceIdx === null || realSourceIdx < 0) return;
-                const movedItem = currentArray[realSourceIdx]; // Actual item to move
-                if (!movedItem) return;
-
-                // ===== Stage 4: Array reconstruction and data application (improved logic) =====
-
-                // 4-1. Create copies of item to move and array
-                const newArray = [...currentArray]; // Copy array
-                const updatedMovedItem = { ...movedItem }; // Copy item to move
-                let moveFolder = false;
-
-                // 4-2. Change folder property of copied item
-                if (sourceFolder !== targetFolder) {
-                    if (targetFolder) {
-                        updatedMovedItem.folder = targetFolder;
-
-                    } else {
-                        delete updatedMovedItem.folder;
-                    }
-                moveFolder = true;
-                }
-
-                // 4-3. Sort item to appropriate position
-                let finalNewIndex = newIndex; // Final insertion position
-                if (moveFolder && oldIndex < newIndex) {
-                    finalNewIndex -= 1; // Adjust index when moving folder
-                }
-
-                // 4-3-1. Move item in array using oldIndex and modified finalNewIndex
-                // First remove original item from array
-                
-                newArray.splice(realSourceIdx, 1);
-                
-                // SortableJS newIndex means final target position, so use without adjustment
-                let adjustedFinalIndex = finalNewIndex;
-                
-                // Only perform range check
-                if (adjustedFinalIndex > newArray.length) {
-                    adjustedFinalIndex = newArray.length;
-                }
-                
-                // For debugging: output drag and drop information
-                /*
-                alertError('=== Drag and Drop Debugging Info ===\n' +
-                          'finalNewIndex: ' + finalNewIndex + '\n' +
-                          'realSourceIdx: ' + realSourceIdx + '\n' +
-                          'newArray.length (제거 후): ' + newArray.length + '\n' +
-                          'adjustedFinalIndex: ' + adjustedFinalIndex + '\n' +
-                          'oldIndex < newIndex: ' + (moveFolder && oldIndex < newIndex));*/
-
-                // Insert updated item at new position
-                newArray.splice(adjustedFinalIndex, 0, updatedMovedItem);
-
-                // 4-3-2. Reorganize entire array according to folder structure
-                const sortedArray = [];
-                const processedItems = new Set();
-                
-                // Maintain basic order while organizing folder structure only
-                for (const item of newArray) {
-                    if (processedItems.has(item)) continue;
-                    
-                    // Add current item first (whether folder or regular item)
-                    sortedArray.push(item);
-                    processedItems.add(item);
-                    
-                    // If current item is a folder, add items belonging to that folder immediately after
-                    if (item.mode === 'folder') {
-                        for (const subItem of newArray) {
-                            if (processedItems.has(subItem)) continue;
-                            if (subItem.folder === item.key) {
-                                sortedArray.push(subItem);
-                                processedItems.add(subItem);
-                            }
-                        }
-                    }
-                }
-                
-                // Assign final sorted array to newArray
-                newArray.splice(0, newArray.length, ...sortedArray);
-
-                // For debugging: output current array and new array
-                /*alertErrorWait('=== Drag and Drop Debugging Info ===\n' +
-                      'oldIndex: ' + oldIndex + ', newIndex: ' + newIndex + '\n' +
-                      'Original Array:\n' + JSON.stringify(currentArray, null, 2) + '\n\n' +
-                      'Final Sorted Array:\n' + JSON.stringify(newArray, null, 2));*/
-
-                // 4-4. Apply final changed array to appropriate data store
-                if (externalLoreBooks) {
-                    // Arrays passed as props must be modified internally to reflect in parent
-                    externalLoreBooks.splice(0, externalLoreBooks.length, ...newArray);
-                } else if (submenu === 1) {
-                    localLore = newArray;
-                } else if (globalMode) {
-                    globalBookLore = newArray;
-                } else {
-                    globalLore = newArray;
-                }
-                
-                // ===== Stage 5: Force UI synchronization and SortableJS reinitialization =====
-                // Remove existing SortableJS instance (prevent DOM inconsistency due to data change)
-                await recreateStb()
-
+            onEnd: (evt) => {
+                void finalizeDrag(evt);
             }
         })
     }
@@ -451,35 +329,34 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     onMount(createStb)
 
     let openedDetails = 0  // Count only lorebook details (for drag deactivation)
-    let openedRefs = $state(new Set()) // Track both folders + lorebooks (for UI state)
+    const openedRefs = new SvelteSet<loreBook>() // Track both folders + lorebooks (for UI state)
     
     // Derived state to calculate number of open folders
-    let openFolders = $derived(() => {
+    let openFolders = $derived.by(() => {
         let count = 0
         for (const ref of openedRefs) {
-            if (ref && typeof ref === 'object' && 'mode' in ref && ref.mode === 'folder') {
+            if (ref.mode === 'folder') {
                 count++
             }
         }
         return count
     })
     
-    const onOpen = (isDetail: boolean = true, bookRef?: any) => {
+    const onOpen = (isDetail: boolean = true, bookRef?: loreBook) => {
         if (isDetail) {
             // Disable drag only when lorebook detail opens
             openedDetails += 1
             if(stb){
                 try {
                     stb.destroy()
-                } catch (error) {}
+                } catch (error) { void error }
             }
     }
         if (bookRef) {
             openedRefs.add(bookRef)
-            openedRefs = new Set(openedRefs) // Trigger reactivity
         }
     }
-    const onClose = (isDetail: boolean = true, bookRef?: any) => {
+    const onClose = (isDetail: boolean = true, bookRef?: loreBook) => {
         if (isDetail) {
             // Consider reactivating drag only when lorebook detail closes
             openedDetails -= 1
@@ -489,7 +366,6 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
         }
         if (bookRef) {
             openedRefs.delete(bookRef)
-            openedRefs = new Set(openedRefs) // Trigger reactivity
         }
     }
 
@@ -497,7 +373,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
         if(stb){
             try {
                 stb.destroy()
-            } catch (error) {  }
+            } catch (error) { void error }
         }
     })
 </script>
@@ -516,11 +392,11 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             {#if externalLoreBooks.length === 0}
                 <span class="text-textcolor2">No Lorebook</span>
             {:else}
-                {#each externalLoreBooks as book, i}
+                {#each externalLoreBooks as book, i (i)}
                     {#if (!showFolder && !book.folder) || (showFolder === book.folder)}
                         <LoreBookData idgroup={idgroup} bind:value={externalLoreBooks[i]} idx={i} 
                         isOpen={openedRefs.has(book)}
-                        openFolders={openFolders()}
+                        openFolders={openFolders}
                         isLastInContainer={book === lastVisibleItem}
                         onRemove={() => {
                             if (openedRefs.has(book) && !book.folder) {
@@ -567,11 +443,11 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             {#if globalLore.length === 0}
                 <span class="text-textcolor2">No Lorebook</span>
             {:else}
-                {#each globalLore as book, i}
+                {#each globalLore as book, i (i)}
                     {#if (!showFolder && !book.folder) || (showFolder === book.folder)}
                         <LoreBookData idgroup={idgroup} bind:value={globalLore[i]} idx={i} 
                         isOpen={openedRefs.has(book)}
-                        openFolders={openFolders()}
+                        openFolders={openFolders}
                         isLastInContainer={book === lastVisibleItem}
                         onRemove={() => {
                             if (openedRefs.has(book) && !book.folder) {
@@ -618,11 +494,11 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             {#if localLore.length === 0}
                 <span class="text-textcolor2">No Lorebook</span>
             {:else}
-                {#each localLore as book, i}
+                {#each localLore as book, i (i)}
                     {#if (!showFolder && !book.folder) || (showFolder === book.folder)}
                         <LoreBookData idgroup={idgroup} bind:value={localLore[i]} idx={i} 
                         isOpen={openedRefs.has(book)}
-                        openFolders={openFolders()}
+                        openFolders={openFolders}
                         isLastInContainer={book === lastVisibleItem}
                         onRemove={() => {
                             if (openedRefs.has(book) && !book.folder) {

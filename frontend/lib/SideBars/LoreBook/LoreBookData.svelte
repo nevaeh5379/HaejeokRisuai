@@ -34,8 +34,8 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     let {
         value = $bindable(),
         onRemove = () => {},
-        onClose = (isDetail = true) => {},
-        onOpen = (isDetail = true) => {},
+        onClose = () => {},
+        onOpen = () => {},
         lorePlus = false,
         idx,
         externalLoreBooks = $bindable<loreBook[]>([]),
@@ -45,10 +45,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
         isLastInContainer = false
     }: Props = $props();
     
-    let open = $state(isOpen)
-    $effect(() => {
-        open = isOpen
-    })
+    let open = $derived(isOpen)
 
     const chatLoreQuery = createSqlQuery({
         domains: ["chat"],
@@ -57,7 +54,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             if (!chatId) return [];
             const sql = await getSqlStorage();
             const fields = await sql.chat.read(chatId, "localLore");
-            return fields.localLore ?? [];
+            return fields.localLore;
         },
     });
     const charLoreQuery = createSqlQuery({
@@ -67,7 +64,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             if (!chaId) return [];
             const sql = await getSqlStorage();
             const fields = await sql.character.read(chaId, "globalLore");
-            return fields.globalLore ?? [];
+            return fields.globalLore;
         },
     });
     const settingsKeys = ["localActivationInGlobalLorebook"] as const;
@@ -133,11 +130,24 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             deactivateLocally(book)
         }
     }
+    /**
+     * Returns the human-readable display name for a lorebook entry.
+     * 로어북 항목의 사람이 읽을 수 있는 표시 이름을 반환합니다.
+     *
+     * @param book - Lorebook entry to name. 이름을 만들 로어북 항목입니다.
+     * @returns Comment, fallback key, or fallback unnamed label. 주석, 대체 키 또는 기본 이름 없는 라벨입니다.
+     */
+    function getLoreDisplayName(book: loreBook): string {
+        if (book.comment.length > 0) return book.comment
+        if (book.key.length > 0) return book.key
+        return "Unnamed Lore"
+    }
+
     function getParentLoreName(book: loreBook){
         if(book.mode === 'child'){
             const value = globalLore.find(e => e.id === book.id)
             if(value){
-                return value.comment.length === 0 ? value.key.length === 0 ? "Unnamed Lore" : value.key : value.comment
+                return getLoreDisplayName(value)
             }
         }
     }
@@ -156,7 +166,6 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
 
     {#if value.mode !== 'child'}
         <button class="rs-lorebook-title endflex valuer border-darkborderc flex items-center" aria-expanded={open} onclick={() => {
-            value.secondkey = value.secondkey ?? ''
             if(!open){
                 open = true
                 onOpen(value.mode !== 'folder') // If not a folder, pass true
@@ -176,14 +185,14 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             {#if value.mode === 'folder'}
                 <span>{value.comment.length === 0 ? "Unnamed Folder" : value.comment}</span>
             {:else}
-                <span>{value.comment.length === 0 ? value.key.length === 0 ? "Unnamed Lore" : value.key : value.comment}</span>
+                <span>{getLoreDisplayName(value)}</span>
             {/if}
         </button>
         <button
             class="mr-1"
             class:text-textcolor2={!value.alwaysActive}
             class:text-textcolor={value.alwaysActive}
-            onclick={async () => {
+            onclick={() => {
                 if(value.mode === 'folder'){
                     for(let i = 0; i < externalLoreBooks.length; i++){
                         if(externalLoreBooks[i].folder === value.key){
@@ -286,11 +295,11 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                 {/if}
             {/if}
             {#if !lorePlus}
-                {#if !(value.activationPercent === undefined || value.activationPercent === null)}
+                {#if value.activationPercent !== undefined}
                     <span class="text-textcolor mt-6">{m.activationProbability()}</span>
                     <NumberInput size="sm" bind:value={value.activationPercent} onChange={() => {
                         const activationPercent = value.activationPercent
-                        if(activationPercent === undefined || activationPercent === null) return
+                        if(activationPercent === undefined) return
                         if(isNaN(activationPercent) || !activationPercent || activationPercent < 0){
                             value.activationPercent = 0
                         }

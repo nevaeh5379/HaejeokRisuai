@@ -68,6 +68,18 @@
         return value?.type === "group";
     }
 
+    /**
+     * Resolves the lorebook transfer mode for the current sidebar view.
+     * 현재 사이드바 보기에 대한 로어북 전송 모드를 결정합니다.
+     *
+     * @returns Transfer mode for import and export actions. 가져오기 및 내보내기 작업의 전송 모드입니다.
+     */
+    function getLoreTransferMode(): "global" | "local" | "sglobal" {
+        if (globalMode) return "sglobal";
+        if (submenu === 0) return "global";
+        return "local";
+    }
+
     // Two-way bound loreSettings edits mutate local state; persist them with a
     // debounce so rapid edits coalesce into one write.
     let loreSettingsValue = $state<loreSettings | undefined>(undefined);
@@ -93,15 +105,17 @@
         const json = JSON.stringify(loreSettingsValue ?? null);
         if (json === lastLoreSettingsJson) return;
         lastLoreSettingsJson = json;
-        const timer = setTimeout(async () => {
-            const current = loreSettingsValue ?? null;
-            lastLoreSettingsJson = JSON.stringify(current);
-            const chaId = activeSelection.chaId;
-            if (!chaId) return;
-            const sql = await getSqlStorage();
-            await sql.character.update(chaId, {
-                loreSettings: current ? structuredClone($state.snapshot(current)) : undefined,
-            });
+        const timer = setTimeout(() => {
+            void (async () => {
+                const current = loreSettingsValue ?? null;
+                lastLoreSettingsJson = JSON.stringify(current);
+                const chaId = activeSelection.chaId;
+                if (!chaId) return;
+                const sql = await getSqlStorage();
+                await sql.character.update(chaId, {
+                    loreSettings: current ? structuredClone($state.snapshot(current)) : undefined,
+                });
+            })();
         }, 400);
         return () => clearTimeout(timer);
     });
@@ -167,7 +181,13 @@
 {/if}
 {#if submenu !== 2}
     {#if !globalMode}
-        <span class="text-textcolor2 mt-2 mb-6 text-sm">{submenu === 0 ? isGroupCharacter(character) ? m.groupLoreInfo() : m.globalLoreInfo() : m.localLoreInfo()}</span>
+        <span class="text-textcolor2 mt-2 mb-6 text-sm">
+            {#if submenu === 0}
+                {isGroupCharacter(character) ? m.groupLoreInfo() : m.globalLoreInfo()}
+            {:else}
+                {m.localLoreInfo()}
+            {/if}
+        </span>
     {/if}
     <LoreBookList globalMode={globalMode} submenu={submenu} lorePlus={(!globalMode) && character?.lorePlus} />
 {:else}
@@ -229,27 +249,27 @@
 {#if submenu !== 2}
 
 <div class="text-textcolor2 mt-2 flex">
-    <button onclick={() => {addLorebook(globalMode ? -1 : submenu)}} class="hover:text-textcolor cursor-pointer">
+    <button onclick={() => {void addLorebook(globalMode ? -1 : submenu)}} class="hover:text-textcolor cursor-pointer">
         <PlusIcon />
     </button>
     <button onclick={() => {
-        exportLoreBook(globalMode ? 'sglobal' : submenu === 0 ? 'global' : 'local')
+        void exportLoreBook(getLoreTransferMode())
     }} class="hover:text-textcolor ml-1  cursor-pointer">
         <DownloadIcon />
     </button>
     <button onclick={() => {
-        addLorebookFolder(globalMode ? -1 : submenu)
+        void addLorebookFolder(globalMode ? -1 : submenu)
     }} class="hover:text-textcolor ml-2  cursor-pointer">
         <FolderPlusIcon />
     </button>
     <button onclick={() => {
-        importLoreBook(globalMode ? 'sglobal' : submenu === 0 ? 'global' : 'local')
+        void importLoreBook(getLoreTransferMode())
     }} class="hover:text-textcolor ml-2  cursor-pointer">
         <HardDriveUploadIcon />
     </button>
     {#if settings.bulkEnabling}
         <button onclick={() => {
-            toggleCharacterLoreAlwaysActive()
+            void toggleCharacterLoreAlwaysActive()
         }} class="hover:text-textcolor ml-2 cursor-pointer flex items-center gap-1">
             {#if isAllCharacterLoreAlwaysActive()}
                 <SunIcon />
@@ -259,7 +279,7 @@
             <span class="text-xs">CHAR</span>
         </button>
         <button onclick={() => {
-            toggleChatLoreAlwaysActive()
+            void toggleChatLoreAlwaysActive()
         }} class="hover:text-textcolor ml-2 cursor-pointer flex items-center gap-1">
             {#if isAllChatLoreAlwaysActive()}
                 <SunIcon />
