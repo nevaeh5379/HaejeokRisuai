@@ -100,6 +100,16 @@ export class SqliteStorage implements ISqlStorage {
   ) {
     this.executor = executor;
     this.backendKind = backendKind;
+    const namespaces = createConversationNamespaces({
+      executor,
+      setCurrentRevision: this.setCurrentRevision,
+      storage: this,
+    });
+    this.character = namespaces.character;
+    this.group = namespaces.group;
+    this.chat = namespaces.chat;
+    this.message = namespaces.message;
+    this.branch = namespaces.branch;
   }
 
   private restoreNamespace: ReturnType<
@@ -327,13 +337,11 @@ export class SqliteStorage implements ISqlStorage {
     },
   };
 
-  private readonly conversationNamespaces = createConversationNamespaces(this);
-
-  character = this.conversationNamespaces.character;
-  group = this.conversationNamespaces.group;
-  chat = this.conversationNamespaces.chat;
-  message = this.conversationNamespaces.message;
-  branch = this.conversationNamespaces.branch;
+  readonly character: ISqlStorage["character"];
+  readonly group: ISqlStorage["group"];
+  readonly chat: ISqlStorage["chat"];
+  readonly message: ISqlStorage["message"];
+  readonly branch: ISqlStorage["branch"];
 
   readonly plugin: IPluginStorage = {
     script: {
