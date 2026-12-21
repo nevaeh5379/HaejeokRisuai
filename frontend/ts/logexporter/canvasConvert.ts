@@ -15,7 +15,7 @@ export async function loadImageBlobToCanvas(
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   }
   ctx.drawImage(bitmap, 0, 0);
-  bitmap.close?.();
+  bitmap.close();
   return canvas;
 }
 

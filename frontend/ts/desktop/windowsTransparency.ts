@@ -1,4 +1,5 @@
 import { isTauriWindows } from "../core/platform";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 export type WindowsBackdropEffect = "acrylic" | "mica" | "tabbed";
 
@@ -18,24 +19,40 @@ const DEFAULT_PREFERENCES: WindowsTransparencyPreferences = {
 
 let eventListenerReady = false;
 
-function normalizePreferences(
-  value: Partial<WindowsTransparencyPreferences> | null | undefined,
-): WindowsTransparencyPreferences {
-  const effect: WindowsBackdropEffect =
-    value?.effect === "mica" || value?.effect === "tabbed"
-      ? value.effect
-      : "acrylic";
-  const opacity = Number(value?.opacity);
+function normalizeEffect(effect: unknown): WindowsBackdropEffect {
+  return effect === "mica" || effect === "tabbed" ? effect : "acrylic";
+}
 
+function normalizeEnabled(enabled: unknown): boolean {
+  return typeof enabled === "boolean"
+    ? enabled
+    : DEFAULT_PREFERENCES.enabled;
+}
+
+function normalizeOpacity(opacity: unknown): number {
+  const numeric = Number(opacity);
+  return Number.isFinite(numeric)
+    ? Math.min(100, Math.max(0, Math.round(numeric)))
+    : DEFAULT_PREFERENCES.opacity;
+}
+
+function normalizePreferences(
+  value: unknown,
+): WindowsTransparencyPreferences {
+  const source: object | null =
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? value
+      : null;
   return {
-    enabled:
-      typeof value?.enabled === "boolean"
-        ? value.enabled
-        : DEFAULT_PREFERENCES.enabled,
-    effect,
-    opacity: Number.isFinite(opacity)
-      ? Math.min(100, Math.max(0, Math.round(opacity)))
-      : DEFAULT_PREFERENCES.opacity,
+    enabled: normalizeEnabled(
+      source ? objectProperty(source, "enabled") : undefined,
+    ),
+    effect: normalizeEffect(
+      source ? objectProperty(source, "effect") : undefined,
+    ),
+    opacity: normalizeOpacity(
+      source ? objectProperty(source, "opacity") : undefined,
+    ),
   };
 }
 
@@ -45,9 +62,10 @@ export function getWindowsTransparencyPreferences(): WindowsTransparencyPreferen
   }
 
   try {
-    return normalizePreferences(
-      JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null"),
+    const parsed: unknown = JSON.parse(
+      localStorage.getItem(STORAGE_KEY) ?? "null",
     );
+    return normalizePreferences(parsed);
   } catch {
     return { ...DEFAULT_PREFERENCES };
   }

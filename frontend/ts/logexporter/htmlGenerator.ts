@@ -4,14 +4,14 @@ import type {
   ExportFormat,
   LogExportData,
   LogExporterSettings,
+  LogMessageData,
   ReplacementRule,
 } from "./types";
 import { generateMarkdownLog, generateTextLog } from "./logGenerator";
-import { escapeHtml, htmlToText } from "./chatData.svelte";
+import { escapeHtml } from "./chatData.svelte";
 import { applyRulesToString, imageUrlToDataUrl } from "./messageRenderer";
 import Chats from "src/lib/ChatScreens/Chats.svelte";
 import { selectedCharID } from "src/ts/core/stores.svelte";
-import { createSimpleCharacter } from "src/ts/character/convert";
 import { get } from "svelte/store";
 import { getUserIcon, getUserName } from "src/ts/util/util";
 import {
@@ -38,56 +38,66 @@ export interface StandaloneHtmlOptions {
   previewWidth?: number;
 }
 
-/** Extracts all available CSS rules from active document stylesheets. */
-export function extractAppStyles(): string {
+/** Collects cssText from one stylesheet, tolerating cross-origin restrictions. */
+function collectSheetRules(sheet: CSSStyleSheet): string[] {
   const rules: string[] = [];
   try {
-    if (typeof document !== "undefined") {
-      for (let i = 0; i < document.styleSheets.length; i++) {
-        const sheet = document.styleSheets[i];
-        try {
-          const sheetRules = sheet.cssRules || sheet.rules;
-          if (sheetRules) {
-            for (let j = 0; j < sheetRules.length; j++) {
-              rules.push(sheetRules[j].cssText);
-            }
-          }
-        } catch {
-          // Cross-origin stylesheet security restriction (ignore)
-        }
-      }
+    for (let j = 0; j < sheet.cssRules.length; j++) {
+      rules.push(sheet.cssRules[j].cssText);
+    }
+  } catch {
+    // Cross-origin stylesheet security restriction (ignore)
+  }
+  return rules;
+}
+
+/** Extracts all available CSS rules from active document stylesheets. */
+export function extractAppStyles(): string {
+  if (typeof document === "undefined") return "";
+  const collected: string[] = [];
+  try {
+    for (let i = 0; i < document.styleSheets.length; i++) {
+      collected.push(...collectSheetRules(document.styleSheets[i]));
     }
   } catch (e) {
     console.warn("[logexporter] Failed to read stylesheets:", e);
   }
-  return rules.join("\n");
+  return collected.join("\n");
+}
+
+const ROOT_CSS_VARIABLE_NAMES = [
+  "--risu-theme-bgcolor",
+  "--risu-theme-darkbg",
+  "--risu-theme-borderc",
+  "--risu-theme-selected",
+  "--risu-theme-draculared",
+  "--risu-theme-textcolor",
+  "--risu-theme-textcolor2",
+  "--risu-theme-darkborderc",
+  "--risu-theme-darkbutton",
+  "--risu-font-family",
+  "--FontColorStandard",
+  "--FontColorBold",
+  "--FontColorItalic",
+  "--FontColorItalicBold",
+  "--FontColorQuote1",
+  "--FontColorQuote2",
+] as const;
+
+/** Pushes a CSS variable line unless the variable was already collected. */
+function pushCssVariable(vars: string[], name: string, value: string): void {
+  if (value && !vars.some((v) => v.includes(name))) {
+    vars.push(`  ${name}: ${value};`);
+  }
 }
 
 /** Serializes current CSS custom properties from :root. */
 export function getRootCssVariables(colorPalette?: ColorPalette): string {
   const vars: string[] = [];
   if (typeof document !== "undefined") {
-    const root = document.documentElement || document.body;
+    const root = document.documentElement;
     const computed = window.getComputedStyle(root);
-    const varNames = [
-      "--risu-theme-bgcolor",
-      "--risu-theme-darkbg",
-      "--risu-theme-borderc",
-      "--risu-theme-selected",
-      "--risu-theme-draculared",
-      "--risu-theme-textcolor",
-      "--risu-theme-textcolor2",
-      "--risu-theme-darkborderc",
-      "--risu-theme-darkbutton",
-      "--risu-font-family",
-      "--FontColorStandard",
-      "--FontColorBold",
-      "--FontColorItalic",
-      "--FontColorItalicBold",
-      "--FontColorQuote1",
-      "--FontColorQuote2",
-    ];
-    for (const name of varNames) {
+    for (const name of ROOT_CSS_VARIABLE_NAMES) {
       const val =
         computed.getPropertyValue(name) || root.style.getPropertyValue(name);
       if (val) vars.push(`  ${name}: ${val.trim()};`);
@@ -95,18 +105,11 @@ export function getRootCssVariables(colorPalette?: ColorPalette): string {
   }
 
   // Fallbacks if not present
-  if (
-    colorPalette?.background &&
-    !vars.some((v) => v.includes("--risu-theme-bgcolor"))
-  ) {
-    vars.push(`  --risu-theme-bgcolor: ${colorPalette.background};`);
+  if (colorPalette?.background) {
+    pushCssVariable(vars, "--risu-theme-bgcolor", colorPalette.background);
   }
-
-  if (
-    colorPalette?.text &&
-    !vars.some((v) => v.includes("--risu-theme-textcolor"))
-  ) {
-    vars.push(`  --risu-theme-textcolor: ${colorPalette.text};`);
+  if (colorPalette?.text) {
+    pushCssVariable(vars, "--risu-theme-textcolor", colorPalette.text);
   }
 
   return `:root {\n${vars.join("\n")}\n}`;
@@ -173,67 +176,92 @@ export function buildStandaloneHtmlDocument(
 </html>`;
 }
 
+/** Resolves the exportable text of a single log message. */
+function resolveMessageText(
+  m: LogMessageData,
+  rules: ReplacementRule[] | undefined,
+): string {
+  const base = m.rawMessage?.data ?? m.text;
+  if (rules && rules.length > 0) return applyRulesToString(base, rules);
+  return base;
+}
+
 /** Converts LogExportData messages into Message[] array for Chats.svelte. */
 export function convertLogDataToMessages(
   data: LogExportData,
   rules?: ReplacementRule[],
 ): Message[] {
-  return data.messages.map((m, idx) => {
-    let msgData =
-      m.rawMessage?.data ?? m.text ?? (m.html ? htmlToText(m.html) : "");
-    if (rules && rules.length > 0) msgData = applyRulesToString(msgData, rules);
+  return data.messages.map((m, idx) => ({
+    role: m.role,
+    data: resolveMessageText(m, rules),
+    name: m.name,
+    time: m.time,
+    chatId: m.rawMessage?.chatId ?? `log-msg-${idx}`,
+    saying: m.rawMessage?.saying,
+    disabled: m.rawMessage?.disabled,
+    isComment: m.rawMessage?.isComment,
+    generationInfo: m.rawMessage?.generationInfo,
+  }));
+}
 
-    return {
-      role: m.role ?? (m.isUser ? "user" : "char"),
-      data: msgData,
-      name: m.name,
-      time: m.time,
-      chatId: m.rawMessage?.chatId ?? `log-msg-${idx}`,
-      saying: m.rawMessage?.saying,
-      disabled: m.rawMessage?.disabled,
-      isComment: m.rawMessage?.isComment,
-      generationInfo: m.rawMessage?.generationInfo,
-    };
-  });
+/** Embeds one <img> src into a Base64 Data URL when possible. */
+async function embedImageSrc(img: HTMLImageElement): Promise<void> {
+  const src = img.getAttribute("src");
+  if (!src || src.startsWith("data:")) return;
+  try {
+    const dataUrl = await imageUrlToDataUrl(src);
+    if (dataUrl.startsWith("data:")) {
+      img.setAttribute("src", dataUrl);
+    }
+  } catch (e) {
+    console.warn("[logexporter] Failed to embed img src:", src, e);
+  }
+}
+
+/** Embeds an inline style background-image into a Data URL when possible. */
+async function embedBackgroundImage(el: HTMLElement): Promise<void> {
+  const style = el.getAttribute("style") || "";
+  const urlMatch = style.match(/url\(['"]?(.*?)['"]?\)/);
+  const originalUrl = urlMatch?.[1];
+  if (!originalUrl || originalUrl.startsWith("data:")) return;
+  try {
+    const dataUrl = await imageUrlToDataUrl(originalUrl);
+    if (dataUrl.startsWith("data:")) {
+      el.style.backgroundImage = `url("${dataUrl}")`;
+    }
+  } catch (e) {
+    console.warn("[logexporter] Failed to embed bg image:", originalUrl, e);
+  }
 }
 
 /** Embeds all images in the container into Base64 Data URLs. */
 async function embedContainerImages(container: HTMLElement): Promise<void> {
-  // 1. <img> tags
   const imgs = container.querySelectorAll<HTMLImageElement>("img");
   for (const img of imgs) {
-    const src = img.getAttribute("src");
-    if (src && !src.startsWith("data:")) {
-      try {
-        const dataUrl = await imageUrlToDataUrl(src);
-        if (dataUrl && dataUrl.startsWith("data:")) {
-          img.setAttribute("src", dataUrl);
-        }
-      } catch (e) {
-        console.warn("[logexporter] Failed to embed img src:", src, e);
-      }
-    }
+    await embedImageSrc(img);
   }
 
-  // 2. Elements with inline style background-image
   const bgElements = container.querySelectorAll<HTMLElement>(
     '[style*="background-image"], [style*="background"]',
   );
   for (const el of bgElements) {
-    const style = el.getAttribute("style") || "";
-    const urlMatch = style.match(/url\(['"]?(.*?)['"]?\)/);
-    if (urlMatch && urlMatch[1] && !urlMatch[1].startsWith("data:")) {
-      try {
-        const originalUrl = urlMatch[1];
-        const dataUrl = await imageUrlToDataUrl(originalUrl);
-        if (dataUrl && dataUrl.startsWith("data:")) {
-          el.style.backgroundImage = `url("${dataUrl}")`;
-        }
-      } catch (e) {
-        console.warn("[logexporter] Failed to embed bg image:", urlMatch[1], e);
-      }
-    }
+    await embedBackgroundImage(el);
   }
+}
+
+/** Reports whether every expected chat text has rendered content. */
+function allChatTextsRendered(
+  container: HTMLElement,
+  expectedCount: number,
+): boolean {
+  if (expectedCount === 0) return true;
+  const chatTexts = container.querySelectorAll(".chattext");
+  return (
+    chatTexts.length > 0 &&
+    Array.from(chatTexts).every(
+      (el) => (el.textContent || "").trim().length > 0,
+    )
+  );
 }
 
 /** Waits for offscreen Chats component to complete parsing and rendering. */
@@ -253,39 +281,86 @@ function waitForChatsRenderReady(
       const mountedContainers = container.querySelectorAll(
         ".chat-message-container",
       );
-      if (mountedContainers.length >= expectedCount) {
-        const chatTexts = container.querySelectorAll(".chattext");
-        const allTextsRendered =
-          expectedCount === 0 ||
-          (chatTexts.length > 0 &&
-            Array.from(chatTexts).every(
-              (el) => (el.textContent || "").trim().length > 0,
-            ));
+      const rendered =
+        mountedContainers.length >= expectedCount &&
+        allChatTextsRendered(container, expectedCount);
 
-        if (allTextsRendered || Date.now() - started > 2000) {
+      if (rendered || Date.now() - started > 2000) {
+        try {
           // Wait for document fonts if available
-          if (typeof document !== "undefined" && document.fonts?.ready) {
-            try {
-              await document.fonts.ready;
-            } catch {}
-          }
-
-          // Short RAF tick to allow DOM layout to settle
-          setTimeout(() => resolve(), 50);
-          return;
+          await document.fonts.ready;
+        } catch {
+          // fonts API unavailable — proceed without waiting
         }
+        // Short RAF tick to allow DOM layout to settle
+        setTimeout(() => resolve(), 50);
+        return;
       }
-      setTimeout(check, 30);
+      setTimeout(() => {
+        void check();
+      }, 30);
     };
-    setTimeout(check, 30);
+    setTimeout(() => {
+      void check();
+    }, 30);
   });
+}
+
+/** Builds a minimal placeholder character when none could be resolved. */
+function buildFallbackCharacter(data: LogExportData): character {
+  return {
+    name: data.charInfo.name || "AI",
+    image: data.charInfo.avatarUrl || "",
+    chats: [{ message: [], note: "", name: "", localLore: [] }],
+    chatPage: 0,
+    firstMessage: "",
+    alternateGreetings: [],
+    largePortrait: false,
+    type: "character",
+    desc: "",
+    notes: "",
+    chatFolders: [],
+    viewScreen: "none",
+    bias: [],
+    emotionImages: [],
+    globalLore: [],
+    chaId: data.characterId ?? "",
+    sdData: [],
+    customscript: [],
+    triggerscript: [],
+    utilityBot: false,
+    exampleMessage: "",
+    creatorNotes: "",
+    systemPrompt: "",
+    postHistoryInstructions: "",
+    tags: [],
+    creator: "",
+    characterVersion: "",
+    personality: "",
+    scenario: "",
+    firstMsgIndex: 0,
+  };
+}
+
+/** Resolves the character object used for rendering the exported chat. */
+async function resolveRenderCharacter(
+  data: LogExportData,
+  selItem: { chaId: string } | null,
+): Promise<character | groupChat> {
+  let resolvedChar: character | groupChat | null = data.character ?? null;
+  if (!resolvedChar && data.characterId) {
+    resolvedChar = await findCharacterbyId(data.characterId);
+  }
+  if (!resolvedChar && selItem) {
+    resolvedChar = await findCharacterbyId(selItem.chaId);
+  }
+  return resolvedChar ?? buildFallbackCharacter(data);
 }
 
 /** Renders Chats.svelte offscreen (with hideButtons: true) and returns its serialized HTML. */
 export async function renderLogHtml(
   data: LogExportData,
   settings: LogExporterSettings,
-  colorPalette?: ColorPalette,
 ): Promise<string> {
   const container = document.createElement("div");
   container.style.position = "fixed";
@@ -296,25 +371,8 @@ export async function renderLogHtml(
   document.body.appendChild(container);
 
   const selId = get(selectedCharID);
-  const selItem =
-    selId >= 0 ? await getCharacterListItemByIndex(selId) : null;
-  let resolvedChar: character | groupChat | null = data.character ?? null;
-  if (!resolvedChar && data.characterId) {
-    resolvedChar = await findCharacterbyId(data.characterId);
-  }
-  if (!resolvedChar && selItem) {
-    resolvedChar = await findCharacterbyId(selItem.chaId);
-  }
-  const currentChar: character | groupChat = resolvedChar ?? ({
-    name: data.charInfo.name || "AI",
-    image: data.charInfo.avatarUrl || "",
-    chats: [{ message: [] }],
-    chatPage: 0,
-    type: "character",
-    firstMessage: "",
-    alternateGreetings: [],
-    largePortrait: false,
-  } as unknown as character);
+  const selItem = selId >= 0 ? await getCharacterListItemByIndex(selId) : null;
+  const currentChar = await resolveRenderCharacter(data, selItem);
 
   const chatMessages = convertLogDataToMessages(
     data,
@@ -322,7 +380,10 @@ export async function renderLogHtml(
   );
   const userIcon = await getUserIcon();
   const currentUsername = await getUserName();
-  const largePortrait = (currentChar as character).largePortrait ?? false;
+  const largePortrait =
+    currentChar.type === "character"
+      ? currentChar.largePortrait ?? false
+      : false;
 
   const app = mount(Chats, {
     target: container,
@@ -345,7 +406,9 @@ export async function renderLogHtml(
   } finally {
     try {
       await unmount(app);
-    } catch {}
+    } catch {
+      // unmount failures must not block container cleanup
+    }
     container.remove();
   }
 }
@@ -379,13 +442,13 @@ export async function generateExport(
         mime: "text/plain;charset=utf-8",
       };
     case "html": {
-      const raw = await renderLogHtml(data, settings, colorPalette);
+      const raw = await renderLogHtml(data, settings);
       const doc = buildStandaloneHtmlDocument(raw, {
         title: data.charInfo.name
           ? `${data.charInfo.name}${data.charInfo.chatName ? ` - ${data.charInfo.chatName}` : ""}`
           : "Chat Log",
         customStyles: settings.customCss,
-        backgroundColor: colorPalette?.background || DEFAULT_STANDALONE_BG,
+        backgroundColor: colorPalette.background || DEFAULT_STANDALONE_BG,
         previewWidth: settings.previewWidth || 800,
       });
       return {

@@ -31,7 +31,7 @@ export async function saveAsFile(
     } else await downloadFile(filename, content);
   } catch (err) {
     console.error(`[logexporter] File save failed (${filename}):`, err);
-    alertError(`파일 저장에 실패했습니다: ${filename}`);
+    void alertError(`파일 저장에 실패했습니다: ${filename}`);
   }
 }
 
@@ -52,7 +52,7 @@ export interface ClipboardCopyOptions {
 function isClipboardApiSupported(): boolean {
   return (
     typeof navigator !== "undefined" &&
-    Boolean(navigator.clipboard?.write) &&
+    Boolean(navigator.clipboard.write) &&
     typeof window !== "undefined" &&
     typeof window.ClipboardItem !== "undefined"
   );

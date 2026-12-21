@@ -89,25 +89,39 @@ function decodeCommandPart(value: string): string | null {
   }
 }
 
+function parseTabCommand(
+  parts: string[],
+): TauriNavigationCommand | null {
+  if (parts[0] !== "risu.nav.tab" || parts.length !== 3) return null;
+  const windowId = decodeCommandPart(parts[1]);
+  const tabId = decodeCommandPart(parts[2]);
+  return windowId && tabId ? { kind: "tab", windowId, tabId } : null;
+}
+
+function parseChatCommand(
+  parts: string[],
+): TauriNavigationCommand | null {
+  if (parts[0] !== "risu.nav.chat" || parts.length !== 3) return null;
+  const characterId = decodeCommandPart(parts[1]);
+  const chatId = decodeCommandPart(parts[2]);
+  return characterId && chatId
+    ? { kind: "chat", characterId, chatId }
+    : null;
+}
+
+function parseBotCommand(parts: string[]): TauriNavigationCommand | null {
+  if (parts[0] !== "risu.nav.bot" || parts.length !== 2) return null;
+  const characterId = decodeCommandPart(parts[1]);
+  return characterId ? { kind: "bot", characterId } : null;
+}
+
 export function parseTauriNavigationCommand(
   command: string,
 ): TauriNavigationCommand | null {
   const parts = command.split(":");
-  if (parts[0] === "risu.nav.tab" && parts.length === 3) {
-    const windowId = decodeCommandPart(parts[1]);
-    const tabId = decodeCommandPart(parts[2]);
-    return windowId && tabId ? { kind: "tab", windowId, tabId } : null;
-  }
-  if (parts[0] === "risu.nav.chat" && parts.length === 3) {
-    const characterId = decodeCommandPart(parts[1]);
-    const chatId = decodeCommandPart(parts[2]);
-    return characterId && chatId ? { kind: "chat", characterId, chatId } : null;
-  }
-  if (parts[0] === "risu.nav.bot" && parts.length === 2) {
-    const characterId = decodeCommandPart(parts[1]);
-    return characterId ? { kind: "bot", characterId } : null;
-  }
-  return null;
+  return (
+    parseTabCommand(parts) ?? parseChatCommand(parts) ?? parseBotCommand(parts)
+  );
 }
 
 function characterRecency(character: TauriMenuCharacterSource): number {
@@ -119,6 +133,55 @@ function characterRecency(character: TauriMenuCharacterSource): number {
   return recent;
 }
 
+function collectDuplicateTargets(
+  workspace: ChatWorkspaceSnapshot,
+): Map<string, number> {
+  const duplicateTargets = new Map<string, number>();
+  for (const window of workspace.windows) {
+    for (const tab of window.tabs.tabs) {
+      const key = `${tab.characterId}\u0000${tab.chatId}`;
+      duplicateTargets.set(key, (duplicateTargets.get(key) ?? 0) + 1);
+    }
+  }
+  return duplicateTargets;
+}
+
+interface TabLabelSources {
+  characterById: Map<string, TauriMenuCharacterSource>;
+  duplicateTargets: Map<string, number>;
+}
+
+function findChatIndex(
+  character: TauriMenuCharacterSource | undefined,
+  chatId: string,
+): number {
+  if (!character || !character.chats) return -1;
+  return character.chats.findIndex((chat) => chat.id === chatId);
+}
+
+function chatNameFor(
+  chat: { name?: string } | undefined,
+  chatIndex: number,
+): string {
+  if (chat?.name) return chat.name;
+  return chatIndex >= 0 ? `Chat ${chatIndex + 1}` : "Chat";
+}
+
+function tabLabelFor(
+  tab: { characterId: string; chatId: string },
+  sources: TabLabelSources,
+  windowLabel: string,
+): string {
+  const character = sources.characterById.get(tab.characterId);
+  const chatIndex = findChatIndex(character, tab.chatId);
+  const chat =
+    chatIndex >= 0 && character ? character.chats[chatIndex] : undefined;
+  const label = `${character?.name || "Unknown Bot"} — ${chatNameFor(chat, chatIndex)}`;
+  const targetKey = `${tab.characterId}\u0000${tab.chatId}`;
+  const duplicated = (sources.duplicateTargets.get(targetKey) ?? 0) > 1;
+  return duplicated ? `${label} (${windowLabel})` : label;
+}
+
 export function buildTauriNavigationMenuModel(
   workspace: ChatWorkspaceSnapshot,
   characters: readonly TauriMenuCharacterSource[],
@@ -128,39 +191,22 @@ export function buildTauriNavigationMenuModel(
   const characterById = new Map(
     characters.map((character) => [character.chaId, character]),
   );
-  const duplicateTargets = new Map<string, number>();
-  for (const window of workspace.windows) {
-    for (const tab of window.tabs.tabs) {
-      const key = `${tab.characterId}\u0000${tab.chatId}`;
-      duplicateTargets.set(key, (duplicateTargets.get(key) ?? 0) + 1);
-    }
-  }
+  const duplicateTargets = collectDuplicateTargets(workspace);
+  const sources: TabLabelSources = { characterById, duplicateTargets };
 
   const auxiliaryIds = workspace.windows
     .filter((window) => window.id !== MAIN_CHAT_WORKSPACE_WINDOW_ID)
     .map((window) => window.id);
   const openTabs: TauriAppMenuEntry[] = [];
   for (const window of workspace.windows) {
+    const windowLabel =
+      window.id === MAIN_CHAT_WORKSPACE_WINDOW_ID
+        ? "Main"
+        : `Window ${auxiliaryIds.indexOf(window.id) + 2}`;
     for (const tab of window.tabs.tabs) {
-      const character = characterById.get(tab.characterId);
-      const chatIndex =
-        character?.chats?.findIndex((chat) => chat.id === tab.chatId) ?? -1;
-      const chat = chatIndex >= 0 ? character?.chats?.[chatIndex] : undefined;
-      const characterName = character?.name || "Unknown Bot";
-      const chatName =
-        chat?.name || (chatIndex >= 0 ? `Chat ${chatIndex + 1}` : "Chat");
-      const targetKey = `${tab.characterId}\u0000${tab.chatId}`;
-      let label = `${characterName} — ${chatName}`;
-      if ((duplicateTargets.get(targetKey) ?? 0) > 1) {
-        const windowLabel =
-          window.id === MAIN_CHAT_WORKSPACE_WINDOW_ID
-            ? "Main"
-            : `Window ${auxiliaryIds.indexOf(window.id) + 2}`;
-        label += ` (${windowLabel})`;
-      }
       openTabs.push({
         id: `risu.nav.tab:${encodeCommandPart(window.id)}:${encodeCommandPart(tab.id)}`,
-        label,
+        label: tabLabelFor(tab, sources, windowLabel),
       });
     }
   }
@@ -185,32 +231,24 @@ export function buildTauriNavigationMenuModel(
   return { openTabs, recentChats: boundedRecentChats, recentBots };
 }
 
+/** Settings menu index per app-menu command; missing commands map to null. */
+const SETTINGS_INDEX_BY_COMMAND: ReadonlyMap<string, number> = new Map([
+  ["risu.bots.settings", 1],
+  ["risu.tools.settings", 1],
+  ["risu.bots.personas", 12],
+  ["risu.bots.lorebook", 8],
+  ["risu.bots.prompts", 13],
+  ["risu.modules.settings", 14],
+  ["risu.modules.plugins", 4],
+  ["risu.tools.advanced", 6],
+  ["risu.tools.hotkeys", 15],
+  ["risu.tools.account-files", 0],
+]);
+
 export function settingsIndexForTauriAppMenuCommand(
   command: string,
 ): number | null {
-  switch (command as TauriAppMenuCommand) {
-    case "risu.bots.settings":
-    case "risu.tools.settings":
-      return 1;
-    case "risu.bots.personas":
-      return 12;
-    case "risu.bots.lorebook":
-      return 8;
-    case "risu.bots.prompts":
-      return 13;
-    case "risu.modules.settings":
-      return 14;
-    case "risu.modules.plugins":
-      return 4;
-    case "risu.tools.advanced":
-      return 6;
-    case "risu.tools.hotkeys":
-      return 15;
-    case "risu.tools.account-files":
-      return 0;
-    default:
-      return null;
-  }
+  return SETTINGS_INDEX_BY_COMMAND.get(command) ?? null;
 }
 
 function openSettingsMenuCommand(command: string): boolean {
@@ -303,7 +341,6 @@ async function localRecentChats(
 ): Promise<TauriRecentChatMenuSource[]> {
   try {
     const sql = await getSqlStorage();
-    if (!sql.chat.listRecent) return [];
     const rows = await sql.chat.listRecent(
       limit,
       activeSelection.chatId ?? undefined,

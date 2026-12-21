@@ -1,13 +1,16 @@
 import { mount, unmount } from "svelte";
 import { toBlob } from "html-to-image";
+import type { Options as HtmlToImageOptions } from "html-to-image/lib/types";
 import type {
   ColorPalette,
   ImageFormat,
+  ImageResolution,
   LogExportData,
   LogExporterSettings,
 } from "./types";
 import { mergeImagesVertically } from "./mediaService";
 import { downloadBlob } from "./fileService";
+import { applyStyleProperties } from "./messageRenderer";
 import LogContainer from "src/lib/LogExporter/LogContainer.svelte";
 import type { LogRenderProps } from "./types";
 
@@ -21,7 +24,6 @@ import type { LogRenderProps } from "./types";
 
 const BROWSER_MAX_HEIGHT = 16384;
 const DEFAULT_BACKGROUND_COLOR = "#1a1b26";
-const DEFAULT_MAX_IMAGE_HEIGHT = 10000;
 const DEFAULT_PREVIEW_WIDTH = 900;
 const MEDIA_WAIT_TIMEOUT_MS = 5000;
 const DOWNLOAD_PREPARATION_DELAY_MS = 50;
@@ -31,6 +33,8 @@ export interface ExportProgressCallbacks {
   onProgressUpdate?: (update: { current?: number; message?: string }) => void;
   onProgressEnd?: () => void;
 }
+
+type ProgressUpdate = (update: { message?: string }) => void;
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -114,6 +118,12 @@ export interface OffscreenRender {
   destroy: () => Promise<void>;
 }
 
+/** Picks the mounted component root element from the offscreen container. */
+function mountedRoot(container: HTMLElement): HTMLElement {
+  const first = container.firstElementChild;
+  return first instanceof HTMLElement ? first : container;
+}
+
 /**
  * Mounts LogContainer into an offscreen container and resolves once every
  * message has rendered.
@@ -148,7 +158,7 @@ async function renderOffscreen(
         // Defer so Svelte flushes remaining DOM work
         requestAnimationFrame(() => {
           resolve({
-            element: (container.firstElementChild as HTMLElement) ?? container,
+            element: mountedRoot(container),
             destroy: async () => {
               await unmount(app);
               container.remove();
@@ -193,121 +203,145 @@ const SECTION_CAPTURE_STYLE: Partial<CSSStyleDeclaration> = {
   margin: "0px",
 };
 
+interface CaptureOptions {
+  format: ImageFormat;
+  bgColor: string;
+  pixelRatio: number;
+  styleOverride?: Partial<CSSStyleDeclaration>;
+}
+
+async function capturePngForWebp(
+  element: HTMLElement,
+  baseOptions: HtmlToImageOptions,
+): Promise<Blob> {
+  // html-to-image cannot encode WebP directly; produce PNG then convert
+  const pngBlob = await toBlob(element, {
+    ...baseOptions,
+    type: "image/png",
+  });
+  if (!pngBlob) throw new Error("empty blob");
+  const { convertViaCanvas } = await import("./canvasConvert");
+  return await convertViaCanvas(pngBlob, "image/webp");
+}
+
 async function captureElementToBlob(
   element: HTMLElement,
-  format: ImageFormat,
-  bgColor: string,
-  pixelRatio: number,
-  styleOverride?: Partial<CSSStyleDeclaration>,
+  options: CaptureOptions,
 ): Promise<Blob> {
   const scale = getTransformScale(element);
-  const options = {
-    pixelRatio,
+  const baseOptions = {
+    pixelRatio: options.pixelRatio,
     width: Math.round(element.offsetWidth * scale),
     height: Math.round(element.offsetHeight * scale),
-    backgroundColor: format === "jpeg" ? bgColor : undefined,
+    backgroundColor: options.format === "jpeg" ? options.bgColor : undefined,
     // Any embed failure falls back to the placeholder instead of rejecting
     // the whole capture.
     imagePlaceholder: getImagePlaceholderDataUrl(),
     onImageErrorHandler: () => undefined,
-    style: styleOverride,
+    style: options.styleOverride,
   };
-  let blob: Blob | null = null;
   try {
-    if (format === "webp") {
-      // html-to-image cannot encode WebP directly; produce PNG then convert
-      const pngBlob = await toBlob(element, { ...options, type: "image/png" });
-      if (!pngBlob) throw new Error("empty blob");
-      const { convertViaCanvas } = await import("./canvasConvert");
-      return await convertViaCanvas(pngBlob, "image/webp");
+    if (options.format === "webp") {
+      return await capturePngForWebp(element, baseOptions);
     }
-    const mime = format === "jpeg" ? "image/jpeg" : "image/png";
-    blob = await toBlob(element, {
-      ...options,
+    const mime = options.format === "jpeg" ? "image/jpeg" : "image/png";
+    const blob = await toBlob(element, {
+      ...baseOptions,
       type: mime,
-      quality: format === "jpeg" ? 1 : undefined,
+      quality: options.format === "jpeg" ? 1 : undefined,
     });
+    if (!blob) throw new Error("empty blob");
+    return blob;
   } catch (e) {
     throw new Error(
-      `Failed to capture element (${format}): ${errorMessage(e)}`,
+      `Failed to capture element (${options.format}): ${errorMessage(e)}`,
+      { cause: e },
     );
   }
-  if (!blob) throw new Error(`Failed to capture element (${format})`);
-  return blob;
 }
 
 // ─── Section split + stitch ──────────────────────────────────────────────────
 
+interface SectionCaptureOptions {
+  maxHeight: number;
+  resolution: number;
+  format: ImageFormat;
+  bgColor: string;
+  onSectionBlob: (blob: Blob) => void | Promise<void>;
+  onProgressUpdate?: ProgressUpdate;
+}
+
 async function forEachSection(
   element: HTMLElement,
-  maxHeight: number,
-  resolution: number,
-  format: ImageFormat,
-  bgColor: string,
-  onSectionBlob: (blob: Blob) => Promise<void>,
-  onProgressUpdate?: (update: { message?: string }) => void,
+  options: SectionCaptureOptions,
 ): Promise<void> {
   const scale = getTransformScale(element);
   const totalHeight = element.offsetHeight * scale;
   const totalWidth = element.offsetWidth * scale;
-  const numSections = Math.ceil(totalHeight / maxHeight);
+  const numSections = Math.ceil(totalHeight / options.maxHeight);
 
-  onProgressUpdate?.({
+  options.onProgressUpdate?.({
     message: `큰 이미지 분할 캡처 중 (${numSections}개 섹션)...`,
   });
 
   for (let i = 0; i < numSections; i++) {
-    const startY = i * maxHeight;
-    const sectionHeight = Math.min(maxHeight, totalHeight - startY);
+    const startY = i * options.maxHeight;
+    const sectionHeight = Math.min(
+      options.maxHeight,
+      totalHeight - startY,
+    );
 
-    const wrapper = createSectionWrapper(
+    const wrapper = createSectionWrapper({
       element,
       startY,
       sectionHeight,
       totalWidth,
-      bgColor,
-    );
+      bgColor: options.bgColor,
+    });
     document.body.appendChild(wrapper);
     try {
-      onProgressUpdate?.({
+      options.onProgressUpdate?.({
         message: `[섹션 ${i + 1}/${numSections}] 캡처 중...`,
       });
       // Sections captured as PNG when stitching follows (ffmpeg handles conversion)
-      const blob = await captureElementToBlob(
-        wrapper,
-        format === "webp" ? "png" : format,
-        bgColor,
-        resolution,
-        SECTION_CAPTURE_STYLE,
-      );
-      await onSectionBlob(blob);
+      const blob = await captureElementToBlob(wrapper, {
+        format: options.format === "webp" ? "png" : options.format,
+        bgColor: options.bgColor,
+        pixelRatio: options.resolution,
+        styleOverride: SECTION_CAPTURE_STYLE,
+      });
+      await options.onSectionBlob(blob);
     } finally {
       wrapper.remove();
     }
   }
 }
 
-function createSectionWrapper(
-  element: HTMLElement,
-  startY: number,
-  sectionHeight: number,
-  totalWidth: number,
-  bgColor: string,
-): HTMLElement {
+interface SectionWrapperOptions {
+  element: HTMLElement;
+  startY: number;
+  sectionHeight: number;
+  totalWidth: number;
+  bgColor: string;
+}
+
+function createSectionWrapper(options: SectionWrapperOptions): HTMLElement {
   const wrapper = document.createElement("div");
-  Object.assign(wrapper.style, {
+  applyStyleProperties(wrapper, {
     position: "fixed",
     left: "-10000px",
     top: "0",
-    width: `${totalWidth}px`,
-    height: `${sectionHeight}px`,
+    width: `${options.totalWidth}px`,
+    height: `${options.sectionHeight}px`,
     overflow: "hidden",
-    backgroundColor: bgColor,
+    backgroundColor: options.bgColor,
   });
-  const clone = element.cloneNode(true) as HTMLElement;
-  clone.style.position = "absolute";
-  clone.style.top = `${-startY}px`;
-  clone.style.left = "0";
+  const clone = options.element.cloneNode(true);
+  if (clone instanceof HTMLElement) {
+    clone.style.position = "absolute";
+    clone.style.top = `${-options.startY}px`;
+    clone.style.left = "0";
+  }
   wrapper.appendChild(clone);
   return wrapper;
 }
@@ -321,10 +355,138 @@ function computeAutoResolution(height: number): number {
   return 1;
 }
 
+/** Clamps the capture resolution so the render fits the browser canvas cap. */
+function clampResolution(
+  renderedHeight: number,
+  resolutionSetting: ImageResolution,
+  onProgressUpdate?: ProgressUpdate,
+): number {
+  let resolution =
+    resolutionSetting === "auto"
+      ? computeAutoResolution(renderedHeight)
+      : resolutionSetting;
+  if (renderedHeight * resolution > BROWSER_MAX_HEIGHT) {
+    resolution = Math.max(1, Math.floor(BROWSER_MAX_HEIGHT / renderedHeight));
+    onProgressUpdate?.({
+      message: `[경고] 해상도가 높아 ${resolution}x로 자동 조정됨.`,
+    });
+  }
+  return resolution;
+}
+
 // ─── Main entry ──────────────────────────────────────────────────────────────
 
 export interface SaveAsImageOptions extends ExportProgressCallbacks {
   backgroundColor?: string;
+}
+
+interface ImageExportContext {
+  settings: LogExporterSettings;
+  format: ImageFormat;
+  bgColor: string;
+  baseFilename: string;
+  onProgressUpdate?: ProgressUpdate;
+}
+
+/** Merges oversized output into a single chunk-split file and downloads it. */
+async function exportChunkSections(
+  element: HTMLElement,
+  finalMaxHeight: number,
+  resolution: number,
+  ctx: ImageExportContext,
+): Promise<void> {
+  const blobs: Blob[] = [];
+  await forEachSection(element, {
+    maxHeight: finalMaxHeight,
+    resolution,
+    format: ctx.format,
+    bgColor: ctx.bgColor,
+    onSectionBlob: (b) => {
+      blobs.push(b);
+    },
+    onProgressUpdate: ctx.onProgressUpdate,
+  });
+  const merged = await mergeImagesVertically(
+    blobs,
+    ctx.format,
+    ctx.onProgressUpdate,
+  );
+  ctx.onProgressUpdate?.({ message: "파일 다운로드 중..." });
+  await delay(DOWNLOAD_PREPARATION_DELAY_MS);
+  await downloadBlob(merged.blob, `${ctx.baseFilename}.${merged.ext}`);
+}
+
+/** Downloads each message-sized section as its own file. */
+async function exportMessageSections(
+  element: HTMLElement,
+  finalMaxHeight: number,
+  resolution: number,
+  ctx: ImageExportContext,
+): Promise<void> {
+  let sectionIndex = 0;
+  const numSections = Math.ceil(element.offsetHeight / finalMaxHeight);
+  await forEachSection(element, {
+    maxHeight: finalMaxHeight,
+    resolution,
+    format: ctx.format,
+    bgColor: ctx.bgColor,
+    onSectionBlob: async (b) => {
+      ctx.onProgressUpdate?.({
+        message: `[섹션 ${sectionIndex + 1}/${numSections}] 파일 저장 중...`,
+      });
+      // webp sections are rasterized as PNG (html-to-image cannot encode
+      // webp directly), so the extension must follow the actual blob.
+      await downloadBlob(
+        b,
+        `${ctx.baseFilename}_part${++sectionIndex}.${ctx.format === "webp" ? "png" : ctx.format}`,
+      );
+      await delay(DOWNLOAD_PREPARATION_DELAY_MS);
+    },
+    onProgressUpdate: ctx.onProgressUpdate,
+  });
+}
+
+/** Captures (or splits) the rendered element and saves it as image file(s). */
+async function exportRenderedElement(
+  element: HTMLElement,
+  ctx: ImageExportContext,
+): Promise<void> {
+  await inlineRemainingImages(element);
+  await waitForMedia(element);
+
+  const scale = getTransformScale(element);
+  const renderedHeight = element.offsetHeight * scale;
+
+  const resolution = clampResolution(
+    renderedHeight,
+    ctx.settings.imageResolution,
+    ctx.onProgressUpdate,
+  );
+
+  const finalMaxHeight = Math.min(
+    ctx.settings.maxImageHeight,
+    Math.floor(BROWSER_MAX_HEIGHT / resolution),
+  );
+
+  const isTooTall = renderedHeight > finalMaxHeight;
+  if (isTooTall && ctx.settings.splitImage === "chunk") {
+    await exportChunkSections(element, finalMaxHeight, resolution, ctx);
+    return;
+  }
+  if (isTooTall && ctx.settings.splitImage === "message") {
+    await exportMessageSections(element, finalMaxHeight, resolution, ctx);
+    return;
+  }
+
+  ctx.onProgressUpdate?.({ message: "이미지 데이터 생성 중..." });
+  const blob = await captureElementToBlob(element, {
+    format: ctx.format,
+    bgColor: ctx.bgColor,
+    pixelRatio: resolution,
+  });
+  ctx.onProgressUpdate?.({ message: "파일 다운로드 중..." });
+  await delay(DOWNLOAD_PREPARATION_DELAY_MS);
+  await downloadBlob(blob, `${ctx.baseFilename}.${ctx.format}`);
 }
 
 /**
@@ -334,9 +496,9 @@ export async function saveAsImage(
   data: LogExportData,
   settings: LogExporterSettings,
   colorPalette: ColorPalette,
-  format: ImageFormat,
-  options: SaveAsImageOptions = {},
+  ...rest: [ImageFormat, SaveAsImageOptions?]
 ): Promise<void> {
+  const [format, options = {}] = rest;
   const { onProgressStart, onProgressUpdate, onProgressEnd, backgroundColor } =
     options;
   const bgColor = backgroundColor || DEFAULT_BACKGROUND_COLOR;
@@ -350,94 +512,18 @@ export async function saveAsImage(
     try {
       render = await renderOffscreen(data, settings, colorPalette);
     } catch (e) {
-      throw new Error(`오프스크린 렌더링 실패: ${errorMessage(e)}`);
+      throw new Error(`오프스크린 렌더링 실패: ${errorMessage(e)}`, {
+        cause: e,
+      });
     }
     try {
-      const element = render.element;
-      await inlineRemainingImages(element);
-      await waitForMedia(element);
-
-      const scale = getTransformScale(element);
-      const renderedHeight = element.offsetHeight * scale;
-      const renderedWidth = element.offsetWidth * scale;
-
-      const resolutionSetting = settings.imageResolution;
-      let resolution =
-        resolutionSetting === "auto"
-          ? computeAutoResolution(renderedHeight)
-          : resolutionSetting;
-      if (renderedHeight * resolution > BROWSER_MAX_HEIGHT) {
-        resolution = Math.max(
-          1,
-          Math.floor(BROWSER_MAX_HEIGHT / renderedHeight),
-        );
-        onProgressUpdate?.({
-          message: `[경고] 해상도가 높아 ${resolution}x로 자동 조정됨.`,
-        });
-      }
-
-      const finalMaxHeight = Math.min(
-        settings.maxImageHeight ?? DEFAULT_MAX_IMAGE_HEIGHT,
-        Math.floor(BROWSER_MAX_HEIGHT / resolution),
-      );
-
-      let blob: Blob | null = null;
-      let mergedExt: string = format;
-      const isTooTall = renderedHeight > finalMaxHeight;
-
-      if (isTooTall && settings.splitImage === "chunk") {
-        const blobs: Blob[] = [];
-        await forEachSection(
-          element,
-          finalMaxHeight,
-          resolution,
-          format,
-          bgColor,
-          async (b) => {
-            blobs.push(b);
-          },
-          onProgressUpdate,
-        );
-        const merged = await mergeImagesVertically(
-          blobs,
-          format,
-          onProgressUpdate,
-        );
-        blob = merged.blob;
-        mergedExt = merged.ext;
-      } else if (isTooTall && settings.splitImage === "message") {
-        let sectionIndex = 0;
-        const numSections = Math.ceil(element.offsetHeight / finalMaxHeight);
-        await forEachSection(
-          element,
-          finalMaxHeight,
-          resolution,
-          format,
-          bgColor,
-          async (b) => {
-            onProgressUpdate?.({
-              message: `[섹션 ${sectionIndex + 1}/${numSections}] 파일 저장 중...`,
-            });
-            // webp sections are rasterized as PNG (html-to-image cannot encode
-            // webp directly), so the extension must follow the actual blob.
-            await downloadBlob(
-              b,
-              `${baseFilename}_part${++sectionIndex}.${format === "webp" ? "png" : format}`,
-            );
-            await delay(DOWNLOAD_PREPARATION_DELAY_MS);
-          },
-          onProgressUpdate,
-        );
-        return;
-      } else {
-        onProgressUpdate?.({ message: "이미지 데이터 생성 중..." });
-        blob = await captureElementToBlob(element, format, bgColor, resolution);
-      }
-
-      if (!blob) throw new Error("Failed to generate image blob.");
-      onProgressUpdate?.({ message: "파일 다운로드 중..." });
-      await delay(DOWNLOAD_PREPARATION_DELAY_MS);
-      await downloadBlob(blob, `${baseFilename}.${mergedExt}`);
+      await exportRenderedElement(render.element, {
+        settings,
+        format,
+        bgColor,
+        baseFilename,
+        onProgressUpdate,
+      });
     } finally {
       await render.destroy();
     }

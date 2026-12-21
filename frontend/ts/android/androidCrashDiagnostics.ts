@@ -2,7 +2,6 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { isCapacitorAndroid } from "../core/platform";
 import {
   installAndroidBridgeDiagnostics,
-  type DiagnosticBridge,
 } from "./androidBridgeDiagnostics";
 
 interface CrashDiagnosticsPlugin {
@@ -28,7 +27,7 @@ export async function androidDiagnosticCheckpoint(
 
 export function initializeAndroidDiagnostics(): void {
   if (!native) return;
-  installAndroidBridgeDiagnostics(Capacitor as unknown as DiagnosticBridge);
+  installAndroidBridgeDiagnostics(Capacitor);
   // Record categories only. Error/rejection messages can contain user content.
   window.addEventListener("error", () => {
     void androidDiagnosticCheckpoint("js:uncaught-error");

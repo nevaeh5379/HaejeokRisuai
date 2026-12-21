@@ -148,48 +148,82 @@ export async function applyAndroidDynamicPalette(dark: boolean): Promise<void> {
     ) {
       return;
     }
-
-    const accent = dark ? palette.accentDark : palette.accentLight;
-    const accentContainer = dark
-      ? palette.accentContainerDark
-      : palette.accentContainerLight;
-    const surface = dark ? palette.surfaceDark : palette.surfaceLight;
-    const surfaceHigh = dark
-      ? palette.surfaceHighDark
-      : palette.surfaceHighLight;
-    const onSurface = dark ? palette.onSurfaceDark : palette.onSurfaceLight;
-    const onSurfaceVariant = dark
-      ? palette.onSurfaceVariantDark
-      : palette.onSurfaceVariantLight;
-    const outline = dark ? palette.outlineDark : palette.outlineLight;
-
-    const set = (name: string, value?: string) => {
-      if (value) root.style.setProperty(name, value);
-    };
-    set("--risu-android-system-accent", accent);
-    set("--risu-android-system-accent-container", accentContainer);
-    set("--risu-android-system-surface", surface);
-    set("--risu-android-system-surface-high", surfaceHigh);
-    set("--risu-android-system-on-surface", onSurface);
-    set("--risu-android-system-on-surface-variant", onSurfaceVariant);
-    set("--risu-android-system-outline", outline);
-
-    // Feed the native palette into Risu's existing tokens so every surface,
-    // not just one button, visibly follows Android's wallpaper-derived colors.
-    set("--risu-theme-bgcolor", surface);
-    set("--risu-theme-darkbg", surfaceHigh ?? surface);
-    set("--risu-theme-borderc", accent);
-    set("--risu-theme-selected", accentContainer ?? surfaceHigh);
-    set("--risu-theme-textcolor", onSurface);
-    set("--risu-theme-textcolor2", onSurfaceVariant);
-    set("--risu-theme-darkborderc", outline);
-    set("--risu-theme-darkbutton", accentContainer ?? surfaceHigh);
+    applyAndroidPaletteVariables(root, dark, palette);
   } catch (error) {
     console.warn(
       "[NativeIntegration] Failed to read Android dynamic colors:",
       error,
     );
   }
+}
+
+type SystemPalette = Awaited<
+  ReturnType<NativeIntegrationPlugin["getSystemPalette"]>
+>;
+
+/**
+ * Writes the wallpaper-derived palette into Risu's CSS custom properties.
+ * 월페이퍼에서 파생된 팔레트를 Risu의 CSS 사용자 정의 속성에 기록합니다.
+ */
+/** Picks the light or dark variant of a palette token. */
+function paletteVariant(
+  dark: boolean,
+  lightValue: string | undefined,
+  darkValue: string | undefined,
+): string | undefined {
+  return dark ? darkValue : lightValue;
+}
+
+function applyAndroidPaletteVariables(
+  root: HTMLElement,
+  dark: boolean,
+  palette: SystemPalette,
+): void {
+  const accent = paletteVariant(dark, palette.accentLight, palette.accentDark);
+  const accentContainer = paletteVariant(
+    dark,
+    palette.accentContainerLight,
+    palette.accentContainerDark,
+  );
+  const surface = paletteVariant(dark, palette.surfaceLight, palette.surfaceDark);
+  const surfaceHigh = paletteVariant(
+    dark,
+    palette.surfaceHighLight,
+    palette.surfaceHighDark,
+  );
+  const onSurface = paletteVariant(
+    dark,
+    palette.onSurfaceLight,
+    palette.onSurfaceDark,
+  );
+  const onSurfaceVariant = paletteVariant(
+    dark,
+    palette.onSurfaceVariantLight,
+    palette.onSurfaceVariantDark,
+  );
+  const outline = paletteVariant(dark, palette.outlineLight, palette.outlineDark);
+
+  const set = (name: string, value?: string) => {
+    if (value) root.style.setProperty(name, value);
+  };
+  set("--risu-android-system-accent", accent);
+  set("--risu-android-system-accent-container", accentContainer);
+  set("--risu-android-system-surface", surface);
+  set("--risu-android-system-surface-high", surfaceHigh);
+  set("--risu-android-system-on-surface", onSurface);
+  set("--risu-android-system-on-surface-variant", onSurfaceVariant);
+  set("--risu-android-system-outline", outline);
+
+  // Feed the native palette into Risu's existing tokens so every surface,
+  // not just one button, visibly follows Android's wallpaper-derived colors.
+  set("--risu-theme-bgcolor", surface);
+  set("--risu-theme-darkbg", surfaceHigh ?? surface);
+  set("--risu-theme-borderc", accent);
+  set("--risu-theme-selected", accentContainer ?? surfaceHigh);
+  set("--risu-theme-textcolor", onSurface);
+  set("--risu-theme-textcolor2", onSurfaceVariant);
+  set("--risu-theme-darkborderc", outline);
+  set("--risu-theme-darkbutton", accentContainer ?? surfaceHigh);
 }
 
 export async function triggerAndroidHaptic(
@@ -232,35 +266,74 @@ export async function requestAndroidQuickSettingsTile(): Promise<{
   return nativeIntegration.requestQuickSettingsTile();
 }
 
+/** Routes one batch of pending entries until disposed. */
+async function handleEntryBatch(
+  entries: AndroidNativeEntry[],
+  handler: (entry: AndroidNativeEntry) => void | Promise<void>,
+  isDisposed: () => boolean,
+): Promise<void> {
+  for (const entry of entries) {
+    if (isDisposed()) break;
+    await handler(entry);
+  }
+}
+
+/** Consumes pending native entries until disposed or the queue drains. */
+async function drainEntries(
+  consume: () => Promise<{ entries: AndroidNativeEntry[] }>,
+  handler: (entry: AndroidNativeEntry) => void | Promise<void>,
+  isDisposed: () => boolean,
+): Promise<void> {
+  try {
+    do {
+      const result = await consume();
+      if (isDisposed() || result.entries.length === 0) break;
+      await handleEntryBatch(result.entries, handler, isDisposed);
+    } while (!isDisposed());
+  } catch (error) {
+    console.warn(
+      "[NativeIntegration] Failed to consume Android entry:",
+      error,
+    );
+  }
+}
+
+interface DisposalFlag {
+  isDisposed(): boolean;
+  dispose(): void;
+}
+
+/**
+ * Closure-isolated disposal flag (explicit return types keep CFA out).
+ * 클로저로 격리된 폐기 플래그(명시적 반환 타입으로 흐름 분석 차단).
+ */
+function createDisposalFlag(): DisposalFlag {
+  let disposed = false;
+  return {
+    isDisposed: (): boolean => disposed,
+    dispose: (): void => {
+      disposed = true;
+    },
+  };
+}
+
 export function installAndroidNativeEntryHandler(
   handler: (entry: AndroidNativeEntry) => void | Promise<void>,
 ): () => void {
   if (!nativeIntegration || typeof window === "undefined") return () => {};
 
-  let disposed = false;
+  const disposed = createDisposalFlag();
   let draining: Promise<void> | null = null;
 
   const drain = () => {
     if (draining) return draining;
-    draining = (async () => {
-      try {
-        do {
-          const result = await nativeIntegration.consumePendingEntries();
-          if (disposed || result.entries.length === 0) break;
-          for (const entry of result.entries) {
-            if (disposed) break;
-            await handler(entry);
-          }
-        } while (!disposed);
-      } catch (error) {
-        console.warn(
-          "[NativeIntegration] Failed to consume Android entry:",
-          error,
-        );
-      } finally {
-        draining = null;
-      }
-    })();
+    draining = drainEntries(
+      () => nativeIntegration.consumePendingEntries(),
+      handler,
+      disposed.isDisposed,
+    ).finally(() => {
+      draining = null;
+    });
     return draining;
   };
 
@@ -269,7 +342,7 @@ export function installAndroidNativeEntryHandler(
   void drain();
 
   return () => {
-    disposed = true;
+    disposed.dispose();
     window.removeEventListener("risu:native-entry-available", onAvailable);
   };
 }

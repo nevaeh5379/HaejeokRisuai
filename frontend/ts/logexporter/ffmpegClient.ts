@@ -16,6 +16,7 @@
  */
 
 import { toBlobURL } from "@ffmpeg/util";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 const CORE_VERSION = "0.12.10";
 const CORE_BASE_URL = `https://unpkg.com/@ffmpeg/core@${CORE_VERSION}/dist/umd`;
@@ -82,8 +83,60 @@ self.onmessage = async (e) => {
 };
 `;
 
+/** Typed shape of a worker reply message. */
+interface WorkerReply {
+  id: number;
+  type: string;
+  ok: boolean;
+  error?: string;
+  ret?: number;
+  logs?: string;
+  data?: ArrayBuffer;
+}
+
+/** Validates an untrusted postMessage payload into a WorkerReply. */
+function parseWorkerReply(value: unknown): WorkerReply | null {
+  if (!value || typeof value !== "object") return null;
+  const id = objectProperty(value, "id");
+  const type = objectProperty(value, "type");
+  const ok = objectProperty(value, "ok");
+  if (
+    typeof id !== "number" ||
+    typeof type !== "string" ||
+    typeof ok !== "boolean"
+  ) {
+    return null;
+  }
+  const error = objectProperty(value, "error");
+  const ret = objectProperty(value, "ret");
+  const logs = objectProperty(value, "logs");
+  const data = objectProperty(value, "data");
+  return {
+    id,
+    type,
+    ok,
+    error: typeof error === "string" ? error : undefined,
+    ret: typeof ret === "number" ? ret : undefined,
+    logs: typeof logs === "string" ? logs : undefined,
+    data: data instanceof ArrayBuffer ? data : undefined,
+  };
+}
+
+/** Throws when ffmpeg's exit code signals failure, including a log tail. */
+function ensureExecSuccess(reply: WorkerReply): void {
+  if (reply.ret === 0) return;
+  const tail = String(reply.logs || "")
+    .split("\n")
+    .filter(Boolean)
+    .slice(-12)
+    .join(" | ");
+  throw new Error(
+    `ffmpeg exited with code ${reply.ret}${tail ? ": " + tail : "(no logs captured)"}`,
+  );
+}
+
 interface PendingCall {
-  res: (value: any) => void;
+  res: (value: WorkerReply) => void;
   rej: (error: Error) => void;
 }
 
@@ -99,12 +152,13 @@ function spawnClassicWorker(): WorkerHandle {
   let seq = 1;
   const pending = new Map<number, PendingCall>();
   worker.onmessage = (event: MessageEvent) => {
-    const message = event.data;
-    const entry = pending.get(message.id);
-    if (!entry) return; // e.g. late log frames
-    pending.delete(message.id);
-    if (message.ok) entry.res(message);
-    else entry.rej(new Error(message.error || "ffmpeg worker error"));
+    const reply = parseWorkerReply(event.data);
+    if (!reply) return; // e.g. late log frames or malformed payloads
+    const entry = pending.get(reply.id);
+    if (!entry) return;
+    pending.delete(reply.id);
+    if (reply.ok) entry.res(reply);
+    else entry.rej(new Error(reply.error || "ffmpeg worker error"));
   };
   worker.onerror = (event) => {
     const error = new Error(
@@ -117,7 +171,7 @@ function spawnClassicWorker(): WorkerHandle {
     type: string,
     payload?: unknown,
     transfer?: Transferable[],
-  ): Promise<any> =>
+  ): Promise<WorkerReply> =>
     new Promise((resolve, reject) => {
       const id = seq++;
       pending.set(id, { res: resolve, rej: reject });
@@ -125,26 +179,25 @@ function spawnClassicWorker(): WorkerHandle {
     });
   return {
     client: {
-      writeFile: (name, data) =>
-        call("WRITE", { name, data: new Uint8Array(data).buffer }),
+      writeFile: async (name, data) => {
+        await call("WRITE", { name, data: new Uint8Array(data).buffer });
+      },
       exec: async (args) => {
         const reply = await call("EXEC", { args });
-        if (reply.ret !== 0) {
-          const tail = String(reply.logs || "")
-            .split("\n")
-            .filter(Boolean)
-            .slice(-12)
-            .join(" | ");
-          throw new Error(
-            `ffmpeg exited with code ${reply.ret}${tail ? ": " + tail : "(no logs captured)"}`,
-          );
-        }
+        ensureExecSuccess(reply);
       },
-      readFile: async (name) =>
-        new Uint8Array((await call("READ", { name })).data),
-      deleteFile: (name) => call("DEL", { name }),
+      readFile: async (name) => {
+        const reply = await call("READ", { name });
+        if (!reply.data) throw new Error("ffmpeg read returned no data");
+        return new Uint8Array(reply.data);
+      },
+      deleteFile: async (name) => {
+        await call("DEL", { name });
+      },
     },
-    load: (config) => call("LOAD", config),
+    load: async (config) => {
+      await call("LOAD", config);
+    },
   };
 }
 

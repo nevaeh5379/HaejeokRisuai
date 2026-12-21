@@ -4,6 +4,7 @@ import { getSqlRuntime } from "../storage/sql/sqlRuntime";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
+  type AndroidShortcutItem,
   updateAndroidRecentChatWidget,
   updateAndroidShortcuts,
   usesAndroidNativeIntegration,
@@ -43,7 +44,7 @@ function rememberWidgetArtwork(
   widgetArtworkCache.delete(imageLocation);
   widgetArtworkCache.set(imageLocation, data);
   while (widgetArtworkCache.size > WIDGET_ARTWORK_CACHE_MAX_ENTRIES) {
-    const oldest = widgetArtworkCache.keys().next().value as string | undefined;
+    const oldest = widgetArtworkCache.keys().next().value;
     if (!oldest) break;
     widgetArtworkCache.delete(oldest);
   }
@@ -110,7 +111,6 @@ async function localRecentChats(limit: number): Promise<RecentChat[]> {
   const activeChatId = activeSelection.chatId ?? undefined;
   try {
     const sql = await getSqlStorage();
-    if (!sql.chat.listRecent) return [];
     return await sql.chat.listRecent(limit, activeChatId);
   } catch (error) {
     console.warn("[NativeIntegration] Local recent chat query failed:", error);
@@ -161,14 +161,14 @@ export function refreshAndroidNativeSurfaces(): Promise<void> {
       })),
     );
     const shortcutCount = Math.min(recent.length, SHORTCUT_LIMIT);
-    const shortcuts = new Array(shortcutCount);
+    const shortcuts: AndroidShortcutItem[] = [];
     for (let i = 0; i < shortcutCount; i++) {
       const chat = recent[i];
-      shortcuts[i] = {
+      shortcuts.push({
         characterId: chat.characterId,
         chatId: chat.chatId,
         label: chat.characterName || chat.chatName || "RisuAI",
-      };
+      });
     }
     await Promise.all([
       updateAndroidShortcuts(shortcuts),

@@ -1,4 +1,5 @@
 import { isTauri as detectTauri } from "@tauri-apps/api/core";
+import { z } from "zod";
 import type { MenuDef } from "../core/stores.svelte";
 import {
   type as tauriOsType,
@@ -167,6 +168,25 @@ function popupStorageKey(label: string): string {
   return `${POPUP_STORAGE_PREFIX}${label}`;
 }
 
+const sidebarMenuItemSchema = z.object({
+  action: z.union([
+    z.enum(["settings", "home", "playground", "search", "grid"]),
+    z.templateLiteral([z.literal("plugin:"), z.string()]),
+  ]),
+  name: z.string(),
+  iconType: z.enum(["builtin", "html", "img", "none"]),
+  icon: z.string(),
+});
+
+const sidebarMenuPayloadSchema = z.object({
+  items: z.array(sidebarMenuItemSchema),
+  theme: z.object({
+    textColor: z.string(),
+    selectedColor: z.string(),
+    darkBg: z.string(),
+  }),
+});
+
 export function readTauriSidebarMenuPopupPayload(
   popupWindowLabel: string,
 ): TauriSidebarMenuPopupPayload | null {
@@ -174,8 +194,9 @@ export function readTauriSidebarMenuPopupPayload(
     const raw = localStorage.getItem(popupStorageKey(popupWindowLabel));
     if (!raw) return null;
     localStorage.removeItem(popupStorageKey(popupWindowLabel));
-    const payload = JSON.parse(raw) as TauriSidebarMenuPopupPayload;
-    return Array.isArray(payload?.items) ? payload : null;
+    const parsed: unknown = JSON.parse(raw);
+    const result = sidebarMenuPayloadSchema.safeParse(parsed);
+    return result.success ? result.data : null;
   } catch {
     return null;
   }

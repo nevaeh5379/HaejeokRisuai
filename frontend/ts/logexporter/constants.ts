@@ -444,9 +444,9 @@ export function resolveEffectiveColor(
   overrideColor?: ColorPalette,
 ): ColorPalette {
   if (overrideColor) return overrideColor;
-  const themeInfo = THEMES[themeKey] || THEMES.basic;
+  const themeInfo = THEMES[themeKey];
   if (themeKey === "basic" || themeKey === "custom") {
-    return COLORS[colorKey] || COLORS.dark;
+    return COLORS[colorKey];
   }
 
   return themeInfo.color || COLORS.dark;

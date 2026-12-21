@@ -2,6 +2,7 @@ import type {
   ColorPalette,
   LogExporterSettings,
   LogMessageData,
+  ReplacementRule,
   ThemeInfo,
 } from "./types";
 import { THEMES, COLORS } from "./constants";
@@ -15,19 +16,24 @@ export interface GeneratorContext {
   settings: LogExporterSettings;
 }
 
+function applyRegexRule(text: string, rule: ReplacementRule): string {
+  let flags = rule.flags ?? "g";
+  if (!flags.includes("g")) flags += "g";
+  return text.replace(new RegExp(rule.pattern, flags), rule.replacement);
+}
+
+function applyLiteralRule(text: string, rule: ReplacementRule): string {
+  return text.split(rule.pattern).join(rule.replacement);
+}
+
 function applyRulesToText(text: string, settings: LogExporterSettings): string {
   let result = text;
-  for (const rule of settings.replacementRules ?? []) {
+  for (const rule of settings.replacementRules) {
     if (rule.isEnabled === false || !rule.pattern) continue;
     try {
-      if (rule.isRegex) {
-        let flags = rule.flags ?? "g";
-        if (!flags.includes("g")) flags += "g";
-        result = result.replace(
-          new RegExp(rule.pattern, flags),
-          rule.replacement,
-        );
-      } else result = result.split(rule.pattern).join(rule.replacement);
+      result = rule.isRegex
+        ? applyRegexRule(result, rule)
+        : applyLiteralRule(result, rule);
     } catch {
       // invalid pattern — skip
     }
@@ -65,15 +71,22 @@ export function generateTextLog(
     .join("");
 }
 
+/**
+ * Theme lookup map avoiding key-type assertions.
+ * 키 타입 단언을 피하기 위한 테마 조회 맵입니다.
+ */
+const THEME_LOOKUP: ReadonlyMap<string, ThemeInfo> = new Map(
+  Object.entries(THEMES),
+);
+
 /** Resolves the palette used by the simple HTML fallback export. */
 export function resolveSimplePalette(
   settings: LogExporterSettings,
 ): ColorPalette {
   if (settings.theme === "basic" || settings.theme === "custom") {
-    return COLORS[settings.color] || COLORS.dark;
+    return COLORS[settings.color];
   }
 
-  const theme: ThemeInfo | undefined =
-    THEMES[settings.theme as keyof typeof THEMES];
+  const theme = THEME_LOOKUP.get(settings.theme);
   return theme?.color || COLORS.dark;
 }

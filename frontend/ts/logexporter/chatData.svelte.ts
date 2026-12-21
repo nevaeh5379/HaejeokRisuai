@@ -29,14 +29,7 @@ import type {
 
 type LogCharacter = character | LegacyGroupChat;
 
-function isGroup(char: LogCharacter | undefined): char is LegacyGroupChat {
-  return char?.type === "group";
-}
-
 function toParserCharacter(char: LogCharacter): character | groupChat {
-  if (isGroup(char)) {
-    return char as unknown as groupChat;
-  }
   return char;
 }
 
@@ -61,7 +54,7 @@ async function resolveSpeakerName(
 async function resolveAvatar(url: string | undefined): Promise<string> {
   if (!url) return "";
   try {
-    return (await getFileSrc(url)) ?? "";
+    return await getFileSrc(url);
   } catch {
     return url;
   }
@@ -71,13 +64,13 @@ function getFirstMessageText(
   char: LogCharacter,
   chat: { fmIndex?: number },
 ): string {
-  if (isGroup(char)) return "";
+  if (char.type === "group") return "";
   const fmIndex = chat.fmIndex ?? -1;
-  const raw =
-    fmIndex === -1
-      ? char.firstMessage
-      : (char.alternateGreetings?.[fmIndex] ?? char.firstMessage);
-  return raw ?? "";
+  if (fmIndex === -1) return char.firstMessage;
+  if (fmIndex >= 0 && fmIndex < char.alternateGreetings.length) {
+    return char.alternateGreetings[fmIndex];
+  }
+  return char.firstMessage;
 }
 
 function isBlankMessage(text: string): boolean {
@@ -94,54 +87,47 @@ export interface CollectLogDataOptions extends MessageRangeOptions {
   isCancelled?: { value: boolean };
 }
 
-/**
- * Loads and renders the current (or specified) chat into export-ready data.
- */
-export async function collectLogData(
-  options: CollectLogDataOptions = {},
-): Promise<LogExportData> {
-  const cancelled = options.isCancelled;
+interface RawItem {
+  msg: Message;
+  isFirstMessage: boolean;
+  chatIndex: number;
+}
 
-  const selId = options.characterIndex ?? get(selectedCharID);
-  const item = await getCharacterListItemByIndex(selId);
-  if (!item) throw new Error("No character selected");
+interface ChatContext {
+  char: LogCharacter;
+  chatPage: number;
+  chat: { id?: string; message?: Message[]; name?: string };
+  charAvatarUrl: string;
+  userIconUrl: string;
+  avatarCache: Map<string, string>;
+}
 
-  // Hydrate a detached snapshot; exporting must never switch the active
-  // selection. The snapshot carries every chat with full messages.
-  const char = await loadCharacterSnapshot(item.chaId);
-  if (!char) throw new Error("No character selected");
-  if (cancelled?.value) throw new Error("cancelled");
-
-  let chatPage = options.chatIndex;
-  if (chatPage === undefined) {
-    if (item.chaId === activeSelection.chaId && activeSelection.chatId) {
-      const activeIndex =
-        char.chats?.findIndex((c) => c.id === activeSelection.chatId) ?? -1;
-      chatPage = activeIndex >= 0 ? activeIndex : 0;
-    } else {
-      chatPage = 0;
-    }
+/** Resolves the chat page index (options override, then active selection). */
+function resolveChatPage(
+  char: LogCharacter,
+  chaId: string,
+  options: CollectLogDataOptions,
+): number {
+  if (options.chatIndex !== undefined) return options.chatIndex;
+  if (chaId === activeSelection.chaId && activeSelection.chatId) {
+    const activeIndex = char.chats.findIndex(
+      (c) => c.id === activeSelection.chatId,
+    );
+    return activeIndex >= 0 ? activeIndex : 0;
   }
-  const chat = char.chats?.[chatPage];
-  if (!chat) throw new Error("No chat available");
+  return 0;
+}
 
-  const charAvatarUrl = await resolveAvatar(char.image);
-  const userIconUrl = await resolveAvatar(await getUserIcon());
-
-  const avatarCache = new Map<string, string>();
-
+function buildRawItems(
+  char: LogCharacter,
+  chat: { message?: Message[] },
+): RawItem[] {
   const firstMessageText = getFirstMessageText(char, chat);
-  const hasFirstMessage = !isGroup(char) && !isBlankMessage(firstMessageText);
-
-  interface RawItem {
-    msg: Message;
-    isFirstMessage: boolean;
-    chatIndex: number;
-  }
-
-  const allRawItems: RawItem[] = [];
+  const hasFirstMessage =
+    char.type !== "group" && !isBlankMessage(firstMessageText);
+  const items: RawItem[] = [];
   if (hasFirstMessage) {
-    allRawItems.push({
+    items.push({
       msg: {
         role: "char",
         data: firstMessageText,
@@ -152,126 +138,209 @@ export async function collectLogData(
       chatIndex: -1,
     });
   }
-
   const chatMessages = chat.message ?? [];
   for (let i = 0; i < chatMessages.length; i++) {
-    allRawItems.push({
-      msg: chatMessages[i],
-      isFirstMessage: false,
-      chatIndex: i,
-    });
+    items.push({ msg: chatMessages[i], isFirstMessage: false, chatIndex: i });
   }
+  return items;
+}
 
-  let rawItems = allRawItems;
+function selectSingleMessage(
+  allRawItems: RawItem[],
+  singleMessage: number,
+): RawItem[] {
+  if (singleMessage === -1) {
+    return allRawItems.filter((item) => item.isFirstMessage);
+  }
+  const matched = allRawItems.filter(
+    (item) => !item.isFirstMessage && item.chatIndex === singleMessage,
+  );
+  if (matched.length > 0) return matched;
+  if (singleMessage >= 0 && singleMessage < allRawItems.length) {
+    return [allRawItems[singleMessage]];
+  }
+  return [];
+}
+
+function passesStart(item: RawItem, startIndex: number): boolean {
+  if (startIndex === -1) return true;
+  if (item.isFirstMessage) return false;
+  return item.chatIndex >= startIndex;
+}
+
+function passesEnd(item: RawItem, endIndex: number): boolean {
+  if (endIndex === -1) return item.isFirstMessage;
+  return item.isFirstMessage || item.chatIndex <= endIndex;
+}
+
+function selectRangedItems(
+  allRawItems: RawItem[],
+  options: CollectLogDataOptions,
+): RawItem[] {
+  const startIndex = options.startIndex ?? -1;
+  const endIndex = options.endIndex;
+  return allRawItems.filter((item) => {
+    if (!passesStart(item, startIndex)) return false;
+    if (endIndex !== undefined && !passesEnd(item, endIndex)) return false;
+    return true;
+  });
+}
+
+function selectRawItems(
+  allRawItems: RawItem[],
+  options: CollectLogDataOptions,
+): RawItem[] {
   if (options.singleMessage !== undefined) {
-    if (options.singleMessage === -1) {
-      rawItems = allRawItems.filter((item) => item.isFirstMessage);
-    } else {
-      const matched = allRawItems.filter(
-        (item) =>
-          !item.isFirstMessage && item.chatIndex === options.singleMessage,
-      );
-      if (matched.length > 0) rawItems = matched;
-      else if (
-        options.singleMessage >= 0 &&
-        options.singleMessage < allRawItems.length
-      ) {
-        rawItems = [allRawItems[options.singleMessage]];
-      } else rawItems = [];
-    }
-  } else if (
-    options.startIndex !== undefined ||
-    options.endIndex !== undefined
-  ) {
-    const startChatIdx = options.startIndex ?? -1;
-    const endChatIdx = options.endIndex;
-
-    rawItems = allRawItems.filter((item) => {
-      if (startChatIdx !== undefined) {
-        if (startChatIdx === -1) {
-          // Starts from first message, include all
-        } else {
-          if (item.isFirstMessage) return false;
-          if (item.chatIndex < startChatIdx) return false;
-        }
-      }
-
-      if (endChatIdx !== undefined) {
-        if (endChatIdx === -1) {
-          if (!item.isFirstMessage) return false;
-        } else if (!item.isFirstMessage && item.chatIndex > endChatIdx) {
-          return false;
-        }
-      }
-
-      return true;
-    });
+    return selectSingleMessage(allRawItems, options.singleMessage);
   }
+  if (
+    options.startIndex === undefined &&
+    options.endIndex === undefined
+  ) {
+    return allRawItems;
+  }
+  return selectRangedItems(allRawItems, options);
+}
+
+async function resolveAvatarForMessage(
+  msg: Message,
+  ctx: ChatContext,
+): Promise<string> {
+  if (msg.role === "user") return ctx.userIconUrl;
+  const sayingId = msg.saying;
+  if (sayingId) {
+    const cached = ctx.avatarCache.get(sayingId);
+    if (cached !== undefined) return cached;
+    const said = await findCharacterbyId(sayingId);
+    const url = await resolveAvatar(said.image);
+    ctx.avatarCache.set(sayingId, url);
+    return url;
+  }
+  if (ctx.char.type === "group") return resolveAvatar(ctx.char.image);
+  return ctx.charAvatarUrl;
+}
+
+interface ParseConditions {
+  firstmsg: boolean;
+  chatRole: Message["role"];
+}
+
+async function renderMessageHtml(
+  msg: Message,
+  char: LogCharacter,
+  chatID: number,
+  cbsConditions: ParseConditions,
+): Promise<string> {
+  try {
+    return await ParseMarkdown(
+      msg.data,
+      toParserCharacter(char),
+      "notrim",
+      chatID,
+      cbsConditions,
+    );
+  } catch (e) {
+    console.error("[logexporter] ParseMarkdown failed:", e);
+    return `<p>${escapeHtml(msg.data)}</p>`;
+  }
+}
+
+async function buildLogMessage(
+  item: RawItem,
+  ctx: ChatContext,
+): Promise<LogMessageData> {
+  const { char, chatPage, chat } = ctx;
+  const msg = item.msg;
+  const isFm = item.isFirstMessage;
+  const chatID = isFm ? -1 : item.chatIndex;
+  const cbsConditions: ParseConditions = {
+    firstmsg: isFm,
+    chatRole: msg.role,
+  };
+
+  const name = await resolveSpeakerName(msg, char);
+  const avatarUrl = await resolveAvatarForMessage(msg, ctx);
+
+  // Render through the native parser pipeline ('notrim' keeps full HTML)
+  const html = await renderMessageHtml(msg, char, chatID, cbsConditions);
+
+  return {
+    key: isFm
+      ? `${chat.id ?? chatPage}-fm`
+      : `${chat.id ?? chatPage}-${item.chatIndex}`,
+    role: msg.role,
+    name,
+    html,
+    text: htmlToText(html),
+    time: msg.time,
+    isUser: msg.role === "user",
+    avatarUrl,
+    rawMessage: msg,
+  };
+}
+
+interface SnapshotLoad {
+  char: LogCharacter;
+  chaId: string;
+}
+
+/** Loads the detached character snapshot for the given index. */
+async function loadSnapshot(charIndex: number): Promise<SnapshotLoad> {
+  const item = await getCharacterListItemByIndex(charIndex);
+  if (!item) throw new Error("No character selected");
+  const char = await loadCharacterSnapshot(item.chaId);
+  if (!char) throw new Error("No character selected");
+  return { char, chaId: item.chaId };
+}
+
+/** Reads one chat entry without narrowing away its possible absence. */
+function pickChat(
+  char: LogCharacter,
+  chatPage: number,
+): ChatContext["chat"] | undefined {
+  return char.chats[chatPage];
+}
+
+/**
+ * Loads and renders the current (or specified) chat into export-ready data.
+ */
+export async function collectLogData(
+  options: CollectLogDataOptions = {},
+): Promise<LogExportData> {
+  const cancelled = options.isCancelled;
+
+  const selId = options.characterIndex ?? get(selectedCharID);
+  // Hydrate a detached snapshot; exporting must never switch the active
+  // selection. The snapshot carries every chat with full messages.
+  const { char, chaId } = await loadSnapshot(selId);
+  if (cancelled?.value) throw new Error("cancelled");
+
+  const chatPage = resolveChatPage(char, chaId, options);
+  const chat = pickChat(char, chatPage);
+  if (!chat) throw new Error("No chat available");
+
+  const charAvatarUrl = await resolveAvatar(char.image);
+  const userIconUrl = await resolveAvatar(await getUserIcon());
+
+  const allRawItems = buildRawItems(char, chat);
+  const rawItems = selectRawItems(allRawItems, options);
 
   const participants = new Set<string>();
+  const ctx: ChatContext = {
+    char,
+    chatPage,
+    chat,
+    charAvatarUrl,
+    userIconUrl,
+    avatarCache: new Map<string, string>(),
+  };
 
   const messages: LogMessageData[] = [];
   for (let i = 0; i < rawItems.length; i++) {
     if (cancelled?.value) throw new Error("cancelled");
-    const item = rawItems[i];
-    const msg = item.msg;
-    const isFm = item.isFirstMessage;
-    const chatID = isFm ? -1 : item.chatIndex;
-    const cbsConditions = {
-      firstmsg: isFm,
-      chatRole: msg.role,
-    };
-
-    const name = await resolveSpeakerName(msg, char);
-    participants.add(name);
-
-    // Avatar resolution (per speaker)
-    let avatarUrl = "";
-    if (msg.role === "user") avatarUrl = userIconUrl;
-    else {
-      const sayingId = msg.saying;
-      if (sayingId && avatarCache.has(sayingId)) {
-        avatarUrl = avatarCache.get(sayingId)!;
-      } else if (sayingId) {
-        const said = await findCharacterbyId(sayingId);
-        avatarUrl = await resolveAvatar(said?.image);
-        avatarCache.set(sayingId, avatarUrl);
-      } else if (isGroup(char)) avatarUrl = await resolveAvatar(char.image);
-      else avatarUrl = charAvatarUrl;
-    }
-
-    // Render through the native parser pipeline ('notrim' keeps full HTML)
-    let html = "";
-    try {
-      html = await ParseMarkdown(
-        msg.data ?? "",
-        toParserCharacter(char),
-        "notrim",
-        chatID,
-        cbsConditions,
-      );
-    } catch (e) {
-      console.error("[logexporter] ParseMarkdown failed:", e);
-      html = `<p>${escapeHtml(msg.data ?? "")}</p>`;
-    }
-
-    messages.push({
-      key: isFm
-        ? `${chat.id ?? chatPage}-fm`
-        : `${chat.id ?? chatPage}-${item.chatIndex}`,
-      role: msg.role as "user" | "char",
-      name,
-      html,
-      text: htmlToText(html),
-      time: msg.time,
-      isUser: msg.role === "user",
-      avatarUrl,
-      rawMessage: msg,
-    });
-
-    if (msg.role === "char" && !avatarUrl && !isGroup(char)) {
-      // fall back handled at render time with initials placeholder
-    }
+    const message = await buildLogMessage(rawItems[i], ctx);
+    participants.add(message.name);
+    messages.push(message);
   }
 
   const chatName = chat.name || `Chat ${chatPage}`;
@@ -285,7 +354,7 @@ export async function collectLogData(
     charInfo,
     messages,
     participants,
-    characterId: char.chaId ?? "",
+    characterId: char.chaId,
     character: toParserCharacter(char),
   };
 }
@@ -296,25 +365,47 @@ export function htmlToText(html: string): string {
     const container = document.createElement("div");
     container.innerHTML = html;
     container.querySelectorAll("button").forEach((b) => b.remove());
-    return (container.textContent ?? "").trim();
+    return container.textContent.trim();
   } catch {
-    let text = "";
-    let insideTag = false;
-    let quote: '"' | "'" | null = null;
-    for (const char of html) {
-      if (insideTag) {
-        if (quote) {
-          if (char === quote) quote = null;
-        } else if (char === '"' || char === "'") quote = char;
-        else if (char === ">") insideTag = false;
-
-        continue;
-      }
-      if (char === "<") insideTag = true;
-      else text += char;
-    }
-    return text.trim();
+    return stripTagsManually(html);
   }
+}
+
+interface TagScanState {
+  insideTag: boolean;
+  quote: '"' | "'" | null;
+}
+
+/** Advances the manual tag scanner by one character. */
+function scanTagChar(char: string, quote: '"' | "'" | null): TagScanState {
+  if (quote !== null) {
+    if (char === quote) return { insideTag: true, quote: null };
+    return { insideTag: true, quote };
+  }
+  if (char === ">") return { insideTag: false, quote: null };
+  if (char === '"' || char === "'") return { insideTag: true, quote: char };
+  return { insideTag: true, quote: null };
+}
+
+/** Fallback tag stripper used when DOM parsing is unavailable. */
+function stripTagsManually(html: string): string {
+  let text = "";
+  let insideTag = false;
+  let quote: '"' | "'" | null = null;
+  for (const char of html) {
+    if (insideTag) {
+      const next = scanTagChar(char, quote);
+      insideTag = next.insideTag;
+      quote = next.quote;
+      continue;
+    }
+    if (char === "<") {
+      insideTag = true;
+      continue;
+    }
+    text += char;
+  }
+  return text.trim();
 }
 
 export function escapeHtml(text: string): string {

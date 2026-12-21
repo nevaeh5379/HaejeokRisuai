@@ -77,13 +77,34 @@ export interface PngInfo {
   idat: Uint8Array[];
 }
 
-/** Parses the IHDR header and collects the IDAT payloads of a PNG. */
-export function parsePng(bytes: Uint8Array): PngInfo {
+function verifySignature(bytes: Uint8Array): void {
   for (let i = 0; i < 8; i++) {
     if (bytes[i] !== PNG_SIGNATURE[i]) {
       throw new PngStitchError("Not a PNG file");
     }
   }
+}
+
+function readChunkType(bytes: Uint8Array, offset: number): string {
+  let type = "";
+  for (let i = 0; i < 4; i++) type += String.fromCharCode(bytes[offset + 4 + i]);
+  return type;
+}
+
+function readIhdr(bytes: Uint8Array, offset: number, idat: Uint8Array[]): PngInfo {
+  return {
+    width: readUint32(bytes, offset + 8),
+    height: readUint32(bytes, offset + 12),
+    bitDepth: bytes[offset + 16],
+    colorType: bytes[offset + 17],
+    interlace: bytes[offset + 20],
+    idat,
+  };
+}
+
+/** Parses the IHDR header and collects the IDAT payloads of a PNG. */
+export function parsePng(bytes: Uint8Array): PngInfo {
+  verifySignature(bytes);
 
   let p = 8;
   let info: PngInfo | null = null;
@@ -93,17 +114,9 @@ export function parsePng(bytes: Uint8Array): PngInfo {
     if (p + 12 + len > bytes.length) {
       throw new PngStitchError("Corrupt PNG: chunk overruns file");
     }
-    let type = "";
-    for (let i = 0; i < 4; i++) type += String.fromCharCode(bytes[p + 4 + i]);
+    const type = readChunkType(bytes, p);
     if (type === "IHDR") {
-      info = {
-        width: readUint32(bytes, p + 8),
-        height: readUint32(bytes, p + 12),
-        bitDepth: bytes[p + 16],
-        colorType: bytes[p + 17],
-        interlace: bytes[p + 20],
-        idat,
-      };
+      info = readIhdr(bytes, p, idat);
     } else if (type === "IDAT" && len > 0) {
       idat.push(bytes.subarray(p + 8, p + 8 + len));
     }
@@ -135,6 +148,42 @@ function bytesPerPixel(colorType: number): number {
   }
 }
 
+function paethPredictor(a: number, b: number, c: number): number {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+interface FilterInputs {
+  type: number;
+  x: number;
+  a: number;
+  b: number;
+  c: number;
+}
+
+function unfilterPixel(inputs: FilterInputs): number {
+  const { type, x, a, b, c } = inputs;
+  switch (type) {
+    case 0:
+      return x;
+    case 1:
+      return x + a;
+    case 2:
+      return x + b;
+    case 3:
+      return x + (((a + b) >>> 1) & 0xff);
+    case 4:
+      return x + paethPredictor(a, b, c);
+    default:
+      throw new PngStitchError(`Unsupported PNG filter type: ${type}`);
+  }
+}
+
 function unfilterRow(
   cur: Uint8Array,
   prev: Uint8Array | null,
@@ -147,32 +196,21 @@ function unfilterRow(
     const a = i >= bpp ? out[i - bpp] : 0;
     const b = prev ? prev[i] : 0;
     const c = prev && i >= bpp ? prev[i - bpp] : 0;
-    switch (type) {
-      case 0:
-        out[i] = x;
-        break;
-      case 1:
-        out[i] = x + a;
-        break;
-      case 2:
-        out[i] = x + b;
-        break;
-      case 3:
-        out[i] = x + (((a + b) >>> 1) & 0xff);
-        break;
-      case 4: {
-        const p = a + b - c;
-        const pa = Math.abs(p - a);
-        const pb = Math.abs(p - b);
-        const pc = Math.abs(p - c);
-        out[i] = x + (pa <= pb && pa <= pc ? a : pb <= pc ? b : c);
-        break;
-      }
-      default:
-        throw new PngStitchError(`Unsupported PNG filter type: ${type}`);
-    }
+    out[i] = unfilterPixel({ type, x, a, b, c });
   }
   return out;
+}
+
+/** Feeds IDAT payloads into a DecompressionStream writer. */
+async function pumpIdat(
+  writer: WritableStreamDefaultWriter<Uint8Array>,
+  idat: Uint8Array[],
+): Promise<void> {
+  for (const chunk of idat) {
+    // copy into a fresh buffer: write() needs an ArrayBuffer-backed view
+    await writer.write(new Uint8Array(chunk));
+  }
+  await writer.close();
 }
 
 /** Async generator of unfiltered pixel rows over one PNG's IDAT payloads. */
@@ -186,16 +224,8 @@ export async function* unfilteredRows(
   const ds = new DecompressionStream("deflate");
   const writer = ds.writable.getWriter();
   const reader = ds.readable.getReader();
-  // Awaiting the pump propagates write/close failures back to the caller.
-  const pump = (async () => {
-    for (const chunk of idat)
-    // copy into a fresh buffer: write() needs an ArrayBuffer-backed view
-    {
-      await writer.write(new Uint8Array(chunk));
-    }
-
-    await writer.close();
-  })();
+  // Write failures surface when the caller consumes the produced rows.
+  const pump = pumpIdat(writer, idat);
   let pending: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
   let prev: Uint8Array | null = null;
   for (;;) {
@@ -210,12 +240,12 @@ export async function* unfilteredRows(
     }
     const { done, value } = await reader.read();
     if (done) break;
-    if (!value) continue;
     pending = pending.length === 0 ? value : concatBytes(pending, value);
   }
   if (pending.length !== 0) {
     throw new PngStitchError("Corrupt PNG: incomplete scanline data");
   }
+  await pump;
 }
 
 // ─── Vertical merge ──────────────────────────────────────────────────────────
@@ -224,6 +254,13 @@ export interface StitchedPng {
   blob: Blob;
   width: number;
   height: number;
+}
+
+interface SectionLayout {
+  sections: PngInfo[];
+  width: number;
+  colorType: number;
+  totalHeight: number;
 }
 
 function ihdrData(
@@ -256,16 +293,8 @@ function makeChunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-/**
- * Merges equal-width 8-bit RGB(A) PNG blobs into one vertically stacked PNG
- * without a Canvas. Output rows are re-filtered as Filter 0 (None), which
- * deflate handles fine for UI-style screenshots.
- */
-export async function mergePngBlobsVertically(
-  blobs: Blob[],
-): Promise<StitchedPng> {
-  if (blobs.length === 0) throw new PngStitchError("No images to merge");
-
+/** Parses and validates every section, enforcing equal width/color type. */
+async function readSections(blobs: Blob[]): Promise<SectionLayout> {
   let width = 0;
   let colorType = -1;
   let totalHeight = 0;
@@ -292,6 +321,42 @@ export async function mergePngBlobsVertically(
     sections.push(info);
     totalHeight += info.height;
   }
+  return { sections, width, colorType, totalHeight };
+}
+
+function assemblePng(
+  width: number,
+  colorType: number,
+  totalHeight: number,
+  idatParts: Uint8Array[],
+): Blob {
+  // Assemble: signature + IHDR + IDATs + IEND.
+  const parts: Uint8Array[] = [new Uint8Array(PNG_SIGNATURE)];
+  parts.push(makeChunk("IHDR", ihdrData(width, totalHeight, 8, colorType)));
+  for (const part of idatParts) {
+    if (part.length === 0) continue;
+    parts.push(makeChunk("IDAT", part));
+  }
+  if (idatParts.length === 0) {
+    throw new PngStitchError("PNG compression produced no data");
+  }
+  parts.push(makeChunk("IEND", new Uint8Array(0)));
+  return new Blob(parts, { type: "image/png" });
+}
+
+/**
+ * Merges equal-width 8-bit RGB(A) PNG blobs into one vertically stacked PNG
+ * without a Canvas. Output rows are re-filtered as Filter 0 (None), which
+ * deflate handles fine for UI-style screenshots.
+ */
+export async function mergePngBlobsVertically(
+  blobs: Blob[],
+): Promise<StitchedPng> {
+  if (blobs.length === 0) throw new PngStitchError("No images to merge");
+
+  const { sections, width, colorType, totalHeight } = await readSections(
+    blobs,
+  );
 
   // CompressionStream ('deflate' = zlib-wrapped) — never DecompressionStream:
   // emitting raw scanlines into the IDAT would produce an invalid zlib stream.
@@ -306,7 +371,7 @@ export async function mergePngBlobsVertically(
     for (;;) {
       const { done, value } = await compressReader.read();
       if (done) break;
-      if (value && value.length > 0) idatParts.push(new Uint8Array(value));
+      if (value.length > 0) idatParts.push(new Uint8Array(value));
     }
   })();
 
@@ -331,17 +396,6 @@ export async function mergePngBlobsVertically(
   await collectIdat;
   if (!wroteAnyRow) throw new PngStitchError("No pixel rows decoded");
 
-  // Assemble: signature + IHDR + IDATs + IEND.
-  const parts: Uint8Array[] = [new Uint8Array(PNG_SIGNATURE)];
-  parts.push(makeChunk("IHDR", ihdrData(width, totalHeight, 8, colorType)));
-  for (const part of idatParts) {
-    if (part.length === 0) continue;
-    parts.push(makeChunk("IDAT", part));
-  }
-  if (idatParts.length === 0) {
-    throw new PngStitchError("PNG compression produced no data");
-  }
-  parts.push(makeChunk("IEND", new Uint8Array(0)));
-  const blob = new Blob(parts as unknown as BlobPart[], { type: "image/png" });
+  const blob = assemblePng(width, colorType, totalHeight, idatParts);
   return { blob, width, height: totalHeight };
 }

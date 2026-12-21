@@ -1,4 +1,5 @@
 import type { ImageFormat } from "./types";
+import type { FFmpegClient } from "./ffmpegClient";
 import { mergePngBlobsVertically } from "./pngStitch";
 import { getFFmpeg } from "./ffmpegClient";
 
@@ -26,6 +27,18 @@ async function toFFmpegData(blob: Blob): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
+/** Deletes an ffmpeg FS file, ignoring missing-file errors. */
+async function deleteFileQuietly(
+  ffmpeg: FFmpegClient,
+  name: string,
+): Promise<void> {
+  try {
+    await ffmpeg.deleteFile(name);
+  } catch {
+    /* ignore */
+  }
+}
+
 // ─── Vertical image stitching ────────────────────────────────────────────────
 
 function extFor(format: ImageFormat): string {
@@ -47,6 +60,17 @@ function mimeFor(format: ImageFormat): string {
       return "image/jpeg";
     case "webp":
       return "image/webp";
+  }
+}
+
+function codecFor(format: ImageFormat): string {
+  switch (format) {
+    case "webp":
+      return "libwebp";
+    case "jpeg":
+      return "mjpeg";
+    default:
+      return "png";
   }
 }
 
@@ -110,18 +134,8 @@ export async function mergeImagesVertically(
   return { blob: stitched.blob, ext: "png" };
 }
 
-async function mergeBlobsWithFFmpeg(
-  blobs: Blob[],
-  format: ImageFormat = "png",
-  onProgressUpdate?: (update: { message?: string }) => void,
-): Promise<Blob> {
-  onProgressUpdate?.({ message: "ffmpeg 로드 중..." });
-  const ffmpeg = await getFFmpeg();
-
-  const ext = extFor(format);
-  const inputNames: string[] = [];
-
-  // Probe natural widths via ImageBitmap to normalize scale
+/** Probes natural widths via ImageBitmap to normalize scale. */
+async function probeTargetWidth(blobs: Blob[]): Promise<number> {
   let targetWidth = Infinity;
   const bitmaps: ImageBitmap[] = [];
   try {
@@ -133,61 +147,91 @@ async function mergeBlobsWithFFmpeg(
   } catch {
     targetWidth = Infinity;
   } finally {
-    for (const bmp of bitmaps) bmp.close?.();
+    for (const bmp of bitmaps) bmp.close();
   }
+  return targetWidth;
+}
 
+async function writeInputs(
+  ffmpeg: FFmpegClient,
+  blobs: Blob[],
+  ext: string,
+): Promise<string[]> {
+  const inputNames: string[] = [];
   for (let i = 0; i < blobs.length; i++) {
     const name = `in${i}.${ext}`;
     await ffmpeg.writeFile(name, await toFFmpegData(blobs[i]));
     inputNames.push(name);
   }
+  return inputNames;
+}
+
+/** Builds filter_complex: scale all inputs to a common width, then vstack. */
+function buildFilterComplex(
+  inputNames: string[],
+  targetWidth: number,
+): string {
+  const scaleAll = targetWidth !== Infinity;
+  const parts: string[] = [];
+  if (scaleAll) {
+    inputNames.forEach((_, i) =>
+      parts.push(`[${i}:v]scale=${targetWidth}:-1:flags=lanczos[p${i}]`),
+    );
+  }
+  const stackInputs = inputNames
+    .map((_, i) => `[${scaleAll ? "p" + i : i + ":v"}]`)
+    .join("");
+  parts.push(`${stackInputs}vstack=inputs=${inputNames.length}[out]`);
+  return parts.join(";");
+}
+
+function buildExecArgs(
+  inputNames: string[],
+  format: ImageFormat,
+  ext: string,
+  filterComplex: string,
+): string[] {
+  return [
+    ...inputNames.flatMap((name) => ["-i", name]),
+    "-filter_complex",
+    filterComplex,
+    "-frames:v",
+    "1",
+    ...(format === "jpeg" ? ["-q:v", "2"] : []),
+    ...(format === "webp" ? ["-lossless", "0", "-q:v", "95"] : []),
+    "-c:v",
+    codecFor(format),
+    `out.${ext}`,
+  ];
+}
+
+async function mergeBlobsWithFFmpeg(
+  blobs: Blob[],
+  format: ImageFormat = "png",
+  onProgressUpdate?: (update: { message?: string }) => void,
+): Promise<Blob> {
+  onProgressUpdate?.({ message: "ffmpeg 로드 중..." });
+  const ffmpeg = await getFFmpeg();
+
+  const ext = extFor(format);
+  const targetWidth = await probeTargetWidth(blobs);
+  const inputNames = await writeInputs(ffmpeg, blobs, ext);
 
   try {
-    // Build filter_complex: scale all inputs to a common width, then vstack
-    const scaleAll = targetWidth !== Infinity;
-    const parts: string[] = [];
-    if (scaleAll) {
-      inputNames.forEach((_, i) =>
-        parts.push(`[${i}:v]scale=${targetWidth}:-1:flags=lanczos[p${i}]`),
-      );
-    }
-
-    const stackInputs = inputNames
-      .map((_, i) => `[${scaleAll ? "p" + i : i + ":v"}]`)
-      .join("");
-    parts.push(`${stackInputs}vstack=inputs=${inputNames.length}[out]`);
-    const filterComplex = parts.join(";");
+    const filterComplex = buildFilterComplex(inputNames, targetWidth);
 
     onProgressUpdate?.({ message: `${blobs.length}개 이미지 병합 중...` });
-    await ffmpeg.exec([
-      ...inputNames.flatMap((name) => ["-i", name]),
-      "-filter_complex",
-      filterComplex,
-      "-frames:v",
-      "1",
-      ...(format === "jpeg" ? ["-q:v", "2"] : []),
-      ...(format === "webp" ? ["-lossless", "0", "-q:v", "95"] : []),
-      "-c:v",
-      format === "webp" ? "libwebp" : format === "jpeg" ? "mjpeg" : "png",
-      `out.${ext}`,
-    ]);
+    await ffmpeg.exec(
+      buildExecArgs(inputNames, format, ext, filterComplex),
+    );
 
     const data = await ffmpeg.readFile(`out.${ext}`);
-    return new Blob([data as unknown as BlobPart], { type: mimeFor(format) });
+    return new Blob([data], { type: mimeFor(format) });
   } finally {
     for (const name of inputNames) {
-      try {
-        await ffmpeg.deleteFile(name);
-      } catch {
-        /* ignore */
-      }
+      await deleteFileQuietly(ffmpeg, name);
     }
-
-    try {
-      await ffmpeg.deleteFile(`out.${ext}`);
-    } catch {
-      /* ignore */
-    }
+    await deleteFileQuietly(ffmpeg, `out.${ext}`);
   }
 }
 
@@ -196,6 +240,52 @@ async function mergeBlobsWithFFmpeg(
 /** Conservative browser canvas caps shared by Chromium/Firefox/Safari. */
 const CANVAS_MAX_DIMENSION = 16384;
 const CANVAS_MAX_AREA = CANVAS_MAX_DIMENSION * CANVAS_MAX_DIMENSION;
+
+interface CanvasSectionDims {
+  dims: { w: number; h: number }[];
+  targetWidth: number;
+}
+
+/**
+ * Probe pass: record natural dimensions while holding only one bitmap at a
+ * time, so peak memory stays at the largest section instead of the sum.
+ */
+async function probeSectionDims(blobs: Blob[]): Promise<CanvasSectionDims> {
+  const dims: { w: number; h: number }[] = [];
+  let targetWidth = Infinity;
+  for (const blob of blobs) {
+    const bmp = await createImageBitmap(blob);
+    dims.push({ w: bmp.width, h: bmp.height });
+    if (bmp.width < targetWidth) targetWidth = bmp.width;
+    bmp.close();
+  }
+  return { dims, targetWidth };
+}
+
+/** Draw pass: decode and draw one section at a time. */
+async function drawScaledSections(
+  ctx: CanvasRenderingContext2D,
+  blobs: Blob[],
+  scaledHeights: number[],
+  targetWidth: number,
+): Promise<void> {
+  let y = 0;
+  for (let i = 0; i < blobs.length; i++) {
+    const bmp = await createImageBitmap(blobs[i]);
+    try {
+      ctx.drawImage(bmp, 0, y, targetWidth, scaledHeights[i]);
+      y += scaledHeights[i];
+    } finally {
+      bmp.close();
+    }
+  }
+}
+
+function canvasEncoderQuality(format: ImageFormat): number | undefined {
+  if (format === "jpeg") return 0.95;
+  if (format === "webp") return 0.9;
+  return undefined;
+}
 
 /**
  * Canvas-based vertical stitch used when ffmpeg.wasm cannot load (offline
@@ -211,16 +301,7 @@ async function mergeBlobsViaCanvas(
 ): Promise<Blob> {
   const mime = mimeFor(format);
 
-  // Probe pass: record natural dimensions while holding only one bitmap at a
-  // time, so peak memory stays at the largest section instead of the sum.
-  const dims: { w: number; h: number }[] = [];
-  let targetWidth = Infinity;
-  for (const blob of blobs) {
-    const bmp = await createImageBitmap(blob);
-    dims.push({ w: bmp.width, h: bmp.height });
-    if (bmp.width < targetWidth) targetWidth = bmp.width;
-    bmp.close?.();
-  }
+  const { dims, targetWidth } = await probeSectionDims(blobs);
   if (!Number.isFinite(targetWidth) || targetWidth <= 0) {
     throw new Error("Failed to decode images for canvas merge");
   }
@@ -251,24 +332,10 @@ async function mergeBlobsViaCanvas(
     ctx.fillRect(0, 0, targetWidth, totalHeight);
   }
 
-  // Draw pass: decode and draw one section at a time.
-  let y = 0;
-  for (let i = 0; i < blobs.length; i++) {
-    const bmp = await createImageBitmap(blobs[i]);
-    try {
-      ctx.drawImage(bmp, 0, y, targetWidth, scaledHeights[i]);
-      y += scaledHeights[i];
-    } finally {
-      bmp.close?.();
-    }
-  }
+  await drawScaledSections(ctx, blobs, scaledHeights, targetWidth);
 
   const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(
-      resolve,
-      mime,
-      format === "jpeg" ? 0.95 : format === "webp" ? 0.9 : undefined,
-    ),
+    canvas.toBlob(resolve, mime, canvasEncoderQuality(format)),
   );
   if (!blob) throw new Error(`Failed to encode merged image (${format})`);
 
@@ -324,17 +391,9 @@ export async function convertWebMToAnimatedWebp(
       "output.webp",
     ]);
     const data = await ffmpeg.readFile("output.webp");
-    return new Blob([data as unknown as BlobPart], { type: "image/webp" });
+    return new Blob([data], { type: "image/webp" });
   } finally {
-    try {
-      await ffmpeg.deleteFile("input.webm");
-    } catch {
-      /* ignore */
-    }
-    try {
-      await ffmpeg.deleteFile("output.webp");
-    } catch {
-      /* ignore */
-    }
+    await deleteFileQuietly(ffmpeg, "input.webm");
+    await deleteFileQuietly(ffmpeg, "output.webp");
   }
 }

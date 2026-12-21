@@ -2,7 +2,6 @@ import type {
   ColorPalette,
   HtmlScaleMode,
   ImageStyle,
-  LogExporterSettings,
   ReplacementRule,
   MessageDisplayOptions,
 } from "./types";
@@ -33,6 +32,30 @@ export function effectiveFontSize(
   return mode === "full" ? base : base * (factor || 1);
 }
 
+// ─── Style helpers ───────────────────────────────────────────────────────────
+
+/** Converts a camelCase CSS property name to its kebab-case CSSOM form. */
+function cssPropertyName(property: string): string {
+  return property.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+}
+
+/**
+ * Applies the given style properties to an element through `setProperty`,
+ * avoiding Object.assign (forbidden by the lint rules).
+ *
+ * 지정한 스타일 속성을 Object.assign(린트 규칙에서 금지) 대신 `setProperty`를
+ * 사용해 요소에 적용합니다.
+ */
+export function applyStyleProperties(
+  element: HTMLElement,
+  style: Partial<CSSStyleDeclaration>,
+): void {
+  for (const [property, value] of Object.entries(style)) {
+    if (value === undefined) continue;
+    element.style.setProperty(cssPropertyName(property), String(value));
+  }
+}
+
 // ─── Image URL embedding ─────────────────────────────────────────────────────
 
 const dataUrlCache = new BoundedCache<string, string>({
@@ -50,12 +73,7 @@ export async function imageUrlToDataUrl(url: string): Promise<string> {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
+    const dataUrl = await readFileAsDataUrl(blob);
     dataUrlCache.set(url, dataUrl);
     return dataUrl;
   } catch (e) {
@@ -64,11 +82,39 @@ export async function imageUrlToDataUrl(url: string): Promise<string> {
   }
 }
 
+/** Reads a blob as a data URL via FileReader, narrowing the result type. */
+function readFileAsDataUrl(blob: Blob): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result;
+      if (typeof result === "string") resolve(result);
+      else reject(new Error("FileReader returned a non-string result"));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("FileReader failed"));
+    reader.readAsDataURL(blob);
+  });
+}
+
 export function clearImageUrlCache(): void {
   dataUrlCache.clear();
 }
 
 // ─── Replacement rules ───────────────────────────────────────────────────────
+
+function applyRegexReplacement(text: string, rule: ReplacementRule): string {
+  let flags = rule.flags ?? "g";
+  if (!flags.includes("g")) flags += "g";
+  return text.replace(new RegExp(rule.pattern, flags), rule.replacement);
+}
+
+function applyLiteralReplacement(text: string, rule: ReplacementRule): string {
+  let result = text;
+  while (result.includes(rule.pattern)) {
+    result = result.replace(rule.pattern, rule.replacement);
+  }
+  return result;
+}
 
 export function applyRulesToString(
   text: string,
@@ -79,18 +125,9 @@ export function applyRulesToString(
     if (rule.isEnabled === false) continue;
     if (!rule.pattern) continue;
     try {
-      if (rule.isRegex) {
-        let flags = rule.flags ?? "g";
-        if (!flags.includes("g")) flags += "g";
-        result = result.replace(
-          new RegExp(rule.pattern, flags),
-          rule.replacement,
-        );
-      } else {
-        while (result.includes(rule.pattern)) {
-          result = result.replace(rule.pattern, rule.replacement);
-        }
-      }
+      result = rule.isRegex
+        ? applyRegexReplacement(result, rule)
+        : applyLiteralReplacement(result, rule);
     } catch (e) {
       console.warn("[logexporter] Invalid replacement rule:", rule.pattern, e);
     }
@@ -107,11 +144,11 @@ export function applyReplacements(
   const textNodes: Text[] = [];
   let current = walker.nextNode();
   while (current) {
-    textNodes.push(current as Text);
+    if (current instanceof Text) textNodes.push(current);
     current = walker.nextNode();
   }
   for (const node of textNodes) {
-    const replaced = applyRulesToString(node.textContent ?? "", rules);
+    const replaced = applyRulesToString(node.textContent, rules);
     if (replaced !== node.textContent) node.textContent = replaced;
   }
 }
@@ -154,43 +191,85 @@ const PLACEHOLDER_CAPTIONS = new Set([
 const FILE_EXTENSION_REGEX = /\.(png|jpe?g|webp|gif|bmp)$/i;
 const HASH_FILENAME_REGEX = /^[a-f0-9\-_]+$/i;
 
+/** Reports whether a lowercased caption looks like a path or URL. */
+function isPathLikeCaption(lower: string): boolean {
+  if (PLACEHOLDER_CAPTIONS.has(lower)) return true;
+  if (lower.startsWith("/sw/") || lower.includes("/") || lower.includes("\\")) {
+    return true;
+  }
+  return lower.startsWith("http://") || lower.startsWith("https://");
+}
+
+/** Reports whether a lowercased caption looks like binary/file data. */
+function isBinaryLikeCaption(lower: string): boolean {
+  if (lower.startsWith("data:") || lower.startsWith("blob:")) return true;
+  if (FILE_EXTENSION_REGEX.test(lower)) return true;
+  return HASH_FILENAME_REGEX.test(lower) && lower.length > 8;
+}
+
+function isPlaceholderCaption(lower: string): boolean {
+  return isPathLikeCaption(lower) || isBinaryLikeCaption(lower);
+}
+
 function isCustomCaption(alt: string | null | undefined): boolean {
   if (!alt) return false;
   const trimmed = alt.trim();
   if (!trimmed) return false;
-  const lower = trimmed.toLowerCase();
-  if (PLACEHOLDER_CAPTIONS.has(lower)) return false;
-  if (lower.startsWith("/sw/") || lower.includes("/") || lower.includes("\\")) {
-    return false;
-  }
-  if (lower.startsWith("http://") || lower.startsWith("https://")) return false;
-  if (lower.startsWith("data:") || lower.startsWith("blob:")) return false;
-  if (FILE_EXTENSION_REGEX.test(lower)) return false;
-  if (HASH_FILENAME_REGEX.test(lower) && lower.length > 8) return false;
-  return true;
+  return !isPlaceholderCaption(trimmed.toLowerCase());
 }
 
 // ─── Decorative frames ───────────────────────────────────────────────────────
 
-function applyGalleryFrame(
-  wrapper: HTMLElement,
-  image: HTMLElement,
-  scale: number,
-  altText: string,
-  isCropped: boolean,
-): void {
-  const frame = div({
-    display: "inline-flex",
-    flexDirection: "column",
-    alignItems: "center",
-    backgroundColor: "#181818",
-    border: "12px solid #111111",
-    borderRadius: "2px",
-    maxWidth: `${scale}%`,
+interface FrameContext {
+  wrapper: HTMLElement;
+  image: HTMLElement;
+  scale: number;
+  altText: string;
+  isCropped: boolean;
+}
+
+function buildGalleryCaption(altText: string): HTMLElement {
+  const labelContainer = div({
+    display: "flex",
+    justifyContent: "center",
+    padding: "16px 0",
+    width: "0",
+    minWidth: "100%",
     boxSizing: "border-box",
-    boxShadow: "0 25px 50px rgba(0, 0, 0, 0.65)",
   });
-  const innerFrame = div({
+  const label = div({
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#ffffff",
+    border: "1px solid #d9d9d9",
+    borderRadius: "2px",
+    padding: "5px 12px",
+    boxShadow: "0 2px 5px rgba(0,0,0,0.05)",
+    maxWidth: "90%",
+    boxSizing: "border-box",
+  });
+  const caption = document.createElement("span");
+  applyStyleProperties(caption, {
+    fontSize: "11px",
+    color: "#333333",
+    fontFamily: '"Times New Roman", Times, "Georgia", serif',
+    fontStyle: "italic",
+    letterSpacing: "0.04em",
+    textAlign: "center",
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
+    flex: "1",
+  });
+  caption.textContent = altText;
+  label.appendChild(caption);
+  labelContainer.appendChild(label);
+  return labelContainer;
+}
+
+function buildGalleryInnerFrame(): HTMLDivElement {
+  return div({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
@@ -205,6 +284,34 @@ function applyGalleryFrame(
     boxSizing: "border-box",
     width: "100%",
   });
+}
+
+function buildGalleryMatWindow(): HTMLDivElement {
+  return div({
+    display: "block",
+    backgroundColor: "#e6e3d8",
+    padding: "3px",
+    border: "1px solid #c2bdb0",
+    boxShadow: "inset 0 2px 4px rgba(0,0,0,0.1)",
+    width: "100%",
+    boxSizing: "border-box",
+  });
+}
+
+function applyGalleryFrame(ctx: FrameContext): void {
+  const { wrapper, image, scale, altText, isCropped } = ctx;
+  const frame = div({
+    display: "inline-flex",
+    flexDirection: "column",
+    alignItems: "center",
+    backgroundColor: "#181818",
+    border: "12px solid #111111",
+    borderRadius: "2px",
+    maxWidth: `${scale}%`,
+    boxSizing: "border-box",
+    boxShadow: "0 25px 50px rgba(0, 0, 0, 0.65)",
+  });
+  const innerFrame = buildGalleryInnerFrame();
   const hasCaption = isCustomCaption(altText);
   const mat = div({
     display: "flex",
@@ -217,15 +324,7 @@ function applyGalleryFrame(
     width: "100%",
     boxSizing: "border-box",
   });
-  const matWindow = div({
-    display: "block",
-    backgroundColor: "#e6e3d8",
-    padding: "3px",
-    border: "1px solid #c2bdb0",
-    boxShadow: "inset 0 2px 4px rgba(0,0,0,0.1)",
-    width: "100%",
-    boxSizing: "border-box",
-  });
+  const matWindow = buildGalleryMatWindow();
 
   styleImg(
     image,
@@ -244,54 +343,56 @@ function applyGalleryFrame(
   mat.appendChild(matWindow);
   matWindow.appendChild(image);
 
-  if (hasCaption) {
-    const labelContainer = div({
-      display: "flex",
-      justifyContent: "center",
-      padding: "16px 0",
-      width: "0",
-      minWidth: "100%",
-      boxSizing: "border-box",
-    });
-    const label = div({
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: "#ffffff",
-      border: "1px solid #d9d9d9",
-      borderRadius: "2px",
-      padding: "5px 12px",
-      boxShadow: "0 2px 5px rgba(0,0,0,0.05)",
-      maxWidth: "90%",
-      boxSizing: "border-box",
-    });
-    const caption = document.createElement("span");
-    Object.assign(caption.style, {
-      fontSize: "11px",
-      color: "#333333",
-      fontFamily: '"Times New Roman", Times, "Georgia", serif',
-      fontStyle: "italic",
-      letterSpacing: "0.04em",
-      textAlign: "center",
-      overflow: "hidden",
-      whiteSpace: "nowrap",
-      textOverflow: "ellipsis",
-      flex: "1",
-    });
-    caption.textContent = altText!;
-    label.appendChild(caption);
-    labelContainer.appendChild(label);
-    mat.appendChild(labelContainer);
-  }
+  if (hasCaption) mat.appendChild(buildGalleryCaption(altText));
 }
 
-function applyModernFrame(
-  wrapper: HTMLElement,
-  image: HTMLElement,
-  scale: number,
-  altText: string,
-  isCropped: boolean,
-): void {
+function buildModernCaption(altText: string): HTMLElement {
+  const labelBlock = div({
+    marginTop: "16px",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: "2px",
+    width: "0",
+    minWidth: "100%",
+    boxSizing: "border-box",
+  });
+  const dividerEl = div({
+    width: "24px",
+    height: "1px",
+    backgroundColor: "#e6e6e6",
+    marginBottom: "6px",
+  });
+  const title = document.createElement("span");
+  applyStyleProperties(title, {
+    fontSize: "10px",
+    color: "#222222",
+    fontFamily: "system-ui, -apple-system, sans-serif",
+    fontWeight: "600",
+    letterSpacing: "0.12em",
+    textAlign: "center",
+    overflow: "hidden",
+    whiteSpace: "nowrap",
+    textOverflow: "ellipsis",
+    width: "90%",
+    boxSizing: "border-box",
+  });
+  title.textContent = altText.toUpperCase();
+  const subtitle = document.createElement("span");
+  applyStyleProperties(subtitle, {
+    fontSize: "7.5px",
+    color: "#999999",
+    fontFamily: "system-ui, -apple-system, sans-serif",
+    letterSpacing: "0.08em",
+    fontWeight: "500",
+  });
+  subtitle.textContent = "EXHIBIT COLLECTION";
+  labelBlock.append(dividerEl, title, subtitle);
+  return labelBlock;
+}
+
+function applyModernFrame(ctx: FrameContext): void {
+  const { wrapper, image, scale, altText, isCropped } = ctx;
   const hasCaption = isCustomCaption(altText);
   const frame = div({
     display: "inline-flex",
@@ -322,58 +423,11 @@ function applyModernFrame(
   wrapper.appendChild(frame);
   frame.appendChild(image);
 
-  if (hasCaption) {
-    const labelBlock = div({
-      marginTop: "16px",
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      gap: "2px",
-      width: "0",
-      minWidth: "100%",
-      boxSizing: "border-box",
-    });
-    const dividerEl = div({
-      width: "24px",
-      height: "1px",
-      backgroundColor: "#e6e6e6",
-      marginBottom: "6px",
-    });
-    const title = document.createElement("span");
-    Object.assign(title.style, {
-      fontSize: "10px",
-      color: "#222222",
-      fontFamily: "system-ui, -apple-system, sans-serif",
-      fontWeight: "600",
-      letterSpacing: "0.12em",
-      textAlign: "center",
-      overflow: "hidden",
-      whiteSpace: "nowrap",
-      textOverflow: "ellipsis",
-      width: "90%",
-      boxSizing: "border-box",
-    });
-    title.textContent = altText!.toUpperCase();
-    const subtitle = document.createElement("span");
-    Object.assign(subtitle.style, {
-      fontSize: "7.5px",
-      color: "#999999",
-      fontFamily: "system-ui, -apple-system, sans-serif",
-      letterSpacing: "0.08em",
-      fontWeight: "500",
-    });
-    subtitle.textContent = "EXHIBIT COLLECTION";
-    labelBlock.append(dividerEl, title, subtitle);
-    frame.appendChild(labelBlock);
-  }
+  if (hasCaption) frame.appendChild(buildModernCaption(altText));
 }
 
-function applyTapeFrame(
-  wrapper: HTMLElement,
-  image: HTMLElement,
-  scale: number,
-  isCropped: boolean,
-): void {
+function applyTapeFrame(ctx: FrameContext): void {
+  const { wrapper, image, scale, isCropped } = ctx;
   const inner = div({
     display: "inline-block",
     position: "relative",
@@ -413,7 +467,7 @@ function applyTapeFrame(
 
 function div(style: Partial<CSSStyleDeclaration>): HTMLDivElement {
   const el = document.createElement("div");
-  Object.assign(el.style, style);
+  applyStyleProperties(el, style);
   return el;
 }
 
@@ -423,95 +477,119 @@ function styleImg(
   autoHeight: boolean,
   extra?: Partial<CSSStyleDeclaration>,
 ): void {
-  Object.assign(img.style, base);
+  applyStyleProperties(img, base);
   if (autoHeight) img.style.height = "auto";
-  if (extra) Object.assign(img.style, extra);
+  if (extra) applyStyleProperties(img, extra);
 }
 
 // ─── Image/video processing ──────────────────────────────────────────────────
+
+function buildCropWrapper(
+  img: HTMLImageElement,
+  options: MessageDisplayOptions,
+): HTMLElement {
+  const cropWrapper = document.createElement("div");
+  const aspect = getAspectRatioCssValue(
+    options.imageCropAspectRatio,
+    options.imageCropHeight,
+  );
+  applyStyleProperties(cropWrapper, {
+    display: "block",
+    width: "100%",
+    overflow: "hidden",
+    position: "relative",
+    boxSizing: "border-box",
+  });
+  if (aspect) cropWrapper.style.aspectRatio = aspect;
+  const hPos = options.imageCropHAlign ?? 50;
+  const vPos = options.imageCropVAlign ?? 50;
+  img.style.setProperty("width", "100%", "important");
+  img.style.setProperty("height", "100%", "important");
+  img.style.setProperty("object-fit", "cover", "important");
+  img.style.setProperty("object-position", `${hPos}% ${vPos}%`, "important");
+  img.style.setProperty("display", "block", "important");
+  img.style.setProperty("max-width", "100%", "important");
+  cropWrapper.appendChild(img);
+  return cropWrapper;
+}
+
+function scaleImageInline(img: HTMLImageElement, scale: number): void {
+  img.style.maxWidth = `${scale}%`;
+  img.style.width = `${scale}%`;
+  img.style.height = "auto";
+  img.style.display = "inline-block";
+  img.style.verticalAlign = "middle";
+}
+
+/** Applies the selected decorative frame; returns true when one was applied. */
+function applyFrameStyle(styleMode: ImageStyle, ctx: FrameContext): boolean {
+  switch (styleMode) {
+    case "gallery":
+      applyGalleryFrame(ctx);
+      return true;
+    case "modern":
+      applyModernFrame(ctx);
+      return true;
+    case "tape":
+      applyTapeFrame(ctx);
+      return true;
+    default:
+      return false;
+  }
+}
+
+function processImageElement(
+  el: HTMLElement,
+  options: MessageDisplayOptions,
+  styleMode: ImageStyle,
+  scale: number,
+): void {
+  if (!(el instanceof HTMLImageElement)) return;
+  const img = el;
+  const parent = img.parentNode;
+  if (!parent) return;
+
+  const isCropped = Boolean(options.imageCropActive);
+  const alignValue = options.imageAlign || "left";
+  const wrapper = document.createElement("div");
+  wrapper.className = "log-exporter-image-wrapper";
+  applyStyleProperties(wrapper, { textAlign: alignValue, margin: "0.5em 0" });
+  parent.insertBefore(wrapper, img);
+
+  let imageToAppend: HTMLElement = img;
+  if (isCropped) imageToAppend = buildCropWrapper(img, options);
+  else scaleImageInline(img, scale);
+
+  const ctx: FrameContext = {
+    wrapper,
+    image: imageToAppend,
+    scale,
+    altText: img.alt,
+    isCropped,
+  };
+  if (applyFrameStyle(styleMode, ctx)) return;
+
+  if (isCropped) {
+    applyStyleProperties(imageToAppend, {
+      maxWidth: `${scale}%`,
+      width: `${scale}%`,
+      display: "inline-block",
+      verticalAlign: "middle",
+    });
+  }
+  wrapper.appendChild(imageToAppend);
+}
 
 function processImages(
   root: HTMLElement,
   options: MessageDisplayOptions,
 ): void {
-  const alignValue = options.imageAlign || "left";
   const styleMode: ImageStyle = options.imageStyle || "none";
   const scale =
     options.imageScale && options.imageScale !== 100 ? options.imageScale : 100;
-  const isCropped = Boolean(options.imageCropActive);
-
   const images = Array.from(root.querySelectorAll("img"));
   for (const el of images) {
-    const img = el as HTMLImageElement;
-    const parent = img.parentNode;
-    if (!parent) continue;
-
-    const wrapper = document.createElement("div");
-    wrapper.className = "log-exporter-image-wrapper";
-    Object.assign(wrapper.style, { textAlign: alignValue, margin: "0.5em 0" });
-    parent.insertBefore(wrapper, img);
-
-    let imageToAppend: HTMLElement = img;
-
-    if (isCropped) {
-      const cropWrapper = document.createElement("div");
-      const aspect = getAspectRatioCssValue(
-        options.imageCropAspectRatio,
-        options.imageCropHeight,
-      );
-      Object.assign(cropWrapper.style, {
-        display: "block",
-        width: "100%",
-        overflow: "hidden",
-        position: "relative",
-        boxSizing: "border-box",
-      });
-      if (aspect) cropWrapper.style.aspectRatio = aspect;
-      const hPos =
-        options.imageCropHAlign !== undefined ? options.imageCropHAlign : 50;
-      const vPos =
-        options.imageCropVAlign !== undefined ? options.imageCropVAlign : 50;
-      img.style.setProperty("width", "100%", "important");
-      img.style.setProperty("height", "100%", "important");
-      img.style.setProperty("object-fit", "cover", "important");
-      img.style.setProperty(
-        "object-position",
-        `${hPos}% ${vPos}%`,
-        "important",
-      );
-      img.style.setProperty("display", "block", "important");
-      img.style.setProperty("max-width", "100%", "important");
-      cropWrapper.appendChild(img);
-      imageToAppend = cropWrapper;
-    } else {
-      img.style.maxWidth = `${scale}%`;
-      img.style.width = `${scale}%`;
-      img.style.height = "auto";
-      img.style.display = "inline-block";
-      img.style.verticalAlign = "middle";
-    }
-
-    switch (styleMode) {
-      case "gallery":
-        applyGalleryFrame(wrapper, imageToAppend, scale, img.alt, isCropped);
-        continue;
-      case "modern":
-        applyModernFrame(wrapper, imageToAppend, scale, img.alt, isCropped);
-        continue;
-      case "tape":
-        applyTapeFrame(wrapper, imageToAppend, scale, isCropped);
-        continue;
-      default:
-        break;
-    }
-
-    if (isCropped) {
-      imageToAppend.style.maxWidth = `${scale}%`;
-      imageToAppend.style.width = `${scale}%`;
-      imageToAppend.style.display = "inline-block";
-      imageToAppend.style.verticalAlign = "middle";
-    }
-    wrapper.appendChild(imageToAppend);
+    processImageElement(el, options, styleMode, scale);
   }
 }
 
@@ -532,7 +610,7 @@ function styleCustomBlock(
 ): void {
   const newBlock = document.createElement("div");
   newBlock.innerHTML = `<div style="padding:0; margin:0;">${el.innerHTML}</div>`;
-  Object.assign(newBlock.style, {
+  applyStyleProperties(newBlock, {
     padding: "0.75em 1em",
     margin: "0.75em 0",
     borderRadius: "4px",
@@ -558,8 +636,7 @@ function processFormattedBlocks(root: HTMLElement, color: ColorPalette): void {
     .querySelectorAll(".x-risu-regex-thought-block")
     .forEach((el) => styleCustomBlock(el, color.thoughtBg, color.thoughtText));
   root.querySelectorAll('mark[risu-mark^="quote"]').forEach((markEl) => {
-    const mark = markEl as HTMLElement;
-    Object.assign(mark.style, {
+    applyStyleProperties(markEl, {
       backgroundColor: color.quoteBg || "",
       color: color.quoteText || "",
       padding: "0.1em 0.3em",
@@ -578,14 +655,13 @@ async function embedImagesInElement(
   );
   await Promise.all(
     mediaElements.map(async (el) => {
-      if (el.tagName === "IMG") {
-        const img = el as HTMLImageElement;
-        if (!img.getAttribute("src")) {
-          img.remove();
+      if (el instanceof HTMLImageElement) {
+        if (!el.getAttribute("src")) {
+          el.remove();
           return;
         }
-        if (embed && !img.src.startsWith("data:")) {
-          img.src = await imageUrlToDataUrl(img.src);
+        if (embed && !el.src.startsWith("data:")) {
+          el.src = await imageUrlToDataUrl(el.src);
         }
       } else {
         const style = el.getAttribute("style");

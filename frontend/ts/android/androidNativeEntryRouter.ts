@@ -76,9 +76,8 @@ export async function routeAndroidNativeEntry(
     return;
   }
 
-  if (entry.type === "share-text" || entry.type === "process-text") {
-    if (target.characterId) await openTarget(target.characterId, target.chatId);
+  // Remaining entry types are share-text / process-text.
+  if (target.characterId) await openTarget(target.characterId, target.chatId);
 
-    queueSharedText(entry, target.characterId, target.chatId);
-  }
+  queueSharedText(entry, target.characterId, target.chatId);
 }

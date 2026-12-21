@@ -18,6 +18,56 @@ export type ResizeDirection =
 
 let macosSidebarBlurUpdate = Promise.resolve();
 
+const MACOS_INTERACTIVE_SELECTOR =
+  'button, a, input, textarea, select, label, summary, [contenteditable], [draggable="true"], [role="button"], [role="tab"], [role="slider"], [role="menuitem"], [role="separator"], [role="checkbox"], [role="switch"], [tabindex]:not([tabindex="-1"])';
+const LINUX_INTERACTIVE_SELECTOR =
+  'button, a, input, textarea, select, label, summary, [contenteditable], [draggable="true"], [role="button"], [role="tab"], [role="slider"], [role="menuitem"], [data-tauri-drag-region]';
+
+/** Reports whether a macOS titlebar click hits an edge or traffic lights. */
+function isMacOSEdgeClick(event: MouseEvent, headerHeight: number): boolean {
+  return (
+    event.clientY < 0 ||
+    event.clientY >= headerHeight ||
+    event.clientX < 80 ||
+    event.clientX >= window.innerWidth
+  );
+}
+
+/** Reports whether a Linux CSD header click hits the resize gutter. */
+function isLinuxEdgeClick(event: MouseEvent, headerHeight: number): boolean {
+  return (
+    event.clientY < 6 ||
+    event.clientY >= headerHeight ||
+    event.clientX < 6 ||
+    event.clientX >= window.innerWidth - 6
+  );
+}
+
+/** Reports whether any node in the composed path matches the selector. */
+function pathContainsInteractive(
+  event: MouseEvent,
+  selector: string,
+  requireHtml: boolean,
+): boolean {
+  return event.composedPath().some((node) =>
+    requireHtml
+      ? node instanceof HTMLElement && node.matches(selector)
+      : node instanceof Element && node.matches(selector),
+  );
+}
+
+/** Starts a Tauri window drag (or maximize on double click). */
+function startHeaderWindowDrag(event: MouseEvent, label: string): void {
+  const currentWindow = getCurrentWindow();
+  void (
+    event.detail === 2
+      ? currentWindow.toggleMaximize()
+      : currentWindow.startDragging()
+  ).catch((error) => {
+    console.warn(`[nativeWindowChrome] Failed to handle ${label}`, error);
+  });
+}
+
 export function applyMacOSNativeSidebarBlur(enabled: boolean): Promise<void> {
   if (!isTauriMacOS) return Promise.resolve();
   // Preserve toggle order even if an earlier native update is still pending.
@@ -57,14 +107,7 @@ export function installMacOSHeaderDrag() {
         ),
       ) || 28;
     // Native traffic lights occupy the leading 80px of the titlebar.
-    if (
-      event.clientY < 0 ||
-      event.clientY >= headerHeight ||
-      event.clientX < 80 ||
-      event.clientX >= window.innerWidth
-    ) {
-      return;
-    }
+    if (isMacOSEdgeClick(event, headerHeight)) return;
 
     // Tauri handles explicitly marked targets itself. Its attribute handler
     // does not handle unmarked children, so only exclude the actual target.
@@ -74,28 +117,12 @@ export function installMacOSHeaderDrag() {
     ) {
       return;
     }
-    const interactive =
-      'button, a, input, textarea, select, label, summary, [contenteditable], [draggable="true"], [role="button"], [role="tab"], [role="slider"], [role="menuitem"], [role="separator"], [role="checkbox"], [role="switch"], [tabindex]:not([tabindex="-1"])';
-    if (
-      event
-        .composedPath()
-        .some((node) => node instanceof Element && node.matches(interactive))
-    ) {
+    if (pathContainsInteractive(event, MACOS_INTERACTIVE_SELECTOR, false)) {
       return;
     }
 
     event.preventDefault();
-    const currentWindow = getCurrentWindow();
-    void (
-      event.detail === 2
-        ? currentWindow.toggleMaximize()
-        : currentWindow.startDragging()
-    ).catch((error) => {
-      console.warn(
-        "[nativeWindowChrome] Failed to handle macOS header drag",
-        error,
-      );
-    });
+    startHeaderWindowDrag(event, "macOS header drag");
   };
   document.addEventListener("mousedown", onMouseDown);
   return () => document.removeEventListener("mousedown", onMouseDown);
@@ -109,37 +136,12 @@ export function installLinuxCsdHeaderDrag() {
     }
     const height = getActiveLinuxWindowCapabilities().csdHeader?.height ?? 40;
     // Leave the native resize gutter and every interactive web control alone.
-    if (
-      event.clientY < 6 ||
-      event.clientY >= height ||
-      event.clientX < 6 ||
-      event.clientX >= window.innerWidth - 6
-    ) {
-      return;
-    }
-    const interactive =
-      'button, a, input, textarea, select, label, summary, [contenteditable], [draggable="true"], [role="button"], [role="tab"], [role="slider"], [role="menuitem"], [data-tauri-drag-region]';
-    if (
-      event
-        .composedPath()
-        .some(
-          (node) => node instanceof HTMLElement && node.matches(interactive),
-        )
-    ) {
+    if (isLinuxEdgeClick(event, height)) return;
+    if (pathContainsInteractive(event, LINUX_INTERACTIVE_SELECTOR, true)) {
       return;
     }
     event.preventDefault();
-    const currentWindow = getCurrentWindow();
-    void (
-      event.detail === 2
-        ? currentWindow.toggleMaximize()
-        : currentWindow.startDragging()
-    ).catch((error) => {
-      console.warn(
-        "[nativeWindowChrome] Failed to handle CSD header drag",
-        error,
-      );
-    });
+    startHeaderWindowDrag(event, "CSD header drag");
   };
   document.addEventListener("mousedown", onMouseDown);
   return () => document.removeEventListener("mousedown", onMouseDown);
