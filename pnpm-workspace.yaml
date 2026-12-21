@@ -11,7 +11,7 @@ overrides:
   "cheerio@1.2.0>encoding-sniffer": "1.0.2"
 
 allowBuilds:
-  "@swc/core@1.16.18": true
+  "@swc/core@1.16.32": true
   "appium@3.8.0": true
   core-js: true
   "core-js@3.50.0": false
@@ -19,8 +19,9 @@ allowBuilds:
   "esbuild@0.27.2": true
   "esbuild@0.28.2": true
   "geckodriver@8.0.0": true
-  "msgpackr-extract@3.0.4": true
-  "oracledb@26.0.0": true
+  msgpackr-extract: set this to true or false
+  "msgpackr-extract@3.0.7": true
+  "oracledb@26.1.0": true
   "protobufjs@7.6.6": true
   "sharp@0.34.5": false
 
