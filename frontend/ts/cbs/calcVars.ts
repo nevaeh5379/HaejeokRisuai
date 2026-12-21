@@ -5,7 +5,7 @@ import {
 } from "../parser/chatVar.svelte";
 
 const CHAT_VAR_PATTERN = /\$([a-zA-Z0-9_]+)/g;
-const GLOBAL_VAR_PATTERN = /\@([a-zA-Z0-9_]+)/g;
+const GLOBAL_VAR_PATTERN = /@([a-zA-Z0-9_]+)/g;
 
 /**
  * Replaces variable tokens matching `pattern` with numeric strings (or `"0"` when not a number).

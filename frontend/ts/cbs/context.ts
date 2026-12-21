@@ -308,13 +308,14 @@ export class CbsContext {
    * @returns Room info object. 방 정보 객체입니다.
    */
   getRoom(matcherArg: matcherArg): CbsRoomInfo {
-    const fallbackChar = this.host.getCharacters()[0];
-    const room =
-      matcherArg.chara && typeof matcherArg.chara !== "string"
-        ? matcherArg.chara
-        : fallbackChar && fallbackChar.type !== "group"
-          ? fallbackChar
-          : undefined;
+    const fallbackChar = this.host.getCharacters().at(0);
+    let room: CharacterFields | character | undefined;
+    const chara = matcherArg.chara;
+    if (chara && typeof chara !== "string") {
+      room = chara;
+    } else if (fallbackChar && fallbackChar.type !== "group") {
+      room = fallbackChar;
+    }
     const chat = this.host.getActiveChat(matcherArg.chatTarget);
     return {
       room,
@@ -357,7 +358,7 @@ export class CbsContext {
       if (args[0].startsWith("[") && args[0].endsWith("]")) {
         arr = this.parseArray(args[0]);
       } else {
-        arr = args[0].replace(/\\,/g, "§X").split(/\:|\,/g);
+        arr = args[0].replace(/\\,/g, "§X").split(/[:,]/g);
       }
     } else {
       arr = args;
@@ -369,6 +370,6 @@ export class CbsContext {
     const element = arr[index];
     return typeof element === "string"
       ? element.replace(/§X/g, ",")
-      : (JSON.stringify(element) ?? "");
+      : JSON.stringify(element);
   }
 }

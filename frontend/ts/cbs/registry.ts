@@ -64,7 +64,7 @@ export class CbsRegistry {
   registerAll(arg: CBSRegisterArg): void {
     const ctx = new CbsContext(arg);
     for (const entry of this.entries) {
-      arg.registerFunction(entry.toRegisterEntry(ctx));
+      void arg.registerFunction(entry.toRegisterEntry(ctx));
     }
   }
 }

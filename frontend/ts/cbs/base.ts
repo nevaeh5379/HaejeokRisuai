@@ -7,6 +7,20 @@ import type {
 } from "./types";
 
 /**
+ * Positional arguments passed to a runnable CBS function's `execute` method:
+ * `[ctx, str, matcherArg, args, vars]`.
+ * 실행 가능한 CBS 함수의 `execute` 메서드에 전달되는 위치 기반 인자
+ * `[ctx, str, matcherArg, args, vars]`입니다.
+ */
+export type CbsExecuteParams = [
+  ctx: CbsContext,
+  str: string,
+  matcherArg: matcherArg,
+  args: string[],
+  vars: { [key: string]: string } | null,
+];
+
+/**
  * Base class for every item registered in CBS.
  * Both runnable CBS functions and doc-only syntax items extend this class.
  *
@@ -42,20 +56,10 @@ export abstract class CbsFunction extends CbsEntry {
    * Runs this CBS function and returns the replacement text (or `null` to leave it unchanged).
    * 이 CBS 함수를 실행해 치환할 문자열을 돌려줍니다(바꾸지 않을 때는 `null`).
    *
-   * @param ctx - Shared CBS runtime helpers and host callbacks. CBS 실행에 필요한 도우미와 외부 콜백 모음입니다.
-   * @param str - Raw matched CBS text. 매칭된 원본 CBS 문자열입니다.
-   * @param matcherArg - Current parser state and chat/character info. 현재 파서 상태와 채팅·캐릭터 정보입니다.
-   * @param args - Arguments split after `::`. `::` 뒤에 넘어온 인자 목록입니다.
-   * @param vars - Temporary variables for the current parse pass, or `null`. 이번 파싱에서 쓰는 임시 변수 맵이며 없으면 `null`입니다.
+   * @param params - Positional CBS execution tuple `[ctx, str, matcherArg, args, vars]`. 위치 기반 CBS 실행 튜플 `[ctx, str, matcherArg, args, vars]`입니다.
    * @returns Replacement string, updated text/vars object, or `null`. 치환할 문자열, 텍스트·변수 결과 객체, 또는 `null`입니다.
    */
-  abstract execute(
-    ctx: CbsContext,
-    str: string,
-    matcherArg: matcherArg,
-    args: string[],
-    vars: { [key: string]: string } | null,
-  ): RegisterCallbackResult;
+  abstract execute(...params: CbsExecuteParams): RegisterCallbackResult;
 
   /**
    * Wraps `execute` with `ctx` and returns the registration entry.

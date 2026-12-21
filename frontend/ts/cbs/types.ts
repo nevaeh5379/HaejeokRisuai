@@ -10,10 +10,11 @@ import type {
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-import type { LLMModel } from "../model/modellist";
+import { LLMFormat, LLMProvider, LLMTokenizer, type LLMModel } from "../model/types";
 import type { CbsConditions } from "../parser/parser.svelte";
 import { safeStructuredClone } from "../util/polyfill";
 import type { ChatExecutionTarget } from "../process/request/requestContracts";
+import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 
 export type ActiveChatView = ChatFields & { message: Message[] };
 
@@ -136,14 +137,17 @@ export const defaultCBSRegisterArg: CBSRegisterArg = {
   safeStructuredClone: safeStructuredClone,
   parseArray: (str: string) => {
     try {
-      return JSON.parse(str);
+      const parsed: unknown = JSON.parse(str);
+      const value = parseJsonValue(parsed);
+      return Array.isArray(value) ? value : [];
     } catch {
       return [];
     }
   },
   parseDict: (str: string) => {
     try {
-      return JSON.parse(str);
+      const parsed: unknown = JSON.parse(str);
+      return parseJsonObject(parsed) ?? {};
     } catch {
       return {};
     }
@@ -165,14 +169,15 @@ export const defaultCBSRegisterArg: CBSRegisterArg = {
   isNodeServer: false,
   isMobile: false,
   appVer: "0.0.0",
-  getModelInfo: () =>
-    ({
-      id: "placeholder",
-      name: "Placeholder Model",
-      shortName: "Placeholder",
-      internalID: "placeholder",
-      format: 0,
-      provider: 0,
-      tokenizer: 0,
-    }) as LLMModel,
+  getModelInfo: (): LLMModel => ({
+    id: "placeholder",
+    name: "Placeholder Model",
+    shortName: "Placeholder",
+    internalID: "placeholder",
+    format: LLMFormat.OpenAICompatible,
+    provider: LLMProvider.OpenAI,
+    tokenizer: LLMTokenizer.Unknown,
+    flags: [],
+    parameters: [],
+  }),
 };

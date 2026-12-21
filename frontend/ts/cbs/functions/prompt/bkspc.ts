@@ -1,6 +1,23 @@
-import { CbsFunction } from "../../base";
-import type { CbsContext } from "../../context";
-import type { matcherArg, RegisterCallbackResult } from "../../types";
+import { CbsFunction, type CbsExecuteParams } from "../../base";
+import type { RegisterCallbackResult } from "../../types";
+import { readNestedRoot } from "./nestedText";
+
+/**
+ * Finds the index where the last whitespace-delimited word starts in `root`.
+ * `root`에서 마지막 공백 구분 단어가 시작하는 인덱스를 찾습니다.
+ *
+ * @param root - Trimmed output text. 끝 공백이 제거된 출력 문자열입니다.
+ * @returns Index to cut the text at. 문자열을 잘라낼 인덱스입니다.
+ */
+function findLastWordStart(root: string): number {
+  let trimPointer = root.length - 1;
+  for (; trimPointer >= 0; trimPointer--) {
+    const char = root[trimPointer];
+    if (trimPointer === 0) break;
+    if (char === " " || char === "\n" || char === "\t") break;
+  }
+  return trimPointer === -1 ? 0 : trimPointer;
+}
 
 /**
  * CBS function `{{bkspc}}`.
@@ -9,43 +26,23 @@ import type { matcherArg, RegisterCallbackResult } from "../../types";
 export class BkspcCbsFunction extends CbsFunction {
   readonly name = "bkspc";
   readonly alias = [];
-  readonly description = "Performs a backspace operation, removing the last word from the current output. Useful for correcting or modifying generated text dynamically.\n\nUsage:: hello world {{bkspc}} user → hello user";
+  readonly description =
+    "Performs a backspace operation, removing the last word from the current output. Useful for correcting or modifying generated text dynamically.\n\nUsage:: hello world {{bkspc}} user → hello user";
 
   /**
    * Runs `{{bkspc}}` and returns the result.
    * `{{bkspc}}`을 실행해 결과를 반환합니다.
    *
-   * @param _ctx - Shared CBS runtime context (unused). CBS 실행 컨텍스트입니다(미사용).
-   * @param _str - Raw matched CBS text (unused). 매칭된 원본 CBS 문자열입니다(미사용).
-   * @param matcherArg - Current parser state and chat info. 현재 파서 상태와 채팅 정보입니다.
-   * @param _args - Arguments passed after `::` (unused). `::` 뒤에 전달된 인자 목록입니다(미사용).
-   * @param _vars - Temporary variables for this parse pass, or `null` (unused). 이번 파싱에서 쓰는 임시 변수 맵이며 없으면 `null`입니다(미사용).
+   * @param params - Positional CBS execution tuple `[ctx, str, matcherArg, args, vars]`; only used entries are destructured. 위치 기반 CBS 실행 튜플 `[ctx, str, matcherArg, args, vars]`이며 필요한 항목만 구조 분해합니다.
    * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`입니다.
    */
-  execute(
-    _ctx: CbsContext,
-    _str: string,
-    matcherArg: matcherArg,
-    _args: string[],
-    _vars: { [key: string]: string } | null,
-  ): RegisterCallbackResult {
-      let root = matcherArg?.getNested?.()?.[0];
-      if (!root) return "";
+  execute(...[, , matcherArg]: CbsExecuteParams): RegisterCallbackResult {
+    const root = readNestedRoot(matcherArg);
+    if (!root) return "";
 
-      root = root.trimEnd();
-
-      let trimPointer = root.length - 1;
-
-      for (; trimPointer >= 0; trimPointer--) {
-        const char = root[trimPointer];
-        if (trimPointer === 0) break;
-
-        if (char === " " || char === "\n" || char === "\t") break;
-      }
-
-      if (trimPointer === -1) trimPointer = 0;
-
-      matcherArg?.setNestedRoot?.(root.substring(0, trimPointer).trimEnd());
-      return "";
-    }
+    const trimmed = root.trimEnd();
+    const trimPointer = findLastWordStart(trimmed);
+    matcherArg.setNestedRoot?.(trimmed.substring(0, trimPointer).trimEnd());
+    return "";
+  }
 }
