@@ -50,3 +50,23 @@ Please analyze the ISqlStorage structure before starting your work. In most case
 
 The detailedLoaded variable no longer exists.
 
+# Type Safety & Validation Discipline
+
+All runtime schema validation must be unified on **`zod`** (`import { z } from "zod"`). Do not use `valibot`.
+
+## Boundary-Only Validation
+- Parse untrusted or external data **once at system boundaries** (HTTP/API responses, file/card/backup imports, WebSocket/IPC messages, external provider payloads, DB JSON columns) using concrete, declarative Zod schemas (`z.object`, `z.enum`, `z.discriminatedUnion`, etc.).
+- If an external object does not yet have a defined specification, define a concrete domain Zod schema for it rather than reading fields ad hoc.
+- Once data crosses a boundary, pass concrete typed domain values (`z.infer<typeof ...>` or domain interfaces) through internal code with **zero redundant runtime re-validation**.
+- When internal function signatures do not match typed SQL/Kysely rows or internal objects, **align the TypeScript signatures** instead of inserting runtime parsers (e.g., do not re-parse Kysely `SELECT` rows or scatter `objectProperty` / `parseJsonObject` across internal functions).
+- Never recursively walk or deep-clone huge JSON payloads (such as local backups) just to satisfy a type check; keep 4GB Android memory and stack limits in mind.
+
+## Forbidden Type-Bypass Tricks
+Never use workarounds that silence ESLint/TypeScript while providing no real type safety:
+- **No `z.custom<T>(...)` / `v.custom<T>(...)` rubber-stamps** (e.g., `z.custom<T>(() => true)`, `z.custom<T>(isJsonObject)`, `z.custom<T>(isString)`).
+- **No `Object.assign([], [x])[0]`** or other `Object.assign` / `Object.create` / `Object.defineProperty` / `Reflect.get` / `Reflect.set` tricks to smuggle `any`.
+- **No unchecked overload casts** (`function cast<T>(value: unknown): T; function cast(value: unknown): unknown { return value; }`).
+- **No disguised `unknown` unions** that enumerate all JavaScript types (`string | number | boolean | bigint | symbol | function | object | null | undefined`) with a catch-all `typeof` switch.
+- **No `as T` assertions** (except `as const`), **no `x is T` type predicates**, **no `any`**, **no `!`**, and **no `eslint-disable` comments**.
+
+

@@ -131,8 +131,26 @@ export default defineConfig([
       "sonarjs/cognitive-complexity": ["error", 12],
       "sonarjs/no-duplicated-branches": "error",
       "sonarjs/no-identical-functions": "error",
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "valibot",
+              message:
+                "Use `zod` (`import { z } from 'zod'`) instead of `valibot` so runtime validation is unified on a single library.",
+            },
+          ],
+        },
+      ],
       "no-restricted-properties": [
         "error",
+        {
+          object: "z",
+          property: "custom",
+          message:
+            "Avoid z.custom. Define a concrete z.object/z.enum/z.union schema instead of using z.custom as a disguised type assertion.",
+        },
         {
           object: "Object",
           property: "assign",
