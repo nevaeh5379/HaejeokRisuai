@@ -418,13 +418,14 @@
   {/if}
   <div class="flex items-stretch w-full rs-chat-input-row">
     {#if settings.useChatSticker && !isGroupCharacterLike(currentCharacter)}
-      <div
+      <button
+        type="button"
         onclick={handleToggleStickers}
-        class={"ml-4 bg-textcolor2 flex justify-center items-center  w-12 h-12 rounded-md hover:bg-blue-500 transition-colors rs-chat-sticker-btn " +
+        class={"ml-4 bg-textcolor2 flex justify-center items-center  w-12 h-12 rounded-md hover:bg-blue-500 transition-colors rs-chat-sticker-btn text-left border-0 p-0 " +
           (toggleStickers ? "text-green-500" : "text-textcolor")}
       >
         <Laugh />
-      </div>
+      </button>
     {/if}
     <div class="contents rs-chat-composer">
       <textarea
@@ -493,13 +494,14 @@
           <MenuIcon />
         </button>
       {:else}
-        <div
+        <button
+          type="button"
           onclick={handlePlaygroundAdd}
-          class="peer-focus:border-textcolor bg-bgcolor mr-2 flex border-y border-r border-darkborderc justify-center items-center text-textcolor p-3 rounded-r-md hover:bg-blue-500 hover:text-white transition-colors rs-chat-menu-btn"
+          class="peer-focus:border-textcolor bg-bgcolor mr-2 flex border-y border-r border-darkborderc justify-center items-center text-textcolor p-3 rounded-r-md hover:bg-blue-500 hover:text-white transition-colors rs-chat-menu-btn text-left"
           style:height={inputHeight}
         >
           <Plus />
-        </div>
+        </button>
       {/if}
     </div>
   </div>

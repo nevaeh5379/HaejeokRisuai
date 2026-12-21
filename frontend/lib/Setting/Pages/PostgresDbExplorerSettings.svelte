@@ -45,7 +45,7 @@
     let error = $state('')
 
     // Thumbnail cache for Bot avatars in Stats tab
-    let thumbnailUrls = new SvelteMap<string, string>()
+    const thumbnailUrls = new SvelteMap<string, string>()
     const thumbnailLoads = new SvelteSet<string>()
     let thumbnailCacheDisposed = false
     let remoteBotStats = $state<BotChatStats[] | null>(null)
@@ -241,7 +241,7 @@
         for (const url of thumbnailUrls.values()) {
             URL.revokeObjectURL(url)
         }
-        thumbnailUrls = new SvelteMap()
+        thumbnailUrls.clear()
     }
 
     async function refreshTables() {

@@ -195,10 +195,20 @@
 </script>
 
 <div class="md:flex-1 bg-darkbg flex-col flex h-svh min-h-svh md:h-auto md:min-h-0">
-    <div class="mb-0 grid grid-cols-2 items-stretch" onclick={() => {
-        selectMode = 1;
-        selectedEffectIndex = -1;
-    }}>
+    <div class="mb-0 grid grid-cols-2 items-stretch"
+        role="button"
+        tabindex="0"
+        onclick={() => {
+            selectMode = 1;
+            selectedEffectIndex = -1;
+        }}
+        onkeydown={(event) => {
+            if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                selectMode = 1;
+                selectedEffectIndex = -1;
+            }
+        }}>
         <div class="p-2 flex flex-col h-full min-h-18">
             <span class="block text-textcolor2">{m.name()}</span>
             <div class="flex-1 min-h-10 flex">
@@ -223,6 +233,7 @@
     </div>
 
     <div class="border border-darkborderc mx-2 mb-2 rounded-md flex-1 overflow-x-hidden overflow-y-auto relative" bind:this={menu0Container}
+         role="list"
          onscroll={scrollManager.handleMenu0Scroll}
          ondragover={handleEffectDragOver}
          ondragleave={handleContainerDragLeave}>
@@ -248,6 +259,7 @@
             <div class="flex items-center w-full relative"
                 class:hover:bg-selected={selectedEffectIndex !== i}
                 class:bg-selected={selectedEffectIndex === i}
+                role="listitem"
                 ondragover={(event) => handleRowDragOver(event, i)}
                 ondragleave={handleRowDragLeave}
                 ondrop={handleRowDrop}>
@@ -264,7 +276,8 @@
                 </button>
 
                 {#if effect.type !== 'v2EndIndent' && effect.type !== 'v2Else'}
-                    <div class="w-8 h-full flex items-center justify-center cursor-move opacity-30 hover:opacity-70 transition-opacity"
+                    <button type="button"
+                         class="w-8 h-full flex items-center justify-center cursor-move opacity-30 hover:opacity-70 transition-opacity"
                          draggable={!isMobileScreen}
                          onclick={(event) => {
                              event.stopPropagation();
@@ -276,7 +289,7 @@
                          ondragstart={(event) => handleEffectDragStart(event, i, effect)}
                          ondragend={handleEffectDragEnd}>
                         <div class="text-textcolor2 text-xs select-none">⋮⋮</div>
-                    </div>
+                    </button>
                 {:else}
                     <div class="w-8 h-full flex items-center justify-center">
                         <div class="text-textcolor2 opacity-20 text-xs select-none"></div>

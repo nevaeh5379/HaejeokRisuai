@@ -109,11 +109,11 @@
 
 <div bind:this={rootEl} class="risu-log-container" style={buildContainerStyle({ containerWidth, settings, fontSize, palette, isLogTheme, isForImageExport })} data-theme={themeKey} role="region" aria-label="Chat Log Container">
     {#if themeKey === 'custom' && customCss}
-        <svelte:element this="style">{customCss}</svelte:element>
+        <svelte:element this={'style'}>{customCss}</svelte:element>
     {/if}
 
     {#if settings.disableAnimations}
-        <svelte:element this="style">{disableAnimationsCss}</svelte:element>
+        <svelte:element this={'style'}>{disableAnimationsCss}</svelte:element>
     {/if}
 
     {#if settings.showHeader}

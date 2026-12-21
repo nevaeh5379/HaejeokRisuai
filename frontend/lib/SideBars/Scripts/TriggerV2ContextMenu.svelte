@@ -32,9 +32,12 @@
 </script>
 
 <div class="absolute flex-col gap-2 w-28 p-2 flex bg-darkbg border border-darkborderc rounded-md z-50" {style}
+     role="menu"
+     tabindex="-1"
      onclick={(event) => {
          event.stopPropagation()
      }}
+     onkeydown={(event) => event.stopPropagation()}
      oncontextmenu={(event) => {
          event.preventDefault()
          event.stopPropagation()

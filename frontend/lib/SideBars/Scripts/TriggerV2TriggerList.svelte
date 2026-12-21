@@ -170,7 +170,9 @@
 </script>
 
 <div class="pr-2 md:w-96 flex flex-col md:h-full mt-2 md:mt-0">
-    <div class="flex-1 flex flex-col overflow-y-auto" bind:this={triggerScrollRef} onscroll={scrollManager.handleTriggerScroll}
+    <div class="flex-1 flex flex-col overflow-y-auto" bind:this={triggerScrollRef}
+         role="list"
+         onscroll={scrollManager.handleTriggerScroll}
          ondragover={handleTriggerDragOver}
          ondragleave={handleContainerDragLeave}>
         {#each value as trigger, i (i)}

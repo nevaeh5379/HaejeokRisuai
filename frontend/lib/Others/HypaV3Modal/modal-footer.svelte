@@ -153,16 +153,15 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
   </div>
 
   <!-- No First Message -->
-  {#await getFirstMessage()}
-    {:then firstMessage}
-      {#if !firstMessage}
-        <span class="text-sm text-red-400"
-          >{m.hypaV3Modal_emptySelectedFirstMessageLabel()}</span
-        >
-      {/if}
-    {:catch}
+  {#await getFirstMessage() then firstMessage}
+    {#if !firstMessage}
       <span class="text-sm text-red-400"
         >{m.hypaV3Modal_emptySelectedFirstMessageLabel()}</span
       >
-    {/await}
+    {/if}
+  {:catch}
+    <span class="text-sm text-red-400"
+      >{m.hypaV3Modal_emptySelectedFirstMessageLabel()}</span
+    >
+  {/await}
 </div>

@@ -32,7 +32,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
     let extokens = $state(0)
     let draggedIndex = $state(-1)
     let dragOverIndex = $state(-1)
-    let openedItemIndices = new SvelteSet<number>()
+    let openedItemIndices = $state.raw(new SvelteSet<number>())
 
     type EditablePreset = PresetSettings & {
         promptTemplate: PromptItem[];
@@ -475,9 +475,12 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
             <ChevronDown size={14} />
         </button>
         {#if addNewPromptOpen}
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div class="fixed inset-0 z-40" onclick={() => { addNewPromptOpen = false }}></div>
+            <button
+                type="button"
+                aria-label="Close prompt menu"
+                class="fixed inset-0 z-40"
+                onclick={() => { addNewPromptOpen = false }}
+            ></button>
             <div class="absolute left-0 bottom-full mb-1 z-50 bg-darkbg border border-darkborderc rounded-lg shadow-lg py-1 min-w-48 max-h-64 overflow-y-auto">
                 {#each promptTypeOptions as opt (opt.type)}
                     <button

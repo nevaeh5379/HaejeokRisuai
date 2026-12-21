@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from "svelte";
 import type { folder } from "@risuai/protocol/domain/database.ts";
 import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -48,7 +49,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     }
 
     let { endGrid = () => {}, search, hideTrash = false }: Props = $props();
-    void hideTrash;
+    void untrack(() => hideTrash);
 
     const settingsKeys = ["characterOrder"] as const;
     const settingsDefaults: { characterOrder: (string | folder)[] } = {
@@ -548,12 +549,10 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                         </div>
 
                         <!-- Right Action / Menu -->
-                        <!-- svelte-ignore a11y_click_events_have_key_events -->
-                        <!-- svelte-ignore a11y_no_static_element_interactions -->
-                        <div class="shrink-0 flex items-center gap-1" onclick={(e) => e.stopPropagation()}>
+                        <div class="shrink-0 flex items-center gap-1">
                             {#if showTrash}
                                 <button
-                                    onclick={() => handleRestoreChar(char.i)}
+                                    onclick={(e) => { e.stopPropagation(); void handleRestoreChar(char.i); }}
                                     class="p-2 rounded-lg text-textcolor2 hover:text-green-400 hover:bg-green-500/10 transition-colors"
                                     title="Restore"
                                     aria-label="Restore character"
@@ -561,7 +560,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                                     <Undo2Icon size={18} />
                                 </button>
                                 <button
-                                    onclick={() => handlePermanentDeleteChar(char.i, char.name)}
+                                    onclick={(e) => { e.stopPropagation(); void handlePermanentDeleteChar(char.i, char.name); }}
                                     class="p-2 rounded-lg text-textcolor2 hover:text-draculared hover:bg-draculared/10 transition-colors"
                                     title="Delete permanently"
                                     aria-label="Delete character permanently"
@@ -570,7 +569,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                                 </button>
                             {:else}
                                 <button
-                                    onclick={() => { activeActionMenuChar = { item: char.c, index: char.i }; }}
+                                    onclick={(e) => { e.stopPropagation(); activeActionMenuChar = { item: char.c, index: char.i }; }}
                                     class="p-2 rounded-lg text-textcolor2 hover:text-textcolor hover:bg-darkbutton transition-colors"
                                     title="More options"
                                     aria-label="Character options"

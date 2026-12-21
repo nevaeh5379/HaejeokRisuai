@@ -73,7 +73,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
     lastSelectedSummaries: [],
   });
   let loadedChatId: string | null = null;
-  let lastHypaV3Json = JSON.stringify(hypaV3Data);
+  let lastHypaV3Json = untrack(() => JSON.stringify(hypaV3Data));
 
   $effect(() => {
     const chatId = activeSelection.chatId;
@@ -727,9 +727,10 @@ import { summarize } from "src/ts/process/memory/hypav3";
   <!-- Modal Wrapper -->
   <div class="flex justify-center w-full h-full">
     <!-- Modal Window -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
+      role="dialog"
+      aria-modal="true"
+      tabindex="-1"
       class="flex flex-col w-full max-w-3xl p-3 rounded-lg sm:p-6 bg-zinc-900 {hypaV3Data
         .summaries.length === 0
         ? 'h-fit'
@@ -737,6 +738,11 @@ import { summarize } from "src/ts/process/memory/hypav3";
       onclick={(e) => {
         e.stopPropagation();
         uiState.dropdownOpen = false;
+      }}
+      onkeydown={(e) => {
+        if (e.key === "Escape") {
+          uiState.dropdownOpen = false;
+        }
       }}
     >
       <!-- Header -->

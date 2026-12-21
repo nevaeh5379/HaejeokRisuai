@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -50,7 +51,7 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
     // stays exercised without changing behavior.
     // displayIndex는 부모의 재정렬 뷰에서만 사용되며 여기의 드래그 상태는 currentIndex를 기준으로 합니다.
     // 동작을 변경하지 않으면서 선언된 prop이 계속 사용되도록 참조합니다.
-    void displayIndex
+    void untrack(() => displayIndex)
 
     const promptSettingsQuery = createSqlQuery({
         domains: ["preset"],
@@ -214,8 +215,8 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
         }}>
     </div>
 {/if}
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
+    role="group"
     class="flex flex-col border border-selected rounded-md bg-darkbg transition-all duration-200"
     class:opacity-50={isDragging}
     class:scale-95={isDragging}
@@ -260,6 +261,8 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
     >
         <!-- Drag handle -->
         <div
+            role="button"
+            tabindex="0"
             class="shrink-0 text-textcolor2/40 hover:text-textcolor2 transition-colors cursor-grab active:cursor-grabbing"
             draggable="true"
             ondragstart={(e) => {

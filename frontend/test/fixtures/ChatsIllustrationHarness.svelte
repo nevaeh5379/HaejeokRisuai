@@ -1,8 +1,9 @@
 <script lang="ts">
+    import { untrack } from 'svelte'
     import Chats from 'src/lib/ChatScreens/Chats.svelte'
     import type { character } from '@risuai/protocol/domain/legacy/character.ts';
     let { initialCharacter }: { initialCharacter: character } = $props()
-    let currentCharacter = $state(initialCharacter)
+    let currentCharacter = $state(untrack(() => initialCharacter))
 
     export function hydrate(next: character) {
         currentCharacter = next

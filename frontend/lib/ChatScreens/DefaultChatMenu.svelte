@@ -216,84 +216,102 @@
   class="{settings.fixedChatTextarea
     ? 'fixed'
     : 'absolute'} right-2 bottom-16 p-5 bg-darkbg flex flex-col gap-3 text-textcolor rounded-md rs-chat-menu-popover"
+  role="button"
+  tabindex="0"
   onclick={(event) => {
     event.stopPropagation();
   }}
+  onkeydown={(event) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }}
 >
-  <div
-    class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+  <button
+    type="button"
+    class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
     onclick={handleScrollToBeginning}
   >
     <ArrowUp />
     <span class="ml-2">{m.goToBeginning()}</span>
-  </div>
-  <div
-    class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+  </button>
+  <button
+    type="button"
+    class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
     onclick={handleScrollToBottom}
   >
     <ArrowDown />
     <span class="ml-2">{m.goToLatest()}</span>
-  </div>
+  </button>
   {#if isGroupCharacter}
-    <div
-      class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+    <button
+      type="button"
+      class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
       onclick={onRunAutoMode}
     >
       <DicesIcon />
       <span class="ml-2">{m.autoMode()}</span>
-    </div>
+    </button>
   {/if}
   {#if currentCharacter.ttsMode === "webspeech" || currentCharacter.ttsMode === "elevenlab"}
-    <div
-      class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+    <button
+      type="button"
+      class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
       onclick={() => {
         void handleStopTts();
       }}
     >
       <MicOffIcon />
       <span class="ml-2">{m.ttsStop()}</span>
-    </div>
+    </button>
   {/if}
-  <div
-    class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+  <button
+    type="button"
+    class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
     class:text-textcolor2={!canContinue}
     onclick={handleContinue}
   >
     <StepForwardIcon />
     <span class="ml-2">{m.continueResponse()}</span>
-  </div>
+  </button>
   {#if settings.showMenuChatList}
-    <div
-      class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+    <button
+      type="button"
+      class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
       onclick={handleOpenChatList}
     >
       <DatabaseIcon />
       <span class="ml-2">{m.chatList()}</span>
-    </div>
+    </button>
   {/if}
   {#if settings.enableRisuaiProTools}
-    <div
-      class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+    <button
+      type="button"
+      class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
       onclick={handleEasyPanel}
     >
       <SparkleIcon />
       <span class="ml-2">{m.easyPanel()}</span>
-    </div>
+    </button>
   {/if}
   {#each additionalChatMenu as menu (menu.id)}
-    <div
-      class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+    <button
+      type="button"
+      class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
       onclick={() => {
         handlePluginMenu(menu.callback);
       }}
     >
       <PluginDefinedIcon ico={menu} />
       <span class="ml-2">{menu.name}</span>
-    </div>
+    </button>
   {/each}
   {#if hasHypaMemory}
-    <div
-      class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+    <button
+      type="button"
+      class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
       onclick={handleHypaMemory}
     >
       <BrainIcon />
@@ -302,11 +320,12 @@
           ? m.hypaMemoryV2Modal()
           : m.hypaMemoryV3Modal()}
       </span>
-    </div>
+    </button>
   {/if}
   {#if settings.translator !== ""}
-    <div
-      class={"flex items-center cursor-pointer " +
+    <button
+      type="button"
+      class={"flex items-center cursor-pointer text-left bg-transparent border-0 p-0 " +
         (settings.useAutoTranslateInput
           ? "text-green-500"
           : "lg:hover:text-green-500")}
@@ -316,44 +335,49 @@
     >
       <GlobeIcon />
       <span class="ml-2">{m.autoTranslateInput()}</span>
-    </div>
+    </button>
   {/if}
-  <div
-    class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+  <button
+    type="button"
+    class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
     onclick={onScreenshot}
   >
     <CameraIcon />
     <span class="ml-2">{m.screenshot()}</span>
-  </div>
-  <div
-    class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+  </button>
+  <button
+    type="button"
+    class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
     onclick={handleOpenLogExporter}
   >
     <FileText />
     <span class="ml-2">로그 내보내기</span>
-  </div>
+  </button>
   {#if isTauriWindows}
-    <div
-      class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+    <button
+      type="button"
+      class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
       onclick={() => {
         void handleCreateWindowsShortcut();
       }}
     >
       <ExternalLinkIcon />
       <span class="ml-2">{m.createDesktopShortcut()}</span>
-    </div>
+    </button>
   {/if}
-  <div
-    class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+  <button
+    type="button"
+    class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
     onclick={() => {
       void onPostChatFile();
     }}
   >
     <ImagePlusIcon />
     <span class="ml-2">{m.postFile()}</span>
-  </div>
-  <div
-    class={"flex items-center cursor-pointer " +
+  </button>
+  <button
+    type="button"
+    class={"flex items-center cursor-pointer text-left bg-transparent border-0 p-0 " +
       (settings.useAutoSuggestions
         ? "text-green-500"
         : "lg:hover:text-green-500")}
@@ -363,30 +387,33 @@
   >
     <ReplyIcon />
     <span class="ml-2">{m.autoSuggest()}</span>
-  </div>
-  <div
-    class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+  </button>
+  <button
+    type="button"
+    class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
     onclick={handleOpenModules}
   >
     <PackageIcon />
     <span class="ml-2">{m.modules()}</span>
-  </div>
+  </button>
   {#if getActiveOnboarding(currentCharacter)}
-    <div
-      class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+    <button
+      type="button"
+      class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
       onclick={handleOpenOnboarding}
     >
       <CompassIcon />
       <span class="ml-2">{m.onboarding()}</span>
-    </div>
+    </button>
   {/if}
   {#if settings.sideMenuRerollButton}
-    <div
-      class="flex items-center cursor-pointer hover:text-green-500 transition-colors"
+    <button
+      type="button"
+      class="flex items-center cursor-pointer hover:text-green-500 transition-colors text-left bg-transparent border-0 p-0"
       onclick={onReroll}
     >
       <RefreshCcwIcon />
       <span class="ml-2">{m.reroll()}</span>
-    </div>
+    </button>
   {/if}
 </div>

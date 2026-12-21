@@ -122,6 +122,7 @@
         <!-- Workspace Gallery (Full Width Clean Layout) -->
         <div
             bind:this={galleryEl}
+            role="region"
             class="relative flex-1 overflow-y-auto p-5 scrollbar-thin"
             onscroll={handleGalleryScroll}
             onpointerdown={handleGalleryPointerDown}
@@ -164,6 +165,7 @@
                     {#each visibleFolders as folder (folder.id)}
                         <div
                             data-folder-id={folder.id}
+                            role="group"
                             class="group relative flex items-center gap-2 rounded-xl border border-darkborderc bg-bgcolor/70 p-2.5 hover:border-selected/70 hover:bg-bgcolor transition-colors"
                             ondragover={handleFolderDragOver}
                             ondrop={(e) => handleFolderDrop(e, folder.id)}
@@ -227,12 +229,25 @@
                         {@const isExcluded = prebuiltAssetExclude.includes(assetId)}
                         {@const isSelected = selectedIndices.has(originalIndex)}
 
-                        <!-- svelte-ignore a11y_click_events_have_key_events -->
                         <div
                             data-asset-index={originalIndex}
+                            role="button"
+                            tabindex="0"
                             draggable="true"
                             class="group relative flex flex-col rounded-xl bg-bgcolor/80 border transition-all duration-150 overflow-hidden cursor-pointer {isSelected ? 'border-selected ring-2 ring-selected/40 shadow-lg' : 'border-darkborderc hover:border-selected/80 hover:shadow-md'}"
                             onclick={(e) => handleAssetClick(e, originalIndex)}
+                            onkeydown={(e) => {
+                                if (e.key !== "Enter" && e.key !== " ") return;
+                                e.preventDefault();
+                                handleAssetClick(
+                                    new MouseEvent("click", {
+                                        ctrlKey: e.ctrlKey,
+                                        metaKey: e.metaKey,
+                                        shiftKey: e.shiftKey,
+                                    }),
+                                    originalIndex,
+                                );
+                            }}
                             ondragstart={(e) => handleAssetDragStart(e, originalIndex)}
                         >
                             <!-- Card Thumbnail Container -->

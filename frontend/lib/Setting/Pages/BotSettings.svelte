@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy } from "svelte";
+    import { onDestroy, untrack } from "svelte";
     import { SvelteSet } from "svelte/reactivity";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
     import * as m from "src/paraglide/messages";
@@ -255,14 +255,14 @@
         }
     })
 
-    let nanogptInputModes = $state<Record<ProviderRole, NanoGPTInputMode>>({
+    let nanogptInputModes = $state<Record<ProviderRole, NanoGPTInputMode>>(untrack(() => ({
         main: initialNanoGPTInputMode(appSettings, activePreset, 'main'),
         sub: initialNanoGPTInputMode(appSettings, activePreset, 'sub'),
         memory: initialNanoGPTInputMode(appSettings, activePreset, 'memory'),
         translate: initialNanoGPTInputMode(appSettings, activePreset, 'translate'),
         emotion: initialNanoGPTInputMode(appSettings, activePreset, 'emotion'),
         otherAx: initialNanoGPTInputMode(appSettings, activePreset, 'otherAx'),
-    })
+    })))
     let nanogptInputModesInitialized = $state(false)
     $effect(() => {
         if (nanogptInputModesInitialized || !settingsInitialized || !presetInitialized) return
@@ -277,10 +277,10 @@
         }
     })
 
-    let previousNanoGPTSubscriptionMode = $state({
+    let previousNanoGPTSubscriptionMode = $state(untrack(() => ({
         main: appSettings.nanogptUseSubscriptionEndpoint,
         sub: appSettings.nanogptSubUseSubscriptionEndpoint,
-    })
+    })))
     let nanoGPTSubscriptionModeInitialized = $state(false)
     $effect(() => {
         if (!nanoGPTSubscriptionModeInitialized) {
@@ -309,7 +309,7 @@
         }
     })
 
-    let previousNanoGPTKey = $state(appSettings.nanogptKey)
+    let previousNanoGPTKey = $state(untrack(() => appSettings.nanogptKey))
     $effect(() => {
         const key = appSettings.nanogptKey
         if (previousNanoGPTKey && !key) {

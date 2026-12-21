@@ -182,7 +182,7 @@
   let messageInput: string = $state("");
   let messageInputTranslate: string = $state("");
   let openMenu = $state(false);
-  let loadPages = $state(getInitialChatLoadPages(appSettings));
+  let loadPages = $state(untrack(() => getInitialChatLoadPages(appSettings)));
   let loadPagesCharacterId = -1;
   let loadPagesChatPage = -1;
   let loadPagesChatId: string | null = null;
@@ -644,9 +644,20 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="w-full h-full relative" style={customStyle} onclick={() => { openMenu = false; }}>
+<div
+  class="w-full h-full relative"
+  style={customStyle}
+  role="button"
+  tabindex="0"
+  onclick={() => { openMenu = false; }}
+  onkeydown={(event) => {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      openMenu = false;
+    }
+  }}
+>
   {#if showNewMessageButton}
     <DefaultChatNewMessageButton
       styleName={appSettings.newMessageButtonStyle}

@@ -66,7 +66,7 @@
 
     let isEditing = $state(false);
     let editText = $state('');
-    let editModal: { focusTextarea: () => void } | null = null;
+    let editModal: { focusTextarea: () => void } | null = $state(null);
 
     let isConfirmingDelete = $state(false);
 

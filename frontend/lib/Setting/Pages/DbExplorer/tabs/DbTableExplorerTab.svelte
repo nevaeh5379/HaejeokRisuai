@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount } from 'svelte'
+    import { onMount, untrack } from 'svelte'
     import {
         CheckIcon,
         ChevronLeftIcon,
@@ -55,9 +55,11 @@
         loadTableData
     }: Props = $props()
 
-    void configEnabled
-    void onRefreshAll
-    void onGoToConfig
+    untrack(() => {
+        void configEnabled
+        void onRefreshAll
+        void onGoToConfig
+    })
 
     let tableFilter = $state('')
     let selectedSchema = $state<string>('all')
