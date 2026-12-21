@@ -31,15 +31,15 @@ async function handleWorkerMessage(
 
   const payload = event.data;
   try {
-    const parsedUrl = new URL(payload.url, "http://risuai.local");
+    const parsedUrl = new URL(payload.url, "https://risuai.local");
     if (
       !parsedUrl.pathname.startsWith("/api/") ||
       parsedUrl.pathname.includes("..")
     ) {
       throw new Error("Unsupported worker request path");
     }
-    const safeUrl = `http://risuai.local${parsedUrl.pathname}${parsedUrl.search}`;
-    const request = new Request(safeUrl, {
+    const safeUrl = `https://risuai.local${parsedUrl.pathname}${parsedUrl.search}`;
+    const request = new Request(safeUrl, { // NOSONAR — in-process Hono router Request only (no network fetch); path restricted to /api/
       method: payload.method,
       headers: payload.headers,
       body: payload.body ?? undefined,
