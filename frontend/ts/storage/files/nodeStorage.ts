@@ -38,6 +38,7 @@ import {
   type StorageSyncDirection,
 } from "@risuai/storage-remote/nodeApiClient";
 import type { FetchTransport } from "../../../api/transport";
+import type { JsonValue } from "@risuai/protocol/json.ts";
 import { getNodeClientSessionId } from "../../network/nodeClientSession";
 import type { AssetStorageTarget } from "../../../../shared/protocol/storageConfig.ts";
 import type {
@@ -92,6 +93,51 @@ export type {
   NodeVectorCacheClearResult,
 } from "@risuai/storage-remote/remoteComputeClient";
 
+/**
+ * Resolves the raw URL string from a fetch input value.
+ * fetch 입력 값에서 원시 URL 문자열을 해석합니다.
+ */
+function resolveRawRequestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
+
+/**
+ * Converts an absolute or relative request URL into a node API path.
+ * 절대 또는 상대 요청 URL을 노드 API 경로로 변환합니다.
+ */
+function toStorageRequestPath(rawUrl: string): string {
+  if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) {
+    const parsed = new URL(rawUrl);
+    return `${parsed.pathname}${parsed.search}`;
+  }
+  if (rawUrl.startsWith("/")) return rawUrl;
+  return `/${rawUrl}`;
+}
+
+/**
+ * Builds the node storage transport that attaches the current auth headers.
+ * 현재 인증 헤더를 첨부하는 노드 저장소 전송 계층을 만듭니다.
+ */
+function createNodeStorageTransport(
+  apiClient: NodeApiClient,
+  getAuth: () => Promise<string>,
+): FetchTransport {
+  return async (input, init) => {
+    const auth = await getAuth();
+    const path = toStorageRequestPath(resolveRawRequestUrl(input));
+    const inheritedHeaders =
+      input instanceof Request ? input.headers : undefined;
+    const headers = new Headers(init?.headers ?? inheritedHeaders);
+    if (!headers.has("risu-auth")) headers.set("risu-auth", auth);
+    if (!headers.has("authorization")) {
+      headers.set("authorization", `Bearer ${auth}`);
+    }
+    return await apiClient.request(path, { ...init, headers });
+  };
+}
+
 export class NodeStorage {
   readonly sql: NodeSqlStorage;
   readonly s3: NodeS3Storage;
@@ -121,7 +167,7 @@ export class NodeStorage {
               : m.inputNodePassword(),
           ),
         reportError: async (message, waitForDismissal) => {
-          alertError(message);
+          void alertError(message);
           if (waitForDismissal) await waitAlert();
         },
       },
@@ -139,35 +185,7 @@ export class NodeStorage {
     // `risu-auth` 헤더에서만 읽는데, 일반 HTTP 전송 계층은 이를 bearer
     // authorization 헤더로 붙이므로, 이 래퍼가 서버가 실제로 검사하는 헤더를
     // 추가합니다. 없으면 모든 저장소 RPC가 실패하고 시작 과정이 루프에 빠집니다.
-    const storageTransport: FetchTransport = async (input, init) => {
-      const auth = await this.getCachedAuth();
-      const rawUrl =
-        typeof input === "string"
-          ? input
-          : input instanceof URL
-            ? input.toString()
-            : input.url;
-      const path =
-        rawUrl.startsWith("http://") || rawUrl.startsWith("https://")
-          ? (() => {
-              const parsed = new URL(rawUrl);
-              return `${parsed.pathname}${parsed.search}`;
-            })()
-          : rawUrl.startsWith("/")
-            ? rawUrl
-            : `/${rawUrl}`;
-      const headers = new Headers(
-        init?.headers ?? (input instanceof Request ? input.headers : undefined),
-      );
-      if (!headers.has("risu-auth")) headers.set("risu-auth", auth);
-      if (!headers.has("authorization")) {
-        headers.set("authorization", `Bearer ${auth}`);
-      }
-      return await apiClient.request(path, {
-        ...init,
-        headers,
-      });
-    };
+    const storageTransport = createNodeStorageTransport(apiClient, getAuth);
     this.sql = createNodeSqlStorage(
       storageTransport,
       apiClient,
@@ -340,7 +358,7 @@ export class NodeStorage {
     return await this.computeClient.clearVectorCache();
   }
 
-  async startHypaMemorySession(request: unknown): Promise<any> {
+  async startHypaMemorySession(request: unknown): Promise<JsonValue> {
     return await this.computeClient.startHypaMemorySession(request);
   }
 
@@ -348,7 +366,7 @@ export class NodeStorage {
     sessionId: string,
     actionId: string,
     value: unknown,
-  ): Promise<any> {
+  ): Promise<JsonValue> {
     return await this.computeClient.continueHypaMemorySession(
       sessionId,
       actionId,
@@ -522,12 +540,15 @@ export class NodeStorage {
   }
 
   async uploadStorageSyncAssetChunk(
-    id: string,
-    assetId: string,
-    offset: number,
-    data: Uint8Array,
-    signal?: AbortSignal,
+    ...args: [
+      id: string,
+      assetId: string,
+      offset: number,
+      data: Uint8Array,
+      signal?: AbortSignal,
+    ]
   ): Promise<NodeStorageSyncAssetChunkResult> {
+    const [id, assetId, offset, data, signal] = args;
     return await this.syncClient.uploadAssetChunk(
       id,
       assetId,

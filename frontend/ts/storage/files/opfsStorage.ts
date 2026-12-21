@@ -1,11 +1,11 @@
 import { asBuffer } from "../../util/util";
 
 export class OpfsStorage {
-  opfs!: FileSystemDirectoryHandle;
+  opfs: FileSystemDirectoryHandle | null = null;
 
   async setItem(key: string, value: Uint8Array) {
-    await this.Init();
-    const handle = await this.opfs.getFileHandle(
+    const opfs = await this.Init();
+    const handle = await opfs.getFileHandle(
       Buffer.from(key, "utf-8").toString("hex"),
       {
         create: true,
@@ -13,12 +13,12 @@ export class OpfsStorage {
     );
     const stream = await handle.createWritable();
     await stream.write(asBuffer(value));
-    stream.close();
+    await stream.close();
   }
   async getItem(key: string): Promise<Buffer | null> {
     try {
-      await this.Init();
-      const handle = await this.opfs.getFileHandle(
+      const opfs = await this.Init();
+      const handle = await opfs.getFileHandle(
         Buffer.from(key, "utf-8").toString("hex"),
         {
           create: false,
@@ -36,9 +36,9 @@ export class OpfsStorage {
     }
   }
   async keys(): Promise<string[]> {
-    await this.Init();
+    const opfs = await this.Init();
     const entries: string[] = [];
-    for await (const entry of this.opfs.values()) {
+    for await (const entry of opfs.values()) {
       entries.push(Buffer.from(entry.name, "hex").toString("utf-8"));
     }
 
@@ -50,8 +50,8 @@ export class OpfsStorage {
   }
 
   private async getFile(key: string): Promise<File> {
-    await this.Init();
-    const handle = await this.opfs.getFileHandle(
+    const opfs = await this.Init();
+    const handle = await opfs.getFileHandle(
       Buffer.from(key, "utf-8").toString("hex"),
       { create: false },
     );
@@ -73,10 +73,13 @@ export class OpfsStorage {
     );
   }
 
-  async removeItem(key: string) {
+  async removeItem(key: string | string[]) {
     try {
-      await this.Init();
-      await this.opfs.removeEntry(Buffer.from(key, "utf-8").toString("hex"));
+      const opfs = await this.Init();
+      const keys = Array.isArray(key) ? key : [key];
+      for (const item of keys) {
+        await opfs.removeEntry(Buffer.from(item, "utf-8").toString("hex"));
+      }
     } catch (error) {
       if (error instanceof DOMException) {
         if (error.name === "NotFoundError") return null;
@@ -86,8 +89,9 @@ export class OpfsStorage {
     }
   }
 
-  private async Init() {
+  private async Init(): Promise<FileSystemDirectoryHandle> {
     if (!this.opfs) this.opfs = await window.navigator.storage.getDirectory();
+    return this.opfs;
   }
 
   listItem = this.keys;

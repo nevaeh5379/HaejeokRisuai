@@ -1,4 +1,5 @@
 import { Fragment, Manifest } from "@risuai/backup-core/stream/databaseBackup";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import {
   type PortableDatabaseStreamFragment,
   type PortableDatabaseStreamManifest,
@@ -24,14 +25,14 @@ export interface PortableDatabaseStreamRestoreCapable {
 
 export function hasPortableDatabaseStreamRestore(
   storage: unknown,
-): storage is PortableDatabaseStreamRestoreCapable {
-  return Boolean(
-    storage &&
-    typeof storage === "object" &&
-    typeof (storage as PortableDatabaseStreamRestoreCapable)
-      .beginPortableDatabaseStreamRestore === "function",
+): boolean {
+  if (!storage || typeof storage !== "object") return false;
+  return (
+    typeof objectProperty(storage, "beginPortableDatabaseStreamRestore") ===
+    "function"
   );
 }
+
 const RECORD_TYPES: PortableDatabaseStreamPersistedRecord["type"][] = [
   "meta",
   "author-note",
@@ -48,20 +49,31 @@ const RECORD_TYPES: PortableDatabaseStreamPersistedRecord["type"][] = [
   "message",
 ];
 
+type RecordType = PortableDatabaseStreamPersistedRecord["type"];
+
+/**
+ * Validates and returns a supported streamed record type.
+ * 지원되는 스트림 레코드 종류를 검증하고 반환합니다.
+ */
+function parseRecordType(record: object): RecordType | null {
+  const type = objectProperty(record, "type");
+  if (typeof type !== "string") return null;
+  for (const candidate of RECORD_TYPES) {
+    if (candidate === type) return candidate;
+  }
+  return null;
+}
+
 function increment(
-  counts: Partial<
-    Record<PortableDatabaseStreamPersistedRecord["type"], number>
-  >,
-  type: PortableDatabaseStreamPersistedRecord["type"],
+  counts: Partial<Record<RecordType, number>>,
+  type: RecordType,
 ) {
   counts[type] = (counts[type] ?? 0) + 1;
 }
 
 export class PortableDatabaseStreamValidator {
   private readonly fragments = new Set<number>();
-  private readonly counts: Partial<
-    Record<PortableDatabaseStreamPersistedRecord["type"], number>
-  > = {};
+  private readonly counts: Partial<Record<RecordType, number>> = {};
   private totalRecords = 0;
   private sourceRevision: number | null = null;
 
@@ -77,31 +89,62 @@ export class PortableDatabaseStreamValidator {
     for (const record of parsed.records) this.acceptRecord(record);
   }
 
-  private acceptRecord(record: PortableDatabaseStreamPersistedRecord): void {
-    if (
-      !record ||
-      typeof record !== "object" ||
-      !RECORD_TYPES.includes(record.type)
-    ) {
+  private acceptRecord(record: unknown): void {
+    if (!record || typeof record !== "object") {
+      throw new Error("Invalid streaming database record");
+    }
+    const type = parseRecordType(record);
+    if (type === null) {
       throw new Error("Invalid streaming database record");
     }
 
     this.totalRecords++;
-    increment(this.counts, record.type);
-    if (record.type !== "meta") return;
+    increment(this.counts, type);
+    if (type !== "meta") return;
     if (this.sourceRevision !== null) {
       throw new Error("Duplicate streaming database metadata");
     }
 
+    const formatVersion = objectProperty(record, "formatVersion");
+    const revision = objectProperty(record, "revision");
     if (
-      record.formatVersion !== 1 ||
-      !Number.isSafeInteger(record.revision) ||
-      record.revision < 0
+      formatVersion !== 1 ||
+      typeof revision !== "number" ||
+      !Number.isSafeInteger(revision) ||
+      revision < 0
     ) {
       throw new Error("Invalid streaming database metadata");
     }
 
-    this.sourceRevision = record.revision;
+    this.sourceRevision = revision;
+  }
+
+  /**
+   * Verifies that fragment indices cover the manifest contiguously.
+   * 프래그먼트 인덱스가 매니페스트 범위를 빈틈없이 덮는지 확인합니다.
+   */
+  private validateFragmentIndices(
+    manifest: PortableDatabaseStreamManifest,
+  ): void {
+    for (let index = 1; index <= manifest.totalFragments; index++) {
+      if (!this.fragments.has(index)) {
+        throw new Error(`Streaming database fragment ${index} is missing`);
+      }
+    }
+  }
+
+  /**
+   * Verifies that all record type counts match the manifest.
+   * 모든 레코드 종류 개수가 매니페스트와 일치하는지 확인합니다.
+   */
+  private validateRecordCounts(
+    manifest: PortableDatabaseStreamManifest,
+  ): void {
+    for (const type of RECORD_TYPES) {
+      if ((manifest.counts[type] ?? 0) !== (this.counts[type] ?? 0)) {
+        throw new Error(`Streaming database ${type} count does not match`);
+      }
+    }
   }
 
   finish(value: PortableDatabaseStreamManifest): void {
@@ -116,20 +159,10 @@ export class PortableDatabaseStreamValidator {
       );
     }
 
-    for (let index = 1; index <= manifest.totalFragments; index++) {
-      if (!this.fragments.has(index)) {
-        throw new Error(`Streaming database fragment ${index} is missing`);
-      }
-    }
-
+    this.validateFragmentIndices(manifest);
     if (this.sourceRevision !== manifest.revision) {
       throw new Error("Streaming database revision does not match");
     }
-
-    for (const type of RECORD_TYPES) {
-      if ((manifest.counts[type] ?? 0) !== (this.counts[type] ?? 0)) {
-        throw new Error(`Streaming database ${type} count does not match`);
-      }
-    }
+    this.validateRecordCounts(manifest);
   }
 }

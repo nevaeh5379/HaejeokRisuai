@@ -1,9 +1,6 @@
-import { normalizePromptTemplate } from "./promptTemplateNormalization";
-export { normalizePromptTemplate } from "./promptTemplateNormalization";
-import { decryptBuffer, encryptBuffer, selectSingleFile } from "../../util/util";
+import { encryptBuffer, selectSingleFile } from "../../util/util";
 import * as m from "src/paraglide/messages";
 import { alertNormal } from "../../gui/alert";
-import { prebuiltPresets } from "../../process/templates/templates";
 import { safeStructuredClone } from "../../util/polyfill";
 import { getSqlStorage } from "../sql/sqlStorageFactory";
 import {
@@ -21,17 +18,25 @@ import type {
 } from "@risuai/storage-core/sqlStorage";
 import {
   encode as encodeMsgpack,
-  decode as decodeMsgpack,
 } from "msgpackr/index-no-eval";
 import * as fflate from "fflate";
-import { decodeRPack, encodeRPack } from "../../rpack/rpack_js";
+import { encodeRPack } from "../../rpack/rpack_js";
 import type { botPreset } from "@risuai/protocol/domain/database.ts";
-import { presetTemplate } from "./presetDefaults";
 import { createPresetSettingsState, type PresetApplyPolicy } from "./presetState";
+import {
+  buildDefaultImportedPreset,
+  buildNaiPreset,
+  buildStPreset,
+  isNaiPreset,
+  isStPreset,
+  readImportedPreset,
+  type ImportedPresetFile,
+} from "./presetImport";
 export {
   createActivePresetSnapshot,
   createPresetSettingsState,
 } from "./presetState";
+export { normalizePromptTemplate } from "./promptTemplateNormalization";
 
 const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
   "id",
@@ -40,6 +45,27 @@ const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
   "image",
   ...PRESET_SETTING_KEYS,
 ];
+
+/**
+ * Removes the storage identity field from a cloned preset object.
+ * 복제한 프리셋 객체에서 저장소 식별 필드를 제거합니다.
+ */
+function omitPresetId<T extends { id?: string }>(value: T): Omit<T, "id"> {
+  const { id, ...rest } = value;
+  void id;
+  return rest;
+}
+
+/**
+ * Builds a new preset payload with a fresh name and saves it at the end.
+ * 새 이름을 가진 새 프리셋 페이로드를 만들어 끝에 저장합니다.
+ */
+async function saveImportedPreset(
+  preset: Partial<botPreset> & { id?: string; name?: string },
+): Promise<void> {
+  const summaries = await listPresetSummaries();
+  await savePresetToStorage(preset, summaries.length);
+}
 
 async function listPresetSummaries(
   storage?: ISqlStorage,
@@ -57,10 +83,10 @@ async function listPresetSummaries(
   return rows.map((row) => ({
     id: row.id,
     position: row.position,
-    name: row.name ?? "",
+    name: row.name,
     image: row.image ?? "",
-    apiType: row.apiType ?? "",
-    aiModel: row.aiModel ?? "",
+    apiType: row.apiType,
+    aiModel: row.aiModel,
     hash: "",
   }));
 }
@@ -75,9 +101,9 @@ async function loadPresetById(
   return {
     ...parsed,
     id: raw.id,
-    name: raw.name ?? "",
+    name: raw.name,
     image: raw.image ?? "",
-  } as StoredBotPreset;
+  };
 }
 
 async function updateActivePreset(
@@ -133,9 +159,8 @@ async function savePresetToStorage(
 export async function copyPreset(id: number) {
   const summaries = await listPresetSummaries();
   const source = await loadPresetById(summaries[id].id);
-  const newPres = safeStructuredClone(source);
-  delete (newPres as any).id;
-  newPres.name += " Copy";
+  const newPres = omitPresetId(safeStructuredClone(source));
+  newPres.name = `${newPres.name ?? ""} Copy`;
   await savePresetToStorage(newPres, summaries.length);
 }
 
@@ -156,8 +181,8 @@ export async function getPresetApplyPolicy(): Promise<PresetApplyPolicy> {
 
 export async function changeToPreset(id = 0) {
   const summaries = await listPresetSummaries();
-  const summary = summaries[id];
-  if (summary) await activatePresetById(summary.id);
+  if (!Number.isInteger(id) || id < 0 || id >= summaries.length) return;
+  await activatePresetById(summaries[id].id);
 }
 
 export async function applyPresetToCurrentState(
@@ -171,10 +196,9 @@ export async function downloadPreset(
   type: "json" | "risupreset" | "return" = "json",
 ) {
   const summaries = await listPresetSummaries();
-  const pres = safeStructuredClone(
-    await loadPresetById(summaries[id].id),
+  const pres = omitPresetId(
+    safeStructuredClone(await loadPresetById(summaries[id].id)),
   );
-  delete (pres as any).id;
   pres.openAIKey = "";
   pres.forceReplaceUrl = "";
   pres.forceReplaceUrl2 = "";
@@ -185,10 +209,10 @@ export async function downloadPreset(
   if (type === "json") {
     const { downloadFile } = await import("../../core/globalApi.svelte");
     await downloadFile(
-      pres.name + "_preset.json",
+      `${pres.name ?? ""}_preset.json`,
       Buffer.from(JSON.stringify(pres, null, 2)),
     );
-  } else if (type === "risupreset" || type === "return") {
+  } else {
     const buf = fflate.compressSync(
       encodeMsgpack({
         presetVersion: 2,
@@ -201,7 +225,7 @@ export async function downloadPreset(
 
     if (type === "risupreset") {
       const { downloadFile } = await import("../../core/globalApi.svelte");
-      await downloadFile(pres.name + "_preset.risup", buf2);
+      await downloadFile(`${pres.name ?? ""}_preset.risup`, buf2);
     } else {
       return {
         data: pres,
@@ -219,185 +243,19 @@ export async function downloadPreset(
 }
 
 export async function importPreset(
-  f: {
-    name: string;
-    data: Uint8Array;
-  } | null = null,
+  f: ImportedPresetFile | null = null,
 ) {
-  if (!f) f = await selectSingleFile(["json", "preset", "risupreset", "risup"]);
+  const file = f ?? (await selectSingleFile(["json", "preset", "risupreset", "risup"]));
+  if (!file) return;
 
-  if (!f) return;
-
-  let pre: any;
-  if (f.name.endsWith(".risupreset") || f.name.endsWith(".risup")) {
-    let data = f.data;
-    if (f.name.endsWith(".risup")) data = await decodeRPack(data);
-
-    const decoded = await decodeMsgpack(fflate.decompressSync(data));
-    if (
-      (decoded.presetVersion === 0 || decoded.presetVersion === 2) &&
-      decoded.type === "preset"
-    ) {
-      pre = {
-        ...presetTemplate,
-        ...decodeMsgpack(
-          Buffer.from(
-            await decryptBuffer(decoded.preset ?? decoded.pres, "risupreset"),
-          ),
-        ),
-      };
-    }
-  } else {
-    pre = {
-      ...presetTemplate,
-      ...JSON.parse(Buffer.from(f.data).toString("utf-8")),
-    };
-  }
-
-  if (pre?.promptTemplate !== undefined) {
-    pre.promptTemplate = normalizePromptTemplate(pre.promptTemplate);
-  }
-
-  if (pre.presetVersion && pre.presetVersion >= 3) {
-    //NAI preset
-    const pr = safeStructuredClone(prebuiltPresets.NAI);
-    pr.temperature = pre.parameters.temperature * 100;
-    pr.maxResponse = pre.parameters.max_length;
-    pr.NAISettings.topK = pre.parameters.top_k;
-    pr.NAISettings.topP = pre.parameters.top_p;
-    pr.NAISettings.topA = pre.parameters.top_a;
-    pr.NAISettings.typicalp = pre.parameters.typical_p;
-    pr.NAISettings.tailFreeSampling = pre.parameters.tail_free_sampling;
-    pr.NAISettings.repetitionPenalty = pre.parameters.repetition_penalty;
-    pr.NAISettings.repetitionPenaltyRange =
-      pre.parameters.repetition_penalty_range;
-    pr.NAISettings.repetitionPenaltySlope =
-      pre.parameters.repetition_penalty_slope;
-    pr.NAISettings.frequencyPenalty =
-      pre.parameters.repetition_penalty_frequency;
-    pr.NAISettings.repostitionPenaltyPresence =
-      pre.parameters.repetition_penalty_presence;
-    pr.PresensePenalty = pre.parameters.repetition_penalty_presence * 100;
-    pr.NAISettings.cfg_scale = pre.parameters.cfg_scale;
-    pr.NAISettings.mirostat_lr = pre.parameters.mirostat_lr;
-    pr.NAISettings.mirostat_tau = pre.parameters.mirostat_tau;
-    pr.name = pre.name ?? "Imported";
-    const summaries = await listPresetSummaries();
-    await savePresetToStorage(
-      pr as unknown as import("@risuai/protocol/domain/database.ts").botPreset,
-      summaries.length,
-    );
+  const raw = await readImportedPreset(file);
+  if (isNaiPreset(raw)) {
+    await saveImportedPreset(buildNaiPreset(raw));
     return;
   }
-
-  if (
-    Array.isArray(pre?.prompt_order?.[0]?.order) &&
-    Array.isArray(pre?.prompts)
-  ) {
-    //ST preset
-    const pr = safeStructuredClone(presetTemplate);
-    pr.promptTemplate = [];
-
-    function findPrompt(identifier: number) {
-      return pre.prompts.find((p: any) => p.identifier === identifier);
-    }
-    pr.temperature = (pre.temperature ?? 0.8) * 100;
-    pr.frequencyPenalty = (pre.frequency_penalty ?? 0.7) * 100;
-    pr.PresensePenalty = pre.presence_penalty * 0.7 * 100;
-    pr.top_p = pre.top_p ?? 1;
-
-    for (const prompt of pre.prompt_order[0].order) {
-      if (!prompt?.enabled) continue;
-
-      const p = findPrompt(prompt?.identifier ?? "");
-      if (p) {
-        switch (p.identifier) {
-          case "main": {
-            pr.promptTemplate.push({
-              type: "plain",
-              type2: "main",
-              text: p.content ?? "",
-              role: p.role ?? "system",
-            });
-            break;
-          }
-          case "jailbreak":
-          case "nsfw": {
-            pr.promptTemplate.push({
-              type: "jailbreak",
-              type2: "normal",
-              text: p.content ?? "",
-              role: p.role ?? "system",
-            });
-            break;
-          }
-          case "dialogueExamples":
-          case "charPersonality":
-          case "scenario": {
-            break; //ignore
-          }
-          case "chatHistory": {
-            pr.promptTemplate.push({
-              type: "chat",
-              rangeEnd: "end",
-              rangeStart: 0,
-            });
-            break;
-          }
-          case "worldInfoBefore": {
-            pr.promptTemplate.push({
-              type: "lorebook",
-            });
-            break;
-          }
-          case "worldInfoAfter": {
-            break;
-          }
-          case "charDescription": {
-            pr.promptTemplate.push({
-              type: "description",
-            });
-            break;
-          }
-          case "personaDescription": {
-            pr.promptTemplate.push({
-              type: "persona",
-            });
-            break;
-          }
-          default: {
-            console.log(p);
-            pr.promptTemplate.push({
-              type: "plain",
-              type2: "normal",
-              text: p.content ?? "",
-              role: p.role ?? "system",
-            });
-          }
-        }
-      } else console.log("Prompt not found", prompt);
-    }
-    if (pre?.assistant_prefill) {
-      pr.promptTemplate.push({
-        type: "postEverything",
-      });
-      pr.promptTemplate.push({
-        type: "plain",
-        type2: "main",
-        text: `{{#if {{prefill_supported}}}}${pre?.assistant_prefill}{{/if}}`,
-        role: "bot",
-      });
-    }
-    pr.promptTemplate = normalizePromptTemplate(pr.promptTemplate);
-    pr.name = "Imported ST Preset";
-    const summaries = await listPresetSummaries();
-    await savePresetToStorage(
-      pr as unknown as import("@risuai/protocol/domain/database.ts").botPreset,
-      summaries.length,
-    );
+  if (isStPreset(raw)) {
+    await saveImportedPreset(buildStPreset(raw));
     return;
   }
-  pre.name ??= "Imported";
-  const summaries = await listPresetSummaries();
-  await savePresetToStorage(pre, summaries.length);
+  await saveImportedPreset(buildDefaultImportedPreset(raw));
 }

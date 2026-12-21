@@ -13,7 +13,8 @@ export async function repairLegacyModuleIntegration(
       activeId,
       "moduleIntergration",
     );
-    if (moduleIntergration !== undefined) return false;
+    const currentIntegration: unknown = moduleIntergration;
+    if (currentIntegration !== undefined) return false;
     await storage.preset.update(activeId, { moduleIntergration: legacyValue });
     return true;
   } catch {

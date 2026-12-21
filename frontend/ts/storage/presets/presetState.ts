@@ -6,6 +6,7 @@ import {
   PRESET_SETTING_KEYS,
   retainsMissingPresetField,
 } from "@risuai/protocol/domain/presetSchema.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { normalizePromptTemplate } from "./promptTemplateNormalization";
 
 const clone = rfdc();
@@ -21,7 +22,34 @@ export const defaultPresetApplyPolicy: PresetApplyPolicy = {
   disableSeperateParameterChangeOnPresetChange: false,
 };
 
-/** Normalizes one document using its own values and schema defaults. */
+/**
+ * Rebuilds a parsed preset state with previous values for missing retained keys.
+ * 누락된 유지 키에 이전 값을 적용해 파싱된 프리셋 상태를 다시 만듭니다.
+ */
+function applyRetainedPresetFields(
+  state: PresetSettings,
+  incoming: Partial<PresetSettings>,
+  previous: PresetSettings,
+): PresetSettings {
+  const entries: [string, unknown][] = [];
+  for (const key of Object.keys(state)) {
+    entries.push([key, objectProperty(state, key)]);
+  }
+  for (const key of PRESET_SETTING_KEYS) {
+    const incomingValue = objectProperty(incoming, key);
+    if (incomingValue != null || !retainsMissingPresetField(key)) continue;
+    const previousValue = objectProperty(previous, key);
+    const index = entries.findIndex(([entryKey]) => entryKey === key);
+    if (index >= 0) entries[index] = [key, previousValue];
+    else entries.push([key, previousValue]);
+  }
+  return createPresetSettings(Object.fromEntries(entries));
+}
+
+/**
+ * Normalizes one document using its own values and schema defaults.
+ * 자체 값과 스키마 기본값을 사용해 문서 하나를 정규화합니다.
+ */
 export function createPresetSettingsState(
   preset: Partial<PresetSettings>,
 ): PresetSettings {
@@ -29,9 +57,10 @@ export function createPresetSettingsState(
   input.openrouterSubRequestModel ??= input.openrouterRequestModel;
   input.customProxySubRequestModel ??= input.customProxyRequestModel;
   // Compatibility with old portable presets, independent of the active state.
-  if (typeof input.openrouterProvider === "string") {
+  const legacyProvider: unknown = input.openrouterProvider;
+  if (typeof legacyProvider === "string") {
     input.openrouterProvider = {
-      order: input.openrouterProvider ? [input.openrouterProvider] : [],
+      order: legacyProvider ? [legacyProvider] : [],
       only: [],
       ignore: [],
     };
@@ -59,15 +88,17 @@ export function applyPresetSettings(
 ): PresetSettings {
   const incoming = { ...preset };
   incoming.openrouterSubRequestModel ??= preset.openrouterRequestModel;
-  const state = createPresetSettingsState(incoming);
-  for (const key of PRESET_SETTING_KEYS) {
-    if (incoming[key] == null && retainsMissingPresetField(key)) {
-      Object.assign(state, { [key]: clone(previous[key]) });
-    }
-  }
+  const state = applyRetainedPresetFields(
+    createPresetSettingsState(incoming),
+    incoming,
+    previous,
+  );
 
   if (policy.doNotChangeSeperateModels) {
-    Object.assign(state, clone(getSeparateModelSettings(previous)));
+    const separate = clone(getSeparateModelSettings(previous));
+    state.seperateModelsForAxModels = separate.seperateModelsForAxModels;
+    state.seperateModels = separate.seperateModels;
+    state.providerModelOverrides = separate.providerModelOverrides;
   }
 
   if (policy.doNotChangeFallbackModels) {

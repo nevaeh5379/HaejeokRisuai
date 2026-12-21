@@ -101,9 +101,12 @@ export class CapacitorStorage {
       path: ROOT,
       directory: Directory.Data,
     });
-    return result.files
-      .map((entry) => filenameToKey(entry.name))
-      .filter((key): key is string => key !== null);
+    const keys: string[] = [];
+    for (const entry of result.files) {
+      const key = filenameToKey(entry.name);
+      if (key !== null) keys.push(key);
+    }
+    return keys;
   }
 
   async listSyncAssetKeys(prefix = "assets/"): Promise<string[]> {

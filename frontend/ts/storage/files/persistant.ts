@@ -4,7 +4,7 @@ import * as m from "src/paraglide/messages";
 import { isTauri, isNodeServer, isFirefox } from "src/ts/core/platform";
 
 async function requestPersistantStorageMain(): Promise<boolean> {
-  if (navigator.storage && typeof navigator.storage.persist === "function") {
+  if (typeof navigator.storage.persist === "function") {
     if (await navigator.storage.persisted()) return true;
 
     //if is chromium
@@ -34,7 +34,6 @@ async function requestPersistantStorageMain(): Promise<boolean> {
  */
 export async function persistantStorageRecommended(): Promise<boolean> {
   if (
-    navigator.storage &&
     typeof navigator.storage.persist === "function" &&
     !isTauri &&
     !isNodeServer

@@ -16,7 +16,7 @@ export const presetTemplate: botPreset = {
 const defaultSdData: [string, string][] = [
   ["always", "solo, 1girl"],
   ["negative", ""],
-  ["|character\'s appearance", ""],
+  ["|character's appearance", ""],
   ["current situation", ""],
   ["$character's pose", ""],
   ["$character's emotion", ""],
