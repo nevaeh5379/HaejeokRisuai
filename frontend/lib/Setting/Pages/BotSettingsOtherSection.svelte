@@ -35,7 +35,7 @@
 
     /**
      * Adds an empty bias entry to the active preset.
-     * 활성 프리셋에 빈 편향 항목을 추가합니다.
+     * 활성 프리셋에 빈 편향 항목을 추가함.
      */
     function addBias(): void {
         const bias = activePreset.bias;
@@ -45,9 +45,9 @@
 
     /**
      * Removes the bias entry at the given index.
-     * 주어진 인덱스의 편향 항목을 제거합니다.
+     * 주어진 인덱스의 편향 항목을 제거함.
      *
-     * @param index - Index of the entry to remove. 제거할 항목의 인덱스입니다.
+     * @param index - Index of the entry to remove. 제거할 항목의 인덱스.
      */
     function removeBias(index: number): void {
         const bias = activePreset.bias;
@@ -57,7 +57,7 @@
 
     /**
      * Downloads the current bias list as a JSON file.
-     * 현재 편향 목록을 JSON 파일로 다운로드합니다.
+     * 현재 편향 목록을 JSON 파일로 다운로드함.
      */
     function downloadBias(): void {
         const data = JSON.stringify(activePreset.bias, null, 2);
@@ -80,7 +80,7 @@
 
     /**
      * Adds an empty additional parameter entry to the app settings.
-     * 앱 설정에 빈 추가 매개변수 항목을 추가합니다.
+     * 앱 설정에 빈 추가 매개변수 항목을 추가함.
      */
     function addAdditionalParam(): void {
         appSettings.additionalParams.push(['', '']);
@@ -88,9 +88,9 @@
 
     /**
      * Removes the additional parameter entry at the given index.
-     * 주어진 인덱스의 추가 매개변수 항목을 제거합니다.
+     * 주어진 인덱스의 추가 매개변수 항목을 제거함.
      *
-     * @param index - Index of the entry to remove. 제거할 항목의 인덱스입니다.
+     * @param index - Index of the entry to remove. 제거할 항목의 인덱스.
      */
     function removeAdditionalParam(index: number): void {
         const additionalParams = appSettings.additionalParams;
@@ -100,7 +100,7 @@
 
     /**
      * Enables the prompt template by initializing it to an empty list.
-     * 빈 목록으로 초기화하여 프롬프트 템플릿을 활성화합니다.
+     * 빈 목록으로 초기화하여 프롬프트 템플릿을 활성화함.
      */
     function enablePromptTemplate(): void {
         activePreset.promptTemplate = [];
@@ -108,9 +108,9 @@
 
     /**
      * Toggles a custom model flag on the active preset.
-     * 활성 프리셋의 사용자 정의 모델 플래그를 전환합니다.
+     * 활성 프리셋의 사용자 정의 모델 플래그를 전환함.
      *
-     * @param flag - Custom flag to toggle. 전환할 사용자 정의 플래그입니다.
+     * @param flag - Custom flag to toggle. 전환할 사용자 정의 플래그.
      */
     function toggleCustomFlag(flag: LLMFlags): void {
         if (activePreset.customFlags.includes(flag)) {
@@ -122,7 +122,7 @@
 
     /**
      * Toggles the search model tool on the active preset.
-     * 활성 프리셋의 검색 모델 도구를 전환합니다.
+     * 활성 프리셋의 검색 모델 도구를 전환함.
      */
     function toggleSearchTool(): void {
         if (activePreset.modelTools.includes('search')) {
@@ -134,7 +134,7 @@
 
     /**
      * Uploads a preset icon, resizing it to 48 by 48 before persisting it.
-     * 프리셋 아이콘을 업로드하며, 저장 전에 48x48로 크기를 조정합니다.
+     * 프리셋 아이콘을 업로드하며, 저장 전에 48x48로 크기를 조정함.
      */
     async function uploadPresetIcon(): Promise<void> {
         const sel = await selectSingleFile(['png', 'jpg', 'jpeg', 'webp']);

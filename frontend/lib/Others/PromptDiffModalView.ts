@@ -19,11 +19,11 @@ interface KeepRun {
 
 /**
  * Marks context parts around changes as kept.
- * 변경 주변의 컨텍스트 파트를 유지 대상으로 표시합니다.
+ * 변경 주변의 컨텍스트 파트를 유지 대상으로 표시함.
  *
- * @param parts - Diff parts to inspect. 검사할 차이 파트입니다.
- * @param keep - Keep mask to update. 갱신할 유지 마스크입니다.
- * @param radius - Context radius. 컨텍스트 반경입니다.
+ * @param parts - Diff parts to inspect. 검사할 차이 파트.
+ * @param keep - Keep mask to update. 갱신할 유지 마스크.
+ * @param radius - Context radius. 컨텍스트 반경.
  */
 function markContextKeep(parts: DiffPart[], keep: boolean[], radius: number): void {
   for (let i = 0; i < parts.length; i++) {
@@ -38,10 +38,10 @@ function markContextKeep(parts: DiffPart[], keep: boolean[], radius: number): vo
 
 /**
  * Applies expanded hidden ranges to the keep mask.
- * 펼쳐진 숨김 범위를 유지 마스크에 적용합니다.
+ * 펼쳐진 숨김 범위를 유지 마스크에 적용함.
  *
- * @param keep - Keep mask to update. 갱신할 유지 마스크입니다.
- * @param opts - Segment options with ranges and scope. 범위와 스코프가 있는 세그먼트 옵션입니다.
+ * @param keep - Keep mask to update. 갱신할 유지 마스크.
+ * @param opts - Segment options with ranges and scope. 범위와 스코프가 있는 세그먼트 옵션.
  */
 function applyExpandedRanges(keep: boolean[], opts: SegmentOptions): void {
   const len = keep.length;
@@ -57,11 +57,11 @@ function applyExpandedRanges(keep: boolean[], opts: SegmentOptions): void {
 
 /**
  * Builds the visibility mask for diff parts.
- * 차이 파트의 가시성 마스크를 생성합니다.
+ * 차이 파트의 가시성 마스크를 생성함.
  *
- * @param parts - Diff parts. 차이 파트입니다.
- * @param opts - Segment options. 세그먼트 옵션입니다.
- * @returns Keep mask or null when nothing remains visible. 표시할 항목이 없으면 null입니다.
+ * @param parts - Diff parts. 차이 파트.
+ * @param opts - Segment options. 세그먼트 옵션.
+ * @returns Keep mask or null when nothing remains visible. 표시할 항목이 없으면 null.
  */
 function buildKeepMask(parts: DiffPart[], opts: SegmentOptions): boolean[] | null {
   const len = parts.length;
@@ -79,10 +79,10 @@ function buildKeepMask(parts: DiffPart[], opts: SegmentOptions): boolean[] | nul
 
 /**
  * Finds contiguous runs of kept indices.
- * 유지된 인덱스의 연속 구간을 찾습니다.
+ * 유지된 인덱스의 연속 구간을 찾음.
  *
- * @param keep - Visibility mask. 가시성 마스크입니다.
- * @returns Contiguous kept runs. 연속 유지 구간입니다.
+ * @param keep - Visibility mask. 가시성 마스크.
+ * @returns Contiguous kept runs. 연속 유지 구간.
  */
 function findKeptRuns(keep: boolean[]): KeepRun[] {
   const runs: KeepRun[] = [];
@@ -105,11 +105,11 @@ function findKeptRuns(keep: boolean[]): KeepRun[] {
 
 /**
  * Appends a divider segment when visible.
- * 표시 가능한 구분선 세그먼트를 추가합니다.
+ * 표시 가능한 구분선 세그먼트를 추가함.
  *
- * @param segs - Target segment list. 대상 세그먼트 목록입니다.
- * @param scope - Segment scope id. 세그먼트 스코프 ID입니다.
- * @param divider - Divider position and range. 구분선 위치와 범위입니다.
+ * @param segs - Target segment list. 대상 세그먼트 목록.
+ * @param scope - Segment scope id. 세그먼트 스코프 ID.
+ * @param divider - Divider position and range. 구분선 위치와 범위.
  */
 function appendDivider(
   segs: DiffSegment[],
@@ -135,12 +135,12 @@ function appendDivider(
 
 /**
  * Groups one kept run into context/change segments.
- * 유지 구간 하나를 컨텍스트/변경 세그먼트로 묶습니다.
+ * 유지 구간 하나를 컨텍스트/변경 세그먼트로 묶음.
  *
- * @param parts - Diff parts. 차이 파트입니다.
- * @param from - Start index. 시작 인덱스입니다.
- * @param to - End index. 종료 인덱스입니다.
- * @returns Grouped segments. 묶인 세그먼트입니다.
+ * @param parts - Diff parts. 차이 파트.
+ * @param from - Start index. 시작 인덱스.
+ * @param to - End index. 종료 인덱스.
+ * @returns Grouped segments. 묶인 세그먼트.
  */
 function segmentRun(parts: DiffPart[], from: number, to: number): GroupSegment[] {
   const segs: GroupSegment[] = [];
@@ -166,11 +166,11 @@ function segmentRun(parts: DiffPart[], from: number, to: number): GroupSegment[]
 
 /**
  * Builds visible diff segments with optional skipped-line dividers.
- * 선택적 생략 라인 구분선과 함께 표시할 차이 세그먼트를 생성합니다.
+ * 선택적 생략 라인 구분선과 함께 표시할 차이 세그먼트를 생성함.
  *
- * @param parts - Diff parts to segment. 세그먼트로 나눌 차이 파트입니다.
- * @param opts - Segment options. 세그먼트 옵션입니다.
- * @returns Visibility segments. 가시성 세그먼트입니다.
+ * @param parts - Diff parts to segment. 세그먼트로 나눌 차이 파트.
+ * @param opts - Segment options. 세그먼트 옵션.
+ * @returns Visibility segments. 가시성 세그먼트.
  */
 export function buildSegments(parts: DiffPart[], opts: SegmentOptions): DiffSegment[] {
   const len = parts.length;
@@ -205,11 +205,11 @@ export function buildSegments(parts: DiffPart[], opts: SegmentOptions): DiffSegm
 
 /**
  * Groups consecutive modify parts when grouping is enabled.
- * 그룹화가 활성화되면 연속된 수정 파트를 묶습니다.
+ * 그룹화가 활성화되면 연속된 수정 파트를 묶음.
  *
- * @param parts - Diff parts to render. 렌더링할 차이 파트입니다.
- * @param isGrouped - Whether modify grouping is active. 수정 그룹화 활성 여부입니다.
- * @returns Render lines. 렌더링 라인입니다.
+ * @param parts - Diff parts to render. 렌더링할 차이 파트.
+ * @param isGrouped - Whether modify grouping is active. 수정 그룹화 활성 여부.
+ * @returns Render lines. 렌더링 라인.
  */
 export function buildLines(parts: DiffPart[], isGrouped: boolean): RenderLine[] {
   if (!isGrouped) return parts.map((part) => ({ kind: 'simple', part }));
@@ -238,11 +238,11 @@ export function buildLines(parts: DiffPart[], isGrouped: boolean): RenderLine[] 
 
 /**
  * Returns the split-view role of a diff part on one side.
- * 한쪽에서 차이 파트의 분할 보기 역할을 반환합니다.
+ * 한쪽에서 차이 파트의 분할 보기 역할을 반환함.
  *
- * @param part - Diff part. 차이 파트입니다.
- * @param side - Side to inspect. 검사할 방향입니다.
- * @returns Role or null. 역할 또는 null입니다.
+ * @param part - Diff part. 차이 파트.
+ * @param side - Side to inspect. 검사할 방향.
+ * @returns Role or null. 역할 또는 null.
  */
 function roleOfPart(part: DiffPart, side: Side): SplitLineRole {
   if (part.k === 'modify') return modifySideRole(part, side);
@@ -251,11 +251,11 @@ function roleOfPart(part: DiffPart, side: Side): SplitLineRole {
 
 /**
  * Converts segments into split-view rows.
- * 세그먼트를 분할 보기 행으로 변환합니다.
+ * 세그먼트를 분할 보기 행으로 변환함.
  *
- * @param segments - Visibility segments. 가시성 세그먼트입니다.
- * @param scope - Row key scope. 행 키 스코프입니다.
- * @returns Split rows. 분할 행입니다.
+ * @param segments - Visibility segments. 가시성 세그먼트.
+ * @param scope - Row key scope. 행 키 스코프.
+ * @returns Split rows. 분할 행.
  */
 export function toSplitRows(segments: DiffSegment[], scope: string): SplitRow[] {
   const rows: SplitRow[] = [];

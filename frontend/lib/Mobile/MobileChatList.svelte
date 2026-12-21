@@ -121,10 +121,10 @@
 
     /**
      * Resolves a folder color token or CSS color string to a display dot color.
-     * 폴더 색상 토큰이나 CSS 색상 문자열을 표시용 점 색상으로 변환합니다.
+     * 폴더 색상 토큰이나 CSS 색상 문자열을 표시용 점 색상으로 변환함.
      *
-     * @param color - Stored folder color token or hex color. 저장된 폴더 색상 토큰 또는 hex 색상입니다.
-     * @returns CSS color value. CSS 색상 문자열입니다.
+     * @param color - Stored folder color token or hex color. 저장된 폴더 색상 토큰 또는 hex 색상.
+     * @returns CSS color value. CSS 색상 문자열.
      */
     function resolveFolderDotColor(color?: string): string {
         if (!color) return "#3b82f6";
@@ -302,9 +302,9 @@
 
     /**
      * Prompts the user to move a chat into a folder or back to root.
-     * 채팅을 특정 폴더나 루트로 이동하도록 사용자에게 선택을 요청합니다.
+     * 채팅을 특정 폴더나 루트로 이동하도록 사용자에게 선택을 요청함.
      *
-     * @param chatIndex - Zero-based index of the chat in `chats`. `chats` 내 채팅의 0-기반 인덱스입니다.
+     * @param chatIndex - Zero-based index of the chat in `chats`. `chats` 내 채팅의 0-기반 인덱스.
      */
     async function handleMoveToFolder(chatIndex: number) {
         activeActionChat = null;
@@ -333,7 +333,7 @@
 
     /**
      * Prompts for a folder name and creates a new chat folder for the active character.
-     * 폴더 이름을 입력받아 현재 캐릭터에 새 채팅 폴더를 생성합니다.
+     * 폴더 이름을 입력받아 현재 캐릭터에 새 채팅 폴더를 생성함.
      */
     async function handleCreateNewFolder() {
         const chaId = activeSelection.chaId;
@@ -348,10 +348,10 @@
 
     /**
      * Prompts for a new name and updates the target chat folder.
-     * 새 이름을 입력받아 대상 채팅 폴더의 이름을 변경합니다.
+     * 새 이름을 입력받아 대상 채팅 폴더의 이름을 변경함.
      *
-     * @param folderId - Target folder ID. 대상 폴더 ID입니다.
-     * @param currentName - Current display name of the folder. 폴더의 현재 표시 이름입니다.
+     * @param folderId - Target folder ID. 대상 폴더 ID.
+     * @param currentName - Current display name of the folder. 폴더의 현재 표시 이름.
      */
     async function handleRenameFolder(folderId: string, currentName: string) {
         activeFolderAction = null;
@@ -367,10 +367,10 @@
 
     /**
      * Confirms and deletes a chat folder, moving its chats back to root.
-     * 확인 후 채팅 폴더를 삭제하고 내부 채팅을 루트로 되돌립니다.
+     * 확인 후 채팅 폴더를 삭제하고 내부 채팅을 루트로 되돌림.
      *
-     * @param folderId - Target folder ID. 대상 폴더 ID입니다.
-     * @param folderName - Display name shown in the confirmation prompt. 확인 창에 표시할 폴더 이름입니다.
+     * @param folderId - Target folder ID. 대상 폴더 ID.
+     * @param folderName - Display name shown in the confirmation prompt. 확인 창에 표시할 폴더 이름.
      */
     async function handleDeleteFolder(folderId: string, folderName: string) {
         activeFolderAction = null;

@@ -91,10 +91,10 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 
     /**
      * Returns the auxiliary model key matching a parameter key, or `null`.
-     * 매개변수 키와 일치하는 보조 모델 키를 반환하거나, 없으면 `null`을 반환합니다.
+     * 매개변수 키와 일치하는 보조 모델 키를 반환하거나, 없으면 `null`을 반환함.
      *
-     * @param key - Parameter key to match. 일치시킬 매개변수 키입니다.
-     * @returns Matched auxiliary model key, or `null` when there is none. 일치한 보조 모델 키, 없으면 `null`입니다.
+     * @param key - Parameter key to match. 일치시킬 매개변수 키.
+     * @returns Matched auxiliary model key, or `null` when there is none. 일치한 보조 모델 키, 없으면 `null`.
      */
     function auxModelForKey(key: string): AuxModelKey | null {
         switch (key) {

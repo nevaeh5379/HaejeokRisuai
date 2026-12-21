@@ -55,7 +55,7 @@
 
     /**
      * Persists the custom text theme and reapplies text CSS variables.
-     * 사용자 지정 텍스트 테마를 저장하고 텍스트 CSS 변수를 다시 적용합니다.
+     * 사용자 지정 텍스트 테마를 저장하고 텍스트 CSS 변수를 다시 적용함.
      */
     async function saveTextTheme(): Promise<void> {
         const snapshot = $state.snapshot(customTextTheme);

@@ -132,10 +132,10 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     }
     /**
      * Returns the human-readable display name for a lorebook entry.
-     * 로어북 항목의 사람이 읽을 수 있는 표시 이름을 반환합니다.
+     * 로어북 항목의 사람이 읽을 수 있는 표시 이름을 반환함.
      *
-     * @param book - Lorebook entry to name. 이름을 만들 로어북 항목입니다.
-     * @returns Comment, fallback key, or fallback unnamed label. 주석, 대체 키 또는 기본 이름 없는 라벨입니다.
+     * @param book - Lorebook entry to name. 이름을 만들 로어북 항목.
+     * @returns Comment, fallback key, or fallback unnamed label. 주석, 대체 키 또는 기본 이름 없는 라벨.
      */
     function getLoreDisplayName(book: loreBook): string {
         if (book.comment.length > 0) return book.comment

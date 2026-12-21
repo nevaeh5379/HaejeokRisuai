@@ -105,9 +105,9 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
 
     /**
      * Toggles the expanded state of one folder in the module list.
-     * 모듈 목록에서 폴더 하나의 확장 상태를 토글합니다.
+     * 모듈 목록에서 폴더 하나의 확장 상태를 토글함.
      *
-     * @param id - Folder ID to toggle. 토글할 폴더 ID입니다.
+     * @param id - Folder ID to toggle. 토글할 폴더 ID.
      */
     function toggleFolder(id: string) {
         if (openFolders.has(id)) {
@@ -119,9 +119,9 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
 
     /**
      * Opens one folder by ID without closing the others.
-     * 다른 폴더를 닫지 않고 폴더 하나를 엽니다.
+     * 다른 폴더를 닫지 않고 폴더 하나를 엶.
      *
-     * @param id - Folder ID to open. 열 폴더 ID입니다.
+     * @param id - Folder ID to open. 열 폴더 ID.
      */
     function openFolderById(id: string) {
         openFolders.add(id)
@@ -147,9 +147,9 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
 
     /**
      * Asks the user which folder to move a module into, or out to the root.
-     * 모듈을 이동할 폴더를 사용자에게 질문하고 루트로의 이동도 선택하게 합니다.
+     * 모듈을 이동할 폴더를 사용자에게 질문하고 루트로의 이동도 선택하게 함.
      *
-     * @param module - Module to move. 이동할 모듈입니다.
+     * @param module - Module to move. 이동할 모듈.
      */
     async function moveModuleToFolder(module: ModuleCatalogEntry) {
         const folders = moduleFolders
@@ -176,10 +176,10 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
 
     /**
      * Reorders root-level module and folder items in the module order setting.
-     * 모듈 순서 설정에서 루트 수준 모듈과 폴더 항목을 재정렬합니다.
+     * 모듈 순서 설정에서 루트 수준 모듈과 폴더 항목을 재정렬함.
      *
-     * @param oldIndex - Current display index. 현재 표시 인덱스입니다.
-     * @param newIndex - Target display index. 대상 표시 인덱스입니다.
+     * @param oldIndex - Current display index. 현재 표시 인덱스.
+     * @param newIndex - Target display index. 대상 표시 인덱스.
      */
     async function moveModuleRootItem(oldIndex: number, newIndex: number): Promise<void> {
         const sql = await getSqlStorage();
@@ -194,10 +194,10 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
 
     /**
      * Reorders modules within one folder while preserving other module positions.
-     * 다른 모듈 위치를 유지하며 한 폴더 안의 모듈 순서를 재정렬합니다.
+     * 다른 모듈 위치를 유지하며 한 폴더 안의 모듈 순서를 재정렬함.
      *
-     * @param folderId - Folder whose modules are reordered. 모듈 순서를 바꿀 폴더입니다.
-     * @param orderedIds - Folder module IDs in desired order. 원하는 순서의 폴더 모듈 ID 목록입니다.
+     * @param folderId - Folder whose modules are reordered. 모듈 순서를 바꿀 폴더.
+     * @param orderedIds - Folder module IDs in desired order. 원하는 순서의 폴더 모듈 ID 목록.
      */
     async function reorderFolderModules(folderId: string, orderedIds: string[]): Promise<void> {
         const allIds = modules.map((module) => module.id);
@@ -216,12 +216,12 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
 
     /**
      * Resolves the global insertion index for a folder-targeted module move.
-     * 폴더 대상 모듈 이동에 대한 전역 삽입 인덱스를 계산합니다.
+     * 폴더 대상 모듈 이동의 전역 삽입 인덱스를 계산함.
      *
-     * @param remainingIds - IDs excluding the moved module. 이동 모듈을 제외한 ID 목록입니다.
-     * @param targetFolderIds - IDs of modules already in the target folder. 대상 폴더에 이미 있는 모듈 ID 목록입니다.
-     * @param insertIndex - Desired index inside the target folder. 대상 폴더 내 원하는 인덱스입니다.
-     * @returns Global index in remainingIds. remainingIds 내 전역 인덱스입니다.
+     * @param remainingIds - IDs excluding the moved module. 이동 모듈을 제외한 ID 목록.
+     * @param targetFolderIds - IDs of modules already in the target folder. 대상 폴더에 이미 있는 모듈 ID 목록.
+     * @param insertIndex - Desired index inside the target folder. 대상 폴더 내 원하는 인덱스.
+     * @returns Global index in remainingIds. remainingIds 내 전역 인덱스.
      */
     function resolveGlobalIndex(remainingIds: string[], targetFolderIds: string[], insertIndex: number): number {
         if (targetFolderIds.length === 0) return remainingIds.length;
@@ -234,11 +234,11 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
 
     /**
      * Moves a module into a folder, out to the root, or to a new indexed position.
-     * 모듈을 폴더로, 루트로, 또는 새 인덱스 위치로 이동합니다.
+     * 모듈을 폴더로, 루트로, 또는 새 인덱스 위치로 이동함.
      *
-     * @param moduleId - Module ID to move. 이동할 모듈 ID입니다.
-     * @param folderId - Target folder ID, or undefined for root. 대상 폴더 ID이며 루트는 undefined입니다.
-     * @param targetIndex - Optional target index. 선택적 대상 인덱스입니다.
+     * @param moduleId - Module ID to move. 이동할 모듈 ID.
+     * @param folderId - Target folder ID, or undefined for root. 대상 폴더 ID, 루트 시 undefined.
+     * @param targetIndex - Optional target index. 선택적 대상 인덱스.
      */
     async function moveModule(moduleId: string, folderId?: string, targetIndex?: number): Promise<void> {
         const sql = await getSqlStorage();
@@ -291,11 +291,11 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
 
     /**
      * Svelte action wiring one folder container into the shared sortable controller.
-     * 폴더 컨테이너 하나를 공유 sortable 컨트롤러에 연결하는 Svelte 액션입니다.
+     * 폴더 컨테이너 하나를 공유 sortable 컨트롤러에 연결하는 Svelte 액션.
      *
-     * @param node - Folder container element. 폴더 컨테이너 요소입니다.
-     * @param folderId - Folder ID. 폴더 ID입니다.
-     * @returns Action cleanup handle. 액션 정리 핸들입니다.
+     * @param node - Folder container element. 폴더 컨테이너 요소.
+     * @param folderId - Folder ID. 폴더 ID.
+     * @returns Action cleanup handle. 액션 정리 핸들.
      */
     function folderSortable(node: HTMLElement, folderId: string) {
         return rootSortable.folderSortable(node, folderId)
@@ -322,11 +322,11 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
 
     /**
      * Picks the CSS class for the enable/disable globe button.
-     * 활성화/비활성화 글로브 버튼의 CSS 클래스를 선택합니다.
+     * 활성화/비활성화 글로브 버튼의 CSS 클래스를 선택함.
      *
-     * @param enabled - Whether the module is enabled. 모듈이 활성화되었는지 여부입니다.
-     * @param integrated - Whether the module namespace is in the preset integration list. 모듈 네임스페이스가 프리셋 통합 목록에 있는지 여부입니다.
-     * @returns Button class string. 버튼 클래스 문자열입니다.
+     * @param enabled - Whether the module is enabled. 모듈 활성화 여부.
+     * @param integrated - Whether the module namespace is in the preset integration list. 프리셋 통합 목록 포함 여부.
+     * @returns Button class string. 버튼 클래스 문자열.
      */
     function enableButtonClass(enabled: boolean, integrated: boolean): string {
         if (enabled) return "mr-2 cursor-pointer text-blue-500"
@@ -336,10 +336,10 @@ import { exportModule, exportModuleLegacy, importModule, refreshModules } from "
 
     /**
      * Checks whether a module namespace is listed in the preset integration list.
-     * 모듈 네임스페이스가 프리셋 통합 목록에 나열되어 있는지 확인합니다.
+     * 모듈 네임스페이스가 프리셋 통합 목록에 나열되어 있는지 확인함.
      *
      * @param namespace - Module namespace, if any. 모듈 네임스페이스(있는 경우).
-     * @returns True when integrated. 통합되어 있으면 true입니다.
+     * @returns True when integrated. 통합 시 true.
      */
     function isNamespaceIntegrated(namespace: string | undefined): boolean {
         if (!namespace) return false

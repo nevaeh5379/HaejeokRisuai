@@ -11,9 +11,9 @@
 
   /**
    * Activates the button-like div when the Enter key is pressed.
-   * Enter 키를 누르면 버튼 역할의 div를 활성화합니다.
+   * Enter 키를 누르면 버튼 역할의 div를 활성화함.
    *
-   * @param event - Keyboard event from the action element. 액션 요소의 키보드 이벤트입니다.
+   * @param event - Keyboard event from the action element. 액션 요소의 키보드 이벤트.
    */
   function handleKeyActivate(event: KeyboardEvent): void {
     if (event.key === "Enter" && event.currentTarget instanceof HTMLElement) {

@@ -4,13 +4,13 @@ import type { requestDataArgument } from "src/ts/process/request/requestContract
 
 /**
  * Mode that controls whether the whole image or a manual selection is translated.
- * 전체 이미지 또는 수동 선택 영역을 번역할지 제어하는 모드입니다.
+ * 전체 이미지 또는 수동 선택 영역을 번역할지 제어하는 모드.
  */
 export type ImageTransMode = "auto" | "manual";
 
 /**
  * Normalized bounding box in the 0 to 1 range, relative to the source image.
- * 원본 이미지 대비 0부터 1 사이의 정규화된 경계 상자입니다.
+ * 원본 이미지 대비 0부터 1 사이의 정규화된 경계 상자.
  */
 export type SelectionBounds = {
   x_min: number;
@@ -21,7 +21,7 @@ export type SelectionBounds = {
 
 /**
  * One translated text chunk stored in the JSON output.
- * JSON 출력에 저장되는 번역된 텍스트 조각 하나입니다.
+ * JSON 출력에 저장되는 번역된 텍스트 조각 하나.
  */
 export type ImageTransEntry = {
   x_min: number;
@@ -38,7 +38,7 @@ export type ImageTransEntry = {
 
 /**
  * Translation payload returned for a single manually selected chunk.
- * 수동으로 선택한 조각 하나에 대해 반환되는 번역 페이로드입니다.
+ * 수동으로 선택한 조각 하나에 대해 반환되는 번역 페이로드.
  */
 export type ManualTranslation = {
   bg_hex_color: string;
@@ -49,7 +49,7 @@ export type ManualTranslation = {
 
 /**
  * Pixel-space bounding box used while drawing one entry.
- * 항목 하나를 그릴 때 사용하는 픽셀 단위 경계 상자입니다.
+ * 항목 하나를 그릴 때 사용하는 픽셀 단위 경계 상자.
  */
 export type ScaledBounds = {
   xMin: number;
@@ -60,20 +60,20 @@ export type ScaledBounds = {
 
 /**
  * One line to draw, as text plus its pixel position.
- * 텍스트와 픽셀 위치로 이루어진 그릴 한 줄입니다.
+ * 텍스트와 픽셀 위치로 이루어진 그릴 한 줄.
  */
 export type TextPlacement = [string, number, number];
 
 /**
  * Result of capturing the image data that should be sent to the model.
- * 모델에 전송할 이미지 데이터를 캡처한 결과입니다.
+ * 모델에 전송할 이미지 데이터를 캡처한 결과.
  */
 export type CaptureResult =
   | { ok: true; dataUrl: string; bounds: SelectionBounds }
   | { ok: false; message: string };
 
 // File extensions accepted by the image picker.
-// 이미지 선택기에서 허용하는 파일 확장자입니다.
+// 이미지 선택기에서 허용하는 파일 확장자.
 export const IMAGE_FILE_EXTENSIONS: string[] = [
   "png",
   "jpg",
@@ -84,7 +84,7 @@ export const IMAGE_FILE_EXTENSIONS: string[] = [
 ];
 
 // Full-image bounds used when the whole image is translated.
-// 전체 이미지를 번역할 때 사용하는 전체 경계입니다.
+// 전체 이미지를 번역할 때 사용하는 전체 경계.
 export const FULL_IMAGE_BOUNDS: SelectionBounds = {
   x_min: 0,
   y_min: 0,
@@ -93,7 +93,7 @@ export const FULL_IMAGE_BOUNDS: SelectionBounds = {
 };
 
 // Prompt used when translating the whole image.
-// 전체 이미지를 번역할 때 사용하는 프롬프트입니다.
+// 전체 이미지를 번역할 때 사용하는 프롬프트.
 export const AUTO_PROMPT =
   "extract text chunk from the image, with all the positions and background color, and translate them to {{slot}} in a JSON format.Format of: \n\n [\n  {\n    \"bg_hex_color\": string\n    \"content\": string\n    \"text_hex_color\": string,\n    \"x_max\": number,\n    \"x_min\": number,\n    \"y_max\": number,\n    \"y_min\": number\n    \"translation\": string,\n  }\n]\n\n each properties is:\n - x_min, y_min, x_max, y_max: range of 0 (most left/top point of the image) to 1 (most bottom/right point of the image), it is the bounding boxes of the original text chunk.\n - bg_hex_color is the color of the background.\n - text_hex_color is the color of the text.\n - translation is the translated text.\n - content is the original text chunk.".replace(
     /\n/g,
@@ -101,7 +101,7 @@ export const AUTO_PROMPT =
   );
 
 // Prompt used when translating a manually selected region.
-// 수동으로 선택한 영역을 번역할 때 사용하는 프롬프트입니다.
+// 수동으로 선택한 영역을 번역할 때 사용하는 프롬프트.
 export const MANUAL_PROMPT = `extract text from the image, and translate it to {{slot}} in a JSON format. Format of: \n\n{\n  "content": string,\n  "translation": string\n}\n\n each properties is:\n - content: the original text chunk.\n - translation: the translated text.`.replace(
   /\n/g,
   "\\n",
@@ -130,7 +130,7 @@ const imageTransEntrySchema = z.looseObject({
 const imageTransEntryArraySchema = z.array(imageTransEntrySchema);
 
 // JSON Schema sent with auto mode requests.
-// 자동 모드 요청과 함께 전송하는 JSON 스키마입니다.
+// 자동 모드 요청과 함께 전송하는 JSON 스키마.
 export const AUTO_JSON_SCHEMA = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   additionalProperties: false,
@@ -162,7 +162,7 @@ export const AUTO_JSON_SCHEMA = {
 } as const;
 
 // JSON Schema sent with manual mode requests.
-// 수동 모드 요청과 함께 전송하는 JSON 스키마입니다.
+// 수동 모드 요청과 함께 전송하는 JSON 스키마.
 export const MANUAL_JSON_SCHEMA = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   type: "object",
@@ -177,7 +177,7 @@ export const MANUAL_JSON_SCHEMA = {
 } as const;
 
 // Font sizes tried, largest first, when fitting translated text into a box.
-// 번역 텍스트를 상자에 맞추기 위해 큰 크기부터 시도하는 글꼴 크기 목록입니다.
+// 번역 텍스트를 상자에 맞추기 위해 큰 크기부터 시도하는 글꼴 크기 목록.
 const TEXT_SIZES = [
   288, 216, 192, 144, 120, 108, 96, 84, 76, 72, 68, 64, 60, 56, 52, 48, 44, 40,
   36, 32, 28, 24, 20, 18, 16, 14, 12, 10,
@@ -185,10 +185,10 @@ const TEXT_SIZES = [
 
 /**
  * Returns the JSON Schema for the selected translation mode.
- * 선택한 번역 모드에 맞는 JSON 스키마를 반환합니다.
+ * 선택한 번역 모드에 맞는 JSON 스키마를 반환함.
  *
- * @param mode - Translation mode. 번역 모드입니다.
- * @returns JSON Schema for the mode. 모드에 맞는 JSON 스키마입니다.
+ * @param mode - Translation mode. 번역 모드.
+ * @returns JSON Schema for the mode. 모드에 맞는 JSON 스키마.
  */
 export function getImageTransJsonSchema(mode: ImageTransMode) {
   return mode === "auto" ? AUTO_JSON_SCHEMA : MANUAL_JSON_SCHEMA;
@@ -196,7 +196,7 @@ export function getImageTransJsonSchema(mode: ImageTransMode) {
 
 /**
  * Inputs needed to build an image translation chat request.
- * 이미지 번역 채팅 요청을 만드는 데 필요한 입력입니다.
+ * 이미지 번역 채팅 요청을 만드는 데 필요한 입력.
  */
 export type ImageTranslationRequest = {
   prompt: string;
@@ -209,8 +209,8 @@ export type ImageTranslationRequest = {
  * Builds the chat request sent for image translation.
  * 이미지 번역을 위해 전송하는 채팅 요청을 만듭니다.
  *
- * @param request - Request inputs. 요청 입력입니다.
- * @returns Request argument for the chat request. 채팅 요청에 사용할 요청 인수입니다.
+ * @param request - Request inputs. 요청 입력.
+ * @returns Request argument for the chat request. 채팅 요청에 사용할 요청 인수.
  */
 export function buildImageTranslationRequest(
   request: ImageTranslationRequest,
@@ -230,11 +230,11 @@ export function buildImageTranslationRequest(
 
 /**
  * Parses a model response into a single manual translation.
- * 모델 응답을 수동 번역 하나가 되도록 파싱합니다.
+ * 모델 응답을 수동 번역 하나가 되도록 파싱함.
  *
- * @param rawResult - Raw model result text. 원본 모델 결과 텍스트입니다.
- * @returns Validated manual translation. 검증된 수동 번역입니다.
- * @throws When the trimmed result is not a valid manual translation object. 다듬은 결과가 유효한 수동 번역 객체가 아닐 때 발생합니다.
+ * @param rawResult - Raw model result text. 원본 모델 결과 텍스트.
+ * @returns Validated manual translation. 검증된 수동 번역.
+ * @throws When the trimmed result is not a valid manual translation object. 다듬은 결과가 유효한 수동 번역 객체가 아닐 때 발생함.
  */
 export function parseManualTranslation(
   rawResult: string,
@@ -251,10 +251,10 @@ export function parseManualTranslation(
 
 /**
  * Converts one validated entry record into the stored entry shape.
- * 검증된 항목 레코드를 저장 형태의 항목으로 변환합니다.
+ * 검증된 항목 레코드를 저장 형태의 항목으로 변환함.
  *
- * @param entry - Validated entry record from the schema. 스키마에서 검증된 항목 레코드입니다.
- * @returns Stored entry. 저장된 항목입니다.
+ * @param entry - Validated entry record from the schema. 스키마에서 검증된 항목 레코드.
+ * @returns Stored entry. 저장된 항목.
  */
 function toStoredEntry(entry: z.infer<typeof imageTransEntrySchema>): ImageTransEntry {
   return {
@@ -273,10 +273,10 @@ function toStoredEntry(entry: z.infer<typeof imageTransEntrySchema>): ImageTrans
 
 /**
  * Parses the stored JSON output into entries, returning an empty list on failure.
- * 저장된 JSON 출력을 항목으로 파싱하며, 실패하면 빈 목록을 반환합니다.
+ * 저장된 JSON 출력을 항목으로 파싱하며, 실패하면 빈 목록을 반환함.
  *
- * @param output - Stored JSON text edited in the UI. UI에서 편집한 저장된 JSON 텍스트입니다.
- * @returns Parsed entries, or an empty list when parsing or validation fails. 파싱된 항목이며, 파싱이나 검증에 실패하면 빈 목록입니다.
+ * @param output - Stored JSON text edited in the UI. UI에서 편집한 저장된 JSON 텍스트.
+ * @returns Parsed entries, or an empty list when parsing or validation fails. 파싱된 항목이며, 파싱이나 검증에 실패하면 빈 목록.
  */
 export function parseStoredEntries(output: string): ImageTransEntry[] {
   if (!output) {
@@ -296,11 +296,11 @@ export function parseStoredEntries(output: string): ImageTransEntry[] {
 
 /**
  * Parses an auto-mode model response into stored entries.
- * 자동 모드 모델 응답을 저장된 항목으로 파싱합니다.
+ * 자동 모드 모델 응답을 저장된 항목으로 파싱함.
  *
- * @param rawResult - Raw model result text. 원본 모델 결과 텍스트입니다.
- * @returns Validated entries. 검증된 항목 목록입니다.
- * @throws When the trimmed result is not a valid entry array. 다듬은 결과가 유효한 항목 배열이 아닐 때 발생합니다.
+ * @param rawResult - Raw model result text. 원본 모델 결과 텍스트.
+ * @returns Validated entries. 검증된 항목 목록.
+ * @throws When the trimmed result is not a valid entry array. 다듬은 결과가 유효한 항목 배열이 아닐 때 발생함.
  */
 export function parseAutoEntries(rawResult: string): ImageTransEntry[] {
   const parsed: unknown = JSON.parse(jsonOutputTrimmer(rawResult));
@@ -310,10 +310,10 @@ export function parseAutoEntries(rawResult: string): ImageTransEntry[] {
 
 /**
  * Formats an auto-mode model response as pretty-printed JSON.
- * 자동 모드 모델 응답을 보기 좋게 들여쓴 JSON으로 형식화합니다.
+ * 자동 모드 모델 응답을 보기 좋게 들여쓴 JSON으로 형식화함.
  *
- * @param rawResult - Raw model result text. 원본 모델 결과 텍스트입니다.
- * @returns Pretty-printed JSON for the validated entries. 검증된 항목의 들여쓴 JSON입니다.
+ * @param rawResult - Raw model result text. 원본 모델 결과 텍스트.
+ * @returns Pretty-printed JSON for the validated entries. 검증된 항목의 들여쓴 JSON.
  */
 export function formatAutoOutput(rawResult: string): string {
   return JSON.stringify(parseAutoEntries(rawResult), null, 2);
@@ -321,13 +321,13 @@ export function formatAutoOutput(rawResult: string): string {
 
 /**
  * Appends one manual translation to the stored entries.
- * 수동 번역 하나를 저장된 항목 목록에 추가합니다.
+ * 수동 번역 하나를 저장된 항목 목록에 추가함.
  *
- * @param existing - Entries already stored. 이미 저장된 항목 목록입니다.
- * @param parsed - Validated manual translation. 검증된 수동 번역입니다.
- * @param bounds - Normalized bounds of the selected region. 선택한 영역의 정규화된 경계입니다.
- * @param fontSize - User-selected font size, where 0 means auto. 사용자가 선택한 글꼴 크기이며, 0은 자동입니다.
- * @returns New entry list including the appended entry. 추가된 항목을 포함한 새 항목 목록입니다.
+ * @param existing - Entries already stored. 이미 저장된 항목 목록.
+ * @param parsed - Validated manual translation. 검증된 수동 번역.
+ * @param bounds - Normalized bounds of the selected region. 선택한 영역의 정규화된 경계.
+ * @param fontSize - User-selected font size, where 0 means auto. 사용자가 선택한 글꼴 크기이며, 0은 자동.
+ * @returns New entry list including the appended entry. 추가된 항목을 포함한 새 항목 목록.
  */
 export function appendManualEntry(
   existing: ImageTransEntry[],
@@ -354,11 +354,11 @@ export function appendManualEntry(
 
 /**
  * Computes the normalized bounds of the current selection on the canvas.
- * 캔버스 위 현재 선택 영역의 정규화된 경계를 계산합니다.
+ * 캔버스 위 현재 선택 영역의 정규화된 경계를 계산함.
  *
- * @param selection - Selection overlay element. 선택 영역 오버레이 요소입니다.
- * @param canvas - Source canvas element. 원본 캔버스 요소입니다.
- * @returns Normalized bounds of the selection. 선택 영역의 정규화된 경계입니다.
+ * @param selection - Selection overlay element. 선택 영역 오버레이 요소.
+ * @param canvas - Source canvas element. 원본 캔버스 요소.
+ * @returns Normalized bounds of the selection. 선택 영역의 정규화된 경계.
  */
 export function getSelectionBounds(
   selection: HTMLDivElement,
@@ -376,13 +376,13 @@ export function getSelectionBounds(
 
 /**
  * Captures the image data for the selected mode.
- * 선택한 모드에 맞는 이미지 데이터를 캡처합니다.
+ * 선택한 모드에 맞는 이미지 데이터를 캡처함.
  *
- * @param mode - Translation mode. 번역 모드입니다.
- * @param canvas - Source canvas element. 원본 캔버스 요소입니다.
- * @param inputImage - Loaded source image, when present. 로드된 원본 이미지이며, 없으면 생략합니다.
- * @param selection - Selection overlay element, when present. 선택 영역 오버레이 요소이며, 없으면 생략합니다.
- * @returns Capture result with data URL and bounds, or an error message. 데이터 URL과 경계를 포함한 캡처 결과 또는 오류 메시지입니다.
+ * @param mode - Translation mode. 번역 모드.
+ * @param canvas - Source canvas element. 원본 캔버스 요소.
+ * @param inputImage - Loaded source image, when present. 로드된 원본 이미지, 없으면 생략.
+ * @param selection - Selection overlay element, when present. 선택 영역 오버레이 요소, 없으면 생략.
+ * @returns Capture result with data URL and bounds, or an error message. 데이터 URL과 경계를 포함한 캡처 결과 또는 오류 메시지.
  */
 export function captureImageData(
   mode: ImageTransMode,
@@ -430,8 +430,8 @@ export function captureImageData(
  * Creates an object URL from selected file bytes.
  * 선택한 파일 바이트로 객체 URL을 만듭니다.
  *
- * @param data - File bytes returned by the file picker. 파일 선택기에서 반환한 파일 바이트입니다.
- * @returns Object URL for the file bytes. 파일 바이트를 위한 객체 URL입니다.
+ * @param data - File bytes returned by the file picker. 파일 선택기에서 반환한 파일 바이트.
+ * @returns Object URL for the file bytes. 파일 바이트를 위한 객체 URL.
  */
 export function createFileObjectUrl(data: Uint8Array): string {
   return URL.createObjectURL(new Blob([asBuffer(data)]));
@@ -439,11 +439,11 @@ export function createFileObjectUrl(data: Uint8Array): string {
 
 /**
  * Draws the loaded image onto the canvas, returning whether drawing succeeded.
- * 로드된 이미지를 캔버스에 그려 성공 여부를 반환합니다.
+ * 로드된 이미지를 캔버스에 그려 성공 여부를 반환함.
  *
- * @param canvas - Target canvas element. 대상 캔버스 요소입니다.
- * @param image - Loaded source image. 로드된 원본 이미지입니다.
- * @returns `true` when a 2D context was available and the image was drawn. 2D 컨텍스트가 있고 이미지를 그렸을 때 `true`입니다.
+ * @param canvas - Target canvas element. 대상 캔버스 요소.
+ * @param image - Loaded source image. 로드된 원본 이미지.
+ * @returns `true` when a 2D context was available and the image was drawn. 2D 컨텍스트가 있고 이미지를 그렸을 때 `true`.
  */
 export function drawImageToCanvas(
   canvas: HTMLCanvasElement,
@@ -460,11 +460,11 @@ export function drawImageToCanvas(
 
 /**
  * Scales entry bounds to pixels when they use the 0 to 1 range.
- * 0부터 1 범위를 사용하는 항목 경계를 픽셀로 변환합니다.
+ * 0부터 1 범위를 사용하는 항목 경계를 픽셀로 변환함.
  *
- * @param entry - Entry whose bounds should be scaled. 경계를 변환할 항목입니다.
- * @param canvas - Canvas whose dimensions provide the scale. 배율의 기준이 되는 캔버스입니다.
- * @returns Pixel-space bounds. 픽셀 단위 경계입니다.
+ * @param entry - Entry whose bounds should be scaled. 경계를 변환할 항목.
+ * @param canvas - Canvas whose dimensions provide the scale. 배율의 기준이 되는 캔버스.
+ * @returns Pixel-space bounds. 픽셀 단위 경계.
  */
 export function scaleEntryBounds(
   entry: ImageTransEntry,
@@ -488,11 +488,11 @@ export function scaleEntryBounds(
 
 /**
  * Resolves the font size to try, honoring a smaller user-selected size.
- * 시도할 글꼴 크기를 정하며, 더 작은 사용자 선택 크기를 존중합니다.
+ * 시도할 글꼴 크기를 정하며, 더 작은 사용자 선택 크기를 존중함.
  *
- * @param candidate - Candidate size from the size list. 크기 목록에서 온 후보 크기입니다.
- * @param requested - User-selected size, when set. 설정된 사용자 선택 크기입니다.
- * @returns Font size to use for this attempt. 이번 시도에 사용할 글꼴 크기입니다.
+ * @param candidate - Candidate size from the size list. 크기 목록에서 온 후보 크기.
+ * @param requested - User-selected size, when set. 설정된 사용자 선택 크기.
+ * @returns Font size to use for this attempt. 이번 시도에 사용할 글꼴 크기.
  */
 export function resolveLayoutFontSize(
   candidate: number,
@@ -506,13 +506,13 @@ export function resolveLayoutFontSize(
 
 /**
  * Computes the horizontal position for a line, centering it when requested.
- * 줄의 수평 위치를 계산하며, 요청되면 가운데 정렬합니다.
+ * 줄의 수평 위치를 계산하며, 요청되면 가운데 정렬함.
  *
- * @param context - 2D canvas context used to measure text. 텍스트 측정에 사용하는 2D 캔버스 컨텍스트입니다.
- * @param entry - Entry being drawn. 그리고 있는 항목입니다.
- * @param bounds - Pixel-space bounds of the entry. 항목의 픽셀 단위 경계입니다.
- * @param line - Line text to position. 배치할 줄 텍스트입니다.
- * @returns Horizontal pixel position of the line. 줄의 수평 픽셀 위치입니다.
+ * @param context - 2D canvas context used to measure text. 텍스트 측정에 사용하는 2D 캔버스 컨텍스트.
+ * @param entry - Entry being drawn. 그리고 있는 항목.
+ * @param bounds - Pixel-space bounds of the entry. 항목의 픽셀 단위 경계.
+ * @param line - Line text to position. 배치할 줄 텍스트.
+ * @returns Horizontal pixel position of the line. 줄의 수평 픽셀 위치.
  */
 export function centeredLineX(
   context: CanvasRenderingContext2D,
@@ -529,7 +529,7 @@ export function centeredLineX(
 
 /**
  * Intermediate result of laying out one font size.
- * 글꼴 크기 하나를 배치한 중간 결과입니다.
+ * 글꼴 크기 하나를 배치한 중간 결과.
  */
 export type LayoutAttempt = {
   placements: TextPlacement[];
@@ -539,7 +539,7 @@ export type LayoutAttempt = {
 
 /**
  * Inputs needed to lay out wrapped lines for one font size.
- * 글꼴 크기 하나에 대한 줄 바꿈 줄 배치를 위한 입력입니다.
+ * 글꼴 크기 하나에 대한 줄 바꿈 줄 배치를 위한 입력.
  */
 export type LayoutRequest = {
   context: CanvasRenderingContext2D;
@@ -551,10 +551,10 @@ export type LayoutRequest = {
 
 /**
  * Lays out wrapped lines for one font size without adding the final line.
- * 최종 줄을 추가하지 않고 글꼴 크기 하나에 대한 줄 바꿈 줄을 배치합니다.
+ * 최종 줄을 추가하지 않고 글꼴 크기 하나에 대한 줄 바꿈 줄을 배치함.
  *
- * @param request - Layout inputs for this attempt. 이번 시도의 배치 입력입니다.
- * @returns Wrapped placements, final cursor, and pending line. 줄 바꿈된 배치, 최종 커서, 그리고 대기 중인 줄입니다.
+ * @param request - Layout inputs for this attempt. 이번 시도의 배치 입력.
+ * @returns Wrapped placements, final cursor, and pending line. 줄 바꿈된 배치, 최종 커서, 그리고 대기 중인 줄.
  */
 export function tryLayoutAtSize(request: LayoutRequest): LayoutAttempt {
   const { context, entry, bounds, fontFamily, fontSize } = request;
@@ -590,13 +590,13 @@ export function tryLayoutAtSize(request: LayoutRequest): LayoutAttempt {
 
 /**
  * Finds a font size and layout that fits the translation inside the entry box.
- * 번역 텍스트가 항목 상자 안에 들어가도록 글꼴 크기와 배치를 찾습니다.
+ * 번역 텍스트가 항목 상자 안에 들어가도록 글꼴 크기와 배치를 찾음.
  *
- * @param context - 2D canvas context used to measure and style text. 텍스트 측정과 스타일링에 사용하는 2D 캔버스 컨텍스트입니다.
- * @param entry - Entry whose translation should be fitted. 맞출 항목입니다.
- * @param bounds - Pixel-space bounds of the entry. 항목의 픽셀 단위 경계입니다.
- * @param fontFamily - Font family to use. 사용할 글꼴 패밀리입니다.
- * @returns Lines to draw with their pixel positions. 픽셀 위치와 함께 그릴 줄 목록입니다.
+ * @param context - 2D canvas context used to measure and style text. 텍스트 측정과 스타일링에 사용하는 2D 캔버스 컨텍스트.
+ * @param entry - Entry whose translation should be fitted. 맞출 항목.
+ * @param bounds - Pixel-space bounds of the entry. 항목의 픽셀 단위 경계.
+ * @param fontFamily - Font family to use. 사용할 글꼴 패밀리.
+ * @returns Lines to draw with their pixel positions. 픽셀 위치와 함께 그릴 줄 목록.
  */
 export function findTextLayout(
   context: CanvasRenderingContext2D,
@@ -636,10 +636,10 @@ export function findTextLayout(
  * Draws one entry's background and fitted translation on the canvas.
  * 캔버스에 항목 하나의 배경과 맞춘 번역을 그립니다.
  *
- * @param context - 2D canvas context. 2D 캔버스 컨텍스트입니다.
- * @param canvas - Canvas whose dimensions scale normalized bounds. 정규화된 경계를 배율 변환하는 캔버스입니다.
- * @param entry - Entry to draw. 그릴 항목입니다.
- * @param fontFamily - Font family to use. 사용할 글꼴 패밀리입니다.
+ * @param context - 2D canvas context. 2D 캔버스 컨텍스트.
+ * @param canvas - Canvas whose dimensions scale normalized bounds. 정규화된 경계를 배율 변환하는 캔버스.
+ * @param entry - Entry to draw. 그릴 항목.
+ * @param fontFamily - Font family to use. 사용할 글꼴 패밀리.
  */
 export function drawEntry(
   context: CanvasRenderingContext2D,
@@ -665,10 +665,10 @@ export function drawEntry(
  * Redraws the source image and all parsed entries on the canvas.
  * 캔버스에 원본 이미지와 파싱된 모든 항목을 다시 그립니다.
  *
- * @param canvas - Target canvas element. 대상 캔버스 요소입니다.
- * @param inputImage - Loaded source image. 로드된 원본 이미지입니다.
- * @param output - Stored JSON text to parse. 파싱할 저장된 JSON 텍스트입니다.
- * @param fontFamily - Font family to use. 사용할 글꼴 패밀리입니다.
+ * @param canvas - Target canvas element. 대상 캔버스 요소.
+ * @param inputImage - Loaded source image. 로드된 원본 이미지.
+ * @param output - Stored JSON text to parse. 파싱할 저장된 JSON 텍스트.
+ * @param fontFamily - Font family to use. 사용할 글꼴 패밀리.
  */
 export function renderImageTrans(
   canvas: HTMLCanvasElement | undefined,
@@ -693,12 +693,12 @@ export function renderImageTrans(
 
 /**
  * Begins a selection drag on the canvas.
- * 캔버스에서 선택 드래그를 시작합니다.
+ * 캔버스에서 선택 드래그를 시작함.
  *
- * @param canvas - Source canvas element. 원본 캔버스 요소입니다.
- * @param selection - Selection overlay element. 선택 영역 오버레이 요소입니다.
- * @param clientX - Pointer client X coordinate. 포인터의 클라이언트 X 좌표입니다.
- * @param clientY - Pointer client Y coordinate. 포인터의 클라이언트 Y 좌표입니다.
+ * @param canvas - Source canvas element. 원본 캔버스 요소.
+ * @param selection - Selection overlay element. 선택 영역 오버레이 요소.
+ * @param clientX - Pointer client X coordinate. 포인터의 클라이언트 X 좌표.
+ * @param clientY - Pointer client Y coordinate. 포인터의 클라이언트 Y 좌표.
  */
 export function startSelection(
   canvas: HTMLCanvasElement,
@@ -718,12 +718,12 @@ export function startSelection(
 
 /**
  * Updates the selection overlay while dragging.
- * 드래그하는 동안 선택 영역 오버레이를 업데이트합니다.
+ * 드래그하는 동안 선택 영역 오버레이를 업데이트함.
  *
- * @param canvas - Source canvas element. 원본 캔버스 요소입니다.
- * @param selection - Selection overlay element. 선택 영역 오버레이 요소입니다.
- * @param clientX - Pointer client X coordinate. 포인터의 클라이언트 X 좌표입니다.
- * @param clientY - Pointer client Y coordinate. 포인터의 클라이언트 Y 좌표입니다.
+ * @param canvas - Source canvas element. 원본 캔버스 요소.
+ * @param selection - Selection overlay element. 선택 영역 오버레이 요소.
+ * @param clientX - Pointer client X coordinate. 포인터의 클라이언트 X 좌표.
+ * @param clientY - Pointer client Y coordinate. 포인터의 클라이언트 Y 좌표.
  */
 export function updateSelection(
   canvas: HTMLCanvasElement,

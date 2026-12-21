@@ -28,9 +28,9 @@
 
     /**
      * Applies loaded NovelAI vibe data to the current settings.
-     * 불러온 NovelAI 바이브 데이터를 현재 설정에 적용합니다.
+     * 불러온 NovelAI 바이브 데이터를 현재 설정에 적용함.
      *
-     * @param vibeData - Validated vibe data to store. 저장할 검증된 바이브 데이터입니다.
+     * @param vibeData - Validated vibe data to store. 저장할 검증된 바이브 데이터.
      */
     function applyVibeData(vibeData: NaiVibeData): void {
         const config = appSettings.NAIImgConfig;
@@ -49,7 +49,7 @@
 
     /**
      * Handles selection and parsing of a NovelAI vibe transfer file.
-     * NovelAI 바이브 전송 파일 선택과 파싱을 처리합니다.
+     * NovelAI 바이브 전송 파일 선택과 파싱을 처리함.
      */
     async function handleVibeUpload(): Promise<void> {
         const file = await selectSingleFile(["naiv4vibe"]);
@@ -68,7 +68,7 @@
 
     /**
      * Updates the extracted information value after vibe model selection changes.
-     * 바이브 모델 선택이 바뀐 뒤 추출된 정보 값을 갱신합니다.
+     * 바이브 모델 선택이 바뀐 뒤 추출된 정보 값을 갱신함.
      */
     function handleVibeModelChange(): void {
         const config = appSettings.NAIImgConfig;

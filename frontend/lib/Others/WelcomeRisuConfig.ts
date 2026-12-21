@@ -1,14 +1,14 @@
-/** Onboarding stage identifier. 온보딩 단계 식별자입니다. */
+/** Onboarding stage identifier. 온보딩 단계 식별자. */
 export type WelcomeStage = "gateway" | "migration" | "quick-setup" | "done";
 
-/** Language option shown during onboarding. 온보딩 중 표시되는 언어 옵션입니다. */
+/** Language option shown during onboarding. 온보딩 중 표시되는 언어 옵션. */
 export interface WelcomeLanguage {
   code: string;
   label: string;
   flag: string;
 }
 
-/** Desktop AI provider option. 데스크톱 AI 제공자 옵션입니다. */
+/** Desktop AI provider option. 데스크톱 AI 제공자 옵션. */
 export interface WelcomeProvider {
   id: string;
   name: string;
@@ -19,7 +19,7 @@ export interface WelcomeProvider {
   keyPlaceholder: string;
 }
 
-/** Mobile AI provider option with compact badge text. 간단한 배지 문구가 있는 모바일 AI 제공자 옵션입니다. */
+/** Mobile AI provider option with compact badge text. 간단한 배지 문구가 있는 모바일 AI 제공자 옵션. */
 export interface WelcomeMobileProvider {
   id: string;
   name: string;
@@ -30,13 +30,13 @@ export interface WelcomeMobileProvider {
   keyPlaceholder: string;
 }
 
-/** Context token preset option. 컨텍스트 토큰 프리셋 옵션입니다. */
+/** Context token preset option. 컨텍스트 토큰 프리셋 옵션. */
 export interface WelcomeContextPreset {
   label: string;
   value: number;
 }
 
-/** Languages available during onboarding. 온보딩에서 사용할 수 있는 언어 목록입니다. */
+/** Languages available during onboarding. 온보딩에서 사용할 수 있는 언어 목록. */
 export const WELCOME_LANGUAGES: readonly WelcomeLanguage[] = [
   { code: "ko", label: "한국어", flag: "🇰🇷" },
   { code: "en", label: "English", flag: "🇺🇸" },
@@ -47,7 +47,7 @@ export const WELCOME_LANGUAGES: readonly WelcomeLanguage[] = [
   { code: "es", label: "Español", flag: "🇪🇸" },
 ];
 
-/** Language codes accepted for browser language auto-selection. 브라우저 언어 자동 선택에 허용되는 언어 코드입니다. */
+/** Language codes accepted for browser language auto-selection. 브라우저 언어 자동 선택에 허용되는 언어 코드. */
 export const WELCOME_USABLE_LANGS = [
   "de",
   "en",
@@ -58,7 +58,7 @@ export const WELCOME_USABLE_LANGS = [
   "es",
 ];
 
-/** Common context token quick chips. 공통 컨텍스트 토큰 빠른 선택 칩입니다. */
+/** Common context token quick chips. 공통 컨텍스트 토큰 빠른 선택 칩. */
 export const WELCOME_CONTEXT_PRESETS: readonly WelcomeContextPreset[] = [
   { label: "8k", value: 8192 },
   { label: "16k", value: 16384 },
@@ -68,7 +68,7 @@ export const WELCOME_CONTEXT_PRESETS: readonly WelcomeContextPreset[] = [
   { label: "200k", value: 200000 },
 ];
 
-/** Desktop provider catalog. 데스크톱 제공자 목록입니다. */
+/** Desktop provider catalog. 데스크톱 제공자 목록. */
 export const WELCOME_PROVIDERS: readonly WelcomeProvider[] = [
   {
     id: "claude",
@@ -154,7 +154,7 @@ export const WELCOME_PROVIDERS: readonly WelcomeProvider[] = [
   },
 ];
 
-/** Mobile provider catalog. 모바일 제공자 목록입니다. */
+/** Mobile provider catalog. 모바일 제공자 목록. */
 export const WELCOME_MOBILE_PROVIDERS: readonly WelcomeMobileProvider[] = [
   {
     id: "claude",

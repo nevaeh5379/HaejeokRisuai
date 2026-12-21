@@ -38,10 +38,10 @@ export type BulkTranslationOptions = {
 
 /**
  * Extracts the `text` field from one parsed JSON array entry when it is a string.
- * 파싱된 JSON 배열 항목에서 문자열 `text` 필드를 추출합니다.
+ * 파싱된 JSON 배열 항목에서 문자열 `text` 필드를 추출함.
  *
- * @param item - Parsed JSON value from the array. 배열에서 파싱된 JSON 값입니다.
- * @returns The text field or an empty string. 텍스트 필드 또는 빈 문자열입니다.
+ * @param item - Parsed JSON value from the array. 배열에서 파싱된 JSON 값.
+ * @returns The text field or an empty string. 텍스트 필드 또는 빈 문자열.
  */
 function getBulkItemText(item: BulkJsonValue): string {
   const parsed = bulkJsonItemSchema.safeParse(item);
@@ -53,10 +53,10 @@ function getBulkItemText(item: BulkJsonValue): string {
 
 /**
  * Splits bulk translator input into chunks while preserving the legacy JSON/plain-text mode.
- * 벌크 번역기 입력을 분할하며 기존 JSON/일반 텍스트 모드를 유지합니다.
+ * 벌크 번역기 입력을 분할하며 기존 JSON/일반 텍스트 모드를 유지함.
  *
- * @param rawInput - Raw text entered by the user. 사용자가 입력한 원본 텍스트입니다.
- * @returns Parsed chunks and whether JSON mode is active. 파싱된 청크와 JSON 모드 활성화 여부입니다.
+ * @param rawInput - Raw text entered by the user. 사용자가 입력한 원본 텍스트.
+ * @returns Parsed chunks and whether JSON mode is active. 파싱된 청크와 JSON 모드 활성화 여부.
  */
 function parseBulkInput(rawInput: string): BulkInput {
   try {
@@ -78,10 +78,10 @@ function parseBulkInput(rawInput: string): BulkInput {
  * Formats translated chunks back into either pretty JSON or double-newline text.
  * 번역된 청크를 들여쓰기된 JSON 또는 빈 줄 두 개로 구분된 텍스트로 되돌립니다.
  *
- * @param rawInput - Original raw input used for JSON mode. JSON 모드에 사용한 원본 입력입니다.
- * @param translatedChunks - Chunks translated so far. 지금까지 번역된 청크입니다.
- * @param jsonMode - Whether the input is handled as JSON. 입력을 JSON으로 처리할지 여부입니다.
- * @returns Formatted output text. 형식화된 출력 텍스트입니다.
+ * @param rawInput - Original raw input used for JSON mode. JSON 모드에 사용한 원본 입력.
+ * @param translatedChunks - Chunks translated so far. 지금까지 번역된 청크.
+ * @param jsonMode - Whether the input is handled as JSON. 입력을 JSON으로 처리할지 여부.
+ * @returns Formatted output text. 형식화된 출력 텍스트.
  */
 function formatBulkOutput(
   rawInput: string,
@@ -118,11 +118,11 @@ function formatBulkOutput(
 
 /**
  * Translates one non-empty chunk with optional previous-context notes.
- * 선택적 이전 문맥 메모와 함께 비어 있지 않은 청크 하나를 번역합니다.
+ * 선택적 이전 문맥 메모와 함께 비어 있지 않은 청크 하나를 번역함.
  *
- * @param chunk - Chunk text to translate. 번역할 청크 텍스트입니다.
- * @param context - Translation settings, context buffer, and progress callback. 번역 설정, 문맥 버퍼, 진행 콜백입니다.
- * @returns Translated chunk text. 번역된 청크 텍스트입니다.
+ * @param chunk - Chunk text to translate. 번역할 청크 텍스트.
+ * @param context - Translation settings, context buffer, and progress callback. 번역 설정, 문맥 버퍼, 진행 콜백.
+ * @returns Translated chunk text. 번역된 청크 텍스트.
  */
 async function translateChunkWithContext(
   chunk: string,
@@ -158,10 +158,10 @@ async function translateChunkWithContext(
 
 /**
  * Runs the bulk translation flow while reporting progress and incremental output.
- * 진행 상황과 점진적 출력을 보고하면서 벌크 번역 흐름을 실행합니다.
+ * 진행 상황과 점진적 출력을 보고하면서 벌크 번역 흐름을 실행함.
  *
- * @param options - Bulk translation input, settings, and callbacks. 벌크 번역 입력, 설정, 콜백입니다.
- * @returns Resolves when all chunks and the final output have been processed. 모든 청크와 최종 출력 처리가 끝나면 완료됩니다.
+ * @param options - Bulk translation input, settings, and callbacks. 벌크 번역 입력, 설정, 콜백.
+ * @returns Resolves when all chunks and the final output have been processed. 모든 청크와 최종 출력 처리가 끝나면 완료됨.
  */
 export async function translateBulk(
   options: BulkTranslationOptions,
@@ -203,7 +203,7 @@ export async function translateBulk(
       options.onOutput(format());
     } catch {
       // Incremental formatting errors are intentionally ignored.
-      // 증분 형식화 오류는 의도적으로 무시합니다.
+      // 증분 형식화 오류는 의도적으로 무시함.
     }
   }
 

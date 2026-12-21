@@ -13,7 +13,7 @@ import { alertClear, alertNormal, alertWait } from "../../ts/gui/alert";
 import { loadFullCharacter } from "./chatHelpers";
 
 /** Options needed to copy one rendered chat message. */
-/** 렌더링된 채팅 메시지 하나를 복사하는 데 필요한 옵션입니다. */
+/** 렌더링된 채팅 메시지 하나를 복사하는 데 필요한 옵션. */
 export interface CopyMessageOptions {
   copyText: string;
   activeCharacter: { readonly image?: string } | null;
@@ -28,10 +28,10 @@ export interface CopyMessageOptions {
 
 /**
  * Checks whether a URL may be embedded into copied rich HTML.
- * 복사된 리치 HTML에 포함할 수 있는 URL인지 확인합니다.
+ * 복사된 리치 HTML에 포함할 수 있는 URL인지 확인함.
  *
- * @param url - Candidate URL. 후보 URL입니다.
- * @returns True when the URL uses an allowed asset or web scheme. 허용된 자산 또는 웹 스킴이면 true입니다.
+ * @param url - Candidate URL. 후보 URL.
+ * @returns True when the URL uses an allowed asset or web scheme. 허용된 자산 또는 웹 스킴이면 true.
  */
 function isAllowedAssetUrl(url: string): boolean {
   return (
@@ -46,10 +46,10 @@ function isAllowedAssetUrl(url: string): boolean {
 
 /**
  * Reads a Blob as a data URL string.
- * Blob을 데이터 URL 문자열로 읽습니다.
+ * Blob을 데이터 URL 문자열로 읽음.
  *
- * @param blob - Blob to encode. 인코딩할 Blob입니다.
- * @returns Data URL string. 데이터 URL 문자열입니다.
+ * @param blob - Blob to encode. 인코딩할 Blob.
+ * @returns Data URL string. 데이터 URL 문자열.
  */
 function readBlobAsDataUrl(blob: Blob): Promise<string> {
   return new Promise<string>((resolve, reject) => {
@@ -68,10 +68,10 @@ function readBlobAsDataUrl(blob: Blob): Promise<string> {
 
 /**
  * Loads an HTML image and resolves after it decodes or fails.
- * HTML 이미지를 로드하고 디코딩 또는 실패 후 완료됩니다.
+ * HTML 이미지를 로드하고 디코딩 또는 실패 후 완료됨.
  *
- * @param source - Image source URL. 이미지 소스 URL입니다.
- * @returns Loaded image element. 로드된 이미지 요소입니다.
+ * @param source - Image source URL. 이미지 소스 URL.
+ * @returns Loaded image element. 로드된 이미지 요소.
  */
 function loadHtmlImage(source: string): Promise<HTMLImageElement> {
   return new Promise<HTMLImageElement>((resolve, reject) => {
@@ -85,12 +85,12 @@ function loadHtmlImage(source: string): Promise<HTMLImageElement> {
 
 /**
  * Fetches an image and converts it into a JPEG data URL.
- * 이미지를 가져와 JPEG 데이터 URL로 변환합니다.
+ * 이미지를 가져와 JPEG 데이터 URL로 변환함.
  *
- * @param url - Image URL to fetch. 가져올 이미지 URL입니다.
- * @param quality - JPEG encoding quality. JPEG 인코딩 품질입니다.
- * @param errorLabel - Label used when logging failures. 실패 로그에 사용할 라벨입니다.
- * @returns JPEG data URL, or null on failure. JPEG 데이터 URL 또는 실패 시 null입니다.
+ * @param url - Image URL to fetch. 가져올 이미지 URL.
+ * @param quality - JPEG encoding quality. JPEG 인코딩 품질.
+ * @param errorLabel - Label used when logging failures. 실패 로그에 사용할 라벨.
+ * @returns JPEG data URL, or null on failure. JPEG 데이터 URL 또는 실패 시 null.
  */
 async function fetchImageAsDataUrl(
   url: string,
@@ -119,12 +119,12 @@ async function fetchImageAsDataUrl(
 
 /**
  * Resolves an allowed image source into an embeddable data URL.
- * 허용된 이미지 소스를 포함 가능한 데이터 URL로 변환합니다.
+ * 허용된 이미지 소스를 포함 가능한 데이터 URL로 변환함.
  *
- * @param source - Source URL or data URL. 소스 URL 또는 데이터 URL입니다.
- * @param quality - JPEG encoding quality for fetched images. 가져온 이미지의 JPEG 품질입니다.
- * @param errorLabel - Label used when logging failures. 실패 로그에 사용할 라벨입니다.
- * @returns Embeddable data URL, or null when unavailable. 포함 가능한 데이터 URL 또는 사용할 수 없으면 null입니다.
+ * @param source - Source URL or data URL. 소스 URL 또는 데이터 URL.
+ * @param quality - JPEG encoding quality for fetched images. 가져온 이미지의 JPEG 품질.
+ * @param errorLabel - Label used when logging failures. 실패 로그에 사용할 라벨.
+ * @returns Embeddable data URL, or null when unavailable. 포함 가능한 데이터 URL 또는 사용할 수 없으면 null.
  */
 async function resolveIconSource(
   source: string,
@@ -138,10 +138,10 @@ async function resolveIconSource(
 
 /**
  * Applies theme colors to rendered message markup before rich copy.
- * 리치 복사 전에 렌더링된 메시지 마크업에 테마 색상을 적용합니다.
+ * 리치 복사 전에 렌더링된 메시지 마크업에 테마 색상을 적용함.
  *
- * @param doc - Parsed message document. 파싱된 메시지 문서입니다.
- * @param root - Root element containing theme CSS variables. 테마 CSS 변수를 가진 루트 요소입니다.
+ * @param doc - Parsed message document. 파싱된 메시지 문서.
+ * @param root - Root element containing theme CSS variables. 테마 CSS 변수를 가진 루트 요소.
  */
 function applyThemeStyles(doc: Document, root: HTMLElement): void {
   const rootStyle = root.style;
@@ -187,9 +187,9 @@ function applyThemeStyles(doc: Document, root: HTMLElement): void {
 
 /**
  * Inlines network images in a parsed document as JPEG data URLs.
- * 파싱된 문서의 네트워크 이미지를 JPEG 데이터 URL로 인라인합니다.
+ * 파싱된 문서의 네트워크 이미지를 JPEG 데이터 URL로 인라인함.
  *
- * @param doc - Parsed message document. 파싱된 메시지 문서입니다.
+ * @param doc - Parsed message document. 파싱된 메시지 문서.
  */
 async function inlineDocumentImages(doc: Document): Promise<void> {
   const images = doc.querySelectorAll("img");
@@ -218,11 +218,11 @@ async function inlineDocumentImages(doc: Document): Promise<void> {
 
 /**
  * Resolves the character avatar used in rich copy.
- * 리치 복사에 사용할 캐릭터 아바타를 결정합니다.
+ * 리치 복사에 사용할 캐릭터 아바타를 결정함.
  *
- * @param options - Copy options for the message. 메시지 복사 옵션입니다.
- * @param fullCharacter - Freshly loaded character fields. 새로 불러온 캐릭터 필드입니다.
- * @returns Avatar data URL or an empty string. 아바타 데이터 URL 또는 빈 문자열입니다.
+ * @param options - Copy options for the message. 메시지 복사 옵션.
+ * @param fullCharacter - Freshly loaded character fields. 새로 불러온 캐릭터 필드.
+ * @returns Avatar data URL or an empty string. 아바타 데이터 URL 또는 빈 문자열.
  */
 async function resolveCharacterAvatar(
   options: CopyMessageOptions,
@@ -242,9 +242,9 @@ async function resolveCharacterAvatar(
 
 /**
  * Resolves the current user's avatar into a data URL.
- * 현재 사용자의 아바타를 데이터 URL로 변환합니다.
+ * 현재 사용자의 아바타를 데이터 URL로 변환함.
  *
- * @returns User avatar data URL, or an empty string. 사용자 아바타 데이터 URL 또는 빈 문자열입니다.
+ * @returns User avatar data URL, or an empty string. 사용자 아바타 데이터 URL 또는 빈 문자열.
  */
 async function resolveUserAvatar(): Promise<string> {
   try {
@@ -262,11 +262,11 @@ async function resolveUserAvatar(): Promise<string> {
 
 /**
  * Resolves the model label shown in rich copy headers.
- * 리치 복사 헤더에 표시할 모델 라벨을 결정합니다.
+ * 리치 복사 헤더에 표시할 모델 라벨을 결정함.
  *
- * @param options - Copy options for the message. 메시지 복사 옵션입니다.
- * @param isUserMessage - Whether the message is from the user. 메시지가 사용자 발신인지 여부입니다.
- * @returns Model display label. 모델 표시 라벨입니다.
+ * @param options - Copy options for the message. 메시지 복사 옵션.
+ * @param isUserMessage - Whether the message is from the user. 메시지가 사용자 발신인지 여부.
+ * @returns Model display label. 모델 표시 라벨.
  */
 function resolveModelLabel(
   options: CopyMessageOptions,
@@ -282,11 +282,11 @@ function resolveModelLabel(
 
 /**
  * Resolves the avatar data URL and display name used in rich copy.
- * 리치 복사에 사용할 아바타 데이터 URL과 표시 이름을 결정합니다.
+ * 리치 복사에 사용할 아바타 데이터 URL과 표시 이름을 결정함.
  *
- * @param options - Copy options for the message. 메시지 복사 옵션입니다.
- * @param fullCharacter - Freshly loaded character fields. 새로 불러온 캐릭터 필드입니다.
- * @returns Avatar data, validity flag, display name, and model label. 아바타 데이터, 유효 여부, 표시 이름, 모델 라벨입니다.
+ * @param options - Copy options for the message. 메시지 복사 옵션.
+ * @param fullCharacter - Freshly loaded character fields. 새로 불러온 캐릭터 필드.
+ * @returns Avatar data, validity flag, display name, and model label. 아바타 데이터, 유효 여부, 표시 이름, 모델 라벨.
  */
 async function resolveAvatarAndNames(
   options: CopyMessageOptions,
@@ -320,13 +320,13 @@ async function resolveAvatarAndNames(
 
 /**
  * Builds the standalone HTML document copied to the rich clipboard.
- * 리치 클립보드에 복사할 독립형 HTML 문서를 생성합니다.
+ * 리치 클립보드에 복사할 독립형 HTML 문서를 생성함.
  *
- * @param doc - Parsed message document. 파싱된 메시지 문서입니다.
- * @param root - Root element providing theme variables. 테마 변수를 제공하는 루트 요소입니다.
- * @param avatar - Resolved avatar and name metadata. 결정된 아바타 및 이름 메타데이터입니다.
- * @param isUserMessage - Whether the message is from the user. 메시지가 사용자 발신인지 여부입니다.
- * @returns Complete rich copy HTML. 완성된 리치 복사 HTML입니다.
+ * @param doc - Parsed message document. 파싱된 메시지 문서.
+ * @param root - Root element providing theme variables. 테마 변수를 제공하는 루트 요소.
+ * @param avatar - Resolved avatar and name metadata. 결정된 아바타 및 이름 메타데이터.
+ * @param isUserMessage - Whether the message is from the user. 메시지가 사용자 발신인지 여부.
+ * @returns Complete rich copy HTML. 완성된 리치 복사 HTML.
  */
 function buildRichCopyHtml(
   doc: Document,
@@ -365,10 +365,10 @@ function buildRichCopyHtml(
 
 /**
  * Attempts to copy a message as both rich HTML and plain text.
- * 메시지를 리치 HTML과 일반 텍스트 둘 다로 복사합니다.
+ * 메시지를 리치 HTML과 일반 텍스트 둘 다로 복사함.
  *
- * @param options - Copy options for the message. 메시지 복사 옵션입니다.
- * @returns True when rich clipboard copying succeeded. 리치 클립보드 복사가 성공하면 true입니다.
+ * @param options - Copy options for the message. 메시지 복사 옵션.
+ * @returns True when rich clipboard copying succeeded. 리치 클립보드 복사가 성공하면 true.
  */
 async function copyRichMessage(options: CopyMessageOptions): Promise<boolean> {
   try {
@@ -411,9 +411,9 @@ async function copyRichMessage(options: CopyMessageOptions): Promise<boolean> {
 
 /**
  * Copies a message using the rich clipboard when available, otherwise plain text.
- * 가능하면 리치 클립보드를 사용하고 그렇지 않으면 일반 텍스트로 메시지를 복사합니다.
+ * 가능하면 리치 클립보드를 사용하고 그렇지 않으면 일반 텍스트로 메시지를 복사함.
  *
- * @param options - Copy options for the message. 메시지 복사 옵션입니다.
+ * @param options - Copy options for the message. 메시지 복사 옵션.
  */
 export async function copyMessage(options: CopyMessageOptions): Promise<void> {
   const clipboardWrite: unknown = window.navigator.clipboard.write;

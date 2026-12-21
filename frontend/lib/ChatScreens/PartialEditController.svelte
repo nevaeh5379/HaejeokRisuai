@@ -176,11 +176,11 @@
      * Builds the matching state for the resolved translation source, falling
      * back to the original message data.
      *
-     * 해석된 번역 소스에 대해 매칭 상태를 만들며, 원문 메시지 데이터를
-     * 대체값으로 사용합니다.
+     * 해석된 번역 소스의 매칭 상태를 만들며, 원문 메시지 데이터를
+     * 대체값으로 사용함.
      *
-     * @param translationContext - Resolved translation context, if any. 해석된 번역 컨텍스트(있는 경우)입니다.
-     * @returns Matching state bound to the source. 소스에 바인딩된 매칭 상태입니다.
+     * @param translationContext - Resolved translation context, if any. 해석된 번역 컨텍스트(있는 경우).
+     * @returns Matching state bound to the source. 소스에 바인딩된 매칭 상태.
      */
     function createSourceMatchingState(translationContext: { key: string; data: string } | null): MatchingState {
         const nextState = createMatchingState(messageData);
@@ -233,12 +233,12 @@
      * Proceeds automatically when a single unambiguous match exists and
      * otherwise opens the selection list for the current mode.
      *
-     * 명확한 단일 매치가 있으면 자동으로 진행되고, 그 외에는 현재 모드의
-     * 선택 목록을 엽니다.
+     * 명확한 단일 매치가 있으면 자동으로 진행하고, 그 외에는 현재 모드의
+     * 선택 목록을 엶.
      *
-     * @param mode - Edit or delete mode. 편집 또는 삭제 모드입니다.
-     * @param nextState - Matching state with found matches. 찾은 매치가 있는 매칭 상태입니다.
-     * @param proceedCallback - Callback for the chosen match. 선택된 매치의 콜백입니다.
+     * @param mode - Edit or delete mode. 편집 또는 삭제 모드.
+     * @param nextState - Matching state with found matches. 찾은 매치가 있는 매칭 상태.
+     * @param proceedCallback - Callback for the chosen match. 선택된 매치의 콜백.
      */
     function resolveSingleMatch(mode: MatchingMode, nextState: MatchingState, proceedCallback: (match: RangeResultWithContext) => void) {
         // Filter high-confidence matches

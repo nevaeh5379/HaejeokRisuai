@@ -172,11 +172,11 @@
 
     /**
      * Resolves the sidebar container visibility classes for the current layout.
-     * 현재 레이아웃에 대한 사이드바 컨테이너 표시 클래스를 결정합니다.
+     * 현재 레이아웃의 사이드바 컨테이너 표시 클래스를 결정함.
      *
-     * @param mobile - Whether the layout is mobile. 모바일 레이아웃인지 여부입니다.
-     * @param view - Active mobile view. 활성 모바일 뷰입니다.
-     * @returns Tailwind classes controlling sidebar visibility. 사이드바 표시를 제어하는 Tailwind 클래스입니다.
+     * @param mobile - Whether the layout is mobile. 모바일 레이아웃 여부.
+     * @param view - Active mobile view. 활성 모바일 뷰.
+     * @returns Tailwind classes controlling sidebar visibility. 사이드바 표시를 제어하는 Tailwind 클래스.
      */
     function getSidebarContainerClass(mobile: boolean, view: TableMobileView): string {
         if (!mobile) return 'flex h-full'
@@ -185,11 +185,11 @@
 
     /**
      * Resolves the table data container visibility classes for the current layout.
-     * 현재 레이아웃에 대한 테이블 데이터 컨테이너 표시 클래스를 결정합니다.
+     * 현재 레이아웃의 테이블 데이터 컨테이너 표시 클래스를 결정함.
      *
-     * @param mobile - Whether the layout is mobile. 모바일 레이아웃인지 여부입니다.
-     * @param view - Active mobile view. 활성 모바일 뷰입니다.
-     * @returns Tailwind classes controlling data panel visibility. 데이터 패널 표시를 제어하는 Tailwind 클래스입니다.
+     * @param mobile - Whether the layout is mobile. 모바일 레이아웃 여부.
+     * @param view - Active mobile view. 활성 모바일 뷰.
+     * @returns Tailwind classes controlling data panel visibility. 데이터 패널 표시를 제어하는 Tailwind 클래스.
      */
     function getDataContainerClass(mobile: boolean, view: TableMobileView): string {
         if (!mobile) return 'flex'

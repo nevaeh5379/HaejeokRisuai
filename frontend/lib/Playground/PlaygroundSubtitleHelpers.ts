@@ -19,13 +19,13 @@ import sendSound from "../../etc/send.mp3";
 
 /**
  * Mode used to transcribe and translate media.
- * 미디어를 전사하고 번역하는 데 사용하는 모드입니다.
+ * 미디어를 전사하고 번역하는 데 사용하는 모드.
  */
 export type SubtitleMode = "llm" | "whisper" | "whisperLocal";
 
 /**
  * One subtitle cue with start and end timestamps.
- * 시작과 종료 타임스탬프를 가진 자막 큐 하나입니다.
+ * 시작과 종료 타임스탬프를 가진 자막 큐 하나.
  */
 export type TranscribeObj = {
   start: string;
@@ -35,7 +35,7 @@ export type TranscribeObj = {
 
 /**
  * Subtitle settings read from the root setting store.
- * 루트 설정 저장소에서 읽은 자막 설정입니다.
+ * 루트 설정 저장소에서 읽은 자막 설정.
  */
 export type SubtitleSettings = {
   language: string;
@@ -45,7 +45,7 @@ export type SubtitleSettings = {
 
 /**
  * Summary of the active preset used for model selection.
- * 모델 선택에 사용하는 활성 프리셋의 요약입니다.
+ * 모델 선택에 사용하는 활성 프리셋의 요약.
  */
 export type PresetSummary = {
   id: string | null;
@@ -56,7 +56,7 @@ export type PresetSummary = {
 
 /**
  * One Whisper timestamp chunk validated from a local transcription result.
- * 로컬 전사 결과에서 검증된 Whisper 타임스탬프 청크 하나입니다.
+ * 로컬 전사 결과에서 검증된 Whisper 타임스탬프 청크 하나.
  */
 export type WhisperChunk = {
   timestamp: [number, number];
@@ -64,17 +64,17 @@ export type WhisperChunk = {
 };
 
 // Prompt used when the LLM transcribes and translates media.
-// LLM이 미디어를 전사하고 번역할 때 사용하는 프롬프트입니다.
+// LLM이 미디어를 전사하고 번역할 때 사용하는 프롬프트.
 export const LLM_MODE_PROMPT =
   "Transcribe and create a caption and timestamp of it, according to the user's audio or video input. inside a markdown code block. (prefix ```webvtt / postfix ```)\n\nFormat\n```\n[TIME] CONTENT\n```\n\nExample\n```\n[00:00] Hildy!\n[00:01] How are you?\n[00:03] Tell me, is the lord of the universe in?\n[00:07] Somebody must've stolen the crown jewels\n```\n\nStep 2. Generate another subtitle, this time, as a translation to {{slot}}, with same format with Step 1., using step 1 as ref.\n\n The translation must be in natural {{slot}}.\n\n Now, start (Hint: media length is {{slot::time}})";
 
 // Prompt used when Whisper provides the source subtitle.
-// Whisper가 원본 자막을 제공할 때 사용하는 프롬프트입니다.
+// Whisper가 원본 자막을 제공할 때 사용하는 프롬프트.
 export const WHISPER_MODE_PROMPT =
   "```\n{{slot::data}}\n``` Translate the following WEBVTT to natural {{slot}}, with keeping the timestamp and header, inside a markdown code block. (prefix ``` / postfix ```)";
 
 // Media extensions accepted by the file pickers.
-// 파일 선택기에서 허용하는 미디어 확장자입니다.
+// 파일 선택기에서 허용하는 미디어 확장자.
 export const MEDIA_FILE_EXTENSIONS: string[] = [
   "mp3",
   "ogg",
@@ -88,7 +88,7 @@ export const MEDIA_FILE_EXTENSIONS: string[] = [
 ];
 
 // Extensions treated as video rather than audio.
-// 오디오가 아닌 비디오로 취급하는 확장자입니다.
+// 오디오가 아닌 비디오로 취급하는 확장자.
 const VIDEO_FILE_EXTENSIONS: readonly string[] = [
   "mp4",
   "webm",
@@ -116,7 +116,7 @@ const whisperProgressSchema = z.looseObject({
 
 /**
  * Progress state accumulated while downloading the local Whisper model.
- * 로컬 Whisper 모델을 다운로드하는 동안 누적되는 진행 상태입니다.
+ * 로컬 Whisper 모델을 다운로드하는 동안 누적되는 진행 상태.
  */
 type WhisperProgressState = {
   [key: string]: {
@@ -129,10 +129,10 @@ type WhisperProgressState = {
 
 /**
  * Returns the prompt for the selected subtitle mode.
- * 선택한 자막 모드에 맞는 프롬프트를 반환합니다.
+ * 선택한 자막 모드에 맞는 프롬프트를 반환함.
  *
- * @param mode - Subtitle mode. 자막 모드입니다.
- * @returns Prompt for the mode. 모드에 맞는 프롬프트입니다.
+ * @param mode - Subtitle mode. 자막 모드.
+ * @returns Prompt for the mode. 모드에 맞는 프롬프트.
  */
 export function getPromptForMode(mode: SubtitleMode): string {
   return mode === "llm" ? LLM_MODE_PROMPT : WHISPER_MODE_PROMPT;
@@ -140,10 +140,10 @@ export function getPromptForMode(mode: SubtitleMode): string {
 
 /**
  * Merges stored subtitle settings over their defaults.
- * 저장된 자막 설정을 기본값 위에 병합합니다.
+ * 저장된 자막 설정을 기본값 위에 병합함.
  *
- * @param values - Partial stored values, when loaded. 로드된 부분 저장값입니다.
- * @returns Complete subtitle settings. 완전한 자막 설정입니다.
+ * @param values - Partial stored values, when loaded. 로드된 부분 저장값.
+ * @returns Complete subtitle settings. 완전한 자막 설정.
  */
 export function mergeSubtitleSettings(
   values:
@@ -159,9 +159,9 @@ export function mergeSubtitleSettings(
 
 /**
  * Preset summary used when no preset can be loaded.
- * 프리셋을 로드할 수 없을 때 사용하는 프리셋 요약입니다.
+ * 프리셋을 로드할 수 없을 때 사용하는 프리셋 요약.
  *
- * @returns Empty preset summary. 빈 프리셋 요약입니다.
+ * @returns Empty preset summary. 빈 프리셋 요약.
  */
 function emptyPresetSummary(): PresetSummary {
   return {
@@ -173,7 +173,7 @@ function emptyPresetSummary(): PresetSummary {
 }
 
 // Fields read from the active preset.
-// 활성 프리셋에서 읽는 필드입니다.
+// 활성 프리셋에서 읽는 필드.
 const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] =
   ["id", "position", "name", "image", ...PRESET_SETTING_KEYS];
 
@@ -181,9 +181,9 @@ const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] =
  * Builds a preset summary from a stored preset record.
  * 저장된 프리셋 레코드로부터 프리셋 요약을 만듭니다.
  *
- * @param id - Preset identifier. 프리셋 식별자입니다.
- * @param raw - Preset fields read from storage. 저장소에서 읽은 프리셋 필드입니다.
- * @returns Preset summary. 프리셋 요약입니다.
+ * @param id - Preset identifier. 프리셋 식별자.
+ * @param raw - Preset fields read from storage. 저장소에서 읽은 프리셋 필드.
+ * @returns Preset summary. 프리셋 요약.
  */
 function buildPresetSummary(
   id: string,
@@ -199,10 +199,10 @@ function buildPresetSummary(
 
 /**
  * Loads the active preset, falling back to the first stored preset.
- * 활성 프리셋을 로드하고, 없으면 저장된 첫 번째 프리셋으로 대체합니다.
+ * 활성 프리셋을 로드하고, 없으면 저장된 첫 번째 프리셋으로 대체함.
  *
- * @param sql - SQL storage handle. SQL 저장소 핸들입니다.
- * @returns Summary of the active or first preset. 활성 또는 첫 번째 프리셋의 요약입니다.
+ * @param sql - SQL storage handle. SQL 저장소 핸들.
+ * @returns Summary of the active or first preset. 활성 또는 첫 번째 프리셋의 요약.
  */
 export async function loadActivePresetSummary(
   sql: ISqlStorage,
@@ -227,10 +227,10 @@ export async function loadActivePresetSummary(
 
 /**
  * Returns whether the model supports both audio and video input.
- * 모델이 오디오와 비디오 입력을 모두 지원하는지 반환합니다.
+ * 모델이 오디오와 비디오 입력을 모두 지원하는지 반환함.
  *
- * @param modelInfo - Model metadata to inspect. 검사할 모델 메타데이터입니다.
- * @returns `true` when both audio and video input flags are present. 오디오와 비디오 입력 플래그가 모두 있을 때 `true`입니다.
+ * @param modelInfo - Model metadata to inspect. 검사할 모델 메타데이터.
+ * @returns `true` when both audio and video input flags are present. 오디오와 비디오 입력 플래그가 모두 있을 때 `true`.
  */
 export function supportsAudioAndVideo(modelInfo: LLMModel): boolean {
   return (
@@ -241,11 +241,11 @@ export function supportsAudioAndVideo(modelInfo: LLMModel): boolean {
 
 /**
  * Returns whether the model and settings enable streaming.
- * 모델과 설정이 스트리밍을 활성화하는지 반환합니다.
+ * 모델과 설정이 스트리밍을 활성화하는지 반환함.
  *
- * @param modelInfo - Model metadata to inspect. 검사할 모델 메타데이터입니다.
- * @param settings - Subtitle settings to inspect. 검사할 자막 설정입니다.
- * @returns `true` when streaming is supported and enabled. 스트리밍을 지원하고 활성화했을 때 `true`입니다.
+ * @param modelInfo - Model metadata to inspect. 검사할 모델 메타데이터.
+ * @param settings - Subtitle settings to inspect. 검사할 자막 설정.
+ * @returns `true` when streaming is supported and enabled. 스트리밍을 지원하고 활성화했을 때 `true`.
  */
 export function supportsStreaming(
   modelInfo: LLMModel,
@@ -258,10 +258,10 @@ export function supportsStreaming(
 
 /**
  * Extracts the lower-case extension from a file name.
- * 파일 이름에서 소문자 확장자를 추출합니다.
+ * 파일 이름에서 소문자 확장자를 추출함.
  *
- * @param fileName - File name to inspect. 검사할 파일 이름입니다.
- * @returns Extension without the dot, or an empty string when absent. 점이 없는 확장자이며, 없으면 빈 문자열입니다.
+ * @param fileName - File name to inspect. 검사할 파일 이름.
+ * @returns Extension without the dot, or an empty string when absent. 점이 없는 확장자이며, 없으면 빈 문자열.
  */
 export function getFileExtension(fileName: string): string {
   return fileName.split(".").pop() ?? "";
@@ -269,10 +269,10 @@ export function getFileExtension(fileName: string): string {
 
 /**
  * Returns whether a file extension denotes a video file.
- * 파일 확장자가 비디오 파일을 나타내는지 반환합니다.
+ * 파일 확장자가 비디오 파일을 나타내는지 반환함.
  *
- * @param extension - File extension without the dot. 점이 없는 파일 확장자입니다.
- * @returns `true` when the extension is a known video extension. 알려진 비디오 확장자일 때 `true`입니다.
+ * @param extension - File extension without the dot. 점이 없는 파일 확장자.
+ * @returns `true` when the extension is a known video extension. 알려진 비디오 확장자일 때 `true`.
  */
 export function isVideoExtension(extension: string): boolean {
   return VIDEO_FILE_EXTENSIONS.includes(extension);
@@ -280,10 +280,10 @@ export function isVideoExtension(extension: string): boolean {
 
 /**
  * Classifies a file as video or audio from its name.
- * 파일 이름을 기준으로 파일을 비디오 또는 오디오로 분류합니다.
+ * 파일 이름을 기준으로 파일을 비디오 또는 오디오로 분류함.
  *
- * @param fileName - File name to inspect. 검사할 파일 이름입니다.
- * @returns Media kind for the file. 파일의 미디어 종류입니다.
+ * @param fileName - File name to inspect. 검사할 파일 이름.
+ * @returns Media kind for the file. 파일의 미디어 종류.
  */
 export function getMediaKind(fileName: string): "video" | "audio" {
   return isVideoExtension(getFileExtension(fileName)) ? "video" : "audio";
@@ -293,8 +293,8 @@ export function getMediaKind(fileName: string): "video" | "audio" {
  * Builds a data URL for a picked media file.
  * 선택한 미디어 파일에 대한 데이터 URL을 만듭니다.
  *
- * @param file - Picked file with name and bytes. 이름과 바이트를 가진 선택한 파일입니다.
- * @returns Data URL containing the base64 file bytes. Base64 파일 바이트를 담은 데이터 URL입니다.
+ * @param file - Picked file with name and bytes. 이름과 바이트를 가진 선택한 파일.
+ * @returns Data URL containing the base64 file bytes. Base64 파일 바이트를 담은 데이터 URL.
  */
 export function buildMediaDataUrl(file: {
   name: string;
@@ -307,8 +307,8 @@ export function buildMediaDataUrl(file: {
  * Builds the multimodal payload for a picked media file.
  * 선택한 미디어 파일에 대한 멀티모달 페이로드를 만듭니다.
  *
- * @param file - Picked file with name and bytes. 이름과 바이트를 가진 선택한 파일입니다.
- * @returns Multimodal payload with kind and data URL. 종류와 데이터 URL을 가진 멀티모달 페이로드입니다.
+ * @param file - Picked file with name and bytes. 이름과 바이트를 가진 선택한 파일.
+ * @returns Multimodal payload with kind and data URL. 종류와 데이터 URL을 가진 멀티모달 페이로드.
  */
 export function buildMediaMultimodal(file: {
   name: string;
@@ -322,10 +322,10 @@ export function buildMediaMultimodal(file: {
 
 /**
  * Formats a duration in seconds as minutes and seconds.
- * 초 단위 시간을 분과 초로 형식화합니다.
+ * 초 단위 시간을 분과 초로 형식화함.
  *
- * @param seconds - Duration in seconds. 초 단위 지속 시간입니다.
- * @returns Formatted duration, or `unknown` when it is not a number. 형식화된 지속 시간이며, 숫자가 아니면 `unknown`입니다.
+ * @param seconds - Duration in seconds. 초 단위 지속 시간.
+ * @returns Formatted duration, or `unknown` when it is not a number. 형식화된 지속 시간이며, 숫자가 아니면 `unknown`.
  */
 export function formatVideoDuration(seconds: number): string {
   if (Number.isNaN(seconds)) {
@@ -336,10 +336,10 @@ export function formatVideoDuration(seconds: number): string {
 
 /**
  * Reads the duration of a media data URL.
- * 미디어 데이터 URL의 지속 시간을 읽습니다.
+ * 미디어 데이터 URL의 지속 시간을 읽음.
  *
- * @param dataUrl - Media data URL to probe. 확인할 미디어 데이터 URL입니다.
- * @returns Formatted media duration. 형식화된 미디어 지속 시간입니다.
+ * @param dataUrl - Media data URL to probe. 확인할 미디어 데이터 URL.
+ * @returns Formatted media duration. 형식화된 미디어 지속 시간.
  */
 export async function getVideoDuration(dataUrl: string): Promise<string> {
   const video = document.createElement("video");
@@ -357,10 +357,10 @@ export async function getVideoDuration(dataUrl: string): Promise<string> {
 
 /**
  * Returns whether a video file reports a usable duration.
- * 비디오 파일이 사용할 수 있는 지속 시간을 보고하는지 반환합니다.
+ * 비디오 파일이 사용할 수 있는 지속 시간을 보고하는지 반환함.
  *
- * @param file - Video file to probe. 확인할 비디오 파일입니다.
- * @returns `true` when the duration is a number. 지속 시간이 숫자일 때 `true`입니다.
+ * @param file - Video file to probe. 확인할 비디오 파일.
+ * @returns `true` when the duration is a number. 지속 시간이 숫자일 때 `true`.
  */
 export async function ensureVideoHasDuration(file: File): Promise<boolean> {
   const video = document.createElement("video");
@@ -382,11 +382,11 @@ export async function ensureVideoHasDuration(file: File): Promise<boolean> {
 
 /**
  * Reads a streaming chat response, keeping the latest chunk value.
- * 스트리밍 채팅 응답을 읽고 가장 최근 청크 값을 유지합니다.
+ * 스트리밍 채팅 응답을 읽고 가장 최근 청크 값을 유지함.
  *
- * @param reader - Reader for the streaming response. 스트리밍 응답의 리더입니다.
- * @param initial - Text used when the stream yields no chunks. 청크가 없을 때 사용할 텍스트입니다.
- * @returns Latest streamed text. 가장 최근에 스트리밍된 텍스트입니다.
+ * @param reader - Reader for the streaming response. 스트리밍 응답의 리더.
+ * @param initial - Text used when the stream yields no chunks. 청크가 없을 때 사용할 텍스트.
+ * @returns Latest streamed text. 가장 최근에 스트리밍된 텍스트.
  */
 export async function readStreamingText(
   reader: ReadableStreamDefaultReader<ChatStreamChunk>,
@@ -406,10 +406,10 @@ export async function readStreamingText(
 
 /**
  * Returns the last fenced code block body in the text.
- * 텍스트에서 마지막 펜스 코드 블록 본문을 반환합니다.
+ * 텍스트에서 마지막 펜스 코드 블록 본문을 반환함.
  *
- * @param text - Text that may contain fenced code blocks. 펜스 코드 블록이 있을 수 있는 텍스트입니다.
- * @returns Trimmed body of the last code block, or an empty string. 마지막 코드 블록 본문의 다듬은 값이며, 없으면 빈 문자열입니다.
+ * @param text - Text that may contain fenced code blocks. 펜스 코드 블록이 있을 수 있는 텍스트.
+ * @returns Trimmed body of the last code block, or an empty string. 마지막 코드 블록 본문의 다듬은 값이며, 없으면 빈 문자열.
  */
 export function extractLatestCodeBlock(text: string): string {
   let latest = "";
@@ -421,10 +421,10 @@ export function extractLatestCodeBlock(text: string): string {
 
 /**
  * Appends a closing fence when the trimmed text does not end with one.
- * 다듬은 텍스트가 닫는 펜스로 끝나지 않을 때 닫는 펜스를 추가합니다.
+ * 다듬은 텍스트가 닫는 펜스로 끝나지 않을 때 닫는 펜스를 추가함.
  *
- * @param text - Text to normalize. 정규화할 텍스트입니다.
- * @returns Text with a closing fence when needed. 필요하면 닫는 펜스가 붙은 텍스트입니다.
+ * @param text - Text to normalize. 정규화할 텍스트.
+ * @returns Text with a closing fence when needed. 필요하면 닫는 펜스가 붙은 텍스트.
  */
 export function ensureClosingFence(text: string): string {
   if (!text.trim().endsWith("```")) {
@@ -437,8 +437,8 @@ export function ensureClosingFence(text: string): string {
  * Builds a base64 WebVTT data URL from subtitle text.
  * 자막 텍스트로부터 Base64 WebVTT 데이터 URL을 만듭니다.
  *
- * @param text - WebVTT text. WebVTT 텍스트입니다.
- * @returns Base64 WebVTT data URL. Base64 WebVTT 데이터 URL입니다.
+ * @param text - WebVTT text. WebVTT 텍스트.
+ * @returns Base64 WebVTT data URL. Base64 WebVTT 데이터 URL.
  */
 export function toVttDataUrl(text: string): string {
   return `data:text/vtt;base64,${Buffer.from(text).toString("base64")}`;
@@ -448,8 +448,8 @@ export function toVttDataUrl(text: string): string {
  * Builds a base64 WAV data URL from file bytes.
  * 파일 바이트로부터 Base64 WAV 데이터 URL을 만듭니다.
  *
- * @param buffer - File bytes. 파일 바이트입니다.
- * @returns Base64 WAV data URL. Base64 WAV 데이터 URL입니다.
+ * @param buffer - File bytes. 파일 바이트.
+ * @returns Base64 WAV data URL. Base64 WAV 데이터 URL.
  */
 export function toAudioWavDataUrl(buffer: ArrayBuffer): string {
   return `data:audio/wav;base64,${Buffer.from(buffer).toString("base64")}`;
@@ -457,10 +457,10 @@ export function toAudioWavDataUrl(buffer: ArrayBuffer): string {
 
 /**
  * Converts bracketed timestamp lines into subtitle cues.
- * 대괄호 타임스탬프 줄을 자막 큐로 변환합니다.
+ * 대괄호 타임스탬프 줄을 자막 큐로 변환함.
  *
- * @param raw - Raw bracketed subtitle text. 원본 대괄호 자막 텍스트입니다.
- * @returns Subtitle cues in input order. 입력 순서의 자막 큐 목록입니다.
+ * @param raw - Raw bracketed subtitle text. 원본 대괄호 자막 텍스트.
+ * @returns Subtitle cues in input order. 입력 순서의 자막 큐 목록.
  */
 export function convertTransToObj(raw: string): TranscribeObj[] {
   const lines = raw
@@ -491,10 +491,10 @@ export function convertTransToObj(raw: string): TranscribeObj[] {
 
 /**
  * Converts WebVTT text into subtitle cues.
- * WebVTT 텍스트를 자막 큐로 변환합니다.
+ * WebVTT 텍스트를 자막 큐로 변환함.
  *
- * @param raw - Raw WebVTT text. 원본 WebVTT 텍스트입니다.
- * @returns Subtitle cues in input order. 입력 순서의 자막 큐 목록입니다.
+ * @param raw - Raw WebVTT text. 원본 WebVTT 텍스트.
+ * @returns Subtitle cues in input order. 입력 순서의 자막 큐 목록.
  */
 export function convertWebVTTtoObj(raw: string): TranscribeObj[] {
   const chunks = raw
@@ -519,10 +519,10 @@ export function convertWebVTTtoObj(raw: string): TranscribeObj[] {
 
 /**
  * Formats subtitle cues as WebVTT text.
- * 자막 큐를 WebVTT 텍스트로 형식화합니다.
+ * 자막 큐를 WebVTT 텍스트로 형식화함.
  *
- * @param obj - Subtitle cues to format. 형식화할 자막 큐 목록입니다.
- * @returns WebVTT text. WebVTT 텍스트입니다.
+ * @param obj - Subtitle cues to format. 형식화할 자막 큐 목록.
+ * @returns WebVTT text. WebVTT 텍스트.
  */
 export function makeWebVtt(obj: TranscribeObj[]): string {
   let vtt = "WEBVTT\n\n";
@@ -534,10 +534,10 @@ export function makeWebVtt(obj: TranscribeObj[]): string {
 
 /**
  * Converts WebVTT text into numbered SRT blocks.
- * WebVTT 텍스트를 번호가 매겨진 SRT 블록으로 변환합니다.
+ * WebVTT 텍스트를 번호가 매겨진 SRT 블록으로 변환함.
  *
- * @param text - WebVTT text to convert. 변환할 WebVTT 텍스트입니다.
- * @returns SRT blocks in input order. 입력 순서의 SRT 블록 목록입니다.
+ * @param text - WebVTT text to convert. 변환할 WebVTT 텍스트.
+ * @returns SRT blocks in input order. 입력 순서의 SRT 블록 목록.
  */
 export function webVttToSrt(text: string): string[] {
   return text
@@ -553,11 +553,11 @@ export function webVttToSrt(text: string): string[] {
 
 /**
  * Parses a local Whisper transcription result into timestamp chunks.
- * 로컬 Whisper 전사 결과를 타임스탬프 청크로 파싱합니다.
+ * 로컬 Whisper 전사 결과를 타임스탬프 청크로 파싱함.
  *
- * @param raw - Unknown transcription result from the pipeline. 파이프라인에서 온 알 수 없는 전사 결과입니다.
- * @returns Validated timestamp chunks. 검증된 타임스탬프 청크 목록입니다.
- * @throws When the result is not a valid transcription output. 결과가 유효한 전사 출력이 아닐 때 발생합니다.
+ * @param raw - Unknown transcription result from the pipeline. 파이프라인에서 온 알 수 없는 전사 결과.
+ * @returns Validated timestamp chunks. 검증된 타임스탬프 청크 목록.
+ * @throws When the result is not a valid transcription output. 결과가 유효한 전사 출력이 아닐 때 발생함.
  */
 export function parseWhisperChunks(raw: unknown): WhisperChunk[] {
   const candidate: unknown = Array.isArray(raw) ? raw[0] : raw;
@@ -567,10 +567,10 @@ export function parseWhisperChunks(raw: unknown): WhisperChunk[] {
 
 /**
  * Formats Whisper timestamp chunks as WebVTT text.
- * Whisper 타임스탬프 청크를 WebVTT 텍스트로 형식화합니다.
+ * Whisper 타임스탬프 청크를 WebVTT 텍스트로 형식화함.
  *
- * @param chunks - Timestamp chunks to format. 형식화할 타임스탬프 청크 목록입니다.
- * @returns WebVTT text. WebVTT 텍스트입니다.
+ * @param chunks - Timestamp chunks to format. 형식화할 타임스탬프 청크 목록.
+ * @returns WebVTT text. WebVTT 텍스트.
  */
 export function formatWhisperChunks(chunks: WhisperChunk[]): string {
   let vtt = "WEBVTT\n\n";
@@ -582,9 +582,9 @@ export function formatWhisperChunks(chunks: WhisperChunk[]): string {
 
 /**
  * Selects the local Whisper device from WebGPU availability.
- * WebGPU 사용 가능 여부를 기준으로 로컬 Whisper 장치를 선택합니다.
+ * WebGPU 사용 가능 여부를 기준으로 로컬 Whisper 장치를 선택함.
  *
- * @returns `webgpu` when available, otherwise `wasm`. 사용할 수 있으면 `webgpu`, 아니면 `wasm`입니다.
+ * @returns `webgpu` when available, otherwise `wasm`. 사용할 수 있으면 `webgpu`, 아니면 `wasm`.
  */
 export function detectWhisperDevice(): "webgpu" | "wasm" {
   return "gpu" in navigator ? "webgpu" : "wasm";
@@ -594,9 +594,9 @@ export function detectWhisperDevice(): "webgpu" | "wasm" {
  * Builds a progress callback that reports download progress as text.
  * 다운로드 진행 상황을 텍스트로 보고하는 진행 콜백을 만듭니다.
  *
- * @param stats - Progress state accumulated by the callback. 콜백이 누적하는 진행 상태입니다.
- * @param onProgress - Callback receiving formatted progress text. 형식화된 진행 텍스트를 받는 콜백입니다.
- * @returns Progress callback for the pipeline. 파이프라인용 진행 콜백입니다.
+ * @param stats - Progress state accumulated by the callback. 콜백이 누적하는 진행 상태.
+ * @param onProgress - Callback receiving formatted progress text. 형식화된 진행 텍스트를 받는 콜백.
+ * @returns Progress callback for the pipeline. 파이프라인용 진행 콜백.
  */
 export function createWhisperProgressHandler(
   stats: WhisperProgressState,
@@ -621,10 +621,10 @@ export function createWhisperProgressHandler(
 
 /**
  * Converts one float audio channel to 16-bit samples.
- * 부동소수점 오디오 채널 하나를 16비트 샘플로 변환합니다.
+ * 부동소수점 오디오 채널 하나를 16비트 샘플로 변환함.
  *
- * @param data - Float channel samples. 부동소수점 채널 샘플입니다.
- * @returns 16-bit samples for the channel. 채널의 16비트 샘플입니다.
+ * @param data - Float channel samples. 부동소수점 채널 샘플.
+ * @returns 16-bit samples for the channel. 채널의 16비트 샘플.
  */
 export function toInt16Channel(data: Float32Array): Int16Array {
   const samples = new Int16Array(data.length);
@@ -638,8 +638,8 @@ export function toInt16Channel(data: Float32Array): Int16Array {
  * Combines all channels of an audio buffer into one clamped mono channel.
  * 오디오 버퍼의 모든 채널을 하나의 제한된 모노 채널로 합칩니다.
  *
- * @param audioBuffer - Decoded audio buffer. 디코딩된 오디오 버퍼입니다.
- * @returns Combined mono samples clamped to -1 and 1. -1과 1로 제한된 합친 모노 샘플입니다.
+ * @param audioBuffer - Decoded audio buffer. 디코딩된 오디오 버퍼.
+ * @returns Combined mono samples clamped to -1 and 1. -1과 1로 제한된 합친 모노 샘플.
  */
 export function combineChannels(audioBuffer: AudioBuffer): Float32Array {
   const combined = new Float32Array(audioBuffer.getChannelData(0).length);
@@ -659,11 +659,11 @@ export function combineChannels(audioBuffer: AudioBuffer): Float32Array {
 
 /**
  * Decodes a video file and encodes its audio as an MP3 file.
- * 비디오 파일을 디코딩하고 오디오를 MP3 파일로 인코딩합니다.
+ * 비디오 파일을 디코딩하고 오디오를 MP3 파일로 인코딩함.
  *
- * @param file - Video file to convert. 변환할 비디오 파일입니다.
- * @param onProgress - Callback receiving conversion progress text. 변환 진행 텍스트를 받는 콜백입니다.
- * @returns MP3 file containing the extracted audio. 추출된 오디오를 담은 MP3 파일입니다.
+ * @param file - Video file to convert. 변환할 비디오 파일.
+ * @param onProgress - Callback receiving conversion progress text. 변환 진행 텍스트를 받는 콜백.
+ * @returns MP3 file containing the extracted audio. 추출된 오디오를 담은 MP3 파일.
  */
 export async function encodeVideoToMp3File(
   file: File,
@@ -700,11 +700,11 @@ export async function encodeVideoToMp3File(
 
 /**
  * Transcribes audio with the OpenAI Whisper API.
- * OpenAI Whisper API로 오디오를 전사합니다.
+ * OpenAI Whisper API로 오디오를 전사함.
  *
- * @param requestFile - Audio file to transcribe. 전사할 오디오 파일입니다.
- * @param openAIKey - OpenAI API key. OpenAI API 키입니다.
- * @returns WebVTT text returned by the API. API가 반환한 WebVTT 텍스트입니다.
+ * @param requestFile - Audio file to transcribe. 전사할 오디오 파일.
+ * @param openAIKey - OpenAI API key. OpenAI API 키.
+ * @returns WebVTT text returned by the API. API가 반환한 WebVTT 텍스트.
  */
 export async function transcribeWithOpenAI(
   requestFile: File,
@@ -726,12 +726,12 @@ export async function transcribeWithOpenAI(
 
 /**
  * Transcribes audio locally with the timestamped Whisper model.
- * 타임스탬프 Whisper 모델로 로컬에서 오디오를 전사합니다.
+ * 타임스탬프 Whisper 모델로 로컬에서 오디오를 전사함.
  *
- * @param file - Audio file to transcribe. 전사할 오디오 파일입니다.
- * @param sourceLang - Source language code, or `null` for auto-detection. 소스 언어 코드이며, `null`이면 자동 감지입니다.
- * @param onProgress - Callback receiving status and progress text. 상태와 진행 텍스트를 받는 콜백입니다.
- * @returns WebVTT text built from the transcription chunks. 전사 청크로 만든 WebVTT 텍스트입니다.
+ * @param file - Audio file to transcribe. 전사할 오디오 파일.
+ * @param sourceLang - Source language code, or `null` for auto-detection. 소스 언어 코드이며, `null`이면 자동 감지.
+ * @param onProgress - Callback receiving status and progress text. 상태와 진행 텍스트를 받는 콜백.
+ * @returns WebVTT text built from the transcription chunks. 전사 청크로 만든 WebVTT 텍스트.
  */
 export async function transcribeLocally(
   file: File,
@@ -774,7 +774,7 @@ export async function transcribeLocally(
 
 /**
  * Plays the send sound, ignoring playback failures.
- * 보내기 사운드를 재생하며 재생 실패는 무시합니다.
+ * 보내기 사운드를 재생하며 재생 실패는 무시함.
  */
 export function playSendSound(): void {
   const audio = new Audio(sendSound);
@@ -783,9 +783,9 @@ export function playSendSound(): void {
 
 /**
  * Asks for a download format and downloads the current subtitle text.
- * 다운로드 형식을 묻고 현재 자막 텍스트를 다운로드합니다.
+ * 다운로드 형식을 묻고 현재 자막 텍스트를 다운로드함.
  *
- * @param outputText - WebVTT text to download. 다운로드할 WebVTT 텍스트입니다.
+ * @param outputText - WebVTT text to download. 다운로드할 WebVTT 텍스트.
  */
 export async function downloadSubtitle(outputText: string): Promise<void> {
   const selection = await alertSelect(["WebVTT", "SRT"]);

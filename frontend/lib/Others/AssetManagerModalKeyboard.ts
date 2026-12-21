@@ -1,4 +1,7 @@
-/** Keyboard action resolved for the asset manager modal. 자산 관리자 모달에 대해 해석된 키보드 동작입니다. */
+/**
+ * Keyboard action resolved for the asset manager modal.
+ * 자산 관리자 모달에 대해 해석된 키보드 동작.
+ */
 export type AssetManagerKeyAction =
   | "escape"
   | "select-all"
@@ -7,13 +10,19 @@ export type AssetManagerKeyAction =
   | "inspector-next"
   | null;
 
-/** Selection context used to resolve modal keyboard actions. 모달 키보드 동작을 해석하는 선택 컨텍스트입니다. */
+/**
+ * Selection context used to resolve modal keyboard actions.
+ * 모달 키보드 동작을 해석하는 선택 컨텍스트.
+ */
 export interface AssetManagerKeyContext {
   hasSelection: boolean;
   hasInspecting: boolean;
 }
 
-/** Action callbacks used to execute a resolved modal keyboard action. 해석된 모달 키보드 동작을 실행하는 콜백입니다. */
+/**
+ * Action callbacks used to execute a resolved modal keyboard action.
+ * 해석된 모달 키보드 동작을 실행하는 콜백.
+ */
 export interface AssetManagerKeyHandlers {
   onEscape: () => void;
   onSelectAll: () => void;
@@ -24,10 +33,10 @@ export interface AssetManagerKeyHandlers {
 
 /**
  * Checks whether an event target is an editable text control.
- * 이벤트 대상이 편집 가능한 텍스트 컨트롤인지 확인합니다.
+ * 이벤트 대상이 편집 가능한 텍스트 컨트롤인지 확인함.
  *
- * @param target - Event target to inspect. 확인할 이벤트 대상입니다.
- * @returns Whether the target is a text input control. 텍스트 입력 컨트롤 여부입니다.
+ * @param target - Event target to inspect. 확인할 이벤트 대상.
+ * @returns Whether the target is a text input control. 텍스트 입력 컨트롤 여부.
  */
 export function isTextInputEventTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
@@ -38,10 +47,10 @@ export function isTextInputEventTarget(target: EventTarget | null): boolean {
 
 /**
  * Checks whether a keyboard event is the select-all shortcut.
- * 키보드 이벤트가 전체 선택 단축키인지 확인합니다.
+ * 키보드 이벤트가 전체 선택 단축키인지 확인함.
  *
- * @param event - Keyboard event to check. 확인할 키보드 이벤트입니다.
- * @returns Whether the select-all shortcut was pressed. 전체 선택 단축키 입력 여부입니다.
+ * @param event - Keyboard event to check. 확인할 키보드 이벤트.
+ * @returns Whether the select-all shortcut was pressed. 전체 선택 단축키 입력 여부.
  */
 function isSelectAllShortcut(event: KeyboardEvent): boolean {
   if (!event.ctrlKey && !event.metaKey) return false;
@@ -50,11 +59,11 @@ function isSelectAllShortcut(event: KeyboardEvent): boolean {
 
 /**
  * Resolves arrow-key navigation while the inspector is open.
- * 검사기가 열려 있을 때 화살표 키 탐색을 해석합니다.
+ * 검사기가 열려 있을 때 화살표 키 탐색을 해석함.
  *
- * @param event - Keyboard event to resolve. 해석할 키보드 이벤트입니다.
- * @param hasInspecting - Whether an asset is inspected. 자산 검사 중 여부입니다.
- * @returns Inspector navigation action or null. 검사기 탐색 동작 또는 null입니다.
+ * @param event - Keyboard event to resolve. 해석할 키보드 이벤트.
+ * @param hasInspecting - Whether an asset is inspected. 자산 검사 중 여부.
+ * @returns Inspector navigation action or null. 검사기 탐색 동작 또는 null.
  */
 function resolveInspectorNavigation(
   event: KeyboardEvent,
@@ -68,11 +77,11 @@ function resolveInspectorNavigation(
 
 /**
  * Resolves a keyboard event into one asset manager modal action.
- * 키보드 이벤트를 하나의 자산 관리자 모달 동작으로 해석합니다.
+ * 키보드 이벤트를 하나의 자산 관리자 모달 동작으로 해석함.
  *
- * @param event - Keyboard event to resolve. 해석할 키보드 이벤트입니다.
- * @param context - Current selection and inspector state. 현재 선택 및 검사기 상태입니다.
- * @returns Resolved action, or null when unhandled. 해석된 동작 또는 처리되지 않으면 null입니다.
+ * @param event - Keyboard event to resolve. 해석할 키보드 이벤트.
+ * @param context - Current selection and inspector state. 현재 선택 및 검사기 상태.
+ * @returns Resolved action, or null when unhandled. 해석된 동작 또는 처리되지 않으면 null.
  */
 export function resolveAssetManagerKeyAction(
   event: KeyboardEvent,
@@ -89,11 +98,11 @@ export function resolveAssetManagerKeyAction(
 
 /**
  * Resolves and dispatches a keyboard event to modal action callbacks.
- * 키보드 이벤트를 해석하고 모달 동작 콜백으로 전달합니다.
+ * 키보드 이벤트를 해석하고 모달 동작 콜백으로 전달함.
  *
- * @param event - Keyboard event to dispatch. 전달할 키보드 이벤트입니다.
- * @param context - Current selection and inspector state. 현재 선택 및 검사기 상태입니다.
- * @param handlers - Action callbacks. 동작 콜백입니다.
+ * @param event - Keyboard event to dispatch. 전달할 키보드 이벤트.
+ * @param context - Current selection and inspector state. 현재 선택 및 검사기 상태.
+ * @param handlers - Action callbacks. 동작 콜백.
  */
 export function dispatchAssetManagerKeyAction(
   event: KeyboardEvent,

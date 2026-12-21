@@ -12,7 +12,7 @@
         ctx: SettingContext;
     }
 
-    /** Option shape consumed by the segmented control. 세그먼트 컨트롤이 사용하는 옵션 형태입니다. */
+    /** Option shape consumed by the segmented control. 세그먼트 컨트롤이 사용하는 옵션 형태. */
     interface ProcessedSegmentOption {
         value: string | number;
         label: string;
@@ -21,7 +21,7 @@
     let { item, ctx }: Props = $props();
 
     // Transform options: filter by condition + resolve labelKey translations
-    // 옵션 변환: 조건으로 필터링하고 labelKey 번역을 해석합니다
+    // 옵션 변환: 조건으로 필터링하고 labelKey 번역을 해석함
     let processedOptions = $derived((item.options?.segmentOptions ?? [])
         .filter(opt => !opt.condition || opt.condition(ctx))
         .map(opt => ({
@@ -30,7 +30,7 @@
         })));
 
     // Store ↔ control bridge: values outside string/number fall back to the first option.
-    // 스토어 ↔ 컨트롤 브리지: 문자열/숫자가 아닌 값은 첫 옵션으로 대체됩니다.
+    // 스토어 ↔ 컨트롤 브리지: 문자열/숫자가 아닌 값은 첫 옵션으로 대체됨.
     let localValue = $derived.by<string | number>({
         get: () => {
             const value = getSettingValue(item, ctx);
@@ -48,7 +48,7 @@
     });
 
     // Reset value if current selection becomes hidden due to condition changes
-    // 조건 변경으로 현재 선택이 숨겨지면 값을 재설정합니다
+    // 조건 변경으로 현재 선택이 숨겨지면 값을 재설정함
     $effect(() => {
         const currentVal = untrack(() => localValue);
         if (processedOptions.length === 0) return;
@@ -58,11 +58,11 @@
 
     /**
      * Picks the fallback value when the current selection is no longer visible.
-     * 현재 선택이 더 이상 보이지 않을 때 대체 값을 선택합니다.
+     * 현재 선택이 더 이상 보이지 않을 때 대체 값을 선택함.
      *
-     * @param options - Visible processed options. 보이는 처리된 옵션들.
-     * @param current - Current value that is not among the options. 옵션 중에 없는 현재 값.
-     * @returns The closest numeric option value, or the last option value. 가장 가까운 숫자 옵션 값, 또는 마지막 옵션 값.
+     * @param options - Visible processed options. 표시 중인 처리된 옵션.
+     * @param current - Current value that is not among the options. 옵션에 없는 현재 값.
+     * @returns The closest numeric option value, or the last option value. 가장 가까운 숫자 옵션 값 또는 마지막 옵션 값.
      */
     function pickFallbackValue(options: ProcessedSegmentOption[], current: string | number): string | number {
         if (typeof current === 'number') {
@@ -74,11 +74,11 @@
 
     /**
      * Finds the numeric option value closest to the given target number.
-     * 주어진 목표 숫자와 가장 가까운 숫자 옵션 값을 찾습니다.
+     * 주어진 목표 숫자와 가장 가까운 숫자 옵션 값을 찾음.
      *
-     * @param options - Visible processed options. 보이는 처리된 옵션들.
+     * @param options - Visible processed options. 표시 중인 처리된 옵션.
      * @param current - Target number. 목표 숫자.
-     * @returns The closest numeric value, or `undefined` when no numeric option exists. 가장 가까운 숫자 값이며, 숫자 옵션이 없으면 `undefined`.
+     * @returns The closest numeric value, or `undefined` when no numeric option exists. 가장 가까운 숫자 값, 숫자 옵션이 없을 시 `undefined`.
      */
     function closestNumericValue(options: ProcessedSegmentOption[], current: number): number | undefined {
         let closest: number | undefined = undefined;

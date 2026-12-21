@@ -14,11 +14,10 @@
 
     /**
      * Reads the pointer coordinates from a mouse or touch event.
+     * 마우스 또는 터치 이벤트에서 포인터 좌표를 읽음.
      *
-     * 마우스 또는 터치 이벤트에서 포인터 좌표를 읽습니다.
-     *
-     * @param event - Mouse or touch event to read. 좌표를 읽을 마우스/터치 이벤트입니다.
-     * @returns Client coordinates of the pointer. 포인터의 클라이언트 좌표입니다.
+     * @param event - Mouse or touch event to read. 좌표를 읽을 마우스/터치 이벤트.
+     * @returns Client coordinates of the pointer. 포인터의 클라이언트 좌표.
      */
     function pointerCoords(event: MouseEvent | TouchEvent): { x: number; y: number } {
         if ('touches' in event) {

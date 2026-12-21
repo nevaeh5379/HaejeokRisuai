@@ -90,10 +90,10 @@
    * Determines whether a newly arrived character message should trigger a
    * scroll or unread reaction in the chat list.
    * 새로 도착한 캐릭터 메시지가 채팅 목록에서 스크롤 또는 안읽음 반응을
-   * 일으킬지 판단합니다.
+   * 일으킬지 판단함.
    *
-   * @param isSameChat - Whether the active chat room is unchanged since the previous sync. 이전 동기화 이후 활성 채팅방이 동일한지 여부입니다.
-   * @returns `true` when the latest message warrants a reaction. 최신 메시지에 반응해야 하면 `true`입니다.
+   * @param isSameChat - Whether the active chat room is unchanged since the previous sync. 이전 동기화 이후 활성 채팅방이 동일한지 여부.
+   * @returns `true` when the latest message warrants a reaction. 최신 메시지에 반응해야 하면 `true`.
    */
   function isNewMessageWorthReacting(isSameChat: boolean): boolean {
     return (
@@ -111,13 +111,13 @@
    * is anchored at index 0, so the latest message is not mounted and
    * firstElementChild is not the latest message. An unread indicator is shown
    * instead, even when alwaysScrollToNewMessage is enabled.
-   * 최신 메시지로 자동 스크롤할 수 있는지 판단합니다. 맨 위에서 읽는 중에는
-   * 스크롤을 금지합니다: 렌더 윈도우가 인덱스 0에 고정되어 있어 최신 메시지가
-   * 마운트되지 않고 firstElementChild가 최신 메시지가 아니기 때문입니다.
-   * alwaysScrollToNewMessage가 활성화되어 있어도 안읽음 표시를 대신합니다.
+   * 최신 메시지로 자동 스크롤할 수 있는지 판단함. 맨 위에서 읽는 중에는
+   * 렌더 윈도우가 인덱스 0에 고정되어 최신 메시지가 마운트되지 않고
+   * firstElementChild가 최신 메시지가 아니므로 스크롤을 금지함.
+   * alwaysScrollToNewMessage가 활성화되어 있어도 안읽음 표시를 대신함.
    *
-   * @param wasAtBottom - Whether the viewport was near the bottom before syncing. 동기화 전에 뷰포트가 하단 근처에 있었는지 여부입니다.
-   * @returns `true` when auto-scrolling to the latest message is permitted. 최신 메시지로 자동 스크롤이 허용되면 `true`입니다.
+   * @param wasAtBottom - Whether the viewport was near the bottom before syncing. 동기화 전에 뷰포트가 하단 근처에 있었는지 여부.
+   * @returns `true` when auto-scrolling to the latest message is permitted. 최신 메시지로 자동 스크롤이 허용되면 `true`.
    */
   function canAutoScrollToLatestMessage(wasAtBottom: boolean): boolean {
     return (
@@ -130,12 +130,12 @@
    * Reacts to newly arrived messages: shows the unread button when scrolling
    * is not allowed, logs an error when scrolling is allowed but no element is
    * mounted, and otherwise auto-scrolls to the latest message.
-   * 새로 도착한 메시지에 반응합니다: 자동 스크롤이 허용되지 않으면 안읽음
+   * 새로 도착한 메시지에 반응함. 자동 스크롤이 허용되지 않으면 안읽음
    * 버튼을 띄우고, 자동 스크롤이 허용됐지만 마운트된 요소가 없으면 에러를
-   * 기록하며, 그 외에는 최신 메시지로 자동 스크롤합니다.
+   * 기록하며, 그 외에는 최신 메시지로 자동 스크롤함.
    *
-   * @param isSameChat - Whether the active chat room is unchanged since the previous sync. 이전 동기화 이후 활성 채팅방이 동일한지 여부입니다.
-   * @param wasAtBottom - Whether the viewport was near the bottom before syncing. 동기화 전에 뷰포트가 하단 근처에 있었는지 여부입니다.
+   * @param isSameChat - Whether the active chat room is unchanged since the previous sync. 이전 동기화 이후 활성 채팅방이 동일한지 여부.
+   * @param wasAtBottom - Whether the viewport was near the bottom before syncing. 동기화 전에 뷰포트가 하단 근처에 있었는지 여부.
    */
   function reactToNewMessage(isSameChat: boolean, wasAtBottom: boolean): void {
     if (!isNewMessageWorthReacting(isSameChat)) return;

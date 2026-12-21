@@ -100,7 +100,7 @@
 
   /**
    * Persists the local character order to SQL storage and normalizes invalid entries.
-   * 로컬 캐릭터 순서를 SQL 저장소에 저장하고 유효하지 않은 항목을 정리합니다.
+   * 로컬 캐릭터 순서를 SQL 저장소에 저장하고 유효하지 않은 항목을 정리함.
    */
   async function persistCharacterOrder(): Promise<void> {
     const sql = await getSqlStorage();
@@ -182,7 +182,7 @@
 
 /**
  * Resets sidebar state and opens the home screen.
- * 사이드바 상태를 초기화하고 홈 화면을 엽니다.
+ * 사이드바 상태를 초기화하고 홈 화면을 염.
  */
   function goHome(): void {
     reseter();
@@ -193,7 +193,7 @@
 
 /**
  * Toggles or enters the playground screen.
- * 플레이그라운드 화면을 전환하거나 엽니다.
+ * 플레이그라운드 화면을 전환하거나 염.
  */
   function goPlayground(): void {
     reseter();
@@ -207,7 +207,7 @@
 
 /**
  * Toggles the settings panel while resetting sidebar state.
- * 사이드바 상태를 초기화하며 설정 패널을 전환합니다.
+ * 사이드바 상태를 초기화하며 설정 패널을 전환함.
  */
   function toggleSettings(): void {
     const wasOpen = get(settingsOpen);
@@ -217,7 +217,7 @@
 
 /**
  * Opens message search after resetting sidebar state.
- * 사이드바 상태를 초기화한 뒤 메시지 검색을 엽니다.
+ * 사이드바 상태를 초기화한 뒤 메시지 검색을 염.
  */
   function openSearch(): void {
     reseter();
@@ -226,7 +226,7 @@
 
 /**
  * Invokes a plugin hamburger-menu action.
- * 플러그인 햄버거 메뉴 작업을 실행합니다.
+ * 플러그인 햄버거 메뉴 작업을 실행함.
  */
   function openPlugin(menu: MenuDef): void {
     reseter();
@@ -323,7 +323,7 @@
 
 /**
  * Resets state and opens the character grid.
- * 상태를 초기화하고 캐릭터 그리드를 엽니다.
+ * 상태를 초기화하고 캐릭터 그리드를 염.
  */
   function openGridFromMenu(): void {
     reseter();
@@ -332,7 +332,7 @@
 
 /**
  * Opens or closes a sidebar folder.
- * 사이드바 폴더를 열거나 닫습니다.
+ * 사이드바 폴더를 열거나 닫음.
  */
   function toggleFolderOpen(folderId: string): void {
     if (openFolders.includes(folderId)) {
@@ -345,7 +345,7 @@
 
 /**
  * Opens the context menu for a folder avatar item.
- * 폴더 아바타 항목의 컨텍스트 메뉴를 엽니다.
+ * 폴더 아바타 항목의 컨텍스트 메뉴를 염.
  */
   function openFolderMenu(event: MouseEvent, item: SidebarItem): void {
     if (item.type !== "folder") return;
@@ -359,7 +359,7 @@
 
 /**
  * Starts preloading the side-chat panel chunk.
- * 사이드 채팅 패널 청크 프리로드를 시작합니다.
+ * 사이드 채팅 패널 청크 프리로드를 시작함.
  */
   function preloadSidebarPanel(): void {
     void preloadChatSidebarPanel();
@@ -536,7 +536,7 @@
 
 /**
  * Highlights a drop zone when a sidebar drag hovers over it.
- * 사이드바 드래그가 위에 있을 때 드롭 영역을 강조합니다.
+ * 사이드바 드래그가 위에 있을 때 드롭 영역을 강조함.
  */
   const handleDropZoneDragOver = (e: SidebarDragEvent) => {
     if (!getCurrentSidebarDrag(e)) {
@@ -550,7 +550,7 @@
 
 /**
  * Clears a drop zone highlight after dragging leaves.
- * 드래그가 떠난 뒤 드롭 영역 강조를 지웁니다.
+ * 드래그가 떠난 뒤 드롭 영역 강조를 지움.
  */
   const handleDropZoneDragLeave = (e: SidebarDragEvent) => {
     e.currentTarget.classList.remove("bg-green-500");
@@ -558,7 +558,7 @@
 
 /**
  * Drops a dragged sidebar item into a target position.
- * 드래그한 사이드바 항목을 대상 위치에 드롭합니다.
+ * 드래그한 사이드바 항목을 대상 위치에 드롭함.
  */
   const handleInsertDrop = (target: DropPosition, e: SidebarDragEvent) => {
     const drag = getCurrentSidebarDrag(e);

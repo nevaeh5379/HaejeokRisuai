@@ -42,8 +42,10 @@
       : "",
   );
 
-  /** Opens generation details for the current message. */
-  /** 현재 메시지의 생성 정보를 엽니다. */
+  /**
+   * Opens generation details for the current message.
+   * 현재 메시지의 생성 정보를 엶.
+   */
   function handleRequestInfo(): void {
     if (!renderedGenerationInfo) return;
     alertRequestData({
@@ -52,8 +54,10 @@
     });
   }
 
-  /** Saves or loads the translation editor depending on the current mode. */
-  /** 현재 모드에 따라 번역 편집기를 저장하거나 불러옵니다. */
+  /**
+   * Saves or loads the translation editor depending on the current mode.
+   * 현재 모드에 따라 번역 편집기를 저장하거나 불러옴.
+   */
   function handleTranslationEdit(): void {
     if (editTranslationMode) {
       void onSaveTranslationEdit();
@@ -62,8 +66,10 @@
     }
   }
 
-  /** Returns button styling for the translation editor toggle. */
-  /** 번역 편집기 토글의 버튼 스타일을 반환합니다. */
+  /**
+   * Returns button styling for the translation editor toggle.
+   * 번역 편집기 토글의 버튼 스타일을 반환함.
+   */
   function translationEditClass(): string {
     if (editTranslationMode) {
       return "text-blue-400 hover:ring-darkbutton hover:ring-3 hover:text-textcolor";

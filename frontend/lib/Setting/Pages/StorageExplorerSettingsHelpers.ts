@@ -5,7 +5,7 @@ import type {
 } from "./StorageExplorer/types";
 
 /** Editable backend form values derived from a server configuration.
- * 서버 구성에서 파생된 편집 가능한 백엔드 폼 값입니다. */
+ * 서버 구성에서 파생된 편집 가능한 백엔드 폼 값. */
 export interface StorageExplorerSettingsBackendForm {
     enabled: boolean;
     storageType: AssetStorageType;
@@ -22,7 +22,7 @@ export interface StorageExplorerSettingsBackendForm {
 }
 
 /** Loaded image candidate returned from the thumbnail lookup.
- * 썸네일 조회에서 반환된 로드 완료 이미지 후보입니다. */
+ * 썸네일 조회에서 반환된 로드 완료 이미지 후보. */
 export interface StorageExplorerSettingsImageCandidate {
     key: string;
     data: Uint8Array;
@@ -30,10 +30,10 @@ export interface StorageExplorerSettingsImageCandidate {
 
 /**
  * Converts an unknown thrown value into a readable display message.
- * 알 수 없는 예외 값을 읽기 쉬운 표시 메시지로 변환합니다.
+ * 알 수 없는 예외 값을 읽기 쉬운 표시 메시지로 변환함.
  *
- * @param error - Thrown error value. 발생한 오류 값입니다.
- * @returns Displayable error text. 표시 가능한 오류 텍스트입니다.
+ * @param error - Thrown error value. 발생한 오류 값.
+ * @returns Displayable error text. 표시 가능한 오류 텍스트.
  */
 export function getStorageExplorerSettingsErrorMessage(error: unknown): string {
     if (typeof error === "object" && error !== null && "message" in error) {
@@ -50,10 +50,10 @@ export function getStorageExplorerSettingsErrorMessage(error: unknown): string {
 
 /**
  * Creates the editable backend form state from a server configuration.
- * 서버 구성에서 편집 가능한 백엔드 폼 상태를 생성합니다.
+ * 서버 구성에서 편집 가능한 백엔드 폼 상태를 생성함.
  *
- * @param config - Persisted server configuration. 저장된 서버 구성입니다.
- * @returns Form state matching the backend configuration UI. 백엔드 구성 UI에 맞는 폼 상태입니다.
+ * @param config - Persisted server configuration. 저장된 서버 구성.
+ * @returns Form state matching the backend configuration UI. 백엔드 구성 UI에 맞는 폼 상태.
  */
 export function createStorageExplorerSettingsBackendForm(
     config: NodeS3ServerConfig,
@@ -76,11 +76,11 @@ export function createStorageExplorerSettingsBackendForm(
 
 /**
  * Resolves the storage target currently shown by the explorer.
- * 탐색기가 현재 표시할 저장 대상을 결정합니다.
+ * 탐색기가 현재 표시할 저장 대상을 결정함.
  *
- * @param storageType - Configured asset storage type. 구성된 자산 저장 유형입니다.
- * @param enabled - Whether the configured storage is enabled. 구성된 저장소의 활성화 여부입니다.
- * @returns The matching explorer view target. 일치하는 탐색기 표시 대상입니다.
+ * @param storageType - Configured asset storage type. 구성된 자산 저장 유형.
+ * @param enabled - Whether the configured storage is enabled. 구성된 저장소 활성화 여부.
+ * @returns The matching explorer view target. 일치하는 탐색기 표시 대상.
  */
 export function resolveStorageExplorerSettingsViewTarget(
     storageType: AssetStorageType,
@@ -96,12 +96,12 @@ export function resolveStorageExplorerSettingsViewTarget(
 }
 
 /**
- * Builds an image blob from raw asset bytes without type assertions.
- * 타입 단언 없이 원본 자산 바이트로 이미지 Blob을 생성합니다.
+ * Builds an image blob from raw asset bytes.
+ * 원본 자산 바이트로 이미지 Blob을 생성함.
  *
- * @param data - Raw image bytes. 원본 이미지 바이트입니다.
- * @param type - MIME type for the blob. Blob의 MIME 유형입니다.
- * @returns A blob backed by an owned buffer. 소유 버퍼로 구성된 Blob입니다.
+ * @param data - Raw image bytes. 원본 이미지 바이트.
+ * @param type - MIME type for the blob. Blob MIME 유형.
+ * @returns A blob backed by an owned buffer. 소유 버퍼로 구성된 Blob.
  */
 export function createStorageExplorerSettingsImageBlob(
     data: Uint8Array,
@@ -114,12 +114,12 @@ export function createStorageExplorerSettingsImageBlob(
 
 /**
  * Tries each candidate key until the first non-empty image is read.
- * 첫 번째 비어 있지 않은 이미지를 읽을 때까지 각 후보 키를 시도합니다.
+ * 첫 번째 비어 있지 않은 이미지를 읽을 때까지 각 후보 키를 시도함.
  *
- * @param candidates - Candidate storage keys. 후보 저장소 키 목록입니다.
- * @param read - Reader for one candidate key. 단일 후보 키 판독 함수입니다.
- * @param isCurrent - Whether the current load generation is still active. 현재 로드 세대가 유효한지 여부입니다.
- * @returns The loaded image candidate, or null when none is available. 로드된 이미지 후보 또는 없으면 null입니다.
+ * @param candidates - Candidate storage keys. 후보 저장소 키 목록.
+ * @param read - Reader for one candidate key. 단일 후보 키 판독 함수.
+ * @param isCurrent - Whether the current load generation is still active. 현재 로드 세대 유효 여부.
+ * @returns The loaded image candidate, or null when none is available. 로드된 이미지 후보, 없을 시 null.
  */
 export async function findStorageExplorerSettingsImage(
     candidates: readonly string[],

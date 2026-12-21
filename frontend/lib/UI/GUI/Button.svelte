@@ -18,11 +18,11 @@
 <script lang="ts">
     /**
      * Computes the visual style classes for the button variant.
-     * 버튼 변형에 대한 시각적 스타일 클래스를 계산합니다.
+     * 버튼 변형에 대한 시각적 스타일 클래스를 계산함.
      *
-     * @param styled - Button style variant. 버튼 스타일 변형입니다.
-     * @param selected - Whether the button is selected. 버튼 선택 여부입니다.
-     * @returns Tailwind class names for the variant. 변형에 대한 Tailwind 클래스 이름입니다.
+     * @param styled - Button style variant. 버튼 스타일 변형.
+     * @param selected - Whether the button is selected. 버튼 선택 여부.
+     * @returns Tailwind class names for the variant. 변형에 대한 Tailwind 클래스 이름.
      */
     function getButtonClass(styled: 'primary' | 'danger' | 'outlined', selected: boolean): string {
         if (styled === 'outlined') {

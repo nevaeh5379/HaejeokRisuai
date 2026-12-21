@@ -36,10 +36,10 @@
 
   /**
    * Resolves a group member's thumbnail image source.
-   * 그룹 구성원의 썸네일 이미지 소스를 조회합니다.
+   * 그룹 구성원의 썸네일 이미지 소스를 조회함.
    *
-   * @param charId - Group member character id. 그룹 구성원 캐릭터 ID입니다.
-   * @returns Image source string or empty string. 이미지 소스 문자열 또는 빈 문자열입니다.
+   * @param charId - Group member character id. 그룹 구성원 캐릭터 ID.
+   * @returns Image source string or empty string. 이미지 소스 문자열 또는 빈 문자열.
    */
   async function getGroupCharImage(charId: string): Promise<string> {
     const char = await findCharacterbyId(charId);

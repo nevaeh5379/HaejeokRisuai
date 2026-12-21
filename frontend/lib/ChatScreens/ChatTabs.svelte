@@ -1,7 +1,10 @@
 <script module lang="ts">
     import type { TauriChatDragPayload } from 'src/ts/desktop/tauriChatWindows';
 
-    /** Persisted state of an in-flight Tauri chat tab drag. 진행 중인 Tauri 채팅 탭 드래그의 상태입니다. */
+    /**
+     * Persisted state of an in-flight Tauri chat tab drag.
+     * 진행 중인 Tauri 채팅 탭 드래그의 상태.
+     */
     export interface TauriChatTabDragState {
         payload: TauriChatDragPayload;
         sourceGroupId: string;
@@ -57,11 +60,11 @@
 
     /**
      * Wraps the chat pane surface action so the layout key can act as a reactive trigger.
-     * 레이아웃 키가 반응형 트리거로 동작하도록 채팅 팬 표면 액션을 감쌉니다.
+     * 레이아웃 키가 반응형 트리거로 동작하도록 채팅 팬 표면 액션을 감쌈.
      *
-     * @param node - SVG surface element. SVG 표면 요소입니다.
-     * @param layoutKey - Reactive layout key. 반응형 레이아웃 키입니다.
-     * @returns Action lifecycle handlers. 액션 생명주기 핸들러입니다.
+     * @param node - SVG surface element. SVG 표면 요소.
+     * @param layoutKey - Reactive layout key. 반응형 레이아웃 키.
+     * @returns Action lifecycle handlers. 액션 생명주기 핸들러.
      */
     function chatPaneSurfaceAction(node: SVGSVGElement, layoutKey: string) {
         void layoutKey;
@@ -83,7 +86,10 @@
         allowSplit?: boolean;
     }
 
-    /** Mutable state of an in-flight pointer tab drag. 진행 중인 포인터 탭 드래그의 가변 상태입니다. */
+    /**
+     * Mutable state of an in-flight pointer tab drag.
+     * 진행 중인 포인터 탭 드래그의 가변 상태.
+     */
     interface TabDragState {
         tabId: string;
         sourceGroupId: string;
@@ -336,9 +342,9 @@
      * Moves the drag ghost to the cursor and clears the previous drop marker
      * and target from the drag state.
      *
-     * 드래그 고스트를 커서로 옮기고 이전 드롭 마커와 대상 상태를 정리합니다.
+     * 드래그 고스트를 커서로 옮기고 이전 드롭 마커와 대상 상태를 정리함.
      *
-     * @param activeDrag - Current drag state. 현재 드래그 상태입니다.
+     * @param activeDrag - Current drag state. 현재 드래그 상태.
      */
     function moveGhostAndClearDropTarget(activeDrag: TabDragState) {
         activeDrag.ghost?.style.setProperty('transform', `translate(${activeDrag.x + 12}px, ${activeDrag.y + 12}px)`);
@@ -373,9 +379,9 @@
      * current store and navigates when the active tab changed.
      *
      * 드래그된 탭을 새 Tauri 창에서 열고 현재 저장소에서 분리하며, 활성 탭이
-     * 바뀌면 이동합니다.
+     * 바뀌면 이동함.
      *
-     * @param tab - Tab being detached. 분리할 탭입니다.
+     * @param tab - Tab being detached. 분리할 탭.
      */
     async function detachTabToNewWindow(tab: ChatTab) {
         const label = getTabLabel(tab);
@@ -426,11 +432,11 @@
      * and may detach into another window.
      *
      * 완료된 Tauri 드래그에 그룹 내 드롭 대상이 없고 다른 창으로 분리할 수
-     * 있는지 보고합니다.
+     * 있는지 보고함.
      *
-     * @param activeDrag - Current drag state. 현재 드래그 상태입니다.
-     * @param completed - Whether the drag became active. 드래그가 활성되었는지 여부입니다.
-     * @returns Whether an outside-window detach may run. 창 밖 분리가 진행될 수 있으면 true입니다.
+     * @param activeDrag - Current drag state. 현재 드래그 상태.
+     * @param completed - Whether the drag became active. 드래그 활성 여부.
+     * @returns Whether an outside-window detach may run. 창 밖 분리 진행 가능 여부.
      */
     function canDetachTauriTab(activeDrag: TabDragState, completed: boolean): boolean {
         return completed && isTauri && !activeDrag.detaching && (!activeDrag.targetGroupId || activeDrag.targetIndex === undefined);
@@ -442,9 +448,9 @@
      * handled and the caller should stop.
      *
      * 대상 없는 드래그 후 Tauri 커서가 창 밖으로 나갔는지 확인하고, 그 경우
-     * 탭을 분리합니다. 드래그가 처리되어 호출 측이 멈춰야 하면 true를 반환합니다.
+     * 탭을 분리함. 드래그가 처리되어 호출 측이 멈춰야 하면 true를 반환함.
      *
-     * @returns Whether the drag was handled. 드래그가 처리되었는지 여부입니다.
+     * @returns Whether the drag was handled. 드래그 처리 여부.
      */
     async function tryDetachTauriTabOutsideWindow(): Promise<boolean> {
         try {
@@ -463,12 +469,12 @@
      * Moves the dropped tab into its target group and navigates when the
      * group changed.
      *
-     * 드롭된 탭을 대상 그룹으로 이동하고 그룹이 바뀌면 이동합니다.
+     * 드롭된 탭을 대상 그룹으로 이동하고 그룹이 바뀌면 이동함.
      *
-     * @param tabId - Dropped tab id. 드롭된 탭 id입니다.
-     * @param sourceGroupId - Group the drag started from. 드래그 시작 그룹입니다.
-     * @param targetGroupId - Group under the cursor. 커서 아래의 그룹입니다.
-     * @param targetIndex - Insertion index. 삽입 인덱스입니다.
+     * @param tabId - Dropped tab id. 드롭된 탭 id.
+     * @param sourceGroupId - Group the drag started from. 드래그 시작 그룹.
+     * @param targetGroupId - Group under the cursor. 커서 아래의 그룹.
+     * @param targetIndex - Insertion index. 삽입 인덱스.
      */
     async function moveDroppedTab(tabId: string, sourceGroupId: string, targetGroupId: string, targetIndex: number) {
         const moved = chatTabsStore.moveTab(tabId, targetGroupId, targetIndex);
@@ -608,11 +614,11 @@
      * under the cursor, move the current window, or open a new workspace
      * window with the tab — and runs the matching operation.
      *
-     * 놓여진 Tauri 드래그의 끝(커서 아래 창으로 이관, 현재 창 이동, 새 작업
-     * 창에서 탭 열기)을 판단하고 해당 작업을 실행합니다.
+     * 놓인 Tauri 드래그의 끝(커서 아래 창으로 이관, 현재 창 이동, 새 작업
+     * 창에서 탭 열기)을 판단하고 해당 작업을 실행함.
      *
-     * @param state - Drag state being resolved. 판단 중인 드래그 상태입니다.
-     * @param tab - Tab being dragged. 드래그 중인 탭입니다.
+     * @param state - Drag state being resolved. 판단 중인 드래그 상태.
+     * @param tab - Tab being dragged. 드래그 중인 탭.
      */
     async function resolveTauriMainTabDrop(state: TauriChatTabDragState, tab: ChatTab) {
         if (state.dropped || state.transferred) return;
@@ -701,10 +707,10 @@
      * Moves a locally dragged tab into this group and navigates when the
      * source group differs.
      *
-     * 로컬에서 드래그된 탭을 이 그룹으로 이동하고 시작 그룹이 다르면 이동합니다.
+     * 로컬에서 드래그된 탭을 이 그룹으로 이동하고 시작 그룹이 다르면 이동함.
      *
-     * @param localState - Local drag state. 로컬 드래그 상태입니다.
-     * @param targetIndex - Insertion index. 삽입 인덱스입니다.
+     * @param localState - Local drag state. 로컬 드래그 상태.
+     * @param targetIndex - Insertion index. 삽입 인덱스.
      */
     async function moveLocalDropTab(localState: TauriChatTabDragState, targetIndex: number) {
         const moved = chatTabsStore.moveTab(

@@ -87,10 +87,10 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
   /**
    * Widens chat memo identifiers to include legacy null markers for the first message.
-   * 첫 메시지에 대한 레거시 null 표식을 허용하도록 채팅 메모 식별자의 타입을 넓힙니다.
+   * 첫 메시지에 대한 레거시 null 표식을 허용하도록 채팅 메모 식별자의 타입을 넓힘.
    *
-   * @param targetSummary - Summary whose chat memos are read. / 채팅 메모를 읽을 요약입니다.
-   * @returns Chat memo identifiers, possibly including null. / null을 포함할 수 있는 채팅 메모 식별자 목록입니다.
+   * @param targetSummary - Summary whose chat memos are read. 채팅 메모를 읽을 요약.
+   * @returns Chat memo identifiers, possibly including null. null을 포함할 수 있는 채팅 메모 식별자 목록.
    */
   function getSummaryChatMemos(
     targetSummary: SerializableSummary,

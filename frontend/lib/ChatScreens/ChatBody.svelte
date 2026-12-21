@@ -63,7 +63,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
     /**
      * Exposes the received message name for parent tooling and debugging.
-     * 상위 도구 및 디버깅을 위해 수신한 메시지 이름을 반환합니다.
+     * 상위 도구 및 디버깅용 수신 메시지 이름을 반환함.
      */
     export function getMessageName(): string | undefined {
         return name
@@ -133,9 +133,9 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * Reads the minimal character fields ChatBody needs from SQL storage,
      * reusing the parent `DefaultChatScreen` context when available.
      * ChatBody에 필요한 최소 캐릭터 필드를 SQL 저장소에서 읽으며,
-     * 상위 `DefaultChatScreen` 컨텍스트가 있으면 이를 재사용합니다.
+     * 상위 `DefaultChatScreen` 컨텍스트가 있으면 재사용함.
      *
-     * @returns Minimal character fields, or null when no character is selected. 최소 캐릭터 필드이며, 선택된 캐릭터가 없으면 null입니다.
+     * @returns Minimal character fields, or null when no character is selected. 최소 캐릭터 필드. 선택된 캐릭터가 없으면 null.
      */
     async function readBodyCharacter(): Promise<BodyCharacterFields | null> {
         if (sharedChatScreen?.character) {
@@ -149,10 +149,10 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
     /**
      * Returns an object character prop as a render source, ignoring strings and null.
-     * 객체 타입의 `character` prop을 렌더링 소스로 반환하며, 문자열과 null은 무시합니다.
+     * 객체 타입의 `character` prop을 렌더링 소스로 반환하며, 문자열과 null은 무시함.
      *
-     * @param value - Character prop value. 캐릭터 prop 값입니다.
-     * @returns Renderable character source, or null when unavailable. 렌더링 가능한 캐릭터 소스이며, 사용할 수 없으면 null입니다.
+     * @param value - Character prop value. 캐릭터 prop 값.
+     * @returns Renderable character source, or null when unavailable. 렌더링 가능한 캐릭터 소스. 사용 불가 시 null.
      */
     function getProvidedCharacter(
         value: simpleCharacterArgument | string | null,
@@ -201,12 +201,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * when translation happens after HTML formatting.
      *
      * 번역이 HTML 서식화 뒤에 발생하는 경우 먼저 파싱한 뒤 메시지의
-     * LLM 번역 캐시를 조회합니다.
+     * LLM 번역 캐시를 조회함.
      *
-     * @param data - Message source text. 메시지 원문 텍스트입니다.
-     * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자입니다.
-     * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id입니다.
-     * @returns Cached translation, or null on a cache miss. 캐시된 번역이며, 캐시 미스면 null입니다.
+     * @param data - Message source text. 메시지 원문 텍스트.
+     * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자.
+     * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id.
+     * @returns Cached translation, or null on a cache miss. 캐시된 번역. 캐시 미스 시 null.
      */
     async function lookupLLMCache(data: string, charArg: string | simpleCharacterArgument, chatID: number): Promise<string | null> {
         if (appSettings.translateBeforeHTMLFormatting) {
@@ -220,13 +220,13 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * Decides whether the message should be translated: cached-only LLM mode
      * consults the cache, any other auto-translate mode accepts unconditionally.
      *
-     * 메시지를 번역할지 판단합니다: 캐시 전용 LLM 모드는 캐시를 참조하고,
-     * 그 외 자동 번역 모드는 조건 없이 허용합니다.
+     * 메시지 번역 여부를 판단함. 캐시 전용 LLM 모드는 캐시를 참조하고,
+     * 그 외 자동 번역 모드는 조건 없이 허용함.
      *
-     * @param data - Message source text. 메시지 원문 텍스트입니다.
-     * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자입니다.
-     * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id입니다.
-     * @returns Whether to translate the message. 메시지 번역 여부입니다.
+     * @param data - Message source text. 메시지 원문 텍스트.
+     * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자.
+     * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id.
+     * @returns Whether to translate the message. 메시지 번역 여부.
      */
     async function resolveTranslateFlag(data: string, charArg: string | simpleCharacterArgument, chatID: number): Promise<boolean> {
         if(appSettings.autoTranslateCachedOnly && appSettings.translatorType === 'llm'){
@@ -242,12 +242,12 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * around remote calls and remembering the character argument.
      *
      * 번역기 종류와 레거시 번역 설정에 따라 메시지 본문을 번역하며, 원거리
-     * 호출 주변에서 `translating` 표시를 토글하고 캐릭터 인자를 기억합니다.
+     * 호출 전후로 `translating` 표시를 토글하고 캐릭터 인자를 기억함.
      *
-     * @param data - Message source text. 메시지 원문 텍스트입니다.
-     * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자입니다.
-     * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id입니다.
-     * @returns Translated and marked-up message body. 번역 및 마크업된 메시지 본문입니다.
+     * @param data - Message source text. 메시지 원문 텍스트.
+     * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자.
+     * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id.
+     * @returns Translated and marked-up message body. 번역 및 마크업된 메시지 본문.
      */
     async function translateMessageBody(data: string, charArg: string | simpleCharacterArgument, chatID: number): Promise<string> {
         if(appSettings.translatorType === 'llm' && appSettings.translateBeforeHTMLFormatting){
@@ -277,10 +277,9 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
     /**
      * Shows the translation spinner unless pending content is preserved.
+     * 대기 중인 본문을 보존하는 경우가 아니면 번역 스피너를 표시함.
      *
-     * 대기 중인 본문을 보존하는 경우가 아니면 번역 스피너를 표시합니다.
-     *
-     * @param preservePendingContent - Whether the pending body is kept. 대기 중 본문을 보존하는지 여부입니다.
+     * @param preservePendingContent - Whether the pending body is kept. 대기 중 본문 보존 여부.
      */
     function showTranslationLoadingIndicator(preservePendingContent: boolean) {
         if (appSettings.showTranslationLoading && !preservePendingContent) {
@@ -292,14 +291,14 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * Handles a parsing failure: after the retry limit it surfaces the error
      * and returns the raw body, otherwise it retries with one more attempt.
      *
-     * 파싱 실패를 처리합니다: 재시도 한도를 초과하면 오류를 노출하고 원문
-     * 본문을 반환하며, 그 외에는 시도를 하나 늘려 재시도합니다.
+     * 파싱 실패를 처리함. 재시도 한도를 초과하면 오류를 노출하고 원문
+     * 본문을 반환하며, 그 외에는 시도를 하나 늘려 재시도함.
      *
-     * @param error - Caught failure value. 잡힌 실패 값입니다.
-     * @param data - Raw message body. 원문 메시지 본문입니다.
-     * @param tries - Attempts made so far. 현재까지의 시도 횟수입니다.
-     * @param options - Original parsing options. 원래 파싱 옵션입니다.
-     * @returns Retried result, or the raw body when retries are exhausted. 재시도 결과이며, 재시도 소진 시 원문 본문입니다.
+     * @param error - Caught failure value. 잡힌 실패 값.
+     * @param data - Raw message body. 원문 메시지 본문.
+     * @param tries - Attempts made so far. 현재까지의 시도 횟수.
+     * @param options - Original parsing options. 원래 파싱 옵션.
+     * @returns Retried result, or the raw body when retries are exhausted. 재시도 결과. 재시도 소진 시 원문 본문.
      */
     async function handleParseFailure(error: unknown, data: string, tries: number, options: MarkParsingOptions): Promise<string | undefined> {
         if(tries > 2){
@@ -319,13 +318,13 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * must stop and wait for the state change to re-trigger it.
      *
      * 바뀐 캐릭터/채팅을 기억하고 번역 판단을 조회한 뒤 `translated` 갱신을
-     * 예약합니다. 상태 변경이 markParsing을 다시 트리거하도록 기다려야 하면
-     * true를 반환합니다.
+     * 예약함. 상태 변경이 markParsing을 다시 트리거하도록 기다려야 하면
+     * true를 반환함.
      *
-     * @param data - Message source text. 메시지 원문 텍스트입니다.
-     * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자입니다.
-     * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id입니다.
-     * @returns Whether parsing must stop and wait. 파싱을 멈추고 대기해야 하면 true입니다.
+     * @param data - Message source text. 메시지 원문 텍스트.
+     * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자.
+     * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id.
+     * @returns Whether parsing must stop and wait. 파싱을 멈추고 대기해야 하면 true.
      */
     async function syncTranslateDecision(data: string, charArg: string | simpleCharacterArgument, chatID: number): Promise<boolean> {
         lastCharArg = charArg
@@ -392,9 +391,9 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * separator or is too short to match a stored chat asset.
      *
      * 자산 이름이 너무 길거나 스킴 구분자를 포함하거나 저장된 채팅 자산과
-     * 매칭하기에 너무 짧으면 true입니다.
+     * 매칭하기에 너무 짧으면 true를 반환함.
      *
-     * @param name - Lowercased asset name. 소문자화된 자산 이름입니다.
+     * @param name - Lowercased asset name. 소문자화된 자산 이름.
      */
     function isUnmatchableAssetName(name: string): boolean {
         return name.length > 200 || name.includes(':') || name.length < 3;
@@ -405,10 +404,10 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * updates its attributes in place.
      *
      * 메시지의 개별 이미지를 채팅 자산 카탈로그와 대조하고 속성을 제자리에서
-     * 갱신합니다.
+     * 갱신함.
      *
-     * @param img - Image element to update. 갱신할 이미지 요소입니다.
-     * @param currentCharacter - Character asset source. 캐릭터 자산 소스입니다.
+     * @param img - Image element to update. 갱신할 이미지 요소.
+     * @param currentCharacter - Character asset source. 캐릭터 자산 소스.
      */
     const processChatImage = async (img: HTMLImageElement, currentCharacter: BodyCharacterSource) => {
         const name = img.getAttribute('src')?.toLocaleLowerCase() || ''
@@ -585,9 +584,9 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * current binding.
      *
      * 현재 바인딩과 호스트 요소가 더 이상 일치하지 않는 삽화 슬롯을 마운트
-     * 해제합니다.
+     * 해제함.
      *
-     * @param hosts - Current binding hosts keyed by slot key. 슬롯 키로 매핑된 현재 바인딩 호스트입니다.
+     * @param hosts - Current binding hosts keyed by slot key. 슬롯 키로 매핑된 현재 바인딩 호스트.
      */
     function unmountStaleIllustrations(hosts: SvelteMap<string, IllustrationHost>) {
         for (const [key, mounted] of illustrationMounts) {
@@ -602,10 +601,10 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * parsing the target key with a concrete schema.
      *
      * 활성 마운트가 없는 바인딩에 대해 구체적인 스키마로 대상 키를 파싱하여
-     * IllustrationSlot 컴포넌트를 마운트합니다.
+     * IllustrationSlot 컴포넌트를 마운트함.
      *
-     * @param hosts - Current binding hosts keyed by slot key. 슬롯 키로 매핑된 현재 바인딩 호스트입니다.
-     * @param targetKey - Serialized execution target key. 직렬화된 실행 대상 키입니다.
+     * @param hosts - Current binding hosts keyed by slot key. 슬롯 키로 매핑된 현재 바인딩 호스트.
+     * @param targetKey - Serialized execution target key. 직렬화된 실행 대상 키.
      */
     function mountMissingIllustrations(hosts: SvelteMap<string, IllustrationHost>, targetKey: string) {
         for (const [key, { id, host }] of hosts) {
@@ -625,13 +624,13 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * Synchronizes mounted IllustrationSlot components with the current
      * binding list: stale slots are unmounted and missing slots are mounted.
      *
-     * 현재 바인딩 목록과 마운트된 IllustrationSlot 컴포넌트를 동기화합니다:
-     * 오래된 슬롯은 해제하고 없는 슬롯은 마운트합니다.
+     * 현재 바인딩 목록과 마운트된 IllustrationSlot 컴포넌트를 동기화함.
+     * 오래된 슬롯은 해제하고 없는 슬롯은 마운트함.
      *
-     * @param root - Parsed message root element. 파싱된 메시지 루트 요소입니다.
-     * @param targetKey - Serialized execution target key. 직렬화된 실행 대상 키입니다.
-     * @param bindings - Illustration bindings from the parser. 파서가 만든 삽화 바인딩입니다.
-     * @param rawStreaming - Whether raw streaming is rendered. 원본 스트리밍이 렌더링되는지 여부입니다.
+     * @param root - Parsed message root element. 파싱된 메시지 루트 요소.
+     * @param targetKey - Serialized execution target key. 직렬화된 실행 대상 키.
+     * @param bindings - Illustration bindings from the parser. 파서가 만든 삽화 바인딩.
+     * @param rawStreaming - Whether raw streaming is rendered. 원본 스트리밍 렌더링 여부.
      */
     function syncIllustrationMounts(root: HTMLElement | null | undefined, targetKey: string, bindings: IllustrationBinding[], rawStreaming: boolean) {
         const hosts = new SvelteMap<string, IllustrationHost>();

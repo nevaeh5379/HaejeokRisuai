@@ -221,9 +221,9 @@ bind:this={textareaInput}
 
     /**
      * Reads the popup editor open flag without control-flow narrowing.
-     * 제어 흐름 좁히기 없이 팝업 편집기 열림 플래그를 읽습니다.
+     * 제어 흐름 좁히기 없이 팝업 편집기 열림 플래그를 읽음.
      *
-     * @returns Whether the popup editor is currently open. 팝업 편집기가 현재 열려 있는지 여부입니다.
+     * @returns Whether the popup editor is currently open. 팝업 편집기 열림 여부.
      */
     function isPopupEditorOpen(): boolean {
         return popUpEditorStore.open
@@ -231,10 +231,10 @@ bind:this={textareaInput}
 
     /**
      * Finds autocomplete candidates from the current selection prefix.
-     * 현재 선택 영역 접두사에서 자동완성 후보를 찾습니다.
+     * 현재 선택 영역 접두사에서 자동완성 후보를 찾음.
      *
-     * @param range - Current DOM selection range. 현재 DOM 선택 범위입니다.
-     * @returns Matching candidates, or null when no query is active. 일치 후보 또는 활성 쿼리가 없으면 null입니다.
+     * @param range - Current DOM selection range. 현재 DOM 선택 범위.
+     * @returns Matching candidates, or null when no query is active. 일치 후보, 활성 쿼리가 없으면 null.
      */
     function findAutoCompleteCandidates(range: Range): string[] | null {
         const qValue = (range.startContainer).textContent ?? ''
@@ -287,10 +287,10 @@ bind:this={textareaInput}
 
     /**
      * Formats an autocomplete token for insertion into the editor.
-     * 편집기에 삽입할 자동완성 토큰의 형식을 지정합니다.
+     * 편집기에 삽입할 자동완성 토큰의 형식을 지정함.
      *
-     * @param content - Selected autocomplete token. 선택된 자동완성 토큰입니다.
-     * @returns Token wrapped for CBS insertion. CBS 삽입용으로 감싼 토큰입니다.
+     * @param content - Selected autocomplete token. 선택된 자동완성 토큰.
+     * @returns Token wrapped for CBS insertion. CBS 삽입용으로 감싼 토큰.
      */
     function formatAutoCompleteInsertion(content: string): string {
         if(content.endsWith(':')){
@@ -324,7 +324,7 @@ bind:this={textareaInput}
                 sel.collapse(range.startContainer, contentStart.length + insertedContent.length)
             } catch {
                 // Selection collapse is best-effort after replacing content.
-                // 내용 교체 후 선택 영역 접기는 최선 노력 방식입니다.
+                // 내용 교체 후 선택 영역 접기는 최선 노력 방식.
             }
             //invoke onInput
             
@@ -333,7 +333,7 @@ bind:this={textareaInput}
                 inputDom?.dispatchEvent(new Event('change'))
             } catch {
                 // Synthetic input/change dispatch is best-effort.
-                // 합성 input/change 이벤트 전달은 최선 노력 방식입니다.
+                // 합성 input/change 이벤트 전달은 최선 노력 방식.
             }
         }
     }
@@ -417,7 +417,7 @@ bind:this={textareaInput}
             div.dispatchEvent(new Event('change'))
         } catch {
             // Synthetic input/change dispatch is best-effort.
-            // 합성 input/change 이벤트 전달은 최선 노력 방식입니다.
+            // 합성 input/change 이벤트 전달은 최선 노력 방식.
         }
     }
         

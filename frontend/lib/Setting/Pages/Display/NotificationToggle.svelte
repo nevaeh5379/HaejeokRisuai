@@ -37,9 +37,9 @@
 
     /**
      * Persists the notification preference and updates local UI state.
-     * 알림 설정을 저장하고 로컬 UI 상태를 갱신합니다.
+     * 알림 설정을 저장하고 로컬 UI 상태를 갱신함.
      *
-     * @param enabled - Whether notifications should be enabled. 알림 활성화 여부입니다.
+     * @param enabled - Whether notifications should be enabled. 알림 활성화 여부.
      */
     async function saveNotification(enabled: boolean): Promise<void> {
         notification = enabled;
@@ -49,9 +49,9 @@
 
     /**
      * Applies a notification toggle change, requesting permission when enabling.
-     * 알림 토글 변경을 적용하며, 활성화 시 권한을 요청합니다.
+     * 알림 토글 변경을 적용하며, 활성화 시 권한을 요청함.
      *
-     * @param checked - Whether notifications should be enabled. 알림 활성화 여부입니다.
+     * @param checked - Whether notifications should be enabled. 알림 활성화 여부.
      */
     async function handleNotificationChange(checked: boolean): Promise<void> {
         if (!checked) {

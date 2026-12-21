@@ -76,11 +76,11 @@
 
     /**
      * Resolves the avatar image source for a bot stat entry.
-     * 봇 통계 항목의 아바타 이미지 소스를 결정합니다.
+     * 봇 통계 항목의 아바타 이미지 소스를 결정함.
      *
-     * @param bot - Bot statistics row. 봇 통계 행입니다.
-     * @param thumbnails - Cached thumbnail URL map. 캐시된 썸네일 URL 맵입니다.
-     * @returns Image source URL or null when unavailable. 사용 가능한 이미지 URL 또는 없을 때 null입니다.
+     * @param bot - Bot statistics row. 봇 통계 행.
+     * @param thumbnails - Cached thumbnail URL map. 캐시된 썸네일 URL 맵.
+     * @returns Image source URL or null when unavailable. 사용 가능한 이미지 URL, 없을 시 null.
      */
     function resolveAvatarSrc(bot: BotChatStats, thumbnails: Map<string, string>): string | null {
         if (bot.image?.startsWith('data:') || bot.image?.startsWith('http')) {

@@ -25,9 +25,9 @@
 
     /**
      * Runs either bulk or single-shot translation from the current form values.
-     * 현재 폼 값으로 벌크 번역 또는 단일 번역을 실행합니다.
+     * 현재 폼 값으로 벌크 번역 또는 단일 번역을 실행함.
      *
-     * @returns Resolves when the translation attempt finishes. 번역 시도가 끝나면 완료됩니다.
+     * @returns Resolves when the translation attempt finishes. 번역 시도가 끝나면 완료됨.
      */
     const handleTranslate = async () => {
         bulkProgressText = ''

@@ -1,6 +1,6 @@
 /**
  * Effect type keys that have dedicated form fields in the Trigger V2 editor.
- * Trigger V2 에디터에서 전용 폼 필드를 가지는 이펙트 유형 키 목록입니다.
+ * Trigger V2 에디터에서 전용 폼 필드를 가지는 이펙트 유형 키 목록.
  */
 const formEffectTypes = new Set<string>([
     'v2Calculate',
@@ -98,10 +98,10 @@ const formEffectTypes = new Set<string>([
 
 /**
  * Checks whether an effect type has a dedicated editor form.
- * 이펙트 유형에 전용 에디터 폼이 있는지 확인합니다.
+ * 이펙트 유형에 전용 에디터 폼이 있는지 확인함.
  *
- * @param type - Trigger effect type key. / 트리거 이펙트 유형 키입니다.
- * @returns True when a dedicated form exists. / 전용 폼이 있으면 true입니다.
+ * @param type - Trigger effect type key. 트리거 이펙트 유형 키.
+ * @returns True when a dedicated form exists. 전용 폼 존재 시 true.
  */
 export function isTriggerV2FormEffectType(type: string): boolean {
     return formEffectTypes.has(type);

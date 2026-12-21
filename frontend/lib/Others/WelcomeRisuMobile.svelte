@@ -62,7 +62,7 @@
 
   /**
    * Resolves a Paraglide message reactively when langTick increments.
-   * langTick이 증가할 때 반응형으로 Paraglide 메시지를 조회합니다.
+   * langTick이 증가할 때 반응형으로 Paraglide 메시지를 조회함.
    */
   function t(fn: () => string): string {
     void langTick;

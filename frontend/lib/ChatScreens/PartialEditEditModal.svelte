@@ -43,7 +43,7 @@
      * into view once the modal has settled.
      *
      * 모달이 안정화되면 텍스트 에어리어에 포커스를 주고 높이를 조정한 뒤
-     * 버튼 행을 뷰 안으로 스크롤합니다.
+     * 버튼 행을 뷰 안으로 스크롤함.
      */
     export function focusTextarea() {
         const textarea = textareaRef;

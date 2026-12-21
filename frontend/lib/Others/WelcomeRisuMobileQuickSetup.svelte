@@ -63,9 +63,9 @@
 
   /**
    * Selects a quick model and updates its matching provider.
-   * 빠른 모델을 선택하고 해당 제공자를 갱신합니다.
+   * 빠른 모델을 선택하고 해당 제공자를 갱신함.
    *
-   * @param modelId - Selected model identifier. 선택한 모델 식별자입니다.
+   * @param modelId - Selected model identifier. 선택한 모델 식별자.
    */
   function selectModelQuick(modelId: string) {
     modelName = modelId;
@@ -77,9 +77,9 @@
 
   /**
    * Applies a model selected from the model browser.
-   * 모델 브라우저에서 선택한 모델을 적용합니다.
+   * 모델 브라우저에서 선택한 모델을 적용함.
    *
-   * @param newModelId - Selected model identifier. 선택한 모델 식별자입니다.
+   * @param newModelId - Selected model identifier. 선택한 모델 식별자.
    */
   function handleModelBrowserChange(newModelId: string) {
     modelName = newModelId;

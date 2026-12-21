@@ -30,8 +30,10 @@ const colorKeySchema = z.enum([
   "darkcontrast",
 ]);
 
-/** All valid color palette keys in display order. */
-/** 표시 순서대로 정렬된 모든 유효한 색상 팔레트 키입니다. */
+/**
+ * All valid color palette keys in display order.
+ * 표시 순서대로 정렬된 모든 유효한 색상 팔레트 키.
+ */
 export const COLOR_KEYS: readonly ColorKey[] = colorKeySchema.options;
 
 const generationInfoSchema = z.object({
@@ -83,8 +85,10 @@ const backupEnvelopeSchema = z.object({
 
 const backupMessagesSchema = z.array(logMessageBackupSchema);
 
-/** Validated contents of a restored Log Exporter JSON backup. */
-/** 복원된 Log Exporter JSON 백업의 검증된 내용입니다. */
+/**
+ * Validated contents of a restored Log Exporter JSON backup.
+ * 복원된 Log Exporter JSON 백업의 검증된 내용.
+ */
 export interface ParsedLogExporterBackup {
   settings: unknown;
   messages: LogMessageData[] | null;
@@ -92,7 +96,7 @@ export interface ParsedLogExporterBackup {
 
 /**
  * Reads the string value from an input, textarea, or select event target.
- * input, textarea 또는 select 이벤트 대상에서 문자열 값을 읽어옵니다.
+ * input, textarea 또는 select 이벤트 대상에서 문자열 값을 읽음.
  */
 export function readEventValue(event: unknown): string {
   if (!(event instanceof Event)) return "";
@@ -109,7 +113,7 @@ export function readEventValue(event: unknown): string {
 
 /**
  * Reads the numeric value from an input-like event target.
- * 입력과 유사한 이벤트 대상에서 숫자 값을 읽어옵니다.
+ * 입력과 유사한 이벤트 대상에서 숫자 값을 읽음.
  */
 export function readEventNumber(event: unknown): number {
   return Number(readEventValue(event));
@@ -117,7 +121,7 @@ export function readEventNumber(event: unknown): number {
 
 /**
  * Resolves a select value against a list of typed option descriptors.
- * 타입이 지정된 옵션 목록을 기준으로 select 값을 해석합니다.
+ * 타입이 지정된 옵션 목록을 기준으로 select 값을 해석함.
  */
 export function selectOptionValue<T extends string>(
   value: string,
@@ -131,8 +135,8 @@ export function selectOptionValue<T extends string>(
 }
 
 /**
- * Parses a stored or submitted theme key with a safe fallback.
- * 저장되거나 제출된 테마 키를 안전한 기본값과 함께 파싱합니다.
+ * Parses a stored or submitted theme key with a fallback default.
+ * 저장되거나 제출된 테마 키를 기본값으로 폴백하여 파싱함.
  */
 export function parseThemeKey(value: string): ThemeKey {
   const parsed = themeKeySchema.safeParse(value);
@@ -140,8 +144,8 @@ export function parseThemeKey(value: string): ThemeKey {
 }
 
 /**
- * Parses a stored or submitted color key with a safe fallback.
- * 저장되거나 제출된 색상 키를 안전한 기본값과 함께 파싱합니다.
+ * Parses a stored or submitted color key with a fallback default.
+ * 저장되거나 제출된 색상 키를 기본값으로 폴백하여 파싱함.
  */
 export function parseColorKey(value: string): ColorKey {
   const parsed = colorKeySchema.safeParse(value);
@@ -150,7 +154,7 @@ export function parseColorKey(value: string): ColorKey {
 
 /**
  * Creates a mouse-like click event carrying a keyboard event's shift state.
- * 키보드 이벤트의 shift 상태를 담은 마우스 클릭 유사 이벤트를 생성합니다.
+ * 키보드 이벤트의 shift 상태를 담은 마우스 클릭 유사 이벤트를 생성함.
  */
 export function mouseEventFromKeyboard(event: KeyboardEvent): MouseEvent {
   return new MouseEvent("click", { shiftKey: event.shiftKey });
@@ -158,7 +162,7 @@ export function mouseEventFromKeyboard(event: KeyboardEvent): MouseEvent {
 
 /**
  * Returns a readable message for an unknown thrown value.
- * 알 수 없는 예외 값에 대해 읽을 수 있는 메시지를 반환합니다.
+ * 알 수 없는 예외 값에 대해 읽을 수 있는 메시지를 반환함.
  */
 export function describeUnknownError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -166,7 +170,7 @@ export function describeUnknownError(error: unknown): string {
 
 /**
  * Mirrors processed HTML into a content element without direct Svelte DOM access.
- * Svelte의 직접 DOM 접근 없이 처리된 HTML을 콘텐츠 요소에 반영합니다.
+ * Svelte의 직접 DOM 접근 없이 처리된 HTML을 콘텐츠 요소에 반영함.
  */
 export function syncElementHtml(element: HTMLElement, html: string): void {
   if (element.innerHTML !== html) {
@@ -176,7 +180,7 @@ export function syncElementHtml(element: HTMLElement, html: string): void {
 
 /**
  * Reads the current inner HTML from a content element.
- * 콘텐츠 요소의 현재 내부 HTML을 읽어옵니다.
+ * 콘텐츠 요소의 현재 내부 HTML을 읽음.
  */
 export function readElementHtml(element: HTMLElement): string {
   return element.innerHTML;
@@ -184,7 +188,7 @@ export function readElementHtml(element: HTMLElement): string {
 
 /**
  * Parses and validates a Log Exporter JSON backup file at the import boundary.
- * 가져오기 경계에서 Log Exporter JSON 백업 파일을 파싱하고 검증합니다.
+ * 가져오기 경계에서 Log Exporter JSON 백업 파일을 파싱하고 검증함.
  */
 export function parseLogExporterBackup(
   rawText: string,

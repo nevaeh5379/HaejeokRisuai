@@ -26,7 +26,7 @@
 
     /**
      * Toggles the local stop string list between enabled and disabled.
-     * 로컬 정지 문자열 목록을 활성화와 비활성화 사이에서 전환합니다.
+     * 로컬 정지 문자열 목록을 활성화와 비활성화 사이에서 전환함.
      */
     function toggleLocalStopStrings(): void {
         if (activePreset.localStopStrings === undefined) {
@@ -38,7 +38,7 @@
 
     /**
      * Adds an empty entry to the local stop string list.
-     * 로컬 정지 문자열 목록에 빈 항목을 추가합니다.
+     * 로컬 정지 문자열 목록에 빈 항목을 추가함.
      */
     function addLocalStopString(): void {
         const localStopStrings = activePreset.localStopStrings;
@@ -49,9 +49,9 @@
 
     /**
      * Removes the local stop string entry at the given index.
-     * 주어진 인덱스의 로컬 정지 문자열 항목을 제거합니다.
+     * 주어진 인덱스의 로컬 정지 문자열 항목을 제거함.
      *
-     * @param index - Index of the entry to remove. 제거할 항목의 인덱스입니다.
+     * @param index - Index of the entry to remove. 제거할 항목의 인덱스.
      */
     function removeLocalStopString(index: number): void {
         const localStopStrings = activePreset.localStopStrings;

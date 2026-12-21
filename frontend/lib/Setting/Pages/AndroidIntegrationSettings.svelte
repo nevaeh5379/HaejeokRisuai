@@ -37,9 +37,9 @@
 
     /**
      * Persists the widget bot display count to SQL storage.
-     * 위젯 봇 표시 개수를 SQL 저장소에 저장합니다.
+     * 위젯 봇 표시 개수를 SQL 저장소에 저장함.
      *
-     * @param count - Clamped bot count to persist. 저장할 보정된 봇 개수입니다.
+     * @param count - Clamped bot count to persist. 저장할 보정된 봇 개수.
      */
     async function saveBotCount(count: number): Promise<void> {
         const sql = await getSqlStorage();
@@ -60,9 +60,9 @@
      * Builds the status message for a widget pin request result.
      * 위젯 고정 요청 결과에 대한 상태 메시지를 만듭니다.
      *
-     * @param supported - Whether the launcher supports widget pin requests. 런처가 위젯 고정 요청을 지원하는지 여부입니다.
-     * @param accepted - Whether the launcher accepted the request. 런처가 요청을 받았는지 여부입니다.
-     * @returns Localized status message. 지역화된 상태 메시지입니다.
+     * @param supported - Whether the launcher supports widget pin requests. 런처가 위젯 고정 요청을 지원하는지 여부.
+     * @param accepted - Whether the launcher accepted the request. 런처가 요청을 받았는지 여부.
+     * @returns Localized status message. 지역화된 상태 메시지.
      */
     function widgetStatus(supported: boolean, accepted: boolean): string {
         if (!supported) {
@@ -78,8 +78,8 @@
      * Builds the status message for a Quick Settings tile request result.
      * 빠른 설정 타일 요청 결과에 대한 상태 메시지를 만듭니다.
      *
-     * @param supported - Whether programmatic tile requests are supported. 프로그래밍 방식 타일 요청이 지원되는지 여부입니다.
-     * @returns Localized status message. 지역화된 상태 메시지입니다.
+     * @param supported - Whether programmatic tile requests are supported. 프로그래밍 방식 타일 요청이 지원되는지 여부.
+     * @returns Localized status message. 지역화된 상태 메시지.
      */
     function tileStatus(supported: boolean): string {
         if (supported) {

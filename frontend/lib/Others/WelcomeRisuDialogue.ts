@@ -1,7 +1,7 @@
 import * as m from "src/paraglide/messages";
 import type { WelcomeStage } from "./WelcomeRisuConfig";
 
-/** Inputs that determine the companion dialogue. 동반자 대화를 결정하는 입력값입니다. */
+/** Inputs that determine the companion dialogue. 동반자 대화를 결정하는 입력값. */
 export interface WelcomeDialogueInput {
   migrationDone: boolean;
   isMigrating: boolean;
@@ -12,17 +12,17 @@ export interface WelcomeDialogueInput {
   hasDetectedLocalDb: boolean;
 }
 
-/** Reactive message resolver used by onboarding views. 온보딩 뷰에서 사용하는 반응형 메시지 조회 함수입니다. */
+/** Reactive message resolver used by onboarding views. 온보딩 뷰에서 사용하는 반응형 메시지 조회 함수. */
 export type WelcomeMessageResolver = (fn: () => string) => string;
 
 /**
  * Returns a localized message or its provided fallback.
- * 지역화 메시지 또는 제공된 대체 문구를 반환합니다.
+ * 지역화 메시지 또는 제공된 대체 문구를 반환함.
  *
- * @param t - Reactive message resolver. 반응형 메시지 조회 함수입니다.
- * @param fn - Message lookup function. 메시지 조회 함수입니다.
- * @param fallback - Text used when the lookup is empty. 조회 결과가 비어 있을 때 사용할 문구입니다.
- * @returns Resolved dialogue text. 결정된 대화 문구입니다.
+ * @param t - Reactive message resolver. 반응형 메시지 조회 함수.
+ * @param fn - Message lookup function. 메시지 조회 함수.
+ * @param fallback - Text used when the lookup is empty. 조회 결과가 비어 있을 때 사용할 문구.
+ * @returns Resolved dialogue text. 결정된 대화 문구.
  */
 function localized(
   t: WelcomeMessageResolver,
@@ -34,13 +34,13 @@ function localized(
 
 /**
  * Resolves shared migration status dialogue.
- * 공통 마이그레이션 상태 대화를 결정합니다.
+ * 공통 마이그레이션 상태 대화를 결정함.
  *
- * @param input - Current onboarding dialogue input. 현재 온보딩 대화 입력값입니다.
- * @param t - Reactive message resolver. 반응형 메시지 조회 함수입니다.
- * @param doneFallback - Fallback when migration succeeded. 마이그레이션 성공 시 대체 문구입니다.
- * @param failedFallback - Fallback when migration failed. 마이그레이션 실패 시 대체 문구입니다.
- * @returns Dialogue text, or null when no status override applies. 대화 문구 또는 상태 우선 문구가 없을 때 null입니다.
+ * @param input - Current onboarding dialogue input. 현재 온보딩 대화 입력값.
+ * @param t - Reactive message resolver. 반응형 메시지 조회 함수.
+ * @param doneFallback - Fallback when migration succeeded. 마이그레이션 성공 시 대체 문구.
+ * @param failedFallback - Fallback when migration failed. 마이그레이션 실패 시 대체 문구.
+ * @returns Dialogue text, or null when no status override applies. 대화 문구 또는 상태 우선 문구가 없을 때 null.
  */
 function resolveStatusDialogue(
   input: WelcomeDialogueInput,
@@ -65,11 +65,11 @@ function resolveStatusDialogue(
 
 /**
  * Resolves desktop quick-setup step dialogue.
- * 데스크톱 빠른 설정 단계 대화를 결정합니다.
+ * 데스크톱 빠른 설정 단계 대화를 결정함.
  *
- * @param quickStep - Active quick setup step. 현재 빠른 설정 단계입니다.
- * @param t - Reactive message resolver. 반응형 메시지 조회 함수입니다.
- * @returns Dialogue text for the current step. 현재 단계의 대화 문구입니다.
+ * @param quickStep - Active quick setup step. 현재 빠른 설정 단계.
+ * @param t - Reactive message resolver. 반응형 메시지 조회 함수.
+ * @returns Dialogue text for the current step. 현재 단계의 대화 문구.
  */
 function resolveDesktopQuickDialogue(
   quickStep: number,
@@ -108,11 +108,11 @@ function resolveDesktopQuickDialogue(
 
 /**
  * Resolves desktop dialogue after status overrides.
- * 상태 우선 문구 이후의 데스크톱 대화를 결정합니다.
+ * 상태 우선 문구 이후의 데스크톱 대화를 결정함.
  *
- * @param input - Current onboarding dialogue input. 현재 온보딩 대화 입력값입니다.
- * @param t - Reactive message resolver. 반응형 메시지 조회 함수입니다.
- * @returns Desktop dialogue text. 데스크톱 대화 문구입니다.
+ * @param input - Current onboarding dialogue input. 현재 온보딩 대화 입력값.
+ * @param t - Reactive message resolver. 반응형 메시지 조회 함수.
+ * @returns Desktop dialogue text. 데스크톱 대화 문구.
  */
 function resolveDesktopStageDialogue(
   input: WelcomeDialogueInput,
@@ -151,11 +151,11 @@ function resolveDesktopStageDialogue(
 
 /**
  * Resolves the desktop companion speech bubble text.
- * 데스크톱 동반자 말풍선 문구를 결정합니다.
+ * 데스크톱 동반자 말풍선 문구를 결정함.
  *
- * @param input - Current onboarding dialogue input. 현재 온보딩 대화 입력값입니다.
- * @param t - Reactive message resolver. 반응형 메시지 조회 함수입니다.
- * @returns Dialogue text for the Iris bubble. 아이리스 말풍선용 대화 문구입니다.
+ * @param input - Current onboarding dialogue input. 현재 온보딩 대화 입력값.
+ * @param t - Reactive message resolver. 반응형 메시지 조회 함수.
+ * @returns Dialogue text for the Iris bubble. 아이리스 말풍선용 대화 문구.
  */
 export function resolveDesktopIrisDialogue(
   input: WelcomeDialogueInput,
@@ -175,11 +175,11 @@ export function resolveDesktopIrisDialogue(
 
 /**
  * Resolves mobile quick-setup step dialogue.
- * 모바일 빠른 설정 단계 대화를 결정합니다.
+ * 모바일 빠른 설정 단계 대화를 결정함.
  *
- * @param quickStep - Active quick setup step. 현재 빠른 설정 단계입니다.
- * @param t - Reactive message resolver. 반응형 메시지 조회 함수입니다.
- * @returns Dialogue text for the current step. 현재 단계의 대화 문구입니다.
+ * @param quickStep - Active quick setup step. 현재 빠른 설정 단계.
+ * @param t - Reactive message resolver. 반응형 메시지 조회 함수.
+ * @returns Dialogue text for the current step. 현재 단계의 대화 문구.
  */
 function resolveMobileQuickDialogue(
   quickStep: number,
@@ -207,11 +207,11 @@ function resolveMobileQuickDialogue(
 
 /**
  * Resolves mobile dialogue after status overrides.
- * 상태 우선 문구 이후의 모바일 대화를 결정합니다.
+ * 상태 우선 문구 이후의 모바일 대화를 결정함.
  *
- * @param input - Current onboarding dialogue input. 현재 온보딩 대화 입력값입니다.
- * @param t - Reactive message resolver. 반응형 메시지 조회 함수입니다.
- * @returns Mobile dialogue text. 모바일 대화 문구입니다.
+ * @param input - Current onboarding dialogue input. 현재 온보딩 대화 입력값.
+ * @param t - Reactive message resolver. 반응형 메시지 조회 함수.
+ * @returns Mobile dialogue text. 모바일 대화 문구.
  */
 function resolveMobileStageDialogue(
   input: WelcomeDialogueInput,
@@ -250,11 +250,11 @@ function resolveMobileStageDialogue(
 
 /**
  * Resolves the mobile companion speech bubble text.
- * 모바일 동반자 말풍선 문구를 결정합니다.
+ * 모바일 동반자 말풍선 문구를 결정함.
  *
- * @param input - Current onboarding dialogue input. 현재 온보딩 대화 입력값입니다.
- * @param t - Reactive message resolver. 반응형 메시지 조회 함수입니다.
- * @returns Dialogue text for the Iris bubble. 아이리스 말풍선용 대화 문구입니다.
+ * @param input - Current onboarding dialogue input. 현재 온보딩 대화 입력값.
+ * @param t - Reactive message resolver. 반응형 메시지 조회 함수.
+ * @returns Dialogue text for the Iris bubble. 아이리스 말풍선용 대화 문구.
  */
 export function resolveMobileIrisDialogue(
   input: WelcomeDialogueInput,

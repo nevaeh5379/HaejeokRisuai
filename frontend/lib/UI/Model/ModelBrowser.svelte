@@ -125,11 +125,11 @@
 
   /**
    * Checks whether a model matches the lowercased search query.
-   * 모델이 소문자로 변환된 검색어와 일치하는지 확인합니다.
+   * 모델이 소문자로 변환된 검색어와 일치하는지 확인함.
    *
-   * @param model - Model to inspect. 검사할 모델입니다.
-   * @param query - Lowercased search query. 소문자로 변환된 검색어입니다.
-   * @returns `true` when the model matches the query. 모델이 검색어와 일치하면 `true`입니다.
+   * @param model - Model to inspect. 검사할 모델.
+   * @param query - Lowercased search query. 소문자로 변환된 검색어.
+   * @returns `true` when the model matches the query. 검색어 일치 시 `true`.
    */
   function matchesSearchQuery(model: LLMModel, query: string): boolean {
     const providerName = (ProviderNames.get(model.provider) || '').toLowerCase();
@@ -141,11 +141,11 @@
 
   /**
    * Filters models by the selected provider or special provider bucket.
-   * 선택한 공급자 또는 특수 공급자 버킷으로 모델을 필터링합니다.
+   * 선택한 공급자 또는 특수 공급자 버킷으로 모델을 필터링함.
    *
-   * @param models - Models to filter. 필터링할 모델 목록입니다.
-   * @param provider - Selected provider filter value. 선택한 공급자 필터 값입니다.
-   * @returns Models matching the provider filter. 공급자 필터와 일치하는 모델 목록입니다.
+   * @param models - Models to filter. 필터링할 모델 목록.
+   * @param provider - Selected provider filter value. 선택한 공급자 필터 값.
+   * @returns Models matching the provider filter. 공급자 필터와 일치하는 모델 목록.
    */
   function filterByProvider(models: LLMModel[], provider: string): LLMModel[] {
     if (provider === 'all') return models;
@@ -158,11 +158,11 @@
 
   /**
    * Filters models by the active category and preserves recent-model order.
-   * 활성 카테고리로 모델을 필터링하고 최근 모델 순서를 유지합니다.
+   * 활성 카테고리로 모델을 필터링하고 최근 모델 순서를 유지함.
    *
-   * @param models - Models to filter. 필터링할 모델 목록입니다.
-   * @param category - Active category filter. 활성 카테고리 필터입니다.
-   * @returns Models matching the category. 카테고리와 일치하는 모델 목록입니다.
+   * @param models - Models to filter. 필터링할 모델 목록.
+   * @param category - Active category filter. 활성 카테고리 필터.
+   * @returns Models matching the category. 카테고리와 일치하는 모델 목록.
    */
   function filterByCategory(models: LLMModel[], category: string): LLMModel[] {
     if (category === 'favorites') {
@@ -182,11 +182,11 @@
 
   /**
    * Filters models by the active capability tag.
-   * 활성 기능 태그로 모델을 필터링합니다.
+   * 활성 기능 태그로 모델을 필터링함.
    *
-   * @param models - Models to filter. 필터링할 모델 목록입니다.
-   * @param tag - Active tag filter. 활성 태그 필터입니다.
-   * @returns Models matching the tag. 태그와 일치하는 모델 목록입니다.
+   * @param models - Models to filter. 필터링할 모델 목록.
+   * @param tag - Active tag filter. 활성 태그 필터.
+   * @returns Models matching the tag. 태그와 일치하는 모델 목록.
    */
   function filterByTag(models: LLMModel[], tag: string): LLMModel[] {
     if (tag === 'vision') return models.filter(hasVision);

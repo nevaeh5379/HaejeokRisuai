@@ -42,7 +42,7 @@
 
     /**
      * Fetches WaveSpeed image models using the configured API key.
-     * 설정된 API 키로 WaveSpeed 이미지 모델을 가져옵니다.
+     * 설정된 API 키로 WaveSpeed 이미지 모델을 가져옴.
      */
     async function fetchWavespeedModels(): Promise<void> {
         if (
@@ -93,7 +93,7 @@
 
     /**
      * Resets incompatible WaveSpeed options after model selection changes.
-     * 모델 선택이 바뀐 뒤 호환되지 않는 WaveSpeed 옵션을 초기화합니다.
+     * 모델 선택이 바뀐 뒤 호환되지 않는 WaveSpeed 옵션을 초기화함.
      */
     function handleModelChange(): void {
         if (selectedModel?.supportsImageInput) {

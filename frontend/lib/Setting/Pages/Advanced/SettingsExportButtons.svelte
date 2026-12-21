@@ -41,8 +41,8 @@
      * Reports whether an export key must be redacted from a bug-report snapshot.
      * 버그 리포트 스냅샷에서 삭제해야 하는 키인지 알려줍니다.
      *
-     * @param key - Snapshot top-level key to inspect. 검사할 스냅샷 최상위 키입니다.
-     * @returns Whether the key should be removed. 키를 제거해야 하는지 여부입니다.
+     * @param key - Snapshot top-level key to inspect. 검사할 스냅샷 최상위 키.
+     * @returns Whether the key should be removed. 키를 제거해야 하는지 여부.
      */
     function shouldRemoveExportKey(key: string): boolean {
         if (KEYS_TO_REMOVE.has(key)) return true;
@@ -52,10 +52,10 @@
 
     /**
      * Serializes a snapshot for bug-report export, removing sensitive keys.
-     * 버그 리포트 내보내기용으로 스냅샷을 직렬화하고 민감한 키를 제거합니다.
+     * 버그 리포트 내보내기용으로 스냅샷을 직렬화하고 민감한 키를 제거함.
      *
-     * @param snapshot - Snapshot value to serialize. 직렬화할 스냅샷 값입니다.
-     * @returns Pretty-printed JSON, or `null` when the snapshot is not a JSON object. 예쁘게 인쇄한 JSON이며, 스냅샷이 JSON 객체가 아니면 `null`입니다.
+     * @param snapshot - Snapshot value to serialize. 직렬화할 스냅샷 값.
+     * @returns Pretty-printed JSON, or `null` when the snapshot is not a JSON object. 예쁘게 인쇄한 JSON이며, 스냅샷이 JSON 객체가 아니면 `null`.
      */
     function buildSettingsExportJson(snapshot: unknown): string | null {
         const parsed = jsonObjectSchema.safeParse(JSON.parse(JSON.stringify(snapshot)));
@@ -74,7 +74,7 @@
 
     /**
      * Shares Android diagnostics, reporting failures with an alert.
-     * Android 진단 정보를 공유하고 실패 시 알림으로 보고합니다.
+     * Android 진단 정보를 공유하고 실패 시 알림으로 보고함.
      */
     async function shareDiagnostics(): Promise<void> {
         try {
@@ -86,7 +86,7 @@
 
     /**
      * Shows the request log in a markdown alert.
-     * 요청 로그를 마크다운 알림으로 표시합니다.
+     * 요청 로그를 마크다운 알림으로 표시함.
      */
     function showRequestLog(): void {
         alertMd(getRequestLog());
@@ -94,7 +94,7 @@
 
     /**
      * Shows stored statistics as a markdown table.
-     * 저장된 통계를 마크다운 표로 표시합니다.
+     * 저장된 통계를 마크다운 표로 표시함.
      */
     function showStatistics(): void {
         let mdTable = "| Type | Value |\n| --- | --- |\n";
@@ -108,7 +108,7 @@
 
     /**
      * Exports a redacted settings snapshot as a JSON file and copies it to the clipboard.
-     * 민감한 키를 제거한 설정 스냅샷을 JSON 파일로 내보내고 클립보드에 복사합니다.
+     * 민감한 키를 제거한 설정 스냅샷을 JSON 파일로 내보내고 클립보드에 복사함.
      */
     async function exportSettingsForBugReport(): Promise<void> {
         const snapshot = await createDatabaseSnapshot();

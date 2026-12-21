@@ -27,9 +27,9 @@ export type OtherBotSettingsState = Pick<SettingFields, OtherBotSettingKey>;
 
 /**
  * Creates cloned default values for every other-bot settings key.
- * 모든 기타 봇 설정 키에 대한 복제된 기본값을 생성합니다.
+ * 모든 기타 봇 설정 키의 복제된 기본값을 생성함.
  *
- * @returns Default values for the other-bot settings subset. 기타 봇 설정 부분집합의 기본값입니다.
+ * @returns Default values for the other-bot settings subset. 기타 봇 설정 부분집합의 기본값.
  */
 export function createOtherBotSettingsDefaults(): OtherBotSettingsState {
     const otherSettingsDefaults = normalizeSettingsDefaults({});
@@ -132,10 +132,10 @@ const wavespeedResponseSchema = z.object({
 
 /**
  * Validates and normalizes a WaveSpeed models API response payload.
- * WaveSpeed 모델 API 응답 페이로드를 검증하고 정규화합니다.
+ * WaveSpeed 모델 API 응답 페이로드를 검증하고 정규화함.
  *
- * @param payload - Raw decoded API response. 디코딩된 원본 API 응답입니다.
- * @returns Normalized model list, or null when the response is invalid. 정규화된 모델 목록 또는 응답이 유효하지 않으면 null입니다.
+ * @param payload - Raw decoded API response. 디코딩된 원본 API 응답.
+ * @returns Normalized model list, or null when the response is invalid. 정규화된 모델 목록, 응답이 유효하지 않을 시 null.
  */
 export function parseWavespeedModels(payload: unknown): WavespeedModel[] | null {
     const parsed = wavespeedResponseSchema.safeParse(payload);
@@ -166,10 +166,10 @@ export function parseWavespeedModels(payload: unknown): WavespeedModel[] | null 
 
 /**
  * Builds the display label for one WaveSpeed model.
- * WaveSpeed 모델 하나의 표시 라벨을 생성합니다.
+ * WaveSpeed 모델 하나의 표시 라벨을 생성함.
  *
- * @param model - Model to describe. 설명할 모델입니다.
- * @returns Human-readable model label. 사람이 읽을 수 있는 모델 라벨입니다.
+ * @param model - Model to describe. 설명할 모델.
+ * @returns Human-readable model label. 사람이 읽을 수 있는 모델 라벨.
  */
 export function getWavespeedModelDisplayName(model: WavespeedModel): string {
     const imageInputIcon = model.supportsImageInput ? "✓" : "✗";
@@ -179,11 +179,11 @@ export function getWavespeedModelDisplayName(model: WavespeedModel): string {
 
 /**
  * Filters WaveSpeed models by whitespace-separated search terms.
- * 공백으로 구분된 검색어로 WaveSpeed 모델을 필터링합니다.
+ * 공백으로 구분된 검색어로 WaveSpeed 모델을 필터링함.
  *
- * @param models - Available WaveSpeed models. 사용 가능한 WaveSpeed 모델입니다.
- * @param query - Search text entered by the user. 사용자가 입력한 검색 텍스트입니다.
- * @returns Models matching every search term. 모든 검색어와 일치하는 모델입니다.
+ * @param models - Available WaveSpeed models. 사용 가능한 WaveSpeed 모델.
+ * @param query - Search text entered by the user. 사용자가 입력한 검색 텍스트.
+ * @returns Models matching every search term. 모든 검색어와 일치하는 모델.
  */
 export function filterWavespeedModels(
     models: WavespeedModel[],
@@ -229,10 +229,10 @@ const naiVibeDataSchema = z.object({
 
 /**
  * Parses and validates a NovelAI vibe transfer JSON file.
- * NovelAI 바이브 전송 JSON 파일을 파싱하고 검증합니다.
+ * NovelAI 바이브 전송 JSON 파일을 파싱하고 검증함.
  *
- * @param source - UTF-8 JSON text from the selected file. 선택한 파일의 UTF-8 JSON 텍스트입니다.
- * @returns Validated vibe data. 검증된 바이브 데이터입니다.
+ * @param source - UTF-8 JSON text from the selected file. 선택한 파일의 UTF-8 JSON 텍스트.
+ * @returns Validated vibe data. 검증된 바이브 데이터.
  */
 export function parseNaiVibeData(source: string): NaiVibeData {
     const raw: unknown = JSON.parse(source);
@@ -241,10 +241,10 @@ export function parseNaiVibeData(source: string): NaiVibeData {
 
 /**
  * Maps a NovelAI image model ID to its vibe encoding key.
- * NovelAI 이미지 모델 ID를 바이브 인코딩 키에 매핑합니다.
+ * NovelAI 이미지 모델 ID를 바이브 인코딩 키에 매핑함.
  *
- * @param model - Selected NovelAI model ID. 선택된 NovelAI 모델 ID입니다.
- * @returns Vibe encoding key, or undefined when unsupported. 바이브 인코딩 키 또는 지원되지 않으면 undefined입니다.
+ * @param model - Selected NovelAI model ID. 선택된 NovelAI 모델 ID.
+ * @returns Vibe encoding key, or undefined when unsupported. 바이브 인코딩 키, 미지원 시 undefined.
  */
 export function getNaiVibeModelSelection(model: string): string | undefined {
     if (model.includes("nai-diffusion-4-full")) return "v4full";
@@ -256,11 +256,11 @@ export function getNaiVibeModelSelection(model: string): string | undefined {
 
 /**
  * Extracts information_extracted from the first encoding for a vibe model.
- * 바이브 모델의 첫 번째 인코딩에서 information_extracted 값을 추출합니다.
+ * 바이브 모델의 첫 번째 인코딩에서 information_extracted 값을 추출함.
  *
- * @param vibeData - Loaded vibe data. 불러온 바이브 데이터입니다.
- * @param model - Selected vibe encoding key. 선택된 바이브 인코딩 키입니다.
- * @returns Extracted information value, or undefined when absent. 추출된 정보 값 또는 없으면 undefined입니다.
+ * @param vibeData - Loaded vibe data. 불러온 바이브 데이터.
+ * @param model - Selected vibe encoding key. 선택된 바이브 인코딩 키.
+ * @returns Extracted information value, or undefined when absent. 추출된 정보 값, 없을 시 undefined.
  */
 export function getNaiVibeInfoExtracted(
     vibeData: NaiVibeData | undefined,
@@ -276,11 +276,11 @@ export function getNaiVibeInfoExtracted(
 
 /**
  * Lists keyed vibe encodings for the selected model.
- * 선택된 모델의 키가 지정된 바이브 인코딩 목록을 반환합니다.
+ * 선택된 모델의 키가 지정된 바이브 인코딩 목록을 반환함.
  *
- * @param vibeData - Loaded vibe data. 불러온 바이브 데이터입니다.
- * @param model - Selected vibe encoding key. 선택된 바이브 인코딩 키입니다.
- * @returns Encoding entries for rendering. 렌더링용 인코딩 항목입니다.
+ * @param vibeData - Loaded vibe data. 불러온 바이브 데이터.
+ * @param model - Selected vibe encoding key. 선택된 바이브 인코딩 키.
+ * @returns Encoding entries for rendering. 렌더링용 인코딩 항목.
  */
 export function getNaiVibeEncodings(
     vibeData: NaiVibeData,
@@ -295,11 +295,11 @@ export function getNaiVibeEncodings(
 
 /**
  * Checks whether vibe data contains an encoding for a model key.
- * 바이브 데이터에 모델 키에 대한 인코딩이 있는지 확인합니다.
+ * 바이브 데이터에 모델 키의 인코딩이 있는지 확인함.
  *
- * @param vibeData - Loaded vibe data. 불러온 바이브 데이터입니다.
- * @param model - Vibe encoding key to check. 확인할 바이브 인코딩 키입니다.
- * @returns Whether the encoding key exists. 인코딩 키 존재 여부입니다.
+ * @param vibeData - Loaded vibe data. 불러온 바이브 데이터.
+ * @param model - Vibe encoding key to check. 확인할 바이브 인코딩 키.
+ * @returns Whether the encoding key exists. 인코딩 키 존재 여부.
  */
 export function hasNaiVibeEncoding(vibeData: NaiVibeData, model: string): boolean {
     return Object.hasOwn(vibeData.encodings, model);
@@ -337,10 +337,10 @@ const hypaV3ImportSchema = z.object({
 
 /**
  * Parses a HypaV3 preset import JSON file.
- * HypaV3 프리셋 가져오기 JSON 파일을 파싱합니다.
+ * HypaV3 프리셋 가져오기 JSON 파일을 파싱함.
  *
- * @param source - UTF-8 JSON text from the selected file. 선택한 파일의 UTF-8 JSON 텍스트입니다.
- * @returns Imported preset name and partial settings, or null when invalid. 가져온 프리셋 이름과 부분 설정 또는 유효하지 않으면 null입니다.
+ * @param source - UTF-8 JSON text from the selected file. 선택한 파일의 UTF-8 JSON 텍스트.
+ * @returns Imported preset name and partial settings, or null when invalid. 가져온 프리셋 이름과 부분 설정, 유효하지 않을 시 null.
  */
 export function parseHypaV3Import(
     source: string,

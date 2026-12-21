@@ -29,11 +29,11 @@
 
     /**
      * Resolves the fixed-date special day for a month/day pair.
-     * 월/일 쌍에 대한 고정 날짜 special day를 조회합니다.
+     * 월/일 쌍에 대한 고정 날짜 special day를 조회함.
      *
-     * @param month - Zero-based month index. 0-기반 월 인덱스입니다.
-     * @param day - Day of month. 월의 날입니다.
-     * @returns Matching special-day theme, or an empty string. 일치하는 special-day 테마이며 없으면 빈 문자열입니다.
+     * @param month - Zero-based month index. 0-기반 월 인덱스.
+     * @param day - Day of month. 월의 날.
+     * @returns Matching special-day theme, or an empty string. 일치하는 special-day 테마, 없으면 빈 문자열.
      */
     function fixedSpecialDay(month: number, day: number): SpecialDay {
         for (const entry of FIXED_SPECIAL_DAYS) {
@@ -46,12 +46,12 @@
 
     /**
      * Resolves the language-specific regional special day (Chuseok / Mid-Autumn).
-     * 언어별 지역 special day(추석 / 중추절)를 조회합니다.
+     * 언어별 지역 special day(추석 / 중추절)를 조회함.
      *
-     * @param month - Zero-based month index. 0-기반 월 인덱스입니다.
-     * @param day - Day of month. 월의 날입니다.
-     * @param language - Active UI language. 활성 UI 언어입니다.
-     * @returns Matching regional theme, or an empty string. 일치하는 지역 테마이며 없으면 빈 문자열입니다.
+     * @param month - Zero-based month index. 0-기반 월 인덱스.
+     * @param day - Day of month. 월의 날.
+     * @param language - Active UI language. 활성 UI 언어.
+     * @returns Matching regional theme, or an empty string. 일치하는 지역 테마, 없으면 빈 문자열.
      */
     function regionalSpecialDay(month: number, day: number, language: string): SpecialDay {
         if (month !== 8 || day !== 16) return ''
@@ -73,7 +73,7 @@
 
     const onClick = () => {
         // No click behavior is defined for the New Year sun yet.
-        // 새해 태양에는 아직 클릭 동작이 정의되어 있지 않습니다.
+        // 새해 태양에는 아직 클릭 동작이 정의되어 있지 않음.
     }
 
     function getNumberPostfix(num: number): string {

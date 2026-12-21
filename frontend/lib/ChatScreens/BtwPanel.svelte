@@ -176,8 +176,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
 
   /**
    * Reads the id of the currently active BTW session, if any.
-   *
-   * 활성 BTW 세션이 있으면 그 id를 읽습니다. 없으면 undefined입니다.
+   * 활성 BTW 세션의 id를 읽음. 없으면 undefined.
    */
   function currentActiveBtwSessionId(): string | undefined {
     return activeSession?.id;

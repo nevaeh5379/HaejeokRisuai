@@ -97,7 +97,7 @@
 
   /**
    * Updates both composer textarea heights to fit their content.
-   * 두 작성기 텍스트 영역 높이를 내용에 맞게 갱신합니다.
+   * 두 작성기 텍스트 영역 높이를 내용에 맞게 갱신함.
    */
   function updateInputSizeAll(): void {
     updateInputSize();
@@ -106,7 +106,7 @@
 
   /**
    * Updates the translated input textarea height.
-   * 번역된 입력 텍스트 영역 높이를 갱신합니다.
+   * 번역된 입력 텍스트 영역 높이를 갱신함.
    */
   function updateInputTranslateSize(): void {
     if (!inputTranslateEle) return;
@@ -117,7 +117,7 @@
 
   /**
    * Updates the main input textarea height.
-   * 기본 입력 텍스트 영역 높이를 갱신합니다.
+   * 기본 입력 텍스트 영역 높이를 갱신함.
    */
   function updateInputSize(): void {
     if (!inputEle) return;
@@ -128,9 +128,9 @@
 
   /**
    * Handles changes in the translated input field.
-   * 번역된 입력 필드 변경을 처리합니다.
+   * 번역된 입력 필드 변경을 처리함.
    *
-   * @param reverse - Whether to translate back into the main input. 기본 입력으로 역번역할지 여부입니다.
+   * @param reverse - Whether to translate back into the main input. 기본 입력으로 역번역할지 여부.
    */
   function handleInputTranslateChange(reverse: boolean): void {
     updateInputSizeAll();
@@ -150,9 +150,9 @@
 
   /**
    * Handles keybindings for the main composer textarea.
-   * 기본 작성기 텍스트 영역의 키 바인딩을 처리합니다.
+   * 기본 작성기 텍스트 영역의 키 바인딩을 처리함.
    *
-   * @param event - Keyboard event. 키보드 이벤트입니다.
+   * @param event - Keyboard event. 키보드 이벤트.
    */
   function handleMainKeydown(event: KeyboardEvent): void {
     const key = event.key.toLocaleLowerCase();
@@ -173,9 +173,9 @@
 
   /**
    * Handles keybindings for the translated input textarea.
-   * 번역된 입력 텍스트 영역의 키 바인딩을 처리합니다.
+   * 번역된 입력 텍스트 영역의 키 바인딩을 처리함.
    *
-   * @param event - Keyboard event. 키보드 이벤트입니다.
+   * @param event - Keyboard event. 키보드 이벤트.
    */
   function handleTranslateKeydown(event: KeyboardEvent): void {
     const key = event.key.toLocaleLowerCase();
@@ -191,12 +191,12 @@
 
   /**
    * Appends post-file processing results to the composer fields.
-   * 파일 후처리 결과를 작성기 필드에 추가합니다.
+   * 파일 후처리 결과를 작성기 필드에 추가함.
    *
-   * @param results - Results returned by postChatFile. postChatFile이 반환한 결과입니다.
-   * @param currentInput - Current message input. 현재 메시지 입력입니다.
-   * @param currentFiles - Current file list. 현재 파일 목록입니다.
-   * @returns Updated input and file list. 갱신된 입력과 파일 목록입니다.
+   * @param results - Results returned by postChatFile. postChatFile이 반환한 결과.
+   * @param currentInput - Current message input. 현재 메시지 입력.
+   * @param currentFiles - Current file list. 현재 파일 목록.
+   * @returns Updated input and file list. 갱신된 입력과 파일 목록.
    */
   function applyFileResults(
     results: readonly (
@@ -221,9 +221,9 @@
 
   /**
    * Reads a pasted image file and posts it through chat file handling.
-   * 붙여넣은 이미지 파일을 읽어 채팅 파일 처리로 전송합니다.
+   * 붙여넣은 이미지 파일을 읽어 채팅 파일 처리로 전송함.
    *
-   * @param file - Pasted image file. 붙여넣은 이미지 파일입니다.
+   * @param file - Pasted image file. 붙여넣은 이미지 파일.
    */
   async function handlePastedImage(file: File): Promise<void> {
     const uint8 = new Uint8Array(await file.arrayBuffer());
@@ -239,9 +239,9 @@
 
   /**
    * Handles pasted clipboard items and intercepts image files.
-   * 클립보드 붙여넣기 항목을 처리하고 이미지 파일을 가로챕니다.
+   * 클립보드 붙여넣기 항목을 처리하고 이미지 파일을 가로챔.
    *
-   * @param event - Clipboard event. 클립보드 이벤트입니다.
+   * @param event - Clipboard event. 클립보드 이벤트.
    */
   function handlePaste(event: ClipboardEvent): void {
     const items = event.clipboardData?.items;
@@ -260,7 +260,7 @@
 
   /**
    * Toggles the sticker picker visibility.
-   * 스티커 선택기 표시를 토글합니다.
+   * 스티커 선택기 표시를 토글함.
    */
   function handleToggleStickers(): void {
     toggleStickers = !toggleStickers;
@@ -268,9 +268,9 @@
 
   /**
    * Inserts a selected sticker asset token into the message input.
-   * 선택한 스티커 자산 토큰을 메시지 입력에 삽입합니다.
+   * 선택한 스티커 자산 토큰을 메시지 입력에 삽입함.
    *
-   * @param additionalAsset - Selected asset tuple. 선택한 자산 튜플입니다.
+   * @param additionalAsset - Selected asset tuple. 선택한 자산 튜플.
    */
   function handleSelectSticker(
     additionalAsset: [string, string, string],
@@ -288,9 +288,9 @@
 
   /**
    * Removes one pending file attachment.
-   * 대기 중인 파일 첨부 하나를 제거합니다.
+   * 대기 중인 파일 첨부 하나를 제거함.
    *
-   * @param index - File index to remove. 제거할 파일 인덱스입니다.
+   * @param index - File index to remove. 제거할 파일 인덱스.
    */
   function handleRemoveFile(index: number): void {
     fileInput.splice(index, 1);
@@ -299,9 +299,9 @@
 
   /**
    * Applies suggestion text with optional cleanup for local models.
-   * 로컬 모델용 선택적 정리를 적용해 제안 텍스트를 반영합니다.
+   * 로컬 모델용 선택적 정리를 적용해 제안 텍스트를 반영함.
    *
-   * @param message - Suggested message text. 제안 메시지 텍스트입니다.
+   * @param message - Suggested message text. 제안 메시지 텍스트.
    */
   function handleSuggestion(message: string): void {
     const shouldClean =
@@ -314,15 +314,19 @@
       : message;
   }
 
-  /** Toggles the chat menu popover. */
-  /** 채팅 메뉴 팝오버를 토글합니다. */
+  /**
+   * Toggles the chat menu popover.
+   * 채팅 메뉴 팝오버를 토글함.
+   */
   function handleMenuToggle(event: MouseEvent): void {
     openMenu = !openMenu;
     event.stopPropagation();
   }
 
-  /** Adds an empty character message in the playground. */
-  /** 플레이그라운드에서 빈 캐릭터 메시지를 추가합니다. */
+  /**
+   * Adds an empty character message in the playground.
+   * 플레이그라운드에서 빈 캐릭터 메시지를 추가함.
+   */
   function handlePlaygroundAdd(): void {
     const chatId = activeSelection.chatId;
     if (chatId) {
@@ -334,8 +338,10 @@
     }
   }
 
-  /** Starts the retry request for the chat runtime. */
-  /** 채팅 런타임에 대한 재시도 요청을 시작합니다. */
+  /**
+   * Starts the retry request for the chat runtime.
+   * 채팅 런타임에 대한 재시도 요청을 시작함.
+   */
   function handleRetryStartup(): void {
     onRetryStartup();
   }

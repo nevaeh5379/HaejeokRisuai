@@ -15,10 +15,10 @@ const defaultEffectFactories: Partial<Record<string, () => triggerEffectV2>> = {
 
 /**
  * Creates the default editor data for a trigger effect type.
- * 트리거 이펙트 유형에 대한 기본 에디터 데이터를 생성합니다.
+ * 트리거 이펙트 유형에 대한 기본 에디터 데이터를 생성함.
  *
- * @param type - Trigger effect type key. / 트리거 이펙트 유형 키입니다.
- * @returns Fresh default effect data, or null when the type is unknown. / 새 기본 이펙트 데이터이며, 알 수 없는 유형이면 null입니다.
+ * @param type - Trigger effect type key. 트리거 이펙트 유형 키.
+ * @returns Fresh default effect data, or null when the type is unknown. 새 기본 이펙트 데이터, 알 수 없는 유형이면 null.
  */
 export function createDefaultEffect(type: string): triggerEffectV2 | null {
     const factory = defaultEffectFactories[type];

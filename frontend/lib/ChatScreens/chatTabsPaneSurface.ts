@@ -3,9 +3,9 @@
  * connecting path between the chat pane body and the active tab.
  *
  * 팬/탭/스크린 기하를 계산하고 채팅 팬 본문과 활성 탭을 잇는 SVG viewBox와
- * 경로를 그립니다.
+ * 경로를 그림.
  *
- * @param context - SVG nodes and measured elements. SVG 노드와 측정할 요소입니다.
+ * @param context - SVG nodes and measured elements. SVG 노드와 측정할 요소.
  */
 function paintPaneSurface(context: {
     node: SVGSVGElement;
@@ -74,15 +74,15 @@ function paintPaneSurface(context: {
  * the active tab while the pane scrolls or resizes.
  *
  * 팬이 스크롤되거나 크기가 변하는 동안 Windows 채팅 팬 SVG 표면을 활성 탭에
- * 이어 붙여 유지하는 액션 팩토리입니다.
+ * 이어 붙여 유지하는 액션 팩토리.
  *
  * @remarks
  * The `use:` layout key is a reactive trigger only: its value changes make
  * Svelte call `update`, which reschedules the shape paint. The action
  * therefore declares no parameter for it.
  *
- * @param node - The SVG surface element. SVG 표면 요소입니다.
- * @returns Action lifecycle with update and destroy handlers. 업데이트 및 해제 핸들러가 있는 액션 생명주기입니다.
+ * @param node - The SVG surface element. SVG 표면 요소.
+ * @returns Action lifecycle with update and destroy handlers. 업데이트 및 해제 핸들러를 담은 액션 생명주기.
  */
 export function windowsChatPaneSurface(node: SVGSVGElement) {
     const pane = node.closest<HTMLElement>('.default-chat-pane');

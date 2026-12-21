@@ -15,17 +15,17 @@
 
     /**
      * Explicit map of label keys to Paraglide message getters, keeping tree-shaking of unused messages intact.
-     * 사용되지 않는 메시지의 트리 셰이킹을 유지하기 위해 라벨 키를 Paraglide 메시지 getter에 명시적으로 매핑합니다。
+     * 미사용 메시지의 트리 셰이킹을 유지하기 위한 라벨 키와 Paraglide 메시지 getter의 명시적 매핑.
      */
     const labelTextMap: Record<Props['labelKey'], () => string> = {
         /**
          * Returns the localized label for the "Text Backgrounds" setting.
-         * "Text Backgrounds" 설정의 현지화된 라벨을 반환합니다。
+         * "Text Backgrounds" 설정의 현지화된 라벨을 반환함.
          */
         textBackgrounds: () => m.textBackgrounds(),
         /**
          * Returns the localized label for the "Text Screen Border" setting.
-         * "Text Screen Border" 설정의 현지화된 라벨을 반환합니다。
+         * "Text Screen Border" 설정의 현지화된 라벨을 반환함.
          */
         textScreenBorder: () => m.textScreenBorder(),
     };
@@ -48,9 +48,9 @@
 
     /**
      * Persists or clears one nullable text color setting.
-     * 하나의 nullable 텍스트 색상 설정을 저장하거나 삭제합니다.
+     * nullable 텍스트 색상 설정 하나를 저장하거나 삭제함.
      *
-     * @param value - Color value to persist, or `null` to clear. 저장할 색상 값이며 삭제 시 `null`입니다.
+     * @param value - Color value to persist, or `null` to clear. 저장할 색상 값, 삭제 시 `null`.
      */
     async function saveColor(value: string | null): Promise<void> {
         currentValue = value ?? undefined;

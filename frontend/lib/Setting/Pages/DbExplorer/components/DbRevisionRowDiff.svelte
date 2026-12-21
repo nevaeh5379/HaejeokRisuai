@@ -56,11 +56,11 @@
 
     /**
      * Determines the diff status of one field from its operation and values.
-     * 작업 유형과 값으로부터 한 필드의 차이 상태를 결정합니다.
+     * 작업 유형과 값으로부터 한 필드의 차이 상태를 결정함.
      *
-     * @param op - Row operation kind. 행 작업 종류입니다.
-     * @param values - Before and after values with formatted strings. 포맷된 문자열을 포함한 이전/이후 값입니다.
-     * @returns The field diff status. 필드 차이 상태입니다.
+     * @param op - Row operation kind. 행 작업 종류.
+     * @param values - Before and after values with formatted strings. 포맷된 문자열을 포함한 이전/이후 값.
+     * @returns The field diff status. 필드 차이 상태.
      */
     function resolveDiffStatus(
         op: Props['operation'],
@@ -76,10 +76,10 @@
 
     /**
      * Checks whether a field needs expand/collapse controls.
-     * 필드에 펼치기/접기 제어가 필요한지 확인합니다.
+     * 필드에 펼치기/접기 제어가 필요한지 확인함.
      *
-     * @param values - Before and after values with formatted strings. 포맷된 문자열을 포함한 이전/이후 값입니다.
-     * @returns Whether the value is considered complex. 값이 복잡한 것으로 간주되는지 여부입니다.
+     * @param values - Before and after values with formatted strings. 포맷된 문자열을 포함한 이전/이후 값.
+     * @returns Whether the value is considered complex. 값이 복잡한 것으로 간주되는지 여부.
      */
     function isComplexDiff(values: FieldValues): boolean {
         return typeof values.beforeVal === 'object' || typeof values.afterVal === 'object' ||
@@ -89,13 +89,13 @@
 
     /**
      * Builds one field diff entry for a row key.
-     * 행 키에 대한 필드 차이 항목 하나를 생성합니다.
+     * 행 키에 대한 필드 차이 항목 하나를 생성함.
      *
-     * @param key - Column name. 열 이름입니다.
-     * @param before - Before row image. 이전 행 이미지입니다.
-     * @param after - After row image. 이후 행 이미지입니다.
-     * @param op - Row operation kind. 행 작업 종류입니다.
-     * @returns The computed field diff entry. 계산된 필드 차이 항목입니다.
+     * @param key - Column name. 열 이름.
+     * @param before - Before row image. 이전 행 이미지.
+     * @param after - After row image. 이후 행 이미지.
+     * @param op - Row operation kind. 행 작업 종류.
+     * @returns The computed field diff entry. 계산된 필드 차이 항목.
      */
     function createFieldDiff(
         key: string,
@@ -124,10 +124,10 @@
 
     /**
      * Gives a status a numeric sort priority.
-     * 상태에 숫자 정렬 우선순위를 부여합니다.
+     * 상태에 숫자 정렬 우선순위를 부여함.
      *
-     * @param status - Field diff status. 필드 차이 상태입니다.
-     * @returns Sort rank, lower values first. 낮을수록 먼저 정렬되는 순위입니다.
+     * @param status - Field diff status. 필드 차이 상태.
+     * @returns Sort rank, lower values first. 낮을수록 먼저 정렬되는 순위.
      */
     function diffStatusRank(status: FieldDiff['status']): number {
         if (status === 'modified') return 0
@@ -138,11 +138,11 @@
 
     /**
      * Sorts field diffs by status priority then by key name.
-     * 필드 차이를 상태 우선순위와 키 이름 순으로 정렬합니다.
+     * 필드 차이를 상태 우선순위와 키 이름 순으로 정렬함.
      *
-     * @param a - First field diff. 첫 번째 필드 차이입니다.
-     * @param b - Second field diff. 두 번째 필드 차이입니다.
-     * @returns Negative, zero, or positive comparison result. 음수, 0 또는 양수 비교 결과입니다.
+     * @param a - First field diff. 첫 번째 필드 차이.
+     * @param b - Second field diff. 두 번째 필드 차이.
+     * @returns Negative, zero, or positive comparison result. 음수, 0 또는 양수 비교 결과.
      */
     function compareFieldDiffs(a: FieldDiff, b: FieldDiff): number {
         const rankDiff = diffStatusRank(a.status) - diffStatusRank(b.status)
@@ -152,10 +152,10 @@
 
     /**
      * Resolves the row background class for a field diff status.
-     * 필드 차이 상태에 대한 행 배경 클래스를 결정합니다.
+     * 필드 차이 상태에 대한 행 배경 클래스를 결정함.
      *
-     * @param status - Field diff status. 필드 차이 상태입니다.
-     * @returns Tailwind classes for the diff row. 차이 행용 Tailwind 클래스입니다.
+     * @param status - Field diff status. 필드 차이 상태.
+     * @returns Tailwind classes for the diff row. 차이 행용 Tailwind 클래스.
      */
     function getDiffRowClass(status: FieldDiff['status']): string {
         if (status === 'added') return 'bg-emerald-500/5 hover:bg-emerald-500/10'
@@ -166,10 +166,10 @@
 
     /**
      * Resolves the field name text class for a field diff status.
-     * 필드 차이 상태에 대한 필드 이름 텍스트 클래스를 결정합니다.
+     * 필드 차이 상태에 대한 필드 이름 텍스트 클래스를 결정함.
      *
-     * @param status - Field diff status. 필드 차이 상태입니다.
-     * @returns Tailwind text color classes for the key. 키용 Tailwind 텍스트 색상 클래스입니다.
+     * @param status - Field diff status. 필드 차이 상태.
+     * @returns Tailwind text color classes for the key. 키용 Tailwind 텍스트 색상 클래스.
      */
     function getDiffKeyClass(status: FieldDiff['status']): string {
         if (status === 'added') return 'text-emerald-400'
@@ -180,10 +180,10 @@
 
     /**
      * Resolves the status badge classes for a field diff status.
-     * 필드 차이 상태에 대한 상태 배지 클래스를 결정합니다.
+     * 필드 차이 상태에 대한 상태 배지 클래스를 결정함.
      *
-     * @param status - Field diff status. 필드 차이 상태입니다.
-     * @returns Tailwind classes for the status badge. 상태 배지용 Tailwind 클래스입니다.
+     * @param status - Field diff status. 필드 차이 상태.
+     * @returns Tailwind classes for the status badge. 상태 배지용 Tailwind 클래스.
      */
     function getDiffStatusBadgeClass(status: FieldDiff['status']): string {
         if (status === 'added') return 'bg-emerald-500/20 text-emerald-300'

@@ -12,7 +12,7 @@ import * as m from "../../paraglide/messages";
 
 /**
  * One recent-session row rendered by the sidebar list.
- * 사이드바 목록에 표시되는 최근 세션 행 하나입니다.
+ * 사이드바 목록에 표시되는 최근 세션 행 하나.
  */
 export interface SessionItem {
   charIndex: number;
@@ -31,7 +31,7 @@ export interface SessionItem {
 
 /**
  * Fetched data needed to render recent sessions without further async reads.
- * 추가 비동기 조회 없이 최근 세션을 렌더링하는 데 필요한 조회 데이터입니다.
+ * 추가 비동기 조회 없이 최근 세션을 렌더링하는 데 필요한 조회 데이터.
  */
 interface RecentSessionFeed {
   items: SqlCharacterListItem[];
@@ -47,7 +47,7 @@ interface RecentSessionFeed {
 
 /**
  * Folder query result paired with its character id.
- * 폴더 조회 결과와 해당 캐릭터 id를 함께 담은 항목입니다.
+ * 폴더 조회 결과와 해당 캐릭터 id를 함께 담은 항목.
  */
 interface FolderListEntry {
   chaId: string;
@@ -56,7 +56,7 @@ interface FolderListEntry {
 
 /**
  * Context used when mapping a recent chat row to a sidebar item.
- * 최근 채팅 행을 사이드바 항목으로 변환할 때 사용하는 컨텍스트입니다.
+ * 최근 채팅 행을 사이드바 항목으로 변환할 때 사용하는 컨텍스트.
  */
 interface SessionBuildContext {
   feed: RecentSessionFeed;
@@ -66,7 +66,7 @@ interface SessionBuildContext {
 
 /**
  * Context used to map characters into recent-activity inputs.
- * 캐릭터를 최근 활동 입력으로 변환할 때 사용하는 컨텍스트입니다.
+ * 캐릭터를 최근 활동 입력으로 변환할 때 사용하는 컨텍스트.
  */
 interface ActivityContext {
   activeCharacterIndex: number;
@@ -76,11 +76,11 @@ interface ActivityContext {
 
 /**
  * Loads chat folders for one character, falling back to an empty list.
- * 한 캐릭터의 채팅 폴더를 불러오며 실패하면 빈 목록으로 대체합니다.
+ * 한 캐릭터의 채팅 폴더를 불러오며 실패하면 빈 목록으로 대체함.
  *
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @param chaId - Character id whose folders are queried. 폴더를 조회할 캐릭터 id입니다.
- * @returns Folder list paired with the character id. 캐릭터 id와 함께 반환되는 폴더 목록입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
+ * @param chaId - Character id whose folders are queried. 폴더를 조회할 캐릭터 id.
+ * @returns Folder list paired with the character id. 캐릭터 id와 함께 반환되는 폴더 목록.
  */
 async function loadFolderList(storage: ISqlStorage, chaId: string): Promise<FolderListEntry> {
   try {
@@ -92,10 +92,10 @@ async function loadFolderList(storage: ISqlStorage, chaId: string): Promise<Fold
 
 /**
  * Builds a folder-id to folder-name lookup map.
- * 폴더 id에서 폴더 이름으로 가는 조회 맵을 만듭니다.
+ * 폴더 id에서 폴더 이름으로 가는 조회 맵을 만듦.
  *
- * @param folders - Folders belonging to one character. 한 캐릭터에 속한 폴더 목록입니다.
- * @returns Map keyed by folder id containing named folders. 이름이 있는 폴더를 폴더 id로 매핑한 맵입니다.
+ * @param folders - Folders belonging to one character. 한 캐릭터에 속한 폴더 목록.
+ * @returns Map keyed by folder id containing named folders. 이름이 있는 폴더를 폴더 id로 매핑한 맵.
  */
 function toFolderNameMap(folders: readonly ChatFolder[]): SvelteMap<string, string> {
   const byId = new SvelteMap<string, string>();
@@ -107,11 +107,11 @@ function toFolderNameMap(folders: readonly ChatFolder[]): SvelteMap<string, stri
 
 /**
  * Loads folder names for every character referenced by recent rows.
- * 최근 행에서 참조하는 모든 캐릭터의 폴더 이름을 불러옵니다.
+ * 최근 행에서 참조하는 모든 캐릭터의 폴더 이름을 불러옴.
  *
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @param rows - Recent chat rows being rendered. 렌더링할 최근 채팅 행 목록입니다.
- * @returns Nested map from character id to folder-name lookup. 캐릭터 id별 폴더 이름 조회 맵입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
+ * @param rows - Recent chat rows being rendered. 렌더링할 최근 채팅 행 목록.
+ * @returns Nested map from character id to folder-name lookup. 캐릭터 id별 폴더 이름 조회 맵.
  */
 async function loadFolderNames(
   storage: ISqlStorage,
@@ -137,12 +137,12 @@ async function loadFolderNames(
 
 /**
  * Converts one character row into recent-activity resolver input.
- * 캐릭터 행 하나를 최근 활동 해석기 입력으로 변환합니다.
+ * 캐릭터 행 하나를 최근 활동 해석기 입력으로 변환함.
  *
- * @param item - Character list row. 캐릭터 목록 행입니다.
- * @param index - Character position in the list. 목록에서의 캐릭터 위치입니다.
- * @param context - Active selection context. 활성 선택 컨텍스트입니다.
- * @returns Character-like activity input. 캐릭터 유사 활동 입력입니다.
+ * @param item - Character list row. 캐릭터 목록 행.
+ * @param index - Character position in the list. 목록에서의 캐릭터 위치.
+ * @param context - Active selection context. 활성 선택 컨텍스트.
+ * @returns Character-like activity input. 캐릭터 유사 활동 입력.
  */
 function toActivityCharacter(
   item: SqlCharacterListItem,
@@ -161,12 +161,12 @@ function toActivityCharacter(
 
 /**
  * Fetches all SQL data needed to render the recent-session feed.
- * 최근 세션 피드를 렌더링하는 데 필요한 모든 SQL 데이터를 조회합니다.
+ * 최근 세션 피드를 렌더링하는 데 필요한 모든 SQL 데이터를 조회함.
  *
- * @param storage - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @param activeChaId - Currently selected character id. 현재 선택된 캐릭터 id입니다.
- * @param activeChatIdSelection - Currently selected chat id. 현재 선택된 채팅 id입니다.
- * @returns Fetched feed data for rendering. 렌더링용으로 조회된 피드 데이터입니다.
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
+ * @param activeChaId - Currently selected character id. 현재 선택된 캐릭터 id.
+ * @param activeChatIdSelection - Currently selected chat id. 현재 선택된 채팅 id.
+ * @returns Fetched feed data for rendering. 렌더링용으로 조회된 피드 데이터.
  */
 export async function fetchRecentSessionFeed(
   storage: ISqlStorage,
@@ -221,10 +221,10 @@ export async function fetchRecentSessionFeed(
 
 /**
  * Strips markdown and HTML noise from a message snippet.
- * 메시지 스니펫에서 마크다운과 HTML 노이즈를 제거합니다.
+ * 메시지 스니펫에서 마크다운과 HTML 노이즈를 제거함.
  *
- * @param text - Raw message text. 원시 메시지 텍스트입니다.
- * @returns Cleaned single-line snippet. 정리된 한 줄 스니펫입니다.
+ * @param text - Raw message text. 원시 메시지 텍스트.
+ * @returns Cleaned single-line snippet. 정리된 한 줄 스니펫.
  */
 function cleanSnippet(text: string): string {
   if (!text) return "";
@@ -238,11 +238,11 @@ function cleanSnippet(text: string): string {
 
 /**
  * Resolves the active local chat row for a recent session row.
- * 최근 세션 행에 해당하는 활성 로컬 채팅 행을 찾습니다.
+ * 최근 세션 행에 해당하는 활성 로컬 채팅 행을 찾음.
  *
- * @param row - Recent chat row. 최근 채팅 행입니다.
- * @param feed - Fetched recent-session feed. 조회된 최근 세션 피드입니다.
- * @returns Matching local chat list item when available. 가능한 경우 일치하는 로컬 채팅 목록 항목입니다.
+ * @param row - Recent chat row. 최근 채팅 행.
+ * @param feed - Fetched recent-session feed. 조회된 최근 세션 피드.
+ * @returns Matching local chat list item when available. 가능한 경우 일치하는 로컬 채팅 목록 항목.
  */
 function resolveLocalChat(
   row: RecentChat,
@@ -254,11 +254,11 @@ function resolveLocalChat(
 
 /**
  * Resolves the last message for the selected chat row.
- * 선택된 채팅 행의 마지막 메시지를 찾습니다.
+ * 선택된 채팅 행의 마지막 메시지를 찾음.
  *
- * @param row - Recent chat row. 최근 채팅 행입니다.
- * @param feed - Fetched recent-session feed. 조회된 최근 세션 피드입니다.
- * @returns Last message when this row is the selected chat. 이 행이 선택된 채팅일 때의 마지막 메시지입니다.
+ * @param row - Recent chat row. 최근 채팅 행.
+ * @param feed - Fetched recent-session feed. 조회된 최근 세션 피드.
+ * @returns Last message when this row is the selected chat. 이 행이 선택된 채팅일 때의 마지막 메시지.
  */
 function resolveLocalLastMessage(
   row: RecentChat,
@@ -270,13 +270,13 @@ function resolveLocalLastMessage(
 
 /**
  * Computes the effective recent timestamp for a session row.
- * 세션 행의 실효 최근 타임스탬프를 계산합니다.
+ * 세션 행의 실효 최근 타임스탬프를 계산함.
  *
- * @param row - Recent chat row. 최근 채팅 행입니다.
- * @param localChat - Matching local chat row if any. 존재하는 경우 일치하는 로컬 채팅 행입니다.
- * @param localLastMessage - Last message for the selected chat if any. 존재하는 경우 선택된 채팅의 마지막 메시지입니다.
- * @param feed - Fetched recent-session feed. 조회된 최근 세션 피드입니다.
- * @returns Timestamp used for sorting and labels. 정렬과 라벨에 사용할 타임스탬프입니다.
+ * @param row - Recent chat row. 최근 채팅 행.
+ * @param localChat - Matching local chat row if any. 일치하는 로컬 채팅 행(있을 경우).
+ * @param localLastMessage - Last message for the selected chat if any. 선택된 채팅의 마지막 메시지(있을 경우).
+ * @param feed - Fetched recent-session feed. 조회된 최근 세션 피드.
+ * @returns Timestamp used for sorting and labels. 정렬과 라벨에 사용할 타임스탬프.
  */
 function resolveSessionTimestamp(
   row: RecentChat,
@@ -295,11 +295,11 @@ function resolveSessionTimestamp(
 
 /**
  * Resolves the display name for a recent session character.
- * 최근 세션 캐릭터의 표시 이름을 결정합니다.
+ * 최근 세션 캐릭터의 표시 이름을 결정함.
  *
- * @param row - Recent chat row. 최근 채팅 행입니다.
- * @param listItem - Character list item for the row if found. 발견된 경우 행의 캐릭터 목록 항목입니다.
- * @returns Character display name. 캐릭터 표시 이름입니다.
+ * @param row - Recent chat row. 최근 채팅 행.
+ * @param listItem - Character list item for the row if found. 발견된 행의 캐릭터 목록 항목.
+ * @returns Character display name. 캐릭터 표시 이름.
  */
 function resolveCharacterName(
   row: RecentChat,
@@ -312,10 +312,10 @@ function resolveCharacterName(
 
 /**
  * Resolves the display name for a recent chat.
- * 최근 채팅의 표시 이름을 결정합니다.
+ * 최근 채팅의 표시 이름을 결정함.
  *
- * @param row - Recent chat row. 최근 채팅 행입니다.
- * @returns Chat display name. 채팅 표시 이름입니다.
+ * @param row - Recent chat row. 최근 채팅 행.
+ * @returns Chat display name. 채팅 표시 이름.
  */
 function resolveChatName(row: RecentChat): string {
   if (row.chatName) return row.chatName;
@@ -324,11 +324,11 @@ function resolveChatName(row: RecentChat): string {
 
 /**
  * Resolves the avatar source for a recent session character.
- * 최근 세션 캐릭터의 아바타 소스를 결정합니다.
+ * 최근 세션 캐릭터의 아바타 소스를 결정함.
  *
- * @param row - Recent chat row. 최근 채팅 행입니다.
- * @param listItem - Character list item for the row if found. 발견된 경우 행의 캐릭터 목록 항목입니다.
- * @returns Character image location if available. 가능한 경우 캐릭터 이미지 위치입니다.
+ * @param row - Recent chat row. 최근 채팅 행.
+ * @param listItem - Character list item for the row if found. 발견된 행의 캐릭터 목록 항목.
+ * @returns Character image location if available. 가능한 경우 캐릭터 이미지 위치.
  */
 function resolveCharacterImage(
   row: RecentChat,
@@ -341,11 +341,11 @@ function resolveCharacterImage(
 
 /**
  * Resolves the folder name for a recent session row.
- * 최근 세션 행의 폴더 이름을 결정합니다.
+ * 최근 세션 행의 폴더 이름을 결정함.
  *
- * @param row - Recent chat row. 최근 채팅 행입니다.
- * @param folderNamesByChar - Nested folder lookup by character id. 캐릭터 id별 중첩 폴더 조회 맵입니다.
- * @returns Folder display name if available. 가능한 경우 폴더 표시 이름입니다.
+ * @param row - Recent chat row. 최근 채팅 행.
+ * @param folderNamesByChar - Nested folder lookup by character id. 캐릭터 id별 중첩 폴더 조회 맵.
+ * @returns Folder display name if available. 가능한 경우 폴더 표시 이름.
  */
 function resolveSessionFolderName(
   row: RecentChat,
@@ -357,11 +357,11 @@ function resolveSessionFolderName(
 
 /**
  * Maps one recent chat row to a render-ready sidebar item.
- * 최근 채팅 행 하나를 렌더링 가능한 사이드바 항목으로 변환합니다.
+ * 최근 채팅 행 하나를 렌더링 가능한 사이드바 항목으로 변환함.
  *
- * @param row - Recent chat row. 최근 채팅 행입니다.
- * @param context - Row mapping context. 행 변환 컨텍스트입니다.
- * @returns Render-ready session item. 렌더링 가능한 세션 항목입니다.
+ * @param row - Recent chat row. 최근 채팅 행.
+ * @param context - Row mapping context. 행 변환 컨텍스트.
+ * @returns Render-ready session item. 렌더링 가능한 세션 항목.
  */
 function buildSessionItem(row: RecentChat, context: SessionBuildContext): SessionItem {
   const { feed, indexById, formatAgo } = context;
@@ -391,11 +391,11 @@ function buildSessionItem(row: RecentChat, context: SessionBuildContext): Sessio
 
 /**
  * Maps fetched feed rows into sorted recent-session items.
- * 조회된 피드 행을 정렬된 최근 세션 항목으로 변환합니다.
+ * 조회된 피드 행을 정렬된 최근 세션 항목으로 변환함.
  *
- * @param feed - Fetched recent-session feed. 조회된 최근 세션 피드입니다.
- * @param formatAgo - Relative-time formatter. 상대 시간 포맷터입니다.
- * @returns Sorted session items for display. 표시용으로 정렬된 세션 항목입니다.
+ * @param feed - Fetched recent-session feed. 조회된 최근 세션 피드.
+ * @param formatAgo - Relative-time formatter. 상대 시간 포맷터.
+ * @returns Sorted session items for display. 표시용 정렬된 세션 항목.
  */
 export function buildRecentSessionItems(
   feed: RecentSessionFeed,

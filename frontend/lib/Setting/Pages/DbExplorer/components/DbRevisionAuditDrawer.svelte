@@ -94,10 +94,10 @@
 
     /**
      * Extracts message body text from an audit row's raw JSON fields.
-     * 감사 행의 원시 JSON 필드에서 메시지 본문 텍스트를 추출합니다.
+     * 감사 행의 원시 JSON 필드에서 메시지 본문 텍스트를 추출함.
      *
-     * @param row - Audit row JSON object. 감사 행 JSON 객체입니다.
-     * @returns Message content text or an empty string. 메시지 내용 텍스트 또는 빈 문자열입니다.
+     * @param row - Audit row JSON object. 감사 행 JSON 객체.
+     * @returns Message content text or an empty string. 메시지 내용 텍스트 또는 빈 문자열.
      */
     function getMessageText(row: JsonObject): string {
         const contentText = readRowValue(row, 'content_text')
@@ -112,10 +112,10 @@
 
     /**
      * Formats a compact message entity summary for an audit row.
-     * 감사 행에 대한 간결한 메시지 엔티티 요약을 포맷합니다.
+     * 감사 행에 대한 간결한 메시지 엔티티 요약을 포맷함.
      *
-     * @param row - Audit row JSON object. 감사 행 JSON 객체입니다.
-     * @returns Role and snippet summary text. 역할 및 스니펫 요약 텍스트입니다.
+     * @param row - Audit row JSON object. 감사 행 JSON 객체.
+     * @returns Role and snippet summary text. 역할 및 스니펫 요약 텍스트.
      */
     function formatMessageSummary(row: JsonObject): string {
         const role = row.role ? `[${String(row.role)}] ` : ''
@@ -127,11 +127,11 @@
 
     /**
      * Builds a character or chat label summary from an audit row.
-     * 감사 행에서 캐릭터 또는 채팅 레이블 요약을 생성합니다.
+     * 감사 행에서 캐릭터 또는 채팅 레이블 요약을 생성함.
      *
-     * @param tableName - Audit table name. 감사 테이블 이름입니다.
-     * @param row - Audit row JSON object. 감사 행 JSON 객체입니다.
-     * @returns Label summary or null when not applicable. 적용되지 않으면 null 또는 레이블 요약입니다.
+     * @param tableName - Audit table name. 감사 테이블 이름.
+     * @param row - Audit row JSON object. 감사 행 JSON 객체.
+     * @returns Label summary or null when not applicable. 적용되지 않으면 null 또는 레이블 요약.
      */
     function getCharacterOrChatSummary(tableName: string, row: JsonObject): string | null {
         if (tableName.includes('character') && row.name) {
@@ -145,11 +145,11 @@
 
     /**
      * Builds a setting or identifier summary from an audit row.
-     * 감사 행에서 설정 또는 식별자 요약을 생성합니다.
+     * 감사 행에서 설정 또는 식별자 요약을 생성함.
      *
-     * @param tableName - Audit table name. 감사 테이블 이름입니다.
-     * @param row - Audit row JSON object. 감사 행 JSON 객체입니다.
-     * @returns Setting/identifier summary or an empty string. 설정/식별자 요약 또는 빈 문자열입니다.
+     * @param tableName - Audit table name. 감사 테이블 이름.
+     * @param row - Audit row JSON object. 감사 행 JSON 객체.
+     * @returns Setting/identifier summary or an empty string. 설정/식별자 요약 또는 빈 문자열.
      */
     function getSettingOrIdSummary(tableName: string, row: JsonObject): string {
         if (tableName.includes('setting') && row.key) {

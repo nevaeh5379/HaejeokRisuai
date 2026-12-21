@@ -8,7 +8,7 @@ import type { SqlChatBranchSummary } from "@risuai/storage-core/sqlStorage";
 import { updateActiveChat } from "./defaultChatScreenHelpers";
 
 /** Resolved reroll branch alternatives for one message position. */
-/** 한 메시지 위치에 대한 리롤 브랜치 대안입니다. */
+/** 한 메시지 위치에 대한 리롤 브랜치 대안. */
 export interface RerollAlternatives {
   parentBranchId: string;
   branchIds: string[];
@@ -16,7 +16,7 @@ export interface RerollAlternatives {
 }
 
 /** Active branch resolution result. */
-/** 활성 브랜치 확인 결과입니다. */
+/** 활성 브랜치 확인 결과. */
 interface ActiveBranchResolution {
   activeId: string;
   active: SqlChatBranchSummary;
@@ -24,11 +24,11 @@ interface ActiveBranchResolution {
 
 /**
  * Finds the active branch or falls back to the root branch.
- * 활성 브랜치를 찾거나 루트 브랜치로 대체합니다.
+ * 활성 브랜치를 찾거나 루트 브랜치로 대체함.
  *
- * @param branches - Branch summaries for the chat. 채팅의 브랜치 요약 목록입니다.
- * @param activeBranchId - Persisted active branch identifier. 저장된 활성 브랜치 식별자입니다.
- * @returns Resolved active branch, or null when unavailable. 확인된 활성 브랜치 또는 사용할 수 없으면 null입니다.
+ * @param branches - Branch summaries for the chat. 채팅의 브랜치 요약 목록.
+ * @param activeBranchId - Persisted active branch identifier. 저장된 활성 브랜치 식별자.
+ * @returns Resolved active branch, or null when unavailable. 확인된 활성 브랜치 또는 사용할 수 없으면 null.
  */
 function resolveActiveBranch(
   branches: readonly SqlChatBranchSummary[],
@@ -44,11 +44,11 @@ function resolveActiveBranch(
 
 /**
  * Checks whether the active branch shares the same reroll fork.
- * 활성 브랜치가 동일한 리롤 포크를 공유하는지 확인합니다.
+ * 활성 브랜치가 동일한 리롤 포크를 공유하는지 확인함.
  *
- * @param active - Active branch summary. 활성 브랜치 요약입니다.
- * @param forkMessageId - Current fork message identifier. 현재 포크 메시지 식별자입니다.
- * @returns True when the branch can reuse its parent. 브랜치가 부모를 재사용할 수 있으면 true입니다.
+ * @param active - Active branch summary. 활성 브랜치 요약.
+ * @param forkMessageId - Current fork message identifier. 현재 포크 메시지 식별자.
+ * @returns True when the branch can reuse its parent. 브랜치가 부모를 재사용할 수 있으면 true.
  */
 function isSameRerollFork(
   active: SqlChatBranchSummary,
@@ -64,11 +64,11 @@ function isSameRerollFork(
 
 /**
  * Resolves the parent branch identifier for reroll alternatives.
- * 리롤 대안의 부모 브랜치 식별자를 확인합니다.
+ * 리롤 대안의 부모 브랜치 식별자를 확인함.
  *
- * @param active - Active branch summary. 활성 브랜치 요약입니다.
- * @param forkMessageId - Current fork message identifier. 현재 포크 메시지 식별자입니다.
- * @returns Parent branch identifier. 부모 브랜치 식별자입니다.
+ * @param active - Active branch summary. 활성 브랜치 요약.
+ * @param forkMessageId - Current fork message identifier. 현재 포크 메시지 식별자.
+ * @returns Parent branch identifier. 부모 브랜치 식별자.
  */
 function resolveRerollParentBranchId(
   active: SqlChatBranchSummary,
@@ -81,12 +81,12 @@ function resolveRerollParentBranchId(
 
 /**
  * Checks whether a branch is a sibling reroll alternative.
- * 브랜치가 형제 리롤 대안인지 확인합니다.
+ * 브랜치가 형제 리롤 대안인지 확인함.
  *
- * @param branch - Candidate branch summary. 후보 브랜치 요약입니다.
- * @param parentBranchId - Parent branch identifier. 부모 브랜치 식별자입니다.
- * @param forkMessageId - Current fork message identifier. 현재 포크 메시지 식별자입니다.
- * @returns True when the branch belongs to the same reroll group. 브랜치가 같은 리롤 그룹에 속하면 true입니다.
+ * @param branch - Candidate branch summary. 후보 브랜치 요약.
+ * @param parentBranchId - Parent branch identifier. 부모 브랜치 식별자.
+ * @param forkMessageId - Current fork message identifier. 현재 포크 메시지 식별자.
+ * @returns True when the branch belongs to the same reroll group. 브랜치가 같은 리롤 그룹에 속하면 true.
  */
 function isRerollSibling(
   branch: SqlChatBranchSummary,
@@ -104,13 +104,13 @@ function isRerollSibling(
 
 /**
  * Resolves all reroll branch alternatives for a message position.
- * 메시지 위치에 대한 모든 리롤 브랜치 대안을 확인합니다.
+ * 메시지 위치에 대한 모든 리롤 브랜치 대안을 확인함.
  *
- * @param chatId - Chat identifier. 채팅 식별자입니다.
- * @param branchMessageIndex - Message index where the branch starts. 브랜치가 시작되는 메시지 인덱스입니다.
- * @param messages - Current message list. 현재 메시지 목록입니다.
- * @param activeBranchId - Persisted active branch identifier. 저장된 활성 브랜치 식별자입니다.
- * @returns Resolved alternatives, or null when unavailable. 확인된 대안 또는 사용할 수 없으면 null입니다.
+ * @param chatId - Chat identifier. 채팅 식별자.
+ * @param branchMessageIndex - Message index where the branch starts. 브랜치가 시작되는 메시지 인덱스.
+ * @param messages - Current message list. 현재 메시지 목록.
+ * @param activeBranchId - Persisted active branch identifier. 저장된 활성 브랜치 식별자.
+ * @returns Resolved alternatives, or null when unavailable. 확인된 대안 또는 사용할 수 없으면 null.
  */
 export async function resolveRerollAlternatives(
   chatId: string | undefined,
@@ -148,11 +148,11 @@ export async function resolveRerollAlternatives(
 
 /**
  * Activates a branch and refreshes chat messages.
- * 브랜치를 활성화하고 채팅 메시지를 새로고침합니다.
+ * 브랜치를 활성화하고 채팅 메시지를 새로고침함.
  *
- * @param chatId - Chat identifier. 채팅 식별자입니다.
- * @param branchId - Branch identifier to activate. 활성화할 브랜치 식별자입니다.
- * @param refreshMessages - Callback refreshing messages. 메시지를 새로고침하는 콜백입니다.
+ * @param chatId - Chat identifier. 채팅 식별자.
+ * @param branchId - Branch identifier to activate. 활성화할 브랜치 식별자.
+ * @param refreshMessages - Callback refreshing messages. 메시지를 새로고침하는 콜백.
  */
 async function persistBranchSwitch(
   chatId: string,
@@ -177,7 +177,7 @@ interface CreateRerollBranchParams {
  * Creates a reroll branch and truncates the working message list.
  * 리롤 브랜치를 생성하고 작업 메시지 목록을 잘라냅니다.
  *
- * @param params - Reroll branch creation parameters. 리롤 브랜치 생성 매개변수입니다.
+ * @param params - Reroll branch creation parameters. 리롤 브랜치 생성 매개변수.
  */
 async function createRerollBranch(
   params: CreateRerollBranchParams,
@@ -219,10 +219,10 @@ interface ApplyPrerollParams {
 
 /**
  * Applies a stored preroll response when one is available.
- * 저장된 사전 리롤 응답이 있으면 적용합니다.
+ * 저장된 사전 리롤 응답이 있으면 적용함.
  *
- * @param params - Preroll application parameters. 사전 리롤 적용 매개변수입니다.
- * @returns True when a preroll response was applied. 사전 리롤 응답을 적용했으면 true입니다.
+ * @param params - Preroll application parameters. 사전 리롤 적용 매개변수.
+ * @returns True when a preroll response was applied. 사전 리롤 응답을 적용했으면 true.
  */
 async function applyPrerollResponse(
   params: ApplyPrerollParams,
@@ -259,7 +259,7 @@ async function applyPrerollResponse(
 }
 
 /** Options for rerolling the active conversation. */
-/** 활성 대화를 리롤하기 위한 옵션입니다. */
+/** 활성 대화를 리롤하기 위한 옵션. */
 export interface RerollConversationOptions {
   activeChat: ChatFields;
   messages: readonly Message[];
@@ -273,9 +273,9 @@ export interface RerollConversationOptions {
 
 /**
  * Rerolls the conversation or moves to the next existing branch.
- * 대화를 리롤하거나 다음 기존 브랜치로 이동합니다.
+ * 대화를 리롤하거나 다음 기존 브랜치로 이동함.
  *
- * @param options - Reroll conversation options. 리롤 대화 옵션입니다.
+ * @param options - Reroll conversation options. 리롤 대화 옵션.
  */
 export async function rerollConversation(
   options: RerollConversationOptions,
@@ -333,9 +333,9 @@ export async function rerollConversation(
 
 /**
  * Moves to the previous reroll branch when one exists.
- * 이전 리롤 브랜치가 있으면 이동합니다.
+ * 이전 리롤 브랜치가 있으면 이동함.
  *
- * @param options - Reroll conversation options. 리롤 대화 옵션입니다.
+ * @param options - Reroll conversation options. 리롤 대화 옵션.
  */
 export async function unRerollConversation(
   options: RerollConversationOptions,

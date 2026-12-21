@@ -158,9 +158,9 @@
 
     /**
      * Applies a server configuration to the editable backend form.
-     * 서버 구성을 편집 가능한 백엔드 폼에 적용합니다.
+     * 서버 구성을 편집 가능한 백엔드 폼에 적용함.
      *
-     * @param nextConfig - Server configuration to apply. 적용할 서버 구성입니다.
+     * @param nextConfig - Server configuration to apply. 적용할 서버 구성.
      */
     function applyBackendConfig(nextConfig: NodeS3ServerConfig) {
         const form = createStorageExplorerSettingsBackendForm(nextConfig)
@@ -181,9 +181,9 @@
 
     /**
      * Loads the active server configuration and resolves the explorer target.
-     * 활성 서버 구성을 불러오고 탐색기 표시 대상을 결정합니다.
+     * 활성 서버 구성을 불러오고 탐색기 표시 대상을 결정함.
      *
-     * @param storage - Node storage client. 노드 저장소 클라이언트입니다.
+     * @param storage - Node storage client. 노드 저장소 클라이언트.
      */
     async function loadStorageConfiguration(storage: ReturnType<typeof getNodeStorage>) {
         try {
@@ -197,9 +197,9 @@
 
     /**
      * Applies a completed storage analysis result to the UI state.
-     * 완료된 저장소 분석 결과를 UI 상태에 적용합니다.
+     * 완료된 저장소 분석 결과를 UI 상태에 적용함.
      *
-     * @param result - Storage analysis result. 저장소 분석 결과입니다.
+     * @param result - Storage analysis result. 저장소 분석 결과.
      */
     function applyAnalysisResult(result: Awaited<ReturnType<typeof runStorageAnalysis>>) {
         botAnalysis = result.bots
@@ -214,10 +214,10 @@
 
     /**
      * Prompts for an empty S3 catalog and resyncs it when confirmed.
-     * 비어 있는 S3 카탈로그를 확인한 뒤 승인되면 다시 동기화합니다.
+     * 비어 있는 S3 카탈로그를 확인한 뒤 승인되면 다시 동기화함.
      *
-     * @param storage - Node storage client. 노드 저장소 클라이언트입니다.
-     * @returns Whether the empty catalog was resynced. 빈 카탈로그 재동기화 여부입니다.
+     * @param storage - Node storage client. 노드 저장소 클라이언트.
+     * @returns Whether the empty catalog was resynced. 빈 카탈로그 재동기화 여부.
      */
     async function promptAndResyncEmptyCatalog(storage: ReturnType<typeof getNodeStorage>): Promise<boolean> {
         if (viewTarget !== 's3' || !assetDetails?.catalogEmpty) return false
@@ -368,9 +368,9 @@
 
     /**
      * Persists the backend configuration for the selected storage type.
-     * 선택한 저장 유형에 대한 백엔드 구성을 저장합니다.
+     * 선택한 저장 유형에 대한 백엔드 구성을 저장함.
      *
-     * @param storage - Node storage client. 노드 저장소 클라이언트입니다.
+     * @param storage - Node storage client. 노드 저장소 클라이언트.
      */
     async function configureBackend(storage: ReturnType<typeof getNodeStorage>) {
         if (storageType === 'azuresql') {

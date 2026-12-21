@@ -58,9 +58,9 @@
 
   /**
    * Reads the current module sandbox groups from root settings.
-   * 루트 설정에서 현재 모듈 샌드박스 그룹 목록을 읽습니다.
+   * 루트 설정에서 현재 모듈 샌드박스 그룹 목록을 읽음.
    *
-   * @returns Stored sandbox groups. 저장된 샌드박스 그룹 목록입니다.
+   * @returns Stored sandbox groups. 저장된 샌드박스 그룹 목록.
    */
   async function readSandboxGroups(): Promise<ModuleSandboxGroup[]> {
     const sql = await getSqlStorage();
@@ -69,9 +69,9 @@
 
   /**
    * Writes the complete module sandbox group list to root settings.
-   * 전체 모듈 샌드박스 그룹 목록을 루트 설정에 저장합니다.
+   * 전체 모듈 샌드박스 그룹 목록을 루트 설정에 저장함.
    *
-   * @param next - Sandbox groups to persist. 저장할 샌드박스 그룹 목록입니다.
+   * @param next - Sandbox groups to persist. 저장할 샌드박스 그룹 목록.
    */
   async function writeSandboxGroups(next: ModuleSandboxGroup[]): Promise<void> {
     const sql = await getSqlStorage();
@@ -80,11 +80,11 @@
 
   /**
    * Appends a new sandbox group with a stable ID and optional canvas position.
-   * 안정적인 ID와 선택적 캔버스 위치로 새 샌드박스 그룹을 추가합니다.
+   * 안정적인 ID와 선택적 캔버스 위치로 새 샌드박스 그룹을 추가함.
    *
-   * @param name - Display name of the group. 그룹 표시 이름입니다.
-   * @param position - Optional initial canvas position. 선택적 초기 캔버스 위치입니다.
-   * @returns Newly created sandbox group. 새로 생성된 샌드박스 그룹입니다.
+   * @param name - Display name of the group. 그룹 표시 이름.
+   * @param position - Optional initial canvas position. 선택적 초기 캔버스 위치.
+   * @returns Newly created sandbox group. 새로 생성된 샌드박스 그룹.
    */
   async function addModuleSandboxGroup(
     name: string,
@@ -103,10 +103,10 @@
 
   /**
    * Applies a partial update to one existing sandbox group.
-   * 기존 샌드박스 그룹 하나에 부분 업데이트를 적용합니다.
+   * 기존 샌드박스 그룹 하나에 부분 업데이트를 적용함.
    *
-   * @param id - Sandbox group ID to update. 갱신할 샌드박스 그룹 ID입니다.
-   * @param patch - Group fields to merge. 병합할 그룹 필드입니다.
+   * @param id - Sandbox group ID to update. 갱신할 샌드박스 그룹 ID.
+   * @param patch - Group fields to merge. 병합할 그룹 필드.
    */
   async function updateModuleSandboxGroup(
     id: string,
@@ -120,9 +120,9 @@
 
   /**
    * Deletes one sandbox group from root settings.
-   * 루트 설정에서 샌드박스 그룹 하나를 삭제합니다.
+   * 루트 설정에서 샌드박스 그룹 하나를 삭제함.
    *
-   * @param id - Sandbox group ID to remove. 제거할 샌드박스 그룹 ID입니다.
+   * @param id - Sandbox group ID to remove. 제거할 샌드박스 그룹 ID.
    */
   async function removeModuleSandboxGroup(id: string): Promise<void> {
     const current = await readSandboxGroups();
@@ -131,10 +131,10 @@
 
   /**
    * Adds a module placement with a fresh instance ID to a sandbox group.
-   * 샌드박스 그룹에 새 인스턴스 ID를 가진 모듈 배치를 추가합니다.
+   * 샌드박스 그룹에 새 인스턴스 ID를 가진 모듈 배치를 추가함.
    *
-   * @param groupId - Target sandbox group ID. 대상 샌드박스 그룹 ID입니다.
-   * @param moduleId - Module definition ID to add. 추가할 모듈 정의 ID입니다.
+   * @param groupId - Target sandbox group ID. 대상 샌드박스 그룹 ID.
+   * @param moduleId - Module definition ID to add. 추가할 모듈 정의 ID.
    */
   async function addModuleToSandbox(
     groupId: string,
@@ -158,10 +158,10 @@
 
   /**
    * Removes one module placement from a sandbox group by instance ID.
-   * 인스턴스 ID로 샌드박스 그룹에서 모듈 배치 하나를 제거합니다.
+   * 인스턴스 ID로 샌드박스 그룹에서 모듈 배치 하나를 제거함.
    *
-   * @param groupId - Target sandbox group ID. 대상 샌드박스 그룹 ID입니다.
-   * @param instanceId - Placement instance ID to remove. 제거할 배치 인스턴스 ID입니다.
+   * @param groupId - Target sandbox group ID. 대상 샌드박스 그룹 ID.
+   * @param instanceId - Placement instance ID to remove. 제거할 배치 인스턴스 ID.
    */
   async function removeModuleFromSandbox(
     groupId: string,
@@ -184,11 +184,11 @@
 
   /**
    * Sets the dependency-only flag for one sandbox module placement.
-   * 샌드박스 모듈 배치 하나의 의존성 전용 플래그를 설정합니다.
+   * 샌드박스 모듈 배치 하나의 의존성 전용 플래그를 설정함.
    *
-   * @param groupId - Target sandbox group ID. 대상 샌드박스 그룹 ID입니다.
-   * @param instanceId - Placement instance ID to update. 갱신할 배치 인스턴스 ID입니다.
-   * @param dependency - Whether the placement only provides lorebooks. 로어북만 제공하는지 여부입니다.
+   * @param groupId - Target sandbox group ID. 대상 샌드박스 그룹 ID.
+   * @param instanceId - Placement instance ID to update. 갱신할 배치 인스턴스 ID.
+   * @param dependency - Whether the placement only provides lorebooks. 로어북만 제공하는지 여부.
    */
   async function setSandboxMemberDependency(
     groupId: string,
@@ -237,9 +237,9 @@
 
   /**
    * Reads the stored canvas position of one sandbox group.
-   * 샌드박스 그룹 하나의 저장된 캔버스 위치를 읽습니다.
+   * 샌드박스 그룹 하나의 저장된 캔버스 위치를 읽음.
    *
-   * @param id - Sandbox group ID. 샌드박스 그룹 ID입니다.
+   * @param id - Sandbox group ID. 샌드박스 그룹 ID.
    * @returns Stored position, if any. 저장된 위치(있는 경우).
    */
   function readStoredPosition(id: string): Position | undefined {

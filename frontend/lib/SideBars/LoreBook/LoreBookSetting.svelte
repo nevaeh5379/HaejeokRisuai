@@ -70,9 +70,9 @@
 
     /**
      * Resolves the lorebook transfer mode for the current sidebar view.
-     * 현재 사이드바 보기에 대한 로어북 전송 모드를 결정합니다.
+     * 현재 사이드바 보기에 대한 로어북 전송 모드를 결정함.
      *
-     * @returns Transfer mode for import and export actions. 가져오기 및 내보내기 작업의 전송 모드입니다.
+     * @returns Transfer mode for import and export actions. 가져오기 및 내보내기 작업의 전송 모드.
      */
     function getLoreTransferMode(): "global" | "local" | "sglobal" {
         if (globalMode) return "sglobal";

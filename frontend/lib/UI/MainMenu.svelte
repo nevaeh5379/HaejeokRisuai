@@ -111,7 +111,7 @@
     function updateNearViewport(chaId: string, isNear: boolean) {
         // Mutate in place: SvelteSet tracks has/add/delete natively, so the
         // gating effect re-runs without needing a copy-and-swap reassignment.
-        // 제자리 수정: SvelteSet이 has/add/delete를 네이티브로 추적하므로 복사-재할당 없이도 게이팅 이펙트가 재실행됩니다.
+        // 제자리 수정: SvelteSet이 has/add/delete를 네이티브로 추적하므로 복사-재할당 없이도 게이팅 이펙트가 재실행됨.
         const changed = isNear ? !nearViewportIds.has(chaId) : nearViewportIds.has(chaId)
         if (!changed) return
         if (isNear) nearViewportIds.add(chaId)
@@ -248,11 +248,11 @@
 
     /**
      * Collects the cache keys to pin and the visible character IDs for the rendered items.
-     * 렌더링된 항목에 대해 고정할 캐시 키와 표시 중인 캐릭터 ID를 수집합니다.
+     * 렌더링된 항목에 대해 고정할 캐시 키와 표시 중인 캐릭터 ID를 수집함.
      *
-     * @param items - Rendered character entries. 렌더링된 캐릭터 항목입니다.
-     * @param hideImages - Whether all images are hidden. 모든 이미지를 숨길지 여부입니다.
-     * @returns Pinned cache keys and visible character IDs. 고정할 캐시 키와 표시 중인 캐릭터 ID입니다.
+     * @param items - Rendered character entries. 렌더링된 캐릭터 항목.
+     * @param hideImages - Whether all images are hidden. 모든 이미지 숨김 여부.
+     * @returns Pinned cache keys and visible character IDs. 고정할 캐시 키와 표시 중인 캐릭터 ID.
      */
     function collectImagePins(
         items: CharacterListEntry[],
@@ -272,9 +272,9 @@
 
     /**
      * Pins the collected cache keys and unpins keys that are no longer visible.
-     * 수집된 캐시 키를 고정하고 더 이상 표시되지 않는 키의 고정을 해제합니다.
+     * 수집된 캐시 키를 고정하고 더 이상 표시되지 않는 키의 고정을 해제함.
      *
-     * @param nextPinnedImageKeys - Cache keys that must stay pinned. 고정 상태로 유지해야 할 캐시 키입니다.
+     * @param nextPinnedImageKeys - Cache keys that must stay pinned. 고정 상태로 유지할 캐시 키.
      */
     function syncPinnedImageKeys(nextPinnedImageKeys: SvelteSet<string>): void {
         for (const key of nextPinnedImageKeys) {
@@ -288,10 +288,10 @@
 
     /**
      * Removes cached image URLs whose characters are no longer visible.
-     * 더 이상 표시되지 않는 캐릭터의 이미지 URL 캐시를 제거합니다.
+     * 더 이상 표시되지 않는 캐릭터의 이미지 URL 캐시를 제거함.
      *
-     * @param visibleCharacterIds - IDs of characters currently rendered. 현재 렌더링 중인 캐릭터 ID입니다.
-     * @returns Whether the cache was mutated. 캐시가 변경되었는지 여부입니다.
+     * @param visibleCharacterIds - IDs of characters currently rendered. 현재 렌더링 중인 캐릭터 ID.
+     * @returns Whether the cache was mutated. 캐시 변경 여부.
      */
     function pruneImageUrlCache(visibleCharacterIds: SvelteSet<string>): boolean {
         let cacheUpdated = false
@@ -308,10 +308,10 @@
 
     /**
      * Splits the rendered items into already-cached hits and items that need fetching.
-     * 렌더링된 항목을 캐시 적중 항목과 조회가 필요한 항목으로 나눕니다.
+     * 렌더링된 항목을 캐시 적중 항목과 조회가 필요한 항목으로 나눔.
      *
-     * @param items - Rendered character entries. 렌더링된 캐릭터 항목입니다.
-     * @returns Items to fetch and whether the cache was mutated. 조회할 항목과 캐시 변경 여부입니다.
+     * @param items - Rendered character entries. 렌더링된 캐릭터 항목.
+     * @returns Items to fetch and whether the cache was mutated. 조회할 항목과 캐시 변경 여부.
      */
     function collectImageLoadTargets(
         items: CharacterListEntry[],
@@ -337,9 +337,9 @@
 
     /**
      * Resolves the image URLs for the given items as one concurrent batch.
-     * 전달된 항목들의 이미지 URL을 하나의 동시 배치로 조회합니다.
+     * 전달된 항목들의 이미지 URL을 하나의 동시 배치로 조회함.
      *
-     * @param toLoad - Items whose images must be fetched. 이미지를 조회해야 할 항목입니다.
+     * @param toLoad - Items whose images must be fetched. 이미지를 조회할 항목.
      */
     function loadCharacterImages(toLoad: CharacterListEntry[]): void {
         for (const { char } of toLoad) inFlightIds.add(char.chaId)

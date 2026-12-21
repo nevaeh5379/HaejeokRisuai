@@ -90,56 +90,72 @@
         settings.showMenuHypaMemoryModal,
     );
 
-  /** Opens the scroll-to-beginning action and closes the menu. */
-  /** 맨 처음으로 스크롤 동작을 실행하고 메뉴를 닫습니다. */
+  /**
+   * Opens the scroll-to-beginning action and closes the menu.
+   * 맨 처음으로 스크롤 동작을 실행하고 메뉴를 닫음.
+   */
   function handleScrollToBeginning(): void {
     onClose();
     onScrollToBeginning();
   }
 
-  /** Opens the scroll-to-latest action and closes the menu. */
-  /** 최신 메시지로 스크롤 동작을 실행하고 메뉴를 닫습니다. */
+  /**
+   * Opens the scroll-to-latest action and closes the menu.
+   * 최신 메시지로 스크롤 동작을 실행하고 메뉴를 닫음.
+   */
   function handleScrollToBottom(): void {
     onClose();
     onScrollToBottom();
   }
 
-  /** Stops active text-to-speech playback. */
-  /** 활성 텍스트 음성 재생을 중지합니다. */
+  /**
+   * Stops active text-to-speech playback.
+   * 활성 텍스트 음성 재생을 중지함.
+   */
   async function handleStopTts(): Promise<void> {
     const { stopTTS } = await import("src/ts/process/tts/tts");
     await stopTTS();
   }
 
-  /** Sends a continue response when allowed and closes the menu. */
-  /** 허용된 경우 이어쓰기 응답을 보내고 메뉴를 닫습니다. */
+  /**
+   * Sends a continue response when allowed and closes the menu.
+   * 허용된 경우 이어쓰기 응답을 보내고 메뉴를 닫음.
+   */
   function handleContinue(): void {
     if (!canContinue) return;
     onSendContinue();
   }
 
-  /** Opens the chat list and closes the menu. */
-  /** 채팅 목록을 열고 메뉴를 닫습니다. */
+  /**
+   * Opens the chat list and closes the menu.
+   * 채팅 목록을 열고 메뉴를 닫음.
+   */
   function handleOpenChatList(): void {
     openChatList = true;
     onClose();
   }
 
-  /** Toggles the pro tools easy panel. */
-  /** 프로 도구 이지 패널을 토글합니다. */
+  /**
+   * Toggles the pro tools easy panel.
+   * 프로 도구 이지 패널을 토글함.
+   */
   function handleEasyPanel(): void {
     easyPanelStore.open = !easyPanelStore.open;
   }
 
-  /** Runs a plugin-provided chat menu callback and closes the menu. */
-  /** 플러그인이 제공한 채팅 메뉴 콜백을 실행하고 메뉴를 닫습니다. */
+  /**
+   * Runs a plugin-provided chat menu callback and closes the menu.
+   * 플러그인이 제공한 채팅 메뉴 콜백을 실행하고 메뉴를 닫음.
+   */
   function handlePluginMenu(callback: () => void | Promise<void>): void {
     void callback();
     onClose();
   }
 
-  /** Opens or initializes the hypa memory modal and closes the menu. */
-  /** 하이파 메모리 모달을 열거나 초기화하고 메뉴를 닫습니다. */
+  /**
+   * Opens or initializes the hypa memory modal and closes the menu.
+   * 하이파 메모리 모달을 열거나 초기화하고 메뉴를 닫음.
+   */
   function handleHypaMemory(): void {
     if (settings.hypav2) {
       if (!currentChatSession.hypaV2Data) {
@@ -158,8 +174,10 @@
     onClose();
   }
 
-  /** Toggles the auto-translate input setting. */
-  /** 자동 번역 입력 설정을 토글합니다. */
+  /**
+   * Toggles the auto-translate input setting.
+   * 자동 번역 입력 설정을 토글함.
+   */
   async function handleToggleAutoTranslateInput(): Promise<void> {
     await onSetBooleanSetting(
       "useAutoTranslateInput",
@@ -167,14 +185,18 @@
     );
   }
 
-  /** Opens the log exporter modal. */
-  /** 로그 내보내기 모달을 엽니다. */
+  /**
+   * Opens the log exporter modal.
+   * 로그 내보내기 모달을 엶.
+   */
   function handleOpenLogExporter(): void {
     openLogExporter();
   }
 
-  /** Creates a desktop shortcut for the active chat on Windows Tauri. */
-  /** Windows Tauri에서 활성 채팅의 데스크톱 바로 가기를 생성합니다. */
+  /**
+   * Creates a desktop shortcut for the active chat on Windows Tauri.
+   * Windows Tauri에서 활성 채팅의 데스크톱 바로 가기를 생성함.
+   */
   async function handleCreateWindowsShortcut(): Promise<void> {
     onClose();
     const { createWindowsChatShortcut } =
@@ -185,8 +207,10 @@
     );
   }
 
-  /** Toggles the auto-suggestion setting. */
-  /** 자동 제안 설정을 토글합니다. */
+  /**
+   * Toggles the auto-suggestion setting.
+   * 자동 제안 설정을 토글함.
+   */
   async function handleToggleAutoSuggestions(): Promise<void> {
     await onSetBooleanSetting(
       "useAutoSuggestions",
@@ -194,8 +218,10 @@
     );
   }
 
-  /** Initializes modules when needed, opens the module list, and closes the menu. */
-  /** 필요 시 모듈을 초기화하고 모듈 목록을 연 뒤 메뉴를 닫습니다. */
+  /**
+   * Initializes modules when needed, opens the module list, and closes the menu.
+   * 필요 시 모듈을 초기화하고 모듈 목록을 연 뒤 메뉴를 닫음.
+   */
   function handleOpenModules(): void {
     if (!currentChatSession.modules) {
       void updateActiveChat({ modules: [] });
@@ -204,8 +230,10 @@
     onClose();
   }
 
-  /** Opens onboarding and closes the menu. */
-  /** 온보딩을 열고 메뉴를 닫습니다. */
+  /**
+   * Opens onboarding and closes the menu.
+   * 온보딩을 열고 메뉴를 닫음.
+   */
   function handleOpenOnboarding(): void {
     onOpenOnboarding();
     onClose();

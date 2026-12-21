@@ -3,10 +3,10 @@ import { safeStructuredClone } from "src/ts/util/polyfill";
 
 /**
  * Gets the V2 effect view of an effect when it carries an indent field.
- * 이펙트가 indent 필드를 가지고 있을 때 V2 이펙트 뷰를 반환합니다.
+ * 이펙트가 indent 필드를 가지고 있을 때 V2 이펙트 뷰를 반환함.
  *
- * @param effect - Effect to inspect. / 검사할 이펙트입니다.
- * @returns The effect when it is a V2 effect, otherwise null. / V2 이펙트이면 해당 이펙트를, 아니면 null을 반환합니다.
+ * @param effect - Effect to inspect. 검사할 이펙트.
+ * @returns The effect when it is a V2 effect, otherwise null. V2 이펙트이면 해당 이펙트, 아니면 null.
  */
 export function getV2Effect(effect: triggerEffect | undefined): triggerEffectV2 | null {
     if (!effect) return null;
@@ -17,11 +17,11 @@ export function getV2Effect(effect: triggerEffect | undefined): triggerEffectV2 
 }
 
 /**
- * Reads an effect indentation value safely.
- * 이펙트 들여쓰기 값을 안전하게 읽습니다.
+ * Reads an effect indentation value.
+ * 이펙트 들여쓰기 값을 읽음.
  *
- * @param effect - Effect to inspect. / 검사할 이펙트입니다.
- * @returns Indentation value, or zero for effects without indentation. / 들여쓰기 값이며, 들여쓰기가 없는 이펙트는 0입니다.
+ * @param effect - Effect to inspect. 검사할 이펙트.
+ * @returns Indentation value, or zero for effects without indentation. 들여쓰기 값, 들여쓰기 없는 이펙트는 0.
  */
 export function getEffectIndent(effect: triggerEffect | undefined): number {
     if (!effect) return 0;
@@ -33,10 +33,10 @@ export function getEffectIndent(effect: triggerEffect | undefined): number {
 
 /**
  * Updates an effect indentation value when the effect supports it.
- * 이펙트가 들여쓰기를 지원할 때 들여쓰기 값을 갱신합니다.
+ * 이펙트가 들여쓰기를 지원할 때 들여쓰기 값을 갱신함.
  *
- * @param effect - Effect to update. / 갱신할 이펙트입니다.
- * @param indent - New indentation value. / 새 들여쓰기 값입니다.
+ * @param effect - Effect to update. 갱신할 이펙트.
+ * @param indent - New indentation value. 새 들여쓰기 값.
  */
 export function setEffectIndent(effect: triggerEffect, indent: number): void {
     const v2Effect = getV2Effect(effect);
@@ -47,10 +47,10 @@ export function setEffectIndent(effect: triggerEffect, indent: number): void {
 
 /**
  * Checks whether a type opens a V2 block that has a matching end indent.
- * 일치하는 종료 들여쓰기가 있는 V2 블록을 여는 유형인지 확인합니다.
+ * 일치하는 종료 들여쓰기가 있는 V2 블록을 여는 유형인지 확인함.
  *
- * @param type - Effect type key. / 이펙트 유형 키입니다.
- * @returns True for block-opening types. / 블록을 여는 유형이면 true입니다.
+ * @param type - Effect type key. 이펙트 유형 키.
+ * @returns True for block-opening types. 블록을 여는 유형이면 true.
  */
 export function isBlockOpeningType(type: string): boolean {
     return type === "v2If" || type === "v2IfAdvanced" || type === "v2Loop" || type === "v2LoopNTimes";
@@ -58,10 +58,10 @@ export function isBlockOpeningType(type: string): boolean {
 
 /**
  * Checks whether a type opens a block that should receive an end-indent marker.
- * 종료 들여쓰기 마커가 필요한 블록을 여는 유형인지 확인합니다.
+ * 종료 들여쓰기 마커가 필요한 블록을 여는 유형인지 확인함.
  *
- * @param type - Effect type key. / 이펙트 유형 키입니다.
- * @returns True for block types including else. / else를 포함한 블록 유형이면 true입니다.
+ * @param type - Effect type key. 이펙트 유형 키.
+ * @returns True for block types including else. else를 포함한 블록 유형이면 true.
  */
 export function isBlockWithEndType(type: string): boolean {
     return isBlockOpeningType(type) || type === "v2Else";
@@ -100,11 +100,11 @@ function removeBlockAfterDeletion(effects: triggerEffect[], pointer: number, ind
 
 /**
  * Deletes an effect and repairs nested block indentation and closing markers.
- * 이펙트를 삭제하고 중첩 블록 들여쓰기와 종료 마커를 정리합니다.
+ * 이펙트를 삭제하고 중첩 블록 들여쓰기와 종료 마커를 정리함.
  *
- * @param effects - Effect array to modify. / 수정할 이펙트 배열입니다.
- * @param index - Index of the effect to delete. / 삭제할 이펙트의 인덱스입니다.
- * @returns Adjusted selected effect index after deletion. / 삭제 후 조정된 선택 이펙트 인덱스입니다.
+ * @param effects - Effect array to modify. 수정할 이펙트 배열.
+ * @param index - Index of the effect to delete. 삭제할 이펙트 인덱스.
+ * @returns Adjusted selected effect index after deletion. 삭제 후 조정된 선택 이펙트 인덱스.
  */
 export function deleteEffectAt(effects: triggerEffect[], index: number): number {
     const target = effects.at(index);
@@ -135,11 +135,11 @@ function findElseBlockEnd(effects: triggerEffect[], firstEndIndex: number, inden
 
 /**
  * Finds the inclusive range of a block effect, including a matching else branch.
- * 일치하는 else 분기를 포함한 블록 이펙트의 양 끝 범위를 찾습니다.
+ * 일치하는 else 분기를 포함한 블록 이펙트의 양 끝 범위를 찾음.
  *
- * @param effects - Effect array to inspect. / 검사할 이펙트 배열입니다.
- * @param startIndex - Index of the possible block start. / 블록 시작 후보의 인덱스입니다.
- * @returns Inclusive block range. / 양 끝을 포함한 블록 범위입니다.
+ * @param effects - Effect array to inspect. 검사할 이펙트 배열.
+ * @param startIndex - Index of the possible block start. 블록 시작 후보 인덱스.
+ * @returns Inclusive block range. 양 끝을 포함한 블록 범위.
  */
 export function getBlockRange(effects: triggerEffect[], startIndex: number): { start: number; end: number } {
     const startEffect = effects.at(startIndex);
@@ -161,12 +161,12 @@ export function getBlockRange(effects: triggerEffect[], startIndex: number): { s
 
 /**
  * Finds the closing end-indent index for a block at a given indent level.
- * 지정한 들여쓰기 수준의 블록에 대한 종료 end-indent 인덱스를 찾습니다.
+ * 지정한 들여쓰기 수준의 블록에 대한 종료 end-indent 인덱스를 찾음.
  *
- * @param effects - Effect array to inspect. / 검사할 이펙트 배열입니다.
- * @param startIndex - Index to start scanning from. / 검색을 시작할 인덱스입니다.
- * @param indent - Indentation of the block opening effect. / 블록 시작 이펙트의 들여쓰기입니다.
- * @returns Matching end-indent index, or -1 when not found. / 일치하는 end-indent 인덱스이며, 없으면 -1입니다.
+ * @param effects - Effect array to inspect. 검사할 이펙트 배열.
+ * @param startIndex - Index to start scanning from. 검색을 시작할 인덱스.
+ * @param indent - Indentation of the block opening effect. 블록 시작 이펙트 들여쓰기.
+ * @returns Matching end-indent index, or -1 when not found. 일치하는 end-indent 인덱스, 없으면 -1.
  */
 export function findEndIndentIndex(effects: triggerEffect[], startIndex: number, indent: number): number {
     let pointer = startIndex;
@@ -183,11 +183,11 @@ export function findEndIndentIndex(effects: triggerEffect[], startIndex: number,
 
 /**
  * Collects a cloned effect or block for the internal clipboard.
- * 내부 클립보드에 넣을 이펙트 또는 블록의 복제본을 수집합니다.
+ * 내부 클립보드에 넣을 이펙트 또는 블록의 복제본을 수집함.
  *
- * @param effects - Effect array to inspect. / 검사할 이펙트 배열입니다.
- * @param index - Index of the effect to copy. / 복사할 이펙트의 인덱스입니다.
- * @returns Cloned effects, or null for an else effect or missing index. / 복제된 이펙트 목록이며, else 또는 잘못된 인덱스이면 null입니다.
+ * @param effects - Effect array to inspect. 검사할 이펙트 배열.
+ * @param index - Index of the effect to copy. 복사할 이펙트 인덱스.
+ * @returns Cloned effects, or null for an else effect or missing index. 복제된 이펙트 목록, else 또는 잘못된 인덱스이면 null.
  */
 export function collectEffectClipboard(effects: triggerEffect[], index: number): triggerEffect[] | null {
     const target = effects.at(index);
@@ -223,11 +223,11 @@ function getInsertIndentAfterPrevious(previous: triggerEffect | undefined): numb
 
 /**
  * Computes the indentation for an effect inserted at a position.
- * 지정한 위치에 삽입될 이펙트의 들여쓰기를 계산합니다.
+ * 지정한 위치에 삽입될 이펙트의 들여쓰기를 계산함.
  *
- * @param effects - Effect array to inspect. / 검사할 이펙트 배열입니다.
- * @param insertIndex - Index where the effect will be inserted. / 이펙트가 삽입될 인덱스입니다.
- * @returns Computed indentation value. / 계산된 들여쓰기 값입니다.
+ * @param effects - Effect array to inspect. 검사할 이펙트 배열.
+ * @param insertIndex - Index where the effect will be inserted. 이펙트가 삽입될 인덱스.
+ * @returns Computed indentation value. 계산된 들여쓰기 값.
  */
 export function getInsertIndent(effects: triggerEffect[], insertIndex: number): number {
     if (insertIndex === 0) return 0;
@@ -245,12 +245,12 @@ export function getInsertIndent(effects: triggerEffect[], insertIndex: number): 
 
 /**
  * Pastes cloned effects into an effect array with adjusted indentation.
- * 복제된 이펙트들을 들여쓰기를 조정하여 이펙트 배열에 붙여넣습니다.
+ * 복제된 이펙트들을 들여쓰기를 조정하여 이펙트 배열에 붙여넣음.
  *
- * @param effects - Effect array to modify. / 수정할 이펙트 배열입니다.
- * @param clipboardEffects - Effects to paste. / 붙여넣을 이펙트 목록입니다.
- * @param insertIndex - Insertion index. / 삽입 인덱스입니다.
- * @returns New selected effect index after insertion. / 삽입 후 새로 선택될 이펙트 인덱스입니다.
+ * @param effects - Effect array to modify. 수정할 이펙트 배열.
+ * @param clipboardEffects - Effects to paste. 붙여넣을 이펙트 목록.
+ * @param insertIndex - Insertion index. 삽입 인덱스.
+ * @returns New selected effect index after insertion. 삽입 후 새로 선택될 이펙트 인덱스.
  */
 export function pasteClipboardEffects(
     effects: triggerEffect[],
@@ -327,12 +327,12 @@ function isValidTargetIndent(effects: triggerEffect[], toIndex: number): boolean
 
 /**
  * Checks whether an effect can be moved to another index.
- * 이펙트를 다른 인덱스로 이동할 수 있는지 확인합니다.
+ * 이펙트를 다른 인덱스로 이동할 수 있는지 확인함.
  *
- * @param effects - Effect array to inspect. / 검사할 이펙트 배열입니다.
- * @param fromIndex - Source effect index. / 원본 이펙트 인덱스입니다.
- * @param toIndex - Target insertion index. / 대상 삽입 인덱스입니다.
- * @returns True when the move is allowed. / 이동이 허용되면 true입니다.
+ * @param effects - Effect array to inspect. 검사할 이펙트 배열.
+ * @param fromIndex - Source effect index. 원본 이펙트 인덱스.
+ * @param toIndex - Target insertion index. 대상 삽입 인덱스.
+ * @returns True when the move is allowed. 이동 허용 시 true.
  */
 export function canMoveEffect(effects: triggerEffect[], fromIndex: number, toIndex: number): boolean {
     if (!isValidMoveIndex(effects, fromIndex, toIndex)) return false;
@@ -415,13 +415,13 @@ function moveSingleEffect(
 
 /**
  * Moves an effect and returns a new effect array with updated selection.
- * 이펙트를 이동하고 갱신된 선택 인덱스와 새 이펙트 배열을 반환합니다.
+ * 이펙트를 이동하고 갱신된 선택 인덱스와 새 이펙트 배열을 반환함.
  *
- * @param effects - Effect array to copy. / 복사할 이펙트 배열입니다.
- * @param fromIndex - Source effect index. / 원본 이펙트 인덱스입니다.
- * @param toIndex - Target insertion index. / 대상 삽입 인덱스입니다.
- * @param selectedEffectIndex - Current selected effect index. / 현재 선택된 이펙트 인덱스입니다.
- * @returns Updated array and selection, or null when the move is invalid. / 이동 결과이며, 유효하지 않으면 null입니다.
+ * @param effects - Effect array to copy. 복사할 이펙트 배열.
+ * @param fromIndex - Source effect index. 원본 이펙트 인덱스.
+ * @param toIndex - Target insertion index. 대상 삽입 인덱스.
+ * @param selectedEffectIndex - Current selected effect index. 현재 선택된 이펙트 인덱스.
+ * @returns Updated array and selection, or null when the move is invalid. 이동 결과, 유효하지 않으면 null.
  */
 export function moveEffectInArray(
     effects: triggerEffect[],
@@ -440,12 +440,12 @@ export function moveEffectInArray(
 }
 
 /**
- * Swaps two adjacent effects when both are safe to reorder at the same indentation.
- * 두 인접 이펙트가 같은 들여쓰기에서 안전하게 재정렬 가능할 때 서로 교환합니다.
+ * Swaps two adjacent effects when both can be reordered at the same indentation.
+ * 두 인접 이펙트가 같은 들여쓰기에서 재정렬 가능할 때 서로 교환함.
  *
- * @param effects - Effect array to modify. / 수정할 이펙트 배열입니다.
- * @param indexA - First effect index. / 첫 번째 이펙트 인덱스입니다.
- * @param indexB - Second effect index. / 두 번째 이펙트 인덱스입니다.
+ * @param effects - Effect array to modify. 수정할 이펙트 배열.
+ * @param indexA - First effect index. 첫 번째 이펙트 인덱스.
+ * @param indexB - Second effect index. 두 번째 이펙트 인덱스.
  */
 export function swapEffectPair(effects: triggerEffect[], indexA: number, indexB: number): void {
     const effectA = effects.at(indexA);
@@ -459,11 +459,11 @@ export function swapEffectPair(effects: triggerEffect[], indexA: number, indexB:
 
 /**
  * Checks whether an if effect already has a matching else branch.
- * if 이펙트에 이미 일치하는 else 분기가 있는지 확인합니다.
+ * if 이펙트에 이미 일치하는 else 분기가 있는지 확인함.
  *
- * @param effects - Effect array to inspect. / 검사할 이펙트 배열입니다.
- * @param index - Index of the if effect. / if 이펙트의 인덱스입니다.
- * @returns True when an else branch follows the if block. / if 블록 뒤에 else 분기가 있으면 true입니다.
+ * @param effects - Effect array to inspect. 검사할 이펙트 배열.
+ * @param index - Index of the if effect. if 이펙트 인덱스.
+ * @returns True when an else branch follows the if block. if 블록 뒤에 else 분기 존재 시 true.
  */
 export function hasExistingElse(effects: triggerEffect[], index: number): boolean {
     const current = effects.at(index);

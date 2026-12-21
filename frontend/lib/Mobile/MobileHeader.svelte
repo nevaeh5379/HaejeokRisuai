@@ -104,10 +104,10 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
 
     /**
      * Resolves titles for primary mobile settings menu entries.
-     * 기본 모바일 설정 메뉴 항목의 제목을 반환합니다.
+     * 기본 모바일 설정 메뉴 항목의 제목을 반환함.
      *
-     * @param index - Settings menu index. 설정 메뉴 인덱스입니다.
-     * @returns Matching title or null. 일치하는 제목 또는 null입니다.
+     * @param index - Settings menu index. 설정 메뉴 인덱스.
+     * @returns Matching title or null. 일치하는 제목 또는 null.
      */
     function getPrimarySettingsTitle(index: number): string | null {
         switch (index) {
@@ -122,10 +122,10 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
 
     /**
      * Resolves titles for secondary mobile settings menu entries.
-     * 보조 모바일 설정 메뉴 항목의 제목을 반환합니다.
+     * 보조 모바일 설정 메뉴 항목의 제목을 반환함.
      *
-     * @param index - Settings menu index. 설정 메뉴 인덱스입니다.
-     * @returns Matching title or null. 일치하는 제목 또는 null입니다.
+     * @param index - Settings menu index. 설정 메뉴 인덱스.
+     * @returns Matching title or null. 일치하는 제목 또는 null.
      */
     function getSecondarySettingsTitle(index: number): string | null {
         switch (index) {
@@ -141,10 +141,10 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
 
     /**
      * Resolves titles for tertiary mobile settings menu entries.
-     * 세부 모바일 설정 메뉴 항목의 제목을 반환합니다.
+     * 세부 모바일 설정 메뉴 항목의 제목을 반환함.
      *
-     * @param index - Settings menu index. 설정 메뉴 인덱스입니다.
-     * @returns Matching title or null. 일치하는 제목 또는 null입니다.
+     * @param index - Settings menu index. 설정 메뉴 인덱스.
+     * @returns Matching title or null. 일치하는 제목 또는 null.
      */
     function getTertiarySettingsTitle(index: number): string | null {
         switch (index) {

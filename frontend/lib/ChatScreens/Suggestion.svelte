@@ -90,10 +90,10 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
      * back to the first stored preset when none is active.
      *
      * 활성 프리셋에서 자동 제안 프롬프트 필드를 조회하며, 활성 프리셋이 없으면
-     * 최초 저장 프리셋으로 대체합니다.
+     * 최초 저장 프리셋으로 대체함.
      *
-     * @param sql - SQL storage handle to query. 조회에 사용할 SQL 저장소 핸들입니다.
-     * @returns Prompt fields plus the preset id, or `null` when storage is empty. 프롬프트 필드와 프리셋 id, 저장소가 비어 있으면 `null`입니다.
+     * @param sql - SQL storage handle to query. 조회에 사용할 SQL 저장소 핸들.
+     * @returns Prompt fields plus the preset id, or `null` when storage is empty. 프롬프트 필드와 프리셋 id. 저장소가 비어 있으면 `null`.
      */
     async function loadSuggestPreset(sql: ISqlStorage) {
         const active = await sql.preset.active.get();
@@ -116,10 +116,10 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
      * falling back to the built-in defaults when the preset is empty.
      *
      * 프리셋 필드에서 자동 제안 프롬프트와 서브모델을 조회하며, 프리셋이 비어
-     * 있으면 기본값으로 대체합니다.
+     * 있으면 기본값으로 대체함.
      *
-     * @param preset - Resolved preset fields, if any. 조회된 프리셋 필드(있는 경우)입니다.
-     * @returns Prompt text and submodel to use. 사용할 프롬프트 텍스트와 서브모델입니다.
+     * @param preset - Resolved preset fields, if any. 조회된 프리셋 필드(있는 경우).
+     * @returns Prompt text and submodel to use. 사용할 프롬프트 텍스트와 서브모델.
      */
     function pickSuggestPresetFields(preset: { autoSuggestPrompt: string; subModel: string; id: string } | null): { autoSuggestPrompt: string; subModel: string } {
         return {
@@ -135,11 +135,11 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
      * prompt plus recent history, switched to per-message turns for local
      * submodels.
      *
-     * 자동 제안 요청용 OpenAI 채팅 본문을 만듭니다: 시스템 프롬프트와 최근
-     * 이력이며, 로컬 서브모델에서는 메시지별 턴 방식으로 전환합니다.
+     * 자동 제안 요청용 OpenAI 채팅 본문을 만듦. 시스템 프롬프트와 최근
+     * 이력이며, 로컬 서브모델에서는 메시지별 턴 방식으로 전환함.
      *
-     * @param options - Prompt text, character name, history, submodel and target. 프롬프트 텍스트, 캐릭터 이름, 이력, 서브모델, 대상 옵션입니다.
-     * @returns The chat body to send. 전송할 채팅 본문입니다.
+     * @param options - Prompt text, character name, history, submodel and target. 프롬프트 텍스트, 캐릭터 이름, 이력, 서브모델, 대상 옵션.
+     * @returns The chat body to send. 전송할 채팅 본문.
      */
     async function buildSuggestionPromptBody(options: {
         autoSuggestPrompt: string;
@@ -173,11 +173,11 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
      * Logs a suggestion failure when it belongs to the latest request and was
      * not aborted by the user.
      *
-     * 최신 요청에 속하고 사용자가 중단하지 않은 제안 실패를 기록합니다.
+     * 최신 요청에 속하고 사용자가 중단하지 않은 제안 실패를 기록함.
      *
-     * @param error - The rejection value to log. 기록할 거부 값입니다.
-     * @param signal - Abort signal of the request, if any. 요청의 중단 신호(있는 경우)입니다.
-     * @param requestId - Id of the request that failed. 실패한 요청의 id입니다.
+     * @param error - The rejection value to log. 기록할 거부 값.
+     * @param signal - Abort signal of the request, if any. 요청의 중단 신호(있는 경우).
+     * @param requestId - Id of the request that failed. 실패한 요청의 id.
      */
     function logStaleSuggestionError(error: unknown, signal: AbortSignal | undefined, requestId: number): void {
         if(!signal?.aborted && suggestionRequestId === requestId){
@@ -190,9 +190,9 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
      * still the latest request for the current character and chat.
      *
      * 제안 요청을 전송하고, 현재 캐릭터·채팅에 대해 여전히 최신 요청인 경우에만
-     * 결과를 적용합니다.
+     * 결과를 적용함.
      *
-     * @param options - Storage handle, target, request id, character fields and body. 저장소 핸들, 대상, 요청 id, 캐릭터 필드, 본문 옵션입니다.
+     * @param options - Storage handle, target, request id, character fields and body. 저장소 핸들, 대상, 요청 id, 캐릭터 필드, 본문 옵션.
      */
     function runSuggestionChain(options: {
         sql: ISqlStorage;
@@ -231,9 +231,9 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
      * Registers the request state (id, abort controller, progress) and hands
      * it to the suggestion chain.
      *
-     * 요청 상태(id, 중단 컨트롤러, 진행 중)를 등록하고 제안 체인에 넘깁니다.
+     * 요청 상태(id, 중단 컨트롤러, 진행 중)를 등록하고 제안 체인에 넘김.
      *
-     * @param options - Storage handle, target, character id, fields and body. 저장소 핸들, 대상, 캐릭터 id, 필드, 본문 옵션입니다.
+     * @param options - Storage handle, target, character id, fields and body. 저장소 핸들, 대상, 캐릭터 id, 필드, 본문 옵션.
      */
     function submitSuggestionRequest(options: {
         sql: ISqlStorage;

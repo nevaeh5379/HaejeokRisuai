@@ -116,11 +116,11 @@
 
     /**
      * Returns the preview row text color class for a batch rename item.
-     * 일괄 이름 변경 항목의 미리보기 행 텍스트 색상 클래스를 반환합니다.
+     * 일괄 이름 변경 항목의 미리보기 행 텍스트 색상 클래스를 반환함.
      *
-     * @param error - Item error message, if any. 항목 오류 메시지입니다.
-     * @param changed - Whether the item name changed. 항목 이름 변경 여부입니다.
-     * @returns Tailwind text color class. Tailwind 텍스트 색상 클래스입니다.
+     * @param error - Item error message, if any. 항목 오류 메시지.
+     * @param changed - Whether the item name changed. 항목 이름 변경 여부.
+     * @returns Tailwind text color class. Tailwind 텍스트 색상 클래스.
      */
     function getRenamePreviewItemClass(error: string | undefined, changed: boolean): string {
         if (error) return "text-red-400";

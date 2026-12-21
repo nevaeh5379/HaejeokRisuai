@@ -19,8 +19,10 @@ import {
   loadFullMessages,
 } from "./chatHelpers";
 
-/** Chat payload returned by script and Lua triggers. */
-/** 스크립트 및 Lua 트리거가 반환하는 채팅 페이로드입니다. */
+/**
+ * Chat payload returned by script and Lua triggers.
+ * 스크립트 및 Lua 트리거가 반환하는 채팅 페이로드.
+ */
 type TriggerResultLike =
   | {
       chat?: ChatFields & { message: Message[] };
@@ -30,11 +32,11 @@ type TriggerResultLike =
 
 /**
  * Persists the chat mutations produced by an interaction trigger.
- * 상호작용 트리거가 만든 채팅 변경 사항을 저장합니다.
+ * 상호작용 트리거가 만든 채팅 변경 사항을 저장함.
  *
- * @param currentChat - Chat snapshot before the trigger. 트리거 실행 전 채팅 스냅샷입니다.
- * @param messages - Messages before the trigger. 트리거 실행 전 메시지 목록입니다.
- * @param triggerResult - Result returned by the trigger. 트리거가 반환한 결과입니다.
+ * @param currentChat - Chat snapshot before the trigger. 트리거 실행 전 채팅 스냅샷.
+ * @param messages - Messages before the trigger. 트리거 실행 전 메시지 목록.
+ * @param triggerResult - Result returned by the trigger. 트리거가 반환한 결과.
  */
 async function persistTriggerResult(
   currentChat: ChatFields,
@@ -58,8 +60,10 @@ async function persistTriggerResult(
   displayController.reload();
 }
 
-/** Parameters for executing a button trigger. */
-/** 버튼 트리거 실행을 위한 매개변수입니다. */
+/**
+ * Parameters for executing a button trigger.
+ * 버튼 트리거 실행 매개변수.
+ */
 interface ButtonTriggerParams {
   currentChar: NonNullable<Awaited<ReturnType<typeof loadFullCharacter>>>;
   currentChat: ChatFields;
@@ -71,10 +75,10 @@ interface ButtonTriggerParams {
 
 /**
  * Runs a manual or Lua button trigger for the clicked element.
- * 클릭한 요소에 대한 수동 또는 Lua 버튼 트리거를 실행합니다.
+ * 클릭한 요소에 대한 수동 또는 Lua 버튼 트리거를 실행함.
  *
- * @param params - Button trigger execution parameters. 버튼 트리거 실행 매개변수입니다.
- * @returns Trigger result when one was produced. 생성된 트리거 결과입니다.
+ * @param params - Button trigger execution parameters. 버튼 트리거 실행 매개변수.
+ * @returns Trigger result when one was produced. 생성된 트리거 결과.
  */
 async function executeButtonTrigger(
   params: ButtonTriggerParams,
@@ -109,11 +113,11 @@ async function executeButtonTrigger(
 
 /**
  * Handles clicks on elements marked with trigger attributes inside a message.
- * 메시지 내부의 트리거 속성이 있는 요소 클릭을 처리합니다.
+ * 메시지 내부의 트리거 속성이 있는 요소 클릭을 처리함.
  *
- * @param event - Captured click event. 캡처된 클릭 이벤트입니다.
- * @param hideButtons - Whether message interactions are hidden. 메시지 상호작용 숨김 여부입니다.
- * @param hasActiveCharacter - Whether a character is currently active. 현재 활성 캐릭터 존재 여부입니다.
+ * @param event - Captured click event. 캡처된 클릭 이벤트.
+ * @param hideButtons - Whether message interactions are hidden. 메시지 상호작용 숨김 여부.
+ * @param hasActiveCharacter - Whether a character is currently active. 현재 활성 캐릭터 존재 여부.
  */
 export async function handleButtonTriggerWithin(
   event: UIEvent,
@@ -156,11 +160,11 @@ export async function handleButtonTriggerWithin(
 
 /**
  * Collects form fields into a typed record, preserving repeated keys as arrays.
- * 반복 키를 배열로 보존하면서 폼 필드를 타입이 지정된 레코드로 수집합니다.
+ * 반복 키를 배열로 보존하면서 폼 필드를 타입이 지정된 레코드로 수집함.
  *
- * @param form - Form element being submitted. 제출 중인 폼 요소입니다.
- * @param submitter - Submit button that triggered submission. 제출을 트리거한 버튼입니다.
- * @returns Collected form entries. 수집된 폼 항목입니다.
+ * @param form - Form element being submitted. 제출 중인 폼 요소.
+ * @param submitter - Submit button that triggered submission. 제출을 트리거한 버튼.
+ * @returns Collected form entries. 수집된 폼 항목.
  */
 function readFormData(
   form: HTMLFormElement,
@@ -182,10 +186,10 @@ function readFormData(
 
 /**
  * Handles form submissions inside a message.
- * 메시지 내부의 폼 제출을 처리합니다.
+ * 메시지 내부의 폼 제출을 처리함.
  *
- * @param event - Captured submit event. 캡처된 제출 이벤트입니다.
- * @param hideButtons - Whether message interactions are hidden. 메시지 상호작용 숨김 여부입니다.
+ * @param event - Captured submit event. 캡처된 제출 이벤트.
+ * @param hideButtons - Whether message interactions are hidden. 메시지 상호작용 숨김 여부.
  */
 export async function handleFormTriggerWithin(
   event: SubmitEvent,

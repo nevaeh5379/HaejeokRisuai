@@ -138,7 +138,7 @@
 
     /**
      * Computes a node position with the active graph layout.
-     * 활성 그래프 레이아웃으로 노드 위치를 계산합니다.
+     * 활성 그래프 레이아웃으로 노드 위치를 계산함.
      */
     function nodePosition(node: RenderedChatNode) {
         return getBranchGraphNodePosition(node, layout, layoutContext)
@@ -146,7 +146,7 @@
 
     /**
      * Computes edge geometry with the active graph layout.
-     * 활성 그래프 레이아웃으로 간선 기하를 계산합니다.
+     * 활성 그래프 레이아웃으로 간선 기하를 계산함.
      */
     function edgeGeometry(from: RenderedChatNode, to: RenderedChatNode) {
         return getBranchGraphEdgeGeometry(from, to, layout, layoutContext)
@@ -336,9 +336,9 @@
 
 /**
  * Starts dragging the graph canvas and captures the pointer.
- * 그래프 캔버스 드래그를 시작하고 포인터를 캡처합니다.
+ * 그래프 캔버스 드래그를 시작하고 포인터를 캡처함.
  *
- * @param event - Pointer event that began the drag. 드래그를 시작한 포인터 이벤트입니다.
+ * @param event - Pointer event that began the drag. 드래그를 시작한 포인터 이벤트.
  */
     function beginCanvasPan(event: PointerEvent) {
         event.preventDefault()
@@ -351,10 +351,10 @@
 
 /**
  * Registers a touch pointer and begins pinch when a second finger arrives.
- * 터치 포인터를 등록하고 두 번째 손가락이 닿으면 핀치를 시작합니다.
+ * 터치 포인터를 등록하고 두 번째 손가락이 닿으면 핀치를 시작함.
  *
- * @param event - Touch pointer event. 터치 포인터 이벤트입니다.
- * @returns Whether pinch handling consumed the event. 핀치 처리가 이벤트를 소비했는지 여부입니다.
+ * @param event - Touch pointer event. 터치 포인터 이벤트.
+ * @returns Whether pinch handling consumed the event. 핀치 처리가 이벤트를 소비했는지 여부.
  */
     function beginTouchPointer(event: PointerEvent): boolean {
         if (event.pointerType !== 'touch') return false
@@ -367,10 +367,10 @@
 
 /**
  * Checks whether a mouse button should not start canvas panning.
- * 마우스 버튼이 캔버스 팬을 시작하면 안 되는지 확인합니다.
+ * 마우스 버튼이 캔버스 팬을 시작하면 안 되는지 확인함.
  *
- * @param event - Pointer event to inspect. 확인할 포인터 이벤트입니다.
- * @returns Whether the button is disabled for panning. 팬에 비활성화된 버튼 여부입니다.
+ * @param event - Pointer event to inspect. 확인할 포인터 이벤트.
+ * @returns Whether the button is disabled for panning. 팬에 비활성화된 버튼 여부.
  */
     function isDisabledPanButton(event: PointerEvent): boolean {
         if (event.pointerType !== 'mouse') return false
@@ -379,10 +379,10 @@
 
 /**
  * Resolves a pointer event target as an Element when possible.
- * 가능한 경우 포인터 이벤트 대상을 Element로 확인합니다.
+ * 가능한 경우 포인터 이벤트 대상을 Element로 확인함.
  *
- * @param event - Pointer event to inspect. 확인할 포인터 이벤트입니다.
- * @returns Target element or null. 대상 요소 또는 null입니다.
+ * @param event - Pointer event to inspect. 확인할 포인터 이벤트.
+ * @returns Target element or null. 대상 요소 또는 null.
  */
     function getPanEventTarget(event: PointerEvent): Element | null {
         if (event.target instanceof Element) return event.target
@@ -409,11 +409,11 @@
 
 /**
  * Applies pinch zoom around the current two-finger center point.
- * 현재 두 손가락 중심점을 기준으로 핀치 확대/축소를 적용합니다.
+ * 현재 두 손가락 중심점을 기준으로 핀치 확대/축소를 적용함.
  *
- * @param currentCenter - Current pinch center. 현재 핀치 중심점입니다.
- * @param distance - Current finger distance. 현재 손가락 거리입니다.
- * @param previousDistance - Previous finger distance. 이전 손가락 거리입니다.
+ * @param currentCenter - Current pinch center. 현재 핀치 중심점.
+ * @param distance - Current finger distance. 현재 손가락 거리.
+ * @param previousDistance - Previous finger distance. 이전 손가락 거리.
  */
     function applyPinchZoom(
         currentCenter: { x: number; y: number },
@@ -438,7 +438,7 @@
 
 /**
  * Applies one pinch translation and zoom step to the canvas.
- * 캔버스에 핀치 이동 및 확대/축소 단계 하나를 적용합니다.
+ * 캔버스에 핀치 이동 및 확대/축소 단계 하나를 적용함.
  */
     function applyPinchGesture() {
         if (!viewport || !lastPinchCenter || !lastPinchDistance) return
@@ -463,10 +463,10 @@
 
 /**
  * Updates multi-touch tracking and handles active pinch gestures.
- * 멀티터치 추적을 갱신하고 활성 핀치 제스처를 처리합니다.
+ * 멀티터치 추적을 갱신하고 활성 핀치 제스처를 처리함.
  *
- * @param event - Touch pointer event. 터치 포인터 이벤트입니다.
- * @returns Whether multi-touch handling consumed the event. 멀티터치 처리가 이벤트를 소비했는지 여부입니다.
+ * @param event - Touch pointer event. 터치 포인터 이벤트.
+ * @returns Whether multi-touch handling consumed the event. 멀티터치 처리가 이벤트를 소비했는지 여부.
  */
     function updateMultiTouch(event: PointerEvent): boolean {
         if (event.pointerType !== 'touch' || !touchPointers.has(event.pointerId)) return false
@@ -502,7 +502,7 @@
 
 /**
  * Clears drag state immediately or after a short release delay.
- * 드래그 상태를 즉시 또는 짧은 해제 지연 후 초기화합니다.
+ * 드래그 상태를 즉시 또는 짧은 해제 지연 후 초기화함.
  */
     function clearDragSoon() {
         if (!isDraggingNode) {
@@ -517,9 +517,9 @@
 
 /**
  * Continues panning from the remaining finger after a pinch ends.
- * 핀치 종료 후 남은 손가락으로 팬을 계속합니다.
+ * 핀치 종료 후 남은 손가락으로 팬을 계속함.
  *
- * @param wasPinching - Whether pinch mode was active. 핀치 모드가 활성이었는지 여부입니다.
+ * @param wasPinching - Whether pinch mode was active. 핀치 모드가 활성이었는지 여부.
  */
     function resumeSingleTouch(wasPinching: boolean) {
         const remaining = touchPointers.entries().next().value
@@ -535,9 +535,9 @@
 
 /**
  * Finishes one touch pointer and restores the appropriate pan mode.
- * 터치 포인터 하나를 종료하고 적절한 팬 모드를 복원합니다.
+ * 터치 포인터 하나를 종료하고 적절한 팬 모드를 복원함.
  *
- * @param pointerId - Released pointer identifier. 해제된 포인터 식별자입니다.
+ * @param pointerId - Released pointer identifier. 해제된 포인터 식별자.
  */
     function finishTouchPan(pointerId: number) {
         safeReleasePointerCapture(pointerId)

@@ -26,7 +26,7 @@ import {
 import { updateActiveChat } from "./defaultChatScreenHelpers";
 
 /** Registry that tracks active AbortControllers by chat identifier. */
-/** 채팅 식별자별 활성 AbortController를 추적하는 레지스트리입니다. */
+/** 채팅 식별자별 활성 AbortController를 추적하는 레지스트리. */
 export interface ChatAbortRegistry {
   set(chatId: string, controller: AbortController): void;
   get(chatId: string): AbortController | undefined;
@@ -36,9 +36,9 @@ export interface ChatAbortRegistry {
 
 /**
  * Creates a per-pane abort controller registry.
- * 패널별 중단 컨트롤러 레지스트리를 생성합니다.
+ * 패널별 중단 컨트롤러 레지스트리를 생성함.
  *
- * @returns Abort controller registry. 중단 컨트롤러 레지스트리입니다.
+ * @returns Abort controller registry. 중단 컨트롤러 레지스트리.
  */
 export function createChatAbortRegistry(): ChatAbortRegistry {
   const controllers = new Map<string, AbortController>();
@@ -62,7 +62,7 @@ export function createChatAbortRegistry(): ChatAbortRegistry {
 }
 
 /** Options for translating input text as the user types. */
-/** 사용자가 입력하는 동안 입력 텍스트를 번역하기 위한 옵션입니다. */
+/** 사용자가 입력하는 동안 입력 텍스트를 번역하기 위한 옵션. */
 export interface InputTranslateOptions {
   enabled: boolean;
   reverse: boolean;
@@ -74,11 +74,11 @@ export interface InputTranslateOptions {
 
 /**
  * Applies one translated message to the appropriate input field.
- * 번역된 메시지를 적절한 입력 필드에 적용합니다.
+ * 번역된 메시지를 적절한 입력 필드에 적용함.
  *
- * @param options - Input translation options. 입력 번역 옵션입니다.
- * @param translate - Translation function. 번역 함수입니다.
- * @param source - Source text to translate. 번역할 원본 텍스트입니다.
+ * @param options - Input translation options. 입력 번역 옵션.
+ * @param translate - Translation function. 번역 함수.
+ * @param source - Source text to translate. 번역할 원본 텍스트.
  */
 async function applyInputTranslation(
   options: InputTranslateOptions,
@@ -96,10 +96,10 @@ async function applyInputTranslation(
 
 /**
  * Handles experimental translator debounce behavior.
- * 실험적 번역기의 디바운스 동작을 처리합니다.
+ * 실험적 번역기의 디바운스 동작을 처리함.
  *
- * @param options - Input translation options. 입력 번역 옵션입니다.
- * @param translate - Translation function. 번역 함수입니다.
+ * @param options - Input translation options. 입력 번역 옵션.
+ * @param translate - Translation function. 번역 함수.
  */
 async function updateExperimentalInputTranslation(
   options: InputTranslateOptions,
@@ -122,9 +122,9 @@ async function updateExperimentalInputTranslation(
 
 /**
  * Translates input fields using the configured translator.
- * 설정된 번역기를 사용해 입력 필드를 번역합니다.
+ * 설정된 번역기를 사용해 입력 필드를 번역함.
  *
- * @param options - Input translation options. 입력 번역 옵션입니다.
+ * @param options - Input translation options. 입력 번역 옵션.
  */
 export async function updateInputTranslateMessage(
   options: InputTranslateOptions,
@@ -151,7 +151,7 @@ export async function updateInputTranslateMessage(
 }
 
 /** Options needed to prepare one outgoing chat payload. */
-/** 발신 채팅 페이로드 하나를 준비하는 데 필요한 옵션입니다. */
+/** 발신 채팅 페이로드 하나를 준비하는 데 필요한 옵션. */
 export interface SendPayloadOptions {
   messageInput: string;
   fileInput: readonly string[];
@@ -167,7 +167,7 @@ export interface SendPayloadOptions {
 }
 
 /** Result of preparing a chat send payload. */
-/** 채팅 발신 페이로드 준비 결과입니다. */
+/** 채팅 발신 페이로드 준비 결과. */
 export interface SendPayloadResult {
   handledCommand: boolean;
   messageInput: string;
@@ -177,10 +177,10 @@ export interface SendPayloadResult {
 
 /**
  * Builds the user message for an empty input using say-nothing behavior.
- * 빈 입력에 대해 아무 말도 하지 않음 동작으로 사용자 메시지를 생성합니다.
+ * 빈 입력에 대해 아무 말도 하지 않음 동작으로 사용자 메시지를 생성함.
  *
- * @param options - Send payload options. 발신 페이로드 옵션입니다.
- * @returns User message when one should be appended. 추가할 사용자 메시지입니다.
+ * @param options - Send payload options. 발신 페이로드 옵션.
+ * @returns User message when one should be appended. 추가할 사용자 메시지.
  */
 function buildEmptyInputMessage(
   options: SendPayloadOptions,
@@ -198,12 +198,12 @@ function buildEmptyInputMessage(
 
 /**
  * Runs the input trigger and returns processed user input text.
- * 입력 트리거를 실행하고 처리된 사용자 입력 텍스트를 반환합니다.
+ * 입력 트리거를 실행하고 처리된 사용자 입력 텍스트를 반환함.
  *
- * @param options - Send payload options. 발신 페이로드 옵션입니다.
- * @param character - Character executing the input trigger. 입력 트리거를 실행하는 캐릭터입니다.
- * @param inputText - Raw message input. 원본 메시지 입력입니다.
- * @returns Processed text after input triggers and scripts. 입력 트리거와 스크립트 처리 후 텍스트입니다.
+ * @param options - Send payload options. 발신 페이로드 옵션.
+ * @param character - Character executing the input trigger. 입력 트리거를 실행하는 캐릭터.
+ * @param inputText - Raw message input. 원본 메시지 입력.
+ * @returns Processed text after input triggers and scripts. 입력 트리거와 스크립트 처리 후 텍스트.
  */
 async function processCharacterInput(
   options: SendPayloadOptions,
@@ -245,11 +245,11 @@ async function processCharacterInput(
 
 /**
  * Builds the user message appended for non-empty chat input.
- * 비어 있지 않은 채팅 입력에 대해 추가할 사용자 메시지를 생성합니다.
+ * 비어 있지 않은 채팅 입력에 대해 추가할 사용자 메시지를 생성함.
  *
- * @param options - Send payload options. 발신 페이로드 옵션입니다.
- * @param inputText - Message input text. 메시지 입력 텍스트입니다.
- * @returns User message ready for persistence. 영속화 준비가 된 사용자 메시지입니다.
+ * @param options - Send payload options. 발신 페이로드 옵션.
+ * @param inputText - Message input text. 메시지 입력 텍스트.
+ * @returns User message ready for persistence. 영속화 준비가 된 사용자 메시지.
  */
 async function buildNonEmptyInputMessage(
   options: SendPayloadOptions,
@@ -278,11 +278,11 @@ async function buildNonEmptyInputMessage(
 
 /**
  * Appends selected files to a message input as inlay tokens.
- * 선택한 파일을 인레이 토큰으로 메시지 입력에 추가합니다.
+ * 선택한 파일을 인레이 토큰으로 메시지 입력에 추가함.
  *
- * @param input - Current message input. 현재 메시지 입력입니다.
- * @param files - Selected file identifiers. 선택된 파일 식별자입니다.
- * @returns Updated input text. 갱신된 입력 텍스트입니다.
+ * @param input - Current message input. 현재 메시지 입력.
+ * @param files - Selected file identifiers. 선택된 파일 식별자.
+ * @returns Updated input text. 갱신된 입력 텍스트.
  */
 function appendFileInlays(input: string, files: readonly string[]): string {
   let result = input;
@@ -294,10 +294,10 @@ function appendFileInlays(input: string, files: readonly string[]): string {
 
 /**
  * Processes slash commands and builds the outbound user message.
- * 슬래시 명령을 처리하고 발신 사용자 메시지를 생성합니다.
+ * 슬래시 명령을 처리하고 발신 사용자 메시지를 생성함.
  *
- * @param options - Send payload options. 발신 페이로드 옵션입니다.
- * @returns Prepared payload result. 준비된 페이로드 결과입니다.
+ * @param options - Send payload options. 발신 페이로드 옵션.
+ * @returns Prepared payload result. 준비된 페이로드 결과.
  */
 export async function prepareSendPayload(
   options: SendPayloadOptions,
@@ -344,12 +344,12 @@ export async function prepareSendPayload(
 
 /**
  * Runs chat generation while tracking the active abort controller.
- * 활성 중단 컨트롤러를 추적하며 채팅 생성을 실행합니다.
+ * 활성 중단 컨트롤러를 추적하며 채팅 생성을 실행함.
  *
- * @param registry - Abort registry for this pane. 이 패널의 중단 레지스트리입니다.
- * @param continued - Whether this is a continue response request. 이어쓰기 요청 여부입니다.
- * @param clearInput - Callback clearing the composer input. 작성기 입력을 비우는 콜백입니다.
- * @returns True when generation was cancelled or aborted. 생성이 취소되거나 중단되면 true입니다.
+ * @param registry - Abort registry for this pane. 이 패널의 중단 레지스트리.
+ * @param continued - Whether this is a continue response request. 이어쓰기 요청 여부.
+ * @param clearInput - Callback clearing the composer input. 작성기 입력을 비우는 콜백.
+ * @returns True when generation was cancelled or aborted. 생성이 취소되거나 중단되면 true.
  */
 export async function sendChatMainWithRegistry(
   registry: ChatAbortRegistry,
@@ -385,10 +385,10 @@ export async function sendChatMainWithRegistry(
 
 /**
  * Aborts generation for one chat through its controller or node runtime.
- * 컨트롤러 또는 노드 런타임을 통해 한 채팅의 생성을 중단합니다.
+ * 컨트롤러 또는 노드 런타임을 통해 한 채팅의 생성을 중단함.
  *
- * @param registry - Abort registry for this pane. 이 패널의 중단 레지스트리입니다.
- * @param chatId - Chat identifier to abort. 중단할 채팅 식별자입니다.
+ * @param registry - Abort registry for this pane. 이 패널의 중단 레지스트리.
+ * @param chatId - Chat identifier to abort. 중단할 채팅 식별자.
  */
 export async function abortChatWithRegistry(
   registry: ChatAbortRegistry,
@@ -402,7 +402,7 @@ export async function abortChatWithRegistry(
 }
 
 /** Options for taking a screenshot of the chat screen. */
-/** 채팅 화면 스크린샷 촬영을 위한 옵션입니다. */
+/** 채팅 화면 스크린샷 촬영을 위한 옵션. */
 export interface ScreenshotOptions {
   setLoadPages: (value: number) => void;
   initialLoadPages: number;
@@ -410,9 +410,9 @@ export interface ScreenshotOptions {
 
 /**
  * Captures all rendered chat messages into one downloadable PNG.
- * 렌더링된 모든 채팅 메시지를 하나의 다운로드 가능한 PNG로 캡처합니다.
+ * 렌더링된 모든 채팅 메시지를 하나의 다운로드 가능한 PNG로 캡처함.
  *
- * @param options - Screenshot state callbacks. 스크린샷 상태 콜백입니다.
+ * @param options - Screenshot state callbacks. 스크린샷 상태 콜백.
  */
 export async function takeChatScreenshot(
   options: ScreenshotOptions,
@@ -442,9 +442,9 @@ export async function takeChatScreenshot(
 
 /**
  * Merges message canvases vertically and downloads the resulting PNG.
- * 메시지 캔버스를 세로로 병합하고 결과 PNG를 다운로드합니다.
+ * 메시지 캔버스를 세로로 병합하고 결과 PNG를 다운로드함.
  *
- * @param canvases - Captured message canvases. 캡처된 메시지 캔버스 목록입니다.
+ * @param canvases - Captured message canvases. 캡처된 메시지 캔버스 목록.
  */
 async function mergeScreenshotCanvases(
   canvases: HTMLCanvasElement[],

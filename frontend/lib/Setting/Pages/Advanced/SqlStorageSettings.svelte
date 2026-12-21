@@ -89,11 +89,11 @@
 
     /**
      * Coerces a numeric form parameter that may arrive as a string into a number.
-     * 문자열로 올 수 있는 숫자 폼 매개변수를 숫자로 변환합니다.
+     * 문자열로 올 수 있는 숫자 폼 매개변수를 숫자로 변환함.
      *
-     * @param value - Numeric value, numeric string, or `undefined`. 숫자, 숫자 문자열, 또는 `undefined`입니다.
-     * @param fallback - Value used when the input is missing or not finite. 입력이 없거나 유한하지 않을 때 사용할 값입니다.
-     * @returns Finite number, or the fallback. 유한한 숫자이며, 아니면 대체값입니다.
+     * @param value - Numeric value, numeric string, or `undefined`. 숫자, 숫자 문자열, 또는 `undefined`.
+     * @param fallback - Value used when the input is missing or not finite. 입력이 없거나 유한하지 않을 때 사용할 값.
+     * @returns Finite number, or the fallback. 유한한 숫자이며, 아니면 대체값.
      */
     function coerceNumberValue(value: number | string | undefined, fallback: number): number {
         if (typeof value === 'number') {
@@ -108,10 +108,10 @@
 
     /**
      * Coerces a JSON value into a string.
-     * JSON 값을 문자열로 변환합니다.
+     * JSON 값을 문자열로 변환함.
      *
-     * @param value - JSON value to coerce. 변환할 JSON 값입니다.
-     * @returns The string value, or an empty string for other JSON types. 문자열 값이며, 다른 JSON 유형이면 빈 문자열입니다.
+     * @param value - JSON value to coerce. 변환할 JSON 값.
+     * @returns The string value, or an empty string for other JSON types. 문자열 값이며, 다른 JSON 유형이면 빈 문자열.
      */
     function coerceJsonString(value: JsonValue | undefined): string {
         return typeof value === 'string' ? value : ''
@@ -119,11 +119,11 @@
 
     /**
      * Coerces a JSON value into a finite number.
-     * JSON 값을 유한한 숫자로 변환합니다.
+     * JSON 값을 유한한 숫자로 변환함.
      *
-     * @param value - JSON value to coerce. 변환할 JSON 값입니다.
-     * @param fallback - Value used when the input is missing or not finite. 입력이 없거나 유한하지 않을 때 사용할 값입니다.
-     * @returns Finite number, or the fallback. 유한한 숫자이며, 아니면 대체값입니다.
+     * @param value - JSON value to coerce. 변환할 JSON 값.
+     * @param fallback - Value used when the input is missing or not finite. 입력이 없거나 유한하지 않을 때 사용할 값.
+     * @returns Finite number, or the fallback. 유한한 숫자이며, 아니면 대체값.
      */
     function coerceJsonNumber(value: JsonValue | undefined, fallback: number): number {
         if (typeof value === 'number' || typeof value === 'string') {
@@ -134,10 +134,10 @@
 
     /**
      * Resolves the vendor whose form should be shown for a database configuration.
-     * 데이터베이스 구성에 표시할 제공자를 결정합니다.
+     * 데이터베이스 구성에 표시할 제공자를 결정함.
      *
-     * @param dbConfig - Database configuration from the server. 서버에서 받은 데이터베이스 구성입니다.
-     * @returns Vendor to show the form for. 폼을 표시할 제공자입니다.
+     * @param dbConfig - Database configuration from the server. 서버에서 받은 데이터베이스 구성.
+     * @returns Vendor to show the form for. 폼을 표시할 제공자.
      */
     function resolveEffectiveVendor(dbConfig: RemoteDatabaseConfig): DbVendor {
         if (dbConfig.vendor === 'oracle' || dbConfig.storedVendor === 'oracle') {
@@ -153,7 +153,7 @@
      * Fills the vendor forms from a database configuration.
      * 데이터베이스 구성에서 벤더 폼을 채웁니다.
      *
-     * @param dbConfig - Database configuration from the server. 서버에서 받은 데이터베이스 구성입니다.
+     * @param dbConfig - Database configuration from the server. 서버에서 받은 데이터베이스 구성.
      */
     function applyDatabaseConfigToForm(dbConfig: RemoteDatabaseConfig): void {
         vendorPoolMax = coerceNumberValue(dbConfig.params.poolMax, 10)
@@ -210,10 +210,10 @@
 
     /**
      * Collects the primary form values for one vendor.
-     * 하나의 벤더에 대한 기본 폼 값을 수집합니다.
+     * 하나의 벤더에 대한 기본 폼 값을 수집함.
      *
-     * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더입니다.
-     * @returns Form values for the vendor. 벤더용 폼 값입니다.
+     * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더.
+     * @returns Form values for the vendor. 벤더용 폼 값.
      */
     function getPrimaryFormValues(vendor: DbVendor): SqlVendorFormValues {
         return {
@@ -310,17 +310,17 @@
 
     /**
      * Converts vendor connection parameters into a JSON object for backup configuration.
-     * 백업 구성용 JSON 객체로 벤더 연결 매개변수를 변환합니다.
+     * 백업 구성용 JSON 객체로 벤더 연결 매개변수를 변환함.
      *
-     * @param params - Vendor connection parameters. 벤더 연결 매개변수입니다.
-     * @returns JSON object containing only defined parameters. 정의된 매개변수만 담은 JSON 객체입니다.
+     * @param params - Vendor connection parameters. 벤더 연결 매개변수.
+     * @returns JSON object containing only defined parameters. 정의된 매개변수만 담은 JSON 객체.
      */
     /**
      * Converts the string fields of vendor connection parameters into a JSON object.
-     * 벤더 연결 매개변수의 문자열 필드를 JSON 객체로 변환합니다.
+     * 벤더 연결 매개변수의 문자열 필드를 JSON 객체로 변환함.
      *
-     * @param params - Vendor connection parameters. 벤더 연결 매개변수입니다.
-     * @returns JSON object containing only defined string parameters. 정의된 문자열 매개변수만 담은 JSON 객체입니다.
+     * @param params - Vendor connection parameters. 벤더 연결 매개변수.
+     * @returns JSON object containing only defined string parameters. 정의된 문자열 매개변수만 담은 JSON 객체.
      */
     function toBackupStringParams(params: SqlVendorConnectionParams): JsonObject {
         const result: JsonObject = {}
@@ -337,10 +337,10 @@
 
     /**
      * Converts the numeric fields of vendor connection parameters into a JSON object.
-     * 벤더 연결 매개변수의 숫자 필드를 JSON 객체로 변환합니다.
+     * 벤더 연결 매개변수의 숫자 필드를 JSON 객체로 변환함.
      *
-     * @param params - Vendor connection parameters. 벤더 연결 매개변수입니다.
-     * @returns JSON object containing only defined numeric parameters. 정의된 숫자 매개변수만 담은 JSON 객체입니다.
+     * @param params - Vendor connection parameters. 벤더 연결 매개변수.
+     * @returns JSON object containing only defined numeric parameters. 정의된 숫자 매개변수만 담은 JSON 객체.
      */
     function toBackupNumericParams(params: SqlVendorConnectionParams): JsonObject {
         const result: JsonObject = {}
@@ -361,7 +361,7 @@
      * Fills the backup forms from a configured backup status.
      * 구성된 백업 상태로 백업 폼을 채웁니다.
      *
-     * @param backupConfig - Backup status from the server. 서버에서 받은 백업 상태입니다.
+     * @param backupConfig - Backup status from the server. 서버에서 받은 백업 상태.
      */
     function applyBackupConfigToForm(backupConfig: NodeBackupConfig): void {
         backupVendor = backupConfig.vendor
@@ -496,10 +496,10 @@
 
     /**
      * Returns the localized label for a database vendor.
-     * 데이터베이스 벤더의 현지화된 라벨을 반환합니다.
+     * 데이터베이스 벤더의 현지화된 라벨을 반환함.
      *
-     * @param vendor - Database vendor to label. 라벨을 표시할 데이터베이스 벤더입니다.
-     * @returns Localized vendor label. 현지화된 벤더 라벨입니다.
+     * @param vendor - Database vendor to label. 라벨을 표시할 데이터베이스 벤더.
+     * @returns Localized vendor label. 현지화된 벤더 라벨.
      */
     function vendorLabel(vendor: DbVendor): string {
         if (vendor === 'oracle') return m.sqlVendorOracle()

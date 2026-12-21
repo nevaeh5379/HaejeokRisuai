@@ -49,8 +49,8 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
     // displayIndex is only consumed by the parent's reordered view; the drag
     // state here is keyed by currentIndex. Reference it so the declared prop
     // stays exercised without changing behavior.
-    // displayIndex는 부모의 재정렬 뷰에서만 사용되며 여기의 드래그 상태는 currentIndex를 기준으로 합니다.
-    // 동작을 변경하지 않으면서 선언된 prop이 계속 사용되도록 참조합니다.
+    // displayIndex는 부모의 재정렬 뷰에서만 사용되며 여기의 드래그 상태는 currentIndex를 기준으로 함.
+    // 동작을 변경하지 않으면서 선언된 prop이 계속 사용되도록 참조함.
     void untrack(() => displayIndex)
 
     const promptSettingsQuery = createSqlQuery({
@@ -83,9 +83,9 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
 
     /**
      * Ensures block-type prompts (persona/description/authornote/memory) carry a valid role2.
-     * 블록 유형 프롬프트(persona/description/authornote/memory)이 유효한 role2를 가지도록 합니다.
+     * 블록 유형 프롬프트(persona/description/authornote/memory)가 유효한 role2를 가지도록 보장함.
      *
-     * @param item - Prompt item to normalize. 정규화할 프롬프트 항목입니다.
+     * @param item - Prompt item to normalize. 정규화할 프롬프트 항목.
      */
     function ensureBlockRole2(item: PromptItem): void {
         if (item.type === 'persona' || item.type === 'description' || item.type === 'authornote' || item.type === 'memory') {
@@ -142,10 +142,10 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
 
     /**
      * Returns the raw preview text of a plain-style prompt item, if present.
-     * 일반 스타일 프롬프트 항목의 원본 미리보기 텍스트를 반환하며, 없으면 undefined입니다.
+     * 일반 스타일 프롬프트 항목의 원본 미리보기 텍스트를 반환함. 없으면 undefined.
      *
-     * @param item - Prompt item to inspect. 조회할 프롬프트 항목입니다.
-     * @returns Raw text, or undefined. 원본 텍스트이며, 없으면 undefined입니다.
+     * @param item - Prompt item to inspect. 조회할 프롬프트 항목.
+     * @returns Raw text, or undefined. 원본 텍스트, 없으면 undefined.
      */
     function getPlainTextSource(item: PromptItem): string | undefined {
         if (item.type === 'plain' || item.type === 'jailbreak' || item.type === 'cot' || item.type === 'chatML') {
@@ -156,10 +156,10 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
 
     /**
      * Returns the raw inner format of a block prompt item, if present.
-     * 블록 프롬프트 항목의 원본 inner format을 반환하며, 없으면 undefined입니다.
+     * 블록 프롬프트 항목의 원본 inner format을 반환함. 없으면 undefined.
      *
-     * @param item - Prompt item to inspect. 조회할 프롬프트 항목입니다.
-     * @returns Raw inner format, or undefined. 원본 inner format이며, 없으면 undefined입니다.
+     * @param item - Prompt item to inspect. 조회할 프롬프트 항목.
+     * @returns Raw inner format, or undefined. 원본 inner format, 없으면 undefined.
      */
     function getBlockFormatSource(item: PromptItem): string | undefined {
         if (item.type === 'persona' || item.type === 'description' || item.type === 'authornote' || item.type === 'memory') {
@@ -170,10 +170,10 @@ import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes
 
     /**
      * Returns the raw preview text source for a prompt item, if it has one.
-     * 프롬프트 항목의 원본 미리보기 텍스트를 반환하며, 없으면 undefined입니다.
+     * 프롬프트 항목의 원본 미리보기 텍스트를 반환함. 없으면 undefined.
      *
-     * @param item - Prompt item to inspect. 조회할 프롬프트 항목입니다.
-     * @returns Raw text source, or undefined. 원본 텍스트이며, 없으면 undefined입니다.
+     * @param item - Prompt item to inspect. 조회할 프롬프트 항목.
+     * @returns Raw text source, or undefined. 원본 텍스트, 없으면 undefined.
      */
     function getPreviewSource(item: PromptItem): string | undefined {
         return getPlainTextSource(item) ?? getBlockFormatSource(item)

@@ -3,16 +3,16 @@ import { z } from "zod";
 import { getAssetCategory, type AssetCategory } from "src/ts/media/assetUtils";
 import type { AssetFolder, AssetTuple } from "src/ts/media/assetManagerUtils";
 
-/** Sort modes supported by the asset manager gallery. 자산 관리자 갤러리가 지원하는 정렬 모드입니다. */
+/** Sort modes supported by the asset manager gallery. 자산 관리자 갤러리가 지원하는 정렬 모드. */
 export type AssetManagerSortOption = "index" | "nameAsc" | "nameDesc" | "ext";
 
-/** Preview target registered on an asset thumbnail element. 자산 썸네일 요소에 등록된 미리보기 대상입니다. */
+/** Preview target registered on an asset thumbnail element. 자산 썸네일 요소에 등록된 미리보기 대상. */
 export interface AssetManagerPreviewTarget {
   assetId: string;
   category: AssetCategory;
 }
 
-/** Viewport preview registration tracked per asset element. 자산 요소별로 추적되는 뷰포트 미리보기 등록 정보입니다. */
+/** Viewport preview registration tracked per asset element. 자산 요소별로 추적되는 뷰포트 미리보기 등록 정보. */
 export interface AssetManagerPreviewRegistration {
   target: AssetManagerPreviewTarget;
   isNearViewport: boolean;
@@ -20,7 +20,7 @@ export interface AssetManagerPreviewRegistration {
   loadVersion: number;
 }
 
-/** Marquee selection rectangle in gallery scroll coordinates. 갤러리 스크롤 좌표계의 마퀴 선택 사각형입니다. */
+/** Marquee selection rectangle in gallery scroll coordinates. 갤러리 스크롤 좌표계의 마퀴 선택 사각형. */
 export interface AssetManagerMarqueeRect {
   left: number;
   top: number;
@@ -28,7 +28,7 @@ export interface AssetManagerMarqueeRect {
   height: number;
 }
 
-/** Filtered asset row ready for gallery rendering. 갤러리 렌더링 준비가 된 필터링된 자산 행입니다. */
+/** Filtered asset row ready for gallery rendering. 갤러리 렌더링용 필터링된 자산 행. */
 export interface AssetManagerProcessedAsset {
   item: AssetTuple;
   originalIndex: number;
@@ -38,7 +38,7 @@ export interface AssetManagerProcessedAsset {
   category: AssetCategory;
 }
 
-/** Lightbox metadata for the currently inspected asset. 현재 검사 중인 자산의 라이트박스 메타데이터입니다. */
+/** Lightbox metadata for the currently inspected asset. 현재 검사 중인 자산의 라이트박스 메타데이터. */
 export interface AssetManagerInspectingAsset {
   originalIndex: number;
   name: string;
@@ -49,10 +49,10 @@ export interface AssetManagerInspectingAsset {
   defaultTag: string;
 }
 
-/** Per-category asset counts for filter chips. 필터 칩용 카테고리별 자산 개수입니다. */
+/** Per-category asset counts for filter chips. 필터 칩용 카테고리별 자산 개수. */
 export type AssetManagerCategoryCounts = Record<AssetCategory, number>;
 
-/** Input used to build the filtered and sorted gallery list. 필터링 및 정렬된 갤러리 목록을 만드는 입력입니다. */
+/** Input used to build the filtered and sorted gallery list. 필터링 및 정렬된 갤러리 목록을 만드는 입력. */
 export interface BuildProcessedAssetsInput {
   rawAssets: AssetTuple[];
   assetFolderAssignments: Record<string, string>;
@@ -65,10 +65,10 @@ export interface BuildProcessedAssetsInput {
 
 /**
  * Resolves a lowercase asset extension from a legacy asset tuple.
- * 레거시 자산 튜플에서 소문자 자산 확장자를 확인합니다.
+ * 레거시 자산 튜플에서 소문자 자산 확장자를 확인함.
  *
- * @param asset - Legacy asset tuple. 레거시 자산 튜플입니다.
- * @returns Lowercase extension. 소문자 확장자입니다.
+ * @param asset - Legacy asset tuple. 레거시 자산 튜플.
+ * @returns Lowercase extension. 소문자 확장자.
  */
 export function getAssetTupleExtension(asset: AssetTuple): string {
   return (asset[2] || asset[1].split(".").pop() || "png").toLowerCase();
@@ -76,10 +76,10 @@ export function getAssetTupleExtension(asset: AssetTuple): string {
 
 /**
  * Resolves a lowercase asset extension from an asset name.
- * 자산 이름에서 소문자 자산 확장자를 확인합니다.
+ * 자산 이름에서 소문자 자산 확장자를 확인함.
  *
- * @param name - Asset name. 자산 이름입니다.
- * @returns Lowercase extension. 소문자 확장자입니다.
+ * @param name - Asset name. 자산 이름.
+ * @returns Lowercase extension. 소문자 확장자.
  */
 export function getAssetExtensionFromName(name: string): string {
   return (name.split(".").pop() || "png").toLowerCase();
@@ -87,10 +87,10 @@ export function getAssetExtensionFromName(name: string): string {
 
 /**
  * Builds the filtered and sorted asset list shown in the gallery.
- * 갤러리에 표시되는 필터링 및 정렬된 자산 목록을 만듭니다.
+ * 갤러리에 표시되는 필터링 및 정렬된 자산 목록을 만듦.
  *
- * @param input - Current gallery filter state. 현재 갤러리 필터 상태입니다.
- * @returns Filtered asset rows. 필터링된 자산 행 목록입니다.
+ * @param input - Current gallery filter state. 현재 갤러리 필터 상태.
+ * @returns Filtered asset rows. 필터링된 자산 행 목록.
  */
 export function buildProcessedAssets(
   input: BuildProcessedAssetsInput,
@@ -137,11 +137,11 @@ export function buildProcessedAssets(
 
 /**
  * Sorts processed assets in place according to the selected sort option.
- * 선택한 정렬 옵션에 따라 처리된 자산을 제자리에서 정렬합니다.
+ * 선택한 정렬 옵션에 따라 처리된 자산을 제자리에서 정렬함.
  *
- * @param list - Asset list to sort. 정렬할 자산 목록입니다.
- * @param sortOption - Selected sort mode. 선택한 정렬 모드입니다.
- * @returns Sorted asset list. 정렬된 자산 목록입니다.
+ * @param list - Asset list to sort. 정렬할 자산 목록.
+ * @param sortOption - Selected sort mode. 선택한 정렬 모드.
+ * @returns Sorted asset list. 정렬된 자산 목록.
  */
 function sortProcessedAssets(
   list: AssetManagerProcessedAsset[],
@@ -161,10 +161,10 @@ function sortProcessedAssets(
 
 /**
  * Counts assets per category for toolbar filter chips.
- * 도구 모음 필터 칩용으로 카테고리별 자산 수를 계산합니다.
+ * 도구 모음 필터 칩용으로 카테고리별 자산 수를 계산함.
  *
- * @param rawAssets - Legacy asset tuples. 레거시 자산 튜플 목록입니다.
- * @returns Category counts. 카테고리별 개수입니다.
+ * @param rawAssets - Legacy asset tuples. 레거시 자산 튜플 목록.
+ * @returns Category counts. 카테고리별 개수.
  */
 export function buildCategoryCounts(
   rawAssets: AssetTuple[],
@@ -186,11 +186,11 @@ export function buildCategoryCounts(
 
 /**
  * Builds the folder breadcrumb path for the current folder.
- * 현재 폴더의 폴더 탐색 경로를 만듭니다.
+ * 현재 폴더의 폴더 탐색 경로를 만듦.
  *
- * @param folders - All asset folders. 모든 자산 폴더입니다.
- * @param currentFolderId - Current folder id or null. 현재 폴더 ID 또는 null입니다.
- * @returns Breadcrumb folders from root to current. 루트부터 현재까지의 탐색 폴더입니다.
+ * @param folders - All asset folders. 모든 자산 폴더.
+ * @param currentFolderId - Current folder id or null. 현재 폴더 ID 또는 null.
+ * @returns Breadcrumb folders from root to current. 루트부터 현재까지의 탐색 폴더.
  */
 export function buildFolderBreadcrumbs(
   folders: AssetFolder[],
@@ -211,12 +211,12 @@ export function buildFolderBreadcrumbs(
 
 /**
  * Filters direct child folders for the current folder and search query.
- * 현재 폴더와 검색어에 맞는 바로 아래 하위 폴더를 필터링합니다.
+ * 현재 폴더와 검색어에 맞는 바로 아래 하위 폴더를 필터링함.
  *
- * @param folders - All asset folders. 모든 자산 폴더입니다.
- * @param currentFolderId - Current folder id or null. 현재 폴더 ID 또는 null입니다.
- * @param searchQuery - Current folder search text. 현재 폴더 검색어입니다.
- * @returns Visible child folders. 표시되는 하위 폴더입니다.
+ * @param folders - All asset folders. 모든 자산 폴더.
+ * @param currentFolderId - Current folder id or null. 현재 폴더 ID 또는 null.
+ * @param searchQuery - Current folder search text. 현재 폴더 검색어.
+ * @returns Visible child folders. 표시되는 하위 폴더.
  */
 export function filterVisibleFolders(
   folders: AssetFolder[],
@@ -233,11 +233,11 @@ export function filterVisibleFolders(
 
 /**
  * Builds a slash-separated path label for a folder.
- * 폴더의 슬래시 구분 경로 레이블을 만듭니다.
+ * 폴더의 슬래시 구분 경로 레이블을 만듦.
  *
- * @param folder - Target folder. 대상 폴더입니다.
- * @param folders - All asset folders. 모든 자산 폴더입니다.
- * @returns Folder path label. 폴더 경로 레이블입니다.
+ * @param folder - Target folder. 대상 폴더.
+ * @param folders - All asset folders. 모든 자산 폴더.
+ * @returns Folder path label. 폴더 경로 레이블.
  */
 export function getFolderPathLabel(
   folder: AssetFolder,
@@ -258,12 +258,12 @@ export function getFolderPathLabel(
 
 /**
  * Collects indices targeted by batch rename in display order.
- * 일괄 이름 변경 대상 인덱스를 표시 순서대로 수집합니다.
+ * 일괄 이름 변경 대상 인덱스를 표시 순서대로 수집함.
  *
- * @param processedAssets - Filtered asset rows. 필터링된 자산 행입니다.
- * @param selectedIndices - Selected asset indices. 선택된 자산 인덱스입니다.
- * @param scope - Rename scope. 이름 변경 범위입니다.
- * @returns Target indices for rename. 이름 변경 대상 인덱스입니다.
+ * @param processedAssets - Filtered asset rows. 필터링된 자산 행.
+ * @param selectedIndices - Selected asset indices. 선택된 자산 인덱스.
+ * @param scope - Rename scope. 이름 변경 범위.
+ * @returns Target indices for rename. 이름 변경 대상 인덱스.
  */
 export function buildBatchRenameTargetIndices(
   processedAssets: AssetManagerProcessedAsset[],
@@ -285,13 +285,13 @@ export function buildBatchRenameTargetIndices(
 
 /**
  * Computes marquee-selected asset indices from a gallery selection rectangle.
- * 갤러리 선택 사각형에서 마퀴로 선택된 자산 인덱스를 계산합니다.
+ * 갤러리 선택 사각형에서 마퀴로 선택된 자산 인덱스를 계산함.
  *
- * @param galleryEl - Scrollable gallery element. 스크롤 가능한 갤러리 요소입니다.
- * @param rect - Marquee rectangle in scroll coordinates. 스크롤 좌표계의 마퀴 사각형입니다.
- * @param additive - Whether initial selection is preserved. 초기 선택을 유지할지 여부입니다.
- * @param initialSelection - Selection before the marquee started. 마퀴 시작 전 선택입니다.
- * @returns Selected asset indices. 선택된 자산 인덱스입니다.
+ * @param galleryEl - Scrollable gallery element. 스크롤 가능한 갤러리 요소.
+ * @param rect - Marquee rectangle in scroll coordinates. 스크롤 좌표계의 마퀴 사각형.
+ * @param additive - Whether initial selection is preserved. 초기 선택 유지 여부.
+ * @param initialSelection - Selection before the marquee started. 마퀴 시작 전 선택.
+ * @returns Selected asset indices. 선택된 자산 인덱스.
  */
 export function computeMarqueeSelection(
   galleryEl: HTMLDivElement,
@@ -329,12 +329,12 @@ export function computeMarqueeSelection(
 }
 
 /**
- * Resolves the current asset name safely by index.
- * 인덱스로 현재 자산 이름을 안전하게 조회합니다.
+ * Resolves the current asset name by index.
+ * 인덱스로 현재 자산 이름을 조회함.
  *
- * @param assets - Legacy asset tuples. 레거시 자산 튜플입니다.
- * @param index - Asset index. 자산 인덱스입니다.
- * @returns Asset name or empty string. 자산 이름 또는 빈 문자열입니다.
+ * @param assets - Legacy asset tuples. 레거시 자산 튜플.
+ * @param index - Asset index. 자산 인덱스.
+ * @returns Asset name or empty string. 자산 이름 또는 빈 문자열.
  */
 export function getAssetNameAt(
   assets: AssetTuple[],
@@ -349,10 +349,10 @@ const droppedAssetIndicesSchema = z.array(z.number());
 
 /**
  * Parses dropped internal asset indices from drag data.
- * 드래그 데이터에서 드롭된 내부 자산 인덱스를 파싱합니다.
+ * 드래그 데이터에서 드롭된 내부 자산 인덱스를 파싱함.
  *
- * @param encoded - JSON-encoded drag payload. JSON으로 인코딩된 드래그 페이로드입니다.
- * @returns Integer indices, or null when invalid. 정수 인덱스이며 유효하지 않으면 null입니다.
+ * @param encoded - JSON-encoded drag payload. JSON으로 인코딩된 드래그 페이로드.
+ * @returns Integer indices, or null when invalid. 정수 인덱스, 유효하지 않으면 null.
  */
 export function parseDroppedAssetIndices(encoded: string): number[] | null {
   try {
@@ -368,12 +368,12 @@ export function parseDroppedAssetIndices(encoded: string): number[] | null {
 
 /**
  * Renames one asset tuple while preserving its id and extension.
- * 자산 튜플 하나의 이름을 바꾸면서 ID와 확장자를 유지합니다.
+ * 자산 튜플 하나의 이름을 바꾸면서 ID와 확장자를 유지함.
  *
- * @param assets - Legacy asset tuples. 레거시 자산 튜플입니다.
- * @param index - Asset index to rename. 이름을 바꿀 자산 인덱스입니다.
- * @param name - New display name. 새 표시 이름입니다.
- * @returns Updated asset tuple list. 갱신된 자산 튜플 목록입니다.
+ * @param assets - Legacy asset tuples. 레거시 자산 튜플.
+ * @param index - Asset index to rename. 이름을 바꿀 자산 인덱스.
+ * @param name - New display name. 새 표시 이름.
+ * @returns Updated asset tuple list. 갱신된 자산 튜플 목록.
  */
 export function renameAssetAt(
   assets: AssetTuple[],
@@ -387,12 +387,12 @@ export function renameAssetAt(
 
 /**
  * Collects non-empty string fields from selected asset tuples.
- * 선택된 자산 튜플에서 비어 있지 않은 문자열 필드를 수집합니다.
+ * 선택된 자산 튜플에서 비어 있지 않은 문자열 필드를 수집함.
  *
- * @param assets - Legacy asset tuples. 레거시 자산 튜플입니다.
- * @param indices - Selected asset indices. 선택된 자산 인덱스입니다.
- * @param field - Tuple field to read (name or id). 읽을 튜플 필드(이름 또는 ID)입니다.
- * @returns Non-empty field values. 비어 있지 않은 필드 값입니다.
+ * @param assets - Legacy asset tuples. 레거시 자산 튜플.
+ * @param indices - Selected asset indices. 선택된 자산 인덱스.
+ * @param field - Tuple field to read (name or id). 읽을 튜플 필드(이름 또는 ID).
+ * @returns Non-empty field values. 비어 있지 않은 필드 값.
  */
 export function collectSelectedAssetValues(
   assets: AssetTuple[],
@@ -408,7 +408,7 @@ export function collectSelectedAssetValues(
   return values;
 }
 
-/** Point in gallery scroll coordinates. 갤러리 스크롤 좌표계의 점입니다. */
+/** Point in gallery scroll coordinates. 갤러리 스크롤 좌표계의 점. */
 export interface AssetManagerGalleryPoint {
   x: number;
   y: number;
@@ -416,11 +416,11 @@ export interface AssetManagerGalleryPoint {
 
 /**
  * Converts a pointer event into gallery scroll coordinates.
- * 포인터 이벤트를 갤러리 스크롤 좌표로 변환합니다.
+ * 포인터 이벤트를 갤러리 스크롤 좌표로 변환함.
  *
- * @param gallery - Scrollable gallery element. 스크롤 가능한 갤러리 요소입니다.
- * @param event - Pointer event to convert. 변환할 포인터 이벤트입니다.
- * @returns Gallery point. 갤러리 좌표입니다.
+ * @param gallery - Scrollable gallery element. 스크롤 가능한 갤러리 요소.
+ * @param event - Pointer event to convert. 변환할 포인터 이벤트.
+ * @returns Gallery point. 갤러리 좌표.
  */
 export function getGalleryPoint(
   gallery: HTMLDivElement,
@@ -435,11 +435,11 @@ export function getGalleryPoint(
 
 /**
  * Checks whether a pointer event landed on the gallery scrollbars.
- * 포인터 이벤트가 갤러리 스크롤바에 발생했는지 확인합니다.
+ * 포인터 이벤트가 갤러리 스크롤바에 발생했는지 확인함.
  *
- * @param gallery - Scrollable gallery element. 스크롤 가능한 갤러리 요소입니다.
- * @param event - Pointer event to check. 확인할 포인터 이벤트입니다.
- * @returns Whether the event targets scrollbar gutters. 스크롤바 여백 대상 여부입니다.
+ * @param gallery - Scrollable gallery element. 스크롤 가능한 갤러리 요소.
+ * @param event - Pointer event to check. 확인할 포인터 이벤트.
+ * @returns Whether the event targets scrollbar gutters. 스크롤바 여백 대상 여부.
  */
 export function isGalleryScrollbarEvent(
   gallery: HTMLDivElement,
@@ -459,10 +459,10 @@ export function isGalleryScrollbarEvent(
 
 /**
  * Checks whether a pointer event targets an interactive gallery control.
- * 포인터 이벤트가 상호작용 가능한 갤러리 컨트롤을 대상으로 하는지 확인합니다.
+ * 포인터 이벤트가 상호작용 가능한 갤러리 컨트롤을 대상으로 하는지 확인함.
  *
- * @param target - Event target to inspect. 확인할 이벤트 대상입니다.
- * @returns Whether the target is interactive. 상호작용 대상 여부입니다.
+ * @param target - Event target to inspect. 확인할 이벤트 대상.
+ * @returns Whether the target is interactive. 상호작용 대상 여부.
  */
 export function isInteractiveGalleryTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
@@ -475,12 +475,12 @@ export function isInteractiveGalleryTarget(target: EventTarget | null): boolean 
 
 /**
  * Applies one selection toggle to a copied selection set.
- * 복사한 선택 집합에 선택 토글 하나를 적용합니다.
+ * 복사한 선택 집합에 선택 토글 하나를 적용함.
  *
- * @param current - Current selected indices. 현재 선택된 인덱스입니다.
- * @param index - Asset index to update. 갱신할 자산 인덱스입니다.
- * @param mode - Select or deselect mode. 선택 또는 선택 해제 모드입니다.
- * @returns Updated selection set. 갱신된 선택 집합입니다.
+ * @param current - Current selected indices. 현재 선택된 인덱스.
+ * @param index - Asset index to update. 갱신할 자산 인덱스.
+ * @param mode - Select or deselect mode. 선택 또는 선택 해제 모드.
+ * @returns Updated selection set. 갱신된 선택 집합.
  */
 export function applyAssetSelectionMode(
   current: ReadonlySet<number>,
@@ -495,11 +495,11 @@ export function applyAssetSelectionMode(
 
 /**
  * Computes an inverted selection over the provided asset indices.
- * 제공된 자산 인덱스에 대해 반전된 선택을 계산합니다.
+ * 제공된 자산 인덱스에 대해 반전된 선택을 계산함.
  *
- * @param selected - Current selected indices. 현재 선택된 인덱스입니다.
- * @param assetIndices - Candidate asset indices. 후보 자산 인덱스입니다.
- * @returns Inverted selection set. 반전된 선택 집합입니다.
+ * @param selected - Current selected indices. 현재 선택된 인덱스.
+ * @param assetIndices - Candidate asset indices. 후보 자산 인덱스.
+ * @returns Inverted selection set. 반전된 선택 집합.
  */
 export function invertAssetSelection(
   selected: ReadonlySet<number>,
@@ -514,10 +514,10 @@ export function invertAssetSelection(
 
 /**
  * Resolves whether an asset click toggles selection or opens the inspector.
- * 자산 클릭이 선택을 토글할지 검사기를 열지 해석합니다.
+ * 자산 클릭이 선택을 토글할지 검사기를 열지 해석함.
  *
- * @param event - Click event modifiers. 클릭 이벤트 보조키입니다.
- * @returns Click mode. 클릭 모드입니다.
+ * @param event - Click event modifiers. 클릭 이벤트 보조키.
+ * @returns Click mode. 클릭 모드.
  */
 export function getAssetClickMode(
   event: Pick<MouseEvent, "shiftKey" | "ctrlKey" | "metaKey">,

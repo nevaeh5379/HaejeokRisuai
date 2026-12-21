@@ -35,9 +35,9 @@
 
     /**
      * Returns the NanoGPT input mode for the current provider role.
-     * 현재 프로바이더 역할에 대한 NanoGPT 입력 모드를 반환합니다.
+     * 현재 프로바이더 역할에 대한 NanoGPT 입력 모드를 반환함.
      *
-     * @returns Input mode for the current role. 현재 역할의 입력 모드입니다.
+     * @returns Input mode for the current role. 현재 역할의 입력 모드.
      */
     function getNanoGPTInputMode(): NanoGPTInputMode {
         return nanogptInputModes[providerModelRole];
@@ -47,7 +47,7 @@
      * Changes the NanoGPT input mode, clearing the selection when it changes.
      * NanoGPT 입력 모드를 변경하고, 변경되면 선택을 비웁니다.
      *
-     * @param value - Requested input mode value. 요청한 입력 모드 값입니다.
+     * @param value - Requested input mode value. 요청한 입력 모드 값.
      */
     function changeNanoGPTInputMode(value: string | number): void {
         if (value !== 'list' && value !== 'manual') return;

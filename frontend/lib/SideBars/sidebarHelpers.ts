@@ -6,8 +6,7 @@ import { selectSingleFile } from "src/ts/util/util";
 import { getFileSrc, saveAsset } from "src/ts/core/globalApi.svelte";
 import * as m from "src/paraglide/messages";
 
-/** Sidebar entry representing one normal character avatar. */
-/** 일반 캐릭터 아바타 하나를 나타내는 사이드바 항목입니다. */
+/** Sidebar entry representing one normal character avatar. 일반 캐릭터 아바타 하나를 나타내는 사이드바 항목. */
 export type SidebarNormalItem = {
   type: "normal";
   img: string;
@@ -16,8 +15,7 @@ export type SidebarNormalItem = {
   name: string;
 };
 
-/** Sidebar entry representing a collapsible character folder. */
-/** 접을 수 있는 캐릭터 폴더를 나타내는 사이드바 항목입니다. */
+/** Sidebar entry representing a collapsible character folder. 접을 수 있는 캐릭터 폴더를 나타내는 사이드바 항목. */
 export type SidebarFolderItem = {
   type: "folder";
   folder: SidebarNormalItem[];
@@ -27,18 +25,17 @@ export type SidebarFolderItem = {
   img?: string;
 };
 
-/** Union of entries rendered by the character sidebar. */
-/** 캐릭터 사이드바에 렌더링되는 항목들의 유니온입니다. */
+/** Union of entries rendered by the character sidebar. 캐릭터 사이드바에 렌더링되는 항목 유니온. */
 export type SidebarItem = SidebarNormalItem | SidebarFolderItem;
 
 /**
  * Converts one character list row into a sidebar avatar item.
- * 캐릭터 목록 행 하나를 사이드바 아바타 항목으로 변환합니다.
+ * 캐릭터 목록 행 하나를 사이드바 아바타 항목으로 변환함.
  *
- * @param character - Character list row. 캐릭터 목록 행입니다.
- * @param id - Character id used by drag and selection. 드래그와 선택에 사용되는 캐릭터 ID입니다.
- * @param index - Character index in the list. 목록에서의 캐릭터 인덱스입니다.
- * @returns Normal sidebar item. 일반 사이드바 항목입니다.
+ * @param character - Character list row. 캐릭터 목록 행.
+ * @param id - Character id used by drag and selection. 드래그와 선택에 사용되는 캐릭터 ID.
+ * @param index - Character index in the list. 목록에서의 캐릭터 인덱스.
+ * @returns Normal sidebar item. 일반 사이드바 항목.
  */
 function toNormalSidebarItem(
   character: SqlCharacterListItem,
@@ -56,12 +53,12 @@ function toNormalSidebarItem(
 
 /**
  * Builds the child avatar items for a folder entry.
- * 폴더 항목의 자식 아바타 항목들을 만듭니다.
+ * 폴더 항목의 자식 아바타 항목들을 만듦.
  *
- * @param folderEntry - Persisted folder entry. 영속 폴더 항목입니다.
- * @param indexById - Character index lookup by id. ID별 캐릭터 인덱스 조회 맵입니다.
- * @param characters - Character list rows. 캐릭터 목록 행입니다.
- * @returns Avatar items belonging to the folder. 폴더에 속한 아바타 항목입니다.
+ * @param folderEntry - Persisted folder entry. 영속 폴더 항목.
+ * @param indexById - Character index lookup by id. ID별 캐릭터 인덱스 조회 맵.
+ * @param characters - Character list rows. 캐릭터 목록 행.
+ * @returns Avatar items belonging to the folder. 폴더에 속한 아바타 항목.
  */
 function buildFolderChildren(
   folderEntry: folder,
@@ -81,11 +78,11 @@ function buildFolderChildren(
 
 /**
  * Builds all sidebar avatar and folder entries from persisted order.
- * 영속 순서에서 사이드바 아바타와 폴더 항목 전체를 만듭니다.
+ * 영속 순서에서 사이드바 아바타와 폴더 항목 전체를 만듦.
  *
- * @param characters - Character list rows. 캐릭터 목록 행입니다.
- * @param characterOrder - Persisted character/folder ordering. 영속 캐릭터/폴더 순서입니다.
- * @returns Ordered sidebar items. 정렬된 사이드바 항목입니다.
+ * @param characters - Character list rows. 캐릭터 목록 행.
+ * @param characterOrder - Persisted character/folder ordering. 영속 캐릭터/폴더 순서.
+ * @returns Ordered sidebar items. 정렬된 사이드바 항목.
  */
 export function buildSidebarItems(
   characters: readonly SqlCharacterListItem[],
@@ -119,10 +116,10 @@ export function buildSidebarItems(
 
 /**
  * Maps a folder color name to the sidebar background overlay class.
- * 폴더 색상 이름을 사이드바 배경 오버레이 클래스로 매핑합니다.
+ * 폴더 색상 이름을 사이드바 배경 오버레이 클래스로 매핑함.
  *
- * @param color - Folder color name. 폴더 색상 이름입니다.
- * @returns Tailwind background class. Tailwind 배경 클래스입니다.
+ * @param color - Folder color name. 폴더 색상 이름.
+ * @returns Tailwind background class. Tailwind 배경 클래스.
  */
 export function folderColorClass(color: string | undefined): string {
   switch (color) {
@@ -147,7 +144,7 @@ export function folderColorClass(color: string | undefined): string {
 
 /**
  * Context needed to edit one sidebar folder from its context menu.
- * 컨텍스트 메뉴에서 사이드바 폴더 하나를 편집하기 위한 컨텍스트입니다.
+ * 컨텍스트 메뉴에서 사이드바 폴더 하나를 편집하기 위한 컨텍스트.
  */
 export interface SidebarFolderMenuContext {
   folderId: string;
@@ -158,9 +155,9 @@ export interface SidebarFolderMenuContext {
 
 /**
  * Renames a sidebar folder through a prompt and persists the change.
- * 프롬프트로 사이드바 폴더 이름을 변경하고 저장합니다.
+ * 프롬프트로 사이드바 폴더 이름을 변경하고 저장함.
  *
- * @param context - Folder editing context. 폴더 편집 컨텍스트입니다.
+ * @param context - Folder editing context. 폴더 편집 컨텍스트.
  */
 async function renameFolder(context: SidebarFolderMenuContext): Promise<void> {
   const value = await alertInput(
@@ -176,9 +173,9 @@ async function renameFolder(context: SidebarFolderMenuContext): Promise<void> {
 
 /**
  * Changes a sidebar folder color and persists the change.
- * 사이드바 폴더 색상을 변경하고 저장합니다.
+ * 사이드바 폴더 색상을 변경하고 저장함.
  *
- * @param context - Folder editing context. 폴더 편집 컨텍스트입니다.
+ * @param context - Folder editing context. 폴더 편집 컨텍스트.
  */
 async function changeFolderColor(
   context: SidebarFolderMenuContext,
@@ -203,9 +200,9 @@ async function changeFolderColor(
 
 /**
  * Selects and saves a new sidebar folder background image.
- * 사이드바 폴더의 새 배경 이미지를 선택하고 저장합니다.
+ * 사이드바 폴더의 새 배경 이미지를 선택하고 저장함.
  *
- * @param context - Folder editing context. 폴더 편집 컨텍스트입니다.
+ * @param context - Folder editing context. 폴더 편집 컨텍스트.
  */
 async function changeFolderImage(
   context: SidebarFolderMenuContext,
@@ -236,10 +233,10 @@ async function changeFolderImage(
 
 /**
  * Opens the folder context menu and dispatches the selected action.
- * 폴더 컨텍스트 메뉴를 열고 선택한 작업을 실행합니다.
+ * 폴더 컨텍스트 메뉴를 열고 선택한 작업을 실행함.
  *
- * @param event - Context menu mouse event. 컨텍스트 메뉴 마우스 이벤트입니다.
- * @param context - Folder editing context. 폴더 편집 컨텍스트입니다.
+ * @param event - Context menu mouse event. 컨텍스트 메뉴 마우스 이벤트.
+ * @param context - Folder editing context. 폴더 편집 컨텍스트.
  */
 export async function handleSidebarFolderContextMenu(
   event: MouseEvent,
@@ -264,8 +261,7 @@ export async function handleSidebarFolderContextMenu(
   }
 }
 
-/** Drag event whose currentTarget is a sidebar drop-zone div. */
-/** currentTarget이 사이드바 드롭 영역 div인 드래그 이벤트입니다. */
+/** Drag event whose currentTarget is a sidebar drop-zone div. currentTarget이 사이드바 드롭 영역 div인 드래그 이벤트. */
 export type SidebarDragEvent = DragEvent & {
   currentTarget: EventTarget & HTMLDivElement;
 };

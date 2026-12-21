@@ -47,7 +47,7 @@
 
 /**
  * Loads the side-chat panel and clears dev-tool mode.
- * 사이드 채팅 패널을 불러오고 개발 도구 모드를 해제합니다.
+ * 사이드 채팅 패널을 불러오고 개발 도구 모드를 해제함.
  */
   function openChatTab(): void {
     void loadSideChatList();
@@ -57,7 +57,7 @@
 
 /**
  * Loads character config and enables character mode.
- * 캐릭터 설정을 불러오고 캐릭터 모드를 활성화합니다.
+ * 캐릭터 설정을 불러오고 캐릭터 모드를 활성화함.
  */
   function openCharacterTab(): void {
     void loadCharConfig();
@@ -67,7 +67,7 @@
 
 /**
  * Starts the sidebar closing animation once.
- * 사이드바 닫기 애니메이션을 한 번 시작합니다.
+ * 사이드바 닫기 애니메이션을 한 번 시작함.
  */
   function closePanel(): void {
     if ($sideBarClosing) {

@@ -2,10 +2,10 @@ import { getModelInfo, LLMProvider } from "src/ts/model/modellist";
 
 /**
  * Resolves the common provider family for a model.
- * 모델의 공통 제공자 계열을 결정합니다.
+ * 모델의 공통 제공자 계열을 결정함.
  *
- * @param modelId - Selected model identifier. 선택된 모델 식별자입니다.
- * @returns Provider id for common families, otherwise null. 공통 계열의 제공자 ID, 아니면 null입니다.
+ * @param modelId - Selected model identifier. 선택된 모델 식별자.
+ * @returns Provider id for common families, otherwise null. 공통 계열의 제공자 ID, 아니면 null.
  */
 function resolveCoreProvider(modelId: string): string | null {
   const info = getModelInfo(modelId);
@@ -19,10 +19,10 @@ function resolveCoreProvider(modelId: string): string | null {
 
 /**
  * Resolves the provider id for a quick-picked model.
- * 빠른 선택 모델의 제공자 ID를 결정합니다.
+ * 빠른 선택 모델의 제공자 ID를 결정함.
  *
- * @param modelId - Selected model identifier. 선택된 모델 식별자입니다.
- * @returns Provider id when recognized, otherwise null. 인식되면 제공자 ID, 아니면 null입니다.
+ * @param modelId - Selected model identifier. 선택된 모델 식별자.
+ * @returns Provider id when recognized, otherwise null. 인식되면 제공자 ID, 아니면 null.
  */
 export function resolveQuickModelProvider(modelId: string): string | null {
   const core = resolveCoreProvider(modelId);
@@ -35,10 +35,10 @@ export function resolveQuickModelProvider(modelId: string): string | null {
 
 /**
  * Resolves the provider id for a browser-picked model.
- * 모델 브라우저에서 선택한 모델의 제공자 ID를 결정합니다.
+ * 모델 브라우저에서 선택한 모델의 제공자 ID를 결정함.
  *
- * @param modelId - Selected model identifier. 선택된 모델 식별자입니다.
- * @returns Provider id when recognized, otherwise null. 인식되면 제공자 ID, 아니면 null입니다.
+ * @param modelId - Selected model identifier. 선택된 모델 식별자.
+ * @returns Provider id when recognized, otherwise null. 인식되면 제공자 ID, 아니면 null.
  */
 export function resolveBrowserModelProvider(modelId: string): string | null {
   const quick = resolveQuickModelProvider(modelId);

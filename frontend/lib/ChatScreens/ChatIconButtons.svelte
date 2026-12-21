@@ -109,7 +109,7 @@
 
   /**
    * Copies the current message after a short delay.
-   * 짧은 지연 후 현재 메시지를 복사합니다.
+   * 짧은 지연 후 현재 메시지를 복사함.
    */
   async function handleCopyClick(): Promise<void> {
     await onCopy();
@@ -117,7 +117,7 @@
 
   /**
    * Adds a bookmark after a short delay.
-   * 짧은 지연 후 북마크를 추가합니다.
+   * 짧은 지연 후 북마크를 추가함.
    */
   async function handleBookmarkClick(): Promise<void> {
     await sleep(1);
@@ -126,7 +126,7 @@
 
   /**
    * Creates a branch after a short delay.
-   * 짧은 지연 후 브랜치를 생성합니다.
+   * 짧은 지연 후 브랜치를 생성함.
    */
   async function handleBranchClick(): Promise<void> {
     await sleep(1);
@@ -135,7 +135,7 @@
 
   /**
    * Toggles message disabled state after a short delay.
-   * 짧은 지연 후 메시지 비활성화 상태를 토글합니다.
+   * 짧은 지연 후 메시지 비활성화 상태를 토글함.
    */
   async function handleDisableClick(): Promise<void> {
     await sleep(1);
@@ -144,7 +144,7 @@
 
   /**
    * Toggles all-above disabled state after a short delay.
-   * 짧은 지연 후 위쪽 전체 비활성화 상태를 토글합니다.
+   * 짧은 지연 후 위쪽 전체 비활성화 상태를 토글함.
    */
   async function handleDisableAboveClick(): Promise<void> {
     await sleep(1);
@@ -153,7 +153,7 @@
 
   /**
    * Speaks the current message through the selected TTS provider.
-   * 선택한 TTS 제공자를 통해 현재 메시지를 읽습니다.
+   * 선택한 TTS 제공자를 통해 현재 메시지를 읽음.
    */
   async function handleTtsClick(): Promise<void> {
     const { sayTTS } = await import("src/ts/process/tts/tts");
@@ -162,7 +162,7 @@
 
   /**
    * Exports logs starting from the current message.
-   * 현재 메시지부터 로그 내보내기를 실행합니다.
+   * 현재 메시지부터 로그 내보내기를 실행함.
    */
   function handleExportFrom(): void {
     openLogExporterFrom(idx);
@@ -170,7 +170,7 @@
 
   /**
    * Exports only the current message.
-   * 현재 메시지만 내보냅니다.
+   * 현재 메시지만 내보냄.
    */
   function handleExportSingle(): void {
     openLogExporterSingle(idx);
@@ -178,7 +178,7 @@
 
   /**
    * Returns whether the character can use TTS.
-   * 캐릭터가 TTS를 사용할 수 있는지 반환합니다.
+   * 캐릭터가 TTS를 사용할 수 있는지 반환함.
    */
   function canUseTts(): boolean {
     if (!activeCharacter || isGroupCharacterLike(activeCharacter)) return false;

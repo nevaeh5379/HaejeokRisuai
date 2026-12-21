@@ -42,9 +42,9 @@
 
   /**
    * Moves an alternate greeting one position upward.
-   * 대체 인사말을 한 칸 위로 이동합니다.
+   * 대체 인사말을 한 칸 위로 이동함.
    *
-   * @param index - Greeting index to move. 이동할 인사말 인덱스입니다.
+   * @param index - Greeting index to move. 이동할 인사말 인덱스.
    */
   function moveAlternateGreetingUp(index: number): void {
     if (index === 0) return;
@@ -59,9 +59,9 @@
 
   /**
    * Moves an alternate greeting one position downward.
-   * 대체 인사말을 한 칸 아래로 이동합니다.
+   * 대체 인사말을 한 칸 아래로 이동함.
    *
-   * @param index - Greeting index to move. 이동할 인사말 인덱스입니다.
+   * @param index - Greeting index to move. 이동할 인사말 인덱스.
    */
   function moveAlternateGreetingDown(index: number): void {
     if (index === config.alternateGreetings.length - 1) return;
@@ -76,9 +76,9 @@
 
   /**
    * Persists the super-memory textarea value to the active chat.
-   * 슈퍼 메모리 텍스트 영역 값을 활성 채팅에 저장합니다.
+   * 슈퍼 메모리 텍스트 영역 값을 활성 채팅에 저장함.
    *
-   * @param event - Change event from the textarea or div. 텍스트 영역 또는 div의 변경 이벤트입니다.
+   * @param event - Change event from the textarea or div. 텍스트 영역 또는 div의 변경 이벤트.
    */
   function handleSupaMemoryChange(event: {
     currentTarget: HTMLTextAreaElement | HTMLDivElement;

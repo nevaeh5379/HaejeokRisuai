@@ -41,22 +41,22 @@
 
   /**
    * Reads an optional DOM attribute with an empty string fallback.
-   * 선택적 DOM 속성을 빈 문자열 기본값과 함께 읽습니다.
+   * 선택적 DOM 속성을 빈 문자열 기본값으로 읽음.
    *
-   * @param element - Element to inspect. 검사할 요소입니다.
-   * @param name - Attribute name. 속성 이름입니다.
-   * @returns Attribute value or an empty string. 속성 값 또는 빈 문자열입니다.
+   * @param element - Element to inspect. 검사할 요소.
+   * @param name - Attribute name. 속성 이름.
+   * @returns Attribute value or an empty string. 속성 값 또는 빈 문자열.
    */
   function attributeValue(element: Element, name: string): string {
     return element.getAttribute(name) ?? "";
   }
 
   /**
-   * Returns a safe external link target for an anchor element.
-   * 앵커 요소에 대한 안전한 외부 링크 대상을 반환합니다.
+   * Returns an external HTTPS link target for an anchor element.
+   * 앵커 요소의 외부 HTTPS 링크 대상을 반환함.
    *
-   * @param element - Anchor element. 앵커 요소입니다.
-   * @returns HTTPS href or an empty string. HTTPS href 또는 빈 문자열입니다.
+   * @param element - Anchor element. 앵커 요소.
+   * @returns HTTPS href or an empty string. HTTPS href 또는 빈 문자열.
    */
   function safeExternalHref(element: Element): string {
     const href = element.getAttribute("href");

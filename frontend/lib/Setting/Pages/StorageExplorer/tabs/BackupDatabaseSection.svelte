@@ -65,9 +65,9 @@
 
     /**
      * Stores a backup status snapshot and forwards it to the parent page.
-     * 백업 상태 스냅샷을 저장하고 상위 페이지로 전달합니다.
+     * 백업 상태 스냅샷을 저장하고 상위 페이지로 전달함.
      *
-     * @param status - New backup status, or null when unknown. 새로운 백업 상태이며, 알 수 없는 경우 null입니다.
+     * @param status - New backup status, or null when unknown. 새 백업 상태, 알 수 없는 경우 null.
      */
     function setLocalBackup(status: NodeBackupConfig | null) {
         localBackup = status
@@ -76,10 +76,10 @@
 
     /**
      * Reads a string field from untyped SQL vendor params JSON.
-     * 타입 없는 SQL 벤더 파라미터 JSON에서 문자열 필드를 읽습니다.
+     * 타입 없는 SQL 벤더 파라미터 JSON에서 문자열 필드를 읽음.
      *
-     * @param value - Raw JSON value. 원시 JSON 값입니다.
-     * @returns The string value, or an empty string. 문자열 값이며, 없으면 빈 문자열입니다.
+     * @param value - Raw JSON value. 원시 JSON 값.
+     * @returns The string value, or an empty string. 문자열 값, 없을 시 빈 문자열.
      */
     function jsonString(value: JsonValue): string {
         return typeof value === "string" ? value : ""
@@ -87,11 +87,11 @@
 
     /**
      * Reads a nonzero number field from untyped SQL vendor params JSON.
-     * 타입 없는 SQL 벤더 파라미터 JSON에서 0이 아닌 숫자 필드를 읽습니다.
+     * 타입 없는 SQL 벤더 파라미터 JSON에서 0이 아닌 숫자 필드를 읽음.
      *
-     * @param value - Raw JSON value. 원시 JSON 값입니다.
-     * @param fallback - Value used when the field is not a nonzero number. 필드가 0이 아닌 숫자가 아닐 때 사용하는 값입니다.
-     * @returns The numeric value or the fallback. 숫자 값 또는 대체값입니다.
+     * @param value - Raw JSON value. 원시 JSON 값.
+     * @param fallback - Value used when the field is not a nonzero number. 0이 아닌 숫자가 아닐 때 사용할 값.
+     * @returns The numeric value or the fallback. 숫자 값 또는 대체값.
      */
     function jsonNumber(value: JsonValue, fallback: number): number {
         return typeof value === "number" && value !== 0 ? value : fallback
@@ -99,10 +99,10 @@
 
     /**
      * Fills the backup form fields with vendor-specific connection params.
-     * 벤더별 연결 파라미터로 백업 폼 필드를 채웁니다.
+     * 벤더별 연결 파라미터로 백업 폼 필드를 채움.
      *
-     * @param vendor - Selected SQL vendor. 선택된 SQL 벤더입니다.
-     * @param params - Raw vendor params JSON. 원시 벤더 파라미터 JSON입니다.
+     * @param vendor - Selected SQL vendor. 선택된 SQL 벤더.
+     * @param params - Raw vendor params JSON. 원시 벤더 파라미터 JSON.
      */
     function applyVendorParams(vendor: DbVendor, params: JsonObject) {
         backupPgConnectionString = jsonString(params.connectionString)
@@ -121,9 +121,9 @@
 
     /**
      * Applies a configured backup status to the local state and form fields.
-     * 구성된 백업 상태를 로컬 상태와 폼 필드에 적용합니다.
+     * 구성된 백업 상태를 로컬 상태와 폼 필드에 적용함.
      *
-     * @param source - Backup status to apply. 적용할 백업 상태입니다.
+     * @param source - Backup status to apply. 적용할 백업 상태.
      */
     function syncBackupFormFromConfig(source: NodeBackupConfig) {
         setLocalBackup(source)
@@ -295,10 +295,10 @@
 
     /**
      * Formats a timestamp for the backup status dashboard.
-     * 백업 상태 대시보드용 타임스탬프를 형식화합니다.
+     * 백업 상태 대시보드용 타임스탬프를 형식화함.
      *
      * @param value - ISO timestamp, if any. ISO 타임스탬프(있는 경우).
-     * @returns Localized date string or the "never" label. 지역화된 날짜 문자열 또는 "never" 레이블입니다.
+     * @returns Localized date string or the "never" label. 지역화된 날짜 문자열 또는 "never" 레이블.
      */
     function formatTime(value: string | null | undefined) {
         if (!value) return m.sqlBackupNever()

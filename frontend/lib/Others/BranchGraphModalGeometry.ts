@@ -4,10 +4,10 @@ import type {
   RenderedChatNode,
 } from "src/ts/gui/branches";
 
-/** Supported visual layouts for the branch graph modal. 분기 그래프 모달이 지원하는 시각적 레이아웃입니다. */
+/** Supported visual layouts for the branch graph modal. 분기 그래프 모달이 지원하는 시각적 레이아웃. */
 export type BranchGraphLayout = "tree" | "timeline" | "git" | "radial";
 
-/** Layout measurements shared while positioning graph nodes. 그래프 노드 배치 중 공유되는 레이아웃 치수입니다. */
+/** Layout measurements shared while positioning graph nodes. 그래프 노드 배치 중 공유되는 레이아웃 치수. */
 export interface BranchGraphLayoutMetrics {
   padding: number;
   cardWidth: number;
@@ -19,20 +19,20 @@ export interface BranchGraphLayoutMetrics {
   columns: number;
 }
 
-/** Precomputed graph data used by node and edge geometry helpers. 노드 및 간선 기하 도우미가 사용하는 사전 계산된 그래프 데이터입니다. */
+/** Precomputed graph data used by node and edge geometry helpers. 노드 및 간선 기하 도우미가 사용하는 사전 계산된 그래프 데이터. */
 export interface BranchGraphLayoutContext {
   metrics: BranchGraphLayoutMetrics;
   packedLanes: ChatGraphLaneLayout;
   gitRows: ChatGraphRowLayout;
 }
 
-/** Absolute canvas position for one graph node. 그래프 노드 하나의 절대 캔버스 위치입니다. */
+/** Absolute canvas position for one graph node. 그래프 노드 하나의 절대 캔버스 위치. */
 export interface BranchGraphPoint {
   left: number;
   top: number;
 }
 
-/** SVG path and endpoint coordinates for one graph edge. 그래프 간선 하나의 SVG 경로와 끝점 좌표입니다. */
+/** SVG path and endpoint coordinates for one graph edge. 그래프 간선 하나의 SVG 경로와 끝점 좌표. */
 export interface BranchGraphEdgeGeometry {
   path: string;
   x2: number;
@@ -41,12 +41,12 @@ export interface BranchGraphEdgeGeometry {
 
 /**
  * Computes a node position for the active graph layout.
- * 활성 그래프 레이아웃에 대한 노드 위치를 계산합니다.
+ * 활성 그래프 레이아웃에 대한 노드 위치를 계산함.
  *
- * @param node - Rendered graph node. 렌더링된 그래프 노드입니다.
- * @param layout - Active layout mode. 활성 레이아웃 모드입니다.
- * @param context - Precomputed layout measurements and lane data. 사전 계산된 레이아웃 치수 및 레인 데이터입니다.
- * @returns Node canvas position. 노드 캔버스 위치입니다.
+ * @param node - Rendered graph node. 렌더링된 그래프 노드.
+ * @param layout - Active layout mode. 활성 레이아웃 모드.
+ * @param context - Precomputed layout measurements and lane data. 사전 계산된 레이아웃 치수 및 레인 데이터.
+ * @returns Node canvas position. 노드 캔버스 위치.
  */
 export function getBranchGraphNodePosition(
   node: RenderedChatNode,
@@ -95,13 +95,13 @@ export function getBranchGraphNodePosition(
 
 /**
  * Computes the SVG path connecting two graph nodes for the active layout.
- * 활성 레이아웃에 대해 두 그래프 노드를 연결하는 SVG 경로를 계산합니다.
+ * 활성 레이아웃에 대해 두 그래프 노드를 연결하는 SVG 경로를 계산함.
  *
- * @param from - Source graph node. 시작 그래프 노드입니다.
- * @param to - Target graph node. 대상 그래프 노드입니다.
- * @param layout - Active layout mode. 활성 레이아웃 모드입니다.
- * @param context - Precomputed layout measurements and lane data. 사전 계산된 레이아웃 치수 및 레인 데이터입니다.
- * @returns Edge path and endpoint coordinates. 간선 경로와 끝점 좌표입니다.
+ * @param from - Source graph node. 시작 그래프 노드.
+ * @param to - Target graph node. 대상 그래프 노드.
+ * @param layout - Active layout mode. 활성 레이아웃 모드.
+ * @param context - Precomputed layout measurements and lane data. 사전 계산된 레이아웃 치수 및 레인 데이터.
+ * @returns Edge path and endpoint coordinates. 간선 경로와 끝점 좌표.
  */
 export function getBranchGraphEdgeGeometry(
   from: RenderedChatNode,
@@ -148,12 +148,12 @@ export function getBranchGraphEdgeGeometry(
 
 /**
  * Computes an orthogonal git-style edge with rounded corners.
- * 둥근 모서리가 있는 직교 git 스타일 간선을 계산합니다.
+ * 둥근 모서리가 있는 직교 git 스타일 간선을 계산함.
  *
- * @param fromPos - Source node position. 시작 노드 위치입니다.
- * @param toPos - Target node position. 대상 노드 위치입니다.
- * @param metrics - Layout measurements. 레이아웃 치수입니다.
- * @returns Edge path and endpoint coordinates. 간선 경로와 끝점 좌표입니다.
+ * @param fromPos - Source node position. 시작 노드 위치.
+ * @param toPos - Target node position. 대상 노드 위치.
+ * @param metrics - Layout measurements. 레이아웃 치수.
+ * @returns Edge path and endpoint coordinates. 간선 경로와 끝점 좌표.
  */
 function getGitEdgeGeometry(
   fromPos: BranchGraphPoint,

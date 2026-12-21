@@ -23,7 +23,7 @@
 
 /**
  * Resets sidebar state and opens the home screen.
- * 사이드바 상태를 초기화하고 홈 화면을 엽니다.
+ * 사이드바 상태를 초기화하고 홈 화면을 염.
  */
   function goHome(): void {
     reseter();
@@ -34,7 +34,7 @@
 
 /**
  * Toggles the settings panel while resetting sidebar state.
- * 사이드바 상태를 초기화하며 설정 패널을 전환합니다.
+ * 사이드바 상태를 초기화하며 설정 패널을 전환함.
  */
   function toggleSettings(): void {
     const next = !$settingsOpen;

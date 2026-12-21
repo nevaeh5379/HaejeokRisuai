@@ -37,10 +37,10 @@
 
     /**
      * Parses a tokenizer select value into a known tokenizer, or `null`.
-     * 토크나이저 선택 값을 알려진 토크나이저로 파싱하거나, 알 수 없으면 `null`을 반환합니다.
+     * 토크나이저 선택 값을 알려진 토크나이저로 파싱하거나, 알 수 없으면 `null`을 반환함.
      *
-     * @param value - Raw select value. 원시 선택 값입니다.
-     * @returns Parsed tokenizer, or `null` for an unknown value. 파싱한 토크나이저이며, 알 수 없는 값이면 `null`입니다.
+     * @param value - Raw select value. 원시 선택 값.
+     * @returns Parsed tokenizer, or `null` for an unknown value. 파싱한 토크나이저이며, 알 수 없는 값이면 `null`.
      */
     function parseTokenizerValue(value: string): LLMTokenizer | null {
         const parsed = tokenizerSchema.safeParse(Number(value));
@@ -49,10 +49,10 @@
 
     /**
      * Parses a format select value into a known format, or `null`.
-     * 포맷 선택 값을 알려진 포맷으로 파싱하거나, 알 수 없으면 `null`을 반환합니다.
+     * 포맷 선택 값을 알려진 포맷으로 파싱하거나, 알 수 없으면 `null`을 반환함.
      *
-     * @param value - Raw select value. 원시 선택 값입니다.
-     * @returns Parsed format, or `null` for an unknown value. 파싱한 포맷이며, 알 수 없는 값이면 `null`입니다.
+     * @param value - Raw select value. 원시 선택 값.
+     * @returns Parsed format, or `null` for an unknown value. 파싱한 포맷이며, 알 수 없는 값이면 `null`.
      */
     function parseFormatValue(value: string): LLMFormat | null {
         const parsed = formatSchema.safeParse(Number(value));
@@ -63,9 +63,9 @@
      * Builds a move-model button handler that stops event propagation.
      * 이벤트 전파를 막는 모델 이동 버튼 핸들러를 만듭니다.
      *
-     * @param index - Model index to move. 이동할 모델 인덱스입니다.
-     * @param delta - Offset to move by (-1 or 1). 이동할 오프셋(-1 또는 1)입니다.
-     * @returns Button handler for the move action. 이동 동작용 버튼 핸들러입니다.
+     * @param index - Model index to move. 이동할 모델 인덱스.
+     * @param delta - Offset to move by (-1 or 1). 이동할 오프셋(-1 또는 1).
+     * @returns Button handler for the move action. 이동 동작용 버튼 핸들러.
      */
     function moveModelButtonHandler(index: number, delta: -1 | 1): ButtonClickHandler {
         return (event) => {
@@ -78,8 +78,8 @@
      * Builds a remove-model button handler that stops event propagation.
      * 이벤트 전파를 막는 모델 제거 버튼 핸들러를 만듭니다.
      *
-     * @param index - Model index to remove. 제거할 모델 인덱스입니다.
-     * @returns Button handler for the remove action. 제거 동작용 버튼 핸들러입니다.
+     * @param index - Model index to remove. 제거할 모델 인덱스.
+     * @returns Button handler for the remove action. 제거 동작용 버튼 핸들러.
      */
     function removeModelButtonHandler(index: number): ButtonClickHandler {
         return (event) => {
@@ -92,8 +92,8 @@
      * Builds a tokenizer select handler for one model row.
      * 하나의 모델 행에 대한 토크나이저 선택 핸들러를 만듭니다.
      *
-     * @param index - Model index to update. 갱신할 모델 인덱스입니다.
-     * @returns Select handler persisting a valid tokenizer value. 유효한 토크나이저 값을 저장하는 선택 핸들러입니다.
+     * @param index - Model index to update. 갱신할 모델 인덱스.
+     * @returns Select handler persisting a valid tokenizer value. 유효한 토크나이저 값을 저장하는 선택 핸들러.
      */
     function tokenizerChangeHandler(index: number): SelectChangeHandler {
         return (event) => {
@@ -109,8 +109,8 @@
      * Builds a format select handler for one model row.
      * 하나의 모델 행에 대한 포맷 선택 핸들러를 만듭니다.
      *
-     * @param index - Model index to update. 갱신할 모델 인덱스입니다.
-     * @returns Select handler persisting a valid format value. 유효한 포맷 값을 저장하는 선택 핸들러입니다.
+     * @param index - Model index to update. 갱신할 모델 인덱스.
+     * @returns Select handler persisting a valid format value. 유효한 포맷 값을 저장하는 선택 핸들러.
      */
     function formatChangeHandler(index: number): SelectChangeHandler {
         return (event) => {
@@ -149,9 +149,9 @@
 
     /**
      * Persists the custom model list to SQL storage.
-     * 사용자 정의 모델 목록을 SQL 저장소에 저장합니다.
+     * 사용자 정의 모델 목록을 SQL 저장소에 저장함.
      *
-     * @param next - Custom models to persist; defaults to the current local list. 저장할 모델 목록이며 기본값은 현재 로컬 목록입니다.
+     * @param next - Custom models to persist; defaults to the current local list. 저장할 모델 목록이며 기본값은 현재 로컬 목록.
      */
     async function saveModels(next: CustomModel[] = models): Promise<void> {
         const snapshot = $state.snapshot(next);
@@ -161,10 +161,10 @@
 
     /**
      * Moves a custom model one position up or down.
-     * 사용자 정의 모델을 한 칸 위 또는 아래로 이동합니다.
+     * 사용자 정의 모델을 한 칸 위 또는 아래로 이동함.
      *
-     * @param index - Current model index. 현재 모델 인덱스입니다.
-     * @param delta - Offset to move by (-1 or 1). 이동할 오프셋(-1 또는 1)입니다.
+     * @param index - Current model index. 현재 모델 인덱스.
+     * @param delta - Offset to move by (-1 or 1). 이동할 오프셋(-1 또는 1).
      */
     function moveModel(index: number, delta: -1 | 1): void {
         const target = index + delta;
@@ -177,9 +177,9 @@
 
     /**
      * Removes a custom model at the given index.
-     * 지정한 인덱스의 사용자 정의 모델을 제거합니다.
+     * 지정한 인덱스의 사용자 정의 모델을 제거함.
      *
-     * @param index - Index to remove. 제거할 인덱스입니다.
+     * @param index - Index to remove. 제거할 인덱스.
      */
     function removeModel(index: number): void {
         const removed = index >= 0 && index < models.length ? models[index] : undefined;
@@ -193,7 +193,7 @@
 
     /**
      * Appends a new blank custom model and persists it.
-     * 새 빈 사용자 정의 모델을 추가하고 저장합니다.
+     * 새 빈 사용자 정의 모델을 추가하고 저장함.
      */
     function addModel(): void {
         const next: CustomModel[] = [
@@ -216,10 +216,10 @@
 
     /**
      * Toggles a flag on the model at the given index and persists the list.
-     * 지정한 인덱스 모델의 플래그를 토글하고 목록을 저장합니다.
+     * 지정한 인덱스 모델의 플래그를 토글하고 목록을 저장함.
      *
-     * @param index - Model index. 모델 인덱스입니다.
-     * @param flag - Flag to toggle. 토글할 플래그입니다.
+     * @param index - Model index. 모델 인덱스.
+     * @param flag - Flag to toggle. 토글할 플래그.
      */
     function toggleFlag(index: number, flag: LLMFlags): void {
         if (index < 0 || index >= models.length) return;

@@ -34,7 +34,7 @@
      * debugging the stub without rendering any markup.
      *
      * 대기 중인 재작성과 마크업을 렌더링하지 않는 스텁 디버깅을 위해
-     * 수신한 모든 prop의 스냅샷을 보관합니다.
+     * 수신한 모든 prop의 스냅샷을 보관함.
      */
     const propsSnapshot = $derived({
         characterIcon: props.characterIcon,
@@ -55,7 +55,10 @@
         message: props.message,
     });
 
-    /** Returns a snapshot of every received prop for debugging the stub. 모든 수신 prop의 스냅샷을 반환합니다. */
+    /**
+     * Returns a snapshot of every received prop for debugging the stub.
+     * 스텁 디버깅용 모든 수신 prop 스냅샷을 반환함.
+     */
     export function getPropsSnapshot() {
         return propsSnapshot;
     }

@@ -69,9 +69,9 @@
 
   /**
    * Clears any pending delayed blur-close timer.
-   * 지연된 블러 닫기 타이머가 있으면 취소합니다.
+   * 지연된 블러 닫기 타이머가 있으면 취소함.
    *
-   * @param state - Mutable popup listener state. 변경 가능한 팝업 리스너 상태입니다.
+   * @param state - Mutable popup listener state. 변경 가능한 팝업 리스너 상태.
    */
   function clearFocusCloseTimer(state: PopupListenerState): void {
     if (state.focusCloseTimer) clearTimeout(state.focusCloseTimer);
@@ -80,10 +80,10 @@
 
   /**
    * Reads the current blur-armed flag without stale control-flow narrowing.
-   * 오래된 제어 흐름 좁히기 없이 현재 블러 준비 플래그를 읽습니다.
+   * 오래된 제어 흐름 좁히기 없이 현재 블러 준비 플래그를 읽음.
    *
-   * @param state - Mutable popup listener state. 변경 가능한 팝업 리스너 상태입니다.
-   * @returns Whether blur closing is currently armed. 블러 닫기가 현재 준비되었는지 여부입니다.
+   * @param state - Mutable popup listener state. 변경 가능한 팝업 리스너 상태.
+   * @returns Whether blur closing is currently armed. 블러 닫기 준비 여부.
    */
   function isBlurArmed(state: PopupListenerState): boolean {
     return state.blurArmed;
@@ -91,10 +91,10 @@
 
   /**
    * Hides the popup when the window is still blurred and visible.
-   * 창이 여전히 포커스를 잃고 표시 중이면 팝업을 숨깁니다.
+   * 창이 여전히 포커스를 잃고 표시 중이면 팝업을 숨김.
    *
-   * @param current - Current popup webview window. 현재 팝업 웹뷰 창입니다.
-   * @param state - Mutable popup listener state. 변경 가능한 팝업 리스너 상태입니다.
+   * @param current - Current popup webview window. 현재 팝업 웹뷰 창.
+   * @param state - Mutable popup listener state. 변경 가능한 팝업 리스너 상태.
    */
   async function closeIfBlurred(current: WebviewWindow, state: PopupListenerState): Promise<void> {
     if (!isBlurArmed(state)) return;
@@ -111,11 +111,11 @@
 
   /**
    * Schedules or cancels the delayed close when focus changes.
-   * 포커스가 바뀔 때 지연 닫기를 예약하거나 취소합니다.
+   * 포커스가 바뀔 때 지연 닫기를 예약하거나 취소함.
    *
-   * @param current - Current popup webview window. 현재 팝업 웹뷰 창입니다.
-   * @param state - Mutable popup listener state. 변경 가능한 팝업 리스너 상태입니다.
-   * @param focused - Whether the popup currently has focus. 팝업이 현재 포커스를 가졌는지 여부입니다.
+   * @param current - Current popup webview window. 현재 팝업 웹뷰 창.
+   * @param state - Mutable popup listener state. 변경 가능한 팝업 리스너 상태.
+   * @param focused - Whether the popup currently has focus. 팝업의 현재 포커스 여부.
    */
   function handleFocusChanged(
     current: WebviewWindow,
@@ -138,11 +138,11 @@
 
   /**
    * Arms or disarms blur closing based on the host window signal.
-   * 호스트 창 신호에 따라 블러 닫기를 준비하거나 해제합니다.
+   * 호스트 창 신호에 따라 블러 닫기를 준비하거나 해제함.
    *
-   * @param current - Current popup webview window. 현재 팝업 웹뷰 창입니다.
-   * @param state - Mutable popup listener state. 변경 가능한 팝업 리스너 상태입니다.
-   * @param shouldArm - Whether blur closing should be armed. 블러 닫기를 준비해야 하는지 여부입니다.
+   * @param current - Current popup webview window. 현재 팝업 웹뷰 창.
+   * @param state - Mutable popup listener state. 변경 가능한 팝업 리스너 상태.
+   * @param shouldArm - Whether blur closing should be armed. 블러 닫기 준비 여부.
    */
   function handleBlurArm(
     current: WebviewWindow,
@@ -163,11 +163,11 @@
 
   /**
    * Attaches Tauri popup event listeners and marks the window ready.
-   * Tauri 팝업 이벤트 리스너를 연결하고 창을 준비 완료로 표시합니다.
+   * Tauri 팝업 이벤트 리스너를 연결하고 창을 준비 완료로 표시함.
    *
-   * @param menuLaunch - Launch metadata for this popup. 이 팝업의 실행 메타데이터입니다.
-   * @param state - Mutable popup listener state. 변경 가능한 팝업 리스너 상태입니다.
-   * @param setPayload - Callback updating the reactive payload. 반응형 페이로드를 갱신하는 콜백입니다.
+   * @param menuLaunch - Launch metadata for this popup. 이 팝업의 실행 메타데이터.
+   * @param state - Mutable popup listener state. 변경 가능한 팝업 리스너 상태.
+   * @param setPayload - Callback updating the reactive payload. 반응형 페이로드를 갱신하는 콜백.
    */
   async function attachPopupListeners(
     menuLaunch: TauriSidebarMenuLaunch,

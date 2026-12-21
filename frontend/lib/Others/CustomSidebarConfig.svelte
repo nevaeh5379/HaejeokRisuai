@@ -20,9 +20,9 @@
 
     /**
      * Persists the custom sidebar item list to SQL storage.
-     * 사용자 정의 사이드바 항목 목록을 SQL 저장소에 저장합니다.
+     * 사용자 정의 사이드바 항목 목록을 SQL 저장소에 저장함.
      *
-     * @param items - Next sidebar item list. 저장할 다음 사이드바 항목 목록입니다.
+     * @param items - Next sidebar item list. 저장할 다음 사이드바 항목 목록.
      */
     async function saveCustomSidebarItems(
         items: typeof customSidebarItems,

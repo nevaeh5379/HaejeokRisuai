@@ -3,7 +3,7 @@ import { compactChatMessages } from "src/ts/storage/sql/chatMemoryControl";
 import { sleep } from "src/ts/util/util";
 
 /** Options for scrolling the chat to its latest message. */
-/** 채팅을 최신 메시지로 스크롤하기 위한 옵션입니다. */
+/** 채팅을 최신 메시지로 스크롤하기 위한 옵션. */
 export interface ScrollToBottomOptions {
   readingFromBeginning: boolean;
   activeChatId: string | null;
@@ -13,9 +13,9 @@ export interface ScrollToBottomOptions {
 
 /**
  * Scrolls the chat to the latest message and compacts expanded history.
- * 채팅을 최신 메시지로 스크롤하고 확장된 이력을 압축합니다.
+ * 채팅을 최신 메시지로 스크롤하고 확장된 이력을 압축함.
  *
- * @param options - Scroll behavior options. 스크롤 동작 옵션입니다.
+ * @param options - Scroll behavior options. 스크롤 동작 옵션.
  */
 export async function scrollChatToBottom(
   options: ScrollToBottomOptions,
@@ -33,8 +33,8 @@ export async function scrollChatToBottom(
  * Waits for an image to finish loading or fail.
  * 이미지 로딩 완료 또는 실패를 기다립니다.
  *
- * @param image - Image element to wait for. 기다릴 이미지 요소입니다.
- * @returns Promise resolved when complete. 완료 시 해결되는 Promise입니다.
+ * @param image - Image element to wait for. 기다릴 이미지 요소.
+ * @returns Promise resolved when complete. 완료 시 해결되는 Promise.
  */
 function waitForImage(image: HTMLImageElement): Promise<void> {
   if (image.complete) return Promise.resolve();
@@ -48,7 +48,7 @@ function waitForImage(image: HTMLImageElement): Promise<void> {
  * Waits for all images in a container with a timeout fallback.
  * 컨테이너의 모든 이미지를 타임아웃 대체와 함께 기다립니다.
  *
- * @param container - Container to inspect. 검사할 컨테이너입니다.
+ * @param container - Container to inspect. 검사할 컨테이너.
  */
 async function waitForContainerImages(container: HTMLElement): Promise<void> {
   const images = Array.from(container.querySelectorAll("img"));
@@ -63,7 +63,7 @@ async function waitForContainerImages(container: HTMLElement): Promise<void> {
  * Waits for the next animation frame.
  * 다음 애니메이션 프레임을 기다립니다.
  *
- * @returns Promise resolved on the next frame. 다음 프레임에서 해결되는 Promise입니다.
+ * @returns Promise resolved on the next frame. 다음 프레임에서 해결되는 Promise.
  */
 function nextAnimationFrame(): Promise<void> {
   return new Promise<void>((resolve) =>
@@ -72,7 +72,7 @@ function nextAnimationFrame(): Promise<void> {
 }
 
 /** Options for scrolling the chat to its beginning. */
-/** 채팅을 맨 처음으로 스크롤하기 위한 옵션입니다. */
+/** 채팅을 맨 처음으로 스크롤하기 위한 옵션. */
 export interface ScrollToBeginningOptions {
   isScrollingToMessage: boolean;
   activeChatId: string | null;
@@ -88,9 +88,9 @@ export interface ScrollToBeginningOptions {
 
 /**
  * Loads full history and scrolls the chat viewport to the beginning.
- * 전체 이력을 불러오고 채팅 뷰포트를 맨 처음으로 스크롤합니다.
+ * 전체 이력을 불러오고 채팅 뷰포트를 맨 처음으로 스크롤함.
  *
- * @param options - Scroll to beginning options. 맨 처음 스크롤 옵션입니다.
+ * @param options - Scroll to beginning options. 맨 처음 스크롤 옵션.
  */
 export async function scrollChatToBeginning(
   options: ScrollToBeginningOptions,
@@ -128,7 +128,7 @@ export async function scrollChatToBeginning(
 }
 
 /** Options for scrolling to one message index. */
-/** 하나의 메시지 인덱스로 스크롤하기 위한 옵션입니다. */
+/** 하나의 메시지 인덱스로 스크롤하기 위한 옵션. */
 export interface ScrollToMessageOptions {
   currentChatLength: number;
   loadPages: number;
@@ -142,8 +142,8 @@ export interface ScrollToMessageOptions {
  * Waits until a rendered message element appears.
  * 렌더링된 메시지 요소가 나타날 때까지 기다립니다.
  *
- * @param index - Message index to find. 찾을 메시지 인덱스입니다.
- * @returns Message element, or null on timeout. 메시지 요소 또는 타임아웃 시 null입니다.
+ * @param index - Message index to find. 찾을 메시지 인덱스.
+ * @returns Message element, or null on timeout. 메시지 요소 또는 타임아웃 시 null.
  */
 async function waitForMessageElement(index: number): Promise<Element | null> {
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -158,7 +158,7 @@ async function waitForMessageElement(index: number): Promise<Element | null> {
  * Waits for images inside the chat container with a timeout fallback.
  * 채팅 컨테이너 내부 이미지를 타임아웃 대체와 함께 기다립니다.
  *
- * @param container - Chat container element. 채팅 컨테이너 요소입니다.
+ * @param container - Chat container element. 채팅 컨테이너 요소.
  */
 async function waitForChatImages(container: Element): Promise<void> {
   const images = Array.from(container.querySelectorAll("img"));
@@ -174,9 +174,9 @@ async function waitForChatImages(container: Element): Promise<void> {
 
 /**
  * Highlights a message element temporarily with a blue ring.
- * 메시지 요소를 일시적으로 파란색 링으로 강조합니다.
+ * 메시지 요소를 일시적으로 파란색 링으로 강조함.
  *
- * @param element - Message element to highlight. 강조할 메시지 요소입니다.
+ * @param element - Message element to highlight. 강조할 메시지 요소.
  */
 function highlightMessageElement(element: Element): void {
   element.classList.add("ring-2", "ring-blue-500");
@@ -187,10 +187,10 @@ function highlightMessageElement(element: Element): void {
 
 /**
  * Scrolls to and highlights the message at the specified index.
- * 지정된 인덱스의 메시지로 스크롤하고 강조합니다.
+ * 지정된 인덱스의 메시지로 스크롤하고 강조함.
  *
- * @param index - Message index to reveal. 표시할 메시지 인덱스입니다.
- * @param options - Scroll to message options. 메시지 스크롤 옵션입니다.
+ * @param index - Message index to reveal. 표시할 메시지 인덱스.
+ * @param options - Scroll to message options. 메시지 스크롤 옵션.
  */
 export async function scrollChatToMessage(
   index: number,
@@ -227,7 +227,7 @@ export async function scrollChatToMessage(
 }
 
 /** Options for handling scroll pagination events. */
-/** 스크롤 페이지네이션 이벤트 처리를 위한 옵션입니다. */
+/** 스크롤 페이지네이션 이벤트 처리를 위한 옵션. */
 export interface ChatScrollHandlerOptions {
   readingFromBeginning: boolean;
   currentChatLength: number;
@@ -240,10 +240,10 @@ export interface ChatScrollHandlerOptions {
 
 /**
  * Loads more pages when a reading-from-beginning anchor is near the edge.
- * 맨 위부터 읽는 앵커가 가장자리 근처일 때 페이지를 더 불러옵니다.
+ * 맨 위부터 읽는 앵커가 가장자리 근처일 때 페이지를 더 불러옴.
  *
- * @param container - Scrollable chat container. 스크롤 가능한 채팅 컨테이너입니다.
- * @param options - Scroll handler options. 스크롤 핸들러 옵션입니다.
+ * @param container - Scrollable chat container. 스크롤 가능한 채팅 컨테이너.
+ * @param options - Scroll handler options. 스크롤 핸들러 옵션.
  */
 async function loadMoreAtBeginningEdge(
   container: HTMLElement,
@@ -270,10 +270,10 @@ async function loadMoreAtBeginningEdge(
 
 /**
  * Updates the new-message button based on viewport position.
- * 뷰포트 위치에 따라 새 메시지 버튼을 갱신합니다.
+ * 뷰포트 위치에 따라 새 메시지 버튼을 갱신함.
  *
- * @param container - Scrollable chat container. 스크롤 가능한 채팅 컨테이너입니다.
- * @param options - Scroll handler options. 스크롤 핸들러 옵션입니다.
+ * @param container - Scrollable chat container. 스크롤 가능한 채팅 컨테이너.
+ * @param options - Scroll handler options. 스크롤 핸들러 옵션.
  */
 function updateNewMessageButtonVisibility(
   container: HTMLElement,
@@ -302,10 +302,10 @@ function updateNewMessageButtonVisibility(
 
 /**
  * Handles scroll events for pagination and new-message detection.
- * 페이지네이션 및 새 메시지 감지를 위해 스크롤 이벤트를 처리합니다.
+ * 페이지네이션 및 새 메시지 감지를 위해 스크롤 이벤트를 처리함.
  *
- * @param container - Scrollable chat container. 스크롤 가능한 채팅 컨테이너입니다.
- * @param options - Scroll handler options. 스크롤 핸들러 옵션입니다.
+ * @param container - Scrollable chat container. 스크롤 가능한 채팅 컨테이너.
+ * @param options - Scroll handler options. 스크롤 핸들러 옵션.
  */
 export async function handleChatScroll(
   container: HTMLElement,

@@ -124,11 +124,11 @@
 
     /**
      * Picks the CSS class for the enable button based on current chat/character membership.
-     * 현재 채팅/캐릭터 소속 여부에 따라 활성화 버튼의 CSS 클래스를 선택합니다.
+     * 현재 채팅/캐릭터 소속 여부에 따라 활성화 버튼의 CSS 클래스를 선택함.
      *
-     * @param inChat - Whether the module is in the current chat. 모듈이 현재 채팅에 있으면 true입니다.
-     * @param inCharacter - Whether the module is in the current character. 모듈이 현재 캐릭터에 있으면 true입니다.
-     * @returns Button class string. 버튼 클래스 문자열입니다.
+     * @param inChat - Whether the module is in the current chat. 현재 채팅 포함 여부.
+     * @param inCharacter - Whether the module is in the current character. 현재 캐릭터 포함 여부.
+     * @returns Button class string. 버튼 클래스 문자열.
      */
     function enableButtonClass(inChat: boolean, inCharacter: boolean): string {
         if (inChat) return "mr-2 cursor-pointer text-blue-500"

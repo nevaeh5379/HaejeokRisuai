@@ -23,9 +23,9 @@
 
     /**
      * Picks the localized status label for the generation toast.
-     * 생성 토스트의 번역된 상태 라벨을 고릅니다.
+     * 생성 토스트의 번역된 상태 라벨을 고름.
      *
-     * @returns Error, complete or generating label in the active locale. 현재 로케일의 오류·완료·생성 중 라벨입니다.
+     * @returns Error, complete or generating label in the active locale. 현재 로케일의 오류·완료·생성 중 라벨.
      */
     function statusLabel() {
         if (failed) return m.error()

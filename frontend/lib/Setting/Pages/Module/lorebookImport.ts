@@ -64,10 +64,10 @@ type RawCcLorebookEntry = z.infer<typeof ccLorebookEntrySchema>;
 
 /**
  * Picks the first truthy string among candidate values.
- * 후보 값 중 첫 번째 truthy 문자열을 선택합니다.
+ * 후보 값 중 첫 번째 truthy 문자열을 선택함.
  *
- * @param values - Candidate strings in priority order. 우선순위 순서의 후보 문자열입니다.
- * @returns First truthy value or an empty string. 첫 번째 truthy 값 또는 빈 문자열입니다.
+ * @param values - Candidate strings in priority order. 우선순위 순서의 후보 문자열.
+ * @returns First truthy value or an empty string. 첫 번째 truthy 값 또는 빈 문자열.
  */
 function firstNonEmpty(...values: Array<string | undefined>): string {
     for (const value of values) {
@@ -78,11 +78,11 @@ function firstNonEmpty(...values: Array<string | undefined>): string {
 
 /**
  * Picks the first defined number among candidate values.
- * 후보 값 중 첫 번째 defined 숫자를 선택합니다.
+ * 후보 값 중 첫 번째 defined 숫자를 선택함.
  *
- * @param values - Candidate numbers in priority order. 우선순위 순서의 후보 숫자입니다.
- * @param fallback - Value used when none is defined. 정의된 값이 없을 때 사용하는 값입니다.
- * @returns First defined number or the fallback. 첫 번째 defined 숫자 또는 대체값입니다.
+ * @param values - Candidate numbers in priority order. 우선순위 순서의 후보 숫자.
+ * @param fallback - Value used when none is defined. 정의된 값이 없을 때 사용할 값.
+ * @returns First defined number or the fallback. 첫 번째 defined 숫자 또는 대체값.
  */
 function firstDefined(values: Array<number | undefined>, fallback: number): number {
     for (const value of values) {
@@ -93,10 +93,10 @@ function firstDefined(values: Array<number | undefined>, fallback: number): numb
 
 /**
  * Builds the key-list fields of a CCLorebook from a raw entry.
- * 원본 엔트리로부터 CCLorebook의 키 목록 필드를 작성합니다.
+ * 원본 엔트리로부터 CCLorebook의 키 목록 필드를 작성함.
  *
- * @param raw - Validated raw entry. 검증된 원본 엔트리입니다.
- * @returns Key list fields. 키 목록 필드입니다.
+ * @param raw - Validated raw entry. 검증된 원본 엔트리.
+ * @returns Key list fields. 키 목록 필드.
  */
 function buildListFields(raw: RawCcLorebookEntry) {
     return {
@@ -109,10 +109,10 @@ function buildListFields(raw: RawCcLorebookEntry) {
 
 /**
  * Builds the text fields of a CCLorebook from a raw entry.
- * 원본 엔트리로부터 CCLorebook의 텍스트 필드를 작성합니다.
+ * 원본 엔트리로부터 CCLorebook의 텍스트 필드를 작성함.
  *
- * @param raw - Validated raw entry. 검증된 원본 엔트리입니다.
- * @returns Text fields. 텍스트 필드입니다.
+ * @param raw - Validated raw entry. 검증된 원본 엔트리.
+ * @returns Text fields. 텍스트 필드.
  */
 function buildTextFields(raw: RawCcLorebookEntry) {
     return {
@@ -127,10 +127,10 @@ function buildTextFields(raw: RawCcLorebookEntry) {
 
 /**
  * Builds the numeric fields of a CCLorebook from a raw entry.
- * 원본 엔트리로부터 CCLorebook의 숫자 필드를 작성합니다.
+ * 원본 엔트리로부터 CCLorebook의 숫자 필드를 작성함.
  *
- * @param raw - Validated raw entry. 검증된 원본 엔트리입니다.
- * @returns Numeric fields. 숫자 필드입니다.
+ * @param raw - Validated raw entry. 검증된 원본 엔트리.
+ * @returns Numeric fields. 숫자 필드.
  */
 function buildNumericFields(raw: RawCcLorebookEntry) {
     return {
@@ -141,10 +141,10 @@ function buildNumericFields(raw: RawCcLorebookEntry) {
 
 /**
  * Builds the boolean flag fields of a CCLorebook from a raw entry.
- * 원본 엔트리로부터 CCLorebook의 불리언 플래그 필드를 작성합니다.
+ * 원본 엔트리로부터 CCLorebook의 불리언 플래그 필드를 작성함.
  *
- * @param raw - Validated raw entry. 검증된 원본 엔트리입니다.
- * @returns Boolean flag fields. 불리언 플래그 필드입니다.
+ * @param raw - Validated raw entry. 검증된 원본 엔트리.
+ * @returns Boolean flag fields. 불리언 플래그 필드.
  */
 function buildFlagFields(raw: RawCcLorebookEntry) {
     return {
@@ -156,10 +156,10 @@ function buildFlagFields(raw: RawCcLorebookEntry) {
 
 /**
  * Builds the optional context config of a CCLorebook from a raw entry.
- * 원본 엔트리로부터 CCLorebook의 선택적 컨텍스트 설정을 작성합니다.
+ * 원본 엔트리로부터 CCLorebook의 선택적 컨텍스트 설정을 작성함.
  *
- * @param raw - Validated raw entry. 검증된 원본 엔트리입니다.
- * @returns Context config or undefined. 컨텍스트 설정 또는 undefined입니다.
+ * @param raw - Validated raw entry. 검증된 원본 엔트리.
+ * @returns Context config or undefined. 컨텍스트 설정 또는 undefined.
  */
 function toContextConfig(raw: RawCcLorebookEntry): CCLorebook['contextConfig'] {
     if (!raw.contextConfig) return undefined;
@@ -172,10 +172,10 @@ function toContextConfig(raw: RawCcLorebookEntry): CCLorebook['contextConfig'] {
 
 /**
  * Fills missing fields of a raw external entry with conversion-equivalent defaults.
- * 원본 외부 엔트리의 누락 필드를 변환 결과와 동일한 기본값으로 채웁니다.
+ * 원본 외부 엔트리의 누락 필드를 변환 결과와 동일한 기본값으로 채움.
  *
- * @param raw - Validated raw entry. 검증된 원본 엔트리입니다.
- * @returns A complete CCLorebook value. 완성된 CCLorebook 값입니다.
+ * @param raw - Validated raw entry. 검증된 원본 엔트리.
+ * @returns A complete CCLorebook value. 완성된 CCLorebook 값.
  */
 function toCCLorebook(raw: RawCcLorebookEntry): CCLorebook {
     return {
@@ -189,11 +189,11 @@ function toCCLorebook(raw: RawCcLorebookEntry): CCLorebook {
 
 /**
  * Parses one imported lorebook file into Risu lorebook entries.
- * 가져온 로어북 파일 하나를 Risu 로어북 항목으로 파싱합니다.
+ * 가져온 로어북 파일 하나를 Risu 로어북 항목으로 파싱함.
  *
- * @param text - Raw file text. 원본 파일 텍스트입니다.
- * @returns Parsed lorebook entries; empty when the file matches no known shape. 파싱된 로어북 항목이며, 알려진 형식이 없으면 비어 있습니다.
- * @throws Propagates JSON syntax errors. JSON 구문 오류를 전파합니다.
+ * @param text - Raw file text. 원본 파일 텍스트.
+ * @returns Parsed lorebook entries; empty when the file matches no known shape. 파싱된 로어북 항목, 일치하는 형식이 없을 시 빈 배열.
+ * @throws Propagates JSON syntax errors. JSON 구문 오류 전파.
  */
 export function parseImportedLorebooks(text: string): loreBook[] {
     const parsed: unknown = JSON.parse(text);

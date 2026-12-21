@@ -250,10 +250,10 @@ const effectCategoriesByName: Partial<Record<string, string[]>> = effectCategori
 
 /**
  * Resolves a trigger category key to its localized label via an explicit message map, preserving tree-shaking.
- * 명시적인 메시지 맵을 통해 트리거 카테고리 키를 현지화된 레이블로 변환하여 트리 쉐이킹을 보존합니다.
+ * 명시적인 메시지 맵을 통해 트리거 카테고리 키를 현지화된 레이블로 변환하여 트리 쉐이킹을 보존함.
  *
- * @param key - Trigger category key (e.g. "Special", "Low Level"). / 트리거 카테고리 키 (예: "Special", "Low Level").
- * @returns The localized category label, falling back to the raw key when not found. / 현지화된 카테고리 레이블을 반환하며, 찾을 수 없는 경우 원본 키로 대체합니다.
+ * @param key - Trigger category key (e.g. "Special", "Low Level"). 트리거 카테고리 키 (예: "Special", "Low Level").
+ * @returns The localized category label, falling back to the raw key when not found. 현지화된 카테고리 레이블, 찾을 수 없으면 원본 키.
  */
 export function getTriggerCategoryLabel(key: string): string {
     return triggerCategoryLabels[key]?.() ?? key;
@@ -261,10 +261,10 @@ export function getTriggerCategoryLabel(key: string): string {
 
 /**
  * Resolves a trigger description key to its localized text via an explicit message map, preserving tree-shaking.
- * 명시적인 메시지 맵을 통해 트리거 설명 키를 현지화된 텍스트로 변환하여 트리 쉐이킹을 보존합니다.
+ * 명시적인 메시지 맵을 통해 트리거 설명 키를 현지화된 텍스트로 변환하여 트리 쉐이킹을 보존함.
  *
- * @param key - Trigger description key (e.g. "v2SetVar", "v2SetVarDesc"). / 트리거 설명 키 (예: "v2SetVar", "v2SetVarDesc").
- * @returns The localized description text, falling back to the raw key when not found. / 현지화된 설명 텍스트를 반환하며, 찾을 수 없는 경우 원본 키로 대체합니다.
+ * @param key - Trigger description key (e.g. "v2SetVar", "v2SetVarDesc"). 트리거 설명 키 (예: "v2SetVar", "v2SetVarDesc").
+ * @returns The localized description text, falling back to the raw key when not found. 현지화된 설명 텍스트, 찾을 수 없으면 원본 키.
  */
 export function getTriggerDescription(key: string): string {
     return triggerDescriptions[key]?.() ?? key;
@@ -272,11 +272,11 @@ export function getTriggerDescription(key: string): string {
 
 /**
  * Returns trigger types for a category, excluding deprecated entries when hidden.
- * 카테고리의 트리거 유형을 반환하며, 숨김 설정 시 Deprecated 항목을 제외합니다.
+ * 카테고리의 트리거 유형을 반환하며, 숨김 설정 시 Deprecated 항목을 제외함.
  *
- * @param category - Trigger category key. / 트리거 카테고리 키.
- * @param showDeprecated - Whether deprecated trigger types should be included. / Deprecated 트리거 유형 포함 여부.
- * @returns Trigger type keys belonging to the category. / 카테고리에 속한 트리거 유형 키 목록.
+ * @param category - Trigger category key. 트리거 카테고리 키.
+ * @param showDeprecated - Whether deprecated trigger types should be included. Deprecated 트리거 유형 포함 여부.
+ * @returns Trigger type keys belonging to the category. 카테고리에 속한 트리거 유형 키 목록.
  */
 export function getCategoryTriggerTypes(category: string, showDeprecated: boolean): string[] {
     if (!showDeprecated && category === "Deprecated") {
@@ -287,12 +287,12 @@ export function getCategoryTriggerTypes(category: string, showDeprecated: boolea
 
 /**
  * Returns the available category keys that contain at least one supported trigger type.
- * 지원되는 트리거 유형이 하나 이상 있는 사용 가능한 카테고리 키를 반환합니다.
+ * 지원되는 트리거 유형이 하나 이상 있는 사용 가능한 카테고리 키를 반환함.
  *
- * @param showDeprecated - Whether deprecated categories should be included. / Deprecated 카테고리 포함 여부.
- * @param triggerType - Current trigger activation type. / 현재 트리거 활성화 유형.
- * @param lowLevelAble - Whether low-level trigger types are allowed. / 저수준 트리거 유형 허용 여부.
- * @returns Available category keys. / 사용 가능한 카테고리 키 목록.
+ * @param showDeprecated - Whether deprecated categories should be included. Deprecated 카테고리 포함 여부.
+ * @param triggerType - Current trigger activation type. 현재 트리거 활성화 유형.
+ * @param lowLevelAble - Whether low-level trigger types are allowed. 저수준 트리거 유형 허용 여부.
+ * @returns Available category keys. 사용 가능한 카테고리 키 목록.
  */
 export function getAvailableTriggerCategories(
     showDeprecated: boolean,
@@ -307,13 +307,13 @@ export function getAvailableTriggerCategories(
 
 /**
  * Returns the supported trigger types for the selected category.
- * 선택한 카테고리에 대해 지원되는 트리거 유형을 반환합니다.
+ * 선택한 카테고리에 대해 지원되는 트리거 유형을 반환함.
  *
- * @param category - Trigger category key. / 트리거 카테고리 키.
- * @param showDeprecated - Whether deprecated trigger types should be included. / Deprecated 트리거 유형 포함 여부.
- * @param triggerType - Current trigger activation type. / 현재 트리거 활성화 유형.
- * @param lowLevelAble - Whether low-level trigger types are allowed. / 저수준 트리거 유형 허용 여부.
- * @returns Supported trigger type keys. / 지원되는 트리거 유형 키 목록.
+ * @param category - Trigger category key. 트리거 카테고리 키.
+ * @param showDeprecated - Whether deprecated trigger types should be included. Deprecated 트리거 유형 포함 여부.
+ * @param triggerType - Current trigger activation type. 현재 트리거 활성화 유형.
+ * @param lowLevelAble - Whether low-level trigger types are allowed. 저수준 트리거 유형 허용 여부.
+ * @returns Supported trigger type keys. 지원되는 트리거 유형 키 목록.
  */
 export function getFilteredTriggerTypes(
     category: string,
@@ -328,12 +328,12 @@ export function getFilteredTriggerTypes(
 
 /**
  * Checks whether a trigger type is supported for the current trigger activation type.
- * 현재 트리거 활성화 유형에 대해 해당 트리거 유형이 지원되는지 확인합니다.
+ * 현재 트리거 활성화 유형에 대해 해당 트리거 유형이 지원되는지 확인함.
  *
- * @param type - Trigger type key to check. / 확인할 트리거 유형 키.
- * @param triggerType - Current trigger activation type. / 현재 트리거 활성화 유형.
- * @param lowLevelAble - Whether low-level trigger types are allowed. / 저수준 트리거 유형 허용 여부.
- * @returns True when the trigger type can be used. / 트리거 유형을 사용할 수 있으면 true입니다.
+ * @param type - Trigger type key to check. 확인할 트리거 유형 키.
+ * @param triggerType - Current trigger activation type. 현재 트리거 활성화 유형.
+ * @param lowLevelAble - Whether low-level trigger types are allowed. 저수준 트리거 유형 허용 여부.
+ * @returns True when the trigger type can be used. 사용 가능 시 true.
  */
 export function isTriggerTypeSupported(
     type: string,
@@ -360,10 +360,10 @@ export function isTriggerTypeSupported(
 
 /**
  * Checks whether a trigger type belongs to the deprecated category.
- * 트리거 유형이 Deprecated 카테고리에 속하는지 확인합니다.
+ * 트리거 유형이 Deprecated 카테고리에 속하는지 확인함.
  *
- * @param type - Trigger type key to check. / 확인할 트리거 유형 키.
- * @returns True when the type is deprecated. / Deprecated 유형이면 true입니다.
+ * @param type - Trigger type key to check. 확인할 트리거 유형 키.
+ * @returns True when the type is deprecated. Deprecated 유형이면 true.
  */
 export function isDeprecatedTriggerType(type: string): boolean {
     return effectCategories.Deprecated.includes(type);

@@ -25,7 +25,7 @@
 
     /**
      * Fetches the current Realm hub page using the active filters.
-     * 활성 필터를 사용해 현재 Realm 허브 페이지를 불러옵니다.
+     * 활성 필터를 사용해 현재 Realm 허브 페이지를 불러옴.
      */
     async function getHub(){
         charas = await getRisuHub({
@@ -38,9 +38,9 @@
 
     /**
      * Toggles or selects a sort mode and reloads the first page.
-     * 정렬 모드를 토글하거나 선택하고 첫 페이지를 다시 불러옵니다.
+     * 정렬 모드를 토글하거나 선택하고 첫 페이지를 다시 불러옴.
      *
-     * @param type - Sort mode selected by the user. 사용자가 선택한 정렬 모드입니다.
+     * @param type - Sort mode selected by the user. 사용자가 선택한 정렬 모드.
      */
     function changeSort(type:string) {
         if(sort === type){
@@ -54,10 +54,10 @@
 
     /**
      * Resolves the localized label for the current sort mode.
-     * 현재 정렬 모드의 번역된 라벨을 반환합니다.
+     * 현재 정렬 모드의 번역된 라벨을 반환함.
      *
-     * @param sortValue - Active sort mode. 활성 정렬 모드입니다.
-     * @returns Localized sort label. 번역된 정렬 라벨입니다.
+     * @param sortValue - Active sort mode. 활성 정렬 모드.
+     * @returns Localized sort label. 번역된 정렬 라벨.
      */
     function getSortLabel(sortValue: string): string {
         if (sortValue === 'recommended') return m.recommended()

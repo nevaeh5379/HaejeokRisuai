@@ -3,7 +3,7 @@ import type Sortable from "sortablejs";
 import { sortableOptions } from "src/ts/util/util";
 import type { ModuleCatalogEntry } from "./moduleRootItems";
 
-/** Callbacks and getters the sortable controller needs from the host component. sortable 컨트롤러가 호스트 컴포넌트에서 필요로 하는 콜백과 게터입니다. */
+/** Callbacks and getters the sortable controller needs from the host component. sortable 컨트롤러가 호스트 컴포넌트에서 필요로 하는 콜백과 게터. */
 export interface ModuleSortableDeps {
     getRootEle: () => HTMLDivElement | undefined;
     getModules: () => ModuleCatalogEntry[];
@@ -19,10 +19,10 @@ export interface ModuleSortableDeps {
 
 /**
  * Finds the nearest scrollable ancestor of the root list element.
- * 루트 목록 요소의 가장 가까운 스크롤 가능한 조상을 찾습니다.
+ * 루트 목록 요소의 가장 가까운 스크롤 가능한 조상을 찾음.
  *
- * @param el - Element to inspect. 조사할 요소입니다.
- * @returns The scrollable ancestor, or null/HTML fallback. 스크롤 가능한 조상 또는 null/HTML 대체값입니다.
+ * @param el - Element to inspect. 조사할 요소.
+ * @returns The scrollable ancestor, or null/HTML fallback. 스크롤 가능한 조상 또는 null/HTML 대체값.
  */
 function findScrollParent(el: HTMLElement | null | undefined): HTMLElement | null {
     let node = el?.parentElement ?? null;
@@ -44,7 +44,7 @@ function findScrollParent(el: HTMLElement | null | undefined): HTMLElement | nul
 
 /**
  * Coordinates SortableJS drag-and-drop for the module list with edge auto-scroll.
- * 가장자리 자동 스크롤과 함께 모듈 목록의 SortableJS 드래그 앤 드롭을 조정합니다.
+ * 가장자리 자동 스크롤과 함께 모듈 목록의 SortableJS 드래그 앤 드롭을 조정함.
  */
 export class ModuleSortableController {
     private readonly deps: ModuleSortableDeps;
@@ -76,12 +76,12 @@ export class ModuleSortableController {
         this.deps = deps;
     }
 
-    /** True while a drag gesture is in progress. 드래그 제스처가 진행 중이면 true입니다. */
+    /** True while a drag gesture is in progress. 드래그 제스처 진행 중 여부. */
     isDragging(): boolean {
         return this.isDragActive;
     }
 
-    /** Stops auto-scroll and removes the move listeners. 자동 스크롤을 멈추고 이동 리스너를 제거합니다. */
+    /** Stops auto-scroll and removes the move listeners. 자동 스크롤을 멈추고 이동 리스너를 제거함. */
     stopAutoScroll(): void {
         if (this.autoScrollRaf !== null) {
             cancelAnimationFrame(this.autoScrollRaf);
@@ -92,20 +92,20 @@ export class ModuleSortableController {
         window.removeEventListener('touchmove', this.handlePointerMoveForScroll);
     }
 
-    /** Destroys the root sortable instance unless a drag is active. 드래그가 활성 상태가 아니면 루트 sortable 인스턴스를 파괴합니다. */
+    /** Destroys the root sortable instance unless a drag is active. 드래그 활성 상태가 아닐 때 루트 sortable 인스턴스를 파괴함. */
     destroyRootSortable(): void {
         if (this.isDragActive) return;
         if (this.rootStb) {
             try {
                 this.rootStb.destroy();
             } catch {
-                /* The instance may already be torn down. 인스턴스가 이미 파괴되었을 수 있습니다. */
+                /* The instance may already be torn down. 인스턴스가 이미 파괴되었을 수 있음. */
             }
             this.rootStb = null;
         }
     }
 
-    /** Destroys all sortable instances and hover timers unless a drag is active. 드래그가 활성 상태가 아니면 모든 sortable 인스턴스와 호버 타이머를 파괴합니다. */
+    /** Destroys all sortable instances and hover timers unless a drag is active. 드래그 활성 상태가 아닐 때 모든 sortable 인스턴스와 호버 타이머를 파괴함. */
     destroyAll(): void {
         this.clearFolderHover();
         if (this.isDragActive) return;
@@ -114,13 +114,13 @@ export class ModuleSortableController {
             try {
                 stb.destroy();
             } catch {
-                /* The instance may already be torn down. 인스턴스가 이미 파괴되었을 수 있습니다. */
+                /* The instance may already be torn down. 인스턴스가 이미 파괴되었을 수 있음. */
             }
         }
         this.folderStbMap.clear();
     }
 
-    /** Clears the pending folder hover-open timer. 대기 중인 폴더 호버 열기 타이머를 지웁니다. */
+    /** Clears the pending folder hover-open timer. 대기 중인 폴더 호버 열기 타이머를 지움. */
     private clearFolderHover(): void {
         if (this.hoverFolderTimer !== null) {
             clearTimeout(this.hoverFolderTimer);
@@ -131,10 +131,10 @@ export class ModuleSortableController {
 
     /**
      * SortableJS onMove hook: opens folders hovered long enough while dragging.
-     * SortableJS onMove 훅: 드래그 중 일정 시간 이상 호버된 폴더를 엽니다.
+     * SortableJS onMove 훅: 드래그 중 일정 시간 이상 호버된 폴더를 엶.
      *
-     * @param event - Sortable move event. Sortable 이동 이벤트입니다.
-     * @returns False when the drag must be rejected. 드래그를 거부해야 하면 false입니다.
+     * @param event - Sortable move event. Sortable 이동 이벤트.
+     * @returns False when the drag must be rejected. 드래그 거부 시 false.
      */
     private checkFolderHover(event: Sortable.MoveEvent): boolean {
         if (event.related.className.indexOf('no-sort') !== -1) return false;
@@ -156,7 +156,7 @@ export class ModuleSortableController {
         return true;
     }
 
-    /** Scrolls the root container when the pointer is near its top/bottom edge. 포인터가 루트 컨테이너 상단/하단 가장자리 근처일 때 루트 컨테이너를 스크롤합니다. */
+    /** Scrolls the root container when the pointer is near its top/bottom edge. 포인터가 루트 컨테이너 상단/하단 가장자리 근처일 때 루트 컨테이너를 스크롤함. */
     private scrollRootContainer(): boolean {
         const ele = this.deps.getRootEle();
         if (!ele || ele.scrollHeight <= ele.clientHeight + 4) return false;
@@ -167,7 +167,7 @@ export class ModuleSortableController {
         return true;
     }
 
-    /** Re-dispatches a synthetic pointermove so SortableJS keeps tracking the drag. SortableJS가 드래그를 계속 추적하도록 합성 pointermove를 재전송합니다. */
+    /** Re-dispatches a synthetic pointermove so SortableJS keeps tracking the drag. SortableJS가 드래그를 계속 추적하도록 합성 pointermove를 재전송함. */
     private dispatchSyntheticPointerMove(): void {
         try {
             const target = document.elementFromPoint(this.lastTouchX, this.lastTouchY);
@@ -180,11 +180,11 @@ export class ModuleSortableController {
                 }));
             }
         } catch {
-            /* Synthetic pointer events are best-effort only. 합성 포인터 이벤트는 최선의 노력으로만 전달됩니다. */
+            /* Synthetic pointer events are best-effort only. 합성 포인터 이벤트는 최선의 노력으로만 전달됨. */
         }
     }
 
-    /** One auto-scroll animation frame tick. 자동 스크롤 애니메이션 프레임 한 틱입니다. */
+    /** One auto-scroll animation frame tick. 자동 스크롤 애니메이션 프레임 한 틱. */
     private autoScrollTick = (): void => {
         if (!this.isDragActive || this.autoScrollSpeed === 0) {
             this.autoScrollRaf = null;
@@ -207,7 +207,7 @@ export class ModuleSortableController {
         this.autoScrollRaf = requestAnimationFrame(this.autoScrollTick);
     };
 
-    /** Computes the scroll speed for the root container edges. 루트 컨테이너 가장자리의 스크롤 속도를 계산합니다. */
+    /** Computes the scroll speed for the root container edges. 루트 컨테이너 가장자리의 스크롤 속도를 계산함. */
     private rootEdgeSpeed(clientY: number): number {
         const ele = this.deps.getRootEle();
         if (!ele || ele.scrollHeight <= ele.clientHeight + 4) return 0;
@@ -223,7 +223,7 @@ export class ModuleSortableController {
         return 0;
     }
 
-    /** Computes the scroll speed for the viewport edges. 뷰포트 가장자리의 스크롤 속도를 계산합니다. */
+    /** Computes the scroll speed for the viewport edges. 뷰포트 가장자리의 스크롤 속도를 계산함. */
     private viewportEdgeSpeed(clientY: number, vh: number, threshold: number): number {
         if (clientY > vh - threshold) {
             const ratio = Math.min(1, Math.max(0, (clientY - (vh - threshold)) / threshold));
@@ -238,9 +238,9 @@ export class ModuleSortableController {
 
     /**
      * Pointer/touch move handler driving the drag auto-scroll.
-     * 드래그 자동 스크롤을 구동하는 포인터/터치 이동 핸들러입니다.
+     * 드래그 자동 스크롤을 구동하는 포인터/터치 이동 핸들러.
      *
-     * @param e - Pointer or touch move event. 포인터 또는 터치 이동 이벤트입니다.
+     * @param e - Pointer or touch move event. 포인터 또는 터치 이동 이벤트.
      */
     private handlePointerMoveForScroll = (e: PointerEvent | TouchEvent): void => {
         if (!this.isDragActive) {
@@ -275,7 +275,7 @@ export class ModuleSortableController {
         }
     };
 
-    /** Starts auto-scroll listeners after a drag begins. 드래그 시작 후 자동 스크롤 리스너를 시작합니다. */
+    /** Starts auto-scroll listeners after a drag begins. 드래그 시작 후 자동 스크롤 리스너를 시작함. */
     private startAutoScroll(): void {
         this.stopAutoScroll();
         this.scrollTargetEl = findScrollParent(this.deps.getRootEle());
@@ -283,13 +283,13 @@ export class ModuleSortableController {
         window.addEventListener('touchmove', this.handlePointerMoveForScroll, { passive: true });
     }
 
-    /** Marks the drag as started and begins auto-scroll. 드래그 시작을 알리고 자동 스크롤을 시작합니다. */
+    /** Marks the drag as started and begins auto-scroll. 드래그 시작을 알리고 자동 스크롤을 시작함. */
     private beginDrag(): void {
         this.isDragActive = true;
         this.startAutoScroll();
     }
 
-    /** Persists the root-list order after an in-list drag. 목록 내 드래그 후 루트 목록 순서를 저장합니다. */
+    /** Persists the root-list order after an in-list drag. 목록 내 드래그 후 루트 목록 순서를 저장함. */
     private async handleSameListSort(fromEl: HTMLElement, oldIndex: number, newIndex: number): Promise<void> {
         if (fromEl === this.deps.getRootEle()) {
             await this.deps.onRootItemMoved(oldIndex, newIndex);
@@ -304,7 +304,7 @@ export class ModuleSortableController {
         await this.deps.onFolderModulesReordered(folderId, orderedIds);
     }
 
-    /** Persists a module move between the root list and folder lists. 루트 목록과 폴더 목록 간 모듈 이동을 저장합니다. */
+    /** Persists a module move between the root list and folder lists. 루트 목록과 폴더 목록 간 모듈 이동을 저장함. */
     private async handleCrossListSort(itemEl: HTMLElement, toEl: HTMLElement, newIndex: number): Promise<void> {
         const moduleId = itemEl.getAttribute('data-module-id');
         if (itemEl.parentNode) {
@@ -324,9 +324,9 @@ export class ModuleSortableController {
 
     /**
      * SortableJS onEnd hook: stores the new order after a drag finishes.
-     * SortableJS onEnd 훅: 드래그 종료 후 새 순서를 저장합니다.
+     * SortableJS onEnd 훅: 드래그 종료 후 새 순서를 저장함.
      *
-     * @param event - Sortable end event. Sortable 종료 이벤트입니다.
+     * @param event - Sortable end event. Sortable 종료 이벤트.
      */
     private async handleSortEnd(event: Sortable.SortableEvent): Promise<void> {
         this.isDragActive = false;
@@ -349,7 +349,7 @@ export class ModuleSortableController {
         this.deps.onSortFinished();
     }
 
-    /** Shared SortableJS event handlers for both root and folder lists. 루트 및 폴더 목록 공용 SortableJS 이벤트 핸들러입니다. */
+    /** Shared SortableJS event handlers for both root and folder lists. 루트 및 폴더 목록 공용 SortableJS 이벤트 핸들러. */
     private sharedHandlers() {
         return {
             onStart: () => this.beginDrag(),
@@ -362,11 +362,11 @@ export class ModuleSortableController {
 
     /**
      * Svelte action attaching a SortableJS instance to one folder container.
-     * 폴더 컨테이너 하나에 SortableJS 인스턴스를 첨부하는 Svelte 액션입니다.
+     * 폴더 컨테이너 하나에 SortableJS 인스턴스를 첨부하는 Svelte 액션.
      *
-     * @param node - Folder container element. 폴더 컨테이너 요소입니다.
-     * @param folderId - Folder ID. 폴더 ID입니다.
-     * @returns Action cleanup handle. 액션 정리 핸들입니다.
+     * @param node - Folder container element. 폴더 컨테이너 요소.
+     * @param folderId - Folder ID. 폴더 ID.
+     * @returns Action cleanup handle. 액션 정리 핸들.
      */
     folderSortable(node: HTMLElement, folderId: string) {
         let stb: Sortable | null = null;
@@ -399,7 +399,7 @@ export class ModuleSortableController {
                     try {
                         stb.destroy();
                     } catch {
-                        /* The instance may already be torn down. 인스턴스가 이미 파괴되었을 수 있습니다. */
+                        /* The instance may already be torn down. 인스턴스가 이미 파괴되었을 수 있음. */
                     }
                 }
                 this.folderStbMap.delete(folderId);
@@ -409,11 +409,11 @@ export class ModuleSortableController {
 
     /**
      * Re-creates the root SortableJS instance after the DOM settles.
-     * DOM이 안정된 후 루트 SortableJS 인스턴스를 다시 생성합니다.
+     * DOM이 안정된 후 루트 SortableJS 인스턴스를 다시 생성함.
      *
-     * @param ele - Root list element. 루트 목록 요소입니다.
-     * @param sortedVersion - Sort version captured when the effect ran. 이펙트 실행 시 캡처한 정렬 버전입니다.
-     * @returns Effect cleanup function. 이펙트 정리 함수입니다.
+     * @param ele - Root list element. 루트 목록 요소.
+     * @param sortedVersion - Sort version captured when the effect ran. 이펙트 실행 시 캡처한 정렬 버전.
+     * @returns Effect cleanup function. 이펙트 정리 함수.
      */
     refreshRootSortable(ele: HTMLDivElement, sortedVersion: number): () => void {
         let cancelled = false;
@@ -457,10 +457,10 @@ export class ModuleSortableController {
 
 /**
  * Creates the module list sortable controller.
- * 모듈 목록 sortable 컨트롤러를 생성합니다.
+ * 모듈 목록 sortable 컨트롤러를 생성함.
  *
- * @param deps - Host component callbacks and getters. 호스트 컴포넌트 콜백 및 게터입니다.
- * @returns The sortable controller. sortable 컨트롤러입니다.
+ * @param deps - Host component callbacks and getters. 호스트 컴포넌트 콜백 및 게터.
+ * @returns The sortable controller. sortable 컨트롤러.
  */
 export function createModuleSortableController(deps: ModuleSortableDeps): ModuleSortableController {
     return new ModuleSortableController(deps);

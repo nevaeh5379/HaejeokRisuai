@@ -12,8 +12,7 @@
   const settingsDefaults = { useChatIllustrations: true };
   /**
    * Explicit lookup maps from Paraglide message functions, keyed by illustration stage, error code and status.
-   *
-   * 한국어: 삽화 단계, 오류 코드, 상태별 Paraglide 메시지 함수의 명시적 조회 맵.
+   * 삽화 단계, 오류 코드, 상태별 Paraglide 메시지 함수의 명시적 조회 맵.
    */
   const errorStageMessages: Record<IllustrationErrorStage, () => string> = {
     prepare: m.illustration_errorStages_prepare,
@@ -151,13 +150,12 @@
   let itemError = $derived(item?.errorDetails ? formatError(item.errorDetails) : item?.error);
   /**
    * Lazily dispatches a user action and prevents duplicate clicks while acceptance is pending.
+   * 사용자 조작 모듈을 지연 로딩하고 접수 중 중복 클릭을 막음.
    *
-   * 한국어: 사용자 조작 모듈을 지연 로딩하고 접수 중 중복 클릭을 막는 함수.
-   *
-   * @param kind - Retry, same-tag regeneration or tag rewrite. / 재시도·같은 태그 재생성·태그 재작성.
+   * @param kind - Retry, same-tag regeneration or tag rewrite. 재시도·같은 태그 재생성·태그 재작성.
    * @remarks
    * Displays a localized error when acceptance fails; image execution continues independently.
-   * 한국어: 접수 실패 시 번역된 오류를 표시하며 그림 실행은 별도 진행 상태로 처리.
+   * 접수 실패 시 번역된 오류를 표시하며 그림 실행은 별도 진행 상태로 처리함.
    */
   async function action(kind: IllustrationAction) {
     if (working) return;
@@ -175,18 +173,16 @@
     let recovering = false;
     /**
      * Reads the disposal flag of the owning onMount callback.
-     *
-     * 호스트 onMount 콜백의 해제 플래그를 읽습니다.
+     * 호스트 onMount 콜백의 해제 플래그를 읽음.
      */
     const isStopped = () => stopped;
     /**
      * Polls a visible busy slot for progress or interruption without starting new generation.
-     *
-     * 한국어: 보이는 처리 중 삽화의 진행·중단 상태를 조회하며 새 생성 요청은 시작하지 않는 함수.
+     * 보이는 처리 중 삽화의 진행·중단 상태를 조회하며 새 생성 요청은 시작하지 않음.
      *
      * @remarks
      * Checks component disposal before and after lazy loading to avoid updating an unmounted slot.
-     * 한국어: 지연 로딩 전후 해제 여부를 확인해 사라진 화면의 삽화 갱신을 방지.
+     * 지연 로딩 전후 해제 여부를 확인해 사라진 화면의 삽화 갱신을 방지함.
      */
     const recover = async () => {
       if (isStopped() || recovering || !item || !isIllustrationBusy(item.status)) return;

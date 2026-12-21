@@ -47,9 +47,9 @@
 
     /**
      * Updates the selected Windows backdrop effect from a select change event.
-     * 선택 변경 이벤트에서 선택된 Windows 백드롭 효과를 갱신합니다.
+     * 선택 변경 이벤트에서 선택된 Windows 백드롭 효과를 갱신함.
      *
-     * @param event - Native select change event. 네이티브 선택 변경 이벤트입니다.
+     * @param event - Native select change event. 네이티브 선택 변경 이벤트.
      */
     function handleBackdropEffectChange(
         event: Event & { currentTarget: EventTarget & HTMLSelectElement },

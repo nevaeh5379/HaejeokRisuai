@@ -20,8 +20,7 @@
     let pendingWrites = 0;
     /**
      * Explicit lookup map from Paraglide message functions, keyed by hotkey action.
-     *
-     * 한국어: 단축키 액션별 Paraglide 메시지 함수의 명시적 조회 맵.
+     * 단축키 액션별 Paraglide 메시지 함수의 명시적 조회 맵.
      */
     const hotkeyDescriptions = new Map<string, () => string>([
         ["reroll", m.hotkeyDesc_reroll],
@@ -55,9 +54,9 @@
 
     /**
      * Persists the complete hotkey list to root settings.
-     * 전체 단축키 목록을 루트 설정에 저장합니다.
+     * 전체 단축키 목록을 루트 설정에 저장함.
      *
-     * @param next - Hotkey list to persist. 저장할 단축키 목록입니다.
+     * @param next - Hotkey list to persist. 저장할 단축키 목록.
      */
     async function persistHotkeys(next: Hotkey[]): Promise<void> {
         const sql = await getSqlStorage();
@@ -66,10 +65,10 @@
 
     /**
      * Updates one hotkey entry and persists the resulting list immediately.
-     * 단축키 항목 하나를 갱신하고 결과 목록을 즉시 저장합니다.
+     * 단축키 항목 하나를 갱신하고 결과 목록을 즉시 저장함.
      *
-     * @param index - Hotkey entry index. 단축키 항목 인덱스입니다.
-     * @param patch - Fields to merge into the entry. 항목에 병합할 필드입니다.
+     * @param index - Hotkey entry index. 단축키 항목 인덱스.
+     * @param patch - Fields to merge into the entry. 항목에 병합할 필드.
      */
     function updateHotkey(index: number, patch: Partial<Hotkey>): void {
         const next = hotkeys.map((hotkey, i) =>

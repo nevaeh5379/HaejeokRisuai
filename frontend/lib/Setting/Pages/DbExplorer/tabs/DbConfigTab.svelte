@@ -92,10 +92,10 @@
 
     /**
      * Returns the provided text or an empty string when it is undefined.
-     * 제공된 텍스트를 반환하거나 undefined일 때 빈 문자열을 반환합니다.
+     * 제공된 텍스트를 반환하거나 undefined일 때 빈 문자열을 반환함.
      *
-     * @param value - Optional text value. 선택적 텍스트 값입니다.
-     * @returns The text itself or an empty string. 텍스트 자체 또는 빈 문자열입니다.
+     * @param value - Optional text value. 선택적 텍스트 값.
+     * @returns The text itself or an empty string. 텍스트 자체 또는 빈 문자열.
      */
     function textOrEmpty(value: string | undefined): string {
         return value ?? ''
@@ -103,9 +103,9 @@
 
     /**
      * Applies loaded database configuration values to the form state.
-     * 로드된 데이터베이스 설정 값을 폼 상태에 반영합니다.
+     * 로드된 데이터베이스 설정 값을 폼 상태에 반영함.
      *
-     * @param databaseConfig - Database configuration returned by the server. 서버가 반환한 데이터베이스 설정입니다.
+     * @param databaseConfig - Database configuration returned by the server. 서버가 반환한 데이터베이스 설정.
      */
     function applyDatabaseConfig(
         databaseConfig: NodePostgresServerConfig & {
@@ -132,7 +132,7 @@
 
     /**
      * Loads optional database configuration when the server endpoint supports it.
-     * 서버 엔드포인트가 지원하는 경우 선택적 데이터베이스 설정을 로드합니다.
+     * 서버 엔드포인트가 지원하는 경우 선택적 데이터베이스 설정을 로드함.
      */
     async function loadDatabaseConfig() {
         try {
@@ -160,10 +160,10 @@
 
     /**
      * Builds the shared vendor form values from the current form state.
-     * 현재 폼 상태로부터 공용 벤더 폼 값을 구성합니다.
+     * 현재 폼 상태로부터 공용 벤더 폼 값을 구성함.
      *
-     * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더입니다.
-     * @returns Form values for the selected vendor. 선택한 벤더의 폼 값입니다.
+     * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더.
+     * @returns Form values for the selected vendor. 선택한 벤더의 폼 값.
      */
     function getFormValues(vendor: DbVendor): SqlVendorFormValues {
         return {
@@ -182,10 +182,10 @@
 
     /**
      * Checks whether the current form values are complete for a vendor.
-     * 현재 폼 값이 벤더에 대해 완전한지 확인합니다.
+     * 현재 폼 값이 벤더에 대해 완전한지 확인함.
      *
-     * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더입니다.
-     * @returns Whether all required parameters are present. 필수 매개변수가 모두 있는지 여부입니다.
+     * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더.
+     * @returns Whether all required parameters are present. 필수 매개변수 충족 여부.
      */
     function isCurrentParamsComplete(vendor: DbVendor): boolean {
         return isSqlVendorParamsComplete(vendor, getFormValues(vendor))
@@ -197,10 +197,10 @@
 
     /**
      * Resolves the localized vendor label for a database vendor.
-     * 데이터베이스 벤더에 대한 지역화된 벤더 레이블을 결정합니다.
+     * 데이터베이스 벤더의 지역화된 레이블을 반환함.
      *
-     * @param vendor - Database vendor value. 데이터베이스 벤더 값입니다.
-     * @returns Localized vendor name. 지역화된 벤더 이름입니다.
+     * @param vendor - Database vendor value. 데이터베이스 벤더 값.
+     * @returns Localized vendor name. 지역화된 벤더 이름.
      */
     function getVendorLabel(vendor: DbVendor): string {
         if (vendor === 'oracle') return m.sqlVendorOracle()
@@ -286,10 +286,10 @@
 
     /**
      * Converts vendor connection parameters into a plain JSON object for backup configuration.
-     * 백업 구성용 일반 JSON 객체로 벤더 연결 매개변수를 변환합니다.
+     * 백업 구성용 일반 JSON 객체로 벤더 연결 매개변수를 변환함.
      *
-     * @param params - Vendor connection parameters. 벤더 연결 매개변수입니다.
-     * @returns JSON object containing only defined parameters. 정의된 매개변수만 담은 JSON 객체입니다.
+     * @param params - Vendor connection parameters. 벤더 연결 매개변수.
+     * @returns JSON object containing only defined parameters. 정의된 매개변수만 담은 JSON 객체.
      */
     function backupParamsToJson(params: SqlVendorConnectionParams): JsonObject {
         const result: JsonObject = {}
@@ -310,9 +310,9 @@
 
     /**
      * Applies loaded backup configuration values to the backup form state.
-     * 로드된 백업 설정 값을 백업 폼 상태에 반영합니다.
+     * 로드된 백업 설정 값을 백업 폼 상태에 반영함.
      *
-     * @param current - Backup configuration returned by the server. 서버가 반환한 백업 설정입니다.
+     * @param current - Backup configuration returned by the server. 서버가 반환한 백업 설정.
      */
     function applyBackupConfigToForm(current: NodeBackupConfig) {
         if (!current.configured || !current.vendor) return

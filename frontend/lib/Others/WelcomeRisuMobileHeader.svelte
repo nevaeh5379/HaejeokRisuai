@@ -21,9 +21,9 @@
 
   /**
    * Closes the language menu and forwards the selected language code.
-   * 언어 메뉴를 닫고 선택한 언어 코드를 전달합니다.
+   * 언어 메뉴를 닫고 선택한 언어 코드를 전달함.
    *
-   * @param langCode - Selected language code. 선택한 언어 코드입니다.
+   * @param langCode - Selected language code. 선택한 언어 코드.
    */
   function handleLanguageSelect(langCode: string) {
     langMenuOpen = false;

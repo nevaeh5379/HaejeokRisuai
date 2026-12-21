@@ -28,10 +28,10 @@
 
     /**
      * Parses a select value into a supported Linux window decoration.
-     * 선택 값을 지원되는 Linux 창 장식으로 파싱합니다.
+     * 선택 값을 지원되는 Linux 창 장식으로 파싱함.
      *
-     * @param value - Raw select value. 원시 선택 값입니다.
-     * @returns Parsed decoration, or `null` for an unknown value. 파싱한 장식이며 알 수 없는 값이면 `null`입니다.
+     * @param value - Raw select value. 원시 선택 값.
+     * @returns Parsed decoration, or `null` for an unknown value. 파싱한 장식, 알 수 없는 값이면 `null`.
      */
     function parseWindowDecoration(value: string): LinuxWindowDecoration | null {
         if (value === "ssd" || value === "csd") return value;
@@ -40,9 +40,9 @@
 
     /**
      * Handles a window decoration select change.
-     * 창 장식 선택 변경을 처리합니다.
+     * 창 장식 선택 변경을 처리함.
      *
-     * @param event - Select change event. 선택 변경 이벤트입니다.
+     * @param event - Select change event. 선택 변경 이벤트.
      */
     function handleDecorationChange(event: Event & { currentTarget: EventTarget & HTMLSelectElement }): void {
         const value = parseWindowDecoration(event.currentTarget.value);
@@ -52,9 +52,9 @@
 
     /**
      * Saves the selected window decoration and notifies the Linux window host.
-     * 선택한 창 장식 설정을 저장하고 Linux 창 호스트에 알립니다.
+     * 선택한 창 장식 설정을 저장하고 Linux 창 호스트에 알림.
      *
-     * @param value - Decoration preference to apply. 적용할 장식 환경설정입니다.
+     * @param value - Decoration preference to apply. 적용할 장식 환경설정.
      */
     async function updateDecoration(value: LinuxWindowDecoration) {
         requested = value;
@@ -67,9 +67,9 @@
 
     /**
      * Saves the Linux CSD sidebar opacity setting.
-     * Linux CSD 사이드바 불투명도 설정을 저장합니다.
+     * Linux CSD 사이드바 불투명도 설정을 저장함.
      *
-     * @param value - Opacity percentage to persist. 저장할 불투명도 백분율입니다.
+     * @param value - Opacity percentage to persist. 저장할 불투명도 백분율.
      */
     async function updateOpacity(value: number) {
         opacity = value;

@@ -19,7 +19,7 @@ import { alertConfirm, alertInput } from "../../ts/gui/alert";
 import { getUserName } from "src/ts/util/util";
 
 /** Settings keys read by the chat message component. */
-/** 채팅 메시지 컴포넌트가 읽는 설정 키입니다. */
+/** 채팅 메시지 컴포넌트가 읽는 설정 키. */
 export const CHAT_SETTINGS_KEYS = [
   "askRemoval",
   "instantRemove",
@@ -46,7 +46,7 @@ export const CHAT_SETTINGS_KEYS = [
 ] as const;
 
 /** Default values for settings not yet hydrated from SQL storage. */
-/** 아직 SQL 저장소에서 불러오지 않은 설정의 기본값입니다. */
+/** 아직 SQL 저장소에서 불러오지 않은 설정의 기본값. */
 export const CHAT_SETTINGS_DEFAULTS = {
   askRemoval: true,
   instantRemove: false,
@@ -70,15 +70,15 @@ export const CHAT_SETTINGS_DEFAULTS = {
 };
 
 /** Union of setting keys required by the chat message component. */
-/** 채팅 메시지 컴포넌트에 필요한 설정 키의 유니온입니다. */
+/** 채팅 메시지 컴포넌트에 필요한 설정 키의 유니온. */
 export type ChatSettingKey = (typeof CHAT_SETTINGS_KEYS)[number];
 
 /**
  * Merges persisted chat settings with component defaults.
- * 저장된 채팅 설정을 컴포넌트 기본값과 병합합니다.
+ * 저장된 채팅 설정을 컴포넌트 기본값과 병합함.
  *
- * @param data - Persisted partial settings. 저장된 부분 설정입니다.
- * @returns Complete settings object with defaults applied. 기본값이 적용된 완전한 설정 객체입니다.
+ * @param data - Persisted partial settings. 저장된 부분 설정.
+ * @returns Complete settings object with defaults applied. 기본값이 적용된 완전한 설정 객체.
  */
 export function mergeChatSettings(
   data?: Partial<Pick<SettingFields, ChatSettingKey>>,
@@ -90,11 +90,11 @@ export function mergeChatSettings(
 }
 
 /** Concrete settings shape consumed by chat message components. */
-/** 채팅 메시지 컴포넌트가 사용하는 구체적인 설정 형태입니다. */
+/** 채팅 메시지 컴포넌트가 사용하는 구체적인 설정 형태. */
 export type ChatAppSettings = ReturnType<typeof mergeChatSettings>;
 
 /** Character fields required to render one message avatar. */
-/** 메시지 아바타를 렌더링하는 데 필요한 캐릭터 필드입니다. */
+/** 메시지 아바타를 렌더링하는 데 필요한 캐릭터 필드. */
 export const CHARACTER_RENDER_KEYS = [
   "type",
   "image",
@@ -103,11 +103,11 @@ export const CHARACTER_RENDER_KEYS = [
 ] as const;
 
 /** Chat fields required to render message bookmarks. */
-/** 메시지 북마크를 렌더링하는 데 필요한 채팅 필드입니다. */
+/** 메시지 북마크를 렌더링하는 데 필요한 채팅 필드. */
 export const CHAT_RENDER_KEYS = ["id", "bookmarks"] as const;
 
 /** Full chat projection used by message actions. */
-/** 메시지 작업에서 사용하는 전체 채팅 필드 목록입니다. */
+/** 메시지 작업에서 사용하는 전체 채팅 필드 목록. */
 export const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
   "characterId",
@@ -146,10 +146,10 @@ export const ALL_CHARACTER_READ_KEYS: [keyof CharacterFields, ...(keyof Characte
 
 /**
  * Checks whether a character-like runtime value represents a group chat.
- * 캐릭터처럼 보이는 런타임 값이 그룹 채팅인지 확인합니다.
+ * 캐릭터처럼 보이는 런타임 값이 그룹 채팅인지 확인함.
  *
- * @param value - Character-like value to inspect. 검사할 캐릭터 유사 값입니다.
- * @returns True when the runtime type is `group`. 런타임 타입이 `group`이면 true입니다.
+ * @param value - Character-like value to inspect. 검사할 캐릭터 유사 값.
+ * @returns True when the runtime type is `group`. 런타임 타입이 `group`이면 true.
  */
 export function isGroupCharacterLike(
   value: { readonly type?: unknown } | null | undefined,
@@ -159,9 +159,9 @@ export function isGroupCharacterLike(
 
 /**
  * Loads the full active-branch message history for the active chat.
- * 활성 채팅의 전체 활성 브랜치 메시지 이력을 불러옵니다.
+ * 활성 채팅의 전체 활성 브랜치 메시지 이력을 불러옴.
  *
- * @returns Ordered full message list, or an empty array when no chat is active. 전체 메시지 목록이며, 활성 채팅이 없으면 빈 배열입니다.
+ * @returns Ordered full message list, or an empty array when no chat is active. 전체 메시지 목록이며, 활성 채팅이 없으면 빈 배열.
  */
 export async function loadFullMessages(): Promise<Message[]> {
   const chatId = activeSelection.chatId;
@@ -173,9 +173,9 @@ export async function loadFullMessages(): Promise<Message[]> {
 
 /**
  * Reads all persisted fields for the active chat.
- * 활성 채팅의 모든 영속 필드를 읽습니다.
+ * 활성 채팅의 모든 영속 필드를 읽음.
  *
- * @returns Full chat fields, or null when no chat is active. 전체 채팅 필드이며, 활성 채팅이 없으면 null입니다.
+ * @returns Full chat fields, or null when no chat is active. 전체 채팅 필드이며, 활성 채팅이 없으면 null.
  */
 export async function loadFullChat(): Promise<ChatFields | null> {
   const chatId = activeSelection.chatId;
@@ -186,9 +186,9 @@ export async function loadFullChat(): Promise<ChatFields | null> {
 
 /**
  * Reads all fields for the active character.
- * 활성 캐릭터의 모든 필드를 읽습니다.
+ * 활성 캐릭터의 모든 필드를 읽음.
  *
- * @returns Full character fields, or null when no character is active. 전체 캐릭터 필드이며, 활성 캐릭터가 없으면 null입니다.
+ * @returns Full character fields, or null when no character is active. 전체 캐릭터 필드이며, 활성 캐릭터가 없으면 null.
  */
 export async function loadFullCharacter(): Promise<CharacterFields | null> {
   const chaId = activeSelection.chaId;
@@ -199,10 +199,10 @@ export async function loadFullCharacter(): Promise<CharacterFields | null> {
 
 /**
  * Collects non-empty persistent message identifiers in order.
- * 순서대로 비어 있지 않은 영속 메시지 식별자를 수집합니다.
+ * 순서대로 비어 있지 않은 영속 메시지 식별자를 수집함.
  *
- * @param messages - Messages to inspect. 검사할 메시지 목록입니다.
- * @returns Persistent message identifiers. 영속 메시지 식별자 목록입니다.
+ * @param messages - Messages to inspect. 검사할 메시지 목록.
+ * @returns Persistent message identifiers. 영속 메시지 식별자 목록.
  */
 export function collectMessageIds(messages: readonly Message[]): string[] {
   const ids: string[] = [];
@@ -216,10 +216,10 @@ export function collectMessageIds(messages: readonly Message[]): string[] {
 
 /**
  * Deletes one message when it has a persistent identifier.
- * 영속 식별자가 있는 메시지 하나를 삭제합니다.
+ * 영속 식별자가 있는 메시지 하나를 삭제함.
  *
- * @param chatId - Owning chat identifier. 소유 채팅 식별자입니다.
- * @param message - Message to delete. 삭제할 메시지입니다.
+ * @param chatId - Owning chat identifier. 소유 채팅 식별자.
+ * @param message - Message to delete. 삭제할 메시지.
  */
 async function deleteSingleMessage(
   chatId: string,
@@ -232,11 +232,11 @@ async function deleteSingleMessage(
 
 /**
  * Deletes the selected message and every message after it.
- * 선택한 메시지와 그 이후의 모든 메시지를 삭제합니다.
+ * 선택한 메시지와 그 이후의 모든 메시지를 삭제함.
  *
- * @param chatId - Owning chat identifier. 소유 채팅 식별자입니다.
- * @param messages - Full message list. 전체 메시지 목록입니다.
- * @param targetIndex - First index to delete. 삭제를 시작할 인덱스입니다.
+ * @param chatId - Owning chat identifier. 소유 채팅 식별자.
+ * @param messages - Full message list. 전체 메시지 목록.
+ * @param targetIndex - First index to delete. 삭제를 시작할 인덱스.
  */
 async function deleteMessagesFromIndex(
   chatId: string,
@@ -251,12 +251,12 @@ async function deleteMessagesFromIndex(
 
 /**
  * Removes one message or a suffix of messages after user confirmation.
- * 사용자 확인 후 메시지 하나 또는 이후 메시지 전체를 제거합니다.
+ * 사용자 확인 후 메시지 하나 또는 이후 메시지 전체를 제거함.
  *
- * @param targetIndex - Message index being removed. 제거할 메시지 인덱스입니다.
- * @param shiftKey - Whether shift-range deletion was requested. Shift 범위 삭제 요청 여부입니다.
- * @param recursiveDelete - Whether long-press recursive deletion was requested. 길게 누르기 연속 삭제 요청 여부입니다.
- * @param settings - Chat settings controlling confirmation. 확인 동작을 제어하는 채팅 설정입니다.
+ * @param targetIndex - Message index being removed. 제거할 메시지 인덱스.
+ * @param shiftKey - Whether shift-range deletion was requested. Shift 범위 삭제 요청 여부.
+ * @param recursiveDelete - Whether long-press recursive deletion was requested. 길게 누르기 연속 삭제 요청 여부.
+ * @param settings - Chat settings controlling confirmation. 확인 동작을 제어하는 채팅 설정.
  */
 export async function removeMessageAt(
   targetIndex: number,
@@ -295,11 +295,11 @@ export async function removeMessageAt(
 }
 
 /** Snapshot callback used to detach a message from Svelte state proxies. */
-/** Svelte 상태 프록시에서 메시지를 분리하는 스냅샷 콜백입니다. */
+/** Svelte 상태 프록시에서 메시지를 분리하는 스냅샷 콜백. */
 export type SnapshotMessage = (message: Message) => Message;
 
 /** Parameters for saving an edit as a new branch. */
-/** 편집 내용을 새 브랜치로 저장하기 위한 매개변수입니다. */
+/** 편집 내용을 새 브랜치로 저장하기 위한 매개변수. */
 interface SaveEditedBranchParams {
   currentChat: ChatFields;
   messages: Message[];
@@ -310,9 +310,9 @@ interface SaveEditedBranchParams {
 
 /**
  * Creates a manual branch at the target message position.
- * 대상 메시지 위치에 수동 브랜치를 생성합니다.
+ * 대상 메시지 위치에 수동 브랜치를 생성함.
  *
- * @param params - Branch creation parameters. 브랜치 생성 매개변수입니다.
+ * @param params - Branch creation parameters. 브랜치 생성 매개변수.
  */
 async function saveEditedMessageAsBranch(
   params: SaveEditedBranchParams,
@@ -351,12 +351,12 @@ async function saveEditedMessageAsBranch(
 
 /**
  * Persists an edited message, optionally creating a branch first.
- * 편집된 메시지를 저장하며 필요하면 먼저 브랜치를 생성합니다.
+ * 편집된 메시지를 저장하며 필요하면 먼저 브랜치를 생성함.
  *
- * @param targetIndex - Position of the edited message. 편집된 메시지의 위치입니다.
- * @param newData - New message text. 새 메시지 본문입니다.
- * @param createBranch - Whether to create a branch for the edit. 편집을 위한 브랜치 생성 여부입니다.
- * @param snapshotMessage - Snapshot helper for message proxies. 메시지 프록시용 스냅샷 도우미입니다.
+ * @param targetIndex - Position of the edited message. 편집된 메시지의 위치.
+ * @param newData - New message text. 새 메시지 본문.
+ * @param createBranch - Whether to create a branch for the edit. 편집을 위한 브랜치 생성 여부.
+ * @param snapshotMessage - Snapshot helper for message proxies. 메시지 프록시용 스냅샷 도우미.
  */
 export async function saveEditedMessage(
   targetIndex: number,
@@ -390,7 +390,7 @@ export async function saveEditedMessage(
 }
 
 /** Characters excluded from generated bookmark labels. */
-/** 생성된 북마크 이름에서 제외할 문자들입니다. */
+/** 생성된 북마크 이름에서 제외할 문자들. */
 const BOOKMARK_BLACKLIST = [
   "!",
   "@",
@@ -425,10 +425,10 @@ const BOOKMARK_BLACKLIST = [
 
 /**
  * Builds a fallback bookmark label from message content.
- * 메시지 내용으로 대체 북마크 이름을 생성합니다.
+ * 메시지 내용으로 대체 북마크 이름을 생성함.
  *
- * @param content - Raw message content. 원본 메시지 내용입니다.
- * @returns Generated bookmark label. 생성된 북마크 이름입니다.
+ * @param content - Raw message content. 원본 메시지 내용.
+ * @returns Generated bookmark label. 생성된 북마크 이름.
  */
 function buildDefaultBookmarkName(content: string): string {
   const lines = content.split("\n").slice(Math.floor(content.split("\n").length * 0.5));
@@ -445,10 +445,10 @@ function buildDefaultBookmarkName(content: string): string {
 
 /**
  * Toggles a bookmark on the message at the given index.
- * 지정된 인덱스의 메시지 북마크를 토글합니다.
+ * 지정된 인덱스의 메시지 북마크를 토글함.
  *
- * @param targetIndex - Message index to bookmark. 북마크할 메시지 인덱스입니다.
- * @param displayName - Character display name. 캐릭터 표시 이름입니다.
+ * @param targetIndex - Message index to bookmark. 북마크할 메시지 인덱스.
+ * @param displayName - Character display name. 캐릭터 표시 이름.
  */
 export async function toggleBookmark(
   targetIndex: number,
@@ -493,9 +493,9 @@ export async function toggleBookmark(
 
 /**
  * Creates a manual branch immediately after the target message.
- * 대상 메시지 바로 뒤에 수동 브랜치를 생성합니다.
+ * 대상 메시지 바로 뒤에 수동 브랜치를 생성함.
  *
- * @param targetIndex - Message index to branch from. 분기할 메시지 인덱스입니다.
+ * @param targetIndex - Message index to branch from. 분기할 메시지 인덱스.
  */
 export async function branchFromMessage(targetIndex: number): Promise<void> {
   if (targetIndex < 0) return;
@@ -534,9 +534,9 @@ export async function branchFromMessage(targetIndex: number): Promise<void> {
 
 /**
  * Toggles a message's disabled flag.
- * 메시지의 비활성화 플래그를 토글합니다.
+ * 메시지의 비활성화 플래그를 토글함.
  *
- * @param targetIndex - Message index to update. 갱신할 메시지 인덱스입니다.
+ * @param targetIndex - Message index to update. 갱신할 메시지 인덱스.
  */
 export async function toggleMessageDisabled(targetIndex: number): Promise<void> {
   const [currentChat, messages] = await Promise.all([
@@ -551,9 +551,9 @@ export async function toggleMessageDisabled(targetIndex: number): Promise<void> 
 
 /**
  * Toggles whether messages above the target are disabled.
- * 대상 위의 메시지 비활성화 여부를 토글합니다.
+ * 대상 위의 메시지 비활성화 여부를 토글함.
  *
- * @param targetIndex - Message index to update. 갱신할 메시지 인덱스입니다.
+ * @param targetIndex - Message index to update. 갱신할 메시지 인덱스.
  */
 export async function toggleMessagesAboveDisabled(
   targetIndex: number,
@@ -571,9 +571,9 @@ export async function toggleMessagesAboveDisabled(
 
 /**
  * Toggles the role of the message at the target index.
- * 대상 인덱스 메시지의 역할을 토글합니다.
+ * 대상 인덱스 메시지의 역할을 토글함.
  *
- * @param targetIndex - Message index to update. 갱신할 메시지 인덱스입니다.
+ * @param targetIndex - Message index to update. 갱신할 메시지 인덱스.
  */
 export async function toggleMessageRole(targetIndex: number): Promise<void> {
   const [currentChat, messages] = await Promise.all([
@@ -590,7 +590,7 @@ export async function toggleMessageRole(targetIndex: number): Promise<void> {
 
 /**
  * Requests a display controller reload after message mutations.
- * 메시지 변경 후 디스플레이 컨트롤러 새로고침을 요청합니다.
+ * 메시지 변경 후 디스플레이 컨트롤러 새로고침을 요청함.
  */
 function displayControllerReload(): void {
   void import("src/ts/chatRender").then(({ displayController }) => {
@@ -600,10 +600,10 @@ function displayControllerReload(): void {
 
 /**
  * Returns the configured chat column width.
- * 설정된 채팅 컬럼 너비를 반환합니다.
+ * 설정된 채팅 컬럼 너비를 반환함.
  *
- * @param chatLimitSize - Configured width preset index. 설정된 너비 프리셋 인덱스입니다.
- * @returns CSS max-width value. CSS max-width 값입니다.
+ * @param chatLimitSize - Configured width preset index. 설정된 너비 프리셋 인덱스.
+ * @returns CSS max-width value. CSS max-width 값.
  */
 export function getMaxWidth(chatLimitSize: number | undefined): string {
   switch (chatLimitSize) {

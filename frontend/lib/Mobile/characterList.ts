@@ -37,10 +37,10 @@ const agoFormatter = new Intl.RelativeTimeFormat(getSafeNavigatorLanguages(), {
 
 /**
  * Normalizes a character search string by removing spaces and lowercasing it.
- * 캐릭터 검색 문자열에서 공백을 제거하고 소문자로 정규화합니다.
+ * 캐릭터 검색 문자열에서 공백을 제거하고 소문자로 정규화함.
  *
- * @param value - Raw search string. 원본 검색 문자열입니다.
- * @returns Normalized search string. 정규화된 검색 문자열입니다.
+ * @param value - Raw search string. 원본 검색 문자열.
+ * @returns Normalized search string. 정규화된 검색 문자열.
  */
 export function normalizeCharacterSearch(value: string): string {
   return value.replace(/ /g, "").toLocaleLowerCase();
@@ -48,10 +48,10 @@ export function normalizeCharacterSearch(value: string): string {
 
 /**
  * Formats a timestamp as a relative time label for character rows.
- * 캐릭터 행 표시용으로 타임스탬프를 상대 시간 라벨로 변환합니다.
+ * 캐릭터 행 표시용으로 타임스탬프를 상대 시간 라벨로 변환함.
  *
- * @param time - Timestamp in milliseconds. 밀리초 단위 타임스탬프입니다.
- * @returns Relative time label or `Unknown`. 상대 시간 라벨 또는 `Unknown`입니다.
+ * @param time - Timestamp in milliseconds. 밀리초 단위 타임스탬프.
+ * @returns Relative time label or `Unknown`. 상대 시간 라벨 또는 `Unknown`.
  */
 export function formatCharacterAgo(time: number): string {
   if (!time || time === 0) return "Unknown";
@@ -83,10 +83,10 @@ export function formatCharacterAgo(time: number): string {
 
 /**
  * Collects unique non-deleted character tags in locale-sorted order.
- * 삭제되지 않은 캐릭터의 고유 태그를 로케일 순으로 수집합니다.
+ * 삭제되지 않은 캐릭터의 고유 태그를 로케일 순으로 수집함.
  *
- * @param items - Character list items. 캐릭터 목록 항목입니다.
- * @returns Sorted unique tag list. 정렬된 고유 태그 목록입니다.
+ * @param items - Character list items. 캐릭터 목록 항목.
+ * @returns Sorted unique tag list. 정렬된 고유 태그 목록.
  */
 export function collectAvailableTags(
   items: readonly MobileCharacterListItem[],
@@ -106,11 +106,11 @@ export function collectAvailableTags(
 
 /**
  * Checks whether a character belongs to the active trash mode.
- * 캐릭터가 현재 휴지통 모드에 속하는지 확인합니다.
+ * 캐릭터가 현재 휴지통 모드에 속하는지 확인함.
  *
- * @param char - Character list item. 캐릭터 목록 항목입니다.
- * @param showTrash - Whether trash mode is active. 휴지통 모드 활성 여부입니다.
- * @returns True when the character matches the mode. 모드와 일치하면 true입니다.
+ * @param char - Character list item. 캐릭터 목록 항목.
+ * @param showTrash - Whether trash mode is active. 휴지통 모드 활성 여부.
+ * @returns True when the character matches the mode. 모드와 일치하면 true.
  */
 function matchesTrashMode(
   char: MobileCharacterListItem,
@@ -122,11 +122,11 @@ function matchesTrashMode(
 
 /**
  * Checks whether a character tag list matches the selected tag.
- * 캐릭터 태그 목록이 선택된 태그와 일치하는지 확인합니다.
+ * 캐릭터 태그 목록이 선택된 태그와 일치하는지 확인함.
  *
- * @param tags - Character tags. 캐릭터 태그 목록입니다.
- * @param selectedTag - Selected tag filter. 선택된 태그 필터입니다.
- * @returns True when the tag filter passes. 태그 필터를 통과하면 true입니다.
+ * @param tags - Character tags. 캐릭터 태그 목록.
+ * @param selectedTag - Selected tag filter. 선택된 태그 필터.
+ * @returns True when the tag filter passes. 태그 필터를 통과하면 true.
  */
 function matchesTagFilter(tags: readonly string[], selectedTag: string): boolean {
   if (!selectedTag) return true;
@@ -136,11 +136,11 @@ function matchesTagFilter(tags: readonly string[], selectedTag: string): boolean
 
 /**
  * Checks whether a character folder matches the selected folder filter.
- * 캐릭터 폴더가 선택된 폴더 필터와 일치하는지 확인합니다.
+ * 캐릭터 폴더가 선택된 폴더 필터와 일치하는지 확인함.
  *
- * @param folderId - Character folder identifier when assigned. 배정된 캐릭터 폴더 식별자입니다.
- * @param selectedFolderId - Selected folder filter. 선택된 폴더 필터입니다.
- * @returns True when the folder filter passes. 폴더 필터를 통과하면 true입니다.
+ * @param folderId - Character folder identifier when assigned. 배정된 캐릭터 폴더 식별자.
+ * @param selectedFolderId - Selected folder filter. 선택된 폴더 필터.
+ * @returns True when the folder filter passes. 폴더 필터를 통과하면 true.
  */
 function matchesFolderFilter(
   folderId: string | undefined,
@@ -153,11 +153,11 @@ function matchesFolderFilter(
 
 /**
  * Checks whether a character name matches the normalized search string.
- * 캐릭터 이름이 정규화된 검색 문자열과 일치하는지 확인합니다.
+ * 캐릭터 이름이 정규화된 검색 문자열과 일치하는지 확인함.
  *
- * @param name - Character display name. 캐릭터 표시 이름입니다.
- * @param normalizedSearch - Normalized search query. 정규화된 검색어입니다.
- * @returns True when the search filter passes. 검색 필터를 통과하면 true입니다.
+ * @param name - Character display name. 캐릭터 표시 이름.
+ * @param normalizedSearch - Normalized search query. 정규화된 검색어.
+ * @returns True when the search filter passes. 검색 필터를 통과하면 true.
  */
 function matchesSearchFilter(name: string, normalizedSearch: string): boolean {
   if (!normalizedSearch) return true;
@@ -166,11 +166,11 @@ function matchesSearchFilter(name: string, normalizedSearch: string): boolean {
 
 /**
  * Compares two filtered characters for recent-activity ordering.
- * 최근 활동 순 정렬을 위해 필터링된 두 캐릭터를 비교합니다.
+ * 최근 활동 순 정렬을 위해 필터링된 두 캐릭터를 비교함.
  *
- * @param a - First character entry. 첫 번째 캐릭터 항목입니다.
- * @param b - Second character entry. 두 번째 캐릭터 항목입니다.
- * @returns Sort comparison value. 정렬 비교 값입니다.
+ * @param a - First character entry. 첫 번째 캐릭터 항목.
+ * @param b - Second character entry. 두 번째 캐릭터 항목.
+ * @returns Sort comparison value. 정렬 비교 값.
  */
 function compareRecentCharacters(
   a: FilteredCharacter,
@@ -184,12 +184,12 @@ function compareRecentCharacters(
 
 /**
  * Compares two filtered characters according to the active sort mode.
- * 현재 정렬 모드에 따라 필터링된 두 캐릭터를 비교합니다.
+ * 현재 정렬 모드에 따라 필터링된 두 캐릭터를 비교함.
  *
- * @param a - First character entry. 첫 번째 캐릭터 항목입니다.
- * @param b - Second character entry. 두 번째 캐릭터 항목입니다.
- * @param sortMode - Active sort mode. 현재 정렬 모드입니다.
- * @returns Sort comparison value. 정렬 비교 값입니다.
+ * @param a - First character entry. 첫 번째 캐릭터 항목.
+ * @param b - Second character entry. 두 번째 캐릭터 항목.
+ * @param sortMode - Active sort mode. 현재 정렬 모드.
+ * @returns Sort comparison value. 정렬 비교 값.
  */
 function compareFilteredCharacters(
   a: FilteredCharacter,
@@ -210,10 +210,10 @@ function compareFilteredCharacters(
 
 /**
  * Builds the filtered and sorted character list for the mobile grid/list views.
- * 모바일 그리드/목록 보기용으로 필터링 및 정렬된 캐릭터 목록을 생성합니다.
+ * 모바일 그리드/목록 보기용으로 필터링 및 정렬된 캐릭터 목록을 생성함.
  *
- * @param options - Current filters and sort mode. 현재 필터와 정렬 모드입니다.
- * @returns Filtered and sorted character entries. 필터링 및 정렬된 캐릭터 항목입니다.
+ * @param options - Current filters and sort mode. 현재 필터와 정렬 모드.
+ * @returns Filtered and sorted character entries. 필터링 및 정렬된 캐릭터 항목.
  */
 export function buildFilteredCharacters(
   options: CharacterFilterOptions,

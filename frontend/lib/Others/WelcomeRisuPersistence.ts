@@ -7,7 +7,7 @@ import { isNodeServer } from "src/ts/core/platform";
 import { changeLanguage } from "src/lang";
 import { WELCOME_USABLE_LANGS } from "./WelcomeRisuConfig";
 
-/** Values collected by the onboarding quick setup flow. 온보딩 빠른 설정 흐름에서 수집한 값입니다. */
+/** Values collected by the onboarding quick setup flow. 온보딩 빠른 설정 흐름에서 수집한 값. */
 export interface WelcomeSetupState {
   username: string;
   selectedProvider: string;
@@ -23,11 +23,11 @@ export interface WelcomeSetupState {
 
 /**
  * Extracts a safe message string from an unknown thrown value.
- * 알 수 없는 예외 값에서 안전한 메시지 문자열을 추출합니다.
+ * 알 수 없는 예외 값에서 안전한 메시지 문자열을 추출함.
  *
- * @param error - Thrown value to inspect. 검사할 예외 값입니다.
- * @param fallback - Message used when no message is available. 메시지가 없을 때 사용할 문구입니다.
- * @returns Error message text. 오류 메시지 문자열입니다.
+ * @param error - Thrown value to inspect. 검사할 예외 값.
+ * @param fallback - Message used when no message is available. 메시지가 없을 때 사용할 문구.
+ * @returns Error message text. 오류 메시지 문자열.
  */
 export function getWelcomeErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message) {
@@ -48,9 +48,9 @@ export function getWelcomeErrorMessage(error: unknown, fallback: string): string
 
 /**
  * Loads or detects the onboarding language and applies it.
- * 온보딩 언어를 불러오거나 감지한 뒤 적용합니다.
+ * 온보딩 언어를 불러오거나 감지한 뒤 적용함.
  *
- * @returns The selected language code. 선택된 언어 코드입니다.
+ * @returns The selected language code. 선택된 언어 코드.
  */
 export async function initializeWelcomeLanguage(): Promise<string> {
   const sql = await getSqlStorage();
@@ -66,9 +66,9 @@ export async function initializeWelcomeLanguage(): Promise<string> {
 
 /**
  * Loads the active persona name, falling back to the first listed persona.
- * 활성 페르소나 이름을 불러오며 없으면 첫 번째 페르소나를 사용합니다.
+ * 활성 페르소나 이름을 불러오며 없으면 첫 번째 페르소나를 사용함.
  *
- * @returns Active persona name or null when none exists. 활성 페르소나 이름 또는 없을 때 null입니다.
+ * @returns Active persona name or null when none exists. 활성 페르소나 이름 또는 없을 때 null.
  */
 export async function loadInitialWelcomePersonaName(): Promise<string | null> {
   const sql = await getSqlStorage();
@@ -90,9 +90,9 @@ export async function loadInitialWelcomePersonaName(): Promise<string | null> {
 
 /**
  * Loads the active preset token limits, falling back to the first preset.
- * 활성 프리셋 토큰 제한을 불러오며 없으면 첫 번째 프리셋을 사용합니다.
+ * 활성 프리셋 토큰 제한을 불러오며 없으면 첫 번째 프리셋을 사용함.
  *
- * @returns Optional context and response token limits. 선택적 컨텍스트 및 응답 토큰 제한입니다.
+ * @returns Optional context and response token limits. 선택적 컨텍스트 및 응답 토큰 제한.
  */
 export async function loadInitialWelcomePresetLimits(): Promise<{
   maxContext?: number;
@@ -118,10 +118,10 @@ export async function loadInitialWelcomePresetLimits(): Promise<{
 
 /**
  * Updates the active preset, or the first preset when none is active.
- * 활성 프리셋을 갱신하며 활성 프리셋이 없으면 첫 번째 프리셋을 갱신합니다.
+ * 활성 프리셋을 갱신하며 활성 프리셋이 없으면 첫 번째 프리셋을 갱신함.
  *
- * @param patch - Preset fields to update. 갱신할 프리셋 필드입니다.
- * @param storage - Optional storage instance. 선택적 저장소 인스턴스입니다.
+ * @param patch - Preset fields to update. 갱신할 프리셋 필드.
+ * @param storage - Optional storage instance. 선택적 저장소 인스턴스.
  */
 export async function updateActiveWelcomePreset(
   patch: PresetUpdate,
@@ -145,10 +145,10 @@ export async function updateActiveWelcomePreset(
 
 /**
  * Applies the chosen username to the active persona.
- * 선택한 사용자 이름을 활성 페르소나에 적용합니다.
+ * 선택한 사용자 이름을 활성 페르소나에 적용함.
  *
- * @param sql - Storage instance. 저장소 인스턴스입니다.
- * @param username - Raw username input. 원본 사용자 이름 입력값입니다.
+ * @param sql - Storage instance. 저장소 인스턴스.
+ * @param username - Raw username input. 원본 사용자 이름 입력값.
  */
 async function applyUsername(sql: ISqlStorage, username: string): Promise<void> {
   const trimmedUsername = username.trim();
@@ -166,10 +166,10 @@ async function applyUsername(sql: ISqlStorage, username: string): Promise<void> 
 
 /**
  * Maps an OpenAI API model name to Risu's registry identifier.
- * OpenAI API 모델 이름을 Risu 레지스트리 식별자로 변환합니다.
+ * OpenAI API 모델 이름을 Risu 레지스트리 식별자로 변환함.
  *
- * @param apiModel - API model slug. API 모델 슬러그입니다.
- * @returns Registry model identifier. 레지스트리 모델 식별자입니다.
+ * @param apiModel - API model slug. API 모델 슬러그.
+ * @returns Registry model identifier. 레지스트리 모델 식별자.
  */
 function mapOpenAiModel(apiModel: string): string {
   if (apiModel === "gpt-4o") {
@@ -183,10 +183,10 @@ function mapOpenAiModel(apiModel: string): string {
 
 /**
  * Maps an app language code to the translator language code.
- * 앱 언어 코드를 번역기 언어 코드로 변환합니다.
+ * 앱 언어 코드를 번역기 언어 코드로 변환함.
  *
- * @param language - App language code. 앱 언어 코드입니다.
- * @returns Translator language code. 번역기 언어 코드입니다.
+ * @param language - App language code. 앱 언어 코드.
+ * @returns Translator language code. 번역기 언어 코드.
  */
 function mapTranslatorLanguage(language: string): string {
   if (language === "zh-Hant") {
@@ -200,12 +200,12 @@ function mapTranslatorLanguage(language: string): string {
 
 /**
  * Configures Claude settings and returns preset fields.
- * Claude 설정을 구성하고 프리셋 필드를 반환합니다.
+ * Claude 설정을 구성하고 프리셋 필드를 반환함.
  *
- * @param sql - Storage instance. 저장소 인스턴스입니다.
- * @param model - Trimmed model name. 정리된 모델 이름입니다.
- * @param apiKey - Trimmed API key. 정리된 API 키입니다.
- * @returns Preset patch for Claude. Claude용 프리셋 패치입니다.
+ * @param sql - Storage instance. 저장소 인스턴스.
+ * @param model - Trimmed model name. 정리된 모델 이름.
+ * @param apiKey - Trimmed API key. 정리된 API 키.
+ * @returns Preset patch for Claude. Claude용 프리셋 패치.
  */
 async function configureClaude(
   sql: ISqlStorage,
@@ -222,12 +222,12 @@ async function configureClaude(
 
 /**
  * Configures OpenAI settings and returns preset fields.
- * OpenAI 설정을 구성하고 프리셋 필드를 반환합니다.
+ * OpenAI 설정을 구성하고 프리셋 필드를 반환함.
  *
- * @param sql - Storage instance. 저장소 인스턴스입니다.
- * @param model - Trimmed model name. 정리된 모델 이름입니다.
- * @param apiKey - Trimmed API key. 정리된 API 키입니다.
- * @returns Preset patch for OpenAI. OpenAI용 프리셋 패치입니다.
+ * @param sql - Storage instance. 저장소 인스턴스.
+ * @param model - Trimmed model name. 정리된 모델 이름.
+ * @param apiKey - Trimmed API key. 정리된 API 키.
+ * @returns Preset patch for OpenAI. OpenAI용 프리셋 패치.
  */
 async function configureOpenAi(
   sql: ISqlStorage,
@@ -243,12 +243,12 @@ async function configureOpenAi(
 
 /**
  * Configures Gemini settings and returns preset fields.
- * Gemini 설정을 구성하고 프리셋 필드를 반환합니다.
+ * Gemini 설정을 구성하고 프리셋 필드를 반환함.
  *
- * @param sql - Storage instance. 저장소 인스턴스입니다.
- * @param model - Trimmed model name. 정리된 모델 이름입니다.
- * @param apiKey - Trimmed API key. 정리된 API 키입니다.
- * @returns Preset patch for Gemini. Gemini용 프리셋 패치입니다.
+ * @param sql - Storage instance. 저장소 인스턴스.
+ * @param model - Trimmed model name. 정리된 모델 이름.
+ * @param apiKey - Trimmed API key. 정리된 API 키.
+ * @returns Preset patch for Gemini. Gemini용 프리셋 패치.
  */
 async function configureGemini(
   sql: ISqlStorage,
@@ -268,12 +268,12 @@ async function configureGemini(
 
 /**
  * Configures OpenRouter settings and returns preset fields.
- * OpenRouter 설정을 구성하고 프리셋 필드를 반환합니다.
+ * OpenRouter 설정을 구성하고 프리셋 필드를 반환함.
  *
- * @param sql - Storage instance. 저장소 인스턴스입니다.
- * @param model - Trimmed model name. 정리된 모델 이름입니다.
- * @param apiKey - Trimmed API key. 정리된 API 키입니다.
- * @returns Preset patch for OpenRouter. OpenRouter용 프리셋 패치입니다.
+ * @param sql - Storage instance. 저장소 인스턴스.
+ * @param model - Trimmed model name. 정리된 모델 이름.
+ * @param apiKey - Trimmed API key. 정리된 API 키.
+ * @returns Preset patch for OpenRouter. OpenRouter용 프리셋 패치.
  */
 async function configureOpenRouter(
   sql: ISqlStorage,
@@ -294,12 +294,12 @@ async function configureOpenRouter(
 
 /**
  * Configures reverse proxy settings and returns preset fields.
- * 리버스 프록시 설정을 구성하고 프리셋 필드를 반환합니다.
+ * 리버스 프록시 설정을 구성하고 프리셋 필드를 반환함.
  *
- * @param url - Trimmed endpoint URL. 정리된 엔드포인트 URL입니다.
- * @param model - Trimmed model name. 정리된 모델 이름입니다.
- * @param apiKey - Trimmed API key. 정리된 API 키입니다.
- * @returns Preset patch for the reverse proxy. 리버스 프록시용 프리셋 패치입니다.
+ * @param url - Trimmed endpoint URL. 정리된 엔드포인트 URL.
+ * @param model - Trimmed model name. 정리된 모델 이름.
+ * @param apiKey - Trimmed API key. 정리된 API 키.
+ * @returns Preset patch for the reverse proxy. 리버스 프록시용 프리셋 패치.
  */
 function configureReverseProxy(
   url: string,
@@ -325,12 +325,12 @@ function configureReverseProxy(
 
 /**
  * Configures Ollama settings and returns preset fields.
- * Ollama 설정을 구성하고 프리셋 필드를 반환합니다.
+ * Ollama 설정을 구성하고 프리셋 필드를 반환함.
  *
- * @param sql - Storage instance. 저장소 인스턴스입니다.
- * @param url - Trimmed endpoint URL. 정리된 엔드포인트 URL입니다.
- * @param model - Trimmed model name. 정리된 모델 이름입니다.
- * @returns Preset patch for Ollama. Ollama용 프리셋 패치입니다.
+ * @param sql - Storage instance. 저장소 인스턴스.
+ * @param url - Trimmed endpoint URL. 정리된 엔드포인트 URL.
+ * @param model - Trimmed model name. 정리된 모델 이름.
+ * @returns Preset patch for Ollama. Ollama용 프리셋 패치.
  */
 async function configureOllama(
   sql: ISqlStorage,
@@ -350,11 +350,11 @@ async function configureOllama(
 
 /**
  * Configures AI Horde settings and returns preset fields.
- * AI Horde 설정을 구성하고 프리셋 필드를 반환합니다.
+ * AI Horde 설정을 구성하고 프리셋 필드를 반환함.
  *
- * @param sql - Storage instance. 저장소 인스턴스입니다.
- * @param apiKey - Trimmed API key. 정리된 API 키입니다.
- * @returns Preset patch for AI Horde. AI Horde용 프리셋 패치입니다.
+ * @param sql - Storage instance. 저장소 인스턴스.
+ * @param apiKey - Trimmed API key. 정리된 API 키.
+ * @returns Preset patch for AI Horde. AI Horde용 프리셋 패치.
  */
 async function configureHorde(
   sql: ISqlStorage,
@@ -373,11 +373,11 @@ async function configureHorde(
 
 /**
  * Applies provider-specific settings and returns the preset patch.
- * 제공자별 설정을 적용하고 프리셋 패치를 반환합니다.
+ * 제공자별 설정을 적용하고 프리셋 패치를 반환함.
  *
- * @param sql - Storage instance. 저장소 인스턴스입니다.
- * @param state - Current onboarding form state. 현재 온보딩 폼 상태입니다.
- * @returns Provider configuration preset patch. 제공자 구성 프리셋 패치입니다.
+ * @param sql - Storage instance. 저장소 인스턴스.
+ * @param state - Current onboarding form state. 현재 온보딩 폼 상태.
+ * @returns Provider configuration preset patch. 제공자 구성 프리셋 패치.
  */
 async function applyProviderSetup(
   sql: ISqlStorage,
@@ -408,11 +408,11 @@ async function applyProviderSetup(
 
 /**
  * Builds token-limit preset fields while enforcing input bounds.
- * 입력 범위를 강제하면서 토큰 제한 프리셋 필드를 생성합니다.
+ * 입력 범위를 강제하면서 토큰 제한 프리셋 필드를 생성함.
  *
- * @param maxContext - Raw context token input. 원본 컨텍스트 토큰 입력값입니다.
- * @param maxResponse - Raw response token input. 원본 응답 토큰 입력값입니다.
- * @returns Preset patch with bounded token limits. 범위가 제한된 토큰 제한 프리셋 패치입니다.
+ * @param maxContext - Raw context token input. 원본 컨텍스트 토큰 입력값.
+ * @param maxResponse - Raw response token input. 원본 응답 토큰 입력값.
+ * @returns Preset patch with bounded token limits. 범위가 제한된 토큰 제한 프리셋 패치.
  */
 function buildTokenLimitPatch(
   maxContext: number,
@@ -432,10 +432,10 @@ function buildTokenLimitPatch(
 
 /**
  * Applies translation preferences to storage.
- * 번역 환경설정을 저장소에 적용합니다.
+ * 번역 환경설정을 저장소에 적용함.
  *
- * @param sql - Storage instance. 저장소 인스턴스입니다.
- * @param state - Current onboarding form state. 현재 온보딩 폼 상태입니다.
+ * @param sql - Storage instance. 저장소 인스턴스.
+ * @param state - Current onboarding form state. 현재 온보딩 폼 상태.
  */
 async function applyTranslationSettings(
   sql: ISqlStorage,
@@ -455,11 +455,11 @@ async function applyTranslationSettings(
 
 /**
  * Persists onboarding quick setup choices into SQL storage.
- * 온보딩 빠른 설정 선택 사항을 SQL 저장소에 저장합니다.
+ * 온보딩 빠른 설정 선택 사항을 SQL 저장소에 저장함.
  *
- * @param sql - Storage instance. 저장소 인스턴스입니다.
- * @param state - Current onboarding form state. 현재 온보딩 폼 상태입니다.
- * @param storageProfiles - Storage profile repository. 저장소 프로필 저장소입니다.
+ * @param sql - Storage instance. 저장소 인스턴스.
+ * @param state - Current onboarding form state. 현재 온보딩 폼 상태.
+ * @param storageProfiles - Storage profile repository. 저장소 프로필 저장소.
  */
 export async function persistWelcomeSetup(
   sql: ISqlStorage,

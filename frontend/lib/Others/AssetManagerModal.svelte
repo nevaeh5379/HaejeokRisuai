@@ -253,7 +253,7 @@
 
 /**
  * Handles Escape by closing the batch panel, inspector, or modal.
- * Escape 키로 일괄 패널, 검사기 또는 모달을 닫습니다.
+ * Escape 키로 일괄 패널, 검사기 또는 모달을 닫음.
  */
     function handleEscapeKey() {
         if (batchRenameOpen) { batchRenameOpen = false; return; }
@@ -286,11 +286,11 @@
 
 /**
  * Starts marquee selection from a gallery pointer event and point.
- * 갤러리 포인터 이벤트와 좌표에서 마퀴 선택을 시작합니다.
+ * 갤러리 포인터 이벤트와 좌표에서 마퀴 선택을 시작함.
  *
- * @param gallery - Scrollable gallery element. 스크롤 가능한 갤러리 요소입니다.
- * @param e - Pointer event that started selection. 선택을 시작한 포인터 이벤트입니다.
- * @param point - Starting point in gallery coordinates. 갤러리 좌표의 시작점입니다.
+ * @param gallery - Scrollable gallery element. 스크롤 가능한 갤러리 요소.
+ * @param e - Pointer event that started selection. 선택을 시작한 포인터 이벤트.
+ * @param point - Starting point in gallery coordinates. 갤러리 좌표의 시작점.
  */
     function beginMarqueeSelection(gallery: HTMLDivElement, e: PointerEvent, point: { x: number; y: number }) {
         e.preventDefault();
@@ -495,12 +495,12 @@
 
 /**
  * Handles internal asset indices dropped onto a folder.
- * 폴더에 드롭된 내부 자산 인덱스를 처리합니다.
+ * 폴더에 드롭된 내부 자산 인덱스를 처리함.
  *
- * @param e - Drop event. 드롭 이벤트입니다.
- * @param encoded - JSON-encoded index payload. JSON으로 인코딩된 인덱스 페이로드입니다.
- * @param folderId - Destination folder id or null. 대상 폴더 ID 또는 null입니다.
- * @returns Whether valid indices were processed. 유효한 인덱스가 처리되었는지 여부입니다.
+ * @param e - Drop event. 드롭 이벤트.
+ * @param encoded - JSON-encoded index payload. JSON으로 인코딩된 인덱스 페이로드.
+ * @param folderId - Destination folder id or null. 대상 폴더 ID 또는 null.
+ * @returns Whether valid indices were processed. 유효한 인덱스가 처리되었는지 여부.
  */
     function handleEncodedFolderDrop(e: DragEvent, encoded: string, folderId: string | null): boolean {
         const indices = parseDroppedAssetIndices(encoded);
@@ -513,11 +513,11 @@
 
 /**
  * Processes files dropped onto a folder and assigns them to that folder.
- * 폴더에 드롭된 파일을 처리하고 해당 폴더에 배정합니다.
+ * 폴더에 드롭된 파일을 처리하고 해당 폴더에 배정함.
  *
- * @param e - Drop event. 드롭 이벤트입니다.
- * @param dataTransfer - Drag data transfer. 드래그 데이터 전송 객체입니다.
- * @param folderId - Destination folder id or null. 대상 폴더 ID 또는 null입니다.
+ * @param e - Drop event. 드롭 이벤트.
+ * @param dataTransfer - Drag data transfer. 드래그 데이터 전송 객체.
+ * @param folderId - Destination folder id or null. 대상 폴더 ID 또는 null.
  */
     async function handleDroppedFiles(
         e: DragEvent,
@@ -571,9 +571,9 @@
 
 /**
  * Removes folder assignment metadata for a deleted asset name.
- * 삭제된 자산 이름의 폴더 배정 메타데이터를 제거합니다.
+ * 삭제된 자산 이름의 폴더 배정 메타데이터를 제거함.
  *
- * @param assetName - Deleted asset name. 삭제된 자산 이름입니다.
+ * @param assetName - Deleted asset name. 삭제된 자산 이름.
  */
     function removeDeletedAssetAssignment(assetName: string) {
         if (!currentChar?.additionalAssetFolderAssignments?.[assetName]) return;
@@ -584,9 +584,9 @@
 
 /**
  * Adjusts selected indices, anchor, and inspector after deleting one asset.
- * 자산 하나를 삭제한 후 선택 인덱스, 앵커 및 검사기를 조정합니다.
+ * 자산 하나를 삭제한 후 선택 인덱스, 앵커 및 검사기를 조정함.
  *
- * @param originalIndex - Deleted asset index. 삭제된 자산 인덱스입니다.
+ * @param originalIndex - Deleted asset index. 삭제된 자산 인덱스.
  */
     function adjustSelectionAfterDelete(originalIndex: number) {
         if (inspectingIndex === originalIndex) {
@@ -676,9 +676,9 @@
 
 /**
  * Removes folder assignments for all deleted asset names.
- * 삭제된 모든 자산 이름의 폴더 배정을 제거합니다.
+ * 삭제된 모든 자산 이름의 폴더 배정을 제거함.
  *
- * @param names - Deleted asset names. 삭제된 자산 이름들입니다.
+ * @param names - Deleted asset names. 삭제된 자산 이름 목록.
  */
     function removeDeletedNameAssignments(names: string[]) {
         if (!currentChar?.additionalAssetFolderAssignments) return;

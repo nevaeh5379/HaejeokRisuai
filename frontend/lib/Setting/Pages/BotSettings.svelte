@@ -86,7 +86,7 @@
 
     /**
      * Immediately persists all pending bot setting changes and clears any scheduled debounce timer.
-     * 대기 중인 모든 봇 설정 변경 사항을 즉시 저장하고 예약된 디바운스 타이머를 정리합니다.
+     * 대기 중인 모든 봇 설정 변경 사항을 즉시 저장하고 예약된 디바운스 타이머를 정리함.
      */
     function flushSettingsSave() {
         if (settingsSaveTimer) {
@@ -180,7 +180,7 @@
 
     /**
      * Immediately persists all pending active preset changes and clears any scheduled debounce timer.
-     * 대기 중인 모든 활성 프리셋 변경 사항을 즉시 저장하고 예약된 디바운스 타이머를 정리합니다.
+     * 대기 중인 모든 활성 프리셋 변경 사항을 즉시 저장하고 예약된 디바운스 타이머를 정리함.
      */
     function flushPresetSave() {
         if (presetSaveTimer) {
@@ -222,9 +222,9 @@
 
     /**
      * Records a saved preset icon in local state and resets the preset snapshot.
-     * 저장된 프리셋 아이콘을 로컬 상태에 기록하고 프리셋 스냅샷을 재설정합니다.
+     * 저장된 프리셋 아이콘을 로컬 상태에 기록하고 프리셋 스냅샷을 재설정함.
      *
-     * @param data - Data URL of the resized icon. 조정된 아이콘의 데이터 URL입니다.
+     * @param data - Data URL of the resized icon. 조정된 아이콘의 데이터 URL.
      */
     function handlePresetIconSaved(data: string): void {
         activePresetMeta = { ...activePresetMeta, image: data };
@@ -447,10 +447,10 @@
 
     /**
      * Returns the section title for a top-level submenu.
-     * 최상위 서브메뉴에 대한 섹션 제목을 반환합니다.
+     * 최상위 서브메뉴에 대한 섹션 제목을 반환함.
      *
-     * @param submenuValue - Top-level submenu index. 최상위 서브메뉴 인덱스입니다.
-     * @returns Section title, or an empty string for model submenus. 섹션 제목, 모델 서브메뉴이면 빈 문자열입니다.
+     * @param submenuValue - Top-level submenu index. 최상위 서브메뉴 인덱스.
+     * @returns Section title, or an empty string for model submenus. 섹션 제목, 모델 서브메뉴이면 빈 문자열.
      */
     function sectionTitleForSubmenu(submenuValue: number): string {
         if (submenuValue === 1) return m.parameters();
@@ -461,10 +461,10 @@
 
     /**
      * Returns the section title for a model tab.
-     * 모델 탭에 대한 섹션 제목을 반환합니다.
+     * 모델 탭에 대한 섹션 제목을 반환함.
      *
-     * @param tab - Model tab to title. 제목을 붙일 모델 탭입니다.
-     * @returns Section title for the tab. 탭의 섹션 제목입니다.
+     * @param tab - Model tab to title. 제목을 붙일 모델 탭.
+     * @returns Section title for the tab. 탭의 섹션 제목.
      */
     function sectionTitleForModelTab(tab: 'main' | 'sub' | 'provider'): string {
         if (tab === 'main') {

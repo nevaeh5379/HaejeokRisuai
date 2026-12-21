@@ -16,29 +16,24 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { updateInlayScreen } from "src/ts/process/files/inlayScreen";
 import { z } from "zod";
 
-/** Localized GPT-SoVITS text language option. */
-/** GPT-SoVITS 텍스트 언어 옵션입니다. */
+/** Localized GPT-SoVITS text language option. GPT-SoVITS 텍스트 언어 옵션. */
 type GptSoVitsTextLang = NonNullable<
   NonNullable<CharacterFields["gptSoVitsConfig"]>["text_lang"]
 >;
-/** Localized GPT-SoVITS text split method option. */
-/** GPT-SoVITS 텍스트 분할 방식 옵션입니다. */
+/** Localized GPT-SoVITS text split method option. GPT-SoVITS 텍스트 분할 방식 옵션. */
 type GptSoVitsTextSplitMethod = NonNullable<
   NonNullable<CharacterFields["gptSoVitsConfig"]>["text_split_method"]
 >;
-/** OpenAI-compatible TTS response format option. */
-/** OpenAI 호환 TTS 응답 형식 옵션입니다. */
+/** OpenAI-compatible TTS response format option. OpenAI 호환 TTS 응답 형식 옵션. */
 type OaiTtsFormat = NonNullable<
   NonNullable<CharacterFields["oaiTTSConfig"]>["format"]
 >;
-/** View screen values shared by characters and groups. */
-/** 캐릭터와 그룹이 공유하는 화면 표시 값입니다. */
+/** View screen values shared by characters and groups. 캐릭터와 그룹이 공유하는 화면 표시 값. */
 export type CharacterConfigViewScreen =
   | CharacterFields["viewScreen"]
   | GroupChatFields["viewScreen"];
 
-/** Required concrete character configuration fields consumed by the editor. */
-/** 편집기가 사용하는 필수 구체 캐릭터 설정 필드입니다. */
+/** Required concrete character configuration fields consumed by the editor. 편집기가 사용하는 필수 캐릭터 설정 필드. */
 export type CharacterConfigOverrides = {
   image: string;
   viewScreen: CharacterConfigViewScreen;
@@ -117,8 +112,7 @@ export type CharacterConfigOverrides = {
   nickname: string;
 };
 
-/** Editable character/group configuration state used by the sidebar editor. */
-/** 사이드바 편집기가 사용하는 편집 가능한 캐릭터/그룹 설정 상태입니다. */
+/** Editable character/group configuration state used by the sidebar editor. 사이드바 편집기가 사용하는 편집 가능한 캐릭터/그룹 설정 상태. */
 export type CharacterConfigData = Omit<
   CharacterFields,
   "type" | keyof CharacterConfigOverrides
@@ -131,8 +125,7 @@ export type CharacterConfigData = Omit<
     orderByOrder?: boolean;
   };
 
-/** Raw persisted character/group config before defaults are applied. */
-/** 기본값을 적용하기 전의 원시 영속 캐릭터/그룹 설정입니다. */
+/** Raw persisted character/group config before defaults are applied. 기본값 적용 전 원시 영속 캐릭터/그룹 설정. */
 export type RawCharacterConfig = Omit<
   CharacterFields,
   "type" | "viewScreen"
@@ -145,8 +138,7 @@ export type RawCharacterConfig = Omit<
   orderByOrder?: boolean;
 };
 
-/** Fish Speech model metadata returned by its list endpoint. */
-/** Fish Speech 목록 엔드포인트가 반환하는 모델 메타데이터입니다. */
+/** Fish Speech model metadata returned by its list endpoint. Fish Speech 목록 엔드포인트가 반환하는 모델 메타데이터. */
 export interface FishSpeechModel {
   _id: string;
   title: string;
@@ -170,9 +162,9 @@ const fishSpeechResponseSchema = z.object({
 
 /**
  * Updates fields on the active character.
- * 활성 캐릭터의 필드를 갱신합니다.
+ * 활성 캐릭터의 필드를 갱신함.
  *
- * @param patch - Character update patch. 캐릭터 갱신 패치입니다.
+ * @param patch - Character update patch. 캐릭터 갱신 패치.
  */
 export async function updateActiveCharacter(
   patch: CharacterUpdate,
@@ -185,9 +177,9 @@ export async function updateActiveCharacter(
 
 /**
  * Updates fields on the active group chat.
- * 활성 그룹 채팅의 필드를 갱신합니다.
+ * 활성 그룹 채팅의 필드를 갱신함.
  *
- * @param patch - Group chat update patch. 그룹 채팅 갱신 패치입니다.
+ * @param patch - Group chat update patch. 그룹 채팅 갱신 패치.
  */
 export async function updateActiveGroup(
   patch: GroupChatUpdate,
@@ -200,9 +192,9 @@ export async function updateActiveGroup(
 
 /**
  * Updates fields on the active chat.
- * 활성 채팅의 필드를 갱신합니다.
+ * 활성 채팅의 필드를 갱신함.
  *
- * @param patch - Chat update patch. 채팅 갱신 패치입니다.
+ * @param patch - Chat update patch. 채팅 갱신 패치.
  */
 export async function updateActiveChat<T extends ExactChatUpdate<T>>(
   patch: T,
@@ -215,11 +207,11 @@ export async function updateActiveChat<T extends ExactChatUpdate<T>>(
 
 /**
  * Returns a string value or its fallback.
- * 문자열 값 또는 대체값을 반환합니다.
+ * 문자열 값 또는 대체값을 반환함.
  *
- * @param value - Optional value. 선택적 값입니다.
- * @param fallback - Fallback string. 대체 문자열입니다.
- * @returns Resolved string. 결정된 문자열입니다.
+ * @param value - Optional value. 선택적 값.
+ * @param fallback - Fallback string. 대체 문자열.
+ * @returns Resolved string. 결정된 문자열.
  */
 function textOr(value: string | null | undefined, fallback: string): string {
   return value ?? fallback;
@@ -227,11 +219,11 @@ function textOr(value: string | null | undefined, fallback: string): string {
 
 /**
  * Returns a numeric value or its fallback.
- * 숫자 값 또는 대체값을 반환합니다.
+ * 숫자 값 또는 대체값을 반환함.
  *
- * @param value - Optional value. 선택적 값입니다.
- * @param fallback - Fallback number. 대체 숫자입니다.
- * @returns Resolved number. 결정된 숫자입니다.
+ * @param value - Optional value. 선택적 값.
+ * @param fallback - Fallback number. 대체 숫자.
+ * @returns Resolved number. 결정된 숫자.
  */
 function numberOr(value: number | null | undefined, fallback: number): number {
   return value ?? fallback;
@@ -239,10 +231,10 @@ function numberOr(value: number | null | undefined, fallback: number): number {
 
 /**
  * Normalizes optional new-generation fields with defaults.
- * 선택적 이미지 생성 필드를 기본값으로 정규화합니다.
+ * 선택적 이미지 생성 필드를 기본값으로 정규화함.
  *
- * @param raw - Raw character config. 원시 캐릭터 설정입니다.
- * @returns Normalized new-generation data. 정규화된 이미지 생성 데이터입니다.
+ * @param raw - Raw character config. 원시 캐릭터 설정.
+ * @returns Normalized new-generation data. 정규화된 이미지 생성 데이터.
  */
 function normalizeNewGenData(raw: RawCharacterConfig) {
   const data = raw.newGenData;
@@ -256,10 +248,10 @@ function normalizeNewGenData(raw: RawCharacterConfig) {
 
 /**
  * Normalizes additional metadata fields with defaults.
- * 추가 메타데이터 필드를 기본값으로 정규화합니다.
+ * 추가 메타데이터 필드를 기본값으로 정규화함.
  *
- * @param raw - Raw character config. 원시 캐릭터 설정입니다.
- * @returns Normalized additional data. 정규화된 추가 데이터입니다.
+ * @param raw - Raw character config. 원시 캐릭터 설정.
+ * @returns Normalized additional data. 정규화된 추가 데이터.
  */
 function normalizeAdditionalData(raw: RawCharacterConfig) {
   const data = raw.additionalData;
@@ -272,10 +264,10 @@ function normalizeAdditionalData(raw: RawCharacterConfig) {
 
 /**
  * Normalizes VOICEVOX settings with defaults.
- * VOICEVOX 설정을 기본값으로 정규화합니다.
+ * VOICEVOX 설정을 기본값으로 정규화함.
  *
- * @param raw - Raw character config. 원시 캐릭터 설정입니다.
- * @returns Normalized VOICEVOX config. 정규화된 VOICEVOX 설정입니다.
+ * @param raw - Raw character config. 원시 캐릭터 설정.
+ * @returns Normalized VOICEVOX config. 정규화된 VOICEVOX 설정.
  */
 function normalizeVoicevoxConfig(raw: RawCharacterConfig) {
   const voicevox = raw.voicevoxConfig;
@@ -290,10 +282,10 @@ function normalizeVoicevoxConfig(raw: RawCharacterConfig) {
 
 /**
  * Normalizes NovelAI TTS settings when present.
- * NovelAI TTS 설정이 있으면 정규화합니다.
+ * NovelAI TTS 설정이 있으면 정규화함.
  *
- * @param raw - Raw character config. 원시 캐릭터 설정입니다.
- * @returns Normalized NovelAI config or undefined. 정규화된 설정 또는 undefined입니다.
+ * @param raw - Raw character config. 원시 캐릭터 설정.
+ * @returns Normalized NovelAI config or undefined. 정규화된 설정 또는 undefined.
  */
 function normalizeNaittsConfig(raw: RawCharacterConfig) {
   const naitts = raw.naittsConfig;
@@ -307,10 +299,10 @@ function normalizeNaittsConfig(raw: RawCharacterConfig) {
 
 /**
  * Normalizes GPT-SoVITS settings when present.
- * GPT-SoVITS 설정이 있으면 정규화합니다.
+ * GPT-SoVITS 설정이 있으면 정규화함.
  *
- * @param raw - Raw character config. 원시 캐릭터 설정입니다.
- * @returns Normalized GPT-SoVITS config or undefined. 정규화된 설정 또는 undefined입니다.
+ * @param raw - Raw character config. 원시 캐릭터 설정.
+ * @returns Normalized GPT-SoVITS config or undefined. 정규화된 설정 또는 undefined.
  */
 function normalizeGptSoVitsConfig(raw: RawCharacterConfig) {
   const gptSoVits = raw.gptSoVitsConfig;
@@ -341,10 +333,10 @@ function normalizeGptSoVitsConfig(raw: RawCharacterConfig) {
 
 /**
  * Normalizes Fish Speech settings when present.
- * Fish Speech 설정이 있으면 정규화합니다.
+ * Fish Speech 설정이 있으면 정규화함.
  *
- * @param raw - Raw character config. 원시 캐릭터 설정입니다.
- * @returns Normalized Fish Speech config or undefined. 정규화된 설정 또는 undefined입니다.
+ * @param raw - Raw character config. 원시 캐릭터 설정.
+ * @returns Normalized Fish Speech config or undefined. 정규화된 설정 또는 undefined.
  */
 function normalizeFishSpeechConfig(raw: RawCharacterConfig) {
   const fishSpeech = raw.fishSpeechConfig;
@@ -363,10 +355,10 @@ function normalizeFishSpeechConfig(raw: RawCharacterConfig) {
 
 /**
  * Normalizes OpenAI-compatible TTS settings when present.
- * OpenAI 호환 TTS 설정이 있으면 정규화합니다.
+ * OpenAI 호환 TTS 설정이 있으면 정규화함.
  *
- * @param raw - Raw character config. 원시 캐릭터 설정입니다.
- * @returns Normalized OpenAI TTS config or undefined. 정규화된 설정 또는 undefined입니다.
+ * @param raw - Raw character config. 원시 캐릭터 설정.
+ * @returns Normalized OpenAI TTS config or undefined. 정규화된 설정 또는 undefined.
  */
 function normalizeOaiTTSConfig(raw: RawCharacterConfig) {
   const oaiTTS = raw.oaiTTSConfig;
@@ -383,10 +375,10 @@ function normalizeOaiTTSConfig(raw: RawCharacterConfig) {
 
 /**
  * Normalizes prompt depth settings with defaults.
- * 프롬프트 깊이 설정을 기본값으로 정규화합니다.
+ * 프롬프트 깊이 설정을 기본값으로 정규화함.
  *
- * @param raw - Raw character config. 원시 캐릭터 설정입니다.
- * @returns Normalized depth prompt config. 정규화된 깊이 프롬프트 설정입니다.
+ * @param raw - Raw character config. 원시 캐릭터 설정.
+ * @returns Normalized depth prompt config. 정규화된 깊이 프롬프트 설정.
  */
 function normalizeDepthPrompt(raw: RawCharacterConfig) {
   return {
@@ -397,10 +389,10 @@ function normalizeDepthPrompt(raw: RawCharacterConfig) {
 
 /**
  * Normalizes Hugging Face TTS settings with defaults.
- * Hugging Face TTS 설정을 기본값으로 정규화합니다.
+ * Hugging Face TTS 설정을 기본값으로 정규화함.
  *
- * @param raw - Raw character config. 원시 캐릭터 설정입니다.
- * @returns Normalized Hugging Face TTS config. 정규화된 Hugging Face TTS 설정입니다.
+ * @param raw - Raw character config. 원시 캐릭터 설정.
+ * @returns Normalized Hugging Face TTS config. 정규화된 Hugging Face TTS 설정.
  */
 function normalizeHfTts(raw: RawCharacterConfig) {
   return {
@@ -411,10 +403,10 @@ function normalizeHfTts(raw: RawCharacterConfig) {
 
 /**
  * Applies editor defaults to raw persisted character/group config.
- * 편집기 기본값을 원시 영속 캐릭터/그룹 설정에 적용합니다.
+ * 편집기 기본값을 원시 영속 캐릭터/그룹 설정에 적용함.
  *
- * @param raw - Raw persisted config. 원시 영속 설정입니다.
- * @returns Complete editable config. 완전한 편집 가능 설정입니다.
+ * @param raw - Raw persisted config. 원시 영속 설정.
+ * @returns Complete editable config. 완전한 편집 가능 설정.
  */
 export function normalizeCharacterConfig(
   raw: RawCharacterConfig,
@@ -444,11 +436,11 @@ export function normalizeCharacterConfig(
 }
 
 /**
- * Converts a typed character row into raw editor config.
- * 타입이 지정된 캐릭터 행을 원시 편집기 설정으로 변환합니다.
+ * Converts a character row into raw editor config.
+ * 캐릭터 행을 원시 편집기 설정으로 변환함.
  *
- * @param characterFields - Character storage fields. 캐릭터 저장소 필드입니다.
- * @returns Raw character config. 원시 캐릭터 설정입니다.
+ * @param characterFields - Character storage fields. 캐릭터 저장소 필드.
+ * @returns Raw character config. 원시 캐릭터 설정.
  */
 function toRawCharacterConfig(
   characterFields: CharacterFields,
@@ -458,10 +450,10 @@ function toRawCharacterConfig(
 
 /**
  * Converts group storage fields into the raw character/group config shape.
- * 그룹 저장소 필드를 원시 캐릭터/그룹 설정 형태로 변환합니다.
+ * 그룹 저장소 필드를 원시 캐릭터/그룹 설정 형태로 변환함.
  *
- * @param group - Group storage fields. 그룹 저장소 필드입니다.
- * @returns Raw config containing group values and character defaults. 그룹 값과 캐릭터 기본값을 담은 원시 설정입니다.
+ * @param group - Group storage fields. 그룹 저장소 필드.
+ * @returns Raw config containing group values and character defaults. 그룹 값과 캐릭터 기본값을 담은 원시 설정.
  */
 function toRawGroupConfig(group: GroupChatFields): RawCharacterConfig {
   return {
@@ -515,11 +507,11 @@ function toRawGroupConfig(group: GroupChatFields): RawCharacterConfig {
 
 /**
  * Reads and normalizes the active character or group configuration.
- * 활성 캐릭터 또는 그룹 설정을 읽고 정규화합니다.
+ * 활성 캐릭터 또는 그룹 설정을 읽고 정규화함.
  *
- * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
- * @param chaId - Character or group id. 캐릭터 또는 그룹 ID입니다.
- * @returns Normalized config, or null when unreadable. 정규화된 설정 또는 읽을 수 없으면 null입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @param chaId - Character or group id. 캐릭터 또는 그룹 ID.
+ * @returns Normalized config, or null when unreadable. 정규화된 설정, 읽을 수 없으면 null.
  */
 export async function readCharacterConfigData(
   sql: ISqlStorage,
@@ -549,11 +541,11 @@ export async function readCharacterConfigData(
 
 /**
  * Checks deep JSON equality for config field values.
- * 설정 필드 값의 깊은 JSON 동등성을 비교합니다.
+ * 설정 필드 값의 깊은 JSON 동등성을 비교함.
  *
- * @param previous - Previous field value. 이전 필드 값입니다.
- * @param current - Current field value. 현재 필드 값입니다.
- * @returns True when serialized values differ. 직렬화 값이 다르면 true입니다.
+ * @param previous - Previous field value. 이전 필드 값.
+ * @param current - Current field value. 현재 필드 값.
+ * @returns True when serialized values differ. 직렬화 값이 다르면 true.
  */
 function different(previous: unknown, current: unknown): boolean {
   return JSON.stringify(previous) !== JSON.stringify(current);
@@ -561,10 +553,10 @@ function different(previous: unknown, current: unknown): boolean {
 
 /**
  * Narrows an editor view value to the character-compatible union.
- * 편집기 화면 표시 값을 캐릭터 호환 유니온으로 좁힙니다.
+ * 편집기 화면 표시 값을 캐릭터 호환 유니온으로 좁힘.
  *
- * @param value - Editor view screen value. 편집기 화면 표시 값입니다.
- * @returns Character-compatible view screen. 캐릭터 호환 화면 표시 값입니다.
+ * @param value - Editor view screen value. 편집기 화면 표시 값.
+ * @returns Character-compatible view screen. 캐릭터 호환 화면 표시 값.
  */
 function toCharacterViewScreen(
   value: CharacterConfigViewScreen,
@@ -575,10 +567,10 @@ function toCharacterViewScreen(
 
 /**
  * Narrows an editor view value to the group-compatible union.
- * 편집기 화면 표시 값을 그룹 호환 유니온으로 좁힙니다.
+ * 편집기 화면 표시 값을 그룹 호환 유니온으로 좁힘.
  *
- * @param value - Editor view screen value. 편집기 화면 표시 값입니다.
- * @returns Group-compatible view screen. 그룹 호환 화면 표시 값입니다.
+ * @param value - Editor view screen value. 편집기 화면 표시 값.
+ * @returns Group-compatible view screen. 그룹 호환 화면 표시 값.
  */
 function toGroupViewScreen(
   value: CharacterConfigViewScreen,
@@ -596,11 +588,11 @@ function toGroupViewScreen(
 
 /**
  * Diffs core character text and identity fields into a patch.
- * 핵심 캐릭터 텍스트와 식별 필드 차이를 패치에 기록합니다.
+ * 핵심 캐릭터 텍스트와 식별 필드 차이를 패치에 기록함.
  *
- * @param patch - Patch accumulator. 패치 누적 객체입니다.
- * @param previous - Previous config. 이전 설정입니다.
- * @param current - Current config. 현재 설정입니다.
+ * @param patch - Patch accumulator. 패치 누적 객체.
+ * @param previous - Previous config. 이전 설정.
+ * @param current - Current config. 현재 설정.
  */
 function diffCharacterCore(
   patch: CharacterUpdate,
@@ -627,11 +619,11 @@ function diffCharacterCore(
 
 /**
  * Diffs general character metadata and toggle fields into a patch.
- * 일반 캐릭터 메타데이터와 토글 필드 차이를 패치에 기록합니다.
+ * 일반 캐릭터 메타데이터와 토글 필드 차이를 패치에 기록함.
  *
- * @param patch - Patch accumulator. 패치 누적 객체입니다.
- * @param previous - Previous config. 이전 설정입니다.
- * @param current - Current config. 현재 설정입니다.
+ * @param patch - Patch accumulator. 패치 누적 객체.
+ * @param previous - Previous config. 이전 설정.
+ * @param current - Current config. 현재 설정.
  */
 function diffCharacterMeta(
   patch: CharacterUpdate,
@@ -666,11 +658,11 @@ function diffCharacterMeta(
 
 /**
  * Diffs advanced text fields into a patch.
- * 고급 텍스트 필드 차이를 패치에 기록합니다.
+ * 고급 텍스트 필드 차이를 패치에 기록함.
  *
- * @param patch - Patch accumulator. 패치 누적 객체입니다.
- * @param previous - Previous config. 이전 설정입니다.
- * @param current - Current config. 현재 설정입니다.
+ * @param patch - Patch accumulator. 패치 누적 객체.
+ * @param previous - Previous config. 이전 설정.
+ * @param current - Current config. 현재 설정.
  */
 function diffCharacterText(
   patch: CharacterUpdate,
@@ -705,11 +697,11 @@ function diffCharacterText(
 
 /**
  * Diffs script, array, and structured character fields into a patch.
- * 스크립트, 배열, 구조화 캐릭터 필드 차이를 패치에 기록합니다.
+ * 스크립트, 배열, 구조화 캐릭터 필드 차이를 패치에 기록함.
  *
- * @param patch - Patch accumulator. 패치 누적 객체입니다.
- * @param previous - Previous config. 이전 설정입니다.
- * @param current - Current config. 현재 설정입니다.
+ * @param patch - Patch accumulator. 패치 누적 객체.
+ * @param previous - Previous config. 이전 설정.
+ * @param current - Current config. 현재 설정.
  */
 function diffCharacterStructured(
   patch: CharacterUpdate,
@@ -742,11 +734,11 @@ function diffCharacterStructured(
 
 /**
  * Diffs character assets and TTS mode fields into a patch.
- * 캐릭터 자산과 TTS 모드 필드 차이를 패치에 기록합니다.
+ * 캐릭터 자산과 TTS 모드 필드 차이를 패치에 기록함.
  *
- * @param patch - Patch accumulator. 패치 누적 객체입니다.
- * @param previous - Previous config. 이전 설정입니다.
- * @param current - Current config. 현재 설정입니다.
+ * @param patch - Patch accumulator. 패치 누적 객체.
+ * @param previous - Previous config. 이전 설정.
+ * @param current - Current config. 현재 설정.
  */
 function diffCharacterAssets(
   patch: CharacterUpdate,
@@ -781,11 +773,11 @@ function diffCharacterAssets(
 
 /**
  * Diffs TTS provider-specific fields into a patch.
- * TTS 제공자별 필드 차이를 패치에 기록합니다.
+ * TTS 제공자별 필드 차이를 패치에 기록함.
  *
- * @param patch - Patch accumulator. 패치 누적 객체입니다.
- * @param previous - Previous config. 이전 설정입니다.
- * @param current - Current config. 현재 설정입니다.
+ * @param patch - Patch accumulator. 패치 누적 객체.
+ * @param previous - Previous config. 이전 설정.
+ * @param current - Current config. 현재 설정.
  */
 function diffCharacterTts(
   patch: CharacterUpdate,
@@ -818,11 +810,11 @@ function diffCharacterTts(
 
 /**
  * Diffs nested metadata fields into a patch.
- * 중첩 메타데이터 필드 차이를 패치에 기록합니다.
+ * 중첩 메타데이터 필드 차이를 패치에 기록함.
  *
- * @param patch - Patch accumulator. 패치 누적 객체입니다.
- * @param previous - Previous config. 이전 설정입니다.
- * @param current - Current config. 현재 설정입니다.
+ * @param patch - Patch accumulator. 패치 누적 객체.
+ * @param previous - Previous config. 이전 설정.
+ * @param current - Current config. 현재 설정.
  */
 function diffCharacterDetails(
   patch: CharacterUpdate,
@@ -857,11 +849,11 @@ function diffCharacterDetails(
 
 /**
  * Builds a character update patch from two config snapshots.
- * 두 설정 스냅샷에서 캐릭터 갱신 패치를 만듭니다.
+ * 두 설정 스냅샷에서 캐릭터 갱신 패치를 만듦.
  *
- * @param previous - Previous config snapshot. 이전 설정 스냅샷입니다.
- * @param current - Current config snapshot. 현재 설정 스냅샷입니다.
- * @returns Character update patch. 캐릭터 갱신 패치입니다.
+ * @param previous - Previous config snapshot. 이전 설정 스냅샷.
+ * @param current - Current config snapshot. 현재 설정 스냅샷.
+ * @returns Character update patch. 캐릭터 갱신 패치.
  */
 export function buildCharacterConfigPatch(
   previous: CharacterConfigData,
@@ -880,11 +872,11 @@ export function buildCharacterConfigPatch(
 
 /**
  * Diffs primary group identity fields into a patch.
- * 주요 그룹 식별 필드 차이를 패치에 기록합니다.
+ * 주요 그룹 식별 필드 차이를 패치에 기록함.
  *
- * @param patch - Patch accumulator. 패치 누적 객체입니다.
- * @param previous - Previous config. 이전 설정입니다.
- * @param current - Current config. 현재 설정입니다.
+ * @param patch - Patch accumulator. 패치 누적 객체.
+ * @param previous - Previous config. 이전 설정.
+ * @param current - Current config. 현재 설정.
  */
 function diffGroupCore(
   patch: GroupChatUpdate,
@@ -915,11 +907,11 @@ function diffGroupCore(
 
 /**
  * Diffs group member ordering and talkness fields into a patch.
- * 그룹 구성원 순서와 발화량 필드 차이를 패치에 기록합니다.
+ * 그룹 구성원 순서와 발화량 필드 차이를 패치에 기록함.
  *
- * @param patch - Patch accumulator. 패치 누적 객체입니다.
- * @param previous - Previous config. 이전 설정입니다.
- * @param current - Current config. 현재 설정입니다.
+ * @param patch - Patch accumulator. 패치 누적 객체.
+ * @param previous - Previous config. 이전 설정.
+ * @param current - Current config. 현재 설정.
  */
 function diffGroupMembers(
   patch: GroupChatUpdate,
@@ -954,11 +946,11 @@ function diffGroupMembers(
 
 /**
  * Diffs miscellaneous group settings into a patch.
- * 기타 그룹 설정 차이를 패치에 기록합니다.
+ * 기타 그룹 설정 차이를 패치에 기록함.
  *
- * @param patch - Patch accumulator. 패치 누적 객체입니다.
- * @param previous - Previous config. 이전 설정입니다.
- * @param current - Current config. 현재 설정입니다.
+ * @param patch - Patch accumulator. 패치 누적 객체.
+ * @param previous - Previous config. 이전 설정.
+ * @param current - Current config. 현재 설정.
  */
 function diffGroupMisc(
   patch: GroupChatUpdate,
@@ -993,11 +985,11 @@ function diffGroupMisc(
 
 /**
  * Builds a group chat update patch from two config snapshots.
- * 두 설정 스냅샷에서 그룹 채팅 갱신 패치를 만듭니다.
+ * 두 설정 스냅샷에서 그룹 채팅 갱신 패치를 만듦.
  *
- * @param previous - Previous config snapshot. 이전 설정 스냅샷입니다.
- * @param current - Current config snapshot. 현재 설정 스냅샷입니다.
- * @returns Group chat update patch. 그룹 채팅 갱신 패치입니다.
+ * @param previous - Previous config snapshot. 이전 설정 스냅샷.
+ * @param current - Current config snapshot. 현재 설정 스냅샷.
+ * @returns Group chat update patch. 그룹 채팅 갱신 패치.
  */
 export function buildGroupConfigPatch(
   previous: CharacterConfigData,
@@ -1012,10 +1004,10 @@ export function buildGroupConfigPatch(
 
 /**
  * Converts editor config into the legacy character shape used by helpers.
- * 편집기 설정을 헬퍼가 사용하는 레거시 캐릭터 형태로 변환합니다.
+ * 편집기 설정을 헬퍼가 사용하는 레거시 캐릭터 형태로 변환함.
  *
- * @param config - Editable character config. 편집 가능한 캐릭터 설정입니다.
- * @returns Legacy character object. 레거시 캐릭터 객체입니다.
+ * @param config - Editable character config. 편집 가능한 캐릭터 설정.
+ * @returns Legacy character object. 레거시 캐릭터 객체.
  */
 export function toLegacyCharacter(config: CharacterConfigData): character {
   return {
@@ -1031,10 +1023,10 @@ export function toLegacyCharacter(config: CharacterConfigData): character {
 
 /**
  * Recomputes inlay-screen generation defaults for a character config.
- * 캐릭터 설정의 인레이 화면 생성 기본값을 다시 계산합니다.
+ * 캐릭터 설정의 인레이 화면 생성 기본값을 다시 계산함.
  *
- * @param config - Editable character config. 편집 가능한 캐릭터 설정입니다.
- * @returns Updated config. 갱신된 설정입니다.
+ * @param config - Editable character config. 편집 가능한 캐릭터 설정.
+ * @returns Updated config. 갱신된 설정.
  */
 export function updateConfigInlayScreen(
   config: CharacterConfigData,
@@ -1049,10 +1041,10 @@ export function updateConfigInlayScreen(
 
 /**
  * Loads Fish Speech models for the configured API key.
- * 설정된 API 키로 Fish Speech 모델을 불러옵니다.
+ * 설정된 API 키로 Fish Speech 모델을 불러옴.
  *
- * @param apiKey - Fish Speech API key. Fish Speech API 키입니다.
- * @returns Normalized model list, or empty on failure. 정규화된 모델 목록 또는 실패 시 빈 목록입니다.
+ * @param apiKey - Fish Speech API key. Fish Speech API 키.
+ * @returns Normalized model list, or empty on failure. 정규화된 모델 목록, 실패 시 빈 목록.
  */
 export async function loadFishSpeechModels(
   apiKey: string,
@@ -1075,19 +1067,18 @@ export async function loadFishSpeechModels(
   }
 }
 
-/** Persistence operation kind for an edited character/group config. */
-/** 편집된 캐릭터/그룹 설정의 영속 작업 종류입니다. */
+/** Persistence operation kind for an edited character/group config. 편집된 캐릭터/그룹 설정의 영속 작업 종류. */
 export type ConfigPersistencePlan =
   | { kind: "character"; patch: CharacterUpdate }
   | { kind: "group"; patch: GroupChatUpdate };
 
 /**
  * Builds the persistence operation for an edited character or group config.
- * 편집된 캐릭터 또는 그룹 설정의 영속 작업을 만듭니다.
+ * 편집된 캐릭터 또는 그룹 설정의 영속 작업을 만듦.
  *
- * @param previous - Previous config snapshot. 이전 설정 스냅샷입니다.
- * @param current - Current config snapshot. 현재 설정 스냅샷입니다.
- * @returns Persistence plan, or null when nothing changed. 영속 계획 또는 변경이 없으면 null입니다.
+ * @param previous - Previous config snapshot. 이전 설정 스냅샷.
+ * @param current - Current config snapshot. 현재 설정 스냅샷.
+ * @returns Persistence plan, or null when nothing changed. 영속 계획, 변경 없으면 null.
  */
 export function buildConfigPersistencePlan(
   previous: CharacterConfigData,
@@ -1103,10 +1094,10 @@ export function buildConfigPersistencePlan(
 
 /**
  * Checks whether a character update patch contains any keys.
- * 캐릭터 갱신 패치에 키가 있는지 확인합니다.
+ * 캐릭터 갱신 패치에 키가 있는지 확인함.
  *
- * @param patch - Character update patch. 캐릭터 갱신 패치입니다.
- * @returns True when at least one field changed. 하나 이상의 필드가 바뀌면 true입니다.
+ * @param patch - Character update patch. 캐릭터 갱신 패치.
+ * @returns True when at least one field changed. 하나 이상의 필드가 바뀌면 true.
  */
 export function hasPatchKeys(
   patch: CharacterUpdate | GroupChatUpdate,

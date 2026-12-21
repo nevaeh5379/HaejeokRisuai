@@ -30,9 +30,9 @@ let diffModulePromise: Promise<typeof import("diff")> | null = null;
 
 /**
  * Lazily loads the diff library.
- * diff 라이브러리를 지연 로드합니다.
+ * diff 라이브러리를 지연 로드함.
  *
- * @returns Promise resolving to the diff module. diff 모듈로 해결되는 프로미스입니다.
+ * @returns Promise resolving to the diff module. diff 모듈로 해결되는 프로미스.
  */
 function loadDiffModule() {
   return (diffModulePromise ??= import("diff"));
@@ -40,9 +40,9 @@ function loadDiffModule() {
 
 /**
  * Creates zeroed diff counts.
- * 0으로 초기화된 차이 집계를 생성합니다.
+ * 0으로 초기화된 차이 집계를 생성함.
  *
- * @returns Zeroed counts object. 0으로 초기화된 집계 객체입니다.
+ * @returns Zeroed counts object. 0으로 초기화된 집계 객체.
  */
 function emptyCounts(): DiffCounts {
   return { modifiedCount: 0, addedCount: 0, removedCount: 0 };
@@ -50,10 +50,10 @@ function emptyCounts(): DiffCounts {
 
 /**
  * Adds counts from one result into another.
- * 한 결과의 집계를 다른 결과에 더합니다.
+ * 한 결과의 집계를 다른 결과에 더함.
  *
- * @param target - Counts object to mutate. 변경할 집계 객체입니다.
- * @param source - Counts to add. 더할 집계입니다.
+ * @param target - Counts object to mutate. 변경할 집계 객체.
+ * @param source - Counts to add. 더할 집계.
  */
 function addCounts(target: DiffCounts, source: DiffCounts): void {
   target.modifiedCount += source.modifiedCount;
@@ -63,10 +63,10 @@ function addCounts(target: DiffCounts, source: DiffCounts): void {
 
 /**
  * Updates counts for a modify part under the active style.
- * 활성 스타일에 따라 수정 파트 집계를 갱신합니다.
+ * 활성 스타일에 따라 수정 파트 집계를 갱신함.
  *
- * @param counts - Counts to update. 갱신할 집계입니다.
- * @param style - Active diff style. 현재 차이 스타일입니다.
+ * @param counts - Counts to update. 갱신할 집계.
+ * @param style - Active diff style. 현재 차이 스타일.
  */
 function addModifyCounts(counts: DiffCounts, style: DiffStyle): void {
   if (style === 'intraline') {
@@ -79,11 +79,11 @@ function addModifyCounts(counts: DiffCounts, style: DiffStyle): void {
 
 /**
  * Computes intraline word tokens between two strings.
- * 두 문자열 사이의 인트라라인 단어 토큰을 계산합니다.
+ * 두 문자열 사이의 인트라라인 단어 토큰을 계산함.
  *
- * @param string1 - Original text. 원본 텍스트입니다.
- * @param string2 - Updated text. 갱신된 텍스트입니다.
- * @returns Word token list. 단어 토큰 목록입니다.
+ * @param string1 - Original text. 원본 텍스트.
+ * @param string2 - Updated text. 갱신된 텍스트.
+ * @returns Word token list. 단어 토큰 목록.
  */
 async function diffIntralineTokens(string1: string, string2: string): Promise<WordToken[]> {
   const diff = await loadDiffModule();
@@ -97,10 +97,10 @@ async function diffIntralineTokens(string1: string, string2: string): Promise<Wo
 
 /**
  * Builds same-card body lines.
- * 동일 카드의 본문 라인을 생성합니다.
+ * 동일 카드의 본문 라인을 생성함.
  *
- * @param card - Unchanged prompt card. 변경되지 않은 프롬프트 카드입니다.
- * @returns Same-card body diff. 동일 카드 본문 차이입니다.
+ * @param card - Unchanged prompt card. 변경되지 않은 프롬프트 카드.
+ * @returns Same-card body diff. 동일 카드 본문 차이.
  */
 function sameCardBodyDiff(card: PromptCard): CardBodyDiff {
   const lines = cardsToLines([card]);
@@ -115,12 +115,12 @@ function sameCardBodyDiff(card: PromptCard): CardBodyDiff {
 
 /**
  * Computes card-level body diffs.
- * 카드 수준 본문 차이를 계산합니다.
+ * 카드 수준 본문 차이를 계산함.
  *
- * @param prompt1 - Original prompt cards. 원본 프롬프트 카드입니다.
- * @param prompt2 - Updated prompt cards. 갱신된 프롬프트 카드입니다.
- * @param style - Active diff style. 현재 차이 스타일입니다.
- * @returns Card view diff result. 카드 보기 차이 결과입니다.
+ * @param prompt1 - Original prompt cards. 원본 프롬프트 카드.
+ * @param prompt2 - Updated prompt cards. 갱신된 프롬프트 카드.
+ * @param style - Active diff style. 현재 차이 스타일.
+ * @returns Card view diff result. 카드 보기 차이 결과.
  */
 export async function computeCardViewDiff(
   prompt1: PromptCard[],
@@ -158,11 +158,11 @@ export async function computeCardViewDiff(
 
 /**
  * Creates a paired removed/added card block.
- * 제거/추가 카드 쌍 블록을 생성합니다.
+ * 제거/추가 카드 쌍 블록을 생성함.
  *
- * @param leftParts - Removed cards. 제거된 카드입니다.
- * @param rightParts - Added cards. 추가된 카드입니다.
- * @returns Parts and counts for the pair. 쌍에 대한 파트와 집계입니다.
+ * @param leftParts - Removed cards. 제거된 카드.
+ * @param rightParts - Added cards. 추가된 카드.
+ * @returns Parts and counts for the pair. 쌍에 대한 파트와 집계.
  */
 function pairRemovedAddedCards(leftParts: PromptCard[], rightParts: PromptCard[]): {
   parts: CardDiffSummaryPart[];
@@ -197,11 +197,11 @@ function pairRemovedAddedCards(leftParts: PromptCard[], rightParts: PromptCard[]
 
 /**
  * Computes card-level diff between two prompt card arrays.
- * 두 프롬프트 카드 배열 사이의 카드 수준 차이를 계산합니다.
+ * 두 프롬프트 카드 배열 사이의 카드 수준 차이를 계산함.
  *
- * @param prompt1 - Original prompt cards. 원본 프롬프트 카드입니다.
- * @param prompt2 - Updated prompt cards. 갱신된 프롬프트 카드입니다.
- * @returns Card diff summary. 카드 차이 요약입니다.
+ * @param prompt1 - Original prompt cards. 원본 프롬프트 카드.
+ * @param prompt2 - Updated prompt cards. 갱신된 프롬프트 카드.
+ * @returns Card diff summary. 카드 차이 요약.
  */
 interface CardArrayChange {
   added?: boolean;
@@ -211,12 +211,12 @@ interface CardArrayChange {
 
 /**
  * Appends add/remove card parts and updates counts.
- * 추가/제거 카드 파트를 추가하고 집계를 갱신합니다.
+ * 추가/제거 카드 파트를 추가하고 집계를 갱신함.
  *
- * @param parts - Target summary parts. 대상 요약 파트입니다.
- * @param counts - Counts to update. 갱신할 집계입니다.
- * @param cards - Cards to append. 추가할 카드입니다.
- * @param kind - Add or remove kind. 추가 또는 제거 종류입니다.
+ * @param parts - Target summary parts. 대상 요약 파트.
+ * @param counts - Counts to update. 갱신할 집계.
+ * @param cards - Cards to append. 추가할 카드.
+ * @param kind - Add or remove kind. 추가 또는 제거 종류.
  */
 function appendSummaryCards(
   parts: CardDiffSummaryPart[],
@@ -233,13 +233,13 @@ function appendSummaryCards(
 
 /**
  * Processes one card change entry and returns the last consumed index.
- * 카드 변경 항목 하나를 처리하고 마지막으로 소비한 인덱스를 반환합니다.
+ * 카드 변경 항목 하나를 처리하고 마지막으로 소비한 인덱스를 반환함.
  *
- * @param arrayDiffs - Card change list. 카드 변경 목록입니다.
- * @param index - Current index. 현재 인덱스입니다.
- * @param parts - Target summary parts. 대상 요약 파트입니다.
- * @param counts - Counts to update. 갱신할 집계입니다.
- * @returns Last consumed index. 마지막으로 소비한 인덱스입니다.
+ * @param arrayDiffs - Card change list. 카드 변경 목록.
+ * @param index - Current index. 현재 인덱스.
+ * @param parts - Target summary parts. 대상 요약 파트.
+ * @param counts - Counts to update. 갱신할 집계.
+ * @returns Last consumed index. 마지막으로 소비한 인덱스.
  */
 function processCardChange(
   arrayDiffs: CardArrayChange[],
@@ -271,11 +271,11 @@ function processCardChange(
 
 /**
  * Computes card-level diff between two prompt card arrays.
- * 두 프롬프트 카드 배열 사이의 카드 수준 차이를 계산합니다.
+ * 두 프롬프트 카드 배열 사이의 카드 수준 차이를 계산함.
  *
- * @param prompt1 - Original prompt cards. 원본 프롬프트 카드입니다.
- * @param prompt2 - Updated prompt cards. 갱신된 프롬프트 카드입니다.
- * @returns Card diff summary. 카드 차이 요약입니다.
+ * @param prompt1 - Original prompt cards. 원본 프롬프트 카드.
+ * @param prompt2 - Updated prompt cards. 갱신된 프롬프트 카드.
+ * @returns Card diff summary. 카드 차이 요약.
  */
 async function computeDiffCardLine(prompt1: PromptCard[], prompt2: PromptCard[]): Promise<CardDiffSummary> {
   const diff = await loadDiffModule();
@@ -292,11 +292,11 @@ async function computeDiffCardLine(prompt1: PromptCard[], prompt2: PromptCard[])
 
 /**
  * Picks a line by optional index.
- * 선택적 인덱스로 라인을 선택합니다.
+ * 선택적 인덱스로 라인을 선택함.
  *
- * @param lines - Source lines. 원본 라인입니다.
- * @param index - Optional index. 선택적 인덱스입니다.
- * @returns Line or null. 라인 또는 null입니다.
+ * @param lines - Source lines. 원본 라인.
+ * @param index - Optional index. 선택적 인덱스.
+ * @returns Line or null. 라인 또는 null.
  */
 function pickLine(lines: PromptLine[], index: number | null): PromptLine | null {
   if (index === null) return null;
@@ -305,12 +305,12 @@ function pickLine(lines: PromptLine[], index: number | null): PromptLine | null 
 
 /**
  * Appends simple line-by-line parts and returns their counts.
- * 단순 라인 단위 파트를 추가하고 집계를 반환합니다.
+ * 단순 라인 단위 파트를 추가하고 집계를 반환함.
  *
- * @param parts - Target part list. 대상 파트 목록입니다.
- * @param lines - Source lines. 원본 라인입니다.
- * @param kind - Simple diff kind. 단순 차이 종류입니다.
- * @returns Counts for appended parts. 추가된 파트의 집계입니다.
+ * @param parts - Target part list. 대상 파트 목록.
+ * @param lines - Source lines. 원본 라인.
+ * @param kind - Simple diff kind. 단순 차이 종류.
+ * @returns Counts for appended parts. 추가된 파트의 집계.
  */
 function appendLineParts(
   parts: DiffPart[],
@@ -328,12 +328,12 @@ function appendLineParts(
 
 /**
  * Diffs a large replaced block with direct pairing.
- * 큰 교체 블록을 직접 쌍으로 비교합니다.
+ * 큰 교체 블록을 직접 쌍으로 비교함.
  *
- * @param leftLines - Removed lines. 제거된 라인입니다.
- * @param rightLines - Added lines. 추가된 라인입니다.
- * @param style - Active diff style. 현재 차이 스타일입니다.
- * @returns Diff result for the block. 블록의 차이 결과입니다.
+ * @param leftLines - Removed lines. 제거된 라인.
+ * @param rightLines - Added lines. 추가된 라인.
+ * @param style - Active diff style. 현재 차이 스타일.
+ * @returns Diff result for the block. 블록의 차이 결과.
  */
 async function diffLargeLineReplacement(
   leftLines: PromptLine[],
@@ -357,11 +357,11 @@ async function diffLargeLineReplacement(
 
 /**
  * Resolves an optional DP band width.
- * 선택적 DP 밴드 폭을 결정합니다.
+ * 선택적 DP 밴드 폭을 결정함.
  *
- * @param bandWidth - Requested band width. 요청된 밴드 폭입니다.
- * @param maxLength - Maximum sequence length. 최대 시퀀스 길이입니다.
- * @returns Effective band width or null. 적용 밴드 폭 또는 null입니다.
+ * @param bandWidth - Requested band width. 요청된 밴드 폭.
+ * @param maxLength - Maximum sequence length. 최대 시퀀스 길이.
+ * @returns Effective band width or null. 적용 밴드 폭 또는 null.
  */
 function resolveBandWidth(bandWidth: number | null, maxLength: number): number | null {
   if (bandWidth === null) return null;
@@ -372,12 +372,12 @@ function resolveBandWidth(bandWidth: number | null, maxLength: number): number |
 
 /**
  * Diffs a replaced block using DP alignment.
- * DP 정렬을 사용하여 교체 블록을 비교합니다.
+ * DP 정렬을 사용하여 교체 블록을 비교함.
  *
- * @param leftLines - Removed lines. 제거된 라인입니다.
- * @param rightLines - Added lines. 추가된 라인입니다.
- * @param style - Active diff style. 현재 차이 스타일입니다.
- * @returns Diff result for the block. 블록의 차이 결과입니다.
+ * @param leftLines - Removed lines. 제거된 라인.
+ * @param rightLines - Added lines. 추가된 라인.
+ * @param style - Active diff style. 현재 차이 스타일.
+ * @returns Diff result for the block. 블록의 차이 결과.
  */
 async function diffAlignedLineReplacement(
   leftLines: PromptLine[],
@@ -412,12 +412,12 @@ async function diffAlignedLineReplacement(
 
 /**
  * Computes line-by-line diff between two prompt line arrays.
- * 두 프롬프트 라인 배열 사이의 라인 단위 차이를 계산합니다.
+ * 두 프롬프트 라인 배열 사이의 라인 단위 차이를 계산함.
  *
- * @param prompt1 - Original prompt lines. 원본 프롬프트 라인입니다.
- * @param prompt2 - Updated prompt lines. 갱신된 프롬프트 라인입니다.
- * @param style - Active diff style. 현재 차이 스타일입니다.
- * @returns Line-by-line diff result. 라인 단위 차이 결과입니다.
+ * @param prompt1 - Original prompt lines. 원본 프롬프트 라인.
+ * @param prompt2 - Updated prompt lines. 갱신된 프롬프트 라인.
+ * @param style - Active diff style. 현재 차이 스타일.
+ * @returns Line-by-line diff result. 라인 단위 차이 결과.
  */
 async function computeDiffLineByLine(
   prompt1: PromptLine[],
@@ -461,12 +461,12 @@ async function computeDiffLineByLine(
 
 /**
  * Computes a flat text diff.
- * 평면 텍스트 차이를 계산합니다.
+ * 평면 텍스트 차이를 계산함.
  *
- * @param prompt1 - Original text. 원본 텍스트입니다.
- * @param prompt2 - Updated text. 갱신된 텍스트입니다.
- * @param style - Active diff style. 현재 차이 스타일입니다.
- * @returns Flat diff result. 평면 차이 결과입니다.
+ * @param prompt1 - Original text. 원본 텍스트.
+ * @param prompt2 - Updated text. 갱신된 텍스트.
+ * @param style - Active diff style. 현재 차이 스타일.
+ * @returns Flat diff result. 평면 차이 결과.
  */
 export async function computeDiffFlat(
   prompt1: string,
@@ -511,10 +511,10 @@ export async function computeDiffFlat(
 
 /**
  * Normalizes text for similarity comparison.
- * 유사도 비교용으로 텍스트를 정규화합니다.
+ * 유사도 비교용으로 텍스트를 정규화함.
  *
- * @param s - Raw text. 원시 텍스트입니다.
- * @returns Normalized text. 정규화된 텍스트입니다.
+ * @param s - Raw text. 원시 텍스트.
+ * @returns Normalized text. 정규화된 텍스트.
  */
 function normalizeText(s: string): string {
   return s.trim().replace(/^[\s>*\-•]+/, "").replace(/\s+/g, " ").replace(/[!?.,]+$/, "").toLowerCase();
@@ -522,10 +522,10 @@ function normalizeText(s: string): string {
 
 /**
  * Builds a bigram frequency profile.
- * 바이그램 빈도 프로필을 생성합니다.
+ * 바이그램 빈도 프로필을 생성함.
  *
- * @param s - Input string. 입력 문자열입니다.
- * @returns Bigram profile. 바이그램 프로필입니다.
+ * @param s - Input string. 입력 문자열.
+ * @returns Bigram profile. 바이그램 프로필.
  */
 function buildBigramProfile(s: string): BigramProfile {
   const len = s.length;
@@ -539,10 +539,10 @@ function buildBigramProfile(s: string): BigramProfile {
 
 /**
  * Prepares prompt lines for similarity scoring.
- * 유사도 점수 계산을 위해 프롬프트 라인을 준비합니다.
+ * 유사도 점수 계산을 위해 프롬프트 라인을 준비함.
  *
- * @param lines - Prompt lines to prepare. 준비할 프롬프트 라인입니다.
- * @returns Prepared lines. 준비된 라인입니다.
+ * @param lines - Prompt lines to prepare. 준비할 프롬프트 라인.
+ * @returns Prepared lines. 준비된 라인.
  */
 function prepareLines(lines: PromptLine[]): PreparedLine[] {
   return lines.map((l) => {
@@ -561,11 +561,11 @@ function prepareLines(lines: PromptLine[]): PreparedLine[] {
 
 /**
  * Computes Dice coefficient from two bigram profiles.
- * 두 바이그램 프로필에서 Dice 계수를 계산합니다.
+ * 두 바이그램 프로필에서 Dice 계수를 계산함.
  *
- * @param a - First profile. 첫 번째 프로필입니다.
- * @param b - Second profile. 두 번째 프로필입니다.
- * @returns Similarity score. 유사도 점수입니다.
+ * @param a - First profile. 첫 번째 프로필.
+ * @param b - Second profile. 두 번째 프로필.
+ * @returns Similarity score. 유사도 점수.
  */
 function diceFromProfiles(a: BigramProfile, b: BigramProfile): number {
   if (a.total === 0 || b.total === 0) return 0;
@@ -584,11 +584,11 @@ function diceFromProfiles(a: BigramProfile, b: BigramProfile): number {
 
 /**
  * Scores common prefix and suffix overlap.
- * 공통 접두사 및 접미사 겹침을 점수화합니다.
+ * 공통 접두사 및 접미사 겹침을 점수화함.
  *
- * @param a - First string. 첫 번째 문자열입니다.
- * @param b - Second string. 두 번째 문자열입니다.
- * @returns Overlap score. 겹침 점수입니다.
+ * @param a - First string. 첫 번째 문자열.
+ * @param b - Second string. 두 번째 문자열.
+ * @returns Overlap score. 겹침 점수.
  */
 function prefixSuffixScore(a: string, b: string): number {
   const la = a.length;
@@ -614,11 +614,11 @@ const DICE_WEIGHT = 0.6;
 
 /**
  * Mixes prefix/suffix and Dice scores.
- * 접두사/접미사 점수와 Dice 점수를 혼합합니다.
+ * 접두사/접미사 점수와 Dice 점수를 혼합함.
  *
- * @param ps - Prefix/suffix score. 접두사/접미사 점수입니다.
- * @param dice - Dice score. Dice 점수입니다.
- * @returns Mixed score. 혼합 점수입니다.
+ * @param ps - Prefix/suffix score. 접두사/접미사 점수.
+ * @param dice - Dice score. Dice 점수.
+ * @returns Mixed score. 혼합 점수.
  */
 function mixScore(ps: number, dice: number): number {
   return PS_WEIGHT * ps + DICE_WEIGHT * dice;
@@ -626,11 +626,11 @@ function mixScore(ps: number, dice: number): number {
 
 /**
  * Reports whether both lines have comparable non-empty content.
- * 두 라인 모두 비교 가능한 비어 있지 않은 내용이 있는지 확인합니다.
+ * 두 라인 모두 비교 가능한 비어 있지 않은 내용이 있는지 확인함.
  *
- * @param a - First prepared line. 첫 번째 준비된 라인입니다.
- * @param b - Second prepared line. 두 번째 준비된 라인입니다.
- * @returns Whether both have content. 둘 다 내용이 있는지 여부입니다.
+ * @param a - First prepared line. 첫 번째 준비된 라인.
+ * @param b - Second prepared line. 두 번째 준비된 라인.
+ * @returns Whether both have content. 둘 다 내용이 있는지 여부.
  */
 function hasComparableContent(a: PreparedLine, b: PreparedLine): boolean {
   return a.trimmedLen !== 0 && b.trimmedLen !== 0;
@@ -638,11 +638,11 @@ function hasComparableContent(a: PreparedLine, b: PreparedLine): boolean {
 
 /**
  * Computes upper-bound similarity components.
- * 상한 유사도 구성 요소를 계산합니다.
+ * 상한 유사도 구성 요소를 계산함.
  *
- * @param a - First prepared line. 첫 번째 준비된 라인입니다.
- * @param b - Second prepared line. 두 번째 준비된 라인입니다.
- * @returns Bounds used for early rejection. 조기 제외에 사용할 상한입니다.
+ * @param a - First prepared line. 첫 번째 준비된 라인.
+ * @param b - Second prepared line. 두 번째 준비된 라인.
+ * @returns Bounds used for early rejection. 조기 제외에 사용할 상한.
  */
 function similarityBounds(a: PreparedLine, b: PreparedLine): {
   psUpperBound: number;
@@ -662,12 +662,12 @@ function similarityBounds(a: PreparedLine, b: PreparedLine): {
 
 /**
  * Computes line similarity score above a threshold.
- * 임계값 이상의 라인 유사도 점수를 계산합니다.
+ * 임계값 이상의 라인 유사도 점수를 계산함.
  *
- * @param a - First prepared line. 첫 번째 준비된 라인입니다.
- * @param b - Second prepared line. 두 번째 준비된 라인입니다.
- * @param threshold - Minimum accepted similarity. 허용 최소 유사도입니다.
- * @returns Similarity score or 0 when below threshold. 임계값 미만이면 0입니다.
+ * @param a - First prepared line. 첫 번째 준비된 라인.
+ * @param b - Second prepared line. 두 번째 준비된 라인.
+ * @param threshold - Minimum accepted similarity. 허용 최소 유사도.
+ * @returns Similarity score or 0 when below threshold. 임계값 미만이면 0.
  */
 function lineSimilarity(a: PreparedLine, b: PreparedLine, threshold: number): number {
   if (!hasComparableContent(a, b)) return 0;
@@ -697,13 +697,13 @@ interface DpContext {
 
 /**
  * Resolves the j-range for a banded DP row.
- * 밴드 DP 행의 j 범위를 결정합니다.
+ * 밴드 DP 행의 j 범위를 결정함.
  *
- * @param i - Current row index. 현재 행 인덱스입니다.
- * @param m - Right sequence length. 오른쪽 시퀀스 길이입니다.
- * @param bandWidth - Effective band width. 적용 밴드 폭입니다.
- * @param diagSlope - Diagonal slope. 대각선 기울기입니다.
- * @returns Row range bounds. 행 범위 경계입니다.
+ * @param i - Current row index. 현재 행 인덱스.
+ * @param m - Right sequence length. 오른쪽 시퀀스 길이.
+ * @param bandWidth - Effective band width. 적용 밴드 폭.
+ * @param diagSlope - Diagonal slope. 대각선 기울기.
+ * @returns Row range bounds. 행 범위 경계.
  */
 function getRowRange(i: number, m: number, bandWidth: number, diagSlope: number): {
   start: number;
@@ -718,11 +718,11 @@ function getRowRange(i: number, m: number, bandWidth: number, diagSlope: number)
 
 /**
  * Updates one DP cell.
- * DP 셀 하나를 갱신합니다.
+ * DP 셀 하나를 갱신함.
  *
- * @param ctx - DP computation context. DP 계산 컨텍스트입니다.
- * @param i - Row index. 행 인덱스입니다.
- * @param j - Column index. 열 인덱스입니다.
+ * @param ctx - DP computation context. DP 계산 컨텍스트.
+ * @param i - Row index. 행 인덱스.
+ * @param j - Column index. 열 인덱스.
  */
 function updateDpCell(ctx: DpContext, i: number, j: number): void {
   const stride = ctx.m + 1;
@@ -750,13 +750,13 @@ function updateDpCell(ctx: DpContext, i: number, j: number): void {
 
 /**
  * Backtracks DP directions into matched pairs.
- * DP 방향을 역추적하여 매칭 쌍으로 변환합니다.
+ * DP 방향을 역추적하여 매칭 쌍으로 변환함.
  *
- * @param dirs - DP direction table. DP 방향 테이블입니다.
- * @param n - Left sequence length. 왼쪽 시퀀스 길이입니다.
- * @param m - Right sequence length. 오른쪽 시퀀스 길이입니다.
- * @param stride - Row stride. 행 보폭입니다.
- * @returns Matched pairs in order. 순서대로 매칭된 쌍입니다.
+ * @param dirs - DP direction table. DP 방향 테이블.
+ * @param n - Left sequence length. 왼쪽 시퀀스 길이.
+ * @param m - Right sequence length. 오른쪽 시퀀스 길이.
+ * @param stride - Row stride. 행 보폭.
+ * @returns Matched pairs in order. 순서대로 매칭된 쌍.
  */
 function collectDpPairs(dirs: Uint8Array, n: number, m: number, stride: number): Pair[] {
   const pairs: Pair[] = [];
@@ -785,13 +785,13 @@ function collectDpPairs(dirs: Uint8Array, n: number, m: number, stride: number):
 
 /**
  * Aligns two prompt line sequences with dynamic programming.
- * 동적 계획법으로 두 프롬프트 라인 시퀀스를 정렬합니다.
+ * 동적 계획법으로 두 프롬프트 라인 시퀀스를 정렬함.
  *
- * @param leftOrig - Original lines. 원본 라인입니다.
- * @param rightOrig - Updated lines. 갱신된 라인입니다.
- * @param threshold - Minimum similarity threshold. 최소 유사도 임계값입니다.
- * @param bandWidth - Optional band width. 선택적 밴드 폭입니다.
- * @returns Matched line pairs. 매칭된 라인 쌍입니다.
+ * @param leftOrig - Original lines. 원본 라인.
+ * @param rightOrig - Updated lines. 갱신된 라인.
+ * @param threshold - Minimum similarity threshold. 최소 유사도 임계값.
+ * @param bandWidth - Optional band width. 선택적 밴드 폭.
+ * @returns Matched line pairs. 매칭된 라인 쌍.
  */
 function alignByDP(
   leftOrig: PromptLine[],
@@ -826,12 +826,12 @@ function alignByDP(
 
 /**
  * Builds alignment cells from anchor pairs.
- * 앵커 쌍으로부터 정렬 셀을 생성합니다.
+ * 앵커 쌍으로부터 정렬 셀을 생성함.
  *
- * @param nLeft - Left line count. 왼쪽 라인 수입니다.
- * @param nRight - Right line count. 오른쪽 라인 수입니다.
- * @param pairs - Anchor pairs. 앵커 쌍입니다.
- * @returns Alignment cells. 정렬 셀입니다.
+ * @param nLeft - Left line count. 왼쪽 라인 수.
+ * @param nRight - Right line count. 오른쪽 라인 수.
+ * @param pairs - Anchor pairs. 앵커 쌍.
+ * @returns Alignment cells. 정렬 셀.
  */
 function buildAlignmentFromAnchorPair(nLeft: number, nRight: number, pairs: Pair[]): PairCell[] {
   const cells: PairCell[] = [];

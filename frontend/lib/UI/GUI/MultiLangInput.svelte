@@ -15,10 +15,10 @@
      * the bound parent `value` on mount.
      *
      * 마운트 시 부모와 바인딩된 `value`를 변경하지 않고 다국어 문자열을 편집
-     * 가능한 언어 맵으로 파싱합니다.
+     * 가능한 언어 맵으로 파싱함.
      *
-     * @param raw - Raw multilang string. 원본 다국어 문자열입니다.
-     * @returns Normalized language-to-text map. 정규화된 언어별 텍스트 맵입니다.
+     * @param raw - Raw multilang string. 원본 다국어 문자열.
+     * @returns Normalized language-to-text map. 정규화된 언어별 텍스트 맵.
      */
     const parseForEdit = (raw: string): { [code: string]: string } => {
         const next = parseMultilangString(raw);

@@ -60,9 +60,9 @@ import {
 
   /**
    * Persists the global illustration settings in root settings storage.
-   * 범용 삽화 설정을 루트 설정 저장소에 저장합니다.
+   * 범용 삽화 설정을 루트 설정 저장소에 저장함.
    *
-   * @param next - Complete illustration settings to save. 저장할 전체 삽화 설정입니다.
+   * @param next - Complete illustration settings to save. 저장할 전체 삽화 설정.
    */
   async function saveGlobalIllustration(next: IllustrationSettings): Promise<void> {
     const sql = await getSqlStorage();
@@ -71,10 +71,10 @@ import {
 
   /**
    * Persists illustration overrides on a specific character.
-   * 특정 캐릭터의 삽화 변경값을 저장합니다.
+   * 특정 캐릭터의 삽화 변경값을 저장함.
    *
-   * @param chaId - Character ID to update. 갱신할 캐릭터 ID입니다.
-   * @param illustration - Character illustration overrides. 캐릭터 삽화 변경값입니다.
+   * @param chaId - Character ID to update. 갱신할 캐릭터 ID.
+   * @param illustration - Character illustration overrides. 캐릭터 삽화 변경값.
    */
   async function saveCharacterIllustration(
     chaId: string,
@@ -86,11 +86,10 @@ import {
 
   /**
    * Updates the global setting or a character override to restore inheritance.
+   * 범용 설정을 갱신하거나 캐릭터 변경값을 삭제해 상속을 복원함.
    *
-   * 한국어: 범용 설정을 갱신하거나 캐릭터 변경값을 삭제해 상속을 복원하는 함수.
-   *
-   * @param key - Illustration setting being edited. / 편집할 삽화 설정 키.
-   * @param value - New value, or undefined to inherit for a character. / 새 값 또는 캐릭터 상속 복원용 undefined.
+   * @param key - Illustration setting being edited. 편집할 삽화 설정 키.
+   * @param value - New value, or undefined to inherit for a character. 새 값, 캐릭터 상속 복원 시 undefined.
    */
   function set<K extends keyof IllustrationSettings>(key: K, value: IllustrationSettings[K] | undefined) {
     if (characterId) {
@@ -119,9 +118,9 @@ import {
 
   /**
    * Updates tag request mode from a raw select value.
-   * 원시 선택 값에서 태그 요청 모드를 갱신합니다.
+   * 원시 선택 값에서 태그 요청 모드를 갱신함.
    *
-   * @param value - Raw select value. 원시 선택 값입니다.
+   * @param value - Raw select value. 원시 선택 값.
    */
   function setTagRequestMode(value: string): void {
     if (value === "inherit") {
@@ -145,8 +144,7 @@ import {
   const texts = ["markerInstructions", "tagInstructions", "basePrompt", "negativePrompt"] as const;
   /**
    * Explicit lookup maps from Paraglide message functions, keyed by tag request mode and setting key.
-   *
-   * 한국어: 태그 요청 모드 및 설정 키별 Paraglide 메시지 함수의 명시적 조회 맵.
+   * 태그 요청 모드 및 설정 키별 Paraglide 메시지 함수의 명시적 조회 맵.
    */
   const tagRequestModeMessages: Record<NonNullable<IllustrationSettings["tagRequestMode"]>, () => string> = {
     sequential: m.illustration_sequential,

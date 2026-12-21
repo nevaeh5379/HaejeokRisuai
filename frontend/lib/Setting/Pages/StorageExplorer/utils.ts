@@ -128,57 +128,73 @@ export interface AnalysisResult {
   assetUsageMap: AssetUsageMap;
 }
 
-/** Detail fields batch-loaded for characters during analysis.
- * 분석 중 캐릭터에 대해 일괄 로드되는 상세 필드입니다. */
+/**
+ * Detail fields batch-loaded for characters during analysis.
+ * 분석 중 캐릭터에 대해 일괄 로드되는 상세 필드.
+ */
 type CharacterDetail = Pick<
   CharacterFields,
   "emotionImages" | "additionalAssets" | "ccAssets" | "gptSoVitsConfig" | "vits"
 >;
 
-/** Character list row hydrated with batch-loaded detail fields.
- * 일괄 로드된 상세 필드로 보강된 캐릭터 목록 행입니다. */
+/**
+ * Character list row hydrated with batch-loaded detail fields.
+ * 일괄 로드된 상세 필드로 보강된 캐릭터 목록 행.
+ */
 type HydratedCharacter = SqlCharacterListItem & Partial<CharacterDetail>;
 
-/** Module row requested from the module list endpoint.
- * 모듈 목록 엔드포인트에서 요청한 모듈 행입니다. */
+/**
+ * Module row requested from the module list endpoint.
+ * 모듈 목록 엔드포인트에서 요청한 모듈 행.
+ */
 type ModuleListItem = Pick<
   ModuleFields,
   "name" | "assets" | "icon"
 > & { id: string; position: number };
 
-/** Persona row requested from the persona list endpoint.
- * 페르소나 목록 엔드포인트에서 요청한 페르소나 행입니다. */
+/**
+ * Persona row requested from the persona list endpoint.
+ * 페르소나 목록 엔드포인트에서 요청한 페르소나 행.
+ */
 type PersonaListItem = Pick<
   PersonaFields,
   "name" | "icon" | "embeddedModule"
 > & { id: string; position: number };
 
-/** Module source entry: either a stored module or a persona-embedded one.
- * 모듈 출처 항목: 저장된 모듈 또는 페르소나 내장 모듈입니다. */
+/**
+ * Module source entry: either a stored module or a persona-embedded one.
+ * 모듈 출처 항목: 저장된 모듈 또는 페르소나 내장 모듈.
+ */
 type ModuleEntry = {
   module: ModuleListItem | RisuModule;
   storageId: string;
   displayName: string;
 };
 
-/** Shared mutable state threaded through the whole analysis.
- * 분석 전체에 걸쳐 전달되는 공유 가변 상태입니다. */
+/**
+ * Shared mutable state threaded through the whole analysis.
+ * 분석 전체에 걸쳐 전달되는 공유 가변 상태.
+ */
 interface AnalysisContext {
   assetMap: Map<string, NodeStorageAssetItem>;
   assetUsageMap: AssetUsageMap;
   referencedKeys: Set<string>;
 }
 
-/** Ownership metadata recorded for every asset usage.
- * 모든 에셋 사용에 대해 기록되는 소유권 메타데이터입니다. */
+/**
+ * Ownership metadata recorded for every asset usage.
+ * 모든 에셋 사용에 대해 기록되는 소유권 메타데이터.
+ */
 interface UsageOwner {
   ownerId: string;
   ownerName: string;
   ownerType: AssetUsageInfo["ownerType"];
 }
 
-/** Input for adding one asset to a collector.
- * 컬렉터에 에셋 하나를 추가하기 위한 입력입니다. */
+/**
+ * Input for adding one asset to a collector.
+ * 컬렉터에 에셋 하나를 추가하기 위한 입력.
+ */
 interface AddAssetInput {
   key: string | undefined;
   type: BotAssetItem["type"];
@@ -187,15 +203,19 @@ interface AddAssetInput {
   extension?: string;
 }
 
-/** Deduplicating asset collector bound to one owner.
- * 하나의 소유자에 바인딩된 중복 제거 에셋 컬렉터입니다. */
+/**
+ * Deduplicating asset collector bound to one owner.
+ * 하나의 소유자에 바인딩된 중복 제거 에셋 컬렉터.
+ */
 interface AssetCollector {
   assets: BotAssetItem[];
   add(input: AddAssetInput): string | undefined;
 }
 
-/** Resolves the effective extension of an asset from its metadata.
- * 에셋 메타데이터로부터 에셋의 유효한 확장자를 해석합니다. */
+/**
+ * Resolves the effective extension of an asset from its metadata.
+ * 에셋 메타데이터에서 유효한 확장자를 해석함.
+ */
 type ExtensionResolver = (
   extension: string | undefined,
   originalName: string,
@@ -203,11 +223,11 @@ type ExtensionResolver = (
 
 /**
  * Records one asset usage, deduplicating identical usages per key candidate.
- * 에셋 사용 하나를 기록하며, 각 키 후보별로 동일한 사용을 중복 제거합니다.
+ * 에셋 사용 하나를 기록하며, 각 키 후보별로 동일한 사용을 중복 제거함.
  *
- * @param ctx - Shared analysis context. / 공유 분석 컨텍스트.
- * @param key - Referenced asset key, if any. / 참조된 에셋 키(있는 경우).
- * @param usage - Usage metadata to record. / 기록할 사용 메타데이터.
+ * @param ctx - Shared analysis context. 공유 분석 컨텍스트.
+ * @param key - Referenced asset key, if any. 참조된 에셋 키(있는 경우).
+ * @param usage - Usage metadata to record. 기록할 사용 메타데이터.
  */
 function recordUsage(
   ctx: AnalysisContext,
@@ -231,8 +251,10 @@ function recordUsage(
   }
 }
 
-/** Result of matching an asset key against the asset map.
- * 에셋 키를 에셋 맵과 대조한 결과입니다. */
+/**
+ * Result of matching an asset key against the asset map.
+ * 에셋 키를 에셋 맵과 대조한 결과.
+ */
 interface ResolvedAsset {
   matchedKey: string;
   size: number;
@@ -242,11 +264,11 @@ interface ResolvedAsset {
 /**
  * Resolves an asset key against the asset map and marks all of its key
  * candidates as referenced.
- * 에셋 키를 에셋 맵과 대조하고 모든 키 후보를 참조됨으로 표시합니다.
+ * 에셋 키를 에셋 맵과 대조하고 모든 키 후보를 참조됨으로 표시함.
  *
- * @param ctx - Shared analysis context. / 공유 분석 컨텍스트.
- * @param key - Asset key to resolve, if any. / 해석할 에셋 키(있는 경우).
- * @returns The resolution result, or undefined for empty keys. / 해석 결과이며, 빈 키면 undefined.
+ * @param ctx - Shared analysis context. 공유 분석 컨텍스트.
+ * @param key - Asset key to resolve, if any. 해석할 에셋 키(있는 경우).
+ * @returns The resolution result, or undefined for empty keys. 해석 결과, 빈 키 시 undefined.
  */
 function resolveAsset(
   ctx: AnalysisContext,
@@ -272,12 +294,11 @@ function resolveAsset(
 /**
  * Derives the extension of bot asset names by splitting off query strings
  * and taking the last dot segment.
- * 봇 에셋 이름의 확장자를 쿼리 문자열을 잘라내고 마지막 점 세그먼트를
- * 취하여 파생합니다.
+ * 쿼리 문자열을 잘라내고 마지막 점 세그먼트를 취해 봇 에셋 이름의 확장자를 파생함.
  *
- * @param extension - Explicit extension, if provided. / 명시적 확장자(제공된 경우).
- * @param originalName - Original asset name. / 원본 에셋 이름.
- * @returns The effective extension. / 유효한 확장자.
+ * @param extension - Explicit extension, if provided. 명시적 확장자(제공 시).
+ * @param originalName - Original asset name. 원본 에셋 이름.
+ * @returns The effective extension. 유효한 확장자.
  */
 function botExtensionResolver(
   extension: string | undefined,
@@ -291,11 +312,11 @@ function botExtensionResolver(
 /**
  * Derives the extension of module asset names via the shared extension
  * extractor.
- * 모듈 에셋 이름의 확장자를 공용 확장자 추출기를 통해 파생합니다.
+ * 공용 확장자 추출기로 모듈 에셋 이름의 확장자를 파생함.
  *
- * @param extension - Explicit extension, if provided. / 명시적 확장자(제공된 경우).
- * @param originalName - Original asset name. / 원본 에셋 이름.
- * @returns The effective extension. / 유효한 확장자.
+ * @param extension - Explicit extension, if provided. 명시적 확장자(제공 시).
+ * @param originalName - Original asset name. 원본 에셋 이름.
+ * @returns The effective extension. 유효한 확장자.
  */
 function moduleExtensionResolver(
   extension: string | undefined,
@@ -306,12 +327,12 @@ function moduleExtensionResolver(
 
 /**
  * Creates a deduplicating asset collector that records usage for its owner.
- * 소유자의 사용을 기록하는 중복 제거 에셋 컬렉터를 생성합니다.
+ * 소유자의 사용을 기록하는 중복 제거 에셋 컬렉터를 생성함.
  *
- * @param ctx - Shared analysis context. / 공유 분석 컨텍스트.
- * @param owner - Owner metadata for recorded usages. / 기록되는 사용량의 소유자 메타데이터.
- * @param resolveExtension - Extension derivation strategy. / 확장자 파생 전략.
- * @returns The collector interface. / 컬렉터 인터페이스.
+ * @param ctx - Shared analysis context. 공유 분석 컨텍스트.
+ * @param owner - Owner metadata for recorded usages. 기록되는 사용량의 소유자 메타데이터.
+ * @param resolveExtension - Extension derivation strategy. 확장자 파생 전략.
+ * @returns The collector interface. 컬렉터 인터페이스.
  */
 function createAssetCollector(
   ctx: AnalysisContext,
@@ -361,11 +382,11 @@ function createAssetCollector(
 
 /**
  * Batch-loads detail fields for characters in one statement, best-effort.
- * 캐릭터의 상세 필드를 단일 문으로 최선 기준으로 일괄 로드합니다.
+ * 캐릭터의 상세 필드를 단일 문으로 일괄 로드함.
  *
- * @param storage - SQL storage facade. / SQL 스토리지 퍼사드.
- * @param characters - Character list rows. / 캐릭터 목록 행.
- * @returns Detail fields keyed by character ID. / 캐릭터 ID별 상세 필드.
+ * @param storage - SQL storage facade. SQL 스토리지 퍼사드.
+ * @param characters - Character list rows. 캐릭터 목록 행.
+ * @returns Detail fields keyed by character ID. 캐릭터 ID별 상세 필드.
  */
 async function loadCharacterDetails(
   storage: ISqlStorage,
@@ -395,11 +416,11 @@ async function loadCharacterDetails(
 
 /**
  * Merges batch-loaded detail fields into the character list rows.
- * 일괄 로드된 상세 필드를 캐릭터 목록 행에 병합합니다.
+ * 일괄 로드된 상세 필드를 캐릭터 목록 행에 병합함.
  *
- * @param characters - Character list rows. / 캐릭터 목록 행.
- * @param detailById - Detail fields keyed by character ID. / 캐릭터 ID별 상세 필드.
- * @returns Hydrated character rows. / 보강된 캐릭터 행.
+ * @param characters - Character list rows. 캐릭터 목록 행.
+ * @param detailById - Detail fields keyed by character ID. 캐릭터 ID별 상세 필드.
+ * @returns Hydrated character rows. 보강된 캐릭터 행.
  */
 function hydrateCharacters(
   characters: SqlCharacterListItem[],
@@ -420,11 +441,11 @@ function hydrateCharacters(
 
 /**
  * Collects emotion sprite assets into the collector.
- * 이모지 스프라이트 에셋을 컬렉터에 수집합니다.
+ * 이모지 스프라이트 에셋을 컬렉터에 수집함.
  *
- * @param add - Asset add function. / 에셋 추가 함수.
- * @param emotionImages - Emotion image entries. / 이모지 이미지 항목.
- * @returns Number of collected emotion assets. / 수집된 이모지 에셋 수.
+ * @param add - Asset add function. 에셋 추가 함수.
+ * @param emotionImages - Emotion image entries. 이모지 이미지 항목.
+ * @returns Number of collected emotion assets. 수집된 이모지 에셋 수.
  */
 function collectEmotionAssets(
   add: AssetCollector["add"],
@@ -444,11 +465,11 @@ function collectEmotionAssets(
 
 /**
  * Collects additional asset entries into the collector.
- * 추가 에셋 항목을 컬렉터에 수집합니다.
+ * 추가 에셋 항목을 컬렉터에 수집함.
  *
- * @param add - Asset add function. / 에셋 추가 함수.
- * @param additionalAssets - Additional asset entries. / 추가 에셋 항목.
- * @returns Number of collected additional assets. / 수집된 추가 에셋 수.
+ * @param add - Asset add function. 에셋 추가 함수.
+ * @param additionalAssets - Additional asset entries. 추가 에셋 항목.
+ * @returns Number of collected additional assets. 수집된 추가 에셋 수.
  */
 function collectAdditionalAssets(
   add: AssetCollector["add"],
@@ -475,11 +496,11 @@ function collectAdditionalAssets(
 
 /**
  * Collects character card (cc) assets into the collector.
- * 캐릭터 카드(cc) 에셋을 컬렉터에 수집합니다.
+ * 캐릭터 카드(cc) 에셋을 컬렉터에 수집함.
  *
- * @param add - Asset add function. / 에셋 추가 함수.
- * @param ccAssets - CC asset entries. / cc 에셋 항목.
- * @returns Number of collected cc assets. / 수집된 cc 에셋 수.
+ * @param add - Asset add function. 에셋 추가 함수.
+ * @param ccAssets - CC asset entries. cc 에셋 항목.
+ * @returns Number of collected cc assets. 수집된 cc 에셋 수.
  */
 function collectCcAssets(
   add: AssetCollector["add"],
@@ -505,12 +526,12 @@ function collectCcAssets(
 
 /**
  * Collects TTS/audio assets from GPT-SoVITS and VITS configurations.
- * GPT-SoVITS 및 VITS 설정에서 TTS/오디오 에셋을 수집합니다.
+ * GPT-SoVITS 및 VITS 설정에서 TTS/오디오 에셋을 수집함.
  *
- * @param add - Asset add function. / 에셋 추가 함수.
- * @param gptSoVitsConfig - GPT-SoVITS configuration. / GPT-SoVITS 설정.
- * @param vits - VITS model files. / VITS 모델 파일.
- * @returns Number of collected audio assets. / 수집된 오디오 에셋 수.
+ * @param add - Asset add function. 에셋 추가 함수.
+ * @param gptSoVitsConfig - GPT-SoVITS configuration. GPT-SoVITS 설정.
+ * @param vits - VITS model files. VITS 모델 파일.
+ * @returns Number of collected audio assets. 수집된 오디오 에셋 수.
  */
 function collectAudioAssets(
   add: AssetCollector["add"],
@@ -547,11 +568,11 @@ function collectAudioAssets(
 
 /**
  * Builds the storage info of one character, collecting all of its assets.
- * 한 캐릭터의 저장소 정보를 구축하며 모든 에셋을 수집합니다.
+ * 한 캐릭터의 저장소 정보를 구축하며 모든 에셋을 수집함.
  *
- * @param char - Hydrated character row. / 보강된 캐릭터 행.
- * @param ctx - Shared analysis context. / 공유 분석 컨텍스트.
- * @returns The bot storage info. / 봇 저장소 정보.
+ * @param char - Hydrated character row. 보강된 캐릭터 행.
+ * @param ctx - Shared analysis context. 공유 분석 컨텍스트.
+ * @returns The bot storage info. 봇 저장소 정보.
  */
 function buildBotInfo(char: HydratedCharacter, ctx: AnalysisContext): BotStorageInfo {
   const charOwnerId = char.chaId || char.name || "bot";
@@ -620,11 +641,10 @@ function buildBotInfo(char: HydratedCharacter, ctx: AnalysisContext): BotStorage
 
 /**
  * Loads all stored modules by paging through the module list endpoint.
- * 모듈 목록 엔드포인트를 페이지 단위로 순회하여 모든 저장된 모듈을
- * 로드합니다.
+ * 모듈 목록 엔드포인트를 페이지 단위로 순회해 저장된 모든 모듈을 로드함.
  *
- * @param storage - SQL storage facade. / SQL 스토리지 퍼사드.
- * @returns All stored module rows. / 모든 저장된 모듈 행.
+ * @param storage - SQL storage facade. SQL 스토리지 퍼사드.
+ * @returns All stored module rows. 저장된 모든 모듈 행.
  */
 async function loadStoredModules(storage: ISqlStorage): Promise<ModuleListItem[]> {
   const MODULE_PAGE_SIZE = 100;
@@ -645,11 +665,11 @@ async function loadStoredModules(storage: ISqlStorage): Promise<ModuleListItem[]
 /**
  * Builds the module entries from stored modules and persona-embedded
  * modules.
- * 저장된 모듈과 페르소나 내장 모듈로부터 모듈 항목을 구축합니다.
+ * 저장된 모듈과 페르소나 내장 모듈로 모듈 항목을 구축함.
  *
- * @param storage - SQL storage facade. / SQL 스토리지 퍼사드.
- * @param personaList - Persona rows with embedded modules. / 내장 모듈을 포함한 페르소나 행.
- * @returns Module entries with display metadata. / 표시 메타데이터가 포함된 모듈 항목.
+ * @param storage - SQL storage facade. SQL 스토리지 퍼사드.
+ * @param personaList - Persona rows with embedded modules. 내장 모듈을 포함한 페르소나 행.
+ * @returns Module entries with display metadata. 표시 메타데이터가 포함된 모듈 항목.
  */
 async function loadModuleEntries(
   storage: ISqlStorage,
@@ -675,10 +695,10 @@ async function loadModuleEntries(
 
 /**
  * Collects module asset entries into the collector.
- * 모듈 에셋 항목을 컬렉터에 수집합니다.
+ * 모듈 에셋 항목을 컬렉터에 수집함.
  *
- * @param add - Asset add function. / 에셋 추가 함수.
- * @param assets - Module asset entries. / 모듈 에셋 항목.
+ * @param add - Asset add function. 에셋 추가 함수.
+ * @param assets - Module asset entries. 모듈 에셋 항목.
  */
 function collectModuleAssets(
   add: AssetCollector["add"],
@@ -702,11 +722,11 @@ function collectModuleAssets(
 
 /**
  * Builds the storage info of one module, collecting icon and asset entries.
- * 한 모듈의 저장소 정보를 구축하며 아이콘과 에셋 항목을 수집합니다.
+ * 한 모듈의 저장소 정보를 구축하며 아이콘과 에셋 항목을 수집함.
  *
- * @param entry - Module entry with display metadata. / 표시 메타데이터가 포함된 모듈 항목.
- * @param ctx - Shared analysis context. / 공유 분석 컨텍스트.
- * @returns The module storage info. / 모듈 저장소 정보.
+ * @param entry - Module entry with display metadata. 표시 메타데이터가 포함된 모듈 항목.
+ * @param ctx - Shared analysis context. 공유 분석 컨텍스트.
+ * @returns The module storage info. 모듈 저장소 정보.
  */
 function buildModuleInfo(
   entry: ModuleEntry,
@@ -756,10 +776,10 @@ function buildModuleInfo(
 
 /**
  * Records usage of every persona icon.
- * 모든 페르소나 아이콘의 사용을 기록합니다.
+ * 모든 페르소나 아이콘의 사용을 기록함.
  *
- * @param personaList - Persona rows. / 페르소나 행.
- * @param ctx - Shared analysis context. / 공유 분석 컨텍스트.
+ * @param personaList - Persona rows. 페르소나 행.
+ * @param ctx - Shared analysis context. 공유 분석 컨텍스트.
  */
 function recordPersonaIconUsage(
   personaList: PersonaListItem[],
@@ -782,10 +802,10 @@ function recordPersonaIconUsage(
 
 /**
  * Records usage of the global custom background setting.
- * 전역 사용자 지정 배경 설정의 사용을 기록합니다.
+ * 전역 사용자 지정 배경 설정의 사용을 기록함.
  *
- * @param customBackground - Configured background key, if any. / 설정된 배경 키(있는 경우).
- * @param ctx - Shared analysis context. / 공유 분석 컨텍스트.
+ * @param customBackground - Configured background key, if any. 설정된 배경 키(있는 경우).
+ * @param ctx - Shared analysis context. 공유 분석 컨텍스트.
  */
 function recordGlobalBackgroundUsage(
   customBackground: string | undefined,
@@ -804,10 +824,10 @@ function recordGlobalBackgroundUsage(
 
 /**
  * Records usage of folder icons referenced by the character order setting.
- * 캐릭터 순서 설정이 참조하는 폴더 아이콘의 사용을 기록합니다.
+ * 캐릭터 순서 설정이 참조하는 폴더 아이콘의 사용을 기록함.
  *
- * @param charOrder - Character order entries. / 캐릭터 순서 항목.
- * @param ctx - Shared analysis context. / 공유 분석 컨텍스트.
+ * @param charOrder - Character order entries. 캐릭터 순서 항목.
+ * @param ctx - Shared analysis context. 공유 분석 컨텍스트.
  */
 function recordFolderIconUsage(
   charOrder: (string | { id: string; name: string; imgFile?: string })[] | undefined,
@@ -831,11 +851,11 @@ function recordFolderIconUsage(
 
 /**
  * Reports whether an asset key is referenced by any analyzed owner.
- * 에셋 키가 분석된 모든 소유자에게 참조되는지 보고합니다.
+ * 에셋 키가 분석된 소유자에게 참조되는지 여부를 반환함.
  *
- * @param key - Asset key to check. / 확인할 에셋 키.
- * @param referencedKeys - Set of referenced key candidates. / 참조된 키 후보 집합.
- * @returns True when referenced. / 참조되면 true.
+ * @param key - Asset key to check. 확인할 에셋 키.
+ * @param referencedKeys - Set of referenced key candidates. 참조된 키 후보 집합.
+ * @returns True when referenced. 참조 시 true.
  */
 function isAssetReferenced(key: string, referencedKeys: Set<string>): boolean {
   if (isThumbnailKey(key)) {
@@ -851,12 +871,11 @@ function isAssetReferenced(key: string, referencedKeys: Set<string>): boolean {
 
 /**
  * Identifies assets on the viewed storage that no analyzed owner references.
- * 조회 중인 저장소에서 분석된 어떤 소유자도 참조하지 않는 에셋을
- * 식별합니다.
+ * 조회 중인 저장소에서 분석된 어떤 소유자도 참조하지 않는 에셋을 식별함.
  *
- * @param assetDetails - Asset details of the viewed storage, if any. / 조회 중인 저장소의 에셋 상세(있는 경우).
- * @param ctx - Shared analysis context. / 공유 분석 컨텍스트.
- * @returns Orphan assets and their total size. / 고아 에셋과 그 총 크기.
+ * @param assetDetails - Asset details of the viewed storage, if any. 조회 중인 저장소의 에셋 상세(있는 경우).
+ * @param ctx - Shared analysis context. 공유 분석 컨텍스트.
+ * @returns Orphan assets and their total size. 고아 에셋과 총 크기.
  */
 function collectOrphanAssets(
   assetDetails: NodeStorageAssetDetails | null,
@@ -876,11 +895,11 @@ function collectOrphanAssets(
 
 /**
  * Sums the missing asset counts of all bots and modules.
- * 모든 봇과 모듈의 누락 에셋 수를 합산합니다.
+ * 모든 봇과 모듈의 누락 에셋 수를 합산함.
  *
- * @param bots - Bot storage infos. / 봇 저장소 정보.
- * @param modules - Module storage infos. / 모듈 저장소 정보.
- * @returns Total missing asset count. / 총 누락 에셋 수.
+ * @param bots - Bot storage infos. 봇 저장소 정보.
+ * @param modules - Module storage infos. 모듈 저장소 정보.
+ * @returns Total missing asset count. 총 누락 에셋 수.
  */
 function sumMissingAssets(
   bots: BotStorageInfo[],
@@ -899,12 +918,11 @@ function sumMissingAssets(
 /**
  * Analyzes storage usage across characters, modules, personas, and settings,
  * reporting orphan assets and asset ownership.
- * 캐릭터, 모듈, 페르소나, 설정 전반의 저장소 사용량을 분석하여 고아
- * 에셋과 에셋 소유권을 보고합니다.
+ * 캐릭터, 모듈, 페르소나, 설정 전반의 저장소 사용량을 분석해 고아 에셋과 에셋 소유권을 반환함.
  *
- * @param assetMap - Assets available on the viewed storage. / 조회 중인 저장소의 사용 가능 에셋.
- * @param assetDetails - Asset details of the viewed storage, if any. / 조회 중인 저장소의 에셋 상세(있는 경우).
- * @returns The full analysis result. / 전체 분석 결과.
+ * @param assetMap - Assets available on the viewed storage. 조회 중인 저장소의 사용 가능 에셋.
+ * @param assetDetails - Asset details of the viewed storage, if any. 조회 중인 저장소의 에셋 상세(있는 경우).
+ * @returns The full analysis result. 전체 분석 결과.
  */
 export async function runStorageAnalysis(
   assetMap: Map<string, NodeStorageAssetItem>,

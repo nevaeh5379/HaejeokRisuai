@@ -281,9 +281,9 @@
      * they expire, tightening the obstacle gap as speed ramps up.
      *
      * 장애물과 구름 스폰 타이머를 감소시키고 만료 시 엔티티를 스폰하며,
-     * 속도가 올라갈수록 장애물 간격을 좁힙니다.
+     * 속도가 올라갈수록 장애물 간격을 좁힘.
      *
-     * @param dt - Elapsed seconds since the last frame. 이전 프레임 이후 경과 초입니다.
+     * @param dt - Elapsed seconds since the last frame. 이전 프레임 이후 경과 초.
      */
     function updateSpawns(dt: number) {
         spawnTimer -= dt;
@@ -305,9 +305,9 @@
      * drops entities that left the screen.
      *
      * 장애물과 구름을 왼쪽으로 스크롤하고 새 날개 타이머를 진행시키며,
-     * 화면 밖으로 나간 엔티티를 제거합니다.
+     * 화면 밖으로 나간 엔티티를 제거함.
      *
-     * @param dt - Elapsed seconds since the last frame. 이전 프레임 이후 경과 초입니다.
+     * @param dt - Elapsed seconds since the last frame. 이전 프레임 이후 경과 초.
      */
     function moveEntities(dt: number) {
         for (const ob of obstacles) ob.x -= speed * dt;
@@ -406,12 +406,12 @@
     // ---- drawing ----
     /**
      * Draws the night star field with parallax scrolling tied to distance.
-     * 이동 거리와 연동된 패럴랙스 스크롤로 밤하늘의 별을 그립니다.
+     * 이동 거리와 연동된 패럴랙스 스크롤로 밤하늘의 별을 그림.
      *
-     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트입니다.
-     * @param night - Night opacity in `[0, 1]`. `[0, 1]` 범위의 밤 불투명도입니다.
-     * @param W - Logical canvas width. 논리적 캔버스 너비입니다.
-     * @param fgDim - Dimmed foreground color. 어두운 전경 색상입니다.
+     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트.
+     * @param night - Night opacity in `[0, 1]`. `[0, 1]` 범위의 밤 불투명도.
+     * @param W - Logical canvas width. 논리적 캔버스 너비.
+     * @param fgDim - Dimmed foreground color. 어두운 전경 색상.
      */
     function drawStars(ctx: CanvasRenderingContext2D, night: number, W: number, fgDim: string) {
         ctx.globalAlpha = night;
@@ -426,10 +426,10 @@
 
     /**
      * Draws the scrolling cloud layer at a fixed low opacity.
-     * 고정된 낮은 불투명도로 스크롤되는 구름 레이어를 그립니다.
+     * 고정된 낮은 불투명도로 스크롤되는 구름 레이어를 그림.
      *
-     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트입니다.
-     * @param fgDim - Dimmed foreground color. 어두운 전경 색상입니다.
+     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트.
+     * @param fgDim - Dimmed foreground color. 어두운 전경 색상.
      */
     function drawClouds(ctx: CanvasRenderingContext2D, fgDim: string) {
         ctx.globalAlpha = 0.35;
@@ -444,12 +444,12 @@
 
     /**
      * Draws the crescent moon at night; nothing is drawn during the day.
-     * 밤에는 초승달을 그리고 낮에는 아무것도 그리지 않습니다.
+     * 밤에는 초승달을 그리고 낮에는 아무것도 그리지 않음.
      *
-     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트입니다.
-     * @param night - Night opacity in `[0, 1]`. `[0, 1]` 범위의 밤 불투명도입니다.
-     * @param W - Logical canvas width. 논리적 캔버스 너비입니다.
-     * @param colors - Foreground and background colors. 전경 및 배경 색상입니다.
+     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트.
+     * @param night - Night opacity in `[0, 1]`. `[0, 1]` 범위의 밤 불투명도.
+     * @param W - Logical canvas width. 논리적 캔버스 너비.
+     * @param colors - Foreground and background colors. 전경 및 배경 색상.
      */
     function drawMoon(ctx: CanvasRenderingContext2D, night: number, W: number, colors: { fg: string; bg: string }) {
         if (night <= 0.1) return;
@@ -467,12 +467,12 @@
 
     /**
      * Draws the ground line and its scrolling bumps.
-     * 지면 선과 스크롤되는 요철을 그립니다.
+     * 지면 선과 스크롤되는 요철을 그림.
      *
-     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트입니다.
-     * @param groundY - Ground line height. 지면 선의 높이입니다.
-     * @param W - Logical canvas width. 논리적 캔버스 너비입니다.
-     * @param fg - Foreground color. 전경 색상입니다.
+     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트.
+     * @param groundY - Ground line height. 지면 선의 높이.
+     * @param W - Logical canvas width. 논리적 캔버스 너비.
+     * @param fg - Foreground color. 전경 색상.
      */
     function drawGround(ctx: CanvasRenderingContext2D, groundY: number, W: number, fg: string) {
         ctx.fillStyle = fg;
@@ -533,12 +533,12 @@
 
     /**
      * Draws one cactus with optional arms once it is tall enough.
-     * 충분히 큰 선인장에는 팔을 선택적으로 그려 붙입니다.
+     * 충분히 큰 선인장에는 팔을 선택적으로 그려 붙임.
      *
-     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트입니다.
-     * @param x - Left edge of the cactus. 선인장의 왼쪽 끝입니다.
-     * @param groundY - Ground line height. 지면 선의 높이입니다.
-     * @param ob - Obstacle dimensions (`w`, `h`). 장애물 치수(`w`, `h`)입니다.
+     * @param ctx - Canvas context to draw on. 그릴 캔버스 컨텍스트.
+     * @param x - Left edge of the cactus. 선인장의 왼쪽 끝.
+     * @param groundY - Ground line height. 지면 선의 높이.
+     * @param ob - Obstacle dimensions (`w`, `h`). 장애물 치수(`w`, `h`).
      */
     function drawCactus(ctx: CanvasRenderingContext2D, x: number, groundY: number, ob: { w: number; h: number }) {
         const w = ob.w;

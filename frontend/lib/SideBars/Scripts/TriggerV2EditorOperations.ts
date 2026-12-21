@@ -83,28 +83,28 @@ function replaceEffectWithElseSync(
     effects[selectedEffectIndex] = editTrigger;
 }
 
-/** Parameters for saving an edited trigger effect. / 편집된 트리거 이펙트 저장을 위한 매개변수입니다. */
+/** Parameters for saving an edited trigger effect. 편집된 트리거 이펙트 저장 매개변수. */
 export interface SaveEditedEffectParams {
-    /** Trigger list containing the active trigger. / 활성 트리거를 포함한 트리거 목록입니다. */
+    /** Trigger list containing the active trigger. 활성 트리거를 포함한 트리거 목록. */
     value: triggerscript[];
-    /** Index of the active trigger. / 활성 트리거의 인덱스입니다. */
+    /** Index of the active trigger. 활성 트리거 인덱스. */
     selectedIndex: number;
-    /** Index of the edited effect, or -1 when appending. / 편집 중인 이펙트 인덱스이며, 추가 시 -1입니다. */
+    /** Index of the edited effect, or -1 when appending. 편집 중인 이펙트 인덱스, 추가 시 -1. */
     selectedEffectIndex: number;
-    /** Current editor mode determining insert, replace, or append behavior. / 삽입, 교체, 추가 동작을 결정하는 현재 에디터 모드입니다. */
+    /** Current editor mode determining insert, replace, or append behavior. 삽입, 교체, 추가 동작을 결정하는 현재 에디터 모드. */
     menuMode: number;
-    /** Effect value to save. / 저장할 이펙트 값입니다. */
+    /** Effect value to save. 저장할 이펙트 값. */
     editTrigger: triggerEffectV2;
-    /** Whether an else branch should be added or removed. / else 분기를 추가하거나 제거할지 여부입니다. */
+    /** Whether an else branch should be added or removed. else 분기 추가/제거 여부. */
     addElse: boolean;
 }
 
 /**
  * Saves the currently edited effect into the selected trigger.
- * 현재 편집 중인 이펙트를 선택된 트리거에 저장합니다.
+ * 현재 편집 중인 이펙트를 선택된 트리거에 저장함.
  *
- * @param params - Save operation parameters. / 저장 작업 매개변수입니다.
- * @returns True when the effect was saved. / 이펙트가 저장되었으면 true입니다.
+ * @param params - Save operation parameters. 저장 작업 매개변수.
+ * @returns True when the effect was saved. 이펙트 저장 여부.
  */
 export function saveEditedEffect(params: SaveEditedEffectParams): boolean {
     const { value, selectedIndex, selectedEffectIndex, menuMode, editTrigger, addElse } = params;
@@ -135,10 +135,10 @@ export function saveEditedEffect(params: SaveEditedEffectParams): boolean {
 
 /**
  * Checks whether an effect is a block-opening effect suitable for an else branch.
- * 이펙트가 else 분기에 적합한 블록 시작 이펙트인지 확인합니다.
+ * 이펙트가 else 분기에 적합한 블록 시작 이펙트인지 확인함.
  *
- * @param type - Effect type key. / 이펙트 유형 키입니다.
- * @returns True for block-opening effect types. / 블록 시작 이펙트 유형이면 true입니다.
+ * @param type - Effect type key. 이펙트 유형 키.
+ * @returns True for block-opening effect types. 블록 시작 이펙트 유형이면 true.
  */
 export function isEditableBlockOpeningType(type: string): boolean {
     return isBlockOpeningType(type);

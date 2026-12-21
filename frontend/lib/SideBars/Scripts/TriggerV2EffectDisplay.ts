@@ -11,11 +11,11 @@ const effectFieldsSchema = z.record(z.string(), z.unknown());
 
 /**
  * Reads a dynamic field from a trigger effect object.
- * 트리거 이펙트 객체에서 동적 필드를 읽습니다.
+ * 트리거 이펙트 객체에서 동적 필드를 읽음.
  *
- * @param effect - Effect object to inspect. / 검사할 이펙트 객체입니다.
- * @param key - Field name to read. / 읽을 필드 이름입니다.
- * @returns The field value, or undefined when unavailable. / 필드 값이며, 없으면 undefined입니다.
+ * @param effect - Effect object to inspect. 검사할 이펙트 객체.
+ * @param key - Field name to read. 읽을 필드 이름.
+ * @returns The field value, or undefined when unavailable. 필드 값, 없으면 undefined.
  */
 export function getEffectField(effect: triggerEffect, key: string): unknown {
     const parsed = effectFieldsSchema.safeParse(effect);
@@ -85,12 +85,12 @@ function formatFieldHtml(effect: triggerEffect, fieldName: string): string {
 
 /**
  * Formats an effect into display HTML using localized trigger descriptions.
- * 현지화된 트리거 설명을 사용하여 이펙트를 표시용 HTML로 형식화합니다.
+ * 현지화된 트리거 설명을 사용하여 이펙트를 표시용 HTML로 형식화함.
  *
- * @param effect - Effect to format. / 형식화할 이펙트입니다.
- * @param triggerType - Current trigger activation type. / 현재 트리거 활성화 유형입니다.
- * @param lowLevelAble - Whether low-level trigger types are allowed. / 저수준 트리거 유형 허용 여부입니다.
- * @returns HTML markup representing the effect. / 이펙트를 나타내는 HTML 마크업입니다.
+ * @param effect - Effect to format. 형식화할 이펙트.
+ * @param triggerType - Current trigger activation type. 현재 트리거 활성화 유형.
+ * @param lowLevelAble - Whether low-level trigger types are allowed. 저수준 트리거 유형 허용 여부.
+ * @returns HTML markup representing the effect. 이펙트를 나타내는 HTML 마크업.
  */
 export function formatEffectDisplay(
     effect: triggerEffect,

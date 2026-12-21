@@ -183,9 +183,9 @@
 
   /**
    * Updates the live streaming display inputs from the chat renderer.
-   * 채팅 렌더러에서 실시간 스트리밍 표시 입력을 갱신합니다.
+   * 채팅 렌더러에서 실시간 스트리밍 표시 입력을 갱신함.
    *
-   * @param state - New streaming display state. 새 스트리밍 표시 상태입니다.
+   * @param state - New streaming display state. 새 스트리밍 표시 상태.
    */
   export function updateStreamingDisplay(state: {
     isOptimizedStreamingMessage: boolean;
@@ -199,9 +199,9 @@
 
   /**
    * Rerolls or restores the message at the currently displayed index.
-   * 현재 표시된 인덱스의 메시지를 리롤하거나 되돌립니다.
+   * 현재 표시된 인덱스의 메시지를 리롤하거나 되돌림.
    *
-   * @param direction - Direction of the reroll action. 리롤 동작 방향입니다.
+   * @param direction - Direction of the reroll action. 리롤 동작 방향.
    */
   async function rerollAtCurrentMessage(
     direction: "previous" | "next",
@@ -216,10 +216,10 @@
 
   /**
    * Removes the current message after optional confirmation.
-   * 선택적 확인 후 현재 메시지를 제거합니다.
+   * 선택적 확인 후 현재 메시지를 제거함.
    *
-   * @param event - Mouse event carrying modifier keys. 보조 키를 포함한 마우스 이벤트입니다.
-   * @param recursive - Whether long-press recursive removal was requested. 길게 누르기 연속 제거 요청 여부입니다.
+   * @param event - Mouse event carrying modifier keys. 보조 키를 포함한 마우스 이벤트.
+   * @param recursive - Whether long-press recursive removal was requested. 길게 누르기 연속 제거 요청 여부.
    */
   async function removeMessage(
     event: MouseEvent,
@@ -230,10 +230,10 @@
 
   /**
    * Saves the edited message through SQL persistence.
-   * SQL 영속화를 통해 편집된 메시지를 저장합니다.
+   * SQL 영속화를 통해 편집된 메시지를 저장함.
    *
-   * @param newData - New message body. 새 메시지 본문입니다.
-   * @param createBranch - Whether to fork a branch before saving. 저장 전 브랜치 분기 여부입니다.
+   * @param newData - New message body. 새 메시지 본문.
+   * @param createBranch - Whether to fork a branch before saving. 저장 전 브랜치 분기 여부.
    */
   async function saveEditedMessage(
     newData: string,
@@ -249,23 +249,27 @@
 
   /**
    * Saves edits using the current message text.
-   * 현재 메시지 본문을 사용해 편집을 저장합니다.
+   * 현재 메시지 본문을 사용해 편집을 저장함.
    *
-   * @param createBranch - Whether to fork a branch before saving. 저장 전 브랜치 분기 여부입니다.
+   * @param createBranch - Whether to fork a branch before saving. 저장 전 브랜치 분기 여부.
    */
   async function edit(createBranch = false): Promise<void> {
     await saveEditedMessage(message, createBranch);
   }
 
-  /** Enters original message editing mode. */
-  /** 원문 메시지 편집 모드로 들어갑니다. */
+  /**
+   * Enters original message editing mode.
+   * 원문 메시지 편집 모드로 진입함.
+   */
   function startOriginalEdit(): void {
     if (originalEditControlDisabled) return;
     editMode = true;
   }
 
-  /** Toggles original message editing mode. */
-  /** 원문 메시지 편집 모드를 토글합니다. */
+  /**
+   * Toggles original message editing mode.
+   * 원문 메시지 편집 모드를 토글함.
+   */
   function toggleOriginalEdit(): void {
     if (originalEditControlDisabled) return;
     if (editMode) {
@@ -276,22 +280,28 @@
     }
   }
 
-  /** Exits editing mode and saves the message as a new branch. */
-  /** 편집 모드를 종료하고 메시지를 새 브랜치로 저장합니다. */
+  /**
+   * Exits editing mode and saves the message as a new branch.
+   * 편집 모드를 종료하고 메시지를 새 브랜치로 저장함.
+   */
   function editAsBranch(): void {
     editMode = false;
     void edit(true);
   }
 
-  /** Toggles the translated view. */
-  /** 번역 보기를 토글합니다. */
+  /**
+   * Toggles the translated view.
+   * 번역 보기를 토글함.
+   */
   function toggleTranslation(): void {
     if (translationViewControlsDisabled) return;
     translated = !translated;
   }
 
-  /** Requests translation to rerun for the message. */
-  /** 메시지 번역을 다시 실행하도록 요청합니다. */
+  /**
+   * Requests translation to rerun for the message.
+   * 메시지 번역을 다시 실행하도록 요청함.
+   */
   function requestRetranslation(): void {
     if (translationViewControlsDisabled) return;
     retranslate = true;
@@ -299,9 +309,9 @@
 
   /**
    * Handles partial edits produced by the partial edit controller.
-   * 부분 편집 컨트롤러가 생성한 부분 편집을 처리합니다.
+   * 부분 편집 컨트롤러가 생성한 부분 편집을 처리함.
    *
-   * @param event - Custom save event with edit payload. 편집 페이로드가 담긴 사용자 지정 저장 이벤트입니다.
+   * @param event - Custom save event with edit payload. 편집 페이로드가 담긴 사용자 지정 저장 이벤트.
    */
   async function handlePartialEditSave(
     event: CustomEvent<{
@@ -326,10 +336,10 @@
 
   /**
    * Writes a translation into the LLM translation cache and refreshes display.
-   * 번역을 LLM 번역 캐시에 기록하고 화면을 새로고침합니다.
+   * 번역을 LLM 번역 캐시에 기록하고 화면을 새로고침함.
    *
-   * @param key - Translation cache key. 번역 캐시 키입니다.
-   * @param data - Translated text data. 번역된 텍스트 데이터입니다.
+   * @param key - Translation cache key. 번역 캐시 키.
+   * @param data - Translated text data. 번역된 텍스트 데이터.
    */
   async function updateTranslationCache(
     key: string,
@@ -343,9 +353,9 @@
 
   /**
    * Loads cached translation data for partial translation editing.
-   * 부분 번역 편집을 위해 캐시된 번역 데이터를 불러옵니다.
+   * 부분 번역 편집용 캐시된 번역 데이터를 불러옴.
    *
-   * @returns Cache key and translation data, or null when unavailable. 캐시 키와 번역 데이터 또는 사용 불가 시 null입니다.
+   * @returns Cache key and translation data, or null when unavailable. 캐시 키와 번역 데이터, 사용 불가 시 null.
    */
   async function getTranslationPartialEditContext(): Promise<{
     key: string;
@@ -361,9 +371,9 @@
 
   /**
    * Builds CBS conditions for the current message.
-   * 현재 메시지에 대한 CBS 조건을 구성합니다.
+   * 현재 메시지의 CBS 조건을 구성함.
    *
-   * @returns CBS condition object. CBS 조건 객체입니다.
+   * @returns CBS condition object. CBS 조건 객체.
    */
   function getCbsCondition(): CbsConditions {
     return {
@@ -374,9 +384,9 @@
 
   /**
    * Computes the translation cache key for the rendered message.
-   * 렌더링된 메시지의 번역 캐시 키를 계산합니다.
+   * 렌더링된 메시지의 번역 캐시 키를 계산함.
    *
-   * @returns Translation cache key. 번역 캐시 키입니다.
+   * @returns Translation cache key. 번역 캐시 키.
    */
   async function getTranslationCacheKey(): Promise<string> {
     if (appSettings.translateBeforeHTMLFormatting) {
@@ -393,8 +403,10 @@
     );
   }
 
-  /** Loads cached translation text into the translation editor. */
-  /** 캐시된 번역 텍스트를 번역 편집기로 불러옵니다. */
+  /**
+   * Loads cached translation text into the translation editor.
+   * 캐시된 번역 텍스트를 번역 편집기로 불러옴.
+   */
   async function loadTranslationForEdit(): Promise<void> {
     if (translationViewControlsDisabled) return;
     loadingTranslationEdit = true;
@@ -413,8 +425,10 @@
     }
   }
 
-  /** Saves translation editor contents to the translation cache. */
-  /** 번역 편집기 내용을 번역 캐시에 저장합니다. */
+  /**
+   * Saves translation editor contents to the translation cache.
+   * 번역 편집기 내용을 번역 캐시에 저장함.
+   */
   async function saveTranslationEdit(): Promise<void> {
     if (editTranslationKey === null) return;
     await updateTranslationCache(editTranslationKey, editTranslationText);
@@ -424,9 +438,9 @@
 
   /**
    * Renders a message string into displayed parser output.
-   * 메시지 문자열을 표시용 파서 출력으로 렌더링합니다.
+   * 메시지 문자열을 표시용 파서 출력으로 렌더링함.
    *
-   * @param sourceMessageText - Message text to render. 렌더링할 메시지 텍스트입니다.
+   * @param sourceMessageText - Message text to render. 렌더링할 메시지 텍스트.
    */
   function displaya(sourceMessageText: string): void {
     msgDisplay = risuChatParser(sourceMessageText, {
@@ -441,10 +455,10 @@
 
   /**
    * Sets a transient status message shown beside message buttons.
-   * 메시지 버튼 옆에 표시할 일시적 상태 메시지를 설정합니다.
+   * 메시지 버튼 옆에 표시할 일시적 상태 메시지를 설정함.
    *
-   * @param statusText - Message text to show. 표시할 메시지 텍스트입니다.
-   * @param timeout - Auto-clear delay in milliseconds; zero keeps it. 자동 지우기 지연 밀리초이며 0이면 유지합니다.
+   * @param statusText - Message text to show. 표시할 메시지 텍스트.
+   * @param timeout - Auto-clear delay in milliseconds; zero keeps it. 자동 지우기 지연 밀리초. 0이면 유지함.
    */
   function setStatusMessage(statusText: string, timeout = 0): void {
     statusMessage = statusText;
@@ -491,10 +505,10 @@
 
   /**
    * Renders custom GUI HTML through the CBS parser.
-   * CBS 파서를 통해 사용자 지정 GUI HTML을 렌더링합니다.
+   * CBS 파서를 통해 사용자 지정 GUI HTML을 렌더링함.
    *
-   * @param html - Raw GUI HTML template. 원본 GUI HTML 템플릿입니다.
-   * @returns Parsed HTML body element. 파싱된 HTML 본문 요소입니다.
+   * @param html - Raw GUI HTML template. 원본 GUI HTML 템플릿.
+   * @returns Parsed HTML body element. 파싱된 HTML 본문 요소.
    */
   function RenderGUIHtml(html: string): Element {
     try {
@@ -515,9 +529,9 @@
 
   /**
    * Handles captured click events that may trigger scripts inside a message.
-   * 메시지 내부 스크립트를 트리거할 수 있는 캡처된 클릭 이벤트를 처리합니다.
+   * 메시지 내부 스크립트를 트리거할 수 있는 캡처된 클릭 이벤트를 처리함.
    *
-   * @param event - Captured UI event. 캡처된 UI 이벤트입니다.
+   * @param event - Captured UI event. 캡처된 UI 이벤트.
    */
   async function handleButtonTriggerWithin(event: UIEvent): Promise<void> {
     await handleButtonTrigger(event, hideButtons, Boolean(activeCharacter));
@@ -525,9 +539,9 @@
 
   /**
    * Handles captured form submissions inside a message.
-   * 메시지 내부의 캡처된 폼 제출을 처리합니다.
+   * 메시지 내부의 캡처된 폼 제출을 처리함.
    *
-   * @param event - Captured submit event. 캡처된 제출 이벤트입니다.
+   * @param event - Captured submit event. 캡처된 제출 이벤트.
    */
   async function handleFormTriggerWithin(event: SubmitEvent): Promise<void> {
     await handleFormTrigger(event, hideButtons);
@@ -539,38 +553,50 @@
     ) ?? false,
   );
 
-  /** Toggles a bookmark for the current message. */
-  /** 현재 메시지의 북마크를 토글합니다. */
+  /**
+   * Toggles a bookmark for the current message.
+   * 현재 메시지의 북마크를 토글함.
+   */
   async function handleToggleBookmark(): Promise<void> {
     await toggleBookmarkAt(idx, name);
   }
 
-  /** Creates a branch after the current message. */
-  /** 현재 메시지 뒤에 브랜치를 생성합니다. */
+  /**
+   * Creates a branch after the current message.
+   * 현재 메시지 뒤에 브랜치를 생성함.
+   */
   async function handleBranch(): Promise<void> {
     await branchFromMessage(idx);
   }
 
-  /** Toggles disabled state for the current message. */
-  /** 현재 메시지의 비활성화 상태를 토글합니다. */
+  /**
+   * Toggles disabled state for the current message.
+   * 현재 메시지의 비활성화 상태를 토글함.
+   */
   async function handleToggleDisabled(): Promise<void> {
     await toggleMessageDisabled(idx);
   }
 
-  /** Toggles all-above disabled state for the current message. */
-  /** 현재 메시지의 위쪽 전체 비활성화 상태를 토글합니다. */
+  /**
+   * Toggles all-above disabled state for the current message.
+   * 현재 메시지의 위쪽 전체 비활성화 상태를 토글함.
+   */
   async function handleToggleAboveDisabled(): Promise<void> {
     await toggleMessagesAboveDisabled(idx);
   }
 
-  /** Toggles the user/character role of the current message. */
-  /** 현재 메시지의 사용자/캐릭터 역할을 토글합니다. */
+  /**
+   * Toggles the user/character role of the current message.
+   * 현재 메시지의 사용자/캐릭터 역할을 토글함.
+   */
   async function handleToggleRole(): Promise<void> {
     await toggleMessageRole(idx);
   }
 
-  /** Copies the current message as rich HTML or plain text. */
-  /** 현재 메시지를 리치 HTML 또는 일반 텍스트로 복사합니다. */
+  /**
+   * Copies the current message as rich HTML or plain text.
+   * 현재 메시지를 리치 HTML 또는 일반 텍스트로 복사함.
+   */
   async function handleCopy(): Promise<void> {
     const copyText = renderRawStreaming
       ? risuChatParser(rawStreamingText, {

@@ -44,10 +44,10 @@
 
     /**
      * Resolves the active preset ID, falling back to the first preset.
-     * 활성 프리셋 ID를 찾고, 없으면 첫 번째 프리셋으로 대체합니다.
+     * 활성 프리셋 ID를 찾고, 없으면 첫 번째 프리셋으로 대체함.
      *
-     * @param sql - SQL storage handle. SQL 저장소 핸들입니다.
-     * @returns Active or first preset ID, or `null` when none exists. 활성 또는 첫 번째 프리셋 ID이며, 없으면 `null`입니다.
+     * @param sql - SQL storage handle. SQL 저장소 핸들.
+     * @returns Active or first preset ID, or `null` when none exists. 활성 또는 첫 번째 프리셋 ID, 없을 시 `null`.
      */
     async function resolveActivePresetId(sql: SqlStorage): Promise<string | null> {
         const active = await sql.preset.active.get();
@@ -84,10 +84,10 @@
 
     /**
      * Normalizes, updates local UI state, and persists the translator preset state.
-     * 번역기 프리셋 상태를 정규화하고 로컬 UI 상태를 갱신한 뒤 저장합니다.
+     * 번역기 프리셋 상태를 정규화하고 로컬 UI 상태를 갱신한 뒤 저장함.
      *
-     * @param nextPresets - Presets to save. 저장할 프리셋 목록입니다.
-     * @param nextPresetId - Selected preset index. 선택할 프리셋 인덱스입니다.
+     * @param nextPresets - Presets to save. 저장할 프리셋 목록.
+     * @param nextPresetId - Selected preset index. 선택할 프리셋 인덱스.
      */
     async function persistTranslatorState(
         nextPresets: TranslatorPreset[],
@@ -119,10 +119,10 @@
 
     /**
      * Updates the prompt text of one translator preset and persists the change.
-     * 번역기 프리셋 하나의 프롬프트를 갱신하고 변경 사항을 저장합니다.
+     * 번역기 프리셋 하나의 프롬프트를 갱신하고 변경 사항을 저장함.
      *
-     * @param index - Preset index to edit. 편집할 프리셋 인덱스입니다.
-     * @param value - New prompt text. 새 프롬프트 텍스트입니다.
+     * @param index - Preset index to edit. 편집할 프리셋 인덱스.
+     * @param value - New prompt text. 새 프롬프트 텍스트.
      */
     async function updatePresetPrompt(index: number, value: string): Promise<void> {
         if (index < 0 || index >= translatorPresets.length) return;
@@ -134,9 +134,9 @@
 
     /**
      * Persists the active preset's shared max response value.
-     * 활성 프리셋의 공유 최대 응답 값을 저장합니다.
+     * 활성 프리셋의 공유 최대 응답 값을 저장함.
      *
-     * @param value - New max response value. 새 최대 응답 값입니다.
+     * @param value - New max response value. 새 최대 응답 값.
      */
     async function updateMaxResponse(value: number): Promise<void> {
         const sql = await getSqlStorage();

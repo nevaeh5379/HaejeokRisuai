@@ -171,11 +171,11 @@ export function isGuidLike(str: string): boolean {
  * Adds every 1-based index covered by a `start-end` range part to the
  * selection when both bounds are valid numbers.
  * 양쪽 경계가 유효한 숫자인 `시작-끝` 범위 파트가 선택에 포함하는
- * 1 기반 모든 인덱스를 추가합니다.
+ * 1 기반 모든 인덱스를 추가함.
  *
- * @param part - Range part such as `2-5`. / `2-5`와 같은 범위 파트.
- * @param totalCount - Total number of items. / 전체 항목 수.
- * @param target - Selection set to add indices to. / 인덱스를 추가할 선택 집합.
+ * @param part - Range part such as `2-5`. `2-5`와 같은 범위 파트.
+ * @param totalCount - Total number of items. 전체 항목 수.
+ * @param target - Selection set to add indices to. 인덱스를 추가할 선택 집합.
  */
 function addRangePartIndices(
   part: string,
@@ -198,11 +198,11 @@ function addRangePartIndices(
  * Adds a single 1-based index part to the selection when it is a valid
  * number inside the total count.
  * 단일 파트가 전체 범위 내의 유효한 숫자이면 해당 1 기반 인덱스를
- * 선택에 추가합니다.
+ * 선택에 추가함.
  *
- * @param part - Single index part such as `3`. / `3`과 같은 단일 인덱스 파트.
- * @param totalCount - Total number of items. / 전체 항목 수.
- * @param target - Selection set to add the index to. / 인덱스를 추가할 선택 집합.
+ * @param part - Single index part such as `3`. `3`과 같은 단일 인덱스 파트.
+ * @param totalCount - Total number of items. 전체 항목 수.
+ * @param target - Selection set to add the index to. 인덱스를 추가할 선택 집합.
  */
 function addSinglePartIndex(
   part: string,
@@ -219,11 +219,11 @@ function addSinglePartIndex(
  * Parses a comma-separated selection input of single indices and ranges
  * into a set of 0-based item indices.
  * 쉼표로 구분된 단일 인덱스 및 범위 선택 입력을 0 기반 항목 인덱스
- * 집합으로 파싱합니다.
+ * 집합으로 파싱함.
  *
- * @param input - Raw comma-separated input. / 원본 쉼표 구분 입력.
- * @param totalCount - Total number of items. / 전체 항목 수.
- * @returns Set of selected 0-based indices. / 선택된 0 기반 인덱스의 집합.
+ * @param input - Raw comma-separated input. 원본 쉼표 구분 입력.
+ * @param totalCount - Total number of items. 전체 항목 수.
+ * @returns Set of selected 0-based indices. 선택된 0 기반 인덱스의 집합.
  */
 export function parseSelectionInput(
   input: string,

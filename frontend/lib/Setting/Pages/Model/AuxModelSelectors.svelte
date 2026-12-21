@@ -56,10 +56,10 @@
 
   /**
    * Resolves the active preset ID, falling back to the first preset.
-   * 활성 프리셋 ID를 찾고, 없으면 첫 번째 프리셋으로 대체합니다.
+   * 활성 프리셋 ID를 찾고, 없으면 첫 번째 프리셋으로 대체함.
    *
-   * @param sql - SQL storage handle. SQL 저장소 핸들입니다.
-   * @returns Active or first preset ID, or `null` when none exists. 활성 또는 첫 번째 프리셋 ID이며, 없으면 `null`입니다.
+   * @param sql - SQL storage handle. SQL 저장소 핸들.
+   * @returns Active or first preset ID, or `null` when none exists. 활성 또는 첫 번째 프리셋 ID, 없을 시 `null`.
    */
   async function resolveActivePresetId(sql: SqlStorage): Promise<string | null> {
     const active = await sql.preset.active.get();
@@ -77,9 +77,9 @@
 
   /**
    * Updates the active preset's auxiliary model separation toggle.
-   * 활성 프리셋의 보조 모델 분리 토글을 갱신합니다.
+   * 활성 프리셋의 보조 모델 분리 토글을 갱신함.
    *
-   * @param enabled - Whether to use separate auxiliary models. 별도 보조 모델 사용 여부입니다.
+   * @param enabled - Whether to use separate auxiliary models. 별도 보조 모델 사용 여부.
    */
   async function updateSeperateModelsForAxModels(enabled: boolean): Promise<void> {
     await updateActivePresetFields({ seperateModelsForAxModels: enabled });
@@ -87,10 +87,10 @@
 
   /**
    * Updates one auxiliary model slot on the active preset while preserving others.
-   * 다른 슬롯을 유지하며 활성 프리셋의 보조 모델 슬롯 하나를 갱신합니다.
+   * 다른 슬롯을 유지하며 활성 프리셋의 보조 모델 슬롯 하나를 갱신함.
    *
-   * @param key - Auxiliary model slot to update. 갱신할 보조 모델 슬롯입니다.
-   * @param value - Selected model ID. 선택한 모델 ID입니다.
+   * @param key - Auxiliary model slot to update. 갱신할 보조 모델 슬롯.
+   * @param value - Selected model ID. 선택한 모델 ID.
    */
   async function updateSeparateModel(
     key: keyof PresetSettings["seperateModels"],
@@ -114,9 +114,9 @@
 
   /**
    * Persists whether preset changes should leave separate auxiliary models intact.
-   * 프리셋 변경 시 별도 보조 모델을 유지할지 여부를 저장합니다.
+   * 프리셋 변경 시 별도 보조 모델 유지 여부를 저장함.
    *
-   * @param enabled - Whether to preserve auxiliary model selections. 보조 모델 선택 유지 여부입니다.
+   * @param enabled - Whether to preserve auxiliary model selections. 보조 모델 선택 유지 여부.
    */
   async function updateDoNotChangeSeperateModels(enabled: boolean): Promise<void> {
     const sql = await getSqlStorage();
@@ -125,9 +125,9 @@
 
   /**
    * Handles the auxiliary-model separation toggle.
-   * 보조 모델 분리 토글 변경을 처리합니다.
+   * 보조 모델 분리 토글 변경을 처리함.
    *
-   * @param checked - Whether separate auxiliary models are enabled. 별도 보조 모델 사용 여부입니다.
+   * @param checked - Whether separate auxiliary models are enabled. 별도 보조 모델 사용 여부.
    */
   function handleSeparateModelsForAxModelsChange(checked: boolean): void {
     void updateSeperateModelsForAxModels(checked);
@@ -135,9 +135,9 @@
 
   /**
    * Handles the preserve-separate-models toggle.
-   * 별도 보조 모델 유지 토글 변경을 처리합니다.
+   * 별도 보조 모델 유지 토글 변경을 처리함.
    *
-   * @param checked - Whether to preserve auxiliary model selections. 보조 모델 선택 유지 여부입니다.
+   * @param checked - Whether to preserve auxiliary model selections. 보조 모델 선택 유지 여부.
    */
   function handleDoNotChangeSeperateModelsChange(checked: boolean): void {
     void updateDoNotChangeSeperateModels(checked);
@@ -145,10 +145,10 @@
 
   /**
    * Builds a model-selection handler for one auxiliary model slot.
-   * 하나의 보조 모델 슬롯에 대한 모델 선택 핸들러를 만듭니다.
+   * 하나의 보조 모델 슬롯에 대한 모델 선택 핸들러를 만듦.
    *
-   * @param key - Auxiliary model slot to update. 갱신할 보조 모델 슬롯입니다.
-   * @returns Handler persisting the selected model ID. 선택한 모델 ID를 저장하는 핸들러입니다.
+   * @param key - Auxiliary model slot to update. 갱신할 보조 모델 슬롯.
+   * @returns Handler persisting the selected model ID. 선택한 모델 ID를 저장하는 핸들러.
    */
   function handleSeparateModelChange(
     key: keyof PresetSettings["seperateModels"],

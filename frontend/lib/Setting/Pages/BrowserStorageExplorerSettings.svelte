@@ -43,10 +43,10 @@
 
     /**
      * Returns the human-readable kind label for an asset key.
-     * 자산 키에 대한 사람이 읽을 수 있는 종류 레이블을 반환합니다.
+     * 자산 키에 대한 사람이 읽을 수 있는 종류 레이블을 반환함.
      *
-     * @param key - Asset key to classify. 분류할 자산 키입니다.
-     * @returns Kind label for display. 표시할 종류 레이블입니다.
+     * @param key - Asset key to classify. 분류할 자산 키.
+     * @returns Kind label for display. 표시할 종류 레이블.
      */
     function assetKindLabel(key: string): string {
         if (isImage(key)) return 'Image'

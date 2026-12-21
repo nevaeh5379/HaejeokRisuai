@@ -14,8 +14,7 @@
 
     /**
      * Explicit lookup maps from Paraglide message functions, keyed by safety category and threshold.
-     *
-     * 한국어: 안전 카테고리 및 임계값별 Paraglide 메시지 함수의 명시적 조회 맵.
+     * 안전 카테고리 및 임계값별 Paraglide 메시지 함수의 명시적 조회 맵.
      */
     const categoryLabels: Record<GoogleSafetyCategory, () => string> = {
         HARM_CATEGORY_SEXUALLY_EXPLICIT: m.googleSafetySettings_categories_HARM_CATEGORY_SEXUALLY_EXPLICIT,
@@ -38,10 +37,10 @@
 
     /**
      * Parses a select value into a known Google safety threshold.
-     * 선택 값을 알려진 Google 안전 임계값으로 파싱합니다.
+     * 선택 값을 알려진 Google 안전 임계값으로 파싱함.
      *
-     * @param value - Raw select value. 원시 선택 값입니다.
-     * @returns Parsed threshold, or `null` for an unknown value. 파싱한 임계값이며 알 수 없는 값이면 `null`입니다.
+     * @param value - Raw select value. 원시 선택 값.
+     * @returns Parsed threshold, or `null` for an unknown value. 파싱한 임계값, 알 수 없는 값이면 `null`.
      */
     function parseThreshold(value: string): GoogleSafetyThreshold | null {
         const parsed = thresholdSchema.safeParse(value);
@@ -50,10 +49,10 @@
 
     /**
      * Handles a threshold select change for one safety category.
-     * 안전 카테고리 하나의 임계값 선택 변경을 처리합니다.
+     * 안전 카테고리 하나의 임계값 선택 변경을 처리함.
      *
-     * @param category - Safety category being edited. 편집 중인 안전 카테고리입니다.
-     * @param value - Raw select value. 원시 선택 값입니다.
+     * @param category - Safety category being edited. 편집 중인 안전 카테고리.
+     * @param value - Raw select value. 원시 선택 값.
      */
     function handleThresholdChange(category: GoogleSafetyCategory, value: string): void {
         const threshold = parseThreshold(value);
@@ -79,10 +78,10 @@
 
     /**
      * Persists one Google safety category threshold on the active preset.
-     * 활성 프리셋에 Google 안전 카테고리 임계값 하나를 저장합니다.
+     * 활성 프리셋에 Google 안전 카테고리 임계값 하나를 저장함.
      *
-     * @param category - Safety category to update. 갱신할 안전 카테고리입니다.
-     * @param threshold - New threshold, or OFF to remove the override. 새 임계값 또는 덮어쓰기 제거용 OFF입니다.
+     * @param category - Safety category to update. 갱신할 안전 카테고리.
+     * @param threshold - New threshold, or OFF to remove the override. 새 임계값, 덮어쓰기 제거 시 OFF.
      */
     async function setThreshold(category: GoogleSafetyCategory, threshold: GoogleSafetyThreshold) {
         const next: Partial<Record<GoogleSafetyCategory, GoogleSafetyThreshold>> = {

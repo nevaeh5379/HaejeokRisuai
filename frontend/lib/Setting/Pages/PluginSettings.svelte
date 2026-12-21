@@ -56,11 +56,11 @@
 
   /**
    * Reads optional argument metadata without assuming the runtime map contains the key.
-   * 런타임 맵에 키가 존재한다고 가정하지 않고 선택적 인자 메타데이터를 읽습니다.
+   * 런타임 맵에 키가 존재한다고 가정하지 않고 선택적 인자 메타데이터를 읽음.
    *
-   * @param plugin - Plugin metadata to inspect. 검사할 플러그인 메타데이터입니다.
-   * @param arg - Argument key to look up. 조회할 인자 키입니다.
-   * @returns Argument metadata when present, otherwise undefined. 존재하면 인자 메타데이터, 없으면 undefined입니다.
+   * @param plugin - Plugin metadata to inspect. 검사할 플러그인 메타데이터.
+   * @param arg - Argument key to look up. 조회할 인자 키.
+   * @returns Argument metadata when present, otherwise undefined. 존재 시 인자 메타데이터, 없을 시 undefined.
    */
   function getArgMeta(plugin: PluginMetadata, arg: string) {
     return Object.hasOwn(plugin.argMeta, arg) ? plugin.argMeta[arg] : undefined;
@@ -68,11 +68,11 @@
 
   /**
    * Reads a plugin argument as a string for text-based controls.
-   * 텍스트 기반 컨트롤을 위해 플러그인 인자를 문자열로 읽습니다.
+   * 텍스트 기반 컨트롤을 위해 플러그인 인자를 문자열로 읽음.
    *
-   * @param plugin - Plugin metadata containing the argument. 인자를 포함한 플러그인 메타데이터입니다.
-   * @param arg - Argument key to read. 읽을 인자 키입니다.
-   * @returns Current argument value coerced to a string. 문자열로 변환된 현재 인자 값입니다.
+   * @param plugin - Plugin metadata containing the argument. 인자를 포함한 플러그인 메타데이터.
+   * @param arg - Argument key to read. 읽을 인자 키.
+   * @returns Current argument value coerced to a string. 문자열로 변환된 현재 인자 값.
    */
   function readRealArgString(plugin: PluginMetadata, arg: string): string {
     if (!Object.hasOwn(plugin.realArg, arg)) return "";
@@ -82,11 +82,11 @@
 
   /**
    * Writes a string value into a plugin argument map.
-   * 문자열 값을 플러그인 인자 맵에 기록합니다.
+   * 문자열 값을 플러그인 인자 맵에 기록함.
    *
-   * @param plugin - Plugin metadata to mutate. 변경할 플러그인 메타데이터입니다.
-   * @param arg - Argument key to update. 갱신할 인자 키입니다.
-   * @param value - New string value. 새 문자열 값입니다.
+   * @param plugin - Plugin metadata to mutate. 변경할 플러그인 메타데이터.
+   * @param arg - Argument key to update. 갱신할 인자 키.
+   * @param value - New string value. 새 문자열 값.
    */
   function writeRealArgString(plugin: PluginMetadata, arg: string, value: string) {
     plugin.realArg[arg] = value;
@@ -94,11 +94,11 @@
 
   /**
    * Reads a plugin argument as a number for numeric controls.
-   * 숫자 컨트롤을 위해 플러그인 인자를 숫자로 읽습니다.
+   * 숫자 컨트롤을 위해 플러그인 인자를 숫자로 읽음.
    *
-   * @param plugin - Plugin metadata containing the argument. 인자를 포함한 플러그인 메타데이터입니다.
-   * @param arg - Argument key to read. 읽을 인자 키입니다.
-   * @returns Current argument value coerced to a number. 숫자로 변환된 현재 인자 값입니다.
+   * @param plugin - Plugin metadata containing the argument. 인자를 포함한 플러그인 메타데이터.
+   * @param arg - Argument key to read. 읽을 인자 키.
+   * @returns Current argument value coerced to a number. 숫자로 변환된 현재 인자 값.
    */
   function readRealArgNumber(plugin: PluginMetadata, arg: string): number {
     if (!Object.hasOwn(plugin.realArg, arg)) return 0;
@@ -108,11 +108,11 @@
 
   /**
    * Writes a numeric value into a plugin argument map.
-   * 숫자 값을 플러그인 인자 맵에 기록합니다.
+   * 숫자 값을 플러그인 인자 맵에 기록함.
    *
-   * @param plugin - Plugin metadata to mutate. 변경할 플러그인 메타데이터입니다.
-   * @param arg - Argument key to update. 갱신할 인자 키입니다.
-   * @param value - New numeric value. 새 숫자 값입니다.
+   * @param plugin - Plugin metadata to mutate. 변경할 플러그인 메타데이터.
+   * @param arg - Argument key to update. 갱신할 인자 키.
+   * @param value - New numeric value. 새 숫자 값.
    */
   function writeRealArgNumber(plugin: PluginMetadata, arg: string, value: number) {
     plugin.realArg[arg] = value;

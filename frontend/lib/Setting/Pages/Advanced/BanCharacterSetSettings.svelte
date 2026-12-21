@@ -36,9 +36,9 @@
 
     /**
      * Persists the updated banned character set list to SQL storage.
-     * 갱신된 금지 문자 집합 목록을 SQL 저장소에 저장합니다.
+     * 갱신된 금지 문자 집합 목록을 SQL 저장소에 저장함.
      *
-     * @param characterSets - Character set codes to persist. 저장할 문자 집합 코드 목록입니다.
+     * @param characterSets - Character set codes to persist. 저장할 문자 집합 코드 목록.
      */
     async function saveBannedCharacterSets(characterSets: string[]): Promise<void> {
         const sql = await getSqlStorage();
@@ -47,9 +47,9 @@
 
     /**
      * Toggles a character set in the banned list and writes the result.
-     * 금지 목록에서 문자 집합을 토글하고 결과를 저장합니다.
+     * 금지 목록에서 문자 집합을 토글하고 결과를 저장함.
      *
-     * @param set - Character set code to toggle. 토글할 문자 집합 코드입니다.
+     * @param set - Character set code to toggle. 토글할 문자 집합 코드.
      */
     function toggleCharacterSet(set: string): void {
         const next = bannedCharacterSets.includes(set)

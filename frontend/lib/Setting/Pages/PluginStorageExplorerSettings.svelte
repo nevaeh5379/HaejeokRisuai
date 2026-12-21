@@ -68,10 +68,10 @@
 
     /**
      * Parses editor text through the JSON schema before persisting it.
-     * 저장하기 전에 편집기 텍스트를 JSON 스키마로 파싱합니다.
+     * 저장 전에 편집기 텍스트를 JSON 스키마로 파싱함.
      *
-     * @param source - JSON text from the editor. 편집기의 JSON 텍스트입니다.
-     * @returns Parsed JSON value. 파싱된 JSON 값입니다.
+     * @param source - JSON text from the editor. 편집기의 JSON 텍스트.
+     * @returns Parsed JSON value. 파싱된 JSON 값.
      */
     function parseEditor(source: string) {
         const raw: unknown = JSON.parse(source)
@@ -80,10 +80,10 @@
 
     /**
      * Serializes a storage value for the editor, normalizing undefined to null.
-     * undefined를 null로 정규화하여 저장소 값을 편집기용으로 직렬화합니다.
+     * undefined를 null로 정규화하여 저장소 값을 편집기용으로 직렬화함.
      *
-     * @param value - Value to serialize. 직렬화할 값입니다.
-     * @returns Pretty-printed JSON text. 보기 좋게 들여쓴 JSON 텍스트입니다.
+     * @param value - Value to serialize. 직렬화할 값.
+     * @returns Pretty-printed JSON text. 들여쓴 JSON 텍스트.
      */
     function serialize(value: unknown) {
         const normalized = value === undefined ? null : value

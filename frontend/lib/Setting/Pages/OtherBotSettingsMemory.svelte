@@ -42,9 +42,9 @@
 
     /**
      * Returns the active long-term memory algorithm identifier.
-     * 현재 활성 장기 기억 알고리즘 식별자를 반환합니다.
+     * 현재 활성 장기 기억 알고리즘 식별자를 반환함.
      *
-     * @returns Selected memory algorithm identifier. 선택된 기억 알고리즘 식별자입니다.
+     * @returns Selected memory algorithm identifier. 선택된 기억 알고리즘 식별자.
      */
     function getMemoryAlgorithmType(): string {
         if (appSettings.hypaV3) return "hypaV3";
@@ -56,9 +56,9 @@
 
     /**
      * Applies a long-term memory algorithm selection to the settings flags.
-     * 장기 기억 알고리즘 선택을 설정 플래그에 적용합니다.
+     * 장기 기억 알고리즘 선택을 설정 플래그에 적용함.
      *
-     * @param value - Selected algorithm identifier. 선택된 알고리즘 식별자입니다.
+     * @param value - Selected algorithm identifier. 선택된 알고리즘 식별자.
      */
     function handleMemoryAlgorithmChange(value: string): void {
         if (value === "supaMemory") {
@@ -96,9 +96,9 @@
 
     /**
      * Computes the maximum safe memory token ratio for the current character and preset.
-     * 현재 캐릭터와 프리셋에 대한 최대 안전 기억 토큰 비율을 계산합니다.
+     * 현재 캐릭터와 프리셋의 최대 안전 기억 토큰 비율을 계산함.
      *
-     * @returns Maximum memory ratio clamped to [0, 1]. [0, 1] 범위로 제한된 최대 기억 비율입니다.
+     * @returns Maximum memory ratio clamped to [0, 1]. [0, 1] 범위로 제한된 최대 기억 비율.
      */
     async function getMaxMemoryRatio(): Promise<number> {
         const chaId = activeSelection.chaId;

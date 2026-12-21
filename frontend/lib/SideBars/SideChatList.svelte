@@ -233,7 +233,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
   /**
    * Selects a side chat and reloads the display controller.
-   * 사이드 채팅을 선택하고 디스플레이 컨트롤러를 다시 불러옵니다.
+   * 사이드 채팅을 선택하고 디스플레이 컨트롤러를 다시 불러옴.
    */
   const selectSideChat = (index: number) => {
     changeChatTo(index);
@@ -363,11 +363,11 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
    * Reads the post-drag DOM order of chats across folders and root, updates local
    * state optimistically, and persists folder assignment and position changes to SQL.
    * 드래그 이후 폴더와 루트에 걸친 채팅의 DOM 순서를 읽어 로컬 상태를 먼저 반영하고,
-   * 폴더 지정과 위치 변경을 SQL에 영구 저장합니다.
+   * 폴더 지정과 위치 변경을 SQL에 영구 저장함.
    *
-   * @param folders - Folder container elements in DOM order. DOM 순서의 폴더 컨테이너 요소들입니다.
-   * @param assignFolderId - Whether to update each chat's `folderId` from its container. 컨테이너에 따라 각 채팅의 `folderId`를 갱신할지 여부입니다.
-   * @returns Promise resolving after SQL persistence finishes. SQL 저장이 완료되면 resolve되는 프로미스입니다.
+   * @param folders - Folder container elements in DOM order. DOM 순서의 폴더 컨테이너 요소.
+   * @param assignFolderId - Whether to update each chat's `folderId` from its container. 컨테이너에 따라 각 채팅의 `folderId` 갱신 여부.
+   * @returns Promise resolving after SQL persistence finishes. SQL 저장 완료 후 resolve되는 프로미스.
    */
   const syncSortedChats = async (
     folders: Iterable<Element>,
@@ -406,14 +406,14 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
   /**
    * Lazily initializes SortableJS instances for folders and chat lists while `editMode` is active.
-   * `editMode`가 활성화된 동안 폴더와 채팅 목록의 SortableJS 인스턴스를 지연 초기화합니다.
+   * `editMode`가 활성화된 동안 폴더와 채팅 목록의 SortableJS 인스턴스를 지연 초기화함.
    */
   const isSortableContextActive = (loadId: number): boolean =>
     editMode && loadId === sortableLoadId && !!listEle && !!folderEles;
 
   /**
    * Persists chat ordering after a chat drag ends.
-   * 채팅 드래그가 끝난 후 채팅 순서를 저장합니다.
+   * 채팅 드래그가 끝난 후 채팅 순서를 저장함.
    */
   const handleChatSortEnd = async (stb: Sortable): Promise<void> => {
     if (!listEle) return;
@@ -431,7 +431,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
   /**
    * Persists folder ordering after a folder drag ends.
-   * 폴더 드래그가 끝난 후 폴더 순서를 저장합니다.
+   * 폴더 드래그가 끝난 후 폴더 순서를 저장함.
    */
   const handleFolderSortEnd = async (
     event: Sortable.SortableEvent,
@@ -511,7 +511,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
   /**
    * Declares reactive dependencies for sortable initialization.
-   * 정렬 가능 초기화의 반응형 의존성을 선언합니다.
+   * 정렬 가능 초기화의 반응형 의존성을 선언함.
    */
   const observeSortableInputs = (active: boolean, order: number, count: number): void => {
     void active;
@@ -607,7 +607,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
   /**
    * Writes a persona binding for a chat.
-   * 채팅에 페르소나 바인딩을 기록합니다.
+   * 채팅에 페르소나 바인딩을 기록함.
    */
   const setChatPersonaBinding = async (
     chatId: string,
@@ -624,7 +624,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
   /**
    * Confirms and clears a chat persona binding.
-   * 채팅 페르소나 바인딩을 확인 후 해제합니다.
+   * 채팅 페르소나 바인딩을 확인 후 해제함.
    */
   const unbindPersona = async (
     chatId: string,
@@ -638,7 +638,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
   /**
    * Confirms and assigns the active persona to a chat.
-   * 활성 페르소나를 채팅에 확인 후 연결합니다.
+   * 활성 페르소나를 채팅에 확인 후 연결함.
    */
   const bindPersona = async (
     chatId: string,
@@ -657,7 +657,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
   /**
    * Toggles persona binding for a chat.
-   * 채팅의 페르소나 바인딩을 전환합니다.
+   * 채팅의 페르소나 바인딩을 전환함.
    */
   const togglePersonaBinding = async (
     chat: SqlChatListItem,
@@ -677,7 +677,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
   /**
    * Dispatches the selected chat context-menu action.
-   * 선택한 채팅 컨텍스트 메뉴 작업을 실행합니다.
+   * 선택한 채팅 컨텍스트 메뉴 작업을 실행함.
    */
   const handleChatMenuOption = async (
     option: number,
@@ -712,7 +712,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
   /**
    * Renames a chat using the AI title generator.
-   * AI 제목 생성기로 채팅 이름을 변경합니다.
+   * AI 제목 생성기로 채팅 이름을 변경함.
    */
   const renameChatByAI = async (chat: SqlChatListItem): Promise<void> => {
     const chaId = activeSelection.chaId;

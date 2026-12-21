@@ -100,7 +100,7 @@
 
   /**
    * Saves translation edits from the long-press handler.
-   * 길게 누르기 핸들러에서 번역 편집을 저장합니다.
+   * 길게 누르기 핸들러에서 번역 편집을 저장함.
    */
   function handleTranslationLongPress(): void {
     void onSaveTranslationEdit();
@@ -108,7 +108,7 @@
 
   /**
    * Exits original edit mode from the long-press handler.
-   * 길게 누르기 핸들러에서 원문 편집 모드를 종료합니다.
+   * 길게 누르기 핸들러에서 원문 편집 모드를 종료함.
    */
   function handleEditLongPress(): void {
     editMode = false;
@@ -116,9 +116,9 @@
 
   /**
    * Navigates to the source chat of a branched-from comment.
-   * 분기 출처 주석의 원본 채팅으로 이동합니다.
+   * 분기 출처 주석의 원본 채팅으로 이동함.
    *
-   * @param parts - Split comment tokens. 분할된 주석 토큰입니다.
+   * @param parts - Split comment tokens. 분할된 주석 토큰.
    */
   function followBranchedFrom(parts: string[]): void {
     void changeChatTo(parts[2] ?? "");
@@ -127,7 +127,7 @@
 
   /**
    * Starts editing when the message body is clicked in click-to-edit mode.
-   * 클릭 편집 모드에서 메시지 본문을 클릭하면 편집을 시작합니다.
+   * 클릭 편집 모드에서 메시지 본문을 클릭하면 편집을 시작함.
    */
   function handleBodyClick(): void {
     if (

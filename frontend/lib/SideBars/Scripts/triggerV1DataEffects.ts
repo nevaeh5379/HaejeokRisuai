@@ -2,10 +2,10 @@ import type { triggerEffect } from "@risuai/protocol/domain/triggers.ts";
 
 /**
  * Creates default trigger effects for core command and state effect types.
- * 핵심 명령 및 상태 효과 유형에 대한 기본 트리거 효과를 생성합니다.
+ * 핵심 명령 및 상태 효과 유형에 대한 기본 트리거 효과를 생성함.
  *
- * @param type - Selected trigger effect type. 선택된 트리거 효과 유형입니다.
- * @returns A default effect for the type, or null if not handled. 해당 유형의 기본 효과 또는 처리되지 않으면 null입니다.
+ * @param type - Selected trigger effect type. 선택된 트리거 효과 유형.
+ * @returns A default effect for the type, or null if not handled. 해당 유형의 기본 효과, 처리되지 않으면 null.
  */
 function createCoreTriggerEffect(type: string): triggerEffect | null {
     if (type === "systemprompt") {
@@ -31,10 +31,10 @@ function createCoreTriggerEffect(type: string): triggerEffect | null {
 
 /**
  * Creates default trigger effects for AI generation and similarity types.
- * AI 생성 및 유사도 유형에 대한 기본 트리거 효과를 생성합니다.
+ * AI 생성 및 유사도 유형에 대한 기본 트리거 효과를 생성함.
  *
- * @param type - Selected trigger effect type. 선택된 트리거 효과 유형입니다.
- * @returns A default effect for the type, or null if not handled. 해당 유형의 기본 효과 또는 처리되지 않으면 null입니다.
+ * @param type - Selected trigger effect type. 선택된 트리거 효과 유형.
+ * @returns A default effect for the type, or null if not handled. 해당 유형의 기본 효과, 처리되지 않으면 null.
  */
 function createAiTriggerEffect(type: string): triggerEffect | null {
     if (type === "runLLM") {
@@ -64,10 +64,10 @@ function createAiTriggerEffect(type: string): triggerEffect | null {
 
 /**
  * Creates default trigger effects for chat and regex manipulation types.
- * 채팅 및 정규식 조작 유형에 대한 기본 트리거 효과를 생성합니다.
+ * 채팅 및 정규식 조작 유형에 대한 기본 트리거 효과를 생성함.
  *
- * @param type - Selected trigger effect type. 선택된 트리거 효과 유형입니다.
- * @returns A default effect for the type, or null if not handled. 해당 유형의 기본 효과 또는 처리되지 않으면 null입니다.
+ * @param type - Selected trigger effect type. 선택된 트리거 효과 유형.
+ * @returns A default effect for the type, or null if not handled. 해당 유형의 기본 효과, 처리되지 않으면 null.
  */
 function createChatTriggerEffect(type: string): triggerEffect | null {
     if (type === "sendAIprompt") {
@@ -87,10 +87,10 @@ function createChatTriggerEffect(type: string): triggerEffect | null {
 
 /**
  * Creates the default payload for a selected V1 trigger effect type.
- * 선택된 V1 트리거 효과 유형에 대한 기본 페이로드를 생성합니다.
+ * 선택된 V1 트리거 효과 유형에 대한 기본 페이로드를 생성함.
  *
- * @param type - Selected trigger effect type. 선택된 트리거 효과 유형입니다.
- * @returns A fresh default effect, or null when the type has no V1 default. 새 기본 효과 또는 V1 기본값이 없는 유형이면 null입니다.
+ * @param type - Selected trigger effect type. 선택된 트리거 효과 유형.
+ * @returns A fresh default effect, or null when the type has no V1 default. 새 기본 효과, V1 기본값 없는 유형이면 null.
  */
 export function createDefaultTriggerEffect(type: string): triggerEffect | null {
     const core = createCoreTriggerEffect(type);

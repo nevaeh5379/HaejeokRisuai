@@ -130,9 +130,9 @@
 
   /**
    * Persists persona order after a drag-and-drop reorder.
-   * 드래그 앤 드롭 재정렬 후 페르소나 순서를 저장합니다.
+   * 드래그 앤 드롭 재정렬 후 페르소나 순서를 저장함.
    *
-   * @param container - Persona list container element. 페르소나 목록 컨테이너 요소입니다.
+   * @param container - Persona list container element. 페르소나 목록 컨테이너 요소.
    */
   async function handlePersonaDrop(container: HTMLDivElement): Promise<void> {
     const ids: string[] = [];
@@ -148,7 +148,7 @@
       stb?.destroy();
     } catch {
       // Ignore cleanup errors from an already-destroyed sortable instance.
-      // 이미 파괴된 sortable 인스턴스의 정리 오류를 무시합니다.
+      // 이미 파괴된 sortable 인스턴스의 정리 오류를 무시함.
     }
     sorted += 1;
     await sleep(1);
@@ -179,7 +179,7 @@
         stb.destroy();
       } catch {
         // Ignore cleanup errors from an already-destroyed sortable instance.
-      // 이미 파괴된 sortable 인스턴스의 정리 오류를 무시합니다.
+      // 이미 파괴된 sortable 인스턴스의 정리 오류를 무시함.
       }
     }
   });

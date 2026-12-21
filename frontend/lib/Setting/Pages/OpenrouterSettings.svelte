@@ -84,9 +84,9 @@ import * as m from "src/paraglide/messages";
     }
     /**
      * Creates empty OpenRouter provider lists for a preset without provider settings.
-     * 프로바이더 설정이 없는 프리셋을 위한 빈 OpenRouter 프로바이더 목록을 생성합니다.
+     * 프로바이더 설정이 없는 프리셋을 위한 빈 OpenRouter 프로바이더 목록을 생성함.
      *
-     * @returns Empty provider lists. 빈 프로바이더 목록입니다.
+     * @returns Empty provider lists. 빈 프로바이더 목록.
      */
     function emptyProviderLists(): ProviderLists {
         return { order: [], only: [], ignore: [] };
@@ -99,9 +99,9 @@ import * as m from "src/paraglide/messages";
 
     /**
      * Returns a mutable copy of the active preset's OpenRouter provider lists.
-     * 활성 프리셋의 OpenRouter 프로바이더 목록을 수정 가능한 복사본으로 반환합니다.
+     * 활성 프리셋의 OpenRouter 프로바이더 목록을 수정 가능한 복사본으로 반환함.
      *
-     * @returns Copied provider lists for editing. 편집용으로 복사된 프로바이더 목록입니다.
+     * @returns Copied provider lists for editing. 편집용으로 복사된 프로바이더 목록.
      */
     function copyProviderLists() {
         return {
@@ -113,10 +113,10 @@ import * as m from "src/paraglide/messages";
 
     /**
      * Persists one boolean root setting directly in SQL storage.
-     * 불리언 루트 설정 하나를 SQL 저장소에 직접 저장합니다.
+     * 불리언 루트 설정 하나를 SQL 저장소에 직접 저장함.
      *
-     * @param key - Setting key to update. 수정할 설정 키입니다.
-     * @param value - New boolean value. 저장할 불리언 값입니다.
+     * @param key - Setting key to update. 수정할 설정 키.
+     * @param value - New boolean value. 저장할 불리언 값.
      */
     async function persistSetting(
         key: "openrouterFallback" | "openrouterMiddleOut",
@@ -128,11 +128,11 @@ import * as m from "src/paraglide/messages";
 
     /**
      * Updates one OpenRouter provider list entry on the active preset.
-     * 활성 프리셋의 OpenRouter 프로바이더 목록 항목 하나를 갱신합니다.
+     * 활성 프리셋의 OpenRouter 프로바이더 목록 항목 하나를 갱신함.
      *
-     * @param field - Target provider list. 대상 프로바이더 목록입니다.
-     * @param index - Entry index to update. 갱신할 항목 인덱스입니다.
-     * @param value - New provider slug. 새 프로바이더 슬러그입니다.
+     * @param field - Target provider list. 대상 프로바이더 목록.
+     * @param index - Entry index to update. 갱신할 항목 인덱스.
+     * @param value - New provider slug. 새 프로바이더 슬러그.
      */
     async function setProviderItem(field: ProviderField, index: number, value: string): Promise<void> {
         const next = copyProviderLists();
@@ -142,10 +142,10 @@ import * as m from "src/paraglide/messages";
 
     /**
      * Mutates one copied OpenRouter provider list and persists it on the active preset.
-     * 복사한 OpenRouter 프로바이더 목록 하나를 변경한 뒤 활성 프리셋에 저장합니다.
+     * 복사한 OpenRouter 프로바이더 목록 하나를 변경한 뒤 활성 프리셋에 저장함.
      *
-     * @param field - Target provider list. 대상 프로바이더 목록입니다.
-     * @param mutate - Callback that edits the list in place. 목록을 직접 수정하는 콜백입니다.
+     * @param field - Target provider list. 대상 프로바이더 목록.
+     * @param mutate - Callback that edits the list in place. 목록을 직접 수정하는 콜백.
      */
     async function updateProvider(field: ProviderField, mutate: (values: string[]) => void): Promise<void> {
         const next = copyProviderLists();

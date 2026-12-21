@@ -259,9 +259,9 @@
 
   /**
    * Saves the current composer fields into a previous tab draft.
-   * 현재 작성기 필드를 이전 탭 초안에 저장합니다.
+   * 현재 작성기 필드를 이전 탭 초안에 저장함.
    *
-   * @param tabId - Previous tab identifier. 이전 탭 식별자입니다.
+   * @param tabId - Previous tab identifier. 이전 탭 식별자.
    */
   function saveDraftForTab(tabId: string): void {
     const previousDraft = untrack(() => ({
@@ -279,9 +279,9 @@
 
   /**
    * Restores composer fields from the selected tab draft.
-   * 선택한 탭 초안에서 작성기 필드를 복원합니다.
+   * 선택한 탭 초안에서 작성기 필드를 복원함.
    *
-   * @param tabId - Target tab identifier. 대상 탭 식별자입니다.
+   * @param tabId - Target tab identifier. 대상 탭 식별자.
    */
   function restoreDraftForTab(tabId: string): void {
     const nextTab = untrack(() =>
@@ -327,8 +327,10 @@
     }
   });
 
-  /** Scrolls the chat viewport to the latest message. */
-  /** 채팅 뷰포트를 최신 메시지로 스크롤합니다. */
+  /**
+   * Scrolls the chat viewport to the latest message.
+   * 채팅 뷰포트를 최신 메시지로 스크롤함.
+   */
   async function scrollToBottom(): Promise<void> {
     await scrollChatToBottom({
       readingFromBeginning,
@@ -340,8 +342,10 @@
     });
   }
 
-  /** Loads full history and scrolls the chat viewport to the beginning. */
-  /** 전체 이력을 불러오고 채팅 뷰포트를 맨 처음으로 스크롤합니다. */
+  /**
+   * Loads full history and scrolls the chat viewport to the beginning.
+   * 전체 이력을 불러오고 채팅 뷰포트를 맨 처음으로 스크롤함.
+   */
   async function scrollToBeginning(): Promise<void> {
     await scrollChatToBeginning({
       isScrollingToMessage,
@@ -369,9 +373,9 @@
 
   /**
    * Scrolls to a message index and highlights it temporarily.
-   * 메시지 인덱스로 스크롤하고 일시적으로 강조합니다.
+   * 메시지 인덱스로 스크롤하고 일시적으로 강조함.
    *
-   * @param index - Message index to reveal. 표시할 메시지 인덱스입니다.
+   * @param index - Message index to reveal. 표시할 메시지 인덱스.
    */
   async function scrollToMessage(index: number): Promise<void> {
     await scrollChatToMessage(index, {
@@ -392,9 +396,9 @@
 
   /**
    * Handles scroll events for chat pagination.
-   * 채팅 페이지네이션을 위해 스크롤 이벤트를 처리합니다.
+   * 채팅 페이지네이션용 스크롤 이벤트를 처리함.
    *
-   * @param event - Scroll event. 스크롤 이벤트입니다.
+   * @param event - Scroll event. 스크롤 이벤트.
    */
   function handleScrollEvent(event: Event): void {
     const container = event.currentTarget;
@@ -414,23 +418,27 @@
     });
   }
 
-  /** Sends the current composer input. */
-  /** 현재 작성기 입력을 전송합니다. */
+  /**
+   * Sends the current composer input.
+   * 현재 작성기 입력을 전송함.
+   */
   async function send(): Promise<void> {
     await sendMain(false);
   }
 
-  /** Sends a continue-response request. */
-  /** 이어쓰기 응답 요청을 전송합니다. */
+  /**
+   * Sends a continue-response request.
+   * 이어쓰기 응답 요청을 전송함.
+   */
   async function sendContinue(): Promise<void> {
     await sendMain(true);
   }
 
   /**
    * Prepares and sends the current composer message.
-   * 현재 작성기 메시지를 준비하고 전송합니다.
+   * 현재 작성기 메시지를 준비하고 전송함.
    *
-   * @param continueResponse - Whether to request a continuation. 이어쓰기 요청 여부입니다.
+   * @param continueResponse - Whether to request a continuation. 이어쓰기 요청 여부.
    */
   async function sendMain(continueResponse: boolean): Promise<void> {
     if (currentChatGenerating) return;
@@ -470,10 +478,10 @@
 
   /**
    * Runs chat generation using the pane abort registry.
-   * 패널 중단 레지스트리를 사용해 채팅 생성을 실행합니다.
+   * 패널 중단 레지스트리를 사용해 채팅 생성을 실행함.
    *
-   * @param continued - Whether this is a continue response request. 이어쓰기 요청 여부입니다.
-   * @returns True when generation was cancelled or aborted. 생성이 취소되거나 중단되면 true입니다.
+   * @param continued - Whether this is a continue response request. 이어쓰기 요청 여부.
+   * @returns True when generation was cancelled or aborted. 생성이 취소되거나 중단되면 true.
    */
   async function sendChatMain(continued = false): Promise<boolean> {
     return await sendChatMainWithRegistry(abortRegistry, continued, () => {
@@ -481,14 +489,18 @@
     });
   }
 
-  /** Aborts the active chat generation. */
-  /** 활성 채팅 생성을 중단합니다. */
+  /**
+   * Aborts the active chat generation.
+   * 활성 채팅 생성을 중단함.
+   */
   async function abortChat(): Promise<void> {
     await abortChatWithRegistry(abortRegistry, currentChatSession?.id);
   }
 
-  /** Runs auto mode until cancelled or the selection changes. */
-  /** 취소되거나 선택이 변경될 때까지 자동 모드를 실행합니다. */
+  /**
+   * Runs auto mode until cancelled or the selection changes.
+   * 취소되거나 선택이 변경될 때까지 자동 모드를 실행함.
+   */
   async function runAutoMode(): Promise<void> {
     if (autoMode) {
       autoMode = false;
@@ -506,9 +518,9 @@
 
   /**
    * Rerolls the current chat or switches to the next branch.
-   * 현재 채팅을 리롤하거나 다음 브랜치로 전환합니다.
+   * 현재 채팅을 리롤하거나 다음 브랜치로 전환함.
    *
-   * @param targetMessageIndex - Optional target message index. 선택적 대상 메시지 인덱스입니다.
+   * @param targetMessageIndex - Optional target message index. 선택적 대상 메시지 인덱스.
    */
   async function reroll(targetMessageIndex?: number): Promise<void> {
     if (currentChatGenerating || !currentChatSession) return;
@@ -528,9 +540,9 @@
 
   /**
    * Switches to the previous reroll branch.
-   * 이전 리롤 브랜치로 전환합니다.
+   * 이전 리롤 브랜치로 전환함.
    *
-   * @param targetMessageIndex - Optional target message index. 선택적 대상 메시지 인덱스입니다.
+   * @param targetMessageIndex - Optional target message index. 선택적 대상 메시지 인덱스.
    */
   async function unReroll(targetMessageIndex?: number): Promise<void> {
     if (currentChatGenerating || !currentChatSession) return;
@@ -548,17 +560,19 @@
     });
   }
 
-  /** Opens onboarding for the active chat. */
-  /** 활성 채팅의 온보딩을 엽니다. */
+  /**
+   * Opens onboarding for the active chat.
+   * 활성 채팅의 온보딩을 엶.
+   */
   async function openOnboarding(): Promise<void> {
     await openActiveOnboarding(messagesQuery.refresh);
   }
 
   /**
    * Advances or rewinds the first-message greeting selection.
-   * 첫 메시지 인사말 선택을 앞이나 뒤로 이동합니다.
+   * 첫 메시지 인사말 선택을 앞이나 뒤로 이동함.
    *
-   * @param direction - Greeting navigation direction. 인사말 이동 방향입니다.
+   * @param direction - Greeting navigation direction. 인사말 이동 방향.
    */
   function rerollFirstMessage(direction: "previous" | "next"): void {
     const character = currentCharacter;
@@ -572,8 +586,10 @@
     void updateActiveChat({ fmIndex });
   }
 
-  /** Removes creator quotes from the active character. */
-  /** 활성 캐릭터에서 제작자 인용을 제거합니다. */
+  /**
+   * Removes creator quotes from the active character.
+   * 활성 캐릭터에서 제작자 인용을 제거함.
+   */
   function handleCreatorQuoteRemove(): void {
     const character = currentCharacter;
     if (character && !isGroupCharacterLike(character)) {
@@ -583,10 +599,10 @@
 
   /**
    * Persists one boolean chat setting and refreshes settings data.
-   * 불리언 채팅 설정 하나를 저장하고 설정 데이터를 새로고침합니다.
+   * 불리언 채팅 설정 하나를 저장하고 설정 데이터를 새로고침함.
    *
-   * @param key - Setting key to update. 갱신할 설정 키입니다.
-   * @param value - New boolean value. 새 불리언 값입니다.
+   * @param key - Setting key to update. 갱신할 설정 키.
+   * @param value - New boolean value. 새 불리언 값.
    */
   async function handleSetBooleanSetting(
     key: "useAutoTranslateInput" | "useAutoSuggestions",
@@ -597,8 +613,10 @@
     settingsQuery.refresh();
   }
 
-  /** Posts the current input as chat files. */
-  /** 현재 입력을 채팅 파일로 게시합니다. */
+  /**
+   * Posts the current input as chat files.
+   * 현재 입력을 채팅 파일로 게시함.
+   */
   async function handlePostChatFile(): Promise<void> {
     const { postChatFile } =
       await import("src/ts/process/files/multisend");
@@ -613,8 +631,10 @@
     }
   }
 
-  /** Captures and downloads a screenshot of the chat. */
-  /** 채팅 스크린샷을 캡처하고 다운로드합니다. */
+  /**
+   * Captures and downloads a screenshot of the chat.
+   * 채팅 스크린샷을 캡처하고 다운로드함.
+   */
   function handleScreenshot(): void {
     void takeChatScreenshot({
       setLoadPages: (value) => {
@@ -624,8 +644,10 @@
     });
   }
 
-  /** Retries loading the active preset metadata. */
-  /** 활성 프리셋 메타데이터 로드를 재시도합니다. */
+  /**
+   * Retries loading the active preset metadata.
+   * 활성 프리셋 메타데이터 로드를 재시도함.
+   */
   function handleRetryStartup(): void {
     presetMetaQuery.refresh();
     if (presetMetaQuery.error && presetMetaQuery.data) {
@@ -633,8 +655,10 @@
     }
   }
 
-  /** Focuses this chat pane and navigates to its active tab. */
-  /** 이 채팅 패널에 포커스하고 활성 탭으로 이동합니다. */
+  /**
+   * Focuses this chat pane and navigates to its active tab.
+   * 이 채팅 패널에 포커스하고 활성 탭으로 이동함.
+   */
   function handlePanePointerDown(): void {
     const activeTab = chatTabsStore.activeTabForGroup(paneGroupId);
     if (chatTabsStore.focusedGroupId !== paneGroupId) {

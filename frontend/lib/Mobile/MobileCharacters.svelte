@@ -112,10 +112,10 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
     /**
      * Returns the localized display label for a character sort mode.
-     * 캐릭터 정렬 모드의 지역화된 표시 라벨을 반환합니다.
+     * 캐릭터 정렬 모드의 지역화된 표시 라벨을 반환함.
      *
-     * @param mode - Active sort mode. 현재 정렬 모드입니다.
-     * @returns Human-readable sort label. 표시용 정렬 라벨입니다.
+     * @param mode - Active sort mode. 현재 정렬 모드.
+     * @returns Human-readable sort label. 표시용 정렬 라벨.
      */
     function getSortModeLabel(mode: CharacterSortMode): string {
         switch (mode) {

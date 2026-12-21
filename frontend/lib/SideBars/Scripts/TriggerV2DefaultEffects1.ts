@@ -2,7 +2,7 @@ import type { triggerEffectV2 } from "@risuai/protocol/domain/triggers.ts";
 
 /**
  * Default effect factories chunk 1 for the Trigger V2 editor.
- * Trigger V2 에디터를 위한 기본 이펙트 팩토리 1번째 묶음입니다.
+ * Trigger V2 에디터를 위한 기본 이펙트 팩토리 1번째 묶음.
  */
 export const triggerV2DefaultEffects1: Record<string, () => triggerEffectV2> = {
     'v2SetVar': () => (

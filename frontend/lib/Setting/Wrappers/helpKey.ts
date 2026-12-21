@@ -3,7 +3,7 @@ import type { HelpKey } from 'src/lang';
 
 /**
  * Schema enumerating every valid key of the help message map.
- * 도움말 메시지 맵의 모든 유효한 키를 열거하는 스키마입니다.
+ * 도움말 메시지 맵의 유효한 모든 키를 열거하는 스키마.
  */
 const helpKeySchema = z.enum([
     'model',
@@ -187,10 +187,10 @@ const helpKeySchema = z.enum([
 
 /**
  * Parses an untrusted help key string into a validated `HelpKey`.
- * 신뢰할 수 없는 도움말 키 문자열을 검증된 `HelpKey`로 변환합니다.
+ * 신뢰할 수 없는 도움말 키 문자열을 검증된 `HelpKey`로 변환함.
  *
  * @param key - Raw help key declared by a setting item, if any. 설정 항목이 선언한 원본 도움말 키(있는 경우).
- * @returns The validated help key, or `undefined` when the key is unknown. 검증된 도움말 키이며, 키를 알 수 없는 경우 `undefined`를 반환합니다.
+ * @returns The validated help key, or `undefined` when the key is unknown. 검증된 도움말 키, 알 수 없는 키 시 `undefined`.
  */
 export function parseHelpKey(key: string | undefined): HelpKey | undefined {
     if (key === undefined) return undefined;

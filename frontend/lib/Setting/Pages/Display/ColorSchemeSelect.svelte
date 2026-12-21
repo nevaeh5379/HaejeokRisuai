@@ -26,10 +26,10 @@
 
     /**
      * Persists a color scheme and its name, then applies it to the document.
-     * 색상 구성을 이름과 함께 저장한 뒤 문서에 적용합니다.
+     * 색상 구성을 이름과 함께 저장한 뒤 문서에 적용함.
      *
-     * @param scheme - Color scheme to persist. 저장할 색상 구성입니다.
-     * @param name - Color scheme name to persist. 저장할 색상 구성 이름입니다.
+     * @param scheme - Color scheme to persist. 저장할 색상 구성.
+     * @param name - Color scheme name to persist. 저장할 색상 구성 이름.
      */
     async function persistColorScheme(scheme: ColorScheme, name: string): Promise<void> {
         const sql = await getSqlStorage();
@@ -40,9 +40,9 @@
 
     /**
      * Applies one of the built-in color schemes.
-     * 기본 제공 색상 구성 중 하나를 적용합니다.
+     * 기본 제공 색상 구성 중 하나를 적용함.
      *
-     * @param scheme - Built-in scheme name to apply. 적용할 기본 구성 이름입니다.
+     * @param scheme - Built-in scheme name to apply. 적용할 기본 구성 이름.
      */
     function selectPresetScheme(scheme: keyof typeof colorSchemePresets): void {
         void persistColorScheme(structuredClone($state.snapshot(colorSchemePresets[scheme])), scheme);
@@ -50,7 +50,7 @@
 
     /**
      * Applies the user's custom color scheme.
-     * 사용자 지정 색상 구성을 적용합니다.
+     * 사용자 지정 색상 구성을 적용함.
      */
     function selectCustomScheme(): void {
         void persistColorScheme(structuredClone($state.snapshot(customColorScheme)), "custom");

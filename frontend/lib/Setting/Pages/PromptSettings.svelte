@@ -80,11 +80,11 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
 
     /**
      * Assigns one changed editable preset field into a partial update map.
-     * 변경된 편집 가능 프리셋 필드 하나를 부분 업데이트 맵에 기록합니다.
+     * 변경된 편집 가능 프리셋 필드 하나를 부분 업데이트 맵에 기록함.
      *
-     * @param patch - Partial preset update being assembled. 조립 중인 부분 프리셋 업데이트입니다.
-     * @param key - Field key to update. 갱신할 필드 키입니다.
-     * @param value - New field value. 새 필드 값입니다.
+     * @param patch - Partial preset update being assembled. 조립 중인 부분 프리셋 업데이트.
+     * @param key - Field key to update. 갱신할 필드 키.
+     * @param value - New field value. 새 필드 값.
      */
     function setPresetPatchField<K extends keyof EditablePreset>(
         patch: Partial<EditablePreset>,
@@ -96,11 +96,11 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
 
     /**
      * Builds a partial preset update containing only fields that changed.
-     * 변경된 필드만 포함하는 부분 프리셋 업데이트를 생성합니다.
+     * 변경된 필드만 포함하는 부분 프리셋 업데이트를 생성함.
      *
-     * @param previous - Previous preset snapshot. 이전 프리셋 스냅샷입니다.
-     * @param current - Current preset snapshot. 현재 프리셋 스냅샷입니다.
-     * @returns Partial preset update for changed fields. 변경된 필드에 대한 부분 프리셋 업데이트입니다.
+     * @param previous - Previous preset snapshot. 이전 프리셋 스냅샷.
+     * @param current - Current preset snapshot. 현재 프리셋 스냅샷.
+     * @returns Partial preset update for changed fields. 변경된 필드의 부분 프리셋 업데이트.
      */
     function buildPresetPatch(
         previous: EditablePreset,

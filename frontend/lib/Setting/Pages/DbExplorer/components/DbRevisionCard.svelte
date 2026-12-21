@@ -63,11 +63,11 @@
 
     /**
      * Resolves the card border and background classes for the revision state.
-     * 리비전 상태에 대한 카드 테두리 및 배경 클래스를 결정합니다.
+     * 리비전 상태에 대한 카드 테두리 및 배경 클래스를 결정함.
      *
-     * @param isSelectedForCompare - Whether the card is selected for comparison. 비교용으로 선택되었는지 여부입니다.
-     * @param isLatest - Whether the revision is the latest one. 최신 리비전인지 여부입니다.
-     * @returns Tailwind classes for the card. 카드용 Tailwind 클래스입니다.
+     * @param isSelectedForCompare - Whether the card is selected for comparison. 비교용으로 선택되었는지 여부.
+     * @param isLatest - Whether the revision is the latest one. 최신 리비전인지 여부.
+     * @returns Tailwind classes for the card. 카드용 Tailwind 클래스.
      */
     function getRevisionCardClass(isSelectedForCompare: boolean, isLatest: boolean): string {
         if (isSelectedForCompare) {
@@ -81,10 +81,10 @@
 
     /**
      * Resolves the scope badge classes for a revision scope.
-     * 리비전 범위에 대한 범위 배지 클래스를 결정합니다.
+     * 리비전 범위에 대한 범위 배지 클래스를 결정함.
      *
-     * @param scope - Revision scope value. 리비전 범위 값입니다.
-     * @returns Tailwind classes for the scope badge. 범위 배지용 Tailwind 클래스입니다.
+     * @param scope - Revision scope value. 리비전 범위 값.
+     * @returns Tailwind classes for the scope badge. 범위 배지용 Tailwind 클래스.
      */
     function getScopeBadgeClass(scope: NodePostgresRevision['scope']): string {
         if (scope === 'restore') {
