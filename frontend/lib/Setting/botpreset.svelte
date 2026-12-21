@@ -32,9 +32,9 @@
         return {
             ...parsed,
             id: raw.id,
-            name: raw.name ?? "",
+            name: raw.name,
             image: raw.image ?? "",
-        } as StoredBotPreset;
+        };
     }
 
     async function savePresetRecord(
@@ -90,10 +90,10 @@
             )).map((row) => ({
                 id: row.id,
                 position: row.position,
-                name: row.name ?? "",
+                name: row.name,
                 image: row.image ?? "",
-                apiType: row.apiType ?? "",
-                aiModel: row.aiModel ?? "",
+                apiType: row.apiType,
+                aiModel: row.aiModel,
                 hash: "",
             })) : [];
             const active = await sql.preset.active.get();
@@ -118,7 +118,7 @@
     let dragOverIndex = $state(-1)
 
     interface Props {
-        close?: any;
+        close?: () => void;
     }
 
     let { close = () => {} }: Props = $props();
@@ -134,7 +134,6 @@
 
         let botPresets = [...presetMeta.summaries];
         const movedItem = botPresets.splice(fromIndex, 1)[0];
-        if (!movedItem) return;
 
         const adjustedToIndex = fromIndex < toIndex ? toIndex - 1 : toIndex;
         botPresets.splice(adjustedToIndex, 0, movedItem);
@@ -165,7 +164,7 @@
         e.preventDefault();
         e.stopPropagation();
         const sourceIndex = parseInt(e.dataTransfer?.getData(RISU_PRESET_DRAG_TYPE) || '0');
-        movePreset(sourceIndex, targetIndex);
+        void movePreset(sourceIndex, targetIndex);
     }
 
 
@@ -211,7 +210,7 @@
                 </button>
             </div>
         </div>
-        {#each presetMeta.summaries as preset, i}
+        {#each presetMeta.summaries as preset, i (preset.id)}
             <div class="w-full transition-all duration-200"
                 class:h-0.5={!isDragging || dragOverIndex !== i}
                 class:h-1={isDragging && dragOverIndex === i}
@@ -228,7 +227,7 @@
                     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
                     dragOverIndex = i
                 }}
-                ondragleave={(e) => {
+                ondragleave={() => {
                     dragOverIndex = -1
                 }}
                 ondrop={(e) => {
@@ -256,7 +255,7 @@
                 markPresetDrag(e, i)
 
                 const dragElement = document.createElement('div')
-                dragElement.textContent = preset?.name || 'Unnamed Preset'
+                dragElement.textContent = preset.name || 'Unnamed Preset'
                 dragElement.className = 'absolute -top-96 -left-96 px-4 py-2 bg-darkbg text-textcolor2 rounded-sm text-sm whitespace-nowrap shadow-lg pointer-events-none z-50'
                 document.body.appendChild(dragElement)
                 e.dataTransfer?.setDragImage(dragElement, 10, 10)
@@ -265,7 +264,7 @@
                     document.body.removeChild(dragElement)
                 }, 0)
             }}
-            ondragend={(e) => {
+            ondragend={() => {
                 isDragging = false
                 dragOverIndex = -1
             }}
@@ -308,7 +307,7 @@
                     {#if settings.showPromptComparison}
                         <div class="{selectedDiffPreset === i ? 'text-green-500' : 'text-textcolor2 hover:text-green-500'} cursor-pointer mr-2" role="button" tabindex="0" onclick={(e) => {
                             e.stopPropagation()
-                            handleDiffMode(i)
+                            void handleDiffMode(i)
                         }} onkeydown={(e) => {
                             if(e.key === 'Enter' && e.currentTarget instanceof HTMLElement){
                                 e.currentTarget.click()
@@ -332,7 +331,7 @@
                         const data = await alertCardExport('preset')
                         console.log(data.type)
                         if(data.type === ''){
-                            downloadPreset(i, 'risupreset')
+                            void downloadPreset(i, 'risupreset')
                         }
                         if(data.type === 'realm'){
                             $ShowRealmFrameStore = `preset:${i}`
@@ -348,7 +347,7 @@
                     <div class="text-textcolor2 hover:text-green-500 cursor-pointer" role="button" tabindex="0" onclick={async (e) => {
                         e.stopPropagation()
                         if(presetMeta.summaries.length === 1){
-                            alertError(m.errors_onlyOneChat())
+                            void alertError(m.errors_onlyOneChat())
                             return
                         }
                         const d = await alertConfirm(`${m.removeConfirm()}${preset.name}`)
@@ -383,7 +382,7 @@
                 if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
                 dragOverIndex = presetMeta.summaries.length
             }}
-            ondragleave={(e) => {
+            ondragleave={() => {
                 dragOverIndex = -1
             }}
             ondrop={(e) => {
@@ -401,7 +400,7 @@
                 <PlusIcon/>
             </button>
             <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" onclick={() => {
-                importPreset()
+                void importPreset()
             }}>
                 <HardDriveUploadIcon size={18}/>
             </button>

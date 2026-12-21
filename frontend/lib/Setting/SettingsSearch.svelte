@@ -45,7 +45,9 @@
     function handleKeydown(event: KeyboardEvent) {
         if (event.key === "Escape") {
             query = "";
-            (event.currentTarget as HTMLInputElement).blur();
+            if (event.currentTarget instanceof HTMLInputElement) {
+                event.currentTarget.blur();
+            }
         } else if (event.key === "Enter" && results.length > 0) {
             event.preventDefault();
             select(results[0]);

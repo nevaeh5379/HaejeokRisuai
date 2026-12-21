@@ -7,7 +7,7 @@
     import { changeUserPersona } from "src/ts/character/persona";
 
     interface Props {
-        close?: any;
+        close?: () => void;
     }
 
     let { close = () => {} }: Props = $props();

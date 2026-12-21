@@ -30,12 +30,14 @@
     });
     let appSettings = $state<LoreBookState>({ loreBook: [], loreBookPage: 0 });
     let settingsInitialized = $state(false);
+    let previousLoreBookState: LoreBookState | null = null;
     let lastSettingsSnapshot = "";
 
     $effect(() => {
         if (settingsInitialized || settingsQuery.data == null) return;
         const merged: LoreBookState = structuredClone($state.snapshot(settings));
         appSettings = merged;
+        previousLoreBookState = structuredClone(merged);
         lastSettingsSnapshot = JSON.stringify($state.snapshot(merged));
         settingsInitialized = true;
     });
@@ -45,7 +47,13 @@
         const snapshot = $state.snapshot(appSettings);
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastSettingsSnapshot) return;
-        const previous = JSON.parse(lastSettingsSnapshot) as LoreBookState;
+        if (previousLoreBookState === null) {
+            previousLoreBookState = structuredClone(snapshot);
+            lastSettingsSnapshot = serialized;
+            return;
+        }
+        const previous = previousLoreBookState;
+        previousLoreBookState = structuredClone(snapshot);
         lastSettingsSnapshot = serialized;
         void (async () => {
             const sql = await getSqlStorage();
@@ -69,7 +77,7 @@
                 </button>
             </div>
         </div>
-        {#each appSettings.loreBook as lore, ind}
+        {#each appSettings.loreBook as lore, ind (ind)}
             <button onclick={() => {
                 if(!editMode){
                     appSettings.loreBookPage = ind
