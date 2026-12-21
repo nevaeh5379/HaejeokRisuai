@@ -144,11 +144,11 @@ function readMemoryCandidates(
 ): MemoryCandidate[] {
   return [
     ...(metadata?.hypaV3Data?.summaries ?? []).map((summary) => ({
-      chatMemos: summary.chatMemos,
+      chatMemos: summary.chatMemos.flatMap((id) => (id === null ? [] : [id])),
       text: summary.text,
     })),
     ...(metadata?.hypaV2Data?.mainChunks ?? []).map((chunk) => ({
-      chatMemos: chunk.chatMemos,
+      chatMemos: chunk.chatMemos.flatMap((id) => (id === null ? [] : [id])),
       text: chunk.text,
     })),
   ];

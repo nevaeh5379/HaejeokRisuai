@@ -41,7 +41,7 @@ export interface BulkResummaryState {
   isProcessing: boolean;
   result: string | null;
   selectedIndices: number[];
-  mergedChatMemos: string[];
+  mergedChatMemos: (string | null)[];
   isTranslating: boolean;
   translation: string | null;
 }

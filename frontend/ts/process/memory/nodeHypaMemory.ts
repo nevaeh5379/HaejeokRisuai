@@ -72,8 +72,8 @@ const v2MemorySchema = z.object({
     z.object({
       id: z.number(),
       text: z.string(),
-      chatMemos: z.array(z.string()),
-      lastChatMemo: z.string(),
+      chatMemos: z.array(z.string().nullable()),
+      lastChatMemo: z.string().nullable(),
     }),
   ),
   chunks: z.array(
@@ -93,7 +93,7 @@ const v2NodeResultSchema = z.object({
 
 const serializableSummarySchema = z.object({
   text: z.string(),
-  chatMemos: z.array(z.string()),
+  chatMemos: z.array(z.string().nullable()),
   isImportant: z.boolean(),
   categoryId: z.string().optional(),
   tags: z.array(z.string()).optional(),

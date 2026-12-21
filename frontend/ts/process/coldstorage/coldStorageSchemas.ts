@@ -32,8 +32,8 @@ const loreBookSchema = z.looseObject({
 const hypaV2MainChunkSchema = z.looseObject({
   id: z.number(),
   text: z.string(),
-  chatMemos: z.array(z.string()),
-  lastChatMemo: z.string(),
+  chatMemos: z.array(z.string().nullable()),
+  lastChatMemo: z.string().nullable(),
 });
 
 const hypaV2ChunkSchema = z.looseObject({
@@ -49,7 +49,7 @@ const hypaV2DataSchema = z.looseObject({
 
 const hypaV3SummarySchema = z.looseObject({
   text: z.string(),
-  chatMemos: z.array(z.string()),
+  chatMemos: z.array(z.string().nullable()),
   isImportant: z.boolean(),
   categoryId: z.string().optional(),
   tags: z.array(z.string()).optional(),

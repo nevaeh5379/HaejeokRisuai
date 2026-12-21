@@ -4,8 +4,8 @@ export interface HypaV2Data {
     // summary itself
     id: number;
     text: string;
-    chatMemos: Set<string>; // UUIDs of summarized chats
-    lastChatMemo: string;
+    chatMemos: Set<string | null>; // UUIDs of summarized chats
+    lastChatMemo: string | null;
   }[];
   chunks: {
     // split mainChunks for retrieval or something. Although quite uncomfortable logic, so maybe I will delete it soon.
@@ -19,8 +19,8 @@ export type SerializableHypaV2Data = Omit<HypaV2Data, "mainChunks"> & {
   mainChunks: {
     id: number;
     text: string;
-    chatMemos: string[]; // Override Set<string> with string[]
-    lastChatMemo: string;
+    chatMemos: (string | null)[]; // Override Set<string> with string[]
+    lastChatMemo: string | null;
   }[];
 };
 

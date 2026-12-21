@@ -115,7 +115,7 @@ async function loadV2Db(): Promise<V2DbSettings> {
 
 // Helper function start
 
-function isSubset<T>(subset: Set<T>, superset: Set<T>): boolean {
+function isSubset<T>(subset: Set<T>, superset: Set<T | undefined>): boolean {
   for (const item of subset) if (!superset.has(item)) return false;
 
   return true;
@@ -164,8 +164,8 @@ function collectMemosInRange(
   lowerIndex: number,
   upperIndex: number,
   chats: OpenAIChat[],
-): Set<string> {
-  const chatMemos = new Set<string>();
+): Set<string | null> {
+  const chatMemos = new Set<string | null>();
   for (let j = lowerIndex; j <= upperIndex; j++) {
     const memo = chats[j].memo;
     if (memo !== undefined) chatMemos.add(memo);
@@ -185,7 +185,7 @@ function collectChunkMemos(
   previousTarget: string | null,
   chatMemoToIndex: Map<string, number>,
   chats: OpenAIChat[],
-): Set<string> | null {
+): Set<string | null> | null {
   if (previousTarget && targetId) {
     const startIndex = chatMemoToIndex.get(previousTarget) ?? -1;
     const endIndex = chatMemoToIndex.get(targetId) ?? -1;
@@ -198,7 +198,7 @@ function collectChunkMemos(
     );
   }
 
-  if (!targetId) return new Set<string>();
+  if (!targetId) return new Set<string | null>();
   const targetIndex = chatMemoToIndex.get(targetId) ?? -1;
   if (targetIndex === -1) return null;
 
@@ -208,7 +208,7 @@ function collectChunkMemos(
 function appendMainChunk(
   newData: HypaV2Data,
   oldMainChunk: TextTarget,
-  chatMemos: Set<string>,
+  chatMemos: Set<string | null>,
 ): void {
   newData.mainChunks.push({
     id: newData.lastMainChunkID,
@@ -269,7 +269,9 @@ function convertOldToNewHypaV2Data(
 }
 
 function cleanInvalidChunks(chats: OpenAIChat[], data: HypaV2Data): void {
-  const currentChatMemos = new Set(chats.map((chat) => chat.memo));
+  const currentChatMemos = new Set<string | null | undefined>(
+    chats.map((chat) => chat.memo),
+  );
 
   // mainChunks filtering
   data.mainChunks = data.mainChunks.filter((mainChunk) => {
@@ -582,7 +584,7 @@ function applySummaryToData(
   state.data.lastMainChunkID++;
   const newMainChunkId = state.data.lastMainChunkID;
 
-  const chatMemos = new Set<string>();
+  const chatMemos = new Set<string | null>();
   for (const chat of batch.chats) {
     if (chat.memo !== undefined) chatMemos.add(chat.memo);
   }

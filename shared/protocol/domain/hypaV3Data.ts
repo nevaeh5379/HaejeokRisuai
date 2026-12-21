@@ -26,14 +26,14 @@ export type SerializableHypaV3Data = Omit<HypaV3Data, "summaries"> & {
 
 export interface Summary {
   text: string;
-  chatMemos: Set<string>;
+  chatMemos: Set<string | null>;
   isImportant: boolean;
   categoryId?: string;
   tags?: string[];
 }
 
 export type SerializableSummary = Omit<Summary, "chatMemos"> & {
-  chatMemos: string[];
+  chatMemos: (string | null)[];
 };
 
 export interface SummaryChunk {

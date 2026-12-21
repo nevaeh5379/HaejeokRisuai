@@ -79,11 +79,11 @@ export function lastSummarizedChatIndex(
   chats: OpenAIChat[],
   lastSummary: Summary | undefined,
 ): number {
-  let lastMemo: string | undefined;
+  let lastMemo: string | null | undefined;
   // Read the last-inserted memo directly; copying the Set here is pure waste.
   for (const memo of lastSummary?.chatMemos ?? []) lastMemo = memo;
 
-  if (lastMemo === undefined) return -1;
+  if (lastMemo == null) return -1;
   return chats.findIndex((chat) => chat.memo === lastMemo);
 }
 
@@ -98,7 +98,10 @@ export function sumTokenCounts(counts: number[], uptoInclusive: number): number 
   return total;
 }
 
-export function isSubset(subset: Set<string>, superset: Set<string>): boolean {
+export function isSubset(
+  subset: Set<string | null>,
+  superset: Set<string | null>,
+): boolean {
   for (const elem of subset) if (!superset.has(elem)) return false;
 
   return true;
@@ -109,7 +112,7 @@ export function cleanOrphanedSummary(
   data: HypaV3Data,
 ): void {
   // Collect all memos from current chats
-  const currentChatMemos = new Set<string>();
+  const currentChatMemos = new Set<string | null>();
   for (const chat of chats) {
     if (chat.memo !== undefined) currentChatMemos.add(chat.memo);
   }
@@ -165,8 +168,8 @@ export function sanitizeSummaryContent(content: string): string {
  * Collects the defined chat memos of the given chats into a set.
  * 주어진 채팅들의 정의된 메모리를 집합으로 모음.
  */
-export function toMemoSet(chats: OpenAIChat[]): Set<string> {
-  const memos = new Set<string>();
+export function toMemoSet(chats: OpenAIChat[]): Set<string | null> {
+  const memos = new Set<string | null>();
   for (const chat of chats) {
     if (chat.memo !== undefined) memos.add(chat.memo);
   }

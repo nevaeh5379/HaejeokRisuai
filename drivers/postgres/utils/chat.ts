@@ -62,8 +62,8 @@ const hypaV2DataSchema = z.looseObject({
     z.looseObject({
       id: z.number(),
       text: z.string(),
-      chatMemos: z.array(z.string()),
-      lastChatMemo: z.string(),
+      chatMemos: z.array(z.string().nullable()),
+      lastChatMemo: z.string().nullable(),
     }),
   ),
   chunks: z.array(
@@ -78,7 +78,7 @@ const hypaV3DataSchema = z.looseObject({
   summaries: z.array(
     z.looseObject({
       text: z.string(),
-      chatMemos: z.array(z.string()),
+      chatMemos: z.array(z.string().nullable()),
       isImportant: z.boolean(),
       categoryId: z.string().optional(),
       tags: z.array(z.string()).optional(),
