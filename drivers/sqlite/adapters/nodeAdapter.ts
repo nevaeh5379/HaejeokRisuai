@@ -25,12 +25,12 @@ function normalizeBind(params?: readonly SqlBindValue[]): SQLInputValue[] {
  */
 function createRawExecutor(db: DatabaseSync): ISqliteExecutor {
   const rawExecutor: ISqliteExecutor = {
-    query<T = JsonObject>(
+    query(
       sql: string,
       params?: readonly SqlBindValue[],
-    ): Promise<T[]> {
+    ): Promise<JsonObject[]> {
       const stmt = db.prepare(sql);
-      return Promise.resolve(copyRows<T>(stmt.all(...normalizeBind(params))));
+      return Promise.resolve(copyRows(stmt.all(...normalizeBind(params))));
     },
 
     execute(

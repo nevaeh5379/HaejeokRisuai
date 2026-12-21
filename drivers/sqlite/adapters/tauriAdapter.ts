@@ -1,6 +1,7 @@
 //TODO Files requiring code review
 import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
 import {
+  copyRows,
   splitSqlStatements,
   SqliteWriteQueue,
   type ISqliteExecutor,
@@ -33,11 +34,11 @@ export async function createTauriSqliteExecutor(
   const queue = new SqliteWriteQueue();
 
   const rawExecutor: ISqliteExecutor = {
-    async query<T = JsonObject>(
+    async query(
       sql: string,
       params?: readonly SqlBindValue[],
-    ): Promise<T[]> {
-      return db.select<T[]>(sql, params ? [...params] : []);
+    ): Promise<JsonObject[]> {
+      return copyRows(await db.select<object[]>(sql, params ? [...params] : []));
     },
 
     async execute(

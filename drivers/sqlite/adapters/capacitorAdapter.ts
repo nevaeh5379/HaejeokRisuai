@@ -3,7 +3,6 @@ import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import {
   splitSqlStatements,
   SqliteWriteQueue,
-  copyRows,
   type ISqliteExecutor,
   type SqliteRunResult,
 } from "./executor.ts";
@@ -180,20 +179,20 @@ class QueryStreamReader {
 function createTransactionExecutor(
   nativeSqlite: NativeSqlitePlugin,
   transactionId: string,
-  runQuery: <T>(
+  runQuery: (
     sql: string,
     params: readonly SqlBindValue[] | undefined,
-  ) => Promise<T[]>,
+  ) => Promise<JsonObject[]>,
   runSingleWrite: (
     sql: string,
     params: readonly SqlBindValue[] | undefined,
   ) => Promise<SqliteRunResult>,
 ): ISqliteExecutor {
   const executor: ISqliteExecutor = {
-    query: <T>(
+    query: (
       sql: string,
       params?: readonly SqlBindValue[],
-    ) => runQuery<T>(sql, params),
+    ) => runQuery(sql, params),
     execute: (sql, params) => runSingleWrite(sql, params),
     execBatch: async (sql) => {
       const statements = executableStatements(sql);
@@ -213,17 +212,16 @@ function createTransactionExecutor(
 function createRunQuery(
   nativeSqlite: NativeSqlitePlugin,
 ) {
-  return async <T>(
+  return async (
     sql: string,
     params?: readonly SqlBindValue[],
     transactionId?: string,
-  ): Promise<T[]> => {
+  ): Promise<JsonObject[]> => {
     const { id } = await nativeSqlite.queryStreamOpen({
       queries: [{ sql, bind: normalizeBindParams(params) }],
       ...(transactionId ? { transactionId } : {}),
     });
-    const rows = await new QueryStreamReader(nativeSqlite, id).run();
-    return copyRows<T>(rows);
+    return await new QueryStreamReader(nativeSqlite, id).run();
   };
 }
 

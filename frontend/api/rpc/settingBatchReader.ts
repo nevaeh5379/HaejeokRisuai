@@ -1,11 +1,11 @@
 import type { JsonValue, JsonObject } from "../../../shared/protocol/json.ts";
 import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
+import { withProperty } from "../../../drivers/common/fieldProjection.ts";
 import {
   HEAVY_SETTING_KEYS,
   SETTING_BATCH_CHUNK_SIZE,
   SETTING_KEY_CACHE_MAX,
 } from "./wireProtocol.ts";
-import { projectWireValue } from "./wireProjection.ts";
 
 /** One queued caller waiting for its missing setting keys to be fetched. */
 interface SettingWaiter {
@@ -38,6 +38,25 @@ function jsonProperty(
   key: string,
 ): JsonValue | undefined {
   return obj[key];
+}
+
+/**
+ * Projects decoded JSON setting values for the requested keys onto a partial
+ * setting map.
+ * 요청된 키의 디코딩된 JSON 설정 값을 부분 설정 맵에 투영함.
+ */
+function toPartialSettings<K extends keyof SettingFields>(
+  values: JsonObject,
+  keys: readonly K[],
+): Partial<Pick<SettingFields, K>> {
+  let projected: Partial<Pick<SettingFields, K>> = {};
+  for (const key of keys) {
+    const name = String(key);
+    if (Object.hasOwn(values, name)) {
+      projected = withProperty(projected, name, values[name]);
+    }
+  }
+  return projected;
 }
 
 /**
@@ -82,16 +101,12 @@ export class SettingBatchReader {
     keys: readonly K[],
   ): Promise<Partial<Pick<SettingFields, K>>> {
     if (keys.length === 0) {
-      return Promise.resolve(
-        projectWireValue<Partial<Pick<SettingFields, K>>>({}),
-      );
+      return Promise.resolve({});
     }
     const result: JsonObject = {};
     const plan = this.planReads(keys, result);
     if (plan.missing.length === 0 && plan.inFlight.length === 0) {
-      return Promise.resolve(
-        projectWireValue<Partial<Pick<SettingFields, K>>>(result),
-      );
+      return Promise.resolve(toPartialSettings(result, keys));
     }
     const batchPart =
       plan.missing.length === 0
@@ -100,7 +115,7 @@ export class SettingBatchReader {
     return Promise.all([
       this.awaitInFlight(plan.inFlight, result),
       batchPart,
-    ]).then(() => projectWireValue<Partial<Pick<SettingFields, K>>>(result));
+    ]).then(() => toPartialSettings(result, keys));
   }
 
   /**

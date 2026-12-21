@@ -15,8 +15,62 @@ import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import { messageSchema } from "../../common/domainSchemas.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
-import type { ISqliteExecutor } from "../adapters/executor.ts";
+import { z } from "zod";
+import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision } from "./revision.ts";
+import {
+  chatBranchReasonSchema,
+  dataJsonRowSchema,
+  idStringRowSchema,
+  messageRoleSchema,
+  totalRowSchema,
+} from "./rowSchemas.ts";
+
+const branchIdRowSchema = z.object({ branch_id: z.string() });
+const messageIdRowSchema = z.object({ message_id: z.string() });
+const headMessageIdRowSchema = z.object({
+  head_message_id: z.string().nullable(),
+});
+const parentMessageIdRowSchema = z.object({
+  parent_message_id: z.string().nullable(),
+});
+const branchRowSchema = z.object({
+  id: z.string(),
+  chat_id: z.string(),
+  parent_branch_id: z.string().nullable(),
+  fork_message_id: z.string().nullable(),
+  head_message_id: z.string().nullable(),
+  reason: chatBranchReasonSchema,
+  created_at: z.number(),
+});
+const activeSearchRowSchema = z.object({
+  character_id: z.string().nullable(),
+  character_name: z.string().nullable(),
+  chat_id: z.string(),
+  chat_name: z.string(),
+  message_id: z.string(),
+  position: z.number(),
+  role: messageRoleSchema,
+  sent_time: z.number().nullable(),
+  sender_name: z.string().nullable(),
+  content_text: z.string(),
+});
+const coldSearchRowSchema = z.object({
+  archive_id: z.string(),
+  message_id: z.string(),
+  position: z.number(),
+  role: messageRoleSchema,
+  sent_time: z.number().nullable(),
+  sender_name: z.string().nullable(),
+  content_text: z.string(),
+});
+const branchGraphMessageRowSchema = z.object({
+  id: z.string(),
+  position: z.number(),
+  data_json: z.string(),
+  parent_message_id: z.string().nullable(),
+  origin_branch_id: z.string(),
+});
 
 export {
   countCharacters,
@@ -95,20 +149,26 @@ export async function ensureChatBranchGraph(
   tx: ISqliteExecutor,
   chatId: string,
 ): Promise<string | null> {
-  const existing = await tx.query<{ branch_id: string }>(
+  const existing = await queryRows(
+    tx,
+    branchIdRowSchema,
     "SELECT branch_id FROM chat_active_branches WHERE chat_id = ?",
     [chatId],
   );
   if (existing.length > 0) return existing[0].branch_id;
 
-  const chatRows = await tx.query<{ id: string }>(
+  const chatRows = await queryRows(
+    tx,
+    idStringRowSchema,
     "SELECT id FROM chats WHERE id = ?",
     [chatId],
   );
   if (chatRows.length === 0) return null;
 
   const rootId = `${chatId}:root`;
-  const msgs = await tx.query<{ id: string }>(
+  const msgs = await queryRows(
+    tx,
+    idStringRowSchema,
     "SELECT id FROM messages WHERE chat_id = ? ORDER BY position ASC, id ASC",
     [chatId],
   );
@@ -221,12 +281,16 @@ async function linkMessageToBranch(
   input: UpsertMessageInput,
   branchId: string,
 ): Promise<void> {
-  const existing = await tx.query<{ message_id: string }>(
+  const existing = await queryRows(
+    tx,
+    messageIdRowSchema,
     "SELECT message_id FROM message_branch_links WHERE chat_id = ? AND message_id = ?",
     [input.chatId, input.messageId],
   );
   if (existing.length > 0) return;
-  const branches = await tx.query<{ head_message_id: string | null }>(
+  const branches = await queryRows(
+    tx,
+    headMessageIdRowSchema,
     "SELECT head_message_id FROM chat_branches WHERE chat_id = ? AND id = ?",
     [input.chatId, branchId],
   );
@@ -265,7 +329,9 @@ export async function detachMessageFromBranch(
   chatId: string,
   messageId: string,
 ): Promise<void> {
-  const removed = await tx.query<{ parent_message_id: string | null }>(
+  const removed = await queryRows(
+    tx,
+    parentMessageIdRowSchema,
     "SELECT parent_message_id FROM message_branch_links WHERE chat_id = ? AND message_id = ?",
     [chatId, messageId],
   );
@@ -362,8 +428,7 @@ async function loadBranchPathPage(
   branchId: string,
   options: { before?: number; limit?: number } = {},
 ): Promise<SqlMessagePage> {
-  const countRows = await db.query<{ total: number }>(
-    `WITH RECURSIVE branch_path(message_id) AS (
+  const countRows = await queryRows(db, totalRowSchema, `WITH RECURSIVE branch_path(message_id) AS (
        SELECT head_message_id FROM chat_branches WHERE chat_id = ? AND id = ?
        UNION ALL
        SELECT links.parent_message_id
@@ -390,8 +455,7 @@ async function loadBranchPathPage(
     return { messages: [], offset, total, hasMore: offset > 0 };
   }
 
-  const rows = await db.query<{ data_json: string }>(
-    `WITH RECURSIVE branch_path(message_id, depth) AS (
+  const rows = await queryRows(db, dataJsonRowSchema, `WITH RECURSIVE branch_path(message_id, depth) AS (
        SELECT head_message_id, 0 FROM chat_branches WHERE chat_id = ? AND id = ?
        UNION ALL
        SELECT links.parent_message_id, path.depth + 1
@@ -494,35 +558,14 @@ export async function pageMessages(
  * @param rawLimit - Maximum results (default 50, capped at 500).
  * @returns Matching search results with snippets.
  */
-interface ActiveSearchRow {
-  character_id: string | null;
-  character_name: string | null;
-  chat_id: string;
-  chat_name: string;
-  message_id: string;
-  position: number;
-  role: "user" | "char";
-  sent_time: number | null;
-  sender_name: string | null;
-  content_text: string;
-}
-
-interface ColdSearchRow {
-  archive_id: string;
-  message_id: string;
-  position: number;
-  role: "user" | "char";
-  sent_time: number | null;
-  sender_name: string | null;
-  content_text: string;
-}
-
 async function searchActiveMessages(
   db: ISqliteExecutor,
   pattern: string,
   limit: number,
 ): Promise<NodePostgresMessageSearchResult[]> {
-  const rows = await db.query<ActiveSearchRow>(
+  const rows = await queryRows(
+    db,
+    activeSearchRowSchema,
     `SELECT ch.character_id, c.name AS character_name, m.chat_id, ch.name AS chat_name,
             m.id AS message_id, m.position, m.role, m.sent_time, m.sender_name, m.content_text
      FROM messages m
@@ -554,7 +597,9 @@ async function searchColdMessages(
   pattern: string,
   limit: number,
 ): Promise<NodePostgresMessageSearchResult[]> {
-  const rows = await db.query<ColdSearchRow>(
+  const rows = await queryRows(
+    db,
+    coldSearchRowSchema,
     `SELECT archive_id, message_id, position, role, sent_time, sender_name, content_text
      FROM cold_messages
      WHERE content_text IS NOT NULL AND LOWER(content_text) LIKE ?
@@ -619,7 +664,9 @@ export async function listChatBranches(
 ): Promise<SqlChatBranchSummary[]> {
   return db.transaction(async (tx) => {
     await ensureChatBranchGraph(tx, chatId);
-    const rows = await tx.query<BranchRow>(
+    const rows = await queryRows(
+      tx,
+      branchRowSchema,
       "SELECT * FROM chat_branches WHERE chat_id = ? ORDER BY created_at ASC, id ASC",
       [chatId],
     );
@@ -667,23 +714,23 @@ export async function loadChatBranchGraphPage(
 
   return db.transaction(async (tx) => {
     const activeBranchId = await ensureChatBranchGraph(tx, chatId);
-    const branchRows = await tx.query<BranchRow>(
+    const branchRows = await queryRows(
+      tx,
+      branchRowSchema,
       "SELECT * FROM chat_branches WHERE chat_id = ? ORDER BY created_at ASC, id ASC",
       [chatId],
     );
-    const countRows = await tx.query<{ total: number }>(
+    const countRows = await queryRows(
+      tx,
+      totalRowSchema,
       "SELECT COUNT(*) AS total FROM message_branch_links WHERE chat_id = ?",
       [chatId],
     );
     const total = Number(countRows[0]?.total ?? 0);
 
-    const rows = await tx.query<{
-      id: string;
-      position: number;
-      data_json: string;
-      parent_message_id: string | null;
-      origin_branch_id: string;
-    }>(
+    const rows = await queryRows(
+      tx,
+      branchGraphMessageRowSchema,
       `SELECT m.id, m.position, m.data_json, l.parent_message_id, l.origin_branch_id
        FROM message_branch_links l
        JOIN messages m ON m.chat_id = l.chat_id AND m.id = l.message_id
@@ -799,7 +846,9 @@ export async function activateChatBranch(
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await ensureChatBranchGraph(tx, chatId);
-    const exists = await tx.query<{ id: string }>(
+    const exists = await queryRows(
+      tx,
+      idStringRowSchema,
       "SELECT id FROM chat_branches WHERE chat_id = ? AND id = ?",
       [chatId, branchId],
     );

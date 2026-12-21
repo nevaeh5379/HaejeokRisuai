@@ -13,10 +13,10 @@ import {
 
 function createRawExecutor(db: SqliteWasmDatabase): ISqliteExecutor {
   const executor: ISqliteExecutor = {
-    query<T = JsonObject>(
+    query(
       sql: string,
       params?: readonly SqlBindValue[],
-    ): Promise<T[]> {
+    ): Promise<JsonObject[]> {
       const resultRows: Record<string, SqlValue>[] = [];
       db.exec({
         sql,
@@ -24,7 +24,7 @@ function createRawExecutor(db: SqliteWasmDatabase): ISqliteExecutor {
         rowMode: "object",
         resultRows,
       });
-      return Promise.resolve(copyRows<T>(resultRows));
+      return Promise.resolve(copyRows(resultRows));
     },
 
     execute(

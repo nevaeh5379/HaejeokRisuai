@@ -9,8 +9,7 @@ import {
   asObject,
   asString,
 } from "./wireFields.ts";
-import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
-import { projectWireValue } from "./wireProjection.ts";
+import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 
 /** Relative HTTP path for a single storage RPC call. */
 export const RPC_SINGLE_PATH = "/api/v1/storage/rpc";
@@ -329,5 +328,9 @@ function readRecordPatch(
   const rawPatch = args[1];
   if (typeof id !== "string") return null;
   if (typeof rawPatch !== "object" || rawPatch === null) return null;
-  return { id, patch: projectWireValue<JsonObject>(rawPatch) };
+  const patch = parseJsonObject(rawPatch);
+  if (!patch || Object.keys(patch).length !== Object.keys(rawPatch).length) {
+    return null;
+  }
+  return { id, patch };
 }

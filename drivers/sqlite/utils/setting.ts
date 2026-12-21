@@ -35,8 +35,13 @@ import {
 } from "../../common/domainSchemas.ts";
 import { promptFieldsBase } from "../../common/projectionBases.ts";
 import { parseKnownSettingKeys } from "../../common/settingKeys.ts";
-import type { ISqliteExecutor } from "../adapters/executor.ts";
+import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision, recordAuditEvent } from "./revision.ts";
+import {
+  keyRowSchema,
+  keyValueJsonRowSchema,
+  valueJsonRowSchema,
+} from "./rowSchemas.ts";
 
 const PROMPT_SETTING_KEYS = protocolSettings.PROMPT_SETTING_KEYS;
 
@@ -79,7 +84,9 @@ export async function readSetting(
   db: ISqliteExecutor,
   key: keyof SettingFields,
 ): Promise<JsonValue | undefined> {
-  const rows = await db.query<{ value_json: string }>(
+  const rows = await queryRows(
+    db,
+    valueJsonRowSchema,
     "SELECT value_json FROM settings WHERE key = ?",
     [key],
   );
@@ -103,7 +110,9 @@ export async function readSettingsMany(
   if (unique.length === 0) return result;
 
   const placeholders = unique.map(() => "?").join(", ");
-  const rows = await db.query<{ key: string; value_json: string }>(
+  const rows = await queryRows(
+    db,
+    keyValueJsonRowSchema,
     `SELECT key, value_json FROM settings WHERE key IN (${placeholders})`,
     unique,
   );
@@ -132,7 +141,7 @@ export async function writeSettingInTrx(
     return;
   }
 
-  const prevRows = await tx.query<JsonObject>(
+  const prevRows = await tx.query(
     "SELECT * FROM settings WHERE key = ?",
     [key],
   );
@@ -164,7 +173,7 @@ export async function deleteSettingInTrx(
   revisionId: number,
   key: string,
 ): Promise<void> {
-  const prevRows = await tx.query<JsonObject>(
+  const prevRows = await tx.query(
     "SELECT * FROM settings WHERE key = ?",
     [key],
   );
@@ -188,7 +197,9 @@ export async function deleteSettingInTrx(
 export async function listSettingKeys(
   db: ISqliteExecutor,
 ): Promise<Array<keyof SettingFields>> {
-  const rows = await db.query<{ key: string }>(
+  const rows = await queryRows(
+    db,
+    keyRowSchema,
     "SELECT key FROM settings ORDER BY key ASC",
   );
   return parseKnownSettingKeys(rows.map((r) => r.key));

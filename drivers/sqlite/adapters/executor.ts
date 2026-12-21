@@ -1,5 +1,11 @@
 //TODO Files requiring code review
-import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
+import { z } from "zod";
+import type {
+  JsonObject,
+  JsonValue,
+  SqlBindValue,
+} from "../../../shared/protocol/json.ts";
+import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 
 /** Result of a non-query SQLite write statement. */
 export interface SqliteRunResult {
@@ -18,10 +24,10 @@ export interface ISqliteExecutor {
    * @param params - Positional bind values.
    * @returns Array of result rows.
    */
-  query<T = JsonObject>(
+  query(
     sql: string,
     params?: readonly SqlBindValue[],
-  ): Promise<T[]>;
+  ): Promise<JsonObject[]>;
 
   /**
    * Executes a single parameterized write or PRAGMA statement.
@@ -54,14 +60,60 @@ export interface ISqliteExecutor {
   close(): Promise<void>;
 }
 
+function toSqlCellValue(value: unknown): JsonValue {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean"
+  ) {
+    return value;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "bigint") return Number(value);
+  if (value instanceof Uint8Array) return null;
+  return parseJsonValue(value);
+}
+
 /**
- * Copies a runtime row list into the row type the caller declared.
- * The concrete row shape is fixed by the SQL statement, so the copy is
- * returned under the caller's projection without inspecting each row.
+ * Shallow-copies SQLite runtime row objects into normalized JSON row objects
+ * at the database boundary without recursing into serialized JSON strings.
+ * 직렬화된 JSON 문자열 내부를 재귀 탐색하지 않고 DB 경계에서 SQLite 런타임 행 객체를
+ * 정규화된 JSON 행 객체로 얕게 복사한다.
+ *
+ * @param rows - Raw row objects returned by a SQLite adapter. SQLite 어댑터가 반환한 원시 행 객체 배열.
+ * @returns Copied rows normalized as {@link JsonObject} values. {@link JsonObject} 값으로 정규화된 복사 행 배열.
  */
-export function copyRows<TRow>(rows: readonly object[]): TRow[];
-export function copyRows(rows: readonly object[]): unknown {
-  return [...rows];
+export function copyRows(rows: readonly object[]): JsonObject[] {
+  return rows.map((row) => {
+    const copy: JsonObject = {};
+    for (const [key, value] of Object.entries(row)) {
+      copy[key] = toSqlCellValue(value);
+    }
+    return copy;
+  });
+}
+
+/**
+ * Executes a parameterized SELECT query and validates each row with `schema`
+ * at the database boundary.
+ * 매개변수화된 SELECT 쿼리를 실행하고 DB 경계에서 `schema`로 각 행을 검증한다.
+ *
+ * @param db - SQLite executor. SQLite 실행기.
+ * @param schema - Zod schema describing one result row. 단일 결과 행을 설명하는 Zod 스키마.
+ * @param sql - SQL query string with `?` placeholders. `?` 플레이스홀더가 포함된 SQL 쿼리 문자열.
+ * @param params - Positional bind values. 위치 기반 바인드 값.
+ * @returns Parsed rows matching `schema`. `schema`에 맞는 파싱된 행 배열.
+ */
+export async function queryRows<T>(
+  db: ISqliteExecutor,
+  schema: z.ZodType<T>,
+  sql: string,
+  params?: readonly SqlBindValue[],
+): Promise<T[]> {
+  const rows = await db.query(sql, params);
+  return rows.map((row) => schema.parse(row));
 }
 
 /**

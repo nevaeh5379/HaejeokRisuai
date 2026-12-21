@@ -1,4 +1,5 @@
 //TODO Files requiring code review
+import { z } from "zod";
 import type {
   NodePostgresBotChatStats,
   NodePostgresColumnInfo,
@@ -6,9 +7,44 @@ import type {
   NodePostgresTableInfo,
   NodePostgresTokenUsage,
 } from "../../../shared/protocol/databaseApi.ts";
-import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
+import type { SqlBindValue } from "../../../shared/protocol/json.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
-import type { ISqliteExecutor } from "../adapters/executor.ts";
+import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
+import {
+  characterKindSchema,
+  countRowSchema,
+  nameRowSchema,
+  totalRowSchema,
+} from "./rowSchemas.ts";
+
+const tablePragmaRowSchema = z.object({
+  name: z.string(),
+  type: z.string(),
+  notnull: z.number(),
+  pk: z.number(),
+});
+
+const tokenUsageRowSchema = z.object({
+  model: z.string(),
+  message_count: z.number(),
+  total_input_tokens: z.number(),
+  total_output_tokens: z.number(),
+});
+
+const botChatStatsRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  image: z.string().nullable(),
+  kind: characterKindSchema,
+  total_sessions: z.number(),
+  total_messages: z.number(),
+  user_messages: z.number(),
+  bot_messages: z.number(),
+  longest_session_messages: z.number(),
+  last_active_date: z.number().nullable(),
+  avg_bot_len: z.number(),
+  avg_user_len: z.number(),
+});
 
 const IDENTIFIER_REGEX = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 const MAX_ROWS = 500;
@@ -66,7 +102,9 @@ function assertIdent(value: string, label: string): string {
 export async function listExplorerTables(
   db: ISqliteExecutor,
 ): Promise<NodePostgresTableInfo[]> {
-  const rows = await db.query<{ name: string }>(
+  const rows = await queryRows(
+    db,
+    nameRowSchema,
     `SELECT name FROM sqlite_master
      WHERE type = 'table' AND name NOT LIKE 'sqlite_%'
      ORDER BY name ASC`,
@@ -75,7 +113,9 @@ export async function listExplorerTables(
   const result: NodePostgresTableInfo[] = [];
   for (const row of rows) {
     const name = assertIdent(row.name, "table name");
-    const countRows = await db.query<{ count: number }>(
+    const countRows = await queryRows(
+      db,
+      countRowSchema,
       `SELECT COUNT(*) AS count FROM "${name}"`,
     );
     result.push({ name, rowCount: Number(countRows[0]?.count ?? 0) });
@@ -163,7 +203,9 @@ export async function getExplorerTableData(
   options?: ExplorerOptions,
 ): Promise<NodePostgresTableData> {
   const validTable = assertIdent(table, "table name");
-  const exists = await db.query<{ name: string }>(
+  const exists = await queryRows(
+    db,
+    nameRowSchema,
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
     [validTable],
   );
@@ -171,12 +213,11 @@ export async function getExplorerTableData(
     throw new StoragePayloadError(`Table was not found: ${validTable}`);
   }
 
-  const pragma = await db.query<{
-    name: string;
-    type: string;
-    notnull: number;
-    pk: number;
-  }>(`PRAGMA table_info("${validTable}")`);
+  const pragma = await queryRows(
+    db,
+    tablePragmaRowSchema,
+    `PRAGMA table_info("${validTable}")`,
+  );
   const allColumns: NodePostgresColumnInfo[] = pragma.map((column) => ({
     name: assertIdent(column.name, "column name"),
     dataType: column.type || "TEXT",
@@ -196,13 +237,15 @@ export async function getExplorerTableData(
   const sort = resolveSort(allColumns, normalized);
   const filter = buildSearchFilter(visibleColumns, normalized);
   const select = visibleColumns.map((column) => `"${column.name}"`).join(", ");
-  const rows = await db.query<JsonObject>(
+  const rows = await db.query(
     `SELECT ${select} FROM "${validTable}"${filter.sql}
      ORDER BY "${sort.column}" ${sort.order}
      LIMIT ? OFFSET ?`,
     [...filter.params, limit, offset],
   );
-  const countRows = await db.query<{ total: number }>(
+  const countRows = await queryRows(
+    db,
+    totalRowSchema,
     `SELECT COUNT(*) AS total FROM "${validTable}"${filter.sql}`,
     filter.params,
   );
@@ -227,12 +270,10 @@ export async function getExplorerTableData(
 export async function getTokenUsageStats(
   db: ISqliteExecutor,
 ): Promise<NodePostgresTokenUsage[]> {
-  const rows = await db.query<{
-    model: string;
-    message_count: number;
-    total_input_tokens: number;
-    total_output_tokens: number;
-  }>(`
+  const rows = await queryRows(
+    db,
+    tokenUsageRowSchema,
+    `
     SELECT model,
            COUNT(*) AS message_count,
            COALESCE(SUM(input_tokens), 0) AS total_input_tokens,
@@ -245,7 +286,8 @@ export async function getTokenUsageStats(
     WHERE model IS NOT NULL
     GROUP BY model
     ORDER BY total_output_tokens DESC, total_input_tokens DESC
-  `);
+  `,
+  );
 
   return rows.map((row) => ({
     model: row.model,
@@ -264,20 +306,7 @@ export async function getTokenUsageStats(
 export async function getBotChatStats(
   db: ISqliteExecutor,
 ): Promise<NodePostgresBotChatStats[]> {
-  const rows = await db.query<{
-    id: string;
-    name: string;
-    image: string | null;
-    kind: "character" | "group";
-    total_sessions: number;
-    total_messages: number;
-    user_messages: number;
-    bot_messages: number;
-    longest_session_messages: number;
-    last_active_date: number | null;
-    avg_bot_len: number;
-    avg_user_len: number;
-  }>(BOT_CHAT_STATS_SQL);
+  const rows = await queryRows(db, botChatStatsRowSchema, BOT_CHAT_STATS_SQL);
 
   return rows.map((row) => {
     const totalSessions = Number(row.total_sessions);

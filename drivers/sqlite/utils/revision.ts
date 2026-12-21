@@ -14,7 +14,45 @@ import type {
 } from "../../../shared/protocol/json.ts";
 import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
-import type { ISqliteExecutor } from "../adapters/executor.ts";
+import { z } from "zod";
+import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
+import {
+  auditOperationSchema,
+  idNumberRowSchema,
+  revisionMetaRowSchema,
+  revisionOnlyRowSchema,
+  revisionScopeSchema,
+} from "./rowSchemas.ts";
+
+const revisionRowSchema = z.object({
+  id: z.number(),
+  storage_revision: z.number().nullable(),
+  database_initialized: z.number().nullable(),
+  scope: revisionScopeSchema,
+  action: z.string(),
+  restored_from_revision: z.number().nullable(),
+  created_at: z.string(),
+});
+const revisionListRowSchema = revisionRowSchema.extend({
+  change_count: z.number(),
+});
+const rawAuditRowSchema = z.object({
+  sequence: z.number(),
+  revision_id: z.number(),
+  table_name: z.string(),
+  operation: auditOperationSchema,
+  before_row: z.string().nullable(),
+  after_row: z.string().nullable(),
+  recorded_at: z.string(),
+});
+const auditPreviewRowSchema = z.object({
+  table_name: z.string(),
+  operation: auditOperationSchema,
+});
+const dbInitRowSchema = z.object({
+  database_initialized: z.number().nullable(),
+});
+const pragmaPkRowSchema = z.object({ name: z.string(), pk: z.number() });
 
 const IDENTIFIER_REGEX = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
@@ -73,7 +111,9 @@ export async function beginSqliteRevision(
   let initialized: number | null = null;
 
   if (scope === "database") {
-    const metaRows = await tx.query<{ revision: number; initialized: number }>(
+    const metaRows = await queryRows(
+      tx,
+      revisionMetaRowSchema,
       "SELECT revision, initialized FROM storage_meta WHERE singleton = 1",
     );
     const current = Number(metaRows[0]?.revision ?? 0);
@@ -90,7 +130,9 @@ export async function beginSqliteRevision(
      VALUES (?, ?, ?, ?, NULL, ?)`,
     [storageRevision, initialized, scope, action, nowIso],
   );
-  const idRows = await tx.query<{ id: number }>(
+  const idRows = await queryRows(
+    tx,
+    idNumberRowSchema,
     "SELECT last_insert_rowid() AS id",
   );
   return {
@@ -165,16 +207,7 @@ export async function listRevisions(
     params.push(Math.min(parsed, 500));
   }
 
-  const rows = await db.query<{
-    id: number;
-    storage_revision: number | null;
-    database_initialized: number | null;
-    scope: "database" | "cold-storage" | "restore";
-    action: string;
-    restored_from_revision: number | null;
-    created_at: string;
-    change_count: number;
-  }>(sql, params);
+  const rows = await queryRows(db, revisionListRowSchema, sql, params);
 
   return rows.map((row) => ({
     id: Number(row.id),
@@ -253,19 +286,18 @@ export async function getRevisionDetails(
   revisionId: number,
 ): Promise<NodePostgresRevisionDetails | null> {
   const id = assertPositiveId(revisionId);
-  const revRows = await db.query<{
-    id: number;
-    storage_revision: number | null;
-    database_initialized: number | null;
-    scope: "database" | "cold-storage" | "restore";
-    action: string;
-    restored_from_revision: number | null;
-    created_at: string;
-  }>("SELECT * FROM revisions WHERE id = ?", [id]);
+  const revRows = await queryRows(
+    db,
+    revisionRowSchema,
+    "SELECT * FROM revisions WHERE id = ?",
+    [id],
+  );
   if (revRows.length === 0) return null;
 
   const rev = revRows[0];
-  const auditRows = await db.query<RawAuditRow>(
+  const auditRows = await queryRows(
+    db,
+    rawAuditRowSchema,
     "SELECT * FROM audit_log WHERE revision_id = ? ORDER BY sequence ASC",
     [id],
   );
@@ -307,7 +339,9 @@ export async function getRevisionDiff(
   const base = assertPositiveId(baseId, "baseRevisionId");
   const target = assertPositiveId(targetId, "targetRevisionId");
 
-  const existing = await db.query<{ id: number }>(
+  const existing = await queryRows(
+    db,
+    idNumberRowSchema,
     "SELECT id FROM revisions WHERE id IN (?, ?)",
     [base, target],
   );
@@ -316,7 +350,9 @@ export async function getRevisionDiff(
 
   const minId = Math.min(base, target);
   const maxId = Math.max(base, target);
-  const auditRows = await db.query<RawAuditRow>(
+  const auditRows = await queryRows(
+    db,
+    rawAuditRowSchema,
     "SELECT * FROM audit_log WHERE revision_id > ? AND revision_id <= ? ORDER BY sequence ASC",
     [minId, maxId],
   );
@@ -388,20 +424,23 @@ export async function previewRestoreRevision(
   revisionId: number,
 ): Promise<NodePostgresRestorePreview | null> {
   const targetId = assertPositiveId(revisionId);
-  const targetRows = await db.query<{ id: number }>(
+  const targetRows = await queryRows(
+    db,
+    idNumberRowSchema,
     "SELECT id FROM revisions WHERE id = ?",
     [targetId],
   );
   if (targetRows.length === 0) return null;
 
-  const latestRows = await db.query<{ id: number }>(
+  const latestRows = await queryRows(
+    db,
+    idNumberRowSchema,
     "SELECT id FROM revisions ORDER BY id DESC LIMIT 1",
   );
   const currentId = latestRows[0] ? Number(latestRows[0].id) : targetId;
-  const auditRows = await db.query<{
-    table_name: string;
-    operation: "INSERT" | "UPDATE" | "DELETE";
-  }>(
+  const auditRows = await queryRows(
+    db,
+    auditPreviewRowSchema,
     "SELECT table_name, operation FROM audit_log WHERE revision_id > ? ORDER BY sequence DESC",
     [targetId],
   );
@@ -452,7 +491,9 @@ async function loadRestoreContext(
   tx: ISqliteExecutor,
   targetId: number,
 ): Promise<RestoreRevisionContext> {
-  const targetRows = await tx.query<{ id: number }>(
+  const targetRows = await queryRows(
+    tx,
+    idNumberRowSchema,
     "SELECT id FROM revisions WHERE id = ?",
     [targetId],
   );
@@ -460,11 +501,15 @@ async function loadRestoreContext(
     throw new StoragePayloadError("The requested revision does not exist");
   }
 
-  const metaRows = await tx.query<{ revision: number }>(
+  const metaRows = await queryRows(
+    tx,
+    revisionOnlyRowSchema,
     "SELECT revision FROM storage_meta WHERE singleton = 1",
   );
   const nextStorageRevision = Number(metaRows[0].revision) + 1;
-  const initRows = await tx.query<{ database_initialized: number | null }>(
+  const initRows = await queryRows(
+    tx,
+    dbInitRowSchema,
     `SELECT database_initialized FROM revisions
      WHERE id <= ? AND database_initialized IS NOT NULL
      ORDER BY id DESC LIMIT 1`,
@@ -477,11 +522,15 @@ async function loadRestoreContext(
      VALUES (?, ?, 'restore', 'restore', ?, ?)`,
     [nextStorageRevision, dbInit, targetId, new Date().toISOString()],
   );
-  const idRows = await tx.query<{ id: number }>(
+  const idRows = await queryRows(
+    tx,
+    idNumberRowSchema,
     "SELECT last_insert_rowid() AS id",
   );
   const restoreRevId = Number(idRows[0].id);
-  const auditRows = await tx.query<RawAuditRow>(
+  const auditRows = await queryRows(
+    tx,
+    rawAuditRowSchema,
     "SELECT * FROM audit_log WHERE revision_id > ? AND revision_id < ? ORDER BY sequence DESC",
     [targetId, restoreRevId],
   );
@@ -495,7 +544,9 @@ async function primaryKeyColumns(
 ): Promise<string[]> {
   const cached = cache.get(table);
   if (cached) return cached;
-  const pragma = await tx.query<{ name: string; pk: number }>(
+  const pragma = await queryRows(
+    tx,
+    pragmaPkRowSchema,
     `PRAGMA table_info(${quoteIdent(table)})`,
   );
   const columns = pragma

@@ -17,7 +17,21 @@ import type {
   RestoreRecord,
   RestoreStagingStatus,
 } from "../../../shared/storage/src/sqlStorage.ts";
-import type { ISqliteExecutor } from "../adapters/executor.ts";
+import { z } from "zod";
+import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
+import { countRowSchema } from "./rowSchemas.ts";
+
+const restoreQueueRowSchema = z.object({
+  source_revision: z.number().nullable(),
+  total_records: z.number().nullable(),
+  appended_records: z.number().nullable(),
+  declared_at: z.number().nullable(),
+});
+
+const restoreRecordRowSchema = z.object({
+  sequence_no: z.number(),
+  payload: z.string(),
+});
 
 function parseRestoreRecord(value: unknown): RestoreRecord | null {
   const parsed = restoreRecordSchema.safeParse(value);
@@ -35,18 +49,17 @@ type QueueState = {
 async function readQueueState(
   db: ISqliteExecutor,
 ): Promise<QueueState | null> {
-  const queueRows = await db.query<{
-    source_revision: number | null;
-    total_records: number | null;
-    appended_records: number | null;
-    declared_at: number | null;
-  }>(
+  const queueRows = await queryRows(
+    db,
+    restoreQueueRowSchema,
     "SELECT source_revision, total_records, appended_records, declared_at FROM restore_queue WHERE singleton = 1",
   );
   const queue = queueRows[0];
   if (queue.declared_at === null) return null;
 
-  const remainingRows = await db.query<{ count: number }>(
+  const remainingRows = await queryRows(
+    db,
+    countRowSchema,
     "SELECT COUNT(*) AS count FROM restore_records",
   );
 
@@ -121,7 +134,9 @@ async function readRestoreBatch(
   afterSequence: number,
   limit: number,
 ): Promise<RestoreStagingBatch | null> {
-  const rows = await db.query<{ sequence_no: number; payload: string }>(
+  const rows = await queryRows(
+    db,
+    restoreRecordRowSchema,
     "SELECT sequence_no, payload FROM restore_records WHERE sequence_no > ? ORDER BY sequence_no ASC LIMIT ?",
     [afterSequence, limit],
   );
@@ -170,7 +185,9 @@ function createStagingPort(db: ISqliteExecutor): RestoreStagingPort {
       readRestoreBatch(db, afterSequence, limit),
 
     remaining: async (): Promise<number> => {
-      const rows = await db.query<{ count: number }>(
+      const rows = await queryRows(
+        db,
+        countRowSchema,
         "SELECT COUNT(*) AS count FROM restore_records",
       );
       return Number(rows[0]?.count ?? 0);

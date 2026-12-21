@@ -1,4 +1,5 @@
 //TODO Files requiring code review
+import type { z } from "zod";
 import type { Database } from "../../shared/protocol/domain/legacy/database.ts";
 import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
 import type { SqlCommit, SqlCommitResult } from "../../shared/protocol/src/sqlCommit.ts";
@@ -10,7 +11,16 @@ import type {
   SqlStorageSyncSummary,
   State,
 } from "../../shared/storage/src/sqlStorage.ts";
-import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
+import type { JsonObject } from "../../shared/protocol/json.ts";
+import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
+import {
+  booleanSchema,
+  decodeDatabaseSnapshotResult,
+  sqlCommitResultSchema,
+  stateSchema,
+  storageSyncSummarySchema,
+  toShallowJsonObject,
+} from "./rpc/wireSchemas.ts";
 import type { FetchTransport } from "./transport.ts";
 import type {
   StorageRpcSocketTransport,
@@ -112,12 +122,14 @@ export class RpcSqlStorage implements ISqlStorage {
     this.onClose = onClose;
     this.wsTransport = wsTransport;
     this.coalescer = new ReadCoalescer();
-    this.recordReader = new RecordFieldBatchReader((domain, id, fields) =>
-      this.rpc<JsonValue | undefined>(domain, "read", [id, ...fields]),
-    );
-    this.settingReader = new SettingBatchReader((keys) =>
-      this.rpc<JsonObject>("setting", "getMany", [keys]),
-    );
+    this.recordReader = new RecordFieldBatchReader(async (domain, id, fields) => {
+      const raw = await this.rpcRaw(domain, "read", [id, ...fields]);
+      return raw === undefined ? undefined : toShallowJsonObject(raw);
+    });
+    this.settingReader = new SettingBatchReader(async (keys) => {
+      const raw = await this.rpcRaw("setting", "getMany", [keys]);
+      return parseJsonObject(raw) ?? {};
+    });
     this.executor = new RpcExecutor({
       http: new HttpRpcSender(transport),
       wsTransport,
@@ -160,17 +172,28 @@ export class RpcSqlStorage implements ISqlStorage {
       rpc: <T>(
         domain: string,
         method: string,
+        schema: z.ZodType<T>,
         args?: StorageRpcWireArg[],
-      ): Promise<T> => this.rpc<T>(domain, method, args),
+      ): Promise<T> => this.rpc(domain, method, schema, args),
+      rpcVoid: (
+        domain: string,
+        method: string,
+        args?: StorageRpcWireArg[],
+      ): Promise<void> => this.rpcVoid(domain, method, args),
+      rpcRaw: (
+        domain: string,
+        method: string,
+        args?: StorageRpcWireArg[],
+      ): Promise<unknown> => this.rpcRaw(domain, method, args),
       readSettingsBatched: <K extends keyof SettingFields>(
         keys: readonly K[],
       ): Promise<Partial<Pick<SettingFields, K>>> =>
         this.readSettingsBatched(keys),
-      readRecordFields: <T extends object>(
+      readRecordFields: (
         domain: RecordDomain,
         id: string,
         keys: readonly string[],
-      ): Promise<T> => this.readRecordFieldsBatched<T>(domain, id, keys),
+      ): Promise<JsonObject> => this.readRecordFieldsBatched(domain, id, keys),
       forgetSetting: (key: string) => {
         this.settingReader.forget(key);
       },
@@ -247,31 +270,51 @@ export class RpcSqlStorage implements ISqlStorage {
    * @param keys - Requested field names. 요청한 필드 이름 목록.
    * @returns Partial record containing only the requested keys. 요청한 키만 담은 부분 레코드.
    */
-  private readRecordFieldsBatched<T extends object>(
+  private readRecordFieldsBatched(
     domain: RecordDomain,
     id: string,
     keys: readonly string[],
-  ): Promise<T> {
-    return this.recordReader.readFields<T>(domain, id, keys);
+  ): Promise<JsonObject> {
+    return this.recordReader.readFields(domain, id, keys);
   }
 
   /**
-   * Invokes one storage RPC through the executor (coalescing, WebSocket, and
-   * HTTP batch routing).
-   * 실행기를 통해 하나의 저장소 RPC를 호출함(병합, WebSocket, HTTP 배치
-   * 라우팅).
-   *
-   * @param domain - Target storage domain. 대상 저장소 도메인.
-   * @param method - Target method name. 대상 메서드 이름.
-   * @param args - Raw wire arguments. 원시 와이어 인수.
-   * @returns Decoded RPC result projected to `T`. `T`로 투영된 복원된 RPC 결과.
+   * Invokes one storage RPC through the executor and validates the result with
+   * `schema`.
+   * 실행기를 통해 하나의 저장소 RPC를 호출하고 스키마로 결과를 검증함.
    */
   private async rpc<T>(
     domain: string,
     method: string,
+    schema: z.ZodType<T>,
     args: StorageRpcWireArg[] = [],
   ): Promise<T> {
-    return this.executor.call<T>(domain, method, args);
+    return schema.parse(await this.executor.call(domain, method, args));
+  }
+
+  /**
+   * Invokes one storage RPC through the executor, discarding its return value.
+   * 실행기를 통해 하나의 저장소 RPC를 호출하고 반환값을 무시함.
+   */
+  private async rpcVoid(
+    domain: string,
+    method: string,
+    args: StorageRpcWireArg[] = [],
+  ): Promise<void> {
+    await this.executor.call(domain, method, args);
+  }
+
+  /**
+   * Invokes one storage RPC through the executor and returns the raw decoded
+   * wire value.
+   * 실행기를 통해 하나의 저장소 RPC를 호출하고 원시 디코딩 와이어 값을 반환함.
+   */
+  private rpcRaw(
+    domain: string,
+    method: string,
+    args: StorageRpcWireArg[] = [],
+  ): Promise<unknown> {
+    return this.executor.call(domain, method, args);
   }
 
   isEnabled(): boolean {
@@ -283,14 +326,14 @@ export class RpcSqlStorage implements ISqlStorage {
   }
 
   async getState(): Promise<State> {
-    const state = await this.rpc<State>("root", "getState");
+    const state = await this.rpc("root", "getState", stateSchema);
     this.currentRevision = state.revision;
     return state;
   }
 
   async init(): Promise<boolean> {
     if (this.enabled) return true;
-    const ok = await this.rpc<boolean>("root", "init");
+    const ok = await this.rpc("root", "init", booleanSchema);
     if (ok) {
       await this.getState();
       this.enabled = true;
@@ -301,30 +344,32 @@ export class RpcSqlStorage implements ISqlStorage {
   async close(): Promise<void> {
     this.enabled = false;
     this.wsTransport?.close();
-    await this.rpc<void>("root", "close").catch(() => {});
+    await this.rpcVoid("root", "close").catch(() => {});
     this.onClose?.();
   }
 
   async getStorageSyncSummary(): Promise<SqlStorageSyncSummary | null> {
-    const summary = await this.rpc<SqlStorageSyncSummary | null>(
+    const summary = await this.rpc(
       "root",
       "getStorageSyncSummary",
+      storageSyncSummarySchema,
     );
     if (summary) this.currentRevision = summary.revision;
     return summary;
   }
 
   async exportSnapshot(): Promise<SqlDatabaseSnapshotResult | null> {
-    const snap = await this.rpc<SqlDatabaseSnapshotResult | null>(
-      "root",
-      "exportSnapshot",
+    const snap = decodeDatabaseSnapshotResult(
+      await this.rpcRaw("root", "exportSnapshot"),
     );
     if (snap) this.currentRevision = snap.revision;
     return snap;
   }
 
   async commit(commit: SqlCommit): Promise<SqlCommitResult> {
-    const res = await this.rpc<SqlCommitResult>("root", "commit", [commit]);
+    const res = await this.rpc("root", "commit", sqlCommitResultSchema, [
+      commit,
+    ]);
     this.currentRevision = res.revision;
     return res;
   }
@@ -334,7 +379,7 @@ export class RpcSqlStorage implements ISqlStorage {
     onProgress?: (status: string, progress?: number) => void,
   ): Promise<boolean> {
     onProgress?.("Replacing database...", 0.1);
-    const ok = await this.rpc<boolean>("root", "replace", [database]);
+    const ok = await this.rpc("root", "replace", booleanSchema, [database]);
     await this.getState();
     onProgress?.("Database replacement complete", 1);
     return ok;

@@ -9,7 +9,10 @@ import type {
   NodePostgresTableInfo,
   NodePostgresTokenUsage,
 } from "../../../shared/protocol/databaseApi.ts";
-import type { customscript } from "../../../shared/protocol/domain/database.ts";
+import type {
+  customscript,
+  Message,
+} from "../../../shared/protocol/domain/database.ts";
 import type {
   LorebookFields,
   LorebookUpdate,
@@ -42,11 +45,65 @@ import type {
   SqlCreateChatBranchInput,
 } from "../../../shared/storage/src/sqlStorageTypes.ts";
 import type { SqlCommitResult } from "../../../shared/protocol/src/sqlCommit.ts";
-import type { Message } from "../../../shared/protocol/domain/database.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorageContracts.ts";
 import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
-import { projectWireValue } from "./wireProjection.ts";
 import type { RpcDomainContext } from "./domainContext.ts";
+import {
+  assetCatalogPageSchema,
+  assetCatalogStateSchema,
+  assetCatalogStatsSchema,
+  botChatStatsListSchema,
+  branchGraphPageSchema,
+  branchGraphSchema,
+  branchSummaryListSchema,
+  branchSummarySchema,
+  decodePromptFields,
+  lorebookFieldsSchema,
+  lorebookListSchema,
+  messageListManySchema,
+  messageListSchema,
+  messagePageSchema,
+  messageSearchListSchema,
+  numberSchema,
+  pluginMetadataListSchema,
+  pluginMetadataNullableSchema,
+  pluginScriptSchema,
+  restoreApplyResultSchema,
+  restorePreviewSchema,
+  restoreRevisionSchema,
+  restoreStagingStatusSchema,
+  revisionDetailsSchema,
+  revisionDiffSchema,
+  revisionListSchema,
+  scriptListSchema,
+  singleCustomScriptSchema,
+  sqlCommitResultSchema,
+  stringArraySchema,
+  tableDataSchema,
+  tableInfoListSchema,
+  tokenUsageListSchema,
+} from "./wireSchemas.ts";
+
+/**
+ * Validates that a caller-supplied value can be serialized as a storage RPC
+ * wire argument.
+ * 호출자가 전달한 값이 저장소 RPC 와이어 인수로 직렬화될 수 있는지 검증함.
+ */
+function toWireArg(value: unknown): StorageRpcWireArg {
+  if (
+    value === undefined ||
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "object"
+  ) {
+    return value;
+  }
+  throw new TypeError(
+    `Unsupported storage RPC wire argument type: ${typeof value}`,
+  );
+}
 
 /**
  * Creates the `table` domain (raw table listing and paged data).
@@ -59,7 +116,8 @@ export function createTableDomain(
   ctx: RpcDomainContext,
 ): ISqlStorage["table"] {
   return {
-    list: (): Promise<NodePostgresTableInfo[]> => ctx.rpc("table", "list"),
+    list: (): Promise<NodePostgresTableInfo[]> =>
+      ctx.rpc("table", "list", tableInfoListSchema),
     data: (
       table: string,
       options?: {
@@ -71,7 +129,7 @@ export function createTableDomain(
         columns?: string[];
       },
     ): Promise<NodePostgresTableData> =>
-      ctx.rpc("table", "data", [table, options]),
+      ctx.rpc("table", "data", tableDataSchema, [table, options]),
   };
 }
 
@@ -85,9 +143,9 @@ export function createTableDomain(
 export function createStatsDomain(ctx: RpcDomainContext): ISqlStorage["stats"] {
   return {
     tokenUsage: (): Promise<NodePostgresTokenUsage[]> =>
-      ctx.rpc("stats", "tokenUsage"),
+      ctx.rpc("stats", "tokenUsage", tokenUsageListSchema),
     botChats: (): Promise<NodePostgresBotChatStats[]> =>
-      ctx.rpc("stats", "botChats"),
+      ctx.rpc("stats", "botChats", botChatStatsListSchema),
   };
 }
 
@@ -105,28 +163,26 @@ export function createRevisionDomain(
 ): ISqlStorage["revision"] {
   return {
     list: (limit?: number): Promise<NodePostgresRevision[]> =>
-      ctx.rpc("revision", "list", [limit]),
+      ctx.rpc("revision", "list", revisionListSchema, [limit]),
     details: (
       revisionId: number,
     ): Promise<NodePostgresRevisionDetails | null> =>
-      ctx.rpc("revision", "details", [revisionId]),
+      ctx.rpc("revision", "details", revisionDetailsSchema, [revisionId]),
     diff: (
       baseId: number,
       targetId: number,
     ): Promise<NodePostgresRevisionDiff | null> =>
-      ctx.rpc("revision", "diff", [baseId, targetId]),
+      ctx.rpc("revision", "diff", revisionDiffSchema, [baseId, targetId]),
     previewRestore: (
       revisionId: number,
     ): Promise<NodePostgresRestorePreview | null> =>
-      ctx.rpc("revision", "previewRestore", [revisionId]),
+      ctx.rpc("revision", "previewRestore", restorePreviewSchema, [revisionId]),
     restore: async (
       revisionId: number,
     ): Promise<{ revision: number; revisionId: number }> => {
-      const res = await ctx.rpc<{ revision: number; revisionId: number }>(
-        "revision",
-        "restore",
-        [revisionId],
-      );
+      const res = await ctx.rpc("revision", "restore", restoreRevisionSchema, [
+        revisionId,
+      ]);
       ctx.noteRevision(res.revision);
       return res;
     },
@@ -145,15 +201,19 @@ export function createBranchDomain(
 ): ISqlStorage["branch"] {
   return {
     list: (chatId: string): Promise<SqlChatBranchSummary[]> =>
-      ctx.rpc("branch", "list", [chatId]),
+      ctx.rpc("branch", "list", branchSummaryListSchema, [chatId]),
     graph: (chatId: string): Promise<SqlChatBranchGraphData> =>
-      ctx.rpc("branch", "graph", [chatId]),
+      ctx.rpc("branch", "graph", branchGraphSchema, [chatId]),
     graphPage: (
       chatId: string,
       offset: number,
       limit: number,
     ): Promise<SqlChatBranchGraphPage> =>
-      ctx.rpc("branch", "graphPage", [chatId, offset, limit]),
+      ctx.rpc("branch", "graphPage", branchGraphPageSchema, [
+        chatId,
+        offset,
+        limit,
+      ]),
     messages: (
       chatId: string,
       branchId: string,
@@ -162,11 +222,15 @@ export function createBranchDomain(
         mode?: "full" | "generation" | "graph";
       },
     ): Promise<Message[]> =>
-      ctx.rpc("branch", "messages", [chatId, branchId, options]),
+      ctx.rpc("branch", "messages", messageListSchema, [
+        chatId,
+        branchId,
+        options,
+      ]),
     create: (input: SqlCreateChatBranchInput): Promise<SqlChatBranchSummary> =>
-      ctx.rpc("branch", "create", [input]),
+      ctx.rpc("branch", "create", branchSummarySchema, [input]),
     activate: (chatId: string, branchId: string): Promise<void> =>
-      ctx.rpc("branch", "activate", [chatId, branchId]),
+      ctx.rpcVoid("branch", "activate", [chatId, branchId]),
   };
 }
 
@@ -187,7 +251,7 @@ export function createMessageDomain(
       chatId: string,
       message: Message & { position: number },
     ): Promise<SqlCommitResult> => {
-      const res = await ctx.rpc<SqlCommitResult>("message", "save", [
+      const res = await ctx.rpc("message", "save", sqlCommitResultSchema, [
         chatId,
         message,
       ]);
@@ -198,7 +262,7 @@ export function createMessageDomain(
       chatId: string,
       messageId: string,
     ): Promise<SqlCommitResult> => {
-      const res = await ctx.rpc<SqlCommitResult>("message", "delete", [
+      const res = await ctx.rpc("message", "delete", sqlCommitResultSchema, [
         chatId,
         messageId,
       ]);
@@ -208,24 +272,29 @@ export function createMessageDomain(
     list: (
       chatId: string,
       options?: { mode?: "full" | "generation" },
-    ): Promise<Message[]> => ctx.rpc("message", "list", [chatId, options]),
+    ): Promise<Message[]> =>
+      ctx.rpc("message", "list", messageListSchema, [chatId, options]),
     listMany: (
       chatIds: readonly string[],
       options?: { mode?: "full" | "generation" },
     ): Promise<Record<string, Message[]>> =>
-      ctx.rpc("message", "listMany", [chatIds, options]),
+      ctx.rpc("message", "listMany", messageListManySchema, [chatIds, options]),
     page: (
       chatId: string,
       before: number | undefined,
       limit: number,
     ): Promise<SqlMessagePage> =>
-      ctx.rpc("message", "page", [chatId, before, limit]),
+      ctx.rpc("message", "page", messagePageSchema, [chatId, before, limit]),
     search: (
       query: string,
       scope?: "all" | "active" | "cold",
       limit?: number,
     ): Promise<NodePostgresMessageSearchResult[]> =>
-      ctx.rpc("message", "search", [query, scope, limit]),
+      ctx.rpc("message", "search", messageSearchListSchema, [
+        query,
+        scope,
+        limit,
+      ]),
   };
 }
 
@@ -236,34 +305,32 @@ export function createMessageDomain(
  * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
  * @returns The plugin domain. 플러그인 도메인.
  */
-export function createPluginDomain(
-  ctx: RpcDomainContext,
-): IPluginStorage {
+export function createPluginDomain(ctx: RpcDomainContext): IPluginStorage {
   return {
     script: {
       load: (pluginId: string): Promise<PluginScript | null> =>
-        ctx.rpc("plugin.script", "load", [pluginId]),
+        ctx.rpc("plugin.script", "load", pluginScriptSchema, [pluginId]),
       upsert: (script: PluginScript): Promise<void> =>
-        ctx.rpc("plugin.script", "upsert", [script]),
+        ctx.rpcVoid("plugin.script", "upsert", [script]),
       upsertMany: (scripts: readonly PluginScript[]): Promise<void> =>
-        ctx.rpc("plugin.script", "upsertMany", [scripts]),
+        ctx.rpcVoid("plugin.script", "upsertMany", [scripts]),
     },
     load: (pluginId: string): Promise<PluginMetadata | null> =>
-      ctx.rpc("plugin", "load", [pluginId]),
+      ctx.rpc("plugin", "load", pluginMetadataNullableSchema, [pluginId]),
     loadAll: (options?: PluginLoadOptions): Promise<PluginMetadata[]> =>
-      ctx.rpc("plugin", "loadAll", [options]),
+      ctx.rpc("plugin", "loadAll", pluginMetadataListSchema, [options]),
     upsert: (plugin: PluginMetadata): Promise<void> =>
-      ctx.rpc("plugin", "upsert", [plugin]),
+      ctx.rpcVoid("plugin", "upsert", [plugin]),
     upsertMany: (plugins: readonly PluginMetadata[]): Promise<void> =>
-      ctx.rpc("plugin", "upsertMany", [plugins]),
+      ctx.rpcVoid("plugin", "upsertMany", [plugins]),
     delete: (pluginId: string): Promise<void> =>
-      ctx.rpc("plugin", "delete", [pluginId]),
+      ctx.rpcVoid("plugin", "delete", [pluginId]),
     deleteMany: (pluginIds: readonly string[]): Promise<void> =>
-      ctx.rpc("plugin", "deleteMany", [pluginIds]),
+      ctx.rpcVoid("plugin", "deleteMany", [pluginIds]),
     setEnabled: (pluginId: string, enabled: boolean): Promise<void> =>
-      ctx.rpc("plugin", "setEnabled", [pluginId, enabled]),
+      ctx.rpcVoid("plugin", "setEnabled", [pluginId, enabled]),
     reorder: (pluginIds: readonly string[]): Promise<void> =>
-      ctx.rpc("plugin", "reorder", [pluginIds]),
+      ctx.rpcVoid("plugin", "reorder", [pluginIds]),
   };
 }
 
@@ -278,9 +345,10 @@ export function createPromptDomain(
   ctx: RpcDomainContext,
 ): ISqlStorage["prompt"] {
   return {
-    read: (): Promise<PromptFields> => ctx.rpc("prompt", "read"),
+    read: async (): Promise<PromptFields> =>
+      decodePromptFields(await ctx.rpcRaw("prompt", "read")),
     update: (patch: PromptUpdate): Promise<void> =>
-      ctx.rpc("prompt", "update", [patch]),
+      ctx.rpcVoid("prompt", "update", [patch]),
   };
 }
 
@@ -295,22 +363,22 @@ export function createLorebookDomain(
   ctx: RpcDomainContext,
 ): ISqlStorage["lorebook"] {
   return {
-    count: (): Promise<number> => ctx.rpc("lorebook", "count"),
+    count: (): Promise<number> => ctx.rpc("lorebook", "count", numberSchema),
     list: (options: {
       offset: number;
       limit: number;
     }): Promise<Array<Pick<LorebookFields, "position" | "name">>> =>
-      ctx.rpc("lorebook", "list", [options]),
+      ctx.rpc("lorebook", "list", lorebookListSchema, [options]),
     read: (position: number): Promise<LorebookFields> =>
-      ctx.rpc("lorebook", "read", [position]),
+      ctx.rpc("lorebook", "read", lorebookFieldsSchema, [position]),
     update: (position: number, patch: LorebookUpdate): Promise<void> =>
-      ctx.rpc("lorebook", "update", [position, patch]),
+      ctx.rpcVoid("lorebook", "update", [position, patch]),
     create: (name: string): Promise<number> =>
-      ctx.rpc("lorebook", "create", [name]),
+      ctx.rpc("lorebook", "create", numberSchema, [name]),
     delete: (position: number): Promise<void> =>
-      ctx.rpc("lorebook", "delete", [position]),
+      ctx.rpcVoid("lorebook", "delete", [position]),
     move: (position: number, to: number): Promise<void> =>
-      ctx.rpc("lorebook", "move", [position, to]),
+      ctx.rpcVoid("lorebook", "move", [position, to]),
   };
 }
 
@@ -325,7 +393,7 @@ export function createScriptDomain(
   ctx: RpcDomainContext,
 ): ISqlStorage["script"] {
   return {
-    count: (): Promise<number> => ctx.rpc("script", "count"),
+    count: (): Promise<number> => ctx.rpc("script", "count", numberSchema),
     list: (options: {
       offset: number;
       limit: number;
@@ -335,26 +403,24 @@ export function createScriptDomain(
           position: number;
         }
       >
-    > => ctx.rpc("script", "list", [options]),
+    > => ctx.rpc("script", "list", scriptListSchema, [options]),
     read: (position: number): Promise<customscript> =>
-      ctx.rpc("script", "read", [position]),
-    update: (
-      position: number,
-      patch: Partial<customscript>,
-    ): Promise<void> => ctx.rpc("script", "update", [position, patch]),
+      ctx.rpc("script", "read", singleCustomScriptSchema, [position]),
+    update: (position: number, patch: Partial<customscript>): Promise<void> =>
+      ctx.rpcVoid("script", "update", [position, patch]),
     create: (value: customscript, position?: number): Promise<number> =>
-      ctx.rpc("script", "create", [value, position]),
+      ctx.rpc("script", "create", numberSchema, [value, position]),
     delete: (position: number): Promise<void> =>
-      ctx.rpc("script", "delete", [position]),
+      ctx.rpcVoid("script", "delete", [position]),
     move: (position: number, to: number): Promise<void> =>
-      ctx.rpc("script", "move", [position, to]),
+      ctx.rpcVoid("script", "move", [position, to]),
   };
 }
 
 /**
- * Creates the `pluginCustomStorage` domain, projecting unknown plugin values
- * onto wire arguments.
- * 알 수 없는 플러그인 값을 와이어 인수로 투영하는 `pluginCustomStorage`
+ * Creates the `pluginCustomStorage` domain, validating unknown plugin values
+ * as wire arguments.
+ * 알 수 없는 플러그인 값을 와이어 인수로 검증하는 `pluginCustomStorage`
  * 도메인을 생성함.
  *
  * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
@@ -364,26 +430,24 @@ export function createPluginCustomStorageDomain(
   ctx: RpcDomainContext,
 ): ISqlStorage["pluginCustomStorage"] {
   return {
-    count: (): Promise<number> => ctx.rpc("pluginCustomStorage", "count"),
+    count: (): Promise<number> =>
+      ctx.rpc("pluginCustomStorage", "count", numberSchema),
     keys: (options: { offset: number; limit: number }): Promise<string[]> =>
-      ctx.rpc("pluginCustomStorage", "keys", [options]),
+      ctx.rpc("pluginCustomStorage", "keys", stringArraySchema, [options]),
     get: (key: string): Promise<PluginStorageValue> =>
-      ctx.rpc("pluginCustomStorage", "get", [key]),
+      ctx.rpcRaw("pluginCustomStorage", "get", [key]),
     set: (key: string, value: PluginStorageValue): Promise<void> =>
-      ctx.rpc("pluginCustomStorage", "set", [
-        key,
-        projectWireValue<StorageRpcWireArg>(value),
-      ]),
+      ctx.rpcVoid("pluginCustomStorage", "set", [key, toWireArg(value)]),
     delete: (key: string): Promise<void> =>
-      ctx.rpc("pluginCustomStorage", "delete", [key]),
-    clear: (): Promise<void> => ctx.rpc("pluginCustomStorage", "clear"),
+      ctx.rpcVoid("pluginCustomStorage", "delete", [key]),
+    clear: (): Promise<void> => ctx.rpcVoid("pluginCustomStorage", "clear"),
   };
 }
 
 /**
- * Creates the `coldStorage` domain, projecting unknown archive values onto
- * wire arguments.
- * 알 수 없는 아카이브 값을 와이어 인수로 투영하는 `coldStorage` 도메인을
+ * Creates the `coldStorage` domain, validating unknown archive values as wire
+ * arguments.
+ * 알 수 없는 아카이브 값을 와이어 인수로 검증하는 `coldStorage` 도메인을
  * 생성함.
  *
  * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
@@ -393,20 +457,17 @@ export function createColdStorageDomain(
   ctx: RpcDomainContext,
 ): ISqlStorage["coldStorage"] {
   return {
-    count: (): Promise<number> => ctx.rpc("coldStorage", "count"),
+    count: (): Promise<number> => ctx.rpc("coldStorage", "count", numberSchema),
     keys: (options: { offset: number; limit: number }): Promise<string[]> =>
-      ctx.rpc("coldStorage", "keys", [options]),
+      ctx.rpc("coldStorage", "keys", stringArraySchema, [options]),
     get: (key: string): Promise<unknown | null> =>
-      ctx.rpc("coldStorage", "get", [key]),
+      ctx.rpcRaw("coldStorage", "get", [key]),
     set: (key: string, value: unknown): Promise<void> =>
-      ctx.rpc("coldStorage", "set", [
-        key,
-        projectWireValue<StorageRpcWireArg>(value),
-      ]),
+      ctx.rpcVoid("coldStorage", "set", [key, toWireArg(value)]),
     delete: (keys: readonly string[]): Promise<number> =>
-      ctx.rpc("coldStorage", "delete", [keys]),
+      ctx.rpc("coldStorage", "delete", numberSchema, [keys]),
     prune: (retainedKeys: readonly string[]): Promise<number> =>
-      ctx.rpc("coldStorage", "prune", [retainedKeys]),
+      ctx.rpc("coldStorage", "prune", numberSchema, [retainedKeys]),
   };
 }
 
@@ -424,18 +485,18 @@ export function createRestoreDomain(
     begin: (input: {
       sourceRevision: number;
       recordCount: number;
-    }): Promise<void> => ctx.rpc("restore", "begin", [input]),
+    }): Promise<void> => ctx.rpcVoid("restore", "begin", [input]),
     append: (records: readonly RestoreRecord[]): Promise<void> =>
-      ctx.rpc("restore", "append", [records]),
+      ctx.rpcVoid("restore", "append", [records]),
     // Progress is reported by the server through the realtime hub, so the RPC
     // call only resolves with the final result and the callback is ignored.
     // 진행률은 서버가 실시간 허브로 보고하므로, RPC 호출은 최종 결과만 반환하며
     // 콜백은 사용하지 않음.
     apply: (): Promise<RestoreApplyResult> =>
-      ctx.rpc("restore", "apply", [{}]),
-    abort: (): Promise<void> => ctx.rpc("restore", "abort"),
+      ctx.rpc("restore", "apply", restoreApplyResultSchema, [{}]),
+    abort: (): Promise<void> => ctx.rpcVoid("restore", "abort"),
     status: (): Promise<RestoreStagingStatus | null> =>
-      ctx.rpc("restore", "status"),
+      ctx.rpc("restore", "status", restoreStagingStatusSchema),
   };
 }
 
@@ -451,29 +512,32 @@ export function createAssetCatalogDomain(
 ): ISqlStorage["assetCatalog"] {
   return {
     state: (): Promise<AssetCatalogState> =>
-      ctx.rpc("assetCatalog", "state"),
+      ctx.rpc("assetCatalog", "state", assetCatalogStateSchema),
     page: (
       prefix: string,
       options: { offset: number; limit: number },
     ): Promise<AssetCatalogPage> =>
-      ctx.rpc("assetCatalog", "page", [prefix, options]),
+      ctx.rpc("assetCatalog", "page", assetCatalogPageSchema, [
+        prefix,
+        options,
+      ]),
     count: (prefix?: string): Promise<number> =>
-      ctx.rpc("assetCatalog", "count", [prefix]),
+      ctx.rpc("assetCatalog", "count", numberSchema, [prefix]),
     stats: (): Promise<AssetCatalogStats> =>
-      ctx.rpc("assetCatalog", "stats"),
+      ctx.rpc("assetCatalog", "stats", assetCatalogStatsSchema),
     upsert: (entries: readonly AssetCatalogInput[]): Promise<number> =>
-      ctx.rpc("assetCatalog", "upsert", [entries]),
+      ctx.rpc("assetCatalog", "upsert", numberSchema, [entries]),
     remove: (keys: readonly string[]): Promise<number> =>
-      ctx.rpc("assetCatalog", "remove", [keys]),
+      ctx.rpc("assetCatalog", "remove", numberSchema, [keys]),
     replace: (
       prefix: string,
       entries: readonly AssetCatalogInput[],
     ): Promise<number> =>
-      ctx.rpc("assetCatalog", "replace", [prefix, entries]),
+      ctx.rpc("assetCatalog", "replace", numberSchema, [prefix, entries]),
     replaceAll: (
       entries: readonly AssetCatalogInput[],
       sourceId?: string | null,
     ): Promise<number> =>
-      ctx.rpc("assetCatalog", "replaceAll", [entries, sourceId]),
+      ctx.rpc("assetCatalog", "replaceAll", numberSchema, [entries, sourceId]),
   };
 }

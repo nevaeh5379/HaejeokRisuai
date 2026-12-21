@@ -11,8 +11,50 @@ import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
-import type { ISqliteExecutor } from "../adapters/executor.ts";
+import { z } from "zod";
+import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision } from "./revision.ts";
+import {
+  countRowSchema,
+  maxPosRowSchema,
+  positionRowSchema,
+} from "./rowSchemas.ts";
+
+const presetIdRowSchema = z.object({ preset_id: z.string() });
+const presetRowSchema = z.object({
+  preset_id: z.string(),
+  position: z.number(),
+  name: z.string(),
+  image: z.string(),
+  api_type: z.string(),
+  ai_model: z.string(),
+  data_json: z.string(),
+});
+const presetListRowSchema = z.object({
+  preset_id: z.string(),
+  position: z.number(),
+  name: z.string(),
+  image: z.string(),
+  api_type: z.string(),
+  ai_model: z.string(),
+  data_json: z.string().optional(),
+});
+const presetPositionRowSchema = z.object({
+  preset_id: z.string(),
+  position: z.number(),
+});
+const moduleIdRowSchema = z.object({ module_id: z.string() });
+const moduleRowSchema = z.object({
+  module_id: z.string(),
+  position: z.number(),
+  data_json: z.string(),
+});
+const moduleListRowSchema = z.object({
+  module_id: z.string(),
+  position: z.number(),
+  name: z.string(),
+  data_json: z.string().optional(),
+});
 import { deleteSettingInTrx, readSetting, writeSettingInTrx } from "./setting.ts";
 import {
   normalizePagination,
@@ -42,7 +84,9 @@ export async function assertPresetExists(
   db: ISqliteExecutor,
   id: string,
 ): Promise<void> {
-  const rows = await db.query<{ preset_id: string }>(
+  const rows = await queryRows(
+    db,
+    presetIdRowSchema,
     "SELECT preset_id FROM bot_presets WHERE preset_id = ?",
     [id],
   );
@@ -62,15 +106,12 @@ export async function readPreset<K extends keyof PresetFields>(
   id: string,
   keys: readonly [K, ...K[]],
 ): Promise<Pick<PresetFields, K>> {
-  const rows = await db.query<{
-    preset_id: string;
-    position: number;
-    name: string;
-    image: string;
-    api_type: string;
-    ai_model: string;
-    data_json: string;
-  }>("SELECT * FROM bot_presets WHERE preset_id = ?", [id]);
+  const rows = await queryRows(
+    db,
+    presetRowSchema,
+    "SELECT * FROM bot_presets WHERE preset_id = ?",
+    [id],
+  );
   if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
   const row = rows[0];
   const data = parseJsonRecord(row.data_json);
@@ -141,15 +182,12 @@ export async function updatePreset(
   if (Object.keys(patch).length === 0) return;
 
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{
-      preset_id: string;
-      position: number;
-      name: string;
-      image: string;
-      api_type: string;
-      ai_model: string;
-      data_json: string;
-    }>("SELECT * FROM bot_presets WHERE preset_id = ?", [id]);
+    const rows = await queryRows(
+      tx,
+      presetRowSchema,
+      "SELECT * FROM bot_presets WHERE preset_id = ?",
+      [id],
+    );
     if (rows.length === 0) throw new Error(`Preset not found: ${id}`);
 
     const prev = rows[0];
@@ -189,7 +227,9 @@ export async function createPreset(
   const hash = await hashAuthorNote(serialized);
 
   await db.transaction(async (tx) => {
-    const maxRows = await tx.query<{ maxPos: number | null }>(
+    const maxRows = await queryRows(
+      tx,
+      maxPosRowSchema,
       "SELECT MAX(position) AS maxPos FROM bot_presets",
     );
     const position = (maxRows[0]?.maxPos ?? -1) + 1;
@@ -218,7 +258,9 @@ export async function deletePreset(
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{ position: number }>(
+    const rows = await queryRows(
+      tx,
+      positionRowSchema,
       "SELECT position FROM bot_presets WHERE preset_id = ?",
       [id],
     );
@@ -245,7 +287,9 @@ export async function deletePreset(
  * @returns Total preset count.
  */
 export async function countPresets(db: ISqliteExecutor): Promise<number> {
-  const rows = await db.query<{ count: number }>(
+  const rows = await queryRows(
+    db,
+    countRowSchema,
     "SELECT COUNT(*) AS count FROM bot_presets",
   );
   return Number(rows[0]?.count ?? 0);
@@ -278,15 +322,9 @@ export async function listPresets<K extends keyof PresetFields = never>(
   const cols = needsData
     ? "preset_id, position, name, image, api_type, ai_model, data_json"
     : "preset_id, position, name, image, api_type, ai_model";
-  const rows = await db.query<{
-    preset_id: string;
-    position: number;
-    name: string;
-    image: string;
-    api_type: string;
-    ai_model: string;
-    data_json?: string;
-  }>(
+  const rows = await queryRows(
+    db,
+    presetListRowSchema,
     `SELECT ${cols} FROM bot_presets ORDER BY position ASC, preset_id ASC LIMIT ? OFFSET ?`,
     [limit, offset],
   );
@@ -335,7 +373,9 @@ export async function movePreset(
     throw new StoragePayloadError("position must be a non-negative integer");
   }
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{ preset_id: string; position: number }>(
+    const rows = await queryRows(
+      tx,
+      presetPositionRowSchema,
       "SELECT preset_id, position FROM bot_presets ORDER BY position ASC, preset_id ASC",
     );
     const idx = rows.findIndex((r) => r.preset_id === id);
@@ -373,7 +413,9 @@ export async function getActivePresetId(
 ): Promise<string | null> {
   const active = await readSetting(db, ACTIVE_PRESET_KEY);
   if (typeof active !== "string") return null;
-  const rows = await db.query<{ preset_id: string }>(
+  const rows = await queryRows(
+    db,
+    presetIdRowSchema,
     "SELECT preset_id FROM bot_presets WHERE preset_id = ?",
     [active],
   );
@@ -412,7 +454,9 @@ export async function assertModuleExists(
   db: ISqliteExecutor,
   id: string,
 ): Promise<void> {
-  const rows = await db.query<{ module_id: string }>(
+  const rows = await queryRows(
+    db,
+    moduleIdRowSchema,
     "SELECT module_id FROM modules WHERE module_id = ?",
     [id],
   );
@@ -430,13 +474,12 @@ export async function readModule(
   db: ISqliteExecutor,
   id: string,
 ): Promise<ModuleFields> {
-  const rows = await db.query<{
-    module_id: string;
-    position: number;
-    data_json: string;
-  }>("SELECT module_id, position, data_json FROM modules WHERE module_id = ?", [
-    id,
-  ]);
+  const rows = await queryRows(
+    db,
+    moduleRowSchema,
+    "SELECT module_id, position, data_json FROM modules WHERE module_id = ?",
+    [id],
+  );
   if (rows.length === 0) throw new Error(`Module not found: ${id}`);
   const raw = parseJsonRecord(rows[0].data_json);
   const combined: JsonObject = {
@@ -464,11 +507,9 @@ export async function readManyModules(
   const uniqueIds = [...new Set(ids.filter(Boolean))];
   if (uniqueIds.length === 0) return [];
   const placeholders = uniqueIds.map(() => "?").join(", ");
-  const rows = await db.query<{
-    module_id: string;
-    position: number;
-    data_json: string;
-  }>(
+  const rows = await queryRows(
+    db,
+    moduleRowSchema,
     `SELECT module_id, position, data_json FROM modules WHERE module_id IN (${placeholders})`,
     uniqueIds,
   );
@@ -560,7 +601,9 @@ export async function createModule(
     trigger: [],
   };
   await db.transaction(async (tx) => {
-    const maxRows = await tx.query<{ maxPos: number | null }>(
+    const maxRows = await queryRows(
+      tx,
+      maxPosRowSchema,
       "SELECT MAX(position) AS maxPos FROM modules",
     );
     const pos = (maxRows[0]?.maxPos ?? -1) + 1;
@@ -587,7 +630,9 @@ export async function deleteModule(
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{ position: number }>(
+    const rows = await queryRows(
+      tx,
+      positionRowSchema,
       "SELECT position FROM modules WHERE module_id = ?",
       [id],
     );
@@ -610,7 +655,9 @@ export async function deleteModule(
  * @returns Total module count.
  */
 export async function countModules(db: ISqliteExecutor): Promise<number> {
-  const rows = await db.query<{ count: number }>(
+  const rows = await queryRows(
+    db,
+    countRowSchema,
     "SELECT COUNT(*) AS count FROM modules",
   );
   return Number(rows[0]?.count ?? 0);
@@ -637,12 +684,9 @@ export async function listModules<K extends keyof ModuleFields = never>(
   const cols = needsData
     ? "module_id, position, name, data_json"
     : "module_id, position, name";
-  const rows = await db.query<{
-    module_id: string;
-    position: number;
-    name: string;
-    data_json?: string;
-  }>(
+  const rows = await queryRows(
+    db,
+    moduleListRowSchema,
     `SELECT ${cols} FROM modules ORDER BY position ASC, module_id ASC LIMIT ? OFFSET ?`,
     [limit, offset],
   );
@@ -690,7 +734,9 @@ export async function moveModule(
     throw new StoragePayloadError("position must be a non-negative integer");
   }
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{ module_id: string }>(
+    const rows = await queryRows(
+      tx,
+      moduleIdRowSchema,
       "SELECT module_id FROM modules ORDER BY position ASC, module_id ASC",
     );
     const idx = rows.findIndex((r) => r.module_id === id);

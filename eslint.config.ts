@@ -245,6 +245,12 @@ export default defineConfig([
           message: "Avoid Map<*, unknown>. Specify a concrete value type.",
         },
         {
+          // Block unchecked generic overload casts (`function cast<T>(x: unknown): T; function cast(x: unknown): unknown { ... }`).
+          selector: "TSDeclareFunction[typeParameters][declare!=true]",
+          message:
+            "Avoid generic function overload declarations, which can smuggle unchecked type casts. Use concrete types or Zod schemas instead.",
+        },
+        {
           // Block indirect `any` smuggling via ReturnType<typeof JSON.parse>.
           selector:
             "TSTypeReference[typeName.name='ReturnType'] TSTypeQuery > TSQualifiedName[left.name='JSON'][right.name='parse']",

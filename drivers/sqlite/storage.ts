@@ -68,7 +68,9 @@ import type {
   RestoreStagingStatus,
   State,
 } from "../../shared/storage/src/sqlStorage.ts";
-import type { ISqliteExecutor } from "./adapters/executor.ts";
+import { z } from "zod";
+import { queryRows, type ISqliteExecutor } from "./adapters/executor.ts";
+import { revisionMetaRowSchema } from "./utils/rowSchemas.ts";
 import { SQLITE_SCHEMA_SQL } from "./schemaSql.ts";
 import * as assetCatalogUtils from "./utils/assetCatalog.ts";
 import * as catalogUtils from "./utils/catalog.ts";
@@ -92,6 +94,15 @@ function toPartialSettings<K extends keyof SettingFields>(
   }
   return result;
 }
+
+const syncSummaryRowSchema = z.object({
+  revision: z.number(),
+  initialized: z.number(),
+  settings_count: z.number(),
+  characters_count: z.number(),
+  chats_count: z.number(),
+  messages_count: z.number(),
+});
 
 /**
  * Unified SQLite implementation of {@link ISqlStorage} shared across
@@ -174,10 +185,11 @@ export class SqliteStorage implements ISqlStorage {
    * @returns Current storage state.
    */
   async getState(): Promise<State> {
-    const rows = await this.executor.query<{
-      revision: number;
-      initialized: number;
-    }>("SELECT revision, initialized FROM storage_meta WHERE singleton = 1");
+    const rows = await queryRows(
+      this.executor,
+      revisionMetaRowSchema,
+      "SELECT revision, initialized FROM storage_meta WHERE singleton = 1",
+    );
     const revision = Number(rows[0]?.revision ?? 0);
     this.setCurrentRevision(revision);
     return {
@@ -220,14 +232,10 @@ export class SqliteStorage implements ISqlStorage {
    * @returns Storage sync summary, or `null` if metadata is absent.
    */
   async getStorageSyncSummary(): Promise<SqlStorageSyncSummary | null> {
-    const rows = await this.executor.query<{
-      revision: number;
-      initialized: number;
-      settings_count: number;
-      characters_count: number;
-      chats_count: number;
-      messages_count: number;
-    }>(`
+    const rows = await queryRows(
+      this.executor,
+      syncSummaryRowSchema,
+      `
       SELECT m.revision,
              m.initialized,
              (SELECT COUNT(*) FROM settings) AS settings_count,
@@ -236,7 +244,8 @@ export class SqliteStorage implements ISqlStorage {
              (SELECT COUNT(*) FROM messages) AS messages_count
       FROM storage_meta m
       WHERE m.singleton = 1
-    `);
+    `,
+    );
     const row = rows[0];
     const revision = Number(row.revision);
     this.setCurrentRevision(revision);

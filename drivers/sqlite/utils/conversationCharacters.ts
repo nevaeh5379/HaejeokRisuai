@@ -19,8 +19,42 @@ import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { SqlCharacterListItem } from "../../../shared/storage/src/sqlStorage.ts";
 import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
-import type { ISqliteExecutor } from "../adapters/executor.ts";
+import { z } from "zod";
+import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision } from "./revision.ts";
+import {
+  characterKindSchema,
+  countRowSchema,
+  idStringRowSchema,
+  maxPosRowSchema,
+} from "./rowSchemas.ts";
+
+const characterListRowSchema = z.object({
+  id: z.string(),
+  position: z.number(),
+  name: z.string(),
+  image: z.string().nullable(),
+  kind: characterKindSchema,
+  trash_time: z.number().nullable(),
+  last_interaction_time: z.number().nullable(),
+});
+const characterSearchRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  image: z.string().nullable(),
+  kind: characterKindSchema,
+});
+const characterDataRowSchema = z.object({
+  id: z.string(),
+  kind: characterKindSchema,
+  name: z.string(),
+  image: z.string().nullable(),
+  data_json: z.string(),
+});
+const characterFullRowSchema = characterDataRowSchema.extend({
+  last_interaction_time: z.number().nullable(),
+  trash_time: z.number().nullable(),
+});
 import { normalizePagination } from "./catalogShared.ts";
 import { projectRuntimeFields } from "../../common/fieldProjection.ts";
 import {
@@ -37,7 +71,9 @@ import {
  * @returns Total character count.
  */
 export async function countCharacters(db: ISqliteExecutor): Promise<number> {
-  const rows = await db.query<{ count: number }>(
+  const rows = await queryRows(
+    db,
+    countRowSchema,
     "SELECT COUNT(*) AS count FROM characters",
   );
   return Number(rows[0]?.count ?? 0);
@@ -56,15 +92,9 @@ export async function listCharacters(
 ): Promise<SqlCharacterListItem[]> {
   const { offset, limit } = normalizePagination(options);
   if (limit === 0) return [];
-  const rows = await db.query<{
-    id: string;
-    position: number;
-    name: string;
-    image: string | null;
-    kind: "character" | "group";
-    trash_time: number | null;
-    last_interaction_time: number | null;
-  }>(
+  const rows = await queryRows(
+    db,
+    characterListRowSchema,
     `SELECT id, position, name, image, kind, trash_time, last_interaction_time FROM characters
      ORDER BY position ASC, id ASC LIMIT ? OFFSET ?`,
     [limit, offset],
@@ -96,12 +126,9 @@ export async function searchCharactersByTag(
   const q = typeof tag === "string" ? tag.trim().toLowerCase() : "";
   if (!q) return [];
   const cap = Math.min(Math.max(1, Math.floor(Number(limit) || 100)), 500);
-  const rows = await db.query<{
-    id: string;
-    name: string;
-    image: string | null;
-    kind: "character" | "group";
-  }>(
+  const rows = await queryRows(
+    db,
+    characterSearchRowSchema,
     `SELECT DISTINCT c.id, c.name, c.image, c.kind
      FROM characters c
      JOIN character_tags t ON t.character_id = c.id
@@ -134,12 +161,9 @@ export async function searchCharactersByName(
   const q = typeof name === "string" ? name.trim().toLowerCase() : "";
   if (!q) return [];
   const cap = Math.min(Math.max(1, Math.floor(Number(limit) || 100)), 500);
-  const rows = await db.query<{
-    id: string;
-    name: string;
-    image: string | null;
-    kind: "character" | "group";
-  }>(
+  const rows = await queryRows(
+    db,
+    characterSearchRowSchema,
     `SELECT id, name, image, kind FROM characters
      WHERE LOWER(name) LIKE ?
      ORDER BY position ASC, id ASC
@@ -164,7 +188,9 @@ export async function assertCharacterExists(
   db: ISqliteExecutor,
   id: string,
 ): Promise<void> {
-  const rows = await db.query<{ id: string }>(
+  const rows = await queryRows(
+    db,
+    idStringRowSchema,
     "SELECT id FROM characters WHERE id = ? AND kind = 'character'",
     [id],
   );
@@ -197,7 +223,9 @@ export async function createCharacter(
   };
 
   await db.transaction(async (tx) => {
-    const maxRows = await tx.query<{ maxPos: number | null }>(
+    const maxRows = await queryRows(
+      tx,
+      maxPosRowSchema,
       "SELECT MAX(position) AS maxPos FROM characters",
     );
     const pos = (maxRows[0]?.maxPos ?? -1) + 1;
@@ -273,13 +301,9 @@ export async function readCharacter<K extends keyof CharacterFields>(
   keys: readonly [K, ...K[]],
 ): Promise<Pick<CharacterFields, K>> {
   const unique = validateCharacterKeys(keys);
-  const rows = await db.query<{
-    id: string;
-    kind: "character" | "group";
-    name: string;
-    image: string | null;
-    data_json: string;
-  }>(
+  const rows = await queryRows(
+    db,
+    characterDataRowSchema,
     "SELECT id, kind, name, image, data_json FROM characters WHERE id = ? AND kind = 'character'",
     [id],
   );
@@ -304,13 +328,9 @@ export async function readManyCharacters<K extends keyof CharacterFields>(
   if (unique.length === 0) return [];
   const uniqueKeys = validateCharacterKeys(keys);
   const placeholders = unique.map(() => "?").join(", ");
-  const rows = await db.query<{
-    id: string;
-    kind: "character" | "group";
-    name: string;
-    image: string | null;
-    data_json: string;
-  }>(
+  const rows = await queryRows(
+    db,
+    characterDataRowSchema,
     `SELECT id, kind, name, image, data_json FROM characters WHERE id IN (${placeholders}) AND kind = 'character'`,
     unique,
   );
@@ -390,15 +410,12 @@ export async function updateCharacter(
   validateCharacterUpdate(id, patch);
 
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{
-      id: string;
-      kind: "character" | "group";
-      name: string;
-      image: string | null;
-      last_interaction_time: number | null;
-      trash_time: number | null;
-      data_json: string;
-    }>("SELECT * FROM characters WHERE id = ? AND kind = 'character'", [id]);
+    const rows = await queryRows(
+      tx,
+      characterFullRowSchema,
+      "SELECT * FROM characters WHERE id = ? AND kind = 'character'",
+      [id],
+    );
     if (rows.length === 0) throw new Error(`Character not found: ${id}`);
 
     const prev = rows[0];
@@ -425,7 +442,9 @@ export async function updateCharacter(
  * @returns Maximum zero-based position or `-1`.
  */
 export async function maxCharacterPosition(db: ISqliteExecutor): Promise<number> {
-  const rows = await db.query<{ maxPos: number | null }>(
+  const rows = await queryRows(
+    db,
+    maxPosRowSchema,
     "SELECT MAX(position) AS maxPos FROM characters",
   );
   return rows[0]?.maxPos ?? -1;
@@ -443,7 +462,9 @@ export async function assertGroupExists(
   db: ISqliteExecutor,
   id: string,
 ): Promise<void> {
-  const rows = await db.query<{ id: string }>(
+  const rows = await queryRows(
+    db,
+    idStringRowSchema,
     "SELECT id FROM characters WHERE id = ? AND kind = 'group'",
     [id],
   );
@@ -478,7 +499,9 @@ export async function createGroup(
   };
 
   await db.transaction(async (tx) => {
-    const maxRows = await tx.query<{ maxPos: number | null }>(
+    const maxRows = await queryRows(
+      tx,
+      maxPosRowSchema,
       "SELECT MAX(position) AS maxPos FROM characters",
     );
     const pos = (maxRows[0]?.maxPos ?? -1) + 1;
@@ -547,13 +570,9 @@ export async function readGroup<K extends keyof GroupChatFields>(
   keys: readonly [K, ...K[]],
 ): Promise<Pick<GroupChatFields, K>> {
   const unique = validateGroupChatKeys(keys);
-  const rows = await db.query<{
-    id: string;
-    kind: "character" | "group";
-    name: string;
-    image: string | null;
-    data_json: string;
-  }>(
+  const rows = await queryRows(
+    db,
+    characterDataRowSchema,
     "SELECT id, kind, name, image, data_json FROM characters WHERE id = ? AND kind = 'group'",
     [id],
   );
@@ -574,13 +593,9 @@ export async function readManyGroups<K extends keyof GroupChatFields>(
   if (unique.length === 0) return [];
   const uniqueKeys = validateGroupChatKeys(keys);
   const placeholders = unique.map(() => "?").join(", ");
-  const rows = await db.query<{
-    id: string;
-    kind: "character" | "group";
-    name: string;
-    image: string | null;
-    data_json: string;
-  }>(
+  const rows = await queryRows(
+    db,
+    characterDataRowSchema,
     `SELECT id, kind, name, image, data_json FROM characters WHERE id IN (${placeholders}) AND kind = 'group'`,
     unique,
   );
@@ -604,15 +619,12 @@ export async function updateGroup(
   validateGroupChatUpdate(id, patch);
 
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{
-      id: string;
-      kind: "character" | "group";
-      name: string;
-      image: string | null;
-      last_interaction_time: number | null;
-      trash_time: number | null;
-      data_json: string;
-    }>("SELECT * FROM characters WHERE id = ? AND kind = 'group'", [id]);
+    const rows = await queryRows(
+      tx,
+      characterFullRowSchema,
+      "SELECT * FROM characters WHERE id = ? AND kind = 'group'",
+      [id],
+    );
     if (rows.length === 0) throw new Error(`Group chat not found: ${id}`);
 
     const prev = rows[0];

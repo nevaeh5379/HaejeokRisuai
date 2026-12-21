@@ -23,7 +23,44 @@ import {
   StorageRevisionConflictError,
 } from "../../common/storageErrors.ts";
 import { decodeDatabaseSnapshot } from "../../common/legacyDatabaseSnapshot.ts";
-import type { ISqliteExecutor } from "../adapters/executor.ts";
+import { z } from "zod";
+import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
+import {
+  idDataJsonRowSchema,
+  keyValueJsonRowSchema,
+  pluginScriptRowSchema,
+  revisionMetaRowSchema,
+  revisionOnlyRowSchema,
+} from "./rowSchemas.ts";
+
+const presetSnapshotRowSchema = z.object({
+  preset_id: z.string(),
+  data_json: z.string(),
+});
+const moduleSnapshotRowSchema = z.object({
+  module_id: z.string(),
+  data_json: z.string(),
+});
+const pluginSnapshotRowSchema = z.object({
+  plugin_id: z.string(),
+  name: z.string(),
+  display_name: z.string().nullable(),
+  api_version: z.string().nullable(),
+  plugin_version: z.string().nullable(),
+  update_url: z.string().nullable(),
+  enabled: z.number(),
+  data_json: z.string(),
+});
+const chatSnapshotRowSchema = z.object({
+  id: z.string(),
+  character_id: z.string(),
+  data_json: z.string(),
+});
+const messageSnapshotRowSchema = z.object({
+  chat_id: z.string(),
+  data_json: z.string(),
+});
+const contentHashRowSchema = z.object({ content_hash: z.string() });
 import {
   detachMessageFromBranch,
   ensureChatBranchGraph,
@@ -62,7 +99,9 @@ async function readSnapshotCollections(
   db: ISqliteExecutor,
 ): Promise<JsonObject> {
   const result: JsonObject = {};
-  const presets = await db.query<{ preset_id: string; data_json: string }>(
+  const presets = await queryRows(
+    db,
+    presetSnapshotRowSchema,
     "SELECT preset_id, data_json FROM bot_presets ORDER BY position ASC, preset_id ASC",
   );
   if (presets.length > 0) {
@@ -72,7 +111,9 @@ async function readSnapshotCollections(
     }));
   }
 
-  const modules = await db.query<{ module_id: string; data_json: string }>(
+  const modules = await queryRows(
+    db,
+    moduleSnapshotRowSchema,
     "SELECT module_id, data_json FROM modules ORDER BY position ASC, module_id ASC",
   );
   if (modules.length > 0) {
@@ -87,18 +128,15 @@ async function readSnapshotCollections(
 async function readSnapshotPlugins(
   db: ISqliteExecutor,
 ): Promise<JsonValue[]> {
-  const plugins = await db.query<{
-    plugin_id: string;
-    name: string;
-    display_name: string | null;
-    api_version: string | null;
-    plugin_version: string | null;
-    update_url: string | null;
-    enabled: number;
-    data_json: string;
-  }>("SELECT * FROM plugins ORDER BY position ASC, plugin_id ASC");
+  const plugins = await queryRows(
+    db,
+    pluginSnapshotRowSchema,
+    "SELECT * FROM plugins ORDER BY position ASC, plugin_id ASC",
+  );
   if (plugins.length === 0) return [];
-  const scripts = await db.query<{ plugin_id: string; script: string }>(
+  const scripts = await queryRows(
+    db,
+    pluginScriptRowSchema,
     "SELECT plugin_id, script FROM plugin_scripts",
   );
   const scriptMap = new Map(scripts.map((row) => [row.plugin_id, row.script]));
@@ -120,17 +158,19 @@ async function readSnapshotPlugins(
 async function readSnapshotEntities(
   db: ISqliteExecutor,
 ): Promise<JsonObject> {
-  const charRows = await db.query<{ id: string; data_json: string }>(
+  const charRows = await queryRows(
+    db,
+    idDataJsonRowSchema,
     "SELECT id, data_json FROM characters ORDER BY position ASC, id ASC",
   );
-  const chatRows = await db.query<{
-    id: string;
-    character_id: string;
-    data_json: string;
-  }>(
+  const chatRows = await queryRows(
+    db,
+    chatSnapshotRowSchema,
     "SELECT id, character_id, data_json FROM chats ORDER BY character_id ASC, position ASC, id ASC",
   );
-  const msgRows = await db.query<{ chat_id: string; data_json: string }>(
+  const msgRows = await queryRows(
+    db,
+    messageSnapshotRowSchema,
     "SELECT chat_id, data_json FROM messages ORDER BY chat_id ASC, position ASC, id ASC",
   );
 
@@ -165,7 +205,9 @@ async function readSnapshotEntities(
 export async function exportDatabaseSnapshot(
   db: ISqliteExecutor,
 ): Promise<SqlDatabaseSnapshotResult | null> {
-  const metaRows = await db.query<{ revision: number; initialized: number }>(
+  const metaRows = await queryRows(
+    db,
+    revisionMetaRowSchema,
     "SELECT revision, initialized FROM storage_meta WHERE singleton = 1",
   );
   if (metaRows.length === 0) return null;
@@ -175,14 +217,18 @@ export async function exportDatabaseSnapshot(
   }
 
   const database: JsonObject = {};
-  const settings = await db.query<{ key: string; value_json: string }>(
+  const settings = await queryRows(
+    db,
+    keyValueJsonRowSchema,
     "SELECT key, value_json FROM settings ORDER BY key ASC",
   );
   for (const row of settings) {
     database[row.key] = parseJsonValue(JSON.parse(row.value_json));
   }
 
-  const storage = await db.query<{ key: string; value_json: string }>(
+  const storage = await queryRows(
+    db,
+    keyValueJsonRowSchema,
     "SELECT key, value_json FROM plugin_custom_storage ORDER BY key ASC",
   );
   if (storage.length > 0) {
@@ -428,7 +474,9 @@ async function existingAuthorNoteHash(
   tx: ISqliteExecutor,
   id: string,
 ): Promise<string> {
-  const rows = await tx.query<{ content_hash: string }>(
+  const rows = await queryRows(
+    tx,
+    contentHashRowSchema,
     "SELECT content_hash FROM global_author_notes WHERE id = ?",
     [id],
   );
@@ -740,7 +788,9 @@ export async function commitChanges(
   const commit = validateSqlCommit(rawCommit);
 
   return db.transaction(async (tx) => {
-    const metaRows = await tx.query<{ revision: number }>(
+    const metaRows = await queryRows(
+      tx,
+      revisionOnlyRowSchema,
       "SELECT revision FROM storage_meta WHERE singleton = 1",
     );
     const currentRevision = Number(metaRows[0].revision);

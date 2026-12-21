@@ -28,8 +28,39 @@ import {
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import { withProperty } from "../../common/fieldProjection.ts";
 import { authorNoteFieldsBase } from "../../common/projectionBases.ts";
-import type { ISqliteExecutor } from "../adapters/executor.ts";
+import { z } from "zod";
+import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision, recordAuditEvent } from "./revision.ts";
+import {
+  countRowSchema,
+  idStringRowSchema,
+  keyRowSchema,
+  pluginIdRowSchema,
+  pluginMetadataRowSchema,
+  pluginScriptRowSchema,
+  valueJsonRowSchema,
+} from "./rowSchemas.ts";
+
+const authorNoteRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  content: z.string(),
+  updated_at: z.number(),
+});
+const authorNoteFullRowSchema = authorNoteRowSchema.extend({
+  content_hash: z.string(),
+});
+const authorNoteHeaderRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  updated_at: z.number(),
+});
+const allowScriptWriteRowSchema = z.object({ allow_script_write: z.number() });
+const pluginPositionRowSchema = z.object({
+  plugin_id: z.string(),
+  position: z.number(),
+});
+const payloadJsonRowSchema = z.object({ payload_json: z.string() });
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -53,7 +84,9 @@ export async function assertAuthorNoteExists(
   db: ISqliteExecutor,
   id: string,
 ): Promise<void> {
-  const rows = await db.query<{ id: string }>(
+  const rows = await queryRows(
+    db,
+    idStringRowSchema,
     "SELECT id FROM global_author_notes WHERE id = ?",
     [id],
   );
@@ -71,14 +104,12 @@ export async function readAuthorNote(
   db: ISqliteExecutor,
   id: string,
 ): Promise<AuthorNoteFields> {
-  const rows = await db.query<{
-    id: string;
-    name: string;
-    content: string;
-    updated_at: number;
-  }>("SELECT id, name, content, updated_at FROM global_author_notes WHERE id = ?", [
-    id,
-  ]);
+  const rows = await queryRows(
+    db,
+    authorNoteRowSchema,
+    "SELECT id, name, content, updated_at FROM global_author_notes WHERE id = ?",
+    [id],
+  );
   if (rows.length === 0) throw new AuthorNoteError("missing", id);
   return {
     id: rows[0].id,
@@ -106,13 +137,12 @@ export async function updateAuthorNote(
   if (patch.name === undefined && patch.content === undefined) return;
 
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{
-      id: string;
-      name: string;
-      content: string;
-      content_hash: string;
-      updated_at: number;
-    }>("SELECT * FROM global_author_notes WHERE id = ?", [id]);
+    const rows = await queryRows(
+      tx,
+      authorNoteFullRowSchema,
+      "SELECT * FROM global_author_notes WHERE id = ?",
+      [id],
+    );
     if (rows.length === 0) throw new AuthorNoteError("missing", id);
 
     const prev = rows[0];
@@ -207,7 +237,7 @@ export async function deleteAuthorNote(
   if (id === NO_AUTHOR_NOTE) throw new AuthorNoteError("protected", id);
 
   await db.transaction(async (tx) => {
-    const rows = await tx.query<JsonObject>(
+    const rows = await tx.query(
       "SELECT * FROM global_author_notes WHERE id = ?",
       [id],
     );
@@ -233,7 +263,9 @@ export async function deleteAuthorNote(
  * @returns Number of user author notes.
  */
 export async function countAuthorNotes(db: ISqliteExecutor): Promise<number> {
-  const rows = await db.query<{ count: number }>(
+  const rows = await queryRows(
+    db,
+    countRowSchema,
     "SELECT COUNT(*) AS count FROM global_author_notes WHERE id != ?",
     [NO_AUTHOR_NOTE],
   );
@@ -255,7 +287,9 @@ export async function listAuthorNotes<K extends "name" | "updatedAt" = never>(
 ): Promise<Array<Pick<AuthorNoteFields, K> & { id: string }>> {
   const { offset, limit } = normalizePagination(options);
   if (limit === 0) return [];
-  const rows = await db.query<{ id: string; name: string; updated_at: number }>(
+  const rows = await queryRows(
+    db,
+    authorNoteHeaderRowSchema,
     `SELECT id, name, updated_at FROM global_author_notes
      WHERE id != ?
      ORDER BY name ASC, id ASC
@@ -288,7 +322,9 @@ export async function listAuthorNotes<K extends "name" | "updatedAt" = never>(
 export async function getAuthorNoteScriptWrite(
   db: ISqliteExecutor,
 ): Promise<boolean> {
-  const rows = await db.query<{ allow_script_write: number }>(
+  const rows = await queryRows(
+    db,
+    allowScriptWriteRowSchema,
     "SELECT allow_script_write FROM global_author_note_settings WHERE singleton = 1",
   );
   return Boolean(rows[0]?.allow_script_write);
@@ -352,7 +388,9 @@ export async function loadPluginScript(
   db: ISqliteExecutor,
   pluginId: string,
 ): Promise<PluginScript | null> {
-  const rows = await db.query<{ plugin_id: string; script: string }>(
+  const rows = await queryRows(
+    db,
+    pluginScriptRowSchema,
     "SELECT plugin_id, script FROM plugin_scripts WHERE plugin_id = ?",
     [pluginId],
   );
@@ -429,7 +467,9 @@ export async function loadPlugin(
   db: ISqliteExecutor,
   pluginId: string,
 ): Promise<PluginMetadata | null> {
-  const rows = await db.query<Parameters<typeof rowToPluginMetadata>[0]>(
+  const rows = await queryRows(
+    db,
+    pluginMetadataRowSchema,
     "SELECT * FROM plugins WHERE plugin_id = ?",
     [pluginId],
   );
@@ -450,7 +490,7 @@ export async function loadAllPlugins(
   const sql = options?.enabledOnly
     ? "SELECT * FROM plugins WHERE enabled = 1 ORDER BY position ASC, plugin_id ASC"
     : "SELECT * FROM plugins ORDER BY position ASC, plugin_id ASC";
-  const rows = await db.query<Parameters<typeof rowToPluginMetadata>[0]>(sql);
+  const rows = await queryRows(db, pluginMetadataRowSchema, sql);
   return rows.map(rowToPluginMetadata);
 }
 
@@ -500,7 +540,9 @@ export async function upsertPlugins(
   await db.transaction(async (tx) => {
     const rev = await beginSqliteRevision(tx, "plugin:upsert");
     onRevision?.(rev.storageRevision);
-    const existing = await tx.query<{ plugin_id: string; position: number }>(
+    const existing = await queryRows(
+      tx,
+      pluginPositionRowSchema,
       "SELECT plugin_id, position FROM plugins",
     );
     const positionState: PluginPositionState = {
@@ -565,7 +607,9 @@ export async function deletePlugins(
       `DELETE FROM plugins WHERE plugin_id IN (${placeholders})`,
       unique,
     );
-    const remaining = await tx.query<{ plugin_id: string }>(
+    const remaining = await queryRows(
+      tx,
+      pluginIdRowSchema,
       "SELECT plugin_id FROM plugins ORDER BY position ASC, plugin_id ASC",
     );
     for (let i = 0; i < remaining.length; i++) {
@@ -614,7 +658,9 @@ export async function reorderPlugins(
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    const existing = await tx.query<{ plugin_id: string }>(
+    const existing = await queryRows(
+      tx,
+      pluginIdRowSchema,
       "SELECT plugin_id FROM plugins ORDER BY position ASC, plugin_id ASC",
     );
     const existingSet = new Set(existing.map((r) => r.plugin_id));
@@ -652,7 +698,9 @@ export async function reorderPlugins(
 export async function countPluginCustomStorage(
   db: ISqliteExecutor,
 ): Promise<number> {
-  const rows = await db.query<{ count: number }>(
+  const rows = await queryRows(
+    db,
+    countRowSchema,
     "SELECT COUNT(*) AS count FROM plugin_custom_storage",
   );
   return Number(rows[0]?.count ?? 0);
@@ -671,7 +719,9 @@ export async function listPluginCustomStorageKeys(
 ): Promise<string[]> {
   const { offset, limit } = normalizePagination(options);
   if (limit === 0) return [];
-  const rows = await db.query<{ key: string }>(
+  const rows = await queryRows(
+    db,
+    keyRowSchema,
     "SELECT key FROM plugin_custom_storage ORDER BY key ASC LIMIT ? OFFSET ?",
     [limit, offset],
   );
@@ -689,7 +739,9 @@ export async function getPluginCustomStorageValue(
   db: ISqliteExecutor,
   key: string,
 ): Promise<PluginStorageValue> {
-  const rows = await db.query<{ value_json: string }>(
+  const rows = await queryRows(
+    db,
+    valueJsonRowSchema,
     "SELECT value_json FROM plugin_custom_storage WHERE key = ?",
     [key],
   );
@@ -770,7 +822,9 @@ export async function clearPluginCustomStorage(
  * @returns Total archive count.
  */
 export async function countColdStorage(db: ISqliteExecutor): Promise<number> {
-  const rows = await db.query<{ count: number }>(
+  const rows = await queryRows(
+    db,
+    countRowSchema,
     "SELECT COUNT(*) AS count FROM cold_archives",
   );
   return Number(rows[0]?.count ?? 0);
@@ -789,7 +843,9 @@ export async function listColdStorageKeys(
 ): Promise<string[]> {
   const { offset, limit } = normalizePagination(options);
   if (limit === 0) return [];
-  const rows = await db.query<{ id: string }>(
+  const rows = await queryRows(
+    db,
+    idStringRowSchema,
     "SELECT id FROM cold_archives ORDER BY id ASC LIMIT ? OFFSET ?",
     [limit, offset],
   );
@@ -808,7 +864,9 @@ export async function getColdStorageItem(
   key: string,
 ): Promise<unknown | null> {
   const id = normalizeColdKey(key);
-  const rows = await db.query<{ payload_json: string }>(
+  const rows = await queryRows(
+    db,
+    payloadJsonRowSchema,
     "SELECT payload_json FROM cold_archives WHERE id = ?",
     [id],
   );

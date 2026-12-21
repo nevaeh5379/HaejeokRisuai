@@ -1,6 +1,4 @@
-import type {
-  NodePostgresCharacterSearchResult,
-} from "../../../shared/protocol/databaseApi.ts";
+import type { NodePostgresCharacterSearchResult } from "../../../shared/protocol/databaseApi.ts";
 import {
   AuthorNote,
   type AuthorNoteFields,
@@ -45,7 +43,40 @@ import type {
   SqlChatListItem,
 } from "../../../shared/storage/src/sqlStorageTypes.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorageContracts.ts";
+import { projectRuntimeFields } from "../../../drivers/common/fieldProjection.ts";
+import {
+  authorNoteFieldsBase,
+  characterFieldsBase,
+  chatFieldsBase,
+  groupChatFieldsBase,
+  moduleFieldsBase,
+  personaFieldsBase,
+  presetFieldsBase,
+} from "../../../drivers/common/projectionBases.ts";
+import { parseKnownSettingKeys } from "../../../drivers/common/settingKeys.ts";
 import type { RpcDomainContext } from "./domainContext.ts";
+import {
+  authorNoteFieldsSchema,
+  booleanSchema,
+  characterListSchema,
+  characterSearchListSchema,
+  chatFolderListSchema,
+  chatFolderSchema,
+  chatListSchema,
+  handleIdSchema,
+  moduleFieldsListSchema,
+  moduleFieldsSchema,
+  nullableHandleIdSchema,
+  numberSchema,
+  parseShallowObjectList,
+  personaFieldsSchema,
+  projectRowsWithChaId,
+  projectRowsWithId,
+  projectRowsWithIdAndPosition,
+  recentChatListSchema,
+  stringArraySchema,
+  toShallowJsonObject,
+} from "./wireSchemas.ts";
 
 /**
  * Creates the `character` domain with batched field reads and write-through
@@ -59,56 +90,45 @@ import type { RpcDomainContext } from "./domainContext.ts";
 export function createCharacterDomain(
   ctx: RpcDomainContext,
 ): ISqlStorage["character"] {
+  const readFields = async <K extends keyof CharacterFields>(
+    id: string,
+    keys: readonly K[],
+  ): Promise<Pick<CharacterFields, K>> =>
+    projectRuntimeFields(
+      characterFieldsBase(),
+      await ctx.readRecordFields("character", id, keys),
+      keys,
+    );
   const character: ISqlStorage["character"] = {
-    count: (): Promise<number> => ctx.rpc("character", "count"),
-    list: (options: {
-      offset: number;
-      limit: number;
-    }): Promise<SqlCharacterListItem[]> =>
-      ctx.rpc("character", "list", [options]),
-    searchByTag: (
-      tag: string,
-      limit?: number,
-    ): Promise<NodePostgresCharacterSearchResult[]> =>
-      ctx.rpc("character", "searchByTag", [tag, limit]),
-    searchByName: (
-      name: string,
-      limit?: number,
-    ): Promise<NodePostgresCharacterSearchResult[]> =>
-      ctx.rpc("character", "searchByName", [name, limit]),
+    count: (): Promise<number> => ctx.rpc("character", "count", numberSchema),
+    list: (options): Promise<SqlCharacterListItem[]> =>
+      ctx.rpc("character", "list", characterListSchema, [options]),
+    searchByTag: (tag, limit): Promise<NodePostgresCharacterSearchResult[]> =>
+      ctx.rpc("character", "searchByTag", characterSearchListSchema, [tag, limit]),
+    searchByName: (name, limit): Promise<NodePostgresCharacterSearchResult[]> =>
+      ctx.rpc("character", "searchByName", characterSearchListSchema, [name, limit]),
     ref: (id: string): Character =>
-      new Character(
-        id,
-        <K extends keyof CharacterFields>(
-          ...keys: [K, ...K[]]
-        ): Promise<Pick<CharacterFields, K>> => character.read(id, ...keys),
-        (patch) => character.update(id, patch),
-      ),
+      new Character(id, (...keys) => readFields(id, keys), (patch) => character.update(id, patch)),
     load: async (id: string): Promise<Character> => {
-      await ctx.rpc("character", "load", [id]);
+      await ctx.rpcVoid("character", "load", [id]);
       return character.ref(id);
     },
-    create: async (name: string, chaId?: string): Promise<Character> => {
-      const handle = await ctx.rpc<{ id: string }>("character", "create", [
-        name,
-        chaId,
-      ]);
-      return character.ref(handle.id);
-    },
-    read: <K extends keyof CharacterFields>(
-      id: string,
-      ...keys: [K, ...K[]]
-    ): Promise<Pick<CharacterFields, K>> =>
-      ctx.readRecordFields<Pick<CharacterFields, K>>("character", id, keys),
-    readMany: <K extends keyof CharacterFields>(
+    create: async (name: string, chaId?: string): Promise<Character> =>
+      character.ref((await ctx.rpc("character", "create", handleIdSchema, [name, chaId])).id),
+    read: (id, ...keys) => readFields(id, keys),
+    readMany: async <K extends keyof CharacterFields>(
       ids: readonly string[],
       keys: readonly K[],
     ): Promise<Array<Pick<CharacterFields, K> & { chaId: string }>> =>
-      ctx.rpc("character", "readMany", [ids, keys]),
+      projectRowsWithChaId(
+        parseShallowObjectList(await ctx.rpcRaw("character", "readMany", [ids, keys])),
+        characterFieldsBase,
+        keys,
+      ),
     update: (id: string, patch: CharacterUpdate): Promise<void> =>
-      ctx.rpc("character", "update", [id, patch]),
+      ctx.rpcVoid("character", "update", [id, patch]),
     position: {
-      max: (): Promise<number> => ctx.rpc("character.position", "max"),
+      max: (): Promise<number> => ctx.rpc("character.position", "max", numberSchema),
     },
   };
   return character;
@@ -134,28 +154,36 @@ export function createGroupDomain(
         (patch) => group.update(id, patch),
       ),
     load: async (id: string): Promise<GroupChat> => {
-      await ctx.rpc("group", "load", [id]);
+      await ctx.rpcVoid("group", "load", [id]);
       return group.ref(id);
     },
     create: async (name: string, chaId?: string): Promise<GroupChat> => {
-      const handle = await ctx.rpc<{ id: string }>("group", "create", [
+      const handle = await ctx.rpc("group", "create", handleIdSchema, [
         name,
         chaId,
       ]);
       return group.ref(handle.id);
     },
-    read: <K extends keyof GroupChatFields>(
+    read: async <K extends keyof GroupChatFields>(
       id: string,
       ...keys: [K, ...K[]]
-    ): Promise<Pick<GroupChatFields, K>> =>
-      ctx.readRecordFields<Pick<GroupChatFields, K>>("group", id, keys),
-    readMany: <K extends keyof GroupChatFields>(
+    ): Promise<Pick<GroupChatFields, K>> => {
+      const raw = await ctx.readRecordFields("group", id, keys);
+      return projectRuntimeFields(groupChatFieldsBase(), raw, keys);
+    },
+    readMany: async <K extends keyof GroupChatFields>(
       ids: readonly string[],
       keys: readonly K[],
-    ): Promise<Array<Pick<GroupChatFields, K> & { chaId: string }>> =>
-      ctx.rpc("group", "readMany", [ids, keys]),
+    ): Promise<Array<Pick<GroupChatFields, K> & { chaId: string }>> => {
+      const raw = await ctx.rpcRaw("group", "readMany", [ids, keys]);
+      return projectRowsWithChaId(
+        parseShallowObjectList(raw),
+        groupChatFieldsBase,
+        keys,
+      );
+    },
     update: (id: string, patch: GroupChatUpdate): Promise<void> =>
-      ctx.rpc("group", "update", [id, patch]),
+      ctx.rpcVoid("group", "update", [id, patch]),
   };
   return group;
 }
@@ -169,58 +197,45 @@ export function createGroupDomain(
  * @returns The chat domain. 채팅 도메인.
  */
 export function createChatDomain(ctx: RpcDomainContext): ISqlStorage["chat"] {
+  const read = async <K extends keyof ChatFields>(
+    id: string,
+    ...keys: [K, ...K[]]
+  ): Promise<Pick<ChatFields, K>> =>
+    projectRuntimeFields(
+      chatFieldsBase(),
+      await ctx.readRecordFields("chat", id, keys),
+      keys,
+    );
   const chat: ISqlStorage["chat"] = {
     ref: (id: string): Chat =>
-      new Chat(
-        id,
-        <K extends keyof ChatFields>(
-          ...keys: [K, ...K[]]
-        ): Promise<Pick<ChatFields, K>> => chat.read(id, ...keys),
-        (patch) => chat.update(id, patch),
-      ),
+      new Chat(id, (...keys) => read(id, ...keys), (patch) => chat.update(id, patch)),
     load: async (id: string): Promise<Chat> => {
-      await ctx.rpc("chat", "load", [id]);
+      await ctx.rpcVoid("chat", "load", [id]);
       return chat.ref(id);
     },
-    read: <K extends keyof ChatFields>(
-      id: string,
-      ...keys: [K, ...K[]]
-    ): Promise<Pick<ChatFields, K>> =>
-      ctx.readRecordFields<Pick<ChatFields, K>>("chat", id, keys),
-    readMany: <K extends keyof ChatFields>(
+    read,
+    readMany: async <K extends keyof ChatFields>(
       ids: readonly string[],
       keys: readonly [K, ...K[]],
     ): Promise<Array<Pick<ChatFields, K> & { id: string }>> =>
-      ctx.rpc("chat", "readMany", [ids, keys]),
+      projectRowsWithId(
+        parseShallowObjectList(await ctx.rpcRaw("chat", "readMany", [ids, keys])),
+        chatFieldsBase,
+        keys,
+      ),
     update: (id: string, patch: ChatUpdate): Promise<void> =>
-      ctx.rpc("chat", "update", [id, patch]),
+      ctx.rpcVoid("chat", "update", [id, patch]),
     count: (characterId: string): Promise<number> =>
-      ctx.rpc("chat", "count", [characterId]),
-    list: (
-      characterId: string,
-      options?: { offset?: number; limit?: number },
-    ): Promise<SqlChatListItem[]> =>
-      ctx.rpc("chat", "list", [characterId, options]),
-    create: async (
-      characterId: string,
-      name: string,
-      position?: number,
-    ): Promise<Chat> => {
-      const handle = await ctx.rpc<{ id: string }>("chat", "create", [
-        characterId,
-        name,
-        position,
-      ]);
-      return chat.ref(handle.id);
-    },
-    delete: (id: string): Promise<void> => ctx.rpc("chat", "delete", [id]),
+      ctx.rpc("chat", "count", numberSchema, [characterId]),
+    list: (characterId, options): Promise<SqlChatListItem[]> =>
+      ctx.rpc("chat", "list", chatListSchema, [characterId, options]),
+    create: async (characterId, name, position): Promise<Chat> =>
+      chat.ref((await ctx.rpc("chat", "create", handleIdSchema, [characterId, name, position])).id),
+    delete: (id: string): Promise<void> => ctx.rpcVoid("chat", "delete", [id]),
     move: (id: string, position: number): Promise<void> =>
-      ctx.rpc("chat", "move", [id, position]),
-    listRecent: (
-      limit?: number,
-      activeChatId?: string,
-    ): Promise<RecentChat[]> =>
-      ctx.rpc("chat", "listRecent", [limit, activeChatId]),
+      ctx.rpcVoid("chat", "move", [id, position]),
+    listRecent: (limit, activeChatId): Promise<RecentChat[]> =>
+      ctx.rpc("chat", "listRecent", recentChatListSchema, [limit, activeChatId]),
     position: createChatPositionDomain(ctx),
     folder: createChatFolderDomain(ctx),
   };
@@ -239,7 +254,7 @@ function createChatPositionDomain(
 ): ISqlStorage["chat"]["position"] {
   return {
     max: (id: string): Promise<number> =>
-      ctx.rpc("chat.position", "max", [id]),
+      ctx.rpc("chat.position", "max", numberSchema, [id]),
   };
 }
 
@@ -255,27 +270,31 @@ function createChatFolderDomain(
 ): ISqlStorage["chat"]["folder"] {
   return {
     list: (characterId: string): Promise<ChatFolder[]> =>
-      ctx.rpc("chat.folder", "list", [characterId]),
+      ctx.rpc("chat.folder", "list", chatFolderListSchema, [characterId]),
     create: (
       characterId: string,
       name: string,
       position?: number,
     ): Promise<ChatFolder> =>
-      ctx.rpc("chat.folder", "create", [characterId, name, position]),
+      ctx.rpc("chat.folder", "create", chatFolderSchema, [
+        characterId,
+        name,
+        position,
+      ]),
     update: (
       characterId: string,
       folderId: string,
       patch: ChatFolderUpdate,
     ): Promise<void> =>
-      ctx.rpc("chat.folder", "update", [characterId, folderId, patch]),
+      ctx.rpcVoid("chat.folder", "update", [characterId, folderId, patch]),
     delete: (characterId: string, folderId: string): Promise<void> =>
-      ctx.rpc("chat.folder", "delete", [characterId, folderId]),
+      ctx.rpcVoid("chat.folder", "delete", [characterId, folderId]),
     move: (
       characterId: string,
       folderId: string,
       position: number,
     ): Promise<void> =>
-      ctx.rpc("chat.folder", "move", [characterId, folderId, position]),
+      ctx.rpcVoid("chat.folder", "move", [characterId, folderId, position]),
   };
 }
 
@@ -298,33 +317,39 @@ export function createAuthorNoteDomain(
         (patch) => authorNote.update(id, patch),
       ),
     load: async (id: string): Promise<AuthorNote> => {
-      await ctx.rpc("authorNote", "load", [id]);
+      await ctx.rpcVoid("authorNote", "load", [id]);
       return authorNote.ref(id);
     },
     read: (id: string): Promise<AuthorNoteFields> =>
-      ctx.rpc("authorNote", "read", [id]),
+      ctx.rpc("authorNote", "read", authorNoteFieldsSchema, [id]),
     update: (id: string, patch: AuthorNoteUpdate): Promise<void> =>
-      ctx.rpc("authorNote", "update", [id, patch]),
+      ctx.rpcVoid("authorNote", "update", [id, patch]),
     create: async (name: string, content?: string): Promise<AuthorNote> => {
-      const handle = await ctx.rpc<{ id: string }>("authorNote", "create", [
+      const handle = await ctx.rpc("authorNote", "create", handleIdSchema, [
         name,
         content,
       ]);
       return authorNote.ref(handle.id);
     },
     delete: (id: string): Promise<void> =>
-      ctx.rpc("authorNote", "delete", [id]),
-    count: (): Promise<number> => ctx.rpc("authorNote", "count"),
-    list: <K extends "name" | "updatedAt" = never>(
+      ctx.rpcVoid("authorNote", "delete", [id]),
+    count: (): Promise<number> => ctx.rpc("authorNote", "count", numberSchema),
+    list: async <K extends "name" | "updatedAt" = never>(
       options: { offset: number; limit: number },
       ...keys: K[]
-    ): Promise<Array<Pick<AuthorNoteFields, K> & { id: string }>> =>
-      ctx.rpc("authorNote", "list", [options, ...keys]),
+    ): Promise<Array<Pick<AuthorNoteFields, K> & { id: string }>> => {
+      const raw = await ctx.rpcRaw("authorNote", "list", [options, ...keys]);
+      return projectRowsWithId(
+        parseShallowObjectList(raw),
+        authorNoteFieldsBase,
+        keys,
+      );
+    },
     scriptWrite: {
       get: (): Promise<boolean> =>
-        ctx.rpc("authorNote.scriptWrite", "get"),
+        ctx.rpc("authorNote.scriptWrite", "get", booleanSchema),
       set: (enabled: boolean): Promise<void> =>
-        ctx.rpc("authorNote.scriptWrite", "set", [enabled]),
+        ctx.rpcVoid("authorNote.scriptWrite", "set", [enabled]),
     },
   };
   return authorNote;
@@ -349,40 +374,46 @@ export function createPersonaDomain(
         (patch) => persona.update(id, patch),
       ),
     load: async (id: string): Promise<Persona> => {
-      await ctx.rpc("persona", "load", [id]);
+      await ctx.rpcVoid("persona", "load", [id]);
       return persona.ref(id);
     },
     read: (id: string): Promise<PersonaFields> =>
-      ctx.rpc("persona", "read", [id]),
+      ctx.rpc("persona", "read", personaFieldsSchema, [id]),
     update: (id: string, patch: PersonaUpdate): Promise<void> =>
-      ctx.rpc("persona", "update", [id, patch]),
+      ctx.rpcVoid("persona", "update", [id, patch]),
     create: async (name: string): Promise<Persona> => {
-      const handle = await ctx.rpc<{ id: string }>("persona", "create", [
-        name,
-      ]);
+      const handle = await ctx.rpc("persona", "create", handleIdSchema, [name]);
       return persona.ref(handle.id);
     },
     delete: (id: string): Promise<void> =>
-      ctx.rpc("persona", "delete", [id]),
-    count: (): Promise<number> => ctx.rpc("persona", "count"),
-    list: <K extends keyof PersonaFields = never>(
+      ctx.rpcVoid("persona", "delete", [id]),
+    count: (): Promise<number> => ctx.rpc("persona", "count", numberSchema),
+    list: async <K extends keyof PersonaFields = never>(
       options: { offset: number; limit: number },
       ...keys: K[]
     ): Promise<
       Array<Pick<PersonaFields, K> & { id: string; position: number }>
-    > => ctx.rpc("persona", "list", [options, ...keys]),
+    > => {
+      const raw = await ctx.rpcRaw("persona", "list", [options, ...keys]);
+      return projectRowsWithIdAndPosition(
+        parseShallowObjectList(raw),
+        personaFieldsBase,
+        keys,
+      );
+    },
     move: (id: string, position: number): Promise<void> =>
-      ctx.rpc("persona", "move", [id, position]),
+      ctx.rpcVoid("persona", "move", [id, position]),
     active: {
       get: async (): Promise<Persona | null> => {
-        const handle = await ctx.rpc<{ id: string } | null>(
+        const handle = await ctx.rpc(
           "persona.active",
           "get",
+          nullableHandleIdSchema,
         );
         return handle ? persona.ref(handle.id) : null;
       },
       set: (id: string): Promise<void> =>
-        ctx.rpc("persona.active", "set", [id]),
+        ctx.rpcVoid("persona.active", "set", [id]),
     },
   };
   return persona;
@@ -400,53 +431,46 @@ export function createPersonaDomain(
 export function createPresetDomain(
   ctx: RpcDomainContext,
 ): ISqlStorage["preset"] {
+  const read = async <K extends keyof PresetFields>(
+    id: string,
+    ...keys: [K, ...K[]]
+  ): Promise<Pick<PresetFields, K>> =>
+    projectRuntimeFields(
+      presetFieldsBase(),
+      toShallowJsonObject(await ctx.rpcRaw("preset", "read", [id, ...keys])),
+      keys,
+    );
   const preset: ISqlStorage["preset"] = {
     ref: (id: string): Preset =>
-      new Preset(
-        id,
-        <K extends keyof PresetFields>(
-          ...keys: [K, ...K[]]
-        ): Promise<Pick<PresetFields, K>> => preset.read(id, ...keys),
-        (patch) => preset.update(id, patch),
-      ),
+      new Preset(id, (...keys) => read(id, ...keys), (patch) => preset.update(id, patch)),
     load: async (id: string): Promise<Preset> => {
-      await ctx.rpc("preset", "load", [id]);
+      await ctx.rpcVoid("preset", "load", [id]);
       return preset.ref(id);
     },
-    read: <K extends keyof PresetFields>(
-      id: string,
-      ...keys: [K, ...K[]]
-    ): Promise<Pick<PresetFields, K>> =>
-      ctx.rpc("preset", "read", [id, ...keys]),
+    read,
     update: (id: string, patch: PresetUpdate): Promise<void> =>
-      ctx.rpc("preset", "update", [id, patch]),
-    create: async (name: string): Promise<Preset> => {
-      const handle = await ctx.rpc<{ id: string }>("preset", "create", [
-        name,
-      ]);
-      return preset.ref(handle.id);
-    },
-    delete: (id: string): Promise<void> =>
-      ctx.rpc("preset", "delete", [id]),
-    count: (): Promise<number> => ctx.rpc("preset", "count"),
-    list: <K extends keyof PresetFields = never>(
+      ctx.rpcVoid("preset", "update", [id, patch]),
+    create: async (name: string): Promise<Preset> =>
+      preset.ref((await ctx.rpc("preset", "create", handleIdSchema, [name])).id),
+    delete: (id: string): Promise<void> => ctx.rpcVoid("preset", "delete", [id]),
+    count: (): Promise<number> => ctx.rpc("preset", "count", numberSchema),
+    list: async <K extends keyof PresetFields = never>(
       options: { offset: number; limit: number },
       ...keys: K[]
-    ): Promise<
-      Array<Pick<PresetFields, K> & { id: string; position: number }>
-    > => ctx.rpc("preset", "list", [options, ...keys]),
+    ): Promise<Array<Pick<PresetFields, K> & { id: string; position: number }>> =>
+      projectRowsWithIdAndPosition(
+        parseShallowObjectList(await ctx.rpcRaw("preset", "list", [options, ...keys])),
+        presetFieldsBase,
+        keys,
+      ),
     move: (id: string, position: number): Promise<void> =>
-      ctx.rpc("preset", "move", [id, position]),
+      ctx.rpcVoid("preset", "move", [id, position]),
     active: {
       get: async (): Promise<Preset | null> => {
-        const handle = await ctx.rpc<{ id: string } | null>(
-          "preset.active",
-          "get",
-        );
+        const handle = await ctx.rpc("preset.active", "get", nullableHandleIdSchema);
         return handle ? preset.ref(handle.id) : null;
       },
-      set: (id: string): Promise<void> =>
-        ctx.rpc("preset.active", "set", [id]),
+      set: (id: string): Promise<void> => ctx.rpcVoid("preset.active", "set", [id]),
     },
   };
   return preset;
@@ -470,32 +494,37 @@ export function createModuleDomain(
         (patch) => module.update(id, patch),
       ),
     load: async (id: string): Promise<Module> => {
-      await ctx.rpc("module", "load", [id]);
+      await ctx.rpcVoid("module", "load", [id]);
       return module.ref(id);
     },
     read: (id: string): Promise<ModuleFields> =>
-      ctx.rpc("module", "read", [id]),
+      ctx.rpc("module", "read", moduleFieldsSchema, [id]),
     readMany: (ids: readonly string[]): Promise<ModuleFields[]> =>
-      ctx.rpc("module", "readMany", [ids]),
+      ctx.rpc("module", "readMany", moduleFieldsListSchema, [ids]),
     update: (id: string, patch: ModuleUpdate): Promise<void> =>
-      ctx.rpc("module", "update", [id, patch]),
+      ctx.rpcVoid("module", "update", [id, patch]),
     create: async (name: string): Promise<Module> => {
-      const handle = await ctx.rpc<{ id: string }>("module", "create", [
-        name,
-      ]);
+      const handle = await ctx.rpc("module", "create", handleIdSchema, [name]);
       return module.ref(handle.id);
     },
     delete: (id: string): Promise<void> =>
-      ctx.rpc("module", "delete", [id]),
-    count: (): Promise<number> => ctx.rpc("module", "count"),
-    list: <K extends keyof ModuleFields = never>(
+      ctx.rpcVoid("module", "delete", [id]),
+    count: (): Promise<number> => ctx.rpc("module", "count", numberSchema),
+    list: async <K extends keyof ModuleFields = never>(
       options: { offset: number; limit: number },
       ...keys: K[]
     ): Promise<
       Array<Pick<ModuleFields, K> & { id: string; position: number }>
-    > => ctx.rpc("module", "list", [options, ...keys]),
+    > => {
+      const raw = await ctx.rpcRaw("module", "list", [options, ...keys]);
+      return projectRowsWithIdAndPosition(
+        parseShallowObjectList(raw),
+        moduleFieldsBase,
+        keys,
+      );
+    },
     move: (id: string, position: number): Promise<void> =>
-      ctx.rpc("module", "move", [id, position]),
+      ctx.rpcVoid("module", "move", [id, position]),
   };
   return module;
 }
@@ -522,14 +551,16 @@ export function createSettingDomain(
       value: SettingFields[K],
     ): Promise<void> => {
       ctx.forgetSetting(key);
-      await ctx.rpc("setting", "set", [key, value]);
+      await ctx.rpcVoid("setting", "set", [key, value]);
     },
     delete: async <K extends keyof SettingFields>(key: K): Promise<void> => {
       ctx.forgetSetting(key);
-      await ctx.rpc("setting", "delete", [key]);
+      await ctx.rpcVoid("setting", "delete", [key]);
     },
-    keys: (): Promise<Array<keyof SettingFields>> =>
-      ctx.rpc("setting", "keys"),
+    keys: async (): Promise<Array<keyof SettingFields>> => {
+      const keys = await ctx.rpc("setting", "keys", stringArraySchema);
+      return parseKnownSettingKeys(keys);
+    },
     getMany: <K extends keyof SettingFields>(
       keys: readonly K[],
     ): Promise<Partial<Pick<SettingFields, K>>> =>

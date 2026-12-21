@@ -18,8 +18,27 @@ import type {
   AssetCatalogState,
   AssetCatalogStats,
 } from "../../../shared/storage/src/sqlStorage.ts";
-import type { AssetCatalogRow } from "../../common/relationalRows.ts";
-import type { ISqliteExecutor } from "../adapters/executor.ts";
+import { z } from "zod";
+import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
+import { countRowSchema } from "./rowSchemas.ts";
+
+const catalogStateRowSchema = z.object({
+  initialized: z.number().nullable(),
+  source_id: z.string().nullable(),
+  synced_at: z.number().nullable(),
+});
+
+const sqliteAssetCatalogRowSchema = z.object({
+  asset_key: z.string(),
+  size_bytes: z.union([z.number(), z.string()]).nullable(),
+  etag: z.string().nullable(),
+  updated_at: z.union([z.number(), z.string()]).nullable(),
+});
+
+const catalogStatsRowSchema = z.object({
+  total_objects: z.number(),
+  total_size: z.number().nullable(),
+});
 
 /**
  * Reads the catalog mirror state (SQLite stores `synced_at` as integer milliseconds).
@@ -28,11 +47,11 @@ import type { ISqliteExecutor } from "../adapters/executor.ts";
 export async function readCatalogState(
   db: ISqliteExecutor,
 ): Promise<AssetCatalogState> {
-  const rows = await db.query<{
-    initialized: number | null;
-    source_id: string | null;
-    synced_at: number | null;
-  }>("SELECT initialized, source_id, synced_at FROM asset_catalog_state WHERE singleton = 1");
+  const rows = await queryRows(
+    db,
+    catalogStateRowSchema,
+    "SELECT initialized, source_id, synced_at FROM asset_catalog_state WHERE singleton = 1",
+  );
 
   const row = rows[0];
   return {
@@ -58,11 +77,15 @@ export async function listCatalogPage(
   const pattern = `${escapeCatalogLikePrefix(normalizedPrefix)}%`;
 
   const totalRows = normalizedPrefix
-    ? await db.query<{ count: number }>(
+    ? await queryRows(
+        db,
+        countRowSchema,
         "SELECT COUNT(*) AS count FROM asset_catalog WHERE asset_key LIKE ? ESCAPE '\\'",
         [pattern],
       )
-    : await db.query<{ count: number }>(
+    : await queryRows(
+        db,
+        countRowSchema,
         "SELECT COUNT(*) AS count FROM asset_catalog",
       );
 
@@ -71,16 +94,30 @@ export async function listCatalogPage(
   }
 
   const rows = normalizedPrefix
-    ? await db.query<AssetCatalogRow>(
+    ? await queryRows(
+        db,
+        sqliteAssetCatalogRowSchema,
         "SELECT asset_key, size_bytes, etag, updated_at FROM asset_catalog WHERE asset_key LIKE ? ESCAPE '\\' ORDER BY asset_key ASC LIMIT ? OFFSET ?",
         [pattern, window.limit, window.offset],
       )
-    : await db.query<AssetCatalogRow>(
+    : await queryRows(
+        db,
+        sqliteAssetCatalogRowSchema,
         "SELECT asset_key, size_bytes, etag, updated_at FROM asset_catalog ORDER BY asset_key ASC LIMIT ? OFFSET ?",
         [window.limit, window.offset],
       );
 
-  const entries: AssetCatalogEntry[] = rows.map(decodeCatalogEntry);
+  const entries: AssetCatalogEntry[] = rows.map((row) =>
+    decodeCatalogEntry({
+      asset_key: row.asset_key,
+      size_bytes: row.size_bytes,
+      etag: row.etag,
+      updated_at:
+        typeof row.updated_at === "number"
+          ? new Date(row.updated_at)
+          : row.updated_at,
+    }),
+  );
   return buildCatalogPage(entries, window.offset, Number(totalRows[0].count));
 }
 
@@ -94,11 +131,15 @@ export async function countCatalogRows(
 ): Promise<number> {
   const normalizedPrefix = normalizeCatalogReadPrefix(prefix);
   const rows = normalizedPrefix
-    ? await db.query<{ count: number }>(
+    ? await queryRows(
+        db,
+        countRowSchema,
         "SELECT COUNT(*) AS count FROM asset_catalog WHERE asset_key LIKE ? ESCAPE '\\'",
         [`${escapeCatalogLikePrefix(normalizedPrefix)}%`],
       )
-    : await db.query<{ count: number }>(
+    : await queryRows(
+        db,
+        countRowSchema,
         "SELECT COUNT(*) AS count FROM asset_catalog",
       );
   return Number(rows[0].count);
@@ -111,10 +152,9 @@ export async function countCatalogRows(
 export async function readCatalogStats(
   db: ISqliteExecutor,
 ): Promise<AssetCatalogStats> {
-  const rows = await db.query<{
-    total_objects: number;
-    total_size: number | null;
-  }>(
+  const rows = await queryRows(
+    db,
+    catalogStatsRowSchema,
     "SELECT COUNT(*) AS total_objects, COALESCE(SUM(size_bytes), 0) AS total_size FROM asset_catalog",
   );
   const row = rows[0];

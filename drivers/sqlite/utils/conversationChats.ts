@@ -9,8 +9,57 @@ import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
-import type { ISqliteExecutor } from "../adapters/executor.ts";
+import { z } from "zod";
+import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision } from "./revision.ts";
+import {
+  characterKindSchema,
+  countRowSchema,
+  dataJsonRowSchema,
+  idDataJsonRowSchema,
+  idStringRowSchema,
+  maxPosRowSchema,
+} from "./rowSchemas.ts";
+
+const chatRowSchema = z.object({
+  id: z.string(),
+  character_id: z.string(),
+  position: z.number(),
+  name: z.string(),
+  folder_id: z.string().nullable(),
+  last_message_time: z.number().nullable(),
+  data_json: z.string(),
+});
+const chatUpdateRowSchema = z.object({
+  name: z.string(),
+  folder_id: z.string().nullable(),
+  last_message_time: z.number().nullable(),
+  data_json: z.string(),
+});
+const chatListRowSchema = z.object({
+  id: z.string(),
+  position: z.number(),
+  name: z.string().nullable(),
+  folder_id: z.string().nullable(),
+  last_message_time: z.number().nullable(),
+});
+const chatCharacterPositionRowSchema = z.object({
+  character_id: z.string(),
+  position: z.number(),
+});
+const chatCharacterIdRowSchema = z.object({ character_id: z.string() });
+const recentChatRowSchema = z.object({
+  character_id: z.string(),
+  character_name: z.string(),
+  character_image: z.string().nullable(),
+  character_kind: characterKindSchema,
+  chat_id: z.string(),
+  chat_position: z.number(),
+  chat_name: z.string(),
+  folder_id: z.string().nullable(),
+  last_message_time: z.number().nullable(),
+  last_message_text: z.string().nullable(),
+});
 import { projectRuntimeFields } from "../../common/fieldProjection.ts";
 import { chatFieldsBase } from "../../common/projectionBases.ts";
 
@@ -26,7 +75,9 @@ export async function assertChatExists(
   db: ISqliteExecutor,
   id: string,
 ): Promise<void> {
-  const rows = await db.query<{ id: string }>(
+  const rows = await queryRows(
+    db,
+    idStringRowSchema,
     "SELECT id FROM chats WHERE id = ?",
     [id],
   );
@@ -77,15 +128,12 @@ export async function readChat<K extends keyof ChatFields>(
   id: string,
   keys: readonly [K, ...K[]],
 ): Promise<Pick<ChatFields, K>> {
-  const rows = await db.query<{
-    id: string;
-    character_id: string;
-    position: number;
-    name: string;
-    folder_id: string | null;
-    last_message_time: number | null;
-    data_json: string;
-  }>("SELECT * FROM chats WHERE id = ?", [id]);
+  const rows = await queryRows(
+    db,
+    chatRowSchema,
+    "SELECT * FROM chats WHERE id = ?",
+    [id],
+  );
   if (rows.length === 0) throw new Error(`Chat not found: ${id}`);
   return projectChatRow(rows[0], keys);
 }
@@ -107,15 +155,12 @@ export async function readManyChats<K extends keyof ChatFields>(
   for (let i = 0; i < unique.length; i += CHUNK_SIZE) {
     const chunk = unique.slice(i, i + CHUNK_SIZE);
     const placeholders = chunk.map(() => "?").join(", ");
-    const rows = await db.query<{
-      id: string;
-      character_id: string;
-      position: number;
-      name: string;
-      folder_id: string | null;
-      last_message_time: number | null;
-      data_json: string;
-    }>(`SELECT * FROM chats WHERE id IN (${placeholders})`, chunk);
+    const rows = await queryRows(
+      db,
+      chatRowSchema,
+      `SELECT * FROM chats WHERE id IN (${placeholders})`,
+      chunk,
+    );
     for (const row of rows) {
       const projected = projectChatRow(row, keys);
       byId.set(row.id, { ...projected, id: row.id });
@@ -182,14 +227,12 @@ export async function updateChat(
   if (Object.keys(patch).length === 0) return;
 
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{
-      name: string;
-      folder_id: string | null;
-      last_message_time: number | null;
-      data_json: string;
-    }>("SELECT name, folder_id, last_message_time, data_json FROM chats WHERE id = ?", [
-      id,
-    ]);
+    const rows = await queryRows(
+      tx,
+      chatUpdateRowSchema,
+      "SELECT name, folder_id, last_message_time, data_json FROM chats WHERE id = ?",
+      [id],
+    );
     if (rows.length === 0) throw new Error(`Chat not found: ${id}`);
 
     const prev = rows[0];
@@ -219,7 +262,9 @@ export async function countChats(
   db: ISqliteExecutor,
   characterId: string,
 ): Promise<number> {
-  const rows = await db.query<{ count: number }>(
+  const rows = await queryRows(
+    db,
+    countRowSchema,
     "SELECT COUNT(*) AS count FROM chats WHERE character_id = ?",
     [characterId],
   );
@@ -244,13 +289,9 @@ export async function listChats(
   const limit = hasLimit ? Math.max(0, Math.floor(Number(options.limit))) : -1;
   if (hasLimit && limit === 0) return [];
 
-  const rows = await db.query<{
-    id: string;
-    position: number;
-    name: string | null;
-    folder_id: string | null;
-    last_message_time: number | null;
-  }>(
+  const rows = await queryRows(
+    db,
+    chatListRowSchema,
     `SELECT id, position, name, folder_id, last_message_time FROM chats
      WHERE character_id = ?
      ORDER BY position ASC, id ASC LIMIT ? OFFSET ?`,
@@ -292,7 +333,9 @@ export async function createChat(
   const payload = { id, name, note: "", localLore: [] };
 
   await db.transaction(async (tx) => {
-    const maxRows = await tx.query<{ maxPos: number | null }>(
+    const maxRows = await queryRows(
+      tx,
+      maxPosRowSchema,
       "SELECT MAX(position) AS maxPos FROM chats WHERE character_id = ?",
       [characterId],
     );
@@ -329,7 +372,9 @@ export async function deleteChat(
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{ character_id: string; position: number }>(
+    const rows = await queryRows(
+      tx,
+      chatCharacterPositionRowSchema,
       "SELECT character_id, position FROM chats WHERE id = ?",
       [id],
     );
@@ -362,14 +407,18 @@ export async function moveChat(
     throw new StoragePayloadError("position must be a non-negative integer");
   }
   await db.transaction(async (tx) => {
-    const targetRows = await tx.query<{ character_id: string }>(
+    const targetRows = await queryRows(
+      tx,
+      chatCharacterIdRowSchema,
       "SELECT character_id FROM chats WHERE id = ?",
       [id],
     );
     if (targetRows.length === 0) throw new Error(`Chat not found: ${id}`);
     const characterId = targetRows[0].character_id;
 
-    const siblings = await tx.query<{ id: string }>(
+    const siblings = await queryRows(
+      tx,
+      idStringRowSchema,
       "SELECT id FROM chats WHERE character_id = ? ORDER BY position ASC, id ASC",
       [characterId],
     );
@@ -407,7 +456,9 @@ export async function maxChatPosition(
   db: ISqliteExecutor,
   characterId: string,
 ): Promise<number> {
-  const rows = await db.query<{ maxPos: number | null }>(
+  const rows = await queryRows(
+    db,
+    maxPosRowSchema,
     "SELECT MAX(position) AS maxPos FROM chats WHERE character_id = ?",
     [characterId],
   );
@@ -443,7 +494,9 @@ export async function listChatFolders(
   db: ISqliteExecutor,
   characterId: string,
 ): Promise<ChatFolder[]> {
-  const rows = await db.query<{ data_json: string }>(
+  const rows = await queryRows(
+    db,
+    dataJsonRowSchema,
     "SELECT data_json FROM characters WHERE id = ?",
     [characterId],
   );
@@ -481,7 +534,9 @@ export async function createChatFolder(
   };
 
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{ data_json: string }>(
+    const rows = await queryRows(
+      tx,
+      dataJsonRowSchema,
       "SELECT data_json FROM characters WHERE id = ?",
       [characterId],
     );
@@ -545,7 +600,9 @@ async function renameChatFolder(
   input: RenameChatFolderInput,
 ): Promise<void> {
   const { characterId, folderId, nextId, now } = input;
-  const chats = await tx.query<{ id: string; data_json: string }>(
+  const chats = await queryRows(
+    tx,
+    idDataJsonRowSchema,
     "SELECT id, data_json FROM chats WHERE character_id = ? AND folder_id = ?",
     [characterId, folderId],
   );
@@ -567,7 +624,9 @@ export async function updateChatFolder(
   if (Object.keys(patch).length === 0) return;
 
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{ data_json: string }>(
+    const rows = await queryRows(
+      tx,
+      dataJsonRowSchema,
       "SELECT data_json FROM characters WHERE id = ?",
       [characterId],
     );
@@ -621,7 +680,9 @@ export async function deleteChatFolder(
   onRevision?: (rev: number) => void,
 ): Promise<void> {
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{ data_json: string }>(
+    const rows = await queryRows(
+      tx,
+      dataJsonRowSchema,
       "SELECT data_json FROM characters WHERE id = ?",
       [characterId],
     );
@@ -645,7 +706,9 @@ export async function deleteChatFolder(
       [JSON.stringify(data), now, characterId],
     );
 
-    const affectedChats = await tx.query<{ id: string; data_json: string }>(
+    const affectedChats = await queryRows(
+      tx,
+      idDataJsonRowSchema,
       "SELECT id, data_json FROM chats WHERE character_id = ? AND folder_id = ?",
       [characterId, folderId],
     );
@@ -681,7 +744,9 @@ export async function moveChatFolder(
   }
 
   await db.transaction(async (tx) => {
-    const rows = await tx.query<{ data_json: string }>(
+    const rows = await queryRows(
+      tx,
+      dataJsonRowSchema,
       "SELECT data_json FROM characters WHERE id = ?",
       [characterId],
     );
@@ -733,18 +798,9 @@ export async function listRecentChats(
     : 50;
   const active = activeChatId ?? null;
 
-  const rows = await db.query<{
-    character_id: string;
-    character_name: string;
-    character_image: string | null;
-    character_kind: "character" | "group";
-    chat_id: string;
-    chat_position: number;
-    chat_name: string;
-    folder_id: string | null;
-    last_message_time: number | null;
-    last_message_text: string | null;
-  }>(
+  const rows = await queryRows(
+    db,
+    recentChatRowSchema,
     `SELECT ch.character_id,
             c.name AS character_name,
             c.image AS character_image,

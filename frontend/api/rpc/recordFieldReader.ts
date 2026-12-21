@@ -1,6 +1,5 @@
 import type { JsonValue, JsonObject } from "../../../shared/protocol/json.ts";
 import { COALESCE_TTL_MS, RECORD_FIELD_CACHE_MAX } from "./wireProtocol.ts";
-import { projectWireValue } from "./wireProjection.ts";
 import { asJsonObject } from "./wireFields.ts";
 
 /** Record domains served by field-level batched reads. */
@@ -93,25 +92,22 @@ export class RecordFieldBatchReader {
    * @param keys - Requested field names. 요청한 필드 이름 목록.
    * @returns Partial record containing only the requested keys. 요청한 키만 담은 부분 레코드.
    */
-  readFields<T extends object>(
+  readFields(
     domain: RecordDomain,
     id: string,
     keys: readonly string[],
-  ): Promise<T> {
+  ): Promise<JsonObject> {
     if (keys.length === 0) {
-      return Promise.resolve(projectWireValue<T>({}));
+      return Promise.resolve({});
     }
     const batchKey = `${domain}:${id}`;
     const plan = this.collectPlan(batchKey, domain, id, keys);
     if (plan.missingKeys.length === 0) {
-      return Promise.resolve(projectWireValue<T>(plan.cachedResult));
+      return Promise.resolve(plan.cachedResult);
     }
-    return new Promise<T>((resolve, reject) => {
+    return new Promise<JsonObject>((resolve, reject) => {
       this.addWaiter(plan, {
-        resolve: (fetched) =>
-          resolve(
-            projectWireValue<T>({ ...plan.cachedResult, ...fetched }),
-          ),
+        resolve: (fetched) => resolve({ ...plan.cachedResult, ...fetched }),
         reject,
       });
       this.scheduleFlush();

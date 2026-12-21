@@ -16,7 +16,6 @@ import {
   READ_RPC_METHODS,
   type PendingHttpBatchItem,
 } from "./wireProtocol.ts";
-import { projectWireValue } from "./wireProjection.ts";
 
 /**
  * Sends storage RPCs over HTTP: a single `POST /api/v1/storage/rpc` call, or
@@ -102,13 +101,13 @@ export class HttpRpcSender {
    * @param domain - Target storage domain. 대상 저장소 도메인.
    * @param method - Target method name. 대상 메서드 이름.
    * @param encodedArgs - Wire-encoded argument array. 와이어 인코딩된 인자 배열.
-   * @returns Decoded RPC result projected to `T`. `T`로 투영된 복원된 RPC 결과.
+   * @returns Decoded RPC result. 복원된 RPC 결과.
    */
-  async sendSingle<T>(
+  async sendSingle(
     domain: string,
     method: string,
     encodedArgs: StorageRpcWireArg[],
-  ): Promise<T> {
+  ): Promise<unknown> {
     // Relative path so every transport resolves it: the worker ignores the host
     // and the HTTP transport prefixes its base, which keeps the call same-origin
     // and therefore free of CORS preflighting.
@@ -126,14 +125,14 @@ export class HttpRpcSender {
       const detail = body.error ?? `status ${res.status}`;
       throw new Error(`Storage RPC failed (${domain}.${method}): ${detail}`);
     }
-    return projectWireValue<T>(decodeWirePayload(body));
+    return decodeWirePayload(body);
   }
 
   /** Resolves each queued item with its own single RPC call. */
   private async settleSequential(batch: PendingHttpBatchItem[]): Promise<void> {
     for (const item of batch) {
       try {
-        const value = await this.sendSingle<unknown>(
+        const value = await this.sendSingle(
           item.domain,
           item.method,
           item.encodedArgs,
