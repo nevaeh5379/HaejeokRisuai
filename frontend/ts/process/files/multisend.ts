@@ -10,127 +10,232 @@ import { isTauri } from "src/ts/core/platform";
 import { HypaProcesser } from "../memory/hypamemory";
 import { BufferToText as BufferToText, selectMultipleFile } from "src/ts/util/util";
 import { postInlayAsset } from "./inlays";
+import { z } from "zod";
+
+/** Validates one pdf.js text-content item at the parser boundary. */
+const pdfTextItemSchema = z.object({ str: z.string() });
 
 type sendFileArg = {
   file: string;
   query: string;
 };
 
+const MEDIA_EXTENSIONS = new Set([
+  //image format
+  "jpg",
+  "jpeg",
+  "png",
+  "webp",
+  "gif",
+  "avif",
+
+  //audio format
+  "wav",
+  "mp3",
+  "ogg",
+  "flac",
+
+  //video format
+  "mp4",
+  "webm",
+  "mpeg",
+  "avi",
+]);
+
+async function resolvePoTarget(
+  targetCharacterId: string,
+  targetChatId: string,
+) {
+  // Re-activate the captured target if the selection moved during multi-send.
+  if (activeSelection.chaId !== targetCharacterId) {
+    selectCharacter(targetCharacterId);
+  }
+  if (activeSelection.chatId !== targetChatId) {
+    selectChat(targetChatId);
+  }
+  const sql = await getSqlStorage();
+  const [currentChar, currentChat, messages] = await Promise.all([
+    sql.character.read(targetCharacterId, "chaId", "name").catch(() => null),
+    sql.chat.read(targetChatId, "id").catch(() => null),
+    sql.message.list(targetChatId, { mode: "full" }),
+  ]);
+  if (!currentChar || !currentChat) {
+    throw new Error("The multi-send target chat is no longer available");
+  }
+  return { currentChar, messages };
+}
+
+interface PoState {
+  result: string;
+  msgId: string;
+  note: string;
+  speaker: string;
+  parseMode: number;
+}
+
+interface PoStep {
+  state: PoState;
+  stop: boolean;
+}
+
+function poMessageText(state: PoState): string {
+  let text = state.msgId;
+  if (state.speaker !== "") text = `Speaker: ${state.speaker}\n${text}`;
+  if (state.note !== "") text = `Note: ${state.note}\n${text}`;
+  return text;
+}
+
+function formatPoMsgstr(data: string): string {
+  return data
+    .split("\n")
+    .filter((a) => {
+      return a !== "";
+    })
+    .map((str) => {
+      return `"${str.replaceAll('"', '\\"')}"`;
+    })
+    .join("\n");
+}
+
+async function flushPoBlankLine(
+  state: PoState,
+  targetChatId: string,
+  targetCharacterId: string,
+): Promise<PoState> {
+  if (state.msgId === "") {
+    return { ...state, result: state.result + "\n" };
+  }
+  const text = poMessageText(state);
+  // Validate the target before sending, then read the produced response.
+  await resolvePoTarget(targetCharacterId, targetChatId);
+  await saveChatMessage(targetChatId, {
+    role: "user",
+    data: text,
+  });
+  const { sendChat } = await import("../index.svelte");
+  await sendChat(-1, { targetCharacterId, targetChatId });
+  const target = await resolvePoTarget(targetCharacterId, targetChatId);
+  const res = target.messages.at(-1);
+  if (!res) throw new Error("No response message was produced");
+  const msgStr = formatPoMsgstr(res.data);
+  const next: PoState = {
+    ...state,
+    result: state.result + `msgstr ""\n${msgStr}\n\n`,
+    note: "",
+    speaker: "",
+    msgId: "",
+  };
+  if (isTauri) await downloadFile("translated.po", next.result);
+  return next;
+}
+
+function isQuotedPoLine(line: string): boolean {
+  return line.startsWith('"') && line.endsWith('"');
+}
+
+function poMsgIdLine(state: PoState, line: string): PoState {
+  const msgId = line
+    .replace("msgid ", "")
+    .trim()
+    .replaceAll('\\"', "♠#")
+    .replaceAll('"', "")
+    .replaceAll("♠#", '\\"');
+  return {
+    ...state,
+    parseMode: msgId === "" ? 1 : 0,
+    msgId,
+    result: state.result + line + "\n",
+  };
+}
+
+function poQuotedLine(state: PoState, line: string): PoState {
+  return {
+    ...state,
+    msgId: state.msgId + line.substring(1, line.length - 1).replaceAll('\\"', '"'),
+    result: state.result + line + "\n",
+  };
+}
+
+function poMsgstrLine(state: PoState, line: string): PoState {
+  if (state.msgId === "") {
+    return { ...state, result: state.result + line + "\n", parseMode: 0 };
+  }
+  return { ...state, parseMode: 2 };
+}
+
+function applyPoLine(state: PoState, line: string, index: number): PoStep {
+  if (line.startsWith("#. Note =")) {
+    return {
+      state: { ...state, note: line.replace("#. Notes =", "").trim() },
+      stop: false,
+    };
+  }
+  if (line.startsWith("#. Speaker =")) {
+    return {
+      state: { ...state, speaker: line.replace("#. Speaker =", "").trim() },
+      stop: false,
+    };
+  }
+  if (line.startsWith("msgid")) {
+    return { state: poMsgIdLine(state, line), stop: false };
+  }
+  if (state.parseMode === 1 && isQuotedPoLine(line)) {
+    return { state: poQuotedLine(state, line), stop: false };
+  }
+  if (line.startsWith("msgstr")) {
+    return { state: poMsgstrLine(state, line), stop: false };
+  }
+  if (state.parseMode === 2 && isQuotedPoLine(line)) {
+    return { state, stop: false };
+  }
+  return {
+    state: { ...state, result: state.result + line + "\n" },
+    stop: index > 100,
+  };
+}
+
 async function sendPofile(arg: sendFileArg) {
-  let result = "";
-  let msgId = "";
-  let note = "";
-  let speaker = "";
-  let parseMode = 0;
   const targetCharacterId = activeSelection.chaId;
   const targetChatId = activeSelection.chatId;
   if (!targetCharacterId || !targetChatId) {
     throw new Error("No chat is selected for multi-send");
   }
-  const resolveTarget = async () => {
-    // Re-activate the captured target if the selection moved during multi-send.
-    if (activeSelection.chaId !== targetCharacterId) {
-      selectCharacter(targetCharacterId);
-    }
-    if (activeSelection.chatId !== targetChatId) {
-      selectChat(targetChatId);
-    }
-    const sql = await getSqlStorage();
-    const [currentChar, currentChat, messages] = await Promise.all([
-      sql.character.read(targetCharacterId, "chaId", "name").catch(() => null),
-      sql.chat.read(targetChatId, "id").catch(() => null),
-      sql.message.list(targetChatId, { mode: "full" }),
-    ]);
-    if (!currentChar || !currentChat) {
-      throw new Error("The multi-send target chat is no longer available");
-    }
-    return {
-      currentChar,
-      messages,
-    };
+  let state: PoState = {
+    result: "",
+    msgId: "",
+    note: "",
+    speaker: "",
+    parseMode: 0,
   };
   const lines = arg.file.split("\n");
   for (let i = 0; i < lines.length; i++) {
     console.log(i);
     const line = lines[i];
     if (line === "") {
-      if (msgId === "") {
-        result += "\n";
-        continue;
-      }
-      let text = msgId;
-      if (speaker !== "") text = `Speaker: ${speaker}\n${text}`;
-
-      if (note !== "") text = `Note: ${note}\n${text}`;
-
-      let target = await resolveTarget();
-      await saveChatMessage(targetChatId, {
-        role: "user",
-        data: text,
-      });
-      const { sendChat } = await import("../index.svelte");
-      await sendChat(-1, { targetCharacterId, targetChatId });
-      target = await resolveTarget();
-      const res = target.messages[target.messages.length - 1];
-      if (!res) throw new Error("No response message was produced");
-      const msgStr = res.data
-        .split("\n")
-        .filter((a) => {
-          return a !== "";
-        })
-        .map((str) => {
-          return `"${str.replaceAll('"', '\\"')}"`;
-        })
-        .join("\n");
-      result += `msgstr ""\n${msgStr}\n\n`;
-      note = "";
-      speaker = "";
-      msgId = "";
-      if (isTauri) await downloadFile("translated.po", result);
-
+      state = await flushPoBlankLine(state, targetChatId, targetCharacterId);
       continue;
     }
-    if (line.startsWith("#. Note =")) {
-      note = line.replace("#. Notes =", "").trim();
-      continue;
-    }
-    if (line.startsWith("#. Speaker =")) {
-      speaker = line.replace("#. Speaker =", "").trim();
-      continue;
-    }
-    if (line.startsWith("msgid")) {
-      parseMode = 0;
-      msgId = line
-        .replace("msgid ", "")
-        .trim()
-        .replaceAll('\\"', "♠#")
-        .replaceAll('"', "")
-        .replaceAll("♠#", '\\"');
-      if (msgId === "") parseMode = 1;
-
-      result += line + "\n";
-      continue;
-    }
-    if (parseMode === 1 && line.startsWith('"') && line.endsWith('"')) {
-      msgId += line.substring(1, line.length - 1).replaceAll('\\"', '"');
-      result += line + "\n";
-      continue;
-    }
-    if (line.startsWith("msgstr")) {
-      if (msgId === "") {
-        result += line + "\n";
-        parseMode = 0;
-      } else parseMode = 2;
-
-      continue;
-    }
-    if (parseMode === 2 && line.startsWith('"') && line.endsWith('"')) continue;
-
-    result += line + "\n";
-
-    if (i > 100) break; //prevent too long message in testing
+    const step = applyPoLine(state, line, i);
+    state = step.state;
+    if (step.stop) break;
   }
-  await downloadFile("translated.po", result);
+  await downloadFile("translated.po", state.result);
+}
+
+async function buildHypaMessage(
+  texts: string[],
+  query: string,
+): Promise<string> {
+  const hypa = new HypaProcesser();
+  void hypa.addText(texts);
+  const result = await hypa.similaritySearch(query);
+  let message = "";
+  for (let i = 0; i < result.length; i++) {
+    message += "\n" + result[i];
+    if (i > 5) break;
+  }
+  console.log(message);
+  return Buffer.from(`<File>\n${message}\n</File>\n`).toString("base64");
 }
 
 async function sendPDFFile(arg: sendFileArg) {
@@ -142,59 +247,36 @@ async function sendPDFFile(arg: sendFileArg) {
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    const items = content.items as { str: string }[];
-    for (const item of items) texts.push(item.str);
+    for (const item of content.items) {
+      const parsed = pdfTextItemSchema.safeParse(item);
+      if (parsed.success) texts.push(parsed.data.str);
+    }
   }
   console.log(texts);
-  const hypa = new HypaProcesser();
-  hypa.addText(texts);
-  const result = await hypa.similaritySearch(arg.query);
-  let message = "";
-  for (let i = 0; i < result.length; i++) {
-    message += "\n" + result[i];
-    if (i > 5) break;
-  }
-  console.log(message);
-  return Buffer.from(`<File>\n${message}\n</File>\n`).toString("base64");
+  return await buildHypaMessage(texts, arg.query);
 }
 
 async function sendTxtFile(arg: sendFileArg) {
   const lines = arg.file.split("\n").filter((a) => {
     return a !== "";
   });
-  const hypa = new HypaProcesser();
-  hypa.addText(lines);
-  const result = await hypa.similaritySearch(arg.query);
-  let message = "";
-  for (let i = 0; i < result.length; i++) {
-    message += "\n" + result[i];
-    if (i > 5) break;
-  }
-  console.log(message);
-  return Buffer.from(`<File>\n${message}\n</File>\n`).toString("base64");
+  return await buildHypaMessage(lines, arg.query);
 }
 
 async function sendXMLFile(arg: sendFileArg) {
-  const hypa = new HypaProcesser();
   const nodeTexts: string[] = [];
   const parser = new DOMParser();
   const xmlDoc = parser.parseFromString(arg.file, "text/xml");
   const nodes = xmlDoc.getElementsByTagName("*");
   for (const node of nodes) nodeTexts.push(node.textContent);
 
-  hypa.addText(nodeTexts);
-  const result = await hypa.similaritySearch(arg.query);
-  let message = "";
-  for (let i = 0; i < result.length; i++) {
-    message += "\n" + result[i];
-    if (i > 5) break;
-  }
-  console.log(message);
-  return Buffer.from(`<File>\n${message}\n</File>\n`).toString("base64");
+  return await buildHypaMessage(nodeTexts, arg.query);
 }
 
 type postFileResult =
-  postFileResultAsset | postFileResultVoid | postFileResultText;
+  | postFileResultAsset
+  | postFileResultVoid
+  | postFileResultText;
 
 type postFileResultAsset = {
   data: string;
@@ -210,6 +292,72 @@ type postFileResultText = {
   type: "text";
   name: string;
 };
+
+type SelectedFile = { name: string; data: Uint8Array };
+
+async function postTextChatFile(
+  file: SelectedFile,
+  xquery: string,
+  kind: "pdf" | "xml" | "txt",
+): Promise<postFileResult> {
+  if (kind === "pdf") {
+    return {
+      type: "text",
+      data: await sendPDFFile({
+        file: BufferToText(file.data),
+        query: xquery,
+      }),
+      name: file.name,
+    };
+  }
+  if (kind === "xml") {
+    return {
+      type: "text",
+      data: await sendXMLFile({
+        file: BufferToText(file.data),
+        query: xquery,
+      }),
+      name: file.name,
+    };
+  }
+  return {
+    type: "text",
+    data: await sendTxtFile({
+      file: BufferToText(file.data),
+      query: xquery,
+    }),
+    name: file.name,
+  };
+}
+
+async function postSingleChatFile(
+  file: SelectedFile,
+  xquery: string,
+  extention: string | undefined,
+): Promise<postFileResult | null> {
+  if (extention === "po") {
+    await sendPofile({
+      file: BufferToText(file.data),
+      query: xquery,
+    });
+    return {
+      type: "void",
+    };
+  }
+  if (extention === "pdf" || extention === "xml" || extention === "txt") {
+    return await postTextChatFile(file, xquery, extention);
+  }
+  if (MEDIA_EXTENSIONS.has(extention ?? "")) {
+    const postData = await postInlayAsset(file);
+    if (!postData) return null;
+    return {
+      data: postData,
+      type: "asset",
+    };
+  }
+  return null;
+}
+
 export async function postChatFile(
   query:
     | string
@@ -256,81 +404,8 @@ export async function postChatFile(
   for (const file of files) {
     const extention = file.name.split(".").at(-1);
     console.log(extention);
-
-    switch (extention) {
-      case "po": {
-        await sendPofile({
-          file: BufferToText(file.data),
-          query: xquery,
-        });
-        results.push({
-          type: "void",
-        });
-        break;
-      }
-      case "pdf": {
-        results.push({
-          type: "text",
-          data: await sendPDFFile({
-            file: BufferToText(file.data),
-            query: xquery,
-          }),
-          name: file.name,
-        });
-        break;
-      }
-      case "xml": {
-        results.push({
-          type: "text",
-          data: await sendXMLFile({
-            file: BufferToText(file.data),
-            query: xquery,
-          }),
-          name: file.name,
-        });
-        break;
-      }
-
-      //image format
-      case "jpg":
-      case "jpeg":
-      case "png":
-      case "webp":
-      case "gif":
-      case "avif":
-
-      //audio format
-      case "wav":
-      case "mp3":
-      case "ogg":
-      case "flac":
-
-      //video format
-      case "mp4":
-      case "webm":
-      case "mpeg":
-      case "avi": {
-        const postData = await postInlayAsset(file);
-        if (!postData) continue;
-
-        results.push({
-          data: postData,
-          type: "asset",
-        });
-        break;
-      }
-      case "txt": {
-        results.push({
-          type: "text",
-          data: await sendTxtFile({
-            file: BufferToText(file.data),
-            query: xquery,
-          }),
-          name: file.name,
-        });
-        break;
-      }
-    }
+    const result = await postSingleChatFile(file, xquery, extention);
+    if (result) results.push(result);
   }
 
   return results;

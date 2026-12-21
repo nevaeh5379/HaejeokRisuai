@@ -28,7 +28,7 @@ export async function stableDiff(
   const sdProvider = await sql.setting.get("sdProvider");
 
   if (!sdProvider) {
-    alertError("Stable diffusion is not set in settings.");
+    void alertError("Stable diffusion is not set in settings.");
     return false;
   }
 
@@ -65,11 +65,11 @@ export async function stableDiff(
   );
 
   if (rq.type === "fail") {
-    alertError(rq.result);
+    void alertError(rq.result);
     return false;
   }
   if (rq.type === "streaming" || rq.type === "multiline") {
-    alertError("Unexpected response type");
+    void alertError("Unexpected response type");
     return false;
   }
 
@@ -92,13 +92,18 @@ export async function stableDiff(
  * @param returnSdData - Use "inlay" to return image data; otherwise update CharEmotion and return this value. / "inlay"이면 그림 데이터를 반환, 그 외에는 CharEmotion 갱신 후 전달값을 반환.
  * @returns Image data or the supplied return value, or false after an error alert. / 그림 데이터·전달값 또는 오류 안내 후 false.
  */
-export async function generateAIImage(
+type GenerateAIImageArgs = [
   genPrompt: string,
   currentChar: CharacterFields | character,
   neg: string,
   returnSdData: string,
   options?: ImageGenerationOptions,
+];
+
+export async function generateAIImage(
+  ...args: GenerateAIImageArgs
 ): Promise<string | false> {
+  const [genPrompt, currentChar, neg, returnSdData, options] = args;
   try {
     const { executeImageGeneration } =
       await import("@risuai/protocol/src/imageGeneration.ts");
@@ -130,7 +135,7 @@ export async function generateAIImage(
     CharEmotion.set(emotions);
     return returnSdData;
   } catch (error) {
-    alertError(error);
+    void alertError(error);
     return false;
   }
 }

@@ -1,7 +1,101 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 
 import { getUserName } from "src/ts/util/util";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
+
+async function loadNAIPreset(sql: ISqlStorage) {
+  const active = await sql.preset.active.get();
+  let targetId: string | null = active?.id ?? null;
+  if (!targetId) {
+    const list = await sql.preset.list({ offset: 0, limit: 1 });
+    const first = list.at(0);
+    if (first) targetId = first.id;
+  }
+  if (!targetId) return null;
+  const fields = await sql.preset.read(
+    targetId,
+    "NAISettings",
+    "NAIappendName",
+    "NAIadventure",
+  );
+  return { ...fields, id: targetId };
+}
+
+type NAIPreset = Awaited<ReturnType<typeof loadNAIPreset>>;
+
+interface NAISpeakerContext {
+  char: string;
+  userName: string;
+  appendName: boolean;
+  adventure: boolean;
+  starter: string;
+}
+
+interface NAIPresetView {
+  seperator: string;
+  starter: string;
+  appendName: boolean;
+  adventure: boolean;
+}
+
+function normalizeNAIText(value: string | undefined, fallback: string): string {
+  return (value ?? "").replaceAll("\\n", "\n") || fallback;
+}
+
+function readNAIPresetView(preset: NAIPreset | null): NAIPresetView {
+  return {
+    seperator: normalizeNAIText(preset?.NAISettings.seperator, "\n"),
+    starter: normalizeNAIText(preset?.NAISettings.starter, "⁂"),
+    appendName: preset?.NAIappendName ?? false,
+    adventure: preset?.NAIadventure ?? false,
+  };
+}
+
+function formatNAISystemMessage(form: OpenAIChat, starter: string): string {
+  if (
+    form.memo === "NewChatExample" ||
+    form.memo === "NewChat" ||
+    form.content === "[Start a new chat]"
+  ) {
+    return starter;
+  }
+  return form.content;
+}
+
+function formatNAISpeakerMessage(
+  form: OpenAIChat,
+  context: NAISpeakerContext,
+): string {
+  if (!context.appendName) return form.content;
+  return (form.name ?? context.char) + ": " + form.content;
+}
+
+function formatNAIUserMessage(
+  form: OpenAIChat,
+  context: NAISpeakerContext,
+): string {
+  let res = "";
+  if (context.adventure) res += "> ";
+  if (context.appendName) res += context.userName + ": ";
+  return res + form.content;
+}
+
+function formatNAIMessage(
+  form: OpenAIChat,
+  context: NAISpeakerContext,
+): string {
+  if (form.role === "system") {
+    return formatNAISystemMessage(form, context.starter);
+  }
+  if (form.name || form.role === "assistant") {
+    return formatNAISpeakerMessage(form, context);
+  }
+  if (form.role === "user") {
+    return formatNAIUserMessage(form, context);
+  }
+  return form.content;
+}
 
 export async function stringlizeNAIChat(
   formated: OpenAIChat[],
@@ -10,54 +104,22 @@ export async function stringlizeNAIChat(
 ): Promise<string> {
   const sql = await getSqlStorage();
   const [preset, userName] = await Promise.all([
-    (async () => {
-      const active = await sql.preset.active.get();
-      const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
-      if (!targetId) return null;
-      const fields = await sql.preset.read(
-        targetId,
-        "NAISettings",
-        "NAIappendName",
-        "NAIadventure",
-      );
-      return { ...fields, id: targetId };
-    })(),
+    loadNAIPreset(sql),
     getUserName(),
   ]);
-  const seperator =
-    (preset?.NAISettings?.seperator ?? "").replaceAll("\\n", "\n") || "\n";
-  const starter =
-    (preset?.NAISettings?.starter ?? "").replaceAll("\\n", "\n") || "⁂";
-  const appendName = preset?.NAIappendName ?? false;
-  const adventure = preset?.NAIadventure ?? false;
-  const resultString: string[] = [];
+  const view = readNAIPresetView(preset);
+  const context: NAISpeakerContext = {
+    char,
+    userName,
+    appendName: view.appendName,
+    adventure: view.adventure,
+    starter: view.starter,
+  };
+  const resultString = formated.map((form) => formatNAIMessage(form, context));
 
-  for (const form of formated) {
-    if (form.role === "system") {
-      if (
-        form.memo === "NewChatExample" ||
-        form.memo === "NewChat" ||
-        form.content === "[Start a new chat]"
-      ) {
-        resultString.push(starter);
-      } else resultString.push(form.content);
-    } else if (form.name || form.role === "assistant") {
-      if (!appendName) resultString.push(form.content);
-      else resultString.push((form.name ?? char) + ": " + form.content);
-    } else if (form.role === "user") {
-      let res = "";
-      if (adventure) res += "> ";
+  let res = resultString.join(view.seperator);
 
-      if (appendName) res += userName + ": ";
-
-      res += form.content;
-      resultString.push(res);
-    } else resultString.push(form.content);
-  }
-
-  let res = resultString.join(seperator);
-
-  if (!continued) res += `${seperator}${char}:`;
+  if (!continued) res += `${view.seperator}${char}:`;
 
   console.log(res);
   return res;

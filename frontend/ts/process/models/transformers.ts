@@ -1,9 +1,6 @@
 import type {
-  SummarizationOutput,
   TextToAudioPipeline,
   TextGenerationPipeline,
-  TextGenerationOutput,
-  ImageToTextOutput,
 } from "@huggingface/transformers";
 import { unzip, type Unzipped } from "fflate";
 import { loadAsset, saveAsset } from "src/ts/core/globalApi.svelte";
@@ -13,7 +10,6 @@ type TextGenerationConfig = NonNullable<
   Parameters<TextGenerationPipeline["_call"]>[1]
 >;
 
-let tfCache: Cache | null = null;
 let tfLoaded = false;
 const tfMap: { [key: string]: string } = {};
 async function initTransformers() {
@@ -21,7 +17,6 @@ async function initTransformers() {
 
   const { env } = await import("@huggingface/transformers");
   const cache = await caches.open("tfCache");
-  tfCache = cache;
   env.localModelPath = "https://sv.risuai.xyz/transformers/";
   env.useBrowserCache = false;
   env.useFSCache = false;
@@ -58,7 +53,7 @@ export const runTransformers = async (
   const generator = await pipeline("text-generation", model, {
     device,
   });
-  const output = (await generator(text, config)) as TextGenerationOutput;
+  const output = await generator(text, config);
   const outputOne = output[0];
   return outputOne;
 };
@@ -70,7 +65,7 @@ export const runSummarizer = async (text: string) => {
     "summarization",
     "Xenova/distilbart-cnn-6-6",
   );
-  const v = (await classifier(text)) as SummarizationOutput;
+  const v = await classifier(text);
   return v[0].summary_text;
 };
 
@@ -82,7 +77,7 @@ export const runImageEmbedding = async (dataurl: string) => {
     "Xenova/vit-gpt2-image-captioning",
   );
   const output = await captioner(dataurl);
-  return output as ImageToTextOutput;
+  return output;
 };
 
 let synthesizer: TextToAudioPipeline | null = null;
@@ -97,7 +92,6 @@ export const runVITS = async (
   await initTransformers();
   const { WaveFile } = await import("wavefile");
   const { pipeline, env } = await import("@huggingface/transformers");
-  if (modelData === null) return;
 
   if (typeof modelData === "string") {
     if (!synthesizer || lastSynth !== modelData) {
@@ -122,15 +116,11 @@ export const runVITS = async (
     );
   }
 
-  if (!synthesizer) {
-    throw new Error("Failed to initialize text-to-speech pipeline.");
-  }
-
   const out = await synthesizer(text, {});
   const wav = new WaveFile();
   wav.fromScratch(1, out.sampling_rate, "32f", out.audio);
   const audioContext = new AudioContext();
-  audioContext.decodeAudioData(
+  void audioContext.decodeAudioData(
     asBuffer(wav.toBuffer().buffer),
     (decodedData) => {
       const sourceNode = audioContext.createBufferSource();

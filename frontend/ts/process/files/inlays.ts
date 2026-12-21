@@ -93,7 +93,6 @@ export async function migrateLocalInlaysToServer(): Promise<{
   const remoteIds = new Set(await listRemoteInlayIds());
   let migrated = 0;
   let failed = 0;
-  const total = stored.length;
   const pending = stored.filter(([id]) => !remoteIds.has(id));
   for (const [id, asset] of pending) {
     try {
@@ -187,6 +186,52 @@ export async function writeInlayImageFromBytes(
 }
 
 /**
+ * Waits for image decoding, scales it to the inlay pixel budget and draws it.
+ *
+ * 한국어: 이미지 디코딩을 기다리고 인레이 화소 한도까지 줄여 캔버스에 그리는 함수.
+ */
+function loadImageIntoCanvas(
+  imgObj: HTMLImageElement,
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    const processImage = () => {
+      let drawWidth = imgObj.naturalWidth;
+      let drawHeight = imgObj.naturalHeight;
+      if (drawWidth <= 0 || drawHeight <= 0) {
+        reject(new Error("Failed to load image for inlay"));
+        return;
+      }
+
+      //resize image to fit inlay, if total pixels exceed 1024*1024
+      const maxPixels = 1024 * 1024;
+      const currentPixels = drawHeight * drawWidth;
+
+      if (currentPixels > maxPixels) {
+        const scaleFactor = Math.sqrt(maxPixels / currentPixels);
+        drawWidth = Math.floor(drawWidth * scaleFactor);
+        drawHeight = Math.floor(drawHeight * scaleFactor);
+      }
+
+      canvas.width = drawWidth;
+      canvas.height = drawHeight;
+      ctx.drawImage(imgObj, 0, 0, drawWidth, drawHeight);
+      resolve({ width: drawWidth, height: drawHeight });
+    };
+
+    if (imgObj.complete) {
+      processImage();
+      return;
+    }
+
+    imgObj.onload = processImage;
+    imgObj.onerror = () =>
+      reject(new Error("Failed to load image for inlay"));
+  });
+}
+
+/**
  * Scales an image to at most 1024 squared pixels, encodes PNG and saves it as an inlay.
  *
  * 한국어: 이미지를 최대 1024×1024 픽셀 수로 줄이고 PNG로 변환해 인레이로 저장하는 함수.
@@ -202,52 +247,12 @@ export async function writeInlayImage(
   imgObj: HTMLImageElement,
   arg: { name?: string; ext?: string; id?: string; durable?: boolean } = {},
 ) {
-  let drawHeight = 0;
-  let drawWidth = 0;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("2D canvas context is unavailable");
 
   try {
-    await new Promise((resolve, reject) => {
-      /**
-       * Validates decoded dimensions and draws the aspect-preserving inlay-sized image.
-       *
-       * 한국어: 해석된 크기를 검증하고 비율을 유지한 인레이 크기로 그림을 그리는 함수.
-       */
-      const processImage = () => {
-        drawHeight = imgObj.naturalHeight;
-        drawWidth = imgObj.naturalWidth;
-        if (drawWidth <= 0 || drawHeight <= 0) {
-          reject(new Error("Failed to load image for inlay"));
-          return;
-        }
-
-        //resize image to fit inlay, if total pixels exceed 1024*1024
-        const maxPixels = 1024 * 1024;
-        const currentPixels = drawHeight * drawWidth;
-
-        if (currentPixels > maxPixels) {
-          const scaleFactor = Math.sqrt(maxPixels / currentPixels);
-          drawWidth = Math.floor(drawWidth * scaleFactor);
-          drawHeight = Math.floor(drawHeight * scaleFactor);
-        }
-
-        canvas.width = drawWidth;
-        canvas.height = drawHeight;
-        ctx.drawImage(imgObj, 0, 0, drawWidth, drawHeight);
-        resolve(null);
-      };
-
-      if (imgObj.complete) {
-        processImage();
-        return;
-      }
-
-      imgObj.onload = processImage;
-      imgObj.onerror = () =>
-        reject(new Error("Failed to load image for inlay"));
-    });
+    const { width, height } = await loadImageIntoCanvas(imgObj, canvas, ctx);
     const imageBlob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((blob) => {
         if (blob) resolve(blob);
@@ -263,8 +268,8 @@ export async function writeInlayImage(
         name: arg.name ?? imgid,
         data: imageBlob,
         ext: "png",
-        height: drawHeight,
-        width: drawWidth,
+        height,
+        width,
         type: "image",
       },
       arg.durable,
@@ -318,7 +323,9 @@ function blobToBase64(blob: Blob): Promise<string> {
   reader.readAsDataURL(blob);
   return new Promise<string>((resolve, reject) => {
     reader.onloadend = () => {
-      resolve(reader.result as string);
+      const result = reader.result;
+      if (typeof result === "string") resolve(result);
+      else reject(new Error("FileReader returned a non-string result"));
     };
     reader.onerror = reject;
   });
@@ -331,7 +338,7 @@ export async function getInlayAsset(id: string) {
 
   let data: string;
   if (img.data instanceof Blob) data = await blobToBase64(img.data);
-  else data = img.data as string;
+  else data = img.data;
 
   return { ...img, data };
 }
@@ -414,10 +421,11 @@ export { clearInlayCache };
 export async function supportsInlayImage(): Promise<boolean> {
   const sql = await getSqlStorage();
   const active = await sql.preset.active.get();
-  const targetId =
-    active?.id ??
-    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-    null;
+  let targetId = active?.id ?? null;
+  if (!targetId) {
+    const first = await sql.preset.list({ offset: 0, limit: 1 });
+    targetId = first[0]?.id ?? null;
+  }
   if (!targetId) return false;
   const preset = await sql.preset.read(targetId, "aiModel");
   return getModelInfo(preset.aiModel).flags.includes(LLMFlags.hasImageInput);

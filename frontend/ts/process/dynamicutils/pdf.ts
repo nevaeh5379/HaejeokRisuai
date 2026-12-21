@@ -1,7 +1,26 @@
 import * as pdfjs from "pdfjs-dist";
 import pdfjsWorker from "pdfjs-dist/build/pdf.worker?worker&url";
+import { z } from "zod";
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfjsWorker;
+
+/** Validates one pdf.js text-content item at the parser boundary. */
+const textItemSchema = z.object({ str: z.string() });
+
+function readCanvasContext(canvas: HTMLCanvasElement) {
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("2D canvas context is unavailable");
+  return context;
+}
+
+async function openPdf(pdfBuffer: ArrayBuffer) {
+  const loadingTask = pdfjs.getDocument({
+    data: pdfBuffer,
+    cMapUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.379/cmaps/",
+    cMapPacked: true,
+  });
+  return await loadingTask.promise;
+}
 
 export async function convertPdfToImages(
   pdfBuffer: ArrayBuffer,
@@ -13,12 +32,7 @@ export async function convertPdfToImages(
 ): Promise<string[]> {
   const { scale = 1.5, format = "png", quality = 0.8 } = options || {};
 
-  const loadingTask = pdfjs.getDocument({
-    data: pdfBuffer,
-    cMapUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.379/cmaps/",
-    cMapPacked: true,
-  });
-  const pdf = await loadingTask.promise;
+  const pdf = await openPdf(pdfBuffer);
   const images: string[] = [];
 
   for (let i = 1; i <= pdf.numPages; i++) {
@@ -26,7 +40,7 @@ export async function convertPdfToImages(
     const viewport = page.getViewport({ scale });
 
     const canvas = document.createElement("canvas");
-    const context = canvas.getContext("2d")!;
+    const context = readCanvasContext(canvas);
 
     canvas.height = viewport.height;
     canvas.width = viewport.width;
@@ -49,20 +63,16 @@ export async function convertPdfToImages(
 export async function extractPdfText(
   pdfBuffer: ArrayBuffer,
 ): Promise<string[]> {
-  const loadingTask = pdfjs.getDocument({
-    data: pdfBuffer,
-    cMapUrl: "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.379/cmaps/",
-    cMapPacked: true,
-  });
-  const pdf = await loadingTask.promise;
+  const pdf = await openPdf(pdfBuffer);
   const texts: string[] = [];
 
   for (let i = 1; i <= pdf.numPages; i++) {
     const page = await pdf.getPage(i);
     const content = await page.getTextContent();
-    const items = content.items as { str: string }[];
-
-    for (const item of items) texts.push(item.str);
+    for (const item of content.items) {
+      const parsed = textItemSchema.safeParse(item);
+      if (parsed.success) texts.push(parsed.data.str);
+    }
   }
 
   return texts;

@@ -4,8 +4,15 @@ import { invoke } from "@tauri-apps/api/core";
 import * as path from "@tauri-apps/api/path";
 import { exists, readTextFile } from "@tauri-apps/plugin-fs";
 import { alertClear, alertWait } from "src/ts/gui/alert";
+import { z } from "zod";
 
 import { sleep } from "src/ts/util/util";
+
+/** Validates the local Python server key response at the HTTP boundary. */
+const localKeyResponseSchema = z.object({ dir: z.string() });
+
+/** Validates the llama.cpp tokenize endpoint response at the HTTP boundary. */
+const tokenizeResponseSchema = z.array(z.number());
 
 let initPython = false;
 
@@ -59,16 +66,23 @@ async function installPython() {
   return;
 }
 
-async function getLocalKey(retry = true) {
+async function readLocalKeyFile(): Promise<string> {
+  const response = await fetch("http://localhost:10026/");
+  const keyJson: unknown = await response.json();
+  const parsed = localKeyResponseSchema.parse(keyJson);
+  return await readTextFile(parsed.dir);
+}
+
+async function getLocalKey(retry = true): Promise<string> {
   try {
-    const ft = await fetch("http://localhost:10026/");
-    const keyJson = await ft.json();
-    const keyPath = keyJson.dir;
-    const key = await readTextFile(keyPath);
-    return key;
+    return await readLocalKeyFile();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (!retry) throw `Error when getting local key: ${message}`;
+    if (!retry) {
+      throw new Error(`Error when getting local key: ${message}`, {
+        cause: error,
+      });
+    }
 
     //if is cors error
     if (
@@ -77,7 +91,10 @@ async function getLocalKey(retry = true) {
     ) {
       await installPython();
       return await getLocalKey(false);
-    } else throw `Error when getting local key: ${message}`;
+    }
+    throw new Error(`Error when getting local key: ${message}`, {
+      cause: error,
+    });
   }
 }
 
@@ -115,5 +132,6 @@ export async function tokenizeGGUFModel(prompt: string): Promise<number[]> {
     }),
   });
 
-  return await b.json();
+  const tokens: unknown = await b.json();
+  return tokenizeResponseSchema.parse(tokens);
 }

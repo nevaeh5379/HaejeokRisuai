@@ -1,7 +1,6 @@
 import localforage from "localforage";
 import { forageStorage } from "../../core/globalApi.svelte";
 import { NodeStorage } from "../../storage/files/nodeStorage";
-import { BoundedCache } from "../../memory/boundedCache";
 import {
   decodeInlayAssetBackup,
   encodeInlayAssetBackup,
@@ -45,17 +44,20 @@ function weighAsset(asset: InlayAsset): number {
   return Math.max(1, asset.data.length);
 }
 
+function evictOldestFromMemoryCache(): boolean {
+  const oldest = memoryCache.keys().next().value;
+  if (oldest === undefined) return false;
+  const evicted = memoryCache.get(oldest);
+  if (!evicted) return false;
+  memoryCacheWeight -= weighAsset(evicted);
+  memoryCache.delete(oldest);
+  return true;
+}
+
 function touchMemoryCache(id: string, asset: InlayAsset) {
   const existing = memoryCache.get(id);
   if (existing) memoryCacheWeight -= weighAsset(existing);
-  else if (memoryCache.size >= 512) {
-    const oldest = memoryCache.keys().next().value;
-    if (oldest !== undefined) {
-      const evicted = memoryCache.get(oldest)!;
-      memoryCacheWeight -= weighAsset(evicted);
-      memoryCache.delete(oldest);
-    }
-  }
+  else if (memoryCache.size >= 512) evictOldestFromMemoryCache();
   memoryCache.set(id, asset);
   memoryCacheWeight += weighAsset(asset);
 }
@@ -65,11 +67,7 @@ function evictForCacheLimit(incomingWeight: number) {
     memoryCache.size > 0 &&
     memoryCacheWeight + incomingWeight > MAX_CACHE_BYTES
   ) {
-    const oldest = memoryCache.keys().next().value;
-    if (oldest === undefined) return;
-    const evicted = memoryCache.get(oldest)!;
-    memoryCacheWeight -= weighAsset(evicted);
-    memoryCache.delete(oldest);
+    if (!evictOldestFromMemoryCache()) return;
   }
 }
 
@@ -160,7 +158,9 @@ export async function removeRemoteInlayAsset(id: string) {
 export async function clearInlayCache() {
   try {
     await cacheStorage.clear();
-  } catch {}
+  } catch {
+    // Persistent cache failures must not block the memory cache reset.
+  }
   memoryCache.clear();
   memoryCacheWeight = 0;
 }
@@ -200,7 +200,9 @@ export async function removeCachedInlay(id: string) {
   memoryCache.delete(id);
   try {
     await cacheStorage.removeItem(id);
-  } catch {}
+  } catch {
+    // The memory entry is already gone; a failed persistent delete is harmless.
+  }
 }
 
 export async function listInlayCacheEntries(): Promise<[string, InlayAsset][]> {

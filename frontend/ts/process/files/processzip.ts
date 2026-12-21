@@ -6,7 +6,7 @@ import {
   type VirtualWriter,
 } from "../../core/globalApi.svelte";
 import * as fflate from "fflate";
-import { asBuffer, Semaphore, sleep } from "../../util/util";
+import { asBuffer, Semaphore } from "../../util/util";
 import { alertStore } from "../../gui/alert";
 import { hasher } from "../../util/hash";
 import { hubURL } from "../../realm/hub";
@@ -26,6 +26,20 @@ const NODE_ASSET_BATCH_MAX_BYTES = 64 * 1024 * 1024;
 const HTTP_STATUS_OK_MIN = 200;
 const HTTP_STATUS_OK_MAX = 300;
 
+/**
+ * Maps every C0 control character (U+0000-U+001F) to "_" without a
+ * control-character regex literal.
+ * C0 제어 문자(U+0000-U+001F)를 제어 문자 정규식 없이 "_"로 바꿉니다.
+ */
+function replaceControlChars(value: string): string {
+  let result = "";
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    result += code < 32 ? "_" : value[i];
+  }
+  return result;
+}
+
 export async function processZip(dataArray: Uint8Array): Promise<string> {
   const unzipped = await new Promise<fflate.Unzipped>((resolve, reject) => {
     fflate.unzip(dataArray, (err, data) => {
@@ -37,20 +51,20 @@ export async function processZip(dataArray: Uint8Array): Promise<string> {
   const imageFile = Object.keys(unzipped).find((fileName) =>
     /\.(jpg|jpeg|png)$/i.test(fileName),
   );
-  if (imageFile) {
-    const imageData = unzipped[imageFile];
-    const blob = new Blob([asBuffer(imageData)], { type: "image/png" });
-    const base64 = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = reader.result as string;
-        resolve(result);
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-    return base64;
-  } else throw new Error("No image found in ZIP file");
+  if (!imageFile) throw new Error("No image found in ZIP file");
+  const imageData = unzipped[imageFile];
+  const blob = new Blob([asBuffer(imageData)], { type: "image/png" });
+  const base64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result;
+      if (typeof result === "string") resolve(result);
+      else reject(new Error("FileReader returned a non-string result"));
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+  return base64;
 }
 
 export class CharXWriter {
@@ -67,7 +81,7 @@ export class CharXWriter {
       dat,
       final,
     ) => {
-      if (dat) this.apb.append(dat);
+      this.apb.append(dat);
 
       if (final) this.writeEnd = true;
     };
@@ -107,29 +121,34 @@ export class CharXWriter {
     }
   }
 
+  #hasWriteEnded(): boolean {
+    return this.writeEnd;
+  }
+
   async write(
     key: string,
     data: Uint8Array | string,
     level?: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9,
   ) {
-    key = this.#sanitizeZipFilename(key);
+    const safeKey = this.#sanitizeZipFilename(key);
     let dat: Uint8Array;
     if (typeof data === "string") dat = new TextEncoder().encode(data);
     else dat = data;
 
     this.writeEnd = false;
-    const file = new fflate.ZipDeflate(key, {
+    const file = new fflate.ZipDeflate(safeKey, {
       level: level ?? 0,
     });
     this.zip.add(file);
     file.push(dat, true);
     await this.writer.write(this.apb.buffer);
     this.apb.clear();
-    if (this.writeEnd) await this.writer.close();
+    if (this.#hasWriteEnded()) await this.writer.close();
   }
 
   #sanitizeZipFilename(filename: string) {
-    let sanitized = filename.replace(/[<>:"\\|?*\x00-\x1F]/g, "_");
+    let sanitized = filename.replace(/[<>:"\\|?*]/g, "_");
+    sanitized = replaceControlChars(sanitized);
     sanitized = sanitized.replace(/[. ]+$/, "");
     const reservedNames = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
     if (reservedNames.test(sanitized)) sanitized = "_" + sanitized;
@@ -262,7 +281,7 @@ export class CharXImporter {
     const stream = this.#toStream(data);
 
     const reader = stream.getReader();
-    while (true) {
+    for (;;) {
       const { done, value } = await reader.read();
       if (value) await this.#feedChunk(value, false);
 
@@ -355,7 +374,7 @@ export class CharXImporter {
     // WebView can hand us content-provider-backed wrappers that are not
     // instanceof the page's File constructor. Their Blob stream may also be
     // unreliable, while slice().arrayBuffer() remains stable and bounded.
-    if (this.#isBlobLike(data)) {
+    if (this.#hasBlobLikeRead(data)) {
       let offset = 0;
       return new ReadableStream({
         async pull(controller) {
@@ -381,11 +400,8 @@ export class CharXImporter {
     throw new Error("Unsupported character card input");
   }
 
-  #isBlobLike(data: File): data is File & {
-    size: number;
-    slice(start?: number, end?: number): Blob;
-  } {
-    const candidate = data as Partial<File>;
+  #hasBlobLikeRead(data: File): boolean {
+    const candidate: Partial<File> = data;
     return (
       Number.isSafeInteger(candidate.size) &&
       (candidate.size ?? -1) >= 0 &&
@@ -434,7 +450,7 @@ export class CharXImporter {
     } else
     // All other files are treated as assets (images, etc.)
     {
-      this.#processAssetQueue({
+      void this.#processAssetQueue({
         id: fileName,
         data: assetData,
       });
@@ -517,12 +533,7 @@ export class CharXImporter {
       const prepared = await Promise.all(
         batch.map(async (asset) => {
           const ext = asset.id.split(".").pop() || "png";
-          let id = "";
-          try {
-            id = await hasher(asset.data);
-          } catch {
-            id = uuidv4();
-          }
+          const id = await hasher(asset.data).catch(() => uuidv4());
           const assetSaveId = `assets/${id}.${ext}`;
           return { asset, assetSaveId };
         }),

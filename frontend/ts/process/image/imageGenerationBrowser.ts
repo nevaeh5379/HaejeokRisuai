@@ -2,18 +2,19 @@ import type {
   ComfyConfig,
   ImageGenerationRuntime,
   ImageGenerationSettings,
+  ImageGenerationResponseData,
 } from "@risuai/protocol/src/imageGeneration.ts";
 import {
   IMAGE_GENERATION_SETTING_KEYS,
   getComfyGenerationConfig,
 } from "@risuai/protocol/src/imageGeneration.ts";
-import { isPresetStoreSettingKey } from "../../storage/sql/sqlDeferredSettings";
-import { createPresetSettings, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
-import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { fetchNative, globalFetch, readImage } from "../../core/globalApi.svelte";
 import { processZip } from "../files/processzip";
 import { safeStructuredClone } from "../../util/polyfill";
+import { z } from "zod";
 
 const FALLBACK_COMFY_CONFIG: ComfyConfig = {
   workflow: "",
@@ -24,74 +25,234 @@ const FALLBACK_COMFY_CONFIG: ComfyConfig = {
   timeout: 0,
 };
 
-const PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-  "id",
-  "position",
-  "name",
-  "image",
-  ...PRESET_SETTING_KEYS,
-];
+/** One image-provider setting key read from root settings. */
+type ImageSettingKey = (typeof IMAGE_GENERATION_SETTING_KEYS)[number];
+
+/** Raw stored values for every image-provider setting key. */
+type ImageSettingValues = {
+  [K in ImageSettingKey]: SettingFields[K] | undefined;
+};
 
 /**
- * Copies only image-provider settings from their owning global or preset stores.
- *
- * 한국어: 범용·프리셋 저장소 중 실제 소유 저장소에서 이미지 제공자 설정만 복사하는 함수.
+ * Falls back to a default when a stored setting is missing.
+ * 저장된 설정이 없을 때 기본값으로 대체하는 함수.
+ */
+function orDefault<T>(value: T | undefined, fallback: T): T {
+  return value === undefined ? fallback : value;
+}
+
+/**
+ * Maps a stored provider selection onto a registered provider id.
+ * 저장된 제공자 선택을 등록된 제공자 id로 바꾸는 함수.
+ */
+function normalizeSdProvider(
+  value: ImageSettingValues["sdProvider"],
+): ImageGenerationSettings["sdProvider"] {
+  if (value === undefined || value === "") return "webui";
+  return value;
+}
+
+/**
+ * Builds the empty WebUI sampling defaults.
+ * 빈 WebUI 샘플링 기본값을 만드는 함수.
+ */
+function createDefaultSdConfig(): ImageGenerationSettings["sdConfig"] {
+  return {
+    width: 0,
+    height: 0,
+    sampler_name: "",
+    script_name: "",
+    denoising_strength: 0,
+    enable_hr: false,
+    hr_scale: 1,
+    hr_upscaler: "",
+  };
+}
+
+/**
+ * Builds the empty NovelAI image defaults.
+ * 빈 NovelAI 이미지 기본값을 만드는 함수.
+ */
+function createDefaultNaiImgConfig(): ImageGenerationSettings["NAIImgConfig"] {
+  return {
+    width: 0,
+    height: 0,
+    sampler: "",
+    noise_schedule: "",
+    steps: 0,
+    scale: 0,
+    cfg_rescale: 0,
+    sm: false,
+    sm_dyn: false,
+    noise: 0,
+    strength: 0,
+    image: "",
+    base64image: "",
+    InfoExtracted: 0,
+    autoSmea: false,
+    use_coords: false,
+    legacy_uc: false,
+    v4_prompt: {
+      caption: { base_caption: "", char_captions: [] },
+      use_coords: false,
+      use_order: false,
+    },
+    v4_negative_prompt: {
+      caption: { base_caption: "", char_captions: [] },
+      legacy_uc: false,
+    },
+    variety_plus: false,
+    decrisp: false,
+    reference_mode: "",
+    character_image: "",
+    character_base64image: "",
+    style_aware: false,
+  };
+}
+
+/**
+ * Reads every image-provider setting key from root settings.
+ * 모든 이미지 제공자 설정 키를 루트 설정에서 읽는 함수.
+ */
+async function readImageSettingValues(
+  sql: ISqlStorage,
+): Promise<ImageSettingValues> {
+  const globalSettings = await sql.setting.getMany([
+    ...IMAGE_GENERATION_SETTING_KEYS,
+  ]);
+  return {
+    sdProvider: safeStructuredClone(globalSettings.sdProvider),
+    webUiUrl: safeStructuredClone(globalSettings.webUiUrl),
+    sdConfig: safeStructuredClone(globalSettings.sdConfig),
+    sdSteps: safeStructuredClone(globalSettings.sdSteps),
+    sdCFG: safeStructuredClone(globalSettings.sdCFG),
+    NAIImgModel: safeStructuredClone(globalSettings.NAIImgModel),
+    NAIImgConfig: safeStructuredClone(globalSettings.NAIImgConfig),
+    NAIApiKey: safeStructuredClone(globalSettings.NAIApiKey),
+    NAII2I: safeStructuredClone(globalSettings.NAII2I),
+    NAIImgUrl: safeStructuredClone(globalSettings.NAIImgUrl),
+    dallEQuality: safeStructuredClone(globalSettings.dallEQuality),
+    openAIKey: safeStructuredClone(globalSettings.openAIKey),
+    stabilityModel: safeStructuredClone(globalSettings.stabilityModel),
+    stabllityStyle: safeStructuredClone(globalSettings.stabllityStyle),
+    stabilityKey: safeStructuredClone(globalSettings.stabilityKey),
+    comfyConfig: safeStructuredClone(globalSettings.comfyConfig),
+    comfyUiUrl: safeStructuredClone(globalSettings.comfyUiUrl),
+    falModel: safeStructuredClone(globalSettings.falModel),
+    falToken: safeStructuredClone(globalSettings.falToken),
+    falLora: safeStructuredClone(globalSettings.falLora),
+    falLoraScale: safeStructuredClone(globalSettings.falLoraScale),
+    ImagenModel: safeStructuredClone(globalSettings.ImagenModel),
+    ImagenImageSize: safeStructuredClone(globalSettings.ImagenImageSize),
+    ImagenAspectRatio: safeStructuredClone(globalSettings.ImagenAspectRatio),
+    ImagenPersonGeneration: safeStructuredClone(
+      globalSettings.ImagenPersonGeneration,
+    ),
+    google: safeStructuredClone(globalSettings.google),
+    openaiCompatImage: safeStructuredClone(globalSettings.openaiCompatImage),
+    wavespeedImage: safeStructuredClone(globalSettings.wavespeedImage),
+  };
+}
+
+/**
+ * Fills missing provider settings with empty defaults and snapshots Comfy.
+ * 누락된 제공자 설정을 빈 기본값으로 채우고 Comfy를 스냅샷하는 함수.
+ */
+function buildImageGenerationSettings(
+  values: ImageSettingValues,
+): ImageGenerationSettings {
+  return {
+    openAIKey: orDefault(values.openAIKey, ""),
+    sdProvider: normalizeSdProvider(values.sdProvider),
+    webUiUrl: orDefault(values.webUiUrl, ""),
+    sdSteps: orDefault(values.sdSteps, 0),
+    sdCFG: orDefault(values.sdCFG, 0),
+    sdConfig: orDefault(values.sdConfig, createDefaultSdConfig()),
+    NAIImgUrl: orDefault(values.NAIImgUrl, ""),
+    NAIApiKey: orDefault(values.NAIApiKey, ""),
+    NAIImgModel: orDefault(values.NAIImgModel, ""),
+    NAII2I: orDefault(values.NAII2I, false),
+    NAIImgConfig: orDefault(values.NAIImgConfig, createDefaultNaiImgConfig()),
+    google: orDefault(values.google, { accessToken: "", projectId: "" }),
+    dallEQuality: orDefault(values.dallEQuality, ""),
+    stabilityModel: orDefault(values.stabilityModel, ""),
+    stabilityKey: orDefault(values.stabilityKey, ""),
+    stabllityStyle: orDefault(values.stabllityStyle, ""),
+    comfyConfig: safeStructuredClone(
+      getComfyGenerationConfig(values.comfyConfig ?? FALLBACK_COMFY_CONFIG),
+    ),
+    comfyUiUrl: orDefault(values.comfyUiUrl, ""),
+    falToken: orDefault(values.falToken, ""),
+    falModel: orDefault(values.falModel, ""),
+    falLora: orDefault(values.falLora, ""),
+    falLoraScale: orDefault(values.falLoraScale, 0),
+    ImagenModel: orDefault(values.ImagenModel, ""),
+    ImagenImageSize: orDefault(values.ImagenImageSize, ""),
+    ImagenAspectRatio: orDefault(values.ImagenAspectRatio, ""),
+    ImagenPersonGeneration: orDefault(values.ImagenPersonGeneration, ""),
+    openaiCompatImage: orDefault(values.openaiCompatImage, {
+      url: "",
+      key: "",
+      model: "",
+      size: "",
+      quality: "",
+    }),
+    wavespeedImage: orDefault(values.wavespeedImage, {
+      key: "",
+      model: "",
+      loras: [],
+      reference_mode: "",
+      reference_image: "",
+      reference_base64image: "",
+    }),
+  };
+}
+
+/**
+ * Copies only image-provider settings from their owning global store.
+ * 범용 저장소에서 실제 이미지 제공자 설정만 복사하는 함수.
  *
  * @returns A detached settings snapshot for one generation request. / 생성 요청 하나에 사용할 독립 설정 사본.
  */
 export async function getImageGenerationSettings(): Promise<ImageGenerationSettings> {
   const sql = await getSqlStorage();
-  const globalSettingKeys: (typeof IMAGE_GENERATION_SETTING_KEYS)[number][] = [];
-  const presetKeys: (typeof IMAGE_GENERATION_SETTING_KEYS)[number][] = [];
-  for (const key of IMAGE_GENERATION_SETTING_KEYS) {
-    if (isPresetStoreSettingKey(key)) presetKeys.push(key);
-    else globalSettingKeys.push(key);
-  }
-  const [globalSettings, activePreset] = await Promise.all([
-    sql.setting.getMany(globalSettingKeys),
-    presetKeys.length > 0
-      ? (async () => {
-          const active = await sql.preset.active.get();
-          let targetId = active?.id ?? null;
-          if (!targetId) {
-            const first = await sql.preset.list({ offset: 0, limit: 1 });
-            targetId = first[0]?.id ?? null;
-          }
-          if (!targetId) {
-            return {
-              id: null,
-              name: "",
-              image: "",
-              settings: createPresetSettings(),
-            };
-          }
-          const raw = await sql.preset.read(targetId, ...PRESET_READ_KEYS);
-          return {
-            id: targetId,
-            name: raw.name ?? "",
-            image: raw.image ?? "",
-            settings: createPresetSettings(raw),
-          };
-        })()
-      : Promise.resolve(null),
-  ]);
-  const globalRecord = globalSettings as Partial<ImageGenerationSettings>;
-  const presetRecord = (activePreset?.settings ??
-    {}) as Partial<ImageGenerationSettings>;
-  const result = {} as Partial<ImageGenerationSettings>;
-  for (let i = 0; i < IMAGE_GENERATION_SETTING_KEYS.length; i++) {
-    const key = IMAGE_GENERATION_SETTING_KEYS[i];
-    const sourceValue =
-      key === "comfyConfig"
-        ? getComfyGenerationConfig(
-            globalSettings.comfyConfig ?? FALLBACK_COMFY_CONFIG,
-          )
-        : presetKeys.includes(key)
-          ? presetRecord[key]
-          : globalRecord[key];
-    Object.assign(result, { [key]: safeStructuredClone(sourceValue) });
-  }
-  return result as ImageGenerationSettings;
+  return buildImageGenerationSettings(await readImageSettingValues(sql));
+}
+
+const jsonValueSchema = z.json();
+
+function toResponseData(data: unknown): ImageGenerationResponseData {
+  if (data instanceof Uint8Array) return data;
+  const parsed = jsonValueSchema.safeParse(data);
+  if (parsed.success) return parsed.data;
+  throw new Error("Provider returned invalid response data");
+}
+
+function toGlobalFetchMethod(
+  method: string | undefined,
+): "POST" | "GET" | undefined {
+  if (method === undefined) return undefined;
+  if (method === "GET") return "GET";
+  return "POST";
+}
+
+function toHeaderRecord(
+  headers: HeadersInit | undefined,
+): { [key: string]: string } | undefined {
+  if (!headers) return undefined;
+  if (headers instanceof Headers) return Object.fromEntries(headers.entries());
+  if (Array.isArray(headers)) return Object.fromEntries(headers);
+  return headers;
+}
+
+function toNativeBody(
+  body: BodyInit | null | undefined,
+): string | Uint8Array | ArrayBuffer | undefined {
+  if (body === null || body === undefined) return undefined;
+  if (typeof body === "string") return body;
+  if (body instanceof Uint8Array) return body;
+  if (body instanceof ArrayBuffer) return body;
+  return undefined;
 }
 
 /**
@@ -105,8 +266,20 @@ export const browserImageRuntime: ImageGenerationRuntime = {
    *
    * 한국어: JSON 제공자 요청을 앱의 플랫폼별 전송 경로로 보내는 함수.
    */
-  fetchJson: (url, options) =>
-    globalFetch(url, options as Parameters<typeof globalFetch>[1]),
+  fetchJson: async (url, options) => {
+    const result = await globalFetch(url, {
+      body: options.body,
+      headers: options.headers,
+      rawResponse: options.rawResponse,
+      method: toGlobalFetchMethod(options.method),
+    });
+    return {
+      ok: result.ok,
+      data: toResponseData(result.data),
+      status: result.status,
+      headers: result.headers,
+    };
+  },
   /**
    * Uses raw browser fetch for multipart bodies and app native transport otherwise.
    *
@@ -119,7 +292,12 @@ export const browserImageRuntime: ImageGenerationRuntime = {
   fetchNative: (url, options) =>
     options?.body instanceof FormData
       ? fetch(url, options)
-      : fetchNative(url, options as Parameters<typeof fetchNative>[1]),
+      : fetchNative(url, {
+          body: toNativeBody(options?.body),
+          headers: toHeaderRecord(options?.headers),
+          method: options?.method === "GET" ? "GET" : undefined,
+          signal: options?.signal ?? undefined,
+        }),
   readImage,
   unzipImage: processZip,
   /**

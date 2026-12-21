@@ -23,10 +23,11 @@ export function runInlayScreen(
           .replace(imggenRegex[0], "[Generating...]")
           .replace(imggenRegex[1], "[Generating...]"),
         promise: (async () => {
+          let currentData = data;
           for (const regex of imggenRegex) {
             const promises: Promise<string>[] = [];
             const neg = newGenData.negative;
-            data.replace(regex, (match, p1) => {
+            currentData.replace(regex, (match: string, p1: string) => {
               const prompt = newGenData.prompt.replaceAll("{{slot}}", p1);
               promises.push(
                 (async () => {
@@ -42,14 +43,14 @@ export function runInlayScreen(
               return match;
             });
             const d = await Promise.all(promises);
-            data = data.replace(regex, () => {
+            currentData = currentData.replace(regex, () => {
               const result = d.shift();
               if (!result) return "";
 
               return result;
             });
           }
-          return data;
+          return currentData;
         })(),
       };
     }

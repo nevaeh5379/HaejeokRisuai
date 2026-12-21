@@ -1,66 +1,123 @@
 import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
 
-export function templateCheck(temp: PromptItem[] | undefined) {
-  if (!temp) return [];
+interface PromptItemScan {
+  isNote: boolean;
+  isMain: boolean;
+  isDescription: boolean;
+  isLorebook: boolean;
+  chatStart: number | null;
+  chatEnd: number | null;
+  reachEnd: boolean;
+}
 
-  let mainPrompts = 0;
-  let notePrompts = 0;
-  const endRanges: number[] = [];
-  const startRanges: number[] = [];
-  let hasDescription = false;
-  let hasLorebook = false;
-  let reachEnd = false;
+const EMPTY_SCAN: PromptItemScan = {
+  isNote: false,
+  isMain: false,
+  isDescription: false,
+  isLorebook: false,
+  chatStart: null,
+  chatEnd: null,
+  reachEnd: false,
+};
 
-  for (let i = 0; i < temp.length; i++) {
-    const c = temp[i];
-    if (c.type === "jailbreak" || c.type === "plain") {
-      if (c.type2 === "globalNote") notePrompts++;
-
-      if (c.type2 === "main") mainPrompts++;
-    } else if (c.type === "chat") {
-      if (c.rangeStart !== -1000) {
-        if (c.rangeStart !== 0) startRanges.push(c.rangeStart);
-
-        if (c.rangeEnd !== "end") endRanges.push(c.rangeEnd);
-        else reachEnd = true;
-      }
-    } else if (c.type === "description") hasDescription = true;
-    else if (c.type === "lorebook") hasLorebook = true;
+function scanPromptItem(c: PromptItem): PromptItemScan {
+  if (c.type === "jailbreak" || c.type === "plain") {
+    return {
+      ...EMPTY_SCAN,
+      isNote: c.type2 === "globalNote",
+      isMain: c.type2 === "main",
+    };
   }
+  if (c.type === "description") return { ...EMPTY_SCAN, isDescription: true };
+  if (c.type === "lorebook") return { ...EMPTY_SCAN, isLorebook: true };
+  if (c.type === "chat" && c.rangeStart !== -1000) {
+    return {
+      ...EMPTY_SCAN,
+      chatStart: c.rangeStart !== 0 ? c.rangeStart : null,
+      chatEnd: c.rangeEnd !== "end" ? c.rangeEnd : null,
+      reachEnd: c.rangeEnd === "end",
+    };
+  }
+  return EMPTY_SCAN;
+}
 
-  const warnings: string[] = [];
+interface TemplateWarningsInput {
+  mainPrompts: number;
+  notePrompts: number;
+  startRanges: number[];
+  endRanges: number[];
+  hasDescription: boolean;
+  hasLorebook: boolean;
+  reachEnd: boolean;
+}
 
-  const unresolvedRanges = startRanges
+function unresolvedRanges(startRanges: number[], endRanges: number[]): number[] {
+  return startRanges
     .filter((x) => !endRanges.includes(x))
     .concat(endRanges.filter((x) => !startRanges.includes(x)));
+}
 
-  if (mainPrompts === 0) warnings.push("No main prompt entry found");
+function buildTemplateWarnings(input: TemplateWarningsInput): string[] {
+  const warnings: string[] = [];
 
-  if (mainPrompts > 1) {
+  if (input.mainPrompts === 0) warnings.push("No main prompt entry found");
+
+  if (input.mainPrompts > 1) {
     warnings.push(
       "Multiple main prompt entries found, this can result in unexpected behavior",
     );
   }
 
-  if (notePrompts === 0) warnings.push("No global notes entry found");
+  if (input.notePrompts === 0) warnings.push("No global notes entry found");
 
-  if (notePrompts > 1) {
+  if (input.notePrompts > 1) {
     warnings.push(
       "Multiple global notes entries found, this can result in unexpected behavior",
     );
   }
 
-  if (!hasDescription) warnings.push("No description entry found");
+  if (!input.hasDescription) warnings.push("No description entry found");
 
-  if (!hasLorebook) warnings.push("No lorebook entry found");
+  if (!input.hasLorebook) warnings.push("No lorebook entry found");
 
-  if (!reachEnd) {
+  if (!input.reachEnd) {
     warnings.push('No chat entry found with range end set to "Until chat end"');
   }
 
-  if (unresolvedRanges.length > 0) {
-    warnings.push(`Chat are not connected: [${unresolvedRanges.join(", ")}]`);
+  const unresolved = unresolvedRanges(input.startRanges, input.endRanges);
+
+  if (unresolved.length > 0) {
+    warnings.push(`Chat are not connected: [${unresolved.join(", ")}]`);
   }
 
   return warnings;
+}
+
+export function templateCheck(temp: PromptItem[] | undefined) {
+  if (!temp) return [];
+
+  const scans = temp.map(scanPromptItem);
+  const startRanges: number[] = [];
+  const endRanges: number[] = [];
+  let reachEnd = false;
+  let mainPrompts = 0;
+  let notePrompts = 0;
+
+  for (const scan of scans) {
+    if (scan.isNote) notePrompts++;
+    if (scan.isMain) mainPrompts++;
+    if (scan.chatStart !== null) startRanges.push(scan.chatStart);
+    if (scan.chatEnd !== null) endRanges.push(scan.chatEnd);
+    if (scan.reachEnd) reachEnd = true;
+  }
+
+  return buildTemplateWarnings({
+    mainPrompts,
+    notePrompts,
+    startRanges,
+    endRanges,
+    hasDescription: scans.some((scan) => scan.isDescription),
+    hasLorebook: scans.some((scan) => scan.isLorebook),
+    reachEnd,
+  });
 }

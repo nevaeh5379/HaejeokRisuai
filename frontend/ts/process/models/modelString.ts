@@ -42,6 +42,54 @@ export async function getRequestModelLabel(
   return await getGenerationModelString(id);
 }
 
+interface GenerationModelSettings {
+  reverseProxyOobaMode?: boolean;
+  nanogptRequestModelName?: string;
+  nanogptRequestModel?: string;
+  nanogptUseSubscriptionEndpoint?: boolean;
+  ollamaCloudModelName?: string;
+  ollamaCloudModel?: string;
+  ollamaModelName?: string;
+  ollamaModel?: string;
+}
+
+function openrouterModelLabel(
+  preset: (Pick<PresetFields, "openrouterRequestModel"> & { id: string }) | null,
+): string {
+  return "openrouter-" + (preset?.openrouterRequestModel ?? "");
+}
+
+function reverseProxyModelLabel(
+  settings: GenerationModelSettings,
+  customProxyRequestModel: string | undefined,
+): string {
+  return (
+    "custom-" +
+    (settings.reverseProxyOobaMode ? "ooba" : (customProxyRequestModel ?? ""))
+  );
+}
+
+function nanogptModelLabel(settings: GenerationModelSettings): string {
+  const modelLabel =
+    settings.nanogptRequestModelName || settings.nanogptRequestModel || "";
+  return (
+    "NanoGPT " +
+    modelLabel +
+    (settings.nanogptUseSubscriptionEndpoint ? " [SUB]" : "")
+  );
+}
+
+function ollamaModelLabel(
+  settings: GenerationModelSettings,
+  resolvedName: string,
+): string {
+  const isCloud = resolvedName === "ollama-cloud";
+  const modelLabel = isCloud
+    ? settings.ollamaCloudModelName || settings.ollamaCloudModel || ""
+    : settings.ollamaModelName || settings.ollamaModel || "";
+  return `Ollama ${isCloud ? "Cloud" : "Local"} ${modelLabel}`;
+}
+
 /**
  * Resolves the runtime generation model string from current preset/global settings.
  * 현재 프리셋·전역 설정에서 런타임 생성 모델 문자열을 결정합니다.
@@ -74,33 +122,17 @@ export async function getGenerationModelString(name?: string): Promise<string> {
   const resolvedName = name ?? preset?.aiModel ?? "";
   switch (resolvedName) {
     case "reverse_proxy":
-      return (
-        "custom-" +
-        (settings.reverseProxyOobaMode
-          ? "ooba"
-          : (preset?.customProxyRequestModel ?? ""))
+      return reverseProxyModelLabel(
+        settings,
+        preset?.customProxyRequestModel,
       );
     case "openrouter":
-      return "openrouter-" + (preset?.openrouterRequestModel ?? "");
-    case "nanogpt": {
-      const modelLabel =
-        settings.nanogptRequestModelName ||
-        settings.nanogptRequestModel ||
-        "";
-      return (
-        "NanoGPT " +
-        modelLabel +
-        (settings.nanogptUseSubscriptionEndpoint ? " [SUB]" : "")
-      );
-    }
+      return openrouterModelLabel(preset);
+    case "nanogpt":
+      return nanogptModelLabel(settings);
     case "ollama-hosted":
-    case "ollama-cloud": {
-      const modelLabel =
-        resolvedName === "ollama-cloud"
-          ? settings.ollamaCloudModelName || settings.ollamaCloudModel || ""
-          : settings.ollamaModelName || settings.ollamaModel || "";
-      return `Ollama ${resolvedName === "ollama-cloud" ? "Cloud" : "Local"} ${modelLabel}`;
-    }
+    case "ollama-cloud":
+      return ollamaModelLabel(settings, resolvedName);
     default:
       return resolvedName;
   }
