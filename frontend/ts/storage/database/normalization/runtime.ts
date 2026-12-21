@@ -10,7 +10,7 @@ import {
   DEFAULT_CHAT_LOAD_INITIAL_PAGES,
   normalizeChatLoadPages,
 } from "../../../chat/chatLoadPages";
-import { number, object, string } from "valibot";
+import { z } from "zod";
 import type {
   DatabaseSettings as Database,
   StreamingDisplayOptimizationMode,
@@ -26,7 +26,7 @@ import {
   defaultStringArray,
   mergeDefaults,
   parseDefaults,
-} from "@risuai/protocol/domain/valibotDefaults.ts";
+} from "./zodDefaults";
 import { applyLocalBackupPerformanceDefaults } from "../../backup/localBackupPerformance";
 import { assignDefaultIfMissing } from "./normalizeUtils";
 
@@ -88,9 +88,9 @@ const wavespeedImageDefaults = {
   key: defaultString(),
   model: defaultString(),
   loras: defaultArray(
-    object({
-      path: string(),
-      scale: number(),
+    z.object({
+      path: z.string(),
+      scale: z.number(),
     }),
   ),
   reference_mode: defaultString(),

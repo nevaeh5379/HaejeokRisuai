@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { z } from "zod";
 import { alertError } from "../gui/alert";
 import { isCapacitor, isTauri } from "../core/platform";
 import { LoadingStatusState, sqlConfiguredStore } from "../core/stores.svelte";
@@ -6,28 +6,46 @@ import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { setSqlRuntime } from "../storage/sql/sqlRuntime";
 import {
   isNodeSqlStorageAdmin,
-  type INodeSqlStorageAdmin,
   type ISqlStorage,
 } from "@risuai/storage-core/sqlStorage";
 import { objectProperty } from "@risuai/protocol/objectProperty.ts";
-import type { NodeSqlStorageRuntime } from "@risuai/protocol/storageConfig.ts";
+import {
+  SQL_DATABASE_VENDORS,
+  SQL_RUNTIME_STATUSES,
+  type NodeSqlStorageRuntime,
+} from "@risuai/protocol/storageConfig.ts";
 
-/**
- * Runtime shape check for the Node storage admin surface. The admin type
- * is only reachable on the Node backend, where `isNodeSqlStorageAdmin`
- * already confirmed the backend kind.
- * 노드 저장소 관리자 표면에 대한 런타임 형태 검사. 관리자 타입은 노드
- * 백엔드에서만 도달 가능하며, `isNodeSqlStorageAdmin`이 이미 백엔드 종류를
- * 확인했기 때문이다.
- */
-const nodeAdminSchema = v.custom<INodeSqlStorageAdmin>(
-  (value) => typeof value === "object" && value !== null,
-);
+const nodeSqlRuntimeErrorSchema = z.object({
+  code: z.string(),
+  message: z.string(),
+  hint: z.string(),
+  operation: z.string(),
+  failedAt: z.string(),
+});
+
+const nodeSqlRuntimeSchema = z.object({
+  status: z.enum(SQL_RUNTIME_STATUSES),
+  vendor: z.enum(SQL_DATABASE_VENDORS),
+  error: nodeSqlRuntimeErrorSchema.nullable(),
+  attemptStartedAt: z.string().nullable(),
+  readyAt: z.string().nullable(),
+});
+
+const nodeDatabaseConfigSchema = z.looseObject({
+  runtime: nodeSqlRuntimeSchema.optional(),
+});
+
+const nodeAdminSchema = z.object({
+  getDatabaseConfig: z.function({
+    input: z.tuple([]),
+    output: z.promise(nodeDatabaseConfigSchema),
+  }),
+});
+
+type NodeAdmin = z.infer<typeof nodeAdminSchema>;
 
 /** Runtime check for a zero-argument method returning any value. */
-const errorReaderSchema = v.custom<() => unknown>(
-  (value) => typeof value === "function",
-);
+const errorReaderSchema = z.function();
 
 /**
  * Reads the last native SQLite initialization error when the storage
@@ -41,9 +59,9 @@ const errorReaderSchema = v.custom<() => unknown>(
  */
 function readNativeSqlInitError(storage: ISqlStorage): string | null {
   const probe = objectProperty(storage, "getLastInitError");
-  const parsed = v.safeParse(errorReaderSchema, probe);
+  const parsed = errorReaderSchema.safeParse(probe);
   if (!parsed.success) return null;
-  const error: unknown = parsed.output();
+  const error: unknown = parsed.data();
   if (!error) return null;
   return String(error);
 }
@@ -66,7 +84,7 @@ function readNativeSqlInitError(storage: ISqlStorage): string | null {
  *   보고된 런타임이며, 프로브 자체가 실패하면 `null`입니다.
  */
 async function probeNodeSqlRuntime(
-  storage: INodeSqlStorageAdmin,
+  storage: NodeAdmin,
 ): Promise<NodeSqlStorageRuntime | null> {
   try {
     const config = await storage.getDatabaseConfig();
@@ -105,7 +123,7 @@ function gateSqlSetup(): null {
  * 확인합니다.
  */
 async function shouldGateNodeSql(
-  nodeAdmin: INodeSqlStorageAdmin,
+  nodeAdmin: NodeAdmin,
 ): Promise<boolean> {
   const runtime = await probeNodeSqlRuntime(nodeAdmin);
   return runtime?.status === "unconfigured" || runtime?.status === "degraded";
@@ -151,9 +169,9 @@ export async function initSqlStorageOrGate(): Promise<ISqlStorage | null> {
     // instead of the setup/recovery gate.
     // 먼저 서버에 상태를 묻습니다. SQL이 죽어 있는 동안 `root.init` 프로브는
     // 503으로 응답하므로, 설정/복구 게이트 대신 맨 오류 경고가 뜹니다.
-    const admin = v.safeParse(nodeAdminSchema, nodeAdmin);
+    const admin = nodeAdminSchema.safeParse(nodeAdmin);
     if (!admin.success) return gateSqlSetup();
-    if (await shouldGateNodeSql(admin.output)) return gateSqlSetup();
+    if (await shouldGateNodeSql(admin.data)) return gateSqlSetup();
   }
 
   let ok = false;

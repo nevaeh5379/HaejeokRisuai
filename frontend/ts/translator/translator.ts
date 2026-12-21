@@ -1,5 +1,5 @@
 import { get } from "svelte/store";
-import * as v from "valibot";
+import { z } from "zod";
 import { globalFetch } from "../core/globalApi.svelte";
 import { isTauri, isNodeServer } from "src/ts/core/platform";
 import { alertError } from "../gui/alert";
@@ -262,15 +262,15 @@ export async function runTranslator(
   return result;
 }
 
-/** Valibot schema of a successful DeepL API response.
- * 성공한 DeepL API 응답의 valibot 스키마입니다. */
-const deeplResponseSchema = v.object({
-  translations: v.array(v.object({ text: v.string() })),
+/** Zod schema of a successful DeepL API response.
+ * 성공한 DeepL API 응답의 Zod 스키마입니다. */
+const deeplResponseSchema = z.object({
+  translations: z.array(z.object({ text: z.string() })),
 });
 
-/** Valibot schema of a successful DeepLX API response.
- * 성공한 DeepLX API 응답의 valibot 스키마입니다. */
-const deeplXResponseSchema = v.object({ data: v.string() });
+/** Zod schema of a successful DeepLX API response.
+ * 성공한 DeepLX API 응답의 Zod 스키마입니다. */
+const deeplXResponseSchema = z.object({ data: z.string() });
 
 /**
  * Translates text through the DeepL REST API.
@@ -306,11 +306,11 @@ async function translateDeepL(
 
   if (!f.ok) return "ERR::DeepL API Error" + String(f.data);
 
-  const parsed = v.safeParse(deeplResponseSchema, f.data);
+  const parsed = deeplResponseSchema.safeParse(f.data);
   if (!parsed.success) {
     throw new Error("ERR::DeepL API Error" + String(f.data));
   }
-  return parsed.output.translations[0].text;
+  return parsed.data.translations[0].text;
 }
 
 /**
@@ -371,11 +371,11 @@ async function translateDeepLX(
 
   if (!f.ok) return "ERR::DeepLX API Error" + String(f.data);
 
-  const parsed = v.safeParse(deeplXResponseSchema, f.data);
+  const parsed = deeplXResponseSchema.safeParse(f.data);
   if (!parsed.success) {
     throw new Error("ERR::DeepLX API Error" + String(f.data));
   }
-  return parsed.output.data;
+  return parsed.data.data;
 }
 
 /**

@@ -1,5 +1,4 @@
 import { get, writable } from "svelte/store";
-import { safeParse } from "valibot";
 
 import { downloadFile } from "../core/globalApi.svelte";
 import { BufferToText, selectSingleFile } from "../util/util";
@@ -465,13 +464,13 @@ export async function importColorScheme() {
 
   const string = BufferToText(uarray.data);
   try {
-    const result = safeParse(colorSchemeSchema, JSON.parse(string));
+    const result = colorSchemeSchema.safeParse(JSON.parse(string));
     if (!result.success) {
       void alertError("Invalid color scheme");
       return;
     }
     const sql = await getSqlStorage();
-    await sql.setting.set("customColorScheme", result.output);
+    await sql.setting.set("customColorScheme", result.data);
     await updateCustomColorScheme();
   } catch {
     void alertError("Invalid color scheme");

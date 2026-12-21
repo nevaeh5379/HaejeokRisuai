@@ -33,7 +33,8 @@ import {
   listColdDataKeys,
   setColdStorageItem,
 } from "../process/coldstorage/coldstorage.svelte";
-import * as v from "valibot";
+import { z } from "zod";
+import { legacyDatabaseSchema } from "../storage/database/legacyDatabaseSchema";
 import {
   buildPortableLocalBackupDatabase,
   createBackupDatabaseSnapshot,
@@ -64,10 +65,10 @@ interface DriveImageRestoreContext {
   checkImageExists: (images: string) => Promise<boolean>;
 }
 
-const DriveFileSchema = v.object({
-  mimeType: v.optional(v.string()),
-  name: v.string(),
-  id: v.string(),
+const DriveFileSchema = z.object({
+  mimeType: z.string().optional(),
+  name: z.string(),
+  id: z.string(),
 });
 
 const CLIENT_ID =
@@ -181,9 +182,9 @@ async function handleDriveRedirectCode(
  * 알 수 없는 JSON 값을 느슨한 JSON 객체로 파싱하며, 실패 시 `null`을 반환합니다.
  */
 function parseJsonObjectLike(value: unknown) {
-  const parsed = v.safeParse(v.looseObject({}), value);
+  const parsed = z.looseObject({}).safeParse(value);
   if (!parsed.success) return null;
-  return parsed.output;
+  return parsed.data;
 }
 
 type DriveJsonObject = NonNullable<ReturnType<typeof parseJsonObjectLike>>;
@@ -496,9 +497,9 @@ function collectDatabaseCandidates(
 }
 
 function parseDriveDatabaseSnapshot(value: unknown) {
-  const parsed = v.safeParse(v.looseObject({}), value);
+  const parsed = legacyDatabaseSchema.safeParse(value);
   if (!parsed.success) throw new Error("Invalid database backup");
-  return parsed.output;
+  return parsed.data;
 }
 
 type DriveDatabaseSnapshot = ReturnType<typeof parseDriveDatabaseSnapshot>;
@@ -761,12 +762,12 @@ function parseDriveFileList(value: unknown): DriveFile[] {
   if (!Array.isArray(value)) return [];
   const files: DriveFile[] = [];
   for (const item of value) {
-    const parsed = v.safeParse(DriveFileSchema, item);
+    const parsed = DriveFileSchema.safeParse(item);
     if (!parsed.success) continue;
     files.push({
-      mimeType: parsed.output.mimeType ?? "",
-      name: parsed.output.name,
-      id: parsed.output.id,
+      mimeType: parsed.data.mimeType ?? "",
+      name: parsed.data.name,
+      id: parsed.data.id,
     });
   }
   return files;

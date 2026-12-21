@@ -1,4 +1,8 @@
-import * as v from "valibot";
+import { z } from "zod";
+import {
+  triggerConditionSchema,
+  triggerEffectSchema,
+} from "../../character/cards/importTriggerSchema";
 import type { JsonObject } from "@risuai/protocol/json.ts";
 import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 import { objectProperty } from "@risuai/protocol/objectProperty.ts";
@@ -15,15 +19,7 @@ import type {
 } from "@risuai/protocol/domain/triggers.ts";
 import { decodeRPack, encodeRPack } from "../../rpack/rpack_js";
 
-const triggerConditionSchema = v.custom<triggerCondition>((value) => {
-  const obj = parseJsonObject(value);
-  return obj !== null && typeof objectProperty(obj, "type") === "string";
-});
-
-const triggerEffectSchema = v.custom<triggerEffect>((value) => {
-  const obj = parseJsonObject(value);
-  return obj !== null && typeof objectProperty(obj, "type") === "string";
-});
+const bytesSchema = z.instanceof(Uint8Array);
 
 function readString(obj: JsonObject, key: string): string | undefined {
   const value = objectProperty(obj, key);
@@ -78,13 +74,13 @@ function parseTriggerType(value: unknown): triggerscript["type"] {
 }
 
 function parseConditions(value: unknown): triggerCondition[] {
-  const parsed = v.safeParse(v.array(triggerConditionSchema), value);
-  return parsed.success ? parsed.output : [];
+  const parsed = z.array(triggerConditionSchema).safeParse(value);
+  return parsed.success ? parsed.data : [];
 }
 
 function parseEffects(value: unknown): triggerEffect[] {
-  const parsed = v.safeParse(v.array(triggerEffectSchema), value);
-  return parsed.success ? parsed.output : [];
+  const parsed = z.array(triggerEffectSchema).safeParse(value);
+  return parsed.success ? parsed.data : [];
 }
 
 function parseLoreMode(value: unknown): loreBook["mode"] {
@@ -508,16 +504,16 @@ export async function decodeRPackToBytes(
   data: Uint8Array,
 ): Promise<Uint8Array> {
   const decoded: unknown = await decodeRPack(data);
-  const parsed = v.safeParse(v.instance(Uint8Array), decoded);
+  const parsed = bytesSchema.safeParse(decoded);
   if (!parsed.success) throw new Error("Invalid encoded module data");
-  return parsed.output;
+  return parsed.data;
 }
 
 export async function encodeRPackToBytes(
   data: Uint8Array,
 ): Promise<Uint8Array> {
   const encoded: unknown = await encodeRPack(data);
-  const parsed = v.safeParse(v.instance(Uint8Array), encoded);
+  const parsed = bytesSchema.safeParse(encoded);
   if (!parsed.success) throw new Error("Invalid encoded module data");
-  return parsed.output;
+  return parsed.data;
 }

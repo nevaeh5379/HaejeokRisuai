@@ -11,7 +11,7 @@ import {
   defaultPicklist,
   defaultString,
   parseDefaults,
-} from "@risuai/protocol/domain/valibotDefaults.ts";
+} from "./zodDefaults";
 
 const coreScalarDefaults = {
   apiType: defaultString("gemini-3-flash-preview"),

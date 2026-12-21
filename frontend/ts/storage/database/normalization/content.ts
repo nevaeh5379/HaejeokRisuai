@@ -9,7 +9,7 @@ import {
   defaultString,
   mergeDefaults,
   parseDefaults,
-} from "@risuai/protocol/domain/valibotDefaults.ts";
+} from "./zodDefaults";
 
 const contentScalarDefaults = {
   sdProvider: defaultPicklist(["", ...IMAGE_PROVIDER_IDS], ""),

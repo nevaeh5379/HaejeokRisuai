@@ -7,7 +7,7 @@ import type { DatabaseSettings as Database } from "@risuai/protocol/domain/datab
 import type { JsonValue } from "@risuai/protocol/json.ts";
 import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 import { objectProperty } from "@risuai/protocol/objectProperty.ts";
-import { object, string } from "valibot";
+import { z } from "zod";
 import {
   defaultBoolean,
   defaultArray,
@@ -20,7 +20,7 @@ import {
   optionalBoolean,
   optionalString,
   parseDefaults,
-} from "@risuai/protocol/domain/valibotDefaults.ts";
+} from "./zodDefaults";
 
 const llmFormatOptions = [
   LLMFormat.OpenAICompatible,
@@ -114,7 +114,9 @@ const featureScalarDefaults = {
   showDeprecatedTriggerV2: defaultBoolean(false),
   returnCSSError: defaultBoolean(true),
   realmDirectOpen: defaultBoolean(false),
-  blockedRealmCreators: defaultArray(object({ id: string(), name: string() })),
+  blockedRealmCreators: defaultArray(
+    z.object({ id: z.string(), name: z.string() }),
+  ),
   checkCorruption: defaultBoolean(false),
   toggleConfirmRecommendedPreset: defaultBoolean(false),
   useExperimentalGoogleTranslator: defaultBoolean(false),
@@ -264,7 +266,7 @@ const fallbackModelDefaults = {
 const comfyConfigDefaults = {
   workflow: defaultString(),
   workflows: defaultArray(
-    object({
+    z.object({
       id: defaultString(),
       name: defaultString("Workflow"),
       workflow: defaultString(),

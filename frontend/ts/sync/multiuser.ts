@@ -20,9 +20,13 @@ import {
   alertWait,
 } from "../gui/alert";
 import { get } from "svelte/store";
-import * as v from "valibot";
+import { z } from "zod";
 import type { Chat as LegacyChat } from "@risuai/protocol/domain/legacy/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import {
+  legacyCharacterSchema,
+  legacyChatSchema,
+} from "../storage/database/legacyEntitySchemas";
 import { saveImage } from "../storage/files/assetPersistence";
 import { selectedCharID } from "../core/stores.svelte";
 import { sleep } from "../util/util";
@@ -64,44 +68,33 @@ interface ResponseChatSafe {
 }
 
 /**
- * Runtime record check shared by the legacy payload schemas.
- * 레거시 페이로드 스키마가 공유하는 런타임 레코드 검사입니다.
- */
-function isRecordLike(value: unknown): boolean {
-  return typeof value === "object" && value !== null;
-}
-
-const legacyCharacterSchema = v.custom<character>(isRecordLike);
-const legacyChatSchema = v.custom<LegacyChat>(isRecordLike);
-
-/**
  * Wire schema for every message type a peer may receive. The host never
  * accepts `request-chat`, matching the historical type allowlist.
  * 피어가 수신할 수 있는 모든 메시지 타입에 대한 와이어 스키마. 호스트는
  * 과거 타입 허용 목록과 일치하게 `request-chat`를 수신하지 않는다.
  */
-const reciveDataSchema = v.variant("type", [
-  v.object({ type: v.literal("receive-char"), data: legacyCharacterSchema }),
-  v.object({ type: v.literal("request-char") }),
-  v.object({
-    type: v.literal("receive-asset"),
-    id: v.string(),
-    data: v.instance(Uint8Array),
+const reciveDataSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("receive-char"), data: legacyCharacterSchema }),
+  z.object({ type: z.literal("request-char") }),
+  z.object({
+    type: z.literal("receive-asset"),
+    id: z.string(),
+    data: z.instanceof(Uint8Array),
   }),
-  v.object({
-    type: v.literal("request-chat-sync"),
+  z.object({
+    type: z.literal("request-chat-sync"),
     data: legacyChatSchema,
   }),
-  v.object({ type: v.literal("receive-chat"), data: legacyChatSchema }),
-  v.object({ type: v.literal("request-chat-safe"), id: v.string() }),
-  v.object({
-    type: v.literal("response-chat-safe"),
-    data: v.boolean(),
-    id: v.string(),
+  z.object({ type: z.literal("receive-chat"), data: legacyChatSchema }),
+  z.object({ type: z.literal("request-chat-safe"), id: z.string() }),
+  z.object({
+    type: z.literal("response-chat-safe"),
+    data: z.boolean(),
+    id: z.string(),
   }),
 ]);
 
-type ReciveData = v.InferOutput<typeof reciveDataSchema>;
+type ReciveData = z.infer<typeof reciveDataSchema>;
 
 type SafeResponseMessage = Extract<ReciveData, { type: "response-chat-safe" }>;
 
@@ -114,8 +107,8 @@ type SafeResponseMessage = Extract<ReciveData, { type: "response-chat-safe" }>;
  *   유효하지 않으면 `null`입니다.
  */
 function parseReciveData(data: unknown): ReciveData | null {
-  const parsed = v.safeParse(reciveDataSchema, data);
-  return parsed.success ? parsed.output : null;
+  const parsed = reciveDataSchema.safeParse(data);
+  return parsed.success ? parsed.data : null;
 }
 
 let conn: DataConnection | null = null;

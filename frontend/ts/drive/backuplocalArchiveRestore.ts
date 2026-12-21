@@ -1,4 +1,6 @@
-import * as v from "valibot";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { legacyDatabaseSchema } from "../storage/database/legacyDatabaseSchema";
 import { forageStorage } from "../core/globalApi.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import {
@@ -21,7 +23,7 @@ import { decodeRisuSave } from "../storage/backup/risuSave";
 import { normalizeDatabaseDefaults } from "../storage/database/databaseDefaults";
 import { restoreUpstreamPluginStorage } from "@risuai/backup-core/upstreamPluginStorage";
 import {
-  hasPortableDatabaseStreamRestore,
+  type PortableDatabaseStreamRestoreCapable,
   type PortableDatabaseStreamRestoreSession,
 } from "../storage/backup/portableDatabaseStreamRestore";
 import type { PortableDatabaseStreamManifest } from "../storage/backup/portableDatabaseStream";
@@ -95,13 +97,18 @@ export function createRestoreSessionState(): RestoreSessionState {
   };
 }
 
+type LocalBackupStreamStorage = LocalBackupSqlStorage &
+  Partial<PortableDatabaseStreamRestoreCapable>;
+
 function createArchiveDecodeCallbacks(state: RestoreSessionState) {
   return {
     async createStreamSink(): Promise<
       PortableDatabaseStreamRestoreSession | null
     > {
-      const storage: LocalBackupSqlStorage = await getSqlStorage();
-      if (!hasPortableDatabaseStreamRestore(storage)) return null;
+      const storage: LocalBackupStreamStorage = await getSqlStorage();
+      if (typeof storage.beginPortableDatabaseStreamRestore !== "function") {
+        return null;
+      }
       state.storage = storage;
       return await storage.beginPortableDatabaseStreamRestore();
     },
@@ -398,9 +405,9 @@ async function decodeLegacySnapshotBytes(
  * 디코딩된 레거시 스냅샷을 느슨한 데이터베이스 객체로 검증합니다.
  */
 function parseLegacySnapshotDatabase(value: unknown) {
-  const parsed = v.safeParse(v.looseObject({}), value);
+  const parsed = legacyDatabaseSchema.safeParse(value);
   if (!parsed.success) throw new Error("Invalid database backup");
-  return parsed.output;
+  return parsed.data;
 }
 
 async function prepareLegacyDatabaseSnapshot(
@@ -422,11 +429,11 @@ async function prepareLegacyDatabaseSnapshot(
     personas: countSnapshotArray(dbData.personas),
     modules: countSnapshotArray(dbData.modules),
     botPresets: countSnapshotArray(dbData.botPresets),
-    promptTemplate: countSnapshotArray(dbData.promptTemplate),
+    promptTemplate: countSnapshotArray(objectProperty(dbData, "promptTemplate")),
   });
   normalizeDatabaseDefaults(dbData);
   dbData.pluginCustomStorage = await restoreUpstreamPluginStorage(
-    dbData.pluginCustomStorage,
+    parseJsonObject(dbData.pluginCustomStorage) ?? undefined,
     async (key) => {
       const value: unknown = await getColdStorageItem(key);
       return value === null && !restoredColdStorageKeys.has(key)

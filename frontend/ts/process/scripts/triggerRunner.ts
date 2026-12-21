@@ -1,4 +1,8 @@
-import * as v from "valibot";
+import { z } from "zod";
+import {
+  triggerConditionSchema,
+  triggerEffectSchema,
+} from "../../character/cards/importTriggerSchema";
 import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
@@ -65,15 +69,8 @@ const TRIGGER_TYPES = new Set([
   "request",
 ]);
 
-const conditionSchema = v.custom<triggerCondition>((value) => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  return typeof objectProperty(value, "type") === "string";
-});
-
-const effectSchema = v.custom<triggerEffect>((value) => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  return typeof objectProperty(value, "type") === "string";
-});
+const conditionSchema = triggerConditionSchema;
+const effectSchema = triggerEffectSchema;
 
 function parseTriggerType(value: unknown): triggerscript["type"] | null {
   if (typeof value !== "string" || !TRIGGER_TYPES.has(value)) return null;
@@ -102,14 +99,14 @@ function readStringArrayValue(value: unknown): string[] | undefined {
 
 function parseConditionArray(value: unknown): triggerCondition[] | null {
   if (!Array.isArray(value)) return null;
-  const parsed = v.safeParse(v.array(conditionSchema), value);
-  return parsed.success ? parsed.output : null;
+  const parsed = z.array(conditionSchema).safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function parseEffectArray(value: unknown): triggerEffect[] | null {
   if (!Array.isArray(value)) return null;
-  const parsed = v.safeParse(v.array(effectSchema), value);
-  return parsed.success ? parsed.output : null;
+  const parsed = z.array(effectSchema).safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function parseTriggerCore(value: object): triggerscript | null {

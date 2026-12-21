@@ -1,5 +1,5 @@
 import { defaultColorScheme } from "@risuai/protocol/domain/colorScheme.ts";
-import { fallback, object, picklist, type InferOutput } from "valibot";
+import { z } from "zod";
 import { LLMFormat } from "../../../model/types";
 import type { DatabaseSettings as Database } from "@risuai/protocol/domain/database.ts";
 import {
@@ -20,7 +20,7 @@ import {
   defaultStringArray,
   mergeDefaults,
   parseDefaults,
-} from "@risuai/protocol/domain/valibotDefaults.ts";
+} from "./zodDefaults";
 
 const providerScalarDefaults = {
   classicMaxWidth: defaultBoolean(false),
@@ -36,14 +36,14 @@ const providerScalarDefaults = {
   chatLimitSize: defaultNumber(-1),
   animationSpeed: defaultNumber(0.4),
   colorSchemeName: defaultString("default"),
-  hypaModel: fallback(
-    picklist([
+  hypaModel: defaultPicklist(
+    [
       "custom",
       "ada",
       "openai3small",
       "openai3large",
       "voyageContext3",
-    ]),
+    ],
     "openai3small",
   ),
   mancerHeader: defaultString(),
@@ -129,7 +129,7 @@ const colorSchemeDefaults = {
   textcolor2: defaultString(defaultColorScheme.textcolor2),
   darkBorderc: defaultString(defaultColorScheme.darkBorderc),
   darkbutton: defaultString(defaultColorScheme.darkbutton),
-  type: fallback(picklist(["light", "dark"]), defaultColorScheme.type),
+  type: defaultPicklist(["light", "dark"], defaultColorScheme.type),
 };
 
 const providerNestedDefaults = {
@@ -144,14 +144,14 @@ const providerNestedDefaults = {
   openrouterProvider: defaultLooseObject(openRouterProviderDefaults),
 };
 
-export const providerDefaultsSchema = object({
+export const providerDefaultsSchema = z.object({
   ...providerScalarDefaults,
   ...localNetworkDefaults,
   ...providerNestedDefaults,
   customColorScheme: defaultLooseObject(colorSchemeDefaults),
 });
 
-export type ProviderValidatedDefaults = InferOutput<
+export type ProviderValidatedDefaults = z.infer<
   typeof providerDefaultsSchema
 >;
 

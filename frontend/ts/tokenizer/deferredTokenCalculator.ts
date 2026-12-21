@@ -1,10 +1,17 @@
-import * as v from "valibot";
+import { z } from "zod";
+
+export type TokenResult = { [key: string]: number | null };
+
+const tokenResultSchema = z.record(
+  z.string(),
+  z.union([z.number(), z.null()]),
+);
 
 export type TokenSource = Record<string, string | null | undefined>;
 
-interface DeferredTokenCalculatorOptions<T extends TokenSource> {
+interface DeferredTokenCalculatorOptions {
   calculate: (text: string) => Promise<number>;
-  apply: (tokens: { [K in keyof T]: number | null }) => void;
+  apply: (tokens: TokenResult) => void;
   requestFrame?: (callback: () => void) => number;
   cancelFrame?: (handle: number) => void;
   requestIdle?: (
@@ -30,7 +37,7 @@ export interface DeferredTokenCalculator<T extends TokenSource> {
  */
 interface CalculatorContext<T extends TokenSource> {
   calculate: (text: string) => Promise<number>;
-  apply: (tokens: { [K in keyof T]: number | null }) => void;
+  apply: (tokens: TokenResult) => void;
   requestFrame: (callback: () => void) => number;
   cancelFrame: (handle: number) => void;
   requestIdle: (
@@ -43,10 +50,9 @@ interface CalculatorContext<T extends TokenSource> {
   ) => ReturnType<typeof setTimeout>;
   clearTimer: (handle: ReturnType<typeof setTimeout>) => void;
   debounceMs: number;
-  tokensSchema: v.GenericSchema<{ [K in keyof T]: number | null }>;
   desired: T | undefined;
   appliedSource: T | undefined;
-  appliedTokens: { [K in keyof T]: number | null } | undefined;
+  appliedTokens: TokenResult | undefined;
   generation: number;
   initialScheduled: boolean;
   initialStarted: boolean;
@@ -54,14 +60,6 @@ interface CalculatorContext<T extends TokenSource> {
   frameHandle: number | undefined;
   idleHandle: number | ReturnType<typeof setTimeout> | undefined;
   timerHandle: ReturnType<typeof setTimeout> | undefined;
-}
-
-/**
- * Runtime record check shared by the token result payload schemas.
- * 토큰 결과 페이로드 스키마가 공유하는 런타임 레코드 검사입니다.
- */
-function isRecordLike(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -118,7 +116,7 @@ async function runCalculator<T extends TokenSource>(
   context.initialStarted = true;
   const runGeneration = context.generation;
   const source = { ...context.desired };
-  const result = v.parse(context.tokensSchema, {});
+  const result = tokenResultSchema.parse({});
 
   for (const key in source) {
     if (isDisposed(context) || runGeneration !== context.generation) return;
@@ -168,8 +166,8 @@ function scheduleInitialRun<T extends TokenSource>(
 function collectChangedKeys<T extends TokenSource>(
   context: CalculatorContext<T>,
   source: T,
-): string[] | null {
-  let changedKeys: string[] | null = null;
+): (keyof T)[] | null {
+  let changedKeys: (keyof T)[] | null = null;
   for (const key in source) {
     if (!context.desired || context.desired[key] !== source[key]) {
       if (!changedKeys) changedKeys = [];
@@ -177,27 +175,6 @@ function collectChangedKeys<T extends TokenSource>(
     }
   }
   return changedKeys;
-}
-
-/**
- * Converts validated runtime key strings into the public `(keyof T)[]`
- * type via a Valibot custom schema.
- * 검증된 런타임 키 문자열을 Valibot 커스텀 스키마로 공개 `(keyof T)[]`
- * 타입으로 변환합니다.
- *
- * @param keys - Validated key strings. 검증된 키 문자열입니다.
- * @returns Keys typed as `keyof T`. `keyof T` 타입의 키들입니다.
- */
-function toKeyTypeKeys<T extends TokenSource>(keys: string[]): (keyof T)[] {
-  return v.parse(v.custom<(keyof T)[]>(isStringArray), keys);
-}
-
-/**
- * Runtime array-of-strings check for the key conversion schema.
- * 키 변환 스키마를 위한 런타임 문자열 배열 검사입니다.
- */
-function isStringArray(value: unknown): boolean {
-  return Array.isArray(value);
 }
 
 /**
@@ -223,16 +200,16 @@ function updateCalculator<T extends TokenSource>(
 
   if (!context.initialScheduled) {
     scheduleInitialRun(context);
-    return toKeyTypeKeys(changedKeys);
+    return changedKeys;
   }
-  if (!context.initialStarted) return toKeyTypeKeys(changedKeys);
+  if (!context.initialStarted) return changedKeys;
 
   if (context.timerHandle !== undefined) context.clearTimer(context.timerHandle);
   context.timerHandle = context.setTimer(() => {
     context.timerHandle = undefined;
     void runCalculator(context);
   }, context.debounceMs);
-  return toKeyTypeKeys(changedKeys);
+  return changedKeys;
 }
 
 /**
@@ -253,7 +230,7 @@ function disposeCalculator<T extends TokenSource>(
   if (context.timerHandle !== undefined) context.clearTimer(context.timerHandle);
 }
 
-export function createDeferredTokenCalculator<T extends TokenSource>({
+export function createDeferredTokenCalculator<T extends TokenSource = TokenSource>({
   calculate,
   apply,
   requestFrame = (callback) => requestAnimationFrame(callback),
@@ -273,7 +250,7 @@ export function createDeferredTokenCalculator<T extends TokenSource>({
   setTimer = (callback, delay) => globalThis.setTimeout(callback, delay),
   clearTimer = (handle) => globalThis.clearTimeout(handle),
   debounceMs = 150,
-}: DeferredTokenCalculatorOptions<T>): DeferredTokenCalculator<T> {
+}: DeferredTokenCalculatorOptions): DeferredTokenCalculator<T> {
   const context: CalculatorContext<T> = {
     calculate,
     apply,
@@ -284,7 +261,6 @@ export function createDeferredTokenCalculator<T extends TokenSource>({
     setTimer,
     clearTimer,
     debounceMs,
-    tokensSchema: v.custom<{ [K in keyof T]: number | null }>(isRecordLike),
     desired: undefined,
     appliedSource: undefined,
     appliedTokens: undefined,

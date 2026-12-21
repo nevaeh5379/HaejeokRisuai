@@ -102,7 +102,7 @@ const triggerEffectSchema = z.union([
   z.looseObject({ type: z.literal("v2GetRequestStateRole"), outputVar: z.string(), index: z.string(), indexType: z.enum(["var", "value"]), indent: z.number(), }),
   z.looseObject({ type: z.literal("v2SetRequestStateRole"), value: z.string(), valueType: z.enum(["var", "value"]), index: z.string(), indexType: z.enum(["var", "value"]), indent: z.number(), }),
   z.looseObject({ type: z.literal("v2GetRequestStateLength"), outputVar: z.string(), indent: z.number(), }),
-  z.looseObject({ type: z.literal("v2IfAdvanced"), targetType: z.enum(["var", "value"]), target: z.string(), sourceType: z.enum(["var", "value"]), source: z.string(), indent: z.number(), }),
+  z.looseObject({ type: z.literal("v2IfAdvanced"), condition: z.enum(["=", "!=", ">", "<", ">=", "<=", "≒", "∋", "∈", "∌", "∉", "≡"]), targetType: z.enum(["var", "value"]), target: z.string(), sourceType: z.enum(["var", "value"]), source: z.string(), indent: z.number(), }),
   z.looseObject({ type: z.literal("v2QuickSearchChat"), value: z.string(), valueType: z.enum(["var", "value"]), condition: z.enum(["loose", "strict", "regex"]), depth: z.string(), depthType: z.enum(["var", "value"]), outputVar: z.string(), indent: z.number(), }),
   z.looseObject({ type: z.literal("v2StopPromptSending"), indent: z.number(), }),
   z.looseObject({ type: z.literal("v2Tokenize"), indent: z.number(), value: z.string(), valueType: z.enum(["var", "value"]), outputVar: z.string(), }),

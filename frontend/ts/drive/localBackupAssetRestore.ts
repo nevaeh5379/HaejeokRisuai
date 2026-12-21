@@ -4,7 +4,7 @@ import {
   writeItemsConcurrently,
   type RestoredAssetBatch,
 } from "@risuai/backup-core/restoreBatch";
-import * as v from "valibot";
+import { z } from "zod";
 import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { forageStorage } from "../core/globalApi.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
@@ -55,12 +55,12 @@ async function writeTauriAssetBatch(
  */
 function parseForageIdbInfo(value: unknown): ForageIdbInfo | null {
   if (typeof IDBDatabase !== "function") return null;
-  const schema = v.object({
-    db: v.instance(IDBDatabase),
-    storeName: v.string(),
+  const schema = z.object({
+    db: z.instanceof(IDBDatabase),
+    storeName: z.string(),
   });
-  const parsed = v.safeParse(schema, value);
-  return parsed.success ? parsed.output : null;
+  const parsed = schema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 async function getLocalForageIdb(): Promise<ForageIdbInfo | null> {

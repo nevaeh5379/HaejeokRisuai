@@ -5,7 +5,6 @@
     import { alertError } from "src/ts/gui/alert";
     import { BufferToText, selectSingleFile } from "src/ts/util/util";
     import { downloadFile } from "src/ts/core/globalApi.svelte";
-    import { safeParse } from "valibot";
     import { colorSchemeSchema } from "@risuai/protocol/domain/colorScheme.ts";
     import {
         defaultColorScheme,
@@ -114,16 +113,15 @@
         const file = await selectSingleFile(["json"]);
         if (file == null) return;
         try {
-            const result = safeParse(
-                colorSchemeSchema,
+            const result = colorSchemeSchema.safeParse(
                 JSON.parse(BufferToText(file.data)),
             );
             if (!result.success) {
                 alertError("Invalid color scheme");
                 return;
             }
-            customColorScheme = result.output;
-            await persistColorScheme(result.output);
+            customColorScheme = result.data;
+            await persistColorScheme(result.data);
         } catch {
             alertError("Invalid color scheme");
         }

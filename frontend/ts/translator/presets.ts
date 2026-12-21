@@ -3,7 +3,7 @@ import {
   encode as encodeMsgpack,
 } from "msgpackr/index-no-eval";
 import * as fflate from "fflate";
-import * as v from "valibot";
+import { z } from "zod";
 import { decodeRPack, encodeRPack } from "src/ts/rpack/rpack_js.js";
 
 import type { TranslatorPreset } from "../../../shared/protocol/domain/translatorPresets.ts";
@@ -201,11 +201,13 @@ export function getCurrentTranslatorPresetFromState<
   return parsedPreset;
 }
 
+const bytesSchema = z.instanceof(Uint8Array);
+
 async function decodeRPackBytes(data: Uint8Array): Promise<Uint8Array> {
   const decoded: unknown = await decodeRPack(data);
-  const parsed = v.safeParse(v.instance(Uint8Array), decoded);
+  const parsed = bytesSchema.safeParse(decoded);
   if (!parsed.success) throw new Error("Invalid translator preset file.");
-  return parsed.output;
+  return parsed.data;
 }
 
 async function decodeEncryptedTranslatorPresetFile(

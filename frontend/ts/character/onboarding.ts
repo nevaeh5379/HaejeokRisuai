@@ -1,6 +1,6 @@
 import type { ChatExecutionTarget } from "../process/request/requestContracts";
 import { v4 } from "uuid";
-import * as v from "valibot";
+import { z } from "zod";
 import type {
   CharacterOnboarding,
   groupChat,
@@ -145,8 +145,8 @@ function coerceString(value: unknown): string {
 /** Parses a raw value into an array of unknowns, empty when not an array.
  * 배열이 아닌 경우 빈 배열이 되는 미지 값 배열 파싱입니다. */
 function toUnknownArray(value: unknown) {
-  const parsed = v.safeParse(v.array(v.unknown()), value);
-  return parsed.success ? parsed.output : [];
+  const parsed = z.array(z.unknown()).safeParse(value);
+  return parsed.success ? parsed.data : [];
 }
 
 /** Coerces one raw onboarding question into a well-formed shape.
