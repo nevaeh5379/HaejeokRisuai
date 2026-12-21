@@ -20,9 +20,6 @@
 
     async function getLocalStorage() {
         const storage = await getSqlStorage()
-        if (!storage.table.list || !storage.table.data) {
-            throw new Error('This local SQL backend does not support table exploration')
-        }
         if (!storage.isEnabled() && !(await storage.init())) {
             throw new Error('Local SQL storage failed to initialize')
         }
@@ -34,7 +31,7 @@
         error = ''
         try {
             const storage = await getLocalStorage()
-            tables = await storage.table.list!()
+            tables = await storage.table.list()
         } catch (err) {
             error = `${err}`
             tables = []
@@ -55,15 +52,15 @@
         }
     ): Promise<NodePostgresTableData> {
         const storage = await getLocalStorage()
-        return storage.table.data!(table, options)
+        return storage.table.data(table, options)
     }
 
     onMount(() => {
-        refreshTables()
+        void refreshTables()
     })
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && close()} />
+<svelte:window onkeydown={(event: KeyboardEvent) => { if (event.key === 'Escape') close(); }} />
 
 <div
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-3 md:p-5 lg:p-6"

@@ -11,15 +11,15 @@
     import OptionInput from 'src/lib/UI/GUI/OptionInput.svelte';
 import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 
-    const auxModelKeys = ['memory', 'emotion', 'translate', 'otherAx'] as const
-    type AuxModelKey = typeof auxModelKeys[number]
+    type AuxModelKey = 'memory' | 'emotion' | 'translate' | 'otherAx'
 
     const activePresetQuery = createSqlQuery({
         domains: ["preset"],
         query: async () => {
             const sql = await getSqlStorage();
             const active = await sql.preset.active.get();
-            const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+            const first = (await sql.preset.list({ offset: 0, limit: 1 })).at(0);
+            const targetId = active?.id ?? first?.id ?? null;
             if (!targetId) return null;
             const fields = await sql.preset.read(
                 targetId,
@@ -89,17 +89,36 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
         },
     }
 
+    /**
+     * Returns the auxiliary model key matching a parameter key, or `null`.
+     * 매개변수 키와 일치하는 보조 모델 키를 반환하거나, 없으면 `null`을 반환합니다.
+     *
+     * @param key - Parameter key to match. 일치시킬 매개변수 키입니다.
+     * @returns Matched auxiliary model key, or `null` when there is none. 일치한 보조 모델 키, 없으면 `null`입니다.
+     */
+    function auxModelForKey(key: string): AuxModelKey | null {
+        switch (key) {
+            case 'memory':
+                return 'memory'
+            case 'emotion':
+                return 'emotion'
+            case 'translate':
+                return 'translate'
+            case 'otherAx':
+                return 'otherAx'
+            default:
+                return null
+        }
+    }
+
     let effectiveModel = $derived.by(() => {
         const preset = activePreset
         if (!preset) return ''
         if (!paramKey) return preset.subModel
-        if (auxModelKeys.includes(paramKey as AuxModelKey)) {
-            if (preset.seperateModelsForAxModels) {
-                return preset.seperateModels[paramKey as AuxModelKey] || preset.subModel
-            }
-            return preset.subModel
-        }
-        return paramKey
+        const auxModel = auxModelForKey(paramKey)
+        if (auxModel === null) return paramKey
+        if (!preset.seperateModelsForAxModels) return preset.subModel
+        return preset.seperateModels[auxModel] || preset.subModel
     })
     let modelInfo = $derived(getModelInfo(effectiveModel))
 
@@ -120,7 +139,7 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
     })
 </script>
 
-<span class="text-textcolor">{m.thinkingType() ?? 'Thinking Mode'}</span>
+<span class="text-textcolor">{m.thinkingType()}</span>
 <SelectInput bind:value={thinkingTypeBinding.value}>
     <OptionInput value="off">Off</OptionInput>
     <OptionInput value="budget">Budget (Manual Tokens)</OptionInput>
@@ -131,9 +150,9 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
     <SliderInput min={0} max={64000} marginBottom step={200} fixed={0} bind:value={thinkingTokensBinding.value} disableable/>
 {/if}
 {#if value.thinking_type === 'adaptive'}
-    <span class="text-textcolor">{m.adaptiveThinkingEffort() ?? 'Adaptive Thinking Effort'}</span>
+    <span class="text-textcolor">{m.adaptiveThinkingEffort()}</span>
     <SelectInput bind:value={adaptiveThinkingEffortBinding.value}>
-        {#each adaptiveThinkingEffortOptions as option}
+        {#each adaptiveThinkingEffortOptions as option (option.value)}
             <OptionInput value={option.value}>{option.label}</OptionInput>
         {/each}
     </SelectInput>

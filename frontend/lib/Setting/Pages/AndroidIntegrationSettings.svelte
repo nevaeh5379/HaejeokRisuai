@@ -56,16 +56,44 @@
         void refreshAndroidNativeSurfaces();
     }
 
+    /**
+     * Builds the status message for a widget pin request result.
+     * 위젯 고정 요청 결과에 대한 상태 메시지를 만듭니다.
+     *
+     * @param supported - Whether the launcher supports widget pin requests. 런처가 위젯 고정 요청을 지원하는지 여부입니다.
+     * @param accepted - Whether the launcher accepted the request. 런처가 요청을 받았는지 여부입니다.
+     * @returns Localized status message. 지역화된 상태 메시지입니다.
+     */
+    function widgetStatus(supported: boolean, accepted: boolean): string {
+        if (!supported) {
+            return ko ? '이 런처는 앱의 위젯 추가 요청을 지원하지 않습니다.' : 'This launcher does not support widget pin requests.';
+        }
+        if (accepted) {
+            return ko ? '홈 화면 위젯 추가 요청을 보냈습니다.' : 'Widget pin request sent.';
+        }
+        return ko ? '런처가 위젯 추가 요청을 받지 않았습니다.' : 'The launcher did not accept the widget request.';
+    }
+
+    /**
+     * Builds the status message for a Quick Settings tile request result.
+     * 빠른 설정 타일 요청 결과에 대한 상태 메시지를 만듭니다.
+     *
+     * @param supported - Whether programmatic tile requests are supported. 프로그래밍 방식 타일 요청이 지원되는지 여부입니다.
+     * @returns Localized status message. 지역화된 상태 메시지입니다.
+     */
+    function tileStatus(supported: boolean): string {
+        if (supported) {
+            return ko ? '빠른 설정 타일 추가 요청을 보냈습니다.' : 'Quick Settings tile request sent.';
+        }
+        return ko ? 'Android 13 이상에서 앱이 타일 추가를 요청할 수 있습니다.' : 'Programmatic tile requests require Android 13 or newer.';
+    }
+
     async function addWidget(type: AndroidWidgetType) {
         busy = true;
         try {
             await refreshAndroidNativeSurfaces();
             const result = await requestAndroidWidget(type);
-            status = result.supported
-                ? (result.accepted
-                    ? (ko ? '홈 화면 위젯 추가 요청을 보냈습니다.' : 'Widget pin request sent.')
-                    : (ko ? '런처가 위젯 추가 요청을 받지 않았습니다.' : 'The launcher did not accept the widget request.'))
-                : (ko ? '이 런처는 앱의 위젯 추가 요청을 지원하지 않습니다.' : 'This launcher does not support widget pin requests.');
+            status = widgetStatus(result.supported, result.accepted);
         } finally {
             busy = false;
         }
@@ -75,9 +103,7 @@
         busy = true;
         try {
             const result = await requestAndroidQuickSettingsTile();
-            status = result.supported
-                ? (ko ? '빠른 설정 타일 추가 요청을 보냈습니다.' : 'Quick Settings tile request sent.')
-                : (ko ? 'Android 13 이상에서 앱이 타일 추가를 요청할 수 있습니다.' : 'Programmatic tile requests require Android 13 or newer.');
+            status = tileStatus(result.supported);
         } finally {
             busy = false;
         }

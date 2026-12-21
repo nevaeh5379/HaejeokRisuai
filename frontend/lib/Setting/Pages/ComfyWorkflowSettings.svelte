@@ -75,7 +75,7 @@
   const workflows = $derived(config.workflows ?? []);
   const selected = $derived(
     workflows.find((item) => item.id === config.selectedWorkflowId) ??
-      workflows[0],
+      workflows.at(0),
   );
   let busy = $state(false);
   let serverFiles = $state<string[]>([]);
@@ -85,7 +85,7 @@
   let phase = $state("");
   $effect(() => {
     // Changing servers invalidates the previously fetched file list.
-    comfyUiUrl;
+    void comfyUiUrl;
     serverFiles = [];
     serverFile = "";
     listed = false;
@@ -192,17 +192,19 @@
     if (
       item.workflow !== original ||
       !workflows.some((entry) => entry.id === item.id)
-    )
+    ) {
       return;
+    }
     item.workflow = workflow;
     alertNormal(m.comfyWorkflows_converted());
   }
   async function removeSelected() {
     const id = selected?.id;
-    if (!id || !(await alertConfirm(m.comfyWorkflows_removeConfirm())))
+    if (!id || !(await alertConfirm(m.comfyWorkflows_removeConfirm()))) {
       return;
+    }
     config.workflows = workflows.filter((item) => item.id !== id);
-    config.selectedWorkflowId = config.workflows[0]?.id ?? "";
+    config.selectedWorkflowId = config.workflows.at(0)?.id ?? "";
     config.workflow = "";
   }
 </script>
@@ -210,7 +212,7 @@
 <div class="flex flex-col gap-2 mb-4">
   <span class="text-textcolor">{m.comfyWorkflows_saved()}</span>
   {#if selected}
-    <SelectInput size="sm" value={selected.id} disabled={busy} onchange={(event) => config.selectedWorkflowId = event.currentTarget.value}>
+    <SelectInput size="sm" value={selected.id} disabled={busy} onchange={(event: Event & { currentTarget: EventTarget & HTMLSelectElement }) => { config.selectedWorkflowId = event.currentTarget.value; }}>
       {#each workflows as item (item.id)}
         <OptionInput value={item.id}>{item.name}</OptionInput>
       {/each}
@@ -239,7 +241,7 @@
   <button class={buttonClass} disabled={busy} onclick={() => run(listServer)}>{m.comfyWorkflows_load()}</button>
   {#if serverFiles.length}
     <SelectInput size="sm" bind:value={serverFile} disabled={busy}>
-      {#each serverFiles as file}<OptionInput value={file}>{file}</OptionInput>{/each}
+      {#each serverFiles as file (file)}<OptionInput value={file}>{file}</OptionInput>{/each}
     </SelectInput>
     <button class={buttonClass} disabled={busy || !serverFile} onclick={() => run(importServer)}>{m.comfyWorkflows_importServer()}</button>
   {:else if listed}

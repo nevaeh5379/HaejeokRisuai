@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { safeStructuredClone } from "src/ts/util/polyfill";
     interface CustomTree {
         name: string; // dom name, like div, span, etc. for component, we use 'component'
         type: string; // type, used for identifying in editor
@@ -140,28 +141,6 @@
         })
     }
 
-    function HTMLtoTree(html:string){
-        let parser = new DOMParser()
-        let doc = parser.parseFromString(html, 'text/html')
-        let body = doc.body
-        let tree:CustomTree[] = []
-        let children = body.children
-        for(let i = 0; i < children.length; i++){
-            let child = children[i]
-            let treeChild:CustomTree = {
-                name: child.tagName.toLowerCase(),
-                type: child.tagName.toLowerCase(),
-                class: child.className.split(" "),
-                children: []
-            }
-            if(child.children.length > 0){
-                treeChild.children = HTMLtoTree(child.innerHTML)
-            }
-            tree.push(treeChild)
-        }
-        return tree
-    }
-
     function addContainerToTree(container:CustomTree, treeChain:string){
 
         if(treeChain === 'root'){
@@ -183,34 +162,10 @@
         
     }
 
-    function treeToHTML(tree:CustomTree[], indent:number = 0){
-        let html = ""
-        const noClosingTag = ["img", "input", "br", "hr"]
-        const ind = "    ".repeat(indent)
-        tree.forEach(child => {
-            if(child.class.length > 0){
-                html += `${ind}<${child.name} class="${child.class.join(" ")}">\n`
-            }
-            else{
-                html += `${ind}<${child.name}>\n`
-            }
-
-            if(noClosingTag.includes(child.name)){
-                return
-            }
-
-            if(child.children.length > 0){
-                html += treeToHTML(child.children, indent + 1)
-            }
-            html += `${ind}</${child.name}>\n`
-        })
-        return html
-    }
-
     interface Props{
         oncontextmenu?: (event: MouseEvent & {
             currentTarget: EventTarget & HTMLDivElement;
-        }) => any
+        }) => void
     }
 
     let {
@@ -253,14 +208,14 @@
 
     </div>
     {#if subMenu === 0}
-        {#each builtComponentTrees as component, i}
+        {#each builtComponentTrees as component (component.type)}
             <button class="p-2 border border-black rounded-sm" onclick={() => {
                 addContainerToTree(safeStructuredClone(component), selectedContatiner)
                 renderMainTree(tree)
             }}>{component.type}</button>
         {/each}
     {:else if subMenu === 1}
-        {#each builtContainerTrees as container, i}
+        {#each builtContainerTrees as container (container.type)}
             <button class="p-2 border border-black rounded-sm" onclick={() => {
                 addContainerToTree(safeStructuredClone(container), selectedContatiner)
                 renderMainTree(tree)

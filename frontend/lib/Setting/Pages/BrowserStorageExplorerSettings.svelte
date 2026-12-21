@@ -34,6 +34,25 @@
 
     const isImage = (key: string) => /\.(png|jpe?g|webp|gif|svg|avif)$/i.test(key)
     const isAudio = (key: string) => /\.(mp3|wav|ogg|flac|aac|m4a|webm)$/i.test(key)
+    const filterOptions: ReadonlyArray<readonly [FilterType, string]> = [
+        ['all', 'All'],
+        ['image', 'Images'],
+        ['audio', 'Audio'],
+        ['other', 'Other'],
+    ]
+
+    /**
+     * Returns the human-readable kind label for an asset key.
+     * 자산 키에 대한 사람이 읽을 수 있는 종류 레이블을 반환합니다.
+     *
+     * @param key - Asset key to classify. 분류할 자산 키입니다.
+     * @returns Kind label for display. 표시할 종류 레이블입니다.
+     */
+    function assetKindLabel(key: string): string {
+        if (isImage(key)) return 'Image'
+        if (isAudio(key)) return 'Audio'
+        return 'Asset'
+    }
 
     const filteredKeys = $derived.by(() => {
         const query = search.trim().toLowerCase()
@@ -64,9 +83,9 @@
             await forageStorage.Init()
             keys = (await forageStorage.listAssetKeys('assets/'))
                 .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
-            const estimate = await navigator.storage?.estimate?.()
-            storageUsage = estimate?.usage ?? null
-            storageQuota = estimate?.quota ?? null
+            const estimate = await navigator.storage.estimate()
+            storageUsage = estimate.usage ?? null
+            storageQuota = estimate.quota ?? null
         } catch (err) {
             error = `${err}`
             keys = []
@@ -106,7 +125,7 @@
     onDestroy(clearPreview)
 </script>
 
-<svelte:window onkeydown={(event) => event.key === 'Escape' && (previewKey ? clearPreview() : close())} />
+<svelte:window onkeydown={(event: KeyboardEvent) => { if (event.key === 'Escape') { if (previewKey) { clearPreview(); } else { close(); } } }} />
 
 <div
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-0 sm:p-3 md:p-5"
@@ -152,14 +171,14 @@
                 />
             </div>
             <div class="flex items-center gap-1 rounded-lg border border-darkborderc bg-darkbg p-1 text-xs">
-                {#each [['all', 'All'], ['image', 'Images'], ['audio', 'Audio'], ['other', 'Other']] as item}
+                {#each filterOptions as [filterValue, filterLabel] (filterValue)}
                     <button
-                        class="rounded-md px-2.5 py-1.5 {filter === item[0] ? 'bg-selected text-textcolor' : 'text-textcolor2 hover:text-textcolor'}"
+                        class="rounded-md px-2.5 py-1.5 {filter === filterValue ? 'bg-selected text-textcolor' : 'text-textcolor2 hover:text-textcolor'}"
                         onclick={() => {
-                            filter = item[0] as FilterType
+                            filter = filterValue
                             page = 1
                         }}
-                    >{item[1]}</button>
+                    >{filterLabel}</button>
                 {/each}
             </div>
             <span class="text-xs text-textcolor2">{filteredKeys.length.toLocaleString()} / {keys.length.toLocaleString()}</span>
@@ -196,7 +215,7 @@
                             <button class="min-w-0 flex-1 text-left" onclick={() => openPreview(key)}>
                                 <div class="truncate font-mono text-xs text-textcolor" title={key}>{key}</div>
                                 <div class="mt-1 text-[11px] text-textcolor2">
-                                    {isImage(key) ? 'Image' : isAudio(key) ? 'Audio' : 'Asset'}
+                                    {assetKindLabel(key)}
                                 </div>
                             </button>
                             <button
@@ -212,8 +231,8 @@
                 <div class="sticky bottom-0 mt-3 flex items-center justify-between gap-3 rounded-xl border border-darkborderc bg-darkbg/95 p-2.5 text-xs text-textcolor2 backdrop-blur-sm">
                     <select
                         value={pageSize}
-                        onchange={(event) => {
-                            pageSize = Number((event.currentTarget as HTMLSelectElement).value)
+                        onchange={(event: Event & { currentTarget: EventTarget & HTMLSelectElement }) => {
+                            pageSize = Number(event.currentTarget.value)
                             page = 1
                         }}
                         class="rounded-md border border-darkborderc bg-bgcolor px-2 py-1 text-textcolor"
