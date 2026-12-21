@@ -1,13 +1,9 @@
 <script lang="ts">
     import {
-        X,
-        Pencil,
-        FileText,
         ChevronLeft,
         ChevronRight,
         Image as ImageIcon,
         MoreHorizontal,
-        MoreVertical,
         Copy,
         FileCode,
         Download,
@@ -16,31 +12,26 @@
         CheckSquare,
         Square,
         RefreshCw,
-        ZoomIn,
-        ZoomOut,
-        Maximize,
-        RotateCcw,
         Eye,
-        Palette,
-        ArrowLeftRight,
-        FileOutput,
-        SlidersHorizontal,
         Check,
     } from '@lucide/svelte'
+    import { SvelteSet } from 'svelte/reactivity'
     import { fade } from 'svelte/transition'
     import Button from 'src/lib/UI/GUI/Button.svelte'
-    import SelectInput from 'src/lib/UI/GUI/SelectInput.svelte'
     import LogContainer from './LogContainer.svelte'
+    import LogExporterMobileHeader from './LogExporterMobileHeader.svelte'
+    import LogExporterPreviewToolbar from './LogExporterPreviewToolbar.svelte'
     import SettingsPanel from './SettingsPanel.svelte'
     import { logExporterStore } from 'src/ts/logexporter/store.svelte'
     import { collectLogData } from 'src/ts/logexporter/chatData.svelte'
     import { loadCharSettings, saveCharSettings, mergeWithDefaults } from 'src/ts/logexporter/settings.svelte'
-    import { resolveEffectiveColor, EXPORT_FORMAT_OPTIONS } from 'src/ts/logexporter/constants'
+    import { resolveEffectiveColor } from 'src/ts/logexporter/constants'
     import { saveAsImage } from 'src/ts/logexporter/imageService'
     import { generateExport } from 'src/ts/logexporter/htmlGenerator'
     import { copyToClipboard, saveAsFile, sanitizeFilename } from 'src/ts/logexporter/fileService'
     import { clearBatchCache, clearImageUrlCache } from 'src/ts/logexporter/messageRenderer'
     import { alertError } from 'src/ts/gui/alert'
+    import { parseLogExporterBackup } from './LogExporterHelpers'
     import type {
         ColorPalette,
         ExportFormat,
@@ -127,8 +118,9 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
             settings = mergeWithDefaults(saved)
             fitToViewport()
         } catch (e) {
-            if ((e as Error).message !== 'cancelled') {
-                loadError = (e as Error).message || String(e)
+            const message = describeError(e)
+            if (message !== 'cancelled') {
+                loadError = message
             }
         } finally {
             isLoading = false
@@ -188,7 +180,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
 
     // ── Selection ────────────────────────────────────────────────────────
     function handleSelect(index: number, e: MouseEvent) {
-        const next = new Set(selectedIndices)
+        const next = new SvelteSet(selectedIndices)
         if (e.shiftKey && lastSelectedIndex !== null) {
             const [a, b] = [lastSelectedIndex, index].sort((x, y) => x - y)
             for (let i = a; i <= b; i++) next.add(i)
@@ -204,7 +196,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
     function selectAll() { selectedIndices = new Set(visibleMessages.map((_, i) => i)); moreMenuOpen = false }
     function deselectAll() { selectedIndices = new Set(); moreMenuOpen = false }
     function invertSelection() {
-        const next = new Set<number>()
+        const next = new SvelteSet<number>()
         visibleMessages.forEach((_, i) => { if (!selectedIndices.has(i)) next.add(i) })
         selectedIndices = next
         moreMenuOpen = false
@@ -216,6 +208,18 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
         allMessages = allMessages.filter((m) => !doomed.has(m))
         selectedIndices = new Set()
         clearBatchCache()
+    }
+
+    function handleMessageDelete(index: number) {
+        const target = visibleMessages.at(index)
+        if (target) allMessages = allMessages.filter((m) => m !== target)
+        clearBatchCache()
+    }
+
+    function toggleParticipant(name: string, excluded: boolean) {
+        excludedParticipants = excluded
+            ? [...excludedParticipants, name]
+            : excludedParticipants.filter((n) => n !== name)
     }
 
     // ── Fit / zoom ───────────────────────────────────────────────────────
@@ -269,7 +273,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
         if (isBasicFormat || !logExporterStore.isOpen || isLoading || loadError) return
         let cancelled = false
         formatPreviewPending = true
-        const timer = setTimeout(async () => {
+        const generatePreview = async () => {
             try {
                 const result = await generateExport(viewData, settings, palette)
                 if (!cancelled) formatPreview = result.content
@@ -278,7 +282,8 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
             } finally {
                 if (!cancelled) formatPreviewPending = false
             }
-        }, 350)
+        }
+        const timer = setTimeout(() => { void generatePreview() }, 350)
         return () => {
             cancelled = true
             clearTimeout(timer)
@@ -304,7 +309,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
         } catch (e) {
             console.error('[logexporter] Image save failed:', e)
             endProgress()
-            alertError(`이미지 저장에 실패했습니다: ${describeError(e)}`)
+            await alertError(`이미지 저장에 실패했습니다: ${describeError(e)}`)
         }
     }
 
@@ -331,7 +336,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
         } catch (e) {
             console.error('[logexporter] HTML export failed:', e)
             endProgress()
-            alertError(`HTML 내보내기에 실패했습니다: ${describeError(e)}`)
+            await alertError(`HTML 내보내기에 실패했습니다: ${describeError(e)}`)
         }
     }
 
@@ -349,7 +354,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
         } catch (e) {
             console.error('[logexporter] Text/Markdown export failed:', e)
             endProgress()
-            alertError(`내보내기에 실패했습니다: ${describeError(e)}`)
+            await alertError(`내보내기에 실패했습니다: ${describeError(e)}`)
         }
     }
 
@@ -369,18 +374,17 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
         input.type = 'file'
         input.accept = '.json,application/json'
         input.onchange = async () => {
-            const file = input.files?.[0]
+            const file = input.files?.item(0)
             if (!file) return
             try {
-                const parsed = JSON.parse(await file.text())
-                if (parsed.type === 'risuLogExporter') {
-                    settings = mergeWithDefaults(parsed.settings)
-                    if (Array.isArray(parsed.messages)) {
-                        clearBatchCache()
-                        allMessages = parsed.messages
-                    }
-                    charId = ''
+                const parsed = parseLogExporterBackup(await file.text())
+                if (!parsed) return
+                settings = mergeWithDefaults(parsed.settings)
+                if (parsed.messages) {
+                    clearBatchCache()
+                    allMessages = parsed.messages
                 }
+                charId = ''
             } catch (e) {
                 console.error('[logexporter] Restore failed:', e)
             }
@@ -398,14 +402,6 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
         if (!logExporterStore.isOpen) return
         if (e.key === 'Escape') close()
     }
-
-    const mobileNavTabs = $derived([
-        { id: 'preview' as const, label: '미리보기', icon: Eye },
-        { id: 'style' as const, label: '스타일', icon: Palette },
-        { id: 'replace' as const, label: '치환', icon: ArrowLeftRight, badge: settings.replacementRules?.length || 0 },
-        { id: 'export' as const, label: '내보내기', icon: FileOutput },
-        { id: 'advanced' as const, label: '고급', icon: SlidersHorizontal },
-    ])
 </script>
 
 <svelte:window bind:innerWidth={windowWidth} onkeydown={handleKeydown} />
@@ -439,53 +435,14 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
             <!-- MOBILE HEADER (Mobile only)                                         -->
             <!-- ═══════════════════════════════════════════════════════════════════ -->
             {#if isMobile}
-                <div class="flex items-center gap-3 px-4 py-3 border-b border-darkborderc bg-darkbg shrink-0 shadow-xs">
-                    <button
-                        type="button"
-                        class="w-9 h-9 rounded-xl bg-darkbutton hover:bg-darkborderc border border-darkborderc flex items-center justify-center text-textcolor transition active:scale-95 shrink-0"
-                        onclick={close}
-                        aria-label="뒤로가기"
-                    >
-                        <ChevronLeft size={20} />
-                    </button>
-                    {#if charInfo.avatarUrl}
-                        <img src={charInfo.avatarUrl} alt={charInfo.name} class="w-9 h-9 rounded-xl object-cover border border-darkborderc shadow-xs shrink-0" />
-                    {/if}
-                    <div class="flex flex-col min-w-0 flex-1">
-                        <span class="text-sm font-bold text-textcolor truncate">로그 내보내기</span>
-                        <span class="text-[11px] text-textcolor2 truncate">
-                            {charInfo.name}{charInfo.chatName ? ` · ${charInfo.chatName}` : ''}
-                        </span>
-                    </div>
-                    <button
-                        type="button"
-                        class="p-2 rounded-xl border transition-colors active:scale-95 {settings.isEditable ? 'bg-selected text-white border-selected shadow-xs' : 'bg-darkbutton text-textcolor2 hover:text-textcolor border-darkborderc'}"
-                        onclick={() => setSetting('isEditable', !settings.isEditable)}
-                        title="메시지 편집"
-                        aria-label="메시지 편집"
-                    >
-                        <Pencil size={16} />
-                    </button>
-                </div>
-
-                <!-- Mobile Sub-Header Navigation Tabs -->
-                <div class="flex items-center border-b border-darkborderc bg-darkbg p-1.5 gap-1 overflow-x-auto no-scrollbar shrink-0">
-                    {#each mobileNavTabs as tab (tab.id)}
-                        <button
-                            type="button"
-                            class="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-semibold transition-all shrink-0 relative {activeMobileTab === tab.id ? 'bg-selected text-white shadow-xs' : 'text-textcolor2 hover:text-textcolor hover:bg-darkbutton/80 bg-darkbutton/40'}"
-                            onclick={() => (activeMobileTab = tab.id)}
-                        >
-                            <tab.icon size={14} />
-                            <span>{tab.label}</span>
-                            {#if tab.badge && tab.badge > 0}
-                                <span class="text-[10px] px-1.5 py-0.2 rounded-full font-bold tabular-nums {activeMobileTab === tab.id ? 'bg-white text-selected' : 'bg-selected/25 text-selected'}">
-                                    {tab.badge}
-                                </span>
-                            {/if}
-                        </button>
-                    {/each}
-                </div>
+                <LogExporterMobileHeader
+                    charInfo={charInfo}
+                    isEditable={settings.isEditable}
+                    bind:activeTab={activeMobileTab}
+                    replacementCount={settings.replacementRules.length}
+                    onClose={close}
+                    onToggleEdit={() => setSetting('isEditable', !settings.isEditable)}
+                />
             {/if}
 
             <!-- ═══════════════════════════════════════════════════════════════════ -->
@@ -543,11 +500,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
                                         onChange={setSetting}
                                         participants={[...viewData.participants]}
                                         {excludedParticipants}
-                                        onToggleParticipant={(name, excluded) => {
-                                            excludedParticipants = excluded
-                                                ? [...excludedParticipants, name]
-                                                : excludedParticipants.filter((n) => n !== name)
-                                        }}
+                                        onToggleParticipant={toggleParticipant}
                                     />
                                 </div>
                             </div>
@@ -580,96 +533,19 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
                         <!-- ═══════════════════════════════════════════════════════════ -->
                         <!-- FLOATING TOP CONTROLS OVER PREVIEW                        -->
                         <!-- ═══════════════════════════════════════════════════════════ -->
-                        <div class="pointer-events-none absolute top-4 left-4 right-4 z-20 flex items-center justify-between gap-2">
-                            <!-- Left: Floating Format Selector -->
-                            <div class="pointer-events-auto">
-                                <SelectInput
-                                    value={settings.format}
-                                    size="sm"
-                                    className="bg-darkbg/90 backdrop-blur-md border border-darkborderc rounded-xl shadow-lg text-textcolor font-bold text-xs"
-                                    onchange={(e) => setSetting('format', e.currentTarget.value as ExportFormat)}
-                                >
-                                    {#each EXPORT_FORMAT_OPTIONS as opt (opt.value)}
-                                        <option value={opt.value}>{opt.label}</option>
-                                    {/each}
-                                </SelectInput>
-                            </div>
-
-                            <!-- Right: Floating Zoom + Edit + Close Buttons -->
-                            <div class="pointer-events-auto flex items-center gap-2">
-                                {#if isBasicFormat}
-                                    <!-- Floating Zoom Controls -->
-                                    <div class="flex items-center gap-1 bg-darkbg/90 backdrop-blur-md border border-darkborderc rounded-xl p-1 shadow-lg">
-                                        <button
-                                            type="button"
-                                            class="p-1.5 rounded-lg hover:bg-darkbutton text-textcolor hover:text-selected transition-colors active:scale-95"
-                                            onclick={() => changeScale(-0.1)}
-                                            title="축소"
-                                            aria-label="축소"
-                                        >
-                                            <ZoomOut size={14} />
-                                        </button>
-                                        <span class="tabular-nums px-1 text-[11px] font-bold text-textcolor min-w-9 text-center">
-                                            {Math.round(previewScale * 100)}%
-                                        </span>
-                                        <button
-                                            type="button"
-                                            class="p-1.5 rounded-lg hover:bg-darkbutton text-textcolor hover:text-selected transition-colors active:scale-95"
-                                            onclick={() => changeScale(0.1)}
-                                            title="확대"
-                                            aria-label="확대"
-                                        >
-                                            <ZoomIn size={14} />
-                                        </button>
-                                        <div class="w-px h-3.5 bg-darkborderc mx-0.5"></div>
-                                        <button
-                                            type="button"
-                                            class="p-1.5 rounded-lg hover:bg-darkbutton text-textcolor hover:text-selected transition-colors active:scale-95"
-                                            onclick={() => { fitMode = true; fitToViewport() }}
-                                            title="화면 너비 맞춤"
-                                            aria-label="화면 맞춤"
-                                        >
-                                            <Maximize size={14} />
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="p-1.5 rounded-lg hover:bg-darkbutton text-textcolor hover:text-selected transition-colors active:scale-95"
-                                            onclick={resetScale}
-                                            title="100% 원래 크기"
-                                            aria-label="원래 크기"
-                                        >
-                                            <RotateCcw size={14} />
-                                        </button>
-                                    </div>
-                                {/if}
-
-                                <!-- Floating Edit Mode Toggle -->
-                                <button
-                                    type="button"
-                                    class="h-9 w-9 rounded-xl border border-darkborderc bg-darkbg/90 backdrop-blur-md shadow-lg flex items-center justify-center transition active:scale-95 {settings.isEditable ? 'bg-selected text-white border-selected ring-2 ring-selected/50' : 'text-textcolor2 hover:text-textcolor hover:bg-darkbutton'}"
-                                    onclick={() => setSetting('isEditable', !settings.isEditable)}
-                                    title={settings.isEditable ? '메시지 편집 모드 켜짐 (클릭하여 끄기)' : '메시지 편집 모드'}
-                                    aria-label="메시지 편집"
-                                    aria-pressed={settings.isEditable}
-                                >
-                                    <Pencil size={15} />
-                                </button>
-
-                                {#if !isMobile}
-                                    <!-- Floating Close Button -->
-                                    <button
-                                        type="button"
-                                        id="log-exporter-close"
-                                        class="h-9 w-9 rounded-xl border border-darkborderc bg-darkbg/90 backdrop-blur-md shadow-lg flex items-center justify-center text-textcolor2 hover:text-textcolor hover:bg-darkbutton transition active:scale-95"
-                                        onclick={close}
-                                        title="닫기 (Esc)"
-                                        aria-label="닫기"
-                                    >
-                                        <X size={16} />
-                                    </button>
-                                {/if}
-                            </div>
-                        </div>
+                        <LogExporterPreviewToolbar
+                            format={settings.format}
+                            {isBasicFormat}
+                            {previewScale}
+                            isEditable={settings.isEditable}
+                            {isMobile}
+                            onFormatChange={(format: ExportFormat) => setSetting('format', format)}
+                            onChangeScale={changeScale}
+                            onFit={() => { fitMode = true; fitToViewport() }}
+                            onResetScale={resetScale}
+                            onToggleEdit={() => setSetting('isEditable', !settings.isEditable)}
+                            onClose={close}
+                        />
 
                         <!-- ═══════════════════════════════════════════════════════════ -->
                         <!-- CANVAS WORKSPACE (FULL HEIGHT)                             -->
@@ -695,11 +571,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
                                             containerWidth={viewWidth}
                                             selectedIndices={selectedIndices}
                                             onMessageSelect={handleSelect}
-                                            onMessageDelete={(i) => {
-                                                const target = visibleMessages[i]
-                                                if (target) allMessages = allMessages.filter((m) => m !== target)
-                                                clearBatchCache()
-                                            }}
+                                            onMessageDelete={handleMessageDelete}
                                         />
                                     </div>
                                 {/key}
@@ -884,11 +756,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";// 
                                     onChange={setSetting}
                                     participants={[...viewData.participants]}
                                     {excludedParticipants}
-                                    onToggleParticipant={(name, excluded) => {
-                                        excludedParticipants = excluded
-                                            ? [...excludedParticipants, name]
-                                            : excludedParticipants.filter((n) => n !== name)
-                                    }}
+                                    onToggleParticipant={toggleParticipant}
                                 />
                             </div>
 

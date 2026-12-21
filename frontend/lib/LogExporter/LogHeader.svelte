@@ -20,7 +20,7 @@
     let { charInfo, color, settings, themeKey = 'basic', layout = 'default', isForExport = false }: Props = $props()
 
     const tags = $derived(
-        (settings.headerTags ?? '')
+        settings.headerTags
             .split(',')
             .map((t) => t.trim())
             .filter(Boolean)
@@ -33,13 +33,13 @@
         let cancelled = false
         const avatarUrl = charInfo.avatarUrl
         if (avatarUrl && (settings.embedImages || !avatarUrl.startsWith('data:'))) {
-            imageUrlToDataUrl(avatarUrl).then((u) => { if (!cancelled) avatarSrc = u })
+            void imageUrlToDataUrl(avatarUrl).then((u) => { if (!cancelled) avatarSrc = u })
         } else {
-            avatarSrc = avatarUrl ?? ''
+            avatarSrc = avatarUrl
         }
-        const banner = settings.headerBannerUrl || avatarUrl || ''
+        const banner = settings.headerBannerUrl || avatarUrl
         if (banner) {
-            imageUrlToDataUrl(banner).then((u) => { if (!cancelled) bannerSrc = u })
+            void imageUrlToDataUrl(banner).then((u) => { if (!cancelled) bannerSrc = u })
         } else {
             bannerSrc = ''
         }
@@ -73,6 +73,25 @@
     }
 
     const showIcon = $derived(settings.showHeaderIcon !== false)
+
+    function tagListGap(variant: string): string {
+        return variant === 'default' ? '6px' : '5px'
+    }
+
+    function tagListMarginTop(variant: string): string {
+        switch (variant) {
+            case 'default': return '0.8em'
+            case 'compact': return '0.6em'
+            case 'smart': return '6px'
+            default: return '0'
+        }
+    }
+
+    function tagListJustify(variant: string): string {
+        if (variant === 'cover') return 'flex-end'
+        if (variant === 'default' || variant === 'compact') return 'center'
+        return 'flex-start'
+    }
 </script>
 
 {#snippet headerTags(variant: string)}
@@ -80,8 +99,8 @@
         {#if variant === 'simple'}
             <div style="font-size:0.82em;color:{color.textSecondary ?? color.text};">{tags.join(' · ')}</div>
         {:else}
-            <div style="display:flex;gap:{variant === 'default' ? '6px' : '5px'};flex-wrap:wrap;margin-top:{variant === 'default' ? '0.8em' : variant === 'compact' ? '0.6em' : variant === 'smart' ? '6px' : '0'};justify-content:{variant === 'cover' ? 'flex-end' : variant === 'default' || variant === 'compact' ? 'center' : 'flex-start'};">
-                {#each tags as tag}
+            <div style="display:flex;gap:{tagListGap(variant)};flex-wrap:wrap;margin-top:{tagListMarginTop(variant)};justify-content:{tagListJustify(variant)};">
+                {#each tags as tag, i (`${i}:${tag}`)}
                     <span style={tagStyle(variant)}>{tag}</span>
                 {/each}
             </div>

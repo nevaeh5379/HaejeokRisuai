@@ -1,10 +1,10 @@
 <script lang="ts">
-    import { Palette, ArrowLeftRight, FileOutput, SlidersHorizontal, CheckSquare, Square, User, Check } from '@lucide/svelte'
+    import { Palette, ArrowLeftRight, FileOutput, SlidersHorizontal, Check } from '@lucide/svelte'
     import SelectInput from 'src/lib/UI/GUI/SelectInput.svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
     import NumberInput from 'src/lib/UI/GUI/NumberInput.svelte'
     import ReplaceTab from './ReplaceTab.svelte'
-    import { THEMES, COLORS, resolveEffectiveColor } from 'src/ts/logexporter/constants'
+    import { THEMES, COLORS } from 'src/ts/logexporter/constants'
     import {
         HEADER_LAYOUT_OPTIONS,
         IMAGE_ALIGN_OPTIONS,
@@ -16,19 +16,17 @@
         IMAGE_FORMAT_OPTIONS,
         SPLIT_IMAGE_OPTIONS,
     } from 'src/ts/logexporter/constants'
+    import {
+        COLOR_KEYS,
+        parseColorKey,
+        parseThemeKey,
+        readEventNumber,
+        readEventValue,
+        selectOptionValue,
+    } from './LogExporterHelpers'
     import type {
-        AvatarShape,
-        ColorKey,
         ColorPalette,
-        HeaderLayout,
-        HtmlScaleMode,
-        ImageAlign,
-        ImageCropAspectRatio,
-        ImageFormat,
-        ImageStyle,
         LogExporterSettings,
-        SplitImageMode,
-        ThemeKey,
     } from 'src/ts/logexporter/types'
 
     interface Props {
@@ -53,18 +51,19 @@
 
     const tabs = $derived([
         { id: 'style' as const, label: '스타일', icon: Palette, badge: 0 },
-        { id: 'replace' as const, label: '치환', icon: ArrowLeftRight, badge: settings.replacementRules?.length || 0 },
+        { id: 'replace' as const, label: '치환', icon: ArrowLeftRight, badge: settings.replacementRules.length || 0 },
         { id: 'export' as const, label: '내보내기', icon: FileOutput, badge: 0 },
         { id: 'advanced' as const, label: '고급', icon: SlidersHorizontal, badge: 0 },
     ])
 
-    const palette: ColorPalette = $derived(resolveEffectiveColor(settings.theme, settings.color))
 
     function swatches(p: ColorPalette): string[] {
         return [p.cardBg, p.cardBgUser, p.text, p.nameColor]
     }
 
     const resolutionValue = $derived(settings.imageResolution === 'auto' ? 'auto' : String(settings.imageResolution))
+
+    const colorEntries = COLOR_KEYS.map((key) => ({ key, palette: COLORS[key] }))
 
     function excludeAllParticipants() {
         participants.forEach((name) => {
@@ -113,18 +112,18 @@
                 <div class="flex items-center justify-between pb-2 border-b border-darkborderc/60">
                     <span class="text-xs font-bold text-textcolor">테마 & 색상</span>
                     <span class="text-[11px] px-2 py-0.5 rounded-md bg-darkbutton border border-darkborderc text-textcolor font-medium">
-                        {THEMES[settings.theme]?.name || settings.theme}
+                        {THEMES[settings.theme].name || settings.theme}
                     </span>
                 </div>
 
                 <div>
                     <label for="setting-theme-select" class="block text-xs font-medium text-textcolor/90 mb-1.5">테마 프리셋</label>
-                    <SelectInput id="setting-theme-select" value={settings.theme} size="sm" onchange={(e) => onChange('theme', e.currentTarget.value as ThemeKey)}>
+                    <SelectInput id="setting-theme-select" value={settings.theme} size="sm" onchange={(e) => onChange('theme', parseThemeKey(readEventValue(e)))}>
                         {#each Object.entries(THEMES) as [key, info] (key)}
                             <option value={key}>{info.name}</option>
                         {/each}
                     </SelectInput>
-                    <p class="text-[11px] text-textcolor2 mt-1.5 leading-relaxed">{THEMES[settings.theme]?.description}</p>
+                    <p class="text-[11px] text-textcolor2 mt-1.5 leading-relaxed">{THEMES[settings.theme].description}</p>
                 </div>
 
                 <!-- Color palette (basic/custom themes only) -->
@@ -132,17 +131,16 @@
                     <div class="border-t border-darkborderc/60 pt-3">
                         <span class="block text-xs font-medium text-textcolor/90 mb-2">색상 팔레트</span>
                         <div class="grid grid-cols-2 gap-2">
-                            {#each Object.entries(COLORS) as [key, c] (key)}
-                                {@const pal = c as ColorPalette}
-                                {@const isSelected = settings.color === key}
+                            {#each colorEntries as entry (entry.key)}
+                                {@const isSelected = settings.color === entry.key}
                                 <button
                                     type="button"
                                     class="flex flex-col gap-1.5 p-2.5 rounded-xl border text-left transition-all active:scale-98 {isSelected ? 'border-selected bg-selected/20 ring-2 ring-selected/60 shadow-xs' : 'border-darkborderc bg-darkbutton/60 hover:bg-darkbutton'}"
-                                    onclick={() => onChange('color', key as ColorKey)}
+                                    onclick={() => onChange('color', parseColorKey(entry.key))}
                                 >
                                     <div class="flex items-center justify-between gap-1.5">
                                         <div class="flex items-center gap-1.5">
-                                            {#each swatches(pal) as sc}
+                                            {#each swatches(entry.palette) as sc, idx (`${idx}:${sc}`)}
                                                 <span class="w-3.5 h-3.5 rounded-full border border-black/30 shadow-xs inline-block shrink-0" style="background:{sc}"></span>
                                             {/each}
                                         </div>
@@ -153,7 +151,7 @@
                                         {/if}
                                     </div>
                                     <span class="text-xs font-bold text-textcolor truncate">
-                                        {pal.name}
+                                        {entry.palette.name}
                                     </span>
                                 </button>
                             {/each}
@@ -179,14 +177,14 @@
                             id="setting-header-tags"
                             class="border border-darkborderc focus:border-selected rounded-lg bg-darkbutton/60 text-textcolor text-xs px-2.5 py-1.5 w-full focus:outline-hidden focus:ring-1 focus:ring-selected transition-colors"
                             value={settings.headerTags}
-                            oninput={(e) => onChange('headerTags', (e.currentTarget as HTMLInputElement).value)}
+                            oninput={(e) => onChange('headerTags', e.currentTarget.value)}
                             placeholder="예: 로맨스, 판타지, 일상"
                         />
                     </div>
 
                     <div>
                         <label for="setting-header-layout" class="block text-xs font-medium text-textcolor/90 mb-1.5">헤더 레이아웃</label>
-                        <SelectInput id="setting-header-layout" value={settings.headerLayout} size="sm" onchange={(e) => onChange('headerLayout', e.currentTarget.value as HeaderLayout)}>
+                        <SelectInput id="setting-header-layout" value={settings.headerLayout} size="sm" onchange={(e) => onChange('headerLayout', selectOptionValue(readEventValue(e), HEADER_LAYOUT_OPTIONS, settings.headerLayout))}>
                             {#each HEADER_LAYOUT_OPTIONS as opt (opt.value)}
                                 <option value={opt.value}>{opt.label}</option>
                             {/each}
@@ -206,7 +204,7 @@
                                     min="0"
                                     max="100"
                                     value={settings.headerBannerAlign}
-                                    oninput={(e) => onChange('headerBannerAlign', Number((e.currentTarget as HTMLInputElement).value))}
+                                    oninput={(e) => onChange('headerBannerAlign', Number(e.currentTarget.value))}
                                     class="w-full accent-selected cursor-pointer"
                                 />
                             </div>
@@ -223,21 +221,21 @@
                             class="border border-darkborderc focus:border-selected rounded-lg bg-darkbutton/60 px-2 py-1.5 text-xs text-textcolor focus:outline-hidden focus:ring-1 focus:ring-selected"
                             placeholder="왼쪽"
                             value={settings.footerLeft}
-                            oninput={(e) => onChange('footerLeft', (e.currentTarget as HTMLInputElement).value)}
+                            oninput={(e) => onChange('footerLeft', e.currentTarget.value)}
                         />
                         <input
                             id="setting-footer-center"
                             class="border border-darkborderc focus:border-selected rounded-lg bg-darkbutton/60 px-2 py-1.5 text-xs text-textcolor focus:outline-hidden focus:ring-1 focus:ring-selected"
                             placeholder="중앙"
                             value={settings.footerCenter}
-                            oninput={(e) => onChange('footerCenter', (e.currentTarget as HTMLInputElement).value)}
+                            oninput={(e) => onChange('footerCenter', e.currentTarget.value)}
                         />
                         <input
                             id="setting-footer-right"
                             class="border border-darkborderc focus:border-selected rounded-lg bg-darkbutton/60 px-2 py-1.5 text-xs text-textcolor focus:outline-hidden focus:ring-1 focus:ring-selected"
                             placeholder="오른쪽"
                             value={settings.footerRight}
-                            oninput={(e) => onChange('footerRight', (e.currentTarget as HTMLInputElement).value)}
+                            oninput={(e) => onChange('footerRight', e.currentTarget.value)}
                         />
                     </div>
                 </div>
@@ -254,7 +252,7 @@
 
                 <div class="border-t border-darkborderc/60 pt-3">
                     <label for="setting-avatar-shape" class="block text-xs font-medium text-textcolor/90 mb-1.5">아바타 모양</label>
-                    <SelectInput id="setting-avatar-shape" value={settings.avatarShape} size="sm" onchange={(e) => onChange('avatarShape', e.currentTarget.value as AvatarShape)}>
+                    <SelectInput id="setting-avatar-shape" value={settings.avatarShape} size="sm" onchange={(e) => onChange('avatarShape', selectOptionValue(readEventValue(e), AVATAR_SHAPE_OPTIONS, settings.avatarShape))}>
                         {#each AVATAR_SHAPE_OPTIONS as opt (opt.value)}
                             <option value={opt.value}>{opt.label}</option>
                         {/each}
@@ -329,7 +327,7 @@
 
                 <div>
                     <label for="setting-img-format" class="block text-xs font-medium text-textcolor/90 mb-1.5">이미지 포맷</label>
-                    <SelectInput id="setting-img-format" value={settings.imageFormat} size="sm" onchange={(e) => onChange('imageFormat', e.currentTarget.value as ImageFormat)}>
+                    <SelectInput id="setting-img-format" value={settings.imageFormat} size="sm" onchange={(e) => onChange('imageFormat', selectOptionValue(readEventValue(e), IMAGE_FORMAT_OPTIONS, settings.imageFormat))}>
                         {#each IMAGE_FORMAT_OPTIONS as opt (opt.value)}
                             <option value={opt.value}>{opt.label}</option>
                         {/each}
@@ -339,7 +337,7 @@
                 <div>
                     <label for="setting-img-resolution" class="block text-xs font-medium text-textcolor/90 mb-1.5">캡처 해상도 배율</label>
                     <SelectInput id="setting-img-resolution" value={resolutionValue} size="sm" onchange={(e) => {
-                        const v = e.currentTarget.value
+                        const v = readEventValue(e)
                         onChange('imageResolution', v === 'auto' ? 'auto' : Number(v))
                     }}>
                         {#each IMAGE_RESOLUTION_OPTIONS as opt (opt.value)}
@@ -350,7 +348,7 @@
 
                 <div>
                     <label for="setting-split-image" class="block text-xs font-medium text-textcolor/90 mb-1.5">긴 로그 분할 방식</label>
-                    <SelectInput id="setting-split-image" value={settings.splitImage} size="sm" onchange={(e) => onChange('splitImage', e.currentTarget.value as SplitImageMode)}>
+                    <SelectInput id="setting-split-image" value={settings.splitImage} size="sm" onchange={(e) => onChange('splitImage', selectOptionValue(readEventValue(e), SPLIT_IMAGE_OPTIONS, settings.splitImage))}>
                         {#each SPLIT_IMAGE_OPTIONS as opt (opt.value)}
                             <option value={opt.value}>{opt.label}</option>
                         {/each}
@@ -360,7 +358,7 @@
 
                 <div>
                     <label for="setting-max-image-height" class="block text-xs font-medium text-textcolor/90 mb-1.5">조각당 최대 높이 (px)</label>
-                    <NumberInput id="setting-max-image-height" value={settings.maxImageHeight} size="sm" min={1000} onChange={(e) => onChange('maxImageHeight', Math.max(1000, Number((e.currentTarget as HTMLInputElement).value) || 10000))} fullwidth />
+                    <NumberInput id="setting-max-image-height" value={settings.maxImageHeight} size="sm" min={1000} onChange={(e) => onChange('maxImageHeight', Math.max(1000, readEventNumber(e) || 10000))} fullwidth />
                 </div>
 
                 <div class="border-t border-darkborderc/60 pt-2.5">
@@ -374,12 +372,12 @@
 
                 <div>
                     <label for="setting-preview-width" class="block text-xs font-medium text-textcolor/90 mb-1.5">미리보기 너비 (px)</label>
-                    <NumberInput id="setting-preview-width" value={settings.previewWidth} size="sm" min={320} onChange={(e) => onChange('previewWidth', Math.max(320, Number((e.currentTarget as HTMLInputElement).value) || 800))} fullwidth />
+                    <NumberInput id="setting-preview-width" value={settings.previewWidth} size="sm" min={320} onChange={(e) => onChange('previewWidth', Math.max(320, readEventNumber(e) || 800))} fullwidth />
                 </div>
 
                 <div>
                     <label for="setting-preview-font-size" class="block text-xs font-medium text-textcolor/90 mb-1.5">기본 글꼴 크기 (px)</label>
-                    <NumberInput id="setting-preview-font-size" value={settings.previewFontSize} size="sm" min={10} onChange={(e) => onChange('previewFontSize', Math.max(10, Number((e.currentTarget as HTMLInputElement).value) || 16))} fullwidth />
+                    <NumberInput id="setting-preview-font-size" value={settings.previewFontSize} size="sm" min={10} onChange={(e) => onChange('previewFontSize', Math.max(10, readEventNumber(e) || 16))} fullwidth />
                 </div>
             </div>
 
@@ -397,7 +395,7 @@
                 <div class="border-t border-darkborderc/60 pt-3 space-y-3">
                     <div>
                         <label for="setting-html-scale-mode" class="block text-xs font-medium text-textcolor/90 mb-1.5">HTML 스케일 모드</label>
-                        <SelectInput id="setting-html-scale-mode" value={settings.htmlScaleMode} size="sm" onchange={(e) => onChange('htmlScaleMode', e.currentTarget.value as HtmlScaleMode)}>
+                        <SelectInput id="setting-html-scale-mode" value={settings.htmlScaleMode} size="sm" onchange={(e) => onChange('htmlScaleMode', selectOptionValue(readEventValue(e), SCALE_MODE_OPTIONS, settings.htmlScaleMode))}>
                             {#each SCALE_MODE_OPTIONS as opt (opt.value)}
                                 <option value={opt.value}>{opt.label}</option>
                             {/each}
@@ -415,7 +413,7 @@
                             max="2"
                             step="0.05"
                             value={settings.htmlScaleFactor}
-                            oninput={(e) => onChange('htmlScaleFactor', Number((e.currentTarget as HTMLInputElement).value))}
+                            oninput={(e) => onChange('htmlScaleFactor', Number(e.currentTarget.value))}
                             class="w-full accent-selected cursor-pointer"
                         />
                     </div>
@@ -428,7 +426,7 @@
 
                 <div>
                     <label for="setting-image-align" class="block text-xs font-medium text-textcolor/90 mb-1.5">정렬</label>
-                    <SelectInput id="setting-image-align" value={settings.imageAlign ?? 'left'} size="sm" onchange={(e) => onChange('imageAlign', e.currentTarget.value as ImageAlign)}>
+                    <SelectInput id="setting-image-align" value={settings.imageAlign ?? 'left'} size="sm" onchange={(e) => onChange('imageAlign', selectOptionValue(readEventValue(e), IMAGE_ALIGN_OPTIONS, settings.imageAlign ?? 'left'))}>
                         {#each IMAGE_ALIGN_OPTIONS as opt (opt.value)}
                             <option value={opt.value}>{opt.label}</option>
                         {/each}
@@ -437,7 +435,7 @@
 
                 <div>
                     <label for="setting-image-style" class="block text-xs font-medium text-textcolor/90 mb-1.5">프레임 스타일</label>
-                    <SelectInput id="setting-image-style" value={settings.imageStyle ?? 'none'} size="sm" onchange={(e) => onChange('imageStyle', e.currentTarget.value as ImageStyle)}>
+                    <SelectInput id="setting-image-style" value={settings.imageStyle ?? 'none'} size="sm" onchange={(e) => onChange('imageStyle', selectOptionValue(readEventValue(e), IMAGE_STYLE_OPTIONS, settings.imageStyle ?? 'none'))}>
                         {#each IMAGE_STYLE_OPTIONS as opt (opt.value)}
                             <option value={opt.value}>{opt.label}</option>
                         {/each}
@@ -455,7 +453,7 @@
                         max="100"
                         step="5"
                         value={settings.imageScale}
-                        oninput={(e) => onChange('imageScale', Number((e.currentTarget as HTMLInputElement).value))}
+                        oninput={(e) => onChange('imageScale', Number(e.currentTarget.value))}
                         class="w-full accent-selected cursor-pointer"
                     />
                 </div>
@@ -466,7 +464,7 @@
                         <div class="space-y-2.5 bg-darkbutton/40 p-3 rounded-lg border border-darkborderc/80">
                             <div>
                                 <label for="setting-crop-ratio" class="block text-[11px] font-medium text-textcolor/90 mb-1">크롭 비율</label>
-                                <SelectInput id="setting-crop-ratio" value={settings.imageCropAspectRatio ?? 'original'} size="sm" onchange={(e) => onChange('imageCropAspectRatio', e.currentTarget.value as ImageCropAspectRatio)}>
+                                <SelectInput id="setting-crop-ratio" value={settings.imageCropAspectRatio ?? 'original'} size="sm" onchange={(e) => onChange('imageCropAspectRatio', selectOptionValue(readEventValue(e), CROP_ASPECT_RATIO_OPTIONS, settings.imageCropAspectRatio ?? 'original'))}>
                                     {#each CROP_ASPECT_RATIO_OPTIONS as opt (opt.value)}
                                         <option value={opt.value}>{opt.label}</option>
                                     {/each}
@@ -474,16 +472,16 @@
                             </div>
                             <div>
                                 <label for="setting-crop-valign" class="block text-[11px] font-medium text-textcolor/90 mb-1">세로 초점 ({settings.imageCropVAlign}%)</label>
-                                <input id="setting-crop-valign" type="range" min="0" max="100" value={settings.imageCropVAlign} oninput={(e) => onChange('imageCropVAlign', Number((e.currentTarget as HTMLInputElement).value))} class="w-full accent-selected cursor-pointer" />
+                                <input id="setting-crop-valign" type="range" min="0" max="100" value={settings.imageCropVAlign} oninput={(e) => onChange('imageCropVAlign', Number(e.currentTarget.value))} class="w-full accent-selected cursor-pointer" />
                             </div>
                             <div>
                                 <label for="setting-crop-halign" class="block text-[11px] font-medium text-textcolor/90 mb-1">가로 초점 ({settings.imageCropHAlign}%)</label>
-                                <input id="setting-crop-halign" type="range" min="0" max="100" value={settings.imageCropHAlign} oninput={(e) => onChange('imageCropHAlign', Number((e.currentTarget as HTMLInputElement).value))} class="w-full accent-selected cursor-pointer" />
+                                <input id="setting-crop-halign" type="range" min="0" max="100" value={settings.imageCropHAlign} oninput={(e) => onChange('imageCropHAlign', Number(e.currentTarget.value))} class="w-full accent-selected cursor-pointer" />
                             </div>
                             {#if settings.imageCropAspectRatio === 'custom'}
                                 <div>
                                     <label for="setting-crop-height" class="block text-[11px] font-medium text-textcolor/90 mb-1">사용자 지정 세로 배율</label>
-                                    <NumberInput id="setting-crop-height" value={settings.imageCropHeight ?? 1} size="sm" min={0.5} onChange={(e) => onChange('imageCropHeight', Number((e.currentTarget as HTMLInputElement).value) || 1)} fullwidth />
+                                    <NumberInput id="setting-crop-height" value={settings.imageCropHeight ?? 1} size="sm" min={0.5} onChange={(e) => onChange('imageCropHeight', readEventNumber(e) || 1)} fullwidth />
                                 </div>
                             {/if}
                         </div>
@@ -500,7 +498,7 @@
                     class="w-full h-32 border border-darkborderc focus:border-selected rounded-lg bg-darkbutton/60 p-2.5 text-xs font-mono text-textcolor focus:outline-hidden focus:ring-1 focus:ring-selected transition-colors"
                     placeholder={`.risu-log-container {\n  /* Custom styling */\n}`}
                     value={settings.customCss}
-                    oninput={(e) => onChange('customCss', (e.currentTarget as HTMLTextAreaElement).value)}
+                    oninput={(e) => onChange('customCss', e.currentTarget.value)}
                 ></textarea>
             </div>
         {/if}

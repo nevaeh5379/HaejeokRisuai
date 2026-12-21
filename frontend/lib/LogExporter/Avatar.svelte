@@ -1,6 +1,4 @@
 <script lang="ts">
-    import type { AvatarShape } from 'src/ts/logexporter/types'
-
     interface Props {
         avatarSrc?: string
         name: string
@@ -28,7 +26,7 @@
     }: Props = $props()
 
     const initial = $derived(
-        isUser ? 'U' : (name?.trim()?.charAt(0)?.toUpperCase() ?? '?')
+        isUser ? 'U' : name.trim().charAt(0).toUpperCase()
     )
 
     const shapeStyle = $derived.by(() => {

@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { SettingItem, SettingContext } from 'src/ts/setting/types';
-    import { UNINITIALIZED, getLabel, getSettingValue, setSettingValue } from 'src/ts/setting/utils';
+    import { getLabel, getSettingValue, setSettingValue } from 'src/ts/setting/utils';
     import { untrack } from 'svelte';
     import ColorInput from 'src/lib/UI/GUI/ColorInput.svelte';
 
@@ -11,22 +11,20 @@
 
     let { item, ctx }: Props = $props();
 
-    let localValue: any = $state(untrack(() => getSettingValue(item, ctx)));
-
-    // Sync: DB → local (one-way read)
-    $effect(() => {
-        localValue = getSettingValue(item, ctx);
-    });
-
-    // Write-back: local → DB (guarded)
-    $effect(() => {
-        const val = localValue;
-        if (val === UNINITIALIZED) return;
-        untrack(() => {
-            if (val !== getSettingValue(item, ctx)) {
-                setSettingValue(item, val, ctx);
-            }
-        });
+    // Store ↔ control bridge: only string colors are read back and persisted.
+    // 스토어 ↔ 컨트롤 브리지: 문자열 색상만 읽고 저장합니다.
+    let localValue = $derived.by<string | undefined>({
+        get: () => {
+            const value = getSettingValue(item, ctx);
+            return typeof value === 'string' ? value : undefined;
+        },
+        set: (value: string | undefined) => {
+            untrack(() => {
+                if (typeof value === 'string' && value !== getSettingValue(item, ctx)) {
+                    setSettingValue(item, value, ctx);
+                }
+            });
+        },
     });
 </script>
 

@@ -5,7 +5,7 @@
         card: hubType;
         onclick?: (event: MouseEvent & {
             currentTarget: EventTarget & HTMLButtonElement;
-        }) => any
+        }) => void
     }
 
     let { card, onclick }: Props = $props();
@@ -26,7 +26,7 @@
         {/if}
         <p class="text-xs text-gray-500 line-clamp-2 text-wrap max-w-full wrap-break-word whitespace-pre-wrap mt-2">{card.desc}</p>
         <div class="mt-2 w-full flex flex-wrap">
-            {#each card.tags as tag}
+            {#each card.tags as tag, i (`${i}-${tag}`)}
                 {#if tag}
                     <div class="bg-gray-200 text-gray-800 text-xs font-semibold rounded-full p-2 mt-2 ml-2">{tag}</div>
                 {/if}

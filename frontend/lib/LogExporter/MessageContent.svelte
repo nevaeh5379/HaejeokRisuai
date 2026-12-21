@@ -1,5 +1,6 @@
 <script lang="ts">
     import { processMessageHtml, getCachedProcessedHtml, setCachedProcessedHtml } from 'src/ts/logexporter/messageRenderer'
+    import { readElementHtml, syncElementHtml } from './LogExporterHelpers'
     import type {
         ColorPalette,
         LogExporterSettings,
@@ -91,14 +92,14 @@
 
     // Sync processed html into the DOM node (skips node currently being edited)
     $effect(() => {
-        if (contentEl && !isEditable && contentEl.innerHTML !== html) {
-            contentEl.innerHTML = html
+        if (contentEl && !isEditable) {
+            syncElementHtml(contentEl, html)
         }
     })
 
     function handleInput() {
         if (isEditable && contentEl) {
-            onEditInput?.(index, contentEl.innerHTML)
+            onEditInput?.(index, readElementHtml(contentEl))
         }
     }
 </script>

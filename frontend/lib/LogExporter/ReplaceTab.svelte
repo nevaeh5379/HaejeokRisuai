@@ -11,7 +11,7 @@
 
     let { settings, onChange }: Props = $props()
 
-    const rules = $derived(settings.replacementRules ?? [])
+    const rules = $derived(settings.replacementRules)
 
     function updateRules(next: ReplacementRule[]) {
         onChange('replacementRules', next)
@@ -91,7 +91,7 @@
                         </span>
                         <CheckInput
                             check={rule.isEnabled !== false}
-                            onChange={(v) => patchRule(rule.id, { isEnabled: v })}
+                            onChange={(v: boolean) => patchRule(rule.id, { isEnabled: v })}
                             name="활성화"
                             grayText={rule.isEnabled === false}
                             margin={false}
@@ -117,7 +117,7 @@
                         id={`rule-pattern-${rule.id}`}
                         class="w-full border border-darkborderc focus:border-selected rounded-lg bg-darkbutton/60 px-2.5 py-1.5 text-xs font-mono text-textcolor placeholder:text-textcolor2/50 focus:outline-hidden focus:ring-1 focus:ring-selected transition-colors"
                         value={rule.pattern}
-                        oninput={(e) => patchRule(rule.id, { pattern: (e.currentTarget as HTMLInputElement).value })}
+                        oninput={(e) => patchRule(rule.id, { pattern: e.currentTarget.value })}
                         placeholder={rule.isRegex ? '예: \\d{4}-\\d{2}' : '예: 찾을 단어'}
                     />
                 </div>
@@ -131,7 +131,7 @@
                         id={`rule-replace-${rule.id}`}
                         class="w-full border border-darkborderc focus:border-selected rounded-lg bg-darkbutton/60 px-2.5 py-1.5 text-xs font-mono text-textcolor placeholder:text-textcolor2/50 focus:outline-hidden focus:ring-1 focus:ring-selected transition-colors"
                         value={rule.replacement}
-                        oninput={(e) => patchRule(rule.id, { replacement: (e.currentTarget as HTMLInputElement).value })}
+                        oninput={(e) => patchRule(rule.id, { replacement: e.currentTarget.value })}
                         placeholder={rule.isRegex ? '$1로 캡처 그룹 참조 가능' : '바꿀 단어'}
                     />
                 </div>
@@ -140,7 +140,7 @@
                 <div class="flex items-center justify-between gap-3 pt-1 border-t border-darkborderc/40">
                     <CheckInput
                         check={rule.isRegex === true}
-                        onChange={(v) => patchRule(rule.id, { isRegex: v })}
+                        onChange={(v: boolean) => patchRule(rule.id, { isRegex: v })}
                         name="정규식 (Regex)"
                         hiddenName={false}
                         margin={false}
@@ -152,7 +152,7 @@
                                 id={`rule-flags-${rule.id}`}
                                 class="w-16 border border-darkborderc focus:border-selected rounded-md bg-darkbutton/60 px-2 py-1 text-xs font-mono text-textcolor focus:outline-hidden focus:ring-1 focus:ring-selected"
                                 value={rule.flags ?? 'g'}
-                                onchange={(e) => patchRule(rule.id, { flags: (e.currentTarget as HTMLInputElement).value || 'g' })}
+                                onchange={(e) => patchRule(rule.id, { flags: e.currentTarget.value || 'g' })}
                                 placeholder="g"
                             />
                         </div>

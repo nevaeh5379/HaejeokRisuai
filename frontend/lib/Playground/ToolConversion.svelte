@@ -29,7 +29,7 @@
 <span class="text-textcolor2">{m.convertionStep1()}</span>
 
 <div class="border border-darkborderc flex flex-col rounded-md p-4 gap-2">
-    {#each files as file, i}
+    {#each files as file, i (i)}
         <div class="flex justify-between items-center">
             <div class="flex items-center justify-start">
                 {#if file.type !== 'NOTSUPPORTED'}

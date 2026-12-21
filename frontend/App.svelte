@@ -9,9 +9,7 @@
     openPresetList,
     openPersonaList,
     MobileGUI,
-    MobileGUIStack,
     MobileSideBar,
-    SettingsMenuIndex,
     CustomGUISettingMenuStore,
     appShellReady,
     alertStore,
@@ -31,28 +29,28 @@
     selectedCharID,
     PlaygroundStore,
   } from "./ts/core/stores.svelte";
-  import { mobileSettingsReturnChar } from "./ts/character/stores.svelte";
   import { showRealmInfoStore } from "./ts/realm/realmStore";
   import {
     isCapacitor,
     isCapacitorAndroid,
-    isNodeServer,
     isTauri,
     isTauriLinux,
     isTauriMacOS,
     isTauriWindows,
   } from "./ts/core/platform";
   import { parseTauriChatWorkspaceLaunch } from "./ts/desktop/tauriChatWindows";
-  import { nativeAppControl } from "./ts/android/nativeAppControl";
+  import {
+    createAndroidBackHandler,
+    getMainDropEffect,
+    handleMainDrop,
+    isLegalConfigured,
+    markAppInternalDrag,
+    scheduleIdleTask,
+  } from "./AppHelpers";
   import { onMount } from "svelte";
   import { ArrowUpIcon, GlobeIcon, PlusIcon } from "@lucide/svelte";
   import { hypaV3ModalOpen, hypaV3ProgressStore } from "./ts/core/stores.svelte";
   import { createKeepAliveAudio } from "./ts/media/keepAliveAudio";
-  import {
-    RISU_APP_INTERNAL_DRAG_TYPE,
-    RISU_CHAT_TAB_DRAG_TYPE,
-    RISU_SIDEBAR_DRAG_TYPE,
-  } from "./ts/gui/dragTypes";
   import AirisuMascot from "./lib/UI/AirisuMascot.svelte";
   import NativeWindowResizeHandles from "./lib/UI/NativeWindowResizeHandles.svelte";
   import {
@@ -63,9 +61,7 @@
     windowDragRegion,
   } from "./ts/desktop/nativeWindowChrome";
   import { applyLinuxCsdSidebarOpacity } from "./ts/desktop/linuxWindowIntegration";
-  import LazyComponent, {
-    preloadLazy,
-  } from "./lib/Others/LazyComponent.svelte";
+  import LazyComponent from "./lib/Others/LazyComponent.svelte";
   import type RealmPopUpType from "./lib/UI/Realm/RealmPopUp.svelte";
   import { storageProfileGate } from "./ts/storage/runtime/storageProfileGate";
   import {
@@ -134,7 +130,6 @@
   let keepingSessionAlive = $state(false);
   let keepAliveAudio: HTMLAudioElement | null = null;
   let RealmPopUp = $state<typeof RealmPopUpType | null>(null);
-  let exitConfirmationOpen = false;
 
   onMount(installLinuxCsdHeaderDrag);
   onMount(installMacOSHeaderDrag);
@@ -197,126 +192,12 @@
       void refreshAndroidNativeSurfaces();
     });
 
-    const handleAndroidBack = async () => {
-      if ($alertStore.type !== "none") {
-        alertStore.set({ type: "none", msg: "" });
-        return;
-      }
-      if (assetManagerModalStore.open) {
-        assetManagerModalStore.open = false;
-        return;
-      }
-      if (customSideBarConfigDialogStore.open) {
-        customSideBarConfigDialogStore.open = false;
-        return;
-      }
-      if (irisStore.open) {
-        irisStore.open = false;
-        return;
-      }
-      if (loadoutModalStore.open) {
-        loadoutModalStore.open = false;
-        return;
-      }
-      if (popUpEditorStore.open) {
-        popUpEditorStore.open = false;
-        return;
-      }
-      if (easyPanelStore.open) {
-        easyPanelStore.open = false;
-        return;
-      }
-      if (popupStore.children) {
-        popupStore.children = null;
-        return;
-      }
-      if ($messageSearchOpen) {
-        $messageSearchOpen = false;
-        return;
-      }
-      if ($bookmarkListOpen) {
-        $bookmarkListOpen = false;
-        return;
-      }
-      if ($openPersonaList) {
-        $openPersonaList = false;
-        return;
-      }
-      if ($openPresetList) {
-        $openPresetList = false;
-        return;
-      }
-      if ($ShowRealmFrameStore) {
-        $ShowRealmFrameStore = "";
-        return;
-      }
-      if (gridOpen) {
+    const handleAndroidBack = createAndroidBackHandler({
+      isGridOpen: () => gridOpen,
+      closeGrid: () => {
         gridOpen = false;
-        return;
-      }
-      if ($settingsOpen) {
-        if ($SettingsMenuIndex > -1) $SettingsMenuIndex = -1;
-        else $settingsOpen = false;
-        return;
-      }
-      if ($CustomGUISettingMenuStore) {
-        $CustomGUISettingMenuStore = false;
-        return;
-      }
-      if ($MobileSideBar > 0) {
-        $MobileSideBar = 0;
-        return;
-      }
-      if (
-        $MobileGUI &&
-        $MobileGUIStack === 2 &&
-        mobileSettingsReturnChar.value
-      ) {
-        const ret = mobileSettingsReturnChar.value;
-        mobileSettingsReturnChar.value = null;
-        $SettingsMenuIndex = -1;
-        $selectedCharID = ret.charId;
-        $MobileSideBar = ret.sideBar ?? 0;
-        return;
-      }
-      if ($selectedCharID >= 0) {
-        $selectedCharID = -1;
-        return;
-      }
-      if ($MobileGUI) {
-        if ($MobileGUIStack === 2 && $SettingsMenuIndex > -1) {
-          $SettingsMenuIndex = -1;
-          return;
-        }
-        if ($MobileGUIStack !== 1) {
-          $MobileGUIStack = 1;
-          return;
-        }
-      } else {
-        if ($MobileGUIStack === 2 && $SettingsMenuIndex > -1) {
-          $SettingsMenuIndex = -1;
-          return;
-        }
-        if ($MobileGUIStack !== 0) {
-          $MobileGUIStack = 0;
-          return;
-        }
-      }
-      if (exitConfirmationOpen) return;
-
-      exitConfirmationOpen = true;
-      try {
-        const [{ alertConfirm }, m] = await Promise.all([
-          import("./ts/gui/alert"),
-          import("./paraglide/messages"),
-        ]);
-        if (await alertConfirm(m.exitAppConfirm())) {
-          await nativeAppControl.exitApp();
-        }
-      } finally {
-        exitConfirmationOpen = false;
-      }
-    };
+      },
+    });
 
     window.addEventListener("risu:android-back", handleAndroidBack);
     return () => {
@@ -376,33 +257,13 @@
     if ($sideBarStore || $selectedCharID) {
       // Defer the asset manager chunk so it never competes with the
       // sidebar open animation on low-end devices.
-      const preload = () => preloadLazy(assetManagerLoader);
-      const ric = (globalThis as any).requestIdleCallback;
-      if (typeof ric === "function") {
-        ric(preload, { timeout: 4000 });
-      } else {
-        setTimeout(preload, 500);
-      }
+      scheduleIdleTask(() => {
+        void assetManagerLoader().catch((error) => {
+          console.error("Failed to preload component", error);
+        });
+      });
     }
   });
-
-  const getMainDropEffect = (e: DragEvent): DataTransfer["dropEffect"] => {
-    const types = Array.from(e.dataTransfer?.types ?? []);
-    if (types.includes(RISU_CHAT_TAB_DRAG_TYPE)) {
-      return "move";
-    }
-    if (types.includes(RISU_SIDEBAR_DRAG_TYPE)) {
-      return "none";
-    }
-    if (types.includes(RISU_APP_INTERNAL_DRAG_TYPE)) {
-      return "none";
-    }
-    return types.includes("Files") ? "copy" : "none";
-  };
-
-  const markAppInternalDrag = (e: DragEvent) => {
-    e.dataTransfer?.setData(RISU_APP_INTERNAL_DRAG_TYPE, "true");
-  };
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -418,66 +279,8 @@
     }
   }}
   ondragstart={markAppInternalDrag}
-  ondrop={async (e) => {
-    const dataTransfer = e.dataTransfer;
-    if (!dataTransfer) return;
-    const types = Array.from(dataTransfer.types ?? []);
-    if (
-      types.includes(RISU_APP_INTERNAL_DRAG_TYPE) ||
-      types.includes(RISU_SIDEBAR_DRAG_TYPE)
-    ) {
-      e.preventDefault();
-      return;
-    }
-    const file = dataTransfer.files[0];
-    if (!file) {
-      e.preventDefault();
-      return;
-    }
-    e.preventDefault();
-    const name = file.name.toLowerCase();
-
-    if (name.endsWith(".risup")) {
-      const [m, { alertNormal }] = await Promise.all([
-        import("./paraglide/messages"),
-        import("./ts/gui/alert"),
-      ]);
-      const data = new Uint8Array(await file.arrayBuffer());
-      const { importPreset } =
-        await import("./ts/storage/presets/presetService");
-      await importPreset({ name: file.name, data });
-      alertNormal(m.successImport());
-    } else if (name.endsWith(".risum")) {
-      const [m, { alertError, alertNormal }] = await Promise.all([
-        import("./paraglide/messages"),
-        import("./ts/gui/alert"),
-      ]);
-      const data = new Uint8Array(await file.arrayBuffer());
-      const { readModule } = await import("./ts/process/modules/modules");
-      const module = await readModule(Buffer.from(data));
-      if (!module) {
-        alertError(m.errors_noData());
-        return;
-      }
-      const sql = await getSqlStorage();
-      const created = await sql.module.create(module.name || "Untitled Module");
-      const { id: _ignoredId, ...patch } = module;
-      await created.update(patch);
-      const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
-      if (!currentOrder.includes(created.id)) {
-        await sql.setting.set("moduleOrder", [...currentOrder, created.id]);
-      }
-      alertNormal(m.successImport());
-    } else {
-      const { importCharacterProcess } =
-        await import("./ts/character/cards/import");
-      await importCharacterProcess({
-        name: file.name,
-        data: file,
-      });
-      const { checkCharOrder } = await import("./ts/character/order");
-      checkCharOrder();
-    }
+  ondrop={(e) => {
+    void handleMainDrop(e);
   }}
   onclick={() => {
     if (keepingSessionAlive) {
@@ -514,7 +317,7 @@
   {#if isTauriWindows}
     <NativeWindowResizeHandles />
   {/if}
-  {#if !(import.meta.env.VITE_RISU_LEGAL_CONFIGURED === "TRUE" || (globalThis as { __RISU_LEGAL_CONFIGURED__?: boolean }).__RISU_LEGAL_CONFIGURED__ === true)}
+  {#if !(import.meta.env.VITE_RISU_LEGAL_CONFIGURED === "TRUE" || isLegalConfigured())}
     <LazyComponent loader={legalLoader} />
   {:else if aprilFools}
     <div
@@ -717,7 +520,6 @@
           class:fixed={$sideBarStore}
           class:hidden={!$sideBarStore}
         >
-          <!-- svelte-ignore a11y_click_events_have_key_events -->
           <LazyComponent
             loader={sidebarLoader}
             props={{

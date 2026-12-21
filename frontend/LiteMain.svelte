@@ -32,9 +32,9 @@
             })}
                 로딩중...
             {:then cards} 
-                {#each cards as card}
-                    <LiteCardIcon card={card} onclick={async () => {
-                        await downloadRisuHub(card.id, {
+                {#each cards as card (card.id)}
+                    <LiteCardIcon card={card} onclick={() => {
+                        void downloadRisuHub(card.id, {
                             forceRedirect: true,
                             creator: card.creator
                         })
@@ -46,7 +46,7 @@
     {:else}
         <div class="w-full flex justify-center flex-1">
             <div class="h-full max-w-full" style:width="42rem">
-                <DefaultChatScreen customStyle={`backdrop-filter: blur(4px);`}/>
+                <DefaultChatScreen customStyle="backdrop-filter: blur(4px);"/>
             </div>
         </div>
     {/if}

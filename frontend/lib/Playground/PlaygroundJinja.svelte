@@ -1,5 +1,6 @@
 <script lang="ts">
     import { Template } from '@huggingface/jinja';
+    import { z } from "zod";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     let input = $state("");
     let json = $state(JSON.stringify({
@@ -17,7 +18,8 @@
     const onInput = () => {
         try {
             const template = new Template(input);
-            const values = JSON.parse(json);
+            const parsed: unknown = JSON.parse(json);
+            const values = z.record(z.string(), z.unknown()).parse(parsed);
             output = template.render(values);
         } catch (e) {
             // Log the stack when available, otherwise log the thrown value.

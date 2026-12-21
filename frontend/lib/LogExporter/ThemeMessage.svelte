@@ -19,10 +19,7 @@
         showBubble?: boolean
         isForExport?: boolean
         isForImageExport?: boolean
-        isSelected?: boolean
         isEditable?: boolean
-        avatarMapMode?: boolean
-        onSelect?: (index: number, e: MouseEvent) => void
         onRendered?: () => void
         onDelete?: (index: number) => void
         onEditInput?: (index: number, html: string) => void
@@ -38,9 +35,7 @@
         showBubble = true,
         isForExport = false,
         isForImageExport = false,
-        isSelected = false,
         isEditable = false,
-        onSelect,
         onRendered,
         onDelete,
         onEditInput,
@@ -69,7 +64,7 @@
             radius: r,
             border: b,
             borderColor: borderColor ?? color.avatarBorder,
-            shadow: color.shadow ?? 'none',
+            shadow: color.shadow,
         }
     }
 

@@ -1,10 +1,9 @@
 <script lang="ts">
-    import type { SettingItem, SettingContext } from 'src/ts/setting/types';
+    import type { SettingItem } from 'src/ts/setting/types';
     import { customComponents } from 'src/ts/setting/customComponents';
 
     interface Props {
         item: SettingItem;
-        ctx: SettingContext;
     }
 
     let { item }: Props = $props();

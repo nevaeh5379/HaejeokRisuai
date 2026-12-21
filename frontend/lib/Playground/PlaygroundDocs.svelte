@@ -2,6 +2,7 @@
     import { defaultCBSRegisterArg, registerCBS } from "src/ts/cbs";
     import TextInput from "../UI/GUI/TextInput.svelte";
     import { parseMarkdownSafe } from "src/ts/parser/parser.svelte";
+    import { safeHtml } from "./PlaygroundSafeHtml";
 
 
     let doc: {
@@ -20,7 +21,7 @@
             doc.push({
                 name: arg.name,
                 description: arg.description,
-                alias: arg.alias || []
+                alias: arg.alias
             });
         }
     })
@@ -43,20 +44,23 @@
     </div>
     
     <div class="grid gap-6">
-        {#each searchedDoc as item, index}
+        {#each searchedDoc as item (item.name)}
             <div class="rounded-lg border border-darkborderc p-6">
                 <div class="flex items-start justify-between mb-4">
                     <h3 class="text-xl font-semibold text-textcolor">{item.name}</h3>
                 </div>
                 
-                <div class="text-textcolor2 mb-4 leading-relaxed">{@html parseMarkdownSafe(item.description, {
-                    forbidTags: ['mark']
-                })}</div>
+                <div
+                    class="text-textcolor2 mb-4 leading-relaxed"
+                    use:safeHtml={parseMarkdownSafe(item.description, {
+                        forbidTags: ['mark']
+                    })}
+                ></div>
                 
                 {#if item.alias.length > 0}
                     <div class="flex flex-wrap gap-2">
                         <span class="text-sm text-textcolor2 mr-2">Aliases:</span>
-                        {#each item.alias as alias}
+                        {#each item.alias as alias (alias)}
                             <span class="bg-darkbg text-textcolor2 text-xs px-2 py-1 rounded-full">{alias}</span>
                         {/each}
                     </div>
@@ -65,7 +69,7 @@
         {/each}
     </div>
     
-    {#if !doc || doc.length === 0}
+    {#if doc.length === 0}
         <div class="text-center py-12">
             <div class="text-gray-400 text-6xl mb-4">📚</div>
             <h3 class="text-xl text-gray-600 mb-2">No documentation found</h3>

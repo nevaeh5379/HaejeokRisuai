@@ -25,7 +25,7 @@
 
     const onTokenizerChange = () => {
         if (input) {
-            onInput();
+            void onInput();
         }
     }
 </script>
@@ -35,7 +35,7 @@
 <span class="text-textcolor text-lg">Tokenizer</span>
 
 <SelectInput bind:value={selectedTokenizer} onchange={onTokenizerChange}>
-    {#each tokenizerList as [value, label]}
+    {#each tokenizerList as [value, label] (value)}
         <option {value} class="bg-bgcolor">{label}</option>
     {/each}
 </SelectInput>

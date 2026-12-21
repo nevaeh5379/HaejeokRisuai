@@ -4,7 +4,7 @@
     import OptionInput from "../UI/GUI/OptionInput.svelte";
     import SelectInput from "../UI/GUI/SelectInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
-    import { HypaProcesser } from "src/ts/process/memory/hypamemory";
+    import { HypaProcesser, normalizeHypaModel } from "src/ts/process/memory/hypamemory";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -33,17 +33,17 @@
     $effect(() => {
         if (settingsQuery.data == null || isPersistingSettings) return;
         const data = settings;
-        const custom = data.hypaCustomSettings ?? { url: "", key: "", model: "" };
+        const custom = data.hypaCustomSettings;
         const snapshot = JSON.stringify({
-            supaMemoryKey: data.supaMemoryKey ?? "",
+            supaMemoryKey: data.supaMemoryKey,
             hypaCustomSettings: custom,
-            voyageApiKey: data.voyageApiKey ?? "",
+            voyageApiKey: data.voyageApiKey,
         });
         if (!settingsLoaded || snapshot !== lastPersistedSnapshot) {
             settingsLoaded = true;
-            supaMemoryKey = data.supaMemoryKey ?? "";
-            hypaCustom = { url: custom.url ?? "", key: custom.key ?? "", model: custom.model ?? "" };
-            voyageApiKey = data.voyageApiKey ?? "";
+            supaMemoryKey = data.supaMemoryKey;
+            hypaCustom = { url: custom.url, key: custom.key, model: custom.model };
+            voyageApiKey = data.voyageApiKey;
             lastPersistedSnapshot = snapshot;
         }
     });
@@ -69,13 +69,14 @@
     let model = $state("openai3small");
     let customEmbeddingUrl = $state("");
     let data:string[] = $state([]);
+    const dataIndices = $derived(data.map((_value, index) => index));
     let dataresult:[string, number][] = $state([]);
     let running = $state(false);
 
     const run = async () => {
         if(running) return;
         running = true;
-        const processer = new HypaProcesser(model as any, customEmbeddingUrl);
+        const processer = new HypaProcesser(normalizeHypaModel(model), customEmbeddingUrl);
         await processer.addText(data);
         console.log(processer.vectors)
         dataresult = await processer.similaritySearchScored(query);
@@ -119,7 +120,7 @@
 <TextInput bind:value={query} size="lg" fullwidth />
 
 <span class="text-textcolor text-lg mt-6">Data</span>
-{#each data as item, i}
+{#each dataIndices as i (i)}
     <TextInput bind:value={data[i]} size="lg" fullwidth marginBottom />
 {/each}
 <Button styled="outlined" onclick={() => {
@@ -131,7 +132,7 @@
 {#if dataresult.length === 0}
     <span class="text-textcolor2 text-lg">No result</span>
 {/if}
-{#each dataresult as [item, score]}
+{#each dataresult as [item, score], i (i)}
     <div class="flex justify-between">
         <span>{item}</span>
         <span>{score.toFixed(2)}</span>
@@ -139,11 +140,11 @@
 {/each}
 
 <Button className="mt-6 flex justify-center" size="lg" onclick={() => {
-    run()
+    void run()
 }}>
     {#if running}
         <div class="loadmove"></div>
     {:else}
-        {m.run()?.toLocaleUpperCase()}
+        {m.run().toLocaleUpperCase()}
     {/if}
 </Button>

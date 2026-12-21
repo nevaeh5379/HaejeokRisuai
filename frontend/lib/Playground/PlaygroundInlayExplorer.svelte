@@ -15,14 +15,15 @@
   let loadMoreSentinel: HTMLDivElement | null = $state(null)
   // For revoking
   let previewURLs = $state<Map<string, string>>(new Map())
-  let selection = $state<Set<string>>(new SvelteSet())
+  const selection = new SvelteSet<string>()
 
   const displayedAssets = $derived(allAssets.slice(0, displayCount))
   const hasMore = $derived(displayCount < allAssets.length)
   const hasSelection = $derived(selection.size > 0)
 
   const getPreviewURL = async (id: string) => {
-    if (previewURLs.has(id)) return previewURLs.get(id)!
+    const existingUrl = previewURLs.get(id)
+    if (existingUrl !== undefined) return existingUrl
     const result = await getInlayAssetBlob(id)
     if (result?.data instanceof Blob) {
       const url = URL.createObjectURL(result.data)
@@ -53,8 +54,9 @@
       return
     }
     await removeInlayAsset(id)
-    if (previewURLs.has(id)) {
-      URL.revokeObjectURL(previewURLs.get(id)!)
+    const previewUrl = previewURLs.get(id)
+    if (previewUrl !== undefined) {
+      URL.revokeObjectURL(previewUrl)
       previewURLs.delete(id)
     }
     selection.delete(id)
@@ -68,8 +70,9 @@
     }
     for (const id of selection) {
       await removeInlayAsset(id)
-      if (previewURLs.has(id)) {
-        URL.revokeObjectURL(previewURLs.get(id)!)
+      const previewUrl = previewURLs.get(id)
+      if (previewUrl !== undefined) {
+        URL.revokeObjectURL(previewUrl)
         previewURLs.delete(id)
       }
     }
@@ -98,7 +101,7 @@
     }
 
     const loadMore = () => {
-      if (!hasMore || loading) {
+      if (loading) {
         return
       }
 
@@ -140,7 +143,7 @@
     allAssets = await listInlayAssets()
     loading = false
   }
-  loadAssets()
+  void loadAssets()
 </script>
 
 <h2 class="text-4xl text-textcolor mt-6 font-black relative">{m.playground_inlayExplorer()}</h2>
