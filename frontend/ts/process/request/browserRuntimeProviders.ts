@@ -1,7 +1,10 @@
 import { defaultOoba } from "@risuai/protocol/domain/providerDefaults.ts";
-import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import * as m from "src/paraglide/messages";
-import { pluginProcess, pluginV2 } from "../../plugins/plugins.svelte";
+import {
+  pluginProcess,
+  pluginV2,
+  type PluginV2ProviderArgument,
+} from "../../plugins/plugins.svelte";
 
 import { unstringlizeChat } from "../chat/stringlize";
 import { applyChatTemplate } from "../templates/chatTemplate";
@@ -18,6 +21,134 @@ import {
   applyParameters,
   getAdditionalParameters,
 } from "./shared";
+import { readPresetFields } from "./openAI/shared";
+
+type PluginResult = {
+  success: boolean;
+  content: string | ReadableStream<string>;
+};
+
+type PluginProviderFunction = (
+  arg: PluginV2ProviderArgument,
+  abortSignal?: AbortSignal,
+) => Promise<PluginResult>;
+
+async function readPluginConfig() {
+  const preset = await readPresetFields([
+    "currentPluginProvider",
+    "temperature",
+    "PresensePenalty",
+    "frequencyPenalty",
+  ]);
+  if (!preset) {
+    return {
+      currentPluginProvider: "",
+      presetTemperature: 80,
+      presencePenalty: 70,
+      frequencyPenalty: 70,
+    };
+  }
+  return {
+    currentPluginProvider: preset.currentPluginProvider,
+    presetTemperature: preset.temperature,
+    presencePenalty: preset.PresensePenalty,
+    frequencyPenalty: preset.frequencyPenalty,
+  };
+}
+
+async function buildPluginV2Argument(
+  arg: RequestDataArgumentExtended,
+): Promise<PluginV2ProviderArgument> {
+  const initialArgument = {
+    prompt_chat: arg.formated,
+    mode: arg.mode,
+    bias: [],
+    max_tokens: arg.maxTokens,
+    frequency_penalty: 0,
+    min_p: 0,
+    presence_penalty: 0,
+    repetition_penalty: 1,
+    top_k: 0,
+    top_p: 1,
+    temperature: 1,
+  };
+  return await applyParameters(
+    initialArgument,
+    [
+      "frequency_penalty",
+      "min_p",
+      "presence_penalty",
+      "repetition_penalty",
+      "top_k",
+      "top_p",
+      "temperature",
+    ],
+    {},
+    arg.mode,
+    { modelId: arg.aiModel },
+  );
+}
+
+async function invokePluginProvider(
+  arg: RequestDataArgumentExtended,
+  config: Awaited<ReturnType<typeof readPluginConfig>>,
+  v2Function: PluginProviderFunction | undefined,
+): Promise<PluginResult | undefined> {
+  if (v2Function) {
+    const pluginArgument = await buildPluginV2Argument(arg);
+    return await v2Function(pluginArgument, arg.abortSignal);
+  }
+  return await pluginProcess({
+    bias: arg.biasString ?? [],
+    prompt_chat: arg.formated,
+    temperature: config.presetTemperature / 100,
+    max_tokens: arg.maxTokens,
+    presence_penalty: config.presencePenalty / 100,
+    frequency_penalty: config.frequencyPenalty / 100,
+  });
+}
+
+async function formatPluginResponse(
+  d: PluginResult | undefined,
+  responseModel: string,
+): Promise<requestDataResponse> {
+  if (!d) {
+    return {
+      type: "fail",
+      result: m.errors_unknownModel(),
+      model: responseModel,
+    };
+  }
+  if (!d.success) {
+    return {
+      type: "fail",
+      result:
+        d.content instanceof ReadableStream
+          ? await new Response(d.content).text()
+          : d.content,
+      model: responseModel,
+    };
+  }
+  if (d.content instanceof ReadableStream) {
+    let fullText = "";
+    const piper = new TransformStream<string, StreamResponseChunk>({
+      transform(chunk, control) {
+        fullText += chunk;
+        control.enqueue({ "0": fullText });
+      },
+    });
+    return {
+      type: "streaming",
+      result: d.content.pipeThrough(piper),
+      model: responseModel,
+    };
+  }
+  return {
+    type: "success",
+    result: d.content,
+    model: responseModel,
+  };
+}
 
 export async function requestPlugin(
   arg: RequestDataArgumentExtended,
@@ -26,32 +157,11 @@ export async function requestPlugin(
   const responseModel = isV3Model ? arg.aiModel : "custom";
   let currentPluginProvider = "";
   try {
-    const sql = await getSqlStorage();
-    const activePresetHandle = await sql.preset.active.get();
-    const targetPresetId =
-      activePresetHandle?.id ??
-      (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-      null;
-    const preset = targetPresetId
-      ? await sql.preset.read(
-          targetPresetId,
-          "currentPluginProvider",
-          "temperature",
-          "PresensePenalty",
-          "frequencyPenalty",
-        )
-      : null;
-    currentPluginProvider = preset?.currentPluginProvider ?? "";
-    const presetTemperature = preset?.temperature ?? 80;
-    const presencePenalty = preset?.PresensePenalty ?? 70;
-    const frequencyPenalty = preset?.frequencyPenalty ?? 70;
-    const formated = arg.formated;
-    const maxTokens = arg.maxTokens;
-    const bias = arg.biasString;
+    const config = await readPluginConfig();
+    currentPluginProvider = config.currentPluginProvider;
     const model = isV3Model
       ? arg.aiModel.replace("pluginmodel:::", "")
       : currentPluginProvider;
-    const v2Function = pluginV2.providers.get(model);
 
     if (arg.previewBody) {
       return {
@@ -62,79 +172,9 @@ export async function requestPlugin(
       };
     }
 
-    const d = v2Function
-      ? await v2Function(
-          (await applyParameters(
-            {
-              prompt_chat: formated,
-              mode: arg.mode,
-              bias: [],
-              max_tokens: maxTokens,
-            },
-            [
-              "frequency_penalty",
-              "min_p",
-              "presence_penalty",
-              "repetition_penalty",
-              "top_k",
-              "top_p",
-              "temperature",
-            ],
-            {},
-            arg.mode,
-            {
-              modelId: arg.aiModel,
-            },
-          )) as any,
-          arg.abortSignal,
-        )
-      : await pluginProcess({
-          bias: bias ?? [],
-          prompt_chat: formated,
-          temperature: presetTemperature / 100,
-          max_tokens: maxTokens,
-          presence_penalty: presencePenalty / 100,
-          frequency_penalty: frequencyPenalty / 100,
-        });
-
-    if (!d) {
-      return {
-        type: "fail",
-        result: m.errors_unknownModel(),
-        model: responseModel,
-      };
-    } else if (!d.success) {
-      return {
-        type: "fail",
-        result:
-          d.content instanceof ReadableStream
-            ? await new Response(d.content).text()
-            : d.content,
-        model: responseModel,
-      };
-    } else if (d.content instanceof ReadableStream) {
-      let fullText = "";
-      const piper = new TransformStream<string, StreamResponseChunk>({
-        transform(chunk, control) {
-          fullText += chunk;
-          control.enqueue({
-            "0": fullText,
-          });
-        },
-      });
-
-      return {
-        type: "streaming",
-        result: d.content.pipeThrough(piper),
-        model: responseModel,
-      };
-    } else {
-      return {
-        type: "success",
-        result: d.content ?? "",
-        model: responseModel,
-      };
-    }
+    const v2Function = pluginV2.providers.get(model);
+    const d = await invokePluginProvider(arg, config, v2Function);
+    return await formatPluginResponse(d, responseModel);
   } catch (error) {
     console.error(error);
     return {
@@ -147,20 +187,43 @@ export async function requestPlugin(
   }
 }
 
+async function readWebLLMConfig() {
+  const preset = await readPresetFields(["ooba"]);
+  if (!preset) return { ooba: defaultOoba };
+  return { ooba: preset.ooba };
+}
+
+function buildTransformersParams(
+  arg: RequestDataArgumentExtended,
+  ooba: typeof defaultOoba,
+): Parameters<typeof runTransformers>[2] {
+  return {
+    temperature: arg.temperature,
+    max_new_tokens: arg.maxTokens,
+    top_k: ooba.top_k,
+    top_p: ooba.top_p,
+    repetition_penalty: ooba.repetition_penalty,
+    typical_p: ooba.typical_p,
+  };
+}
+
+function extractTransformersText(
+  result: Awaited<ReturnType<typeof runTransformers>>,
+): string {
+  return typeof result.generated_text === "string"
+    ? result.generated_text
+    : "";
+}
+
 export async function requestWebLLM(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const formated = arg.formated;
-  const aiModel = arg.aiModel;
   const currentChar = await resolveRequestCharacter(arg);
   const templateChar =
     currentChar && !("chats" in currentChar)
       ? toLegacyCharacter(currentChar, [], [], 0)
       : currentChar;
-  const maxTokens = arg.maxTokens;
-  const temperature = arg.temperature;
-  const realModel = aiModel.split(":::")[1];
-  const prompt = await applyChatTemplate(formated, {
+  const prompt = await applyChatTemplate(arg.formated, {
     currentChar: templateChar,
     chatTarget: arg.triggerTarget,
   });
@@ -174,37 +237,20 @@ export async function requestWebLLM(
     };
   }
 
-  const sql = await getSqlStorage();
-  const activePresetHandle = await sql.preset.active.get();
-  const targetPresetId =
-    activePresetHandle?.id ??
-    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-    null;
-  const preset = targetPresetId
-    ? await sql.preset.read(targetPresetId, "ooba")
-    : null;
-  const ooba = preset?.ooba ?? defaultOoba;
-  const transformersParams = {
-    temperature: temperature,
-    max_new_tokens: maxTokens,
-    top_k: ooba.top_k,
-    top_p: ooba.top_p,
-    repetition_penalty: ooba.repetition_penalty,
-    typical_p: ooba.typical_p,
-  } as any;
-
+  const config = await readWebLLMConfig();
+  const transformersParams = buildTransformersParams(arg, config.ooba);
   const finalParams = applyAdditionalParameters(
     transformersParams,
     {},
     await getAdditionalParameters(arg.aiModel),
   );
-
+  const realModel = arg.aiModel.split(":::")[1];
   const v = await runTransformers(prompt, realModel, finalParams);
   return {
     type: "success",
     result: await unstringlizeChat(
-      (v.generated_text as string) ?? "",
-      formated,
+      extractTransformersText(v),
+      arg.formated,
       currentChar?.name ?? "",
       arg.triggerTarget,
     ),

@@ -5,15 +5,22 @@ export type ProviderFeatureMode = Exclude<
   "model" | "submodel"
 >;
 
-export function isProviderFeatureMode(
+function toProviderFeatureMode(
   mode?: ModelModeExtended,
-): mode is ProviderFeatureMode {
-  return (
+): ProviderFeatureMode | null {
+  if (
     mode === "memory" ||
     mode === "emotion" ||
     mode === "otherAx" ||
     mode === "translate"
-  );
+  ) {
+    return mode;
+  }
+  return null;
+}
+
+export function isProviderFeatureMode(mode?: ModelModeExtended): boolean {
+  return toProviderFeatureMode(mode) !== null;
 }
 
 export function getProviderModeOverride<T>(
@@ -21,9 +28,10 @@ export function getProviderModeOverride<T>(
   overrides: Partial<Record<ProviderFeatureMode, T>> | null | undefined,
   mode?: ModelModeExtended,
 ): T | undefined {
-  if (!enabled || !isProviderFeatureMode(mode)) return undefined;
+  const featureMode = toProviderFeatureMode(mode);
+  if (!enabled || !featureMode) return undefined;
 
-  return overrides?.[mode];
+  return overrides?.[featureMode];
 }
 
 export function isAuxiliaryProviderMode(mode?: ModelModeExtended): boolean {

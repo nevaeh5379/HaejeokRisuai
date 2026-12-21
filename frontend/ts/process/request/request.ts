@@ -3,6 +3,7 @@ import { executeBrowserProvider } from "./browserProviderRegistry";
 import { prepareBrowserProviderContext } from "./providerContextAdapter";
 import { notifyModelRequest, trackModelResponse } from "./modelRequestNotices";
 import { getRequestModelLabel } from "../models/modelString";
+import { safeStructuredClone } from "../../util/polyfill";
 import type { ModelModeExtended } from "./shared";
 
 export type {

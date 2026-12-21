@@ -1,7 +1,7 @@
+import { z } from "zod";
 import { writable } from "svelte/store";
 import { pauseActiveChatGenerationStats } from "../chat/generationStats";
 import type { ModelModeExtended } from "./shared";
-import type { JsonObject } from "@risuai/protocol/json.ts";
 
 export interface ModelRequestNotice {
   id: number;
@@ -121,9 +121,12 @@ function trackStream<C>(
   });
 }
 
+const streamChunkSchema = z.object({}).catchall(z.json());
+
 // Stream chunks carry the accumulated text keyed by response slot.
 function streamText(chunk: unknown) {
-  if (!chunk || typeof chunk !== "object") return undefined;
-  const values = Object.values(chunk as JsonObject);
-  return typeof values[0] === "string" ? values[0] : undefined;
+  const parsed = streamChunkSchema.safeParse(chunk);
+  if (!parsed.success) return undefined;
+  const firstValue = Object.values(parsed.data).at(0);
+  return typeof firstValue === "string" ? firstValue : undefined;
 }

@@ -9,86 +9,174 @@ import {
 } from "./providerRoleSettings";
 import type { ModelModeExtended } from "./shared";
 
-export async function prepareBrowserProviderContext(
-  arg: requestDataArgument,
-  model: ModelModeExtended,
-) {
-  const sql = await getSqlStorage();
+const PROVIDER_PRESET_KEYS = [
+  "seperateModelsForAxModels",
+  "providerModelOverrides",
+  "aiModel",
+  "subModel",
+  "seperateModels",
+  "maxResponse",
+  "temperature",
+  "extractJson",
+  "customProxyRequestModel",
+  "customProxySubRequestModel",
+  "customAPIFormat",
+  "forceReplaceUrl",
+  "proxyKey",
+  "systemContentReplacement",
+  "systemRoleReplacement",
+] as const;
+
+const PROVIDER_SETTING_KEYS = [
+  "useStreaming",
+  "genTime",
+  "customModels",
+] as const;
+
+type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
+
+async function readActivePresetId(sql: SqlStorage): Promise<string | null> {
   const activePreset = await sql.preset.active.get();
-  const presetId =
+  return (
     activePreset?.id ??
-    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-    null;
-  const presetKeys = [
-    "seperateModelsForAxModels",
-    "providerModelOverrides",
-    "aiModel",
-    "subModel",
-    "seperateModels",
-    "maxResponse",
-    "temperature",
-    "extractJson",
-    "customProxyRequestModel",
-    "customProxySubRequestModel",
-    "customAPIFormat",
-    "forceReplaceUrl",
-    "proxyKey",
-    "systemContentReplacement",
-    "systemRoleReplacement",
-  ] as const;
-  const [settings, preset] = await Promise.all([
-    sql.setting.getMany(["useStreaming", "genTime", "customModels"]),
+    (await sql.preset.list({ offset: 0, limit: 1 })).at(0)?.id ??
+    null
+  );
+}
+
+async function readProviderContextData(sql: SqlStorage) {
+  const presetId = await readActivePresetId(sql);
+  return await Promise.all([
+    sql.setting.getMany([...PROVIDER_SETTING_KEYS]),
     presetId
-      ? sql.preset.read(presetId, ...presetKeys)
+      ? sql.preset.read(presetId, ...PROVIDER_PRESET_KEYS)
       : Promise.resolve(null),
   ]);
-  const separateModelsForAxModels =
-    preset?.seperateModelsForAxModels ?? false;
+}
+
+type ProviderPreset = Awaited<
+  ReturnType<typeof readProviderContextData>
+>[1];
+type ProviderSettings = Awaited<
+  ReturnType<typeof readProviderContextData>
+>[0];
+
+function resolveModels(preset: ProviderPreset) {
+  return {
+    primaryModel: preset?.aiModel ?? "gemini-3-flash-preview",
+    subModel: preset?.subModel ?? "gemini-3-flash-preview",
+  };
+}
+
+function resolveSeparateModels(preset: ProviderPreset) {
+  return {
+    separateModelsForAxModels: preset?.seperateModelsForAxModels ?? false,
+    separateModels: preset?.seperateModels ?? {
+      memory: "",
+      emotion: "",
+      translate: "",
+      otherAx: "",
+    },
+  };
+}
+
+function resolveProxyModels(
+  preset: ProviderPreset,
+  model: ModelModeExtended,
+  separateModelsForAxModels: boolean,
+) {
   const modeOverride = getProviderModeOverride(
     separateModelsForAxModels,
     preset?.providerModelOverrides,
     model,
   );
   const customProxyRequestModel = preset?.customProxyRequestModel ?? "";
-  const customProxySubRequestModel =
-    preset?.customProxySubRequestModel ?? customProxyRequestModel;
+  return {
+    customProxyRequestModel,
+    customProxySubRequestModel:
+      preset?.customProxySubRequestModel ?? customProxyRequestModel,
+    modeOverride,
+  };
+}
+
+function buildReverseProxyConfig(
+  preset: ProviderPreset,
+  model: ModelModeExtended,
+  separateModelsForAxModels: boolean,
+) {
+  const proxyModels = resolveProxyModels(
+    preset,
+    model,
+    separateModelsForAxModels,
+  );
+  return {
+    requestModel: resolveProviderRoleModelForMode(
+      proxyModels.customProxyRequestModel,
+      proxyModels.customProxySubRequestModel,
+      model,
+      proxyModels.modeOverride?.customProxyRequestModel,
+    ),
+    format: preset?.customAPIFormat ?? LLMFormat.OpenAICompatible,
+    url: preset?.forceReplaceUrl ?? "",
+    key: preset?.proxyKey ?? "",
+  };
+}
+
+function resolvePresetExecutionOptions(preset: ProviderPreset) {
+  return {
+    maxResponseTokens: preset?.maxResponse ?? 300,
+    temperaturePercent: preset?.temperature ?? 80,
+    extractJson: preset?.extractJson ?? "",
+  };
+}
+
+function resolveSettingExecutionOptions(settings: ProviderSettings) {
+  return {
+    useStreaming: settings.useStreaming ?? false,
+    genTime: settings.genTime ?? 1,
+  };
+}
+
+function buildMessageFormatting(preset: ProviderPreset) {
+  return {
+    systemContentReplacement: preset?.systemContentReplacement ?? "",
+    systemRoleReplacement: preset?.systemRoleReplacement ?? "user",
+  };
+}
+
+function buildExecutionContextOptions(
+  preset: ProviderPreset,
+  settings: ProviderSettings,
+  model: ModelModeExtended,
+) {
+  const separate = resolveSeparateModels(preset);
+  return {
+    ...resolveModels(preset),
+    ...separate,
+    ...resolvePresetExecutionOptions(preset),
+    ...resolveSettingExecutionOptions(settings),
+    reverseProxy: buildReverseProxyConfig(
+      preset,
+      model,
+      separate.separateModelsForAxModels,
+    ),
+    customModels: settings.customModels ?? [],
+  };
+}
+
+export async function prepareBrowserProviderContext(
+  arg: requestDataArgument,
+  model: ModelModeExtended,
+) {
+  const sql = await getSqlStorage();
+  const [settings, preset] = await readProviderContextData(sql);
 
   return {
     prepared: prepareProviderExecutionContext(
       { ...arg, mode: model },
-      {
-        primaryModel: preset?.aiModel ?? "gemini-3-flash-preview",
-        subModel: preset?.subModel ?? "gemini-3-flash-preview",
-        separateModelsForAxModels,
-        separateModels: preset?.seperateModels ?? {
-          memory: "",
-          emotion: "",
-          translate: "",
-          otherAx: "",
-        },
-        maxResponseTokens: preset?.maxResponse ?? 300,
-        temperaturePercent: preset?.temperature ?? 80,
-        useStreaming: settings.useStreaming ?? false,
-        genTime: settings.genTime ?? 1,
-        extractJson: preset?.extractJson ?? "",
-        reverseProxy: {
-          requestModel: resolveProviderRoleModelForMode(
-            customProxyRequestModel,
-            customProxySubRequestModel,
-            model,
-            modeOverride?.customProxyRequestModel,
-          ),
-          format: preset?.customAPIFormat ?? LLMFormat.OpenAICompatible,
-          url: preset?.forceReplaceUrl ?? "",
-          key: preset?.proxyKey ?? "",
-        },
-        customModels: settings.customModels ?? [],
-      },
+      buildExecutionContextOptions(preset, settings, model),
       getModelInfo,
     ),
-    messageFormatting: {
-      systemContentReplacement: preset?.systemContentReplacement ?? "",
-      systemRoleReplacement: preset?.systemRoleReplacement ?? "user",
-    },
+    messageFormatting: buildMessageFormatting(preset),
   };
 }

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { executeChatRequestFallbacks } from "@risuai/chat-core/requestLoop.ts";
 import { risuEscape, risuUnescape } from "../../parser/parser.svelte";
 import { pluginV2 } from "../../plugins/plugins.svelte";
@@ -13,6 +14,8 @@ import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { OpenAIChat } from "@risuai/chat-core/types.ts";
+import type { ModuleRequestRule } from "@risuai/protocol/domain/moduleRequestRules.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getTools } from "../mcp/mcp";
@@ -58,6 +61,27 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "activeBtwSessionId",
 ];
 
+const triggerMultiModalSchema = z.object({
+  type: z.enum(["image", "video", "audio", "signature"]),
+  base64: z.string(),
+  height: z.number().optional(),
+  width: z.number().optional(),
+});
+
+const triggerChatSchema = z.object({
+  role: z.enum(["system", "user", "assistant", "function"]),
+  content: z.string(),
+  memo: z.string().optional(),
+  name: z.string().optional(),
+  removable: z.boolean().optional(),
+  attr: z.array(z.string()).optional(),
+  multimodals: z.array(triggerMultiModalSchema).optional(),
+  thoughts: z.array(z.string()).optional(),
+  cachePoint: z.boolean().optional(),
+});
+
+const triggerChatListSchema = z.array(triggerChatSchema);
+
 /**
  * Loads all persisted fields of a character directly from SQL storage.
  * SQL 저장소에서 캐릭터의 저장된 필드를 모두 직접 조회합니다.
@@ -79,10 +103,10 @@ async function loadCharacterFieldsById(
   chaId: string,
   sql: ISqlStorage,
 ): Promise<CharacterFields | undefined> {
-  const [firstKey, ...restKeys] = CHARACTER_KEYS;
+  const firstKey = CHARACTER_KEYS.at(0);
   if (!firstKey) return undefined;
   try {
-    return await sql.character.read(chaId, firstKey, ...restKeys);
+    return await sql.character.read(chaId, firstKey, ...CHARACTER_KEYS.slice(1));
   } catch {
     return undefined;
   }
@@ -95,7 +119,7 @@ async function readActivePresetValues<K extends keyof PresetFields>(
   const active = await sql.preset.active.get();
   const targetId =
     active?.id ??
-    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 })).at(0)?.id ??
     null;
   if (!targetId) return null;
   return sql.preset.read(targetId, ...keys);
@@ -120,15 +144,35 @@ async function loadChatViewById(
   return { ...fields, message: messages };
 }
 
-export async function requestChatData(
-  arg: requestDataArgument,
-  model: ModelModeExtended,
-  abortSignal?: AbortSignal,
-): Promise<requestDataResponse> {
-  const selectedChaId = activeSelection.chaId;
-  const selectedChatId = activeSelection.chatId;
-  const sql = await getSqlStorage();
-  const [settings, preset] = await Promise.all([
+type RuleModuleSnapshot = {
+  id: string;
+  name: string;
+  subModel?: string;
+  subModelRequestRules?: ModuleRequestRule[];
+};
+
+type ChatRequestSettings = {
+  enableModuleSubModel: boolean;
+  requestRetrys: number;
+  antiServerOverloads: boolean;
+  banCharacterset: string[];
+};
+
+function resolveChatSettings(
+  settings: Awaited<
+    ReturnType<ISqlStorage["setting"]["getMany"]>
+  >,
+): ChatRequestSettings {
+  return {
+    enableModuleSubModel: settings.enableModuleSubModel ?? false,
+    requestRetrys: settings.requestRetrys ?? 2,
+    antiServerOverloads: settings.antiServerOverloads ?? false,
+    banCharacterset: settings.banCharacterset ?? [],
+  };
+}
+
+async function readChatRequestConfig(sql: ISqlStorage) {
+  const [rawSettings, preset] = await Promise.all([
     sql.setting.getMany([
       "enableModuleSubModel",
       "requestRetrys",
@@ -144,191 +188,400 @@ export async function requestChatData(
       "subModel",
     ]),
   ]);
-  const enableModuleSubModel = settings.enableModuleSubModel ?? false;
-  const requestRetrys = settings.requestRetrys ?? 2;
-  const antiServerOverloads = settings.antiServerOverloads ?? false;
-  const banCharacterset = settings.banCharacterset ?? [];
-  const seperateModelsForAxModels = preset?.seperateModelsForAxModels ?? false;
-  const seperateModels = preset?.seperateModels;
-  const fallbackWhenBlankResponse = preset?.fallbackWhenBlankResponse ?? false;
-  const presetAiModel = preset?.aiModel ?? "gemini-3-flash-preview";
-  const presetSubModel = preset?.subModel ?? "gemini-3-flash-preview";
+  const settings = resolveChatSettings(rawSettings);
+  return { settings, preset };
+}
+
+type ChatRequestConfig = Awaited<ReturnType<typeof readChatRequestConfig>>;
+
+type ResolvedChatPreset = {
+  seperateModelsForAxModels: boolean;
+  seperateModels: PresetFields["seperateModels"] | undefined;
+  fallbackWhenBlankResponse: boolean;
+  presetAiModel: string;
+  presetSubModel: string;
+  fallBackModels: string[];
+};
+
+function resolveChatPresetConfig(
+  preset: ChatRequestConfig["preset"],
+  model: ModelModeExtended,
+): ResolvedChatPreset {
+  if (!preset) {
+    return {
+      seperateModelsForAxModels: false,
+      seperateModels: undefined,
+      fallbackWhenBlankResponse: false,
+      presetAiModel: "gemini-3-flash-preview",
+      presetSubModel: "gemini-3-flash-preview",
+      fallBackModels: [],
+    };
+  }
   const fallbackKey = model === "submodel" ? "otherAx" : model;
-  const fallBackModels: string[] = safeStructuredClone(
-    preset?.fallbackModels?.[fallbackKey] ?? [],
+  return {
+    seperateModelsForAxModels: preset.seperateModelsForAxModels,
+    seperateModels: preset.seperateModels,
+    fallbackWhenBlankResponse: preset.fallbackWhenBlankResponse,
+    presetAiModel: preset.aiModel,
+    presetSubModel: preset.subModel,
+    fallBackModels: safeStructuredClone(preset.fallbackModels[fallbackKey]),
+  };
+}
+
+function selectSeparateAxisModel(
+  models: PresetFields["seperateModels"] | undefined,
+  model: ModelModeExtended,
+): string | undefined {
+  if (!models) return undefined;
+  if (model === "model" || model === "submodel") return undefined;
+  return models[model];
+}
+
+type ConfiguredModelOptions = {
+  arg: requestDataArgument;
+  presetConfig: ResolvedChatPreset;
+  model: ModelModeExtended;
+  useModuleRules: boolean;
+  ruleModules: RuleModuleSnapshot[];
+  originalFormated: OpenAIChat[];
+};
+
+function resolveConfiguredModel(options: ConfiguredModelOptions): string {
+  const {
+    arg,
+    presetConfig,
+    model,
+    useModuleRules,
+    ruleModules,
+    originalFormated,
+  } = options;
+  if (arg.staticModel) return arg.staticModel;
+  if (useModuleRules) {
+    const moduleModel = resolveModuleRequestRules(
+      ruleModules,
+      originalFormated,
+      arg.sourceModuleId,
+    ).model;
+    if (moduleModel) return moduleModel;
+  }
+  if (presetConfig.seperateModelsForAxModels) {
+    const separateModel = selectSeparateAxisModel(
+      presetConfig.seperateModels,
+      model,
+    );
+    if (separateModel) return separateModel;
+  }
+  return model === "model"
+    ? presetConfig.presetAiModel
+    : presetConfig.presetSubModel;
+}
+
+async function resolveRequestCharacterForChat(
+  arg: requestDataArgument,
+  selectedChaId: string | undefined,
+  sql: ISqlStorage,
+): Promise<CharacterFields | character | undefined> {
+  if (arg.currentChar) return arg.currentChar;
+  if (!selectedChaId) return undefined;
+  return await loadCharacterFieldsById(selectedChaId, sql);
+}
+
+async function loadRequestChatIfNeeded(options: {
+  useModuleRules: boolean;
+  requestCharacter: CharacterFields | character | undefined;
+  selectedChatId: string | undefined;
+  arg: requestDataArgument;
+  sql: ISqlStorage;
+}): Promise<Pick<ChatFields, "id" | "modules" | "bindedPersona"> | undefined> {
+  const { useModuleRules, requestCharacter, selectedChatId, arg, sql } =
+    options;
+  if (!useModuleRules || !requestCharacter || !selectedChatId) return undefined;
+  if (arg.triggerTarget && selectedChatId !== arg.triggerTarget.chatId) {
+    return undefined;
+  }
+  return await sql.chat.read(
+    selectedChatId,
+    "id",
+    "modules",
+    "bindedPersona",
   );
-  const requestCharacter =
-    arg.currentChar ??
-    (selectedChaId
-      ? await loadCharacterFieldsById(selectedChaId, sql)
-      : undefined);
+}
+
+async function loadRuleModules(options: {
+  useModuleRules: boolean;
+  requestCharacter: CharacterFields | character | undefined;
+  arg: requestDataArgument;
+  requestChat: Pick<ChatFields, "id" | "modules" | "bindedPersona"> | undefined;
+}): Promise<RuleModuleSnapshot[]> {
+  const { useModuleRules, requestCharacter, arg, requestChat } = options;
+  if (!useModuleRules || !requestCharacter) return [];
+  if (arg.triggerTarget && !requestChat) return [];
+  const modules = await getModules(requestCharacter, undefined, requestChat);
+  return modules.map((module) => ({
+    id: module.id,
+    name: module.name,
+    subModel: module.subModel,
+    subModelRequestRules: safeStructuredClone(module.subModelRequestRules),
+  }));
+}
+
+function cloneAndUnescapeFormated(formated: OpenAIChat[]): OpenAIChat[] {
+  return safeStructuredClone(formated).map((message) => {
+    message.content = risuUnescape(message.content);
+    return message;
+  });
+}
+
+async function applyBeforeRequestPlugins(
+  arg: requestDataArgument,
+  model: ModelModeExtended,
+): Promise<void> {
+  if (pluginV2.replacerbeforeRequest.size === 0) return;
+  for (const replacer of pluginV2.replacerbeforeRequest) {
+    arg.formated = await replacer(arg.formated, model);
+  }
+}
+
+function parseTriggerFormated(
+  displayData: string | undefined,
+  fallback: OpenAIChat[],
+): OpenAIChat[] {
+  const parsedJson: unknown = JSON.parse(
+    displayData ?? JSON.stringify(fallback),
+  );
+  const parsed = triggerChatListSchema.safeParse(parsedJson);
+  if (!parsed.success) throw new Error("Invalid return");
+  return parsed.data;
+}
+
+async function resolveTriggerChat(
+  activeChatId: string | undefined,
+  arg: requestDataArgument,
+  sql: ISqlStorage,
+) {
+  if (!activeChatId) return undefined;
+  if (arg.triggerTarget && activeChatId !== arg.triggerTarget.chatId) {
+    return undefined;
+  }
+  return await loadChatViewById(activeChatId, sql);
+}
+
+async function runRequestTrigger(
+  arg: requestDataArgument,
+  currentChar: CharacterFields | character | undefined,
+  triggerChat: Awaited<ReturnType<typeof loadChatViewById>> | undefined,
+): Promise<void> {
+  if (!currentChar || !triggerChat) return;
+  try {
+    const perf = performance.now();
+    const triggerResult = await runTrigger(currentChar, "request", {
+      chat: triggerChat,
+      target: arg.triggerTarget,
+      displayMode: true,
+      displayData: JSON.stringify(arg.formated),
+    });
+    arg.formated = parseTriggerFormated(
+      triggerResult?.displayData,
+      arg.formated,
+    );
+    console.log("Trigger time", performance.now() - perf);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+type ChatAttemptOptions = {
+  arg: requestDataArgument;
+  model: ModelModeExtended;
+  abortSignal?: AbortSignal;
+  sql: ISqlStorage;
+  requestCharacter: CharacterFields | character | undefined;
+  useModuleRules: boolean;
+  ruleModules: RuleModuleSnapshot[];
+  tools: NonNullable<requestDataArgument["tools"]>;
+  fallbackModel: string;
+};
+
+function resolveAndCaptureModuleDecision(options: ChatAttemptOptions) {
+  const { arg, useModuleRules, ruleModules, fallbackModel } = options;
+  const decision = useModuleRules
+    ? resolveModuleRequestRules(ruleModules, arg.formated, arg.sourceModuleId)
+    : undefined;
+  const selectedModel = fallbackModel || decision?.model || arg.staticModel;
+  if (decision) {
+    captureModuleRequest({
+      sourceModuleId: arg.sourceModuleId,
+      activeModuleIds: ruleModules.map((module) => module.id),
+      messages: arg.formated,
+      decision,
+      selectedModel,
+    });
+  }
+  return selectedModel;
+}
+
+async function applyAfterResponsePlugins(
+  response: requestDataResponse,
+  arg: requestDataArgument,
+  model: ModelModeExtended,
+): Promise<void> {
+  if (response.type === "success" && arg.escape) {
+    response.result = risuEscape(response.result);
+  }
+  if (
+    response.type !== "success" ||
+    pluginV2.replacerafterRequest.size === 0
+  ) {
+    return;
+  }
+  for (const replacer of pluginV2.replacerafterRequest) {
+    response.result = await replacer(response.result, model);
+  }
+}
+
+async function executeChatAttempt(
+  options: ChatAttemptOptions,
+): Promise<requestDataResponse> {
+  const { arg, model, abortSignal, sql, tools } = options;
+  await applyBeforeRequestPlugins(arg, model);
+  const triggerChat = await resolveTriggerChat(
+    activeSelection.chatId ?? undefined,
+    arg,
+    sql,
+  );
+  await runRequestTrigger(arg, options.requestCharacter, triggerChat);
+
+  const selectedModel = resolveAndCaptureModuleDecision(options);
+  const response = await requestChatDataMain(
+    { ...arg, staticModel: selectedModel, tools },
+    model,
+    abortSignal,
+  );
+  await applyAfterResponsePlugins(response, arg, model);
+  return response;
+}
+
+type PreparedChatExecution = {
+  settings: ChatRequestSettings;
+  presetConfig: ResolvedChatPreset;
+  attemptModels: string[];
+  attemptBase: Omit<ChatAttemptOptions, "fallbackModel">;
+  originalFormated: OpenAIChat[];
+};
+
+async function loadChatRuntime(
+  arg: requestDataArgument,
+  model: ModelModeExtended,
+  sql: ISqlStorage,
+  enableModuleSubModel: boolean,
+) {
+  const selectedChaId = activeSelection.chaId ?? undefined;
+  const selectedChatId = activeSelection.chatId ?? undefined;
+  const requestCharacter = await resolveRequestCharacterForChat(
+    arg,
+    selectedChaId,
+    sql,
+  );
   const useModuleRules =
     enableModuleSubModel &&
     !arg.moduleSandboxOwnerId &&
     !arg.moduleSandboxGroupId &&
     (model === "submodel" || model === "otherAx");
-  let requestChat:
-    | Pick<ChatFields, "id" | "modules" | "bindedPersona">
-    | undefined;
-  if (
-    useModuleRules &&
-    requestCharacter &&
-    selectedChatId &&
-    (!arg.triggerTarget || selectedChatId === arg.triggerTarget.chatId)
-  ) {
-    requestChat = await sql.chat.read(
-      selectedChatId,
-      "id",
-      "modules",
-      "bindedPersona",
-    );
-  }
-  // Snapshot configuration before asynchronous hooks or character switches.
-  const ruleModules =
-    useModuleRules && requestCharacter && (!arg.triggerTarget || requestChat)
-      ? (await getModules(requestCharacter, undefined, requestChat)).map(
-          (module) => ({
-            id: module.id,
-            name: module.name,
-            subModel: module.subModel,
-            subModelRequestRules: safeStructuredClone(
-              module.subModelRequestRules,
-            ),
-          }),
-        )
-      : [];
+  const requestChat = await loadRequestChatIfNeeded({
+    useModuleRules,
+    requestCharacter,
+    selectedChatId,
+    arg,
+    sql,
+  });
+  const ruleModules = await loadRuleModules({
+    useModuleRules,
+    requestCharacter,
+    arg,
+    requestChat,
+  });
   const tools = arg.tools ?? (await getTools(toMcpCharacter(requestCharacter)));
+  return { requestCharacter, useModuleRules, ruleModules, tools };
+}
+
+async function prepareChatExecution(
+  arg: requestDataArgument,
+  model: ModelModeExtended,
+  abortSignal?: AbortSignal,
+): Promise<PreparedChatExecution> {
+  const sql = await getSqlStorage();
+  const requestConfig = await readChatRequestConfig(sql);
+  const presetConfig = resolveChatPresetConfig(requestConfig.preset, model);
+  const runtime = await loadChatRuntime(
+    arg,
+    model,
+    sql,
+    requestConfig.settings.enableModuleSubModel,
+  );
 
   if (arg.escape) {
     arg.useStreaming = false;
     console.warn("Escape is enabled, disabling streaming");
   }
 
-  const originalFormated = safeStructuredClone(arg.formated).map((message) => {
-    message.content = risuUnescape(message.content);
-    return message;
+  const originalFormated = cloneAndUnescapeFormated(arg.formated);
+  const configuredModel = resolveConfiguredModel({
+    arg,
+    presetConfig,
+    model,
+    useModuleRules: runtime.useModuleRules,
+    ruleModules: runtime.ruleModules,
+    originalFormated,
   });
-
-  // The configured model runs first, with retries, and then each fallback
-  // model in order. A fallback equal to the configured model is skipped.
-  const configuredModel =
-    arg.staticModel ||
-    (useModuleRules
-      ? resolveModuleRequestRules(
-          ruleModules,
-          originalFormated,
-          arg.sourceModuleId,
-        ).model
-      : undefined) ||
-    (seperateModelsForAxModels
-      ? (seperateModels as Record<string, string>)?.[model]
-      : undefined) ||
-    (model === "model" ? presetAiModel : presetSubModel);
   const attemptModels = [
     "",
-    ...fallBackModels.filter(
+    ...presetConfig.fallBackModels.filter(
       (fallback) => fallback && fallback !== configuredModel,
     ),
   ];
+  const attemptBase: Omit<ChatAttemptOptions, "fallbackModel"> = {
+    arg,
+    model,
+    abortSignal,
+    sql,
+    requestCharacter: runtime.requestCharacter,
+    useModuleRules: runtime.useModuleRules,
+    ruleModules: runtime.ruleModules,
+    tools: runtime.tools,
+  };
+  return {
+    settings: requestConfig.settings,
+    presetConfig,
+    attemptModels,
+    attemptBase,
+    originalFormated,
+  };
+}
 
+export async function requestChatData(
+  arg: requestDataArgument,
+  model: ModelModeExtended,
+  abortSignal?: AbortSignal,
+): Promise<requestDataResponse> {
+  const prepared = await prepareChatExecution(arg, model, abortSignal);
   return executeChatRequestFallbacks(
     {
-      fallbackModels: attemptModels,
-      requestRetries: requestRetrys,
-      antiServerOverloads: antiServerOverloads,
-      fallbackWhenBlankResponse: fallbackWhenBlankResponse,
-      bannedCharacterSets: banCharacterset,
+      fallbackModels: prepared.attemptModels,
+      requestRetries: prepared.settings.requestRetrys,
+      antiServerOverloads: prepared.settings.antiServerOverloads,
+      fallbackWhenBlankResponse: prepared.presetConfig.fallbackWhenBlankResponse,
+      bannedCharacterSets: prepared.settings.banCharacterset,
     },
     {
       beginFallback: () => {
-        arg.formated = safeStructuredClone(originalFormated);
+        arg.formated = safeStructuredClone(prepared.originalFormated);
       },
       isAborted: () => Boolean(abortSignal?.aborted),
       sleep: async (delayMs) => {
         await sleep(delayMs);
       },
-      executeAttempt: async ({ fallbackModel }) => {
-        if (pluginV2.replacerbeforeRequest.size > 0) {
-          for (const replacer of pluginV2.replacerbeforeRequest) {
-            arg.formated = await replacer(arg.formated, model);
-          }
-        }
-
-        try {
-          const currentChar = requestCharacter;
-          const activeChatId = activeSelection.chatId;
-          const triggerChat =
-            activeChatId &&
-            (!arg.triggerTarget || activeChatId === arg.triggerTarget.chatId)
-              ? await loadChatViewById(activeChatId, sql)
-              : undefined;
-          if (currentChar && triggerChat) {
-            const perf = performance.now();
-            const triggerResult = await runTrigger(currentChar, "request", {
-              chat: triggerChat,
-              target: arg.triggerTarget,
-              displayMode: true,
-              displayData: JSON.stringify(arg.formated),
-            });
-
-            const formated = JSON.parse(
-              triggerResult?.displayData ?? JSON.stringify(arg.formated),
-            );
-            if (!formated || !Array.isArray(formated)) {
-              throw new Error("Invalid return");
-            }
-
-            arg.formated = formated;
-            console.log("Trigger time", performance.now() - perf);
-          }
-        } catch (error) {
-          console.error(error);
-        }
-
-        const decision = useModuleRules
-          ? resolveModuleRequestRules(
-              ruleModules,
-              arg.formated,
-              arg.sourceModuleId,
-            )
-          : undefined;
-        const selectedModel =
-          fallbackModel || decision?.model || arg.staticModel;
-        if (decision) {
-          captureModuleRequest({
-            sourceModuleId: arg.sourceModuleId,
-            activeModuleIds: ruleModules.map((module) => module.id),
-            messages: arg.formated,
-            decision,
-            selectedModel,
-          });
-        }
-
-        const response = await requestChatDataMain(
-          {
-            ...arg,
-            staticModel: selectedModel,
-            tools,
-          },
-          model,
-          abortSignal,
-        );
-
-        if (response.type === "success" && arg.escape) {
-          response.result = risuEscape(response.result);
-        }
-
-        if (
-          response.type === "success" &&
-          pluginV2.replacerafterRequest.size > 0
-        ) {
-          for (const replacer of pluginV2.replacerafterRequest) {
-            response.result = await replacer(response.result, model);
-          }
-        }
-
-        return response;
-      },
+      executeAttempt: async ({ fallbackModel }) =>
+        await executeChatAttempt({ ...prepared.attemptBase, fallbackModel }),
     },
   );
 }

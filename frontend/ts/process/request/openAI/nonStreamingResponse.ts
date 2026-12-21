@@ -1,41 +1,293 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import * as m from "src/paraglide/messages";
-import {
-  collectOpenAIToolCalls,
-  formatOpenAIReasoningText,
-} from "@risuai/chat-core/openAIProvider.ts";
+import { formatOpenAIReasoningText } from "@risuai/chat-core/openAIProvider.ts";
 import { alertError } from "src/ts/gui/alert";
 import { LLMFlags } from "src/ts/model/modellist";
 
-import { callTool, encodeToolCall } from "../../mcp/mcp";
 import { extractJSON } from "../../templates/jsonSchema";
 import type {
   RequestDataArgumentExtended,
   requestDataResponse,
 } from "../requestContracts";
+import { resolveRequestParserContext } from "../requestContext";
 import {
-  resolveRequestParserContext,
-  resolveRequestToolContext,
-} from "../requestContext";
-import type { OpenAIChatExtra, ToolCall } from "./types";
+  openAIChatCompletionResponseSchema,
+  openAIErrorResponseSchema,
+  type OpenAIChatCompletionResponse,
+  type OpenAIResponseChoice,
+  type OpenAIResponseToolCall,
+} from "./schemas";
+import { runOpenAIChatToolCalls } from "./toolExecution";
+import type { OpenAIChatExtra, OpenAIRequestBody, ToolCall } from "./types";
 
 export interface InterpretOpenAINonStreamingOptions {
   ok: boolean;
   data: unknown;
-  body: Record<string, any>;
+  body: OpenAIRequestBody;
   arg: RequestDataArgumentExtended;
   retry: () => Promise<requestDataResponse>;
 }
 
-export async function interpretOpenAINonStreamingResponse(
-  options: InterpretOpenAINonStreamingOptions,
+type ResponseMessage = NonNullable<
+  NonNullable<OpenAIChatCompletionResponse["choices"]>[number]["message"]
+>;
+
+function toChatRole(role: string | undefined): OpenAIChatExtra["role"] {
+  switch (role) {
+    case "system":
+    case "user":
+    case "assistant":
+    case "function":
+    case "developer":
+    case "tool":
+      return role;
+    default:
+      return "assistant";
+  }
+}
+
+function mapResponseToolCalls(
+  toolCalls: OpenAIResponseToolCall[] | undefined,
+): ToolCall[] {
+  if (!toolCalls) return [];
+  return toolCalls.map((call) => ({
+    id: call.id ?? "",
+    type: "function",
+    function: {
+      name: call.function?.name ?? "",
+      arguments: call.function?.arguments ?? "",
+    },
+  }));
+}
+
+function collectAllToolCalls(
+  response: OpenAIChatCompletionResponse,
+): ToolCall[] {
+  const collected: ToolCall[] = [];
+  for (const choice of response.choices ?? []) {
+    collected.push(...mapResponseToolCalls(choice.message?.tool_calls));
+  }
+  return collected;
+}
+
+function buildAssistantMessage(
+  message: ResponseMessage,
+  allToolCalls: ToolCall[],
+): OpenAIChatExtra {
+  const assistantMessage: OpenAIChatExtra = {
+    role: toChatRole(message.role),
+    content: message.content ?? "",
+    name: message.name,
+    reasoning_content: message.reasoning_content ?? message.reasoning ?? "",
+  };
+  if (allToolCalls.length > 0) assistantMessage.tool_calls = allToolCalls;
+  return assistantMessage;
+}
+
+function shouldExtractResponseJson(
+  arg: RequestDataArgumentExtended,
+  jsonSchemaEnabled: boolean,
+): boolean {
+  return Boolean(arg.extractJson) && (jsonSchemaEnabled || Boolean(arg.schema));
+}
+
+async function extractTextChoiceJson(
+  text: string,
+  extractJsonKey: string,
+  arg: RequestDataArgumentExtended,
+): Promise<string> {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return extractJSON(
+      parsed,
+      extractJsonKey,
+      await resolveRequestParserContext(arg),
+    );
+  } catch (error) {
+    console.log(error);
+    return text;
+  }
+}
+
+async function extractMessageChoiceJson(
+  first: OpenAIResponseChoice | undefined,
+  extractJsonKey: string,
+  arg: RequestDataArgumentExtended,
+): Promise<string> {
+  if (!first?.message) throw new Error("Missing response message");
+  return extractJSON(
+    first.message.content ?? "",
+    extractJsonKey,
+    await resolveRequestParserContext(arg),
+  );
+}
+
+async function processTextResponse(
+  response: OpenAIChatCompletionResponse,
+  arg: RequestDataArgumentExtended,
+  jsonSchemaEnabled: boolean,
+): Promise<string> {
+  const first = response.choices?.[0];
+  const extractKey = shouldExtractResponseJson(arg, jsonSchemaEnabled)
+    ? arg.extractJson
+    : undefined;
+  if (first?.text) {
+    if (!extractKey) return first.text;
+    return await extractTextChoiceJson(first.text, extractKey, arg);
+  }
+  if (extractKey) return await extractMessageChoiceJson(first, extractKey, arg);
+  return formatOpenAIReasoningText(response, {
+    deepSeekThinkingOutput: arg.modelInfo.flags.includes(
+      LLMFlags.deepSeekThinkingOutput,
+    ),
+  });
+}
+
+async function retryAfterToolExecution(
+  retry: () => Promise<requestDataResponse>,
+  requestRetrys: number,
 ): Promise<requestDataResponse> {
-  const { ok, data, body, arg, retry } = options;
+  let attempt = 1;
+  let result = await retry();
+  while (result.type === "fail" && attempt <= requestRetrys) {
+    attempt++;
+    result = await retry();
+  }
+  return result;
+}
+
+type ToolCallResponseContext = {
+  response: OpenAIChatCompletionResponse;
+  assistantMessage: OpenAIChatExtra;
+  allToolCalls: ToolCall[];
+  options: InterpretOpenAINonStreamingOptions;
+  jsonSchemaEnabled: boolean;
+  simplifiedToolUse: boolean;
+  requestRetrys: number;
+};
+
+async function handleToolCallResponse(
+  context: ToolCallResponseContext,
+): Promise<requestDataResponse> {
+  const {
+    response,
+    assistantMessage,
+    allToolCalls,
+    options,
+    jsonSchemaEnabled,
+    simplifiedToolUse,
+    requestRetrys,
+  } = context;
+  const { body, arg, retry } = options;
+  const messages = body.messages ?? [];
+  body.messages = messages;
+  messages.push(assistantMessage);
+  const lastMessage = messages[messages.length - 1];
+  if (simplifiedToolUse && lastMessage.content) lastMessage.content = "";
+
+  const callCodes: string[] = [];
+  await runOpenAIChatToolCalls(allToolCalls, {
+    messages,
+    arg,
+    callCodes,
+    emptyArguments: "object",
+  });
+  body.messages = messages;
+
+  const resRec = await retryAfterToolExecution(retry, requestRetrys);
+  const callCode = callCodes.join("\n\n");
+  const prefix = simplifiedToolUse
+    ? ""
+    : (await processTextResponse(response, arg, jsonSchemaEnabled)) + "\n\n";
+  const result = prefix + callCode;
+
+  if (resRec.type === "fail") {
+    void alertError("Failed to fetch model response after tool execution");
+    return { type: "success", result };
+  }
+  if (resRec.type === "success") {
+    return { type: "success", result: result + "\n\n" + resRec.result };
+  }
+  return resRec;
+}
+
+async function handleMultiGenResponse(
+  response: OpenAIChatCompletionResponse,
+  arg: RequestDataArgumentExtended,
+  jsonSchemaEnabled: boolean,
+): Promise<requestDataResponse> {
+  const choices = response.choices ?? [];
+  const extractJsonKey = arg.extractJson;
+  if (extractJsonKey && (jsonSchemaEnabled || arg.schema)) {
+    const parserContext = await resolveRequestParserContext(arg);
+    const result: ["char", string][] = choices.map((choice) => [
+      "char",
+      extractJSON(choice.message?.content ?? "", extractJsonKey, parserContext),
+    ]);
+    return { type: "multiline", result };
+  }
+  const result: ["char", string][] = choices.map((choice) => [
+    "char",
+    typeof choice.message?.content === "string"
+      ? choice.message.content
+      : "",
+  ]);
+  return { type: "multiline", result };
+}
+
+type SuccessfulResponseContext = {
+  data: unknown;
+  options: InterpretOpenAINonStreamingOptions;
+  jsonSchemaEnabled: boolean;
+  simplifiedToolUse: boolean;
+  requestRetrys: number;
+};
+
+async function interpretSuccessfulResponse(
+  context: SuccessfulResponseContext,
+): Promise<requestDataResponse> {
+  const { data, options, jsonSchemaEnabled, simplifiedToolUse, requestRetrys } =
+    context;
+  const { arg } = options;
+  const parsed = openAIChatCompletionResponseSchema.safeParse(data);
+  if (!parsed.success) {
+    return { type: "fail", result: m.errors_httpError() + JSON.stringify(data) };
+  }
+  const response = parsed.data;
+  const allToolCalls = collectAllToolCalls(response);
+  const firstMessage = response.choices?.[0]?.message;
+  if (firstMessage && allToolCalls.length > 0) {
+    return await handleToolCallResponse({
+      response,
+      assistantMessage: buildAssistantMessage(firstMessage, allToolCalls),
+      allToolCalls,
+      options,
+      jsonSchemaEnabled,
+      simplifiedToolUse,
+      requestRetrys,
+    });
+  }
+
+  if (arg.multiGen && response.choices) {
+    return await handleMultiGenResponse(response, arg, jsonSchemaEnabled);
+  }
+
+  const result = await processTextResponse(response, arg, jsonSchemaEnabled);
+  return { type: "success", result };
+}
+
+type NonStreamingSettings = {
+  jsonSchemaEnabled: boolean;
+  simplifiedToolUse: boolean;
+  requestRetrys: number;
+};
+
+async function readNonStreamingSettings(): Promise<NonStreamingSettings> {
   const sql = await getSqlStorage();
   const activePreset = await sql.preset.active.get();
   const targetPresetId =
     activePreset?.id ??
-    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 })).at(0)?.id ??
     null;
   const [preset, settings] = await Promise.all([
     targetPresetId
@@ -43,232 +295,39 @@ export async function interpretOpenAINonStreamingResponse(
       : Promise.resolve(null),
     sql.setting.getMany(["simplifiedToolUse", "requestRetrys"]),
   ]);
-  const jsonSchemaEnabled = preset?.jsonSchemaEnabled ?? false;
-  const simplifiedToolUse = settings.simplifiedToolUse ?? false;
-  const requestRetrys = settings.requestRetrys ?? 2;
-  async function processTextResponse(dat: any): Promise<string> {
-    if (dat?.choices[0]?.text) {
-      const text = dat.choices[0].text as string;
-      if (arg.extractJson && (jsonSchemaEnabled || arg.schema)) {
-        try {
-          const parsed = JSON.parse(text);
-          const extracted = extractJSON(
-            parsed,
-            arg.extractJson,
-            await resolveRequestParserContext(arg),
-          );
-          return extracted;
-        } catch (error) {
-          console.log(error);
-          return text;
-        }
-      }
+  return {
+    jsonSchemaEnabled: preset?.jsonSchemaEnabled ?? false,
+    simplifiedToolUse: settings.simplifiedToolUse ?? false,
+    requestRetrys: settings.requestRetrys ?? 2,
+  };
+}
 
-      return text;
-    }
-    if (arg.extractJson && (jsonSchemaEnabled || arg.schema)) {
-      return extractJSON(
-        dat.choices[0].message.content,
-        arg.extractJson,
-        await resolveRequestParserContext(arg),
-      );
-    }
-
-    return formatOpenAIReasoningText(dat, {
-      deepSeekThinkingOutput: arg.modelInfo.flags.includes(
-        LLMFlags.deepSeekThinkingOutput,
-      ),
-    });
-  }
-
-  const dat = data as any;
+export async function interpretOpenAINonStreamingResponse(
+  options: InterpretOpenAINonStreamingOptions,
+): Promise<requestDataResponse> {
+  const { ok, data } = options;
+  const settings = await readNonStreamingSettings();
 
   if (ok) {
     try {
-      // Collect all tool_calls from all choices
-      const allToolCalls = collectOpenAIToolCalls(dat) as ToolCall[];
-
-      // Replace choices[0].message.tool_calls with all collected tool calls
-      if (dat.choices?.[0]?.message && allToolCalls.length > 0) {
-        dat.choices[0].message.tool_calls = allToolCalls;
-      }
-
-      if (
-        dat.choices?.[0]?.message?.tool_calls &&
-        dat.choices[0].message.tool_calls.length > 0
-      ) {
-        const toolCalls = dat.choices[0].message.tool_calls as ToolCall[];
-
-        const messages = body.messages as OpenAIChatExtra[];
-
-        messages.push(dat.choices[0].message);
-
-        // Remove the last message content if simplifiedToolUse is enabled
-        if (
-          simplifiedToolUse &&
-          messages[messages.length - 1].content
-        ) {
-          messages[messages.length - 1].content = "";
-        }
-
-        const callCodes: string[] = [];
-
-        for (const toolCall of toolCalls) {
-          if (
-            !toolCall.function ||
-            !toolCall.function.name ||
-            toolCall.function.arguments === undefined ||
-            toolCall.function.arguments === null
-          ) {
-            continue;
-          }
-
-          try {
-            const functionArgs = toolCall.function.arguments
-              ? JSON.parse(toolCall.function.arguments)
-              : {};
-            if (arg.tools && arg.tools.length > 0) {
-              const tool = arg.tools.find(
-                (t) => t.name === toolCall.function.name,
-              );
-              if (!tool) {
-                messages.push({
-                  role: "tool",
-                  content: "No tool found with name: " + toolCall.function.name,
-                  tool_call_id: toolCall.id,
-                });
-              } else {
-                const parsed = functionArgs;
-                const x = (
-                  await callTool(
-                    tool.name,
-                    parsed,
-                    tool.mcpURL,
-                    resolveRequestToolContext(arg),
-                  )
-                ).filter((m) => m.type === "text");
-                if (x.length > 0) {
-                  messages.push({
-                    role: "tool",
-                    content: x[0].text,
-                    tool_call_id: toolCall.id,
-                  });
-                  if (arg.rememberToolUsage) {
-                    callCodes.push(
-                      await encodeToolCall({
-                        call: {
-                          id: toolCall.id,
-                          name: toolCall.function.name,
-                          arg: toolCall.function.arguments,
-                        },
-                        response: x,
-                      }),
-                    );
-                  }
-                } else {
-                  messages.push({
-                    role: "tool",
-                    content: "Tool call failed with no text response",
-                    tool_call_id: toolCall.id,
-                  });
-                }
-              }
-            }
-          } catch (error) {
-            messages.push({
-              role: "tool",
-              content: "Tool call failed with error: " + error,
-              tool_call_id: toolCall.id,
-            });
-          }
-        }
-
-        body.messages = messages;
-
-        // Send the next request recursively
-        let resRec;
-        let attempt = 0;
-
-        do {
-          attempt++;
-          resRec = await retry();
-
-          if (resRec.type != "fail") break;
-        } while (attempt <= requestRetrys); // Retry up to requestRetrys times
-
-        const callCode = callCodes.join("\n\n");
-
-        // Combine the tool call results with the main response (does not include text response if simplifiedToolUse is enabled)
-        const result =
-          (simplifiedToolUse
-            ? ""
-            : ((await processTextResponse(dat)) ?? "") + "\n\n") + callCode;
-
-        if (resRec.type === "fail") {
-          alertError(`Failed to fetch model response after tool execution`);
-          return {
-            type: "success",
-            result: result,
-          };
-        } else if (resRec.type === "success") {
-          return {
-            type: "success",
-            result: result + "\n\n" + resRec.result,
-          };
-        }
-
-        return resRec;
-      }
-
-      if (arg.multiGen && dat.choices) {
-        const extractJsonKey = arg.extractJson;
-        if (extractJsonKey && (jsonSchemaEnabled || arg.schema)) {
-          const parserContext = await resolveRequestParserContext(arg);
-          const c = dat.choices.map((v: { message: { content: string } }) => {
-            const extracted = extractJSON(
-              v.message.content ?? "",
-              extractJsonKey,
-              parserContext,
-            );
-            return ["char", extracted];
-          });
-
-          return {
-            type: "multiline",
-            result: c,
-          };
-        }
-        return {
-          type: "multiline",
-          result: dat.choices.map((v: { message: { content?: string } }) => {
-            return ["char", v.message.content ?? ""];
-          }),
-        };
-      }
-
-      const result = (await processTextResponse(dat)) ?? "";
-
-      return {
-        type: "success",
-        result: result,
-      };
-    } catch (error) {
-      return {
-        type: "fail",
-        result: m.errors_httpError() + `${JSON.stringify(dat)}`,
-      };
+      return await interpretSuccessfulResponse({
+        data,
+        options,
+        jsonSchemaEnabled: settings.jsonSchemaEnabled,
+        simplifiedToolUse: settings.simplifiedToolUse,
+        requestRetrys: settings.requestRetrys,
+      });
+    } catch {
+      return { type: "fail", result: m.errors_httpError() + JSON.stringify(data) };
     }
   }
 
-  if (dat.error && dat.error.message) {
+  const parsedError = openAIErrorResponseSchema.safeParse(data);
+  if (parsedError.success && parsedError.data.error?.message) {
     return {
       type: "fail",
-      result: m.errors_httpError() + `${dat.error.message}`,
+      result: m.errors_httpError() + parsedError.data.error.message,
     };
   }
-
-  return {
-    type: "fail",
-    result: m.errors_httpError() + `${JSON.stringify(data)}`,
-  };
+  return { type: "fail", result: m.errors_httpError() + JSON.stringify(data) };
 }

@@ -1,7 +1,7 @@
 import type { MultiModal, OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { JsonValue } from "@risuai/protocol/json.ts";
 
-export interface ResponseInputItem {
+export type ResponseInputItem = {
   content: (
     | {
         type: "input_text";
@@ -19,7 +19,7 @@ export interface ResponseInputItem {
       }
   )[];
   role: "user" | "system" | "developer";
-}
+};
 
 export type ResponseOutputContent =
   | {
@@ -32,39 +32,39 @@ export type ResponseOutputContent =
       refusal: string;
     };
 
-export interface ResponseOutputItem {
+export type ResponseOutputItem = {
   content: ResponseOutputContent[];
   type: "message";
   status: "in_progress" | "completed" | "incomplete";
   role: "assistant";
-}
+};
 
-export interface ResponseFunctionCallItem {
+export type ResponseFunctionCallItem = {
   type: "function_call";
   id?: string;
   call_id: string;
   name: string;
   arguments: string;
   status?: string;
-}
+};
 
-export interface ResponseFunctionCallOutputItem {
+export type ResponseFunctionCallOutputItem = {
   type: "function_call_output";
   call_id: string;
   output: string;
-}
+};
 
-export interface ResponseReasoningItem {
+export type ResponseReasoningItem = {
   type: "reasoning";
   id?: string;
   status?: string;
-  summary?: unknown;
-  content?: unknown;
+  summary?: JsonValue;
+  content?: JsonValue;
   text?: string;
   summary_text?: string;
   reasoning_text?: string;
   reasoning?: string;
-}
+};
 
 export type ResponseItem =
   | ResponseInputItem
@@ -73,39 +73,39 @@ export type ResponseItem =
   | ResponseFunctionCallOutputItem
   | ResponseReasoningItem;
 
-interface TextContents {
+type TextContents = {
   type: "text";
   text: string;
-}
+};
 
-interface ImageContents {
+type ImageContents = {
   type: "image" | "image_url";
   image_url: {
     url: string;
     detail: string;
   };
-}
+};
 
 export type Contents = TextContents | ImageContents;
 
-export interface ToolCall {
+export type ToolCall = {
   function: {
     name: string;
     arguments: string;
   };
   id: string;
   type: "function";
-}
+};
 
-export interface OpenAIChatFull extends OpenAIChat {
+export type OpenAIChatFull = OpenAIChat & {
   function_call?: {
     name: string;
     arguments: string;
   };
   tool_calls?: ToolCall[];
-}
+};
 
-export interface OpenAIChatExtra {
+export type OpenAIChatExtra = {
   role: "system" | "user" | "assistant" | "function" | "developer" | "tool";
   content: string | Contents[];
   memo?: string;
@@ -120,9 +120,22 @@ export interface OpenAIChatExtra {
   function?: {
     name: string;
     description?: string;
-    parameters: any;
+    parameters: JsonValue;
     strict: boolean;
   };
   tool_call_id?: string;
   tool_calls?: ToolCall[];
-}
+};
+
+export type OpenAIRequestBody = {
+  model?: string;
+  messages?: OpenAIChatExtra[];
+  max_tokens?: number;
+  max_completion_tokens?: number;
+  logit_bias?: Record<number, number>;
+  stream?: boolean;
+  service_tier?: string;
+  tools?: JsonValue;
+  thinking?: JsonValue;
+  response_format?: JsonValue;
+};

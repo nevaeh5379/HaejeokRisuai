@@ -17,13 +17,13 @@ export async function resolveRequestCharacter(
   if (!chaId) return undefined;
 
   const sql = await getSqlStorage();
+  const firstKey = CHARACTER_KEYS.at(0);
+  if (!firstKey) return undefined;
   try {
     return await sql.character.read(
       chaId,
-      ...(CHARACTER_KEYS as [
-        keyof CharacterFields,
-        ...(keyof CharacterFields)[],
-      ]),
+      firstKey,
+      ...CHARACTER_KEYS.slice(1),
     );
   } catch {
     return undefined;

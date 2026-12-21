@@ -11,7 +11,11 @@ import {
   startChatGenerationStats,
 } from "../chat/generationStats";
 
-const latest = () => get(modelRequestNotices).at(-1)!;
+const latest = () => {
+  const notice = get(modelRequestNotices).at(-1);
+  if (!notice) throw new Error("expected model request notice");
+  return notice;
+};
 
 describe("model request notices", () => {
   it("leaves main model requests to the generation stats float", () => {
@@ -41,6 +45,9 @@ describe("model request notices", () => {
     expect(latest().failed).toBe(true);
   });
 
+});
+
+describe("model request notice streaming", () => {
   it("ends a streaming request only after the stream closes", async () => {
     const finish = notifyModelRequest("model-c", "submodel");
     const res = await trackModelResponse(
@@ -56,9 +63,10 @@ describe("model request notices", () => {
       finish,
     );
     expect(latest().endedAt).toBeUndefined();
-    const reader = (
-      res.result as ReadableStream<Record<string, string>>
-    ).getReader();
+    if (!(res.result instanceof ReadableStream)) {
+      throw new Error("expected streaming response");
+    }
+    const reader = res.result.getReader();
     expect((await reader.read()).value).toEqual({ "0": "a" });
     expect((await reader.read()).done).toBe(true);
     expect(latest().endedAt).toBeDefined();
@@ -74,7 +82,8 @@ describe("model request notices", () => {
       startedAt: Date.now() - 2000,
     });
     notifyModelRequest("aux", "submodel");
-    const stats = get(chatGenerationStats).get("gen-pause")!;
+    const stats = get(chatGenerationStats).get("gen-pause");
+    if (!stats) throw new Error("expected generation stats");
     expect(stats.pausedAt).toBeDefined();
     const frozen = calculateChatGenerationMetrics(stats, null, Date.now());
     const later = calculateChatGenerationMetrics(

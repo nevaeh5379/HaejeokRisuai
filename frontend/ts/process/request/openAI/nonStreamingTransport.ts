@@ -11,6 +11,7 @@ import { matchesNodeOllamaCloudEndpoint } from "../ollamaTransport";
 import { interpretOpenAINonStreamingResponse } from "./nonStreamingResponse";
 import type { LocalNetworkRequestOptions } from "./shared";
 import type { JsonObject } from "@risuai/protocol/json.ts";
+import type { OpenAIRequestBody } from "./types";
 
 function resolveNodeOpenAINonStreamingTransport(
   replacerURL: string,
@@ -57,13 +58,20 @@ export function shouldUseNodeOpenAINonStreamingTransport(
   return resolveNodeOpenAINonStreamingTransport(replacerURL, format) !== null;
 }
 
+/**
+ * Sends a non-streaming OpenAI-compatible HTTP request and interprets its response.
+ * 비스트리밍 OpenAI 호환 HTTP 요청을 전송하고 응답을 해석합니다.
+ */
 export async function requestHTTPOpenAI(
-  replacerURL: string,
-  body: any,
-  headers: Record<string, string>,
-  arg: RequestDataArgumentExtended,
-  networkOptions: LocalNetworkRequestOptions = {},
+  ...args: [
+    replacerURL: string,
+    body: OpenAIRequestBody,
+    headers: Record<string, string>,
+    arg: RequestDataArgumentExtended,
+    networkOptions?: LocalNetworkRequestOptions,
+  ]
 ): Promise<requestDataResponse> {
+  const [replacerURL, body, headers, arg, networkOptions = {}] = args;
   const nodeTransport = resolveNodeOpenAINonStreamingTransport(
     replacerURL,
     arg.modelInfo.format,

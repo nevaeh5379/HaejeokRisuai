@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { defaultNAI } from "@risuai/protocol/domain/providerDefaults.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import * as m from "src/paraglide/messages";
@@ -18,6 +19,132 @@ import type {
 } from "./requestContracts";
 import { tryExecuteNodeProviderTransport } from "./nodeProviderExecutor";
 import { applyAdditionalParameters, getAdditionalParameters } from "./shared";
+import { readPresetFields } from "./openAI/shared";
+
+const novelAIResponseSchema = z.object({
+  output: z.string().optional(),
+});
+
+type NovelAILogitBiasEntry = {
+  sequence: number[];
+  bias: number;
+  ensure_sequence_finish: false;
+  generate_once: true;
+};
+
+async function buildNovelAILogitBias(
+  biasString: [string, number][],
+): Promise<NovelAILogitBiasEntry[]> {
+  const entries: NovelAILogitBiasEntry[] = [];
+  for (const [tokenText, bias] of biasString) {
+    const tokens = await tokenizeNum(tokenText);
+    entries.push({
+      sequence: [...tokens],
+      bias,
+      ensure_sequence_finish: false,
+      generate_once: true,
+    });
+  }
+  return entries;
+}
+
+type NovelAIExecutionOptions = {
+  novelAIUrl: string;
+  variant: ReturnType<typeof buildNovelAIRequest>["variant"];
+  body: ReturnType<typeof buildNovelAIRequest>["body"];
+  headers: Record<string, string>;
+  arg: RequestDataArgumentExtended;
+  formated: RequestDataArgumentExtended["formated"];
+  characterName: string;
+};
+
+async function executeNovelAIRequest(
+  options: NovelAIExecutionOptions,
+): Promise<requestDataResponse> {
+  const { novelAIUrl, variant, body, headers, arg, formated, characterName } =
+    options;
+  const remoteTransport = await tryExecuteNodeProviderTransport(
+    LLMFormat.NovelAI,
+    { body, headers, variant },
+    arg.abortSignal,
+  );
+  const da =
+    remoteTransport ??
+    (await globalFetch(novelAIUrl, {
+      body,
+      headers,
+      abortSignal: arg.abortSignal,
+      chatId: arg.chatId,
+    }));
+
+  const parsed = novelAIResponseSchema.safeParse(da.data);
+  const output = parsed.success ? parsed.data.output : undefined;
+  if (!da.ok || !output) {
+    return {
+      type: "fail",
+      result: m.errors_httpError() + `${JSON.stringify(da.data)}`,
+    };
+  }
+
+  return {
+    type: "success",
+    result: await unstringlizeChat(
+      output,
+      formated,
+      characterName,
+      arg.triggerTarget,
+    ),
+  };
+}
+
+async function readNovelAIConfig() {
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany(["novelai"]),
+    readPresetFields(["NAIadventure", "NAISettings"]),
+  ]);
+  return {
+    token: settings.novelai?.token ?? "",
+    adventure: preset?.NAIadventure ?? false,
+    naiSettings: preset?.NAISettings ?? defaultNAI,
+  };
+}
+
+async function prepareNovelAIRequest(
+  arg: RequestDataArgumentExtended,
+  config: Awaited<ReturnType<typeof readNovelAIConfig>>,
+) {
+  const currentChar = await resolveRequestCharacter(arg);
+  const prompt = await stringlizeNAIChat(
+    arg.formated,
+    currentChar?.name ?? "",
+    arg.continue ?? false,
+  );
+  const logit_bias_exp = await buildNovelAILogitBias(arg.biasString ?? []);
+  const { variant, body: requestBody } = buildNovelAIRequest({
+    prompt,
+    modelId: arg.aiModel,
+    adventureMode: config.adventure,
+    temperature: arg.temperature,
+    maxTokens: arg.maxTokens,
+    settings: config.naiSettings,
+    logitBiasExp: logit_bias_exp,
+  });
+  const headers = {
+    Authorization: "Bearer " + (arg.key ?? config.token),
+  };
+  const body = applyAdditionalParameters(
+    requestBody,
+    headers,
+    await getAdditionalParameters(arg.aiModel),
+  );
+  return {
+    currentChar,
+    variant,
+    body,
+    headers,
+  };
+}
 
 /**
  * Builds a NovelAI text request with template/bias settings and previews or executes its transport.
@@ -34,79 +161,10 @@ import { applyAdditionalParameters, getAdditionalParameters } from "./shared";
 export async function requestNovelAI(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const formated = arg.formated;
-  const sql = await getSqlStorage();
-  const [settings, preset] = await Promise.all([
-    sql.setting.getMany(["novelai"]),
-    (async () => {
-      const active = await sql.preset.active.get();
-      const targetId =
-        active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
-      if (!targetId) return null;
-      const fields = await sql.preset.read(
-        targetId,
-        "NAIadventure",
-        "NAISettings",
-      );
-      return { ...fields, id: targetId };
-    })(),
-  ]);
-  const novelAiToken = settings.novelai?.token ?? "";
-  const naiAdventure = preset?.NAIadventure ?? false;
-  const naiSettings = preset?.NAISettings ?? defaultNAI;
-  const aiModel = arg.aiModel;
-  const temperature = arg.temperature;
-  const maxTokens = arg.maxTokens;
-  const biasString = arg.biasString ?? [];
-  const currentChar = await resolveRequestCharacter(arg);
-  const prompt = await stringlizeNAIChat(
-    formated,
-    currentChar?.name ?? "",
-    arg.continue ?? false,
-  );
-  const abortSignal = arg.abortSignal;
-  const logit_bias_exp: {
-    sequence: number[];
-    bias: number;
-    ensure_sequence_finish: false;
-    generate_once: true;
-  }[] = [];
-
-  for (let i = 0; i < biasString.length; i++) {
-    const bia = biasString[i];
-    const tokens = await tokenizeNum(bia[0]);
-
-    const tokensInNumberArray: number[] = [];
-
-    for (const token of tokens) tokensInNumberArray.push(token);
-
-    logit_bias_exp.push({
-      sequence: tokensInNumberArray,
-      bias: bia[1],
-      ensure_sequence_finish: false,
-      generate_once: true,
-    });
-  }
-
-  const { variant, body: requestBody } = buildNovelAIRequest({
-    prompt,
-    modelId: aiModel ?? "",
-    adventureMode: naiAdventure,
-    temperature,
-    maxTokens,
-    settings: naiSettings,
-    logitBiasExp: logit_bias_exp,
-  });
-  let body = requestBody;
-
-  const headers = {
-    Authorization: "Bearer " + (arg.key ?? novelAiToken),
-  };
-
-  body = applyAdditionalParameters(
-    body,
-    headers,
-    await getAdditionalParameters(aiModel),
+  const config = await readNovelAIConfig();
+  const { currentChar, variant, body, headers } = await prepareNovelAIRequest(
+    arg,
+    config,
   );
 
   const novelAIUrl = resolveNovelAIGenerateUrl(variant);
@@ -124,34 +182,13 @@ export async function requestNovelAI(
     };
   }
 
-  const remoteTransport = await tryExecuteNodeProviderTransport(
-    LLMFormat.NovelAI,
-    { body, headers, variant },
-    abortSignal,
-  );
-  const da =
-    remoteTransport ??
-    (await globalFetch(novelAIUrl, {
-      body: body,
-      headers: headers,
-      abortSignal,
-      chatId: arg.chatId,
-    }));
-
-  if (!da.ok || !da.data.output) {
-    return {
-      type: "fail",
-      result: m.errors_httpError() + `${JSON.stringify(da.data)}`,
-    };
-  }
-
-  return {
-    type: "success",
-    result: await unstringlizeChat(
-      da.data.output,
-      formated,
-      currentChar?.name ?? "",
-      arg.triggerTarget,
-    ),
-  };
+  return await executeNovelAIRequest({
+    novelAIUrl,
+    variant,
+    body,
+    headers,
+    arg,
+    formated: arg.formated,
+    characterName: currentChar?.name ?? "",
+  });
 }

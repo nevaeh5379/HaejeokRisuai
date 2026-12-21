@@ -78,7 +78,10 @@ export async function prepareOpenAIProviderMessages(
           detail: visionQuality,
         },
       }));
-      contents.push({ type: "text", text: message.content as string });
+      contents.push({
+        type: "text",
+        text: typeof message.content === "string" ? message.content : "",
+      });
       cloned.content = contents;
       prepared.push(cloned);
       continue;

@@ -1,7 +1,12 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
+import type { JsonValue } from "@risuai/protocol/json.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 import { parseAdditionalParamJsonValue } from "./additionalParams";
+
+type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 
 export type LLMParameter =
   | "temperature"
@@ -34,22 +39,75 @@ export function isReasoningCapabilityParameter(
   return REASONING_CAPABILITY_PARAMETERS_SET.has(parameter);
 }
 
-export function setObjectValue<T>(obj: T, key: string, value: any): T {
-  if (!key.includes(".")) {
-    (obj as any)[key] = value;
-    return obj;
-  }
+function setNestedObjectValue<T extends object>(
+  obj: T,
+  parts: string[],
+  value: unknown,
+): T {
+  const [head, ...rest] = parts;
+  if (!head) return obj;
+  if (rest.length === 0) return { ...obj, [head]: value };
 
-  const splitKey = key.split(".");
-  let cur: any = obj;
-  for (let i = 0; i < splitKey.length - 1; i++) {
-    const k = splitKey[i];
-    if (!cur[k] || typeof cur[k] !== "object") cur[k] = {};
+  const existing = objectProperty(obj, head);
+  const child =
+    typeof existing === "object" && existing !== null ? existing : {};
+  return { ...obj, [head]: setNestedObjectValue(child, rest, value) };
+}
 
-    cur = cur[k];
+export function setObjectValue<T extends object>(
+  obj: T,
+  key: string,
+  value: unknown,
+): T {
+  return setNestedObjectValue(obj, key.split("."), value);
+}
+
+function deleteObjectValue<T extends object>(obj: T, key: string): T {
+  const next = { ...obj };
+  Reflect.deleteProperty(next, key);
+  return next;
+}
+
+function parseCustomModelParameterLines(
+  params: string,
+): [string, string][] {
+  const additionalParams: [string, string][] = [];
+  const lines = params.split("\n");
+  for (const line of lines) {
+    const eqIdx = line.indexOf("=");
+    if (eqIdx !== -1) {
+      additionalParams.push([line.slice(0, eqIdx), line.slice(eqIdx + 1)]);
+    }
   }
-  cur[splitKey[splitKey.length - 1]] = value;
-  return obj;
+  return additionalParams;
+}
+
+async function readSettingAdditionalParameters(
+  sql: SqlStorage,
+): Promise<[string, string][]> {
+  return [...((await sql.setting.get("additionalParams")) ?? [])];
+}
+
+async function readApplyAllAdditionalParameters(
+  sql: SqlStorage,
+): Promise<[string, string][]> {
+  const settings = await sql.setting.getMany([
+    "applyAdditionalParamsToAll",
+    "additionalParams",
+  ]);
+  if (!(settings.applyAdditionalParamsToAll ?? false)) return [];
+  return [...(settings.additionalParams ?? [])];
+}
+
+async function readCustomModelAdditionalParameters(
+  sql: SqlStorage,
+  aiModel: string,
+): Promise<[string, string][]> {
+  const customModels = (await sql.setting.get("customModels")) ?? [];
+  const found = customModels.find((model) => model.id === aiModel);
+  const params = found?.params;
+  if (!params) return [];
+  return parseCustomModelParameterLines(params);
 }
 
 export async function getAdditionalParameters(
@@ -58,371 +116,456 @@ export async function getAdditionalParameters(
   if (!aiModel) return [];
 
   const sql = await getSqlStorage();
-
   if (aiModel === "reverse_proxy") {
-    return [...((await sql.setting.get("additionalParams")) ?? [])];
+    return await readSettingAdditionalParameters(sql);
   }
-
-  if (!aiModel.startsWith("xcustom:::")) {
-    const settings = await sql.setting.getMany([
-      "applyAdditionalParamsToAll",
-      "additionalParams",
-    ]);
-    return (settings.applyAdditionalParamsToAll ?? false)
-      ? [...(settings.additionalParams ?? [])]
-      : [];
+  if (aiModel.startsWith("xcustom:::")) {
+    return await readCustomModelAdditionalParameters(sql, aiModel);
   }
-
-  const customModels = (await sql.setting.get("customModels")) ?? [];
-  const found = customModels.find((model) => model.id === aiModel);
-  const params = found?.params;
-  if (!params) return [];
-
-  const additionalParams: [string, string][] = [];
-  const lines = params.split("\n");
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const eqIdx = line.indexOf("=");
-    if (eqIdx !== -1) {
-      additionalParams.push([line.slice(0, eqIdx), line.slice(eqIdx + 1)]);
-    }
-  }
-
-  return additionalParams;
+  return await readApplyAllAdditionalParameters(sql);
 }
 
-export function applyAdditionalParameters<T extends Record<string, any>>(
+function parseAdditionalParamLiteral(rawValue: string): JsonValue {
+  if (
+    (rawValue.startsWith('"') && rawValue.endsWith('"')) ||
+    (rawValue.startsWith("'") && rawValue.endsWith("'"))
+  ) {
+    return rawValue.slice(1, -1);
+  }
+  if (rawValue === "true" || rawValue === "false") {
+    return rawValue === "true";
+  }
+  if (rawValue === "null") return null;
+  const num = Number(rawValue);
+  return Number.isNaN(num) ? rawValue : num;
+}
+
+type AdditionalParamAction =
+  | { kind: "header-set"; key: string; value: string }
+  | { kind: "header-delete"; key: string }
+  | { kind: "body-delete"; key: string }
+  | { kind: "body-set"; key: string; value: JsonValue };
+
+function resolveAdditionalParamAction(
+  rawKey: string,
+  rawValue: string,
+): AdditionalParamAction | null {
+  if (!rawKey || !rawValue) return null;
+
+  const isHeader = rawKey.startsWith("header::");
+  if (rawValue === "{{none}}") {
+    return isHeader
+      ? { kind: "header-delete", key: rawKey.slice("header::".length) }
+      : { kind: "body-delete", key: rawKey };
+  }
+
+  if (isHeader) {
+    return {
+      kind: "header-set",
+      key: rawKey.slice("header::".length),
+      value: rawValue,
+    };
+  }
+
+  if (rawValue.startsWith("json::")) {
+    const parsed = parseAdditionalParamJsonValue(
+      rawValue.slice("json::".length),
+    );
+    if (parsed === undefined) return null;
+    return { kind: "body-set", key: rawKey, value: parsed };
+  }
+
+  return {
+    kind: "body-set",
+    key: rawKey,
+    value: parseAdditionalParamLiteral(rawValue),
+  };
+}
+
+export function applyAdditionalParameters<T extends object>(
   body: T,
   headers: Record<string, string>,
   additionalParams: [string, string][],
 ): T {
+  let result = body;
   for (const [rawKey, rawValue] of additionalParams) {
-    const key = rawKey;
-    const value = rawValue;
+    const action = resolveAdditionalParamAction(rawKey, rawValue);
+    if (!action) continue;
 
-    if (!key || !value) continue;
-
-    if (value === "{{none}}") {
-      if (key.startsWith("header::")) {
-        delete headers[key.replace("header::", "")];
-      } else delete body[key];
-
-      continue;
+    if (action.kind === "header-set") {
+      headers[action.key] = action.value;
+    } else if (action.kind === "header-delete") {
+      delete headers[action.key];
+    } else if (action.kind === "body-delete") {
+      result = deleteObjectValue(result, action.key);
+    } else {
+      result = setObjectValue(result, action.key, action.value);
     }
-
-    if (key.startsWith("header::")) {
-      headers[key.replace("header::", "")] = value;
-      continue;
-    }
-
-    if (value.startsWith("json::")) {
-      const parsedValue = parseAdditionalParamJsonValue(
-        value.replace("json::", ""),
-      );
-      if (parsedValue !== undefined) {
-        body = setObjectValue(body, key, parsedValue);
-      }
-
-      continue;
-    }
-
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      body = setObjectValue(body, key, value.slice(1, -1));
-      continue;
-    }
-
-    if (value === "true" || value === "false") {
-      body = setObjectValue(body, key, value === "true");
-      continue;
-    }
-
-    if (value === "null") {
-      body = setObjectValue(body, key, null);
-      continue;
-    }
-
-    const num = Number(value);
-    body = setObjectValue(body, key, isNaN(num) ? value : num);
   }
-
-  return body;
+  return result;
 }
 
-export async function applyParameters(
-  data: Record<string, any>,
+type ParameterArg = {
+  ignoreTopKIfZero?: boolean;
+  modelId: string;
+};
+
+type ParameterContext = {
+  modelMode: ModelModeExtended;
+  arg: ParameterArg;
+  reasoningDisabledEffort: "minimal" | "none";
+  reasoningMinEffort: "low" | "medium";
+  supportsXHighReasoning: boolean;
+};
+
+type ParameterValue = number | string;
+
+type SeparateNumberField =
+  | "temperature"
+  | "top_k"
+  | "repetition_penalty"
+  | "min_p"
+  | "top_a"
+  | "top_p"
+  | "frequency_penalty"
+  | "presence_penalty"
+  | "reasoning_effort"
+  | "thinking_tokens"
+  | "verbosity";
+
+const DIRECT_SEPARATE_FIELDS: Partial<
+  Record<LLMParameter, SeparateNumberField>
+> = {
+  temperature: "temperature",
+  top_k: "top_k",
+  repetition_penalty: "repetition_penalty",
+  min_p: "min_p",
+  top_a: "top_a",
+  top_p: "top_p",
+  frequency_penalty: "frequency_penalty",
+  presence_penalty: "presence_penalty",
+  reasoning_effort: "reasoning_effort",
+  thinking_tokens: "thinking_tokens",
+  verbosity: "verbosity",
+};
+
+const PERCENT_SEPARATE_PARAMETERS = new Set<LLMParameter>([
+  "temperature",
+  "frequency_penalty",
+  "presence_penalty",
+]);
+
+const DEFAULT_SEPARATE_PARAMETERS: PresetSettings["seperateParameters"] = {
+  memory: {},
+  emotion: {},
+  translate: {},
+  otherAx: {},
+  overrides: {},
+};
+
+const PARAMETER_PRESET_KEYS = [
+  "seperateParametersEnabled",
+  "seperateParameters",
+  "top_k",
+  "temperature",
+  "repetition_penalty",
+  "min_p",
+  "top_a",
+  "top_p",
+  "reasonEffort",
+  "verbosity",
+  "frequencyPenalty",
+  "PresensePenalty",
+  "thinkingTokens",
+] as const;
+
+async function readParameterPreset(sql: SqlStorage) {
+  const active = await sql.preset.active.get();
+  const targetId =
+    active?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 })).at(0)?.id ??
+    null;
+  if (!targetId) return null;
+  const fields = await sql.preset.read(targetId, ...PARAMETER_PRESET_KEYS);
+  return { ...fields, id: targetId };
+}
+
+function createParameterContext(
+  parameters: LLMParameter[],
+  modelMode: ModelModeExtended,
+  arg: ParameterArg,
+): ParameterContext {
+  return {
+    modelMode,
+    arg,
+    reasoningDisabledEffort: parameters.includes("reasoning_effort_none")
+      ? "none"
+      : "minimal",
+    reasoningMinEffort: parameters.includes("reasoning_effort_min_medium")
+      ? "medium"
+      : "low",
+    supportsXHighReasoning: parameters.includes("reasoning_effort_xhigh"),
+  };
+}
+
+function getEffort(effort: number, context: ParameterContext): string {
+  switch (effort) {
+    case -1: {
+      return context.reasoningDisabledEffort;
+    }
+    case 0: {
+      return context.reasoningMinEffort;
+    }
+    case 1: {
+      return "medium";
+    }
+    case 2: {
+      return "high";
+    }
+    case 3: {
+      return context.supportsXHighReasoning ? "xhigh" : "high";
+    }
+    default: {
+      return "medium";
+    }
+  }
+}
+
+function getVerbosity(verbosity: number) {
+  return ["low", "medium", "high"][verbosity] ?? "medium";
+}
+
+function scalePercent(value: number | undefined): number {
+  if (value === undefined || value === -1000) return -1000;
+  return value / 100;
+}
+
+function selectSeparateParameters(
+  seperateParameters: PresetSettings["seperateParameters"],
+  context: ParameterContext,
+  seperateParametersByModel: boolean,
+): SeparateParameters {
+  const modelMode = context.modelMode;
+  let sepParams =
+    modelMode === "model" || modelMode === "submodel"
+      ? seperateParameters.otherAx
+      : seperateParameters[modelMode];
+
+  if (seperateParametersByModel) {
+    const overrides = seperateParameters.overrides;
+    const override = Object.hasOwn(overrides, context.arg.modelId)
+      ? overrides[context.arg.modelId]
+      : undefined;
+    if (!override) {
+      throw new Error(
+        `No seperate parameters found for model ${context.arg.modelId} in model mode ${modelMode}. Please set parameters for this model`,
+      );
+    }
+    sepParams = override;
+  }
+  if (modelMode === "submodel") {
+    sepParams = seperateParameters.otherAx;
+  }
+  return sepParams;
+}
+
+function resolveSeparateParameterValue(
+  parameter: LLMParameter,
+  sepParams: SeparateParameters,
+  context: ParameterContext,
+): ParameterValue | undefined {
+  const field = DIRECT_SEPARATE_FIELDS[parameter];
+  if (!field) return undefined;
+  const raw = sepParams[field];
+  if (PERCENT_SEPARATE_PARAMETERS.has(parameter)) return scalePercent(raw);
+  if (parameter === "reasoning_effort") {
+    return getEffort(raw ?? 0, context);
+  }
+  if (parameter === "verbosity") {
+    return getVerbosity(raw ?? 1);
+  }
+  return raw ?? -1000;
+}
+
+type DefaultParameterValues = {
+  topK: number;
+  temperature: number;
+  frequencyPenalty: number;
+  presencePenalty: number;
+  reasonEffort: number;
+  verbosity: number;
+  topP: number;
+  repetitionPenalty: number;
+  minP: number;
+  topA: number;
+  thinkingTokens: number;
+};
+
+type DefaultResolver = (
+  values: DefaultParameterValues,
+  context: ParameterContext,
+) => ParameterValue | undefined;
+
+const DEFAULT_PARAMETER_RESOLVERS: Partial<
+  Record<LLMParameter, DefaultResolver>
+> = {
+  temperature: (values) => scalePercent(values.temperature),
+  top_k: (values) => values.topK,
+  repetition_penalty: (values) => values.repetitionPenalty,
+  min_p: (values) => values.minP,
+  top_a: (values) => values.topA,
+  top_p: (values) => values.topP,
+  reasoning_effort: (values, context) =>
+    getEffort(values.reasonEffort, context),
+  verbosity: (values) => getVerbosity(values.verbosity),
+  frequency_penalty: (values) => scalePercent(values.frequencyPenalty),
+  presence_penalty: (values) => scalePercent(values.presencePenalty),
+  thinking_tokens: (values) => values.thinkingTokens,
+};
+
+const EMPTY_DEFAULT_PARAMETER_VALUES: DefaultParameterValues = {
+  topK: 0,
+  temperature: 80,
+  frequencyPenalty: 70,
+  presencePenalty: 70,
+  reasonEffort: 0,
+  verbosity: 1,
+  topP: 1,
+  repetitionPenalty: -1000,
+  minP: -1000,
+  topA: -1000,
+  thinkingTokens: -1000,
+};
+
+function createDefaultParameterValues(
+  preset: Awaited<ReturnType<typeof readParameterPreset>>,
+): DefaultParameterValues {
+  if (!preset) return EMPTY_DEFAULT_PARAMETER_VALUES;
+  return {
+    topK: preset.top_k,
+    temperature: preset.temperature,
+    frequencyPenalty: preset.frequencyPenalty,
+    presencePenalty: preset.PresensePenalty,
+    reasonEffort: preset.reasonEffort,
+    verbosity: preset.verbosity,
+    topP: preset.top_p,
+    repetitionPenalty: preset.repetition_penalty ?? -1000,
+    minP: preset.min_p ?? -1000,
+    topA: preset.top_a ?? -1000,
+    thinkingTokens: preset.thinkingTokens ?? -1000,
+  };
+}
+
+type ApplyResolvedOptions = {
+  rename: Partial<Record<LLMParameter, string>>;
+  skipTopK: boolean;
+  skipInvalid: boolean;
+  resolve: (parameter: LLMParameter) => ParameterValue | undefined;
+};
+
+function shouldSkipParameter(
+  parameter: LLMParameter,
+  skipTopK: boolean,
+): boolean {
+  if (isReasoningCapabilityParameter(parameter)) return true;
+  return parameter === "top_k" && skipTopK;
+}
+
+function isInvalidParameterValue(
+  value: ParameterValue | undefined,
+  skipInvalid: boolean,
+): boolean {
+  if (value === undefined || value === -1000) return true;
+  if (!skipInvalid) return false;
+  return typeof value === "number" && Number.isNaN(value);
+}
+
+function applyResolvedParameters<T extends object>(
+  data: T,
+  parameters: LLMParameter[],
+  options: ApplyResolvedOptions,
+): T {
+  let result = data;
+  for (const parameter of parameters) {
+    if (shouldSkipParameter(parameter, options.skipTopK)) continue;
+
+    const value = options.resolve(parameter);
+    if (isInvalidParameterValue(value, options.skipInvalid)) continue;
+    if (value === undefined) continue;
+    result = setObjectValue(
+      result,
+      options.rename[parameter] ?? parameter,
+      value,
+    );
+  }
+  return result;
+}
+
+function createSeparateApplyOptions(
+  rename: Partial<Record<LLMParameter, string>>,
+  sepParams: SeparateParameters,
+  context: ParameterContext,
+  arg: ParameterArg,
+): ApplyResolvedOptions {
+  return {
+    rename,
+    skipTopK: Boolean(arg.ignoreTopKIfZero && sepParams.top_k === 0),
+    skipInvalid: true,
+    resolve: (parameter) =>
+      resolveSeparateParameterValue(parameter, sepParams, context),
+  };
+}
+
+function createDefaultApplyOptions(
+  rename: Partial<Record<LLMParameter, string>>,
+  values: DefaultParameterValues,
+  context: ParameterContext,
+  arg: ParameterArg,
+): ApplyResolvedOptions {
+  return {
+    rename,
+    skipTopK: Boolean(arg.ignoreTopKIfZero && values.topK === 0),
+    skipInvalid: false,
+    resolve: (parameter) =>
+      DEFAULT_PARAMETER_RESOLVERS[parameter]?.(values, context),
+  };
+}
+
+export async function applyParameters<T extends object>(
+  data: T,
   parameters: LLMParameter[],
   rename: Partial<Record<LLMParameter, string>>,
-  modelMode: ModelModeExtended,
-  arg: {
-    ignoreTopKIfZero?: boolean;
-    modelId: string;
-  },
-): Promise<Record<string, any>> {
+  ...modeAndArg: [modelMode: ModelModeExtended, arg: ParameterArg]
+): Promise<T> {
+  const [modelMode, arg] = modeAndArg;
   const sql = await getSqlStorage();
-  const [preset, settings] = await Promise.all([
-    (async () => {
-      const active = await sql.preset.active.get();
-      const targetId =
-        active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
-      if (!targetId) return null;
-      const fields = await sql.preset.read(
-        targetId,
-        "seperateParametersEnabled",
-        "seperateParameters",
-        "top_k",
-        "temperature",
-        "repetition_penalty",
-        "min_p",
-        "top_a",
-        "top_p",
-        "reasonEffort",
-        "verbosity",
-        "frequencyPenalty",
-        "PresensePenalty",
-        "thinkingTokens",
-      );
-      return { ...fields, id: targetId };
-    })(),
+  const [preset, settingValue] = await Promise.all([
+    readParameterPreset(sql),
     sql.setting.get("seperateParametersByModel"),
   ]);
-  const seperateParametersByModel = settings ?? false;
-  const seperateParametersEnabled =
-    preset?.seperateParametersEnabled ?? false;
-  const seperateParameters: PresetSettings["seperateParameters"] =
-    preset?.seperateParameters ?? {
-      memory: {},
-      emotion: {},
-      translate: {},
-      otherAx: {},
-      overrides: {},
-    };
-  const reasoningDisabledEffort = parameters.includes("reasoning_effort_none")
-    ? "none"
-    : "minimal";
-  const reasoningMinEffort = parameters.includes("reasoning_effort_min_medium")
-    ? "medium"
-    : "low";
-  const supportsXHighReasoning = parameters.includes("reasoning_effort_xhigh");
+  const seperateParametersByModel = settingValue ?? false;
+  const context = createParameterContext(parameters, modelMode, arg);
+  const useSeparate =
+    Boolean(preset?.seperateParametersEnabled) &&
+    (modelMode !== "model" || seperateParametersByModel);
 
-  function getEffort(
-    effort: number,
-    disabledEffort: "minimal" | "none" = "minimal",
-    supportsXHigh = false,
-    minEffort: "low" | "medium" = "low",
-  ) {
-    switch (effort) {
-      case -1: {
-        return disabledEffort;
-      }
-      case 0: {
-        return minEffort;
-      }
-      case 1: {
-        return "medium";
-      }
-      case 2: {
-        return "high";
-      }
-      case 3: {
-        return supportsXHigh ? "xhigh" : "high";
-      }
-      default: {
-        return "medium";
-      }
-    }
+  if (useSeparate) {
+    const sepParams = selectSeparateParameters(
+      preset?.seperateParameters ?? DEFAULT_SEPARATE_PARAMETERS,
+      context,
+      seperateParametersByModel,
+    );
+    return applyResolvedParameters(
+      data,
+      parameters,
+      createSeparateApplyOptions(rename, sepParams, context, arg),
+    );
   }
 
-  function getVerbosity(verbosity: number) {
-    return ["low", "medium", "high"][verbosity] ?? "medium";
-  }
-
-  if (
-    seperateParametersEnabled &&
-    (modelMode !== "model" || seperateParametersByModel)
-  ) {
-    let sepParams =
-      modelMode === "model" || modelMode === "submodel"
-        ? seperateParameters.otherAx
-        : seperateParameters[modelMode];
-    if (seperateParametersByModel) {
-      sepParams = seperateParameters.overrides[arg.modelId];
-
-      if (!sepParams) {
-        throw new Error(
-          `No seperate parameters found for model ${arg.modelId} in model mode ${modelMode}. Please set parameters for this model`,
-        );
-      }
-    }
-    if (modelMode === "submodel") {
-      sepParams = seperateParameters["otherAx"];
-    }
-
-    for (const parameter of parameters) {
-      let value: number | string = 0;
-      if (isReasoningCapabilityParameter(parameter)) continue;
-
-      if (
-        parameter === "top_k" &&
-        arg.ignoreTopKIfZero &&
-        sepParams[parameter] === 0
-      ) {
-        continue;
-      }
-
-      switch (parameter) {
-        case "temperature": {
-          value =
-            sepParams.temperature === undefined ||
-            sepParams.temperature === -1000
-              ? -1000
-              : sepParams.temperature / 100;
-          break;
-        }
-        case "top_k": {
-          value = sepParams.top_k ?? -1000;
-          break;
-        }
-        case "repetition_penalty": {
-          value = sepParams.repetition_penalty ?? -1000;
-          break;
-        }
-        case "min_p": {
-          value = sepParams.min_p ?? -1000;
-          break;
-        }
-        case "top_a": {
-          value = sepParams.top_a ?? -1000;
-          break;
-        }
-        case "top_p": {
-          value = sepParams.top_p ?? -1000;
-          break;
-        }
-        case "thinking_tokens": {
-          value = sepParams.thinking_tokens ?? -1000;
-          break;
-        }
-        case "frequency_penalty": {
-          value =
-            sepParams.frequency_penalty === undefined ||
-            sepParams.frequency_penalty === -1000
-              ? -1000
-              : sepParams.frequency_penalty / 100;
-          break;
-        }
-        case "presence_penalty": {
-          value =
-            sepParams.presence_penalty === undefined ||
-            sepParams.presence_penalty === -1000
-              ? -1000
-              : sepParams.presence_penalty / 100;
-          break;
-        }
-        case "reasoning_effort": {
-          value = getEffort(
-            sepParams.reasoning_effort ?? 0,
-            reasoningDisabledEffort,
-            supportsXHighReasoning,
-            reasoningMinEffort,
-          );
-          break;
-        }
-        case "verbosity": {
-          value = getVerbosity(sepParams.verbosity ?? 1);
-          break;
-        }
-      }
-
-      if (
-        value === -1000 ||
-        value === undefined ||
-        value === null ||
-        (typeof value === "number" && isNaN(value))
-      ) {
-        continue;
-      }
-
-      data = setObjectValue(data, rename[parameter] ?? parameter, value);
-    }
-    return data;
-  }
-
-  const topK = preset?.top_k ?? 0;
-  const temperature = preset?.temperature ?? 80;
-  const frequencyPenalty = preset?.frequencyPenalty ?? 70;
-  const presencePenalty = preset?.PresensePenalty ?? 70;
-  const reasonEffort = preset?.reasonEffort ?? 0;
-  const verbosity = preset?.verbosity ?? 1;
-  const topP = preset?.top_p ?? 1;
-
-  for (const parameter of parameters) {
-    let value: number | string = 0;
-    if (isReasoningCapabilityParameter(parameter)) continue;
-
-    if (parameter === "top_k" && arg.ignoreTopKIfZero && topK === 0) {
-      continue;
-    }
-
-    switch (parameter) {
-      case "temperature": {
-        value = temperature === -1000 ? -1000 : temperature / 100;
-        break;
-      }
-      case "top_k": {
-        value = topK;
-        break;
-      }
-      case "repetition_penalty": {
-        value = preset?.repetition_penalty ?? -1000;
-        break;
-      }
-      case "min_p": {
-        value = preset?.min_p ?? -1000;
-        break;
-      }
-      case "top_a": {
-        value = preset?.top_a ?? -1000;
-        break;
-      }
-      case "top_p": {
-        value = topP;
-        break;
-      }
-      case "reasoning_effort": {
-        value = getEffort(
-          reasonEffort,
-          reasoningDisabledEffort,
-          supportsXHighReasoning,
-          reasoningMinEffort,
-        );
-        break;
-      }
-      case "verbosity": {
-        value = getVerbosity(verbosity);
-        break;
-      }
-      case "frequency_penalty": {
-        value =
-          frequencyPenalty === -1000 ? -1000 : frequencyPenalty / 100;
-        break;
-      }
-      case "presence_penalty": {
-        value =
-          presencePenalty === -1000 ? -1000 : presencePenalty / 100;
-        break;
-      }
-      case "thinking_tokens": {
-        value = preset?.thinkingTokens ?? -1000;
-        break;
-      }
-    }
-
-    if (value === -1000) continue;
-
-    data = setObjectValue(data, rename[parameter] ?? parameter, value);
-  }
-  return data;
+  const values = createDefaultParameterValues(preset);
+  return applyResolvedParameters(
+    data,
+    parameters,
+    createDefaultApplyOptions(rename, values, context, arg),
+  );
 }

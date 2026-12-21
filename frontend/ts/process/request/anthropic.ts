@@ -1,230 +1,258 @@
-import { Sha256 } from "@aws-crypto/sha256-js";
+import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { HttpRequest } from "@smithy/protocol-http";
-import { SignatureV4 } from "@smithy/signature-v4";
-import {
-  addFetchLog,
-  fetchNative,
-  globalFetch,
-  textifyReadableStream,
-} from "src/ts/core/globalApi.svelte";
 import { LLMFlags, LLMFormat } from "src/ts/model/modellist";
-import type { JsonObject } from "@risuai/protocol/json.ts";
 import { resolveClaudeThinkingType } from "src/ts/model/types";
 import { registerClaudeObserver } from "src/ts/gui/observer.svelte";
 import { isNodeServer, isTauri } from "src/ts/core/platform";
-
-import { replaceAsync, simplifySchema, sleep } from "src/ts/util/util";
-import { v4 } from "uuid";
+import { replaceAsync, simplifySchema } from "src/ts/util/util";
 import {
   DEFAULT_ANTHROPIC_MESSAGES_URL,
   prepareAnthropicConversation,
 } from "@risuai/chat-core/anthropicProvider.ts";
-import type {
-  Claude3Chat,
-  Claude3ContentBlock,
-  Claude3ExtendedChat,
-  Claude3ToolResponseBlock,
-  Claude3ToolUseBlock,
-} from "@risuai/chat-core/anthropicProvider.ts";
-import { extractJSON } from "../templates/jsonSchema";
-import { callTool, decodeToolCall, encodeToolCall } from "../mcp/mcp";
+import { decodeToolCall } from "../mcp/mcp";
 import type {
   RequestDataArgumentExtended,
   requestDataResponse,
-  StreamResponseChunk,
 } from "./requestContracts";
-import { tryExecuteNodeProviderTransport } from "./nodeProviderExecutor";
-import {
-  resolveRequestParserContext,
-  resolveRequestToolContext,
-} from "./requestContext";
-import { matchesNodeOllamaCloudEndpoint } from "./ollamaTransport";
 import {
   applyAdditionalParameters,
   applyParameters,
   getAdditionalParameters,
 } from "./shared";
+import { readPresetFields } from "./openAI/shared";
+import { requestClaudeHTTP } from "./anthropic/http";
+import { requestClaudeBatch } from "./anthropic/batch";
+import { executeAnthropicBedrock } from "./anthropic/bedrock";
+import { mapAnthropicToolResponseContent } from "./anthropic/format";
+import type {
+  AnthropicMessage,
+  AnthropicRequestBody,
+  AnthropicToolResponseBlock,
+  AnthropicToolUseBlock,
+} from "./anthropic/types";
 
-export async function requestClaude(
-  arg: RequestDataArgumentExtended,
-): Promise<requestDataResponse> {
-  const formated = arg.formated;
-  const sql = await getSqlStorage();
-  const [settings, preset] = await Promise.all([
-    sql.setting.getMany([
-      "claudeAPIKey",
-      "autofillRequestUrl",
-      "claude1HourCaching",
-      "usePlainFetch",
-      "claudeBatching",
-      "claudeRetrivalCaching",
-    ]),
-    (async () => {
-      const active = await sql.preset.active.get();
-      if (active) {
-        return {
-          ...(await active.get(
-            "proxyKey",
-            "thinkingType",
-            "adaptiveThinkingEffort",
-            "jsonSchemaEnabled",
-            "jsonSchema",
-          )),
-          id: active.id,
-        };
-      }
-      const first = await sql.preset.list({ offset: 0, limit: 1 });
-      if (first.length === 0) return null;
-      return {
-        ...(await sql.preset.read(
-          first[0].id,
-          "proxyKey",
-          "thinkingType",
-          "adaptiveThinkingEffort",
-          "jsonSchemaEnabled",
-          "jsonSchema",
-        )),
-        id: first[0].id,
-      };
-    })(),
+type ClaudeConfig = {
+  claudeAPIKey: string;
+  proxyKey: string;
+  autofillRequestUrl: boolean;
+  claude1HourCaching: boolean;
+  usePlainFetch: boolean;
+  claudeBatching: boolean;
+  claudeRetrivalCaching: boolean;
+  thinkingTypeSetting: "off" | "budget" | "adaptive";
+  adaptiveThinkingEffort: string;
+  jsonSchemaEnabled: boolean;
+  jsonSchema: string;
+};
+
+type ClaudePresetConfig = Pick<
+  ClaudeConfig,
+  | "proxyKey"
+  | "thinkingTypeSetting"
+  | "adaptiveThinkingEffort"
+  | "jsonSchemaEnabled"
+  | "jsonSchema"
+>;
+
+type ClaudePresetSource = {
+  proxyKey: string;
+  thinkingType: "off" | "budget" | "adaptive";
+  adaptiveThinkingEffort: string;
+  jsonSchemaEnabled: boolean;
+  jsonSchema: string;
+} | null;
+
+type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
+
+async function loadClaudeSettings(sql: SqlStorage) {
+  return await sql.setting.getMany([
+    "claudeAPIKey",
+    "autofillRequestUrl",
+    "claude1HourCaching",
+    "usePlainFetch",
+    "claudeBatching",
+    "claudeRetrivalCaching",
   ]);
-  const claudeAPIKey = settings.claudeAPIKey ?? "";
-  const proxyKey = preset?.proxyKey ?? "";
-  const autofillRequestUrl = settings.autofillRequestUrl ?? true;
-  const claude1HourCaching = settings.claude1HourCaching ?? false;
-  const usePlainFetch = settings.usePlainFetch ?? false;
-  const claudeBatching = settings.claudeBatching ?? false;
-  const claudeRetrivalCaching = settings.claudeRetrivalCaching ?? false;
-  const thinkingTypeSetting = preset?.thinkingType ?? "budget";
-  const adaptiveThinkingEffort = preset?.adaptiveThinkingEffort ?? "high";
-  const jsonSchemaEnabled = preset?.jsonSchemaEnabled ?? false;
-  const jsonSchema = preset?.jsonSchema ?? "";
-  const aiModel = arg.aiModel;
-  const useStreaming = arg.useStreaming;
-  const ollamaCloudAnthropic = aiModel === "ollama-cloud";
-  let replacerURL = arg.customURL ?? DEFAULT_ANTHROPIC_MESSAGES_URL;
-  const apiKey =
-    arg.key || (aiModel === "reverse_proxy" ? proxyKey : claudeAPIKey);
-  const maxTokens = arg.maxTokens;
-  if (aiModel === "reverse_proxy" && autofillRequestUrl) {
-    if (replacerURL.endsWith("v1")) replacerURL += "/messages";
-    else if (replacerURL.endsWith("v1/")) replacerURL += "messages";
-    else if (!(
-      replacerURL.endsWith("messages") || replacerURL.endsWith("messages/")
-    )) {
-      if (replacerURL.endsWith("/")) replacerURL += "v1/messages";
-      else replacerURL += "/v1/messages";
-    }
-  }
+}
 
-  const preparedConversation = prepareAnthropicConversation(formated, {
-    oneHourCaching: claude1HourCaching,
-  });
-  if (preparedConversation.ok === false) {
+function resolveClaudeSettings(
+  settings: Awaited<ReturnType<typeof loadClaudeSettings>>,
+): Pick<
+  ClaudeConfig,
+  | "claudeAPIKey"
+  | "autofillRequestUrl"
+  | "claude1HourCaching"
+  | "usePlainFetch"
+  | "claudeBatching"
+  | "claudeRetrivalCaching"
+> {
+  return {
+    claudeAPIKey: settings.claudeAPIKey ?? "",
+    autofillRequestUrl: settings.autofillRequestUrl ?? true,
+    claude1HourCaching: settings.claude1HourCaching ?? false,
+    usePlainFetch: settings.usePlainFetch ?? false,
+    claudeBatching: settings.claudeBatching ?? false,
+    claudeRetrivalCaching: settings.claudeRetrivalCaching ?? false,
+  };
+}
+
+function resolveClaudePresetConfig(
+  preset: ClaudePresetSource,
+): ClaudePresetConfig {
+  if (!preset) {
     return {
-      type: "fail",
-      result: preparedConversation.error,
+      proxyKey: "",
+      thinkingTypeSetting: "budget",
+      adaptiveThinkingEffort: "high",
+      jsonSchemaEnabled: false,
+      jsonSchema: "",
     };
   }
+  return {
+    proxyKey: preset.proxyKey,
+    thinkingTypeSetting: preset.thinkingType,
+    adaptiveThinkingEffort: preset.adaptiveThinkingEffort,
+    jsonSchemaEnabled: preset.jsonSchemaEnabled,
+    jsonSchema: preset.jsonSchema,
+  };
+}
 
-  const claudeChat: Claude3Chat[] = preparedConversation.messages;
-  const systemPrompt = preparedConversation.systemPrompt;
+async function readClaudeConfig(): Promise<ClaudeConfig> {
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    loadClaudeSettings(sql),
+    readPresetFields([
+      "proxyKey",
+      "thinkingType",
+      "adaptiveThinkingEffort",
+      "jsonSchemaEnabled",
+      "jsonSchema",
+    ]),
+  ]);
+  return {
+    ...resolveClaudeSettings(settings),
+    ...resolveClaudePresetConfig(preset),
+  };
+}
 
-  //check for tool calls
-  for (let j = 0; j < claudeChat.length; j++) {
-    let chat = claudeChat[j];
-    for (let i = 0; i < chat.content.length; i++) {
-      const content = chat.content[i];
-      if (content.type === "text") {
-        content.text = await replaceAsync(
-          content.text,
-          /<tool_call>(.*?)<\/tool_call>/g,
-          async (match: string, p1: string) => {
-            try {
-              const parsed = await decodeToolCall(p1);
-              if (parsed?.call && parsed?.response) {
-                const toolUse: Claude3ToolUseBlock = {
-                  type: "tool_use",
-                  id: parsed.call.id,
-                  name: parsed.call.name,
-                  input: parsed.call.arg,
-                };
-                const toolResponse: Claude3ToolResponseBlock = {
-                  type: "tool_result",
-                  tool_use_id: parsed.call.id,
-                  content: parsed.response.map((v: any) => {
-                    if (v.type === "text") {
-                      return {
-                        type: "text",
-                        text: v.text,
-                      };
-                    }
+function resolveClaudeRequestUrl(
+  arg: RequestDataArgumentExtended,
+  autofillRequestUrl: boolean,
+): string {
+  let replacerURL = arg.customURL ?? DEFAULT_ANTHROPIC_MESSAGES_URL;
+  if (arg.aiModel !== "reverse_proxy" || !autofillRequestUrl) {
+    return replacerURL;
+  }
+  if (replacerURL.endsWith("v1")) replacerURL += "/messages";
+  else if (replacerURL.endsWith("v1/")) replacerURL += "messages";
+  else if (
+    !(replacerURL.endsWith("messages") || replacerURL.endsWith("messages/"))
+  ) {
+    if (replacerURL.endsWith("/")) replacerURL += "v1/messages";
+    else replacerURL += "/v1/messages";
+  }
+  return replacerURL;
+}
 
-                    if (v.type === "image") {
-                      return {
-                        type: "image",
-                        source: {
-                          type: "base64",
-                          media_type: v.mimeType,
-                          data: v.data,
-                        },
-                      };
-                    }
+type EmbeddedClaudeBlocks = {
+  toolUse: AnthropicToolUseBlock;
+  toolResponse: AnthropicToolResponseBlock;
+};
 
-                    return {
-                      type: "text",
-                      text: `Unsupported tool response type: ${v.type}`,
-                    };
-                  }),
-                };
-                claudeChat.splice(j, 0, {
-                  role: "assistant",
-                  content: [toolUse],
-                });
+async function decodeAnthropicToolCallBlocks(
+  text: string,
+): Promise<EmbeddedClaudeBlocks | null> {
+  try {
+    const parsed = await decodeToolCall(text);
+    if (!parsed) return null;
+    const toolUse: AnthropicToolUseBlock = {
+      type: "tool_use",
+      id: parsed.call.id,
+      name: parsed.call.name,
+      input: parsed.call.arg,
+    };
+    const toolResponse: AnthropicToolResponseBlock = {
+      type: "tool_result",
+      tool_use_id: parsed.call.id,
+      content: parsed.response.map(mapAnthropicToolResponseContent),
+    };
+    return { toolUse, toolResponse };
+  } catch (error) {
+    void error;
+    return null;
+  }
+}
 
-                claudeChat.splice(j + 1, 0, {
-                  role: "user",
-                  content: [toolResponse],
-                });
-                j += 2;
-                chat = claudeChat[j];
-                return "";
-              }
-            } catch (error) {}
-
-            return "";
-          },
-        );
-      }
+async function expandAnthropicChatToolCalls(
+  chatList: AnthropicMessage[],
+): Promise<void> {
+  let j = 0;
+  while (j < chatList.length) {
+    const chat = chatList[j];
+    if (typeof chat.content === "string") {
+      j++;
+      continue;
     }
+    const contentBlocks = chat.content;
+    let i = 0;
+    while (i < contentBlocks.length) {
+      const content = contentBlocks[i];
+      i++;
+      if (content.type !== "text") continue;
+      content.text = await replaceAsync(
+        content.text,
+        /<tool_call>(.*?)<\/tool_call>/g,
+        async (_match: string, p1: string) => {
+          const blocks = await decodeAnthropicToolCallBlocks(p1);
+          if (!blocks) return "";
+          chatList.splice(j, 0, {
+            role: "assistant",
+            content: [blocks.toolUse],
+          });
+          chatList.splice(j + 1, 0, {
+            role: "user",
+            content: [blocks.toolResponse],
+          });
+          j += 2;
+          return "";
+        },
+      );
+    }
+    j++;
   }
+}
 
-  let finalChat: Claude3ExtendedChat[] = claudeChat;
+function selectFinalClaudeChat(
+  chatList: AnthropicMessage[],
+  aiModel: string,
+): AnthropicMessage[] {
+  if (aiModel !== "reverse_proxy") return chatList;
+  return chatList.flatMap((message) => {
+    const first = Array.isArray(message.content)
+      ? message.content.at(0)
+      : undefined;
+    if (first && first.type === "text") {
+      return [{ role: message.role, content: first.text }];
+    }
+    return [];
+  });
+}
 
-  if (aiModel === "reverse_proxy") {
-    finalChat = claudeChat.flatMap((v) => {
-      if (v.content.length > 0 && v.content[0].type === "text") {
-        return [
-          {
-            role: v.role,
-            content: v.content[0].text,
-          },
-        ];
-      }
-      return [];
-    });
-  }
-
+async function buildClaudeBody(
+  arg: RequestDataArgumentExtended,
+  messages: AnthropicMessage[],
+  systemPrompt: string,
+): Promise<AnthropicRequestBody> {
   console.log(arg.modelInfo.parameters);
-  let body = await applyParameters(
-    {
-      model: arg.modelInfo.internalID,
-      messages: finalChat,
-      system: systemPrompt.trim(),
-      max_tokens: maxTokens,
-      stream: useStreaming ?? false,
-    },
+  const initialBody: AnthropicRequestBody = {
+    model: arg.modelInfo.internalID,
+    messages,
+    system: systemPrompt.trim(),
+    max_tokens: arg.maxTokens,
+    stream: arg.useStreaming ?? false,
+  };
+  const parameterized = await applyParameters(
+    initialBody,
     arg.modelInfo.parameters,
     {
       thinking_tokens: "thinking.budget_tokens",
@@ -234,953 +262,266 @@ export async function requestClaude(
       modelId: arg.modelInfo.id,
     },
   );
+  return { ...initialBody, ...parameterized };
+}
 
-  // Handle thinking mode: off, adaptive, or budget
+function applyDisabledClaudeThinking(
+  body: AnthropicRequestBody,
+  arg: RequestDataArgumentExtended,
+): void {
+  if (arg.modelInfo.flags.includes(LLMFlags.claudeThinkingOnByDefault)) {
+    body.thinking = { type: "disabled" };
+  } else {
+    delete body.thinking;
+  }
+}
+
+function applyAdaptiveClaudeThinking(
+  body: AnthropicRequestBody,
+  arg: RequestDataArgumentExtended,
+  adaptiveThinkingEffort: string,
+): void {
+  delete body.thinking;
+  body.thinking = { type: "adaptive", display: "summarized" };
+  let effort = adaptiveThinkingEffort;
+  if (
+    effort === "xhigh" &&
+    !arg.modelInfo.flags.includes(LLMFlags.claudeXHighEffort)
+  ) {
+    effort = "high";
+  }
+  body.output_config = { effort };
+}
+
+function applyBudgetClaudeThinking(body: AnthropicRequestBody): void {
+  const budget = body.thinking?.budget_tokens;
+  if (budget === 0 || budget === null) {
+    delete body.thinking;
+    return;
+  }
+  if (body.thinking && budget && budget > 0) {
+    body.thinking.type = "enabled";
+    body.thinking.display = "summarized";
+  }
+}
+
+function applyClaudeThinking(
+  body: AnthropicRequestBody,
+  arg: RequestDataArgumentExtended,
+  thinkingTypeSetting: "off" | "budget" | "adaptive",
+  adaptiveThinkingEffort: string,
+): void {
   const thinkingType = resolveClaudeThinkingType(
     arg.modelInfo.flags,
     thinkingTypeSetting,
   );
-
   if (thinkingType === "off") {
-    if (arg.modelInfo.flags.includes(LLMFlags.claudeThinkingOnByDefault)) {
-      body.thinking = { type: "disabled" };
-    } else delete body.thinking;
-  } else if (
+    applyDisabledClaudeThinking(body, arg);
+    return;
+  }
+  if (
     thinkingType === "adaptive" &&
     arg.modelInfo.flags.includes(LLMFlags.claudeAdaptiveThinking)
   ) {
-    // Adaptive thinking mode
-    delete body.thinking;
-    body.thinking = { type: "adaptive", display: "summarized" };
-    let effort = adaptiveThinkingEffort;
-    if (
-      effort === "xhigh" &&
-      !arg.modelInfo.flags.includes(LLMFlags.claudeXHighEffort)
-    ) {
-      effort = "high";
-    }
-
-    body.output_config = { effort };
-  } else if (body?.thinking?.budget_tokens === 0) delete body.thinking;
-  else if (body?.thinking?.budget_tokens && body?.thinking?.budget_tokens > 0) {
-    body.thinking.type = "enabled";
-    body.thinking.display = "summarized";
-  } else if (body?.thinking?.budget_tokens === null) delete body.thinking;
-
-  if (systemPrompt === "") delete body.system;
-
-  const bedrock = arg.modelInfo.format === LLMFormat.AWSBedrockClaude;
-  const additionalParams = await getAdditionalParameters(aiModel);
-  const hasCustomAnthropicBeta = additionalParams.some(([key]) => {
-    return (
-      key.startsWith("header::") &&
-      key.slice("header::".length).toLocaleLowerCase() === "anthropic-beta"
-    );
-  });
-
-  if (bedrock && aiModel !== "reverse_proxy") {
-    function getCredentialParts(key: string) {
-      const [accessKeyId, secretAccessKey, region] = key.split(":");
-
-      if (!accessKeyId || !secretAccessKey || !region) {
-        throw new Error("The key assigned to this request is invalid.");
-      }
-
-      return { accessKeyId, secretAccessKey, region };
-    }
-    const { accessKeyId, secretAccessKey, region } = getCredentialParts(apiKey);
-
-    const AMZ_HOST = "bedrock-runtime.%REGION%.amazonaws.com";
-    const host = AMZ_HOST.replace("%REGION%", region);
-    const stream = false; // todo?
-
-    // https://docs.claude.com/en/api/claude-on-amazon-bedrock#global-vs-regional-endpoints
-    let useGlobal = false;
-
-    const internalId = arg.modelInfo.internalID ?? "";
-    const datePart = Number(internalId.match(/(\d{8})/)?.[0]);
-    const versionMatch = internalId.match(
-      /claude-(?:opus-|sonnet-|haiku-)?(\d+)-(\d+)/,
-    );
-
-    if (datePart && !isNaN(datePart)) useGlobal = datePart >= 20250929;
-    else if (versionMatch) {
-      const majorVersion = Number(versionMatch[1]);
-      const minorVersion = Number(versionMatch[2]);
-      useGlobal = majorVersion > 4 || (majorVersion === 4 && minorVersion >= 5);
-    }
-
-    const awsModel = useGlobal
-      ? "global." + arg.modelInfo.internalID
-      : "us." + arg.modelInfo.internalID;
-
-    const url = `https://${host}/model/${awsModel}/invoke${stream ? "-with-response-stream" : ""}`;
-
-    let params = { ...body };
-    params.anthropic_version = "bedrock-2023-05-31";
-    delete params.model;
-    delete params.stream;
-    if (
-      params.thinking?.type === "enabled" ||
-      params.thinking?.type === "adaptive"
-    ) {
-      params.temperature = 1.0;
-      delete params.top_k;
-      delete params.top_p;
-    }
-
-    const bedrockHeaders: Record<string, string> = {
-      ["Host"]: host,
-      ["Content-Type"]: "application/json",
-      ["accept"]: "application/json",
-    };
-
-    if (additionalParams.length > 0) {
-      params = applyAdditionalParameters(
-        params,
-        bedrockHeaders,
-        additionalParams,
-      );
-    }
-
-    const rq = new HttpRequest({
-      method: "POST",
-      protocol: "https:",
-      hostname: host,
-      path: `/model/${awsModel}/invoke${stream ? "-with-response-stream" : ""}`,
-      headers: bedrockHeaders,
-      body: JSON.stringify(params),
-    });
-
-    const signer = new SignatureV4({
-      sha256: Sha256,
-      credentials: { accessKeyId, secretAccessKey },
-      region,
-      service: "bedrock",
-    });
-
-    const signed = await signer.sign(rq);
-
-    if (arg.previewBody) {
-      return {
-        type: "success",
-        result: JSON.stringify({
-          url: url,
-          body: params,
-          headers: signed.headers,
-        }),
-      };
-    }
-
-    const res = await globalFetch(url, {
-      method: "POST",
-      body: params,
-      headers: signed.headers,
-      plainFetchForce: true,
-      chatId: arg.chatId,
-      interceptor: "anthropic_bedrock",
-    });
-
-    if (!res.ok) {
-      return {
-        type: "fail",
-        result: JSON.stringify(res.data),
-      };
-    }
-
-    if (res.data.error) {
-      return {
-        type: "fail",
-        result: JSON.stringify(res.data.error),
-      };
-    }
-
-    const contents = res?.data?.content;
-    if (!contents || contents.length === 0) {
-      return {
-        type: "fail",
-        result: JSON.stringify(res.data),
-      };
-    }
-
-    let resText = "";
-    let thinking = false;
-    for (const content of contents) {
-      if (content.type === "text") {
-        if (thinking) {
-          resText += "</Thoughts>\n\n";
-          thinking = false;
-        }
-        resText += content.text;
-      }
-      if (content.type === "thinking") {
-        if (!thinking) {
-          resText += "<Thoughts>\n";
-          thinking = true;
-        }
-        resText += content.thinking ?? "";
-      }
-      if (content.type === "redacted_thinking") {
-        if (!thinking) {
-          resText += "<Thoughts>\n";
-          thinking = true;
-        }
-        resText += "\n{{redacted_thinking}}\n";
-      }
-    }
-
-    if (thinking) resText += "</Thoughts>\n\n";
-
-    if (arg.extractJson && jsonSchemaEnabled) {
-      return {
-        type: "success",
-        result: extractJSON(
-          resText,
-          jsonSchema,
-          await resolveRequestParserContext(arg),
-        ),
-      };
-    }
-
-    return {
-      type: "success",
-      result: resText,
-    };
+    applyAdaptiveClaudeThinking(body, arg, adaptiveThinkingEffort);
+    return;
   }
+  applyBudgetClaudeThinking(body);
+}
 
-  const headers: {
-    [key: string]: string;
-  } = {
+function buildClaudeHeaders(
+  apiKey: string,
+  config: ClaudeConfig,
+  ollamaCloudAnthropic: boolean,
+): Record<string, string> {
+  const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "x-api-key": apiKey,
     "anthropic-version": "2023-06-01",
     accept: "application/json",
   };
-
   if (ollamaCloudAnthropic) {
     headers["Authorization"] = "Bearer " + apiKey;
     delete headers["x-api-key"];
   }
-
-  if (usePlainFetch || (!isTauri && !isNodeServer)) {
+  if (config.usePlainFetch || (!isTauri && !isNodeServer)) {
     headers["anthropic-dangerous-direct-browser-access"] = "true";
   }
+  return headers;
+}
 
-  if (arg.tools && arg.tools.length > 0) {
-    body.tools = arg.tools.map((v) => {
-      return {
-        name: v.name,
-        description: v.description,
-        input_schema: simplifySchema(v.inputSchema),
-      };
-    });
-  }
+function applyClaudeTools(
+  body: AnthropicRequestBody,
+  arg: RequestDataArgumentExtended,
+): void {
+  if (!arg.tools || arg.tools.length === 0) return;
+  body.tools = arg.tools.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    input_schema: z.json().parse(simplifySchema(tool.inputSchema)),
+  }));
+}
 
-  if (additionalParams.length > 0) {
-    body = applyAdditionalParameters(body, headers, additionalParams);
-  }
+function hasCustomAnthropicBeta(
+  additionalParams: [string, string][],
+): boolean {
+  return additionalParams.some(
+    ([key]) =>
+      key.startsWith("header::") &&
+      key.slice("header::".length).toLocaleLowerCase() === "anthropic-beta",
+  );
+}
 
+function applyClaudeBetas(
+  headers: Record<string, string>,
+  body: AnthropicRequestBody,
+  config: ClaudeConfig,
+  hasCustomBeta: boolean,
+): void {
   const betas: string[] = [];
-
   if (body.max_tokens > 8192) betas.push("output-128k-2025-02-19");
-
-  if (claude1HourCaching) betas.push("extended-cache-ttl-2025-04-11");
-
-  if (betas.length > 0 && !hasCustomAnthropicBeta) {
+  if (config.claude1HourCaching) betas.push("extended-cache-ttl-2025-04-11");
+  if (betas.length > 0 && !hasCustomBeta) {
     headers["anthropic-beta"] = betas.join(",");
   }
+}
+
+type ClaudePreparedState = {
+  config: ClaudeConfig;
+  aiModel: string;
+  ollamaCloudAnthropic: boolean;
+  replacerURL: string;
+  apiKey: string;
+  body: AnthropicRequestBody;
+};
+
+type PrepareClaudeResult =
+  | { ok: true; state: ClaudePreparedState }
+  | { ok: false; response: requestDataResponse };
+
+async function prepareClaudeRequest(
+  arg: RequestDataArgumentExtended,
+): Promise<PrepareClaudeResult> {
+  const config = await readClaudeConfig();
+  const aiModel = arg.aiModel;
+  const ollamaCloudAnthropic = aiModel === "ollama-cloud";
+  const replacerURL = resolveClaudeRequestUrl(arg, config.autofillRequestUrl);
+  const apiKey =
+    arg.key ||
+    (aiModel === "reverse_proxy" ? config.proxyKey : config.claudeAPIKey);
+
+  const preparedConversation = prepareAnthropicConversation(arg.formated, {
+    oneHourCaching: config.claude1HourCaching,
+  });
+  if (preparedConversation.ok === false) {
+    return {
+      ok: false,
+      response: { type: "fail", result: preparedConversation.error },
+    };
+  }
+  const claudeChat: AnthropicMessage[] = preparedConversation.messages;
+  const systemPrompt = preparedConversation.systemPrompt;
+  await expandAnthropicChatToolCalls(claudeChat);
+  const finalChat = selectFinalClaudeChat(claudeChat, aiModel);
+  const body = await buildClaudeBody(arg, finalChat, systemPrompt);
+  applyClaudeThinking(
+    body,
+    arg,
+    config.thinkingTypeSetting,
+    config.adaptiveThinkingEffort,
+  );
+  if (systemPrompt === "") delete body.system;
+
+  return {
+    ok: true,
+    state: {
+      config,
+      aiModel,
+      ollamaCloudAnthropic,
+      replacerURL,
+      apiKey,
+      body,
+    },
+  };
+}
+
+type ClaudeHttpBranchOptions = {
+  arg: RequestDataArgumentExtended;
+  state: ClaudePreparedState;
+  additionalParams: [string, string][];
+  hasCustomBeta: boolean;
+};
+
+async function executeClaudeHttpBranch(
+  options: ClaudeHttpBranchOptions,
+): Promise<requestDataResponse> {
+  const { arg, state, additionalParams, hasCustomBeta } = options;
+  const {
+    config,
+    ollamaCloudAnthropic,
+    replacerURL,
+    apiKey,
+    body,
+  } = state;
+  const headers = buildClaudeHeaders(apiKey, config, ollamaCloudAnthropic);
+  applyClaudeTools(body, arg);
+  const finalBody =
+    additionalParams.length > 0
+      ? applyAdditionalParameters(body, headers, additionalParams)
+      : body;
+  applyClaudeBetas(headers, finalBody, config, hasCustomBeta);
 
   if (arg.previewBody) {
     return {
       type: "success",
       result: JSON.stringify({
         url: replacerURL,
-        body: body,
-        headers: headers,
+        body: finalBody,
+        headers,
       }),
     };
   }
-
-  if (claudeBatching && !ollamaCloudAnthropic) {
-    if (body.stream !== undefined) delete body.stream;
-
-    const id = v4();
-    const batchRequestUrl = replacerURL + "/batches";
-    const batchRequestBody = {
-      requests: [
-        {
-          custom_id: id,
-          params: body,
-        },
-      ],
-    };
-
-    const resp = await fetchNative(batchRequestUrl, {
-      body: JSON.stringify(batchRequestBody),
-      method: "POST",
-      signal: arg.abortSignal,
-      headers: headers,
-      interceptor: "anthropic_batching",
-      logFetch: false,
-    });
-
-    if (resp.status !== 200) {
-      const responseText = await textifyReadableStream(resp.body);
-      addFetchLog({
-        body: batchRequestBody,
-        headers: headers,
-        response: responseText,
-        success: false,
-        url: batchRequestUrl,
-        chatId: arg.chatId,
-        status: resp.status,
-      });
-      return {
-        type: "fail",
-        result: responseText,
-      };
-    }
-
-    const r = await resp.json();
-
-    if (!r.id) {
-      addFetchLog({
-        body: batchRequestBody,
-        headers: headers,
-        response: r,
-        success: false,
-        url: batchRequestUrl,
-        chatId: arg.chatId,
-        status: resp.status,
-      });
-      return {
-        type: "fail",
-        result: "No results URL returned from Claude batch request",
-      };
-    }
-
-    addFetchLog({
-      body: batchRequestBody,
-      headers: headers,
-      response: r,
-      success: true,
-      url: batchRequestUrl,
-      chatId: arg.chatId,
-      status: resp.status,
-    });
-
-    const statusUrl = replacerURL + `/batches/${r.id}`;
-    const resultsUrl = replacerURL + `/batches/${r.id}/results`;
-    const cancelUrl = replacerURL + `/batches/${r.id}/cancel`;
-    const abortSignal = arg.abortSignal;
-
-    // Streaming is used in batch API to apply successful response even after abortSignal is fired
-    // In order to do otherwise, `request.ts` and `index.svelte.ts` should be edited to bypass abort signal check
-    const stream = new ReadableStream<StreamResponseChunk>({
-      async start(controller) {
-        const batchStartTime = Date.now();
-        const BATCH_TIMEOUT = 24 * 60 * 60 * 1000 + 600 * 1000; // 24 hours + 10 minutes
-        let cancelRequested = false;
-
-        while (true) {
-          try {
-            await sleep(3000);
-            if (abortSignal?.aborted && !cancelRequested) {
-              cancelRequested = true;
-              try {
-                await fetchNative(cancelUrl, {
-                  body: "{}",
-                  method: "POST",
-                  headers: headers,
-                  interceptor: "anthropic_batching_cancel",
-                  logFetch: false,
-                });
-              } catch (e) {
-                // ignore cancel request errors
-              }
-            }
-            if (Date.now() - batchStartTime > BATCH_TIMEOUT) {
-              controller.error(
-                new Error("Claude batch request timed out after 24 hours"),
-              );
-              return;
-            }
-
-            const statusRes = await fetchNative(statusUrl, {
-              method: "GET",
-              headers: headers,
-              signal: cancelRequested ? undefined : abortSignal,
-              interceptor: "anthropic_batching_status",
-              logFetch: false,
-            });
-
-            if (statusRes.status !== 200) {
-              const statusResponseText = await textifyReadableStream(
-                statusRes.body,
-              );
-              addFetchLog({
-                body: batchRequestBody,
-                headers: headers,
-                response: statusResponseText,
-                success: false,
-                url: statusUrl,
-                chatId: arg.chatId,
-                status: statusRes.status,
-              });
-              controller.error(new Error(statusResponseText));
-              return;
-            }
-
-            const statusData = await statusRes.json();
-
-            if (statusData.processing_status !== "ended") continue;
-
-            const batchRes = await fetchNative(resultsUrl, {
-              method: "GET",
-              headers: headers,
-              signal: cancelRequested ? undefined : abortSignal,
-              interceptor: "anthropic_batching_results",
-              logFetch: false,
-            });
-
-            if (batchRes.status !== 200) {
-              const resultResponseText = await textifyReadableStream(
-                batchRes.body,
-              );
-              addFetchLog({
-                body: batchRequestBody,
-                headers: headers,
-                response: resultResponseText,
-                success: false,
-                url: resultsUrl,
-                chatId: arg.chatId,
-                status: batchRes.status,
-              });
-              controller.error(new Error(resultResponseText));
-              return;
-            }
-
-            //since jsonl
-            const batchResultRawText = await batchRes.text();
-            const batchTextData = batchResultRawText
-              .split("\n")
-              .filter((v) => v.trim() !== "")
-              .map((v) => {
-                try {
-                  return JSON.parse(v);
-                } catch (error) {
-                  return null;
-                }
-              })
-              .filter((v) => v !== null);
-
-            for (const batchData of batchTextData) {
-              const type = batchData?.result?.type;
-              console.log("Claude batch result type:", type);
-              if (batchData?.result?.type === "succeeded") {
-                const contents = batchData.result.message.content ?? [];
-                let resText = "";
-                let thinking = false;
-                for (const content of contents) {
-                  if (content.type === "text") {
-                    if (thinking) {
-                      resText += "</Thoughts>\n\n";
-                      thinking = false;
-                    }
-                    resText += content.text;
-                  }
-                  if (content.type === "thinking") {
-                    if (!thinking) {
-                      resText += "<Thoughts>\n";
-                      thinking = true;
-                    }
-                    resText += content.thinking ?? "";
-                  }
-                  if (content.type === "redacted_thinking") {
-                    if (!thinking) {
-                      resText += "<Thoughts>\n";
-                      thinking = true;
-                    }
-                    resText += "\n{{redacted_thinking}}\n";
-                  }
-                }
-
-                if (thinking) {
-                  resText += "</Thoughts>\n\n";
-                  thinking = false;
-                }
-
-                controller.enqueue({ "0": resText });
-                addFetchLog({
-                  body: batchRequestBody,
-                  headers: headers,
-                  response: batchData,
-                  success: true,
-                  url: resultsUrl,
-                  chatId: arg.chatId,
-                  status: batchRes.status,
-                });
-                controller.close();
-                return;
-              }
-              if (batchData?.result?.type === "errored") {
-                const batchError = batchData.result.error;
-
-                const message = batchError?.error?.message
-                  ? `${batchError.error.type}: ${batchError.error.message}`
-                  : JSON.stringify(batchError);
-
-                addFetchLog({
-                  body: batchRequestBody,
-                  headers: headers,
-                  response: batchData,
-                  success: false,
-                  url: resultsUrl,
-                  chatId: arg.chatId,
-                  status: batchRes.status,
-                });
-                controller.error(new Error(message));
-                return;
-              }
-              if (batchData?.result?.type === "canceled") {
-                addFetchLog({
-                  body: batchRequestBody,
-                  headers: headers,
-                  response: batchData,
-                  success: false,
-                  url: resultsUrl,
-                  chatId: arg.chatId,
-                  status: batchRes.status,
-                });
-                controller.close();
-                return;
-              }
-              if (batchData?.result?.type === "expired") {
-                addFetchLog({
-                  body: batchRequestBody,
-                  headers: headers,
-                  response: batchData,
-                  success: false,
-                  url: resultsUrl,
-                  chatId: arg.chatId,
-                  status: batchRes.status,
-                });
-                controller.error(new Error("Claude batch request expired"));
-                return;
-              }
-            }
-          } catch (error) {
-            console.error(
-              "Error while waiting for Claude batch results:",
-              error,
-            );
-          }
-        }
-      },
-    });
-
-    return {
-      type: "streaming",
-      result: stream,
-    };
+  if (config.claudeBatching && !ollamaCloudAnthropic) {
+    return await requestClaudeBatch(replacerURL, headers, finalBody, arg);
   }
-
-  if (claudeRetrivalCaching) {
+  if (config.claudeRetrivalCaching) {
     registerClaudeObserver({
       url: replacerURL,
-      body: body,
-      headers: headers,
+      body: finalBody,
+      headers,
     });
   }
-
-  return requestClaudeHTTP(replacerURL, headers, body, arg);
+  return await requestClaudeHTTP(replacerURL, headers, finalBody, arg);
 }
 
-async function requestClaudeHTTP(
-  replacerURL: string,
-  headers: { [key: string]: string },
-  body: any,
+/**
+ * Sends a Claude Messages request with caching, batching, Bedrock, and tool support.
+ * 캐싱, 배치, Bedrock, 도구 지원을 포함한 Claude Messages 요청을 전송합니다.
+ */
+export async function requestClaude(
   arg: RequestDataArgumentExtended,
 ): Promise<requestDataResponse> {
-  const sql = await getSqlStorage();
-  const [settings, activePresetHandle] = await Promise.all([
-    sql.setting.getMany(["antiServerOverloads"]),
-    sql.preset.active.get(),
-  ]);
-  const presetTargetId =
-    activePresetHandle?.id ??
-    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-    null;
-  const preset = presetTargetId
-    ? await sql.preset.read(presetTargetId, "jsonSchemaEnabled", "jsonSchema")
-    : null;
-  const antiServerOverloads = settings.antiServerOverloads ?? false;
-  const jsonSchemaEnabled = preset?.jsonSchemaEnabled ?? false;
-  const jsonSchema = preset?.jsonSchema ?? "";
+  const prepared = await prepareClaudeRequest(arg);
+  if (!prepared.ok) return prepared.response;
+  const { state } = prepared;
+  const bedrock = arg.modelInfo.format === LLMFormat.AWSBedrockClaude;
+  const additionalParams = await getAdditionalParameters(state.aiModel);
+  const hasCustomBeta = hasCustomAnthropicBeta(additionalParams);
 
-  if (arg.useStreaming) {
-    const res = await fetchNative(replacerURL, {
-      body: JSON.stringify(body),
-      headers: headers,
-      method: "POST",
-      chatId: arg.chatId,
-      signal: arg.abortSignal,
-      interceptor: "anthropic_streaming",
+  if (bedrock && state.aiModel !== "reverse_proxy") {
+    return await executeAnthropicBedrock({
+      body: state.body,
+      arg,
+      apiKey: state.apiKey,
+      additionalParams,
+      jsonSchemaEnabled: state.config.jsonSchemaEnabled,
+      jsonSchema: state.config.jsonSchema,
     });
-
-    if (res.status !== 200) {
-      return {
-        type: "fail",
-        result: await textifyReadableStream(res.body),
-      };
-    }
-
-    const breakError = "";
-    let thinking = false;
-
-    if (!res.body) {
-      return {
-        type: "fail",
-        result: "Empty response body",
-      };
-    }
-
-    const responseBody = res.body;
-    const stream = new ReadableStream<StreamResponseChunk>({
-      async start(controller) {
-        let text = "";
-        let reader = responseBody.getReader();
-        let parserData = "";
-        const decoder = new TextDecoder();
-        const parseEvent = (e: string) => {
-          try {
-            const parsedData = JSON.parse(e);
-
-            if (parsedData?.type === "content_block_delta") {
-              if (
-                parsedData?.delta?.type === "text" ||
-                parsedData.delta?.type === "text_delta"
-              ) {
-                if (thinking) {
-                  text += "</Thoughts>\n\n";
-                  thinking = false;
-                }
-                text += parsedData.delta?.text ?? "";
-              }
-
-              if (
-                parsedData?.delta?.type === "thinking" ||
-                parsedData.delta?.type === "thinking_delta"
-              ) {
-                if (!thinking) {
-                  text += "<Thoughts>\n";
-                  thinking = true;
-                }
-                text += parsedData.delta?.thinking ?? "";
-              }
-
-              if (parsedData?.delta?.type === "redacted_thinking") {
-                if (!thinking) {
-                  text += "<Thoughts>\n";
-                  thinking = true;
-                }
-                text += "\n{{redacted_thinking}}\n";
-              }
-            }
-
-            if (parsedData?.type === "error") {
-              const errormsg: string = parsedData?.error?.message;
-              if (
-                errormsg &&
-                errormsg.toLocaleLowerCase().includes("overload") &&
-                antiServerOverloads
-              ) {
-                // console.log('Overload detected, retrying...')
-                controller.enqueue({
-                  "0": "Overload detected, retrying...",
-                });
-
-                return "overload";
-              }
-              text += "Error:" + parsedData?.error?.message;
-            }
-          } catch (error) {}
-        };
-        let breakWhile = false;
-        let i = 0;
-        let prevText = "";
-        while (true) {
-          try {
-            if (arg?.abortSignal?.aborted || breakWhile) break;
-
-            const { done, value } = await reader.read();
-            if (done) break;
-
-            parserData += decoder.decode(value);
-            const parts = parserData.split("\n");
-            for (; i < parts.length - 1; i++) {
-              prevText = text;
-              if (parts?.[i]?.startsWith("data: ")) {
-                const d = await parseEvent(parts[i].slice(6));
-                if (d === "overload") {
-                  parserData = "";
-                  prevText = "";
-                  text = "";
-                  reader.cancel();
-                  const res = await fetchNative(replacerURL, {
-                    body: JSON.stringify(body),
-                    headers: headers,
-                    method: "POST",
-                    chatId: arg.chatId,
-                    signal: arg.abortSignal,
-                    interceptor: "anthropic_streaming_retry",
-                  });
-
-                  if (res.status !== 200 || !res.body) {
-                    controller.enqueue({
-                      "0": await textifyReadableStream(res.body),
-                    });
-                    breakWhile = true;
-                    break;
-                  }
-
-                  reader = res.body.getReader();
-                  break;
-                }
-              }
-            }
-            i--;
-            text = prevText;
-
-            controller.enqueue({
-              "0": text,
-            });
-          } catch (error) {
-            await sleep(1);
-          }
-        }
-
-        if (thinking) {
-          text += "</Thoughts>\n\n";
-          controller.enqueue({
-            "0": text,
-          });
-        }
-        controller.close();
-      },
-      cancel() {},
-    });
-
-    return {
-      type: "streaming",
-      result: stream,
-    };
   }
-
-  let nodeTransport: {
-    format: LLMFormat;
-    payload: JsonObject;
-  } | null = null;
-  if (
-    replacerURL === DEFAULT_ANTHROPIC_MESSAGES_URL &&
-    arg.modelInfo.format === LLMFormat.Anthropic
-  ) {
-    nodeTransport = { format: LLMFormat.Anthropic, payload: {} };
-  } else if (
-    matchesNodeOllamaCloudEndpoint({
-      requestURL: replacerURL,
-      format: arg.modelInfo.format,
-      api: "anthropic",
-    })
-  ) {
-    nodeTransport = {
-      format: LLMFormat.Ollama,
-      payload: { api: "anthropic" },
-    };
-  }
-
-  const remoteTransport = nodeTransport
-    ? await tryExecuteNodeProviderTransport(
-        nodeTransport.format,
-        { body, headers, ...nodeTransport.payload },
-        arg.abortSignal,
-      )
-    : null;
-  const res =
-    remoteTransport ??
-    (await globalFetch(replacerURL, {
-      body: body,
-      headers: headers,
-      method: "POST",
-      chatId: arg.chatId,
-      interceptor: "anthropic_http",
-    }));
-
-  if (!res.ok) {
-    const stringlified = JSON.stringify(res.data);
-    return {
-      type: "fail",
-      result: stringlified,
-      failByServerError: stringlified
-        ?.toLocaleLowerCase()
-        ?.includes("overload"),
-    };
-  }
-  if (res.data.error) {
-    const stringlified = JSON.stringify(res.data.error);
-    return {
-      type: "fail",
-      result: stringlified,
-      failByServerError: stringlified
-        ?.toLocaleLowerCase()
-        ?.includes("overload"),
-    };
-  }
-  const contents = res?.data?.content;
-  if (!contents || contents.length === 0) {
-    return {
-      type: "fail",
-      result: JSON.stringify(res.data),
-    };
-  }
-
-  let resText = "";
-  let thinking = false;
-
-  const hasToolUse = (contents as any[]).some((v) => v.type === "tool_use");
-
-  if (hasToolUse) {
-    const messages: Claude3ExtendedChat[] = body.messages;
-    const response: Claude3Chat = {
-      role: "user",
-      content: [],
-    };
-
-    for (const content of contents as Claude3ContentBlock[]) {
-      if (messages[messages.length - 1].role !== "assistant") {
-        messages.push({
-          role: "assistant",
-          content: [],
-        });
-      }
-
-      if (typeof messages[messages.length - 1].content === "string") {
-        messages[messages.length - 1].content = [
-          {
-            type: "text",
-            text: messages[messages.length - 1].content as string,
-          },
-        ];
-      }
-
-      if (content.type === "tool_use") {
-        const tool = arg.tools?.find(
-          (candidate) => candidate.name === content.name,
-        );
-        const used = await callTool(
-          content.name,
-          content.input,
-          tool?.mcpURL,
-          resolveRequestToolContext(arg),
-        );
-        const r: Claude3ToolResponseBlock = {
-          type: "tool_result",
-          tool_use_id: content.id,
-          content: used.map((v) => {
-            switch (v.type) {
-              case "text": {
-                return {
-                  type: "text",
-                  text: v.text,
-                };
-              }
-              case "image": {
-                return {
-                  type: "image",
-                  source: {
-                    type: "base64",
-                    media_type: v.mimeType,
-                    data: v.data,
-                  },
-                };
-              }
-              default: {
-                return {
-                  type: "text",
-                  text: `Unsupported tool response type: ${v.type}`,
-                };
-              }
-            }
-          }),
-        };
-        response.content.push(r);
-        if (arg.rememberToolUsage) {
-          arg.additionalOutput ??= "";
-          arg.additionalOutput += await encodeToolCall({
-            call: {
-              id: content.id,
-              name: content.name,
-              arg: content.input,
-            },
-            response: used,
-          });
-        }
-      }
-
-      (messages[messages.length - 1] as Claude3Chat).content.push(content);
-    }
-
-    messages.push(response);
-
-    body.messages = messages;
-    body.stream = false;
-
-    return requestClaudeHTTP(replacerURL, headers, body, arg);
-  }
-  for (const content of contents) {
-    if (content.type === "text") {
-      if (thinking) {
-        resText += "</Thoughts>\n\n";
-        thinking = false;
-      }
-      resText += content.text;
-    }
-    if (content.type === "thinking") {
-      if (!thinking) {
-        resText += "<Thoughts>\n";
-        thinking = true;
-      }
-      resText += content.thinking ?? "";
-    }
-    if (content.type === "redacted_thinking") {
-      if (!thinking) {
-        resText += "<Thoughts>\n";
-        thinking = true;
-      }
-      resText += "\n{{redacted_thinking}}\n";
-    }
-    if (content.type === "tool_use") {
-    }
-  }
-
-  if (thinking) resText += "</Thoughts>\n\n";
-
-  arg.additionalOutput ??= "";
-  if (arg.extractJson && jsonSchemaEnabled) {
-    return {
-      type: "success",
-      result:
-        arg.additionalOutput +
-        extractJSON(
-          resText,
-          jsonSchema,
-          await resolveRequestParserContext(arg),
-        ),
-    };
-  }
-
-  return {
-    type: "success",
-    result: arg.additionalOutput + resText,
-  };
+  return await executeClaudeHttpBranch({
+    arg,
+    state,
+    additionalParams,
+    hasCustomBeta,
+  });
 }

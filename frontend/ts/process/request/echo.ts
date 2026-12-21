@@ -1,5 +1,4 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { LLMFormat } from "../../model/modellist";
 
 import { sleep } from "../../util/util";
 import type {
@@ -33,13 +32,10 @@ export async function requestEcho(
       }),
     };
   }
-  const remote = await tryExecuteNodeProvider(
-    arg.modelInfo?.format ?? LLMFormat.Echo,
-    {
-      message,
-      delayMs: Math.max(0, Math.round(delay * 1000)),
-    },
-  );
+  const remote = await tryExecuteNodeProvider(arg.modelInfo.format, {
+    message,
+    delayMs: Math.max(0, Math.round(delay * 1000)),
+  });
   if (remote) return remote;
 
   if (delay > 0) await sleep(delay * 1000);

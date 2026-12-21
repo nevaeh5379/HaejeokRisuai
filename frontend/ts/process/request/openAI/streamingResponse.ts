@@ -4,22 +4,27 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   appendOpenAIStreamingFragment,
   mergeOpenAIStreamingToolCallDeltas,
+  type OpenAIToolCallLike,
 } from "@risuai/chat-core/openAIProvider.ts";
 import { alertError } from "src/ts/gui/alert";
 import { addFetchLog, fetchNative } from "src/ts/core/globalApi.svelte";
 import { LLMFlags } from "src/ts/model/modellist";
 
-import { callTool, encodeToolCall } from "../../mcp/mcp";
 import { extractJSON } from "../../templates/jsonSchema";
 import type {
   RequestDataArgumentExtended,
   StreamResponseChunk,
 } from "../requestContracts";
+import { resolveRequestParserContext } from "../requestContext";
 import {
-  resolveRequestParserContext,
-  resolveRequestToolContext,
-} from "../requestContext";
-import type { OpenAIChatExtra, ToolCall } from "./types";
+  normalizeStoredToolCalls,
+  openAIStreamChunkSchema,
+  storedToolCallsSchema,
+  type OpenAIStreamChoice,
+  type OpenAIStreamChunk,
+} from "./schemas";
+import { runOpenAIChatToolCalls } from "./toolExecution";
+import type { OpenAIChatExtra, OpenAIRequestBody, ToolCall } from "./types";
 import type { LocalNetworkRequestOptions } from "./shared";
 
 async function readActivePresetValues<K extends keyof PresetFields>(
@@ -30,386 +35,558 @@ async function readActivePresetValues<K extends keyof PresetFields>(
   const active = await sql.preset.active.get();
   const targetId =
     active?.id ??
-    (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
+    (await sql.preset.list({ offset: 0, limit: 1 })).at(0)?.id ??
     null;
   if (!targetId) return null;
   return sql.preset.read(targetId, ...keys);
 }
 
+type ChatStreamState = {
+  rawContent: Record<string, string>;
+  structuredReasoning: string;
+  reasoningFromStructured: boolean;
+  toolCallsMap: Record<number, OpenAIToolCallLike>;
+  hasToolCalls: boolean;
+};
+
+type StreamResolverState = {
+  jsonSchemaEnabledPromise: Promise<boolean> | null;
+  parserContextPromise: ReturnType<typeof resolveRequestParserContext> | null;
+};
+
+function parseStreamChunk(rawChunk: string): OpenAIStreamChunk | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawChunk);
+  } catch {
+    return null;
+  }
+  const result = openAIStreamChunkSchema.safeParse(parsed);
+  return result.success ? result.data : null;
+}
+
+function applyChoiceText(
+  choice: OpenAIStreamChoice,
+  arg: RequestDataArgumentExtended,
+  state: ChatStreamState,
+): void {
+  const textFragment = choice.delta?.content ?? choice.text;
+  if (!textFragment) return;
+  const key = arg.multiGen ? String(choice.index ?? 0) : "0";
+  state.rawContent[key] = appendOpenAIStreamingFragment(
+    state.rawContent[key] ?? "",
+    textFragment,
+  );
+}
+
+function applyChoiceToolCalls(
+  choice: OpenAIStreamChoice,
+  state: ChatStreamState,
+): void {
+  const toolCalls = choice.delta?.tool_calls;
+  if (!toolCalls) return;
+  state.hasToolCalls = true;
+  state.toolCallsMap = mergeOpenAIStreamingToolCallDeltas(
+    state.toolCallsMap,
+    toolCalls,
+  );
+}
+
+function applyChoiceReasoning(
+  choice: OpenAIStreamChoice,
+  state: ChatStreamState,
+): void {
+  const reasoningChunk =
+    choice.delta?.reasoning_content ?? choice.delta?.reasoning;
+  if (!reasoningChunk) return;
+  state.reasoningFromStructured = true;
+  state.structuredReasoning = appendOpenAIStreamingFragment(
+    state.structuredReasoning,
+    reasoningChunk,
+  );
+}
+
+function applyStreamChoice(
+  choice: OpenAIStreamChoice,
+  arg: RequestDataArgumentExtended,
+  state: ChatStreamState,
+): void {
+  applyChoiceText(choice, arg, state);
+  applyChoiceToolCalls(choice, state);
+  applyChoiceReasoning(choice, state);
+}
+
+function applyStreamChunk(
+  chunk: OpenAIStreamChunk,
+  arg: RequestDataArgumentExtended,
+  state: ChatStreamState,
+): void {
+  for (const choice of chunk.choices ?? []) {
+    applyStreamChoice(choice, arg, state);
+  }
+}
+
+function buildReadedContent(
+  state: ChatStreamState,
+  arg: RequestDataArgumentExtended,
+): { readed: Record<string, string>; currentReasoning: string } {
+  let currentReasoning = state.structuredReasoning;
+  const readed: Record<string, string> = { ...state.rawContent };
+  if (!readed["0"]) readed["0"] = "";
+
+  if (
+    arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingOutput) &&
+    !state.reasoningFromStructured
+  ) {
+    readed["0"] = readed["0"].replace(/(.*)<\/think>/gms, (_match, p1: string) => {
+      currentReasoning = p1;
+      return "";
+    });
+    if (currentReasoning) {
+      currentReasoning = currentReasoning.replace(/<think>/gm, "");
+    }
+  }
+
+  if (state.hasToolCalls) {
+    readed["__tool_calls"] = JSON.stringify(state.toolCallsMap);
+  }
+  return { readed, currentReasoning };
+}
+
+function buildThoughtsChunk(
+  content: string,
+  currentReasoning: string,
+  readed: Record<string, string>,
+  hasToolCalls: boolean,
+): Record<string, string> {
+  const chunkObj: Record<string, string> = {
+    "0": `<Thoughts>\n${currentReasoning}\n</Thoughts>\n${content}`,
+  };
+  if (hasToolCalls) chunkObj["__tool_calls"] = readed["__tool_calls"];
+  return chunkObj;
+}
+
+async function shouldExtractStructuredJson(
+  arg: RequestDataArgumentExtended,
+  resolver: StreamResolverState,
+): Promise<boolean> {
+  resolver.jsonSchemaEnabledPromise ??= readActivePresetValues([
+    "jsonSchemaEnabled",
+  ]).then((preset) => preset?.jsonSchemaEnabled ?? false);
+  return (await resolver.jsonSchemaEnabledPromise) || Boolean(arg.schema);
+}
+
+async function buildExtractedJsonChunk(
+  readed: Record<string, string>,
+  state: ChatStreamState,
+  arg: RequestDataArgumentExtended,
+  resolver: StreamResolverState,
+): Promise<Record<string, string> | null> {
+  if (!arg.extractJson) return null;
+  const extractEnabled = await shouldExtractStructuredJson(arg, resolver);
+  if (!extractEnabled) return null;
+  const parserContext = await (resolver.parserContextPromise ??=
+    resolveRequestParserContext(arg));
+  const jsonReaded: Record<string, string> = {};
+  for (const key in readed) {
+    if (key === "__tool_calls") continue;
+    jsonReaded[key] = extractJSON(readed[key], arg.extractJson, parserContext);
+  }
+  if (state.hasToolCalls) {
+    jsonReaded["__tool_calls"] = readed["__tool_calls"];
+  }
+  return jsonReaded;
+}
+
+type BuildEmittedChunkContext = {
+  readed: Record<string, string>;
+  currentReasoning: string;
+  state: ChatStreamState;
+  arg: RequestDataArgumentExtended;
+  resolver: StreamResolverState;
+};
+
+async function buildEmittedChunk(
+  context: BuildEmittedChunkContext,
+): Promise<Record<string, string>> {
+  const { readed, currentReasoning, state, arg, resolver } = context;
+  const extracted = await buildExtractedJsonChunk(readed, state, arg, resolver);
+  if (extracted) return extracted;
+  if (currentReasoning) {
+    return buildThoughtsChunk(
+      readed["0"] ?? "",
+      currentReasoning,
+      readed,
+      state.hasToolCalls,
+    );
+  }
+  return readed;
+}
+
+type ChatStreamRuntime = {
+  arg: RequestDataArgumentExtended;
+  state: ChatStreamState;
+  resolver: StreamResolverState;
+  decoder: TextDecoder;
+  buffer: string;
+  done: boolean;
+};
+
+async function emitCurrentStreamChunk(
+  runtime: ChatStreamRuntime,
+  control: TransformStreamDefaultController<StreamResponseChunk>,
+): Promise<void> {
+  const { readed, currentReasoning } = buildReadedContent(
+    runtime.state,
+    runtime.arg,
+  );
+  const emitted = await buildEmittedChunk({
+    readed,
+    currentReasoning,
+    state: runtime.state,
+    arg: runtime.arg,
+    resolver: runtime.resolver,
+  });
+  control.enqueue(emitted);
+}
+
+async function processBufferedLines(
+  runtime: ChatStreamRuntime,
+  control: TransformStreamDefaultController<StreamResponseChunk>,
+): Promise<void> {
+  if (runtime.done) return;
+  let hasNewData = false;
+  let newlineIndex = runtime.buffer.indexOf("\n");
+  while (newlineIndex !== -1) {
+    const line = runtime.buffer.slice(0, newlineIndex).trimEnd();
+    runtime.buffer = runtime.buffer.slice(newlineIndex + 1);
+    newlineIndex = runtime.buffer.indexOf("\n");
+
+    if (!line.startsWith("data: ")) continue;
+    const rawChunk = line.slice(6).trim();
+    if (!rawChunk) continue;
+
+    hasNewData = true;
+    if (rawChunk === "[DONE]") {
+      runtime.done = true;
+      break;
+    }
+    const chunk = parseStreamChunk(rawChunk);
+    if (chunk) applyStreamChunk(chunk, runtime.arg, runtime.state);
+  }
+
+  if (!hasNewData) return;
+  await emitCurrentStreamChunk(runtime, control);
+}
+
+async function transformStreamChunk(
+  runtime: ChatStreamRuntime,
+  chunk: Uint8Array,
+  control: TransformStreamDefaultController<StreamResponseChunk>,
+): Promise<void> {
+  if (runtime.done) return;
+  runtime.buffer += runtime.decoder.decode(chunk, { stream: true });
+  await processBufferedLines(runtime, control);
+}
+
+async function flushStreamChunk(
+  runtime: ChatStreamRuntime,
+  control: TransformStreamDefaultController<StreamResponseChunk>,
+): Promise<void> {
+  if (runtime.done) return;
+  runtime.buffer += runtime.decoder.decode();
+  if (!runtime.buffer) return;
+  runtime.buffer += "\n";
+  await processBufferedLines(runtime, control);
+}
+
 export function getTranStream(
   arg: RequestDataArgumentExtended,
 ): TransformStream<Uint8Array, StreamResponseChunk> {
-  const decoder = new TextDecoder("utf-8");
-  let lineBuffer = "";
-  const rawContent: Record<string, string> = {};
-  let structuredReasoning = "";
-  let reasoningFromStructured = false;
-  let toolCallsMap: Record<string, any> = {};
-  let hasToolCalls = false;
-  let done = false;
-  let jsonSchemaEnabledPromise: Promise<boolean> | null = null;
-  let parserContextPromise: ReturnType<typeof resolveRequestParserContext> | null =
-    null;
-
-  async function processBufferedLines(
-    control: TransformStreamDefaultController<StreamResponseChunk>,
-  ) {
-    if (done) return;
-    let newlineIndex: number;
-    let hasNewData = false;
-
-    while ((newlineIndex = lineBuffer.indexOf("\n")) !== -1) {
-      const line = lineBuffer.slice(0, newlineIndex).trimEnd();
-      lineBuffer = lineBuffer.slice(newlineIndex + 1);
-
-      if (!line.startsWith("data: ")) continue;
-      const rawChunk = line.slice(6).trim();
-      if (!rawChunk) continue;
-
-      hasNewData = true;
-      if (rawChunk === "[DONE]") {
-        done = true;
-        break;
-      }
-
-      try {
-        const parsed = JSON.parse(rawChunk);
-        const choices = parsed.choices;
-        if (Array.isArray(choices)) {
-          for (let c = 0; c < choices.length; c++) {
-            const choice = choices[c];
-            const textFragment = choice.delta?.content ?? choice.text;
-            if (textFragment) {
-              const key = arg.multiGen ? String(choice.index ?? 0) : "0";
-              rawContent[key] = appendOpenAIStreamingFragment(
-                rawContent[key] ?? "",
-                textFragment,
-              );
-            }
-
-            if (choice?.delta?.tool_calls) {
-              hasToolCalls = true;
-              toolCallsMap = mergeOpenAIStreamingToolCallDeltas(
-                toolCallsMap,
-                choice.delta.tool_calls,
-              );
-            }
-
-            const reasoningChunk =
-              choice?.delta?.reasoning_content ?? choice?.delta?.reasoning;
-            if (reasoningChunk) {
-              reasoningFromStructured = true;
-              structuredReasoning = appendOpenAIStreamingFragment(
-                structuredReasoning,
-                reasoningChunk,
-              );
-            }
-          }
-        }
-      } catch {}
-    }
-
-    if (!hasNewData) return;
-
-    let currentReasoning = structuredReasoning;
-    const readed: Record<string, string> = { ...rawContent };
-    if (!readed["0"]) readed["0"] = "";
-
-    if (
-      arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingOutput) &&
-      !reasoningFromStructured
-    ) {
-      readed["0"] = readed["0"].replace(/(.*)\<\/think\>/gms, (m, p1) => {
-        currentReasoning = p1;
-        return "";
-      });
-
-      if (currentReasoning) {
-        currentReasoning = currentReasoning.replace(/\<think\>/gm, "");
-      }
-    }
-
-    if (hasToolCalls) readed["__tool_calls"] = JSON.stringify(toolCallsMap);
-
-    if (arg.extractJson) {
-      jsonSchemaEnabledPromise ??= readActivePresetValues([
-        "jsonSchemaEnabled",
-      ]).then((preset) => preset?.jsonSchemaEnabled ?? false);
-      if ((await jsonSchemaEnabledPromise) || arg.schema) {
-        const parserContext = await (parserContextPromise ??=
-          resolveRequestParserContext(arg));
-        const JSONreaded: Record<string, string> = {};
-        for (const key in readed) {
-          if (key === "__tool_calls") continue;
-          JSONreaded[key] = extractJSON(
-            readed[key],
-            arg.extractJson,
-            parserContext,
-          );
-        }
-        if (hasToolCalls) JSONreaded["__tool_calls"] = readed["__tool_calls"];
-
-        control.enqueue(JSONreaded);
-      } else if (currentReasoning) {
-        const chunkObj: Record<string, string> = {
-          "0": `<Thoughts>\n${currentReasoning}\n</Thoughts>\n${readed["0"] ?? ""}`,
-        };
-        if (hasToolCalls) chunkObj["__tool_calls"] = readed["__tool_calls"];
-
-        control.enqueue(chunkObj);
-      } else control.enqueue(readed);
-    } else if (currentReasoning) {
-      const chunkObj: Record<string, string> = {
-        "0": `<Thoughts>\n${currentReasoning}\n</Thoughts>\n${readed["0"] ?? ""}`,
-      };
-      if (hasToolCalls) chunkObj["__tool_calls"] = readed["__tool_calls"];
-
-      control.enqueue(chunkObj);
-    } else control.enqueue(readed);
-  }
+  const runtime: ChatStreamRuntime = {
+    arg,
+    state: {
+      rawContent: {},
+      structuredReasoning: "",
+      reasoningFromStructured: false,
+      toolCallsMap: {},
+      hasToolCalls: false,
+    },
+    resolver: { jsonSchemaEnabledPromise: null, parserContextPromise: null },
+    decoder: new TextDecoder("utf-8"),
+    buffer: "",
+    done: false,
+  };
 
   return new TransformStream<Uint8Array, StreamResponseChunk>({
     async transform(chunk, control) {
-      if (done) return;
-      lineBuffer += decoder.decode(chunk, { stream: true });
-      await processBufferedLines(control);
+      await transformStreamChunk(runtime, chunk, control);
     },
     async flush(control) {
-      if (done) return;
-      lineBuffer += decoder.decode();
-      if (!lineBuffer) return;
-      lineBuffer += "\n";
-      await processBufferedLines(control);
+      await flushStreamChunk(runtime, control);
     },
   });
 }
 
+function parseStoredToolCalls(raw: string | undefined): ToolCall[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw || "{}");
+  } catch {
+    return [];
+  }
+  const result = storedToolCallsSchema.safeParse(parsed ?? {});
+  return normalizeStoredToolCalls(result.success ? result.data : null);
+}
+
+function extractThoughts(text: string): {
+  content: string;
+  reasoningContent: string;
+} {
+  let reasoningContent = "";
+  const content = text.replace(
+    /<Thoughts>\n?([\s\S]*?)\n?<\/Thoughts>\n*/g,
+    (_match, p1: string) => {
+      reasoningContent += (reasoningContent ? "\n" : "") + p1;
+      return "";
+    },
+  );
+  return { content, reasoningContent };
+}
+
+type StreamingAssistantMessageOptions = {
+  toolCalls: ToolCall[];
+  content: string;
+  arg: RequestDataArgumentExtended;
+  simplifiedToolUse: boolean;
+  deepseekThinkingType: string;
+};
+
+function buildStreamingAssistantMessage(
+  options: StreamingAssistantMessageOptions,
+): OpenAIChatExtra {
+  const {
+    toolCalls,
+    content,
+    arg,
+    simplifiedToolUse,
+    deepseekThinkingType,
+  } = options;
+  let assistantContent = content;
+  let assistantReasoningContent = "";
+  const shouldPassDeepSeekReasoning =
+    arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingInput) ||
+    (arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingToggle) &&
+      deepseekThinkingType === "enabled");
+
+  if (shouldPassDeepSeekReasoning) {
+    const extracted = extractThoughts(content);
+    assistantContent = extracted.content;
+    assistantReasoningContent = extracted.reasoningContent;
+  }
+
+  const assistantMessage: OpenAIChatExtra = {
+    role: "assistant",
+    content: simplifiedToolUse ? "" : assistantContent,
+    tool_calls: toolCalls.map((call) => ({
+      id: call.id,
+      type: "function",
+      function: {
+        name: call.function.name,
+        arguments: call.function.arguments,
+      },
+    })),
+  };
+  if (assistantReasoningContent) {
+    assistantMessage.reasoning_content = assistantReasoningContent;
+  }
+  return assistantMessage;
+}
+
+type ToolStreamSettings = {
+  simplifiedToolUse: boolean;
+  requestRetrys: number;
+  deepseekThinkingType: string;
+};
+
+type FetchToolStreamOptions = {
+  replacerURL: string;
+  body: OpenAIRequestBody;
+  headers: Record<string, string>;
+  arg: RequestDataArgumentExtended;
+  networkOptions: LocalNetworkRequestOptions;
+  requestRetrys: number;
+};
+
+async function fetchToolStreamResponse(
+  options: FetchToolStreamOptions,
+): Promise<Response | null> {
+  const { replacerURL, body, headers, arg, networkOptions, requestRetrys } =
+    options;
+  let attempt = 0;
+  while (attempt <= requestRetrys) {
+    attempt++;
+    const response = await fetchNative(replacerURL, {
+      body: JSON.stringify(body),
+      method: "POST",
+      headers,
+      signal: arg.abortSignal,
+      chatId: arg.chatId,
+      interceptor: "openai_tool",
+      networkRoute: networkOptions.networkRoute,
+      requestTimeoutMs: networkOptions.requestTimeoutMs,
+    });
+    const contentType = response.headers.get("Content-Type") ?? "";
+    if (response.status === 200 && contentType.includes("text/event-stream")) {
+      addFetchLog({
+        body,
+        response: "Streaming",
+        success: true,
+        url: replacerURL,
+        status: response.status,
+      });
+      return response;
+    }
+  }
+  return null;
+}
+
+type ToolStreamContinueContext = {
+  body: OpenAIRequestBody;
+  headers: Record<string, string>;
+  replacerURL: string;
+  arg: RequestDataArgumentExtended;
+  networkOptions: LocalNetworkRequestOptions;
+  settings: ToolStreamSettings;
+  content: string;
+  toolCalls: ToolCall[];
+  prefix: string;
+};
+
+type ToolStreamContinueResult = {
+  reader: ReadableStreamDefaultReader<StreamResponseChunk>;
+  prefix: string;
+};
+
+async function continueAfterToolCalls(
+  context: ToolStreamContinueContext,
+): Promise<ToolStreamContinueResult | null> {
+  const { body, arg, settings, content, toolCalls, prefix } = context;
+  const messages = body.messages ?? [];
+  body.messages = messages;
+  messages.push(
+    buildStreamingAssistantMessage({
+      toolCalls,
+      content,
+      arg,
+      simplifiedToolUse: settings.simplifiedToolUse,
+      deepseekThinkingType: settings.deepseekThinkingType,
+    }),
+  );
+
+  const callCodes: string[] = [];
+  await runOpenAIChatToolCalls(toolCalls, {
+    messages,
+    arg,
+    callCodes,
+    emptyArguments: "skip",
+  });
+  body.messages = messages;
+
+  const response = await fetchToolStreamResponse({
+    replacerURL: context.replacerURL,
+    body,
+    headers: context.headers,
+    arg,
+    networkOptions: context.networkOptions,
+    requestRetrys: settings.requestRetrys,
+  });
+  if (!response?.body) {
+    void alertError("Failed to fetch model response after tool execution");
+    return null;
+  }
+
+  const transtream = getTranStream(arg);
+  void response.body.pipeTo(transtream.writable);
+  const nextReader = transtream.readable.getReader();
+  const newPrefix =
+    prefix +
+    (content && !settings.simplifiedToolUse ? content + "\n\n" : "") +
+    callCodes.join("\n\n");
+  return { reader: nextReader, prefix: newPrefix };
+}
+
+async function readToolStreamSettings(): Promise<ToolStreamSettings> {
+  const sql = await getSqlStorage();
+  const [settings, preset] = await Promise.all([
+    sql.setting.getMany(["simplifiedToolUse", "requestRetrys"]),
+    readActivePresetValues(["deepseekThinkingType"], sql),
+  ]);
+  return {
+    simplifiedToolUse: settings.simplifiedToolUse ?? false,
+    requestRetrys: settings.requestRetrys ?? 2,
+    deepseekThinkingType: preset?.deepseekThinkingType ?? "off",
+  };
+}
+
+/**
+ * Wraps a streaming response to execute tool calls and continue generation.
+ * 도구 호출을 실행하고 생성을 계속하도록 스트리밍 응답을 감쌉니다.
+ */
 export function wrapToolStream(
-  stream: ReadableStream<StreamResponseChunk>,
-  body: any,
-  headers: Record<string, string>,
-  replacerURL: string,
-  arg: RequestDataArgumentExtended,
-  networkOptions: LocalNetworkRequestOptions = {},
+  ...args: [
+    stream: ReadableStream<StreamResponseChunk>,
+    body: OpenAIRequestBody,
+    headers: Record<string, string>,
+    replacerURL: string,
+    arg: RequestDataArgumentExtended,
+    networkOptions?: LocalNetworkRequestOptions,
+  ]
 ): ReadableStream<StreamResponseChunk> {
+  const [stream, body, headers, replacerURL, arg, networkOptions = {}] = args;
   return new ReadableStream<StreamResponseChunk>({
     async start(controller) {
-      const sql = await getSqlStorage();
-      const [settings, preset] = await Promise.all([
-        sql.setting.getMany(["simplifiedToolUse", "requestRetrys"]),
-        readActivePresetValues(["deepseekThinkingType"], sql),
-      ]);
-      const simplifiedToolUse = settings.simplifiedToolUse ?? false;
-      const requestRetrys = settings.requestRetrys ?? 2;
-      const deepseekThinkingType = preset?.deepseekThinkingType ?? "off";
+      const settings = await readToolStreamSettings();
       let reader = stream.getReader();
       let prefix = "";
-      let lastValue;
+      let lastValue: StreamResponseChunk | undefined;
 
-      const extractThoughts = (text: string) => {
-        let reasoningContent = "";
-        const content = text.replace(
-          /<Thoughts>\n?([\s\S]*?)\n?<\/Thoughts>\n*/g,
-          (_, p1: string) => {
-            reasoningContent += (reasoningContent ? "\n" : "") + p1;
-            return "";
-          },
-        );
-        return {
-          content,
-          reasoningContent,
-        };
-      };
-
-      while (true) {
-        let { done, value } = await reader.read();
-
-        let content = value?.["0"] || "";
-        if (done) {
-          value = lastValue ?? { "0": "" };
-          content = value?.["0"] || "";
-
-          const rawToolCalls =
-            JSON.parse(value?.["__tool_calls"] || "{}") || {};
-          const toolCalls: ToolCall[] = [];
-          if (Array.isArray(rawToolCalls)) {
-            for (let i = 0; i < rawToolCalls.length; i++) {
-              if (rawToolCalls[i]) toolCalls.push(rawToolCalls[i]);
-            }
-          } else if (
-            typeof rawToolCalls === "object" &&
-            rawToolCalls !== null
-          ) {
-            for (const key of Object.keys(rawToolCalls)) {
-              const item = rawToolCalls[key];
-              if (item) toolCalls.push(item);
-            }
-          }
-
-          if (toolCalls && toolCalls.length > 0) {
-            const messages = body.messages as OpenAIChatExtra[];
-            let assistantContent = content;
-            let assistantReasoningContent = "";
-            const shouldPassDeepSeekReasoning =
-              arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingInput) ||
-              (arg.modelInfo.flags.includes(LLMFlags.deepSeekThinkingToggle) &&
-                deepseekThinkingType === "enabled");
-
-            if (shouldPassDeepSeekReasoning) {
-              const extracted = extractThoughts(content);
-              assistantContent = extracted.content;
-              assistantReasoningContent = extracted.reasoningContent;
-            }
-
-            const assistantMessage: OpenAIChatExtra = {
-              role: "assistant",
-              content: simplifiedToolUse ? "" : assistantContent,
-              tool_calls: toolCalls.map((call) => ({
-                id: call.id,
-                type: "function",
-                function: {
-                  name: call.function.name,
-                  arguments: call.function.arguments,
-                },
-              })),
-            };
-            if (assistantReasoningContent) {
-              assistantMessage.reasoning_content = assistantReasoningContent;
-            }
-
-            messages.push(assistantMessage);
-
-            const callCodes: string[] = [];
-
-            for (const toolCall of toolCalls) {
-              if (
-                !toolCall.function ||
-                !toolCall.function.name ||
-                !toolCall.function.arguments
-              ) {
-                continue;
-              }
-
-              try {
-                const functionArgs = JSON.parse(toolCall.function.arguments);
-                if (arg.tools && arg.tools.length > 0) {
-                  const tool = arg.tools.find(
-                    (t) => t.name === toolCall.function.name,
-                  );
-                  if (!tool) {
-                    messages.push({
-                      role: "tool",
-                      content:
-                        "No tool found with name: " + toolCall.function.name,
-                      tool_call_id: toolCall.id,
-                    });
-                  } else {
-                    const parsed = functionArgs;
-                    const x = (
-                      await callTool(
-                        tool.name,
-                        parsed,
-                        tool.mcpURL,
-                        resolveRequestToolContext(arg),
-                      )
-                    ).filter((m) => m.type === "text");
-                    if (x.length > 0) {
-                      messages.push({
-                        role: "tool",
-                        content: x[0].text,
-                        tool_call_id: toolCall.id,
-                      });
-                      if (arg.rememberToolUsage) {
-                        callCodes.push(
-                          await encodeToolCall({
-                            call: {
-                              id: toolCall.id,
-                              name: toolCall.function.name,
-                              arg: toolCall.function.arguments,
-                            },
-                            response: x,
-                          }),
-                        );
-                      }
-                    } else {
-                      messages.push({
-                        role: "tool",
-                        content: "Tool call failed with no text response",
-                        tool_call_id: toolCall.id,
-                      });
-                    }
-                  }
-                }
-              } catch (error) {
-                messages.push({
-                  role: "tool",
-                  content: "Tool call failed with error: " + error,
-                  tool_call_id: toolCall.id,
-                });
-              }
-            }
-
-            body.messages = messages;
-
-            let resRec;
-            let attempt = 0;
-            let errorFlag = true;
-
-            do {
-              attempt++;
-              resRec = await fetchNative(replacerURL, {
-                body: JSON.stringify(body),
-                method: "POST",
-                headers: headers,
-                signal: arg.abortSignal,
-                chatId: arg.chatId,
-                interceptor: "openai_tool",
-                networkRoute: networkOptions.networkRoute,
-                requestTimeoutMs: networkOptions.requestTimeoutMs,
-              });
-
-              if (
-                resRec.status == 200 &&
-                resRec.headers
-                  .get("Content-Type")
-                  ?.includes("text/event-stream")
-              ) {
-                addFetchLog({
-                  body: body,
-                  response: "Streaming",
-                  success: true,
-                  url: replacerURL,
-                  status: resRec.status,
-                });
-
-                errorFlag = false;
-                break;
-              }
-            } while (attempt <= requestRetrys); // Retry up to requestRetrys times
-
-            if (errorFlag || !resRec?.body) {
-              alertError(`Failed to fetch model response after tool execution`);
-              return controller.close();
-            }
-
-            const transtream = getTranStream(arg);
-            resRec.body.pipeTo(transtream.writable);
-
-            reader = transtream.readable.getReader();
-
-            prefix +=
-              (content && !simplifiedToolUse ? content + "\n\n" : "") +
-              callCodes.join("\n\n");
-            controller.enqueue({ "0": prefix });
-
-            continue;
-          }
-          return controller.close();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (!done) {
+          lastValue = value;
+          controller.enqueue({
+            "0": (prefix ? prefix + "\n\n" : "") + (value["0"] || ""),
+          });
+          continue;
         }
 
-        lastValue = value;
+        const finalValue = lastValue ?? { "0": "" };
+        const content = finalValue["0"] || "";
+        const toolCalls = parseStoredToolCalls(finalValue["__tool_calls"]);
+        if (toolCalls.length === 0) {
+          controller.close();
+          return;
+        }
 
-        controller.enqueue({ "0": (prefix ? prefix + "\n\n" : "") + content });
+        const next = await continueAfterToolCalls({
+          body,
+          headers,
+          replacerURL,
+          arg,
+          networkOptions,
+          settings,
+          content,
+          toolCalls,
+          prefix,
+        });
+        if (!next) {
+          controller.close();
+          return;
+        }
+        reader = next.reader;
+        prefix = next.prefix;
+        controller.enqueue({ "0": prefix });
       }
     },
   });

@@ -1,12 +1,14 @@
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
 import { isLocalNetworkUrl } from "src/ts/network/localNetwork";
 
-async function readPresetFields<K extends keyof PresetFields>(
+export async function readPresetFields<K extends keyof PresetFields>(
   keys: readonly [K, ...K[]],
+  sqlOverride?: ISqlStorage,
 ): Promise<(Pick<PresetFields, K> & { id: string }) | null> {
-  const sql = await getSqlStorage();
+  const sql = sqlOverride ?? (await getSqlStorage());
   const active = await sql.preset.active.get();
   if (active) {
     const fields = await active.get(...keys);

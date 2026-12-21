@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   applyOpenAIPostParameterBodyPolicies,
@@ -31,13 +32,14 @@ import {
   applyParameters,
   getAdditionalParameters,
 } from "../shared";
-import { getLocalNetworkRequestOptions } from "./shared";
-import type { OpenAIChatExtra } from "./types";
+import { getLocalNetworkRequestOptions, readPresetFields } from "./shared";
+import type { JsonValue } from "@risuai/protocol/json.ts";
+import type { OpenAIChatExtra, OpenAIRequestBody } from "./types";
 import type { LocalNetworkRequestOptions } from "./shared";
 
 type PreparedOpenAIRequest = {
   ok: true;
-  body: Record<string, any>;
+  body: OpenAIRequestBody;
   headers: Record<string, string>;
   replacerURL: string;
   localNetworkOptions: LocalNetworkRequestOptions;
@@ -50,125 +52,176 @@ type FailedOpenAIRequestPreparation = {
 };
 
 export type OpenAIRequestPreparationResult =
-  PreparedOpenAIRequest | FailedOpenAIRequestPreparation;
+  | PreparedOpenAIRequest
+  | FailedOpenAIRequestPreparation;
+
+const MODERN_PRESET_KEYS = [
+  "seperateModelsForAxModels",
+  "providerModelOverrides",
+  "openrouterRequestModel",
+  "openrouterSubRequestModel",
+  "jsonSchemaEnabled",
+  "openrouterProvider",
+  "useInstructPrompt",
+  "deepseekThinkingType",
+  "deepseekReasoningEffort",
+  "reverseProxyOobaArgs",
+  "proxyRequestModel",
+  "proxyKey",
+] as const;
+
+const MODERN_SETTING_KEYS = [
+  "nanogptRequestModel",
+  "nanogptSubRequestModel",
+  "nanogptUseSubscriptionEndpoint",
+  "nanogptSubUseSubscriptionEndpoint",
+  "nanogptProvider",
+  "nanogptSubProvider",
+  "generationSeed",
+  "OAIPrediction",
+  "openrouterFallback",
+  "openrouterMiddleOut",
+  "reverseProxyOobaMode",
+  "genTime",
+  "autofillRequestUrl",
+  "openAIFlexProcessing",
+  "openAIKey",
+  "nanogptKey",
+  "openrouterKey",
+  "OaiCompAPIKeys",
+] as const;
 
 function toTemplateCharacter(
   char: CharacterFields | character | undefined,
 ): character | undefined {
   if (!char) return undefined;
-  return "chats" in char
-    ? char
-    : { ...char, chats: [], chatFolders: [], chatPage: 0 };
+  return "chats" in char ? char : { ...char, chats: [], chatFolders: [], chatPage: 0 };
 }
 
-export async function prepareModernOpenAIRequest(
-  arg: RequestDataArgumentExtended,
-  formatedChat: OpenAIChatExtra[],
-): Promise<OpenAIRequestPreparationResult> {
+async function readModernRequestConfig() {
   const sql = await getSqlStorage();
-  const presetReadKeys = [
-    "seperateModelsForAxModels",
-    "providerModelOverrides",
-    "openrouterRequestModel",
-    "openrouterSubRequestModel",
-    "jsonSchemaEnabled",
-    "openrouterProvider",
-    "useInstructPrompt",
-    "deepseekThinkingType",
-    "deepseekReasoningEffort",
-    "reverseProxyOobaArgs",
-    "proxyRequestModel",
-    "proxyKey",
-  ] as const;
   const [settings, preset] = await Promise.all([
-    sql.setting.getMany([
-      "nanogptRequestModel",
-      "nanogptSubRequestModel",
-      "nanogptUseSubscriptionEndpoint",
-      "nanogptSubUseSubscriptionEndpoint",
-      "nanogptProvider",
-      "nanogptSubProvider",
-      "generationSeed",
-      "OAIPrediction",
-      "openrouterFallback",
-      "openrouterMiddleOut",
-      "reverseProxyOobaMode",
-      "genTime",
-      "autofillRequestUrl",
-      "openAIFlexProcessing",
-      "openAIKey",
-      "nanogptKey",
-      "openrouterKey",
-      "OaiCompAPIKeys",
-    ]),
-    (async () => {
-      const active = await sql.preset.active.get();
-      if (active) {
-        return { ...(await active.get(...presetReadKeys)), id: active.id };
-      }
-      const first = await sql.preset.list({ offset: 0, limit: 1 });
-      if (first.length === 0) return null;
-      return {
-        ...(await sql.preset.read(first[0].id, ...presetReadKeys)),
-        id: first[0].id,
-      };
-    })(),
+    sql.setting.getMany([...MODERN_SETTING_KEYS]),
+    readPresetFields([...MODERN_PRESET_KEYS], sql),
   ]);
-  const aiModel = arg.aiModel;
-  const modeOverride = getProviderModeOverride(
+  return { sql, settings, preset };
+}
+
+type ModernRequestConfig = Awaited<ReturnType<typeof readModernRequestConfig>>;
+
+function resolveModeOverride(
+  preset: ModernRequestConfig["preset"],
+  arg: RequestDataArgumentExtended,
+) {
+  return getProviderModeOverride(
     preset?.seperateModelsForAxModels ?? false,
     preset?.providerModelOverrides,
     arg.mode,
   );
-  const nanogptRequestModel = settings.nanogptRequestModel ?? "";
-  const nanogptSubRequestModel =
-    settings.nanogptSubRequestModel ?? nanogptRequestModel;
-  const nanogptUseSubscriptionEndpoint =
-    settings.nanogptUseSubscriptionEndpoint ?? false;
-  const nanogptSubUseSubscriptionEndpoint =
-    settings.nanogptSubUseSubscriptionEndpoint ??
-    nanogptUseSubscriptionEndpoint;
-  const nanogptProvider = settings.nanogptProvider ?? "";
-  const nanogptSubProvider = settings.nanogptSubProvider ?? nanogptProvider;
+}
 
-  let openRouterRequestModel = resolveProviderRoleModelForMode(
-    preset?.openrouterRequestModel ?? "openai/gpt-3.5-turbo",
-    preset?.openrouterSubRequestModel ??
-      preset?.openrouterRequestModel ??
-      "openai/gpt-3.5-turbo",
+async function resolveOpenRouterModel(
+  preset: ModernRequestConfig["preset"],
+  modeOverride: ReturnType<typeof resolveModeOverride>,
+  arg: RequestDataArgumentExtended,
+): Promise<string> {
+  const configured =
+    preset?.openrouterRequestModel ?? "openai/gpt-3.5-turbo";
+  const subModel = preset?.openrouterSubRequestModel ?? configured;
+  const resolved = resolveProviderRoleModelForMode(
+    configured,
+    subModel,
     arg.mode,
     modeOverride?.openrouterRequestModel,
   );
-  const nanoGPTRequestModel = resolveProviderRoleModelForMode(
-    nanogptRequestModel,
-    nanogptSubRequestModel,
-    arg.mode,
-    modeOverride?.nanogptRequestModel,
-  );
-  const nanoGPTUseSubscriptionEndpoint = resolveProviderRoleSettingForMode(
-    nanogptUseSubscriptionEndpoint,
-    nanogptSubUseSubscriptionEndpoint,
-    arg.mode,
-    modeOverride?.nanogptUseSubscriptionEndpoint,
-  );
-  const nanoGPTProvider = resolveProviderRoleSettingForMode(
-    nanogptProvider,
-    nanogptSubProvider,
-    arg.mode,
-    modeOverride?.nanogptProvider,
-  );
-  if (aiModel === "openrouter" && openRouterRequestModel === "risu/free") {
-    openRouterRequestModel = await getFreeOpenRouterModels();
+  if (arg.aiModel === "openrouter" && resolved === "risu/free") {
+    return await getFreeOpenRouterModels();
   }
+  return resolved;
+}
 
-  await sql.setting.set("cipherChat", false);
-  let body: Record<string, any> = {
+function resolveNanoGPTConfig(
+  settings: ModernRequestConfig["settings"],
+  modeOverride: ReturnType<typeof resolveModeOverride>,
+  arg: RequestDataArgumentExtended,
+) {
+  const requestModel = settings.nanogptRequestModel ?? "";
+  const subRequestModel = settings.nanogptSubRequestModel ?? requestModel;
+  const useSubscription = settings.nanogptUseSubscriptionEndpoint ?? false;
+  const subUseSubscription =
+    settings.nanogptSubUseSubscriptionEndpoint ?? useSubscription;
+  const provider = settings.nanogptProvider ?? "";
+  const subProvider = settings.nanogptSubProvider ?? provider;
+  return {
+    requestModel: resolveProviderRoleModelForMode(
+      requestModel,
+      subRequestModel,
+      arg.mode,
+      modeOverride?.nanogptRequestModel,
+    ),
+    useSubscription: resolveProviderRoleSettingForMode(
+      useSubscription,
+      subUseSubscription,
+      arg.mode,
+      modeOverride?.nanogptUseSubscriptionEndpoint,
+    ),
+    provider: resolveProviderRoleSettingForMode(
+      provider,
+      subProvider,
+      arg.mode,
+      modeOverride?.nanogptProvider,
+    ),
+  };
+}
+
+async function buildInstructPrompt(
+  arg: RequestDataArgumentExtended,
+  preset: ModernRequestConfig["preset"],
+): Promise<string | undefined> {
+  if (arg.aiModel !== "openrouter" || !(preset?.useInstructPrompt ?? false)) {
+    return undefined;
+  }
+  return await applyChatTemplate(arg.formated, {
+    currentChar: toTemplateCharacter(await resolveRequestCharacter(arg)),
+    chatTarget: arg.triggerTarget,
+  });
+}
+
+async function buildResponseJsonSchema(
+  arg: RequestDataArgumentExtended,
+  preset: ModernRequestConfig["preset"],
+): Promise<unknown> {
+  const enabled = (preset?.jsonSchemaEnabled ?? false) || Boolean(arg.schema);
+  if (!enabled || arg.modelInfo.flags.includes(LLMFlags.noStructuredOutput)) {
+    return undefined;
+  }
+  return await getOpenAIJSONSchema(
+    arg.schema,
+    await resolveRequestParserContext(arg),
+  );
+}
+
+type PrePolicyBodyOptions = {
+  arg: RequestDataArgumentExtended;
+  formatedChat: OpenAIChatExtra[];
+  config: ModernRequestConfig;
+  openRouterRequestModel: string;
+  nanoGPTConfig: ReturnType<typeof resolveNanoGPTConfig>;
+};
+
+async function buildPrePolicyBody(
+  options: PrePolicyBodyOptions,
+): Promise<OpenAIRequestBody> {
+  const { arg, formatedChat, config, openRouterRequestModel, nanoGPTConfig } =
+    options;
+  const { settings, preset } = config;
+  const initialBody: OpenAIRequestBody = {
     model: resolveOpenAIRequestModel({
-      aiModel,
+      aiModel: arg.aiModel,
       requestModel:
-        aiModel === "reverse_proxy" ? arg.modelInfo.internalID : aiModel,
+        arg.aiModel === "reverse_proxy" ? arg.modelInfo.internalID : arg.aiModel,
       openRouterRequestModel,
-      nanoGPTRequestModel,
+      nanoGPTRequestModel: nanoGPTConfig.requestModel,
       internalID: arg.modelInfo.internalID,
     }),
     messages: formatedChat,
@@ -176,135 +229,262 @@ export async function prepareModernOpenAIRequest(
     logit_bias: arg.bias,
     stream: false,
   };
-
-  const instructPrompt =
-    aiModel === "openrouter" && (preset?.useInstructPrompt ?? false)
-      ? await applyChatTemplate(arg.formated, {
-          currentChar: toTemplateCharacter(await resolveRequestCharacter(arg)),
-          chatTarget: arg.triggerTarget,
-        })
-      : undefined;
-
-  body = applyOpenAIPreParameterBodyPolicies(body, {
+  const instructPrompt = await buildInstructPrompt(arg, preset);
+  const responseJsonSchema = await buildResponseJsonSchema(arg, preset);
+  const policies = applyOpenAIPreParameterBodyPolicies(initialBody, {
     useCompletionTokens: arg.modelInfo.flags.includes(
       LLMFlags.OAICompletionTokens,
     ),
     generationSeed: settings.generationSeed ?? -1,
-    responseJsonSchema:
-      ((preset?.jsonSchemaEnabled ?? false) || arg.schema) &&
-      !arg.modelInfo.flags.includes(LLMFlags.noStructuredOutput)
-        ? getOpenAIJSONSchema(
-            arg.schema,
-            await resolveRequestParserContext(arg),
-          )
-        : undefined,
+    responseJsonSchema,
     prediction: settings.OAIPrediction ?? "",
-    aiModel,
+    aiModel: arg.aiModel,
     openRouterFallback: settings.openrouterFallback ?? true,
     openRouterMiddleOut: settings.openrouterMiddleOut ?? false,
     openRouterProvider: preset?.openrouterProvider,
     instructPrompt,
   });
+  return { ...initialBody, ...policies };
+}
 
-  body = await applyParameters(
-    body,
-    arg.modelInfo.parameters,
-    {},
-    arg.mode,
-    {
-      modelId: arg.modelInfo.id,
+type OpenAIToolDefinitionDraft = {
+  type: "function";
+  function: {
+    name: string;
+    description: string;
+    parameters: JsonValue;
+  };
+};
+
+function buildToolDefinitions(
+  arg: RequestDataArgumentExtended,
+): OpenAIToolDefinitionDraft[] | undefined {
+  if (!arg.tools || arg.tools.length === 0) return undefined;
+  return arg.tools.map((tool) => ({
+    type: "function",
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: z.json().parse(simplifySchema(tool.inputSchema)),
     },
-  );
+  }));
+}
 
-  const hasTools = Boolean(arg.tools && arg.tools.length > 0);
-  const inlayImageSupported = await supportsInlayImage();
-  const postPolicies = applyOpenAIPostParameterBodyPolicies(body, {
+function shouldRemoveLogitBiasForInlay(
+  arg: RequestDataArgumentExtended,
+  preset: ModernRequestConfig["preset"],
+  aiModel: string,
+): boolean {
+  return !(
+    aiModel.startsWith("gpt") ||
+    (aiModel === "reverse_proxy" &&
+      ((preset?.proxyRequestModel ?? "").startsWith("gpt") ||
+        (preset?.proxyRequestModel === "custom" &&
+          (arg.modelInfo.internalID ?? "").startsWith("gpt"))))
+  );
+}
+
+function buildDeepSeekPolicyOptions(
+  arg: RequestDataArgumentExtended,
+  preset: ModernRequestConfig["preset"],
+) {
+  return {
     deepSeekThinkingToggle: arg.modelInfo.flags.includes(
       LLMFlags.deepSeekThinkingToggle,
     ),
     deepSeekThinkingType: preset?.deepseekThinkingType ?? "off",
     deepSeekReasoningEffort: preset?.deepseekReasoningEffort ?? "high",
-    toolDefinitions:
-      hasTools && arg.tools
-        ? arg.tools.map((tool) => ({
-            type: "function",
-            function: {
-              name: tool.name,
-              description: tool.description,
-              parameters: simplifySchema(tool.inputSchema),
-            },
-          }))
-        : undefined,
+    multiGen: arg.multiGen,
+  };
+}
+
+function buildProxyPolicyOptions(
+  arg: RequestDataArgumentExtended,
+  config: ModernRequestConfig,
+  inlayImageSupported: boolean,
+) {
+  const { settings, preset } = config;
+  const aiModel = arg.aiModel;
+  return {
     reverseProxyOobaMode:
       aiModel === "reverse_proxy" && (settings.reverseProxyOobaMode ?? false),
     reverseProxyOobaArgs: preset?.reverseProxyOobaArgs ?? { mode: "instruct" },
     removeLogitBiasForInlay:
-      inlayImageSupported &&
-      !(
-        aiModel.startsWith("gpt") ||
-        (aiModel === "reverse_proxy" &&
-          ((preset?.proxyRequestModel ?? "").startsWith("gpt") ||
-            (preset?.proxyRequestModel === "custom" &&
-              (arg.modelInfo.internalID ?? "").startsWith("gpt"))))
-      ),
-    multiGen: arg.multiGen,
+      inlayImageSupported && shouldRemoveLogitBiasForInlay(arg, preset, aiModel),
+  };
+}
+
+function buildPostPolicyOptions(
+  arg: RequestDataArgumentExtended,
+  config: ModernRequestConfig,
+  inlayImageSupported: boolean,
+) {
+  const hasTools = Boolean(arg.tools && arg.tools.length > 0);
+  return {
+    ...buildDeepSeekPolicyOptions(arg, config.preset),
+    ...buildProxyPolicyOptions(arg, config, inlayImageSupported),
+    toolDefinitions: buildToolDefinitions(arg),
     hasTools,
-    genTime: settings.genTime ?? 1,
+    genTime: config.settings.genTime ?? 1,
+  };
+}
+
+async function applyPostPolicies(
+  body: OpenAIRequestBody,
+  arg: RequestDataArgumentExtended,
+  config: ModernRequestConfig,
+): Promise<{ body: OpenAIRequestBody; error: string | null }> {
+  const inlayImageSupported = await supportsInlayImage();
+  const postPolicies = applyOpenAIPostParameterBodyPolicies(
+    body,
+    buildPostPolicyOptions(arg, config, inlayImageSupported),
+  );
+  return { body: { ...body, ...postPolicies.body }, error: postPolicies.error };
+}
+
+async function buildModernRequestBody(
+  arg: RequestDataArgumentExtended,
+  formatedChat: OpenAIChatExtra[],
+  config: ModernRequestConfig,
+): Promise<{ body: OpenAIRequestBody; error: string | null }> {
+  const modeOverride = resolveModeOverride(config.preset, arg);
+  const openRouterRequestModel = await resolveOpenRouterModel(
+    config.preset,
+    modeOverride,
+    arg,
+  );
+  const nanoGPTConfig = resolveNanoGPTConfig(config.settings, modeOverride, arg);
+  const initialBody = await buildPrePolicyBody({
+    arg,
+    formatedChat,
+    config,
+    openRouterRequestModel,
+    nanoGPTConfig,
   });
-  body = postPolicies.body;
-  if (postPolicies.error) return { ok: false, error: postPolicies.error };
+  const appliedParameters = await applyParameters(
+    initialBody,
+    arg.modelInfo.parameters,
+    {},
+    arg.mode,
+    { modelId: arg.modelInfo.id },
+  );
+  const bodyAfterParameters = { ...initialBody, ...appliedParameters };
+  return await applyPostPolicies(bodyAfterParameters, arg, config);
+}
 
-  const endpoint = resolveOpenAIRequestEndpoint({
-    aiModel,
-    customURL: arg.customURL,
-    modelEndpoint: arg.modelInfo?.endpoint,
-    nanoGPTUseSubscriptionEndpoint,
-    autofillRequestUrl: settings.autofillRequestUrl ?? true,
-  });
-  const replacerURL = endpoint.url;
+type ModernHeadersOptions = {
+  arg: RequestDataArgumentExtended;
+  config: ModernRequestConfig;
+  aiModel: string;
+  endpoint: ReturnType<typeof resolveOpenAIRequestEndpoint>;
+  nanoGPTProvider: string;
+};
 
-  if (
-    (settings.openAIFlexProcessing ?? false) &&
-    shouldUseOpenAIFlexProcessing({
-      aiModel,
-      url: replacerURL,
-      isOpenAIProvider: arg.modelInfo.provider === LLMProvider.OpenAI,
-    })
-  ) {
-    body.service_tier = "flex";
-  }
-
-  const headers = buildOpenAIRequestHeaders({
+function buildModernHeaders(
+  options: ModernHeadersOptions,
+): Record<string, string> {
+  const { arg, config, aiModel, endpoint, nanoGPTProvider } = options;
+  const { settings, preset } = config;
+  return buildOpenAIRequestHeaders({
     aiModel,
     key: arg.key,
     openAIKey: settings.openAIKey ?? "",
     nanoGPTKey: settings.nanogptKey ?? "",
     proxyKey: preset?.proxyKey ?? "",
     openRouterKey: settings.openrouterKey ?? "",
-    keyIdentifier: arg.modelInfo?.keyIdentifier,
+    keyIdentifier: arg.modelInfo.keyIdentifier,
     keyByIdentifier: settings.OaiCompAPIKeys ?? {},
     nanoGPTProvider,
     risuIdentify: endpoint.risuIdentify,
   });
+}
 
-  body = applyAdditionalParameters(
+function buildModernEndpoint(
+  arg: RequestDataArgumentExtended,
+  config: ModernRequestConfig,
+  endpointOptions: {
+    nanoGPTUseSubscriptionEndpoint: boolean;
+  },
+): { url: string; risuIdentify: boolean } {
+  return resolveOpenAIRequestEndpoint({
+    aiModel: arg.aiModel,
+    customURL: arg.customURL,
+    modelEndpoint: arg.modelInfo.endpoint,
+    nanoGPTUseSubscriptionEndpoint: endpointOptions.nanoGPTUseSubscriptionEndpoint,
+    autofillRequestUrl: config.settings.autofillRequestUrl ?? true,
+  });
+}
+
+type FinalizeModernRequestOptions = {
+  body: OpenAIRequestBody;
+  headers: Record<string, string>;
+  replacerURL: string;
+  arg: RequestDataArgumentExtended;
+  config: ModernRequestConfig;
+};
+
+async function finalizeModernRequest(
+  options: FinalizeModernRequestOptions,
+): Promise<OpenAIRequestBody> {
+  const { body, headers, replacerURL, arg, config } = options;
+  let result = applyAdditionalParameters(
     body,
     headers,
-    await getAdditionalParameters(aiModel),
+    await getAdditionalParameters(arg.aiModel),
   );
-  if (!arg.useStreaming) body.stream = false;
+  if (!arg.useStreaming) result = { ...result, stream: false };
+  if (
+    (config.settings.openAIFlexProcessing ?? false) &&
+    shouldUseOpenAIFlexProcessing({
+      aiModel: arg.aiModel,
+      url: replacerURL,
+      isOpenAIProvider: arg.modelInfo.provider === LLMProvider.OpenAI,
+    })
+  ) {
+    result = { ...result, service_tier: "flex" };
+  }
+  return result;
+}
 
+export async function prepareModernOpenAIRequest(
+  arg: RequestDataArgumentExtended,
+  formatedChat: OpenAIChatExtra[],
+): Promise<OpenAIRequestPreparationResult> {
+  const config = await readModernRequestConfig();
+  await config.sql.setting.set("cipherChat", false);
+  const modeOverride = resolveModeOverride(config.preset, arg);
+  const nanoGPTConfig = resolveNanoGPTConfig(config.settings, modeOverride, arg);
+  const built = await buildModernRequestBody(arg, formatedChat, config);
+  if (built.error) return { ok: false, error: built.error };
+
+  const endpoint = buildModernEndpoint(arg, config, {
+    nanoGPTUseSubscriptionEndpoint: nanoGPTConfig.useSubscription,
+  });
+  const headers = buildModernHeaders({
+    arg,
+    config,
+    aiModel: arg.aiModel,
+    endpoint,
+    nanoGPTProvider: nanoGPTConfig.provider,
+  });
+  const body = await finalizeModernRequest({
+    body: built.body,
+    headers,
+    replacerURL: endpoint.url,
+    arg,
+    config,
+  });
   const [localNetworkOptions, streamingLocalNetworkOptions] =
     await Promise.all([
-      getLocalNetworkRequestOptions(replacerURL),
-      getLocalNetworkRequestOptions(replacerURL, undefined, true),
+      getLocalNetworkRequestOptions(endpoint.url),
+      getLocalNetworkRequestOptions(endpoint.url, undefined, true),
     ]);
 
   return {
     ok: true,
     body,
     headers,
-    replacerURL,
+    replacerURL: endpoint.url,
     localNetworkOptions,
     streamingLocalNetworkOptions,
   };
