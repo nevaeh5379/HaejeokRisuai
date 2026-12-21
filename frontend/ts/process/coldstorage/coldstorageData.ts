@@ -5,8 +5,10 @@ import {
   isColdStorageBackupData,
 } from "@risuai/backup-core/coldStorage";
 import { safeStructuredClone } from "../../util/polyfill";
-import type { groupChat } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import {
+  coldStorageCharacterPayloadSchema,
+  coldStorageCharacterResourceSchema,
+} from "./coldStorageSchemas";
 
 export interface ColdStorageCharacterReference {
   chaId: string;
@@ -29,6 +31,10 @@ export {
   isColdStorageBackupData,
 };
 
+type ColdStorageCharacterResource = ReturnType<
+  typeof coldStorageCharacterResourceSchema.parse
+>;
+
 function replaceData(
   data: string,
   replacer: { [key: string]: string },
@@ -47,7 +53,7 @@ function replaceData(
 }
 
 function replaceCharacterResources(
-  cha: character | groupChat,
+  cha: ColdStorageCharacterResource,
   replacer: { [key: string]: string },
 ) {
   cha.image = replaceData(cha.image, replacer);
@@ -72,19 +78,10 @@ export function replaceColdStoragePayloadResources(
   data: unknown,
   replacer: { [key: string]: string },
 ): unknown {
-  if (
-    !data ||
-    typeof data !== "object" ||
-    !("character" in data) ||
-    !data.character ||
-    typeof data.character !== "object"
-  ) {
-    return data;
-  }
+  const parsed = coldStorageCharacterPayloadSchema.safeParse(data);
+  if (!parsed.success) return data;
 
-  const cloned = safeStructuredClone(data) as {
-    character: character | groupChat;
-  };
+  const cloned = safeStructuredClone(parsed.data);
   replaceCharacterResources(cloned.character, replacer);
   return cloned;
 }
@@ -118,6 +115,20 @@ export function listColdDataKeysFromDb(
   return Array.from(keys);
 }
 
+function collectAffectedCharacterKeys(
+  character: ColdStorageCharacterReference,
+  targetKeys: Set<string>,
+  resolvedKeys: Set<string>,
+): boolean {
+  let isAffected = false;
+  for (const key of listColdDataKeysFromCharacter(character)) {
+    if (!targetKeys.has(key)) continue;
+    resolvedKeys.add(key);
+    isAffected = true;
+  }
+  return isAffected;
+}
+
 export function getColdStorageAffectedCharacters(
   db: ColdStorageDatabaseReference | null | undefined,
   unavailableKeys: Iterable<string>,
@@ -131,20 +142,12 @@ export function getColdStorageAffectedCharacters(
 
   for (const character of db?.characters ?? []) {
     if (!character) continue;
-
-    let isAffected = false;
-    for (const key of listColdDataKeysFromCharacter(character)) {
-      if (targetKeys.has(key)) {
-        resolvedKeys.add(key);
-        isAffected = true;
-      }
+    if (!collectAffectedCharacterKeys(character, targetKeys, resolvedKeys)) {
+      continue;
     }
-
-    if (isAffected) {
-      characterNames.push(
-        character.name?.trim() || character.chaId || "Unknown character",
-      );
-    }
+    characterNames.push(
+      character.name?.trim() || character.chaId || "Unknown character",
+    );
   }
 
   return {

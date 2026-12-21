@@ -7,7 +7,7 @@ import {
   readDir,
 } from "@tauri-apps/plugin-fs";
 import { forageStorage } from "../../core/globalApi.svelte";
-import { isTauri, isNodeServer } from "src/ts/core/platform";
+import { isTauri } from "src/ts/core/platform";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage, hasSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
@@ -26,9 +26,31 @@ import {
   compress as fflateCompress,
   decompress as fflateDecompress,
 } from "fflate";
-import { alertClear, alertConfirm, alertError, alertWait } from "../../gui/alert";
+import { alertClear, alertConfirm, alertWait } from "../../gui/alert";
 import * as m from "src/paraglide/messages";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import {
+  coldStorageBackupDataSchema,
+  coldStorageChatRecordSchema,
+  coldStorageMessageListSchema,
+  type ColdStorageBackupData,
+} from "./coldStorageSchemas";
+import {
+  coldStorageHeader,
+  getColdStorageAffectedCharacters,
+  getColdStorageBackupName,
+  listColdDataKeysFromDb,
+  type ColdStorageDatabaseReference,
+} from "./coldstorageData";
+
+export {
+  coldStorageHeader,
+  getColdStorageBackupKey,
+  getColdStorageBackupName,
+  isColdStorageBackupData,
+  replaceColdStoragePayloadResources,
+  listColdDataKeysFromDb,
+} from "./coldstorageData";
 
 const SHARED_TEXT_ENCODER = new TextEncoder();
 const SHARED_TEXT_DECODER = new TextDecoder();
@@ -62,31 +84,10 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "btwSessions",
   "activeBtwSessionId",
 ];
-const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
-  keyof CharacterFields,
-  ...(keyof CharacterFields)[],
-];
-const GROUP_READ_KEYS = GROUP_CHAT_KEYS as [
-  keyof GroupChatFields,
-  ...(keyof GroupChatFields)[],
-];
-import {
-  coldStorageHeader,
-  getColdStorageAffectedCharacters,
-  getColdStorageBackupName,
-  isColdStorageBackupData,
-  listColdDataKeysFromDb,
-  type ColdStorageDatabaseReference,
-} from "./coldstorageData";
-
-export {
-  coldStorageHeader,
-  getColdStorageBackupKey,
-  getColdStorageBackupName,
-  isColdStorageBackupData,
-  replaceColdStoragePayloadResources,
-  listColdDataKeysFromDb,
-} from "./coldstorageData";
+const CHARACTER_READ_KEYS: [keyof CharacterFields, ...(keyof CharacterFields)[]] =
+  [CHARACTER_KEYS[0], ...CHARACTER_KEYS.slice(1)];
+const GROUP_READ_KEYS: [keyof GroupChatFields, ...(keyof GroupChatFields)[]] =
+  [GROUP_CHAT_KEYS[0], ...GROUP_CHAT_KEYS.slice(1)];
 
 function getActiveNodeStorage(): NodeStorage | null {
   const storage = forageStorage.realStorage;
@@ -103,60 +104,69 @@ async function decompress(data: Uint8Array) {
   });
 }
 
-export async function getColdStorageItem(key: string) {
+async function decodeColdStorageValue(data: Uint8Array): Promise<unknown> {
+  const text = SHARED_TEXT_DECODER.decode(await decompress(data));
+  return JSON.parse(text);
+}
+
+async function readNodeColdStorageItem(
+  nodeStorage: NodeStorage,
+  key: string,
+): Promise<unknown | null> {
+  if (nodeStorage.sql.isEnabled()) {
+    return await nodeStorage.sql.coldStorage.get(key);
+  }
+
+  const f = await nodeStorage.getItem("coldstorage/" + key);
+  if (!f) return null;
+
+  return await decodeColdStorageValue(new Uint8Array(f));
+}
+
+async function readTauriColdStorageItem(key: string): Promise<unknown | null> {
+  const f = await readFile("./coldstorage/" + key + ".json", {
+    baseDir: BaseDirectory.AppData,
+  });
+  return await decodeColdStorageValue(new Uint8Array(f));
+}
+
+async function readOpfsColdStorageItem(key: string): Promise<unknown | null> {
+  const opfs = await navigator.storage.getDirectory();
+  const file = await opfs.getFileHandle("coldstorage_" + key + ".json");
+  const d = await file.getFile();
+  const buf = await d.arrayBuffer();
+  return await decodeColdStorageValue(new Uint8Array(buf));
+}
+
+export async function getColdStorageItem(
+  key: string,
+): Promise<unknown | null> {
   const nodeStorage = getActiveNodeStorage();
   if (nodeStorage) {
     try {
-      if (nodeStorage.sql.isEnabled()) {
-        return await nodeStorage.sql.coldStorage.get(key);
-      }
-
-      const f = await nodeStorage.getItem("coldstorage/" + key);
-      if (!f) return null;
-
-      const text = SHARED_TEXT_DECODER.decode(
-        await decompress(new Uint8Array(f)),
-      );
-      return JSON.parse(text);
-    } catch (error) {
+      return await readNodeColdStorageItem(nodeStorage, key);
+    } catch {
       return null;
     }
-  } else if (isTauri) {
+  }
+
+  if (isTauri) {
     try {
-      const f = await readFile("./coldstorage/" + key + ".json", {
-        baseDir: BaseDirectory.AppData,
-      });
-      const text = SHARED_TEXT_DECODER.decode(
-        await decompress(new Uint8Array(f)),
-      );
-      return JSON.parse(text);
-    } catch (error) {
+      return await readTauriColdStorageItem(key);
+    } catch {
       return null;
     }
-  } else
-  //use opfs
-  {
-    try {
-      const opfs = await navigator.storage.getDirectory();
-      const file = await opfs.getFileHandle("coldstorage_" + key + ".json");
-      if (!file) return null;
+  }
 
-      const d = await file.getFile();
-      if (!d) return null;
-
-      const buf = await d.arrayBuffer();
-      const text = SHARED_TEXT_DECODER.decode(
-        await decompress(new Uint8Array(buf)),
-      );
-      return JSON.parse(text);
-    } catch (error) {
-      return null;
-    }
+  try {
+    return await readOpfsColdStorageItem(key);
+  } catch {
+    return null;
   }
 }
 
 async function compressColdStorageValue(
-  value: any,
+  value: unknown,
 ): Promise<Uint8Array | null> {
   try {
     const json = JSON.stringify(value);
@@ -173,114 +183,145 @@ async function compressColdStorageValue(
   }
 }
 
+async function writeSqlColdStorageItem(
+  nodeStorage: NodeStorage,
+  key: string,
+  value: unknown,
+): Promise<boolean> {
+  try {
+    await nodeStorage.sql.coldStorage.set(key, value);
+    return true;
+  } catch (error) {
+    console.error("Cold storage PostgreSQL write failed:", error);
+    return false;
+  }
+}
+
+async function writeNodeColdStorageItem(
+  nodeStorage: NodeStorage,
+  key: string,
+  compressed: Uint8Array,
+): Promise<boolean> {
+  try {
+    await nodeStorage.setItem("coldstorage/" + key, compressed);
+    return true;
+  } catch (error) {
+    console.error("Cold storage node write failed:", error);
+    return false;
+  }
+}
+
+async function writeTauriColdStorageItem(
+  key: string,
+  compressed: Uint8Array,
+): Promise<boolean> {
+  try {
+    await mkdir("./coldstorage", {
+      recursive: true,
+      baseDir: BaseDirectory.AppData,
+    });
+    await writeFile("./coldstorage/" + key + ".json", compressed, {
+      baseDir: BaseDirectory.AppData,
+    });
+    return true;
+  } catch (error) {
+    console.error("Cold storage Tauri write failed:", error);
+    return false;
+  }
+}
+
+async function writeOpfsColdStorageItem(
+  key: string,
+  compressed: Uint8Array,
+): Promise<boolean> {
+  try {
+    const opfs = await navigator.storage.getDirectory();
+    const file = await opfs.getFileHandle("coldstorage_" + key + ".json", {
+      create: true,
+    });
+    const writable = await file.createWritable();
+    await writable.write(new Uint8Array(compressed));
+    await writable.close();
+    return true;
+  } catch (error) {
+    console.error("Cold storage OPFS write failed:", error);
+    return false;
+  }
+}
+
 export async function setColdStorageItem(
   key: string,
-  value: any,
+  value: unknown,
 ): Promise<boolean> {
   console.log("setting cold storage item", key);
 
   const nodeStorage = getActiveNodeStorage();
-  if (nodeStorage) {
-    try {
-      if (nodeStorage.sql.isEnabled()) {
-        await nodeStorage.sql.coldStorage.set(key, value);
-        return true;
-      }
-    } catch (error) {
-      console.error("Cold storage PostgreSQL write failed:", error);
-      return false;
-    }
+  if (nodeStorage?.sql.isEnabled()) {
+    return await writeSqlColdStorageItem(nodeStorage, key, value);
   }
 
   const compressed = await compressColdStorageValue(value);
   if (!compressed) return false;
 
   if (nodeStorage) {
-    try {
-      await nodeStorage.setItem("coldstorage/" + key, compressed);
-      return true;
-    } catch (error) {
-      console.error("Cold storage node write failed:", error);
-      return false;
+    return await writeNodeColdStorageItem(nodeStorage, key, compressed);
+  }
+  if (isTauri) return await writeTauriColdStorageItem(key, compressed);
+  return await writeOpfsColdStorageItem(key, compressed);
+}
+
+async function listNodeColdStorageKeys(
+  nodeStorage: NodeStorage,
+): Promise<string[]> {
+  if (nodeStorage.sql.isEnabled()) {
+    const coldStorage = nodeStorage.sql.coldStorage;
+    const total = await coldStorage.count();
+    const keys: string[] = [];
+    const pageSize = 500;
+    for (let offset = 0; offset < total; offset += pageSize) {
+      keys.push(...(await coldStorage.keys({ offset, limit: pageSize })));
     }
-  } else if (isTauri) {
-    try {
-      await mkdir("./coldstorage", {
-        recursive: true,
-        baseDir: BaseDirectory.AppData,
-      });
-      await writeFile("./coldstorage/" + key + ".json", compressed, {
-        baseDir: BaseDirectory.AppData,
-      });
-      return true;
-    } catch (error) {
-      console.error("Cold storage Tauri write failed:", error);
-      return false;
-    }
-  } else
-  //use opfs
-  {
-    try {
-      const opfs = await navigator.storage.getDirectory();
-      const file = await opfs.getFileHandle("coldstorage_" + key + ".json", {
-        create: true,
-      });
-      const writable = await file.createWritable();
-      await writable.write(compressed as any);
-      await writable.close();
-      return true;
-    } catch (error) {
-      console.error("Cold storage OPFS write failed:", error);
-      return false;
+    return keys;
+  }
+
+  const fullKeys = await nodeStorage.keys();
+  return fullKeys
+    .filter((k) => k.startsWith("coldstorage/"))
+    .map((k) => k.replace("coldstorage/", ""));
+}
+
+async function listTauriColdStorageKeys(): Promise<string[]> {
+  const entries = await readDir("./coldstorage", {
+    baseDir: BaseDirectory.AppData,
+  });
+  return entries
+    .filter((e) => e.name.endsWith(".json"))
+    .map((e) => e.name.slice(0, -5));
+}
+
+async function listOpfsColdStorageKeys(): Promise<string[]> {
+  const opfs = await navigator.storage.getDirectory();
+  const entries = opfs.entries();
+  const keys: string[] = [];
+  for await (const [name] of entries) {
+    if (name.startsWith("coldstorage_") && name.endsWith(".json")) {
+      keys.push(name.slice(12, -5));
     }
   }
+  return keys;
+}
+
+async function listColdStorageItemKeys(): Promise<string[]> {
+  const nodeStorage = getActiveNodeStorage();
+  if (nodeStorage) return await listNodeColdStorageKeys(nodeStorage);
+  if (isTauri) return await listTauriColdStorageKeys();
+  return await listOpfsColdStorageKeys();
 }
 
 export async function listColdStorageItems(): Promise<{ items: string[] }> {
-  const nodeStorage = getActiveNodeStorage();
-  if (nodeStorage) {
-    if (nodeStorage.sql.isEnabled()) {
-      const coldStorage = nodeStorage.sql.coldStorage;
-      const total = await coldStorage.count();
-      const keys: string[] = [];
-      const pageSize = 500;
-      for (let offset = 0; offset < total; offset += pageSize) {
-        keys.push(...(await coldStorage.keys({ offset, limit: pageSize })));
-      }
-      return { items: keys };
-    }
-
-    const fullKeys = await nodeStorage.keys();
-    const keys = fullKeys
-      .filter((k) => k.startsWith("coldstorage/"))
-      .map((k) => k.replace("coldstorage/", ""));
-    return {
-      items: keys,
-    };
-  } else if (isTauri) {
-    const entries = await readDir("./coldstorage", {
-      baseDir: BaseDirectory.AppData,
-    });
-    const keys = entries
-      .filter((e) => e.name.endsWith(".json"))
-      .map((e) => e.name.slice(0, -5));
-    return {
-      items: keys,
-    };
-  } else {
-    const opfs = await navigator.storage.getDirectory();
-    const entries = opfs.entries();
-    const keys = [];
-    for await (const [name, handle] of entries) {
-      if (name.startsWith("coldstorage_") && name.endsWith(".json")) {
-        keys.push(name.slice(12, -5));
-      }
-    }
-
-    return {
-      items: keys,
-    };
-  }
+  return {
+    items: await listColdStorageItemKeys(),
+  };
 }
 
 export async function cleanColdStorage() {
@@ -323,53 +364,68 @@ export async function cleanColdStorage() {
   alertClear();
 }
 
-async function removeColdStorageItems(keys: string[]) {
-  const nodeStorage = getActiveNodeStorage();
-  if (nodeStorage) {
-    try {
-      if (nodeStorage.sql.isEnabled()) {
-        await nodeStorage.sql.coldStorage.delete(keys);
-        return;
-      }
-      const deleteKeys = keys.map((k) => "coldstorage/" + k);
-      await nodeStorage.removeItem(deleteKeys);
-    } catch (error) {
-      console.error(error);
+async function removeNodeColdStorageItems(
+  nodeStorage: NodeStorage,
+  keys: string[],
+): Promise<void> {
+  try {
+    if (nodeStorage.sql.isEnabled()) {
+      await nodeStorage.sql.coldStorage.delete(keys);
+      return;
     }
-  } else if (isTauri) {
-    try {
-      for (let i = 0; i < keys.length; i++) {
-        await remove("./coldstorage/" + keys[i] + ".json", {
-          baseDir: BaseDirectory.AppData,
-        });
-      }
-    } catch (error) {
-      console.error(error);
-    }
-  } else
-  //use opfs
-  {
-    try {
-      const opfs = await navigator.storage.getDirectory();
-      for (let i = 0; i < keys.length; i++) {
-        await opfs.removeEntry("coldstorage_" + keys[i] + ".json");
-      }
-    } catch (error) {
-      console.error(error);
-    }
+    const deleteKeys = keys.map((k) => "coldstorage/" + k);
+    await nodeStorage.removeItem(deleteKeys);
+  } catch (error) {
+    console.error(error);
   }
 }
 
-export async function listColdDataKeys(
+async function removeTauriColdStorageItems(keys: string[]): Promise<void> {
+  try {
+    for (let i = 0; i < keys.length; i++) {
+      await remove("./coldstorage/" + keys[i] + ".json", {
+        baseDir: BaseDirectory.AppData,
+      });
+    }
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+async function removeOpfsColdStorageItems(keys: string[]): Promise<void> {
+  try {
+    const opfs = await navigator.storage.getDirectory();
+    for (let i = 0; i < keys.length; i++) {
+      await opfs.removeEntry("coldstorage_" + keys[i] + ".json");
+    }
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+async function removeColdStorageItems(keys: string[]) {
+  const nodeStorage = getActiveNodeStorage();
+  if (nodeStorage) {
+    await removeNodeColdStorageItems(nodeStorage, keys);
+    return;
+  }
+  if (isTauri) {
+    await removeTauriColdStorageItems(keys);
+    return;
+  }
+  await removeOpfsColdStorageItems(keys);
+}
+
+export function listColdDataKeys(
   db: Pick<Database, "characters"> = { characters: [] },
 ): Promise<string[]> {
-  return listColdDataKeysFromDb(db);
+  return Promise.resolve(listColdDataKeysFromDb(db));
 }
 
 export type ColdStorageBackupPayload = {
   key: string;
   backupName: string;
-  value: unknown;
+  value: ColdStorageBackupData;
   encoded: Uint8Array;
 };
 
@@ -397,7 +453,8 @@ export async function collectColdStorageBackupPayloads(
         continue;
       }
 
-      if (!isColdStorageBackupData(value)) {
+      const parsed = coldStorageBackupDataSchema.safeParse(value);
+      if (!parsed.success) {
         invalidKeys.push(key);
         continue;
       }
@@ -405,8 +462,8 @@ export async function collectColdStorageBackupPayloads(
       payloads.push({
         key,
         backupName: getColdStorageBackupName(key),
-        value,
-        encoded: SHARED_TEXT_ENCODER.encode(JSON.stringify(value)),
+        value: parsed.data,
+        encoded: SHARED_TEXT_ENCODER.encode(JSON.stringify(parsed.data)),
       });
     } catch (error) {
       console.error(`Failed to read cold storage item ${key}:`, error);
@@ -432,12 +489,14 @@ export async function confirmIncompleteColdStorageOperation(
   const message =
     operation === "backup"
       ? m.errors_coldStorageIncompleteBackupConfirm({
-          characterNames: (characterNames) || m.errors_coldStorageUnknownCharacters(),
+          characterNames:
+            characterNames || m.errors_coldStorageUnknownCharacters(),
           unavailableCount: uniqueUnavailableKeys.length,
           unresolvedCount: affected.unresolvedKeys.length,
         })
       : m.errors_coldStorageIncompleteRestoreConfirm({
-          characterNames: (characterNames) || m.errors_coldStorageUnknownCharacters(),
+          characterNames:
+            characterNames || m.errors_coldStorageUnknownCharacters(),
           unavailableCount: uniqueUnavailableKeys.length,
           unresolvedCount: affected.unresolvedKeys.length,
         });
@@ -445,53 +504,74 @@ export async function confirmIncompleteColdStorageOperation(
   return await alertConfirm(message);
 }
 
+function restoreColdData(
+  coldData: unknown,
+): { messages: Message[]; chatPatch: ChatUpdate } | null {
+  const messagesParsed = coldStorageMessageListSchema.safeParse(coldData);
+  if (messagesParsed.success) {
+    return {
+      messages: messagesParsed.data,
+      chatPatch: { lastDate: Date.now() },
+    };
+  }
+
+  const recordParsed = coldStorageChatRecordSchema.safeParse(coldData);
+  if (!recordParsed.success) return null;
+  const record = recordParsed.data;
+  const chatPatch: ChatUpdate = { lastDate: Date.now() };
+  if (record.hypaV2Data) chatPatch.hypaV2Data = record.hypaV2Data;
+  if (record.hypaV3Data) chatPatch.hypaV3Data = record.hypaV3Data;
+  if (record.scriptstate) chatPatch.scriptstate = record.scriptstate;
+  if (record.localLore) chatPatch.localLore = record.localLore;
+  return { messages: record.message, chatPatch };
+}
+
 /**
  * Restores cold-storage-backed messages when the first message of a chat is
  * only a cold-storage pointer.
  *
  * @param messages - Resident message window of the target chat.
- * @param chatId - Chat identifier owning the messages.
  * @returns The restored message list and any chat field patch to persist
  * (`null` patch when no restore was needed).
  */
 export async function restoreColdStorageMessagesIfNeeded(
   messages: Message[],
-  _chatId: string,
 ): Promise<{
   messages: Message[];
   chatPatch: ChatUpdate | null;
 }> {
-  const first = messages[0];
-  if (!first?.data?.startsWith(coldStorageHeader)) {
+  const first = messages.at(0);
+  if (!first || !first.data.startsWith(coldStorageHeader)) {
     return { messages, chatPatch: null };
   }
 
   const coldDataKey = first.data.slice(coldStorageHeader.length);
   const coldData = await getColdStorageItem(coldDataKey);
-  let restored: Message[];
-  const chatPatch: ChatUpdate = { lastDate: Date.now() };
-  if (coldData && Array.isArray(coldData)) {
-    restored = coldData;
-  } else if (coldData?.message) {
-    restored = coldData.message;
-    chatPatch.hypaV2Data = coldData.hypaV2Data;
-    chatPatch.hypaV3Data = coldData.hypaV3Data;
-    chatPatch.scriptstate = coldData.scriptstate;
-    chatPatch.localLore = coldData.localLore;
-  } else {
-    // Cold storage data is missing or corrupted.
-    // Replace with an error message so the user knows what happened
-    // instead of silently showing a broken pointer.
-    console.error(`Cold storage data not found for key: ${coldDataKey}`);
-    restored = [
+  const restored = restoreColdData(coldData);
+  if (restored) return restored;
+
+  // Cold storage data is missing or corrupted.
+  // Replace with an error message so the user knows what happened
+  // instead of silently showing a broken pointer.
+  console.error(`Cold storage data not found for key: ${coldDataKey}`);
+  return {
+    messages: [
       {
         time: Date.now(),
         data: `[Cold storage data could not be loaded. Key: ${coldDataKey}]`,
         role: "char",
       },
-    ];
+    ],
+    chatPatch: { lastDate: Date.now() },
+  };
+}
+
+function collectMessageIds(messages: Message[]): string[] {
+  const messageIds: string[] = [];
+  for (const message of messages) {
+    if (message.chatId) messageIds.push(message.chatId);
   }
-  return { messages: restored, chatPatch };
+  return messageIds;
 }
 
 /**
@@ -513,18 +593,15 @@ export async function preLoadChat(
       mode: options.full ? "full" : "generation",
     });
     const { messages: restoredMessages, chatPatch } =
-      await restoreColdStorageMessagesIfNeeded(messages, chatId);
+      await restoreColdStorageMessagesIfNeeded(messages);
     if (chatPatch) {
       await sql.chat.update(chatId, chatPatch);
     }
     if (restoredMessages !== messages) {
-      const previousMessageIds = messages
-        .map((message) => message.chatId)
-        .filter((id): id is string => Boolean(id));
       await commitChatMessages(
         chatId,
         restoredMessages,
-        previousMessageIds,
+        collectMessageIds(messages),
         true,
       );
     }
@@ -555,15 +632,17 @@ export async function loadChatDataForTarget(
     sql.character
       .read(characterId, ...CHARACTER_READ_KEYS)
       .catch(() =>
-        sql.group.read(characterId, ...GROUP_READ_KEYS).catch(() => null),
+        sql.group
+          .read(characterId, ...GROUP_READ_KEYS)
+          .catch(() => null),
       ),
     sql.chat.read(chatId, ...CHAT_READ_KEYS).catch(() => null),
-    sql.message.list(chatId, { mode: "full" }).catch(() => [] as Message[]),
+    sql.message.list(chatId, { mode: "full" }).catch((): Message[] => []),
   ]);
   if (!chatFields) return null;
 
   const { messages: restoredMessages, chatPatch } =
-    await restoreColdStorageMessagesIfNeeded(messages, chatId);
+    await restoreColdStorageMessagesIfNeeded(messages);
   if (chatPatch) {
     try {
       await sql.chat.update(chatId, chatPatch);
@@ -575,8 +654,8 @@ export async function loadChatDataForTarget(
     }
   }
   return {
-    characterFields: characterFields as CharacterFields | GroupChatFields | null,
-    chatFields: chatFields as ChatFields | null,
+    characterFields,
+    chatFields,
     messages: restoredMessages,
   };
 }

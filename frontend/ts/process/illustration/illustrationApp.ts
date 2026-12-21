@@ -18,12 +18,13 @@ import {
   type IllustrationContext,
   type IllustrationJobRequest,
   type IllustrationJobResponse,
+  type IllustrationMessage,
+  type IllustrationSettings,
   type IllustrationTarget,
   IllustrationQueue,
 } from "@risuai/protocol/src/illustration.ts";
 import { applyIllustrationProgress } from "./illustrationProgress";
 import {
-  canUpdateIllustration,
   createIllustrationRunner,
   illustrationJobKey,
   type IllustrationRecord,
@@ -32,13 +33,8 @@ import {
   readIllustrationHistory,
   readIllustrationMessage,
 } from "@risuai/protocol/src/illustrationStorage.ts";
-import { loadChatDataForTarget } from "../coldstorage/coldstorage.svelte";
 import { commitChatMessages } from "../../storage/sql/messagePersistence";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
-import type { IllustrationStorageReader } from "@risuai/protocol/src/illustrationStorage.ts";
-import { mutateSqlMessage } from "../../storage/sql/sqlCommitCoordinator";
-import { sqlMessageData } from "../../storage/sql/sqlCommit";
-import { safeStructuredClone } from "../../util/polyfill";
 import { NodeStorage } from "../../storage/files/nodeStorage";
 import { forageStorage } from "../../core/globalApi.svelte";
 import { encode } from "../../tokenizer/tokenizer";
@@ -47,11 +43,20 @@ import { executeChatRequestFallbacks } from "@risuai/chat-core/requestLoop.ts";
 import { prepareBrowserProviderContext } from "../request/providerContextAdapter";
 import { LLMFormat } from "../../model/modellist";
 import type { Message } from "@risuai/protocol/domain/database.ts";
-import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { v4 } from "uuid";
 import { getLogger } from "@logtape/logtape";
+import {
+  illustrationJobResponseSchema,
+  preparedSubmodelRequestSchema,
+} from "./illustrationSchemas";
+import {
+  illustrationReader,
+  resolveTarget,
+  update,
+  type IllustrationChat,
+  type ResolvedIllustrationTarget,
+  type SqlStorage,
+} from "./illustrationUpdate";
 
 const logger = getLogger(["haejeok", "illustration"]);
 const appRunId = v4();
@@ -61,50 +66,29 @@ const submissions = new Set<string>();
 const actions = new Set<string>();
 const serverSubmissions = new IllustrationQueue();
 
-type IllustrationChat = ChatFields & { message: Message[] };
-type IllustrationCharacter = character &
-  Pick<CharacterFields, "illustration">;
-
-function illustrationReader(
-  storage: Awaited<ReturnType<typeof getSqlStorage>>,
-): IllustrationStorageReader {
-  return {
-    loadChat: async (chatId) => {
-      const chat = await storage.chat
-        .read(chatId, "activeBranchId")
-        .catch(() => null);
-      if (!chat) return null;
-      return { activeBranchId: chat.activeBranchId };
-    },
-    loadChatMessagePage: (chatId, before, limit) =>
-      storage.message.page(chatId, before, limit),
-  };
+interface LocatedIllustration {
+  resolved: ResolvedIllustrationTarget;
+  message: Message;
+  item: Illustration;
 }
 
-/**
- * Resolves a stable chat target straight from {@link ISqlStorage}.
- *
- * @param target - Character/chat identifiers of the illustration target.
- * @returns A one-to-one character/chat pair, or null for groups or missing targets.
- */
-async function resolveTarget(
-  target: Pick<IllustrationTarget, "characterId" | "chatId">,
-): Promise<{ char: IllustrationCharacter; chat: IllustrationChat } | null> {
-  const data = await loadChatDataForTarget(
-    target.characterId,
-    target.chatId,
-  );
-  if (!data?.characterFields || !data.chatFields) return null;
-  const char = data.characterFields as unknown as IllustrationCharacter;
-  const charType: string | undefined = char.type;
-  if (charType === "group") return null;
-  return {
-    char,
-    chat: {
-      ...(data.chatFields as unknown as ChatFields),
-      message: data.messages,
-    },
-  };
+interface SubmissionInput {
+  target: IllustrationTarget;
+  item: Illustration;
+  action?: IllustrationAction;
+  selectedImageId?: string;
+}
+
+interface TagPreparation {
+  storage: SqlStorage;
+  located: { position: number };
+  resolved: ResolvedIllustrationTarget;
+  settings: IllustrationSettings;
+  history: IllustrationMessage[];
+}
+
+async function chatIllustrationsEnabled(storage: SqlStorage): Promise<boolean> {
+  return Boolean(await storage.setting.get("useChatIllustrations"));
 }
 
 /**
@@ -131,94 +115,82 @@ async function getSettings(target: IllustrationTarget) {
   );
 }
 
-/**
- * Persists a slot transition against fresh SQL data and mirrors it to a matching resident message.
- *
- * 한국어: 최신 SQL 데이터를 검증해 삽화 상태 변경을 저장하고 일치하는 적재 메시지에도 반영하는 함수.
- *
- * @param target - Stable slot identifiers. / 안정적인 삽화 대상 ID.
- * @param version - Expected job version. / 일치해야 하는 작업 버전.
- * @param change - Mutation applied to a validated record. / 검증한 정보에 적용할 변경 함수.
- * @returns Updated record, or null for an edited, deleted or switched target. / 갱신 정보 또는 편집·삭제·분기 전환 시 null.
- * @remarks
- * Rechecks resident edits after asynchronous reads and rebuilds changes on SQL revision conflicts.
- * 한국어: 비동기 조회 후 메모리상의 편집을 다시 확인하고 SQL 리비전 충돌 시 변경을 새로 준비.
- */
-async function update(
+async function loadTagPreparation(
   target: IllustrationTarget,
-  version: number,
-  change: (record: IllustrationRecord) => void,
-) {
+): Promise<TagPreparation> {
   const storage = await getSqlStorage();
-  const result = await mutateSqlMessage(storage, async () => {
-    const resolved = await resolveTarget(target);
-    if (!resolved) return null;
-    const stored = await readIllustrationMessage(
-      illustrationReader(storage),
-      target,
-    );
-    if (!stored || stored.branchId !== resolved.chat.activeBranchId) {
-      return null;
-    }
-    const resident = resolved.chat.message.find(
-      (m) => m.chatId === target.messageId,
-    );
-    const message: Message = safeStructuredClone(resident ?? stored.message);
-    const item = message.illustrations?.find(
-      (i) => i.id === target.illustrationId,
-    );
-    if (!item) return null;
-    const record = { message, item, branchId: stored.branchId };
-    if (!canUpdateIllustration(record, version)) return null;
-    const originalData = message.data;
-    change(record);
-    item.progress = (item.progress ?? 0) + 1;
-    // A user may have edited or deleted the resident message while SQL was loading.
-    const latest = await resolveTarget(target);
-    const latestMessage = latest?.chat.message.find(
-      (m) => m.chatId === target.messageId,
-    );
-    if (
-      !latest ||
-      latest.chat.activeBranchId !== stored.branchId ||
-      (resident && (!latestMessage || latestMessage.data !== originalData))
-    ) {
-      return null;
-    }
-    return {
-      commit: {
-        baseRevision: 0,
-        root: { upserts: [], deletes: [] },
-        characters: [],
-        chats: [],
-        chatManifests: [],
-        messages: [
-          {
-            id: target.messageId,
-            chatId: target.chatId,
-            position: stored.position,
-            data: sqlMessageData(message),
-          },
-        ],
-        messageManifests: [],
-      },
-      result: { ...record, originalData },
-    };
-  });
-  if (result) {
-    const resident = (await resolveTarget(target))?.chat.message.find(
-      (m) => m.chatId === target.messageId,
-    );
-    if (
-      resident?.data === result.originalData &&
-      resident.illustrations?.find((i) => i.id === target.illustrationId)
-        ?.version === version
-    ) {
-      resident.data = result.message.data;
-      resident.illustrations = result.message.illustrations;
-    }
+  const located = await readIllustrationMessage(
+    illustrationReader(storage),
+    target,
+  );
+  const resolved = await resolveTarget(target);
+  if (!located || !resolved) {
+    throw new Error("The illustration message was removed");
   }
-  return result;
+  const settings = await getSettings(target);
+  const history = await readIllustrationHistory(
+    illustrationReader(storage),
+    target.chatId,
+    located.position,
+    settings.recentMessages,
+  );
+  return {
+    storage,
+    located: { position: located.position },
+    resolved,
+    settings,
+    history,
+  };
+}
+
+async function resolveTagContext(
+  preparation: TagPreparation,
+  target: IllustrationTarget,
+  record: IllustrationRecord,
+): Promise<IllustrationContext> {
+  const existing = contexts.get(illustrationJobKey(target));
+  if (existing) return existing;
+  const { currentIllustrationContext } = await import(
+    "./illustrationContext"
+  );
+  return await currentIllustrationContext({
+    storage: preparation.storage,
+    target,
+    char: preparation.resolved.char,
+    chat: preparation.resolved.chat,
+    message: record.message,
+    item: record.item,
+    position: preparation.located.position,
+    settings: preparation.settings,
+  });
+}
+
+async function resolveMaxContext(storage: SqlStorage): Promise<number> {
+  const activePreset = await storage.preset.active.get();
+  if (activePreset) {
+    return (await activePreset.get("maxContext")).maxContext;
+  }
+  const first = await storage.preset.list({ offset: 0, limit: 1 });
+  if (!first[0]) return 4000;
+  return (await storage.preset.read(first[0].id, "maxContext")).maxContext;
+}
+
+function buildSubmodelArg(
+  preparation: TagPreparation,
+  target: IllustrationTarget,
+) {
+  return {
+    formated: [],
+    bias: {},
+    currentChar: preparation.resolved.char,
+    triggerTarget: { characterId: target.characterId, chatId: target.chatId },
+    temperature: 0.2,
+    maxTokens: 300,
+    useStreaming: false,
+    noMultiGen: true,
+    tools: [],
+    extractJson: "",
+  };
 }
 
 /**
@@ -236,72 +208,23 @@ async function tagArguments(
   target: IllustrationTarget,
   record: IllustrationRecord,
 ) {
-  const storage = await getSqlStorage();
-  const located = await readIllustrationMessage(
-    illustrationReader(storage),
-    target,
-  );
-  const resolved = await resolveTarget(target);
-  if (!located || !resolved) {
-    throw new Error("The illustration message was removed");
-  }
-  const settings = await getSettings(target);
-  const history = await readIllustrationHistory(
-    illustrationReader(storage),
-    target.chatId,
-    located.position,
-    settings.recentMessages,
-  );
-  const { currentIllustrationContext } = await import("./illustrationContext");
-  const context =
-    contexts.get(illustrationJobKey(target)) ??
-    (await currentIllustrationContext(
-      storage,
-      target,
-      resolved.char,
-      resolved.chat,
-      record.message as Message,
-      record.item,
-      located.position,
-      settings,
-    ));
-  const arg = {
-    formated: [],
-    bias: {},
-    currentChar: resolved.char,
-    triggerTarget: { characterId: target.characterId, chatId: target.chatId },
-    temperature: 0.2,
-    maxTokens: 300,
-    useStreaming: false,
-    noMultiGen: true,
-    tools: [],
-    extractJson: "",
-  };
+  const preparation = await loadTagPreparation(target);
+  const context = await resolveTagContext(preparation, target, record);
+  const arg = buildSubmodelArg(preparation, target);
   const { prepared } = await prepareBrowserProviderContext(arg, "submodel");
-  let maxContext = 4000;
-  const activePreset = await storage.preset.active.get();
-  if (activePreset) {
-    maxContext = (await activePreset.get("maxContext")).maxContext ?? 4000;
-  } else {
-    const first = await storage.preset.list({ offset: 0, limit: 1 });
-    if (first[0]) {
-      maxContext =
-        (await storage.preset.read(first[0].id, "maxContext")).maxContext ??
-        4000;
-    }
-  }
+  const maxContext = await resolveMaxContext(preparation.storage);
   const formated = await fitIllustrationPrompt(
     buildIllustrationPrompt(
-      settings,
-      history,
+      preparation.settings,
+      preparation.history,
       record.message,
       record.item,
       context,
     ),
     async (messages) => {
       let total = 0;
-      for (const m of messages) {
-        total += (await encode(m.content, prepared.aiModel)).length + 8;
+      for (const message of messages) {
+        total += (await encode(message.content, prepared.aiModel)).length + 8;
       }
       return total;
     },
@@ -471,11 +394,142 @@ async function serverRequest(
       response.status,
     );
   }
-  const data = await response.json();
-  if (!data.illustration || typeof data.runId !== "string") {
+  const rawResponse: unknown = await response.json();
+  const parsed = illustrationJobResponseSchema.safeParse(rawResponse);
+  if (!parsed.success) {
     throw new Error("Invalid illustration server response");
   }
-  return data;
+  return parsed.data;
+}
+
+function parsePreparedSubmodelRequest(text: string) {
+  const raw: unknown = JSON.parse(text);
+  const parsed = preparedSubmodelRequestSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(
+      "This submodel cannot prepare a server illustration request",
+    );
+  }
+  return parsed.data;
+}
+
+async function prepareTagRequest(
+  target: IllustrationTarget,
+  record: IllustrationRecord,
+  action?: IllustrationAction,
+): Promise<IllustrationJobRequest["tagRequest"]> {
+  const settings = await getSettings(target);
+  if (!needsIllustrationTags(record.item, settings.generationCount, action)) {
+    return undefined;
+  }
+  const tagArgs = await tagArguments(target, record);
+  const response = await requestChatDataMain(
+    { ...tagArgs, previewBody: true },
+    "submodel",
+  );
+  if (response.type !== "success") {
+    throw new Error(
+      response.type === "fail"
+        ? response.result
+        : "Unable to prepare the submodel request",
+    );
+  }
+  const prepared = parsePreparedSubmodelRequest(response.result);
+  return {
+    url: prepared.url,
+    headers: prepared.headers ?? {},
+    body: prepared.body,
+  };
+}
+
+async function locateValidSubmissionSlot(
+  target: IllustrationTarget,
+  item: Illustration,
+): Promise<IllustrationRecord | null> {
+  const sql = await getSqlStorage();
+  const located = await readIllustrationMessage(
+    illustrationReader(sql),
+    target,
+  );
+  const latestItem = located?.message.illustrations?.find(
+    (entry) => entry.id === target.illustrationId,
+  );
+  if (
+    !located ||
+    !latestItem ||
+    !validIllustration(
+      located.message,
+      latestItem,
+      located.branchId,
+      item.version,
+    )
+  ) {
+    return null;
+  }
+  return {
+    message: located.message,
+    item: latestItem,
+    branchId: located.branchId,
+  };
+}
+
+async function prepareServerSubmission(
+  input: SubmissionInput,
+): Promise<IllustrationJobRequest | null> {
+  const { target, item, action, selectedImageId } = input;
+  const record = await locateValidSubmissionSlot(target, item);
+  if (!record) return null;
+  const tagRequest = await prepareTagRequest(target, record, action);
+  return {
+    ...target,
+    version: item.version,
+    action,
+    tagRequest,
+    selectedImageId,
+  } satisfies IllustrationJobRequest;
+}
+
+async function shouldIgnoreServerDispatchFailure(
+  target: IllustrationTarget,
+  error: unknown,
+): Promise<boolean> {
+  const recovered = await queryServerIllustration(target);
+  if (recovered) return true;
+  return (
+    !(error instanceof IllustrationRequestError) ||
+    !error.status ||
+    error.status >= 500
+  );
+}
+
+async function enqueueServerSubmission(
+  storage: NodeStorage,
+  input: SubmissionInput,
+): Promise<void> {
+  const { target, item } = input;
+  const key = illustrationJobKey(target);
+  await serverSubmissions.enqueue(`${key}:${item.version}`, async () => {
+    const prepared = await prepareServerSubmission(input);
+    if (!prepared) return;
+    try {
+      await serverRequest(storage, "/api/illustrations/jobs", prepared);
+    } catch (error) {
+      if (await shouldIgnoreServerDispatchFailure(target, error)) return;
+      throw error;
+    }
+  });
+}
+
+async function markSubmissionFailed(
+  target: IllustrationTarget,
+  version: number,
+  error: unknown,
+): Promise<void> {
+  await update(target, version, ({ item }) => {
+    item.status = "failed";
+    item.error = summarizeIllustrationError(error);
+    item.errorDetails = describeIllustrationError(error, "prepare");
+  });
 }
 
 /**
@@ -497,101 +551,106 @@ async function submit(
 ) {
   const key = illustrationJobKey(target);
   const sql = await getSqlStorage();
-  if (!(await sql.setting.get("useChatIllustrations"))) {
+  if (!(await chatIllustrationsEnabled(sql))) {
     contexts.delete(key);
     return;
   }
   if (submissions.has(key) || runner.has(target)) return;
   submissions.add(key);
-  let serverDispatched = false;
   try {
     const storage = forageStorage.realStorage;
     if (item.executor === "server" && storage instanceof NodeStorage) {
-      await serverSubmissions.enqueue(`${key}:${item.version}`, async () => {
-        const sql = await getSqlStorage();
-        const located = await readIllustrationMessage(
-          illustrationReader(sql),
-          target,
-        );
-        const latestItem = located?.message.illustrations?.find(
-          (i) => i.id === target.illustrationId,
-        );
-        if (
-          !located ||
-          !latestItem ||
-          !validIllustration(
-            located.message,
-            latestItem,
-            located.branchId,
-            item.version,
-          )
-        ) {
-          return;
-        }
-        const record = { ...located, item: latestItem };
-        let tagRequest: IllustrationJobRequest["tagRequest"];
-        if (
-          needsIllustrationTags(
-            record.item,
-            (await getSettings(target)).generationCount,
-            action,
-          )
-        ) {
-          const response = await requestChatDataMain(
-            { ...(await tagArguments(target, record)), previewBody: true },
-            "submodel",
-          );
-          if (response.type !== "success") {
-            throw new Error(
-              response.type === "fail"
-                ? response.result
-                : "Unable to prepare the submodel request",
-            );
-          }
-          const prepared = JSON.parse(response.result);
-          if (!prepared.url || !prepared.body) {
-            throw new Error(
-              "This submodel cannot prepare a server illustration request",
-            );
-          }
-          tagRequest = {
-            url: prepared.url,
-            headers: prepared.headers ?? {},
-            body: prepared.body,
-          };
-        }
-        serverDispatched = true;
-        await serverRequest(storage, "/api/illustrations/jobs", {
-          ...target,
-          version: item.version,
-          action,
-          tagRequest,
-          selectedImageId,
-        } satisfies IllustrationJobRequest);
-        // SQL realtime events carry all later progress, including completion after this client exits.
+      await enqueueServerSubmission(storage, {
+        target,
+        item,
+        action,
+        selectedImageId,
       });
-    } else await runner.run(target, item.version);
-  } catch (error) {
-    // An accepted server job outlives this request; a lost response must not fail it.
-    if (serverDispatched) {
-      const recovered = await queryServerIllustration(target);
-      if (
-        recovered ||
-        !(error instanceof IllustrationRequestError) ||
-        !error.status ||
-        error.status >= 500
-      ) {
-        return;
-      }
+    } else {
+      await runner.run(target, item.version);
     }
-    await update(target, item.version, ({ item }) => {
-      item.status = "failed";
-      item.error = summarizeIllustrationError(error);
-      item.errorDetails = describeIllustrationError(error, "prepare");
-    });
+  } catch (error) {
+    await markSubmissionFailed(target, item.version, error);
   } finally {
     submissions.delete(key);
     contexts.delete(key);
+  }
+}
+
+async function isGroupTarget(
+  sql: SqlStorage,
+  characterId: string,
+): Promise<boolean> {
+  const targetCharType = await sql.character
+    .read(characterId, "type")
+    .catch(() => null);
+  const targetCharTypeValue: string | undefined = targetCharType?.type;
+  return targetCharTypeValue === "group";
+}
+
+async function loadInitialAnswer(
+  target: Omit<IllustrationTarget, "illustrationId">,
+): Promise<{ chat: IllustrationChat; message: Message }> {
+  const resolved = await resolveTarget(target);
+  if (!resolved) {
+    throw new Error(`Illustration character not found: ${target.characterId}`);
+  }
+  const message = resolved.chat.message.find(
+    (entry) => entry.chatId === target.messageId,
+  );
+  if (!message) {
+    throw new Error(`Illustration message not found: ${target.messageId}`);
+  }
+  return { chat: resolved.chat, message };
+}
+
+async function refreshAnswerAfterRead(
+  sql: SqlStorage,
+  target: Omit<IllustrationTarget, "illustrationId">,
+  answerData: string,
+  branchId: string | undefined,
+): Promise<{ chat: IllustrationChat; message: Message } | null> {
+  const storedChat = await sql.chat
+    .read(target.chatId, "id", "activeBranchId")
+    .catch(() => null);
+  const refreshedChat = (await resolveTarget(target))?.chat;
+  const targetMessage = refreshedChat?.message.find(
+    (entry) => entry.chatId === target.messageId,
+  );
+  if (
+    !storedChat ||
+    !refreshedChat ||
+    !targetMessage ||
+    targetMessage.data !== answerData ||
+    refreshedChat.activeBranchId !== branchId
+  ) {
+    return null;
+  }
+  // SQL materializes a root branch before a newly created resident chat has its ID.
+  refreshedChat.activeBranchId ??= storedChat.activeBranchId;
+  if (refreshedChat.activeBranchId !== storedChat.activeBranchId) return null;
+  return { chat: refreshedChat, message: targetMessage };
+}
+
+async function schedulePreparedIllustrations(
+  target: Omit<IllustrationTarget, "illustrationId">,
+  chat: IllustrationChat,
+  message: Message,
+  context: IllustrationContext,
+): Promise<void> {
+  const executor = (await usesAppIllustrationExecutor()) ? "app" : "server";
+  const items = prepareIllustrations(
+    message,
+    chat.activeBranchId,
+    executor,
+    appRunId,
+  );
+  await commitChatMessages(target.chatId, [message], [], true);
+  for (const item of items) {
+    const slot = { ...target, illustrationId: item.id };
+    contexts.set(illustrationJobKey(slot), context);
+    // Queue every slot now; the executor processes image requests one at a time.
+    void submit(slot, item);
   }
 }
 
@@ -613,84 +672,102 @@ export async function enqueueAnswerIllustrations(
   target: Omit<IllustrationTarget, "illustrationId">,
   context: IllustrationContext,
 ) {
-  if (!(await (await getSqlStorage()).setting.get("useChatIllustrations"))) {
-    return;
-  }
+  const sql = await getSqlStorage();
+  if (!(await chatIllustrationsEnabled(sql))) return;
   const answerKey = JSON.stringify(target);
   if (scheduling.has(answerKey)) return;
   scheduling.add(answerKey);
   try {
-    const sql = await getSqlStorage();
-    const targetCharType = await sql.character
-      .read(target.characterId, "type")
-      .catch(() => null);
-    const targetCharTypeValue: string | undefined = targetCharType?.type;
-    if (targetCharTypeValue === "group") {
+    if (await isGroupTarget(sql, target.characterId)) {
       logger.warn(`targetChar type is group: ${target.characterId}`);
       return;
     }
-    const resolved = await resolveTarget(target);
-    if (!resolved) {
-      throw new Error(
-        `Illustration character not found: ${target.characterId}`,
-      );
-    }
-    const initialChat = resolved.chat;
-
-    let targetMessage = initialChat.message.find(
-      (message) => message.chatId === target.messageId,
+    const initial = await loadInitialAnswer(target);
+    if (!findIllustrationMarkers(initial.message.data).length) return;
+    const refreshed = await refreshAnswerAfterRead(
+      sql,
+      target,
+      initial.message.data,
+      initial.chat.activeBranchId,
     );
-    if (!targetMessage) {
-      throw new Error(`Illustration message not found: ${target.messageId}`);
-    }
-
-    //TODO 이 조건문은 enqueueAnswerIllustrations 함수 불러오기전에 했어야 합니다.
-    // if (
-    //   targetMessage.role !== "char" ||
-    //   !resolveIllustrationSettings(
-    //     appSettings.illustration,
-    //     targetChar.illustration,
-    //   ).enabled
-    // )
-    // return;
-    if (!findIllustrationMarkers(targetMessage.data).length) return;
-    const answerData = targetMessage.data;
-    const branchId = initialChat.activeBranchId;
-    const storedChat = await sql.chat
-      .read(target.chatId, "id", "activeBranchId")
-      .catch(() => null);
-    const refreshedChat = (await resolveTarget(target))?.chat;
-    targetMessage = refreshedChat?.message.find(
-      (message) => message.chatId === target.messageId,
+    if (!refreshed) return;
+    await schedulePreparedIllustrations(
+      target,
+      refreshed.chat,
+      refreshed.message,
+      context,
     );
-    if (
-      !storedChat ||
-      !refreshedChat ||
-      !targetMessage ||
-      targetMessage.data !== answerData ||
-      refreshedChat.activeBranchId !== branchId
-    ) {
-      return;
-    }
-    // SQL materializes a root branch before a newly created resident chat has its ID.
-    refreshedChat.activeBranchId ??= storedChat.activeBranchId;
-    if (refreshedChat.activeBranchId !== storedChat.activeBranchId) return;
-    const items = prepareIllustrations(
-      targetMessage,
-      refreshedChat.activeBranchId,
-      (await usesAppIllustrationExecutor()) ? "app" : "server",
-      appRunId,
-    );
-    await commitChatMessages(target.chatId, [targetMessage], [], true);
-    for (const item of items) {
-      const slot = { ...target, illustrationId: item.id };
-      contexts.set(illustrationJobKey(slot), context);
-      // Queue every slot now; the executor processes image requests one at a time.
-      void submit(slot, item);
-    }
   } finally {
     scheduling.delete(answerKey);
   }
+}
+
+async function locateActionSlot(
+  target: IllustrationTarget,
+): Promise<LocatedIllustration | null> {
+  const resolved = await resolveTarget(target);
+  const message = resolved?.chat.message.find(
+    (entry) => entry.chatId === target.messageId,
+  );
+  const item = message?.illustrations?.find(
+    (entry) => entry.id === target.illustrationId,
+  );
+  if (!resolved || !message || !item || !message.data.includes(item.token)) {
+    return null;
+  }
+  return { resolved, message, item };
+}
+
+async function refreshBusyServerSlot(
+  target: IllustrationTarget,
+  located: LocatedIllustration,
+): Promise<LocatedIllustration | null> {
+  const { item } = located;
+  if (
+    item.executor !== "server" ||
+    !isIllustrationBusy(item.status) ||
+    !(forageStorage.realStorage instanceof NodeStorage)
+  ) {
+    return located;
+  }
+  const status = await queryServerIllustration(target);
+  if (!status || isIllustrationBusy(status.illustration.status)) return null;
+  // Re-resolve after the query: realtime hydration may have replaced these objects.
+  return await locateActionSlot(target);
+}
+
+function resetRewrittenIllustration(item: Illustration): void {
+  retainIllustrationImageTags(item);
+  delete item.batch;
+  delete item.tags;
+  delete item.prompt;
+  delete item.negativePrompt;
+}
+
+async function prepareActionSlot(
+  target: IllustrationTarget,
+  located: LocatedIllustration,
+  action: IllustrationAction,
+  selectedImageId?: string,
+): Promise<void> {
+  const { resolved, message, item } = located;
+  if (action === "regenerate") {
+    prepareIllustrationRegeneration(
+      item,
+      selectedImageId,
+      (await getSettings(target)).generationCount,
+    );
+  }
+  item.version++;
+  if (action === "retry" && item.batch) item.batch.version = item.version;
+  item.branchId = resolved.chat.activeBranchId;
+  item.sourceHash = illustrationSourceHash(message);
+  item.status = "queued";
+  item.runId = appRunId;
+  item.executor = (await usesAppIllustrationExecutor()) ? "app" : "server";
+  delete item.error;
+  delete item.errorDetails;
+  if (action === "rewrite") resetRewrittenIllustration(item);
 }
 
 /**
@@ -713,63 +790,19 @@ export async function illustrationAction(
   action: IllustrationAction,
   selectedImageId?: string,
 ) {
-  if (!(await (await getSqlStorage()).setting.get("useChatIllustrations"))) {
-    return;
-  }
+  const sql = await getSqlStorage();
+  if (!(await chatIllustrationsEnabled(sql))) return;
   const key = illustrationJobKey(target);
   if (actions.has(key) || submissions.has(key) || runner.has(target)) return;
   actions.add(key);
   try {
-    let resolved = await resolveTarget(target);
-    let message = resolved?.chat.message.find(
-      (m) => m.chatId === target.messageId,
-    );
-    let item = message?.illustrations?.find(
-      (i) => i.id === target.illustrationId,
-    );
-    if (!resolved || !message || !item || !message.data.includes(item.token)) return;
-    if (
-      item.executor === "server" &&
-      isIllustrationBusy(item.status) &&
-      forageStorage.realStorage instanceof NodeStorage
-    ) {
-      const status = await queryServerIllustration(target);
-      if (!status || isIllustrationBusy(status.illustration.status)) return;
-      // Re-resolve after the query: realtime hydration may have replaced these objects.
-      resolved = await resolveTarget(target);
-      message = resolved?.chat.message.find(
-        (m) => m.chatId === target.messageId,
-      );
-      item = message?.illustrations?.find(
-        (i) => i.id === target.illustrationId,
-      );
-      if (!resolved || !message || !item || !message.data.includes(item.token)) return;
-    }
-    if (action === "regenerate") {
-      prepareIllustrationRegeneration(
-        item,
-        selectedImageId,
-        (await getSettings(target)).generationCount,
-      );
-    }
-    item.version++;
-    if (action === "retry" && item.batch) item.batch.version = item.version;
-    item.branchId = resolved.chat.activeBranchId;
-    item.sourceHash = illustrationSourceHash(message);
-    item.status = "queued";
-    item.runId = appRunId;
-    item.executor = (await usesAppIllustrationExecutor()) ? "app" : "server";
-    delete item.error;
-    delete item.errorDetails;
-    if (action === "rewrite") {
-      retainIllustrationImageTags(item);
-      delete item.batch;
-      delete item.tags;
-      delete item.prompt;
-      delete item.negativePrompt;
-    }
-    await commitChatMessages(target.chatId, [message], [], true);
-    void submit(target, item, action, selectedImageId);
+    const initial = await locateActionSlot(target);
+    if (!initial) return;
+    const located = await refreshBusyServerSlot(target, initial);
+    if (!located) return;
+    await prepareActionSlot(target, located, action, selectedImageId);
+    await commitChatMessages(target.chatId, [located.message], [], true);
+    void submit(target, located.item, action, selectedImageId);
   } finally {
     actions.delete(key);
   }
@@ -802,7 +835,7 @@ export async function queryServerIllustration(
       // Re-resolve after the request: SSE hydration may have replaced the message.
       const resolved = await resolveTarget(target);
       const resident = resolved?.chat.message.find(
-        (m) => m.chatId === target.messageId,
+        (message) => message.chatId === target.messageId,
       );
       if (resident && resolved) {
         applyIllustrationProgress(
@@ -829,13 +862,17 @@ const progressRefreshes = new Map<
   { dirty: boolean; task: Promise<void> }
 >();
 
+function isRefreshDirty(refresh: { dirty: boolean }): boolean {
+  return refresh.dirty;
+}
+
 export async function refreshServerIllustration(
   target: IllustrationTarget,
 ): Promise<void> {
   const resolved = await resolveTarget(target);
   const item = resolved?.chat.message
-    .find((m) => m.chatId === target.messageId)
-    ?.illustrations?.find((i) => i.id === target.illustrationId);
+    .find((message) => message.chatId === target.messageId)
+    ?.illustrations?.find((entry) => entry.id === target.illustrationId);
   if (item?.executor !== "server") return Promise.resolve();
   const key = illustrationJobKey(target);
   const pending = progressRefreshes.get(key);
@@ -848,12 +885,50 @@ export async function refreshServerIllustration(
     do {
       refresh.dirty = false;
       await queryServerIllustration(target);
-    } while (refresh.dirty);
+    } while (isRefreshDirty(refresh));
   })().finally(() => {
     progressRefreshes.delete(key);
   });
   progressRefreshes.set(key, refresh);
   return refresh.task;
+}
+
+function isTargetPending(target: IllustrationTarget): boolean {
+  const answerKey = JSON.stringify({
+    characterId: target.characterId,
+    chatId: target.chatId,
+    messageId: target.messageId,
+  });
+  return (
+    scheduling.has(answerKey) ||
+    submissions.has(illustrationJobKey(target)) ||
+    runner.has(target)
+  );
+}
+
+async function locateRecoverSlot(
+  target: IllustrationTarget,
+): Promise<{ message: Message; item: Illustration } | null> {
+  const resolved = await resolveTarget(target);
+  const message = resolved?.chat.message.find(
+    (entry) => entry.chatId === target.messageId,
+  );
+  const item = message?.illustrations?.find(
+    (entry) => entry.id === target.illustrationId,
+  );
+  if (!message || !item || !isIllustrationBusy(item.status)) return null;
+  return { message, item };
+}
+
+async function markInterruptedIllustration(
+  target: IllustrationTarget,
+  message: Message,
+  item: Illustration,
+): Promise<void> {
+  item.status = "interrupted";
+  item.error = "Illustration interrupted. Retry to continue.";
+  delete item.errorDetails;
+  await commitChatMessages(target.chatId, [message], [], true);
 }
 
 /**
@@ -866,37 +941,13 @@ export async function refreshServerIllustration(
  * 한국어: 서버 작업은 조회하고 중단된 앱 작업은 interrupted로 표시해 사용자 재시도를 기다리는 방식.
  */
 export async function recoverIllustration(target: IllustrationTarget) {
-  const resolved = await resolveTarget(target);
-  const message = resolved?.chat.message.find(
-    (m) => m.chatId === target.messageId,
-  );
-  const item = message?.illustrations?.find(
-    (i) => i.id === target.illustrationId,
-  );
-  if (
-    !message ||
-    !item ||
-    !isIllustrationBusy(item.status) ||
-    scheduling.has(
-      JSON.stringify({
-        characterId: target.characterId,
-        chatId: target.chatId,
-        messageId: target.messageId,
-      }),
-    ) ||
-    submissions.has(illustrationJobKey(target)) ||
-    runner.has(target)
-  ) {
-    return;
-  }
-  if (item.executor === "server") {
+  const located = await locateRecoverSlot(target);
+  if (!located || isTargetPending(target)) return;
+  if (located.item.executor === "server") {
     await queryServerIllustration(target, true);
     return;
   }
   if (!runner.has(target)) {
-    item.status = "interrupted";
-    item.error = "Illustration interrupted. Retry to continue.";
-    delete item.errorDetails;
-    await commitChatMessages(target.chatId, [message], [], true);
+    await markInterruptedIllustration(target, located.message, located.item);
   }
 }

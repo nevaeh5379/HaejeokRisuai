@@ -4,41 +4,57 @@ import {
   type IllustrationMessage,
 } from "@risuai/protocol/src/illustration.ts";
 
+function hasRejectedTransition(
+  message: IllustrationMessage,
+  incoming: Illustration,
+  current: Illustration,
+  branchId?: string,
+): boolean {
+  return (
+    incoming.version < current.version ||
+    incoming.branchId !== branchId ||
+    incoming.sourceHash !== illustrationSourceHash(message) ||
+    message.data.split(current.token).length !== 2
+  );
+}
+
+function collectImageIds(incoming: Illustration): Set<string> {
+  return new Set([
+    ...(incoming.imageIds ?? []),
+    ...(incoming.imageId ? [incoming.imageId] : []),
+  ]);
+}
+
+function hasStaleSameVersionUpdate(
+  incoming: Illustration,
+  current: Illustration,
+): boolean {
+  if (incoming.version !== current.version) return false;
+  if ((incoming.progress ?? 0) < (current.progress ?? 0)) return true;
+  const images = collectImageIds(incoming);
+  return [
+    ...(current.imageIds ?? []),
+    ...(current.imageId ? [current.imageId] : []),
+  ].some((id) => !images.has(id));
+}
+
 /** Merges one committed slot without fetching/replacing the whole chat or reverting a newer snapshot. */
 export function applyIllustrationProgress(
   message: IllustrationMessage,
   incoming: Illustration,
   branchId?: string,
 ): boolean {
-  const index =
-    message.illustrations?.findIndex((item) => item.id === incoming.id) ?? -1;
+  const illustrations = message.illustrations;
+  if (!illustrations) return false;
+  const index = illustrations.findIndex((item) => item.id === incoming.id);
   if (index < 0) return false;
-  const current = message.illustrations![index];
-  if (
-    incoming.version < current.version ||
-    incoming.branchId !== branchId ||
-    incoming.sourceHash !== illustrationSourceHash(message) ||
-    message.data.split(current.token).length !== 2
-  ) {
+  const current = illustrations[index];
+  if (hasRejectedTransition(message, incoming, current, branchId)) {
     return false;
   }
-  if (incoming.version === current.version) {
-    if ((incoming.progress ?? 0) < (current.progress ?? 0)) return false;
-    const images = new Set([
-      ...(incoming.imageIds ?? []),
-      ...(incoming.imageId ? [incoming.imageId] : []),
-    ]);
-    if (
-      [
-        ...(current.imageIds ?? []),
-        ...(current.imageId ? [current.imageId] : []),
-      ].some((id) => !images.has(id))
-    ) {
-      return false;
-    }
-  }
+  if (hasStaleSameVersionUpdate(incoming, current)) return false;
   message.data = message.data.replace(current.token, incoming.token);
-  message.illustrations![index] = incoming;
+  illustrations[index] = incoming;
   return true;
 }
 

@@ -1,8 +1,6 @@
 import { writable } from "svelte/store";
 import {
   beginChatGeneration,
-  chatProcessStage,
-  doingChat,
   endChatGeneration,
 } from "./chat/runtimeState";
 export { chatProcessStage, doingChat } from "./chat/runtimeState";
@@ -52,28 +50,45 @@ const localChatExecutor = createLocalChatExecutor({
   },
 });
 
-export async function sendChat(
-  chatProcessIndex = -1,
-  arg: ChatSendOptions = {},
-): Promise<boolean> {
-  const keepAlive = !arg.preview && !arg.previewPrompt;
-  const targetCharacterId = arg.targetCharacterId ?? activeSelection.chaId ?? undefined;
+interface SendTargets {
+  targetCharacterId: string | undefined;
+  targetChatId: string | undefined;
+}
+
+interface SendState extends SendTargets {
+  arg: ChatSendOptions;
+  chatProcessIndex: number;
+  keepAlive: boolean;
+  locked: boolean;
+  controller: AbortController | null;
+  signal: AbortSignal | undefined;
+  forwardAbort: () => void;
+  lifecycleId: string | null;
+}
+
+function resolveSendTargets(arg: ChatSendOptions): SendTargets {
+  const targetCharacterId =
+    arg.targetCharacterId ?? activeSelection.chaId ?? undefined;
   if (targetCharacterId && targetCharacterId !== activeSelection.chaId) {
     selectCharacter(targetCharacterId);
   }
-  const targetChatId = arg.targetChatId ?? activeSelection.chatId ?? undefined;
+  const targetChatId =
+    arg.targetChatId ?? activeSelection.chatId ?? undefined;
   if (targetChatId && targetChatId !== activeSelection.chatId) {
     selectChat(targetChatId);
   }
-  const sql = await getSqlStorage();
-  const presetChain =
-    chatProcessIndex === -1
-      ? await sql.setting.get("presetChain")
-      : undefined;
-  const locked =
-    keepAlive && targetChatId ? beginChatGeneration(targetChatId) : false;
-  if (keepAlive && targetChatId && !locked) return false;
+  return { targetCharacterId, targetChatId };
+}
 
+function createSendAbortState(
+  locked: boolean,
+  targetChatId: string | undefined,
+  arg: ChatSendOptions,
+): {
+  controller: AbortController | null;
+  signal: AbortSignal | undefined;
+  forwardAbort: () => void;
+} {
   const controller = locked ? new AbortController() : null;
   const forwardAbort = () => controller?.abort();
   if (arg.signal?.aborted) forwardAbort();
@@ -84,63 +99,133 @@ export async function sendChat(
       lifecycleId: () => getActiveNodeGenerationLifecycleId(targetChatId),
     });
   }
+  return {
+    controller,
+    signal: controller?.signal ?? arg.signal,
+    forwardAbort,
+  };
+}
 
-  const signal = controller?.signal ?? arg.signal;
+async function beginSendLifecycle(state: SendState): Promise<string | null> {
   let lifecycleId: string | null = null;
+  if (state.locked && state.targetChatId) {
+    lifecycleId = await beginNodeGenerationLifecycle(
+      state.targetChatId,
+      state.signal,
+    );
+  }
+  if (state.keepAlive) {
+    // Ask while we are still inside the send gesture: browsers drop the
+    // notification permission prompt once the tab is backgrounded.
+    // Both calls cross the native bridge; the lifecycle helpers bound
+    // their bridge calls internally, so a vendor ROM hang cannot leave
+    // the generation lock held forever.
+    await ensureChatNotificationPermission();
+    await beginNativeChatRequest();
+  }
+  return lifecycleId;
+}
+
+async function executeSend(
+  state: SendState,
+  serializeForPresetChain: boolean,
+): Promise<boolean> {
+  const result = await runWithPresetChainGenerationGate(
+    serializeForPresetChain,
+    async () => {
+      if (state.signal?.aborted) return false;
+      return localChatExecutor.execute(state.chatProcessIndex, {
+        ...state.arg,
+        signal: state.signal,
+        targetCharacterId: state.targetCharacterId,
+        targetChatId: state.targetChatId,
+      });
+    },
+  );
+  return state.signal?.aborted ? false : result;
+}
+
+async function cleanupSend(state: SendState): Promise<void> {
+  state.arg.signal?.removeEventListener("abort", state.forwardAbort);
+  if (state.controller && state.targetChatId) {
+    localGenerationController.unregister(state.targetChatId, state.controller);
+  }
+
+  if (state.locked && state.targetChatId) {
+    endChatGeneration(state.targetChatId);
+  }
+  if (state.targetChatId) {
+    await boundedNativeCall(
+      endNodeGenerationLifecycle(
+        state.targetChatId,
+        state.lifecycleId,
+        state.signal?.aborted === true,
+      ),
+      NATIVE_BRIDGE_TIMEOUT_MS,
+    );
+  }
+
+  if (state.keepAlive)
+  // endNativeChatRequest bounds its bridge call internally.
+  {
+    await endNativeChatRequest();
+  }
+}
+
+async function readPresetChain(
+  sql: Awaited<ReturnType<typeof getSqlStorage>>,
+  chatProcessIndex: number,
+): Promise<string | undefined> {
+  if (chatProcessIndex !== -1) return undefined;
+  return await sql.setting.get("presetChain");
+}
+
+function createSendState(
+  arg: ChatSendOptions,
+  chatProcessIndex: number,
+): SendState | null {
+  const keepAlive = !arg.preview && !arg.previewPrompt;
+  const targets = resolveSendTargets(arg);
+  const locked =
+    keepAlive && targets.targetChatId
+      ? beginChatGeneration(targets.targetChatId)
+      : false;
+  if (keepAlive && targets.targetChatId && !locked) return null;
+  const abortState = createSendAbortState(
+    locked,
+    targets.targetChatId,
+    arg,
+  );
+  return {
+    ...targets,
+    arg,
+    chatProcessIndex,
+    keepAlive,
+    locked,
+    controller: abortState.controller,
+    signal: abortState.signal,
+    forwardAbort: abortState.forwardAbort,
+    lifecycleId: null,
+  };
+}
+
+export async function sendChat(
+  chatProcessIndex = -1,
+  arg: ChatSendOptions = {},
+): Promise<boolean> {
+  const sql = await getSqlStorage();
+  const presetChain = await readPresetChain(sql, chatProcessIndex);
+  const state = createSendState(arg, chatProcessIndex);
+  if (!state) return false;
   const serializeForPresetChain =
     chatProcessIndex === -1 && Boolean(presetChain?.trim());
   try {
-    if (locked && targetChatId) {
-      lifecycleId = await beginNodeGenerationLifecycle(targetChatId, signal);
-    }
-
-    if (keepAlive) {
-      // Ask while we are still inside the send gesture: browsers drop the
-      // notification permission prompt once the tab is backgrounded.
-      // Both calls cross the native bridge; the lifecycle helpers bound
-      // their bridge calls internally, so a vendor ROM hang cannot leave
-      // the generation lock held forever.
-      await ensureChatNotificationPermission();
-      await beginNativeChatRequest();
-    }
-    const result = await runWithPresetChainGenerationGate(
-      serializeForPresetChain,
-      async () => {
-        if (signal?.aborted) return false;
-        return localChatExecutor.execute(chatProcessIndex, {
-          ...arg,
-          signal,
-          targetCharacterId,
-          targetChatId,
-        });
-      },
-    );
-    return signal?.aborted ? false : result;
+    state.lifecycleId = await beginSendLifecycle(state);
+    return await executeSend(state, serializeForPresetChain);
   } catch (error) {
-    reportNodeGenerationFailure(targetChatId, error);
+    reportNodeGenerationFailure(state.targetChatId, error);
     throw error;
   } finally {
-    arg.signal?.removeEventListener("abort", forwardAbort);
-    if (controller && targetChatId) {
-      localGenerationController.unregister(targetChatId, controller);
-    }
-
-    if (locked && targetChatId) endChatGeneration(targetChatId);
-    if (targetChatId) {
-      await boundedNativeCall(
-        endNodeGenerationLifecycle(
-          targetChatId,
-          lifecycleId,
-          signal?.aborted === true,
-        ),
-        NATIVE_BRIDGE_TIMEOUT_MS,
-      );
-    }
-
-    if (keepAlive)
-    // endNativeChatRequest bounds its bridge call internally.
-    {
-      await endNativeChatRequest();
-    }
+    await cleanupSend(state);
   }
 }
