@@ -65,7 +65,7 @@ function setNestedObjectValue<T extends object>(
   value: unknown,
 ): T {
   const [head, ...rest] = parts;
-  if (!head) return obj;
+  if (!head || BLOCKED_NESTED_KEYS.has(head)) return obj;
   if (rest.length === 0) return { ...obj, [head]: value };
 
   const child = readChildObject(obj, head);

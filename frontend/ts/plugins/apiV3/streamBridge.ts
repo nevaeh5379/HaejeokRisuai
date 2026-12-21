@@ -3,7 +3,14 @@ import {
   parseStreamPortRef,
   plainObjectEntries,
   type DynamicValue,
+  type StreamPortRef,
 } from "./rpcTypes";
+
+const BLOCKED_OBJECT_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
 
 export interface StreamPortResult {
   result: unknown;
@@ -257,10 +264,35 @@ export function replaceStreamsWithPorts(
   const entries = plainObjectEntries(obj);
   if (entries) {
     const out: { [key: string]: DynamicValue } = {};
-    for (const [key, value] of entries) out[key] = replace(value);
+    for (const [key, value] of entries) {
+      if (BLOCKED_OBJECT_KEYS.has(key)) continue;
+      out[key] = replace(value);
+    }
     return { result: out, ports, cleanups };
   }
   return { result: obj, ports, cleanups };
+}
+
+/**
+ * Safely resolves a transferred MessagePort by validated integer index.
+ * 검증된 정수 인덱스로 전달된 MessagePort를 안전하게 조회함.
+ */
+function resolveStreamPort(
+  ref: StreamPortRef,
+  ports: readonly MessagePort[],
+): MessagePort {
+  if (
+    !Number.isInteger(ref.portIndex) ||
+    ref.portIndex < 0 ||
+    ref.portIndex >= ports.length
+  ) {
+    throw new Error(`Stream port at index ${ref.portIndex} not received`);
+  }
+  const port = ports.at(ref.portIndex);
+  if (!(port instanceof MessagePort)) {
+    throw new Error(`Stream port at index ${ref.portIndex} is not a MessagePort`);
+  }
+  return port;
 }
 
 /**
@@ -283,10 +315,7 @@ function reconstructStreamValue(
 ): unknown {
   const ref = parseStreamPortRef(value);
   if (!ref) return value;
-  if (ref.portIndex < 0 || ref.portIndex >= ports.length) {
-    throw new Error(`Stream port at index ${ref.portIndex} not received`);
-  }
-  const port = ports[ref.portIndex];
+  const port = resolveStreamPort(ref, ports);
   let cleanup: (() => void) | null = null;
   const unregister = (): void => {
     if (cleanup) {
@@ -354,6 +383,7 @@ export function reconstructStreamsFromPorts(
   if (!entries) return obj;
   const out: { [key: string]: DynamicValue } = {};
   for (const [key, value] of entries) {
+    if (BLOCKED_OBJECT_KEYS.has(key)) continue;
     out[key] = reconstructStreamValue(value, ports, activeCleanups);
   }
   return out;

@@ -46,7 +46,7 @@ export const abortSignalRefSchema = z.object({
 
 export const streamPortRefSchema = z.object({
   __type: z.literal("STREAM_PORT"),
-  portIndex: z.number(),
+  portIndex: z.number().int().nonnegative(),
 });
 
 export type RemoteRef = z.infer<typeof remoteRefSchema>;
