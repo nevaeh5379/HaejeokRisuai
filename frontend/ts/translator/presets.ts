@@ -3,9 +3,11 @@ import {
   encode as encodeMsgpack,
 } from "msgpackr/index-no-eval";
 import * as fflate from "fflate";
+import * as v from "valibot";
 import { decodeRPack, encodeRPack } from "src/ts/rpack/rpack_js.js";
 
 import type { TranslatorPreset } from "../../../shared/protocol/domain/translatorPresets.ts";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 
 export interface TranslatorPresetStateLike {
@@ -27,18 +29,25 @@ export const translatorPresetFileExtension = "risutl";
 export const translatorPresetImportExtensions = [translatorPresetFileExtension];
 const translatorPresetEncryptionKey = "risutl";
 
-function isRecord(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null;
-}
-
-function isTranslatorPresetValue(value: unknown): value is TranslatorPreset {
-  return (
-    isRecord(value) &&
-    typeof value.name === "string" &&
-    typeof value.prompt === "string" &&
-    typeof value.maxResponse === "number" &&
-    Number.isFinite(value.maxResponse)
-  );
+/**
+ * Parses an unknown value into a validated translator preset, or `null`.
+ * 알 수 없는 값을 검증된 번역사 프리셋으로 파싱하며, 실패 시 `null`을 반환합니다.
+ */
+function parseTranslatorPresetValue(value: unknown): TranslatorPreset | null {
+  if (typeof value !== "object" || value === null) return null;
+  if (
+    !("name" in value) ||
+    !("prompt" in value) ||
+    !("maxResponse" in value)
+  ) {
+    return null;
+  }
+  const { name, prompt, maxResponse } = value;
+  if (typeof name !== "string" || typeof prompt !== "string") return null;
+  if (typeof maxResponse !== "number" || !Number.isFinite(maxResponse)) {
+    return null;
+  }
+  return { name, prompt, maxResponse };
 }
 
 function getBytes(value: unknown): Uint8Array | null {
@@ -53,15 +62,22 @@ function getBytes(value: unknown): Uint8Array | null {
   return null;
 }
 
-function isEncryptedTranslatorPresetFile(
-  value: unknown,
-): value is EncryptedTranslatorPresetFile {
-  return (
-    isRecord(value) &&
-    value.translatorPresetVersion === 1 &&
-    value.type === "translator-preset" &&
-    getBytes(value.preset) !== null
-  );
+/**
+ * Parses an unknown container into the encrypted preset byte payload, or `null`.
+ * 알 수 없는 컨테이너를 암호화된 프리셋 바이트 페이로드로 파싱하며, 실패 시 `null`을 반환합니다.
+ */
+function parseEncryptedTranslatorPresetFile(value: unknown): Uint8Array | null {
+  if (typeof value !== "object" || value === null) return null;
+  if (
+    !("translatorPresetVersion" in value) ||
+    !("type" in value) ||
+    !("preset" in value)
+  ) {
+    return null;
+  }
+  if (value.translatorPresetVersion !== 1) return null;
+  if (value.type !== "translator-preset") return null;
+  return getBytes(value.preset);
 }
 
 function getDefaultTranslatorPreset(
@@ -82,8 +98,14 @@ function getNormalizedTranslatorPresetName(
   return `Preset ${index + 1}`;
 }
 
+const CONTROL_CHAR_RANGE = "\\u0000-\\u001f";
+const INVALID_FILE_NAME_CHARS = new RegExp(
+  `[<>:"/\\\\|?*${CONTROL_CHAR_RANGE}]`,
+  "g",
+);
+
 function sanitizeFileNamePart(value: string): string {
-  const sanitized = value.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim();
+  const sanitized = value.replace(INVALID_FILE_NAME_CHARS, "_").trim();
   return sanitized.length > 0 ? sanitized : "preset";
 }
 
@@ -112,7 +134,7 @@ export function normalizeTranslatorPresetState<
       : [defaultPreset];
 
   const normalizedPresets = sourcePresets.map((preset, index) => {
-    const normalizedPreset = isRecord(preset) ? preset : {};
+    const normalizedPreset: JsonObject = parseJsonObject(preset) ?? {};
     return createTranslatorPreset(
       getNormalizedTranslatorPresetName(normalizedPreset.name, index),
       normalizedPreset,
@@ -138,13 +160,14 @@ export function syncCurrentTranslatorPresetToLegacyFields<
   T extends TranslatorPresetStateLike,
 >(state: T): T {
   const preset = state.translatorPresets?.[state.translatorPresetId ?? 0];
+  const parsedPreset = parseTranslatorPresetValue(preset);
 
-  if (!isTranslatorPresetValue(preset)) {
+  if (parsedPreset === null) {
     return normalizeTranslatorPresetState(state);
   }
 
-  state.translatorPrompt = preset.prompt;
-  state.translatorMaxResponse = preset.maxResponse;
+  state.translatorPrompt = parsedPreset.prompt;
+  state.translatorMaxResponse = parsedPreset.maxResponse;
 
   return state;
 }
@@ -160,22 +183,29 @@ export function getCurrentTranslatorPresetFromState<
   const preset = Array.isArray(state.translatorPresets)
     ? state.translatorPresets[presetId]
     : undefined;
+  const parsedPreset = parseTranslatorPresetValue(preset);
 
-  if (!isTranslatorPresetValue(preset)) {
+  if (parsedPreset === null) {
     const normalizedState = normalizeTranslatorPresetState(state);
     const normalizedPreset =
       normalizedState.translatorPresets?.[
         normalizedState.translatorPresetId ?? 0
       ];
-    return isTranslatorPresetValue(normalizedPreset)
-      ? normalizedPreset
-      : getDefaultTranslatorPreset(normalizedState);
+    const parsedNormalized = parseTranslatorPresetValue(normalizedPreset);
+    return parsedNormalized ?? getDefaultTranslatorPreset(normalizedState);
   }
 
-  state.translatorPrompt = preset.prompt;
-  state.translatorMaxResponse = preset.maxResponse;
+  state.translatorPrompt = parsedPreset.prompt;
+  state.translatorMaxResponse = parsedPreset.maxResponse;
 
-  return preset;
+  return parsedPreset;
+}
+
+async function decodeRPackBytes(data: Uint8Array): Promise<Uint8Array> {
+  const decoded: unknown = await decodeRPack(data);
+  const parsed = v.safeParse(v.instance(Uint8Array), decoded);
+  if (!parsed.success) throw new Error("Invalid translator preset file.");
+  return parsed.output;
 }
 
 async function decodeEncryptedTranslatorPresetFile(
@@ -183,7 +213,7 @@ async function decodeEncryptedTranslatorPresetFile(
 ): Promise<TranslatorPreset> {
   let encodedPreset: Uint8Array;
   try {
-    encodedPreset = await decodeRPack(data);
+    encodedPreset = await decodeRPackBytes(data);
   } catch {
     throw new Error("Invalid translator preset file.");
   }
@@ -196,11 +226,7 @@ async function decodeEncryptedTranslatorPresetFile(
     throw new Error("Invalid translator preset file.");
   }
 
-  if (!isEncryptedTranslatorPresetFile(decodedContainer)) {
-    throw new Error("Invalid translator preset file.");
-  }
-
-  const encryptedPreset = getBytes(decodedContainer.preset);
+  const encryptedPreset = parseEncryptedTranslatorPresetFile(decodedContainer);
 
   if (!encryptedPreset) throw new Error("Invalid translator preset file.");
 
@@ -218,13 +244,16 @@ async function decodeEncryptedTranslatorPresetFile(
 
   const parsedPreset: unknown = decodeMsgpack(new Uint8Array(decryptedPreset));
 
-  if (!isTranslatorPresetValue(parsedPreset)) {
+  const validatedPreset = parseTranslatorPresetValue(parsedPreset);
+  if (validatedPreset === null) {
     throw new Error("Invalid translator preset file.");
   }
 
   return createTranslatorPreset(
-    parsedPreset.name.trim().length > 0 ? parsedPreset.name : "Imported Preset",
-    parsedPreset,
+    validatedPreset.name.trim().length > 0
+      ? validatedPreset.name
+      : "Imported Preset",
+    validatedPreset,
   );
 }
 

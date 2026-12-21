@@ -38,9 +38,18 @@ export function getActiveLocalBackupOperation(): ActiveOperation | null {
 }
 
 function defaultLockManager(): CrossContextLockManager | null {
-  const locks = globalThis.navigator?.locks;
-  if (!locks || typeof locks.request !== "function") return null;
-  return locks as unknown as CrossContextLockManager;
+  const locks = globalThis.navigator.locks;
+  if (typeof locks !== "object" || typeof locks.request !== "function") {
+    return null;
+  }
+  return {
+    request: <T>(
+      name: string,
+      options: { mode: "exclusive"; ifAvailable: true },
+      callback: (lock: object | null) => Promise<T> | T,
+    ): Promise<T> =>
+      locks.request(name, options, callback),
+  };
 }
 
 async function runInProcess<T>(

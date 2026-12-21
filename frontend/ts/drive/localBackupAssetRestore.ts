@@ -4,10 +4,17 @@ import {
   writeItemsConcurrently,
   type RestoredAssetBatch,
 } from "@risuai/backup-core/restoreBatch";
+import * as v from "valibot";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { forageStorage } from "../core/globalApi.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
 
 export type LocalBackupAssetRestoreMode = "node" | "tauri" | "browser";
+
+interface ForageIdbInfo {
+  db: IDBDatabase;
+  storeName: string;
+}
 
 async function writeTauriAssetBatch(
   batch: RestoredAssetBatch,
@@ -42,25 +49,27 @@ async function writeTauriAssetBatch(
   );
 }
 
-async function getLocalForageIdb(): Promise<{
-  db: IDBDatabase;
-  storeName: string;
-} | null> {
+/**
+ * Parses forage's private `_dbInfo` record into a validated IndexedDB handle.
+ * 포리지의 비공개 `_dbInfo` 레코드를 검증된 IndexedDB 핸들로 파싱합니다.
+ */
+function parseForageIdbInfo(value: unknown): ForageIdbInfo | null {
+  if (typeof IDBDatabase !== "function") return null;
+  const schema = v.object({
+    db: v.instance(IDBDatabase),
+    storeName: v.string(),
+  });
+  const parsed = v.safeParse(schema, value);
+  return parsed.success ? parsed.output : null;
+}
+
+async function getLocalForageIdb(): Promise<ForageIdbInfo | null> {
   try {
-    const storage: {
-      ready?: () => Promise<void>;
-      _dbInfo?: { db?: IDBDatabase; storeName?: string };
-    } = forageStorage.realStorage as {
-      ready?: () => Promise<void>;
-      _dbInfo?: { db?: IDBDatabase; storeName?: string };
-    };
-    if (typeof storage.ready !== "function") return null;
-    await storage.ready();
-    const dbInfo: { db?: IDBDatabase; storeName?: string } | undefined =
-      storage._dbInfo;
-    return dbInfo?.db && dbInfo.storeName
-      ? { db: dbInfo.db, storeName: dbInfo.storeName }
-      : null;
+    const storage: object = forageStorage.realStorage;
+    const ready = objectProperty(storage, "ready");
+    if (typeof ready !== "function") return null;
+    await ready.call(storage);
+    return parseForageIdbInfo(objectProperty(storage, "_dbInfo"));
   } catch {
     return null;
   }
@@ -83,8 +92,7 @@ async function writeBrowserAssetBatch(
 ): Promise<void> {
   const entries: Array<[string, Uint8Array]> = Array.from(batch);
   try {
-    const idb: { db: IDBDatabase; storeName: string } | null =
-      await getLocalForageIdb();
+    const idb: ForageIdbInfo | null = await getLocalForageIdb();
     if (idb) {
       await new Promise<void>((resolve, reject): void => {
         const transaction: IDBTransaction = idb.db.transaction(
@@ -129,7 +137,11 @@ export function createLocalBackupAssetBatchWriter(
       64,
       64 * 1024 * 1024,
       async (batch: RestoredAssetBatch): Promise<void> => {
-        await (forageStorage.realStorage as NodeStorage).setItems(batch);
+        const storage = forageStorage.realStorage;
+        if (!(storage instanceof NodeStorage)) {
+          throw new Error("Node backup restore requires NodeStorage");
+        }
+        await storage.setItems(batch);
       },
     );
   }

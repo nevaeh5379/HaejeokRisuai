@@ -6,11 +6,10 @@ import {
   alertStore,
   alertProgress,
 } from "../gui/alert";
-import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import { createDatabaseSnapshot } from "../storage/database/databaseSnapshot";
 
 import { forageStorage, getUncleanables, openURL } from "../core/globalApi.svelte";
-import { isNodeServer, isTauri } from "src/ts/core/platform";
+import { isTauri } from "src/ts/core/platform";
 import {
   BaseDirectory,
   exists,
@@ -34,92 +33,165 @@ import {
   listColdDataKeys,
   setColdStorageItem,
 } from "../process/coldstorage/coldstorage.svelte";
-import { NodeStorage } from "../storage/files/nodeStorage";
+import * as v from "valibot";
 import {
   buildPortableLocalBackupDatabase,
   createBackupDatabaseSnapshot,
 } from "./backuplocal";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 
-export async function checkDriver(
-  type: "save" | "load" | "loadtauri" | "savetauri" | "reftoken",
-) {
-  const CLIENT_ID =
-    "580075990041-l26k2d3c0nemmqiu3d3aag01npfrkn76.apps.googleusercontent.com";
-  const REDIRECT_URI =
+type DriveFile = {
+  mimeType: string;
+  name: string;
+  id: string;
+};
+
+type DriveAuthType = "save" | "load" | "loadtauri" | "savetauri" | "reftoken";
+
+type DriveLoadMode = "backup" | "sync";
+
+interface DriveDatabaseCandidate {
+  file: DriveFile;
+  timestamp: number;
+}
+
+interface DriveImageRestoreContext {
+  accessToken: string;
+  files: DriveFile[];
+  mode: DriveLoadMode;
+  fileNames: string[];
+  imageCount: number;
+  checkImageExists: (images: string) => Promise<boolean>;
+}
+
+const DriveFileSchema = v.object({
+  mimeType: v.optional(v.string()),
+  name: v.string(),
+  id: v.string(),
+});
+
+const CLIENT_ID =
+  "580075990041-l26k2d3c0nemmqiu3d3aag01npfrkn76.apps.googleusercontent.com";
+const SCOPE =
+  "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata";
+
+function buildAuthorizationUrl(state: string, encodedRedirectUri: string) {
+  return `https://accounts.google.com/o/oauth2/auth?client_id=${CLIENT_ID}&redirect_uri=${encodedRedirectUri}&scope=${SCOPE}&response_type=code&state=${state}`;
+}
+
+/**
+ * Builds the Google authorization URL for the requested drive operation.
+ * 요청된 드라이브 작업에 대한 Google 인증 URL을 생성합니다.
+ */
+function buildDriveAuthorizationUrl(type: DriveAuthType): string {
+  const redirectUri =
     type === "reftoken" ? "https://sv.risuai.xyz/drive" : "https://risuai.xyz/";
-  const SCOPE =
-    "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata";
-  const encodedRedirectUri = encodeURIComponent(REDIRECT_URI);
-  const authorizationUrl = `https://accounts.google.com/o/oauth2/auth?client_id=${CLIENT_ID}&redirect_uri=${encodedRedirectUri}&scope=${SCOPE}&response_type=code&state=${type}`;
+  return buildAuthorizationUrl(type, encodeURIComponent(redirectUri));
+}
 
-  if (type === "reftoken") {
-    const authorizationUrl = `https://accounts.google.com/o/oauth2/auth?client_id=${CLIENT_ID}&redirect_uri=${encodedRedirectUri}&scope=${SCOPE}&response_type=code&state=${"accesstauri"}&access_type=offline&prompt=consent`;
-    return authorizationUrl;
+/**
+ * Builds the offline refresh-token authorization URL for the Tauri client.
+ * Tauri 클라이언트를 위한 오프라인 리프레시 토큰 인증 URL을 생성합니다.
+ */
+function buildReftokenAuthorizationUrl(): string {
+  const redirectUri = "https://sv.risuai.xyz/drive";
+  return `${buildAuthorizationUrl("accesstauri", encodeURIComponent(redirectUri))}&access_type=offline&prompt=consent`;
+}
+
+export async function checkDriver(type: DriveAuthType) {
+  if (type === "reftoken") return buildReftokenAuthorizationUrl();
+
+  if (type === "save" || type === "load") {
+    location.href = buildDriveAuthorizationUrl(type);
+    return;
   }
 
-  if (type === "save" || type === "load") location.href = authorizationUrl;
-  else {
-    try {
-      if (isTauri) openURL(authorizationUrl);
-      else window.open(authorizationUrl);
-
-      let code = await alertInput(m.pasteAuthCode());
-      if (code.includes(" ")) {
-        code = code.substring(code.lastIndexOf(" ")).trim();
-      }
-
-      if (type === "loadtauri") await loadDrive(code, "backup");
-      else await backupDrive(code);
-    } catch (error) {
-      console.error(error);
-      alertError(`Backup Error: ${error}`);
-    }
+  try {
+    await runInteractiveDriveAuth(type);
+  } catch (error) {
+    console.error(error);
+    void alertError(`Backup Error: ${error}`);
   }
+}
+
+async function runInteractiveDriveAuth(type: "loadtauri" | "savetauri") {
+  const authorizationUrl = buildDriveAuthorizationUrl(type);
+  if (isTauri) void openURL(authorizationUrl);
+  else window.open(authorizationUrl);
+
+  let code = await alertInput(m.pasteAuthCode());
+  if (code.includes(" ")) {
+    code = code.substring(code.lastIndexOf(" ")).trim();
+  }
+
+  if (type === "loadtauri") await loadDrive(code, "backup");
+  else await backupDrive(code);
 }
 
 export async function checkDriverInit() {
   try {
     const loc = new URLSearchParams(location.search);
     const code = loc.get("code");
-
-    if (code) {
-      const res = await fetch(
-        hubURL + `/drive/token?code=${encodeURIComponent(code)}`,
-      );
-      if (res.status >= 200 && res.status < 300) {
-        const json: {
-          access_token: string;
-          expires_in: number;
-        } = await res.json();
-        const da = loc.get("state");
-        if (da === "save") await backupDrive(json.access_token);
-        else if (da === "load") await loadDrive(json.access_token, "backup");
-        else if (da === "savetauri" || da === "loadtauri") {
-          alertStore.set({
-            type: "wait2",
-            msg: `Copy and paste this Auth Code: ${json.access_token}`,
-          });
-        } else if (da === "accesstauri") {
-          alertStore.set({
-            type: "wait2",
-            msg: JSON.stringify(json),
-          });
-        }
-      } else alertError(await res.text());
-      // location.search = ''
-
-      return true;
-    } else return false;
+    if (!code) return false;
+    return await handleDriveRedirectCode(loc, code);
   } catch (error) {
     console.error(error);
-    alertError(`Backup Error: ${error}`);
+    void alertError(`Backup Error: ${error}`);
     const currentURL = new URL(location.href);
     currentURL.search = "";
     window.history.replaceState({}, "", currentURL.href);
     await sleep(100000);
     return false;
   }
+}
+
+async function handleDriveRedirectCode(
+  loc: URLSearchParams,
+  code: string,
+): Promise<boolean> {
+  const res = await fetch(
+    hubURL + `/drive/token?code=${encodeURIComponent(code)}`,
+  );
+  if (res.status < 200 || res.status >= 300) {
+    void alertError(await res.text());
+    return true;
+  }
+
+  const json = parseJsonObjectLike(await res.json());
+  const accessToken = readDriveAccessToken(json);
+  const da = loc.get("state");
+  if (da === "save") await backupDrive(accessToken);
+  else if (da === "load") await loadDrive(accessToken, "backup");
+  else if (da === "savetauri" || da === "loadtauri") {
+    alertStore.set({
+      type: "wait2",
+      msg: `Copy and paste this Auth Code: ${accessToken}`,
+    });
+  } else if (da === "accesstauri") {
+    alertStore.set({
+      type: "wait2",
+      msg: JSON.stringify(json ?? {}),
+    });
+  }
+  return true;
+}
+
+/**
+ * Parses an unknown JSON value into a loose JSON object, or `null`.
+ * 알 수 없는 JSON 값을 느슨한 JSON 객체로 파싱하며, 실패 시 `null`을 반환합니다.
+ */
+function parseJsonObjectLike(value: unknown) {
+  const parsed = v.safeParse(v.looseObject({}), value);
+  if (!parsed.success) return null;
+  return parsed.output;
+}
+
+type DriveJsonObject = NonNullable<ReturnType<typeof parseJsonObjectLike>>;
+
+function readDriveAccessToken(json: DriveJsonObject | null): string {
+  if (json === null || !("access_token" in json)) return "";
+  const token: unknown = json.access_token;
+  return typeof token === "string" ? token : "";
 }
 
 let lastSaved: number = parseInt(
@@ -133,10 +205,7 @@ async function backupDrive(ACCESS_TOKEN: string) {
   await sleep(10);
 
   const files: DriveFile[] = await getFilesInFolder(ACCESS_TOKEN);
-
-  const fileNames = files.map((d) => {
-    return d.name;
-  });
+  const fileNames = files.map((d) => d.name);
 
   const databaseSnapshot = await createDatabaseSnapshot();
   const coldStoragePayloads =
@@ -155,55 +224,95 @@ async function backupDrive(ACCESS_TOKEN: string) {
     return;
   }
 
-  if (isTauri) {
-    const assets = await readDir("assets", { baseDir: BaseDirectory.AppData });
-    const totalAssets = assets.length;
-    let i = 0;
-    for (const asset of assets) {
-      i += 1;
-      const percent = totalAssets > 0 ? (i / totalAssets) * 80 : 80;
-      alertProgress(
-        `Uploading Backup to Drive... (${i} / ${totalAssets})`,
-        percent,
-      );
-      const key = asset.name;
-      if (!key || !key.endsWith(".png")) continue;
+  await uploadDriveAssets(ACCESS_TOKEN, fileNames);
+  await uploadDriveColdStorage(ACCESS_TOKEN, fileNames, coldStoragePayloads);
+  await uploadDriveDatabase(ACCESS_TOKEN, coldStoragePayloads);
+  alertNormal("Success");
+}
 
-      const formatedKey = newFormatKeys(key);
-      if (!fileNames.includes(formatedKey)) {
-        await createFileInFolder(
-          ACCESS_TOKEN,
-          formatedKey,
-          await readFile("assets/" + asset.name, {
-            baseDir: BaseDirectory.AppData,
-          }),
-        );
-      }
-    }
-  } else {
-    const keys = await forageStorage.keys();
-    const totalKeys = keys.length;
+type DriveColdStoragePayloads = Awaited<
+  ReturnType<typeof collectColdStorageBackupPayloads>
+>;
 
-    for (let i = 0; i < totalKeys; i++) {
-      const percent = totalKeys > 0 ? ((i + 1) / totalKeys) * 80 : 80;
-      alertProgress(
-        `Uploading Backup to Drive... (${i + 1} / ${totalKeys})`,
-        percent,
-      );
-      const key = keys[i];
-      if (!key.endsWith(".png")) continue;
+async function uploadDriveAssets(
+  ACCESS_TOKEN: string,
+  fileNames: string[],
+): Promise<void> {
+  if (isTauri) await uploadTauriDriveAssets(ACCESS_TOKEN, fileNames);
+  else await uploadStoredDriveAssets(ACCESS_TOKEN, fileNames);
+}
 
-      const formatedKey = newFormatKeys(key);
-      if (!fileNames.includes(formatedKey)) {
-        await createFileInFolder(
-          ACCESS_TOKEN,
-          formatedKey,
-          (await forageStorage.getItem(key)) as unknown as Uint8Array,
-        );
-      }
-    }
+/**
+ * Uploads a Drive asset file only when its formatted name is not present yet.
+ * 형식화된 이름이 아직 드라이브에 없는 에셋 파일만 업로드합니다.
+ */
+async function uploadDriveAssetIfMissing(
+  ACCESS_TOKEN: string,
+  fileNames: string[],
+  key: string,
+  readContent: () => Promise<Uint8Array>,
+): Promise<void> {
+  const formatedKey = newFormatKeys(key);
+  if (fileNames.includes(formatedKey)) return;
+  await createFileInFolder(
+    ACCESS_TOKEN,
+    formatedKey,
+    await readContent(),
+  );
+}
+
+async function uploadTauriDriveAssets(
+  ACCESS_TOKEN: string,
+  fileNames: string[],
+): Promise<void> {
+  const assets = await readDir("assets", { baseDir: BaseDirectory.AppData });
+  const totalAssets = assets.length;
+  let i = 0;
+  for (const asset of assets) {
+    i += 1;
+    const percent = totalAssets > 0 ? (i / totalAssets) * 80 : 80;
+    alertProgress(
+      `Uploading Backup to Drive... (${i} / ${totalAssets})`,
+      percent,
+    );
+    const key = asset.name;
+    if (!key || !key.endsWith(".png")) continue;
+
+    await uploadDriveAssetIfMissing(ACCESS_TOKEN, fileNames, key, async () =>
+      await readFile("assets/" + asset.name, {
+        baseDir: BaseDirectory.AppData,
+      }),
+    );
   }
+}
 
+async function uploadStoredDriveAssets(
+  ACCESS_TOKEN: string,
+  fileNames: string[],
+): Promise<void> {
+  const keys = await forageStorage.keys();
+  const totalKeys = keys.length;
+
+  for (let i = 0; i < totalKeys; i++) {
+    const percent = totalKeys > 0 ? ((i + 1) / totalKeys) * 80 : 80;
+    alertProgress(
+      `Uploading Backup to Drive... (${i + 1} / ${totalKeys})`,
+      percent,
+    );
+    const key = keys[i];
+    if (!key.endsWith(".png")) continue;
+
+    await uploadDriveAssetIfMissing(ACCESS_TOKEN, fileNames, key, async () =>
+      await forageStorage.getItem(key),
+    );
+  }
+}
+
+async function uploadDriveColdStorage(
+  ACCESS_TOKEN: string,
+  fileNames: string[],
+  coldStoragePayloads: DriveColdStoragePayloads,
+): Promise<void> {
   const totalCold = coldStoragePayloads.payloads.length;
   for (let i = 0; i < totalCold; i++) {
     const payload = coldStoragePayloads.payloads[i];
@@ -216,7 +325,12 @@ async function backupDrive(ACCESS_TOKEN: string) {
 
     await createFileInFolder(ACCESS_TOKEN, payload.backupName, payload.encoded);
   }
+}
 
+async function uploadDriveDatabase(
+  ACCESS_TOKEN: string,
+  coldStoragePayloads: DriveColdStoragePayloads,
+): Promise<void> {
   const db = await createBackupDatabaseSnapshot();
   alertProgress(`Uploading Backup... (Compressing database)`, 92);
   await sleep(20);
@@ -240,19 +354,11 @@ async function backupDrive(ACCESS_TOKEN: string) {
     `${(Date.now() / 1000).toFixed(0)}-database.risudat`,
     dbData,
   );
-
-  alertNormal("Success");
 }
-
-type DriveFile = {
-  mimeType: string;
-  name: string;
-  id: string;
-};
 
 async function loadDrive(
   ACCESS_TOKEN: string,
-  mode: "backup" | "sync",
+  mode: DriveLoadMode,
 ): Promise<void | "noSync"> {
   if (mode === "backup") {
     alertStore.set({
@@ -262,199 +368,183 @@ async function loadDrive(
   }
 
   const files: DriveFile[] = await getFilesInFolder(ACCESS_TOKEN);
-  let foragekeys: string[] = [];
-  let loadedForageKeys = false;
+  const fileNames = files.map((d) => d.name);
   const sql = await getSqlStorage();
   const account = await sql.setting.get("account");
-  const useAccountSync = account?.useSync === true;
+  const checkImageExists = createImageExistenceChecker(
+    account?.useSync === true,
+  );
 
-  async function checkImageExists(images: string) {
+  const selection = collectDatabaseCandidates(files, mode, lastSaved);
+  if (selection.noSyncData && mode === "sync") return "noSync";
+
+  if (selection.candidates.length === 0) {
+    if (mode === "backup") location.search = "";
+    return;
+  }
+
+  if (mode === "sync") {
+    alertStore.set({
+      type: "wait",
+      msg: "Sync Data...",
+    });
+  }
+
+  const db = await loadSelectedDriveDatabase(
+    ACCESS_TOKEN,
+    selection.candidates,
+    mode,
+  );
+  const coldStorageRestoreFailures = await restoreDriveColdStorage(
+    ACCESS_TOKEN,
+    files,
+    db,
+    mode,
+  );
+  const confirmed = await confirmColdStorageRestoreFailures(
+    db,
+    coldStorageRestoreFailures,
+    mode,
+  );
+  if (!confirmed) return;
+
+  const requiredImages = await getUncleanables(db);
+  await restoreDriveImages(
+    {
+      accessToken: ACCESS_TOKEN,
+      files,
+      mode,
+      fileNames,
+      imageCount: requiredImages.length,
+      checkImageExists,
+    },
+    requiredImages,
+  );
+
+  await finalizeDriveRestore(db);
+}
+
+/**
+ * Confirms whether a restore may continue despite cold storage failures.
+ * 콜드 스토리지 실패가 있어도 복원을 계속할 수 있는지 확인합니다.
+ */
+async function confirmColdStorageRestoreFailures(
+  db: DriveDatabaseSnapshot,
+  failures: string[],
+  mode: DriveLoadMode,
+): Promise<boolean> {
+  if (failures.length === 0) return true;
+  if (mode === "sync") {
+    void alertError(
+      `Sync failed. ${failures.length} cold storage item(s) could not be restored.`,
+    );
+    return false;
+  }
+  return await confirmIncompleteColdStorageOperation(db, failures, "restore");
+}
+
+/**
+ * Creates a memoized checker for whether an image asset already exists locally.
+ * 이미지 에셋이 로컬에 이미 존재하는지 메모이제이션된 확인기를 생성합니다.
+ */
+function createImageExistenceChecker(useAccountSync: boolean) {
+  let foragekeys: string[] = [];
+  let loadedForageKeys = false;
+  return async function checkImageExists(images: string): Promise<boolean> {
     if (useAccountSync) return false;
 
     if (isTauri) {
       return await exists(`assets/` + images, {
         baseDir: BaseDirectory.AppData,
       });
-    } else {
-      if (!loadedForageKeys) {
-        foragekeys = await forageStorage.keys();
-        loadedForageKeys = true;
-      }
-      return foragekeys.includes("assets/" + images);
     }
-  }
-  const fileNames = files.map((d) => {
-    return d.name;
-  });
-
-  const dbs: [DriveFile, number][] = [];
-  let noSyncData = true;
-
-  if (mode === "backup") {
-    for (const f of files) {
-      if (f.name.endsWith("-database.risudat")) {
-        const tm = parseInt(f.name.split("-")[0]);
-        if (isNaN(tm)) continue;
-        else dbs.push([f, tm]);
-      }
+    if (!loadedForageKeys) {
+      foragekeys = await forageStorage.keys();
+      loadedForageKeys = true;
     }
-
-    dbs.sort((a, b) => {
-      return b[1] - a[1];
-    });
-  } else if (mode === "sync") {
-    for (const f of files) {
-      if (f.name.endsWith("-database.risudat2")) {
-        const tm = parseInt(f.name.split("-")[0]);
-        if (isNaN(tm)) continue;
-        else {
-          if (tm > lastSaved) dbs.push([f, tm]);
-
-          noSyncData = false;
-        }
-      }
-    }
-
-    dbs.sort((a, b) => {
-      return b[1] - a[1];
-    });
-  }
-
-  if (noSyncData && mode === "sync") return "noSync";
-
-  if (dbs.length !== 0) {
-    if (mode === "sync") {
-      alertStore.set({
-        type: "wait",
-        msg: "Sync Data...",
-      });
-    }
-
-    async function getDbFromList() {
-      const selectables: string[] = [];
-      for (let i = 0; i < dbs.length; i++) {
-        selectables.push(
-          `Backup saved in ${new Date(dbs[i][1] * 1000).toLocaleString()}`,
-        );
-        if (selectables.length > 7) break;
-      }
-      const selectedIndex =
-        (await alertSelect([m.loadLatest(), m.loadOthers()])) === "0"
-          ? 0
-          : parseInt(await alertSelect(selectables));
-      const selectedDb = dbs[selectedIndex][0];
-      const decompressedDb: Database = await decodeRisuSave(
-        await getFileData(ACCESS_TOKEN, selectedDb.id),
-      );
-      return decompressedDb;
-    }
-
-    const db: Database =
-      mode === "backup"
-        ? await getDbFromList()
-        : JSON.parse(
-            Buffer.from(await getFileData(ACCESS_TOKEN, dbs[0][0].id)).toString(
-              "utf-8",
-            ),
-          );
-    const coldStorageRestoreFailures = await restoreColdStorageFromDrive(
-      ACCESS_TOKEN,
-      files,
-      db,
-      mode,
-    );
-    if (coldStorageRestoreFailures.length > 0) {
-      if (mode === "sync") {
-        alertError(
-          `Sync failed. ${coldStorageRestoreFailures.length} cold storage item(s) could not be restored.`,
-        );
-        return;
-      }
-      if (
-        !(await confirmIncompleteColdStorageOperation(
-          db,
-          coldStorageRestoreFailures,
-          "restore",
-        ))
-      ) {
-        return;
-      }
-    }
-    const requiredImages = await getUncleanables(db);
-    let ind = 0;
-    const errorLogs: string[] = [];
-    for (const images of requiredImages) {
-      ind += 1;
-      for (let tries = 0; tries < 3; tries++) {
-        const formatedImage =
-          tries === 0 ? newFormatKeys(images) : formatKeys(images);
-        if (mode === "sync") {
-          alertStore.set({
-            type: "wait",
-            msg: `Sync Files... (${ind} / ${requiredImages.length})`,
-          });
-        } else {
-          alertStore.set({
-            type: "wait",
-            msg: `Loading Backup... (${ind} / ${requiredImages.length})`,
-          });
-        }
-
-        if (await checkImageExists(images)) {
-          //skip process
-        } else if (formatedImage.length >= 7) {
-          if (fileNames.includes(formatedImage)) {
-            for (const file of files) {
-              if (file.name === formatedImage) {
-                const fData = await getFileData(ACCESS_TOKEN, file.id);
-                if (isTauri) {
-                  await writeFile(`assets/` + images, fData, {
-                    baseDir: BaseDirectory.AppData,
-                  });
-                } else await forageStorage.setItem("assets/" + images, fData);
-
-                tries = 3;
-              }
-            }
-          } else {
-            alertStore.set({
-              type: "wait",
-              msg: `Loading Backup... (${ind} / ${requiredImages.length}) (Error in ${formatedImage})`,
-            });
-            await sleep(1000);
-          }
-        }
-      }
-    }
-    db.didFirstSetup = true;
-    db.pluginCustomStorage ??= {};
-    const storage = await getSqlStorage();
-    await storage.replace(db);
-    lastSaved = Date.now();
-    localStorage.setItem("risu_lastsaved", `${lastSaved}`);
-
-    if (isTauri) {
-      relaunch();
-      alertStore.set({
-        type: "wait",
-        msg: "Success, Refreshing your app.",
-      });
-    } else {
-      location.search = "";
-      alertStore.set({
-        type: "wait",
-        msg: "Success, Refreshing your app.",
-      });
-      location.reload();
-    }
-  } else if (mode === "backup") location.search = "";
+    return foragekeys.includes("assets/" + images);
+  };
 }
 
-async function restoreColdStorageFromDrive(
+/**
+ * Collects database backup candidates from the Drive file list for one mode.
+ * 한 모드에 대해 드라이브 파일 목록에서 데이터베이스 백업 후보를 수집합니다.
+ */
+function collectDatabaseCandidates(
+  files: DriveFile[],
+  mode: DriveLoadMode,
+  lastSavedTimestamp: number,
+): { candidates: DriveDatabaseCandidate[]; noSyncData: boolean } {
+  const candidates: DriveDatabaseCandidate[] = [];
+  let noSyncData = true;
+  const suffix = mode === "sync" ? "-database.risudat2" : "-database.risudat";
+
+  for (const f of files) {
+    if (!f.name.endsWith(suffix)) continue;
+    const tm = parseInt(f.name.split("-")[0]);
+    if (isNaN(tm)) continue;
+    if (mode === "sync") {
+      if (tm > lastSavedTimestamp) candidates.push({ file: f, timestamp: tm });
+      noSyncData = false;
+    } else {
+      candidates.push({ file: f, timestamp: tm });
+    }
+  }
+
+  candidates.sort((a, b) => b.timestamp - a.timestamp);
+  return { candidates, noSyncData };
+}
+
+function parseDriveDatabaseSnapshot(value: unknown) {
+  const parsed = v.safeParse(v.looseObject({}), value);
+  if (!parsed.success) throw new Error("Invalid database backup");
+  return parsed.output;
+}
+
+type DriveDatabaseSnapshot = ReturnType<typeof parseDriveDatabaseSnapshot>;
+
+async function loadSelectedDriveDatabase(
+  ACCESS_TOKEN: string,
+  candidates: DriveDatabaseCandidate[],
+  mode: DriveLoadMode,
+): Promise<DriveDatabaseSnapshot> {
+  if (mode === "sync") {
+    const text = Buffer.from(
+      await getFileData(ACCESS_TOKEN, candidates[0].file.id),
+    ).toString("utf-8");
+    const parsed: unknown = JSON.parse(text);
+    return parseDriveDatabaseSnapshot(parsed);
+  }
+  return await selectBackupDriveDatabase(ACCESS_TOKEN, candidates);
+}
+
+async function selectBackupDriveDatabase(
+  ACCESS_TOKEN: string,
+  candidates: DriveDatabaseCandidate[],
+): Promise<DriveDatabaseSnapshot> {
+  const selectables: string[] = [];
+  for (let i = 0; i < candidates.length; i++) {
+    selectables.push(
+      `Backup saved in ${new Date(candidates[i].timestamp * 1000).toLocaleString()}`,
+    );
+    if (selectables.length > 7) break;
+  }
+  const selectedIndex =
+    (await alertSelect([m.loadLatest(), m.loadOthers()])) === "0"
+      ? 0
+      : parseInt(await alertSelect(selectables));
+  const selectedDb = candidates[selectedIndex].file;
+  const decoded: unknown = await decodeRisuSave(
+    await getFileData(ACCESS_TOKEN, selectedDb.id),
+  );
+  return parseDriveDatabaseSnapshot(decoded);
+}
+
+async function restoreDriveColdStorage(
   ACCESS_TOKEN: string,
   files: DriveFile[],
-  db: Database,
-  mode: "backup" | "sync",
+  db: DriveDatabaseSnapshot,
+  mode: DriveLoadMode,
 ) {
   const coldKeys = await listColdDataKeys(db);
   const failures: string[] = [];
@@ -475,30 +565,154 @@ async function restoreColdStorageFromDrive(
       type: "wait",
       msg: `${mode === "sync" ? "Sync" : "Loading Backup"} Cold Storage... (${i + 1} / ${coldKeys.length})`,
     });
-    try {
-      const jsonData = JSON.parse(
-        new TextDecoder().decode(await getFileData(ACCESS_TOKEN, file.id)),
-      );
-      if (isColdStorageBackupData(jsonData)) {
-        if (!(await setColdStorageItem(key, jsonData))) failures.push(key);
-      } else {
-        console.warn(`Skipping invalid cold storage Drive item ${file.name}`);
-        failures.push(key);
-      }
-    } catch (error) {
-      console.error(`Failed to restore cold storage item ${key}:`, error);
+    if (!(await restoreDriveColdStorageItem(ACCESS_TOKEN, file, key))) {
       failures.push(key);
     }
   }
   return failures;
 }
 
-function checkImageExist(image: string) {}
+/**
+ * Downloads and restores one cold storage item from its Drive file.
+ * 드라이브 파일에서 콜드 스토리지 항목 하나를 다운로드하여 복원합니다.
+ */
+async function restoreDriveColdStorageItem(
+  ACCESS_TOKEN: string,
+  file: DriveFile,
+  key: string,
+): Promise<boolean> {
+  try {
+    const jsonData: unknown = JSON.parse(
+      new TextDecoder().decode(await getFileData(ACCESS_TOKEN, file.id)),
+    );
+    if (!isColdStorageBackupData(jsonData)) {
+      console.warn(`Skipping invalid cold storage Drive item ${file.name}`);
+      return false;
+    }
+    return await setColdStorageItem(key, jsonData);
+  } catch (error) {
+    console.error(`Failed to restore cold storage item ${key}:`, error);
+    return false;
+  }
+}
+
+async function restoreDriveImages(
+  context: DriveImageRestoreContext,
+  requiredImages: string[],
+): Promise<void> {
+  let ind = 0;
+  for (const images of requiredImages) {
+    ind += 1;
+    await restoreSingleDriveImage(context, images, ind);
+  }
+}
+
+async function restoreSingleDriveImage(
+  context: DriveImageRestoreContext,
+  images: string,
+  ind: number,
+): Promise<void> {
+  const label = context.mode === "sync" ? "Sync Files" : "Loading Backup";
+  for (let tries = 0; tries < 3; tries++) {
+    const formatedImage =
+      tries === 0 ? newFormatKeys(images) : formatKeys(images);
+    showDriveImageProgress(context, ind, label);
+
+    if (await context.checkImageExists(images)) return;
+    if (formatedImage.length < 7) continue;
+
+    if (!context.fileNames.includes(formatedImage)) {
+      await reportDriveImageMissing(context, ind, formatedImage);
+      continue;
+    }
+
+    if (await downloadDriveImageToFile(context, formatedImage, images)) return;
+  }
+}
+
+/**
+ * Shows the per-image progress alert for a Drive restore.
+ * 드라이브 복원 시 이미지별 진행 알림을 표시합니다.
+ */
+function showDriveImageProgress(
+  context: DriveImageRestoreContext,
+  ind: number,
+  label: string,
+): void {
+  alertStore.set({
+    type: "wait",
+    msg: `${label}... (${ind} / ${context.imageCount})`,
+  });
+}
+
+/**
+ * Reports a missing Drive image and pauses before the next retry.
+ * 드라이브에 없는 이미지를 보고하고 다음 재시도 전에 일시 정지합니다.
+ */
+async function reportDriveImageMissing(
+  context: DriveImageRestoreContext,
+  ind: number,
+  formatedImage: string,
+): Promise<void> {
+  alertStore.set({
+    type: "wait",
+    msg: `Loading Backup... (${ind} / ${context.imageCount}) (Error in ${formatedImage})`,
+  });
+  await sleep(1000);
+}
+
+/**
+ * Writes one Drive image into local asset storage; true when a file matched.
+ * 드라이브 이미지를 로컬 에셋 저장소에 기록하며, 일치하는 파일이 있으면 true입니다.
+ */
+async function downloadDriveImageToFile(
+  context: DriveImageRestoreContext,
+  formatedImage: string,
+  images: string,
+): Promise<boolean> {
+  let matched = false;
+  for (const file of context.files) {
+    if (file.name !== formatedImage) continue;
+    const fData = await getFileData(context.accessToken, file.id);
+    if (isTauri) {
+      await writeFile(`assets/` + images, fData, {
+        baseDir: BaseDirectory.AppData,
+      });
+    } else await forageStorage.setItem("assets/" + images, fData);
+    matched = true;
+  }
+  return matched;
+}
+
+async function finalizeDriveRestore(
+  db: DriveDatabaseSnapshot,
+): Promise<void> {
+  db.didFirstSetup = true;
+  const storage = await getSqlStorage();
+  await storage.replace(db);
+  lastSaved = Date.now();
+  localStorage.setItem("risu_lastsaved", `${lastSaved}`);
+
+  if (isTauri) {
+    void relaunch();
+    alertStore.set({
+      type: "wait",
+      msg: "Success, Refreshing your app.",
+    });
+  } else {
+    location.search = "";
+    alertStore.set({
+      type: "wait",
+      msg: "Success, Refreshing your app.",
+    });
+    location.reload();
+  }
+}
 
 function formatKeys(name: string) {
   return (
     getBasename(name)
-      .replace(/\_/g, "__")
+      .replace(/_/g, "__")
       .replace(/\./g, "_d")
       .replace(/\//, "_s") + ".png"
   );
@@ -506,7 +720,6 @@ function formatKeys(name: string) {
 
 function newFormatKeys(name: string) {
   const n = getBasename(name);
-  const bf = Buffer.from(n).toString("hex");
   return n + ".bin";
 }
 
@@ -526,19 +739,37 @@ async function getFilesInFolder(
     },
   });
 
-  if (response.ok) {
-    const data = await response.json();
-    if (data.nextPageToken) {
-      return (data.files as DriveFile[]).concat(
-        await getFilesInFolder(
-          ACCESS_TOKEN,
-          `&pageToken=${data.nextPageToken}`,
-        ),
-      );
-    }
+  if (!response.ok) throw new Error(`${response.status}`);
 
-    return data.files as DriveFile[];
-  } else throw `Error: ${response.status}`;
+  const data = parseJsonObjectLike(await response.json());
+  const files = parseDriveFileList(data === null ? undefined : data["files"]);
+  const nextToken = data === null ? undefined : data["nextPageToken"];
+  if (typeof nextToken === "string" && nextToken.length > 0) {
+    return files.concat(
+      await getFilesInFolder(ACCESS_TOKEN, `&pageToken=${nextToken}`),
+    );
+  }
+
+  return files;
+}
+
+/**
+ * Parses a Drive file listing payload into concrete DriveFile entries.
+ * 드라이브 파일 목록 응답을 구체적인 DriveFile 항목으로 파싱합니다.
+ */
+function parseDriveFileList(value: unknown): DriveFile[] {
+  if (!Array.isArray(value)) return [];
+  const files: DriveFile[] = [];
+  for (const item of value) {
+    const parsed = v.safeParse(DriveFileSchema, item);
+    if (!parsed.success) continue;
+    files.push({
+      mimeType: parsed.output.mimeType ?? "",
+      name: parsed.output.name,
+      id: parsed.output.id,
+    });
+  }
+  return files;
 }
 
 async function createFileInFolder(
@@ -558,7 +789,7 @@ async function createFileInFolder(
     "metadata",
     new Blob([JSON.stringify(metadata)], { type: "application/json" }),
   );
-  body.append("file", new Blob([content as any], { type: mimeType }));
+  body.append("file", new Blob([content], { type: mimeType }));
 
   const response = await fetch(
     "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",
@@ -571,13 +802,27 @@ async function createFileInFolder(
     },
   );
 
-  const result = await response.json();
+  const result: unknown = await response.json();
 
   if (response.ok) return result;
-  else {
-    console.error("Error creating file:", result);
-    throw new Error(result.error.message);
-  }
+  console.error("Error creating file:", result);
+  throw new Error(readDriveApiErrorMessage(result));
+}
+
+/**
+ * Extracts the Drive API error message from an unknown response payload.
+ * 알 수 없는 응답 페이로드에서 Drive API 오류 메시지를 추출합니다.
+ */
+function readDriveApiErrorMessage(result: unknown): string {
+  const parsed = parseJsonObjectLike(result);
+  const error = parsed === null ? undefined : parsed["error"];
+  const errorObject =
+    typeof error === "object" && error !== null
+      ? parseJsonObjectLike(error)
+      : null;
+  const message =
+    errorObject === null ? undefined : errorObject["message"];
+  return typeof message === "string" ? message : "Drive API error";
 }
 
 const baseNameRegex = /\\/g;
@@ -599,8 +844,8 @@ async function getFileData(ACCESS_TOKEN: string, fileId: string) {
 
   const response = await fetch(url, request);
 
-  if (response.ok) {
-    const data = new Uint8Array(await response.arrayBuffer());
-    return data;
-  } else throw "Error in response when reading files in folder";
+  if (!response.ok) {
+    throw new Error("Error in response when reading files in folder");
+  }
+  return new Uint8Array(await response.arrayBuffer());
 }

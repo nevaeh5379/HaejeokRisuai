@@ -1,3 +1,5 @@
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+
 export type BackupKeyFetch = typeof fetch;
 export type BackupDecrypt = (
   data: Uint8Array,
@@ -18,12 +20,13 @@ export async function fetchLegacyBackupKey(
     );
   }
 
-  const body = (await response.json()) as { key?: unknown };
-  if (typeof body?.key !== "string" || body.key.length === 0) {
+  const body = parseJsonObject(await response.json());
+  const key = body === null ? undefined : body["key"];
+  if (typeof key !== "string" || key.length === 0) {
     throw new Error("Legacy backup key response did not contain a valid key");
   }
 
-  return body.key;
+  return key;
 }
 
 export async function decryptLegacyAccountBackup(

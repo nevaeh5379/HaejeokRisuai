@@ -155,6 +155,164 @@ function boundedProgressRatio(current: number, total: number): number | null {
   return Math.max(0, Math.min(1, safeCurrent / safeTotal));
 }
 
+interface NodeRestoreLanes {
+  uploadRatio: number;
+  restoreRatio: number;
+  uploadBytes: number;
+  uploadTotalBytes: number;
+  restoreBytes: number;
+  restoreTotalBytes: number;
+  restoreDetail: string | undefined;
+  completed: boolean;
+  message: string;
+}
+
+function createRestoreLanes(): NodeRestoreLanes {
+  return {
+    uploadRatio: 0,
+    restoreRatio: 0,
+    uploadBytes: 0,
+    uploadTotalBytes: 0,
+    restoreBytes: 0,
+    restoreTotalBytes: 0,
+    restoreDetail: undefined,
+    completed: false,
+    message: m.localBackupRestoreReading(),
+  };
+}
+
+/**
+ * Marks both restore lanes as finished and switches the message to finalizing.
+ * 두 복원 레인을 완료로 표시하고 메시지를 최종 처리 중으로 전환합니다.
+ */
+function markRestoreLanesCompleted(lanes: NodeRestoreLanes): void {
+  lanes.uploadRatio = 1;
+  lanes.restoreRatio = 1;
+  lanes.uploadBytes = lanes.uploadTotalBytes;
+  lanes.restoreBytes = lanes.restoreTotalBytes;
+  lanes.completed = true;
+  lanes.message = m.localBackupRestoreFinalizing();
+}
+
+/**
+ * Advances the upload lane only when its ratio is monotonic.
+ * 업로드 레인은 비율이 단조 증가할 때만 전진합니다.
+ */
+function applyUploadLane(lanes: NodeRestoreLanes, current: number, total: number): void {
+  const ratio: number | null = boundedProgressRatio(current, total);
+  if (ratio === null || ratio < lanes.uploadRatio) return;
+  lanes.uploadRatio = ratio;
+  lanes.uploadTotalBytes = Math.max(0, Number(total) || 0);
+  lanes.uploadBytes = Math.min(
+    lanes.uploadTotalBytes,
+    Math.max(0, Number(current) || 0),
+  );
+}
+
+/**
+ * Applies container transfer/parsing progress to the restore lane. Reserve the
+ * remaining lane for measured SQL apply.
+ * 컨테이너 전송/파싱 진행률을 복원 레인에 적용합니다. 남은 레인은 측정된 SQL 적용을 위해 비워 둡니다.
+ */
+function applyRemoteTransferLane(
+  lanes: NodeRestoreLanes,
+  progress: LocalBackupImportProgress,
+  byteDetail: (current: number, total: number) => string | undefined,
+): void {
+  const ratio: number | null = boundedProgressRatio(
+    progress.current ?? 0,
+    progress.total ?? 0,
+  );
+  if (ratio === null) return;
+  const nextRatio: number = ratio * 0.55;
+  if (nextRatio < lanes.restoreRatio) return;
+  lanes.restoreRatio = nextRatio;
+  lanes.restoreTotalBytes = Math.max(0, Number(progress.total) || 0);
+  lanes.restoreBytes = Math.min(
+    lanes.restoreTotalBytes,
+    Math.max(0, Number(progress.current) || 0),
+  );
+  lanes.restoreDetail = byteDetail(lanes.restoreBytes, lanes.restoreTotalBytes);
+}
+
+/**
+ * Applies measured SQL apply progress to the restore lane.
+ * 측정된 SQL 적용 진행률을 복원 레인에 적용합니다.
+ */
+function applyRemoteDatabaseLane(
+  lanes: NodeRestoreLanes,
+  progress: LocalBackupImportProgress,
+): void {
+  lanes.message = m.localBackupRestoreDatabase();
+  const ratio: number | null = boundedProgressRatio(
+    progress.current ?? 0,
+    progress.total ?? 0,
+  );
+  if (ratio === null) return;
+  lanes.restoreRatio = Math.max(lanes.restoreRatio, 0.55 + ratio * 0.4);
+  const count = `${Math.max(0, progress.current ?? 0)} / ${Math.max(0, progress.total ?? 0)}`;
+  lanes.restoreDetail = progress.detail
+    ? `${count} · ${progress.detail}`
+    : count;
+}
+
+/**
+ * Applies finalizing-stage progress to the restore lane.
+ * 최종 처리 단계의 진행률을 복원 레인에 적용합니다.
+ */
+function applyRemoteFinalizingLane(
+  lanes: NodeRestoreLanes,
+  progress: LocalBackupImportProgress,
+): void {
+  lanes.message = m.localBackupRestoreFinalizing();
+  const ratio: number =
+    boundedProgressRatio(progress.current ?? 0, progress.total ?? 0) ?? 0;
+  lanes.restoreRatio = Math.max(lanes.restoreRatio, 0.95 + ratio * 0.05);
+  lanes.restoreDetail = undefined;
+}
+
+/**
+ * Formats a byte-range detail string, or `undefined` when the total is unknown.
+ * 바이트 범위 상세 문자열을 형식화하며, 합계를 알 수 없으면 `undefined`를 반환합니다.
+ */
+function restoreByteDetail(current: number, total: number): string | undefined {
+  return total > 0
+    ? `${formatBackupBytes(current)} / ${formatBackupBytes(total)}`
+    : undefined;
+}
+
+/**
+ * Emits the aggregated mascot progress derived from both restore lanes.
+ * 두 복원 레인에서 파생된 집계된 마스코트 진행률을 방출합니다.
+ */
+function emitRestoreProgress(
+  output: LocalBackupProgressOutput,
+  lanes: NodeRestoreLanes,
+  startPercent: number,
+): void {
+  const aggregateRatio: number = (lanes.uploadRatio + lanes.restoreRatio) / 2;
+  const percent: number = lanes.completed
+    ? 100
+    : startPercent + (99.5 - startPercent) * aggregateRatio;
+  output(lanes.message, percent, {
+    steps: RESTORE_STAGES.map(restoreLabel),
+    currentStep: lanes.completed ? RESTORE_STAGES.indexOf("finalizing") : 1,
+    currentStepRatio: lanes.completed ? 1 : aggregateRatio,
+    bars: [
+      {
+        label: m.localBackupRestoreUploading(),
+        progress: lanes.uploadRatio * 100,
+        detail: restoreByteDetail(lanes.uploadBytes, lanes.uploadTotalBytes),
+      },
+      {
+        label: m.localBackupRestoreProcessing(),
+        progress: Number((lanes.restoreRatio * 100).toFixed(3)),
+        detail: lanes.restoreDetail,
+      },
+    ],
+  });
+}
+
 /**
  * Keeps the client upload and server restore lanes independent. Their updates
  * can arrive out of order while a remote Node restore is running, so each lane
@@ -164,62 +322,18 @@ export function createNodeLocalBackupRestoreProgressReporter(
   output: LocalBackupProgressOutput,
   startPercent = 2,
 ): NodeLocalBackupRestoreProgressReporter {
-  let uploadRatio: number = 0;
-  let restoreRatio: number = 0;
-  let uploadBytes: number = 0;
-  let uploadTotalBytes: number = 0;
-  let restoreBytes: number = 0;
-  let restoreTotalBytes: number = 0;
-  let restoreDetail: string | undefined;
-  let completed: boolean = false;
-  let message: string = m.localBackupRestoreReading();
-
-  const byteDetail = (current: number, total: number): string | undefined =>
-    total > 0
-      ? `${formatBackupBytes(current)} / ${formatBackupBytes(total)}`
-      : undefined;
-
-  const emit = (): void => {
-    const aggregateRatio: number = (uploadRatio + restoreRatio) / 2;
-    const percent: number = completed
-      ? 100
-      : startPercent + (99.5 - startPercent) * aggregateRatio;
-    output(message, percent, {
-      steps: RESTORE_STAGES.map(restoreLabel),
-      currentStep: completed ? RESTORE_STAGES.indexOf("finalizing") : 1,
-      currentStepRatio: completed ? 1 : aggregateRatio,
-      bars: [
-        {
-          label: m.localBackupRestoreUploading(),
-          progress: uploadRatio * 100,
-          detail: byteDetail(uploadBytes, uploadTotalBytes),
-        },
-        {
-          label: m.localBackupRestoreProcessing(),
-          progress: Number((restoreRatio * 100).toFixed(3)),
-          detail: restoreDetail,
-        },
-      ],
-    });
-  };
+  const lanes: NodeRestoreLanes = createRestoreLanes();
+  const emit = (): void => emitRestoreProgress(output, lanes, startPercent);
 
   return {
     start(totalBytes = 0): void {
       const safeTotal: number = Math.max(0, Number(totalBytes) || 0);
-      uploadTotalBytes = safeTotal;
-      restoreTotalBytes = safeTotal;
+      lanes.uploadTotalBytes = safeTotal;
+      lanes.restoreTotalBytes = safeTotal;
       emit();
     },
     updateUpload(current: number, total: number): void {
-      const ratio: number | null = boundedProgressRatio(current, total);
-      if (ratio !== null && ratio >= uploadRatio) {
-        uploadRatio = ratio;
-        uploadTotalBytes = Math.max(0, Number(total) || 0);
-        uploadBytes = Math.min(
-          uploadTotalBytes,
-          Math.max(0, Number(current) || 0),
-        );
-      }
+      applyUploadLane(lanes, current, total);
       emit();
     },
     updateRemote(
@@ -227,67 +341,28 @@ export function createNodeLocalBackupRestoreProgressReporter(
       status?: LocalBackupImportJobStatus,
     ): void {
       if (status === "complete") {
-        uploadRatio = 1;
-        restoreRatio = 1;
-        uploadBytes = uploadTotalBytes;
-        restoreBytes = restoreTotalBytes;
-        completed = true;
-        message = m.localBackupRestoreFinalizing();
+        markRestoreLanesCompleted(lanes);
         emit();
         return;
       }
       if (!progress?.stage) return;
 
       if (progress.stage === "uploading" || progress.stage === "reading") {
-        const ratio: number | null = boundedProgressRatio(
-          progress.current ?? 0,
-          progress.total ?? 0,
-        );
-        if (ratio !== null) {
-          // Container transfer/parsing is only the first part of server-side
-          // restore work. Reserve the remaining lane for measured SQL apply.
-          const nextRatio: number = ratio * 0.55;
-          if (nextRatio >= restoreRatio) {
-            restoreRatio = nextRatio;
-            restoreTotalBytes = Math.max(0, Number(progress.total) || 0);
-            restoreBytes = Math.min(
-              restoreTotalBytes,
-              Math.max(0, Number(progress.current) || 0),
-            );
-            restoreDetail = byteDetail(restoreBytes, restoreTotalBytes);
-          }
-        }
+        applyRemoteTransferLane(lanes, progress, restoreByteDetail);
       } else if (progress.stage === "database") {
-        message = m.localBackupRestoreDatabase();
-        const ratio: number | null = boundedProgressRatio(
-          progress.current ?? 0,
-          progress.total ?? 0,
-        );
-        if (ratio !== null) {
-          restoreRatio = Math.max(restoreRatio, 0.55 + ratio * 0.4);
-          const count = `${Math.max(0, progress.current ?? 0)} / ${Math.max(0, progress.total ?? 0)}`;
-          restoreDetail = progress.detail
-            ? `${count} · ${progress.detail}`
-            : count;
-        }
+        applyRemoteDatabaseLane(lanes, progress);
       } else if (progress.stage === "finalizing") {
-        message = m.localBackupRestoreFinalizing();
-        const ratio: number =
-          boundedProgressRatio(progress.current ?? 0, progress.total ?? 0) ?? 0;
-        restoreRatio = Math.max(restoreRatio, 0.95 + ratio * 0.05);
-        restoreDetail = undefined;
-      } else message = m.localBackupRestoreReading();
+        applyRemoteFinalizingLane(lanes, progress);
+      } else lanes.message = m.localBackupRestoreReading();
 
       emit();
     },
     complete(): void {
-      uploadRatio = 1;
-      restoreRatio = 1;
-      uploadBytes = uploadTotalBytes;
-      restoreBytes = restoreTotalBytes;
-      restoreDetail = byteDetail(restoreBytes, restoreTotalBytes);
-      completed = true;
-      message = m.localBackupRestoreFinalizing();
+      markRestoreLanesCompleted(lanes);
+      lanes.restoreDetail = restoreByteDetail(
+        lanes.restoreBytes,
+        lanes.restoreTotalBytes,
+      );
       emit();
     },
   };

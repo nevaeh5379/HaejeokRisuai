@@ -19,7 +19,9 @@ class CacheDB {
       const request = indexedDB.open(this.dbName, 1);
 
       request.onupgradeneeded = (event: IDBVersionChangeEvent) => {
-        const db = (event.target as IDBOpenDBRequest).result;
+        const target = event.target;
+        if (!(target instanceof IDBOpenDBRequest)) return;
+        const db = target.result;
         if (!db.objectStoreNames.contains(this.storeName)) {
           db.createObjectStore(this.storeName, { keyPath: "url" });
         }
@@ -38,9 +40,18 @@ class CacheDB {
       const request = store.get(url);
 
       request.onsuccess = () => {
-        const result = request.result;
-        if (result && result.checksum === checksum) resolve(result.buffer);
-        else resolve(null);
+        const result: unknown = request.result;
+        if (
+          typeof result !== "object" ||
+          result === null ||
+          !("checksum" in result) ||
+          !("buffer" in result) ||
+          result.checksum !== checksum
+        ) {
+          resolve(null);
+          return;
+        }
+        resolve(result.buffer);
       };
 
       request.onerror = () => reject(request.error);
@@ -110,7 +121,7 @@ class FirefoxBacking extends TranslatorBacking {
     return registry;
   }
 
-  async fetch(url: string, checksum: string, _extra?: unknown) {
+  async fetch(url: string, checksum: string) {
     const cacheBuffer = await this.cache.load(url, checksum);
     if (cacheBuffer) return cacheBuffer;
 
@@ -132,15 +143,14 @@ async function decompressGZip(buffer: ArrayBuffer): Promise<ArrayBuffer> {
     if (!body) return new ArrayBuffer(0);
     const stream = body.pipeThrough(decompressor);
     return await new Response(stream).arrayBuffer();
-  } else
-  // GZip decompression fallback
-  {
-    const inflated = gunzipSync(new Uint8Array(buffer));
-    return inflated.buffer.slice(
-      inflated.byteOffset,
-      inflated.byteOffset + inflated.byteLength,
-    );
   }
+
+  // GZip decompression fallback
+  const inflated = gunzipSync(new Uint8Array(buffer));
+  return inflated.buffer.slice(
+    inflated.byteOffset,
+    inflated.byteOffset + inflated.byteLength,
+  );
 }
 
 let translator: LatencyOptimisedTranslator | null = null;
