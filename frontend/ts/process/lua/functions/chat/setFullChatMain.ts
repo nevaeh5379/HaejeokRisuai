@@ -1,7 +1,15 @@
 import { getLogger } from "@logtape/logtape";
+import { z } from "zod";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "chat"]);
+
+const fullChatSchema = z.array(
+  z.object({
+    role: z.enum(["user", "char"]),
+    data: z.string(),
+  }),
+);
 
 /**
  * Scripting API definition for `setFullChatMain`.
@@ -23,8 +31,8 @@ export const setFullChatMainApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return (id: string, value: string) => {
       logger.debug("setFullChatMain called: length={length}, count={count}", {
-        length: value?.length ?? 0,
-        count: ctx.state.chat?.message?.length ?? 0,
+        length: value.length,
+        count: ctx.state.chat?.message.length ?? 0,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id) || !ctx.state.chat) {
@@ -32,12 +40,11 @@ export const setFullChatMainApi: ScriptingApiDefinition = {
         return;
       }
 
-      const realValue: Array<{ role: "user" | "char"; data: string }> =
-        JSON.parse(value);
-      const previousMessages = ctx.state.chat.message ?? [];
+      const realValue = fullChatSchema.parse(JSON.parse(value));
+      const previousMessages = ctx.state.chat.message;
 
       ctx.state.chat.message = realValue.map((v, index) => {
-        const previous = previousMessages[index];
+        const previous = previousMessages.at(index);
         return {
           ...(previous ?? {}),
           role: v.role,

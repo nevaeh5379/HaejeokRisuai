@@ -22,14 +22,14 @@ export const setNameApi: ScriptingApiDefinition = {
     return (id: string, name: string) => {
       logger.debug("setName called: id={id}, nameLength={nameLength}", {
         id,
-        nameLength: name?.length ?? 0,
+        nameLength: name.length,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id)) {
         logger.debug("setName: permission denied");
         return;
       }
-      if (typeof name !== "string") throw "Invalid data type";
+      if (typeof name !== "string") throw new Error("Invalid data type");
       const scriptingChar = ctx.markStoredScriptingCharacterDirty();
       if (scriptingChar) scriptingChar.name = name;
     };

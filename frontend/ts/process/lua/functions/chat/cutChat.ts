@@ -24,7 +24,7 @@ export const cutChatApi: ScriptingApiDefinition = {
       logger.debug("cutChat called: start={start}, end={end}, length={length}", {
         start,
         end,
-        length: ctx.state.chat?.message?.length ?? 0,
+        length: ctx.state.chat?.message.length ?? 0,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id) || !ctx.state.chat) {

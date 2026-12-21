@@ -23,7 +23,7 @@ export const setCharacterFirstMessageApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return (id: string, data: string) => {
       logger.debug("setCharacterFirstMessage called: length={length}", {
-        length: data?.length ?? 0,
+        length: data.length,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id)) {

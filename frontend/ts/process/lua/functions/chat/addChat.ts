@@ -23,7 +23,7 @@ export const addChatApi: ScriptingApiDefinition = {
     return (id: string, role: string, value: string) => {
       logger.debug("addChat called: role={role}, length={length}", {
         role,
-        length: ctx.state.chat?.message?.length ?? 0,
+        length: ctx.state.chat?.message.length ?? 0,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id) || !ctx.state.chat) {
@@ -34,7 +34,7 @@ export const addChatApi: ScriptingApiDefinition = {
       const roleData: "user" | "char" = role === "user" ? "user" : "char";
       ctx.state.chat.message.push({
         role: roleData,
-        data: value ?? "",
+        data: value,
       });
       ctx.state.messagesMutated = true;
     };

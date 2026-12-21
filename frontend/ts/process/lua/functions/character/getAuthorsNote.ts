@@ -25,7 +25,7 @@ export const getAuthorsNoteApi: ScriptingApiDefinition = {
       const chat = ctx.state.chat;
       if (!chat) return "";
       return NoteSource.get(chat).mode === "local"
-        ? (chat.note ?? "")
+        ? chat.note
         : (ctx.state.authorNoteRaw ?? "");
     };
   },

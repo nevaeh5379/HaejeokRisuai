@@ -1,12 +1,104 @@
 import { getLogger } from "@logtape/logtape";
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { loadLoreBookV3Prompt } from "../../../lorebook/lorebook.svelte";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import { countTokenTexts } from "../../../../tokenizer/tokenizer";
-import type { ScriptingApiDefinition } from "../../types";
+import type {
+  ResolvedScriptingCharacter,
+  ScriptingApiDefinition,
+  ScriptingApiContext,
+} from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "lorebook"]);
+
+type LoreCandidate = {
+  parsed: string;
+  role: "char" | "user" | "system";
+};
+
+type ActiveLoreBook = Awaited<
+  ReturnType<typeof loadLoreBookV3Prompt>
+>["actives"][number];
+
+/**
+ * Reads the active preset max context, falling back to the first preset.
+ * 활성 프리셋의 최대 컨텍스트를 읽고 없으면 첫 번째 프리셋을 사용합니다.
+ *
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @returns Configured max context, or undefined when no presets exist. 설정된 최대 컨텍스트 또는 프리셋이 없으면 undefined입니다.
+ */
+async function loadMaxContextSetting(
+  sql: ISqlStorage,
+): Promise<number | undefined> {
+  const activePreset = await sql.preset.active.get();
+  if (activePreset) {
+    return (await activePreset.get("maxContext")).maxContext;
+  }
+  const first = await sql.preset.list({ offset: 0, limit: 1 });
+  if (first.length === 0) return undefined;
+  return (await sql.preset.read(first[0].id, "maxContext")).maxContext;
+}
+
+/**
+ * Builds parsed, role-normalized lorebook candidates.
+ * 파싱되고 역할이 정규화된 로어북 후보를 생성합니다.
+ *
+ * @param books - Active lorebook entries. 활성 로어북 항목입니다.
+ * @param character - Character used for chat parsing. 채팅 파싱에 사용할 캐릭터입니다.
+ * @param ctx - Scripting API context. 스크립팅 API 컨텍스트입니다.
+ * @returns Non-empty lore candidates. 비어 있지 않은 로어 후보입니다.
+ */
+function buildLoreCandidates(
+  books: ActiveLoreBook[],
+  character: Exclude<ResolvedScriptingCharacter, { type: "group" }>,
+  ctx: ScriptingApiContext,
+): LoreCandidate[] {
+  const candidates: LoreCandidate[] = [];
+  for (const book of books) {
+    const parsed = risuChatParser(book.prompt, {
+      chara: character,
+      chatTarget: ctx.state.chatTarget,
+    }).trim();
+    if (parsed.length === 0) continue;
+    candidates.push({
+      parsed,
+      role: book.role === "assistant" ? "char" : book.role,
+    });
+  }
+  return candidates;
+}
+
+/**
+ * Selects lorebook candidates within the available token budget.
+ * 사용 가능한 토큰 예산 내에서 로어북 후보를 선택합니다.
+ *
+ * @param candidates - Candidate lore entries. 후보 로어 항목입니다.
+ * @param maxContext - Maximum allowed tokens. 허용되는 최대 토큰 수입니다.
+ * @returns Selected lore entries for the Lua response. Lua 응답을 위한 선택된 로어 항목입니다.
+ */
+async function selectLoreBooks(
+  candidates: LoreCandidate[],
+  maxContext: number,
+): Promise<Array<{ data: string; role: LoreCandidate["role"] }>> {
+  const tokenCounts =
+    candidates.length > 0
+      ? await countTokenTexts(candidates.map((candidate) => candidate.parsed))
+      : [];
+  let totalTokens = 0;
+  const loreBooks: Array<{ data: string; role: LoreCandidate["role"] }> = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const tokens = tokenCounts[i] ?? 0;
+    if (totalTokens + tokens > maxContext) break;
+    totalTokens += tokens;
+    loreBooks.push({
+      data: candidates[i].parsed,
+      role: candidates[i].role,
+    });
+  }
+  return loreBooks;
+}
 
 /**
  * Scripting API definition for `loadLoreBooksMain`.
@@ -43,60 +135,23 @@ export const loadLoreBooksMainApi: ScriptingApiDefinition = {
       }
 
       const selectedChar = ctx.getScriptingCharacter();
-
       if (!selectedChar || selectedChar.type !== "character") return;
 
       const fullLoreBooks = (
         await loadLoreBookV3Prompt(ctx.state.chatTarget)
       ).actives;
       const sql = await getSqlStorage();
-      const activePreset = await sql.preset.active.get();
-      let maxContextSetting: number | undefined;
-      if (activePreset) {
-        maxContextSetting = (await activePreset.get("maxContext")).maxContext;
-      } else {
-        const first = await sql.preset.list({ offset: 0, limit: 1 });
-        if (first.length > 0) {
-          maxContextSetting = (
-            await sql.preset.read(first[0].id, "maxContext")
-          ).maxContext;
-        }
-      }
+      const maxContextSetting = await loadMaxContextSetting(sql);
       const maxContext =
         (maxContextSetting ?? createPresetSettings().maxContext) - reserve;
       if (maxContext < 0) return JSON.stringify([]);
 
-      const candidates: Array<{ parsed: string; role: "char" | "user" | "system" }> = [];
-      for (const book of fullLoreBooks) {
-        const parsed = risuChatParser(book.prompt, {
-          chara: selectedChar,
-          chatTarget: ctx.state.chatTarget,
-        }).trim();
-        if (parsed.length === 0) continue;
-        candidates.push({
-          parsed,
-          role: book.role === "assistant" ? "char" : book.role,
-        });
-      }
-
-      const tokenCounts =
-        candidates.length > 0
-          ? await countTokenTexts(candidates.map((c) => c.parsed))
-          : [];
-
-      let totalTokens = 0;
-      const loreBooks = [];
-      for (let i = 0; i < candidates.length; i++) {
-        const tokens = tokenCounts[i] ?? 0;
-        if (totalTokens + tokens > maxContext) break;
-        totalTokens += tokens;
-        loreBooks.push({
-          data: candidates[i].parsed,
-          role: candidates[i].role,
-        });
-      }
-
-      return JSON.stringify(loreBooks);
+      const candidates = buildLoreCandidates(
+        fullLoreBooks,
+        selectedChar,
+        ctx,
+      );
+      return JSON.stringify(await selectLoreBooks(candidates, maxContext));
     };
   },
 };

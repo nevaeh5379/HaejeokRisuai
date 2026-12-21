@@ -26,7 +26,7 @@ export const insertChatApi: ScriptingApiDefinition = {
         {
           index,
           role,
-          length: ctx.state.chat?.message?.length ?? 0,
+          length: ctx.state.chat?.message.length ?? 0,
           mode: ctx.mode,
         },
       );
@@ -38,7 +38,7 @@ export const insertChatApi: ScriptingApiDefinition = {
       const roleData: "user" | "char" = role === "user" ? "user" : "char";
       ctx.state.chat.message.splice(index, 0, {
         role: roleData,
-        data: value ?? "",
+        data: value,
       });
       ctx.state.messagesMutated = true;
     };

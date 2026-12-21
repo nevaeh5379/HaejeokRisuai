@@ -13,10 +13,20 @@ export function getActiveNodeGenerationLifecycleId(
   return activeLifecycles.get(chatId);
 }
 
+/**
+ * Reads a UUID from the Web Crypto API when available.
+ * Web Crypto API를 사용할 수 있으면 UUID를 읽습니다.
+ *
+ * @returns Random UUID, or undefined when unsupported. 무작위 UUID 또는 지원되지 않으면 undefined입니다.
+ */
+function readRandomUuid(): string | undefined {
+  const cryptoApi: { randomUUID?: () => string } = globalThis.crypto;
+  return cryptoApi.randomUUID?.();
+}
+
 function createLifecycleId(): string {
   return (
-    globalThis.crypto?.randomUUID?.() ??
-    `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    readRandomUuid() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
   );
 }
 
@@ -28,13 +38,22 @@ function getRealtimeApiClient() {
   }
 }
 
+/**
+ * Publishes a generation lifecycle state to the realtime API.
+ * 실시간 API에 생성 생명주기 상태를 전송합니다.
+ *
+ * @param chatId - Chat identifier. 채팅 식별자입니다.
+ * @param lifecycleId - Generation lifecycle identifier. 생성 생명주기 식별자입니다.
+ * @param state - Lifecycle state to publish. 전송할 생명주기 상태입니다.
+ * @param options - Optional error message and abort signal. 선택적 오류 메시지와 중단 신호입니다.
+ */
 async function publishState(
   chatId: string,
   lifecycleId: string,
   state: GenerationLifecycleState,
-  error?: string,
-  signal?: AbortSignal,
+  ...options: [error?: string, signal?: AbortSignal]
 ): Promise<void> {
+  const [error, signal] = options;
   const apiClient = getRealtimeApiClient();
   if (!apiClient || !chatId || !lifecycleId) return;
   try {

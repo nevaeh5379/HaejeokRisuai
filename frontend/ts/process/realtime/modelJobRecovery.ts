@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { isNodeServer } from "../../core/platform";
 import {
   clearDurableModelJobDetached,
@@ -14,22 +15,315 @@ import { setRemoteChatGeneration } from "../chat/runtimeState";
 
 export type { DurableModelJobRecord } from "../../../../shared/protocol/modelJobs.ts";
 
-async function authHeaders(): Promise<Record<string, string>> {
-  return { "risu-auth": await getNodeServerProxyAuth() };
-}
+const modelJobStatusSchema = z.enum(["running", "done", "failed", "aborted"]);
 
-function asText(value: unknown): string {
+const durableModelJobSchema = z.object({
+  id: z.string(),
+  chatId: z.string(),
+  generationId: z.string().nullable(),
+  protocol: z.string(),
+  model: z.string().nullable(),
+  speakerId: z.string().nullable(),
+  targetOrigin: z.string().optional(),
+  streaming: z.boolean(),
+  recoverable: z.boolean(),
+  status: modelJobStatusSchema,
+  upstreamStatus: z.number().nullable(),
+  contentType: z.string().nullable().optional(),
+  error: z.string().nullable(),
+  createdAt: z.number(),
+  endedAt: z.number().nullable().optional(),
+  bytes: z.number().optional(),
+  claimed: z.boolean().optional(),
+  sourceClientId: z.string().nullable().optional(),
+});
+
+const modelJobListSchema = z.object({
+  jobs: z.array(durableModelJobSchema),
+});
+
+const providerTextPartSchema = z.union([
+  z.string(),
+  z.null(),
+  z.looseObject({ text: z.string().optional() }),
+]);
+
+const providerTextSchema = z.union([
+  z.string(),
+  z.array(providerTextPartSchema),
+]);
+
+type ProviderText = z.infer<typeof providerTextSchema>;
+type DecodedProviderText = { text: string; reasoning: string };
+
+const openAiMessageSchema = z.looseObject({
+  content: providerTextSchema.nullish(),
+  reasoning_content: providerTextSchema.nullish(),
+  reasoning: providerTextSchema.nullish(),
+  thinking: providerTextSchema.nullish(),
+});
+
+const openAiChoiceSchema = z.looseObject({
+  message: openAiMessageSchema.optional(),
+  delta: openAiMessageSchema.optional(),
+  text: providerTextSchema.nullish(),
+});
+
+const openAiResponseSchema = z.looseObject({
+  choices: z.array(openAiChoiceSchema).optional(),
+});
+
+const responsesPartSchema = z.looseObject({
+  type: z.string().optional(),
+  text: providerTextSchema.nullish(),
+  summary: providerTextSchema.nullish(),
+});
+
+const responsesItemSchema = z.looseObject({
+  content: z.array(responsesPartSchema).optional(),
+});
+
+const responsesResponseSchema = z.looseObject({
+  type: z.string().optional(),
+  delta: providerTextSchema.nullish(),
+  output_text: providerTextSchema.nullish(),
+  output: z.array(responsesItemSchema).optional(),
+  response: z
+    .looseObject({ output: z.array(responsesItemSchema).optional() })
+    .optional(),
+});
+
+const anthropicBlockSchema = z.looseObject({
+  type: z.string().optional(),
+  text: providerTextSchema.nullish(),
+  thinking: providerTextSchema.nullish(),
+});
+
+const anthropicResponseSchema = z.looseObject({
+  type: z.string().optional(),
+  delta: anthropicBlockSchema.optional(),
+  content: z.array(anthropicBlockSchema).optional(),
+});
+
+const geminiPartSchema = z.looseObject({
+  text: z.string().optional(),
+  thought: z.boolean().optional(),
+});
+
+const geminiCandidateSchema = z.looseObject({
+  content: z
+    .looseObject({ parts: z.array(geminiPartSchema).optional() })
+    .optional(),
+});
+
+const geminiResponseSchema = z.looseObject({
+  candidates: z.array(geminiCandidateSchema).optional(),
+});
+
+/**
+ * Converts a validated provider text field into a string.
+ * 검증된 공급자 텍스트 필드를 문자열로 변환합니다.
+ *
+ * @param value - Validated provider text value. 검증된 공급자 텍스트 값입니다.
+ * @returns Concatenated text content. 연결된 텍스트 내용입니다.
+ */
+function asText(value: ProviderText | null | undefined): string {
   if (typeof value === "string") return value;
   if (!Array.isArray(value)) return "";
-  return value
-    .map((part) =>
-      typeof part === "string"
-        ? part
-        : typeof part?.text === "string"
-          ? part.text
-          : "",
-    )
-    .join("");
+  let text = "";
+  for (const part of value) {
+    if (typeof part === "string") text += part;
+    else if (part?.text) text += part.text;
+  }
+  return text;
+}
+
+/**
+ * Decodes an OpenAI-shaped response object.
+ * OpenAI 형태의 응답 객체를 디코딩합니다.
+ *
+ * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값입니다.
+ * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론입니다.
+ */
+function decodeOpenAIJson(value: unknown): DecodedProviderText {
+  const parsed = openAiResponseSchema.safeParse(value);
+  if (!parsed.success) return { text: "", reasoning: "" };
+  const choice = parsed.data.choices?.[0];
+  if (!choice) return { text: "", reasoning: "" };
+  const message = choice.message ?? choice.delta ?? {};
+  const text = asText(message.content) || asText(choice.text);
+  const reasoning =
+    asText(message.reasoning_content) ||
+    asText(message.reasoning) ||
+    asText(message.thinking);
+  return { text, reasoning };
+}
+
+/**
+ * Decodes a Responses API delta event when present.
+ * Responses API 델타 이벤트가 있으면 디코딩합니다.
+ *
+ * @param data - Validated Responses API payload. 검증된 Responses API 페이로드입니다.
+ * @returns Decoded delta, or null when the payload is not a delta. 디코딩된 델타 또는 델타가 아니면 null입니다.
+ */
+function decodeResponsesDelta(
+  data: z.infer<typeof responsesResponseSchema>,
+): DecodedProviderText | null {
+  if (data.type === "response.output_text.delta") {
+    return { text: asText(data.delta), reasoning: "" };
+  }
+  if (
+    data.type === "response.reasoning_summary_text.delta" ||
+    data.type === "response.reasoning_text.delta"
+  ) {
+    return { text: "", reasoning: asText(data.delta) };
+  }
+  return null;
+}
+
+/**
+ * Decodes output items from a Responses API payload.
+ * Responses API 페이로드의 출력 항목을 디코딩합니다.
+ *
+ * @param output - Validated output items. 검증된 출력 항목입니다.
+ * @returns Aggregated text and reasoning. 집계된 텍스트와 추론입니다.
+ */
+function decodeResponsesOutput(
+  output: Array<z.infer<typeof responsesItemSchema>>,
+): DecodedProviderText {
+  let text = "";
+  let reasoning = "";
+  for (const item of output) {
+    for (const part of item.content ?? []) {
+      if (part.type === "output_text") {
+        text += asText(part.text);
+      } else if ((part.type ?? "").includes("reasoning")) {
+        reasoning += asText(part.text ?? part.summary);
+      }
+    }
+  }
+  return { text, reasoning };
+}
+
+/**
+ * Decodes a Responses API response object.
+ * Responses API 응답 객체를 디코딩합니다.
+ *
+ * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값입니다.
+ * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론입니다.
+ */
+function decodeResponsesJson(value: unknown): DecodedProviderText {
+  const parsed = responsesResponseSchema.safeParse(value);
+  if (!parsed.success) return { text: "", reasoning: "" };
+  const delta = decodeResponsesDelta(parsed.data);
+  if (delta) return delta;
+  const output = parsed.data.output ?? parsed.data.response?.output ?? [];
+  const decoded = decodeResponsesOutput(output);
+  return {
+    text: asText(parsed.data.output_text) + decoded.text,
+    reasoning: decoded.reasoning,
+  };
+}
+
+/**
+ * Decodes a list of Anthropic content blocks.
+ * Anthropic 콘텐츠 블록 목록을 디코딩합니다.
+ *
+ * @param content - Validated content blocks. 검증된 콘텐츠 블록입니다.
+ * @returns Aggregated text and reasoning. 집계된 텍스트와 추론입니다.
+ */
+function decodeAnthropicContent(
+  content: Array<z.infer<typeof anthropicBlockSchema>>,
+): DecodedProviderText {
+  let text = "";
+  let reasoning = "";
+  for (const part of content) {
+    if (part.type === "text") text += asText(part.text);
+    else if (part.type === "thinking") reasoning += asText(part.thinking);
+  }
+  return { text, reasoning };
+}
+
+/**
+ * Decodes an Anthropic response object.
+ * Anthropic 응답 객체를 디코딩합니다.
+ *
+ * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값입니다.
+ * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론입니다.
+ */
+function decodeAnthropicJson(value: unknown): DecodedProviderText {
+  const parsed = anthropicResponseSchema.safeParse(value);
+  if (!parsed.success) return { text: "", reasoning: "" };
+  const data = parsed.data;
+  if (data.type === "content_block_delta") {
+    if (data.delta?.type === "text_delta") {
+      return { text: asText(data.delta.text), reasoning: "" };
+    }
+    if (data.delta?.type === "thinking_delta") {
+      return { text: "", reasoning: asText(data.delta.thinking) };
+    }
+  }
+  return decodeAnthropicContent(data.content ?? []);
+}
+
+/**
+ * Decodes a Gemini response object.
+ * Gemini 응답 객체를 디코딩합니다.
+ *
+ * @param value - Parsed provider JSON value. 해석된 공급자 JSON 값입니다.
+ * @returns Decoded text and reasoning. 디코딩된 텍스트와 추론입니다.
+ */
+function decodeGeminiJson(value: unknown): DecodedProviderText {
+  const parsed = geminiResponseSchema.safeParse(value);
+  if (!parsed.success) return { text: "", reasoning: "" };
+  let text = "";
+  let reasoning = "";
+  for (const candidate of parsed.data.candidates ?? []) {
+    for (const part of candidate.content?.parts ?? []) {
+      if (typeof part.text !== "string") continue;
+      if (part.thought) reasoning += part.text;
+      else text += part.text;
+    }
+  }
+  return { text, reasoning };
+}
+
+/**
+ * Selects the provider decoder for a durable job protocol name.
+ * 영구 작업 프로토콜 이름에 맞는 공급자 디코더를 선택합니다.
+ *
+ * @param protocol - Stored protocol name. 저장된 프로토콜 이름입니다.
+ * @returns Decoder function for the protocol. 프로토콜용 디코더 함수입니다.
+ */
+function selectDecoder(
+  protocol: string | null | undefined,
+): (value: unknown) => DecodedProviderText {
+  switch (protocol) {
+    case "anthropic":
+      return decodeAnthropicJson;
+    case "gemini":
+      return decodeGeminiJson;
+    case "openai-responses":
+      return decodeResponsesJson;
+    default:
+      return decodeOpenAIJson;
+  }
+}
+
+/**
+ * Parses a JSON payload into an unknown value without throwing.
+ * 예외 없이 JSON 페이로드를 unknown 값으로 해석합니다.
+ *
+ * @param raw - Raw JSON text. 원본 JSON 텍스트입니다.
+ * @returns Parse result with success flag. 성공 플래그가 포함된 파싱 결과입니다.
+ */
+function parseJsonUnknown(raw: string): { ok: true; value: unknown } | { ok: false } {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return { ok: true, value };
+  } catch {
+    return { ok: false };
+  }
 }
 
 function withReasoning(reasoning: string, text: string): string {
@@ -56,116 +350,34 @@ function ssePayloads(raw: string): string[] {
   return payloads.filter((value) => value && value !== "[DONE]");
 }
 
-function decodeOpenAIJson(value: any): { text: string; reasoning: string } {
-  const choice = value?.choices?.[0];
-  const message = choice?.message ?? choice?.delta ?? {};
-  const text = asText(message.content) || asText(choice?.text);
-  const reasoning =
-    asText(message.reasoning_content) ||
-    asText(message.reasoning) ||
-    asText(message.thinking);
-  return { text, reasoning };
-}
-
-function decodeResponsesJson(value: any): { text: string; reasoning: string } {
-  if (value?.type === "response.output_text.delta") {
-    return { text: asText(value.delta), reasoning: "" };
-  }
-
-  if (
-    value?.type === "response.reasoning_summary_text.delta" ||
-    value?.type === "response.reasoning_text.delta"
-  ) {
-    return { text: "", reasoning: asText(value.delta) };
-  }
-
-  let text = asText(value?.output_text);
-  let reasoning = "";
-  for (const item of value?.output ?? value?.response?.output ?? []) {
-    for (const part of item?.content ?? []) {
-      if (part?.type === "output_text") text += asText(part.text);
-      else if (String(part?.type ?? "").includes("reasoning")) {
-        reasoning += asText(part.text ?? part.summary);
-      }
-    }
-  }
-
-  return { text, reasoning };
-}
-
-function decodeAnthropicJson(value: any): { text: string; reasoning: string } {
-  if (value?.type === "content_block_delta") {
-    if (value?.delta?.type === "text_delta") {
-      return { text: asText(value.delta.text), reasoning: "" };
-    }
-
-    if (value?.delta?.type === "thinking_delta") {
-      return { text: "", reasoning: asText(value.delta.thinking) };
-    }
-  }
-  let text = "";
-  let reasoning = "";
-  for (const part of value?.content ?? []) {
-    if (part?.type === "text") text += asText(part.text);
-    else if (part?.type === "thinking") reasoning += asText(part.thinking);
-  }
-
-  return { text, reasoning };
-}
-
-function decodeGeminiJson(value: any): { text: string; reasoning: string } {
-  let text = "";
-  let reasoning = "";
-  const candidates = Array.isArray(value?.candidates) ? value.candidates : [];
-  for (const candidate of candidates) {
-    for (const part of candidate?.content?.parts ?? []) {
-      if (typeof part?.text !== "string") continue;
-      if (part.thought) reasoning += part.text;
-      else text += part.text;
-    }
-  }
-
-  return { text, reasoning };
-}
-
 export function decodeDurableModelJob(
   protocol: string | null | undefined,
   raw: string,
   streaming: boolean,
 ): string {
-  const decoder =
-    protocol === "anthropic"
-      ? decodeAnthropicJson
-      : protocol === "gemini"
-        ? decodeGeminiJson
-        : protocol === "openai-responses"
-          ? decodeResponsesJson
-          : decodeOpenAIJson;
+  const decoder = selectDecoder(protocol);
   let text = "";
   let reasoning = "";
-  const values: any[] = [];
-  if (streaming) {
-    for (const payload of ssePayloads(raw)) {
-      try {
-        values.push(JSON.parse(payload));
-      } catch {
-        // Ignore keepalive/non-JSON stream frames.
-      }
-    }
-  } else {
-    try {
-      values.push(JSON.parse(raw));
-    } catch {
-      return raw;
-    }
+
+  if (!streaming) {
+    const parsed = parseJsonUnknown(raw);
+    if (!parsed.ok) return raw;
+    const decoded = decoder(parsed.value);
+    return withReasoning(decoded.reasoning, decoded.text);
   }
 
-  for (const value of values) {
-    const decoded = decoder(value);
+  for (const payload of ssePayloads(raw)) {
+    const parsed = parseJsonUnknown(payload);
+    if (!parsed.ok) continue;
+    const decoded = decoder(parsed.value);
     text += decoded.text;
     reasoning += decoded.reasoning;
   }
   return withReasoning(reasoning, text);
+}
+
+async function authHeaders(): Promise<Record<string, string>> {
+  return { "risu-auth": await getNodeServerProxyAuth() };
 }
 
 async function listJobs(
@@ -176,8 +388,9 @@ async function listJobs(
       headers: await authHeaders(),
     });
     if (!response.ok) return [];
-    const parsed = await response.json();
-    return Array.isArray(parsed?.jobs) ? parsed.jobs : [];
+    const raw: unknown = await response.json();
+    const parsed = modelJobListSchema.safeParse(raw);
+    return parsed.success ? parsed.data.jobs : [];
   } catch {
     return [];
   }
@@ -187,11 +400,12 @@ async function getJob(jobId: string): Promise<DurableModelJobRecord | null> {
   try {
     const response = await fetch(
       `/api/model-jobs/${encodeURIComponent(jobId)}`,
-      {
-        headers: await authHeaders(),
-      },
+      { headers: await authHeaders() },
     );
-    return response.ok ? await response.json() : null;
+    if (!response.ok) return null;
+    const raw: unknown = await response.json();
+    const parsed = durableModelJobSchema.safeParse(raw);
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -224,7 +438,7 @@ async function readJournal(
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let raw = "";
-  while (true) {
+  for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
     raw += decoder.decode(value, { stream: true });
@@ -235,14 +449,60 @@ async function readJournal(
   return raw;
 }
 
-type LocatedChat = {
-  characterIndex: number;
-  chatIndex: number;
-};
-
 const remotePreviewGenerationIds = new Set<string>();
 const pendingPreviewTexts = new Map<string, string>();
 const previewFlushes = new Set<string>();
+
+/**
+ * Locates an existing recovered message for a generation.
+ * 생성에 대한 기존 복구 메시지를 찾습니다.
+ *
+ * @param messages - Messages in the target chat. 대상 채팅의 메시지입니다.
+ * @param generationId - Generation identifier. 생성 식별자입니다.
+ * @returns Matching message, or undefined when absent. 일치하는 메시지 또는 없으면 undefined입니다.
+ */
+function findRecoveredMessage(
+  messages: readonly Message[],
+  generationId: string,
+): Message | undefined {
+  for (const message of messages) {
+    if (
+      message.chatId === generationId ||
+      message.generationInfo?.generationId === generationId
+    ) {
+      return message;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Builds a new recovered char message for a remote job.
+ * 원격 작업을 위한 새 복구 캐릭터 메시지를 생성합니다.
+ *
+ * @param job - Remote model job. 원격 모델 작업입니다.
+ * @param generationId - Generation identifier. 생성 식별자입니다.
+ * @param text - Recovered message text. 복구된 메시지 텍스트입니다.
+ * @returns New message ready for persistence. 저장 준비가 된 새 메시지입니다.
+ */
+function createRecoveredMessage(
+  job: DurableModelJobRecord,
+  generationId: string,
+  text: string,
+): Message {
+  const message: Message = {
+    role: "char",
+    data: text,
+    time: Date.now(),
+    chatId: generationId,
+    generationInfo: {
+      generationId,
+      model: job.model ?? undefined,
+    },
+  };
+  if (job.speakerId) message.saying = job.speakerId;
+  return message;
+}
 
 /**
  * Schedules a serialized recovered-preview write for a running remote job.
@@ -261,7 +521,7 @@ function schedulePreviewRecoveredText(
   previewFlushes.add(job.id);
   void (async () => {
     try {
-      while (true) {
+      for (;;) {
         const latest = pendingPreviewTexts.get(job.id);
         if (latest === undefined) break;
         pendingPreviewTexts.delete(job.id);
@@ -286,34 +546,21 @@ async function previewRecoveredText(
   if (!chatId || chatId !== job.chatId) return;
   const sql = await getSqlStorage();
   const messages = await sql.message.list(chatId, { mode: "full" });
-  const existing = messages.find(
-    (message) =>
-      message?.chatId === generationId ||
-      message?.generationInfo?.generationId === generationId,
-  );
-  if (existing) {
-    if ((existing.data?.length ?? 0) <= text.length) {
-      existing.data = text;
-      existing.generationInfo ??= {};
-      existing.generationInfo.generationId = generationId;
-      if (job.model) existing.generationInfo.model = job.model;
-      await saveChatMessage(chatId, existing);
-    }
-  } else {
-    const message: Message = {
-      role: "char",
-      data: text,
-      time: Date.now(),
-      chatId: generationId,
-      generationInfo: {
-        generationId,
-        model: job.model ?? undefined,
-      },
-    };
-    if (job.speakerId) message.saying = job.speakerId;
-    await saveChatMessage(chatId, message);
+  const existing = findRecoveredMessage(messages, generationId);
+  if (!existing) {
+    await saveChatMessage(
+      chatId,
+      createRecoveredMessage(job, generationId, text),
+    );
     remotePreviewGenerationIds.add(generationId);
+    return;
   }
+  if (existing.data.length > text.length) return;
+  existing.data = text;
+  existing.generationInfo ??= {};
+  existing.generationInfo.generationId = generationId;
+  if (job.model) existing.generationInfo.model = job.model;
+  await saveChatMessage(chatId, existing);
 }
 
 async function clearRecoveredPreview(
@@ -333,43 +580,50 @@ async function clearRecoveredPreview(
   }
 }
 
+/**
+ * Updates an existing recovered message during final slotting.
+ * 최종 슬롯 배치 중 기존 복구 메시지를 갱신합니다.
+ *
+ * @param job - Remote job being finalized. 마무리 중인 원격 작업입니다.
+ * @param existing - Existing chat message. 기존 채팅 메시지입니다.
+ * @param generationId - Generation identifier. 생성 식별자입니다.
+ * @param text - Final recovered text. 최종 복구 텍스트입니다.
+ */
+async function updateRecoveredSlotMessage(
+  job: DurableModelJobRecord,
+  existing: Message,
+  generationId: string,
+  text: string,
+): Promise<void> {
+  const wasPreview = remotePreviewGenerationIds.delete(generationId);
+  const changed = existing.data.length < text.length;
+  if (changed) existing.data = text;
+  existing.generationInfo ??= {};
+  existing.generationInfo.generationId = generationId;
+  if (job.model) existing.generationInfo.model = job.model;
+  if (wasPreview || changed) {
+    await saveChatMessage(job.chatId, existing);
+  }
+}
+
 async function slotRecoveredText(
   job: DurableModelJobRecord,
   text: string,
 ): Promise<void> {
-  if (!job.generationId || !text.trim()) return;
+  const generationId = job.generationId;
+  if (!generationId || !text.trim()) return;
   pendingPreviewTexts.delete(job.id);
   const storage = await getSqlStorage();
   const messages = await storage.message.list(job.chatId, { mode: "full" });
-  const existing = messages.find(
-    (message) =>
-      message?.chatId === job.generationId ||
-      message?.generationInfo?.generationId === job.generationId,
-  );
+  const existing = findRecoveredMessage(messages, generationId);
 
   if (existing) {
-    const wasPreview = remotePreviewGenerationIds.delete(job.generationId);
-    const changed = (existing.data?.length ?? 0) < text.length;
-    if (changed) existing.data = text;
-    existing.generationInfo ??= {};
-    existing.generationInfo.generationId = job.generationId;
-    if (job.model) existing.generationInfo.model = job.model;
-    if (wasPreview || changed) {
-      await saveChatMessage(job.chatId, existing);
-    }
+    await updateRecoveredSlotMessage(job, existing, generationId, text);
   } else {
-    const message: Message = {
-      role: "char",
-      data: text,
-      time: Date.now(),
-      chatId: job.generationId,
-      generationInfo: {
-        generationId: job.generationId,
-        model: job.model ?? undefined,
-      },
-    };
-    if (job.speakerId) message.saying = job.speakerId;
-    await saveChatMessage(job.chatId, message);
+    await saveChatMessage(
+      job.chatId,
+      createRecoveredMessage(job, generationId, text),
+    );
   }
   await claimJob(job.id);
 }
@@ -405,6 +659,55 @@ async function recoverTerminalJob(job: DurableModelJobRecord): Promise<void> {
   await slotRecoveredText(job, text);
 }
 
+/**
+ * Notifies the user when a recovered job finishes while the page is hidden.
+ * 페이지가 숨겨진 동안 복구된 작업이 완료되면 사용자에게 알립니다.
+ *
+ * @param terminal - Terminal remote job. 종료 상태의 원격 작업입니다.
+ */
+function notifyHiddenCompletedJob(terminal: DurableModelJobRecord): void {
+  if (document.visibilityState === "visible") return;
+  void notifyChatResponse({
+    chatId: terminal.chatId,
+    dedupeKey: `model-job:${terminal.generationId || terminal.id}`,
+  });
+}
+
+/**
+ * Applies the terminal state of an active remote job recovery attempt.
+ * 활성 원격 작업 복구 시도의 종료 상태를 적용합니다.
+ *
+ * @param terminal - Terminal remote job. 종료 상태의 원격 작업입니다.
+ * @param raw - Raw journal contents read during recovery. 복구 중 읽은 원본 저널 내용입니다.
+ */
+async function applyActiveTerminal(
+  terminal: DurableModelJobRecord,
+  raw: string,
+): Promise<void> {
+  if (terminal.status === "done") {
+    notifyHiddenCompletedJob(terminal);
+    const text = decodeDurableModelJob(
+      terminal.protocol,
+      raw,
+      terminal.streaming === true,
+    );
+    if (text.trim()) await slotRecoveredText(terminal, text);
+    else await claimJob(terminal.id);
+    return;
+  }
+  if (terminal.status === "failed") {
+    await clearRecoveredPreview(terminal);
+    console.warn(
+      "[ModelJobRecovery] background generation failed",
+      terminal.id,
+      terminal.error,
+    );
+    await claimJob(terminal.id);
+    return;
+  }
+  if (terminal.status === "aborted") await clearRecoveredPreview(terminal);
+}
+
 const attachedJobs = new Set<string>();
 let recoveryInFlight: Promise<void> | null = null;
 let recoveryTriggersInstalled = false;
@@ -431,34 +734,7 @@ async function recoverActiveJob(job: DurableModelJobRecord): Promise<void> {
     const terminal = await getJob(job.id);
     if (!terminal) return;
     reachedTerminalState = terminal.status !== "running";
-    if (terminal.status === "done") {
-      // The local pipeline may have died while the page was backgrounded;
-      // surfacing the alarm here covers reconnects the realtime SSE missed.
-      if (document.visibilityState !== "visible") {
-        void notifyChatResponse({
-          chatId: terminal.chatId,
-          // The SW records the server push under the job's generationId, so
-          // the dedupe key must use that id — not the job id.
-          dedupeKey: `model-job:${terminal.generationId || terminal.id}`,
-        });
-      }
-
-      const text = decodeDurableModelJob(
-        terminal.protocol,
-        raw,
-        terminal.streaming === true,
-      );
-      if (text.trim()) await slotRecoveredText(terminal, text);
-      else await claimJob(terminal.id);
-    } else if (terminal.status === "failed") {
-      await clearRecoveredPreview(terminal);
-      console.warn(
-        "[ModelJobRecovery] background generation failed",
-        terminal.id,
-        terminal.error,
-      );
-      await claimJob(terminal.id);
-    } else if (terminal.status === "aborted") await clearRecoveredPreview(terminal);
+    await applyActiveTerminal(terminal, raw);
   } catch (error) {
     console.warn(
       "[ModelJobRecovery] active job reattach failed",

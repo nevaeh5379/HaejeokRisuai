@@ -1,8 +1,11 @@
 import { getLogger } from "@logtape/logtape";
-import { getInlayAsset } from "../../../files/inlays";
 import { requestChatData } from "../../../request/chatRequestOrchestrator";
-import { collectLuaStreamText, parseLuaOptions } from "./shared";
-import type { MultiModal, OpenAIChat } from "@risuai/chat-core/types.ts";
+import {
+  expandLuaMultimodal,
+  parseLuaOptions,
+  parseLuaPrompt,
+  serializeLuaLlmResult,
+} from "./shared";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "llm"]);
@@ -35,77 +38,18 @@ export const llmMainApi: ScriptingApiDefinition = {
     ) => {
       logger.debug("LLMMain called: useMultimodal={useMultimodal}, promptLength={promptLength}", {
         useMultimodal,
-        promptLength: promptStr?.length ?? 0,
+        promptLength: promptStr.length,
         mode: ctx.mode,
       });
-      const prompt: {
-        role: string;
-        content: string;
-      }[] = JSON.parse(promptStr);
+      const promptbody = parseLuaPrompt(promptStr);
       if (!ctx.lowLevelIds.has(id)) {
         logger.debug("LLMMain: permission denied");
         return;
       }
 
-      const promptbody: OpenAIChat[] = prompt.map((dict) => {
-        let role: "system" | "user" | "assistant" = "assistant";
-        switch (dict["role"]) {
-          case "system":
-          case "sys":
-            role = "system";
-            break;
-          case "user":
-            role = "user";
-            break;
-          case "assistant":
-          case "bot":
-          case "char": {
-            role = "assistant";
-            break;
-          }
-        }
+      if (useMultimodal) await expandLuaMultimodal(promptbody);
 
-        return {
-          content: dict["content"] ?? "",
-          role: role,
-        };
-      });
-
-      if (useMultimodal) {
-        for (const msg of promptbody) {
-          const inlays: string[] = [];
-          msg.content = msg.content.replace(
-            /{{(inlay|inlayed|inlayeddata)::(.+?)}}/g,
-            (match: string, p1: string, p2: string) => {
-              if (msg.role === "assistant") {
-                if (p2 && p1 === "inlayeddata") inlays.push(p2);
-              } else if (p2) inlays.push(p2);
-
-              return "";
-            },
-          );
-
-          const multimodals: MultiModal[] = [];
-          for (const inlay of inlays) {
-            const inlayData = await getInlayAsset(inlay);
-            if (inlayData) {
-              multimodals.push({
-                type: inlayData.type,
-                base64: inlayData.data,
-                width: inlayData.width,
-                height: inlayData.height,
-              });
-            }
-          }
-
-          msg.multimodals =
-            multimodals.length > 0 ? multimodals : undefined;
-        }
-      }
-
-      const options = parseLuaOptions(optionsStr) as {
-        streaming?: boolean;
-      };
+      const options = parseLuaOptions(optionsStr);
       const result = await requestChatData(
         {
           formated: promptbody,
@@ -118,39 +62,7 @@ export const llmMainApi: ScriptingApiDefinition = {
         },
         "model",
       );
-
-      if (result.type === "fail") {
-        return JSON.stringify({
-          success: false,
-          result: "Error: " + result.result,
-        });
-      }
-
-      if (result.type === "streaming") {
-        try {
-          return JSON.stringify({
-            success: true,
-            result: await collectLuaStreamText(result.result),
-          });
-        } catch (error) {
-          return JSON.stringify({
-            success: false,
-            result: "Error: " + error,
-          });
-        }
-      }
-
-      if (result.type === "multiline") {
-        return JSON.stringify({
-          success: false,
-          result: result.result,
-        });
-      }
-
-      return JSON.stringify({
-        success: true,
-        result: result.result,
-      });
+      return await serializeLuaLlmResult(result);
     };
   },
 };

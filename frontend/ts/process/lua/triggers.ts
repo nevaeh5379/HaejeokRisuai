@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type {
@@ -14,99 +15,301 @@ import {
   loadActiveScriptingCharacter,
 } from "./helpers";
 import { runScripted } from "./index";
+import type { Chat } from "./types";
+
+const rawTriggerEffectSchema = z.looseObject({
+  type: z.string(),
+  code: z.string().optional(),
+});
+
+const rawTriggerSchema = z.looseObject({
+  effect: z.array(rawTriggerEffectSchema).optional(),
+  lowLevelAccess: z.boolean().optional(),
+  subModel: z.string().optional(),
+  sourceModuleId: z.string().optional(),
+  sandboxOwnerModuleIds: z.array(z.string()).optional(),
+  sandboxGroupId: z.string().optional(),
+  sandboxInstanceId: z.string().optional(),
+  sandboxModuleIds: z.array(z.string()).optional(),
+});
+
+const luaChatMessageSchema = z.object({
+  role: z.enum(["system", "user", "assistant", "function"]),
+  content: z.string(),
+  memo: z.string().optional(),
+  name: z.string().optional(),
+  removable: z.boolean().optional(),
+  attr: z.array(z.string()).optional(),
+  thoughts: z.array(z.string()).optional(),
+  cachePoint: z.boolean().optional(),
+});
+
+const editResultSchema = z.union([
+  z.string(),
+  z.array(luaChatMessageSchema),
+]);
+
+type RunnableTrigger = {
+  effect?: Array<{ type?: string; code?: string }>;
+  lowLevelAccess?: boolean;
+  subModel?: string;
+  sourceModuleId?: string;
+  sandboxOwnerModuleIds?: string[];
+  sandboxGroupId?: string;
+  sandboxInstanceId?: string;
+  sandboxModuleIds?: string[];
+};
+
+type TriggerCharacter =
+  | CharacterFields
+  | character
+  | groupChat
+  | simpleCharacterArgument;
+
+type TriggerRuntime = {
+  chat?: Chat;
+  moduleTriggers: triggerscript[];
+};
+
+type TriggerInvocation = {
+  char: TriggerCharacter;
+  chat?: Chat;
+  chatTarget?: ChatExecutionTarget;
+  meta?: object;
+};
+
+
+/**
+ * Applies a validated Lua edit result over the current content.
+ * 검증된 Lua 편집 결과를 현재 내용에 적용합니다.
+ *
+ * @param current - Current content value. 현재 내용 값입니다.
+ * @param result - Raw result returned by Lua. Lua가 반환한 원본 결과입니다.
+ * @returns Updated content, or the current content when invalid. 갱신된 내용 또는 유효하지 않으면 현재 내용입니다.
+ */
+function applyEditResult(
+  current: string | OpenAIChat[],
+  result: unknown,
+): string | OpenAIChat[] {
+  if (result === undefined || result === null) return current;
+  const parsed = editResultSchema.safeParse(result);
+  return parsed.success ? parsed.data : current;
+}
+
+/**
+ * Normalizes an edit trigger mode name, returning null for unsupported modes.
+ * 편집 트리거 모드 이름을 정규화하며 지원되지 않는 모드는 null을 반환합니다.
+ *
+ * @param mode - Raw trigger mode. 원본 트리거 모드입니다.
+ * @returns Normalized mode, or null when the trigger should be skipped. 정규화된 모드 또는 건너뛸 경우 null입니다.
+ */
+function normalizeEditMode(mode: string): string | null {
+  switch (mode) {
+    case "editinput":
+      return "editInput";
+    case "editoutput":
+      return "editOutput";
+    case "editdisplay":
+      return "editDisplay";
+    case "editprocess":
+      return null;
+    default:
+      return mode;
+  }
+}
+
+/**
+ * Parses a raw trigger script object from persistence or JSON at the boundary.
+ * 저장소 또는 JSON의 원본 트리거 스크립트 객체를 경계에서 해석합니다.
+ *
+ * @param raw - Raw trigger value. 원본 트리거 값입니다.
+ * @param lowLevelAccess - Access level to enforce on the parsed trigger. 해석된 트리거에 적용할 접근 수준입니다.
+ * @returns Parsed runnable trigger, or null when invalid. 해석된 실행 가능 트리거 또는 유효하지 않으면 null입니다.
+ */
+function parseRawTrigger(
+  raw: unknown,
+  lowLevelAccess: boolean,
+): RunnableTrigger | null {
+  let value: unknown = raw;
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      value = parsed;
+    } catch {
+      return null;
+    }
+  }
+  const parsed = rawTriggerSchema.safeParse(value);
+  if (!parsed.success) return null;
+  return { ...parsed.data, lowLevelAccess };
+}
+
+/**
+ * Collects parsed raw character triggers plus module triggers.
+ * 해석된 원본 캐릭터 트리거와 모듈 트리거를 수집합니다.
+ *
+ * @param char - Source character or group. 원본 캐릭터 또는 그룹입니다.
+ * @param moduleTriggers - Triggers supplied by active modules. 활성 모듈이 제공한 트리거입니다.
+ * @param lowLevelAccess - Access level to enforce on raw triggers. 원본 트리거에 적용할 접근 수준입니다.
+ * @returns Triggers in execution order. 실행 순서대로 정렬된 트리거입니다.
+ */
+function collectTriggers(
+  char: TriggerCharacter,
+  moduleTriggers: triggerscript[],
+  lowLevelAccess: boolean,
+): RunnableTrigger[] {
+  if (char.type === "group") return moduleTriggers;
+  const triggers: RunnableTrigger[] = [];
+  for (const raw of char.triggerscript ?? []) {
+    const parsed = parseRawTrigger(raw, lowLevelAccess);
+    if (parsed) triggers.push(parsed);
+  }
+  return triggers.concat(moduleTriggers);
+}
+
+/**
+ * Loads active chat context and module triggers for a character.
+ * 캐릭터에 대한 활성 채팅 컨텍스트와 모듈 트리거를 불러옵니다.
+ *
+ * @param char - Character or group being executed. 실행할 캐릭터 또는 그룹입니다.
+ * @param chatTarget - Optional explicit chat target. 선택적 명시 채팅 대상입니다.
+ * @param onePerModule - Whether module triggers run once per module. 모듈 트리거를 모듈당 한 번 실행할지 여부입니다.
+ * @returns Resolved chat and module triggers. 해석된 채팅과 모듈 트리거입니다.
+ */
+async function loadTriggerRuntime(
+  char: TriggerCharacter,
+  chatTarget: ChatExecutionTarget | undefined,
+  onePerModule: boolean,
+): Promise<TriggerRuntime> {
+  const targetCharacter =
+    !chatTarget || activeSelection.chaId === chatTarget.characterId
+      ? await loadActiveScriptingCharacter()
+      : undefined;
+  const chat =
+    !chatTarget || activeSelection.chatId === chatTarget.chatId
+      ? await getActiveChatView()
+      : undefined;
+  const moduleCharacter = char.type === "simple" ? targetCharacter : char;
+  const moduleTriggers = await getModuleTriggers(
+    moduleCharacter,
+    undefined,
+    chat,
+    onePerModule ? { onePerModule: true } : undefined,
+  );
+  return { chat, moduleTriggers };
+}
+
+/**
+ * Returns the sandbox owner IDs to execute for a trigger.
+ * 트리거에 대해 실행할 샌드박스 소유자 ID를 반환합니다.
+ *
+ * @param trigger - Trigger being inspected. 검사할 트리거입니다.
+ * @returns Sandbox owner IDs, using undefined for the shared environment. 샌드박스 소유자 ID이며 공유 환경에는 undefined를 사용합니다.
+ */
+function getSandboxOwners(
+  trigger: RunnableTrigger,
+): Array<string | undefined> {
+  const owners = trigger.sandboxOwnerModuleIds;
+  return owners?.length ? owners : [undefined];
+}
+
+/**
+ * Returns the first triggerlua code string when present.
+ * 존재하는 경우 첫 번째 triggerlua 코드 문자열을 반환합니다.
+ *
+ * @param trigger - Trigger to inspect. 검사할 트리거입니다.
+ * @returns Lua code, or null when the trigger is not a Lua trigger. Lua 코드 또는 Lua 트리거가 아니면 null입니다.
+ */
+function getLuaTriggerCode(trigger: RunnableTrigger): string | null {
+  const effect = trigger.effect?.[0];
+  if (effect?.type !== "triggerlua") return null;
+  return effect.code ?? "";
+}
+
+/**
+ * Builds runScripted arguments for one Lua trigger execution.
+ * 단일 Lua 트리거 실행을 위한 runScripted 인자를 생성합니다.
+ *
+ * @param invocation - Shared trigger invocation fields. 공유 트리거 실행 필드입니다.
+ * @param trigger - Trigger being executed. 실행할 트리거입니다.
+ * @param code - Lua code to execute. 실행할 Lua 코드입니다.
+ * @param owner - Sandbox owner module ID. 샌드박스 소유 모듈 ID입니다.
+ * @returns Arguments passed to runScripted. runScripted에 전달할 인자입니다.
+ */
+function buildTriggerArg(
+  invocation: TriggerInvocation & { mode: string; data: string | OpenAIChat[]; lowLevelAccess: boolean },
+  trigger: RunnableTrigger,
+  code: string,
+  owner: string | undefined,
+) {
+  return {
+    char: invocation.char,
+    chat: invocation.chat,
+    chatTarget: invocation.chatTarget,
+    lowLevelAccess: invocation.lowLevelAccess,
+    mode: invocation.mode,
+    data: invocation.data,
+    meta: invocation.meta,
+    subModel: trigger.subModel,
+    sourceModuleId: trigger.sourceModuleId,
+    sandboxOwnerModuleId: owner,
+    sandboxGroupId: trigger.sandboxGroupId,
+    sandboxInstanceId: trigger.sandboxInstanceId,
+    sandboxModuleIds: trigger.sandboxModuleIds,
+    code,
+  };
+}
 
 /**
  * Runs Lua edit triggers (editInput, editOutput, editDisplay, editRequest) for a character and active modules.
  * 캐릭터와 활성 모듈에 대해 Lua 편집 트리거(editInput, editOutput, editDisplay, editRequest)를 실행합니다.
  */
 export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
-  char: CharacterFields | character | groupChat | simpleCharacterArgument,
+  char: TriggerCharacter,
   mode: string,
   content: T,
-  meta?: object,
-  chatTarget?: ChatExecutionTarget,
-): Promise<T> {
-  switch (mode) {
-    case "editinput":
-      mode = "editInput";
-      break;
-    case "editoutput":
-      mode = "editOutput";
-      break;
-    case "editdisplay":
-      mode = "editDisplay";
-      break;
-    case "editprocess":
-      return content;
-  }
+  ...options: [meta?: object, chatTarget?: ChatExecutionTarget]
+): Promise<T>;
+export async function runLuaEditTrigger(
+  char: TriggerCharacter,
+  mode: string,
+  content: string | OpenAIChat[],
+  ...options: [meta?: object, chatTarget?: ChatExecutionTarget]
+): Promise<string | OpenAIChat[]> {
+  const [meta, chatTarget] = options;
+  const normalizedMode = normalizeEditMode(mode);
+  if (normalizedMode === null) return content;
 
   try {
-    let data = content;
-    const targetCharacter =
-      !chatTarget || activeSelection.chaId === chatTarget.characterId
-        ? await loadActiveScriptingCharacter()
-        : undefined;
-    const targetChat =
-      !chatTarget || activeSelection.chatId === chatTarget.chatId
-        ? await getActiveChatView()
-        : undefined;
-    const moduleCharacter = char.type === "simple" ? targetCharacter : char;
-    const moduleTriggers = await getModuleTriggers(
-      moduleCharacter,
-      undefined,
-      targetChat,
-      { onePerModule: true },
-    );
-
-    const triggers: triggerscript[] =
-      char.type === "group"
-        ? moduleTriggers
-        : (char.triggerscript || [])
-            .map((raw): triggerscript | null => {
-              let v: unknown = raw;
-              if (typeof v === "string") {
-                try {
-                  v = JSON.parse(v);
-                } catch (e) {}
-              }
-
-              if (v && typeof v === "object") {
-                return { ...(v as triggerscript), lowLevelAccess: false };
-              }
-
-              return null;
-            })
-            .filter((v): v is triggerscript => v !== null)
-            .concat(moduleTriggers);
-
+    let data: string | OpenAIChat[] = content;
+    const runtime = await loadTriggerRuntime(char, chatTarget, true);
+    const triggers = collectTriggers(char, runtime.moduleTriggers, false);
     for (const trigger of triggers) {
-      if (trigger?.effect?.[0]?.type === "triggerlua") {
-        const sandboxOwners = trigger.sandboxOwnerModuleIds?.length
-          ? trigger.sandboxOwnerModuleIds
-          : [undefined];
-        for (const sandboxOwnerModuleId of sandboxOwners) {
-          const runResult = await runScripted(trigger.effect[0].code, {
-            char: char,
-            chat: targetChat,
-            chatTarget,
-            lowLevelAccess: false,
-            mode: mode,
-            data,
-            meta,
-            subModel: trigger.subModel,
-            sourceModuleId: trigger.sourceModuleId,
-            sandboxOwnerModuleId,
-            sandboxGroupId: trigger.sandboxGroupId,
-            sandboxInstanceId: trigger.sandboxInstanceId,
-            sandboxModuleIds: trigger.sandboxModuleIds,
-          });
-          data = runResult.res ?? data;
-        }
+      const code = getLuaTriggerCode(trigger);
+      if (code === null) continue;
+      for (const owner of getSandboxOwners(trigger)) {
+        const runResult = await runScripted(
+          code,
+          buildTriggerArg(
+            {
+              char,
+              chat: runtime.chat,
+              chatTarget,
+              meta,
+              mode: normalizedMode,
+              data,
+              lowLevelAccess: false,
+            },
+            trigger,
+            code,
+            owner,
+          ),
+        );
+        data = applyEditResult(data, runResult.res);
       }
     }
-
     return data;
-  } catch (error) {
+  } catch {
     return content;
   }
 }
@@ -117,84 +320,48 @@ export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
  */
 export async function runLuaInteractionTrigger(
   type: "button" | "form",
-  char: CharacterFields | character | groupChat | simpleCharacterArgument,
+  char: TriggerCharacter,
   triggerKey: string,
-  meta?: object,
-  chatTarget?: ChatExecutionTarget,
+  ...options: [meta?: object, chatTarget?: ChatExecutionTarget]
 ): Promise<Awaited<ReturnType<typeof runScripted>> | undefined> {
+  const [meta, chatTarget] = options;
   const mode = type === "button" ? "onButtonClick" : "onFormSubmit";
+  let runResult: Awaited<ReturnType<typeof runScripted>> | undefined;
 
-  let runResult;
-  try {
-    const targetCharacter =
-      !chatTarget || activeSelection.chaId === chatTarget.characterId
-        ? await loadActiveScriptingCharacter()
-        : undefined;
-    const targetChat =
-      !chatTarget || activeSelection.chatId === chatTarget.chatId
-        ? await getActiveChatView()
-        : undefined;
-    const moduleCharacter = char.type === "simple" ? targetCharacter : char;
-    const moduleTriggers = await getModuleTriggers(
-      moduleCharacter,
-      undefined,
-      targetChat,
-    );
-    const triggers: triggerscript[] =
-      char.type === "group"
-        ? moduleTriggers
-        : (char.triggerscript || [])
-            .map((raw): triggerscript | null => {
-              let v: unknown = raw;
-              if (typeof v === "string") {
-                try {
-                  v = JSON.parse(v);
-                } catch (e) {}
-              }
-
-              if (!v || typeof v !== "object") return null;
-
-              return {
-                ...(v as triggerscript),
-                lowLevelAccess:
-                  char.type !== "simple"
-                    ? (char.lowLevelAccess ?? false)
-                    : false,
-              };
-            })
-            .filter((v): v is triggerscript => v !== null)
-            .concat(moduleTriggers);
-
-    for (const trigger of triggers) {
-      if (trigger?.effect?.[0]?.type === "triggerlua") {
-        const sandboxOwners = trigger.sandboxOwnerModuleIds?.length
-          ? trigger.sandboxOwnerModuleIds
-          : [undefined];
-        for (const sandboxOwnerModuleId of sandboxOwners) {
-          const latestTargetChat =
-            !chatTarget || activeSelection.chatId === chatTarget.chatId
-              ? await getActiveChatView()
-              : targetChat;
-          runResult = await runScripted(trigger.effect[0].code, {
-            char: char,
-            chat: latestTargetChat,
+  const runtime = await loadTriggerRuntime(char, chatTarget, false);
+  const lowLevelAccess =
+    char.type !== "simple" ? (char.lowLevelAccess ?? false) : false;
+  const triggers = collectTriggers(
+    char,
+    runtime.moduleTriggers,
+    lowLevelAccess,
+  );
+  for (const trigger of triggers) {
+    const code = getLuaTriggerCode(trigger);
+    if (code === null) continue;
+    for (const owner of getSandboxOwners(trigger)) {
+      const latestChat =
+        !chatTarget || activeSelection.chatId === chatTarget.chatId
+          ? await getActiveChatView()
+          : runtime.chat;
+      runResult = await runScripted(
+        code,
+        buildTriggerArg(
+          {
+            char,
+            chat: latestChat,
             chatTarget,
-            lowLevelAccess: trigger.lowLevelAccess,
+            meta,
             mode,
             data: triggerKey,
-            meta,
-            subModel: trigger.subModel,
-            sourceModuleId: trigger.sourceModuleId,
-            sandboxOwnerModuleId,
-            sandboxGroupId: trigger.sandboxGroupId,
-            sandboxInstanceId: trigger.sandboxInstanceId,
-            sandboxModuleIds: trigger.sandboxModuleIds,
-          });
-        }
-      }
+            lowLevelAccess: trigger.lowLevelAccess ?? false,
+          },
+          trigger,
+          code,
+          owner,
+        ),
+      );
     }
-  } catch (error) {
-    throw error;
   }
   return runResult;
 }

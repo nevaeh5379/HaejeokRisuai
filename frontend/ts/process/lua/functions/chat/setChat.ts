@@ -22,7 +22,7 @@ export const setChatApi: ScriptingApiDefinition = {
     return (id: string, index: number, value: string) => {
       logger.debug("setChat called: index={index}, length={length}", {
         index,
-        length: value?.length ?? 0,
+        length: value.length,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id)) {
@@ -30,9 +30,9 @@ export const setChatApi: ScriptingApiDefinition = {
         return;
       }
 
-      const message = ctx.state.chat?.message?.at(index);
+      const message = ctx.state.chat?.message.at(index);
       if (message) {
-        const newValue = value ?? "";
+        const newValue = value;
         if (message.data !== newValue) {
           message.data = newValue;
           ctx.state.messagesMutated = true;

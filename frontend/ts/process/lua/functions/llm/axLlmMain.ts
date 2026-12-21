@@ -1,12 +1,56 @@
 import { getLogger } from "@logtape/logtape";
-import { getInlayAsset } from "../../../files/inlays";
 import { getModules } from "../../../modules/modules";
 import { requestChatData } from "../../../request/chatRequestOrchestrator";
-import { collectLuaStreamText, parseLuaOptions } from "./shared";
-import type { MultiModal, OpenAIChat } from "@risuai/chat-core/types.ts";
-import type { ScriptingApiDefinition } from "../../types";
+import {
+  expandLuaMultimodal,
+  parseLuaOptions,
+  parseLuaPrompt,
+  serializeLuaLlmResult,
+} from "./shared";
+import type { ScriptingApiContext, ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "llm"]);
+
+type AxMode = "emotion" | "memory" | "otherAx" | "submodel" | "translate";
+
+/**
+ * Resolves a validated auxiliary LLM mode.
+ * 검증된 보조 LLM 모드를 결정합니다.
+ *
+ * @param mode - Requested mode string. 요청된 모드 문자열입니다.
+ * @returns Validated mode, or null when unsupported. 검증된 모드 또는 지원되지 않으면 null입니다.
+ */
+function resolveAxMode(mode: string): AxMode | null {
+  switch (mode) {
+    case "emotion":
+    case "memory":
+    case "otherAx":
+    case "submodel":
+    case "translate":
+      return mode;
+    default:
+      return null;
+  }
+}
+
+
+/**
+ * Resolves the sandbox owner module referenced by the scripting state.
+ * 스크립팅 상태가 참조하는 샌드박스 소유 모듈을 결정합니다.
+ *
+ * @param ctx - Scripting API context. 스크립팅 API 컨텍스트입니다.
+ * @returns Owner module, or undefined when no sandbox owner is set. 소유 모듈 또는 샌드박스 소유자가 없으면 undefined입니다.
+ */
+async function resolveSandboxOwner(ctx: ScriptingApiContext) {
+  const ownerId = ctx.state.sandboxOwnerModuleId;
+  if (!ownerId) return undefined;
+  const modules = await getModules(
+    ctx.getScriptingRequestCharacter(),
+    [ownerId],
+    ctx.state.chat,
+  );
+  return modules[0];
+}
 
 /**
  * Scripting API definition for `axLLMMain`.
@@ -38,102 +82,28 @@ export const axLlmMainApi: ScriptingApiDefinition = {
     ) => {
       logger.debug("axLLMMain called: useMultimodal={useMultimodal}, promptLength={promptLength}", {
         useMultimodal,
-        promptLength: promptStr?.length ?? 0,
+        promptLength: promptStr.length,
         mode: ctx.mode,
       });
-      const prompt: {
-        role: string;
-        content: string;
-      }[] = JSON.parse(promptStr);
+      const promptbody = parseLuaPrompt(promptStr);
       if (!ctx.lowLevelIds.has(id)) {
         logger.debug("axLLMMain: permission denied");
         return;
       }
 
-      const promptbody: OpenAIChat[] = prompt.map((dict) => {
-        let role: "system" | "user" | "assistant" = "assistant";
-        switch (dict["role"]) {
-          case "system":
-          case "sys":
-            role = "system";
-            break;
-          case "user":
-            role = "user";
-            break;
-          case "assistant":
-          case "bot":
-          case "char": {
-            role = "assistant";
-            break;
-          }
-        }
+      if (useMultimodal) await expandLuaMultimodal(promptbody);
 
-        return {
-          content: dict["content"] ?? "",
-          role: role,
-        };
-      });
-
-      if (useMultimodal) {
-        for (const msg of promptbody) {
-          const inlays: string[] = [];
-          msg.content = msg.content.replace(
-            /{{(inlay|inlayed|inlayeddata)::(.+?)}}/g,
-            (match: string, p1: string, p2: string) => {
-              if (msg.role === "assistant") {
-                if (p2 && p1 === "inlayeddata") inlays.push(p2);
-              } else if (p2) inlays.push(p2);
-
-              return "";
-            },
-          );
-
-          const multimodals: MultiModal[] = [];
-          for (const inlay of inlays) {
-            const inlayData = await getInlayAsset(inlay);
-            if (inlayData) {
-              multimodals.push({
-                type: inlayData.type,
-                base64: inlayData.data,
-                width: inlayData.width,
-                height: inlayData.height,
-              });
-            }
-          }
-
-          msg.multimodals =
-            multimodals.length > 0 ? multimodals : undefined;
-        }
-      }
-
-      const options = parseLuaOptions(optionsStr) as {
-        mode?: string;
-        streaming?: boolean;
-      };
-      const modes = new Set([
-        "emotion",
-        "memory",
-        "otherAx",
-        "submodel",
-        "translate",
-      ]);
-      const mode = options.mode ?? "otherAx";
-      if (!modes.has(mode)) {
+      const options = parseLuaOptions(optionsStr);
+      const requestedMode = options.mode ?? "otherAx";
+      const mode = resolveAxMode(requestedMode);
+      if (!mode) {
         return JSON.stringify({
-          result: "Error: Invalid axLLM mode: " + mode,
+          result: "Error: Invalid axLLM mode: " + requestedMode,
           success: false,
         });
       }
 
-      const sandboxOwner = ctx.state.sandboxOwnerModuleId
-        ? (
-            await getModules(
-              ctx.getScriptingRequestCharacter(),
-              [ctx.state.sandboxOwnerModuleId],
-              ctx.state.chat,
-            )
-          )[0]
-        : undefined;
+      const sandboxOwner = await resolveSandboxOwner(ctx);
       const result = await requestChatData(
         {
           formated: promptbody,
@@ -148,41 +118,9 @@ export const axLlmMainApi: ScriptingApiDefinition = {
           moduleSandboxOwnerId: sandboxOwner?.id,
           moduleSandboxGroupId: ctx.state.sandboxGroupId,
         },
-        mode as "emotion" | "memory" | "otherAx" | "submodel" | "translate",
+        mode,
       );
-
-      if (result.type === "fail") {
-        return JSON.stringify({
-          success: false,
-          result: "Error: " + result.result,
-        });
-      }
-
-      if (result.type === "streaming") {
-        try {
-          return JSON.stringify({
-            success: true,
-            result: await collectLuaStreamText(result.result),
-          });
-        } catch (error) {
-          return JSON.stringify({
-            success: false,
-            result: "Error: " + error,
-          });
-        }
-      }
-
-      if (result.type === "multiline") {
-        return JSON.stringify({
-          success: false,
-          result: result.result,
-        });
-      }
-
-      return JSON.stringify({
-        success: true,
-        result: result.result,
-      });
+      return await serializeLuaLlmResult(result);
     };
   },
 };

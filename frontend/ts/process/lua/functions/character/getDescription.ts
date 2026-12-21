@@ -27,7 +27,7 @@ export const getDescriptionApi: ScriptingApiDefinition = {
       }
       const scriptingChar = ctx.getScriptingCharacter();
       if (!scriptingChar || scriptingChar.type === "group") {
-        throw "Character is a group";
+        throw new Error("Character is a group");
       }
 
       return scriptingChar.desc;

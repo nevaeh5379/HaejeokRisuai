@@ -2,7 +2,7 @@ import { LuaFactory } from "wasmoon";
 import { Mutex } from "../../util/mutex";
 import type { ScriptingEngineState } from "./types";
 
-let luaFactory: LuaFactory;
+let luaFactory: LuaFactory | null = null;
 let luaFactoryPromise: Promise<void> | null = null;
 
 export const ScriptingSafeIds = new Set<string>();
@@ -15,6 +15,7 @@ export const ScriptingEngines = new Map<string, ScriptingEngineState>();
  * 초기화된 Wasmoon LuaFactory 인스턴스를 반환합니다.
  */
 export function getLuaFactory(): LuaFactory {
+  if (!luaFactory) throw new Error("Lua factory is not initialized");
   return luaFactory;
 }
 
@@ -33,7 +34,9 @@ async function makeLuaFactory() {
           code = await res.text();
           break;
         }
-      } catch (error) {}
+      } catch {
+        // Retry fetching the bundled Lua library a limited number of times.
+      }
     }
 
     await _luaFactory.mountFile(name, code);
@@ -53,7 +56,7 @@ export async function ensureLuaFactory() {
   if (luaFactoryPromise) {
     try {
       await luaFactoryPromise;
-    } catch (error) {
+    } catch {
       luaFactoryPromise = null;
     }
     return;
@@ -137,6 +140,32 @@ function hashLuaCode(code: string): string {
 }
 
 /**
+ * Builds the engine pool key prefix for a script and its sandbox scope.
+ * 스크립트와 샌드박스 범위에 대한 엔진 풀 키 접두사를 생성합니다.
+ *
+ * @param scope - Script scope identifiers. 스크립트 범위 식별자입니다.
+ * @returns Sandbox key prefix. 샌드박스 키 접두사입니다.
+ */
+function buildSandboxKey(scope: {
+  mode: string;
+  codeKey: string;
+  sourceModuleId?: string;
+  sandboxOwnerModuleId?: string;
+  sandboxGroupId?: string;
+}): string {
+  if (scope.sandboxGroupId) {
+    return `${scope.mode}:group:${scope.sandboxGroupId}:${scope.sourceModuleId ?? "unknown"}:${scope.codeKey}`;
+  }
+  if (scope.sandboxOwnerModuleId) {
+    return `${scope.mode}:module:${scope.sourceModuleId ?? "unknown"}:${scope.sandboxOwnerModuleId}:${scope.codeKey}`;
+  }
+  if (scope.sourceModuleId) {
+    return `${scope.mode}:module:${scope.sourceModuleId}:${scope.codeKey}`;
+  }
+  return `${scope.mode}:${scope.codeKey}`;
+}
+
+/**
  * Acquires or creates a pooled Lua engine state keyed by mode, sandbox/module scope, and script fingerprint.
  * 실행 모드, 샌드박스/모듈 범위, 스크립트 지문을 키로 사용하여 풀링된 Lua 엔진 상태를 가져오거나 생성합니다.
  *
@@ -145,19 +174,27 @@ function hashLuaCode(code: string): string {
 export function acquireScriptingEngineState(
   mode: string,
   code: string,
-  sourceModuleId?: string,
-  sandboxOwnerModuleId?: string,
-  sandboxGroupId?: string,
-  maxEntries = 8,
+  ...scope: [
+    sourceModuleId?: string,
+    sandboxOwnerModuleId?: string,
+    sandboxGroupId?: string,
+    maxEntries?: number,
+  ]
 ): ScriptingEngineState {
+  const [
+    sourceModuleId,
+    sandboxOwnerModuleId,
+    sandboxGroupId,
+    maxEntries = 8,
+  ] = scope;
   const codeKey = hashLuaCode(code);
-  const sandboxKey = sandboxGroupId
-    ? `${mode}:group:${sandboxGroupId}:${sourceModuleId ?? "unknown"}:${codeKey}`
-    : sandboxOwnerModuleId
-      ? `${mode}:module:${sourceModuleId ?? "unknown"}:${sandboxOwnerModuleId}:${codeKey}`
-      : sourceModuleId
-        ? `${mode}:module:${sourceModuleId}:${codeKey}`
-        : `${mode}:${codeKey}`;
+  const sandboxKey = buildSandboxKey({
+    mode,
+    codeKey,
+    sourceModuleId,
+    sandboxOwnerModuleId,
+    sandboxGroupId,
+  });
   const key = `lua:${sandboxKey}`;
   const existingState = ScriptingEngines.get(key);
   let engineState: ScriptingEngineState;

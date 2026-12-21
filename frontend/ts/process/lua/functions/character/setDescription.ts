@@ -23,17 +23,17 @@ export const setDescriptionApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return (id: string, desc: string) => {
       logger.debug("setDescription called: length={length}", {
-        length: desc?.length ?? 0,
+        length: desc.length,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id)) {
         logger.debug("setDescription: permission denied");
         return;
       }
-      if (typeof desc !== "string") throw "Invalid data type";
+      if (typeof desc !== "string") throw new Error("Invalid data type");
       const scriptingChar = ctx.getStoredScriptingCharacter();
       if (!scriptingChar || scriptingChar.type === "group") {
-        throw "Character is a group";
+        throw new Error("Character is a group");
       }
 
       scriptingChar.desc = desc;

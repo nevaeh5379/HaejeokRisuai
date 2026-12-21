@@ -22,7 +22,7 @@ export const getTokensApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return async (id: string, value: string) => {
       logger.debug("getTokens called: valueLength={valueLength}", {
-        valueLength: value?.length ?? 0,
+        valueLength: value.length,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id)) {

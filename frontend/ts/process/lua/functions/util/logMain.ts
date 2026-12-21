@@ -19,7 +19,7 @@ export const logMainApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return (value: string) => {
       logger.debug("logMain called: length={length}, mode={mode}", {
-        length: value?.length ?? 0,
+        length: value.length,
         mode: ctx.mode,
       });
 

@@ -31,7 +31,7 @@ export const setChatRoleApi: ScriptingApiDefinition = {
         return;
       }
 
-      const message = ctx.state.chat?.message?.at(index);
+      const message = ctx.state.chat?.message.at(index);
       if (message) {
         message.role = value === "user" ? "user" : "char";
         ctx.state.messagesMutated = true;

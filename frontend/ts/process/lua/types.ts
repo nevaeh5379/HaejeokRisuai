@@ -66,7 +66,9 @@ export interface RunScriptedArg {
   sandboxModuleIds?: string[];
 }
 
-export type DeclareApiFn = (name: string, func: Function) => void;
+export type LuaApiFunction = (...args: never[]) => unknown;
+
+export type DeclareApiFn = (name: string, func: LuaApiFunction) => void;
 
 export interface ScriptingApiContext {
   readonly state: ScriptingEngineState;
@@ -90,7 +92,7 @@ export interface ScriptingApiDefinition {
    * Creates the API handler bound to the given scripting context.
    * 주어진 스크립팅 컨텍스트에 바인딩된 API 핸들러를 생성합니다.
    */
-  create: (ctx: ScriptingApiContext) => (...args: any[]) => any;
+  create: (ctx: ScriptingApiContext) => LuaApiFunction;
 }
 
 export type { triggerscript };

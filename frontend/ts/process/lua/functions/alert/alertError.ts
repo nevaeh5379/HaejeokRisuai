@@ -35,7 +35,7 @@ export const alertErrorApi: ScriptingApiDefinition = {
         return;
       }
 
-      alertError(value);
+      void alertError(value);
     };
   },
 };

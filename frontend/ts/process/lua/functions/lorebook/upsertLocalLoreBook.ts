@@ -1,17 +1,20 @@
 import { getLogger } from "@logtape/logtape";
+import { z } from "zod";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "lorebook"]);
 
-type upsertLoreBookOptions = {
-  alwaysActive?: boolean;
-  insertOrder?: number;
-  key?: string;
-  secondKey?: string;
-  regex?: boolean;
-};
+const upsertLoreBookOptionsSchema = z.object({
+  alwaysActive: z.boolean().default(false),
+  insertOrder: z.number().default(100),
+  key: z.string().default(""),
+  secondKey: z.string().default(""),
+  regex: z.boolean().default(false),
+});
+
+type UpsertLoreBookOptions = z.infer<typeof upsertLoreBookOptionsSchema>;
 
 /**
  * Scripting API definition for `upsertLocalLoreBook`.
@@ -36,11 +39,12 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
       id: string,
       name: string,
       content: string,
-      options: upsertLoreBookOptions,
+      options: unknown,
     ) => {
+      const parsedOptions = upsertLoreBookOptionsSchema.safeParse(options);
       logger.debug("upsertLocalLoreBook called: name={name}, key={key}", {
         name,
-        key: options.key,
+        key: parsedOptions.success ? parsedOptions.data.key : undefined,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id)) {
@@ -53,33 +57,18 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
       if (
         !scriptingChar ||
         scriptingChar.type !== "character" ||
-        !currentChat
+        !currentChat ||
+        !parsedOptions.success
       ) {
         return;
       }
 
-      const {
-        alwaysActive = false,
-        insertOrder = 100,
-        key = "",
-        regex = false,
-        secondKey = "",
-      } = options;
-
-      const newLocalLoreBooks = currentChat.localLore.filter(
-        (book) => book.comment !== name,
+      const newLocalLoreBooks = updateLocalLoreBooks(
+        currentChat.localLore,
+        name,
+        content,
+        parsedOptions.data,
       );
-      newLocalLoreBooks.push({
-        alwaysActive,
-        comment: name,
-        content: content,
-        insertorder: insertOrder,
-        mode: "normal",
-        key,
-        secondkey: secondKey,
-        selective: !!secondKey,
-        useRegex: regex,
-      });
       currentChat.localLore = newLocalLoreBooks;
       const chatId = activeSelection.chatId;
       if (chatId) {
@@ -89,3 +78,44 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
     };
   },
 };
+
+/**
+ * Replaces a named local lorebook entry while preserving other entries.
+ * 다른 항목을 유지하면서 이름이 지정된 로컬 로어북 항목을 교체합니다.
+ *
+ * @param localLore - Existing local lorebooks. 기존 로컬 로어북입니다.
+ * @param name - Lorebook comment name to replace. 교체할 로어북 주석 이름입니다.
+ * @param content - New lorebook content. 새 로어북 내용입니다.
+ * @param options - Validated upsert options. 검증된 업서트 옵션입니다.
+ * @returns Updated local lorebook list. 갱신된 로컬 로어북 목록입니다.
+ */
+function updateLocalLoreBooks(
+  localLore: Array<{
+    key: string;
+    secondkey: string;
+    insertorder: number;
+    comment: string;
+    content: string;
+    mode: "multiple" | "constant" | "normal" | "child" | "folder";
+    alwaysActive: boolean;
+    selective: boolean;
+    useRegex?: boolean;
+  }>,
+  name: string,
+  content: string,
+  options: UpsertLoreBookOptions,
+) {
+  const newLocalLoreBooks = localLore.filter((book) => book.comment !== name);
+  newLocalLoreBooks.push({
+    alwaysActive: options.alwaysActive,
+    comment: name,
+    content,
+    insertorder: options.insertOrder,
+    mode: "normal",
+    key: options.key,
+    secondkey: options.secondKey,
+    selective: Boolean(options.secondKey),
+    useRegex: options.regex,
+  });
+  return newLocalLoreBooks;
+}

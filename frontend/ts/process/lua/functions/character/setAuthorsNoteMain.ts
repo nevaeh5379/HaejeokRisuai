@@ -5,9 +5,65 @@ import { alertToast } from "../../../../gui/alert";
 import { NoteSource } from "../../../../chat/authorNote";
 import { getSqlStorage } from "../../../../storage/sql/sqlStorageFactory";
 import * as m from "src/paraglide/messages";
-import type { ScriptingApiDefinition } from "../../types";
+import type { ScriptingApiDefinition, ScriptingEngineState } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "character"]);
+
+type AuthorNoteStorage = Awaited<ReturnType<typeof getSqlStorage>>;
+
+/**
+ * Loads and caches the global author note handle for the current execution.
+ * 현재 실행을 위한 전역 저자 노트 핸들을 불러와 캐시합니다.
+ *
+ * @param state - Scripting state holding the cached note. 캐시된 노트를 보관하는 스크립팅 상태입니다.
+ * @param storage - SQL storage used to load the note. 노트를 불러올 SQL 저장소입니다.
+ * @param noteId - Note identifier from the chat source. 채팅 소스의 노트 식별자입니다.
+ * @returns The cached note handle, or null when missing. 캐시된 노트 핸들 또는 없으면 null입니다.
+ */
+async function resolveAuthorNote(
+  state: ScriptingEngineState,
+  storage: AuthorNoteStorage,
+  noteId: string,
+): Promise<ScriptingEngineState["authorNote"]> {
+  let note = state.authorNote;
+  if (note !== undefined && note?.id === noteId) return note;
+  try {
+    note = await storage.authorNote.load(noteId);
+  } catch (error) {
+    if (error instanceof AuthorNoteError && error.code === "missing") {
+      note = null;
+    } else {
+      throw error;
+    }
+  }
+  state.authorNote = note;
+  return note;
+}
+
+/**
+ * Writes updated content to the resolved global author note.
+ * 해석된 전역 저자 노트에 갱신된 내용을 기록합니다.
+ *
+ * @param state - Scripting state receiving the raw note content. 원본 노트 내용을 받는 스크립팅 상태입니다.
+ * @param note - Author note handle to update. 갱신할 저자 노트 핸들입니다.
+ * @param content - New note content. 새 노트 내용입니다.
+ * @returns True when the write succeeds. 쓰기가 성공하면 true입니다.
+ */
+async function writeGlobalAuthorNote(
+  state: ScriptingEngineState,
+  note: NonNullable<ScriptingEngineState["authorNote"]>,
+  content: string,
+): Promise<boolean> {
+  try {
+    await note.update({ content });
+    state.authorNoteRaw = content;
+    return true;
+  } catch (error) {
+    if (!(error instanceof AuthorNoteError)) throw error;
+    alertToast(m.globalAuthorNote_scriptConflict());
+    return false;
+  }
+}
 
 /**
  * Scripting API definition for the author's note setter (`setAuthorsNoteMain`).
@@ -27,7 +83,7 @@ export const setAuthorsNoteMainApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return async (id: string, content: string) => {
       logger.debug("setAuthorsNoteMain called: length={length}", {
-        length: content?.length ?? 0,
+        length: content.length,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id) || typeof content !== "string") {
@@ -56,27 +112,9 @@ export const setAuthorsNoteMainApi: ScriptingApiDefinition = {
         alertToast(m.globalAuthorNote_scriptBlocked());
         return false;
       }
-      let note = ctx.state.authorNote;
-      if (note === undefined || note?.id !== source.noteId) {
-        try {
-          note = await storage.authorNote.load(source.noteId);
-        } catch (error) {
-          if (error instanceof AuthorNoteError && error.code === "missing") {
-            note = null;
-          } else throw error;
-        }
-        ctx.state.authorNote = note;
-      }
+      const note = await resolveAuthorNote(ctx.state, storage, source.noteId);
       if (!note || note.id === "__none__") return false;
-      try {
-        await note.update({ content });
-        ctx.state.authorNoteRaw = content;
-        return true;
-      } catch (error) {
-        if (!(error instanceof AuthorNoteError)) throw error;
-        alertToast(m.globalAuthorNote_scriptConflict());
-        return false;
-      }
+      return await writeGlobalAuthorNote(ctx.state, note, content);
     };
   },
 };

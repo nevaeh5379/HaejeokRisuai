@@ -18,7 +18,7 @@ export const getChatLengthApi: ScriptingApiDefinition = {
    * 주어진 스크립팅 컨텍스트에 바인딩된 `getChatLength` 핸들러를 생성합니다.
    */
   create: (ctx) => {
-    return (id: string) => {
+    return () => {
       logger.debug("getChatLength called", { mode: ctx.mode });
       return ctx.state.chat?.message.length ?? 0;
     };

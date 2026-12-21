@@ -24,7 +24,7 @@ export const simpleLlmApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return async (id: string, prompt: string) => {
       logger.debug("simpleLLM called: promptLength={promptLength}", {
-        promptLength: prompt?.length ?? 0,
+        promptLength: prompt.length,
         mode: ctx.mode,
       });
       if (!ctx.lowLevelIds.has(id)) {

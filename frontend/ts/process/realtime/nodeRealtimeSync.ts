@@ -7,7 +7,10 @@ import { loadInitialData } from "../../bootstrap/loadInitialData";
 import { initPresetDomain } from "../../bootstrap/presetStartup";
 import { initRuntimeSettings } from "../../bootstrap/runtimeSettings";
 import { isCapacitor, isNodeServer, isTauri } from "../../core/platform";
-import { installStartupData, loadCharacterSummaries } from "../../storage/database/databaseLifecycle";
+import {
+  installStartupData,
+  loadCharacterSummaries,
+} from "../../storage/database/databaseLifecycle";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getNodeServerProxyAuth } from "../../storage/files/nodeStorage";
@@ -47,7 +50,8 @@ import {
 import {
   parseRealtimeEvent,
   type GenerationLifecycleState,
-  type RealtimeDatabaseChangeEvent,
+  type RealtimeEventFrame,
+  type RealtimeEventMap,
   type RealtimeGenerationState,
   type RealtimeModelJobEvent,
   type RealtimeReadyEvent,
@@ -92,17 +96,14 @@ async function pruneInvalidChatTabs(): Promise<void> {
   if (openTabs.length === 0) return;
 
   const sql = await getSqlStorage();
-  const tabCharacterIds = [
-    ...new Set(
-      openTabs
-        .map((tab) => tab.characterId)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  ];
+  const characterIds = new Set<string>();
+  for (const tab of openTabs) {
+    if (tab.characterId) characterIds.add(tab.characterId);
+  }
 
   const validTargets = new Set<string>();
   await Promise.all(
-    tabCharacterIds.map(async (chaId) => {
+    [...characterIds].map(async (chaId) => {
       try {
         const chats = await sql.chat.list(chaId, { offset: 0, limit: 1000 });
         for (const chat of chats) {
@@ -135,7 +136,7 @@ async function applyFullResync(storage: ISqlStorage): Promise<void> {
   }
   await initRuntimeSettings(storage);
 
-  applyStartupAppearance();
+  void applyStartupAppearance();
 
   const { selectedCharID } = await import("../../core/stores.svelte");
   let selectedIndex = -1;
@@ -182,15 +183,26 @@ function uniqueStrings(
   return Array.from(set);
 }
 
-async function applyDatabaseChange(
-  storage: ISqlStorage,
-  change: DatabaseChangeEvent,
-): Promise<void> {
-  if (change.replaceAll) {
-    await applyFullResync(storage);
-    return;
-  }
+type ChangeAnalysis = {
+  characterIds: string[];
+  chatIds: string[];
+  rootKeys: string[];
+  pluginStorageUpsertKeys: string[];
+  pluginStorageDeleteKeys: string[];
+  personaChanged: boolean;
+  modulesChanged: boolean;
+  presetsChanged: boolean;
+  settingKeysToNotify: string[];
+};
 
+/**
+ * Extracts normalized identifiers and domain flags from a database change.
+ * 데이터베이스 변경에서 정규화된 식별자와 도메인 플래그를 추출합니다.
+ *
+ * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트입니다.
+ * @returns Analyzed change fields. 분석된 변경 필드입니다.
+ */
+function analyzeDatabaseChange(change: DatabaseChangeEvent): ChangeAnalysis {
   const characterIds = uniqueStrings(change.characterIds ?? []);
   const chatIds = uniqueStrings(change.chatIds ?? []);
   const rootUpsertKeys = uniqueStrings(change.rootUpsertKeys ?? []);
@@ -202,110 +214,217 @@ async function applyDatabaseChange(
   const pluginStorageDeleteKeys = uniqueStrings(
     change.pluginStorageDeleteKeys ?? [],
   );
-
   const personaChanged = rootKeys.some((key) => PERSONA_ROOT_KEYS.has(key));
   const modulesChanged =
-    change.modulesChanged || rootKeys.some((key) => MODULE_ROOT_KEYS.has(key));
+    Boolean(change.modulesChanged) ||
+    rootKeys.some((key) => MODULE_ROOT_KEYS.has(key));
   const presetsChanged =
-    change.presetsChanged || rootKeys.some((key) => PRESET_ROOT_KEYS.has(key));
+    Boolean(change.presetsChanged) ||
+    rootKeys.some((key) => PRESET_ROOT_KEYS.has(key));
   const settingKeysToNotify = rootKeys.filter(
-    (key) =>
-      !EXCLUDED_SETTINGS_KEYS.has(key) && !PRESET_ROOT_KEYS.has(key),
+    (key) => !EXCLUDED_SETTINGS_KEYS.has(key) && !PRESET_ROOT_KEYS.has(key),
   );
+  return {
+    characterIds,
+    chatIds,
+    rootKeys,
+    pluginStorageUpsertKeys,
+    pluginStorageDeleteKeys,
+    personaChanged,
+    modulesChanged,
+    presetsChanged,
+    settingKeysToNotify,
+  };
+}
 
-  if (
-    change.rootChanged &&
-    rootKeys.length === 0 &&
-    !personaChanged &&
-    !modulesChanged &&
-    !presetsChanged
-  ) {
-    await applyFullResync(storage);
-    return;
+/**
+ * Determines whether a root-only database change requires a full resync.
+ * 루트 전용 데이터베이스 변경에 전체 재동기화가 필요한지 판단합니다.
+ *
+ * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트입니다.
+ * @param analysis - Analyzed change fields. 분석된 변경 필드입니다.
+ * @returns True when a full resync is required. 전체 재동기화가 필요하면 true입니다.
+ */
+function needsFullResync(
+  change: DatabaseChangeEvent,
+  analysis: ChangeAnalysis,
+): boolean {
+  return (
+    Boolean(change.rootChanged) &&
+    analysis.rootKeys.length === 0 &&
+    !analysis.personaChanged &&
+    !analysis.modulesChanged &&
+    !analysis.presetsChanged
+  );
+}
+
+/**
+ * Emits setting and plugin-storage invalidation notifications.
+ * 설정 및 플러그인 저장소 무효화 알림을 발생시킵니다.
+ *
+ * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트입니다.
+ * @param analysis - Analyzed change fields. 분석된 변경 필드입니다.
+ */
+function notifySettingsAndStorage(
+  change: DatabaseChangeEvent,
+  analysis: ChangeAnalysis,
+): void {
+  if (analysis.settingKeysToNotify.length > 0) {
+    notifySettingChanged(...analysis.settingKeysToNotify);
   }
-
-  if (settingKeysToNotify.length > 0) {
-    notifySettingChanged(...settingKeysToNotify);
-  }
-
   if (
     change.pluginStorageCleared ||
-    pluginStorageDeleteKeys.length > 0 ||
-    pluginStorageUpsertKeys.length > 0
+    analysis.pluginStorageDeleteKeys.length > 0 ||
+    analysis.pluginStorageUpsertKeys.length > 0
   ) {
     notifyStorageChanged("pluginCustomStorage");
   }
+}
 
+/**
+ * Refreshes persona, module, and preset domains sequentially.
+ * 페르소나, 모듈, 프리셋 도메인을 순차적으로 새로고침합니다.
+ *
+ * @param analysis - Analyzed change fields. 분석된 변경 필드입니다.
+ */
+async function refreshDomains(analysis: ChangeAnalysis): Promise<void> {
   // Domain refreshes stay sequential so large persona/module/preset documents
   // are never decoded at the same time on low-memory Android devices.
-  if (personaChanged) {
+  if (analysis.personaChanged) {
     await notifyStorageChangedAsync("persona");
   }
-  if (modulesChanged) {
+  if (analysis.modulesChanged) {
     await notifyStorageChangedAsync("module");
   }
-  if (presetsChanged) {
+  if (analysis.presetsChanged) {
     await notifyStorageChangedAsync("preset");
-  }
-
-  if (
-    change.pluginsChanged ||
-    change.action === "plugin-toggle" ||
-    rootKeys.includes("plugins")
-  ) {
-    notifyStorageChanged("plugin");
-    const { loadPlugins } = await import("../../plugins/plugins.svelte");
-    await loadPlugins();
-  }
-
-  const characterIndexChanged =
-    change.charactersChanged ?? characterIds.length > 0;
-  if (characterIndexChanged) {
-    await notifyStorageChangedAsync("character");
-    // Remote deletions can remove characters/chats that local chat tabs are
-    // still referencing; prune those tabs so activating one can never
-    // deadlock the chat screen on its loading gate.
-    await pruneInvalidChatTabs();
-  }
-
-  const refreshableChatIds = chatIds.filter(
-    (chatId) => !isLocalChatGenerationActive(chatId),
-  );
-  if (refreshableChatIds.length > 0) {
-    await notifyStorageChangedAsync("chat");
-    const activeChatId = activeSelection.chatId;
-    if (activeChatId && refreshableChatIds.includes(activeChatId)) {
-      await notifyStorageChangedAsync("message");
-    }
   }
 }
 
-async function applyModelJob(event: RealtimeModelJobEvent): Promise<void> {
+/**
+ * Reloads plugins when a plugin-related change arrives.
+ * 플러그인 관련 변경이 도착하면 플러그인을 다시 불러옵니다.
+ *
+ * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트입니다.
+ * @param analysis - Analyzed change fields. 분석된 변경 필드입니다.
+ */
+async function refreshPlugins(
+  change: DatabaseChangeEvent,
+  analysis: ChangeAnalysis,
+): Promise<void> {
+  if (
+    !change.pluginsChanged &&
+    change.action !== "plugin-toggle" &&
+    !analysis.rootKeys.includes("plugins")
+  ) {
+    return;
+  }
+  notifyStorageChanged("plugin");
+  const { loadPlugins } = await import("../../plugins/plugins.svelte");
+  await loadPlugins();
+}
+
+/**
+ * Refreshes character summaries when the character index changed.
+ * 캐릭터 인덱스가 변경되면 캐릭터 요약을 새로고침합니다.
+ *
+ * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트입니다.
+ * @param analysis - Analyzed change fields. 분석된 변경 필드입니다.
+ */
+async function refreshCharacters(
+  change: DatabaseChangeEvent,
+  analysis: ChangeAnalysis,
+): Promise<void> {
+  const characterIndexChanged =
+    change.charactersChanged ?? analysis.characterIds.length > 0;
+  if (!characterIndexChanged) return;
+  await notifyStorageChangedAsync("character");
+  // Remote deletions can remove characters/chats that local chat tabs are
+  // still referencing; prune those tabs so activating one can never
+  // deadlock the chat screen on its loading gate.
+  await pruneInvalidChatTabs();
+}
+
+/**
+ * Refreshes chat views for affected chats that are not generating locally.
+ * 로컬에서 생성 중이 아닌 영향을 받은 채팅 뷰를 새로고침합니다.
+ *
+ * @param analysis - Analyzed change fields. 분석된 변경 필드입니다.
+ */
+async function refreshChats(analysis: ChangeAnalysis): Promise<void> {
+  const refreshableChatIds = analysis.chatIds.filter(
+    (chatId) => !isLocalChatGenerationActive(chatId),
+  );
+  if (refreshableChatIds.length === 0) return;
+  await notifyStorageChangedAsync("chat");
+  const activeChatId = activeSelection.chatId;
+  if (activeChatId && refreshableChatIds.includes(activeChatId)) {
+    await notifyStorageChangedAsync("message");
+  }
+}
+
+async function applyDatabaseChange(
+  storage: ISqlStorage,
+  change: DatabaseChangeEvent,
+): Promise<void> {
+  if (change.replaceAll) {
+    await applyFullResync(storage);
+    return;
+  }
+  const analysis = analyzeDatabaseChange(change);
+  if (needsFullResync(change, analysis)) {
+    await applyFullResync(storage);
+    return;
+  }
+  notifySettingsAndStorage(change, analysis);
+  await refreshDomains(analysis);
+  await refreshPlugins(change, analysis);
+  await refreshCharacters(change, analysis);
+  await refreshChats(analysis);
+}
+
+/**
+ * Alerts the user when their own remote job finishes while the page is hidden.
+ * 페이지가 숨겨진 동안 자신의 원격 작업이 완료되면 사용자에게 알립니다.
+ *
+ * @param event - Realtime model job event. 실시간 모델 작업 이벤트입니다.
+ * @param job - Job summary from the event. 이벤트의 작업 요약입니다.
+ * @param chatId - Target chat identifier. 대상 채팅 식별자입니다.
+ */
+function notifyOwnModelJobTerminal(
+  event: RealtimeModelJobEvent,
+  job: NonNullable<RealtimeModelJobEvent["job"]>,
+  chatId: string,
+): void {
+  if (
+    event.phase !== "terminal" ||
+    job.status !== "done" ||
+    document.visibilityState === "visible"
+  ) {
+    return;
+  }
+  void notifyChatResponse({
+    chatId,
+    // The SW records the server push under the job's generationId, so
+    // the dedupe key must use that id — not the job id.
+    dedupeKey: `model-job:${job.generationId || job.id || chatId}`,
+  });
+}
+
+function applyModelJob(event: RealtimeModelJobEvent): void {
   const job = event.job;
   if (!job?.chatId || job.recoverable === false) return;
-  const ownClient = event.sourceClientId === getNodeClientSessionId();
-  if (ownClient) {
+  const chatId = job.chatId;
+  if (event.sourceClientId === getNodeClientSessionId()) {
     // The local stream pipeline usually delivers the result itself, but on
     // mobile the page can be suspended before that happens. The server-side
     // job finishing while we are hidden is the only reliable "response is
     // ready" signal in that case, so fire the completion alarm here.
-    if (
-      event.phase === "terminal" &&
-      job.status === "done" &&
-      document.visibilityState !== "visible"
-    ) {
-      void notifyChatResponse({
-        chatId: job.chatId,
-        // The SW records the server push under the job's generationId, so
-        // the dedupe key must use that id — not the job id.
-        dedupeKey: `model-job:${job.generationId || job.id || job.chatId}`,
-      });
-    }
-
+    notifyOwnModelJobTerminal(event, job, chatId);
     return;
   }
-  const source = `model-job:${job.id ?? job.chatId}`;
-  setRemoteChatGeneration(job.chatId, event.phase === "created", source);
+  const source = `model-job:${job.id ?? chatId}`;
+  setRemoteChatGeneration(chatId, event.phase === "created", source);
   void recoverDurableModelJobs();
 }
 
@@ -337,7 +456,7 @@ function applyGenerationState(
     !inlayErrorResponse &&
     activeSelection.chatId === event.chatId
   ) {
-    alertError(event.error);
+    void alertError(event.error);
   }
 }
 
@@ -372,79 +491,233 @@ export async function cancelNodeChatGeneration(
   return true;
 }
 
+type JsonParseResult =
+  | { ok: true; value: unknown }
+  | { ok: false };
+
+/**
+ * Parses raw SSE data text into an unknown JSON value.
+ * 원본 SSE 데이터 텍스트를 unknown JSON 값으로 해석합니다.
+ *
+ * @param rawData - Raw JSON text. 원본 JSON 텍스트입니다.
+ * @returns Parse result with success flag. 성공 플래그가 포함된 파싱 결과입니다.
+ */
+function parseRawJson(rawData: string): JsonParseResult {
+  try {
+    const value: unknown = JSON.parse(rawData);
+    return { ok: true, value };
+  } catch {
+    return { ok: false };
+  }
+}
+
+/**
+ * Enqueues a full resync request for a malformed database delta.
+ * 잘못된 데이터베이스 델타에 대해 전체 재동기화 요청을 큐에 넣습니다.
+ */
+function enqueueInvalidDatabaseChange(): void {
+  databaseChangeQueue?.enqueue({
+    action: "realtime-invalid-database-change",
+    replaceAll: true,
+    sourceClientId: null,
+  });
+}
+
+/**
+ * Handles a validated database-change event.
+ * 검증된 database-change 이벤트를 처리합니다.
+ *
+ * @param change - Validated database change payload. 검증된 데이터베이스 변경 페이로드입니다.
+ */
+function handleDatabaseChangeEvent(change: DatabaseChangeEvent): void {
+  if (change.sourceClientId === getNodeClientSessionId()) return;
+  databaseChangeQueue?.enqueue(change);
+}
+
+/**
+ * Handles an illustration progress event by lazily refreshing the illustration.
+ * 삽화 진행 이벤트를 처리하여 삽화를 지연 새로고침합니다.
+ *
+ * @param data - Validated illustration progress payload. 검증된 삽화 진행 페이로드입니다.
+ */
+function handleIllustrationProgress(
+  data: RealtimeEventMap["illustration-progress"],
+): void {
+  // A saved image must not wait behind full chat hydration or the polling timer.
+  void import("../illustration/illustrationApp")
+    .then(({ refreshServerIllustration }) => refreshServerIllustration(data))
+    .catch((error) =>
+      console.warn("Illustration progress refresh failed", error),
+    );
+}
+
+/**
+ * Handles a generation-state event using the current setting.
+ * 현재 설정을 사용하여 generation-state 이벤트를 처리합니다.
+ *
+ * @param storage - SQL storage for reading settings. 설정을 읽을 SQL 저장소입니다.
+ * @param data - Validated generation state payload. 검증된 생성 상태 페이로드입니다.
+ */
+async function handleGenerationStateEvent(
+  storage: ISqlStorage,
+  data: RealtimeGenerationState,
+): Promise<void> {
+  const inlayErrorResponse =
+    (await storage.setting.get("inlayErrorResponse")) ?? false;
+  applyGenerationState(data, inlayErrorResponse);
+}
+
+/**
+ * Handles a ready event by updating connection status and active generations.
+ * ready 이벤트를 처리하여 연결 상태와 활성 생성을 갱신합니다.
+ *
+ * @param storage - SQL storage for reading settings. 설정을 읽을 SQL 저장소입니다.
+ * @param data - Validated ready payload. 검증된 ready 페이로드입니다.
+ */
+async function handleReadyEvent(
+  storage: ISqlStorage,
+  data: RealtimeReadyEvent,
+): Promise<void> {
+  setNodeRealtimeConnected(true);
+  const inlayErrorResponse =
+    (await storage.setting.get("inlayErrorResponse")) ?? false;
+  applyReadyEvent(data, inlayErrorResponse);
+}
+
+/**
+ * Handles a resync-required event by updating the cursor and queueing a resync.
+ * resync-required 이벤트를 처리하여 커서를 갱신하고 재동기화를 큐에 넣습니다.
+ *
+ * @param data - Validated resync payload. 검증된 재동기화 페이로드입니다.
+ */
+function handleResyncRequiredEvent(
+  data: RealtimeEventMap["resync-required"],
+): void {
+  lastEventId = data.latestEventId;
+  databaseChangeQueue?.enqueue({
+    action: "realtime-resync",
+    replaceAll: true,
+  });
+}
+
+/**
+ * Dispatches a validated realtime event frame to its handler.
+ * 검증된 실시간 이벤트 프레임을 해당 핸들러로 전달합니다.
+ *
+ * @param storage - SQL storage context. SQL 저장소 컨텍스트입니다.
+ * @param frame - Validated event frame. 검증된 이벤트 프레임입니다.
+ * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부입니다.
+ */
+async function dispatchParsedFrame(
+  storage: ISqlStorage,
+  frame: RealtimeEventFrame,
+  allowNodeFeatures: boolean,
+): Promise<void> {
+  switch (frame.event) {
+    case "database-change":
+      handleDatabaseChangeEvent(frame.data);
+      return;
+    case "illustration-progress":
+      handleIllustrationProgress(frame.data);
+      return;
+    case "local-backup-import-progress":
+      publishNodeBackupProgress(frame.data);
+      return;
+    case "model-job":
+      if (allowNodeFeatures) applyModelJob(frame.data);
+      return;
+    case "generation-state":
+      await handleGenerationStateEvent(storage, frame.data);
+      return;
+    case "ready":
+      await handleReadyEvent(storage, frame.data);
+      return;
+    case "resync-required":
+      handleResyncRequiredEvent(frame.data);
+      return;
+  }
+}
+
 async function dispatchEvent(
   storage: ISqlStorage,
   eventName: string,
   rawData: string,
   allowNodeFeatures: boolean,
 ): Promise<void> {
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(rawData);
-  } catch {
-    return;
-  }
+  const parsed = parseRawJson(rawData);
+  if (!parsed.ok) return;
   // The SSE/WebSocket boundary is untrusted: JSON.parse results are narrowed
   // against the shared event map instead of being cast blindly.
   // SSE/WebSocket 경계는 신뢰할 수 없으므로, JSON.parse 결과를 무분별하게
   // 캐스팅하지 않고 공유 이벤트 맵으로 좁힙니다.
-  const frame = parseRealtimeEvent(eventName, parsedJson);
+  const frame = parseRealtimeEvent(eventName, parsed.value);
   if (frame === null) {
     // A malformed database delta has no deletion authority. Request a full
     // refresh instead of silently leaving the local client stale.
     // 잘못된 DB 델타는 삭제 권한이 없으므로, 무시해 로컬 상태를
     // 낡은 채로 두지 않고 전체 동기화를 요청합니다.
-    if (eventName === "database-change") {
-      databaseChangeQueue?.enqueue({
-        action: "realtime-invalid-database-change",
-        replaceAll: true,
-        sourceClientId: null,
-      });
-    }
+    if (eventName === "database-change") enqueueInvalidDatabaseChange();
+    return;
+  }
+  await dispatchParsedFrame(storage, frame, allowNodeFeatures);
+}
 
-    return;
-  }
-  if (frame.event === "database-change") {
-    const change: RealtimeDatabaseChangeEvent = frame.data;
-    if (change.sourceClientId !== getNodeClientSessionId()) {
-      databaseChangeQueue?.enqueue(change);
-    }
+type SseFrame = {
+  eventName: string;
+  eventId: number | null;
+  data: string | null;
+};
 
-    return;
+/**
+ * Parses one SSE frame block into its event name, id, and data.
+ * SSE 프레임 블록 하나를 이벤트 이름, ID, 데이터로 해석합니다.
+ *
+ * @param frameText - Raw SSE frame text. 원본 SSE 프레임 텍스트입니다.
+ * @returns Parsed SSE frame fields. 해석된 SSE 프레임 필드입니다.
+ */
+function parseSseFrame(frameText: string): SseFrame {
+  let eventName = "message";
+  let eventId: number | null = null;
+  const dataLines: string[] = [];
+  for (const line of frameText.split("\n")) {
+    if (line.startsWith("id:")) {
+      const parsed = Number(line.slice(3).trim());
+      if (Number.isSafeInteger(parsed) && parsed >= 0) eventId = parsed;
+    } else if (line.startsWith("event:")) {
+      eventName = line.slice(6).trim();
+    } else if (line.startsWith("data:")) {
+      dataLines.push(line.slice(5).trimStart());
+    }
   }
-  if (frame.event === "illustration-progress") {
-    // A saved image must not wait behind full chat hydration or the polling timer.
-    void import("../illustration/illustrationApp")
-      .then(({ refreshServerIllustration }) =>
-        refreshServerIllustration(frame.data),
-      )
-      .catch((error) =>
-        console.warn("Illustration progress refresh failed", error),
-      );
-    return;
-  }
-  if (frame.event === "local-backup-import-progress") {
-    publishNodeBackupProgress(frame.data);
-    return;
-  }
-  if (frame.event === "model-job") {
-    if (allowNodeFeatures) await applyModelJob(frame.data);
-  } else if (frame.event === "generation-state") {
-    const inlayErrorResponse =
-      (await storage.setting.get("inlayErrorResponse")) ?? false;
-    applyGenerationState(frame.data, inlayErrorResponse);
-  } else if (frame.event === "ready") {
-    setNodeRealtimeConnected(true);
-    const inlayErrorResponse =
-      (await storage.setting.get("inlayErrorResponse")) ?? false;
-    applyReadyEvent(frame.data, inlayErrorResponse);
-  } else if (frame.event === "resync-required") {
-    lastEventId = frame.data.latestEventId;
-    databaseChangeQueue?.enqueue({
-      action: "realtime-resync",
-      replaceAll: true,
-    });
-  }
+  return {
+    eventName,
+    eventId,
+    data: dataLines.length > 0 ? dataLines.join("\n") : null,
+  };
+}
+
+/**
+ * Dispatches one parsed SSE frame and returns its replay cursor update.
+ * 해석된 SSE 프레임 하나를 전달하고 재생 커서 갱신 값을 반환합니다.
+ *
+ * @param storage - SQL storage context. SQL 저장소 컨텍스트입니다.
+ * @param frame - Parsed SSE frame. 해석된 SSE 프레임입니다.
+ * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부입니다.
+ * @returns Event id to store, or null when unchanged. 저장할 이벤트 ID 또는 변경 없으면 null입니다.
+ */
+async function processSseFrame(
+  storage: ISqlStorage,
+  frame: SseFrame,
+  allowNodeFeatures: boolean,
+): Promise<number | null> {
+  if (frame.data === null) return null;
+  await dispatchEvent(
+    storage,
+    frame.eventName,
+    frame.data,
+    allowNodeFeatures,
+  );
+  return frame.eventId;
 }
 
 async function consumeEventStream(
@@ -457,38 +730,20 @@ async function consumeEventStream(
   const decoder = new TextDecoder();
   let buffer = "";
 
-  while (true) {
+  for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true }).replaceAll("\r\n", "\n");
     let boundary = buffer.indexOf("\n\n");
     while (boundary >= 0) {
-      const frame = buffer.slice(0, boundary);
+      const frame = parseSseFrame(buffer.slice(0, boundary));
       buffer = buffer.slice(boundary + 2);
-      let eventName = "message";
-      let frameEventId: number | null = null;
-      const dataLines: string[] = [];
-      for (const line of frame.split("\n")) {
-        if (line.startsWith("id:")) {
-          const parsed = Number(line.slice(3).trim());
-          if (Number.isSafeInteger(parsed) && parsed >= 0) {
-            frameEventId = parsed;
-          }
-        } else if (line.startsWith("event:")) eventName = line.slice(6).trim();
-        else if (line.startsWith("data:")) {
-          dataLines.push(line.slice(5).trimStart());
-        }
-      }
-
-      if (dataLines.length > 0) {
-        await dispatchEvent(
-          storage,
-          eventName,
-          dataLines.join("\n"),
-          allowNodeFeatures,
-        );
-        if (frameEventId != null) lastEventId = frameEventId;
-      }
+      const eventId = await processSseFrame(
+        storage,
+        frame,
+        allowNodeFeatures,
+      );
+      if (eventId !== null) lastEventId = eventId;
       boundary = buffer.indexOf("\n\n");
     }
   }
@@ -506,6 +761,73 @@ function scheduleReconnect(
   }, 1000);
 }
 
+/**
+ * Connects the realtime event stream over the native WebSocket transport.
+ * 네이티브 WebSocket 전송을 통해 실시간 이벤트 스트림에 연결합니다.
+ *
+ * @param storage - SQL storage context. SQL 저장소 컨텍스트입니다.
+ * @param apiClient - Node API client. 노드 API 클라이언트입니다.
+ * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부입니다.
+ * @param signal - Abort signal for the connection. 연결용 중단 신호입니다.
+ */
+async function connectViaWebSocket(
+  storage: ISqlStorage,
+  apiClient: NodeApiClient,
+  allowNodeFeatures: boolean,
+  signal: AbortSignal,
+): Promise<void> {
+  await consumeNodeRealtimeWebSocket({
+    apiClient,
+    auth: await getNodeServerProxyAuth(),
+    clientId: getNodeClientSessionId(),
+    lastEventId,
+    signal,
+    onFrame: async (frame) => {
+      await dispatchEvent(
+        storage,
+        frame.event,
+        JSON.stringify(frame.data ?? null),
+        allowNodeFeatures,
+      );
+      if (Number.isSafeInteger(frame.id) && Number(frame.id) >= 0) {
+        lastEventId = Number(frame.id);
+      }
+    },
+  });
+}
+
+/**
+ * Connects the realtime event stream over the SSE fetch transport.
+ * SSE fetch 전송을 통해 실시간 이벤트 스트림에 연결합니다.
+ *
+ * @param storage - SQL storage context. SQL 저장소 컨텍스트입니다.
+ * @param apiClient - Node API client. 노드 API 클라이언트입니다.
+ * @param allowNodeFeatures - Whether node-only events are enabled. 노드 전용 이벤트 활성화 여부입니다.
+ * @param signal - Abort signal for the connection. 연결용 중단 신호입니다.
+ */
+async function connectViaSse(
+  storage: ISqlStorage,
+  apiClient: NodeApiClient,
+  allowNodeFeatures: boolean,
+  signal: AbortSignal,
+): Promise<void> {
+  const auth = await getNodeServerProxyAuth();
+  const headers: Record<string, string> = {
+    "risu-auth": auth,
+    "x-risu-client-id": getNodeClientSessionId(),
+  };
+  if (lastEventId != null) headers["last-event-id"] = String(lastEventId);
+  const response = await apiClient.request("/api/realtime/events", {
+    headers,
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok) {
+    throw new Error(`Realtime event stream unavailable (${response.status})`);
+  }
+  await consumeEventStream(response, storage, allowNodeFeatures);
+}
+
 async function connect(
   storage: ISqlStorage,
   apiClient: NodeApiClient,
@@ -516,43 +838,21 @@ async function connect(
   const controller = new AbortController();
   streamController = controller;
   try {
-    const auth = await getNodeServerProxyAuth();
     if (isTauri || isCapacitor) {
-      await consumeNodeRealtimeWebSocket({
+      await connectViaWebSocket(
+        storage,
         apiClient,
-        auth,
-        clientId: getNodeClientSessionId(),
-        lastEventId,
-        signal: controller.signal,
-        onFrame: async (frame) => {
-          await dispatchEvent(
-            storage,
-            frame.event,
-            JSON.stringify(frame.data ?? null),
-            allowNodeFeatures,
-          );
-          if (Number.isSafeInteger(frame.id) && Number(frame.id) >= 0) {
-            lastEventId = Number(frame.id);
-          }
-        },
-      });
+        allowNodeFeatures,
+        controller.signal,
+      );
       return;
     }
-    const headers: Record<string, string> = {
-      "risu-auth": auth,
-      "x-risu-client-id": getNodeClientSessionId(),
-    };
-    if (lastEventId != null) headers["last-event-id"] = String(lastEventId);
-    const response = await apiClient.request("/api/realtime/events", {
-      headers,
-      cache: "no-store",
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      throw new Error(`Realtime event stream unavailable (${response.status})`);
-    }
-
-    await consumeEventStream(response, storage, allowNodeFeatures);
+    await connectViaSse(
+      storage,
+      apiClient,
+      allowNodeFeatures,
+      controller.signal,
+    );
   } catch (error) {
     if (!controller.signal.aborted) {
       console.warn("[NodeRealtimeSync] connection lost", error);

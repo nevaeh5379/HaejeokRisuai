@@ -24,7 +24,6 @@ const CHARACTER_READ_KEYS = ((): [
   ...(keyof CharacterFields)[],
 ] => {
   const [first, ...rest] = CHARACTER_KEYS;
-  if (!first) throw new Error("Character keys must not be empty");
   return [first, ...rest];
 })();
 

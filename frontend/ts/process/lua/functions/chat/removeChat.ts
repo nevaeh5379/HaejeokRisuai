@@ -23,7 +23,7 @@ export const removeChatApi: ScriptingApiDefinition = {
     return (id: string, index: number) => {
       logger.debug("removeChat called: index={index}, length={length}", {
         index,
-        length: ctx.state.chat?.message?.length ?? 0,
+        length: ctx.state.chat?.message.length ?? 0,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id) || !ctx.state.chat) {

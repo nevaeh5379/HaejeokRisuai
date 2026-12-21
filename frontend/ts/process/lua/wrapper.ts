@@ -2,8 +2,7 @@
  * Wraps user Lua script code with RisuAI's standard JSON helpers, async bridge, and edit listeners.
  * 사용자 Lua 스크립트 코드를 RisuAI 표준 JSON 헬퍼, 비동기 브리지, 편집 리스너로 감쌉니다.
  */
-export function luaCodeWrapper(code: string): string {
-  return `
+const LUA_WRAPPER_PART_1 = `
 json = require 'json'
 
 function getChat(id, index)
@@ -43,7 +42,9 @@ function LLM(id, prompt, useMultimodal, options)
     useMultimodal = useMultimodal or false
     options = options or {}
     return json.decode(LLMMain(id, json.encode(prompt), useMultimodal, json.encode(options)):await())
-end
+`;
+
+const LUA_WRAPPER_PART_2 = `end
 
 function axLLM(id, prompt, useMultimodal, options)
     useMultimodal = useMultimodal or false
@@ -83,7 +84,9 @@ function listenEdit(type, func)
         editInputFuncs[#editInputFuncs + 1] = func
         return
     end
+`;
 
+const LUA_WRAPPER_PART_3 = `
     if type == 'editOutput' then
         editOutputFuncs[#editOutputFuncs + 1] = func
         return
@@ -123,7 +126,9 @@ function async(callback)
                 safe, result = coroutine.resume(co)
                 checkresult()
             end
+`;
 
+const LUA_WRAPPER_PART_4 = `
             checkresult = function()
                 if safe and result == Promise.resolve(result) then
                     result:finally(step)
@@ -163,7 +168,9 @@ callListenMain = async(function(eventType, id, value, meta)
         end
     end
 
-    if eventType == 'editInput' then
+`;
+
+const LUA_WRAPPER_PART_5 = `    if eventType == 'editInput' then
         for _, func in ipairs(editInputFuncs) do
             realValue = func(id, realValue, realMeta)
         end
@@ -178,6 +185,16 @@ callListenMain = async(function(eventType, id, value, meta)
     return json.encode(realValue)
 end)
 
-${code}
 `;
+
+export function luaCodeWrapper(code: string): string {
+  return (
+    LUA_WRAPPER_PART_1 +
+    LUA_WRAPPER_PART_2 +
+    LUA_WRAPPER_PART_3 +
+    LUA_WRAPPER_PART_4 +
+    LUA_WRAPPER_PART_5 +
+    code +
+    "\n"
+  );
 }

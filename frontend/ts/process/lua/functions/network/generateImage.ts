@@ -1,10 +1,58 @@
 import { getLogger } from "@logtape/logtape";
+import { z } from "zod";
 import { writeInlayImage } from "../../../files/inlays";
 import { generateAIImage } from "../../../image/stableDiff";
 import type { ImageGenerationOptions } from "../../../image/stableDiff";
-import type { ScriptingApiDefinition } from "../../types";
+import type { ScriptingApiContext, ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "network"]);
+
+const imageOptionsSchema = z.object({
+  orientation: z.string().optional(),
+});
+
+type ParsedImageOptions =
+  | { ok: true; options: ImageGenerationOptions | undefined }
+  | { ok: false; message: string };
+
+/**
+ * Parses and validates image generation options at the Lua bridge boundary.
+ * Lua 브리지 경계에서 이미지 생성 옵션을 해석하고 검증합니다.
+ *
+ * @param options - Raw options object from Lua. Lua의 원본 옵션 객체입니다.
+ * @returns Validated options or an error message. 검증된 옵션 또는 오류 메시지입니다.
+ */
+function parseImageOptions(options: unknown): ParsedImageOptions {
+  const parsed = imageOptionsSchema.safeParse(options ?? {});
+  const orientation = parsed.success ? parsed.data.orientation : undefined;
+  if (orientation === undefined) return { ok: true, options: undefined };
+  if (orientation !== "landscape" && orientation !== "portrait") {
+    return {
+      ok: false,
+      message:
+        "Error: Image orientation must be landscape or portrait, received " +
+        orientation,
+    };
+  }
+  return { ok: true, options: { orientation } };
+}
+
+/**
+ * Checks low-level access for an image generation invocation.
+ * 이미지 생성 호출에 대한 로우 레벨 접근 권한을 확인합니다.
+ *
+ * @param ctx - Scripting API context. 스크립팅 API 컨텍스트입니다.
+ * @param id - Invocation access key. 실행 접근 키입니다.
+ * @returns True when access is granted. 접근이 허용되면 true입니다.
+ */
+function hasImagePermission(ctx: ScriptingApiContext, id: string): boolean {
+  if (ctx.lowLevelIds.has(id)) return true;
+  logger.debug("generateImage denied: id not allowed: {id}", {
+    id,
+    mode: ctx.mode,
+  });
+  return false;
+}
 
 /**
  * Scripting API definition for `generateImage`.
@@ -31,35 +79,20 @@ export const generateImageApi: ScriptingApiDefinition = {
       id: string,
       value: string,
       negValue: string = "",
-      options?: ImageGenerationOptions,
+      options?: unknown,
     ) => {
       logger.debug(
         "generateImage called: promptLength={promptLength}, mode={mode}",
         {
-          promptLength: value?.length ?? 0,
+          promptLength: value.length,
           mode: ctx.mode,
         },
       );
 
-      if (!ctx.lowLevelIds.has(id)) {
-        logger.debug("generateImage denied: id not allowed: {id}", {
-          id,
-          mode: ctx.mode,
-        });
-        return;
-      }
+      if (!hasImagePermission(ctx, id)) return;
 
-      const orientation = options?.orientation;
-      if (
-        orientation !== undefined &&
-        orientation !== "landscape" &&
-        orientation !== "portrait"
-      ) {
-        return (
-          "Error: Image orientation must be landscape or portrait, received " +
-          orientation
-        );
-      }
+      const parsedOptions = parseImageOptions(options);
+      if (!parsedOptions.ok) return parsedOptions.message;
 
       const scriptingChar = ctx.getScriptingCharacter();
       if (!scriptingChar || scriptingChar.type === "group") {
@@ -71,7 +104,7 @@ export const generateImageApi: ScriptingApiDefinition = {
         scriptingChar,
         negValue,
         "inlay",
-        options,
+        parsedOptions.options,
       );
       if (!gen) return "Error: Image generation failed";
 

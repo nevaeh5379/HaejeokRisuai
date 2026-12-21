@@ -24,8 +24,8 @@ export const similarityApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return async (id: string, source: string, value: string[]) => {
       logger.debug("similarity called: sourceLength={sourceLength}, valueCount={valueCount}", {
-        sourceLength: source?.length ?? 0,
-        valueCount: value?.length ?? 0,
+        sourceLength: source.length,
+        valueCount: value.length,
         mode: ctx.mode,
       });
       if (!ctx.lowLevelIds.has(id)) {

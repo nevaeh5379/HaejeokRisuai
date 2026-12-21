@@ -19,7 +19,7 @@ export const getFullChatMainApi: ScriptingApiDefinition = {
    * 주어진 스크립팅 컨텍스트에 바인딩된 `getFullChatMain` 핸들러를 생성합니다.
    */
   create: (ctx) => {
-    return (id: string) => {
+    return () => {
       logger.debug("getFullChatMain called: length={length}", {
         length: ctx.state.chat?.message.length ?? 0,
         mode: ctx.mode,
