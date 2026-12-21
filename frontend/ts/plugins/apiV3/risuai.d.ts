@@ -96,6 +96,85 @@
  */
 
 // ============================================================================
+// JSON and Snapshot Types
+// ============================================================================
+
+/** JSON-compatible value exchanged with plugins through the sandbox. */
+type PluginJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | PluginJsonValue[]
+  | { [key: string]: PluginJsonValue };
+
+/** JSON-compatible object exchanged with plugins through the sandbox. */
+type PluginJsonObject = { [key: string]: PluginJsonValue };
+
+/** Trimmed DOM event passed to SafeElement listeners. */
+interface SafeDomEvent {
+  type: string;
+  clientX?: number;
+  clientY?: number;
+  button?: number;
+  buttons?: number;
+  key?: string;
+  code?: string;
+  repeat?: boolean;
+  altKey?: boolean;
+  ctrlKey?: boolean;
+  shiftKey?: boolean;
+  metaKey?: boolean;
+}
+
+/** Character snapshot returned to plugins. */
+interface RisuCharacterSnapshot {
+  name: string;
+  [key: string]: PluginJsonValue;
+}
+
+/** Single message snapshot returned to plugins. */
+interface RisuChatMessageSnapshot {
+  role?: string;
+  data: string;
+  [key: string]: PluginJsonValue;
+}
+
+/** Chat snapshot returned to plugins. */
+interface RisuChatSnapshot {
+  message: RisuChatMessageSnapshot[];
+  [key: string]: PluginJsonValue;
+}
+
+/** Lorebook entry snapshot returned to plugins. */
+interface RisuLorebookEntry {
+  key: string;
+  secondkey: string;
+  insertorder: number;
+  comment: string;
+  content: string;
+  mode: "multiple" | "constant" | "normal" | "child" | "folder";
+  alwaysActive: boolean;
+  selective: boolean;
+  [key: string]: PluginJsonValue;
+}
+
+/** Replacer for the `beforeRequest` phase. */
+type BeforeRequestReplacer = (
+  messages: OpenAIChat[],
+  type: string,
+) => OpenAIChat[] | Promise<OpenAIChat[]>;
+
+/** Replacer for the `afterRequest` phase. */
+type AfterRequestReplacer = (
+  content: string,
+  type: string,
+) => string | Promise<string>;
+
+/** Either replacer shape accepted by `removeRisuReplacer`. */
+type AnyReplacerFunction = BeforeRequestReplacer | AfterRequestReplacer;
+
+// ============================================================================
 // MCP Types
 // ============================================================================
 
@@ -127,9 +206,9 @@ interface MCPToolDef {
   /** Tool description */
   description: string;
   /** JSON schema for input validation */
-  inputSchema: any;
+  inputSchema: PluginJsonObject;
   /** Annotations for the tool, can be used for documentation or metadata */
-  annotations?: any;
+  annotations?: PluginJsonValue;
 }
 
 /**
@@ -276,9 +355,9 @@ type ReplacerType = "beforeRequest" | "afterRequest";
  */
 type ChatOutputListenerArg = {
   /** Current character */
-  char: any;
+  char: RisuCharacterSnapshot;
   /** Current chat */
-  chat: any;
+  chat: RisuChatSnapshot;
   /** Index of the character in the database. Use with `setCharacterToIndex`. */
   characterIndex: number;
   /** Index of the chat within the character. Use with `setChatToIndex`. */
@@ -325,13 +404,13 @@ interface RisuModule {
   /** Module description */
   description: string;
   /** Lorebook entries */
-  lorebook?: any[];
+  lorebook?: RisuLorebookEntry[];
   /** Regex scripts */
-  regex?: any[];
+  regex?: PluginJsonValue[];
   /** CommonJS code */
   cjs?: string;
   /** Trigger scripts */
-  trigger?: any[];
+  trigger?: PluginJsonValue[];
   /** Module ID */
   id: string;
   /** Low level system access */
@@ -347,7 +426,7 @@ interface RisuModule {
   /** Custom module toggle */
   customModuleToggle?: string;
   /** MCP module configuration */
-  mcp?: any;
+  mcp?: PluginJsonValue;
   /** Dedicated auxiliary model */
   subModel?: string;
   /** Literal conditions for routing auxiliary requests to this module's model. */
@@ -385,7 +464,7 @@ interface Persona {
  */
 interface DatabaseSubset {
   /** Array of characters and group chats, including currently loaded chat history */
-  characters?: any[];
+  characters?: RisuCharacterSnapshot[];
   /** Risuai modules */
   modules?: RisuModule[];
   /** Enabled module IDs */
@@ -399,7 +478,7 @@ interface DatabaseSubset {
   /** Plugin instances */
   plugins?: RisuPlugin[];
   /** Plugin custom storage object */
-  pluginCustomStorage?: { [key: string]: any };
+  pluginCustomStorage?: PluginJsonObject;
   /** AI temperature setting (0-100) */
   temperature?: number;
   /** Ask before removing messages */
@@ -838,7 +917,7 @@ interface SafeElement {
    */
   addEventListener(
     type: string,
-    listener: (event: any) => void,
+    listener: (event: SafeDomEvent) => void,
     options?: boolean | AddEventListenerOptions,
   ): Promise<string>;
 
@@ -1037,7 +1116,7 @@ interface PluginStorage {
    * @param key - Storage key
    * @returns Promise resolving to stored value or null
    */
-  getItem(key: string): Promise<any | null>;
+  getItem(key: string): Promise<PluginJsonValue | null>;
 
   /**
    * Sets an item in storage
@@ -1045,7 +1124,7 @@ interface PluginStorage {
    * @param value - Value to store (any JSON-serializable value)
    * @returns Promise that resolves when item is stored
    */
-  setItem(key: string, value: any): Promise<void>;
+  setItem(key: string, value: PluginJsonValue): Promise<void>;
 
   /**
    * Removes an item from storage
@@ -1065,7 +1144,7 @@ interface PluginStorage {
    * @param index - Key index
    * @returns Promise resolving to key name or null
    */
-  key(index: number): Promise<any | null>;
+  key(index: number): Promise<string | null>;
 
   /**
    * Gets all storage keys
@@ -1316,7 +1395,7 @@ interface RisuaiPluginAPI {
    * console.log(`Current character: ${char.name}`);
    * ```
    */
-  getCharacter(): Promise<any>;
+  getCharacter(): Promise<RisuCharacterSnapshot | undefined>;
 
   /**
    * Sets the current character
@@ -1329,31 +1408,31 @@ interface RisuaiPluginAPI {
    * await risuai.setCharacter(char);
    * ```
    */
-  setCharacter(character: any): Promise<void>;
+  setCharacter(character: RisuCharacterSnapshot): Promise<void>;
 
   /**
    * @deprecated Use getCharacter() instead
    */
-  getChar(): Promise<any>;
+  getChar(): Promise<RisuCharacterSnapshot | undefined>;
 
   /**
    * @deprecated Use setCharacter() instead
    */
-  setChar(character: any): Promise<void>;
+  setChar(character: RisuCharacterSnapshot): Promise<void>;
 
   /**
    * Gets a character by index
    * @param index - Character index
    * @returns Character object or null if not found
    */
-  getCharacterFromIndex(index: number): Promise<any | null>;
+  getCharacterFromIndex(index: number): Promise<RisuCharacterSnapshot | null>;
 
   /**
    * Saves a character at a specific index
    * @param index - Character index
    * @param character - Character object to save
    */
-  setCharacterToIndex(index: number, character: any): Promise<void>;
+  setCharacterToIndex(index: number, character: RisuCharacterSnapshot): Promise<void>;
 
   /**
    * Gets a chat by index
@@ -1364,7 +1443,7 @@ interface RisuaiPluginAPI {
   getChatFromIndex(
     characterIndex: number,
     chatIndex: number,
-  ): Promise<any | null>;
+  ): Promise<RisuChatSnapshot | null>;
 
   /**
    * Parses Risu CBS macros using the currently selected character and active chat.
@@ -1418,7 +1497,7 @@ interface RisuaiPluginAPI {
   setChatToIndex(
     characterIndex: number,
     chatIndex: number,
-    chat: any,
+    chat: RisuChatSnapshot,
   ): Promise<void>;
 
   /**
@@ -1441,7 +1520,7 @@ interface RisuaiPluginAPI {
    *
    * @returns Raw lorebook entries from the current character/chat/module sources
    */
-  getCurrentLorebookEntries(): Promise<any[]>;
+  getCurrentLorebookEntries(): Promise<RisuLorebookEntry[]>;
 
   // ========== Storage APIs ==========
 
@@ -1487,7 +1566,7 @@ interface RisuaiPluginAPI {
   /**
    * @deprecated Use getArgument() instead
    */
-  getArg(arg: string): any;
+  getArg(arg: string): string | number | undefined;
 
   /**
    * @deprecated Use setArgument() instead
@@ -1728,7 +1807,7 @@ interface RisuaiPluginAPI {
       description: string;
     },
     getToolList: () => Promise<MCPToolDef[]>,
-    callTool: (toolName: string, content: any) => Promise<MCPToolCallContent[]>,
+    callTool: (toolName: string, content: PluginJsonValue) => Promise<MCPToolCallContent[]>,
   ): Promise<void>;
 
   /**
@@ -1922,7 +2001,7 @@ interface RisuaiPluginAPI {
    * @param type - Replacer type
    * @param func - Replacer function to remove
    */
-  removeRisuReplacer(type: ReplacerType, func: Function): Promise<void>;
+  removeRisuReplacer(type: ReplacerType, func: AnyReplacerFunction): Promise<void>;
 
   // ========== Chat Listeners ==========
 
@@ -2005,7 +2084,7 @@ interface RisuaiPluginAPI {
    * ```
    */
   registerBodyIntercepter(
-    callback: (body: any, type: string) => any,
+    callback: (body: PluginJsonObject, type: string) => PluginJsonValue | Promise<PluginJsonValue>,
   ): Promise<{ id: string } | null>;
 
   /**
@@ -2026,7 +2105,7 @@ interface RisuaiPluginAPI {
    * @param path - Asset path
    * @returns Image data
    */
-  readImage(path?: string): Promise<any>;
+  readImage(path?: string): Promise<Uint8Array>;
 
   /**
    * Reads an inlay asset (image / audio / video / signature) attached by the
@@ -2057,7 +2136,7 @@ interface RisuaiPluginAPI {
    * @param data - Asset data
    * @returns Saved asset path
    */
-  saveAsset(data: any): Promise<string>;
+  saveAsset(data: Uint8Array): Promise<string>;
 
   // ========== Plugin Management ==========
 
@@ -2140,7 +2219,10 @@ interface RisuaiPluginAPI {
    */
   addPluginChannelListener(
     channelName: string,
-    callback: Function,
+    callback: (
+      message: PluginJsonValue,
+      context: { sender: string; channel: string },
+    ) => void | Promise<void>,
   ): Promise<void>;
 
   /**
@@ -2153,7 +2235,7 @@ interface RisuaiPluginAPI {
   postPluginChannelMessage(
     pluginName: string,
     channelName: string,
-    message: any,
+    message: PluginJsonValue,
   ): Promise<void>;
 
   // ========== Model Requesters ==========
@@ -2174,11 +2256,11 @@ interface RisuaiPluginAPI {
    * @returns The model's response, which may be a string or a stream depending on the mode
    */
   runLLMModel(options: {
-    messages: any[];
+    messages: OpenAIChat[];
     staticModel?: string;
     mode: string;
     allowPlugins?: boolean;
-  }): Promise<any>;
+  }): Promise<string | ReadableStream<Uint8Array> | PluginJsonObject>;
 
   /**
    * Sends a chat message as if it were sent by the user, triggering the normal chat processing flow.

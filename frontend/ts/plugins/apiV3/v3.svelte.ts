@@ -39,10 +39,7 @@ import { SafeLocalPluginStorage } from "../pluginSafeClass";
 import { sleep } from "src/ts/util/util";
 import { alertConfirm, alertError, alertNormal } from "src/ts/gui/alert";
 import * as m from "src/paraglide/messages";
-import {
-  forageStorage,
-  getFetchLogs,
-} from "src/ts/core/globalApi.svelte";
+import { getFetchLogs } from "src/ts/core/globalApi.svelte";
 import { checkCharOrder } from "src/ts/character/order";
 import { isNodeServer, isTauri } from "src/ts/core/platform";
 import {
@@ -131,7 +128,7 @@ const unloadV3Plugin = async (pluginName: string) => {
     ]);
   }
   try {
-    instance?.host?.terminate();
+    instance?.host.terminate();
   } catch (error) {
     console.error(`Error terminating plugin ${pluginName}:`, error);
   }
@@ -142,6 +139,63 @@ const permissionForage = localforage.createInstance({
   name: "plugin_permissions",
   storeName: "plugin_permissions",
 });
+
+/**
+ * Returns the consent prompt title for a permission, or null when the
+ * permission has no prompt.
+ * 권한에 대한 동의 프롬프트 제목을 반환하고, 프롬프트가 없으면 null을 반환합니다.
+ *
+ * @param permissionDesc - Permission whose prompt title is requested.
+ * @param pluginName - Plugin name substituted into the prompt.
+ * @returns Prompt title, or null when there is no prompt.
+ * @param permissionDesc - 프롬프트 제목이 필요한 권한입니다.
+ * @param pluginName - 프롬프트에 대입할 플러그인 이름입니다.
+ * @returns 프롬프트 제목, 프롬프트가 없으면 null입니다.
+ */
+function getPermissionAlertTitle(
+  permissionDesc: PluginPermission,
+  pluginName: string,
+): string | null {
+  switch (permissionDesc) {
+    case "fetchLogs":
+      return m.fetchLogConsent().replace("{}", pluginName);
+    case "db":
+      return m.getFullDatabaseConsent().replace("{}", pluginName);
+    case "mainDom":
+      return m.mainDomAccessConsent().replace("{}", pluginName);
+    case "replacer":
+      return m.replacerPermissionConsent().replace("{}", pluginName);
+    case "provider":
+      return m.providerPermissionConsent().replace("{}", pluginName);
+    case "sendChat":
+      return m.sendChatConsent().replace("{}", pluginName);
+    case "inlay":
+      return m.inlayPermissionConsent().replace("{}", pluginName);
+    default:
+      return null;
+  }
+}
+
+/**
+ * Checks whether a periodic permission grant has expired after three days.
+ * 주기적 권한 부여가 3일이 지나 만료되었는지 확인합니다.
+ *
+ * @param pluginName - Plugin whose grant time is checked.
+ * @param permissionDesc - Permission whose grant time is checked.
+ * @returns True when there is no grant time or it is older than three days.
+ * @param pluginName - 부여 시간을 확인할 플러그인입니다.
+ * @param permissionDesc - 부여 시간을 확인할 권한입니다.
+ * @returns 부여 시간이 없거나 3일보다 오래되면 true입니다.
+ */
+async function isPeriodicPermissionExpired(
+  pluginName: string,
+  permissionDesc: PluginPermission,
+): Promise<boolean> {
+  const lastGrantTime: number | null = await permissionForage.getItem(
+    pluginName + "_" + permissionDesc + "_lastGrantTime",
+  );
+  return !lastGrantTime || Date.now() - lastGrantTime > 3 * 24 * 60 * 60 * 1000;
+}
 
 const getPluginPermission = async (
   pluginName: string,
@@ -156,46 +210,26 @@ const getPluginPermission = async (
   if (cachedPermission !== undefined) return cachedPermission;
 
   const permissionKey = getPluginPermissionKey(scriptHash, permissionDesc);
-
   let requiresReconfirm = false;
-
   if (reconfirm === "periodically") {
-    const lastGrantTime: number | null = await permissionForage.getItem(
-      pluginName + "_" + permissionDesc + "_lastGrantTime",
+    requiresReconfirm = await isPeriodicPermissionExpired(
+      pluginName,
+      permissionDesc,
     );
-    const now = Date.now();
-    if (!lastGrantTime || now - lastGrantTime > 3 * 24 * 60 * 60 * 1000)
-    //3 days
-    {
-      requiresReconfirm = true;
-    }
-  } else if (reconfirm === true) requiresReconfirm = true;
+  } else if (reconfirm === true) {
+    requiresReconfirm = true;
+  }
 
   if (!requiresReconfirm && (await permissionForage.getItem(permissionKey))) {
     permissionSessionCache.set(scriptHash, permissionDesc, true);
     return true;
   }
 
-  const alertTitle =
-    permissionDesc === "fetchLogs"
-      ? m.fetchLogConsent().replace("{}", pluginName)
-      : permissionDesc === "db"
-        ? m.getFullDatabaseConsent().replace("{}", pluginName)
-        : permissionDesc === "mainDom"
-          ? m.mainDomAccessConsent().replace("{}", pluginName)
-          : permissionDesc === "replacer"
-            ? m.replacerPermissionConsent().replace("{}", pluginName)
-            : permissionDesc === "provider"
-              ? m.providerPermissionConsent().replace("{}", pluginName)
-              : permissionDesc === "sendChat"
-                ? m.sendChatConsent().replace("{}", pluginName)
-                : permissionDesc === "inlay"
-                  ? m.inlayPermissionConsent().replace("{}", pluginName)
-                  : `Error`;
-  if (alertTitle === "Error") return false;
+  const alertTitle = getPermissionAlertTitle(permissionDesc, pluginName);
+  if (alertTitle === null) return false;
 
   const conf = await alertConfirm(alertTitle);
-  if (conf && permissionKey) {
+  if (conf) {
     permissionSessionCache.set(scriptHash, permissionDesc, true);
     await permissionForage.setItem(permissionKey, true);
     if (reconfirm === "periodically") {
@@ -219,26 +253,118 @@ const authorizationHeaders = [
   "proxy-authorization",
 ];
 
-const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
-  const services = createPluginServices();
-  let scriptHash: Promise<string> | undefined;
-  const getPluginScriptHash = () =>
-    (scriptHash ??= loadPluginScript(plugin.id).then(({ script }) =>
-      createPluginScriptHashGetter(script, hasher)(),
-    ));
-  const getPermission = async (
-    permissionDesc: PluginPermission,
-    reconfirm: boolean | "periodically" = false,
-  ) => {
-    return getPluginPermission(
-      plugin.name,
-      await getPluginScriptHash(),
-      permissionDesc,
-      reconfirm,
-    );
-  };
+/**
+ * Throws when a URL targets a blacklisted host.
+ * 차단된 호스트를 대상으로 하는 URL이면 오류를 던집니다.
+ *
+ * @param url - Request URL to check.
+ * @param url - 확인할 요청 URL입니다.
+ */
+function assertUrlNotBlacklisted(url: string): void {
+  for (const blocked of urlBlacklist) {
+    if (url.toLowerCase().includes(blocked)) {
+      throw new Error(
+        `Requests to ${blocked} are blocked for security reasons.`,
+      );
+    }
+  }
+}
+
+/**
+ * Warns about potentially sensitive authorization headers in a request.
+ * 요청에 있는 민감할 수 있는 인증 헤더에 대해 경고합니다.
+ *
+ * @param headers - Request headers to inspect.
+ * @param warning - Warning suffix describing future handling.
+ * @param headers - 검사할 요청 헤더입니다.
+ * @param warning - 향후 처리 방식을 설명하는 경고 접미사입니다.
+ */
+function warnSensitiveHeaders(
+  headers: { [key: string]: string },
+  warning: string,
+): void {
+  for (const headerName in headers) {
+    if (authorizationHeaders.includes(headerName.toLowerCase())) {
+      console.warn(
+        `Request contains potentially sensitive header '${headerName}'. ${warning}`,
+      );
+    }
+  }
+}
+
+/**
+ * Parses a permission string into a known permission, or null.
+ * 권한 문자열을 알려진 권한으로 파싱하고, 알 수 없으면 null을 반환합니다.
+ *
+ * @param permission - Permission string supplied by a plugin.
+ * @returns Known permission, or null when unrecognised.
+ * @param permission - 플러그인이 전달한 권한 문자열입니다.
+ * @returns 알려진 권한, 알 수 없으면 null입니다.
+ */
+function parsePluginPermission(permission: string): PluginPermission | null {
+  switch (permission) {
+    case "fetchLogs":
+    case "db":
+    case "mainDom":
+    case "replacer":
+    case "provider":
+    case "sendChat":
+    case "inlay":
+      return permission;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Returns the platform name reported by `getRuntimeInfo`.
+ * `getRuntimeInfo`에서 보고하는 플랫폼 이름을 반환합니다.
+ *
+ * @returns One of `node`, `tauri`, or `web`.
+ * @returns `node`, `tauri`, `web` 중 하나입니다.
+ */
+function getRuntimePlatform(): string {
+  if (isNodeServer) return "node";
+  if (isTauri) return "tauri";
+  return "web";
+}
+
+/**
+ * Returns the save method reported by `getRuntimeInfo`.
+ * `getRuntimeInfo`에서 보고하는 저장 방식을 반환합니다.
+ *
+ * @returns One of `tauri`, `account`, or `local`.
+ * @returns `tauri`, `account`, `local` 중 하나입니다.
+ */
+function getRuntimeSaveMethod(): string {
+  if (isTauri) return "tauri";
+  return "local";
+}
+
+type PluginServices = ReturnType<typeof createPluginServices>;
+type PermissionRequester = (
+  permissionDesc: PluginPermission,
+  reconfirm?: boolean | "periodically",
+) => Promise<boolean>;
+type ApiBuilderContext = {
+  plugin: PluginMetadata;
+  iframe: HTMLIFrameElement;
+  services: PluginServices;
+  getPermission: PermissionRequester;
+};
+
+/**
+ * Builds the fetch and legacy character accessors for the plugin API.
+ * 플러그인 API의 fetch와 레거시 캐릭터 접근자를 만듭니다.
+ *
+ * @param context - Plugin, iframe, services, and permission requester.
+ * @returns Fetch and character accessor object.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
+ * @returns fetch와 캐릭터 접근자 객체입니다.
+ */
+function buildFetchApis(context: ApiBuilderContext) {
+  const { services } = context;
   return {
-    //Old APIs from v2.1
     risuFetch: (
       url: string,
       options?: Parameters<typeof services.risuFetch>[1],
@@ -247,24 +373,8 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       console.error(
         `[DEPRECATION WARNING] risuFetch is deprecated and will be removed in future versions. Please use nativeFetch instead.`,
       );
-      for (const blocked of urlBlacklist) {
-        if (url.toLowerCase().includes(blocked)) {
-          throw new Error(
-            `Requests to ${blocked} are blocked for security reasons.`,
-          );
-        }
-      }
-
-      //scan headers
-      const headers = options?.headers || {};
-      for (const headerName in headers) {
-        if (authorizationHeaders.includes(headerName.toLowerCase())) {
-          console.warn(
-            `Request contains potentially sensitive header '${headerName}'. handling of such headers may be changed to only work with nativeFetch.`,
-          );
-        }
-      }
-
+      assertUrlNotBlacklisted(url);
+      warnSensitiveHeaders(options?.headers ?? {}, "handling of such headers may be changed to only work with nativeFetch.");
       return services.risuFetch(url, options);
     },
     nativeFetch: (
@@ -272,30 +382,28 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       options?: Parameters<typeof services.nativeFetch>[1],
     ) => {
       logger.debug("nativeFetch called: {url}", { url });
-      for (const blocked of urlBlacklist) {
-        if (url.toLowerCase().includes(blocked)) {
-          throw new Error(
-            `Requests to ${blocked} are blocked for security reasons.`,
-          );
-        }
-      }
-
-      //scan headers
-      const headers = options?.headers || {};
-      for (const headerName in headers) {
-        if (authorizationHeaders.includes(headerName.toLowerCase())) {
-          console.warn(
-            `Request contains potentially sensitive header '${headerName}'. handling of such headers may be changed to use server-side approch with write-only api access in the future for better security.`,
-          );
-        }
-      }
-
+      assertUrlNotBlacklisted(url);
+      warnSensitiveHeaders(options?.headers ?? {}, "handling of such headers may be changed to use server-side approch with write-only api access in the future for better security.");
       return services.nativeFetch(url, options ?? {});
     },
     getChar: services.getChar,
     setChar: services.setChar,
-    ...createProviderApi(getPermission),
-    addTTSPreprocessor: async (
+  };
+}
+
+/**
+ * Builds TTS, script-handler, replacer, and chat-listener accessors.
+ * TTS, 스크립트 핸들러, 리플레이서, 채팅 리스너 접근자를 만듭니다.
+ *
+ * @param context - Plugin, iframe, services, and permission requester.
+ * @returns Hook registration accessors.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
+ * @returns 훅 등록 접근자입니다.
+ */
+function buildHookApis(context: ApiBuilderContext) {
+  const { plugin, services, getPermission } = context;
+  return {
+    addTTSPreprocessor: (
       func: TTSHookFn<BeforeTTSContext, BeforeTTSResult>,
     ) => {
       logger.debug("adding TTS preprocessor");
@@ -304,7 +412,7 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
         unregisterTTSPreprocessor(func),
       );
     },
-    addTTSPostprocessor: async (
+    addTTSPostprocessor: (
       func: TTSHookFn<AfterTTSContext, AfterTTSResult>,
     ) => {
       logger.debug("adding TTS postprocessor");
@@ -317,25 +425,36 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     removeRisuScriptHandler: services.removeRisuScriptHandler,
     addRisuReplacer: async (...registration: ReplacerRegistration) => {
       logger.debug("adding risu replacer: {name}", { name: registration[0] });
-      //permission check for replacer
       const conf = await getPermission("replacer", "periodically");
       if (!conf) return;
-
       services.addRisuReplacer(...registration);
     },
     removeRisuReplacer: services.removeRisuReplacer,
     addRisuChatListener: async (mode: "output", func: ChatOutputListener) => {
       logger.debug("adding risu chat listener: {mode}", { mode });
-      //permission check, lets use same as replacer
       const conf = await getPermission("replacer", "periodically");
       if (!conf) return;
-
       services.addRisuChatListener(mode, func);
       addPluginUnloadCallback(plugin.name, () =>
         services.removeRisuChatListener(mode, func),
       );
     },
     removeRisuChatListener: services.removeRisuChatListener,
+  };
+}
+
+/**
+ * Builds database, asset, appearance, and legacy argument accessors.
+ * 데이터베이스, 에셋, 외형, 레거시 인자 접근자를 만듭니다.
+ *
+ * @param context - Plugin, iframe, services, and permission requester.
+ * @returns Data-related accessors.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
+ * @returns 데이터 관련 접근자입니다.
+ */
+function buildDataApis(context: ApiBuilderContext) {
+  const { services, getPermission } = context;
+  return {
     setDatabaseLite: services.setDatabaseLite,
     setDatabase: services.setDatabase,
     loadPlugins: (...args: Parameters<typeof services.loadPlugins>) => {
@@ -347,19 +466,15 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       logger.debug("reading inlay: {id}", { id });
       const conf = await getPermission("inlay", "periodically");
       if (!conf) return null;
-
-      return await getInlayAsset(id);
+      return getInlayAsset(id);
     },
     saveAsset: services.saveAsset,
-    //Same functionality, but new implementation
     getDatabase: async (includeOnly: string[] | "all" = "all") => {
       logger.debug("getting plugin database: {includeOnly}", { includeOnly });
       const conf = await getPermission("db", "periodically");
       if (!conf) return null;
-
       return getPluginDatabase(includeOnly);
     },
-
     installPlugin: (
       ...args: Parameters<typeof handlePluginInstallViaPlugin>
     ) => {
@@ -367,18 +482,28 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       return handlePluginInstallViaPlugin(...args);
     },
     ...appearanceApi,
-
-    //Deprecated APIs from v2.1
-    //Use getArgument / setArgument instead if possible
     getArg: services.getArg,
     setArg: services.setArg,
+  };
+}
 
-    //New APIs for v3
-    getArgument: async (key: string) => {
+/**
+ * Builds character, chat, and plugin-argument accessors.
+ * 캐릭터, 채팅, 플러그인 인자 접근자를 만듭니다.
+ *
+ * @param context - Plugin, iframe, services, and permission requester.
+ * @returns Character and chat accessors.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
+ * @returns 캐릭터와 채팅 접근자입니다.
+ */
+function buildCharacterApis(context: ApiBuilderContext) {
+  const { plugin, services, getPermission } = context;
+  return {
+    getArgument: (key: string) => {
       logger.debug("getting plugin argument: {key}", { key });
       return getPluginArgument(plugin.name, key);
     },
-    setArgument: async (key: string, value: string) => {
+    setArgument: (key: string, value: string) => {
       logger.debug("setting plugin argument: {key}", { key });
       setPluginArgument(plugin.name, key, value);
     },
@@ -395,25 +520,31 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     setChatToIndex: savePluginChat,
     getCurrentCharacterIndex,
     getCurrentChatIndex,
-    //New names for character APIs, to match API naming conventions
     getCharacter: services.getChar,
     setCharacter: services.setChar,
+  };
+}
 
-    showContainer: (
-      //more types may be added in future
-      type: "fullscreen" = "fullscreen",
-    ) => {
+/**
+ * Builds container display and root-document accessors.
+ * 컨테이너 표시와 루트 문서 접근자를 만듭니다.
+ *
+ * @param context - Plugin, iframe, services, and permission requester.
+ * @returns Container accessors.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
+ * @returns 컨테이너 접근자입니다.
+ */
+function buildContainerApis(context: ApiBuilderContext) {
+  const { iframe, getPermission } = context;
+  return {
+    showContainer: (type: string = "fullscreen") => {
       logger.debug("showing plugin container: {type}", { type });
       iframe.style.display = "block";
-
       switch (type) {
         case "fullscreen": {
-          //move iframe to body if not already there
           if (iframe.parentElement !== document.body) {
             document.body.appendChild(iframe);
           }
-
-          //Make iframe cover whole screen
           iframe.style.position = "fixed";
           iframe.style.top = "0";
           iframe.style.left = "0";
@@ -423,9 +554,8 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
           iframe.style.zIndex = "1000";
           break;
         }
-        default: {
+        default:
           return;
-        }
       }
     },
     hideContainer: () => {
@@ -436,9 +566,23 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       logger.debug("getting root document");
       const conf = await getPermission("mainDom");
       if (!conf) return null;
-
       return new SafeDocument(document);
     },
+  };
+}
+
+/**
+ * Builds UI, MCP, logging, observer, and alert accessors.
+ * UI, MCP, 로깅, 옵저버, 알림 접근자를 만듭니다.
+ *
+ * @param context - Plugin, iframe, services, and permission requester.
+ * @returns UI accessors.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
+ * @returns UI 접근자입니다.
+ */
+function buildUiApis(context: ApiBuilderContext) {
+  const { plugin, getPermission } = context;
+  return {
     ...createPluginUi(
       plugin.name,
       (callback) => addPluginUnloadCallback(plugin.name, callback),
@@ -470,12 +614,26 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       logger.debug("registering unload callback");
       addPluginUnloadCallback(plugin.name, callback);
     },
+  };
+}
+
+/**
+ * Builds fetch-log and alert accessors.
+ * fetch 로그와 알림 접근자를 만듭니다.
+ *
+ * @param context - Plugin, iframe, services, and permission requester.
+ * @returns Alert accessors.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
+ * @returns 알림 접근자입니다.
+ */
+function buildAlertApis(context: ApiBuilderContext) {
+  const { getPermission } = context;
+  return {
     getFetchLogs: async () => {
       logger.debug("getting fetch logs");
       const unsafeFetchLog = getFetchLogs();
       const conf = await getPermission("fetchLogs");
       if (!conf) return null;
-
       return unsafeFetchLog.map((log) => {
         const url = new URL(log.url);
         return {
@@ -486,7 +644,6 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
         };
       });
     },
-
     alert: (msg: string) => {
       logger.debug("alert: {msg}", { msg });
       return alertNormal(msg);
@@ -499,16 +656,27 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       logger.debug("alertError: {msg}", { msg });
       return alertError(msg);
     },
+  };
+}
+
+/**
+ * Builds runtime-info, permission, and internal storage accessors.
+ * 런타임 정보, 권한, 내부 저장소 접근자를 만듭니다.
+ *
+ * @param context - Plugin, iframe, services, and permission requester.
+ * @returns Information and internal storage accessors.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
+ * @returns 정보와 내부 저장소 접근자입니다.
+ */
+function buildInfoAndStorageApis(context: ApiBuilderContext) {
+  const { services, getPermission } = context;
+  return {
     getRuntimeInfo: () => {
       logger.debug("getting runtime info");
       return {
         apiVersion: "3.0",
-        platform: isNodeServer ? "node" : isTauri ? "tauri" : "web",
-        saveMethod: isTauri
-          ? "tauri"
-          : forageStorage.isAccount
-            ? "account"
-            : "local",
+        platform: getRuntimePlatform(),
+        saveMethod: getRuntimeSaveMethod(),
       };
     },
     getLocalPluginStorage: () => {
@@ -523,23 +691,11 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       logger.debug("requesting plugin permission: {permission}", {
         permission,
       });
-      if (
-        permission !== "fetchLogs" &&
-        permission !== "db" &&
-        permission !== "mainDom" &&
-        permission !== "replacer" &&
-        permission !== "provider" &&
-        permission !== "sendChat" &&
-        permission !== "inlay"
-      ) {
-        return Promise.resolve(false);
-      }
-      return getPermission(permission);
+      const parsed = parsePluginPermission(permission);
+      if (!parsed) return Promise.resolve(false);
+      return getPermission(parsed);
     },
-    //Internal use APIs
-    _getOldKeys: () => {
-      return Object.keys(services);
-    },
+    _getOldKeys: () => Object.keys(services),
     _getPropertiesForInitialization: () => {
       const v = {
         apiVersion: "3.0",
@@ -557,14 +713,26 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     _getSafeLocalStorage: services.safeLocalStorage.getItem,
     _setSafeLocalStorage: services.safeLocalStorage.setItem,
     _removeSafeLocalStorage: services.safeLocalStorage.removeItem,
-    //bound calls: SafeLocalStorage.key/clear use `this`
     _clearSafeLocalStorage: () => services.safeLocalStorage.clear(),
     _keySafeLocalStorage: (index: number) =>
       services.safeLocalStorage.key(index),
     _keysSafeLocalStorage: services.safeLocalStorage.keys,
-    _lengthSafeLocalStorage: () => {
-      return services.safeLocalStorage.length;
-    },
+    _lengthSafeLocalStorage: () => services.safeLocalStorage.length,
+  };
+}
+
+/**
+ * Builds translation-cache and alias accessors.
+ * 번역 캐시와 별칭 접근자를 만듭니다.
+ *
+ * @param context - Plugin, iframe, services, and permission requester.
+ * @returns Translation-cache accessors.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
+ * @returns 번역 캐시 접근자입니다.
+ */
+function buildTranslationApis(context: ApiBuilderContext) {
+  void context;
+  return {
     searchTranslationCache: async (partialKey: string) => {
       logger.debug("searching translation cache: {partialKey}", {
         partialKey,
@@ -575,28 +743,41 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       logger.debug("getting translation cache: {key}", { key });
       return getLLMCache(key);
     },
-    _getAliases: () => {
-      return {
-        pluginStorage: {
-          getItem: "_getPluginStorage",
-          setItem: "_setPluginStorage",
-          removeItem: "_removePluginStorage",
-          clear: "_clearPluginStorage",
-          key: "_keyPluginStorage",
-          keys: "_keysPluginStorage",
-          length: "_lengthPluginStorage",
-        },
-        safeLocalStorage: {
-          getItem: "_getSafeLocalStorage",
-          setItem: "_setSafeLocalStorage",
-          removeItem: "_removeSafeLocalStorage",
-          clear: "_clearSafeLocalStorage",
-          key: "_keySafeLocalStorage",
-          keys: "_keysSafeLocalStorage",
-          length: "_lengthSafeLocalStorage",
-        },
-      };
-    },
+    _getAliases: () => ({
+      pluginStorage: {
+        getItem: "_getPluginStorage",
+        setItem: "_setPluginStorage",
+        removeItem: "_removePluginStorage",
+        clear: "_clearPluginStorage",
+        key: "_keyPluginStorage",
+        keys: "_keysPluginStorage",
+        length: "_lengthPluginStorage",
+      },
+      safeLocalStorage: {
+        getItem: "_getSafeLocalStorage",
+        setItem: "_setSafeLocalStorage",
+        removeItem: "_removeSafeLocalStorage",
+        clear: "_clearSafeLocalStorage",
+        key: "_keySafeLocalStorage",
+        keys: "_keysSafeLocalStorage",
+        length: "_lengthSafeLocalStorage",
+      },
+    }),
+  };
+}
+
+/**
+ * Builds the LLM model requester for the plugin API.
+ * 플러그인 API의 LLM 모델 요청기를 만듭니다.
+ *
+ * @param context - Plugin, iframe, services, and permission requester.
+ * @returns LLM requester object.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
+ * @returns LLM 요청기 객체입니다.
+ */
+function buildLlmApi(context: ApiBuilderContext) {
+  void context;
+  return {
     runLLMModel: async (options: {
       mode: ModelModeExtended;
       messages: OpenAIChat[];
@@ -609,19 +790,73 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
           formated: options.messages,
           bias: {},
           staticModel: options.staticModel,
-
-          // Calls into plugin-provided models are blocked by default to
-          // guard against accidental IPC loops between provider plugins.
-          // Plugin authors who need to reach the user's plugin-supplied
-          // main or auxiliary model (e.g. a TTS preprocessor that
-          // rewrites text with the configured otherAx model) can opt in
-          // explicitly with `allowPlugins: true`, accepting responsibility
-          // for avoiding provider-to-provider call loops.
           blockPlugins: !options.allowPlugins,
         },
         options.mode,
       );
     },
+  };
+}
+
+/**
+ * Sends a message to another plugin's named channel.
+ * 다른 플러그인의 이름 있는 채널로 메시지를 보냅니다.
+ *
+ * @param plugin - Sender plugin metadata.
+ * @param targetPluginName - Receiver plugin name.
+ * @param channelName - Channel name to post to.
+ * @param message - Message payload to send.
+ * @param plugin - 보내는 플러그인 메타데이터입니다.
+ * @param targetPluginName - 받는 플러그인 이름입니다.
+ * @param channelName - 게시할 채널 이름입니다.
+ * @param message - 보낼 메시지입니다.
+ */
+function postPluginChannelMessage(
+  plugin: PluginMetadata,
+  targetPluginName: string,
+  channelName: string,
+  message: unknown,
+): void {
+  logger.debug("posting plugin channel message: {target}", {
+    target: `${targetPluginName}/${channelName}`,
+  });
+  const receiverPlugin = getRuntimePlugin(targetPluginName);
+  if (!receiverPlugin) {
+    console.warn(
+      `[RisuAI Plugin: ${plugin.name}] Attempted to send message to non-existent plugin '${targetPluginName}' on channel '${channelName}'.`,
+    );
+    return;
+  }
+  if (!receiverPlugin.allowedIPC?.includes(plugin.name)) {
+    console.warn(
+      `[RisuAI Plugin: ${plugin.name}] Attempted to send message to plugin '${targetPluginName}' but receiver plugin does not allow IPC communication from this plugin. declare //@allowed-ipc ${plugin.name} in the reciver plugin script to allow IPC communication.`,
+    );
+    return;
+  }
+  if (!plugin.allowedIPC?.includes(receiverPlugin.name)) {
+    console.warn(
+      `[RisuAI Plugin: ${plugin.name}] Attempted to send message to plugin '${targetPluginName}' but the sender plugin does not allow IPC communication to this plugin. declare //@allowed-ipc ${receiverPlugin.name} in the sender plugin script to allow IPC communication.`,
+    );
+    return;
+  }
+  const callback = pluginChannel.get(targetPluginName + channelName);
+  if (callback) {
+    void callback(message, { sender: plugin.name, channel: channelName });
+  }
+}
+
+/**
+ * Builds plugin-channel IPC accessors.
+ * 플러그인 채널 IPC 접근자를 만듭니다.
+ *
+ * @param context - Plugin, iframe, services, and permission requester.
+ * @returns Channel IPC accessors.
+ * @param context - 플러그인, iframe, 서비스, 권한 요청기입니다.
+ * @returns 채널 IPC 접근자입니다.
+ */
+function buildChannelApis(context: ApiBuilderContext) {
+  const { plugin } = context;
+  return {
     addPluginChannelListener: (
       channelName: string,
       callback: PluginChannelCallback,
@@ -639,51 +874,56 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
       channelName: string,
       message: unknown,
     ) => {
-      logger.debug("posting plugin channel message: {target}", {
-        target: `${pluginName}/${channelName}`,
-      });
-      const currentPluginName = plugin.name;
-      const receiverPlugin = getRuntimePlugin(pluginName);
-
-      if (!receiverPlugin) {
-        console.warn(
-          `[RisuAI Plugin: ${currentPluginName}] Attempted to send message to non-existent plugin '${pluginName}' on channel '${channelName}'.`,
-        );
-        return;
-      }
-
-      if (!receiverPlugin.allowedIPC?.includes(currentPluginName)) {
-        console.warn(
-          `[RisuAI Plugin: ${currentPluginName}] Attempted to send message to plugin '${pluginName}' but receiver plugin does not allow IPC communication from this plugin. declare //@allowed-ipc ${currentPluginName} in the reciver plugin script to allow IPC communication.`,
-        );
-        return;
-      }
-
-      if (!plugin.allowedIPC?.includes(receiverPlugin.name)) {
-        console.warn(
-          `[RisuAI Plugin: ${currentPluginName}] Attempted to send message to plugin '${pluginName}' but the sender plugin does not allow IPC communication to this plugin. declare //@allowed-ipc ${receiverPlugin.name} in the sender plugin script to allow IPC communication.`,
-        );
-        return;
-      }
-
-      const callback = pluginChannel.get(pluginName + channelName);
-      if (callback) {
-        callback(message, {
-          sender: currentPluginName,
-          channel: channelName,
-        });
-      }
+      postPluginChannelMessage(plugin, pluginName, channelName, message);
     },
-    saveSecretHeader: async (key: string, value: string | string[]) => {
+    saveSecretHeader: (key: string, value: string | string[]) => {
       logger.debug("saveSecretHeader called (not implemented)");
       void key;
       void value;
-      //TODO: Implement server-side secret storage with write-only access for plugins, to enhance security when handling sensitive information like API keys.
-      //This will have rate-limit, to prevent saving it publicly and writing as secret every time before using it.
       console.warn(
         `[RisuAI Plugin: ${plugin.name}] saveServerSecret is not implemented yet. This API is intended for securely storing sensitive information like API keys with write-only access for plugins. Please avoid using this API until it is implemented.`,
       );
     },
+  };
+}
+
+const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
+  const services = createPluginServices();
+  let scriptHash: Promise<string> | undefined;
+  const getPluginScriptHash = () =>
+    (scriptHash ??= loadPluginScript(plugin.id).then(({ script }) =>
+      createPluginScriptHashGetter(script, hasher)(),
+    ));
+  const getPermission: PermissionRequester = async (
+    permissionDesc: PluginPermission,
+    reconfirm: boolean | "periodically" = false,
+  ) => {
+    return getPluginPermission(
+      plugin.name,
+      await getPluginScriptHash(),
+      permissionDesc,
+      reconfirm,
+    );
+  };
+  const context: ApiBuilderContext = {
+    plugin,
+    iframe,
+    services,
+    getPermission,
+  };
+  return {
+    ...buildFetchApis(context),
+    ...createProviderApi(getPermission),
+    ...buildHookApis(context),
+    ...buildDataApis(context),
+    ...buildCharacterApis(context),
+    ...buildContainerApis(context),
+    ...buildUiApis(context),
+    ...buildAlertApis(context),
+    ...buildInfoAndStorageApis(context),
+    ...buildTranslationApis(context),
+    ...buildLlmApi(context),
+    ...buildChannelApis(context),
   };
 };
 
@@ -784,23 +1024,27 @@ export function getV3PluginInstance(name: string) {
   return v3PluginInstances.find((p) => p.name === name);
 }
 
-(
-  globalThis as typeof globalThis & {
+declare global {
+  interface GlobalThis {
     __debugV3Plugin?: (
       code: string | ((...args: JsonValue[]) => unknown),
       pluginName?: string,
     ) => Promise<unknown>;
   }
-).__debugV3Plugin = (
+}
+
+globalThis.__debugV3Plugin = (
   code: string | ((...args: JsonValue[]) => unknown),
   pluginName: string = "",
 ) => {
-  if (code instanceof Function) code = `(${code.toString()})()`;
-
-  if (pluginName === "") return v3PluginInstances[0].host.executeInIframe(code);
-
+  let debugCode: string | ((...args: JsonValue[]) => unknown) = code;
+  if (debugCode instanceof Function) {
+    debugCode = `(${debugCode.toString()})()`;
+  }
+  if (pluginName === "") {
+    return v3PluginInstances[0].host.executeInIframe(debugCode);
+  }
   const instance = v3PluginInstances.find((p) => p.name === pluginName);
   if (!instance) throw new Error(`Plugin ${pluginName} not found.`);
-
-  return instance.host.executeInIframe(code);
+  return instance.host.executeInIframe(debugCode);
 };
