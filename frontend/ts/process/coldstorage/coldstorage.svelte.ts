@@ -27,6 +27,7 @@ import {
   decompress as fflateDecompress,
 } from "fflate";
 import { alertClear, alertConfirm, alertWait } from "../../gui/alert";
+import { SvelteSet } from "svelte/reactivity";
 import * as m from "src/paraglide/messages";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import {
@@ -339,7 +340,7 @@ export async function cleanColdStorage() {
     return;
   }
   const allKeys = (await listColdStorageItems()).items;
-  const usedKeysSet = new Set(actualUsedKeys);
+  const usedKeysSet = new SvelteSet(actualUsedKeys);
   const unusedKeys = allKeys.filter((k) => !usedKeysSet.has(k));
   console.log(
     "Cleaning cold storage, actual used keys:",
@@ -481,7 +482,7 @@ export async function confirmIncompleteColdStorageOperation(
   unavailableKeys: Iterable<string>,
   operation: "backup" | "restore",
 ): Promise<boolean> {
-  const uniqueUnavailableKeys = Array.from(new Set(unavailableKeys));
+  const uniqueUnavailableKeys = Array.from(new SvelteSet(unavailableKeys));
   if (uniqueUnavailableKeys.length === 0) return true;
 
   const affected = getColdStorageAffectedCharacters(db, uniqueUnavailableKeys);

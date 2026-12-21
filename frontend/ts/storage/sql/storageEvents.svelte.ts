@@ -1,3 +1,5 @@
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
+
 /**
  * Lightweight reactive invalidation counters for direct {@link ISqlStorage} consumers.
  *
@@ -99,10 +101,10 @@ export type StorageChangeListener = (
   changedKey?: string,
 ) => void | Promise<unknown>;
 
-const domainListeners = new Map<StorageDomain, Set<StorageChangeListener>>();
+const domainListeners = new SvelteMap<StorageDomain, SvelteSet<StorageChangeListener>>();
 let batchDepth = 0;
-const pendingBatchedDomains = new Set<StorageDomain>();
-const pendingBatchedSettingKeys = new Set<string>();
+const pendingBatchedDomains = new SvelteSet<StorageDomain>();
+const pendingBatchedSettingKeys = new SvelteSet<string>();
 
 /**
  * Subscribes a callback to be invoked whenever a specific storage domain
@@ -119,7 +121,7 @@ export function onStorageChanged(
 ): () => void {
   let set = domainListeners.get(domain);
   if (!set) {
-    set = new Set();
+    set = new SvelteSet();
     domainListeners.set(domain, set);
   }
   const listenerSet = set;
@@ -182,7 +184,7 @@ async function dispatchSettingKeyAsync(key: string): Promise<void> {
  * @param keys - Setting keys whose persisted values changed. 영속 값이 변경된 설정 키 목록입니다.
  */
 export function notifySettingChanged(...keys: string[]): void {
-  const unique = [...new Set(keys)];
+  const unique = [...new SvelteSet(keys)];
   if (unique.length === 0) return;
   if (batchDepth > 0) {
     for (const key of unique) {

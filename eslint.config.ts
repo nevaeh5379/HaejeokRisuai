@@ -61,6 +61,7 @@ export default defineConfig([
     // External plugins and bundled third-party translation assets.
     "xplugin/",
     "src-others/",
+    "frontend/paraglide/",
     "public/assets/bergamot-translator-worker.js",
     "public/assets/translator-worker.js",
     "vite.config.*.timestamp-*",

@@ -1,3 +1,5 @@
+import { SvelteSet } from "svelte/reactivity";
+
 /**
  * Centralized controller for global chat display reloads and script cache
  * invalidation. Replaces the legacy `ReloadGUIPointer` and `ReloadChatPointer`
@@ -23,7 +25,7 @@ export class DisplayReloadController {
    */
   scriptCacheRevision = 0;
 
-  private readonly listeners = new Set<() => void>();
+  private readonly listeners = new SvelteSet<() => void>();
   private readonly resetCache: () => void;
 
   /**

@@ -1,3 +1,4 @@
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import {
   loadChatVarTarget,
   type ChatVarTarget,
@@ -205,11 +206,11 @@ async function loadLoreTarget(
 async function loadCharacterNames(
   messages: Message[],
 ): Promise<Map<string, string>> {
-  const sayingIds = new Set<string>();
+  const sayingIds = new SvelteSet<string>();
   for (const message of messages) {
     if (message.saying) sayingIds.add(message.saying);
   }
-  const characterNamesById = new Map<string, string>();
+  const characterNamesById = new SvelteMap<string, string>();
   if (sayingIds.size === 0) return characterNamesById;
   const sql = await getSqlStorage();
   const namedCharacters = await sql.character

@@ -1,3 +1,4 @@
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 export { pluginHooks as pluginV2 } from "./apiV3/hooks";
 export type {
   EditFunction,
@@ -44,7 +45,7 @@ const compareVersions = (v1: string, v2: string): 0 | 1 | -1 => {
   return 0;
 };
 
-const updateCache = new Map<
+const updateCache = new SvelteMap<
   string,
   { version: string; updateURL: string } | undefined
 >();
@@ -635,7 +636,7 @@ export async function loadPlugins() {
   // mid-load are skipped until they are permanently disabled below.
   const crashGuard = PluginCrashGuard.getInstance();
   const blocked = (await crashGuard?.getBlocked()) ?? [];
-  const blockedSet = new Set(blocked);
+  const blockedSet = new SvelteSet(blocked);
   const storage = await getSqlStorage();
   const enabled = await storage.plugin.loadAll({ enabledOnly: true });
   const enabledPlugins = safeStructuredClone(

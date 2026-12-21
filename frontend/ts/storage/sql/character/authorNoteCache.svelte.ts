@@ -1,3 +1,4 @@
+import { SvelteMap } from "svelte/reactivity";
 import { AuthorNote, type AuthorNoteFields } from "@risuai/protocol/domain/authorNote.ts";
 import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
@@ -10,7 +11,7 @@ interface CachedAuthorNoteEntry {
   fields: AuthorNoteFields | null;
 }
 
-const authorNoteCache = new Map<string, CachedAuthorNoteEntry>();
+const authorNoteCache = new SvelteMap<string, CachedAuthorNoteEntry>();
 const inFlightReads = new InFlightGroup<string, CachedAuthorNoteEntry>();
 
 /**
