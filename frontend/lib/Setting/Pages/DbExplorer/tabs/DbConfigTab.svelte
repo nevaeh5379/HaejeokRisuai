@@ -17,7 +17,7 @@
         type SqlVendorConnectionParams,
         type SqlVendorFormValues,
     } from 'src/ts/storage/sql/nodeStorageTypes'
-    import { encodeRisuSaveLegacy } from 'src/ts/storage/backup/risuSave'
+    import { parseNumberLike, readJsonNumberLike, readJsonString } from '../dbExplorerHelpers'
 
     interface Props {
         onConfigChanged?: () => void
@@ -26,16 +26,6 @@
     const { onConfigChanged }: Props = $props()
 
     let config = $state<NodePostgresServerConfig | null>(null)
-    let dbConfig = $state<{
-        vendor: DbVendor
-        enabled: boolean
-        configured: boolean
-        managedByEnvironment: boolean
-        params: Record<string, any>
-        storedVendor: DbVendor | null
-        revision: number | null
-        initialized: boolean
-    } | null>(null)
 
     // 폼에서 선택 중인 vendor
     let selectedVendor = $state<DbVendor>('postgres')
@@ -99,6 +89,59 @@
         return forageStorage.realStorage
     }
 
+    /**
+     * Returns the provided text or an empty string when it is undefined.
+     * 제공된 텍스트를 반환하거나 undefined일 때 빈 문자열을 반환합니다.
+     *
+     * @param value - Optional text value. 선택적 텍스트 값입니다.
+     * @returns The text itself or an empty string. 텍스트 자체 또는 빈 문자열입니다.
+     */
+    function textOrEmpty(value: string | undefined): string {
+        return value ?? ''
+    }
+
+    /**
+     * Applies loaded database configuration values to the form state.
+     * 로드된 데이터베이스 설정 값을 폼 상태에 반영합니다.
+     *
+     * @param databaseConfig - Database configuration returned by the server. 서버가 반환한 데이터베이스 설정입니다.
+     */
+    function applyDatabaseConfig(
+        databaseConfig: NodePostgresServerConfig & {
+            params: SqlVendorConnectionParams
+            storedVendor: DbVendor | null
+        }
+    ) {
+        const params = databaseConfig.params
+        vendorPoolMax = parseNumberLike(params.poolMax, 10)
+        selectedVendor = databaseConfig.vendor
+        if (databaseConfig.vendor === 'oracle' || databaseConfig.storedVendor === 'oracle') {
+            oracleUser = textOrEmpty(params.user)
+            oracleTnsAlias = textOrEmpty(params.tnsAlias)
+            oracleWalletPath = textOrEmpty(params.walletPath)
+        } else if (databaseConfig.vendor === 'azure' || databaseConfig.storedVendor === 'azure') {
+            azureHost = textOrEmpty(params.server)
+            azureDatabase = textOrEmpty(params.database)
+            azureUsername = textOrEmpty(params.user)
+            azurePort = parseNumberLike(params.port, 1433)
+        } else {
+            connectionString = textOrEmpty(params.connectionString)
+        }
+    }
+
+    /**
+     * Loads optional database configuration when the server endpoint supports it.
+     * 서버 엔드포인트가 지원하는 경우 선택적 데이터베이스 설정을 로드합니다.
+     */
+    async function loadDatabaseConfig() {
+        try {
+            const databaseConfig = await getNodeStorage().sql.getDatabaseConfig()
+            applyDatabaseConfig(databaseConfig)
+        } catch {
+            // /api/db-config 미지원 서버 폴백
+        }
+    }
+
     async function refresh() {
         busy = true
         loadError = ''
@@ -106,27 +149,7 @@
             const storage = getNodeStorage()
             config = await storage.sql.getServerConfig()
             poolMax = config.poolMax
-            try {
-                dbConfig = await storage.sql.getDatabaseConfig()
-                vendorPoolMax = dbConfig.params?.poolMax || 10
-                selectedVendor = dbConfig.vendor || dbConfig.storedVendor || 'postgres'
-                if (dbConfig.params) {
-                    if (dbConfig.vendor === 'oracle' || dbConfig.storedVendor === 'oracle') {
-                        oracleUser = dbConfig.params.user || ''
-                        oracleTnsAlias = dbConfig.params.tnsAlias || ''
-                        oracleWalletPath = dbConfig.params.walletPath || ''
-                    } else if (dbConfig.vendor === 'azure' || dbConfig.storedVendor === 'azure') {
-                        azureHost = dbConfig.params.server || ''
-                        azureDatabase = dbConfig.params.database || ''
-                        azureUsername = dbConfig.params.user || ''
-                        azurePort = dbConfig.params.port || 1433
-                    } else if (dbConfig.vendor === 'postgres' || !dbConfig.vendor) {
-                        connectionString = dbConfig.params.connectionString || ''
-                    }
-                }
-            } catch {
-                // /api/db-config 미지원 서버 폴백
-            }
+            await loadDatabaseConfig()
         } catch (error) {
             loadError = `${error}`
         } finally {
@@ -134,8 +157,15 @@
         }
     }
 
-    function buildParams(vendor: DbVendor): SqlVendorConnectionParams {
-        const values: SqlVendorFormValues = {
+    /**
+     * Builds the shared vendor form values from the current form state.
+     * 현재 폼 상태로부터 공용 벤더 폼 값을 구성합니다.
+     *
+     * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더입니다.
+     * @returns Form values for the selected vendor. 선택한 벤더의 폼 값입니다.
+     */
+    function getFormValues(vendor: DbVendor): SqlVendorFormValues {
+        return {
             connectionString,
             server: azureHost,
             database: azureDatabase,
@@ -147,7 +177,34 @@
             port: azurePort,
             poolMax: vendor === 'postgres' ? poolMax : vendorPoolMax,
         }
-        return buildSqlVendorParams(vendor, values)
+    }
+
+    /**
+     * Checks whether the current form values are complete for a vendor.
+     * 현재 폼 값이 벤더에 대해 완전한지 확인합니다.
+     *
+     * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더입니다.
+     * @returns Whether all required parameters are present. 필수 매개변수가 모두 있는지 여부입니다.
+     */
+    function isCurrentParamsComplete(vendor: DbVendor): boolean {
+        return isSqlVendorParamsComplete(vendor, getFormValues(vendor))
+    }
+
+    function buildParams(vendor: DbVendor): SqlVendorConnectionParams {
+        return buildSqlVendorParams(vendor, getFormValues(vendor))
+    }
+
+    /**
+     * Resolves the localized vendor label for a database vendor.
+     * 데이터베이스 벤더에 대한 지역화된 벤더 레이블을 결정합니다.
+     *
+     * @param vendor - Database vendor value. 데이터베이스 벤더 값입니다.
+     * @returns Localized vendor name. 지역화된 벤더 이름입니다.
+     */
+    function getVendorLabel(vendor: DbVendor): string {
+        if (vendor === 'oracle') return m.sqlVendorOracle()
+        if (vendor === 'azure') return m.sqlVendorAzure()
+        return m.sqlVendorPostgres()
     }
 
     async function applyConfiguration() {
@@ -157,19 +214,8 @@
         const vendor: DbVendor = selectedVendor
         const params = buildParams(vendor)
 
-        if (!isSqlVendorParamsComplete(vendor, {
-            connectionString,
-            server: azureHost,
-            database: azureDatabase,
-            user: vendor === 'oracle' ? oracleUser : azureUsername,
-            password: vendor === 'oracle' ? oraclePassword : azurePassword,
-            tnsAlias: oracleTnsAlias,
-            walletPath: oracleWalletPath,
-            walletPassword: oracleWalletPassword,
-            port: azurePort,
-            poolMax: vendor === 'postgres' ? poolMax : vendorPoolMax,
-        })) {
-            alertError(m.sqlConfigIncomplete())
+        if (!isCurrentParamsComplete(vendor)) {
+            void alertError(m.sqlConfigIncomplete())
             return
         }
 
@@ -186,7 +232,7 @@
             onConfigChanged?.()
             setTimeout(() => location.reload(), 300)
         } catch (error) {
-            alertError(error)
+            void alertError(error)
             busy = false
         }
     }
@@ -197,19 +243,8 @@
         }
         const vendor: DbVendor = selectedVendor
         const params = buildParams(vendor)
-        if (!isSqlVendorParamsComplete(vendor, {
-            connectionString,
-            server: azureHost,
-            database: azureDatabase,
-            user: vendor === 'oracle' ? oracleUser : azureUsername,
-            password: vendor === 'oracle' ? oraclePassword : azurePassword,
-            tnsAlias: oracleTnsAlias,
-            walletPath: oracleWalletPath,
-            walletPassword: oracleWalletPassword,
-            port: azurePort,
-            poolMax: vendor === 'postgres' ? poolMax : vendorPoolMax,
-        })) {
-            alertError(m.sqlConfigIncomplete())
+        if (!isCurrentParamsComplete(vendor)) {
+            void alertError(m.sqlConfigIncomplete())
             return
         }
         busy = true
@@ -218,10 +253,10 @@
             if (result.success) {
                 alertNormal(m.sqlConnectionSuccess())
             } else {
-                alertError(result.error || m.sqlConnectionFailed())
+                void alertError(result.error || m.sqlConnectionFailed())
             }
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             busy = false
         }
@@ -252,29 +287,38 @@
         return isSqlVendorParamsComplete(vendor, getBackupFormValues(vendor))
     }
 
+    /**
+     * Applies loaded backup configuration values to the backup form state.
+     * 로드된 백업 설정 값을 백업 폼 상태에 반영합니다.
+     *
+     * @param current - Backup configuration returned by the server. 서버가 반환한 백업 설정입니다.
+     */
+    function applyBackupConfigToForm(current: NodeBackupConfig) {
+        if (!current.configured || !current.vendor) return
+        backupVendor = current.vendor
+        const params = current.params
+        backupPgConnectionString = textOrEmpty(readJsonString(params, 'connectionString'))
+        backupPoolMax = readJsonNumberLike(params, 'poolMax', 10)
+        if (current.vendor === 'oracle') {
+            backupOracleUser = textOrEmpty(readJsonString(params, 'user'))
+            backupOracleTnsAlias = textOrEmpty(readJsonString(params, 'tnsAlias'))
+            backupOracleWalletPath = textOrEmpty(readJsonString(params, 'walletPath'))
+        } else if (current.vendor === 'azure') {
+            backupAzureHost = textOrEmpty(readJsonString(params, 'server'))
+            backupAzureDatabase = textOrEmpty(readJsonString(params, 'database'))
+            backupAzureUsername = textOrEmpty(readJsonString(params, 'user'))
+            backupAzurePort = readJsonNumberLike(params, 'port', 1433)
+        }
+        backupMirroring = Boolean(current.mirroring.enabled)
+        backupSnapshotEnabled = Boolean(current.snapshot.enabled)
+        backupSnapshotInterval = parseNumberLike(current.snapshot.intervalMinutes, 60)
+    }
+
     async function refreshBackup() {
         backupLoadError = ''
         try {
             backup = await getNodeStorage().sql.getBackupStatus()
-            if (backup.configured && backup.vendor) {
-                backupVendor = backup.vendor
-                const p = backup.params || {}
-                backupPgConnectionString = p.connectionString || ''
-                backupPoolMax = p.poolMax || 10
-                if (backup.vendor === 'oracle') {
-                    backupOracleUser = p.user || ''
-                    backupOracleTnsAlias = p.tnsAlias || ''
-                    backupOracleWalletPath = p.walletPath || ''
-                } else if (backup.vendor === 'azure') {
-                    backupAzureHost = p.server || ''
-                    backupAzureDatabase = p.database || ''
-                    backupAzureUsername = p.user || ''
-                    backupAzurePort = p.port || 1433
-                }
-                backupMirroring = Boolean(backup.mirroring?.enabled)
-                backupSnapshotEnabled = Boolean(backup.snapshot?.enabled)
-                backupSnapshotInterval = backup.snapshot?.intervalMinutes || 60
-            }
+            applyBackupConfigToForm(backup)
         } catch (error) {
             backup = null
             backupLoadError = `${error}`
@@ -283,11 +327,11 @@
 
     async function testBackupConnection() {
         if (!backupVendor) {
-            alertError(m.sqlSelectVendorFirst())
+            void alertError(m.sqlSelectVendorFirst())
             return
         }
         if (!isBackupParamsComplete(backupVendor)) {
-            alertError(m.sqlConfigIncomplete())
+            void alertError(m.sqlConfigIncomplete())
             return
         }
         backupTesting = true
@@ -296,10 +340,10 @@
             if (result.success) {
                 alertNormal(m.sqlConnectionSuccess())
             } else {
-                alertError(result.error || m.sqlConnectionFailed())
+                void alertError(result.error || m.sqlConnectionFailed())
             }
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             backupTesting = false
         }
@@ -307,11 +351,11 @@
 
     async function applyBackupConfiguration() {
         if (!backupVendor) {
-            alertError(m.sqlSelectVendorFirst())
+            void alertError(m.sqlSelectVendorFirst())
             return
         }
         if (!isBackupParamsComplete(backupVendor)) {
-            alertError(m.sqlConfigIncomplete())
+            void alertError(m.sqlConfigIncomplete())
             return
         }
         if (!await alertConfirm(m.sqlBackupApplyConfirm())) {
@@ -328,7 +372,7 @@
             alertNormal(m.sqlBackupApplySuccess())
             await refreshBackup()
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             backupApplying = false
         }
@@ -351,7 +395,7 @@
             alertNormal(m.sqlBackupResyncSuccess())
             await refreshBackup()
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             backupResyncing = false
             setTimeout(() => {
@@ -377,7 +421,7 @@
             alertNormal(m.sqlBackupRestoreToMainSuccess())
             setTimeout(() => location.reload(), 500)
         } catch (error) {
-            alertError(error)
+            void alertError(error)
             backupRestoring = false
             backupProgressData = null
         }
@@ -395,7 +439,7 @@
             backupVendor = null
             await refreshBackup()
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             backupRemoving = false
         }
@@ -407,8 +451,8 @@
     }
 
     onMount(() => {
-        refresh()
-        refreshBackup()
+        void refresh()
+        void refreshBackup()
     })
 </script>
 
@@ -423,9 +467,7 @@
             <div class="flex items-center gap-2">
                 {#if config?.enabled}
                     <span class="rounded-full bg-bgcolor/80 px-2.5 py-1 text-xs font-mono text-textcolor2 border border-darkborderc">
-                        {config.vendor === 'oracle' ? m.sqlVendorOracle() :
-                         config.vendor === 'azure' ? m.sqlVendorAzure() :
-                         m.sqlVendorPostgres()}
+                        {getVendorLabel(config.vendor)}
                     </span>
                 {/if}
                 {#if config}

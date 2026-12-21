@@ -1,30 +1,27 @@
 <script lang="ts">
     import { ChevronDownIcon, ChevronRightIcon, EyeIcon, EyeOffIcon } from '@lucide/svelte'
+    import { SvelteSet } from 'svelte/reactivity'
+    import type { JsonObject, JsonValue } from '@risuai/protocol/json.ts'
+    import { readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
-        beforeRow: Record<string, unknown> | null
-        afterRow: Record<string, unknown> | null
+        beforeRow: JsonObject | null
+        afterRow: JsonObject | null
         operation: 'INSERT' | 'UPDATE' | 'DELETE'
-        tableName?: string
-        compact?: boolean
     }
 
     const {
         beforeRow,
         afterRow,
-        operation,
-        tableName = '',
-        compact = false
+        operation
     }: Props = $props()
 
     let showUnchanged = $state(false)
-    let expandedKeys = $state<Set<string>>(new Set())
+    const expandedKeys = new SvelteSet<string>()
 
     function toggleKeyExpanded(key: string) {
-        const next = new Set(expandedKeys)
-        if (next.has(key)) next.delete(key)
-        else next.add(key)
-        expandedKeys = next
+        if (expandedKeys.has(key)) expandedKeys.delete(key)
+        else expandedKeys.add(key)
     }
 
     interface FieldDiff {
@@ -35,6 +32,13 @@
         beforeStr: string
         afterStr: string
         isComplex: boolean
+    }
+
+    interface FieldValues {
+        beforeVal: JsonValue | undefined
+        afterVal: JsonValue | undefined
+        beforeStr: string
+        afterStr: string
     }
 
     function formatVal(val: unknown): string {
@@ -50,51 +54,154 @@
         return String(val)
     }
 
+    /**
+     * Determines the diff status of one field from its operation and values.
+     * 작업 유형과 값으로부터 한 필드의 차이 상태를 결정합니다.
+     *
+     * @param op - Row operation kind. 행 작업 종류입니다.
+     * @param values - Before and after values with formatted strings. 포맷된 문자열을 포함한 이전/이후 값입니다.
+     * @returns The field diff status. 필드 차이 상태입니다.
+     */
+    function resolveDiffStatus(
+        op: Props['operation'],
+        values: FieldValues
+    ): FieldDiff['status'] {
+        const hasBefore = values.beforeVal !== undefined
+        const hasAfter = values.afterVal !== undefined
+        if (op === 'INSERT' || (!hasBefore && hasAfter)) return 'added'
+        if (op === 'DELETE' || (hasBefore && !hasAfter)) return 'removed'
+        if (values.beforeStr !== values.afterStr) return 'modified'
+        return 'unchanged'
+    }
+
+    /**
+     * Checks whether a field needs expand/collapse controls.
+     * 필드에 펼치기/접기 제어가 필요한지 확인합니다.
+     *
+     * @param values - Before and after values with formatted strings. 포맷된 문자열을 포함한 이전/이후 값입니다.
+     * @returns Whether the value is considered complex. 값이 복잡한 것으로 간주되는지 여부입니다.
+     */
+    function isComplexDiff(values: FieldValues): boolean {
+        return typeof values.beforeVal === 'object' || typeof values.afterVal === 'object' ||
+            values.beforeStr.length > 60 || values.afterStr.length > 60 ||
+            values.beforeStr.includes('\n') || values.afterStr.includes('\n')
+    }
+
+    /**
+     * Builds one field diff entry for a row key.
+     * 행 키에 대한 필드 차이 항목 하나를 생성합니다.
+     *
+     * @param key - Column name. 열 이름입니다.
+     * @param before - Before row image. 이전 행 이미지입니다.
+     * @param after - After row image. 이후 행 이미지입니다.
+     * @param op - Row operation kind. 행 작업 종류입니다.
+     * @returns The computed field diff entry. 계산된 필드 차이 항목입니다.
+     */
+    function createFieldDiff(
+        key: string,
+        before: JsonObject | null,
+        after: JsonObject | null,
+        op: Props['operation']
+    ): FieldDiff {
+        const beforeVal = readRowValue(before, key)
+        const afterVal = readRowValue(after, key)
+        const values: FieldValues = {
+            beforeVal,
+            afterVal,
+            beforeStr: formatVal(beforeVal),
+            afterStr: formatVal(afterVal)
+        }
+        return {
+            key,
+            status: resolveDiffStatus(op, values),
+            beforeVal,
+            afterVal,
+            beforeStr: values.beforeStr,
+            afterStr: values.afterStr,
+            isComplex: isComplexDiff(values)
+        }
+    }
+
+    /**
+     * Gives a status a numeric sort priority.
+     * 상태에 숫자 정렬 우선순위를 부여합니다.
+     *
+     * @param status - Field diff status. 필드 차이 상태입니다.
+     * @returns Sort rank, lower values first. 낮을수록 먼저 정렬되는 순위입니다.
+     */
+    function diffStatusRank(status: FieldDiff['status']): number {
+        if (status === 'modified') return 0
+        if (status === 'added') return 1
+        if (status === 'removed') return 2
+        return 3
+    }
+
+    /**
+     * Sorts field diffs by status priority then by key name.
+     * 필드 차이를 상태 우선순위와 키 이름 순으로 정렬합니다.
+     *
+     * @param a - First field diff. 첫 번째 필드 차이입니다.
+     * @param b - Second field diff. 두 번째 필드 차이입니다.
+     * @returns Negative, zero, or positive comparison result. 음수, 0 또는 양수 비교 결과입니다.
+     */
+    function compareFieldDiffs(a: FieldDiff, b: FieldDiff): number {
+        const rankDiff = diffStatusRank(a.status) - diffStatusRank(b.status)
+        if (rankDiff !== 0) return rankDiff
+        return a.key.localeCompare(b.key)
+    }
+
+    /**
+     * Resolves the row background class for a field diff status.
+     * 필드 차이 상태에 대한 행 배경 클래스를 결정합니다.
+     *
+     * @param status - Field diff status. 필드 차이 상태입니다.
+     * @returns Tailwind classes for the diff row. 차이 행용 Tailwind 클래스입니다.
+     */
+    function getDiffRowClass(status: FieldDiff['status']): string {
+        if (status === 'added') return 'bg-emerald-500/5 hover:bg-emerald-500/10'
+        if (status === 'removed') return 'bg-rose-500/5 hover:bg-rose-500/10'
+        if (status === 'modified') return 'bg-amber-500/5 hover:bg-amber-500/10'
+        return 'hover:bg-bgcolor/30 opacity-75'
+    }
+
+    /**
+     * Resolves the field name text class for a field diff status.
+     * 필드 차이 상태에 대한 필드 이름 텍스트 클래스를 결정합니다.
+     *
+     * @param status - Field diff status. 필드 차이 상태입니다.
+     * @returns Tailwind text color classes for the key. 키용 Tailwind 텍스트 색상 클래스입니다.
+     */
+    function getDiffKeyClass(status: FieldDiff['status']): string {
+        if (status === 'added') return 'text-emerald-400'
+        if (status === 'removed') return 'text-rose-400'
+        if (status === 'modified') return 'text-amber-300'
+        return 'text-textcolor2'
+    }
+
+    /**
+     * Resolves the status badge classes for a field diff status.
+     * 필드 차이 상태에 대한 상태 배지 클래스를 결정합니다.
+     *
+     * @param status - Field diff status. 필드 차이 상태입니다.
+     * @returns Tailwind classes for the status badge. 상태 배지용 Tailwind 클래스입니다.
+     */
+    function getDiffStatusBadgeClass(status: FieldDiff['status']): string {
+        if (status === 'added') return 'bg-emerald-500/20 text-emerald-300'
+        if (status === 'removed') return 'bg-rose-500/20 text-rose-300'
+        if (status === 'modified') return 'bg-amber-500/20 text-amber-300'
+        return 'bg-zinc-500/20 text-zinc-400'
+    }
+
     const fieldDiffs = $derived.by<FieldDiff[]>(() => {
-        const before = beforeRow || {}
-        const after = afterRow || {}
-        const allKeys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]))
-
-        return allKeys.map((key) => {
-            const hasBefore = key in before && before[key] !== undefined
-            const hasAfter = key in after && after[key] !== undefined
-            const beforeVal = before[key]
-            const afterVal = after[key]
-            const beforeStr = formatVal(beforeVal)
-            const afterStr = formatVal(afterVal)
-
-            let status: FieldDiff['status'] = 'unchanged'
-            if (operation === 'INSERT' || (!hasBefore && hasAfter)) {
-                status = 'added'
-            } else if (operation === 'DELETE' || (hasBefore && !hasAfter)) {
-                status = 'removed'
-            } else if (beforeStr !== afterStr) {
-                status = 'modified'
-            }
-
-            const isComplex = typeof beforeVal === 'object' || typeof afterVal === 'object' ||
-                beforeStr.length > 60 || afterStr.length > 60 || beforeStr.includes('\n') || afterStr.includes('\n')
-
-            return {
-                key,
-                status,
-                beforeVal,
-                afterVal,
-                beforeStr,
-                afterStr,
-                isComplex
-            }
-        }).sort((a, b) => {
-            const rank = (s: FieldDiff['status']) => {
-                if (s === 'modified') return 0
-                if (s === 'added') return 1
-                if (s === 'removed') return 2
-                return 3
-            }
-            const rDiff = rank(a.status) - rank(b.status)
-            if (rDiff !== 0) return rDiff
-            return a.key.localeCompare(b.key)
-        })
+        const allKeys = Array.from(
+            new SvelteSet([
+                ...Object.keys(beforeRow ?? {}),
+                ...Object.keys(afterRow ?? {})
+            ])
+        )
+        return allKeys
+            .map((key) => createFieldDiff(key, beforeRow, afterRow, operation))
+            .sort(compareFieldDiffs)
     })
 
     const visibleDiffs = $derived(
@@ -134,12 +241,7 @@
         {:else}
             {#each visibleDiffs as diff (diff.key)}
                 {@const isExpanded = expandedKeys.has(diff.key)}
-                <div class="p-2.5 transition-colors {
-                    diff.status === 'added' ? 'bg-emerald-500/5 hover:bg-emerald-500/10' :
-                    diff.status === 'removed' ? 'bg-rose-500/5 hover:bg-rose-500/10' :
-                    diff.status === 'modified' ? 'bg-amber-500/5 hover:bg-amber-500/10' :
-                    'hover:bg-bgcolor/30 opacity-75'
-                }">
+                <div class="p-2.5 transition-colors {getDiffRowClass(diff.status)}">
                     <!-- Field Header -->
                     <div class="flex items-start justify-between gap-2">
                         <div class="flex items-center gap-1.5 min-w-0">
@@ -157,21 +259,11 @@
                                 </button>
                             {/if}
 
-                            <span class="font-semibold {
-                                diff.status === 'added' ? 'text-emerald-400' :
-                                diff.status === 'removed' ? 'text-rose-400' :
-                                diff.status === 'modified' ? 'text-amber-300' :
-                                'text-textcolor2'
-                            }">
+                            <span class="font-semibold {getDiffKeyClass(diff.status)}">
                                 {diff.key}
                             </span>
 
-                            <span class="text-[10px] uppercase font-bold px-1.5 py-0.2 rounded {
-                                diff.status === 'added' ? 'bg-emerald-500/20 text-emerald-300' :
-                                diff.status === 'removed' ? 'bg-rose-500/20 text-rose-300' :
-                                diff.status === 'modified' ? 'bg-amber-500/20 text-amber-300' :
-                                'bg-zinc-500/20 text-zinc-400'
-                            }">
+                            <span class="text-[10px] uppercase font-bold px-1.5 py-0.2 rounded {getDiffStatusBadgeClass(diff.status)}">
                                 {diff.status}
                             </span>
                         </div>

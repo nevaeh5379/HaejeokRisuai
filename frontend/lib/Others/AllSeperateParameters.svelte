@@ -10,12 +10,31 @@
     import ClaudeThinkingSeparateParams from "../Setting/Pages/ClaudeThinkingSeparateParams.svelte";
 import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
     import { downloadFile } from "src/ts/core/globalApi.svelte";
-    import { FileDownIcon, FileUpIcon, ImportIcon } from "@lucide/svelte";
+    import { FileDownIcon, FileUpIcon } from "@lucide/svelte";
     import { selectSingleFile } from "src/ts/util/util";
     import { getModelInfo } from "src/ts/model/modellist";
+    import { z } from "zod";
 
     type AuxModelKey = 'memory' | 'emotion' | 'translate' | 'otherAx'
     const auxModelKeys: AuxModelKey[] = ['memory', 'emotion', 'translate', 'otherAx']
+    const separateParametersImportSchema = z.object({
+        temperature: z.number().optional(),
+        top_k: z.number().optional(),
+        repetition_penalty: z.number().optional(),
+        min_p: z.number().optional(),
+        top_a: z.number().optional(),
+        top_p: z.number().optional(),
+        frequency_penalty: z.number().optional(),
+        presence_penalty: z.number().optional(),
+        reasoning_effort: z.number().optional(),
+        thinking_tokens: z.number().optional(),
+        thinking_type: z.enum(["off", "budget", "adaptive"]).optional(),
+        deepseek_thinking_type: z.enum(["off", "enabled"]).optional(),
+        adaptive_thinking_effort: z.enum(["low", "medium", "high", "xhigh", "max"]).optional(),
+        deepseek_reasoning_effort: z.enum(["high", "max"]).optional(),
+        outputImageModal: z.boolean().optional(),
+        verbosity: z.number().optional(),
+    })
 
     let {
         value = $bindable(),
@@ -32,7 +51,7 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
         query: async () => {
             const sql = await getSqlStorage();
             const active = await sql.preset.active.get();
-            const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
+            const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0].id;
             if (!targetId) return null;
             const fields = await sql.preset.read(
                 targetId,
@@ -47,13 +66,14 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 
     let effectiveModel = $derived.by(() => {
         if (!paramKey) return presetData?.subModel ?? ''
-        if (auxModelKeys.includes(paramKey as AuxModelKey)) {
-            if (presetData?.seperateModelsForAxModels) {
-                return presetData.seperateModels?.[paramKey as AuxModelKey] || presetData.subModel || ''
-            }
-            return presetData?.subModel ?? ''
-        }
-        return paramKey
+        const auxKey = auxModelKeys.find((key) => key === paramKey)
+        if (!auxKey) return paramKey
+        if (!presetData) return ''
+        const fallback = presetData.subModel
+        if (!presetData.seperateModelsForAxModels) return fallback
+        const separateModel = presetData.seperateModels[auxKey]
+        if (separateModel) return separateModel
+        return fallback
     })
     let modelInfo = $derived(getModelInfo(effectiveModel))
     let hasTemperature = $derived(modelInfo.parameters.includes('temperature'))
@@ -96,7 +116,7 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 {/if}
 <span class="text-textcolor">Top K</span>
 <SliderInput min={0} max={100} marginBottom step={1} bind:value={() => value.top_k ?? -1000, (v: number) => value.top_k = v} disableable/>
-<span class="text-textcolor">{'Repetition Penalty'}</span>
+<span class="text-textcolor">Repetition Penalty</span>
 <SliderInput min={0} max={2} marginBottom step={0.01} fixed={2} bind:value={() => value.repetition_penalty ?? -1000, (v: number) => value.repetition_penalty = v} disableable/>
 <span class="text-textcolor">Min P</span>
 <SliderInput min={0} max={1} marginBottom step={0.01} fixed={2} bind:value={() => value.min_p ?? -1000, (v: number) => value.min_p = v} disableable/>
@@ -114,7 +134,7 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 <SegmentedControl bind:value={() => value.reasoning_effort ?? 1, (v: string | number) => value.reasoning_effort = Number(v)} options={reasoningEffortOptions} />
 {/if}
 {#if hasVerbosity}
-<span class="text-textcolor">{'Verbosity'}</span>
+<span class="text-textcolor">Verbosity</span>
 <SegmentedControl bind:value={() => value.verbosity ?? 0, (v: string | number) => value.verbosity = Number(v)} options={verbosityOptions} />
 {/if}
 
@@ -122,19 +142,23 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
     <div class="flex">
         <button class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded" onclick={() => {
             const json = JSON.stringify(value, null, 2)
-            downloadFile(`parameters-${Date.now()}.json`, json)
+            void downloadFile(`parameters-${Date.now()}.json`, json)
         }}>
             <FileDownIcon />
         </button>
         <button class="bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded ml-2" onclick={async () => {
             const file = await selectSingleFile(['json'])
             if (!file) return
-            const fileText = await (new TextDecoder()).decode(file.data)
+            const fileText = new TextDecoder().decode(file.data)
             try {
-                const json = JSON.parse(fileText)
-
-                value = json
-            } catch (e) {
+                const parsed: unknown = JSON.parse(fileText)
+                const result = separateParametersImportSchema.safeParse(parsed)
+                if (!result.success) {
+                    alert(m.noData())
+                    return
+                }
+                value = result.data
+            } catch {
                 alert(m.noData())
             }
         }}>

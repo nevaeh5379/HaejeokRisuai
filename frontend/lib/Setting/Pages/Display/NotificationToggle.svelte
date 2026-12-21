@@ -46,41 +46,49 @@
         const sql = await getSqlStorage();
         await sql.setting.set("notification", enabled);
     }
+
+    /**
+     * Applies a notification toggle change, requesting permission when enabling.
+     * 알림 토글 변경을 적용하며, 활성화 시 권한을 요청합니다.
+     *
+     * @param checked - Whether notifications should be enabled. 알림 활성화 여부입니다.
+     */
+    async function handleNotificationChange(checked: boolean): Promise<void> {
+        if (!checked) {
+            await saveNotification(false);
+            await unsubscribeChatResponsePush();
+            return;
+        }
+        await saveNotification(true);
+        if (usesNativeChatLifecycle()) {
+            const granted = await requestNativeChatNotificationPermission();
+            if (!granted) {
+                await alertError(m.permissionDenied());
+                await saveNotification(false);
+            }
+            return;
+        }
+        if (typeof Notification === 'undefined') {
+            await alertError(m.permissionDenied());
+            await saveNotification(false);
+            return;
+        }
+        if (Notification.permission !== 'granted') {
+            const permission = await Notification.requestPermission();
+            if (permission !== 'granted') {
+                await alertError(m.permissionDenied());
+                await saveNotification(false);
+                return;
+            }
+        }
+        await subscribeChatResponsePush();
+    }
 </script>
 
 <div class="flex items-center mt-2">
     <Check
         check={notification}
         name={m.notification()}
-        onChange={async (checked) => {
-            if (!checked) {
-                await saveNotification(false);
-                await unsubscribeChatResponsePush();
-                return;
-            }
-            await saveNotification(true);
-            if (usesNativeChatLifecycle()) {
-                const granted = await requestNativeChatNotificationPermission();
-                if (!granted) {
-                    alertError(m.permissionDenied());
-                    await saveNotification(false);
-                }
-                return;
-            }
-            if (typeof Notification === 'undefined') {
-                alertError(m.permissionDenied());
-                await saveNotification(false);
-                return;
-            }
-            if (Notification.permission !== 'granted') {
-                const permission = await Notification.requestPermission();
-                if (permission !== 'granted') {
-                    alertError(m.permissionDenied());
-                    await saveNotification(false);
-                    return;
-                }
-            }
-            await subscribeChatResponsePush();
-        }}
+        onChange={handleNotificationChange}
     />
 </div>

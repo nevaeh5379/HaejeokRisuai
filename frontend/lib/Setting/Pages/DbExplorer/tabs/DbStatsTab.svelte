@@ -9,7 +9,6 @@
         MessagesSquareIcon,
         SearchIcon,
         SparklesIcon,
-        UserIcon,
         UsersIcon,
         XIcon
     } from '@lucide/svelte'
@@ -75,6 +74,24 @@
         return new Date(timestamp).toLocaleString()
     }
 
+    /**
+     * Resolves the avatar image source for a bot stat entry.
+     * 봇 통계 항목의 아바타 이미지 소스를 결정합니다.
+     *
+     * @param bot - Bot statistics row. 봇 통계 행입니다.
+     * @param thumbnails - Cached thumbnail URL map. 캐시된 썸네일 URL 맵입니다.
+     * @returns Image source URL or null when unavailable. 사용 가능한 이미지 URL 또는 없을 때 null입니다.
+     */
+    function resolveAvatarSrc(bot: BotChatStats, thumbnails: Map<string, string>): string | null {
+        if (bot.image?.startsWith('data:') || bot.image?.startsWith('http')) {
+            return bot.image
+        }
+        if (bot.avatarKey) {
+            return thumbnails.get(bot.avatarKey) ?? null
+        }
+        return null
+    }
+
     const filteredBots = $derived.by(() => {
         let list = [...botStats]
         if (botSearch.trim()) {
@@ -87,7 +104,7 @@
             list.sort((a, b) => b.totalSessions - a.totalSessions)
         } else if (botSort === 'recent_desc') {
             list.sort((a, b) => (b.lastActiveDate ?? 0) - (a.lastActiveDate ?? 0))
-        } else if (botSort === 'name_asc') {
+        } else {
             list.sort((a, b) => a.name.localeCompare(b.name))
         }
         return list
@@ -103,7 +120,7 @@
             list.sort((a, b) => (b.totalInputTokens + b.totalOutputTokens) - (a.totalInputTokens + a.totalOutputTokens))
         } else if (modelSort === 'requests_desc') {
             list.sort((a, b) => b.messageCount - a.messageCount)
-        } else if (modelSort === 'name_asc') {
+        } else {
             list.sort((a, b) => a.model.localeCompare(b.model))
         }
         return list
@@ -114,10 +131,6 @@
         return Math.max(...tokenUsage.map((m) => m.totalInputTokens + m.totalOutputTokens), 1)
     })
 
-    const maxBotMessages = $derived.by(() => {
-        if (botStats.length === 0) return 1
-        return Math.max(...botStats.map((b) => b.totalMessages), 1)
-    })
 
     $effect(() => {
         for (const b of botStats) {
@@ -267,7 +280,7 @@
             {:else}
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {#each filteredBots as bot (bot.id)}
-                        {@const avatarSrc = (bot.image?.startsWith('data:') || bot.image?.startsWith('http')) ? bot.image : (bot.avatarKey ? thumbnailUrls.get(bot.avatarKey) : null)}
+                        {@const avatarSrc = resolveAvatarSrc(bot, thumbnailUrls)}
                         {@const volumeShare = overallStats.totalMessages > 0 ? ((bot.totalMessages / overallStats.totalMessages) * 100).toFixed(1) : '0'}
                         {@const avgPerSession = bot.avgMessagesPerSession ?? (bot.totalSessions > 0 ? (bot.totalMessages / bot.totalSessions).toFixed(1) : '0')}
 

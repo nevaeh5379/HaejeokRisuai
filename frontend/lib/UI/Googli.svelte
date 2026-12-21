@@ -3,7 +3,7 @@
 
     interface Props {
         className?: string;
-    } 
+    }
 
     let { className = $bindable() }:Props = $props();
 
@@ -12,9 +12,12 @@
             return
         }
         try{
-            //@ts-expect-error adsbygoogle is injected by Google AdSense script, not defined in Window interface
-            (window.adsbygoogle = window.adsbygoogle || []).push({});
-        }catch{}
+            (window.adsbygoogle ??= []).push({});
+        }catch{
+            // AdSense may reject the ad (blocked script, invalid client);
+            // the placeholder layout already rendered, so ignore the failure.
+            // AdSense 스크립트가 차단되었거나 클라이언트가 유효하지 않으면 거절될 수 있으므로 실패를 무시합니다.
+        }
     });
 </script>
 

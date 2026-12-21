@@ -13,8 +13,114 @@
     import { PlusIcon, TrashIcon, ArrowUp, ArrowDown } from "@lucide/svelte";
     import type { LLMFlags, LLMFormat, LLMTokenizer } from "src/ts/model/types";
     import { v4 } from "uuid";
+    import { SvelteSet } from "svelte/reactivity";
+    import { z } from "zod";
 
-    let openedModels = $state(new Set<string>());
+    let openedModels = new SvelteSet<string>();
+
+    const tokenizerSchema = z.union([
+        z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4),
+        z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9),
+        z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14),
+        z.literal(15), z.literal(16),
+    ]);
+    const formatSchema = z.union([
+        z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4),
+        z.literal(5), z.literal(6), z.literal(7), z.literal(8), z.literal(9),
+        z.literal(10), z.literal(11), z.literal(12), z.literal(13), z.literal(14),
+        z.literal(15), z.literal(16), z.literal(17), z.literal(18), z.literal(19),
+        z.literal(20), z.literal(21), z.literal(22), z.literal(23),
+    ]);
+
+    type ButtonClickHandler = (event: MouseEvent & { currentTarget: EventTarget & HTMLButtonElement }) => void;
+    type SelectChangeHandler = (event: Event & { currentTarget: EventTarget & HTMLSelectElement }) => void;
+
+    /**
+     * Parses a tokenizer select value into a known tokenizer, or `null`.
+     * 토크나이저 선택 값을 알려진 토크나이저로 파싱하거나, 알 수 없으면 `null`을 반환합니다.
+     *
+     * @param value - Raw select value. 원시 선택 값입니다.
+     * @returns Parsed tokenizer, or `null` for an unknown value. 파싱한 토크나이저이며, 알 수 없는 값이면 `null`입니다.
+     */
+    function parseTokenizerValue(value: string): LLMTokenizer | null {
+        const parsed = tokenizerSchema.safeParse(Number(value));
+        return parsed.success ? parsed.data : null;
+    }
+
+    /**
+     * Parses a format select value into a known format, or `null`.
+     * 포맷 선택 값을 알려진 포맷으로 파싱하거나, 알 수 없으면 `null`을 반환합니다.
+     *
+     * @param value - Raw select value. 원시 선택 값입니다.
+     * @returns Parsed format, or `null` for an unknown value. 파싱한 포맷이며, 알 수 없는 값이면 `null`입니다.
+     */
+    function parseFormatValue(value: string): LLMFormat | null {
+        const parsed = formatSchema.safeParse(Number(value));
+        return parsed.success ? parsed.data : null;
+    }
+
+    /**
+     * Builds a move-model button handler that stops event propagation.
+     * 이벤트 전파를 막는 모델 이동 버튼 핸들러를 만듭니다.
+     *
+     * @param index - Model index to move. 이동할 모델 인덱스입니다.
+     * @param delta - Offset to move by (-1 or 1). 이동할 오프셋(-1 또는 1)입니다.
+     * @returns Button handler for the move action. 이동 동작용 버튼 핸들러입니다.
+     */
+    function moveModelButtonHandler(index: number, delta: -1 | 1): ButtonClickHandler {
+        return (event) => {
+            event.stopPropagation();
+            moveModel(index, delta);
+        };
+    }
+
+    /**
+     * Builds a remove-model button handler that stops event propagation.
+     * 이벤트 전파를 막는 모델 제거 버튼 핸들러를 만듭니다.
+     *
+     * @param index - Model index to remove. 제거할 모델 인덱스입니다.
+     * @returns Button handler for the remove action. 제거 동작용 버튼 핸들러입니다.
+     */
+    function removeModelButtonHandler(index: number): ButtonClickHandler {
+        return (event) => {
+            event.stopPropagation();
+            removeModel(index);
+        };
+    }
+
+    /**
+     * Builds a tokenizer select handler for one model row.
+     * 하나의 모델 행에 대한 토크나이저 선택 핸들러를 만듭니다.
+     *
+     * @param index - Model index to update. 갱신할 모델 인덱스입니다.
+     * @returns Select handler persisting a valid tokenizer value. 유효한 토크나이저 값을 저장하는 선택 핸들러입니다.
+     */
+    function tokenizerChangeHandler(index: number): SelectChangeHandler {
+        return (event) => {
+            const parsed = parseTokenizerValue(event.currentTarget.value);
+            if (parsed !== null) {
+                models[index].tokenizer = parsed;
+                void saveModels();
+            }
+        };
+    }
+
+    /**
+     * Builds a format select handler for one model row.
+     * 하나의 모델 행에 대한 포맷 선택 핸들러를 만듭니다.
+     *
+     * @param index - Model index to update. 갱신할 모델 인덱스입니다.
+     * @returns Select handler persisting a valid format value. 유효한 포맷 값을 저장하는 선택 핸들러입니다.
+     */
+    function formatChangeHandler(index: number): SelectChangeHandler {
+        return (event) => {
+            const parsed = parseFormatValue(event.currentTarget.value);
+            if (parsed !== null) {
+                models[index].format = parsed;
+                void saveModels();
+            }
+        };
+    }
 
     type CustomModel = SettingFields["customModels"][number];
 
@@ -76,12 +182,11 @@
      * @param index - Index to remove. 제거할 인덱스입니다.
      */
     function removeModel(index: number): void {
-        const removed = models[index];
+        const removed = index >= 0 && index < models.length ? models[index] : undefined;
         const next = models.filter((_, i) => i !== index);
         models = next;
-        if (removed) {
+        if (removed !== undefined) {
             openedModels.delete(removed.id);
-            openedModels = new Set(openedModels);
         }
         void saveModels(next);
     }
@@ -117,9 +222,9 @@
      * @param flag - Flag to toggle. 토글할 플래그입니다.
      */
     function toggleFlag(index: number, flag: LLMFlags): void {
+        if (index < 0 || index >= models.length) return;
         const target = models[index];
-        if (!target) return;
-        const flags = target.flags ?? [];
+        const flags = target.flags;
         const nextFlags = flags.includes(flag)
             ? flags.filter((f) => f !== flag)
             : [...flags, flag];
@@ -136,7 +241,7 @@
 </script>
 
 {#snippet CustomFlagButton(index:number,name:string,flag:LLMFlags)}
-    {@const flags = models[index]?.flags ?? []}
+    {@const flags = index >= 0 && index < models.length ? models[index].flags : []}
     <Button className="mt-2" onclick={() => {
         toggleFlag(index, flag)
     }} styled={flags.includes(flag) ? 'primary' : 'outlined'}>
@@ -156,27 +261,17 @@
                     } else {
                         openedModels.add(model.id)
                     }
-                    openedModels = new Set(openedModels)
                 }}
             >
                 <span class="text-left">{model.name || "Unnamed"}</span>
                 <div class="flex items-center gap-1">
-                    <Button size="sm" styled="outlined" onclick={(e) => {
-                        e.stopPropagation()
-                        moveModel(index, -1)
-                    }}>
+                    <Button size="sm" styled="outlined" onclick={moveModelButtonHandler(index, -1)}>
                         <ArrowUp />
                     </Button>
-                    <Button size="sm" styled="outlined" onclick={(e) => {
-                        e.stopPropagation()
-                        moveModel(index, 1)
-                    }}>
+                    <Button size="sm" styled="outlined" onclick={moveModelButtonHandler(index, 1)}>
                         <ArrowDown />
                     </Button>
-                    <Button size="sm" styled="outlined" onclick={(e) => {
-                        e.stopPropagation()
-                        removeModel(index)
-                    }}>
+                    <Button size="sm" styled="outlined" onclick={removeModelButtonHandler(index)}>
                         <TrashIcon />
                     </Button>
                 </div>
@@ -184,16 +279,13 @@
             {#if openedModels.has(model.id)}
             <div class="flex flex-col border border-selected p-2 rounded-b-md overflow-x-auto">
             <span class="text-textcolor mt-4">{m.name()}</span>
-            <TextInput size={"sm"} bind:value={models[index].name} oninput={() => void saveModels()}/>
+            <TextInput size="sm" bind:value={models[index].name} oninput={() => void saveModels()}/>
             <span class="text-textcolor mt-4">{m.proxyRequestModel()}</span>
-            <TextInput size={"sm"} bind:value={models[index].internalId} oninput={() => void saveModels()}/>
+            <TextInput size="sm" bind:value={models[index].internalId} oninput={() => void saveModels()}/>
             <span class="text-textcolor mt-4">URL</span>
-            <TextInput size={"sm"} bind:value={models[index].url} oninput={() => void saveModels()}/>
+            <TextInput size="sm" bind:value={models[index].url} oninput={() => void saveModels()}/>
             <span class="text-textcolor mt-4">{m.tokenizer()}</span>
-            <SelectInput size={"sm"} value={models[index].tokenizer.toString()} onchange={(e) => {
-                models[index].tokenizer = parseInt(e.currentTarget.value) as LLMTokenizer
-                void saveModels()
-            }}>
+            <SelectInput size="sm" value={models[index].tokenizer.toString()} onchange={tokenizerChangeHandler(index)}>
                 <OptionInput value="0">Unknown</OptionInput>
                 <OptionInput value="1">tiktokenCl100kBase</OptionInput>
                 <OptionInput value="2">tiktokenO200Base</OptionInput>
@@ -212,10 +304,7 @@
                 <OptionInput value="16">GLM5</OptionInput>
             </SelectInput>
             <span class="text-textcolor">{m.format()}</span>
-            <SelectInput size={"sm"} value={models[index].format.toString()} onchange={(e) => {
-                models[index].format = parseInt(e.currentTarget.value) as LLMFormat
-                void saveModels()
-            }}>
+            <SelectInput size="sm" value={models[index].format.toString()} onchange={formatChangeHandler(index)}>
                 <OptionInput value="0">OpenAICompatible</OptionInput>
                 <OptionInput value="1">OpenAILegacyInstruct</OptionInput>
                 <OptionInput value="2">Anthropic</OptionInput>
@@ -233,7 +322,7 @@
                 <OptionInput value="18">OpenAIResponseAPI</OptionInput>
             </SelectInput>
             <span class="text-textcolor">{m.proxyAPIKey()}</span>
-            <TextInput size={"sm"} bind:value={models[index].key} oninput={() => void saveModels()}/>
+            <TextInput size="sm" bind:value={models[index].key} oninput={() => void saveModels()}/>
             <span class="text-textcolor">{m.additionalParams()}</span>
             <TextAreaInput bind:value={models[index].params} onInput={() => void saveModels()} placeholder={`temperature=0.7
     max_tokens=2000

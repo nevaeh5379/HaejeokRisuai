@@ -10,8 +10,8 @@
     import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 
     // Set up workers once globally
-    if (!('MonacoEnvironment' in self)) {
-        (self as any).MonacoEnvironment = {
+    if (typeof globalThis.MonacoEnvironment === 'undefined') {
+        globalThis.MonacoEnvironment = {
             getWorker(_: string, label: string) {
                 switch (label) {
                     case 'json':
@@ -55,10 +55,10 @@
     }: Props = $props();
 
     let container: HTMLDivElement;
-    let editor: monaco.editor.IStandaloneCodeEditor;
+    let editor: monaco.editor.IStandaloneCodeEditor | null = null;
 
     onMount(() => {
-        editor = monaco.editor.create(container, {
+        const createdEditor = monaco.editor.create(container, {
             value,
             language,
             theme,
@@ -79,19 +79,26 @@
             },
         });
 
-        editor.onDidChangeModelContent(() => {
-            const newValue = editor.getValue();
+        editor = createdEditor;
+        createdEditor.onDidChangeModelContent(() => {
+            const newValue = createdEditor.getValue();
             value = newValue;
             onchange?.(newValue);
         });
 
         return () => {
-            editor?.dispose();
+            createdEditor.dispose();
+            if (editor === createdEditor) {
+                editor = null;
+            }
         };
     });
 
     onDestroy(() => {
-        editor?.dispose();
+        if (editor) {
+            editor.dispose();
+            editor = null;
+        }
     });
 
     // Sync external value changes into editor without triggering onDidChangeModelContent loop

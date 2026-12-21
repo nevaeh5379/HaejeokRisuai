@@ -14,22 +14,20 @@
     onChange?: (v: string) => void;
     onclick?: (event: MouseEvent & {
       currentTarget: EventTarget & HTMLDivElement;
-    }) => any;
+    }) => void;
     blankable?: boolean;
     excludesPrefix?: string;
     noMargin?: boolean;
-    inlineCard?: boolean;
     noneText?: string;
   }
 
   let { 
     value = $bindable(), 
-    onChange = (v) => {}, 
+    onChange = () => {}, 
     onclick, 
     blankable, 
     excludesPrefix, 
     noMargin,
-    inlineCard = false,
     noneText
   }: Props = $props();
 
@@ -87,14 +85,14 @@
       </div>
       <div class="border-t border-darkborderc mb-2"></div>
 
-      {#each providers as provider}
+      {#each providers as provider (provider.providerName)}
         {#if provider.providerName === '@as-is'}
-          {#each provider.models as model}
+          {#each provider.models as model (model.id)}
             <button class="hover:bg-selected px-6 py-2 text-lg transition-colors cursor-pointer" onclick={() => { changeModel(model.id); }}>{model.name}</button>
           {/each}
         {:else}
           <Accordion name={provider.providerName}>
-            {#each provider.models.filter(m => !excludesPrefix || !m.id.startsWith(excludesPrefix)) as model}
+            {#each provider.models.filter(m => !excludesPrefix || !m.id.startsWith(excludesPrefix)) as model (model.id)}
               <button class="hover:bg-selected px-4 py-2 text-base text-left rounded-lg transition-colors cursor-pointer" onclick={() => { changeModel(model.id); }}>{model.name}</button>
             {/each}
           </Accordion>
@@ -109,7 +107,7 @@
             Auto Model
             <br><span class="text-textcolor2 text-xs">Performance: Auto</span>
           </button>
-          {#each models as model}
+          {#each models as model (model.name)}
             <button onclick={() => { changeModel("horde:::" + model.name); }} class="p-2 hover:text-green-500 text-left cursor-pointer">
               {model.name.trim()}
               <br><span class="text-textcolor2 text-xs">Performance: {model.performance.toFixed(1)}</span>
@@ -120,7 +118,7 @@
 
       {#if customModels.length > 0}
         <Accordion name={m.customModels()}>
-          {#each customModels as model}
+          {#each customModels as model (model.id)}
             <button class="hover:bg-selected px-4 py-2 text-base text-left rounded-lg transition-colors cursor-pointer" onclick={() => { changeModel(model.id); }}>{model.name || "Unnamed"}</button>
           {/each}
         </Accordion>
@@ -142,5 +140,5 @@
   onclick={() => { openOptions = true; }}
   class="drop-shadow-lg p-2.5 flex justify-center items-center rounded-md bg-darkbutton border-darkborderc border text-textcolor hover:bg-selected transition-colors text-sm cursor-pointer {noMargin ? '' : 'my-2'}"
 >
-  {value ? getModelInfo(value)?.fullName || value : (noneText || m.none())}
+  {value ? getModelInfo(value).fullName || value : (noneText || m.none())}
 </button>

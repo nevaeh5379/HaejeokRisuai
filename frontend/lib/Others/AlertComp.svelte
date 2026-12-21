@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { alertGenerationInfoStore } from "../../ts/gui/alert";
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -7,34 +6,20 @@
     notifyStorageChanged,
     trackSettingKeys,
   } from "src/ts/storage/sql/storageEvents.svelte";
-  import { getCharImage } from "../../ts/character/image";
   import { ParseMarkdown } from "../../ts/parser/parser.svelte";
-  import BarIcon from "../SideBars/BarIcon.svelte";
-  import { ChevronRightIcon, User } from "@lucide/svelte";
-  import TextInput from "../UI/GUI/TextInput.svelte";
-  import { aiLawApplies, openURL, getFetchLogs } from "src/ts/core/globalApi.svelte";
+  import { ChevronRightIcon } from "@lucide/svelte";
+  import { openURL } from "src/ts/core/globalApi.svelte";
   import Button from "../UI/GUI/Button.svelte";
   import {
     XIcon,
-    ChevronDownIcon,
-    ChevronUpIcon,
     CopyIcon,
     CheckIcon,
     SparkleIcon,
-    InfoIcon,
   } from "@lucide/svelte";
-  import hljs from "highlight.js/lib/core";
-  import json from "highlight.js/lib/languages/json";
-  import SelectInput from "../UI/GUI/SelectInput.svelte";
-  import OptionInput from "../UI/GUI/OptionInput.svelte";
   import * as m from "src/paraglide/messages";
-  import { getFetchData } from "src/ts/core/globalApi.svelte";
-  import { alertStore, selectedCharID } from "src/ts/core/stores.svelte";
-  import { tokenize } from "src/ts/tokenizer/tokenizer";
-  import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
+  import { alertStore } from "src/ts/core/stores.svelte";
   import ModuleChatMenu from "../Setting/Pages/Module/ModuleChatMenu.svelte";
   import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
-  import Help from "./Help.svelte";
   import AirisuMascot from "../UI/AirisuMascot.svelte";
   import BranchGraphModal from "./BranchGraphModal.svelte";
   import { appVer } from "../../ts/core/appVersion";
@@ -46,7 +31,6 @@
     getDetailedOSLabel,
     getFallbackOSLabel,
     getRisuEnvironmentLabel,
-    isTauriWindows,
   } from "src/ts/core/platform";
   import {
     HAEJEOK_PRIVACY_URL,
@@ -54,6 +38,13 @@
     RISU_REALM_CONTENT_RULES_URL,
     RISU_SERVICE_TERMS_URL,
   } from "src/ts/core/legal";
+  import { safeHtml } from "../Playground/PlaygroundSafeHtml";
+  import AlertCompProgress from "./AlertCompProgress.svelte";
+  import AlertCompActions from "./AlertCompActions.svelte";
+  import AlertCompRequestData from "./AlertCompRequestData.svelte";
+  import AlertCompAddChar from "./AlertCompAddChar.svelte";
+  import AlertCompCardExport from "./AlertCompCardExport.svelte";
+  import AlertCompRequestLogs from "./AlertCompRequestLogs.svelte";
 
   let showDetails = $state(false);
   let translatedStackTrace = $state("");
@@ -105,7 +96,7 @@
         );
         return {
           additionalAssets: fields.additionalAssets ?? [],
-          emotionImages: fields.emotionImages ?? [],
+          emotionImages: fields.emotionImages,
           ccAssets: fields.ccAssets ?? [],
         };
       } catch {
@@ -114,6 +105,12 @@
     },
   });
   let activeCharAssets = $derived(activeCharQuery.data);
+  let activeCharHasExtraAssets = $derived(Boolean(
+    activeCharAssets &&
+      (activeCharAssets.additionalAssets.length > 0 ||
+        activeCharAssets.emotionImages.length > 0 ||
+        activeCharAssets.ccAssets.length > 0),
+  ));
 
   const messagesQuery = createSqlQuery({
     domains: ["message", "chat"],
@@ -144,8 +141,7 @@
       const active = await sql.preset.active.get();
       const targetId =
         active?.id ??
-        (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-        null;
+        (await sql.preset.list({ offset: 0, limit: 1 }))[0].id;
       if (!targetId) return null;
       const fields = await sql.preset.read(targetId, "image", "regex");
       return { ...fields, id: targetId };
@@ -182,73 +178,13 @@
 
     return lines.join("\n");
   });
-  // Backup progress step indicator (stage-by-stage checklist with the mascot).
-  // Set to true to re-enable it; when false, the simple progress bar + walking
-  // mascot UI below is shown instead. Kept disabled on purpose (2026-09) —
-  // do not delete this flag or the step UI markup.
-  const PROGRESS_STEP_UI_ENABLED = false;
-
-  const progressPercent = $derived.by(() => {
-    const value = Number.parseFloat($alertStore.submsg ?? "0");
-    return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
-  });
-  const progressBars = $derived.by(() =>
-    ($alertStore.progressBars ?? []).map((bar) => ({
-      label: bar.label,
-      progress: Number.isFinite(bar.progress)
-        ? Math.min(100, Math.max(0, bar.progress))
-        : 0,
-      detail: bar.detail,
-    })),
-  );
-  const progressSteps = $derived($alertStore.progressSteps ?? []);
-  const progressStepIndex = $derived.by(() => {
-    if (progressSteps.length === 0) return -1;
-    const current = Number($alertStore.progressStep ?? 0);
-    if (!Number.isFinite(current)) return 0;
-    return Math.max(0, Math.min(progressSteps.length - 1, Math.floor(current)));
-  });
-  const progressStepRatio = $derived.by(() => {
-    const ratio = Number($alertStore.progressStepRatio ?? 0);
-    return Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0;
-  });
-  const progressStepTravel = $derived.by(() => {
-    if (progressSteps.length <= 1 || progressStepIndex < 0) return 0;
-    return Math.max(
-      0,
-      Math.min(
-        1,
-        (progressStepIndex + progressStepRatio) / (progressSteps.length - 1),
-      ),
-    );
-  });
-
   let btn: HTMLElement | undefined = $state();
-  let input = $state("");
-  let cardExportType = $state("realm");
-  let cardExportType2 = $state("");
-  let cardLicense = $state("");
   let generationInfoMenuIndex = $state(0);
-  let expandedLogs: Set<number> = $state(new Set());
-  let allExpanded = $state(false);
   let copiedKey: string | null = $state(null);
-
-  // Register JSON language for syntax highlighting
-  if (!hljs.getLanguage("json")) {
-    hljs.registerLanguage("json", json);
-  }
 
   $effect(() => {
     void loadDetailedOSLabel();
   });
-
-  function highlightJson(code: string): string {
-    try {
-      return hljs.highlight(code, { language: "json" }).value;
-    } catch {
-      return code.replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    }
-  }
 
   async function copyToClipboard(text: string, key: string) {
     try {
@@ -284,18 +220,6 @@
     if (btn) {
       btn.focus();
     }
-    if ($alertStore.type !== "input") {
-      input = "";
-    }
-    if ($alertStore.type !== "cardexport") {
-      cardExportType = "realm";
-      cardExportType2 = "";
-      cardLicense = "";
-    }
-    if ($alertStore.type !== "requestlogs") {
-      expandedLogs = new Set();
-      allExpanded = false;
-    }
   });
 
   $effect(() => {
@@ -316,8 +240,9 @@
       translatedStackTrace ||
       stackTraceTranslationFailed ||
       !$alertStore.stackTrace
-    )
+    ) {
       return;
+    }
     isTranslating = true;
     try {
       const result = await translateStackTrace($alertStore.stackTrace);
@@ -333,14 +258,6 @@
       isTranslating = false;
     }
   }
-
-  const beautifyJSON = (data: string) => {
-    try {
-      return JSON.stringify(JSON.parse(data), null, 2);
-    } catch (error) {
-      return data;
-    }
-  };
 
   async function switchBranchFromGraph(branchId: string) {
     if (branchId === "__current__") {
@@ -377,8 +294,9 @@
       if (
         generation !== branchGraphLoadGeneration ||
         $alertStore.type !== "branches"
-      )
+      ) {
         return;
+      }
       persistedBranchGraph = snapshot;
       branchGraphLoading = false;
     })().catch((error) => {
@@ -436,26 +354,24 @@
                 <SparkleIcon size={12} />
                 <span>{m.showHelp() || "Help"}</span>
               </div>
-              <span
-                class="text-textcolor chattext prose chattext2 text-sm leading-relaxed"
-                class:prose-invert={$ColorSchemeTypeStore === "dark"}
-              >
-                {#await ParseMarkdown($alertStore.msg) then msg}
-                  {@html msg}
-                {/await}
-              </span>
+              {#await ParseMarkdown($alertStore.msg) then msg}
+                <span
+                  class="text-textcolor chattext prose chattext2 text-sm leading-relaxed"
+                  class:prose-invert={$ColorSchemeTypeStore === "dark"}
+                  use:safeHtml={msg}
+                ></span>
+              {/await}
             </div>
           </div>
         {:else}
           <div class="overflow-y-auto">
-            <span
-              class="text-gray-300 chattext prose chattext2"
-              class:prose-invert={$ColorSchemeTypeStore === "dark"}
-            >
-              {#await ParseMarkdown($alertStore.msg) then msg}
-                {@html msg}
-              {/await}
-            </span>
+            {#await ParseMarkdown($alertStore.msg) then msg}
+              <span
+                class="text-gray-300 chattext prose chattext2"
+                class:prose-invert={$ColorSchemeTypeStore === "dark"}
+                use:safeHtml={msg}
+              ></span>
+            {/await}
           </div>
         {/if}
       {:else if $alertStore.type === "tos" || $alertStore.type === "risu-tos"}
@@ -534,7 +450,7 @@
           <p class="plugin-name">{pluginName}</p>
           {#if warnings.length > 0}
             <ul class="warnings-list">
-              {#each warnings as warning}
+              {#each warnings as warning, warningIndex (warningIndex)}
                 <li class="warning-item">{warning}</li>
               {/each}
             </ul>
@@ -590,973 +506,29 @@
         {/if}
       {/if}
       {#if $alertStore.type === "progress"}
-        {#if PROGRESS_STEP_UI_ENABLED && progressSteps.length > 1}
-          <div
-            class="relative mb-4 w-full min-w-64 pt-22 md:min-w-138"
-            aria-label={$alertStore.msg}
-          >
-            <div
-              class="absolute top-0 right-3.5 left-3.5 h-20 sm:right-9 sm:left-9 sm:h-24"
-              aria-hidden="true"
-            >
-              <div
-                class="absolute top-0 -translate-x-1/2 transition-[left] duration-300 ease-out"
-                style:left={`${progressStepTravel * 100}%`}
-              >
-                <AirisuMascot
-                  variant="progress"
-                  decorative
-                  className="h-20 w-20 drop-shadow-md sm:h-24 sm:w-24"
-                />
-              </div>
-            </div>
-
-            <div class="flex w-full items-start">
-              {#each progressSteps as step, index}
-                {#if index > 0}
-                  <div
-                    class="relative mt-3.5 h-0.5 min-w-2 flex-1 overflow-hidden rounded-full bg-darkborderc sm:mt-4.5"
-                    aria-hidden="true"
-                  >
-                    {#if index <= progressStepIndex}
-                      <div class="absolute inset-0 bg-green-500"></div>
-                    {:else if index === progressStepIndex + 1}
-                      <div
-                        class="absolute inset-y-0 left-0 bg-green-500 transition-[width] duration-300 ease-out"
-                        style:width={`${progressStepRatio * 100}%`}
-                      ></div>
-                    {/if}
-                  </div>
-                {/if}
-                <div class="flex w-7 shrink-0 flex-col items-center sm:w-18">
-                  <div
-                    class="flex h-7 w-7 items-center justify-center rounded-full border-2 text-[10px] font-bold transition-colors duration-300 sm:h-9 sm:w-9 sm:text-xs"
-                    class:border-green-500={index <= progressStepIndex}
-                    class:bg-green-500={index < progressStepIndex}
-                    class:text-white={index < progressStepIndex}
-                    class:bg-darkbutton={index >= progressStepIndex}
-                    class:border-darkborderc={index > progressStepIndex}
-                    class:text-textcolor2={index >= progressStepIndex}
-                    class:ring-2={index === progressStepIndex}
-                    class:ring-green-500={index === progressStepIndex}
-                    class:ring-offset-2={index === progressStepIndex}
-                    class:ring-offset-darkbg={index === progressStepIndex}
-                    aria-current={index === progressStepIndex
-                      ? "step"
-                      : undefined}
-                    title={step}
-                  >
-                    {#if index < progressStepIndex}
-                      <CheckIcon size={15} strokeWidth={3} />
-                    {:else if index === progressStepIndex}
-                      <span
-                        class="h-2 w-2 rounded-full bg-green-500"
-                        aria-hidden="true"
-                      ></span>
-                    {:else}
-                      {index + 1}
-                    {/if}
-                  </div>
-                  <span
-                    class="mt-2 hidden max-w-18 text-center text-[10px] leading-tight sm:block"
-                    class:font-semibold={index === progressStepIndex}
-                    class:text-green-500={index === progressStepIndex}
-                    class:text-textcolor2={index !== progressStepIndex}
-                  >
-                    {step}
-                  </span>
-                </div>
-              {/each}
-            </div>
-          </div>
-        {:else}
-          <div
-            class="relative h-24 w-full min-w-64 md:min-w-138"
-            aria-hidden="true"
-          >
-            <div
-              class="absolute bottom-0 -translate-x-1/2 transition-[left] duration-300 ease-out"
-              style:left={`calc(10% + ${progressPercent * 0.8}%)`}
-            >
-              <AirisuMascot
-                variant="progress"
-                decorative
-                className="h-24 w-24 drop-shadow-md"
-              />
-            </div>
-          </div>
-        {/if}
-
-        {#if progressBars.length > 1}
-          <div class="flex w-full min-w-64 flex-col gap-3 md:min-w-138">
-            {#each progressBars as bar}
-              <div
-                class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1"
-              >
-                <span class="truncate text-xs font-medium text-textcolor2">
-                  {bar.label}
-                </span>
-                <span
-                  class="flex items-center justify-end gap-2 whitespace-nowrap text-right text-xs tabular-nums text-textcolor2"
-                >
-                  {#if bar.detail}<span>{bar.detail}</span>{/if}
-                  <span>{bar.progress.toFixed(1) + "%"}</span>
-                </span>
-                <div
-                  class="col-span-2 h-2 overflow-hidden rounded-full border border-darkborderc bg-bgcolor"
-                  role="progressbar"
-                  aria-label={bar.label}
-                  aria-valuemin="0"
-                  aria-valuemax="100"
-                  aria-valuenow={bar.progress}
-                >
-                  <div
-                    class="h-full bg-green-500 transition-[width] duration-300 ease-out"
-                    style:width={`${bar.progress}%`}
-                  ></div>
-                </div>
-              </div>
-            {/each}
-          </div>
-        {:else}
-          <div class="flex w-full min-w-64 items-center gap-3 md:min-w-138">
-            <div
-              class="h-2 flex-1 overflow-hidden rounded-full border border-darkborderc bg-bgcolor"
-              role="progressbar"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              aria-valuenow={progressPercent}
-            >
-              <div
-                class="h-full bg-green-500 transition-[width] duration-300 ease-out"
-                style:width={`${progressPercent}%`}
-              ></div>
-            </div>
-            <span class="w-13 text-right text-sm tabular-nums text-textcolor2">
-              {progressPercent.toFixed(1) + "%"}
-            </span>
-          </div>
-        {/if}
-        <span
-          class="mt-4 max-w-full whitespace-pre-wrap text-center text-sm text-textcolor"
-        >
-          {$alertStore.msg}
-        </span>
+        <AlertCompProgress />
       {/if}
 
-      {#if $alertStore.type === "ask" || $alertStore.type === "pluginconfirm"}
-        <div class="flex gap-2 w-full">
-          <Button
-            className="mt-4 grow"
-            onclick={() => {
-              alertStore.set({
-                type: "none",
-                msg: "yes",
-              });
-            }}
-          >
-            YES
-          </Button>
-          <Button
-            className="mt-4 grow"
-            onclick={() => {
-              alertStore.set({
-                type: "none",
-                msg: "no",
-              });
-            }}
-          >
-            NO
-          </Button>
-        </div>
-      {:else if ($alertStore.type === "tos" || $alertStore.type === "risu-tos") && Boolean(import.meta.env.VITE_RISU_LEGAL_CONFIGURED || (globalThis as { __RISU_LEGAL_CONFIGURED__?: boolean }).__RISU_LEGAL_CONFIGURED__)}
-        <div class="flex gap-2 w-full">
-          <Button
-            className="mt-4 grow"
-            onclick={() => {
-              alertStore.set({
-                type: "none",
-                msg: "yes",
-              });
-            }}
-          >
-            Accept
-          </Button>
-          <Button
-            styled={"outlined"}
-            className="mt-4 grow"
-            onclick={() => {
-              alertStore.set({
-                type: "none",
-                msg: "no",
-              });
-            }}
-          >
-            Do not Accept
-          </Button>
-        </div>
-      {:else if $alertStore.type === "select"}
-        {@const hasDisplay = $alertStore.msg.startsWith("__DISPLAY__")}
-        {#if hasDisplay}
-          {@const parts = $alertStore.msg.substring(11).split("||")}
-          <div class="mb-4 text-textcolor">{parts[0]}</div>
-          {#each parts.slice(1) as n, i}
-            <Button
-              className="mt-4"
-              onclick={() => {
-                alertStore.set({
-                  type: "none",
-                  msg: i.toString(),
-                });
-              }}
-            >
-              {n}
-            </Button>
-          {/each}
-        {:else}
-          {@const parts = $alertStore.msg.split("||")}
-          {#each parts as n, i}
-            <Button
-              className="mt-4"
-              onclick={() => {
-                alertStore.set({
-                  type: "none",
-                  msg: i.toString(),
-                });
-              }}
-            >
-              {n}
-            </Button>
-          {/each}
-        {/if}
-      {:else if $alertStore.type === "error" || $alertStore.type === "normal" || $alertStore.type === "markdown"}
-        <Button
-          className={$alertStore.mascot === "help"
-            ? "mt-2.5 py-1.5 font-bold"
-            : "mt-4"}
-          onclick={() => {
-            alertStore.set({
-              type: "none",
-              msg: "",
-            });
-          }}
-        >
-          OK
-        </Button>
-      {:else if $alertStore.type === "input"}
-        <TextInput
-          value={$alertStore.defaultValue ?? ""}
-          id="alert-input"
-          autocomplete="off"
-          marginTop
-          list="alert-input-list"
+      <AlertCompActions {characterItems} />
+
+      {#if $alertStore.type === "requestdata" || $alertStore.type === "hypaV2"}
+        <AlertCompRequestData
+          bind:generationInfoMenuIndex
+          {activeMessages}
+          {activeChatData}
         />
-        <Button
-          className="mt-4"
-          onclick={() => {
-            alertStore.set({
-              type: "none",
-              //@ts-expect-error 'value' doesn't exist on Element, but target is HTMLInputElement here
-              msg: document.querySelector("#alert-input")?.value,
-            });
-          }}
-        >
-          OK
-        </Button>
-        {#if $alertStore.datalist}
-          <datalist id="alert-input-list">
-            {#each $alertStore.datalist as item}
-              <option value={item[0]} label={item[1] ? item[1] : item[0]}>
-                {item[1] ? item[1] : item[0]}
-              </option>
-            {/each}
-          </datalist>
-        {/if}
-      {:else if $alertStore.type === "selectChar"}
-        <div class="flex w-full items-start flex-wrap gap-2 justify-start">
-          {#each characterItems as char}
-            {#if char.type !== "group"}
-              {#if char.image}
-                {#await getCharImage(char.image, "css", { thumbnail: true })}
-                  <BarIcon
-                    onClick={() => {
-                      alertStore.set({ type: "none", msg: char.chaId });
-                    }}
-                  >
-                    <User />
-                  </BarIcon>
-                {:then im}
-                  <BarIcon
-                    onClick={() => {
-                      alertStore.set({ type: "none", msg: char.chaId });
-                    }}
-                    additionalStyle={im ?? ""}
-                  />
-                {/await}
-              {:else}
-                <BarIcon
-                  onClick={() => {
-                    alertStore.set({ type: "none", msg: char.chaId });
-                  }}
-                >
-                  <User />
-                </BarIcon>
-              {/if}
-            {/if}
-          {/each}
-        </div>
-      {:else if $alertStore.type === "requestdata"}
-        {#if aiLawApplies()}
-          <div>
-            {m.generatedByAIDisclaimer()}
-          </div>
-        {/if}
-        <div class="flex flex-wrap gap-2">
-          <Button
-            selected={generationInfoMenuIndex === 0}
-            size="sm"
-            onclick={() => {
-              generationInfoMenuIndex = 0;
-            }}
-          >
-            {m.tokens()}
-          </Button>
-          <Button
-            selected={generationInfoMenuIndex === 1}
-            size="sm"
-            onclick={() => {
-              generationInfoMenuIndex = 1;
-            }}
-          >
-            {m.metaData()}
-          </Button>
-          <Button
-            selected={generationInfoMenuIndex === 2}
-            size="sm"
-            onclick={() => {
-              generationInfoMenuIndex = 2;
-            }}
-          >
-            {m.log()}
-          </Button>
-          <Button
-            selected={generationInfoMenuIndex === 3}
-            size="sm"
-            onclick={() => {
-              generationInfoMenuIndex = 3;
-            }}
-          >
-            {m.prompt()}
-          </Button>
-          <button
-            class="ml-auto"
-            onclick={() => {
-              alertStore.set({
-                type: "none",
-                msg: "",
-              });
-            }}
-          >
-            ✖
-          </button>
-        </div>
-        {#if $alertGenerationInfoStore}
-          {@const genStore = $alertGenerationInfoStore}
-          {@const genMsg = activeMessages[genStore.idx]}
-          {@const inputTokens = genStore.genInfo.inputTokens ?? 0}
-          {@const outputTokens = genStore.genInfo.outputTokens ?? 0}
-          {@const maxContext = genStore.genInfo.maxContext || 1}
-          {#if generationInfoMenuIndex === 0}
-            <div class="mt-4 flex justify-center w-full">
-              <div
-                class="w-32 h-32 border-darkborderc border-4 rounded-lg"
-                style:background={`linear-gradient(0deg,
-                            rgb(59,130,246) 0%,
-                            rgb(59,130,246) ${(inputTokens / maxContext) * 100}%,
-                            rgb(34 197 94) ${(inputTokens / maxContext) * 100}%,
-                            rgb(34 197 94) ${((outputTokens + inputTokens) / maxContext) * 100}%,
-                            rgb(156 163 175) ${((outputTokens + inputTokens) / maxContext) * 100}%,
-                            rgb(156 163 175) 100%)`}
-              ></div>
-            </div>
-            <div class="grid grid-cols-2 gap-y-2 gap-x-4 mt-4">
-              <span class="text-blue-500">{m.inputTokens()}</span>
-              <span class="text-blue-500 justify-self-end">
-                {genStore.genInfo.inputTokens ?? "?"}
-                {m.tokens()}
-              </span>
-              <span class="text-green-500">{m.outputTokens()}</span>
-              <span class="text-green-500 justify-self-end">
-                {genStore.genInfo.outputTokens ?? "?"}
-                {m.tokens()}
-              </span>
-              <span class="text-gray-400">{m.maxContextSize()}</span>
-              <span class="text-gray-400 justify-self-end">
-                {genStore.genInfo.maxContext ?? "?"}
-                {m.tokens()}
-              </span>
-            </div>
-            <span class="text-textcolor2 text-sm">{m.tokenWarning()}</span>
-          {/if}
-          {#if generationInfoMenuIndex === 1}
-            <div class="grid grid-cols-2 gap-y-2 gap-x-4 mt-4">
-              <span class="text-blue-500">Index</span>
-              <span class="text-blue-500 justify-self-end">{genStore.idx}</span>
-              <span class="text-amber-500">Model</span>
-              <span class="text-amber-500 justify-self-end">
-                {genStore.genInfo.model}
-              </span>
-              <span class="text-green-500">ID</span>
-              <span class="text-green-500 justify-self-end">
-                {genMsg?.chatId ?? "None"}
-              </span>
-              <span class="text-red-500">GenID</span>
-              <span class="text-red-500 justify-self-end">
-                {genStore.genInfo.generationId}
-              </span>
-              <span class="text-cyan-500">Saying</span>
-              <span class="text-cyan-500 justify-self-end">
-                {genMsg?.saying}
-              </span>
-              <span class="text-purple-500">Size</span>
-              <span class="text-purple-500 justify-self-end">
-                {JSON.stringify(genMsg ?? {}).length} Bytes
-              </span>
-              <span class="text-yellow-500">Time</span>
-              <span class="text-yellow-500 justify-self-end">
-                {new Date(genMsg?.time ?? 0).toLocaleString()}
-              </span>
-              {#if genStore.genInfo.stageTiming}
-                {@const stage1 = parseFloat(
-                  ((genStore.genInfo.stageTiming.stage1 ?? 0) / 1000).toFixed(
-                    1,
-                  ),
-                )}
-                {@const stage2 = parseFloat(
-                  ((genStore.genInfo.stageTiming.stage2 ?? 0) / 1000).toFixed(
-                    1,
-                  ),
-                )}
-                {@const stage3 = parseFloat(
-                  ((genStore.genInfo.stageTiming.stage3 ?? 0) / 1000).toFixed(
-                    1,
-                  ),
-                )}
-                {@const stage4 = parseFloat(
-                  ((genStore.genInfo.stageTiming.stage4 ?? 0) / 1000).toFixed(
-                    1,
-                  ),
-                )}
-                {@const totalRounded = (
-                  stage1 +
-                  stage2 +
-                  stage3 +
-                  stage4
-                ).toFixed(1)}
-                <span class="text-gray-400">Timing</span>
-                <span class="text-gray-400 justify-self-end">
-                  <span style="color: #60a5fa;">{stage1}</span> +
-                  <span style="color: #db2777;">{stage2}</span> +
-                  <span style="color: #34d399;">{stage3}</span> +
-                  <span style="color: #8b5cf6;">{stage4}</span> =
-                  <span class="text-white font-bold">{totalRounded}s</span>
-                </span>
-              {/if}
+      {/if}
 
-              <span class="text-green-500">Tokens</span>
-              {#await tokenize(genMsg?.data ?? "")}
-                <span class="text-green-500 justify-self-end">Loading</span>
-              {:then tokens}
-                <span class="text-green-500 justify-self-end">{tokens}</span>
-              {/await}
-            </div>
-          {/if}
-          {#if generationInfoMenuIndex === 2}
-            {#await getFetchData($alertStore.msg) then data}
-              {#if !data}
-                <span class="text-gray-300 text-lg mt-2">
-                  {m.errors_requestLogRemoved()}
-                </span>
-                <span class="text-gray-500">
-                  {m.errors_requestLogRemovedDesc()}
-                </span>
-              {:else}
-                <h1 class="text-2xl font-bold my-4">URL</h1>
-                <code
-                  class="text-gray-300 border border-darkborderc p-2 rounded-md whitespace-pre-wrap"
-                >
-                  {data.url}
-                </code>
-                <h1 class="text-2xl font-bold my-4">Request Body</h1>
-                <code
-                  class="text-gray-300 border border-darkborderc p-2 rounded-md whitespace-pre-wrap"
-                >
-                  {beautifyJSON(data.body)}
-                </code>
-                <h1 class="text-2xl font-bold my-4">Response</h1>
-                <code
-                  class="text-gray-300 border border-darkborderc p-2 rounded-md whitespace-pre-wrap"
-                >
-                  {beautifyJSON(data.response)}
-                </code>
-              {/if}
-            {/await}
-          {/if}
-          {#if generationInfoMenuIndex === 3}
-            {@const promptInfo = genMsg?.promptInfo}
-            {#if !promptInfo || Object.keys(promptInfo).length === 0}
-              <div class="text-gray-300 text-lg mt-2">
-                {m.promptInfoEmptyMessage()}
-              </div>
-            {:else}
-              <div class="grid grid-cols-2 gap-y-2 gap-x-4 mt-4">
-                <span class="text-blue-500">Preset Name</span>
-                <span class="text-blue-500 justify-self-end">
-                  {promptInfo.promptName}
-                </span>
-                <span class="text-purple-500">Toggles</span>
-                <div
-                  class="col-span-2 max-h-32 overflow-y-auto border border-stone-500 rounded-sm p-2 bg-gray-900"
-                >
-                  {#if !promptInfo.promptToggles || promptInfo.promptToggles.length === 0}
-                    <div class="text-gray-500 italic text-center py-4">
-                      {m.promptInfoEmptyToggle()}
-                    </div>
-                  {:else}
-                    <div class="grid grid-cols-2 gap-y-2 gap-x-4">
-                      {#each promptInfo.promptToggles as toggle}
-                        <span class="text-gray-200 truncate">{toggle.key}</span>
-                        <span class="text-gray-200 justify-self-end truncate">
-                          {toggle.value}
-                        </span>
-                      {/each}
-                    </div>
-                  {/if}
-                </div>
-                <span class="text-red-500">Prompt Text</span>
-                <div
-                  class="col-span-2 max-h-80 overflow-y-auto border border-stone-500 rounded-sm p-4 bg-gray-900"
-                >
-                  {#if !promptInfo.promptText}
-                    <div class="text-gray-500 italic text-center py-4">
-                      {m.promptInfoEmptyText()}
-                    </div>
-                  {:else}
-                    {#each promptInfo.promptText as block}
-                      <div class="mb-2">
-                        <div class="font-bold text-gray-600">{block.role}</div>
-                        <pre
-                          class="whitespace-pre-wrap text-sm bg-stone-900 p-2 rounded-sm border border-stone-500">{block.content}</pre>
-                      </div>
-                    {/each}
-                  {/if}
-                </div>
-              </div>
-            {/if}
-          {/if}
-        {/if}
-      {:else if $alertStore.type === "hypaV2"}
-        <div class="flex flex-wrap gap-2 mb-4 max-w-full w-124">
-          <Button
-            selected={generationInfoMenuIndex === 0}
-            size="sm"
-            onclick={() => {
-              generationInfoMenuIndex = 0;
-            }}
-          >
-            Chunks
-          </Button>
-          <Button
-            selected={generationInfoMenuIndex === 1}
-            size="sm"
-            onclick={() => {
-              generationInfoMenuIndex = 1;
-            }}
-          >
-            Summarized
-          </Button>
-          <button
-            class="ml-auto"
-            onclick={() => {
-              alertStore.set({
-                type: "none",
-                msg: "",
-              });
-            }}
-          >
-            ✖
-          </button>
-        </div>
-        {#if generationInfoMenuIndex === 0}
-          <div class="flex flex-col gap-2 w-full">
-            {#each activeChatData?.hypaV2Data?.chunks ?? [] as chunk}
-              <TextAreaInput bind:value={chunk.text} />
-            {/each}
-
-            <!-- Adding non-bound chunk is not okay, change the user flow to edit existing ones. -->
-          </div>
-        {:else}
-          {#each activeChatData?.hypaV2Data?.mainChunks ?? [] as chunk, i}
-            <!-- Summarized should be mainChunks, afaik. Be aware of that chunks are created with mainChunks, however this editing would not change related chunks. -->
-            <div class="flex flex-col p-2 rounded-md border-darkborderc border">
-              {#if i === 0}
-                <span class="text-green-500">Active</span>
-              {:else}
-                <span>Inactive</span>
-              {/if}
-              <TextAreaInput bind:value={chunk.text} />
-            </div>
-          {/each}
-        {/if}
-      {:else if $alertStore.type === "addchar"}
-        <div class="w-2xl flex flex-col max-w-full">
-          <button
-            class="border-darkborderc border py-12 px-8 flex rounded-md hover:ring-2 justify-center items-center"
-            onclick={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
-              alertStore.set({
-                type: "none",
-                msg: "importFromRealm",
-              });
-            }}
-          >
-            <div class="flex flex-col justify-start items-start">
-              <span class="text-2xl font-bold">{m.importFromRealm()}</span>
-              <span class="text-textcolor2">
-                {m.importFromRealmDesc()}
-              </span>
-            </div>
-            <div class="ml-9 float-right flex-1 flex justify-end">
-              <ChevronRightIcon />
-            </div>
-          </button>
-          <button
-            class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2"
-            onclick={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
-              alertStore.set({
-                type: "none",
-                msg: "importCharacter",
-              });
-            }}
-          >
-            <div class="flex flex-col justify-start items-start">
-              <span>{m.importCharacter()}</span>
-            </div>
-            <div class="ml-9 float-right flex-1 flex justify-end">
-              <ChevronRightIcon />
-            </div>
-          </button>
-          <button
-            class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2"
-            onclick={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
-              alertStore.set({
-                type: "none",
-                msg: "createfromScratch",
-              });
-            }}
-          >
-            <div class="flex flex-col justify-start items-start">
-              <span>{m.createfromScratch()}</span>
-            </div>
-            <div class="ml-9 float-right flex-1 flex justify-end">
-              <ChevronRightIcon />
-            </div>
-          </button>
-          <button
-            class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2"
-            onclick={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
-              alertStore.set({
-                type: "none",
-                msg: "createGroup",
-              });
-            }}
-          >
-            <div class="flex flex-col justify-start items-start">
-              <span>{m.createGroup()}</span>
-            </div>
-            <div class="ml-9 float-right flex-1 flex justify-end">
-              <ChevronRightIcon />
-            </div>
-          </button>
-          <button
-            class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2"
-            onclick={(e) => {
-              e.stopPropagation();
-              e.preventDefault();
-              alertStore.set({
-                type: "none",
-                msg: "cancel",
-              });
-            }}
-          >
-            <div class="flex flex-col justify-start items-start">
-              <span>{m.cancel()}</span>
-            </div>
-          </button>
-        </div>
-      {:else if $alertStore.type === "chatOptions"}
-        <div class="w-2xl flex flex-col max-w-full">
-          <h1 class="text-xl mb-4 font-bold">
-            {m.chatOptions()}
-          </h1>
-          <button
-            class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2"
-            onclick={() => alertStore.set({ type: "none", msg: "4" })}
-          >
-            <span>{m.aiChatTitle()}</span>
-            <ChevronRightIcon class="ml-auto" />
-          </button>
-          <button
-            class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2"
-            onclick={() => {
-              alertStore.set({
-                type: "none",
-                msg: "0",
-              });
-            }}
-          >
-            <div class="flex flex-col justify-start items-start">
-              <span>{m.createCopy()}</span>
-            </div>
-            <div class="ml-9 float-right flex-1 flex justify-end">
-              <ChevronRightIcon />
-            </div>
-          </button>
-          <button
-            class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2"
-            onclick={() => {
-              alertStore.set({
-                type: "none",
-                msg: "1",
-              });
-            }}
-          >
-            <div class="flex flex-col justify-start items-start">
-              <span>{m.bindPersona()}</span>
-            </div>
-            <div class="ml-9 float-right flex-1 flex justify-end">
-              <ChevronRightIcon />
-            </div>
-          </button>
-          {#if useExperimental}
-            <button
-              class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2"
-              onclick={() => {
-                alertStore.set({
-                  type: "none",
-                  msg: "2",
-                });
-              }}
-            >
-              <div class="flex flex-col justify-start items-start">
-                <span>
-                  {m.createMultiuserRoom()}
-                  <Help key="experimental" />
-                </span>
-              </div>
-              <div class="ml-9 float-right flex-1 flex justify-end">
-                <ChevronRightIcon />
-              </div>
-            </button>
-          {/if}
-          {#if isTauriWindows}
-            <button
-              class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2"
-              onclick={() => {
-                alertStore.set({
-                  type: "none",
-                  msg: "3",
-                });
-              }}
-            >
-              <div class="flex flex-col justify-start items-start">
-                <span>{m.createDesktopShortcut()}</span>
-              </div>
-              <div class="ml-9 float-right flex-1 flex justify-end">
-                <ChevronRightIcon />
-              </div>
-            </button>
-          {/if}
-          <button
-            class="border-darkborderc border py-2 px-8 flex rounded-md hover:ring-2 items-center mt-2"
-            onclick={() => {
-              alertStore.set({
-                type: "none",
-                msg: "cancel",
-              });
-            }}
-          >
-            <div class="flex flex-col justify-start items-start">
-              <span>{m.cancel()}</span>
-            </div>
-          </button>
-        </div>
+      {#if $alertStore.type === "addchar" || $alertStore.type === "chatOptions"}
+        <AlertCompAddChar {useExperimental} />
       {/if}
     </div>
   </div>
 {:else if $alertStore.type === "cardexport"}
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div
-    class="fixed top-0 left-0 h-full w-full bg-black/50 flex flex-col z-[1000] items-center justify-center"
-    role="button"
-    tabindex="0"
-    onclick={close}
-  >
-    <div
-      class="bg-darkbg rounded-md p-4 max-w-full flex flex-col w-2xl"
-      role="button"
-      tabindex="0"
-      onclick={(e) => {
-        e.stopPropagation();
-      }}
-    >
-      <h1 class="font-bold text-2xl w-full">
-        <span>
-          {m.shareExport()}
-        </span>
-        <button
-          class="float-right text-textcolor2 hover:text-green-500"
-          onclick={() => {
-            alertStore.set({
-              type: "none",
-              msg: JSON.stringify({
-                type: "cancel",
-                type2: cardExportType2,
-              }),
-            });
-          }}
-        >
-          <XIcon />
-        </button>
-      </h1>
-      <span class="text-textcolor mt-4">{m.type()}</span>
-      {#if cardExportType === ""}
-        {#if $alertStore.submsg === "module"}
-          <span class="text-textcolor2 text-sm">{m.risuMDesc()}</span>
-        {:else if $alertStore.submsg === "preset"}
-          <span class="text-textcolor2 text-sm">{m.risupresetDesc()}</span>
-          {#if cardExportType2 === "preset" && (presetMetaData?.image || (presetMetaData?.regex?.length ?? 0) > 0)}
-            <span class="text-red-500 text-sm">
-              Use RisuRealm to share the preset. Preset with image or regexes
-              cannot be exported for now.
-            </span>
-          {/if}
-        {:else}
-          <span class="text-textcolor2 text-sm">{m.ccv3Desc()}</span>
-          {#if cardExportType2 !== "charx" && cardExportType2 !== "charxJpeg" && activeCharAssets && (activeCharAssets.additionalAssets.length > 0 || activeCharAssets.emotionImages.length > 0 || activeCharAssets.ccAssets.length > 0)}
-            <span class="text-red-500 text-sm">{m.notCharxWarn()}</span>
-          {/if}
-        {/if}
-      {:else if cardExportType === "json"}
-        <span class="text-textcolor2 text-sm">{m.jsonDesc()}</span>
-      {:else if cardExportType === "ccv2"}
-        <span class="text-textcolor2 text-sm">{m.ccv2Desc()}</span>
-        <span class="text-red-500 text-sm">{m.v2Warning()}</span>
-      {:else}
-        <span class="text-textcolor2 text-sm">{m.realmDesc()}</span>
-      {/if}
-      <div class="flex items-center flex-wrap mt-2">
-        {#if $alertStore.submsg === "preset"}
-          <button
-            class="bg-bgcolor px-2 py-4 rounded-lg flex-1"
-            class:ring-1={cardExportType === "realm"}
-            onclick={() => {
-              cardExportType = "realm";
-            }}
-          >
-            RisuRealm
-          </button>
-          <button
-            class="bg-bgcolor px-2 py-4 rounded-lg ml-2 flex-1"
-            class:ring-1={cardExportType === ""}
-            onclick={() => {
-              cardExportType = "";
-            }}
-          >
-            Risupreset
-          </button>
-        {:else if $alertStore.submsg === "module"}
-          <button
-            class="bg-bgcolor px-2 py-4 rounded-lg ml-2 flex-1"
-            class:ring-1={cardExportType === "realm"}
-            onclick={() => {
-              cardExportType = "realm";
-            }}
-          >
-            RisuRealm
-          </button>
-          <button
-            class="bg-bgcolor px-2 py-4 rounded-lg flex-1"
-            class:ring-1={cardExportType === ""}
-            onclick={() => {
-              cardExportType = "";
-            }}
-          >
-            RisuM
-          </button>
-        {:else}
-          <button
-            class="bg-bgcolor px-2 py-4 rounded-lg flex-1"
-            class:ring-1={cardExportType === "realm"}
-            onclick={() => {
-              cardExportType = "realm";
-            }}
-          >
-            RisuRealm
-          </button>
-          <button
-            class="bg-bgcolor px-2 py-4 rounded-lg ml-2 flex-1"
-            class:ring-1={cardExportType === ""}
-            onclick={() => {
-              cardExportType = "";
-              cardExportType2 = "charxJpeg";
-            }}
-          >
-            Character Card V3
-          </button>
-          <button
-            class="bg-bgcolor px-2 py-4 rounded-lg ml-2 flex-1"
-            class:ring-1={cardExportType === "ccv2"}
-            onclick={() => {
-              cardExportType = "ccv2";
-            }}
-          >
-            Character Card V2
-          </button>
-        {/if}
-      </div>
-      {#if $alertStore.submsg === "" && cardExportType === ""}
-        <span class="text-textcolor mt-4">{m.format()}</span>
-        <SelectInput bind:value={cardExportType2} className="mt-2">
-          <OptionInput value="charx">CHARX</OptionInput>
-          <OptionInput value="charxJpeg">CHARX-JPEG</OptionInput>
-          <OptionInput value="">PNG</OptionInput>
-          <OptionInput value="json">JSON</OptionInput>
-        </SelectInput>
-      {/if}
-      <Button
-        className="mt-4"
-        onclick={() => {
-          alertStore.set({
-            type: "none",
-            msg: JSON.stringify({
-              type: cardExportType,
-              type2: cardExportType2,
-            }),
-          });
-        }}
-      >
-        {cardExportType === "realm" ? m.shareCloud() : m.export()}
-      </Button>
-    </div>
-  </div>
+  <AlertCompCardExport
+    {presetMetaData}
+    hasNonCharxAssets={activeCharHasExtraAssets}
+  />
 {:else if $alertStore.type === "toast"}
   <div
     class="toast-anime absolute right-0 bottom-0 bg-darkbg p-4 break-any rounded-md flex flex-col max-w-3xl max-h-11/12 overflow-y-auto z-[1000] text-textcolor"
@@ -1611,213 +583,7 @@
     </div>
   {/if}
 {:else if $alertStore.type === "requestlogs"}
-  {@const logs = getFetchLogs()}
-  <div
-    class="fixed inset-0 z-[1000] bg-black/80 flex justify-center items-start overflow-y-auto p-4"
-  >
-    <div
-      class="bg-darkbg rounded-lg w-full max-w-4xl my-4 flex flex-col max-h-[90vh]"
-    >
-      <div
-        class="flex items-center justify-between p-4 border-b border-darkborderc sticky top-0 bg-darkbg z-10"
-      >
-        <h1 class="text-xl font-bold text-textcolor">{m.ShowLog()}</h1>
-        <div class="flex items-center gap-2">
-          <Button
-            size="sm"
-            onclick={() => {
-              if (allExpanded) {
-                expandedLogs = new Set();
-              } else {
-                expandedLogs = new Set(logs.map((_, i) => i));
-              }
-              allExpanded = !allExpanded;
-            }}
-          >
-            {allExpanded ? m.collapseAll() : m.expandAll()}
-          </Button>
-          <button
-            class="text-textcolor2 hover:text-textcolor p-1"
-            onclick={() => {
-              alertStore.set({ type: "none", msg: "" });
-            }}
-          >
-            <XIcon />
-          </button>
-        </div>
-      </div>
-      <div class="flex-1 overflow-y-auto p-4">
-        {#if logs.length === 0}
-          <div class="text-textcolor2 text-center py-8">
-            {m.noRequestLogs()}
-          </div>
-        {:else}
-          <div class="flex flex-col gap-2">
-            {#each logs as log, i}
-              {@const isExpanded = expandedLogs.has(i)}
-              <div class="border border-darkborderc rounded-lg overflow-hidden">
-                <button
-                  class="w-full flex items-center justify-between p-3 hover:bg-bgcolor/50 transition-colors"
-                  onclick={() => {
-                    const newSet = new Set(expandedLogs);
-                    if (isExpanded) {
-                      newSet.delete(i);
-                    } else {
-                      newSet.add(i);
-                    }
-                    expandedLogs = newSet;
-                  }}
-                >
-                  <div class="flex items-center gap-3 min-w-0 flex-1">
-                    <span
-                      class="px-2 py-1 rounded text-xs font-bold font-mono {log.success
-                        ? 'bg-green-600 text-white'
-                        : 'bg-red-600 text-white'}"
-                    >
-                      {log.status ?? (log.success ? "OK" : "ERR")}
-                    </span>
-                    <span
-                      class="text-textcolor text-sm truncate flex-1 text-left font-mono"
-                      title={log.url}
-                    >
-                      {log.url}
-                    </span>
-                    <span
-                      class="text-textcolor text-xs whitespace-nowrap opacity-70"
-                    >
-                      {log.date}
-                    </span>
-                  </div>
-                  <div class="ml-2 text-textcolor">
-                    {#if isExpanded}
-                      <ChevronUpIcon size={20} />
-                    {:else}
-                      <ChevronDownIcon size={20} />
-                    {/if}
-                  </div>
-                </button>
-                {#if isExpanded}
-                  <div class="border-t border-darkborderc p-4 bg-bgcolor/30">
-                    <div class="space-y-4">
-                      <div>
-                        <div class="flex items-center justify-between mb-2">
-                          <span class="text-textcolor text-sm font-semibold">
-                            URL
-                          </span>
-                          <button
-                            class="p-1 rounded hover:bg-bgcolor transition-colors {copiedKey ===
-                            `${i}-url`
-                              ? 'text-green-500'
-                              : 'text-textcolor2 hover:text-textcolor'}"
-                            onclick={(e) => {
-                              e.stopPropagation();
-                              copyToClipboard(log.url, `${i}-url`);
-                            }}
-                            title="Copy"
-                          >
-                            {#if copiedKey === `${i}-url`}
-                              <CheckIcon size={14} />
-                            {:else}
-                              <CopyIcon size={14} />
-                            {/if}
-                          </button>
-                        </div>
-                        <pre
-                          class="request-log-code hljs text-sm">{log.url}</pre>
-                      </div>
-                      <div>
-                        <div class="flex items-center justify-between mb-2">
-                          <span class="text-textcolor text-sm font-semibold">
-                            Request Body
-                          </span>
-                          <button
-                            class="p-1 rounded hover:bg-bgcolor transition-colors {copiedKey ===
-                            `${i}-body`
-                              ? 'text-green-500'
-                              : 'text-textcolor2 hover:text-textcolor'}"
-                            onclick={(e) => {
-                              e.stopPropagation();
-                              copyToClipboard(log.body, `${i}-body`);
-                            }}
-                            title="Copy"
-                          >
-                            {#if copiedKey === `${i}-body`}
-                              <CheckIcon size={14} />
-                            {:else}
-                              <CopyIcon size={14} />
-                            {/if}
-                          </button>
-                        </div>
-                        <pre class="request-log-code hljs">{@html highlightJson(
-                            log.body,
-                          )}</pre>
-                      </div>
-                      <div>
-                        <div class="flex items-center justify-between mb-2">
-                          <span class="text-textcolor text-sm font-semibold">
-                            Request Header
-                          </span>
-                          <button
-                            class="p-1 rounded hover:bg-bgcolor transition-colors {copiedKey ===
-                            `${i}-header`
-                              ? 'text-green-500'
-                              : 'text-textcolor2 hover:text-textcolor'}"
-                            onclick={(e) => {
-                              e.stopPropagation();
-                              copyToClipboard(log.header, `${i}-header`);
-                            }}
-                            title="Copy"
-                          >
-                            {#if copiedKey === `${i}-header`}
-                              <CheckIcon size={14} />
-                            {:else}
-                              <CopyIcon size={14} />
-                            {/if}
-                          </button>
-                        </div>
-                        <pre
-                          class="request-log-code hljs max-h-32">{@html highlightJson(
-                            log.header,
-                          )}</pre>
-                      </div>
-                      <div>
-                        <div class="flex items-center justify-between mb-2">
-                          <span class="text-textcolor text-sm font-semibold">
-                            Response
-                          </span>
-                          <button
-                            class="p-1 rounded hover:bg-bgcolor transition-colors {copiedKey ===
-                            `${i}-response`
-                              ? 'text-green-500'
-                              : 'text-textcolor2 hover:text-textcolor'}"
-                            onclick={(e) => {
-                              e.stopPropagation();
-                              copyToClipboard(log.response, `${i}-response`);
-                            }}
-                            title="Copy"
-                          >
-                            {#if copiedKey === `${i}-response`}
-                              <CheckIcon size={14} />
-                            {:else}
-                              <CopyIcon size={14} />
-                            {/if}
-                          </button>
-                        </div>
-                        <pre
-                          class="request-log-code hljs max-h-64">{@html highlightJson(
-                            log.response,
-                          )}</pre>
-                      </div>
-                    </div>
-                  </div>
-                {/if}
-              </div>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    </div>
-  </div>
+  <AlertCompRequestLogs {copiedKey} {copyToClipboard} />
 {/if}
 
 <style>
@@ -1909,18 +675,5 @@
     color: var(--risu-theme-textcolor);
   }
 
-  .request-log-code {
-    background-color: #1a1a2e;
-    color: #e0e0e0;
-    border: 1px solid var(--risu-theme-darkborderc);
-    border-radius: 0.375rem;
-    padding: 0.75rem;
-    font-family: "Consolas", "Monaco", "Courier New", monospace;
-    font-size: 0.75rem;
-    line-height: 1.5;
-    white-space: pre-wrap;
-    word-break: break-all;
-    max-height: 12rem;
-    overflow: auto;
-  }
+
 </style>

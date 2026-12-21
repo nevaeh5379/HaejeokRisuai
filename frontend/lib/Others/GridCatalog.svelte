@@ -16,7 +16,7 @@
     import type { NodePostgresCharacterSearchResult } from "src/ts/storage/sql/nodeStorageTypes";
     import MobileCharacters from "../Mobile/MobileCharacters.svelte";
     interface Props {
-        endGrid?: any;
+        endGrid?: () => void;
     }
 
     let { endGrid = () => {} }: Props = $props();
@@ -62,12 +62,12 @@
             charDescriptions = {};
             return;
         }
-        let cancelled = false;
-        (async () => {
+        const status = { cancelled: false };
+        void (async () => {
             try {
                 const sql = await getSqlStorage();
-                const docs = await sql.character.readMany?.(ids, ["creatorNotes"]);
-                if (cancelled || !docs) return;
+                const docs = await sql.character.readMany(ids, ["creatorNotes"]);
+                if (status.cancelled) return;
                 const next: Record<string, string> = {};
                 for (const doc of docs) {
                     if (doc.creatorNotes) next[doc.chaId] = doc.creatorNotes;
@@ -78,7 +78,7 @@
             }
         })();
         return () => {
-            cancelled = true;
+            status.cancelled = true;
         };
     });
 
@@ -92,24 +92,22 @@
             chaId:string
         }[] = []
 
+        const normalizedSearch = search.toLocaleLowerCase().replace(/ /g, "");
         for(let i=0;i<chars.length;i++){
             const c = chars[i]
-            if(c.trashTime && !trash){
+            const isTrashed = Boolean(c.trashTime);
+            const normalizedName = c.name.replace(/ /g, "").toLocaleLowerCase();
+            if (isTrashed !== trash || !normalizedName.includes(normalizedSearch)) {
                 continue
             }
-            if(!c.trashTime && trash){
-                continue
-            }
-            if(c.name.replace(/ /g,"").toLocaleLowerCase().includes(search.toLocaleLowerCase().replace(/ /g,""))){
-                charas.push({
-                    image: c.image ?? "",
-                    index: i,
-                    type: c.type,
-                    name: c.name,
-                    desc: charDescriptions[c.chaId] ?? 'No description',
-                    chaId: c.chaId
-                })
-            }
+            charas.push({
+                image: c.image ?? "",
+                index: i,
+                type: c.type,
+                name: c.name,
+                desc: charDescriptions[c.chaId] ?? 'No description',
+                chaId: c.chaId
+            })
         }
         return charas
     }
@@ -178,12 +176,12 @@
         {#if selected === 0}
             <div class="w-full flex justify-center">
                 <div class="flex flex-wrap gap-2 w-full justify-center">
-                    {#each formatChars(search, characterItems) as char}
+                    {#each formatChars(search, characterItems) as char (char.chaId)}
                         <div class="flex items-center text-textcolor">
                             {#if char.image}
-                                <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true }).then((image) => image ?? '')}></BarIcon>
+                                <BarIcon onClick={() => {void changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true }).then((image) => image ?? '')}></BarIcon>
                             {:else}
-                                <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={char.index === $selectedCharID ? 'background:var(--risu-theme-selected)' : ''}>
+                                <BarIcon onClick={() => {void changeChar(char.index)}} additionalStyle={char.index === $selectedCharID ? 'background:var(--risu-theme-selected)' : ''}>
                                     {#if char.type === 'group'}
                                         <Users />
                                     {:else}
@@ -196,20 +194,20 @@
                 </div>
             </div>
         {:else if selected === 1}
-            {#each formatChars(search, characterItems) as char}
+            {#each formatChars(search, characterItems) as char (char.chaId)}
                 <div class="flex p-2 border border-darkborderc rounded-md mb-2">
-                    <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true }).then((image) => image ?? '')}></BarIcon>
+                    <BarIcon onClick={() => {void changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true }).then((image) => image ?? '')}></BarIcon>
                     <div class="flex-1 flex flex-col ml-2">
                         <h4 class="text-textcolor font-bold text-lg mb-1">{char.name || "Unnamed"}</h4>
                         <span class="text-textcolor2">{parseMultilangString(char.desc)['en'] || parseMultilangString(char.desc)['xx'] || 'No description'}</span>
                         <div class="flex gap-2 justify-end">
                             <button class="hover:text-textcolor text-textcolor2" onclick={() => {
-                                changeChar(char.index)
+                                void changeChar(char.index)
                             }}>
                                 <SquareMousePointer />
                             </button>
                             <button class="hover:text-textcolor text-textcolor2" onclick={() => {
-                                removeChar(char.chaId, char.name)
+                                void removeChar(char.chaId, char.name)
                             }}>
                                 <TrashIcon />
                             </button>
@@ -219,9 +217,9 @@
             {/each}
         {:else if selected === 2}
             <span class="text-textcolor2 text-sm mb-2">{m.trashDesc()}</span>
-            {#each formatChars(search, characterItems, true) as char}
+            {#each formatChars(search, characterItems, true) as char (char.chaId)}
                 <div class="flex p-2 border border-darkborderc rounded-md mb-2">
-                    <BarIcon onClick={() => {changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true }).then((image) => image ?? '')}></BarIcon>
+                    <BarIcon onClick={() => {void changeChar(char.index)}} additionalStyle={getCharImage(char.image, 'css', { thumbnail: true }).then((image) => image ?? '')}></BarIcon>
                     <div class="flex-1 flex flex-col ml-2">
                         <h4 class="text-textcolor font-bold text-lg mb-1">{char.name || "Unnamed"}</h4>
                         <span class="text-textcolor2">{parseMultilangString(char.desc)['en'] || parseMultilangString(char.desc)['xx'] || 'No description'}</span>
@@ -237,7 +235,7 @@
                                 <Undo2Icon />
                             </button>
                             <button class="hover:text-textcolor text-textcolor2" onclick={() => {
-                                removeChar(char.chaId, char.name, 'permanent')
+                                void removeChar(char.chaId, char.name, 'permanent')
                             }}>
                                 <TrashIcon />
                             </button>

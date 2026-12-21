@@ -35,7 +35,7 @@
         const sql = await getSqlStorage();
         await sql.setting.set("colorScheme", scheme);
         await sql.setting.set("colorSchemeName", name);
-        updateColorScheme();
+        await updateColorScheme();
     }
 
     /**
@@ -77,7 +77,7 @@
 <span class="text-textcolor mt-4">{m.colorScheme()}</span>
 
 <div class="mt-2 grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2">
-    {#each colorSchemeList as scheme}
+    {#each colorSchemeList as scheme (scheme)}
         <button
             type="button"
             class="flex min-h-28 flex-col items-center justify-center gap-2 rounded-md border p-3 text-center transition-colors hover:bg-darkbutton focus:outline-hidden focus:ring-2 focus:ring-borderc"

@@ -2,66 +2,35 @@
   import { tick } from "svelte";
   import { v4 } from "uuid";
   import type Sortable from "sortablejs";
-  import {
-    DownloadIcon,
-    PencilIcon,
-    HardDriveUploadIcon,
-    MenuIcon,
-    TrashIcon,
-    SplitIcon,
-    FolderPlusIcon,
-    BookmarkCheckIcon,
-    PlusIcon,
-  } from "@lucide/svelte";
+  import { PlusIcon } from "@lucide/svelte";
 
-import type { ChatFolder, groupChat } from "@risuai/protocol/domain/database.ts";
-import type { CharacterFields, CharacterUpdate } from "@risuai/protocol/domain/character.ts";
+import type { ChatFolder } from "@risuai/protocol/domain/database.ts";
 import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
-  import {
-    selectedCharID,
-    bookmarkListOpen,
-  } from "src/ts/core/stores.svelte";
+  import { selectedCharID } from "src/ts/core/stores.svelte";
   import { displayController } from "src/ts/chatRender";
   import { activeSelection, selectChat } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
-  import type { ExactChatUpdate } from "@risuai/protocol/domain/chat.ts";
-  import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+  import {
+    collectSortedChats,
+    computeMinimalMoves,
+    persistChatNameChanges,
+    measureVerticalSize,
+    persistFolderNameChanges,
+    readSideChatCharacterInfo,
+    updateActiveChat,
+    updateActiveGroup,
+    loadActivePersona,
+  } from "./sideChatListHelpers";
+  import SideChatFolder from "./SideChatFolder.svelte";
+  import SideChatItem from "./SideChatItem.svelte";
+  import SideChatToolbar from "./SideChatToolbar.svelte";
 
-  async function updateActiveCharacter(patch: CharacterUpdate, storage?: ISqlStorage) {
-    const chaId = activeSelection.chaId;
-    if (!chaId) return;
-    const sql = storage ?? (await getSqlStorage());
-    await sql.character.update(chaId, patch);
-  }
-
-  async function updateActiveChat<T extends ExactChatUpdate<T>>(patch: T, storage?: ISqlStorage) {
-    const chatId = activeSelection.chatId;
-    if (!chatId) return;
-    const sql = storage ?? (await getSqlStorage());
-    await sql.chat.update(chatId, patch);
-  }
-
-  async function loadActivePersona(storage?: ISqlStorage) {
-    const sql = storage ?? (await getSqlStorage());
-    const active = await sql.persona.active.get();
-    if (active) return active.get();
-    const first = await sql.persona.list(
-      { offset: 0, limit: 1 },
-      "name",
-      "icon",
-      "personaPrompt",
-      "note",
-      "largePortrait",
-    );
-    return first[0] ?? null;
-  }
   import { persistNewChatMessages } from "src/ts/storage/sql/messagePersistence";
 
   import CheckInput from "../UI/GUI/CheckInput.svelte";
   import Button from "../UI/GUI/Button.svelte";
-  import TextInput from "../UI/GUI/TextInput.svelte";
 
   import {
     alertChatOptions,
@@ -69,7 +38,6 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     alertError,
     alertNormal,
     alertSelect,
-    alertStore,
   } from "src/ts/gui/alert";
   import * as m from "src/paraglide/messages";
   import Toggles from "./Toggles.svelte";
@@ -86,17 +54,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
       const chaId = activeSelection.chaId;
       if (!chaId) return null;
       const sql = await getSqlStorage();
-      const base = await sql.character.read(chaId, "type") as unknown as { type: "character" | "group" };
-      let groupFields: { characters?: string[]; orderByOrder?: boolean } = {};
-      if (base.type === "group") {
-        const groupKeys = ["characters", "orderByOrder"] as unknown as [keyof CharacterFields, ...(keyof CharacterFields)[]];
-        groupFields = await sql.character.read(chaId, ...groupKeys) as unknown as { characters?: string[]; orderByOrder?: boolean };
-      }
-      return {
-        type: base.type,
-        characters: groupFields.characters,
-        orderByOrder: groupFields.orderByOrder,
-      };
+      return readSideChatCharacterInfo(sql, chaId);
     },
   });
   const chatsQuery = createSqlQuery({
@@ -139,12 +97,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
   let validFolderIds = $derived(new Set(chatFolders.map((folder) => folder.id)));
   let activeChatIndex = $derived(chats.findIndex((chat) => chat.id === activeSelection.chatId));
 
-    /** Group-only fields are not typed CharacterFields keys; cast on read. */
-    let groupChar = $derived(
-        (characterQuery.data ?? null) as unknown as
-            | (groupChat & { orderByOrder?: boolean })
-            | null,
-    )
+    let groupChar = $derived(characterQuery.data ?? null);
 
   let chatsStb: Sortable[] = [];
   let folderStb: Sortable | null = null;
@@ -183,27 +136,13 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
   function getTopReservedHeight(): number {
     if (!parentContainerEl) return 150;
-    const btn = parentContainerEl.firstElementChild as HTMLElement | null;
-    let btnHeight = btn ? btn.offsetHeight : 42;
-    if (btn) {
-      const style = window.getComputedStyle(btn);
-      btnHeight +=
-        (parseFloat(style.marginTop) || 0) +
-        (parseFloat(style.marginBottom) || 0);
-    }
-    let sepHeight = 20;
+    const firstChild = parentContainerEl.firstElementChild;
+    const btn = firstChild instanceof HTMLElement ? firstChild : null;
+    const btnHeight = btn ? measureVerticalSize(btn) : 42;
     const sep =
       separatorEl ??
-      (parentContainerEl.querySelector(
-        '[role="separator"]',
-      ) as HTMLElement | null);
-    if (sep) {
-      const style = window.getComputedStyle(sep);
-      sepHeight =
-        sep.offsetHeight +
-        (parseFloat(style.marginTop) || 0) +
-        (parseFloat(style.marginBottom) || 0);
-    }
+      parentContainerEl.querySelector<HTMLElement>('[role="separator"]');
+    const sepHeight = sep ? measureVerticalSize(sep) : 20;
     const listMarginTop = 8;
     return btnHeight + listMarginTop + MIN_CHAT_LIST_HEIGHT + sepHeight;
   }
@@ -240,10 +179,14 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     const startY = event.clientY;
     const startHeight = bottomHeight;
 
-    const target = event.currentTarget as HTMLElement;
+    const currentTarget = event.currentTarget;
+    if (!(currentTarget instanceof HTMLElement)) return;
+    const target = currentTarget;
     try {
       target.setPointerCapture(event.pointerId);
-    } catch {}
+    } catch {
+      // Pointer capture may be unavailable for synthetic events.
+    }
 
     function onPointerMove(e: PointerEvent) {
       const deltaY = startY - e.clientY;
@@ -264,7 +207,9 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
       target.removeEventListener("pointercancel", onPointerUp);
       try {
         target.releasePointerCapture(e.pointerId);
-      } catch {}
+      } catch {
+        // Pointer capture may already have been released.
+      }
       if (typeof localStorage !== "undefined") {
         localStorage.setItem(STORAGE_KEY, bottomHeight.toString());
       } else {
@@ -278,12 +223,21 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
   }
 
   const changeChatTo = (index: number) => {
-    const target = chats[index];
+    const target = chats.at(index);
     if (!target) return;
     selectChat(target.id);
     releaseInactiveChatMessages(() =>
       getProtectedChatIds([target.id]),
     );
+  };
+
+  /**
+   * Selects a side chat and reloads the display controller.
+   * 사이드 채팅을 선택하고 디스플레이 컨트롤러를 다시 불러옵니다.
+   */
+  const selectSideChat = (index: number) => {
+    changeChatTo(index);
+    displayController.reload();
   };
 
     // Chat name edits bind to local summaries; persist changed names
@@ -320,17 +274,10 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
         const prevJson = lastChatNamesJson;
         lastChatNamesJson = json;
         if (!prevJson) return;
-        const timer = setTimeout(async () => {
-            try {
-                const entries = JSON.parse(json) as Array<[string, string]>;
-                const prev = JSON.parse(prevJson) as Array<[string, string]>;
-                const sql = await getSqlStorage();
-                for (const [id, name] of entries) {
-                    const oldEntry = prev.find((p) => p[0] === id);
-                    if (!oldEntry || oldEntry[1] === name) continue;
-                    await sql.chat.update(id, { name });
-                }
-            } catch {}
+        const timer = setTimeout(() => {
+            void persistChatNameChanges(json, prevJson).catch(() => {
+                // Persistence errors are non-fatal for sidebar name edits.
+            });
         }, 500);
         return () => clearTimeout(timer);
     });
@@ -370,23 +317,16 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
         const chaId = activeSelection.chaId;
         if (!chaId) return;
         const json = JSON.stringify(
-            chatFolders.map((f) => [f.id, f.name ?? ""]),
+            chatFolders.map((f) => [f.id, f.name]),
         );
         if (json === lastFolderNamesJson) return;
         const prevJson = lastFolderNamesJson;
         lastFolderNamesJson = json;
         if (!prevJson) return;
-        const timer = setTimeout(async () => {
-            try {
-                const entries = JSON.parse(json) as Array<[string, string]>;
-                const prev = JSON.parse(prevJson) as Array<[string, string]>;
-                const sql = await getSqlStorage();
-                for (const [id, name] of entries) {
-                    const oldEntry = prev.find((p) => p[0] === id);
-                    if (!oldEntry || oldEntry[1] === name) continue;
-                    await sql.chat.folder.update(chaId, id, { name });
-                }
-            } catch {}
+        const timer = setTimeout(() => {
+            void persistFolderNameChanges(chaId, json, prevJson).catch(() => {
+                // Persistence errors are non-fatal for sidebar folder edits.
+            });
         }, 500);
         return () => clearTimeout(timer);
     });
@@ -404,41 +344,20 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     if (folderStb) {
       try {
         folderStb.destroy();
-      } catch {}
+      } catch {
+        // Ignore stale Sortable instances.
+      }
       folderStb = null;
     }
     for (const sortable of chatsStb) {
       try {
         sortable.destroy();
-      } catch {}
+      } catch {
+        // Ignore stale Sortable instances.
+      }
     }
     chatsStb = [];
   };
-
-  /**
-   * Computes minimal `move(id, index)` operations to turn `currentIds` into `targetIds`.
-   * `currentIds`를 `targetIds` 순서로 바꾸기 위한 최소 `move(id, index)` 연산을 계산합니다.
-   *
-   * @param currentIds - Current ordered IDs. 현재 정렬된 ID 목록입니다.
-   * @param targetIds - Desired ordered IDs. 목표 정렬 ID 목록입니다.
-   * @returns Ordered move operations. 순서대로 적용할 이동 연산 목록입니다.
-   */
-  function computeMinimalMoves(
-    currentIds: readonly string[],
-    targetIds: readonly string[],
-  ): Array<{ id: string; position: number }> {
-    const sim = [...currentIds];
-    const moves: Array<{ id: string; position: number }> = [];
-    for (let i = 0; i < targetIds.length; i += 1) {
-      const id = targetIds[i];
-      const curIdx = sim.indexOf(id);
-      if (curIdx === -1 || curIdx === i) continue;
-      sim.splice(curIdx, 1);
-      sim.splice(i, 0, id);
-      moves.push({ id, position: i });
-    }
-    return moves;
-  }
 
   /**
    * Reads the post-drag DOM order of chats across folders and root, updates local
@@ -457,49 +376,12 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     if (!listEle) return;
     const prevChats = chats;
     const prevIds = prevChats.map((c) => c.id);
-    const seenIds = new Set<string>();
-    const newChats: SqlChatListItem[] = [];
-    const folderUpdates: Array<{ id: string; folderId: string | null }> = [];
-
-    for (const folder of folders) {
-      const rawFolderIdx = folder.getAttribute("data-risu-chat-folder-idx");
-      const folderIdx = rawFolderIdx !== null ? parseInt(rawFolderIdx, 10) : -1;
-      const folderId = chatFolders[folderIdx]?.id;
-      folder
-        .querySelectorAll("[data-risu-chat-idx]")
-        .forEach((chatInFolder) => {
-          const rawChatIdx = chatInFolder.getAttribute("data-risu-chat-idx");
-          const chatIdx = rawChatIdx !== null ? parseInt(rawChatIdx, 10) : -1;
-          const orig = prevChats[chatIdx];
-          if (!orig || seenIds.has(orig.id)) return;
-          seenIds.add(orig.id);
-          const nextFolderId = assignFolderId ? folderId : orig.folderId;
-          if (assignFolderId && (orig.folderId ?? null) !== (nextFolderId ?? null)) {
-            folderUpdates.push({ id: orig.id, folderId: nextFolderId ?? null });
-          }
-          newChats.push({
-            ...orig,
-            folderId: nextFolderId,
-            position: newChats.length,
-          });
-        });
-    }
-
-    listEle.querySelectorAll("[data-risu-chat-idx]").forEach((chatEle) => {
-      const rawIdx = chatEle.getAttribute("data-risu-chat-idx");
-      const idx = rawIdx !== null ? parseInt(rawIdx, 10) : -1;
-      const orig = prevChats[idx];
-      if (!orig || seenIds.has(orig.id)) return;
-      seenIds.add(orig.id);
-      const nextFolderId = assignFolderId ? undefined : orig.folderId;
-      if (assignFolderId && orig.folderId != null) {
-        folderUpdates.push({ id: orig.id, folderId: null });
-      }
-      newChats.push({
-        ...orig,
-        folderId: nextFolderId,
-        position: newChats.length,
-      });
+    const { newChats, folderUpdates } = collectSortedChats({
+      prevChats,
+      folders,
+      rootList: listEle,
+      chatFolders,
+      assignFolderId,
     });
 
     chats = newChats;
@@ -526,6 +408,74 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
    * Lazily initializes SortableJS instances for folders and chat lists while `editMode` is active.
    * `editMode`가 활성화된 동안 폴더와 채팅 목록의 SortableJS 인스턴스를 지연 초기화합니다.
    */
+  const isSortableContextActive = (loadId: number): boolean =>
+    editMode && loadId === sortableLoadId && !!listEle && !!folderEles;
+
+  /**
+   * Persists chat ordering after a chat drag ends.
+   * 채팅 드래그가 끝난 후 채팅 순서를 저장합니다.
+   */
+  const handleChatSortEnd = async (stb: Sortable): Promise<void> => {
+    if (!listEle) return;
+    const folderNodes = Array.from(
+      listEle.querySelectorAll("[data-risu-chat-folder-idx]"),
+    );
+    await syncSortedChats(folderNodes, true);
+    try {
+      stb.destroy();
+    } catch {
+      // The Sortable instance may already be destroyed.
+    }
+    sorted += 1;
+  };
+
+  /**
+   * Persists folder ordering after a folder drag ends.
+   * 폴더 드래그가 끝난 후 폴더 순서를 저장합니다.
+   */
+  const handleFolderSortEnd = async (
+    event: Sortable.SortableEvent,
+  ): Promise<void> => {
+    const chaId = activeSelection.chaId;
+    if (!chaId) return;
+    const folderNodes = Array.from(event.to.children);
+    const prevFolderIds = chatFolders.map((f) => f.id);
+    const newFolders: EditableChatFolder[] = folderNodes.flatMap((folderEl) => {
+      const folderIdx = parseInt(
+        folderEl.getAttribute("data-risu-chat-folder-idx") ?? "-1",
+        10,
+      );
+      const folder = chatFolders.at(folderIdx);
+      return folder ? [folder] : [];
+    });
+
+    const folderMoves = computeMinimalMoves(
+      prevFolderIds,
+      newFolders.map((f) => f.id),
+    );
+
+    await batchStorageNotifications(async () => {
+      await syncSortedChats(folderNodes, false);
+      chatFolders = newFolders;
+      lastFolderNamesJson = JSON.stringify(
+        chatFolders.map((f) => [f.id, f.name]),
+      );
+      if (folderMoves.length > 0) {
+        const sql = await getSqlStorage();
+        for (const move of folderMoves) {
+          await sql.chat.folder.move(chaId, move.id, move.position);
+        }
+      }
+    });
+
+    try {
+      folderStb?.destroy();
+    } catch {
+      // The Sortable instance may already be destroyed.
+    }
+    sorted += 1;
+  };
+
   const createStb = async () => {
     const loadId = ++sortableLoadId;
     destroySortable();
@@ -533,75 +483,44 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
     await tick();
     const { default: Sortable } = await import("sortablejs");
-    if (!editMode || loadId !== sortableLoadId || !listEle || !folderEles)
-      return;
+    if (!isSortableContextActive(loadId)) return;
 
-    for (const chatContainer of listEle.querySelectorAll<HTMLElement>(".risu-chat")) {
+    const list = listEle;
+    const folders = folderEles;
+    if (!list || !folders) return;
+
+    for (const chatContainer of list.querySelectorAll<HTMLElement>(".risu-chat")) {
       const stb = new Sortable(chatContainer, {
         group: "chats",
-        onEnd: async () => {
-          if (!listEle) return;
-          const folderNodes = Array.from(
-            listEle.querySelectorAll("[data-risu-chat-folder-idx]"),
-          );
-          await syncSortedChats(folderNodes, true);
-          try {
-            stb.destroy();
-          } catch {}
-          sorted += 1;
+        onEnd: () => {
+          void handleChatSortEnd(stb);
         },
         ...sortableOptions,
       });
       chatsStb.push(stb);
     }
 
-    folderStb = Sortable.create(folderEles, {
+    folderStb = Sortable.create(folders, {
       group: "folders",
-      onEnd: async (event: Sortable.SortableEvent) => {
-        const chaId = activeSelection.chaId;
-        if (!chaId) return;
-        const folderNodes = Array.from(event.to.children) as HTMLElement[];
-        const prevFolderIds = chatFolders.map((f) => f.id);
-        const newFolders: EditableChatFolder[] = folderNodes
-          .map((folderEl) => {
-            const rawIdx = folderEl.getAttribute("data-risu-chat-folder-idx");
-            const folderIdx = rawIdx !== null ? parseInt(rawIdx, 10) : -1;
-            return chatFolders[folderIdx];
-          })
-          .filter((folder): folder is EditableChatFolder => Boolean(folder));
-
-        const folderMoves = computeMinimalMoves(
-          prevFolderIds,
-          newFolders.map((f) => f.id),
-        );
-
-        await batchStorageNotifications(async () => {
-          await syncSortedChats(folderNodes, false);
-          chatFolders = newFolders;
-          lastFolderNamesJson = JSON.stringify(
-            chatFolders.map((f) => [f.id, f.name ?? ""]),
-          );
-          if (folderMoves.length > 0) {
-            const sql = await getSqlStorage();
-            for (const move of folderMoves) {
-              await sql.chat.folder.move(chaId, move.id, move.position);
-            }
-          }
-        });
-
-        try {
-          folderStb?.destroy();
-        } catch {}
-        sorted += 1;
+      onEnd: (event: Sortable.SortableEvent) => {
+        void handleFolderSortEnd(event);
       },
       ...sortableOptions,
     });
   };
 
+  /**
+   * Declares reactive dependencies for sortable initialization.
+   * 정렬 가능 초기화의 반응형 의존성을 선언합니다.
+   */
+  const observeSortableInputs = (active: boolean, order: number, count: number): void => {
+    void active;
+    void order;
+    void count;
+  };
+
   $effect(() => {
-    editMode;
-    sorted;
-    chatFolders.length;
+    observeSortableInputs(editMode, sorted, chatFolders.length);
     void createStb();
     return () => {
       sortableLoadId += 1;
@@ -620,12 +539,12 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     );
     chatFolders = [{ ...created, name: created.name ?? "" }, ...chatFolders];
     lastFolderNamesJson = JSON.stringify(
-      chatFolders.map((f) => [f.id, f.name ?? ""]),
+      chatFolders.map((f) => [f.id, f.name]),
     );
     chatFoldersQuery.refresh();
   };
 
-  const handleToggleFolderFold = async (
+  const handleToggleFoldFolder = async (
     folder: ChatFolder,
     folderIdx: number,
   ) => {
@@ -651,7 +570,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     );
     if (sel === 0) {
       const colorSel = parseInt(await alertSelect([...FOLDER_COLORS]), 10);
-      const color = FOLDER_COLORS[colorSel];
+      const color = FOLDER_COLORS.at(colorSel);
       if (!color) return;
       chatFolders[folderIdx].color = color;
       const sql = await getSqlStorage();
@@ -676,101 +595,142 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
       chat.folderId === folder.id ? { ...chat, folderId: undefined } : chat,
     );
     lastFolderNamesJson = JSON.stringify(
-      chatFolders.map((f) => [f.id, f.name ?? ""]),
+      chatFolders.map((f) => [f.id, f.name]),
     );
     chatFoldersQuery.refresh();
     chatsQuery.refresh();
-  };
-
-  const handleKeyActivate = (e: KeyboardEvent) => {
-    if (e.key === "Enter") {
-      (e.currentTarget as HTMLElement).click();
-    }
   };
 
   const toggleEditMode = () => {
     editMode = !editMode;
   };
 
+  /**
+   * Writes a persona binding for a chat.
+   * 채팅에 페르소나 바인딩을 기록합니다.
+   */
+  const setChatPersonaBinding = async (
+    chatId: string,
+    value: string,
+    isCurrent: boolean,
+  ): Promise<void> => {
+    if (isCurrent) {
+      await updateActiveChat({ bindedPersona: value });
+      return;
+    }
+    const sql = await getSqlStorage();
+    await sql.chat.update(chatId, { bindedPersona: value });
+  };
+
+  /**
+   * Confirms and clears a chat persona binding.
+   * 채팅 페르소나 바인딩을 확인 후 해제합니다.
+   */
+  const unbindPersona = async (
+    chatId: string,
+    isCurrent: boolean,
+  ): Promise<void> => {
+    const confirm = await alertConfirm(m.doYouWantToUnbindCurrentPersona());
+    if (confirm) return;
+    await setChatPersonaBinding(chatId, "", isCurrent);
+    void alertNormal(m.personaUnbindedSuccess());
+  };
+
+  /**
+   * Confirms and assigns the active persona to a chat.
+   * 활성 페르소나를 채팅에 확인 후 연결합니다.
+   */
+  const bindPersona = async (
+    chatId: string,
+    isCurrent: boolean,
+  ): Promise<void> => {
+    const confirm = await alertConfirm(m.doYouWantToBindCurrentPersona());
+    if (!confirm) return;
+    const currentPersona = activePersonaQuery.data;
+    if (!currentPersona) {
+      console.warn("activePersona is null");
+      return;
+    }
+    await setChatPersonaBinding(chatId, currentPersona.id, isCurrent);
+    void alertNormal(m.personaBindedSuccess());
+  };
+
+  /**
+   * Toggles persona binding for a chat.
+   * 채팅의 페르소나 바인딩을 전환합니다.
+   */
+  const togglePersonaBinding = async (
+    chat: SqlChatListItem,
+  ): Promise<void> => {
+    if (!chat.id) return;
+    const sql = await getSqlStorage();
+    const isCurrent = chat.id === activeSelection.chatId;
+    const currentBind = isCurrent
+      ? (activeChatQuery.data?.bindedPersona ?? "")
+      : ((await sql.chat.read(chat.id, "bindedPersona")).bindedPersona ?? "");
+    if (currentBind) {
+      await unbindPersona(chat.id, isCurrent);
+      return;
+    }
+    await bindPersona(chat.id, isCurrent);
+  };
+
+  /**
+   * Dispatches the selected chat context-menu action.
+   * 선택한 채팅 컨텍스트 메뉴 작업을 실행합니다.
+   */
+  const handleChatMenuOption = async (
+    option: number,
+    chat: SqlChatListItem,
+    chatIdx: number,
+  ): Promise<void> => {
+    if (option === 0) {
+      await duplicateChat($selectedCharID, chatIdx, { selectNew: true });
+      return;
+    }
+    if (option === 1) {
+      await togglePersonaBinding(chat);
+      return;
+    }
+    if (option === 2) {
+      changeChatTo(chatIdx);
+      const { createMultiuserRoom } = await import("src/ts/sync/multiuser");
+      void createMultiuserRoom();
+      return;
+    }
+    if (option === 3) {
+      const { createWindowsChatShortcut } = await import(
+        "src/ts/desktop/windowsShortcut"
+      );
+      await createWindowsChatShortcut($selectedCharID, chatIdx);
+      return;
+    }
+    if (option === 4) {
+      await renameChatByAI(chat);
+    }
+  };
+
+  /**
+   * Renames a chat using the AI title generator.
+   * AI 제목 생성기로 채팅 이름을 변경합니다.
+   */
+  const renameChatByAI = async (chat: SqlChatListItem): Promise<void> => {
+    const chaId = activeSelection.chaId;
+    if (!chat.id || !chaId) return;
+    try {
+      const { renameChatWithAI } = await import("src/ts/process/chat/chatTitle");
+      await renameChatWithAI({ characterId: chaId, chatId: chat.id });
+    } catch (error) {
+      void alertError(error instanceof Error ? error : String(error));
+    }
+  };
+
   const handleChatMenu = async (
     chat: SqlChatListItem,
     chatIdx: number,
-  ) => {
+  ): Promise<void> => {
     const option = await alertChatOptions();
-    switch (option) {
-      case 0: {
-        await duplicateChat($selectedCharID, chatIdx, { selectNew: true });
-        break;
-      }
-      case 1: {
-        if (!chat.id) break;
-        const sql = await getSqlStorage();
-        const isCurrent = chat.id === activeSelection.chatId;
-        const currentBind = isCurrent
-          ? (activeChatQuery.data?.bindedPersona ?? "")
-          : ((await sql.chat.read(chat.id, "bindedPersona"))
-              .bindedPersona ?? "");
-        if (currentBind) {
-          const confirm = await alertConfirm(
-            m.doYouWantToUnbindCurrentPersona(),
-          );
-          if (confirm) return;
-          if (isCurrent) {
-            void updateActiveChat({ bindedPersona: "" });
-          } else {
-            await sql.chat.update(chat.id, { bindedPersona: "" });
-          }
-          alertNormal(m.personaUnbindedSuccess());
-        } else {
-          const confirm = await alertConfirm(
-            m.doYouWantToBindCurrentPersona(),
-          );
-          if (!confirm) return;
-          const currentPersona = activePersonaQuery.data;
-          if (!currentPersona) {
-            console.warn("activePersona is null");
-            return;
-          }
-
-          if (isCurrent) {
-            void updateActiveChat({ bindedPersona: currentPersona.id });
-          } else {
-            await sql.chat.update(chat.id, {
-              bindedPersona: currentPersona.id,
-            });
-          }
-          alertNormal(m.personaBindedSuccess());
-        }
-        break;
-      }
-      case 2: {
-        changeChatTo(chatIdx);
-        const { createMultiuserRoom } = await import("src/ts/sync/multiuser");
-        void createMultiuserRoom();
-        break;
-      }
-      case 3: {
-        const { createWindowsChatShortcut } = await import(
-          "src/ts/desktop/windowsShortcut"
-        );
-        await createWindowsChatShortcut($selectedCharID, chatIdx);
-        break;
-      }
-      case 4: {
-        const chaId = activeSelection.chaId;
-        if (!chat.id || !chaId) break;
-        try {
-          const { renameChatWithAI } = await import("src/ts/process/chat/chatTitle");
-          await renameChatWithAI({
-            characterId: chaId,
-            chatId: chat.id,
-          });
-        } catch (error) {
-          alertError(error instanceof Error ? error : String(error));
-        }
-        break;
-      }
-    }
+    await handleChatMenuOption(option, chat, chatIdx);
   };
 
   const handleExportChat = async (e: MouseEvent, chat: SqlChatListItem) => {
@@ -783,7 +743,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
   const handleDeleteChat = async (e: MouseEvent, chat: SqlChatListItem) => {
     e.stopPropagation();
     if (chats.length === 1) {
-      alertError(m.errors_onlyOneChat());
+      void alertError(m.errors_onlyOneChat());
       return;
     }
     const d = await alertConfirm(`${m.removeConfirm()}${chat.name}`);
@@ -798,7 +758,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
       if (chaId) {
         const remainingCount = await sql.chat.count(chaId);
         const remaining = remainingCount > 0 ? await sql.chat.list(chaId, { offset: 0, limit: remainingCount }) : [];
-        const next = remaining[0] ?? null;
+        const next = remaining.at(0);
         if (next) {
           selectChat(next.id);
           releaseInactiveChatMessages(() => getProtectedChatIds([next.id]));
@@ -811,58 +771,6 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     }
   };
 </script>
-
-{#snippet actionButton(onclick: (e: MouseEvent) => void, Icon: typeof MenuIcon, mr = true)}
-  <div
-    role="button"
-    tabindex="0"
-    onkeydown={handleKeyActivate}
-    class="text-textcolor2 hover:text-green-500 {mr
-      ? 'mr-1'
-      : ''} cursor-pointer"
-    {onclick}
-  >
-    <Icon size={18} />
-  </div>
-{/snippet}
-
-{#snippet chatItem(chat: SqlChatListItem, chatIdx: number, inFolder = false)}
-  <button
-    data-risu-chat-idx={chatIdx}
-    onclick={() => {
-      if (!editMode) {
-        changeChatTo(chatIdx);
-        displayController.reload();
-      }
-    }}
-    class="{inFolder
-      ? 'risu-chats '
-      : ''}rs-sidechat-item flex items-center text-textcolor border-solid border-0 border-darkborderc p-2 cursor-pointer rounded-md [content-visibility:auto] [contain-intrinsic-size:40px]"
-    class:bg-selected={chatIdx === activeChatIndex}
-  >
-    {#if editMode}
-      <TextInput
-        bind:value={chats[chatIdx].name}
-        className="grow min-w-0"
-        padding={false}
-      />
-    {:else}
-      <span class="flex items-center min-w-0 gap-1.5">
-        <span class="truncate">{chat.name}</span>
-      </span>
-    {/if}
-    <div class="rs-sidechat-actions grow flex justify-end">
-      {@render actionButton(() => handleChatMenu(chat, chatIdx), MenuIcon)}
-      {@render actionButton(toggleEditMode, PencilIcon)}
-      {@render actionButton((e) => handleExportChat(e, chat), DownloadIcon)}
-      {@render actionButton(
-        (e) => handleDeleteChat(e, chat),
-        TrashIcon,
-        false,
-      )}
-    </div>
-  </button>
-{/snippet}
 
 <div
   bind:this={parentContainerEl}
@@ -878,10 +786,9 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
       const chat = await sql.chat.create(chaId, `New Chat ${len + 1}`, 0);
       if (groupChar?.characters) {
         const memberIds = groupChar.characters;
-        const docs =
-          (await sql.character.readMany?.(memberIds, ["firstMessage"])) ?? [];
+        const docs = await sql.character.readMany(memberIds, ["firstMessage"]);
         const firstMessages = new Map(
-          docs.map((d) => [d.chaId, d.firstMessage ?? ""]),
+          docs.map((d) => [d.chaId, d.firstMessage]),
         );
         const initialMessages = memberIds.map((c) => ({
           chatId: v4(),
@@ -914,83 +821,63 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
       <div class="flex flex-col" bind:this={folderEles}>
         <!-- chat folder -->
         {#each chatFolders as folder, i (folder.id)}
-          {@const folderChats = chats
-            .map((chat, idx) => ({ chat, idx }))
-            .filter(({ chat }) => chat.folderId === folder.id)}
-          <div
-            data-risu-chat-folder-idx={i}
-            class="rs-sidechat-folder flex flex-col mb-2 border-solid border-1 border-darkborderc cursor-pointer rounded-md"
-          >
-            <!-- folder header -->
-            <button
-              onclick={() => {
-                if (!editMode) {
-                  void handleToggleFolderFold(folder, i);
-                }
-              }}
-              class="rs-sidechat-folder-header flex items-center text-textcolor border-solid border-0 border-darkborderc p-2 cursor-pointer rounded-md"
-              class:bg-red-900={folder.color === "red"}
-              class:bg-yellow-900={folder.color === "yellow"}
-              class:bg-green-900={folder.color === "green"}
-              class:bg-blue-900={folder.color === "blue"}
-              class:bg-indigo-900={folder.color === "indigo"}
-              class:bg-purple-900={folder.color === "purple"}
-              class:bg-pink-900={folder.color === "pink"}
-            >
-              {#if editMode}
-                <TextInput
-                  bind:value={chatFolders[i].name}
-                  className="grow min-w-0"
-                  padding={false}
-                />
-              {:else}
-                <span class="truncate">{folder.name}</span>
-              {/if}
-              <div class="grow flex justify-end">
-                {@render actionButton(
-                  (e) => handleFolderMenu(e, folder, i),
-                  MenuIcon,
-                )}
-                {@render actionButton(toggleEditMode, PencilIcon)}
-                {@render actionButton(
-                  (e) => handleDeleteFolder(e, folder, i),
-                  TrashIcon,
-                  false,
-                )}
-              </div>
-            </button>
-            <!-- chats in folder -->
-            <div
-              class="risu-chat flex flex-col w-full text-textcolor border-solid border-0 border-darkborderc p-2 cursor-pointer rounded-md {folder.folded
-                ? 'hidden'
-                : ''}"
-            >
-              {#if folderChats.length === 0}
-                <span class="no-sort flex justify-center text-textcolor2"
-                  >Empty</span
-                >
-                <div></div>
-              {:else}
-                {#each folderChats as { chat, idx } (chat.id)}
-                  {@render chatItem(chat, idx, true)}
-                {/each}
-              {/if}
-            </div>
-          </div>
+          <SideChatFolder
+            {folder}
+            folderIndex={i}
+            {chats}
+            {editMode}
+            {activeChatIndex}
+            onToggleFold={(target: ChatFolder, index: number) => {
+              void handleToggleFoldFolder(target, index);
+            }}
+            onFolderMenu={(event: MouseEvent, target: ChatFolder, index: number) => {
+              void handleFolderMenu(event, target, index);
+            }}
+            onDeleteFolder={(event: MouseEvent, target: ChatFolder, index: number) => {
+              void handleDeleteFolder(event, target, index);
+            }}
+            onToggleEdit={toggleEditMode}
+            onSelectChat={selectSideChat}
+            onChatMenu={(target: SqlChatListItem, index: number) => {
+              void handleChatMenu(target, index);
+            }}
+            onExportChat={(event: MouseEvent, target: SqlChatListItem) => {
+              void handleExportChat(event, target);
+            }}
+            onDeleteChat={(event: MouseEvent, target: SqlChatListItem) => {
+              void handleDeleteChat(event, target);
+            }}
+          />
         {/each}
       </div>
       <!-- chat without folder div -->
       <div class="risu-chat flex flex-col">
         {#each chats as chat, i (chat.id)}
           {#if !chat.folderId || !validFolderIds.has(chat.folderId)}
-            {@render chatItem(chat, i, false)}
+            <SideChatItem
+              {chat}
+              chatIdx={i}
+              inFolder={false}
+              {editMode}
+              active={i === activeChatIndex}
+              onSelect={selectSideChat}
+              onMenu={(target: SqlChatListItem, index: number) => {
+                void handleChatMenu(target, index);
+              }}
+              onToggleEdit={toggleEditMode}
+              onExport={(event: MouseEvent, target: SqlChatListItem) => {
+                void handleExportChat(event, target);
+              }}
+              onDelete={(event: MouseEvent, target: SqlChatListItem) => {
+                void handleDeleteChat(event, target);
+              }}
+            />
           {/if}
         {/each}
       </div>
     </div>
   {/key}
 
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     bind:this={separatorEl}
     role="separator"
@@ -1016,66 +903,12 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     style="height: {bottomHeight}px;"
     class="flex flex-col shrink-0 min-h-[80px] overflow-hidden"
   >
-    <div
-      class="rs-sidechat-toolbar flex items-center px-1 py-1.5 shrink-0 border-b border-darkborderc/40 gap-2 mb-2"
-    >
-      <button
-        class="text-textcolor2 hover:text-green-500 mr-1 cursor-pointer"
-        onclick={async () => {
-          const { exportAllChats } = await import("src/ts/process/chat/io");
-          await exportAllChats();
-        }}
-      >
-        <DownloadIcon size={18} />
-      </button>
-      <button
-        class="text-textcolor2 hover:text-green-500 mr-1 cursor-pointer"
-        onclick={async () => {
-          const { importChat } = await import("src/ts/process/chat/io");
-          await importChat();
-        }}
-      >
-        <HardDriveUploadIcon size={18} />
-      </button>
-      <button
-        class="text-textcolor2 hover:text-green-500 mr-1 cursor-pointer"
-        onclick={toggleEditMode}
-      >
-        <PencilIcon size={18} />
-      </button>
-      <button
-        class="text-textcolor2 hover:text-green-500 mr-1 cursor-pointer"
-        title={m.branchGraphTitle()}
-        onclick={async () => {
-          const targetChatId = activeSelection.chatId;
-          if (!targetChatId) return;
-          const { preLoadChat } =
-            await import("src/ts/process/coldstorage/coldstorage.svelte");
-          await preLoadChat({ full: true });
-          if (activeSelection.chatId !== targetChatId) return;
-          alertStore.set({
-            type: "branches",
-            msg: targetChatId,
-          });
-        }}
-      >
-        <SplitIcon size={18} />
-      </button>
-      <button
-        class="text-textcolor2 hover:text-green-500 mr-1 cursor-pointer"
-        onclick={() => {
-          $bookmarkListOpen = true;
-        }}
-      >
-        <BookmarkCheckIcon size={18} />
-      </button>
-      <button
-        class="ml-auto text-textcolor2 hover:text-green-500 mr-1 cursor-pointer"
-        onclick={() => void handleCreateFolder()}
-      >
-        <FolderPlusIcon size={18} />
-      </button>
-    </div>
+    <SideChatToolbar
+      onToggleEdit={toggleEditMode}
+      onCreateFolder={() => {
+        void handleCreateFolder();
+      }}
+    />
 
     <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5">
       {#if activeSelection.chaId !== "§playground"}
@@ -1086,7 +919,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
           <CheckInput
             check={groupChar?.orderByOrder ?? false}
             onChange={(v: boolean) =>
-              void updateActiveCharacter({ orderByOrder: v } as unknown as CharacterUpdate)}
+              void updateActiveGroup({ orderByOrder: v })}
             name={m.orderByOrder()}
           />
         </div>

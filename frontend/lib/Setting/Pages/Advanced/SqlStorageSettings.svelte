@@ -13,26 +13,16 @@
         type DbVendor,
         type NodeBackupConfig,
         type NodeBackupProgressEvent,
-        type NodeBackupFullSyncResult,
         type NodePostgresRevision,
         type NodePostgresServerConfig,
         type NodePostgresTokenUsage,
         type SqlVendorConnectionParams,
         type SqlVendorFormValues,
     } from 'src/ts/storage/sql/nodeStorageTypes'
-    import { encodeRisuSaveLegacy } from 'src/ts/storage/backup/risuSave'
+    import type { RemoteDatabaseConfig } from "@risuai/storage-remote/remoteDatabaseAdminClient"
+    import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts"
 
     let config = $state<NodePostgresServerConfig|null>(null)
-    let dbConfig = $state<{
-        vendor: DbVendor
-        enabled: boolean
-        configured: boolean
-        managedByEnvironment: boolean
-        params: Record<string, any>
-        storedVendor: DbVendor | null
-        revision: number | null
-        initialized: boolean
-    } | null>(null)
 
     // 폼에서 선택 중인 vendor (서버의 활성 vendor와 별개)
     let selectedVendor = $state<DbVendor>('postgres')
@@ -97,35 +87,101 @@
         return forageStorage.realStorage
     }
 
+    /**
+     * Coerces a numeric form parameter that may arrive as a string into a number.
+     * 문자열로 올 수 있는 숫자 폼 매개변수를 숫자로 변환합니다.
+     *
+     * @param value - Numeric value, numeric string, or `undefined`. 숫자, 숫자 문자열, 또는 `undefined`입니다.
+     * @param fallback - Value used when the input is missing or not finite. 입력이 없거나 유한하지 않을 때 사용할 값입니다.
+     * @returns Finite number, or the fallback. 유한한 숫자이며, 아니면 대체값입니다.
+     */
+    function coerceNumberValue(value: number | string | undefined, fallback: number): number {
+        if (typeof value === 'number') {
+            return Number.isFinite(value) && value !== 0 ? value : fallback
+        }
+        if (typeof value === 'string') {
+            const parsed = Number(value)
+            return Number.isFinite(parsed) && parsed !== 0 ? parsed : fallback
+        }
+        return fallback
+    }
+
+    /**
+     * Coerces a JSON value into a string.
+     * JSON 값을 문자열로 변환합니다.
+     *
+     * @param value - JSON value to coerce. 변환할 JSON 값입니다.
+     * @returns The string value, or an empty string for other JSON types. 문자열 값이며, 다른 JSON 유형이면 빈 문자열입니다.
+     */
+    function coerceJsonString(value: JsonValue | undefined): string {
+        return typeof value === 'string' ? value : ''
+    }
+
+    /**
+     * Coerces a JSON value into a finite number.
+     * JSON 값을 유한한 숫자로 변환합니다.
+     *
+     * @param value - JSON value to coerce. 변환할 JSON 값입니다.
+     * @param fallback - Value used when the input is missing or not finite. 입력이 없거나 유한하지 않을 때 사용할 값입니다.
+     * @returns Finite number, or the fallback. 유한한 숫자이며, 아니면 대체값입니다.
+     */
+    function coerceJsonNumber(value: JsonValue | undefined, fallback: number): number {
+        if (typeof value === 'number' || typeof value === 'string') {
+            return coerceNumberValue(value, fallback)
+        }
+        return fallback
+    }
+
+    /**
+     * Resolves the vendor whose form should be shown for a database configuration.
+     * 데이터베이스 구성에 표시할 제공자를 결정합니다.
+     *
+     * @param dbConfig - Database configuration from the server. 서버에서 받은 데이터베이스 구성입니다.
+     * @returns Vendor to show the form for. 폼을 표시할 제공자입니다.
+     */
+    function resolveEffectiveVendor(dbConfig: RemoteDatabaseConfig): DbVendor {
+        if (dbConfig.vendor === 'oracle' || dbConfig.storedVendor === 'oracle') {
+            return 'oracle'
+        }
+        if (dbConfig.vendor === 'azure' || dbConfig.storedVendor === 'azure') {
+            return 'azure'
+        }
+        return 'postgres'
+    }
+
+    /**
+     * Fills the vendor forms from a database configuration.
+     * 데이터베이스 구성에서 벤더 폼을 채웁니다.
+     *
+     * @param dbConfig - Database configuration from the server. 서버에서 받은 데이터베이스 구성입니다.
+     */
+    function applyDatabaseConfigToForm(dbConfig: RemoteDatabaseConfig): void {
+        vendorPoolMax = coerceNumberValue(dbConfig.params.poolMax, 10)
+        selectedVendor = resolveEffectiveVendor(dbConfig)
+        if (selectedVendor === 'oracle') {
+            oracleUser = dbConfig.params.user ?? ''
+            oracleTnsAlias = dbConfig.params.tnsAlias ?? ''
+            oracleWalletPath = dbConfig.params.walletPath ?? ''
+        } else if (selectedVendor === 'azure') {
+            azureHost = dbConfig.params.server ?? ''
+            azureDatabase = dbConfig.params.database ?? ''
+            azureUsername = dbConfig.params.user ?? ''
+            azurePort = coerceNumberValue(dbConfig.params.port, 1433)
+        } else {
+            connectionString = dbConfig.params.connectionString ?? ''
+        }
+    }
+
     async function refresh() {
         busy = true
         loadError = ''
         try {
             const storage = getNodeStorage()
-            // 레거시 /api/postgres-config (호환성)
             config = await storage.sql.getServerConfig()
             poolMax = config.poolMax
-            // 범용 /api/db-config
             try {
-                dbConfig = await storage.sql.getDatabaseConfig()
-                vendorPoolMax = dbConfig.params?.poolMax || 10
-                selectedVendor = dbConfig.vendor || dbConfig.storedVendor || 'postgres'
-                // vendor별 폼 채우기 (마스킹된 값은 그대로 표시, 비밀번호는 빈 칸)
-                if (dbConfig.params) {
-                    if (dbConfig.vendor === 'oracle' || dbConfig.storedVendor === 'oracle') {
-                        oracleUser = dbConfig.params.user || ''
-                        oracleTnsAlias = dbConfig.params.tnsAlias || ''
-                        oracleWalletPath = dbConfig.params.walletPath || ''
-                    } else if (dbConfig.vendor === 'azure' || dbConfig.storedVendor === 'azure') {
-                        azureHost = dbConfig.params.server || ''
-                        azureDatabase = dbConfig.params.database || ''
-                        azureUsername = dbConfig.params.user || ''
-                        azurePort = dbConfig.params.port || 1433
-                    } else if (dbConfig.vendor === 'postgres' || !dbConfig.vendor) {
-                        connectionString = dbConfig.params.connectionString || ''
-                    }
-                }
-            } catch (e) {
+                applyDatabaseConfigToForm(await storage.sql.getDatabaseConfig())
+            } catch {
                 // /api/db-config 미지원 서버일 수 있음 - 레거시 폼으로 폴백
             }
             revisions = config.enabled ? await storage.sql.revision.list(20) : []
@@ -147,13 +203,20 @@
             alertNormal(m.postgresRestoreSuccess())
             setTimeout(() => location.reload(), 300)
         } catch (error) {
-            alertError(error)
+            await alertError(error)
             busy = false
         }
     }
 
-    function buildParams(vendor: DbVendor): SqlVendorConnectionParams {
-        const values: SqlVendorFormValues = {
+    /**
+     * Collects the primary form values for one vendor.
+     * 하나의 벤더에 대한 기본 폼 값을 수집합니다.
+     *
+     * @param vendor - Selected database vendor. 선택한 데이터베이스 벤더입니다.
+     * @returns Form values for the vendor. 벤더용 폼 값입니다.
+     */
+    function getPrimaryFormValues(vendor: DbVendor): SqlVendorFormValues {
+        return {
             connectionString,
             server: azureHost,
             database: azureDatabase,
@@ -165,7 +228,10 @@
             port: azurePort,
             poolMax: vendor === 'postgres' ? poolMax : vendorPoolMax,
         }
-        return buildSqlVendorParams(vendor, values)
+    }
+
+    function buildParams(vendor: DbVendor): SqlVendorConnectionParams {
+        return buildSqlVendorParams(vendor, getPrimaryFormValues(vendor))
     }
 
     async function applyConfiguration() {
@@ -175,24 +241,10 @@
         const vendor: DbVendor = selectedVendor
         const params = buildParams(vendor)
 
-        if(!isSqlVendorParamsComplete(vendor, {
-            connectionString,
-            server: azureHost,
-            database: azureDatabase,
-            user: vendor === 'oracle' ? oracleUser : azureUsername,
-            password: vendor === 'oracle' ? oraclePassword : azurePassword,
-            tnsAlias: oracleTnsAlias,
-            walletPath: oracleWalletPath,
-            walletPassword: oracleWalletPassword,
-            port: azurePort,
-            poolMax: vendor === 'postgres' ? poolMax : vendorPoolMax,
-        })){
-            alertError(m.sqlConfigIncomplete())
+        if(!isSqlVendorParamsComplete(vendor, getPrimaryFormValues(vendor))){
+            await alertError(m.sqlConfigIncomplete())
             return
         }
-
-        // 비밀번호 필드가 빈 값이면 기존 비밀번호 유지 안 됨 - 사용자가 다시 입력해야 함
-        // (보안: 마스킹된 값을 클라이언트에 내려주지 않으므로)
 
         if(!await alertConfirm(m.postgresApplyConfirm())){
             return
@@ -201,12 +253,11 @@
         busy = true
         try {
             const storage = getNodeStorage()
-
             await storage.sql.applyDatabaseConfig(vendor, params, migrate)
             alertNormal(m.postgresApplySuccess())
             setTimeout(() => location.reload(), 300)
         } catch (error) {
-            alertError(error)
+            await alertError(error)
             busy = false
         }
     }
@@ -217,19 +268,8 @@
         }
         const vendor: DbVendor = selectedVendor
         const params = buildParams(vendor)
-        if(!isSqlVendorParamsComplete(vendor, {
-            connectionString,
-            server: azureHost,
-            database: azureDatabase,
-            user: vendor === 'oracle' ? oracleUser : azureUsername,
-            password: vendor === 'oracle' ? oraclePassword : azurePassword,
-            tnsAlias: oracleTnsAlias,
-            walletPath: oracleWalletPath,
-            walletPassword: oracleWalletPassword,
-            port: azurePort,
-            poolMax: vendor === 'postgres' ? poolMax : vendorPoolMax,
-        })){
-            alertError(m.sqlConfigIncomplete())
+        if(!isSqlVendorParamsComplete(vendor, getPrimaryFormValues(vendor))){
+            await alertError(m.sqlConfigIncomplete())
             return
         }
         busy = true
@@ -238,10 +278,10 @@
             if (result.success) {
                 alertNormal(m.sqlConnectionSuccess())
             } else {
-                alertError(result.error || m.sqlConnectionFailed())
+                await alertError(result.error || m.sqlConnectionFailed())
             }
         } catch (error) {
-            alertError(error)
+            await alertError(error)
         } finally {
             busy = false
         }
@@ -268,8 +308,79 @@
         return buildSqlVendorParams(vendor, getBackupFormValues(vendor))
     }
 
+    /**
+     * Converts vendor connection parameters into a JSON object for backup configuration.
+     * 백업 구성용 JSON 객체로 벤더 연결 매개변수를 변환합니다.
+     *
+     * @param params - Vendor connection parameters. 벤더 연결 매개변수입니다.
+     * @returns JSON object containing only defined parameters. 정의된 매개변수만 담은 JSON 객체입니다.
+     */
+    /**
+     * Converts the string fields of vendor connection parameters into a JSON object.
+     * 벤더 연결 매개변수의 문자열 필드를 JSON 객체로 변환합니다.
+     *
+     * @param params - Vendor connection parameters. 벤더 연결 매개변수입니다.
+     * @returns JSON object containing only defined string parameters. 정의된 문자열 매개변수만 담은 JSON 객체입니다.
+     */
+    function toBackupStringParams(params: SqlVendorConnectionParams): JsonObject {
+        const result: JsonObject = {}
+        if (params.connectionString !== undefined) result.connectionString = params.connectionString
+        if (params.server !== undefined) result.server = params.server
+        if (params.database !== undefined) result.database = params.database
+        if (params.user !== undefined) result.user = params.user
+        if (params.password !== undefined) result.password = params.password
+        if (params.tnsAlias !== undefined) result.tnsAlias = params.tnsAlias
+        if (params.walletPath !== undefined) result.walletPath = params.walletPath
+        if (params.walletPassword !== undefined) result.walletPassword = params.walletPassword
+        return result
+    }
+
+    /**
+     * Converts the numeric fields of vendor connection parameters into a JSON object.
+     * 벤더 연결 매개변수의 숫자 필드를 JSON 객체로 변환합니다.
+     *
+     * @param params - Vendor connection parameters. 벤더 연결 매개변수입니다.
+     * @returns JSON object containing only defined numeric parameters. 정의된 숫자 매개변수만 담은 JSON 객체입니다.
+     */
+    function toBackupNumericParams(params: SqlVendorConnectionParams): JsonObject {
+        const result: JsonObject = {}
+        if (params.port !== undefined) result.port = params.port
+        if (params.poolMax !== undefined) result.poolMax = params.poolMax
+        return result
+    }
+
+    function toBackupParamsJson(params: SqlVendorConnectionParams): JsonObject {
+        return { ...toBackupStringParams(params), ...toBackupNumericParams(params) }
+    }
+
     function isBackupParamsComplete(vendor: DbVendor): boolean {
         return isSqlVendorParamsComplete(vendor, getBackupFormValues(vendor))
+    }
+
+    /**
+     * Fills the backup forms from a configured backup status.
+     * 구성된 백업 상태로 백업 폼을 채웁니다.
+     *
+     * @param backupConfig - Backup status from the server. 서버에서 받은 백업 상태입니다.
+     */
+    function applyBackupConfigToForm(backupConfig: NodeBackupConfig): void {
+        backupVendor = backupConfig.vendor
+        const p = backupConfig.params
+        backupPgConnectionString = coerceJsonString(p.connectionString)
+        backupPoolMax = coerceJsonNumber(p.poolMax, 10)
+        if (backupConfig.vendor === 'oracle') {
+            backupOracleUser = coerceJsonString(p.user)
+            backupOracleTnsAlias = coerceJsonString(p.tnsAlias)
+            backupOracleWalletPath = coerceJsonString(p.walletPath)
+        } else if (backupConfig.vendor === 'azure') {
+            backupAzureHost = coerceJsonString(p.server)
+            backupAzureDatabase = coerceJsonString(p.database)
+            backupAzureUsername = coerceJsonString(p.user)
+            backupAzurePort = coerceJsonNumber(p.port, 1433)
+        }
+        backupMirroring = backupConfig.mirroring.enabled
+        backupSnapshotEnabled = backupConfig.snapshot.enabled
+        backupSnapshotInterval = backupConfig.snapshot.intervalMinutes || 60
     }
 
     async function refreshBackup() {
@@ -277,23 +388,7 @@
         try {
             backup = await getNodeStorage().sql.getBackupStatus()
             if (backup.configured && backup.vendor) {
-                backupVendor = backup.vendor
-                const p = backup.params || {}
-                backupPgConnectionString = p.connectionString || ''
-                backupPoolMax = p.poolMax || 10
-                if (backup.vendor === 'oracle') {
-                    backupOracleUser = p.user || ''
-                    backupOracleTnsAlias = p.tnsAlias || ''
-                    backupOracleWalletPath = p.walletPath || ''
-                } else if (backup.vendor === 'azure') {
-                    backupAzureHost = p.server || ''
-                    backupAzureDatabase = p.database || ''
-                    backupAzureUsername = p.user || ''
-                    backupAzurePort = p.port || 1433
-                }
-                backupMirroring = Boolean(backup.mirroring?.enabled)
-                backupSnapshotEnabled = Boolean(backup.snapshot?.enabled)
-                backupSnapshotInterval = backup.snapshot?.intervalMinutes || 60
+                applyBackupConfigToForm(backup)
             }
         } catch (error) {
             // /api/db-backup 미지원(구버전) 서버일 수 있음
@@ -304,11 +399,11 @@
 
     async function testBackupConnection() {
         if (!backupVendor) {
-            alertError(m.sqlSelectVendorFirst())
+            await alertError(m.sqlSelectVendorFirst())
             return
         }
         if (!isBackupParamsComplete(backupVendor)) {
-            alertError(m.sqlConfigIncomplete())
+            await alertError(m.sqlConfigIncomplete())
             return
         }
         backupTesting = true
@@ -317,10 +412,10 @@
             if (result.success) {
                 alertNormal(m.sqlConnectionSuccess())
             } else {
-                alertError(result.error || m.sqlConnectionFailed())
+                await alertError(result.error || m.sqlConnectionFailed())
             }
         } catch (error) {
-            alertError(error)
+            await alertError(error)
         } finally {
             backupTesting = false
         }
@@ -328,11 +423,11 @@
 
     async function applyBackupConfiguration() {
         if (!backupVendor) {
-            alertError(m.sqlSelectVendorFirst())
+            await alertError(m.sqlSelectVendorFirst())
             return
         }
         if (!isBackupParamsComplete(backupVendor)) {
-            alertError(m.sqlConfigIncomplete())
+            await alertError(m.sqlConfigIncomplete())
             return
         }
         if (!await alertConfirm(m.sqlBackupApplyConfirm())) {
@@ -342,14 +437,14 @@
         try {
             backup = await getNodeStorage().sql.configureBackup({
                 vendor: backupVendor,
-                params: buildBackupParams(backupVendor),
+                params: toBackupParamsJson(buildBackupParams(backupVendor)),
                 mirroring: { enabled: backupMirroring },
                 snapshot: { enabled: backupSnapshotEnabled, intervalMinutes: backupSnapshotInterval },
             })
             alertNormal(m.sqlBackupApplySuccess())
             await refreshBackup()
         } catch (error) {
-            alertError(error)
+            await alertError(error)
         } finally {
             backupApplying = false
         }
@@ -366,13 +461,13 @@
             message: m.sqlBackupProgressReading(),
         }
         try {
-            const result = await getNodeStorage().sql.resyncBackup((event) => {
+            await getNodeStorage().sql.resyncBackup((event) => {
                 backupProgressData = event
             })
             alertNormal(m.sqlBackupResyncSuccess())
             await refreshBackup()
         } catch (error) {
-            alertError(error)
+            await alertError(error)
         } finally {
             backupResyncing = false
             setTimeout(() => {
@@ -393,18 +488,24 @@
             backupVendor = null
             await refreshBackup()
         } catch (error) {
-            alertError(error)
+            await alertError(error)
         } finally {
             backupRemoving = false
         }
     }
 
-    const backupVendorLabel = $derived(
-        backupVendor === 'oracle' ? m.sqlVendorOracle() :
-        backupVendor === 'azure' ? m.sqlVendorAzure() :
-        backupVendor === 'postgres' ? m.sqlVendorPostgres() :
-        ''
-    )
+    /**
+     * Returns the localized label for a database vendor.
+     * 데이터베이스 벤더의 현지화된 라벨을 반환합니다.
+     *
+     * @param vendor - Database vendor to label. 라벨을 표시할 데이터베이스 벤더입니다.
+     * @returns Localized vendor label. 현지화된 벤더 라벨입니다.
+     */
+    function vendorLabel(vendor: DbVendor): string {
+        if (vendor === 'oracle') return m.sqlVendorOracle()
+        if (vendor === 'azure') return m.sqlVendorAzure()
+        return m.sqlVendorPostgres()
+    }
 
     function formatBackupTime(value: string | null | undefined) {
         if (!value) return m.sqlBackupNever()
@@ -412,10 +513,12 @@
     }
 
     onMount(() => {
-        refresh()
-        refreshBackup()
+        void refresh()
+        void refreshBackup()
     })
 </script>
+
+
 
 <section class="mt-5 rounded-lg border border-darkborderc bg-darkbg/40 p-4 text-textcolor">
     <div class="flex flex-wrap items-center justify-between gap-2">
@@ -426,9 +529,7 @@
         <div class="flex items-center gap-2">
             {#if config?.enabled}
                 <span class="rounded-full bg-bgcolor/60 px-2 py-1 text-xs text-textcolor2">
-                    {config.vendor === 'oracle' ? m.sqlVendorOracle() :
-                     config.vendor === 'azure' ? m.sqlVendorAzure() :
-                     m.sqlVendorPostgres()}
+                    {vendorLabel(config.vendor)}
                 </span>
             {/if}
             {#if config}
@@ -481,28 +582,13 @@
             <label class="mt-4 block text-sm text-textcolor2" for="postgres-connection-string">
                 {m.postgresConnectionString()}
             </label>
-            <TextInput
-                id="postgres-connection-string"
-                bind:value={connectionString}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                placeholder={config.connectionDisplay || 'postgresql://user:password@host:5432/database'}
-                className="mt-1"
-            />
+<TextInput id="postgres-connection-string" bind:value={connectionString} fullwidth={true} disabled={config.managedByEnvironment} placeholder={config.connectionDisplay || 'postgresql://user:password@host:5432/database'} className="mt-1" />
             <p class="mt-1 text-xs text-textcolor2">{m.postgresConnectionSecurity()}</p>
 
             <label class="mt-4 block text-sm text-textcolor2" for="postgres-pool-size">
                 {m.postgresPoolSize()}
             </label>
-            <NumberInput
-                id="postgres-pool-size"
-                bind:value={poolMax}
-                min={1}
-                max={100}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                className="mt-1"
-            />
+<NumberInput id="postgres-pool-size" bind:value={poolMax} min={1} max={100} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1" />
         {/if}
 
         <!-- ── Oracle 폼 ── -->
@@ -510,72 +596,32 @@
             <label class="mt-4 block text-sm text-textcolor2" for="oracle-user">
                 {m.oracleUser()}
             </label>
-            <TextInput
-                id="oracle-user"
-                bind:value={oracleUser}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                className="mt-1"
-            />
+<TextInput id="oracle-user" bind:value={oracleUser} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1" />
 
             <label class="mt-4 block text-sm text-textcolor2" for="oracle-password">
                 {m.oraclePassword()}
             </label>
-            <TextInput
-                id="oracle-password"
-                bind:value={oraclePassword}
-                hideText={true}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                className="mt-1"
-            />
+<TextInput id="oracle-password" bind:value={oraclePassword} hideText={true} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1" />
 
             <label class="mt-4 block text-sm text-textcolor2" for="oracle-tns-alias">
                 {m.oracleTnsAlias()}
             </label>
-            <TextInput
-                id="oracle-tns-alias"
-                bind:value={oracleTnsAlias}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                className="mt-1"
-            />
+<TextInput id="oracle-tns-alias" bind:value={oracleTnsAlias} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1" />
 
             <label class="mt-4 block text-sm text-textcolor2" for="oracle-wallet-path">
                 {m.oracleWalletPath()}
             </label>
-            <TextInput
-                id="oracle-wallet-path"
-                bind:value={oracleWalletPath}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                className="mt-1"
-            />
+<TextInput id="oracle-wallet-path" bind:value={oracleWalletPath} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1" />
 
             <label class="mt-4 block text-sm text-textcolor2" for="oracle-wallet-password">
                 {m.oracleWalletPassword()}
             </label>
-            <TextInput
-                id="oracle-wallet-password"
-                bind:value={oracleWalletPassword}
-                hideText={true}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                className="mt-1"
-            />
+<TextInput id="oracle-wallet-password" bind:value={oracleWalletPassword} hideText={true} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1" />
 
             <label class="mt-4 block text-sm text-textcolor2" for="oracle-pool-size">
                 {m.postgresPoolSize()}
             </label>
-            <NumberInput
-                id="oracle-pool-size"
-                bind:value={vendorPoolMax}
-                min={1}
-                max={100}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                className="mt-1"
-            />
+<NumberInput id="oracle-pool-size" bind:value={vendorPoolMax} min={1} max={100} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1" />
         {/if}
 
         <!-- ── Azure 폼 ── -->
@@ -583,74 +629,32 @@
             <label class="mt-4 block text-sm text-textcolor2" for="azure-host">
                 {m.azureHost()}
             </label>
-            <TextInput
-                id="azure-host"
-                bind:value={azureHost}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                placeholder="server.database.windows.net"
-                className="mt-1"
-            />
+<TextInput id="azure-host" bind:value={azureHost} fullwidth={true} disabled={config.managedByEnvironment} placeholder="server.database.windows.net" className="mt-1" />
 
             <label class="mt-4 block text-sm text-textcolor2" for="azure-database">
                 {m.azureDatabase()}
             </label>
-            <TextInput
-                id="azure-database"
-                bind:value={azureDatabase}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                className="mt-1"
-            />
+<TextInput id="azure-database" bind:value={azureDatabase} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1" />
 
             <label class="mt-4 block text-sm text-textcolor2" for="azure-username">
                 {m.azureUsername()}
             </label>
-            <TextInput
-                id="azure-username"
-                bind:value={azureUsername}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                className="mt-1"
-            />
+<TextInput id="azure-username" bind:value={azureUsername} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1" />
 
             <label class="mt-4 block text-sm text-textcolor2" for="azure-password">
                 {m.azurePassword()}
             </label>
-            <TextInput
-                id="azure-password"
-                bind:value={azurePassword}
-                hideText={true}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                className="mt-1"
-            />
+<TextInput id="azure-password" bind:value={azurePassword} hideText={true} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1" />
 
             <label class="mt-4 block text-sm text-textcolor2" for="azure-port">
                 {m.azurePort()}
             </label>
-            <NumberInput
-                id="azure-port"
-                bind:value={azurePort}
-                min={1}
-                max={65535}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                className="mt-1"
-            />
+<NumberInput id="azure-port" bind:value={azurePort} min={1} max={65535} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1" />
 
             <label class="mt-4 block text-sm text-textcolor2" for="azure-pool-size">
                 {m.postgresPoolSize()}
             </label>
-            <NumberInput
-                id="azure-pool-size"
-                bind:value={vendorPoolMax}
-                min={1}
-                max={100}
-                fullwidth={true}
-                disabled={config.managedByEnvironment}
-                className="mt-1"
-            />
+<NumberInput id="azure-pool-size" bind:value={vendorPoolMax} min={1} max={100} fullwidth={true} disabled={config.managedByEnvironment} className="mt-1" />
         {/if}
 
         {#if config.enabled}
@@ -684,7 +688,7 @@
                     <p class="mt-3 text-sm text-textcolor2">{m.postgresTokenUsageEmpty()}</p>
                 {:else}
                     <div class="mt-3 max-h-72 space-y-2 overflow-y-auto">
-                        {#each tokenUsage as usage}
+                        {#each tokenUsage as usage, tokenIndex (tokenIndex)}
                             <div class="flex items-center justify-between gap-3 rounded-md border border-darkborderc bg-bgcolor/30 p-2">
                                 <div class="min-w-0 text-xs">
                                     <div class="font-medium text-textcolor">{usage.model}</div>
@@ -709,7 +713,7 @@
                     <p class="mt-3 text-sm text-textcolor2">{m.postgresHistoryEmpty()}</p>
                 {:else}
                     <div class="mt-3 max-h-72 space-y-2 overflow-y-auto">
-                        {#each revisions as revision}
+                        {#each revisions as revision (revision.id)}
                             <div class="flex items-center justify-between gap-3 rounded-md border border-darkborderc bg-bgcolor/30 p-2">
                                 <div class="min-w-0 text-xs">
                                     <div class="font-medium text-textcolor">
@@ -783,13 +787,7 @@
             <label class="mt-4 block text-sm text-textcolor2" for="backup-pg-connection-string">
                 {m.postgresConnectionString()}
             </label>
-            <TextInput
-                id="backup-pg-connection-string"
-                bind:value={backupPgConnectionString}
-                fullwidth={true}
-                placeholder="postgresql://user:password@host:5432/database"
-                className="mt-1"
-            />
+<TextInput id="backup-pg-connection-string" bind:value={backupPgConnectionString} fullwidth={true} placeholder="postgresql://user:password@host:5432/database" className="mt-1" />
         {:else if backupVendor === 'oracle'}
             <label class="mt-4 block text-sm text-textcolor2" for="backup-oracle-user">{m.oracleUser()}</label>
             <TextInput id="backup-oracle-user" bind:value={backupOracleUser} fullwidth={true} className="mt-1" />
@@ -840,14 +838,7 @@
                     <label class="block text-sm text-textcolor2" for="backup-snapshot-interval">
                         {m.sqlBackupSnapshotInterval()}
                     </label>
-                    <NumberInput
-                        id="backup-snapshot-interval"
-                        bind:value={backupSnapshotInterval}
-                        min={5}
-                        max={1440}
-                        fullwidth={true}
-                        className="mt-1"
-                    />
+<NumberInput id="backup-snapshot-interval" bind:value={backupSnapshotInterval} min={5} max={1440} fullwidth={true} className="mt-1" />
                 </div>
             {/if}
         </div>

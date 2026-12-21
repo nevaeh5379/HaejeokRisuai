@@ -1,13 +1,9 @@
 <script lang="ts">
     import {
-        AlertCircleIcon,
-        CheckCircle2Icon,
-        InfoIcon,
         LayersIcon,
         RefreshCwIcon,
         RotateCcwIcon,
         ShieldCheckIcon,
-        TableIcon,
         XIcon
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
@@ -65,7 +61,7 @@
 
     $effect(() => {
         if (open && revision) {
-            loadPreview()
+            void loadPreview()
         } else {
             preview = null
         }
@@ -80,15 +76,13 @@
             onSuccess?.()
             setTimeout(() => location.reload(), 300)
         } catch (err) {
-            alertError(err)
+            void alertError(err)
             restoring = false
         }
     }
 </script>
 
 {#if open && revision}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
         class="fixed inset-0 z-60 flex items-center justify-center bg-black/70 backdrop-blur-xs p-3 sm:p-5 animate-in fade-in duration-200"
         onclick={onClose}
@@ -173,13 +167,13 @@
                         </div>
 
                         <!-- Affected Tables List -->
-                        {#if preview.affectedTables && preview.affectedTables.length > 0}
+                        {#if preview.affectedTables.length > 0}
                             <div class="rounded-xl border border-darkborderc bg-darkbg/50 p-3 space-y-2">
                                 <span class="text-xs font-semibold text-textcolor block">
                                     {m.dbHistoryRestoreAffectedTables()} ({preview.affectedTables.length})
                                 </span>
                                 <div class="divide-y divide-darkborderc/40 text-xs font-mono max-h-48 overflow-y-auto scrollbar-thin">
-                                    {#each preview.affectedTables as table}
+                                    {#each preview.affectedTables as table (table.tableName)}
                                         <div class="py-1.5 flex items-center justify-between gap-2">
                                             <span class="text-textcolor font-medium">{table.tableName}</span>
                                             <div class="flex items-center gap-2 text-[11px]">

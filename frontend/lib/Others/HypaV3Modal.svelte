@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import { ChevronUpIcon, ChevronDownIcon } from "@lucide/svelte";
 import { summarize } from "src/ts/process/memory/hypav3";
   import type { SerializableHypaV3Data, SerializableSummary } from "@risuai/protocol/domain/hypaV3Data.ts";
@@ -114,9 +115,8 @@ import { summarize } from "src/ts/process/memory/hypav3";
 
     if (hasUncategorized) {
       return [uncategorized, ...savedCategories.filter(c => c.id !== "")];
-    } else {
-      return [uncategorized, ...savedCategories];
     }
+    return [uncategorized, ...savedCategories];
   })());
 
   let summaryItemStateMap = new WeakMap<SerializableSummary, SummaryItemState>();
@@ -148,7 +148,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
 
   let bulkEditState = $state<BulkEditState>({
     isEnabled: false,
-    selectedSummaries: new Set(),
+    selectedSummaries: new SvelteSet(),
     selectedCategory: "",
     bulkSelectInput: "",
   });
@@ -160,19 +160,19 @@ import { summarize } from "src/ts/process/memory/hypav3";
   });
 
   let uiState = $state<UIState>({
-    collapsedSummaries: new Set(),
+    collapsedSummaries: new SvelteSet(),
     dropdownOpen: false,
   });
 
   $effect.pre(() => {
-    hypaV3Data?.summaries?.length;
-    filterSelected;
+    void hypaV3Data.summaries.length;
+    void filterSelected;
 
     untrack(() => {
       expandedMessageState = null;
       searchState = null;
       
-      uiState.collapsedSummaries = new Set(hypaV3Data.summaries.map((_, index) => index));
+      uiState.collapsedSummaries = new SvelteSet(hypaV3Data.summaries.map((_, index) => index));
     });
   });
 
@@ -195,7 +195,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
   });
 
   function handleToggleSummarySelection(summaryIndex: number) {
-    const newSelection = new Set(bulkEditState.selectedSummaries);
+    const newSelection = new SvelteSet(bulkEditState.selectedSummaries);
     if (newSelection.has(summaryIndex)) {
       newSelection.delete(summaryIndex);
     } else {
@@ -210,7 +210,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
   }
 
   // Search functionality
-  function onSearch(e: KeyboardEvent) {
+  function onSearch(e: { key: string; shiftKey?: boolean }) {
     if (e.key === "Enter") {
       if (!searchState || !searchState.query.trim()) return;
 
@@ -300,7 +300,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
         mergedChatMemos.push(...summary.chatMemos);
       }
 
-      const uniqueChatMemos = [...new Set(mergedChatMemos)];
+      const uniqueChatMemos = [...new SvelteSet(mergedChatMemos)];
 
       const resummary = await summarize(oaiMessages, true);
 
@@ -320,7 +320,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
     }
   }
 
-  async function applyBulkResummary() {
+  function applyBulkResummary() {
     if (!bulkResummaryState || !bulkResummaryState.result) return;
 
     const sortedIndices = bulkResummaryState.selectedIndices;
@@ -338,10 +338,10 @@ import { summarize } from "src/ts/process/memory/hypav3";
       hypaV3Data.summaries.splice(sortedIndices[i], 1);
     }
     
-    uiState.collapsedSummaries = new Set(hypaV3Data.summaries.map((_, index) => index));
+    uiState.collapsedSummaries = new SvelteSet(hypaV3Data.summaries.map((_, index) => index));
     
     bulkResummaryState = null;
-    bulkEditState.selectedSummaries = new Set();
+    bulkEditState.selectedSummaries = new SvelteSet();
   }
 
   async function rerollBulkResummary() {
@@ -386,7 +386,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
 
   function cancelBulkResummary() {
     bulkResummaryState = null;
-    bulkEditState.selectedSummaries = new Set();
+    bulkEditState.selectedSummaries = new SvelteSet();
   }
 
   async function toggleBulkResummaryTranslation(regenerate: boolean = false) {
@@ -434,12 +434,12 @@ import { summarize } from "src/ts/process/memory/hypav3";
   function handleToggleBulkEditMode() {
     bulkEditState.isEnabled = !bulkEditState.isEnabled;
     if (!bulkEditState.isEnabled) {
-      bulkEditState.selectedSummaries = new Set();
+      bulkEditState.selectedSummaries = new SvelteSet();
     }
   }
 
   function handleBulkEditClearSelection() {
-    bulkEditState.selectedSummaries = new Set();
+    bulkEditState.selectedSummaries = new SvelteSet();
   }
 
   function handleBulkEditUpdateSelectedCategory(categoryId: string) {
@@ -467,7 +467,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
 
     selectedIndices.forEach(index => {
       const summary = hypaV3Data.summaries[index];
-      hasNonImportant ? summary.isImportant = true : summary.isImportant = false;
+      summary.isImportant = hasNonImportant;
     });
     handleBulkEditClearSelection();
   }
@@ -476,7 +476,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
     if (!bulkEditState.bulkSelectInput.trim()) return;
     
     const newSelection = parseSelectionInput(bulkEditState.bulkSelectInput, hypaV3Data.summaries.length);
-    const filteredSelection = new Set<number>();
+    const filteredSelection = new SvelteSet<number>();
     
     for (const index of newSelection) {
       if (shouldShowSummary(hypaV3Data.summaries[index], index, filterState.showImportantOnly, filterState.selectedCategoryFilter)) {
@@ -497,7 +497,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
   }
 
   function handleToggleCollapse(summaryIndex: number) {
-    const newCollapsed = new Set(uiState.collapsedSummaries);
+    const newCollapsed = new SvelteSet(uiState.collapsedSummaries);
     if (newCollapsed.has(summaryIndex)) {
       newCollapsed.delete(summaryIndex);
     } else {
@@ -608,11 +608,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
   function scrollToSelection(textarea: HTMLTextAreaElement) {
     const { selectionStart, selectionEnd } = textarea;
 
-    if (
-      selectionStart === null ||
-      selectionEnd === null ||
-      selectionStart === selectionEnd
-    ) {
+    if (selectionStart === selectionEnd) {
       return; // Exit if there is no selected text
     }
 
@@ -724,10 +720,6 @@ import { summarize } from "src/ts/process/memory/hypav3";
     }
   }
 
-  type DualActionParams = {
-    onMainAction?: () => void;
-    onAlternativeAction?: () => void;
-  };
 </script>
 
 <!-- Modal Backdrop -->
@@ -814,7 +806,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
                   class="w-full"
                   onsubmit={(e) => {
                     e.preventDefault();
-                    onSearch({ key: "Enter" } as KeyboardEvent);
+                    onSearch({ key: "Enter" });
                   }}
                 >
                   <input
@@ -847,7 +839,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
                 class="p-2 transition-colors text-zinc-400 hover:text-zinc-200"
                 tabindex="-1"
                 onclick={() => {
-                  onSearch({ shiftKey: true, key: "Enter" } as KeyboardEvent);
+                  onSearch({ shiftKey: true, key: "Enter" });
                 }}
               >
                 <ChevronUpIcon class="w-6 h-6" />
@@ -858,7 +850,7 @@ import { summarize } from "src/ts/process/memory/hypav3";
                 class="p-2 transition-colors text-zinc-400 hover:text-zinc-200"
                 tabindex="-1"
                 onclick={() => {
-                  onSearch({ key: "Enter" } as KeyboardEvent);
+                  onSearch({ key: "Enter" });
                 }}
               >
                 <ChevronDownIcon class="w-6 h-6" />

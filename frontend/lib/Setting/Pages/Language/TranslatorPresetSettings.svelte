@@ -28,12 +28,33 @@
         "translatorPrompt",
         "translatorMaxResponse",
     ] as const;
-    const settingsDefaults = {
-        translatorPresets: [] as TranslatorPreset[],
+    const settingsDefaults: {
+        translatorPresets: TranslatorPreset[];
+        translatorPresetId: number;
+        translatorPrompt: string;
+        translatorMaxResponse: number;
+    } = {
+        translatorPresets: [],
         translatorPresetId: 0,
         translatorPrompt: "",
         translatorMaxResponse: 1000,
     };
+
+    type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
+
+    /**
+     * Resolves the active preset ID, falling back to the first preset.
+     * 활성 프리셋 ID를 찾고, 없으면 첫 번째 프리셋으로 대체합니다.
+     *
+     * @param sql - SQL storage handle. SQL 저장소 핸들입니다.
+     * @returns Active or first preset ID, or `null` when none exists. 활성 또는 첫 번째 프리셋 ID이며, 없으면 `null`입니다.
+     */
+    async function resolveActivePresetId(sql: SqlStorage): Promise<string | null> {
+        const active = await sql.preset.active.get();
+        if (active !== null) return active.id;
+        const first = await sql.preset.list({ offset: 0, limit: 1 });
+        return first.length > 0 ? first[0].id : null;
+    }
     const settingsQuery = createSqlQuery({
         query: async () => {
             trackSettingKeys(settingsKeys);
@@ -49,14 +70,10 @@
         domains: ["preset"],
         query: async () => {
             const sql = await getSqlStorage();
-            const active = await sql.preset.active.get();
-            const targetId =
-                active?.id ??
-                (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-                null;
-            if (!targetId) return 300;
+            const targetId = await resolveActivePresetId(sql);
+            if (targetId === null) return 300;
             const fields = await sql.preset.read(targetId, "maxResponse");
-            return fields.maxResponse ?? 300;
+            return fields.maxResponse;
         },
     });
 
@@ -79,8 +96,8 @@
         const normalized = normalizeTranslatorPresetState({
             translatorPresets: nextPresets.map((preset) => ({ ...preset })),
             translatorPresetId: nextPresetId,
-            translatorPrompt: settings.translatorPrompt ?? "",
-            translatorMaxResponse: settings.translatorMaxResponse ?? 1000,
+            translatorPrompt: settings.translatorPrompt,
+            translatorMaxResponse: settings.translatorMaxResponse,
         });
         const normalizedPresets = normalized.translatorPresets;
         const normalizedId = normalized.translatorPresetId;
@@ -108,9 +125,9 @@
      * @param value - New prompt text. 새 프롬프트 텍스트입니다.
      */
     async function updatePresetPrompt(index: number, value: string): Promise<void> {
+        if (index < 0 || index >= translatorPresets.length) return;
         const presets = translatorPresets.map((preset) => ({ ...preset }));
         const preset = presets[index];
-        if (!preset) return;
         preset.prompt = value;
         await persistTranslatorState(presets, translatorPresetId);
     }
@@ -123,31 +140,27 @@
      */
     async function updateMaxResponse(value: number): Promise<void> {
         const sql = await getSqlStorage();
-        const active = await sql.preset.active.get();
-        const targetId =
-            active?.id ??
-            (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-            null;
-        if (!targetId) return;
+        const targetId = await resolveActivePresetId(sql);
+        if (targetId === null) return;
         await sql.preset.update(targetId, { maxResponse: value });
     }
 
     $effect(() => {
         if (settingsQuery.data == null) return;
         const incoming = normalizeTranslatorPresetState({
-            translatorPresets: (settings.translatorPresets ?? []).map((preset) => ({
+            translatorPresets: settings.translatorPresets.map((preset) => ({
                 name: preset.name,
                 prompt: preset.prompt,
                 maxResponse: preset.maxResponse,
             })),
-            translatorPresetId: settings.translatorPresetId ?? 0,
-            translatorPrompt: settings.translatorPrompt ?? "",
-            translatorMaxResponse: settings.translatorMaxResponse ?? 1000,
+            translatorPresetId: settings.translatorPresetId,
+            translatorPrompt: settings.translatorPrompt,
+            translatorMaxResponse: settings.translatorMaxResponse,
         });
         const incomingJson = JSON.stringify([
             incoming.translatorPresets,
             incoming.translatorPresetId,
-        ]) ?? "";
+        ]);
         if (!untrack(() => hydrated)) {
             translatorPresets = incoming.translatorPresets.map((preset) => ({ ...preset }));
             translatorPresetId = incoming.translatorPresetId;
@@ -156,7 +169,7 @@
         }
         if (pendingWrites > 0) return;
         const localJson = untrack(() =>
-            JSON.stringify([translatorPresets, translatorPresetId]) ?? "",
+            JSON.stringify([translatorPresets, translatorPresetId]),
         );
         if (incomingJson !== localJson) {
             translatorPresets = incoming.translatorPresets.map((preset) => ({ ...preset }));
@@ -167,13 +180,13 @@
 
 <span class="text-textcolor mt-4">Preset</span>
 <select
-    class={"risu-select border border-darkborderc focus:border-borderc rounded-md shadow-xs text-textcolor bg-transparent focus:ring-borderc focus:ring-2 focus:outline-hidden transition-colors duration-200 text-md px-4 py-2 mb-1"}
+    class="risu-select border border-darkborderc focus:border-borderc rounded-md shadow-xs text-textcolor bg-transparent focus:ring-borderc focus:ring-2 focus:outline-hidden transition-colors duration-200 text-md px-4 py-2 mb-1"
     value={translatorPresetId}
     onchange={(event) => {
         void persistTranslatorState(translatorPresets, Number(event.currentTarget.value));
     }}
 >
-    {#each translatorPresets as preset, i}
+    {#each translatorPresets as preset, i (i)}
         <option class="bg-darkbg appearance-none" value={i}>{preset.name}</option>
     {/each}
 </select>
@@ -196,13 +209,13 @@
             const presets = translatorPresets.map((preset) => ({ ...preset }));
 
             if (presets.length === 0) {
-                alertError("There must be at least one preset.");
+                await alertError("There must be at least one preset.");
                 return;
             }
 
             const id = translatorPresetId;
+            if (id < 0 || id >= presets.length) return;
             const preset = presets[id];
-            if (!preset) return;
             const newName = await alertInput(`Enter new name for ${preset.name}`, [], preset.name);
 
             if (!newName || newName.trim().length === 0) return;
@@ -220,13 +233,13 @@
             const presets = translatorPresets.map((preset) => ({ ...preset }));
 
             if (presets.length <= 1) {
-                alertError("There must be at least one preset.");
+                await alertError("There must be at least one preset.");
                 return;
             }
 
             const id = translatorPresetId;
+            if (id < 0 || id >= presets.length) return;
             const preset = presets[id];
-            if (!preset) return;
             const confirmed = await alertConfirm(`${m.removeConfirm()}${preset.name}`);
 
             if (!confirmed) return;
@@ -247,19 +260,19 @@
                 const presets = translatorPresets;
 
                 if (presets.length === 0) {
-                    alertError("There must be at least one preset.");
+                    await alertError("There must be at least one preset.");
                     return;
                 }
 
+                if (translatorPresetId < 0 || translatorPresetId >= presets.length) return;
                 const preset = presets[translatorPresetId];
-                if (!preset) return;
                 await downloadFile(
                     getTranslatorPresetDownloadName(preset.name),
                     await encodeTranslatorPresetFile(preset)
                 );
                 alertNormal(m.successExport());
             } catch (error) {
-                alertError(`${error}`);
+                await alertError(`${error}`);
             }
         }}
     >
@@ -282,7 +295,7 @@
 
                 alertNormal(m.successImport());
             } catch (error) {
-                alertError(`${error}`);
+                await alertError(`${error}`);
             }
         }}
     >
@@ -291,7 +304,6 @@
 </div>
 
 {#if translatorPresets[translatorPresetId]}
-    {@const preset = translatorPresets[translatorPresetId]}
     <span class="text-textcolor mt-4">{m.translationResponseSize()}</span>
     <NumberInput
         min={0}

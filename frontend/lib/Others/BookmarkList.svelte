@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { onMount, onDestroy } from "svelte";
+    import { onMount } from "svelte";
+    import { SvelteMap, SvelteSet } from "svelte/reactivity";
     import { XIcon, TrashIcon, PencilIcon, BookOpenCheckIcon, BookLockIcon, ArrowRightIcon } from "@lucide/svelte";
     import Chat from "../ChatScreens/Chat.svelte";
     import { getCharImage } from "src/ts/character/image";
@@ -13,11 +14,24 @@
     import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
     import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
     import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+    import type { Message } from "@risuai/protocol/domain/database.ts";
     import * as m from "src/paraglide/messages";
     import { alertInput } from "src/ts/gui/alert";
 
     const close = () => $bookmarkListOpen = false;
 
+    type BookmarkMessage = Message & {
+        chatId: string;
+        originalIndex: number;
+        saying: string;
+    };
+
+    type BookmarkedMessage = BookmarkMessage & {
+        bookmarkName?: string;
+        speaker: character | null;
+    };
+
+    const [firstCharacterKey, ...restCharacterKeys] = CHARACTER_KEYS;
     const characterQuery = createSqlQuery({
         domains: ["character"],
         query: async (): Promise<CharacterFields | null> => {
@@ -27,9 +41,10 @@
             try {
                 const fields = await sql.character.read(
                     chaId,
-                    ...(CHARACTER_KEYS as [keyof CharacterFields, ...(keyof CharacterFields)[]]),
+                    firstCharacterKey,
+                    ...restCharacterKeys,
                 );
-                return { ...fields, chaId: fields.chaId ?? chaId };
+                return { ...fields, chaId: fields.chaId };
             } catch {
                 return null;
             }
@@ -81,59 +96,58 @@
     let activeMessages = $derived(messagesQuery.data ?? []);
 
     const messageMap = $derived.by(() => {
-        if (!chara) return new Map();
+        const map = new SvelteMap<string, BookmarkMessage>();
+        if (!chara) return map;
 
-        const map = new Map();
-        
-        activeMessages.forEach((m, index) => {
-            map.set(m.chatId, { ...m, originalIndex: index, saying: m.saying ?? '' });
+        activeMessages.forEach((message, index) => {
+            if (!message.chatId) return;
+            map.set(message.chatId, {
+                ...message,
+                chatId: message.chatId,
+                originalIndex: index,
+                saying: message.saying ?? '',
+            });
         });
 
         return map;
     });
 
-    let speakerMap = $state<Record<string, character>>({});
+    let speakerMap = $state<Record<string, character | undefined>>({});
     $effect(() => {
-        const ids = new Set<string>();
+        const ids = new SvelteSet<string>();
         for (const entry of bookmarkData?.bookmarks ?? []) {
             const message = messageMap.get(entry.messageId);
             if (message?.saying) ids.add(message.saying);
         }
         if (ids.size === 0) return;
-        let cancelled = false;
+        const status = { cancelled: false };
         void (async () => {
-            const next: Record<string, character> = {};
+            const next: Record<string, character | undefined> = {};
             for (const id of ids) {
                 next[id] = await findCharacterbyId(id);
             }
-            if (!cancelled) speakerMap = next;
+            if (!status.cancelled) speakerMap = next;
         })();
         return () => {
-            cancelled = true;
+            status.cancelled = true;
         };
     });
 
     const bookmarkedMessages = $derived.by(() => {
-        if (!chara) return [];
+        const messages: BookmarkedMessage[] = [];
+        if (!chara) return messages;
 
         const entries = bookmarkData?.bookmarks ?? [];
-        const map = messageMap; 
-
-        const messages = entries
-            .map(entry => {
-                const message = map.get(entry.messageId); 
-                if (!message) return null;
-
-                const speaker = message.saying ? (speakerMap[message.saying] ?? null) : null;
-                
-                return { ...message, bookmarkName: entry.name, speaker };
-            })
-            .filter(Boolean);
-
+        for (const entry of entries) {
+            const message = messageMap.get(entry.messageId);
+            if (!message) continue;
+            const speaker = message.saying ? (speakerMap[message.saying] ?? null) : null;
+            messages.push({ ...message, bookmarkName: entry.name, speaker });
+        }
         return messages;
     });
 
-    let expandedBookmarks = $state(new Set<string>());
+    let expandedBookmarks = $state<Set<string>>(new Set());
     let expandAll = $state(false);
 
     onMount(() => {
@@ -152,11 +166,11 @@
         if (expandAll) {
             expandAll = false;
             const allIds = bookmarkedMessages.map(m => m.chatId);
-            const newSet = new Set(allIds);
+            const newSet = new SvelteSet(allIds);
             newSet.delete(chatId);
             expandedBookmarks = newSet;
         } else {
-            const newSet = new Set(expandedBookmarks);
+            const newSet = new SvelteSet(expandedBookmarks);
             if (newSet.has(chatId)) {
                 newSet.delete(chatId);
             } else {
@@ -259,7 +273,7 @@
                         <div 
                             class="flex items-center p-3 cursor-pointer hover:bg-selected transition-colors"
                             onclick={() => toggleExpand(msg.chatId)}
-                            onkeydown={(e) => e.key === 'Enter' && toggleExpand(msg.chatId)}
+                            onkeydown={(e) => { if (e.key === 'Enter') toggleExpand(msg.chatId); }}
                             role="button"
                             tabindex="0"
                         >
@@ -268,7 +282,7 @@
                                 <button class="text-textcolor2 hover:text-blue-500" title={m.goToChat()} onclick={(e) => { e.stopPropagation(); goToChat(msg.originalIndex); }}>
                                     <ArrowRightIcon size={20} />
                                 </button>
-                                <button class="text-textcolor2 hover:text-green-500" onclick={(e) => { e.stopPropagation(); editName(msg.chatId); }}>
+                                <button class="text-textcolor2 hover:text-green-500" onclick={(e) => { e.stopPropagation(); void editName(msg.chatId); }}>
                                     <PencilIcon size={16} />
                                 </button>
                                 <button class="text-textcolor2 hover:text-red-500" onclick={(e) => { e.stopPropagation(); removeBookmark(msg.chatId); }}>
@@ -279,7 +293,7 @@
 
                         {#if expandAll || expandedBookmarks.has(msg.chatId)}
                             <div class="p-1 border-t border-darkborderc">
-                                {#if (chara as { type?: string } | null)?.type === 'group'}
+                                {#if chara && String(chara.type) === 'group'}
                                     <Chat
                                         idx={msg.originalIndex}
                                         message={msg.data}

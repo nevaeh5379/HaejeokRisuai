@@ -20,14 +20,23 @@ import {
     type LoadoutApplyOption = 'modules' | 'globalVariables' | 'preset' | 'persona';
 
     const settingsKeys = ["loadoutApplyOptions", "loadouts"] as const;
-    const settingsDefaults = {
+    const loadoutOptionKeys = [
+        "modules",
+        "globalVariables",
+        "preset",
+        "persona",
+    ] as const satisfies readonly LoadoutApplyOption[];
+    const settingsDefaults: {
+        loadoutApplyOptions: Record<LoadoutApplyOption, boolean>;
+        loadouts: Loadout[];
+    } = {
         loadoutApplyOptions: {
             modules: true,
             globalVariables: true,
             preset: true,
             persona: true,
         },
-        loadouts: [] as Loadout[],
+        loadouts: [],
     };
     const loadoutsQuery = createSqlQuery({
         query: async () => {
@@ -72,7 +81,7 @@ import {
         const chaId = activeSelection.chaId;
         if (!chaId) return [];
         return getSortedLoadouts()
-            .filter((l) => l.characterIds?.includes(chaId))
+            .filter((l) => l.characterIds.includes(chaId))
             .slice(0, RECENT_LIMIT);
     }
 
@@ -85,7 +94,7 @@ import {
     }
 
     async function onSelect(loadout: Loadout) {
-        const apply = (Object.keys(loadOptions) as LoadoutApplyOption[]).filter(k => loadOptions[k]);
+        const apply = loadoutOptionKeys.filter((k) => loadOptions[k]);
         await applyLoadout(loadout, apply);
         close();
     }
@@ -172,9 +181,9 @@ import {
         </button>
         <button
             class="shrink-0 pr-3 py-2.5 transition-colors hover:text-red-400/50 text-textcolor/20"
-            onclick={(e) => removeLoadout(loadout)}
-            aria-label={"Remove"}
-            title={"Remove"}
+            onclick={() => removeLoadout(loadout)}
+            aria-label="Remove"
+            title="Remove"
         >
             <TrashIcon
                 size={15}
@@ -210,8 +219,7 @@ import {
 
         <div class="flex items-center gap-2 px-5 py-2.5 border-b border-textcolor/10 shrink-0 flex-wrap">
             <span class="text-xs text-textcolor/40 uppercase tracking-wider font-medium mr-1">Load:</span>
-            {#each Object.keys(loadOptions) as key}
-                {@const k = key as LoadoutApplyOption}
+            {#each loadoutOptionKeys as k (k)}
                 <button
                     class="px-2.5 py-1 rounded text-xs font-medium transition-colors {loadOptions[k]
                         ? 'bg-textcolor/15 text-textcolor/90'
@@ -306,7 +314,7 @@ import {
                 class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded bg-textcolor/10 hover:bg-textcolor/15 text-textcolor/70 hover:text-textcolor/90 text-sm font-medium transition-colors disabled:opacity-30 disabled:pointer-events-none"
                 disabled={!saveName.trim()}
                 onclick={() => {
-                    saveCurrentLoadout(saveName.trim());
+                    void saveCurrentLoadout(saveName.trim());
                 }}
             >
                 <SaveIcon size={14} />

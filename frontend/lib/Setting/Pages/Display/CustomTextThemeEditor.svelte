@@ -61,12 +61,12 @@
         const snapshot = $state.snapshot(customTextTheme);
         const sql = await getSqlStorage();
         await sql.setting.set("customTextTheme", snapshot);
-        updateTextThemeAndCSS();
+        await updateTextThemeAndCSS();
     }
 </script>
 
 {#if textTheme === 'custom'}
-    {#each colors as color}
+    {#each colors as color (color[0])}
         <div class="flex items-center mt-2">
             <ColorInput
                 nullable={color[2]}

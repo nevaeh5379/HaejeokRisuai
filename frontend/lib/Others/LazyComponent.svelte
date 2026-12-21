@@ -1,9 +1,13 @@
 <script lang="ts" module>
     import type { Component } from 'svelte'
+    import { SvelteMap } from 'svelte/reactivity'
 
-    const moduleCache = new Map<() => Promise<any>, Component<any>>()
+    type LazyComponentModule = { default: Component }
+    type LazyComponentLoader = () => Promise<LazyComponentModule>
 
-    export function preloadLazy(loader: () => Promise<{ default: Component<any> }>) {
+    const moduleCache = new SvelteMap<LazyComponentLoader, Component>()
+
+    export function preloadLazy(loader: LazyComponentLoader) {
         if (moduleCache.has(loader)) return
         loader().then((module) => {
             moduleCache.set(loader, module.default)
@@ -14,14 +18,21 @@
 </script>
 
 <script lang="ts">
+    interface LazyComponentProps {
+        preview?: boolean
+        onclose?: () => void
+        reseter?: () => void
+        [key: string]: string | number | boolean | (() => void) | undefined
+    }
+
     interface Props {
-        loader: () => Promise<{ default: Component<any> }>
-        props?: Record<string, unknown>
+        loader: LazyComponentLoader
+        props?: LazyComponentProps
     }
 
     let { loader, props = {} }: Props = $props()
     let cachedComponent = $derived(moduleCache.get(loader) ?? null)
-    let Loaded = $state<Component<any> | null>(null)
+    let Loaded = $state<Component | null>(null)
 
     $effect(() => {
         let active = true

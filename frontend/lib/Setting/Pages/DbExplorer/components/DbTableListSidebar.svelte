@@ -1,7 +1,6 @@
 <script lang="ts">
     import {
         ChevronDownIcon,
-        ChevronLeftIcon,
         ChevronRightIcon,
         FolderIcon,
         FolderOpenIcon,
@@ -13,12 +12,13 @@
         XIcon
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
+    import { SvelteMap } from 'svelte/reactivity'
     import type { ParsedTableInfo } from '../types'
 
     interface Props {
         tables: ParsedTableInfo[]
         availableSchemas: string[]
-        schemaStats: Record<string, { count: number; rowCount: number }>
+        schemaStats: Record<string, { count: number; rowCount: number } | undefined>
         selectedSchema: string
         selectedTable: string
         tableFilter: string
@@ -69,7 +69,7 @@
 
     const groupedTables = $derived.by(() => {
         const groups: { schema: string; tables: ParsedTableInfo[] }[] = []
-        const schemaMap = new Map<string, ParsedTableInfo[]>()
+        const schemaMap = new SvelteMap<string, ParsedTableInfo[]>()
         for (const t of filteredTables) {
             const list = schemaMap.get(t.schema) || []
             list.push(t)
@@ -156,7 +156,7 @@
                     class="flex items-center gap-1 rounded-md px-2 py-0.5 text-xs whitespace-nowrap transition-colors {selectedSchema === 'all' ? 'bg-selected text-textcolor font-semibold shadow-xs' : 'text-textcolor2 hover:bg-darkbutton hover:text-textcolor'}"
                     onclick={() => onSelectSchema('all')}
                 >
-                    <span>{m.postgresDbExplorerAllSchemas() ?? 'All'}</span>
+                    <span>{m.postgresDbExplorerAllSchemas()}</span>
                     <span class="text-[10px] opacity-70 font-mono">({tables.length})</span>
                 </button>
                 {#each availableSchemas as schema (schema)}
@@ -183,7 +183,7 @@
                     value={tableFilter}
                     size="sm"
                     fullwidth={true}
-                    oninput={(e) => onFilterChange((e.currentTarget as HTMLInputElement).value)}
+                    oninput={(e: Event & { currentTarget: EventTarget & HTMLInputElement }) => onFilterChange(e.currentTarget.value)}
                     placeholder={m.postgresDbExplorerFilterTables()}
                     className="pl-7 pr-6 py-1 text-xs bg-darkbg/90 border-darkborderc/80 rounded-lg focus:border-selected"
                 />

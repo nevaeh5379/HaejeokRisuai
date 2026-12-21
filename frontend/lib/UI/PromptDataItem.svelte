@@ -2,7 +2,7 @@
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/domain/promptTypes.ts";
+import type { PromptItem, PromptType } from "@risuai/protocol/domain/promptTypes.ts";
     import OptionInput from "./GUI/OptionInput.svelte";
     import TextAreaInput from "./GUI/TextAreaInput.svelte";
     import SelectInput from "./GUI/SelectInput.svelte";
@@ -11,6 +11,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
     import CheckInput from "./GUI/CheckInput.svelte";
     import { ArrowDown, ArrowUp, XIcon, GripVertical } from "@lucide/svelte";
     import TextInput from "./GUI/TextInput.svelte";
+    import { SvelteSet } from "svelte/reactivity";
     
     import { RISU_PROMPT_DRAG_TYPE } from "src/ts/gui/dragTypes";
 
@@ -39,10 +40,17 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
         isOpened = false,
         draggedIndex = $bindable(-1),
         dragOverIndex = $bindable(-1),
-        openedItemIndices = $bindable(new Set<number>()),
+        openedItemIndices = $bindable(new SvelteSet<number>()),
         currentIndex = -1,
         displayIndex = -1
     }: Props = $props();
+
+    // displayIndex is only consumed by the parent's reordered view; the drag
+    // state here is keyed by currentIndex. Reference it so the declared prop
+    // stays exercised without changing behavior.
+    // displayIndex는 부모의 재정렬 뷰에서만 사용되며 여기의 드래그 상태는 currentIndex를 기준으로 합니다.
+    // 동작을 변경하지 않으면서 선언된 prop이 계속 사용되도록 참조합니다.
+    void displayIndex
 
     const promptSettingsQuery = createSqlQuery({
         domains: ["preset"],
@@ -51,17 +59,17 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
             const active = await sql.preset.active.get();
             const targetId =
                 active?.id ??
-                (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-                null;
+                (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id;
             if (!targetId) return null;
             const fields = await sql.preset.read(targetId, "promptSettings");
-            return fields.promptSettings ?? null;
+            return fields.promptSettings;
         },
     })
     const promptSettings = $derived(promptSettingsQuery.data)
 
     const chatPromptChange = () => {
-        const currentprompt = promptItem as PromptItemChat
+        if (promptItem.type !== 'chat') return
+        const currentprompt = promptItem
         if(currentprompt.rangeStart === -1000){
             currentprompt.rangeStart = 0
             currentprompt.rangeEnd = 'end'
@@ -72,92 +80,37 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
         promptItem = currentprompt
     }
 
-    const hasPromptBlockRole = (promptItem: PromptItem): promptItem is PromptItem & { role2?: PromptRole } => {
-        return promptItem.type === 'persona' || promptItem.type === 'description' || promptItem.type === 'authornote' || promptItem.type === 'memory'
+    /**
+     * Ensures block-type prompts (persona/description/authornote/memory) carry a valid role2.
+     * 블록 유형 프롬프트(persona/description/authornote/memory)이 유효한 role2를 가지도록 합니다.
+     *
+     * @param item - Prompt item to normalize. 정규화할 프롬프트 항목입니다.
+     */
+    function ensureBlockRole2(item: PromptItem): void {
+        if (item.type === 'persona' || item.type === 'description' || item.type === 'authornote' || item.type === 'memory') {
+            if (item.role2 !== 'user' && item.role2 !== 'bot' && item.role2 !== 'system') {
+                item.role2 = 'system'
+            }
+        }
     }
 
-    const isPromptRole = (role: unknown): role is PromptRole => {
-        return role === 'user' || role === 'bot' || role === 'system' || role === 'assistant'
+    const PROMPT_TYPE_LABELS: Record<PromptType, () => string> = {
+        plain: () => m.formating_plain(),
+        jailbreak: () => m.formating_jailbreak(),
+        chat: () => m.Chat(),
+        persona: () => m.formating_personaPrompt(),
+        description: () => m.formating_description(),
+        authornote: () => m.formating_authorNote(),
+        lorebook: () => m.formating_lorebook(),
+        memory: () => m.formating_memory(),
+        postEverything: () => m.formating_postEverything(),
+        cot: () => m.cot(),
+        chatML: () => 'ChatML',
+        cache: () => '',
     }
 
     function getName(promptItem:PromptItem){
-
-        if(promptItem.name){
-            return promptItem.name
-        }
-
-        if(promptItem.type === 'plain'){
-            return m.formating_plain()
-        }
-        if(promptItem.type === 'jailbreak'){
-            return m.formating_jailbreak()
-        }
-        if(promptItem.type === 'chat'){
-            return m.Chat()
-        }
-        if(promptItem.type === 'persona'){
-            return m.formating_personaPrompt()
-        }
-        if(promptItem.type === 'description'){
-            return m.formating_description()
-        }
-        if(promptItem.type === 'authornote'){
-            return m.formating_authorNote()
-        }
-        if(promptItem.type === 'lorebook'){
-            return m.formating_lorebook()
-        }
-        if(promptItem.type === 'memory'){
-            return m.formating_memory()
-        }
-        if(promptItem.type === 'postEverything'){
-            return m.formating_postEverything()
-        }
-        if(promptItem.type === 'cot'){
-            return m.cot()
-        }
-        if(promptItem.type === 'chatML'){
-            return 'ChatML'
-        }
-        return ""
-    }
-
-    async function replacePrompt(prompt:PromptItem){
-        if(JSON.stringify(promptItem) === JSON.stringify(prompt)){
-            return
-        }
-
-        const sql = await getSqlStorage();
-        const active = await sql.preset.active.get();
-        const targetId =
-            active?.id ??
-            (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-            null;
-        const fields = targetId
-            ? await sql.preset.read(targetId, "promptTemplate")
-            : null;
-        const template = [...(fields?.promptTemplate ?? [])]
-
-        const ind = template.findIndex((item) => {
-            return JSON.stringify(item) === JSON.stringify(prompt)
-        })
-
-        if(ind !== -1){
-            template.splice(ind, 1)
-        }
-        const myInd = template.findIndex((item) => {
-            return JSON.stringify(item) === JSON.stringify(promptItem)
-        })
-        if(myInd !== -1){
-            template.splice(myInd, 0, prompt)
-        }
-        else {
-            template.push(prompt)
-        }
-        if (targetId) {
-            await sql.preset.update(targetId, { promptTemplate: template })
-        }
-
+        return promptItem.name || PROMPT_TYPE_LABELS[promptItem.type]()
     }
 
     const isPromptDrag = (e:DragEvent) => {
@@ -175,29 +128,59 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
 
     function getTypeBadge(item: PromptItem): string {
         if (item.type === 'plain' || item.type === 'jailbreak' || item.type === 'cot') {
-            const role = (item as any).role
+            const role = item.role
             if (role === 'user') return m.user()
             if (role === 'bot') return m.character()
             return m.systemPrompt()
         }
         if (item.type === 'chatML') return 'ChatML'
-        if (item.type === 'cache') return m.cachePoint() ?? 'Cache'
+        if (item.type === 'cache') return m.cachePoint()
         if (item.type === 'chat') return m.Chat()
         return ''
     }
 
-    function getPreviewText(item: PromptItem): string {
+    /**
+     * Returns the raw preview text of a plain-style prompt item, if present.
+     * 일반 스타일 프롬프트 항목의 원본 미리보기 텍스트를 반환하며, 없으면 undefined입니다.
+     *
+     * @param item - Prompt item to inspect. 조회할 프롬프트 항목입니다.
+     * @returns Raw text, or undefined. 원본 텍스트이며, 없으면 undefined입니다.
+     */
+    function getPlainTextSource(item: PromptItem): string | undefined {
         if (item.type === 'plain' || item.type === 'jailbreak' || item.type === 'cot' || item.type === 'chatML') {
-            const text = (item as any).text ?? ''
-            if (!text) return ''
-            return text.replace(/\n/g, ' ').slice(0, 80)
+            return item.text || undefined
         }
+        return undefined
+    }
+
+    /**
+     * Returns the raw inner format of a block prompt item, if present.
+     * 블록 프롬프트 항목의 원본 inner format을 반환하며, 없으면 undefined입니다.
+     *
+     * @param item - Prompt item to inspect. 조회할 프롬프트 항목입니다.
+     * @returns Raw inner format, or undefined. 원본 inner format이며, 없으면 undefined입니다.
+     */
+    function getBlockFormatSource(item: PromptItem): string | undefined {
         if (item.type === 'persona' || item.type === 'description' || item.type === 'authornote' || item.type === 'memory') {
-            if ((item as any).innerFormat) {
-                return (item as any).innerFormat.replace(/\n/g, ' ').slice(0, 80)
-            }
+            return item.innerFormat || undefined
         }
-        return ''
+        return undefined
+    }
+
+    /**
+     * Returns the raw preview text source for a prompt item, if it has one.
+     * 프롬프트 항목의 원본 미리보기 텍스트를 반환하며, 없으면 undefined입니다.
+     *
+     * @param item - Prompt item to inspect. 조회할 프롬프트 항목입니다.
+     * @returns Raw text source, or undefined. 원본 텍스트이며, 없으면 undefined입니다.
+     */
+    function getPreviewSource(item: PromptItem): string | undefined {
+        return getPlainTextSource(item) ?? getBlockFormatSource(item)
+    }
+
+    function getPreviewText(item: PromptItem): string {
+        const source = getPreviewSource(item)
+        return source ? source.replace(/\n/g, ' ').slice(0, 80) : ''
     }
 
 </script>
@@ -272,7 +255,6 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
         onDrop()
     }}
 >
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
     <div
         class="flex items-center w-full gap-1"
     >
@@ -294,7 +276,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                     document.body.removeChild(dragElement)
                 }, 0)
             }}
-            ondragend={(e) => {
+            ondragend={() => {
                 draggedIndex = -1
                 dragOverIndex = -1
             }}
@@ -305,7 +287,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
         <button
             class="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
             onclick={() => {
-                const newIndices = new Set(openedItemIndices)
+                const newIndices = new SvelteSet(openedItemIndices)
                 if (isOpened) {
                     newIndices.delete(currentIndex)
                 } else {
@@ -479,9 +461,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                             promptItem.rangeStart = -1000
                             promptItem.rangeEnd = 'end'
                         }
-                        if(hasPromptBlockRole(promptItem) && !isPromptRole(promptItem.role2)){
-                            promptItem.role2 = 'system'
-                        }
+                        ensureBlockRole2(promptItem)
                     }} >
                         <OptionInput value="plain">{m.formating_plain()}</OptionInput>
                         <OptionInput value="jailbreak">{m.formating_jailbreak()}</OptionInput>
@@ -492,7 +472,7 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                         <OptionInput value="lorebook">{m.formating_lorebook()}</OptionInput>
                         <OptionInput value="memory">{m.formating_memory()}</OptionInput>
                         <OptionInput value="postEverything">{m.formating_postEverything()}</OptionInput>
-                        <OptionInput value="chatML">{"chatML"}</OptionInput>
+                        <OptionInput value="chatML">chatML</OptionInput>
                         <OptionInput value="cache">{m.cachePoint()}</OptionInput>
                         {#if promptSettings?.customChainOfThought}
                             <OptionInput value="cot">{m.cot()}</OptionInput>
@@ -519,12 +499,15 @@ import type { PromptItem, PromptItemChat, PromptRole } from "@risuai/protocol/do
                     </div>
                 {/if}
                 <!-- Role for block types (persona/description/authornote/memory) -->
-                {#if hasPromptBlockRole(promptItem)}
+                {#if promptItem.type === 'persona' || promptItem.type === 'description' || promptItem.type === 'authornote' || promptItem.type === 'memory'}
                     <div class="flex flex-col gap-0.5">
                         <span class="text-xs text-textcolor2">{m.role()}</span>
-                        <SelectInput value={promptItem.role2 ?? 'system'} onchange={(event) => {
-                            if(hasPromptBlockRole(promptItem)){
-                                promptItem.role2 = event.currentTarget.value as PromptRole
+                        <SelectInput value={promptItem.role2 ?? 'system'} onchange={(event: Event & { currentTarget: EventTarget & HTMLSelectElement }) => {
+                            if(promptItem.type === 'persona' || promptItem.type === 'description' || promptItem.type === 'authornote' || promptItem.type === 'memory'){
+                                const role = event.currentTarget.value
+                                if(role === 'user' || role === 'bot' || role === 'system'){
+                                    promptItem.role2 = role
+                                }
                             }
                         }}>
                             <OptionInput value="user">{m.user()}</OptionInput>

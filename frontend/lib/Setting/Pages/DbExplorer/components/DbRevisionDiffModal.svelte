@@ -1,15 +1,9 @@
 <script lang="ts">
     import {
         ArrowLeftRightIcon,
-        ChevronDownIcon,
-        ChevronRightIcon,
-        CodeIcon,
-        LayersIcon,
         RefreshCwIcon,
-        RotateCcwIcon,
         SearchIcon,
         SplitIcon,
-        TableIcon,
         XIcon
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
@@ -29,7 +23,6 @@
         targetRevisionId: number | null
         allRevisions: NodePostgresRevision[]
         onClose: () => void
-        onRestore?: (revision: NodePostgresRevision) => void
     }
 
     const {
@@ -37,8 +30,7 @@
         baseRevisionId,
         targetRevisionId,
         allRevisions,
-        onClose,
-        onRestore
+        onClose
     }: Props = $props()
 
     let currentBaseId = $state<number | null>(null)
@@ -82,7 +74,7 @@
             selectedTable = 'all'
             selectedOp = 'all'
             searchQuery = ''
-            loadDiff()
+            void loadDiff()
         } else {
             diffResult = null
         }
@@ -92,7 +84,7 @@
         const temp = currentBaseId
         currentBaseId = currentTargetId
         currentTargetId = temp
-        loadDiff()
+        void loadDiff()
     }
 
     const allEntries = $derived.by(() => {
@@ -150,8 +142,6 @@
 </script>
 
 {#if open}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
         class="fixed inset-0 z-60 flex items-center justify-center bg-black/70 backdrop-blur-xs p-0 sm:p-4 md:p-6 animate-in fade-in duration-200"
         onclick={onClose}
@@ -201,7 +191,7 @@
                             bind:value={currentBaseId}
                             onchange={loadDiff}
                         >
-                            {#each allRevisions as rev}
+                            {#each allRevisions as rev (rev.id)}
                                 <option value={rev.id}>#{rev.id} ({rev.scope} / {rev.action})</option>
                             {/each}
                         </select>
@@ -225,7 +215,7 @@
                             bind:value={currentTargetId}
                             onchange={loadDiff}
                         >
-                            {#each allRevisions as rev}
+                            {#each allRevisions as rev (rev.id)}
                                 <option value={rev.id}>#{rev.id} ({rev.scope} / {rev.action})</option>
                             {/each}
                         </select>
@@ -258,7 +248,7 @@
                     </div>
                 {:else if diffResult}
                     <!-- Changed Tables Selector Chips -->
-                    {#if diffResult.tables && diffResult.tables.length > 0}
+                    {#if diffResult.tables.length > 0}
                         <div class="rounded-xl border border-darkborderc bg-darkbg/60 p-3.5 space-y-2">
                             <span class="text-xs font-semibold text-textcolor block">
                                 {m.dbHistoryAuditTableSummary()}
@@ -275,7 +265,7 @@
                                 >
                                     All Tables ({diffResult.totalChanges})
                                 </button>
-                                {#each diffResult.tables as table}
+                                {#each diffResult.tables as table (table.tableName)}
                                     <button
                                         type="button"
                                         class="rounded-lg px-2.5 py-1 text-xs font-mono font-medium transition-colors cursor-pointer border flex items-center gap-1.5 {
@@ -372,7 +362,6 @@
                                         beforeRow={entry.beforeRow}
                                         afterRow={entry.afterRow}
                                         operation={entry.operation}
-                                        tableName={entry.tableName}
                                     />
                                 </div>
                             {/each}

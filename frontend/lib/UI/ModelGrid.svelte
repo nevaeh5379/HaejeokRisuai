@@ -48,7 +48,7 @@
             let cmp = 0
             if (sortField === 'name')          cmp = a.displayName.localeCompare(b.displayName)
             else if (sortField === 'price')    cmp = a.sortPrice - b.sortPrice
-            else if (sortField === 'provider') cmp = a.providerName.localeCompare(b.providerName)
+            else                               cmp = a.providerName.localeCompare(b.providerName)
             return sortDir === 'asc' ? cmp : -cmp
         })
     })
@@ -84,7 +84,7 @@
     {#if !loading && items.length > 0}
         <div class="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-1">
             <div class="flex gap-1">
-                {#each sortFields as sf}
+                {#each sortFields as sf (sf.key)}
                     <button
                         onclick={() => { sortField = sf.key }}
                         class="rounded px-3 py-1 text-sm transition-colors {sortField === sf.key ? 'bg-selected text-textcolor font-bold ring-2 ring-textcolor/30 ring-offset-1 ring-offset-bgcolor shadow-md' : 'bg-darkbutton text-textcolor2 font-medium hover:bg-darkbutton hover:text-textcolor'}"
@@ -95,7 +95,7 @@
             <span class="hidden sm:inline mx-1.5 select-none text-textcolor2">|</span>
 
             <div class="flex gap-1">
-                {#each sortDirs as sd}
+                {#each sortDirs as sd (sd.key)}
                     <button
                         onclick={() => { sortDir = sd.key }}
                         class="rounded px-3 py-1 text-sm transition-colors {sortDir === sd.key ? 'bg-selected text-textcolor font-bold ring-2 ring-textcolor/30 ring-offset-1 ring-offset-bgcolor shadow-md' : 'bg-darkbutton text-textcolor2 font-medium hover:bg-darkbutton hover:text-textcolor'}"
@@ -115,7 +115,7 @@
         {:else}
             <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 p-2">
                 <!-- Pinned special models: always visible, unaffected by search/sort -->
-                {#each pinnedItems as pinned}
+                {#each pinnedItems as pinned (pinned.id)}
                     <button
                         onclick={() => { value = pinned.id }}
                         class="flex cursor-pointer flex-col rounded-md border p-2.5 text-left transition-colors {value === pinned.id ? 'border-selected bg-selected' : 'border-darkborderc hover:bg-selected'}"
@@ -134,7 +134,7 @@
                         {m.modelGridNoModelsMatch({ q: searchQuery })}
                     </p>
                 {:else}
-                    {#each filteredItems as item}
+                    {#each filteredItems as item (item.id)}
                         <button
                             onclick={() => { value = item.id; onselect?.(item.id, item.displayName) }}
                             class="flex cursor-pointer flex-col rounded-md border p-2.5 text-left transition-colors {value === item.id ? 'border-selected bg-selected' : 'border-darkborderc hover:bg-selected'}"
@@ -153,7 +153,7 @@
 
                             {#if item.prices.length > 0}
                                 <div class="mt-1.5 flex flex-col gap-0.5 text-xs text-textcolor2">
-                                    {#each item.prices as price}
+                                    {#each item.prices as price (price.label)}
                                         <span>{price.label}: <span class="text-textcolor">{price.value}</span>/1M</span>
                                     {/each}
                                 </div>

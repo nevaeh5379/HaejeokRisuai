@@ -10,7 +10,8 @@
         RefreshCwIcon,
         SearchIcon
     } from '@lucide/svelte'
-    import * as m from "src/paraglide/messages";import type { TableContextMenuData } from '../types'
+    import * as m from "src/paraglide/messages";import type { JsonObject } from '@risuai/protocol/json.ts'
+    import type { TableContextMenuData } from '../types'
 
     interface Props {
         contextMenu: TableContextMenuData
@@ -19,8 +20,8 @@
         hasHiddenColumns?: boolean
         onClose: () => void
         onCopyValue: (val: unknown) => void
-        onCopyRowJson: (row: Record<string, unknown>) => void
-        onViewDetail: (row: Record<string, unknown>) => void
+        onCopyRowJson: (row: JsonObject) => void
+        onViewDetail: (row: JsonObject) => void
         onSearchValue: (val: unknown) => void
         onHideColumn: (colName: string) => void
         onShowOnlyColumn: (colName: string) => void
@@ -88,10 +89,11 @@
                 <span>{m.postgresDbExplorerCopyValue()}</span>
             </button>
             {#if contextMenu.row}
+                {@const row = contextMenu.row}
                 <button
                     type="button"
                     class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg md:rounded-md px-3 py-2 md:py-1.5 text-left text-sm md:text-xs text-textcolor transition-colors hover:bg-darkbutton active:bg-darkbutton"
-                    onclick={() => onCopyRowJson(contextMenu.row!)}
+                    onclick={() => onCopyRowJson(row)}
                 >
                     <CopyIcon size={14} class="text-textcolor2 shrink-0" />
                     <span>{m.postgresDbExplorerCopyRowJson()}</span>
@@ -99,7 +101,7 @@
                 <button
                     type="button"
                     class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg md:rounded-md px-3 py-2 md:py-1.5 text-left text-sm md:text-xs text-textcolor transition-colors hover:bg-darkbutton active:bg-darkbutton"
-                    onclick={() => onViewDetail(contextMenu.row!)}
+                    onclick={() => onViewDetail(row)}
                 >
                     <FileTextIcon size={14} class="text-textcolor2 shrink-0" />
                     <span>{m.postgresDbExplorerViewDetail()}</span>
@@ -117,11 +119,12 @@
             {/if}
             <div class="my-1 border-t border-darkborderc/60"></div>
             {#if contextMenu.columnName}
+                {@const columnName = contextMenu.columnName}
                 <button
                     type="button"
                     class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg md:rounded-md px-3 py-2 md:py-1.5 text-left text-sm md:text-xs text-textcolor transition-colors hover:bg-darkbutton active:bg-darkbutton disabled:opacity-40 disabled:cursor-not-allowed"
                     disabled={visibleNames.length <= 1}
-                    onclick={() => onHideColumn(contextMenu.columnName!)}
+                    onclick={() => onHideColumn(columnName)}
                 >
                     <EyeOffIcon size={14} class="text-textcolor2 shrink-0" />
                     <span>{m.postgresDbExplorerHideColumn()}</span>
@@ -129,7 +132,7 @@
                 <button
                     type="button"
                     class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg md:rounded-md px-3 py-2 md:py-1.5 text-left text-sm md:text-xs text-textcolor transition-colors hover:bg-darkbutton active:bg-darkbutton"
-                    onclick={() => onShowOnlyColumn(contextMenu.columnName!)}
+                    onclick={() => onShowOnlyColumn(columnName)}
                 >
                     <EyeIcon size={14} class="text-textcolor2 shrink-0" />
                     <span>{m.postgresDbExplorerShowOnlyColumn()}</span>
@@ -137,10 +140,11 @@
             {/if}
         {:else if contextMenu.type === 'header'}
             {#if contextMenu.columnName}
+                {@const columnName = contextMenu.columnName}
                 <button
                     type="button"
                     class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg md:rounded-md px-3 py-2 md:py-1.5 text-left text-sm md:text-xs text-textcolor transition-colors hover:bg-darkbutton active:bg-darkbutton"
-                    onclick={() => onSortColumn(contextMenu.columnName!, 'asc')}
+                    onclick={() => onSortColumn(columnName, 'asc')}
                 >
                     <ArrowUpIcon size={14} class="text-textcolor2 shrink-0" />
                     <span>{m.postgresDbExplorerSortAsc()}</span>
@@ -148,7 +152,7 @@
                 <button
                     type="button"
                     class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg md:rounded-md px-3 py-2 md:py-1.5 text-left text-sm md:text-xs text-textcolor transition-colors hover:bg-darkbutton active:bg-darkbutton"
-                    onclick={() => onSortColumn(contextMenu.columnName!, 'desc')}
+                    onclick={() => onSortColumn(columnName, 'desc')}
                 >
                     <ArrowDownIcon size={14} class="text-textcolor2 shrink-0" />
                     <span>{m.postgresDbExplorerSortDesc()}</span>
@@ -156,7 +160,7 @@
                 <button
                     type="button"
                     class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg md:rounded-md px-3 py-2 md:py-1.5 text-left text-sm md:text-xs text-textcolor transition-colors hover:bg-darkbutton active:bg-darkbutton"
-                    onclick={() => onCopyColumnName(contextMenu.columnName!)}
+                    onclick={() => onCopyColumnName(columnName)}
                 >
                     <CopyIcon size={14} class="text-textcolor2 shrink-0" />
                     <span>{m.postgresDbExplorerCopyColumnName()}</span>
@@ -166,7 +170,7 @@
                     type="button"
                     class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg md:rounded-md px-3 py-2 md:py-1.5 text-left text-sm md:text-xs text-textcolor transition-colors hover:bg-darkbutton active:bg-darkbutton disabled:opacity-40 disabled:cursor-not-allowed"
                     disabled={visibleNames.length <= 1}
-                    onclick={() => onHideColumn(contextMenu.columnName!)}
+                    onclick={() => onHideColumn(columnName)}
                 >
                     <EyeOffIcon size={14} class="text-textcolor2 shrink-0" />
                     <span>{m.postgresDbExplorerHideColumn()}</span>
@@ -174,7 +178,7 @@
                 <button
                     type="button"
                     class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg md:rounded-md px-3 py-2 md:py-1.5 text-left text-sm md:text-xs text-textcolor transition-colors hover:bg-darkbutton active:bg-darkbutton"
-                    onclick={() => onShowOnlyColumn(contextMenu.columnName!)}
+                    onclick={() => onShowOnlyColumn(columnName)}
                 >
                     <EyeIcon size={14} class="text-textcolor2 shrink-0" />
                     <span>{m.postgresDbExplorerShowOnlyColumn()}</span>
@@ -190,12 +194,13 @@
                     </button>
                 {/if}
             {/if}
-        {:else if contextMenu.type === 'table'}
+        {:else}
             {#if contextMenu.tableName}
+                {@const tableName = contextMenu.tableName}
                 <button
                     type="button"
                     class="flex w-full cursor-pointer items-center gap-2.5 rounded-lg md:rounded-md px-3 py-2 md:py-1.5 text-left text-sm md:text-xs text-textcolor transition-colors hover:bg-darkbutton active:bg-darkbutton"
-                    onclick={() => onCopyTableName(contextMenu.tableName!)}
+                    onclick={() => onCopyTableName(tableName)}
                 >
                     <CopyIcon size={14} class="text-textcolor2 shrink-0" />
                     <span>{m.postgresDbExplorerCopyTableName()}</span>

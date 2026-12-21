@@ -7,7 +7,7 @@ import { onMount } from 'svelte';
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type MonacoEditorType from './MonacoEditor.svelte';
     import * as m from "src/paraglide/messages";
-    import { ParseMarkdown, risuChatParser } from "src/ts/parser/parser.svelte";
+    import { risuChatParser } from "src/ts/parser/parser.svelte";
     import { tokenize } from 'src/ts/tokenizer/tokenizer';
     import Toggles from '../SideBars/Toggles.svelte';
     
@@ -53,7 +53,7 @@ import { onMount } from 'svelte';
     })
 
     onMount(() => {
-        import('./MonacoEditor.svelte').then((module) => {
+        void import('./MonacoEditor.svelte').then((module) => {
             MonacoComponent = module.default;
         });
     });

@@ -7,7 +7,6 @@
     import { forageStorage } from 'src/ts/core/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
     import type { NodePostgresRevision, NodePostgresServerConfig, NodePostgresTokenUsage } from 'src/ts/storage/sql/nodeStorageTypes'
-    import { encodeRisuSaveLegacy } from 'src/ts/storage/backup/risuSave'
 
     let config = $state<NodePostgresServerConfig|null>(null)
     let connectionString = $state('')
@@ -49,7 +48,7 @@
             alertNormal(m.postgresRestoreSuccess())
             setTimeout(() => location.reload(), 300)
         } catch (error) {
-            alertError(error)
+            await alertError(error)
             busy = false
         }
     }
@@ -72,7 +71,7 @@
             alertNormal(m.postgresApplySuccess())
             setTimeout(() => location.reload(), 300)
         } catch (error) {
-            alertError(error)
+            await alertError(error)
             busy = false
         }
     }
@@ -150,7 +149,7 @@
                     <p class="mt-3 text-sm text-textcolor2">{m.postgresTokenUsageEmpty()}</p>
                 {:else}
                     <div class="mt-3 max-h-72 space-y-2 overflow-y-auto">
-                        {#each tokenUsage as usage}
+                        {#each tokenUsage as usage, tokenIndex (tokenIndex)}
                             <div class="flex items-center justify-between gap-3 rounded-md border border-darkborderc bg-bgcolor/30 p-2">
                                 <div class="min-w-0 text-xs">
                                     <div class="font-medium text-textcolor">{usage.model}</div>
@@ -175,7 +174,7 @@
                     <p class="mt-3 text-sm text-textcolor2">{m.postgresHistoryEmpty()}</p>
                 {:else}
                     <div class="mt-3 max-h-72 space-y-2 overflow-y-auto">
-                        {#each revisions as revision}
+                        {#each revisions as revision (revision.id)}
                             <div class="flex items-center justify-between gap-3 rounded-md border border-darkborderc bg-bgcolor/30 p-2">
                                 <div class="min-w-0 text-xs">
                                     <div class="font-medium text-textcolor">

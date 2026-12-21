@@ -1,22 +1,17 @@
 <script lang="ts">
-    import { Cog, PinIcon } from '@lucide/svelte'
+    import { PinIcon } from '@lucide/svelte'
     import { loadoutModalStore, openPersonaList, openPresetList, selectedCharID, settingsOpen, SettingsMenuIndex, MobileGUI, MobileSideBar, openMobileSettingsPage } from 'src/ts/core/stores.svelte';
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import Button from '../UI/GUI/Button.svelte';
-import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
     import * as m from "src/paraglide/messages";
-    import TextInput from '../UI/GUI/TextInput.svelte';
     import { getFullSettingsData } from 'src/ts/setting/utils';
     import { getModelInfo } from 'src/ts/model/modellist';
     import { get } from 'svelte/store';
     import SettingRenderer from '../Setting/SettingRenderer.svelte';
     import { checkPersonaBinded } from 'src/ts/util/util';
-    import { v4 } from 'uuid';
-    let configPage:'list'|'add'|'addSettingsSubmenu' = $state('list')
-    let search = $state('')
 
     const settingsKeys = ["customSidebarItems", "lastLoadedLoadoutName"] as const;
     const settingsDefaults = { customSidebarItems: [], lastLoadedLoadoutName: "" };
@@ -70,10 +65,14 @@ import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
         query: async () => {
             const sql = await getSqlStorage();
             const active = await sql.preset.active.get();
-            const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
-            if (!targetId) return null;
-            const fields = await sql.preset.read(targetId, "name", "aiModel");
-            return { ...fields, id: targetId };
+            if (active) {
+                const fields = await sql.preset.read(active.id, "name", "aiModel");
+                return { ...fields, id: active.id };
+            }
+            const firstPreset = (await sql.preset.list({ offset: 0, limit: 1 })).at(0);
+            if (!firstPreset) return null;
+            const fields = await sql.preset.read(firstPreset.id, "name", "aiModel");
+            return { ...fields, id: firstPreset.id };
         },
     });
 
@@ -89,7 +88,7 @@ import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
 
 <div class="rounded-sm flex flex-col w-full gap-2">
 
-    {#each settings.customSidebarItems as item}
+    {#each settings.customSidebarItems as item (item.id)}
         {#if item.type === 'model'}
             <Button onclick={() => {
                 if ($MobileGUI) {
@@ -99,7 +98,7 @@ import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
                     settingsOpen.set(true);
                 }
             }}>{
-                getModelInfo(activePresetFields?.aiModel ?? '')?.fullName || activePresetFields?.aiModel || m.none()
+                getModelInfo(activePresetFields?.aiModel ?? '').fullName || activePresetFields?.aiModel || m.none()
             }</Button>
         {:else if item.type === 'preset'}
             <Button onclick={() => {
@@ -123,7 +122,7 @@ import type { CustomSideBarItem } from "@risuai/protocol/domain/database.ts";
                 <div class="flex-1 flex-col flex text-left">
                     <span>{personaName}</span>
                     {#if bindedPersona?.note}
-                        <span class="text-xs text-textcolor2">{bindedPersona?.note}</span>
+                        <span class="text-xs text-textcolor2">{bindedPersona.note}</span>
                     {/if}
                 </div>
 

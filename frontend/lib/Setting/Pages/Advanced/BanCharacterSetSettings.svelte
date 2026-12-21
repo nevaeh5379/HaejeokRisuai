@@ -20,7 +20,7 @@
     };
 
     const settingsKeys = ["banCharacterset"] as const;
-    const settingsDefaults = { banCharacterset: [] as string[] };
+    const settingsDefaults: { banCharacterset: string[] } = { banCharacterset: [] };
     const settingsQuery = createSqlQuery({
         query: async () => {
             trackSettingKeys(settingsKeys);
@@ -60,7 +60,7 @@
 </script>
 
 <Accordion styled name={m.banCharacterset()}>
-    {#each characterSets as set}
+    {#each characterSets as set (set)}
         <Button styled={bannedCharacterSets.includes(set) ? 'primary' : "outlined"} onclick={() => {
             toggleCharacterSet(set)
         }}>

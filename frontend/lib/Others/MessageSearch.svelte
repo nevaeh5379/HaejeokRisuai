@@ -11,6 +11,7 @@
     import { changeChatTo } from "src/ts/core/globalApi.svelte";
     import { findCharacterIndexbyId } from "src/ts/character/lookup";
     import { preLoadChat, coldStorageHeader } from "src/ts/process/coldstorage/coldstorage.svelte";
+    import { safeHtml } from "../Playground/PlaygroundSafeHtml";
 
     let query = $state('');
     let scope = $state<'all'|'active'|'cold'>('all');
@@ -55,6 +56,27 @@
         }
     }
 
+    async function findColdChatId(
+        characterId: string,
+        archiveId: string,
+    ): Promise<string | null> {
+        const storage = getNodeStorage();
+        if (!storage || !storage.sql.isEnabled()) {
+            return null;
+        }
+        const chats = await storage.sql.chat.list(characterId);
+        const header = coldStorageHeader + archiveId;
+        for (const row of chats) {
+            const msgs = await storage.sql.message.list(row.id, {
+                mode: "full",
+            });
+            if (msgs[0]?.data === header) {
+                return row.id;
+            }
+        }
+        return null;
+    }
+
     async function openResult(result: NodePostgresMessageSearchResult) {
         const characterId = result.characterId;
         if (!characterId) {
@@ -72,19 +94,7 @@
         // pointer message when it is missing.
         let chatId = result.chatId;
         if (!chatId && result.archiveId) {
-            const storage = getNodeStorage();
-            if (storage?.sql.isEnabled()) {
-                const chats = await storage.sql.chat.list(characterId);
-                for (const row of chats) {
-                    const msgs = await storage.sql.message.list(row.id, {
-                        mode: "full",
-                    });
-                    if (msgs[0]?.data === coldStorageHeader + result.archiveId) {
-                        chatId = row.id;
-                        break;
-                    }
-                }
-            }
+            chatId = await findColdChatId(characterId, result.archiveId);
         }
         if (!chatId) {
             return;
@@ -99,7 +109,7 @@
         if (e.key === 'Escape') {
             close();
         } else if (e.key === 'Enter') {
-            runSearch();
+            void runSearch();
         }
     }
 
@@ -192,10 +202,10 @@
                             {/if}
                             <span class="ml-auto">{result.storageState === 'cold' ? m.messageSearchScopeCold() : m.messageSearchScopeActive()}</span>
                         </div>
-                        <!-- svelte-ignore a11y_no_static_element_interactions -->
-                        <div class="text-textcolor text-sm">
-                            {@html DOMPurify.sanitize(result.snippet)}
-                        </div>
+                        <div
+                            class="text-textcolor text-sm"
+                            use:safeHtml={DOMPurify.sanitize(result.snippet)}
+                        ></div>
                     </button>
                 {/each}
             </div>

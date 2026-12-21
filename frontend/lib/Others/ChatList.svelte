@@ -1,4 +1,4 @@
-<script>
+<script lang="ts">
     import { alertConfirm, alertError } from "../../ts/gui/alert";
     import * as m from "src/paraglide/messages";
     
@@ -12,10 +12,13 @@
     import TextInput from "../UI/GUI/TextInput.svelte";
     import { changeChatTo } from "src/ts/core/globalApi.svelte";
     import { v4 } from "uuid";
+    import type { Message } from "@risuai/protocol/domain/database.ts";
 
     let editMode = $state(false)
-    /** @type {{close?: any}} */
-    let { close = () => {} } = $props();
+    interface Props {
+        close?: () => void;
+    }
+    let { close = () => {} }: Props = $props();
 
     const chatsQuery = createSqlQuery({
         domains: ["chat", "character"],
@@ -48,31 +51,32 @@
 
     // Chat name edits bind to the loaded summaries; persist changed names
     // with a debounce so typing coalesces into one SQL write per chat.
-    let lastNamesJson = ""
-    let lastNamesCharId = null
+    let lastNames: [string, string][] = []
+    let lastNamesCharId: string | null = null
     $effect(() => {
         const charId = activeSelection.chaId
-        const json = JSON.stringify(chats.map((c) => [c.id, c.name]))
+        const entries: [string, string][] = chats.map((c) => [c.id, c.name])
         if (charId !== lastNamesCharId) {
             lastNamesCharId = charId
-            lastNamesJson = json
+            lastNames = entries
             return
         }
-        if (json === lastNamesJson) return
-        const prevJson = lastNamesJson
-        lastNamesJson = json
-        if (!prevJson) return
-        const timer = setTimeout(async () => {
-            try {
-                const sql = await getSqlStorage()
-                const entries = JSON.parse(json)
-                const prev = JSON.parse(prevJson)
-                for (const [id, name] of entries) {
-                    const oldEntry = prev.find((p) => p[0] === id)
-                    if (!oldEntry || oldEntry[1] === name) continue
-                    await sql.chat.update(id, { name })
+        const prev = lastNames
+        lastNames = entries
+        if (prev.length === 0) return
+        const timer = setTimeout(() => {
+            void (async () => {
+                try {
+                    const sql = await getSqlStorage()
+                    for (const [id, name] of entries) {
+                        const oldEntry = prev.find((p) => p[0] === id)
+                        if (!oldEntry || oldEntry[1] === name) continue
+                        await sql.chat.update(id, { name })
+                    }
+                } catch (error) {
+                    console.error("Failed to update chat names", error)
                 }
-            } catch {}
+            })()
         }, 500)
         return () => clearTimeout(timer)
     })
@@ -88,10 +92,10 @@
                 </button>
             </div>
         </div>
-        {#each chats as chat, i}
+        {#each chats as chat, i (chat.id)}
             <button onclick={() => {
                 if(!editMode){
-                    changeChatTo(i)
+                    void changeChatTo(i)
                     close()
                 }
             }} class="flex items-center text-textcolor border-t-1 border-solid border-0 border-darkborderc p-2 cursor-pointer" class:bg-selected={i === activeChatIndex}>
@@ -114,16 +118,18 @@
                     <div class="text-textcolor2 hover:text-green-500 cursor-pointer" role="button" tabindex="0" onclick={async (e) => {
                         e.stopPropagation()
                         if(chats.length === 1){
-                            alertError(m.errors_onlyOneChat())
+                            void alertError(m.errors_onlyOneChat())
                             return
                         }
                         const d = await alertConfirm(`${m.removeConfirm()}${chat.name}`)
                         if(d){
-                            changeChatTo(0)
+                            void changeChatTo(0)
                             try {
                                 const sql = await getSqlStorage()
                                 await sql.chat.delete(chat.id)
-                            } catch {}
+                            } catch (error) {
+                                console.error("Failed to delete chat", error)
+                            }
                         }
                     }} onkeydown={() => {
                         
@@ -139,14 +145,14 @@
                 if (!chaId) return
                 const len = chats.length
                 const sql = await getSqlStorage()
-                const newChatId = await sql.chat.create(chaId, `New Chat ${len + 1}`, 0)
+                const newChat = await sql.chat.create(chaId, `New Chat ${len + 1}`, 0)
+                const newChatId = newChat.id
 
-                const initialMessages = []
+                const initialMessages: Message[] = []
                 if (charInfoQuery.data?.type === 'group') {
-                    const members = []
+                    const members: string[] = []
                     for (const c of members) {
                         const member = await findCharacterbyId(c)
-                        if (!member) continue
                         initialMessages.push({
                             chatId: v4(),
                             saying: c,
@@ -158,13 +164,13 @@
                 if (initialMessages.length > 0) {
                     await persistNewChatMessages(chaId, newChatId, initialMessages)
                 }
-                changeChatTo(0)
+                void changeChatTo(0)
                 close()
             }}>
                 <PlusIcon/>
             </button>
             <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer" onclick={() => {
-                importChat()
+                void importChat()
             }}>
                 <HardDriveUploadIcon size={18}/>
             </button>

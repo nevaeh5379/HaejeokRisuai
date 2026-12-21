@@ -8,11 +8,13 @@
     import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import type { NodePostgresColumnInfo } from 'src/ts/storage/sql/nodeStorageTypes'
+    import type { JsonObject } from '@risuai/protocol/json.ts'
+    import { readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
         tableName: string
         columns: NodePostgresColumnInfo[]
-        detailRow: Record<string, unknown> | null
+        detailRow: JsonObject | null
         isMobile: boolean
         onClose: () => void
         onCopyJson: () => void
@@ -46,7 +48,7 @@
 
     function formatDetailValue(value: unknown): string {
         if (value === null || value === undefined) {
-            return m.postgresDbExplorerNull() ?? 'NULL'
+            return m.postgresDbExplorerNull()
         }
         if (typeof value === 'object') {
             try {
@@ -133,7 +135,7 @@
                 <!-- Field Items List -->
                 <div class="flex-1 overflow-y-auto p-3 space-y-3 divide-y divide-darkborderc/30 scrollbar-thin">
                     {#each filteredColumns as column (column.name)}
-                        {@const rawVal = detailRow[column.name]}
+                        {@const rawVal = readRowValue(detailRow, column.name)}
                         <div class="pt-2.5 first:pt-0 space-y-1">
                             <div class="flex items-center justify-between gap-2">
                                 <span class="font-mono text-xs font-semibold text-textcolor truncate">
@@ -220,7 +222,7 @@
             <!-- Fields List -->
             <div class="flex-1 overflow-y-auto p-3 space-y-3 divide-y divide-darkborderc/30 min-h-0 select-text scrollbar-thin">
                 {#each filteredColumns as column (column.name)}
-                    {@const rawVal = detailRow[column.name]}
+                    {@const rawVal = readRowValue(detailRow, column.name)}
                     <div class="pt-2.5 first:pt-0 space-y-1">
                         <div class="flex items-center justify-between gap-2">
                             <span class="font-mono text-xs font-semibold text-textcolor truncate" title={column.name}>

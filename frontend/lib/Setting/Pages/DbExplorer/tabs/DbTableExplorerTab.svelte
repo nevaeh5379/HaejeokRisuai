@@ -1,19 +1,16 @@
 <script lang="ts">
-    import { onDestroy, onMount } from 'svelte'
+    import { onMount } from 'svelte'
     import {
         CheckIcon,
         ChevronLeftIcon,
         ChevronRightIcon,
-        FolderIcon,
-        LayersIcon,
         RefreshCwIcon,
-        SearchIcon,
-        TableIcon,
         XIcon
     } from '@lucide/svelte'
-    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import { SvelteSet } from 'svelte/reactivity'
     import SelectInput from 'src/lib/UI/GUI/SelectInput.svelte'
     import type { JsonObject } from '@risuai/protocol/json.ts'
+    import { formatClipboardValue } from '../dbExplorerHelpers'
     import type {
         NodePostgresColumnInfo,
         NodePostgresTableData,
@@ -58,6 +55,10 @@
         loadTableData
     }: Props = $props()
 
+    void configEnabled
+    void onRefreshAll
+    void onGoToConfig
+
     let tableFilter = $state('')
     let selectedSchema = $state<string>('all')
     let selectedTable = $state('')
@@ -75,7 +76,7 @@
     let visibleColumns = $state<string[] | null>(null)
     let columnsOpen = $state(false)
     let columnFilter = $state('')
-    let detailRow = $state<Record<string, unknown> | null>(null)
+    let detailRow = $state<JsonObject | null>(null)
     let copiedJson = $state(false)
 
     // Layout & Navigation State
@@ -114,7 +115,7 @@
     )
 
     const availableSchemas = $derived.by(() => {
-        const set = new Set(parsedTables.map((t) => t.schema))
+        const set = new SvelteSet(parsedTables.map((t) => t.schema))
         const ordered: string[] = []
         for (const s of SCHEMA_ORDER) {
             if (set.has(s)) {
@@ -127,13 +128,12 @@
     })
 
     const schemaStats = $derived.by(() => {
-        const stats: Record<string, { count: number; rowCount: number }> = {}
+        const stats: Record<string, { count: number; rowCount: number } | undefined> = {}
         for (const t of parsedTables) {
-            if (!stats[t.schema]) {
-                stats[t.schema] = { count: 0, rowCount: 0 }
-            }
-            stats[t.schema].count++
-            stats[t.schema].rowCount += t.rowCount
+            const current = stats[t.schema] ?? { count: 0, rowCount: 0 }
+            current.count++
+            current.rowCount += t.rowCount
+            stats[t.schema] = current
         }
         return stats
     })
@@ -167,6 +167,32 @@
     const rangeEnd = $derived(
         tableData ? Math.min((page + 1) * pageSize, tableData.total) : 0
     )
+
+    /**
+     * Resolves the sidebar container visibility classes for the current layout.
+     * 현재 레이아웃에 대한 사이드바 컨테이너 표시 클래스를 결정합니다.
+     *
+     * @param mobile - Whether the layout is mobile. 모바일 레이아웃인지 여부입니다.
+     * @param view - Active mobile view. 활성 모바일 뷰입니다.
+     * @returns Tailwind classes controlling sidebar visibility. 사이드바 표시를 제어하는 Tailwind 클래스입니다.
+     */
+    function getSidebarContainerClass(mobile: boolean, view: TableMobileView): string {
+        if (!mobile) return 'flex h-full'
+        return view === 'tables' ? 'flex w-full h-full' : 'hidden'
+    }
+
+    /**
+     * Resolves the table data container visibility classes for the current layout.
+     * 현재 레이아웃에 대한 테이블 데이터 컨테이너 표시 클래스를 결정합니다.
+     *
+     * @param mobile - Whether the layout is mobile. 모바일 레이아웃인지 여부입니다.
+     * @param view - Active mobile view. 활성 모바일 뷰입니다.
+     * @returns Tailwind classes controlling data panel visibility. 데이터 패널 표시를 제어하는 Tailwind 클래스입니다.
+     */
+    function getDataContainerClass(mobile: boolean, view: TableMobileView): string {
+        if (!mobile) return 'flex'
+        return view === 'data' ? 'flex w-full h-full' : 'hidden'
+    }
 
     function updateIsMobile() {
         if (typeof window !== 'undefined') {
@@ -238,19 +264,19 @@
             sortOrder = 'asc'
         }
         page = 0
-        loadRows()
+        void loadRows()
     }
 
     function changePage(nextPage: number) {
         if (busy || nextPage < 0 || nextPage > maxPage) return
         page = nextPage
-        loadRows()
+        void loadRows()
     }
 
-    function changePageSize(event: Event) {
-        pageSize = Number((event.currentTarget as HTMLSelectElement).value)
+    function changePageSize(event: Event & { currentTarget: EventTarget & HTMLSelectElement }) {
+        pageSize = Number(event.currentTarget.value)
         page = 0
-        loadRows()
+        void loadRows()
     }
 
     function onSearchInput() {
@@ -262,7 +288,7 @@
             if (next === activeSearch) return
             activeSearch = next
             page = 0
-            loadRows()
+            void loadRows()
         }, 300)
     }
 
@@ -275,7 +301,7 @@
         if (activeSearch === '') return
         activeSearch = ''
         page = 0
-        loadRows()
+        void loadRows()
     }
 
     function toggleColumn(name: string) {
@@ -292,33 +318,33 @@
                 )
         }
         visibleColumns = next.length === allColumns.length ? null : next
-        loadRows()
+        void loadRows()
     }
 
     function showAllColumns() {
         if (busy || !tableData || visibleColumns === null) return
         visibleColumns = null
-        loadRows()
+        void loadRows()
     }
 
     function deselectAllColumns() {
         if (busy || !tableData || allColumns.length === 0) return
         visibleColumns = [allColumns[0].name]
-        loadRows()
+        void loadRows()
     }
 
     function hideColumn(name: string) {
         if (busy || !tableData || visibleNames.length <= 1) return
         visibleColumns = visibleNames.filter((column) => column !== name)
         closeContextMenu()
-        loadRows()
+        void loadRows()
     }
 
     function showOnlyColumn(name: string) {
         if (busy || !tableData) return
         visibleColumns = [name]
         closeContextMenu()
-        loadRows()
+        void loadRows()
     }
 
     function sortByColumn(name: string, order: 'asc' | 'desc') {
@@ -327,7 +353,7 @@
         sortOrder = order
         page = 0
         closeContextMenu()
-        loadRows()
+        void loadRows()
     }
 
     function searchThisValue(value: unknown) {
@@ -341,10 +367,10 @@
         activeSearch = searchInput.trim()
         page = 0
         closeContextMenu()
-        loadRows()
+        void loadRows()
     }
 
-    function toggleDetail(row: Record<string, unknown>) {
+    function toggleDetail(row: JsonObject) {
         detailRow = detailRow === row ? null : row
     }
 
@@ -380,7 +406,7 @@
     function openCellContextMenu(
         e: MouseEvent,
         column: NodePostgresColumnInfo,
-        row: Record<string, unknown>,
+        row: JsonObject,
         value: unknown
     ) {
         e.preventDefault()
@@ -397,7 +423,7 @@
             columnName: column.name,
             columnInfo: column,
             cellValue: value,
-            row: row as JsonObject
+            row: row
         }
     }
 
@@ -445,7 +471,7 @@
 
     $effect(() => {
         if (tables.length > 0 && !selectedTable) {
-            selectTable(tables[0].name)
+            void selectTable(tables[0].name)
         }
     })
 
@@ -456,7 +482,7 @@
 
 <svelte:window
     onresize={updateIsMobile}
-    onkeydown={(e) => {
+    onkeydown={(e: KeyboardEvent) => {
         if (e.key === 'Escape') {
             if (contextMenu.open) {
                 closeContextMenu()
@@ -480,7 +506,7 @@
     <!-- Zero-Waste Edge-to-Edge Container -->
     <div class="flex flex-1 min-h-0 w-full overflow-hidden">
         <!-- Left: Table List Sidebar -->
-        <div class="{isMobile ? (mobileView === 'tables' ? 'flex w-full h-full' : 'hidden') : 'flex h-full'}">
+        <div class={getSidebarContainerClass(isMobile, mobileView)}>
             <DbTableListSidebar
                 tables={parsedTables}
                 {availableSchemas}
@@ -489,16 +515,16 @@
                 {selectedTable}
                 {tableFilter}
                 collapsed={sidebarCollapsed}
-                onSelectSchema={(s) => selectedSchema = s}
+                onSelectSchema={(s: string) => { selectedSchema = s }}
                 onSelectTable={selectTable}
-                onFilterChange={(f) => tableFilter = f}
+                onFilterChange={(f: string) => { tableFilter = f }}
                 onToggleCollapse={() => sidebarCollapsed = !sidebarCollapsed}
                 onTableContextMenu={openTableContextMenu}
             />
         </div>
 
         <!-- Right: Table Data & Detail Section -->
-        <div class="flex flex-1 flex-col min-h-0 min-w-0 h-full overflow-hidden {isMobile ? (mobileView === 'data' ? 'flex w-full h-full' : 'hidden') : 'flex'}">
+        <div class="flex flex-1 flex-col min-h-0 min-w-0 h-full overflow-hidden {getDataContainerClass(isMobile, mobileView)}">
             {#if selectedTable}
                 <!-- Top Slim Toolbar -->
                 <DbTableToolbar
@@ -518,11 +544,11 @@
                     onSearchInput={onSearchInput}
                     onClearSearch={clearSearchInput}
                     onToggleColumnsOpen={() => columnsOpen = !columnsOpen}
-                    onColumnFilterChange={(v) => columnFilter = v}
+                    onColumnFilterChange={(v: string) => { columnFilter = v }}
                     onToggleColumn={toggleColumn}
                     onShowAllColumns={showAllColumns}
                     onDeselectAllColumns={deselectAllColumns}
-                    onToggleDisplayMode={(m) => displayMode = m}
+                    onToggleDisplayMode={(mode: TableDisplayMode) => { displayMode = mode }}
                     onToggleSidebar={() => sidebarCollapsed = !sidebarCollapsed}
                     onRefresh={loadRows}
                     onBackToTables={() => mobileView = 'tables'}
@@ -555,7 +581,6 @@
                                     onSelectRow={toggleDetail}
                                     onCellContextMenu={openCellContextMenu}
                                     onHeaderContextMenu={openHeaderContextMenu}
-                                    onCopyValue={(v) => copyToClipboard(v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v))}
                                 />
                             {/if}
                         {:else}
@@ -612,7 +637,7 @@
                         {isMobile}
                         onClose={() => detailRow = null}
                         onCopyJson={copyDetailJson}
-                        onCopyValue={(v) => copyToClipboard(v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v))}
+                        onCopyValue={(v: unknown) => { void copyToClipboard(formatClipboardValue(v, true)) }}
                         onSearchThisValue={searchThisValue}
                         copiedJson={copiedJson}
                     />
@@ -633,9 +658,9 @@
     {visibleNames}
     hasHiddenColumns={visibleColumns !== null}
     onClose={closeContextMenu}
-    onCopyValue={(v) => copyToClipboard(v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v))}
-    onCopyRowJson={(row) => copyToClipboard(JSON.stringify(row, null, 2))}
-    onViewDetail={(row) => {
+    onCopyValue={(v: unknown) => { void copyToClipboard(formatClipboardValue(v, true)) }}
+    onCopyRowJson={(row: JsonObject) => { void copyToClipboard(JSON.stringify(row, null, 2)) }}
+    onViewDetail={(row: JsonObject) => {
         toggleDetail(row)
         closeContextMenu()
     }}
@@ -647,10 +672,10 @@
         closeContextMenu()
     }}
     onSortColumn={sortByColumn}
-    onCopyColumnName={(col) => copyToClipboard(col)}
-    onCopyTableName={(tbl) => copyToClipboard(tbl)}
+    onCopyColumnName={(col: string) => { void copyToClipboard(col) }}
+    onCopyTableName={(tbl: string) => { void copyToClipboard(tbl) }}
     onRefreshTable={() => {
-        loadRows()
+        void loadRows()
         closeContextMenu()
     }}
 />

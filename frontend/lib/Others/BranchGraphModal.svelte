@@ -1,8 +1,25 @@
 <script lang="ts">
     import { onMount, tick } from 'svelte'
+    import { SvelteMap } from 'svelte/reactivity'
+    import './BranchGraphModal.css'
     import { Ellipsis, GitBranch, Maximize, ZoomIn, ZoomOut, XIcon } from '@lucide/svelte'
 
-    import * as m from "src/paraglide/messages";import { buildChatGraphGitRows, buildChatGraphPackedLanes, buildChatMessageGraph, getChatBranches, getChatBranchesFromPersistentGraph, type ChatBranchGraph, type ChatGraphDensity } from 'src/ts/gui/branches'
+    import * as m from "src/paraglide/messages";
+    import {
+        buildChatGraphGitRows,
+        buildChatGraphPackedLanes,
+        buildChatMessageGraph,
+        getChatBranches,
+        getChatBranchesFromPersistentGraph,
+        type ChatBranchGraph,
+        type ChatGraphDensity,
+        type RenderedChatNode,
+    } from 'src/ts/gui/branches'
+    import {
+        getBranchGraphEdgeGeometry,
+        getBranchGraphNodePosition,
+        type BranchGraphLayout,
+    } from './BranchGraphModalGeometry'
     import type { Chat } from '@risuai/protocol/domain/legacy/chat.ts'
     import type { SqlChatBranchGraphData } from '@risuai/storage-core/sqlStorage'
 
@@ -16,20 +33,35 @@
 
     let { chat, branchGraph = null, loading = false, onselect, onclose }: Props = $props()
 
-    type GraphLayout = 'tree' | 'timeline' | 'git' | 'radial'
 
     const padding = 64
     // Safety guard only — no practical zoom limit; keeps scale positive and finite.
     const minScale = 0.05
     const maxScale = 8
-    let layout = $state<GraphLayout>('tree')
+    let layout = $state<BranchGraphLayout>('tree')
     let density = $state<ChatGraphDensity>('smart')
     let focusCurrentPath = $state(false)
 
-    const cardWidth = $derived(layout === 'git' ? 260 : layout === 'radial' ? 264 : 292)
-    const cardHeight = $derived(layout === 'git' ? 104 : layout === 'radial' ? 108 : 116)
-    const gapX = $derived(layout === 'git' ? 18 : layout === 'timeline' ? 36 : 28)
-    const gapY = $derived(layout === 'git' ? 18 : layout === 'timeline' ? 22 : 32)
+    const cardWidth = $derived.by(() => {
+        if (layout === 'git') return 260
+        if (layout === 'radial') return 264
+        return 292
+    })
+    const cardHeight = $derived.by(() => {
+        if (layout === 'git') return 104
+        if (layout === 'radial') return 108
+        return 116
+    })
+    const gapX = $derived.by(() => {
+        if (layout === 'git') return 18
+        if (layout === 'timeline') return 36
+        return 28
+    })
+    const gapY = $derived.by(() => {
+        if (layout === 'git') return 18
+        if (layout === 'timeline') return 22
+        return 32
+    })
     let loadedGraph = $state<ChatBranchGraph | null>(null)
     const graph = $derived(branchGraph
         ? getChatBranchesFromPersistentGraph(branchGraph, { density })
@@ -44,14 +76,22 @@
             cancelled = true
         }
     })
-    const nodesById = $derived(new Map(graph.nodes.map((node) => [node.id, node])))
+    const nodesById = $derived(new SvelteMap(graph.nodes.map((node) => [node.id, node])))
     const gitRows = $derived(buildChatGraphGitRows(graph))
     // Lanes are packed against the layout's flow axis so branches that do not
     // overlap reuse the same lane instead of stretching the canvas.
     const packedLanes = $derived(buildChatGraphPackedLanes(graph, (node) => layout === 'timeline' ? node.y : (gitRows.rowByNodeId.get(node.id) ?? 0)))
     const radialRadius = $derived(Math.max(0, graph.rows - 1) * 190)
-    const standardColumns = $derived(layout === 'timeline' ? graph.rows : layout === 'git' ? packedLanes.columns : graph.columns)
-    const standardRows = $derived(layout === 'timeline' ? packedLanes.columns : layout === 'git' ? gitRows.rows : graph.rows)
+    const standardColumns = $derived.by(() => {
+        if (layout === 'timeline') return graph.rows
+        if (layout === 'git') return packedLanes.columns
+        return graph.columns
+    })
+    const standardRows = $derived.by(() => {
+        if (layout === 'timeline') return packedLanes.columns
+        if (layout === 'git') return gitRows.rows
+        return graph.rows
+    })
     const graphWidth = $derived(layout === 'radial'
         ? padding * 2 + radialRadius * 2 + cardWidth
         : padding * 2 + standardColumns * cardWidth + Math.max(0, standardColumns - 1) * gapX)
@@ -67,7 +107,7 @@
     let isPanning = $state(false)
     let panPointerId: number | null = null
     let panStart = { x: 0, y: 0, panX: 0, panY: 0 }
-    const touchPointers = new Map<number, { x: number, y: number }>()
+    const touchPointers = new SvelteMap<number, { x: number, y: number }>()
     let lastPinchCenter: { x: number, y: number } | null = null
     let lastPinchDistance: number | null = null
     let cachedViewportBounds: DOMRect | null = null
@@ -81,83 +121,35 @@
     // instead of full cards to keep the DOM/paint cost tiny.
     const lodThreshold = $derived(scale < 0.3)
 
-    function nodePosition(node: typeof graph.nodes[number]) {
-        if(layout === 'timeline') {
-            const lane = packedLanes.laneByNodeId.get(node.id) ?? 0
-            return {
-                left: padding + node.y * (cardWidth + gapX),
-                top: padding + lane * (cardHeight + gapY),
-            }
-        }
-        if(layout === 'git') {
-            const lane = packedLanes.laneByNodeId.get(node.id) ?? 0
-            const row = gitRows.rowByNodeId.get(node.id) ?? 0
-            return {
-                left: padding + lane * (cardWidth + gapX),
-                top: padding + row * (cardHeight + gapY),
-            }
-        }
-        if(layout === 'radial') {
-            const centerX = graphWidth / 2
-            const centerY = graphHeight / 2
-            if(node.y === 0) {
-                return { left: centerX - cardWidth / 2, top: centerY - cardHeight / 2 }
-            }
-            const angle = -Math.PI / 2 + (node.x / Math.max(1, graph.columns - 1)) * Math.PI * 2
-            const radius = node.y * 190
-            return {
-                left: centerX + Math.cos(angle) * radius - cardWidth / 2,
-                top: centerY + Math.sin(angle) * radius - cardHeight / 2,
-            }
-        }
-        return {
-            left: padding + node.x * (cardWidth + gapX),
-            top: padding + node.y * (cardHeight + gapY),
-        }
+    const layoutContext = $derived({
+        metrics: {
+            padding,
+            cardWidth,
+            cardHeight,
+            gapX,
+            gapY,
+            graphWidth,
+            graphHeight,
+            columns: graph.columns,
+        },
+        packedLanes,
+        gitRows,
+    })
+
+    /**
+     * Computes a node position with the active graph layout.
+     * 활성 그래프 레이아웃으로 노드 위치를 계산합니다.
+     */
+    function nodePosition(node: RenderedChatNode) {
+        return getBranchGraphNodePosition(node, layout, layoutContext)
     }
 
-    function edgeGeometry(from: typeof graph.nodes[number], to: typeof graph.nodes[number]) {
-        const fromPos = nodePosition(from)
-        const toPos = nodePosition(to)
-        if(layout === 'git') {
-            const x1 = fromPos.left + cardWidth / 2
-            const y1 = fromPos.top + cardHeight
-            const x2 = toPos.left + cardWidth / 2
-            const y2 = toPos.top
-            if(Math.abs(x2 - x1) < 0.5) {
-                return { path: `M ${x1} ${y1} L ${x1} ${y2}`, x2, y2 }
-            }
-            const yTurn = y2 - gapY / 2
-            const radius = Math.max(2, Math.min(12, Math.abs(x2 - x1) / 2, (yTurn - y1) / 2, (y2 - yTurn) / 2))
-            const sweep = x2 > x1 ? 1 : 0
-            const turnX1 = x1 + (x2 > x1 ? radius : -radius)
-            const turnX2 = x2 + (x2 > x1 ? -radius : radius)
-            return {
-                path: `M ${x1} ${y1} L ${x1} ${yTurn - radius} A ${radius} ${radius} 0 0 ${sweep} ${turnX1} ${yTurn} L ${turnX2} ${yTurn} A ${radius} ${radius} 0 0 ${sweep} ${x2} ${yTurn + radius} L ${x2} ${y2}`,
-                x2, y2
-            }
-        }
-        if(layout === 'timeline') {
-            const x1 = fromPos.left + cardWidth
-            const y1 = fromPos.top + cardHeight / 2
-            const x2 = toPos.left
-            const y2 = toPos.top + cardHeight / 2
-            const midX = (x1 + x2) / 2
-            return { path: `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`, x2, y2 }
-        }
-        if(layout === 'radial') {
-            const x1 = fromPos.left + cardWidth / 2
-            const y1 = fromPos.top + cardHeight / 2
-            const x2 = toPos.left + cardWidth / 2
-            const y2 = toPos.top + cardHeight / 2
-            return { path: `M ${x1} ${y1} L ${x2} ${y2}`, x2, y2 }
-        }
-        const x1 = fromPos.left + cardWidth / 2
-        const y1 = fromPos.top + cardHeight
-        const x2 = toPos.left + cardWidth / 2
-        const y2 = toPos.top
-        const midY = (y1 + y2) / 2
-        return { path: `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`, x2, y2 }
+    /**
+     * Computes edge geometry with the active graph layout.
+     * 활성 그래프 레이아웃으로 간선 기하를 계산합니다.
+     */
+    function edgeGeometry(from: RenderedChatNode, to: RenderedChatNode) {
+        return getBranchGraphEdgeGeometry(from, to, layout, layoutContext)
     }
 
     const clampScale = (value: number) => Math.min(maxScale, Math.max(minScale, value))
@@ -208,7 +200,7 @@
         void tick().then(() => fitGraph(false))
     }
 
-    function setLayout(nextLayout: GraphLayout) {
+    function setLayout(nextLayout: BranchGraphLayout) {
         if(layout === nextLayout) return
         layout = nextLayout
         refitAfterDisplayChange()
@@ -223,7 +215,7 @@
     let isDraggingNode = false
     let dragThresholdPassed = false
 
-    function selectMessageNode(node: typeof graph.nodes[number]) {
+    function selectMessageNode(node: RenderedChatNode) {
         if(loading || isDraggingNode || dragThresholdPassed) return
         const terminal = node.terminals.find((item) => item.active) ?? node.terminals.at(-1)
         if(terminal) void onselect(terminal.branchId)
@@ -342,172 +334,261 @@
         }
     }
 
-    function startPan(event: PointerEvent) {
-        if(event.pointerType === 'mouse' && event.button !== 0 && event.button !== 1) return
-        const target = event.target as HTMLElement | null
-        if(target?.closest('.graph-tool')) return
+/**
+ * Starts dragging the graph canvas and captures the pointer.
+ * 그래프 캔버스 드래그를 시작하고 포인터를 캡처합니다.
+ *
+ * @param event - Pointer event that began the drag. 드래그를 시작한 포인터 이벤트입니다.
+ */
+    function beginCanvasPan(event: PointerEvent) {
+        event.preventDefault()
+        dragThresholdPassed = true
+        isDraggingNode = false
+        hasInteracted = true
+        isPanning = true
+        safeSetPointerCapture(event.pointerId)
+    }
 
-        if(event.pointerType === 'touch') {
-            touchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
-            if(touchPointers.size >= 2) {
-                event.preventDefault()
-                startPinch()
-                return
-            }
-        }
+/**
+ * Registers a touch pointer and begins pinch when a second finger arrives.
+ * 터치 포인터를 등록하고 두 번째 손가락이 닿으면 핀치를 시작합니다.
+ *
+ * @param event - Touch pointer event. 터치 포인터 이벤트입니다.
+ * @returns Whether pinch handling consumed the event. 핀치 처리가 이벤트를 소비했는지 여부입니다.
+ */
+    function beginTouchPointer(event: PointerEvent): boolean {
+        if (event.pointerType !== 'touch') return false
+        touchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+        if (touchPointers.size < 2) return false
+        event.preventDefault()
+        startPinch()
+        return true
+    }
+
+/**
+ * Checks whether a mouse button should not start canvas panning.
+ * 마우스 버튼이 캔버스 팬을 시작하면 안 되는지 확인합니다.
+ *
+ * @param event - Pointer event to inspect. 확인할 포인터 이벤트입니다.
+ * @returns Whether the button is disabled for panning. 팬에 비활성화된 버튼 여부입니다.
+ */
+    function isDisabledPanButton(event: PointerEvent): boolean {
+        if (event.pointerType !== 'mouse') return false
+        return event.button !== 0 && event.button !== 1
+    }
+
+/**
+ * Resolves a pointer event target as an Element when possible.
+ * 가능한 경우 포인터 이벤트 대상을 Element로 확인합니다.
+ *
+ * @param event - Pointer event to inspect. 확인할 포인터 이벤트입니다.
+ * @returns Target element or null. 대상 요소 또는 null입니다.
+ */
+    function getPanEventTarget(event: PointerEvent): Element | null {
+        if (event.target instanceof Element) return event.target
+        return null
+    }
+
+    function startPan(event: PointerEvent) {
+        if (isDisabledPanButton(event)) return
+        const target = getPanEventTarget(event)
+        if (target?.closest('.graph-tool')) return
+        if (beginTouchPointer(event)) return
 
         const selectableNode = target?.closest('.branch-node--selectable')
         panPointerId = event.pointerId
         panStart = { x: event.clientX, y: event.clientY, panX, panY }
 
-        if(selectableNode && event.button !== 1) {
+        if (selectableNode && event.button !== 1) {
             dragThresholdPassed = false
             isDraggingNode = false
-        } else {
-            event.preventDefault()
-            dragThresholdPassed = true
-            isDraggingNode = false
-            hasInteracted = true
-            isPanning = true
-            safeSetPointerCapture(event.pointerId)
+            return
         }
+        beginCanvasPan(event)
+    }
+
+/**
+ * Applies pinch zoom around the current two-finger center point.
+ * 현재 두 손가락 중심점을 기준으로 핀치 확대/축소를 적용합니다.
+ *
+ * @param currentCenter - Current pinch center. 현재 핀치 중심점입니다.
+ * @param distance - Current finger distance. 현재 손가락 거리입니다.
+ * @param previousDistance - Previous finger distance. 이전 손가락 거리입니다.
+ */
+    function applyPinchZoom(
+        currentCenter: { x: number; y: number },
+        distance: number,
+        previousDistance: number,
+    ) {
+        if (distance <= 5 || previousDistance <= 5) return
+        const ratio = distance / previousDistance
+        if (Math.abs(ratio - 1) <= 0.001) return
+        if (!viewport) return
+        if (!cachedViewportBounds) cachedViewportBounds = viewport.getBoundingClientRect()
+        const bounds = cachedViewportBounds
+        const relX = currentCenter.x - bounds.left
+        const relY = currentCenter.y - bounds.top
+        const graphX = (relX - panX) / scale
+        const graphY = (relY - panY) / scale
+        const nextScale = clampScale(scale * ratio)
+        panX = relX - graphX * nextScale
+        panY = relY - graphY * nextScale
+        scale = nextScale
+    }
+
+/**
+ * Applies one pinch translation and zoom step to the canvas.
+ * 캔버스에 핀치 이동 및 확대/축소 단계 하나를 적용합니다.
+ */
+    function applyPinchGesture() {
+        if (!viewport || !lastPinchCenter || !lastPinchDistance) return
+        const pinch = readPinchPoints()
+        if (!pinch?.first || !pinch.second) return
+        const { first, second } = pinch
+        const distance = Math.hypot(second.x - first.x, second.y - first.y)
+        const currentCenter = {
+            x: (first.x + second.x) / 2,
+            y: (first.y + second.y) / 2,
+        }
+
+        panX += currentCenter.x - lastPinchCenter.x
+        panY += currentCenter.y - lastPinchCenter.y
+        applyPinchZoom(currentCenter, distance, lastPinchDistance)
+
+        lastPinchCenter = currentCenter
+        lastPinchDistance = distance
+        isDraggingNode = true
+        hasInteracted = true
+    }
+
+/**
+ * Updates multi-touch tracking and handles active pinch gestures.
+ * 멀티터치 추적을 갱신하고 활성 핀치 제스처를 처리합니다.
+ *
+ * @param event - Touch pointer event. 터치 포인터 이벤트입니다.
+ * @returns Whether multi-touch handling consumed the event. 멀티터치 처리가 이벤트를 소비했는지 여부입니다.
+ */
+    function updateMultiTouch(event: PointerEvent): boolean {
+        if (event.pointerType !== 'touch' || !touchPointers.has(event.pointerId)) return false
+        touchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+        if (touchPointers.size < 2) return false
+        event.preventDefault()
+        if (!lastPinchCenter || !lastPinchDistance) startPinch()
+        applyPinchGesture()
+        return true
     }
 
     function movePan(event: PointerEvent) {
-        if(event.pointerType === 'touch' && touchPointers.has(event.pointerId)) {
-            touchPointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
-            if(touchPointers.size >= 2) {
-                event.preventDefault()
-                if(!lastPinchCenter || !lastPinchDistance) {
-                    startPinch()
-                }
-                if(!viewport || !lastPinchCenter || !lastPinchDistance) return
-                const pinch = readPinchPoints()
-                if(!pinch) return
-                const first = pinch.first
-                const second = pinch.second
-                if(!first || !second) return
-                const distance = Math.hypot(second.x - first.x, second.y - first.y)
-                const currentCenter = {
-                    x: (first.x + second.x) / 2,
-                    y: (first.y + second.y) / 2,
-                }
-
-                // 1. Pan delta (movement of midpoint between fingers)
-                const dx = currentCenter.x - lastPinchCenter.x
-                const dy = currentCenter.y - lastPinchCenter.y
-                panX += dx
-                panY += dy
-
-                // 2. Zoom delta around currentCenter
-                if(distance > 5 && lastPinchDistance > 5) {
-                    const ratio = distance / lastPinchDistance
-                    if(Math.abs(ratio - 1) > 0.001) {
-                        if(!cachedViewportBounds) cachedViewportBounds = viewport.getBoundingClientRect()
-                        const bounds = cachedViewportBounds
-                        const relX = currentCenter.x - bounds.left
-                        const relY = currentCenter.y - bounds.top
-                        const graphX = (relX - panX) / scale
-                        const graphY = (relY - panY) / scale
-                        const nextScale = clampScale(scale * ratio)
-                        panX = relX - graphX * nextScale
-                        panY = relY - graphY * nextScale
-                        scale = nextScale
-                    }
-                }
-
-                lastPinchCenter = currentCenter
-                lastPinchDistance = distance
-                isDraggingNode = true
-                hasInteracted = true
-                return
-            }
-        }
-
-        if(panPointerId !== event.pointerId) return
+        if (updateMultiTouch(event)) return
+        if (panPointerId !== event.pointerId) return
         const dx = event.clientX - panStart.x
         const dy = event.clientY - panStart.y
-        if(!dragThresholdPassed) {
-            if(Math.hypot(dx, dy) > 8) {
-                dragThresholdPassed = true
-                isDraggingNode = true
-                hasInteracted = true
-                isPanning = true
-                safeSetPointerCapture(event.pointerId)
-                panStart.x = event.clientX
-                panStart.y = event.clientY
-                panStart.panX = panX
-                panStart.panY = panY
-            }
+        if (!dragThresholdPassed) {
+            if (Math.hypot(dx, dy) <= 8) return
+            dragThresholdPassed = true
+            isDraggingNode = true
+            hasInteracted = true
+            isPanning = true
+            safeSetPointerCapture(event.pointerId)
+            panStart.x = event.clientX
+            panStart.y = event.clientY
+            panStart.panX = panX
+            panStart.panY = panY
+            return
         }
-        if(dragThresholdPassed) {
-            panX = panStart.panX + (event.clientX - panStart.x)
-            panY = panStart.panY + (event.clientY - panStart.y)
+        panX = panStart.panX + (event.clientX - panStart.x)
+        panY = panStart.panY + (event.clientY - panStart.y)
+    }
+
+/**
+ * Clears drag state immediately or after a short release delay.
+ * 드래그 상태를 즉시 또는 짧은 해제 지연 후 초기화합니다.
+ */
+    function clearDragSoon() {
+        if (!isDraggingNode) {
+            dragThresholdPassed = false
+            return
         }
+        setTimeout(() => {
+            isDraggingNode = false
+            dragThresholdPassed = false
+        }, 120)
+    }
+
+/**
+ * Continues panning from the remaining finger after a pinch ends.
+ * 핀치 종료 후 남은 손가락으로 팬을 계속합니다.
+ *
+ * @param wasPinching - Whether pinch mode was active. 핀치 모드가 활성이었는지 여부입니다.
+ */
+    function resumeSingleTouch(wasPinching: boolean) {
+        const remaining = touchPointers.entries().next().value
+        if (!remaining) return
+        const [pointerId, pointer] = remaining
+        panPointerId = pointerId
+        panStart = { x: pointer.x, y: pointer.y, panX, panY }
+        dragThresholdPassed = wasPinching
+        isPanning = wasPinching
+        isDraggingNode = wasPinching
+        safeSetPointerCapture(pointerId)
+    }
+
+/**
+ * Finishes one touch pointer and restores the appropriate pan mode.
+ * 터치 포인터 하나를 종료하고 적절한 팬 모드를 복원합니다.
+ *
+ * @param pointerId - Released pointer identifier. 해제된 포인터 식별자입니다.
+ */
+    function finishTouchPan(pointerId: number) {
+        safeReleasePointerCapture(pointerId)
+        const wasPinching = lastPinchCenter !== null || lastPinchDistance !== null
+        if (touchPointers.size >= 2) {
+            startPinch()
+            return
+        }
+        lastPinchCenter = null
+        lastPinchDistance = null
+        cachedViewportBounds = null
+        if (touchPointers.size === 1) {
+            resumeSingleTouch(wasPinching)
+            return
+        }
+        panPointerId = null
+        isPanning = false
+        clearDragSoon()
     }
 
     function finishPan(event: PointerEvent) {
-        if(event.pointerType === 'touch' && touchPointers.delete(event.pointerId)) {
-            safeReleasePointerCapture(event.pointerId)
-            const wasPinching = lastPinchCenter !== null || lastPinchDistance !== null
-            if(touchPointers.size >= 2) {
-                startPinch()
-                return
-            }
-            lastPinchCenter = null
-            lastPinchDistance = null
-            cachedViewportBounds = null
-
-            if(touchPointers.size === 1) {
-                const remaining = touchPointers.entries().next().value
-                if(remaining) {
-                    const [pointerId, pointer] = remaining
-                    panPointerId = pointerId
-                    panStart = { x: pointer.x, y: pointer.y, panX, panY }
-                    dragThresholdPassed = wasPinching
-                    isPanning = wasPinching
-                    isDraggingNode = wasPinching
-                    safeSetPointerCapture(pointerId)
-                }
-                return
-            }
-
-            panPointerId = null
-            isPanning = false
-            if(isDraggingNode) {
-                setTimeout(() => {
-                    isDraggingNode = false
-                    dragThresholdPassed = false
-                }, 120)
-            } else {
-                dragThresholdPassed = false
-            }
+        if (event.pointerType === 'touch' && touchPointers.delete(event.pointerId)) {
+            finishTouchPan(event.pointerId)
             return
         }
-
-        if(panPointerId !== event.pointerId) return
+        if (panPointerId !== event.pointerId) return
         safeReleasePointerCapture(event.pointerId)
         panPointerId = null
         isPanning = false
-        if(isDraggingNode) {
-            setTimeout(() => {
-                isDraggingNode = false
-                dragThresholdPassed = false
-            }, 120)
-        } else {
-            dragThresholdPassed = false
-        }
+        clearDragSoon()
     }
 
     function handleKeydown(event: KeyboardEvent) {
-        if(event.key === 'Escape') onclose()
-        if((event.key === '+' || event.key === '=') && !event.metaKey && !event.ctrlKey) zoomFromCenter(1.16)
-        if(event.key === '-' && !event.metaKey && !event.ctrlKey) zoomFromCenter(1 / 1.16)
-        if(event.key === '0' && !event.metaKey && !event.ctrlKey) fitGraph()
+        if (event.key === 'Escape') {
+            onclose()
+            return
+        }
+        if (event.metaKey || event.ctrlKey) return
+        if (event.key === '+' || event.key === '=') {
+            zoomFromCenter(1.16)
+            return
+        }
+        if (event.key === '-') {
+            zoomFromCenter(1 / 1.16)
+            return
+        }
+        if (event.key === '0') fitGraph()
     }
 
     $effect(() => {
-        graph
+        void graph
         if(!viewport || hasInteracted) return
         void tick().then(() => {
             if(viewport && !hasInteracted) fitGraph(false)
@@ -609,7 +690,7 @@
             style={`width:${graphWidth}px;height:${graphHeight}px;transform:translate3d(${panX}px,${panY}px,0) scale(${scale});`}
         >
             <svg class="pointer-events-none absolute inset-0 overflow-visible" width={graphWidth} height={graphHeight} aria-hidden="true">
-                {#each graph.edges as edge}
+                {#each graph.edges as edge (`${edge.from}-${edge.to}`)}
                     {@const from = nodesById.get(edge.from)}
                     {@const to = nodesById.get(edge.to)}
                     {#if from && to}
@@ -637,7 +718,7 @@
                 {/each}
             </svg>
 
-            {#each graph.nodes as node}
+            {#each graph.nodes as node (node.id)}
                 {@const position = nodePosition(node)}
                 {#if lodThreshold}
                     <!-- LOD: below the readable threshold full cards cost more to
@@ -692,7 +773,13 @@
                         <div class="relative flex w-full min-w-0 items-center gap-2">
                             <span class="message-role flex shrink-0 items-center gap-1 rounded-full border border-selected/70 bg-selected/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-textcolor2">
                                 <span class="size-1.5 rounded-full" class:bg-green-500={node.role === 'char'} class:bg-textcolor2={node.role === 'user'}></span>
-                                {node.isComment ? m.branchGraphComment() : node.role === 'user' ? m.branchGraphUser() : m.branchGraphAssistant()}
+                                {#if node.isComment}
+                                    {m.branchGraphComment()}
+                                {:else if node.role === 'user'}
+                                    {m.branchGraphUser()}
+                                {:else}
+                                    {m.branchGraphAssistant()}
+                                {/if}
                             </span>
                             <span class="text-[10px] tabular-nums text-textcolor2">#{node.messageIndex + 1}</span>
                             {#if node.branchPoint}
@@ -714,9 +801,12 @@
                         <div class="relative mt-auto flex min-h-4 w-full items-end gap-2 text-[10px] text-textcolor2">
                             {#if node.model}<span class="truncate" title={node.model}>{node.model}</span>{/if}
                             {#if node.terminals.length > 0}
-                                <span class="ml-auto shrink-0 font-semibold" class:text-green-500={node.activeTerminal}>
-                                    {reasonLabel((node.terminals.find((item) => item.active) ?? node.terminals.at(-1))!.reason)}
-                                </span>
+                                {@const terminal = node.terminals.find((item) => item.active) ?? node.terminals.at(-1)}
+                                {#if terminal}
+                                    <span class="ml-auto shrink-0 font-semibold" class:text-green-500={node.activeTerminal}>
+                                        {reasonLabel(terminal.reason)}
+                                    </span>
+                                {/if}
                             {/if}
                         </div>
                     {/if}
@@ -752,204 +842,4 @@
     </div>
 </div>
 
-<style>
-    .graph-display-bar {
-        scrollbar-width: none;
-        -webkit-overflow-scrolling: touch;
-    }
 
-    .graph-display-bar::-webkit-scrollbar {
-        display: none;
-    }
-
-    .graph-mode {
-        white-space: nowrap;
-        border-radius: 0.6rem;
-        padding: 0.35rem 0.65rem;
-        color: var(--risu-theme-textcolor2);
-        transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
-    }
-
-    @media (max-width: 640px) {
-        .graph-mode {
-            padding: 0.28rem 0.55rem;
-            font-size: 0.72rem;
-        }
-    }
-
-    .graph-mode:hover {
-        color: var(--risu-theme-textcolor);
-        background: color-mix(in srgb, var(--risu-theme-selected) 42%, transparent);
-    }
-
-    .graph-mode--active {
-        color: var(--risu-theme-textcolor);
-        background: color-mix(in srgb, var(--risu-theme-selected) 72%, transparent);
-        border-color: color-mix(in srgb, var(--risu-theme-selected) 72%, var(--risu-theme-darkborderc));
-    }
-
-    .graph-viewport {
-        cursor: grab;
-        background-color: var(--risu-theme-bgcolor);
-        background-image:
-            radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--risu-theme-selected) 25%, transparent) 0, transparent 42%),
-            radial-gradient(color-mix(in srgb, var(--risu-theme-textcolor2) 18%, transparent) 1px, transparent 1px);
-        background-size: auto, 22px 22px;
-    }
-
-    .graph-viewport.is-panning {
-        cursor: grabbing;
-    }
-
-    .graph-canvas {
-        transform-origin: 0 0;
-        will-change: transform;
-    }
-
-    .graph-canvas--animated {
-        transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
-    }
-
-    /* Zoomed out the whole canvas is visible at once: drop expensive paint
-       effects that are invisible at small scales but cost the rasterizer
-       large blur buffers per node. */
-    .graph-canvas--zoomed-out .branch-node,
-    .graph-canvas--zoomed-out .branch-node--git,
-    .graph-canvas--zoomed-out .branch-node--radial,
-    .graph-canvas--zoomed-out .branch-node--summary {
-        box-shadow: none;
-        text-shadow: none;
-    }
-
-    .branch-edge {
-        stroke: color-mix(in srgb, var(--risu-theme-textcolor2) 48%, transparent);
-    }
-
-    .branch-edge.active-edge {
-        stroke: #22c55e;
-        filter: drop-shadow(0 0 2.5px rgb(34 197 94 / 0.55));
-    }
-
-    .branch-junction {
-        fill: var(--risu-theme-bgcolor);
-        stroke: color-mix(in srgb, var(--risu-theme-textcolor2) 65%, transparent);
-        stroke-width: 2px;
-    }
-
-    .branch-junction.active-junction {
-        fill: #22c55e;
-        stroke: color-mix(in srgb, #22c55e 35%, var(--risu-theme-bgcolor));
-    }
-
-    .branch-edge--muted,
-    .branch-junction--muted {
-        opacity: 0.16;
-    }
-
-    .branch-node {
-        cursor: default;
-        border-color: color-mix(in srgb, var(--risu-theme-darkborderc) 85%, transparent);
-        background: linear-gradient(145deg,
-            color-mix(in srgb, var(--risu-theme-darkbg) 94%, var(--risu-theme-textcolor) 6%),
-            color-mix(in srgb, var(--risu-theme-bgcolor) 92%, var(--risu-theme-selected) 8%));
-        box-shadow: 0 16px 36px rgb(0 0 0 / 0.2), inset 0 1px 0 color-mix(in srgb, var(--risu-theme-textcolor) 7%, transparent);
-        transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
-    }
-
-    .branch-node--git {
-        border-left-width: 3px;
-        border-radius: 0.8rem;
-        box-shadow: 0 10px 24px rgb(0 0 0 / 0.18), inset 0 1px 0 color-mix(in srgb, var(--risu-theme-textcolor) 7%, transparent);
-    }
-
-    .branch-node--radial {
-        box-shadow: 0 12px 30px rgb(0 0 0 / 0.24), inset 0 1px 0 color-mix(in srgb, var(--risu-theme-textcolor) 9%, transparent);
-    }
-
-    .branch-node--muted {
-        opacity: 0.2;
-    }
-
-    /* LOD blocks: no border-radius, no gradients, no shadows — one solid
-       paint rect per node so the compositor survives hundreds of nodes. */
-    .branch-node--lod {
-        cursor: default;
-        border: 1px solid color-mix(in srgb, var(--risu-theme-darkborderc) 85%, transparent);
-        background: color-mix(in srgb, var(--risu-theme-bgcolor) 92%, var(--risu-theme-selected) 8%);
-        border-radius: 6px;
-    }
-
-    .branch-node--lod.branch-node--path {
-        background: color-mix(in srgb, #22c55e 20%, var(--risu-theme-bgcolor));
-    }
-
-    .branch-node--lod.branch-node--active {
-        background: #22c55e;
-    }
-
-    .branch-node--lod.branch-node--summary {
-        border-style: dashed;
-        background: color-mix(in srgb, var(--risu-theme-darkbg) 76%, transparent);
-    }
-
-    .branch-node:hover {
-        border-color: color-mix(in srgb, var(--risu-theme-darkborderc) 85%, transparent);
-    }
-
-    /* The base .branch-node transition covers border/shadow/transform/opacity;
-       strip it from LOD blocks so switching classes never animates paint. */
-    .branch-node--lod {
-        transition: none;
-    }
-
-    .branch-node--lod:hover {
-        transform: none;
-        box-shadow: none;
-    }
-
-    .branch-node--selectable {
-        cursor: pointer;
-    }
-
-    .branch-node--selectable:hover {
-        z-index: 20;
-        transform: translateY(-3px);
-        border-color: color-mix(in srgb, var(--risu-theme-textcolor2) 70%, var(--risu-theme-darkborderc));
-        box-shadow: 0 20px 42px rgb(0 0 0 / 0.3), inset 0 1px 0 color-mix(in srgb, var(--risu-theme-textcolor) 12%, transparent);
-    }
-
-    .branch-node--summary {
-        border-style: dashed;
-        background: color-mix(in srgb, var(--risu-theme-darkbg) 76%, transparent);
-        box-shadow: 0 10px 26px rgb(0 0 0 / 0.14);
-    }
-
-    .branch-node--path {
-        border-color: color-mix(in srgb, #22c55e 38%, var(--risu-theme-darkborderc));
-    }
-
-    .branch-node--active {
-        border-color: #22c55e;
-        box-shadow: 0 18px 44px rgb(34 197 94 / 0.16), 0 0 0 2px rgb(34 197 94 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.08);
-    }
-
-    .branch-node--active .branch-node-glow {
-        background: #22c55e;
-        opacity: 0.18;
-    }
-
-    .graph-tool {
-        display: flex;
-        width: 2rem;
-        height: 2rem;
-        align-items: center;
-        justify-content: center;
-        border-radius: 0.65rem;
-        transition: color 140ms ease, background-color 140ms ease;
-    }
-
-    .graph-tool:hover {
-        color: var(--risu-theme-textcolor);
-        background: color-mix(in srgb, var(--risu-theme-selected) 65%, transparent);
-    }
-</style>

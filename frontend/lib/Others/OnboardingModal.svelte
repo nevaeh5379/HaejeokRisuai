@@ -25,6 +25,13 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
     import { parseOnboardingHTML } from "src/ts/parser/parser.svelte";
     import Button from "../UI/GUI/Button.svelte";
     import TextInput from "../UI/GUI/TextInput.svelte";
+    import { safeHtml } from "../Playground/PlaygroundSafeHtml";
+    import {
+        findClosestOnboardingElement,
+        getOnboardingFormControl,
+        readControlAnswer,
+        syncOnboardingHtmlState,
+    } from "./OnboardingModalHelpers";
 
     interface Props {
         /** Shows the creator's draft without touching any chat. */
@@ -35,17 +42,14 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
     let { preview = false, onclose }: Props = $props();
 
     const target = $derived(!preview ? onboardingModalStore.target ?? undefined : undefined)
-    const characterKeys = [...CHARACTER_KEYS] as [
-        keyof import("@risuai/protocol/domain/character.ts").CharacterFields,
-        ...Array<keyof import("@risuai/protocol/domain/character.ts").CharacterFields>,
-    ];
     const charQuery = createSqlQuery({
         domains: ["character"],
         query: async () => {
             const chaId = activeSelection.chaId;
             if (!chaId) return null;
             const sql = await getSqlStorage();
-            return sql.character.read(chaId, ...characterKeys);
+            const [firstKey, ...restKeys] = CHARACTER_KEYS;
+            return sql.character.read(chaId, firstKey, ...restKeys);
         },
     });
     const chatQuery = createSqlQuery({
@@ -60,7 +64,7 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
     const char = $derived(target || preview ? charQuery.data ?? undefined : undefined)
     const chat = $derived(target ? chatQuery.data ?? undefined : undefined)
     const onboarding = $derived(preview ? char?.onboarding : getActiveOnboarding(char))
-    const questions = $derived(onboarding?.questions?.filter((q) => q.varName) ?? [])
+    const questions = $derived(onboarding?.questions.filter((q) => q.varName) ?? [])
 
     // Answers are staged here and only written to the chat on Done, so Skip leaves the chat untouched.
     let answers: Record<string, string> = $state({})
@@ -82,7 +86,7 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
         untrack(() => {
             answers = preview ? {} : readFormAnswers(currentQuestions, target)
             if(mode === 'html'){
-                renderHTML(html)
+                void renderHTML(html)
             }
         })
     })
@@ -110,10 +114,6 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
         return Array.from(htmlContainer.querySelectorAll<HTMLElement>(`[${onboardingVarNameAttr}]`))
     }
 
-    function isFormControl(el: Element): el is HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement {
-        return el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement
-    }
-
     function getStagedValue(varName: string): string | undefined {
         if(varName in answers){
             return answers[varName]
@@ -128,31 +128,12 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
      * also filled from the current values.
      */
     function syncHTMLState(fillInputs: boolean){
-        for(const el of getBoundElements()){
-            const varName = el.getAttribute(onboardingVarNameAttr)
-            if(varName === null) continue
-            const current = getStagedValue(varName)
-            if(isFormControl(el)){
-                if(!fillInputs || current === undefined){
-                    continue
-                }
-                if(el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')){
-                    const onValue = el.getAttribute(onboardingVarValueAttr) ?? (el.type === 'checkbox' ? '1' : el.value)
-                    el.checked = current === onValue
-                }
-                else{
-                    el.value = current
-                }
-                continue
-            }
-            const selected = current !== undefined && current === (el.getAttribute(onboardingVarValueAttr) ?? '')
-            el.classList.toggle('x-risu-selected', selected)
-        }
+        syncOnboardingHtmlState(getBoundElements(), getStagedValue, fillInputs)
     }
 
     function onHTMLClick(e: MouseEvent){
-        const target = (e.target as Element)?.closest?.(`[${onboardingVarNameAttr}]`)
-        if(!target || !htmlContainer?.contains(target) || isFormControl(target)){
+        const target = findClosestOnboardingElement(e.target)
+        if(!target || !htmlContainer?.contains(target) || getOnboardingFormControl(target)){
             return
         }
         e.preventDefault()
@@ -163,25 +144,27 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
     }
 
     function onHTMLInput(e: Event){
-        const target = e.target as Element
-        if(!isFormControl(target) || !target.hasAttribute(onboardingVarNameAttr)){
+        const eventTarget = e.target
+        if(!(eventTarget instanceof Element) || !htmlContainer?.contains(eventTarget)){
             return
         }
-        const varName = target.getAttribute(onboardingVarNameAttr)
+        const control = getOnboardingFormControl(eventTarget)
+        if(!control || !control.hasAttribute(onboardingVarNameAttr)){
+            return
+        }
+        const varName = control.getAttribute(onboardingVarNameAttr)
         if(varName === null) return
-        const fixedValue = target.getAttribute(onboardingVarValueAttr)
-        if(target instanceof HTMLInputElement && target.type === 'checkbox'){
-            answers[varName] = target.checked ? (fixedValue ?? '1') : '0'
-        }
-        else if(target instanceof HTMLInputElement && target.type === 'radio'){
-            if(target.checked){
-                answers[varName] = fixedValue ?? target.value
-            }
-        }
-        else{
+        const answer = readControlAnswer(control, control.getAttribute(onboardingVarValueAttr))
+        if(answer === null) return
+        answers[varName] = answer
+        syncHTMLState(false)
+    }
+
+    function onTextAnswerInput(varName: string, event: Event){
+        const target = event.currentTarget
+        if(target instanceof HTMLInputElement){
             answers[varName] = target.value
         }
-        syncHTMLState(false)
     }
 
     function selectSingle(question: OnboardingQuestion, value: string){
@@ -304,9 +287,8 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
                     oninput={onHTMLInput}
                     onchange={onHTMLInput}
                     onsubmit={(e) => e.preventDefault()}
-                >
-                    {@html renderedHTML}
-                </div>
+                    use:safeHtml={renderedHTML}
+                ></div>
             {:else}
                 {#if onboarding.description}
                     <p class="text-sm text-textcolor/70 whitespace-pre-wrap">{onboarding.description}</p>
@@ -331,11 +313,11 @@ import type { OnboardingQuestion } from "@risuai/protocol/domain/database.ts";
                                 fullwidth
                                 placeholder={question.placeholder ?? ''}
                                 value={answers[question.varName] ?? ''}
-                                oninput={(e) => { answers[question.varName] = (e.currentTarget as HTMLInputElement).value }}
+                                oninput={(e: Event) => onTextAnswerInput(question.varName, e)}
                             />
                         {:else}
                             <div class="flex flex-col gap-1.5" role={question.type === 'single' ? 'radiogroup' : 'group'}>
-                                {#each question.options as option}
+                                {#each question.options as option, optIndex (`${question.id}:${optIndex}`)}
                                     {@const value = getOptionValue(option)}
                                     {#if question.type === 'multiple'}
                                         {@render choice(parseMultipleValue(answers[question.varName]).includes(value), true, option.label || value, () => toggleMultiple(question, value))}

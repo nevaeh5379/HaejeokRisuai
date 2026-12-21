@@ -1,15 +1,16 @@
 <script lang="ts">
     import * as m from "src/paraglide/messages";
+    import { SvelteSet } from "svelte/reactivity";
     import { pluginAlertModalStore } from "src/ts/core/stores.svelte";
 
-    const pluginRisksInuserFriendlyMap: Record<string, () => string> = {
+    const pluginRisksInuserFriendlyMap: Record<string, (() => string) | undefined> = {
         eval: m.pluginRisksInuserFriendly_eval,
         globalAccess: m.pluginRisksInuserFriendly_globalAccess,
         thisOutsideClass: m.pluginRisksInuserFriendly_thisOutsideClass,
         errorInVerification: m.pluginRisksInuserFriendly_errorInVerification,
         storageAccess: m.pluginRisksInuserFriendly_storageAccess
     }
-    const pluginRisksInuserFriendlyDescMap: Record<string, () => string> = {
+    const pluginRisksInuserFriendlyDescMap: Record<string, (() => string) | undefined> = {
         eval: m.pluginRisksInuserFriendlyDesc_eval,
         globalAccess: m.pluginRisksInuserFriendlyDesc_globalAccess,
         thisOutsideClass: m.pluginRisksInuserFriendlyDesc_thisOutsideClass,
@@ -17,20 +18,20 @@
         storageAccess: m.pluginRisksInuserFriendlyDesc_storageAccess
     }
 
-    const reasons:[string,string][] = $derived.by(() => {
-        let v = pluginAlertModalStore.errors.map(error => [
-            pluginRisksInuserFriendlyMap[error.userAlertKey]?.() ?? "",
-            pluginRisksInuserFriendlyDescMap[error.userAlertKey]?.() ?? ""
-        ] as [string,string])
-
-
-        //find duplicates and remove them
-        v = v.filter(item => {
-            const key = item[0]
-            const index = v.findIndex(i => i[0] === key)
-            return index === v.indexOf(item)
-        })
-        return v
+    const reasons = $derived.by((): [string, string][] => {
+        const seen = new SvelteSet<string>();
+        const items: [string, string][] = [];
+        for (const error of pluginAlertModalStore.errors) {
+            const label = pluginRisksInuserFriendlyMap[error.userAlertKey]?.() ?? "";
+            const description =
+                pluginRisksInuserFriendlyDescMap[error.userAlertKey]?.() ?? "";
+            if (seen.has(label)) {
+                continue;
+            }
+            seen.add(label);
+            items.push([label, description]);
+        }
+        return items;
     })
 </script>
 
@@ -42,7 +43,7 @@
             </h2>
             
             <ul class="list-disc list-inside mb-4 space-y-2 text-gray-300">
-                {#each reasons as reason}
+                {#each reasons as reason (reason[0])}
                     <li>{reason[0]}</li>
                     <ul>
                         <li class="ml-4 text-sm italic">{reason[1]}</li>
@@ -57,7 +58,7 @@
                         Dev Info
                     </summary>
 
-                    {#each pluginAlertModalStore.errors as error}
+                    {#each pluginAlertModalStore.errors as error, errorIndex (`${error.message}:${errorIndex}`)}
                         <p class="text-gray-200">{error.message}</p>
                     {/each}
                     

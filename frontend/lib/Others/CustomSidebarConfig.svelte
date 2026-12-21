@@ -55,7 +55,7 @@
                     </div>
                 {/if}
 
-                {#each customSidebarItems as item}
+                {#each customSidebarItems as item (item.id)}
                     <div
                         class="border-darkborderc p-2 border rounded-sm flex items-start"
                     >
@@ -192,7 +192,7 @@
                     Back
                 </Button>
 
-                {#each getFullSettingsData(search) as type}
+                {#each getFullSettingsData(search) as type (type.id)}
                     <Button
                         onclick={() => {
                             void saveCustomSidebarItems([

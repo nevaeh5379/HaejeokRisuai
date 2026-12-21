@@ -3,33 +3,32 @@
         ArrowDownIcon,
         ArrowUpIcon,
         BracesIcon,
-        CopyIcon,
-        FileCode2Icon,
-        HashIcon
+        FileCode2Icon
     } from '@lucide/svelte'
     import * as m from "src/paraglide/messages";import type {
         NodePostgresColumnInfo,
         NodePostgresTableData
     } from 'src/ts/storage/sql/nodeStorageTypes'
+    import type { JsonObject } from '@risuai/protocol/json.ts'
+    import { formatRawValue, getObjectKeyCount, readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
         tableData: NodePostgresTableData
         sortColumn: string
         sortOrder: 'asc' | 'desc'
-        detailRow: Record<string, unknown> | null
+        detailRow: JsonObject | null
         onToggleSort: (column: NodePostgresColumnInfo) => void
-        onSelectRow: (row: Record<string, unknown>) => void
+        onSelectRow: (row: JsonObject) => void
         onCellContextMenu: (
             e: MouseEvent,
             column: NodePostgresColumnInfo,
-            row: Record<string, unknown>,
+            row: JsonObject,
             value: unknown
         ) => void
         onHeaderContextMenu: (
             e: MouseEvent,
             column: NodePostgresColumnInfo
         ) => void
-        onCopyValue?: (value: unknown) => void
     }
 
     let {
@@ -40,8 +39,7 @@
         onToggleSort,
         onSelectRow,
         onCellContextMenu,
-        onHeaderContextMenu,
-        onCopyValue
+        onHeaderContextMenu
     }: Props = $props()
 
     function isUUID(str: string): boolean {
@@ -52,11 +50,6 @@
         return !isNaN(Date.parse(str)) && /^\d{4}-\d{2}-\d{2}/.test(str)
     }
 
-    function getCellRawText(value: unknown): string {
-        if (value === null || value === undefined) return 'NULL'
-        if (typeof value === 'object') return JSON.stringify(value)
-        return String(value)
-    }
 </script>
 
 <div class="flex-1 overflow-auto min-h-0 bg-bgcolor/40 select-text scrollbar-thin">
@@ -113,10 +106,10 @@
 
                     <!-- Columns -->
                     {#each tableData.columns as column, colIndex (column.name)}
-                        {@const value = row[column.name]}
+                        {@const value = readRowValue(row, column.name)}
                         <td
                             class="px-3 py-1.5 truncate whitespace-nowrap min-w-[7.5rem] max-w-[20rem] text-xs transition-colors {colIndex === 0 ? `sticky left-12 z-10 bg-darkbg/95 group-hover:bg-darkbutton border-r border-darkborderc/50 ${isSelected ? '!bg-selected/20' : ''}` : ''}"
-                            title={getCellRawText(value)}
+                            title={formatRawValue(value)}
                             oncontextmenu={(e) => onCellContextMenu(e, column, row, value)}
                         >
                             {#if value === null || value === undefined}
@@ -133,7 +126,7 @@
                             {:else if typeof value === 'object'}
                                 <span class="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] bg-sky-500/15 text-sky-300 border border-sky-500/30 font-medium">
                                     <FileCode2Icon size={10} />
-                                    <span>{'{'} {Object.keys(value as object).length} keys {'}'}</span>
+                                    <span>&#123; {getObjectKeyCount(value)} keys &#125;</span>
                                 </span>
                             {:else if typeof value === 'number'}
                                 <span class="text-amber-300/90 font-medium">

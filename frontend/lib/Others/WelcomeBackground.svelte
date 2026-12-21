@@ -3,9 +3,9 @@
     const W = 1600
     const H = 900
 
-    function seeded(seed: number){
+    function seeded(seedInput: number){
+        let seed = seedInput | 0
         return () => {
-            seed |= 0
             seed = seed + 0x6D2B79F5 | 0
             let t = Math.imul(seed ^ seed >>> 15, 1 | seed)
             t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t
@@ -72,11 +72,21 @@
         delay: rand() * 6,
     }))
 
+    function pickFireflyColor(){
+        if(rand() < 0.3){
+            return '#f9a8d4'
+        }
+        if(rand() < 0.5){
+            return '#99f6e4'
+        }
+        return '#fde68a'
+    }
+
     const fireflies = Array.from({ length: 34 }, () => ({
         x: rand() * W,
         y: 420 + rand() * 440,
         r: 1.6 + rand() * 2.6,
-        color: rand() < 0.3 ? '#f9a8d4' : rand() < 0.5 ? '#99f6e4' : '#fde68a',
+        color: pickFireflyColor(),
         delay: rand() * 8,
         duration: 6 + rand() * 6,
     }))
@@ -124,7 +134,7 @@
         <ellipse class="aurora aurora-delay" cx="1050" cy="170" rx="380" ry="70" fill="#a78bfa" />
     </g>
 
-    {#each stars as star}
+    {#each stars as star, starIndex (starIndex)}
         <circle class="star" cx={star.x} cy={star.y} r={star.r} fill="#e0f2fe" style:animation-delay={`${star.delay}s`} />
     {/each}
 
@@ -133,17 +143,17 @@
 
     <ellipse cx="800" cy="900" rx="700" ry="420" fill="url(#welcome-path-glow)" />
 
-    {#each scene as layer}
+    {#each scene as layer, layerIndex (layerIndex)}
         <path d={layer.hill} fill={layer.fill} />
         <path d={layer.trees} fill={layer.fill} />
     {/each}
 
-    {#each flowers as flower}
+    {#each flowers as flower, flowerIndex (flowerIndex)}
         <circle cx={flower.x} cy={flower.y} r={flower.r} fill={flower.color} opacity="0.75" />
     {/each}
 
     <g filter="url(#welcome-glow)">
-        {#each fireflies as fly}
+        {#each fireflies as fly, flyIndex (flyIndex)}
             <circle class="firefly" cx={fly.x} cy={fly.y} r={fly.r} fill={fly.color} style:animation-delay={`${fly.delay}s`} style:animation-duration={`${fly.duration}s`} />
         {/each}
     </g>

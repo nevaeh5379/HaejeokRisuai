@@ -1,1274 +1,282 @@
 <script lang="ts">
-    import { XIcon } from "@lucide/svelte"
-import type { PromptDiffPrefs } from "@risuai/protocol/domain/database.ts";
-import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, PromptItemAuthorNote, PromptItemChat } from "@risuai/protocol/domain/promptTypes.ts";
-    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import { XIcon } from "@lucide/svelte";
+  import type { PromptDiffPrefs } from "@risuai/protocol/domain/database.ts";
+  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import { getPromptCards, renderRaw } from "./PromptDiffModalCards";
+  import {
+    handlePromptDiffCheckboxChange,
+    handlePromptDiffRangeInput,
+  } from "./PromptDiffModalEvents";
+  import { computeCardViewDiff, computeDiffFlat } from "./PromptDiffModalDiff";
+  import {
+    cardStatusClass,
+    cardStatusLabel,
+    isHeaderLine,
+    isNameLine,
+    lineAddClass,
+    lineClassOf,
+    lineModifyClass,
+    lineRemoveClass,
+    lineTextOf,
+    modifyRightRole,
+    modifyRightText,
+    modifySideText,
+    nameHeaderTagClass,
+    nonModifyLineRole,
+    nonModifyTextClass,
+    pillActive,
+    pillBase,
+    pillInactive,
+    splitEmptyLineClass,
+    splitTokenPack,
+    tagText,
+    tokenClassOf,
+    tokenPackIntraline,
+    tokenPackLineAdd,
+    tokenPackLineRemove,
+  } from "./PromptDiffModalStyles";
+  import type {
+    CardBodyDiff,
+    CardDiffResult,
+    DiffCounts,
+    DiffPart,
+    DiffResult,
+    DiffSegment,
+    DiffStyle,
+    ExpandedRange,
+    FormatStyle,
+    ModifyPart,
+    NonModifyPart,
+    PromptCard,
+    Side,
+    SimpleDiff,
+    SplitCell,
+    TokenClassPack,
+    ViewStyle,
+    WordToken,
+  } from "./PromptDiffModalTypes";
+  import {
+    buildLines,
+    buildSegments,
+    toSplitRows,
+  } from "./PromptDiffModalView";
 
-    interface Props {
-        firstPresetId: number;
-        secondPresetId: number;
-        onClose?: () => void;
-    }
-    let { firstPresetId, secondPresetId, onClose = () => {} }: Props = $props();
+  interface Props {
+    firstPresetId: number;
+    secondPresetId: number;
+    onClose?: () => void;
+  }
 
+  let { firstPresetId, secondPresetId, onClose = () => {} }: Props = $props();
 
-// Lazy-loaded diff module
-// -----------------------------------------------------------------------------
-    let diffModulePromise: Promise<typeof import("diff")> | null = null
-    function loadDiffModule() {
-        return (diffModulePromise ??= import("diff"))
-    }
+  const DEFAULT_PROMPT_DIFF_PREFS: PromptDiffPrefs = {
+    diffStyle: 'intraline',
+    formatStyle: 'raw',
+    viewStyle: 'unified',
+    isGrouped: false,
+    showOnlyChanges: false,
+    contextRadius: 3,
+  };
 
-// Config / constants
-// -----------------------------------------------------------------------------
-    const SIM_THRESHOLD = 0.35
-    const DEFAULT_BAND_MIN = 15
-    const DEFAULT_BAND_RATIO = 0.15
-    const FULL_DP_LIMIT = 100
-    const BANDED_DP_LIMIT = 1000
+  const promptDiffPrefsKeys = ["promptDiffPrefs"] as const;
+  const prefsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(promptDiffPrefsKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(promptDiffPrefsKeys);
+    },
+  });
+  const prefsValues = $derived({
+    promptDiffPrefs: DEFAULT_PROMPT_DIFF_PREFS,
+    ...(prefsQuery.data ?? {}),
+  });
 
-// Types
-// -----------------------------------------------------------------------------
-    type DiffCounts = { modifiedCount: number; addedCount: number; removedCount: number }
-    type PromptKind = 'plain' | 'chatml' | 'typed' | 'authorNote' | 'chat'
-    type SimpleDiff = 'same' | 'add' | 'remove'
+  let diffStyle = $state<DiffStyle>(DEFAULT_PROMPT_DIFF_PREFS.diffStyle);
+  let formatStyle = $state<FormatStyle>(DEFAULT_PROMPT_DIFF_PREFS.formatStyle);
+  let viewStyle = $state<ViewStyle>(DEFAULT_PROMPT_DIFF_PREFS.viewStyle);
+  let isFlatText = $state(false);
+  let isGrouped = $state(DEFAULT_PROMPT_DIFF_PREFS.isGrouped);
+  let showOnlyChanges = $state(DEFAULT_PROMPT_DIFF_PREFS.showOnlyChanges);
+  let contextRadius = $state(DEFAULT_PROMPT_DIFF_PREFS.contextRadius); let prefsHydrated = false;
 
-    type PromptCard = {
-        kind: PromptKind
-        role?: 'system' | 'bot' | 'user' | 'unknown'
-        header: string
-        name: string
-        body: string | null
-    }
+  $effect(() => {
+    if (prefsHydrated || prefsQuery.data == null) return;
+    prefsHydrated = true;
+    const prefs = {
+      ...DEFAULT_PROMPT_DIFF_PREFS,
+      ...prefsValues.promptDiffPrefs,
+    };
+    diffStyle = prefs.diffStyle;
+    formatStyle = prefs.formatStyle;
+    viewStyle = prefs.viewStyle;
+    isGrouped = prefs.isGrouped;
+    showOnlyChanges = prefs.showOnlyChanges;
+    contextRadius = prefs.contextRadius;
+  });
 
-    type PromptLine = {
-        kind: PromptKind
-        header: string
-        name: string
-        id: number
-        lineRole: 'name' | 'header' | 'body'
-        text: string
-    }
-    
-    type WordToken = { t: SimpleDiff, v: string }
+  let diffResult = $state<DiffResult | null>(null); let cardDiffResult = $state<CardDiffResult | null>(null);
+  let expandedRanges = $state<ExpandedRange[]>([]); const newlineText = "\n";
 
-    type CardDiffSummaryPart = 
-        | { k: SimpleDiff, card: PromptCard }
-        | { k: 'modify'; left: PromptCard; right: PromptCard }
-
-    type CardDiffSummary = {
-        parts: CardDiffSummaryPart[]
-        counts: DiffCounts
-    }
-
-    type CardBodyDiff =
-        | { k: 'add' | 'remove'; bodyLines: DiffResult }
-        | { k: 'same'; bodyLines: DiffResult }
-        | { k: 'modify'; left: PromptCard; right: PromptCard; bodyLines: DiffResult }
-
-    type CardDiffResult = { parts: CardBodyDiff[]; counts: DiffCounts; cardCounts: DiffCounts }
-    
-    type DiffPart =
-        | { k: SimpleDiff; src: 'flattext'; v: string }
-        | { k: SimpleDiff; src: 'linebyline'; line: PromptLine }
-        | { k: 'modify'; src: 'flattext'; left: string; right: string; tokens: WordToken[] }
-        | { k: 'modify'; src: 'linebyline'; left: PromptLine; right: PromptLine; tokens: WordToken[] }
-
-    type DiffResult = { parts: DiffPart[]; counts: DiffCounts }
-
-    type ModifyPart = Extract<DiffPart, { k: 'modify' }>
-
-    type SplitLineRole = 'name' | 'header' | 'body' | null
-
-    type SplitCell =
-        | { kind: 'empty'; role: SplitLineRole }
-        | { kind: 'part'; side: Side; part: DiffPart; role: SplitLineRole }
-
-    type SplitRow =
-        | { kind: 'divider'; seg: Extract<DiffSegment, { kind: 'divider' }>; scope: string, key: string }
-        | { kind: 'row'; left: SplitCell; right: SplitCell; key: string }
-
-    type Side = 'left' | 'right'
-
-    type RenderLine =
-        | { kind: 'simple'; part: DiffPart }
-        | { kind: 'modifyGroup'; parts: ModifyPart[] }
-
-    type DiffSegment =
-        | { kind: 'context' | 'changes'; parts: DiffPart[] }
-        | { kind: 'divider'; pos: 'start' | 'between' | 'end'; omitted: number; id: string; from: number; to: number }
-
-    type Pair = {
-        leftIndex: number
-        rightIndex: number
-    }
-
-    type PairCell = {
-        leftIndex: number | null
-        rightIndex: number | null
-    }
-
-    type BigramProfile = {
-        counts: Map<number, number>
-        total: number  // total: number of bigrams (len - 1), NOT string length
-    }
-
-    type PreparedLine = {
-        raw: string
-        norm: string
-        rawLen: number
-        normLen: number
-        trimmedLen: number
-        profile: BigramProfile
-    }
-
-    type ExpandedRange = { scope: string; from: number; to: number }
-    type SegmentOptions = {
-        showOnlyChanges: boolean
-        contextRadius: number
-        scope: string
-        expandedRanges: ExpandedRange[]
-    }
-
-    type NonModifyPart = Exclude<DiffPart, { k: 'modify' }>
-    type TokenClassPack = {add: string; remove: string; same: string}
-
-    type DiffStyle = 'line' | 'intraline'
-    type FormatStyle = 'raw' | 'card'
-    type ViewStyle = 'unified' | 'split'
-    
-// UI state
-// -----------------------------------------------------------------------------
-    const DEFAULT_PROMPT_DIFF_PREFS: PromptDiffPrefs = {
-        diffStyle: 'intraline',
-        formatStyle: 'raw',
-        viewStyle: 'unified',
-        isGrouped: false,
-        showOnlyChanges: false,
-        contextRadius: 3,
-    }
-
-    const promptDiffPrefsKeys = ["promptDiffPrefs"] as const;
-    const prefsQuery = createSqlQuery({
-        query: async () => {
-            trackSettingKeys(promptDiffPrefsKeys);
-            const sql = await getSqlStorage();
-            return sql.setting.getMany(promptDiffPrefsKeys);
-        },
+  async function savePrefsToDB() {
+    const sql = await getSqlStorage();
+    await sql.setting.set("promptDiffPrefs", {
+      ...DEFAULT_PROMPT_DIFF_PREFS,
+      diffStyle,
+      formatStyle,
+      viewStyle,
+      isGrouped,
+      showOnlyChanges,
+      contextRadius,
     });
-    const prefsValues = $derived({
-        promptDiffPrefs: DEFAULT_PROMPT_DIFF_PREFS,
-        ...(prefsQuery.data ?? {}),
+  }
+
+  async function handleClose() {
+    await savePrefsToDB();
+    onClose();
+  }
+
+  function handleCloseClick() {
+    void handleClose();
+  }
+
+  function setDiffStyleValue(value: string) {
+    if (value === 'line' || value === 'intraline') {
+      diffStyle = value;
+    }
+  }
+
+  function setFormatStyleValue(value: string) {
+    if (value === 'raw' || value === 'card') {
+      formatStyle = value;
+    }
+  }
+
+  function setViewStyleValue(value: string) {
+    if (value === 'unified' || value === 'split') {
+      viewStyle = value;
+    }
+  }
+
+  const cardlineFlatResult = $derived.by<DiffResult | null>(() => {
+    if (!cardDiffResult) return null;
+    const parts: DiffPart[] = [];
+    for (const cardPart of cardDiffResult.parts) {
+      parts.push(...cardPart.bodyLines.parts);
+    }
+    return {
+      parts,
+      counts: cardDiffResult.counts,
+    };
+  });
+
+  const currentFlatResult = $derived.by<DiffResult | null>(() => {
+    if (!isFlatText && formatStyle === 'raw') return cardlineFlatResult;
+    if (isFlatText) return diffResult;
+    return null;
+  });
+
+  const visibleCardParts = $derived.by<CardBodyDiff[]>(() => {
+    if (!cardDiffResult) return [];
+    if (!showOnlyChanges) return cardDiffResult.parts;
+    return cardDiffResult.parts.filter((p) => {
+      const c = p.bodyLines.counts;
+      return c.modifiedCount + c.addedCount + c.removedCount > 0;
     });
+  });
 
-    let diffStyle = $state<DiffStyle>(DEFAULT_PROMPT_DIFF_PREFS.diffStyle)
-    let formatStyle = $state<FormatStyle>(DEFAULT_PROMPT_DIFF_PREFS.formatStyle)
-    let viewStyle = $state<ViewStyle>(DEFAULT_PROMPT_DIFF_PREFS.viewStyle)
-    let isFlatText = $state(false) // legacy: not persisted on purpose
-    let isGrouped = $state(DEFAULT_PROMPT_DIFF_PREFS.isGrouped)
-    let showOnlyChanges = $state(DEFAULT_PROMPT_DIFF_PREFS.showOnlyChanges)
-    let contextRadius = $state(DEFAULT_PROMPT_DIFF_PREFS.contextRadius)
-    let prefsHydrated = false
+  const diffOptions = [
+    { value: 'line', label: 'Line' },
+    { value: 'intraline', label: 'Intraline' },
+  ] as const;
 
-    $effect(() => {
-        if (prefsHydrated || prefsQuery.data == null) return
-        prefsHydrated = true
-        const prefs = prefsValues.promptDiffPrefs
-        diffStyle = prefs?.diffStyle ?? DEFAULT_PROMPT_DIFF_PREFS.diffStyle
-        formatStyle = prefs?.formatStyle ?? DEFAULT_PROMPT_DIFF_PREFS.formatStyle
-        viewStyle = prefs?.viewStyle ?? DEFAULT_PROMPT_DIFF_PREFS.viewStyle
-        isGrouped = prefs?.isGrouped ?? DEFAULT_PROMPT_DIFF_PREFS.isGrouped
-        showOnlyChanges = prefs?.showOnlyChanges ?? DEFAULT_PROMPT_DIFF_PREFS.showOnlyChanges
-        contextRadius = prefs?.contextRadius ?? DEFAULT_PROMPT_DIFF_PREFS.contextRadius
-    })
+  const formatOptions = [
+    { value: 'raw', label: 'Raw' },
+    { value: 'card', label: 'Card' },
+  ] as const;
 
-    let diffResult = $state<DiffResult | null>(null)
-    let cardDiffResult = $state<CardDiffResult | null>(null)
-    let expandedRanges = $state<ExpandedRange[]>([])
+  const viewOptions = [
+    { value: 'unified', label: 'Unified' },
+    { value: 'split', label: 'Split' },
+  ] as const;
 
-    async function savePrefsToDB() {
-        const sql = await getSqlStorage()
-        await sql.setting.set("promptDiffPrefs", {
-            ...DEFAULT_PROMPT_DIFF_PREFS,
-            diffStyle,
-            formatStyle,
-            viewStyle,
-            isGrouped,
-            showOnlyChanges,
-            contextRadius,
-        })
+  const promptCardsQuery = createSqlQuery({
+    domains: ["preset"],
+    query: async () => {
+      const firstIndex = firstPresetId;
+      const secondIndex = secondPresetId;
+      const sql = await getSqlStorage();
+      const total = await sql.preset.count();
+      const summaries = total > 0
+        ? await sql.preset.list(
+          { offset: 0, limit: total },
+          "name",
+          "image",
+          "apiType",
+          "aiModel",
+        )
+        : [];
+      const firstId = summaries[firstIndex]?.id;
+      const secondId = summaries[secondIndex]?.id;
+      const [firstPreset, secondPreset] = await Promise.all([
+        firstId ? sql.preset.read(firstId, "promptTemplate") : Promise.resolve(null),
+        secondId ? sql.preset.read(secondId, "promptTemplate") : Promise.resolve(null),
+      ]);
+      return {
+        first: getPromptCards(firstPreset?.promptTemplate ?? []),
+        second: getPromptCards(secondPreset?.promptTemplate ?? []),
+      };
+    },
+  });
+  const firstCards = $derived(promptCardsQuery.data?.first ?? []);
+  const secondCards = $derived(promptCardsQuery.data?.second ?? []);
+
+  $effect(() => {
+    if (diffStyle !== 'line' && isGrouped) {
+      isGrouped = false;
     }
+  });
 
-    async function handleClose() {
-        await savePrefsToDB()
-        onClose()
+  $effect(() => {
+    void diffStyle;
+    void isFlatText;
+    expandedRanges = [];
+    void recomputeDiff(firstCards, secondCards);
+  });
+
+  $effect(() => {
+    void showOnlyChanges;
+    void contextRadius;
+    expandedRanges = [];
+  });
+
+  let diffRunId = 0;
+
+  async function recomputeDiff(firstCards: PromptCard[], secondCards: PromptCard[]) {
+    const runId = ++diffRunId;
+    if (isFlatText) {
+      const r = await computeDiffFlat(
+        renderRaw(firstCards),
+        renderRaw(secondCards),
+        diffStyle,
+      );
+      if (runId !== diffRunId) return;
+      diffResult = r;
+      cardDiffResult = null;
+      return;
     }
-
-
-// Derived values
-// -----------------------------------------------------------------------------
-    const cardlineFlatResult = $derived.by<DiffResult | null>(() => {
-        if (!cardDiffResult) return null
-
-        const parts: DiffPart[] = []
-
-        for (const cardPart of cardDiffResult.parts) {
-            parts.push(...cardPart.bodyLines.parts)
-        }
-
-        return {
-          parts,
-          counts: cardDiffResult.counts,
-        }
-    })
-
-    const currentFlatResult = $derived.by<DiffResult | null>(() => {
-        if (!isFlatText && formatStyle === 'raw') return cardlineFlatResult
-        if (isFlatText) return diffResult
-        return null
-    })
-
-    const visibleCardParts = $derived.by<CardBodyDiff[]>(() => {
-        if (!cardDiffResult) return []
-        if (!showOnlyChanges) return cardDiffResult.parts
-
-        return cardDiffResult.parts.filter((p) => {
-            const c = p.bodyLines.counts
-            return c.modifiedCount + c.addedCount + c.removedCount > 0
-        })
-    })
-
-// UI option lists
-// -----------------------------------------------------------------------------
-     const diffOptions = [
-        { value: 'line', label: 'Line' },
-        { value: 'intraline', label: 'Intraline' },
-    ] as const
-
-    const formatOptions = [
-        { value: 'raw', label: 'Raw' },
-        { value: 'card', label: 'Card' },
-    ] as const
-
-    const viewOptions = [
-        { value: 'unified', label: 'Unified' },
-        { value: 'split', label: 'Split' },
-    ] as const
-
-// Inputs
-// -----------------------------------------------------------------------------
-    const promptCardsQuery = createSqlQuery({
-        domains: ["preset"],
-        query: async () => {
-            const firstIndex = firstPresetId
-            const secondIndex = secondPresetId
-            const sql = await getSqlStorage()
-            const total = await sql.preset.count()
-            const summaries = total > 0
-                ? await sql.preset.list({ offset: 0, limit: total }, "name", "image", "apiType", "aiModel")
-                : []
-            const firstId = summaries[firstIndex]?.id
-            const secondId = summaries[secondIndex]?.id
-            const [firstPreset, secondPreset] = await Promise.all([
-                firstId ? sql.preset.read(firstId, "promptTemplate") : Promise.resolve(null),
-                secondId ? sql.preset.read(secondId, "promptTemplate") : Promise.resolve(null),
-            ])
-            return {
-                first: getPromptCards(firstPreset?.promptTemplate ?? []),
-                second: getPromptCards(secondPreset?.promptTemplate ?? []),
-            }
-        },
-    })
-    const firstCards = $derived(promptCardsQuery.data?.first ?? [])
-    const secondCards = $derived(promptCardsQuery.data?.second ?? [])
-
-// Effects (state invariants + diff recompute)
-// -----------------------------------------------------------------------------
-    $effect(() => {
-        if (diffStyle !== 'line' && isGrouped) {
-            isGrouped = false
-        }
-    })
-
-    $effect(() => {
-        if (!firstCards || !secondCards) return
-        diffStyle
-        isFlatText
-        expandedRanges = []
-        void recomputeDiff(firstCards, secondCards)
-    })
-
-    $effect(() => {
-        showOnlyChanges
-        contextRadius
-        expandedRanges = []
-    })
- 
-// Style helpers (classnames)
-// -----------------------------------------------------------------------------
-    const pillBase = 'px-2 py-1 text-xs cursor-pointer select-none'
-    const pillActive = 'text-black bg-white'
-    const pillInactive = 'text-textcolor2 bg-transparent'
-    const diffLineBase = 'whitespace-pre-wrap'
-    const diffLineCommon = 'border-l-4 rounded-sm pl-2'
-
-    const diffSameClass = 'text-textcolor'
-    const diffAddClass = `${diffLineCommon} bg-green-500/10 border-green-500 text-green-400`
-    const diffRemoveClass = `${diffLineCommon} bg-red-500/10 border-red-500 text-red-400`
-
-    const tokenAddClass = 'text-green-400 bg-green-500/15 rounded-sm px-0.5'
-    const tokenRemoveClass = 'text-red-400 bg-red-500/15 rounded-sm px-0.5'
-    const tokenSameClass = 'text-textcolor'
-
-    const lineRemoveClass = 'pl-2 border-l-4 border-red-500 bg-red-500/10 text-red-400 rounded-sm'
-    const lineAddClass    = 'pl-2 border-l-4 border-green-500 bg-green-500/10 text-green-400 rounded-sm'
-    const lineModifyClass = 'pl-2 border-l-4 border-blue-500 bg-blue-500/10 rounded-sm'
-
-    const nameHeaderTagClass = 'shrink-0 text-[10px] px-1.5 py-0.5 rounded-sm border border-white/15 text-textcolor2 bg-black/20'
-
-    const splitEmptyLineClass = `${diffLineBase} ${diffLineCommon} ` +
-        'border-white/10 text-transparent select-none ' +
-        'bg-[linear-gradient(135deg,rgba(255,255,255,0.06)_0,rgba(255,255,255,0.06)_10px,rgba(255,255,255,0.02)_10px,rgba(255,255,255,0.02)_20px)] ' +
-        'bg-[length:20px_20px]'
-
-    const tokenPackLineAdd: TokenClassPack = {
-      add: 'bg-green-500/20 rounded-sm px-0.5',
-      remove: '',
-      same: 'text-green-200/90',
-    }
-
-    const tokenPackLineRemove: TokenClassPack = {
-      add: '',
-      remove: 'bg-red-500/20 rounded-sm px-0.5',
-      same: 'text-red-200/90',
-    }
-
-    const tokenPackIntraline: TokenClassPack = {
-      add: tokenAddClass,
-      remove: tokenRemoveClass,
-      same: tokenSameClass,
-    }
-
-    function lineClassOf(part: NonModifyPart) {
-        if (part.k === 'same') return `${diffLineBase} ${diffSameClass}`
-        if (part.k === 'add')  return `${diffLineBase} ${diffAddClass}`
-        return `${diffLineBase} ${diffRemoveClass}`
-    }
-
-    function lineTextOf(part: NonModifyPart) {
-        return part.src === 'flattext' ? part.v : part.line.text
-    }
-
-    function isLineby(part: DiffPart): part is Extract<DiffPart, { src: 'linebyline' }> {
-        return part.src === 'linebyline'
-    }
-
-    function isNameLine(part: DiffPart) {
-        return part.src === 'linebyline' && part.k !== 'modify' && part.line.lineRole === 'name'
-    }
-
-    function isHeaderLine(part: DiffPart) {
-        return part.src === 'linebyline' && part.k !== 'modify' && part.line.lineRole === 'header'
-    }
-
-    function tagText(part: ModifyPart): string | null {
-        if ((part.src === 'linebyline') && (part.right.lineRole === 'name' || part.right.lineRole === 'header')) {
-            return part.right.lineRole === 'name' ? 'NAME' : 'TYPE'
-        }
-        return null
-    }
-
-  
-
-// Data shaping (prompt → cards/lines/raw)
-// -----------------------------------------------------------------------------
-    function getPromptCards(promptTemplate: readonly PromptItem[]): PromptCard[] {
-        const isPromptItemPlain = (item: PromptItem): item is PromptItemPlain =>
-            item.type === 'plain' || item.type === 'jailbreak' || item.type === 'cot'
-       
-        const isPromptItemChatML = (item: PromptItem): item is PromptItemChatML =>
-            item.type === 'chatML'
-        
-        const isPromptItemTyped = (item: PromptItem): item is PromptItemTyped =>
-            item.type === 'persona' ||
-            item.type === 'description' ||
-            item.type === 'lorebook' ||
-            item.type === 'postEverything' ||
-            item.type === 'memory'
-        
-        const isPromptItemAuthorNote = (item: PromptItem): item is PromptItemAuthorNote =>
-            item.type === 'authornote'
-        
-        const isPromptItemChat = (item: PromptItem): item is PromptItemChat =>
-            item.type === 'chat'
-        
-        const formated = safeStructuredClone([...promptTemplate])
-        const cards: PromptCard[] = []
-
-        for(let i=0;i<formated.length;i++){
-            const item = formated[i]
-
-            switch (true) {
-                case isPromptItemPlain(item):{
-                    cards.push({
-                        kind: 'plain',
-                        name: item.name ?? `${item.type.toUpperCase()} Prompt`,
-                        role: item.role ?? 'unknown',
-                        header: `${item.type}; ${item.type2}`,
-                        body: item.text ? item.text : null,
-                    })
-                    break
-                }
-
-                case isPromptItemChatML(item):{
-                    cards.push({
-                        kind: 'chatml',
-                        name: item.name ?? item.type.toUpperCase(),
-                        header: `${item.type}`,
-                        body: item.text ? item.text : null,
-                    })
-                    break
-                }
-
-                case isPromptItemTyped(item):{
-                    cards.push({
-                        kind: 'typed',
-                        name: item.name ?? item.type.toUpperCase(),
-                        header: `${item.type}`,
-                        body: item.innerFormat ? item.innerFormat : null,
-                    })
-                    break
-                }
-
-                case isPromptItemAuthorNote(item):{
-                    cards.push({
-                        kind: 'authorNote',
-                        name: item.name ?? item.type.toUpperCase(),
-                        header: `${item.type}`,
-                        body: item.innerFormat ? item.innerFormat : null,
-                    })
-                    break
-                }
-
-                case isPromptItemChat(item):{
-                    cards.push({
-                        kind: 'chat',
-                        name: item.name ?? item.type.toUpperCase(),
-                        header: `${item.type}`,
-                        body: `${item.rangeStart} - ${item.rangeEnd}`,
-                    })
-                    break
-                }
-            }
-
-        }
-
-        return cards
-    }
-
-    function cardsToLines(cards: PromptCard[]): PromptLine[] {
-        const out: PromptLine[] = []
-
-        for (const [id, c] of cards.entries()) {
-            const meta = {
-                kind: c.kind,
-                header: c.header,
-                name: c.name,
-                id,
-            }
-            out.push({ ...meta, lineRole: 'name', text: c.name })
-            out.push({ ...meta, lineRole: 'header', text: c.header })
-
-            if (c.body != null) {
-                for (const line of c.body.split('\n')) {
-                    out.push({ ...meta, lineRole: 'body', text: line })
-                }
-            }
-        }
-
-        return out
-    }
-
-    function renderRaw(cards: PromptCard[]): string {
-        const lines: string[] = []
-        for (const card of cards) {
-            lines.push(`# ${card.name}`)
-            lines.push(`## ${card.header}\n`)
-            if (card.body) lines.push(...card.body.split('\n'))
-            lines.push('')
-        }
-        while (lines.length && lines[lines.length - 1] === '') lines.pop()
-        return lines.join('\n') + '\n'
-    }
-
-// Diff core
-// -----------------------------------------------------------------------------
-    let diffRunId = 0
-
-    async function recomputeDiff(firstCards: PromptCard[], secondCards: PromptCard[]) {
-        if (!firstCards || !secondCards) return
-        const runId = ++diffRunId
-
-        if (isFlatText) {
-            const r = await computeDiffFlat(renderRaw(firstCards), renderRaw(secondCards), diffStyle)
-            if (runId !== diffRunId) return
-            diffResult = r
-            cardDiffResult = null
-            return
-        }
-
-        const cr = await computeCardViewDiff(firstCards, secondCards, diffStyle)
-        if (runId !== diffRunId) return
-        cardDiffResult = cr
-        diffResult = null
-    }
-
-    async function computeCardViewDiff(prompt1: PromptCard[], prompt2: PromptCard[], style: DiffStyle): Promise<CardDiffResult> {
-        const summary = await computeDiffCardLine(prompt1, prompt2, style)
-        const out: CardBodyDiff[] = []
-
-        let modifiedCount = 0
-        let addedCount = 0
-        let removedCount = 0
-
-        for (const part of summary.parts) {
-            if (part.k === 'same') {
-                const lines = cardsToLines([part.card])
-                const bodyLines: DiffResult = {
-                  parts: lines.map((line) => ({
-                    k: 'same' as const,
-                    src: 'linebyline',
-                    line,
-                  })),
-                  counts: { modifiedCount: 0, addedCount: 0, removedCount: 0 },
-                }
-                out.push({ k: 'same', bodyLines })
-                continue
-            }
-            if (part.k === 'add') {
-                const cardLines = cardsToLines([part.card])
-                const bodyLines = await computeDiffLineByLine(
-                  [],
-                  cardLines,
-                  style
-                )
-                out.push({ k: 'add', bodyLines })
-
-                modifiedCount += bodyLines.counts.modifiedCount
-                addedCount += bodyLines.counts.addedCount
-                removedCount += bodyLines.counts.removedCount
-                continue
-            }
-            if (part.k === 'remove') {
-                const cardLines = cardsToLines([part.card])
-                const bodyLines = await computeDiffLineByLine(
-                  cardLines,
-                  [],
-                  style
-                )
-                out.push({ k: 'remove', bodyLines })
-
-                modifiedCount += bodyLines.counts.modifiedCount
-                addedCount += bodyLines.counts.addedCount
-                removedCount += bodyLines.counts.removedCount
-                continue
-            }
-            if (part.k === 'modify') {
-                const leftLines = cardsToLines([part.left])
-                const rightLines = cardsToLines([part.right])
-                const bodyLines = await computeDiffLineByLine(leftLines, rightLines, style)
-
-                out.push({ k: 'modify', left: part.left, right: part.right, bodyLines })
-
-                modifiedCount += bodyLines.counts.modifiedCount
-                addedCount += bodyLines.counts.addedCount
-                removedCount += bodyLines.counts.removedCount
-            }
-        }
-
-        return {
-            parts: out,
-            counts: { modifiedCount, addedCount, removedCount },
-            cardCounts: summary.counts,
-        }
-    }
-
-    async function computeDiffCardLine(prompt1: PromptCard[], prompt2: PromptCard[], style: DiffStyle): Promise<CardDiffSummary> {
-        const diff = await loadDiffModule()
-        const arrayDiffs = diff.diffArrays(prompt1, prompt2, {
-            comparator: (x, y) => x.body === y.body && x.header === y.header && x.kind === y.kind && x.name === y.name
-        })
-
-        const parts: CardDiffSummaryPart[] = []
-        let modifiedCount = 0, addedCount = 0, removedCount = 0
-
-        for (let i = 0; i < arrayDiffs.length; i++) {
-            const cardPart = arrayDiffs[i]
-
-            if (cardPart.removed) {
-                const nextPart = arrayDiffs[i + 1]
-
-                if (nextPart?.added) {
-                    const leftParts = cardPart.value
-                    const rightParts = nextPart.value
-                    const n = Math.min(leftParts.length, rightParts.length)
-
-                    for (let j = 0; j < n; j++) {
-                        const left = leftParts[j]
-                        const right = rightParts[j]
-                        if (left.header === right.header) {
-                            parts.push({ k: 'modify', left, right })
-                            modifiedCount++
-                        }
-                        else {
-                            parts.push({ k: 'remove', card: left })
-                            parts.push({ k: 'add', card: right })
-                            removedCount++
-                            addedCount++
-                        }
-                    }
-                    for (let j = n; j < leftParts.length; j++) {
-                        parts.push({ k: 'remove', card: leftParts[j]})
-                        removedCount++
-                    }
-                    for (let j = n; j < rightParts.length; j++) {
-                        parts.push({ k: 'add', card: rightParts[j]})
-                        addedCount++
-                    }
-                    i++
-                    continue
-                }
-
-                for (const card of cardPart.value) {
-                    parts.push({ k: 'remove', card })
-                    removedCount++
-                }
-                
-                continue
-            }
-
-            if (cardPart.added) {
-                for (const card of cardPart.value) {
-                    parts.push({ k: 'add', card })
-                    addedCount++
-                }
-                continue
-            }
-
-            for (const card of cardPart.value) {
-                parts.push({ k: 'same', card })
-            }
-        }
-
-        return { parts, counts: { modifiedCount, addedCount, removedCount }}
-    }
-
-    async function computeDiffLineByLine(prompt1: PromptLine[], prompt2: PromptLine[], style: DiffStyle): Promise<DiffResult> {
-        const diff = await loadDiffModule()
-        const arrayDiffs = diff.diffArrays(prompt1, prompt2, {
-            comparator: (x, y) => x.text === y.text && x.lineRole === y.lineRole
-        })
-
-        const parts: DiffPart[] = []
-        let modifiedCount = 0, addedCount = 0, removedCount = 0
-
-        for (let i = 0; i < arrayDiffs.length; i++) {
-            const linePart = arrayDiffs[i]
-
-            if (linePart.removed) {
-                const nextPart = arrayDiffs[i + 1]
-                
-                if (nextPart?.added) {
-                    const leftLines = linePart.value
-                    const rightLines = nextPart.value
-                    const maxLen = Math.max(leftLines.length, rightLines.length)
-                    if (maxLen > BANDED_DP_LIMIT) {
-                    const n = Math.min(leftLines.length, rightLines.length)
-
-                    for (let j = 0; j < n; j++) {
-                        const left = leftLines[j]
-                        const right = rightLines[j]
-                        
-                        const tokens = await diffIntralineTokens(left.text, right.text)
-                        parts.push({ k: 'modify', src: 'linebyline', left, right, tokens })
-
-                        if (style === 'intraline') {
-                            modifiedCount++
-                        } else {
-                            removedCount++
-                            addedCount++       
-                        }
-                    }
-                    for (let j = n; j < leftLines.length; j++) {
-                        parts.push({ k: 'remove', src: 'linebyline', line: leftLines[j] })
-                        removedCount++
-                    }
-                    for (let j = n; j < rightLines.length; j++) {
-                        parts.push({ k: 'add', src: 'linebyline', line: rightLines[j] })
-                        addedCount++
-                    }
-                    }
-                    else {
-                        const band =
-                            maxLen <= FULL_DP_LIMIT
-                            ? null
-                            : Math.max(DEFAULT_BAND_MIN, Math.floor(maxLen * DEFAULT_BAND_RATIO))
-                        const pairs = alignByDP(leftLines, rightLines, SIM_THRESHOLD, band)
-                        const replaceBlockPairs = buildAlignmentFromAnchorPair(leftLines.length, rightLines.length, pairs)
-
-                        for (const pair of replaceBlockPairs) {
-                            const left = pair.leftIndex != null ? leftLines[pair.leftIndex] : null
-                            const right = pair.rightIndex != null ? rightLines[pair.rightIndex] : null
-
-                            if (left && right) {
-                                const tokens = await diffIntralineTokens(left.text, right.text)
-                                parts.push({ k: 'modify', src: 'linebyline', left, right, tokens })
-
-                                if (style === 'intraline') {
-                                    modifiedCount++
-                                } else {
-                                    removedCount++
-                                    addedCount++       
-                                }
-                            }
-                            else if (left && !right) {
-                                parts.push({ k: 'remove', src: 'linebyline', line: left })
-                                removedCount++
-                            }
-                            else if (!left && right) {
-                                parts.push({ k: 'add', src: 'linebyline', line: right })
-                                addedCount++
-                            }
-                        }
-                    }
-
-                    i++
-                    continue
-                }
-
-                for (const line of linePart.value) {
-                    parts.push({ k: 'remove', src: 'linebyline', line })
-                    removedCount++
-                }
-                
-                continue
-            }
-
-            if (linePart.added) {
-                for (const line of linePart.value) {
-                    parts.push({ k: 'add', src: 'linebyline', line: line })
-                    addedCount++
-                }
-                continue
-            }
-
-            for (const line of linePart.value) {
-                parts.push({ k: 'same', src: 'linebyline', line })
-            }
-        }
-
-        return { parts, counts: { modifiedCount, addedCount, removedCount }}
-
-    }
-
-    async function computeDiffFlat(prompt1: string, prompt2: string, style: DiffStyle): Promise<DiffResult> {
-        const diff = await loadDiffModule()
-        const lineDiffs = diff.diffLines(prompt1, prompt2)
-
-        const parts: DiffPart[] = []
-        let modifiedCount = 0, addedCount = 0, removedCount = 0
-
-        for (let i = 0; i < lineDiffs.length; i++) {
-            const linePart = lineDiffs[i]
-
-            if (linePart.removed) {
-                const nextPart = lineDiffs[i + 1]
-                
-                if (nextPart?.added) {
-                    if (style === 'intraline') {
-                        const tokens = await diffIntralineTokens(linePart.value, nextPart.value)
-                        parts.push({ k: 'modify', src: 'flattext', left: linePart.value, right: nextPart.value, tokens })
-                        modifiedCount++
-                        i++
-                        continue
-                    }
-                    const tokens = await diffIntralineTokens(linePart.value, nextPart.value)
-                    parts.push({ k: 'modify', src: 'flattext', left: linePart.value, right: nextPart.value, tokens })
-
-                    removedCount++
-                    addedCount++
-                    i++
-                    continue
-                }
-
-                parts.push({ k: 'remove', src: 'flattext', v: linePart.value })
-                removedCount++
-                continue
-            }
-
-            if (linePart.added) {
-                parts.push({ k: 'add', src: 'flattext', v: linePart.value })
-                addedCount++
-                continue
-            }
-
-            parts.push({ k: 'same', src: 'flattext', v: linePart.value })
-        }
-
-        return { parts, counts: { modifiedCount, addedCount, removedCount }}
-    }
-
-    async function diffIntralineTokens(string1: string, string2: string): Promise<WordToken[]> {
-        const diff = await loadDiffModule()
-        const charDiffs = diff.diffWordsWithSpace(string1, string2)
-
-        return charDiffs.map(charPart => {
-            if (charPart.added) return { t: 'add', v: charPart.value }
-            if (charPart.removed) return { t: 'remove', v: charPart.value }
-            return { t: 'same', v: charPart.value }
-        })
-    }
-
-
-// Line alignment (similarity + DP + pairing)
-// -----------------------------------------------------------------------------
-    function normalizeText(s: string): string {
-        return s.trim().replace(/^[\s>*\-•]+/, "").replace(/\s+/g, " ").replace(/[!?.,]+$/, "").toLowerCase()
-    }
-
-    function buildBigramProfile(s: string): BigramProfile {
-        const len = s.length
-        const counts = new Map<number, number>()
-
-        for (let i = 0; i < len - 1; i++) {
-            const k = (s.charCodeAt(i) << 16) | s.charCodeAt(i + 1)
-            counts.set(k, (counts.get(k) ?? 0) + 1)
-        }
-
-        return { counts, total: Math.max(0, len - 1) }
-    }
-
-    function prepareLines(lines: PromptLine[]): PreparedLine[] {
-        return lines.map(l => {
-            const norm = normalizeText(l.text)
-            const profile = buildBigramProfile(norm)
-            return {
-                raw: l.text,
-                norm,
-                rawLen: l.text.length,
-                normLen: norm.length,
-                trimmedLen: l.text.trim().length,
-                profile,
-            }
-        })
-    }
-
-    function diceFromProfiles(a: BigramProfile, b: BigramProfile): number {
-        if (a.total === 0 || b.total === 0) return 0
-
-        let small = a, large = b
-        if (a.counts.size > b.counts.size) {
-            small = b
-            large = a
-        }
-
-        let inter = 0
-        for (const [k, ca] of small.counts) {
-            const cb = large.counts.get(k)
-            if (cb) inter += Math.min(ca, cb)
-        }
-
-        return (2 * inter) / (a.total + b.total)
-    }
-
-    function prefixSuffixScore(a: string, b: string): number {
-        const la = a.length
-        const lb = b.length
-        const minLen = Math.min(la, lb)
-        if (!minLen) return la === lb ? 1 : 0
-
-        let prefix = 0
-        while (prefix < minLen && a.charCodeAt(prefix) === b.charCodeAt(prefix)) prefix++
-
-        let suffix = 0
-        while (suffix + prefix < minLen && a.charCodeAt(la - 1 - suffix) === b.charCodeAt(lb - 1 - suffix)) {
-            suffix++
-        }
-
-        const maxLen = Math.max(la, lb)
-        const edgeMatchCount = prefix + suffix  // Matching characters at both ends (prefix + suffix). 0 <= edgeMatchCount <= minLen
-        const sMax = edgeMatchCount / maxLen    // Overlap relative to the longer string
-        const sMin = edgeMatchCount / minLen    // Overlap relative to the shorter string
-        const lengthRatio = minLen / maxLen     // How similar the lengths of the two strings are (1 = same length, 0 = very different)
-        // Interpolate between sMax and sMin based on length similarity:
-        // - When lengths are similar, the score is closer to sMin
-        //   (rewarding full coverage of the shorter string).
-        // - When lengths differ a lot (lengthRatio small), the score is closer to sMax
-        //   (penalizing big length mismatches).
-        const boosted = sMax + (sMin - sMax) * lengthRatio
-        return boosted
-    }
-
-    const PS_WEIGHT = 0.4
-    const DICE_WEIGHT = 0.6
-
-    function mixScore(ps: number, dice: number): number {
-        return PS_WEIGHT * ps + DICE_WEIGHT * dice
-    }
-
-    function lineSimilarity(a: PreparedLine, b: PreparedLine, threshold: number): number {
-        if (a.trimmedLen === 0 || b.trimmedLen === 0) return 0
-        if (a.raw === b.raw) return 1
-        if (a.normLen === 0 || b.normLen === 0) return 0
-
-        const minRaw = Math.min(a.rawLen, b.rawLen)
-        const maxRaw = Math.max(a.rawLen, b.rawLen)
-        const r = maxRaw > 0 ? (minRaw / maxRaw) : 1
-        const psUpperBound = 2 * r - r * r
-
-        const na = a.profile.total
-        const nb = b.profile.total
-        const hasBigrams = na > 0 && nb > 0
-        const diceUpperBound = hasBigrams ? (2 * Math.min(na, nb)) / (na + nb) : 0
-
-        if (mixScore(psUpperBound, diceUpperBound) < threshold) return 0
-
-        const ps = prefixSuffixScore(a.raw, b.raw)
-
-        if (a.norm === b.norm) {
-            const sim = mixScore(ps, 1)
-            return sim >= threshold ? sim : 0
-        }
-
-        const maxSim = mixScore(ps, diceUpperBound)
-        if (maxSim < threshold) return 0
-        const dice = hasBigrams ? diceFromProfiles(a.profile, b.profile) : 0
-
-        return mixScore(ps, dice)
-    }
-
-    // 0: none, 1: up, 2: left, 3: diag
-    // const DIR_NONE = 0
-    const DIR_UP = 1
-    const DIR_LEFT = 2
-    const DIR_DIAG = 3
-    
-    function alignByDP(leftOrig: PromptLine[], rightOrig: PromptLine[], threshold:number, bandWidth: number | null): Pair[] {
-        const left = prepareLines(leftOrig)
-        const right = prepareLines(rightOrig)
-
-        const n = left.length
-        const m = right.length
-        const size = (n + 1) * (m + 1)
-
-        const scores = new Float32Array(size)
-        const dirs = new Uint8Array(size)
-
-        const idx = (i: number, j: number) => i * (m + 1) + j
-
-        const useBand = bandWidth !== null && bandWidth >= 0 && bandWidth < Math.max(n, m)
-        const diagSlope = n > 0 ? m / n : 0
-
-        for (let i = 1; i <= n; i++) {
-            let jStart = 1
-            let jEnd = m
-            if (useBand) {
-                const center = Math.round(i * diagSlope)
-                jStart = Math.max(1, center - bandWidth)
-                jEnd = Math.min(m, center + bandWidth)
-            }
-
-            for (let j = jStart; j <= jEnd; j++) {
-                const upIdx = idx(i - 1, j)
-                const leftIdx = idx(i, j - 1)
-                const diagIdx = idx(i - 1, j - 1)
-
-                let best = scores[upIdx]
-                let from = DIR_UP
-
-                if (scores[leftIdx] > best) {
-                    best = scores[leftIdx]
-                    from = DIR_LEFT
-                }
-
-                const aLine = left[i - 1]
-                const bLine = right[j - 1]
-
-                const sim = lineSimilarity(aLine, bLine, threshold)
-                if (sim >= threshold) {
-                    const cand = scores[diagIdx] + sim
-                    if (cand > best) {
-                        best = cand
-                        from = DIR_DIAG
-                    }
-                }
-
-                const curIdx = idx(i, j)
-                scores[curIdx] = best
-                dirs[curIdx] = from
-            }
-        }
-
-        // backtrack
-        const pairs: Pair[] = []
-        let i = n
-        let j = m
-
-        outer: while (i > 0 && j > 0) {
-            const d = dirs[idx(i, j)]
-            switch (d) {
-                case DIR_DIAG:
-                    pairs.push({ leftIndex: i - 1, rightIndex: j - 1 })
-                    i--; j--
-                    break
-                case DIR_UP:
-                    i--
-                    break
-                case DIR_LEFT:
-                    j--
-                    break
-                default:
-                    break outer
-            }
-        }
-
-        return pairs.reverse()
-    }
-
-    function buildAlignmentFromAnchorPair(nLeft: number, nRight: number, pairs: Pair[]): PairCell[] {
-        const cells: PairCell[] = []
-        const extPairs: Pair[] = [
-            { leftIndex: -1, rightIndex: -1 },        // start sentinel
-            ...pairs,                                 // anchor pairs selected by DP
-            { leftIndex: nLeft, rightIndex: nRight }, // end sentinel
-        ]
-
-        for (let k = 0; k < extPairs.length - 1; k++) {
-            const curr = extPairs[k]         // current anchor pair or sentinel
-            const next = extPairs[k + 1]    // next next anchor pair or sentinel
-
-            let i = curr.leftIndex + 1
-            let j = curr.rightIndex + 1
-
-            while (i < next.leftIndex && j < next.rightIndex) {
-                cells.push({ leftIndex: i, rightIndex: j })
-                i++; j++;
-            }
-
-            while (i < next.leftIndex) {
-                cells.push({ leftIndex: i, rightIndex: null })
-                i++
-            }
-
-            while (j < next.rightIndex) {
-                cells.push({ leftIndex: null, rightIndex: j })
-                j++
-            }
-
-            if (next.leftIndex < nLeft && next.rightIndex < nRight) {
-                cells.push({ leftIndex: next.leftIndex, rightIndex: next.rightIndex })
-            }
-        }
-
-        return cells
-    }
-
-// View helpers
-// -----------------------------------------------------------------------------
-    function buildSegments(parts: DiffPart[], opts: SegmentOptions): DiffSegment[] {
-        const { showOnlyChanges, contextRadius, scope, expandedRanges } = opts
-        const len = parts.length
-        if (len === 0) return []
-
-        const segs: DiffSegment[] = []
-        let current: DiffSegment | null = null
-
-        const isContext = (part: DiffPart) => part.k === 'same'
-        const keep = new Array<boolean>(len).fill(!showOnlyChanges)
-
-        if (showOnlyChanges) {
-            for (let i = 0; i < len; i++) {
-                if (isContext(parts[i])) continue
-
-                const from = Math.max(0, i - contextRadius)
-                const to   = Math.min(len - 1, i + contextRadius)
-
-                for (let j = from; j <= to; j++) {
-                    keep[j] = true
-                }
-            }
-            if (!keep.some(Boolean)) return []
-        }
-
-        if (showOnlyChanges) {
-            for (const r of expandedRanges) {
-                if (r.scope !== scope) continue
-                const from = Math.max(0, r.from)
-                const to   = Math.min(len - 1, r.to)
-                for (let j = from; j <= to; j++) keep[j] = true
-            }
-        }
-
-        const flushCurrent = () => {
-            if (current) {
-                segs.push(current)
-                current = null
-            }
-        }
-
-        const pushDivider = (pos: 'start' | 'between' | 'end', from: number, to: number) => {
-            if (from > to) {
-                if (pos === 'start' || pos === 'end') {
-                    segs.push({ kind: 'divider', pos, id: `${scope}-${pos}`, from, to, omitted: 0 })
-                }
-                return
-            }
-            segs.push({ kind: 'divider', pos, id: `${scope}:${from}-${to}`, from, to, omitted: to - from + 1 })
-        }
-
-        let inKeptRun = false
-        let lastKeptIndex = -1
-        let lastRunEnd = -1 
-
-        for (let i = 0; i < len; i++) {
-            if (!keep[i]) {
-                if (inKeptRun) {
-                    flushCurrent()
-                    inKeptRun = false
-                    lastRunEnd = i - 1
-                }
-            continue
-            }
-            
-            lastKeptIndex = i
-
-            const part = parts[i]
-            const ctx = isContext(part)
-            if (!inKeptRun) {
-                if (showOnlyChanges) {
-                    if (lastRunEnd >= 0) pushDivider('between', lastRunEnd + 1, i - 1)
-                    else pushDivider('start', 0, i - 1)
-                }
-                inKeptRun = true
-            }
-
-            if (!current) {
-                current = { kind: ctx ? 'context' : 'changes', parts: [part] }
-                continue
-            }
-
-            if (ctx && current.kind === 'context') {
-                current.parts.push(part)
-                continue
-            }
-
-            if (!ctx && current.kind === 'changes') {
-                current.parts.push(part)
-                continue
-            }
-
-            flushCurrent()
-            current = { kind: ctx ? 'context' : 'changes', parts: [part] }
-        }
-
-        flushCurrent()
-
-        if (showOnlyChanges) {
-            pushDivider('end', lastKeptIndex + 1, len - 1)
-        }
-
-        return segs
-    }
-
-    function buildLines(parts: DiffPart[]): RenderLine[] {
-        if (!isGrouped) return parts.map((part) => ({ kind: 'simple', part}))
-
-        const lines: RenderLine[] = []
-        let buffer: ModifyPart[] = []
-
-        const flushBuffer = () => {
-            if (!buffer.length) return
-            if (buffer.length === 1) {
-                lines.push({ kind: 'simple', part: buffer[0] })
-            }
-            else {
-                lines.push({ kind: 'modifyGroup', parts: buffer })
-            }
-            buffer = []
-        }
-        for (const part of parts) {
-            if (part.k === 'modify') {
-                buffer.push(part)
-            }
-            else {
-                flushBuffer()
-                lines.push({ kind: 'simple', part })
-            }
-        }
-        flushBuffer()
-
-        return lines
-    }
-
-    function toSplitRows(segments: DiffSegment[], scope: string): SplitRow[] {
-        const roleOfPart = (part: DiffPart, side: Side): SplitLineRole => {
-            if (part.src !== 'linebyline') return null
-            if (part.k === 'modify') return side === 'left' ? part.left.lineRole : part.right.lineRole
-            return part.line.lineRole
-        }
-        const rows: SplitRow[] = []
-        let idx = 0
-
-        for (const seg of segments) {
-            if (seg.kind === 'divider') {
-                rows.push({ kind: 'divider', seg, scope, key: seg.id })
-                continue
-            }
-
-            for (const part of seg.parts) {
-                if (part.k === 'same') {
-                    rows.push({
-                        kind: 'row',
-                        key: `${scope}:r${idx++}`,
-                        left: { kind: 'part', side: 'left', part, role: roleOfPart(part, 'left') },
-                        right: { kind: 'part', side: 'right', part, role: roleOfPart(part, 'right') },
-                    })
-                } else if (part.k === 'remove') {
-                    rows.push({
-                        kind: 'row',
-                        key: `${scope}:r${idx++}`,
-                        left: { kind: 'part', side: 'left', part, role: roleOfPart(part, 'left') },
-                        right: { kind: 'empty', role: roleOfPart(part, 'right') },
-                    })
-                } else if (part.k === 'add') {
-                    rows.push({
-                        kind: 'row',
-                        key: `${scope}:r${idx++}`,
-                        left: { kind: 'empty', role: roleOfPart(part, 'left') },
-                        right: { kind: 'part', side: 'right', part, role: roleOfPart(part, 'right') },
-                    })
-                } else {
-                    rows.push({
-                        kind: 'row',
-                        key: `${scope}:r${idx++}`,
-                        left: { kind: 'part', side: 'left', part, role: roleOfPart(part, 'left') },
-                        right: { kind: 'part', side: 'right', part, role: roleOfPart(part, 'right') },
-                    })
-                }
-            }
-        }
-
-        return rows
-    }
-
-    function expandRange(scope: string, from: number, to: number) {
-        if (from > to) return
-        if (expandedRanges.some(r => r.scope === scope && r.from === from && r.to === to)) return
-        expandedRanges = [...expandedRanges, { scope, from, to }]
-    }
-
+    const cr = await computeCardViewDiff(firstCards, secondCards, diffStyle);
+    if (runId !== diffRunId) return;
+    cardDiffResult = cr;
+    diffResult = null;
+  }
+
+  function expandRange(scope: string, from: number, to: number) {
+    if (from > to) return;
+    if (expandedRanges.some((r) => r.scope === scope && r.from === from && r.to === to)) return;
+    expandedRanges = [...expandedRanges, { scope, from, to }];
+  }
 </script>
 
 {#snippet pillRadioGroup(label: string, name: string, options: readonly { value: string; label: string }[], value: string, setValue: (v: string) => void, disabled = false)}
@@ -1312,7 +320,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
         class="accent-green-500"
         {disabled}
         checked={checked}
-        onchange={(e) => setChecked((e.currentTarget as HTMLInputElement).checked)}
+        onchange={(e: Event) => handlePromptDiffCheckboxChange(e, setChecked)}
       />
       {label}
     </label>
@@ -1332,11 +340,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
       value={value}
       class="w-24 accent-green-500 disabled:opacity-40"
       {disabled}
-      oninput={(e) => {
-        if (disabled) return
-        const target = e.currentTarget as HTMLInputElement
-        setValue(parseInt(target.value, 10))
-      }}
+      oninput={(e: Event) => handlePromptDiffRangeInput(e, disabled, setValue)}
     />
     <span
       class={`text-[11px] w-4 text-right ${
@@ -1366,17 +370,18 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
 {/snippet}
 
 {#snippet renderSimpleLine(part: NonModifyPart)}
+  {@const role = nonModifyLineRole(part)}
   <div
     class={lineClassOf(part)}
     class:mt-5={isNameLine(part)}
     class:mb-5={isHeaderLine(part)}
   >
-    {#if isLineby(part) && part.line.lineRole === 'body' && part.line.text === ''}
+    {#if role === 'body' && lineTextOf(part) === ''}
       <br />
     {:else}
-      {lineTextOf(part)}{#if isLineby(part) && (part.line.lineRole === 'name' || part.line.lineRole === 'header')}
+      {lineTextOf(part)}{#if role === 'name' || role === 'header'}
         <span class={nameHeaderTagClass}>
-          {part.line.lineRole === 'name' ? 'NAME' : 'TYPE'}
+          {role === 'name' ? 'NAME' : 'TYPE'}
         </span>
       {/if}
     {/if}
@@ -1386,7 +391,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
 {#snippet renderTokens(tokens: WordToken[], skip: SimpleDiff | null, pack: TokenClassPack)}
   {#each tokens as tok, j (j)}
     {#if skip === null || tok.t !== skip}
-      <span class={tok.t === 'add' ? pack.add : tok.t === 'remove' ? pack.remove : pack.same}>
+      <span class={tokenClassOf(tok.t, pack)}>
         {tok.v}
       </span>
     {/if}
@@ -1399,16 +404,16 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
     <!-- line diff -->
     <div
       class={`whitespace-pre-wrap ${lineRemoveClass}`}
-      class:mt-5={isLineby(part) && part.right.lineRole === 'name' && idx > 0}
+      class:mt-5={modifyRightRole(part) === 'name' && idx > 0}
     >
       {@render renderTokens(part.tokens, 'add', tokenPackLineRemove)}{#if tag}<span class={nameHeaderTagClass}>{tag}</span>{/if}
     </div>
 
     <div
       class={`whitespace-pre-wrap ${lineAddClass}`}
-      class:mb-5={isLineby(part) && part.right.lineRole === 'header'}
+      class:mb-5={modifyRightRole(part) === 'header'}
     >
-      {#if part.src === 'linebyline' && part.right.text === ''}
+      {#if modifyRightText(part) === ''}
         <span class="text-textcolor2/60 italic">[empty line]</span>
       {:else}
         {@render renderTokens(part.tokens, 'remove', tokenPackLineAdd)}{#if tag}<span class={nameHeaderTagClass}>{tag}</span>{/if}
@@ -1418,8 +423,8 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
   {:else} <!-- intraline diff -->
     <div
       class={`whitespace-pre-wrap ${lineModifyClass}`}
-      class:mt-5={isLineby(part) && part.right.lineRole === 'name' && idx > 0}
-      class:mb-5={isLineby(part) && part.right.lineRole === 'header'}
+      class:mt-5={modifyRightRole(part) === 'name' && idx > 0}
+      class:mb-5={modifyRightRole(part) === 'header'}
     >
       {@render renderTokens(part.tokens, null, tokenPackIntraline)}{#if tag}<span class={nameHeaderTagClass}>{tag}</span>{/if}
     </div>
@@ -1434,28 +439,28 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
       {@render renderTokens(part.tokens, 'add', tokenPackLineRemove)}{#if tagText(part)}<span class={nameHeaderTagClass}>{tagText(part)}</span>{/if}
 
       {#if i < parts.length - 1}
-        {'\n'}
+        {newlineText}
       {/if}
     {/each}
     </div>
 
     <div class={`whitespace-pre-wrap ${lineAddClass}`}>
     {#each parts as part, i (i)}
-      {#if part.src === 'linebyline' && part.right.text === ''}
+      {#if modifyRightText(part) === ''}
         <span class="text-textcolor2/60 italic">[empty line]</span>
       {:else}
         {@render renderTokens(part.tokens, 'remove', tokenPackLineAdd)}{#if tagText(part)}<span class={nameHeaderTagClass}>{tagText(part)}</span>{/if}
       {/if}
 
       {#if i < parts.length - 1}
-        {'\n'}
+        {newlineText}
       {/if}
     {/each}
     </div>
   {/if}
 {/snippet}
 
-{#snippet renderCardMeta(part: DiffPart, type: string, side: Side | null)}
+{#snippet renderCardMeta(part: DiffPart | null | undefined, type: string, side: Side | null)}
   <div class="flex flex-col gap-1">
     <span class="text-[10px] uppercase tracking-wide text-textcolor2">{type}</span>
 
@@ -1502,15 +507,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
 
       {:else}
         <!-- same/add/remove -->
-        <div
-          class={`whitespace-pre-wrap ${
-            part.k === 'same'
-              ? 'text-textcolor'
-              : part.k === 'add'
-              ? 'text-green-400'
-              : 'text-red-400'
-          }`}
-        >
+        <div class={`whitespace-pre-wrap ${nonModifyTextClass(part.k)}`}>
           {part.line.text}
         </div>
       {/if}
@@ -1575,18 +572,17 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
 
     {:else}
       {@const tag = tagText(part)}
-      {@const sideText =
-        isLineby(part) ? (isLeft ? part.left.text : part.right.text) : null}
+      {@const sideText = modifySideText(part, isLeft)}
 
       <div
         class={`whitespace-pre-wrap ${isLeft ? lineRemoveClass : lineAddClass}`}
         class:mt-5={role === 'name' && idx > 0}
         class:mb-5={role === 'header'}
       >
-        {#if isLineby(part) && sideText === ''}
+        {#if sideText === ''}
           <span class="text-textcolor2/60 italic">[empty line]</span>
         {:else}
-          {@render renderTokens(part.tokens, isLeft ? 'add' : 'remove', diffStyle === 'line' ? (isLeft ? tokenPackLineRemove : tokenPackLineAdd) : tokenPackIntraline)}
+          {@render renderTokens(part.tokens, isLeft ? 'add' : 'remove', splitTokenPack(isLeft, diffStyle))}
         {/if}
 
         {#if tag}
@@ -1598,20 +594,10 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
 {/snippet}
 
 {#snippet renderCardStatus(cardPart: CardBodyDiff)}
-  {@const c = cardPart.bodyLines?.counts ?? ({ modifiedCount: 0, addedCount: 0, removedCount: 0 })}
-  {@const cardChangeCount = (c.modifiedCount ?? 0) + (c.addedCount ?? 0) + (c.removedCount ?? 0)}
-
-  {@const statusLabel =
-    cardPart.k === 'modify' ? 'Modified'
-    : cardPart.k === 'add'  ? 'Added'
-    : cardPart.k === 'remove' ? 'Removed'
-    : 'Unchanged'}
-
-  {@const statusClass =
-    cardPart.k === 'modify' ? 'bg-blue-500/15 text-blue-300 border-blue-500/40'
-    : cardPart.k === 'add'  ? 'bg-green-500/15 text-green-300 border-green-500/40'
-    : cardPart.k === 'remove' ? 'bg-red-500/15 text-red-300 border-red-500/40'
-    : 'bg-zinc-700/40 text-textcolor2 border-zinc-600/60'}
+  {@const c = cardPart.bodyLines.counts}
+  {@const cardChangeCount = c.modifiedCount + c.addedCount + c.removedCount}
+  {@const statusLabel = cardStatusLabel(cardPart.k)}
+  {@const statusClass = cardStatusClass(cardPart.k)}
 
   <div class="flex flex-col items-end gap-1 shrink-0">
     <span class={`text-[11px] px-2 py-0.5 rounded-full border ${statusClass}`}>
@@ -1621,7 +607,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
       {cardChangeCount} change{cardChangeCount === 1 ? '' : 's'}
     </span>
     <span class="text-[11px] text-textcolor2">
-      ~{c.modifiedCount ?? 0} / +{c.addedCount ?? 0} / -{c.removedCount ?? 0}
+      ~{c.modifiedCount} / +{c.addedCount} / -{c.removedCount}
     </span>
   </div>
 {/snippet}
@@ -1632,9 +618,9 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
     
     <div class="flex items-center justify-between px-4 py-3 border-b border-darkborderc">
       <div class="flex items-center gap-4 flex-wrap">
-        {@render pillRadioGroup('Diff', 'diffStyle', diffOptions, diffStyle, (v) => (diffStyle = v as DiffStyle))}
-        {@render pillRadioGroup('Format', 'formatStyle', formatOptions, formatStyle, (v) => (formatStyle = v as FormatStyle), isFlatText)}
-        {@render pillRadioGroup('View', 'viewStyle', viewOptions, viewStyle, (v) => (viewStyle = v as ViewStyle), isFlatText)}        
+        {@render pillRadioGroup('Diff', 'diffStyle', diffOptions, diffStyle, (v) => setDiffStyleValue(v))}
+        {@render pillRadioGroup('Format', 'formatStyle', formatOptions, formatStyle, (v) => setFormatStyleValue(v), isFlatText)}
+        {@render pillRadioGroup('View', 'viewStyle', viewOptions, viewStyle, (v) => setViewStyleValue(v), isFlatText)}        
         {@render checkboxToggle('Legacy', isFlatText, (v) => (isFlatText = v))}
         {@render checkboxToggle( 'Grouped', isGrouped, (v) => (isGrouped = v), isFlatText || diffStyle !== 'line' || viewStyle === 'split', true)}
         {@render checkboxToggle('Only changes', showOnlyChanges, (v) => (showOnlyChanges = v), isFlatText, true)}
@@ -1643,7 +629,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
         {/if}
       </div>
 
-      <button class="text-textcolor2 hover:text-green-500" onclick={(e) => {handleClose()}}>
+      <button class="text-textcolor2 hover:text-green-500" onclick={handleCloseClick}>
         <XIcon size={20}/>
       </button>
     </div>
@@ -1714,7 +700,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
                           {/if}
                         {/each}
                       {:else} <!-- change segment -->
-                        {@const lines = buildLines(seg.parts)}
+                        {@const lines = buildLines(seg.parts, isGrouped)}
                         {#each lines as line, idx (idx)}
                           {#if line.kind === 'simple'}
                           {@const part = line.part}
@@ -1734,9 +720,9 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
               </div>
               {:else} <!-- split view -->
                 {@const scope = `card-${idx}`}
-                {@const lines = cardPart.bodyLines?.parts ?? []}
-                {@const namePart = lines[0] ?? null}
-                {@const headerPart = lines[1] ?? null}
+                {@const lines = cardPart.bodyLines.parts}
+                {@const namePart = lines.at(0) ?? null}
+                {@const headerPart = lines.at(1) ?? null}
                 {@const bodyParts = lines.slice(2)}
 
                 {@const leftExists = cardPart.k !== 'add'}
@@ -1838,7 +824,7 @@ import type { PromptItem, PromptItemPlain, PromptItemChatML, PromptItemTyped, Pr
                   {/if}
                 {/each}
               {:else} <!-- change segment -->
-                {@const lines = buildLines(seg.parts)}
+                {@const lines = buildLines(seg.parts, isGrouped)}
                 {#each lines as line, idx (idx)}
                   {#if line.kind === 'simple'}
                     {@const part = line.part}

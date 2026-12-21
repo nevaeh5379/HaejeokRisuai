@@ -102,7 +102,7 @@ import { getNanoGPTBalance, getNanoGPTSubscription } from 'src/ts/model/nanogpt'
                     <p class="text-xs text-textcolor">{m.nanoGPTNoActiveSubscription()}</p>
                 {:else}
                     {#if subscription.cancelAtPeriodEnd}
-                        <p class="text-xs text-yellow-400">{m.nanoGPTCancelsAtPeriodEnd({ date: fmtDate(subscription.period?.currentPeriodEnd) })}</p>
+                        <p class="text-xs text-yellow-400">{m.nanoGPTCancelsAtPeriodEnd({ date: fmtDate(subscription.period.currentPeriodEnd) })}</p>
                     {/if}
 
                 {#if subscription.weeklyInputTokens}

@@ -15,31 +15,55 @@
     });
     const settings = $derived({ ...settingsDefaults, ...(settingsQuery.data ?? {}) });
     const today = new Date()
-    let specialDay = $derived.by(() => {
-        if (today.getMonth() === 11 && today.getDate() >= 19 && today.getDate() <= 25) {
-            return 'christmas'
-        }
-        if( today.getMonth() === 0 && today.getDate() < 4){
-            return 'newYear'
-        }
-        if( today.getMonth() === 3 && today.getDate() === 1){
-            return 'aprilFool'
-        }
-        if( today.getMonth() === 3 && today.getDate() === 13 ){
-            return 'anniversary'
-        }
-        if( today.getMonth() === 9 && today.getDate() === 31){
-            return 'halloween'
-        }
-        if( today.getMonth() === 8 && today.getDate() === 16){
-            if(settings.language === 'ko'){
-                return 'chuseok'
-            }
-            if(settings.language === 'zh-Hant' || settings.language === 'zh'){
-                return 'midAutumn'
+
+    type SpecialDay = 'christmas' | 'newYear' | 'aprilFool' | 'anniversary' | 'halloween' | 'chuseok' | 'midAutumn' | ''
+
+    /** Fixed calendar windows that map to a special-day theme. 고정 날짜별 special-day 테마 매핑 윈도우. */
+    const FIXED_SPECIAL_DAYS: readonly { month: number; minDay: number; maxDay: number; day: SpecialDay }[] = [
+        { month: 11, minDay: 19, maxDay: 25, day: 'christmas' },
+        { month: 0, minDay: 1, maxDay: 3, day: 'newYear' },
+        { month: 3, minDay: 1, maxDay: 1, day: 'aprilFool' },
+        { month: 3, minDay: 13, maxDay: 13, day: 'anniversary' },
+        { month: 9, minDay: 31, maxDay: 31, day: 'halloween' },
+    ]
+
+    /**
+     * Resolves the fixed-date special day for a month/day pair.
+     * 월/일 쌍에 대한 고정 날짜 special day를 조회합니다.
+     *
+     * @param month - Zero-based month index. 0-기반 월 인덱스입니다.
+     * @param day - Day of month. 월의 날입니다.
+     * @returns Matching special-day theme, or an empty string. 일치하는 special-day 테마이며 없으면 빈 문자열입니다.
+     */
+    function fixedSpecialDay(month: number, day: number): SpecialDay {
+        for (const entry of FIXED_SPECIAL_DAYS) {
+            if (entry.month === month && day >= entry.minDay && day <= entry.maxDay) {
+                return entry.day
             }
         }
         return ''
+    }
+
+    /**
+     * Resolves the language-specific regional special day (Chuseok / Mid-Autumn).
+     * 언어별 지역 special day(추석 / 중추절)를 조회합니다.
+     *
+     * @param month - Zero-based month index. 0-기반 월 인덱스입니다.
+     * @param day - Day of month. 월의 날입니다.
+     * @param language - Active UI language. 활성 UI 언어입니다.
+     * @returns Matching regional theme, or an empty string. 일치하는 지역 테마이며 없으면 빈 문자열입니다.
+     */
+    function regionalSpecialDay(month: number, day: number, language: string): SpecialDay {
+        if (month !== 8 || day !== 16) return ''
+        if (language === 'ko') return 'chuseok'
+        if (language === 'zh-Hant' || language === 'zh') return 'midAutumn'
+        return ''
+    }
+
+    let specialDay = $derived.by(() => {
+        const month = today.getMonth()
+        const day = today.getDate()
+        return fixedSpecialDay(month, day) || regionalSpecialDay(month, day, settings.language)
     })
     let iconAnimation = $state(0)
     let clicks = $state(0)
@@ -48,9 +72,8 @@
     let miniGameStart = $state(false)
 
     const onClick = () => {
-        if(specialDay === 'newYear'){
-
-        }
+        // No click behavior is defined for the New Year sun yet.
+        // 새해 태양에는 아직 클릭 동작이 정의되어 있지 않습니다.
     }
 
     function getNumberPostfix(num: number): string {
@@ -98,8 +121,8 @@
         {#if clicks < 5}
             <img src="./santa.png" alt="santa" class="absolute logo-top"
                 style:top={(-20 + iconAnimation).toFixed(0) + 'px'}
-                style:right={'-30px'}
-                onclick={async () => {
+                style:right="-30px"
+                onclick={() => {
                     iconAnimation = Math.random() * 300
                     clicks++
                     if(clicks === 5){
@@ -110,19 +133,18 @@
         {/if}
     {/if}
     {#if specialDay === 'anniversary'}
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         {#if clicks < 5}
             <img src="./birthday.png" alt="birthday" class="absolute logo-top"
                 style:top={(-28 + iconAnimation).toFixed(0) + 'px'}
-                style:right={'-30px'}
+                style:right="-30px"
             >
         {/if}
     {/if}
     {#if specialDay === 'newYear'}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <img src="./sun.webp" alt="sun" class="absolute -z-10"
-            style:top={'-50px'}
-            style:right={'0px'}
+            style:top="-50px"
+            style:right="0px"
             onclick={onClick}
         >
     {/if}
@@ -147,7 +169,7 @@
         <img src="./santa.png" alt="santa"
             style:margin-left={iconAnimation + 'px'}
             class:grayscale={!miniGameStart}
-            onclick={async () => {
+            onclick={() => {
                 const miniGameDiv = document.getElementById('minigame-div')
                 if (!miniGameDiv) return
                 const max = miniGameDiv.clientWidth - 70

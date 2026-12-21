@@ -1,30 +1,26 @@
 <script lang="ts">
     import {
-        CheckIcon,
         ChevronDownIcon,
         ChevronRightIcon,
-        ClockIcon,
         CodeIcon,
-        FileCode2Icon,
-        FilterIcon,
-        LayersIcon,
         RefreshCwIcon,
         RotateCcwIcon,
         SearchIcon,
-        SparklesIcon,
         TableIcon,
         XIcon
     } from '@lucide/svelte'
-    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import { SvelteSet } from 'svelte/reactivity'
+    import type { JsonObject } from '@risuai/protocol/json.ts'
+    import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import { forageStorage } from 'src/ts/core/globalApi.svelte'
     import { NodeStorage } from 'src/ts/storage/files/nodeStorage'
     import type {
         NodePostgresAuditLogItem,
         NodePostgresRevision,
-        NodePostgresRevisionDetails,
-        NodePostgresTableSummary
+        NodePostgresRevisionDetails
     } from '../types'
+    import { readRowValue } from '../dbExplorerHelpers'
     import DbRevisionRowDiff from './DbRevisionRowDiff.svelte'
 
     interface Props {
@@ -52,7 +48,7 @@
     let selectedOp = $state<'all' | 'INSERT' | 'UPDATE' | 'DELETE'>('all')
     let searchQuery = $state('')
     let viewRawJson = $state(false)
-    let expandedItemKeys = $state<Set<number>>(new Set())
+    const expandedItemKeys = new SvelteSet<number>()
 
     function getNodeStorage() {
         if (!(forageStorage.realStorage instanceof NodeStorage)) {
@@ -84,40 +80,94 @@
             selectedTable = 'all'
             selectedOp = 'all'
             searchQuery = ''
-            expandedItemKeys = new Set()
-            loadDetails()
+            expandedItemKeys.clear()
+            void loadDetails()
         } else {
             details = null
         }
     })
 
     function toggleItemExpanded(seq: number) {
-        const next = new Set(expandedItemKeys)
-        if (next.has(seq)) next.delete(seq)
-        else next.add(seq)
-        expandedItemKeys = next
+        if (expandedItemKeys.has(seq)) expandedItemKeys.delete(seq)
+        else expandedItemKeys.add(seq)
+    }
+
+    /**
+     * Extracts message body text from an audit row's raw JSON fields.
+     * 감사 행의 원시 JSON 필드에서 메시지 본문 텍스트를 추출합니다.
+     *
+     * @param row - Audit row JSON object. 감사 행 JSON 객체입니다.
+     * @returns Message content text or an empty string. 메시지 내용 텍스트 또는 빈 문자열입니다.
+     */
+    function getMessageText(row: JsonObject): string {
+        const contentText = readRowValue(row, 'content_text')
+        if (typeof contentText === 'string') return contentText
+        const data = readRowValue(row, 'data')
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+            const nested = data.data
+            return typeof nested === 'string' ? nested : ''
+        }
+        return ''
+    }
+
+    /**
+     * Formats a compact message entity summary for an audit row.
+     * 감사 행에 대한 간결한 메시지 엔티티 요약을 포맷합니다.
+     *
+     * @param row - Audit row JSON object. 감사 행 JSON 객체입니다.
+     * @returns Role and snippet summary text. 역할 및 스니펫 요약 텍스트입니다.
+     */
+    function formatMessageSummary(row: JsonObject): string {
+        const role = row.role ? `[${String(row.role)}] ` : ''
+        const text = getMessageText(row)
+        const snippet = text.slice(0, 50).replace(/\n/g, ' ')
+        const idPart = row.id ? String(row.id) : ''
+        return `${role}${snippet || idPart}`
+    }
+
+    /**
+     * Builds a character or chat label summary from an audit row.
+     * 감사 행에서 캐릭터 또는 채팅 레이블 요약을 생성합니다.
+     *
+     * @param tableName - Audit table name. 감사 테이블 이름입니다.
+     * @param row - Audit row JSON object. 감사 행 JSON 객체입니다.
+     * @returns Label summary or null when not applicable. 적용되지 않으면 null 또는 레이블 요약입니다.
+     */
+    function getCharacterOrChatSummary(tableName: string, row: JsonObject): string | null {
+        if (tableName.includes('character') && row.name) {
+            return `Character: ${String(row.name)}`
+        }
+        if (tableName.includes('chat') && row.name) {
+            return `Chat: ${String(row.name)}`
+        }
+        return null
+    }
+
+    /**
+     * Builds a setting or identifier summary from an audit row.
+     * 감사 행에서 설정 또는 식별자 요약을 생성합니다.
+     *
+     * @param tableName - Audit table name. 감사 테이블 이름입니다.
+     * @param row - Audit row JSON object. 감사 행 JSON 객체입니다.
+     * @returns Setting/identifier summary or an empty string. 설정/식별자 요약 또는 빈 문자열입니다.
+     */
+    function getSettingOrIdSummary(tableName: string, row: JsonObject): string {
+        if (tableName.includes('setting') && row.key) {
+            return `Setting: ${String(row.key)}`
+        }
+        if (row.id) return `ID: ${String(row.id)}`
+        if (row.key) return `Key: ${String(row.key)}`
+        return ''
     }
 
     function getEntitySummary(item: NodePostgresAuditLogItem): string {
-        const row = item.afterRow || item.beforeRow || {}
-        if (item.tableName.includes('character') && row.name) {
-            return `Character: ${row.name}`
-        }
-        if (item.tableName.includes('chat') && row.name) {
-            return `Chat: ${row.name}`
-        }
+        const row = item.afterRow ?? item.beforeRow ?? {}
+        const namedSummary = getCharacterOrChatSummary(item.tableName, row)
+        if (namedSummary) return namedSummary
         if (item.tableName.includes('message')) {
-            const role = row.role ? `[${row.role}] ` : ''
-            const text = typeof row.content_text === 'string' ? row.content_text : (row.data as any)?.data || ''
-            const snippet = text.slice(0, 50).replace(/\n/g, ' ')
-            return `${role}${snippet || row.id || ''}`
+            return formatMessageSummary(row)
         }
-        if (item.tableName.includes('setting') && row.key) {
-            return `Setting: ${row.key}`
-        }
-        if (row.id) return `ID: ${row.id}`
-        if (row.key) return `Key: ${row.key}`
-        return ''
+        return getSettingOrIdSummary(item.tableName, row)
     }
 
     const filteredAuditLogs = $derived.by(() => {
@@ -159,8 +209,6 @@
 
 {#if open}
     <!-- Backdrop Overlay -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
         class="fixed inset-0 z-60 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
         onclick={onClose}
@@ -243,7 +291,7 @@
                 </div>
 
                 <!-- 2. Changed Tables Summary Chips -->
-                {#if details.tableSummaries && details.tableSummaries.length > 0}
+                {#if details.tableSummaries.length > 0}
                     <div class="rounded-xl border border-darkborderc bg-darkbg/60 p-3.5 space-y-2">
                         <span class="text-xs font-semibold text-textcolor block">
                             {m.dbHistoryAuditTableSummary()}
@@ -260,7 +308,7 @@
                             >
                                 All Tables ({details.change_count})
                             </button>
-                            {#each details.tableSummaries as summary}
+                            {#each details.tableSummaries as summary (summary.tableName)}
                                 <button
                                     type="button"
                                     class="rounded-lg px-2.5 py-1 text-xs font-mono font-medium transition-colors cursor-pointer border flex items-center gap-1.5 {
@@ -349,7 +397,7 @@
                     </div>
                 {:else}
                     <div class="space-y-3">
-                        {#each filteredAuditLogs as log, idx (log.sequence)}
+                        {#each filteredAuditLogs as log (log.sequence)}
                             {@const summary = getEntitySummary(log)}
                             {@const isExpanded = !expandedItemKeys.has(log.sequence)}
 
@@ -397,7 +445,6 @@
                                         beforeRow={log.beforeRow}
                                         afterRow={log.afterRow}
                                         operation={log.operation}
-                                        tableName={log.tableName}
                                     />
                                 {/if}
                             </div>

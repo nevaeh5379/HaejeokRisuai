@@ -9,10 +9,10 @@
         onChange?: (v:string) => void;
         onclick?: (event: MouseEvent & {
             currentTarget: EventTarget & HTMLDivElement;
-        }) => any
+        }) => void
     }
 
-    let { value = $bindable(""), options = [], onChange = (v) => {}, onclick }: Props = $props();
+    let { value = $bindable(""), options = [], onChange = () => {}, onclick }: Props = $props();
     let openOptions = $state(false)
 
     function changeModel(name:string){
@@ -49,7 +49,7 @@
 
             <TextInput bind:value={custom} onchange={() => {changeModel(custom)}}/>
 
-            {#each providers as provider}
+            {#each providers as provider (provider.slug)}
                 <button class="hover:bg-selected px-6 py-2 text-lg" onclick={() => {changeModel(provider.slug)}}>{provider.name} ({provider.slug})</button>
             {/each}
         </div>

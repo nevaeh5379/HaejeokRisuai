@@ -22,12 +22,8 @@
     domains: ["preset"],
     query: async () => {
       const sql = await getSqlStorage();
-      const active = await sql.preset.active.get();
-      const targetId =
-        active?.id ??
-        (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-        null;
-      if (!targetId) return null;
+      const targetId = await resolveActivePresetId(sql);
+      if (targetId === null) return null;
       const raw = await sql.preset.read(
         targetId,
         "seperateModelsForAxModels",
@@ -35,13 +31,8 @@
       );
       return {
         settings: {
-          seperateModelsForAxModels: raw.seperateModelsForAxModels ?? false,
-          seperateModels: raw.seperateModels ?? {
-            memory: "",
-            emotion: "",
-            translate: "",
-            otherAx: "",
-          },
+          seperateModelsForAxModels: raw.seperateModelsForAxModels,
+          seperateModels: raw.seperateModels,
         },
       };
     },
@@ -61,15 +52,26 @@
     },
   );
 
+  type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
+
+  /**
+   * Resolves the active preset ID, falling back to the first preset.
+   * 활성 프리셋 ID를 찾고, 없으면 첫 번째 프리셋으로 대체합니다.
+   *
+   * @param sql - SQL storage handle. SQL 저장소 핸들입니다.
+   * @returns Active or first preset ID, or `null` when none exists. 활성 또는 첫 번째 프리셋 ID이며, 없으면 `null`입니다.
+   */
+  async function resolveActivePresetId(sql: SqlStorage): Promise<string | null> {
+    const active = await sql.preset.active.get();
+    if (active !== null) return active.id;
+    const first = await sql.preset.list({ offset: 0, limit: 1 });
+    return first.length > 0 ? first[0].id : null;
+  }
+
   async function updateActivePresetFields(patch: PresetUpdate): Promise<void> {
     const sql = await getSqlStorage();
-    const active = await sql.preset.active.get();
-    let targetId = active?.id ?? null;
-    if (!targetId) {
-      const first = await sql.preset.list({ offset: 0, limit: 1 });
-      targetId = first[0]?.id ?? null;
-    }
-    if (!targetId) return;
+    const targetId = await resolveActivePresetId(sql);
+    if (targetId === null) return;
     await sql.preset.update(targetId, patch);
   }
 
@@ -95,11 +97,7 @@
     value: string,
   ): Promise<void> {
     const sql = await getSqlStorage();
-    const active = await sql.preset.active.get();
-    const targetId =
-      active?.id ??
-      (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-      null;
+    const targetId = await resolveActivePresetId(sql);
     const fields = targetId
       ? await sql.preset.read(targetId, "seperateModels")
       : null;
@@ -124,6 +122,41 @@
     const sql = await getSqlStorage();
     await sql.setting.set("doNotChangeSeperateModels", enabled);
   }
+
+  /**
+   * Handles the auxiliary-model separation toggle.
+   * 보조 모델 분리 토글 변경을 처리합니다.
+   *
+   * @param checked - Whether separate auxiliary models are enabled. 별도 보조 모델 사용 여부입니다.
+   */
+  function handleSeparateModelsForAxModelsChange(checked: boolean): void {
+    void updateSeperateModelsForAxModels(checked);
+  }
+
+  /**
+   * Handles the preserve-separate-models toggle.
+   * 별도 보조 모델 유지 토글 변경을 처리합니다.
+   *
+   * @param checked - Whether to preserve auxiliary model selections. 보조 모델 선택 유지 여부입니다.
+   */
+  function handleDoNotChangeSeperateModelsChange(checked: boolean): void {
+    void updateDoNotChangeSeperateModels(checked);
+  }
+
+  /**
+   * Builds a model-selection handler for one auxiliary model slot.
+   * 하나의 보조 모델 슬롯에 대한 모델 선택 핸들러를 만듭니다.
+   *
+   * @param key - Auxiliary model slot to update. 갱신할 보조 모델 슬롯입니다.
+   * @returns Handler persisting the selected model ID. 선택한 모델 ID를 저장하는 핸들러입니다.
+   */
+  function handleSeparateModelChange(
+    key: keyof PresetSettings["seperateModels"],
+  ): (value: string) => void {
+    return (value: string) => {
+      void updateSeparateModel(key, value);
+    };
+  }
 </script>
 
 <div class="mt-4 flex flex-col gap-3">
@@ -140,9 +173,7 @@
       <div class="shrink-0">
         <Check
           check={separateModelsForAxModels}
-          onChange={(checked) => {
-            void updateSeperateModelsForAxModels(checked);
-          }}
+          onChange={handleSeparateModelsForAxModelsChange}
           name=""
         />
       </div>
@@ -152,9 +183,7 @@
       <div class="pt-2 border-t border-darkborderc/60 flex items-center">
         <Check
           check={doNotChangeSeperateModels}
-          onChange={(checked) => {
-            void updateDoNotChangeSeperateModels(checked);
-          }}
+          onChange={handleDoNotChangeSeperateModelsChange}
           name={m.doNotChangeSeperateModels()}
         />
       </div>
@@ -173,9 +202,7 @@
           </div>
           <ModelList
             value={separateModels.memory}
-            onChange={(value) => {
-              void updateSeparateModel("memory", value);
-            }}
+            onChange={handleSeparateModelChange("memory")}
             blankable
             noMargin
           />
@@ -194,9 +221,7 @@
           </div>
           <ModelList
             value={separateModels.translate}
-            onChange={(value) => {
-              void updateSeparateModel("translate", value);
-            }}
+            onChange={handleSeparateModelChange("translate")}
             blankable
             noMargin
           />
@@ -215,9 +240,7 @@
           </div>
           <ModelList
             value={separateModels.emotion}
-            onChange={(value) => {
-              void updateSeparateModel("emotion", value);
-            }}
+            onChange={handleSeparateModelChange("emotion")}
             blankable
             noMargin
           />
@@ -236,9 +259,7 @@
           </div>
           <ModelList
             value={separateModels.otherAx}
-            onChange={(value) => {
-              void updateSeparateModel("otherAx", value);
-            }}
+            onChange={handleSeparateModelChange("otherAx")}
             blankable
             noMargin
           />

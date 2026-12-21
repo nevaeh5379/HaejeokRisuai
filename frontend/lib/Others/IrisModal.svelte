@@ -27,7 +27,14 @@ import { fade, fly } from "svelte/transition";
         content: string;
     }
 
-    const introDialogue: Record<string, DialogueLine[]> = {
+    interface DialogueCatalog {
+        en: DialogueLine[];
+        ko?: DialogueLine[];
+        'zh-Hant'?: DialogueLine[];
+        [languageCode: string]: DialogueLine[] | undefined;
+    }
+
+    const introDialogue: DialogueCatalog = {
         en: [
             { speaker: "Iris", text: "Hello there. I've been waiting for you.", tip: "Iris can access various data through the Risuai system. It uses ax model defined in config." },
         ],
@@ -39,7 +46,7 @@ import { fade, fly } from "svelte/transition";
         ],
     };
 
-    const unsupportedModelDialogue: Record<string, DialogueLine[]> = {
+    const unsupportedModelDialogue: DialogueCatalog = {
         en: [
             { speaker: "Iris", text: "It seems your current model doesn't support me responding... Please switch to a compatible model, like GPT, Claude, or Gemini which are not plugins." },
         ],
@@ -85,8 +92,7 @@ import { fade, fly } from "svelte/transition";
             const active = await sql.preset.active.get();
             const targetId =
                 active?.id ??
-                (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ??
-                null;
+                (await sql.preset.list({ offset: 0, limit: 1 }))[0].id;
             if (!targetId) {
                 return {
                     id: null,
@@ -98,7 +104,7 @@ import { fade, fly } from "svelte/transition";
             const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
             return {
                 id: targetId,
-                name: raw.name ?? "",
+                name: raw.name,
                 image: raw.image ?? "",
                 settings: createPresetSettings(raw),
             };
@@ -235,8 +241,8 @@ import { fade, fly } from "svelte/transition";
             { role: 'system', content: await getIrisSystemPrompt() },
             ...dialogue
                 .filter(l => l.speaker === 'You' || l.speaker === 'Iris')
-                .map(l => ({
-                    role: (l.speaker === 'You' ? 'user' : 'assistant') as 'user' | 'assistant',
+                .map((l): OpenAIChat => ({
+                    role: l.speaker === 'You' ? 'user' : 'assistant',
                     content: l.text,
                 })),
         ];
@@ -267,7 +273,7 @@ import { fade, fly } from "svelte/transition";
     function handleInputKey(e: KeyboardEvent) {
         if (e.key === "Enter") {
             e.preventDefault();
-            submitUserInput();
+            void submitUserInput();
         }
         e.stopPropagation();
     }
@@ -294,7 +300,7 @@ import { fade, fly } from "svelte/transition";
         if(res.type === 'success') {
             pushDialogue({speaker: 'Iris', text: res.result});
         } else {
-            alertError("Failed to get response from LLM: " + res.result);
+            void alertError("Failed to get response from LLM: " + res.result);
             dialogue.pop();
         }
     }
@@ -444,7 +450,7 @@ import { fade, fly } from "svelte/transition";
                     bind:this={backlogEl}
                     class="flex-1 overflow-y-auto px-6 py-4 space-y-4"
                 >
-                    {#each seenDialogue as line, i}
+                    {#each seenDialogue as line, i (i)}
                         <div
                             class="flex flex-col gap-0.5 {line.speaker ===
                             'You'

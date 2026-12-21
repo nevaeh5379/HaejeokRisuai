@@ -1,12 +1,10 @@
 <script lang="ts">
     import {
-        ArrowRightIcon,
         CheckIcon,
         ChevronDownIcon,
         ChevronRightIcon,
         ClockIcon,
         ExternalLinkIcon,
-        LayersIcon,
         RotateCcwIcon,
         SplitIcon,
         TableIcon
@@ -62,6 +60,42 @@
         }
     }
 
+
+    /**
+     * Resolves the card border and background classes for the revision state.
+     * 리비전 상태에 대한 카드 테두리 및 배경 클래스를 결정합니다.
+     *
+     * @param isSelectedForCompare - Whether the card is selected for comparison. 비교용으로 선택되었는지 여부입니다.
+     * @param isLatest - Whether the revision is the latest one. 최신 리비전인지 여부입니다.
+     * @returns Tailwind classes for the card. 카드용 Tailwind 클래스입니다.
+     */
+    function getRevisionCardClass(isSelectedForCompare: boolean, isLatest: boolean): string {
+        if (isSelectedForCompare) {
+            return 'border-violet-500/80 bg-violet-500/10 ring-1 ring-violet-500/50 shadow-md'
+        }
+        if (isLatest) {
+            return 'border-blue-500/50 bg-blue-500/5 shadow-xs'
+        }
+        return 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-bgcolor/60'
+    }
+
+    /**
+     * Resolves the scope badge classes for a revision scope.
+     * 리비전 범위에 대한 범위 배지 클래스를 결정합니다.
+     *
+     * @param scope - Revision scope value. 리비전 범위 값입니다.
+     * @returns Tailwind classes for the scope badge. 범위 배지용 Tailwind 클래스입니다.
+     */
+    function getScopeBadgeClass(scope: NodePostgresRevision['scope']): string {
+        if (scope === 'restore') {
+            return 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+        }
+        if (scope === 'cold-storage') {
+            return 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+        }
+        return 'bg-violet-500/20 text-violet-300 border border-violet-500/30'
+    }
+
     function getActionBadgeClass(action: string): string {
         switch (action) {
             case 'message':
@@ -88,13 +122,7 @@
 
 <div
     id={`revision-card-${revision.id}`}
-    class="relative rounded-xl border transition-all {
-        isSelectedForCompare
-            ? 'border-violet-500/80 bg-violet-500/10 ring-1 ring-violet-500/50 shadow-md'
-            : isLatest
-            ? 'border-blue-500/50 bg-blue-500/5 shadow-xs'
-            : 'border-darkborderc bg-bgcolor/40 hover:border-darkborderc/80 hover:bg-bgcolor/60'
-    } p-3.5 sm:p-4"
+    class="relative rounded-xl border transition-all {getRevisionCardClass(isSelectedForCompare, isLatest)} p-3.5 sm:p-4"
 >
     <div class="flex flex-wrap items-center justify-between gap-3">
         <!-- Left: Compare Checkbox + ID + Badges + Timestamp -->
@@ -128,11 +156,7 @@
                 <!-- Badges Row -->
                 <div class="flex flex-wrap items-center gap-1.5">
                     <!-- Scope Badge -->
-                    <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider font-mono {
-                        revision.scope === 'restore' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' :
-                        revision.scope === 'cold-storage' ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30' :
-                        'bg-violet-500/20 text-violet-300 border border-violet-500/30'
-                    }">
+                    <span class="rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider font-mono {getScopeBadgeClass(revision.scope)}">
                         {revision.scope}
                     </span>
 
@@ -149,13 +173,14 @@
 
                     <!-- Restored from link badge -->
                     {#if revision.restored_from_revision}
+                        {@const originId = revision.restored_from_revision}
                         <button
                             type="button"
                             class="flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-medium text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition-colors cursor-pointer"
                             title={m.dbHistoryJumpToOrigin()}
-                            onclick={() => onJumpToRevision?.(revision.restored_from_revision!)}
+                            onclick={() => onJumpToRevision?.(originId)}
                         >
-                            <span>{m.dbHistoryRestoredFrom()}{revision.restored_from_revision}</span>
+                            <span>{m.dbHistoryRestoredFrom()}{originId}</span>
                             <ExternalLinkIcon size={10} />
                         </button>
                     {/if}

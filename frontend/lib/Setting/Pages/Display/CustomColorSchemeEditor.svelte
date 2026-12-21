@@ -65,7 +65,7 @@
         await sql.setting.set("customColorScheme", snapshot);
         await sql.setting.set("colorScheme", structuredClone($state.snapshot(snapshot)));
         await sql.setting.set("colorSchemeName", "custom");
-        updateColorScheme();
+        await updateColorScheme();
     }
 
     /**
@@ -102,7 +102,30 @@
      * 현재 사용자 지정 색상 구성을 JSON 파일로 내보냅니다.
      */
     function exportCurrentScheme(): void {
-        downloadFile("colorScheme.json", JSON.stringify(customColorScheme));
+        void downloadFile("colorScheme.json", JSON.stringify(customColorScheme));
+    }
+
+    /**
+     * Handles the scheme type select change.
+     * 구성 유형 선택 변경을 처리합니다.
+     *
+     * @param event - Select change event. 선택 변경 이벤트입니다.
+     */
+    function handleSchemeTypeChange(event: Event & { currentTarget: EventTarget & HTMLSelectElement }): void {
+        updateColorSchemeType(event.currentTarget.value);
+    }
+
+    /**
+     * Builds a color input handler for one color key.
+     * 하나의 색상 키에 대한 색상 입력 핸들러를 만듭니다.
+     *
+     * @param key - Color field to update. 갱신할 색상 필드입니다.
+     * @returns Handler reading the new value from the input event. 입력 이벤트에서 새 값을 읽는 핸들러입니다.
+     */
+    function handleColorValueChange(key: ColorKey): (event: Event & { currentTarget: EventTarget & HTMLInputElement }) => void {
+        return (event) => {
+            updateColorValue(key, event.currentTarget.value);
+        };
     }
 
     /**
@@ -117,13 +140,13 @@
                 JSON.parse(BufferToText(file.data)),
             );
             if (!result.success) {
-                alertError("Invalid color scheme");
+                await alertError("Invalid color scheme");
                 return;
             }
             customColorScheme = result.data;
             await persistColorScheme(result.data);
         } catch {
-            alertError("Invalid color scheme");
+            await alertError("Invalid color scheme");
         }
     }
 </script>
@@ -133,24 +156,20 @@
         <SelectInput
             className="mt-2"
             value={customColorScheme.type}
-            onchange={(e) => {
-                updateColorSchemeType(e.currentTarget.value);
-            }}
+            onchange={handleSchemeTypeChange}
         >
             <OptionInput value="light">Light</OptionInput>
             <OptionInput value="dark">Dark</OptionInput>
         </SelectInput>
 
-        {#each colors as color}
+        {#each colors as color (color[0])}
             <div class="flex items-center mt-2">
                 <input
                     type="color"
                     class="native-color-input"
                     aria-label={color[1]}
                     value={customColorScheme[color[0]]}
-                    oninput={(e) => {
-                        updateColorValue(color[0], e.currentTarget.value);
-                    }}
+                    oninput={handleColorValueChange(color[0])}
                 />
                 <span class="ml-2">{color[1]}</span>
             </div>

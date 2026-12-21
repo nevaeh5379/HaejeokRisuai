@@ -9,34 +9,30 @@
         NodePostgresColumnInfo,
         NodePostgresTableData
     } from 'src/ts/storage/sql/nodeStorageTypes'
+    import type { JsonObject } from '@risuai/protocol/json.ts'
+    import { formatRawValue, readRowValue } from '../dbExplorerHelpers'
 
     interface Props {
         tableData: NodePostgresTableData
-        detailRow: Record<string, unknown> | null
-        onSelectRow: (row: Record<string, unknown>) => void
+        detailRow: JsonObject | null
+        onSelectRow: (row: JsonObject) => void
         onCellContextMenu: (
             e: MouseEvent,
             column: NodePostgresColumnInfo,
-            row: Record<string, unknown>,
+            row: JsonObject,
             value: unknown
         ) => void
     }
 
     let { tableData, detailRow, onSelectRow, onCellContextMenu }: Props =
         $props()
-
-    function formatCardValue(value: unknown): string {
-        if (value === null || value === undefined) return 'NULL'
-        if (typeof value === 'object') return JSON.stringify(value)
-        return String(value)
-    }
 </script>
 
 <div class="flex-1 overflow-y-auto p-2 sm:p-3 space-y-2 min-h-0 bg-bgcolor/40 scrollbar-thin">
     {#each tableData.rows as row, index (tableData.offset + index)}
         {@const isSelected = detailRow === row}
-        {@const firstCol = tableData.columns[0]}
-        {@const firstColVal = firstCol ? row[firstCol.name] : null}
+        {@const firstCol = tableData.columns.at(0)}
+        {@const firstColVal = firstCol ? readRowValue(row, firstCol.name) : null}
         
         <div
             class="rounded-xl border border-darkborderc bg-darkbg/90 p-2.5 shadow-xs transition-all active:scale-[0.99] cursor-pointer hover:border-darkborderc/90 hover:bg-darkbg {isSelected ? 'border-selected ring-1 ring-selected' : ''}"
@@ -53,7 +49,7 @@
                     </span>
                     {#if firstCol}
                         <span class="font-mono text-xs font-bold text-textcolor truncate" title={String(firstColVal)}>
-                            {firstCol.name}: <span class="text-blue-400 font-semibold">{formatCardValue(firstColVal)}</span>
+                            {firstCol.name}: <span class="text-blue-400 font-semibold">{formatRawValue(firstColVal)}</span>
                         </span>
                     {/if}
                 </div>
@@ -76,7 +72,7 @@
             <!-- Card Body: Key-Value pairs in 2-column or responsive grid -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1 text-xs">
                 {#each tableData.columns.slice(1, 7) as column (column.name)}
-                    {@const val = row[column.name]}
+                    {@const val = readRowValue(row, column.name)}
                     <div class="flex items-center justify-between gap-2 min-w-0 py-0.5">
                         <span class="font-mono text-[11px] text-textcolor2/80 truncate shrink-0">
                             {column.name}:

@@ -1,5 +1,6 @@
 <script lang="ts">
     import DOMPurify from 'dompurify';
+    import { safeHtml } from '../Playground/PlaygroundSafeHtml';
 
     let {
         ico,
@@ -27,11 +28,10 @@
             const allowedProtocols = ['http:', 'https:', 'data:', 'blob:'];
             if (allowedProtocols.includes(parsedUrl.protocol)) {
                 return url;
-            } else {
-                console.warn(`Blocked URL with unsafe protocol: ${parsedUrl.protocol}`);
-                return '';
             }
-        } catch (e) {
+            console.warn(`Blocked URL with unsafe protocol: ${parsedUrl.protocol}`);
+            return '';
+        } catch {
             console.warn(`Invalid URL: ${url}`);
             return '';
         }
@@ -41,7 +41,7 @@
 
 <div class={className || 'w-5 h-5'}>
     {#if ico.iconType === 'html'}
-        {@html iconPurify(ico.icon)}
+        <div class="contents" use:safeHtml={iconPurify(ico.icon)}></div>
     {:else if ico.iconType === 'img'}
         <img src={isSafeSchema(ico.icon)} alt="icon" />
     {/if}

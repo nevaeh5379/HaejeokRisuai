@@ -70,7 +70,7 @@
                 </button>
                 {/if}
 
-                {#each data.providers.filter(p => p.available) as p}
+                {#each data.providers.filter(p => p.available) as p (p.provider)}
                     {@const inBadge = p.comparison ? discountBadge(p.comparison.platformVsOfficial.inputDiscountPct, p.comparison.platformVsOfficial.inputDirection) : null}
                     {@const outBadge = p.comparison ? discountBadge(p.comparison.platformVsOfficial.outputDiscountPct, p.comparison.platformVsOfficial.outputDirection) : null}
                     <button

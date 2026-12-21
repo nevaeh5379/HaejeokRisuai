@@ -1,24 +1,16 @@
 <script lang="ts">
     import {
-        ArrowUpDownIcon,
-        CheckIcon,
-        ChevronDownIcon,
-        ChevronRightIcon,
-        ClockIcon,
-        FileCode2Icon,
-        FilterIcon,
         HistoryIcon,
         LayersIcon,
-        RefreshCwIcon,
         RotateCcwIcon,
         SearchIcon,
         SparklesIcon,
         SplitIcon,
-        TableIcon,
         TrendingUpIcon,
         XIcon
     } from '@lucide/svelte'
-    import * as m from "src/paraglide/messages";import Button from 'src/lib/UI/GUI/Button.svelte'
+    import * as m from "src/paraglide/messages";import { SvelteSet } from 'svelte/reactivity'
+    import Button from 'src/lib/UI/GUI/Button.svelte'
     import TextInput from 'src/lib/UI/GUI/TextInput.svelte'
     import type { NodePostgresRevision } from 'src/ts/storage/sql/nodeStorageTypes'
     import type { HistoryScopeFilter } from '../types'
@@ -79,7 +71,7 @@
 
     // Available unique actions for filter chips
     const uniqueActions = $derived.by<string[]>(() => {
-        const set = new Set<string>()
+        const set = new SvelteSet<string>()
         for (const r of revisions) {
             if (r.action) set.add(r.action)
         }
@@ -407,7 +399,7 @@
                 >
                     All ({revisions.length})
                 </button>
-                {#each uniqueActions as action}
+                {#each uniqueActions as action (action)}
                     {@const count = revisions.filter((r) => r.action === action).length}
                     <button
                         type="button"
@@ -432,7 +424,7 @@
             </div>
         {:else}
             <div class="relative space-y-3 pt-2">
-                {#each visibleRevisions as revision, index (revision.id)}
+                {#each visibleRevisions as revision (revision.id)}
                     {@const isLatest = revision.id === activeRevisionId}
                     {@const isExpanded = expandedRevisionId === revision.id}
                     {@const isSelectedForCompare = selectedCompareIds.includes(revision.id)}
@@ -475,8 +467,8 @@
     revision={auditDrawerRevision}
     isLatest={auditDrawerRevision?.id === activeRevisionId}
     onClose={() => auditDrawerOpen = false}
-    onRestore={(rev) => openRestoreModal(rev)}
-    onCompareWithPrev={(rev) => openCompareWithPrev(rev)}
+    onRestore={(rev: NodePostgresRevision) => openRestoreModal(rev)}
+    onCompareWithPrev={(rev: NodePostgresRevision) => openCompareWithPrev(rev)}
 />
 
 <!-- ── Revision Diff Comparison Modal ── -->
@@ -486,7 +478,6 @@
     targetRevisionId={diffTargetId}
     allRevisions={revisions}
     onClose={() => diffModalOpen = false}
-    onRestore={(rev) => openRestoreModal(rev)}
 />
 
 <!-- ── Safe Restore Impact Modal ── -->

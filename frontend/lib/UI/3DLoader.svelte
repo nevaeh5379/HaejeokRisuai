@@ -1,17 +1,18 @@
-<script>
-    // @ts-nocheck - Legacy file, not currently in use
+<script lang="ts">
     import { onDestroy, onMount } from 'svelte';
 
-    /** @type {{width?: number, height?: number}} */
-    let { width = 800, height = 600 } = $props();
+    interface Props {
+        width?: number;
+        height?: number;
+    }
 
-    let canvas = $state();
-    let animationFrameId;
+    let { width = 800, height = 600 }: Props = $props();
+
+    let canvas = $state<HTMLCanvasElement | undefined>();
+    let animationFrameId: number | undefined;
 
     onMount(async () => {
         const { Scene, PerspectiveCamera, WebGLRenderer, AmbientLight, DirectionalLight } = await import('three');
-        const { MMDLoader } = await import('three/examples/jsm/loaders/MMDLoader')
-        const { MMDAnimationHelper } = await import('three/examples/jsm/animation/MMDAnimationHelper');
 
         const scene = new Scene();
         const camera = new PerspectiveCamera(75, width / height, 0.1, 1000);
@@ -23,35 +24,20 @@
         camera.position.set(0, 10, 20);
         camera.lookAt(scene.position);
 
-        const loader = new MMDLoader();
-        const helper = new MMDAnimationHelper();
-
-        loader.load( 'path/to/model.pmd', model => {
-            const mesh = helper.createMesh(model);
-            scene.add(mesh);
-
-            const vpdLoader = new VPDLoader();
-
-            vpdLoader.load( 'path/to/pose.vpd', vpd => {
-            helper.pose(mesh, vpd);
-            });
-
-            helper.animate(mesh);
-        });
-
-
         renderer.setSize(width, height);
 
-        function animate() {
+        const animate = () => {
             animationFrameId = requestAnimationFrame(animate);
             renderer.render(scene, camera);
-        }
+        };
 
         animate();
     });
 
     onDestroy(() => {
-        cancelAnimationFrame(animationFrameId);
+        if (animationFrameId !== undefined) {
+            cancelAnimationFrame(animationFrameId);
+        }
     });
 </script>
 

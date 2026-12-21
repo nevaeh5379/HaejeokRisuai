@@ -19,9 +19,11 @@
     import Title from "./Title.svelte";
     import LazyComponent from '../Others/LazyComponent.svelte'
     import { onDestroy } from "svelte";
+    import { SvelteMap, SvelteSet } from "svelte/reactivity";
     import { isCapacitor, isTauriMacOS, isTauriWindows } from "src/ts/core/platform";
     import { windowDragRegion } from "src/ts/desktop/nativeWindowChrome";
-    import { indexMainMenuCharacters } from "./mainMenuCharacters";
+    import { indexMainMenuCharacters, type MainMenuCharacterEntry } from "./mainMenuCharacters";
+    import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
 
     const realmLoader = () => import('./Realm/RealmMain.svelte')
     // Keep original-quality character art. Android uses a direct app-owned
@@ -31,7 +33,7 @@
     type SortMode = 'default' | 'name' | 'recent' | 'favorite'
 
     let isMounted = true
-    let pinnedImageKeys = new Set<string>()
+    let pinnedImageKeys = new SvelteSet<string>()
     onDestroy(() => {
         isMounted = false
         cardImageObserver?.disconnect()
@@ -41,7 +43,6 @@
         }
         pinnedImageKeys.clear()
     })
-
     let sortMode = $state<SortMode>('default')
     let showFavoritesOnly = $state(false)
     let showHidden = $state(false)
@@ -61,9 +62,15 @@
     let contextMenu = $state<{ x: number; y: number; index: number } | null>(null)
 
     const settingsKeys = ["characterFavorites", "characterHidden", "hideAllImages", "blurHiddenCharacters"] as const;
-    const settingsDefaults = {
-        characterFavorites: [] as string[],
-        characterHidden: [] as string[],
+    interface SettingsDefaults {
+        characterFavorites: string[]
+        characterHidden: string[]
+        hideAllImages: boolean
+        blurHiddenCharacters: boolean
+    }
+    const settingsDefaults: SettingsDefaults = {
+        characterFavorites: [],
+        characterHidden: [],
         hideAllImages: false,
         blurHiddenCharacters: false,
     };
@@ -90,24 +97,25 @@
     })
 
     let allCharacters = $derived(characterListQuery.data ?? [])
-    let favorites = $derived(settings.characterFavorites ?? [])
-    let hidden = $derived(settings.characterHidden ?? [])
+    let favorites = $derived(settings.characterFavorites)
+    let hidden = $derived(settings.characterHidden)
 
     // Image URL cache — keyed by chaId, survives re-sort/filter without re-fetch
-    let imageUrlCache = $state(new Map<string, string | null>())
+    let imageUrlCache = new SvelteMap<string, string | null>()
     // Non-reactive set to track which chaIds currently have a fetch in-flight
-    let inFlightIds = new Set<string>()
+    let inFlightIds = new SvelteSet<string>()
     // Capacitor only: rendering a card must not itself start native decode work.
     // Gate image requests to cards that are in/near the viewport.
-    let nearViewportIds = $state(new Set<string>())
+    let nearViewportIds = new SvelteSet<string>()
     let cardImageObserver: IntersectionObserver | null = null
     function updateNearViewport(chaId: string, isNear: boolean) {
-        const next = new Set(nearViewportIds)
-        const changed = isNear ? !next.has(chaId) : next.has(chaId)
+        // Mutate in place: SvelteSet tracks has/add/delete natively, so the
+        // gating effect re-runs without needing a copy-and-swap reassignment.
+        // 제자리 수정: SvelteSet이 has/add/delete를 네이티브로 추적하므로 복사-재할당 없이도 게이팅 이펙트가 재실행됩니다.
+        const changed = isNear ? !nearViewportIds.has(chaId) : nearViewportIds.has(chaId)
         if (!changed) return
-        if (isNear) next.add(chaId)
-        else next.delete(chaId)
-        nearViewportIds = next
+        if (isNear) nearViewportIds.add(chaId)
+        else nearViewportIds.delete(chaId)
     }
 
     function observeCardImage(node: HTMLElement, chaId: string) {
@@ -119,7 +127,8 @@
         if (!cardImageObserver) {
             cardImageObserver = new IntersectionObserver((entries) => {
                 for (const entry of entries) {
-                    const id = (entry.target as HTMLElement).dataset.lazyCharacterId
+                    if (!(entry.target instanceof HTMLElement)) continue
+                    const id = entry.target.dataset.lazyCharacterId
                     if (id) updateNearViewport(id, entry.isIntersecting)
                 }
             }, { rootMargin: '256px 0px' })
@@ -145,10 +154,10 @@
     let pageSize = $derived(Math.max(12, columnCount * 3))
     let visibleCount = $state(18)
 
-    function isFavorite(char: any): boolean {
+    function isFavorite(char: SqlCharacterListItem): boolean {
         return favorites.includes(char.chaId)
     }
-    function isHidden(char: any): boolean {
+    function isHidden(char: SqlCharacterListItem): boolean {
         return hidden.includes(char.chaId)
     }
 
@@ -178,7 +187,7 @@
         switch (sortMode) {
             case 'name':
                 return [...list].sort((a, b) =>
-                    (a.char.name ?? '').localeCompare(b.char.name ?? '')
+                    a.char.name.localeCompare(b.char.name)
                 )
             case 'recent':
                 return [...list].sort((a, b) =>
@@ -235,23 +244,39 @@
 
     // Android keeps original-quality assets but only resolves/decodes near-viewport cards.
     // Pin their cache entries so LRU cleanup cannot revoke a blob URL still used by the DOM.
-    $effect(() => {
-        const renderedItems = visibleCharacters
-        const items = isCapacitor
-            ? renderedItems.filter(({ char }) => nearViewportIds.has(char.chaId))
-            : renderedItems
-        const hideImages = settings.hideAllImages
-        const nextPinnedImageKeys = new Set<string>()
-        const visibleCharacterIds = new Set<string>()
-        let cacheUpdated = false
+    type CharacterListEntry = MainMenuCharacterEntry<SqlCharacterListItem>
 
-        if (!hideImages) {
-            for (const { char } of items) {
-                visibleCharacterIds.add(char.chaId)
-                if (char.image) nextPinnedImageKeys.add(getCharImageBatchCacheKey(char.image, cardImageOptions))
-            }
+    /**
+     * Collects the cache keys to pin and the visible character IDs for the rendered items.
+     * 렌더링된 항목에 대해 고정할 캐시 키와 표시 중인 캐릭터 ID를 수집합니다.
+     *
+     * @param items - Rendered character entries. 렌더링된 캐릭터 항목입니다.
+     * @param hideImages - Whether all images are hidden. 모든 이미지를 숨길지 여부입니다.
+     * @returns Pinned cache keys and visible character IDs. 고정할 캐시 키와 표시 중인 캐릭터 ID입니다.
+     */
+    function collectImagePins(
+        items: CharacterListEntry[],
+        hideImages: boolean,
+    ): { pinnedKeys: SvelteSet<string>, visibleIds: SvelteSet<string> } {
+        const pinnedKeys = new SvelteSet<string>()
+        const visibleIds = new SvelteSet<string>()
+        if (hideImages) {
+            return { pinnedKeys, visibleIds }
         }
+        for (const { char } of items) {
+            visibleIds.add(char.chaId)
+            if (char.image) pinnedKeys.add(getCharImageBatchCacheKey(char.image, cardImageOptions))
+        }
+        return { pinnedKeys, visibleIds }
+    }
 
+    /**
+     * Pins the collected cache keys and unpins keys that are no longer visible.
+     * 수집된 캐시 키를 고정하고 더 이상 표시되지 않는 키의 고정을 해제합니다.
+     *
+     * @param nextPinnedImageKeys - Cache keys that must stay pinned. 고정 상태로 유지해야 할 캐시 키입니다.
+     */
+    function syncPinnedImageKeys(nextPinnedImageKeys: SvelteSet<string>): void {
         for (const key of nextPinnedImageKeys) {
             if (!pinnedImageKeys.has(key)) pinCharacterImageCache(key)
         }
@@ -259,7 +284,17 @@
             if (!nextPinnedImageKeys.has(key)) unpinCharacterImageCache(key)
         }
         pinnedImageKeys = nextPinnedImageKeys
+    }
 
+    /**
+     * Removes cached image URLs whose characters are no longer visible.
+     * 더 이상 표시되지 않는 캐릭터의 이미지 URL 캐시를 제거합니다.
+     *
+     * @param visibleCharacterIds - IDs of characters currently rendered. 현재 렌더링 중인 캐릭터 ID입니다.
+     * @returns Whether the cache was mutated. 캐시가 변경되었는지 여부입니다.
+     */
+    function pruneImageUrlCache(visibleCharacterIds: SvelteSet<string>): boolean {
+        let cacheUpdated = false
         // Iterating over the map iterator directly avoids creating a full array copy of keys
         // which reduces memory allocation and garbage collection overhead.
         for (const chaId of imageUrlCache.keys()) {
@@ -268,13 +303,21 @@
                 cacheUpdated = true
             }
         }
+        return cacheUpdated
+    }
 
-        if (hideImages) {
-            if (cacheUpdated) imageUrlCache = new Map(imageUrlCache)
-            return
-        }
-
-        const toLoad: typeof items = []
+    /**
+     * Splits the rendered items into already-cached hits and items that need fetching.
+     * 렌더링된 항목을 캐시 적중 항목과 조회가 필요한 항목으로 나눕니다.
+     *
+     * @param items - Rendered character entries. 렌더링된 캐릭터 항목입니다.
+     * @returns Items to fetch and whether the cache was mutated. 조회할 항목과 캐시 변경 여부입니다.
+     */
+    function collectImageLoadTargets(
+        items: CharacterListEntry[],
+    ): { toLoad: CharacterListEntry[], cacheUpdated: boolean } {
+        const toLoad: CharacterListEntry[] = []
+        let cacheUpdated = false
         for (const item of items) {
             const { char } = item
             if (!char.image || imageUrlCache.has(char.chaId)) continue
@@ -289,10 +332,16 @@
 
             if (!inFlightIds.has(char.chaId)) toLoad.push(item)
         }
+        return { toLoad, cacheUpdated }
+    }
 
-        if (cacheUpdated) imageUrlCache = new Map(imageUrlCache)
-        if (toLoad.length === 0) return
-
+    /**
+     * Resolves the image URLs for the given items as one concurrent batch.
+     * 전달된 항목들의 이미지 URL을 하나의 동시 배치로 조회합니다.
+     *
+     * @param toLoad - Items whose images must be fetched. 이미지를 조회해야 할 항목입니다.
+     */
+    function loadCharacterImages(toLoad: CharacterListEntry[]): void {
         for (const { char } of toLoad) inFlightIds.add(char.chaId)
 
         // URL resolution is cheap on Android now: original assets use the app-owned
@@ -309,7 +358,7 @@
                 if (!pinnedImageKeys.has(cacheKey)) continue
                 imageUrlCache.set(char.chaId, batchMap.get(image) ?? null)
             }
-            if (isMounted) imageUrlCache = new Map(imageUrlCache)
+            if (isMounted) imageUrlCache = new SvelteMap(imageUrlCache)
         }).catch((err) => {
             console.error('Failed to batch load character images', err)
             for (const { item: { char }, image } of toLoadWithImages) {
@@ -318,15 +367,34 @@
                     imageUrlCache.set(char.chaId, null)
                 }
             }
-            if (isMounted) imageUrlCache = new Map(imageUrlCache)
+            if (isMounted) imageUrlCache = new SvelteMap(imageUrlCache)
         })
+    }
+
+    $effect(() => {
+        const renderedItems = visibleCharacters
+        const items = isCapacitor
+            ? renderedItems.filter(({ char }) => nearViewportIds.has(char.chaId))
+            : renderedItems
+        const hideImages = settings.hideAllImages
+        const { pinnedKeys, visibleIds } = collectImagePins(items, hideImages)
+        syncPinnedImageKeys(pinnedKeys)
+        const cacheUpdated = pruneImageUrlCache(visibleIds)
+
+        if (hideImages) {
+            if (cacheUpdated) imageUrlCache = new SvelteMap(imageUrlCache)
+            return
+        }
+
+        const { toLoad, cacheUpdated: loadCacheUpdated } = collectImageLoadTargets(items)
+        if (cacheUpdated || loadCacheUpdated) imageUrlCache = new SvelteMap(imageUrlCache)
+        if (toLoad.length === 0) return
+
+        loadCharacterImages(toLoad)
     })
 
-    function getImageUrl(charOrId: any): string | null | undefined {
-        const char = typeof charOrId === 'object' && charOrId !== null
-            ? charOrId
-            : allCharacters.find((c) => c.chaId === charOrId)
-        if (!char?.image || settings.hideAllImages) return null
+    function getImageUrl(char: SqlCharacterListItem): string | null | undefined {
+        if (!char.image || settings.hideAllImages) return null
         if (imageUrlCache.has(char.chaId)) return imageUrlCache.get(char.chaId)
         return fullImageBlobCache.get(getCharImageBatchCacheKey(char.image, cardImageOptions)) ?? undefined
     }
@@ -362,7 +430,7 @@
     function openContextMenuTouch(index: number, e: TouchEvent) {
         e.preventDefault()
         e.stopPropagation()
-        const touch = e.touches[0] ?? e.changedTouches[0]
+        const touch = e.touches[0]
         contextMenu = { x: touch.clientX, y: touch.clientY, index }
     }
 
@@ -431,7 +499,7 @@
             class="bg-transparent text-textcolor2 outline-none cursor-pointer text-sm appearance-none"
             bind:value={sortMode}
           >
-            {#each Object.entries(sortLabels) as [mode, label]}
+            {#each Object.entries(sortLabels) as [mode, label] (mode)}
               <option value={mode} class="bg-darkbg">{label}</option>
             {/each}
           </select>
@@ -439,7 +507,7 @@
       </div>
       {#if visibleCharacters.length > 0}
         <div class="flex gap-3 w-full items-start">
-          {#each columns as col}
+          {#each columns as col, colIndex (colIndex)}
             <div class="flex-1 flex flex-col gap-3 min-w-0">
               {#each col as { char, index } (char.chaId)}
                 <button
@@ -454,8 +522,9 @@
                     let moved = false
                     const start = { x: e.touches[0].clientX, y: e.touches[0].clientY }
                     const onStart = (ev: Event) => {
-                        const touchEvent = ev as TouchEvent
-                        if (Math.abs(touchEvent.touches[0].clientX - start.x) > 10 || Math.abs(touchEvent.touches[0].clientY - start.y) > 10) {
+                        if (!(ev instanceof TouchEvent)) return
+                        const touch = ev.touches[0]
+                        if (Math.abs(touch.clientX - start.x) > 10 || Math.abs(touch.clientY - start.y) > 10) {
                             moved = true
                             clearTimeout(timer)
                         }
@@ -491,13 +560,13 @@
                         />
                       {:else}
                         <div class="w-full aspect-[3/4] flex items-center justify-center bg-darkbutton text-textcolor2 text-4xl font-bold">
-                          {char.name?.charAt(0)?.toUpperCase() ?? '?'}
+                          {char.name.charAt(0).toUpperCase()}
                         </div>
                       {/if}
                     </div>
                   {:else}
                     <div class="w-full aspect-square flex items-center justify-center bg-darkbutton text-textcolor2 text-4xl font-bold">
-                      {char.name?.charAt(0)?.toUpperCase() ?? '?'}
+                      {char.name.charAt(0).toUpperCase()}
                     </div>
                   {/if}
                   {#if isFavorite(char)}
@@ -544,8 +613,9 @@
 </div>
 
 {#if contextMenu}
-  {#if allCharacters[contextMenu.index]}
-    {@const char = allCharacters[contextMenu.index]}
+  {@const menu = contextMenu}
+  {#if allCharacters[menu.index]}
+    {@const char = allCharacters[menu.index]}
     <div
       class="fixed z-50 min-w-[180px] rounded-lg border border-borderc/20 bg-darkbg shadow-xl py-1 text-sm select-none"
       style="left: {Math.min(contextMenu.x, window.innerWidth - 200)}px; top: {Math.min(contextMenu.y, window.innerHeight - 160)}px;"
@@ -555,7 +625,7 @@
       <button
         class="w-full px-4 py-2 text-left flex items-center gap-2 hover:bg-selected/50 transition-colors text-textcolor"
         role="menuitem"
-        onclick={(e) => { e.stopPropagation(); void toggleFavorite(contextMenu!.index); closeContextMenu() }}
+        onclick={(e) => { e.stopPropagation(); void toggleFavorite(menu.index); closeContextMenu() }}
       >
         <StarIcon class="w-4 h-4" fill={isFavorite(char) ? 'currentColor' : 'none'} />
         {isFavorite(char) ? 'Remove from Favorites' : 'Add to Favorites'}
@@ -563,7 +633,7 @@
       <button
         class="w-full px-4 py-2 text-left flex items-center gap-2 hover:bg-selected/50 transition-colors text-textcolor"
         role="menuitem"
-        onclick={(e) => { e.stopPropagation(); void toggleHidden(contextMenu!.index); closeContextMenu() }}
+        onclick={(e) => { e.stopPropagation(); void toggleHidden(menu.index); closeContextMenu() }}
       >
         {isHidden(char) ? 'Unhide' : 'Hide'}
       </button>

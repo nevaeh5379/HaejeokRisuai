@@ -26,7 +26,6 @@
     let testing = $state(false)
     let retrying = $state(false)
     let loadingConfig = $state(true)
-    let testResult = $state<{ success: boolean; error?: string } | null>(null)
     let runtime = $state<NodeSqlStorageRuntime | null>(null)
     let managedByEnvironment = $state(false)
     let configured = $state(false)
@@ -84,25 +83,23 @@
 
     async function testConnection() {
         if (!selectedVendor) {
-            alertError(m.sqlSelectVendorFirst())
+            void alertError(m.sqlSelectVendorFirst())
             return
         }
         if (!isParamsComplete(selectedVendor)) {
-            alertError(m.sqlConfigIncomplete())
+            void alertError(m.sqlConfigIncomplete())
             return
         }
         testing = true
-        testResult = null
         try {
             const result = await getNodeStorage().sql.testConnection(selectedVendor, buildParams(selectedVendor))
-            testResult = result
             if (result.success) {
-                alertNormal(m.sqlConnectionSuccess())
+                void alertNormal(m.sqlConnectionSuccess())
             } else {
-                alertError(result.error || m.sqlConnectionFailed())
+                void alertError(result.error || m.sqlConnectionFailed())
             }
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             testing = false
         }
@@ -110,22 +107,22 @@
 
     async function applyAndConnect() {
         if (!selectedVendor) {
-            alertError(m.sqlSelectVendorFirst())
+            void alertError(m.sqlSelectVendorFirst())
             return
         }
         if (!isParamsComplete(selectedVendor)) {
-            alertError(m.sqlConfigIncomplete())
+            void alertError(m.sqlConfigIncomplete())
             return
         }
         busy = true
         try {
             const params = buildParams(selectedVendor)
             await getNodeStorage().sql.applyDatabaseConfig(selectedVendor, params, recoveryMode ? false : migrate)
-            alertNormal(m.postgresApplySuccess())
+            void alertNormal(m.postgresApplySuccess())
             sqlConfiguredStore.set(true)
             setTimeout(() => location.reload(), 500)
         } catch (error) {
-            alertError(error)
+            void alertError(error)
             busy = false
         }
     }
@@ -134,61 +131,109 @@
         retrying = true
         try {
             await getNodeStorage().sql.retryDatabaseConnection()
-            alertNormal(m.sqlConnectionSuccess())
+            void alertNormal(m.sqlConnectionSuccess())
             sqlConfiguredStore.set(true)
             setTimeout(() => location.reload(), 300)
         } catch (error) {
-            alertError(error)
+            void alertError(error)
             try {
                 const config = await getNodeStorage().sql.getDatabaseConfig()
                 runtime = config.runtime ?? null
-            } catch {}
+            } catch {
+                // Ignore refreshes of runtime state after a failed retry.
+                // 재시도 실패 후 런타임 상태 갱신 오류는 무시합니다.
+            }
         } finally {
             retrying = false
         }
     }
 
-    function populateForm(vendor: DbVendor, params: Record<string, any>) {
+    function numericParam(value: number | string | undefined, fallback: number): number {
+        if (typeof value === 'number') {
+            return value || fallback
+        }
+        if (typeof value === 'string' && value.trim() !== '') {
+            const parsed = Number(value)
+            if (Number.isFinite(parsed)) {
+                return parsed || fallback
+            }
+        }
+        return fallback
+    }
+
+    function populatePostgresForm(params: SqlVendorConnectionParams) {
+        pgConnectionString = params.connectionString || ''
+        pgPoolMax = numericParam(params.poolMax, 10)
+    }
+
+    function populateOracleForm(params: SqlVendorConnectionParams) {
+        oracleUser = params.user || ''
+        oracleTnsAlias = params.tnsAlias || ''
+        oracleWalletPath = params.walletPath || ''
+        pgPoolMax = numericParam(params.poolMax, 10)
+    }
+
+    function populateAzureForm(params: SqlVendorConnectionParams) {
+        azureHost = params.server || ''
+        azureDatabase = params.database || ''
+        azureUsername = params.user || ''
+        azurePort = numericParam(params.port, 1433)
+        azurePoolMax = numericParam(params.poolMax, 10)
+    }
+
+    function populateForm(vendor: DbVendor, params: SqlVendorConnectionParams) {
         if (vendor === 'postgres') {
-            pgConnectionString = params.connectionString || ''
-            pgPoolMax = params.poolMax || 10
+            populatePostgresForm(params)
         } else if (vendor === 'oracle') {
-            oracleUser = params.user || ''
-            oracleTnsAlias = params.tnsAlias || ''
-            oracleWalletPath = params.walletPath || ''
-            pgPoolMax = params.poolMax || 10
+            populateOracleForm(params)
         } else {
-            azureHost = params.server || ''
-            azureDatabase = params.database || ''
-            azureUsername = params.user || ''
-            azurePort = params.port || 1433
-            azurePoolMax = params.poolMax || 10
+            populateAzureForm(params)
+        }
+    }
+
+    function getVendorLabel(vendor: DbVendor | null): string {
+        if (vendor === 'postgres') return m.sqlVendorPostgres()
+        if (vendor === 'oracle') return m.sqlVendorOracle()
+        return m.sqlVendorAzure()
+    }
+
+    function applyLoadedConfig(config: {
+        runtime?: NodeSqlStorageRuntime
+        managedByEnvironment: boolean
+        configured: boolean
+        vendor: DbVendor
+        storedVendor: DbVendor | null
+        params: SqlVendorConnectionParams
+    }) {
+        runtime = config.runtime ?? null
+        managedByEnvironment = config.managedByEnvironment
+        configured = config.configured
+        const vendor = config.storedVendor ?? config.vendor
+        selectedVendor = vendor
+        populateForm(vendor, config.params)
+        if (config.configured || config.runtime?.status === 'degraded') {
+            step = 'connection'
+        }
+    }
+
+    async function initializeReadyStorage(status: NodeSqlStorageRuntime['status'] | undefined) {
+        if (status !== 'ready') {
+            return
+        }
+        const ok = await getNodeStorage().sql.init().catch(() => false)
+        if (ok) {
+            sqlConfiguredStore.set(true)
+            location.reload()
         }
     }
 
     onMount(async () => {
         try {
             const config = await getNodeStorage().sql.getDatabaseConfig()
-            runtime = config.runtime ?? null
-            managedByEnvironment = config.managedByEnvironment
-            configured = config.configured
-            const vendor = (config.storedVendor || config.vendor) as DbVendor
-            if (vendor) {
-                selectedVendor = vendor
-                populateForm(vendor, config.params || {})
-                if (config.configured || config.runtime?.status === 'degraded') {
-                    step = 'connection'
-                }
-            }
-            if (config.runtime?.status === 'ready') {
-                const ok = await getNodeStorage().sql.init().catch(() => false)
-                if (ok) {
-                    sqlConfiguredStore.set(true)
-                    location.reload()
-                }
-            }
+            applyLoadedConfig(config)
+            await initializeReadyStorage(config.runtime?.status)
         } catch (error) {
-            alertError(error)
+            void alertError(error)
         } finally {
             loadingConfig = false
         }
@@ -268,9 +313,7 @@
                 {/if}
 
                 <div class="rounded-md border border-borderc bg-darkbg/40 p-2 text-sm font-medium">
-                    {selectedVendor === 'postgres' ? m.sqlVendorPostgres() :
-                     selectedVendor === 'oracle' ? m.sqlVendorOracle() :
-                     m.sqlVendorAzure()}
+                    {getVendorLabel(selectedVendor)}
                 </div>
 
                 <fieldset disabled={managedByEnvironment} class="space-y-4 disabled:opacity-60">

@@ -204,7 +204,7 @@
                             bind:value={columnFilter}
                             size="sm"
                             fullwidth={true}
-                            oninput={(e) => onColumnFilterChange((e.currentTarget as HTMLInputElement).value)}
+                            oninput={(e: Event & { currentTarget: EventTarget & HTMLInputElement }) => onColumnFilterChange(e.currentTarget.value)}
                             placeholder={m.postgresDbExplorerFilterColumns()}
                             className="pr-6 text-xs bg-bgcolor/80"
                         />
