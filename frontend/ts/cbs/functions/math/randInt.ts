@@ -20,7 +20,7 @@ export class RandIntCbsFunction extends CbsFunction {
   execute(...[, , , args]: CbsExecuteParams): RegisterCallbackResult {
       const min = Number(args[0]);
       const max = Number(args[1]);
-      if (isNaN(min) || isNaN(max)) return "NaN";
+      if (Number.isNaN(min) || Number.isNaN(max)) return "NaN";
 
       return (Math.floor(Math.random() * (max - min + 1)) + min).toString();
     }

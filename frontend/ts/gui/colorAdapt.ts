@@ -58,18 +58,18 @@ function parseHexColor(str: string): RGBA | null {
   const hex = str.slice(1);
   if (hex.length === 3 || hex.length === 4) {
     return {
-      r: parseInt(hex[0] + hex[0], 16),
-      g: parseInt(hex[1] + hex[1], 16),
-      b: parseInt(hex[2] + hex[2], 16),
-      a: hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1,
+      r: Number.parseInt(hex[0] + hex[0], 16),
+      g: Number.parseInt(hex[1] + hex[1], 16),
+      b: Number.parseInt(hex[2] + hex[2], 16),
+      a: hex.length === 4 ? Number.parseInt(hex[3] + hex[3], 16) / 255 : 1,
     };
   }
   if (hex.length === 6 || hex.length === 8) {
     return {
-      r: parseInt(hex.slice(0, 2), 16),
-      g: parseInt(hex.slice(2, 4), 16),
-      b: parseInt(hex.slice(4, 6), 16),
-      a: hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1,
+      r: Number.parseInt(hex.slice(0, 2), 16),
+      g: Number.parseInt(hex.slice(2, 4), 16),
+      b: Number.parseInt(hex.slice(4, 6), 16),
+      a: hex.length === 8 ? Number.parseInt(hex.slice(6, 8), 16) / 255 : 1,
     };
   }
   return null;
@@ -87,13 +87,13 @@ function parseRgbColorString(str: string): RGBA | null {
     /rgba?\s*\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)/,
   );
   if (!rgbMatch) return null;
-  const r = Math.min(255, Math.max(0, parseFloat(rgbMatch[1])));
-  const g = Math.min(255, Math.max(0, parseFloat(rgbMatch[2])));
-  const b = Math.min(255, Math.max(0, parseFloat(rgbMatch[3])));
+  const r = Math.min(255, Math.max(0, Number.parseFloat(rgbMatch[1])));
+  const g = Math.min(255, Math.max(0, Number.parseFloat(rgbMatch[2])));
+  const b = Math.min(255, Math.max(0, Number.parseFloat(rgbMatch[3])));
   let a = 1;
   if (rgbMatch[4]) {
-    if (rgbMatch[4].endsWith("%")) a = parseFloat(rgbMatch[4]) / 100;
-    else a = parseFloat(rgbMatch[4]);
+    if (rgbMatch[4].endsWith("%")) a = Number.parseFloat(rgbMatch[4]) / 100;
+    else a = Number.parseFloat(rgbMatch[4]);
   }
   return { r, g, b, a: Math.min(1, Math.max(0, a)) };
 }
@@ -110,14 +110,14 @@ function parseHslColorString(str: string): RGBA | null {
     /hsla?\s*\(\s*([\d.]+)(?:deg)?[,\s]+([\d.]+)%[,\s]+([\d.]+)%(?:[,\s/]+([\d.]+%?))?\s*\)/,
   );
   if (!hslMatch) return null;
-  const h = parseFloat(hslMatch[1]) % 360;
-  const s = Math.min(100, Math.max(0, parseFloat(hslMatch[2]))) / 100;
-  const l = Math.min(100, Math.max(0, parseFloat(hslMatch[3]))) / 100;
+  const h = Number.parseFloat(hslMatch[1]) % 360;
+  const s = Math.min(100, Math.max(0, Number.parseFloat(hslMatch[2]))) / 100;
+  const l = Math.min(100, Math.max(0, Number.parseFloat(hslMatch[3]))) / 100;
   let a = 1;
   if (hslMatch[4]) {
     a = hslMatch[4].endsWith("%")
-      ? parseFloat(hslMatch[4]) / 100
-      : parseFloat(hslMatch[4]);
+      ? Number.parseFloat(hslMatch[4]) / 100
+      : Number.parseFloat(hslMatch[4]);
   }
   return hslToRgb({ h, s, l, a });
 }
@@ -137,7 +137,7 @@ export function rgbaToString(rgba: RGBA): string {
   const g = Math.round(rgba.g);
   const b = Math.round(rgba.b);
   if (rgba.a < 0.999) {
-    return `rgba(${r}, ${g}, ${b}, ${parseFloat(rgba.a.toFixed(3))})`;
+    return `rgba(${r}, ${g}, ${b}, ${Number.parseFloat(rgba.a.toFixed(3))})`;
   }
 
   return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;

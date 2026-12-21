@@ -195,7 +195,7 @@ function readDriveAccessToken(json: DriveJsonObject | null): string {
   return typeof token === "string" ? token : "";
 }
 
-let lastSaved: number = parseInt(
+let lastSaved: number = Number.parseInt(
   (typeof localStorage !== "undefined"
     ? localStorage.getItem("risu_lastsaved")
     : null) ?? "-1",
@@ -482,8 +482,8 @@ function collectDatabaseCandidates(
 
   for (const f of files) {
     if (!f.name.endsWith(suffix)) continue;
-    const tm = parseInt(f.name.split("-")[0]);
-    if (isNaN(tm)) continue;
+    const tm = Number.parseInt(f.name.split("-")[0]);
+    if (Number.isNaN(tm)) continue;
     if (mode === "sync") {
       if (tm > lastSavedTimestamp) candidates.push({ file: f, timestamp: tm });
       noSyncData = false;
@@ -533,7 +533,7 @@ async function selectBackupDriveDatabase(
   const selectedIndex =
     (await alertSelect([m.loadLatest(), m.loadOthers()])) === "0"
       ? 0
-      : parseInt(await alertSelect(selectables));
+      : Number.parseInt(await alertSelect(selectables));
   const selectedDb = candidates[selectedIndex].file;
   const decoded: unknown = await decodeRisuSave(
     await getFileData(ACCESS_TOKEN, selectedDb.id),

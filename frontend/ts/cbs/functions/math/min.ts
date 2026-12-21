@@ -22,7 +22,7 @@ export class MinCbsFunction extends CbsFunction {
       return Math.min(
         ...val.map((f) => {
           const num = Number(f);
-          if (isNaN(num)) return 0;
+          if (Number.isNaN(num)) return 0;
 
           return num;
         }),

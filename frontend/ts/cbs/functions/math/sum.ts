@@ -22,7 +22,7 @@ export class SumCbsFunction extends CbsFunction {
       return val
         .map((f) => {
           const num = Number(f);
-          if (isNaN(num)) return 0;
+          if (Number.isNaN(num)) return 0;
 
           return num;
         })

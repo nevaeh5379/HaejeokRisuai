@@ -22,7 +22,7 @@ export class MaxCbsFunction extends CbsFunction {
       return Math.max(
         ...val.map((f) => {
           const num = Number(f);
-          if (isNaN(num)) return 0;
+          if (Number.isNaN(num)) return 0;
 
           return num;
         }),

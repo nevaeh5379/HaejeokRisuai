@@ -789,7 +789,7 @@ export function playSendSound(): void {
  */
 export async function downloadSubtitle(outputText: string): Promise<void> {
   const selection = await alertSelect(["WebVTT", "SRT"]);
-  const index = parseInt(selection, 10);
+  const index = Number.parseInt(selection, 10);
   if (index === 0) {
     await downloadFile("subtitle.vtt", outputText);
     return;

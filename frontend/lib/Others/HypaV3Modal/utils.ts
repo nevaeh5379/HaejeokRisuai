@@ -183,10 +183,10 @@ function addRangePartIndices(
   target: Set<number>,
 ): void {
   const [startStr, endStr] = part.split("-").map((s) => s.trim());
-  const start = parseInt(startStr);
-  const end = parseInt(endStr);
+  const start = Number.parseInt(startStr);
+  const end = Number.parseInt(endStr);
 
-  if (isNaN(start) || isNaN(end) || start > end) return;
+  if (Number.isNaN(start) || Number.isNaN(end) || start > end) return;
 
   for (let i = start; i <= end; i++) {
     const index = i - 1;
@@ -209,8 +209,8 @@ function addSinglePartIndex(
   totalCount: number,
   target: Set<number>,
 ): void {
-  const num = parseInt(part);
-  if (isNaN(num)) return;
+  const num = Number.parseInt(part);
+  if (Number.isNaN(num)) return;
   const index = num - 1;
   if (index >= 0 && index < totalCount) target.add(index);
 }

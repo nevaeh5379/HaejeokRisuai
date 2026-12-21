@@ -160,7 +160,7 @@ function applyTimingDirective(
   arg: string[],
   ctx: ActivationContext,
 ): boolean | void {
-  const value = parseInt(arg[0]);
+  const value = Number.parseInt(arg[0]);
   if (name === "probability") {
     if (Math.random() * 100 > value) state.activated = false;
     return;
@@ -203,7 +203,7 @@ function applyPlacementDirective(
   }
   if (name === "role") return applyActivationRole(state, arg);
   if (name === "scan_depth") {
-    state.scanDepth = parseInt(arg[0]);
+    state.scanDepth = Number.parseInt(arg[0]);
     return;
   }
   return applyActivationPosition(state, arg);
@@ -214,7 +214,7 @@ function applyActivationDepth(
   name: string,
   arg: string[],
 ): boolean | void {
-  const value = parseInt(arg[0]);
+  const value = Number.parseInt(arg[0]);
   if (Number.isNaN(value)) return false;
   state.depth = value;
   state.pos = name === "depth" ? "depth" : "reverse_depth";
@@ -265,7 +265,7 @@ function applyInjectDirective(
     return;
   }
   if (name === "priority") {
-    state.priority = parseInt(arg[0]);
+    state.priority = Number.parseInt(arg[0]);
     return;
   }
   if (name === "inject_lore" || name === "inject_at") {

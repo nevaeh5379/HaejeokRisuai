@@ -214,7 +214,7 @@ export function computeMinimalMoves(
 function readDataIndex(element: Element, attribute: string): number {
   const raw = element.getAttribute(attribute);
   if (raw === null) return -1;
-  const parsed = parseInt(raw, 10);
+  const parsed = Number.parseInt(raw, 10);
   return Number.isNaN(parsed) ? -1 : parsed;
 }
 
@@ -349,7 +349,7 @@ export function measureVerticalSize(element: HTMLElement): number {
   const style = window.getComputedStyle(element);
   return (
     element.offsetHeight +
-    (parseFloat(style.marginTop) || 0) +
-    (parseFloat(style.marginBottom) || 0)
+    (Number.parseFloat(style.marginTop) || 0) +
+    (Number.parseFloat(style.marginBottom) || 0)
   );
 }

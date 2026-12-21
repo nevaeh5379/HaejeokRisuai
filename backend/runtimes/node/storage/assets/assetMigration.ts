@@ -8,7 +8,7 @@ import { hexToKey, isHex, keyToHex } from "./assetKeyPaths.ts";
 /** Bounded worker count for migration and rollback runs. 마이그레이션 및 롤백 실행의 제한된 워커 수. */
 export const MIGRATE_CONCURRENCY: number = Math.max(
   1,
-  parseInt(process.env.RISUAI_MIGRATE_CONCURRENCY || "4", 10) || 4,
+  Number.parseInt(process.env.RISUAI_MIGRATE_CONCURRENCY || "4", 10) || 4,
 );
 
 /** File size above which migration uploads via stream instead of buffer. 마이그레이션이 버퍼 대신 스트림으로 업로드하는 파일 크기 기준. */
@@ -28,7 +28,7 @@ export async function runWithConcurrency<T>(
   worker: (item: T, index: number) => Promise<void>,
   concurrency: number,
 ): Promise<void> {
-  const limit = Math.max(1, concurrency | 0);
+  const limit = Math.max(1, Math.trunc(concurrency));
   let index = 0;
   const workers: Promise<void>[] = Array.from(
     { length: Math.min(limit, items.length) },

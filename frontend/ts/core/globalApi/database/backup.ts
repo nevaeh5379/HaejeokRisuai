@@ -46,13 +46,13 @@ export async function loadInternalBackup() {
     "Cancel",
     ...internalBackups.map((a) => {
       return new Date(
-        parseInt(a.replace("database/dbbackup-", "").replace("dbbackup-", "")) *
+        Number.parseInt(a.replace("database/dbbackup-", "").replace("dbbackup-", "")) *
           100,
       ).toLocaleString();
     }),
   ];
 
-  const alertResult = parseInt(await alertSelect(selectOptions)) - 1;
+  const alertResult = Number.parseInt(await alertSelect(selectOptions)) - 1;
 
   if (alertResult === -1) return;
 

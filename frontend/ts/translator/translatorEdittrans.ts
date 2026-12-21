@@ -86,10 +86,10 @@ type ParsedEdittransFlags = {
 function parseEdittransFlags(rawFlag: string): ParsedEdittransFlags {
   const actions: string[] = [];
   const orders: number[] = [];
-  let flag = rawFlag.replace(/<(.+?)>/g, (v: string, p1: string) => {
+  let flag = rawFlag.replace(/<([^>\n]+)>/g, (v: string, p1: string) => {
     const meta = p1.split(",").map((entry) => entry.trim());
     for (const item of meta) {
-      if (item.startsWith("order ")) orders.push(parseInt(item.substring(6)));
+      if (item.startsWith("order ")) orders.push(Number.parseInt(item.substring(6)));
       else actions.push(item);
     }
     return "";
@@ -161,7 +161,7 @@ function parseEdittransScripts(scripts: customscript[]): pEdittransScript[] {
 function buildOutScript(outScript: string, matched: RegExpMatchArray): string {
   return outScript
     .replace(/(?<!\$)\$[0-9]+/g, (v) => {
-      const index = parseInt(v.substring(1));
+      const index = Number.parseInt(v.substring(1));
       if (index < matched.length) return matched[index];
 
       return v;
@@ -169,7 +169,7 @@ function buildOutScript(outScript: string, matched: RegExpMatchArray): string {
     .replace(/\$&/g, matched[0])
     //kept identical to processScriptFull, where parseInt on a group name never resolves
     .replace(/(?<!\$)\$<([^>]+)>/g, (v) => {
-      const groupName = parseInt(v.substring(2, v.length - 1));
+      const groupName = Number.parseInt(v.substring(2, v.length - 1));
       if (matched.groups && matched.groups[groupName]) {
         return matched.groups[groupName];
       }

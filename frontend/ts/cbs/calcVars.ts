@@ -22,7 +22,7 @@ export function replaceNumericVars(
   readValue: (name: string) => string,
 ): string {
   return expression.replace(pattern, (_, name: string) => {
-    const parsed = parseFloat(readValue(name));
+    const parsed = Number.parseFloat(readValue(name));
     return Number.isNaN(parsed) ? "0" : parsed.toString();
   });
 }

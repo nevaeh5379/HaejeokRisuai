@@ -332,14 +332,14 @@ async function handleCut(
 ): Promise<CommandResult> {
   if (args.arg.includes("-")) {
     const [start, end] = args.arg.split("-");
-    const kept = context.messages.slice(parseInt(start), parseInt(end));
+    const kept = context.messages.slice(Number.parseInt(start), Number.parseInt(end));
     const keptIds = new Set(collectMessageIds(kept));
     await deleteChatMessages(
       context.currentChat.id,
       collectMessageIds(context.messages, keptIds),
     );
-  } else if (!Number.isNaN(parseInt(args.arg))) {
-    const target = context.messages.at(parseInt(args.arg));
+  } else if (!Number.isNaN(Number.parseInt(args.arg))) {
+    const target = context.messages.at(Number.parseInt(args.arg));
     if (target?.chatId) {
       await deleteChatMessages(context.currentChat.id, [target.chatId]);
     }
@@ -353,7 +353,7 @@ async function handleDelete(
   context: CommandContext,
   args: CommandArgs,
 ): Promise<CommandResult> {
-  const size = parseInt(args.arg);
+  const size = Number.parseInt(args.arg);
   if (!Number.isNaN(size)) {
     const keepFrom = Math.max(0, context.messages.length - size);
     await deleteChatMessages(

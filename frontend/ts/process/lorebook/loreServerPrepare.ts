@@ -156,7 +156,7 @@ function applyRangeDirective(
   arg: string[],
   options: LorePrepareOptions,
 ): void {
-  const value = parseInt(arg[0]);
+  const value = Number.parseInt(arg[0]);
   if (Number.isNaN(value)) return;
   if (name === "is_greeting") {
     if (options.greetingIndex !== value) state.activated = false;
@@ -203,7 +203,7 @@ function applyDepthPosition(
   name: string,
   arg: string[],
 ): void {
-  const value = parseInt(arg[0]);
+  const value = Number.parseInt(arg[0]);
   if (Number.isNaN(value)) return;
   state.depth = value;
   state.pos = name === "depth" ? "depth" : "reverse_depth";
@@ -285,7 +285,7 @@ function applySearchDirective(
   arg: string[],
 ): void {
   if (name === "scan_depth") {
-    state.scanDepth = parseInt(arg[0]);
+    state.scanDepth = Number.parseInt(arg[0]);
     return;
   }
   if (name === "match_full_word") {
@@ -324,7 +324,7 @@ function applyStateDirective(
   else if (name === "unrecursive") state.itemRecursive = false;
   else if (name === "recursive") state.itemRecursive = true;
   else if (name === "no_recursive_search") state.dontSearchWhenRecursive = true;
-  else if (name === "priority") state.priority = parseInt(arg[0]);
+  else if (name === "priority") state.priority = Number.parseInt(arg[0]);
 }
 
 /**

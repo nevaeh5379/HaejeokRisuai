@@ -23,7 +23,7 @@ export class RollCbsFunction extends CbsFunction {
     if (args.length === 0) return "1";
 
     const { num, sides } = parseDiceNotation(args[0]);
-    if (isNaN(num) || isNaN(sides) || num < 1 || sides < 1) return "NaN";
+    if (Number.isNaN(num) || Number.isNaN(sides) || num < 1 || sides < 1) return "NaN";
 
     let total = 0;
     for (let i = 0; i < num; i++) {

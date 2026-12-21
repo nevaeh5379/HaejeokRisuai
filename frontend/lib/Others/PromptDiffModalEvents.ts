@@ -31,6 +31,6 @@ export function handlePromptDiffRangeInput(
   if (disabled) return;
   const target = event.currentTarget;
   if (target instanceof HTMLInputElement) {
-    setValue(parseInt(target.value, 10));
+    setValue(Number.parseInt(target.value, 10));
   }
 }

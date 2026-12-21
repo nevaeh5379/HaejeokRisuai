@@ -70,7 +70,7 @@ type RawOpenRouterModel = z.infer<typeof rawModelSchema>;
  */
 function toPrice1M(raw: string | number | undefined): PriceEntry {
   const n = Number(raw);
-  return raw !== undefined && raw !== "" && !isNaN(n)
+  return raw !== undefined && raw !== "" && !Number.isNaN(n)
     ? n * 1_000_000
     : undefined;
 }

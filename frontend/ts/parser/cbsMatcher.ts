@@ -404,28 +404,28 @@ const whenOperatorHandlers = new Map<string, WhenOperatorHandler>([
     ">",
     (statement, condition) => {
       const condition2 = statement.pop() ?? "";
-      pushBool(statement, parseFloat(condition2) > parseFloat(condition));
+      pushBool(statement, Number.parseFloat(condition2) > Number.parseFloat(condition));
     },
   ],
   [
     "<",
     (statement, condition) => {
       const condition2 = statement.pop() ?? "";
-      pushBool(statement, parseFloat(condition2) < parseFloat(condition));
+      pushBool(statement, Number.parseFloat(condition2) < Number.parseFloat(condition));
     },
   ],
   [
     ">=",
     (statement, condition) => {
       const condition2 = statement.pop() ?? "";
-      pushBool(statement, parseFloat(condition2) >= parseFloat(condition));
+      pushBool(statement, Number.parseFloat(condition2) >= Number.parseFloat(condition));
     },
   ],
   [
     "<=",
     (statement, condition) => {
       const condition2 = statement.pop() ?? "";
-      pushBool(statement, parseFloat(condition2) <= parseFloat(condition));
+      pushBool(statement, Number.parseFloat(condition2) <= Number.parseFloat(condition));
     },
   ],
 ]);
@@ -650,7 +650,7 @@ function normalizeBlockContent(content: string): string {
     .replaceAll("\n", "")
     .replaceAll("\t", "")
     .replaceAll(/\\u([0-9A-Fa-f]{4})/g, (match: string, hex: string) => {
-      return String.fromCharCode(parseInt(hex, 16));
+      return String.fromCharCode(Number.parseInt(hex, 16));
     })
     .replaceAll(/\\(.)/g, (match: string, escaped: string) => {
       return NORMALIZE_ESCAPES[escaped] ?? escaped;

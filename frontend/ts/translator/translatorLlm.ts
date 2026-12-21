@@ -82,7 +82,7 @@ function restoreInlineStyles(result: string, styleDecodes: string[]): string {
     .replace(
       /<style-data style-index="(\d+)" ?\/?>/g,
       (match: string, p1: string) => {
-        return styleDecodes[parseInt(p1)] ?? "";
+        return styleDecodes[Number.parseInt(p1)] ?? "";
       },
     )
     .replace(/<\/style-data>/g, "");

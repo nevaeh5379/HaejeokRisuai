@@ -19,7 +19,7 @@ export class CryptCbsFunction extends CbsFunction {
    */
   execute(...[, , , args]: CbsExecuteParams): RegisterCallbackResult {
       let shift = args[1] ? Number(args[1]) : 32768;
-      if (isNaN(shift)) shift = 32768;
+      if (Number.isNaN(shift)) shift = 32768;
 
       let result = "";
       for (let i = 0; i < args[0].length; i++) {

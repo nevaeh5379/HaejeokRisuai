@@ -62,7 +62,7 @@ export function createHttpAgents(): {
   const defaultMaxSockets = Math.max(16, concurrency * 2);
   const maxSockets = Math.max(
     defaultMaxSockets,
-    parseInt(
+    Number.parseInt(
       process.env.RISUAI_S3_MAX_SOCKETS || String(defaultMaxSockets),
       10,
     ) || defaultMaxSockets,

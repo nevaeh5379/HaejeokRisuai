@@ -190,7 +190,7 @@ async function changeFolderColor(
     "pink",
     "default",
   ] as const;
-  const selection = parseInt(await alertSelect([...colors]), 10);
+  const selection = Number.parseInt(await alertSelect([...colors]), 10);
   const color = colors.at(selection);
   const folderEntry = context.order.findFolder(context.folderId);
   if (!folderEntry || !color) return;
@@ -207,7 +207,7 @@ async function changeFolderColor(
 async function changeFolderImage(
   context: SidebarFolderMenuContext,
 ): Promise<void> {
-  const selection = parseInt(
+  const selection = Number.parseInt(
     await alertSelect(["Reset to Default Image", "Select Image File"]),
     10,
   );
@@ -243,7 +243,7 @@ export async function handleSidebarFolderContextMenu(
   context: SidebarFolderMenuContext,
 ): Promise<void> {
   event.preventDefault();
-  const selection = parseInt(
+  const selection = Number.parseInt(
     await alertSelect([
       m.renameFolder(),
       m.changeFolderColor(),

@@ -99,7 +99,7 @@ function toRPN(expression: string): string {
   const operatorStack: string[] = [];
 
   for (const token of tokens) {
-    if (parseFloat(token) || token === "0") {
+    if (Number.parseFloat(token) || token === "0") {
       outputQueue += token + " ";
     } else if (RPN_OPERATOR_KEYS.includes(token)) {
       while (
@@ -122,8 +122,8 @@ function calculateRPN(expression: string): number {
   const stack: number[] = [];
 
   for (const token of expression.split(" ")) {
-    if (parseFloat(token) || token === "0") {
-      stack.push(parseFloat(token));
+    if (Number.parseFloat(token) || token === "0") {
+      stack.push(Number.parseFloat(token));
       continue;
     }
     const b = stack.pop() ?? 0;

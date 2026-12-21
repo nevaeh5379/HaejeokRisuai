@@ -412,8 +412,8 @@ export class AssetStorageManager {
       database: process.env.AZURE_ASSET_DATABASE || "",
       user: process.env.AZURE_ASSET_USERNAME || "",
       password: process.env.AZURE_ASSET_PASSWORD || "",
-      port: parseInt(process.env.AZURE_ASSET_PORT || "1433", 10),
-      poolMax: parseInt(process.env.AZURE_ASSET_POOL_MAX || "10", 10),
+      port: Number.parseInt(process.env.AZURE_ASSET_PORT || "1433", 10),
+      poolMax: Number.parseInt(process.env.AZURE_ASSET_POOL_MAX || "10", 10),
       managedByEnvironment: true,
     };
   }

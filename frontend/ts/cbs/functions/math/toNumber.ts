@@ -20,7 +20,7 @@ export class ToNumberCbsFunction extends CbsFunction {
   execute(...[, , , args]: CbsExecuteParams): RegisterCallbackResult {
       return [...args[0]]
         .filter((v) => {
-          return !isNaN(Number(v)) || v === ".";
+          return !Number.isNaN(Number(v)) || v === ".";
         })
         .join("");
     }

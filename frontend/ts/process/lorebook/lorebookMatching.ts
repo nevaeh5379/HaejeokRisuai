@@ -355,7 +355,7 @@ function applyServerDirective(
 ): void {
   switch (name) {
     case "scan_depth":
-      state.scanDepth = parseInt(arg[0]);
+      state.scanDepth = Number.parseInt(arg[0]);
       return;
     case "additional_keys":
     case "exclude_keys":

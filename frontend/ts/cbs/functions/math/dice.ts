@@ -21,7 +21,7 @@ export class DiceCbsFunction extends CbsFunction {
       const notation = args[0].split("d");
       const num = Number(notation[0]);
       const sides = Number(notation[1]);
-      if (isNaN(num) || isNaN(sides)) return "NaN";
+      if (Number.isNaN(num) || Number.isNaN(sides)) return "NaN";
 
       let total = 0;
       for (let i = 0; i < num; i++) {

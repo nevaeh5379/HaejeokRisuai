@@ -26,7 +26,7 @@ export class DateCbsFunction extends CbsFunction {
       let t = 0;
       if (secondParam) {
         t = Number(secondParam) / 1000;
-        if (isNaN(t)) t = 0;
+        if (Number.isNaN(t)) t = 0;
       }
       return ctx.dateTimeFormat(args[0], t);
     }

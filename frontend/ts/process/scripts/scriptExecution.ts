@@ -178,13 +178,13 @@ function expandMoveTemplate(
     .replace("@@move_top ", "")
     .replace("@@move_bottom ", "")
     .replace(/(?<!\$)\$[0-9]+/g, (v) => {
-      const index = parseInt(v.substring(1));
+      const index = Number.parseInt(v.substring(1));
       if (index < matched.length) return matched[index];
       return v;
     })
     .replace(/\$&/g, inData)
     .replace(/(?<!\$)\$<([^>]+)>/g, (v) => {
-      const groupName = parseInt(v.substring(2, v.length - 1));
+      const groupName = Number.parseInt(v.substring(2, v.length - 1));
       const groups = matched.groups;
       if (!groups) return v;
       const value = groups[String(groupName)];
@@ -357,7 +357,7 @@ function parseScriptActions(script: customscript): {
   pscript: PScript;
   orderChanged: boolean;
 } {
-  const rregex = /<(.+?)>/g;
+  const rregex = /<([^>\n]+)>/g;
   const scriptData = safeStructuredClone(script);
   let order = 0;
   let orderChanged = false;
@@ -368,7 +368,7 @@ function parseScriptActions(script: customscript): {
       const meta = p1.split(",").map((v) => v.trim());
       for (const item of meta) {
         if (item.startsWith("order ")) {
-          order = parseInt(item.substring(6));
+          order = Number.parseInt(item.substring(6));
           orderChanged = true;
         } else actions.push(item);
       }
