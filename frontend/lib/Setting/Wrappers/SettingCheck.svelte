@@ -13,25 +13,30 @@
 
     let { item, ctx }: Props = $props();
 
-    // Store ↔ control bridge: reads narrow the stored boolean, writes persist it.
-    // 스토어 ↔ 컨트롤 브리지: 읽기는 저장된 불리언을 좁히고, 쓰기는 저장합니다.
-    let localValue = $derived.by<boolean | undefined>({
-        get: () => {
-            const value = getSettingValue(item, ctx);
-            return typeof value === 'boolean' ? value : undefined;
-        },
-        set: (value: boolean | undefined) => {
-            untrack(() => {
-                if (value !== getSettingValue(item, ctx)) {
-                    setSettingValue(item, value, ctx);
-                }
-            });
-        },
-    });
+    /**
+     * Reads the current boolean setting value for the checkbox binding.
+     * 체크박스 바인딩을 위한 현재 불리언 설정 값을 읽음.
+     */
+    function getLocalValue(): boolean | undefined {
+        const value = getSettingValue(item, ctx);
+        return typeof value === 'boolean' ? value : undefined;
+    }
+
+    /**
+     * Persists a changed boolean value back to the setting store.
+     * 변경된 불리언 값을 설정 스토어에 저장함.
+     */
+    function setLocalValue(value: boolean | undefined): void {
+        untrack(() => {
+            if (value !== getSettingValue(item, ctx)) {
+                setSettingValue(item, value, ctx);
+            }
+        });
+    }
 </script>
 
 <div class="flex items-center {item.classes ?? 'mt-2'}">
-    <Check bind:check={localValue} name={getLabel(item)} >
+    <Check bind:check={getLocalValue, setLocalValue} name={getLabel(item)} >
         {#if item.showExperimental}<Help key="experimental"/>{/if}
         {#if item.helpKey}<Help key={parseHelpKey(item.helpKey)} unrecommended={item.helpUnrecommended ?? false}/>{/if}
     </Check>

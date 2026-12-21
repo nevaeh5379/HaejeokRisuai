@@ -29,31 +29,36 @@
             label: opt.labelKey ? (getMessageByKey(opt.labelKey) ?? opt.label ?? '') : (opt.label ?? '')
         })));
 
-    // Store ↔ control bridge: values outside string/number fall back to the first option.
-    // 스토어 ↔ 컨트롤 브리지: 문자열/숫자가 아닌 값은 첫 옵션으로 대체됨.
-    let localValue = $derived.by<string | number>({
-        get: () => {
-            const value = getSettingValue(item, ctx);
-            if (typeof value === 'string' || typeof value === 'number') return value;
-            if (processedOptions.length > 0) return processedOptions[0].value;
-            return '';
-        },
-        set: (value: string | number) => {
-            untrack(() => {
-                if (value !== getSettingValue(item, ctx)) {
-                    setSettingValue(item, value, ctx);
-                }
-            });
-        },
-    });
+    /**
+     * Reads the current segment value, falling back to the first option.
+     * 현재 세그먼트 값을 읽으며, 문자열이나 숫자가 아니면 첫 옵션으로 대체함.
+     */
+    function getLocalValue(): string | number {
+        const value = getSettingValue(item, ctx);
+        if (typeof value === 'string' || typeof value === 'number') return value;
+        if (processedOptions.length > 0) return processedOptions[0].value;
+        return '';
+    }
+
+    /**
+     * Persists a changed segment value back to the setting store.
+     * 변경된 세그먼트 값을 설정 스토어에 저장함.
+     */
+    function setLocalValue(value: string | number): void {
+        untrack(() => {
+            if (value !== getSettingValue(item, ctx)) {
+                setSettingValue(item, value, ctx);
+            }
+        });
+    }
 
     // Reset value if current selection becomes hidden due to condition changes
     // 조건 변경으로 현재 선택이 숨겨지면 값을 재설정함
     $effect(() => {
-        const currentVal = untrack(() => localValue);
+        const currentVal = untrack(() => getLocalValue());
         if (processedOptions.length === 0) return;
         if (processedOptions.some(opt => opt.value === currentVal)) return;
-        localValue = pickFallbackValue(processedOptions, currentVal);
+        setLocalValue(pickFallbackValue(processedOptions, currentVal));
     });
 
     /**
@@ -101,6 +106,6 @@
     {#if item.helpKey}<Help key={parseHelpKey(item.helpKey)} unrecommended={item.helpUnrecommended ?? false}/>{/if}
 </span>
 <SegmentedControl
-    bind:value={localValue}
+    bind:value={getLocalValue, setLocalValue}
     options={processedOptions}
 />

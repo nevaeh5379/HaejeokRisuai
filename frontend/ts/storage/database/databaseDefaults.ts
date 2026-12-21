@@ -104,9 +104,9 @@ function normalizeSettingsObject(input: object): void {
   normalizeRuntimeDatabaseSettings(input);
 }
 
-export function normalizeSettingsDefaults<T extends SettingsInput>(
-  input: T,
-): T & ValidatedSettingsDefaults;
+export function normalizeSettingsDefaults(
+  input: SettingsInput,
+): ValidatedSettingsDefaults;
 export function normalizeSettingsDefaults(input: object): unknown {
   normalizeSettingsObject(input);
   return input;
@@ -420,9 +420,9 @@ function objectHasPlugins(input: object): boolean {
 }
 
 export function normalizeDatabaseDefaults(data: Database): Database;
-export function normalizeDatabaseDefaults<T extends DatabaseInput>(
-  data: T,
-): T & NormalizedDatabaseInput;
+export function normalizeDatabaseDefaults(
+  data: DatabaseInput,
+): NormalizedDatabaseInput;
 export function normalizeDatabaseDefaults(
   input: Database | DatabaseInput,
 ): unknown {

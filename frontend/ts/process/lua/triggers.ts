@@ -264,12 +264,18 @@ function buildTriggerArg(
  * Runs Lua edit triggers (editInput, editOutput, editDisplay, editRequest) for a character and active modules.
  * 캐릭터와 활성 모듈에 대해 Lua 편집 트리거(editInput, editOutput, editDisplay, editRequest)를 실행함.
  */
-export async function runLuaEditTrigger<T extends string | OpenAIChat[]>(
+export async function runLuaEditTrigger(
   char: TriggerCharacter,
   mode: string,
-  content: T,
+  content: string,
   ...options: [meta?: object, chatTarget?: ChatExecutionTarget]
-): Promise<T>;
+): Promise<string>;
+export async function runLuaEditTrigger(
+  char: TriggerCharacter,
+  mode: string,
+  content: OpenAIChat[],
+  ...options: [meta?: object, chatTarget?: ChatExecutionTarget]
+): Promise<OpenAIChat[]>;
 export async function runLuaEditTrigger(
   char: TriggerCharacter,
   mode: string,

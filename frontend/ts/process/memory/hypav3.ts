@@ -5,7 +5,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ChatTokenizer } from "src/ts/tokenizer/tokenizer";
 import {
-  tryRunNodeHypaMemory,
+  tryRunNodeHypaV3Memory,
   type HypaGenerationContext,
 } from "./nodeHypaMemory";
 import {
@@ -110,7 +110,7 @@ async function tryNodeHypaV3(
     voyageApiKey: dbSettings.voyageApiKey,
   };
   const settings = (await getCurrentHypaV3Preset()).settings;
-  const nodeResult = await tryRunNodeHypaMemory<HypaV3Result>(
+  const nodeResult = await tryRunNodeHypaV3Memory(
     buildNodeV3Request({
       chats,
       currentTokens,

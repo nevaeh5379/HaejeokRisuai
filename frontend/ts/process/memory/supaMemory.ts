@@ -15,7 +15,7 @@ import { parseChoiceText } from "./apiResponse";
 import { runSummarizer } from "../models/transformers";
 import { parseChatML } from "src/ts/parser/chatML";
 import { getUserName } from "src/ts/util/util";
-import { tryRunNodeHypaMemory } from "./nodeHypaMemory";
+import { tryRunNodeSupaMemory } from "./nodeHypaMemory";
 
 type SupaMemoryArgs = [
   chats: OpenAIChat[],
@@ -786,7 +786,7 @@ export async function supaMemory(
   const userName = await getUserName(arg.chatTarget);
 
   if (arg.asHyper) {
-    const nodeResult = await tryRunNodeHypaMemory<SupaMemoryResult>(
+    const nodeResult = await tryRunNodeSupaMemory(
       buildSupaNodeRequest({
         chats,
         currentTokens,

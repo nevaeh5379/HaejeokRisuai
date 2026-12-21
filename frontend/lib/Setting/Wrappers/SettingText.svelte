@@ -13,21 +13,26 @@
 
     let { item, ctx }: Props = $props();
 
-    // Store ↔ control bridge: non-string stored values fall back to an empty string.
-    // 스토어 ↔ 컨트롤 브리지: 문자열이 아닌 저장 값은 빈 문자열로 대체됩니다.
-    let localValue = $derived.by<string>({
-        get: () => {
-            const value = getSettingValue(item, ctx);
-            return typeof value === 'string' ? value : '';
-        },
-        set: (value: string) => {
-            untrack(() => {
-                if (value !== getSettingValue(item, ctx)) {
-                    setSettingValue(item, value, ctx);
-                }
-            });
-        },
-    });
+    /**
+     * Reads the current string setting value, falling back to an empty string.
+     * 현재 문자열 설정 값을 읽으며, 문자열이 아니면 빈 문자열을 반환함.
+     */
+    function getLocalValue(): string {
+        const value = getSettingValue(item, ctx);
+        return typeof value === 'string' ? value : '';
+    }
+
+    /**
+     * Persists a changed string value back to the setting store.
+     * 변경된 문자열 값을 설정 스토어에 저장함.
+     */
+    function setLocalValue(value: string): void {
+        untrack(() => {
+            if (value !== getSettingValue(item, ctx)) {
+                setSettingValue(item, value, ctx);
+            }
+        });
+    }
 </script>
 
 <span class="text-textcolor {item.classes ?? ''}">
@@ -37,7 +42,7 @@
 <TextInput
     marginBottom={true}
     size="sm"
-    bind:value={localValue}
+    bind:value={getLocalValue, setLocalValue}
     placeholder={item.options?.placeholder}
     hideText={item.options?.hideText}
 />

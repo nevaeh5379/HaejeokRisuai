@@ -13,28 +13,33 @@
 
     let { item, ctx }: Props = $props();
 
-    // Store ↔ control bridge: non-numeric stored values fall back to zero.
-    // 스토어 ↔ 컨트롤 브리지: 숫자가 아닌 저장 값은 0으로 대체됩니다.
-    let localValue = $derived.by<number>({
-        get: () => {
-            const value = getSettingValue(item, ctx);
-            return typeof value === 'number' ? value : 0;
-        },
-        set: (value: number) => {
-            untrack(() => {
-                if (value !== getSettingValue(item, ctx)) {
-                    setSettingValue(item, value, ctx);
-                }
-            });
-        },
-    });
+    /**
+     * Reads the current numeric setting value, falling back to zero.
+     * 현재 숫자 설정 값을 읽으며, 숫자가 아니면 0을 반환함.
+     */
+    function getLocalValue(): number {
+        const value = getSettingValue(item, ctx);
+        return typeof value === 'number' ? value : 0;
+    }
 
-    // Custom slider text: a function runs only when the local value is a number.
-    // 커스텀 슬라이더 텍스트: 함수는 로컬 값이 숫자일 때만 실행됩니다.
+    /**
+     * Persists a changed numeric value back to the setting store.
+     * 변경된 숫자 값을 설정 스토어에 저장함.
+     */
+    function setLocalValue(value: number): void {
+        untrack(() => {
+            if (value !== getSettingValue(item, ctx)) {
+                setSettingValue(item, value, ctx);
+            }
+        });
+    }
+
+    // Custom slider text: a function runs with the current numeric setting value.
+    // 커스텀 슬라이더 텍스트: 함수는 현재 숫자 설정 값으로 실행됨.
     let customText = $derived.by<string | undefined>(() => {
         const custom = item.options?.customText;
         if (typeof custom === 'function') {
-            return typeof localValue === 'number' ? custom(localValue) : undefined;
+            return custom(getLocalValue());
         }
         return custom;
     });
@@ -53,5 +58,5 @@
     multiple={item.options?.multiple}
     disableable={item.options?.disableable}
     {customText}
-    bind:value={localValue}
+    bind:value={getLocalValue, setLocalValue}
 />

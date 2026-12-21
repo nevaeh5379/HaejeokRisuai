@@ -132,9 +132,9 @@ const v3NodeResultSchema = z.object({
   memory: v3DataSchema.optional(),
 });
 
-type NodeSupaResult = z.infer<typeof supaNodeResultSchema>;
-type NodeV2Result = z.infer<typeof v2NodeResultSchema>;
-type NodeV3Result = z.infer<typeof v3NodeResultSchema>;
+export type NodeSupaResult = z.infer<typeof supaNodeResultSchema>;
+export type NodeV2Result = z.infer<typeof v2NodeResultSchema>;
+export type NodeV3Result = z.infer<typeof v3NodeResultSchema>;
 
 type HypaSessionResponse<T> =
   | { status: "done"; result: T }
@@ -157,22 +157,6 @@ const actionResponseSchema = z.object({
   sessionId: z.string(),
   action: hypaActionSchema,
 });
-
-const requestModeSchema = z.object({
-  mode: z.enum(["legacy", "v2", "v3"]),
-});
-
-/**
- * Reads the memory mode from a start request payload.
- * 시작 요청 페이로드에서 메모리 모드를 읽음.
- */
-function parseRequestMode(request: unknown): "legacy" | "v2" | "v3" {
-  const parsed = requestModeSchema.safeParse(request);
-  if (!parsed.success) {
-    throw new Error("Invalid Hypa memory request");
-  }
-  return parsed.data.mode;
-}
 
 /**
  * Validates a server response as either an action or a completed result.
@@ -350,67 +334,74 @@ async function runHypaSession<TResult>(options: {
 }
 
 /**
- * Runs Hypa's state machine on the Node backend. The browser only supplies
- * platform-specific primitives that cannot be reconstructed server-side
- * (custom tokenizers and model runtimes). Once a server session has started,
- * failures are terminal so we never replay summarization locally by accident.
- * Node 백엔드에서 Hypa 상태 머신을 실행함. 브라우저는 서버 측에서 재구성할 수 없는
- * 플랫폼별 프리미티브(커스텀 토크나이저, 모델 런타임)만 제공함. 서버 세션이
- * 시작된 후 실패하면 종료 상태로 처리해 로컬에서 요약을 실수로 재실행하지 않음.
+ * Executes a Node backend Hypa session and validates its final payload against the provided schema.
+ * Node 백엔드 Hypa 세션을 실행하고 최종 응답을 주어진 스키마로 검증함.
  */
-export function tryRunNodeHypaMemory<T extends NodeV3Result>(
+async function runNodeHypaWithSchema<T>(
   request: unknown,
   tokenizer: ChatTokenizer,
-  context?: HypaGenerationContext,
-): Promise<NodeHypaResult<T & NodeV3Result>>;
-export function tryRunNodeHypaMemory<T extends NodeV2Result>(
-  request: unknown,
-  tokenizer: ChatTokenizer,
-  context?: HypaGenerationContext,
-): Promise<NodeHypaResult<T & NodeV2Result>>;
-export function tryRunNodeHypaMemory<T extends NodeSupaResult>(
-  request: unknown,
-  tokenizer: ChatTokenizer,
-  context?: HypaGenerationContext,
-): Promise<NodeHypaResult<T & NodeSupaResult>>;
-export async function tryRunNodeHypaMemory(
-  request: unknown,
-  tokenizer: ChatTokenizer,
-  context: HypaGenerationContext = {},
-): Promise<
-  | NodeHypaResult<NodeV3Result>
-  | NodeHypaResult<NodeV2Result>
-  | NodeHypaResult<NodeSupaResult>
-> {
+  context: HypaGenerationContext,
+  resultSchema: z.ZodType<T>,
+): Promise<NodeHypaResult<T>> {
   if (!isNodeServer || !(forageStorage.realStorage instanceof NodeStorage)) {
     return { handled: false };
   }
-
-  const storage = forageStorage.realStorage;
-  const mode = parseRequestMode(request);
-  if (mode === "legacy") {
-    return await runHypaSession({
-      storage,
-      request,
-      tokenizer,
-      context,
-      resultSchema: supaNodeResultSchema,
-    });
-  }
-  if (mode === "v2") {
-    return await runHypaSession({
-      storage,
-      request,
-      tokenizer,
-      context,
-      resultSchema: v2NodeResultSchema,
-    });
-  }
   return await runHypaSession({
-    storage,
+    storage: forageStorage.realStorage,
     request,
     tokenizer,
     context,
-    resultSchema: v3NodeResultSchema,
+    resultSchema,
   });
+}
+
+/**
+ * Runs HypaV3 on the Node backend when server-side execution is active.
+ * 서버 측 실행이 활성화된 경우 Node 백엔드에서 HypaV3를 실행함.
+ */
+export function tryRunNodeHypaV3Memory(
+  request: unknown,
+  tokenizer: ChatTokenizer,
+  context: HypaGenerationContext = {},
+): Promise<NodeHypaResult<NodeV3Result>> {
+  return runNodeHypaWithSchema(
+    request,
+    tokenizer,
+    context,
+    v3NodeResultSchema,
+  );
+}
+
+/**
+ * Runs HypaV2 on the Node backend when server-side execution is active.
+ * 서버 측 실행이 활성화된 경우 Node 백엔드에서 HypaV2를 실행함.
+ */
+export function tryRunNodeHypaV2Memory(
+  request: unknown,
+  tokenizer: ChatTokenizer,
+  context: HypaGenerationContext = {},
+): Promise<NodeHypaResult<NodeV2Result>> {
+  return runNodeHypaWithSchema(
+    request,
+    tokenizer,
+    context,
+    v2NodeResultSchema,
+  );
+}
+
+/**
+ * Runs legacy SupaMemory on the Node backend when server-side execution is active.
+ * 서버 측 실행이 활성화된 경우 Node 백엔드에서 레거시 SupaMemory를 실행함.
+ */
+export function tryRunNodeSupaMemory(
+  request: unknown,
+  tokenizer: ChatTokenizer,
+  context: HypaGenerationContext = {},
+): Promise<NodeHypaResult<NodeSupaResult>> {
+  return runNodeHypaWithSchema(
+    request,
+    tokenizer,
+    context,
+    supaNodeResultSchema,
+  );
 }

@@ -9,7 +9,7 @@ import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ChatTokenizer } from "src/ts/tokenizer/tokenizer";
 import { HypaProcesser } from "./hypamemory";
 import {
-  tryRunNodeHypaMemory,
+  tryRunNodeHypaV2Memory,
   type HypaGenerationContext,
 } from "./nodeHypaMemory";
 import { readPresetFields, summary } from "./hypav2Summary";
@@ -847,7 +847,7 @@ export async function hypaMemoryV2(
 ): Promise<MemoryResult> {
   const [chats, currentTokens, maxContextTokens, room, char, tokenizer, context = {}] = args;
   const db = await loadV2Db();
-  const nodeResult = await tryRunNodeHypaMemory<MemoryResult>(
+  const nodeResult = await tryRunNodeHypaV2Memory(
     buildNodeHypaRequest({ chats, currentTokens, maxContextTokens, room, char, db }),
     tokenizer,
     context,

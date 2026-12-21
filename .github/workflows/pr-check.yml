@@ -111,6 +111,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-node-pnpm
+      - name: Compile i18n messages
+        run: pnpm run i18n:compile
       - name: Run ESLint
         run: pnpm exec eslint shared drivers backend frontend
 
