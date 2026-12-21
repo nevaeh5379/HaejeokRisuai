@@ -3,38 +3,51 @@
     import TextInput from "../UI/GUI/TextInput.svelte";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
     import Button from "../UI/GUI/Button.svelte";
-    import { jsonOutputTrimmer, selectSingleFile } from "src/ts/util/util";
+    import { selectSingleFile } from "src/ts/util/util";
     import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator";
     import { alertError } from "src/ts/gui/alert";
     import SelectInput from "../UI/GUI/SelectInput.svelte";
     import NumberInput from "../UI/GUI/NumberInput.svelte";
     import { onDestroy } from "svelte";
+    import {
+        AUTO_PROMPT,
+        IMAGE_FILE_EXTENSIONS,
+        MANUAL_PROMPT,
+        appendManualEntry,
+        buildImageTranslationRequest,
+        captureImageData,
+        createFileObjectUrl,
+        drawImageToCanvas,
+        formatAutoOutput,
+        parseManualTranslation,
+        parseStoredEntries,
+        renderImageTrans,
+        startSelection,
+        updateSelection,
+        type ImageTransMode,
+    } from "./PlaygroundImageTransHelpers";
 
-    const autoPrompt = ('extract text chunk from the image, with all the positions and background color, and translate them to {{slot}} in a JSON format.Format of: \n\n [\n  {\n    "bg_hex_color": string\n    "content": string\n    "text_hex_color": string,\n    "x_max": number,\n    "x_min": number,\n    "y_max": number,\n    "y_min": number\n    "translation": string,\n  }\n]\n\n each properties is:\n - x_min, y_min, x_max, y_max: range of 0 (most left/top point of the image) to 1 (most bottom/right point of the image), it is the bounding boxes of the original text chunk.\n - bg_hex_color is the color of the background.\n - text_hex_color is the color of the text.\n - translation is the translated text.\n - content is the original text chunk.').replace(/\n/g, '\\n');
-    const manualPrompt = (`extract text from the image, and translate it to {{slot}} in a JSON format. Format of: \n\n{\n  "content": string,\n  "translation": string\n}\n\n each properties is:\n - content: the original text chunk.\n - translation: the translated text.`).replace(/\n/g, '\\n');
-
-    let mode:'auto'|'manual' = $state('auto');
+    let mode: ImageTransMode = $state("auto");
     let fontSize = $state(0);
     let selLang = $state("en");
-    let prompt = $state(autoPrompt);
-    let canvas: HTMLCanvasElement;
-    let inputImage: HTMLImageElement;
+    let prompt = $state(AUTO_PROMPT);
+    let canvas: HTMLCanvasElement | undefined = $state();
+    let inputImage: HTMLImageElement | undefined = $state();
     let inputImageObjectUrl: string | null = null;
-    let output = $state('')
+    let output = $state("");
     let loading = $state(false);
-    let aspectRatio = 1;
-    let fontFamily = $state('Arial');
+    let fontFamily = $state("Arial");
+    let selection: HTMLDivElement | undefined = $state();
+    let mouseDown = false;
 
-    async function selectFile(){
-        const file = await selectSingleFile(['png', 'jpg', 'jpeg','gif','webp','avif']);
-        if (!file){
+    async function selectFile(): Promise<void> {
+        const file = await selectSingleFile(IMAGE_FILE_EXTENSIONS);
+        if (!file) {
             loading = false;
             return;
-        };
-
-        const context = canvas.getContext('2d');
-        if(!context){
-            alertError('Failed to create canvas context');
+        }
+        if (!canvas || !canvas.getContext("2d")) {
+            void alertError("Failed to create canvas context");
             return;
         }
         const img = new Image();
@@ -42,8 +55,7 @@
         if (inputImageObjectUrl) {
             URL.revokeObjectURL(inputImageObjectUrl);
         }
-        //@ts-expect-error Uint8Array buffer type (ArrayBufferLike) is incompatible with BlobPart's ArrayBuffer
-        const objectUrl = URL.createObjectURL(new Blob([file.data]));
+        const objectUrl = createFileObjectUrl(file.data);
         inputImageObjectUrl = objectUrl;
         img.src = objectUrl;
         try {
@@ -55,296 +67,81 @@
             }
             throw error;
         }
-        aspectRatio = img.width / img.height;
         canvas.width = img.width;
         canvas.height = img.height;
-
-        context.clearRect(0, 0, canvas.width, canvas.height);
-        context.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-        output = ''
+        if (!drawImageToCanvas(canvas, img)) {
+            void alertError("Failed to create canvas context");
+            return;
+        }
+        output = "";
     }
 
-    async function imageTranslate(type:number = 0) {
-        if(loading){
+    async function imageTranslate(): Promise<void> {
+        if (loading) {
             return;
         }
         loading = true;
         try {
-            if(mode === 'auto'){
-            await selectFile()
+            if (mode === "auto") {
+                await selectFile();
             }
-
-            let data:string = ''
-
-            let [x_min, y_min, x_max, y_max] = [0, 0, 1, 1];
-            if(mode === 'auto'){
-                data = canvas.toDataURL('image/png');
+            if (!canvas) {
+                return;
             }
-            else{
-                if(!inputImage){
-                    return alertError('Please select an image first');
-                }
-                const slicedCanvas = document.createElement('canvas');
-                slicedCanvas.width = canvas.width;
-                slicedCanvas.height = canvas.height;
-                const slicedCtx = slicedCanvas.getContext('2d');
-                if(!slicedCtx){
-                    return alertError('Failed to create canvas context');
-                }
-                const selectionRect = selection.getBoundingClientRect();
-                const canvasRect = canvas.getBoundingClientRect();
-                x_min = (selectionRect.left - canvasRect.left) / canvas.width;
-                y_min = (selectionRect.top - canvasRect.top) / canvas.height;
-                x_max = (selectionRect.right - canvasRect.left) / canvas.width;
-                y_max = (selectionRect.bottom - canvasRect.top) / canvas.height;
-                const width = x_max - x_min;
-                const height = y_max - y_min;
-                slicedCtx.drawImage(inputImage, x_min * canvas.width, y_min * canvas.height, width * canvas.width, height * canvas.height, 0, 0, slicedCanvas.width, slicedCanvas.height);
-                data = slicedCanvas.toDataURL('image/png');
+            const capture = captureImageData(mode, canvas, inputImage, selection);
+            if (!capture.ok) {
+                void alertError(capture.message);
+                return;
             }
-
-            const schema = mode === 'auto' ? {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "additionalProperties": false,
-                "type": "ARRAY",
-                "items": {
-                    "type": "object",
-                    "additionalProperties": false,
-                    "properties": {
-                        "y_min": {
-                            "type": "number"
-                        },
-                        "x_min": {
-                            "type": "number"
-                        },
-                        "y_max": {
-                            "type": "number"
-                        },
-                        "x_max": {
-                            "type": "number"
-                        },
-                        "bg_hex_color": {
-                            "type": "string"
-                        },
-                        "text_hex_color": {
-                            "type": "string"
-                        },
-                        "content": {
-                            "type": "string"
-                        },
-                        "translation": {
-                            "type": "string"
-                        }
-                    },
-                    "required": [
-                        "y_min",
-                        "x_min",
-                        "y_max",
-                        "x_max",
-                        "content",
-                        "translation",
-                        "bg_hex_color",
-                        "text_hex_color"
-                    ]
-                },
-            } : { //auto
-                '$schema': 'https://json-schema.org/draft/2020-12/schema',
-                'type': 'object',
-                'additionalProperties': false,
-                'properties': {
-                    'content': {
-                        'type': 'string'
-                    },
-                    'translation': {
-                        'type': 'string'
-                    },
-                    "bg_hex_color": {
-                        "type": "string"
-                    },
-                    "text_hex_color": {
-                        "type": "string"
-                    },
-                },
-                "required": [
-                    'content',
-                    'translation',
-                    'bg_hex_color',
-                    'text_hex_color'
-                ]
+            const response = await requestChatData(
+                buildImageTranslationRequest({
+                    prompt,
+                    selLang,
+                    dataUrl: capture.dataUrl,
+                    mode,
+                }),
+                "translate",
+            );
+            if (response.type === "streaming" || response.type === "multiline") {
+                void alertError("This model is not supported in the playground");
+                return;
             }
-    
-
-            const d = await requestChatData({
-                formated: [{
-                    role: 'user',
-                    content: prompt.replace('{{slot}}', selLang),
-                    multimodals: [{
-                        type: 'image',
-                        base64: data,
-                    }],
-                }],
-                bias: {},
-                schema: JSON.stringify(schema)
-            }, 'translate')
-
-            if(d.type === 'streaming' || d.type === 'multiline'){
-                loading = false;
-                return alertError('This model is not supported in the playground')
+            if (response.type !== "success") {
+                void alertError(response.result);
             }
-
-            if(d.type !== 'success'){
-                alertError(d.result)
-            }
-
-            if(mode === 'manual'){
-                let outputObj:any[] = []
-                console.log(d.result)
-                console.log(jsonOutputTrimmer(d.result))
-                const resultParsed = JSON.parse(jsonOutputTrimmer(d.result));
-                if(output){
-                    try {
-                    outputObj = JSON.parse(output);                        
-                    } catch (error) {
-                    
-                    }
-                }
-                outputObj.push({
-                    x_min: x_min,
-                    y_min: y_min,
-                    x_max: x_max,
-                    y_max: y_max,
-                    bg_hex_color: resultParsed.bg_hex_color,
-                    text_hex_color: resultParsed.text_hex_color,
-                    content: resultParsed.content,
-                    translation: resultParsed.translation,
-                    center: true,
-                    fontSize: fontSize, //0 = auto
-                });
-                console.log(outputObj)
-                output = JSON.stringify(outputObj, null, 2);
-                loading = false;
+            if (mode === "manual") {
+                const parsed = parseManualTranslation(response.result);
+                const entries = appendManualEntry(
+                    parseStoredEntries(output),
+                    parsed,
+                    capture.bounds,
+                    fontSize,
+                );
+                output = JSON.stringify(entries, null, 2);
                 render();
                 return;
             }
-            else{
-
-                output = d.result
-                output = JSON.stringify(JSON.parse(jsonOutputTrimmer(d.result)), null, 2);
-                loading = false;
-                render()
-            }
-
+            output = formatAutoOutput(response.result);
+            render();
         } catch (error) {
-            alertError(JSON.stringify(error))
+            void alertError(JSON.stringify(error));
         } finally {
             loading = false;
         }
     }
 
-
-    async function render() {
-        if(!inputImage){
-            return
-        }
-        const context = canvas.getContext('2d');
-        if(!context){
-            return;
-        }
-
-        context.clearRect(0, 0, canvas.width, canvas.height);
-        context.drawImage(inputImage, 0, 0, canvas.width, canvas.height);
-
-        const data = JSON.parse(output);
-
-        for (const item of data) {
-            let [x_min, y_min, x_max, y_max] = [item.x_min, item.y_min, item.x_max, item.y_max];
-
-            if(x_min <= 1){
-                x_min *= canvas.width;
-                y_min *= canvas.height;
-                x_max *= canvas.width;
-                y_max *= canvas.height;
-            }
-
-            context.fillStyle = item.bg_hex_color;
-            context.fillRect(x_min, y_min, x_max - x_min, y_max - y_min);
-            // context.fillStyle = item.text_hex_color;
-            // context.fillText(item.translation, x_min, y_min);
-
-            //make text wrap, and fit the text in the box
-            const text = item.translation;
-            const maxWidth = x_max - x_min;
-            const maxHeight = y_max - y_min;
-            const textSizes = [288, 216, 192, 144, 120, 108, 96, 84, 76, 72, 68, 64, 60, 56, 52, 48, 44, 40, 36, 32, 28, 24, 20, 18, 16, 14, 12, 10];
-            let lineHeight = 0;
-            let fillText:[string,number,number][] = []
-            for(let i = 0; i < textSizes.length; i++){
-                let fontSize = textSizes[i];
-                if(item.fontSize && item.fontSize < fontSize){
-                    fontSize = item.fontSize;
-                }
-                context.font = `${fontSize}px ${fontFamily}`;
-                fillText = [];
-                lineHeight = fontSize * 1.2;
-                let words = text.split(/[\n\r\s]+/);
-                let line = '';
-                let y = y_min + lineHeight;
-                for (let n = 0; n < words.length; n++) {
-                    let testLine = line + words[n] + ' ';
-                    let metrics = context.measureText(testLine);
-                    let testWidth = metrics.width;
-
-                    if(context.measureText(words[n]).width > maxWidth){
-                        y = y_max+1 //to avoid rendering text that is too long
-                        continue
-                    }
-                    if (testWidth > maxWidth && n > 0) {
-                        context.fillStyle = item.text_hex_color;
-                        let x = x_min
-                        if(item.center){
-                            x = x_min + (maxWidth - context.measureText(line).width) / 2;
-                        }
-                        fillText.push([line, x, y]);
-                        line = words[n] + ' ';
-                        y += lineHeight;
-                    } else {
-                        line = testLine;
-                    }
-                }
-                if(y > y_max){
-                    continue
-                }
-                context.fillStyle = item.text_hex_color;
-                let x = x_min;
-                if(item.center){
-                    x = x_min + (maxWidth - context.measureText(line).width) / 2;
-                }
-                fillText.push([line, x, y]);
-                break
-            }
-
-            for(const [textLine, x, y] of fillText){
-                context.fillText(textLine, x, y);
-            }
-
-        }
-
-        console.log('rendered')
-        
+    function render(): void {
+        renderImageTrans(canvas, inputImage, output, fontFamily);
     }
 
     $effect(() => {
-        if(mode === 'auto'){
-            prompt = autoPrompt;
+        if (mode === "auto") {
+            prompt = AUTO_PROMPT;
         } else {
-            prompt = manualPrompt;
+            prompt = MANUAL_PROMPT;
         }
         render();
     });
-
-    let selection: HTMLDivElement;
-    let mouseDown = false;
 
     onDestroy(() => {
         if (inputImageObjectUrl) {
@@ -353,9 +150,10 @@
         }
     });
 </script>
+
 <SelectInput bind:value={mode} className="w-1/2">
-    <option value="auto">{"auto"}</option>
-    <option value="manual">{"manual"}</option>
+    <option value="auto">auto</option>
+    <option value="manual">manual</option>
 </SelectInput>
 
 <span class="text-textcolor text-lg mt-4">{m.destinationLanguage()}</span>
@@ -364,24 +162,21 @@
 <span class="text-textcolor text-lg mt-4">{m.prompt()}</span>
 <TextAreaInput bind:value={prompt} />
 
-
 <span class="text-textcolor text-lg mt-4">{m.font()}</span>
 <TextInput bind:value={fontFamily} />
 
 <span class="text-textcolor text-lg mt-4">fontSize</span>
 <NumberInput bind:value={fontSize} />
 
-{#if mode === 'manual'}
+{#if mode === "manual"}
     <Button className="mt-4" onclick={selectFile}>
         {m.image()}
     </Button>
 {/if}
 
-<Button className="mt-4" onclick={() => imageTranslate(0)}>
-    {loading ? 'loading' : m.imageTranslation()}
+<Button className="mt-4" onclick={() => void imageTranslate()}>
+    {loading ? "loading" : m.imageTranslation()}
 </Button>
-
-
 
 {#if output}
     <span class="text-textcolor text-lg mt-4">JSON</span>
@@ -389,50 +184,30 @@
 {/if}
 
 <div class="relative mt-2">
-    <canvas bind:this={canvas} class:blur-effect={loading && mode === 'auto'} onpointerdown={(e) => {
-        if(mode === 'manual'){
-            mouseDown = true;
-            selection.classList.remove('hidden');
-            selection.style.width = '0px';
-            selection.style.height = '0px';
-            selection.style.left = '0px';
-            selection.style.top = '0px';
-            const rect = canvas.getBoundingClientRect();
-
-            const startX = e.clientX - rect.left;
-            const startY = e.clientY - rect.top;
-
-            selection.style.left = `${startX}px`;
-            selection.style.top = `${startY}px`;
-        }}}
-        
-        onpointermove={(e) => {
-            if(mode === 'manual' && mouseDown){
-                const rect = canvas.getBoundingClientRect();
-                const currentX = e.clientX - rect.left;
-                const currentY = e.clientY - rect.top;
-
-                const width = currentX - parseFloat(selection.style.left);
-                const height = currentY - parseFloat(selection.style.top);
-
-                selection.style.width = `${Math.abs(width)}px`;
-                selection.style.height = `${Math.abs(height)}px`;
-                selection.style.left = `${Math.min(currentX, parseFloat(selection.style.left))}px`;
-                selection.style.top = `${Math.min(currentY, parseFloat(selection.style.top))}px`;
-                console.log(selection.style.left, selection.style.top, selection.style.width, selection.style.height);
+    <canvas
+        bind:this={canvas}
+        class:blur-effect={loading && mode === "auto"}
+        onpointerdown={(e) => {
+            if (mode === "manual" && canvas && selection) {
+                mouseDown = true;
+                startSelection(canvas, selection, e.clientX, e.clientY);
             }
         }}
-        
+        onpointermove={(e) => {
+            if (mode === "manual" && mouseDown && canvas && selection) {
+                updateSelection(canvas, selection, e.clientX, e.clientY);
+            }
+        }}
         onpointerup={() => {
-            if(mode === 'manual'){
+            if (mode === "manual") {
                 mouseDown = false;
             }
         }}
-        ></canvas>
+    ></canvas>
     <div
         bind:this={selection}
         class="absolute top-0 left-0 w-0 h-0 pointer-events-none z-10 opacity-50 bg-blue-500"
-        class:backdrop-blur={loading && mode === 'manual'}
+        class:backdrop-blur={loading && mode === "manual"}
     ></div>
 </div>
 
