@@ -1,6 +1,5 @@
 <script lang="ts">
 import type { folder } from "@risuai/protocol/domain/database.ts";
-import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
 import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -10,7 +9,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { getCharImage } from "src/ts/character/image";
     import { exportChar } from "src/ts/character/cards/export";
     import { importCharacter } from "src/ts/character/cards/import";
-    import { MobileSearch, selectedCharID, MobileGUIStack } from "src/ts/core/stores.svelte";
+    import { MobileSearch, MobileGUIStack } from "src/ts/core/stores.svelte";
     import {
         MessageSquareIcon,
         PlusIcon,
@@ -34,7 +33,13 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { checkCharOrder } from "src/ts/character/order";
     import * as m from "src/paraglide/messages";
     import AirisuMascot from "../UI/AirisuMascot.svelte";
-    import { getSafeNavigatorLanguages } from 'src/ts/util/locale';
+    import { SvelteMap } from "svelte/reactivity";
+    import {
+        buildFilteredCharacters,
+        collectAvailableTags,
+        normalizeCharacterSearch,
+    } from "./characterList";
+    import type { CharacterSortMode, MobileCharacterListItem } from "./characterList";
 
     interface Props {
         endGrid?: () => void;
@@ -43,14 +48,12 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     }
 
     let { endGrid = () => {}, search, hideTrash = false }: Props = $props();
-
-    type MobileCharacterListItem = SqlCharacterListItem & {
-        tags: string[];
-        createdTime?: number;
-    };
+    void hideTrash;
 
     const settingsKeys = ["characterOrder"] as const;
-    const settingsDefaults = { characterOrder: [] as (string | folder)[] };
+    const settingsDefaults: { characterOrder: (string | folder)[] } = {
+        characterOrder: [],
+    };
     const settingsQuery = createSqlQuery({
         query: async () => {
             trackSettingKeys(settingsKeys);
@@ -65,10 +68,10 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 
     const charactersQuery = createSqlQuery({
         domains: ["character"],
-        query: async () => {
+        query: async (): Promise<MobileCharacterListItem[]> => {
             const sql = await getSqlStorage();
             const total = await sql.character.count();
-            if (total === 0) return [] as MobileCharacterListItem[];
+            if (total === 0) return [];
             const items = await sql.character.list({ offset: 0, limit: total });
             const docs = await sql.character.readMany(
                 items.map((item) => item.chaId),
@@ -87,13 +90,12 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     });
     const characterItems = $derived(charactersQuery.data ?? []);
 
-    const agoFormatter = new Intl.RelativeTimeFormat(getSafeNavigatorLanguages(), { style: 'short' });
     const ITEM_HEIGHT = 76; // Height per character row in px
     const OVERSCAN = 4; // Extra items to render above/below viewport
 
     // View settings
     let viewMode = $state<'list' | 'grid'>('list');
-    let sortMode = $state<'recent' | 'name' | 'chats' | 'newest'>('recent');
+    let sortMode = $state<CharacterSortMode>('recent');
     let selectedTag = $state<string>('');
     let selectedFolderId = $state<string>('all'); // 'all', 'none', or folder.id
     let showTrash = $state<boolean>(false);
@@ -105,68 +107,31 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     let scrollTop = $state(0);
     let viewportHeight = $state(600);
 
-    let normalizedSearch = $derived(normalizeSearch(search ?? $MobileSearch));
+    let normalizedSearch = $derived(normalizeCharacterSearch(search ?? $MobileSearch));
 
-    function normalizeSearch(value: string) {
-        return value.replace(/ /g, "").toLocaleLowerCase();
-    }
-
-    function makeAgoText(time: number) {
-        if (!time || time === 0) return "Unknown";
-        const diff = Date.now() - time;
-        if (diff < 60000) return "Just now";
-        if (diff < 3600000) {
-            const min = Math.floor(diff / 60000);
-            return agoFormatter.format(-min, 'minute');
+    /**
+     * Returns the localized display label for a character sort mode.
+     * 캐릭터 정렬 모드의 지역화된 표시 라벨을 반환합니다.
+     *
+     * @param mode - Active sort mode. 현재 정렬 모드입니다.
+     * @returns Human-readable sort label. 표시용 정렬 라벨입니다.
+     */
+    function getSortModeLabel(mode: CharacterSortMode): string {
+        switch (mode) {
+            case 'recent': return m.recent() || 'Recent';
+            case 'name': return m.name() || 'Name';
+            case 'chats': return m.Chat() || 'Chats';
+            default: return 'Newest';
         }
-        if (diff < 86400000) {
-            const hour = Math.floor(diff / 3600000);
-            return agoFormatter.format(-hour, 'hour');
-        }
-        if (diff < 604800000) {
-            const day = Math.floor(diff / 86400000);
-            return agoFormatter.format(-day, 'day');
-        }
-        if (diff < 2592000000) {
-            const week = Math.floor(diff / 604800000);
-            return agoFormatter.format(-week, 'week');
-        }
-        if (diff < 31536000000) {
-            const month = Math.floor(diff / 2592000000);
-            return agoFormatter.format(-month, 'month');
-        }
-        const year = Math.floor(diff / 31536000000);
-        return agoFormatter.format(-year, 'year');
     }
 
     // Extract all unique tags across non-deleted characters
-    let availableTags = $derived.by(() => {
-        const tagSet = new Set<string>();
-        for (const c of characterItems) {
-            if (c.trashTime) continue;
-            for (const t of c.tags) {
-                if (typeof t === 'string' && t.trim()) tagSet.add(t.trim());
-            }
-        }
-        return Array.from(tagSet).sort((a, b) => a.localeCompare(b));
-    });
-
-    // Available Folders
-    let availableFolders = $derived.by(() => {
-        const order = settings.characterOrder || [];
-        const folders: folder[] = [];
-        for (const item of order) {
-            if (typeof item === 'object' && item && 'data' in item && 'name' in item) {
-                folders.push(item as folder);
-            }
-        }
-        return folders;
-    });
+    let availableTags = $derived.by(() => collectAvailableTags(characterItems));
 
     let folderByCharId = $derived.by(() => {
-        const map = new Map<string, string>();
-        for (const item of settings.characterOrder || []) {
-            if (typeof item === 'object' && item && 'data' in item && 'id' in item) {
+        const map = new SvelteMap<string, string>();
+        for (const item of settings.characterOrder) {
+            if (typeof item !== 'string') {
                 for (const chaId of item.data) map.set(chaId, item.id);
             }
         }
@@ -179,89 +144,15 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     });
 
     // Main sorted & filtered characters list
-    let filteredChars = $derived.by(() => {
-        const chars = characterItems;
-        const result: Array<{
-            c: MobileCharacterListItem;
-            i: number;
-            name: string;
-            image: string;
-            chats: number;
-            interaction: number;
-            agoText: string;
-            tags: string[];
-            isGroup: boolean;
-            folderId?: string;
-        }> = [];
-
-        for (let i = 0; i < chars.length; i++) {
-            const c = chars[i];
-            const isTrash = Boolean(c.trashTime);
-
-            // Trash filter mode
-            if (showTrash) {
-                if (!isTrash) continue;
-            } else {
-                if (isTrash) continue;
-            }
-
-            // Tag filter
-            const charTags: string[] = c.tags;
-            if (selectedTag && !charTags.some(t => t.toLowerCase() === selectedTag.toLowerCase())) {
-                continue;
-            }
-
-            const folderId = folderByCharId.get(c.chaId);
-
-            // Folder filter
-            if (selectedFolderId !== 'all') {
-                if (selectedFolderId === 'none') {
-                    if (folderId) continue;
-                } else if (folderId !== selectedFolderId) {
-                    continue;
-                }
-            }
-
-            // Search query filter
-            const charName = c.name || "Unnamed";
-            if (normalizedSearch && !normalizeSearch(charName).includes(normalizedSearch)) {
-                continue;
-            }
-
-            result.push({
-                c,
-                i,
-                name: charName,
-                image: c.image ?? '',
-                chats: 0,
-                interaction: c.lastInteraction || 0,
-                agoText: makeAgoText(c.lastInteraction || 0),
-                tags: charTags,
-                isGroup: c.type === 'group',
-                folderId,
-            });
-        }
-
-        // Sorting
-        result.sort((a, b) => {
-            switch (sortMode) {
-                case 'name':
-                    return a.name.localeCompare(b.name);
-                case 'chats':
-                    return b.chats - a.chats;
-                case 'newest':
-                    return (b.c.createdTime || b.i) - (a.c.createdTime || a.i);
-                case 'recent':
-                default:
-                    if (a.interaction === b.interaction) {
-                        return a.name.localeCompare(b.name);
-                    }
-                    return b.interaction - a.interaction;
-            }
-        });
-
-        return result;
-    });
+    let filteredChars = $derived.by(() => buildFilteredCharacters({
+        items: characterItems,
+        showTrash,
+        selectedTag,
+        selectedFolderId,
+        normalizedSearch,
+        sortMode,
+        folderByCharId,
+    }));
 
     let totalCount = $derived(filteredChars.length);
     let startIndex = $derived(Math.max(0, Math.floor(scrollTop / ITEM_HEIGHT) - OVERSCAN));
@@ -291,8 +182,9 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     let bottomOffsetY = $derived(Math.max(0, (totalCount - endIndex) * ITEM_HEIGHT));
 
     function handleScroll(e: Event) {
-        const target = e.currentTarget as HTMLDivElement;
-        scrollTop = target.scrollTop;
+        if (e.currentTarget instanceof HTMLDivElement) {
+            scrollTop = e.currentTarget.scrollTop;
+        }
     }
 
     async function handleDuplicateChar(charIndex: number) {
@@ -314,7 +206,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     }
 
     async function handleRestoreChar(charIndex: number) {
-        const char = characterItems[charIndex];
+        const char = characterItems.at(charIndex);
         if (char) {
             const sql = await getSqlStorage();
             await sql.character.update(char.chaId, { trashTime: 0 });
@@ -411,9 +303,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                     >
                         <ArrowUpDownIcon size={14} />
                         <span class="text-[11px] font-medium hidden xs:inline">
-                            {sortMode === 'recent' ? (m.recent() || 'Recent') :
-                             sortMode === 'name' ? (m.name() || 'Name') :
-                             sortMode === 'chats' ? (m.Chat() || 'Chats') : 'Newest'}
+                            {getSortModeLabel(sortMode)}
                         </span>
                     </button>
 
@@ -489,7 +379,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                 >
                     # All
                 </button>
-                {#each availableTags as tag}
+                {#each availableTags as tag (tag)}
                     <button
                         onclick={() => { selectedTag = selectedTag === tag ? '' : tag; }}
                         class="px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 transition-colors border"
@@ -596,7 +486,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                 {#if topOffsetY > 0}
                     <div style="height: {topOffsetY}px; flex-shrink: 0; width: 100%;"></div>
                 {/if}
-                {#each visibleItems as { item: char, index } (char.c.chaId || char.c)}
+                {#each visibleItems as { item: char } (char.c.chaId || char.c)}
                     <!-- Character Row -->
                     <div
                         role="button"
@@ -605,14 +495,14 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                         style="height: {ITEM_HEIGHT}px; min-height: {ITEM_HEIGHT}px; box-sizing: border-box;"
                         onclick={() => {
                             if (!showTrash) {
-                                changeChar(char.i);
+                                void changeChar(char.i);
                                 endGrid();
                             }
                         }}
                         onkeydown={(e) => {
                             if (e.key === 'Enter' || e.key === ' ') {
                                 if (!showTrash) {
-                                    changeChar(char.i);
+                                    void changeChar(char.i);
                                     endGrid();
                                 }
                             }
@@ -699,7 +589,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
         <!-- GRID VIEW (Masonry Layout with Natural Automatic Image Ratios) -->
         {:else}
             <div class="w-full h-full overflow-y-auto p-2.5 pb-24 flex gap-2.5 items-start">
-                {#each columns as col}
+                {#each columns as col, columnIndex (columnIndex)}
                     <div class="flex-1 flex flex-col gap-2.5 min-w-0">
                         {#each col as char (char.c.chaId || char.i)}
                             <div
@@ -708,14 +598,14 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                                 class="group relative w-full overflow-hidden rounded-2xl border border-darkborderc bg-darkbg/60 block transition-all shadow-xs hover:border-textcolor/40 active:scale-[0.98] cursor-pointer"
                                 onclick={() => {
                                     if (!showTrash) {
-                                        changeChar(char.i);
+                                        void changeChar(char.i);
                                         endGrid();
                                     }
                                 }}
                                 onkeydown={(e) => {
                                     if (e.key === 'Enter' || e.key === ' ') {
                                         if (!showTrash) {
-                                            changeChar(char.i);
+                                            void changeChar(char.i);
                                             endGrid();
                                         }
                                     }
@@ -766,7 +656,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                                     onclick={(e) => {
                                         e.stopPropagation();
                                         if (showTrash) {
-                                            handleRestoreChar(char.i);
+                                            void handleRestoreChar(char.i);
                                         } else {
                                             activeActionMenuChar = { item: char.c, index: char.i };
                                         }
@@ -910,7 +800,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
                     <button
                         onclick={() => {
                             if (activeActionMenuChar) {
-                                changeChar(activeActionMenuChar.index);
+                                void changeChar(activeActionMenuChar.index);
                                 activeActionMenuChar = null;
                                 endGrid();
                             }

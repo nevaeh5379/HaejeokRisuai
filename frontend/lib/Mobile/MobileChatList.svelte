@@ -218,7 +218,7 @@
             const memberIds = groupChar.characters;
             const docs = await sql.character.readMany(memberIds, ["firstMessage"]);
             const firstMessages = new Map(
-                docs.map((d) => [d.chaId, d.firstMessage ?? ""]),
+                docs.map((d) => [d.chaId, d.firstMessage]),
             );
             const initialMessages = memberIds.map((c) => ({
                 chatId: v4(),
@@ -237,7 +237,7 @@
     }
 
     function handleSelectChat(chatIndex: number) {
-        changeChatTo(chatIndex);
+        void changeChatTo(chatIndex);
         $MobileSideBar = 0; // Return to chat!
     }
 
@@ -245,7 +245,7 @@
         activeActionChat = null;
         const newName = await alertInput(m.name() || "Rename Chat", undefined, currentName);
         if (!newName || !newName.trim()) return;
-        const chat = chats[chatIndex];
+        const chat = chats.at(chatIndex);
         if (!chat?.id) return;
         const sql = await getSqlStorage();
         await sql.chat.update(chat.id, { name: newName.trim() });
@@ -261,7 +261,7 @@
         }
     }
 
-    async function handleBranchGraph(chat: SqlChatListItem) {
+    function handleBranchGraph(chat: SqlChatListItem) {
         activeActionChat = null;
         if (!chat.id) return;
         alertStore.set({
@@ -285,7 +285,7 @@
             return;
         }
         if (!await alertConfirm(`Delete this chat? (${chatName})`)) return;
-        const chat = chats[chatIndex];
+        const chat = chats.at(chatIndex);
         if (!chat?.id) return;
         const isDeletingCurrent = chat.id === activeSelection.chatId;
         const sql = await getSqlStorage();
@@ -308,7 +308,7 @@
      */
     async function handleMoveToFolder(chatIndex: number) {
         activeActionChat = null;
-        const chat = chats[chatIndex];
+        const chat = chats.at(chatIndex);
         if (!chat?.id) return;
 
         const options: string[] = [
@@ -323,7 +323,7 @@
         if (sel === 0) {
             await sql.chat.update(chat.id, { folderId: null });
         } else {
-            const folder = folders[sel - 1];
+            const folder = folders.at(sel - 1);
             if (folder) {
                 await sql.chat.update(chat.id, { folderId: folder.id });
             }

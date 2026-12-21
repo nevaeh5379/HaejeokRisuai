@@ -37,7 +37,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
     } from "src/ts/core/stores.svelte";
     import { displayController } from "src/ts/chatRender";
     import { mobileSettingsReturnChar } from "src/ts/character/stores.svelte";
-    import { isTauriMacOS, isTauriWindows } from "src/ts/core/platform";
+    import { isTauriMacOS } from "src/ts/core/platform";
     import { windowDragRegion } from "src/ts/desktop/nativeWindowChrome";
     import { preloadChatSidebarPanel } from '../SideBars/sidebarPanelLoaders';
     import { getCharImage } from "src/ts/character/image";
@@ -77,10 +77,19 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
         query: async () => {
             const sql = await getSqlStorage();
             const active = await sql.preset.active.get();
-            const targetId = active?.id ?? (await sql.preset.list({ offset: 0, limit: 1 }))[0]?.id ?? null;
-            return targetId
-                ? { ...(await sql.preset.read(targetId, "name", "aiModel")), id: targetId }
-                : null;
+            if (active) {
+                return {
+                    ...(await sql.preset.read(active.id, "name", "aiModel")),
+                    id: active.id,
+                };
+            }
+            const first = await sql.preset.list({ offset: 0, limit: 1 });
+            if (first.length === 0) return null;
+            const firstId = first[0].id;
+            return {
+                ...(await sql.preset.read(firstId, "name", "aiModel")),
+                id: firstId,
+            };
         },
     });
 
@@ -93,29 +102,69 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
         ''
     );
 
-    let settingsMenuTitle = $derived.by(() => {
-        if ($SettingsMenuIndex === 1 && $mobileBotTargetStore?.title) {
-            return $mobileBotTargetStore.title;
-        }
-        switch ($SettingsMenuIndex) {
+    /**
+     * Resolves titles for primary mobile settings menu entries.
+     * 기본 모바일 설정 메뉴 항목의 제목을 반환합니다.
+     *
+     * @param index - Settings menu index. 설정 메뉴 인덱스입니다.
+     * @returns Matching title or null. 일치하는 제목 또는 null입니다.
+     */
+    function getPrimarySettingsTitle(index: number): string | null {
+        switch (index) {
             case 0: return `${m.data()} & ${m.backup()}`;
             case 1: return m.chatBot();
             case 2: return m.otherBots();
             case 3: return m.display();
             case 4: return m.plugin();
+            default: return null;
+        }
+    }
+
+    /**
+     * Resolves titles for secondary mobile settings menu entries.
+     * 보조 모바일 설정 메뉴 항목의 제목을 반환합니다.
+     *
+     * @param index - Settings menu index. 설정 메뉴 인덱스입니다.
+     * @returns Matching title or null. 일치하는 제목 또는 null입니다.
+     */
+    function getSecondarySettingsTitle(index: number): string | null {
+        switch (index) {
             case 6: return m.advancedSettings();
             case 7: return m.community();
             case 8: return m.globalLoreBook();
             case 9: return m.globalRegexScript();
             case 10: return m.language();
             case 11: return m.accessibility();
+            default: return null;
+        }
+    }
+
+    /**
+     * Resolves titles for tertiary mobile settings menu entries.
+     * 세부 모바일 설정 메뉴 항목의 제목을 반환합니다.
+     *
+     * @param index - Settings menu index. 설정 메뉴 인덱스입니다.
+     * @returns Matching title or null. 일치하는 제목 또는 null입니다.
+     */
+    function getTertiarySettingsTitle(index: number): string | null {
+        switch (index) {
             case 12: return m.persona();
             case 13: return m.promptTemplate();
             case 14: return m.modules();
             case 15: return m.hotkey();
             case 77: return m.supporterThanks();
-            default: return m.settings();
+            default: return null;
         }
+    }
+
+    let settingsMenuTitle = $derived.by(() => {
+        if ($SettingsMenuIndex === 1 && $mobileBotTargetStore?.title) {
+            return $mobileBotTargetStore.title;
+        }
+        return getPrimarySettingsTitle($SettingsMenuIndex)
+            ?? getSecondarySettingsTitle($SettingsMenuIndex)
+            ?? getTertiarySettingsTitle($SettingsMenuIndex)
+            ?? m.settings();
     });
 
     let sidebarTitle = $derived.by(() => {
@@ -148,7 +197,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
         }
     }
 
-    async function handleBranchGraph() {
+    function handleBranchGraph() {
         chatQuickMenuOpen = false;
         const chatId = activeSelection.chatId;
         if (!chatId) return;
@@ -167,9 +216,9 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
             const messages = await sql.message.list(chatId);
             await deleteChatMessages(
                 chatId,
-                messages
-                    .map((m) => m.chatId)
-                    .filter((id): id is string => Boolean(id)),
+                messages.flatMap((message) =>
+                    message.chatId ? [message.chatId] : [],
+                ),
             );
             displayController.reload();
         }
