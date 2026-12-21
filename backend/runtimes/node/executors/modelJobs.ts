@@ -149,9 +149,19 @@ function isRunningModelJobActive(
   return !job.controller.signal.aborted;
 }
 
+const SAFE_JOB_ID_REGEX = /^[a-zA-Z0-9_-]+$/;
+
 /** Resolves the journal file path for a job. 잡의 저널 파일 경로를 반환한다. */
 function journalPathFor(root: string, jobId: string): string {
-  return path.join(root, `${jobId}.journal`);
+  if (!SAFE_JOB_ID_REGEX.test(jobId)) {
+    throw new Error("Invalid model job ID");
+  }
+  const resolvedRoot = path.resolve(root);
+  const candidate = path.resolve(resolvedRoot, `${jobId}.journal`);
+  if (!candidate.startsWith(`${resolvedRoot}${path.sep}`)) {
+    throw new Error("Invalid model job journal path");
+  }
+  return candidate;
 }
 
 /** Loads the metadata sidecar, ignoring first-run and damaged files. 사이드카를 읽으며 최초 실행 또는 손상 파일은 무시한다. */
@@ -190,6 +200,7 @@ function findRecord(
   context: ModelJobContext,
   jobId: string,
 ): DurableModelJobRecord | null {
+  if (!SAFE_JOB_ID_REGEX.test(jobId)) return null;
   return context.records.find((record) => record.id === jobId) || null;
 }
 
@@ -552,14 +563,14 @@ async function deleteJobRecord(
 ): Promise<MutationJobResult> {
   const record = findRecord(context, jobId);
   if (!record) return { error: "Job not found", httpStatus: 404 };
-  const active = context.activeJobs.get(jobId);
+  const active = context.activeJobs.get(record.id);
   if (active) {
     active.controller.abort();
     return { success: true, aborted: true };
   }
-  context.records = context.records.filter((item) => item.id !== jobId);
+  context.records = context.records.filter((item) => item.id !== record.id);
   try {
-    await fsp.unlink(journalPathFor(context.root, jobId));
+    await fsp.unlink(journalPathFor(context.root, record.id));
   } catch {
     /* already gone */
   }
@@ -653,7 +664,7 @@ async function streamJournal(
   if (!record) {
     return Response.json({ error: "Job not found" }, { status: 404 });
   }
-  return streamResponse((sink) => pumpJournal(context, jobId, signal, sink), {
+  return streamResponse((sink) => pumpJournal(context, record.id, signal, sink), {
     headers: buildStreamHeaders(record),
   });
 }

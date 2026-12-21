@@ -31,7 +31,15 @@ async function handleWorkerMessage(
 
   const payload = event.data;
   try {
-    const request = new Request(payload.url, {
+    const parsedUrl = new URL(payload.url, "http://risuai.local");
+    if (
+      !parsedUrl.pathname.startsWith("/api/") ||
+      parsedUrl.pathname.includes("..")
+    ) {
+      throw new Error("Unsupported worker request path");
+    }
+    const safeUrl = `http://risuai.local${parsedUrl.pathname}${parsedUrl.search}`;
+    const request = new Request(safeUrl, {
       method: payload.method,
       headers: payload.headers,
       body: payload.body ?? undefined,

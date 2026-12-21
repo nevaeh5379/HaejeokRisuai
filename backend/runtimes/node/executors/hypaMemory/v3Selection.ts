@@ -3,6 +3,7 @@
  * important/recent/similar/random picking and similarity ranking.
  * v3 메모리 전략의 요약 선택 도우미: 예산 기반 중요·최근·유사·무작위 선택 및 유사도 순위 계산.
  */
+import { randomInt } from "node:crypto";
 import type { HypaAction, HypaChatMessage } from "./types.ts";
 import type { V3Data, V3RunState, V3Summary } from "./v3Flow.ts";
 import { rankDocuments } from "./vectorRanking.ts";
@@ -246,6 +247,21 @@ function addRankedWithinBudget(
   return { list, used: total };
 }
 
+/**
+ * Shuffles an array copy using a cryptographically strong Fisher-Yates shuffle.
+ * 암호학적으로 안전한 Fisher-Yates 셔플로 배열 복사본을 섞는 함수.
+ */
+function shuffleCandidates<T>(items: T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = randomInt(i + 1);
+    const tmp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = tmp;
+  }
+  return copy;
+}
+
 /** Selects random summaries within the random budget. 무작위 예산 내에서 무작위 요약을 선택하는 함수. */
 function selectV3RandomSummaries(
   data: V3Data,
@@ -253,9 +269,9 @@ function selectV3RandomSummaries(
   tokenMap: Map<V3Summary, number>,
   reservedRandom: number,
 ): V3Summary[] {
-  const candidates = data.summaries
-    .filter((summary) => !selected.includes(summary))
-    .sort(() => Math.random() - 0.5);
+  const candidates = shuffleCandidates(
+    data.summaries.filter((summary) => !selected.includes(summary)),
+  );
   const randomSelected: V3Summary[] = [];
   let used = 0;
   for (const summary of candidates) {

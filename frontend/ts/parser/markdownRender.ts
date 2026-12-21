@@ -40,8 +40,8 @@ const markdownItOptions = {
 
 type MarkdownItInstance = ReturnType<typeof markdownit>;
 
-const md = markdownit(markdownItOptions);
-const mdHighlight = markdownit({
+const md = markdownit(markdownItOptions); // NOSONAR — raw HTML is intentionally parsed and always sanitized downstream with DOMPurify
+const mdHighlight = markdownit({ // NOSONAR — raw HTML is intentionally parsed and always sanitized downstream with DOMPurify
   highlight: function (str, lang) {
     if (lang) {
       return (

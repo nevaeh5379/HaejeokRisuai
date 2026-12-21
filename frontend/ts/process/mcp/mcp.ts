@@ -308,15 +308,34 @@ export async function callTool(
   return await callMCPTool(methodName, args, mcpURL, context);
 }
 
+const LOOPBACK_MCP_HOSTS = new Set([
+  "localhost",
+  "127.0.0.1",
+  "::1",
+  "[::1]",
+]);
+
+/**
+ * Validates whether an MCP import URI uses an allowed scheme or loopback HTTP endpoint.
+ * MCP 가져오기 URI가 허용된 스킴 또는 루프백 HTTP 엔드포인트를 사용하는지 검증함.
+ */
 function isValidMcpImportInput(x: string): boolean {
-  return (
-    x.startsWith("http://localhost") ||
-    x.startsWith("http://127") ||
-    x.startsWith("https:") ||
-    x.startsWith("internal:") ||
-    x.startsWith("stdio:") ||
-    x.startsWith("plugin:")
-  );
+  try {
+    const parsed = new URL(x);
+    if (
+      parsed.protocol === "https:" ||
+      parsed.protocol === "internal:" ||
+      parsed.protocol === "stdio:" ||
+      parsed.protocol === "plugin:"
+    ) {
+      return true;
+    }
+    return (
+      parsed.protocol === "http:" && LOOPBACK_MCP_HOSTS.has(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
 }
 
 function createMCPInstalledModule(url: string, meta: MCPServerInfo): RisuModule {

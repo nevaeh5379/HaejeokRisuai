@@ -35,20 +35,34 @@ export interface ChatTabsSnapshot {
 
 const MAX_CHAT_GROUPS = 2;
 
-function createGroupId(): string {
+let fallbackIdCounter = 0;
+
+/**
+ * Creates a unique chat tab or group identifier using Web Crypto with a monotonic fallback.
+ * Web Crypto를 우선 사용하고 단조 증가 폴백으로 고유한 채팅 탭/그룹 식별자를 생성함.
+ */
+function createTabEntityId(prefix: string): string {
   try {
     return globalThis.crypto.randomUUID();
   } catch {
-    return `chat-group-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    // Fall back to getRandomValues or monotonic counter when randomUUID is unavailable.
+  }
+  try {
+    const bytes = new Uint32Array(2);
+    globalThis.crypto.getRandomValues(bytes);
+    return `${prefix}-${Date.now()}-${bytes[0].toString(36)}${bytes[1].toString(36)}`;
+  } catch {
+    fallbackIdCounter += 1;
+    return `${prefix}-${Date.now()}-${fallbackIdCounter}`;
   }
 }
 
+function createGroupId(): string {
+  return createTabEntityId("chat-group");
+}
+
 function createTabId(): string {
-  try {
-    return globalThis.crypto.randomUUID();
-  } catch {
-    return `chat-tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  }
+  return createTabEntityId("chat-tab");
 }
 
 /**

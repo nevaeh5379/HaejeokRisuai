@@ -74,7 +74,10 @@ export function createSystemRootRoutes() {
     const clientIP =
       c.req.header("x-forwarded-for") || getClientAddress(c) || "Unknown IP";
     const timestamp = new Date().toISOString();
-    console.log(`[Server] ${timestamp} | Connection from: ${clientIP}`);
+    const safeClientIP = clientIP
+      .replace(/[^0-9A-Za-z.:, -]/g, "_")
+      .slice(0, 128);
+    console.log(`[Server] ${timestamp} | Connection from: ${safeClientIP}`);
 
     try {
       const mainIndex = await readFile(

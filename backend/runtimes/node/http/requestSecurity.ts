@@ -55,11 +55,13 @@ function isForwardedProtoSecure(headers: Headers): boolean {
 }
 
 function isLoopbackAddress(address: string): boolean {
+  const normalized = address.startsWith("::ffff:")
+    ? address.slice("::ffff:".length)
+    : address;
   return (
-    address === "127.0.0.1" ||
-    address === "::1" ||
-    address === "::ffff:127.0.0.1" ||
-    address === "localhost"
+    normalized === "127.0.0.1" ||
+    normalized === "::1" ||
+    normalized === "localhost"
   );
 }
 

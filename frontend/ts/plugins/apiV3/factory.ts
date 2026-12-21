@@ -190,11 +190,7 @@ export class SandboxHost {
           args: sanitizedArgs,
         };
         const transferables = collectTransferables(message);
-        this.iframe.contentWindow?.postMessage(
-          message,
-          "*",
-          transferables,
-        );
+        this.iframe.contentWindow?.postMessage(message, "*", transferables); // NOSONAR — sandboxed srcdoc iframe has opaque null origin; "*" is the only valid targetOrigin
       });
     };
     this.callbackWrapperCache.set(refId, wrapper);

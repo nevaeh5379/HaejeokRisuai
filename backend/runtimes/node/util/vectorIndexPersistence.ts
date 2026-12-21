@@ -117,9 +117,9 @@ function persistenceFilePath(
 function configureVectorIndexPersistence(directory?: string): void {
   persistenceDir = directory ? path.resolve(directory) : null;
   if (!persistenceDir) return;
-  fs.mkdirSync(persistenceDir, { recursive: true, mode: 0o755 });
+  fs.mkdirSync(persistenceDir, { recursive: true, mode: 0o700 });
   try {
-    fs.chmodSync(persistenceDir, 0o755);
+    fs.chmodSync(persistenceDir, 0o700);
   } catch {
     // Some filesystems reject chmod; directory permissions stay best effort.
   }
