@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { JsonObject } from "../../protocol/json.ts";
 
 export type LocalBackupMode = "native" | "compatible" | "partial";
@@ -80,12 +81,29 @@ function parseNonNegativeSafeInteger(value: unknown): number | null {
   return value;
 }
 
-const EXPORT_JOB_STATUSES: readonly LocalBackupExportJobStatus[] = [
+const nonNegativeSafeIntSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(Number.MAX_SAFE_INTEGER);
+
+const EXPORT_JOB_STATUSES = [
   "pending",
   "streaming",
   "complete",
   "error",
-];
+] as const;
+
+const localBackupProgressSchema = z.object({
+  stage: z.enum(LOCAL_BACKUP_PROGRESS_STAGES),
+  current: nonNegativeSafeIntSchema.optional(),
+  total: nonNegativeSafeIntSchema.optional(),
+});
+
+const exportJobCompletionSchema = z.object({
+  status: z.enum(EXPORT_JOB_STATUSES),
+  error: z.string().nullable().optional(),
+});
 
 function parseExportJobStatus(
   value: unknown,
@@ -95,31 +113,9 @@ function parseExportJobStatus(
   return match ?? null;
 }
 
-function parseProgressStage(value: unknown): LocalBackupProgressStage | null {
-  if (typeof value !== "string") return null;
-  const match = LOCAL_BACKUP_PROGRESS_STAGES.find((stage) => stage === value);
-  return match ?? null;
-}
-
-function parseOptionalCount(value: unknown): number | null | undefined {
-  if (value === undefined) return undefined;
-  return parseNonNegativeSafeInteger(value);
-}
-
 function parseProgress(value: unknown): LocalBackupProgress | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  if (!("stage" in value) || !("current" in value) || !("total" in value)) {
-    return null;
-  }
-  const { stage, current, total } = value;
-  const parsedStage = parseProgressStage(stage);
-  if (parsedStage === null) return null;
-  const parsedCurrent = parseOptionalCount(current);
-  const parsedTotal = parseOptionalCount(total);
-  if (parsedCurrent === null || parsedTotal === null) return null;
-  return { stage: parsedStage, current: parsedCurrent, total: parsedTotal };
+  const parsed = localBackupProgressSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 export function validateLocalBackupDatabaseStreamSession(
@@ -323,26 +319,11 @@ export function validateLocalBackupExportJobCompletion(
   return completion;
 }
 
-function parseOptionalError(
-  value: unknown,
-): string | null | undefined {
-  if (value === undefined || value === null) return value;
-  if (typeof value !== "string") return null;
-  return value;
-}
-
 function parseExportJobCompletion(
   value: unknown,
 ): LocalBackupExportJobCompletion | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  if (!("status" in value) || !("error" in value)) return null;
-  const status = parseExportJobStatus(value.status);
-  if (status === null) return null;
-  const error = parseOptionalError(value.error);
-  if (error === null) return null;
-  return { status, error };
+  const parsed = exportJobCompletionSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 export type LocalBackupImportJobStatus =
@@ -391,13 +372,27 @@ export interface LocalBackupImportJobCompletion {
   recordCount?: number;
 }
 
-const LOCAL_BACKUP_IMPORT_STATUSES: LocalBackupImportJobStatus[] = [
+const LOCAL_BACKUP_IMPORT_STATUSES = [
   "pending",
   "uploading",
   "restoring",
   "complete",
   "error",
-];
+] as const;
+
+const importProgressSchema = z.object({
+  stage: z.enum(LOCAL_BACKUP_IMPORT_PROGRESS_STAGES),
+  current: nonNegativeSafeIntSchema.optional(),
+  total: nonNegativeSafeIntSchema.optional(),
+  detail: z.string().optional(),
+});
+
+const importJobCompletionSchema = z.object({
+  status: z.enum(LOCAL_BACKUP_IMPORT_STATUSES),
+  error: z.string().nullable().optional(),
+  revision: nonNegativeSafeIntSchema.optional(),
+  recordCount: nonNegativeSafeIntSchema.optional(),
+});
 
 function parseImportJobStatus(
   value: unknown,
@@ -407,65 +402,11 @@ function parseImportJobStatus(
   return match ?? null;
 }
 
-function parseImportProgressStage(
-  value: unknown,
-): LocalBackupImportProgressStage | null {
-  if (typeof value !== "string") return null;
-  const match = LOCAL_BACKUP_IMPORT_PROGRESS_STAGES.find(
-    (stage) => stage === value,
-  );
-  return match ?? null;
-}
-
-interface ImportProgressKeyFields {
-  stage: unknown;
-  current: unknown;
-  total: unknown;
-  detail: unknown;
-}
-
-function parseImportProgressKeys(
-  value: unknown,
-): ImportProgressKeyFields | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  if (
-    !("stage" in value) ||
-    !("current" in value) ||
-    !("total" in value) ||
-    !("detail" in value)
-  ) {
-    return null;
-  }
-  const { stage, current, total, detail } = value;
-  return { stage, current, total, detail };
-}
-
-function parseImportProgressFields(
-  fields: ImportProgressKeyFields,
-): LocalBackupImportProgress | null {
-  const { stage, current, total, detail } = fields;
-  const parsedStage = parseImportProgressStage(stage);
-  if (parsedStage === null) return null;
-  const parsedCurrent = parseOptionalCount(current);
-  const parsedTotal = parseOptionalCount(total);
-  if (parsedCurrent === null || parsedTotal === null) return null;
-  if (detail !== undefined && typeof detail !== "string") return null;
-  return {
-    stage: parsedStage,
-    current: parsedCurrent,
-    total: parsedTotal,
-    detail,
-  };
-}
-
 function parseImportProgress(
   value: unknown,
 ): LocalBackupImportProgress | null {
-  const keys = parseImportProgressKeys(value);
-  if (keys === null) return null;
-  return parseImportProgressFields(keys);
+  const parsed = importProgressSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 export function validateLocalBackupImportJobCreated(
@@ -590,54 +531,9 @@ export function validateLocalBackupImportJobCompletion(
   return completion;
 }
 
-interface ImportCompletionKeyFields {
-  status: unknown;
-  error: unknown;
-  revision: unknown;
-  recordCount: unknown;
-}
-
-function parseImportCompletionKeys(
-  value: unknown,
-): ImportCompletionKeyFields | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  if (
-    !("status" in value) ||
-    !("error" in value) ||
-    !("revision" in value) ||
-    !("recordCount" in value)
-  ) {
-    return null;
-  }
-  const { status, error, revision, recordCount } = value;
-  return { status, error, revision, recordCount };
-}
-
-function parseImportCompletionFields(
-  fields: ImportCompletionKeyFields,
-): LocalBackupImportJobCompletion | null {
-  const { status, error, revision, recordCount } = fields;
-  const parsedStatus = parseImportJobStatus(status);
-  if (parsedStatus === null) return null;
-  const parsedError = parseOptionalError(error);
-  if (parsedError === null) return null;
-  const parsedRevision = parseOptionalCount(revision);
-  const parsedRecordCount = parseOptionalCount(recordCount);
-  if (parsedRevision === null || parsedRecordCount === null) return null;
-  return {
-    status: parsedStatus,
-    error: parsedError,
-    revision: parsedRevision,
-    recordCount: parsedRecordCount,
-  };
-}
-
 function parseImportJobCompletion(
   value: unknown,
 ): LocalBackupImportJobCompletion | null {
-  const keys = parseImportCompletionKeys(value);
-  if (keys === null) return null;
-  return parseImportCompletionFields(keys);
+  const parsed = importJobCompletionSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
