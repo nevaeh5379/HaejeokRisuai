@@ -13,13 +13,62 @@ import {
   isTauriMacOS,
   isTauriWindows,
 } from "../core/platform";
+import type { WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import type { WebviewOptions } from "@tauri-apps/api/webview";
+import type { WindowOptions } from "@tauri-apps/api/window";
+import {
+  buildTauriChatWorkspaceWindowUrl,
+  calculateDetachedWindowPlacement,
+  CHAT_WINDOW_LABEL_PREFIX,
+  createTransferId,
+  createWindowId,
+  findTauriWorkspaceWindowUnderCursor,
+  getCurrentChatWorkspaceWindowId,
+  isPointOutsideTauriWindow,
+  isWorkspaceWindowId,
+  parseTauriChatWorkspaceLaunch,
+} from "./tauriChatWindowGeometry";
+import type { TauriChatWindowPresentation } from "./tauriChatWindowGeometry";
+import {
+  cloneTab,
+  parseDragPayload,
+} from "./tauriChatDragPayload";
+import type { TauriChatDragPayload } from "./tauriChatDragPayload";
+import {
+  parseStoredTabsSnapshot,
+  parseStoredWorkspaceSnapshot,
+  readStoredJson,
+  removeStorage,
+  writeStorage,
+} from "./tauriChatWorkspaceStorage";
 
-const WINDOW_KIND_PARAM = "risuWindow";
-const WINDOW_ID_PARAM = "workspaceWindowId";
-const CHARACTER_NAME_PARAM = "characterName";
-const CHAT_NAME_PARAM = "chatName";
-const WORKSPACE_WINDOW_KIND = "chat-workspace";
-const CHAT_WINDOW_LABEL_PREFIX = "chat-window-";
+export {
+  resolveTauriOutsideTabDropAction,
+  parseTauriChatWorkspaceLaunch,
+  buildTauriChatWorkspaceWindowUrl,
+  getCurrentChatWorkspaceWindowId,
+  isPointOutsideTauriWindow,
+  findWorkspaceWindowAtPoint,
+  calculateDetachedWindowPlacement,
+  findTauriWorkspaceWindowUnderCursor,
+} from "./tauriChatWindowGeometry";
+export type {
+  TauriWorkspaceWindowHitBox,
+  TauriDetachedWindowPlacementInput,
+  TauriOutsideTabDropAction,
+  TauriChatWindowPresentation,
+  TauriChatWorkspaceLaunch,
+} from "./tauriChatWindowGeometry";
+export {
+  createTauriChatDragPayload,
+  serializeTauriChatDragPayload,
+  parseTauriChatDragPayload,
+  publishActiveTauriChatDragPayload,
+  getActiveTauriChatDragPayload,
+  clearActiveTauriChatDragPayload,
+} from "./tauriChatDragPayload";
+export type { TauriChatDragPayload } from "./tauriChatDragPayload";
+
 const WORKSPACE_STATE_EVENT = "risu://chat-workspace-state";
 const WORKSPACE_WINDOW_CLOSED_EVENT = "risu://chat-workspace-window-closed";
 const TAB_TRANSFER_ACK_EVENT = "risu://chat-workspace-tab-transfer-ack";
@@ -28,77 +77,7 @@ const DOCK_PREVIEW_EVENT = "risu://chat-workspace-dock-preview";
 const WORKSPACE_STORAGE_KEY = "risu:chat-workspace:v1";
 const WINDOW_STORAGE_PREFIX = "risu:chat-workspace-window:";
 const LAUNCH_STORAGE_PREFIX = "risu:chat-workspace-launch:";
-const ACTIVE_DRAG_STORAGE_KEY = "risu:chat-workspace-active-drag";
-const ACTIVE_DRAG_MAX_AGE_MS = 30_000;
 export const TAURI_CHAT_DRAG_MIME = "application/x-risu-chat-tab";
-
-interface PhysicalPoint {
-  x: number;
-  y: number;
-}
-interface PhysicalArea {
-  width: number;
-  height: number;
-}
-
-export interface TauriWorkspaceWindowHitBox {
-  id: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-export interface TauriDetachedWindowPlacementInput {
-  cursor: PhysicalPoint;
-  scaleFactor: number;
-  workAreaPosition: PhysicalPoint;
-  workAreaSize: PhysicalArea;
-  windowWidth: number;
-  windowHeight: number;
-}
-
-export type TauriOutsideTabDropAction =
-  "transfer" | "move-current-window" | "create-window";
-
-export function resolveTauriOutsideTabDropAction(
-  sourceWindowId: string,
-  tabCount: number,
-  targetWindowId: string | null,
-): TauriOutsideTabDropAction {
-  if (targetWindowId) return "transfer";
-  if (
-    sourceWindowId !== MAIN_CHAT_WORKSPACE_WINDOW_ID &&
-    sourceWindowId.startsWith(CHAT_WINDOW_LABEL_PREFIX) &&
-    tabCount === 1
-  ) {
-    return "move-current-window";
-  }
-
-  return "create-window";
-}
-
-export interface TauriChatWindowPresentation {
-  characterName?: string;
-  chatName?: string;
-}
-
-export interface TauriChatWorkspaceLaunch {
-  windowId: string;
-  presentation: TauriChatWindowPresentation;
-}
-
-export interface TauriChatDragPayload {
-  sourceWindowId: string;
-  sourceWindowLabel: string;
-  transferId: string;
-  tab: ChatTab;
-}
-
-interface StoredTauriChatDragPayload {
-  payload: TauriChatDragPayload;
-  startedAt: number;
-}
 
 interface TauriDockPreviewPayload {
   transferId: string;
@@ -111,214 +90,38 @@ interface TauriWorkspaceStatePayload {
   bounds?: ChatWorkspaceBounds;
 }
 
+type AuxiliaryWindowOptions = Omit<
+  WebviewOptions,
+  "x" | "y" | "width" | "height"
+> &
+  WindowOptions;
+
+interface AuxiliaryWindowRequest {
+  windowId: string;
+  tabs: ChatTabsSnapshot;
+  title: string;
+  presentation: TauriChatWindowPresentation;
+  bounds?: ChatWorkspaceBounds;
+}
+
+interface AuxiliaryWindowLayout {
+  appName: string;
+  placement: { x: number; y: number } | undefined;
+  width: number;
+  height: number;
+}
+
 const chatWindowManager = new ChatWindowManager();
-let runtimeCleanup: (() => void) | null = null;
+const runtimeState: { cleanup: (() => void) | null } = { cleanup: null };
 let dockPreviewTargetWindowId: string | null = null;
 let dockPreviewTransferId: string | null = null;
 let dockPreviewExpiryTimer: ReturnType<typeof setTimeout> | null = null;
 
-function cloneTab(tab: ChatTab): ChatTab {
-  return { ...tab, fileInput: [...tab.fileInput] };
-}
-
-function createWindowId(): string {
-  const random = Math.random().toString(36).slice(2, 8);
-  return `${CHAT_WINDOW_LABEL_PREFIX}${Date.now().toString(36)}-${random}`;
-}
-
-function createTransferId(): string {
-  return (
-    globalThis.crypto?.randomUUID?.() ??
-    `chat-transfer-${Date.now()}-${Math.random().toString(36).slice(2)}`
-  );
-}
-
-function isChatTab(value: unknown): value is ChatTab {
-  if (!value || typeof value !== "object") return false;
-  const tab = value as Partial<ChatTab>;
-  return (
-    typeof tab.id === "string" &&
-    tab.id.length > 0 &&
-    typeof tab.groupId === "string" &&
-    tab.groupId.length > 0 &&
-    typeof tab.characterId === "string" &&
-    tab.characterId.length > 0 &&
-    typeof tab.chatId === "string" &&
-    tab.chatId.length > 0 &&
-    typeof tab.unread === "boolean" &&
-    typeof tab.draft === "string" &&
-    typeof tab.translatedDraft === "string" &&
-    Array.isArray(tab.fileInput) &&
-    tab.fileInput.every((item) => typeof item === "string")
-  );
-}
-
-function isTauriChatDragPayload(value: unknown): value is TauriChatDragPayload {
-  if (!value || typeof value !== "object") return false;
-  const payload = value as Partial<TauriChatDragPayload>;
-  return (
-    typeof payload.sourceWindowId === "string" &&
-    payload.sourceWindowId.length > 0 &&
-    typeof payload.sourceWindowLabel === "string" &&
-    payload.sourceWindowLabel.length > 0 &&
-    typeof payload.transferId === "string" &&
-    payload.transferId.length > 0 &&
-    isChatTab(payload.tab)
-  );
-}
-
-export function parseTauriChatWorkspaceLaunch(
-  search: string,
-): TauriChatWorkspaceLaunch | null {
-  const params = new URLSearchParams(search);
-  if (params.get(WINDOW_KIND_PARAM) !== WORKSPACE_WINDOW_KIND) return null;
-  const windowId = params.get(WINDOW_ID_PARAM)?.trim();
-  if (!windowId || !windowId.startsWith(CHAT_WINDOW_LABEL_PREFIX)) return null;
-  return {
-    windowId,
-    presentation: {
-      characterName: params.get(CHARACTER_NAME_PARAM)?.trim() || undefined,
-      chatName: params.get(CHAT_NAME_PARAM)?.trim() || undefined,
-    },
-  };
-}
-
-export function buildTauriChatWorkspaceWindowUrl(
-  windowId: string,
-  pathname = "/",
-  presentation: TauriChatWindowPresentation = {},
-): string {
-  const params = new URLSearchParams({
-    [WINDOW_KIND_PARAM]: WORKSPACE_WINDOW_KIND,
-    [WINDOW_ID_PARAM]: windowId,
-  });
-  if (presentation.characterName) {
-    params.set(CHARACTER_NAME_PARAM, presentation.characterName);
+function persistWorkspaceManager(): void {
+  writeStorage(WORKSPACE_STORAGE_KEY, chatWindowManager.snapshot());
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("risu:workspace-menu-refresh"));
   }
-  if (presentation.chatName) params.set(CHAT_NAME_PARAM, presentation.chatName);
-  return `${pathname || "/"}?${params.toString()}`;
-}
-
-export function getCurrentChatWorkspaceWindowId(
-  search = typeof location === "undefined" ? "" : location.search,
-): string {
-  return (
-    parseTauriChatWorkspaceLaunch(search)?.windowId ??
-    MAIN_CHAT_WORKSPACE_WINDOW_ID
-  );
-}
-
-export function isPointOutsideTauriWindow(
-  cursor: PhysicalPoint,
-  contentPosition: PhysicalPoint,
-  contentSize: PhysicalArea,
-  margin = 0,
-): boolean {
-  return (
-    cursor.x < contentPosition.x - margin ||
-    cursor.x > contentPosition.x + contentSize.width + margin ||
-    cursor.y < contentPosition.y - margin ||
-    cursor.y > contentPosition.y + contentSize.height + margin
-  );
-}
-
-function isWorkspaceWindowId(id: string): boolean {
-  return (
-    id === MAIN_CHAT_WORKSPACE_WINDOW_ID ||
-    id.startsWith(CHAT_WINDOW_LABEL_PREFIX)
-  );
-}
-
-export function findWorkspaceWindowAtPoint(
-  cursor: PhysicalPoint,
-  windows: TauriWorkspaceWindowHitBox[],
-  sourceWindowId: string,
-): string | null {
-  const matches = windows.filter(
-    (window) =>
-      window.id !== sourceWindowId &&
-      isWorkspaceWindowId(window.id) &&
-      cursor.x >= window.x &&
-      cursor.x <= window.x + window.width &&
-      cursor.y >= window.y &&
-      cursor.y <= window.y + window.height,
-  );
-  if (matches.length === 0) return null;
-
-  // Auxiliary windows are usually layered above the main window. Prefer them
-  // when native bounds overlap, then prefer the smaller (more specific) window.
-  matches.sort((a, b) => {
-    const aMain = a.id === MAIN_CHAT_WORKSPACE_WINDOW_ID ? 1 : 0;
-    const bMain = b.id === MAIN_CHAT_WORKSPACE_WINDOW_ID ? 1 : 0;
-    if (aMain !== bMain) return aMain - bMain;
-    return a.width * a.height - b.width * b.height;
-  });
-  return matches[0].id;
-}
-
-export async function findTauriWorkspaceWindowUnderCursor(
-  sourceWindowId = getCurrentChatWorkspaceWindowId(),
-): Promise<string | null> {
-  if (!isTauri) return null;
-  const [{ getAllWebviewWindows }, { cursorPosition }] = await Promise.all([
-    import("@tauri-apps/api/webviewWindow"),
-    import("@tauri-apps/api/window"),
-  ]);
-  const cursor = await cursorPosition();
-  const windows = (await getAllWebviewWindows()).filter(
-    (window) =>
-      window.label !== sourceWindowId && isWorkspaceWindowId(window.label),
-  );
-  const hitBoxes = (
-    await Promise.all(
-      windows.map(
-        async (window): Promise<TauriWorkspaceWindowHitBox | null> => {
-          try {
-            const [position, size] = await Promise.all([
-              window.outerPosition(),
-              window.outerSize(),
-            ]);
-            return {
-              id: window.label,
-              x: position.x,
-              y: position.y,
-              width: size.width,
-              height: size.height,
-            };
-          } catch {
-            return null;
-          }
-        },
-      ),
-    )
-  ).filter((window): window is TauriWorkspaceWindowHitBox => window !== null);
-  return findWorkspaceWindowAtPoint(cursor, hitBoxes, sourceWindowId);
-}
-
-export function calculateDetachedWindowPlacement(
-  input: TauriDetachedWindowPlacementInput,
-): { x: number; y: number } {
-  const scale =
-    Number.isFinite(input.scaleFactor) && input.scaleFactor > 0
-      ? input.scaleFactor
-      : 1;
-  const cursorX = input.cursor.x / scale;
-  const cursorY = input.cursor.y / scale;
-  const workX = input.workAreaPosition.x / scale;
-  const workY = input.workAreaPosition.y / scale;
-  const workWidth = input.workAreaSize.width / scale;
-  const workHeight = input.workAreaSize.height / scale;
-
-  // Keep the grabbed tab/header close to the pointer instead of placing the
-  // pointer on the exact top-left corner of the detached window.
-  const desiredX = cursorX - 140;
-  const desiredY = cursorY - 18;
-  const maxX = Math.max(workX, workX + workWidth - input.windowWidth);
-  const maxY = Math.max(workY, workY + workHeight - input.windowHeight);
-  return {
-    x: Math.round(Math.min(Math.max(desiredX, workX), maxX)),
-    y: Math.round(Math.min(Math.max(desiredY, workY), maxY)),
-  };
 }
 
 async function getDetachedWindowPlacement(
@@ -403,7 +206,7 @@ async function emitDockPreview(
 export async function updateTauriChatDockPreview(
   payload: TauriChatDragPayload,
 ): Promise<string | null> {
-  if (!isTauri || !isTauriChatDragPayload(payload)) return null;
+  if (!isTauri || !parseDragPayload(payload)) return null;
   const targetWindowId = await findTauriWorkspaceWindowUnderCursor(
     payload.sourceWindowId,
   );
@@ -467,155 +270,38 @@ function setCurrentWindowDockPreview(payload: TauriDockPreviewPayload): void {
   delete root.dataset.risuChatDockPreviewTransfer;
 }
 
-export function createTauriChatDragPayload(
-  tab: ChatTab,
-  sourceWindowId = getCurrentChatWorkspaceWindowId(),
-): TauriChatDragPayload {
-  return {
-    sourceWindowId,
-    sourceWindowLabel: sourceWindowId,
-    transferId: createTransferId(),
-    tab: cloneTab(tab),
-  };
+/**
+ * Resolves the app display name used in auxiliary window titles.
+ * 보조 창 제목에 사용되는 앱 표시 이름을 해석합니다.
+ */
+async function resolveWindowAppName(): Promise<string> {
+  // Window titles use the Windows display language, independently of chat UI.
+  if (!isTauriWindows) return "HaejeokRisuai";
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("get_app_display_name");
 }
 
-export function serializeTauriChatDragPayload(
-  payload: TauriChatDragPayload,
-): string {
-  return JSON.stringify(payload);
-}
-
-export function parseTauriChatDragPayload(
-  value: string,
-): TauriChatDragPayload | null {
-  try {
-    const payload = JSON.parse(value) as unknown;
-    return isTauriChatDragPayload(payload) ? payload : null;
-  } catch {
-    return null;
-  }
-}
-
-export function publishActiveTauriChatDragPayload(
-  payload: TauriChatDragPayload,
-  startedAt = Date.now(),
-): void {
-  if (!isTauriChatDragPayload(payload)) return;
-  writeStorage(ACTIVE_DRAG_STORAGE_KEY, {
-    payload,
-    startedAt,
-  } satisfies StoredTauriChatDragPayload);
-}
-
-export function getActiveTauriChatDragPayload(
-  now = Date.now(),
-): TauriChatDragPayload | null {
-  const stored = readStorage<StoredTauriChatDragPayload>(
-    ACTIVE_DRAG_STORAGE_KEY,
-  );
-  if (
-    !stored ||
-    !isTauriChatDragPayload(stored.payload) ||
-    !Number.isFinite(stored.startedAt)
-  ) {
-    removeStorage(ACTIVE_DRAG_STORAGE_KEY);
-    return null;
-  }
-  if (
-    now - stored.startedAt > ACTIVE_DRAG_MAX_AGE_MS ||
-    now < stored.startedAt
-  ) {
-    removeStorage(ACTIVE_DRAG_STORAGE_KEY);
-    return null;
-  }
-  return { ...stored.payload, tab: cloneTab(stored.payload.tab) };
-}
-
-export function clearActiveTauriChatDragPayload(transferId?: string): void {
-  if (!transferId) {
-    removeStorage(ACTIVE_DRAG_STORAGE_KEY);
-    return;
-  }
-  const active = getActiveTauriChatDragPayload();
-  if (active?.transferId === transferId) removeStorage(ACTIVE_DRAG_STORAGE_KEY);
-}
-
-function readStorage<T>(key: string): T | null {
-  if (typeof localStorage === "undefined") return null;
-  try {
-    const value = localStorage.getItem(key);
-    return value ? (JSON.parse(value) as T) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeStorage(key: string, value: unknown): void {
-  if (typeof localStorage === "undefined") return;
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch (error) {
-    console.warn(
-      "[TauriChatWorkspace] Failed to persist workspace state",
-      error,
-    );
-  }
-}
-
-function removeStorage(key: string): void {
-  if (typeof localStorage === "undefined") return;
-  try {
-    localStorage.removeItem(key);
-  } catch {
-    /* ignore */
-  }
-}
-
-function persistWorkspaceManager(): void {
-  writeStorage(WORKSPACE_STORAGE_KEY, chatWindowManager.snapshot());
-  if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("risu:workspace-menu-refresh"));
-  }
-}
-
-async function openAuxiliaryWindow(
+/**
+ * Builds the WebviewWindow options for an auxiliary chat window.
+ * 보조 채팅 창용 WebviewWindow 옵션을 만듭니다.
+ */
+function buildAuxiliaryWindowOptions(
   windowId: string,
-  tabs: ChatTabsSnapshot,
   title: string,
   presentation: TauriChatWindowPresentation,
-  bounds?: ChatWorkspaceBounds,
-): Promise<boolean> {
-  if (!isTauri) return false;
-  // Window titles use the Windows display language, independently of chat UI.
-  const appName = isTauriWindows
-    ? await (
-        await import("@tauri-apps/api/core")
-      ).invoke<string>("get_app_display_name")
-    : "HaejeokRisuai";
-  writeStorage(`${LAUNCH_STORAGE_PREFIX}${windowId}`, cloneTabsSnapshot(tabs));
-  writeStorage(`${WINDOW_STORAGE_PREFIX}${windowId}`, cloneTabsSnapshot(tabs));
-
-  const width =
-    bounds?.width ?? Math.max(720, Math.min(window.innerWidth, 1280));
-  const height =
-    bounds?.height ?? Math.max(600, Math.min(window.innerHeight, 960));
-  const placement = bounds
-    ? { x: bounds.x, y: bounds.y }
-    : await getDetachedWindowPlacement(width, height);
-
-  const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
-  const { LogicalPosition } = await import("@tauri-apps/api/dpi");
-  const child = new WebviewWindow(windowId, {
+  layout: AuxiliaryWindowLayout,
+): AuxiliaryWindowOptions {
+  return {
     url: buildTauriChatWorkspaceWindowUrl(
       windowId,
       location.pathname,
       presentation,
     ),
-    title: title ? `${title} - ${appName}` : appName,
-    x: placement?.x,
-    y: placement?.y,
-    width,
-    height,
+    title: title ? `${title} - ${layout.appName}` : layout.appName,
+    x: layout.placement?.x,
+    y: layout.placement?.y,
+    width: layout.width,
+    height: layout.height,
     minWidth: 300,
     minHeight: 500,
     resizable: true,
@@ -623,19 +309,52 @@ async function openAuxiliaryWindow(
     transparent: isTauriLinux || isTauriMacOS || isTauriWindows,
     titleBarStyle: isTauriMacOS ? "overlay" : undefined,
     hiddenTitle: isTauriMacOS,
-    trafficLightPosition: isTauriMacOS
-      ? new LogicalPosition(12, 22)
-      : undefined,
     // Linux keeps the first frame hidden while the native Wayland plugin
     // installs blur and records the decoration mode selected at construction.
     visible: !isTauriLinux,
     focus: true,
-  });
+  };
+}
+
+async function openAuxiliaryWindow(
+  request: AuxiliaryWindowRequest,
+): Promise<boolean> {
+  if (!isTauri) return false;
+  const appName = await resolveWindowAppName();
+  writeStorage(
+    `${LAUNCH_STORAGE_PREFIX}${request.windowId}`,
+    cloneTabsSnapshot(request.tabs),
+  );
+  writeStorage(
+    `${WINDOW_STORAGE_PREFIX}${request.windowId}`,
+    cloneTabsSnapshot(request.tabs),
+  );
+
+  const width =
+    request.bounds?.width ?? Math.max(720, Math.min(window.innerWidth, 1280));
+  const height =
+    request.bounds?.height ?? Math.max(600, Math.min(window.innerHeight, 960));
+  const placement = request.bounds
+    ? { x: request.bounds.x, y: request.bounds.y }
+    : await getDetachedWindowPlacement(width, height);
+
+  const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+  const { LogicalPosition } = await import("@tauri-apps/api/dpi");
+  const options = buildAuxiliaryWindowOptions(
+    request.windowId,
+    request.title,
+    request.presentation,
+    { appName, placement, width, height },
+  );
+  if (isTauriMacOS) {
+    options.trafficLightPosition = new LogicalPosition(12, 22);
+  }
+  const child = new WebviewWindow(request.windowId, options);
 
   return new Promise<boolean>((resolve, reject) => {
     void child.once("tauri://created", () => resolve(true));
     void child.once("tauri://error", (event) => {
-      removeStorage(`${LAUNCH_STORAGE_PREFIX}${windowId}`);
+      removeStorage(`${LAUNCH_STORAGE_PREFIX}${request.windowId}`);
       reject(
         new Error(
           `Failed to create auxiliary chat window: ${String(event.payload)}`,
@@ -653,12 +372,12 @@ export async function moveTabToNewTauriWorkspaceWindow(
   if (!isTauri) return false;
   const windowId = createWindowId();
   const tabs = createSingleTabSnapshot(tab);
-  const created = await openAuxiliaryWindow(
+  const created = await openAuxiliaryWindow({
     windowId,
     tabs,
     title,
     presentation,
-  );
+  });
   if (!created) return false;
   if (getCurrentChatWorkspaceWindowId() === MAIN_CHAT_WORKSPACE_WINDOW_ID) {
     chatWindowManager.registerAuxiliary(windowId, tabs);
@@ -685,9 +404,10 @@ export async function restoreTauriChatWorkspaceWindowState(
   if (!launch) return false;
 
   const key = `${LAUNCH_STORAGE_PREFIX}${launch.windowId}`;
-  const snapshot =
-    readStorage<ChatTabsSnapshot>(key) ??
-    readStorage<ChatTabsSnapshot>(`${WINDOW_STORAGE_PREFIX}${launch.windowId}`);
+  const stored =
+    readStoredJson(key) ??
+    readStoredJson(`${WINDOW_STORAGE_PREFIX}${launch.windowId}`);
+  const snapshot = parseStoredTabsSnapshot(stored);
   if (!snapshot) return false;
   removeStorage(key);
 
@@ -771,21 +491,20 @@ export async function publishCurrentTauriChatWorkspaceState(): Promise<void> {
   );
 }
 
-export async function initializeTauriChatWorkspaceRuntime(): Promise<void> {
-  if (!isTauri || runtimeCleanup) return;
-  const { getCurrentWebviewWindow } =
-    await import("@tauri-apps/api/webviewWindow");
-  const current = getCurrentWebviewWindow();
-  const windowId = getCurrentChatWorkspaceWindowId();
-  const cleanups: Array<() => void> = [];
-
+/**
+ * Registers the dock-preview listener on the current window.
+ * 현재 창에 도크 미리보기 리스너를 등록합니다.
+ */
+async function registerDockPreviewListener(
+  current: WebviewWindow,
+  cleanups: Array<() => void>,
+): Promise<void> {
   cleanups.push(
     await current.listen<TauriDockPreviewPayload>(
       DOCK_PREVIEW_EVENT,
       (event) => {
         const payload = event.payload;
         if (
-          !payload ||
           typeof payload.transferId !== "string" ||
           typeof payload.active !== "boolean"
         ) {
@@ -795,14 +514,24 @@ export async function initializeTauriChatWorkspaceRuntime(): Promise<void> {
       },
     ),
   );
+}
 
+/**
+ * Registers the tab-transfer-request listener on the current window.
+ * 현재 창에 탭 전달 요청 리스너를 등록합니다.
+ */
+async function registerTabTransferListener(
+  current: WebviewWindow,
+  windowId: string,
+  cleanups: Array<() => void>,
+): Promise<void> {
   cleanups.push(
     await current.listen<TauriChatDragPayload>(
       TAB_TRANSFER_REQUEST_EVENT,
       (event) => {
         const payload = event.payload;
         if (
-          !isTauriChatDragPayload(payload) ||
+          !parseDragPayload(payload) ||
           payload.sourceWindowId === windowId
         ) {
           return;
@@ -811,87 +540,130 @@ export async function initializeTauriChatWorkspaceRuntime(): Promise<void> {
       },
     ),
   );
+}
 
-  if (windowId === MAIN_CHAT_WORKSPACE_WINDOW_ID) {
-    const persisted = readStorage<ReturnType<ChatWindowManager["snapshot"]>>(
-      WORKSPACE_STORAGE_KEY,
-    );
-    if (persisted?.version === 1) {
-      try {
-        chatWindowManager.restore(persisted);
-      } catch {
-        /* ignore stale layout */
-      }
-    }
-
-    const { getAllWebviewWindows } =
-      await import("@tauri-apps/api/webviewWindow");
-    const liveWindowIds = new Set(
-      (await getAllWebviewWindows()).map((window) => window.label),
-    );
-    for (const window of chatWindowManager.listWindows()) {
-      if (window.kind === "auxiliary" && !liveWindowIds.has(window.id)) {
-        chatWindowManager.removeWindow(window.id);
-        removeStorage(`${WINDOW_STORAGE_PREFIX}${window.id}`);
-      }
-    }
-
-    await publishCurrentTauriChatWorkspaceState();
-    cleanups.push(
-      await current.listen<TauriWorkspaceStatePayload>(
-        WORKSPACE_STATE_EVENT,
-        (event) => {
-          const payload = event.payload;
-          if (!payload?.windowId?.startsWith(CHAT_WINDOW_LABEL_PREFIX)) return;
-          const existing = chatWindowManager.getWindow(payload.windowId);
-          if (existing) {
-            chatWindowManager.updateTabs(payload.windowId, payload.tabs);
-          } else {
-            chatWindowManager.registerAuxiliary(
-              payload.windowId,
-              payload.tabs,
-              payload.bounds,
-            );
-          }
-          if (payload.bounds) {
-            chatWindowManager.updateBounds(payload.windowId, payload.bounds);
-          }
-          persistWorkspaceManager();
-        },
-      ),
-    );
-    cleanups.push(
-      await current.listen<string>(WORKSPACE_WINDOW_CLOSED_EVENT, (event) => {
-        if (!event.payload?.startsWith(CHAT_WINDOW_LABEL_PREFIX)) return;
-        chatWindowManager.removeWindow(event.payload);
-        removeStorage(`${WINDOW_STORAGE_PREFIX}${event.payload}`);
+/**
+ * Registers workspace-state and window-closed listeners for the main window.
+ * 메인 창용 워크스페이스 상태 및 창 닫힘 리스너를 등록합니다.
+ */
+async function registerWorkspaceWindowListeners(
+  current: WebviewWindow,
+  cleanups: Array<() => void>,
+): Promise<void> {
+  cleanups.push(
+    await current.listen<TauriWorkspaceStatePayload>(
+      WORKSPACE_STATE_EVENT,
+      (event) => {
+        const payload = event.payload;
+        if (!payload.windowId.startsWith(CHAT_WINDOW_LABEL_PREFIX)) return;
+        const existing = chatWindowManager.getWindow(payload.windowId);
+        if (existing) {
+          chatWindowManager.updateTabs(payload.windowId, payload.tabs);
+        } else {
+          chatWindowManager.registerAuxiliary(
+            payload.windowId,
+            payload.tabs,
+            payload.bounds,
+          );
+        }
+        if (payload.bounds) {
+          chatWindowManager.updateBounds(payload.windowId, payload.bounds);
+        }
         persistWorkspaceManager();
-      }),
-    );
-  } else {
-    cleanups.push(
-      await current.onMoved(() => {
-        void publishCurrentTauriChatWorkspaceState();
-      }),
-    );
-    cleanups.push(
-      await current.onResized(() => {
-        void publishCurrentTauriChatWorkspaceState();
-      }),
-    );
-    cleanups.push(
-      await current.onCloseRequested(() => {
-        void current.emitTo(
-          MAIN_CHAT_WORKSPACE_WINDOW_ID,
-          WORKSPACE_WINDOW_CLOSED_EVENT,
-          windowId,
-        );
-      }),
-    );
-    await publishCurrentTauriChatWorkspaceState();
+      },
+    ),
+  );
+  cleanups.push(
+    await current.listen<string>(WORKSPACE_WINDOW_CLOSED_EVENT, (event) => {
+      if (!event.payload.startsWith(CHAT_WINDOW_LABEL_PREFIX)) return;
+      chatWindowManager.removeWindow(event.payload);
+      removeStorage(`${WINDOW_STORAGE_PREFIX}${event.payload}`);
+      persistWorkspaceManager();
+    }),
+  );
+}
+
+/**
+ * Registers move/resize/close listeners for an auxiliary window.
+ * 보조 창용 이동/크기 변경/닫기 리스너를 등록합니다.
+ */
+async function registerAuxiliaryWindowListeners(
+  current: WebviewWindow,
+  windowId: string,
+  cleanups: Array<() => void>,
+): Promise<void> {
+  cleanups.push(
+    await current.onMoved(() => {
+      void publishCurrentTauriChatWorkspaceState();
+    }),
+  );
+  cleanups.push(
+    await current.onResized(() => {
+      void publishCurrentTauriChatWorkspaceState();
+    }),
+  );
+  cleanups.push(
+    await current.onCloseRequested(() => {
+      void current.emitTo(
+        MAIN_CHAT_WORKSPACE_WINDOW_ID,
+        WORKSPACE_WINDOW_CLOSED_EVENT,
+        windowId,
+      );
+    }),
+  );
+  await publishCurrentTauriChatWorkspaceState();
+}
+
+/**
+ * Restores persisted manager state and prunes dead auxiliary windows.
+ * 지속된 매니저 상태를 복원하고 죽은 보조 창을 제거합니다.
+ */
+async function initializeMainWindowWorkspace(): Promise<void> {
+  const persisted = parseStoredWorkspaceSnapshot(
+    readStoredJson(WORKSPACE_STORAGE_KEY),
+  );
+  if (persisted) {
+    try {
+      chatWindowManager.restore(persisted);
+    } catch {
+      /* ignore stale layout */
+    }
   }
 
-  runtimeCleanup = () => {
+  const { getAllWebviewWindows } =
+    await import("@tauri-apps/api/webviewWindow");
+  const liveWindowIds = new Set(
+    (await getAllWebviewWindows()).map((window) => window.label),
+  );
+  for (const window of chatWindowManager.listWindows()) {
+    if (window.kind === "auxiliary" && !liveWindowIds.has(window.id)) {
+      chatWindowManager.removeWindow(window.id);
+      removeStorage(`${WINDOW_STORAGE_PREFIX}${window.id}`);
+    }
+  }
+
+  await publishCurrentTauriChatWorkspaceState();
+}
+
+export async function initializeTauriChatWorkspaceRuntime(): Promise<void> {
+  if (!isTauri || runtimeState.cleanup) return;
+  const { getCurrentWebviewWindow } =
+    await import("@tauri-apps/api/webviewWindow");
+  const current = getCurrentWebviewWindow();
+  const windowId = getCurrentChatWorkspaceWindowId();
+  const cleanups: Array<() => void> = [];
+
+  await registerDockPreviewListener(current, cleanups);
+  await registerTabTransferListener(current, windowId, cleanups);
+
+  if (windowId === MAIN_CHAT_WORKSPACE_WINDOW_ID) {
+    await initializeMainWindowWorkspace();
+    await registerWorkspaceWindowListeners(current, cleanups);
+  } else {
+    await registerAuxiliaryWindowListeners(current, windowId, cleanups);
+  }
+
+  runtimeState.cleanup = () => {
     for (const cleanup of cleanups) cleanup();
     if (dockPreviewExpiryTimer) clearTimeout(dockPreviewExpiryTimer);
     dockPreviewExpiryTimer = null;
@@ -899,7 +671,7 @@ export async function initializeTauriChatWorkspaceRuntime(): Promise<void> {
       delete document.documentElement.dataset.risuChatDockPreview;
       delete document.documentElement.dataset.risuChatDockPreviewTransfer;
     }
-    runtimeCleanup = null;
+    runtimeState.cleanup = null;
   };
 }
 
@@ -914,7 +686,7 @@ export async function requestTauriChatTabTransferToWindow(
 ): Promise<boolean> {
   if (
     !isTauri ||
-    !isTauriChatDragPayload(payload) ||
+    !parseDragPayload(payload) ||
     !isWorkspaceWindowId(targetWindowId) ||
     targetWindowId === payload.sourceWindowId
   ) {
@@ -934,7 +706,7 @@ export async function requestTauriChatTabTransferToWindow(
     TAB_TRANSFER_ACK_EVENT,
     (event) => {
       const received = event.payload;
-      if (!isTauriChatDragPayload(received)) return;
+      if (!parseDragPayload(received)) return;
       if (received.transferId !== payload.transferId) return;
       if (received.sourceWindowId !== payload.sourceWindowId) return;
       if (received.tab.id !== payload.tab.id) return;
@@ -958,7 +730,7 @@ export async function watchTauriChatTabTransferAck(
   payload: TauriChatDragPayload,
   onAccepted: () => void,
 ): Promise<() => void> {
-  if (!isTauri || !isTauriChatDragPayload(payload)) return () => {};
+  if (!isTauri || !parseDragPayload(payload)) return () => {};
   const { getCurrentWebviewWindow } =
     await import("@tauri-apps/api/webviewWindow");
   const current = getCurrentWebviewWindow();
@@ -967,7 +739,7 @@ export async function watchTauriChatTabTransferAck(
     TAB_TRANSFER_ACK_EVENT,
     (event) => {
       const ack = event.payload;
-      if (!isTauriChatDragPayload(ack)) return;
+      if (!parseDragPayload(ack)) return;
       if (
         ack.transferId !== payload.transferId ||
         ack.sourceWindowId !== payload.sourceWindowId
@@ -980,12 +752,44 @@ export async function watchTauriChatTabTransferAck(
   );
 }
 
+/**
+ * Waits a frame and checks that the transferred tab is rendered.
+ * 한 프레임을 기다린 후 전달된 탭이 렌더링되었는지 확인합니다.
+ */
+async function confirmTransferredTabVisible(tabId: string): Promise<boolean> {
+  await new Promise<void>((resolve) =>
+    requestAnimationFrame(() => resolve()),
+  );
+  return Boolean(
+    document.querySelector(`[data-chat-tab-id="${CSS.escape(tabId)}"]`),
+  );
+}
+
+/**
+ * Rolls back a failed tab drop: detaches the tab and restores navigation.
+ * 실패한 탭 드롭을 롤백: 탭을 분리하고 내비게이션을 복원합니다.
+ */
+async function rollbackTauriChatTabDrop(
+  tabId: string,
+  previousActiveId: string | null,
+): Promise<void> {
+  const { chatTabsStore, navigateToChatTab } =
+    await import("../chat/chatTabs.svelte");
+  chatTabsStore.detach(tabId);
+  if (
+    previousActiveId &&
+    chatTabsStore.tabs.some((item) => item.id === previousActiveId)
+  ) {
+    await navigateToChatTab(previousActiveId);
+  }
+}
+
 export async function acceptTauriChatTabDrop(
   payload: TauriChatDragPayload,
   groupId?: string,
   targetIndex?: number,
 ): Promise<boolean> {
-  if (!isTauri || !isTauriChatDragPayload(payload)) return false;
+  if (!isTauri || !parseDragPayload(payload)) return false;
   const targetWindowId = getCurrentChatWorkspaceWindowId();
   if (payload.sourceWindowId === targetWindowId) return false;
 
@@ -1000,16 +804,10 @@ export async function acceptTauriChatTabDrop(
   );
   if (!tab) return false;
 
-  let accepted = false;
   try {
-    accepted = await navigateToChatTab(tab.id);
+    let accepted = await navigateToChatTab(tab.id);
     if (accepted) {
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => resolve()),
-      );
-      accepted = Boolean(
-        document.querySelector(`[data-chat-tab-id="${CSS.escape(tab.id)}"]`),
-      );
+      accepted = await confirmTransferredTabVisible(tab.id);
     }
     if (!accepted) throw new Error("Transferred tab did not become visible");
     await publishCurrentTauriChatWorkspaceState();
@@ -1023,14 +821,7 @@ export async function acceptTauriChatTabDrop(
     return true;
   } catch (error) {
     console.error("[TauriChatWorkspace] Failed to accept tab transfer", error);
-    chatTabsStore.detach(tab.id);
-    if (
-      previousActiveId &&
-      chatTabsStore.tabs.some((item) => item.id === previousActiveId)
-    ) {
-      await navigateToChatTab(previousActiveId);
-    }
-
+    await rollbackTauriChatTabDrop(tab.id, previousActiveId);
     await publishCurrentTauriChatWorkspaceState();
     return false;
   }

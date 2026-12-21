@@ -39,50 +39,60 @@ function expandSequenceTokens(
   originalIndex: number,
 ) {
   return value
-    .replace(/\{n(?::(\d+))?\}/g, (_, width) =>
+    .replace(/\{n(?::(\d+))?\}/g, (_match: string, width?: string) =>
       formatSequenceToken(sequence, width),
     )
-    .replace(/\{index(?::(\d+))?\}/g, (_, width) =>
+    .replace(/\{index(?::(\d+))?\}/g, (_match: string, width?: string) =>
       formatSequenceToken(originalIndex + 1, width),
     );
 }
-export function buildBatchRenamePreview(
+
+/**
+ * Builds the invalid-regex fallback preview with an explanatory error.
+ * 정규식이 잘못되었을 때 설명 오류를 담은 대체 미리보기를 만듭니다.
+ */
+function invalidRegexPreview(error: unknown): BatchRenamePreview {
+  return {
+    items: [],
+    error:
+      error instanceof Error ? error.message : "Invalid regular expression",
+    changedCount: 0,
+    conflictCount: 0,
+  };
+}
+
+/**
+ * Builds one preview item per target index, applying pattern and tokens.
+ * 대상 인덱스마다 항목 하나를 만들어 패턴과 토큰을 적용합니다.
+ */
+function buildPreviewItems(
   assets: AssetTuple[],
-  targetIndices: number[],
+  uniqueTargets: number[],
+  regex: RegExp,
   options: BatchRenameOptions,
-): BatchRenamePreview {
-  const flags = options.flags ?? "";
-  let regex: RegExp;
-  try {
-    regex = new RegExp(options.pattern, flags);
-  } catch (error) {
-    return {
-      items: [],
-      error:
-        error instanceof Error ? error.message : "Invalid regular expression",
-      changedCount: 0,
-      conflictCount: 0,
-    };
-  }
+): BatchRenamePreviewItem[] {
+  return uniqueTargets.map((originalIndex, sequenceIndex) => {
+    const oldName = assets[originalIndex][0];
+    const perItemRegex = new RegExp(regex.source, regex.flags);
+    const replaced = oldName.replace(perItemRegex, options.replacement);
+    const newName = expandSequenceTokens(
+      replaced,
+      (options.startAt ?? 1) + sequenceIndex,
+      originalIndex,
+    ).trim();
+    return { originalIndex, oldName, newName, changed: oldName !== newName };
+  });
+}
 
-  const uniqueTargets = Array.from(new Set(targetIndices)).filter(
-    (index) => index >= 0 && index < assets.length,
-  );
-  const targetSet = new Set(uniqueTargets);
-  const items: BatchRenamePreviewItem[] = uniqueTargets.map(
-    (originalIndex, sequenceIndex) => {
-      const oldName = assets[originalIndex]?.[0] ?? "";
-      const perItemRegex = new RegExp(regex.source, regex.flags);
-      const replaced = oldName.replace(perItemRegex, options.replacement);
-      const newName = expandSequenceTokens(
-        replaced,
-        (options.startAt ?? 1) + sequenceIndex,
-        originalIndex,
-      ).trim();
-      return { originalIndex, oldName, newName, changed: oldName !== newName };
-    },
-  );
-
+/**
+ * Groups final names (renamed or untouched) by owner indices.
+ * 최종 이름(변경됨 또는 그대로)을 소유자 인덱스별로 그룹화합니다.
+ */
+function groupFinalNameOwners(
+  assets: AssetTuple[],
+  targetSet: Set<number>,
+  items: BatchRenamePreviewItem[],
+): Map<string, number[]> {
   const previewByIndex = new Map(
     items.map((item) => [item.originalIndex, item]),
   );
@@ -91,11 +101,22 @@ export function buildBatchRenamePreview(
     const previewItem = targetSet.has(index)
       ? previewByIndex.get(index)
       : undefined;
-    const finalName = previewItem?.newName ?? assets[index]?.[0] ?? "";
+    const finalName = previewItem?.newName ?? assets[index][0];
     const owners = finalNameOwners.get(finalName) ?? [];
     owners.push(index);
     finalNameOwners.set(finalName, owners);
   }
+  return finalNameOwners;
+}
+
+/**
+ * Marks empty and duplicate preview names in place and counts conflicts.
+ * 빈 이름과 중복 이름을 제자리에서 표시하고 충돌 수를 셉니다.
+ */
+function markRenameConflicts(
+  items: BatchRenamePreviewItem[],
+  finalNameOwners: Map<string, number[]>,
+): number {
   let conflictCount = 0;
   for (const item of items) {
     if (!item.newName) {
@@ -109,6 +130,32 @@ export function buildBatchRenamePreview(
       conflictCount++;
     }
   }
+  return conflictCount;
+}
+
+export function buildBatchRenamePreview(
+  assets: AssetTuple[],
+  targetIndices: number[],
+  options: BatchRenameOptions,
+): BatchRenamePreview {
+  const flags = options.flags ?? "";
+  let regex: RegExp;
+  try {
+    regex = new RegExp(options.pattern, flags);
+  } catch (error) {
+    return invalidRegexPreview(error);
+  }
+
+  const uniqueTargets = Array.from(new Set(targetIndices)).filter(
+    (index) => index >= 0 && index < assets.length,
+  );
+  const items = buildPreviewItems(assets, uniqueTargets, regex, options);
+  const finalNameOwners = groupFinalNameOwners(
+    assets,
+    new Set(uniqueTargets),
+    items,
+  );
+  const conflictCount = markRenameConflicts(items, finalNameOwners);
 
   return {
     items,
@@ -161,13 +208,13 @@ export function remapAssetFolderAssignments(
   return next;
 }
 
-export function stripAdditionalAssetFolderMetadata<
-  T extends Record<string, any>,
->(character: T): T {
+export function stripAdditionalAssetFolderMetadata(
+  character: Record<string, string>,
+): Record<string, string> {
   const copy = { ...character };
   delete copy.additionalAssetFolders;
   delete copy.additionalAssetFolderAssignments;
-  return copy as T;
+  return copy;
 }
 
 export function collectAssetFolderSubtree(

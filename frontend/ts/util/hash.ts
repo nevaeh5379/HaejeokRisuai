@@ -1,5 +1,5 @@
 export async function hasher(data: Uint8Array) {
   return Buffer.from(
-    await crypto.subtle.digest("SHA-256", data as BufferSource),
+    await crypto.subtle.digest("SHA-256", new Uint8Array(data)),
   ).toString("hex");
 }

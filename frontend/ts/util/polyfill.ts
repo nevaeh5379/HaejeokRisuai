@@ -6,12 +6,20 @@ import { isIOS } from "../core/platform";
  * Falls back to rfdc (Really Fast Deep Clone) if structuredClone throws an error.
  */
 
-type PolyfillGlobalObject = typeof globalThis & {
+/**
+ * Typed optional view over globalThis used to install polyfill globals.
+ * 폴리플 전역을 설치하는 데 사용되는 globalThis에 대한 타입이 있는 선택적 뷰입니다.
+ */
+interface PolyfillGlobals {
   polyfilledDragDrop?: boolean;
-  safeStructuredClone: <T>(data: T) => T;
-};
+  safeStructuredClone?: <T>(data: T) => T;
+  Buffer?: unknown;
+  ReadableStream?: unknown;
+  WritableStream?: unknown;
+  TransformStream?: unknown;
+}
 
-const polyfillGlobal = globalThis as PolyfillGlobalObject;
+const polyfillGlobals: PolyfillGlobals = globalThis;
 
 const rfdcClone = rfdc({
   circles: false,
@@ -19,7 +27,7 @@ const rfdcClone = rfdc({
 export function safeStructuredClone<T>(data: T): T {
   try {
     return structuredClone(data);
-  } catch (error) {
+  } catch {
     return rfdcClone(data);
   }
 }
@@ -31,7 +39,7 @@ try {
   testDom.remove();
 
   if (!supports || isIOS()) {
-    polyfillGlobal.polyfilledDragDrop = true;
+    polyfillGlobals.polyfilledDragDrop = true;
     void Promise.all([
       import("mobile-drag-drop"),
       import("mobile-drag-drop/scroll-behaviour"),
@@ -42,24 +50,26 @@ try {
       });
     });
   }
-} catch (error) {}
+} catch {
+  /* ignore */
+}
 
-polyfillGlobal.safeStructuredClone = safeStructuredClone;
+polyfillGlobals.safeStructuredClone = safeStructuredClone;
 
-globalThis.Buffer ??= BufferPolyfill;
+if (polyfillGlobals.Buffer === undefined) {
+  polyfillGlobals.Buffer = BufferPolyfill;
+}
 
 if (
-  !globalThis.ReadableStream ||
-  !globalThis.WritableStream ||
-  !globalThis.TransformStream
+  polyfillGlobals.ReadableStream === undefined ||
+  polyfillGlobals.WritableStream === undefined ||
+  polyfillGlobals.TransformStream === undefined
 ) {
   void import("web-streams-polyfill").then(
     ({ ReadableStream, WritableStream, TransformStream }) => {
-      globalThis.WritableStream ??= WritableStream;
-      // @ts-expect-error ponyfill stream types differ slightly from the DOM declarations
-      globalThis.ReadableStream ??= ReadableStream;
-      // @ts-expect-error ponyfill stream types differ slightly from the DOM declarations
-      globalThis.TransformStream ??= TransformStream;
+      polyfillGlobals.WritableStream ??= WritableStream;
+      polyfillGlobals.ReadableStream ??= ReadableStream;
+      polyfillGlobals.TransformStream ??= TransformStream;
     },
   );
 }

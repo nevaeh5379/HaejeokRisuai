@@ -3,10 +3,9 @@ import {
   disassemble,
   convertQwertyToHangul,
   romanize,
-  canBeChoseong,
 } from "es-hangul";
 
-const CHOSEONG_LIST = [
+const CHOSEONG_LIST: readonly string[] = [
   "ㄱ",
   "ㄲ",
   "ㄴ",
@@ -26,12 +25,20 @@ const CHOSEONG_LIST = [
   "ㅌ",
   "ㅍ",
   "ㅎ",
-] as const;
+];
 
 const HANGUL_BASE = 0xac00;
 const HANGUL_END = 0xd7a3;
 const JONGSEONG_COUNT = 28;
 const JUNGSEONG_COUNT = 21;
+
+const BATCHIM_EXPANSIONS = new Map<number, number[]>([
+  [1, [1, 2, 3]], // ㄱ, ㄲ, ㄳ
+  [4, [4, 5, 6]], // ㄴ, ㄵ, ㄶ
+  [8, [8, 9, 10, 11, 12, 13, 14, 15]], // ㄹ and compounds
+  [17, [17, 18]], // ㅂ, ㅄ
+  [19, [19, 20]], // ㅅ, ㅆ
+]);
 
 /**
  * Escapes characters with special meaning in RegExp.
@@ -49,9 +56,7 @@ function charToPattern(ch: string, isLastChar: boolean): string {
   const code = ch.charCodeAt(0);
 
   // 1. Compatibility Choseong (ㄱ-ㅎ)
-  const choseongIndex = CHOSEONG_LIST.indexOf(
-    ch as (typeof CHOSEONG_LIST)[number],
-  );
+  const choseongIndex = CHOSEONG_LIST.indexOf(ch);
   if (choseongIndex !== -1) {
     const startCode =
       HANGUL_BASE + choseongIndex * JUNGSEONG_COUNT * JONGSEONG_COUNT;
@@ -74,14 +79,7 @@ function charToPattern(ch: string, isLastChar: boolean): string {
 
     // If it's the last character and has a batchim that can form a compound batchim
     if (isLastChar) {
-      const batchimExpansions: Record<number, number[]> = {
-        1: [1, 2, 3], // ㄱ, ㄲ, ㄳ
-        4: [4, 5, 6], // ㄴ, ㄵ, ㄶ
-        8: [8, 9, 10, 11, 12, 13, 14, 15], // ㄹ and compounds
-        17: [17, 18], // ㅂ, ㅄ
-        19: [19, 20], // ㅅ, ㅆ
-      };
-      const extraIndices = batchimExpansions[jongseongIndex];
+      const extraIndices = BATCHIM_EXPANSIONS.get(jongseongIndex);
       if (extraIndices && extraIndices.length > 1) {
         const baseSyllableWithoutBatchim = code - jongseongIndex;
         const chars = extraIndices.map((idx) =>
@@ -161,6 +159,186 @@ export interface MatchResult {
 }
 
 /**
+ * Normalized strings shared by every matching strategy.
+ * 모든 매칭 전략이 공유하는 정규화된 문자열 모음입니다.
+ */
+interface KoreanMatchContext {
+  target: string;
+  targetNorm: string;
+  targetLower: string;
+  targetNoSpace: string;
+  queryNorm: string;
+  queryLower: string;
+  queryNoSpace: string;
+}
+
+type KoreanMatchStrategy = (context: KoreanMatchContext) => MatchResult | null;
+
+/**
+ * Matches exact, prefix, substring, and whitespace-insensitive equality.
+ * 완전 일치, 접두어, 부분 문자열, 공백 무시 일치를 매칭합니다.
+ */
+function matchBasic(context: KoreanMatchContext): MatchResult | null {
+  if (context.targetLower === context.queryLower)
+    {return { matched: true, score: 1000 };}
+  if (context.targetLower.startsWith(context.queryLower))
+    {return { matched: true, score: 800 };}
+  if (context.targetLower.includes(context.queryLower))
+    {return { matched: true, score: 600 };}
+  if (context.targetNoSpace.includes(context.queryNoSpace))
+    {return { matched: true, score: 550 };}
+  return null;
+}
+
+/**
+ * Matches with the dynamic Korean search regex, rewarding prefix hits.
+ * 동적 한글 검색 정규식으로 매칭하며 접두어 일치를 보상합니다.
+ */
+function matchRegex(context: KoreanMatchContext): MatchResult | null {
+  const regex = buildKoreanSearchRegex(context.queryLower);
+  if (!regex || !regex.test(context.targetNorm)) return null;
+  const isStart = regex.test(
+    context.targetNorm.slice(0, Math.max(context.queryLower.length + 2, 4)),
+  );
+  return { matched: true, score: isStart ? 500 : 450 };
+}
+
+/**
+ * Matches Jamo-disassembled forms via es-hangul disassemble.
+ * es-hangul의 disassemble로 자모 분해 형태를 매칭합니다.
+ */
+function matchJamo(context: KoreanMatchContext): MatchResult | null {
+  try {
+    const targetDisassembled = disassemble(context.targetLower).replace(
+      /\s+/g,
+      "",
+    );
+    const queryDisassembled = disassemble(context.queryLower).replace(
+      /\s+/g,
+      "",
+    );
+    if (
+      !queryDisassembled ||
+      !targetDisassembled.includes(queryDisassembled)
+    )
+      {return null;}
+    const isStart = targetDisassembled.startsWith(queryDisassembled);
+    return { matched: true, score: isStart ? 420 : 380 };
+  } catch {
+    // Fallthrough if disassemble fails on unusual characters
+    return null;
+  }
+}
+
+/**
+ * Matches pure choseong substrings via es-hangul getChoseong.
+ * es-hangul의 getChoseong으로 순수 초성 부분 문자열을 매칭합니다.
+ */
+function matchChoseong(context: KoreanMatchContext): MatchResult | null {
+  try {
+    const targetChoseong = getChoseong(context.targetLower, {
+      keepNonHangul: true,
+    }).replace(/\s+/g, "");
+    if (
+      !targetChoseong ||
+      !targetChoseong.includes(context.queryNoSpace)
+    )
+      {return null;}
+    const isStart = targetChoseong.startsWith(context.queryNoSpace);
+    return { matched: true, score: isStart ? 400 : 350 };
+  } catch {
+    // Fallthrough
+    return null;
+  }
+}
+
+/**
+ * Compares phonetically normalized target and romanized query strings.
+ * 음운 정규화된 대상과 로마자 쿼리 문자열을 비교합니다.
+ */
+function matchPhonetic(
+  context: KoreanMatchContext,
+  romanizedQuery: string,
+): MatchResult | null {
+  const phonTarget = normalizePhonetic(context.targetNoSpace);
+  const phonQuery = normalizePhonetic(romanizedQuery);
+  if (!phonTarget || !phonQuery) return null;
+  if (phonTarget === phonQuery)
+    {return { matched: true, score: 460, isRomanized: true };}
+  if (phonTarget.startsWith(phonQuery))
+    {return { matched: true, score: 420, isRomanized: true };}
+  if (phonTarget.includes(phonQuery))
+    {return { matched: true, score: 380, isRomanized: true };}
+  return null;
+}
+
+/**
+ * Matches a romanized candidate against the target with equality checks.
+ * 로마자화 후보를 대상과 동등성 검사로 매칭합니다.
+ */
+function matchRomanizedCandidate(
+  context: KoreanMatchContext,
+  romanizedQuery: string,
+): MatchResult | null {
+  if (context.targetNoSpace === romanizedQuery)
+    {return { matched: true, score: 480, isRomanized: true };}
+  if (context.targetNoSpace.startsWith(romanizedQuery))
+    {return { matched: true, score: 440, isRomanized: true };}
+  if (context.targetNoSpace.includes(romanizedQuery))
+    {return { matched: true, score: 400, isRomanized: true };}
+  return matchPhonetic(context, romanizedQuery);
+}
+
+/**
+ * Matches Hangul queries through their romanization ("아로나" -> "Arona").
+ * 한글 쿼리를 로마자화를 통해 매칭합니다 ("아로나" -> "Arona").
+ */
+function matchRomanized(context: KoreanMatchContext): MatchResult | null {
+  if (!/[가-힣]/.test(context.queryNorm)) return null;
+  try {
+    const romanizedQuery = romanize(context.queryNorm)
+      .toLowerCase()
+      .replace(/\s+/g, "");
+    if (!romanizedQuery) return null;
+    return matchRomanizedCandidate(context, romanizedQuery);
+  } catch {
+    // Fallthrough
+    return null;
+  }
+}
+
+/**
+ * Falls back to QWERTY-to-Hangul conversion ("fltn" -> "리수").
+ * QWERTY-한글 변환으로 대체합니다 ("fltn" -> "리수").
+ */
+function matchQwerty(context: KoreanMatchContext): MatchResult | null {
+  if (!/[a-zA-Z]/.test(context.queryNorm)) return null;
+  try {
+    const convertedQuery = convertQwertyToHangul(context.queryNorm);
+    if (!convertedQuery || convertedQuery === context.queryNorm) return null;
+    const subResult = matchKoreanText(context.target, convertedQuery);
+    if (!subResult.matched) return null;
+    return {
+      matched: true,
+      score: Math.max(subResult.score - 150, 200),
+      isQwertyConverted: true,
+    };
+  } catch {
+    // Fallthrough
+    return null;
+  }
+}
+
+const KOREAN_MATCH_STRATEGIES: readonly KoreanMatchStrategy[] = [
+  matchBasic,
+  matchRegex,
+  matchJamo,
+  matchChoseong,
+  matchRomanized,
+  matchQwerty,
+];
+
+/**
  * Matches a single target string against a search query with scoring.
  * Higher score indicates a better/closer match.
  */
@@ -176,118 +354,43 @@ export function matchKoreanText(
 
   const targetLower = targetNorm.toLowerCase();
   const queryLower = queryNorm.toLowerCase();
+  const context: KoreanMatchContext = {
+    target,
+    targetNorm,
+    targetLower,
+    targetNoSpace: targetLower.replace(/[\s\-_]+/g, ""),
+    queryNorm,
+    queryLower,
+    queryNoSpace: queryLower.replace(/[\s\-_]+/g, ""),
+  };
 
-  // 1. Exact Match
-  if (targetLower === queryLower) return { matched: true, score: 1000 };
-
-  // 2. Prefix Match
-  if (targetLower.startsWith(queryLower)) return { matched: true, score: 800 };
-
-  // 3. Standard Substring Match
-  if (targetLower.includes(queryLower)) return { matched: true, score: 600 };
-
-  // 4. Whitespace-insensitive Match
-  const targetNoSpace = targetLower.replace(/[\s\-_]+/g, "");
-  const queryNoSpace = queryLower.replace(/[\s\-_]+/g, "");
-  if (targetNoSpace.includes(queryNoSpace)) {
-    return { matched: true, score: 550 };
-  }
-
-  // 5. Dynamic Regex Match (Choseong, Mixed, In-progress typing)
-  const regex = buildKoreanSearchRegex(queryLower);
-  if (regex && regex.test(targetNorm)) {
-    const isStart = regex.test(
-      targetNorm.slice(0, Math.max(queryLower.length + 2, 4)),
-    );
-    return { matched: true, score: isStart ? 500 : 450 };
-  }
-
-  // 6. Jamo Disassembly Match (via es-hangul disassemble)
-  try {
-    const targetDisassembled = disassemble(targetLower).replace(/\s+/g, "");
-    const queryDisassembled = disassemble(queryLower).replace(/\s+/g, "");
-    if (queryDisassembled && targetDisassembled.includes(queryDisassembled)) {
-      const isStart = targetDisassembled.startsWith(queryDisassembled);
-      return { matched: true, score: isStart ? 420 : 380 };
-    }
-  } catch {
-    // Fallthrough if disassemble fails on unusual characters
-  }
-
-  // 7. Pure Choseong Substring Match (via es-hangul getChoseong)
-  try {
-    const targetChoseong = getChoseong(targetLower, {
-      keepNonHangul: true,
-    }).replace(/\s+/g, "");
-    if (targetChoseong && targetChoseong.includes(queryNoSpace)) {
-      const isStart = targetChoseong.startsWith(queryNoSpace);
-      return { matched: true, score: isStart ? 400 : 350 };
-    }
-  } catch {
-    // Fallthrough
-  }
-
-  // 8. Hangul -> Romanization Matching (한글 발음으로 영문 봇 이름 검색: "아로나" -> "Arona", "사쿠라" -> "Sakura")
-  if (/[가-힣]/.test(queryNorm)) {
-    try {
-      const romanizedQuery = romanize(queryNorm)
-        .toLowerCase()
-        .replace(/\s+/g, "");
-      if (romanizedQuery) {
-        if (targetNoSpace === romanizedQuery) {
-          return { matched: true, score: 480, isRomanized: true };
-        }
-
-        if (targetNoSpace.startsWith(romanizedQuery)) {
-          return { matched: true, score: 440, isRomanized: true };
-        }
-
-        if (targetNoSpace.includes(romanizedQuery)) {
-          return { matched: true, score: 400, isRomanized: true };
-        }
-
-        // Phonetic comparison
-        const phonTarget = normalizePhonetic(targetNoSpace);
-        const phonQuery = normalizePhonetic(romanizedQuery);
-        if (phonTarget && phonQuery) {
-          if (phonTarget === phonQuery) {
-            return { matched: true, score: 460, isRomanized: true };
-          }
-
-          if (phonTarget.startsWith(phonQuery)) {
-            return { matched: true, score: 420, isRomanized: true };
-          }
-
-          if (phonTarget.includes(phonQuery)) {
-            return { matched: true, score: 380, isRomanized: true };
-          }
-        }
-      }
-    } catch {
-      // Fallthrough
-    }
-  }
-
-  // 9. QWERTY-to-Hangul Conversion Fallback (영한 오타 자동 변환: "fltn" -> "리수")
-  if (/[a-zA-Z]/.test(queryNorm)) {
-    try {
-      const convertedQuery = convertQwertyToHangul(queryNorm);
-      if (convertedQuery && convertedQuery !== queryNorm) {
-        const subResult = matchKoreanText(target, convertedQuery);
-        if (subResult.matched) {
-          return {
-            matched: true,
-            score: Math.max(subResult.score - 150, 200),
-            isQwertyConverted: true,
-          };
-        }
-      }
-    } catch {
-      // Fallthrough
-    }
+  for (const strategy of KOREAN_MATCH_STRATEGIES) {
+    const result = strategy(context);
+    if (result) return result;
   }
 
   return { matched: false, score: 0 };
+}
+
+/**
+ * Finds the best weighted tag score for the query.
+ * 쿼리에 대해 가중치가 적용된 최고의 태그 점수를 찾습니다.
+ */
+function bestTagMatch(
+  tags: string[] | undefined,
+  q: string,
+): { score: number; matched: boolean } {
+  if (!Array.isArray(tags)) return { score: 0, matched: false };
+  let bestTagScore = 0;
+  let tagMatched = false;
+  for (const tag of tags) {
+    const res = matchKoreanText(tag, q);
+    if (res.matched && res.score * 0.7 > bestTagScore) {
+      bestTagScore = res.score * 0.7;
+      tagMatched = true;
+    }
+  }
+  return { score: bestTagScore, matched: tagMatched };
 }
 
 /**
@@ -309,22 +412,13 @@ export function matchCharacterKorean(
   const creatorScore = creatorResult.matched ? creatorResult.score * 0.6 : 0;
 
   // Check tags (weight: 0.7)
-  let bestTagScore = 0;
-  let tagMatched = false;
-  if (Array.isArray(char.tags)) {
-    for (const tag of char.tags) {
-      const res = matchKoreanText(tag, q);
-      if (res.matched && res.score * 0.7 > bestTagScore) {
-        bestTagScore = res.score * 0.7;
-        tagMatched = true;
-      }
-    }
-  }
+  const tagResult = bestTagMatch(char.tags, q);
 
-  const isMatched = nameResult.matched || creatorResult.matched || tagMatched;
+  const isMatched =
+    nameResult.matched || creatorResult.matched || tagResult.matched;
   if (!isMatched) return { matched: false, score: 0 };
 
-  const finalScore = Math.max(nameResult.score, creatorScore, bestTagScore);
+  const finalScore = Math.max(nameResult.score, creatorScore, tagResult.score);
   return {
     matched: true,
     score: finalScore,

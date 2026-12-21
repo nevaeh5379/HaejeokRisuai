@@ -23,7 +23,7 @@ export function getSafeNavigatorLanguage(): string {
 
 export function getSafeNavigatorLanguages(): string[] {
   const languages = navigator.languages;
-  if (!languages || languages.length === 0) return ["en"];
+  if (languages.length === 0) return ["en"];
 
   const safe = languages.filter(isUsableLocaleTag);
   return safe.length > 0 ? safe : ["en"];

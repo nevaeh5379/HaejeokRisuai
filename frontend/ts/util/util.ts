@@ -14,9 +14,17 @@ import { basename } from "@tauri-apps/api/path";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { isIOS, isTauri } from "src/ts/core/platform";
 import { hasKnownMimeType } from "../media/mimeType";
-import type { Attachment } from "svelte/attachments";
-import { mount, unmount, type Snippet } from "svelte";
-import PopupList from "src/lib/UI/PopupList.svelte";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
+import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
+
+export { TagList, searchTagList } from "./tagList";
+export { languageCodes } from "./languageCodes";
+export { parseToggleSyntax } from "./sidebarToggle";
+export type {
+  sidebarToggle,
+  sidebarToggleGroup,
+  sidebarToggleGroupEnd,
+} from "./sidebarToggle";
 const appWindow = isTauri ? getCurrentWebviewWindow() : null;
 
 async function readActivePersonaDirect(
@@ -70,7 +78,7 @@ export interface Messagec extends Message {
 
 export function messageForm(arg: Message[], loadPages: number) {
   function reformatContent(data: string) {
-    return data?.trim();
+    return data.trim();
   }
 
   const a: Messagec[] = [];
@@ -96,29 +104,12 @@ export function checkNullish(data: unknown) {
   return data === undefined || data === null;
 }
 
-const domSelect = true;
 export async function selectSingleFile(ext: string[]) {
-  if (domSelect) {
-    const v = await selectFileByDom(ext, "single");
-    const file = v?.[0];
-    if (!file) return null;
+  const v = await selectFileByDom(ext, "single");
+  const file = v?.[0];
+  if (!file) return null;
 
-    return { name: file.name, data: await readFileAsUint8Array(file) };
-  }
-
-  const selected = await open({
-    filters: [
-      {
-        name: ext.join(", "),
-        extensions: ext,
-      },
-    ],
-  });
-  if (Array.isArray(selected)) return null;
-  else if (selected === null) return null;
-  else {
-    return { name: await basename(selected), data: await readFile(selected) };
-  }
+  return { name: file.name, data: await readFileAsUint8Array(file) };
 }
 
 export async function selectMultipleFile(ext: string[]) {
@@ -142,17 +133,13 @@ export async function selectMultipleFile(ext: string[]) {
     ],
     multiple: true,
   });
-  if (Array.isArray(selected)) {
-    const arr: { name: string; data: Uint8Array }[] = [];
-    for (const file of selected) {
-      arr.push({ name: await basename(file), data: await readFile(file) });
-    }
-
-    return arr;
-  } else if (selected === null) return null;
-  else {
-    return [{ name: await basename(selected), data: await readFile(selected) }];
+  if (!Array.isArray(selected)) return null;
+  const arr: { name: string; data: Uint8Array }[] = [];
+  for (const file of selected) {
+    arr.push({ name: await basename(file), data: await readFile(file) });
   }
+
+  return arr;
 }
 
 export const replacePlaceholders = async (
@@ -231,7 +218,7 @@ export async function selectFileByDom(
       isIOS() ||
       allowedExtensions[0] === "*";
     if (!acceptAll) {
-      if (allowedExtensions && allowedExtensions.length) {
+      if (allowedExtensions.length) {
         // Custom formats (e.g. .risum, .charx, .risupreset) have no system
         // MIME mapping. Android file pickers drop unknown extensions from
         // the accept filter, so a list like "json, lorebook, risum, charx"
@@ -268,9 +255,7 @@ export async function selectFileByDom(
         : Array.from(fileList).filter((file) => {
             const fileExtension =
               file.name.split(".").pop()?.toLowerCase() ?? "";
-            return (
-              !allowedExtensions || allowedExtensions.includes(fileExtension)
-            );
+            return allowedExtensions.includes(fileExtension);
           });
 
       fileInput.remove();
@@ -289,8 +274,11 @@ function readFileAsUint8Array(file: File) {
 
     reader.onload = (event) => {
       const buffer = event.target?.result;
-      const uint8Array = new Uint8Array(buffer as ArrayBuffer);
-      resolve(uint8Array);
+      if (buffer instanceof ArrayBuffer) {
+        resolve(new Uint8Array(buffer));
+        return;
+      }
+      resolve(new Uint8Array());
     };
 
     reader.onerror = () => {
@@ -315,11 +303,10 @@ export async function getCustomBackground(
   background: string | null | undefined,
 ) {
   if (!background || background.length < 2) return "";
-  else {
-    const { getCharImage } = await import("../character/image");
-    const filesrc = await getCharImage(background, "plain");
-    return `background: url("${filesrc}"); background-size: cover;`;
-  }
+
+  const { getCharImage } = await import("../character/image");
+  const filesrc = await getCharImage(background, "plain");
+  return `background: url("${filesrc}"); background-size: cover;`;
 }
 
 export async function getAuthorNoteDefaultText() {
@@ -395,8 +382,6 @@ export function toState<T>(t: T): Writable<T> {
 }
 
 export function BufferToText(data: Uint8Array) {
-  if (!TextDecoder) return Buffer.from(data).toString("utf-8");
-
   return new TextDecoder().decode(data);
 }
 
@@ -435,7 +420,7 @@ export const toLangName = (code: string) => {
         );
       }
     }
-  } catch (error) {
+  } catch {
     return code;
   }
 };
@@ -459,155 +444,18 @@ export function blobToUint8Array(data: Blob) {
   });
 }
 
-export const languageCodes = [
-  "af",
-  "ak",
-  "am",
-  "an",
-  "ar",
-  "as",
-  "ay",
-  "az",
-  "be",
-  "bg",
-  "bh",
-  "bm",
-  "bn",
-  "br",
-  "bs",
-  "ca",
-  "co",
-  "cs",
-  "cy",
-  "da",
-  "de",
-  "dv",
-  "ee",
-  "el",
-  "en",
-  "eo",
-  "es",
-  "et",
-  "eu",
-  "fa",
-  "fi",
-  "fo",
-  "fr",
-  "fy",
-  "ga",
-  "gd",
-  "gl",
-  "gn",
-  "gu",
-  "ha",
-  "he",
-  "hi",
-  "hr",
-  "ht",
-  "hu",
-  "hy",
-  "ia",
-  "id",
-  "ig",
-  "is",
-  "it",
-  "iu",
-  "ja",
-  "jv",
-  "ka",
-  "kk",
-  "km",
-  "kn",
-  "ko",
-  "ku",
-  "ky",
-  "la",
-  "lb",
-  "lg",
-  "ln",
-  "lo",
-  "lt",
-  "lv",
-  "mg",
-  "mi",
-  "mk",
-  "ml",
-  "mn",
-  "mr",
-  "ms",
-  "mt",
-  "my",
-  "nb",
-  "ne",
-  "nl",
-  "nn",
-  "no",
-  "ny",
-  "oc",
-  "om",
-  "or",
-  "pa",
-  "pl",
-  "ps",
-  "pt",
-  "qu",
-  "rm",
-  "ro",
-  "ru",
-  "rw",
-  "sa",
-  "sd",
-  "si",
-  "sk",
-  "sl",
-  "sm",
-  "sn",
-  "so",
-  "sq",
-  "sr",
-  "st",
-  "su",
-  "sv",
-  "sw",
-  "ta",
-  "te",
-  "tg",
-  "th",
-  "ti",
-  "tk",
-  "tl",
-  "tn",
-  "to",
-  "tr",
-  "ts",
-  "tt",
-  "tw",
-  "ug",
-  "uk",
-  "ur",
-  "uz",
-  "vi",
-  "wa",
-  "wo",
-  "xh",
-  "yi",
-  "yo",
-  "zh",
-  "zu",
-];
-
 export function sfc32(a: number, b: number, c: number, d: number) {
+  let stateA = a | 0;
+  let stateB = b | 0;
+  let stateC = c | 0;
+  let stateD = d | 0;
   return function () {
-    a |= 0;
-    b |= 0;
-    c |= 0;
-    d |= 0;
-    const t = (((a + b) | 0) + d) | 0;
-    d = (d + 1) | 0;
-    a = b ^ (b >>> 9);
-    b = (c + (c << 3)) | 0;
-    c = (c << 21) | (c >>> 11);
-    c = (c + t) | 0;
+    const t = (((stateA + stateB) | 0) + stateD) | 0;
+    stateD = (stateD + 1) | 0;
+    stateA = stateB ^ (stateB >>> 9);
+    stateB = (stateC + (stateC << 3)) | 0;
+    stateC = (stateC << 21) | (stateC >>> 11);
+    stateC = (stateC + t) | 0;
     return (t >>> 0) / 4294967296;
   };
 }
@@ -653,13 +501,13 @@ export function trimUntilPunctuation(s: string) {
  */
 export function appendLastPath(url: string, lastPath: string) {
   // Remove trailing slash from url if exists
-  url = url.replace(/\/$/, "");
+  const baseUrl = url.replace(/\/$/, "");
 
   // Remove leading slash from lastPath if exists
-  lastPath = lastPath.replace(/^\//, "");
+  const cleanPath = lastPath.replace(/^\//, "");
 
   // Concat the url and lastPath
-  return url + "/" + lastPath;
+  return baseUrl + "/" + cleanPath;
 }
 
 /**
@@ -674,279 +522,55 @@ export function appendLastPath(url: string, lastPath: string) {
  * const sentence = getNodetextToSentence(div);
  * console.log(sentence); // Output: "Hello\nWorld~Deleted~"
  */
+/**
+ * Returns the markdown wrapping pair for an element node name, if any.
+ * 요소 노드 이름에 해당하는 마크다운 래핑 쌍을 반환합니다 ( 없으면 null ).
+ */
+function markdownWrapForNodeName(
+  nodeName: string,
+): readonly [string, string] | null {
+  switch (nodeName) {
+    case "DEL":
+      return ["~", "~"];
+    case "STRONG":
+    case "B":
+      return ["**", "**"];
+    case "EM":
+    case "I":
+      return ["*", "*"];
+    default:
+      return null;
+  }
+}
+
+/**
+ * Converts one element child node into its plain-text sentence part.
+ * 요소 자식 노드 하나를 일반 텍스트 문장 부분으로 변환합니다.
+ */
+function elementChildToSentence(child: Node): string {
+  const style = child instanceof HTMLElement ? child.style.cssText : "";
+  // If a child has a style it's not for a markdown formatting
+  if (style !== "") return getNodetextToSentence(child);
+
+  // convert HTML elements to markdown format
+  const inner = getNodetextToSentence(child);
+  const wrap = markdownWrapForNodeName(child.nodeName);
+  if (wrap) return wrap[0] + inner + wrap[1];
+  return inner;
+}
+
 export function getNodetextToSentence(node: Node): string {
   let result = "";
   for (const child of node.childNodes) {
     if (child.nodeType === Node.TEXT_NODE) result += child.textContent;
     else if (child.nodeType === Node.ELEMENT_NODE) {
-      if (child.nodeName === "BR") {
-        result += "\n";
-        continue;
-      }
-
-      // If a child has a style it's not for a markdown formatting
-      const childStyle = (child as HTMLElement)?.style;
-      if (childStyle?.cssText !== "") {
-        result += getNodetextToSentence(child);
-        continue;
-      }
-
-      // convert HTML elements to markdown format
-      if (child.nodeName === "DEL") {
-        result += "~" + getNodetextToSentence(child) + "~";
-      } else if (child.nodeName === "STRONG" || child.nodeName === "B") {
-        result += "**" + getNodetextToSentence(child) + "**";
-      } else if (child.nodeName === "EM" || child.nodeName === "I") {
-        result += "*" + getNodetextToSentence(child) + "*";
-      } else result += getNodetextToSentence(child);
+      if (child.nodeName === "BR") result += "\n";
+      else result += elementChildToSentence(child);
     }
   }
 
   return result;
 }
-
-export const TagList = [
-  {
-    value: "female",
-    alias: ["feminine", "girl"],
-  },
-  {
-    value: "male",
-    alias: ["masculine", "boy"],
-  },
-  {
-    value: "OC",
-    alias: ["original-character", "original-characters"],
-  },
-  {
-    value: "game-character",
-    alias: ["video_game", "video-game", "game", "video-game-character"],
-  },
-  {
-    value: "anime",
-    alias: ["animation", "anime-character"],
-  },
-  {
-    value: "v-tuber",
-    alias: ["virtual-tuber", "virtual-youtuber", "virtual-youtube"],
-  },
-  {
-    value: "fantasy",
-    alias: ["mystical"],
-  },
-  {
-    value: "religious",
-    alias: ["spiritual", "faith", "religion", "religious-character"],
-  },
-  {
-    value: "comedy",
-    alias: ["funny", "humor", "humorous"],
-  },
-  {
-    value: "mystery",
-    alias: ["mysterious", "enigma"],
-  },
-  {
-    value: "romance",
-    alias: ["love", "lovers", "couple"],
-  },
-  {
-    value: "dominance",
-    alias: ["dominant", "dom", "submissive", "sub", "bdsm"],
-  },
-  {
-    value: "yandere",
-    alias: ["yan", "yandere-character"],
-  },
-  {
-    value: "non-character",
-    alias: ["not-a-character", "noncharacter", "non-characters"],
-  },
-  {
-    value: "simulator",
-    alias: ["simulation", "sim"],
-  },
-  {
-    value: "minor",
-    alias: ["underage", "young"],
-  },
-  {
-    value: "giant",
-    alias: ["giantess", "giant-character"],
-  },
-  {
-    value: "tiny",
-    alias: ["tiny-character", "tiny-characters"],
-  },
-  {
-    value: "realistic",
-    alias: ["real", "real-life"],
-  },
-  {
-    value: "cartoon",
-    alias: ["toon", "animated"],
-  },
-  {
-    value: "furry",
-    alias: ["anthropomorphic"],
-  },
-  {
-    value: "kenomimi",
-    alias: ["animal-ears"],
-  },
-  {
-    value: "mecha",
-    alias: ["robot", "mech"],
-  },
-  {
-    value: "monster",
-    alias: ["creature", "beast", "monstrous"],
-  },
-  {
-    value: "alien",
-    alias: ["extraterrestrial", "alien-character"],
-  },
-  {
-    value: "demon",
-    alias: ["devil", "demonic", "demon-character"],
-  },
-  {
-    value: "angel",
-    alias: ["heavenly", "angelic", "angel-character"],
-  },
-  {
-    value: "elf",
-    alias: ["elven", "elf-character"],
-  },
-  {
-    value: "mermaid",
-    alias: ["merfolk", "mermaid-character"],
-  },
-  {
-    value: "vampire",
-    alias: ["vampiric", "vampire-character"],
-  },
-  {
-    value: "werewolf",
-    alias: ["lycan", "lycanthrope", "werewolf-character"],
-  },
-  {
-    value: "zombie",
-    alias: ["undead", "zombie-character"],
-  },
-  {
-    value: "ghost",
-    alias: ["spirit", "apparition", "ghost-character"],
-  },
-  {
-    value: "witch",
-    alias: ["sorceress", "witch-character"],
-  },
-  {
-    value: "wizard",
-    alias: ["sorcerer", "wizard-character"],
-  },
-  {
-    value: "ninja",
-    alias: ["shinobi", "ninja-character"],
-  },
-  {
-    value: "pirate",
-    alias: ["buccaneer", "pirate-character"],
-  },
-  {
-    value: "knight",
-    alias: ["paladin", "knight-character"],
-  },
-  {
-    value: "samurai",
-    alias: ["bushi", "samurai-character"],
-  },
-  {
-    value: "cowboy",
-    alias: ["cowgirl", "cowboy-character"],
-  },
-  {
-    value: "noble",
-    alias: ["royal", "nobility", "noble-character"],
-  },
-  {
-    value: "thief",
-    alias: ["rogue", "thief-character"],
-  },
-  {
-    value: "spy",
-    alias: ["secret-agent", "spy-character"],
-  },
-  {
-    value: "soldier",
-    alias: ["military", "soldier-character"],
-  },
-  {
-    value: "villain",
-    alias: ["antagonist", "villain-character"],
-  },
-  {
-    value: "hero",
-    alias: ["protagonist", "hero-character"],
-  },
-  {
-    value: "superhero",
-    alias: ["super-hero", "super-heroine", "superhero-character"],
-  },
-  {
-    value: "mage",
-    alias: ["magician", "mage-character", "magical"],
-  },
-  {
-    value: "animal",
-    alias: ["pet", "pet-character"],
-  },
-  {
-    value: "cute",
-    alias: ["adorable", "cute-character"],
-  },
-  {
-    value: "nonbinary",
-    alias: ["genderqueer", "genderfluid"],
-  },
-  {
-    value: "multiple-characters",
-    alias: ["group", "multiple"],
-  },
-  {
-    value: "rpg",
-    alias: ["roleplaying", "role-playing"],
-  },
-  {
-    value: "non-human",
-    alias: ["inhuman", "nonhuman", "non-human-character", "not-human"],
-  },
-];
-
-export const searchTagList = (query: string) => {
-  const splited = query.split(",").map((v) => v.trim());
-  if (splited.length > 10) return [];
-
-  const realQuery = (splited.at(-1) ?? "").trim().toLowerCase();
-
-  const result: string[] = [];
-
-  for (const tag of TagList) {
-    if (tag.value.startsWith(realQuery)) {
-      result.push(tag.value);
-      continue;
-    }
-    for (const alias of tag.alias) {
-      if (alias.startsWith(realQuery)) {
-        result.push(tag.value);
-        break;
-      }
-    }
-  }
-
-  return result.filter((v) => splited.indexOf(v) === -1);
-};
 
 export const isKnownUri = (uri: string) => {
   return (
@@ -972,89 +596,7 @@ export function parseKeyValue(template: string) {
     }
 
     return keyValue;
-  } catch (error) {
-    return [];
-  }
-}
-
-export type sidebarToggleGroup = {
-  key?: string;
-  value?: string;
-  type: "group";
-  children: sidebarToggle[];
-};
-
-export type sidebarToggleGroupEnd = {
-  key?: string;
-  value?: string;
-  type: "groupEnd";
-};
-
-export type sidebarToggle =
-  | sidebarToggleGroup
-  | sidebarToggleGroupEnd
-  | {
-      key?: string;
-      value?: string;
-      type: "caption";
-    }
-  | {
-      key?: string;
-      value?: string;
-      type: "divider";
-    }
-  | {
-      key: string;
-      value: string;
-      type: "select";
-      options: string[];
-    }
-  | {
-      key: string;
-      value: string;
-      type: "text" | "textarea" | undefined;
-      options?: string[];
-    };
-
-export function parseToggleSyntax(template: string) {
-  try {
-    if (!template) return [];
-
-    const keyValue: sidebarToggle[] = [];
-
-    const splited = template.split("\n");
-
-    for (const line of splited) {
-      const [key, value, type, option] = line.split("=");
-      if (type === "group" || type === "groupEnd" || type === "divider") {
-        keyValue.push({
-          key,
-          value,
-          type,
-          children: [],
-        });
-      } else if (type === "caption" && value) {
-        keyValue.push({
-          key,
-          value,
-          type,
-        });
-      } else if (key && value) {
-        keyValue.push({
-          key,
-          value,
-          type:
-            type === "select" || type === "text" || type === "textarea"
-              ? type
-              : undefined,
-          options: option?.split(",") ?? [],
-        });
-      }
-    }
-
-    return keyValue;
-  } catch (error) {
-    console.error(error);
+  } catch {
     return [];
   }
 }
@@ -1090,82 +632,237 @@ export async function replaceAsync(
   replacerFunction: (...args: string[]) => Promise<string>,
 ) {
   const replacements = await Promise.all(
-    Array.from(string.matchAll(regexp), (match) =>
-      replacerFunction(...(match as string[])),
-    ),
+    Array.from(string.matchAll(regexp), (match) => replacerFunction(...match)),
   );
   let i = 0;
   return string.replace(regexp, () => replacements[i++]);
 }
 
+/**
+ * Simplified JSON-schema shape produced by simplifySchema.
+ * simplifySchema가 생성하는 단순화된 JSON 스키마 형태입니다.
+ */
+interface SimplifiedSchema {
+  type?: string;
+  properties?: { [key: string]: SimplifiedSchema };
+  required?: string[];
+  items?: SimplifiedSchema;
+  enum?: JsonValue[];
+  format?: string;
+  nullable?: boolean;
+  maxLength?: number;
+  minLength?: number;
+  minProperties?: number;
+  maxProperties?: number;
+  description?: string;
+  anyOf?: SimplifiedSchema[];
+}
+
+/**
+ * Collapses a ["null", "x"] type union into a single raw type plus nullable.
+ * ["null", "x"] 타입 유니언을 단일 원시 타입과 nullable로 접습니다.
+ */
+function resolvedSchemaType(type: JsonValue | undefined): {
+  type: string | undefined;
+  nullable: boolean;
+} {
+  if (Array.isArray(type)) {
+    const nullable = type.some((item) => item === "null");
+    for (const item of type) {
+      if (item !== "null" && typeof item === "string") {
+        return { type: item, nullable };
+      }
+    }
+    return { type: undefined, nullable };
+  }
+  if (typeof type === "string") return { type, nullable: false };
+  return { type: undefined, nullable: false };
+}
+
+/**
+ * Reads an optional number field from a parsed schema object.
+ * 파싱된 스키마 객체에서 선택적 숫자 필드를 읽습니다.
+ */
+function numberField(value: JsonValue | undefined): number | undefined {
+  return typeof value === "number" ? value : undefined;
+}
+
+/**
+ * Reads a string-array field, returning undefined when an item is not a string.
+ * 문자열 배열 필드를 읽되, 문자열이 아닌 항목이 있으면 undefined를 반환합니다.
+ */
+function stringListField(value: JsonValue | undefined): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") return undefined;
+    items.push(item);
+  }
+  return items;
+}
+
+/**
+ * Simplifies one nested schema node, returning undefined for invalid nodes.
+ * 하나의 중첩된 스키마 노드를 단순화하며 잘못된 노드는 undefined를 반환합니다.
+ */
+function simplifySchemaChild(
+  value: JsonValue | undefined,
+): SimplifiedSchema | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const parsed = parseJsonObject(value);
+  if (parsed === null) return undefined;
+  return simplifySchemaObjectBody(parsed);
+}
+
+/**
+ * Copies simplified child schemas into the object result properties.
+ * 객체 결과의 properties에 단순화된 자식 스키마를 복사합니다.
+ */
+function copySimplifiedProperties(
+  result: SimplifiedSchema,
+  schema: JsonObject,
+): void {
+  const properties = schema.properties;
+  if (
+    !properties ||
+    typeof properties !== "object" ||
+    Array.isArray(properties)
+  ) {
+    return;
+  }
+  for (const key in properties) {
+    const child = simplifySchemaChild(properties[key]);
+    if (child) result.properties[key] = child;
+  }
+}
+
+/**
+ * Applies object-only fields (properties and required) to the result.
+ * 객체 전용 필드(properties와 required)를 결과에 적용합니다.
+ */
+function applyObjectFields(
+  result: SimplifiedSchema,
+  schema: JsonObject,
+  rawType: string | undefined,
+): void {
+  if (rawType !== "object") return;
+  result.properties = {};
+  copySimplifiedProperties(result, schema);
+  const required = stringListField(schema.required);
+  if (required && required.length > 0) result.required = required;
+}
+
+/**
+ * Applies array-only fields (items) to the result.
+ * 배열 전용 필드(items)를 결과에 적용합니다.
+ */
+function applyArrayField(
+  result: SimplifiedSchema,
+  schema: JsonObject,
+  rawType: string | undefined,
+): void {
+  if (rawType !== "array") return;
+  const items = simplifySchemaChild(schema.items);
+  if (items) result.items = items;
+}
+
+/**
+ * Applies string-only fields (enum and format) to the result.
+ * 문자열 전용 필드(enum과 format)를 결과에 적용합니다.
+ */
+function applyStringFields(
+  result: SimplifiedSchema,
+  schema: JsonObject,
+  rawType: string | undefined,
+): void {
+  if (rawType !== "string") return;
+  const enumValues = schema.enum;
+  if (Array.isArray(enumValues) && enumValues.length > 0) {
+    result.enum = enumValues;
+  }
+  const format = schema.format;
+  if (typeof format === "string" && format) result.format = format;
+}
+
+/**
+ * Applies type-independent fields (nullable, sizes, description).
+ * 타입과 무관한 필드(nullable, 크기, 설명)를 적용합니다.
+ */
+function applyCommonFields(
+  result: SimplifiedSchema,
+  schema: JsonObject,
+  typeNullable: boolean,
+): void {
+  if (typeNullable || schema.nullable) result.nullable = true;
+  const maxLength = numberField(schema.maxLength);
+  if (maxLength !== undefined) result.maxLength = maxLength;
+  const minLength = numberField(schema.minLength);
+  if (minLength !== undefined) result.minLength = minLength;
+  const minProperties = numberField(schema.minProperties);
+  if (minProperties !== undefined) result.minProperties = minProperties;
+  const maxProperties = numberField(schema.maxProperties);
+  if (maxProperties !== undefined) result.maxProperties = maxProperties;
+  const description = schema.description;
+  if (typeof description === "string" && description) {
+    result.description = description;
+  }
+}
+
+/**
+ * Applies anyOf subschemas to the result.
+ * anyOf 하위 스키마를 결과에 적용합니다.
+ */
+function applyAnyOfField(result: SimplifiedSchema, schema: JsonObject): void {
+  const anyOf = schema.anyOf;
+  if (!Array.isArray(anyOf) || anyOf.length === 0) return;
+  console.log("anyOf", anyOf);
+  const simplified: SimplifiedSchema[] = [];
+  for (const item of anyOf) {
+    const child = simplifySchemaChild(item);
+    if (child) simplified.push(child);
+  }
+  result.anyOf = simplified;
+}
+
+/**
+ * Simplifies a parsed schema object by applying every field group.
+ * 파싱된 스키마 객체에 모든 필드 그룹을 적용해 단순화합니다.
+ */
+function simplifySchemaObjectBody(schema: JsonObject): SimplifiedSchema {
+  const resolved = resolvedSchemaType(schema.type);
+  const rawType = resolved.type;
+  const result: SimplifiedSchema = {};
+  if (rawType) result.type = rawType.toLowerCase();
+  applyObjectFields(result, schema, rawType);
+  applyArrayField(result, schema, rawType);
+  applyStringFields(result, schema, rawType);
+  applyCommonFields(result, schema, resolved.nullable);
+  applyAnyOfField(result, schema);
+  return result;
+}
+
 export function simplifySchema(
-  schema: any,
+  schema: unknown,
   args: {
     upperType?: boolean;
   } = {},
 ) {
-  if (!schema || typeof schema !== "object") {
+  void args; // The legacy options bag is accepted but never read.
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
     console.error("Schema is not an object", schema);
     return schema;
   }
 
-  if (Array.isArray(schema.type)) {
-    if (schema.type.includes("null")) schema.nullable = true;
-
-    schema.type = (schema.type as string[]).filter((v) => v !== "null")[0];
+  const parsed = parseJsonObject(schema);
+  if (parsed === null) {
+    console.error("Schema is not an object", schema);
+    return schema;
   }
 
   console.log("schema", schema);
-  const result: any = {};
-
-  if (schema.type) result.type = (schema.type as string)?.toLowerCase();
-
-  if (schema.type === "object") {
-    result.properties = {};
-    for (const key in schema.properties) {
-      result.properties[key] = simplifySchema(schema.properties[key], args);
-    }
-
-    if (schema.required && schema.required.length > 0) {
-      result.required = schema.required;
-    }
-  }
-  if (schema.type === "array") {
-    result.items = simplifySchema(schema.items, args);
-  }
-
-  if (schema.type === "string" && schema.enum && schema.enum.length > 0) {
-    result.enum = schema.enum;
-  }
-
-  if (schema.type === "string" && schema.format) result.format = schema.format;
-
-  if (schema.nullable) result.nullable = true;
-
-  if (schema.maxLength !== undefined && schema.maxLength !== null) {
-    result.maxLength = schema.maxLength;
-  }
-
-  if (schema.minLength !== undefined && schema.minLength !== null) {
-    result.minLength = schema.minLength;
-  }
-
-  if (schema.minProperties !== undefined && schema.minProperties !== null) {
-    result.minProperties = schema.minProperties;
-  }
-
-  if (schema.maxProperties !== undefined && schema.maxProperties !== null) {
-    result.maxProperties = schema.maxProperties;
-  }
-
-  if (schema.description) result.description = schema.description;
-
-  if (schema.anyOf && schema.anyOf.length > 0) {
-    console.log("anyOf", schema.anyOf);
-    result.anyOf = schema.anyOf.map((v: any) => simplifySchema(v, args));
-  }
-
-  return result;
+  return simplifySchemaObjectBody(parsed);
 }
 
 export const prebuiltAssetCommand = `
@@ -1180,12 +877,12 @@ Example: <img src="{{ele::{{chardisplayasset}}::0}}">
 `;
 
 export const jsonOutputTrimmer = (data: string) => {
-  data = data.replace(/<Thoughts>(.+?)<\/Thoughts>/gms, "").trim();
-  if (data.startsWith("```json") && data.endsWith("```")) {
-    data = data.slice(7, -3).trim();
+  let result = data.replace(/<Thoughts>(.+?)<\/Thoughts>/gms, "").trim();
+  if (result.startsWith("```json") && result.endsWith("```")) {
+    result = result.slice(7, -3).trim();
   }
 
-  return data.trim();
+  return result.trim();
 };
 
 export function asBuffer(
@@ -1197,8 +894,12 @@ export function asBuffer(
   arr: Uint8Array<ArrayBufferLike> | ArrayBufferLike,
 ): Uint8Array<ArrayBuffer> | ArrayBuffer {
   if (arr instanceof Uint8Array) {
-    return arr as unknown as Uint8Array<ArrayBuffer>;
-  } else return arr as unknown as ArrayBuffer;
+    return new Uint8Array(arr);
+  }
+  if (arr instanceof ArrayBuffer) {
+    return arr;
+  }
+  return new Uint8Array(arr);
 }
 
 /**

@@ -109,118 +109,150 @@ export interface MacroFormatOption {
 /**
  * Returns multiple macro format options for a given asset.
  */
+function imageMacroFormats(trimmedName: string): MacroFormatOption[] {
+  return [
+    {
+      label: "{{img::...}}",
+      tag: `{{img::${trimmedName}}}`,
+      description: "Standard Image Display",
+    },
+    {
+      label: "{{bg::...}}",
+      tag: `{{bg::${trimmedName}}}`,
+      description: "Background Image",
+    },
+    {
+      label: "{{raw::...}}",
+      tag: `{{raw::${trimmedName}}}`,
+      description: "Raw Resolved Image URL",
+    },
+    {
+      label: "HTML <img>",
+      tag: `<img src="{{raw::${trimmedName}}}" alt="${trimmedName}" />`,
+      description: "Custom HTML Image Tag",
+    },
+    {
+      label: "CSS url()",
+      tag: `background-image: url("{{raw::${trimmedName}}}");`,
+      description: "CSS Background Property",
+    },
+  ];
+}
+
+/**
+ * Returns audio macro format options for a trimmed asset name.
+ * 잘라낸 에셋 이름에 대한 오디오 매크로 형식 옵션을 반환합니다.
+ */
+function audioMacroFormats(trimmedName: string): MacroFormatOption[] {
+  return [
+    {
+      label: "{{audio::...}}",
+      tag: `{{audio::${trimmedName}}}`,
+      description: "Audio Player",
+    },
+    {
+      label: "{{sound::...}}",
+      tag: `{{sound::${trimmedName}}}`,
+      description: "Sound Effect",
+    },
+    {
+      label: "{{music::...}}",
+      tag: `{{music::${trimmedName}}}`,
+      description: "Background Music",
+    },
+    {
+      label: "{{raw::...}}",
+      tag: `{{raw::${trimmedName}}}`,
+      description: "Raw Resolved Audio URL",
+    },
+  ];
+}
+
+/**
+ * Returns video macro format options for a trimmed asset name.
+ * 잘라낸 에셋 이름에 대한 비디오 매크로 형식 옵션을 반환합니다.
+ */
+function videoMacroFormats(trimmedName: string): MacroFormatOption[] {
+  return [
+    {
+      label: "{{video::...}}",
+      tag: `{{video::${trimmedName}}}`,
+      description: "Standard Video Player",
+    },
+    {
+      label: "{{raw::...}}",
+      tag: `{{raw::${trimmedName}}}`,
+      description: "Raw Resolved Video URL",
+    },
+    {
+      label: "HTML <video>",
+      tag: `<video src="{{raw::${trimmedName}}}" controls class="w-full rounded-md"></video>`,
+      description: "Custom HTML Video Player",
+    },
+  ];
+}
+
+/**
+ * Returns font macro format options for a trimmed asset name.
+ * 잘라낸 에셋 이름에 대한 폰트 매크로 형식 옵션을 반환합니다.
+ */
+function fontMacroFormats(trimmedName: string): MacroFormatOption[] {
+  return [
+    {
+      label: "{{font::...}}",
+      tag: `{{font::${trimmedName}}}`,
+      description: "Custom Font Declaration",
+    },
+    {
+      label: "{{raw::...}}",
+      tag: `{{raw::${trimmedName}}}`,
+      description: "Raw Font File URL",
+    },
+  ];
+}
+
+/**
+ * Returns raw/path macro format options for a trimmed asset name.
+ * 잘라낸 에셋 이름에 대한 원본/경로 매크로 형식 옵션을 반환합니다.
+ */
+function rawMacroFormats(trimmedName: string): MacroFormatOption[] {
+  return [
+    {
+      label: "{{raw::...}}",
+      tag: `{{raw::${trimmedName}}}`,
+      description: "Raw File URL",
+    },
+    {
+      label: "{{path::...}}",
+      tag: `{{path::${trimmedName}}}`,
+      description: "Resolved File Path",
+    },
+  ];
+}
+
+/**
+ * Returns multiple macro format options for a given asset.
+ * 주어진 에셋에 대한 여러 매크로 형식 옵션을 반환합니다.
+ */
 export function getAvailableMacroFormats(
   extension: string,
   name: string,
 ): MacroFormatOption[] {
   const category = getAssetCategory(extension);
   const trimmedName = name.trim();
-  const options: MacroFormatOption[] = [];
 
   switch (category) {
     case "image":
-      options.push(
-        {
-          label: "{{img::...}}",
-          tag: `{{img::${trimmedName}}}`,
-          description: "Standard Image Display",
-        },
-        {
-          label: "{{bg::...}}",
-          tag: `{{bg::${trimmedName}}}`,
-          description: "Background Image",
-        },
-        {
-          label: "{{raw::...}}",
-          tag: `{{raw::${trimmedName}}}`,
-          description: "Raw Resolved Image URL",
-        },
-        {
-          label: "HTML <img>",
-          tag: `<img src="{{raw::${trimmedName}}}" alt="${trimmedName}" />`,
-          description: "Custom HTML Image Tag",
-        },
-        {
-          label: "CSS url()",
-          tag: `background-image: url("{{raw::${trimmedName}}}");`,
-          description: "CSS Background Property",
-        },
-      );
-      break;
+      return imageMacroFormats(trimmedName);
     case "audio":
-      options.push(
-        {
-          label: "{{audio::...}}",
-          tag: `{{audio::${trimmedName}}}`,
-          description: "Audio Player",
-        },
-        {
-          label: "{{sound::...}}",
-          tag: `{{sound::${trimmedName}}}`,
-          description: "Sound Effect",
-        },
-        {
-          label: "{{music::...}}",
-          tag: `{{music::${trimmedName}}}`,
-          description: "Background Music",
-        },
-        {
-          label: "{{raw::...}}",
-          tag: `{{raw::${trimmedName}}}`,
-          description: "Raw Resolved Audio URL",
-        },
-      );
-      break;
+      return audioMacroFormats(trimmedName);
     case "video":
-      options.push(
-        {
-          label: "{{video::...}}",
-          tag: `{{video::${trimmedName}}}`,
-          description: "Standard Video Player",
-        },
-        {
-          label: "{{raw::...}}",
-          tag: `{{raw::${trimmedName}}}`,
-          description: "Raw Resolved Video URL",
-        },
-        {
-          label: "HTML <video>",
-          tag: `<video src="{{raw::${trimmedName}}}" controls class="w-full rounded-md"></video>`,
-          description: "Custom HTML Video Player",
-        },
-      );
-      break;
+      return videoMacroFormats(trimmedName);
     case "font":
-      options.push(
-        {
-          label: "{{font::...}}",
-          tag: `{{font::${trimmedName}}}`,
-          description: "Custom Font Declaration",
-        },
-        {
-          label: "{{raw::...}}",
-          tag: `{{raw::${trimmedName}}}`,
-          description: "Raw Font File URL",
-        },
-      );
-      break;
+      return fontMacroFormats(trimmedName);
     default:
-      options.push(
-        {
-          label: "{{raw::...}}",
-          tag: `{{raw::${trimmedName}}}`,
-          description: "Raw File URL",
-        },
-        {
-          label: "{{path::...}}",
-          tag: `{{path::${trimmedName}}}`,
-          description: "Resolved File Path",
-        },
-      );
-      break;
+      return rawMacroFormats(trimmedName);
   }
-
-  return options;
 }
 
 /**
@@ -228,10 +260,8 @@ export function getAvailableMacroFormats(
  */
 export async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
+    await navigator.clipboard.writeText(text);
+    return true;
   } catch {
     // fallback
   }

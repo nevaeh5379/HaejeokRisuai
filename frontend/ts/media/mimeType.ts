@@ -85,5 +85,5 @@ export function hasKnownMimeType(pathOrExt: string): boolean {
   const clean = pathOrExt.split("?")[0].split("#")[0];
   const ext = clean.split(".").pop()?.toLowerCase() ?? "";
   if (!ext) return false;
-  return MIME_MAP[ext] !== undefined;
+  return Reflect.has(MIME_MAP, ext);
 }
