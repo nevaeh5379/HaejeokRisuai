@@ -378,4 +378,9 @@ function createPushNotificationManager(
   };
 }
 
-export { createPushNotificationManager, generateVapidKeys };
+export {
+  createPushNotificationManager,
+  generateVapidKeys,
+  type PushNotificationManager,
+  type PushSubscriptionResult,
+};

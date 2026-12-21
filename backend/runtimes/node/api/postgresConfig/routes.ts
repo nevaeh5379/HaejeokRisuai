@@ -1,9 +1,16 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { z } from "zod";
 import { PostgresPayloadError } from "../../../../../drivers/common/storageErrors.ts";
 import { toServerError } from "../../http/serverError.ts";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
-import type { LegacyObject } from "../../serverTypes.ts";
+import type {
+  PrimaryStorageFailure,
+  PrimaryStorageRuntime,
+} from "../../serverTypes.ts";
+import type {
+  DbConfigResponse,
+  PostgresConfigResponse,
+  ReplacePostgresConfigParams,
+} from "../../storage/storageRuntime.ts";
 
 /**
  * Dependencies for the postgres-config routes.
@@ -15,35 +22,23 @@ export interface PostgresConfigRouteDependencies {
   isManagedByEnvironment: () => boolean;
   isSecureConfigRequest: (c: Context) => boolean;
   hasActiveLocalBackupImport: () => boolean;
-  getConfigResponse: () => Promise<LegacyObject>;
-  getRuntime: () => LegacyObject;
+  getConfigResponse: () => Promise<PostgresConfigResponse>;
+  getRuntime: () => PrimaryStorageRuntime;
   getConnectionString: () => string;
   getPoolMax: () => number;
   normalizePoolMax: (value: unknown) => number;
   validateConnectionString: (value: string) => void;
-  replaceConfiguration: (params: {
-    connectionString: string;
-    poolMax: number;
-  }) => Promise<LegacyObject>;
-  createFailure: (error: unknown) => LegacyObject;
+  replaceConfiguration: (
+    params: ReplacePostgresConfigParams,
+  ) => Promise<DbConfigResponse>;
+  createFailure: (error: unknown) => PrimaryStorageFailure;
 }
 
-interface PostgresConfigBody {
-  enabled: unknown;
-  connectionString: unknown;
-  poolMax: unknown;
-}
-
-function readBody(value: unknown): PostgresConfigBody {
-  const parsed = parseJsonObject(value);
-  return {
-    enabled: parsed ? objectProperty(parsed, "enabled") : undefined,
-    connectionString: parsed
-      ? objectProperty(parsed, "connectionString")
-      : undefined,
-    poolMax: parsed ? objectProperty(parsed, "poolMax") : undefined,
-  };
-}
+const postgresConfigBodySchema = z.object({
+  enabled: z.boolean(),
+  connectionString: z.string().optional(),
+  poolMax: z.union([z.number(), z.string()]).optional(),
+});
 
 function configGuard(
   deps: PostgresConfigRouteDependencies,
@@ -84,10 +79,19 @@ async function applyPostgresConfig(
   deps: PostgresConfigRouteDependencies,
   c: Context,
 ): Promise<Response> {
-  const body = readBody(await c.req.json<unknown>().catch(() => undefined));
-  if (typeof body.enabled !== "boolean") {
-    throw new PostgresPayloadError("enabled must be a boolean");
+  const parsed = postgresConfigBodySchema.safeParse(
+    await c.req.json<unknown>().catch(() => undefined),
+  );
+  if (!parsed.success) {
+    return c.json(
+      {
+        error: z.prettifyError(parsed.error),
+        code: "invalid_postgres_configuration",
+      },
+      400,
+    );
   }
+  const body = parsed.data;
   if (!body.enabled) {
     return c.json(
       {
@@ -98,10 +102,9 @@ async function applyPostgresConfig(
       400,
     );
   }
-  const connectionString =
-    typeof body.connectionString === "string" && body.connectionString.trim()
-      ? body.connectionString.trim()
-      : deps.getConnectionString();
+  const connectionString = body.connectionString?.trim()
+    ? body.connectionString.trim()
+    : deps.getConnectionString();
   const poolMax = deps.normalizePoolMax(body.poolMax ?? deps.getPoolMax());
   deps.validateConnectionString(connectionString);
   await deps.replaceConfiguration({ connectionString, poolMax });
@@ -125,7 +128,7 @@ function configFailure(
   const failure = deps.createFailure(toServerError(error));
   return c.json(
     {
-      error: String(objectProperty(failure, "message")),
+      error: failure.message,
       code: "storage_connection_failed",
       failure,
       runtime: deps.getRuntime(),

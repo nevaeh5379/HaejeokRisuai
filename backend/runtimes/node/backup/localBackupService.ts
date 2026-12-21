@@ -21,12 +21,21 @@ import {
   decodeStorageSyncValue,
   encodeStorageSyncValue,
 } from "../../../../shared/protocol/storageSyncValueCodec.ts";
-import type { LocalBackupImportJobProgress } from "../../../../shared/backup/src/api.ts";
+import { z } from "zod";
+import type {
+  LocalBackupDatabaseStreamSession,
+  LocalBackupExportJobCompletion,
+  LocalBackupExportJobCreated,
+  LocalBackupExportJobProgress,
+  LocalBackupImportJobCompletion,
+  LocalBackupImportJobCreated,
+  LocalBackupImportJobProgress,
+  LocalBackupImportUploadState,
+} from "../../../../shared/backup/src/api.ts";
 import type { RestoreRecord } from "../../../../shared/storage/src/sqlStorage.ts";
 import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import { parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
 import type {
-  LegacyObject,
   ServerSqlStorage,
   SqlValidationState,
 } from "../serverTypes.ts";
@@ -56,47 +65,62 @@ import { parseRestoreRecord } from "./localBackupRestoreRecords.ts";
 
 export type { LocalBackupErrorMapping } from "./localBackupErrorMapping.ts";
 
+/** Result returned when finalizing a local-backup database stream session. 로컬 백업 데이터베이스 스트림 세션 완료 결과. */
+export interface LocalBackupDbStreamFinalizeResponse {
+  status: "completed";
+  revision: number;
+  sourceRevision: number;
+  recordCount: number;
+}
+
+const dbStreamFinalizeResponseSchema = z.object({
+  status: z.literal("completed"),
+  revision: z.number(),
+  sourceRevision: z.number(),
+  recordCount: z.number(),
+});
+
 /** Facade used by local-backup route modules. 로컬 백업 라우트 모듈이 사용하는 파사드. */
 export interface LocalBackupService {
   hasActiveImports(): boolean;
-  createImportJob(): LegacyObject;
-  importProgress(jobId: string): LegacyObject;
-  importWait(jobId: string): Promise<LegacyObject>;
+  createImportJob(): LocalBackupImportJobCreated;
+  importProgress(jobId: string): LocalBackupImportJobProgress;
+  importWait(jobId: string): Promise<LocalBackupImportJobCompletion>;
   authorizeDirectUpload(jobId: string, uploadToken: string): boolean;
   importStream(
     jobId: string,
     chunks: AsyncIterable<Uint8Array>,
     options: { totalBytes: number; sourceClientId?: string },
-  ): Promise<LegacyObject>;
+  ): Promise<LocalBackupImportJobCompletion>;
   appendUploadChunk(
     jobId: string,
     offset: number,
     chunks: AsyncIterable<Uint8Array>,
     totalBytes: number,
-  ): Promise<LegacyObject>;
+  ): Promise<LocalBackupImportUploadState>;
   finalizeUpload(
     jobId: string,
     options: { sourceClientId?: string },
-  ): Promise<LegacyObject>;
+  ): Promise<LocalBackupImportJobCompletion>;
   cancelImportJob(jobId: string): Promise<void>;
   createExportJob(query: {
     mode?: string;
     pageSize?: string;
     fragmentRecords?: string;
-  }): LegacyObject;
-  exportProgress(jobId: string): LegacyObject;
-  exportWaitAndRemove(jobId: string): Promise<LegacyObject>;
+  }): LocalBackupExportJobCreated;
+  exportProgress(jobId: string): LocalBackupExportJobProgress;
+  exportWaitAndRemove(jobId: string): Promise<LocalBackupExportJobCompletion>;
   createExportResponse(jobId: string): Response;
-  createDbStreamSession(): Promise<LegacyObject>;
+  createDbStreamSession(): Promise<LocalBackupDatabaseStreamSession>;
   appendDbStreamRecords(
     sessionId: string,
     body: unknown,
-  ): Promise<LegacyObject>;
+  ): Promise<LocalBackupDatabaseStreamSession>;
   finalizeDbStreamSession(
     sessionId: string,
     manifest: unknown,
     sourceClientId: unknown,
-  ): Promise<LegacyObject>;
+  ): Promise<LocalBackupDbStreamFinalizeResponse>;
   cleanupDbStreamSession(sessionId: string): Promise<void>;
   mapError(error: unknown): LocalBackupErrorMapping | null;
 }
@@ -280,9 +304,11 @@ async function finalizeLocalBackupDatabaseStreamSession(
   store: ReturnType<typeof createDatabaseStreamStore>,
   sessionId: string,
   manifest: unknown,
-) {
+): Promise<LocalBackupDbStreamFinalizeResponse> {
   const finalized = store.getFinalizedResult(sessionId);
-  if (finalized) return finalized;
+  if (finalized) {
+    return dbStreamFinalizeResponseSchema.parse(finalized);
+  }
 
   const preparedStream = store.prepareFinalize(sessionId, manifest);
   const prepared = {
@@ -299,7 +325,7 @@ async function finalizeLocalBackupDatabaseStreamSession(
     prepared,
     `local-backup:${sessionId}`,
   );
-  const response = {
+  const response: LocalBackupDbStreamFinalizeResponse = {
     status: "completed",
     revision: result.revision,
     sourceRevision: prepared.sourceRevision,

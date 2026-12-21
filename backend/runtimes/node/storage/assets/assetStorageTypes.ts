@@ -132,6 +132,11 @@ export interface ActiveAssetConfig {
 export interface AssetConfigUpdate {
   storageType?: string;
   enabled?: unknown;
+  endpoint?: string;
+  bucket?: string;
+  region?: string;
+  forcePathStyle?: boolean;
+  autoCreateBucket?: boolean;
   accessKeyId?: unknown;
   secretAccessKey?: unknown;
   azureServer?: unknown;

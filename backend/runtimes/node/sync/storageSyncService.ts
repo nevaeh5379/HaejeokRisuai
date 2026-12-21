@@ -1,55 +1,79 @@
 import * as path from "node:path";
-import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
+import type { JsonObject } from "../../../../shared/protocol/json.ts";
 import {
   STORAGE_SYNC_CHUNK_SIZE_BYTES,
   STORAGE_SYNC_SESSION_TTL_MS,
   StorageSyncSessionManager,
   type StorageSyncSession,
+  type StorageSyncSessionInput,
 } from "./storageSync.ts";
-import { StorageSyncStagingStore } from "./storageSyncStaging.ts";
-import { StorageSyncSqlStagingStore } from "./storageSyncSqlStaging.ts";
+import {
+  StorageSyncStagingStore,
+  type SerializedAssetPlan,
+  type StagedAsset,
+} from "./storageSyncStaging.ts";
+import {
+  StorageSyncSqlStagingStore,
+  type SerializedSqlPlan,
+} from "./storageSyncSqlStaging.ts";
+import type { StorageSyncSqlValidationResult } from "./storageSyncSqlRecords.ts";
 import { StorageSyncSessionPersistence } from "./storageSyncPersistence.ts";
 import {
   StorageSyncFinalizeGate,
   preflightStorageSyncFinalize,
+  type FinalizePreflightResult,
 } from "./storageSyncFinalize.ts";
 import { StorageSyncRecoveryStore } from "./storageSyncRecovery.ts";
-import type { LegacyObject } from "../serverTypes.ts";
 import type { StorageRuntime } from "../storage/storageRuntime.ts";
 import type { AssetStorageManager } from "../storage/assetStorage.ts";
-import type { createBulkRestoreMutations } from "./bulkRestoreMutations.ts";
+import type {
+  BulkRestoreResult,
+  createBulkRestoreMutations,
+} from "./bulkRestoreMutations.ts";
+
+/** Result returned after finalizing a storage-sync session. 저장소 동기화 세션 완료 후 반환되는 결과. */
+export interface StorageSyncFinalizeResponse extends BulkRestoreResult {
+  cleanupWarning?: string;
+}
 
 /** Storage-sync session and finalize service. 저장소 동기화 세션·finalize 서비스. */
 export interface StorageSyncService {
   readonly finalizeGate: StorageSyncFinalizeGate;
   readonly chunkSizeBytes: number;
-  getSession(sessionId: string): Promise<LegacyObject | null | undefined>;
-  createSession(input: {
-    direction: unknown;
-    expectedRevision: unknown;
-    peerRevision: unknown;
-    summary: LegacyObject;
-  }): LegacyObject;
-  getRawSession(sessionId: string): LegacyObject | undefined;
+  getSession(sessionId: string): Promise<StorageSyncSession | null>;
+  createSession(input: StorageSyncSessionInput): StorageSyncSession;
+  getRawSession(sessionId: string): StorageSyncSession | undefined;
   cancelSession(sessionId: string): void;
-  planAssets(session: LegacyObject, assets: unknown): Promise<LegacyObject>;
-  getAssetPlan(session: LegacyObject): LegacyObject;
+  planAssets(
+    session: StorageSyncSession,
+    assets: unknown,
+  ): Promise<SerializedAssetPlan>;
+  getAssetPlan(session: StorageSyncSession): SerializedAssetPlan;
   writeAssetChunk(
-    session: LegacyObject,
+    session: StorageSyncSession,
     assetId: string,
     offset: number,
     body: Uint8Array,
-  ): Promise<LegacyObject>;
-  planSql(session: LegacyObject, body: unknown): Promise<LegacyObject>;
-  getSqlPlan(session: LegacyObject): LegacyObject;
+  ): Promise<StagedAsset>;
+  planSql(
+    session: StorageSyncSession,
+    body: unknown,
+  ): Promise<SerializedSqlPlan>;
+  getSqlPlan(session: StorageSyncSession): SerializedSqlPlan;
   writeSqlChunk(
-    session: LegacyObject,
+    session: StorageSyncSession,
     offset: number,
     body: Uint8Array,
-  ): Promise<LegacyObject>;
-  validateSql(session: LegacyObject): Promise<LegacyObject>;
-  preflightFinalize(session: LegacyObject): Promise<LegacyObject>;
-  finalizeSync(session: LegacyObject): Promise<LegacyObject>;
+  ): Promise<SerializedSqlPlan>;
+  validateSql(
+    session: StorageSyncSession,
+  ): Promise<StorageSyncSqlValidationResult>;
+  preflightFinalize(
+    session: StorageSyncSession,
+  ): Promise<FinalizePreflightResult>;
+  finalizeSync(
+    session: StorageSyncSession,
+  ): Promise<StorageSyncFinalizeResponse>;
 }
 
 interface StorageServiceContext {
@@ -64,12 +88,13 @@ interface StorageServiceContext {
   databaseMutations: ReturnType<typeof createBulkRestoreMutations>;
 }
 
-function toLegacyObject(value: unknown): LegacyObject {
-  const parsed = parseJsonObject(value);
-  if (!parsed) {
-    throw new Error("Storage sync operation did not return an object");
+function toFinalizedJson(result: StorageSyncFinalizeResponse): JsonObject {
+  const json: JsonObject = { revision: result.revision };
+  if (result.revisionId !== undefined) json.revisionId = result.revisionId;
+  if (result.cleanupWarning !== undefined) {
+    json.cleanupWarning = result.cleanupWarning;
   }
-  return parsed;
+  return json;
 }
 
 function assetStorageObject(manager: AssetStorageManager): object {
@@ -110,28 +135,28 @@ async function hydrateSession(
 
 async function finalizeSync(
   context: StorageServiceContext,
-  session: LegacyObject,
-) {
+  session: StorageSyncSession,
+): Promise<StorageSyncFinalizeResponse> {
   const result = await context.databaseMutations.storageSyncFinalize({
-    session: { id: String(session.id), status: String(session.status) },
+    session: { id: session.id, status: session.status },
     sqlStaging: context.sqlStaging,
     assetStaging: context.staging,
     assetStorage: assetStorageObject(context.assetStorageManager),
     recoveryStore: context.recovery,
     gate: context.finalizeGate,
   });
-  const persistedSession = context.sessions.get(String(session.id));
+  const persistedSession = context.sessions.get(session.id);
   if (persistedSession) {
     persistedSession.status = "finalized";
-    persistedSession.finalizedResult = toLegacyObject(result);
+    persistedSession.finalizedResult = toFinalizedJson(result);
     persistedSession.expiresAt = Date.now() + STORAGE_SYNC_SESSION_TTL_MS;
   }
   let cleanupWarning: string | null = null;
   try {
     if (persistedSession) context.persistence.saveBase(persistedSession);
     await Promise.all([
-      context.staging.cleanupAssets(String(session.id)),
-      context.sqlStaging.cleanupSql(String(session.id)),
+      context.staging.cleanupAssets(session.id),
+      context.sqlStaging.cleanupSql(session.id),
     ]);
     if (persistedSession) {
       delete persistedSession.assets;
@@ -146,11 +171,11 @@ async function finalizeSync(
       cleanupWarning,
     );
   }
-  const response = cleanupWarning
-    ? { ...toLegacyObject(result), cleanupWarning }
-    : toLegacyObject(result);
+  const response: StorageSyncFinalizeResponse = cleanupWarning
+    ? { ...result, cleanupWarning }
+    : { ...result };
   if (persistedSession) {
-    persistedSession.finalizedResult = response;
+    persistedSession.finalizedResult = toFinalizedJson(response);
     try {
       context.persistence.saveBase(persistedSession);
     } catch {
@@ -181,23 +206,19 @@ function createSessionHandlers(context: StorageServiceContext): {
       context.sessions.cancel(sessionId);
     },
     planAssets: (session, assets) =>
-      context.staging
-        .planAssets(session, assets, context.assetStorageManager.getStorage())
-        .then(toLegacyObject),
-    getAssetPlan: (session) => toLegacyObject(context.staging.getPlan(session)),
+      context.staging.planAssets(
+        session,
+        assets,
+        context.assetStorageManager.getStorage(),
+      ),
+    getAssetPlan: (session) => context.staging.getPlan(session),
     writeAssetChunk: (session, assetId, offset, body) =>
-      context.staging
-        .writeAssetChunk(session, assetId, offset, body)
-        .then(toLegacyObject),
-    planSql: (session, body) =>
-      context.sqlStaging.plan(session, body).then(toLegacyObject),
-    getSqlPlan: (session) => toLegacyObject(context.sqlStaging.getPlan(session)),
+      context.staging.writeAssetChunk(session, assetId, offset, body),
+    planSql: (session, body) => context.sqlStaging.plan(session, body),
+    getSqlPlan: (session) => context.sqlStaging.getPlan(session),
     writeSqlChunk: (session, offset, body) =>
-      context.sqlStaging
-        .writeChunk(session, offset, body)
-        .then(toLegacyObject),
-    validateSql: (session) =>
-      context.sqlStaging.validate(session).then(toLegacyObject),
+      context.sqlStaging.writeChunk(session, offset, body),
+    validateSql: (session) => context.sqlStaging.validate(session),
     preflightFinalize: (session) =>
       preflightStorageSyncFinalize({
         session,
@@ -205,7 +226,7 @@ function createSessionHandlers(context: StorageServiceContext): {
         assetStaging: context.staging,
         sqlStorage: context.storageRuntime.getStorage(),
         assetStorage: assetStorageObject(context.assetStorageManager),
-      }).then(toLegacyObject),
+      }),
   };
 }
 

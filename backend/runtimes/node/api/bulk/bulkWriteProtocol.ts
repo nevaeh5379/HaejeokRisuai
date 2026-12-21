@@ -4,7 +4,7 @@ import type { AssetEntry, AssetReadResult, AssetStorage } from "../../serverType
 
 export interface BulkWriteStream {
   stream: Writable;
-  done(): Promise<void>;
+  done(): Promise<{ success: boolean } | void>;
   abort(): Promise<void>;
 }
 

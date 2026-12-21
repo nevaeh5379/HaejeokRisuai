@@ -2,7 +2,6 @@
 
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
-import type { LegacyObject } from "../serverTypes.ts";
 import { createStorageSyncSummary } from "./storageSync.ts";
 import type {
   RecoveryAssetStorage,
@@ -88,7 +87,7 @@ interface PreflightOptions {
   assetStorage: PreflightAssetStorage;
 }
 
-interface FinalizePreflightResult {
+export interface FinalizePreflightResult {
   status: "ready";
   targetRevision: number;
   sourceRevision: unknown;
@@ -163,7 +162,15 @@ async function preflightStorageSyncFinalize(
   };
 }
 
-type FinalizePhase = "finalizing" | "draining";
+export type FinalizePhase = "finalizing" | "draining";
+
+/** Status snapshot of an idle or active storage-sync finalize gate. 유휴 또는 활성 저장소 동기화 finalize 게이트의 상태 스냅샷. */
+export interface StorageSyncFinalizeStatus {
+  sessionId?: string;
+  startedAt?: number;
+  phase?: FinalizePhase;
+  activeRequests?: number;
+}
 
 interface ActiveFinalize {
   sessionId: string;
@@ -239,7 +246,7 @@ class StorageSyncFinalizeGate {
     return this.active !== null;
   }
 
-  status(): LegacyObject {
+  status(): StorageSyncFinalizeStatus {
     if (!this.active) return {};
     return {
       sessionId: this.active.sessionId,

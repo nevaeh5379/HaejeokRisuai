@@ -3,8 +3,20 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { isOctetStream, normalizeAuthHeader } from "../../http/headerValues.ts";
 import { requestChunks } from "../../http/requestStream.ts";
 import { toServerError } from "../../http/serverError.ts";
-import type { LegacyObject } from "../../serverTypes.ts";
-import type { LocalBackupErrorMapping } from "../../backup/localBackupService.ts";
+import type {
+  LocalBackupDatabaseStreamSession,
+  LocalBackupExportJobCompletion,
+  LocalBackupExportJobCreated,
+  LocalBackupExportJobProgress,
+  LocalBackupImportJobCompletion,
+  LocalBackupImportJobCreated,
+  LocalBackupImportJobProgress,
+  LocalBackupImportUploadState,
+} from "../../../../../shared/backup/src/api.ts";
+import type {
+  LocalBackupDbStreamFinalizeResponse,
+  LocalBackupErrorMapping,
+} from "../../backup/localBackupService.ts";
 import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
 
@@ -12,44 +24,44 @@ import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts
 export interface LocalBackupRouteDependencies {
   limiter: MiddlewareHandler;
   requireAuth: MiddlewareHandler;
-  createImportJob: () => LegacyObject;
-  importProgress: (jobId: string) => LegacyObject;
-  importWait: (jobId: string) => Promise<LegacyObject>;
+  createImportJob: () => LocalBackupImportJobCreated;
+  importProgress: (jobId: string) => LocalBackupImportJobProgress;
+  importWait: (jobId: string) => Promise<LocalBackupImportJobCompletion>;
   authorizeDirectUpload: (jobId: string, uploadToken: string) => boolean;
   importStream: (
     jobId: string,
     chunks: AsyncIterable<Uint8Array>,
     options: { totalBytes: number; sourceClientId?: string },
-  ) => Promise<LegacyObject>;
+  ) => Promise<LocalBackupImportJobCompletion>;
   appendUploadChunk: (
     jobId: string,
     offset: number,
     chunks: AsyncIterable<Uint8Array>,
     totalBytes: number,
-  ) => Promise<LegacyObject>;
+  ) => Promise<LocalBackupImportUploadState>;
   finalizeUpload: (
     jobId: string,
     options: { sourceClientId?: string },
-  ) => Promise<LegacyObject>;
+  ) => Promise<LocalBackupImportJobCompletion>;
   cancelImportJob: (jobId: string) => Promise<void>;
   createExportJob: (query: {
     mode?: string;
     pageSize?: string;
     fragmentRecords?: string;
-  }) => LegacyObject;
-  exportProgress: (jobId: string) => LegacyObject;
-  exportWaitAndRemove: (jobId: string) => Promise<LegacyObject>;
+  }) => LocalBackupExportJobCreated;
+  exportProgress: (jobId: string) => LocalBackupExportJobProgress;
+  exportWaitAndRemove: (jobId: string) => Promise<LocalBackupExportJobCompletion>;
   createExportResponse: (jobId: string) => Response;
-  createDbStreamSession: () => Promise<LegacyObject>;
+  createDbStreamSession: () => Promise<LocalBackupDatabaseStreamSession>;
   appendDbStreamRecords: (
     sessionId: string,
     body: unknown,
-  ) => Promise<LegacyObject>;
+  ) => Promise<LocalBackupDatabaseStreamSession>;
   finalizeDbStreamSession: (
     sessionId: string,
     manifest: unknown,
     sourceClientId: unknown,
-  ) => Promise<LegacyObject>;
+  ) => Promise<LocalBackupDbStreamFinalizeResponse>;
   cleanupDbStreamSession: (sessionId: string) => Promise<void>;
   mapError: (error: unknown) => LocalBackupErrorMapping | null;
 }

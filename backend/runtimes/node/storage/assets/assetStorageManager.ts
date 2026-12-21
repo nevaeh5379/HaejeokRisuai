@@ -35,7 +35,7 @@ interface StoredS3Config {
 }
 
 /** Stored S3 config with its environment-management flag. 환경 관리 플래그가 포함된 저장된 S3 설정. */
-interface ManagedS3Config extends StoredS3Config {
+export interface ManagedS3Config extends StoredS3Config {
   managedByEnvironment: boolean;
 }
 
@@ -51,7 +51,7 @@ interface StoredAzureConfig {
 }
 
 /** Stored Azure config with its environment-management flag. 환경 관리 플래그가 포함된 저장된 Azure 설정. */
-interface ManagedAzureConfig extends StoredAzureConfig {
+export interface ManagedAzureConfig extends StoredAzureConfig {
   managedByEnvironment: boolean;
 }
 

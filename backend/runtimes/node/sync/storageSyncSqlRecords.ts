@@ -7,6 +7,13 @@ export type StorageSyncSqlRecordState = {
   sourceRevision: number | null;
   entityPhase: boolean;
 };
+/** Summary counts returned after validating a staged SQL record stream. 스테이징 SQL 레코드 스트림 검증 후 반환되는 요약 카운트. */
+export interface StorageSyncSqlValidationResult {
+  recordCount: number;
+  sourceRevision: number | null;
+  counts: Record<string, number>;
+}
+
 export type StorageSyncSqlRecord = JsonRecord & { type: string };
 interface StorageSyncSqlRecordOptions {
   expectedRecordCount?: number;
@@ -365,11 +372,7 @@ class SqlRecordStreamReader {
     }
   }
 
-  finish(): {
-    recordCount: number;
-    sourceRevision: number | null;
-    counts: Record<string, number>;
-  } {
+  finish(): StorageSyncSqlValidationResult {
     if (this.lineBytes !== 0) {
       throw recordError(
         "Storage sync SQL stream ends with an unterminated record",
@@ -414,7 +417,7 @@ class SqlRecordStreamReader {
 export async function readStorageSyncSqlRecords(
   filePath: string,
   options: StorageSyncSqlRecordOptions = {},
-) {
+): Promise<StorageSyncSqlValidationResult> {
   validateExpectedCount(options.expectedRecordCount);
   const reader = new SqlRecordStreamReader(filePath, options);
   const stream = fs.createReadStream(filePath, {

@@ -250,6 +250,13 @@ export default defineConfig([
           message: "Avoid Map<*, unknown>. Specify a concrete value type.",
         },
         {
+          // Block indirect `any` smuggling via ReturnType<typeof JSON.parse>.
+          selector:
+            "TSTypeReference[typeName.name='ReturnType'] TSTypeQuery > TSQualifiedName[left.name='JSON'][right.name='parse']",
+          message:
+            "Avoid ReturnType<typeof JSON.parse>, which resolves to `any`. Define a concrete interface/type or Zod schema instead.",
+        },
+        {
           // Block overuse of unknown[] and Array<unknown>.
           selector:
             "TSArrayType > TSUnknownKeyword, TSTypeReference[typeName.name='Array'] > TSTypeParameterInstantiation > TSUnknownKeyword",

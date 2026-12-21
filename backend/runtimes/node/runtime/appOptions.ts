@@ -41,20 +41,23 @@ import type { AssetRouteDependencies } from "../api/asset/routes.ts";
 import type { BulkRouteDependencies } from "../api/bulk/routes.ts";
 import type { ProxyRouteDependencies } from "../api/proxy/routes.ts";
 import type { BulkAssetStorage } from "../api/bulk/bulkWriteProtocol.ts";
-import type { LegacyObject } from "../serverTypes.ts";
+import type { AssetStorageManager } from "../storage/assetStorage.ts";
+import type {
+  MigrationProgressSink,
+  ThumbnailProgressSink,
+} from "../storage/assets/assetMigration.ts";
+import type { AssetConfigUpdate } from "../storage/assets/assetStorageTypes.ts";
+import type { ReplacePostgresConfigParams } from "../storage/storageRuntime.ts";
 import { sanitizeSensitiveText } from "../http/startupDiagnostics.ts";
 import { HttpStatusError } from "./protocolError.ts";
 import type { NodeServices } from "./services.ts";
 import {
   asBooleanFlag,
-  asSummary,
   asText,
   asTestResult,
   asVendorList,
   generationStateInput,
-  viewAssetManager,
   viewFinalizeGate,
-  type AssetManagerView,
   type FinalizeGateView,
 } from "./appOptionsSupport.ts";
 
@@ -482,7 +485,7 @@ function buildPostgresConfigSection(
     validateConnectionString: (value: unknown) => {
       storage.validatePostgresConnectionString(value);
     },
-    replaceConfiguration: (params: LegacyObject) =>
+    replaceConfiguration: (params: ReplacePostgresConfigParams) =>
       storage.replaceConfiguration("postgres", params),
     createFailure: (error: unknown) => storage.createFailure(toServerError(error)),
   };
@@ -492,17 +495,15 @@ function buildPostgresConfigSection(
 function buildStorageSyncSection(
   services: NodeServices,
   storage: NodeServices["storage"],
-  assetStorage: AssetManagerView,
+  assetStorage: AssetStorageManager,
 ): StorageSyncRouteDependencies {
   return {
     limiter: services.authenticatedLimiter,
     requireAuth: services.requireAuth,
-    getSummary: async () =>
-      asSummary(
-        createStorageSyncSummary(
-          storage.getStorage(),
-          assetStorage.getStorage(),
-        ),
+    getSummary: () =>
+      createStorageSyncSummary(
+        storage.getStorage(),
+        assetStorage.getStorage(),
       ),
     createSession: (input) => services.storageSync.createSession(input),
     getSyncSession: (sessionId) =>
@@ -534,7 +535,7 @@ function hexAssetKey(key: string): string {
 
 /** Removes active-storage assets for one delete operation. 삭제 작업의 활성 저장소 자산을 제거한다. */
 async function removeActiveAssets(
-  assetStorage: AssetManagerView,
+  assetStorage: AssetStorageManager,
   keys: string[],
 ) {
   await assetStorage.getStorage().remove(keys.map((key) => hexAssetKey(key)));
@@ -544,11 +545,11 @@ async function removeActiveAssets(
 /** Streams one asset upload through the active storage writer. 활성 저장소 기록기를 통해 자산 업로드를 스트리밍한다. */
 async function writeAssetUpload(
   services: NodeServices,
-  assetStorage: AssetManagerView,
+  assetStorage: AssetStorageManager,
   hexFilePath: string,
   chunks: AsyncIterable<Uint8Array>,
 ): Promise<{ received: number }> {
-  const writer = assetStorage.getStorage().createWriteStream(hexFilePath);
+  const writer = assetStorage.createWriteStream(hexFilePath);
   try {
     let received = 0;
     for await (const chunk of chunks) {
@@ -579,7 +580,7 @@ async function writeAssetUpload(
 /** Removes asset keys from storage and the catalog. 저장소와 카탈로그에서 자산 키를 제거한다. */
 async function deleteAssetKeys(
   services: NodeServices,
-  assetStorage: AssetManagerView,
+  assetStorage: AssetStorageManager,
   keys: string[],
   target: string,
 ) {
@@ -601,8 +602,15 @@ async function deleteAssetKeys(
 /** Builds the asset mutation operations. 자산 변경 작업을 생성한다. */
 function buildAssetOperations(
   services: NodeServices,
-  assetStorage: AssetManagerView,
+  assetStorage: AssetStorageManager,
 ) {
+  const requireRemoteStorage = () => {
+    const active = assetStorage.getStorage();
+    if (active.type === "fs") {
+      throw new Error("Remote storage (S3 or Azure SQL) is not active");
+    }
+    return active;
+  };
   return {
     deleteAssetKeysOperation: (keys: string[], target: string) =>
       deleteAssetKeys(services, assetStorage, keys, target),
@@ -622,17 +630,12 @@ function buildAssetOperations(
         ? await services.assetCatalog.resolveKeys(active, prefix)
         : { keys: await active.list(prefix), source: "storage" };
     },
-    migrateFromLocal: (onProgress: (progress: LegacyObject) => void) =>
-      assetStorage
-        .getStorage()
-        .migrateFromLocal(services.savePath, onProgress),
-    rollbackToLocal: (onProgress: (progress: LegacyObject) => void) =>
-      assetStorage
-        .getStorage()
-        .rollbackToLocal(services.savePath, onProgress),
-    generateMissingThumbnails: (
-      onProgress: (progress: LegacyObject) => void,
-    ) => assetStorage.getStorage().generateMissingThumbnails(onProgress),
+    migrateFromLocal: (onProgress: MigrationProgressSink) =>
+      requireRemoteStorage().migrateFromLocal(services.savePath, onProgress),
+    rollbackToLocal: (onProgress: MigrationProgressSink) =>
+      requireRemoteStorage().rollbackToLocal(services.savePath, onProgress),
+    generateMissingThumbnails: (onProgress: ThumbnailProgressSink) =>
+      assetStorage.generateMissingThumbnails(onProgress),
     resyncCatalogAfterMigration: async () => {
       const active = assetStorage.getStorage();
       if (active.type === "s3" && services.assetCatalog.canUse()) {
@@ -659,14 +662,14 @@ function buildAssetOperations(
 /** Builds the asset route section. 자산 라우트 섹션을 생성한다. */
 function buildAssetSection(
   services: NodeServices,
-  assetStorage: AssetManagerView,
+  assetStorage: AssetStorageManager,
 ): AssetRouteDependencies {
   return {
     limiter: services.authenticatedLimiter,
     requireAuth: services.requireAuth,
     getPublicConfig: () => assetStorage.getPublicConfig(),
     hasActiveImports: () => services.localBackup.hasActiveImports(),
-    setConfig: (body: LegacyObject) => assetStorage.setConfig(body),
+    setConfig: (body: AssetConfigUpdate) => assetStorage.setConfig(body),
     getAzureConfig: () => assetStorage.azureConfig,
     getStoredConfig: () => assetStorage.config,
     getStats: () => assetStorage.getStorage().getStats(),
@@ -690,7 +693,7 @@ function buildAssetSection(
 /** Builds the bulk route section. 벌크 라우트 섹션을 생성한다. */
 function buildBulkSection(
   services: NodeServices,
-  assetStorage: AssetManagerView,
+  assetStorage: AssetStorageManager,
 ): BulkRouteDependencies {
   return {
     limiter: services.authenticatedLimiter,
@@ -751,7 +754,7 @@ export function createNodeAppOptions(
 ): NodeServerAppOptions {
   const storage = services.storage;
   const auth = services.auth;
-  const assetStorage = viewAssetManager(services.assetStorage);
+  const assetStorage = services.assetStorage;
   const simple = buildSimpleSections(services, storage, auth);
   const authSections = buildAuthSections(services, auth);
   return {

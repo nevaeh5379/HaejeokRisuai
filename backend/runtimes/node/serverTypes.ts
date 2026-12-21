@@ -2,10 +2,6 @@ import type { ISqlStorage } from "../../../shared/storage/src/sqlStorage.ts";
 import type { IncomingMessage } from "node:http";
 import type { WebSocket } from "ws";
 
-type LegacyValue = ReturnType<typeof JSON.parse>;
-
-/** Legacy objects have intentionally dynamic JSON-or-runtime property values. */
-export type LegacyObject = Record<string, LegacyValue>;
 export type SqlVendor = "postgres" | "oracle" | "azure";
 export type SqlValidationState = {
   sourceRevision: number | null;

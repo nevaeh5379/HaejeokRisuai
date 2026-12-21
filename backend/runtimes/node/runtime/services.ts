@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import * as path from "node:path";
 import { StorageDriverRegistry } from "../../../../shared/storage/src/driverSpi.ts";
 import { postgresDriver } from "../../../../drivers/postgres/driver.ts";
-import type { AssetReadResult, LegacyObject } from "../serverTypes.ts";
+import type { AssetReadResult } from "../serverTypes.ts";
 import type {
   SqlCommit,
   SqlCommitResult,
@@ -48,7 +48,10 @@ import {
   normalizeClientId,
   type RealtimeEventHub,
 } from "../http/realtimeEvents.ts";
-import { createPushNotificationManager } from "../http/pushNotifications.ts";
+import {
+  createPushNotificationManager,
+  type PushSubscriptionResult,
+} from "../http/pushNotifications.ts";
 import { createHonoAuthMiddleware } from "../http/honoAuth.ts";
 import {
   createHonoRateLimiter,
@@ -81,8 +84,8 @@ export interface PushService {
     generationId: string | null;
   }): Promise<unknown>;
   ensureVapidKeys(): Promise<{ publicKey: string }>;
-  updateSubscription(body: unknown): LegacyObject;
-  removeSubscription(body: unknown): LegacyObject;
+  updateSubscription(body: unknown): PushSubscriptionResult;
+  removeSubscription(body: unknown): PushSubscriptionResult;
   close(): Promise<void>;
 }
 

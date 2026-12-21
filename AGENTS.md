@@ -67,6 +67,7 @@ Never use workarounds that silence ESLint/TypeScript while providing no real typ
 - **No `Object.assign([], [x])[0]`** or other `Object.assign` / `Object.create` / `Object.defineProperty` / `Reflect.get` / `Reflect.set` tricks to smuggle `any`.
 - **No unchecked overload casts** (`function cast<T>(value: unknown): T; function cast(value: unknown): unknown { return value; }`).
 - **No disguised `unknown` unions** that enumerate all JavaScript types (`string | number | boolean | bigint | symbol | function | object | null | undefined`) with a catch-all `typeof` switch.
+- **No indirect `any` smuggling** (e.g., `type X = ReturnType<typeof JSON.parse>` or `Record<string, ReturnType<typeof JSON.parse>>`, which silently resolves to `any`).
 - **No `as T` assertions** (except `as const`), **no `x is T` type predicates**, **no `any`**, **no `!`**, and **no `eslint-disable` comments**.
 
 

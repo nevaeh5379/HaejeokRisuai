@@ -1,52 +1,96 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { z } from "zod";
 import {
   StorageSyncRevisionConflictError,
   StorageSyncValidationError,
+  type StorageSyncSession,
+  type StorageSyncSessionInput,
+  type StorageSyncSummary,
 } from "../../sync/storageSync.ts";
-import { StorageSyncAssetError } from "../../sync/storageSyncStaging.ts";
-import { StorageSyncSqlError } from "../../sync/storageSyncSqlStaging.ts";
-import { StorageSyncFinalizeError } from "../../sync/storageSyncFinalize.ts";
+import {
+  StorageSyncAssetError,
+  type SerializedAssetPlan,
+  type StagedAsset,
+} from "../../sync/storageSyncStaging.ts";
+import {
+  StorageSyncSqlError,
+  type SerializedSqlPlan,
+} from "../../sync/storageSyncSqlStaging.ts";
+import type { StorageSyncSqlValidationResult } from "../../sync/storageSyncSqlRecords.ts";
+import {
+  StorageSyncFinalizeError,
+  type FinalizePreflightResult,
+} from "../../sync/storageSyncFinalize.ts";
+import type { StorageSyncFinalizeResponse } from "../../sync/storageSyncService.ts";
 import { StorageSyncRecoveryError } from "../../sync/storageSyncRecovery.ts";
 import { toServerError } from "../../http/serverError.ts";
 import { requestChunks } from "../../http/requestStream.ts";
-import type { LegacyObject, ServerError } from "../../serverTypes.ts";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
-import type { JsonObject } from "../../../../../shared/protocol/json.ts";
+import type { ServerError } from "../../serverTypes.ts";
+
+const createSessionBodySchema = z.object({
+  direction: z.enum(["local-to-remote", "remote-to-local"]),
+  expectedRevision: z.number().int().nonnegative(),
+  peerRevision: z.number().int().nonnegative().nullable().optional(),
+});
+
+const assetPlanBodySchema = z.object({
+  assets: z.array(
+    z.object({
+      id: z.string(),
+      key: z.string().min(1),
+      size: z.number().int().nonnegative(),
+      sha256: z.string(),
+    }),
+  ),
+});
+
+const sqlPlanBodySchema = z.object({
+  formatVersion: z.number().int(),
+  size: z.number().int().nonnegative(),
+  recordCount: z.number().int().nonnegative(),
+  sha256: z.string(),
+});
 
 /** Dependencies the storage-sync routes reach through accessors. */
 export interface StorageSyncRouteDependencies {
   limiter: MiddlewareHandler;
   requireAuth: MiddlewareHandler;
-  getSummary: () => Promise<LegacyObject>;
-  createSession: (input: {
-    direction: unknown;
-    expectedRevision: unknown;
-    peerRevision: unknown;
-    summary: LegacyObject;
-  }) => LegacyObject;
-  getSyncSession: (sessionId: string) => Promise<LegacyObject | null | undefined>;
-  getRawSession: (sessionId: string) => LegacyObject | undefined;
+  getSummary: () => Promise<StorageSyncSummary>;
+  createSession: (input: StorageSyncSessionInput) => StorageSyncSession;
+  getSyncSession: (sessionId: string) => Promise<StorageSyncSession | null>;
+  getRawSession: (sessionId: string) => StorageSyncSession | undefined;
   cancelSession: (sessionId: string) => void;
-  planAssets: (session: LegacyObject, assets: unknown) => Promise<LegacyObject>;
-  getAssetPlan: (session: LegacyObject) => LegacyObject;
+  planAssets: (
+    session: StorageSyncSession,
+    assets: unknown,
+  ) => Promise<SerializedAssetPlan>;
+  getAssetPlan: (session: StorageSyncSession) => SerializedAssetPlan;
   writeAssetChunk: (
-    session: LegacyObject,
+    session: StorageSyncSession,
     assetId: string,
     offset: number,
     body: Buffer,
-  ) => Promise<LegacyObject>;
-  planSql: (session: LegacyObject, body: unknown) => Promise<LegacyObject>;
-  getSqlPlan: (session: LegacyObject) => LegacyObject;
+  ) => Promise<StagedAsset>;
+  planSql: (
+    session: StorageSyncSession,
+    body: unknown,
+  ) => Promise<SerializedSqlPlan>;
+  getSqlPlan: (session: StorageSyncSession) => SerializedSqlPlan;
   writeSqlChunk: (
-    session: LegacyObject,
+    session: StorageSyncSession,
     offset: number,
     body: Buffer,
-  ) => Promise<LegacyObject>;
-  validateSql: (session: LegacyObject) => Promise<LegacyObject>;
-  preflightFinalize: (session: LegacyObject) => Promise<LegacyObject>;
-  finalizeSync: (session: LegacyObject) => Promise<LegacyObject>;
+  ) => Promise<SerializedSqlPlan>;
+  validateSql: (
+    session: StorageSyncSession,
+  ) => Promise<StorageSyncSqlValidationResult>;
+  preflightFinalize: (
+    session: StorageSyncSession,
+  ) => Promise<FinalizePreflightResult>;
+  finalizeSync: (
+    session: StorageSyncSession,
+  ) => Promise<StorageSyncFinalizeResponse>;
   chunkSizeBytes: number;
 }
 
@@ -158,14 +202,10 @@ function entityTooLargeError(): ServerError {
   return error;
 }
 
-async function readJsonBody(c: Context): Promise<JsonObject | null> {
-  return parseJsonObject(await c.req.json<unknown>().catch(() => undefined));
-}
-
 async function readSession(
   deps: StorageSyncRouteDependencies,
   c: Context,
-): Promise<LegacyObject | null> {
+): Promise<StorageSyncSession | null> {
   return (await deps.getSyncSession(c.req.param("sessionId") ?? "")) ?? null;
 }
 
@@ -189,6 +229,49 @@ function sessionNotFound(c: Context): Response {
   );
 }
 
+async function handleCreateSession(
+  deps: StorageSyncRouteDependencies,
+  c: Context,
+): Promise<Response> {
+  try {
+    const summary = await deps.getSummary();
+    const parsed = createSessionBodySchema.safeParse(
+      await c.req.json<unknown>().catch(() => undefined),
+    );
+    if (!parsed.success) {
+      return c.json(
+        { error: z.prettifyError(parsed.error), code: "invalid_sync_session" },
+        400,
+      );
+    }
+    const session = deps.createSession({
+      direction: parsed.data.direction,
+      expectedRevision: parsed.data.expectedRevision,
+      peerRevision: parsed.data.peerRevision ?? null,
+      summary,
+    });
+    return c.json(session, 201);
+  } catch (error) {
+    if (error instanceof StorageSyncRevisionConflictError) {
+      return c.json(
+        {
+          error: toServerError(error).message,
+          code: "revision_conflict",
+          currentRevision: readNumber(error.currentRevision),
+        },
+        409,
+      );
+    }
+    if (error instanceof StorageSyncValidationError) {
+      return c.json(
+        { error: toServerError(error).message, code: "invalid_sync_session" },
+        400,
+      );
+    }
+    throw error;
+  }
+}
+
 function registerSessionRoutes(app: Hono, deps: StorageSyncRouteDependencies): void {
   app.get("/storage-sync/summary", deps.limiter, deps.requireAuth, async (c) =>
     c.json(await deps.getSummary()),
@@ -197,42 +280,7 @@ function registerSessionRoutes(app: Hono, deps: StorageSyncRouteDependencies): v
     "/storage-sync/sessions",
     deps.limiter,
     deps.requireAuth,
-    async (c) => {
-      try {
-        const summary = await deps.getSummary();
-        const body = await readJsonBody(c);
-        const session = deps.createSession({
-          direction: body ? objectProperty(body, "direction") : undefined,
-          expectedRevision: body
-            ? objectProperty(body, "expectedRevision")
-            : undefined,
-          peerRevision: body ? objectProperty(body, "peerRevision") : null,
-          summary,
-        });
-        return c.json(session, 201);
-      } catch (error) {
-        if (error instanceof StorageSyncRevisionConflictError) {
-          return c.json(
-            {
-              error: toServerError(error).message,
-              code: "revision_conflict",
-              currentRevision: readNumber(error.currentRevision),
-            },
-            409,
-          );
-        }
-        if (error instanceof StorageSyncValidationError) {
-          return c.json(
-            {
-              error: toServerError(error).message,
-              code: "invalid_sync_session",
-            },
-            400,
-          );
-        }
-        throw error;
-      }
-    },
+    (c) => handleCreateSession(deps, c),
   );
   app.get(
     "/storage-sync/sessions/:sessionId",
@@ -255,13 +303,19 @@ function registerAssetPlanRoutes(app: Hono, deps: StorageSyncRouteDependencies):
       const session = await readSession(deps, c);
       if (!session) return sessionNotFound(c);
       try {
-        const body = await readJsonBody(c);
-        return c.json(
-          await deps.planAssets(
-            session,
-            body ? objectProperty(body, "assets") : undefined,
-          ),
+        const parsed = assetPlanBodySchema.safeParse(
+          await c.req.json<unknown>().catch(() => undefined),
         );
+        if (!parsed.success) {
+          return c.json(
+            {
+              error: z.prettifyError(parsed.error),
+              code: "invalid_asset_manifest",
+            },
+            400,
+          );
+        }
+        return c.json(await deps.planAssets(session, parsed.data.assets));
       } catch (error) {
         if (error instanceof StorageSyncAssetError) {
           return respondAssetError(c, toServerError(error));
@@ -328,10 +382,10 @@ async function uploadAssetChunk(
       body,
     );
     return c.json({
-      id: objectProperty(asset, "id"),
-      offset: objectProperty(asset, "offset"),
-      state: objectProperty(asset, "state"),
-      status: objectProperty(session, "status"),
+      id: asset.id,
+      offset: asset.offset,
+      state: asset.state,
+      status: session.status,
     });
   } catch (error) {
     if (error instanceof StorageSyncAssetError) {
@@ -359,8 +413,19 @@ function registerSqlPlanRoutes(app: Hono, deps: StorageSyncRouteDependencies): v
       const session = await readSession(deps, c);
       if (!session) return sessionNotFound(c);
       try {
-        const body = await c.req.json<unknown>().catch(() => undefined);
-        return c.json(await deps.planSql(session, body));
+        const parsed = sqlPlanBodySchema.safeParse(
+          await c.req.json<unknown>().catch(() => undefined),
+        );
+        if (!parsed.success) {
+          return c.json(
+            {
+              error: z.prettifyError(parsed.error),
+              code: "invalid_sql_stream",
+            },
+            400,
+          );
+        }
+        return c.json(await deps.planSql(session, parsed.data));
       } catch (error) {
         if (error instanceof StorageSyncSqlError) {
           return respondSqlError(c, toServerError(error));
@@ -539,7 +604,7 @@ function registerDeleteRoute(app: Hono, deps: StorageSyncRouteDependencies): voi
     (c) => {
       const session = deps.getRawSession(c.req.param("sessionId"));
       if (!session) return sessionNotFound(c);
-      deps.cancelSession(String(session.id));
+      deps.cancelSession(session.id);
       return c.body(null, 204);
     },
   );

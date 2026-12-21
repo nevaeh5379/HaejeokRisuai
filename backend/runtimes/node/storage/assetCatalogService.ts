@@ -1,10 +1,23 @@
 import type { AssetCatalogEntry } from "../../../../shared/storage/src/sqlStorage.ts";
-import type { AssetEntry, AssetStorage, LegacyObject } from "../serverTypes.ts";
+import type { AssetEntry, AssetStorage } from "../serverTypes.ts";
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 import { toServerError } from "../http/serverError.ts";
 import type { AssetStorageManager } from "./assetStorage.ts";
+import type {
+  AssetDetailEntry,
+  AssetDetailsReport,
+} from "./assets/assetStorageTypes.ts";
 import type { StorageRuntime } from "./storageRuntime.ts";
+
+/** Catalog-backed S3 asset listing report. 카탈로그 기반 S3 자산 목록 보고서. */
+export interface CatalogedAssetDetails extends AssetDetailsReport {
+  storageType: "s3";
+  bucketName: string;
+  endpoint: string;
+  listSource: "catalog";
+  catalogEmpty: boolean;
+}
 
 /** SQL-backed asset catalog operations used by asset and backup routes. 자산·백업 라우트가 사용하는 SQL 기반 자산 카탈로그 작업. */
 export interface AssetCatalogService {
@@ -15,7 +28,7 @@ export interface AssetCatalogService {
     forceResync?: boolean,
   ): Promise<{ keys: string[]; source: string }>;
   resyncFull(): Promise<{ count: number; source: string }>;
-  getCatalogedDetails(): Promise<LegacyObject | null>;
+  getCatalogedDetails(): Promise<CatalogedAssetDetails | null>;
   deriveDeleteKeys(keys: readonly string[]): string[];
   upsertEntries(
     entries: AssetEntry[],
@@ -245,14 +258,14 @@ async function resyncFull(
  */
 async function getCatalogedDetails(
   deps: AssetCatalogDeps,
-): Promise<LegacyObject | null> {
+): Promise<CatalogedAssetDetails | null> {
   if (!deps.assetStorageManager.s3Storage) return null;
   const sourceId = getSourceId(deps);
   if (!sourceId) return null;
   const config = readManagedAssetConfig(deps.assetStorageManager);
   const assetCatalog = deps.storageRuntime.getStorage().assetCatalog;
   const state = await assetCatalog.state();
-  let assets: AssetEntry[] = [];
+  let assets: AssetDetailEntry[] = [];
   if (state.initialized && state.sourceId === sourceId) {
     assets = (await listAllEntries(deps)).map((entry) => ({
       key: entry.key,
@@ -266,7 +279,7 @@ async function getCatalogedDetails(
     endpoint: config.endpoint || "AWS Standard",
     totalObjects: assets.length,
     totalSizeBytes: assets.reduce(
-      (sum: number, asset: AssetEntry) => sum + (asset.size || 0),
+      (sum: number, asset: AssetDetailEntry) => sum + asset.size,
       0,
     ),
     assets,

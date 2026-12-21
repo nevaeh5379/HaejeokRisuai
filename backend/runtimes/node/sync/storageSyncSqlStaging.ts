@@ -10,7 +10,10 @@ import {
   StorageSyncSqlRecordError,
   readStorageSyncSqlRecords,
 } from "./storageSyncSqlRecords.ts";
-import type { StorageSyncSqlRecord } from "./storageSyncSqlRecords.ts";
+import type {
+  StorageSyncSqlRecord,
+  StorageSyncSqlValidationResult,
+} from "./storageSyncSqlRecords.ts";
 import { hashReadable } from "./storageSyncStaging.ts";
 import {
   hasErrorCode,
@@ -342,7 +345,7 @@ class StorageSyncSqlStagingStore {
   async validate(
     session: SqlStagingSession,
     options: SqlValidateOptions = {},
-  ): Promise<unknown> {
+  ): Promise<StorageSyncSqlValidationResult> {
     const state =
       session.role === "target" ? parseSqlStreamState(session.sql) : null;
     if (!state || state.state !== "ready" || state.offset !== state.size) {
@@ -465,4 +468,8 @@ export {
   StorageSyncSqlStagingStore,
   normalizePlan,
   serializePlan,
+  type SerializedSqlPlan,
+  type SqlStagingSession,
+  type SqlStreamPlan,
+  type SqlStreamState,
 };

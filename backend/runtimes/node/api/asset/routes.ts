@@ -1,6 +1,7 @@
 import { Hono, type Context, type MiddlewareHandler } from "hono";
 import * as fsSync from "node:fs";
 import { Readable } from "node:stream";
+import { z } from "zod";
 import { isOctetStream, normalizeAuthHeader } from "../../http/headerValues.ts";
 import { ndjsonResponse } from "../../http/streamResponse.ts";
 import { requestChunks } from "../../http/requestStream.ts";
@@ -10,11 +11,30 @@ import {
   S3AssetStorage,
   keyToHex,
 } from "../../storage/assetStorage.ts";
-import type { AssetReadResult, AssetStorage, LegacyObject } from "../../serverTypes.ts";
-import { parseJsonObject } from "../../../../../shared/protocol/jsonValue.ts";
-import { objectProperty } from "../../../../../shared/protocol/objectProperty.ts";
-import { parseJsonValue } from "../../../../../shared/protocol/jsonValue.ts";
-import type { JsonValue } from "../../../../../shared/protocol/json.ts";
+import type {
+  DirectoryMigrationResult,
+  MigrationProgressSink,
+  RollbackTransferResult,
+  ThumbnailBackfillResult,
+  ThumbnailProgressSink,
+} from "../../storage/assets/assetMigration.ts";
+import type {
+  ManagedAzureConfig,
+  PublicAssetConfig,
+} from "../../storage/assets/assetStorageManager.ts";
+import type {
+  ActiveAssetConfig,
+  AssetConfigUpdate,
+  AssetDetailsReport,
+  AssetStorageStats,
+} from "../../storage/assets/assetStorageTypes.ts";
+import type { CatalogedAssetDetails } from "../../storage/assetCatalogService.ts";
+import type { AssetReadResult, AssetStorage } from "../../serverTypes.ts";
+
+/** Asset details report with an optional listing source indicator. 목록 출처 표시자를 선택적으로 포함하는 자산 상세 보고서. */
+export interface AssetDetailsResponse extends AssetDetailsReport {
+  listSource?: string;
+}
 
 /** Maximum single-asset upload size in bytes. */
 export const ASSET_WRITE_MAX_BYTES = 100 * 1024 * 1024;
@@ -29,62 +49,68 @@ export interface ReadableAssetStorage extends AssetStorage {
 export interface AssetRouteDependencies {
   limiter: MiddlewareHandler;
   requireAuth: MiddlewareHandler;
-  getPublicConfig: () => LegacyObject;
+  getPublicConfig: () => PublicAssetConfig;
   hasActiveImports: () => boolean;
-  setConfig: (body: LegacyObject) => Promise<LegacyObject>;
-  getAzureConfig: () => LegacyObject;
-  getStoredConfig: () => LegacyObject;
-  getStats: () => Promise<LegacyObject>;
+  setConfig: (body: AssetConfigUpdate) => Promise<PublicAssetConfig>;
+  getAzureConfig: () => ManagedAzureConfig;
+  getStoredConfig: () => ActiveAssetConfig;
+  getStats: () => Promise<AssetStorageStats>;
   getActiveStorageType: () => string;
-  getActiveAssetDetails: () => Promise<LegacyObject>;
-  getAssetDetailsByTarget: (target: string) => Promise<LegacyObject>;
-  getCatalogedAssetDetails: () => Promise<LegacyObject | null>;
+  getActiveAssetDetails: () => Promise<AssetDetailsReport>;
+  getAssetDetailsByTarget: (target: string) => Promise<AssetDetailsReport>;
+  getCatalogedAssetDetails: () => Promise<CatalogedAssetDetails | null>;
   canUseAssetCatalog: () => boolean;
   isHexPath: (value: unknown) => boolean;
   deleteAssetKeysOperation: (
     keys: string[],
     target: string,
-  ) => Promise<LegacyObject>;
+  ) => Promise<{ deleted: number }>;
   removeAssetPaths: (hexFilePaths: string[]) => Promise<void>;
   listAssetKeys: (prefix: string) => Promise<{
     keys: string[];
     source: string;
   }>;
-  resyncAssetCatalog: () => Promise<LegacyObject>;
+  resyncAssetCatalog: () => Promise<{ count: number; source: string }>;
   isRemoteAssetStorage: () => boolean;
   migrateFromLocal: (
-    onProgress: (progress: LegacyObject) => void,
-  ) => Promise<LegacyObject>;
+    onProgress: MigrationProgressSink,
+  ) => Promise<DirectoryMigrationResult>;
   rollbackToLocal: (
-    onProgress: (progress: LegacyObject) => void,
-  ) => Promise<LegacyObject>;
+    onProgress: MigrationProgressSink,
+  ) => Promise<RollbackTransferResult>;
   generateMissingThumbnails: (
-    onProgress: (progress: LegacyObject) => void,
-  ) => Promise<LegacyObject>;
+    onProgress: ThumbnailProgressSink,
+  ) => Promise<ThumbnailBackfillResult>;
   resyncCatalogAfterMigration: () => Promise<void>;
   getAssetStorageForTarget: (target: string) => ReadableAssetStorage | null;
   writeAssetUpload: (
     hexFilePath: string,
     chunks: AsyncIterable<Uint8Array>,
   ) => Promise<{ received: number }>;
-  cleanLocalAssets: () => Promise<LegacyObject>;
+  cleanLocalAssets: () => Promise<{ deleted: number; freedBytes: number }>;
 }
 
-interface AssetConfigBody {
-  storageType: unknown;
-  azureServer: unknown;
-  azureDatabase: unknown;
-  azureUser: unknown;
-  azurePassword: unknown;
-  azurePort: unknown;
-  accessKeyId: unknown;
-  secretAccessKey: unknown;
-}
+const assetConfigUpdateSchema = z.object({
+  storageType: z.string().optional(),
+  enabled: z.boolean().optional(),
+  endpoint: z.string().optional(),
+  bucket: z.string().optional(),
+  region: z.string().optional(),
+  forcePathStyle: z.boolean().optional(),
+  autoCreateBucket: z.boolean().optional(),
+  accessKeyId: z.string().optional(),
+  secretAccessKey: z.string().optional(),
+  azureServer: z.string().optional(),
+  azureDatabase: z.string().optional(),
+  azureUser: z.string().optional(),
+  azurePassword: z.string().optional(),
+  azurePort: z.union([z.number(), z.string()]).optional(),
+});
 
-interface DeleteAssetsBody {
-  keys: unknown;
-  target: unknown;
-}
+const deleteAssetsBodySchema = z.object({
+  keys: z.array(z.string()),
+  target: z.string().optional(),
+});
 
 interface ReadOptions {
   filePath: string;
@@ -95,35 +121,11 @@ interface ReadOptions {
   target: string;
 }
 
-function safeJson(value: unknown): JsonValue {
-  return parseJsonValue(value) ?? null;
-}
-
-function readBody(value: unknown): LegacyObject {
-  return parseJsonObject(value) ?? {};
-}
-
-function readConfigBody(value: unknown): AssetConfigBody {
-  const body = readBody(value);
-  return {
-    storageType: body.storageType,
-    azureServer: body.azureServer,
-    azureDatabase: body.azureDatabase,
-    azureUser: body.azureUser,
-    azurePassword: body.azurePassword,
-    azurePort: body.azurePort,
-    accessKeyId: body.accessKeyId,
-    secretAccessKey: body.secretAccessKey,
-  };
-}
-
-function readDeleteBody(value: unknown): DeleteAssetsBody {
-  const body = readBody(value);
-  return { keys: body.keys, target: body.target };
-}
-
-function optionalTrimmed(value: unknown, fallback: unknown): unknown {
-  return typeof value === "string" && value !== "" ? value.trim() : fallback;
+function optionalTrimmed(
+  value: string | undefined,
+  fallback: string | undefined,
+): string | undefined {
+  return value !== undefined && value !== "" ? value.trim() : fallback;
 }
 
 function defaultDimension(isDisplay: boolean, isThumb: boolean): number | undefined {
@@ -157,8 +159,13 @@ function registerConfigRoutes(app: Hono, deps: AssetRouteDependencies): void {
       );
     }
     try {
-      const body = readBody(await c.req.json<unknown>().catch(() => undefined));
-      const updated = await deps.setConfig(body);
+      const parsed = assetConfigUpdateSchema.safeParse(
+        await c.req.json<unknown>().catch(() => undefined),
+      );
+      if (!parsed.success) {
+        return c.json({ error: z.prettifyError(parsed.error) }, 400);
+      }
+      const updated = await deps.setConfig(parsed.data);
       return c.json({ success: true, config: updated });
     } catch (error) {
       return c.json({ error: toServerError(error).message }, 400);
@@ -169,45 +176,72 @@ function registerConfigRoutes(app: Hono, deps: AssetRouteDependencies): void {
   );
 }
 
-async function testAzureConfig(deps: AssetRouteDependencies, body: AssetConfigBody) {
+async function testAzureConfig(
+  deps: AssetRouteDependencies,
+  body: AssetConfigUpdate,
+) {
   const azureConfig = deps.getAzureConfig();
   const azureMerged = {
     ...azureConfig,
-    server: optionalTrimmed(body.azureServer, azureConfig.server),
-    database: optionalTrimmed(body.azureDatabase, azureConfig.database),
-    user: optionalTrimmed(body.azureUser, azureConfig.user),
+    server: optionalTrimmed(
+      typeof body.azureServer === "string" ? body.azureServer : undefined,
+      azureConfig.server,
+    ),
+    database: optionalTrimmed(
+      typeof body.azureDatabase === "string" ? body.azureDatabase : undefined,
+      azureConfig.database,
+    ),
+    user: optionalTrimmed(
+      typeof body.azureUser === "string" ? body.azureUser : undefined,
+      azureConfig.user,
+    ),
     password:
       body.azurePassword === undefined || body.azurePassword === ""
-        ? objectProperty(azureConfig, "password")
+        ? azureConfig.password
         : body.azurePassword,
     port:
       body.azurePort === undefined || body.azurePort === ""
-        ? objectProperty(azureConfig, "port")
+        ? azureConfig.port
         : Number.parseInt(String(body.azurePort), 10),
   };
-  return safeJson(await AzureSqlAssetStorage.testConnection(azureMerged));
+  return await AzureSqlAssetStorage.testConnection(azureMerged);
 }
 
-async function testStoredConfig(deps: AssetRouteDependencies, body: AssetConfigBody) {
+async function testStoredConfig(
+  deps: AssetRouteDependencies,
+  body: AssetConfigUpdate,
+) {
   const storedConfig = deps.getStoredConfig();
   const merged = {
     ...storedConfig,
     ...body,
-    accessKeyId: optionalTrimmed(body.accessKeyId, storedConfig.accessKeyId),
+    accessKeyId: optionalTrimmed(
+      typeof body.accessKeyId === "string" ? body.accessKeyId : undefined,
+      storedConfig.accessKeyId,
+    ),
     secretAccessKey: optionalTrimmed(
-      body.secretAccessKey,
+      typeof body.secretAccessKey === "string"
+        ? body.secretAccessKey
+        : undefined,
       storedConfig.secretAccessKey,
     ),
   };
-  return safeJson(await S3AssetStorage.testConnection(merged));
+  return await S3AssetStorage.testConnection(merged);
 }
 
 function registerTestRoute(app: Hono, deps: AssetRouteDependencies): void {
   app.post("/s3-test", deps.limiter, deps.requireAuth, async (c) => {
     try {
-      const body = readConfigBody(
+      const parsed = assetConfigUpdateSchema.safeParse(
         await c.req.json<unknown>().catch(() => undefined),
       );
+      if (!parsed.success) {
+        return c.json(
+          { success: false, message: z.prettifyError(parsed.error) },
+          400,
+        );
+      }
+      const body = parsed.data;
       return c.json(
         body.storageType === "azuresql"
           ? await testAzureConfig(deps, body)
@@ -247,13 +281,13 @@ function registerDetailsRoutes(app: Hono, deps: AssetRouteDependencies): void {
         503,
       );
     }
-    const details =
+    const details: AssetDetailsResponse =
       target === "active"
         ? await deps.getActiveAssetDetails()
         : await deps.getAssetDetailsByTarget(target);
     return c.json({
       ...details,
-      listSource: objectProperty(details, "listSource") || "storage",
+      listSource: details.listSource || "storage",
     });
   });
 }
@@ -264,19 +298,16 @@ function registerDeleteRoutes(app: Hono, deps: AssetRouteDependencies): void {
     deps.limiter,
     deps.requireAuth,
     async (c) => {
-      const body = readDeleteBody(
+      const parsed = deleteAssetsBodySchema.safeParse(
         await c.req.json<unknown>().catch(() => undefined),
       );
-      const keys = body.keys;
-      const target =
-        typeof body.target === "string" && body.target ? body.target : "active";
-      if (!Array.isArray(keys)) {
+      if (!parsed.success) {
         return c.json({ error: "keys must be an array of asset keys" }, 400);
       }
-      const stringKeys = keys.flatMap((key) =>
-        typeof key === "string" ? [key] : [],
+      const target = parsed.data.target ? parsed.data.target : "active";
+      return c.json(
+        await deps.deleteAssetKeysOperation(parsed.data.keys, target),
       );
-      return c.json(await deps.deleteAssetKeysOperation(stringKeys, target));
     },
   );
   app.post("/storage-local-clean", deps.limiter, deps.requireAuth, async (c) =>
@@ -602,8 +633,8 @@ function registerManagementRoutes(app: Hono, deps: AssetRouteDependencies): void
       const result = await deps.resyncAssetCatalog();
       return c.json({
         success: true,
-        count: objectProperty(result, "count"),
-        source: objectProperty(result, "source"),
+        count: result.count,
+        source: result.source,
       });
     },
   );

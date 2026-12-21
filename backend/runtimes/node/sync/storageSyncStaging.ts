@@ -895,4 +895,8 @@ export {
   hashReadable,
   normalizeManifest,
   serializeAssetPlan,
+  type AssetStagingSession,
+  type ManifestAsset,
+  type SerializedAssetPlan,
+  type StagedAsset,
 };

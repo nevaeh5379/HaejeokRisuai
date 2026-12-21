@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type {
-  LegacyObject,
   PrimaryStorageFailure,
   PrimaryStorageRuntime,
   ServerError,
@@ -46,6 +45,25 @@ export interface PostgresServerConfig {
   poolMax: number;
 }
 
+/** Shape returned by the legacy PostgreSQL config endpoint. 레거시 PostgreSQL 설정 엔드포인트 응답 형태. */
+export interface PostgresConfigResponse {
+  enabled: boolean;
+  configured: boolean;
+  managedByEnvironment: boolean;
+  vendor: SqlVendor;
+  connectionDisplay: string;
+  poolMax: number;
+  revision: number | null;
+  initialized: boolean;
+  runtime: PrimaryStorageRuntime;
+}
+
+/** Parameters accepted when replacing the PostgreSQL connection configuration. PostgreSQL 연결 설정 교체 시 받는 파라미터. */
+export interface ReplacePostgresConfigParams {
+  connectionString: string;
+  poolMax: number;
+}
+
 /** Public storage configuration surface used by route dependency assembly. 라우트 의존성 조립이 사용하는 공개 저장소 설정 표면. */
 export interface StorageRuntime {
   readonly savePath: string;
@@ -65,12 +83,12 @@ export interface StorageRuntime {
   ): Promise<boolean>;
   createFailure(error: ServerError): PrimaryStorageFailure;
   getDbConfigResponse(): DbConfigResponse;
-  getPostgresConfigResponse(): Promise<LegacyObject>;
+  getPostgresConfigResponse(): Promise<PostgresConfigResponse>;
   persistPostgresServerConfig(config: PostgresServerConfig): Promise<void>;
   persistBootstrapConfiguration(): Promise<void>;
   replaceConfiguration(
     vendor: SqlVendor,
-    params: LegacyObject,
+    params: VendorConnectionParams,
     options?: { migrate?: boolean },
   ): Promise<DbConfigResponse>;
   validatePostgresConnectionString(value: unknown): string;
@@ -501,7 +519,7 @@ function buildDbConfigResponse(state: StorageRuntimeState): DbConfigResponse {
 /** Builds the legacy PostgreSQL config response. 레거시 PostgreSQL 설정 응답을 생성한다. */
 async function getPostgresConfigResponse(
   state: StorageRuntimeState,
-): Promise<LegacyObject> {
+): Promise<PostgresConfigResponse> {
   let revision: number | null = null;
   let initialized = false;
   if (state.postgresStorage.isEnabled() && isStorageReady(state)) {
@@ -628,7 +646,7 @@ async function retirePreviousStorage(
 async function replaceConfiguration(
   state: StorageRuntimeState,
   vendor: SqlVendor,
-  params: LegacyObject,
+  params: VendorConnectionParams,
   options?: { migrate?: boolean },
 ): Promise<DbConfigResponse> {
   if (!SUPPORTED_VENDOR_NAMES.includes(vendor)) {

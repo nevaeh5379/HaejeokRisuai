@@ -1,5 +1,5 @@
 import { Hono, type MiddlewareHandler } from "hono";
-import type { LegacyObject } from "../../serverTypes.ts";
+import type { PushSubscriptionResult } from "../../http/pushNotifications.ts";
 
 /**
  * Dependencies for the push notification routes. Subscription payloads pass
@@ -14,9 +14,9 @@ export interface PushRouteDependencies {
   /** VAPID keys, generated on first use. 최초 사용 시 생성되는 VAPID 키. */
   ensureVapidKeys: () => Promise<{ publicKey: string }>;
   /** Adds or updates one subscription. 구독 하나를 추가하거나 갱신한다. */
-  updateSubscription: (body: unknown) => LegacyObject;
+  updateSubscription: (body: unknown) => PushSubscriptionResult;
   /** Removes one subscription. 구독 하나를 제거한다. */
-  removeSubscription: (body: unknown) => LegacyObject;
+  removeSubscription: (body: unknown) => PushSubscriptionResult;
   /** Closes the manager after a subscription change. 구독 변경 후 매니저를 종료한다. */
   close: () => Promise<void>;
 }
@@ -44,7 +44,7 @@ export function createPushRoutes(deps: PushRouteDependencies) {
   app.post("/push/subscriptions", deps.limiter, deps.requireAuth, async (c) => {
     const body = await c.req.json().catch(() => undefined);
     const result = deps.updateSubscription(body);
-    if (result.error) {
+    if ("error" in result) {
       return c.json(result, 400);
     }
     await deps.close();
@@ -54,7 +54,7 @@ export function createPushRoutes(deps: PushRouteDependencies) {
   app.delete("/push/subscriptions", deps.limiter, deps.requireAuth, async (c) => {
     const body = await c.req.json().catch(() => undefined);
     const result = deps.removeSubscription(body);
-    if (result.error) {
+    if ("error" in result) {
       return c.json(result, 400);
     }
     await deps.close();
