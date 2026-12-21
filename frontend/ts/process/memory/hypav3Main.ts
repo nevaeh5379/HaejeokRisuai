@@ -43,8 +43,8 @@ import {
 } from "./hypav3Selection";
 
 interface MainDb {
-  hypaModel: HypaModel | undefined;
-  supaMemoryKey: string | undefined;
+  hypaModel?: HypaModel;
+  supaMemoryKey?: string;
 }
 
 interface MainLoopState {

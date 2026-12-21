@@ -112,7 +112,7 @@
         const activeChatIdSelection = activeSelection.chatId;
         try {
             const storage = await getSqlStorage();
-            const feed = await fetchRecentSessionFeed(storage, activeChaId, activeChatIdSelection);
+            const feed = await fetchRecentSessionFeed(storage, activeChaId ?? undefined, activeChatIdSelection ?? undefined);
             if (token !== refreshToken) return;
             allSessions = buildRecentSessionItems(feed, makeAgoText);
         } catch (error) {

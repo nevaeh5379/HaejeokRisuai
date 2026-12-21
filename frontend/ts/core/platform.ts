@@ -10,15 +10,25 @@ type UserAgentDataLike = {
   }>;
 };
 
-type BrowserNavigator = Navigator & {
-  userAgentData?: UserAgentDataLike;
-  standalone?: boolean;
-};
+type BrowserNavigator = Pick<
+  Navigator,
+  "userAgent" | "platform" | "maxTouchPoints"
+> &
+  UserAgentDataLike & {
+    userAgentData?: UserAgentDataLike;
+    standalone?: boolean;
+  };
 
 export type RisuEnvironmentLabel = "local" | "node" | "web" | "web(dev)";
 
+const emptyBrowserNavigator: BrowserNavigator = {
+  userAgent: "",
+  platform: "",
+  maxTouchPoints: 0,
+};
+
 const browserNavigator: BrowserNavigator =
-  typeof navigator !== "undefined" ? navigator : {};
+  typeof navigator !== "undefined" ? navigator : emptyBrowserNavigator;
 
 /**
  * Reads the nested `chrome.webview` flag from the global window object without

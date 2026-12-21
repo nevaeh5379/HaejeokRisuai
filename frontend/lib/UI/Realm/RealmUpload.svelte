@@ -77,7 +77,7 @@
             if(!latin1.test(enNotes)){
                 void alertError("English version of creator notes must contain only Latin-1 characters")
             }
-            void shareRisuHub2($state.snapshot(char), {
+            void shareRisuHub2(safeStructuredClone(char), {
                 anon: privateMode,
                 nsfw: nsfwMode,
                 tag: tags,
@@ -109,6 +109,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
     import { CCLicenseData } from "src/ts/core/licenses";
     import OptionInput from "../GUI/OptionInput.svelte";
     import { parseMultilangString, searchTagList, sleep } from "src/ts/util/util";
+    import { safeStructuredClone } from "src/ts/util/polyfill";
     import MultiLangInput from "../GUI/MultiLangInput.svelte";
     interface Props {
         close?: () => void;

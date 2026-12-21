@@ -15,6 +15,7 @@
   let notes = $state<readonly AuthorNoteListItem[]>([]);
   let editor = $state.raw<AuthorNoteEditor | null>(null);
   let version = $state(0);
+  const draft = $derived.by(() => { void version; return editor?.draft ?? ""; });
   let inputText = $derived(draft);
   let localNote = $state("");
   let defaultNoteText = $state("");
@@ -29,7 +30,6 @@
   let busy = $state(false);
   let selection = $state("local");
   let disposed = false;
-  const draft = $derived.by(() => { void version; return editor?.draft ?? ""; });
   const saveError = $derived.by(() => { void version; return editor?.error ?? null; });
   const editorReady = $derived.by(() => { void version; return editor?.isReady ?? false; });
   const buttonClass = "rounded bg-darkbutton px-3 py-1 text-textcolor hover:bg-selected disabled:opacity-50";

@@ -126,10 +126,10 @@ function buildBaseResultItem(
   const snippet = objectProperty(item, "snippet");
   return {
     position,
-    title: title || "No title",
+    title: readStringValue(title) ?? "No title",
     link: readStringValue(objectProperty(item, "link")),
     displayLink: readStringValue(objectProperty(item, "displayLink")),
-    snippet: snippet || "No snippet available",
+    snippet: readStringValue(snippet) ?? "No snippet available",
   };
 }
 

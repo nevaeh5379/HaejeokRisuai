@@ -159,7 +159,7 @@ class ProxyWsStream {
   ): void {
     this.failStream(status ?? 502);
     this.resolveHeadersOnce();
-    const msg = formatProxyStreamErrorMessage(status, message);
+    const msg = formatProxyStreamErrorMessage(status, message ?? "");
     if (this.controller) {
       this.controller.enqueue(this.encoder.encode(msg));
     }

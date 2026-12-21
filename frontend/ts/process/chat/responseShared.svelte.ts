@@ -20,6 +20,7 @@ import { loadChatVarTarget } from "../../parser/chatVar.svelte";
 import { risuChatParser } from "../scripts/scripts";
 import { runTrigger } from "../scripts/triggers";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
+import { safeStructuredClone } from "../../util/polyfill";
 
 type Chat = ChatFields & { message: Message[] };
 
@@ -70,8 +71,8 @@ export async function runChatOutputListeners(
 ) {
   const [char, chat, characterIndex, chatIndex, messageIndex] = args;
   if (pluginV2.chatOutput.size === 0) return;
-  const charSnapshot = toLegacyCharacterSnapshot($state.snapshot(char));
-  const chatSnapshot = toLegacyChatSnapshot($state.snapshot(chat));
+  const charSnapshot = toLegacyCharacterSnapshot(safeStructuredClone(char));
+  const chatSnapshot = toLegacyChatSnapshot(safeStructuredClone(chat));
   for (const listener of pluginV2.chatOutput) {
     try {
       await listener({

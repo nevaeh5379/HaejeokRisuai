@@ -62,7 +62,8 @@ function relabelSystemMessages(
     message.content = options.systemContentReplacement
       ? options.systemContentReplacement.replace("{{slot}}", message.content)
       : `system: ${message.content}`;
-    message.role = options.systemRoleReplacement || "user";
+    message.role =
+      options.systemRoleReplacement === "assistant" ? "assistant" : "user";
   }
 }
 

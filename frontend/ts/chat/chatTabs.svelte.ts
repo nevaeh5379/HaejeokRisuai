@@ -1,5 +1,6 @@
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
 export interface ChatTab {
   id: string;
@@ -58,6 +59,7 @@ async function findActiveSelectionTarget(
   chatId: string,
 ): Promise<ChatTarget | null> {
   const characterId = activeSelection.chaId;
+  if (!characterId) return null;
   try {
     const sql = await getSqlStorage();
     const [character, chat] = await Promise.all([
@@ -125,7 +127,7 @@ export class ChatTabsStore {
     const groups = snapshot.groups.length
       ? snapshot.groups.map((group) => ({ ...group }))
       : [{ id: createGroupId(), activeTabId: null }];
-    const groupIds = new Set(groups.map((group) => group.id));
+    const groupIds = new SvelteSet(groups.map((group) => group.id));
     const fallbackGroupId = groups[0].id;
     const tabs = snapshot.tabs.map((tab) => ({
       ...tab,
@@ -163,7 +165,7 @@ export class ChatTabsStore {
     const groupTabs = this.tabsForGroup(group.id);
     const insertAt = Math.max(0, Math.min(targetIndex, groupTabs.length));
     groupTabs.splice(insertAt, 0, tab);
-    const tabsByGroup = new Map(
+    const tabsByGroup = new SvelteMap(
       this.groups.map((item) => [
         item.id,
         item.id === group.id ? groupTabs : this.tabsForGroup(item.id),
@@ -400,7 +402,7 @@ export class ChatTabsStore {
       return { activeChanged: false, activeTab: this.activeTab ?? null };
     }
 
-    const removedIds = new Set(removed.map((tab) => tab.id));
+    const removedIds = new SvelteSet(removed.map((tab) => tab.id));
     this.tabs = this.tabs.filter((tab) => !removedIds.has(tab.id));
 
     let focusedResult: {
@@ -408,7 +410,7 @@ export class ChatTabsStore {
       activeTab: ChatTab | null;
     } = { activeChanged: false, activeTab: this.activeTab ?? null };
 
-    for (const groupId of new Set(removed.map((tab) => tab.groupId))) {
+    for (const groupId of new SvelteSet(removed.map((tab) => tab.groupId))) {
       const result = this.repairGroupAfterRemoval(groupId);
       if (result) focusedResult = result;
     }
@@ -614,7 +616,7 @@ export class ChatTabsStore {
     if (!tab) return;
     const groupTabs = this.tabsForGroup(tab.groupId);
     const index = groupTabs.findIndex((item) => item.id === tabId);
-    const removeIds = new Set(
+    const removeIds = new SvelteSet(
       groupTabs.slice(index + 1).map((item) => item.id),
     );
     this.tabs = this.tabs.filter((item) => !removeIds.has(item.id));
@@ -702,7 +704,7 @@ export class ChatTabsStore {
       }
     }
 
-    const tabsByGroup = new Map(
+    const tabsByGroup = new SvelteMap(
       this.groups.map((group) => [
         group.id,
         group.id === targetGroupId

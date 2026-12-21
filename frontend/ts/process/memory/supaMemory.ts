@@ -225,7 +225,7 @@ async function loadLegacySupaMemory(
 function loadHypaMemoryData(
   state: SupaState,
   data: string,
-): Promise<SupaMemoryResult | null> {
+): SupaMemoryResult | null {
   if (!state.arg.asHyper) {
     return supaError(
       state,

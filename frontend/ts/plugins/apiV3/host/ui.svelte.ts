@@ -11,6 +11,7 @@ import {
 } from "src/ts/core/stores.svelte";
 import { v4 } from "uuid";
 import type { JsonObject } from "@risuai/protocol/json.ts";
+import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["haejeok", "plugin", "api"]);
@@ -230,7 +231,11 @@ async function registerBodyIntercepterEntry(
   const id = v4();
   bodyIntercepterStore.push({
     id,
-    callback: (body, type) => callback(body, type),
+    callback: async (body, type) => {
+      const jsonBody = parseJsonObject(body);
+      if (!jsonBody) return undefined;
+      return await callback(jsonBody, type);
+    },
   });
   onUnload(() => {
     const index = bodyIntercepterStore.findIndex((item) => item.id === id);

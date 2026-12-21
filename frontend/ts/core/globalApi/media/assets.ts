@@ -83,7 +83,9 @@ export function setUsingSw(value: boolean) {
  * 키로 에셋을 읽고 저장소 결과를 바이트로 좁혀 저장된 값이 바이트 배열이
  * 아니면 null을 반환합니다.
  */
-async function getAssetBytes(key: string): Promise<Uint8Array | null> {
+async function getAssetBytes(
+  key: string,
+): Promise<Uint8Array<ArrayBuffer> | null> {
   const value: unknown = await forageStorage.getItem(key);
   return value instanceof Uint8Array ? new Uint8Array(value) : null;
 }

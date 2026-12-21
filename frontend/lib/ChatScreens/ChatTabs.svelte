@@ -55,6 +55,28 @@
     } from 'src/ts/chat/chatTabs.svelte';
     import { windowsChatPaneSurface } from './chatTabsPaneSurface';
 
+    /**
+     * Wraps the chat pane surface action so the layout key can act as a reactive trigger.
+     * 레이아웃 키가 반응형 트리거로 동작하도록 채팅 팬 표면 액션을 감쌉니다.
+     *
+     * @param node - SVG surface element. SVG 표면 요소입니다.
+     * @param layoutKey - Reactive layout key. 반응형 레이아웃 키입니다.
+     * @returns Action lifecycle handlers. 액션 생명주기 핸들러입니다.
+     */
+    function chatPaneSurfaceAction(node: SVGSVGElement, layoutKey: string) {
+        void layoutKey;
+        const action = windowsChatPaneSurface(node);
+        return {
+            update(nextLayoutKey: string) {
+                void nextLayoutKey;
+                action?.update();
+            },
+            destroy() {
+                action?.destroy();
+            },
+        };
+    }
+
     interface Props {
         groupId: string;
         reserveSidebarSpace?: boolean;
@@ -839,7 +861,7 @@
             viewBox="0 0 1 1"
             preserveAspectRatio="none"
             aria-hidden="true"
-            use:windowsChatPaneSurface={windowsPaneSurfaceLayoutKey}
+            use:chatPaneSurfaceAction={windowsPaneSurfaceLayoutKey}
         >
             <path data-chat-pane-shape class="rs-chat-pane-surface-shape" />
         </svg>

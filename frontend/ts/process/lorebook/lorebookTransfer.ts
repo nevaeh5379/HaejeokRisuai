@@ -247,7 +247,7 @@ export async function importLoreBook(mode: "global" | "local" | "sglobal") {
   const chaId = activeSelection.chaId;
   if (!chaId) return;
   const chatId = activeSelection.chatId;
-  const lore = await loadLoreForMode(mode, chaId, chatId);
+  const lore = await loadLoreForMode(mode, chaId, chatId ?? undefined);
   if (!lore) return;
   const loreFile = await selectSingleFile(["json", "lorebook"]);
   if (!loreFile) return;

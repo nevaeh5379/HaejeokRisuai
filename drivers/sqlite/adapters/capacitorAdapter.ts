@@ -180,17 +180,20 @@ class QueryStreamReader {
 function createTransactionExecutor(
   nativeSqlite: NativeSqlitePlugin,
   transactionId: string,
-  runQuery: (
+  runQuery: <T>(
     sql: string,
     params: readonly SqlBindValue[] | undefined,
-  ) => Promise<JsonObject[]>,
+  ) => Promise<T[]>,
   runSingleWrite: (
     sql: string,
     params: readonly SqlBindValue[] | undefined,
   ) => Promise<SqliteRunResult>,
 ): ISqliteExecutor {
   const executor: ISqliteExecutor = {
-    query: (sql, params) => runQuery(sql, params),
+    query: <T>(
+      sql: string,
+      params?: readonly SqlBindValue[],
+    ) => runQuery<T>(sql, params),
     execute: (sql, params) => runSingleWrite(sql, params),
     execBatch: async (sql) => {
       const statements = executableStatements(sql);

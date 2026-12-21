@@ -120,7 +120,7 @@ function typedExtensionsToObject(
   extensions: object | undefined,
 ): JsonObject | undefined {
   if (!extensions) return undefined;
-  return parseJsonObject(extensions);
+  return parseJsonObject(extensions) ?? undefined;
 }
 
 /**

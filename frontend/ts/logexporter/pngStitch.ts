@@ -203,7 +203,7 @@ function unfilterRow(
 
 /** Feeds IDAT payloads into a DecompressionStream writer. */
 async function pumpIdat(
-  writer: WritableStreamDefaultWriter<Uint8Array>,
+  writer: WritableStreamDefaultWriter<BufferSource>,
   idat: Uint8Array[],
 ): Promise<void> {
   for (const chunk of idat) {
@@ -280,7 +280,7 @@ function ihdrData(
   return data;
 }
 
-function makeChunk(type: string, data: Uint8Array): Uint8Array {
+function makeChunk(type: string, data: Uint8Array): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(12 + data.length);
   writeUint32(out, 0, data.length);
   for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
@@ -331,7 +331,7 @@ function assemblePng(
   idatParts: Uint8Array[],
 ): Blob {
   // Assemble: signature + IHDR + IDATs + IEND.
-  const parts: Uint8Array[] = [new Uint8Array(PNG_SIGNATURE)];
+  const parts: BlobPart[] = [new Uint8Array(PNG_SIGNATURE)];
   parts.push(makeChunk("IHDR", ihdrData(width, totalHeight, 8, colorType)));
   for (const part of idatParts) {
     if (part.length === 0) continue;

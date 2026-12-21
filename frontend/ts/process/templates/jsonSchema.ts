@@ -226,7 +226,7 @@ function readJsonSegment(
     }
     return value[index];
   }
-  if (typeof value === "object") return value[segment];
+  if (typeof value === "object" && value !== null) return value[segment];
   return undefined;
 }
 

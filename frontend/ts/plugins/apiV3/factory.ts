@@ -118,7 +118,12 @@ export class SandboxHost {
   }
 
   private serialize(val: unknown): unknown {
-    if (isRemoteRequired(val) && !Array.isArray(val)) {
+    if (
+      val &&
+      typeof val === "object" &&
+      !Array.isArray(val) &&
+      isRemoteRequired(val)
+    ) {
       const id = createRandomId("ref_");
       this.instanceRegistry.set(id, val);
       return { __type: "REMOTE_REF" as const, id };

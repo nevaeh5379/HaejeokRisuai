@@ -199,7 +199,11 @@ interface NotificationSettings {
  */
 async function loadNotificationSettings(): Promise<NotificationSettings> {
   const sql = await getSqlStorage();
-  return sql.setting.getMany(["notification", "playMessage"]);
+  const values = await sql.setting.getMany(["notification", "playMessage"]);
+  return {
+    notification: values.notification ?? false,
+    playMessage: values.playMessage ?? false,
+  };
 }
 
 /**

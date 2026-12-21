@@ -635,7 +635,7 @@ function processFormattedBlocks(root: HTMLElement, color: ColorPalette): void {
   root
     .querySelectorAll(".x-risu-regex-thought-block")
     .forEach((el) => styleCustomBlock(el, color.thoughtBg, color.thoughtText));
-  root.querySelectorAll('mark[risu-mark^="quote"]').forEach((markEl) => {
+  root.querySelectorAll<HTMLElement>('mark[risu-mark^="quote"]').forEach((markEl) => {
     applyStyleProperties(markEl, {
       backgroundColor: color.quoteBg || "",
       color: color.quoteText || "",

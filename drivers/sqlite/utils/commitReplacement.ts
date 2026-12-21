@@ -1,6 +1,6 @@
 import type { Database } from "../../../shared/protocol/domain/legacy/database.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
-import type { NormalizedSqlCommit } from "../../../shared/protocol/src/sqlCommit.ts";
+import type { SqlCommit } from "../../../shared/protocol/src/sqlCommit.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 
@@ -38,7 +38,7 @@ function collectionUpserts(
   key: string,
   dataKey: "id" | "chaId",
 ) {
-  return jsonArray(objectProperty(database, key)).flatMap((value, position) => {
+  return jsonArray(database[key]).flatMap((value, position) => {
     const record = parseJsonObject(value);
     if (!record) return [];
     const id = record[dataKey];
@@ -51,17 +51,17 @@ function collectionUpserts(
 }
 
 type PluginCollectionUpsert = NonNullable<
-  NormalizedSqlCommit["plugins"]
+  SqlCommit["plugins"]
 >["upserts"][number];
 type PluginCollectionScript = NonNullable<
-  NormalizedSqlCommit["plugins"]
->["scripts"][number];
+  NonNullable<SqlCommit["plugins"]>["scripts"]
+>[number];
 
 function pluginCollectionUpserts(database: JsonObject) {
   const upserts: PluginCollectionUpsert[] = [];
   const scripts: PluginCollectionScript[] = [];
   for (const [position, value] of jsonArray(
-    objectProperty(database, "plugins"),
+    database.plugins,
   ).entries()) {
     const record = parseJsonObject(value);
     if (!record) continue;
@@ -77,9 +77,9 @@ function pluginCollectionUpserts(database: JsonObject) {
 }
 
 type ChatCollectionResult = {
-  character?: NormalizedSqlCommit["characters"][number];
-  chats: NormalizedSqlCommit["chats"];
-  messages: NormalizedSqlCommit["messages"];
+  character?: SqlCommit["characters"][number];
+  chats: SqlCommit["chats"];
+  messages: SqlCommit["messages"];
 };
 
 function chatCollectionUpserts(
@@ -92,8 +92,8 @@ function chatCollectionUpserts(
     return { chats: [], messages: [] };
   }
   const { chats, ...characterData } = character;
-  const chatResult: NormalizedSqlCommit["chats"] = [];
-  const messageResult: NormalizedSqlCommit["messages"] = [];
+  const chatResult: SqlCommit["chats"] = [];
+  const messageResult: SqlCommit["messages"] = [];
   jsonArray(chats).forEach((chatValue, chatPosition) => {
     const chat = parseJsonObject(chatValue);
     if (!chat) return;
@@ -134,10 +134,10 @@ function chatCollectionUpserts(
 }
 
 function replacementCollections(database: JsonObject) {
-  const characters: NormalizedSqlCommit["characters"] = [];
-  const chats: NormalizedSqlCommit["chats"] = [];
-  const messages: NormalizedSqlCommit["messages"] = [];
-  jsonArray(objectProperty(database, "characters")).forEach(
+  const characters: SqlCommit["characters"] = [];
+  const chats: SqlCommit["chats"] = [];
+  const messages: SqlCommit["messages"] = [];
+  jsonArray(database.characters).forEach(
     (value, position) => {
       const result = chatCollectionUpserts("", value, position);
       if (!result.character) return;
@@ -149,7 +149,7 @@ function replacementCollections(database: JsonObject) {
   return { characters, chats, messages };
 }
 
-export function buildReplacementCommit(database: Database): NormalizedSqlCommit {
+export function buildReplacementCommit(database: Database): SqlCommit {
   const raw = parseJsonObject(database) ?? {};
   const collections = replacementCollections(raw);
   const plugins = pluginCollectionUpserts(raw);

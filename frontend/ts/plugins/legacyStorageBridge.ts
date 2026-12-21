@@ -498,7 +498,7 @@ async function syncChatMessages(
 export async function saveChatSnapshot(
   characterId: string,
   chatId: string,
-  legacy: LegacyChat | DomainChatSnapshot,
+  legacy: LegacyChat,
   storage?: ISqlStorage,
 ): Promise<void> {
   logger.debug("saving Chat Snapshot: {characterId}/{chatId}", {
@@ -507,10 +507,7 @@ export async function saveChatSnapshot(
   });
   const sql = storage ?? (await getSqlStorage());
   const current = await loadChatSnapshot(characterId, chatId, sql);
-  const converted =
-    "bookmarkNames" in legacy
-      ? fromLegacyChat(legacy, current ?? undefined)
-      : legacy;
+  const converted = fromLegacyChat(legacy, current ?? undefined);
 
   await sql.chat.update(chatId, buildChatPatch(converted));
   await syncChatMessages(sql, chatId, current, converted);

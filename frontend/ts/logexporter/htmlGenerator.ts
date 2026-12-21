@@ -333,6 +333,8 @@ function buildFallbackCharacter(data: LogExportData): character {
     creatorNotes: "",
     systemPrompt: "",
     postHistoryInstructions: "",
+    replaceGlobalNote: "",
+    additionalText: "",
     tags: [],
     creator: "",
     characterVersion: "",

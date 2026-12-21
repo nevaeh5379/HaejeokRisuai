@@ -496,7 +496,10 @@ async function runExpSearch(options: {
   const rankedChunks: (EmbeddingResult<Summary> & { metadata: Summary })[] =
     [];
   for (const chunk of scoredChunks) {
-    if (chunk.metadata !== undefined) rankedChunks.push(chunk);
+    const metadata = chunk.metadata;
+    if (metadata !== undefined) {
+      rankedChunks.push({ ...chunk, metadata });
+    }
   }
 
   const rankedSummaries = childToParentRRF<

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { ChatFields as Chat } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { HypaModel } from "@risuai/protocol/domain/hypaModel.ts";
 
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ChatTokenizer } from "src/ts/tokenizer/tokenizer";
@@ -27,7 +28,7 @@ interface TextTarget {
 interface V2DbSettings {
   hypaAllocatedTokens: number;
   hypaChunkSize: number;
-  hypaModel: string;
+  hypaModel: HypaModel;
   supaModelType: string;
   supaMemoryPrompt: string;
   supaMemoryKey: string;

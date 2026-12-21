@@ -76,6 +76,6 @@ export async function importCharxFile(
     overrideLorebook,
     returnValue: wantsCharacter,
   });
-  if (wantsCharacter) return result;
+  if (wantsCharacter) return result === true ? null : result;
   return await getLastCharacterIndex();
 }

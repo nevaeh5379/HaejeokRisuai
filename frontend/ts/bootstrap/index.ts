@@ -482,7 +482,7 @@ async function bootstrapChatRuntime(
   await prepareAndroidCharacterThumbnails();
 
   await applyStartupAppearance();
-  const botSettingAtStart: boolean = startupSettings.botSettingAtStart;
+  const botSettingAtStart: boolean = Boolean(startupSettings.botSettingAtStart);
   if (botSettingAtStart) botMakerMode.set(true);
 
   // Reset the initial selection before the shell becomes interactive.

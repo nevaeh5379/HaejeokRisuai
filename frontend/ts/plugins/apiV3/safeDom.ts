@@ -88,6 +88,23 @@ function trimPluginEvent(event: Event): PluginEventData {
   return { type: event.type };
 }
 
+/**
+ * Converts a JavaScript style property name to its CSS property name.
+ * JavaScript 스타일 속성 이름을 CSS 속성 이름으로 변환합니다.
+ *
+ * @param property - Style property name. 스타일 속성 이름입니다.
+ * @returns CSS property name. CSS 속성 이름입니다.
+ */
+function normalizeStyleProperty(property: string): string {
+  if (property.startsWith("--") || property.includes("-")) return property;
+  if (property === "cssFloat") return "float";
+  const kebab = property.replace(
+    /[A-Z]/g,
+    (char) => `-${char.toLowerCase()}`,
+  );
+  return /^(webkit|moz|ms|o)-/.test(kebab) ? `-${kebab}` : kebab;
+}
+
 class SafeElement {
   #element: HTMLElement;
   #eventTarget: EventTarget; // Differs from #element for SafeDocument
@@ -169,11 +186,10 @@ class SafeElement {
     return this.#element.getAttribute(name);
   }
   public setStyle(property: string, value: string) {
-    this.#element.style[property] = value;
+    this.#element.style.setProperty(normalizeStyleProperty(property), value);
   }
   public getStyle(property: string): string {
-    const value: unknown = this.#element.style[property];
-    return typeof value === "string" ? value : "";
+    return this.#element.style.getPropertyValue(normalizeStyleProperty(property));
   }
   public getStyleAttribute(): string {
     return this.#element.getAttribute("style") || "";

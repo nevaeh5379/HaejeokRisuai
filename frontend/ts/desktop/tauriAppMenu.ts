@@ -175,7 +175,9 @@ function tabLabelFor(
   const character = sources.characterById.get(tab.characterId);
   const chatIndex = findChatIndex(character, tab.chatId);
   const chat =
-    chatIndex >= 0 && character ? character.chats[chatIndex] : undefined;
+    chatIndex >= 0 && character?.chats
+      ? character.chats[chatIndex]
+      : undefined;
   const label = `${character?.name || "Unknown Bot"} — ${chatNameFor(chat, chatIndex)}`;
   const targetKey = `${tab.characterId}\u0000${tab.chatId}`;
   const duplicated = (sources.duplicateTargets.get(targetKey) ?? 0) > 1;

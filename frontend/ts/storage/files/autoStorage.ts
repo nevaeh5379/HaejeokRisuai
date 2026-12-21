@@ -26,11 +26,15 @@ type StorageItemResult = Buffer | Uint8Array | null;
  */
 function resolveStorageProfile(profile?: StorageProfile): StorageProfile {
   if (profile) return profile;
-  const fallback: StorageProfile = {
-    version: 1,
-    mode: isNodeServer ? "remote" : "local",
-  };
-  return fallback;
+  if (isNodeServer) {
+    return {
+      version: 1,
+      mode: "remote",
+      baseUrl: "",
+      allowInsecureHttp: true,
+    };
+  }
+  return { version: 1, mode: "local" };
 }
 
 /**
@@ -103,12 +107,8 @@ export class AutoStorage {
   async removeItem(key: string | string[]) {
     await this.Init();
     const storage = this.realStorage;
-    if (storage instanceof OpfsStorage) {
-      const keys = Array.isArray(key) ? key : [key];
-      for (const item of keys) await storage.removeItem(item);
-      return;
-    }
-    await storage.removeItem(key);
+    const keys = Array.isArray(key) ? key : [key];
+    for (const item of keys) await storage.removeItem(item);
   }
 
   async getStorageSyncAssetReader(): Promise<StorageSyncAssetReader> {

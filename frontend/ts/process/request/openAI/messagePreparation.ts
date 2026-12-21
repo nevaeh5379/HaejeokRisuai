@@ -27,7 +27,13 @@ async function expandRememberedToolCalls(
         {
           id: call.call.id,
           type: "function",
-          function: { name: call.call.name, arguments: call.call.arg },
+          function: {
+            name: call.call.name,
+            arguments:
+              typeof call.call.arg === "string"
+                ? call.call.arg
+                : JSON.stringify(call.call.arg),
+          },
         },
       ],
     });

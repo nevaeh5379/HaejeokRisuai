@@ -1,3 +1,4 @@
+import { SvelteMap } from "svelte/reactivity";
 import { v4 } from "uuid";
 import type {
   BtwSession,
@@ -9,10 +10,7 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-import {
-  CHARACTER_KEYS,
-  type CharacterFields,
-} from "@risuai/protocol/domain/character.ts";
+import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
 import {
   GROUP_CHAT_KEYS,
   type GroupChatFields,
@@ -24,7 +22,7 @@ import {
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type { StoredBotPreset } from "@risuai/storage-core/sqlStorage";
-import { toLegacyCharacter, toLegacyGroup } from "../../plugins/legacyObjects";
+import { toLegacyCharacter } from "../../plugins/legacyObjects";
 
 type Chat = ChatFields & {
   message: Message[];
@@ -45,10 +43,26 @@ import { findCharacterIndexbyId } from "../../character/lookup";
 import { createBlankChar } from "../../character/defaults";
 import { ChatTokenizer } from "../../tokenizer/tokenizer";
 
-const CHARACTER_READ_KEYS: [keyof CharacterFields, ...(keyof CharacterFields)[]] =
-  [...CHARACTER_KEYS];
-const GROUP_READ_KEYS: [keyof GroupChatFields, ...(keyof GroupChatFields)[]] =
-  [...GROUP_CHAT_KEYS];
+/**
+ * Narrows a field-key list to a non-empty tuple for storage read calls.
+ * 저장소 읽기 호출에 사용할 비어 있지 않은 튜플로 필드 키 목록을 좁힙니다.
+ */
+function nonEmptyReadKeys<K>(keys: readonly K[]): [K, ...K[]] {
+  const [first, ...rest] = keys;
+  if (first === undefined) throw new Error("Read keys cannot be empty");
+  return [first, ...rest];
+}
+
+const CHARACTER_READ_KEYS = nonEmptyReadKeys(CHARACTER_KEYS);
+const GROUP_READ_KEYS = nonEmptyReadKeys(GROUP_CHAT_KEYS);
+
+/**
+ * Builds a domain group room view for callers that do not need hydrated chats.
+ * 하이드레이션된 채팅이 필요 없는 호출자를 위해 도메인 그룹 방 뷰를 만듭니다.
+ */
+function toGroupRoom(fields: GroupChatFields): groupChat {
+  return { ...fields, chats: [], chatFolders: [], chatPage: 0 };
+}
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
   "characterId",
@@ -144,7 +158,7 @@ async function loadRoomByChaId(
   } catch {
     try {
       const fields = await sql.group.read(chaId, ...GROUP_READ_KEYS);
-      return toLegacyGroup(fields, [], [], 0);
+      return toGroupRoom(fields);
     } catch {
       return null;
     }
@@ -179,7 +193,7 @@ async function createCharacterLookup(
   room: character | groupChat,
   sql: SqlStorage,
 ): Promise<(id: string) => character> {
-  const cache = new Map<string, character>();
+  const cache = new SvelteMap<string, character>();
   if (room.type !== "group") {
     cache.set(room.chaId, room);
   } else {
@@ -626,7 +640,7 @@ export function cancelBtwGeneration(sessionId: string) {
   controller?.abort();
 }
 
-const controllers = new Map<string, AbortController>();
+const controllers = new SvelteMap<string, AbortController>();
 
 interface BtwTurn { assistantMessage: Message; assistantId: string; }
 

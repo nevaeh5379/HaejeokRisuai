@@ -46,7 +46,7 @@ function parseJsonRecord(value: string): JsonObject {
   return parseJsonObject(JSON.parse(value)) ?? {};
 }
 
-function requireJsonObject(value: object, label: string): JsonObject {
+function requireJsonObject(value: unknown, label: string): JsonObject {
   const parsed = parseJsonObject(value);
   if (!parsed) {
     throw new StoragePayloadError(`${label} must be a JSON object`);

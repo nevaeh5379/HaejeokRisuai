@@ -361,12 +361,7 @@ async function readActivePresetFlagContext(
     (await sql.preset.list({ offset: 0, limit: 1 })).at(0)?.id ??
     null;
   if (!targetId) return null;
-  const fields = await sql.preset.read(
-    targetId,
-    "enableCustomFlags",
-    "customFlags",
-  );
-  return { ...fields, id: targetId };
+  return await sql.preset.read(targetId, "enableCustomFlags", "customFlags");
 }
 
 /**

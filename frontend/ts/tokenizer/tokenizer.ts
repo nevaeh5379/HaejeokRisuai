@@ -859,6 +859,8 @@ type TokenCharSource = Pick<
   "type" | "name" | "desc" | "personality" | "scenario" | "globalLore"
 > | character | groupChat;
 
+type CharTextSource = Exclude<TokenCharSource, groupChat>;
+
 /**
  * Resolves the active character, falling back to the selected character id
  * from SQL storage.
@@ -915,7 +917,7 @@ function stripLoreContent(content: string): string {
  * @returns 정규화된 로어북 텍스트입니다.
  */
 function buildDynamicTexts(
-  active: CharacterFields | character,
+  active: CharTextSource,
   normalize: (data: string) => string,
 ): string[] {
   const dynamicTexts: string[] = [];
@@ -940,7 +942,7 @@ interface CharTokenTexts {
  * @param active - Active character data. 활성 캐릭터 데이터입니다.
  * @returns Texts and the persistent/dynamic split. 텍스트와 지속/동적 경계입니다.
  */
-function collectCharTexts(active: CharacterFields | character): CharTokenTexts {
+function collectCharTexts(active: CharTextSource): CharTokenTexts {
   const charName = active.name;
   const normalize = (data: string) =>
     data.replace(/{{char}}/g, charName).replace(/<char>/g, charName);

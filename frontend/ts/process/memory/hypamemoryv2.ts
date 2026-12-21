@@ -694,7 +694,7 @@ export class HypaProcessorV2<TMetadata> {
       headers: {
         Authorization:
           "Bearer " +
-          (this.options.oaiKey.trim() || this.supaMemoryKey.trim()),
+          ((this.options.oaiKey ?? "").trim() || this.supaMemoryKey.trim()),
       },
       body: {
         input: contents,

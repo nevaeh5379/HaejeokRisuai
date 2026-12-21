@@ -249,7 +249,7 @@ interface MessageRoleInput {
   generation?: ChatGenerationOverrides;
 }
 
-function normalizeMessageRole(value: string): Message["role"] | null {
+function normalizeMessageRole(value: string): "user" | "assistant" | "system" | null {
   if (value === "user" || value === "assistant" || value === "system") {
     return value;
   }

@@ -31,7 +31,7 @@ const EDIT_MODES = new Set([
 ]);
 
 const luaFunctionSchema = z.function({
-  input: z.tuple([], z.unknown()),
+  input: z.array(z.unknown()),
   output: z.unknown(),
 });
 

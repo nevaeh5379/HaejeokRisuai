@@ -213,7 +213,8 @@ function createCharacterNamespace(
     ref: (id: string): Character =>
       new Character(
         id,
-        (...keys) => storage.character.read(id, ...keys),
+        <K extends keyof CharacterFields>(...keys: [K, ...K[]]) =>
+          storage.character.read(id, ...keys),
         (patch) => storage.character.update(id, patch),
       ),
     load: async (id: string): Promise<Character> => {
@@ -262,7 +263,8 @@ function createGroupNamespace(
     ref: (id: string): GroupChat =>
       new GroupChat(
         id,
-        (...keys) => storage.group.read(id, ...keys),
+        <K extends keyof GroupChatFields>(...keys: [K, ...K[]]) =>
+          storage.group.read(id, ...keys),
         (patch) => storage.group.update(id, patch),
       ),
     load: async (id: string): Promise<GroupChat> => {

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { risuChatParser } from "../../parser/parser.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
@@ -12,16 +13,128 @@ import {
 import { requestChatData } from "../request/chatRequestOrchestrator";
 import { runSummarizer } from "../models/transformers";
 
-type HypaAction =
-  | { id: string; type: "tokenize"; messages: OpenAIChat[] }
-  | { id: string; type: "tokenize-texts"; texts: string[] }
-  | { id: string; type: "distilbart"; text: string }
-  | {
-      id: string;
-      type: "summarize";
-      messages: OpenAIChat[];
-      parseContents?: boolean;
-    };
+const multiModalSchema = z.object({
+  type: z.enum(["image", "video", "audio", "signature"]),
+  base64: z.string(),
+  height: z.number().optional(),
+  width: z.number().optional(),
+});
+
+const openAIChatSchema = z.object({
+  role: z.enum(["system", "user", "assistant", "function"]),
+  content: z.string(),
+  memo: z.string().optional(),
+  name: z.string().optional(),
+  removable: z.boolean().optional(),
+  attr: z.array(z.string()).optional(),
+  multimodals: z.array(multiModalSchema).optional(),
+  thoughts: z.array(z.string()).optional(),
+  cachePoint: z.boolean().optional(),
+});
+
+const hypaActionSchema = z.discriminatedUnion("type", [
+  z.object({
+    id: z.string(),
+    type: z.literal("tokenize"),
+    messages: z.array(openAIChatSchema),
+  }),
+  z.object({
+    id: z.string(),
+    type: z.literal("tokenize-texts"),
+    texts: z.array(z.string()),
+  }),
+  z.object({
+    id: z.string(),
+    type: z.literal("distilbart"),
+    text: z.string(),
+  }),
+  z.object({
+    id: z.string(),
+    type: z.literal("summarize"),
+    messages: z.array(openAIChatSchema),
+    parseContents: z.boolean().optional(),
+  }),
+]);
+
+type HypaAction = z.infer<typeof hypaActionSchema>;
+
+const supaNodeResultSchema = z.object({
+  currentTokens: z.number(),
+  chats: z.array(openAIChatSchema),
+  error: z.string().optional(),
+  memory: z.string().optional(),
+  lastId: z.string().optional(),
+});
+
+const v2MemorySchema = z.object({
+  lastMainChunkID: z.number(),
+  mainChunks: z.array(
+    z.object({
+      id: z.number(),
+      text: z.string(),
+      chatMemos: z.array(z.string()),
+      lastChatMemo: z.string(),
+    }),
+  ),
+  chunks: z.array(
+    z.object({
+      mainChunkID: z.number(),
+      text: z.string(),
+    }),
+  ),
+});
+
+const v2NodeResultSchema = z.object({
+  currentTokens: z.number(),
+  chats: z.array(openAIChatSchema),
+  error: z.string().optional(),
+  memory: v2MemorySchema.optional(),
+});
+
+const serializableSummarySchema = z.object({
+  text: z.string(),
+  chatMemos: z.array(z.string()),
+  isImportant: z.boolean(),
+  categoryId: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+});
+
+const v3DataSchema = z.object({
+  summaries: z.array(serializableSummarySchema),
+  categories: z
+    .array(z.object({ id: z.string(), name: z.string() }))
+    .optional(),
+  lastSelectedSummaries: z.array(z.number()).optional(),
+  metrics: z
+    .object({
+      lastImportantSummaries: z.array(z.number()),
+      lastRecentSummaries: z.array(z.number()),
+      lastSimilarSummaries: z.array(z.number()),
+      lastRandomSummaries: z.array(z.number()),
+    })
+    .optional(),
+  modalSettings: z
+    .object({
+      displayMode: z.enum(["All", "Range", "Recent"]),
+      displayRangeFrom: z.number(),
+      displayRangeTo: z.number(),
+      displayRecentCount: z.number(),
+      displayImportant: z.boolean(),
+      displaySelected: z.boolean(),
+    })
+    .optional(),
+});
+
+const v3NodeResultSchema = z.object({
+  currentTokens: z.number(),
+  chats: z.array(openAIChatSchema),
+  error: z.string().optional(),
+  memory: v3DataSchema.optional(),
+});
+
+type NodeSupaResult = z.infer<typeof supaNodeResultSchema>;
+type NodeV2Result = z.infer<typeof v2NodeResultSchema>;
+type NodeV3Result = z.infer<typeof v3NodeResultSchema>;
 
 type HypaSessionResponse<T> =
   | { status: "done"; result: T }
@@ -38,6 +151,55 @@ export type HypaGenerationContext = {
   currentChar?: character;
   chatTarget?: ChatExecutionTarget;
 };
+
+const actionResponseSchema = z.object({
+  status: z.literal("action"),
+  sessionId: z.string(),
+  action: hypaActionSchema,
+});
+
+const requestModeSchema = z.object({
+  mode: z.enum(["legacy", "v2", "v3"]),
+});
+
+/**
+ * Reads the memory mode from a start request payload.
+ * 시작 요청 페이로드에서 메모리 모드를 읽습니다.
+ */
+function parseRequestMode(request: unknown): "legacy" | "v2" | "v3" {
+  const parsed = requestModeSchema.safeParse(request);
+  if (!parsed.success) {
+    throw new Error("Invalid Hypa memory request");
+  }
+  return parsed.data.mode;
+}
+
+/**
+ * Validates a server response as either an action or a completed result.
+ * 서버 응답을 동작 또는 완료된 결과로 검증합니다.
+ */
+function parseHypaSessionResponse<T>(
+  raw: unknown,
+  resultSchema: z.ZodType<T>,
+): HypaSessionResponse<T> {
+  const actionParsed = actionResponseSchema.safeParse(raw);
+  if (actionParsed.success) {
+    return {
+      status: "action",
+      sessionId: actionParsed.data.sessionId,
+      action: actionParsed.data.action,
+    };
+  }
+
+  const doneParsed = z
+    .object({ status: z.literal("done"), result: resultSchema })
+    .safeParse(raw);
+  if (doneParsed.success) {
+    return { status: "done", result: doneParsed.data.result };
+  }
+
+  throw new Error("Invalid Hypa memory session response");
+}
 
 function parseActionMessages(
   messages: OpenAIChat[],
@@ -88,12 +250,11 @@ async function runSummarizeAction(
     },
     "memory",
   );
-  if (
-    response.type === "fail" ||
-    response.type === "streaming" ||
-    response.type === "multiline"
-  ) {
+  if (response.type === "fail") {
     return { ok: false, error: response.result };
+  }
+  if (response.type === "streaming" || response.type === "multiline") {
+    return { ok: false, error: `Unexpected ${response.type} response` };
   }
 
   return response.result.trim()
@@ -140,14 +301,50 @@ function isMissingSessionRoute(error: unknown): boolean {
  * Starts a server-side Hypa session; returns null when the route is missing.
  * 서버측 Hypa 세션을 시작하며, 라우트가 없으면 null을 반환합니다.
  */
-async function startHypaSession<T>(
+async function startHypaSession<TResult>(
   storage: NodeStorage,
   request: unknown,
-): Promise<HypaSessionResponse<T> | null> {
+  resultSchema: z.ZodType<TResult>,
+): Promise<HypaSessionResponse<TResult> | null> {
   try {
-    return await storage.startHypaMemorySession(request);
+    const raw = await storage.startHypaMemorySession(request);
+    return parseHypaSessionResponse(raw, resultSchema);
   } catch (error) {
     if (isMissingSessionRoute(error)) return null;
+    throw error;
+  }
+}
+
+/**
+ * Drives a started server session until it produces a validated result.
+ * 시작된 서버 세션을 검증된 결과가 나올 때까지 진행합니다.
+ */
+async function runHypaSession<TResult>(options: {
+  storage: NodeStorage;
+  request: unknown;
+  tokenizer: ChatTokenizer;
+  context: HypaGenerationContext;
+  resultSchema: z.ZodType<TResult>;
+}): Promise<NodeHypaResult<TResult>> {
+  const { storage, request, tokenizer, context, resultSchema } = options;
+  const initial = await startHypaSession(storage, request, resultSchema);
+  if (initial === null) return { handled: false };
+  let response: HypaSessionResponse<TResult> = initial;
+  let sessionId = response.status === "action" ? response.sessionId : "";
+  try {
+    while (response.status === "action") {
+      sessionId = response.sessionId;
+      const value = await executeAction(response.action, tokenizer, context);
+      const raw = await storage.continueHypaMemorySession(
+        response.sessionId,
+        response.action.id,
+        value,
+      );
+      response = parseHypaSessionResponse(raw, resultSchema);
+    }
+    return { handled: true, result: response.result };
+  } catch (error) {
+    if (sessionId) await storage.cancelHypaMemorySession(sessionId);
     throw error;
   }
 }
@@ -158,33 +355,59 @@ async function startHypaSession<T>(
  * (custom tokenizers and model runtimes). Once a server session has started,
  * failures are terminal so we never replay summarization locally by accident.
  */
-export async function tryRunNodeHypaMemory<T>(
+export function tryRunNodeHypaMemory<T extends NodeV3Result>(
+  request: unknown,
+  tokenizer: ChatTokenizer,
+  context?: HypaGenerationContext,
+): Promise<NodeHypaResult<T & NodeV3Result>>;
+export function tryRunNodeHypaMemory<T extends NodeV2Result>(
+  request: unknown,
+  tokenizer: ChatTokenizer,
+  context?: HypaGenerationContext,
+): Promise<NodeHypaResult<T & NodeV2Result>>;
+export function tryRunNodeHypaMemory<T extends NodeSupaResult>(
+  request: unknown,
+  tokenizer: ChatTokenizer,
+  context?: HypaGenerationContext,
+): Promise<NodeHypaResult<T & NodeSupaResult>>;
+export async function tryRunNodeHypaMemory(
   request: unknown,
   tokenizer: ChatTokenizer,
   context: HypaGenerationContext = {},
-): Promise<NodeHypaResult<T>> {
+): Promise<
+  | NodeHypaResult<NodeV3Result>
+  | NodeHypaResult<NodeV2Result>
+  | NodeHypaResult<NodeSupaResult>
+> {
   if (!isNodeServer || !(forageStorage.realStorage instanceof NodeStorage)) {
     return { handled: false };
   }
 
   const storage = forageStorage.realStorage;
-  const initial = await startHypaSession<T>(storage, request);
-  if (initial === null) return { handled: false };
-  let response: HypaSessionResponse<T> = initial;
-  let sessionId = response.status === "action" ? response.sessionId : "";
-  try {
-    while (response.status === "action") {
-      sessionId = response.sessionId;
-      const value = await executeAction(response.action, tokenizer, context);
-      response = await storage.continueHypaMemorySession(
-        response.sessionId,
-        response.action.id,
-        value,
-      );
-    }
-    return { handled: true, result: response.result };
-  } catch (error) {
-    if (sessionId) await storage.cancelHypaMemorySession(sessionId);
-    throw error;
+  const mode = parseRequestMode(request);
+  if (mode === "legacy") {
+    return await runHypaSession({
+      storage,
+      request,
+      tokenizer,
+      context,
+      resultSchema: supaNodeResultSchema,
+    });
   }
+  if (mode === "v2") {
+    return await runHypaSession({
+      storage,
+      request,
+      tokenizer,
+      context,
+      resultSchema: v2NodeResultSchema,
+    });
+  }
+  return await runHypaSession({
+    storage,
+    request,
+    tokenizer,
+    context,
+    resultSchema: v3NodeResultSchema,
+  });
 }

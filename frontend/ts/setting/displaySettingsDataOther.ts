@@ -375,7 +375,8 @@ export const displayOtherSettingsItems: SettingItem[] = [
     labelKey: "leadingDoubleQuote",
     condition: (ctx) => !!ctx.db.customQuotes,
     getValue: ({ db }) => db.customQuotesData?.[0] ?? "",
-    setValue: ({ db }, value: string) => {
+    setValue: ({ db }, value: unknown) => {
+      if (typeof value !== "string") return;
       db.customQuotesData ??= ['"', '"', "'", "'"];
       db.customQuotesData[0] = value;
     },
@@ -387,7 +388,8 @@ export const displayOtherSettingsItems: SettingItem[] = [
     labelKey: "trailingDoubleQuote",
     condition: (ctx) => !!ctx.db.customQuotes,
     getValue: ({ db }) => db.customQuotesData?.[1] ?? "",
-    setValue: ({ db }, value: string) => {
+    setValue: ({ db }, value: unknown) => {
+      if (typeof value !== "string") return;
       db.customQuotesData ??= ['"', '"', "'", "'"];
       db.customQuotesData[1] = value;
     },
@@ -399,7 +401,8 @@ export const displayOtherSettingsItems: SettingItem[] = [
     labelKey: "leadingSingleQuote",
     condition: (ctx) => !!ctx.db.customQuotes,
     getValue: ({ db }) => db.customQuotesData?.[2] ?? "",
-    setValue: ({ db }, value: string) => {
+    setValue: ({ db }, value: unknown) => {
+      if (typeof value !== "string") return;
       db.customQuotesData ??= ['"', '"', "'", "'"];
       db.customQuotesData[2] = value;
     },
@@ -411,7 +414,8 @@ export const displayOtherSettingsItems: SettingItem[] = [
     labelKey: "trailingSingleQuote",
     condition: (ctx) => !!ctx.db.customQuotes,
     getValue: ({ db }) => db.customQuotesData?.[3] ?? "",
-    setValue: ({ db }, value: string) => {
+    setValue: ({ db }, value: unknown) => {
+      if (typeof value !== "string") return;
       db.customQuotesData ??= ['"', '"', "'", "'"];
       db.customQuotesData[3] = value;
     },
@@ -424,8 +428,8 @@ export const displayOtherSettingsItems: SettingItem[] = [
     helpKey: "betaMobileGUI",
     bindKey: "betaMobileGUI",
     keywords: ["beta", "mobile", "gui"],
-    onChange: (val: boolean) => {
-      syncMobileGUI(val);
+    onChange: (val: unknown) => {
+      if (typeof val === "boolean") syncMobileGUI(val);
     },
   },
   {

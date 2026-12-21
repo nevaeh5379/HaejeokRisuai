@@ -46,6 +46,7 @@ class CacheDB {
           result === null ||
           !("checksum" in result) ||
           !("buffer" in result) ||
+          !(result.buffer instanceof ArrayBuffer) ||
           result.checksum !== checksum
         ) {
           resolve(null);

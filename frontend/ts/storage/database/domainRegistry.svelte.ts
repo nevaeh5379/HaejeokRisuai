@@ -1,5 +1,6 @@
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-import type { JsonObject } from "@risuai/protocol/json.ts";
+import type { JsonRecord } from "@risuai/protocol/json.ts";
+import { SvelteMap } from "svelte/reactivity";
 import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 import type { BackupAssetScope } from "@risuai/backup-core/assetScope";
@@ -234,7 +235,7 @@ export const PresetDomainHandler: DomainHandler<PresetAssetList> = {
   },
 };
 
-export const PluginStorageDomainHandler: DomainHandler<JsonObject> = {
+export const PluginStorageDomainHandler: DomainHandler<JsonRecord> = {
   key: "pluginCustomStorage",
   collectAssets() {
     // Plugin custom storage does not reference core managed asset files directly
@@ -328,7 +329,7 @@ export function collectAllDomainAssets(
   db: Database,
   scope: BackupAssetScope,
 ): Map<string, { charName: string; assetName: string }> {
-  const assets = new Map<string, { charName: string; assetName: string }>();
+  const assets = new SvelteMap<string, { charName: string; assetName: string }>();
 
   const addAsset = (
     key: string | undefined,

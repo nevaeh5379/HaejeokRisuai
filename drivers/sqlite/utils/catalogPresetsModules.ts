@@ -8,6 +8,7 @@ import type {
 } from "../../../shared/protocol/domain/preset.ts";
 import { hashAuthorNote } from "../../../shared/protocol/src/authorNotes.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
+import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 import { objectProperty } from "../../../shared/protocol/objectProperty.ts";
 import { StoragePayloadError } from "../../common/storageErrors.ts";
 import type { ISqliteExecutor } from "../adapters/executor.ts";
@@ -109,7 +110,7 @@ function mergePresetData(
     if (key === "id" || key === "position") continue;
     const patchValue = objectProperty(patch, key);
     if (patchValue === undefined) delete data[key];
-    else data[key] = value;
+    else data[key] = parseJsonValue(value) ?? null;
   }
   return data;
 }

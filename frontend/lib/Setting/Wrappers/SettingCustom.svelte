@@ -1,15 +1,20 @@
 <script lang="ts">
     import type { SettingItem } from 'src/ts/setting/types';
     import { customComponents } from 'src/ts/setting/customComponents';
+    import NullableTextColorToggle from 'src/lib/Setting/Pages/Display/NullableTextColorToggle.svelte';
 
     interface Props {
         item: SettingItem;
     }
 
     let { item }: Props = $props();
-    let CustomComponent = $derived(item.componentId ? customComponents[item.componentId] : null);
 </script>
 
-{#if CustomComponent}
-    <CustomComponent {...item.componentProps} />
+{#if item.componentId === 'NullableTextColorToggle'}
+    {#if item.componentProps}
+        <NullableTextColorToggle {...item.componentProps} />
+    {/if}
+{:else if item.componentId}
+    {@const CustomComponent = customComponents[item.componentId]}
+    <CustomComponent />
 {/if}

@@ -58,7 +58,7 @@ export class GraphMemClient extends MCPClientLike {
   }
 
   getToolList(): Promise<MCPTool[]> {
-    return Promise.resolve([
+    return Promise.resolve<MCPTool[]>([
       {
         name: "writeMemory",
         description: "Write a memory entry to the graph database.",

@@ -385,6 +385,8 @@ function buildCharacterCore(
 ): character {
   return {
     name: textOr(data.name),
+    triggerscript: [],
+    additionalText: "",
     firstMessage: textOr(data.first_mes),
     desc: textOr(data.description),
     notes: "",

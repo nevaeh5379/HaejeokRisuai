@@ -33,14 +33,17 @@ function applyStringOverrides(
   settings: HypaV3Settings,
   existingSettings: Partial<HypaV3Settings>,
 ): void {
-  if (typeof existingSettings.summarizationPrompt === typeof settings.summarizationPrompt) {
-    settings.summarizationPrompt = existingSettings.summarizationPrompt;
+  const summarizationPrompt = existingSettings.summarizationPrompt;
+  if (typeof summarizationPrompt === "string") {
+    settings.summarizationPrompt = summarizationPrompt;
   }
-  if (typeof existingSettings.reSummarizationPrompt === typeof settings.reSummarizationPrompt) {
-    settings.reSummarizationPrompt = existingSettings.reSummarizationPrompt;
+  const reSummarizationPrompt = existingSettings.reSummarizationPrompt;
+  if (typeof reSummarizationPrompt === "string") {
+    settings.reSummarizationPrompt = reSummarizationPrompt;
   }
-  if (typeof existingSettings.summaryChunkSeparator === typeof settings.summaryChunkSeparator) {
-    settings.summaryChunkSeparator = existingSettings.summaryChunkSeparator;
+  const summaryChunkSeparator = existingSettings.summaryChunkSeparator;
+  if (typeof summaryChunkSeparator === "string") {
+    settings.summaryChunkSeparator = summaryChunkSeparator;
   }
 }
 
@@ -52,20 +55,25 @@ function applyNumericOverridesA(
   settings: HypaV3Settings,
   existingSettings: Partial<HypaV3Settings>,
 ): void {
-  if (typeof existingSettings.memoryTokensRatio === typeof settings.memoryTokensRatio) {
-    settings.memoryTokensRatio = existingSettings.memoryTokensRatio;
+  const memoryTokensRatio = existingSettings.memoryTokensRatio;
+  if (typeof memoryTokensRatio === "number") {
+    settings.memoryTokensRatio = memoryTokensRatio;
   }
-  if (typeof existingSettings.extraSummarizationRatio === typeof settings.extraSummarizationRatio) {
-    settings.extraSummarizationRatio = existingSettings.extraSummarizationRatio;
+  const extraSummarizationRatio = existingSettings.extraSummarizationRatio;
+  if (typeof extraSummarizationRatio === "number") {
+    settings.extraSummarizationRatio = extraSummarizationRatio;
   }
-  if (typeof existingSettings.maxChatsPerSummary === typeof settings.maxChatsPerSummary) {
-    settings.maxChatsPerSummary = existingSettings.maxChatsPerSummary;
+  const maxChatsPerSummary = existingSettings.maxChatsPerSummary;
+  if (typeof maxChatsPerSummary === "number") {
+    settings.maxChatsPerSummary = maxChatsPerSummary;
   }
-  if (typeof existingSettings.recentMemoryRatio === typeof settings.recentMemoryRatio) {
-    settings.recentMemoryRatio = existingSettings.recentMemoryRatio;
+  const recentMemoryRatio = existingSettings.recentMemoryRatio;
+  if (typeof recentMemoryRatio === "number") {
+    settings.recentMemoryRatio = recentMemoryRatio;
   }
-  if (typeof existingSettings.similarMemoryRatio === typeof settings.similarMemoryRatio) {
-    settings.similarMemoryRatio = existingSettings.similarMemoryRatio;
+  const similarMemoryRatio = existingSettings.similarMemoryRatio;
+  if (typeof similarMemoryRatio === "number") {
+    settings.similarMemoryRatio = similarMemoryRatio;
   }
 }
 
@@ -77,20 +85,25 @@ function applyNumericOverridesB(
   settings: HypaV3Settings,
   existingSettings: Partial<HypaV3Settings>,
 ): void {
-  if (typeof existingSettings.summarizationRequestsPerMinute === typeof settings.summarizationRequestsPerMinute) {
-    settings.summarizationRequestsPerMinute = existingSettings.summarizationRequestsPerMinute;
+  const summarizationRequestsPerMinute = existingSettings.summarizationRequestsPerMinute;
+  if (typeof summarizationRequestsPerMinute === "number") {
+    settings.summarizationRequestsPerMinute = summarizationRequestsPerMinute;
   }
-  if (typeof existingSettings.summarizationMaxConcurrent === typeof settings.summarizationMaxConcurrent) {
-    settings.summarizationMaxConcurrent = existingSettings.summarizationMaxConcurrent;
+  const summarizationMaxConcurrent = existingSettings.summarizationMaxConcurrent;
+  if (typeof summarizationMaxConcurrent === "number") {
+    settings.summarizationMaxConcurrent = summarizationMaxConcurrent;
   }
-  if (typeof existingSettings.embeddingRequestsPerMinute === typeof settings.embeddingRequestsPerMinute) {
-    settings.embeddingRequestsPerMinute = existingSettings.embeddingRequestsPerMinute;
+  const embeddingRequestsPerMinute = existingSettings.embeddingRequestsPerMinute;
+  if (typeof embeddingRequestsPerMinute === "number") {
+    settings.embeddingRequestsPerMinute = embeddingRequestsPerMinute;
   }
-  if (typeof existingSettings.embeddingMaxConcurrent === typeof settings.embeddingMaxConcurrent) {
-    settings.embeddingMaxConcurrent = existingSettings.embeddingMaxConcurrent;
+  const embeddingMaxConcurrent = existingSettings.embeddingMaxConcurrent;
+  if (typeof embeddingMaxConcurrent === "number") {
+    settings.embeddingMaxConcurrent = embeddingMaxConcurrent;
   }
-  if (typeof existingSettings.queryChatCount === typeof settings.queryChatCount) {
-    settings.queryChatCount = existingSettings.queryChatCount;
+  const queryChatCount = existingSettings.queryChatCount;
+  if (typeof queryChatCount === "number") {
+    settings.queryChatCount = queryChatCount;
   }
 }
 
@@ -102,23 +115,29 @@ function applyBooleanOverrides(
   settings: HypaV3Settings,
   existingSettings: Partial<HypaV3Settings>,
 ): void {
-  if (typeof existingSettings.enableSimilarityCorrection === typeof settings.enableSimilarityCorrection) {
-    settings.enableSimilarityCorrection = existingSettings.enableSimilarityCorrection;
+  const enableSimilarityCorrection = existingSettings.enableSimilarityCorrection;
+  if (typeof enableSimilarityCorrection === "boolean") {
+    settings.enableSimilarityCorrection = enableSimilarityCorrection;
   }
-  if (typeof existingSettings.preserveOrphanedMemory === typeof settings.preserveOrphanedMemory) {
-    settings.preserveOrphanedMemory = existingSettings.preserveOrphanedMemory;
+  const preserveOrphanedMemory = existingSettings.preserveOrphanedMemory;
+  if (typeof preserveOrphanedMemory === "boolean") {
+    settings.preserveOrphanedMemory = preserveOrphanedMemory;
   }
-  if (typeof existingSettings.processRegexScript === typeof settings.processRegexScript) {
-    settings.processRegexScript = existingSettings.processRegexScript;
+  const processRegexScript = existingSettings.processRegexScript;
+  if (typeof processRegexScript === "boolean") {
+    settings.processRegexScript = processRegexScript;
   }
-  if (typeof existingSettings.doNotSummarizeUserMessage === typeof settings.doNotSummarizeUserMessage) {
-    settings.doNotSummarizeUserMessage = existingSettings.doNotSummarizeUserMessage;
+  const doNotSummarizeUserMessage = existingSettings.doNotSummarizeUserMessage;
+  if (typeof doNotSummarizeUserMessage === "boolean") {
+    settings.doNotSummarizeUserMessage = doNotSummarizeUserMessage;
   }
-  if (typeof existingSettings.useExperimentalImpl === typeof settings.useExperimentalImpl) {
-    settings.useExperimentalImpl = existingSettings.useExperimentalImpl;
+  const useExperimentalImpl = existingSettings.useExperimentalImpl;
+  if (typeof useExperimentalImpl === "boolean") {
+    settings.useExperimentalImpl = useExperimentalImpl;
   }
-  if (typeof existingSettings.alwaysToggleOn === typeof settings.alwaysToggleOn) {
-    settings.alwaysToggleOn = existingSettings.alwaysToggleOn;
+  const alwaysToggleOn = existingSettings.alwaysToggleOn;
+  if (typeof alwaysToggleOn === "boolean") {
+    settings.alwaysToggleOn = alwaysToggleOn;
   }
 }
 

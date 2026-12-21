@@ -10,11 +10,23 @@ const {
   DirectionalLight,
 } = await import("three");
 
-const mmdLoaderModule: unknown = await import(
-  "three/examples/jsm/loaders/MMDLoader"
+/**
+ * Loads an optional module by runtime specifier without bundler resolution.
+ * 번들러 해석 없이 런타임 지정자로 선택적 모듈을 불러옵니다.
+ *
+ * @param specifier - Module specifier. 모듈 지정자입니다.
+ * @returns The loaded module namespace. 불러온 모듈 네임스페이스입니다.
+ */
+async function loadOptionalModule(specifier: string): Promise<unknown> {
+  const moduleValue: unknown = await import(/* @vite-ignore */ specifier);
+  return moduleValue;
+}
+
+const mmdLoaderModule: unknown = await loadOptionalModule(
+  "three/examples/jsm/loaders/MMDLoader",
 );
-const mmdAnimationModule: unknown = await import(
-  "three/examples/jsm/animation/MMDAnimationHelper"
+const mmdAnimationModule: unknown = await loadOptionalModule(
+  "three/examples/jsm/animation/MMDAnimationHelper",
 );
 
 /**

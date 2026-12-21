@@ -1,6 +1,7 @@
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { loadCharacterSnapshot } from "../plugins/legacyStorageBridge";
 import { get } from "svelte/store";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { selectedCharID } from "src/ts/core/stores.svelte";
 import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
 import type { character, groupChat as LegacyGroupChat } from "@risuai/protocol/domain/legacy/character.ts";
@@ -30,6 +31,9 @@ import type {
 type LogCharacter = character | LegacyGroupChat;
 
 function toParserCharacter(char: LogCharacter): character | groupChat {
+  if (char.type === "group") {
+    return { ...char, chats: [] };
+  }
   return char;
 }
 
@@ -96,7 +100,7 @@ interface RawItem {
 interface ChatContext {
   char: LogCharacter;
   chatPage: number;
-  chat: { id?: string; message?: Message[]; name?: string };
+  chat: { id?: string; message?: Message[]; name?: string; fmIndex?: number };
   charAvatarUrl: string;
   userIconUrl: string;
   avatarCache: Map<string, string>;
@@ -120,7 +124,7 @@ function resolveChatPage(
 
 function buildRawItems(
   char: LogCharacter,
-  chat: { message?: Message[] },
+  chat: { message?: Message[]; fmIndex?: number },
 ): RawItem[] {
   const firstMessageText = getFirstMessageText(char, chat);
   const hasFirstMessage =
@@ -325,14 +329,14 @@ export async function collectLogData(
   const allRawItems = buildRawItems(char, chat);
   const rawItems = selectRawItems(allRawItems, options);
 
-  const participants = new Set<string>();
+  const participants = new SvelteSet<string>();
   const ctx: ChatContext = {
     char,
     chatPage,
     chat,
     charAvatarUrl,
     userIconUrl,
-    avatarCache: new Map<string, string>(),
+    avatarCache: new SvelteMap<string, string>(),
   };
 
   const messages: LogMessageData[] = [];

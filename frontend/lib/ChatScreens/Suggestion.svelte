@@ -20,7 +20,7 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
     import { alertConfirm } from "src/ts/gui/alert";
     import * as m from "src/paraglide/messages";
     import { getUserName, replacePlaceholders } from "../../ts/util/util";
-    import { onDestroy } from 'svelte';
+    import { onDestroy, untrack } from 'svelte';
     import { ParseMarkdown } from "src/ts/parser/parser.svelte";
     import {defaultAutoSuggestPrompt} from "@risuai/protocol/domain/defaultPrompts.ts";
 
@@ -60,7 +60,7 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
     });
     let suggestMessages:string[] = $state([])
     let suggestMessagesTranslated:string[] = $state<string[]>([])
-    let toggleTranslate:boolean = $state(appSettings.autoTranslate)
+    let toggleTranslate:boolean = $state(untrack(() => appSettings.autoTranslate))
     let progress:boolean = $state(false);
     let progressChatId: string | null = null;
     let abortController:AbortController|undefined;
@@ -237,6 +237,7 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
      */
     function submitSuggestionRequest(options: {
         sql: ISqlStorage;
+        chatId: string;
         requestCharId: number;
         charFields: CharacterFields;
         promptbody: OpenAIChat[];
@@ -284,6 +285,7 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
         })
         submitSuggestionRequest({
             sql,
+            chatId,
             requestCharId,
             charFields,
             promptbody,

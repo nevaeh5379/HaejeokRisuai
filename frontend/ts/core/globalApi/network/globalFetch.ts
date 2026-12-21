@@ -46,7 +46,7 @@ function computeForcePlainFetch(
   return (
     (knownHostes.includes(urlHost) && !isTauri) ||
     usePlainFetch ||
-    arg.plainFetchForce
+    Boolean(arg.plainFetchForce)
   ) && !arg.plainFetchDeforce && !useLocalNetworkRoute;
 }
 

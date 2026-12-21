@@ -86,7 +86,9 @@ export async function getOllamaModels(
     const models =
       rawModels !== null && Array.isArray(rawModels) ? rawModels : [];
 
-    return models.map((model) => toModelGridItem(toOllamaTagModel(model)));
+    return models.map((model) =>
+      toModelGridItem(toOllamaTagModel(model), source),
+    );
   } catch {
     return [];
   }

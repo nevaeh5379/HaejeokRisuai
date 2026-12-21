@@ -1,4 +1,5 @@
 import type { JsonValue } from "@risuai/protocol/json.ts";
+import { SvelteMap } from "svelte/reactivity";
 import { createPluginServices } from "./host/services";
 import {
   getPluginDatabase,
@@ -92,9 +93,11 @@ type PluginChannelCallback = (
   message: unknown,
   context: { sender: string; channel: string },
 ) => void | Promise<void>;
-const pluginChannel = new Map<string, PluginChannelCallback>();
-const pluginUnloadCallbacks: Map<string, (() => void | Promise<void>)[]> =
-  new Map();
+const pluginChannel = new SvelteMap<string, PluginChannelCallback>();
+const pluginUnloadCallbacks: SvelteMap<
+  string,
+  (() => void | Promise<void>)[]
+> = new SvelteMap();
 
 const addPluginUnloadCallback = (
   pluginName: string,
@@ -1025,12 +1028,10 @@ export function getV3PluginInstance(name: string) {
 }
 
 declare global {
-  interface GlobalThis {
-    __debugV3Plugin?: (
-      code: string | ((...args: JsonValue[]) => unknown),
-      pluginName?: string,
-    ) => Promise<unknown>;
-  }
+  var __debugV3Plugin: (
+    code: string | ((...args: JsonValue[]) => unknown),
+    pluginName?: string,
+  ) => Promise<unknown>;
 }
 
 globalThis.__debugV3Plugin = (

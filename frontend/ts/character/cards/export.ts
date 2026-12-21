@@ -613,7 +613,7 @@ async function writeCardFile(
   arg: ExportArg,
 ): Promise<void> {
   const requestedSpec = arg.spec ?? "v2";
-  let img = (await readCardExportImage(char.image)).data;
+  let img: Uint8Array = (await readCardExportImage(char.image)).data;
   try {
     img = type === "png" ? await reencodeImage(img) : img;
     const writerBase = await createExportWriter(type, arg);

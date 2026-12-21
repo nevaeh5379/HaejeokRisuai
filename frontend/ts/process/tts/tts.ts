@@ -66,7 +66,7 @@ interface GptSoVitsRequestBody {
 const ALL_CHARACTER_READ_KEYS: [
   keyof CharacterFields,
   ...(keyof CharacterFields)[],
-] = [...CHARACTER_KEYS];
+] = [CHARACTER_KEYS[0], ...CHARACTER_KEYS.slice(1)];
 
 const audioBytesSchema = z.instanceof(Uint8Array);
 

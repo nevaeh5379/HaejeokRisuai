@@ -20,7 +20,11 @@ const workflowNodeSchema = z.looseObject({
 
 const apiWorkflowSchema = z.record(z.string(), workflowNodeSchema);
 
-type WorkflowNode = z.output<typeof workflowNodeSchema>;
+type WorkflowNode = {
+  class_type: string;
+  inputs: { [key: string]: JsonValue | undefined };
+  _meta?: { title?: string };
+};
 
 function keepNodeTitle(api: Record<string, WorkflowNode>): ApiWorkflow {
   let result: Record<string, WorkflowNode> | null = null;

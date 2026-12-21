@@ -18,6 +18,7 @@ import {
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import { normalizeSettingsDefaults } from "../storage/database/databaseDefaults";
+import { legacyDatabaseSchema } from "../storage/database/legacyDatabaseSchema";
 import type { SettingsState } from "../setting/types";
 import { BoundedCache } from "../memory/boundedCache";
 import { getImageCacheLimit } from "../memory/imageCacheLimits";
@@ -228,8 +229,24 @@ export function currentParserSettings(): ParserSettingsView {
  *
  * @returns Settings with an empty plugin list. 빈 플러그인 목록이 들어간 설정입니다.
  */
+const DEFAULT_CBS_SETTINGS: DatabaseSettings = {
+  ...legacyDatabaseSchema.parse({}),
+  ...createPresetSettings(),
+  ...normalizeSettingsDefaults({}),
+  nanogptSubRequestModel: "",
+  nanogptSubRequestModelName: "",
+  nanogptSubProvider: "",
+  nanogptSubUseSubscriptionEndpoint: false,
+  ollamaSubModel: "",
+  ollamaSubModelName: "",
+  ollamaCloudSubModel: "",
+  ollamaCloudSubModelName: "",
+  personaNote: false,
+  sdProvider: "",
+};
+
 export function currentCbsSettings(): DatabaseSettings {
-  return { ...currentParserSettings(), plugins: [] };
+  return { ...DEFAULT_CBS_SETTINGS, ...currentParserSettings() };
 }
 
 /**

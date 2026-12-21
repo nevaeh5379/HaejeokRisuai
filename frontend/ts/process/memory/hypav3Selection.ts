@@ -27,6 +27,70 @@ export interface SelectionOutcome {
   selectedRandomSummaries: Summary[];
 }
 
+interface SimilarCoreOutcome {
+  selected: Summary[];
+  errorResult: HypaV3Result | null;
+  budget: { reserved: number; consumed: number };
+}
+
+/**
+ * Runs the similar-summary selection step against a shared token budget.
+ * 공유 토큰 예산에 대해 유사 요약 선택 단계를 실행합니다.
+ */
+async function selectCoreSimilarSummaries(options: {
+  selectionContext: MemorySelectionContext;
+  recent: RecentSelectionOutcome;
+  randomMemoryRatio: number;
+  selectSimilar: (
+    budget: { reserved: number; consumed: number },
+  ) => Promise<SimilarSelectionOutcome>;
+}): Promise<SimilarCoreOutcome> {
+  const settings = options.selectionContext.settings;
+  const budget = {
+    reserved: Math.floor(
+      options.selectionContext.availableMemoryTokens * settings.similarMemoryRatio,
+    ),
+    consumed: 0,
+  };
+  const selected: Summary[] = [];
+
+  if (settings.similarMemoryRatio <= 0) {
+    return { selected, errorResult: null, budget };
+  }
+
+  if (options.randomMemoryRatio <= 0) {
+    const unusedRecentTokens = options.recent.reserved - options.recent.consumed;
+    budget.reserved += unusedRecentTokens;
+    console.log(
+      logPrefix,
+      "Additional available token space for similar memory:",
+      "\nFrom recent:",
+      unusedRecentTokens,
+    );
+  }
+
+  const outcome = await options.selectSimilar(budget);
+  if (outcome.errorResult) {
+    return { selected, errorResult: outcome.errorResult, budget };
+  }
+  selected.push(...outcome.selected);
+
+  console.log(
+    logPrefix,
+    "After similar memory selection:",
+    "\nSummary Count:",
+    selected.length,
+    "\nSummaries:",
+    selected,
+    "\nReserved Tokens:",
+    budget.reserved,
+    "\nConsumed Tokens:",
+    budget.consumed,
+  );
+
+  return { selected, errorResult: null, budget };
+}
+
 /**
  * Runs the important/recent/similar/random selection pipeline with a
  * pluggable similar-search step.
@@ -44,65 +108,37 @@ export async function selectSummariesCore(options: {
   const randomMemoryRatio =
     1 - settings.recentMemoryRatio - settings.similarMemoryRatio;
 
-  // Select important summaries
   const selectedImportantSummaries =
     selectImportantSummaries(selectionContext);
-
-  // Select recent summaries
   const recent = selectRecentSummaries(selectionContext);
-
-  // Select similar summaries
-  const similarBudget = {
-    reserved: Math.floor(selectionContext.availableMemoryTokens * settings.similarMemoryRatio),
-    consumed: 0,
-  };
-  const selectedSimilarSummaries: Summary[] = [];
-
-  if (settings.similarMemoryRatio > 0) {
-    // Utilize unused token space from recent selection
-    if (randomMemoryRatio <= 0) {
-      const unusedRecentTokens = recent.reserved - recent.consumed;
-
-      similarBudget.reserved += unusedRecentTokens;
-      console.log(
-        logPrefix,
-        "Additional available token space for similar memory:",
-        "\nFrom recent:",
-        unusedRecentTokens,
-      );
-    }
-
-    const outcome = await options.selectSimilar(similarBudget);
-    if (outcome.errorResult) return { errorResult: outcome.errorResult };
-    selectedSimilarSummaries.push(...outcome.selected);
-
-    console.log(
-      logPrefix,
-      "After similar memory selection:",
-      "\nSummary Count:",
-      selectedSimilarSummaries.length,
-      "\nSummaries:",
-      selectedSimilarSummaries,
-      "\nReserved Tokens:",
-      similarBudget.reserved,
-      "\nConsumed Tokens:",
-      similarBudget.consumed,
-    );
+  const similar = await selectCoreSimilarSummaries({
+    selectionContext,
+    recent,
+    randomMemoryRatio,
+    selectSimilar: options.selectSimilar,
+  });
+  if (similar.errorResult) {
+    return {
+      errorResult: similar.errorResult,
+      selectedImportantSummaries,
+      recent,
+      selectedSimilarSummaries: similar.selected,
+      selectedRandomSummaries: [],
+    };
   }
 
-  // Select random summaries
   const selectedRandomSummaries = selectRandomSummaries(selectionContext, {
     reservedRecentMemoryTokens: recent.reserved,
     consumedRecentMemoryTokens: recent.consumed,
-    reservedSimilarMemoryTokens: similarBudget.reserved,
-    consumedSimilarMemoryTokens: similarBudget.consumed,
+    reservedSimilarMemoryTokens: similar.budget.reserved,
+    consumedSimilarMemoryTokens: similar.budget.consumed,
   });
 
   return {
     errorResult: null,
     selectedImportantSummaries,
     recent,
-    selectedSimilarSummaries,
+    selectedSimilarSummaries: similar.selected,
     selectedRandomSummaries,
   };
 }

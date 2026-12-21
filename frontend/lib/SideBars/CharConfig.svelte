@@ -19,6 +19,7 @@
     Share2Icon,
   } from "@lucide/svelte";
   import { createDeferredTokenCalculator } from "src/ts/tokenizer/deferredTokenCalculator";
+  import { safeStructuredClone } from "src/ts/util/polyfill";
   import LoreBook from "./LoreBook/LoreBookSetting.svelte";
   import Help from "../Others/Help.svelte";
   import CharConfigMainPanel from "./CharConfigMainPanel.svelte";
@@ -148,8 +149,8 @@
     const data = characterQuery.data;
     if (!data || data.chaId !== chaId || data === lastHydratedCharacter) return;
     lastHydratedCharacter = data;
-    const next = structuredClone($state.snapshot(data));
-    lastPersistedConfig = structuredClone(next);
+    const next = safeStructuredClone(data);
+    lastPersistedConfig = safeStructuredClone(next);
     charConfig = next;
   });
 
@@ -161,7 +162,7 @@
     const plan = buildConfigPersistencePlan(previous, current);
     if (!plan) return;
 
-    const snapshot = structuredClone($state.snapshot(current));
+    const snapshot = safeStructuredClone(current);
     if (charPersistTimer) clearTimeout(charPersistTimer);
     charPersistTimer = setTimeout(() => {
       charPersistTimer = null;

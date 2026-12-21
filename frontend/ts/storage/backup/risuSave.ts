@@ -274,7 +274,7 @@ async function decodeBlockContent(
   const text = new Response(cs.readable).text();
   try {
     await Promise.all([
-      writer.write(block.content).then(() => writer.close()),
+      writer.write(new Uint8Array(block.content)).then(() => writer.close()),
       text,
     ]);
   } catch {
@@ -631,7 +631,7 @@ async function decodeByHeader(data: Uint8Array): Promise<unknown> {
       const writer = cs.writable.getWriter();
       const [buf] = await Promise.all([
         new Response(cs.readable).arrayBuffer(),
-        writer.write(payload).then(() => writer.close()),
+        writer.write(new Uint8Array(payload)).then(() => writer.close()),
       ]);
       return unpackr.decode(new Uint8Array(buf));
     }

@@ -32,6 +32,87 @@ export const UNINITIALIZED = Symbol("uninitialized");
 /** Root setting value domain used by the data-driven UI. */
 type RootSettingValue = SettingFields[SettingKey];
 
+const OBJECT_SETTING_KEYS = [
+  "formatingOrder",
+  "googleSafetySettings",
+  "bias",
+  "ooba",
+  "ainconfig",
+  "NAISettings",
+  "promptTemplate",
+  "localStopStrings",
+  "reverseProxyOobaArgs",
+  "promptSettings",
+  "openrouterProvider",
+  "customFlags",
+  "regex",
+  "seperateModels",
+  "providerModelOverrides",
+  "fallbackModels",
+  "seperateParameters",
+  "modelTools",
+  "dynamicOutput",
+  "illustration",
+  "loreBook",
+  "sdConfig",
+  "NAIImgConfig",
+  "customTextTheme",
+  "characterOrder",
+  "moduleOrder",
+  "hordeConfig",
+  "novelai",
+  "globalscript",
+  "account",
+  "colorScheme",
+  "customColorScheme",
+  "deeplOptions",
+  "deeplXOptions",
+  "translatorPresets",
+  "google",
+  "additionalParams",
+  "globalChatVariables",
+  "comfyConfig",
+  "statics",
+  "customQuotesData",
+  "pluginV2",
+  "banCharacterset",
+  "hypaV3Settings",
+  "hypaV3Presets",
+  "blockedRealmCreators",
+  "upstreamSaveKV",
+  "OaiCompAPIKeys",
+  "hypaCustomSettings",
+  "hotkeys",
+  "customModels",
+  "authRefreshes",
+  "pluginCustomStorage",
+  "openaiCompatImage",
+  "wavespeedImage",
+  "promptDiffPrefs",
+  "characterFavorites",
+  "characterHidden",
+  "loadouts",
+  "loadoutApplyOptions",
+  "customSidebarItems",
+  "personas",
+  "modules",
+  "enabledModules",
+  "moduleFolders",
+  "moduleSandboxGroups",
+] as const satisfies readonly SettingKey[];
+
+/**
+ * Finds a runtime setting key among the known object-valued keys.
+ * 알려진 객체 값 키 중에서 런타임 설정 키를 찾습니다.
+ *
+ * @param candidate - Runtime key text to resolve. 확인할 런타임 키 문자열입니다.
+ * @returns The matching setting key, or undefined. 일치하는 설정 키 또는 undefined입니다.
+ */
+function findObjectSettingKey(candidate: string): SettingKey | undefined {
+  return OBJECT_SETTING_KEYS.find((key) => key === candidate);
+}
+
+
 /**
  * Reads a root setting value through the typed key overloads.
  * 타입 지정 키 오버로드를 통해 루트 설정 값을 읽습니다.
@@ -132,6 +213,8 @@ function writeBindPathValue(
   const root = parts.shift();
   const leaf = parts.pop();
   if (root === undefined || leaf === undefined) return;
+  const rootKey = findObjectSettingKey(root);
+  if (rootKey === undefined) return;
   const state = parseJsonObject(readSettingValue(root, ctx)) ?? {};
   let obj: JsonObject = state;
   for (const part of parts) {
@@ -145,7 +228,7 @@ function writeBindPathValue(
     }
   }
   obj[leaf] = parseJsonValue(newValue) ?? null;
-  void setSetting(root, state);
+  void setSetting(rootKey, state);
 }
 
 export function setSettingValue(

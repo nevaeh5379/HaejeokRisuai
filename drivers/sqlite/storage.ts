@@ -45,6 +45,8 @@ import type {
   PromptUpdate,
 } from "../../shared/protocol/domain/prompt.ts";
 import type { SettingFields } from "../../shared/protocol/domain/setting.ts";
+import type { JsonObject } from "../../shared/protocol/json.ts";
+import { withProperty } from "../common/fieldProjection.ts";
 import type {
   SqlCommit,
   SqlCommitResult,
@@ -76,6 +78,22 @@ import * as restoreUtils from "./utils/restore.ts";
 import * as revisionUtils from "./utils/revision.ts";
 import * as settingUtils from "./utils/setting.ts";
 import { createConversationNamespaces } from "./storageConversationNamespaces.ts";
+
+/**
+ * Projects decoded JSON setting values onto the caller-declared partial
+ * setting shape without unchecked assertions.
+ * 검사가 없는 단언 없이 디코딩된 JSON 설정 값을 호출자가 선언한 부분
+ * 설정 형태에 투영합니다.
+ */
+function toPartialSettings<K extends keyof SettingFields>(
+  values: JsonObject,
+): Partial<Pick<SettingFields, K>> {
+  let result: Partial<Pick<SettingFields, K>> = {};
+  for (const [key, value] of Object.entries(values)) {
+    result = withProperty(result, key, value);
+  }
+  return result;
+}
 
 /**
  * Unified SQLite implementation of {@link ISqlStorage} shared across
@@ -750,10 +768,13 @@ export class SqliteStorage implements ISqlStorage {
   };
 
   setting = {
-    get: <K extends keyof SettingFields>(
+    get: async <K extends keyof SettingFields>(
       key: K,
-    ): Promise<SettingFields[K] | undefined> =>
-      settingUtils.readSetting(this.executor, key),
+    ): Promise<SettingFields[K] | undefined> => {
+      const value = await settingUtils.readSetting(this.executor, key);
+      if (value === undefined) return undefined;
+      return toPartialSettings<K>({ [key]: value })[key];
+    },
     set: <K extends keyof SettingFields>(
       key: K,
       value: SettingFields[K],
@@ -768,10 +789,12 @@ export class SqliteStorage implements ISqlStorage {
       settingUtils.deleteSetting(this.executor, key, this.setCurrentRevision),
     keys: (): Promise<Array<keyof SettingFields>> =>
       settingUtils.listSettingKeys(this.executor),
-    getMany: <K extends keyof SettingFields>(
+    getMany: async <K extends keyof SettingFields>(
       keys: readonly K[],
     ): Promise<Partial<Pick<SettingFields, K>>> =>
-      settingUtils.readSettingsMany(this.executor, keys),
+      toPartialSettings<K>(
+        await settingUtils.readSettingsMany(this.executor, keys),
+      ),
   };
 
   coldStorage = {

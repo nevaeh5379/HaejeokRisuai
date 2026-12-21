@@ -12,10 +12,11 @@ const SHARED_TEXT_ENCODER = new TextEncoder();
 export async function shareRealmCardData(): Promise<{
   name: ArrayBuffer;
   data: ArrayBuffer;
-}> {
+} | null> {
   const chaId = activeSelection.chaId;
   const loaded = chaId ? await loadCharacterSnapshot(chaId) : null;
   const char = loaded ?? createBlankChar();
+  if (char.type === "group") return null;
   const trimedName = char.name.replace(/[^a-zA-Z0-9]/g, "") || "character";
   const writer = new VirtualWriter();
   const namebuf = SHARED_TEXT_ENCODER.encode(trimedName + ".png");

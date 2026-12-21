@@ -58,10 +58,10 @@ export async function warnNightlyIfNeeded(): Promise<void> {
  */
 export async function persistStorageIfStandalone(): Promise<void> {
   try {
-    const standaloneNavigator: { standalone?: boolean } = window.navigator;
+    const standaloneFlag: unknown = objectProperty(window.navigator, "standalone");
     const isInStandaloneMode =
       window.matchMedia("(display-mode: standalone)").matches ||
-      standaloneNavigator.standalone === true ||
+      standaloneFlag === true ||
       document.referrer.includes("android-app://");
     if (isInStandaloneMode) await navigator.storage.persist();
   } catch {

@@ -72,7 +72,7 @@ export function createPresetSettingsState(
 }
 
 /** Values stored globally when excluded from the active preset document. */
-export function getSeparateModelSettings(state: Partial<PresetSettings>) {
+export function getSeparateModelSettings(state: PresetSettings) {
   return {
     seperateModelsForAxModels: state.seperateModelsForAxModels,
     seperateModels: state.seperateModels,

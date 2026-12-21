@@ -33,12 +33,27 @@ function buildExcerpt(messages: Message[]): string {
     .join("\n");
 }
 
+/**
+ * Narrows a field-key list to a non-empty tuple for storage read calls.
+ * 저장소 읽기 호출에 사용할 비어 있지 않은 튜플로 필드 키 목록을 좁힙니다.
+ */
+function nonEmptyReadKeys<K>(keys: readonly K[]): [K, ...K[]] {
+  const [first, ...rest] = keys;
+  if (first === undefined) throw new Error("Read keys cannot be empty");
+  return [first, ...rest];
+}
+
+const CHARACTER_READ_KEYS = nonEmptyReadKeys(CHARACTER_KEYS);
+
 async function readCurrentCharacter(
   sql: ISqlStorage,
   target: ChatTitleTarget,
 ): Promise<CharacterFields | undefined> {
   if (activeSelection.chaId !== target.characterId) return undefined;
-  return await sql.character.read(target.characterId, ...CHARACTER_KEYS);
+  return await sql.character.read(
+    target.characterId,
+    ...CHARACTER_READ_KEYS,
+  );
 }
 
 function extractGeneratedTitle(response: Awaited<ReturnType<typeof requestChatData>>): string {

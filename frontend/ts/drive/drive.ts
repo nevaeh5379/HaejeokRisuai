@@ -790,7 +790,7 @@ async function createFileInFolder(
     "metadata",
     new Blob([JSON.stringify(metadata)], { type: "application/json" }),
   );
-  body.append("file", new Blob([content], { type: mimeType }));
+  body.append("file", new Blob([new Uint8Array(content)], { type: mimeType }));
 
   const response = await fetch(
     "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart",

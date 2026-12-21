@@ -734,7 +734,10 @@ function copySimplifiedProperties(
   }
   for (const key in properties) {
     const child = simplifySchemaChild(properties[key]);
-    if (child) result.properties[key] = child;
+    const target: { [key: string]: SimplifiedSchema } =
+      result.properties ?? {};
+    result.properties = target;
+    if (child) target[key] = child;
   }
 }
 
@@ -899,7 +902,7 @@ export function asBuffer(
   if (arr instanceof ArrayBuffer) {
     return arr;
   }
-  return new Uint8Array(arr);
+  return new Uint8Array(new Uint8Array(arr));
 }
 
 /**

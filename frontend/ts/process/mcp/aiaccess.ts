@@ -4,29 +4,18 @@ import type { MCPToolCallContext } from "./mcp";
 import type { MCPTool, RPCToolCallContent } from "./mcplib";
 import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { z } from "zod";
 
-type ChatMessageInput = {
-  role: string;
-  content: string;
-};
-
-function parseMessageInput(value: unknown): ChatMessageInput | null {
-  if (!value || typeof value !== "object") return null;
-  const role = objectProperty(value, "role");
-  const content = objectProperty(value, "content");
-  if (typeof role !== "string" || typeof content !== "string") return null;
-  return { role, content };
-}
+const chatMessageInputSchema = z.object({
+  role: z.enum(["system", "user", "assistant", "function"]),
+  content: z.string(),
+});
+type ChatMessageInput = z.infer<typeof chatMessageInputSchema>;
+const chatMessageInputListSchema = z.array(chatMessageInputSchema);
 
 function parseMessagesInput(value: unknown): ChatMessageInput[] | null {
-  if (!Array.isArray(value)) return null;
-  const result: ChatMessageInput[] = [];
-  for (const item of value) {
-    const parsed = parseMessageInput(item);
-    if (!parsed) return null;
-    result.push(parsed);
-  }
-  return result;
+  const parsed = chatMessageInputListSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 export class AIAccessClient extends MCPClientLike {

@@ -550,10 +550,7 @@ export class NodeStorage {
   ): Promise<NodeStorageSyncAssetChunkResult> {
     const [id, assetId, offset, data, signal] = args;
     return await this.syncClient.uploadAssetChunk(
-      id,
-      assetId,
-      offset,
-      data,
+      { id, assetId, offset, data },
       signal,
     );
   }
@@ -579,7 +576,10 @@ export class NodeStorage {
     data: Uint8Array,
     signal?: AbortSignal,
   ): Promise<NodeStorageSyncSqlPlan> {
-    return await this.syncClient.uploadSqlChunk(id, offset, data, signal);
+    return await this.syncClient.uploadSqlChunk(
+      { id, offset, data },
+      signal,
+    );
   }
 
   async validateStorageSyncSql(

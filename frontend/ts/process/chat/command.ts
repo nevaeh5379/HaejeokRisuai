@@ -19,7 +19,7 @@ import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
 import type { GroupChatFields } from "@risuai/protocol/domain/groupChat.ts";
 import { GROUP_CHAT_KEYS } from "@risuai/protocol/domain/groupChat.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-import type { Message } from "@risuai/protocol/domain/database.ts";
+import type { Message, groupChat } from "@risuai/protocol/domain/database.ts";
 import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
@@ -37,14 +37,29 @@ export interface CommandTargetCoordinates {
 }
 
 type Chat = ChatFields & { message: Message[] };
-type CommandRoom = CharacterFields | GroupChatFields;
+type CommandRoom = CharacterFields | groupChat;
 
-const CHARACTER_READ_KEYS: [keyof CharacterFields, ...(keyof CharacterFields)[]] =
-  [...CHARACTER_KEYS];
+/**
+ * Narrows a field-key list to a non-empty tuple for storage read calls.
+ * 저장소 읽기 호출에 사용할 비어 있지 않은 튜플로 필드 키 목록을 좁힙니다.
+ */
+function nonEmptyReadKeys<K>(keys: readonly K[]): [K, ...K[]] {
+  const [first, ...rest] = keys;
+  if (first === undefined) throw new Error("Read keys cannot be empty");
+  return [first, ...rest];
+}
 
-const GROUP_READ_KEYS: [keyof GroupChatFields, ...(keyof GroupChatFields)[]] = [
-  ...GROUP_CHAT_KEYS,
-];
+const CHARACTER_READ_KEYS = nonEmptyReadKeys(CHARACTER_KEYS);
+
+const GROUP_READ_KEYS = nonEmptyReadKeys(GROUP_CHAT_KEYS);
+
+/**
+ * Builds a domain group room view for callers that do not need hydrated chats.
+ * 하이드레이션된 채팅이 필요 없는 호출자를 위해 도메인 그룹 방 뷰를 만듭니다.
+ */
+function toGroupRoom(fields: GroupChatFields): groupChat {
+  return { ...fields, chats: [], chatFolders: [], chatPage: 0 };
+}
 
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
@@ -162,12 +177,12 @@ async function readCommandRoom(
   try {
     const fields = await sql.character.read(charId, ...CHARACTER_READ_KEYS);
     if (objectProperty(fields, "type") === "group") {
-      return await sql.group.read(charId, ...GROUP_READ_KEYS);
+      return toGroupRoom(await sql.group.read(charId, ...GROUP_READ_KEYS));
     }
     return fields;
   } catch {
     try {
-      return await sql.group.read(charId, ...GROUP_READ_KEYS);
+      return toGroupRoom(await sql.group.read(charId, ...GROUP_READ_KEYS));
     } catch {
       return null;
     }

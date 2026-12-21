@@ -27,6 +27,19 @@ async function toFFmpegData(blob: Blob): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
+/**
+ * Copies a byte array into a fresh ArrayBuffer-backed view suitable for BlobPart.
+ * BlobPart에 적합한 새 ArrayBuffer 기반 뷰로 바이트 배열을 복사합니다.
+ *
+ * @param data - Byte array returned by ffmpeg. ffmpeg가 반환한 바이트 배열입니다.
+ * @returns ArrayBuffer-backed byte view. ArrayBuffer 기반 바이트 뷰입니다.
+ */
+function toBlobBytes(data: Uint8Array): Uint8Array<ArrayBuffer> {
+  const copy = new Uint8Array(data.byteLength);
+  copy.set(data);
+  return copy;
+}
+
 /** Deletes an ffmpeg FS file, ignoring missing-file errors. */
 async function deleteFileQuietly(
   ffmpeg: FFmpegClient,
@@ -226,7 +239,7 @@ async function mergeBlobsWithFFmpeg(
     );
 
     const data = await ffmpeg.readFile(`out.${ext}`);
-    return new Blob([data], { type: mimeFor(format) });
+    return new Blob([toBlobBytes(data)], { type: mimeFor(format) });
   } finally {
     for (const name of inputNames) {
       await deleteFileQuietly(ffmpeg, name);
@@ -391,7 +404,7 @@ export async function convertWebMToAnimatedWebp(
       "output.webp",
     ]);
     const data = await ffmpeg.readFile("output.webp");
-    return new Blob([data], { type: "image/webp" });
+    return new Blob([toBlobBytes(data)], { type: "image/webp" });
   } finally {
     await deleteFileQuietly(ffmpeg, "input.webm");
     await deleteFileQuietly(ffmpeg, "output.webp");
