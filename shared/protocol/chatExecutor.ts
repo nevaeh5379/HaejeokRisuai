@@ -1,7 +1,6 @@
-import * as v from "valibot";
+import { z } from "zod";
 
 import type { OpenAIChat } from "../chat/types.ts";
-import { objectProperty } from "./objectProperty.ts";
 
 import type { TokenizerEncoding } from "./compute.ts";
 
@@ -51,60 +50,57 @@ const VALID_ROLES = [
   "function",
 ] as const;
 
-const roleSchema = v.picklist(VALID_ROLES);
-function validOptionalName(value: unknown): boolean {
-  return value === undefined || value === null || typeof value === "string";
-}
-function validOptionalThoughts(value: unknown): boolean {
-  if (value === undefined) return true;
-  return (
-    Array.isArray(value) && value.every((item) => typeof item === "string")
-  );
-}
-function validOptionalMultimodals(value: unknown): boolean {
-  return value === undefined || value === null || Array.isArray(value);
-}
-const messageSchema = v.custom<OpenAIChat>((value) => {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  if (
-    !v.safeParse(roleSchema, objectProperty(value, "role")).success ||
-    typeof objectProperty(value, "content") !== "string"
-  ) {
-    return false;
-  }
-  return (
-    validOptionalName(objectProperty(value, "name")) &&
-    validOptionalThoughts(objectProperty(value, "thoughts")) &&
-    validOptionalMultimodals(objectProperty(value, "multimodals"))
-  );
+const roleSchema = z.enum(VALID_ROLES);
+const multiModalSchema = z.looseObject({
+  type: z.enum(["image", "video", "audio", "signature"]),
+  base64: z.string(),
+  height: z.number().optional(),
+  width: z.number().optional(),
 });
-const messageArraySchema = v.pipe(
-  v.array(messageSchema),
-  v.maxLength(4096, "formated may contain at most 4096 messages"),
-);
+const messageSchema = z.looseObject({
+  role: roleSchema,
+  content: z.string(),
+  memo: z.string().optional(),
+  name: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  removable: z.boolean().optional(),
+  attr: z.array(z.string()).optional(),
+  multimodals: z
+    .array(multiModalSchema)
+    .nullish()
+    .transform((value) => value ?? undefined),
+  thoughts: z.array(z.string()).optional(),
+  cachePoint: z.boolean().optional(),
+});
+const messageArraySchema = z
+  .array(messageSchema)
+  .max(4096, "formated may contain at most 4096 messages");
 const integer = (min: number, max: number) =>
-  v.pipe(v.number(), v.integer(), v.minValue(min), v.maxValue(max));
-const encodingSchema = v.picklist(TOKENIZER_ENCODINGS);
-const planSchema = v.object({
+  z.number().int().min(min).max(max);
+const encodingSchema = z.enum(TOKENIZER_ENCODINGS);
+const planSchema = z.object({
   formated: messageArraySchema,
   maxContextTokens: integer(1, 10_000_000),
   maxResponseTokens: integer(0, 10_000_000),
   chatAdditionalTokens: integer(0, 1024),
   encoding: encodingSchema,
-  useName: v.optional(v.literal(true)),
-  countThoughts: v.optional(v.literal(true)),
-  supportsInlayImage: v.optional(v.literal(true)),
-  visionQuality: v.optional(v.string()),
-  model: v.optional(v.pipe(v.string(), v.transform((value) => value.slice(0, 512)))),
+  useName: z.literal(true).optional(),
+  countThoughts: z.literal(true).optional(),
+  supportsInlayImage: z.literal(true).optional(),
+  visionQuality: z.string().optional(),
+  model: z
+    .string()
+    .transform((value) => value.slice(0, 512))
+    .optional(),
 });
-const continuationSchema = v.object({
-  result: v.string(),
+const continuationSchema = z.object({
+  result: z.string(),
   encoding: encodingSchema,
   usedContinueTokens: integer(0, 10_000_000),
   minimumTokens: integer(0, 10_000_000),
-  continueIncomplete: v.optional(v.literal(true)),
+  continueIncomplete: z.literal(true).optional(),
 });
 
 type NormalizedChatPlanRequest =
@@ -121,11 +117,11 @@ function normalizeChatPlanRequest(
 function normalizeChatPlanRequest(
   input?: unknown,
 ): NormalizedChatPlanRequest {
-  const parsed = v.safeParse(planSchema, input);
+  const parsed = planSchema.safeParse(input);
   if (!parsed.success) {
-    return { error: parsed.issues[0].message };
+    return { error: parsed.error.issues[0].message };
   }
-  const value = parsed.output;
+  const value = parsed.data;
   return {
     value: {
       formated: value.formated,
@@ -148,11 +144,11 @@ function normalizeChatContinuationRequest(
 function normalizeChatContinuationRequest(
   input?: unknown,
 ): NormalizedChatContinuationRequest {
-  const parsed = v.safeParse(continuationSchema, input);
+  const parsed = continuationSchema.safeParse(input);
   if (!parsed.success) {
-    return { error: parsed.issues[0].message };
+    return { error: parsed.error.issues[0].message };
   }
-  const value = parsed.output;
+  const value = parsed.data;
   return {
     value: {
       result: value.result,

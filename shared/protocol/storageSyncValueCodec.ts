@@ -1,5 +1,5 @@
-import { custom, parse } from "valibot";
-import type { JsonObject, JsonValue } from "./json.ts";
+import { z } from "zod";
+import type { JsonObject } from "./json.ts";
 import { objectProperty } from "./objectProperty.ts";
 
 const SPECIAL_TAG = "__risu_storage_sync_special_v1_4bd9821f__";
@@ -10,15 +10,43 @@ interface SpecialValue {
   value: unknown;
 }
 
-/** Identity schema bridging codec values into the JSON property shape. 코덱 값을 JSON 프로퍼티 형태로 잇는 아이덴티티 스키마. */
-const jsonValueSchema = custom<JsonValue>(() => true);
+type SyncJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | SyncJsonValue[]
+  | { [key: string]: SyncJsonValue };
+
+const syncNumberSchema = z.union([
+  z.number(),
+  z.nan(),
+  z.literal(Number.POSITIVE_INFINITY),
+  z.literal(Number.NEGATIVE_INFINITY),
+]);
+
+/** Recursive schema for codec values, including special numbers and undefined sentinels. */
+const syncJsonValueSchema: z.ZodType<SyncJsonValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    syncNumberSchema,
+    z.boolean(),
+    z.null(),
+    z.undefined(),
+    z.array(syncJsonValueSchema),
+    z.record(z.string(), syncJsonValueSchema),
+  ]),
+);
+
+type SyncJsonObject = { [key: string]: SyncJsonValue };
 
 function defineValue(
-  target: JsonObject,
+  target: SyncJsonObject,
   key: string,
   value: unknown,
 ): void {
-  target[key] = parse(jsonValueSchema, value);
+  target[key] = syncJsonValueSchema.parse(value);
 }
 
 function encodeSpecialNumber(value: number): number | JsonObject {
@@ -29,8 +57,8 @@ function encodeSpecialNumber(value: number): number | JsonObject {
   return value;
 }
 
-function escapeObject(entries: [string, unknown][]): JsonObject {
-  const result: JsonObject = {};
+function escapeObject(entries: [string, unknown][]): SyncJsonObject {
+  const result: SyncJsonObject = {};
   defineValue(
     result,
     OBJECT_TAG,
@@ -49,7 +77,7 @@ function encodeObject(value: object): unknown {
   );
   if (mustEscape) return escapeObject(entries);
 
-  let encoded: JsonObject | null = null;
+  let encoded: SyncJsonObject | null = null;
   for (let index = 0; index < entries.length; index++) {
     const key = entries[index][0];
     const next = encodeStorageSyncValue(entries[index][1]);
@@ -102,7 +130,7 @@ function decodeTaggedEntries(
   fallback: object,
 ): unknown {
   if (!Array.isArray(taggedEntries)) return fallback;
-  const decoded: JsonObject = {};
+  const decoded: SyncJsonObject = {};
   for (const entry of taggedEntries) {
     if (
       !Array.isArray(entry) ||
@@ -134,7 +162,7 @@ function decodeStorageSyncValue(value: unknown): unknown {
 }
 
 function decodeStorageSyncObject(value: object): unknown {
-  let decoded: JsonObject | null = null;
+  let decoded: SyncJsonObject | null = null;
   const entries = Object.entries(value);
   for (let index = 0; index < entries.length; index++) {
     const key = entries[index][0];

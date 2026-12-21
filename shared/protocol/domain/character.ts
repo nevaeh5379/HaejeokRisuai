@@ -8,8 +8,7 @@ import type {
   triggerscript,
 } from "./database.ts";
 import type { OnnxModelFiles } from "./onnxModelFiles.ts";
-import * as v from "valibot";
-import { parse, array } from "valibot";
+import { z } from "zod";
 import type { JsonObject } from "../json.ts";
 
 export interface CharacterFields {
@@ -290,14 +289,99 @@ const FIELD_NAMES = {
   customModuleToggle: true,
 } satisfies Record<keyof CharacterFields, true>;
 
+const CHARACTER_KEY_VALUES = [
+  "illustration",
+  "type",
+  "name",
+  "image",
+  "firstMessage",
+  "desc",
+  "notes",
+  "viewScreen",
+  "bias",
+  "emotionImages",
+  "globalLore",
+  "chaId",
+  "sdData",
+  "newGenData",
+  "customscript",
+  "triggerscript",
+  "utilityBot",
+  "exampleMessage",
+  "removedQuotes",
+  "creatorNotes",
+  "systemPrompt",
+  "postHistoryInstructions",
+  "alternateGreetings",
+  "tags",
+  "creator",
+  "characterVersion",
+  "personality",
+  "scenario",
+  "firstMsgIndex",
+  "loreSettings",
+  "loreExt",
+  "additionalData",
+  "ttsMode",
+  "ttsSpeech",
+  "voicevoxConfig",
+  "naittsConfig",
+  "gptSoVitsConfig",
+  "fishSpeechConfig",
+  "supaMemory",
+  "additionalAssets",
+  "additionalAssetFolders",
+  "additionalAssetFolderAssignments",
+  "ttsReadOnlyQuoted",
+  "replaceGlobalNote",
+  "backgroundHTML",
+  "reloadKeys",
+  "backgroundCSS",
+  "license",
+  "private",
+  "additionalText",
+  "oaiVoice",
+  "oaiTTSConfig",
+  "virtualscript",
+  "scriptstate",
+  "depth_prompt",
+  "extentions",
+  "largePortrait",
+  "lorePlus",
+  "inlayViewScreen",
+  "hfTTS",
+  "vits",
+  "realmId",
+  "imported",
+  "trashTime",
+  "nickname",
+  "source",
+  "group_only_greetings",
+  "creation_date",
+  "modification_date",
+  "ccAssets",
+  "defaultVariables",
+  "onboarding",
+  "lowLevelAccess",
+  "hideChatIcon",
+  "lastInteraction",
+  "translatorNote",
+  "doNotChangeSeperateModels",
+  "escapeOutput",
+  "prebuiltAssetCommand",
+  "prebuiltAssetStyle",
+  "prebuiltAssetExclude",
+  "modules",
+  "moduleNamespace",
+  "coldstorage",
+  "coldStoragedChats",
+  "customModuleToggle",
+] as const;
 const KEY_SET = new Set<string>(Object.keys(FIELD_NAMES));
-const characterKeySchema: v.GenericSchema<keyof CharacterFields, keyof CharacterFields> =
-  v.custom<keyof CharacterFields>(
-    (value): boolean => typeof value === "string" && KEY_SET.has(value),
-  );
-const CHARACTER_KEY_SCHEMA = array(characterKeySchema);
+const characterKeySchema = z.enum(CHARACTER_KEY_VALUES);
+const CHARACTER_KEY_SCHEMA = z.array(characterKeySchema);
 export const CHARACTER_KEYS = Object.freeze(
-  parse(CHARACTER_KEY_SCHEMA, Object.keys(FIELD_NAMES)),
+  CHARACTER_KEY_SCHEMA.parse(Object.keys(FIELD_NAMES)),
 );
 
 const CHARACTER_DEFAULTS: Partial<CharacterFields> = {
@@ -357,7 +441,7 @@ export function validateCharacterKeys(
     }
   }
 
-  return parse(CHARACTER_KEY_SCHEMA, [...new Set(keys)]);
+  return CHARACTER_KEY_SCHEMA.parse([...new Set(keys)]);
 }
 
 export function validateCharacterUpdate(
@@ -368,8 +452,7 @@ export function validateCharacterUpdate(
     if (!KEY_SET.has(key)) {
       throw new TypeError(`Unknown character field: ${key}`);
     }
-    const fields = parse(CHARACTER_KEY_SCHEMA, [key]);
-    const field = fields[0];
+    const field = characterKeySchema.parse(key);
     const value = patch[field];
     if (
       value === undefined &&

@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { z } from "zod";
 import { createHash } from "node:crypto";
 import { NO_AUTHOR_NOTE } from "../../../../shared/protocol/src/authorNotes.ts";
 import {
@@ -47,15 +47,12 @@ import { Packet } from "../http/packet.ts";
 import { streamResponse, type ByteSink } from "../http/streamResponse.ts";
 
 /** Typed preset field key schema. 타입 지정 프리셋 필드 키 스키마입니다. */
-const presetFieldKeySchema = v.custom<keyof PresetFields>(
-  (value): boolean =>
-    typeof value === "string" && PRESET_SETTING_KEYS.includes(value),
-);
+const presetFieldKeySchema = z.enum(PRESET_SETTING_KEYS);
 
 const ALL_PRESET_KEYS: readonly ["name", "image", ...(keyof PresetFields)[]] = [
   "name",
   "image",
-  ...v.parse(v.array(presetFieldKeySchema), PRESET_SETTING_KEYS),
+  ...z.array(presetFieldKeySchema).parse(PRESET_SETTING_KEYS),
 ] as const;
 
 /** Any value a portable preset document field can hold. 포터블 프리셋 문서 필드가 가질 수 있는 모든 값입니다. */

@@ -1,5 +1,5 @@
 import { Buffer } from "buffer";
-import * as v from "valibot";
+import { z } from "zod";
 import {
   describeIllustrationError,
   IllustrationRequestError,
@@ -659,19 +659,23 @@ export type ImageProviderId = keyof typeof IMAGE_PROVIDER_HANDLERS;
  *
  * 한국어: `IMAGE_PROVIDER_HANDLERS`의 키로부터 직접 도출한 등록된 제공자 ID 배열.
  */
-const imageProviderIdSchema: v.GenericSchema<
-  ImageProviderId,
-  ImageProviderId
-> = v.custom<ImageProviderId>((value): boolean => {
-  return (
-    typeof value === "string" &&
-    Object.hasOwn(IMAGE_PROVIDER_HANDLERS, value)
-  );
-});
-export const IMAGE_PROVIDER_IDS: readonly ImageProviderId[] = v.parse(
-  v.array(imageProviderIdSchema),
-  Object.keys(IMAGE_PROVIDER_HANDLERS),
-);
+const IMAGE_PROVIDER_ID_VALUES = [
+  "webui",
+  "novelai",
+  "dalle",
+  "stability",
+  "comfy",
+  "comfyui",
+  "kei",
+  "fal",
+  "Imagen",
+  "openai-compat",
+  "wavespeed",
+] as const satisfies readonly ImageProviderId[];
+const imageProviderIdSchema = z.enum(IMAGE_PROVIDER_ID_VALUES);
+export const IMAGE_PROVIDER_IDS: readonly ImageProviderId[] = Object.freeze([
+  ...IMAGE_PROVIDER_ID_VALUES,
+]);
 
 /**
  * Narrows a stored `sdProvider` string to a provider that has a registered handler.
@@ -685,8 +689,8 @@ export const IMAGE_PROVIDER_IDS: readonly ImageProviderId[] = v.parse(
 function parseImageProviderId(
   value: string,
 ): ImageProviderId | null {
-  const parsed = v.safeParse(imageProviderIdSchema, value);
-  return parsed.success ? parsed.output : null;
+  const parsed = imageProviderIdSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 /**

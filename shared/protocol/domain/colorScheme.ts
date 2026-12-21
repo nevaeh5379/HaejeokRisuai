@@ -1,19 +1,19 @@
-import { object, picklist, string, type InferOutput } from "valibot";
+import { z } from "zod";
 
-export const colorSchemeSchema = object({
-  bgcolor: string(),
-  darkbg: string(),
-  borderc: string(),
-  selected: string(),
-  draculared: string(),
-  textcolor: string(),
-  textcolor2: string(),
-  darkBorderc: string(),
-  darkbutton: string(),
-  type: picklist(["light", "dark"]),
+export const colorSchemeSchema = z.object({
+  bgcolor: z.string(),
+  darkbg: z.string(),
+  borderc: z.string(),
+  selected: z.string(),
+  draculared: z.string(),
+  textcolor: z.string(),
+  textcolor2: z.string(),
+  darkBorderc: z.string(),
+  darkbutton: z.string(),
+  type: z.enum(["light", "dark"]),
 });
 
-export type ColorScheme = InferOutput<typeof colorSchemeSchema>;
+export type ColorScheme = z.infer<typeof colorSchemeSchema>;
 
 export const defaultColorScheme: ColorScheme = {
   bgcolor: "#282a36",

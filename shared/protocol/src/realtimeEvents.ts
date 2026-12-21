@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { z } from "zod";
 import type { DurableModelJobRecord } from "../modelJobs.ts";
 import type { SqlCommitImpact } from "./sqlCommit.ts";
 
@@ -242,66 +242,57 @@ const LOCAL_BACKUP_IMPORT_STAGES = [
 ] as const;
 
 const boundedString = (maxLength: number) =>
-  v.pipe(v.string(), v.minLength(1), v.maxLength(maxLength));
+  z.string().min(1).max(maxLength);
 const optionalIdOrNull = (maxLength: number) =>
-  v.optional(v.nullable(boundedString(maxLength)), null);
-const nonNegativeInteger = v.pipe(
-  v.number(),
-  v.integer(),
-  v.minValue(0),
-);
+  boundedString(maxLength).nullable().default(null);
+const nonNegativeInteger = z.number().int().min(0);
 const idArray = (maxLength: number) =>
-  v.array(boundedString(maxLength));
-const generationStateSchema = v.object({
+  z.array(boundedString(maxLength));
+const generationStateSchema = z.object({
   chatId: boundedString(MAX_EVENT_CHAT_ID_LENGTH),
   lifecycleId: boundedString(MAX_EVENT_LIFECYCLE_ID_LENGTH),
-  state: v.picklist(GENERATION_LIFECYCLE_STATES),
-  sourceClientId: v.fallback(
-    v.nullable(boundedString(MAX_EVENT_CLIENT_ID_LENGTH)),
-    null,
-  ),
-  error: v.optional(boundedString(MAX_EVENT_ERROR_LENGTH)),
-  updatedAt: v.optional(nonNegativeInteger),
+  state: z.enum(GENERATION_LIFECYCLE_STATES),
+  sourceClientId: boundedString(MAX_EVENT_CLIENT_ID_LENGTH)
+    .nullable()
+    .catch(null),
+  error: boundedString(MAX_EVENT_ERROR_LENGTH).optional(),
+  updatedAt: nonNegativeInteger.optional(),
 });
-const databaseChangeSchema = v.object({
-  replaceAll: v.optional(v.boolean()),
-  chatIds: v.optional(idArray(MAX_EVENT_DATABASE_ID_LENGTH)),
-  characterIds: v.optional(idArray(MAX_EVENT_DATABASE_ID_LENGTH)),
-  rootUpsertKeys: v.optional(idArray(MAX_EVENT_DATABASE_ID_LENGTH)),
-  rootDeleteKeys: v.optional(idArray(MAX_EVENT_DATABASE_ID_LENGTH)),
-  pluginStorageUpsertKeys: v.optional(
-    idArray(MAX_EVENT_DATABASE_ID_LENGTH),
-  ),
-  pluginStorageDeleteKeys: v.optional(
-    idArray(MAX_EVENT_DATABASE_ID_LENGTH),
-  ),
-  charactersChanged: v.optional(v.boolean()),
-  rootChanged: v.optional(v.boolean()),
-  pluginStorageCleared: v.optional(v.boolean()),
-  presetsChanged: v.optional(v.boolean()),
-  modulesChanged: v.optional(v.boolean()),
-  pluginsChanged: v.optional(v.boolean()),
-  revision: v.optional(nonNegativeInteger),
-  action: v.optional(boundedString(MAX_EVENT_ACTION_LENGTH)),
+const databaseChangeSchema = z.object({
+  replaceAll: z.boolean().optional(),
+  chatIds: idArray(MAX_EVENT_DATABASE_ID_LENGTH).optional(),
+  characterIds: idArray(MAX_EVENT_DATABASE_ID_LENGTH).optional(),
+  rootUpsertKeys: idArray(MAX_EVENT_DATABASE_ID_LENGTH).optional(),
+  rootDeleteKeys: idArray(MAX_EVENT_DATABASE_ID_LENGTH).optional(),
+  pluginStorageUpsertKeys: idArray(MAX_EVENT_DATABASE_ID_LENGTH).optional(),
+  pluginStorageDeleteKeys: idArray(MAX_EVENT_DATABASE_ID_LENGTH).optional(),
+  charactersChanged: z.boolean().optional(),
+  rootChanged: z.boolean().optional(),
+  pluginStorageCleared: z.boolean().optional(),
+  presetsChanged: z.boolean().optional(),
+  modulesChanged: z.boolean().optional(),
+  pluginsChanged: z.boolean().optional(),
+  revision: nonNegativeInteger.optional(),
+  action: boundedString(MAX_EVENT_ACTION_LENGTH).optional(),
   sourceClientId: optionalIdOrNull(MAX_EVENT_CLIENT_ID_LENGTH),
-  pluginName: v.optional(boundedString(MAX_EVENT_CLIENT_ID_LENGTH)),
-  pluginEnabled: v.optional(v.boolean()),
+  pluginName: boundedString(MAX_EVENT_CLIENT_ID_LENGTH).optional(),
+  pluginEnabled: z.boolean().optional(),
 });
-const localBackupSchema = v.object({
+const localBackupSchema = z.object({
   jobId: boundedString(MAX_EVENT_CHAT_ID_LENGTH),
-  status: v.picklist(LOCAL_BACKUP_IMPORT_STATUSES),
-  progress: v.optional(
-    v.object({
-      stage: v.picklist(LOCAL_BACKUP_IMPORT_STAGES),
-      current: v.optional(nonNegativeInteger),
-      total: v.optional(nonNegativeInteger),
-      detail: v.optional(v.string()),
-    }),
-  ),
+  status: z.enum(LOCAL_BACKUP_IMPORT_STATUSES),
+  progress: z
+    .object({
+      stage: z.enum(LOCAL_BACKUP_IMPORT_STAGES),
+      current: nonNegativeInteger.optional(),
+      total: nonNegativeInteger.optional(),
+      detail: z.string().optional(),
+    })
+    .optional(),
 });
-const resyncSchema = v.object({
+const resyncSchema = z.object({
   latestEventId: nonNegativeInteger,
-  oldestRetainedId: v.optional(nonNegativeInteger),
+  oldestRetainedId: nonNegativeInteger.optional(),
 });
 
 function property(value: object, key: string): unknown {
@@ -324,11 +315,11 @@ function parseKnown<T extends string>(
 }
 
 function parseFrame<T>(
-  schema: v.GenericSchema<T, T>,
+  schema: z.ZodType<T>,
   value: unknown,
 ): T | null {
-  const parsed = v.safeParse(schema, value);
-  return parsed.success ? parsed.output : null;
+  const parsed = schema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 function parseDatabaseChangeEvent(
@@ -461,13 +452,12 @@ function hasControlCharacter(value: string): boolean {
   return Array.from(value).some((character) => character.charCodeAt(0) < 32);
 }
 
-const wireId = v.pipe(
-  v.string(),
-  v.minLength(1),
-  v.maxLength(256),
-  v.check((value) => !hasControlCharacter(value)),
-);
-const illustrationProgressSchema = v.object({
+const wireId = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine((value) => !hasControlCharacter(value));
+const illustrationProgressSchema = z.object({
   characterId: wireId,
   chatId: wireId,
   messageId: wireId,

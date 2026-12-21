@@ -1,4 +1,4 @@
-import { custom, parse } from "valibot";
+import { z } from "zod";
 import { COLD_STORAGE_HEADER } from "./coldStorage.ts";
 import { parseJsonShape, parsePlainObject } from "./jsonShape.ts";
 import type { JsonValue } from "../../protocol/json.ts";
@@ -18,8 +18,22 @@ type LegacyMessageLike = {
   data?: JsonValue;
 };
 
-/** Identity schema bridging untrusted message rows into the legacy shape. */
-const legacyMessageSchema = custom<LegacyMessageLike>(() => true);
+const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValueSchema),
+    z.record(z.string(), jsonValueSchema),
+  ]),
+);
+
+/** Validates the legacy message fields used during compatibility migration. */
+const legacyMessageSchema = z.looseObject({
+  chatId: z.string().optional(),
+  data: jsonValueSchema.optional(),
+});
 
 type LegacyBookmarkLike = {
   messageId: string;
@@ -76,17 +90,14 @@ type LegacyCharacterLike = {
   additionalAssetFolderAssignments?: JsonValue;
 };
 
-function isLegacyMessageShape(value: unknown): boolean {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
 function parseMessageList(value: unknown): LegacyMessageLike[] | null {
   if (!Array.isArray(value)) return null;
   const messages: LegacyMessageLike[] = [];
   for (let index = 0; index < value.length; index += 1) {
     const item: unknown = value[index];
-    if (!isLegacyMessageShape(item)) return null;
-    messages.push(parse(legacyMessageSchema, item));
+    const parsed = legacyMessageSchema.safeParse(item);
+    if (!parsed.success) return null;
+    messages.push(parsed.data);
   }
   return messages;
 }

@@ -1,4 +1,4 @@
-import * as v from "valibot";
+import { z } from "zod";
 import type { JsonObject, SqlBindValue } from "../json.ts";
 import {
   AuthorNoteError,
@@ -346,17 +346,17 @@ function revisionTable(db: AuthorNoteSql) {
   return "system_revisions";
 }
 
-const noteReceiptSchema = v.object({
-  revision: v.number(),
-  authorNotes: v.optional(
-    v.array(
-      v.object({
-        id: v.string(),
-        contentHash: v.string(),
-        updatedAt: v.number(),
+const noteReceiptSchema = z.object({
+  revision: z.number(),
+  authorNotes: z
+    .array(
+      z.object({
+        id: z.string(),
+        contentHash: z.string(),
+        updatedAt: z.number(),
       }),
-    ),
-  ),
+    )
+    .optional(),
 });
 const RECEIPT_COLUMNS = [
   "note_commit_key",
@@ -441,9 +441,11 @@ export async function readAuthorNoteReceipt(
       "Author note idempotency key reused with different operations",
     );
   }
-  const parsed = v.safeParse(noteReceiptSchema, JSON.parse(String(row.note_commit_result)));
+  const parsed = noteReceiptSchema.safeParse(
+    JSON.parse(String(row.note_commit_result)),
+  );
   if (!parsed.success) throw new Error("Invalid author note receipt");
-  return parsed.output;
+  return parsed.data;
 }
 export async function writeAuthorNoteReceipt(
   db: AuthorNoteSql,

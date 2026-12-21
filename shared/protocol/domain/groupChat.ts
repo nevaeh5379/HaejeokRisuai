@@ -1,5 +1,4 @@
-import * as v from "valibot";
-import { parse, array } from "valibot";
+import { z } from "zod";
 import type {
   customscript,
   loreBook,
@@ -96,14 +95,48 @@ const FIELD_NAMES = {
  * Frozen list of all valid `GroupChatFields` keys.
  * 유효한 모든 `GroupChatFields` 키의 동결된 목록입니다.
  */
+const GROUP_CHAT_KEY_VALUES = [
+  "type",
+  "chaId",
+  "name",
+  "image",
+  "firstMessage",
+  "viewScreen",
+  "characters",
+  "characterTalks",
+  "characterActive",
+  "globalLore",
+  "autoMode",
+  "useCharacterLore",
+  "emotionImages",
+  "customscript",
+  "alternateGreetings",
+  "creatorNotes",
+  "removedQuotes",
+  "firstMsgIndex",
+  "loreSettings",
+  "supaMemory",
+  "ttsMode",
+  "suggestMessages",
+  "orderByOrder",
+  "backgroundHTML",
+  "reloadKeys",
+  "backgroundCSS",
+  "oneAtTime",
+  "virtualscript",
+  "lorePlus",
+  "trashTime",
+  "nickname",
+  "defaultVariables",
+  "lowLevelAccess",
+  "hideChatIcon",
+  "lastInteraction",
+] as const;
 const KEY_SET = new Set<string>(Object.keys(FIELD_NAMES));
-const groupChatKeySchema: v.GenericSchema<keyof GroupChatFields, keyof GroupChatFields> =
-  v.custom<keyof GroupChatFields>(
-    (value): boolean => typeof value === "string" && KEY_SET.has(value),
-  );
-const GROUP_CHAT_KEY_SCHEMA = array(groupChatKeySchema);
+const groupChatKeySchema = z.enum(GROUP_CHAT_KEY_VALUES);
+const GROUP_CHAT_KEY_SCHEMA = z.array(groupChatKeySchema);
 export const GROUP_CHAT_KEYS = Object.freeze(
-  parse(GROUP_CHAT_KEY_SCHEMA, Object.keys(FIELD_NAMES)),
+  GROUP_CHAT_KEY_SCHEMA.parse(Object.keys(FIELD_NAMES)),
 );
 
 
@@ -155,7 +188,7 @@ export function validateGroupChatKeys(
       throw new TypeError(`Unknown group chat field: ${key}`);
     }
   }
-  return parse(GROUP_CHAT_KEY_SCHEMA, [...new Set(keys)]);
+  return GROUP_CHAT_KEY_SCHEMA.parse([...new Set(keys)]);
 }
 
 /**
@@ -175,7 +208,7 @@ export function validateGroupChatUpdate(
     if (!KEY_SET.has(key)) {
       throw new TypeError(`Unknown group chat field: ${key}`);
     }
-    const field = parse(GROUP_CHAT_KEY_SCHEMA, [key])[0];
+    const field = groupChatKeySchema.parse(key);
     const value = patch[field];
     if (
       value === undefined &&

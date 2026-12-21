@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { custom, parse } from "valibot";
+import { z } from "zod";
 import settings from "../../../protocol/settings.ts";
 import type { JsonObject } from "../../../protocol/json.ts";
 
@@ -61,8 +61,23 @@ interface FullPayloadSourceCharacter {
   detailsLoaded?: boolean;
 }
 
-/** Identity schema bridging untrusted character rows into the source shape. */
-const sourceCharacterSchema = custom<FullPayloadSourceCharacter>(() => true);
+const sourceMessageSchema = z.looseObject({
+  chatId: z.string().optional().catch(undefined),
+});
+
+const sourceChatSchema = z.looseObject({
+  id: z.string().optional().catch(undefined),
+  message: z.array(sourceMessageSchema).optional().catch(undefined),
+  messagesLoaded: z.boolean().optional().catch(undefined),
+  detailsLoaded: z.boolean().optional().catch(undefined),
+});
+
+/** Validates untrusted character rows while preserving their extra fields. */
+const sourceCharacterSchema = z.looseObject({
+  chaId: z.string().optional().catch(undefined),
+  chats: z.array(sourceChatSchema).optional().catch(undefined),
+  detailsLoaded: z.boolean().optional().catch(undefined),
+});
 
 /** Accumulated payload rows emitted while walking the source database. */
 interface FullBackupPayloadRows {
@@ -217,9 +232,8 @@ function parseSourceCharacters(
   if (!Array.isArray(value)) return sourceCharacters;
   for (let index = 0; index < value.length; index += 1) {
     const item: unknown = value[index];
-    if (item && typeof item === "object" && !Array.isArray(item)) {
-      sourceCharacters.push(parse(sourceCharacterSchema, item));
-    }
+    const parsed = sourceCharacterSchema.safeParse(item);
+    if (parsed.success) sourceCharacters.push(parsed.data);
   }
   return sourceCharacters;
 }

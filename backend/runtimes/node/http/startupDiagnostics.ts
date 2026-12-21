@@ -1,6 +1,6 @@
 "use strict";
 
-import { custom, parse } from "valibot";
+import { z } from "zod";
 import { objectProperty } from "../../../../shared/protocol/objectProperty.ts";
 
 const DEFAULT_STORAGE_STARTUP_TIMEOUT_MS = 180000;
@@ -286,18 +286,21 @@ interface StartupAnnotationTarget {
   startupScope?: string;
 }
 
-/** Identity schema bridging untrusted errors into the annotation target. 신뢰할 수 없는 에러를 주석 대상으로 잇는 아이덴티티 스키마. */
-const startupAnnotationSchema = custom<StartupAnnotationTarget>(() => true);
+/** Validates untrusted errors without replacing the thrown object. */
+const startupAnnotationSchema = z.custom<StartupAnnotationTarget>(
+  (value) => typeof value === "object" && value !== null,
+);
 
 function annotateStartupError(
   error: unknown,
   operation: string,
   scope: string,
 ): void {
-  if (typeof error !== "object" || error === null) return;
-  const annotated = parse(startupAnnotationSchema, error);
-  const currentOperation = objectProperty(error, "startupOperation");
-  const currentScope = objectProperty(error, "startupScope");
+  const parsed = startupAnnotationSchema.safeParse(error);
+  if (!parsed.success) return;
+  const annotated = parsed.data;
+  const currentOperation = annotated.startupOperation;
+  const currentScope = annotated.startupScope;
   annotated.startupOperation =
     typeof currentOperation === "string" && currentOperation
       ? currentOperation

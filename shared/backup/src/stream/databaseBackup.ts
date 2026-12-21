@@ -1,4 +1,4 @@
-import { custom, parse } from "valibot";
+import { z } from "zod";
 import type { LegacyBackupSqlRecord } from "../legacyRecords.ts";
 
 export const PREFIX = "database.stream/";
@@ -8,8 +8,89 @@ export const DB_STREAM_VERSION = "1.1" as const;
 
 export type BackupRecord = LegacyBackupSqlRecord;
 
-/** Identity schema bridging untrusted record rows into the backup shape. */
-const backupRecordSchema = custom<BackupRecord>(() => true);
+const backupMetaRecordSchema = z.looseObject({
+  type: z.literal("meta"),
+  formatVersion: z.literal(1),
+  revision: z.number(),
+});
+const backupAuthorNoteRecordSchema = z.looseObject({
+  type: z.literal("author-note"),
+  data: z.object({
+    id: z.string(),
+    name: z.string(),
+    content: z.string(),
+    contentHash: z.string(),
+    updatedAt: z.number(),
+  }),
+});
+const backupAuthorNoteSettingsRecordSchema = z.looseObject({
+  type: z.literal("author-note-settings"),
+  allowScriptWrite: z.boolean(),
+});
+const backupKeyValueRecordSchema = z.looseObject({
+  type: z.literal("setting"),
+  key: z.string(),
+  value: z.unknown(),
+});
+const backupPluginStorageRecordSchema = z.looseObject({
+  type: z.literal("plugin-storage"),
+  key: z.string(),
+  value: z.unknown(),
+});
+const backupPluginRecordSchema = z.looseObject({
+  type: z.literal("plugin"),
+  position: z.number(),
+  id: z.string(),
+  data: z.unknown(),
+  script: z.string(),
+});
+const backupPositionedRecordSchema = z.looseObject({
+  type: z.enum(["module", "preset", "character"]),
+  position: z.number(),
+  id: z.string(),
+  data: z.unknown(),
+});
+const backupChatRecordSchema = z.looseObject({
+  type: z.literal("chat"),
+  characterId: z.string(),
+  position: z.number(),
+  id: z.string(),
+  data: z.unknown(),
+});
+const backupBranchRecordSchema = z.looseObject({
+  type: z.literal("branch"),
+  chatId: z.string(),
+  data: z.unknown(),
+});
+const backupActiveBranchRecordSchema = z.looseObject({
+  type: z.literal("active-branch"),
+  chatId: z.string(),
+  branchId: z.string(),
+});
+const backupMessageRecordSchema = z.looseObject({
+  type: z.literal("message"),
+  chatId: z.string(),
+  id: z.string(),
+  position: z.number(),
+  parentMessageId: z.string().optional(),
+  originBranchId: z.string(),
+  data: z.unknown(),
+});
+
+/** Validates every portable database record variant. */
+const backupRecordSchema = z.union([
+  backupMetaRecordSchema,
+  backupAuthorNoteRecordSchema,
+  backupAuthorNoteSettingsRecordSchema,
+  backupKeyValueRecordSchema,
+  backupPluginStorageRecordSchema,
+  backupPluginRecordSchema,
+  backupPositionedRecordSchema,
+  backupChatRecordSchema,
+  backupBranchRecordSchema,
+  backupActiveBranchRecordSchema,
+  backupMessageRecordSchema,
+]);
 
 export interface LegacyFragment {
   format: "risu-portable-database-fragment";
@@ -119,7 +200,9 @@ function parseRecordBatch(value: unknown): BackupRecord[] | null {
   if (value.length === 0 || value.length > MAX_FRAGMENT_RECORDS) return null;
   const records: BackupRecord[] = [];
   for (let index = 0; index < value.length; index += 1) {
-    records.push(parse(backupRecordSchema, value[index]));
+    const parsed = backupRecordSchema.safeParse(value[index]);
+    if (!parsed.success) return null;
+    records.push(parsed.data);
   }
   return records;
 }
