@@ -54,4 +54,8 @@ attachWorkerApiServer({
     await ensureStorage();
     return baseRouter.fetch(request);
   },
+  async dispatchRpc(call) {
+    await ensureStorage();
+    return baseRouter.dispatchRpc(call);
+  },
 });

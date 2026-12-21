@@ -1,6 +1,9 @@
 //TODO Files requiring code review
 import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
-import type { SqliteWasmDatabase } from "@sqlite.org/sqlite-wasm";
+import type {
+  Database as SqliteWasmDatabase,
+  SqlValue,
+} from "@sqlite.org/sqlite-wasm";
 import {
   SqliteWriteQueue,
   copyRows,
@@ -10,38 +13,40 @@ import {
 
 function createRawExecutor(db: SqliteWasmDatabase): ISqliteExecutor {
   const executor: ISqliteExecutor = {
-    async query<T = JsonObject>(
+    query<T = JsonObject>(
       sql: string,
       params?: readonly SqlBindValue[],
     ): Promise<T[]> {
-      const resultRows: JsonObject[] = [];
+      const resultRows: Record<string, SqlValue>[] = [];
       db.exec({
         sql,
         bind: params ? [...params] : undefined,
         rowMode: "object",
         resultRows,
       });
-      return copyRows<T>(resultRows);
+      return Promise.resolve(copyRows<T>(resultRows));
     },
 
-    async execute(
+    execute(
       sql: string,
       params?: readonly SqlBindValue[],
     ): Promise<SqliteRunResult> {
       db.exec({ sql, bind: params ? [...params] : undefined });
-      return { changes: Number(db.changes()) };
+      return Promise.resolve({ changes: Number(db.changes()) });
     },
 
-    async execBatch(sql: string): Promise<void> {
+    execBatch(sql: string): Promise<void> {
       db.exec({ sql });
+      return Promise.resolve();
     },
 
     async transaction<T>(fn: (tx: ISqliteExecutor) => Promise<T>): Promise<T> {
-      return fn(executor);
+      return await fn(executor);
     },
 
-    async close(): Promise<void> {
+    close(): Promise<void> {
       db.close();
+      return Promise.resolve();
     },
   };
   return executor;
@@ -60,7 +65,12 @@ export async function createWasmSqliteExecutor(
 ): Promise<ISqliteExecutor> {
   const mod = await import("@sqlite.org/sqlite-wasm");
   const sqlite3 = await mod.default();
-  const OpfsDb = sqlite3.oo1.OpfsDb;
+  const OpfsDb: typeof sqlite3.oo1.OpfsDb | undefined = Object.hasOwn(
+    sqlite3.oo1,
+    "OpfsDb",
+  )
+    ? sqlite3.oo1.OpfsDb
+    : undefined;
   if (!OpfsDb) {
     console.warn(
       "[SqliteWasm] OPFS is unavailable (requires HTTPS or localhost with COOP/COEP headers). Falling back to in-memory SQLite — data will not persist across reloads.",
