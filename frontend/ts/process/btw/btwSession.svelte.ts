@@ -24,6 +24,7 @@ import {
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type { StoredBotPreset } from "@risuai/storage-core/sqlStorage";
+import { toLegacyCharacter, toLegacyGroup } from "../../plugins/legacyObjects";
 
 type Chat = ChatFields & {
   message: Message[];
@@ -44,14 +45,10 @@ import { findCharacterIndexbyId } from "../../character/lookup";
 import { createBlankChar } from "../../character/defaults";
 import { ChatTokenizer } from "../../tokenizer/tokenizer";
 
-const CHARACTER_READ_KEYS = CHARACTER_KEYS as [
-  keyof CharacterFields,
-  ...(keyof CharacterFields)[],
-];
-const GROUP_READ_KEYS = GROUP_CHAT_KEYS as [
-  keyof GroupChatFields,
-  ...(keyof GroupChatFields)[],
-];
+const CHARACTER_READ_KEYS: [keyof CharacterFields, ...(keyof CharacterFields)[]] =
+  [...CHARACTER_KEYS];
+const GROUP_READ_KEYS: [keyof GroupChatFields, ...(keyof GroupChatFields)[]] =
+  [...GROUP_CHAT_KEYS];
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
   "characterId",
@@ -86,19 +83,17 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
 type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 
 const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-  "id",
-  "position",
-  "name",
-  "image",
-  ...PRESET_SETTING_KEYS,
+  "id", "position", "name", "image", ...PRESET_SETTING_KEYS,
 ];
+
+type ActivePresetData = Awaited<ReturnType<typeof loadActivePresetData>>;
 
 async function loadActivePresetData(sql: SqlStorage) {
   const active = await sql.preset.active.get();
   let targetId: string | null = active?.id ?? null;
   if (!targetId) {
     const first = await sql.preset.list({ offset: 0, limit: 1 });
-    targetId = first[0]?.id ?? null;
+    targetId = first.at(0)?.id ?? null;
   }
   if (!targetId) {
     return {
@@ -111,7 +106,7 @@ async function loadActivePresetData(sql: SqlStorage) {
   const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
   return {
     id: targetId,
-    name: raw.name ?? "",
+    name: raw.name,
     image: raw.image ?? "",
     settings: createPresetSettings(raw),
   };
@@ -126,9 +121,9 @@ async function loadPresetByIdData(
   return {
     ...parsed,
     id: raw.id,
-    name: raw.name ?? "",
+    name: raw.name,
     image: raw.image ?? "",
-  } as StoredBotPreset;
+  };
 }
 
 /**
@@ -145,11 +140,11 @@ async function loadRoomByChaId(
 ): Promise<character | groupChat | null> {
   try {
     const fields = await sql.character.read(chaId, ...CHARACTER_READ_KEYS);
-    return fields as unknown as character;
+    return toLegacyCharacter(fields, [], [], 0);
   } catch {
     try {
       const fields = await sql.group.read(chaId, ...GROUP_READ_KEYS);
-      return fields as unknown as groupChat;
+      return toLegacyGroup(fields, [], [], 0);
     } catch {
       return null;
     }
@@ -169,7 +164,7 @@ async function loadChatView(chatId: string, sql: SqlStorage): Promise<Chat> {
     sql.chat.read(chatId, ...CHAT_READ_KEYS),
     sql.message.list(chatId, { mode: "full" }),
   ]);
-  return { ...chatFields, message: messages } as Chat;
+  return { ...chatFields, message: messages };
 }
 
 /**
@@ -191,7 +186,7 @@ async function createCharacterLookup(
     for (const id of [...new Set(room.characters.filter(Boolean))]) {
       try {
         const fields = await sql.character.read(id, ...CHARACTER_READ_KEYS);
-        cache.set(id, fields as unknown as character);
+        cache.set(id, toLegacyCharacter(fields, [], [], 0));
       } catch {
         cache.set(id, createBlankChar());
       }
@@ -204,6 +199,8 @@ import type { ChatGenerationOverrides } from "../chat/generationContext";
 import {
   createChatGenerationPlan,
   executeChatModelRequest,
+  type ChatGenerationPlan,
+  type ChatGenerationRuntime,
 } from "@risuai/chat-core/generation.ts";
 import type {
   ChatModelResponse,
@@ -222,14 +219,8 @@ export type BtwToggleDefinition = ReturnType<typeof parseToggleSyntax>[number];
 
 function createStageTimings(): ChatStageTimings {
   return {
-    stage1Start: 0,
-    stage2Start: 0,
-    stage3Start: 0,
-    stage4Start: 0,
-    stage1Duration: 0,
-    stage2Duration: 0,
-    stage3Duration: 0,
-    stage4Duration: 0,
+    stage1Start: 0, stage2Start: 0, stage3Start: 0, stage4Start: 0,
+    stage1Duration: 0, stage2Duration: 0, stage3Duration: 0, stage4Duration: 0,
   };
 }
 
@@ -237,9 +228,12 @@ function createStageTimings(): ChatStageTimings {
  * Resolves BTW coordinates against the resident active character/chat.
  *
  * @param characterIndex - Character list index the BTW flow was opened with.
+ * BTW 흐름이 열릴 때의 캐릭터 목록 인덱스입니다.
  * @param chatIndex - Active chat index the BTW flow was opened with.
+ * BTW 흐름이 열릴 때의 활성 채팅 인덱스입니다.
  * @returns The resident room and a live chat view, or `null` when the
- * coordinates no longer match the active selection.
+ * coordinates no longer match the active selection. 좌표가 활성 선택과
+ * 더 이상 일치하지 않으면 `null`입니다.
  */
 export async function resolveBtwTarget(
   characterIndex: number,
@@ -283,12 +277,11 @@ function markBtwDirty(chat: Chat, session?: BtwSession) {
  * Converts the active preset record into a portable bot preset fallback.
  * 활성 프리셋 레코드를 이식 가능한 봇 프리셋 대체 값으로 변환합니다.
  *
- * @param active - Loaded active preset metadata and settings. 불러온 활성 프리셋 메타데이터와 설정입니다.
+ * @param active - Loaded active preset metadata and settings.
+ * 불러온 활성 프리셋 메타데이터와 설정입니다.
  * @returns Portable preset fallback. 이식 가능한 프리셋 대체 값입니다.
  */
-function activeAsBotPreset(
-  active: Awaited<ReturnType<typeof loadActivePresetData>>,
-): botPreset {
+function activeAsBotPreset(active: ActivePresetData): botPreset {
   return {
     ...active.settings,
     name: active.name,
@@ -338,8 +331,10 @@ function promptOverridesFromPreset(
     moduleIds: [...config.moduleIds],
     chatVariables: { ...config.toggleValues },
     // Side sessions must not mutate the parent chat through Lua/start/output triggers.
+    // 측면 세션은 Lua/시작/출력 트리거를 통해 부모 채팅을 변경하면 안 됩니다.
     suppressTriggers: true,
     // BTW should see the frozen parent context, not mutate/refresh long-term memory.
+    // BTW는 고정된 부모 컨텍스트를 봐야지 장기 기억을 변경/갱신하면 안 됩니다.
     skipMemory: true,
     pluginsEnabled: config.pluginsEnabled,
   };
@@ -354,14 +349,10 @@ function resolveBtwSpeaker(
   const lastSpeaker = baseMessages.findLast(
     (message) => message.role === "char" && message.saying,
   )?.saying;
-  if (lastSpeaker) {
-    const found = findCharacter(lastSpeaker);
-    if (found) return found;
-  }
+  if (lastSpeaker) return findCharacter(lastSpeaker);
   for (let index = 0; index < room.characters.length; index++) {
-    if (room.characterActive?.[index] === false) continue;
-    const found = findCharacter(room.characters[index]);
-    if (found) return found;
+    if (room.characterActive[index] === false) continue;
+    return findCharacter(room.characters[index]);
   }
   throw new Error("BTW could not resolve a speaker for this group chat");
 }
@@ -372,7 +363,7 @@ function createSyntheticChat(
   pendingAssistantId: string,
 ) {
   const synthetic = safeStructuredClone(parent);
-  synthetic.id = `${parent.id ?? "chat"}:btw:${session.id}`;
+  synthetic.id = `${parent.id}:btw:${session.id}`;
   synthetic.btwSessions = undefined;
   synthetic.activeBtwSessionId = undefined;
   const base = parent.message.slice(0, session.baseMessageCount);
@@ -465,6 +456,13 @@ export async function getBtwToggleDefinitions(
   );
 }
 
+const NON_VALUE_TOGGLE_TYPES: readonly string[] = ["group", "groupEnd", "divider", "caption"];
+
+function isValueToggle(toggle: BtwToggleDefinition): boolean {
+  if (!toggle.key) return false;
+  return !NON_VALUE_TOGGLE_TYPES.includes(toggle.type ?? "");
+}
+
 export async function syncBtwToggleValues(
   characterIndex: number,
   chat: Chat,
@@ -474,13 +472,7 @@ export async function syncBtwToggleValues(
   const next = { ...session.config.toggleValues };
   let changed = false;
   for (const toggle of definitions) {
-    if (
-      !toggle.key ||
-      ["group", "groupEnd", "divider", "caption"].includes(toggle.type ?? "")
-    ) {
-      continue;
-    }
-
+    if (!isValueToggle(toggle)) continue;
     const key = `toggle_${toggle.key}`;
     if (!(key in next)) {
       next[key] = "";
@@ -489,6 +481,45 @@ export async function syncBtwToggleValues(
   }
   if (changed) updateBtwSessionConfig(chat, session, { toggleValues: next });
   return definitions;
+}
+
+/**
+ * Collects initial `toggle_*` values for a new session from global chat vars.
+ * 새 세션의 초기 `toggle_*` 값을 전역 채팅 변수에서 수집합니다.
+ *
+ * @param room - Active character or group room. 활성 캐릭터 또는 그룹 방입니다.
+ * @param chatId - Parent chat ID. 부모 채팅 ID입니다.
+ * @param definitions - Parsed toggle definitions. 파싱된 토글 정의입니다.
+ * @returns Toggle key-value record. 토글 키-값 레코드입니다.
+ */
+function collectToggleValues(
+  room: character | groupChat,
+  chatId: string,
+  definitions: BtwToggleDefinition[],
+): Record<string, string> {
+  const toggleValues: Record<string, string> = {};
+  for (const toggle of definitions) {
+    if (!isValueToggle(toggle)) continue;
+    const key = `toggle_${toggle.key}`;
+    const value = getGlobalChatVar(key, { characterId: room.chaId, chatId });
+    toggleValues[key] = value === "null" ? "" : value;
+  }
+  return toggleValues;
+}
+
+/**
+ * Resolves the display name for a new session: an explicit name when given,
+ * otherwise an auto-incremented `BTW n` label.
+ *
+ * 새 세션의 표시 이름을 결정합니다: 이름이 주어지면 사용하고, 그렇지 않으면
+ * 자동 증가하는 `BTW n` 레이블을 사용합니다.
+ *
+ * @param name - Explicit session name, if any. 명시된 세션 이름(없을 수 있음)입니다.
+ * @param chat - Parent chat whose session count drives the fallback. 대체값의 세션 개수를 결정하는 부모 채팅입니다.
+ * @returns Session name. 세션 이름입니다.
+ */
+function resolveSessionName(name: string | undefined, chat: Chat): string {
+  return name?.trim().slice(0, 48) || `BTW ${(chat.btwSessions?.length ?? 0) + 1}`;
 }
 
 async function createSession(
@@ -508,27 +539,11 @@ async function createSession(
   const toggleDefinitions = parseToggleSyntax(
     `${preset?.customPromptTemplateToggle ?? ""}\n${moduleToggles}`,
   );
-  const toggleValues: Record<string, string> = {};
-  for (const toggle of toggleDefinitions) {
-    if (
-      !toggle.key ||
-      ["group", "groupEnd", "divider", "caption"].includes(toggle.type ?? "")
-    ) {
-      continue;
-    }
-
-    const key = `toggle_${toggle.key}`;
-    const value = getGlobalChatVar(key, {
-      characterId: room.chaId,
-      chatId: chat.id!,
-    });
-    toggleValues[key] = value === "null" ? "" : value;
-  }
+  const toggleValues = collectToggleValues(room, chat.id, toggleDefinitions);
   const now = Date.now();
   const session: BtwSession = {
     id: v4(),
-    name:
-      name?.trim().slice(0, 48) || `BTW ${(chat.btwSessions?.length ?? 0) + 1}`,
+    name: resolveSessionName(name, chat),
     createdAt: now,
     updatedAt: now,
     baseMessageCount: chat.message.length,
@@ -613,6 +628,295 @@ export function cancelBtwGeneration(sessionId: string) {
 
 const controllers = new Map<string, AbortController>();
 
+interface BtwTurn { assistantMessage: Message; assistantId: string; }
+
+interface BtwRunContext {
+  room: character | groupChat; parent: Chat; session: BtwSession;
+  assistantMessage: Message; assistantId: string;
+  characterIndex: number; chatIndex: number;
+}
+
+interface BtwPromptAssets {
+  currentChar: character; syntheticChat: Chat;
+  preset: botPreset | undefined; generation: ChatGenerationOverrides;
+  tokenizer: ChatTokenizer; activePresetData: ActivePresetData;
+  findCharacter: (id: string) => character;
+}
+
+type BuildPromptOutcome = Awaited<ReturnType<typeof buildGenerationPrompt>>;
+type OkPrompt = Extract<BuildPromptOutcome, { ok: true }>;
+
+interface BtwPlanAssets {
+  runtime: ChatGenerationRuntime<character, ChatModelResponse>;
+  plan: Extract<ChatGenerationPlan, { ok: true }>;
+}
+
+interface BtwGenerationBundle { assets: BtwPromptAssets; prompt: OkPrompt; plan: BtwPlanAssets; }
+
+/**
+ * Appends the user question and an empty assistant placeholder to the session,
+ * auto-naming freshly created sessions after the first question, and returns
+ * the stored assistant proxy for streaming updates.
+ *
+ * 세션에 사용자 질문과 빈 어시스턴트 자리표시자를 추가하고, 새로 만든 세션은
+ * 첫 질문으로 자동 이름 지정한 뒤, 스트리밍 갱신을 위해 저장된 어시스턴트
+ * 프록시를 반환합니다.
+ *
+ * @param parent - Parent chat being branched. 분기되는 부모 채팅입니다.
+ * @param session - BTW session receiving the turn. 턴을 받을 BTW 세션입니다.
+ * @param text - Trimmed user question. 정리된 사용자 질문입니다.
+ * @returns Assistant proxy and its pre-generated chat ID. 어시스턴트 프록시와 미리 생성된 채팅 ID입니다.
+ */
+function pushBtwUserTurn(
+  parent: Chat,
+  session: BtwSession,
+  text: string,
+): BtwTurn {
+  const assistantId = v4();
+  const userMessage: Message = {
+    role: "user",
+    data: text,
+    time: Date.now(),
+    chatId: v4(),
+  };
+  const assistantDraft: Message = {
+    role: "char",
+    data: "",
+    time: Date.now(),
+    chatId: assistantId,
+  };
+  if (session.messages.length === 0 && session.name.startsWith("BTW ")) {
+    session.name = text.replace(/\s+/g, " ").slice(0, 48);
+  }
+  session.messages.push(userMessage, assistantDraft);
+  markBtwDirty(parent, session);
+  // Objects inserted into a Svelte deep-state array are proxied. Keep mutating
+  // the stored proxy so streaming chunks are rendered and persisted.
+  // Svelte의 깊은 상태 배열에 삽입된 객체는 프록시로 감쌉니다. 스트리밍
+  // 청크가 렌더링되고 저장되도록 저장된 프록시를 계속 변경하세요.
+  const assistantMessage = session.messages[session.messages.length - 1];
+  return { assistantMessage, assistantId };
+}
+
+/**
+ * Loads everything a BTW generation needs: speaker, synthetic chat, preset
+ * overrides, and tokenizer.
+ *
+ * BTW 생성에 필요한 모든 것(화자, 합성 채팅, 프리셋 재정의, 토크나이저)을
+ * 불러옵니다.
+ *
+ * @param ctx - Run context. 실행 컨텍스트입니다.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스입니다.
+ * @returns Prompt assets. 프롬프트 자산입니다.
+ */
+async function prepareBtwGeneration(
+  ctx: BtwRunContext,
+  sql: SqlStorage,
+): Promise<BtwPromptAssets> {
+  const baseMessages = ctx.parent.message.slice(
+    0,
+    ctx.session.baseMessageCount,
+  );
+  const findCharacter = await createCharacterLookup(ctx.room, sql);
+  const currentChar = resolveBtwSpeaker(ctx.room, baseMessages, findCharacter);
+  const syntheticChat = createSyntheticChat(
+    ctx.parent,
+    ctx.session,
+    ctx.assistantId,
+  );
+  await syncBtwToggleValues(ctx.characterIndex, ctx.parent, ctx.session);
+  const activePresetData = await loadActivePresetData(sql);
+  const preset = await loadPromptPreset(ctx.session.config.promptPresetId);
+  const generation = promptOverridesFromPreset(
+    preset,
+    ctx.session.config,
+    activePresetData.settings,
+  );
+  const isGpt = activePresetData.settings.aiModel.startsWith("gpt");
+  const tokenizer = new ChatTokenizer(isGpt ? 5 : 3, isGpt ? "noName" : "name");
+  return {
+    currentChar,
+    syntheticChat,
+    preset,
+    generation,
+    tokenizer,
+    activePresetData,
+    findCharacter,
+  };
+}
+
+/**
+ * Builds the generation prompt for a BTW turn, rejecting stopped generations.
+ *
+ * BTW 턴의 생성 프롬프트를 만들고 중단된 생성을 거부합니다.
+ *
+ * @param assets - Prompt assets. 프롬프트 자산입니다.
+ * @param ctx - Run context. 실행 컨텍스트입니다.
+ * @returns The successful prompt result. 성공한 프롬프트 결과입니다.
+ */
+async function createBtwPrompt(
+  assets: BtwPromptAssets,
+  ctx: BtwRunContext,
+): Promise<OkPrompt> {
+  const prompt = await buildGenerationPrompt({
+    currentChar: assets.currentChar,
+    currentChat: assets.syntheticChat,
+    nowChatroom: ctx.room,
+    tokenizer: assets.tokenizer,
+    maxContextTokens: assets.activePresetData.settings.maxContext,
+    selectedChar: ctx.characterIndex,
+    selectedChat: ctx.chatIndex,
+    stageTimings: createStageTimings(),
+    promptInfo: buildPromptInfo(assets.preset, ctx.session),
+    findCharacter: assets.findCharacter,
+    throwError: (error) => {
+      throw new Error(error);
+    },
+    chatTarget: {
+      characterId: ctx.room.chaId,
+      chatId: ctx.parent.id,
+      globalVariables: assets.generation.chatVariables,
+    },
+    generation: assets.generation,
+  });
+  if (!prompt.ok) throw new Error("BTW prompt generation stopped");
+  return prompt;
+}
+
+/**
+ * Creates the node or local context plan for a BTW prompt, rejecting prompts
+ * that do not fit the model context.
+ *
+ * BTW 프롬프트에 대해 노드 또는 로컬 컨텍스트 플랜을 만들고 모델 컨텍스트에
+ * 맞지 않는 프롬프트를 거부합니다.
+ *
+ * @param assets - Prompt assets. 프롬프트 자산입니다.
+ * @param prompt - Successful prompt result. 성공한 프롬프트 결과입니다.
+ * @returns Runtime and plan. 런타임과 플랜입니다.
+ */
+async function createBtwPlan(
+  assets: BtwPromptAssets,
+  prompt: OkPrompt,
+): Promise<BtwPlanAssets> {
+  const runtime = await createLocalChatGenerationRuntime(assets.tokenizer);
+  const plan =
+    (await tryCreateNodeChatGenerationPlan({
+      formated: prompt.formated,
+      maxContextTokens: assets.activePresetData.settings.maxContext,
+      tokenizer: assets.tokenizer,
+      runtime,
+    })) ??
+    (await createChatGenerationPlan(runtime, {
+      formated: prompt.formated,
+      maxContextTokens: assets.activePresetData.settings.maxContext,
+    }));
+  if (!plan.ok) {
+    throw new Error("BTW context is too large for the current model");
+  }
+  return { runtime, plan };
+}
+
+/**
+ * Streams the model response into the assistant placeholder, finalizes its
+ * generation info, and notifies plugin output listeners when enabled.
+ *
+ * 모델 응답을 어시스턴트 자리표시자로 스트리밍하고 생성 정보를 확정한 뒤,
+ * 활성화된 경우 플러그인 출력 리스너에 알립니다.
+ *
+ * @param ctx - Run context. 실행 컨텍스트입니다.
+ * @param bundle - Prompt and plan assets. 프롬프트 및 플랜 자산입니다.
+ * @param signal - Abort signal. 중단 시그널입니다.
+ */
+async function streamBtwResponse(
+  ctx: BtwRunContext,
+  bundle: BtwGenerationBundle,
+  signal: AbortSignal,
+): Promise<void> {
+  const { assets, prompt, plan } = bundle;
+  const response = await executeChatModelRequest(
+    plan.runtime,
+    {
+      plan: plan.plan,
+      biases: prompt.biases,
+      triggerTarget: { characterId: ctx.room.chaId, chatId: ctx.parent.id },
+      currentChar: assets.currentChar,
+      isGroupChat: ctx.room.type === "group",
+      escape: ctx.room.type === "character" && ctx.room.escapeOutput,
+      speakerId: assets.currentChar.chaId,
+    },
+    signal,
+  );
+  const result = await consumeBtwResponse(response, signal, (chunk) => {
+    ctx.assistantMessage.data = chunk;
+    ctx.session.updatedAt = Date.now();
+  });
+  ctx.assistantMessage.data = result.trim();
+  ctx.assistantMessage.generationInfo = {
+    model: response.model ?? plan.plan.generationModel,
+    generationId: plan.plan.generationId,
+    inputTokens: plan.plan.inputTokens,
+    outputTokens: plan.plan.outputTokens,
+    maxContext: assets.activePresetData.settings.maxContext,
+  };
+  if (ctx.session.config.pluginsEnabled) {
+    await runChatOutputListeners(
+      assets.currentChar,
+      { ...assets.syntheticChat, message: ctx.session.messages },
+      ctx.characterIndex,
+      ctx.chatIndex,
+      ctx.session.messages.length - 1,
+    );
+  }
+}
+
+/**
+ * Runs the whole BTW generation flow for one turn and marks the chat dirty.
+ *
+ * 한 턴에 대한 전체 BTW 생성 흐름을 실행하고 채팅을 더러움 표시합니다.
+ *
+ * @param ctx - Run context. 실행 컨텍스트입니다.
+ * @param signal - Abort signal. 중단 시그널입니다.
+ */
+async function runBtwGeneration(
+  ctx: BtwRunContext,
+  signal: AbortSignal,
+): Promise<void> {
+  const sql = await getSqlStorage();
+  const assets = await prepareBtwGeneration(ctx, sql);
+  const prompt = await createBtwPrompt(assets, ctx);
+  const plan = await createBtwPlan(assets, prompt);
+  await streamBtwResponse(ctx, { assets, prompt, plan }, signal);
+  markBtwDirty(ctx.parent, ctx.session);
+}
+
+/**
+ * Records a generation failure on the assistant placeholder: cancellation
+ * writes a placeholder note, other errors surface in the runtime error map.
+ *
+ * 어시스턴트 자리표시자에 생성 실패를 기록합니다: 취소는 자리표시자 메모를
+ * 쓰고, 다른 오류는 런타임 오류 맵에 드러납니다.
+ *
+ * @param sessionId - Session that failed. 실패한 세션입니다.
+ * @param assistantMessage - Assistant placeholder. 어시스턴트 자리표시자입니다.
+ * @param error - Caught error. 포착된 오류입니다.
+ */
+function handleBtwGenerationError(
+  sessionId: string,
+  assistantMessage: Message,
+  error: unknown,
+): void {
+  if (error instanceof DOMException && error.name === "AbortError") {
+    if (!assistantMessage.data) {
+      assistantMessage.data = "[BTW generation cancelled]";
+    }
+    return;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  btwRuntime.errors[sessionId] = message;
+  assistantMessage.data = assistantMessage.data || `[BTW error] ${message}`;
+  console.error("[BTW] generation failed", error);
+}
+
 export async function sendBtwMessage(
   characterIndex: number,
   chatIndex: number,
@@ -624,155 +928,33 @@ export async function sendBtwMessage(
   await preLoadChat({ full: true });
   const target = await resolveBtwTarget(characterIndex, chatIndex);
   if (!target) throw new Error("BTW session not found");
-  const { room, chat: parent } = target;
-  const session = parent.btwSessions?.find((item) => item.id === sessionId);
+  const session = target.chat.btwSessions?.find(
+    (item) => item.id === sessionId,
+  );
   if (!session) throw new Error("BTW session not found");
 
-  const userMessage: Message = {
-    role: "user",
-    data: trimmed,
-    time: Date.now(),
-    chatId: v4(),
-  };
-  const assistantMessageDraft: Message = {
-    role: "char",
-    data: "",
-    time: Date.now(),
-    chatId: v4(),
-  };
-  if (session.messages.length === 0 && session.name.startsWith("BTW ")) {
-    session.name = trimmed.replace(/\s+/g, " ").slice(0, 48);
-  }
-
-  session.messages.push(userMessage, assistantMessageDraft);
-  // Objects inserted into a Svelte deep-state array are proxied. Keep mutating
-  // the stored proxy so streaming chunks are rendered and persisted.
-  const assistantMessage = session.messages.at(-1)!;
-  markBtwDirty(parent, session);
-
+  const turn = pushBtwUserTurn(target.chat, session, trimmed);
   const controller = new AbortController();
   controllers.set(sessionId, controller);
   btwRuntime.generating[sessionId] = true;
   delete btwRuntime.errors[sessionId];
 
   try {
-    const sql = await getSqlStorage();
-    const activePresetData = await loadActivePresetData(sql);
-    const baseMessages = parent.message.slice(0, session.baseMessageCount);
-    const findCharacter = await createCharacterLookup(room, sql);
-    const currentChar = resolveBtwSpeaker(room, baseMessages, findCharacter);
-    const syntheticChat = createSyntheticChat(
-      parent,
-      session,
-      assistantMessage.chatId!,
-    );
-    await syncBtwToggleValues(characterIndex, parent, session);
-    const preset = await loadPromptPreset(session.config.promptPresetId);
-    const generation = promptOverridesFromPreset(
-      preset,
-      session.config,
-      activePresetData.settings,
-    );
-    const tokenizer = new ChatTokenizer(
-      activePresetData.settings.aiModel.startsWith("gpt") ? 5 : 3,
-      activePresetData.settings.aiModel.startsWith("gpt")
-        ? "noName"
-        : "name",
-    );
-    const prompt = await buildGenerationPrompt({
-      currentChar,
-      currentChat: syntheticChat,
-      nowChatroom: room,
-      tokenizer,
-      maxContextTokens: activePresetData.settings.maxContext,
-      selectedChar: characterIndex,
-      selectedChat: chatIndex,
-      stageTimings: createStageTimings(),
-      promptInfo: buildPromptInfo(preset, session),
-      findCharacter,
-      throwError: (error) => {
-        throw new Error(error);
-      },
-      chatTarget: {
-        characterId: room.chaId,
-        chatId: parent.id!,
-        globalVariables: generation.chatVariables,
-      },
-      generation,
-    });
-    if (!prompt.ok) throw new Error("BTW prompt generation stopped");
-
-    const runtime = await createLocalChatGenerationRuntime(tokenizer);
-    const plan =
-      (await tryCreateNodeChatGenerationPlan({
-        formated: prompt.formated,
-        maxContextTokens: activePresetData.settings.maxContext,
-        tokenizer,
-        runtime,
-      })) ??
-      (await createChatGenerationPlan(runtime, {
-        formated: prompt.formated,
-        maxContextTokens: activePresetData.settings.maxContext,
-      }));
-    if (!plan.ok) {
-      throw new Error("BTW context is too large for the current model");
-    }
-
-    const response = await executeChatModelRequest(
-      runtime,
+    await runBtwGeneration(
       {
-        plan,
-        biases: prompt.biases,
-        triggerTarget: {
-          characterId: room.chaId,
-          chatId: parent.id!,
-        },
-        currentChar,
-        isGroupChat: room.type === "group",
-        escape: room.type === "character" && room.escapeOutput,
-        speakerId: currentChar.chaId,
-      },
-      controller.signal,
-    );
-    const result = await consumeBtwResponse(
-      response,
-      controller.signal,
-      (chunk) => {
-        assistantMessage.data = chunk;
-        session.updatedAt = Date.now();
-      },
-    );
-    assistantMessage.data = result.trim();
-    assistantMessage.generationInfo = {
-      model: response.model ?? plan.generationModel,
-      generationId: plan.generationId,
-      inputTokens: plan.inputTokens,
-      outputTokens: plan.outputTokens,
-      maxContext: activePresetData.settings.maxContext,
-    };
-    if (session.config.pluginsEnabled) {
-      await runChatOutputListeners(
-        currentChar,
-        { ...syntheticChat, message: session.messages },
+        room: target.room,
+        parent: target.chat,
+        session,
+        assistantMessage: turn.assistantMessage,
+        assistantId: turn.assistantId,
         characterIndex,
         chatIndex,
-        session.messages.length - 1,
-      );
-    }
-
-    markBtwDirty(parent, session);
+      },
+      controller.signal,
+    );
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") {
-      if (!assistantMessage.data) {
-        assistantMessage.data = "[BTW generation cancelled]";
-      }
-    } else {
-      const message = error instanceof Error ? error.message : String(error);
-      btwRuntime.errors[sessionId] = message;
-      assistantMessage.data = assistantMessage.data || `[BTW error] ${message}`;
-      console.error("[BTW] generation failed", error);
-    }
-    markBtwDirty(parent, session);
+    handleBtwGenerationError(sessionId, turn.assistantMessage, error);
+    markBtwDirty(target.chat, session);
   } finally {
     controllers.delete(sessionId);
     btwRuntime.generating[sessionId] = false;
@@ -789,19 +971,19 @@ export async function openBtwPanel(
   if (!chat) throw new Error("BTW target chat not found");
   showBtwSidebar(characterIndex, chatIndex);
 
-  let session: BtwSession | undefined;
-  if (question.trim()) {
+  const trimmed = question.trim();
+  let session: BtwSession;
+  if (trimmed) {
     session = await createSession(characterIndex, chatIndex, question);
   } else {
-    session = chat.btwSessions?.find(
-      (item) => item.id === chat.activeBtwSessionId,
-    );
-    session ??= chat.btwSessions?.at(-1);
-    session ??= await createSession(characterIndex, chatIndex);
+    session =
+      chat.btwSessions?.find((item) => item.id === chat.activeBtwSessionId) ??
+      chat.btwSessions?.at(-1) ??
+      (await createSession(characterIndex, chatIndex));
     chat.activeBtwSessionId = session.id;
     markBtwDirty(chat);
   }
-  if (question.trim()) {
+  if (trimmed) {
     void sendBtwMessage(characterIndex, chatIndex, session.id, question);
   }
 
