@@ -318,6 +318,9 @@ export function parseRpcMessage(value: unknown): RpcMessage | null {
   if (Array.isArray(args)) {
     message.args = args.map((arg: ApiArgument) => arg);
   }
+  if (Object.hasOwn(value, "result")) {
+    message.result = objectProperty(value, "result");
+  }
   return message;
 }
 

@@ -528,11 +528,10 @@ export function decodePresetRow<K extends keyof PresetFields>(
   const projectedData = parseStoredObject(row.__data);
   let result = presetFieldsBase();
   for (const key of keys) {
-    result = withProperty(
-      result,
-      String(key),
-      decodePresetField(row, projectedData, key),
-    );
+    const value = decodePresetField(row, projectedData, key);
+    if (value !== undefined) {
+      result = withProperty(result, String(key), value);
+    }
   }
   return projectFields(result, keys);
 }
@@ -552,11 +551,10 @@ export function decodePresetListRow<K extends keyof PresetFields>(
 
   for (const key of keys) {
     if (key === "id" || key === "position") continue;
-    result = withProperty(
-      result,
-      String(key),
-      decodePresetField(row, projectedData, key),
-    );
+    const value = decodePresetField(row, projectedData, key);
+    if (value !== undefined) {
+      result = withProperty(result, String(key), value);
+    }
   }
 
   const projectKeys: Array<keyof PresetFields> = [

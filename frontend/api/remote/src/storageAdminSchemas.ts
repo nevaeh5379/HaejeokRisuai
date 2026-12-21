@@ -136,7 +136,7 @@ export const sqlVendorConnectionParamsSchema = z.object({
 const sqlStorageRuntimeErrorSchema = z.object({
   code: z.string(),
   message: z.string(),
-  hint: z.string(),
+  hint: nullable(z.string()).transform((value) => value ?? ""),
   operation: z.string(),
   failedAt: z.string(),
 });
@@ -162,6 +162,8 @@ export const nodePostgresServerConfigSchema = z.object({
 });
 
 export const remoteDatabaseConfigSchema = nodePostgresServerConfigSchema.extend({
+  connectionDisplay: z.string().default(""),
+  poolMax: z.number().default(10),
   params: sqlVendorConnectionParamsSchema,
   storedVendor: nullable(dbVendor),
 });

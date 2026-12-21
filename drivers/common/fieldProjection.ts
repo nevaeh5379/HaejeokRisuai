@@ -68,7 +68,9 @@ export function projectRuntimeFields<T extends object, K extends keyof T>(
   let full = base;
   for (const key of keys) {
     const name = String(key);
-    full = withProperty(full, name, values[name]);
+    if (Object.hasOwn(values, name)) {
+      full = withProperty(full, name, values[name]);
+    }
   }
   return projectFields(full, keys);
 }

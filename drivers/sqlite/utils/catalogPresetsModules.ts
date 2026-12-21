@@ -85,7 +85,9 @@ export async function readPreset<K extends keyof PresetFields>(
   let full = presetFieldsBase();
   for (const key of keys) {
     const name = String(key);
-    full = withProperty(full, name, raw[name]);
+    if (Object.hasOwn(raw, name)) {
+      full = withProperty(full, name, raw[name]);
+    }
   }
   return projectFields(full, keys);
 }
@@ -306,7 +308,9 @@ export async function listPresets<K extends keyof PresetFields = never>(
     ];
     for (const key of projectKeys) {
       const name = String(key);
-      full = withProperty(full, name, raw[name]);
+      if (Object.hasOwn(raw, name)) {
+        full = withProperty(full, name, raw[name]);
+      }
     }
     return projectFields(full, projectKeys);
   });
@@ -664,7 +668,9 @@ export async function listModules<K extends keyof ModuleFields = never>(
     ];
     for (const key of projectKeys) {
       const name = String(key);
-      full = withProperty(full, name, raw[name]);
+      if (Object.hasOwn(raw, name)) {
+        full = withProperty(full, name, raw[name]);
+      }
     }
     return projectFields(full, projectKeys);
   });
