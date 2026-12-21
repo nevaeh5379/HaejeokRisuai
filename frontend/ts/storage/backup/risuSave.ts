@@ -45,36 +45,22 @@ function isRecordObject(value: unknown): boolean {
 }
 
 /**
- * Returns whether every item in an iterable is JSON-shaped.
- * 반복 가능한 항목 모두가 JSON 형태인지 반환합니다.
+ * O(1) root check for values already produced by `JSON.parse`, avoiding
+ * recursive full-tree walks and per-object allocations on large backups.
+ * 이미 `JSON.parse`로 생성된 값에 대한 O(1) 루트 검사로, 대형 백업에서
+ * 재귀 전체 순회와 객체별 배열 할당을 피합니다.
  */
-function jsonItemsAreValid(items: Iterable<unknown>): boolean {
-  for (const item of items) {
-    if (!isJsonValue(item)) return false;
-  }
-  return true;
+function isParsedJsonRoot(value: unknown): boolean {
+  return (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    typeof value === "number" ||
+    typeof value === "object"
+  );
 }
 
-/**
- * Returns whether a runtime value is JSON-shaped.
- * 런타임 값이 JSON 형태인지 반환합니다.
- */
-function isJsonValue(value: unknown): boolean {
-  if (value === null) return true;
-  if (typeof value === "string" || typeof value === "boolean") return true;
-  if (typeof value === "number") return Number.isFinite(value);
-  if (Array.isArray(value)) {
-    const items: Iterable<unknown> = value;
-    return jsonItemsAreValid(items);
-  }
-  if (typeof value === "object") {
-    const items: Iterable<unknown> = Object.values(value);
-    return jsonItemsAreValid(items);
-  }
-  return false;
-}
-
-const jsonValueSchema = z.custom<JsonValue>(isJsonValue);
+const jsonValueSchema = z.custom<JsonValue>(isParsedJsonRoot);
 const databaseSchema = z.custom<Database>(isRecordObject);
 type LegacyBotPreset = Database["botPresets"][number];
 const legacyBotPresetSchema = z.custom<LegacyBotPreset>(isRecordObject);
