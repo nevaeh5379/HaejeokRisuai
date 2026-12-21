@@ -1,18 +1,12 @@
 import type {
-  DbVendor,
-  NodeBackupConfig,
-  NodeBackupProgressEvent,
   NodePostgresAuditLogItem,
   NodePostgresColumnInfo,
   NodePostgresRestorePreview,
   NodePostgresRevision,
   NodePostgresRevisionDetails,
   NodePostgresRevisionDiff,
-  NodePostgresServerConfig,
-  NodePostgresTableData,
   NodePostgresTableInfo,
   NodePostgresTableSummary,
-  NodePostgresTokenUsage,
 } from "src/ts/storage/sql/nodeStorageTypes";
 import type { JsonObject } from "@risuai/protocol/json.ts";
 

@@ -1,132 +1,139 @@
 import { get } from "svelte/store";
-import { parseChatML } from "../parser/chatML";
-import {
-  CHARACTER_KEYS,
-  type CharacterFields,
-} from "@risuai/protocol/domain/character.ts";
-import type {
-  customscript,
-  groupChat,
-} from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-
-import {
-  defaultTranslatorPrompt,
-  getCurrentTranslatorPresetFromState,
-} from "./presets";
-import type { TranslatorPreset } from "@risuai/protocol/domain/translatorPresets.ts";
+import * as v from "valibot";
 import { globalFetch } from "../core/globalApi.svelte";
 import { isTauri, isNodeServer } from "src/ts/core/platform";
 import { alertError } from "../gui/alert";
-import { requestChatData } from "../process/request/chatRequestOrchestrator";
-import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import { doingChat } from "../process/chat/runtimeState";
+import { processScriptFull } from "../process/scripts/scripts";
 import {
   applyMarkdownToNode,
-  risuChatParser,
   type simpleCharacterArgument,
 } from "../parser/parser.svelte";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { getModuleRegexScripts } from "../process/modules/modules";
 import { getNodetextToSentence, sleep } from "../util/util";
-import { processScriptFull } from "../process/scripts/scripts";
-import localforage from "localforage";
 import sendSound from "../../etc/send.mp3";
+
+import {
+  getLLMCache,
+  LLMCacheStorage,
+  searchLLMCache,
+  setLLMCache,
+  exportLLMCacheAsJSON,
+  importLLMCacheFromJSON,
+  clearLLMCache,
+} from "./translatorCache";
+import {
+  getCurrentTranslatorPreset,
+  loadBergamotTranslate,
+  readPresetFields,
+  readTranslationCharacter,
+  type TranslationCharacter,
+} from "./translatorShared";
+import { applyEdittransRegex as applyEdittransScripts } from "./translatorEdittrans";
+import { translateLLM } from "./translatorLlm";
+
+export {
+  LLMCacheStorage,
+  getLLMCache,
+  searchLLMCache,
+  setLLMCache,
+  exportLLMCacheAsJSON,
+  importLLMCacheFromJSON,
+  clearLLMCache,
+};
+export { getCurrentTranslatorPreset };
 
 const cache = new Map<string, string>();
 const maxTranslationCacheEntries = 128;
 
+/**
+ * Stores a translation in the LRU cache, evicting the oldest entry when the
+ * cache grows past its maximum size.
+ * 번역을 LRU 캐시에 저장하며, 캐시가 최대 크기를 넘으면 가장 오래된
+ * 항목을 제거합니다.
+ *
+ * @param key - Cache key. / 캐시 키.
+ * @param value - Translated value. / 번역된 값.
+ */
 function cacheTranslation(key: string, value: string) {
   cache.delete(key);
   cache.set(key, value);
   if (cache.size > maxTranslationCacheEntries) {
-    const oldestKey = cache.keys().next().value;
-    if (oldestKey !== undefined) cache.delete(oldestKey);
+    const oldest = cache.keys().next();
+    if (!oldest.done) cache.delete(oldest.value);
   }
 }
-
-let bergamotTranslate:
-  | ((
-      text: string,
-      from: string,
-      to: string,
-      html?: boolean,
-    ) => Promise<string>)
-  | null = null;
-
-export const LLMCacheStorage = localforage.createInstance({
-  name: "LLMTranslateCache",
-});
 
 let waitTrans = 0;
 
 /**
- * Loads the selected character's fields for translation processing.
- * 번역 처리에 필요한 선택된 캐릭터의 필드를 로드합니다.
+ * Throttles DeepLX requests so that consecutive calls are spaced at least
+ * three seconds apart.
+ * DeepLX 요청을 제한하여 연속 호출 최소 간격을 3초로 맞춥니다.
  *
- * @param chaId - Character ID to load, or `null` when none is selected. 로드할 캐릭터 ID이며 선택된 캐릭터가 없으면 `null`입니다.
- * @returns Character fields, or `undefined` when unavailable. 캐릭터 필드이며 사용할 수 없으면 `undefined`입니다.
+ * @param noWaitForTranslate - When true, throttling is skipped. / true이면 제한을 건너뜁니다.
  */
-async function readTranslationCharacter(
-  chaId: string | null,
-): Promise<CharacterFields | undefined> {
-  if (!chaId) return undefined;
-  const sql = await getSqlStorage();
-  const [firstKey, ...restKeys] = CHARACTER_KEYS;
-  if (!firstKey) return undefined;
-  try {
-    return await sql.character.read(chaId, firstKey, ...restKeys);
-  } catch {
-    return undefined;
-  }
+async function waitForDeeplThrottle(
+  noWaitForTranslate: boolean | undefined,
+): Promise<void> {
+  if (noWaitForTranslate) return;
+  const now = Date.now();
+  const scheduled = Math.max(now, waitTrans);
+  waitTrans = scheduled + 3000;
+  if (scheduled > now) await sleep(scheduled - now);
 }
 
 /**
- * Loads the active translator preset directly from SQL-backed settings.
- * SQL 기반 설정에서 활성 번역기 프리셋을 직접 로드합니다.
+ * Computes the source language code for a translation request.
+ * 번역 요청의 원본 언어 코드를 계산합니다.
  *
- * @returns The current translator preset. 현재 번역기 프리셋입니다.
+ * @param translatorType - Configured translator engine. / 설정된 번역 엔진.
+ * @param translatorInputLanguage - User-configured input language. / 사용자가 설정한 입력 언어.
+ * @param modelLanguage - Language derived from the active model. / 활성 모델에서 도출된 언어.
+ * @returns The source language code. / 원본 언어 코드.
  */
-export async function getCurrentTranslatorPreset(): Promise<TranslatorPreset> {
-  const sql = await getSqlStorage();
-  const state = await sql.setting.getMany([
-    "translatorPrompt",
-    "translatorMaxResponse",
-    "translatorPresets",
-    "translatorPresetId",
-  ]);
-  return getCurrentTranslatorPresetFromState(state);
+function resolveSourceLanguage(
+  translatorType: string,
+  translatorInputLanguage: string | undefined,
+  modelLanguage: string,
+): string {
+  if (translatorType === "deepl") return "auto";
+  if (translatorType === "google") return translatorInputLanguage || "auto";
+  return modelLanguage;
 }
 
+/**
+ * Translates text using the configured translator engine, serving repeated
+ * requests from an in-memory cache.
+ * 설정된 번역 엔진으로 텍스트를 번역하며, 반복 요청은 메모리 캐시에서
+ * 제공합니다.
+ *
+ * @param text - Source text. / 원본 텍스트.
+ * @param reverse - Whether to translate back to the source language. / 원본 언어로 되번역할지 여부.
+ * @returns The translated text. / 번역된 텍스트.
+ */
 export async function translate(text: string, reverse: boolean) {
   const sql = await getSqlStorage();
-  const [settings, activePreset] = await Promise.all([
+  const [settings, presetFields] = await Promise.all([
     sql.setting.getMany([
       "translatorType",
       "translatorInputLanguage",
       "translator",
     ]),
-    (async () => {
-      const active = await sql.preset.active.get();
-      if (active) return await active.get("aiModel");
-      const first = await sql.preset.list({ offset: 0, limit: 1 });
-      if (first.length === 0) return null;
-      return await sql.preset.read(first[0].id, "aiModel");
-    })(),
+    readPresetFields("aiModel"),
   ]);
   const translatorType = settings.translatorType ?? "google";
   const translator = settings.translator ?? "";
-  const modelLanguage = (activePreset?.aiModel ?? "").startsWith("novellist")
+  const modelLanguage = (presetFields?.aiModel ?? "").startsWith("novellist")
     ? "ja"
     : "en";
-  const sourceLanguage =
-    translatorType === "deepl"
-      ? "auto"
-      : translatorType === "google"
-        ? settings.translatorInputLanguage || "auto"
-        : modelLanguage;
+  const sourceLanguage = resolveSourceLanguage(
+    translatorType,
+    settings.translatorInputLanguage,
+    modelLanguage,
+  );
   const from = reverse ? translator : sourceLanguage;
   const to = reverse ? modelLanguage : translator;
   const cacheKey = JSON.stringify([translatorType, from, to, text]);
@@ -138,13 +145,78 @@ export async function translate(text: string, reverse: boolean) {
   return runTranslator(text, from, to);
 }
 
+/** Options accepted by a translation run.
+ * 번역 실행이 받는 옵션입니다. */
+interface TranslatorRunArg {
+  from: string;
+  to: string;
+  host: string;
+  translatorNote?: string;
+}
+
+/**
+ * Detects lines that must never be merged or translated, such as embedded
+ * media directives and blank lines.
+ * 임베디드 미디어 지시어와 빈 줄처럼 병합·번역하면 안 되는 줄을 감지합니다.
+ *
+ * @param line - Source line. / 원본 줄.
+ * @returns Whether the line passes through untranslated. / 번역 없이 통과하는 줄이면 true.
+ */
+function isPassthroughLine(line: string): boolean {
+  return (
+    line.startsWith("{{img") ||
+    line.startsWith("{{raw") ||
+    line.startsWith("{{video") ||
+    (line.startsWith("{{audio") && line.endsWith("}}")) ||
+    line.length === 0
+  );
+}
+
+/**
+ * Splits text into translatable chunks, merging consecutive translatable
+ * lines and keeping passthrough lines separate.
+ * 텍스트를 번역 가능한 청크로 나누어 연속된 번역 대상 줄은 병합하고
+ * 통과 줄은 분리해 유지합니다.
+ *
+ * @param text - Source text. / 원본 텍스트.
+ * @returns Chunks paired with their translatable flag. / 번역 가능 여부가 짝을 이루는 청크 배열.
+ */
+function buildTranslationChunks(text: string): [string, boolean][] {
+  const chunks: [string, boolean][] = [];
+  for (const line of text.split("\n")) {
+    if (isPassthroughLine(line)) {
+      chunks.push([line, false]);
+      continue;
+    }
+    const previousChunk = chunks.at(-1);
+    if (previousChunk && previousChunk[1]) {
+      previousChunk[0] += "\n" + line;
+    } else {
+      chunks.push([line, true]);
+    }
+  }
+  return chunks;
+}
+
+/**
+ * Translates text through the configured engine and caches the result when
+ * no translator note is attached.
+ * 설정된 엔진으로 텍스트를 번역하며 번역기 노트가 없으면 결과를
+ * 캐시합니다.
+ *
+ * @param text - Source text. / 원본 텍스트.
+ * @param from - Source language code. / 원본 언어 코드.
+ * @param to - Target language code. / 대상 언어 코드.
+ * @param exarg - Extra options such as the translator note. / 번역기 노트 등 추가 옵션.
+ * @returns The translated text. / 번역된 텍스트.
+ */
 export async function runTranslator(
   text: string,
   from: string,
   to: string,
   exarg?: { translatorNote?: string },
 ) {
-  const arg = {
+  const arg: TranslatorRunArg = {
     from,
     to,
 
@@ -154,43 +226,28 @@ export async function runTranslator(
   };
   const sql = await getSqlStorage();
   const engine = (await sql.setting.get("translatorType")) ?? "google";
-  const texts = text.split("\n");
-  const chunks: [string, boolean][] = [];
-
-  for (let i = 0; i < texts.length; i++) {
-    if (
-      texts[i].startsWith("{{img") ||
-      texts[i].startsWith("{{raw") ||
-      texts[i].startsWith("{{video") ||
-      (texts[i].startsWith("{{audio") && texts[i].endsWith("}}")) ||
-      texts[i].length === 0
-    ) {
-      chunks.push([texts[i], false]);
-    } else {
-      const previousChunk = chunks[chunks.length - 1];
-      if (previousChunk?.[1]) previousChunk[0] += "\n" + texts[i];
-      else chunks.push([texts[i], true]);
-    }
-  }
+  const chunks = buildTranslationChunks(text);
 
   const fullResult: string[] = [];
 
   for (const chunk of chunks) {
-    if (chunk[1]) {
-      const trimed = chunk[0].trim();
-      if (trimed.length === 0) {
-        fullResult.push(chunk[0]);
-        continue;
-      }
-      const result = await translateMain(trimed, arg);
+    if (!chunk[1]) {
+      fullResult.push(chunk[0]);
+      continue;
+    }
+    const trimed = chunk[0].trim();
+    if (trimed.length === 0) {
+      fullResult.push(chunk[0]);
+      continue;
+    }
+    const result = await translateMain(trimed, arg);
 
-      if (result.startsWith("ERR::")) {
-        alertError(result);
-        return text;
-      }
+    if (result.startsWith("ERR::")) {
+      void alertError(result);
+      return text;
+    }
 
-      fullResult.push(result.trim());
-    } else fullResult.push(chunk[0]);
+    fullResult.push(result.trim());
   }
 
   const result = fullResult.join("\n").trim();
@@ -205,10 +262,241 @@ export async function runTranslator(
   return result;
 }
 
+/** Valibot schema of a successful DeepL API response.
+ * 성공한 DeepL API 응답의 valibot 스키마입니다. */
+const deeplResponseSchema = v.object({
+  translations: v.array(v.object({ text: v.string() })),
+});
+
+/** Valibot schema of a successful DeepLX API response.
+ * 성공한 DeepLX API 응답의 valibot 스키마입니다. */
+const deeplXResponseSchema = v.object({ data: v.string() });
+
+/**
+ * Translates text through the DeepL REST API.
+ * DeepL REST API로 텍스트를 번역합니다.
+ *
+ * @param text - Source text. / 원본 텍스트.
+ * @param arg - Translation options. / 번역 옵션.
+ * @param options - DeepL credentials and endpoint options. / DeepL 자격 증명 및 엔드포인트 옵션.
+ * @returns The translated text or an `ERR::` prefixed error. / 번역된 텍스트 또는 `ERR::` 접두사 오류.
+ */
+async function translateDeepL(
+  text: string,
+  arg: TranslatorRunArg,
+  options: { key: string; freeApi: boolean },
+): Promise<string> {
+  const body = {
+    text: [text],
+    target_lang: arg.to.toLocaleUpperCase(),
+    ...(arg.from === "auto"
+      ? {}
+      : { source_lang: arg.from.toLocaleUpperCase() }),
+  };
+  const url = options.freeApi
+    ? "https://api-free.deepl.com/v2/translate"
+    : "https://api.deepl.com/v2/translate";
+  const f = await globalFetch(url, {
+    headers: {
+      Authorization: "DeepL-Auth-Key " + options.key,
+      "Content-Type": "application/json",
+    },
+    body: body,
+  });
+
+  if (!f.ok) return "ERR::DeepL API Error" + String(f.data);
+
+  const parsed = v.safeParse(deeplResponseSchema, f.data);
+  if (!parsed.success) {
+    throw new Error("ERR::DeepL API Error" + String(f.data));
+  }
+  return parsed.output.translations[0].text;
+}
+
+/**
+ * Normalizes a DeepLX base URL into its translate endpoint.
+ * DeepLX 기본 URL을 translate 엔드포인트로 정규화합니다.
+ *
+ * @param baseUrl - Configured DeepLX base URL. / 설정된 DeepLX 기본 URL.
+ * @returns The normalized translate endpoint URL. / 정규화된 translate 엔드포인트 URL.
+ */
+function buildDeeplXUrl(baseUrl: string): string {
+  let url = baseUrl;
+  if (url.endsWith("/")) url = url.slice(0, -1);
+  if (!url.endsWith("/translate")) url += "/translate";
+  return url;
+}
+
+/**
+ * Translates text through a self-hosted DeepLX endpoint.
+ * 자체 호스팅 DeepLX 엔드포인트로 텍스트를 번역합니다.
+ *
+ * @param text - Source text. / 원본 텍스트.
+ * @param arg - Translation options. / 번역 옵션.
+ * @param options - DeepLX endpoint and token options. / DeepLX 엔드포인트 및 토큰 옵션.
+ * @param noWaitForTranslate - When true, request throttling is skipped. / true이면 요청 제한을 건너뜁니다.
+ * @returns The translated text or an `ERR::` prefixed error. / 번역된 텍스트 또는 `ERR::` 접두사 오류.
+ */
+async function translateDeepLX(
+  text: string,
+  arg: TranslatorRunArg,
+  options: { url: string; token: string },
+  noWaitForTranslate: boolean | undefined,
+): Promise<string> {
+  await waitForDeeplThrottle(noWaitForTranslate);
+
+  const url = buildDeeplXUrl(options.url);
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+
+  const body = {
+    text: text,
+    target_lang: arg.to.toLocaleUpperCase(),
+    source_lang: arg.from.toLocaleUpperCase(),
+  };
+
+  if (options.token.trim() !== "") {
+    headers["Authorization"] = "Bearer " + options.token;
+  }
+
+  //Since the DeepLX API is non-CORS restricted, we can use the plain fetch function
+  const f = await globalFetch(url, {
+    method: "POST",
+    headers: headers,
+    body: body,
+    plainFetchForce: true,
+  });
+
+  if (!f.ok) return "ERR::DeepLX API Error" + String(f.data);
+
+  const parsed = v.safeParse(deeplXResponseSchema, f.data);
+  if (!parsed.success) {
+    throw new Error("ERR::DeepLX API Error" + String(f.data));
+  }
+  return parsed.output.data;
+}
+
+/**
+ * Translates text through the experimental Google Translate mobile endpoint
+ * when a high-quality fetch route is available.
+ * 고품질_fetch_ 경로를 사용할 수 있을 때 실험적 Google Translate 모바일
+ * 엔드포인트로 텍스트를 번역합니다.
+ *
+ * @param text - Source text. / 원본 텍스트.
+ * @param arg - Translation options. / 번역 옵션.
+ * @returns The translated text, or null when unavailable. / 번역된 텍스트이며 사용할 수 없으면 null.
+ */
+async function translateGoogleExperimental(
+  text: string,
+  arg: TranslatorRunArg,
+): Promise<string | null> {
+  const hqAvailable = isTauri || isNodeServer || Boolean(window.userScriptFetch);
+
+  if (!hqAvailable) return null;
+
+  try {
+    const ua = navigator.userAgent;
+    const d = await globalFetch(
+      `https://translate.google.com/m?tl=${arg.to}&sl=${arg.from}&q=${encodeURIComponent(text)}`,
+      {
+        headers: {
+          "User-Agent": ua,
+          Accept: "*/*",
+        },
+        method: "GET",
+      },
+    );
+    const parser = new DOMParser();
+    const dom = parser.parseFromString(String(d.data), "text/html");
+    const result = dom.querySelector(".result-container")?.textContent.trim();
+    if (result) return result;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Translates text through the plain Google Translate guest endpoint.
+ * 일반 Google Translate 게스트 엔드포인트로 텍스트를 번역합니다.
+ *
+ * @param text - Source text. / 원본 텍스트.
+ * @param arg - Translation options. / 번역 옵션.
+ * @returns The translated text. / 번역된 텍스트.
+ */
+async function translateGoogleFallback(
+  text: string,
+  arg: TranslatorRunArg,
+): Promise<string> {
+  const url =
+    `https://${arg.host}/translate_a/single?client=gtx&dt=t&sl=${arg.from}&tl=${arg.to}&q=` +
+    encodeURIComponent(text);
+
+  const f = await fetch(url, {
+    method: "GET",
+  });
+
+  const res: unknown = await f.json();
+
+  if (typeof res === "string") return res;
+
+  if (!Array.isArray(res)) return text;
+
+  const first: unknown = res[0];
+  if (!first || !Array.isArray(first) || first.length === 0) return text;
+
+  const segments: string[] = [];
+  for (const entry of first) {
+    const value: unknown = Array.isArray(entry) ? entry[0] : undefined;
+    if (typeof value === "string" && value.length > 0) segments.push(value);
+  }
+
+  const result = segments
+    .join("")
+    .replace(/\* ([^*]+)\*/g, "*$1*")
+    .replace(/\*([^*]+) \*/g, "*$1*");
+  return result;
+}
+
+/**
+ * Translates text through Google, using the experimental endpoint when
+ * enabled and available.
+ * 사용 가능하고 활성화된 경우 실험적 엔드포인트를 사용하여 Google로
+ * 텍스트를 번역합니다.
+ *
+ * @param text - Source text. / 원본 텍스트.
+ * @param arg - Translation options. / 번역 옵션.
+ * @param useExperimental - Whether the experimental endpoint is enabled. / 실험적 엔드포인트 활성화 여부.
+ * @returns The translated text. / 번역된 텍스트.
+ */
+async function translateGoogle(
+  text: string,
+  arg: TranslatorRunArg,
+  useExperimental: boolean,
+): Promise<string> {
+  if (useExperimental) {
+    const result = await translateGoogleExperimental(text, arg);
+    if (result !== null) return result;
+  }
+  return translateGoogleFallback(text, arg);
+}
+
+/**
+ * Dispatches translation to the configured engine: LLM, DeepL, DeepLX,
+ * Bergamot, or Google.
+ * 번역을 설정된 엔진(LLM, DeepL, DeepLX, Bergamot, Google)으로
+ * 전달합니다.
+ *
+ * @param text - Source text. / 원본 텍스트.
+ * @param arg - Translation options. / 번역 옵션.
+ * @returns The translated text or an `ERR::` prefixed error. / 번역된 텍스트 또는 `ERR::` 접두사 오류.
+ */
 async function translateMain(
   text: string,
-  arg: { from: string; to: string; host: string; translatorNote?: string },
-) {
+  arg: TranslatorRunArg,
+): Promise<string> {
   const sql = await getSqlStorage();
   const db = await sql.setting.getMany([
     "translatorType",
@@ -227,138 +515,55 @@ async function translateMain(
     });
   }
   if (translatorType === "deepl") {
-    const deeplOptions = db.deeplOptions ?? { key: "", freeApi: false };
-    const body = {
-      text: [text],
-      target_lang: arg.to.toLocaleUpperCase(),
-      ...(arg.from === "auto"
-        ? {}
-        : { source_lang: arg.from.toLocaleUpperCase() }),
-    };
-    const url = deeplOptions.freeApi
-      ? "https://api-free.deepl.com/v2/translate"
-      : "https://api.deepl.com/v2/translate";
-    const f = await globalFetch(url, {
-      headers: {
-        Authorization: "DeepL-Auth-Key " + deeplOptions.key,
-        "Content-Type": "application/json",
-      },
-      body: body,
-    });
-
-    if (!f.ok) return "ERR::DeepL API Error" + (await f.data);
-
-    return f.data.translations[0].text;
+    return translateDeepL(text, arg, db.deeplOptions ?? { key: "", freeApi: false });
   }
   if (translatorType === "deeplX") {
-    const deeplXOptions = db.deeplXOptions ?? {
-      url: "http://localhost:1188",
-      token: "",
-    };
-    if (!db.noWaitForTranslate) {
-      const now = Date.now();
-      const scheduled = Math.max(now, waitTrans);
-      waitTrans = scheduled + 3000;
-      if (scheduled > now) await sleep(scheduled - now);
-    }
-
-    let url = deeplXOptions.url ?? "http://localhost:1188";
-
-    if (url.endsWith("/")) url = url.slice(0, -1);
-
-    if (!url.endsWith("/translate")) url += "/translate";
-
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-
-    const body = {
-      text: text,
-      target_lang: arg.to.toLocaleUpperCase(),
-      source_lang: arg.from.toLocaleUpperCase(),
-    };
-
-    if (deeplXOptions.token.trim() !== "") {
-      headers["Authorization"] = "Bearer " + deeplXOptions.token;
-    }
-
-    //Since the DeepLX API is non-CORS restricted, we can use the plain fetch function
-    const f = await globalFetch(url, {
-      method: "POST",
-      headers: headers,
-      body: body,
-      plainFetchForce: true,
-    });
-
-    if (!f.ok) return "ERR::DeepLX API Error" + (await f.data);
-
-    return f.data.data;
+    return translateDeepLX(
+      text,
+      arg,
+      db.deeplXOptions ?? {
+        url: "http://localhost:1188",
+        token: "",
+      },
+      db.noWaitForTranslate,
+    );
   }
-  if (translatorType == "bergamot") {
-    if (!bergamotTranslate) {
-      const bergamotTranslator = await import("./bergamotTranslator");
-      bergamotTranslate = bergamotTranslator.bergamotTranslate;
-    }
-
+  if (translatorType === "bergamot") {
+    const bergamotTranslate = await loadBergamotTranslate();
     return bergamotTranslate(text, arg.from, arg.to, false);
   }
-  if (db.useExperimentalGoogleTranslator) {
-    const hqAvailable = isTauri || isNodeServer || userScriptFetch;
 
-    if (hqAvailable) {
-      try {
-        const ua = navigator.userAgent;
-        const d = await globalFetch(
-          `https://translate.google.com/m?tl=${arg.to}&sl=${arg.from}&q=${encodeURIComponent(text)}`,
-          {
-            headers: {
-              "User-Agent": ua,
-              Accept: "*/*",
-            },
-            method: "GET",
-          },
-        );
-        const parser = new DOMParser();
-        const dom = parser.parseFromString(d.data, "text/html");
-        const result = dom
-          .querySelector(".result-container")
-          ?.textContent?.trim();
-        if (result) return result;
-      } catch (error) {}
-    }
-  }
-
-  const url =
-    `https://${arg.host}/translate_a/single?client=gtx&dt=t&sl=${arg.from}&tl=${arg.to}&q=` +
-    encodeURIComponent(text);
-
-  const f = await fetch(url, {
-    method: "GET",
-  });
-
-  const res: Array<Array<[string]>> | string = await f.json();
-
-  if (typeof res === "string") return res;
-
-  if (!res[0] || res[0].length === 0) return text;
-
-  const result = res[0]
-    .map((s) => s[0])
-    .filter(Boolean)
-    .join("")
-    .replace(/\* ([^*]+)\*/g, "*$1*")
-    .replace(/\*([^*]+) \*/g, "*$1*");
-  return result;
+  return translateGoogle(text, arg, Boolean(db.useExperimentalGoogleTranslator));
 }
 
+/**
+ * Translates Vox (Japanese) text back to English.
+ * Vox(일본어) 텍스트를 영어로 되번역합니다.
+ *
+ * @param text - Source text. / 원본 텍스트.
+ * @returns The translated text. / 번역된 텍스트.
+ */
 export async function translateVox(text: string) {
   return jaTrans(text);
 }
 
+/**
+ * Translates text from English to Japanese.
+ * 텍스트를 영어에서 일본어로 번역합니다.
+ *
+ * @param text - Source text. / 원본 텍스트.
+ * @returns The translated text. / 번역된 텍스트.
+ */
 async function jaTrans(text: string) {
   return await runTranslator(text, "en", "ja");
 }
 
+/**
+ * Reports whether the configured translator is an experimental backend.
+ * 설정된 번역기가 실험적 백엔드인지 보고합니다.
+ *
+ * @returns True for LLM, DeepL, or DeepLX. / LLM, DeepL, DeepLX이면 true.
+ */
 export async function isExpTranslator(): Promise<boolean> {
   const sql = await getSqlStorage();
   const translatorType = (await sql.setting.get("translatorType")) ?? "google";
@@ -369,141 +574,207 @@ export async function isExpTranslator(): Promise<boolean> {
   );
 }
 
-export async function translateHTML(
-  html: string,
-  reverse: boolean,
-  charArg: simpleCharacterArgument | string = "",
-  chatID: number,
-  regenerate = false,
-  chatTarget?: ChatExecutionTarget,
-): Promise<string> {
-  if (!html) return html;
+/** Positional arguments accepted by `translateHTML`.
+ * `translateHTML`이 받는 위치 인자입니다. */
+interface TranslateHTMLFn {
+  (
+    html: string,
+    reverse: boolean,
+    charArg?: simpleCharacterArgument | string,
+    chatID?: number,
+    regenerate?: boolean,
+    chatTarget?: ChatExecutionTarget,
+  ): Promise<string>;
+}
 
-  const activeChaId = activeSelection.chaId;
-  let activeCharacter: CharacterFields | undefined;
-  const targetCharacter =
-    chatTarget && activeChaId === chatTarget.characterId
-      ? await readTranslationCharacter(activeChaId)
-      : undefined;
-  if (targetCharacter) activeCharacter = targetCharacter;
-  const fallbackSimpleChar: simpleCharacterArgument = {
+/** Shared context for HTML translation passes.
+ * HTML 번역 패스의 공통 컨텍스트입니다. */
+interface HtmlTranslationTarget {
+  charArg: simpleCharacterArgument | string;
+  alwaysExistChar: TranslationCharacter;
+  chatID: number;
+  chatTarget?: ChatExecutionTarget;
+}
+
+/** Engine dispatch context assembled from settings and call arguments.
+ * 설정과 호출 인자로부터 조립된 엔진 전달 컨텍스트입니다. */
+interface HtmlEngineContext {
+  html: string;
+  reverse: boolean;
+  translatorType: string;
+  translator: string;
+  translatorInputLanguage?: string;
+  playMessageOnTranslateEnd?: boolean;
+  htmlTranslation?: boolean;
+  combineTranslation?: boolean;
+  regenerate: boolean;
+  target: HtmlTranslationTarget;
+}
+
+/** Full context used while walking the translated DOM.
+ * 번역된 DOM을 순회하는 동안 사용되는 전체 컨텍스트입니다. */
+interface DomTranslateContext extends HtmlTranslationTarget {
+  reverse: boolean;
+  combineTranslation: boolean;
+  superChunked: boolean;
+  promises: Promise<void>[];
+}
+
+/** Fallback character used when no real character is available.
+ * 실제 캐릭터가 없을 때 사용되는 대체 캐릭터입니다. */
+function createFallbackSimpleChar(): simpleCharacterArgument {
+  return {
     type: "simple",
     customscript: [],
     virtualscript: undefined,
     emotionImages: [],
     chaId: "simple",
   };
-  let alwaysExistChar:
-    | CharacterFields
-    | character
-    | groupChat
-    | simpleCharacterArgument;
-  if (charArg !== "") {
-    if (typeof charArg === "string") {
-      if (!activeCharacter) {
-        activeCharacter = await readTranslationCharacter(activeChaId);
-      }
-      alwaysExistChar =
-        targetCharacter ?? activeCharacter ?? fallbackSimpleChar;
-    } else alwaysExistChar = charArg;
-  } else {
-    alwaysExistChar = fallbackSimpleChar;
+}
+
+/**
+ * Resolves the character used for script processing: the given argument wins,
+ * otherwise the active or target character is loaded.
+ * 스크립트 처리에 사용되는 캐릭터를 해석합니다: 전달된 인자가 우선하며,
+ * 없으면 활성 또는 대상 캐릭터를 로드합니다.
+ *
+ * @param charArg - Character argument from the caller. / 호출자의 캐릭터 인자.
+ * @param chatTarget - Optional chat execution target. / 선택적 채팅 실행 대상.
+ * @returns The resolved character. / 해석된 캐릭터.
+ */
+async function resolveAlwaysExistChar(
+  charArg: simpleCharacterArgument | string,
+  chatTarget: ChatExecutionTarget | undefined,
+): Promise<TranslationCharacter> {
+  const fallbackSimpleChar = createFallbackSimpleChar();
+  if (charArg === "") return fallbackSimpleChar;
+  if (typeof charArg !== "string") return charArg;
+  const activeChaId = activeSelection.chaId;
+  const targetCharacter =
+    chatTarget && activeChaId === chatTarget.characterId
+      ? await readTranslationCharacter(activeChaId)
+      : undefined;
+  const activeCharacter =
+    targetCharacter ?? (await readTranslationCharacter(activeChaId));
+  return targetCharacter ?? activeCharacter ?? fallbackSimpleChar;
+}
+
+/**
+ * Reports whether the output must stay untranslated while a chat is running
+ * with an experimental engine without a cache hit.
+ * 실험적 엔진으로 채팅이 실행 중이고 캐시 적중이 없을 때 출력을
+ * 번역 없이 유지해야 하는지 보고합니다.
+ *
+ * @param translatorType - Configured translator engine. / 설정된 번역 엔진.
+ * @param html - Source HTML. / 원본 HTML.
+ * @returns True when the HTML must be returned unchanged. / HTML을 변경 없이 반환해야 하면 true.
+ */
+async function shouldSkipWhileChatting(
+  translatorType: string,
+  html: string,
+): Promise<boolean> {
+  if (!get(doingChat)) return false;
+  const experimentalTranslator =
+    translatorType === "llm" ||
+    translatorType === "deepl" ||
+    translatorType === "deeplX";
+  if (!experimentalTranslator) return false;
+  return !(translatorType === "llm" && (await getLLMCache(html)) !== null);
+}
+
+/**
+ * Plays the notification sound configured for translation completion.
+ * 번역 완료 시 재생되도록 설정된 알림음을 재생합니다.
+ */
+function playTranslateEndSound(): void {
+  const audio = new Audio(sendSound);
+  audio.play().catch(() => {});
+}
+
+/**
+ * Applies the edittrans regex scripts to LLM-translated HTML.
+ * LLM으로 번역된 HTML에 edittrans 정규식 스크립트를 적용합니다.
+ *
+ * @param ctx - Engine dispatch context. / 엔진 전달 컨텍스트.
+ * @returns The processed HTML. / 처리된 HTML.
+ */
+async function translateHtmlWithLlm(
+  ctx: HtmlEngineContext,
+): Promise<string> {
+  const tr = ctx.translator || "en";
+  const from = ctx.translatorInputLanguage || "auto";
+  const r = await translateLLM(ctx.html, { to: tr, from: from, regenerate: ctx.regenerate });
+  if (ctx.playMessageOnTranslateEnd) {
+    playTranslateEndSound();
   }
 
-  const sql = await getSqlStorage();
-  const translatorSettings = await sql.setting.getMany([
-    "translatorType",
-    "translator",
-    "translatorInputLanguage",
-    "playMessageOnTranslateEnd",
-    "htmlTranslation",
-    "combineTranslation",
-  ]);
-  const translatorType = translatorSettings.translatorType ?? "google";
-  const translator = translatorSettings.translator ?? "";
-  const DoingChat = get(doingChat);
-  if (DoingChat) {
-    const experimentalTranslator =
-      translatorType === "llm" ||
-      translatorType === "deepl" ||
-      translatorType === "deeplX";
-    if (experimentalTranslator) {
-      if (
-        !(
-          translatorType === "llm" &&
-          (await getLLMCache(html)) !== null
-        )
-      ) {
-        return html;
-      }
-    }
-  }
+  return await applyEdittransScripts(r, ctx.target.charArg, ctx.target.alwaysExistChar, {
+    chatID: ctx.target.chatID,
+    chatTarget: ctx.target.chatTarget,
+  });
+}
 
-  if (translatorType === "llm") {
-    const tr = translator || "en";
-    const from = translatorSettings.translatorInputLanguage || "auto";
-    const r = await translateLLM(html, { to: tr, from: from, regenerate });
-    if (translatorSettings.playMessageOnTranslateEnd) {
-      const audio = new Audio(sendSound);
-      audio.play().catch(() => {});
-    }
+/**
+ * Translates HTML with the offline Bergamot engine and applies edittrans
+ * regex scripts.
+ * 오프라인 Bergamot 엔진으로 HTML을 번역하고 edittrans 정규식 스크립트를
+ * 적용합니다.
+ *
+ * @param ctx - Engine dispatch context. / 엔진 전달 컨텍스트.
+ * @returns The processed HTML. / 처리된 HTML.
+ */
+async function translateHtmlWithBergamot(
+  ctx: HtmlEngineContext,
+): Promise<string> {
+  const presetFields = await readPresetFields("aiModel");
+  const from = (presetFields?.aiModel ?? "").startsWith("novellist")
+    ? "ja"
+    : "en";
+  const to = ctx.translator || "en";
 
-    return await applyEdittransRegex(
-      r,
-      charArg,
-      alwaysExistChar,
-      chatID,
-      chatTarget,
-    );
-  }
-  if (translatorType == "bergamot" && translatorSettings.htmlTranslation) {
-    const activePreset = await sql.preset.active.get();
-    const presetFields = activePreset
-      ? await activePreset.get("aiModel")
-      : await (async () => {
-          const first = await sql.preset.list({ offset: 0, limit: 1 });
-          return first.length > 0
-            ? await sql.preset.read(first[0].id, "aiModel")
-            : null;
-        })();
-    const from = (presetFields?.aiModel ?? "").startsWith("novellist")
-      ? "ja"
-      : "en";
-    const to = translator || "en";
+  const translateNow = await loadBergamotTranslate();
+  const translated = await translateNow(ctx.html, from, to, true);
 
-    if (!bergamotTranslate) {
-      const bergamotTranslator = await import("./bergamotTranslator");
-      bergamotTranslate = bergamotTranslator.bergamotTranslate;
-    }
-    const translateNow = bergamotTranslate;
+  return await applyEdittransScripts(
+    translated,
+    ctx.target.charArg,
+    ctx.target.alwaysExistChar,
+    { chatID: ctx.target.chatID, chatTarget: ctx.target.chatTarget },
+  );
+}
 
-    return await applyEdittransRegex(
-      await translateNow(html, from, to, true),
-      charArg,
-      alwaysExistChar,
-      chatID,
-      chatTarget,
-    );
-  }
-  const dom = new DOMParser().parseFromString(html, "text/html");
-  console.log(html);
+/** Mutable state of the super-chunked translation buffer.
+ * 슈퍼 청크 번역 버퍼의 가변 상태입니다. */
+interface ChunkTranslator {
+  push(node: Node, text: string): Promise<void>;
+  flush(force?: boolean, additionalLength?: number): Promise<void>;
+}
 
-  let promises: Promise<void>[] = [];
-  const superChunked = needSuperChunkedTranslate(translatorType);
-  let translationChunks: { node: Node; text: string }[] = [];
-  let translationChunkLength = 0;
+/**
+ * Creates the super-chunk translator that buffers small text nodes and
+ * translates them in batches.
+ * 작은 텍스트 노드를 버퍼링하여 일괄 번역하는 슈퍼 청크 번역기를
+ * 생성합니다.
+ *
+ * @param reverse - Whether to translate back to the source language. / 원본 언어로 되번역할지 여부.
+ * @param superChunked - Whether super-chunking is enabled. / 슈퍼 청크 사용 여부.
+ * @returns The chunk translator interface. / 청크 번역기 인터페이스.
+ */
+function createChunkTranslator(
+  reverse: boolean,
+  superChunked: boolean,
+): ChunkTranslator {
+  let chunks: { node: Node; text: string }[] = [];
+  let chunkLength = 0;
 
-  async function translateTranslationChunks(
-    force: boolean = false,
-    additionalChunkLength = 0,
-  ) {
-    if (translationChunks.length === 0 || !superChunked) return;
+  async function flush(force = false, additionalLength = 0) {
+    if (chunks.length === 0 || !superChunked) return;
 
-    if (!force && translationChunkLength + additionalChunkLength < 5000) return;
+    if (!force && chunkLength + additionalLength < 5000) return;
 
-    const currentChunk = translationChunks;
-    translationChunks = [];
-    translationChunkLength = 0;
+    const currentChunk = chunks;
+    chunks = [];
+    chunkLength = 0;
     const text = currentChunk.map((chunk) => chunk.text).join("\n■\n");
 
     const translated = await translate(text, reverse);
@@ -524,472 +795,380 @@ export async function translateHTML(
     }
   }
 
-  async function translateNodeText(
-    node: Node,
-    reprocessDisplayScript: boolean = false,
+  async function push(node: Node, text: string) {
+    await flush(false, text.length + (chunks.length ? 3 : 0));
+    chunkLength += text.length + (chunks.length ? 3 : 0);
+    chunks.push({ node, text });
+  }
+
+  return { push, flush };
+}
+
+/**
+ * Translates the text of one DOM node, optionally re-running editdisplay
+ * scripts and replacing the node when the script changes the output.
+ * 하나의 DOM 노드 텍스트를 번역하며, 필요 시 editdisplay 스크립트를
+ * 다시 실행하고 스크립트 출력이 바뀌면 노드를 교체합니다.
+ *
+ * @param ctx - DOM translation context. / DOM 번역 컨텍스트.
+ * @param chunker - Super-chunk translator. / 슈퍼 청크 번역기.
+ * @param node - Node whose text is translated. / 텍스트를 번역할 노드.
+ * @param reprocessDisplayScript - Whether to re-run display scripts. / 표시 스크립트를 다시 실행할지 여부.
+ */
+async function translateNodeText(
+  ctx: DomTranslateContext,
+  chunker: ChunkTranslator,
+  node: Node,
+  reprocessDisplayScript = false,
+) {
+  const text = node.textContent;
+  if (!text || text.trim().length === 0) return;
+
+  if (ctx.superChunked) {
+    await chunker.push(node, text);
+    return;
+  }
+
+  const translateChunks = text.split(/\n\n+/g);
+  const translatedChunksPromises: Promise<string>[] = [];
+  for (const chunk of translateChunks) {
+    const translatedPromise = translate(chunk, ctx.reverse);
+    translatedChunksPromises.push(translatedPromise);
+  }
+
+  const translatedChunks = await Promise.all(translatedChunksPromises);
+  const translated = translatedChunks.join("\n\n");
+  if (!reprocessDisplayScript) {
+    node.textContent = translated;
+    return;
+  }
+
+  const { data: processedTranslated } = await processScriptFull(
+    ctx.alwaysExistChar,
+    translated,
+    "editdisplay",
+    ctx.chatID,
+    {},
+    ctx.chatTarget,
+  );
+  // If the translation is the same, don't replace the node
+  if (translated === processedTranslated) {
+    node.textContent = processedTranslated;
+    applyMarkdownToNode(node);
+    return;
+  }
+
+  // Replace the old node with the new one
+  const newNode = document.createElement(
+    node.nodeType === Node.TEXT_NODE ? "span" : node.nodeName,
+  );
+  newNode.innerHTML = processedTranslated;
+  node.parentNode?.replaceChild(newNode, node);
+  applyMarkdownToNode(newNode);
+}
+
+/** Elements whose children never trigger paragraph combining.
+ * 자식이 단락 결합을 유발하지 않는 요소들입니다. */
+const PARAGRAPH_BLACKLIST = [
+  "img",
+  "iframe",
+  "script",
+  "style",
+  "div",
+  "button",
+  "audio",
+  "video",
+];
+
+/**
+ * Rebuilds a `<p>` element from sentence-split translation when combining is
+ * enabled and no blacklisted child exists.
+ * 결합이 활성화되고 금지된 자식이 없을 때 단락 분할 번역으로 `<p>`
+ * 요소를 재구성합니다.
+ *
+ * @param ctx - DOM translation context. / DOM 번역 컨텍스트.
+ * @param chunker - Super-chunk translator. / 슈퍼 청크 번역기.
+ * @param node - Paragraph element to rebuild. / 재구성할 단락 요소.
+ * @returns True when the paragraph was handled. / 단락을 처리했으면 true.
+ */
+async function combineParagraphTranslation(
+  ctx: DomTranslateContext,
+  chunker: ChunkTranslator,
+  node: HTMLElement,
+): Promise<boolean> {
+  const children = Array.from(node.childNodes);
+  const hasBlacklistChild = children.some((child) =>
+    PARAGRAPH_BLACKLIST.includes(child.nodeName.toLowerCase()),
+  );
+  if (hasBlacklistChild) return false;
+  if (node.getAttribute("translate") === "no") return false;
+
+  const text = getNodetextToSentence(node);
+  const sentences = text.split("\n");
+  if (sentences.length > 1) {
+    // Multiple sentences seperated by <br> tags
+    // reconstruct the p tag
+    node.innerHTML = "";
+    for (const sentence of sentences) {
+      const newNode = document.createElement("span");
+      newNode.textContent = sentence;
+      node.appendChild(newNode);
+      await translateNodeText(ctx, chunker, newNode, true);
+      node.appendChild(document.createElement("br"));
+    }
+  } else {
+    // Single sentence
+    node.innerHTML = sentences[0];
+    await translateNodeText(ctx, chunker, node, true);
+  }
+  return true;
+}
+
+/**
+ * Translates an element node: scripts and styles are skipped, paragraphs may
+ * be combined, and children are walked recursively.
+ * 요소 노드를 번역합니다: 스크립트와 스타일은 건너뛰고, 단락은 결합될
+ * 수 있으며, 자식은 재귀적으로 순회합니다.
+ *
+ * @param ctx - DOM translation context. / DOM 번역 컨텍스트.
+ * @param chunker - Super-chunk translator. / 슈퍼 청크 번역기.
+ * @param node - Element node to translate. / 번역할 요소 노드.
+ */
+async function translateElementNode(
+  ctx: DomTranslateContext,
+  chunker: ChunkTranslator,
+  node: Node,
+): Promise<void> {
+  //skip if it's a script or style tag
+  const nodeName = node.nodeName.toLowerCase();
+  if (nodeName === "script" || nodeName === "style") {
+    return;
+  }
+
+  // combineTranslation feature
+  if (
+    ctx.combineTranslation &&
+    nodeName === "p" &&
+    node instanceof HTMLElement
   ) {
-    const text = node.textContent;
-    if (text !== null && text.trim().length !== 0) {
-      if (superChunked) {
-        await translateTranslationChunks(
-          false,
-          text.length + (translationChunks.length ? 3 : 0),
-        );
-        translationChunkLength +=
-          text.length + (translationChunks.length ? 3 : 0);
-        translationChunks.push({ node, text });
-        return;
-      }
-
-      const translateChunks = text.split(/\n\n+/g);
-      const translatedChunksPromises: Promise<string>[] = [];
-      for (const chunk of translateChunks) {
-        const translatedPromise = translate(chunk, reverse);
-        translatedChunksPromises.push(translatedPromise);
-      }
-
-      const translatedChunks = await Promise.all(translatedChunksPromises);
-      const translated = translatedChunks.join("\n\n");
-      if (!reprocessDisplayScript) {
-        node.textContent = translated;
-        return;
-      }
-
-      const { data: processedTranslated } = await processScriptFull(
-        alwaysExistChar,
-        translated,
-        "editdisplay",
-        chatID,
-        {},
-        chatTarget,
-      );
-      // If the translation is the same, don't replace the node
-      if (translated == processedTranslated) {
-        node.textContent = processedTranslated;
-        applyMarkdownToNode(node);
-        return;
-      }
-
-      // Replace the old node with the new one
-      const newNode = document.createElement(
-        node.nodeType === Node.TEXT_NODE ? "span" : node.nodeName,
-      );
-      newNode.innerHTML = processedTranslated;
-      node.parentNode?.replaceChild(newNode, node);
-      applyMarkdownToNode(newNode);
+    if (await combineParagraphTranslation(ctx, chunker, node)) {
+      return;
     }
   }
 
-  // Recursive function to translate all text nodes
-  async function translateNode(node: Node, parent?: Node): Promise<void> {
-    if (node.nodeType === Node.TEXT_NODE) {
-      // Translate the text content of the node
-      if (node.textContent && parent) {
-        const parentName = parent.nodeName.toLowerCase();
-        if (parentName === "script" || parentName === "style") return;
-
-        if (promises.length > 10) {
-          await Promise.all(promises);
-          promises = [];
-        }
-        if (superChunked) await translateNodeText(node);
-        else promises.push(translateNodeText(node));
-      }
-    } else if (node.nodeType === Node.ELEMENT_NODE) {
-      // Translate child nodes
-      //skip if it's a script or style tag
-      if (
-        node.nodeName.toLowerCase() === "script" ||
-        node.nodeName.toLowerCase() === "style"
-      ) {
-        return;
-      }
-
-      // combineTranslation feature
-      if (
-        translatorSettings.combineTranslation &&
-        node.nodeName.toLowerCase() === "p" &&
-        node instanceof HTMLElement
-      ) {
-        const children = Array.from(node.childNodes);
-        const blacklist = [
-          "img",
-          "iframe",
-          "script",
-          "style",
-          "div",
-          "button",
-          "audio",
-          "video",
-        ];
-        const hasBlacklistChild = children.some((child) =>
-          blacklist.includes(child.nodeName.toLowerCase()),
-        );
-        if (
-          !hasBlacklistChild &&
-          (node as Element)?.getAttribute("translate") !== "no"
-        ) {
-          const text = getNodetextToSentence(node);
-          const sentences = text.split("\n");
-          if (sentences.length > 1) {
-            // Multiple sentences seperated by <br> tags
-            // reconstruct the p tag
-            node.innerHTML = "";
-            for (const sentence of sentences) {
-              const newNode = document.createElement("span");
-              newNode.textContent = sentence;
-              node.appendChild(newNode);
-              await translateNodeText(newNode, true);
-              node.appendChild(document.createElement("br"));
-            }
-          } else {
-            // Single sentence
-            node.innerHTML = sentences[0];
-            await translateNodeText(node, true);
-          }
-          return;
-        }
-      }
-
-      for (const child of Array.from(node.childNodes)) {
-        if (
-          node.nodeType === Node.ELEMENT_NODE &&
-          (node as Element)?.getAttribute("translate") === "no"
-        ) {
-          continue;
-        }
-
-        await translateNode(child, node);
-      }
-    }
+  if (node instanceof Element && node.getAttribute("translate") === "no") {
+    return;
   }
+
+  for (const child of Array.from(node.childNodes)) {
+    await translateNode(ctx, child, node, chunker);
+  }
+}
+
+/**
+ * Translates a text node that sits directly under a translatable parent,
+ * batching pending promises to limit concurrency.
+ * 번역 가능한 부모 요소 directo에 있는 텍스트 노드를 번역하며, 병렬
+ * 제어를 위해 대기 중 프로미스를 일괄 처리합니다.
+ *
+ * @param ctx - DOM translation context. / DOM 번역 컨텍스트.
+ * @param chunker - Super-chunk translator. / 슈퍼 청크 번역기.
+ * @param node - Text node to translate. / 번역할 텍스트 노드.
+ * @param parent - Parent node of the text node. / 텍스트 노드의 부모 노드.
+ */
+async function translateRootTextNode(
+  ctx: DomTranslateContext,
+  chunker: ChunkTranslator,
+  node: Node,
+  parent: Node | undefined,
+): Promise<void> {
+  if (!node.textContent || !parent) return;
+
+  const parentName = parent.nodeName.toLowerCase();
+  if (parentName === "script" || parentName === "style") return;
+
+  if (ctx.promises.length > 10) {
+    await Promise.all(ctx.promises);
+    ctx.promises = [];
+  }
+  if (ctx.superChunked) await translateNodeText(ctx, chunker, node);
+  else ctx.promises.push(translateNodeText(ctx, chunker, node));
+}
+
+/**
+ * Recursively translates all text nodes of the DOM tree.
+ * DOM 트리의 모든 텍스트 노드를 재귀적으로 번역합니다.
+ *
+ * @param ctx - DOM translation context. / DOM 번역 컨텍스트.
+ * @param node - Current node. / 현재 노드.
+ * @param parent - Parent node, if any. / 부모 노드(있는 경우).
+ * @param chunker - Super-chunk translator. / 슈퍼 청크 번역기.
+ */
+async function translateNode(
+  ctx: DomTranslateContext,
+  node: Node,
+  parent: Node | undefined,
+  chunker: ChunkTranslator,
+): Promise<void> {
+  if (node.nodeType === Node.TEXT_NODE) {
+    // Translate the text content of the node
+    await translateRootTextNode(ctx, chunker, node, parent);
+    return;
+  }
+  if (node.nodeType === Node.ELEMENT_NODE) {
+    // Translate child nodes
+    await translateElementNode(ctx, chunker, node);
+  }
+}
+
+/**
+ * Walks the parsed DOM, translates every text node, and serializes the
+ * result back to HTML with edittrans scripts applied.
+ * 파싱된 DOM을 순회하여 모든 텍스트 노드를 번역하고, edittrans 스크립트를
+ * 적용한 결과를 다시 HTML로 직렬화합니다.
+ *
+ * @param html - Source HTML. / 원본 HTML.
+ * @param ctx - DOM translation context. / DOM 번역 컨텍스트.
+ * @returns The translated HTML. / 번역된 HTML.
+ */
+async function translateHtmlDom(
+  html: string,
+  ctx: DomTranslateContext,
+): Promise<string> {
+  const dom = new DOMParser().parseFromString(html, "text/html");
+  console.log(html);
+
+  const chunker = createChunkTranslator(ctx.reverse, ctx.superChunked);
 
   // Start translation from the body element
-  await translateNode(dom.body);
+  await translateNode(ctx, dom.body, undefined, chunker);
 
-  await translateTranslationChunks(true, 0);
+  await chunker.flush(true, 0);
 
-  await Promise.all(promises);
+  await Promise.all(ctx.promises);
   // Serialize the DOM back to HTML
   const serializer = new XMLSerializer();
   let translatedHTML = serializer.serializeToString(dom);
   // Remove the outer <html|body|head> tags
   translatedHTML = translatedHTML.replace(/<\/?(html|body|head)[^>]*>/g, "");
 
-  translatedHTML = await applyEdittransRegex(
-    translatedHTML,
-    charArg,
-    alwaysExistChar,
-    chatID,
-    chatTarget,
-  );
-
   // console.log(html)
   // console.log(translatedHTML)
   // Return the translated HTML, excluding the outer <body> tags if needed
-  return translatedHTML;
+  return await applyEdittransScripts(
+    translatedHTML,
+    ctx.charArg,
+    ctx.alwaysExistChar,
+    { chatID: ctx.chatID, chatTarget: ctx.chatTarget },
+  );
 }
 
 function needSuperChunkedTranslate(translatorType: string) {
   return translatorType === "deeplX";
 }
 
-//TODO arg.to 와 arg.from는 언어 이름인데 따로 타입으로 정의해야할 듯
-async function translateLLM(
-  text: string,
-  arg: {
-    to: string;
-    from: string;
-    regenerate?: boolean;
-    translatorNote?: string;
-  },
+/**
+ * Dispatches HTML translation to the configured engine.
+ * HTML 번역을 설정된 엔진으로 전달합니다.
+ *
+ * @param ctx - Engine dispatch context. / 엔진 전달 컨텍스트.
+ * @returns The translated HTML. / 번역된 HTML.
+ */
+async function translateHtmlByEngine(
+  ctx: HtmlEngineContext,
 ): Promise<string> {
-  if (!arg.regenerate) {
-    const cacheMatch = await LLMCacheStorage.getItem<string>(text);
-    if (cacheMatch !== null) return cacheMatch as string;
+  if (ctx.translatorType === "llm") {
+    return await translateHtmlWithLlm(ctx);
+  }
+  if (ctx.translatorType === "bergamot" && ctx.htmlTranslation) {
+    return await translateHtmlWithBergamot(ctx);
   }
 
-  //TODO 문법 정의하는 곳에 넣기
-  const styleDecodeRegex = /\<risu-style\>(.+?)\<\/risu-style\>/gms;
-  const styleDecodes: string[] = [];
-  text = text.replace(styleDecodeRegex, (match, p1) => {
-    styleDecodes.push(p1);
-    return `<style-data style-index="${styleDecodes.length - 1}"></style-data>`;
-  });
-
-  // const db = appSettings;
-  let translatorNote = "";
-  console.log(arg.translatorNote);
-  if (arg.translatorNote) translatorNote = arg.translatorNote;
-  else {
-    const activeChaId = activeSelection.chaId;
-    if (activeChaId) {
-      const sql = await getSqlStorage();
-      try {
-        const currentChar = await sql.character.read(
-          activeChaId,
-          "type",
-          "translatorNote",
-        );
-        translatorNote =
-          currentChar.type === "character"
-            ? (currentChar.translatorNote ?? "")
-            : "";
-      } catch {
-        translatorNote = "";
-      }
-    } else translatorNote = "";
-  }
-
-  console.log(translatorNote);
-
-  let formated: OpenAIChat[] = [];
-  const preset = await getCurrentTranslatorPreset();
-  let prompt = preset.prompt || defaultTranslatorPrompt;
-  const parsedPrompt = parseChatML(
-    prompt
-      .replaceAll("{{slot::from}}", arg.from)
-      .replaceAll("{{slot}}", arg.to)
-      .replaceAll("{{solt::content}}", text)
-      .replaceAll("{{slot::content}}", text)
-      .replaceAll("{{slot::tnote}}", translatorNote),
-  );
-  if (parsedPrompt) formated = parsedPrompt;
-  else {
-    prompt = prompt
-      .replaceAll("{{slot}}", arg.to)
-      .replaceAll("{{slot::tnote}}", translatorNote)
-      .replaceAll("{{slot::from}}", arg.from);
-    formated = [
-      {
-        role: "system",
-        content: prompt,
-      },
-      {
-        role: "user",
-        content: text,
-      },
-    ];
-  }
-  const rq = await requestChatData(
-    {
-      formated,
-      bias: {},
-      useStreaming: false,
-      noMultiGen: true,
-      maxTokens: preset.maxResponse,
-    },
-    "translate",
-  );
-
-  if (rq.type === "fail") {
-    alertError(rq.result);
-    return text;
-  }
-  if (rq.type === "streaming" || rq.type === "multiline") {
-    alertError("Unexpected response type");
-    return text;
-  }
-  const result = rq.result
-    .replace(/<style-data style-index="(\d+)" ?\/?>/g, (match, p1) => {
-      return styleDecodes[parseInt(p1)] ?? "";
-    })
-    .replace(/<\/style-data>/g, "");
-  await LLMCacheStorage.setItem(text, result);
-  return result;
+  const domCtx: DomTranslateContext = {
+    ...ctx.target,
+    reverse: ctx.reverse,
+    combineTranslation: ctx.combineTranslation ?? false,
+    superChunked: needSuperChunkedTranslate(ctx.translatorType),
+    promises: [],
+  };
+  return await translateHtmlDom(ctx.html, domCtx);
 }
 
-export async function getLLMCache(text: string): Promise<string | null> {
-  return await LLMCacheStorage.getItem(text);
-}
+/**
+ * Translates the human-readable text of an HTML document with the configured
+ * engine, preserving markup and applying character edittrans regex scripts.
+ * 설정된 엔진으로 HTML 문서의 사람이 읽는 텍스트를 번역하며, 마크업을
+ * 보존하고 캐릭터 edittrans 정규식 스크립트를 적용합니다.
+ *
+ * @param args - Positional arguments: html, reverse, charArg, chatID, regenerate, chatTarget. / 위치 인자: html, reverse, charArg, chatID, regenerate, chatTarget.
+ * @returns The translated HTML. / 번역된 HTML.
+ */
+export const translateHTML: TranslateHTMLFn = async (...args) => {
+  const html = args[0];
+  if (!html) return html;
 
-export async function searchLLMCache(
-  partialKey: string,
-): Promise<{ key: string; value: string }[]> {
-  const results: { key: string; value: string }[] = [];
-  await LLMCacheStorage.iterate<string, void>((value, key) => {
-    if (key.includes(partialKey)) results.push({ key, value });
-  });
-  return results;
-}
-
-export async function setLLMCache(key: string, value: string): Promise<void> {
-  await LLMCacheStorage.setItem(key, value);
-}
-
-export async function exportLLMCacheAsJSON(): Promise<Record<string, string>> {
-  const result: Record<string, string> = {};
-  await LLMCacheStorage.iterate<string, void>((value, key) => {
-    result[key] = value;
-  });
-  return result;
-}
-
-export async function importLLMCacheFromJSON(
-  data: Record<string, string>,
-): Promise<{ count: number; failed: number }> {
-  let count = 0;
-  let failed = 0;
-  for (const [key, value] of Object.entries(data)) {
-    try {
-      await LLMCacheStorage.setItem(key, value);
-      count++;
-    } catch {
-      failed++;
-    }
-  }
-
-  return { count, failed };
-}
-
-export async function clearLLMCache(): Promise<void> {
-  await LLMCacheStorage.clear();
-}
-
-interface pEdittransScript {
-  script: customscript;
-  flag: string;
-  order: number;
-  actions: string[];
-}
-
-export async function applyEdittransRegex(
-  text: string,
-  charArg: simpleCharacterArgument | string,
-  alwaysExistChar:
-    | CharacterFields
-    | character
-    | groupChat
-    | simpleCharacterArgument,
-  chatID = -1,
-  chatTarget?: ChatExecutionTarget,
-): Promise<string> {
-  if (charArg === "") return text;
-
-  const activeChaId = activeSelection.chaId;
-  const activeChatId = activeSelection.chatId;
+  const charArg = args[2] ?? "";
   const sql = await getSqlStorage();
-  const [presetFields, targetCharacter, targetChat] = await Promise.all([
-    (async () => {
-      const active = await sql.preset.active.get();
-      if (active) return await active.get("regex");
-      const first = await sql.preset.list({ offset: 0, limit: 1 });
-      if (first.length === 0) return null;
-      return await sql.preset.read(first[0].id, "regex");
-    })(),
-    chatTarget && activeChaId === chatTarget.characterId
-      ? readTranslationCharacter(activeChaId)
-      : Promise.resolve(undefined),
-    chatTarget && activeChatId && activeChatId === chatTarget.chatId
-      ? sql.chat.read(activeChatId, "modules").catch(() => undefined)
-      : Promise.resolve(undefined),
-  ] as const);
-  const moduleCharacter =
-    targetCharacter ??
-    (alwaysExistChar.type === "simple" ? undefined : alwaysExistChar);
-  let scripts: customscript[] = [];
-  scripts = (presetFields?.regex ?? [])
-    .concat(
-      (await getModuleRegexScripts(moduleCharacter, undefined, targetChat)) ??
-        [],
-    )
-    .concat(alwaysExistChar?.customscript ?? []);
-
-  const parsedScripts: pEdittransScript[] = [];
-  let orderChanged = false;
-
-  for (const script of scripts) {
-    if (script.type !== "edittrans") continue;
-
-    if (!script.in) continue;
-
-    let flag = "g";
-    if (script.ableFlag) flag = script.flag || "g";
-
-    let order = 0;
-    const actions: string[] = [];
-
-    //parse custom flags, same as processScriptFull
-    flag = flag.replace(/<(.+?)>/g, (v: string, p1: string) => {
-      const meta = p1.split(",").map((v) => v.trim());
-      for (const m of meta) {
-        if (m.startsWith("order ")) {
-          order = parseInt(m.substring(6));
-          orderChanged = true;
-        } else actions.push(m);
-      }
-
-      return "";
-    });
-
-    if (actions.includes("move_top") || actions.includes("move_bottom")) {
-      flag = flag.replace("g", "");
-    } //temperary fix
-
-    //remove unsupported flag
-    flag = flag.trim().replace(/[^dgimsuvy]/g, "");
-
-    //remove repeated flags
-    flag = flag
-      .split("")
-      .filter((v, i, a) => a.indexOf(v) === i)
-      .join("");
-
-    if (flag.length === 0) flag = "u";
-
-    parsedScripts.push({ script, flag, order, actions });
+  const translatorSettings = await sql.setting.getMany([
+    "translatorType",
+    "translator",
+    "translatorInputLanguage",
+    "playMessageOnTranslateEnd",
+    "htmlTranslation",
+    "combineTranslation",
+  ]);
+  const translatorType = translatorSettings.translatorType ?? "google";
+  if (await shouldSkipWhileChatting(translatorType, html)) {
+    return html;
   }
 
-  if (orderChanged) parsedScripts.sort((a, b) => b.order - a.order); //sort by order
+  const target: HtmlTranslationTarget = {
+    charArg,
+    alwaysExistChar: await resolveAlwaysExistChar(charArg, args[5]),
+    chatID: args[3] ?? -1,
+    chatTarget: args[5],
+  };
 
-  for (const pscript of parsedScripts) {
-    try {
-      const script = pscript.script;
+  return await translateHtmlByEngine({
+    html,
+    reverse: args[1],
+    translatorType,
+    translator: translatorSettings.translator ?? "",
+    translatorInputLanguage: translatorSettings.translatorInputLanguage,
+    playMessageOnTranslateEnd: translatorSettings.playMessageOnTranslateEnd,
+    htmlTranslation: translatorSettings.htmlTranslation,
+    combineTranslation: translatorSettings.combineTranslation,
+    regenerate: args[4] ?? false,
+    target,
+  });
+};
 
-      let input = script.in;
-      if (pscript.actions.includes("cbs")) {
-        input = risuChatParser(input, { chatID: chatID });
-      }
-
-      const reg = new RegExp(input, pscript.flag);
-      const outScript = script.out.replaceAll("$n", "\n");
-
-      if (
-        pscript.actions.includes("move_top") ||
-        pscript.actions.includes("move_bottom")
-      ) {
-        const isGlobal = pscript.flag.includes("g");
-        const matchAll = isGlobal ? text.matchAll(reg) : [text.match(reg)];
-        text = text.replace(reg, "");
-        for (const matched of matchAll) {
-          if (matched) {
-            const inData = matched[0];
-            const out = outScript
-              .replace(/(?<!\$)\$[0-9]+/g, (v) => {
-                const index = parseInt(v.substring(1));
-                if (index < matched.length) return matched[index];
-
-                return v;
-              })
-              .replace(/\$\&/g, inData)
-              //kept identical to processScriptFull, where parseInt on a group name never resolves
-              .replace(/(?<!\$)\$<([^>]+)>/g, (v) => {
-                const groupName = parseInt(v.substring(2, v.length - 1));
-                if (matched.groups && matched.groups[groupName]) {
-                  return matched.groups[groupName];
-                }
-
-                return v;
-              });
-            if (pscript.actions.includes("move_top")) text = out + "\n" + text;
-            else text = text + "\n" + out;
-          }
-        }
-      } else text = text.replace(reg, outScript);
-    } catch (error) {
-      console.error(error);
-    }
-  }
-
-  return text;
+/** Positional arguments accepted by `applyEdittransRegex`.
+ * `applyEdittransRegex`가 받는 위치 인자입니다. */
+interface ApplyEdittransFn {
+  (
+    text: string,
+    charArg: simpleCharacterArgument | string,
+    alwaysExistChar: TranslationCharacter,
+    chatID?: number,
+    chatTarget?: ChatExecutionTarget,
+  ): Promise<string>;
 }
+
+/**
+ * Applies the character's edittrans regex scripts to translated text.
+ * 캐릭터의 edittrans 정규식 스크립트를 번역된 텍스트에 적용합니다.
+ *
+ * @param text - Translated text. / 번역된 텍스트.
+ * @param charArg - Character argument; empty string skips processing. / 캐릭터 인자; 빈 문자열이면 처리를 건너뜁니다.
+ * @param alwaysExistChar - Character used for module scripts. / 모듈 스크립트에 사용되는 캐릭터.
+ * @param chatID - Chat ID used by the cbs action. / cbs 액션이 사용하는 채팅 ID.
+ * @param chatTarget - Optional chat execution target. / 선택적 채팅 실행 대상.
+ * @returns The transformed text. / 변환된 텍스트.
+ */
+export const applyEdittransRegex: ApplyEdittransFn = async (...args) => {
+  return await applyEdittransScripts(args[0], args[1], args[2], {
+    chatID: args[3] ?? -1,
+    chatTarget: args[4],
+  });
+};
