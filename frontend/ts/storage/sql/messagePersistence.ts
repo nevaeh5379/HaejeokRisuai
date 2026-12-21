@@ -2,6 +2,12 @@ import { v4 as uuidv4 } from "uuid";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import { getSqlStorage } from "./sqlStorageFactory";
 
+function generateUniqueMessageId(usedIds: Set<string>): string {
+  let candidate = uuidv4();
+  while (usedIds.has(candidate)) candidate = uuidv4();
+  return candidate;
+}
+
 /**
  * Persists messages for a newly created chat directly through {@link ISqlStorage.message}.
  *
@@ -39,8 +45,7 @@ export async function persistNewChatsMessages(
       const message = messages[position];
       let messageId = message.chatId;
       if (!messageId || usedIds.has(messageId)) {
-        do messageId = uuidv4();
-        while (usedIds.has(messageId));
+        messageId = generateUniqueMessageId(usedIds);
         message.chatId = messageId;
       }
       usedIds.add(messageId);
@@ -60,7 +65,7 @@ export async function saveChatMessage(
   message: Message,
 ): Promise<void> {
   message.chatId ||= uuidv4();
-  let position = 0;
+  let position: number;
 
   try {
     const storage = await getSqlStorage();
@@ -87,50 +92,72 @@ export async function saveChatMessage(
  * @param previousMessageIds - Earlier message IDs used to detect removed messages.
  * @param requireDurable - Rethrows errors when callers require confirmed persistence.
  */
+function collectCurrentMessageIds(msgs: Message[]): Set<string> {
+  const currentIds = new Set<string>();
+  for (const message of msgs) {
+    const id = (message.chatId ||= uuidv4());
+    currentIds.add(id);
+  }
+  return currentIds;
+}
+
+function existingItemCovered(
+  item: Message,
+  currentIds: Set<string>,
+): boolean {
+  return (
+    typeof item.chatId === "string" &&
+    item.chatId.length > 0 &&
+    currentIds.has(item.chatId)
+  );
+}
+
+function buildPositionById(
+  msgs: Message[],
+  existing: Message[],
+  currentIds: Set<string>,
+): Map<string, number> {
+  const positionById = new Map<string, number>();
+  const coversExisting =
+    existing.length > 0 &&
+    existing.every((item) => existingItemCovered(item, currentIds));
+  const source = coversExisting ? msgs : existing;
+  for (let index = 0; index < source.length; index++) {
+    const id = source[index].chatId;
+    if (id) positionById.set(id, index);
+  }
+  return positionById;
+}
+
+function buildMessageUpserts(
+  msgs: Message[],
+  positionById: Map<string, number>,
+  existingLength: number,
+): Array<{ message: Message; position: number }> {
+  let nextPosition = existingLength;
+  return msgs.map((message) => {
+    const id = (message.chatId ||= uuidv4());
+    let position = positionById.get(id);
+    if (position === undefined) {
+      position = nextPosition++;
+      positionById.set(id, position);
+    }
+    return { message, position };
+  });
+}
+
 export async function commitChatMessages(
   chatId: string,
   msgs: Message[],
   previousMessageIds: string[] = [],
   requireDurable = false,
 ): Promise<void> {
-  const currentIds = new Set<string>();
-  for (const message of msgs) {
-    const id = (message.chatId ||= uuidv4());
-    currentIds.add(id);
-  }
+  const currentIds = collectCurrentMessageIds(msgs);
   try {
     const storage = await getSqlStorage();
     const existing = await storage.message.list(chatId, { mode: "full" });
-    const positionById = new Map<string, number>();
-    const coversExisting =
-      existing.length > 0 &&
-      existing.every(
-        (item) =>
-          typeof item.chatId === "string" &&
-          item.chatId.length > 0 &&
-          currentIds.has(item.chatId),
-      );
-    if (coversExisting) {
-      for (let index = 0; index < msgs.length; index++) {
-        const id = msgs[index].chatId;
-        if (id) positionById.set(id, index);
-      }
-    } else {
-      for (let index = 0; index < existing.length; index++) {
-        const id = existing[index].chatId;
-        if (id) positionById.set(id, index);
-      }
-    }
-    let nextPosition = existing.length;
-    const upserts = msgs.map((m) => {
-      const id = (m.chatId ||= uuidv4());
-      let position = positionById.get(id);
-      if (position === undefined) {
-        position = nextPosition++;
-        positionById.set(id, position);
-      }
-      return { message: m, position };
-    });
+    const positionById = buildPositionById(msgs, existing, currentIds);
+    const upserts = buildMessageUpserts(msgs, positionById, existing.length);
     const removedIds = previousMessageIds.filter((id) => !currentIds.has(id));
 
     for (const { message, position } of upserts) {
@@ -216,7 +243,7 @@ export async function deleteChatMessages(
   chatId: string,
   messageIds: string[],
 ): Promise<void> {
-  if (!messageIds || messageIds.length === 0) return;
+  if (messageIds.length === 0) return;
   try {
     const storage = await getSqlStorage();
     for (const id of messageIds) {

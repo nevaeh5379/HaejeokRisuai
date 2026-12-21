@@ -5,23 +5,18 @@ import {
   type SqlCommitResult,
 } from "./sqlCommit";
 import { beginSave } from "./saveActivity.svelte";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 type SqlCommitStorage = Pick<ISqlStorage, "commit" | "getRevision">;
 
 const storageQueues = new WeakMap<SqlCommitStorage, Promise<void>>();
 
 function conflictRevision(error: unknown): number | null {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "currentRevision" in error &&
-    Number.isSafeInteger(
-      (error as { currentRevision?: unknown }).currentRevision,
-    )
-  ) {
-    return (error as { currentRevision: number }).currentRevision;
+  if (typeof error !== "object" || error === null) return null;
+  const current = objectProperty(error, "currentRevision");
+  if (typeof current === "number" && Number.isSafeInteger(current)) {
+    return current;
   }
-
   return null;
 }
 

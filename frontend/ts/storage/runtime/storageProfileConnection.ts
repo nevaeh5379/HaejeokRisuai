@@ -1,4 +1,5 @@
 import { isCapacitor, isNodeServer, isTauri } from "../../core/platform";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { NodeStorage } from "../files/nodeStorage";
 import { createRemoteNodeApiClient } from "./nodeApiClient";
 import type { NodeApiClient } from "@risuai/storage-remote/nodeApiClient";
@@ -7,6 +8,17 @@ import {
   type RemoteStorageProfile,
   type StorageProfilePlatform,
 } from "./storageProfile";
+
+/**
+ * Reads the current page protocol from the global location object.
+ * 전역 위치 객체에서 현재 페이지 프로토콜을 읽습니다.
+ */
+function readPageProtocol(): string | undefined {
+  const location = objectProperty(globalThis, "location");
+  if (location === null || typeof location !== "object") return undefined;
+  const protocol = objectProperty(location, "protocol");
+  return typeof protocol === "string" ? protocol : undefined;
+}
 
 export function getCurrentStorageProfilePlatform(): StorageProfilePlatform {
   if (isNodeServer) return "node";
@@ -29,7 +41,7 @@ export async function connectRemoteStorageProfile(options: {
   const profile = StorageProfileFactory.remote(options.baseUrl, {
     allowInsecureHttp: options.allowInsecureHttp,
     platform,
-    pageProtocol: options.pageProtocol ?? globalThis.location?.protocol,
+    pageProtocol: options.pageProtocol ?? readPageProtocol(),
   });
   const apiClient = await createRemoteNodeApiClient(profile, platform);
   const storage = new NodeStorage(apiClient);

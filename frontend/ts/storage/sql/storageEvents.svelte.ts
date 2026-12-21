@@ -122,9 +122,10 @@ export function onStorageChanged(
     set = new Set();
     domainListeners.set(domain, set);
   }
-  set.add(listener);
+  const listenerSet = set;
+  listenerSet.add(listener);
   return () => {
-    set?.delete(listener);
+    listenerSet.delete(listener);
   };
 }
 
@@ -206,6 +207,21 @@ export function notifySettingChanged(...keys: string[]): void {
  * @param fn - Async operation performing one or more storage writes. 하나 이상의 저장소 쓰기를 수행하는 비동기 작업입니다.
  * @returns Resolved value of `fn`. `fn`의 반환값입니다.
  */
+async function flushBatchedNotifications(): Promise<void> {
+  const domains = [...pendingBatchedDomains];
+  const changedSettingKeys = [...pendingBatchedSettingKeys];
+  pendingBatchedDomains.clear();
+  pendingBatchedSettingKeys.clear();
+  const resetAllSettings = domains.includes("setting");
+  for (const domain of domains) {
+    await dispatchDomainAsync(domain);
+  }
+  if (resetAllSettings) return;
+  for (const key of changedSettingKeys) {
+    await dispatchSettingKeyAsync(key);
+  }
+}
+
 export async function batchStorageNotifications<T>(
   fn: () => Promise<T>,
 ): Promise<T> {
@@ -214,21 +230,7 @@ export async function batchStorageNotifications<T>(
     return await fn();
   } finally {
     batchDepth -= 1;
-    if (batchDepth === 0) {
-      const domains = [...pendingBatchedDomains];
-      const changedSettingKeys = [...pendingBatchedSettingKeys];
-      pendingBatchedDomains.clear();
-      pendingBatchedSettingKeys.clear();
-      const resetAllSettings = domains.includes("setting");
-      for (const domain of domains) {
-        await dispatchDomainAsync(domain);
-      }
-      if (!resetAllSettings) {
-        for (const key of changedSettingKeys) {
-          await dispatchSettingKeyAsync(key);
-        }
-      }
-    }
+    if (batchDepth === 0) await flushBatchedNotifications();
   }
 }
 

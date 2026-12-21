@@ -3,6 +3,7 @@ import {
   defaultMainPrompt,
 } from "@risuai/protocol/domain/defaultPrompts.ts";
 import type { DatabaseSettings as Database } from "@risuai/protocol/domain/database.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { normalizePromptTemplate } from "../../presets/promptTemplateNormalization";
 import {
   defaultBoolean,
@@ -61,32 +62,108 @@ const coreScalarDefaults = {
   proxyKey: defaultString(),
 };
 
+const coreScalarKeys = [
+  "apiType",
+  "openAIKey",
+  "mainPrompt",
+  "jailbreak",
+  "globalNote",
+  "temperature",
+  "maxContext",
+  "maxResponse",
+  "frequencyPenalty",
+  "PresensePenalty",
+  "aiModel",
+  "jailbreakToggle",
+  "loreBookDepth",
+  "loreBookToken",
+  "additionalPrompt",
+  "descriptionPrefix",
+  "forceReplaceUrl",
+  "language",
+  "swipe",
+  "translator",
+  "translatorMaxResponse",
+  "currentPluginProvider",
+  "zoomsize",
+  "customBackground",
+  "textgenWebUIStreamURL",
+  "textgenWebUIBlockingURL",
+  "autoTranslate",
+  "fullScreen",
+  "playMessage",
+  "iconsize",
+  "theme",
+  "uiTheme",
+  "autoHideAndroidNavigationBar",
+  "autoHideAndroidNavigationBarInSidebar",
+  "linuxWindowDecoration",
+  "linuxCsdSidebarOpacity",
+  "macosSidebarTransparency",
+  "macosNativeSidebarBlur",
+  "macosSidebarOpacity",
+  "subModel",
+  "waifuWidth",
+  "waifuWidth2",
+  "emotionPrompt",
+  "proxyKey",
+] as const;
+
 export type CoreValidatedDefaults = Required<
   Pick<Database, keyof typeof coreScalarDefaults | "characterOrder">
 >;
 
-export function normalizeCoreDatabaseSettings(data: Database): void {
+type CoreDatabaseTarget = {
+  [K in keyof typeof coreScalarDefaults]?: unknown;
+} & {
+  characterOrder?: unknown;
+  formatingOrder?: unknown;
+  pluginCustomStorage?: unknown;
+  promptTemplate?: unknown;
+  autoHideAndroidNavigationBarInSidebar?: unknown;
+  autoHideAndroidNavigationBar?: unknown;
+};
+
+type CoreScalarDefaults = ReturnType<typeof parseDefaults<typeof coreScalarDefaults>>;
+
+function applyCoreScalarDefaults(
+  data: CoreDatabaseTarget,
+  parsed: CoreScalarDefaults,
+): void {
+  for (const key of coreScalarKeys) {
+    data[key] = parsed[key];
+  }
+}
+
+export function normalizeCoreDatabaseSettings(
+  data: CoreDatabaseTarget,
+): void {
   const hadSidebarNavigationBarSetting =
     typeof data.autoHideAndroidNavigationBarInSidebar === "boolean";
   const legacyNavigationBarSetting = data.autoHideAndroidNavigationBar;
-  Object.assign(data, parseDefaults(coreScalarDefaults, data));
-  data.characterOrder ??= [];
+  const parsed = parseDefaults(coreScalarDefaults, data);
+  applyCoreScalarDefaults(data, parsed);
+  if (objectProperty(data, "characterOrder") == null) data.characterOrder = [];
   if (!hadSidebarNavigationBarSetting && legacyNavigationBarSetting === true) {
     data.autoHideAndroidNavigationBarInSidebar = true;
   }
 
-  data.formatingOrder ??= [
-    "main",
-    "description",
-    "personaPrompt",
-    "chats",
-    "lastChat",
-    "jailbreak",
-    "lorebook",
-    "globalNote",
-    "authorNote",
-  ];
-  data.pluginCustomStorage ??= {};
+  if (objectProperty(data, "formatingOrder") == null) {
+    data.formatingOrder = [
+      "main",
+      "description",
+      "personaPrompt",
+      "chats",
+      "lastChat",
+      "jailbreak",
+      "lorebook",
+      "globalNote",
+      "authorNote",
+    ];
+  }
+  if (objectProperty(data, "pluginCustomStorage") == null) {
+    data.pluginCustomStorage = {};
+  }
   if (Array.isArray(data.promptTemplate)) {
     data.promptTemplate = normalizePromptTemplate(data.promptTemplate) ?? [];
   } else data.promptTemplate = [];

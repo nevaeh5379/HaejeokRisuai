@@ -29,13 +29,28 @@ const MUTABLE_CHAT_UPDATE_KEYS: readonly (keyof ChatFields)[] = [
 ];
 
 function clonePlainValue(value: unknown): JsonValue {
-  if (value === null || typeof value !== "object") return value as JsonValue;
-  if (Array.isArray(value)) return value.map(clonePlainValue);
-  const copy: JsonObject = {};
-  for (const [k, v] of Object.entries(value as JsonObject)) {
-    copy[k] = clonePlainValue(v);
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    typeof value === "number"
+  ) {
+    return value;
   }
-  return copy;
+  if (Array.isArray(value)) {
+    const result: JsonValue[] = [];
+    for (const item of value) result.push(clonePlainValue(item));
+    return result;
+  }
+  if (typeof value === "object") {
+    const copy: JsonObject = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v === undefined) continue;
+      copy[k] = clonePlainValue(v);
+    }
+    return copy;
+  }
+  return null;
 }
 
 /**
@@ -49,7 +64,10 @@ function clonePlainValue(value: unknown): JsonValue {
  */
 export function snapshotChatFields(
   chat: Partial<ChatFields> | null | undefined,
-): Partial<ChatFields> {
+): Partial<ChatFields>;
+export function snapshotChatFields(
+  chat: Partial<ChatFields> | null | undefined,
+): unknown {
   if (!chat) return {};
   const snapshot: JsonObject = {};
   for (const key of MUTABLE_CHAT_UPDATE_KEYS) {
@@ -59,7 +77,7 @@ export function snapshotChatFields(
       snapshot[key] = clonePlainValue(value);
     }
   }
-  return snapshot as Partial<ChatFields>;
+  return snapshot;
 }
 
 /**
@@ -78,7 +96,11 @@ export function snapshotChatFields(
 export function diffChatUpdate(
   before: Partial<ChatFields> | null | undefined,
   after: Partial<ChatFields> | null | undefined,
-): ChatUpdate | null {
+): ChatUpdate | null;
+export function diffChatUpdate(
+  before: Partial<ChatFields> | null | undefined,
+  after: Partial<ChatFields> | null | undefined,
+): unknown {
   if (!after) return null;
   const patch: JsonObject = {};
   let hasChange = false;
@@ -89,9 +111,9 @@ export function diffChatUpdate(
     if (nextValue === undefined) continue;
     const prevValue = before?.[key];
     if (isEqual(prevValue, nextValue)) continue;
-    patch[key] = nextValue as JsonValue;
+    patch[key] = clonePlainValue(nextValue);
     hasChange = true;
   }
 
-  return hasChange ? (patch as ChatUpdate) : null;
+  return hasChange ? patch : null;
 }

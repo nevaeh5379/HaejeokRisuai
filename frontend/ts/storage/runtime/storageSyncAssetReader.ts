@@ -1,4 +1,5 @@
 import { Sha256 } from "@aws-crypto/sha256-js";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 import {
   compareStorageSyncAssetKeys,
@@ -39,21 +40,95 @@ function digestToHex(value: Uint8Array): string {
   return hex;
 }
 
+function invokeAssetMethod(
+  fn: unknown,
+  receiver: object,
+  args: readonly (string | number)[],
+): unknown {
+  if (typeof fn !== "function") {
+    throw new StorageSyncAssetReadError(
+      "This local asset backend cannot provide bounded reads. Migrate browser assets to OPFS before syncing.",
+      "bounded_asset_read_unsupported",
+    );
+  }
+  return Reflect.apply(fn, receiver, args);
+}
+
+function parseStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    throw new StorageSyncAssetReadError(
+      "Asset key listing returned an invalid value",
+      "invalid_asset_chunk",
+    );
+  }
+  const result: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") {
+      throw new StorageSyncAssetReadError(
+        "Asset key listing returned an invalid value",
+        "invalid_asset_chunk",
+      );
+    }
+    result.push(item);
+  }
+  return result;
+}
+
+function parseAssetSize(value: unknown): number {
+  if (typeof value !== "number") {
+    throw new StorageSyncAssetReadError(
+      "Asset size returned an invalid value",
+      "invalid_asset_range",
+    );
+  }
+  return value;
+}
+
+function parseAssetChunk(value: unknown): Uint8Array {
+  if (!(value instanceof Uint8Array)) {
+    throw new StorageSyncAssetReadError(
+      "Asset chunk returned an invalid value",
+      "invalid_asset_chunk",
+    );
+  }
+  return value;
+}
+
 export function createStorageSyncAssetReader(
   storage: unknown,
 ): StorageSyncAssetReader {
-  const candidate = storage as any;
+  if (storage === null || typeof storage !== "object") {
+    throw new StorageSyncAssetReadError(
+      "This local asset backend cannot provide bounded reads. Migrate browser assets to OPFS before syncing.",
+      "bounded_asset_read_unsupported",
+    );
+  }
+  const listSyncAssetKeys = objectProperty(storage, "listSyncAssetKeys");
+  const getSyncAssetSize = objectProperty(storage, "getSyncAssetSize");
+  const readSyncAssetChunk = objectProperty(storage, "readSyncAssetChunk");
   if (
-    typeof candidate?.listSyncAssetKeys === "function" &&
-    typeof candidate?.getSyncAssetSize === "function" &&
-    typeof candidate?.readSyncAssetChunk === "function"
+    typeof listSyncAssetKeys === "function" &&
+    typeof getSyncAssetSize === "function" &&
+    typeof readSyncAssetChunk === "function"
   ) {
     return {
-      listKeys: (prefix) => candidate.listSyncAssetKeys(prefix),
-      getSize: (key) => candidate.getSyncAssetSize(key),
+      listKeys: async (prefix) =>
+        parseStringArray(
+          await invokeAssetMethod(listSyncAssetKeys, storage, [prefix]),
+        ),
+      getSize: async (key) =>
+        parseAssetSize(
+          await invokeAssetMethod(getSyncAssetSize, storage, [key]),
+        ),
       readChunk: async (key, offset, length) => {
         validateStorageSyncAssetChunkRange(offset, length);
-        return await candidate.readSyncAssetChunk(key, offset, length);
+        return parseAssetChunk(
+          await invokeAssetMethod(readSyncAssetChunk, storage, [
+            key,
+            offset,
+            length,
+          ]),
+        );
       },
     };
   }
@@ -120,7 +195,7 @@ export async function summarizeStorageSyncAssets(
   let cursor = 0;
   let sizeBytes = 0;
   const worker = async () => {
-    while (true) {
+    for (;;) {
       const index = cursor++;
       if (index >= keys.length) return;
       const size = await reader.getSize(keys[index]);
@@ -147,7 +222,7 @@ export async function buildStorageSyncAssetManifest(
   let nextIndex = 0;
 
   const worker = async () => {
-    while (true) {
+    for (;;) {
       const index = nextIndex++;
       if (index >= keys.length) return;
       manifest[index] = await hashStorageSyncAsset(reader, keys[index]);

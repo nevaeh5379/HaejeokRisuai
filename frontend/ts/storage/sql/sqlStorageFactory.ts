@@ -1,5 +1,6 @@
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { JsonValue } from "@risuai/protocol/json.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { beginSave } from "./saveActivity.svelte";
 import {
   notifyAllStorageChanged,
@@ -16,6 +17,23 @@ let storageSingleton: ISqlStorage | null = null;
 let storageCreationPromise: Promise<ISqlStorage> | null = null;
 
 const logger = getLogger(["haejeok", "storage"]);
+
+const STORAGE_DOMAINS: readonly StorageDomain[] = [
+  "authorNote",
+  "branch",
+  "character",
+  "chat",
+  "lorebook",
+  "message",
+  "module",
+  "persona",
+  "plugin",
+  "pluginCustomStorage",
+  "preset",
+  "prompt",
+  "script",
+  "setting",
+];
 
 const DOMAIN_MUTATION_METHODS: Record<StorageDomain, ReadonlySet<string>> = {
   authorNote: new Set(["create", "update", "delete"]),
@@ -51,6 +69,115 @@ const NESTED_MUTATION_SUBDOMAINS: Partial<
   preset: { active: new Set(["set"]) },
 };
 
+/**
+ * Reads a property across the prototype chain without type assertions.
+ * 타입 단언 없이 프로토타입 체인을 따라 속성을 읽습니다.
+ */
+function readProxyProperty(target: object, property: PropertyKey): unknown {
+  if (typeof property === "string") return objectProperty(target, property);
+  let current: object | null = target;
+  while (current !== null && current !== Object.prototype) {
+    const descriptor = Object.getOwnPropertyDescriptor(current, property);
+    if (descriptor) {
+      return descriptor.get
+        ? Reflect.apply(descriptor.get, target, [])
+        : descriptor.value;
+    }
+    current = Reflect.getPrototypeOf(current);
+  }
+  return undefined;
+}
+
+/**
+ * Invokes a runtime method while tracking save activity.
+ * 저장 활동을 추적하면서 런타임 메서드를 호출합니다.
+ */
+async function invokeWrappedMethod(
+  fn: unknown,
+  receiver: object,
+  args: JsonValue[],
+  onSuccess: () => void,
+): Promise<unknown> {
+  const finish = beginSave();
+  try {
+    const result: unknown =
+      typeof fn === "function" ? Reflect.apply(fn, receiver, args) : undefined;
+    await Promise.resolve(result);
+    onSuccess();
+    return result;
+  } finally {
+    finish();
+  }
+}
+
+/**
+ * Wraps a nested mutation subdomain in a forwarding proxy.
+ * 중첩 변경 하위 도메인을 전달 프록시로 감쌉니다.
+ */
+interface NestedDomainWrapInput {
+  value: object;
+  prop: string;
+  nestedMutators: ReadonlySet<string>;
+  domain: StorageDomain;
+  nestedCache: Map<string, object>;
+}
+
+function wrapNestedDomainObject(input: NestedDomainWrapInput): object {
+  const { value, prop, nestedMutators, domain, nestedCache } = input;
+  const cached = nestedCache.get(prop);
+  if (cached) return cached;
+  const wrapped = new Proxy(value, {
+    get(subObj, subProp) {
+      const subVal = readProxyProperty(subObj, subProp);
+      if (
+        typeof subProp === "string" &&
+        nestedMutators.has(subProp) &&
+        typeof subVal === "function"
+      ) {
+        return async (...args: JsonValue[]): Promise<unknown> =>
+          await invokeWrappedMethod(subVal, subObj, args, () => {
+            logger.debug("SQL mutation: {domain}.{method}", {
+              domain,
+              method: `${prop}.${subProp}`,
+            });
+            notifyStorageChanged(domain);
+          });
+      }
+      return subVal;
+    },
+  });
+  nestedCache.set(prop, wrapped);
+  return wrapped;
+}
+
+/**
+ * Builds an async wrapper for one mutating domain method.
+ * 변경 도메인 메서드 하나에 대한 비동기 래퍼를 만듭니다.
+ */
+function createDomainMutationWrapper(
+  fn: unknown,
+  receiver: object,
+  domain: StorageDomain,
+  method: string,
+): (...args: JsonValue[]) => Promise<unknown> {
+  return async (...args: JsonValue[]): Promise<unknown> =>
+    await invokeWrappedMethod(fn, receiver, args, () => {
+      logger.debug("SQL mutation: {domain}.{method}", {
+        domain,
+        method,
+      });
+      if (
+        domain === "setting" &&
+        (method === "set" || method === "delete") &&
+        typeof args[0] === "string"
+      ) {
+        notifySettingChanged(args[0]);
+      } else {
+        notifyStorageChanged(domain);
+      }
+    });
+}
+
 function wrapDomainProxy<T extends object>(
   domain: StorageDomain,
   target: T,
@@ -60,79 +187,51 @@ function wrapDomainProxy<T extends object>(
   const nestedCache = new Map<string, object>();
 
   return new Proxy(target, {
-    get(obj, prop, receiver) {
-      const value = Reflect.get(obj, prop, receiver);
+    get(obj, prop) {
+      const value = readProxyProperty(obj, prop);
+      if (typeof prop !== "string") return value;
+      const nestedMutators = nestedMap?.[prop];
       if (
-        typeof prop === "string" &&
-        nestedMap?.[prop] &&
-        value &&
+        nestedMutators &&
+        value !== null &&
         typeof value === "object"
       ) {
-        let wrapped = nestedCache.get(prop);
-        if (!wrapped) {
-          const nestedMutators = nestedMap[prop];
-          wrapped = new Proxy(value as object, {
-            get(subObj, subProp, subReceiver) {
-              const subVal = Reflect.get(subObj, subProp, subReceiver);
-              if (
-                typeof subProp === "string" &&
-                nestedMutators.has(subProp) &&
-                typeof subVal === "function"
-              ) {
-                return async (...args: JsonValue[]) => {
-                  const finish = beginSave();
-                  try {
-                    const result = await subVal.apply(subObj, args);
-                    logger.debug("SQL mutation: {domain}.{method}", {
-                      domain,
-                      method: `${prop}.${subProp}`,
-                    });
-                    notifyStorageChanged(domain);
-                    return result;
-                  } finally {
-                    finish();
-                  }
-                };
-              }
-              return subVal;
-            },
-          });
-          nestedCache.set(prop, wrapped);
-        }
-        return wrapped;
+        return wrapNestedDomainObject({
+          value,
+          prop,
+          nestedMutators,
+          domain,
+          nestedCache,
+        });
       }
-
-      if (
-        typeof prop === "string" &&
-        mutators?.has(prop) &&
-        typeof value === "function"
-      ) {
-        return async (...args: JsonValue[]) => {
-          const finish = beginSave();
-          try {
-            const result = await value.apply(obj, args);
-            logger.debug("SQL mutation: {domain}.{method}", {
-              domain,
-              method: prop,
-            });
-            if (
-              domain === "setting" &&
-              (prop === "set" || prop === "delete") &&
-              typeof args[0] === "string"
-            ) {
-              notifySettingChanged(args[0]);
-            } else {
-              notifyStorageChanged(domain);
-            }
-            return result;
-          } finally {
-            finish();
-          }
-        };
+      if (mutators.has(prop) && typeof value === "function") {
+        return createDomainMutationWrapper(value, obj, domain, prop);
       }
       return value;
     },
   });
+}
+
+function parseStorageDomain(value: string): StorageDomain | null {
+  for (const domain of STORAGE_DOMAINS) {
+    if (domain === value) return domain;
+  }
+  return null;
+}
+
+function resolveWrappedDomain(
+  target: ISqlStorage,
+  prop: string,
+  domain: StorageDomain,
+  wrappedDomains: Map<string, object>,
+): unknown {
+  const domainObj = readProxyProperty(target, prop);
+  if (!domainObj || typeof domainObj !== "object") return domainObj;
+  const existing = wrappedDomains.get(prop);
+  if (existing) return existing;
+  const wrapped = wrapDomainProxy(domain, domainObj);
+  wrappedDomains.set(prop, wrapped);
+  return wrapped;
 }
 
 /**
@@ -144,19 +243,17 @@ function wrapDomainProxy<T extends object>(
  */
 function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
   const wrappedDomains = new Map<string, object>();
-  const invalidatable = inner as ISqlStorage & {
-    invalidateReadCache?: (domain?: string, changedKey?: string) => void;
-  };
-  if (typeof invalidatable.invalidateReadCache === "function") {
-    for (const domain of Object.keys(DOMAIN_MUTATION_METHODS) as StorageDomain[]) {
+  const invalidate = objectProperty(inner, "invalidateReadCache");
+  if (typeof invalidate === "function") {
+    for (const domain of STORAGE_DOMAINS) {
       onStorageChanged(domain, (changedKey) => {
-        invalidatable.invalidateReadCache?.(domain, changedKey);
+        Reflect.apply(invalidate, inner, [domain, changedKey]);
       });
     }
   }
 
   return new Proxy(inner, {
-    get(target, prop, receiver) {
+    get(target, prop) {
       if (prop === "replace") {
         return async (
           ...args: Parameters<ISqlStorage["replace"]>
@@ -172,88 +269,68 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
         };
       }
 
-      if (typeof prop === "string" && prop in DOMAIN_MUTATION_METHODS) {
-        const domainObj = Reflect.get(target, prop, receiver);
-        if (domainObj && typeof domainObj === "object") {
-          let wrapped = wrappedDomains.get(prop);
-          if (!wrapped) {
-            wrapped = wrapDomainProxy(
-              prop as StorageDomain,
-              domainObj as object,
-            );
-            wrappedDomains.set(prop, wrapped);
-          }
-          return wrapped;
+      if (typeof prop === "string") {
+        const domain = parseStorageDomain(prop);
+        if (domain) {
+          return resolveWrappedDomain(target, prop, domain, wrappedDomains);
         }
-        return domainObj;
       }
 
-      return Reflect.get(target, prop, receiver);
+      return readProxyProperty(target, prop);
     },
   });
 }
 
 /**
- * Returns the appropriate SQL storage backend for the current environment.
- * 현재 실행 환경에 맞는 SQL 스토리지 백엔드를 반환합니다.
- *
- * - Node server: NodeSqlStorage (external PostgreSQL/Oracle/Azure)
- *   Node 서버: NodeSqlStorage (외부 PostgreSQL/Oracle/Azure)
- * - Capacitor Android: SqliteStorage backed by the native `NativeSqlite` plugin
- *   Capacitor Android: 네이티브 `NativeSqlite` 플러그인 기반 SqliteStorage
- * - Tauri desktop: SqliteStorage backed by `@tauri-apps/plugin-sql`
- *   Tauri 데스크톱: `@tauri-apps/plugin-sql` 기반 SqliteStorage
- * - Web browser: RpcSqlStorage backed by SQLite WASM with OPFS in a Dedicated Web Worker
- *   웹 브라우저: 전용 Web Worker의 OPFS 기반 SQLite WASM을 사용하는 RpcSqlStorage
- *
- * The instance is cached for the lifetime of the page.
- * 인스턴스는 페이지 수명 동안 캐시됩니다.
+ * Returns whether the Android E2E remote storage URL is configured.
+ * Android E2E 원격 저장소 URL이 설정되어 있는지 반환합니다.
  */
-async function createSqlStorage(): Promise<ISqlStorage> {
-  const { forageStorage } = await import("../../core/globalApi.svelte");
-  const { NodeStorage } = await import("../files/nodeStorage");
-  if (forageStorage.realStorage instanceof NodeStorage) {
-    return wrapWithStorageEvents(forageStorage.realStorage.sql);
+function hasAndroidE2ERemoteUrl(): boolean {
+  const env: unknown = import.meta.env;
+  if (env === null || typeof env !== "object") return false;
+  const flag = objectProperty(env, "VITE_ANDROID_E2E");
+  const url = objectProperty(env, "VITE_ANDROID_E2E_REMOTE_URL");
+  return flag === "TRUE" && typeof url === "string" && url.trim().length > 0;
+}
+
+/**
+ * Detects whether the configured storage profile requires the node runtime.
+ * 구성된 저장소 프로필이 노드 런타임을 요구하는지 감지합니다.
+ */
+function isRemoteStorageProfile(): boolean {
+  if (isNodeServer) return true;
+  if (typeof localStorage !== "undefined") {
+    const loaded = new StorageProfileRepository(localStorage).load();
+    if (loaded?.mode === "remote") return true;
   }
+  return hasAndroidE2ERemoteUrl();
+}
 
-  const isRemoteProfile =
-    isNodeServer ||
-    (typeof localStorage !== "undefined" &&
-      new StorageProfileRepository(localStorage).load()?.mode === "remote") ||
-    (import.meta.env.VITE_ANDROID_E2E === "TRUE" &&
-      Boolean(import.meta.env.VITE_ANDROID_E2E_REMOTE_URL?.trim()));
+async function createCapacitorSqlStorage(): Promise<ISqlStorage> {
+  const [{ createCapacitorSqliteExecutor }, { SqliteStorage }] =
+    await Promise.all([
+      import("@risuai/drivers/sqlite/adapters/capacitorAdapter"),
+      import("@risuai/drivers/sqlite/storage"),
+    ]);
+  const executor = await createCapacitorSqliteExecutor("risuai-local");
+  const storage = new SqliteStorage(executor, "capacitor-sqlite");
+  await storage.init();
+  return wrapWithStorageEvents(storage);
+}
 
-  if (isRemoteProfile) {
-    throw new Error(
-      "Remote SQL storage requires the initialized Node asset storage runtime.",
-    );
-  }
+async function createTauriSqlStorage(): Promise<ISqlStorage> {
+  const [{ createTauriSqliteExecutor }, { SqliteStorage }] =
+    await Promise.all([
+      import("@risuai/drivers/sqlite/adapters/tauriAdapter"),
+      import("@risuai/drivers/sqlite/storage"),
+    ]);
+  const executor = await createTauriSqliteExecutor();
+  const storage = new SqliteStorage(executor, "tauri-sqlite");
+  await storage.init();
+  return wrapWithStorageEvents(storage);
+}
 
-  if (isCapacitor) {
-    const [{ createCapacitorSqliteExecutor }, { SqliteStorage }] =
-      await Promise.all([
-        import("@risuai/drivers/sqlite/adapters/capacitorAdapter"),
-        import("@risuai/drivers/sqlite/storage"),
-      ]);
-    const executor = await createCapacitorSqliteExecutor("risuai-local");
-    const storage = new SqliteStorage(executor, "capacitor-sqlite");
-    await storage.init();
-    return wrapWithStorageEvents(storage);
-  }
-
-  if (isTauri) {
-    const [{ createTauriSqliteExecutor }, { SqliteStorage }] =
-      await Promise.all([
-        import("@risuai/drivers/sqlite/adapters/tauriAdapter"),
-        import("@risuai/drivers/sqlite/storage"),
-      ]);
-    const executor = await createTauriSqliteExecutor();
-    const storage = new SqliteStorage(executor, "tauri-sqlite");
-    await storage.init();
-    return wrapWithStorageEvents(storage);
-  }
-
-  // Web browser: spawn the local BackendApiRouter + SQLite WASM inside a Dedicated Web Worker.
+async function createWebSqlStorage(): Promise<ISqlStorage> {
   const { createWorkerFetchTransport } = await import("../../../api/transport");
   const { RpcSqlStorage } = await import("../../../api/rpcSqlStorage");
   const worker = new Worker(
@@ -269,9 +346,27 @@ async function createSqlStorage(): Promise<ISqlStorage> {
   );
 }
 
+async function createSqlStorage(): Promise<ISqlStorage> {
+  const { forageStorage } = await import("../../core/globalApi.svelte");
+  const { NodeStorage } = await import("../files/nodeStorage");
+  if (forageStorage.realStorage instanceof NodeStorage) {
+    return wrapWithStorageEvents(forageStorage.realStorage.sql);
+  }
+
+  if (isRemoteStorageProfile()) {
+    throw new Error(
+      "Remote SQL storage requires the initialized Node asset storage runtime.",
+    );
+  }
+
+  if (isCapacitor) return await createCapacitorSqlStorage();
+  if (isTauri) return await createTauriSqlStorage();
+  return await createWebSqlStorage();
+}
+
 export async function getSqlStorage(): Promise<ISqlStorage> {
   if (storageSingleton) return storageSingleton;
-  logger.debug`storageSingleton is null`;
+  logger.debug("storageSingleton is null");
 
   storageCreationPromise ??= createSqlStorage();
   try {

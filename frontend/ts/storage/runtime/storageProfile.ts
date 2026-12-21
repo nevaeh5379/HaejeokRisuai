@@ -5,7 +5,7 @@
  * @module storageProfile
  */
 
-import type { JsonObject } from "@risuai/protocol/json.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 /**
  * The key used to store and retrieve the storage profile from `localStorage`.
@@ -123,6 +123,56 @@ export interface RemoteStorageUrlOptions {
  * This class should only be instantiated via the `parse()` or `tryParse()` methods.
  * `parse()` 또는 `tryParse()` 메서드를 통해서만 생성 권장.
  */
+function assertHttpProtocol(url: URL): void {
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new StorageProfileError(
+      "The storage server must use HTTPS or HTTP.",
+    );
+  }
+}
+
+function assertNoCredentials(url: URL): void {
+  if (url.username || url.password) {
+    throw new StorageProfileError(
+      "The storage server URL must not contain credentials.",
+    );
+  }
+}
+
+function assertOriginOnly(url: URL): void {
+  if (url.pathname !== "/" || url.search || url.hash) {
+    throw new StorageProfileError(
+      "The storage server URL must contain only an origin, without a path, query, or fragment.",
+    );
+  }
+}
+
+function assertInsecureHttpAllowed(
+  url: URL,
+  options: RemoteStorageUrlOptions,
+): void {
+  if (url.protocol === "http:" && !options.allowInsecureHttp) {
+    throw new StorageProfileError(
+      "HTTP storage servers require explicit insecure HTTP approval.",
+    );
+  }
+}
+
+function assertNoMixedContent(
+  url: URL,
+  options: RemoteStorageUrlOptions,
+): void {
+  if (
+    options.platform === "web" &&
+    options.pageProtocol === "https:" &&
+    url.protocol === "http:"
+  ) {
+    throw new StorageProfileError(
+      "An HTTPS web app cannot connect to an HTTP storage server because browsers block mixed content.",
+    );
+  }
+}
+
 export class RemoteStorageUrl {
   /**
    * The internal validated URL object.
@@ -220,39 +270,11 @@ export class RemoteStorageUrl {
     url: URL,
     options: RemoteStorageUrlOptions,
   ): void {
-    if (url.protocol !== "https:" && url.protocol !== "http:") {
-      throw new StorageProfileError(
-        "The storage server must use HTTPS or HTTP.",
-      );
-    }
-
-    if (url.username || url.password) {
-      throw new StorageProfileError(
-        "The storage server URL must not contain credentials.",
-      );
-    }
-
-    if (url.pathname !== "/" || url.search || url.hash) {
-      throw new StorageProfileError(
-        "The storage server URL must contain only an origin, without a path, query, or fragment.",
-      );
-    }
-
-    if (url.protocol === "http:" && !options.allowInsecureHttp) {
-      throw new StorageProfileError(
-        "HTTP storage servers require explicit insecure HTTP approval.",
-      );
-    }
-
-    if (
-      options.platform === "web" &&
-      options.pageProtocol === "https:" &&
-      url.protocol === "http:"
-    ) {
-      throw new StorageProfileError(
-        "An HTTPS web app cannot connect to an HTTP storage server because browsers block mixed content.",
-      );
-    }
+    assertHttpProtocol(url);
+    assertNoCredentials(url);
+    assertOriginOnly(url);
+    assertInsecureHttpAllowed(url, options);
+    assertNoMixedContent(url, options);
   }
 
   /**
@@ -341,20 +363,22 @@ export class StorageProfileFactory {
    */
   static parse(value: unknown): StorageProfile | null {
     if (!value || typeof value !== "object") return null;
-    const candidate = value as JsonObject;
-    if (candidate.version !== 1) return null;
-    if (candidate.mode === "local") return StorageProfileFactory.local();
-
+    const version = objectProperty(value, "version");
+    if (version !== 1) return null;
+    const mode = objectProperty(value, "mode");
+    if (mode === "local") return StorageProfileFactory.local();
+    if (mode !== "remote") return null;
+    const baseUrl = objectProperty(value, "baseUrl");
+    const allowInsecureHttp = objectProperty(value, "allowInsecureHttp");
     if (
-      candidate.mode !== "remote" ||
-      typeof candidate.baseUrl !== "string" ||
-      typeof candidate.allowInsecureHttp !== "boolean"
+      typeof baseUrl !== "string" ||
+      typeof allowInsecureHttp !== "boolean"
     ) {
       return null;
     }
 
-    const url = RemoteStorageUrl.tryParse(candidate.baseUrl, {
-      allowInsecureHttp: candidate.allowInsecureHttp,
+    const url = RemoteStorageUrl.tryParse(baseUrl, {
+      allowInsecureHttp,
       platform: "node",
     });
     if (!url) return null;
@@ -363,7 +387,7 @@ export class StorageProfileFactory {
       version: 1,
       mode: "remote",
       baseUrl: url.origin,
-      allowInsecureHttp: candidate.allowInsecureHttp,
+      allowInsecureHttp,
     };
   }
 
@@ -374,9 +398,45 @@ export class StorageProfileFactory {
    * @param value - The value to check. / 확인할 값.
    * @returns `true` if the value is a valid `StorageProfile`. / 유효한 `StorageProfile`이면 `true`.
    */
-  static isStorageProfile(value: unknown): value is StorageProfile {
+  static isStorageProfile(value: unknown): boolean {
     return StorageProfileFactory.parse(value) !== null;
   }
+}
+
+function callStorageFunction(
+  fn: unknown,
+  receiver: object,
+  args: string[],
+): unknown {
+  if (typeof fn !== "function") return undefined;
+  return Reflect.apply(fn, receiver, args);
+}
+
+function readLocalStorageStore(): StorageProfileStore | null {
+  const candidate = objectProperty(globalThis, "localStorage");
+  if (candidate === null || typeof candidate !== "object") return null;
+  const getItem = objectProperty(candidate, "getItem");
+  const setItem = objectProperty(candidate, "setItem");
+  const removeItem = objectProperty(candidate, "removeItem");
+  if (
+    typeof getItem !== "function" ||
+    typeof setItem !== "function" ||
+    typeof removeItem !== "function"
+  ) {
+    return null;
+  }
+  return {
+    getItem: (key) => {
+      const value = callStorageFunction(getItem, candidate, [key]);
+      return typeof value === "string" ? value : null;
+    },
+    setItem: (key, value) => {
+      callStorageFunction(setItem, candidate, [key, value]);
+    },
+    removeItem: (key) => {
+      callStorageFunction(removeItem, candidate, [key]);
+    },
+  };
 }
 
 /**
@@ -417,7 +477,7 @@ export class StorageProfileRepository {
    */
   static default(): StorageProfileRepository {
     try {
-      const store = globalThis.localStorage;
+      const store = readLocalStorageStore();
       if (!store) {
         throw new StorageProfileError(
           "Storage profiles require browser local storage.",

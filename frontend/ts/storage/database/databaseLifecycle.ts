@@ -4,10 +4,7 @@ import type {
   SqlCharacterListItem,
 } from "@risuai/storage-core/sqlStorage";
 import type { InitialData } from "../../bootstrap/loadInitialData";
-import {
-  normalizeSettingsDefaults,
-  type SettingsInput,
-} from "./databaseDefaults";
+import { normalizeSettingsDefaults } from "./databaseDefaults";
 
 const CHARACTER_LIST_PAGE_SIZE = 200;
 
@@ -23,14 +20,18 @@ export async function loadCharacterSummaries(
 ): Promise<SqlCharacterListItem[]> {
   const summaries: SqlCharacterListItem[] = [];
   let offset = 0;
-  while (true) {
-    const page = await storage.character.list({
+  let page = await storage.character.list({
+    offset,
+    limit: CHARACTER_LIST_PAGE_SIZE,
+  });
+  summaries.push(...page);
+  while (page.length >= CHARACTER_LIST_PAGE_SIZE) {
+    offset += page.length;
+    page = await storage.character.list({
       offset,
       limit: CHARACTER_LIST_PAGE_SIZE,
     });
     summaries.push(...page);
-    if (page.length < CHARACTER_LIST_PAGE_SIZE) break;
-    offset += page.length;
   }
   return summaries;
 }
@@ -45,7 +46,8 @@ export async function installStartupData(
   initial: InitialData,
   _storage: ISqlStorage,
 ): Promise<void> {
-  normalizeSettingsDefaults(initial.settings as SettingsInput);
+  void _storage;
+  normalizeSettingsDefaults(initial.settings);
 
   const language = initial.settings.language;
   if (language) {

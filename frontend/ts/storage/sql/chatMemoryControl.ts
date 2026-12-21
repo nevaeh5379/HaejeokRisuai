@@ -42,4 +42,6 @@ export function compactChatMessages(chatId: string): void {
 /**
  * No-op placeholder for symmetry with {@link compactChatMessages}.
  */
-export function cancelChatMessageCompaction(_chatId: string): void {}
+export function cancelChatMessageCompaction(_chatId: string): void {
+  void _chatId;
+}

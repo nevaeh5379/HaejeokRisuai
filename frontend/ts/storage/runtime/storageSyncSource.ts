@@ -1,5 +1,6 @@
 import { Sha256 } from "@aws-crypto/sha256-js";
 import { hashAuthorNote } from "@risuai/protocol/src/authorNotes.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { encodeStorageSyncValue } from "@risuai/protocol/storageSyncValueCodec.ts";
 import type { LegacyBackupSqlRecord } from "@risuai/backup-core/legacyRecords";
 import type {
@@ -110,17 +111,19 @@ async function* iterateSettings(
   storage: ISqlStorage,
   expectedRevision: number,
 ): AsyncGenerator<StorageSyncSqlRecord> {
-  if (!storage.setting.keys) {
+  if (typeof objectProperty(storage.setting, "keys") !== "function") {
     throw new Error(
       "This SQL backend cannot enumerate persisted setting keys.",
     );
   }
 
   const keys = [...new Set(await storage.setting.keys())].sort();
+  const hasGetMany =
+    typeof objectProperty(storage.setting, "getMany") === "function";
   for (let offset = 0; offset < keys.length; offset += SETTING_BATCH_SIZE) {
     assertCachedRevision(storage, expectedRevision);
     const batch = keys.slice(offset, offset + SETTING_BATCH_SIZE);
-    if (storage.setting.getMany) {
+    if (hasGetMany) {
       const values = await storage.setting.getMany(batch);
       for (const key of batch) {
         yield { type: "setting", key, value: values[key] };
@@ -174,7 +177,7 @@ async function* iterateModules(
     count > 0 ? await storage.module.list({ offset: 0, limit: count }) : [];
   for (let position = 0; position < summaries.length; position++) {
     const summary = summaries[position];
-    if (!summary?.id) {
+    if (!summary.id) {
       throw new Error("Storage sync encountered a module without an id.");
     }
     const moduleData = await storage.module.read(summary.id);
@@ -198,7 +201,8 @@ async function* iteratePresets(
       summary.id,
       ...ALL_PRESET_READ_KEYS,
     );
-    const { id: _id, ...data } = preset;
+    const data = { ...preset };
+    Reflect.deleteProperty(data, "id");
     yield { type: "preset", position: summary.position, id: summary.id, data };
   }
 }
@@ -221,7 +225,7 @@ async function* iterateColdStorage(
   }
 }
 function requireBranchPageLoader(storage: ISqlStorage) {
-  if (!storage.branch.graphPage) {
+  if (typeof objectProperty(storage.branch, "graphPage") !== "function") {
     throw new Error(
       "This SQL backend cannot page branch graph messages. Upgrade the storage implementation before syncing.",
     );
@@ -234,6 +238,80 @@ function linkByMessageId(links: SqlChatBranchGraphLink[]) {
   return new Map(links.map((link) => [link.messageId, link]));
 }
 
+function* yieldBranchMetadata(
+  page: Awaited<ReturnType<ISqlStorage["branch"]["graphPage"]>>,
+  chatId: string,
+): Generator<StorageSyncSqlRecord> {
+  for (const branch of page.branches) {
+    yield { type: "branch", chatId, data: branch };
+  }
+  if (page.activeBranchId) {
+    yield { type: "active-branch", chatId, branchId: page.activeBranchId };
+  }
+}
+
+function validateBranchPage(
+  page: Awaited<ReturnType<ISqlStorage["branch"]["graphPage"]>>,
+  offset: number,
+  pageSize: number,
+  chatId: string,
+): void {
+  if (
+    page.offset !== offset ||
+    page.messages.length > pageSize ||
+    page.total < offset
+  ) {
+    throw new Error(`Storage sync branch page is invalid for chat ${chatId}.`);
+  }
+}
+
+function* yieldPageMessages(
+  page: Awaited<ReturnType<ISqlStorage["branch"]["graphPage"]>>,
+  chatId: string,
+): Generator<StorageSyncSqlRecord> {
+  const links = linkByMessageId(page.links);
+  for (const message of page.messages) {
+    const id = message.chatId;
+    if (!id) {
+      throw new Error(
+        `Storage sync encountered a message without an id in chat ${chatId}.`,
+      );
+    }
+    const link = links.get(id);
+    if (!link) {
+      throw new Error(`Storage sync branch link is missing for message ${id}.`);
+    }
+    if (!Number.isSafeInteger(link.position) || Number(link.position) < 0) {
+      throw new Error(
+        "The storage backend does not expose branch message positions required for lossless sync. Upgrade it before syncing.",
+      );
+    }
+
+    yield {
+      type: "message",
+      chatId,
+      id,
+      position: Number(link.position),
+      parentMessageId: link.parentMessageId,
+      originBranchId: link.originBranchId,
+      data: sqlMessageData(message),
+    };
+  }
+}
+
+function assertBranchPageAdvanced(
+  nextOffset: number,
+  offset: number,
+  total: number,
+  chatId: string,
+): void {
+  if (nextOffset <= offset || nextOffset >= total) {
+    throw new Error(
+      `Storage sync branch paging did not advance for chat ${chatId}.`,
+    );
+  }
+}
+
 async function* iterateChatGraph(
   storage: ISqlStorage,
   chatId: string,
@@ -243,70 +321,74 @@ async function* iterateChatGraph(
   const loadPage = requireBranchPageLoader(storage);
   let offset = 0;
   let emittedMetadata = false;
-  while (true) {
+  for (;;) {
     assertCachedRevision(storage, expectedRevision);
     const page = await loadPage(chatId, offset, pageSize);
     if (!emittedMetadata) {
-      for (const branch of page.branches) {
-        yield { type: "branch", chatId, data: branch };
-      }
-
-      if (page.activeBranchId) {
-        yield { type: "active-branch", chatId, branchId: page.activeBranchId };
-      }
-
+      yield* yieldBranchMetadata(page, chatId);
       emittedMetadata = true;
     }
-    if (
-      page.offset !== offset ||
-      page.messages.length > pageSize ||
-      page.total < offset
-    ) {
-      throw new Error(
-        `Storage sync branch page is invalid for chat ${chatId}.`,
-      );
-    }
-
-    const links = linkByMessageId(page.links);
-    for (let index = 0; index < page.messages.length; index++) {
-      const message = page.messages[index];
-      const id = message.chatId;
-      if (!id) {
-        throw new Error(
-          `Storage sync encountered a message without an id in chat ${chatId}.`,
-        );
-      }
-      const link = links.get(id);
-      if (!link) {
-        throw new Error(
-          `Storage sync branch link is missing for message ${id}.`,
-        );
-      }
-      if (!Number.isSafeInteger(link.position) || Number(link.position) < 0) {
-        throw new Error(
-          "The storage backend does not expose branch message positions required for lossless sync. Upgrade it before syncing.",
-        );
-      }
-
-      yield {
-        type: "message",
-        chatId,
-        id,
-        position: Number(link.position),
-        parentMessageId: link.parentMessageId,
-        originBranchId: link.originBranchId,
-        data: sqlMessageData(message),
-      };
-    }
+    validateBranchPage(page, offset, pageSize, chatId);
+    yield* yieldPageMessages(page, chatId);
     const nextOffset = page.offset + page.messages.length;
     if (!page.hasMore) break;
-    if (nextOffset <= offset || nextOffset >= page.total) {
+    assertBranchPageAdvanced(nextOffset, offset, page.total, chatId);
+    offset = nextOffset;
+  }
+}
+
+async function listAllCharacters(
+  storage: ISqlStorage,
+  expectedRevision: number,
+  pageSize: number,
+): Promise<Array<{ chaId: string }>> {
+  const characters: Array<{ chaId: string }> = [];
+  let charOffset = 0;
+  for (;;) {
+    assertCachedRevision(storage, expectedRevision);
+    const page = await storage.character.list({
+      offset: charOffset,
+      limit: pageSize,
+    });
+    characters.push(...page);
+    if (page.length < pageSize) return characters;
+    charOffset += page.length;
+  }
+}
+
+async function* iterateCharacterChats(
+  storage: ISqlStorage,
+  characterId: string,
+  expectedRevision: number,
+  pageSize: number,
+): AsyncGenerator<StorageSyncSqlRecord> {
+  const chatCount = await storage.chat.count(characterId);
+  const chats =
+    chatCount > 0
+      ? await storage.chat.list(characterId, {
+          offset: 0,
+          limit: chatCount,
+        })
+      : [];
+  for (let chatPosition = 0; chatPosition < chats.length; chatPosition++) {
+    assertCachedRevision(storage, expectedRevision);
+    const chatId = chats[chatPosition].id;
+    if (!chatId) {
       throw new Error(
-        `Storage sync branch paging did not advance for chat ${chatId}.`,
+        `Storage sync encountered a chat without an id for character ${characterId}.`,
       );
     }
-
-    offset = nextOffset;
+    const chatFields = await storage.chat.read(chatId, ...CHAT_READ_KEYS);
+    const chatData = { ...chatFields };
+    Reflect.deleteProperty(chatData, "id");
+    yield {
+      type: "chat",
+      characterId,
+      position: chatPosition,
+      id: chatId,
+      data: chatData,
+    };
+    yield* iterateChatGraph(storage, chatId, expectedRevision, pageSize);
   }
 }
 
@@ -315,18 +397,11 @@ async function* iterateEntities(
   expectedRevision: number,
   pageSize: number,
 ): AsyncGenerator<StorageSyncSqlRecord> {
-  const characters: Array<{ chaId: string }> = [];
-  let charOffset = 0;
-  while (true) {
-    assertCachedRevision(storage, expectedRevision);
-    const page = await storage.character.list({
-      offset: charOffset,
-      limit: pageSize,
-    });
-    characters.push(...page);
-    if (page.length < pageSize) break;
-    charOffset += page.length;
-  }
+  const characters = await listAllCharacters(
+    storage,
+    expectedRevision,
+    pageSize,
+  );
   for (let position = 0; position < characters.length; position++) {
     assertCachedRevision(storage, expectedRevision);
     const id = characters[position].chaId;
@@ -334,7 +409,8 @@ async function* iterateEntities(
       throw new Error("Storage sync encountered a character without an id.");
     }
     const fields = await storage.character.read(id, ...CHARACTER_READ_KEYS);
-    const { chaId: _chaId, ...characterData } = fields;
+    const characterData = { ...fields };
+    Reflect.deleteProperty(characterData, "chaId");
     yield {
       type: "character",
       position,
@@ -342,30 +418,7 @@ async function* iterateEntities(
       data: characterData,
     };
 
-    const chatCount = await storage.chat.count(id);
-    const chats =
-      chatCount > 0
-        ? await storage.chat.list(id, { offset: 0, limit: chatCount })
-        : [];
-    for (let chatPosition = 0; chatPosition < chats.length; chatPosition++) {
-      assertCachedRevision(storage, expectedRevision);
-      const chatId = chats[chatPosition].id;
-      if (!chatId) {
-        throw new Error(
-          `Storage sync encountered a chat without an id for character ${id}.`,
-        );
-      }
-      const chatFields = await storage.chat.read(chatId, ...CHAT_READ_KEYS);
-      const { id: _chatId, ...chatData } = chatFields;
-      yield {
-        type: "chat",
-        characterId: id,
-        position: chatPosition,
-        id: chatId,
-        data: chatData,
-      };
-      yield* iterateChatGraph(storage, chatId, expectedRevision, pageSize);
-    }
+    yield* iterateCharacterChats(storage, id, expectedRevision, pageSize);
   }
 }
 
@@ -395,9 +448,6 @@ export async function* iterateStorageSyncSqlRecords(
   for (const note of notes) {
     assertCachedRevision(storage, options.expectedRevision);
     const data = await storage.authorNote.read(note.id);
-    if (!data) {
-      throw new Error(`Author note disappeared during backup: ${note.id}`);
-    }
     yield {
       type: "author-note",
       data: { ...data, contentHash: await hashAuthorNote(data.content) },
@@ -480,7 +530,7 @@ export async function* iterateStorageSyncSqlChunks(
   let chunk = new Uint8Array(chunkSize);
   let used = 0;
   for await (const record of iterateStorageSyncSqlRecords(storage, options)) {
-    let bytes = encodeStorageSyncSqlRecord(record);
+    const bytes = encodeStorageSyncSqlRecord(record);
     let offset = 0;
     while (offset < bytes.byteLength) {
       const length = Math.min(chunkSize - used, bytes.byteLength - offset);
@@ -493,7 +543,6 @@ export async function* iterateStorageSyncSqlChunks(
         used = 0;
       }
     }
-    bytes = new Uint8Array(0);
   }
   if (used > 0) yield chunk.slice(0, used);
 }

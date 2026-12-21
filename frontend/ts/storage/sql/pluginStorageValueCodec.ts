@@ -1,4 +1,6 @@
 import type { JsonObject } from "@risuai/protocol/json.ts";
+import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 const PLUGIN_STORAGE_ENCODING_KEY = "__risuai_plugin_storage_encoding__";
 const PLUGIN_STORAGE_ENCODING = "base64-json-v1";
@@ -8,19 +10,22 @@ type EncodedPluginStorageValue = {
   data: string;
 };
 
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
 function containsUnsupportedSqlUnicode(text: string): boolean {
   for (let index = 0; index < text.length; index++) {
     const code = text.charCodeAt(index);
-    if (code === 0) return true;
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = text.charCodeAt(index + 1);
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        index++;
-        continue;
-      }
-      return true;
-    }
-    if (code >= 0xdc00 && code <= 0xdfff) return true;
+    if (code === 0 || isLowSurrogate(code)) return true;
+    if (!isHighSurrogate(code)) continue;
+    const next = text.charCodeAt(index + 1);
+    if (!isLowSurrogate(next)) return true;
+    index++;
   }
   return false;
 }
@@ -46,17 +51,26 @@ function requiresEncoding(
   return false;
 }
 
-function isEncodedPluginStorageValue(
+function parseEncodedPluginStorageValue(
   value: unknown,
-): value is EncodedPluginStorageValue {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const record = value as JsonObject;
-  const keys = Object.keys(record);
-  return (
-    keys.length === 2 &&
-    record[PLUGIN_STORAGE_ENCODING_KEY] === PLUGIN_STORAGE_ENCODING &&
-    typeof record.data === "string"
-  );
+): EncodedPluginStorageValue | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const keys = Object.keys(value);
+  const data = objectProperty(value, "data");
+  if (
+    keys.length !== 2 ||
+    objectProperty(value, PLUGIN_STORAGE_ENCODING_KEY) !==
+      PLUGIN_STORAGE_ENCODING ||
+    typeof data !== "string"
+  ) {
+    return null;
+  }
+  return { [PLUGIN_STORAGE_ENCODING_KEY]: PLUGIN_STORAGE_ENCODING, data };
+}
+
+function stringifyUnknownValue(value: unknown): string | undefined {
+  const serialized: unknown = JSON.stringify(value);
+  return typeof serialized === "string" ? serialized : undefined;
 }
 
 /**
@@ -66,7 +80,7 @@ function isEncodedPluginStorageValue(
  */
 export function encodePluginStorageValue(value: unknown): unknown {
   if (!requiresEncoding(value)) return value;
-  const serialized = JSON.stringify(value);
+  const serialized = stringifyUnknownValue(value);
   if (serialized === undefined) return value;
   return {
     [PLUGIN_STORAGE_ENCODING_KEY]: PLUGIN_STORAGE_ENCODING,
@@ -75,9 +89,10 @@ export function encodePluginStorageValue(value: unknown): unknown {
 }
 
 export function decodePluginStorageValue(value: unknown): unknown {
-  if (!isEncodedPluginStorageValue(value)) return value;
+  const encoded = parseEncodedPluginStorageValue(value);
+  if (!encoded) return value;
   try {
-    return JSON.parse(Buffer.from(value.data, "base64").toString("utf8"));
+    return JSON.parse(Buffer.from(encoded.data, "base64").toString("utf8"));
   } catch {
     // A user-owned legacy object can coincidentally resemble the envelope.
     return value;
@@ -87,10 +102,9 @@ export function decodePluginStorageValue(value: unknown): unknown {
 export function decodePluginStorageRecord(
   record: JsonObject,
 ): JsonObject {
-  return Object.fromEntries(
-    Object.entries(record).map(([key, value]) => [
-      key,
-      decodePluginStorageValue(value),
-    ]),
-  ) as JsonObject;
+  const result: JsonObject = {};
+  for (const [key, value] of Object.entries(record)) {
+    result[key] = parseJsonValue(decodePluginStorageValue(value));
+  }
+  return result;
 }

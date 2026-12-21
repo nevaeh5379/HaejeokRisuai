@@ -1,6 +1,5 @@
 import type {
   Message,
-  botPreset,
 } from "@risuai/protocol/domain/database.ts";
 import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
 import type {
@@ -8,7 +7,10 @@ import type {
   groupChat,
 } from "@risuai/protocol/domain/legacy/character.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import type { AuthorNoteRow } from "@risuai/protocol/src/authorNotes.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { v4 as uuidv4 } from "uuid";
+import { z } from "zod";
 import { isLegacyPersonaMirrorKey } from "./sqlDeferredSettings";
 
 export type {
@@ -54,69 +56,160 @@ export function createEmptySqlCommit(
   };
 }
 
-export function hasSqlCommitChanges(commit: SqlCommit): boolean {
-  const hasPluginChanges = Boolean(
-    commit.pluginStorage &&
-    (commit.pluginStorage.upserts.length > 0 ||
-      commit.pluginStorage.deletes.length > 0 ||
-      commit.pluginStorage.clear),
-  );
+function hasRootChanges(commit: SqlCommit): boolean {
   return (
     (commit.authorNotes?.length ?? 0) > 0 ||
     commit.root.upserts.length > 0 ||
-    commit.root.deletes.length > 0 ||
-    hasPluginChanges ||
-    Boolean(
-      commit.presets &&
-      (commit.presets.upserts.length > 0 ||
-        commit.presets.deletes.length > 0 ||
-        commit.presets.order !== undefined ||
-        commit.presets.activeId !== undefined),
-    ) ||
-    Boolean(
-      commit.modules &&
-      (commit.modules.upserts.length > 0 ||
-        commit.modules.deletes.length > 0 ||
-        commit.modules.order !== undefined),
-    ) ||
-    Boolean(
-      commit.plugins &&
-      (commit.plugins.upserts.length > 0 ||
-        commit.plugins.deletes.length > 0 ||
-        commit.plugins.order !== undefined ||
-        (commit.plugins.scripts?.length ?? 0) > 0 ||
-        (commit.plugins.enabled?.length ?? 0) > 0),
-    ) ||
+    commit.root.deletes.length > 0
+  );
+}
+
+function hasPluginStorageChanges(commit: SqlCommit): boolean {
+  const storage = commit.pluginStorage;
+  if (!storage) return false;
+  return (
+    storage.upserts.length > 0 || storage.deletes.length > 0 || Boolean(storage.clear)
+  );
+}
+
+function hasPresetsChanges(commit: SqlCommit): boolean {
+  const presets = commit.presets;
+  if (!presets) return false;
+  return (
+    presets.upserts.length > 0 ||
+    presets.deletes.length > 0 ||
+    presets.order !== undefined ||
+    presets.activeId !== undefined
+  );
+}
+
+function hasModulesChanges(commit: SqlCommit): boolean {
+  const modules = commit.modules;
+  if (!modules) return false;
+  return (
+    modules.upserts.length > 0 ||
+    modules.deletes.length > 0 ||
+    modules.order !== undefined
+  );
+}
+
+function hasPluginsChanges(commit: SqlCommit): boolean {
+  const plugins = commit.plugins;
+  if (!plugins) return false;
+  return (
+    plugins.upserts.length > 0 ||
+    plugins.deletes.length > 0 ||
+    plugins.order !== undefined ||
+    (plugins.scripts?.length ?? 0) > 0 ||
+    (plugins.enabled?.length ?? 0) > 0
+  );
+}
+
+function hasCharacterChanges(commit: SqlCommit): boolean {
+  return (
     commit.characters.length > 0 ||
     (commit.characterTouches !== undefined &&
       commit.characterTouches.length > 0) ||
     commit.characterIds !== undefined ||
     (commit.characterDeletes !== undefined &&
-      commit.characterDeletes.length > 0) ||
+      commit.characterDeletes.length > 0)
+  );
+}
+
+function hasChatChanges(commit: SqlCommit): boolean {
+  return (
     commit.chats.length > 0 ||
     commit.chatManifests.length > 0 ||
-    (commit.chatDeletes !== undefined && commit.chatDeletes.length > 0) ||
+    (commit.chatDeletes !== undefined && commit.chatDeletes.length > 0)
+  );
+}
+
+function hasMessageChanges(commit: SqlCommit): boolean {
+  return (
     commit.messages.length > 0 ||
     commit.messageManifests.length > 0 ||
     (commit.messageDeletes !== undefined && commit.messageDeletes.length > 0)
   );
 }
 
+export function hasSqlCommitChanges(commit: SqlCommit): boolean {
+  const checks: boolean[] = [
+    hasRootChanges(commit),
+    hasPluginStorageChanges(commit),
+    hasPresetsChanges(commit),
+    hasModulesChanges(commit),
+    hasPluginsChanges(commit),
+    hasCharacterChanges(commit),
+    hasChatChanges(commit),
+    hasMessageChanges(commit),
+  ];
+  return checks.some(Boolean);
+}
+
 export { mergeLegacyModulesIntoCommit } from "@risuai/storage-core/sqlCommitCompatibility";
 
 export function sqlCharacterData(value: character | groupChat): unknown {
-  const { chats: _chats, chaId: _chaId, ...data } = value;
+  const data = { ...value };
+  Reflect.deleteProperty(data, "chats");
+  Reflect.deleteProperty(data, "chaId");
   return data;
 }
 
 export function sqlChatData(value: Chat): unknown {
-  const { message: _messages, id: _id, ...data } = value;
+  const data = { ...value };
+  Reflect.deleteProperty(data, "message");
+  Reflect.deleteProperty(data, "id");
   return data;
 }
 
 export function sqlMessageData(value: Message): unknown {
-  const { chatId: _messageId, ...data } = value;
+  const data = { ...value };
+  Reflect.deleteProperty(data, "chatId");
   return data;
+}
+
+const chatArraySchema = z.custom<Chat[]>((value) => Array.isArray(value));
+const messageArraySchema = z.custom<Message[]>((value) => Array.isArray(value));
+const legacyCharacterArraySchema = z.custom<Array<character | groupChat>>(
+  (value) => Array.isArray(value),
+);
+const authorNoteRowsSchema = z.array(
+  z.custom<AuthorNoteRow>(
+    (value) =>
+      value !== null && typeof value === "object" && !Array.isArray(value),
+  ),
+);
+
+function readChats(value: object): Chat[] {
+  const parsed = chatArraySchema.safeParse(objectProperty(value, "chats"));
+  return parsed.success ? parsed.data : [];
+}
+
+function readMessages(value: object): Message[] {
+  const parsed = messageArraySchema.safeParse(
+    objectProperty(value, "message"),
+  );
+  return parsed.success ? parsed.data : [];
+}
+
+function readCharacters(database: Database): Array<character | groupChat> {
+  const parsed = legacyCharacterArraySchema.safeParse(
+    objectProperty(database, "characters"),
+  );
+  return parsed.success ? parsed.data : [];
+}
+
+function ensureCharacterId(value: character | groupChat): string {
+  if (value.chaId.length === 0) value.chaId = uuidv4();
+  return value.chaId;
+}
+
+function ensureChatId(chat: Chat): string {
+  const existing = chat.id;
+  if (existing) return existing;
+  const created = uuidv4();
+  chat.id = created;
+  return created;
 }
 
 /**
@@ -144,76 +237,83 @@ function ensureUniqueMessageIds(messages: Message[]): string[] {
   return messageIds;
 }
 
-/** Used only by explicit database import/reset. Normal persistence must not call this. */
-export function buildSqlReplaceCommit(
-  database: Database,
-  baseRevision: number,
-): SqlCommit {
-  const commit = createEmptySqlCommit(baseRevision, "replace-all");
-  commit.replaceAll = true;
-  const extDb = database as Database & {
-    globalAuthorNotes?: import("@risuai/protocol/src/authorNotes.ts").AuthorNoteRow[];
-    globalAuthorNoteSettings?: { allowScriptWrite?: boolean };
-  };
-  commit.authorNotes = [
+function readAuthorNoteRows(database: Database): AuthorNoteRow[] {
+  const parsed = authorNoteRowsSchema.safeParse(
+    objectProperty(database, "globalAuthorNotes"),
+  );
+  return parsed.success ? parsed.data : [];
+}
+
+function readAuthorNoteScriptWrite(database: Database): boolean {
+  const settings = objectProperty(database, "globalAuthorNoteSettings");
+  if (settings === null || typeof settings !== "object") return false;
+  return objectProperty(settings, "allowScriptWrite") === true;
+}
+
+function buildAuthorNoteRestore(database: Database) {
+  return [
     {
-      type: "restore",
-      rows: extDb.globalAuthorNotes ?? [],
-      allowScriptWrite: extDb.globalAuthorNoteSettings?.allowScriptWrite ?? false,
+      type: "restore" as const,
+      rows: readAuthorNoteRows(database),
+      allowScriptWrite: readAuthorNoteScriptWrite(database),
     },
   ];
-  commit.characterIds = [];
+}
 
-  database.pluginCustomStorage ??= {};
-  commit.pluginStorage = {
+function ensurePluginStorage(database: Database): void {
+  if (objectProperty(database, "pluginCustomStorage") == null) {
+    database.pluginCustomStorage = {};
+  }
+}
+
+function buildPluginStorageSection(database: Database) {
+  return {
     upserts: Object.entries(database.pluginCustomStorage).map(
       ([key, value]) => ({ key, value }),
     ),
     deletes: [],
     clear: true,
   };
-  const portableDatabase = database;
-  const portablePresets = Array.isArray(portableDatabase.botPresets)
-    ? portableDatabase.botPresets
-    : [];
-  // In the legacy database the root object is the live, editable view of the
-  // active preset.  The matching botPresets entry is only synchronized at
-  // explicit preset save/switch boundaries, so it can be stale during a SQL
-  // migration.  Preserve the live module integration value instead of
-  // allowing startup to replace it with an absent/old preset value.
-  const activePresetIndex =
-    portablePresets.length > 0
-      ? Math.max(
-          0,
-          Math.min(
-            Number(portableDatabase.botPresetsId) || 0,
-            portablePresets.length - 1,
-          ),
-        )
-      : -1;
-  const presetIds = portablePresets.map(() => uuidv4());
-  if (portablePresets.length > 0) {
-    commit.presets = {
-      upserts: portablePresets.map((data, position) => {
-        const migratedData =
-          position === activePresetIndex &&
-          typeof database.moduleIntergration === "string"
-            ? { ...data, moduleIntergration: database.moduleIntergration }
-            : data;
-        return {
-          id: presetIds[position],
-          position,
-          data: migratedData as unknown as botPreset,
-        };
-      }),
-      deletes: [],
-      order: presetIds,
-      activeId: presetIds[activePresetIndex],
-    };
-  }
+}
 
+function buildPresetsSection(
+  database: Database,
+): NonNullable<SqlCommit["presets"]> | undefined {
+  const portablePresets = Array.isArray(database.botPresets)
+    ? database.botPresets
+    : [];
+  if (portablePresets.length === 0) return undefined;
+  const activePresetIndex = Math.max(
+    0,
+    Math.min(
+      Number(database.botPresetsId) || 0,
+      portablePresets.length - 1,
+    ),
+  );
+  const presetIds = portablePresets.map(() => uuidv4());
+  const upserts: SqlPresetUpsert[] = portablePresets.map((data, position) => {
+    const migratedData =
+      position === activePresetIndex &&
+      typeof database.moduleIntergration === "string"
+        ? { ...data, moduleIntergration: database.moduleIntergration }
+        : data;
+    return {
+      id: presetIds[position],
+      position,
+      data: migratedData,
+    };
+  });
+  return {
+    upserts,
+    deletes: [],
+    order: presetIds,
+    activeId: presetIds[activePresetIndex],
+  };
+}
+
+function buildModulesSection(database: Database) {
   const modules = Array.isArray(database.modules) ? database.modules : [];
-  commit.modules = {
+  return {
     upserts: modules.map((data, position) => ({
       id: data.id,
       position,
@@ -222,12 +322,15 @@ export function buildSqlReplaceCommit(
     deletes: [],
     order: modules.map((module) => module.id),
   };
+}
 
+function buildPluginsSection(database: Database) {
   const plugins = Array.isArray(database.plugins) ? database.plugins : [];
   const pluginIds = plugins.map(() => uuidv4());
-  commit.plugins = {
+  return {
     upserts: plugins.map((plugin, position) => {
-      const { script: _script, ...data } = plugin;
+      const data = { ...plugin };
+      Reflect.deleteProperty(data, "script");
       return { id: pluginIds[position], position, data };
     }),
     deletes: [],
@@ -237,79 +340,119 @@ export function buildSqlReplaceCommit(
       script: plugin.script,
     })),
   };
+}
 
+const ROOT_SKIP_KEYS = new Set<string>([
+  "globalAuthorNotes",
+  "globalAuthorNoteSettings",
+  "characters",
+  "isSql",
+  "botPresets",
+  "botPresetsId",
+  "modules",
+  "plugins",
+  // Preset activation is owned by the presets section: the server derives
+  // `activeBotPresetId` from presets.activeId and pushes it into the root
+  // upserts itself. Emitting it here as well would duplicate the key in a
+  // single bulk upsert, which PostgreSQL rejects with "ON CONFLICT DO
+  // UPDATE command cannot affect row a second time" during restores.
+  "activeBotPresetId",
+]);
+
+function shouldEmitRootSetting(key: string, value: unknown): boolean {
+  return (
+    !ROOT_SKIP_KEYS.has(key) &&
+    value !== undefined &&
+    typeof value !== "function" &&
+    !isLegacyPersonaMirrorKey(key)
+  );
+}
+
+function appendRootUpserts(database: Database, commit: SqlCommit): void {
   for (const [key, value] of Object.entries(database)) {
-    if (
-      key !== "globalAuthorNotes" &&
-      key !== "globalAuthorNoteSettings" &&
-      key !== "characters" &&
-      value !== undefined &&
-      typeof value !== "function" &&
-      key !== "isSql" &&
-      key !== "botPresets" &&
-      key !== "botPresetsId" &&
-      key !== "modules" &&
-      key !== "plugins" &&
-      // Preset activation is owned by the presets section: the server derives
-      // `activeBotPresetId` from presets.activeId and pushes it into the root
-      // upserts itself. Emitting it here as well would duplicate the key in a
-      // single bulk upsert, which PostgreSQL rejects with "ON CONFLICT DO
-      // UPDATE command cannot affect row a second time" during restores.
-      key !== "activeBotPresetId" &&
-      !isLegacyPersonaMirrorKey(key)
-    ) {
+    if (shouldEmitRootSetting(key, value)) {
       commit.root.upserts.push({ key, value });
     }
   }
+}
 
-  for (
-    let characterPosition = 0;
-    characterPosition < (database.characters ?? []).length;
-    characterPosition++
-  ) {
-    const currentCharacter = database.characters[characterPosition];
-    currentCharacter.chaId ||= uuidv4();
-    commit.characterIds.push(currentCharacter.chaId);
-    commit.characters.push({
-      id: currentCharacter.chaId,
-      position: characterPosition,
-      data: sqlCharacterData(currentCharacter),
+function appendReplaceChat(
+  commit: SqlCommit,
+  chat: Chat,
+  characterId: string,
+  position: number,
+): void {
+  const chatId = ensureChatId(chat);
+  commit.chats.push({
+    id: chatId,
+    characterId,
+    position,
+    data: sqlChatData(chat),
+  });
+  const messages = readMessages(chat);
+  const messageIds = ensureUniqueMessageIds(messages);
+  commit.messageManifests.push({ chatId, ids: messageIds });
+  for (let index = 0; index < messages.length; index++) {
+    commit.messages.push({
+      id: messageIds[index],
+      chatId,
+      position: index,
+      data: sqlMessageData(messages[index]),
     });
-    const chats = currentCharacter.chats ?? [];
-    for (const chat of chats) chat.id ||= uuidv4();
-    commit.chatManifests.push({
-      characterId: currentCharacter.chaId,
-      ids: chats.map((chat) => chat.id!),
-    });
-    for (let chatPosition = 0; chatPosition < chats.length; chatPosition++) {
-      const chat = chats[chatPosition];
-      commit.chats.push({
-        id: chat.id!,
-        characterId: currentCharacter.chaId,
-        position: chatPosition,
-        data: sqlChatData(chat),
-      });
-      const messages = chat.message ?? [];
-      const messageIds = ensureUniqueMessageIds(messages);
-      commit.messageManifests.push({
-        chatId: chat.id!,
-        ids: messageIds,
-      });
-      for (
-        let messagePosition = 0;
-        messagePosition < messages.length;
-        messagePosition++
-      ) {
-        const message = messages[messagePosition];
-        commit.messages.push({
-          id: messageIds[messagePosition],
-          chatId: chat.id!,
-          position: messagePosition,
-          data: sqlMessageData(message),
-        });
-      }
-    }
   }
+}
+
+function appendReplaceCharacter(
+  commit: SqlCommit,
+  characterIds: string[],
+  current: character | groupChat,
+  position: number,
+): void {
+  const characterId = ensureCharacterId(current);
+  characterIds.push(characterId);
+  commit.characters.push({
+    id: characterId,
+    position,
+    data: sqlCharacterData(current),
+  });
+  const chats = readChats(current);
+  commit.chatManifests.push({
+    characterId,
+    ids: chats.map(ensureChatId),
+  });
+  for (let chatPosition = 0; chatPosition < chats.length; chatPosition++) {
+    appendReplaceChat(commit, chats[chatPosition], characterId, chatPosition);
+  }
+}
+
+function appendReplaceCharacters(
+  database: Database,
+  commit: SqlCommit,
+): void {
+  const characterIds: string[] = [];
+  const characters = readCharacters(database);
+  for (let position = 0; position < characters.length; position++) {
+    appendReplaceCharacter(commit, characterIds, characters[position], position);
+  }
+  commit.characterIds = characterIds;
+}
+
+/** Used only by explicit database import/reset. Normal persistence must not call this. */
+export function buildSqlReplaceCommit(
+  database: Database,
+  baseRevision: number,
+): SqlCommit {
+  const commit = createEmptySqlCommit(baseRevision, "replace-all");
+  commit.replaceAll = true;
+  commit.authorNotes = buildAuthorNoteRestore(database);
+  ensurePluginStorage(database);
+  commit.pluginStorage = buildPluginStorageSection(database);
+  const presets = buildPresetsSection(database);
+  if (presets) commit.presets = presets;
+  commit.modules = buildModulesSection(database);
+  commit.plugins = buildPluginsSection(database);
+  appendRootUpserts(database, commit);
+  appendReplaceCharacters(database, commit);
   return commit;
 }
 
@@ -322,10 +465,91 @@ export function buildSqlReplaceRootCommit(
   database: Database,
   baseRevision: number,
 ): SqlCommit {
-  return buildSqlReplaceCommit(
-    { ...database, characters: [] } as Database,
-    baseRevision,
-  );
+  const withoutCharacters = { ...database };
+  Reflect.deleteProperty(withoutCharacters, "characters");
+  return buildSqlReplaceCommit(withoutCharacters, baseRevision);
+}
+
+interface CharacterEntityCommitInput {
+  current: character | groupChat;
+  characterId: string;
+  position: number;
+  chats: Chat[];
+  baseRevision: number;
+}
+
+function buildCharacterEntityCommit(
+  input: CharacterEntityCommitInput,
+): SqlCommit {
+  const commit = createEmptySqlCommit(input.baseRevision, "replace-entities");
+  commit.characters.push({
+    id: input.characterId,
+    position: input.position,
+    data: sqlCharacterData(input.current),
+  });
+  commit.chatManifests.push({
+    characterId: input.characterId,
+    ids: input.chats.map(ensureChatId),
+  });
+  return commit;
+}
+
+interface ChatEntityCommitInput {
+  chat: Chat;
+  character: character | groupChat;
+  position: number;
+  messageIds: string[];
+  baseRevision: number;
+}
+
+function buildChatEntityCommit(input: ChatEntityCommitInput): SqlCommit {
+  const commit = createEmptySqlCommit(input.baseRevision, "replace-entities");
+  const chatId = ensureChatId(input.chat);
+  commit.chats.push({
+    id: chatId,
+    characterId: ensureCharacterId(input.character),
+    position: input.position,
+    data: sqlChatData(input.chat),
+  });
+  commit.messageManifests.push({
+    chatId,
+    ids: input.messageIds,
+  });
+  return commit;
+}
+
+interface MessageBatchCommitInput {
+  chat: Chat;
+  messageIds: string[];
+  messages: Message[];
+  baseRevision: number;
+  messageBatchSize: number;
+}
+
+function* iterateMessageBatchCommits(
+  input: MessageBatchCommitInput,
+): Generator<SqlCommit> {
+  const chatId = ensureChatId(input.chat);
+  for (
+    let offset = 0;
+    offset < input.messages.length;
+    offset += input.messageBatchSize
+  ) {
+    const commit = createEmptySqlCommit(input.baseRevision, "replace-entities");
+    const end = Math.min(
+      input.messages.length,
+      offset + input.messageBatchSize,
+    );
+    for (let index = offset; index < end; index++) {
+      commit.messages.push({
+        id: input.messageIds[index],
+        chatId,
+        position: index,
+        data: sqlMessageData(input.messages[index]),
+      });
+    }
+    yield commit;
+  }
 }
 
 export function* iterateSqlReplaceEntityCommits(
@@ -340,78 +564,37 @@ export function* iterateSqlReplaceEntityCommits(
   }
 
   const characterIds: string[] = [];
-  for (
-    let characterPosition = 0;
-    characterPosition < (database.characters ?? []).length;
-    characterPosition++
-  ) {
-    const currentCharacter = database.characters[characterPosition];
-    currentCharacter.chaId ||= uuidv4();
-    characterIds.push(currentCharacter.chaId);
-
-    const chats = currentCharacter.chats ?? [];
-    for (const chat of chats) {
-      chat.id ||= uuidv4();
-    }
-
-    const characterCommit = createEmptySqlCommit(
+  const characters = readCharacters(database);
+  for (let position = 0; position < characters.length; position++) {
+    const current = characters[position];
+    const characterId = ensureCharacterId(current);
+    characterIds.push(characterId);
+    const chats = readChats(current);
+    yield buildCharacterEntityCommit({
+      current,
+      characterId,
+      position,
+      chats,
       baseRevision,
-      "replace-entities",
-    );
-    characterCommit.characters.push({
-      id: currentCharacter.chaId,
-      position: characterPosition,
-      data: sqlCharacterData(currentCharacter),
     });
-    characterCommit.chatManifests.push({
-      characterId: currentCharacter.chaId,
-      ids: chats.map((chat) => chat.id!),
-    });
-    yield characterCommit;
-
     for (let chatPosition = 0; chatPosition < chats.length; chatPosition++) {
       const chat = chats[chatPosition];
-      const messages = chat.message ?? [];
+      const messages = readMessages(chat);
       const messageIds = ensureUniqueMessageIds(messages);
-
-      const chatCommit = createEmptySqlCommit(baseRevision, "replace-entities");
-      chatCommit.chats.push({
-        id: chat.id!,
-        characterId: currentCharacter.chaId,
+      yield buildChatEntityCommit({
+        chat,
+        character: current,
         position: chatPosition,
-        data: sqlChatData(chat),
+        messageIds,
+        baseRevision,
       });
-      chatCommit.messageManifests.push({
-        chatId: chat.id!,
-        ids: messageIds,
+      yield* iterateMessageBatchCommits({
+        chat,
+        messageIds,
+        messages,
+        baseRevision,
+        messageBatchSize,
       });
-      yield chatCommit;
-
-      for (
-        let offset = 0;
-        offset < messages.length;
-        offset += messageBatchSize
-      ) {
-        const messageCommit = createEmptySqlCommit(
-          baseRevision,
-          "replace-entities",
-        );
-        const end = Math.min(messages.length, offset + messageBatchSize);
-        for (
-          let messagePosition = offset;
-          messagePosition < end;
-          messagePosition++
-        ) {
-          const message = messages[messagePosition];
-          messageCommit.messages.push({
-            id: messageIds[messagePosition],
-            chatId: chat.id!,
-            position: messagePosition,
-            data: sqlMessageData(message),
-          });
-        }
-        yield messageCommit;
-      }
     }
   }
 

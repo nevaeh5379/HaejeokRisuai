@@ -1,7 +1,9 @@
 import { isCapacitor, isNodeServer, isTauri } from "../../../core/platform";
 import {
-  normalizeImageCacheSettings,
+  getImageCacheLimit,
+  IMAGE_CACHE_LIMIT_KEYS,
   type ImageCacheLimitKey,
+  type ImageCacheSettings,
 } from "../../../memory/imageCacheLimits";
 import {
   DEFAULT_CHAT_LOAD_ADDITIONAL_PAGES,
@@ -13,6 +15,7 @@ import type {
   DatabaseSettings as Database,
   StreamingDisplayOptimizationMode,
 } from "@risuai/protocol/domain/database.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import {
   defaultArray,
   defaultBoolean,
@@ -25,6 +28,7 @@ import {
   parseDefaults,
 } from "@risuai/protocol/domain/valibotDefaults.ts";
 import { applyLocalBackupPerformanceDefaults } from "../../backup/localBackupPerformance";
+import { assignDefaultIfMissing } from "./normalizeUtils";
 
 const runtimeScalarDefaults = {
   loadoutApplyOptions: defaultLooseObject({
@@ -110,55 +114,196 @@ export type RuntimeValidatedDefaults = Required<
   >
 >;
 
-function normalizeChatLoadSettings(data: Database): void {
-  data.chatLoadInitialPages = normalizeChatLoadPages(
+type RuntimeDatabaseTarget = {
+  [K in keyof typeof runtimeScalarDefaults]?: unknown;
+} & {
+  [K in ImageCacheLimitKey]?: unknown;
+} & {
+  openaiCompatImage?: unknown;
+  wavespeedImage?: unknown;
+  chatLoadInitialPages?: unknown;
+  chatLoadAdditionalPages?: unknown;
+  localBackupDatabasePageRecords?: unknown;
+  localBackupFragmentRecords?: unknown;
+  localBackupWriterBufferKiB?: unknown;
+  localBackupProgressUpdateMs?: unknown;
+  customModels?: unknown;
+  authRefreshes?: unknown;
+  loadouts?: unknown;
+  customSidebarItems?: unknown;
+  coldstorage?: unknown;
+  promptInfoInsideChat?: unknown;
+  streamingDisplayOptimizationMode?: unknown;
+  enableRisuaiProTools?: unknown;
+  largeChatPerformanceMode?: unknown;
+};
+
+const runtimeScalarKeys = [
+  "loadoutApplyOptions",
+  "openAIFlexProcessing",
+  "enableModuleSubModel",
+  "rememberToolUsage",
+  "simplifiedToolUse",
+  "streamGeminiThoughts",
+  "settingsCloseButtonSize",
+  "hideAllImages",
+  "lowSpecMode",
+  "waitingMinigame",
+  "useLiquidLoadingSpinner",
+  "preloadRecentSessionThumbnails",
+  "blurHiddenCharacters",
+  "ImagenModel",
+  "ImagenImageSize",
+  "ImagenAspectRatio",
+  "ImagenPersonGeneration",
+  "autoScrollToNewMessage",
+  "alwaysScrollToNewMessage",
+  "androidWidgetBotCount",
+  "newMessageButtonStyle",
+  "generationStatsPosition",
+  "echoMessage",
+  "echoDelay",
+  "createFolderOnBranch",
+  "hamburgerButtonBottom",
+  "dynamicModelRegistry",
+  "saveSignatures",
+  "keepSessionAlive",
+  "longPressToPopupEditor",
+  "moveInsteadOfCopyOnCMPConvert",
+  "skipSavingAssetsOnWebSync",
+  "resizeTextarea",
+  "characterFavorites",
+  "characterHidden",
+] as const;
+
+type RuntimeScalarDefaults = ReturnType<
+  typeof parseDefaults<typeof runtimeScalarDefaults>
+>;
+
+function applyRuntimeScalarDefaults(
+  data: RuntimeDatabaseTarget,
+  parsed: RuntimeScalarDefaults,
+): void {
+  for (const key of runtimeScalarKeys) {
+    data[key] = parsed[key];
+  }
+}
+
+function normalizeChatLoadSettings(data: RuntimeDatabaseTarget): void {
+  const chatLoadInitialPages = normalizeChatLoadPages(
     data.chatLoadInitialPages,
     DEFAULT_CHAT_LOAD_INITIAL_PAGES,
   );
-  data.chatLoadAdditionalPages = normalizeChatLoadPages(
+  data.chatLoadInitialPages = chatLoadInitialPages;
+  const chatLoadAdditionalPages = normalizeChatLoadPages(
     data.chatLoadAdditionalPages,
     DEFAULT_CHAT_LOAD_ADDITIONAL_PAGES,
   );
+  data.chatLoadAdditionalPages = chatLoadAdditionalPages;
 }
 
-function migrateStreamingDisplayMode(data: Database): void {
-  const legacy = (
-    data as {
-      largeChatPerformanceMode?: StreamingDisplayOptimizationMode;
-    }
-  ).largeChatPerformanceMode;
-  data.streamingDisplayOptimizationMode ??= legacy ?? "off";
-  delete (data as { largeChatPerformanceMode?: unknown })
-    .largeChatPerformanceMode;
+function parseStreamingDisplayMode(
+  value: unknown,
+): StreamingDisplayOptimizationMode | undefined {
+  if (value === "off" || value === "balanced" || value === "strong") {
+    return value;
+  }
+  return undefined;
 }
 
-function applyPlatformRuntimePolicy(data: Database): void {
+function migrateStreamingDisplayMode(data: RuntimeDatabaseTarget): void {
+  const legacy = parseStreamingDisplayMode(
+    objectProperty(data, "largeChatPerformanceMode"),
+  );
+  assignDefaultIfMissing(
+    data,
+    "streamingDisplayOptimizationMode",
+    legacy ?? "off",
+  );
+  Reflect.deleteProperty(data, "largeChatPerformanceMode");
+}
+
+function applyPlatformRuntimePolicy(data: RuntimeDatabaseTarget): void {
   if (!isNodeServer && !isTauri) data.promptInfoInsideChat = false;
 }
 
+function normalizeRuntimeImageCache(
+  data: RuntimeDatabaseTarget,
+): { [K in ImageCacheLimitKey]: number } {
+  const settings: ImageCacheSettings = {};
+  const lowSpecMode = objectProperty(data, "lowSpecMode");
+  if (typeof lowSpecMode === "boolean") settings.lowSpecMode = lowSpecMode;
+  for (const key of IMAGE_CACHE_LIMIT_KEYS) {
+    const value = objectProperty(data, key);
+    if (typeof value === "number") settings[key] = value;
+  }
+  const normalized = {
+    assetCacheEntries: getImageCacheLimit(
+      settings,
+      "assetCacheEntries",
+      isCapacitor,
+    ),
+    assetCacheSizeMB: getImageCacheLimit(
+      settings,
+      "assetCacheSizeMB",
+      isCapacitor,
+    ),
+    thumbnailCacheEntries: getImageCacheLimit(
+      settings,
+      "thumbnailCacheEntries",
+      isCapacitor,
+    ),
+    thumbnailCacheSizeMB: getImageCacheLimit(
+      settings,
+      "thumbnailCacheSizeMB",
+      isCapacitor,
+    ),
+    characterImageCacheEntries: getImageCacheLimit(
+      settings,
+      "characterImageCacheEntries",
+      isCapacitor,
+    ),
+    fullResolutionImageCacheEntries: getImageCacheLimit(
+      settings,
+      "fullResolutionImageCacheEntries",
+      isCapacitor,
+    ),
+    chatParserCacheEntries: getImageCacheLimit(
+      settings,
+      "chatParserCacheEntries",
+      isCapacitor,
+    ),
+  };
+  for (const key of IMAGE_CACHE_LIMIT_KEYS) data[key] = normalized[key];
+  return normalized;
+}
+
 export function normalizeRuntimeDatabaseSettings(
-  data: Database,
+  data: RuntimeDatabaseTarget,
   context: { hasPlugins?: boolean } = {},
 ): void {
-  Object.assign(data, parseDefaults(runtimeScalarDefaults, data));
+  const scalarDefaults = parseDefaults(runtimeScalarDefaults, data);
+  applyRuntimeScalarDefaults(data, scalarDefaults);
   applyLocalBackupPerformanceDefaults(data);
-  normalizeImageCacheSettings(data, isCapacitor);
-  data.customModels ??= [];
-  data.authRefreshes ??= [];
-  data.openaiCompatImage = mergeDefaults(
+  normalizeRuntimeImageCache(data);
+  assignDefaultIfMissing(data, "customModels", []);
+  assignDefaultIfMissing(data, "authRefreshes", []);
+  const openaiCompatImage = mergeDefaults(
     openAiCompatImageDefaults,
     data.openaiCompatImage,
   );
-  data.wavespeedImage = mergeDefaults(
+  data.openaiCompatImage = openaiCompatImage;
+  const wavespeedImage = mergeDefaults(
     wavespeedImageDefaults,
     data.wavespeedImage,
   );
+  data.wavespeedImage = wavespeedImage;
   normalizeChatLoadSettings(data);
   migrateStreamingDisplayMode(data);
   applyPlatformRuntimePolicy(data);
   const hasPlugins = context.hasPlugins === true;
-  data.enableRisuaiProTools ??= hasPlugins;
-  data.loadouts ??= [];
-  data.customSidebarItems ??= [];
-  data.coldstorage ??= !hasPlugins;
+  assignDefaultIfMissing(data, "enableRisuaiProTools", hasPlugins);
+  assignDefaultIfMissing(data, "loadouts", []);
+  assignDefaultIfMissing(data, "customSidebarItems", []);
+  assignDefaultIfMissing(data, "coldstorage", !hasPlugins);
 }

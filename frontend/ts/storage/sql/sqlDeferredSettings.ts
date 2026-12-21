@@ -1,5 +1,4 @@
 import protocolSettings from "../../../../shared/protocol/settings.ts";
-import type { PresetSettingKey } from "@risuai/protocol/domain/presetSchema.ts";
 import { PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
 
 export const PROMPT_SETTING_KEYS = protocolSettings.PROMPT_SETTING_KEYS;
@@ -15,7 +14,8 @@ export const DOMAIN_STORE_SETTING_KEYS =
   protocolSettings.DOMAIN_STORE_SETTING_KEYS;
 export const PRESET_STORE_SETTING_KEYS = PRESET_SETTING_KEYS;
 const PRESET_STORE_SETTING_KEY_SET = new Set<string>(PRESET_STORE_SETTING_KEYS);
-export function isPresetStoreSettingKey(key: string): key is PresetSettingKey {
+const PROMPT_SETTING_KEY_SET = new Set<string>(PROMPT_SETTING_KEYS);
+export function isPresetStoreSettingKey(key: string): boolean {
   return PRESET_STORE_SETTING_KEY_SET.has(key);
 }
 export const NON_SETTINGS_ROOT_KEYS = protocolSettings.NON_SETTINGS_ROOT_KEYS;
@@ -32,6 +32,6 @@ export type SqlDeferredDomain = "loreBook" | "scripts" | "prompts";
 export function getSqlDeferredDomain(key: string): SqlDeferredDomain | null {
   if (key === "loreBook") return "loreBook";
   if (key === "globalscript") return "scripts";
-  if (PROMPT_SETTING_KEYS.includes(key as any)) return "prompts";
+  if (PROMPT_SETTING_KEY_SET.has(key)) return "prompts";
   return null;
 }

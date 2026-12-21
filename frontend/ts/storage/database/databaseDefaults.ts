@@ -1,4 +1,3 @@
-import { readLegacyPresetFields } from "../presets/legacyPresetCompatibility";
 import type {
   botPreset,
   DatabaseSettings,
@@ -6,6 +5,8 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
+import { z } from "zod";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { safeStructuredClone } from "../../util/polyfill";
 import { presetTemplate } from "../presets/presetDefaults";
 import { SETTINGS_STORE_EXCLUDED_KEYS } from "../sql/sqlDeferredSettings";
@@ -30,10 +31,11 @@ import {
   normalizeRuntimeDatabaseSettings,
   type RuntimeValidatedDefaults,
 } from "./normalization/runtime";
+import { assignDefaultIfMissing } from "./normalization/normalizeUtils";
 
 export type SettingsInput = {
   [K in keyof DatabaseSettings]?: unknown;
-} & JsonObject;
+};
 
 export type ValidatedSettingsDefaults = CoreValidatedDefaults &
   ContentValidatedDefaults &
@@ -49,15 +51,25 @@ export type NormalizedSettingsState = Partial<DatabaseSettings> &
 
 const NON_SETTINGS_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
 
+/**
+ * Validates that an input is a non-array JSON object and returns it unchanged.
+ * 입력이 배열이 아닌 JSON 객체인지 검증하고 변경 없이 반환합니다.
+ */
+const jsonObjectSchema = z.custom<JsonObject>(
+  (value) =>
+    value !== null && typeof value === "object" && !Array.isArray(value),
+);
+
 function requireObject(input: unknown, label: string): JsonObject {
-  if (input === null || typeof input !== "object" || Array.isArray(input)) {
+  const parsed = jsonObjectSchema.safeParse(input);
+  if (!parsed.success) {
     throw new TypeError(`${label} must be a non-array object`);
   }
 
-  return input as JsonObject;
+  return parsed.data;
 }
 
-function assertSettingsOwnership(input: JsonObject): void {
+function assertSettingsOwnership(input: object): void {
   for (const key of Object.keys(input)) {
     if (NON_SETTINGS_KEYS.has(key)) {
       throw new Error(`${key} is owned by another domain store`);
@@ -65,26 +77,36 @@ function assertSettingsOwnership(input: JsonObject): void {
   }
 }
 
+/**
+ * Normalizes all settings domains in place on the provided object.
+ * 제공된 객체에 모든 설정 도메인을 제자리에서 정규화합니다.
+ */
+function normalizeSettingsObject(input: object): void {
+  assertSettingsOwnership(input);
+  normalizeCoreDatabaseSettings(input);
+  normalizeContentDatabaseSettings(input);
+  normalizeProviderDatabaseSettings(input);
+  normalizeFeatureDatabaseSettings(input);
+  normalizeRuntimeDatabaseSettings(input);
+}
+
 export function normalizeSettingsDefaults<T extends SettingsInput>(
   input: T,
-): T & ValidatedSettingsDefaults {
-  assertSettingsOwnership(input);
-  const settingsData = input as unknown as DatabaseSettings;
-  const legacyData = input as unknown as Database;
-  normalizeCoreDatabaseSettings(settingsData);
-  normalizeContentDatabaseSettings(legacyData);
-  normalizeProviderDatabaseSettings(settingsData);
-  normalizeFeatureDatabaseSettings(settingsData);
-  normalizeRuntimeDatabaseSettings(settingsData);
-  return input as T & ValidatedSettingsDefaults;
+): T & ValidatedSettingsDefaults;
+export function normalizeSettingsDefaults(input: object): unknown {
+  normalizeSettingsObject(input);
+  return input;
 }
 
 export function normalizeSettingsInput(
   input: unknown,
-): NormalizedSettingsInput {
-  const data = requireObject(input, "Settings input") as SettingsInput;
-  return normalizeSettingsDefaults(data);
+): NormalizedSettingsInput;
+export function normalizeSettingsInput(input: unknown): unknown {
+  const data = requireObject(input, "Settings input");
+  normalizeSettingsObject(data);
+  return data;
 }
+
 type DeepPartial<T> = T extends readonly (infer TItem)[]
   ? DeepPartial<TItem>[]
   : T extends object
@@ -111,12 +133,24 @@ export type DatabaseInput = Omit<
 > &
   LegacyDatabaseOverrides &
   JsonObject;
-//TODO 이게 전부다 Database 객체에 포함되어야 하지 않았을까.... 
-type FullDatabase = Database &
-  Partial<DatabaseSettings> & {
-    moduleFolders?: JsonValue[];
-    moduleSandboxGroups?: JsonValue[];
-  };
+//TODO 이게 전부다 Database 객체에 포함되어야 하지 않았을까....
+type AggregateDatabaseTarget = {
+  username?: unknown;
+  userIcon?: unknown;
+  userNote?: unknown;
+  personaPrompt?: unknown;
+  characters?: unknown;
+  plugins?: unknown;
+  modules?: unknown;
+  enabledModules?: unknown;
+  moduleFolders?: unknown;
+  moduleOrder?: unknown;
+  moduleSandboxGroups?: unknown;
+  personas?: unknown;
+  selectedPersona?: unknown;
+  botPresets?: unknown;
+  botPresetsId?: unknown;
+};
 
 export type NormalizedDatabaseInput = DatabaseInput &
   NormalizedSettingsInput &
@@ -134,64 +168,234 @@ export type NormalizedDatabaseInput = DatabaseInput &
     moduleSandboxGroups: JsonValue[];
   };
 
-function normalizeLegacyPersonaMirrors(data: FullDatabase): void {
-  if (typeof data.username !== "string") data.username = "User";
-  if (typeof data.userIcon !== "string") data.userIcon = "";
-  if (typeof data.userNote !== "string") data.userNote = "";
-  if (typeof data.personaPrompt !== "string") data.personaPrompt = "";
+type LegacyPresetFieldTarget = {
+  NAIsettings?: unknown;
+  NAISettings?: unknown;
+  presetRegex?: unknown;
+  regex?: unknown;
+  reasoningEffort?: unknown;
+  reasonEffort?: unknown;
+};
+
+/**
+ * Migrates legacy preset field aliases in place without exposing a cast.
+ * 타입 단언 없이 레거시 프리셋 필드 별칭을 제자리에서 마이그레이션합니다.
+ */
+function migrateLegacyPresetFields(root: LegacyPresetFieldTarget): void {
+  if (root.NAISettings == null && root.NAIsettings != null) {
+    root.NAISettings = root.NAIsettings;
+  }
+  if (root.regex == null && root.presetRegex != null) {
+    root.regex = root.presetRegex;
+  }
+  if (root.reasonEffort == null && root.reasoningEffort != null) {
+    root.reasonEffort = root.reasoningEffort;
+  }
+  delete root.NAIsettings;
+  delete root.presetRegex;
+  delete root.reasoningEffort;
 }
 
-function normalizeAggregateDomains(data: FullDatabase): void {
-  normalizeLegacyPersonaMirrors(data);
-  data.characters ??= [];
-  data.plugins ??= [];
-  data.modules ??= [];
-  data.enabledModules ??= [];
-  data.moduleFolders ??= [];
-  data.moduleOrder ??= [];
-  data.moduleSandboxGroups ??= [];
+/**
+ * Mirrors legacy persona fields into the normalized persona shape.
+ * 레거시 페르소나 필드를 정규화된 페르소나 형태로 반영합니다.
+ */
+function normalizeLegacyPersonaMirrors(data: AggregateDatabaseTarget): {
+  username: string;
+  userIcon: string;
+  userNote: string;
+  personaPrompt: string;
+} {
+  const username = typeof data.username === "string" ? data.username : "User";
+  const userIcon = typeof data.userIcon === "string" ? data.userIcon : "";
+  const userNote = typeof data.userNote === "string" ? data.userNote : "";
+  const personaPrompt =
+    typeof data.personaPrompt === "string" ? data.personaPrompt : "";
+  data.username = username;
+  data.userIcon = userIcon;
+  data.userNote = userNote;
+  data.personaPrompt = personaPrompt;
+  return { username, userIcon, userNote, personaPrompt };
+}
 
-  if (!Array.isArray(data.personas) || data.personas.length === 0) {
+/**
+ * Ensures a persona entry has a boolean largePortrait value.
+ * 페르소나 항목에 불리언 largePortrait 값을 보장합니다.
+ */
+function normalizePersonaEntry(item: unknown): unknown {
+  if (item === null || typeof item !== "object" || Array.isArray(item)) {
+    return item;
+  }
+  if (objectProperty(item, "largePortrait") != null) return item;
+  return { ...item, largePortrait: false };
+}
+
+/**
+ * Ensures the legacy persona list is populated and normalized.
+ * 레거시 페르소나 목록이 채워지고 정규화되도록 보장합니다.
+ */
+function normalizePersonas(
+  data: AggregateDatabaseTarget,
+  mirrors: {
+    username: string;
+    userIcon: string;
+    userNote: string;
+    personaPrompt: string;
+  },
+): void {
+  const existing = objectProperty(data, "personas");
+  if (!Array.isArray(existing) || existing.length === 0) {
     data.personas = [
       {
-        name: data.username,
-        icon: data.userIcon,
-        personaPrompt: data.personaPrompt,
-        note: data.userNote,
+        name: mirrors.username,
+        icon: mirrors.userIcon,
+        personaPrompt: mirrors.personaPrompt,
+        note: mirrors.userNote,
         largePortrait: false,
       },
     ];
-  } else for (const persona of data.personas) persona.largePortrait ??= false;
-
-  if (
-    typeof data.selectedPersona !== "number" ||
-    !Number.isInteger(data.selectedPersona) ||
-    !data.personas[data.selectedPersona]
-  ) {
-    data.selectedPersona = 0;
+    return;
   }
+  data.personas = existing.map(normalizePersonaEntry);
+}
 
-  const portable = data;
-  if (!Array.isArray(portable.botPresets) || portable.botPresets.length === 0) {
-    portable.botPresets = [
+/**
+ * Repairs an out-of-range selected persona index.
+ * 범위를 벗어난 선택된 페르소나 인덱스를 보정합니다.
+ */
+function normalizeSelectedPersona(data: AggregateDatabaseTarget): void {
+  const selected = objectProperty(data, "selectedPersona");
+  const personas = objectProperty(data, "personas");
+  const valid =
+    typeof selected === "number" &&
+    Number.isInteger(selected) &&
+    Array.isArray(personas) &&
+    Boolean(personas[selected]);
+  if (!valid) data.selectedPersona = 0;
+}
+
+/**
+ * Normalizes a single portable preset entry while preserving other fields.
+ * 다른 필드를 보존하면서 단일 휴대용 프리셋 항목을 정규화합니다.
+ */
+function normalizePortablePresetEntry(item: unknown): unknown {
+  if (item === null || typeof item !== "object" || Array.isArray(item)) {
+    return item;
+  }
+  const template = objectProperty(item, "promptTemplate");
+  const provider = objectProperty(item, "openrouterProvider");
+  const entry = {
+    ...item,
+    ...(Array.isArray(template) ? { promptTemplate: template } : {}),
+    localNetworkMode: objectProperty(item, "localNetworkMode"),
+    localNetworkTimeoutSec: objectProperty(item, "localNetworkTimeoutSec"),
+    ...(provider !== undefined ? { openrouterProvider: provider } : {}),
+  };
+  normalizePortablePreset(entry);
+  return entry;
+}
+
+/**
+ * Ensures legacy bot presets exist and are normalized.
+ * 레거시 봇 프리셋이 존재하고 정규화되도록 보장합니다.
+ */
+function normalizeBotPresets(data: AggregateDatabaseTarget): void {
+  let presets = objectProperty(data, "botPresets");
+  if (!Array.isArray(presets) || presets.length === 0) {
+    data.botPresets = [
       {
         ...safeStructuredClone(presetTemplate),
         name: "Default",
-      } as unknown as Database["botPresets"][number],
+      },
     ];
+    presets = objectProperty(data, "botPresets");
   }
+  if (Array.isArray(presets)) {
+    data.botPresets = presets.map(normalizePortablePresetEntry);
+  }
+  assignDefaultIfMissing(data, "botPresetsId", 0);
+}
 
-  for (const preset of portable.botPresets) {
-    normalizePortablePreset(preset as unknown as botPreset);
+/**
+ * Normalizes a single chat streaming state entry.
+ * 단일 채팅 스트리밍 상태 항목을 정규화합니다.
+ */
+function normalizeChatStreaming(item: unknown): unknown {
+  if (item === null || typeof item !== "object" || Array.isArray(item)) {
+    return item;
   }
-  portable.botPresetsId ??= 0;
+  return {
+    ...item,
+    isStreaming: false,
+    activeStreamingDisplayOptimizationMode: undefined,
+  };
+}
 
-  for (const character of data.characters) {
-    for (const chat of character.chats ?? []) {
-      chat.isStreaming = false;
-      chat.activeStreamingDisplayOptimizationMode = undefined;
-    }
+/**
+ * Normalizes streaming state across chats of one character or group.
+ * 캐릭터 또는 그룹의 채팅 전반에 걸쳐 스트리밍 상태를 정규화합니다.
+ */
+function normalizeCharacterStreaming(item: unknown): unknown {
+  if (item === null || typeof item !== "object" || Array.isArray(item)) {
+    return item;
   }
+  const chats = objectProperty(item, "chats");
+  if (!Array.isArray(chats)) return item;
+  return { ...item, chats: chats.map(normalizeChatStreaming) };
+}
+
+/**
+ * Resets runtime streaming flags for all character chats.
+ * 모든 캐릭터 채팅의 런타임 스트리밍 플래그를 초기화합니다.
+ */
+function normalizeCharacterStreamingList(
+  data: AggregateDatabaseTarget,
+): void {
+  const characters = objectProperty(data, "characters");
+  if (Array.isArray(characters)) {
+    data.characters = characters.map(normalizeCharacterStreaming);
+  }
+}
+
+function normalizeAggregateDomains(data: AggregateDatabaseTarget): void {
+  const mirrors = normalizeLegacyPersonaMirrors(data);
+  assignDefaultIfMissing(data, "characters", []);
+  assignDefaultIfMissing(data, "plugins", []);
+  assignDefaultIfMissing(data, "modules", []);
+  assignDefaultIfMissing(data, "enabledModules", []);
+  assignDefaultIfMissing(data, "moduleFolders", []);
+  assignDefaultIfMissing(data, "moduleOrder", []);
+  assignDefaultIfMissing(data, "moduleSandboxGroups", []);
+
+  normalizePersonas(data, mirrors);
+  normalizeSelectedPersona(data);
+  normalizeBotPresets(data);
+  normalizeCharacterStreamingList(data);
+}
+
+/**
+ * Runs all database default normalizers in place on the target object.
+ * 대상 객체에 모든 데이터베이스 기본값 정규화기를 제자리에서 실행합니다.
+ */
+function normalizeDatabaseObject(input: object): void {
+  migrateLegacyPresetFields(input);
+  normalizeCoreDatabaseSettings(input);
+  normalizeContentDatabaseSettings(input);
+  normalizeProviderDatabaseSettings(input);
+  normalizeFeatureDatabaseSettings(input);
+  normalizeRuntimeDatabaseSettings(input, {
+    hasPlugins: objectHasPlugins(input),
+  });
+  normalizeAggregateDomains(input);
+}
+
+/**
+ * Detects whether the runtime plugins field contains at least one entry.
+ * 런타임 plugins 필드에 하나 이상의 항목이 있는지 감지합니다.
+ */
+function objectHasPlugins(input: object): boolean {
+  const plugins = objectProperty(input, "plugins");
+  return Array.isArray(plugins) && plugins.length > 0;
 }
 
 export function normalizeDatabaseDefaults(data: Database): Database;
@@ -200,24 +404,17 @@ export function normalizeDatabaseDefaults<T extends DatabaseInput>(
 ): T & NormalizedDatabaseInput;
 export function normalizeDatabaseDefaults(
   input: Database | DatabaseInput,
-): Database | NormalizedDatabaseInput {
-  const data = input as FullDatabase;
-  const settingsData = input as unknown as DatabaseSettings;
-  readLegacyPresetFields(input as JsonObject);
-  normalizeCoreDatabaseSettings(settingsData);
-  normalizeContentDatabaseSettings(data);
-  normalizeProviderDatabaseSettings(settingsData);
-  normalizeFeatureDatabaseSettings(settingsData);
-  normalizeRuntimeDatabaseSettings(settingsData, {
-    hasPlugins: Array.isArray(data.plugins) && data.plugins.length > 0,
-  });
-  normalizeAggregateDomains(data);
-  return input as Database | NormalizedDatabaseInput;
+): unknown {
+  normalizeDatabaseObject(input);
+  return input;
 }
 
 export function normalizeDatabaseInput(
   input: unknown,
-): NormalizedDatabaseInput {
-  const data = requireObject(input, "Database input") as DatabaseInput;
-  return normalizeDatabaseDefaults(data);
+): NormalizedDatabaseInput;
+export function normalizeDatabaseInput(input: unknown): unknown {
+  const data = requireObject(input, "Database input");
+  normalizeDatabaseObject(data);
+  return data;
 }
+

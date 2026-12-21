@@ -1,10 +1,7 @@
 import { defaultColorScheme } from "@risuai/protocol/domain/colorScheme.ts";
 import { fallback, object, picklist, type InferOutput } from "valibot";
 import { LLMFormat } from "../../../model/types";
-import type {
-  botPreset,
-  DatabaseSettings as Database,
-} from "@risuai/protocol/domain/database.ts";
+import type { DatabaseSettings as Database } from "@risuai/protocol/domain/database.ts";
 import {
   oobaDefaults,
   ainDefaults,
@@ -12,6 +9,8 @@ import {
   promptSettingsDefaults,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import { normalizePromptTemplate } from "../../presets/promptTemplateNormalization";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
+import { assignDefaultIfMissing } from "./normalizeUtils";
 import {
   defaultBoolean,
   defaultLooseObject,
@@ -145,7 +144,7 @@ const providerNestedDefaults = {
   openrouterProvider: defaultLooseObject(openRouterProviderDefaults),
 };
 
-const providerDefaultsSchema = object({
+export const providerDefaultsSchema = object({
   ...providerScalarDefaults,
   ...localNetworkDefaults,
   ...providerNestedDefaults,
@@ -156,13 +155,139 @@ export type ProviderValidatedDefaults = InferOutput<
   typeof providerDefaultsSchema
 >;
 
-type LocalNetworkSettings = Pick<
-  botPreset,
-  "localNetworkMode" | "localNetworkTimeoutSec"
+const providerScalarKeys = [
+  "classicMaxWidth",
+  "openrouterKey",
+  "openrouterRequestModel",
+  "nanogptKey",
+  "nanogptRequestModel",
+  "nanogptRequestModelName",
+  "nanogptProvider",
+  "nanogptSubscriptionState",
+  "nanogptUseSubscriptionEndpoint",
+  "assetWidth",
+  "chatLimitSize",
+  "animationSpeed",
+  "colorSchemeName",
+  "hypaModel",
+  "mancerHeader",
+  "emotionProcesser",
+  "translatorType",
+  "htmlTranslation",
+  "NAIadventure",
+  "NAIappendName",
+  "autofillRequestUrl",
+  "customProxyRequestModel",
+  "generationSeed",
+  "newOAIHandle",
+  "gptVisionQuality",
+  "huggingfaceKey",
+  "fishSpeechKey",
+  "top_p",
+  "genTime",
+  "keiServerURL",
+  "top_k",
+  "openrouterFallback",
+  "openrouterMiddleOut",
+  "removePunctuationHypa",
+  "memoryLimitThickness",
+  "heightMode",
+  "antiClaudeOverload",
+  "maxSupaChunkSize",
+  "ollamaURL",
+  "ollamaModel",
+  "ollamaInputMode",
+  "ollamaApiKey",
+  "ollamaModelName",
+  "ollamaCloudModel",
+  "ollamaCloudModelName",
+  "ollamaThinkingMode",
+  "autoContinueChat",
+  "autoContinueMinTokens",
+  "repetition_penalty",
+  "min_p",
+  "top_a",
+  "customTokenizer",
+  "instructChatTemplate",
+] as const;
+
+const providerNestedKeys = [
+  "ooba",
+  "ainconfig",
+  "NAISettings",
+  "colorScheme",
+  "deeplOptions",
+  "deeplXOptions",
+  "google",
+  "promptSettings",
+  "openrouterProvider",
+] as const;
+
+type ProviderScalarDefaults = ReturnType<
+  typeof parseDefaults<typeof providerScalarDefaults>
 >;
 
-function normalizeLocalNetworkSettings(settings: LocalNetworkSettings): void {
-  Object.assign(settings, parseDefaults(localNetworkDefaults, settings));
+type ProviderNestedDefaults = ReturnType<
+  typeof parseDefaults<typeof providerNestedDefaults>
+>;
+
+type ProviderDatabaseTarget = {
+  [K in keyof typeof providerScalarDefaults]?: unknown;
+} & {
+  [K in keyof typeof providerNestedDefaults]?: unknown;
+} & {
+  localNetworkMode?: unknown;
+  localNetworkTimeoutSec?: unknown;
+  customColorScheme?: unknown;
+  colorSchemeName?: unknown;
+  colorScheme?: unknown;
+  openrouterProvider?: unknown;
+  openrouterSubRequestModel?: unknown;
+  nanogptSubRequestModel?: unknown;
+  nanogptSubRequestModelName?: unknown;
+  nanogptSubProvider?: unknown;
+  nanogptSubUseSubscriptionEndpoint?: unknown;
+  customProxySubRequestModel?: unknown;
+  regex?: unknown;
+  reverseProxyOobaArgs?: unknown;
+  additionalParams?: unknown;
+  aiModel?: unknown;
+  subModel?: unknown;
+  ollamaModelSource?: unknown;
+  ollamaRequestFormat?: unknown;
+  ollamaSubModel?: unknown;
+  ollamaSubModelName?: unknown;
+  ollamaCloudSubModel?: unknown;
+  ollamaCloudSubModelName?: unknown;
+};
+
+type LocalNetworkTarget = {
+  localNetworkMode?: unknown;
+  localNetworkTimeoutSec?: unknown;
+};
+
+function applyProviderScalarDefaults(
+  data: ProviderDatabaseTarget,
+  parsed: ProviderScalarDefaults,
+): void {
+  for (const key of providerScalarKeys) {
+    data[key] = parsed[key];
+  }
+}
+
+function applyProviderNestedDefaults(
+  data: ProviderDatabaseTarget,
+  parsed: ProviderNestedDefaults,
+): void {
+  for (const key of providerNestedKeys) {
+    data[key] = parsed[key];
+  }
+}
+
+function normalizeLocalNetworkSettings(settings: LocalNetworkTarget): void {
+  const parsed = parseDefaults(localNetworkDefaults, settings);
+  settings.localNetworkMode = parsed.localNetworkMode;
+  settings.localNetworkTimeoutSec = parsed.localNetworkTimeoutSec;
 }
 
 function migrateOpenRouterProvider(
@@ -176,10 +301,23 @@ function migrateOpenRouterProvider(
     };
   }
 
-  return value as Database["openrouterProvider"] | undefined;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  return {
+    ...value,
+    ...parseDefaults(openRouterProviderDefaults, value),
+  };
 }
 
-export function normalizePortablePreset(preset: botPreset): void {
+type PortablePresetTarget = {
+  promptTemplate?: unknown;
+  localNetworkMode?: unknown;
+  localNetworkTimeoutSec?: unknown;
+  openrouterProvider?: unknown;
+};
+
+export function normalizePortablePreset(preset: PortablePresetTarget): void {
   if (Array.isArray(preset.promptTemplate)) {
     preset.promptTemplate = normalizePromptTemplate(preset.promptTemplate);
   }
@@ -194,56 +332,81 @@ export function normalizePortablePreset(preset: botPreset): void {
   }
 }
 
-function normalizeOllamaSettings(data: Database): void {
-  data.ollamaModelSource ??=
-    data.aiModel === "ollama-cloud" || data.subModel === "ollama-cloud"
-      ? "cloud"
-      : "local";
-  data.ollamaRequestFormat ??= LLMFormat.Ollama;
+function normalizeOllamaSettings(data: ProviderDatabaseTarget): void {
+  const isCloud =
+    data.aiModel === "ollama-cloud" || data.subModel === "ollama-cloud";
+  assignDefaultIfMissing(
+    data,
+    "ollamaModelSource",
+    isCloud ? "cloud" : "local",
+  );
+  assignDefaultIfMissing(data, "ollamaRequestFormat", LLMFormat.Ollama);
 
-  if (
-    (data.aiModel === "ollama-cloud" || data.subModel === "ollama-cloud") &&
-    !data.ollamaCloudModel
-  ) {
+  if (isCloud && !data.ollamaCloudModel) {
     data.ollamaCloudModel = data.ollamaModel;
     data.ollamaCloudModelName = data.ollamaModelName;
   }
 
-  data.ollamaSubModel ??= data.ollamaModel;
-  data.ollamaSubModelName ??= data.ollamaModelName;
-  data.ollamaCloudSubModel ??= data.ollamaCloudModel;
-  data.ollamaCloudSubModelName ??= data.ollamaCloudModelName;
+  assignDefaultIfMissing(data, "ollamaSubModel", data.ollamaModel);
+  assignDefaultIfMissing(data, "ollamaSubModelName", data.ollamaModelName);
+  assignDefaultIfMissing(data, "ollamaCloudSubModel", data.ollamaCloudModel);
+  assignDefaultIfMissing(
+    data,
+    "ollamaCloudSubModelName",
+    data.ollamaCloudModelName,
+  );
 }
 
-export function normalizeProviderDatabaseSettings(data: Database): void {
+export function normalizeProviderDatabaseSettings(
+  data: ProviderDatabaseTarget,
+): void {
   const migratedProvider = migrateOpenRouterProvider(data.openrouterProvider);
-  Object.assign(data, parseDefaults(providerScalarDefaults, data));
-  Object.assign(
-    data,
-    parseDefaults(providerNestedDefaults, {
-      ...data,
-      openrouterProvider: migratedProvider,
-    }),
-  );
-  data.customColorScheme = mergeDefaults(
+  const scalarDefaults = parseDefaults(providerScalarDefaults, data);
+  applyProviderScalarDefaults(data, scalarDefaults);
+  const nestedDefaults = parseDefaults(providerNestedDefaults, {
+    ...data,
+    openrouterProvider: migratedProvider,
+  });
+  applyProviderNestedDefaults(data, nestedDefaults);
+  const currentCustom = objectProperty(data, "customColorScheme");
+  const customSchemeDefault =
+    data.colorSchemeName === "custom" ? data.colorScheme : defaultColorScheme;
+  const customColorScheme = mergeDefaults(
     colorSchemeDefaults,
-    data.customColorScheme ??
-      (data.colorSchemeName === "custom"
-        ? data.colorScheme
-        : defaultColorScheme),
+    currentCustom ?? customSchemeDefault,
   );
-  data.openrouterSubRequestModel ??= data.openrouterRequestModel;
-  data.nanogptSubRequestModel ??= data.nanogptRequestModel;
-  data.nanogptSubRequestModelName ??= data.nanogptRequestModelName;
-  data.nanogptSubProvider ??= data.nanogptProvider;
-  data.nanogptSubUseSubscriptionEndpoint ??=
-    data.nanogptUseSubscriptionEndpoint;
-  data.customProxySubRequestModel ??= data.customProxyRequestModel;
+  data.customColorScheme = customColorScheme;
+  assignDefaultIfMissing(
+    data,
+    "openrouterSubRequestModel",
+    data.openrouterRequestModel,
+  );
+  assignDefaultIfMissing(
+    data,
+    "nanogptSubRequestModel",
+    data.nanogptRequestModel,
+  );
+  assignDefaultIfMissing(
+    data,
+    "nanogptSubRequestModelName",
+    data.nanogptRequestModelName,
+  );
+  assignDefaultIfMissing(data, "nanogptSubProvider", data.nanogptProvider);
+  assignDefaultIfMissing(
+    data,
+    "nanogptSubUseSubscriptionEndpoint",
+    data.nanogptUseSubscriptionEndpoint,
+  );
+  assignDefaultIfMissing(
+    data,
+    "customProxySubRequestModel",
+    data.customProxyRequestModel,
+  );
   normalizeLocalNetworkSettings(data);
-  data.regex ??= [];
-  data.reverseProxyOobaArgs ??= {
+  assignDefaultIfMissing(data, "regex", []);
+  assignDefaultIfMissing(data, "reverseProxyOobaArgs", {
     mode: "instruct",
-  };
-  data.additionalParams ??= [];
+  });
+  assignDefaultIfMissing(data, "additionalParams", []);
   normalizeOllamaSettings(data);
 }

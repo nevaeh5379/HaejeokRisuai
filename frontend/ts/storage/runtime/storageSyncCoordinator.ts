@@ -1,4 +1,5 @@
 import { NodeApiCompatibilityError } from "@risuai/storage-remote/nodeApiClient";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type {
   NodeStorageSyncAssetChunkResult,
@@ -190,8 +191,9 @@ function assertSqlPlanMatchesSource(
   source: StorageSyncSqlSourcePlan,
   remote: NodeStorageSyncSqlPlan,
 ): void {
+  const remoteFormatVersion = objectProperty(remote, "formatVersion");
   if (
-    source.formatVersion !== remote.formatVersion ||
+    source.formatVersion !== remoteFormatVersion ||
     source.size !== remote.size ||
     source.recordCount !== remote.recordCount ||
     source.sha256 !== remote.sha256
@@ -247,15 +249,16 @@ async function requireSourceSummary(sourceSql: ISqlStorage) {
 function initialTransferredBytes(plan: NodeStorageSyncAssetPlan): number {
   return plan.assets.reduce((total, asset) => total + asset.offset, 0);
 }
-async function uploadAsset(
-  target: StorageSyncRemoteTarget,
-  reader: StorageSyncAssetReader,
-  session: NodeStorageSyncSession,
-  asset: NodeStorageSyncAssetPlanEntry,
-  signal: AbortSignal | undefined,
-  onProgress: ((progress: StorageSyncStageProgress) => void) | undefined,
-  progress: { transferred: number; total: number },
-): Promise<void> {
+interface UploadAssetInput {
+  target: StorageSyncRemoteTarget; reader: StorageSyncAssetReader;
+  session: NodeStorageSyncSession; asset: NodeStorageSyncAssetPlanEntry;
+  signal: AbortSignal | undefined; onProgress: ((progress: StorageSyncStageProgress) => void) | undefined;
+  progress: { transferred: number; total: number };
+}
+
+async function uploadAsset(input: UploadAssetInput): Promise<void> {
+  const { target, reader, session, asset, signal, onProgress, progress } =
+    input;
   if (asset.state === "skipped" || asset.state === "ready") return;
   if (asset.offset < 0 || asset.offset > asset.size) {
     throw new StorageSyncPlanMismatchError(
@@ -300,14 +303,17 @@ async function uploadAsset(
     });
   }
 }
+
+interface UploadPlannedAssetsInput {
+  target: StorageSyncRemoteTarget; reader: StorageSyncAssetReader;
+  session: NodeStorageSyncSession; plan: NodeStorageSyncAssetPlan;
+  signal?: AbortSignal; onProgress?: (progress: StorageSyncStageProgress) => void;
+}
+
 async function uploadPlannedAssets(
-  target: StorageSyncRemoteTarget,
-  reader: StorageSyncAssetReader,
-  session: NodeStorageSyncSession,
-  plan: NodeStorageSyncAssetPlan,
-  signal?: AbortSignal,
-  onProgress?: (progress: StorageSyncStageProgress) => void,
+  input: UploadPlannedAssetsInput,
 ): Promise<NodeStorageSyncAssetPlan> {
+  const { target, reader, session, plan, signal, onProgress } = input;
   const pending = plan.assets.filter(
     (asset) => asset.state === "pending" || asset.state === "receiving",
   );
@@ -325,18 +331,18 @@ async function uploadPlannedAssets(
     ),
   );
   const worker = async () => {
-    while (true) {
+    for (;;) {
       const index = next++;
       if (index >= pending.length) return;
-      await uploadAsset(
+      await uploadAsset({
         target,
         reader,
         session,
-        pending[index],
+        asset: pending[index],
         signal,
         onProgress,
         progress,
-      );
+      });
     }
   };
   await Promise.all(Array.from({ length: concurrency }, () => worker()));
@@ -354,17 +360,21 @@ async function uploadPlannedAssets(
 
   return finalPlan;
 }
+
+interface UploadSqlStreamInput {
+  target: StorageSyncRemoteTarget; sourceSql: ISqlStorage;
+  session: NodeStorageSyncSession; sourcePlan: StorageSyncSqlSourcePlan;
+  remotePlan: NodeStorageSyncSqlPlan; signal?: AbortSignal;
+  onProgress?: (progress: StorageSyncStageProgress) => void;
+}
+
 async function uploadSqlStream(
-  target: StorageSyncRemoteTarget,
-  sourceSql: ISqlStorage,
-  session: NodeStorageSyncSession,
-  sourcePlan: StorageSyncSqlSourcePlan,
-  remotePlan: NodeStorageSyncSqlPlan,
-  signal?: AbortSignal,
-  onProgress?: (progress: StorageSyncStageProgress) => void,
+  input: UploadSqlStreamInput,
 ): Promise<NodeStorageSyncSqlPlan> {
-  if (remotePlan.state === "ready") return remotePlan;
-  let remoteOffset = remotePlan.offset;
+  const { target, sourceSql, session, sourcePlan, signal, onProgress } = input;
+  let currentPlan = input.remotePlan;
+  if (currentPlan.state === "ready") return currentPlan;
+  let remoteOffset = currentPlan.offset;
   let sourceOffset = 0;
   const chunkSize = Math.max(
     1,
@@ -397,7 +407,7 @@ async function uploadSqlStream(
     }
 
     remoteOffset = next.offset;
-    remotePlan = next;
+    currentPlan = next;
     onProgress?.({
       phase: "sql",
       transferredBytes: remoteOffset,
@@ -407,14 +417,14 @@ async function uploadSqlStream(
   if (
     sourceOffset !== sourcePlan.size ||
     remoteOffset !== sourcePlan.size ||
-    remotePlan.state !== "ready"
+    currentPlan.state !== "ready"
   ) {
     throw new StorageSyncPlanMismatchError(
       "Remote SQL stream did not reach the ready state.",
     );
   }
 
-  return remotePlan;
+  return currentPlan;
 }
 
 function assertResumeSession(
@@ -432,13 +442,17 @@ function assertResumeSession(
   }
 }
 
+interface ResolveSessionInput {
+  target: StorageSyncRemoteTarget; sourceRevision: number;
+  targetSummary: NodeStorageSyncSummary; resumeStorage: StorageSyncResumeStorage | null | undefined;
+  signal?: AbortSignal;
+}
+
 async function resolveSession(
-  target: StorageSyncRemoteTarget,
-  sourceRevision: number,
-  targetSummary: NodeStorageSyncSummary,
-  resumeStorage: StorageSyncResumeStorage | null | undefined,
-  signal?: AbortSignal,
+  input: ResolveSessionInput,
 ): Promise<NodeStorageSyncSession> {
+  const { target, sourceRevision, targetSummary, resumeStorage, signal } =
+    input;
   const serverOrigin = target.getStorageSyncServerOrigin();
   const resume = loadStorageSyncResumeState(resumeStorage);
   if (
@@ -491,60 +505,17 @@ export interface StageLocalToRemoteOptions {
   flushPendingWrites?: () => Promise<void>;
 }
 
-export async function stageLocalStorageToRemote(
-  options: StageLocalToRemoteOptions,
-): Promise<LocalToRemoteStageResult> {
-  const {
-    sourceSql,
-    sourceAssets,
-    target,
-    resumeStorage,
-    signal,
-    onProgress,
-    flushPendingWrites = async () => {},
-  } = options;
-  throwIfAborted(signal);
-  onProgress?.({ phase: "preview" });
-  await flushPendingWrites();
-  throwIfAborted(signal);
-  const sourceSummary = await requireSourceSummary(sourceSql);
-  const sourceRevision = sourceSummary.revision;
-  const targetSummary = await target.getStorageSyncSummary(signal);
-  const sqlSourcePlan = await measureStorageSyncSqlSource(sourceSql, {
-    expectedRevision: sourceRevision,
-  });
-  if (
-    sqlSourcePlan.requiresPluginRecords &&
-    targetSummary.supportsPluginRecords !== true
-  ) {
-    throw new NodeApiCompatibilityError(
-      "This server does not support syncing installed plugin definitions. Upgrade the server before syncing this database. No data has been uploaded by this attempt.",
-    );
-  }
+interface StageAssetsPhaseInput {
+  target: StorageSyncRemoteTarget; sourceAssets: StorageSyncAssetReader;
+  session: NodeStorageSyncSession; assetManifest: NodeStorageSyncAssetManifestEntry[];
+  signal?: AbortSignal; onProgress?: (progress: StorageSyncStageProgress) => void;
+}
 
-  const assetManifest = await buildStorageSyncAssetManifest(sourceAssets);
-  const session = await resolveSession(
-    target,
-    sourceRevision,
-    targetSummary,
-    resumeStorage,
-    signal,
-  );
-  assertResumeSession(session, sourceRevision);
-  if (session.status === "finalized" && session.finalizedResult) {
-    if (session.finalizedResult.sourceRevision !== sourceRevision) {
-      throw new StorageSyncResumeConflictError(
-        "The finalized sync result belongs to a different local source revision.",
-      );
-    }
-
-    throw new StorageSyncAlreadyFinalizedError(
-      session.id,
-      session.finalizedResult,
-    );
-  }
-  assertTargetUnchanged(session.summary, targetSummary);
-
+async function stageAssetsPhase(
+  input: StageAssetsPhaseInput,
+): Promise<NodeStorageSyncAssetPlan> {
+  const { target, sourceAssets, session, assetManifest, signal, onProgress } =
+    input;
   const plannedAssets = await target.planStorageSyncAssets(
     session.id,
     assetManifest,
@@ -556,15 +527,37 @@ export async function stageLocalStorageToRemote(
     transferredBytes: initialTransferredBytes(plannedAssets),
     totalBytes: plannedAssets.totalBytes,
   });
-  const assetPlan = await uploadPlannedAssets(
+  const assetPlan = await uploadPlannedAssets({
     target,
-    sourceAssets,
+    reader: sourceAssets,
     session,
-    plannedAssets,
+    plan: plannedAssets,
     signal,
     onProgress,
-  );
+  });
   assertAssetPlanMatchesSource(assetManifest, assetPlan);
+  return assetPlan;
+}
+
+interface StageSqlPhaseInput {
+  target: StorageSyncRemoteTarget; sourceSql: ISqlStorage;
+  session: NodeStorageSyncSession; sqlSourcePlan: StorageSyncSqlSourcePlan;
+  sourceRevision: number; signal?: AbortSignal;
+  onProgress?: (progress: StorageSyncStageProgress) => void;
+}
+
+async function stageSqlPhase(
+  input: StageSqlPhaseInput,
+): Promise<NodeStorageSyncSqlPlan> {
+  const {
+    target,
+    sourceSql,
+    session,
+    sqlSourcePlan,
+    sourceRevision,
+    signal,
+    onProgress,
+  } = input;
   const plannedSql = await target.planStorageSyncSql(
     session.id,
     sourcePlanInput(sqlSourcePlan),
@@ -576,16 +569,15 @@ export async function stageLocalStorageToRemote(
     transferredBytes: plannedSql.offset,
     totalBytes: sqlSourcePlan.size,
   });
-
-  const sqlPlan = await uploadSqlStream(
+  const sqlPlan = await uploadSqlStream({
     target,
     sourceSql,
     session,
-    sqlSourcePlan,
-    plannedSql,
+    sourcePlan: sqlSourcePlan,
+    remotePlan: plannedSql,
     signal,
     onProgress,
-  );
+  });
   assertSqlPlanMatchesSource(sqlSourcePlan, sqlPlan);
   const validation = await target.validateStorageSyncSql(session.id, signal);
   if (
@@ -596,7 +588,78 @@ export async function stageLocalStorageToRemote(
       "Remote SQL validation does not match the staged local source.",
     );
   }
+  return sqlPlan;
+}
 
+interface VerifyStageInput {
+  target: StorageSyncRemoteTarget; sourceSql: ISqlStorage;
+  sourceAssets: StorageSyncAssetReader; session: NodeStorageSyncSession;
+  sourceRevision: number; sqlSourcePlan: StorageSyncSqlSourcePlan;
+  assetManifest: NodeStorageSyncAssetManifestEntry[]; flushPendingWrites: () => Promise<void>;
+  signal?: AbortSignal; onProgress?: (progress: StorageSyncStageProgress) => void;
+}
+
+function assertPreflightMatches(
+  preflight: NodeStorageSyncFinalizePreflight,
+  session: NodeStorageSyncSession,
+  sourceRevision: number,
+  recordCount: number,
+): void {
+  const status = objectProperty(preflight, "status");
+  if (
+    status !== "ready" ||
+    preflight.targetRevision !== session.summary.revision ||
+    preflight.sourceRevision !== sourceRevision ||
+    preflight.recordCount !== recordCount
+  ) {
+    throw new StorageSyncPlanMismatchError(
+      "Remote finalize preflight does not match the staged source and target.",
+    );
+  }
+}
+
+function assertFinalizedSession(
+  session: NodeStorageSyncSession,
+  sourceRevision: number,
+): void {
+  if (session.status !== "finalized" || !session.finalizedResult) return;
+  if (session.finalizedResult.sourceRevision !== sourceRevision) {
+    throw new StorageSyncResumeConflictError(
+      "The finalized sync result belongs to a different local source revision.",
+    );
+  }
+  throw new StorageSyncAlreadyFinalizedError(
+    session.id,
+    session.finalizedResult,
+  );
+}
+
+function assertTargetSupportsPlugins(
+  plan: StorageSyncSqlSourcePlan,
+  targetSummary: NodeStorageSyncSummary,
+): void {
+  if (plan.requiresPluginRecords && targetSummary.supportsPluginRecords !== true) {
+    throw new NodeApiCompatibilityError(
+      "This server does not support syncing installed plugin definitions. Upgrade the server before syncing this database. No data has been uploaded by this attempt.",
+    );
+  }
+}
+
+async function verifyAndFinalizeStage(
+  input: VerifyStageInput,
+): Promise<NodeStorageSyncSession> {
+  const {
+    target,
+    sourceSql,
+    sourceAssets,
+    session,
+    sourceRevision,
+    sqlSourcePlan,
+    assetManifest,
+    flushPendingWrites,
+    signal,
+    onProgress,
+  } = input;
   onProgress?.({ phase: "verifying" });
   const finalAssetManifest = await buildStorageSyncAssetManifest(sourceAssets);
   if (
@@ -630,32 +693,119 @@ export async function stageLocalStorageToRemote(
     session.id,
     signal,
   );
-  if (
-    preflight.status !== "ready" ||
-    preflight.targetRevision !== session.summary.revision ||
-    preflight.sourceRevision !== sourceRevision ||
-    preflight.recordCount !== sqlSourcePlan.recordCount
-  ) {
-    throw new StorageSyncPlanMismatchError(
-      "Remote finalize preflight does not match the staged source and target.",
-    );
-  }
-
+  assertPreflightMatches(
+    preflight,
+    session,
+    sourceRevision,
+    sqlSourcePlan.recordCount,
+  );
   onProgress?.({
     phase: "staged",
     transferredBytes: sqlSourcePlan.size,
     totalBytes: sqlSourcePlan.size,
   });
+  return finalSession;
+}
+
+interface StageInit {
+  sourceSql: ISqlStorage; sourceAssets: StorageSyncAssetReader;
+  target: StorageSyncRemoteTarget; signal?: AbortSignal;
+  onProgress?: (progress: StorageSyncStageProgress) => void; flushPendingWrites: () => Promise<void>;
+  sourceRevision: number; targetSummary: NodeStorageSyncSummary;
+  sqlSourcePlan: StorageSyncSqlSourcePlan; assetManifest: NodeStorageSyncAssetManifestEntry[];
+  session: NodeStorageSyncSession;
+}
+
+async function initializeStage(
+  options: StageLocalToRemoteOptions,
+): Promise<StageInit> {
+  const {
+    sourceSql,
+    sourceAssets,
+    target,
+    signal,
+    onProgress,
+    flushPendingWrites = async () => {},
+  } = options;
+  throwIfAborted(signal);
+  onProgress?.({ phase: "preview" });
+  await flushPendingWrites();
+  throwIfAborted(signal);
+  const sourceSummary = await requireSourceSummary(sourceSql);
+  const sourceRevision = sourceSummary.revision;
+  const targetSummary = await target.getStorageSyncSummary(signal);
+  const sqlSourcePlan = await measureStorageSyncSqlSource(sourceSql, {
+    expectedRevision: sourceRevision,
+  });
+  assertTargetSupportsPlugins(sqlSourcePlan, targetSummary);
+  const assetManifest = await buildStorageSyncAssetManifest(sourceAssets);
+  const session = await resolveSession({
+    target,
+    sourceRevision,
+    targetSummary,
+    resumeStorage: options.resumeStorage,
+    signal,
+  });
+  assertResumeSession(session, sourceRevision);
+  assertFinalizedSession(session, sourceRevision);
+  assertTargetUnchanged(session.summary, targetSummary);
+  return {
+    sourceSql,
+    sourceAssets,
+    target,
+    signal,
+    onProgress,
+    flushPendingWrites,
+    sourceRevision,
+    targetSummary,
+    sqlSourcePlan,
+    assetManifest,
+    session,
+  };
+}
+
+export async function stageLocalStorageToRemote(
+  options: StageLocalToRemoteOptions,
+): Promise<LocalToRemoteStageResult> {
+  const init = await initializeStage(options);
+  const assetPlan = await stageAssetsPhase({
+    target: init.target,
+    sourceAssets: init.sourceAssets,
+    session: init.session,
+    assetManifest: init.assetManifest,
+    signal: init.signal,
+    onProgress: init.onProgress,
+  });
+  const sqlPlan = await stageSqlPhase({
+    target: init.target,
+    sourceSql: init.sourceSql,
+    session: init.session,
+    sqlSourcePlan: init.sqlSourcePlan,
+    sourceRevision: init.sourceRevision,
+    signal: init.signal,
+    onProgress: init.onProgress,
+  });
+  const finalSession = await verifyAndFinalizeStage({
+    target: init.target,
+    sourceSql: init.sourceSql,
+    sourceAssets: init.sourceAssets,
+    session: init.session,
+    sourceRevision: init.sourceRevision,
+    sqlSourcePlan: init.sqlSourcePlan,
+    assetManifest: init.assetManifest,
+    flushPendingWrites: init.flushPendingWrites,
+    signal: init.signal,
+    onProgress: init.onProgress,
+  });
   return {
     session: finalSession,
     assetPlan,
     sqlPlan,
-    sqlSourcePlan,
-    sourceRevision,
-    targetRevision: targetSummary.revision,
+    sqlSourcePlan: init.sqlSourcePlan,
+    sourceRevision: init.sourceRevision,
+    targetRevision: init.targetSummary.revision,
   };
 }
-
 export interface LocalToRemoteSyncResult {
   finalized: NodeStorageSyncFinalizeResult;
   staged?: LocalToRemoteStageResult;

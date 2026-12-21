@@ -1,6 +1,7 @@
 import { IMAGE_PROVIDER_IDS } from "@risuai/protocol/src/imageGeneration.ts";
 import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import {
   defaultBoolean,
   defaultNumber,
@@ -87,6 +88,21 @@ export type ContentValidatedDefaults = Required<
   >
 >;
 
+type ContentDatabaseTarget = {
+  [K in keyof typeof contentScalarDefaults]?: unknown;
+} & {
+  bias?: unknown;
+  sdConfig?: unknown;
+  NAIImgConfig?: unknown;
+  customTextTheme?: unknown;
+  hordeConfig?: unknown;
+  novelai?: unknown;
+  loreBook?: unknown;
+  loreBookPage?: unknown;
+  formatingOrder?: unknown;
+  globalscript?: unknown;
+};
+
 function createNovelAiV4Prompt() {
   return {
     caption: {
@@ -108,73 +124,148 @@ function createNovelAiV4NegativePrompt() {
   };
 }
 
-function migrateNovelAiV4Config(data: Database): void {
-  if (data.NAIImgConfig.v4_prompt != null) return;
+const contentScalarKeys = [
+  "sdProvider",
+  "webUiUrl",
+  "sdSteps",
+  "sdCFG",
+  "NAIImgUrl",
+  "NAIApiKey",
+  "NAIImgModel",
+  "NAII2I",
+  "NAIREF",
+  "textTheme",
+  "emotionPrompt2",
+  "requestRetrys",
+  "useSayNothing",
+  "showUnrecommended",
+  "elevenLabKey",
+  "voicevoxUrl",
+  "supaMemoryPrompt",
+  "showMemoryLimit",
+  "showFirstMessagePages",
+  "supaMemoryKey",
+  "hypaMemoryKey",
+  "voyageApiKey",
+  "supaModelType",
+  "askRemoval",
+  "sendWithEnter",
+  "autoSuggestPrompt",
+  "autoSuggestPrefix",
+  "OAIPrediction",
+  "autoSuggestClean",
+  "imageCompression",
+  "enableBlockPartialEdit",
+  "enableDragPartialEdit",
+] as const;
 
-  data.NAIImgConfig.autoSmea = false;
-  data.NAIImgConfig.use_coords = false;
-  data.NAIImgConfig.legacy_uc = false;
-  data.NAIImgConfig.v4_prompt = createNovelAiV4Prompt();
-  data.NAIImgConfig.v4_negative_prompt = createNovelAiV4NegativePrompt();
+type ContentScalarDefaults = ReturnType<
+  typeof parseDefaults<typeof contentScalarDefaults>
+>;
+
+function applyContentScalarDefaults(
+  data: ContentDatabaseTarget,
+  parsed: ContentScalarDefaults,
+): void {
+  for (const key of contentScalarKeys) {
+    data[key] = parsed[key];
+  }
 }
 
-function normalizeLoreBookState(data: Database): void {
-  if (data.loreBook == null) {
+function migrateNovelAiV4Config(data: ContentDatabaseTarget): void {
+  const rawConfig = objectProperty(data, "NAIImgConfig");
+  if (
+    rawConfig === null ||
+    typeof rawConfig !== "object" ||
+    Array.isArray(rawConfig)
+  ) {
+    return;
+  }
+  if (objectProperty(rawConfig, "v4_prompt") != null) return;
+  data.NAIImgConfig = {
+    ...rawConfig,
+    autoSmea: false,
+    use_coords: false,
+    legacy_uc: false,
+    v4_prompt: createNovelAiV4Prompt(),
+    v4_negative_prompt: createNovelAiV4NegativePrompt(),
+  };
+}
+
+function normalizeLoreBookState(data: ContentDatabaseTarget): void {
+  if (objectProperty(data, "loreBook") == null) {
     data.loreBookPage = 0;
     data.loreBook = [{ name: "My First LoreBook", data: [] }];
   }
-  if (data.loreBookPage == null || data.loreBook.length < data.loreBookPage) {
+  const loreBook = objectProperty(data, "loreBook");
+  const loreBookPage = objectProperty(data, "loreBookPage");
+  if (
+    loreBookPage == null ||
+    (Array.isArray(loreBook) && loreBook.length < Number(loreBookPage))
+  ) {
     data.loreBookPage = 0;
   }
 }
 
-function normalizePersonaPromptFormatting(data: Database): void {
-  if (!data.formatingOrder.includes("personaPrompt")) {
-    data.formatingOrder.splice(
-      data.formatingOrder.indexOf("main"),
-      0,
-      "personaPrompt",
-    );
+function normalizePersonaPromptFormatting(
+  data: ContentDatabaseTarget,
+): void {
+  const order = objectProperty(data, "formatingOrder");
+  if (!Array.isArray(order)) return;
+  if (!order.includes("personaPrompt")) {
+    order.splice(order.indexOf("main"), 0, "personaPrompt");
   }
 }
 
-export function normalizeContentDatabaseSettings(data: Database): void {
-  Object.assign(data, parseDefaults(contentScalarDefaults, data));
-  data.bias ??= [];
-  data.sdConfig = mergeDefaults(sdConfigDefaults, data.sdConfig);
-  data.NAIImgConfig ??= {
-    width: 1024,
-    height: 1024,
-    sampler: "k_euler_ancestral",
-    noise_schedule: "karras",
-    steps: 28,
-    scale: 5,
-    cfg_rescale: 0,
-    sm: true,
-    sm_dyn: false,
-    noise: 0.0,
-    strength: 0.6,
-    image: "",
-    base64image: "",
-    InfoExtracted: 1,
-    //add 4
-    autoSmea: false,
-    legacy_uc: false,
-    use_coords: false,
-    v4_prompt: createNovelAiV4Prompt(),
-    v4_negative_prompt: createNovelAiV4NegativePrompt(),
-    variety_plus: false,
-    decrisp: false,
-    reference_mode: "",
-    character_image: "",
-    character_base64image: "",
-    style_aware: false,
-  };
+export function normalizeContentDatabaseSettings(
+  data: ContentDatabaseTarget,
+): void {
+  const parsed = parseDefaults(contentScalarDefaults, data);
+  applyContentScalarDefaults(data, parsed);
+  if (objectProperty(data, "bias") == null) data.bias = [];
+  const sdConfig = mergeDefaults(sdConfigDefaults, data.sdConfig);
+  data.sdConfig = sdConfig;
+  if (objectProperty(data, "NAIImgConfig") == null) {
+    data.NAIImgConfig = {
+      width: 1024,
+      height: 1024,
+      sampler: "k_euler_ancestral",
+      noise_schedule: "karras",
+      steps: 28,
+      scale: 5,
+      cfg_rescale: 0,
+      sm: true,
+      sm_dyn: false,
+      noise: 0.0,
+      strength: 0.6,
+      image: "",
+      base64image: "",
+      InfoExtracted: 1,
+      //add 4
+      autoSmea: false,
+      legacy_uc: false,
+      use_coords: false,
+      v4_prompt: createNovelAiV4Prompt(),
+      v4_negative_prompt: createNovelAiV4NegativePrompt(),
+      variety_plus: false,
+      decrisp: false,
+      reference_mode: "",
+      character_image: "",
+      character_base64image: "",
+      style_aware: false,
+    };
+  }
   migrateNovelAiV4Config(data);
-  data.customTextTheme = mergeDefaults(textThemeDefaults, data.customTextTheme);
-  data.hordeConfig = mergeDefaults(hordeConfigDefaults, data.hordeConfig);
-  data.novelai = mergeDefaults(novelAiDefaults, data.novelai);
+  const customTextTheme = mergeDefaults(
+    textThemeDefaults,
+    data.customTextTheme,
+  );
+  data.customTextTheme = customTextTheme;
+  const hordeConfig = mergeDefaults(hordeConfigDefaults, data.hordeConfig);
+  data.hordeConfig = hordeConfig;
+  const novelai = mergeDefaults(novelAiDefaults, data.novelai);
+  data.novelai = novelai;
   normalizeLoreBookState(data);
-  data.globalscript ??= [];
+  if (objectProperty(data, "globalscript") == null) data.globalscript = [];
   normalizePersonaPromptFormatting(data);
 }

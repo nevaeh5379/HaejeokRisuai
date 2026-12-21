@@ -4,6 +4,9 @@ import { safeStructuredClone } from "../../../util/polyfill";
 import { defaultHotkeys } from "../../../gui/defaulthotkeys";
 import { LLMFormat } from "../../../model/types";
 import type { DatabaseSettings as Database } from "@risuai/protocol/domain/database.ts";
+import type { JsonValue } from "@risuai/protocol/json.ts";
+import { parseJsonValue } from "@risuai/protocol/jsonValue.ts";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 import { object, string } from "valibot";
 import {
   defaultBoolean,
@@ -19,10 +22,32 @@ import {
   parseDefaults,
 } from "@risuai/protocol/domain/valibotDefaults.ts";
 
-const llmFormatOptions = Object.values(LLMFormat) as [
-  LLMFormat,
-  ...LLMFormat[],
-];
+const llmFormatOptions = [
+  LLMFormat.OpenAICompatible,
+  LLMFormat.OpenAILegacyInstruct,
+  LLMFormat.Anthropic,
+  LLMFormat.AnthropicLegacy,
+  LLMFormat.Mistral,
+  LLMFormat.GoogleCloud,
+  LLMFormat.VertexAIGemini,
+  LLMFormat.NovelList,
+  LLMFormat.Cohere,
+  LLMFormat.NovelAI,
+  LLMFormat.WebLLM,
+  LLMFormat.OobaLegacy,
+  LLMFormat.Plugin,
+  LLMFormat.Ooba,
+  LLMFormat.Kobold,
+  LLMFormat.Ollama,
+  LLMFormat.Horde,
+  LLMFormat.AWSBedrockClaude,
+  LLMFormat.OpenAIResponseAPI,
+  LLMFormat.Echo,
+  LLMFormat.NanoGPT,
+  LLMFormat.NanoGPTResponses,
+  LLMFormat.NanoGPTMessages,
+  LLMFormat.NanoGPTLegacy,
+] as const;
 
 const featureScalarDefaults = {
   useChatIllustrations: defaultBoolean(false),
@@ -108,6 +133,92 @@ const featureScalarDefaults = {
   seperateModelsForAxModels: defaultBoolean(false),
   enableScrollToActiveChar: defaultBoolean(true),
 };
+const featureScalarKeys = [
+  "useChatIllustrations",
+  "useInstructPrompt",
+  "hanuraiEnable",
+  "hanuraiSplit",
+  "hanuraiTokens",
+  "textAreaSize",
+  "sideBarSize",
+  "textAreaTextSize",
+  "combineTranslation",
+  "customPromptTemplateToggle",
+  "templateDefaultVariables",
+  "hypaAllocatedTokens",
+  "hypaChunkSize",
+  "dallEQuality",
+  "font",
+  "customFont",
+  "lineHeight",
+  "stabilityModel",
+  "stabllityStyle",
+  "legacyTranslation",
+  "comfyUiUrl",
+  "hideApiKey",
+  "unformatQuotes",
+  "ttsAutoSpeech",
+  "autoColorAdapt",
+  "colorAdaptEngine",
+  "translatorInputLanguage",
+  "falModel",
+  "falLoraScale",
+  "customCSS",
+  "strictJsonSchema",
+  "customQuotes",
+  "groupOtherBotRole",
+  "customGUI",
+  "systemContentReplacement",
+  "systemRoleReplacement",
+  "vertexAccessToken",
+  "vertexAccessTokenExpires",
+  "vertexClientEmail",
+  "vertexPrivateKey",
+  "vertexRegion",
+  "seperateParametersEnabled",
+  "enableCustomFlags",
+  "assetMaxDifference",
+  "showSavingIcon",
+  "showPromptComparison",
+  "showChatTabs",
+  "chatEdgeFade",
+  "chatEdgeFadeSize",
+  "chatEdgeFadeCurve",
+  "chatEdgeFadeFromBottom",
+  "fixedChatTextareaBottomCover",
+  "reasonEffort",
+  "verbosity",
+  "hypaV3PresetId",
+  "showDeprecatedTriggerV2",
+  "returnCSSError",
+  "realmDirectOpen",
+  "blockedRealmCreators",
+  "checkCorruption",
+  "toggleConfirmRecommendedPreset",
+  "useExperimentalGoogleTranslator",
+  "thinkingType",
+  "deepseekThinkingType",
+  "adaptiveThinkingEffort",
+  "deepseekReasoningEffort",
+  "customAPIFormat",
+  "doNotChangeSeperateModels",
+  "seperateModelsForAxModels",
+  "enableScrollToActiveChar",
+] as const;
+
+type FeatureScalarDefaults = ReturnType<
+  typeof parseDefaults<typeof featureScalarDefaults>
+>;
+
+function applyFeatureScalarDefaults(
+  data: FeatureDatabaseTarget,
+  parsed: FeatureScalarDefaults,
+): void {
+  for (const key of featureScalarKeys) {
+    data[key] = parsed[key];
+  }
+}
+
 
 const hypaCustomSettingsDefaults = {
   url: defaultString(),
@@ -185,97 +296,187 @@ export type FeatureValidatedDefaults = Required<
   >
 >;
 
-function normalizeHypaV3Presets(data: Database): void {
-  data.hypaV3Presets ??= [
-    createHypaV3Preset("Default", {
-      ...data.hypaV3Settings,
-      summarizationPrompt:
-        data.hypaV3Settings?.summarizationPrompt ?? data.supaMemoryPrompt ?? "",
-    }),
-  ];
-  if (data.hypaV3Presets.length > 0) {
-    data.hypaV3Presets = data.hypaV3Presets.map((preset, i) =>
-      createHypaV3Preset(
-        preset.name || `Preset ${i + 1}`,
-        preset.settings || {},
-      ),
-    );
+type FeatureDatabaseTarget = {
+  [K in keyof typeof featureScalarDefaults]?: unknown;
+} & {
+  hypaV3Presets?: unknown;
+  hypaV3Settings?: unknown;
+  supaMemoryPrompt?: unknown;
+  antiClaudeOverload?: unknown;
+  antiServerOverloads?: unknown;
+  hypaCustomSettings?: unknown;
+  seperateModels?: unknown;
+  providerModelOverrides?: unknown;
+  fallbackModels?: unknown;
+  comfyConfig?: unknown;
+  statics?: unknown;
+  globalChatVariables?: unknown;
+  customQuotesData?: unknown;
+  seperateParameters?: unknown;
+  customFlags?: unknown;
+  banCharacterset?: unknown;
+  OaiCompAPIKeys?: unknown;
+  modelTools?: unknown;
+  hotkeys?: unknown;
+  translatorPrompt?: unknown;
+  translatorMaxResponse?: unknown;
+  translatorPresets?: unknown;
+  translatorPresetId?: unknown;
+};
+
+function createDefaultHypaV3Preset(data: FeatureDatabaseTarget) {
+  const rawSettings = objectProperty(data, "hypaV3Settings");
+  const settings =
+    rawSettings !== null &&
+    typeof rawSettings === "object" &&
+    !Array.isArray(rawSettings)
+      ? { ...rawSettings }
+      : {};
+  const prompt =
+    rawSettings !== null && typeof rawSettings === "object"
+      ? objectProperty(rawSettings, "summarizationPrompt")
+      : undefined;
+  const supaPrompt = objectProperty(data, "supaMemoryPrompt");
+  let summarizationPrompt = "";
+  if (typeof prompt === "string") {
+    summarizationPrompt = prompt;
+  } else if (typeof supaPrompt === "string") {
+    summarizationPrompt = supaPrompt;
+  }
+  return createHypaV3Preset("Default", {
+    ...settings,
+    summarizationPrompt,
+  });
+}
+
+function normalizeHypaV3PresetEntry(preset: unknown, index: number) {
+  const nameValue =
+    preset !== null && typeof preset === "object"
+      ? objectProperty(preset, "name")
+      : undefined;
+  const settingsValue =
+    preset !== null && typeof preset === "object"
+      ? objectProperty(preset, "settings")
+      : undefined;
+  const name =
+    typeof nameValue === "string" && nameValue
+      ? nameValue
+      : `Preset ${index + 1}`;
+  const settings =
+    settingsValue !== null &&
+    typeof settingsValue === "object" &&
+    !Array.isArray(settingsValue)
+      ? { ...settingsValue }
+      : {};
+  return createHypaV3Preset(name, settings);
+}
+
+function normalizeHypaV3Presets(data: FeatureDatabaseTarget): void {
+  if (objectProperty(data, "hypaV3Presets") == null) {
+    data.hypaV3Presets = [createDefaultHypaV3Preset(data)];
+  }
+  const presets = objectProperty(data, "hypaV3Presets");
+  if (Array.isArray(presets)) {
+    data.hypaV3Presets = presets.map(normalizeHypaV3PresetEntry);
   }
 }
 
-function migrateAntiClaudeOverload(data: Database): void {
+function migrateAntiClaudeOverload(data: FeatureDatabaseTarget): void {
   if (!data.antiClaudeOverload) return;
   data.antiClaudeOverload = false;
   data.antiServerOverloads = true;
 }
 
-function normalizeHypaCustomSettings(data: Database): void {
-  data.hypaCustomSettings = mergeDefaults(
+function normalizeHypaCustomSettings(data: FeatureDatabaseTarget) {
+  const parsed = mergeDefaults(
     hypaCustomSettingsDefaults,
     data.hypaCustomSettings,
   );
+  data.hypaCustomSettings = parsed;
+  return parsed;
 }
 
-function normalizeSeparateModels(data: Database): void {
-  data.seperateModels = mergeDefaults(
-    separateModelDefaults,
-    data.seperateModels,
-  );
+function normalizeSeparateModels(data: FeatureDatabaseTarget) {
+  const parsed = mergeDefaults(separateModelDefaults, data.seperateModels);
+  data.seperateModels = parsed;
+  return parsed;
 }
 
-function normalizeProviderModelOverrides(data: Database): void {
-  data.providerModelOverrides = mergeDefaults(
+function normalizeProviderModelOverrides(data: FeatureDatabaseTarget) {
+  const parsed = mergeDefaults(
     providerModelOverridesDefaults,
     data.providerModelOverrides,
   );
+  data.providerModelOverrides = parsed;
+  return parsed;
 }
 
-function normalizeHotkeys(data: Database): void {
-  if (!data.hotkeys) data.hotkeys = safeStructuredClone(defaultHotkeys);
-  else {
-    const existingActions = new Set(
-      data.hotkeys.map((hotkey) => hotkey.action),
-    );
+function readJsonArray(value: unknown): JsonValue[] | null {
+  const parsed = parseJsonValue(value);
+  return Array.isArray(parsed) ? parsed : null;
+}
+
+function readHotkeyAction(hotkey: unknown): unknown {
+  if (hotkey === null || typeof hotkey !== "object") return undefined;
+  return objectProperty(hotkey, "action");
+}
+
+function normalizeHotkeys(data: FeatureDatabaseTarget): void {
+  const existing = objectProperty(data, "hotkeys");
+  const existingItems = readJsonArray(existing);
+  if (!existing) {
+    data.hotkeys = safeStructuredClone(defaultHotkeys);
+  } else if (existingItems !== null) {
+    const existingActions = new Set<string>();
+    for (const hotkey of existingItems) {
+      const action = readHotkeyAction(hotkey);
+      if (typeof action === "string") existingActions.add(action);
+    }
     const newHotkeys = defaultHotkeys.filter(
       (hotkey) => !existingActions.has(hotkey.action),
     );
     if (newHotkeys.length > 0) {
-      data.hotkeys.push(...safeStructuredClone(newHotkeys));
+      data.hotkeys = [...existingItems, ...safeStructuredClone(newHotkeys)];
     }
   }
 
   if (data.enableScrollToActiveChar === false) {
-    data.hotkeys = data.hotkeys.filter(
-      (hotkey) => hotkey.action !== "scrollToActiveChar",
-    );
+    const hotkeys = readJsonArray(objectProperty(data, "hotkeys"));
+    if (hotkeys !== null) {
+      data.hotkeys = hotkeys.filter(
+        (hotkey) => readHotkeyAction(hotkey) !== "scrollToActiveChar",
+      );
+    }
   }
 }
 
-function normalizeFallbackModels(data: Database): void {
-  data.fallbackModels = mergeDefaults(
-    fallbackModelDefaults,
-    data.fallbackModels,
-  );
-  for (const key of Object.keys(fallbackModelDefaults) as Array<
-    keyof Database["fallbackModels"]
-  >) {
-    data.fallbackModels[key] = data.fallbackModels[key].filter(Boolean);
+const fallbackModelKeys = [
+  "model",
+  "memory",
+  "emotion",
+  "translate",
+  "otherAx",
+] as const;
+
+function normalizeFallbackModels(data: FeatureDatabaseTarget) {
+  const parsed = mergeDefaults(fallbackModelDefaults, data.fallbackModels);
+  for (const key of fallbackModelKeys) {
+    parsed[key] = parsed[key].filter(Boolean);
   }
+  data.fallbackModels = parsed;
+  return parsed;
 }
 
-export function normalizeFeatureDatabaseSettings(data: Database): void {
-  Object.assign(data, parseDefaults(featureScalarDefaults, data));
-  data.globalChatVariables ??= {};
+function normalizeComfyConfig(data: FeatureDatabaseTarget) {
   const parsedComfy = mergeDefaults(comfyConfigDefaults, data.comfyConfig);
   const comfy = {
     ...parsedComfy,
     workflows: parsedComfy.workflows.map((item, index) => ({
       id: item.id || `workflow-${index}`,
-      name: item.name ?? "Workflow",
-      workflow: item.workflow ?? "",
+      name: item.name,
+      workflow: item.workflow,
     })),
   };
-  data.comfyConfig = comfy;
   if (!comfy.workflows.length && comfy.workflow) {
     comfy.workflows.push({
       id: "legacy",
@@ -287,31 +488,117 @@ export function normalizeFeatureDatabaseSettings(data: Database): void {
   if (!comfy.workflows.some((item) => item.id === comfy.selectedWorkflowId)) {
     comfy.selectedWorkflowId = comfy.workflows[0]?.id ?? "";
   }
+  data.comfyConfig = comfy;
+  return comfy;
+}
 
-  data.statics = mergeDefaults(staticsDefaults, data.statics);
-  data.customQuotesData ??= ["“", "”", "‘", "’"];
-  data.seperateParameters ??= {
-    memory: {},
-    emotion: {},
-    translate: {},
-    otherAx: {},
-    overrides: {},
+function ensureFeatureCollections(data: FeatureDatabaseTarget): void {
+  if (objectProperty(data, "globalChatVariables") == null) {
+    data.globalChatVariables = {};
+  }
+  if (objectProperty(data, "customQuotesData") == null) {
+    data.customQuotesData = ["“", "”", "‘", "’"];
+  }
+  if (objectProperty(data, "customFlags") == null) data.customFlags = [];
+  if (objectProperty(data, "banCharacterset") == null) {
+    data.banCharacterset = [];
+  }
+  if (objectProperty(data, "OaiCompAPIKeys") == null) {
+    data.OaiCompAPIKeys = {};
+  }
+  if (objectProperty(data, "modelTools") == null) data.modelTools = [];
+}
+
+function hasAllSeparateValues(values: {
+  memory: unknown;
+  emotion: unknown;
+  translate: unknown;
+  otherAx: unknown;
+  overrides: unknown;
+}): boolean {
+  return (
+    values.memory != null &&
+    values.emotion != null &&
+    values.translate != null &&
+    values.otherAx != null &&
+    values.overrides != null
+  );
+}
+
+function valueOrEmptyObject(value: unknown): unknown {
+  return value == null ? {} : value;
+}
+
+function ensureSeparateParameters(data: FeatureDatabaseTarget): void {
+  const raw = objectProperty(data, "seperateParameters");
+  const base =
+    raw !== null && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+  const memory = objectProperty(base, "memory");
+  const emotion = objectProperty(base, "emotion");
+  const translate = objectProperty(base, "translate");
+  const otherAx = objectProperty(base, "otherAx");
+  const overrides = objectProperty(base, "overrides");
+  if (raw == null) {
+    data.seperateParameters = {
+      memory: {},
+      emotion: {},
+      translate: {},
+      otherAx: {},
+      overrides: {},
+    };
+    return;
+  }
+  if (
+    hasAllSeparateValues({ memory, emotion, translate, otherAx, overrides })
+  ) {
+    return;
+  }
+  data.seperateParameters = {
+    ...base,
+    memory: valueOrEmptyObject(memory),
+    emotion: valueOrEmptyObject(emotion),
+    translate: valueOrEmptyObject(translate),
+    otherAx: valueOrEmptyObject(otherAx),
+    overrides: valueOrEmptyObject(overrides),
   };
-  data.seperateParameters.memory ??= {};
-  data.seperateParameters.emotion ??= {};
-  data.seperateParameters.translate ??= {};
-  data.seperateParameters.otherAx ??= {};
-  data.seperateParameters.overrides ??= {};
-  data.customFlags ??= [];
-  data.banCharacterset ??= [];
-  data.OaiCompAPIKeys ??= {};
+}
+
+function normalizeTranslatorState(data: FeatureDatabaseTarget): void {
+  const prompt = objectProperty(data, "translatorPrompt");
+  const maxResponse = objectProperty(data, "translatorMaxResponse");
+  const presets = readJsonArray(objectProperty(data, "translatorPresets"));
+  const presetId = objectProperty(data, "translatorPresetId");
+  const state = {
+    ...(typeof prompt === "string" ? { translatorPrompt: prompt } : {}),
+    ...(typeof maxResponse === "number"
+      ? { translatorMaxResponse: maxResponse }
+      : {}),
+    ...(presets !== null ? { translatorPresets: presets } : {}),
+    ...(typeof presetId === "number" ? { translatorPresetId: presetId } : {}),
+  };
+  const normalized = normalizeTranslatorPresetState(state);
+  data.translatorPrompt = normalized.translatorPrompt;
+  data.translatorMaxResponse = normalized.translatorMaxResponse;
+  data.translatorPresets = normalized.translatorPresets;
+  data.translatorPresetId = normalized.translatorPresetId;
+}
+
+export function normalizeFeatureDatabaseSettings(
+  data: FeatureDatabaseTarget,
+): void {
+  const scalarDefaults = parseDefaults(featureScalarDefaults, data);
+  applyFeatureScalarDefaults(data, scalarDefaults);
+  normalizeComfyConfig(data);
+  const statics = mergeDefaults(staticsDefaults, data.statics);
+  data.statics = statics;
+  ensureSeparateParameters(data);
+  ensureFeatureCollections(data);
   normalizeHypaV3Presets(data);
-  normalizeTranslatorPresetState(data);
+  normalizeTranslatorState(data);
   migrateAntiClaudeOverload(data);
   normalizeHypaCustomSettings(data);
   normalizeSeparateModels(data);
   normalizeProviderModelOverrides(data);
-  data.modelTools ??= [];
   normalizeHotkeys(data);
   normalizeFallbackModels(data);
 }

@@ -20,6 +20,7 @@ import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { FetchTransport } from "../../../api/transport";
 import { RpcSqlStorage } from "../../../api/rpcSqlStorage";
 import { StorageRpcWebSocketClient } from "../../../api/storageRpcWebSocket";
+import { objectProperty } from "@risuai/protocol/objectProperty.ts";
 
 /** Auth provider the connection endpoints expect. 연결 엔드포인트가 기대하는 인증 제공자입니다. */
 type RemoteDatabaseAuthProvider = ConstructorParameters<
@@ -81,6 +82,25 @@ export interface NodeSqlStorageAdmin extends NodeSqlStorageBackupAdmin {
 export type NodeSqlStorage = ISqlStorage & NodeSqlStorageAdmin;
 
 /**
+ * Reads a proxy property across the prototype chain without assertions.
+ * 타입 단언 없이 프로토타입 체인을 따라 프록시 속성을 읽습니다.
+ */
+function readProxyProperty(target: object, property: PropertyKey): unknown {
+  if (typeof property === "string") return objectProperty(target, property);
+  let current: object | null = target;
+  while (current !== null && current !== Object.prototype) {
+    const descriptor = Object.getOwnPropertyDescriptor(current, property);
+    if (descriptor) {
+      return descriptor.get
+        ? Reflect.apply(descriptor.get, target, [])
+        : descriptor.value;
+    }
+    current = Reflect.getPrototypeOf(current);
+  }
+  return undefined;
+}
+
+/**
  * Builds the node storage handle.
  *
  * @param transport - Fetch transport pointed at the node server.
@@ -93,7 +113,13 @@ export function createNodeSqlStorage(
   apiClient: NodeApiClient,
   getAuth: RemoteDatabaseAuthProvider,
   clientId: string,
-): NodeSqlStorage {
+): NodeSqlStorage;
+export function createNodeSqlStorage(
+  transport: FetchTransport,
+  apiClient: NodeApiClient,
+  getAuth: RemoteDatabaseAuthProvider,
+  clientId: string,
+): unknown {
   const wsTransport =
     typeof globalThis.WebSocket === "function"
       ? new StorageRpcWebSocketClient({
@@ -131,16 +157,26 @@ export function createNodeSqlStorage(
   // 깨뜨리므로, 연결 메서드는 전달 프록시로 얹습니다.
   const storage = new Proxy(rpc, {
     get(target, property) {
-      if (typeof property === "string" && property in adminMethods) {
-        return adminMethods[property as keyof NodeSqlStorageAdmin];
+      if (
+        typeof property === "string" &&
+        Object.hasOwn(adminMethods, property)
+      ) {
+        return objectProperty(adminMethods, property);
       }
-      const value: unknown = Reflect.get(target, property, target);
-      return typeof value === "function" ? value.bind(target) : value;
+      const value = readProxyProperty(target, property);
+      if (typeof value !== "function") return value;
+      const bound: unknown = value.bind(target);
+      return bound;
+    },
+    has(target, property) {
+      if (
+        typeof property === "string" &&
+        Object.hasOwn(adminMethods, property)
+      ) {
+        return true;
+      }
+      return property in target;
     },
   });
-  // The proxy answers the connection methods above, which the RPC client type
-  // does not declare.
-  // 위의 프록시가 연결 메서드에 응답하지만, RPC 클라이언트 타입에는 선언되어 있지
-  // 않습니다.
-  return Object.assign(storage, adminMethods);
+  return storage;
 }

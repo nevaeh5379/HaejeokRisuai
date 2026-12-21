@@ -69,36 +69,56 @@ export interface SqlVendorFormValues {
  * @param values - Values collected by the settings form. 설정 폼이 수집한 값입니다.
  * @returns Vendor-specific parameter map. 벤더별 파라미터 맵입니다.
  */
-export function buildSqlVendorParams(
-  vendor: DbVendor,
+function trimmedOrEmpty(value: string | undefined): string {
+  return value?.trim() || "";
+}
+
+function trimmedOrUndefined(value: string | undefined): string | undefined {
+  return value?.trim() || undefined;
+}
+
+function buildPostgresParams(
   values: SqlVendorFormValues,
 ): SqlVendorConnectionParams {
-  if (vendor === "postgres") {
-    return {
-      connectionString: values.connectionString?.trim() || "",
-      poolMax: values.poolMax,
-    };
-  }
-
-  if (vendor === "oracle") {
-    return {
-      user: values.user?.trim() || "",
-      password: values.password || "",
-      tnsAlias: values.tnsAlias?.trim() || "",
-      walletPath: values.walletPath?.trim() || undefined,
-      walletPassword: values.walletPassword || undefined,
-      poolMax: values.poolMax,
-    };
-  }
-
   return {
-    server: values.server?.trim() || "",
-    database: values.database?.trim() || "",
-    user: values.user?.trim() || "",
+    connectionString: trimmedOrEmpty(values.connectionString),
+    poolMax: values.poolMax,
+  };
+}
+
+function buildOracleParams(
+  values: SqlVendorFormValues,
+): SqlVendorConnectionParams {
+  return {
+    user: trimmedOrEmpty(values.user),
+    password: values.password || "",
+    tnsAlias: trimmedOrEmpty(values.tnsAlias),
+    walletPath: trimmedOrUndefined(values.walletPath),
+    walletPassword: values.walletPassword || undefined,
+    poolMax: values.poolMax,
+  };
+}
+
+function buildMssqlParams(
+  values: SqlVendorFormValues,
+): SqlVendorConnectionParams {
+  return {
+    server: trimmedOrEmpty(values.server),
+    database: trimmedOrEmpty(values.database),
+    user: trimmedOrEmpty(values.user),
     password: values.password || "",
     port: values.port || 1433,
     poolMax: values.poolMax,
   };
+}
+
+export function buildSqlVendorParams(
+  vendor: DbVendor,
+  values: SqlVendorFormValues,
+): SqlVendorConnectionParams {
+  if (vendor === "postgres") return buildPostgresParams(values);
+  if (vendor === "oracle") return buildOracleParams(values);
+  return buildMssqlParams(values);
 }
 
 /**
