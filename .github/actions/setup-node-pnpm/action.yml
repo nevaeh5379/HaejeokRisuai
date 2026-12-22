@@ -15,11 +15,12 @@ runs:
       with:
         node-version: 24
 
-    - name: Install pnpm
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v6
+
+    - name: Verify pnpm version
       shell: bash
-      run: |
-        npm install --global --ignore-scripts pnpm@12.14.0
-        pnpm --version
+      run: pnpm --version
 
     - name: Get pnpm store directory
       id: pnpm-cache
