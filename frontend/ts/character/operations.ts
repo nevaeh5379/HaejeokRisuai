@@ -266,7 +266,7 @@ export async function changeChar(
   selectCharacter(item.chaId, chatId);
   selectedCharID.set(index);
 
-  void moduleUpdate(index);
+  void moduleUpdate(index, { reloadMessages: false });
 }
 
 /**

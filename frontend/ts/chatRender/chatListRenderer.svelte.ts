@@ -234,6 +234,7 @@ export class ChatListRenderer {
   async sync(input: ChatListSyncInput): Promise<void> {
     const chatBody = this.container;
     if (!chatBody) return;
+    if (input.messages.length === 0 && this.entries.size === 0) return;
 
     const sequence = ++this.syncSequence;
     const context = await this.loadRenderContext(input, chatBody);
@@ -294,7 +295,7 @@ export class ChatListRenderer {
     } = input;
 
     const { settings, characterFields, chatFields } =
-      await this.loadSqlRecords();
+      await this.loadSqlRecords(input);
     const userImage = getCharImage(userIcon, "css", { thumbnail: true }).then(
       (v) => v ?? "",
     );
@@ -337,12 +338,15 @@ export class ChatListRenderer {
   }
 
   /**
-   * Reads character and chat settings from SQL storage in parallel.
-   * SQL 저장소에서 캐릭터 및 채팅 설정을 병렬로 읽음.
+   * Reuses character, chat, and streaming settings supplied by the host screen
+   * context, reading only missing fields from SQL storage in parallel.
+   * 상위 화면 컨텍스트가 제공한 캐릭터·채팅·스트리밍 설정을 재사용하고,
+   * 누락된 필드만 SQL 저장소에서 병렬로 읽음.
    *
+   * @param input - Current chat list render parameters. 현재 채팅 목록 렌더링 매개변수.
    * @returns Settings plus character/chat field records. 설정과 캐릭터/채팅 필드 레코드.
    */
-  private async loadSqlRecords(): Promise<{
+  private async loadSqlRecords(input: ChatListSyncInput): Promise<{
     settings: { streamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode };
     characterFields: SimpleCharacterFields | null;
     chatFields: {
@@ -350,35 +354,78 @@ export class ChatListRenderer {
       activeStreamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode;
     } | null;
   }> {
-    const chaId = activeSelection.chaId;
-    const chatId = activeSelection.chatId;
+    if (
+      input.character !== undefined &&
+      input.chat !== undefined &&
+      input.streamingDisplayOptimizationMode !== undefined
+    ) {
+      return {
+        settings: {
+          streamingDisplayOptimizationMode:
+            input.streamingDisplayOptimizationMode,
+        },
+        characterFields: input.character,
+        chatFields: input.chat,
+      };
+    }
     const sql = await getSqlStorage();
     const [settings, characterFields, chatFields] = await Promise.all([
-      sql.setting.getMany(["streamingDisplayOptimizationMode"]),
-      chaId
-        ? sql.character.read(
-            chaId,
-            "type",
-            "image",
-            "largePortrait",
-            "name",
-            "customscript",
-            "chaId",
-            "additionalAssets",
-            "virtualscript",
-            "emotionImages",
-            "triggerscript",
-          )
-        : Promise.resolve(null),
-      chatId
-        ? sql.chat.read(
-            chatId,
-            "isStreaming",
-            "activeStreamingDisplayOptimizationMode",
-          )
-        : Promise.resolve(null),
+      this.readStreamingSettings(sql, input),
+      this.readCharacterFields(sql, input),
+      this.readChatFields(sql, input),
     ]);
     return { settings, characterFields, chatFields };
+  }
+
+  private async readStreamingSettings(
+    sql: Awaited<ReturnType<typeof getSqlStorage>>,
+    input: ChatListSyncInput,
+  ): Promise<{ streamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode }> {
+    if (input.streamingDisplayOptimizationMode !== undefined) {
+      return {
+        streamingDisplayOptimizationMode: input.streamingDisplayOptimizationMode,
+      };
+    }
+    return sql.setting.getMany(["streamingDisplayOptimizationMode"]);
+  }
+
+  private async readCharacterFields(
+    sql: Awaited<ReturnType<typeof getSqlStorage>>,
+    input: ChatListSyncInput,
+  ): Promise<SimpleCharacterFields | null> {
+    if (input.character !== undefined) return input.character;
+    const chaId = activeSelection.chaId;
+    if (!chaId) return null;
+    return sql.character.read(
+      chaId,
+      "type",
+      "image",
+      "largePortrait",
+      "name",
+      "customscript",
+      "chaId",
+      "additionalAssets",
+      "virtualscript",
+      "emotionImages",
+      "triggerscript",
+    );
+  }
+
+  private async readChatFields(
+    sql: Awaited<ReturnType<typeof getSqlStorage>>,
+    input: ChatListSyncInput,
+  ): Promise<{
+    isStreaming?: boolean;
+    activeStreamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode;
+  } | null> {
+    if (input.chat !== undefined) return input.chat;
+    const chatId = activeSelection.chatId;
+    if (!chatId) return null;
+    return sql.chat.read(
+      chatId,
+      "isStreaming",
+      "activeStreamingDisplayOptimizationMode",
+    );
   }
 
   /**

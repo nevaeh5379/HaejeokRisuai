@@ -1,4 +1,6 @@
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import { InFlightGroup } from "../storage/sql/inFlight";
+import { onStorageChanged } from "../storage/sql/storageEvents.svelte";
 import { forageStorage, getFileSrc } from "../core/globalApi.svelte";
 import { NodeStorage } from "../storage/files/nodeStorage";
 import { getMimeType } from "../media/mimeType";
@@ -9,9 +11,25 @@ import {
   type ImageCacheSettings,
 } from "../memory/imageCacheLimits";
 
+const characterImageSettingsInFlight = new InFlightGroup<
+  string,
+  {
+    hideAllImages: boolean;
+    lowSpecMode: boolean;
+    characterImageCacheEntries?: number;
+    fullResolutionImageCacheEntries?: number;
+  }
+>();
+
+onStorageChanged("setting", () => {
+  characterImageSettingsInFlight.clear();
+});
+
 /**
- * Reads the character image cache and visibility settings from SQL storage.
- * SQL 저장소에서 캐릭터 이미지 캐시 및 표시 설정을 조회함.
+ * Reads the character image cache and visibility settings from SQL storage,
+ * coalescing concurrent requests via singleflight.
+ * SQL 저장소에서 캐릭터 이미지 캐시 및 표시 설정을 조회하며, 동시 요청을
+ * 단일 비행(singleflight)으로 병합함.
  *
  * @returns Current image settings. 현재 이미지 설정.
  */
@@ -21,19 +39,21 @@ async function readCharacterImageSettings(): Promise<{
   characterImageCacheEntries?: number;
   fullResolutionImageCacheEntries?: number;
 }> {
-  const sql = await getSqlStorage();
-  const settings = await sql.setting.getMany([
-    "hideAllImages",
-    "lowSpecMode",
-    "characterImageCacheEntries",
-    "fullResolutionImageCacheEntries",
-  ]);
-  return {
-    hideAllImages: settings.hideAllImages ?? false,
-    lowSpecMode: settings.lowSpecMode ?? false,
-    characterImageCacheEntries: settings.characterImageCacheEntries,
-    fullResolutionImageCacheEntries: settings.fullResolutionImageCacheEntries,
-  };
+  return characterImageSettingsInFlight.run("char-image-settings", async () => {
+    const sql = await getSqlStorage();
+    const settings = await sql.setting.getMany([
+      "hideAllImages",
+      "lowSpecMode",
+      "characterImageCacheEntries",
+      "fullResolutionImageCacheEntries",
+    ]);
+    return {
+      hideAllImages: settings.hideAllImages ?? false,
+      lowSpecMode: settings.lowSpecMode ?? false,
+      characterImageCacheEntries: settings.characterImageCacheEntries,
+      fullResolutionImageCacheEntries: settings.fullResolutionImageCacheEntries,
+    };
+  });
 }
 
 // Character images can be multi-megabyte blobs. Keep Map compatibility for the

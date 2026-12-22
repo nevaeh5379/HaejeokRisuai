@@ -641,17 +641,25 @@ $effect.root(() => {
   $effect(() => {
     const chaId = activeSelection.chaId;
     void storageVersion.character;
+    const synced = syncedActiveCharacter;
     if (!chaId) return;
     void (async () => {
       try {
-        const sql = await getSqlStorage();
-        const char = await sql.character.read(
-          chaId,
-          "additionalAssets",
-          "emotionImages",
-        );
-        const charAssets = char.additionalAssets ?? [];
-        const emoAssets: [string, string][] = char.emotionImages;
+        let charAssets: [string, string, string][] = [];
+        let emoAssets: [string, string][] = [];
+        if (synced && synced.chaId === chaId && synced.type !== "group") {
+          charAssets = synced.additionalAssets ?? [];
+          emoAssets = synced.emotionImages;
+        } else {
+          const sql = await getSqlStorage();
+          const char = await sql.character.read(
+            chaId,
+            "additionalAssets",
+            "emotionImages",
+          );
+          charAssets = char.additionalAssets ?? [];
+          emoAssets = char.emotionImages;
+        }
         const moduleAssets = await getModuleAssets();
 
         resetAssetsCache(charAssets, emoAssets, moduleAssets);

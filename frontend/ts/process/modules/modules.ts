@@ -59,6 +59,7 @@ async function getModuleById(id: string) {
 }
 
 const activeModulesInFlight = new InFlightGroup<string, RisuModule[]>();
+let cachedActiveModules: { key: string; modules: RisuModule[] } | null = null;
 
 const MODULE_INVALIDATION_DOMAINS = [
   "module",
@@ -72,6 +73,7 @@ const MODULE_INVALIDATION_DOMAINS = [
 for (const domain of MODULE_INVALIDATION_DOMAINS) {
   onStorageChanged(domain, () => {
     activeModulesInFlight.clear();
+    cachedActiveModules = null;
   });
 }
 
@@ -239,6 +241,13 @@ export async function getModules(
   chat?: ModuleChat,
 ) {
   const key = buildGetModulesKey(character, overrideIds, chat);
+  if (
+    overrideIds === undefined &&
+    cachedActiveModules !== null &&
+    cachedActiveModules.key === key
+  ) {
+    return cachedActiveModules.modules;
+  }
   return activeModulesInFlight.run(key, async () => {
     if (overrideIds !== undefined) return getModuleByIds(overrideIds);
 
@@ -257,7 +266,9 @@ export async function getModules(
         "bindedPersona",
       );
     }
-    return getModulesForCharacter(resolvedCharacter, resolvedChat);
+    const modules = await getModulesForCharacter(resolvedCharacter, resolvedChat);
+    cachedActiveModules = chaId ? { key, modules } : null;
+    return modules;
   });
 }
 
@@ -766,6 +777,58 @@ export async function applyModule() {
 }
 
 let lastModuleIds: string = "";
+let lastModuleRoomKey: string = "";
+
+/**
+ * Collects combined background embedding text and icon-visibility flag across
+ * active modules.
+ * 활성 모듈 전반의 배경 임베딩 문자열과 아이콘 숨김 플래그를 집계한다.
+ *
+ * @param modules - Active modules. 활성 모듈 목록.
+ * @returns Combined embedding markup and hide-icon flag. 결합된 임베딩과 아이콘 숨김 여부.
+ */
+function summarizeModulePresentation(modules: readonly RisuModule[]): {
+  moduleHideIcon: boolean;
+  backgroundEmbedding: string;
+} {
+  let moduleHideIcon = false;
+  let backgroundEmbedding = "";
+  for (const module of modules) {
+    if (module.hideIcon) moduleHideIcon = true;
+    if (module.backgroundEmbedding) {
+      backgroundEmbedding += "\n" + module.backgroundEmbedding + "\n";
+    }
+  }
+  return { moduleHideIcon, backgroundEmbedding };
+}
+
+/**
+ * Reads optional character and chat module selections for `moduleUpdate`.
+ * `moduleUpdate`용 선택적 캐릭터 및 채팅 모듈 선택 정보를 조회한다.
+ *
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @param chaId - Active character ID or null. 활성 캐릭터 ID 또는 null.
+ * @param chatId - Active chat ID or null. 활성 채팅 ID 또는 null.
+ * @returns Character and chat module selection fields. 캐릭터와 채팅의 모듈 선택 필드.
+ */
+async function loadModuleUpdateTargets(
+  sql: ISqlStorage,
+  chaId: string | null,
+  chatId: string | null,
+): Promise<{
+  character?: Pick<CharacterFields, "modules" | "hideChatIcon">;
+  chat?: ModuleChat;
+}> {
+  const [character, chat] = await Promise.all([
+    chaId
+      ? sql.character.read(chaId, "modules", "hideChatIcon").catch(() => undefined)
+      : Promise.resolve(undefined),
+    chatId
+      ? sql.chat.read(chatId, "modules", "bindedPersona").catch(() => undefined)
+      : Promise.resolve(undefined),
+  ]);
+  return { character, chat };
+}
 
 export async function moduleUpdate(
   _characterIndex?: number,
@@ -775,51 +838,28 @@ export async function moduleUpdate(
 ) {
   const chaId = activeSelection.chaId;
   const chatId = activeSelection.chatId;
+  const roomKey = `${chaId ?? ""}:${chatId ?? ""}`;
+  const sameRoom = roomKey === lastModuleRoomKey;
   const sql = await getSqlStorage();
-  let character:
-    | Pick<CharacterFields, "modules" | "hideChatIcon">
-    | undefined;
-  if (chaId) {
-    try {
-      character = await sql.character.read(chaId, "modules", "hideChatIcon");
-    } catch {
-      character = undefined;
-    }
-  }
-  let chat: ModuleChat | undefined;
-  if (chatId) {
-    try {
-      chat = await sql.chat.read(chatId, "modules", "bindedPersona");
-    } catch {
-      chat = undefined;
-    }
-  }
-  const m = await getModulesForCharacter(character, chat);
-
-  const ids = m.map((m) => m.id).join("-");
-
-  let moduleHideIcon = false;
-  let backgroundEmbedding = "";
-  m.forEach((module) => {
-    if (module.hideIcon) moduleHideIcon = true;
-
-    if (module.backgroundEmbedding) {
-      backgroundEmbedding += "\n" + module.backgroundEmbedding + "\n";
-    }
-  });
+  const { character, chat } = await loadModuleUpdateTargets(sql, chaId, chatId);
+  const modules = await getModules(character, undefined, chat);
+  const ids = modules.map((mod) => mod.id).join("-");
+  const { moduleHideIcon, backgroundEmbedding } =
+    summarizeModulePresentation(modules);
 
   moduleBackgroundEmbedding.set(backgroundEmbedding);
   HideIconStore.set(character?.hideChatIcon || moduleHideIcon);
 
+  lastModuleRoomKey = roomKey;
   if (lastModuleIds !== ids) {
-    if (options.reloadMessages !== false) {
+    if (sameRoom && options.reloadMessages !== false) {
       displayController.reload();
     }
-
     lastModuleIds = ids;
   }
 }
 
 export function refreshModules() {
-  // Module resolution is reactive and no longer uses a manual cache.
+  cachedActiveModules = null;
+  activeModulesInFlight.clear();
 }

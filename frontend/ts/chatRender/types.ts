@@ -1,3 +1,5 @@
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
   Message,
   StreamingDisplayOptimizationMode,
@@ -74,4 +76,7 @@ export interface ChatListSyncInput {
   renderFromBeginning: boolean;
   onReroll: (messageIndex?: number) => void | Promise<void>;
   unReroll: (messageIndex?: number) => void | Promise<void>;
+  character?: CharacterFields | null;
+  chat?: ChatFields | null;
+  streamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode;
 }

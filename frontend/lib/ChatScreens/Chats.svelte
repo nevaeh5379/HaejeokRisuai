@@ -7,6 +7,7 @@
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { ChatListRenderer } from "src/ts/chatRender";
+  import { getChatScreenContext } from "./chatScreenContext.svelte";
   import { get } from "svelte/store";
   import { getLogger } from "@logtape/logtape";
 
@@ -62,6 +63,7 @@
 
   let chatBody: HTMLDivElement | null;
   const hostContext = getAllContexts<Map<string | symbol, object>>();
+  const sharedChatScreen = getChatScreenContext();
   const renderer = new ChatListRenderer(hostContext);
 
   onDestroy(() => {
@@ -188,6 +190,10 @@
       renderFromBeginning,
       onReroll,
       unReroll,
+      character: sharedChatScreen?.character,
+      chat: sharedChatScreen?.chat,
+      streamingDisplayOptimizationMode:
+        sharedChatScreen?.chatSettings.streamingDisplayOptimizationMode,
     });
 
     reactToNewMessage(isSameChat, wasAtBottom);

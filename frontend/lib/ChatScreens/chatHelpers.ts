@@ -43,6 +43,7 @@ export const CHAT_SETTINGS_KEYS = [
   "theme",
   "guiHTML",
   "roundIcons",
+  "streamingDisplayOptimizationMode",
 ] as const;
 
 /** Default values for settings not yet hydrated from SQL storage. */
