@@ -598,7 +598,7 @@ jobs:
 
   publish-arch:
     name: Arch Linux
-    needs: [prepare-release]
+    needs: [prepare-release, build-frontend]
     permissions:
       contents: read
     uses: ./.github/workflows/arch-publish.yml
@@ -606,4 +606,5 @@ jobs:
       build_number: ${{ needs.prepare-release.outputs.build_number }}
       arch: all
       pkgrel: "1"
+      frontend_artifact: frontend-dist
     secrets: inherit

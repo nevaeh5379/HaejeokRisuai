@@ -42,17 +42,28 @@ prepare() {
 
   cd "$srcdir/src"
 
-  if [ -n "${HAEJEOK_BUILD_NUMBER:-}" ]; then
+  if [ -n "${HAEJEOK_PREBUILT_DIST:-}" ]; then
+    mkdir -p dist
+    cp -a "${HAEJEOK_PREBUILT_DIST}/." dist/
+  fi
+
+  if [ -n "${HAEJEOK_BUILD_NUMBER:-}" ] || [ -n "${HAEJEOK_PREBUILT_DIST:-}" ]; then
     node --input-type=module <<'NODE'
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolveBuildVersion } from './tooling/build-version.mjs';
 
 const configPath = 'src-tauri/tauri.conf.json';
-const version = resolveBuildVersion();
 const config = JSON.parse(readFileSync(configPath, 'utf8'));
-config.version = version.tauriVersion;
+if (process.env.HAEJEOK_BUILD_NUMBER) {
+  const version = resolveBuildVersion();
+  config.version = version.tauriVersion;
+  console.log(`Synchronized Tauri version to ${version.tauriVersion}`);
+}
+if (process.env.HAEJEOK_PREBUILT_DIST) {
+  config.build = { ...config.build, beforeBuildCommand: '' };
+  console.log('Configured Tauri to reuse pre-built frontend dist');
+}
 writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-console.log(`Synchronized Tauri version to ${version.tauriVersion}`);
 NODE
   fi
 }
@@ -63,8 +74,12 @@ build() {
   export CI=true
   export NO_STRIP=1
 
-  pnpm install --frozen-lockfile
-  pnpm tauri build --bundles deb
+  if [ -n "${HAEJEOK_PREBUILT_DIST:-}" ]; then
+    tauri build --bundles deb
+  else
+    pnpm install --frozen-lockfile
+    pnpm tauri build --bundles deb
+  fi
 }
 
 package() {

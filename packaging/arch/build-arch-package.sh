@@ -51,6 +51,18 @@ OUTPUT_DIR="$REPO_ROOT/dist-arch/$TARGET_ARCH"
 CACHE_DIR="${ARCH_BUILD_CACHE_DIR:-$REPO_ROOT/.arch-build-cache/$TARGET_ARCH}"
 mkdir -p "$OUTPUT_DIR" "$CACHE_DIR/cargo" "$CACHE_DIR/pnpm"
 
+PREBUILT_DIST_ARGS=()
+if [ -n "${HAEJEOK_PREBUILT_DIST_DIR:-}" ]; then
+  if [ ! -d "$HAEJEOK_PREBUILT_DIST_DIR" ]; then
+    echo "Pre-built frontend dist directory not found: $HAEJEOK_PREBUILT_DIST_DIR" >&2
+    exit 1
+  fi
+  PREBUILT_DIST_ARGS=(
+    -v "$HAEJEOK_PREBUILT_DIST_DIR:/prebuilt-dist:ro"
+    -e "HAEJEOK_PREBUILT_DIST=/prebuilt-dist"
+  )
+fi
+
 echo "Building haejeok-risuai-git ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} using ${CONTAINER_IMAGE}"
 
 "$CONTAINER_CMD" run --rm \
@@ -58,6 +70,7 @@ echo "Building haejeok-risuai-git ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} us
   -v "$OUTPUT_DIR:/output" \
   -v "$CACHE_DIR/cargo:/cache/cargo" \
   -v "$CACHE_DIR/pnpm:/cache/pnpm" \
+  "${PREBUILT_DIST_ARGS[@]}" \
   -e HAEJEOK_BUILD_NUMBER="$BUILD_NUMBER" \
   -e ARCH_PKGVER="$ARCH_PKGVER" \
   -e ARCH_PKGREL="$PKGREL" \
@@ -89,8 +102,13 @@ echo "Building haejeok-risuai-git ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} us
       xdotool \
       zstd
 
-    PNPM_VERSION="$(node -p "JSON.parse(require(\"node:fs\").readFileSync(\"/workspace/package.json\", \"utf8\")).packageManager.split(\"@\")[1]")"
-    npm install -g "pnpm@${PNPM_VERSION}"
+    if [ -n "${HAEJEOK_PREBUILT_DIST:-}" ]; then
+      TAURI_CLI_VERSION="$(node -p "JSON.parse(require(\"node:fs\").readFileSync(\"/workspace/package.json\", \"utf8\")).devDependencies[\"@tauri-apps/cli\"]")"
+      npm install -g --no-audit --no-fund "@tauri-apps/cli@${TAURI_CLI_VERSION}"
+    else
+      PNPM_VERSION="$(node -p "JSON.parse(require(\"node:fs\").readFileSync(\"/workspace/package.json\", \"utf8\")).packageManager.split(\"@\")[1]")"
+      npm install -g "pnpm@${PNPM_VERSION}"
+    fi
 
     if ! id -u builder >/dev/null 2>&1; then
       useradd -m -s /bin/bash builder
@@ -110,6 +128,7 @@ echo "Building haejeok-risuai-git ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} us
       set -euo pipefail
       export HAEJEOK_RISUAI_SOURCE_DIR=/workspace
       export HAEJEOK_BUILD_NUMBER=${HAEJEOK_BUILD_NUMBER}
+      export HAEJEOK_PREBUILT_DIST=${HAEJEOK_PREBUILT_DIST:-}
       export VITE_RISU_LEGAL_CONFIGURED=${VITE_RISU_LEGAL_CONFIGURED}
       export CARGO_HOME=/cache/cargo
       export PNPM_HOME=/cache/pnpm
