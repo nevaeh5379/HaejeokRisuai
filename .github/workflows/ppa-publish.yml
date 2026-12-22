@@ -52,6 +52,7 @@ concurrency:
 
 jobs:
   prepare:
+    name: Prepare
     runs-on: ubuntu-24.04
     outputs:
       series_matrix: ${{ steps.series.outputs.matrix }}
@@ -88,7 +89,7 @@ jobs:
           esac
 
   publish:
-    name: Publish PPA (${{ matrix.series }})
+    name: Publish (${{ matrix.series }})
     needs: prepare
     runs-on: ubuntu-24.04
     timeout-minutes: 90
