@@ -41,8 +41,8 @@ function wrapCountingExecutor(
   return {
     query(sql, params) {
       counters.total += 1;
-      if (/\bFROM\s+modules\b/i.test(sql)) { counters.moduleQueries += 1; }
-      if (/\b(?:FROM|JOIN)\s+messages\b/i.test(sql)) counters.messageQueries += 1;
+      if (/\bFROM\s+"?(?:modules|system__module_records)"?\b/i.test(sql)) { counters.moduleQueries += 1; }
+      if (/\b(?:FROM|JOIN)\s+"?(?:messages|chat__messages)"?\b/i.test(sql)) counters.messageQueries += 1;
       return inner.query(sql, params);
     },
     execute: (sql, params) => inner.execute(sql, params),

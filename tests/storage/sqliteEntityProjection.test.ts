@@ -16,27 +16,23 @@ import type { JsonObject } from "../../shared/protocol/json.ts";
 interface EntityTrace {
   sqls: string[];
   rawRows: JsonObject[][];
-  jsonRemoveAttempts: number;
 }
 
 /**
- * Wraps a real SQLite executor to inspect queries and optionally simulate
- * missing `json_remove` support.
- * 실제 SQLite 실행기를 감싸 쿼리를 기록하고 선택적으로 `json_remove` 미지원
- * 환경을 시뮬레이션한다.
+ * Wraps a real SQLite executor to inspect executed queries and returned rows.
+ * 실행된 쿼리와 반환 행을 검사하도록 실제 SQLite 실행기를 감싼다.
+ *
+ * @param inner - Real SQLite executor. 실제 SQLite 실행기.
+ * @param trace - Mutable query trace accumulator. 가변 쿼리 기록 객체.
+ * @returns Wrapped executor sharing the same connection. 동일 연결을 공유하는 래퍼 실행기.
  */
 function wrapEntityTracer(
   inner: ISqliteExecutor,
   trace: EntityTrace,
-  failJsonRemove = false,
 ): ISqliteExecutor {
   return {
     async query(sql, params) {
       trace.sqls.push(sql);
-      if (sql.includes("json_remove")) {
-        trace.jsonRemoveAttempts += 1;
-        if (failJsonRemove) throw new Error("no such function: json_remove");
-      }
       const rows = await inner.query(sql, params);
       trace.rawRows.push(rows);
       return rows;
@@ -44,9 +40,7 @@ function wrapEntityTracer(
     execute: (sql, params) => inner.execute(sql, params),
     execBatch: (sql) => inner.execBatch(sql),
     transaction: (fn) =>
-      inner.transaction((tx) =>
-        fn(wrapEntityTracer(tx, trace, failJsonRemove)),
-      ),
+      inner.transaction((tx) => fn(wrapEntityTracer(tx, trace))),
     close: () => inner.close(),
   };
 }
@@ -54,23 +48,26 @@ function wrapEntityTracer(
 /**
  * Resets captured query trace buffers in place.
  * 수집된 쿼리 기록 버퍼를 제자리에서 초기화한다.
+ *
+ * @param trace - Trace object to reset. 초기화할 기록 객체.
  */
 function resetTrace(trace: EntityTrace): void {
   trace.sqls.length = 0;
   trace.rawRows.length = 0;
-  trace.jsonRemoveAttempts = 0;
 }
 
 /**
  * Opens a temporary real SQLite storage with query tracing enabled.
  * 쿼리 추적이 활성화된 임시 실제 SQLite 저장소를 연다.
+ *
+ * @param dir - Temporary directory path. 임시 디렉터리 경로.
+ * @returns Storage instance and trace recorder. 저장소 인스턴스와 기록 객체.
  */
-async function openTracedDb(dir: string, failJsonRemove = false) {
-  const trace: EntityTrace = { sqls: [], rawRows: [], jsonRemoveAttempts: 0 };
+async function openTracedDb(dir: string) {
+  const trace: EntityTrace = { sqls: [], rawRows: [] };
   const executor = wrapEntityTracer(
     createNodeSqliteExecutor(join(dir, "test.sqlite")),
     trace,
-    failJsonRemove,
   );
   const storage = new SqliteStorage(executor, "node-sqlite");
   await storage.init();
@@ -78,10 +75,24 @@ async function openTracedDb(dir: string, failJsonRemove = false) {
 }
 
 /**
- * Seeds a character and chat containing large JSON payloads and small metadata.
- * 대용량 JSON 본문과 경량 메타데이터를 가진 캐릭터·채팅을 시드한다.
+ * Seeded character/chat identifiers and heavy sentinel payloads.
+ * 시드된 캐릭터·채팅 식별자와 대용량 센티넬 페이로드.
  */
-async function seedEntities(storage: SqliteStorage) {
+interface SeededEntities {
+  charId: string;
+  chatId: string;
+  charSentinel: string;
+  chatSentinel: string;
+}
+
+/**
+ * Seeds a character and chat containing large normalized child payloads and small metadata.
+ * 대용량 정규화 자식 페이로드와 경량 메타데이터를 가진 캐릭터·채팅을 시드한다.
+ *
+ * @param storage - Real SQLite storage instance. 실제 SQLite 저장소 인스턴스.
+ * @returns Created IDs and sentinel strings. 생성된 ID와 센티넬 문자열.
+ */
+async function seedEntities(storage: SqliteStorage): Promise<SeededEntities> {
   const charSentinel = "CHAR_HEAVY_" + "a".repeat(3000);
   const chatSentinel = "CHAT_HEAVY_" + "b".repeat(3000);
   const charHandle = await storage.character.create("Heavy Hero");
@@ -134,34 +145,62 @@ async function seedEntities(storage: SqliteStorage) {
 }
 
 /**
- * Verifies character column-only and `json_remove` projections.
- * 캐릭터 컬럼 전용 투영과 `json_remove` 투영을 검증한다.
+ * Asserts that no traced SQL query references `json_remove` or `data_json`.
+ * 추적된 SQL 쿼리에 `json_remove` 또는 `data_json`이 포함되지 않았음을 검증한다.
+ *
+ * @param trace - Recorded SQL trace. 기록된 SQL 추적 객체.
+ */
+function assertNoLegacyJsonSql(trace: EntityTrace): void {
+  expect(trace.sqls.some((sql) => /json_remove|data_json/i.test(sql))).toBe(
+    false,
+  );
+}
+
+/**
+ * Verifies lightweight character field projections avoid legacy JSON and heavy child tables.
+ * 경량 캐릭터 필드 투영이 레거시 JSON과 대용량 자식 테이블을 회피하는지 검증한다.
+ *
+ * @param storage - Real SQLite storage instance. 실제 SQLite 저장소 인스턴스.
+ * @param trace - Mutable query trace accumulator. 가변 쿼리 기록 객체.
+ * @param seeded - Seeded entity identifiers and sentinels. 시드된 엔티티 식별자와 센티넬.
  */
 async function assertCharacterProjections(
   storage: SqliteStorage,
   trace: EntityTrace,
-  seeded: Awaited<ReturnType<typeof seedEntities>>,
+  seeded: SeededEntities,
 ): Promise<void> {
   resetTrace(trace);
-  const nameOnly = await storage.character.read(seeded.charId, "name");
-  expect(nameOnly).toEqual({ name: "Heavy Hero" });
-  expect(trace.sqls.some((sql) => sql.includes("data_json"))).toBe(false);
+  expect(await storage.character.read(seeded.charId, "name")).toEqual({
+    name: "Heavy Hero",
+  });
+  assertNoLegacyJsonSql(trace);
+  expect(
+    trace.sqls.some((sql) =>
+      /character__(?:lore_entries|assets|scripts)/i.test(sql),
+    ),
+  ).toBe(false);
 
   resetTrace(trace);
-  const typeAndId = await storage.character.read(seeded.charId, "type", "chaId");
-  expect(typeAndId).toEqual({ type: "character", chaId: seeded.charId });
-  expect(trace.sqls.some((sql) => sql.includes("data_json"))).toBe(false);
+  expect(
+    await storage.character.read(seeded.charId, "type", "chaId"),
+  ).toEqual({ type: "character", chaId: seeded.charId });
+  assertNoLegacyJsonSql(trace);
 
   resetTrace(trace);
-  const lightJson = await storage.character.read(
+  const lightChar = await storage.character.read(
     seeded.charId,
     "modules",
     "viewScreen",
     "defaultVariables",
   );
-  expect(trace.sqls.some((sql) => sql.includes("json_remove"))).toBe(true);
+  assertNoLegacyJsonSql(trace);
+  expect(
+    trace.sqls.some((sql) =>
+      /character__(?:lore_entries|assets|scripts)/i.test(sql),
+    ),
+  ).toBe(false);
   expect(JSON.stringify(trace.rawRows)).not.toContain(seeded.charSentinel);
-  expect(lightJson).toEqual({
+  expect(lightChar).toEqual({
     modules: ["m1"],
     viewScreen: "emotion",
     defaultVariables: "hp=10",
@@ -169,31 +208,41 @@ async function assertCharacterProjections(
 }
 
 /**
- * Verifies chat column-only and `json_remove` projections.
- * 채팅 컬럼 전용 투영과 `json_remove` 투영을 검증한다.
+ * Verifies lightweight chat field projections avoid legacy JSON and heavy child tables.
+ * 경량 채팅 필드 투영이 레거시 JSON과 대용량 자식 테이블을 회피하는지 검증한다.
+ *
+ * @param storage - Real SQLite storage instance. 실제 SQLite 저장소 인스턴스.
+ * @param trace - Mutable query trace accumulator. 가변 쿼리 기록 객체.
+ * @param seeded - Seeded entity identifiers and sentinels. 시드된 엔티티 식별자와 센티넬.
  */
 async function assertChatProjections(
   storage: SqliteStorage,
   trace: EntityTrace,
-  seeded: Awaited<ReturnType<typeof seedEntities>>,
+  seeded: SeededEntities,
 ): Promise<void> {
   resetTrace(trace);
-  const metaOnly = await storage.chat.read(seeded.chatId, "name", "position");
-  expect(metaOnly).toEqual({ name: "Heavy Chat", position: 0 });
-  expect(trace.sqls.some((sql) => sql.includes("data_json"))).toBe(false);
+  expect(
+    await storage.chat.read(seeded.chatId, "name", "position"),
+  ).toEqual({ name: "Heavy Chat", position: 0 });
+  assertNoLegacyJsonSql(trace);
 
   resetTrace(trace);
-  const lightJson = await storage.chat.read(
+  const lightChat = await storage.chat.read(
     seeded.chatId,
     "modules",
     "bindedPersona",
   );
-  expect(trace.sqls.some((sql) => sql.includes("json_remove"))).toBe(true);
+  assertNoLegacyJsonSql(trace);
+  expect(
+    trace.sqls.some((sql) =>
+      /chat__(?:lore_entries|script_state|memory)/i.test(sql),
+    ),
+  ).toBe(false);
   expect(JSON.stringify(trace.rawRows)).not.toContain(seeded.chatSentinel);
-  expect(lightJson).toEqual({ modules: ["m2"], bindedPersona: "p1" });
+  expect(lightChat).toEqual({ modules: ["m2"], bindedPersona: "p1" });
 }
 
-describe("SQLite character & chat lightweight projection (real SQLite)", () => {
+describe("SQLite character & chat normalized projection (real SQLite)", () => {
   const tempDirs: string[] = [];
 
   afterEach(() => {
@@ -203,7 +252,7 @@ describe("SQLite character & chat lightweight projection (real SQLite)", () => {
     }
   });
 
-  test("omits data_json for column keys and strips heavy fields via json_remove", async () => {
+  test("reads lightweight character and chat fields without json_remove or heavy child tables", async () => {
     const dir = mkdtempSync(join(tmpdir(), "risuai-entity-proj-"));
     tempDirs.push(dir);
     const { storage, trace } = await openTracedDb(dir);
@@ -211,26 +260,6 @@ describe("SQLite character & chat lightweight projection (real SQLite)", () => {
       const seeded = await seedEntities(storage);
       await assertCharacterProjections(storage, trace, seeded);
       await assertChatProjections(storage, trace, seeded);
-    } finally {
-      await storage.close();
-    }
-  });
-
-  test("falls back cleanly and caches when json_remove is unavailable", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "risuai-entity-fallback-"));
-    tempDirs.push(dir);
-    const { storage, trace } = await openTracedDb(dir, true);
-    try {
-      const seeded = await seedEntities(storage);
-      resetTrace(trace);
-      await storage.character.read(seeded.charId, "modules");
-      await storage.character.read(seeded.charId, "modules");
-      expect(trace.jsonRemoveAttempts).toBe(1);
-
-      resetTrace(trace);
-      await storage.chat.read(seeded.chatId, "modules");
-      await storage.chat.read(seeded.chatId, "modules");
-      expect(trace.jsonRemoveAttempts).toBe(1);
     } finally {
       await storage.close();
     }
