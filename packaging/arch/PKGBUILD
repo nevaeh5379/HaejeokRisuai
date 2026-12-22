@@ -1,0 +1,89 @@
+# Maintainer: nevaeh5379 <230626330+nevaeh5379@users.noreply.github.com>
+pkgname=haejeok-risuai-git
+pkgver=r0.g0000000
+pkgrel=1
+pkgdesc="Haejeok RisuAI desktop client (development build)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/nevaeh5379/HaejeokRisuai"
+license=('GPL-3.0-only')
+depends=(
+  'cairo'
+  'desktop-file-utils'
+  'gdk-pixbuf2'
+  'glib2'
+  'gtk3'
+  'hicolor-icon-theme'
+  'libsoup3'
+  'openssl'
+  'pango'
+  'webkit2gtk-4.1'
+)
+makedepends=(
+  'git'
+  'libayatana-appindicator'
+  'librsvg'
+  'nodejs'
+  'patchelf'
+  'rust'
+  'xdotool'
+)
+provides=('haejeok-risuai' 'risuai')
+conflicts=('haejeok-risuai' 'risuai')
+replaces=('risuai')
+options=('!debug' '!lto')
+
+_source_dir="${HAEJEOK_RISUAI_SOURCE_DIR:-$startdir/../..}"
+
+prepare() {
+  rm -rf "$srcdir/src"
+  mkdir -p "$srcdir/src"
+
+  git -c safe.directory='*' -C "$_source_dir" archive HEAD | bsdtar -xf - -C "$srcdir/src"
+
+  cd "$srcdir/src"
+
+  if [ -n "${HAEJEOK_BUILD_NUMBER:-}" ]; then
+    node --input-type=module <<'NODE'
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolveBuildVersion } from './tooling/build-version.mjs';
+
+const configPath = 'src-tauri/tauri.conf.json';
+const version = resolveBuildVersion();
+const config = JSON.parse(readFileSync(configPath, 'utf8'));
+config.version = version.tauriVersion;
+writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+console.log(`Synchronized Tauri version to ${version.tauriVersion}`);
+NODE
+  fi
+}
+
+build() {
+  cd "$srcdir/src"
+
+  export CI=true
+  export NO_STRIP=1
+
+  pnpm install --frozen-lockfile
+  pnpm tauri build --bundles deb
+}
+
+package() {
+  cd "$srcdir/src"
+
+  local deb_path
+  deb_path="$(find src-tauri/target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' -print -quit)"
+  if [ -z "$deb_path" ]; then
+    echo "Unable to locate built .deb payload under src-tauri/target/release/bundle/deb" >&2
+    return 1
+  fi
+
+  local data_tar
+  data_tar="$(bsdtar -tf "$deb_path" | grep -E '^data\.tar\.' | head -n 1)"
+  if [ -z "$data_tar" ]; then
+    echo "Unable to locate data.tar.* inside $deb_path" >&2
+    return 1
+  fi
+
+  bsdtar -xOf "$deb_path" "$data_tar" | bsdtar -xf - -C "$pkgdir"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -532,3 +532,12 @@ jobs:
       series: all
       ppa_revision: "1"
     secrets: inherit
+
+  publish-arch:
+    needs: [prepare-release, publish-release]
+    uses: ./.github/workflows/arch-publish.yml
+    with:
+      build_number: ${{ needs.prepare-release.outputs.build_number }}
+      arch: all
+      pkgrel: "1"
+    secrets: inherit
