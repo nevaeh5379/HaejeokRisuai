@@ -27,7 +27,7 @@ const chatRowSchema = z.object({
   name: z.string(),
   folder_id: z.string().nullable(),
   last_message_time: z.number().nullable(),
-  data_json: z.string(),
+  data_json: z.string().optional(),
 });
 const chatUpdateRowSchema = z.object({
   name: z.string(),
@@ -91,6 +91,122 @@ export async function assertChatExists(
  * @param keys - Non-empty list of fields to project.
  * @returns Projected chat fields.
  */
+const TOP_LEVEL_CHAT_KEYS = new Set<string>([
+  "id",
+  "characterId",
+  "position",
+  "name",
+  "folderId",
+  "lastDate",
+]);
+const STRIPPABLE_CHAT_JSON_KEYS = [
+  "localLore",
+  "hypaV3Data",
+  "hypaV2Data",
+  "supaMemoryData",
+  "sdData",
+  "btwSessions",
+  "scriptstate",
+  "lastMemory",
+  "suggestMessages",
+  "bookmarks",
+] as const;
+const chatJsonRemoveUnsupported = new WeakSet<ISqliteExecutor>();
+
+/**
+ * Checks whether any requested chat key requires reading `chats.data_json`.
+ * 요청된 채팅 키 중 `chats.data_json` 조회가 필요한 항목이 있는지 확인한다.
+ *
+ * @param keys - Requested chat field names. 요청된 채팅 필드 이름 목록.
+ * @returns `true` if `data_json` must be queried. `data_json` 조회가 필요하면 `true`.
+ */
+function needsChatDataJson(keys: readonly string[]): boolean {
+  return keys.some((key) => !TOP_LEVEL_CHAT_KEYS.has(key));
+}
+
+/**
+ * Builds the SQL expression for `chats.data_json`, stripping unrequested heavy
+ * fields with `json_remove` when supported.
+ * 지원 시 `json_remove`로 미요청 대용량 필드를 제외한 `chats.data_json` SQL
+ * 식을 생성한다.
+ *
+ * @param db - SQLite executor. SQLite 실행기.
+ * @param keys - Requested chat field names. 요청된 채팅 필드 이름 목록.
+ * @returns Column SQL expression and whether `json_remove` is used. 컬럼 식과 `json_remove` 사용 여부.
+ */
+function buildChatDataColumn(
+  db: ISqliteExecutor,
+  keys: readonly string[],
+): { column: string; usesJsonRemove: boolean } {
+  const requested = new Set(keys);
+  const removals = STRIPPABLE_CHAT_JSON_KEYS.filter(
+    (key) => !requested.has(key),
+  );
+  if (chatJsonRemoveUnsupported.has(db) || removals.length === 0) {
+    return { column: "data_json", usesJsonRemove: false };
+  }
+  const paths = removals.map((key) => `'$.${key}'`).join(", ");
+  return {
+    column: `json_remove(data_json, ${paths}) AS data_json`,
+    usesJsonRemove: true,
+  };
+}
+
+interface ChatProjectionQueryOptions {
+  whereClause: string;
+  params: readonly string[];
+  keys: readonly string[];
+}
+
+/**
+ * Queries chat rows using column-only projection or `json_remove`, falling
+ * back to raw `data_json` when unsupported or malformed.
+ * 컬럼 전용 투영 또는 `json_remove`로 채팅 행을 조회하며, 미지원이나 손상
+ * JSON 오류 시 원본 `data_json`으로 폴백한다.
+ *
+ * @param db - SQLite executor. SQLite 실행기.
+ * @param options - Filter clause, bind params, and requested keys. 필터 조건, 바인드 값, 요청 키 목록.
+ * @returns Raw chat projection rows. 원시 채팅 투영 행 목록.
+ */
+async function queryChatProjectionRows(
+  db: ISqliteExecutor,
+  options: ChatProjectionQueryOptions,
+) {
+  const baseCols = "id, character_id, position, name, folder_id, last_message_time";
+  if (!needsChatDataJson(options.keys)) {
+    return queryRows(
+      db,
+      chatRowSchema,
+      `SELECT ${baseCols} FROM chats WHERE ${options.whereClause}`,
+      options.params,
+    );
+  }
+  const { column, usesJsonRemove } = buildChatDataColumn(db, options.keys);
+  if (usesJsonRemove) {
+    try {
+      return await queryRows(
+        db,
+        chatRowSchema,
+        `SELECT ${baseCols}, ${column} FROM chats WHERE ${options.whereClause}`,
+        options.params,
+      );
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "";
+      if (/no such function:\s*json_remove/i.test(msg)) {
+        chatJsonRemoveUnsupported.add(db);
+      } else if (!/malformed JSON/i.test(msg)) {
+        throw error;
+      }
+    }
+  }
+  return queryRows(
+    db,
+    chatRowSchema,
+    `SELECT ${baseCols}, data_json FROM chats WHERE ${options.whereClause}`,
+    options.params,
+  );
+}
+
 function chatFullRow(row: {
   id: string;
   character_id?: string;
@@ -98,9 +214,9 @@ function chatFullRow(row: {
   name: string;
   folder_id: string | null;
   last_message_time: number | null;
-  data_json: string;
+  data_json?: string;
 }): JsonObject {
-  const data = parseJsonObject(JSON.parse(row.data_json)) ?? {};
+  const data = row.data_json ? (parseJsonObject(JSON.parse(row.data_json)) ?? {}) : {};
   return {
     ...data,
     id: row.id,
@@ -127,12 +243,11 @@ export async function readChat<K extends keyof ChatFields>(
   id: string,
   keys: readonly [K, ...K[]],
 ): Promise<Pick<ChatFields, K>> {
-  const rows = await queryRows(
-    db,
-    chatRowSchema,
-    "SELECT * FROM chats WHERE id = ?",
-    [id],
-  );
+  const rows = await queryChatProjectionRows(db, {
+    whereClause: "id = ?",
+    params: [id],
+    keys,
+  });
   if (rows.length === 0) throw new Error(`Chat not found: ${id}`);
   return projectChatRow(rows[0], keys);
 }
@@ -154,12 +269,11 @@ export async function readManyChats<K extends keyof ChatFields>(
   for (let i = 0; i < unique.length; i += CHUNK_SIZE) {
     const chunk = unique.slice(i, i + CHUNK_SIZE);
     const placeholders = chunk.map(() => "?").join(", ");
-    const rows = await queryRows(
-      db,
-      chatRowSchema,
-      `SELECT * FROM chats WHERE id IN (${placeholders})`,
-      chunk,
-    );
+    const rows = await queryChatProjectionRows(db, {
+      whereClause: `id IN (${placeholders})`,
+      params: chunk,
+      keys,
+    });
     for (const row of rows) {
       const projected = projectChatRow(row, keys);
       byId.set(row.id, { ...projected, id: row.id });

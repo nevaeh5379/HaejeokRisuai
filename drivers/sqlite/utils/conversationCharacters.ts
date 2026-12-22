@@ -48,11 +48,14 @@ const characterDataRowSchema = z.object({
   kind: characterKindSchema,
   name: z.string(),
   image: z.string().nullable(),
-  data_json: z.string(),
+  last_interaction_time: z.number().nullable().optional(),
+  trash_time: z.number().nullable().optional(),
+  data_json: z.string().optional(),
 });
 const characterFullRowSchema = characterDataRowSchema.extend({
   last_interaction_time: z.number().nullable(),
   trash_time: z.number().nullable(),
+  data_json: z.string(),
 });
 import { normalizePagination } from "./catalogShared.ts";
 import { projectRuntimeFields } from "../../common/fieldProjection.ts";
@@ -245,9 +248,183 @@ export async function createCharacter(
  * SQLite 행에서 요청된 캐릭터 필드를 투영하며 누락된 필드에 프로토콜 기본값을 적용한다.
  */
 const IDENTITY_KEYS = new Set(["chaId", "type", "id", "position"]);
+const TOP_LEVEL_CHARACTER_KEYS = new Set<string>([
+  "chaId",
+  "type",
+  "name",
+  "lastInteraction",
+  "trashTime",
+]);
+const STRIPPABLE_CHARACTER_JSON_KEYS = [
+  "globalLore",
+  "additionalAssets",
+  "emotionImages",
+  "firstMessage",
+  "alternateGreetings",
+  "desc",
+  "backgroundHTML",
+  "customscript",
+  "triggerscript",
+  "exampleMessage",
+  "creatorNotes",
+  "systemPrompt",
+  "replaceGlobalNote",
+  "sdData",
+  "depth_prompt",
+  "onboarding",
+  "chatFolders",
+  "virtualscript",
+  "ccAssets",
+  "personality",
+  "scenario",
+  "notes",
+] as const;
+const characterJsonRemoveUnsupported = new WeakSet<ISqliteExecutor>();
+
+/**
+ * Checks whether any requested key requires reading `characters.data_json`.
+ * 요청된 키 중 `characters.data_json` 조회가 필요한 항목이 있는지 확인한다.
+ *
+ * @param keys - Requested character or group field names. 요청된 캐릭터·그룹 필드 이름 목록.
+ * @returns `true` if `data_json` must be queried. `data_json` 조회가 필요하면 `true`.
+ */
+function needsCharacterDataJson(keys: readonly string[]): boolean {
+  return keys.some((key) => !TOP_LEVEL_CHARACTER_KEYS.has(key));
+}
+
+/**
+ * Builds the SQL expression for `characters.data_json`, stripping unrequested
+ * heavy fields with `json_remove` when supported.
+ * 지원 시 `json_remove`로 미요청 대용량 필드를 제외한 `characters.data_json`
+ * SQL 식을 생성한다.
+ *
+ * @param db - SQLite executor. SQLite 실행기.
+ * @param keys - Requested field names. 요청된 필드 이름 목록.
+ * @returns Column SQL expression and whether `json_remove` is used. 컬럼 식과 `json_remove` 사용 여부.
+ */
+function buildCharacterDataColumn(
+  db: ISqliteExecutor,
+  keys: readonly string[],
+): { column: string; usesJsonRemove: boolean } {
+  const requested = new Set(keys);
+  const removals = STRIPPABLE_CHARACTER_JSON_KEYS.filter(
+    (key) => !requested.has(key),
+  );
+  if (characterJsonRemoveUnsupported.has(db) || removals.length === 0) {
+    return { column: "data_json", usesJsonRemove: false };
+  }
+  const paths = removals.map((key) => `'$.${key}'`).join(", ");
+  return {
+    column: `json_remove(data_json, ${paths}) AS data_json`,
+    usesJsonRemove: true,
+  };
+}
+
+interface CharacterProjectionQueryOptions {
+  whereClause: string;
+  params: readonly string[];
+  keys: readonly string[];
+}
+
+/**
+ * Queries character/group rows using column-only projection or `json_remove`,
+ * falling back to raw `data_json` when unsupported or malformed.
+ * 컬럼 전용 투영 또는 `json_remove`로 캐릭터·그룹 행을 조회하며, 미지원이나
+ * 손상 JSON 오류 시 원본 `data_json`으로 폴백한다.
+ *
+ * @param db - SQLite executor. SQLite 실행기.
+ * @param options - Filter clause, bind params, and requested keys. 필터 조건, 바인드 값, 요청 키 목록.
+ * @returns Raw character projection rows. 원시 캐릭터 투영 행 목록.
+ */
+async function queryCharacterProjectionRows(
+  db: ISqliteExecutor,
+  options: CharacterProjectionQueryOptions,
+) {
+  const baseCols = "id, kind, name, image, last_interaction_time, trash_time";
+  if (!needsCharacterDataJson(options.keys)) {
+    return queryRows(
+      db,
+      characterDataRowSchema,
+      `SELECT ${baseCols} FROM characters WHERE ${options.whereClause}`,
+      options.params,
+    );
+  }
+  const { column, usesJsonRemove } = buildCharacterDataColumn(db, options.keys);
+  if (usesJsonRemove) {
+    try {
+      return await queryRows(
+        db,
+        characterDataRowSchema,
+        `SELECT ${baseCols}, ${column} FROM characters WHERE ${options.whereClause}`,
+        options.params,
+      );
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "";
+      if (/no such function:\s*json_remove/i.test(msg)) {
+        characterJsonRemoveUnsupported.add(db);
+      } else if (!/malformed JSON/i.test(msg)) {
+        throw error;
+      }
+    }
+  }
+  return queryRows(
+    db,
+    characterDataRowSchema,
+    `SELECT ${baseCols}, data_json FROM characters WHERE ${options.whereClause}`,
+    options.params,
+  );
+}
 
 function jsonValue(value: unknown): JsonValue {
   return parseJsonValue(value) ?? null;
+}
+
+/**
+ * Builds the merged JSON object used to project character or group fields,
+ * falling back to indexed timestamp columns when `data_json` was omitted.
+ * 캐릭터 또는 그룹 필드 투영에 사용할 병합 JSON 객체를 생성하며,
+ * `data_json`이 생략된 경우 색인된 타임스탬프 컬럼으로 폴백한다.
+ *
+ * @param row - Raw projection row from `characters`. `characters` 원시 투영 행.
+ * @param kind - Entity kind override (`"character"` or `"group"`). 엔티티 종류.
+ * @returns Merged JSON field record. 병합된 JSON 필드 객체.
+ */
+function buildEntityProjectionSource(
+  row: {
+    id: string;
+    name: string;
+    image: string | null;
+    last_interaction_time?: number | null;
+    trash_time?: number | null;
+    data_json?: string;
+  },
+  kind: "character" | "group",
+): JsonObject {
+  const data = row.data_json
+    ? (parseJsonObject(JSON.parse(row.data_json)) ?? {})
+    : {};
+  const full: JsonObject = {
+    ...data,
+    chaId: row.id,
+    type: kind,
+    name: row.name,
+    image: row.image ?? data.image,
+  };
+  if (
+    !Object.hasOwn(data, "lastInteraction") &&
+    row.last_interaction_time !== undefined &&
+    row.last_interaction_time !== null
+  ) {
+    full.lastInteraction = row.last_interaction_time;
+  }
+  if (
+    !Object.hasOwn(data, "trashTime") &&
+    row.trash_time !== undefined &&
+    row.trash_time !== null
+  ) {
+    full.trashTime = row.trash_time;
+  }
+  return full;
 }
 
 function projectCharacterRow<K extends keyof CharacterFields>(
@@ -256,18 +433,13 @@ function projectCharacterRow<K extends keyof CharacterFields>(
     kind: "character" | "group";
     name: string;
     image: string | null;
-    data_json: string;
+    last_interaction_time?: number | null;
+    trash_time?: number | null;
+    data_json?: string;
   },
   keys: readonly K[],
 ): Pick<CharacterFields, K> {
-  const data = parseJsonObject(JSON.parse(row.data_json)) ?? {};
-  const full: JsonObject = {
-    ...data,
-    chaId: row.id,
-    type: row.kind,
-    name: row.name,
-    image: row.image ?? data.image,
-  };
+  const full = buildEntityProjectionSource(row, row.kind);
   const out: JsonObject = {};
   for (const k of keys) {
     const hasValue = Object.hasOwn(full, k);
@@ -300,12 +472,11 @@ export async function readCharacter<K extends keyof CharacterFields>(
   keys: readonly [K, ...K[]],
 ): Promise<Pick<CharacterFields, K>> {
   const unique = validateCharacterKeys(keys);
-  const rows = await queryRows(
-    db,
-    characterDataRowSchema,
-    "SELECT id, kind, name, image, data_json FROM characters WHERE id = ? AND kind = 'character'",
-    [id],
-  );
+  const rows = await queryCharacterProjectionRows(db, {
+    whereClause: "id = ? AND kind = 'character'",
+    params: [id],
+    keys: unique,
+  });
   if (rows.length === 0) throw new Error(`Character not found: ${id}`);
   return projectCharacterRow(rows[0], unique);
 }
@@ -327,12 +498,11 @@ export async function readManyCharacters<K extends keyof CharacterFields>(
   if (unique.length === 0) return [];
   const uniqueKeys = validateCharacterKeys(keys);
   const placeholders = unique.map(() => "?").join(", ");
-  const rows = await queryRows(
-    db,
-    characterDataRowSchema,
-    `SELECT id, kind, name, image, data_json FROM characters WHERE id IN (${placeholders}) AND kind = 'character'`,
-    unique,
-  );
+  const rows = await queryCharacterProjectionRows(db, {
+    whereClause: `id IN (${placeholders}) AND kind = 'character'`,
+    params: unique,
+    keys: uniqueKeys,
+  });
   return rows.map((row) => ({
     ...projectCharacterRow(row, uniqueKeys),
     chaId: row.id,
@@ -531,18 +701,13 @@ function projectGroupRow<K extends keyof GroupChatFields>(
     kind: "character" | "group";
     name: string;
     image: string | null;
-    data_json: string;
+    last_interaction_time?: number | null;
+    trash_time?: number | null;
+    data_json?: string;
   },
   keys: readonly K[],
 ): Pick<GroupChatFields, K> {
-  const data = parseJsonObject(JSON.parse(row.data_json)) ?? {};
-  const full: JsonObject = {
-    ...data,
-    chaId: row.id,
-    type: "group",
-    name: row.name,
-    image: row.image ?? data.image,
-  };
+  const full = buildEntityProjectionSource(row, "group");
   const out: JsonObject = {};
   for (const k of keys) {
     const hasValue = Object.hasOwn(full, k);
@@ -574,12 +739,11 @@ export async function readGroup<K extends keyof GroupChatFields>(
   keys: readonly [K, ...K[]],
 ): Promise<Pick<GroupChatFields, K>> {
   const unique = validateGroupChatKeys(keys);
-  const rows = await queryRows(
-    db,
-    characterDataRowSchema,
-    "SELECT id, kind, name, image, data_json FROM characters WHERE id = ? AND kind = 'group'",
-    [id],
-  );
+  const rows = await queryCharacterProjectionRows(db, {
+    whereClause: "id = ? AND kind = 'group'",
+    params: [id],
+    keys: unique,
+  });
   if (rows.length === 0) throw new Error(`Group chat not found: ${id}`);
   return projectGroupRow(rows[0], unique);
 }
@@ -597,12 +761,11 @@ export async function readManyGroups<K extends keyof GroupChatFields>(
   if (unique.length === 0) return [];
   const uniqueKeys = validateGroupChatKeys(keys);
   const placeholders = unique.map(() => "?").join(", ");
-  const rows = await queryRows(
-    db,
-    characterDataRowSchema,
-    `SELECT id, kind, name, image, data_json FROM characters WHERE id IN (${placeholders}) AND kind = 'group'`,
-    unique,
-  );
+  const rows = await queryCharacterProjectionRows(db, {
+    whereClause: `id IN (${placeholders}) AND kind = 'group'`,
+    params: unique,
+    keys: uniqueKeys,
+  });
   return rows.map((row) => ({
     ...projectGroupRow(row, uniqueKeys),
     chaId: row.id,
