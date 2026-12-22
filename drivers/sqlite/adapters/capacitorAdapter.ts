@@ -18,7 +18,7 @@ interface NativeSqliteStatement {
   bind?: NativeSqliteBind[];
 }
 
-interface NativeSqlitePlugin {
+export interface NativeSqlitePlugin {
   open(options: { database: string }): Promise<void>;
   close(): Promise<void>;
   queryStreamOpen(options: {
@@ -36,6 +36,13 @@ interface NativeSqlitePlugin {
     id: string;
     statements: NativeSqliteStatement[];
   }): Promise<{ statements: number; changes?: number }>;
+  restoreOpen?(options: {
+    expectedRevision?: number | null;
+    transactionId?: string;
+  }): Promise<{ id: string }>;
+  restoreAppend?(options: { id: string; data: string }): Promise<void>;
+  restoreFinish?(options: { id: string }): Promise<{ statements: number }>;
+  restoreAbort?(options: { id: string }): Promise<void>;
   commitTransaction(options: { id: string }): Promise<void>;
   rollbackTransaction(options: { id: string }): Promise<void>;
 }
@@ -43,6 +50,13 @@ interface NativeSqlitePlugin {
 const MAX_STREAM_CHUNK_CHARS = 256 * 1024;
 const MAX_NATIVE_BATCH_STATEMENTS = 100;
 const MAX_NATIVE_BATCH_BYTES = 128 * 1024;
+/**
+ * Maximum UTF-16 code units encoded per `restoreAppend` chunk so UTF-8 + base64
+ * expansion stays safely below Android's 256 KiB transport limit.
+ * UTF-8 및 base64 확장 후에도 Android 256 KiB 전송 한도 아래에 머물도록 하는
+ * `restoreAppend` 청크당 최대 UTF-16 코드 단위 수.
+ */
+const MAX_WRITE_STREAM_SLICE_CHARS = 48 * 1024;
 
 function decodeBase64ToBytes(base64: string): Uint8Array {
   if (!base64) return new Uint8Array(0);
@@ -179,6 +193,119 @@ class QueryStreamReader {
   }
 }
 
+function encodeBytesToBase64(bytes: Uint8Array): string {
+  if (bytes.length === 0) return "";
+  let binary = "";
+  const step = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += step) {
+    const slice = bytes.subarray(offset, offset + step);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+/**
+ * Returns whether all bind parameters in `statement` are JSON scalar types
+ * accepted by Android's `SqliteRestoreStreamParser`.
+ * `statement`의 모든 바인드 매개변수가 Android `SqliteRestoreStreamParser`가
+ * 허용하는 JSON 스칼라 타입인지 반환한다.
+ *
+ * @param statement - Prepared native statement. 준비된 네이티브 문장.
+ * @returns `true` if streamable via `restoreOpen`. `restoreOpen`으로 스트리밍 가능하면 `true`.
+ */
+function canStreamNativeStatement(statement: NativeSqliteStatement): boolean {
+  for (const value of statement.bind ?? []) {
+    if (
+      value !== null &&
+      typeof value !== "string" &&
+      typeof value !== "number" &&
+      typeof value !== "boolean"
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Computes a surrogate-pair-safe end index for slicing a JS string into bounded
+ * UTF-8 transport chunks.
+ * 서로게이트 쌍을 자르지 않고 JS 문자열을 제한된 UTF-8 전송 청크로 분할할 끝 인덱스를 계산한다.
+ *
+ * @param text - Source string. 원본 문자열.
+ * @param start - Slice start offset. 슬라이스 시작 오프셋.
+ * @param maxChars - Maximum UTF-16 code units per slice. 슬라이스당 최대 UTF-16 코드 단위 수.
+ * @returns Safe exclusive end index. 안전한 배타적 끝 인덱스.
+ */
+function nextSurrogateSafeSliceEnd(
+  text: string,
+  start: number,
+  maxChars: number,
+): number {
+  let end = Math.min(text.length, start + maxChars);
+  if (end < text.length) {
+    const code = text.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      end -= 1;
+    }
+  }
+  return end > start ? end : Math.min(text.length, start + 1);
+}
+
+/**
+ * Streams one or more SQL statements into an active Android native SQLite
+ * transaction via `restoreOpen` / `restoreAppend` / `restoreFinish` in bounded
+ * base64 chunks so large strings never OOM Capacitor's JSON bridge.
+ * 대용량 문자열이 Capacitor JSON 브리지에서 OOM을 일으키지 않도록 제한된 base64 청크로
+ * `restoreOpen` / `restoreAppend` / `restoreFinish`를 통해 활성 Android 네이티브 SQLite
+ * 트랜잭션에 문장을 스트리밍한다.
+ *
+ * @param nativeSqlite - Android native SQLite plugin handle. Android 네이티브 SQLite 플러그인 핸들.
+ * @param transactionId - Active native transaction ID. 활성 네이티브 트랜잭션 ID.
+ * @param statements - Streamable statements to execute. 실행할 스트리밍 가능 문장 목록.
+ * @returns Statement execution summary. 문장 실행 요약.
+ */
+async function streamStatementsIntoTransaction(
+  nativeSqlite: NativeSqlitePlugin,
+  transactionId: string,
+  statements: readonly NativeSqliteStatement[],
+): Promise<{ statements: number }> {
+  if (
+    !nativeSqlite.restoreOpen ||
+    !nativeSqlite.restoreAppend ||
+    !nativeSqlite.restoreFinish ||
+    !nativeSqlite.restoreAbort
+  ) {
+    return await nativeSqlite.executeBatch({
+      id: transactionId,
+      statements: [...statements],
+    });
+  }
+
+  const payload = JSON.stringify(statements);
+  const encoder = new TextEncoder();
+  const { id } = await nativeSqlite.restoreOpen({ transactionId });
+  try {
+    let offset = 0;
+    while (offset < payload.length) {
+      const end = nextSurrogateSafeSliceEnd(
+        payload,
+        offset,
+        MAX_WRITE_STREAM_SLICE_CHARS,
+      );
+      const encodedChunk = encodeBytesToBase64(
+        encoder.encode(payload.slice(offset, end)),
+      );
+      await nativeSqlite.restoreAppend({ id, data: encodedChunk });
+      offset = end;
+    }
+    return await nativeSqlite.restoreFinish({ id });
+  } catch (error) {
+    await nativeSqlite.restoreAbort({ id }).catch(() => undefined);
+    throw toError(error);
+  }
+}
+
 /**
  * Estimates serialized bridge byte size for one native SQLite statement
  * without allocating a JSON string copy.
@@ -188,10 +315,10 @@ class QueryStreamReader {
  * @returns Approximate payload byte count. 대략적인 페이로드 바이트 수.
  */
 function estimateStatementBytes(statement: NativeSqliteStatement): number {
-  let bytes = statement.sql.length;
+  let bytes = statement.sql.length * 2;
   for (const value of statement.bind ?? []) {
     if (typeof value === "string") {
-      bytes += value.length;
+      bytes += value.length * 2;
     } else if (
       typeof value === "object" &&
       value !== null &&
@@ -207,9 +334,43 @@ function estimateStatementBytes(statement: NativeSqliteStatement): number {
 }
 
 /**
- * Sends parameterized write statements to `NativeSqlite.executeBatch` in
- * bounded statement-count and byte-size chunks.
- * 매개변수화된 쓰기 문장을 문장 수·바이트 크기 상한 청크로 나누어 `NativeSqlite.executeBatch`에 전송한다.
+ * Executes a single statement inside an active native transaction, using the
+ * chunked write stream automatically when the statement exceeds the bridge
+ * payload budget.
+ * 활성 네이티브 트랜잭션 안에서 단일 문장을 실행하며, 문장이 브리지 페이로드 상한을
+ * 초과하면 자동으로 청크 쓰기 스트림을 사용한다.
+ *
+ * @param nativeSqlite - Android native SQLite plugin handle. Android 네이티브 SQLite 플러그인 핸들.
+ * @param transactionId - Active native transaction ID. 활성 네이티브 트랜잭션 ID.
+ * @param statement - Prepared native statement. 준비된 네이티브 문장.
+ * @returns Statement execution result. 문장 실행 결과.
+ */
+async function executeNativeStatementInTransaction(
+  nativeSqlite: NativeSqlitePlugin,
+  transactionId: string,
+  statement: NativeSqliteStatement,
+): Promise<{ statements: number; changes?: number }> {
+  if (
+    estimateStatementBytes(statement) > MAX_NATIVE_BATCH_BYTES &&
+    canStreamNativeStatement(statement)
+  ) {
+    return await streamStatementsIntoTransaction(nativeSqlite, transactionId, [
+      statement,
+    ]);
+  }
+  return await nativeSqlite.executeBatch({
+    id: transactionId,
+    statements: [statement],
+  });
+}
+
+/**
+ * Sends parameterized write statements to Android `NativeSqlite` in bounded
+ * statement-count and byte-size chunks, automatically streaming oversized
+ * statements through `restoreOpen` / `restoreAppend` / `restoreFinish`.
+ * 매개변수화된 쓰기 문장을 문장 수·바이트 크기 상한 청크로 나누어 Android `NativeSqlite`에
+ * 전송하며, 상한을 초과하는 대형 문장은 `restoreOpen` / `restoreAppend` / `restoreFinish`로
+ * 자동 스트리밍한다.
  *
  * @param nativeSqlite - Android native SQLite plugin handle. Android 네이티브 SQLite 플러그인 핸들.
  * @param transactionId - Active native transaction ID. 활성 네이티브 트랜잭션 ID.
@@ -229,6 +390,20 @@ async function sendNativeStatementBatches(
       bind: normalizeBindParams(item.params),
     };
     const statementBytes = estimateStatementBytes(nativeStatement);
+    if (
+      statementBytes > MAX_NATIVE_BATCH_BYTES &&
+      canStreamNativeStatement(nativeStatement)
+    ) {
+      if (chunk.length > 0) {
+        await nativeSqlite.executeBatch({ id: transactionId, statements: chunk });
+        chunk = [];
+        chunkBytes = 0;
+      }
+      await streamStatementsIntoTransaction(nativeSqlite, transactionId, [
+        nativeStatement,
+      ]);
+      continue;
+    }
     const exceedsCount = chunk.length >= MAX_NATIVE_BATCH_STATEMENTS;
     const exceedsBytes =
       chunk.length > 0 && chunkBytes + statementBytes > MAX_NATIVE_BATCH_BYTES;
@@ -307,20 +482,22 @@ function createRunSingleWrite(nativeSqlite: NativeSqlitePlugin) {
       bind: normalizeBindParams(params),
     };
     if (txId) {
-      const result = await nativeSqlite.executeBatch({
-        id: txId,
-        statements: [statement],
-      });
+      const result = await executeNativeStatementInTransaction(
+        nativeSqlite,
+        txId,
+        statement,
+      );
       return { changes: batchChanges(result) };
     }
     const transaction = await nativeSqlite.beginTransaction({
       expectedRevision: null,
     });
     try {
-      const result = await nativeSqlite.executeBatch({
-        id: transaction.id,
-        statements: [statement],
-      });
+      const result = await executeNativeStatementInTransaction(
+        nativeSqlite,
+        transaction.id,
+        statement,
+      );
       await nativeSqlite.commitTransaction({ id: transaction.id });
       return { changes: batchChanges(result) };
     } catch (error) {
@@ -355,14 +532,17 @@ function createRunBatch(nativeSqlite: NativeSqlitePlugin) {
 }
 
 /**
- * Creates a Capacitor Android SQLite executor backed by `NativeSqlite`.
+ * Creates a Capacitor Android SQLite executor backed by the given `NativeSqlite`
+ * plugin instance (exported for testing and direct plugin injection).
+ * 지정된 `NativeSqlite` 플러그인 인스턴스를 감싸는 Capacitor Android SQLite 실행기를
+ * 생성한다(테스트 및 직접 플러그인 주입용으로 내보냄).
+ *
+ * @param nativeSqlite - Android native SQLite plugin handle. Android 네이티브 SQLite 플러그인 핸들.
+ * @returns Configured {@link ISqliteExecutor}. 구성된 {@link ISqliteExecutor}.
  */
-export async function createCapacitorSqliteExecutor(
-  databaseName = "risuai-local",
-): Promise<ISqliteExecutor> {
-  const { registerPlugin } = await import("@capacitor/core");
-  const nativeSqlite = registerPlugin<NativeSqlitePlugin>("NativeSqlite");
-  await nativeSqlite.open({ database: databaseName });
+export function createCapacitorSqliteExecutorFromPlugin(
+  nativeSqlite: NativeSqlitePlugin,
+): ISqliteExecutor {
   const queue = new SqliteWriteQueue();
 
   const runQuery = createRunQuery(nativeSqlite);
@@ -397,4 +577,16 @@ export async function createCapacitorSqliteExecutor(
       }),
     close: () => queue.run(() => nativeSqlite.close()),
   };
+}
+
+/**
+ * Creates a Capacitor Android SQLite executor backed by `NativeSqlite`.
+ */
+export async function createCapacitorSqliteExecutor(
+  databaseName = "risuai-local",
+): Promise<ISqliteExecutor> {
+  const { registerPlugin } = await import("@capacitor/core");
+  const nativeSqlite = registerPlugin<NativeSqlitePlugin>("NativeSqlite");
+  await nativeSqlite.open({ database: databaseName });
+  return createCapacitorSqliteExecutorFromPlugin(nativeSqlite);
 }
