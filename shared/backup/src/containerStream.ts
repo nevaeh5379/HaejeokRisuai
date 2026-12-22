@@ -86,20 +86,20 @@ export interface BackupContainerEntryInfo {
   size: number;
 }
 
-export interface BackupContainerParserHandlers {
-  onEntryStart?(entry: BackupContainerEntryInfo): Promise<void> | void;
-  onEntryChunk?(
-    entry: BackupContainerEntryInfo,
-    chunk: Uint8Array,
-    offset: number,
-  ): Promise<void> | void;
-  onEntryEnd?(entry: BackupContainerEntryInfo): Promise<void> | void;
-}
-
 export interface BackupContainerParserOptions {
   maxNameBytes?: number;
   maxEntryBytes?: number;
 }
+
+export type BackupContainerEvent =
+  | { readonly type: "entryStart"; readonly entry: BackupContainerEntryInfo }
+  | {
+      readonly type: "entryChunk";
+      readonly entry: BackupContainerEntryInfo;
+      readonly chunk: Uint8Array;
+      readonly offset: number;
+    }
+  | { readonly type: "entryEnd"; readonly entry: BackupContainerEntryInfo };
 
 type ParserPhase = "nameLength" | "name" | "dataLength" | "data";
 
@@ -117,12 +117,7 @@ export class BackupContainerParser {
   private entryOffset = 0;
   private currentEntry: BackupContainerEntryInfo | null = null;
 
-  private readonly handlers: BackupContainerParserHandlers;
-  constructor(
-    handlers: BackupContainerParserHandlers,
-    options: BackupContainerParserOptions = {},
-  ) {
-    this.handlers = handlers;
+  constructor(options: BackupContainerParserOptions = {}) {
     this.maxNameBytes = options.maxNameBytes ?? BACKUP_CONTAINER_MAX_NAME_BYTES;
     this.maxEntryBytes =
       options.maxEntryBytes ?? BACKUP_CONTAINER_MAX_ENTRY_BYTES;
@@ -138,7 +133,7 @@ export class BackupContainerParser {
     this.phase = "name";
   }
 
-  private async beginDataField(length: number): Promise<void> {
+  private *beginDataField(length: number): Generator<BackupContainerEvent> {
     if (length > this.maxEntryBytes) {
       throw new Error("Backup entry exceeds configured size limit");
     }
@@ -146,19 +141,20 @@ export class BackupContainerParser {
     this.entrySize = length;
     this.entryOffset = 0;
     this.currentEntry = { name: this.entryName, size: length };
-    await this.handlers.onEntryStart?.(this.currentEntry);
+    const entry = this.currentEntry;
+    yield { type: "entryStart", entry };
     this.phase = "data";
 
     if (length === 0) {
-      await this.handlers.onEntryEnd?.(this.currentEntry);
+      yield { type: "entryEnd", entry };
       this.resetEntry();
     }
   }
 
-  private async consumeLengthField(
+  private *consumeLengthField(
     chunk: Uint8Array,
     chunkOffset: number,
-  ): Promise<number> {
+  ): Generator<BackupContainerEvent, number> {
     const copyLength = Math.min(
       4 - this.lengthOffset,
       chunk.length - chunkOffset,
@@ -180,7 +176,7 @@ export class BackupContainerParser {
     if (this.phase === "nameLength") {
       this.beginNameField(length);
     } else {
-      await this.beginDataField(length);
+      yield* this.beginDataField(length);
     }
     return copyLength;
   }
@@ -202,10 +198,10 @@ export class BackupContainerParser {
     return copyLength;
   }
 
-  private async consumeEntryData(
+  private *consumeEntryData(
     chunk: Uint8Array,
     chunkOffset: number,
-  ): Promise<number> {
+  ): Generator<BackupContainerEvent, number> {
     const entry = this.currentEntry;
     if (!entry) throw new Error("Backup parser lost current entry state");
     const copyLength = Math.min(
@@ -213,35 +209,44 @@ export class BackupContainerParser {
       chunk.length - chunkOffset,
     );
     const entryChunk = chunk.subarray(chunkOffset, chunkOffset + copyLength);
-    await this.handlers.onEntryChunk?.(entry, entryChunk, this.entryOffset);
+    yield {
+      type: "entryChunk",
+      entry,
+      chunk: entryChunk,
+      offset: this.entryOffset,
+    };
     this.entryOffset += copyLength;
 
     if (this.entryOffset === this.entrySize) {
-      await this.handlers.onEntryEnd?.(entry);
+      yield { type: "entryEnd", entry };
       this.resetEntry();
     }
     return copyLength;
   }
 
-  private async consumeChunk(
+  private *consumeChunk(
     chunk: Uint8Array,
     chunkOffset: number,
-  ): Promise<number> {
+  ): Generator<BackupContainerEvent, number> {
     if (this.phase === "nameLength" || this.phase === "dataLength") {
-      return this.consumeLengthField(chunk, chunkOffset);
+      return yield* this.consumeLengthField(chunk, chunkOffset);
     }
 
     if (this.phase === "name") {
       return this.consumeName(chunk, chunkOffset);
     }
 
-    return this.consumeEntryData(chunk, chunkOffset);
+    return yield* this.consumeEntryData(chunk, chunkOffset);
   }
 
-  async write(chunk: Uint8Array): Promise<void> {
+  /**
+   * Feeds a chunk into the container parser and yields zero-copy entry events.
+   * 컨테이너 파서에 청크를 공급하고 무복사 엔트리 이벤트를 방출합니다.
+   */
+  *push(chunk: Uint8Array): Generator<BackupContainerEvent> {
     let chunkOffset = 0;
     while (chunkOffset < chunk.length) {
-      chunkOffset += await this.consumeChunk(chunk, chunkOffset);
+      chunkOffset += yield* this.consumeChunk(chunk, chunkOffset);
     }
   }
 
@@ -260,182 +265,163 @@ export class BackupContainerParser {
   }
 }
 
-export async function parseBackupContainer(
-  chunks: AsyncIterable<Uint8Array>,
-  handlers: BackupContainerParserHandlers,
-  options?: BackupContainerParserOptions,
-): Promise<void> {
-  const parser = new BackupContainerParser(handlers, options);
-  for await (const chunk of chunks) await parser.write(chunk);
+export type BackupArchiveItem =
+  | {
+      readonly type: "entry";
+      readonly entry: BackupContainerEntryInfo;
+      readonly classification: BackupEntryClassification;
+      readonly data: Uint8Array;
+      readonly bytesRead: number;
+    }
+  | {
+      readonly type: "extension";
+      readonly entry: BackupContainerEntryInfo;
+      readonly classification: BackupEntryClassification;
+      readonly bytesRead: number;
+    }
+  | {
+      readonly type: "progress";
+      readonly entryName: string;
+      readonly bytesRead: number;
+    };
 
-  parser.finish();
+export interface BackupArchiveReadSummary {
+  readonly bytesRead: number;
+  readonly entriesHandled: number;
+  readonly ignoredExtensionEntries: number;
 }
 
-export interface BufferedBackupContainerHandlers {
-  onEntry(
-    entry: BackupContainerEntryInfo,
-    data: Uint8Array,
-    classification: BackupEntryClassification,
-  ): Promise<void> | void;
-  onEntryStart?(
-    entry: BackupContainerEntryInfo,
-    classification: BackupEntryClassification,
-  ): Promise<void> | void;
-  onEntryEnd?(
-    entry: BackupContainerEntryInfo,
-    classification: BackupEntryClassification,
-  ): Promise<void> | void;
-  onExtensionEntry?(
-    entry: BackupContainerEntryInfo,
-    classification: BackupEntryClassification,
-  ): Promise<void> | void;
-  onChunk?(chunk: Uint8Array, totalBytesRead: number): Promise<void> | void;
-}
+/**
+ * Pull-based reader that materializes at most one supported backup entry at a time.
+ * Entry names are classified centrally; invalid paths abort reading and unsupported
+ * extension entries are skipped without allocating their payload buffer.
+ * 한 번에 최대 하나의 지원되는 백업 엔트리만 메모리에 올리는 풀(pull) 기반 리더입니다.
+ * 엔트리 이름은 중앙에서 분류하며, 잘못된 경로는 읽기를 중단하고 지원되지 않는 확장
+ * 엔트리는 페이로드 버퍼를 할당하지 않고 건너뜁니다.
+ */
+export class BackupArchiveReader {
+  private readonly parser: BackupContainerParser;
+  private activeClassification: BackupEntryClassification | null = null;
+  private activeData: Uint8Array | null = null;
+  private currentEntryName = "";
+  private bytesRead = 0;
+  private entriesHandled = 0;
+  private ignoredExtensionEntries = 0;
 
-export interface BufferedBackupContainerResult {
-  bytesRead: number;
-  entriesHandled: number;
-  ignoredExtensionEntries: number;
-}
-
-interface BufferedEntryTracker {
-  parserHandlers: BackupContainerParserHandlers;
-  snapshot(): BufferedBackupContainerResult;
-  addBytes(count: number): void;
-  getBytesRead(): number;
-}
-
-class BufferedEntryState {
-  classification: BackupEntryClassification | null = null;
-  data: Uint8Array | null = null;
-}
-
-interface BufferedEntryCounters {
-  bytesRead: number;
-  entriesHandled: number;
-  ignoredExtensionEntries: number;
-}
-
-async function onBufferedEntryStart(
-  entry: BackupContainerEntryInfo,
-  handlers: BufferedBackupContainerHandlers,
-  state: BufferedEntryState,
-): Promise<void> {
-  const classification: BackupEntryClassification = classifyBackupEntry(
-    entry.name,
-  );
-  if (classification.kind === "invalid") {
-    throw new Error(`Invalid backup entry path: ${entry.name}`);
+  constructor(options: BackupContainerParserOptions = {}) {
+    this.parser = new BackupContainerParser(options);
   }
 
-  state.classification = classification;
-  state.data =
-    classification.kind === "extension" ? null : new Uint8Array(entry.size);
-  await handlers.onEntryStart?.(entry, classification);
-}
-
-async function onBufferedEntryEnd(
-  entry: BackupContainerEntryInfo,
-  handlers: BufferedBackupContainerHandlers,
-  state: BufferedEntryState,
-  counters: BufferedEntryCounters,
-): Promise<void> {
-  const classification: BackupEntryClassification | null =
-    state.classification;
-  const data: Uint8Array | null = state.data;
-  state.classification = null;
-  state.data = null;
-  if (!classification) {
-    throw new Error(`Backup entry ${entry.name} was not initialized`);
+  /**
+   * Returns a snapshot of the reader's byte and entry counters.
+   * 리더의 바이트 및 엔트리 카운터 스냅샷을 반환합니다.
+   */
+  summary(): BackupArchiveReadSummary {
+    return {
+      bytesRead: this.bytesRead,
+      entriesHandled: this.entriesHandled,
+      ignoredExtensionEntries: this.ignoredExtensionEntries,
+    };
   }
 
-  try {
+  private startEntry(entry: BackupContainerEntryInfo): void {
+    const classification: BackupEntryClassification = classifyBackupEntry(
+      entry.name,
+    );
+    if (classification.kind === "invalid") {
+      throw new Error(`Invalid backup entry path: ${entry.name}`);
+    }
+
+    this.activeClassification = classification;
+    this.activeData =
+      classification.kind === "extension" ? null : new Uint8Array(entry.size);
+    this.currentEntryName = entry.name;
+  }
+
+  private finishEntry(entry: BackupContainerEntryInfo): BackupArchiveItem {
+    const classification = this.activeClassification;
+    const data = this.activeData;
+    this.activeClassification = null;
+    this.activeData = null;
+    this.currentEntryName = "";
+
+    if (!classification) {
+      throw new Error(`Backup entry ${entry.name} was not initialized`);
+    }
     if (classification.kind === "extension") {
-      counters.ignoredExtensionEntries += 1;
-      await handlers.onExtensionEntry?.(entry, classification);
-      return;
+      this.ignoredExtensionEntries += 1;
+      return {
+        type: "extension",
+        entry,
+        classification,
+        bytesRead: this.bytesRead,
+      };
     }
     if (!data) {
       throw new Error(`Backup entry ${entry.name} has no payload`);
     }
 
-    await handlers.onEntry(entry, data, classification);
-    counters.entriesHandled += 1;
-  } finally {
-    await handlers.onEntryEnd?.(entry, classification);
+    this.entriesHandled += 1;
+    return {
+      type: "entry",
+      entry,
+      classification,
+      data,
+      bytesRead: this.bytesRead,
+    };
   }
-}
 
-function createBufferedEntryTracker(
-  handlers: BufferedBackupContainerHandlers,
-): BufferedEntryTracker {
-  const state = new BufferedEntryState();
-  const counters: BufferedEntryCounters = {
-    bytesRead: 0,
-    entriesHandled: 0,
-    ignoredExtensionEntries: 0,
-  };
-
-  return {
-    parserHandlers: {
-      onEntryStart: (entry: BackupContainerEntryInfo): Promise<void> =>
-        onBufferedEntryStart(entry, handlers, state),
-      onEntryChunk: (
-        _entry: BackupContainerEntryInfo,
-        chunk: Uint8Array,
-        offset: number,
-      ): void => {
-        state.data?.set(chunk, offset);
-      },
-      onEntryEnd: (entry: BackupContainerEntryInfo): Promise<void> =>
-        onBufferedEntryEnd(entry, handlers, state, counters),
-    },
-    snapshot: (): BufferedBackupContainerResult => ({
-      bytesRead: counters.bytesRead,
-      entriesHandled: counters.entriesHandled,
-      ignoredExtensionEntries: counters.ignoredExtensionEntries,
-    }),
-    addBytes: (count: number): void => {
-      counters.bytesRead += count;
-    },
-    getBytesRead: (): number => counters.bytesRead,
-  };
-}
-
-/**
- * Parses a backup container and materializes at most one supported entry at a
- * time. Entry names are classified centrally; invalid paths abort parsing and
- * unsupported extension entries are consumed without allocating their
- * payload. Hosts keep platform I/O and progress reporting in callbacks.
- */
-export async function parseBufferedBackupContainer(
-  chunks: AsyncIterable<Uint8Array>,
-  handlers: BufferedBackupContainerHandlers,
-  options: BackupContainerParserOptions = {},
-): Promise<BufferedBackupContainerResult> {
-  const tracker = createBufferedEntryTracker(handlers);
-  const parser: BackupContainerParser = new BackupContainerParser(
-    tracker.parserHandlers,
-    options,
-  );
-
-  const chunkIterator: AsyncIterator<Uint8Array> =
-    chunks[Symbol.asyncIterator]();
-  let chunksExhausted: boolean = false;
-  try {
-    for (;;) {
-      const nextChunk: IteratorResult<Uint8Array> = await chunkIterator.next();
-      if (nextChunk.done) {
-        chunksExhausted = true;
-        break;
-      }
-      tracker.addBytes(nextChunk.value.byteLength);
-      await handlers.onChunk?.(nextChunk.value, tracker.getBytesRead());
-      await parser.write(nextChunk.value);
+  private handleParserEvent(
+    event: BackupContainerEvent,
+  ): BackupArchiveItem | null {
+    switch (event.type) {
+      case "entryStart":
+        this.startEntry(event.entry);
+        return null;
+      case "entryChunk":
+        this.activeData?.set(event.chunk, event.offset);
+        return null;
+      case "entryEnd":
+        return this.finishEntry(event.entry);
     }
-  } finally {
-    if (!chunksExhausted) await chunkIterator.return?.();
   }
-  parser.finish();
-  return tracker.snapshot();
+
+  private *processChunk(chunk: Uint8Array): Generator<BackupArchiveItem> {
+    this.bytesRead += chunk.byteLength;
+    yield {
+      type: "progress",
+      entryName: this.currentEntryName,
+      bytesRead: this.bytesRead,
+    };
+    for (const event of this.parser.push(chunk)) {
+      const item = this.handleParserEvent(event);
+      if (item !== null) yield item;
+    }
+  }
+
+  /**
+   * Streams classified entries, skipped extension notices, and byte progress items.
+   * 분류된 엔트리, 건너뛴 확장 항목 알림, 바이트 진행률 항목을 스트리밍합니다.
+   */
+  async *read(
+    chunks: AsyncIterable<Uint8Array>,
+  ): AsyncGenerator<BackupArchiveItem> {
+    const chunkIterator: AsyncIterator<Uint8Array> =
+      chunks[Symbol.asyncIterator]();
+    let chunksExhausted = false;
+    try {
+      for (;;) {
+        const nextChunk: IteratorResult<Uint8Array> =
+          await chunkIterator.next();
+        if (nextChunk.done) {
+          chunksExhausted = true;
+          break;
+        }
+        yield* this.processChunk(nextChunk.value);
+      }
+    } finally {
+      if (!chunksExhausted) await chunkIterator.return?.();
+    }
+    this.parser.finish();
+  }
 }

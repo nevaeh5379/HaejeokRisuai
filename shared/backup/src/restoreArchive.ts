@@ -1,6 +1,6 @@
 import {
-  parseBufferedBackupContainer,
-  type BackupContainerEntryInfo,
+  BackupArchiveReader,
+  type BackupArchiveItem,
 } from "./containerStream.ts";
 import type { BackupEntryClassification } from "./entryPolicy.ts";
 import {
@@ -183,41 +183,45 @@ class RestoreArchiveSession<
     });
   }
 
+  private async handleArchiveItem(item: BackupArchiveItem): Promise<void> {
+    switch (item.type) {
+      case "progress":
+        this.options.onProgress?.({
+          entryName: item.entryName,
+          totalBytesRead: item.bytesRead,
+          totalBytes: this.options.source.size,
+        });
+        return;
+      case "extension":
+        this.ignoredExtensionEntries += 1;
+        this.options.onExtensionEntry?.(item.entry.name);
+        return;
+      case "entry":
+        this.entryName = item.entry.name;
+        try {
+          await this.restoreEntry(
+            item.entry.name,
+            item.data,
+            item.classification,
+          );
+        } finally {
+          this.entryName = "";
+        }
+        return;
+    }
+  }
+
   private async readArchive(): Promise<void> {
+    const reader = new BackupArchiveReader({
+      maxNameBytes: 1024 * 1024,
+      maxEntryBytes: this.options.source.size,
+    });
     try {
-      await parseBufferedBackupContainer(
+      for await (const item of reader.read(
         iterateLocalBackupSource(this.options.source),
-        {
-          onEntryStart: (entry: BackupContainerEntryInfo): void => {
-            this.entryName = entry.name;
-          },
-          onEntry: async (
-            entry: BackupContainerEntryInfo,
-            data: Uint8Array,
-            classification: BackupEntryClassification,
-          ): Promise<void> => {
-            await this.restoreEntry(entry.name, data, classification);
-          },
-          onEntryEnd: (): void => {
-            this.entryName = "";
-          },
-          onExtensionEntry: (entry: BackupContainerEntryInfo): void => {
-            this.ignoredExtensionEntries += 1;
-            this.options.onExtensionEntry?.(entry.name);
-          },
-          onChunk: (_chunk: Uint8Array, totalBytesRead: number): void => {
-            this.options.onProgress?.({
-              entryName: this.entryName,
-              totalBytesRead,
-              totalBytes: this.options.source.size,
-            });
-          },
-        },
-        {
-          maxNameBytes: 1024 * 1024,
-          maxEntryBytes: this.options.source.size,
-        },
-      );
+      )) {
+        await this.handleArchiveItem(item);
+      }
     } catch (error: unknown) {
       await this.fallbackToRawDatabase(error);
     }

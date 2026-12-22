@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import {
   BackupContainerParser,
   type BackupContainerEntryInfo,
+  type BackupContainerEvent,
 } from "../containerStream.ts";
 import { classifyBackupEntry, type BackupEntryKind } from "../entryPolicy.ts";
 
@@ -136,18 +137,23 @@ export class BackupImportStreamSession {
     this.handlers = handlers;
     this.totalBytes = totalBytes;
     this.onDisposed = onDisposed;
-    this.parser = new BackupContainerParser(
-      {
-        onEntryStart: async (info: BackupContainerEntryInfo): Promise<void> =>
-          await this.startEntry(info),
-        onEntryChunk: async (
-          _info: BackupContainerEntryInfo,
-          chunk: Uint8Array,
-        ): Promise<void> => await this.writeEntryChunk(chunk),
-        onEntryEnd: async (): Promise<void> => await this.endEntry(),
-      },
-      { maxNameBytes: BACKUP_IMPORT_MAX_NAME_BYTES },
-    );
+    this.parser = new BackupContainerParser({
+      maxNameBytes: BACKUP_IMPORT_MAX_NAME_BYTES,
+    });
+  }
+
+  private async handleParserEvent(event: BackupContainerEvent): Promise<void> {
+    switch (event.type) {
+      case "entryStart":
+        await this.startEntry(event.entry);
+        return;
+      case "entryChunk":
+        await this.writeEntryChunk(event.chunk);
+        return;
+      case "entryEnd":
+        await this.endEntry();
+        return;
+    }
   }
 
   private trackEntryName(name: string): void {
@@ -310,7 +316,9 @@ export class BackupImportStreamSession {
     }
 
     this.bytesRead += chunk.byteLength;
-    await this.parser.write(chunk);
+    for (const event of this.parser.push(chunk)) {
+      await this.handleParserEvent(event);
+    }
     this.handlers.onProgress?.({
       bytesRead: this.bytesRead,
       totalBytes: this.totalBytes,
