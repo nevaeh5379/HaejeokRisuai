@@ -137,12 +137,14 @@ jobs:
         shell: bash
         env:
           ARCH_CONTAINER_IMAGE: ${{ matrix.target.image }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          PKGREL: ${{ inputs.pkgrel }}
           VITE_RISU_LEGAL_CONFIGURED: ${{ vars.VITE_RISU_LEGAL_CONFIGURED }}
         run: |
           chmod +x packaging/arch/build-arch-package.sh
           ./packaging/arch/build-arch-package.sh \
-            "${{ inputs.build_number }}" \
-            "${{ inputs.pkgrel }}"
+            "$BUILD_NUMBER" \
+            "$PKGREL"
 
       - name: Upload built Arch package artifact
         uses: actions/upload-artifact@v4

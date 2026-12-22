@@ -535,6 +535,8 @@ jobs:
 
   publish-arch:
     needs: [prepare-release, publish-release]
+    permissions:
+      contents: read
     uses: ./.github/workflows/arch-publish.yml
     with:
       build_number: ${{ needs.prepare-release.outputs.build_number }}
