@@ -1,15 +1,10 @@
-import type {
-  PortableDatabaseStreamRestoreSession,
-} from "../storage/backup/portableDatabaseStreamRestore";
 import {
-  finishLegacyDatabaseRestore,
-  finishStreamingDatabaseRestore,
-  readRestoredArchiveSummary,
-  restoreArchiveWithHandlers,
-  createRestoreSessionState,
+  LocalBackupRestoreSession,
+  restoreInlayBackupEntry,
   type LocalBackupRestoreOptions,
   type RestoreOutcome,
 } from "./backuplocalArchiveRestore";
+export { restoreInlayBackupEntry };
 import { restoreNodeLocalBackupSourceUnlocked } from "./backuplocalNodeRestore";
 import { registerPlugin } from "@capacitor/core";
 import { Buffer } from "buffer";
@@ -24,22 +19,11 @@ import {
   alertClear,
   alertError,
   alertNormal,
-  alertNormalWait,
   alertStore,
 } from "../gui/alert";
 import * as m from "src/paraglide/messages";
 import { isCapacitor, isTauri } from "src/ts/core/platform";
 import { forageStorage } from "../core/globalApi.svelte";
-import {
-  decodeInlayAssetBackup,
-  setInlayAsset,
-} from "../process/files/inlays";
-import {
-  restoreInlayBackupEntry as restoreInlayBackupEntryCore,
-  type InlayRestoreDecode,
-  type InlayRestoreWrite,
-  type InlayRestoreResult,
-} from "@risuai/backup-core/inlayRestore";
 import {
   createEncodedBackupSource,
   createImportCommit,
@@ -174,20 +158,6 @@ async function createTauriImportSource(
   );
 }
 
-export async function restoreInlayBackupEntry(
-  inlayKey: string,
-  data: Uint8Array,
-  dependencies: {
-    decode?: typeof decodeInlayAssetBackup;
-    write?: typeof setInlayAsset;
-  } = {},
-): Promise<InlayRestoreResult> {
-  const decode: InlayRestoreDecode =
-    dependencies.decode ?? decodeInlayAssetBackup;
-  const write: InlayRestoreWrite = dependencies.write ?? setInlayAsset;
-  return restoreInlayBackupEntryCore(inlayKey, data, { decode, write });
-}
-
 const DEFAULT_PARSER_PROGRESS = { start: 2, end: 90 } as const;
 
 async function restoreLocalBackupSourceUnlocked(
@@ -196,41 +166,11 @@ async function restoreLocalBackupSourceUnlocked(
   options: LocalBackupRestoreOptions = {},
 ): Promise<void> {
   const progress = parserProgress ?? DEFAULT_PARSER_PROGRESS;
-  const state = createRestoreSessionState();
-  try {
-    const archive = await restoreArchiveWithHandlers(
-      file,
-      progress,
-      state,
-    );
-    state.archive = archive;
-    const summary = readRestoredArchiveSummary(archive);
-    if (summary.invalidInlayCount > 0) {
-      await alertNormalWait(
-        `This backup contains ${summary.invalidInlayCount} invalid inlay item(s). ` +
-          "Those items will be skipped, but the database restore can continue.",
-      );
-    }
+  const session = new LocalBackupRestoreSession(file, progress, options);
+  const outcome: RestoreOutcome | null = await session.run();
+  if (outcome === null) return;
 
-    const session: PortableDatabaseStreamRestoreSession | null =
-      archive.streamRestore.sink;
-    const context = { archive, summary, options, state };
-    const outcome: RestoreOutcome | null = session
-      ? await finishStreamingDatabaseRestore(session, context)
-      : await finishLegacyDatabaseRestore(context);
-    if (outcome === null) return;
-
-    await completeLocalBackupRestore(
-      outcome.storage,
-      summary.invalidInlayCount,
-    );
-  } finally {
-    const unfinishedStreamingSession =
-      state.archive?.streamRestore.sink ?? null;
-    if (unfinishedStreamingSession && !state.streamingRestoreFinished) {
-      await unfinishedStreamingSession.abort().catch((): void => {});
-    }
-  }
+  await completeLocalBackupRestore(outcome.storage, outcome.invalidInlayCount);
 }
 
 /**

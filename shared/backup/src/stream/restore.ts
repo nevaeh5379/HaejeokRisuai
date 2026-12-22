@@ -6,11 +6,10 @@ export interface PortableDatabaseStreamFragmentSink {
   writeFragment(fragment: Fragment): Promise<void>;
 }
 
-export interface PortableDatabaseStreamRestoreCoordinatorOptions<
+export interface PortableDatabaseStreamSinkFactory<
   TSink extends PortableDatabaseStreamFragmentSink,
 > {
-  createSink(): Promise<TSink | null>;
-  onSinkFragment?(fragment: Fragment): Promise<void> | void;
+  createStreamSink(): Promise<TSink | null>;
 }
 
 export type PortableDatabaseStreamRestoreMode = "empty" | "sink" | "collector";
@@ -24,14 +23,14 @@ export type PortableDatabaseStreamRestoreMode = "empty" | "sink" | "collector";
 export class PortableDatabaseStreamRestoreCoordinator<
   TSink extends PortableDatabaseStreamFragmentSink,
 > {
-  readonly #options: PortableDatabaseStreamRestoreCoordinatorOptions<TSink>;
+  readonly #sinkFactory: PortableDatabaseStreamSinkFactory<TSink>;
   #mode: PortableDatabaseStreamRestoreMode = "empty";
   #sink: TSink | null = null;
   #collector: PortableDatabaseStreamCollector | null = null;
   #manifest: Manifest | null = null;
 
-  constructor(options: PortableDatabaseStreamRestoreCoordinatorOptions<TSink>) {
-    this.#options = options;
+  constructor(sinkFactory: PortableDatabaseStreamSinkFactory<TSink>) {
+    this.#sinkFactory = sinkFactory;
   }
 
   get mode(): PortableDatabaseStreamRestoreMode {
@@ -46,22 +45,18 @@ export class PortableDatabaseStreamRestoreCoordinator<
     return this.#manifest;
   }
 
-  async acceptEntry(name: string, value: unknown): Promise<void> {
+  /**
+   * Validates and routes a decoded streaming database entry.
+   * Returns the accepted fragment when written to the streaming sink, or `null`
+   * for manifests and compatibility collector entries.
+   * 디코딩된 스트리밍 데이터베이스 엔트리를 검증하고 전달합니다.
+   * 스트리밍 싱크에 기록된 경우 수락된 프래그먼트를 반환하며, 매니페스트나
+   * 호환성 컬렉터 엔트리의 경우 `null`을 반환합니다.
+   */
+  async acceptEntry(name: string, value: unknown): Promise<Fragment | null> {
     if (name === MANIFEST_NAME) {
-      const manifest: Manifest | null = Manifest.read(value);
-      if (!manifest) throw new Error("Unsupported streaming database manifest");
-
-      await this.#ensureTarget();
-      if (this.#mode === "sink") {
-        if (this.#manifest) {
-          throw new Error("Duplicate streaming database manifest");
-        }
-
-        this.#manifest = manifest;
-        return;
-      }
-      this.#requireCollector().setManifest(manifest);
-      return;
+      await this.#acceptManifest(value);
+      return null;
     }
 
     const expectedIndex: number | null = Fragment.parseName(name);
@@ -76,11 +71,27 @@ export class PortableDatabaseStreamRestoreCoordinator<
 
     await this.#ensureTarget();
     if (this.#mode === "sink") {
-      await this.#options.onSinkFragment?.(fragment);
       await this.#requireSink().writeFragment(fragment);
-      return;
+      return fragment;
     }
     this.#requireCollector().addFragment(fragment);
+    return null;
+  }
+
+  async #acceptManifest(value: unknown): Promise<void> {
+    const manifest: Manifest | null = Manifest.read(value);
+    if (!manifest) throw new Error("Unsupported streaming database manifest");
+
+    await this.#ensureTarget();
+    if (this.#mode === "sink") {
+      if (this.#manifest) {
+        throw new Error("Duplicate streaming database manifest");
+      }
+
+      this.#manifest = manifest;
+      return;
+    }
+    this.#requireCollector().setManifest(manifest);
   }
 
   finishCollected(): JsonObject | null {
@@ -100,7 +111,7 @@ export class PortableDatabaseStreamRestoreCoordinator<
 
   async #ensureTarget(): Promise<void> {
     if (this.#mode !== "empty") return;
-    const sink: TSink | null = await this.#options.createSink();
+    const sink: TSink | null = await this.#sinkFactory.createStreamSink();
     if (sink) {
       this.#sink = sink;
       this.#mode = "sink";
