@@ -1,8 +1,11 @@
 import { z } from "zod";
 import { readNote } from "../../chat/authorNote";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
+import { InFlightGroup } from "../../storage/sql/inFlight";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
+import { onStorageChanged } from "../../storage/sql/storageEvents.svelte";
 import { displayController } from "../../chatRender";
+import type { RisuModule } from "../../../../shared/protocol/domain/modules.ts";
 import {
   CHARACTER_KEYS,
   type CharacterFields,
@@ -28,10 +31,16 @@ import {
   risuChatParser as risuChatParserOrg,
   type simpleCharacterArgument,
 } from "../../parser/parser.svelte";
-import { getModuleRegexScripts } from "../modules/modules";
+import {
+  collectModuleAssets,
+  collectModuleRegexScripts,
+  getModuleRegexScripts,
+  getModules,
+} from "../modules/modules";
 import { parseCustomScriptArray } from "../modules/moduleParsing";
 import { runLuaEditTrigger } from "../lua";
 import { pluginV2 } from "../../plugins/plugins.svelte";
+import { displayAllowList } from "./triggerAllowLists";
 import { runTrigger } from "./triggers";
 import { RegexCompileCache } from "./regexCompileCache";
 import {
@@ -62,34 +71,13 @@ const ALL_CHARACTER_READ_KEYS = makeReadKeys<keyof CharacterFields>(
   CHARACTER_KEYS,
 );
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
-  "id",
-  "characterId",
-  "position",
-  "lastDate",
-  "activeBranchId",
-  "note",
-  "globalAuthorNoteId",
-  "name",
-  "localLore",
-  "sdData",
-  "supaMemoryData",
-  "hypaV2Data",
-  "lastMemory",
-  "suggestMessages",
-  "isStreaming",
-  "activeStreamingDisplayOptimizationMode",
-  "scriptstate",
-  "modules",
-  "bindedPersona",
-  "fmIndex",
-  "hypaV3Data",
-  "folderId",
-  "bookmarks",
-  "useLocallySetGlobalVariables",
-  "GLGlobalVariables",
-  "onboardingDone",
-  "btwSessions",
-  "activeBtwSessionId",
+  "id", "characterId", "position", "lastDate", "activeBranchId", "note",
+  "globalAuthorNoteId", "name", "localLore", "sdData", "supaMemoryData",
+  "hypaV2Data", "lastMemory", "suggestMessages", "isStreaming",
+  "activeStreamingDisplayOptimizationMode", "scriptstate", "modules",
+  "bindedPersona", "fmIndex", "hypaV3Data", "folderId", "bookmarks",
+  "useLocallySetGlobalVariables", "GLGlobalVariables", "onboardingDone",
+  "btwSessions", "activeBtwSessionId",
 ];
 
 /**
@@ -103,7 +91,9 @@ export interface ScriptExecutionContext {
   moduleCharacter?: Pick<CharacterFields, "modules">;
   moduleChat?: Pick<ChatFields, "modules" | "bindedPersona">;
   presetRegex?: customscript[];
+  preloadedModules?: RisuModule[];
   moduleRegexScripts?: customscript[];
+  moduleAssets?: [string, string, string][];
 }
 
 function loadSelectedNoteChat(
@@ -189,7 +179,7 @@ export async function prepareScriptExecutionContext(
   const activePresetId = await resolveActivePresetId(sql, activePreset);
   const moduleRoom = resolveModuleRoomForScripts(char, moduleCharacter);
 
-  const [authorNoteContent, presetFields, moduleRegexScripts] =
+  const [authorNoteContent, presetFields, preloadedModules] =
     await Promise.all([
       noteChat
         ? readNote(noteChat)
@@ -198,8 +188,8 @@ export async function prepareScriptExecutionContext(
         ? sql.preset.read(activePresetId, "regex").catch(() => null)
         : Promise.resolve(null),
       moduleChat
-        ? getModuleRegexScripts(moduleRoom, undefined, moduleChat)
-        : Promise.resolve<customscript[]>([]),
+        ? getModules(moduleRoom, undefined, moduleChat)
+        : Promise.resolve<RisuModule[]>([]),
     ]);
 
   return {
@@ -207,7 +197,9 @@ export async function prepareScriptExecutionContext(
     moduleCharacter,
     moduleChat,
     presetRegex: presetFields?.regex ?? [],
-    moduleRegexScripts,
+    preloadedModules,
+    moduleRegexScripts: collectModuleRegexScripts(preloadedModules),
+    moduleAssets: collectModuleAssets(preloadedModules),
   };
 }
 
@@ -490,12 +482,78 @@ async function loadModuleSelections(
   return { character: moduleCharacter, chat: moduleChat };
 }
 
+const displayTriggerCandidateSchema = z.looseObject({
+  type: z.string().optional(),
+  effect: z.array(z.looseObject({ type: z.string().optional() })).optional(),
+});
+
+/**
+ * Checks whether a single raw trigger definition is runnable in `"display"` mode.
+ * 단일 원본 트리거 정의가 `"display"` 모드에서 실행 가능한지 확인한다.
+ *
+ * @param raw - Raw trigger object or JSON string. 원본 트리거 객체 또는 JSON 문자열.
+ * @returns `true` if the trigger is a `"display"` trigger with an allowed effect. 허용된 효과를 가진 `"display"` 트리거면 `true`.
+ */
+function isRunnableDisplayTriggerEntry(raw: unknown): boolean {
+  let value: unknown = raw;
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      value = parsed;
+    } catch {
+      return false;
+    }
+  }
+  const parsed = displayTriggerCandidateSchema.safeParse(value);
+  if (!parsed.success || parsed.data.type !== "display") return false;
+  return Boolean(
+    parsed.data.effect?.some(
+      (effect) =>
+        typeof effect.type === "string" &&
+        displayAllowList.includes(effect.type),
+    ),
+  );
+}
+
+/**
+ * Checks whether a character or its preloaded modules contain any display trigger
+ * worth loading full character/chat/message history for.
+ * 전체 캐릭터·채팅·메시지 이력을 로드할 가치가 있는 display 트리거가
+ * 캐릭터 또는 사전 로드된 모듈에 존재하는지 확인한다.
+ *
+ * @param char - Active character or group. 활성 캐릭터 또는 그룹.
+ * @param preloadedModules - Active modules already loaded for rendering. 렌더링을 위해 이미 로드된 활성 모듈 목록.
+ * @returns `true` if a display trigger might execute. display 트리거가 실행될 가능성이 있으면 `true`.
+ */
+function hasRunnableDisplayTrigger(
+  char: CharacterFields | character | groupChat | simpleCharacterArgument,
+  preloadedModules: readonly RisuModule[],
+): boolean {
+  if (char.type !== "group") {
+    if (char.type === "simple" && char.triggerscript === undefined) {
+      return true;
+    }
+    if (
+      char.triggerscript?.some((entry) => isRunnableDisplayTriggerEntry(entry))
+    ) {
+      return true;
+    }
+  }
+  for (const mod of preloadedModules) {
+    if (mod.trigger?.some((entry) => isRunnableDisplayTriggerEntry(entry))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 type DisplayTriggerInput = {
   sql: ScriptStorage;
   selectedChaId: string;
   selectedChatId: string;
   chatTarget?: ChatVarTarget;
   data: string;
+  preloadedModules: RisuModule[];
 };
 
 async function runDisplayTrigger(input: DisplayTriggerInput): Promise<string> {
@@ -519,6 +577,7 @@ async function runDisplayTrigger(input: DisplayTriggerInput): Promise<string> {
       target: input.chatTarget,
       displayMode: true,
       displayData: input.data,
+      preloadedModules: input.preloadedModules,
     });
     console.log("Trigger time", performance.now() - perf);
     return result?.displayData ?? input.data;
@@ -542,24 +601,33 @@ async function runPluginScripts(
   return result;
 }
 
+const presetRegexInFlight = new InFlightGroup<string, customscript[]>();
+
+onStorageChanged("preset", () => {
+  presetRegexInFlight.clear();
+});
+
 async function loadPresetRegex(sql: ScriptStorage): Promise<customscript[]> {
-  const activePreset = await sql.preset.active.get();
-  let activePresetId: string | null = null;
-  if (activePreset) activePresetId = activePreset.id;
-  else {
-    const list = await sql.preset.list({ offset: 0, limit: 1 });
-    const first = list.at(0);
-    if (first) activePresetId = first.id;
-  }
-  if (!activePresetId) return [];
-  const fields = await sql.preset.read(activePresetId, "regex");
-  return fields.regex;
+  return presetRegexInFlight.run("active-preset-regex", async () => {
+    const activePreset = await sql.preset.active.get();
+    let activePresetId: string | null = null;
+    if (activePreset) activePresetId = activePreset.id;
+    else {
+      const list = await sql.preset.list({ offset: 0, limit: 1 });
+      const first = list.at(0);
+      if (first) activePresetId = first.id;
+    }
+    if (!activePresetId) return [];
+    const fields = await sql.preset.read(activePresetId, "regex");
+    return fields.regex;
+  });
 }
 
 type RegexScriptsInput = {
   char: CharacterFields | character | groupChat | simpleCharacterArgument;
   sql: ScriptStorage;
   scriptContext?: ScriptExecutionContext;
+  preloadedModules?: RisuModule[];
   moduleRoom:
     | Pick<CharacterFields, "modules">
     | character
@@ -580,6 +648,8 @@ async function resolveRegexScripts(
   let moduleRegexScripts: customscript[];
   if (input.scriptContext?.moduleRegexScripts !== undefined) {
     moduleRegexScripts = input.scriptContext.moduleRegexScripts;
+  } else if (input.preloadedModules !== undefined) {
+    moduleRegexScripts = collectModuleRegexScripts(input.preloadedModules);
   } else if (input.selectedModuleChat) {
     moduleRegexScripts = await getModuleRegexScripts(
       input.moduleRoom,
@@ -617,6 +687,7 @@ type ProcessSession = {
   scriptContext?: ScriptExecutionContext;
   targetInput: ProcessTargetInput;
   selections: ModuleSelections;
+  preloadedModules?: RisuModule[];
   data: string;
 };
 
@@ -647,6 +718,7 @@ async function createProcessSession(
     scriptContext: args.scriptContext,
     targetInput,
     selections,
+    preloadedModules: args.scriptContext?.preloadedModules,
     data: args.initialData,
   };
 }
@@ -658,16 +730,24 @@ async function prepareInitialData(session: ProcessSession): Promise<string> {
     session.data,
     { index: session.chatID },
     session.chatTarget,
+    session.preloadedModules,
   );
   const { selectedChaId, selectedChatId, sql, chatTarget, mode } = session;
   if (mode === "editdisplay" && selectedChaId && selectedChatId) {
-    data = await runDisplayTrigger({
-      sql,
-      selectedChaId,
-      selectedChatId,
-      chatTarget,
-      data,
-    });
+    const modules =
+      session.preloadedModules ??
+      (await getModules(getModuleRoom(session), undefined, session.selections.chat));
+    session.preloadedModules = modules;
+    if (hasRunnableDisplayTrigger(session.char, modules)) {
+      data = await runDisplayTrigger({
+        sql,
+        selectedChaId,
+        selectedChatId,
+        chatTarget,
+        data,
+        preloadedModules: modules,
+      });
+    }
   }
   data = await runPluginScripts(mode, data);
   return risuChatParserOrg(data, {
@@ -711,6 +791,7 @@ async function prepareScriptStage(
     char: session.char,
     sql: session.sql,
     scriptContext: session.scriptContext,
+    preloadedModules: session.preloadedModules,
     moduleRoom,
     selectedModuleChat: session.selections.chat,
   });
@@ -788,6 +869,11 @@ export async function processScriptFull(
     mode: session.mode,
     moduleRoom: stage.moduleRoom,
     moduleChat: session.selections.chat,
+    preloadedModuleAssets:
+      session.scriptContext?.moduleAssets ??
+      (session.preloadedModules
+        ? collectModuleAssets(session.preloadedModules)
+        : undefined),
     sql: session.sql,
   });
   cacheScript(stage.hash, processed.data);

@@ -4,9 +4,21 @@ import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import * as m from "src/paraglide/messages";
 import { findCharacterbyId } from "../character/lookup";
-import { getUserName, getPersonaPrompt } from "../util/util";
-import { processScriptFull } from "../process/scripts/scripts";
-import { getModules } from "../process/modules/modules";
+import { checkPersonaBinded, getUserName, getPersonaPrompt } from "../util/util";
+import { readNote } from "../chat/authorNote";
+import { activeSelection } from "../storage/sql/activeSelection.svelte";
+import { InFlightGroup } from "../storage/sql/inFlight";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import { onStorageChanged } from "../storage/sql/storageEvents.svelte";
+import {
+  processScriptFull,
+  type ScriptExecutionContext,
+} from "../process/scripts/scripts";
+import {
+  collectModuleAssets,
+  collectModuleRegexScripts,
+  getModules,
+} from "../process/modules/modules";
 import { parseAdditionalAssets, parseInlayAssets } from "./assetParse";
 import {
   encodeStyle,
@@ -40,7 +52,99 @@ type ParseMarkdownPipelineOptions = {
   chatTarget?: ChatExecutionTarget;
   settings: ParserSettingsView;
   additionalAssetMode: "normal" | "back";
+  scriptContext?: ScriptExecutionContext;
 };
+
+type ParserPersonaIdentity = {
+  userName: string;
+  personaPrompt: string;
+};
+
+const personaIdentityInFlight = new InFlightGroup<
+  string,
+  ParserPersonaIdentity
+>();
+const authorNoteInFlight = new InFlightGroup<string, string>();
+
+onStorageChanged("chat", () => {
+  personaIdentityInFlight.clear();
+  authorNoteInFlight.clear();
+});
+onStorageChanged("persona", () => {
+  personaIdentityInFlight.clear();
+});
+onStorageChanged("authorNote", () => {
+  authorNoteInFlight.clear();
+});
+
+/**
+ * Loads the active or bound persona identity once for concurrent parser calls.
+ * 동시 파서 호출에 대해 활성 또는 바인딩된 페르소나 정보를 한 번만 불러온다.
+ *
+ * @param chatTarget - Optional chat execution target. 선택적 채팅 실행 대상.
+ * @returns User display name and persona prompt. 사용자 표시 이름과 페르소나 프롬프트.
+ */
+async function loadParserPersonaIdentity(
+  chatTarget?: ChatExecutionTarget,
+): Promise<ParserPersonaIdentity> {
+  const key = chatTarget?.chatId ?? activeSelection.chatId ?? "<active>";
+  return personaIdentityInFlight.run(key, async () => {
+    const binded = await checkPersonaBinded(chatTarget);
+    if (binded) {
+      return {
+        userName: binded.name,
+        personaPrompt: binded.personaPrompt,
+      };
+    }
+    const sql = await getSqlStorage();
+    const active = await sql.persona.active.get();
+    if (active) {
+      const fields = await active.get();
+      return {
+        userName: fields.name,
+        personaPrompt: fields.personaPrompt,
+      };
+    }
+    const first = await sql.persona.list(
+      { offset: 0, limit: 1 },
+      "name",
+      "personaPrompt",
+    );
+    const persona = first.at(0);
+    return {
+      userName: persona?.name ?? "User",
+      personaPrompt: persona?.personaPrompt ?? "",
+    };
+  });
+}
+
+/**
+ * Resolves the author note content for the active chat using singleflight
+ * coalescing when the caller did not supply it explicitly.
+ * 호출자가 작가의 노트를 명시하지 않았을 때 단일 비행(singleflight) 병합으로
+ * 활성 채팅의 작가의 노트 내용을 조회한다.
+ *
+ * @param chatTarget - Optional chat execution target. 선택적 채팅 실행 대상.
+ * @returns Author note content or `undefined` when unavailable. 작가의 노트 내용 또는 사용할 수 없으면 `undefined`.
+ */
+async function loadParserAuthorNote(
+  chatTarget?: ChatExecutionTarget,
+): Promise<string | undefined> {
+  if (chatTarget?.authorNoteContent !== undefined) {
+    return chatTarget.authorNoteContent;
+  }
+  const selectedChatId = activeSelection.chatId;
+  if (!selectedChatId) return undefined;
+  if (chatTarget && chatTarget.chatId !== selectedChatId) return undefined;
+  return authorNoteInFlight.run(selectedChatId, async () => {
+    const sql = await getSqlStorage();
+    const noteChat = await sql.chat
+      .read(selectedChatId, "id", "note", "globalAuthorNoteId")
+      .catch(() => null);
+    if (!noteChat) return "";
+    return readNote(noteChat);
+  });
+}
 
 /**
  * Scans a `<Thoughts>` block and returns its end position.
@@ -142,6 +246,7 @@ async function runParseMarkdownPipeline(
         options.chatID,
         options.cbsConditions,
         options.chatTarget,
+        options.scriptContext,
       )
     ).data;
   }
@@ -180,6 +285,31 @@ async function runParseMarkdownPipeline(
  * 데이터, 캐릭터, 모드, 채팅 ID, 조건, 대상의 튜플.
  * @returns Rendered HTML. 렌더링된 HTML.
  */
+/**
+ * Builds a reusable script execution context from modules already fetched
+ * for markdown parsing.
+ * 마크다운 파싱을 위해 이미 조회한 모듈로 재사용 가능한 스크립트 실행
+ * 컨텍스트를 구성한다.
+ *
+ * @param char - Active parsed character or `null`. 활성 캐릭터 또는 `null`.
+ * @param modules - Preloaded active modules. 사전 로드된 활성 모듈 목록.
+ * @param authorNoteContent - Optional resolved author note content. 선택적 해석된 작가의 노트 내용.
+ * @returns Script execution context, or `undefined` without a character. 스크립트 실행 컨텍스트, 캐릭터가 없으면 `undefined`.
+ */
+function buildParserScriptContext(
+  char: ParseMarkdownChar,
+  modules: Awaited<ReturnType<typeof getModules>>,
+  authorNoteContent: string | undefined,
+): ScriptExecutionContext | undefined {
+  if (!char) return undefined;
+  return {
+    authorNoteContent,
+    preloadedModules: modules,
+    moduleRegexScripts: collectModuleRegexScripts(modules),
+    moduleAssets: collectModuleAssets(modules),
+  };
+}
+
 export async function ParseMarkdown(
   ...args: [
     data: string,
@@ -205,15 +335,25 @@ export async function ParseMarkdown(
     typeof charArg === "string" ? await findCharacterbyId(charArg) : charArg;
   const moduleCharacter =
     char && char.type !== "simple" ? char : undefined;
-  const [userName, personaPrompt, modules] = await Promise.all([
-    getUserName(chatTarget),
-    getPersonaPrompt(chatTarget),
+  const [identity, modules, authorNoteContent] = await Promise.all([
+    loadParserPersonaIdentity(chatTarget),
     getModules(moduleCharacter),
+    char ? loadParserAuthorNote(chatTarget) : Promise.resolve(undefined),
   ]);
   const moduleLorebooks = modules.flatMap((module) => module.lorebook ?? []);
+  const scriptContext = buildParserScriptContext(
+    char,
+    modules,
+    authorNoteContent,
+  );
 
   return withParserContext(
-    { userName, personaPrompt, modules, moduleLorebooks },
+    {
+      userName: identity.userName,
+      personaPrompt: identity.personaPrompt,
+      modules,
+      moduleLorebooks,
+    },
     () =>
       runParseMarkdownPipeline({
         data,
@@ -224,6 +364,7 @@ export async function ParseMarkdown(
         chatTarget,
         settings,
         additionalAssetMode,
+        scriptContext,
       }),
   );
 }

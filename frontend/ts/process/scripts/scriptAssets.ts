@@ -104,14 +104,33 @@ export type DynamicAssetStageInput = {
   mode: ScriptMode;
   moduleRoom: ModuleRoom;
   moduleChat?: Pick<ChatFields, "modules" | "bindedPersona">;
+  preloadedModuleAssets?: [string, string, string][];
   sql: ScriptStorage;
 };
+
+/**
+ * Returns preloaded module assets when provided, otherwise reads them from
+ * the active module chat.
+ * 사전 로드된 모듈 에셋이 있으면 반환하고, 없으면 활성 모듈 채팅에서 읽는다.
+ *
+ * @param input - Dynamic asset stage input. 동적 에셋 단계 입력값.
+ * @returns Module asset tuples. 모듈 에셋 튜플 목록.
+ */
+async function resolveStageModuleAssets(
+  input: DynamicAssetStageInput,
+): Promise<[string, string, string][]> {
+  if (input.preloadedModuleAssets !== undefined) {
+    return input.preloadedModuleAssets;
+  }
+  if (!input.moduleChat) return [];
+  return getModuleAssets(input.moduleRoom, undefined, input.moduleChat);
+}
 
 export async function applyDynamicAssetStage(
   input: DynamicAssetStageInput,
 ): Promise<{ data: string; earlyReturn: boolean }> {
   const additionalAssets = readAdditionalAssets(input.char);
-  if (!additionalAssets) {
+  if (!additionalAssets || !input.state.data.includes("{{")) {
     return { data: input.state.data, earlyReturn: false };
   }
   const dynamicSettings = await input.sql.setting.getMany([
@@ -130,9 +149,7 @@ export async function applyDynamicAssetStage(
     return { data: input.state.data, earlyReturn: true };
   }
   const assetNames = additionalAssets.map((v) => v[0]);
-  const moduleAssets = input.moduleChat
-    ? await getModuleAssets(input.moduleRoom, undefined, input.moduleChat)
-    : [];
+  const moduleAssets = await resolveStageModuleAssets(input);
   for (const asset of moduleAssets) assetNames.push(asset[0]);
 
   const context: AssetMatchContext = {

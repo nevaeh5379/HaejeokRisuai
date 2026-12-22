@@ -16,7 +16,11 @@ import { displayController } from "../../chatRender";
 import { countTokenTexts } from "../../tokenizer/tokenizer";
 import { parseKeyValue } from "../../util/util";
 import { safeStructuredClone } from "../../util/polyfill";
-import { getModuleTriggers } from "../modules/modules";
+import {
+  getModuleTriggers,
+  resolveModuleTriggersFromModules,
+} from "../modules/modules";
+import type { RisuModule } from "../../../../shared/protocol/domain/modules.ts";
 import type { ChatVarTarget } from "../../parser/chatVar.svelte";
 import type {
   additonalSysPrompt,
@@ -56,6 +60,7 @@ type TriggerArg = {
   displayMode?: boolean;
   displayData?: string;
   tempVars?: Record<string, string>;
+  preloadedModules?: RisuModule[];
 };
 
 const triggerScriptSchema = z.object({
@@ -200,17 +205,17 @@ async function loadAllTriggers(
   char: TriggerCharacter,
   targetCharacter: Pick<CharacterFields, "modules"> | undefined,
   selectedChatModules: Pick<ChatFields, "modules" | "bindedPersona"> | undefined,
+  preloadedModules?: RisuModule[],
 ): Promise<triggerscript[]> {
   const moduleRoom = targetCharacter ?? char;
   const characterTriggers = collectCharacterTriggers(
     char,
     char.lowLevelAccess ?? false,
   );
-  const moduleTriggers = await getModuleTriggers(
-    moduleRoom,
-    undefined,
-    selectedChatModules,
-  );
+  const moduleTriggers =
+    preloadedModules !== undefined
+      ? await resolveModuleTriggersFromModules(preloadedModules, undefined)
+      : await getModuleTriggers(moduleRoom, undefined, selectedChatModules);
   return characterTriggers.concat(moduleTriggers);
 }
 
@@ -304,25 +309,25 @@ async function setupRuntime(
   const selectedChaId = activeSelection.chaId ?? undefined;
   const selectedChatId = activeSelection.chatId ?? undefined;
   const sql = await getSqlStorage();
-  const selectedChatModules = await loadSelectedChatModules(
-    sql,
-    selectedChatId,
-  );
+  const selectedChatModules =
+    arg.preloadedModules !== undefined
+      ? undefined
+      : await loadSelectedChatModules(sql, selectedChatId);
   const baseTarget = resolveTargetBase(
     char,
     arg,
     selectedChaId,
     selectedChatId,
   );
-  const targetCharacter = await loadTargetCharacter(
-    sql,
-    baseTarget,
-    selectedChaId,
-  );
+  const targetCharacter =
+    arg.preloadedModules !== undefined
+      ? undefined
+      : await loadTargetCharacter(sql, baseTarget, selectedChaId);
   const triggers = await loadAllTriggers(
     char,
     targetCharacter,
     selectedChatModules,
+    arg.preloadedModules,
   );
   const enableModuleSubModel =
     (await sql.setting.get("enableModuleSubModel")) ?? false;

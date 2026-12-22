@@ -17,7 +17,9 @@ import {
 } from "../../core/stores.svelte";
 import { displayController } from "../../chatRender";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
+import { InFlightGroup } from "../../storage/sql/inFlight";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
+import { onStorageChanged } from "../../storage/sql/storageEvents.svelte";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { safeStructuredClone } from "../../util/polyfill";
 import type {
@@ -56,15 +58,79 @@ async function getModuleById(id: string) {
   return null;
 }
 
+const activeModulesInFlight = new InFlightGroup<string, RisuModule[]>();
+
+const MODULE_INVALIDATION_DOMAINS = [
+  "module",
+  "character",
+  "chat",
+  "preset",
+  "persona",
+  "setting",
+] as const;
+
+for (const domain of MODULE_INVALIDATION_DOMAINS) {
+  onStorageChanged(domain, () => {
+    activeModulesInFlight.clear();
+  });
+}
+
+/**
+ * Builds a deterministic singleflight key for a `getModules` call.
+ * `getModules` 호출용 결정론적 단일 비행(singleflight) 키를 생성한다.
+ *
+ * @param character - Optional explicit character source. 선택적 명시 캐릭터 소스.
+ * @param overrideIds - Optional explicit module IDs. 선택적 명시 모듈 ID 목록.
+ * @param chat - Optional explicit chat source. 선택적 명시 채팅 소스.
+ * @returns Singleflight deduplication key. 중복 제거용 키.
+ */
+function buildGetModulesKey(
+  character?: ModuleCharacter,
+  overrideIds?: string[],
+  chat?: ModuleChat,
+): string {
+  if (overrideIds !== undefined) {
+    return `override:${overrideIds.join("\0")}`;
+  }
+  const chaKey = activeSelection.chaId ?? "";
+  const chatKey = activeSelection.chatId ?? "";
+  const charModulesKey =
+    character === undefined
+      ? "<load>"
+      : (character.modules ?? []).join("\0");
+  const chatModulesKey =
+    chat === undefined ? "<load>" : (chat.modules ?? []).join("\0");
+  const personaKey =
+    chat === undefined ? "<load>" : (chat.bindedPersona ?? "");
+  return `${chaKey}|${chatKey}|${charModulesKey}|${chatModulesKey}|${personaKey}`;
+}
+
+/**
+ * Resolves module records matching any of the provided IDs or namespaces,
+ * querying only the lightweight `namespace` projection during indexing.
+ * 제공된 ID 또는 네임스페이스와 일치하는 모듈 레코드를 조회하며, 색인 단계에서
+ * 경량 `namespace` 투영만 읽는다.
+ *
+ * @param ids - Requested module IDs or namespaces. 요청된 모듈 ID 또는 네임스페이스 목록.
+ * @returns Deduplicated matching module records. 중복 제거된 일치 모듈 목록.
+ */
 async function getModuleByIds(ids: string[]) {
-  const idSet = new Set(ids);
-  const catalog = await listModuleCatalog();
-  const matchedIds = catalog
+  const nonEmptyIds = ids.filter((id) => id.length > 0);
+  if (nonEmptyIds.length === 0) return [];
+  const idSet = new Set(nonEmptyIds);
+  const sql = await getSqlStorage();
+  const total = await sql.module.count();
+  if (total === 0) return [];
+  const indexRows = await sql.module.list(
+    { offset: 0, limit: total },
+    "namespace",
+  );
+  const matchedIds = indexRows
     .filter(
-      (m) => idSet.has(m.id) || (m.namespace && idSet.has(m.namespace)),
+      (row) => idSet.has(row.id) || (row.namespace && idSet.has(row.namespace)),
     )
-    .map((m) => m.id);
-  const modules = await loadModulesByIds(matchedIds);
+    .map((row) => row.id);
+  const modules = await loadModulesByIds(matchedIds, sql);
   return deduplicateModuleById(modules);
 }
 
@@ -172,24 +238,27 @@ export async function getModules(
   overrideIds?: string[],
   chat?: ModuleChat,
 ) {
-  if (overrideIds !== undefined) return getModuleByIds(overrideIds);
+  const key = buildGetModulesKey(character, overrideIds, chat);
+  return activeModulesInFlight.run(key, async () => {
+    if (overrideIds !== undefined) return getModuleByIds(overrideIds);
 
-  const chaId = activeSelection.chaId;
-  const chatId = activeSelection.chatId;
-  const sql = await getSqlStorage();
-  let resolvedCharacter = character;
-  if (resolvedCharacter === undefined && chaId) {
-    resolvedCharacter = await sql.character.read(chaId, "modules");
-  }
-  let resolvedChat = chat;
-  if (resolvedChat === undefined && chatId) {
-    resolvedChat = await sql.chat.read(
-      chatId,
-      "modules",
-      "bindedPersona",
-    );
-  }
-  return getModulesForCharacter(resolvedCharacter, resolvedChat);
+    const chaId = activeSelection.chaId;
+    const chatId = activeSelection.chatId;
+    const sql = await getSqlStorage();
+    let resolvedCharacter = character;
+    if (resolvedCharacter === undefined && chaId) {
+      resolvedCharacter = await sql.character.read(chaId, "modules");
+    }
+    let resolvedChat = chat;
+    if (resolvedChat === undefined && chatId) {
+      resolvedChat = await sql.chat.read(
+        chatId,
+        "modules",
+        "bindedPersona",
+      );
+    }
+    return getModulesForCharacter(resolvedCharacter, resolvedChat);
+  });
 }
 
 /**
@@ -301,17 +370,47 @@ export async function getModuleLorebooks(
   );
 }
 
+/**
+ * Flattens regex scripts from already-loaded modules without issuing SQL queries.
+ * SQL 조회 없이 이미 로드된 모듈에서 정규식 스크립트를 평탄화한다.
+ *
+ * @param modules - Preloaded module list. 사전 로드된 모듈 목록.
+ * @returns Combined regex script list. 결합된 정규식 스크립트 목록.
+ */
+export function collectModuleRegexScripts(
+  modules: readonly RisuModule[],
+): customscript[] {
+  const customscripts: customscript[] = [];
+  for (const module of modules) {
+    if (module.regex) customscripts.push(...module.regex);
+  }
+  return customscripts;
+}
+
+/**
+ * Flattens asset tuples from already-loaded modules without issuing SQL queries.
+ * SQL 조회 없이 이미 로드된 모듈에서 에셋 튜플을 평탄화한다.
+ *
+ * @param modules - Preloaded module list. 사전 로드된 모듈 목록.
+ * @returns Combined asset tuple list. 결합된 에셋 튜플 목록.
+ */
+export function collectModuleAssets(
+  modules: readonly RisuModule[],
+): [string, string, string][] {
+  const assets: [string, string, string][] = [];
+  for (const module of modules) {
+    if (module.assets) assets.push(...module.assets);
+  }
+  return assets;
+}
+
 export async function getModuleAssets(
   character?: ModuleCharacter,
   overrideIds?: string[],
   chat?: ModuleChat,
 ) {
   const modules = await getModules(character, overrideIds, chat);
-  let assets: [string, string, string][] = [];
-  for (const module of modules) {
-    if (module.assets) assets = assets.concat(module.assets);
-  }
-  return assets;
+  return collectModuleAssets(modules);
 }
 
 function normalizeModuleTrigger(value: unknown): triggerscript | null {
@@ -509,10 +608,20 @@ function collectSandboxTriggers(
   return triggers;
 }
 
-export async function getModuleTriggers(
-  character?: ModuleCharacter,
+/**
+ * Resolves trigger scripts from an already-loaded module list, returning early
+ * with zero SQL queries when no module defines any triggers.
+ * 이미 로드된 모듈 목록에서 트리거 스크립트를 해석하며, 트리거를 정의한
+ * 모듈이 없으면 SQL 조회 없이 즉시 빈 배열을 반환한다.
+ *
+ * @param modules - Loaded module list. 로드된 모듈 목록.
+ * @param overrideIds - Optional explicit module override list. 선택적 명시 모듈 ID 목록.
+ * @param options - Optional emission options. 선택적 방출 옵션.
+ * @returns Resolved trigger scripts. 해석된 트리거 스크립트 목록.
+ */
+export async function resolveModuleTriggersFromModules(
+  modules: RisuModule[],
   overrideIds?: string[],
-  chat?: ModuleChat,
   options?: {
     /**
      * Emits a module that sits in several bundles once, in its first bundle,
@@ -522,7 +631,9 @@ export async function getModuleTriggers(
     onePerModule?: boolean;
   },
 ): Promise<triggerscript[]> {
-  const modules = await getModules(character, overrideIds, chat);
+  if (!modules.some((mod) => Boolean(mod.trigger && mod.trigger.length > 0))) {
+    return [];
+  }
   const enableModuleSubModel =
     (await (await getSqlStorage()).setting.get("enableModuleSubModel")) ?? false;
   // A bundle runs a member only while that module is enabled for the chat.
@@ -550,17 +661,30 @@ export async function getModuleTriggers(
   return [...sharedTriggers, ...sandboxTriggers];
 }
 
+export async function getModuleTriggers(
+  character?: ModuleCharacter,
+  overrideIds?: string[],
+  chat?: ModuleChat,
+  options?: {
+    /**
+     * Emits a module that sits in several bundles once, in its first bundle,
+     * with access to the modules of all of them. For edit listeners, which
+     * must not transform the same text once per bundle.
+     */
+    onePerModule?: boolean;
+  },
+): Promise<triggerscript[]> {
+  const modules = await getModules(character, overrideIds, chat);
+  return resolveModuleTriggersFromModules(modules, overrideIds, options);
+}
+
 export async function getModuleRegexScripts(
   character?: ModuleCharacter,
   overrideIds?: string[],
   chat?: ModuleChat,
 ) {
   const modules = await getModules(character, overrideIds, chat);
-  let customscripts: customscript[] = [];
-  for (const module of modules) {
-    if (module.regex) customscripts = customscripts.concat(module.regex);
-  }
-  return customscripts;
+  return collectModuleRegexScripts(modules);
 }
 
 export async function getModuleToggles(

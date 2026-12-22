@@ -1,6 +1,10 @@
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { InFlightGroup } from "src/ts/storage/sql/inFlight";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { storageVersion } from "src/ts/storage/sql/storageEvents.svelte";
+import {
+  onStorageChanged,
+  storageVersion,
+} from "src/ts/storage/sql/storageEvents.svelte";
 import { isCapacitor } from "src/ts/core/platform";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
@@ -335,16 +339,29 @@ const PARSER_SETTING_KEYS = [
   "chatParserCacheEntries",
 ] as const;
 
+const parserSettingsInFlight = new InFlightGroup<
+  string,
+  ParserSettingsView
+>();
+
+onStorageChanged("setting", () => {
+  parserSettingsInFlight.clear();
+});
+
 /**
- * Loads parser-relevant settings directly from SQL storage with defaults.
- * 기본값과 함께 파서 관련 설정을 SQL 저장소에서 직접 불러옴.
+ * Loads parser-relevant settings directly from SQL storage with defaults,
+ * coalescing concurrent reads via singleflight until settings change.
+ * 기본값과 함께 파서 관련 설정을 SQL 저장소에서 직접 불러오며, 설정이
+ * 바뀔 때까지 동시 조회를 단일 비행(singleflight)으로 병합함.
  *
  * @returns Complete parser settings snapshot. 완성된 파서 설정 스냅샷.
  */
 export async function loadParserSettings(): Promise<ParserSettingsView> {
-  const sql = await getSqlStorage();
-  const loaded = await sql.setting.getMany(PARSER_SETTING_KEYS);
-  return { ...DEFAULT_PARSER_SETTINGS, ...loaded };
+  return parserSettingsInFlight.run("parser-settings", async () => {
+    const sql = await getSqlStorage();
+    const loaded = await sql.setting.getMany(PARSER_SETTING_KEYS);
+    return { ...DEFAULT_PARSER_SETTINGS, ...loaded };
+  });
 }
 
 /**
