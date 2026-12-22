@@ -161,7 +161,14 @@ interface PendingLocalBackupProgress {
   timer: ReturnType<typeof setTimeout>;
 }
 
-/** Decodes and validates a stored sync record. 저장된 동기화 레코드 디코딩·검증. */
+/**
+ * Decodes and validates a stored sync record.
+ * 저장된 동기화 레코드 디코딩·검증.
+ *
+ * @param value - Raw encoded sync record payload. 인코딩된 원본 동기화 레코드 페이로드.
+ * @returns Decoded sync record object with a string `type`. 문자열 `type`을 가진 디코딩 동기화 레코드 객체.
+ * @throws {@link StoragePayloadError} When the decoded payload is not an object or lacks a string `type`. 비객체이거나 문자열 `type` 누락 시.
+ */
 function decodedSqlRecord(value: unknown): StorageSyncSqlRecord {
   const parsed = parseJsonValue(value);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -179,7 +186,14 @@ interface TypedFinalizeGate {
   acquire(key: string): Promise<() => void>;
 }
 
-/** Acquires the finalize gate. finalize 게이트 획득. */
+/**
+ * Acquires the finalize gate for the given key.
+ * 지정 키로 finalize 게이트 획득.
+ *
+ * @param gate - Finalize gate instance. finalize 게이트 인스턴스.
+ * @param key - Lock key identifying the restore scope. 복원 범위를 식별하는 잠금 키.
+ * @returns Release callback that frees the gate lock. 게이트 잠금을 해제하는 콜백.
+ */
 function acquireFinalizeGate(
   gate: TypedFinalizeGate,
   key: string,
@@ -187,7 +201,13 @@ function acquireFinalizeGate(
   return gate.acquire(key);
 }
 
-/** Extracts stream-store record input from the route body. 라우트 본문에서 스트림 레코드 입력 추출. */
+/**
+ * Extracts stream-store record input fields from the route body.
+ * 라우트 본문에서 스트림 저장소 레코드 입력 필드 추출.
+ *
+ * @param value - Unvalidated HTTP request body. 미검증 HTTP 요청 본문.
+ * @returns Parsed subset of stream record fields, or an empty object when invalid. 파싱된 스트림 레코드 필드, 형식 오류 시 빈 객체.
+ */
 function dbStreamRecordsInput(value: unknown) {
   const parsed = dbStreamRecordsInputSchema.safeParse(value);
   if (!parsed.success) return {};
@@ -198,7 +218,13 @@ function dbStreamRecordsInput(value: unknown) {
   };
 }
 
-/** Builds the database-stream store for a save path. 저장 경로용 DB 스트림 저장소 생성. */
+/**
+ * Builds the database-stream store for a save path.
+ * 저장 경로용 DB 스트림 저장소 생성.
+ *
+ * @param savePath - Server data root directory. 서버 데이터 루트 디렉터리.
+ * @returns Configured database stream store instance. 구성된 DB 스트림 저장소 인스턴스.
+ */
 function createDatabaseStreamStore(savePath: string) {
   return new LocalBackupDatabaseStreamStore(
     path.join(savePath, "__local_backup_database_stream"),
@@ -216,7 +242,15 @@ function createDatabaseStreamStore(savePath: string) {
   );
 }
 
-/** Builds the staged-record validator for a stream file. 스트림 파일용 스테이징 레코드 검증기 생성. */
+/**
+ * Builds the staged-record validator for a stream file.
+ * 스트림 파일용 스테이징 레코드 검증기 생성.
+ *
+ * @param filePath - Path to the staged SQL records file. 스테이징 SQL 레코드 파일 경로.
+ * @param recordCount - Expected total record count. 예상 전체 레코드 수.
+ * @param sourceRevision - Expected source database revision. 예상 원본 DB 리비전.
+ * @returns Staging validator exposing `validate`. `validate` 메서드를 제공하는 스테이징 검증기.
+ */
 function createLocalBackupSqlStaging(
   filePath: string,
   recordCount: number,
@@ -303,7 +337,16 @@ async function finalizePreparedLocalBackupSql(
   }
 }
 
-/** Finalizes a database-stream session. DB 스트림 세션 마무리. */
+/**
+ * Finalizes a database-stream session and persists its idempotent response.
+ * DB 스트림 세션 마무리 및 멱등 응답 기록.
+ *
+ * @param context - SQL storage and finalize-gate context. SQL 저장소·finalize 게이트 컨텍스트.
+ * @param store - Database stream store owning the session. 세션을 소유한 DB 스트림 저장소.
+ * @param sessionId - Stream session identifier. 스트림 세션 ID.
+ * @param manifest - Raw manifest payload supplied by the client. 클라이언트가 전달한 원본 매니페스트.
+ * @returns Completed stream finalize response. 완료된 스트림 최종화 응답.
+ */
 async function finalizeLocalBackupDatabaseStreamSession(
   context: LocalBackupSqlContext,
   store: ReturnType<typeof createDatabaseStreamStore>,
@@ -358,6 +401,15 @@ class ServerRestoreSession implements RestoreSession {
   private readonly assetStorageManager: AssetStorageManager;
   private readonly finalizeGate: StorageSyncFinalizeGate;
 
+  /**
+   * Creates a server-side restore session backed by SQL staging and asset catalog batching.
+   * SQL 스테이징·에셋 카탈로그 배치 기반 서버 복원 세션 생성.
+   *
+   * @param sqlStorage - Target server SQL storage instance. 대상 서버 SQL 저장소 인스턴스.
+   * @param catalog - Asset catalog batch writer. 에셋 카탈로그 배치 라이터.
+   * @param assetStorageManager - Asset binary storage manager. 에셋 바이너리 저장소 매니저.
+   * @param finalizeGate - Concurrency gate protecting restore apply. 복원 적용 보호용 동시성 게이트.
+   */
   constructor(
     sqlStorage: ServerSqlStorage,
     catalog: ReturnType<typeof createAssetCatalogBatch>,
@@ -373,6 +425,8 @@ class ServerRestoreSession implements RestoreSession {
   /**
    * Appends staged SQL restore records.
    * 스테이징 SQL 복원 레코드 추가.
+   *
+   * @param records - Batch of validated restore records. 검증된 복원 레코드 배치.
    */
   async stageDatabaseRecords(records: readonly RestoreRecord[]): Promise<void> {
     await this.sqlStorage.restore.append(records);
@@ -381,6 +435,9 @@ class ServerRestoreSession implements RestoreSession {
   /**
    * Appends a single cold-storage restore record.
    * 단일 콜드 스토리지 복원 레코드 추가.
+   *
+   * @param key - Cold-storage item key. 콜드 스토리지 항목 키.
+   * @param value - Serialized cold-storage JSON value. 직렬화된 콜드 스토리지 JSON 값.
    */
   async stageColdStorage(key: string, value: string): Promise<void> {
     await this.sqlStorage.restore.append([
@@ -391,6 +448,10 @@ class ServerRestoreSession implements RestoreSession {
   /**
    * Opens a direct asset write stream that records the stored entry in the catalog batch.
    * 저장 항목을 카탈로그 배치에 기록하는 직접 에셋 쓰기 스트림 오픈.
+   *
+   * @param key - Normalized asset storage key. 정규화된 에셋 저장소 키.
+   * @param size - Expected asset size in bytes. 예상 에셋 크기(바이트).
+   * @returns Direct restore asset writer. 직접 복원 에셋 라이터.
    */
   async openAsset(key: string, size: number) {
     return await openDirectRestoreAsset(
@@ -404,6 +465,11 @@ class ServerRestoreSession implements RestoreSession {
   /**
    * Flushes the asset catalog and applies staged SQL restore records under the finalize gate.
    * 카탈로그 플러시 후 finalize 게이트 아래에서 스테이징 SQL 레코드 적용.
+   *
+   * @param prepared - Validated source revision and record count summary. 검증된 원본 리비전·레코드 수 요약.
+   * @param _sourceClientId - Unused originating client identifier. 미사용 요청 클라이언트 ID.
+   * @param onProgress - Optional apply/commit progress sink. 선택적 적용·커밋 진행률 싱크.
+   * @returns Applied revision and total record count. 적용된 리비전·전체 레코드 수.
    */
   async complete(
     prepared: { sourceRevision: number; databaseRecordCount: number },
@@ -458,6 +524,12 @@ class ServerRestoreSession implements RestoreSession {
 class ServerRestoreAdapter implements ImportAdapter {
   private readonly deps: RestoreAdapterDeps;
 
+  /**
+   * Creates a server restore adapter with runtime storage and catalog dependencies.
+   * 런타임 저장소·카탈로그 의존성으로 서버 복원 어댑터 생성.
+   *
+   * @param deps - Storage runtime, asset storage, catalog, batch size, and finalize gate. 저장소 런타임·에셋 저장소·카탈로그·배치 크기·finalize 게이트.
+   */
   constructor(deps: RestoreAdapterDeps) {
     this.deps = deps;
   }
@@ -465,6 +537,8 @@ class ServerRestoreAdapter implements ImportAdapter {
   /**
    * Resets any stale restore state and opens a fresh {@link ServerRestoreSession}.
    * 이전 복원 상태 초기화 후 새 {@link ServerRestoreSession} 오픈.
+   *
+   * @returns Fresh server restore session. 새 서버 복원 세션.
    */
   async beginRestore(): Promise<RestoreSession> {
     const sqlStorage = this.deps.storageRuntime.getStorage();
@@ -543,7 +617,13 @@ function createProgressBroadcaster(realtime: RealtimeEventHub) {
   return broadcastLocalBackupProgress;
 }
 
-/** Builds the import job, staging, and upload stores for a save path. 저장 경로용 잡·스테이징·업로드 저장소 생성. */
+/**
+ * Builds the import job, staging, and upload stores for a save path.
+ * 저장 경로용 작업·스테이징·업로드 저장소 생성.
+ *
+ * @param savePath - Server data root directory. 서버 데이터 루트 디렉터리.
+ * @returns Initialized job, staging, and upload stores. 초기화된 작업·스테이징·업로드 저장소.
+ */
 function createImportStores(savePath: string) {
   const importJobs = new LocalBackupImportJobStore();
   const importStagingRoot = path.join(savePath, "__local_backup_import");
@@ -555,7 +635,13 @@ function createImportStores(savePath: string) {
   return { importJobs, importStaging, importUploads };
 }
 
-/** Builds the route facade from the assembled stores. 조립된 저장소 기반 라우트 파사드 생성. */
+/**
+ * Builds the route facade from the assembled stores.
+ * 조립된 저장소 기반 라우트 파사드 생성.
+ *
+ * @param parts - Assembled import, export, database-stream, and SQL context collaborators. 조립된 가져오기·내보내기·DB 스트림·SQL 컨텍스트 객체.
+ * @returns Local backup route service facade. 로컬 백업 라우트 서비스 파사드.
+ */
 function createLocalBackupFacade(parts: {
   localBackupImportService: BackupImportService;
   exportService: LocalBackupExportService;

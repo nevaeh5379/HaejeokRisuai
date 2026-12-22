@@ -51,6 +51,12 @@ export class BlobUploadTransport implements UploadTransport {
   readonly reportRemoteUploadProgress = true;
   private readonly blob: Blob;
 
+  /**
+   * Creates a direct Blob upload transport.
+   * 직접 Blob 업로드 전송 전략 생성.
+   *
+   * @param blob - Backup file blob to upload. 업로드할 백업 파일 Blob.
+   */
   constructor(blob: Blob) {
     this.blob = blob;
   }
@@ -58,6 +64,10 @@ export class BlobUploadTransport implements UploadTransport {
   /**
    * Sends the blob to the Node server's direct upload endpoint.
    * Node 직접 업로드 엔드포인트로 Blob 전송.
+   *
+   * @param nodeStorage - Node storage API client. Node 스토리지 API 클라이언트.
+   * @param job - Created import job descriptor and upload token. 생성된 가져오기 작업 정보·업로드 토큰.
+   * @returns Server import completion payload. 서버 가져오기 완료 페이로드.
    */
   upload(
     nodeStorage: NodeStorage,
@@ -78,6 +88,12 @@ export class BlobUploadTransport implements UploadTransport {
 export class StreamUploadTransport implements UploadTransport {
   private readonly source: LocalBackupSource;
 
+  /**
+   * Creates a streaming upload transport for a {@link LocalBackupSource}.
+   * {@link LocalBackupSource}용 스트리밍 업로드 전송 전략 생성.
+   *
+   * @param source - Backup source to stream. 스트리밍할 백업 소스.
+   */
   constructor(source: LocalBackupSource) {
     this.source = source;
   }
@@ -85,6 +101,11 @@ export class StreamUploadTransport implements UploadTransport {
   /**
    * Streams the source to the server while forwarding upload byte counts.
    * 업로드 바이트 수를 전달하며 소스를 서버로 스트리밍.
+   *
+   * @param nodeStorage - Node storage API client. Node 스토리지 API 클라이언트.
+   * @param job - Created import job descriptor. 생성된 가져오기 작업 정보.
+   * @param progress - Upload byte progress sink. 업로드 바이트 진행률 싱크.
+   * @returns Server import completion payload. 서버 가져오기 완료 페이로드.
    */
   upload(
     nodeStorage: NodeStorage,
@@ -115,6 +136,15 @@ class ImportPoller {
   private keepPolling = false;
   private loopPromise: Promise<void> = Promise.resolve();
 
+  /**
+   * Creates a fallback HTTP poller for one Node import job.
+   * 단일 Node 가져오기 작업용 폴백 HTTP 폴러 생성.
+   *
+   * @param nodeStorage - Node storage API client. Node 스토리지 API 클라이언트.
+   * @param jobId - Remote import job identifier. 원격 가져오기 작업 ID.
+   * @param performance - Backup performance settings controlling polling interval. 폴링 간격 성능 설정.
+   * @param onProgress - Callback receiving polled progress snapshots. 폴링된 진행률 스냅샷 콜백.
+   */
   constructor(
     nodeStorage: NodeStorage,
     jobId: string,
@@ -187,6 +217,12 @@ export class NodeRestorer {
   private readonly uploadStart: number;
   private readonly transport: UploadTransport;
 
+  /**
+   * Creates a Node backup restorer using the given source and optional upload transport.
+   * 지정 소스와 선택적 업로드 전략으로 Node 백업 복원기 생성.
+   *
+   * @param options - Source file, starting progress percentage, and optional transport override. 소스 파일·시작 진행률·선택적 전송 전략.
+   */
   constructor(options: NodeRestoreOptions) {
     this.file = options.file;
     this.uploadStart = options.uploadStart ?? 2;
@@ -196,6 +232,8 @@ export class NodeRestorer {
   /**
    * Runs the full Node backup import and refreshes the app upon completion.
    * Node 백업 가져오기 실행 후 완료 시 앱 새로고침.
+   *
+   * @throws Error when storage is not `NodeStorage` or the server reports import failure. `NodeStorage`가 아니거나 서버 가져오기 실패 시.
    */
   async restore(): Promise<void> {
     await forageStorage.Init();
