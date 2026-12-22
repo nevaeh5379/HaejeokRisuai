@@ -7,21 +7,27 @@
   "include": [
     "frontend/vite-env.d.ts",
     "frontend/types.d.ts",
-    "frontend/ts/plugins/apiV3/risuai.d.ts",
-    "shared/backup/src/**/*.ts",
-    "shared/storage/src/**/*.ts",
-    "shared/protocol/**/*.ts",
-    "frontend/api/remote/src/**/*.ts",
-    "frontend/ts/drive/**/*.ts",
+    "frontend/ts/**/*.ts",
+    "frontend/api/**/*.ts",
+    "backend/api/**/*.ts",
     "backend/runtimes/node/**/*.ts",
-    "drivers/**/*.d.ts"
+    "backend/runtimes/worker/**/*.ts",
+    "drivers/**/*.ts",
+    "shared/backup/src/**/*.ts",
+    "shared/chat/**/*.ts",
+    "shared/comfyui-workflow/src/**/*.ts",
+    "shared/protocol/**/*.ts",
+    "shared/storage/src/**/*.ts"
   ],
   "exclude": [
     "**/node_modules/**",
+    "**/dist/**",
+    "**/scripts/**",
     "**/*.test.ts",
     "**/*.spec.ts",
-    "**/dist/**",
-    "**/scripts/**"
+    "frontend/**/web/*.ts",
+    "shared/comfyui-workflow/fixtures/**",
+    "drivers/sqlite/adapters/sqliteWasm.d.ts"
   ],
   "references": []
 }

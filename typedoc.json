@@ -4,19 +4,27 @@
   "tsconfig": "./tsconfig.typedoc.json",
   "entryPointStrategy": "expand",
   "entryPoints": [
+    "backend/api",
+    "backend/runtimes/node",
+    "backend/runtimes/worker",
+    "drivers",
+    "frontend/api",
+    "frontend/ts",
     "shared/backup/src",
-    "shared/storage/src",
+    "shared/chat",
+    "shared/comfyui-workflow/src",
     "shared/protocol",
-    "frontend/api/remote/src",
-    "frontend/ts/drive",
-    "backend/runtimes/node"
+    "shared/storage/src"
   ],
   "exclude": [
     "**/node_modules/**",
+    "**/dist/**",
+    "**/scripts/**",
     "**/*.test.ts",
     "**/*.spec.ts",
-    "**/dist/**",
-    "**/scripts/**"
+    "**/*.d.ts",
+    "frontend/**/web/*.ts",
+    "shared/comfyui-workflow/fixtures/**"
   ],
   "out": "docs/api",
   "readme": "README.md",
