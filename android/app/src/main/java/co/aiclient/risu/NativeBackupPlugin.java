@@ -538,6 +538,7 @@ public class NativeBackupPlugin extends Plugin {
             committed++;
             progress.report("committing", progress.totalBytes, committed, totalAssets, false);
         }
+        progress.report("committing", progress.totalBytes, committed, totalAssets, true);
         deleteTree(stagingDir);
     }
 
