@@ -59,6 +59,9 @@ export default defineConfig([
     "blob-report/",
     "playwright/.cache/",
     "android-e2e/artifacts/",
+    // Generated API documentation.
+    "docs/api/",
+    "docs/api-backup/",
     // External plugins and bundled third-party translation assets.
     "xplugin/",
     "src-others/",

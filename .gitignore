@@ -70,3 +70,7 @@ android-e2e/artifacts/
 
 # Launchpad PPA build artifacts
 /dist-ppa/
+
+# Generated TypeDoc API documentation
+/docs/api/
+/docs/api-backup/

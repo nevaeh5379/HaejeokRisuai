@@ -43,7 +43,10 @@
     "sync": "node electron/sync",
     "electron": "node electron/dist/electron",
     "check:backup-core": "pnpm --dir shared/backup check",
-    "check:runtime-dependencies": "node tooling/check-node-runtime-dependencies.ts"
+    "check:runtime-dependencies": "node tooling/check-node-runtime-dependencies.ts",
+    "docs": "typedoc",
+    "docs:backup": "typedoc --entryPoints shared/backup/src --entryPoints frontend/ts/drive/backuplocalArchiveRestore.ts --entryPoints frontend/ts/drive/backuplocalNodeRestore.ts --entryPoints frontend/ts/drive/backuplocalRestore.ts --entryPoints backend/runtimes/node/backup/localBackupService.ts --out docs/api-backup --name \"RisuAI Backup API Documentation\"",
+    "docs:watch": "typedoc --watch"
   },
   "dependencies": {
     "@adobe/css-tools": "4.5.0",
@@ -187,6 +190,7 @@
     "tailwindcss": "^4.3.5",
     "tslib": "^2.9.1",
     "tsx": "4.23.16",
+    "typedoc": "^0.28.20",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.76.0",
     "vite": "^8.4.4",

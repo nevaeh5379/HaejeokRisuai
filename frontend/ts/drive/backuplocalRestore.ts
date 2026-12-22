@@ -307,8 +307,8 @@ async function restoreSource(
 }
 
 /**
- * Restores a browser {@link File} through the Node API or local archive restore.
- * 브라우저 {@link File}을 Node API 또는 로컬 아카이브 경로로 복원.
+ * Restores a browser `File` through the Node API or local archive restore.
+ * 브라우저 `File`을 Node API 또는 로컬 아카이브 경로로 복원.
  *
  * @param file - Browser backup archive file. 브라우저 백업 아카이브 파일.
  *

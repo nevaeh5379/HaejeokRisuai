@@ -1,0 +1,32 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "RisuAI API Documentation",
+  "tsconfig": "./tsconfig.typedoc.json",
+  "entryPointStrategy": "expand",
+  "entryPoints": [
+    "shared/backup/src",
+    "shared/storage/src",
+    "shared/protocol",
+    "frontend/api/remote/src",
+    "frontend/ts/drive",
+    "backend/runtimes/node"
+  ],
+  "exclude": [
+    "**/node_modules/**",
+    "**/*.test.ts",
+    "**/*.spec.ts",
+    "**/dist/**",
+    "**/scripts/**"
+  ],
+  "out": "docs/api",
+  "readme": "README.md",
+  "excludePrivate": true,
+  "excludeInternal": true,
+  "cleanOutputDir": true,
+  "searchInComments": true,
+  "navigation": {
+    "includeCategories": true,
+    "includeGroups": true,
+    "includeFolders": true
+  }
+}
