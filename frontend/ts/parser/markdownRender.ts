@@ -449,146 +449,34 @@ type HljsEntry = {
 const HLJS_ALIAS_FILE_EXT = "alias";
 
 const HLJS_ENTRIES: Record<string, HljsEntry | undefined> = {
-  bash: {
-    fileExt: "sh",
-    lang: "bash",
-    load: () => import("highlight.js/lib/languages/bash"),
-  },
-  c: {
-    fileExt: HLJS_ALIAS_FILE_EXT,
-    lang: "cpp",
-    load: () => import("highlight.js/lib/languages/cpp"),
-  },
-  cpp: {
-    fileExt: HLJS_ALIAS_FILE_EXT,
-    lang: "cpp",
-    load: () => import("highlight.js/lib/languages/cpp"),
-  },
-  cs: {
-    fileExt: "cs",
-    lang: "csharp",
-    load: () => import("highlight.js/lib/languages/csharp"),
-  },
-  csharp: {
-    fileExt: "cs",
-    lang: "csharp",
-    load: () => import("highlight.js/lib/languages/csharp"),
-  },
-  css: {
-    fileExt: "css",
-    lang: "css",
-    load: () => import("highlight.js/lib/languages/css"),
-  },
-  dart: {
-    fileExt: "dart",
-    lang: "dart",
-    load: () => import("highlight.js/lib/languages/dart"),
-  },
-  html: {
-    fileExt: HLJS_ALIAS_FILE_EXT,
-    lang: "xml",
-    load: () => import("highlight.js/lib/languages/xml"),
-  },
-  svg: {
-    fileExt: HLJS_ALIAS_FILE_EXT,
-    lang: "xml",
-    load: () => import("highlight.js/lib/languages/xml"),
-  },
-  xml: {
-    fileExt: HLJS_ALIAS_FILE_EXT,
-    lang: "xml",
-    load: () => import("highlight.js/lib/languages/xml"),
-  },
-  java: {
-    fileExt: "java",
-    lang: "java",
-    load: () => import("highlight.js/lib/languages/java"),
-  },
-  js: {
-    fileExt: "js",
-    lang: "javascript",
-    load: () => import("highlight.js/lib/languages/javascript"),
-  },
-  jsx: {
-    fileExt: "js",
-    lang: "javascript",
-    load: () => import("highlight.js/lib/languages/javascript"),
-  },
-  javascript: {
-    fileExt: "js",
-    lang: "javascript",
-    load: () => import("highlight.js/lib/languages/javascript"),
-  },
-  json: {
-    fileExt: "json",
-    lang: "json",
-    load: () => import("highlight.js/lib/languages/json"),
-  },
-  lua: {
-    fileExt: "lua",
-    lang: "lua",
-    load: () => import("highlight.js/lib/languages/lua"),
-  },
-  markdown: {
-    fileExt: "md",
-    lang: "markdown",
-    load: () => import("highlight.js/lib/languages/markdown"),
-  },
-  md: {
-    fileExt: "md",
-    lang: "markdown",
-    load: () => import("highlight.js/lib/languages/markdown"),
-  },
-  py: {
-    fileExt: "py",
-    lang: "python",
-    load: () => import("highlight.js/lib/languages/python"),
-  },
-  python: {
-    fileExt: "py",
-    lang: "python",
-    load: () => import("highlight.js/lib/languages/python"),
-  },
-  rust: {
-    fileExt: "rs",
-    lang: "rust",
-    load: () => import("highlight.js/lib/languages/rust"),
-  },
-  shell: {
-    fileExt: "sh",
-    lang: "shell",
-    load: () => import("highlight.js/lib/languages/shell"),
-  },
-  ts: {
-    fileExt: "ts",
-    lang: "typescript",
-    load: () => import("highlight.js/lib/languages/typescript"),
-  },
-  tsx: {
-    fileExt: "ts",
-    lang: "typescript",
-    load: () => import("highlight.js/lib/languages/typescript"),
-  },
-  typescript: {
-    fileExt: "ts",
-    lang: "typescript",
-    load: () => import("highlight.js/lib/languages/typescript"),
-  },
-  txt: {
-    fileExt: HLJS_ALIAS_FILE_EXT,
-    lang: "plaintext",
-    load: () => import("highlight.js/lib/languages/plaintext"),
-  },
-  vtt: {
-    fileExt: HLJS_ALIAS_FILE_EXT,
-    lang: "plaintext",
-    load: () => import("highlight.js/lib/languages/plaintext"),
-  },
-  yaml: {
-    fileExt: "yml",
-    lang: "yaml",
-    load: () => import("highlight.js/lib/languages/yaml"),
-  },
+  bash: { fileExt: "sh", lang: "bash", load: () => import("highlight.js/lib/languages/bash") },
+  c: { fileExt: HLJS_ALIAS_FILE_EXT, lang: "cpp", load: () => import("highlight.js/lib/languages/cpp") },
+  cpp: { fileExt: HLJS_ALIAS_FILE_EXT, lang: "cpp", load: () => import("highlight.js/lib/languages/cpp") },
+  cs: { fileExt: "cs", lang: "csharp", load: () => import("highlight.js/lib/languages/csharp") },
+  csharp: { fileExt: "cs", lang: "csharp", load: () => import("highlight.js/lib/languages/csharp") },
+  css: { fileExt: "css", lang: "css", load: () => import("highlight.js/lib/languages/css") },
+  dart: { fileExt: "dart", lang: "dart", load: () => import("highlight.js/lib/languages/dart") },
+  html: { fileExt: HLJS_ALIAS_FILE_EXT, lang: "xml", load: () => import("highlight.js/lib/languages/xml") },
+  svg: { fileExt: HLJS_ALIAS_FILE_EXT, lang: "xml", load: () => import("highlight.js/lib/languages/xml") },
+  xml: { fileExt: HLJS_ALIAS_FILE_EXT, lang: "xml", load: () => import("highlight.js/lib/languages/xml") },
+  java: { fileExt: "java", lang: "java", load: () => import("highlight.js/lib/languages/java") },
+  js: { fileExt: "js", lang: "javascript", load: () => import("highlight.js/lib/languages/javascript") },
+  jsx: { fileExt: "js", lang: "javascript", load: () => import("highlight.js/lib/languages/javascript") },
+  javascript: { fileExt: "js", lang: "javascript", load: () => import("highlight.js/lib/languages/javascript") },
+  json: { fileExt: "json", lang: "json", load: () => import("highlight.js/lib/languages/json") },
+  lua: { fileExt: "lua", lang: "lua", load: () => import("highlight.js/lib/languages/lua") },
+  markdown: { fileExt: "md", lang: "markdown", load: () => import("highlight.js/lib/languages/markdown") },
+  md: { fileExt: "md", lang: "markdown", load: () => import("highlight.js/lib/languages/markdown") },
+  py: { fileExt: "py", lang: "python", load: () => import("highlight.js/lib/languages/python") },
+  python: { fileExt: "py", lang: "python", load: () => import("highlight.js/lib/languages/python") },
+  rust: { fileExt: "rs", lang: "rust", load: () => import("highlight.js/lib/languages/rust") },
+  shell: { fileExt: "sh", lang: "shell", load: () => import("highlight.js/lib/languages/shell") },
+  ts: { fileExt: "ts", lang: "typescript", load: () => import("highlight.js/lib/languages/typescript") },
+  tsx: { fileExt: "ts", lang: "typescript", load: () => import("highlight.js/lib/languages/typescript") },
+  typescript: { fileExt: "ts", lang: "typescript", load: () => import("highlight.js/lib/languages/typescript") },
+  txt: { fileExt: HLJS_ALIAS_FILE_EXT, lang: "plaintext", load: () => import("highlight.js/lib/languages/plaintext") },
+  vtt: { fileExt: HLJS_ALIAS_FILE_EXT, lang: "plaintext", load: () => import("highlight.js/lib/languages/plaintext") },
+  yaml: { fileExt: "yml", lang: "yaml", load: () => import("highlight.js/lib/languages/yaml") },
   risuerror: { fileExt: "error", lang: "error" },
 };
 
@@ -751,34 +639,114 @@ const onboardingPurifyConfig = {
   ],
 };
 
+const DECODED_STYLE_CACHE_MAX = 64;
+const decodedStyleCache = new Map<
+  string,
+  { css?: string; fallback?: string }
+>();
+
+/**
+ * Computes the cache key for static decoded `<style>` blocks based on active
+ * color adaptation and error-reporting settings.
+ * 활성 색상 조정 및 오류 표시 설정을 기반으로 정적 `<style>` 블록의 캐시 키를
+ * 계산함.
+ *
+ * @param hexText - Hex-encoded CSS body. hex 인코딩된 CSS 본문.
+ * @returns Cache key string. 캐시 키 문자열.
+ */
+function buildDecodedStyleCacheKey(hexText: string): string {
+  const settings = currentParserSettings();
+  const isDark = settings.autoColorAdapt
+    ? get(ColorSchemeTypeStore) === "dark"
+    : false;
+  const engine = settings.autoColorAdapt
+    ? (settings.colorAdaptEngine ?? "oklch")
+    : "";
+  return `${settings.autoColorAdapt ? 1 : 0}|${isDark ? 1 : 0}|${engine}|${settings.returnCSSError ? 1 : 0}|${hexText}`;
+}
+
+/**
+ * Stores a decoded CSS style result in the bounded LRU cache.
+ * 디코딩된 CSS 스타일 결과를 크기 제한 LRU 캐시에 저장함.
+ *
+ * @param key - Cache key. 캐시 키.
+ * @param value - Decoded style payload. 디코딩된 스타일 결과.
+ */
+function storeDecodedStyleCache(
+  key: string,
+  value: { css?: string; fallback?: string },
+): void {
+  decodedStyleCache.set(key, value);
+  if (decodedStyleCache.size > DECODED_STYLE_CACHE_MAX) {
+    const oldest = decodedStyleCache.keys().next();
+    if (!oldest.done) decodedStyleCache.delete(oldest.value);
+  }
+}
+
+/**
+ * Looks up and promotes a cached decoded style result in the LRU cache.
+ * LRU 캐시에서 디코딩된 스타일 결과를 조회하고 최신 위치로 갱신함.
+ *
+ * @param key - Cache key. 캐시 키.
+ * @returns Cached style result or `undefined`. 캐시된 스타일 결과 또는 `undefined`.
+ */
+function readCachedDecodedStyle(
+  key: string,
+): { css?: string; fallback?: string } | undefined {
+  const cached = decodedStyleCache.get(key);
+  if (cached === undefined) return undefined;
+  decodedStyleCache.delete(key);
+  decodedStyleCache.set(key, cached);
+  return cached;
+}
+
+/**
+ * Adapts colors, scopes selectors, and compresses one CSS stylesheet string.
+ * CSS 스타일시트 문자열의 색상을 조정하고 선택자를 스코프한 뒤 압축함.
+ *
+ * @param rawCss - Resolved CSS source text. 해석된 CSS 원본 문자열.
+ * @returns Compressed scoped CSS payload. 압축된 스코프 CSS 결과.
+ */
+function compileScopedStyle(rawCss: string): { css: string } {
+  let text = rawCss;
+  if (currentParserSettings().autoColorAdapt) {
+    const isDark = get(ColorSchemeTypeStore) === "dark";
+    const engine = currentParserSettings().colorAdaptEngine ?? "oklch";
+    text = adaptFullCssText(text, !isDark, engine);
+  }
+  const ast = css.parse(text);
+  const rules = ast.stylesheet.rules;
+  for (let i = 0; i < rules.length; i++) {
+    rules[i] = decodeStyleRule(rules[i]);
+  }
+  return {
+    css: css.stringify(ast, {
+      indent: "",
+      compress: true,
+    }),
+  };
+}
+
 /**
  * Decodes one sanitized <risu-style> body without reparsing the resulting CSS
  * as HTML. This preserves CSS containing markup-like text or SVG data URIs.
+ * Static blocks (without `{{`) are memoized in a bounded LRU cache.
  */
 function decodeStyleContent(hexText: string): {
   css?: string;
   fallback?: string;
 } {
   try {
-    let text = Buffer.from(hexText, "hex").toString("utf-8");
-    text = risuChatParser(text);
-    if (currentParserSettings().autoColorAdapt) {
-      const isDark = get(ColorSchemeTypeStore) === "dark";
-      const engine = currentParserSettings().colorAdaptEngine ?? "oklch";
-      text = adaptFullCssText(text, !isDark, engine);
-    }
-    const ast = css.parse(text);
-    const rules = ast.stylesheet.rules;
-    for (let i = 0; i < rules.length; i++) {
-      rules[i] = decodeStyleRule(rules[i]);
-    }
+    const rawText = Buffer.from(hexText, "hex").toString("utf-8");
+    const isStatic = !rawText.includes("{{");
+    const cacheKey = isStatic ? buildDecodedStyleCacheKey(hexText) : "";
+    const cached = isStatic ? readCachedDecodedStyle(cacheKey) : undefined;
+    if (cached !== undefined) return cached;
 
-    return {
-      css: css.stringify(ast, {
-        indent: "",
-        compress: true,
-      }),
-    };
+    const text = isStatic ? rawText : risuChatParser(rawText);
+    const result = compileScopedStyle(text);
+    if (isStatic) storeDecodedStyleCache(cacheKey, result);
+    return result;
   } catch (error) {
     if (currentParserSettings().returnCSSError) {
       return { fallback: `CSS ERROR: ${error}` };
@@ -803,6 +771,14 @@ export function encodeStyle(txt: string): string {
   });
 }
 
+const scopeSelectorParser = cssSelectorParser((root) => {
+  root.walkClasses((classes) => {
+    if (!classes.value.startsWith("x-risu-")) {
+      classes.value = "x-risu-" + classes.value;
+    }
+  });
+});
+
 /**
  * Prefixes one CSS selector with the `.chattext` scope and adapts class names.
  * 하나의 CSS 선택자에 `.chattext` 스코프를 붙이고 클래스 이름을 조정함.
@@ -811,15 +787,7 @@ export function encodeStyle(txt: string): string {
  * @returns Scoped selector. 스코프가 붙은 선택자.
  */
 function scopeSelector(selector: string): string {
-  const parser = cssSelectorParser((root) => {
-    root.walkClasses((classes) => {
-      if (!classes.value.startsWith("x-risu-")) {
-        classes.value = "x-risu-" + classes.value;
-      }
-    });
-  });
-
-  return ".chattext " + parser.processSync(selector);
+  return ".chattext " + scopeSelectorParser.processSync(selector);
 }
 
 /**

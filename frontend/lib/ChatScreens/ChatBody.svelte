@@ -489,6 +489,11 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     // Keep one HTML block alive. An await block can switch through its pending
     // branch when upstream props are refreshed, replacing otherwise identical DOM.
     let parsedHtml = $state('')
+    let sanitizedHtml = $derived(
+        parsedHtml
+            ? addMetadataToElement(trimMarkdown(parsedHtml), modelShortName)
+            : '',
+    )
     $effect(() => {
         const parsed = markParsingResult;
         let cancelled = false;
@@ -651,5 +656,5 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     <span class="whitespace-pre-wrap">{rawStreamingText}</span>
 {:else}
     <span class="contents" use:safeHtml={translationLoadingHtml}></span>
-    <span class="contents" use:safeHtml={addMetadataToElement(trimMarkdown(parsedHtml), modelShortName)}></span>
+    <span class="contents" use:safeHtml={sanitizedHtml}></span>
 {/if}

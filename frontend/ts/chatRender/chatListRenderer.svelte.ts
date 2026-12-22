@@ -133,6 +133,28 @@ function resolvePerformanceMode(
   return { performanceMode, activeStreamingIndex };
 }
 
+const INITIAL_MOUNT_BUDGET = 4;
+const FOLLOWUP_MOUNT_BUDGET = 4;
+
+/**
+ * Yields control until the next animation frame (or macrotask when
+ * `requestAnimationFrame` is unavailable) so progressive mounts keep input
+ * responsive on mobile WebViews.
+ * 모바일 WebView에서 점진적 마운트 중 입력 응답성을 유지하도록 다음
+ * 애니메이션 프레임(또는 `requestAnimationFrame` 미지원 시 매크로태스크)까지
+ * 제어권을 양보함.
+ */
+function scheduleNextFrame(): Promise<void> {
+  if (typeof requestAnimationFrame === "function") {
+    return new Promise((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+  }
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
 /**
  * Per-entry mount request bundling the shared context and entry identity.
  * 공유 컨텍스트와 항목 식별자를 묶은 항목별 마운트 요청.
@@ -246,15 +268,51 @@ export class ChatListRenderer {
       return;
     }
 
+    const currentKeys = this.collectCurrentKeys(context);
+    this.removeStaleEntries(currentKeys);
+    await this.syncEntriesProgressively(context, sequence, chatBody);
+  }
+
+  /**
+   * Collects render keys for every message index inside the active load window.
+   * 활성 로드 창에 속하는 모든 메시지 인덱스의 렌더 키를 수집함.
+   *
+   * @param context - Shared render context. 공유 렌더링 컨텍스트.
+   * @returns Set of keys visible in this sync pass. 이번 동기화 패스에 표시될 키 집합.
+   */
+  private collectCurrentKeys(context: ChatRenderContext): SvelteSet<string> {
     const currentKeys = new SvelteSet<string>();
+    for (let i = context.loadStart; i >= context.loadEnd; i--) {
+      if (i < 0) break;
+      currentKeys.add(messageRenderKey(context.messages[i], i));
+    }
+    return currentKeys;
+  }
+
+  /**
+   * Mounts or refreshes visible message entries in bounded animation-frame
+   * chunks so initial chat opens stay responsive on mobile WebViews.
+   * 모바일 WebView에서 채팅 초기 진입 시 응답성을 유지하도록 애니메이션 프레임
+   * 단위 청크로 메시지 항목을 마운트하거나 제자리 갱신함.
+   *
+   * @param context - Shared render context. 공유 렌더링 컨텍스트.
+   * @param sequence - Active sync sequence guard. 활성 동기화 시퀀스 가드.
+   * @param chatBody - Host container element. 호스트 컨테이너 요소.
+   */
+  private async syncEntriesProgressively(
+    context: ChatRenderContext,
+    sequence: number,
+    chatBody: HTMLDivElement,
+  ): Promise<void> {
     let nextKey: string | null = null;
+    let mountedInChunk = 0;
+    let chunkBudget = INITIAL_MOUNT_BUDGET;
     for (let i = context.loadStart; i >= context.loadEnd; i--) {
       if (i < 0) break;
       const message = context.messages[i];
       const key = messageRenderKey(message, i);
-      currentKeys.add(key);
       const signature = this.buildSignature(context, i, message);
-      this.mountOrRefreshEntry({
+      const mountedNew = this.mountOrRefreshEntry({
         context,
         key,
         signature,
@@ -263,9 +321,14 @@ export class ChatListRenderer {
         nextKey,
       });
       nextKey = key;
+      if (!mountedNew) continue;
+      mountedInChunk += 1;
+      if (mountedInChunk < chunkBudget || i <= context.loadEnd) continue;
+      await scheduleNextFrame();
+      if (sequence !== this.syncSequence || this.container !== chatBody) return;
+      mountedInChunk = 0;
+      chunkBudget = FOLLOWUP_MOUNT_BUDGET;
     }
-
-    this.removeStaleEntries(currentKeys);
   }
 
   /**
@@ -479,7 +542,7 @@ export class ChatListRenderer {
    *
    * @param request - Entry mount request containing context, key, signature, index, message, and nextKey. 컨텍스트, 키, 시그니처, 인덱스, 메시지, nextKey를 담은 항목 마운트 요청.
    */
-  private mountOrRefreshEntry(request: MountEntryRequest): void {
+  private mountOrRefreshEntry(request: MountEntryRequest): boolean {
     const { context, key, signature, index, message, nextKey } = request;
     const entry = this.entries.get(key);
     if (entry && sameRenderSignature(entry.signature, signature)) {
@@ -493,7 +556,7 @@ export class ChatListRenderer {
           rawStreamingText: message.data,
         });
       }
-      return;
+      return false;
     }
 
     const element = this.ensureElement(entry, nextKey, context.chatBody);
@@ -534,6 +597,7 @@ export class ChatListRenderer {
     const instance = narrowChatInstance(mounted);
 
     this.entries.set(key, { signature, mounted, instance, element, messageState });
+    return true;
   }
 
   /**
