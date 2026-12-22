@@ -249,8 +249,6 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - uses: ./.github/actions/setup-node-pnpm
-        with:
-          cache-prefix: android-e2e-pnpm
       - name: Enable KVM acceleration
         shell: bash
         run: |

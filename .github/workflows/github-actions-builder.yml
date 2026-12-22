@@ -183,8 +183,6 @@ jobs:
           key: ${{ matrix.settings.platform }}-${{ matrix.settings.target }}
 
       - uses: ./.github/actions/setup-node-pnpm
-        with:
-          cache-prefix: ${{ matrix.settings.target }}-pnpm-store
 
       - name: Synchronize Tauri bundle version
         shell: bash
@@ -339,8 +337,6 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - uses: ./.github/actions/setup-node-pnpm
-        with:
-          cache-prefix: android-pnpm-store
 
       - name: Restore Android release keystore
         shell: bash
@@ -440,8 +436,6 @@ jobs:
           fetch-depth: 0
 
       - uses: ./.github/actions/setup-node-pnpm
-        with:
-          cache-prefix: termux-pnpm-store
 
       - name: Build Termux frontend
         env:
