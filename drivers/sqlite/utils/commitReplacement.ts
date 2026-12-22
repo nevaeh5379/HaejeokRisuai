@@ -117,8 +117,15 @@ type ChatCollectionResult = {
   messages: SqlCommit["messages"];
 };
 
+/**
+ * Builds character, chat, and message replacement upserts for one character entry.
+ * 단일 캐릭터 엔트리의 캐릭터·채팅·메시지 교체 upsert 목록을 생성한다.
+ *
+ * @param value - Raw character JSON value. 원본 캐릭터 JSON 값.
+ * @param characterPosition - Zero-based character order index. 0부터 시작하는 캐릭터 순서 인덱스.
+ * @returns Character upsert plus linked chat and message upserts. 캐릭터 upsert와 연결된 채팅·메시지 upsert 목록.
+ */
 function chatCollectionUpserts(
-  characterId: string,
   value: JsonValue,
   characterPosition: number,
 ): ChatCollectionResult {
@@ -126,6 +133,9 @@ function chatCollectionUpserts(
   if (!character) {
     return { chats: [], messages: [] };
   }
+  const resolvedCharacterId = fallbackId(
+    typeof character.chaId === "string" ? character.chaId : undefined,
+  );
   const { chats, ...characterData } = character;
   const chatResult: SqlCommit["chats"] = [];
   const messageResult: SqlCommit["messages"] = [];
@@ -137,7 +147,7 @@ function chatCollectionUpserts(
     const { message, ...chatData } = chat;
     chatResult.push({
       id: chatId,
-      characterId,
+      characterId: resolvedCharacterId,
       position: chatPosition,
       data: chatData,
     });
@@ -157,24 +167,29 @@ function chatCollectionUpserts(
   });
   return {
     character: {
-      id: fallbackId(
-        typeof character.chaId === "string" ? character.chaId : undefined,
-      ),
+      id: resolvedCharacterId,
       position: characterPosition,
-      data: characterData,
+      data: { ...characterData, chaId: resolvedCharacterId },
     },
     chats: chatResult,
     messages: messageResult,
   };
 }
 
+/**
+ * Collects replacement character, chat, and message upserts from a legacy database object.
+ * 레거시 데이터베이스 객체에서 교체용 캐릭터·채팅·메시지 upsert를 수집한다.
+ *
+ * @param database - Parsed legacy database object. 파싱된 레거시 데이터베이스 객체.
+ * @returns Aggregated character, chat, and message upsert lists. 집계된 캐릭터·채팅·메시지 upsert 목록.
+ */
 function replacementCollections(database: JsonObject) {
   const characters: SqlCommit["characters"] = [];
   const chats: SqlCommit["chats"] = [];
   const messages: SqlCommit["messages"] = [];
   jsonArray(database.characters).forEach(
     (value, position) => {
-      const result = chatCollectionUpserts("", value, position);
+      const result = chatCollectionUpserts(value, position);
       if (!result.character) return;
       characters.push(result.character);
       chats.push(...result.chats);

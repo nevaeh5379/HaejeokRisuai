@@ -34,6 +34,7 @@ import { decodeRisuSave } from "../storage/backup/risuSave";
 import { normalizeDatabaseDefaults } from "../storage/database/databaseDefaults";
 import { restoreUpstreamPluginStorage } from "@risuai/backup-core/format/upstreamPluginStorage";
 import {
+  createSqlPortableDatabaseStreamRestoreSession,
   type PortableDatabaseStreamRestoreCapable,
   type PortableDatabaseStreamRestoreSession,
 } from "../storage/backup/portableDatabaseStreamRestore";
@@ -160,11 +161,11 @@ export class LocalArchiveHost
    */
   async createStreamSink(): Promise<PortableDatabaseStreamRestoreSession | null> {
     const storage: StreamStorage = await getSqlStorage();
-    if (typeof storage.beginPortableDatabaseStreamRestore !== "function") {
-      return null;
-    }
     this.storage = storage;
-    return await storage.beginPortableDatabaseStreamRestore();
+    if (typeof storage.beginPortableDatabaseStreamRestore === "function") {
+      return await storage.beginPortableDatabaseStreamRestore();
+    }
+    return await createSqlPortableDatabaseStreamRestoreSession(storage);
   }
 
   /**

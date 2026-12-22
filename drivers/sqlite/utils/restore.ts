@@ -54,8 +54,8 @@ async function readQueueState(
     restoreQueueRowSchema,
     "SELECT source_revision, total_records, appended_records, declared_at FROM restore_queue WHERE singleton = 1",
   );
-  const queue = queueRows[0];
-  if (queue.declared_at === null) return null;
+  const queue = queueRows.at(0);
+  if (!queue || queue.declared_at === null) return null;
 
   const remainingRows = await queryRows(
     db,

@@ -1,4 +1,5 @@
 import { Fragment, Manifest } from "@risuai/backup-core/stream/databaseBackup";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { z } from "zod";
 import {
   type PortableDatabaseStreamFragment,
@@ -177,4 +178,58 @@ export class PortableDatabaseStreamValidator {
     }
     this.validateRecordCounts(manifest);
   }
+}
+
+/**
+ * Opens a streaming portable-database restore session backed by `ISqlStorage.restore`.
+ * `ISqlStorage.restore`를 사용하는 스트리밍 포터블 데이터베이스 복원 세션을 연다.
+ *
+ * @param storage - SQL storage exposing the durable restore queue. 영속 복원 큐를 제공하는 SQL 저장소.
+ * @param onProgress - Optional progress callback invoked during staging and apply. 스테이징·적용 중 호출되는 선택적 진행률 콜백.
+ * @returns Streaming restore session ready to accept fragments. 프래그먼트 수신이 가능한 스트리밍 복원 세션.
+ */
+export async function createSqlPortableDatabaseStreamRestoreSession(
+  storage: Pick<ISqlStorage, "restore">,
+  onProgress?: (progress: PortableDatabaseStreamRestoreProgress) => void,
+): Promise<PortableDatabaseStreamRestoreSession> {
+  await storage.restore.abort();
+  await storage.restore.begin({ sourceRevision: 0, recordCount: 0 });
+  const validator = new PortableDatabaseStreamValidator();
+  let stagedRecords = 0;
+  let closed = false;
+
+  return {
+    async writeFragment(fragment: PortableDatabaseStreamFragment): Promise<void> {
+      if (closed) {
+        throw new Error("Streaming database restore session is closed");
+      }
+      validator.acceptFragment(fragment);
+      await storage.restore.append(fragment.records);
+      stagedRecords += fragment.records.length;
+      const lastRecord = fragment.records.at(-1);
+      onProgress?.({
+        appliedRecords: stagedRecords,
+        ...(lastRecord ? { recordType: lastRecord.type } : {}),
+      });
+    },
+
+    async finish(manifest: PortableDatabaseStreamManifest): Promise<void> {
+      if (closed) {
+        throw new Error("Streaming database restore session is closed");
+      }
+      validator.finish(manifest);
+      await storage.restore.apply({
+        onProgress: (progress) => {
+          onProgress?.({ appliedRecords: progress.applied });
+        },
+      });
+      closed = true;
+    },
+
+    async abort(): Promise<void> {
+      if (closed) return;
+      closed = true;
+      await storage.restore.abort();
+    },
+  };
 }
