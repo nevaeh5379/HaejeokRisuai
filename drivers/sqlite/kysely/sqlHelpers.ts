@@ -9,6 +9,14 @@ import type { SqliteDatabase } from "./type.ts";
  */
 export interface SqliteWriteBatchController {
   withBatchedWrites<T>(fn: () => Promise<T>): Promise<T>;
+  /**
+   * Flushes any buffered writes and executes a multi-statement DDL batch inside
+   * the currently active SQLite transaction.
+   * 버퍼링된 쓰기를 플러시하고 현재 활성 SQLite 트랜잭션 안에서 다중 문 DDL 배치를 실행한다.
+   *
+   * @param sql - Semicolon-delimited SQL DDL script. 세미콜론으로 구분된 SQL DDL 스크립트.
+   */
+  execBatchInTransaction(sql: string): Promise<void>;
 }
 
 /**

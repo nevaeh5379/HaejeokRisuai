@@ -9,6 +9,7 @@ import {
   type StorageDomain,
 } from "./storageEvents.svelte";
 import { isCapacitor, isTauri, isNodeServer } from "../../core/platform";
+import { LoadingStatusState } from "../../core/stores.svelte";
 import {
   releaseStorageReadCaches,
   wrapWithStorageReadCaches,
@@ -471,7 +472,11 @@ async function createCapacitorSqlStorage(): Promise<ISqlStorage> {
       import("@risuai/drivers/sqlite/storage"),
     ]);
   const executor = await createCapacitorSqliteExecutor("risuai-local");
-  const storage = new SqliteStorage(executor, "capacitor-sqlite");
+  const storage = new SqliteStorage(executor, "capacitor-sqlite", {
+    onMigrationProgress: (progress) => {
+      LoadingStatusState.text = progress.message;
+    },
+  });
   await storage.init();
   return wrapWithStorageEvents(storage);
 }
@@ -483,7 +488,11 @@ async function createTauriSqlStorage(): Promise<ISqlStorage> {
       import("@risuai/drivers/sqlite/storage"),
     ]);
   const executor = await createTauriSqliteExecutor();
-  const storage = new SqliteStorage(executor, "tauri-sqlite");
+  const storage = new SqliteStorage(executor, "tauri-sqlite", {
+    onMigrationProgress: (progress) => {
+      LoadingStatusState.text = progress.message;
+    },
+  });
   await storage.init();
   return wrapWithStorageEvents(storage);
 }

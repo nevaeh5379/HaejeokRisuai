@@ -317,6 +317,16 @@ class SqliteExecutorConnection implements DatabaseConnection {
     await this.getActiveExecutor().execute(sql);
   }
 
+  async execBatchInTransaction(sql: string): Promise<void> {
+    if (!this.activeTxExecutor) {
+      throw new Error(
+        "Cannot execute transactional DDL batch without an active SQLite transaction",
+      );
+    }
+    await this.flushBatch();
+    await this.activeTxExecutor.execBatch(sql);
+  }
+
   private async enqueueBatchedWrite(
     sql: string,
     params: readonly NormalizedBindValue[],
@@ -473,6 +483,7 @@ export function createSqliteKysely(executor: ISqliteExecutor): {
   });
   const batchController: SqliteWriteBatchController = {
     withBatchedWrites: (fn) => connection.withBatchedWrites(fn),
+    execBatchInTransaction: (sql) => connection.execBatchInTransaction(sql),
   };
   return {
     db,

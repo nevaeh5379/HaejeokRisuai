@@ -7,7 +7,11 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, test } from "vitest";
 import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
 import { encodeUtf16LeBase64 } from "../../drivers/sqlite/kysely/binaryEncoding.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import { SQLITE_SCHEMA_SQL } from "../../drivers/sqlite/schemaSql.ts";
+import {
+  SqliteStorage,
+  type SqliteMigrationProgress,
+} from "../../drivers/sqlite/storage.ts";
 
 /**
  * Loads the historical `sqlite-relational-v1` DDL from the static fixture file
@@ -459,6 +463,93 @@ async function verifySqliteV1Migration(dbPath: string): Promise<void> {
   }
 }
 
+/**
+ * Simulates an interrupted migration that committed `SQLITE_SCHEMA_SQL` (and
+ * optional stale rows) while legacy tables remained intact.
+ * 레거시 테이블이 남아 있는 상태에서 `SQLITE_SCHEMA_SQL`(및 선택적 빈 상태 행)이
+ * 먼저 커밋된 중단 마이그레이션 상태를 재현한다.
+ *
+ * @param dbPath - SQLite file path. SQLite 파일 경로.
+ * @param extraSql - Optional SQL statements writing stale rows. 잔존 행을 기록할 선택적 SQL.
+ */
+function simulateInterruptedMigrationState(
+  dbPath: string,
+  extraSql?: string,
+): void {
+  const raw = new DatabaseSync(dbPath);
+  try {
+    raw.exec(SQLITE_SCHEMA_SQL);
+    raw.exec(
+      "UPDATE system__storage_meta SET revision = 1, initialized = 1 WHERE singleton = 1",
+    );
+    if (extraSql) raw.exec(extraSql);
+  } finally {
+    raw.close();
+  }
+}
+
+/**
+ * Verifies migration progress callbacks fire across stages and mid-migration
+ * failures roll back DDL without leaving `system__storage_meta` behind.
+ * 마이그레이션 진행률 콜백이 각 단계에서 호출되며, 중간 실패 시
+ * `system__storage_meta`를 남기지 않고 DDL까지 롤백하는지 검증한다.
+ *
+ * @param dir - Temporary test directory. 임시 테스트 디렉터리.
+ */
+async function verifyProgressAndAtomicRollback(dir: string): Promise<void> {
+  const okPath = join(dir, "ok.sqlite3");
+  seedSqliteV1Database(okPath);
+  const events: SqliteMigrationProgress[] = [];
+  const okStorage = new SqliteStorage(
+    createNodeSqliteExecutor(okPath),
+    "node-sqlite",
+    {
+      onMigrationProgress: (progress) => {
+        events.push(progress);
+      },
+    },
+  );
+  await okStorage.init();
+  await okStorage.close();
+
+  const stages = new Set(events.map((event) => event.stage));
+  expect(stages.has("preparing")).toBe(true);
+  expect(stages.has("settings")).toBe(true);
+  expect(stages.has("characters")).toBe(true);
+  expect(stages.has("chats")).toBe(true);
+  expect(stages.has("messages")).toBe(true);
+  expect(stages.has("finalizing")).toBe(true);
+
+  const failPath = join(dir, "fail.sqlite3");
+  seedSqliteV1Database(failPath);
+  const corruptRaw = new DatabaseSync(failPath);
+  try {
+    corruptRaw.exec("DROP TABLE settings");
+    corruptRaw.exec("CREATE TABLE settings (key TEXT PRIMARY KEY)");
+  } finally {
+    corruptRaw.close();
+  }
+
+  const failStorage = new SqliteStorage(
+    createNodeSqliteExecutor(failPath),
+    "node-sqlite",
+  );
+  await expect(failStorage.init()).rejects.toThrow();
+  await failStorage.close();
+
+  const inspect = new DatabaseSync(failPath);
+  try {
+    const metaTables = inspect
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('storage_meta', 'system__storage_meta')",
+      )
+      .all();
+    expect(metaTables).toEqual([{ name: "storage_meta" }]);
+  } finally {
+    inspect.close();
+  }
+}
+
 describe("SQLite automatic legacy schema migrations (real SQLite files)", () => {
   const tempDirs: string[] = [];
 
@@ -483,5 +574,32 @@ describe("SQLite automatic legacy schema migrations (real SQLite files)", () => 
     const dbPath = join(dir, "risuai-local.sqlite3");
     seedSqliteV1Database(dbPath);
     await verifySqliteV1Migration(dbPath);
+  });
+
+  test("recovers sqlite-relational-v1 data when an interrupted migration left system__storage_meta behind", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "risuai-recover-v1-"));
+    tempDirs.push(dir);
+    const dbPath = join(dir, "risuai-local.sqlite3");
+    seedSqliteV1Database(dbPath);
+    simulateInterruptedMigrationState(
+      dbPath,
+      "INSERT INTO system__settings (key, num_val) VALUES ('zoomsize', 50)",
+    );
+    await verifySqliteV1Migration(dbPath);
+  });
+
+  test("recovers legacy v3 data when an interrupted migration left system__storage_meta behind", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "risuai-recover-v3-"));
+    tempDirs.push(dir);
+    const dbPath = join(dir, "risuai-local.sqlite3");
+    seedLegacyV3Database(dbPath);
+    simulateInterruptedMigrationState(dbPath);
+    await verifyLegacyV3Migration(dbPath);
+  });
+
+  test("emits migration progress updates across stages and rolls back DDL on failure", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "risuai-progress-rollback-"));
+    tempDirs.push(dir);
+    await verifyProgressAndAtomicRollback(dir);
   });
 });

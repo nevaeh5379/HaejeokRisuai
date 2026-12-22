@@ -60,7 +60,21 @@ import {
 import { createSqliteKysely } from "./kysely/kyselyAdapter.ts";
 import type { SqliteWriteBatchController } from "./kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "./kysely/type.ts";
-import { detectAndMigrateSqliteSchema } from "./migration/detectAndMigrate.ts";
+import {
+  detectAndMigrateSqliteSchema,
+  type SqliteMigrationProgress,
+  type SqliteMigrationProgressCallback,
+} from "./migration/detectAndMigrate.ts";
+
+export type { SqliteMigrationProgress, SqliteMigrationProgressCallback };
+
+/**
+ * Optional configuration for {@link SqliteStorage}.
+ * {@link SqliteStorage}의 선택적 설정.
+ */
+export interface SqliteStorageOptions {
+  readonly onMigrationProgress?: SqliteMigrationProgressCallback;
+}
 import * as commitUtils from "./utils/commit.ts";
 import * as restoreUtils from "./utils/restore.ts";
 
@@ -84,6 +98,7 @@ export class SqliteStorage implements ISqlStorage {
   private readonly executor: ISqliteExecutor;
   private readonly batchController: SqliteWriteBatchController;
   private readonly destroyKysely: () => Promise<void>;
+  private readonly onMigrationProgress?: SqliteMigrationProgressCallback;
   private enabled = false;
   private currentRevision = 0;
   private initPromise: Promise<boolean> | null = null;
@@ -117,9 +132,11 @@ export class SqliteStorage implements ISqlStorage {
   constructor(
     executor: ISqliteExecutor,
     backendKind: SqlBackendKind = "web-sqlite",
+    options?: SqliteStorageOptions,
   ) {
     this.executor = executor;
     this.backendKind = backendKind;
+    this.onMigrationProgress = options?.onMigrationProgress;
 
     const kyselyRuntime = createSqliteKysely(executor);
     this.db = kyselyRuntime.db;
@@ -274,6 +291,7 @@ export class SqliteStorage implements ISqlStorage {
         this.executor,
         this.db,
         this.batchController,
+        this.onMigrationProgress,
       );
       await this.getState();
       this.enabled = true;

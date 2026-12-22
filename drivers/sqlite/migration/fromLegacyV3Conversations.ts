@@ -22,9 +22,11 @@ import {
   createMessageBatchBuffers,
   flushMessageBatchBuffers,
   idRowSchema,
+  normalizeLegacyPosition,
   pushSplitMessageRows,
   writeCharacterSplit,
   writeChatSplit,
+  type SqliteMigrationProgressCallback,
 } from "./migrationHelpers.ts";
 
 const characterRowSchema = z.object({
@@ -106,6 +108,7 @@ function buildCharacterBase(
 export async function migrateLegacyV3Characters(
   trx: Transaction<SqliteDatabase>,
   existingTables: ReadonlySet<string>,
+  onProgress?: SqliteMigrationProgressCallback,
 ): Promise<Set<string>> {
   const migratedIds = new Set<string>();
   if (!existingTables.has("characters")) return migratedIds;
@@ -115,8 +118,17 @@ export async function migrateLegacyV3Characters(
   const idsResult = await sql`
     SELECT id FROM characters ORDER BY position ASC, id ASC
   `.execute(trx);
+  const total = idsResult.rows.length;
+  let processed = 0;
 
   for (const rawId of idsResult.rows) {
+    processed += 1;
+    onProgress?.({
+      stage: "characters",
+      message: `Migrating Database (Do not close): Characters (${processed}/${total})...`,
+      current: processed,
+      total,
+    });
     const id = idRowSchema.parse(rawId).id;
     const rowResult = await sql`
       SELECT id, position, kind, name, image, trash_time, creation_time, modification_time, last_interaction_time
@@ -148,7 +160,11 @@ export async function migrateLegacyV3Characters(
 
     const base = buildCharacterBase(row, tags);
     const merged = mergeExtensionObject(base, nodes);
-    const split = splitCharacter({ id: row.id, position: row.position, data: merged });
+    const split = splitCharacter({
+      id: row.id,
+      position: normalizeLegacyPosition(row.position),
+      data: merged,
+    });
     await writeCharacterSplit(trx, row.id, split);
     migratedIds.add(row.id);
   }
@@ -189,6 +205,7 @@ export async function migrateLegacyV3Chats(
   trx: Transaction<SqliteDatabase>,
   existingTables: ReadonlySet<string>,
   migratedCharacterIds: ReadonlySet<string>,
+  onProgress?: SqliteMigrationProgressCallback,
 ): Promise<Set<string>> {
   const migratedChatIds = new Set<string>();
   if (!existingTables.has("chats")) return migratedChatIds;
@@ -197,8 +214,17 @@ export async function migrateLegacyV3Chats(
   const idsResult = await sql`
     SELECT id FROM chats ORDER BY character_id ASC, position ASC, id ASC
   `.execute(trx);
+  const total = idsResult.rows.length;
+  let processed = 0;
 
   for (const rawId of idsResult.rows) {
+    processed += 1;
+    onProgress?.({
+      stage: "chats",
+      message: `Migrating Database (Do not close): Chats (${processed}/${total})...`,
+      current: processed,
+      total,
+    });
     const id = idRowSchema.parse(rawId).id;
     const rowResult = await sql`
       SELECT id, character_id, position, name, note, folder_id, last_message_time
@@ -219,7 +245,7 @@ export async function migrateLegacyV3Chats(
     const split = splitChat({
       id: row.id,
       characterId: row.character_id,
-      position: row.position,
+      position: normalizeLegacyPosition(row.position),
       data: merged,
     });
     await writeChatSplit(trx, row.id, split);
@@ -341,7 +367,7 @@ async function migrateMessagePage(
     const split = splitMessage({
       id: message.id,
       chatId,
-      position: message.position,
+      position: normalizeLegacyPosition(message.position),
       data: doc,
     });
     pushSplitMessageRows(buffers, chatId, split, options.nowIso);
@@ -364,13 +390,23 @@ export async function migrateLegacyV3Messages(
   trx: Transaction<SqliteDatabase>,
   existingTables: ReadonlySet<string>,
   migratedChatIds: ReadonlySet<string>,
+  onProgress?: SqliteMigrationProgressCallback,
 ): Promise<string[]> {
   if (!existingTables.has("messages")) return [];
   const hasNodes = existingTables.has("message_extension_nodes");
   const nowIso = new Date().toISOString();
   const affectedChatIds: string[] = [];
+  const totalChats = migratedChatIds.size;
+  let processedChats = 0;
 
   for (const chatId of migratedChatIds) {
+    processedChats += 1;
+    onProgress?.({
+      stage: "messages",
+      message: `Migrating Database (Do not close): Messages (chat ${processedChats}/${totalChats})...`,
+      current: processedChats,
+      total: totalChats,
+    });
     let offset = 0;
     let chatHasMessages = false;
     let hasMore = true;
