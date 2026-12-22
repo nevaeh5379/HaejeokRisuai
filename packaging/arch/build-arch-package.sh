@@ -86,7 +86,8 @@ echo "Building haejeok-risuai-git ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} us
       patchelf \
       rust \
       webkit2gtk-4.1 \
-      xdotool
+      xdotool \
+      zstd
 
     PNPM_VERSION="$(node -p "JSON.parse(require(\"node:fs\").readFileSync(\"/workspace/package.json\", \"utf8\")).packageManager.split(\"@\")[1]")"
     npm install -g "pnpm@${PNPM_VERSION}"
@@ -113,6 +114,7 @@ echo "Building haejeok-risuai-git ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} us
       export CARGO_HOME=/cache/cargo
       export PNPM_HOME=/cache/pnpm
       export npm_config_store_dir=/cache/pnpm/store
+      export PKGEXT=.pkg.tar.zst
       cd \"${BUILD_DIR}\"
       makepkg --noconfirm --nodeps
     "
