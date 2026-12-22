@@ -5,7 +5,13 @@ import {
   type RestoreOutcome,
 } from "./backuplocalArchiveRestore";
 export { restoreInlayBackupEntry };
-import { restoreNodeLocalBackupSourceUnlocked } from "./backuplocalNodeRestore";
+import {
+  DirectBlobUploadTransport,
+  NodeLocalBackupRestorer,
+  type NodeImportJob,
+  type NodeImportUploadProgressSink,
+  type NodeImportUploadTransport,
+} from "./backuplocalNodeRestore";
 import { registerPlugin } from "@capacitor/core";
 import { Buffer } from "buffer";
 import {
@@ -24,15 +30,19 @@ import {
 import * as m from "src/paraglide/messages";
 import { isCapacitor, isTauri } from "src/ts/core/platform";
 import { forageStorage } from "../core/globalApi.svelte";
+import type { NodeStorage } from "../storage/files/nodeStorage";
+import type { LocalBackupImportJobCompletion } from "@risuai/backup-core/api";
 import {
   createEncodedBackupSource,
   createImportCommit,
   createSequentialFileBackupSource,
   type LocalBackupSource,
 } from "@risuai/backup-core/importSource";
-import { reportLocalBackupRestoreProgress } from "./localBackupShared";
+import {
+  reportLocalBackupRestoreProgress,
+  usesRemoteBackupApi,
+} from "./localBackupShared";
 import { formatBackupBytes } from "./localBackupProgress";
-import { usesRemoteBackupApi } from "./localBackupShared";
 import { runExclusiveLocalBackupOperation } from "./localBackupOperationGate";
 
 interface NativeBackupPlugin {
@@ -78,6 +88,7 @@ interface NativeImportProgress {
 
 const NATIVE_IMPORT_CHUNK_SIZE = 512 * 1024;
 const TAURI_IMPORT_CHUNK_SIZE = 4 * 1024 * 1024;
+const DEFAULT_PARSER_PROGRESS = { start: 2, end: 90 } as const;
 
 const nativeBackup = isCapacitor
   ? registerPlugin<NativeBackupPlugin>("NativeBackup")
@@ -125,10 +136,6 @@ export async function ensureTauriBackupAssetsDirectory(
   });
 }
 
-/**
- * Reads the staged Tauri backup file size, then closes the metadata handle.
- * 스테이징된 Tauri 백업 파일 크기를 읽고 메타데이터 핸들을 닫음.
- */
 async function readTauriBackupFileSize(
   handle: Awaited<ReturnType<typeof openFile>>,
 ): Promise<number> {
@@ -158,8 +165,6 @@ async function createTauriImportSource(
   );
 }
 
-const DEFAULT_PARSER_PROGRESS = { start: 2, end: 90 } as const;
-
 async function restoreLocalBackupSourceUnlocked(
   file: LocalBackupSource,
   parserProgress?: { start: number; end: number },
@@ -173,10 +178,6 @@ async function restoreLocalBackupSourceUnlocked(
   await completeLocalBackupRestore(outcome.storage, outcome.invalidInlayCount);
 }
 
-/**
- * Finalizes a restored backup with a relaunch or a clean URL reload.
- * 재시작 또는 정리된 URL 리로드로 복원된 백업을 최종화함.
- */
 async function completeLocalBackupRestore(
   storage: RestoreOutcome["storage"],
   invalidInlayCount: number,
@@ -233,18 +234,21 @@ async function restoreLocalBackupSource(
   );
 }
 
+/**
+ * Restores a browser {@link File} through the Node API or local archive restore.
+ * 브라우저 {@link File}을 Node API 또는 로컬 아카이브 복원 경로로 복원합니다.
+ */
 export async function restoreLocalBackupFile(file: File) {
   if (usesRemoteBackupApi(forageStorage.realStorage)) {
-    await runLocalBackupRestore(() =>
-      restoreNodeLocalBackupSourceUnlocked(file, 2, file),
-    );
+    const restorer = new NodeLocalBackupRestorer({
+      file,
+      uploadStart: 2,
+      transport: new DirectBlobUploadTransport(file),
+    });
+    await runLocalBackupRestore(() => restorer.restore());
     return;
   }
   await restoreLocalBackupSource(file);
-}
-
-interface NativeUploadHolder {
-  progress: ((receivedBytes: number, totalBytes: number) => void) | null;
 }
 
 interface NativeImportProgressView {
@@ -263,10 +267,6 @@ function buildNativeUploadDetail(
   return "";
 }
 
-/**
- * Computes the committing-stage progress for native asset restores.
- * 네이티브 에셋 복원의 커밋 단계 진행률을 계산함.
- */
 function computeNativeCommitProgress(
   event: NativeImportProgress,
 ): NativeImportProgressView {
@@ -281,10 +281,6 @@ function computeNativeCommitProgress(
   return { percent, detail };
 }
 
-/**
- * Computes the mascot reading progress for one native import event.
- * 하나의 네이티브 가져오기 이벤트에 대한 마스코트 읽기 진행률을 계산함.
- */
 function computeNativeImportProgress(
   event: NativeImportProgress,
   remote: boolean,
@@ -309,23 +305,139 @@ function computeNativeImportProgress(
 }
 
 /**
- * Creates the native import progress listener for one restore session.
- * 하나의 복원 세션에 대한 네이티브 가져오기 진행률 리스너를 생성함.
+ * Node upload transport that delegates the HTTP upload to the Capacitor plugin.
+ * HTTP 업로드를 Capacitor 플러그인에 위임하는 Node 업로드 전송 전략입니다.
  */
-function createNativeImportProgressListener(
-  remote: boolean,
-  uploadHolder: NativeUploadHolder,
-) {
-  return (event: NativeImportProgress): void => {
+class CapacitorDirectUploadTransport implements NodeImportUploadTransport {
+  private readonly session: CapacitorNativeImportSession;
+  private readonly importId: string;
+
+  constructor(session: CapacitorNativeImportSession, importId: string) {
+    this.session = session;
+    this.importId = importId;
+  }
+
+  /**
+   * Executes the native direct upload while binding progress events to the session.
+   * 진행률 이벤트를 세션에 바인딩하며 네이티브 직접 업로드를 실행합니다.
+   */
+  upload(
+    nodeStorage: NodeStorage,
+    job: NodeImportJob,
+    progress: NodeImportUploadProgressSink,
+  ): Promise<LocalBackupImportJobCompletion> {
+    return this.session.uploadDirect(this.importId, nodeStorage, job, progress);
+  }
+}
+
+/**
+ * Manages one Capacitor native backup import session and its progress listener.
+ * 단일 Capacitor 네이티브 백업 가져오기 세션과 진행률 리스너를 관리합니다.
+ */
+class CapacitorNativeImportSession {
+  private readonly plugin: NativeBackupPlugin;
+  private readonly remote: boolean;
+  private activeUploadProgress: NodeImportUploadProgressSink | null = null;
+
+  constructor(plugin: NativeBackupPlugin, remote: boolean) {
+    this.plugin = plugin;
+    this.remote = remote;
+  }
+
+  /**
+   * Runs the native picker, routes the staged source to remote or local restore,
+   * and always releases the native session and listener.
+   * 네이티브 선택기를 실행하고 스테이징된 소스를 원격 또는 로컬 복원으로 전달하며
+   * 항상 네이티브 세션과 리스너를 해제합니다.
+   */
+  async run(): Promise<void> {
+    reportLocalBackupRestoreProgress("selectingSource", { percent: 0 });
+    const progressListener = await this.plugin.addListener(
+      "importProgress",
+      (event: NativeImportProgress): void => this.handleProgress(event),
+    );
+    try {
+      const selected = await this.plugin.openImport(
+        this.remote ? { direct: true } : undefined,
+      );
+      if (selected.cancelled) {
+        alertClear();
+        return;
+      }
+      if (!selected.id) {
+        throw new Error("Native backup import session was not created");
+      }
+      await this.restoreSelected(selected.id, Math.max(0, selected.size ?? 0));
+    } finally {
+      await progressListener.remove().catch(() => {});
+    }
+  }
+
+  /**
+   * Performs a direct plugin upload while forwarding native progress events.
+   * 네이티브 진행률 이벤트를 전달하며 플러그인 직접 업로드를 수행합니다.
+   */
+  async uploadDirect(
+    importId: string,
+    nodeStorage: NodeStorage,
+    job: NodeImportJob,
+    progress: NodeImportUploadProgressSink,
+  ): Promise<LocalBackupImportJobCompletion> {
+    this.activeUploadProgress = progress;
+    try {
+      const target = nodeStorage.backup.getDirectUploadTarget(
+        job.id,
+        job.uploadToken,
+      );
+      const response = await this.plugin.uploadImportFile({
+        id: importId,
+        url: target.url,
+        headers: target.headers,
+      });
+      return nodeStorage.backup.parseImportCompletionResponse(
+        response.status,
+        response.body,
+      );
+    } finally {
+      this.activeUploadProgress = null;
+    }
+  }
+
+  private async restoreSelected(id: string, size: number): Promise<void> {
+    const commitNativeAssets = createNativeAssetCommit(this.plugin, id);
+    try {
+      const source = createNativeImportSource(this.plugin, id, size);
+      if (this.remote) {
+        reportLocalBackupRestoreProgress("reading", { percent: 2 });
+        const restorer = new NodeLocalBackupRestorer({
+          file: source,
+          uploadStart: 2,
+          transport: new CapacitorDirectUploadTransport(this, id),
+        });
+        await restorer.restore();
+        return;
+      }
+      reportLocalBackupRestoreProgress("reading", { percent: 50 });
+      await restoreLocalBackupSourceUnlocked(
+        source,
+        { start: 50, end: 90 },
+        { beforeDatabaseApply: commitNativeAssets },
+      );
+    } finally {
+      await this.plugin.closeImport({ id }).catch(() => {});
+    }
+  }
+
+  private handleProgress(event: NativeImportProgress): void {
     const bytesRead: number = Math.max(0, event.bytesRead ?? 0);
     const totalBytes: number = Math.max(0, event.totalBytes ?? 0);
-    if (remote && event.stage === "uploading") {
-      uploadHolder.progress?.(bytesRead, totalBytes);
+    if (this.remote && event.stage === "uploading") {
+      this.activeUploadProgress?.updateUpload(bytesRead, totalBytes);
       return;
     }
     const view = computeNativeImportProgress(
       event,
-      remote,
+      this.remote,
       bytesRead,
       totalBytes,
     );
@@ -333,115 +445,9 @@ function createNativeImportProgressListener(
       percent: view.percent,
       detail: view.detail,
     });
-  };
-}
-
-interface NativeImportContext {
-  plugin: NativeBackupPlugin;
-  source: LocalBackupSource;
-  remote: boolean;
-  id: string;
-  commitNativeAssets: () => Promise<void>;
-  uploadHolder: NativeUploadHolder;
-}
-
-async function runNativeImport(context: NativeImportContext): Promise<void> {
-  if (context.remote) {
-    reportLocalBackupRestoreProgress("reading", { percent: 2 });
-    await restoreNodeLocalBackupSourceUnlocked(
-      context.source,
-      2,
-      undefined,
-      async (nodeStorage, job, onUploadProgress) => {
-        context.uploadHolder.progress = onUploadProgress;
-        try {
-          const target = nodeStorage.backup.getDirectUploadTarget(
-            job.id,
-            job.uploadToken,
-          );
-          const response = await context.plugin.uploadImportFile({
-            id: context.id,
-            url: target.url,
-            headers: target.headers,
-          });
-          return nodeStorage.backup.parseImportCompletionResponse(
-            response.status,
-            response.body,
-          );
-        } finally {
-          context.uploadHolder.progress = null;
-        }
-      },
-    );
-    return;
-  }
-  reportLocalBackupRestoreProgress("reading", { percent: 50 });
-  await restoreLocalBackupSourceUnlocked(
-    context.source,
-    { start: 50, end: 90 },
-    {
-      beforeDatabaseApply: async (): Promise<void> => {
-        await context.commitNativeAssets();
-      },
-    },
-  );
-}
-
-async function loadCapacitorLocalBackupUnlocked(): Promise<void> {
-  if (!nativeBackup) throw new Error("Native backup importer is unavailable");
-  const remote: boolean = usesRemoteBackupApi(forageStorage.realStorage);
-  reportLocalBackupRestoreProgress("selectingSource", { percent: 0 });
-  const uploadHolder: NativeUploadHolder = { progress: null };
-  const progressListener: Awaited<
-    ReturnType<NativeBackupPlugin["addListener"]>
-  > = await nativeBackup.addListener(
-    "importProgress",
-    createNativeImportProgressListener(remote, uploadHolder),
-  );
-
-  try {
-    const selected: Awaited<ReturnType<NativeBackupPlugin["openImport"]>> =
-      await nativeBackup.openImport(remote ? { direct: true } : undefined);
-    if (selected.cancelled) {
-      alertClear();
-      return;
-    }
-    if (!selected.id) {
-      throw new Error("Native backup import session was not created");
-    }
-
-    const id: string = selected.id;
-    const commitNativeAssets: () => Promise<void> = createNativeAssetCommit(
-      nativeBackup,
-      id,
-    );
-    try {
-      const size: number = Math.max(0, selected.size ?? 0);
-      const source: LocalBackupSource = createNativeImportSource(
-        nativeBackup,
-        id,
-        size,
-      );
-      await runNativeImport({
-        plugin: nativeBackup,
-        source,
-        remote,
-        id,
-        commitNativeAssets,
-        uploadHolder,
-      });
-    } finally {
-      await nativeBackup.closeImport({ id }).catch(() => {});
-    }
-  } finally {
-    await progressListener.remove().catch(() => {});
   }
 }
 
-/**
- * Reads the selected path from a Tauri dialog result, or `null`.
- * Tauri 대화상자 결과에서 선택된 경로를 읽고 없으면 `null`을 반환함.
- */
 function readDialogSelectedPath(value: unknown): string | null {
   if (typeof value === "string") return value.length > 0 ? value : null;
   if (!Array.isArray(value)) return null;
@@ -450,53 +456,57 @@ function readDialogSelectedPath(value: unknown): string | null {
   return first;
 }
 
-async function loadTauriLocalBackupUnlocked(): Promise<void> {
-  reportLocalBackupRestoreProgress("selectingSource", { percent: 0 });
-  const selected = await openDialog({
-    multiple: false,
-    filters: [
-      {
-        name: "RisuAI local backup",
-        extensions: ["bin", "risubackup"],
-      },
-    ],
-  });
-  const path = readDialogSelectedPath(selected);
-  if (path === null) {
-    alertClear();
-    return;
+/**
+ * Coordinates picking a backup file via Tauri dialogs and running restore.
+ * Tauri 대화상자로 백업 파일을 선택하고 복원을 실행합니다.
+ */
+class TauriLocalBackupImporter {
+  /**
+   * Opens the file dialog and restores the selected backup archive.
+   * 파일 대화상자를 열고 선택된 백업 아카이브를 복원합니다.
+   */
+  async run(): Promise<void> {
+    reportLocalBackupRestoreProgress("selectingSource", { percent: 0 });
+    const selected = await openDialog({
+      multiple: false,
+      filters: [
+        {
+          name: "RisuAI local backup",
+          extensions: ["bin", "risubackup"],
+        },
+      ],
+    });
+    const path = readDialogSelectedPath(selected);
+    if (path === null) {
+      alertClear();
+      return;
+    }
+    reportLocalBackupRestoreProgress("reading", { percent: 2 });
+    const source = await createTauriImportSource(path);
+    if (usesRemoteBackupApi(forageStorage.realStorage)) {
+      await new NodeLocalBackupRestorer({ file: source }).restore();
+      return;
+    }
+    await restoreLocalBackupSourceUnlocked(source);
   }
-  reportLocalBackupRestoreProgress("reading", { percent: 2 });
-  const source = await createTauriImportSource(path);
-  if (usesRemoteBackupApi(forageStorage.realStorage)) {
-    await restoreNodeLocalBackupSourceUnlocked(source);
-    return;
-  }
-  await restoreLocalBackupSourceUnlocked(source);
 }
 
 /**
- * Reports a failed local backup load to the user.
- * 실패한 로컬 백업 로드 상태를 사용자에게 보고함.
+ * Opens a hidden browser file input for choosing a local backup archive.
+ * 로컬 백업 아카이브를 선택하기 위한 숨김 브라우저 파일 입력을 엽니다.
  */
-function reportLoadFailure(error: unknown): void {
-  console.error(error);
-  const detail = error instanceof Error ? error.message : `${error}`;
-  void alertError(
-    `Failed to load local backup: ${detail}\nCheck the server console or logs for details.`,
-  );
-}
+class BrowserBackupFilePicker {
+  private readonly onError: (error: unknown) => void;
 
-export async function LoadLocalBackup(): Promise<void> {
-  try {
-    if (isCapacitor) {
-      await runLocalBackupRestore(loadCapacitorLocalBackupUnlocked);
-      return;
-    }
-    if (isTauri) {
-      await runLocalBackupRestore(loadTauriLocalBackupUnlocked);
-      return;
-    }
+  constructor(onError: (error: unknown) => void) {
+    this.onError = onError;
+  }
+
+  /**
+   * Displays the browser file picker and triggers restore when a file is chosen.
+   * 브라우저 파일 선택기를 표시하고 파일이 선택되면 복원을 시작합니다.
+   */
+  open(): void {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = ".bin,.risubackup";
@@ -509,22 +519,58 @@ export async function LoadLocalBackup(): Promise<void> {
       { once: true },
     );
     input.onchange = async () => {
-      if (!input.files || input.files.length === 0) {
-        input.remove();
-        alertClear();
-        return;
-      }
-      const file = input.files[0];
-      input.remove();
-      reportLocalBackupRestoreProgress("reading", { percent: 2 });
-      try {
-        await restoreLocalBackupFile(file);
-      } catch (error) {
-        reportLoadFailure(error);
-      }
+      await this.handleSelection(input);
     };
     reportLocalBackupRestoreProgress("selectingSource", { percent: 0 });
     input.click();
+  }
+
+  private async handleSelection(input: HTMLInputElement): Promise<void> {
+    if (!input.files || input.files.length === 0) {
+      input.remove();
+      alertClear();
+      return;
+    }
+    const file = input.files[0];
+    input.remove();
+    reportLocalBackupRestoreProgress("reading", { percent: 2 });
+    try {
+      await restoreLocalBackupFile(file);
+    } catch (error) {
+      this.onError(error);
+    }
+  }
+}
+
+function reportLoadFailure(error: unknown): void {
+  console.error(error);
+  const detail = error instanceof Error ? error.message : `${error}`;
+  void alertError(
+    `Failed to load local backup: ${detail}\nCheck the server console or logs for details.`,
+  );
+}
+
+/**
+ * Entry point for selecting and restoring a local backup on the current platform.
+ * 현재 플랫폼에서 로컬 백업을 선택하고 복원하기 위한 진입점입니다.
+ */
+export async function LoadLocalBackup(): Promise<void> {
+  try {
+    if (isCapacitor) {
+      if (!nativeBackup) throw new Error("Native backup importer is unavailable");
+      const session = new CapacitorNativeImportSession(
+        nativeBackup,
+        usesRemoteBackupApi(forageStorage.realStorage),
+      );
+      await runLocalBackupRestore(() => session.run());
+      return;
+    }
+    if (isTauri) {
+      const importer = new TauriLocalBackupImporter();
+      await runLocalBackupRestore(() => importer.run());
+      return;
+    }
+    new BrowserBackupFilePicker(reportLoadFailure).open();
   } catch (error) {
     reportLoadFailure(error);
   }
