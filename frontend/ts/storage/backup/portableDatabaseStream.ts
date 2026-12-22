@@ -1,6 +1,6 @@
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { iterateStorageSyncSqlRecords } from "../runtime/storageSyncSource";
-import { stripLegacyBranchFields } from "@risuai/backup-core/portableBranches";
+import { stripLegacyBranchFields } from "@risuai/backup-core/format/portableBranches";
 import {
   Fragment,
   Manifest,

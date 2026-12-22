@@ -21,7 +21,7 @@ import {
   type InlayRestoreDecode,
   type InlayRestoreResult,
   type InlayRestoreWrite,
-} from "@risuai/backup-core/inlayRestore";
+} from "@risuai/backup-core/restore/inlay";
 import {
   decodeStreamingBackupValue,
   type StreamingBackupValueDecodeOptions,
@@ -32,15 +32,15 @@ import {
 } from "./legacyBackupEncryption";
 import { decodeRisuSave } from "../storage/backup/risuSave";
 import { normalizeDatabaseDefaults } from "../storage/database/databaseDefaults";
-import { restoreUpstreamPluginStorage } from "@risuai/backup-core/upstreamPluginStorage";
+import { restoreUpstreamPluginStorage } from "@risuai/backup-core/format/upstreamPluginStorage";
 import {
   type PortableDatabaseStreamRestoreCapable,
   type PortableDatabaseStreamRestoreSession,
 } from "../storage/backup/portableDatabaseStreamRestore";
 import type { PortableDatabaseStreamManifest } from "../storage/backup/portableDatabaseStream";
 import { restorePortableDatabaseBranchGraphs } from "../storage/sql/portableBranchRestore";
-import type { LocalBackupSource } from "@risuai/backup-core/importSource";
-import { BoundedAssetBatchWriter } from "@risuai/backup-core/restoreBatch";
+import type { LocalBackupSource } from "@risuai/backup-core/container/importSource";
+import { BoundedAssetBatchWriter } from "@risuai/backup-core/restore/batch";
 import {
   ArchiveRestorer,
   type ArchiveDiagnostic,
@@ -49,9 +49,9 @@ import {
   type ArchiveHost,
   type ArchiveObserver,
   type RestoredArchive,
-} from "@risuai/backup-core/restoreArchive";
-import { preparePortableDatabaseForBranchRestore } from "@risuai/backup-core/portableBranches";
-import { normalizePortableBackupSnapshot } from "@risuai/backup-core/databasePreparation";
+} from "@risuai/backup-core/restore/archive";
+import { preparePortableDatabaseForBranchRestore } from "@risuai/backup-core/format/portableBranches";
+import { normalizePortableBackupSnapshot } from "@risuai/backup-core/format/databasePreparation";
 import { formatLocalBackupReadProgress } from "./localBackupProgress";
 import { createLocalBackupAssetBatchWriter } from "./localBackupAssetRestore";
 import {

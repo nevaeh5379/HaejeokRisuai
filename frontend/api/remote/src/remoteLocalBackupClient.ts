@@ -10,7 +10,7 @@ import type {
   LocalBackupImportJobCreated,
   LocalBackupImportJobProgress,
   LocalBackupImportUploadState,
-} from "@risuai/backup-core/api";
+} from "@risuai/backup-core/protocol/api";
 import {
   validateLocalBackupDatabaseStreamFinalizeResult,
   validateLocalBackupDatabaseStreamSession,
@@ -21,7 +21,7 @@ import {
   validateLocalBackupImportJobCreated,
   validateLocalBackupImportJobProgress,
   validateLocalBackupImportUploadState,
-} from "@risuai/backup-core/api";
+} from "@risuai/backup-core/protocol/api";
 import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import {
   errorBodyCode,

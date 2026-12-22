@@ -4,20 +4,20 @@ import { RESTORE_APPLY_BATCH_RECORDS } from "../../../../drivers/common/restoreR
 import {
   LocalBackupDatabaseStreamStore,
 } from "../../../../shared/backup/src/node/databaseStreamStore.ts";
-import { LocalBackupExportJobStore } from "../../../../shared/backup/src/node/exportJobStore.ts";
-import { LocalBackupExportService } from "../../../../shared/backup/src/node/exportService.ts";
+import { LocalBackupExportJobStore } from "../../../../shared/backup/src/node/export/jobStore.ts";
+import { LocalBackupExportService } from "../../../../shared/backup/src/node/export/service.ts";
 import {
   LocalBackupImportJobStore,
-} from "../../../../shared/backup/src/node/importJobStore.ts";
-import { StagingStore } from "../../../../shared/backup/src/node/importStagingStore.ts";
+} from "../../../../shared/backup/src/node/import/jobStore.ts";
+import { StagingStore } from "../../../../shared/backup/src/node/import/stagingStore.ts";
 import {
   BackupImportUploadStore,
-} from "../../../../shared/backup/src/node/importUploadStore.ts";
+} from "../../../../shared/backup/src/node/import/uploadStore.ts";
 import {
   BackupImportService,
   type ImportAdapter,
   type RestoreSession,
-} from "../../../../shared/backup/src/node/importService.ts";
+} from "../../../../shared/backup/src/node/import/service.ts";
 import {
   decodeStorageSyncValue,
   encodeStorageSyncValue,
@@ -32,7 +32,7 @@ import type {
   LocalBackupImportJobCreated,
   LocalBackupImportJobProgress,
   LocalBackupImportUploadState,
-} from "../../../../shared/backup/src/api.ts";
+} from "../../../../shared/backup/src/protocol/api.ts";
 import type { RestoreRecord } from "../../../../shared/storage/src/sqlStorage.ts";
 import { parseJsonValue } from "../../../../shared/protocol/jsonValue.ts";
 import type {

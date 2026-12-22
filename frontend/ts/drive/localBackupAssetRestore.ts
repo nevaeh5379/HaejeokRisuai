@@ -3,7 +3,7 @@ import {
   BoundedAssetBatchWriter,
   writeItemsConcurrently,
   type RestoredAssetBatch,
-} from "@risuai/backup-core/restoreBatch";
+} from "@risuai/backup-core/restore/batch";
 import { z } from "zod";
 import { forageStorage } from "../core/globalApi.svelte";
 

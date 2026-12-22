@@ -5,26 +5,26 @@ import {
   streamLocalBackupArchive,
   type LocalBackupArchiveExportAdapter,
   type LocalBackupArchiveStreamOptions,
-} from "../../../../shared/backup/src/node/exportArchive.ts";
-import { LOCAL_BACKUP_EXPORT_DEFAULT_PAGE_SIZE } from "../../../../shared/backup/src/node/exportService.ts";
+} from "../../../../shared/backup/src/node/export/archive.ts";
+import { LOCAL_BACKUP_EXPORT_DEFAULT_PAGE_SIZE } from "../../../../shared/backup/src/node/export/service.ts";
 import {
   PortableDatabaseExportWriter,
   writeBackupContainerEntry,
   type PortableDatabaseStreamManifest,
-} from "../../../../shared/backup/src/node/exportStream.ts";
+} from "../../../../shared/backup/src/node/export/stream.ts";
 import {
   encodeLegacyBackupDatabase as encodeLocalBackupDatabase,
   encodeLegacyCompatibleBackupDatabase,
-} from "../../../../shared/backup/src/node/legacyFormat.ts";
-import type { LocalBackupExportJobStore } from "../../../../shared/backup/src/node/exportJobStore.ts";
-import { createLocalBackupExportMetadata } from "../../../../shared/backup/src/exportPlan.ts";
+} from "../../../../shared/backup/src/node/legacy/format.ts";
+import type { LocalBackupExportJobStore } from "../../../../shared/backup/src/node/export/jobStore.ts";
+import { createLocalBackupExportMetadata } from "../../../../shared/backup/src/export/plan.ts";
 import {
   attachPortableDatabaseBranchGraphs,
   loadPortableBranchGraphForExport,
-} from "../../../../shared/backup/src/portableBranches.ts";
-import { INLAY_BACKUP_PREFIX } from "../../../../shared/backup/src/entryPolicy.ts";
-import type { LocalBackupMode, LocalBackupProgress } from "../../../../shared/backup/src/api.ts";
-import type { LegacyBackupSqlRecord } from "../../../../shared/backup/src/legacyRecords.ts";
+} from "../../../../shared/backup/src/format/portableBranches.ts";
+import { INLAY_BACKUP_PREFIX } from "../../../../shared/backup/src/container/entryPolicy.ts";
+import type { LocalBackupMode, LocalBackupProgress } from "../../../../shared/backup/src/protocol/api.ts";
+import type { LegacyBackupSqlRecord } from "../../../../shared/backup/src/format/legacyRecords.ts";
 import type {
   SqlChatBranchSummary,
   SqlChatBranchGraphPage,

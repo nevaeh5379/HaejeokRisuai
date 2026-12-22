@@ -4,17 +4,17 @@ import { LocalWriter } from "../core/globalApi.svelte";
 import { alertProgress as showProgressAlert } from "../gui/alert";
 import { isTauri } from "src/ts/core/platform";
 import { NodeStorage } from "../storage/files/nodeStorage";
-import { createLocalBackupExportMetadata } from "@risuai/backup-core/exportPlan";
+import { createLocalBackupExportMetadata } from "@risuai/backup-core/export/plan";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import {
   attachPortableDatabaseBranchGraphs,
   loadPortableBranchGraphForExport,
-} from "@risuai/backup-core/portableBranches";
+} from "@risuai/backup-core/format/portableBranches";
 import { ensureAllDomains } from "../storage/database/domainRegistry.svelte";
 import {
   buildPortableLocalBackupDatabase as buildPortableLocalBackupDatabaseCore,
   normalizePortableBackupSnapshot,
-} from "@risuai/backup-core/databasePreparation";
+} from "@risuai/backup-core/format/databasePreparation";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import {
   createLocalBackupProgressReporters,
@@ -27,8 +27,8 @@ import {
   compatibilityOptions,
   type ColdStorageValueMap,
 } from "./backupCompatibility";
-import { normalizeBackupAssetPath } from "@risuai/backup-core/entryPolicy";
-import { type LocalBackupMode as BackupCoreLocalBackupMode } from "@risuai/backup-core/api";
+import { normalizeBackupAssetPath } from "@risuai/backup-core/container/entryPolicy";
+import { type LocalBackupMode as BackupCoreLocalBackupMode } from "@risuai/backup-core/protocol/api";
 
 export const logger = getLogger(["haejeok", "backup"]);
 
@@ -147,7 +147,7 @@ export async function createBackupDatabaseSnapshot(
   });
 }
 
-export { LEGACY_DATABASE_ENTRY_NAME } from "@risuai/backup-core/entryPolicy";
+export { LEGACY_DATABASE_ENTRY_NAME } from "@risuai/backup-core/container/entryPolicy";
 
 /**
  * Reports whether the active storage is the remote Node storage client.

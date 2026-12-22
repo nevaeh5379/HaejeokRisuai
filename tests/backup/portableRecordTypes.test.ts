@@ -4,8 +4,8 @@ import { LOCAL_BACKUP_DATABASE_RECORD_TYPES } from "../../shared/backup/src/node
 import {
   PortableDatabaseExportWriter,
   type BackupEntrySource,
-} from "../../shared/backup/src/node/exportStream.ts";
-import { DATABASE_RECORD_TYPES } from "../../shared/backup/src/node/importRecordValidation.ts";
+} from "../../shared/backup/src/node/export/stream.ts";
+import { DATABASE_RECORD_TYPES } from "../../shared/backup/src/node/import/recordValidation.ts";
 
 describe("portable database record types", () => {
   it("matches DATABASE_RECORD_TYPES including author-note records", () => {

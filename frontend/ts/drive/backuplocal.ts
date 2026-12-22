@@ -24,9 +24,9 @@ import {
 import {
   createNodeBackupAssetRequest,
   streamNodeBackupAssets,
-} from "@risuai/backup-core/node/exportAssets";
+} from "@risuai/backup-core/node/export/assets";
 
-export type { InlayRestoreResult } from "@risuai/backup-core/inlayRestore";
+export type { InlayRestoreResult } from "@risuai/backup-core/restore/inlay";
 export { createNodeBackupAssetRequest, streamNodeBackupAssets };
 export {
   streamRemoteBackupResponse,

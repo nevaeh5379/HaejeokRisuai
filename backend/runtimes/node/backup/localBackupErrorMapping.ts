@@ -3,17 +3,17 @@ import {
 } from "../../../../shared/backup/src/node/databaseStreamStore.ts";
 import {
   LocalBackupExportJobError,
-} from "../../../../shared/backup/src/node/exportJobStore.ts";
+} from "../../../../shared/backup/src/node/export/jobStore.ts";
 import {
   LocalBackupImportJobError,
-} from "../../../../shared/backup/src/node/importJobStore.ts";
+} from "../../../../shared/backup/src/node/import/jobStore.ts";
 import {
   BackupImportStagingError,
-} from "../../../../shared/backup/src/node/importStagingStore.ts";
+} from "../../../../shared/backup/src/node/import/stagingStore.ts";
 import {
   BackupImportUploadError,
-} from "../../../../shared/backup/src/node/importUploadStore.ts";
-import { BackupImportPlanError } from "../../../../shared/backup/src/node/importPlan.ts";
+} from "../../../../shared/backup/src/node/import/uploadStore.ts";
+import { BackupImportPlanError } from "../../../../shared/backup/src/node/import/plan.ts";
 import { StorageSyncFinalizeError } from "../sync/storageSyncFinalize.ts";
 import { toServerError } from "../http/serverError.ts";
 import type { JsonObject } from "../../../../shared/protocol/json.ts";

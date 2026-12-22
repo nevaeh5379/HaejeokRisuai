@@ -11,7 +11,7 @@ import { translateHTML } from "src/ts/translator/translator";
 import {
   loadPortableBranchGraphForExport,
   type PortableBranchGraph,
-} from "@risuai/backup-core/portableBranches";
+} from "@risuai/backup-core/format/portableBranches";
 import type {
   ChatFolder,
   Message,

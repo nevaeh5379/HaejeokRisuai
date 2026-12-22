@@ -3,7 +3,7 @@ import { z } from "zod";
 import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { normalizeDatabaseDefaults } from "./databaseDefaults";
 import { legacyDatabaseSchema } from "./legacyDatabaseSchema";
-import { restoreUpstreamPluginStorage } from "@risuai/backup-core/upstreamPluginStorage";
+import { restoreUpstreamPluginStorage } from "@risuai/backup-core/format/upstreamPluginStorage";
 import { getColdStorageItem } from "../../process/coldstorage/coldstorage.svelte";
 import { decodeRisuSave } from "../backup/risuSave";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";

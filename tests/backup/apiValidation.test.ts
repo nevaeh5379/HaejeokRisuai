@@ -6,7 +6,7 @@ import {
   validateLocalBackupExportJobProgress,
   validateLocalBackupImportJobCompletion,
   validateLocalBackupImportJobProgress,
-} from "../../shared/backup/src/api.ts";
+} from "../../shared/backup/src/protocol/api.ts";
 
 describe("backup API export response validation", () => {
   it("validates export job completion responses", () => {

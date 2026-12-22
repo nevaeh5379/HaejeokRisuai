@@ -18,36 +18,36 @@ import type { ColdStorageCharacterReference } from "../process/coldstorage/colds
 import { NodeStorage } from "../storage/files/nodeStorage";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
-import { LEGACY_DATABASE_ENTRY_NAME } from "@risuai/backup-core/entryPolicy";
+import { LEGACY_DATABASE_ENTRY_NAME } from "@risuai/backup-core/container/entryPolicy";
 import {
   type BackupAssetInfo,
   type BackupAssetMap,
   type BackupAssetScope,
-} from "@risuai/backup-core/assetScope";
+} from "@risuai/backup-core/export/assetScope";
 import { StreamingBackupExportInventory } from "@risuai/backup-core/stream/inventory";
 import { collectAllDomainAssets } from "../storage/database/domainRegistry.svelte";
 import {
   listInlayAssets,
   encodeInlayAssetBackup,
 } from "../process/files/inlays";
-import { streamBackupInlays } from "@risuai/backup-core/inlayExport";
+import { streamBackupInlays } from "@risuai/backup-core/export/inlay";
 import {
   exportNativeBackupAssets,
   exportStoredBackupAssets,
   formatMissingBackupAssets,
   selectBackupAssetKeys,
   type BackupAssetExportProgress,
-} from "@risuai/backup-core/assetExport";
+} from "@risuai/backup-core/export/assets";
 import {
   prepareColdStorageBackup,
   writeColdStorageBackup,
   type ColdStorageBackupCollection,
-} from "@risuai/backup-core/coldStorageExport";
+} from "@risuai/backup-core/export/coldStorage";
 import {
   createNodeBackupAssetRequest,
   streamNodeBackupAssets,
   type NodeBackupAssetStreamProgress,
-} from "@risuai/backup-core/node/exportAssets";
+} from "@risuai/backup-core/node/export/assets";
 import {
   exportPortableDatabaseStream,
   PORTABLE_DATABASE_STREAM_MANIFEST,

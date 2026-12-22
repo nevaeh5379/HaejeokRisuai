@@ -2,7 +2,7 @@ import { Sha256 } from "@aws-crypto/sha256-js";
 import { hashAuthorNote } from "@risuai/protocol/src/authorNotes.ts";
 import { z } from "zod";
 import { encodeStorageSyncValue } from "@risuai/protocol/storageSyncValueCodec.ts";
-import type { LegacyBackupSqlRecord } from "@risuai/backup-core/legacyRecords";
+import type { LegacyBackupSqlRecord } from "@risuai/backup-core/format/legacyRecords";
 import type {
   ISqlStorage,
   SqlChatBranchGraphLink,

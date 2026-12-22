@@ -1,7 +1,7 @@
 import type { ChatFields } from "../../protocol/domain/chat.ts";
 import type { botPreset, Message } from "../../protocol/domain/database.ts";
 import type { Database } from "../../protocol/domain/legacy/database.ts";
-import type { LegacyBackupSqlRecord } from "../../backup/src/legacyRecords.ts";
+import type { LegacyBackupSqlRecord } from "../../backup/src/format/legacyRecords.ts";
 
 export type SqlBackendKind =
   "node" | "web-sqlite" | "tauri-sqlite" | "capacitor-sqlite";
@@ -260,7 +260,7 @@ export type { SettingFields } from "../../protocol/domain/setting.ts";
 export type { PluginStorageValue } from "../../protocol/domain/pluginTypes.ts";
 export type { IPluginStorage } from "../../protocol/domain/pluginStorage.ts";
 export type { SqlCommit, SqlCommitResult } from "../../protocol/src/sqlCommit.ts";
-export type { LegacyBackupSqlRecord } from "../../backup/src/legacyRecords.ts";
+export type { LegacyBackupSqlRecord } from "../../backup/src/format/legacyRecords.ts";
 export type {
   NodePostgresRevision,
   NodePostgresRevisionDetails,

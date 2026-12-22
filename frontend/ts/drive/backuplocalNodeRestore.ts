@@ -9,8 +9,8 @@ import {
 import type {
   LocalBackupImportJobCompletion,
   LocalBackupImportJobProgress,
-} from "@risuai/backup-core/api";
-import type { LocalBackupSource } from "@risuai/backup-core/importSource";
+} from "@risuai/backup-core/protocol/api";
+import type { LocalBackupSource } from "@risuai/backup-core/container/importSource";
 import {
   createNodeLocalBackupRestoreProgressReporter,
   type NodeLocalBackupRestoreProgressReporter,

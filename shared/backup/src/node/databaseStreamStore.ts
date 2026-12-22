@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { join, resolve } from "node:path";
-import type { LocalBackupDatabaseStreamSession } from "../api.ts";
+import type { LocalBackupDatabaseStreamSession } from "../protocol/api.ts";
 import { MAX_FRAGMENT_RECORDS, Manifest } from "../stream/databaseBackup.ts";
 
 /**

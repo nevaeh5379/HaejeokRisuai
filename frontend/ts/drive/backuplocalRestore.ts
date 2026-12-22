@@ -31,13 +31,13 @@ import * as m from "src/paraglide/messages";
 import { isCapacitor, isTauri } from "src/ts/core/platform";
 import { forageStorage } from "../core/globalApi.svelte";
 import type { NodeStorage } from "../storage/files/nodeStorage";
-import type { LocalBackupImportJobCompletion } from "@risuai/backup-core/api";
+import type { LocalBackupImportJobCompletion } from "@risuai/backup-core/protocol/api";
 import {
   createEncodedBackupSource,
   createImportCommit,
   createSequentialFileBackupSource,
   type LocalBackupSource,
-} from "@risuai/backup-core/importSource";
+} from "@risuai/backup-core/container/importSource";
 import {
   reportLocalBackupRestoreProgress,
   usesRemoteBackupApi,

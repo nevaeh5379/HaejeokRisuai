@@ -2,21 +2,21 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createBackupContainerEntryHeader } from "../../shared/backup/src/containerStream.ts";
-import type { LegacyBackupSqlRecord } from "../../shared/backup/src/legacyRecords.ts";
+import { createBackupContainerEntryHeader } from "../../shared/backup/src/container/stream.ts";
+import type { LegacyBackupSqlRecord } from "../../shared/backup/src/format/legacyRecords.ts";
 import {
   BackupImportService,
   type ImportAdapter,
   type PreparedRestore,
   type RestoreResult,
   type RestoreSession,
-} from "../../shared/backup/src/node/importService.ts";
-import { LocalBackupImportJobStore } from "../../shared/backup/src/node/importJobStore.ts";
+} from "../../shared/backup/src/node/import/service.ts";
+import { LocalBackupImportJobStore } from "../../shared/backup/src/node/import/jobStore.ts";
 import {
   StagingStore,
   type EntryWriter,
-} from "../../shared/backup/src/node/importStagingStore.ts";
-import { encodeLegacyBackupDatabase } from "../../shared/backup/src/node/legacyFormat.ts";
+} from "../../shared/backup/src/node/import/stagingStore.ts";
+import { encodeLegacyBackupDatabase } from "../../shared/backup/src/node/legacy/format.ts";
 import { Fragment, Manifest } from "../../shared/backup/src/stream/databaseBackup.ts";
 
 function buildArchive(

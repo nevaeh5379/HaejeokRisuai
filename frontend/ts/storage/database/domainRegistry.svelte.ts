@@ -3,7 +3,7 @@ import type { JsonRecord } from "@risuai/protocol/json.ts";
 import { SvelteMap } from "svelte/reactivity";
 import { z } from "zod";
 
-import type { BackupAssetScope } from "@risuai/backup-core/assetScope";
+import type { BackupAssetScope } from "@risuai/backup-core/export/assetScope";
 
 export type { BackupAssetScope };
 

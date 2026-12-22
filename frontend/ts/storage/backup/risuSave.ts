@@ -8,7 +8,7 @@ import {
   LEGACY_RAW_DATABASE_HEADER_BYTES,
   LEGACY_STREAM_COMPRESSED_DATABASE_HEADER_BYTES,
   RISU_SAVE_BLOCK_HEADER_BYTES,
-} from "@risuai/backup-core/legacyHeaders";
+} from "@risuai/backup-core/format/legacyHeaders";
 
 import localforage from "localforage";
 import { forageStorage } from "../../core/globalApi.svelte";

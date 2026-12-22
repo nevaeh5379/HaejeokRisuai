@@ -4,13 +4,13 @@ import {
   type LocalBackupImportJobStatus,
   type LocalBackupImportProgress,
   type LocalBackupProgressStage,
-} from "@risuai/backup-core/api";
-import { classifyBackupEntry } from "@risuai/backup-core/entryPolicy";
+} from "@risuai/backup-core/protocol/api";
+import { classifyBackupEntry } from "@risuai/backup-core/container/entryPolicy";
 import {
   createBackupProgressReporter,
   type BackupProgressInput,
   type BackupProgressView,
-} from "@risuai/backup-core/progress";
+} from "@risuai/backup-core/protocol/progress";
 
 export type LocalBackupRestoreStage =
   "selectingSource" | "reading" | "database" | "branches" | "finalizing";

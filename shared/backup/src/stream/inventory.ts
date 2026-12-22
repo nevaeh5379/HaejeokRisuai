@@ -1,6 +1,6 @@
-import { COLD_STORAGE_HEADER } from "../coldStorage.ts";
-import type { LegacyBackupSqlRecord } from "../legacyRecords.ts";
-import type { BackupAssetMap, BackupAssetScope } from "../assetScope.ts";
+import { COLD_STORAGE_HEADER } from "../format/coldStorage.ts";
+import type { LegacyBackupSqlRecord } from "../format/legacyRecords.ts";
+import type { BackupAssetMap, BackupAssetScope } from "../export/assetScope.ts";
 
 type SettingRecord = Extract<LegacyBackupSqlRecord, { type: "setting" }>;
 type ModuleRecord = Extract<LegacyBackupSqlRecord, { type: "module" }>;

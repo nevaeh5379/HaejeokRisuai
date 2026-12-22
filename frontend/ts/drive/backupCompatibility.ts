@@ -8,7 +8,7 @@ import {
   type ColdStorageValueMap,
   type LegacyCharacterLike,
   type LegacyChatLike,
-} from "@risuai/backup-core/compatibility";
+} from "@risuai/backup-core/format/compatibility";
 import { safeStructuredClone } from "../util/polyfill";
 import { coldStorageHeader } from "../process/coldstorage/coldstorageData";
 

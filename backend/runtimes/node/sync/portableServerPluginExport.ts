@@ -1,4 +1,4 @@
-import type { LegacyBackupSqlRecord } from "../../../../shared/backup/src/legacyRecords.ts";
+import type { LegacyBackupSqlRecord } from "../../../../shared/backup/src/format/legacyRecords.ts";
 import type { IPluginStorage } from "../../../../shared/protocol/domain/pluginStorage.ts";
 import type { PluginMetadata } from "../../../../shared/protocol/domain/pluginTypes.ts";
 

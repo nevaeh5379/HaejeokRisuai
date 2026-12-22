@@ -3,7 +3,7 @@ import {
   getColdStorageBackupKey,
   getColdStorageBackupName,
   isColdStorageBackupData,
-} from "@risuai/backup-core/coldStorage";
+} from "@risuai/backup-core/format/coldStorage";
 import { safeStructuredClone } from "../../util/polyfill";
 import {
   coldStorageCharacterPayloadSchema,

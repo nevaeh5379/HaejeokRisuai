@@ -2,8 +2,8 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 import type {
   PortableBranchGraph,
   PortableBranchGraphMap,
-} from "@risuai/backup-core/portableBranches";
-import { portableBranchPath } from "@risuai/backup-core/portableBranches";
+} from "@risuai/backup-core/format/portableBranches";
+import { portableBranchPath } from "@risuai/backup-core/format/portableBranches";
 import { z } from "zod";
 import { createEmptySqlCommit, sqlMessageData } from "./sqlCommit";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";

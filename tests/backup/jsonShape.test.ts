@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { parseJsonShape } from "../../shared/backup/src/jsonShape.ts";
+import { parseJsonShape } from "../../shared/backup/src/format/jsonShape.ts";
 import { PortableDatabaseStreamCollector } from "../../shared/backup/src/stream/collector.ts";
 import {
   Fragment,

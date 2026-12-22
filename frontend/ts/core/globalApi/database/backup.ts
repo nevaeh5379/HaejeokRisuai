@@ -77,7 +77,7 @@ export async function loadInternalBackup() {
   );
   const storage = await getSqlStorage();
   const { restoreUpstreamPluginStorage } = await import(
-    "@risuai/backup-core/upstreamPluginStorage"
+    "@risuai/backup-core/format/upstreamPluginStorage"
   );
   const { getColdStorageItem } = await import(
     "../../../process/coldstorage/coldstorage.svelte"

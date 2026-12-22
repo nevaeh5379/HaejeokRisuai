@@ -5,15 +5,15 @@ import {
   type ArchiveDiagnostic,
   type ArchiveHost,
   type ArchiveObserver,
-} from "../../shared/backup/src/restoreArchive.ts";
+} from "../../shared/backup/src/restore/archive.ts";
 import {
   EncryptionMetaError,
   EntryDecoder,
-} from "../../shared/backup/src/restoreEntry.ts";
-import { COLD_STORAGE_HEADER } from "../../shared/backup/src/coldStorage.ts";
-import { createBackupContainerEntryHeader } from "../../shared/backup/src/containerStream.ts";
-import type { LocalBackupSource } from "../../shared/backup/src/importSource.ts";
-import type { InlayRestoreResult } from "../../shared/backup/src/inlayRestore.ts";
+} from "../../shared/backup/src/restore/entry.ts";
+import { COLD_STORAGE_HEADER } from "../../shared/backup/src/format/coldStorage.ts";
+import { createBackupContainerEntryHeader } from "../../shared/backup/src/container/stream.ts";
+import type { LocalBackupSource } from "../../shared/backup/src/container/importSource.ts";
+import type { InlayRestoreResult } from "../../shared/backup/src/restore/inlay.ts";
 import type { Fragment } from "../../shared/backup/src/stream/databaseBackup.ts";
 
 function buildArchive(

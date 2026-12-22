@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { LegacyBackupSqlRecord } from "../legacyRecords.ts";
+import type { LegacyBackupSqlRecord } from "../format/legacyRecords.ts";
 
 export const PREFIX = "database.stream/";
 export const MAX_FRAGMENT_RECORDS = 256;

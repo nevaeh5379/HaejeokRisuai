@@ -181,7 +181,7 @@ async function storeInlayImage(
   const png = await image.resize(width, height).png().toBuffer();
   const id = randomUUID();
   const { encodeInlayAssetBackup } =
-    await import("../../../../shared/backup/src/inlayCodec.ts");
+    await import("../../../../shared/backup/src/format/inlayCodec.ts");
   const asset = await encodeInlayAssetBackup({
     name: id,
     ext: "png",

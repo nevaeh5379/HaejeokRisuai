@@ -14,9 +14,9 @@
 // round-tripping the decoded backup in the real app code path.
 import { deflateSync } from "node:zlib";
 import { Packr } from "msgpackr";
-import { createBackupContainerEntryHeader } from "@risuai/backup-core/containerStream";
-import { LEGACY_DATABASE_ENTRY_NAME } from "@risuai/backup-core/entryPolicy";
-import { LEGACY_COMPRESSED_DATABASE_HEADER_BYTES } from "@risuai/backup-core/legacyHeaders";
+import { createBackupContainerEntryHeader } from "@risuai/backup-core/container/stream";
+import { LEGACY_DATABASE_ENTRY_NAME } from "@risuai/backup-core/container/entryPolicy";
+import { LEGACY_COMPRESSED_DATABASE_HEADER_BYTES } from "@risuai/backup-core/format/legacyHeaders";
 
 export const COMPRESSED_HEADER = Buffer.from(
   LEGACY_COMPRESSED_DATABASE_HEADER_BYTES,

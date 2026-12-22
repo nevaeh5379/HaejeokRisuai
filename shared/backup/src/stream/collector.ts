@@ -1,5 +1,5 @@
-import { NATIVE_BRANCH_GRAPHS_KEY } from "../portableBranches.ts";
-import { parseJsonShape, parsePlainObject } from "../jsonShape.ts";
+import { NATIVE_BRANCH_GRAPHS_KEY } from "../format/portableBranches.ts";
+import { parseJsonShape, parsePlainObject } from "../format/jsonShape.ts";
 import { Fragment, Manifest, type BackupRecord } from "./databaseBackup.ts";
 import type { JsonObject, JsonValue } from "../../../protocol/json.ts";
 

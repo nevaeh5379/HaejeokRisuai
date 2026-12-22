@@ -5,7 +5,7 @@ import {
   createBackupContainerEntryHeader,
   type ArchiveItem,
   type ContainerEvent,
-} from "../../shared/backup/src/containerStream.ts";
+} from "../../shared/backup/src/container/stream.ts";
 
 function buildEntryBytes(name: string, payload: Uint8Array): Uint8Array {
   const header = createBackupContainerEntryHeader(name, payload.byteLength);

@@ -13,7 +13,7 @@ import type {
   LocalBackupImportJobCreated,
   LocalBackupImportJobProgress,
   LocalBackupImportUploadState,
-} from "../../../../../shared/backup/src/api.ts";
+} from "../../../../../shared/backup/src/protocol/api.ts";
 import type {
   LocalBackupDbStreamFinalizeResponse,
   LocalBackupErrorMapping,

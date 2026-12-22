@@ -1,6 +1,6 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { v4 as uuidv4 } from "uuid";
-import { createBackupContainerEntryHeader } from "@risuai/backup-core/containerStream";
+import { createBackupContainerEntryHeader } from "@risuai/backup-core/container/stream";
 import { isCapacitor, isTauri } from "../../platform";
 import { getMimeType } from "../../../media/mimeType";
 import { hasCompatibleServiceWorkerController } from "../../../bootstrap/serviceWorkerProtocol";

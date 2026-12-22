@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import type { Writable } from "node:stream";
-import type { EntryWriter } from "../../../../shared/backup/src/node/importStagingStore.ts";
+import type { EntryWriter } from "../../../../shared/backup/src/node/import/stagingStore.ts";
 import type { AssetEntry } from "../serverTypes.ts";
 import { keyToHex } from "./assetStorage.ts";
 
