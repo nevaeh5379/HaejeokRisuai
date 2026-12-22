@@ -276,19 +276,6 @@ async function finishRestore(
 }
 
 /**
- * Executes an async restore operation under the exclusive local-backup lock.
- * 배타 로컬 백업 잠금 아래에서 비동기 복원 작업 실행.
- *
- * @param operation - Restore operation to serialize. 직렬화할 복원 작업.
- * @returns Resolved value returned by `operation`. `operation`의 반환 값.
- */
-async function runRestore<T>(operation: () => Promise<T>): Promise<T> {
-  return await runExclusiveLocalBackupOperation("restore", async () => {
-    return await operation();
-  });
-}
-
-/**
  * Reports initial reading progress and restores a source under the exclusive lock.
  * 초기 읽기 진행률 보고 후 배타 잠금 아래에서 소스 복원.
  *
@@ -303,7 +290,9 @@ async function restoreSource(
   reportLocalBackupRestoreProgress("reading", {
     percent: progress.start,
   });
-  await runRestore(() => restoreSourceUnlocked(file, progress));
+  await runExclusiveLocalBackupOperation("restore", () =>
+    restoreSourceUnlocked(file, progress),
+  );
 }
 
 /**
@@ -327,7 +316,7 @@ export async function restoreLocalBackupFile(file: File) {
       uploadStart: 2,
       transport: new BlobUploadTransport(file),
     });
-    await runRestore(() => restorer.restore());
+    await runExclusiveLocalBackupOperation("restore", () => restorer.restore());
     return;
   }
   await restoreSource(file);
@@ -445,12 +434,105 @@ class NativeUploadTransport implements UploadTransport {
 }
 
 /**
+ * Prepared backup source and restore settings returned by a platform picker.
+ * 플랫폼 선택기가 준비한 백업 소스·복원 설정.
+ */
+interface PreparedLocalBackup {
+  /** Backup archive source to restore. 복원할 백업 아카이브 소스. */
+  source: LocalBackupSource;
+  /** Optional progress percentage range for local archive restore. 로컬 아카이브 복원용 선택적 진행률 구간. */
+  localProgress?: { start: number; end: number };
+  /** Optional pre-apply hooks for local archive restore. 로컬 아카이브 복원용 선택적 DB 적용 전 훅. */
+  localRestoreOptions?: RestoreOptions;
+  /** Optional upload start percentage for remote Node restore. 원격 Node 복원용 선택적 업로드 시작 퍼센트. */
+  uploadStart?: number;
+  /** Optional upload transport override for remote Node restore. 원격 Node 복원용 선택적 업로드 전송 전략. */
+  transport?: UploadTransport;
+  /** Optional cleanup invoked after restore completes or fails. 복원 완료·실패 후 호출할 선택적 정리 작업. */
+  release?: () => Promise<void>;
+}
+
+/**
+ * Shared flow for platform-specific local backup importers. Subclasses only
+ * implement how a backup is picked and staged; this class owns progress
+ * reporting, remote/local routing, and post-restore cleanup.
+ * 플랫폼별 로컬 백업 가져오기의 공통 흐름. 하위 클래스는 백업 선택·스테이징만 구현하고,
+ * 진행률 보고·원격/로컬 분기·복원 후 정리를 담당.
+ */
+abstract class LocalBackupImporter {
+  protected readonly remote: boolean;
+
+  /**
+   * Creates an importer configured for the current restore target.
+   * 현재 복원 대상에 맞게 설정된 가져오기 객체 생성.
+   *
+   * @param remote - Whether to restore through a remote Node server. 원격 Node 서버 복원 여부.
+   */
+  constructor(remote: boolean) {
+    this.remote = remote;
+  }
+
+  /**
+   * Runs the importer: reports selection progress, asks the subclass to pick
+   * and stage a backup, then routes it to remote or local restore.
+   * 가져오기 실행: 선택 진행률 보고, 하위 클래스의 백업 선택·스테이징 후 원격·로컬 복원 분기.
+   */
+  async run(): Promise<void> {
+    reportLocalBackupRestoreProgress("selectingSource", { percent: 0 });
+    const prepared = await this.selectBackup();
+    if (prepared === null) {
+      alertClear();
+      return;
+    }
+    try {
+      await this.restorePrepared(prepared);
+    } finally {
+      await prepared.release?.();
+    }
+  }
+
+  /**
+   * Picks a backup archive from the platform picker and stages its source.
+   * Returns `null` when the user cancels.
+   * 플랫폼 선택기에서 백업 아카이브를 선택하고 소스를 스테이징. 취소 시 `null` 반환.
+   *
+   * @returns Prepared restore data, or `null` when cancelled. 준비된 복원 데이터, 취소 시 `null`.
+   */
+  protected abstract selectBackup(): Promise<PreparedLocalBackup | null>;
+
+  /**
+   * Restores a prepared backup through the remote Node API or local restore.
+   * 원격 Node API 또는 로컬 복원으로 준비된 백업 복원.
+   *
+   * @param prepared - Prepared backup source and restore settings. 준비된 백업 소스·복원 설정.
+   */
+  private async restorePrepared(prepared: PreparedLocalBackup): Promise<void> {
+    if (this.remote) {
+      const uploadStart = prepared.uploadStart ?? 2;
+      reportLocalBackupRestoreProgress("reading", { percent: uploadStart });
+      await new NodeRestorer({
+        file: prepared.source,
+        uploadStart,
+        transport: prepared.transport,
+      }).restore();
+      return;
+    }
+    const progress = prepared.localProgress ?? DEFAULT_PROGRESS;
+    reportLocalBackupRestoreProgress("reading", { percent: progress.start });
+    await restoreSourceUnlocked(
+      prepared.source,
+      progress,
+      prepared.localRestoreOptions,
+    );
+  }
+}
+
+/**
  * Manages one Capacitor native backup import session and its progress listener.
  * Capacitor 네이티브 백업 가져오기 세션 및 진행 리스너 관리.
  */
-class NativeImportSession {
+class NativeImportSession extends LocalBackupImporter {
   private readonly plugin: NativeBackupPlugin;
-  private readonly remote: boolean;
   private activeUploadProgress: UploadProgress | null = null;
 
   /**
@@ -461,33 +543,22 @@ class NativeImportSession {
    * @param remote - Whether to upload directly to a remote Node server. 원격 Node 서버 직접 업로드 여부.
    */
   constructor(plugin: NativeBackupPlugin, remote: boolean) {
+    super(remote);
     this.plugin = plugin;
-    this.remote = remote;
   }
 
   /**
-   * Runs the native picker, routes the staged source to remote or local restore,
-   * and always releases the native session and listener.
-   * 네이티브 선택기 실행 후 원격·로컬 복원 전달. 종료 시 세션·리스너 해제.
+   * Runs the native picker under an active progress listener and always
+   * releases the listener afterward.
+   * 진행 리스너를 등록한 상태로 네이티브 선택기를 실행하고 종료 시 항상 리스너 해제.
    */
   async run(): Promise<void> {
-    reportLocalBackupRestoreProgress("selectingSource", { percent: 0 });
     const progressListener = await this.plugin.addListener(
       "importProgress",
       (event: NativeImportProgress): void => this.handleProgress(event),
     );
     try {
-      const selected = await this.plugin.openImport(
-        this.remote ? { direct: true } : undefined,
-      );
-      if (selected.cancelled) {
-        alertClear();
-        return;
-      }
-      if (!selected.id) {
-        throw new Error("Native backup import session was not created");
-      }
-      await this.restoreSelected(selected.id, Math.max(0, selected.size ?? 0));
+      await super.run();
     } finally {
       await progressListener.remove().catch(() => {});
     }
@@ -529,28 +600,42 @@ class NativeImportSession {
     }
   }
 
-  private async restoreSelected(id: string, size: number): Promise<void> {
-    const commitNativeAssets = createNativeAssetCommit(this.plugin, id);
-    try {
-      const source = createNativeImportSource(this.plugin, id, size);
-      if (this.remote) {
-        reportLocalBackupRestoreProgress("reading", { percent: 2 });
-        const restorer = new NodeRestorer({
-          file: source,
-          uploadStart: 2,
-          transport: new NativeUploadTransport(this, id),
-        });
-        await restorer.restore();
-        return;
-      }
-      reportLocalBackupRestoreProgress("reading", { percent: 50 });
-      await restoreSourceUnlocked(
-        source,
-        { start: 50, end: 90 },
-        { beforeDatabaseApply: commitNativeAssets },
-      );
-    } finally {
+  /**
+   * Opens the native picker and stages the selected backup with its commit hook.
+   * 네이티브 선택기를 열고 선택된 백업을 커밋 훅과 함께 스테이징.
+   *
+   * @returns Prepared native backup data, or `null` when cancelled. 준비된 네이티브 백업 데이터, 취소 시 `null`.
+   */
+  protected async selectBackup(): Promise<PreparedLocalBackup | null> {
+    const selected = await this.plugin.openImport(
+      this.remote ? { direct: true } : undefined,
+    );
+    if (selected.cancelled) return null;
+    if (!selected.id) {
+      throw new Error("Native backup import session was not created");
+    }
+    const id = selected.id;
+    const release = async (): Promise<void> => {
       await this.plugin.closeImport({ id }).catch(() => {});
+    };
+    try {
+      const source = createNativeImportSource(
+        this.plugin,
+        id,
+        Math.max(0, selected.size ?? 0),
+      );
+      const commitNativeAssets = createNativeAssetCommit(this.plugin, id);
+      return {
+        source,
+        localProgress: { start: 50, end: 90 },
+        localRestoreOptions: { beforeDatabaseApply: commitNativeAssets },
+        uploadStart: 2,
+        transport: new NativeUploadTransport(this, id),
+        release,
+      };
+    } catch (error) {
+      await release();
+      throw error;
     }
   }
 
@@ -588,13 +673,24 @@ function readDialogSelectedPath(value: unknown): string | null {
  * Coordinates picking a backup file via Tauri dialogs and running restore.
  * Tauri 파일 대화상자 선택 및 복원 실행.
  */
-class TauriImporter {
+class TauriImporter extends LocalBackupImporter {
   /**
-   * Opens the file dialog and restores the selected backup archive.
-   * 파일 대화상자 오픈 후 선택 아카이브 복원.
+   * Creates a Tauri backup importer for the current restore target.
+   * 현재 복원 대상에 맞는 Tauri 백업 가져오기 객체 생성.
+   *
+   * @param remote - Whether to restore through a remote Node server. 원격 Node 서버 복원 여부.
    */
-  async run(): Promise<void> {
-    reportLocalBackupRestoreProgress("selectingSource", { percent: 0 });
+  constructor(remote: boolean) {
+    super(remote);
+  }
+
+  /**
+   * Opens the Tauri file dialog and stages the selected archive as a source.
+   * Tauri 파일 대화상자를 열고 선택 아카이브를 소스로 스테이징.
+   *
+   * @returns Prepared backup source, or `null` when cancelled. 준비된 백업 소스, 취소 시 `null`.
+   */
+  protected async selectBackup(): Promise<PreparedLocalBackup | null> {
     const selected = await openDialog({
       multiple: false,
       filters: [
@@ -605,17 +701,9 @@ class TauriImporter {
       ],
     });
     const path = readDialogSelectedPath(selected);
-    if (path === null) {
-      alertClear();
-      return;
-    }
-    reportLocalBackupRestoreProgress("reading", { percent: 2 });
+    if (path === null) return null;
     const source = await openTauriSource(path);
-    if (usesRemoteBackupApi(forageStorage.realStorage)) {
-      await new NodeRestorer({ file: source }).restore();
-      return;
-    }
-    await restoreSourceUnlocked(source);
+    return { source };
   }
 }
 
@@ -710,12 +798,16 @@ export async function LoadLocalBackup(): Promise<void> {
         nativeBackup,
         usesRemoteBackupApi(forageStorage.realStorage),
       );
-      await runRestore(() => session.run());
+      await runExclusiveLocalBackupOperation("restore", () => session.run());
       return;
     }
     if (isTauri) {
-      const importer = new TauriImporter();
-      await runRestore(() => importer.run());
+      const importer = new TauriImporter(
+        usesRemoteBackupApi(forageStorage.realStorage),
+      );
+      await runExclusiveLocalBackupOperation("restore", () =>
+        importer.run(),
+      );
       return;
     }
     new BrowserFilePicker(reportLoadFailure).open();
