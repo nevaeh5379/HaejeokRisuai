@@ -5,16 +5,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createBackupContainerEntryHeader } from "../../shared/backup/src/containerStream.ts";
 import type { LegacyBackupSqlRecord } from "../../shared/backup/src/legacyRecords.ts";
 import {
-  LocalBackupImportService,
-  type LocalBackupImportAdapter,
-  type LocalBackupImportPreparedState,
-  type LocalBackupImportRestoreResult,
-  type LocalBackupImportRestoreSession,
+  BackupImportService,
+  type ImportAdapter,
+  type PreparedRestore,
+  type RestoreResult,
+  type RestoreSession,
 } from "../../shared/backup/src/node/importService.ts";
 import { LocalBackupImportJobStore } from "../../shared/backup/src/node/importJobStore.ts";
 import {
-  BackupImportStagingStore,
-  type BackupImportEntryWriter,
+  StagingStore,
+  type EntryWriter,
 } from "../../shared/backup/src/node/importStagingStore.ts";
 import { encodeLegacyBackupDatabase } from "../../shared/backup/src/node/legacyFormat.ts";
 import { Fragment, Manifest } from "../../shared/backup/src/stream/databaseBackup.ts";
@@ -50,11 +50,11 @@ async function* iterateBytes(
   }
 }
 
-class MemoryRestoreSession implements LocalBackupImportRestoreSession {
+class MemoryRestoreSession implements RestoreSession {
   readonly records: LegacyBackupSqlRecord[] = [];
   readonly coldStorage = new Map<string, unknown>();
   readonly assets = new Map<string, Uint8Array>();
-  completed: LocalBackupImportPreparedState | null = null;
+  completed: PreparedRestore | null = null;
   aborted = false;
 
   stageDatabaseRecords(records: readonly LegacyBackupSqlRecord[]): Promise<void> {
@@ -67,7 +67,7 @@ class MemoryRestoreSession implements LocalBackupImportRestoreSession {
     return Promise.resolve();
   }
 
-  openAsset(key: string): Promise<BackupImportEntryWriter> {
+  openAsset(key: string): Promise<EntryWriter> {
     const chunks: Uint8Array[] = [];
     const assets = this.assets;
     return Promise.resolve({
@@ -93,9 +93,7 @@ class MemoryRestoreSession implements LocalBackupImportRestoreSession {
     });
   }
 
-  complete(
-    prepared: LocalBackupImportPreparedState,
-  ): Promise<LocalBackupImportRestoreResult> {
+  complete(prepared: PreparedRestore): Promise<RestoreResult> {
     this.completed = prepared;
     return Promise.resolve({
       revision: 1,
@@ -109,10 +107,10 @@ class MemoryRestoreSession implements LocalBackupImportRestoreSession {
   }
 }
 
-class MemoryRestoreAdapter implements LocalBackupImportAdapter {
+class MemoryRestoreAdapter implements ImportAdapter {
   readonly sessions: MemoryRestoreSession[] = [];
 
-  beginRestore(): Promise<LocalBackupImportRestoreSession> {
+  beginRestore(): Promise<RestoreSession> {
     const session = new MemoryRestoreSession();
     this.sessions.push(session);
     return Promise.resolve(session);
@@ -124,10 +122,10 @@ const tempRoots: string[] = [];
 async function createServiceFixture() {
   const root = await mkdtemp(join(tmpdir(), "risu-backup-import-"));
   tempRoots.push(root);
-  const staging = new BackupImportStagingStore(root);
+  const staging = new StagingStore(root);
   const jobs = new LocalBackupImportJobStore();
   const adapter = new MemoryRestoreAdapter();
-  const service = new LocalBackupImportService(jobs, staging, adapter);
+  const service = new BackupImportService(jobs, staging, adapter);
   return { root, service, adapter };
 }
 
@@ -167,7 +165,7 @@ async function buildStreamingFixture() {
   return { coldKey, archive };
 }
 
-describe("LocalBackupImportService", () => {
+describe("BackupImportService", () => {
   it("imports a streaming backup container and cleans up staging", async () => {
     const { root, service, adapter } = await createServiceFixture();
     const { coldKey, archive } = await buildStreamingFixture();

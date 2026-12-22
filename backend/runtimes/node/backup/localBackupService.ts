@@ -9,16 +9,14 @@ import { LocalBackupExportService } from "../../../../shared/backup/src/node/exp
 import {
   LocalBackupImportJobStore,
 } from "../../../../shared/backup/src/node/importJobStore.ts";
-import {
-  BackupImportStagingStore,
-} from "../../../../shared/backup/src/node/importStagingStore.ts";
+import { StagingStore } from "../../../../shared/backup/src/node/importStagingStore.ts";
 import {
   BackupImportUploadStore,
 } from "../../../../shared/backup/src/node/importUploadStore.ts";
 import {
-  LocalBackupImportService,
-  type LocalBackupImportAdapter,
-  type LocalBackupImportRestoreSession,
+  BackupImportService,
+  type ImportAdapter,
+  type RestoreSession,
 } from "../../../../shared/backup/src/node/importService.ts";
 import {
   decodeStorageSyncValue,
@@ -342,7 +340,7 @@ async function finalizeLocalBackupDatabaseStreamSession(
   return response;
 }
 
-interface NodeBackupRestoreAdapterDeps {
+interface RestoreAdapterDeps {
   storageRuntime: StorageRuntime;
   assetStorageManager: AssetStorageManager;
   assetCatalog: AssetCatalogService;
@@ -354,7 +352,7 @@ interface NodeBackupRestoreAdapterDeps {
  * Node runtime restore session backed by SQL restore staging and batched asset catalog writes.
  * SQL 복원 스테이징과 배치 에셋 카탈로그 쓰기를 사용하는 Node 런타임 복원 세션입니다.
  */
-class NodeBackupRestoreSession implements LocalBackupImportRestoreSession {
+class ServerRestoreSession implements RestoreSession {
   private readonly sqlStorage: ServerSqlStorage;
   private readonly catalog: ReturnType<typeof createAssetCatalogBatch>;
   private readonly assetStorageManager: AssetStorageManager;
@@ -454,21 +452,21 @@ class NodeBackupRestoreSession implements LocalBackupImportRestoreSession {
 }
 
 /**
- * Factory adapter that opens {@link NodeBackupRestoreSession} instances for backup imports.
- * 백업 가져오기용 {@link NodeBackupRestoreSession} 인스턴스를 여는 팩토리 어댑터입니다.
+ * Factory adapter that opens {@link ServerRestoreSession} instances for backup imports.
+ * 백업 가져오기용 {@link ServerRestoreSession} 인스턴스를 여는 팩토리 어댑터입니다.
  */
-class NodeBackupRestoreAdapter implements LocalBackupImportAdapter {
-  private readonly deps: NodeBackupRestoreAdapterDeps;
+class ServerRestoreAdapter implements ImportAdapter {
+  private readonly deps: RestoreAdapterDeps;
 
-  constructor(deps: NodeBackupRestoreAdapterDeps) {
+  constructor(deps: RestoreAdapterDeps) {
     this.deps = deps;
   }
 
   /**
-   * Resets any stale restore state and opens a fresh {@link NodeBackupRestoreSession}.
-   * 이전 복원 상태를 초기화하고 새 {@link NodeBackupRestoreSession}을 엽니다.
+   * Resets any stale restore state and opens a fresh {@link ServerRestoreSession}.
+   * 이전 복원 상태를 초기화하고 새 {@link ServerRestoreSession}을 엽니다.
    */
-  async beginRestore(): Promise<LocalBackupImportRestoreSession> {
+  async beginRestore(): Promise<RestoreSession> {
     const sqlStorage = this.deps.storageRuntime.getStorage();
     await sqlStorage.restore.abort();
     await sqlStorage.restore.begin({
@@ -480,7 +478,7 @@ class NodeBackupRestoreAdapter implements LocalBackupImportAdapter {
       (entries) =>
         this.deps.assetCatalog.upsertEntries(entries, { throwOnError: true }),
     );
-    return new NodeBackupRestoreSession(
+    return new ServerRestoreSession(
       sqlStorage,
       catalog,
       this.deps.assetStorageManager,
@@ -550,7 +548,7 @@ function createImportStores(savePath: string) {
   const importJobs = new LocalBackupImportJobStore();
   const importStagingRoot = path.join(savePath, "__local_backup_import");
   fsSync.rmSync(importStagingRoot, { recursive: true, force: true });
-  const importStaging = new BackupImportStagingStore(importStagingRoot);
+  const importStaging = new StagingStore(importStagingRoot);
   const importUploadRoot = path.join(savePath, "__local_backup_import_upload");
   fsSync.rmSync(importUploadRoot, { recursive: true, force: true });
   const importUploads = new BackupImportUploadStore(importUploadRoot);
@@ -559,7 +557,7 @@ function createImportStores(savePath: string) {
 
 /** Builds the route facade from the assembled stores. 조립된 저장소에서 라우트 파사드를 생성한다. */
 function createLocalBackupFacade(parts: {
-  localBackupImportService: LocalBackupImportService;
+  localBackupImportService: BackupImportService;
   exportService: LocalBackupExportService;
   exportDeps: LocalBackupExportStreamDependencies;
   databaseStreamStore: ReturnType<typeof createDatabaseStreamStore>;
@@ -644,10 +642,10 @@ export function createLocalBackupService(
     finalizeGate: deps.finalizeGate,
   };
   const broadcastProgress = createProgressBroadcaster(deps.realtime);
-  const localBackupImportService = new LocalBackupImportService(
+  const importService = new BackupImportService(
     stores.importJobs,
     stores.importStaging,
-    new NodeBackupRestoreAdapter({
+    new ServerRestoreAdapter({
       storageRuntime,
       assetStorageManager,
       assetCatalog,
@@ -659,7 +657,7 @@ export function createLocalBackupService(
     { uploads: stores.importUploads, onProgress: broadcastProgress },
   );
   return createLocalBackupFacade({
-    localBackupImportService,
+    localBackupImportService: importService,
     exportService,
     exportDeps,
     databaseStreamStore,

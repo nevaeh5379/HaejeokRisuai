@@ -6,68 +6,68 @@ import type {
 } from "../api.ts";
 import type { LegacyBackupSqlRecord } from "../legacyRecords.ts";
 import {
-  ActiveBackupImport,
-  type BackupImportProgressReporter,
-  type BackupImportProgressUpdate,
-  type BackupImportSourceKind,
+  ActiveImport,
+  type ImportSourceKind,
+  type ProgressReporter,
+  type ProgressUpdate,
 } from "./activeImport.ts";
 import {
   LocalBackupImportJobError,
   LocalBackupImportJobStore,
 } from "./importJobStore.ts";
 import {
-  BackupImportStagingStore,
-  type BackupImportEntryWriter,
+  StagingStore,
+  type EntryWriter,
 } from "./importStagingStore.ts";
 import {
   BackupImportUploadError,
   BackupImportUploadStore,
 } from "./importUploadStore.ts";
 
-const DEFAULT_IMPORT_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
-const DEFAULT_MAX_ACTIVE_IMPORTS = 1;
+const DEFAULT_IDLE_MS = 60 * 60 * 1000;
+const DEFAULT_MAX_ACTIVE = 1;
 
-export interface LocalBackupImportRestoreResult {
+export interface RestoreResult {
   revision?: number;
   recordCount?: number;
 }
 
-export interface LocalBackupImportPreparedState {
+export interface PreparedRestore {
   sourceRevision: number;
   databaseRecordCount: number;
 }
 
-export interface LocalBackupImportFinalizeProgress {
+export interface FinalizeProgress {
   phase: "applying" | "committing";
   current: number;
   total: number;
   detail?: string;
 }
 
-export interface LocalBackupImportRestoreSession {
+export interface RestoreSession {
   stageDatabaseRecords(
     records: readonly LegacyBackupSqlRecord[],
   ): Promise<void>;
   stageColdStorage(key: string, value: unknown): Promise<void>;
-  openAsset(key: string, size: number): Promise<BackupImportEntryWriter>;
+  openAsset(key: string, size: number): Promise<EntryWriter>;
   complete(
-    prepared: LocalBackupImportPreparedState,
+    prepared: PreparedRestore,
     sourceClientId: unknown,
-    onProgress?: (progress: LocalBackupImportFinalizeProgress) => void,
-  ): Promise<LocalBackupImportRestoreResult>;
+    onProgress?: (progress: FinalizeProgress) => void,
+  ): Promise<RestoreResult>;
   abort(): Promise<void>;
 }
 
-export interface LocalBackupImportAdapter {
-  beginRestore(id: string): Promise<LocalBackupImportRestoreSession>;
+export interface ImportAdapter {
+  beginRestore(id: string): Promise<RestoreSession>;
 }
 
-export interface LocalBackupImportRequestOptions {
+export interface ImportOptions {
   totalBytes?: number;
   sourceClientId?: unknown;
 }
 
-interface LocalBackupImportServiceOptions {
+interface ImportServiceOptions {
   uploads?: BackupImportUploadStore;
   idleTimeoutMs?: number;
   maxActiveImports?: number;
@@ -79,12 +79,12 @@ interface LocalBackupImportServiceOptions {
 
 /**
  * Coordinates backup import jobs, idle expiry, chunked uploads, and finalization
- * while delegating per-job entry staging to {@link ActiveBackupImport}.
- * 작업별 엔트리 스테이징은 {@link ActiveBackupImport}에 위임하면서 백업 가져오기
+ * while delegating per-job entry staging to {@link ActiveImport}.
+ * 작업별 엔트리 스테이징은 {@link ActiveImport}에 위임하면서 백업 가져오기
  * 작업, 유휴 만료, 청크 업로드 및 최종화를 조율합니다.
  */
-export class LocalBackupImportService implements BackupImportProgressReporter {
-  private readonly active = new Map<string, Promise<ActiveBackupImport>>();
+export class BackupImportService implements ProgressReporter {
+  private readonly active = new Map<string, Promise<ActiveImport>>();
   private readonly finalizations = new Map<
     string,
     Promise<LocalBackupImportJobCompletion>
@@ -101,29 +101,27 @@ export class LocalBackupImportService implements BackupImportProgressReporter {
   ) => void;
 
   readonly jobs: LocalBackupImportJobStore;
-  readonly staging: BackupImportStagingStore;
-  private readonly adapter: LocalBackupImportAdapter;
+  readonly staging: StagingStore;
+  private readonly adapter: ImportAdapter;
   readonly uploads?: BackupImportUploadStore;
 
   constructor(
     jobs: LocalBackupImportJobStore,
-    staging: BackupImportStagingStore,
-    adapter: LocalBackupImportAdapter,
-    options: LocalBackupImportServiceOptions = {},
+    staging: StagingStore,
+    adapter: ImportAdapter,
+    options: ImportServiceOptions = {},
   ) {
     this.jobs = jobs;
     this.staging = staging;
     this.adapter = adapter;
     this.uploads = options.uploads;
     this.onProgress = options.onProgress;
-    this.idleTimeoutMs =
-      options.idleTimeoutMs ?? DEFAULT_IMPORT_IDLE_TIMEOUT_MS;
+    this.idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_IDLE_MS;
     if (!Number.isSafeInteger(this.idleTimeoutMs) || this.idleTimeoutMs <= 0) {
       throw new TypeError("Local backup import idle timeout must be positive");
     }
 
-    this.maxActiveImports =
-      options.maxActiveImports ?? DEFAULT_MAX_ACTIVE_IMPORTS;
+    this.maxActiveImports = options.maxActiveImports ?? DEFAULT_MAX_ACTIVE;
     if (
       !Number.isSafeInteger(this.maxActiveImports) ||
       this.maxActiveImports <= 0
@@ -161,7 +159,7 @@ export class LocalBackupImportService implements BackupImportProgressReporter {
    * Records a progress snapshot emitted by an active import and notifies listeners.
    * 활성 가져오기가 방출한 진행률 스냅샷을 기록하고 리스너에 알립니다.
    */
-  reportProgress(update: BackupImportProgressUpdate): void {
+  reportProgress(update: ProgressUpdate): void {
     this.jobs.updateProgress(update.id, {
       stage: update.stage,
       current: Math.max(0, update.current),
@@ -234,10 +232,10 @@ export class LocalBackupImportService implements BackupImportProgressReporter {
   private async createActive(
     id: string,
     totalBytes: number,
-    sourceKind: BackupImportSourceKind,
-  ): Promise<ActiveBackupImport> {
+    sourceKind: ImportSourceKind,
+  ): Promise<ActiveImport> {
     const restore = await this.adapter.beginRestore(id);
-    return await ActiveBackupImport.open({
+    return await ActiveImport.open({
       id,
       restore,
       staging: this.staging,
@@ -250,8 +248,8 @@ export class LocalBackupImportService implements BackupImportProgressReporter {
   private async activeImport(
     id: string,
     totalBytes: number,
-    sourceKind: BackupImportSourceKind,
-  ): Promise<ActiveBackupImport> {
+    sourceKind: ImportSourceKind,
+  ): Promise<ActiveImport> {
     let active = this.active.get(id);
     if (!active) {
       if (this.active.size >= this.maxActiveImports) {
@@ -263,7 +261,7 @@ export class LocalBackupImportService implements BackupImportProgressReporter {
       active = this.createActive(id, totalBytes, sourceKind);
       this.active.set(id, active);
     }
-    let resolved: ActiveBackupImport;
+    let resolved: ActiveImport;
     try {
       resolved = await active;
     } catch (error) {
@@ -319,7 +317,7 @@ export class LocalBackupImportService implements BackupImportProgressReporter {
   async importStream(
     id: string,
     chunks: AsyncIterable<Uint8Array>,
-    options: LocalBackupImportRequestOptions = {},
+    options: ImportOptions = {},
   ): Promise<LocalBackupImportJobCompletion> {
     const totalBytes = Math.max(0, options.totalBytes ?? 0);
     this.beginUpload(id, totalBytes);
@@ -393,7 +391,7 @@ export class LocalBackupImportService implements BackupImportProgressReporter {
 
   private async finalizeUploadOnce(
     id: string,
-    options: Pick<LocalBackupImportRequestOptions, "sourceClientId"> = {},
+    options: Pick<ImportOptions, "sourceClientId"> = {},
   ): Promise<LocalBackupImportJobCompletion> {
     if (!this.uploads) {
       throw new Error("Chunked local backup uploads are not configured");
@@ -427,7 +425,7 @@ export class LocalBackupImportService implements BackupImportProgressReporter {
 
   async finalizeUpload(
     id: string,
-    options: Pick<LocalBackupImportRequestOptions, "sourceClientId"> = {},
+    options: Pick<ImportOptions, "sourceClientId"> = {},
   ): Promise<LocalBackupImportJobCompletion> {
     this.clearIdleTimer(id);
     const existing = this.finalizations.get(id);

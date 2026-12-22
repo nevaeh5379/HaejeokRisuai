@@ -17,13 +17,13 @@ import { decodeLegacyBackupDatabase } from "./legacyFormat.ts";
 import {
   BACKUP_IMPORT_MAX_LEGACY_DATABASE_ENTRY_BYTES,
   BACKUP_IMPORT_MAX_NATIVE_DATABASE_ENTRY_BYTES,
-  type BackupImportEntryWriter,
-  type BackupImportReadProgress,
-  type BackupImportStagingStore,
-  type BackupImportStreamConsumer,
-  type BackupImportStreamSession,
-  type BufferedBackupEntry,
-  type StreamedBackupEntry,
+  type BufferedEntry,
+  type EntryWriter,
+  type ReadProgress,
+  type StagingSession,
+  type StagingStore,
+  type StreamConsumer,
+  type StreamedEntry,
 } from "./importStagingStore.ts";
 import { ValidatingInlayWriter } from "./importInlayWriter.ts";
 import {
@@ -32,16 +32,16 @@ import {
 } from "./importRecordValidation.ts";
 import { validateDatabase } from "./importDatabaseValidation.ts";
 import type {
-  LocalBackupImportFinalizeProgress,
-  LocalBackupImportRestoreResult,
-  LocalBackupImportRestoreSession,
+  FinalizeProgress,
+  RestoreResult,
+  RestoreSession,
 } from "./importService.ts";
 
-const DATABASE_STAGE_BATCH_RECORDS = 64;
+const STAGE_BATCH_SIZE = 64;
 
-export type BackupImportSourceKind = "direct" | "chunked";
+export type ImportSourceKind = "direct" | "chunked";
 
-export interface BackupImportProgressUpdate {
+export interface ProgressUpdate {
   id: string;
   stage: LocalBackupImportProgress["stage"];
   current: number;
@@ -50,37 +50,35 @@ export interface BackupImportProgressUpdate {
 }
 
 /**
- * Receives normalized progress updates produced by an {@link ActiveBackupImport}.
- * {@link ActiveBackupImport}가 생성한 정규화된 진행률 업데이트를 수신합니다.
+ * Receives normalized progress updates produced by an {@link ActiveImport}.
+ * {@link ActiveImport}가 생성한 정규화된 진행률 업데이트를 수신합니다.
  */
-export interface BackupImportProgressReporter {
-  reportProgress(update: BackupImportProgressUpdate): void;
+export interface ProgressReporter {
+  reportProgress(update: ProgressUpdate): void;
 }
 
-export interface ActiveBackupImportOpenParams {
+export interface OpenImportParams {
   id: string;
-  restore: LocalBackupImportRestoreSession;
-  staging: BackupImportStagingStore;
-  sourceKind: BackupImportSourceKind;
+  restore: RestoreSession;
+  staging: StagingStore;
+  sourceKind: ImportSourceKind;
   totalBytes: number;
-  progress: BackupImportProgressReporter;
+  progress: ProgressReporter;
 }
 
 /** Decoded legacy database view; only the cold-storage slot needs a record view. */
-interface ImportLegacyDatabase {
+interface LegacyDatabase {
   pluginCustomStorage?: JsonObject;
 }
 
-function parseImportLegacyDatabase(
-  value: unknown,
-): ImportLegacyDatabase | null {
+function asLegacyDatabase(value: unknown): LegacyDatabase | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
   }
   return value;
 }
 
-function createInitialDatabaseState(): DatabaseImportState {
+function initDbState(): DatabaseImportState {
   return {
     mode: "unknown",
     expectedFragmentIndex: 1,
@@ -94,45 +92,43 @@ function createInitialDatabaseState(): DatabaseImportState {
 /**
  * Owns the staging parser, database validation state, and entry handlers for
  * one active Node backup import job. Passing `this` directly as the
- * {@link BackupImportStreamConsumer} removes deferred closure indirection.
+ * {@link StreamConsumer} removes deferred closure indirection.
  * 단일 활성 Node 백업 가져오기 작업의 스테이징 파서, 데이터베이스 검증 상태 및
- * 엔트리 핸들러를 소유합니다. `this`를 {@link BackupImportStreamConsumer}로 직접
+ * 엔트리 핸들러를 소유합니다. `this`를 {@link StreamConsumer}로 직접
  * 전달해 지연 클로저 간접 참조를 제거합니다.
  */
-export class ActiveBackupImport implements BackupImportStreamConsumer {
+export class ActiveImport implements StreamConsumer {
   readonly id: string;
-  readonly sourceKind: BackupImportSourceKind;
-  private readonly restore: LocalBackupImportRestoreSession;
-  private readonly progress: BackupImportProgressReporter;
+  readonly sourceKind: ImportSourceKind;
+  private readonly restore: RestoreSession;
+  private readonly progress: ProgressReporter;
   private readonly database: DatabaseImportState;
   private readonly coldEntries = new Map<string, string>();
-  private deferredLegacy: BufferedBackupEntry | undefined;
-  private parser: BackupImportStreamSession | null = null;
+  private deferredDb: BufferedEntry | undefined;
+  private parser: StagingSession | null = null;
   private finalizing = false;
 
   private constructor(
     id: string,
-    restore: LocalBackupImportRestoreSession,
-    sourceKind: BackupImportSourceKind,
-    progress: BackupImportProgressReporter,
+    restore: RestoreSession,
+    sourceKind: ImportSourceKind,
+    progress: ProgressReporter,
   ) {
     this.id = id;
     this.restore = restore;
     this.sourceKind = sourceKind;
     this.progress = progress;
-    this.database = createInitialDatabaseState();
+    this.database = initDbState();
   }
 
   /**
-   * Opens a staging session bound directly to a new {@link ActiveBackupImport}.
+   * Opens a staging session bound directly to a new {@link ActiveImport}.
    * Aborts the restore session if creating the staging session fails.
-   * 새 {@link ActiveBackupImport}에 직접 바인딩된 스테이징 세션을 엽니다.
+   * 새 {@link ActiveImport}에 직접 바인딩된 스테이징 세션을 엽니다.
    * 스테이징 세션 생성에 실패하면 복원 세션을 중단합니다.
    */
-  static async open(
-    params: ActiveBackupImportOpenParams,
-  ): Promise<ActiveBackupImport> {
-    const instance = new ActiveBackupImport(
+  static async open(params: OpenImportParams): Promise<ActiveImport> {
+    const instance = new ActiveImport(
       params.id,
       params.restore,
       params.sourceKind,
@@ -171,9 +167,7 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
    * Finishes parsing, validates staged records, and commits the restore session.
    * 파싱을 마치고 스테이징된 레코드를 검증한 뒤 복원 세션을 커밋합니다.
    */
-  async complete(
-    sourceClientId: unknown,
-  ): Promise<LocalBackupImportRestoreResult> {
+  async complete(sourceClientId: unknown): Promise<RestoreResult> {
     this.finalizing = true;
     await this.requireParser().finish();
     const prepared = validateDatabase(this.database);
@@ -188,14 +182,13 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
     return await this.restore.complete(
       prepared,
       sourceClientId,
-      (finalizeProgress: LocalBackupImportFinalizeProgress): void => {
+      (p: FinalizeProgress): void => {
         this.progress.reportProgress({
           id: this.id,
-          stage:
-            finalizeProgress.phase === "committing" ? "finalizing" : "database",
-          current: finalizeProgress.current,
-          total: finalizeProgress.total,
-          detail: finalizeProgress.detail,
+          stage: p.phase === "committing" ? "finalizing" : "database",
+          current: p.current,
+          total: p.total,
+          detail: p.detail,
         });
       },
     );
@@ -215,8 +208,8 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
    * 모든 콜드 스토리지 엔트리가 도착한 뒤 지연된 레거시 데이터베이스를 해석합니다.
    */
   async onBeforeFinish(): Promise<void> {
-    if (this.deferredLegacy) {
-      await this.stageLegacyDatabase(this.deferredLegacy);
+    if (this.deferredDb) {
+      await this.stageLegacyDatabase(this.deferredDb);
     }
   }
 
@@ -224,9 +217,7 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
    * Opens a streaming destination for an asset or validated inlay entry.
    * 에셋 또는 검증된 인레이 엔트리를 위한 스트리밍 대상을 엽니다.
    */
-  async openAssetEntry(
-    entry: StreamedBackupEntry,
-  ): Promise<BackupImportEntryWriter> {
+  async openAssetEntry(entry: StreamedEntry): Promise<EntryWriter> {
     if (entry.kind === "inlay") {
       const destination = await this.restore.openAsset(entry.name, entry.size);
       this.progress.reportProgress({
@@ -254,16 +245,16 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
    * Stages a buffered database, database stream, or cold-storage entry.
    * 버퍼링된 데이터베이스, 데이터베이스 스트림, 또는 콜드 스토리지 엔트리를 스테이징합니다.
    */
-  async consumeBufferedEntry(entry: BufferedBackupEntry): Promise<void> {
+  async consumeBufferedEntry(entry: BufferedEntry): Promise<void> {
     switch (entry.kind) {
       case "database":
         await this.stageLegacyDatabase(entry);
         return;
       case "databaseStream":
-        await this.stageDatabaseStreamEntry(entry);
+        await this.stageStreamEntry(entry);
         return;
       case "coldStorage":
-        await this.stageColdStorageEntry(entry);
+        await this.stageColdEntry(entry);
         return;
       case "inlay":
         throw new Error("Inlay entries must use the streaming destination");
@@ -276,7 +267,7 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
    * Forwards byte read progress from the staging parser session.
    * 스테이징 파서 세션의 바이트 읽기 진행률을 전달합니다.
    */
-  onReadProgress(progress: BackupImportReadProgress): void {
+  onReadProgress(progress: ReadProgress): void {
     const stage = this.sourceKind === "direct" ? "reading" : "uploading";
     this.progress.reportProgress({
       id: this.id,
@@ -287,7 +278,7 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
     });
   }
 
-  private requireParser(): BackupImportStreamSession {
+  private requireParser(): StagingSession {
     if (!this.parser) {
       throw new Error("Import session is not ready");
     }
@@ -299,15 +290,8 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
     detail: string,
   ): Promise<void> {
     const baseRecordCount = this.database.recordCount - records.length;
-    for (
-      let offset = 0;
-      offset < records.length;
-      offset += DATABASE_STAGE_BATCH_RECORDS
-    ) {
-      const batch = records.slice(
-        offset,
-        offset + DATABASE_STAGE_BATCH_RECORDS,
-      );
+    for (let offset = 0; offset < records.length; offset += STAGE_BATCH_SIZE) {
+      const batch = records.slice(offset, offset + STAGE_BATCH_SIZE);
       await this.restore.stageDatabaseRecords(batch);
       this.progress.reportProgress({
         id: this.id,
@@ -320,10 +304,8 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
     }
   }
 
-  private async decodeLegacyDatabaseEntry(
-    entry: BufferedBackupEntry,
-  ): Promise<ImportLegacyDatabase> {
-    const decoded = parseImportLegacyDatabase(
+  private async decodeLegacyDb(entry: BufferedEntry): Promise<LegacyDatabase> {
+    const decoded = asLegacyDatabase(
       decodeLegacyBackupDatabase(
         new Uint8Array(await fs.readFile(entry.filePath)),
         {
@@ -337,14 +319,14 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
     return decoded;
   }
 
-  private async deferLegacyEntry(entry: BufferedBackupEntry): Promise<void> {
+  private async deferLegacyEntry(entry: BufferedEntry): Promise<void> {
     const retained = `${entry.filePath}.${entry.index}.upstream`;
     await fs.rename(entry.filePath, retained);
-    this.deferredLegacy = { ...entry, filePath: retained };
+    this.deferredDb = { ...entry, filePath: retained };
   }
 
-  private async restoreUpstreamColdStorage(
-    decoded: ImportLegacyDatabase,
+  private async restorePluginCold(
+    decoded: LegacyDatabase,
     pluginStorage: JsonObject,
   ): Promise<void> {
     decoded.pluginCustomStorage = await restoreUpstreamPluginStorage(
@@ -370,16 +352,14 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
     });
   }
 
-  private async stageLegacyRecords(
-    decoded: ImportLegacyDatabase,
-  ): Promise<void> {
+  private async stageLegacyRecords(decoded: LegacyDatabase): Promise<void> {
     const batch: LegacyBackupSqlRecord[] = [];
     for (const record of iterateLegacyBackupSqlRecords(decoded, {
       sourceRevision: 0,
       idFactory: randomUUID,
     })) {
       batch.push(record);
-      if (batch.length < DATABASE_STAGE_BATCH_RECORDS) continue;
+      if (batch.length < STAGE_BATCH_SIZE) continue;
       await this.stageRecordBatch(batch);
       batch.length = 0;
     }
@@ -389,15 +369,13 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
     }
   }
 
-  private async stageLegacyDatabase(
-    entry: BufferedBackupEntry,
-  ): Promise<void> {
-    if (this.database.mode !== "unknown" && this.deferredLegacy !== entry) {
+  private async stageLegacyDatabase(entry: BufferedEntry): Promise<void> {
+    if (this.database.mode !== "unknown" && this.deferredDb !== entry) {
       throw new Error("Backup mixes or duplicates database formats");
     }
 
     this.database.mode = "legacy";
-    const decoded = await this.decodeLegacyDatabaseEntry(entry);
+    const decoded = await this.decodeLegacyDb(entry);
     const pluginStorage = decoded.pluginCustomStorage;
     if (
       pluginStorage &&
@@ -407,14 +385,12 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
         await this.deferLegacyEntry(entry);
         return;
       }
-      await this.restoreUpstreamColdStorage(decoded, pluginStorage);
+      await this.restorePluginCold(decoded, pluginStorage);
     }
     await this.stageLegacyRecords(decoded);
   }
 
-  private async stageDatabaseStreamEntry(
-    entry: BufferedBackupEntry,
-  ): Promise<void> {
+  private async stageStreamEntry(entry: BufferedEntry): Promise<void> {
     if (this.database.mode === "legacy") {
       throw new Error("Backup mixes legacy and streaming database formats");
     }
@@ -476,9 +452,7 @@ export class ActiveBackupImport implements BackupImportStreamConsumer {
     this.database.expectedFragmentIndex++;
   }
 
-  private async stageColdStorageEntry(
-    entry: BufferedBackupEntry,
-  ): Promise<void> {
+  private async stageColdEntry(entry: BufferedEntry): Promise<void> {
     const key = getColdStorageBackupKey(entry.name);
     if (!key) {
       throw new Error(`Invalid cold storage backup entry '${entry.name}'`);

@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import type { Writable } from "node:stream";
-import type { BackupImportEntryWriter } from "../../../../shared/backup/src/node/importStagingStore.ts";
+import type { EntryWriter } from "../../../../shared/backup/src/node/importStagingStore.ts";
 import type { AssetEntry } from "../serverTypes.ts";
 import { keyToHex } from "./assetStorage.ts";
 
@@ -20,7 +20,7 @@ export function openDirectRestoreAsset(
   key: string,
   expectedSize: number,
   onStored: (entry: AssetEntry) => Promise<void>,
-): Promise<BackupImportEntryWriter> {
+): Promise<EntryWriter> {
   if (!Number.isSafeInteger(expectedSize) || expectedSize < 0) {
     throw new Error("Asset restore entry size is invalid");
   }

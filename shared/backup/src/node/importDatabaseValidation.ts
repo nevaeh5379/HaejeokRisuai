@@ -1,5 +1,5 @@
 import type { Manifest } from "../stream/databaseBackup.ts";
-import type { LocalBackupImportPreparedState } from "./importService.ts";
+import type { PreparedRestore } from "./importService.ts";
 import {
   parseBackupRecordType,
   type DatabaseImportState,
@@ -8,7 +8,7 @@ import {
 function preparedState(
   sourceRevision: number,
   recordCount: number,
-): LocalBackupImportPreparedState {
+): PreparedRestore {
   return { sourceRevision, databaseRecordCount: recordCount };
 }
 
@@ -47,7 +47,7 @@ function requireStateCountMatches(
 function validateStreamDatabase(
   state: DatabaseImportState,
   sourceRevision: number,
-): LocalBackupImportPreparedState {
+): PreparedRestore {
   const manifest = state.manifest;
   if (!manifest) throw new Error("Streaming backup manifest is missing");
   const fragments = state.expectedFragmentIndex - 1;
@@ -69,7 +69,7 @@ function validateStreamDatabase(
 
 export function validateDatabase(
   state: DatabaseImportState,
-): LocalBackupImportPreparedState {
+): PreparedRestore {
   if (state.mode === "unknown" || state.recordCount === 0) {
     throw new Error("Backup does not contain a database entry");
   }

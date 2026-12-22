@@ -20,19 +20,19 @@ export const BACKUP_IMPORT_MAX_NATIVE_DATABASE_ENTRY_BYTES = 64 * 1024 * 1024;
 export const BACKUP_IMPORT_MAX_COLD_STORAGE_ENTRY_BYTES = 64 * 1024 * 1024;
 export const BACKUP_IMPORT_MAX_LEGACY_DATABASE_ENTRY_BYTES = 256 * 1024 * 1024;
 
-export interface StreamedBackupEntry {
+export interface StreamedEntry {
   index: number;
   name: string;
   size: number;
   kind: SupportedEntryKind;
 }
 
-export interface BufferedBackupEntry extends StreamedBackupEntry {
+export interface BufferedEntry extends StreamedEntry {
   filePath: string;
 }
 
-/** @deprecated Import execution uses BackupImportStreamSession. */
-export type StagedBackupEntry = BufferedBackupEntry;
+/** @deprecated Import execution uses StagingSession. */
+export type StagedBackupEntry = BufferedEntry;
 
 /** @deprecated Kept only for the pure import-plan compatibility helper. */
 export interface StagedBackupContainer {
@@ -41,13 +41,13 @@ export interface StagedBackupContainer {
   ignoredExtensionEntries: number;
 }
 
-export interface BackupImportEntryWriter {
+export interface EntryWriter {
   write(chunk: Uint8Array): Promise<void>;
   close(): Promise<void>;
   abort(): Promise<void>;
 }
 
-export interface BackupImportReadProgress {
+export interface ReadProgress {
   bytesRead: number;
   totalBytes: number;
   entryName?: string;
@@ -57,24 +57,24 @@ export interface BackupImportReadProgress {
  * Consumer port that receives streamed assets and buffered entries from one staging session.
  * 단일 스테이징 세션에서 스트리밍된 에셋과 버퍼링된 엔트리를 수신하는 컨슈머 포트입니다.
  */
-export interface BackupImportStreamConsumer {
+export interface StreamConsumer {
   /** Resolve references between entries before scratch files are removed. */
   onBeforeFinish?(): Promise<void>;
-  consumeBufferedEntry(entry: BufferedBackupEntry): Promise<void>;
-  openAssetEntry(entry: StreamedBackupEntry): Promise<BackupImportEntryWriter>;
-  onReadProgress?(progress: BackupImportReadProgress): void;
+  consumeBufferedEntry(entry: BufferedEntry): Promise<void>;
+  openAssetEntry(entry: StreamedEntry): Promise<EntryWriter>;
+  onReadProgress?(progress: ReadProgress): void;
 }
 
 /**
  * Disposable scratch directory lease owned by one staging session.
  * 단일 스테이징 세션이 소유하는 일회용 임시 디렉터리 리스입니다.
  */
-export interface BackupImportStagingLease {
+export interface StagingLease {
   readonly directory: string;
   release(): Promise<void>;
 }
 
-export interface StreamedBackupContainer {
+export interface StreamedContainer {
   bytesRead: number;
   entriesHandled: number;
   ignoredExtensionEntries: number;
@@ -121,14 +121,14 @@ function bufferedLimitForKind(kind: BackupEntryKind): number | null {
 
 interface ActiveEntry {
   info: EntryInfo;
-  entry: StreamedBackupEntry | null;
+  entry: StreamedEntry | null;
   bufferedPath: string | null;
   fileWriter: ReturnType<typeof createWriteStream> | null;
   fileDone: Promise<void> | null;
-  destination: BackupImportEntryWriter | null;
+  destination: EntryWriter | null;
 }
 
-export class BackupImportStreamSession {
+export class StagingSession {
   private readonly seenNameDigests = new Set<string>();
   private readonly parser: ContainerParser;
   private active: ActiveEntry | null = null;
@@ -138,12 +138,12 @@ export class BackupImportStreamSession {
   private entryIndex = 0;
   private finished = false;
 
-  private readonly lease: BackupImportStagingLease;
-  private readonly consumer: BackupImportStreamConsumer;
+  private readonly lease: StagingLease;
+  private readonly consumer: StreamConsumer;
   private readonly totalBytes: number;
   constructor(
-    lease: BackupImportStagingLease,
-    consumer: BackupImportStreamConsumer,
+    lease: StagingLease,
+    consumer: StreamConsumer,
     totalBytes: number,
   ) {
     this.lease = lease;
@@ -216,7 +216,7 @@ export class BackupImportStreamSession {
 
   private async startBufferedEntry(
     info: EntryInfo,
-    entry: StreamedBackupEntry,
+    entry: StreamedEntry,
   ): Promise<void> {
     const bufferedPath = join(this.lease.directory, "current-entry.part");
     await fs.rm(bufferedPath, { force: true });
@@ -265,7 +265,7 @@ export class BackupImportStreamSession {
 
     this.requireBufferedEntrySize(classification.kind, name, info.size);
 
-    const entry: StreamedBackupEntry = {
+    const entry: StreamedEntry = {
       index: this.entryIndex++,
       name,
       size: info.size,
@@ -348,7 +348,7 @@ export class BackupImportStreamSession {
     }
   }
 
-  async finish(): Promise<StreamedBackupContainer> {
+  async finish(): Promise<StreamedContainer> {
     if (this.finished) {
       throw new BackupImportStagingError("Backup parser is already finished");
     }
@@ -380,7 +380,7 @@ export class BackupImportStreamSession {
  * Owns only current-entry scratch space. Asset bodies are sent directly to the
  * destination supplied by the restore adapter and are never staged here.
  */
-export class BackupImportStagingStore {
+export class StagingStore {
   private readonly rootPath: string;
   private readonly jobDirectories = new Map<string, string>();
 
@@ -397,7 +397,7 @@ export class BackupImportStagingStore {
     }
   }
 
-  private createLease(id: string, directory: string): BackupImportStagingLease {
+  private createLease(id: string, directory: string): StagingLease {
     return {
       directory,
       release: async (): Promise<void> => {
@@ -415,9 +415,9 @@ export class BackupImportStagingStore {
    */
   async createSession(
     id: string,
-    consumer: BackupImportStreamConsumer,
+    consumer: StreamConsumer,
     options: { totalBytes?: number } = {},
-  ): Promise<BackupImportStreamSession> {
+  ): Promise<StagingSession> {
     this.validateJobId(id);
     if (this.jobDirectories.has(id)) {
       throw new BackupImportStagingError(
@@ -428,7 +428,7 @@ export class BackupImportStagingStore {
     const directory = join(this.rootPath, randomUUID());
     await fs.mkdir(directory, { recursive: true });
     this.jobDirectories.set(id, directory);
-    return new BackupImportStreamSession(
+    return new StagingSession(
       this.createLease(id, directory),
       consumer,
       Math.max(0, options.totalBytes ?? 0),

@@ -1,5 +1,5 @@
 import { decodeInlayAssetBackup } from "../inlayCodec.ts";
-import type { BackupImportEntryWriter } from "./importStagingStore.ts";
+import type { EntryWriter } from "./importStagingStore.ts";
 
 const MAX_INLAY_METADATA_BYTES = 1024 * 1024;
 
@@ -8,8 +8,8 @@ const MAX_INLAY_METADATA_BYTES = 1024 * 1024;
  * before any bytes reach the destination. Once validated, the captured prefix
  * is released so later chunks stream straight through.
  */
-export class ValidatingInlayWriter implements BackupImportEntryWriter {
-  private readonly destination: BackupImportEntryWriter;
+export class ValidatingInlayWriter implements EntryWriter {
+  private readonly destination: EntryWriter;
   private readonly expectedSize: number;
   private readonly prefixChunks: Uint8Array[] = [];
   private prefixBytes = 0;
@@ -17,7 +17,7 @@ export class ValidatingInlayWriter implements BackupImportEntryWriter {
   private validated = false;
   private failed = false;
 
-  constructor(destination: BackupImportEntryWriter, expectedSize: number) {
+  constructor(destination: EntryWriter, expectedSize: number) {
     this.destination = destination;
     this.expectedSize = expectedSize;
   }
