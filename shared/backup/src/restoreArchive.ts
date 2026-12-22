@@ -1,16 +1,13 @@
-import {
-  BackupArchiveReader,
-  type BackupArchiveItem,
-} from "./containerStream.ts";
+import { ArchiveReader, type ArchiveItem } from "./containerStream.ts";
 import {
   iterateLocalBackupSource,
   type LocalBackupSource,
 } from "./importSource.ts";
 import type { InlayRestoreResult } from "./inlayRestore.ts";
 import {
-  BackupEncryptionMetadataError,
-  BackupEntryDecoder,
-  type DecodedBackupEntry,
+  EncryptionMetaError,
+  EntryDecoder,
+  type DecodedEntry,
 } from "./restoreEntry.ts";
 import {
   collectStreamingInventoryRecord,
@@ -19,38 +16,36 @@ import {
 } from "./stream/inventory.ts";
 import { type BackupRecord, type Fragment } from "./stream/databaseBackup.ts";
 import {
-  PortableDatabaseStreamRestoreCoordinator,
-  type PortableDatabaseStreamFragmentSink,
-  type PortableDatabaseStreamSinkFactory,
+  StreamRestore,
+  type FragmentSink,
+  type SinkFactory,
 } from "./stream/restore.ts";
 
-export interface AbortablePortableDatabaseStreamSink
-  extends PortableDatabaseStreamFragmentSink {
+export interface AbortableSink extends FragmentSink {
   abort(): Promise<void>;
 }
 
-export interface BackupArchiveReadProgress {
+export interface ReadProgress {
   entryName: string;
   totalBytesRead: number;
   totalBytes: number;
 }
 
-export interface BackupArchiveEncryptionState {
+export interface EncryptionState {
   type: "none" | "account";
   time?: number;
 }
 
 /**
- * Host persistence and decoding port consumed by {@link BackupArchiveRestorer}.
- * {@link BackupArchiveRestorer}가 사용하는 호스트 영속화 및 디코딩 포트입니다.
+ * Host persistence and decoding port consumed by {@link ArchiveRestorer}.
+ * {@link ArchiveRestorer}가 사용하는 호스트 영속화 및 디코딩 포트입니다.
  */
-export interface BackupArchiveRestoreHost<
-  TSink extends AbortablePortableDatabaseStreamSink,
-> extends PortableDatabaseStreamSinkFactory<TSink> {
+export interface ArchiveHost<TSink extends AbortableSink>
+  extends SinkFactory<TSink> {
   decodeStreamValue(
     data: Uint8Array,
     entryName: string,
-    encryption: BackupArchiveEncryptionState,
+    encryption: EncryptionState,
   ): Promise<unknown>;
   decodeRawDatabase(data: Uint8Array): Promise<unknown>;
   restoreInlay(key: string, data: Uint8Array): Promise<InlayRestoreResult>;
@@ -61,7 +56,7 @@ export interface BackupArchiveRestoreHost<
   resetStreamStorage?(): void;
 }
 
-export type BackupArchiveDiagnostic =
+export type ArchiveDiagnostic =
   | { readonly kind: "encryptionParseError"; readonly error: unknown }
   | {
       readonly kind: "invalidInlay";
@@ -91,62 +86,55 @@ export type BackupArchiveDiagnostic =
  * Observer receiving progress snapshots and non-fatal diagnostics during archive restore.
  * 아카이브 복원 중 진행률 스냅샷과 비치명적 진단 이벤트를 수신하는 옵저버입니다.
  */
-export interface BackupArchiveRestoreObserver {
-  onProgress?(progress: BackupArchiveReadProgress): void;
-  onDiagnostic?(event: BackupArchiveDiagnostic): void;
+export interface ArchiveObserver {
+  onProgress?(progress: ReadProgress): void;
+  onDiagnostic?(event: ArchiveDiagnostic): void;
 }
 
-export interface RestoredBackupArchive<
-  TSink extends AbortablePortableDatabaseStreamSink,
-> {
-  encryption: BackupArchiveEncryptionState;
+export interface RestoredArchive<TSink extends AbortableSink> {
+  encryption: EncryptionState;
   pendingDatabase: Uint8Array | null;
   decodedDatabase: object | null;
-  streamRestore: PortableDatabaseStreamRestoreCoordinator<TSink>;
-  streamingColdStorage: StreamingColdStorageInventory;
-  restoredColdStorageKeys: Set<string>;
-  invalidInlayEntries: string[];
-  ignoredExtensionEntries: number;
+  streamRestore: StreamRestore<TSink>;
+  coldInventory: StreamingColdStorageInventory;
+  restoredColdKeys: Set<string>;
+  invalidInlays: string[];
+  skippedExtensions: number;
 }
 
 /** Owns the mutable state of one archive restore pass. */
-class RestoreArchivePass<TSink extends AbortablePortableDatabaseStreamSink> {
-  private readonly host: BackupArchiveRestoreHost<TSink>;
-  private readonly observer: BackupArchiveRestoreObserver | undefined;
-  private readonly decoder: BackupEntryDecoder;
-  private readonly streamRestore: PortableDatabaseStreamRestoreCoordinator<TSink>;
-  private readonly streamingColdStorage: StreamingColdStorageInventory;
-  private readonly restoredColdStorageKeys: Set<string>;
-  private readonly invalidInlayEntries: string[];
-  private readonly failedInlayWrites: string[];
-  private readonly encryption: BackupArchiveEncryptionState;
+class RestorePass<TSink extends AbortableSink> {
+  private readonly host: ArchiveHost<TSink>;
+  private readonly observer: ArchiveObserver | undefined;
+  private readonly decoder: EntryDecoder;
+  private readonly streamRestore: StreamRestore<TSink>;
+  private readonly coldInventory: StreamingColdStorageInventory;
+  private readonly restoredColdKeys: Set<string>;
+  private readonly invalidInlays: string[];
+  private readonly failedInlays: string[];
+  private readonly encryption: EncryptionState;
   private pendingDatabase: Uint8Array | null = null;
   private decodedDatabase: object | null = null;
-  private ignoredExtensionEntries = 0;
+  private skippedExtensions = 0;
 
-  constructor(
-    host: BackupArchiveRestoreHost<TSink>,
-    observer?: BackupArchiveRestoreObserver,
-  ) {
+  constructor(host: ArchiveHost<TSink>, observer?: ArchiveObserver) {
     this.host = host;
     this.observer = observer;
-    this.decoder = new BackupEntryDecoder();
-    this.streamRestore = new PortableDatabaseStreamRestoreCoordinator<TSink>(
-      host,
-    );
-    this.streamingColdStorage = createStreamingColdStorageInventory();
-    this.restoredColdStorageKeys = new Set<string>();
-    this.invalidInlayEntries = [];
-    this.failedInlayWrites = [];
+    this.decoder = new EntryDecoder();
+    this.streamRestore = new StreamRestore<TSink>(host);
+    this.coldInventory = createStreamingColdStorageInventory();
+    this.restoredColdKeys = new Set<string>();
+    this.invalidInlays = [];
+    this.failedInlays = [];
     this.encryption = { type: "none" };
   }
 
-  private emit(event: BackupArchiveDiagnostic): void {
+  private emit(event: ArchiveDiagnostic): void {
     this.observer?.onDiagnostic?.(event);
   }
 
   private async handleDatabaseStream(
-    decoded: Extract<DecodedBackupEntry, { kind: "databaseStream" }>,
+    decoded: Extract<DecodedEntry, { kind: "databaseStream" }>,
   ): Promise<void> {
     const value: unknown = await this.host.decodeStreamValue(
       decoded.data,
@@ -159,17 +147,17 @@ class RestoreArchivePass<TSink extends AbortablePortableDatabaseStreamSink> {
     );
     if (!accepted) return;
     accepted.records.forEach((record: BackupRecord): void => {
-      collectStreamingInventoryRecord(this.streamingColdStorage, record);
+      collectStreamingInventoryRecord(this.coldInventory, record);
     });
   }
 
   private async handleInlay(key: string, data: Uint8Array): Promise<void> {
     const result: InlayRestoreResult = await this.host.restoreInlay(key, data);
     if (result.status === "invalid") {
-      this.invalidInlayEntries.push(key);
+      this.invalidInlays.push(key);
       this.emit({ kind: "invalidInlay", key, error: result.error });
     } else if (result.status === "storage-error") {
-      this.failedInlayWrites.push(key);
+      this.failedInlays.push(key);
       this.emit({ kind: "inlayStorageError", key, error: result.error });
     }
   }
@@ -184,11 +172,11 @@ class RestoreArchivePass<TSink extends AbortablePortableDatabaseStreamSink> {
       return;
     }
     if (await this.host.restorePluginColdStorage(key, value)) {
-      this.restoredColdStorageKeys.add(key);
+      this.restoredColdKeys.add(key);
     }
   }
 
-  private async applyDecodedEntry(decoded: DecodedBackupEntry): Promise<void> {
+  private async applyEntry(decoded: DecodedEntry): Promise<void> {
     switch (decoded.kind) {
       case "encryption":
         this.encryption.type = decoded.metadata.type;
@@ -205,7 +193,7 @@ class RestoreArchivePass<TSink extends AbortablePortableDatabaseStreamSink> {
         return;
       case "coldStorage":
         if (await this.host.restoreColdStorage(decoded.key, decoded.value)) {
-          this.restoredColdStorageKeys.add(decoded.key);
+          this.restoredColdKeys.add(decoded.key);
         }
         return;
       case "pluginColdStorage":
@@ -230,7 +218,7 @@ class RestoreArchivePass<TSink extends AbortablePortableDatabaseStreamSink> {
   }
 
   private async handleItem(
-    item: BackupArchiveItem,
+    item: ArchiveItem,
     totalBytes: number,
   ): Promise<void> {
     if (item.type === "progress") {
@@ -242,12 +230,12 @@ class RestoreArchivePass<TSink extends AbortablePortableDatabaseStreamSink> {
       return;
     }
     if (item.type === "extension") {
-      this.ignoredExtensionEntries += 1;
+      this.skippedExtensions += 1;
       this.emit({ kind: "extensionEntry", name: item.entry.name });
       return;
     }
 
-    let decoded: DecodedBackupEntry;
+    let decoded: DecodedEntry;
     try {
       decoded = this.decoder.decode(
         item.entry.name,
@@ -255,15 +243,12 @@ class RestoreArchivePass<TSink extends AbortablePortableDatabaseStreamSink> {
         item.classification,
       );
     } catch (error: unknown) {
-      if (
-        error instanceof BackupEncryptionMetadataError &&
-        error.reason === "parse"
-      ) {
+      if (error instanceof EncryptionMetaError && error.reason === "parse") {
         this.emit({ kind: "encryptionParseError", error: error.cause });
       }
       throw error;
     }
-    await this.applyDecodedEntry(decoded);
+    await this.applyEntry(decoded);
   }
 
   private async fallbackToRawDatabase(
@@ -287,17 +272,15 @@ class RestoreArchivePass<TSink extends AbortablePortableDatabaseStreamSink> {
   }
 
   private failedInlayMessage(): string | null {
-    if (this.failedInlayWrites.length === 0) return null;
+    if (this.failedInlays.length === 0) return null;
     return (
-      `Failed to restore ${this.failedInlayWrites.length} inlay item(s) because local storage writes failed. ` +
-      `The database replacement was not applied. First failed item: ${this.failedInlayWrites[0]}`
+      `Failed to restore ${this.failedInlays.length} inlay item(s) because local storage writes failed. ` +
+      `The database replacement was not applied. First failed item: ${this.failedInlays[0]}`
     );
   }
 
-  async run(
-    source: LocalBackupSource,
-  ): Promise<RestoredBackupArchive<TSink>> {
-    const reader = new BackupArchiveReader({
+  async run(source: LocalBackupSource): Promise<RestoredArchive<TSink>> {
+    const reader = new ArchiveReader({
       maxNameBytes: 1024 * 1024,
       maxEntryBytes: source.size,
     });
@@ -317,10 +300,10 @@ class RestoreArchivePass<TSink extends AbortablePortableDatabaseStreamSink> {
       pendingDatabase: this.pendingDatabase,
       decodedDatabase: this.decodedDatabase,
       streamRestore: this.streamRestore,
-      streamingColdStorage: this.streamingColdStorage,
-      restoredColdStorageKeys: this.restoredColdStorageKeys,
-      invalidInlayEntries: this.invalidInlayEntries,
-      ignoredExtensionEntries: this.ignoredExtensionEntries,
+      coldInventory: this.coldInventory,
+      restoredColdKeys: this.restoredColdKeys,
+      invalidInlays: this.invalidInlays,
+      skippedExtensions: this.skippedExtensions,
     };
   }
 }
@@ -331,16 +314,11 @@ class RestoreArchivePass<TSink extends AbortablePortableDatabaseStreamSink> {
  * 풀(pull) 기반 컨테이너 순회와 타입 지정 엔트리 디코딩을 사용해 백업 아카이브를
  * 복원하며, 영속화 및 디코딩 세부 사항은 호스트 포트에 위임합니다.
  */
-export class BackupArchiveRestorer<
-  TSink extends AbortablePortableDatabaseStreamSink,
-> {
-  private readonly host: BackupArchiveRestoreHost<TSink>;
-  private readonly observer: BackupArchiveRestoreObserver | undefined;
+export class ArchiveRestorer<TSink extends AbortableSink> {
+  private readonly host: ArchiveHost<TSink>;
+  private readonly observer: ArchiveObserver | undefined;
 
-  constructor(
-    host: BackupArchiveRestoreHost<TSink>,
-    observer?: BackupArchiveRestoreObserver,
-  ) {
+  constructor(host: ArchiveHost<TSink>, observer?: ArchiveObserver) {
     this.host = host;
     this.observer = observer;
   }
@@ -349,11 +327,7 @@ export class BackupArchiveRestorer<
    * Executes one isolated restore pass over the given backup source.
    * 지정된 백업 소스에 대해 격리된 복원 패스를 한 번 실행합니다.
    */
-  async restore(
-    source: LocalBackupSource,
-  ): Promise<RestoredBackupArchive<TSink>> {
-    return await new RestoreArchivePass<TSink>(this.host, this.observer).run(
-      source,
-    );
+  async restore(source: LocalBackupSource): Promise<RestoredArchive<TSink>> {
+    return await new RestorePass<TSink>(this.host, this.observer).run(source);
   }
 }

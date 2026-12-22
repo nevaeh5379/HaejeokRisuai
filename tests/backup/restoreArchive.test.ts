@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  BackupArchiveRestorer,
-  type AbortablePortableDatabaseStreamSink,
-  type BackupArchiveDiagnostic,
-  type BackupArchiveRestoreHost,
-  type BackupArchiveRestoreObserver,
+  ArchiveRestorer,
+  type AbortableSink,
+  type ArchiveDiagnostic,
+  type ArchiveHost,
+  type ArchiveObserver,
 } from "../../shared/backup/src/restoreArchive.ts";
 import {
-  BackupEncryptionMetadataError,
-  BackupEntryDecoder,
+  EncryptionMetaError,
+  EntryDecoder,
 } from "../../shared/backup/src/restoreEntry.ts";
 import { COLD_STORAGE_HEADER } from "../../shared/backup/src/coldStorage.ts";
 import { createBackupContainerEntryHeader } from "../../shared/backup/src/containerStream.ts";
@@ -55,7 +55,7 @@ function sourceFromBytes(bytes: Uint8Array): LocalBackupSource {
   };
 }
 
-class MemoryStreamSink implements AbortablePortableDatabaseStreamSink {
+class MemoryStreamSink implements AbortableSink {
   readonly fragments: Fragment[] = [];
   aborted = false;
 
@@ -72,14 +72,14 @@ class MemoryStreamSink implements AbortablePortableDatabaseStreamSink {
 
 class MemoryArchiveHost
   implements
-    BackupArchiveRestoreHost<MemoryStreamSink>,
-    BackupArchiveRestoreObserver
+    ArchiveHost<MemoryStreamSink>,
+    ArchiveObserver
 {
   readonly sink = new MemoryStreamSink();
   readonly assets = new Map<string, Uint8Array>();
   readonly coldStorage = new Map<string, unknown>();
   readonly pluginColdStorage = new Map<string, unknown>();
-  readonly diagnostics: BackupArchiveDiagnostic[] = [];
+  readonly diagnostics: ArchiveDiagnostic[] = [];
   flushed = false;
   resetCount = 0;
   enablePluginColdStorage = true;
@@ -132,14 +132,14 @@ class MemoryArchiveHost
     this.progressCount += 1;
   }
 
-  onDiagnostic(event: BackupArchiveDiagnostic): void {
+  onDiagnostic(event: ArchiveDiagnostic): void {
     this.diagnostics.push(event);
   }
 }
 
-describe("BackupEntryDecoder", () => {
+describe("EntryDecoder", () => {
   it("decodes encryption, cold storage, stream, inlay, and asset entries", () => {
-    const decoder = new BackupEntryDecoder();
+    const decoder = new EntryDecoder();
     const enc = new TextEncoder();
 
     expect(
@@ -154,7 +154,7 @@ describe("BackupEntryDecoder", () => {
         kind: "encryption",
         normalized: "encryption.json",
       }),
-    ).toThrow(BackupEncryptionMetadataError);
+    ).toThrow(EncryptionMetaError);
 
     expect(() =>
       decoder.decode("encryption.json", enc.encode('{"type":"account"}'), {
@@ -222,20 +222,20 @@ function createStreamingTestArchive(): {
   return { bytes, coldKey, pluginKey, badInlayKey };
 }
 
-describe("BackupArchiveRestorer", () => {
+describe("ArchiveRestorer", () => {
   it("streams database fragments, collects inventory, handles inlays, and flushes assets", async () => {
     const fixture = createStreamingTestArchive();
     const host = new MemoryArchiveHost();
     host.inlayResults.set(fixture.badInlayKey, { status: "invalid", error: new Error("bad") });
-    const restorer = new BackupArchiveRestorer(host, host);
+    const restorer = new ArchiveRestorer(host, host);
     const result = await restorer.restore(sourceFromBytes(fixture.bytes));
 
     expect(host.sink.fragments).toHaveLength(1);
-    expect(result.streamingColdStorage.referencedColdStorageKeys.has(fixture.coldKey)).toBe(true);
-    expect(result.restoredColdStorageKeys.has(fixture.coldKey)).toBe(true);
-    expect(result.restoredColdStorageKeys.has(fixture.pluginKey)).toBe(true);
-    expect(result.invalidInlayEntries).toEqual([fixture.badInlayKey]);
-    expect(result.ignoredExtensionEntries).toBe(1);
+    expect(result.coldInventory.referencedColdStorageKeys.has(fixture.coldKey)).toBe(true);
+    expect(result.restoredColdKeys.has(fixture.coldKey)).toBe(true);
+    expect(result.restoredColdKeys.has(fixture.pluginKey)).toBe(true);
+    expect(result.invalidInlays).toEqual([fixture.badInlayKey]);
+    expect(result.skippedExtensions).toBe(1);
     expect(host.flushed).toBe(true);
     expect(host.progressCount).toBeGreaterThan(0);
     expect(host.diagnostics.map((d) => d.kind)).toEqual([
@@ -252,7 +252,7 @@ describe("BackupArchiveRestorer", () => {
     ]);
     const host = new MemoryArchiveHost();
     host.inlayResults.set(failKey, { status: "storage-error", error: new Error("disk full") });
-    const restorer = new BackupArchiveRestorer(host, host);
+    const restorer = new ArchiveRestorer(host, host);
 
     await expect(restorer.restore(sourceFromBytes(archive))).rejects.toThrow(
       "Failed to restore 1 inlay item(s)",
@@ -264,7 +264,7 @@ describe("BackupArchiveRestorer", () => {
     const rawBytes = new TextEncoder().encode("raw-db-bytes");
     const host = new MemoryArchiveHost();
     host.rawDatabaseResult = { characters: [] };
-    const restorer = new BackupArchiveRestorer(host, host);
+    const restorer = new ArchiveRestorer(host, host);
 
     const result = await restorer.restore(sourceFromBytes(rawBytes));
 

@@ -7,33 +7,31 @@ import {
   type BackupEntryClassification,
 } from "./entryPolicy.ts";
 
-export const accountBackupEncryptionMetadataSchema = z.object({
+export const encryptionMetaSchema = z.object({
   type: z.literal("account"),
   time: z.number().finite().positive(),
 });
 
-export type AccountBackupEncryptionMetadata = z.infer<
-  typeof accountBackupEncryptionMetadataSchema
->;
+export type EncryptionMeta = z.infer<typeof encryptionMetaSchema>;
 
 /**
  * Error raised when a backup encryption metadata entry cannot be decoded or validated.
  * 백업 암호화 메타데이터 엔트리를 디코딩하거나 검증할 수 없을 때 발생하는 오류입니다.
  */
-export class BackupEncryptionMetadataError extends Error {
+export class EncryptionMetaError extends Error {
   readonly reason: "parse" | "incomplete";
 
   constructor(message: string, reason: "parse" | "incomplete", cause?: unknown) {
     super(message, cause === undefined ? undefined : { cause });
-    this.name = "BackupEncryptionMetadataError";
+    this.name = "EncryptionMetaError";
     this.reason = reason;
   }
 }
 
-export type DecodedBackupEntry =
+export type DecodedEntry =
   | {
       readonly kind: "encryption";
-      readonly metadata: AccountBackupEncryptionMetadata;
+      readonly metadata: EncryptionMeta;
     }
   | {
       readonly kind: "database";
@@ -80,28 +78,28 @@ export type DecodedBackupEntry =
  * 영속화 콜백을 호출하거나 페이로드 바이트를 복사하지 않고 분류된 백업 엔트리를
  * 강한 타입의 도메인 값으로 디코딩합니다.
  */
-export class BackupEntryDecoder {
-  private readonly textDecoder: TextDecoder;
+export class EntryDecoder {
+  private readonly decoder: TextDecoder;
 
-  constructor(textDecoder?: TextDecoder) {
-    this.textDecoder = textDecoder ?? new TextDecoder();
+  constructor(decoder?: TextDecoder) {
+    this.decoder = decoder ?? new TextDecoder();
   }
 
-  private decodeEncryption(data: Uint8Array): DecodedBackupEntry {
+  private decodeEncryption(data: Uint8Array): DecodedEntry {
     let value: unknown;
     try {
-      value = JSON.parse(this.textDecoder.decode(data));
+      value = JSON.parse(this.decoder.decode(data));
     } catch (error: unknown) {
-      throw new BackupEncryptionMetadataError(
+      throw new EncryptionMetaError(
         "This backup is encrypted, but its encryption metadata is invalid.",
         "parse",
         error,
       );
     }
 
-    const parsed = accountBackupEncryptionMetadataSchema.safeParse(value);
+    const parsed = encryptionMetaSchema.safeParse(value);
     if (!parsed.success) {
-      throw new BackupEncryptionMetadataError(
+      throw new EncryptionMetaError(
         "This backup is encrypted, but its encryption metadata is incomplete.",
         "incomplete",
       );
@@ -110,14 +108,14 @@ export class BackupEntryDecoder {
     return { kind: "encryption", metadata: parsed.data };
   }
 
-  private decodeColdStorage(name: string, data: Uint8Array): DecodedBackupEntry {
+  private decodeColdStorage(name: string, data: Uint8Array): DecodedEntry {
     const key: string | null = getColdStorageBackupKey(name);
     if (!key) {
       throw new Error(`Invalid cold storage backup entry: ${name}`);
     }
 
     try {
-      const value: unknown = JSON.parse(this.textDecoder.decode(data));
+      const value: unknown = JSON.parse(this.decoder.decode(data));
       if (!isColdStorageBackupData(value)) {
         return { kind: "pluginColdStorage", key, name, value };
       }
@@ -131,14 +129,14 @@ export class BackupEntryDecoder {
     name: string,
     data: Uint8Array,
     normalized: string | null,
-  ): DecodedBackupEntry {
+  ): DecodedEntry {
     if (!normalized) {
       throw new Error(`Invalid streaming database entry name: ${name}`);
     }
     return { kind: "databaseStream", name, normalizedName: normalized, data };
   }
 
-  private decodeInlay(name: string, data: Uint8Array): DecodedBackupEntry {
+  private decodeInlay(name: string, data: Uint8Array): DecodedEntry {
     const key: string | null = getInlayBackupKey(name);
     if (!key) {
       throw new Error(`Invalid inlay backup entry: ${name}`);
@@ -154,7 +152,7 @@ export class BackupEntryDecoder {
     name: string,
     data: Uint8Array,
     classification: BackupEntryClassification,
-  ): DecodedBackupEntry {
+  ): DecodedEntry {
     switch (classification.kind) {
       case "encryption":
         return this.decodeEncryption(data);

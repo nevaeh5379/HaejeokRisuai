@@ -3,9 +3,9 @@ import { once } from "node:events";
 import { createWriteStream, promises as fs } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-  BackupContainerParser,
-  type BackupContainerEntryInfo,
-  type BackupContainerEvent,
+  ContainerParser,
+  type ContainerEvent,
+  type EntryInfo,
 } from "../containerStream.ts";
 import { classifyBackupEntry, type BackupEntryKind } from "../entryPolicy.ts";
 
@@ -120,7 +120,7 @@ function bufferedLimitForKind(kind: BackupEntryKind): number | null {
 }
 
 interface ActiveEntry {
-  info: BackupContainerEntryInfo;
+  info: EntryInfo;
   entry: StreamedBackupEntry | null;
   bufferedPath: string | null;
   fileWriter: ReturnType<typeof createWriteStream> | null;
@@ -130,7 +130,7 @@ interface ActiveEntry {
 
 export class BackupImportStreamSession {
   private readonly seenNameDigests = new Set<string>();
-  private readonly parser: BackupContainerParser;
+  private readonly parser: ContainerParser;
   private active: ActiveEntry | null = null;
   private bytesRead = 0;
   private entriesHandled = 0;
@@ -149,12 +149,12 @@ export class BackupImportStreamSession {
     this.lease = lease;
     this.consumer = consumer;
     this.totalBytes = totalBytes;
-    this.parser = new BackupContainerParser({
+    this.parser = new ContainerParser({
       maxNameBytes: BACKUP_IMPORT_MAX_NAME_BYTES,
     });
   }
 
-  private async handleParserEvent(event: BackupContainerEvent): Promise<void> {
+  private async handleParserEvent(event: ContainerEvent): Promise<void> {
     switch (event.type) {
       case "entryStart":
         await this.startEntry(event.entry);
@@ -202,7 +202,7 @@ export class BackupImportStreamSession {
   }
 
   private createEmptyActiveEntry(
-    info: BackupContainerEntryInfo,
+    info: EntryInfo,
   ): ActiveEntry {
     return {
       info,
@@ -215,7 +215,7 @@ export class BackupImportStreamSession {
   }
 
   private async startBufferedEntry(
-    info: BackupContainerEntryInfo,
+    info: EntryInfo,
     entry: StreamedBackupEntry,
   ): Promise<void> {
     const bufferedPath = join(this.lease.directory, "current-entry.part");
@@ -238,7 +238,7 @@ export class BackupImportStreamSession {
     };
   }
 
-  private async startEntry(info: BackupContainerEntryInfo): Promise<void> {
+  private async startEntry(info: EntryInfo): Promise<void> {
     const classification = classifyBackupEntry(info.name);
     if (classification.kind === "invalid" || !classification.normalized) {
       throw new BackupImportStagingError(

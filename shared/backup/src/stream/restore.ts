@@ -2,17 +2,15 @@ import { PortableDatabaseStreamCollector } from "./collector.ts";
 import { MANIFEST_NAME, Fragment, Manifest } from "./databaseBackup.ts";
 import type { JsonObject } from "../../../protocol/json.ts";
 
-export interface PortableDatabaseStreamFragmentSink {
+export interface FragmentSink {
   writeFragment(fragment: Fragment): Promise<void>;
 }
 
-export interface PortableDatabaseStreamSinkFactory<
-  TSink extends PortableDatabaseStreamFragmentSink,
-> {
+export interface SinkFactory<TSink extends FragmentSink> {
   createStreamSink(): Promise<TSink | null>;
 }
 
-export type PortableDatabaseStreamRestoreMode = "empty" | "sink" | "collector";
+export type StreamRestoreMode = "empty" | "sink" | "collector";
 
 /**
  * Routes decoded portable-database stream entries to a bounded host sink when
@@ -20,20 +18,18 @@ export type PortableDatabaseStreamRestoreMode = "empty" | "sink" | "collector";
  * Entry names and decoded payload shapes are validated before either target
  * receives data.
  */
-export class PortableDatabaseStreamRestoreCoordinator<
-  TSink extends PortableDatabaseStreamFragmentSink,
-> {
-  readonly #sinkFactory: PortableDatabaseStreamSinkFactory<TSink>;
-  #mode: PortableDatabaseStreamRestoreMode = "empty";
+export class StreamRestore<TSink extends FragmentSink> {
+  readonly #factory: SinkFactory<TSink>;
+  #mode: StreamRestoreMode = "empty";
   #sink: TSink | null = null;
   #collector: PortableDatabaseStreamCollector | null = null;
   #manifest: Manifest | null = null;
 
-  constructor(sinkFactory: PortableDatabaseStreamSinkFactory<TSink>) {
-    this.#sinkFactory = sinkFactory;
+  constructor(factory: SinkFactory<TSink>) {
+    this.#factory = factory;
   }
 
-  get mode(): PortableDatabaseStreamRestoreMode {
+  get mode(): StreamRestoreMode {
     return this.#mode;
   }
 
@@ -111,7 +107,7 @@ export class PortableDatabaseStreamRestoreCoordinator<
 
   async #ensureTarget(): Promise<void> {
     if (this.#mode !== "empty") return;
-    const sink: TSink | null = await this.#sinkFactory.createStreamSink();
+    const sink: TSink | null = await this.#factory.createStreamSink();
     if (sink) {
       this.#sink = sink;
       this.#mode = "sink";

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  BackupArchiveReader,
-  BackupContainerParser,
+  ArchiveReader,
+  ContainerParser,
   createBackupContainerEntryHeader,
-  type BackupArchiveItem,
-  type BackupContainerEvent,
+  type ArchiveItem,
+  type ContainerEvent,
 } from "../../shared/backup/src/containerStream.ts";
 
 function buildEntryBytes(name: string, payload: Uint8Array): Uint8Array {
@@ -40,7 +40,7 @@ async function* iterateChunks(chunks: Uint8Array[]): AsyncGenerator<Uint8Array> 
   }
 }
 
-function reconstructEntries(events: BackupContainerEvent[]) {
+function reconstructEntries(events: ContainerEvent[]) {
   const reconstructed = new Map<string, Uint8Array>();
   let activeBuffer: Uint8Array | null = null;
   for (const event of events) {
@@ -65,8 +65,8 @@ describe("BackupContainerParser", () => {
       buildEntryBytes("assets/a.bin", new Uint8Array([1, 2, 3, 4])),
     ]);
 
-    const parser = new BackupContainerParser();
-    const events: BackupContainerEvent[] = [];
+    const parser = new ContainerParser();
+    const events: ContainerEvent[] = [];
     for (const chunk of chunkEvery(archive, 1)) {
       events.push(...parser.push(chunk));
     }
@@ -89,20 +89,20 @@ describe("BackupContainerParser", () => {
 
   it("rejects invalid name lengths, oversized entries, and truncated EOF", () => {
     const zeroNameHeader = new Uint8Array(4);
-    expect(() => [...new BackupContainerParser().push(zeroNameHeader)]).toThrow(
+    expect(() => [...new ContainerParser().push(zeroNameHeader)]).toThrow(
       "Invalid backup entry name length",
     );
 
     const oversized = buildEntryBytes("database.bin", new Uint8Array(10));
     expect(() => [
-      ...new BackupContainerParser({ maxEntryBytes: 4 }).push(oversized),
+      ...new ContainerParser({ maxEntryBytes: 4 }).push(oversized),
     ]).toThrow("Backup entry exceeds configured size limit");
 
     const truncated = buildEntryBytes("database.bin", new Uint8Array([1, 2, 3])).subarray(
       0,
       10,
     );
-    const parser = new BackupContainerParser();
+    const parser = new ContainerParser();
     expect(() => {
       expect(Array.isArray([...parser.push(truncated)])).toBe(true);
       parser.finish();
@@ -110,7 +110,7 @@ describe("BackupContainerParser", () => {
   });
 });
 
-describe("BackupArchiveReader", () => {
+describe("ArchiveReader", () => {
   it("streams classified entries, skips extension entries, and emits progress", async () => {
     const encoder = new TextEncoder();
     const archive = concatBytes([
@@ -118,8 +118,8 @@ describe("BackupArchiveReader", () => {
       buildEntryBytes("ext/custom.meta", encoder.encode("ignored-payload")),
       buildEntryBytes("assets/img.png", new Uint8Array([9, 8, 7])),
     ]);
-    const reader = new BackupArchiveReader({ maxNameBytes: 1024, maxEntryBytes: archive.byteLength });
-    const items: BackupArchiveItem[] = [];
+    const reader = new ArchiveReader({ maxNameBytes: 1024, maxEntryBytes: archive.byteLength });
+    const items: ArchiveItem[] = [];
     for await (const item of reader.read(iterateChunks(chunkEvery(archive, 5)))) items.push(item);
 
     const entries = items.filter((item) => item.type === "entry");
@@ -130,7 +130,7 @@ describe("BackupArchiveReader", () => {
     expect(extensions.map((e) => e.entry.name)).toEqual(["ext/custom.meta"]);
     expect("data" in extensions[0]).toBe(false);
     expect(items.some((item) => item.type === "progress")).toBe(true);
-    expect(reader.summary()).toEqual({ bytesRead: archive.byteLength, entriesHandled: 2, ignoredExtensionEntries: 1 });
+    expect(reader.summary()).toEqual({ bytesRead: archive.byteLength, entriesHandled: 2, skippedExtensions: 1 });
   });
 
   it("closes the underlying async iterator when the consumer breaks early", async () => {
@@ -146,7 +146,7 @@ describe("BackupArchiveReader", () => {
         closed = true;
       }
     }
-    const reader = new BackupArchiveReader();
+    const reader = new ArchiveReader();
     for await (const item of reader.read(trackedSource())) {
       if (item.type === "entry") break;
     }
@@ -158,8 +158,8 @@ describe("BackupArchiveReader", () => {
     new DataView(badHeader.buffer).setUint32(0, 6, true);
     badHeader.set(new TextEncoder().encode("../bad"), 4);
     new DataView(badHeader.buffer).setUint32(10, 0, true);
-    const reader = new BackupArchiveReader();
-    const items: BackupArchiveItem[] = [];
+    const reader = new ArchiveReader();
+    const items: ArchiveItem[] = [];
     await expect(async () => {
       for await (const item of reader.read(iterateChunks([badHeader]))) items.push(item);
     }).rejects.toThrow("Invalid backup entry path");

@@ -18,7 +18,7 @@ import {
 import { getLocalBackupPerformance } from "./localBackupShared";
 import type { LocalBackupPerformanceSettings } from "../storage/backup/localBackupPerformance";
 
-export type NodeImportJob = Awaited<
+export type ImportJob = Awaited<
   ReturnType<NodeStorage["backup"]["createImportJob"]>
 >;
 
@@ -26,7 +26,7 @@ export type NodeImportJob = Awaited<
  * Receives incremental upload byte counts during a Node backup import.
  * Node 백업 가져오기 중 점진적 업로드 바이트 수를 수신합니다.
  */
-export interface NodeImportUploadProgressSink {
+export interface UploadProgress {
   updateUpload(receivedBytes: number, totalBytes: number): void;
 }
 
@@ -34,12 +34,12 @@ export interface NodeImportUploadProgressSink {
  * Transport strategy that uploads a backup payload for one Node import job.
  * 단일 Node 가져오기 작업에 대해 백업 페이로드를 업로드하는 전송 전략입니다.
  */
-export interface NodeImportUploadTransport {
+export interface UploadTransport {
   readonly reportRemoteUploadProgress?: boolean;
   upload(
     nodeStorage: NodeStorage,
-    job: NodeImportJob,
-    progress: NodeImportUploadProgressSink,
+    job: ImportJob,
+    progress: UploadProgress,
   ): Promise<LocalBackupImportJobCompletion>;
 }
 
@@ -47,7 +47,7 @@ export interface NodeImportUploadTransport {
  * Uploads a browser Blob directly in one multipart/body request.
  * 브라우저 Blob을 단일 요청으로 직접 업로드합니다.
  */
-export class DirectBlobUploadTransport implements NodeImportUploadTransport {
+export class BlobUploadTransport implements UploadTransport {
   readonly reportRemoteUploadProgress = true;
   private readonly blob: Blob;
 
@@ -61,7 +61,7 @@ export class DirectBlobUploadTransport implements NodeImportUploadTransport {
    */
   upload(
     nodeStorage: NodeStorage,
-    job: NodeImportJob,
+    job: ImportJob,
   ): Promise<LocalBackupImportJobCompletion> {
     return nodeStorage.backup.uploadImportFile(
       job.id,
@@ -75,7 +75,7 @@ export class DirectBlobUploadTransport implements NodeImportUploadTransport {
  * Streams a {@link LocalBackupSource} to the Node server with byte progress updates.
  * 바이트 진행률 업데이트와 함께 {@link LocalBackupSource}를 Node 서버로 스트리밍합니다.
  */
-export class StreamedUploadTransport implements NodeImportUploadTransport {
+export class StreamUploadTransport implements UploadTransport {
   private readonly source: LocalBackupSource;
 
   constructor(source: LocalBackupSource) {
@@ -88,8 +88,8 @@ export class StreamedUploadTransport implements NodeImportUploadTransport {
    */
   upload(
     nodeStorage: NodeStorage,
-    job: NodeImportJob,
-    progress: NodeImportUploadProgressSink,
+    job: ImportJob,
+    progress: UploadProgress,
   ): Promise<LocalBackupImportJobCompletion> {
     return nodeStorage.backup.uploadImportStream(
       job.id,
@@ -107,7 +107,7 @@ export class StreamedUploadTransport implements NodeImportUploadTransport {
  * Best-effort HTTP poller used when realtime backup progress events are offline.
  * 실시간 백업 진행률 이벤트가 오프라인일 때 사용하는 최선의 노력형 HTTP 폴러입니다.
  */
-class NodeImportProgressPoller {
+class ImportPoller {
   private readonly nodeStorage: NodeStorage;
   private readonly jobId: string;
   private readonly performance: LocalBackupPerformanceSettings;
@@ -172,25 +172,25 @@ class NodeImportProgressPoller {
   }
 }
 
-export interface NodeLocalBackupRestorerOptions {
+export interface NodeRestoreOptions {
   file: LocalBackupSource;
   uploadStart?: number;
-  transport?: NodeImportUploadTransport;
+  transport?: UploadTransport;
 }
 
 /**
  * Coordinates creating, uploading, monitoring, and completing a Node backup restore.
  * Node 백업 복원의 생성, 업로드, 모니터링, 완료를 조율합니다.
  */
-export class NodeLocalBackupRestorer {
+export class NodeRestorer {
   private readonly file: LocalBackupSource;
   private readonly uploadStart: number;
-  private readonly transport: NodeImportUploadTransport;
+  private readonly transport: UploadTransport;
 
-  constructor(options: NodeLocalBackupRestorerOptions) {
+  constructor(options: NodeRestoreOptions) {
     this.file = options.file;
     this.uploadStart = options.uploadStart ?? 2;
-    this.transport = options.transport ?? new StreamedUploadTransport(options.file);
+    this.transport = options.transport ?? new StreamUploadTransport(options.file);
   }
 
   /**
@@ -202,46 +202,43 @@ export class NodeLocalBackupRestorer {
     const nodeStorage = this.requireNodeRestoreStorage();
     const performance = await getLocalBackupPerformance();
     const job = await nodeStorage.backup.createImportJob();
-    const progressReporter: NodeLocalBackupRestoreProgressReporter =
+    const reporter: NodeLocalBackupRestoreProgressReporter =
       createNodeLocalBackupRestoreProgressReporter(
         (message, progress, stepState): void => {
           showProgressAlert(message, progress, "backup", stepState);
         },
         this.uploadStart,
       );
-    progressReporter.start(this.file.size);
+    reporter.start(this.file.size);
 
-    const handleRemoteProgress = (state: LocalBackupImportJobProgress): void =>
-      this.applyRemoteProgress(progressReporter, state);
-    const unsubscribeProgress = subscribeNodeBackupProgress(
-      job.id,
-      handleRemoteProgress,
-    );
-    const poller = new NodeImportProgressPoller(
+    const onRemoteProgress = (state: LocalBackupImportJobProgress): void =>
+      this.applyRemoteProgress(reporter, state);
+    const unsub = subscribeNodeBackupProgress(job.id, onRemoteProgress);
+    const poller = new ImportPoller(
       nodeStorage,
       job.id,
       performance,
-      handleRemoteProgress,
+      onRemoteProgress,
     );
     poller.start();
 
     let completed: LocalBackupImportJobCompletion;
     try {
-      completed = await this.transport.upload(nodeStorage, job, progressReporter);
+      completed = await this.transport.upload(nodeStorage, job, reporter);
     } finally {
       await poller.stop();
-      unsubscribeProgress();
+      unsub();
     }
     if (completed.status !== "complete") {
       throw new Error(completed.error ?? "Local backup import failed");
     }
 
-    progressReporter.complete();
+    reporter.complete();
     this.showSuccess();
   }
 
   private applyRemoteProgress(
-    progressReporter: NodeLocalBackupRestoreProgressReporter,
+    reporter: NodeLocalBackupRestoreProgressReporter,
     state: LocalBackupImportJobProgress,
   ): void {
     if (
@@ -249,12 +246,12 @@ export class NodeLocalBackupRestorer {
       (state.progress?.stage === "uploading" ||
         state.progress?.stage === "reading")
     ) {
-      progressReporter.updateUpload(
+      reporter.updateUpload(
         state.progress.current ?? 0,
         state.progress.total ?? this.file.size,
       );
     }
-    progressReporter.updateRemote(state.progress, state.status);
+    reporter.updateRemote(state.progress, state.status);
   }
 
   private requireNodeRestoreStorage(): NodeStorage {

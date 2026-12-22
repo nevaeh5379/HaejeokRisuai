@@ -42,13 +42,13 @@ import { restorePortableDatabaseBranchGraphs } from "../storage/sql/portableBran
 import type { LocalBackupSource } from "@risuai/backup-core/importSource";
 import { BoundedAssetBatchWriter } from "@risuai/backup-core/restoreBatch";
 import {
-  BackupArchiveRestorer,
-  type BackupArchiveDiagnostic,
-  type BackupArchiveEncryptionState,
-  type BackupArchiveReadProgress,
-  type BackupArchiveRestoreHost,
-  type BackupArchiveRestoreObserver,
-  type RestoredBackupArchive,
+  ArchiveRestorer,
+  type ArchiveDiagnostic,
+  type EncryptionState,
+  type ReadProgress,
+  type ArchiveHost,
+  type ArchiveObserver,
+  type RestoredArchive,
 } from "@risuai/backup-core/restoreArchive";
 import { preparePortableDatabaseForBranchRestore } from "@risuai/backup-core/portableBranches";
 import { normalizePortableBackupSnapshot } from "@risuai/backup-core/databasePreparation";
@@ -60,11 +60,11 @@ import {
   type LocalBackupSqlStorage,
 } from "./localBackupShared";
 
-const promptTemplateFieldSchema = z.object({
+const promptTemplateSchema = z.object({
   promptTemplate: z.unknown(),
 });
 
-export interface LocalBackupRestoreOptions {
+export interface RestoreOptions {
   beforeDatabaseApply?: () => Promise<void>;
 }
 
@@ -73,12 +73,12 @@ export interface RestoreOutcome {
   invalidInlayCount: number;
 }
 
-export interface ParserProgressRange {
+export interface ProgressRange {
   start: number;
   end: number;
 }
 
-type LocalBackupStreamStorage = LocalBackupSqlStorage &
+type StreamStorage = LocalBackupSqlStorage &
   Partial<PortableDatabaseStreamRestoreCapable>;
 
 /**
@@ -105,20 +105,20 @@ export async function restoreInlayBackupEntry(
  * 단일 복원 세션에 대해 아카이브 I/O, 복호화, 스로틀된 진행률 보고, 진단 로깅을
  * 구현하는 브라우저/Tauri/Capacitor 호스트 어댑터입니다.
  */
-export class LocalBackupArchiveHost
+export class LocalArchiveHost
   implements
-    BackupArchiveRestoreHost<PortableDatabaseStreamRestoreSession>,
-    BackupArchiveRestoreObserver
+    ArchiveHost<PortableDatabaseStreamRestoreSession>,
+    ArchiveObserver
 {
-  private readonly parserProgress: ParserProgressRange;
-  private readonly assetBatchWriter: BoundedAssetBatchWriter;
+  private readonly parserProgress: ProgressRange;
+  private readonly assetWriter: BoundedAssetBatchWriter;
   private storage: LocalBackupSqlStorage | null = null;
   private decryptionKey: Promise<string> | null = null;
   private lastUiUpdate = 0;
 
-  constructor(parserProgress: ParserProgressRange) {
+  constructor(parserProgress: ProgressRange) {
     this.parserProgress = parserProgress;
-    this.assetBatchWriter = createLocalBackupAssetBatchWriter(
+    this.assetWriter = createLocalBackupAssetBatchWriter(
       selectLocalBackupAssetRestoreMode(forageStorage.realStorage),
     );
   }
@@ -136,7 +136,7 @@ export class LocalBackupArchiveHost
    * 지원되는 경우 제한된 포터블 데이터베이스 스트리밍 복원 세션을 엽니다.
    */
   async createStreamSink(): Promise<PortableDatabaseStreamRestoreSession | null> {
-    const storage: LocalBackupStreamStorage = await getSqlStorage();
+    const storage: StreamStorage = await getSqlStorage();
     if (typeof storage.beginPortableDatabaseStreamRestore !== "function") {
       return null;
     }
@@ -159,7 +159,7 @@ export class LocalBackupArchiveHost
   async decodeStreamValue(
     data: Uint8Array,
     entryName: string,
-    encryption: BackupArchiveEncryptionState,
+    encryption: EncryptionState,
   ): Promise<unknown> {
     let decodeOptions: StreamingBackupValueDecodeOptions | undefined;
     if (encryption.type === "account" && encryption.time) {
@@ -223,7 +223,7 @@ export class LocalBackupArchiveHost
    * 제한된 배치 라이터에 에셋 엔트리를 추가합니다.
    */
   async restoreAsset(path: string, data: Uint8Array): Promise<void> {
-    await this.assetBatchWriter.add(path, data);
+    await this.assetWriter.add(path, data);
   }
 
   /**
@@ -231,16 +231,16 @@ export class LocalBackupArchiveHost
    * 대기 중인 배치 에셋을 로컬 스토리지에 기록합니다.
    */
   async flushAssets(): Promise<void> {
-    if (this.assetBatchWriter.size === 0) return;
+    if (this.assetWriter.size === 0) return;
     reportLocalBackupRestoreProgress("reading", { percent: 90 });
-    await this.assetBatchWriter.flush();
+    await this.assetWriter.flush();
   }
 
   /**
    * Reports throttled archive read progress to the restore UI.
    * 스로틀된 아카이브 읽기 진행률을 복원 UI에 보고합니다.
    */
-  onProgress(progress: BackupArchiveReadProgress): void {
+  onProgress(progress: ReadProgress): void {
     const now: number = Date.now();
     if (now - this.lastUiUpdate <= 30) return;
     this.lastUiUpdate = now;
@@ -264,7 +264,7 @@ export class LocalBackupArchiveHost
    * Logs structured archive restore diagnostics.
    * 구조화된 아카이브 복원 진단 이벤트를 기록합니다.
    */
-  onDiagnostic(event: BackupArchiveDiagnostic): void {
+  onDiagnostic(event: ArchiveDiagnostic): void {
     switch (event.kind) {
       case "encryptionParseError":
         console.error("Failed to parse encryption metadata:", event.error);
@@ -306,37 +306,36 @@ interface LegacySnapshotBytes {
   decodedDatabase: object | null;
 }
 
-type RestoredArchiveResult =
-  RestoredBackupArchive<PortableDatabaseStreamRestoreSession>;
+type ArchiveResult = RestoredArchive<PortableDatabaseStreamRestoreSession>;
 
 function countSnapshotArray(value: unknown): number | null {
   return Array.isArray(value) ? value.length : null;
 }
 
-function logIgnoredExtensionEntries(ignoredExtensionEntries: number): void {
-  if (ignoredExtensionEntries > 0) {
+function logSkippedExtensions(skippedExtensions: number): void {
+  if (skippedExtensions > 0) {
     console.info(
-      `[LocalBackupRestore] Skipped ${ignoredExtensionEntries} unsupported extension entries`,
+      `[LocalBackupRestore] Skipped ${skippedExtensions} unsupported extension entries`,
     );
   }
 }
 
-async function collectMissingColdStorageKeys(
+async function findMissingColdKeys(
   keys: Iterable<string>,
-  restoredColdStorageKeys: Set<string>,
+  restoredColdKeys: Set<string>,
 ): Promise<string[]> {
-  const missingColdStorageKeys: string[] = [];
+  const missingColdKeys: string[] = [];
   for (const key of keys) {
-    if (restoredColdStorageKeys.has(key)) continue;
+    if (restoredColdKeys.has(key)) continue;
     const existingColdStorage: unknown = await getColdStorageItem(key);
     if (!isColdStorageBackupData(existingColdStorage)) {
-      missingColdStorageKeys.push(key);
+      missingColdKeys.push(key);
     }
   }
-  return missingColdStorageKeys;
+  return missingColdKeys;
 }
 
-async function decryptLegacyPendingDatabase(
+async function decryptLegacyDb(
   db: Uint8Array,
   time: number,
 ): Promise<Uint8Array> {
@@ -352,7 +351,7 @@ async function decryptLegacyPendingDatabase(
   }
 }
 
-function parseLegacySnapshotDatabase(value: unknown) {
+function parseLegacyDb(value: unknown) {
   const parsed = legacyDatabaseSchema.safeParse(value);
   if (!parsed.success) throw new Error("Invalid database backup");
   return parsed.data;
@@ -362,23 +361,23 @@ function parseLegacySnapshotDatabase(value: unknown) {
  * Coordinates one full local backup archive restore from reading through commit.
  * 읽기부터 커밋까지 단일 로컬 백업 아카이브 복원 전체를 조율합니다.
  */
-export class LocalBackupRestoreSession {
+export class LocalRestoreSession {
   private readonly source: LocalBackupSource;
-  private readonly options: LocalBackupRestoreOptions;
-  private readonly host: LocalBackupArchiveHost;
-  private readonly restorer: BackupArchiveRestorer<PortableDatabaseStreamRestoreSession>;
-  private archive: RestoredArchiveResult | null = null;
-  private streamingRestoreFinished = false;
+  private readonly options: RestoreOptions;
+  private readonly host: LocalArchiveHost;
+  private readonly restorer: ArchiveRestorer<PortableDatabaseStreamRestoreSession>;
+  private archive: ArchiveResult | null = null;
+  private streamFinished = false;
 
   constructor(
     source: LocalBackupSource,
-    parserProgress: ParserProgressRange,
-    options: LocalBackupRestoreOptions = {},
+    parserProgress: ProgressRange,
+    options: RestoreOptions = {},
   ) {
     this.source = source;
     this.options = options;
-    this.host = new LocalBackupArchiveHost(parserProgress);
-    this.restorer = new BackupArchiveRestorer(this.host, this.host);
+    this.host = new LocalArchiveHost(parserProgress);
+    this.restorer = new ArchiveRestorer(this.host, this.host);
   }
 
   /**
@@ -389,7 +388,7 @@ export class LocalBackupRestoreSession {
     try {
       const archive = await this.restorer.restore(this.source);
       this.archive = archive;
-      const invalidInlayCount = archive.invalidInlayEntries.length;
+      const invalidInlayCount = archive.invalidInlays.length;
       if (invalidInlayCount > 0) {
         await alertNormalWait(
           `This backup contains ${invalidInlayCount} invalid inlay item(s). ` +
@@ -404,7 +403,7 @@ export class LocalBackupRestoreSession {
       return storage ? { storage, invalidInlayCount } : null;
     } finally {
       const unfinishedSink = this.archive?.streamRestore.sink ?? null;
-      if (unfinishedSink && !this.streamingRestoreFinished) {
+      if (unfinishedSink && !this.streamFinished) {
         await unfinishedSink.abort().catch((): void => {});
       }
     }
@@ -412,7 +411,7 @@ export class LocalBackupRestoreSession {
 
   private async finishStreamingDatabase(
     session: PortableDatabaseStreamRestoreSession,
-    archive: RestoredArchiveResult,
+    archive: ArchiveResult,
   ): Promise<LocalBackupSqlStorage | null> {
     if (archive.pendingDatabase || archive.decodedDatabase) {
       throw new Error("Backup mixes legacy and streaming database formats");
@@ -424,34 +423,30 @@ export class LocalBackupRestoreSession {
       throw new Error("Streaming database manifest is missing");
     }
 
-    const missingColdStorageKeys = await collectMissingColdStorageKeys(
-      archive.streamingColdStorage.referencedColdStorageKeys,
-      archive.restoredColdStorageKeys,
+    const missingColdKeys = await findMissingColdKeys(
+      archive.coldInventory.referencedColdStorageKeys,
+      archive.restoredColdKeys,
     );
     const confirmed = await confirmIncompleteColdStorageOperation(
       {
-        characters: [
-          ...archive.streamingColdStorage.coldStorageCharacters.values(),
-        ],
+        characters: [...archive.coldInventory.coldStorageCharacters.values()],
       },
-      missingColdStorageKeys,
+      missingColdKeys,
       "restore",
     );
     if (!confirmed) return null;
 
-    logIgnoredExtensionEntries(archive.ignoredExtensionEntries);
+    logSkippedExtensions(archive.skippedExtensions);
     reportLocalBackupRestoreProgress("database", { percent: 97 });
     reportLocalBackupRestoreProgress("branches", { percent: 98 });
     await this.options.beforeDatabaseApply?.();
     await session.finish(streamingManifest);
-    this.streamingRestoreFinished = true;
+    this.streamFinished = true;
     reportLocalBackupRestoreProgress("branches", { percent: 99.5 });
     return this.host.getStorage() ?? (await getSqlStorage());
   }
 
-  private resolveLegacySnapshot(
-    archive: RestoredArchiveResult,
-  ): LegacySnapshotBytes {
+  private resolveLegacySnapshot(archive: ArchiveResult): LegacySnapshotBytes {
     const collectedDatabase = archive.streamRestore.finishCollected();
     let decodedDatabase: object | null = archive.decodedDatabase;
     if (collectedDatabase) {
@@ -470,7 +465,7 @@ export class LocalBackupRestoreSession {
 
   private async maybeDecryptLegacySnapshot(
     snapshot: LegacySnapshotBytes,
-    encryption: BackupArchiveEncryptionState,
+    encryption: EncryptionState,
   ): Promise<LegacySnapshotBytes> {
     if (
       snapshot.pendingDatabase === null ||
@@ -480,7 +475,7 @@ export class LocalBackupRestoreSession {
       return snapshot;
     }
     return {
-      pendingDatabase: await decryptLegacyPendingDatabase(
+      pendingDatabase: await decryptLegacyDb(
         snapshot.pendingDatabase,
         encryption.time,
       ),
@@ -491,7 +486,7 @@ export class LocalBackupRestoreSession {
   private async prepareLegacySnapshot(
     pendingDatabase: Uint8Array | null,
     decodedDatabase: object | null,
-    restoredColdStorageKeys: Set<string>,
+    restoredColdKeys: Set<string>,
     databaseByteLength: number,
   ) {
     let sourceValue: unknown = decodedDatabase;
@@ -501,12 +496,12 @@ export class LocalBackupRestoreSession {
       }
       sourceValue = await decodeRisuSave(pendingDatabase);
     }
-    const decodedDb = parseLegacySnapshotDatabase(sourceValue);
+    const decodedDb = parseLegacyDb(sourceValue);
     const prepared = preparePortableDatabaseForBranchRestore(
       normalizePortableBackupSnapshot(decodedDb),
     );
     const dbData = prepared.database;
-    const promptTemplateField = promptTemplateFieldSchema.safeParse(dbData);
+    const promptTemplateField = promptTemplateSchema.safeParse(dbData);
     console.info("[LocalBackupRestore] Decoded database summary", {
       databaseBytes: databaseByteLength,
       characters: countSnapshotArray(dbData.characters),
@@ -522,7 +517,7 @@ export class LocalBackupRestoreSession {
       parseJsonObject(dbData.pluginCustomStorage) ?? undefined,
       async (key) => {
         const value: unknown = await getColdStorageItem(key);
-        return value === null && !restoredColdStorageKeys.has(key)
+        return value === null && !restoredColdKeys.has(key)
           ? undefined
           : value;
       },
@@ -531,7 +526,7 @@ export class LocalBackupRestoreSession {
   }
 
   private async finishLegacyDatabase(
-    archive: RestoredArchiveResult,
+    archive: ArchiveResult,
   ): Promise<LocalBackupSqlStorage | null> {
     const snapshot = this.resolveLegacySnapshot(archive);
     const decrypted = await this.maybeDecryptLegacySnapshot(
@@ -539,22 +534,22 @@ export class LocalBackupRestoreSession {
       archive.encryption,
     );
 
-    logIgnoredExtensionEntries(archive.ignoredExtensionEntries);
+    logSkippedExtensions(archive.skippedExtensions);
     reportLocalBackupRestoreProgress("database", { percent: 90 });
     const prepared = await this.prepareLegacySnapshot(
       decrypted.pendingDatabase,
       decrypted.decodedDatabase,
-      archive.restoredColdStorageKeys,
+      archive.restoredColdKeys,
       snapshot.pendingDatabase?.byteLength ?? 0,
     );
     const dbData = prepared.database;
-    const missingColdStorageKeys = await collectMissingColdStorageKeys(
+    const missingColdKeys = await findMissingColdKeys(
       await listColdDataKeys(dbData),
-      archive.restoredColdStorageKeys,
+      archive.restoredColdKeys,
     );
     const confirmed = await confirmIncompleteColdStorageOperation(
       dbData,
-      missingColdStorageKeys,
+      missingColdKeys,
       "restore",
     );
     if (!confirmed) return null;
