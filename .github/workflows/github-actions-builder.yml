@@ -114,8 +114,33 @@ jobs:
 
           echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
 
-  publish-tauri:
+  build-frontend:
     needs: prepare-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ./.github/actions/setup-node-pnpm
+
+      - name: Build shared frontend bundle
+        env:
+          HAEJEOK_BUILD_NUMBER: ${{ needs.prepare-release.outputs.build_number }}
+          VITE_RISU_LEGAL_CONFIGURED: ${{ vars.VITE_RISU_LEGAL_CONFIGURED }}
+          VITE_RISU_LITE: "FALSE"
+        run: pnpm run check:runtime-dependencies && node tooling/vite-build.mjs
+
+      - name: Upload frontend dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist
+          retention-days: 1
+          if-no-files-found: error
+
+  publish-tauri:
+    needs: [prepare-release, build-frontend]
     permissions:
       contents: write
     strategy:
@@ -182,7 +207,23 @@ jobs:
           workspaces: src-tauri -> target
           key: ${{ matrix.settings.platform }}-${{ matrix.settings.target }}
 
-      - uses: ./.github/actions/setup-node-pnpm
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Download frontend dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist
+
+      - name: Install Tauri CLI
+        shell: bash
+        run: |
+          TAURI_CLI_VERSION=$(node -p "JSON.parse(require('node:fs').readFileSync('package.json', 'utf8')).devDependencies['@tauri-apps/cli']" | tr -d '\r')
+          npm install --global --no-audit --no-fund "@tauri-apps/cli@${TAURI_CLI_VERSION}"
+          tauri --version
 
       - name: Synchronize Tauri bundle version
         shell: bash
@@ -197,8 +238,9 @@ jobs:
           const version = resolveBuildVersion();
           const config = JSON.parse(readFileSync(configPath, 'utf8'));
           config.version = version.tauriVersion;
+          config.build = { ...config.build, beforeBuildCommand: '' };
           writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
-          console.log(`Tauri bundle version synchronized to ${version.tauriVersion}`);
+          console.log(`Tauri bundle version synchronized to ${version.tauriVersion} (using pre-built dist)`);
           NODE
 
       - name: Prepare AppImage AppRun permissions
@@ -233,18 +275,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HAEJEOK_BUILD_NUMBER: ${{ needs.prepare-release.outputs.build_number }}
+          NO_STRIP: "1"
           TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
           TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-          VITE_RISU_LEGAL_CONFIGURED: ${{ vars.VITE_RISU_LEGAL_CONFIGURED }}
         with:
           releaseId: ${{ needs.prepare-release.outputs.release_id }}
           tagName: ${{ needs.prepare-release.outputs.build_tag }}
           releaseCommitish: ${{ github.sha }}
           releaseDraft: true
           args: ${{ matrix.settings.args }}
-          tauriScript: pnpm tauri
+          tauriScript: tauri
 
       - name: Verify AppImage AppRun permissions
         if: startsWith(matrix.settings.platform, 'ubuntu-')
@@ -315,7 +357,7 @@ jobs:
           gh release upload "$BUILD_TAG" "$ARCH_PACKAGE" --clobber
 
   publish-android:
-    needs: prepare-release
+    needs: [prepare-release, build-frontend]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -337,6 +379,12 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - uses: ./.github/actions/setup-node-pnpm
+
+      - name: Download frontend dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist
 
       - name: Restore Android release keystore
         shell: bash
@@ -370,12 +418,11 @@ jobs:
       - name: Build signed Android release APK
         env:
           HAEJEOK_BUILD_NUMBER: ${{ needs.prepare-release.outputs.build_number }}
-          VITE_RISU_LEGAL_CONFIGURED: ${{ vars.VITE_RISU_LEGAL_CONFIGURED }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          pnpm android:sync
+          pnpm exec cap sync android
           ./android/gradlew -p android assembleRelease
 
       - name: Verify and prepare signed Android release artifact
@@ -426,7 +473,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/risuai-release.p12"
 
   publish-termux:
-    needs: prepare-release
+    needs: [prepare-release, build-frontend]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -435,13 +482,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: ./.github/actions/setup-node-pnpm
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
 
-      - name: Build Termux frontend
-        env:
-          HAEJEOK_BUILD_NUMBER: ${{ needs.prepare-release.outputs.build_number }}
-          VITE_RISU_LEGAL_CONFIGURED: ${{ vars.VITE_RISU_LEGAL_CONFIGURED }}
-        run: pnpm run check:runtime-dependencies && node tooling/vite-build.mjs
+      - name: Download frontend dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist
 
       - name: Prepare Termux runtime bundle
         shell: bash
