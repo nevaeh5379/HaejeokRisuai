@@ -131,61 +131,82 @@ export function onStorageChanged(
   };
 }
 
-function dispatchDomainSync(domain: StorageDomain): void {
-  storageVersion[domain] += 1;
-  if (domain === "setting") settingResetVersion.value += 1;
+/**
+ * Invokes registered domain listeners synchronously so read caches invalidate
+ * before any reactive counter update or subsequent read inside a batch.
+ * 배치 내부의 후속 읽기나 반응형 카운터 갱신 전에 읽기 캐시가 무효화되도록
+ * 등록된 도메인 리스너를 동기적으로 호출한다.
+ *
+ * @param domain - Storage domain whose state changed. 상태가 변경된 저장소 도메인.
+ * @param changedKey - Optional changed setting key. 선택적 변경 설정 키.
+ */
+function notifyDomainListenersSync(
+  domain: StorageDomain,
+  changedKey?: string,
+): void {
   const listeners = domainListeners.get(domain);
-  if (listeners) {
-    for (const listener of listeners) {
-      void listener();
-    }
-  }
-}
-
-async function dispatchDomainAsync(domain: StorageDomain): Promise<void> {
-  storageVersion[domain] += 1;
-  if (domain === "setting") settingResetVersion.value += 1;
-  const listeners = domainListeners.get(domain);
-  if (listeners) {
-    for (const listener of listeners) {
-      await listener();
-    }
-  }
-}
-
-function dispatchSettingKeySync(key: string): void {
-  storageVersion.setting += 1;
-  settingKeyVersions[key] = (settingKeyVersions[key] ?? 0) + 1;
-  const listeners = domainListeners.get("setting");
-  if (listeners) {
-    for (const listener of listeners) {
-      void listener(key);
-    }
-  }
-}
-
-async function dispatchSettingKeyAsync(key: string): Promise<void> {
-  storageVersion.setting += 1;
-  settingKeyVersions[key] = (settingKeyVersions[key] ?? 0) + 1;
-  const listeners = domainListeners.get("setting");
-  if (listeners) {
-    for (const listener of listeners) {
-      await listener(key);
-    }
+  if (!listeners) return;
+  for (const listener of [...listeners]) {
+    void listener(changedKey);
   }
 }
 
 /**
+ * Invokes registered domain listeners sequentially to keep memory bounded on
+ * low-RAM Android devices during realtime sync.
+ * 실시간 동기화 중 저메모리 Android 기기의 메모리 사용을 억제하도록
+ * 등록된 도메인 리스너를 순차적으로 호출한다.
+ *
+ * @param domain - Storage domain whose state changed. 상태가 변경된 저장소 도메인.
+ * @param changedKey - Optional changed setting key. 선택적 변경 설정 키.
+ */
+async function notifyDomainListenersAsync(
+  domain: StorageDomain,
+  changedKey?: string,
+): Promise<void> {
+  const listeners = domainListeners.get(domain);
+  if (!listeners) return;
+  for (const listener of [...listeners]) {
+    await listener(changedKey);
+  }
+}
+
+/**
+ * Bumps reactive version counters for a storage domain.
+ * 저장소 도메인의 반응형 버전 카운터를 증가시킨다.
+ *
+ * @param domain - Storage domain to bump. 증가시킬 저장소 도메인.
+ */
+function bumpDomainVersion(domain: StorageDomain): void {
+  storageVersion[domain] += 1;
+  if (domain === "setting") settingResetVersion.value += 1;
+}
+
+/**
+ * Bumps reactive version counters for a single root setting key.
+ * 단일 루트 설정 키의 반응형 버전 카운터를 증가시킨다.
+ *
+ * @param key - Root setting key to bump. 증가시킬 루트 설정 키.
+ */
+function bumpSettingKeyVersion(key: string): void {
+  storageVersion.setting += 1;
+  settingKeyVersions[key] = (settingKeyVersions[key] ?? 0) + 1;
+}
+
+/**
  * Increments reactive counters for specific root setting keys and notifies
- * setting-domain listeners.
- * 특정 루트 설정 키의 반응형 카운터를 증가시키고 setting 도메인 구독자에게
- * 알림.
+ * setting-domain listeners immediately so caches never serve stale values.
+ * 특정 루트 설정 키의 반응형 카운터를 증가시키고, 캐시가 오래된 값을
+ * 반환하지 않도록 setting 도메인 리스너를 즉시 호출한다.
  *
  * @param keys - Setting keys whose persisted values changed. 영속 값이 변경된 설정 키 목록.
  */
 export function notifySettingChanged(...keys: string[]): void {
   const unique = [...new SvelteSet(keys)];
   if (unique.length === 0) return;
+  for (const key of unique) {
+    notifyDomainListenersSync("setting", key);
+  }
   if (batchDepth > 0) {
     for (const key of unique) {
       pendingBatchedSettingKeys.add(key);
@@ -193,37 +214,44 @@ export function notifySettingChanged(...keys: string[]): void {
     return;
   }
   for (const key of unique) {
-    dispatchSettingKeySync(key);
+    bumpSettingKeyVersion(key);
   }
 }
 
 /**
- * Runs an async operation inside a re-entrant notification batch.
- * Domain change signals emitted during the batch are coalesced and dispatched
- * once per domain when the outermost batch exits.
- *
- * 재진입 가능한 알림 배치 범위 안에서 비동기 작업을 실행함. 배치 도중
- * 발생한 도메인 변경 시그널은 하나로 병합되어 최외곽 배치가 종료될 때
- * 도메인당 1회만 발사됨.
- *
- * @param fn - Async operation performing one or more storage writes. 하나 이상의 저장소 쓰기를 수행하는 비동기 작업.
- * @returns Resolved value of `fn`. `fn`의 반환값.
+ * Flushes coalesced reactive version bumps when the outermost notification
+ * batch exits. Cache invalidation listeners already ran on each write.
+ * 최외곽 알림 배치가 종료될 때 병합된 반응형 버전 증가를 일괄 반영한다.
+ * 캐시 무효화 리스너는 각 쓰기 시점에 이미 즉시 실행되었다.
  */
-async function flushBatchedNotifications(): Promise<void> {
+function flushBatchedNotifications(): void {
   const domains = [...pendingBatchedDomains];
   const changedSettingKeys = [...pendingBatchedSettingKeys];
   pendingBatchedDomains.clear();
   pendingBatchedSettingKeys.clear();
   const resetAllSettings = domains.includes("setting");
   for (const domain of domains) {
-    await dispatchDomainAsync(domain);
+    bumpDomainVersion(domain);
   }
   if (resetAllSettings) return;
   for (const key of changedSettingKeys) {
-    await dispatchSettingKeyAsync(key);
+    bumpSettingKeyVersion(key);
   }
 }
 
+/**
+ * Runs an async operation inside a re-entrant notification batch.
+ * Reactive version bumps emitted during the batch are coalesced and flushed
+ * once per domain when the outermost batch exits, while cache-invalidation
+ * listeners still run immediately on each write.
+ *
+ * 재진입 가능한 알림 배치 범위 안에서 비동기 작업을 실행한다. 배치 도중
+ * 발생한 반응형 버전 증가는 최외곽 배치가 종료될 때 도메인당 1회로 병합되며,
+ * 캐시 무효화 리스너는 각 쓰기마다 즉시 실행된다.
+ *
+ * @param fn - Async operation performing one or more storage writes. 하나 이상의 저장소 쓰기를 수행하는 비동기 작업.
+ * @returns Resolved value of `fn`. `fn`의 반환값.
+ */
 export async function batchStorageNotifications<T>(
   fn: () => Promise<T>,
 ): Promise<T> {
@@ -232,17 +260,22 @@ export async function batchStorageNotifications<T>(
     return await fn();
   } finally {
     batchDepth -= 1;
-    if (batchDepth === 0) await flushBatchedNotifications();
+    if (batchDepth === 0) flushBatchedNotifications();
   }
 }
 
 /**
- * Increments the reactive version counter for one or more storage domains.
- * 하나 이상의 저장소 도메인에 대한 반응형 버전 카운터를 증가시키고 구독자에게 알림.
+ * Notifies cache-invalidation listeners immediately and increments (or batches)
+ * reactive version counters for one or more storage domains.
+ * 하나 이상의 저장소 도메인에 대해 캐시 무효화 리스너를 즉시 호출하고
+ * 반응형 버전 카운터를 증가(또는 배치 병합)시킨다.
  *
  * @param domains - Domains whose persisted SQL state has changed. 영속 SQL 상태가 변경된 도메인 목록.
  */
 export function notifyStorageChanged(...domains: StorageDomain[]): void {
+  for (const domain of domains) {
+    notifyDomainListenersSync(domain);
+  }
   if (batchDepth > 0) {
     for (const domain of domains) {
       pendingBatchedDomains.add(domain);
@@ -250,23 +283,26 @@ export function notifyStorageChanged(...domains: StorageDomain[]): void {
     return;
   }
   for (const domain of domains) {
-    dispatchDomainSync(domain);
+    bumpDomainVersion(domain);
   }
 }
 
 /**
- * Increments the reactive version counter for one or more storage domains and
- * awaits each registered listener sequentially (keeping memory bounded on
- * low-RAM Android devices during realtime sync).
+ * Awaits each registered listener sequentially (keeping memory bounded on
+ * low-RAM Android devices during realtime sync), then increments (or batches)
+ * the reactive version counter for one or more storage domains.
  *
- * 하나 이상의 저장소 도메인 버전을 증가시키고 등록된 구독자를 순차적으로
- * `await`함(실시간 동기화 중 저메모리 Android 기기의 메모리 피크를 억제함).
+ * 등록된 구독자를 순차적으로 `await`한 뒤(실시간 동기화 중 저메모리 Android
+ * 기기의 메모리 피크 억제) 하나 이상의 저장소 도메인 버전을 증가(또는 배치 병합)시킨다.
  *
  * @param domains - Domains whose persisted SQL state has changed. 영속 SQL 상태가 변경된 도메인 목록.
  */
 export async function notifyStorageChangedAsync(
   ...domains: StorageDomain[]
 ): Promise<void> {
+  for (const domain of domains) {
+    await notifyDomainListenersAsync(domain);
+  }
   if (batchDepth > 0) {
     for (const domain of domains) {
       pendingBatchedDomains.add(domain);
@@ -274,7 +310,7 @@ export async function notifyStorageChangedAsync(
     return;
   }
   for (const domain of domains) {
-    await dispatchDomainAsync(domain);
+    bumpDomainVersion(domain);
   }
 }
 

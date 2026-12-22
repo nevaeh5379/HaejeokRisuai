@@ -16,7 +16,6 @@ import type { JsonObject } from "../../shared/protocol/json.ts";
 interface QueryTrace {
   sqls: string[];
   rawRows: JsonObject[][];
-  jsonRemoveAttempts: number;
 }
 
 /**
@@ -34,30 +33,20 @@ interface ModuleSentinels {
 }
 
 /**
- * Wraps a real `node:sqlite` executor to record SQL queries and raw rows,
- * optionally simulating a SQLite build without `json_remove`.
- * 실제 `node:sqlite` 실행기를 감싸 SQL 쿼리와 원시 행을 기록하며, 선택적으로
- * `json_remove`가 없는 SQLite 빌드를 시뮬레이션한다.
+ * Wraps a real `node:sqlite` executor to record SQL queries and raw rows.
+ * SQL 쿼리와 원시 행을 기록하도록 실제 `node:sqlite` 실행기를 감싼다.
  *
  * @param inner - Real SQLite executor. 실제 SQLite 실행기.
- * @param trace - Mutable query trace accumulator. 가변 쿼리 기록 누적 객체.
- * @param failJsonRemove - Whether queries using `json_remove` should throw. `json_remove` 포함 쿼리 실패 여부.
- * @returns Wrapped executor sharing the same database connection. 동일 DB 연결을 공유하는 래퍼 실행기.
+ * @param trace - Mutable query trace accumulator. 가변 쿼리 기록 객체.
+ * @returns Wrapped executor sharing the same connection. 동일 연결을 공유하는 래퍼 실행기.
  */
 function wrapInspectingExecutor(
   inner: ISqliteExecutor,
   trace: QueryTrace,
-  failJsonRemove = false,
 ): ISqliteExecutor {
   return {
     async query(sql, params) {
       trace.sqls.push(sql);
-      if (sql.includes("json_remove")) {
-        trace.jsonRemoveAttempts += 1;
-        if (failJsonRemove) {
-          throw new Error("no such function: json_remove");
-        }
-      }
       const rows = await inner.query(sql, params);
       trace.rawRows.push(rows);
       return rows;
@@ -65,16 +54,14 @@ function wrapInspectingExecutor(
     execute: (sql, params) => inner.execute(sql, params),
     execBatch: (sql) => inner.execBatch(sql),
     transaction: (fn) =>
-      inner.transaction((tx) =>
-        fn(wrapInspectingExecutor(tx, trace, failJsonRemove)),
-      ),
+      inner.transaction((tx) => fn(wrapInspectingExecutor(tx, trace))),
     close: () => inner.close(),
   };
 }
 
 /**
- * Generates sentinel strings used across heavy module JSON properties.
- * 대용량 모듈 JSON 프로퍼티 전반에 사용할 센티넬 문자열을 생성한다.
+ * Generates sentinel strings used across heavy module properties.
+ * 대용량 모듈 프로퍼티 전반에 사용할 센티넬 문자열을 생성한다.
  *
  * @returns Sentinel string map. 센티넬 문자열 맵.
  */
@@ -112,13 +99,23 @@ function buildLoreEntry(key: string, sentinel: string) {
 }
 
 /**
- * Seeds two modules containing large JSON bodies and mixed optional metadata.
- * 대용량 JSON 본문과 혼합된 선택적 메타데이터를 가진 모듈 2개를 시드한다.
+ * Seeded module identifiers and sentinel strings for projection assertions.
+ * 투영 검증에 사용하는 시드 모듈 식별자와 센티넬 문자열.
+ */
+interface SeededModules {
+  modAId: string;
+  modBId: string;
+  sentinels: ModuleSentinels;
+}
+
+/**
+ * Seeds two modules containing large bodies and mixed optional metadata.
+ * 대용량 본문과 혼합된 선택적 메타데이터를 가진 모듈 2개를 시드한다.
  *
  * @param storage - Real SQLite storage instance. 실제 SQLite 저장소 인스턴스.
  * @returns Created module IDs and sentinel substrings. 생성된 모듈 ID와 센티넬 문자열.
  */
-async function seedTestModules(storage: SqliteStorage) {
+async function seedTestModules(storage: SqliteStorage): Promise<SeededModules> {
   const sentinels = createSentinels();
   const modA = await storage.module.create("Alpha Module");
   await modA.update({
@@ -179,44 +176,29 @@ async function seedTestModules(storage: SqliteStorage) {
 function resetTrace(trace: QueryTrace): void {
   trace.sqls.length = 0;
   trace.rawRows.length = 0;
-  trace.jsonRemoveAttempts = 0;
 }
 
 /**
- * Opens a temporary real SQLite storage wrapped with a query trace recorder.
- * 쿼리 기록 래퍼가 적용된 임시 실제 SQLite 저장소를 연다.
+ * Verifies single-column `namespace` module list projection avoids legacy JSON and heavy payloads.
+ * 단일 컬럼 `namespace` 모듈 목록 투영이 레거시 JSON과 대용량 페이로드를 회피하는지 검증한다.
  *
- * @param dir - Temporary directory path. 임시 디렉터리 경로.
- * @param failJsonRemove - Whether `json_remove` queries should fail. `json_remove` 쿼리 실패 여부.
- * @returns Storage handle and trace recorder. 저장소 핸들과 기록 객체.
- */
-async function openTracedStorage(dir: string, failJsonRemove = false) {
-  const trace: QueryTrace = { sqls: [], rawRows: [], jsonRemoveAttempts: 0 };
-  const executor = wrapInspectingExecutor(
-    createNodeSqliteExecutor(join(dir, "test.sqlite")),
-    trace,
-    failJsonRemove,
-  );
-  const storage = new SqliteStorage(executor, "node-sqlite");
-  await storage.init();
-  return { storage, trace };
-}
-
-/**
- * Verifies namespace-only projection omits heavy JSON bodies.
- * `namespace` 전용 투영이 대용량 JSON 본문을 제외하는지 검증한다.
+ * @param storage - Real SQLite storage instance. 실제 SQLite 저장소 인스턴스.
+ * @param trace - Mutable query trace accumulator. 가변 쿼리 기록 객체.
+ * @param seeded - Seeded module IDs and sentinels. 시드된 모듈 ID와 센티넬.
  */
 async function assertNamespaceProjection(
   storage: SqliteStorage,
   trace: QueryTrace,
-  seeded: Awaited<ReturnType<typeof seedTestModules>>,
+  seeded: SeededModules,
 ): Promise<void> {
   resetTrace(trace);
   const nsRows = await storage.module.list(
     { offset: 0, limit: 10 },
     "namespace",
   );
-  expect(trace.sqls.some((sql) => sql.includes("json_remove"))).toBe(true);
+  expect(trace.sqls.some((sql) => /json_remove|data_json/i.test(sql))).toBe(
+    false,
+  );
   const rawNsJson = JSON.stringify(trace.rawRows);
   expect(rawNsJson).not.toContain(seeded.sentinels.loreSentinel);
   expect(rawNsJson).not.toContain(seeded.sentinels.regexSentinel);
@@ -229,13 +211,17 @@ async function assertNamespaceProjection(
 }
 
 /**
- * Verifies catalog projection preserves metadata types while stripping bodies.
- * 카탈로그 투영이 본문을 제거하면서 메타데이터 타입을 보존하는지 검증한다.
+ * Verifies catalog metadata projection for `module.list` avoids legacy JSON and heavy payloads.
+ * `module.list` 카탈로그 메타데이터 투영이 레거시 JSON과 대용량 페이로드를 회피하는지 검증한다.
+ *
+ * @param storage - Real SQLite storage instance. 실제 SQLite 저장소 인스턴스.
+ * @param trace - Mutable query trace accumulator. 가변 쿼리 기록 객체.
+ * @param seeded - Seeded module IDs and sentinels. 시드된 모듈 ID와 센티넬.
  */
 async function assertCatalogProjection(
   storage: SqliteStorage,
   trace: QueryTrace,
-  seeded: Awaited<ReturnType<typeof seedTestModules>>,
+  seeded: SeededModules,
 ): Promise<void> {
   resetTrace(trace);
   const catalogRows = await storage.module.list(
@@ -249,80 +235,34 @@ async function assertCatalogProjection(
     "mcp",
     "subModel",
     "lowLevelAccess",
-    "subModelRequestRules",
+  );
+  expect(trace.sqls.some((sql) => /json_remove|data_json/i.test(sql))).toBe(
+    false,
   );
   const rawCatalogJson = JSON.stringify(trace.rawRows);
   expect(rawCatalogJson).not.toContain(seeded.sentinels.loreSentinel);
-  expect(rawCatalogJson).not.toContain(seeded.sentinels.regexSentinel);
-  expect(rawCatalogJson).not.toContain(seeded.sentinels.triggerSentinel);
-  expect(rawCatalogJson).not.toContain(seeded.sentinels.assetSentinel);
   expect(rawCatalogJson).not.toContain(seeded.sentinels.cjsSentinel);
-  expect(rawCatalogJson).not.toContain(seeded.sentinels.bgSentinel);
-  expect(rawCatalogJson).not.toContain(seeded.sentinels.toggleSentinel);
-
-  const alpha = catalogRows[0];
-  expect(alpha.id).toBe(seeded.modAId);
-  expect(alpha.hideIcon).toBe(true);
-  expect(alpha.lowLevelAccess).toBe(true);
-  expect(alpha.mcp).toEqual({ url: "https://example.com/mcp" });
-  expect(alpha.namespace).toBe("ns.alpha");
-  expect(alpha.subModelRequestRules).toHaveLength(1);
-  expect(catalogRows[1].namespace).toBeUndefined();
-  expect(catalogRows[1].description).toBe("");
+  expect(catalogRows[0]).toMatchObject({
+    id: seeded.modAId,
+    position: 0,
+    name: "Alpha Module",
+    description: "Desc Alpha",
+    namespace: "ns.alpha",
+    folderId: "folder-1",
+    hideIcon: true,
+    lowLevelAccess: true,
+    icon: "icon-data",
+    mcp: { url: "https://example.com/mcp" },
+    subModel: "sub-1",
+  });
+  expect(catalogRows[1]).toMatchObject({
+    id: seeded.modBId,
+    position: 1,
+    name: "Beta Module",
+  });
 }
 
-/**
- * Verifies requesting `lorebook` retains lorebook while stripping other bodies.
- * `lorebook` 요청 시 해당 필드만 유지되고 나머지 본문은 제거되는지 검증한다.
- */
-async function assertLorebookProjection(
-  storage: SqliteStorage,
-  trace: QueryTrace,
-  seeded: Awaited<ReturnType<typeof seedTestModules>>,
-): Promise<void> {
-  resetTrace(trace);
-  const loreRows = await storage.module.list(
-    { offset: 0, limit: 10 },
-    "lorebook",
-  );
-  const rawLoreJson = JSON.stringify(trace.rawRows);
-  expect(rawLoreJson).toContain(seeded.sentinels.loreSentinel);
-  expect(rawLoreJson).not.toContain(seeded.sentinels.regexSentinel);
-  expect(rawLoreJson).not.toContain(seeded.sentinels.assetSentinel);
-  expect(rawLoreJson).not.toContain(seeded.sentinels.triggerSentinel);
-  expect(loreRows[0].lorebook).toHaveLength(1);
-  expect(loreRows[0].lorebook?.[0]?.content).toBe(seeded.sentinels.loreSentinel);
-}
-
-/**
- * Runs the fallback scenario for executors missing `json_remove`.
- * `json_remove`가 없는 실행기에서의 폴백 시나리오를 실행한다.
- */
-async function runFallbackScenario(dir: string): Promise<void> {
-  const { storage, trace } = await openTracedStorage(dir, true);
-  try {
-    const { modAId, modBId } = await seedTestModules(storage);
-    resetTrace(trace);
-    const first = await storage.module.list(
-      { offset: 0, limit: 10 },
-      "namespace",
-    );
-    const second = await storage.module.list(
-      { offset: 0, limit: 10 },
-      "namespace",
-    );
-    expect(first).toEqual([
-      { id: modAId, position: 0, namespace: "ns.alpha" },
-      { id: modBId, position: 1, namespace: undefined },
-    ]);
-    expect(second).toEqual(first);
-    expect(trace.jsonRemoveAttempts).toBe(1);
-  } finally {
-    await storage.close();
-  }
-}
-
-describe("SQLite module.list JSON projection (real SQLite)", () => {
+describe("SQLite module.list normalized projection (real SQLite)", () => {
   const tempDirs: string[] = [];
 
   afterEach(() => {
@@ -332,23 +272,23 @@ describe("SQLite module.list JSON projection (real SQLite)", () => {
     }
   });
 
-  test("strips heavy unrequested JSON fields while preserving requested types and optionality", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "risuai-module-proj-"));
+  test("projects lightweight module metadata from system__modules without json_remove or heavy value tables", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "risuai-mod-proj-"));
     tempDirs.push(dir);
-    const { storage, trace } = await openTracedStorage(dir);
+    const trace: QueryTrace = { sqls: [], rawRows: [] };
+    const executor = wrapInspectingExecutor(
+      createNodeSqliteExecutor(join(dir, "test.sqlite")),
+      trace,
+    );
+    const storage = new SqliteStorage(executor, "node-sqlite");
+    await storage.init();
+
     try {
       const seeded = await seedTestModules(storage);
       await assertNamespaceProjection(storage, trace, seeded);
       await assertCatalogProjection(storage, trace, seeded);
-      await assertLorebookProjection(storage, trace, seeded);
     } finally {
       await storage.close();
     }
-  });
-
-  test("falls back transparently and caches when json_remove is unavailable", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "risuai-module-fallback-"));
-    tempDirs.push(dir);
-    await runFallbackScenario(dir);
   });
 });

@@ -178,23 +178,115 @@ export class SqliteWriteQueue {
 }
 
 /**
- * Splits a multi-statement SQL script into individual statements, stripping leading comments while preserving semicolons inside quotes and comments.
- * 다중 문 SQL 스크립트를 개별 문장으로 분할한다. 선행 주석은 제거하고 따옴표와 주석 내부의 세미콜론은 보존한다.
+ * Returns whether a character belongs to an unquoted SQL word token.
+ * 문자가 따옴표 없는 SQL 단어 토큰에 속하는지 반환한다.
+ *
+ * @param character - Single character to check. 검사할 단일 문자.
+ * @returns `true` for ASCII letters, digits, and underscores. ASCII 영문자, 숫자, 밑줄이면 `true`.
+ */
+function isSqlWordChar(character: string): boolean {
+  const code = character.charCodeAt(0);
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95
+  );
+}
+
+/**
+ * Returns whether the first three SQL words start a `CREATE [TEMP|TEMPORARY] TRIGGER` statement.
+ * 문장 첫 세 단어가 `CREATE [TEMP|TEMPORARY] TRIGGER` 구문을 시작하는지 반환한다.
+ *
+ * @param headWords - Lowercased leading keywords of the current statement. 현재 문장의 소문자 선두 키워드 목록.
+ * @returns `true` when the statement declares a trigger. 트리거 선언 문장이면 `true`.
+ */
+function isCreateTriggerHeader(headWords: readonly string[]): boolean {
+  if (headWords[0] !== "create") return false;
+  if (headWords[1] === "trigger") return true;
+  const isTemp = headWords[1] === "temp" || headWords[1] === "temporary";
+  return isTemp && headWords[2] === "trigger";
+}
+
+/**
+ * Splits a multi-statement SQL script into individual statements, stripping leading comments
+ * while preserving semicolons inside quotes, comments, and `CREATE TRIGGER ... BEGIN ... END` bodies.
+ * 다중 문 SQL 스크립트를 개별 문장으로 분할한다. 선행 주석은 제거하고 따옴표, 주석,
+ * `CREATE TRIGGER ... BEGIN ... END` 본문 내부의 세미콜론은 보존한다.
  */
 class SqlStatementSplitter {
   private readonly statements: string[] = [];
+  private index = 0;
   private current = "";
   private quote: string | null = null;
   private inLineComment = false;
   private inBlockComment = false;
+  private headWords: string[] = [];
+  private currentWord = "";
+  private isTriggerStatement = false;
+  private inTriggerBody = false;
+  private caseDepth = 0;
 
-  pushCurrent(): void {
+  /**
+   * Resets per-statement trigger and header tracking state.
+   * 문장별 트리거 및 헤더 추적 상태를 초기화한다.
+   */
+  private resetStatementState(): void {
+    this.headWords = [];
+    this.currentWord = "";
+    this.isTriggerStatement = false;
+    this.inTriggerBody = false;
+    this.caseDepth = 0;
+  }
+
+  /**
+   * Updates `inTriggerBody` and `caseDepth` for a completed SQL keyword inside a trigger.
+   * 트리거 문장 내 확정된 SQL 키워드에 따라 `inTriggerBody`와 `caseDepth`를 갱신한다.
+   *
+   * @param word - Lowercased SQL keyword token. 소문자 SQL 키워드 토큰.
+   */
+  private updateTriggerState(word: string): void {
+    if (!this.isTriggerStatement) return;
+    if (!this.inTriggerBody) {
+      if (word === "begin") {
+        this.inTriggerBody = true;
+        this.caseDepth = 0;
+      }
+      return;
+    }
+    if (word === "case") {
+      this.caseDepth += 1;
+      return;
+    }
+    if (word === "end") {
+      if (this.caseDepth > 0) this.caseDepth -= 1;
+      else this.inTriggerBody = false;
+    }
+  }
+
+  /**
+   * Flushes the accumulated SQL word token and updates trigger body nesting depth.
+   * 누적된 SQL 단어 토큰을 확정하고 트리거 본문 중첩 깊이를 갱신한다.
+   */
+  private flushWord(): void {
+    if (this.currentWord.length === 0) return;
+    const word = this.currentWord.toLowerCase();
+    this.currentWord = "";
+    if (this.headWords.length < 3) {
+      this.headWords.push(word);
+      this.isTriggerStatement = isCreateTriggerHeader(this.headWords);
+    }
+    this.updateTriggerState(word);
+  }
+
+  private pushCurrent(): void {
     const trimmed = this.current.trim();
     if (trimmed.length > 0) this.statements.push(trimmed);
     this.current = "";
+    this.resetStatementState();
   }
 
-  consumeComment(character: string, next: string | undefined): boolean {
+  private consumeComment(character: string, next: string | undefined): boolean {
     if (this.inLineComment) {
       if (character !== "\n") return true;
       this.inLineComment = false;
@@ -202,33 +294,42 @@ class SqlStatementSplitter {
       return true;
     }
     if (this.inBlockComment) {
-      if (character === "*" && next === "/") this.inBlockComment = false;
+      if (character === "*" && next === "/") {
+        this.inBlockComment = false;
+        this.index += 1;
+      }
       return true;
     }
     return false;
   }
 
-  consumeQuote(character: string, next: string | undefined): boolean {
+  private consumeQuote(character: string, next: string | undefined): boolean {
     if (!this.quote) return false;
     this.current += character;
     if (character === this.quote && next === character) {
       this.current += next;
+      this.index += 1;
       return true;
     }
     if (character === this.quote) this.quote = null;
     return true;
   }
 
-  startToken(character: string, next: string | undefined): boolean {
+  private startToken(character: string, next: string | undefined): boolean {
     if (character === "-" && next === "-") {
+      this.flushWord();
       this.inLineComment = true;
+      this.index += 1;
       return true;
     }
     if (character === "/" && next === "*") {
+      this.flushWord();
       this.inBlockComment = true;
+      this.index += 1;
       return true;
     }
     if (character === "'" || character === '"') {
+      this.flushWord();
       this.quote = character;
       this.current += character;
       return true;
@@ -237,18 +338,25 @@ class SqlStatementSplitter {
   }
 
   run(script: string): string[] {
-    for (let index = 0; index < script.length; index++) {
-      const character = script[index];
-      const next = script[index + 1];
+    for (this.index = 0; this.index < script.length; this.index++) {
+      const character = script[this.index];
+      const next = script[this.index + 1];
       if (this.consumeComment(character, next)) continue;
       if (this.consumeQuote(character, next)) continue;
       if (this.startToken(character, next)) continue;
-      if (character === ";") {
+      if (isSqlWordChar(character)) {
+        this.currentWord += character;
+        this.current += character;
+        continue;
+      }
+      this.flushWord();
+      if (character === ";" && !this.inTriggerBody) {
         this.pushCurrent();
         continue;
       }
       this.current += character;
     }
+    this.flushWord();
     this.pushCurrent();
     return this.statements;
   }

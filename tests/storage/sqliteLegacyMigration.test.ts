@@ -1,0 +1,487 @@
+// @vitest-environment node
+
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, test } from "vitest";
+import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
+import { encodeUtf16LeBase64 } from "../../drivers/sqlite/kysely/binaryEncoding.ts";
+import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+
+/**
+ * Loads the historical `sqlite-relational-v1` DDL from the static fixture file
+ * so migration tests work even in shallow CI clones without git history.
+ * 얕은 CI 클론에서도 마이그레이션 테스트가 동작하도록 정적 픽스처 파일에서
+ * 이전 `sqlite-relational-v1` DDL을 불러온다.
+ *
+ * @returns Previous `sqlite-relational-v1` schema SQL. 이전 `sqlite-relational-v1` 스키마 SQL.
+ */
+function loadPreviousV1Schema(): string {
+  return readFileSync(
+    new URL("./fixtures/legacySqliteV1Schema.sql", import.meta.url),
+    "utf8",
+  );
+}
+
+/**
+ * Loads the legacy `packages/storage-sqlite` (`relational-schema-v3`, version 3)
+ * DDL from the static fixture file that caused `no such column: model` when opened
+ * by `sqlite-relational-v1`.
+ * `sqlite-relational-v1`이 열 때 `no such column: model`을 일으키던 레거시
+ * `packages/storage-sqlite`(`relational-schema-v3`, 버전 3) DDL을 정적 픽스처 파일에서 불러온다.
+ *
+ * @returns Legacy v3 schema SQL. 레거시 v3 스키마 SQL.
+ */
+function loadLegacyV3Schema(): string {
+  return readFileSync(
+    new URL("./fixtures/legacyV3Schema.sql", import.meta.url),
+    "utf8",
+  );
+}
+
+/**
+ * Seeds legacy v3 metadata, settings with extension nodes, and a bot preset.
+ * 레거시 v3 메타데이터, 확장 노드가 포함된 설정, 봇 프리셋을 시드한다.
+ *
+ * @param db - Open SQLite database handle. 열린 SQLite 데이터베이스 핸들.
+ */
+function seedLegacyV3SettingsAndPreset(db: DatabaseSync): void {
+  db.prepare(
+    "UPDATE system_storage_meta SET revision = 7, initialized = 1 WHERE singleton = 1",
+  ).run();
+
+  db.prepare(
+    "INSERT INTO system_settings (key, domain, value_type, number_value) VALUES (?, ?, ?, ?)",
+  ).run("zoomsize", "root", "number", 135);
+  db.prepare(
+    "INSERT INTO system_settings (key, domain, value_type) VALUES (?, ?, ?)",
+  ).run("globalChatVariables", "root", "object");
+  db.prepare(
+    `INSERT INTO setting_extension_nodes
+      (setting_key, node_id, parent_node_id, node_order, object_key, value_type, text_value)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run("globalChatVariables", 0, null, 0, null, "object", null);
+  db.prepare(
+    `INSERT INTO setting_extension_nodes
+      (setting_key, node_id, parent_node_id, node_order, object_key, value_type, text_value)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run("globalChatVariables", 1, 0, 0, "world", "string", "eldoria");
+
+  db.prepare(
+    `INSERT INTO bot_presets (preset_id, position, name, image, api_type, ai_model, data, content_hash)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    "preset-1",
+    0,
+    "Legacy Preset",
+    "",
+    "openai",
+    "gpt-4o",
+    JSON.stringify({ name: "Legacy Preset", aiModel: "gpt-4o", apiType: "openai" }),
+    "a".repeat(64),
+  );
+}
+
+/**
+ * Seeds legacy v3 module and plugin records along with extension nodes and scripts.
+ * 레거시 v3 모듈·플러그인 레코드와 확장 노드 및 스크립트를 시드한다.
+ *
+ * @param db - Open SQLite database handle. 열린 SQLite 데이터베이스 핸들.
+ */
+function seedLegacyV3ModulesAndPlugins(db: DatabaseSync): void {
+  db.prepare("INSERT INTO module_records (module_id, position) VALUES (?, ?)").run(
+    "mod-1",
+    0,
+  );
+  db.prepare(
+    `INSERT INTO module_extension_nodes
+      (module_id, node_id, parent_node_id, node_order, object_key, value_type, text_value)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run("mod-1", 0, null, 0, null, "object", null);
+  db.prepare(
+    `INSERT INTO module_extension_nodes
+      (module_id, node_id, parent_node_id, node_order, object_key, value_type, text_value)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run("mod-1", 1, 0, 0, "name", "string", "Legacy Module");
+
+  db.prepare(
+    `INSERT INTO plugin_records (plugin_id, position, name, display_name, enabled)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run("plug-1", 0, "legacy_plugin", "Legacy Plugin", 1);
+  db.prepare(
+    "INSERT INTO plugin_scripts (plugin_id, script) VALUES (?, ?)",
+  ).run("plug-1", "console.log('hi');");
+}
+
+/**
+ * Seeds a legacy v3 character, tag, extension node, and chat record.
+ * 레거시 v3 캐릭터, 태그, 확장 노드, 채팅 레코드를 시드한다.
+ *
+ * @param db - Open SQLite database handle. 열린 SQLite 데이터베이스 핸들.
+ */
+function seedLegacyV3CharacterAndChat(db: DatabaseSync): void {
+  db.prepare(
+    `INSERT INTO characters (id, position, kind, name, image)
+     VALUES (?, ?, ?, ?, ?)`,
+  ).run("char-1", 0, "character", "Legacy Alice", "alice.png");
+  db.prepare(
+    "INSERT INTO character_tags (character_id, position, tag) VALUES (?, ?, ?)",
+  ).run("char-1", 0, "fantasy");
+  db.prepare(
+    `INSERT INTO character_extension_nodes
+      (character_id, node_id, parent_node_id, node_order, object_key, value_type, text_value)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run("char-1", 0, null, 0, null, "object", null);
+  db.prepare(
+    `INSERT INTO character_extension_nodes
+      (character_id, node_id, parent_node_id, node_order, object_key, value_type, text_value)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run("char-1", 1, 0, 0, "desc", "string", "A brave heroine");
+
+  db.prepare(
+    `INSERT INTO chats (id, character_id, position, name, note, last_message_time)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run("chat-1", "char-1", 0, "Legacy Chat", "note-text", 2000);
+}
+
+/**
+ * Seeds legacy v3 messages (including NUL UTF-16LE base64 and disabled flag) and branch links.
+ * NUL 포함 UTF-16LE base64 메시지와 비활성 플래그가 포함된 레거시 v3 메시지 및 브랜치 링크를 시드한다.
+ *
+ * @param db - Open SQLite database handle. 열린 SQLite 데이터베이스 핸들.
+ */
+function seedLegacyV3MessagesAndBranches(db: DatabaseSync): void {
+  db.prepare(
+    `INSERT INTO messages
+      (chat_id, id, position, role, content_text, sender_name, sent_time, generation_model, input_tokens, output_tokens)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run("chat-1", "msg-1", 0, "char", "Hello legacy", "Alice", 1000, "gpt-4o", 12, 34);
+  db.prepare(
+    `INSERT INTO message_extension_nodes
+      (chat_id, message_id, node_id, parent_node_id, node_order, object_key, value_type, boolean_value)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run("chat-1", "msg-1", 0, null, 0, null, "object", null);
+  db.prepare(
+    `INSERT INTO message_extension_nodes
+      (chat_id, message_id, node_id, parent_node_id, node_order, object_key, value_type, boolean_value)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run("chat-1", "msg-1", 1, 0, 0, "disabled", "boolean", 1);
+
+  const nulMessage = "line1\0line2";
+  db.prepare(
+    `INSERT INTO messages
+      (chat_id, id, position, role, content_encoded, sent_time)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run("chat-1", "msg-2", 1, "user", encodeUtf16LeBase64(nulMessage), 2000);
+
+  db.prepare(
+    `INSERT INTO chat_branches (chat_id, id, parent_branch_id, fork_message_id, head_message_id, reason, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run("chat-1", "branch-root", null, null, "msg-2", "root", 1000);
+  db.prepare(
+    "INSERT INTO chat_active_branches (chat_id, branch_id) VALUES (?, ?)",
+  ).run("chat-1", "branch-root");
+  db.prepare(
+    `INSERT INTO message_branch_links (chat_id, message_id, parent_message_id, origin_branch_id)
+     VALUES (?, ?, ?, ?)`,
+  ).run("chat-1", "msg-1", null, "branch-root");
+  db.prepare(
+    `INSERT INTO message_branch_links (chat_id, message_id, parent_message_id, origin_branch_id)
+     VALUES (?, ?, ?, ?)`,
+  ).run("chat-1", "msg-2", "msg-1", "branch-root");
+}
+
+/**
+ * Seeds a legacy v3 cold archive record and its extension nodes.
+ * 레거시 v3 콜드 아카이브 레코드와 확장 노드를 시드한다.
+ *
+ * @param db - Open SQLite database handle. 열린 SQLite 데이터베이스 핸들.
+ */
+function seedLegacyV3ColdArchive(db: DatabaseSync): void {
+  const coldId = "11111111-1111-4111-8111-111111111111";
+  db.prepare(
+    "INSERT INTO cold_archives (archive_id, archive_kind) VALUES (?, ?)",
+  ).run(coldId, "unknown");
+  db.prepare(
+    `INSERT INTO cold_extension_nodes
+      (archive_id, node_id, parent_node_id, node_order, object_key, value_type, text_value)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(coldId, 0, null, 0, null, "object", null);
+  db.prepare(
+    `INSERT INTO cold_extension_nodes
+      (archive_id, node_id, parent_node_id, node_order, object_key, value_type, text_value)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(coldId, 1, 0, 0, "summary", "string", "Archived legacy data");
+}
+
+/**
+ * Seeds a realistic legacy `packages/storage-sqlite` v3 database containing
+ * `system_storage_meta`, `*_extension_nodes`, `messages.generation_model`,
+ * NUL-containing `content_encoded`, disabled message scope, branches, and cold storage.
+ * `system_storage_meta`, `*_extension_nodes`, `messages.generation_model`,
+ * NUL 포함 `content_encoded`, 비활성 메시지 범위, 브랜치, 콜드 스토리지를 포함한
+ * 실제형 레거시 `packages/storage-sqlite` v3 데이터베이스를 시드한다.
+ *
+ * @param dbPath - SQLite file path. SQLite 파일 경로.
+ */
+function seedLegacyV3Database(dbPath: string): void {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(loadLegacyV3Schema());
+    seedLegacyV3SettingsAndPreset(db);
+    seedLegacyV3ModulesAndPlugins(db);
+    seedLegacyV3CharacterAndChat(db);
+    seedLegacyV3MessagesAndBranches(db);
+    seedLegacyV3ColdArchive(db);
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Seeds a `sqlite-relational-v1` character, tag, and chat row.
+ * `sqlite-relational-v1` 캐릭터, 태그, 채팅 행을 시드한다.
+ *
+ * @param db - Open SQLite database handle. 열린 SQLite 데이터베이스 핸들.
+ */
+function seedSqliteV1CharacterAndChat(db: DatabaseSync): void {
+  db.prepare(
+    `INSERT INTO characters (id, position, kind, name, image, data_json, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    "char-v1",
+    0,
+    "character",
+    "V1 Hero",
+    "hero.png",
+    JSON.stringify({
+      type: "character",
+      name: "V1 Hero",
+      desc: "From sqlite-relational-v1",
+      tags: ["sci-fi"],
+    }),
+    1000,
+  );
+  db.prepare(
+    "INSERT INTO character_tags (character_id, position, tag) VALUES (?, ?, ?)",
+  ).run("char-v1", 0, "sci-fi");
+
+  db.prepare(
+    `INSERT INTO chats (id, character_id, position, name, last_message_time, data_json, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    "chat-v1",
+    "char-v1",
+    0,
+    "V1 Chat",
+    1500,
+    JSON.stringify({ name: "V1 Chat", note: "v1-note" }),
+    1500,
+  );
+}
+
+/**
+ * Seeds a `sqlite-relational-v1` message and asset catalog row.
+ * `sqlite-relational-v1` 메시지와 애셋 카탈로그 행을 시드한다.
+ *
+ * @param db - Open SQLite database handle. 열린 SQLite 데이터베이스 핸들.
+ */
+function seedSqliteV1MessageAndAsset(db: DatabaseSync): void {
+  db.prepare(
+    `INSERT INTO messages (chat_id, id, position, role, content_text, sent_time, model, input_tokens, output_tokens, data_json, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    "chat-v1",
+    "msg-v1-1",
+    0,
+    "char",
+    "Hello from v1",
+    1500,
+    "claude-sonnet-4",
+    20,
+    40,
+    JSON.stringify({
+      role: "char",
+      data: "Hello from v1",
+      time: 1500,
+      generationInfo: { model: "claude-sonnet-4", inputTokens: 20, outputTokens: 40 },
+    }),
+    1500,
+  );
+
+  db.prepare(
+    `INSERT INTO asset_catalog (asset_key, size_bytes, etag, updated_at)
+     VALUES (?, ?, ?, ?)`,
+  ).run("assets/hero.png", 512, "etag-1", 1000);
+}
+
+/**
+ * Seeds a realistic `sqlite-relational-v1` database containing `storage_meta`
+ * and `data_json` tables.
+ * `storage_meta`와 `data_json` 테이블을 포함한 실제형 `sqlite-relational-v1`
+ * 데이터베이스를 시드한다.
+ *
+ * @param dbPath - SQLite file path. SQLite 파일 경로.
+ */
+function seedSqliteV1Database(dbPath: string): void {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(loadPreviousV1Schema());
+    db.prepare(
+      "UPDATE storage_meta SET revision = 5, initialized = 1 WHERE singleton = 1",
+    ).run();
+    db.prepare(
+      "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?)",
+    ).run("zoomsize", JSON.stringify(120), 1000);
+    seedSqliteV1CharacterAndChat(db);
+    seedSqliteV1MessageAndAsset(db);
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Asserts that migrated legacy v3 entities, messages, token usage, and cold archives match expected values.
+ * 마이그레이션된 레거시 v3 엔티티, 메시지, 토큰 사용량, 콜드 아카이브가 예상값과 일치하는지 검증한다.
+ *
+ * @param storage - Migrated SQLite storage instance. 마이그레이션된 SQLite 저장소 인스턴스.
+ */
+async function assertLegacyV3MigratedData(storage: SqliteStorage): Promise<void> {
+  const state = await storage.getState();
+  expect(state).toEqual({ revision: 7, initialized: true });
+  expect(await storage.setting.get("zoomsize")).toBe(135);
+  expect(await storage.setting.get("globalChatVariables")).toEqual({
+    world: "eldoria",
+  });
+
+  const preset = await storage.preset.read("preset-1", "name", "aiModel");
+  expect(preset).toEqual({ name: "Legacy Preset", aiModel: "gpt-4o" });
+
+  const mod = await storage.module.read("mod-1");
+  expect(mod.name).toBe("Legacy Module");
+
+  const char = await storage.character.read("char-1", "name", "desc", "tags");
+  expect(char).toEqual({
+    name: "Legacy Alice",
+    desc: "A brave heroine",
+    tags: ["fantasy"],
+  });
+
+  const messages = await storage.message.list("chat-1");
+  expect(messages).toHaveLength(2);
+  expect(messages[0]?.data).toBe("Hello legacy");
+  expect(messages[0]?.disabled).toBe(true);
+  expect(messages[0]?.generationInfo?.model).toBe("gpt-4o");
+  expect(messages[1]?.data).toBe("line1\0line2");
+
+  const usage = await storage.stats.tokenUsage();
+  expect(usage).toContainEqual(
+    expect.objectContaining({
+      model: "gpt-4o",
+      messageCount: 1,
+    }),
+  );
+
+  const cold = await storage.coldStorage.get(
+    "11111111-1111-4111-8111-111111111111",
+  );
+  expect(cold).toEqual({ summary: "Archived legacy data" });
+}
+
+/**
+ * Verifies legacy v3 migration drops obsolete tables and remains idempotent when reopened.
+ * 레거시 v3 마이그레이션이 구버전 테이블을 삭제하고 재오픈 시 멱등성을 유지하는지 검증한다.
+ *
+ * @param dbPath - SQLite file path. SQLite 파일 경로.
+ */
+async function verifyLegacyV3Migration(dbPath: string): Promise<void> {
+  const executor = createNodeSqliteExecutor(dbPath);
+  const storage = new SqliteStorage(executor, "node-sqlite");
+  await storage.init();
+
+  try {
+    await assertLegacyV3MigratedData(storage);
+    // Legacy tables must be dropped after migration.
+    const remainingLegacy = await executor.query(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('system_storage_meta', 'messages', 'character_extension_nodes')",
+    );
+    expect(remainingLegacy).toEqual([]);
+  } finally {
+    await storage.close();
+  }
+
+  // Re-opening the migrated DB must be idempotent.
+  const reopened = new SqliteStorage(
+    createNodeSqliteExecutor(dbPath),
+    "node-sqlite",
+  );
+  await reopened.init();
+  try {
+    expect(await reopened.getState()).toEqual({ revision: 7, initialized: true });
+    const msgs = await reopened.message.list("chat-1");
+    expect(msgs).toHaveLength(2);
+  } finally {
+    await reopened.close();
+  }
+}
+
+/**
+ * Verifies `sqlite-relational-v1` migration preserves entities/messages and drops legacy tables.
+ * `sqlite-relational-v1` 마이그레이션이 엔티티·메시지를 보존하고 레거시 테이블을 삭제하는지 검증한다.
+ *
+ * @param dbPath - SQLite file path. SQLite 파일 경로.
+ */
+async function verifySqliteV1Migration(dbPath: string): Promise<void> {
+  const executor = createNodeSqliteExecutor(dbPath);
+  const storage = new SqliteStorage(executor, "node-sqlite");
+  await storage.init();
+
+  try {
+    expect(await storage.getState()).toEqual({ revision: 5, initialized: true });
+    expect(await storage.setting.get("zoomsize")).toBe(120);
+    expect(await storage.character.read("char-v1", "name", "desc", "tags")).toEqual({
+      name: "V1 Hero",
+      desc: "From sqlite-relational-v1",
+      tags: ["sci-fi"],
+    });
+    const messages = await storage.message.list("chat-v1");
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.data).toBe("Hello from v1");
+    expect(messages[0]?.generationInfo?.model).toBe("claude-sonnet-4");
+
+    const legacyTables = await executor.query(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('storage_meta', 'messages', 'cold_messages')",
+    );
+    expect(legacyTables).toEqual([]);
+  } finally {
+    await storage.close();
+  }
+}
+
+describe("SQLite automatic legacy schema migrations (real SQLite files)", () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop();
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("migrates legacy packages/storage-sqlite v3 (generation_model) losslessly and idempotently", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "risuai-migrate-v3-"));
+    tempDirs.push(dir);
+    const dbPath = join(dir, "risuai-local.sqlite3");
+    seedLegacyV3Database(dbPath);
+    await verifyLegacyV3Migration(dbPath);
+  });
+
+  test("migrates sqlite-relational-v1 (data_json) losslessly and drops legacy tables", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "risuai-migrate-v1-"));
+    tempDirs.push(dir);
+    const dbPath = join(dir, "risuai-local.sqlite3");
+    seedSqliteV1Database(dbPath);
+    await verifySqliteV1Migration(dbPath);
+  });
+});

@@ -74,7 +74,8 @@ function resetTrace(trace: QueryTrace): void {
  * @returns Matching query count. 일치하는 쿼리 수.
  */
 function countQueries(trace: QueryTrace, table: string): number {
-  const pattern = new RegExp(`\\b(?:FROM|INTO|UPDATE)\\s+${table}\\b`, "i");
+  const escaped = table.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`\\b(?:FROM|INTO|UPDATE)\\s+"?${escaped}"?\\b`, "i");
   return trace.sqls.filter((sql) => pattern.test(sql)).length;
 }
 
@@ -114,11 +115,11 @@ async function settingCacheScenario(
     sql.setting.get("enabledModules"),
   ]);
   expect(await sql.setting.get("zoomsize")).toBe(initialSettings.zoomsize);
-  expect(countQueries(trace, "settings")).toBe(1);
+  expect(countQueries(trace, "system__settings")).toBe(1);
   await sql.setting.set("zoomsize", 125);
   resetTrace(trace);
   expect(await sql.setting.get("zoomsize")).toBe(125);
-  expect(countQueries(trace, "settings")).toBe(1);
+  expect(countQueries(trace, "system__settings")).toBe(1);
 }
 
 async function presetCacheScenario(
@@ -133,15 +134,12 @@ async function presetCacheScenario(
   const activePresetAgain = await sql.preset.active.get();
   expect(activePreset?.id).toBe(preset.id);
   expect(activePresetAgain?.id).toBe(preset.id);
-  expect(countQueries(trace, "bot_presets")).toBe(1);
+  expect(countQueries(trace, "system__bot_presets")).toBe(1);
   expect((await activePreset?.get("name", "aiModel"))?.name).toBe("Cache Preset");
   expect((await sql.preset.read(preset.id, "name", "aiModel")).name).toBe(
     "Cache Preset",
   );
-  expect(
-    trace.sqls.filter((statement) => statement.includes("SELECT * FROM bot_presets"))
-      .length,
-  ).toBe(1);
+  expect(countQueries(trace, "system__bot_presets")).toBe(2);
 }
 
 async function moduleCacheScenario(
@@ -155,11 +153,11 @@ async function moduleCacheScenario(
   expect(await sql.module.count()).toBe(1);
   expect((await sql.module.read(mod.id)).name).toBe("Cache Module");
   expect((await sql.module.read(mod.id)).name).toBe("Cache Module");
-  expect(countQueries(trace, "modules")).toBe(2);
+  expect(countQueries(trace, "system__module_records")).toBe(2);
   await sql.module.update(mod.id, { name: "Updated Module" });
   resetTrace(trace);
   expect((await sql.module.read(mod.id)).name).toBe("Updated Module");
-  expect(countQueries(trace, "modules")).toBe(1);
+  expect(countQueries(trace, "system__module_records")).toBe(1);
 }
 
 async function conversationCacheScenario(
@@ -172,19 +170,19 @@ async function conversationCacheScenario(
   resetTrace(trace);
   expect((await sql.character.read(char.id, "name", "image")).name).toBe("Cache Hero");
   expect((await sql.character.read(char.id, "name", "image")).name).toBe("Cache Hero");
-  expect(countQueries(trace, "characters")).toBe(1);
+  expect(countQueries(trace, "character__characters")).toBe(1);
   await sql.character.update(char.id, { name: "Updated Hero" });
   resetTrace(trace);
   expect((await sql.character.read(char.id, "name")).name).toBe("Updated Hero");
-  expect(countQueries(trace, "characters")).toBe(1);
+  expect(countQueries(trace, "character__characters")).toBe(1);
   resetTrace(trace);
   expect((await sql.chat.read(chat.id, "name", "modules")).name).toBe("Cache Chat");
   expect((await sql.chat.read(chat.id, "name", "modules")).name).toBe("Cache Chat");
-  expect(countQueries(trace, "chats")).toBe(1);
+  expect(countQueries(trace, "chat__chats")).toBe(1);
   await sql.chat.update(chat.id, { name: "Updated Chat" });
   resetTrace(trace);
   expect((await sql.chat.read(chat.id, "name")).name).toBe("Updated Chat");
-  expect(countQueries(trace, "chats")).toBe(1);
+  expect(countQueries(trace, "chat__chats")).toBe(1);
 }
 
 describe("shared SQL storage read cache (real SQLite)", () => {
