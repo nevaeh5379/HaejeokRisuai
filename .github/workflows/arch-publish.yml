@@ -247,93 +247,93 @@ jobs:
           printf '%s\n' "$ARCH_GPG_PRIVATE_KEY" > "$GPG_TMP/private.asc"
           printf '%s' "$ARCH_GPG_PASSPHRASE" > "$GPG_TMP/passphrase"
 
-          docker run --rm \
+          docker run --rm -i \
             -v "$RUNNER_TEMP/arch-repo:/repo" \
             -v "$RUNNER_TEMP/arch-incoming:/incoming:ro" \
             -v "$GPG_TMP:/gpg:ro" \
             archlinux:base-devel \
-            bash -euo pipefail -c '
-              export GNUPGHOME=/tmp/gnupg
-              install -d -m 700 "$GNUPGHOME"
+            bash -euo pipefail <<'EOF'
+            export GNUPGHOME=/tmp/gnupg
+            install -d -m 700 "$GNUPGHOME"
 
-              printf 'batch\nyes\npinentry-mode loopback\n' > "$GNUPGHOME/gpg.conf"
-              if [ -s /gpg/passphrase ]; then
-                printf 'passphrase-file /gpg/passphrase\n' >> "$GNUPGHOME/gpg.conf"
-              fi
+            printf 'batch\nyes\npinentry-mode loopback\n' > "$GNUPGHOME/gpg.conf"
+            if [ -s /gpg/passphrase ]; then
+              printf 'passphrase-file /gpg/passphrase\n' >> "$GNUPGHOME/gpg.conf"
+            fi
 
-              printf 'allow-loopback-pinentry\n' > "$GNUPGHOME/gpg-agent.conf"
+            printf 'allow-loopback-pinentry\n' > "$GNUPGHOME/gpg-agent.conf"
 
-              gpg --import /gpg/private.asc
+            gpg --import /gpg/private.asc
 
-              FPR="$(gpg --with-colons --list-secret-keys | awk -F: '\''$1 == "fpr" { print $10; exit }'\'')"
-              if [ -z "$FPR" ]; then
-                echo "No secret OpenPGP key was imported" >&2
-                exit 1
-              fi
+            FPR="$(gpg --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+            if [ -z "$FPR" ]; then
+              echo "No secret OpenPGP key was imported" >&2
+              exit 1
+            fi
 
-              gpg --armor --export "$FPR" > /repo/haejeok-risuai.gpg
+            gpg --armor --export "$FPR" > /repo/haejeok-risuai.gpg
 
-              REPO_NAME="haejeok-risuai"
+            REPO_NAME="haejeok-risuai"
 
-              for arch in x86_64 aarch64; do
-                ARCH_DIR="/repo/$arch"
-                INCOMING_DIR="/incoming/arch-pkg-$arch"
-                [ -d "$ARCH_DIR" ] || continue
-                [ -d "$INCOMING_DIR" ] || continue
+            for arch in x86_64 aarch64; do
+              ARCH_DIR="/repo/$arch"
+              INCOMING_DIR="/incoming/arch-pkg-$arch"
+              [ -d "$ARCH_DIR" ] || continue
+              [ -d "$INCOMING_DIR" ] || continue
 
-                shopt -s nullglob
-                new_pkgs=()
-                for incoming_pkg in "$INCOMING_DIR"/*.pkg.tar.zst; do
-                  pkg_name="$(basename "$incoming_pkg")"
-                  new_pkgs+=("$ARCH_DIR/$pkg_name")
-                done
-
-                if [ "${#new_pkgs[@]}" -eq 0 ]; then
-                  continue
-                fi
-
-                # Sign newly built packages
-                for pkg in "${new_pkgs[@]}"; do
-                  gpg --local-user "$FPR" --detach-sign --output "${pkg}.sig" "$pkg"
-                done
-
-                # Update database with only the newly built packages so sibling packages coexist cleanly
-                cd "$ARCH_DIR"
-                repo-add --sign --key "$FPR" --remove "${REPO_NAME}.db.tar.zst" "${new_pkgs[@]}"
-
-                # Remove repo-add backup files
-                rm -f "${REPO_NAME}".*.old "${REPO_NAME}".*.old.sig
-
-                # Materialize symlinks as regular files because R2/S3 does not support symlinks
-                for link in "${REPO_NAME}.db" "${REPO_NAME}.db.sig" "${REPO_NAME}.files" "${REPO_NAME}.files.sig"; do
-                  if [ -L "$link" ]; then
-                    target="$(readlink -f "$link")"
-                    rm -f "$link"
-                    cp "$target" "$link"
-                  fi
-                done
-
-                # Prune old package files no longer referenced in the database
-                mapfile -t active_pkgs < <(
-                  bsdtar -xOf "${REPO_NAME}.db.tar.zst" "*/desc" \
-                    | awk '\''$0 == "%FILENAME%" { getline; print }'\''
-                )
-
-                for pkg in *.pkg.tar.zst; do
-                  keep=false
-                  for active in "${active_pkgs[@]}"; do
-                    if [ "$pkg" = "$active" ]; then
-                      keep=true
-                      break
-                    fi
-                  done
-                  if [ "$keep" = false ]; then
-                    echo "Pruning superseded package: $arch/$pkg"
-                    rm -f "$pkg" "${pkg}.sig"
-                  fi
-                done
+              shopt -s nullglob
+              new_pkgs=()
+              for incoming_pkg in "$INCOMING_DIR"/*.pkg.tar.zst; do
+                pkg_name="$(basename "$incoming_pkg")"
+                new_pkgs+=("$ARCH_DIR/$pkg_name")
               done
-            '
+
+              if [ "${#new_pkgs[@]}" -eq 0 ]; then
+                continue
+              fi
+
+              # Sign newly built packages
+              for pkg in "${new_pkgs[@]}"; do
+                gpg --local-user "$FPR" --detach-sign --output "${pkg}.sig" "$pkg"
+              done
+
+              # Update database with only the newly built packages so sibling packages coexist cleanly
+              cd "$ARCH_DIR"
+              repo-add --sign --key "$FPR" --remove "${REPO_NAME}.db.tar.zst" "${new_pkgs[@]}"
+
+              # Remove repo-add backup files
+              rm -f "${REPO_NAME}".*.old "${REPO_NAME}".*.old.sig
+
+              # Materialize symlinks as regular files because R2/S3 does not support symlinks
+              for link in "${REPO_NAME}.db" "${REPO_NAME}.db.sig" "${REPO_NAME}.files" "${REPO_NAME}.files.sig"; do
+                if [ -L "$link" ]; then
+                  target="$(readlink -f "$link")"
+                  rm -f "$link"
+                  cp "$target" "$link"
+                fi
+              done
+
+              # Prune old package files no longer referenced in the database
+              mapfile -t active_pkgs < <(
+                bsdtar -xOf "${REPO_NAME}.db.tar.zst" "*/desc" \
+                  | awk '$0 == "%FILENAME%" { getline; print }'
+              )
+
+              for pkg in *.pkg.tar.zst; do
+                keep=false
+                for active in "${active_pkgs[@]}"; do
+                  if [ "$pkg" = "$active" ]; then
+                    keep=true
+                    break
+                  fi
+                done
+                if [ "$keep" = false ]; then
+                  echo "Pruning superseded package: $arch/$pkg"
+                  rm -f "$pkg" "${pkg}.sig"
+                fi
+              done
+            done
+          EOF
 
       - name: Upload updated repository to Cloudflare R2
         if: steps.creds.outputs.configured == 'true' && steps.packages.outputs.available == 'true'
