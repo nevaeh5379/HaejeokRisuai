@@ -672,6 +672,130 @@ export async function countModules(db: ISqliteExecutor): Promise<number> {
   return Number(rows[0]?.count ?? 0);
 }
 
+const STRIPPABLE_MODULE_JSON_KEYS = [
+  "lorebook",
+  "regex",
+  "cjs",
+  "trigger",
+  "backgroundEmbedding",
+  "assets",
+  "customModuleToggle",
+  "icon",
+  "description",
+  "subModelRequestRules",
+] as const;
+
+const jsonRemoveUnsupported = new WeakSet<ISqliteExecutor>();
+
+/**
+ * Builds the `data_json` projection expression for `listModules`, stripping
+ * heavy unrequested JSON properties via SQLite `json_remove` when supported.
+ * `listModules`용 `data_json` 투영 식을 생성하며, 지원될 때 SQLite `json_remove`로
+ * 요청되지 않은 대용량 JSON 프로퍼티를 제거한다.
+ *
+ * @param db - SQLite executor checked for `json_remove` support. `json_remove` 지원 여부를 확인할 SQLite 실행기.
+ * @param keys - Requested module field names. 요청된 모듈 필드 이름 목록.
+ * @returns Column SQL expression and whether `json_remove` is used. 컬럼 SQL 식과 `json_remove` 사용 여부.
+ */
+function buildModuleListDataColumn(
+  db: ISqliteExecutor,
+  keys: readonly (keyof ModuleFields)[],
+): { column: string; usesJsonRemove: boolean } {
+  const requested = new Set<string>(keys.map((key) => String(key)));
+  const removals = STRIPPABLE_MODULE_JSON_KEYS.filter(
+    (key) => !requested.has(key),
+  );
+  if (jsonRemoveUnsupported.has(db) || removals.length === 0) {
+    return { column: "data_json", usesJsonRemove: false };
+  }
+  const paths = removals.map((key) => `'$.${key}'`).join(", ");
+  return {
+    column: `json_remove(data_json, ${paths}) AS data_json`,
+    usesJsonRemove: true,
+  };
+}
+
+/**
+ * Checks whether an error indicates SQLite lacks the `json_remove` function.
+ * 오류가 SQLite에 `json_remove` 함수가 없음을 나타내는지 확인한다.
+ *
+ * @param error - Caught error value. 잡힌 오류 값.
+ * @returns `true` if `json_remove` is unavailable. `json_remove`를 사용할 수 없으면 `true`.
+ */
+function isMissingJsonRemoveError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /no such function:\s*json_remove/i.test(error.message)
+  );
+}
+
+/**
+ * Checks whether an error indicates malformed JSON inside a stored row.
+ * 오류가 저장된 행 내부의 잘못된 JSON 형식을 나타내는지 확인한다.
+ *
+ * @param error - Caught error value. 잡힌 오류 값.
+ * @returns `true` if SQLite reported malformed JSON. SQLite가 잘못된 JSON 오류를 반환하면 `true`.
+ */
+function isMalformedJsonError(error: unknown): boolean {
+  return error instanceof Error && /malformed JSON/i.test(error.message);
+}
+
+interface ModuleListQueryOptions {
+  limit: number;
+  offset: number;
+  needsData: boolean;
+  keys: readonly (keyof ModuleFields)[];
+}
+
+/**
+ * Queries ordered module rows, preferring `json_remove` to drop heavy unused
+ * fields and transparently falling back to raw `data_json` when unsupported or
+ * encountering malformed JSON.
+ * 정렬된 모듈 행을 조회하며, 지원 시 `json_remove`로 미요청 대용량 필드를
+ * 제외하고 미지원 또는 잘못된 JSON 오류 시 원본 `data_json`으로 자동 폴백한다.
+ *
+ * @param db - SQLite executor. SQLite 실행기.
+ * @param options - Pagination and projection options. 페이지네이션 및 투영 옵션.
+ * @returns Raw module list rows. 원시 모듈 목록 행 배열.
+ */
+async function queryModuleListRows(
+  db: ISqliteExecutor,
+  options: ModuleListQueryOptions,
+) {
+  const { limit, offset, needsData, keys } = options;
+  if (!needsData) {
+    return queryRows(
+      db,
+      moduleListRowSchema,
+      "SELECT module_id, position, name FROM modules ORDER BY position ASC, module_id ASC LIMIT ? OFFSET ?",
+      [limit, offset],
+    );
+  }
+  const { column, usesJsonRemove } = buildModuleListDataColumn(db, keys);
+  if (usesJsonRemove) {
+    try {
+      return await queryRows(
+        db,
+        moduleListRowSchema,
+        `SELECT module_id, position, name, ${column} FROM modules ORDER BY position ASC, module_id ASC LIMIT ? OFFSET ?`,
+        [limit, offset],
+      );
+    } catch (error) {
+      if (isMissingJsonRemoveError(error)) {
+        jsonRemoveUnsupported.add(db);
+      } else if (!isMalformedJsonError(error)) {
+        throw error;
+      }
+    }
+  }
+  return queryRows(
+    db,
+    moduleListRowSchema,
+    "SELECT module_id, position, name, data_json FROM modules ORDER BY position ASC, module_id ASC LIMIT ? OFFSET ?",
+    [limit, offset],
+  );
+}
+
 /**
  * Lists paged modules ordered by position then ID; avoids loading `data_json` when only `id`/`position`/`name` are requested.
  *
@@ -690,15 +814,12 @@ export async function listModules<K extends keyof ModuleFields = never>(
   const needsData = keys.some(
     (k) => k !== "id" && k !== "position" && k !== "name",
   );
-  const cols = needsData
-    ? "module_id, position, name, data_json"
-    : "module_id, position, name";
-  const rows = await queryRows(
-    db,
-    moduleListRowSchema,
-    `SELECT ${cols} FROM modules ORDER BY position ASC, module_id ASC LIMIT ? OFFSET ?`,
-    [limit, offset],
-  );
+  const rows = await queryModuleListRows(db, {
+    limit,
+    offset,
+    needsData,
+    keys,
+  });
   return rows.map((r) => {
     const data = r.data_json ? parseJsonRecord(r.data_json) : {};
     const raw: JsonObject = {
