@@ -27,10 +27,10 @@ export class HistoryCbsFunction extends CbsFunction {
             {
               role: "char",
               data:
-                fmIndex === -1
-                  ? selchar.firstMessage
-                  : (selchar.alternateGreetings?.[fmIndex] ??
-                    selchar.firstMessage),
+                fmIndex >= 0
+                  ? (selchar.alternateGreetings.at(fmIndex) ??
+                    selchar.firstMessage)
+                  : selchar.firstMessage,
             },
           ]
             .concat(chat.message)

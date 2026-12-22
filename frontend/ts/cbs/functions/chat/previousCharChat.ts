@@ -32,8 +32,8 @@ export class PreviousCharChatCbsFunction extends CbsFunction {
         pointer--;
       }
       const fmIndex = chat.fmIndex ?? -1;
-      return fmIndex === -1
-        ? selchar.firstMessage
-        : (selchar.alternateGreetings?.[fmIndex] ?? selchar.firstMessage);
+      return fmIndex >= 0
+        ? (selchar.alternateGreetings.at(fmIndex) ?? selchar.firstMessage)
+        : selchar.firstMessage;
     }
 }
