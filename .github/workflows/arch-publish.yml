@@ -17,6 +17,11 @@ on:
         required: false
         type: string
         default: "1"
+      frontend_artifact:
+        description: Optional workflow artifact name containing pre-built frontend dist/
+        required: false
+        type: string
+        default: ""
     secrets:
       ARCH_GPG_PRIVATE_KEY:
         required: false
@@ -124,13 +129,20 @@ jobs:
             echo "::notice::Tag ${BUILD_TAG} was not found; building from current HEAD."
           fi
 
+      - name: Download pre-built frontend dist artifact
+        if: inputs.frontend_artifact != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.frontend_artifact }}
+          path: dist-prebuilt
+
       - name: Restore Arch container build caches
         uses: actions/cache@v4
         with:
           path: |
             .arch-build-cache/${{ matrix.target.arch }}/cargo
             .arch-build-cache/${{ matrix.target.arch }}/pnpm
-          key: arch-build-${{ matrix.target.arch }}-${{ hashFiles('pnpm-lock.yaml', 'src-tauri/Cargo.lock') }}
+          key: arch-build-${{ matrix.target.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: |
             arch-build-${{ matrix.target.arch }}-
 
@@ -140,6 +152,7 @@ jobs:
           ARCH_CONTAINER_IMAGE: ${{ matrix.target.image }}
           BUILD_NUMBER: ${{ inputs.build_number }}
           PKGREL: ${{ inputs.pkgrel }}
+          HAEJEOK_PREBUILT_DIST_DIR: ${{ inputs.frontend_artifact != '' && format('{0}/dist-prebuilt', github.workspace) || '' }}
           VITE_RISU_LEGAL_CONFIGURED: ${{ vars.VITE_RISU_LEGAL_CONFIGURED }}
         run: |
           chmod +x packaging/arch/build-arch-package.sh
