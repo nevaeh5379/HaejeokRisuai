@@ -2,6 +2,7 @@ import type { Database } from "../../../shared/protocol/domain/legacy/database.t
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import type { SqlCommit } from "../../../shared/protocol/src/sqlCommit.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
+import { z } from "zod";
 
 function jsonArray(value: JsonValue | undefined): JsonValue[] {
   return Array.isArray(value) ? value : [];
@@ -16,13 +17,49 @@ function rootUpserts(database: JsonObject) {
   const skipKeys = new Set([
     "characters",
     "botPresets",
+    "botPresetsId",
     "modules",
     "plugins",
     "pluginCustomStorage",
+    "globalAuthorNotes",
+    "globalAuthorNoteSettings",
+    "activeBotPresetId",
+    "isSql",
   ]);
   return Object.entries(database)
     .filter(([key]) => !skipKeys.has(key))
     .map(([key, value]) => ({ key, value }));
+}
+
+const authorNoteRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  content: z.string(),
+  contentHash: z.string(),
+  updatedAt: z.number(),
+});
+const authorNoteRowsSchema = z.array(authorNoteRowSchema);
+const authorNoteSettingsSchema = z.object({
+  allowScriptWrite: z.boolean(),
+});
+
+function authorNoteRestore(
+  database: JsonObject,
+): NonNullable<SqlCommit["authorNotes"]> {
+  const rows = authorNoteRowsSchema.safeParse(database.globalAuthorNotes);
+  const settings = authorNoteSettingsSchema.safeParse(
+    database.globalAuthorNoteSettings,
+  );
+  return [
+    {
+      type: "restore",
+      rows: rows.success ? rows.data : [],
+      allowScriptWrite: settings.success
+        ? settings.data.allowScriptWrite
+        : false,
+      clear: true,
+    },
+  ];
 }
 
 function pluginStorageUpserts(database: JsonObject) {
@@ -147,6 +184,31 @@ function replacementCollections(database: JsonObject) {
   return { characters, chats, messages };
 }
 
+function presetSection(
+  database: JsonObject,
+): NonNullable<SqlCommit["presets"]> {
+  const upserts = collectionUpserts(database, "botPresets", "id");
+  const presetCount = jsonArray(database.botPresets).length;
+  const activeIndex =
+    presetCount === 0
+      ? -1
+      : Math.max(
+          0,
+          Math.min(
+            Math.trunc(Number(database.botPresetsId) || 0),
+            presetCount - 1,
+          ),
+        );
+  const active =
+    upserts.find((item) => item.position === activeIndex) ?? upserts.at(0);
+  return {
+    upserts,
+    deletes: [],
+    order: upserts.map((item) => item.id),
+    ...(active ? { activeId: active.id } : {}),
+  };
+}
+
 export function buildReplacementCommit(database: Database): SqlCommit {
   const raw = parseJsonObject(database) ?? {};
   const collections = replacementCollections(raw);
@@ -161,7 +223,8 @@ export function buildReplacementCommit(database: Database): SqlCommit {
       deletes: [],
       clear: true,
     },
-    presets: { upserts: collectionUpserts(raw, "botPresets", "id"), deletes: [] },
+    presets: presetSection(raw),
+    authorNotes: authorNoteRestore(raw),
     modules: { upserts: collectionUpserts(raw, "modules", "id"), deletes: [] },
     plugins: {
       upserts: plugins.upserts,

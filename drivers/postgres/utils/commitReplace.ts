@@ -14,6 +14,7 @@ import type {
 } from "../../../shared/protocol/src/sqlCommit.ts";
 import { asUnknownArray } from "../../common/relationalRows.ts";
 import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
+import { z } from "zod";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { commitChanges } from "./commitChanges.ts";
@@ -41,9 +42,14 @@ function rowId(row: JsonObject, key: string, fallback: () => string): string {
 const SNAPSHOT_ROOT_SECTION_KEYS = new Set([
   "characters",
   "botPresets",
+  "botPresetsId",
   "modules",
   "plugins",
   "pluginCustomStorage",
+  "globalAuthorNotes",
+  "globalAuthorNoteSettings",
+  "activeBotPresetId",
+  "isSql",
 ]);
 
 /** Collects the root setting upserts of one legacy snapshot. */
@@ -54,6 +60,37 @@ function collectRootUpserts(raw: JsonObject): SqlSettingUpsert[] {
     rootUpserts.push({ key, value });
   }
   return rootUpserts;
+}
+
+const authorNoteRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  content: z.string(),
+  contentHash: z.string(),
+  updatedAt: z.number(),
+});
+const authorNoteRowsSchema = z.array(authorNoteRowSchema);
+const authorNoteSettingsSchema = z.object({
+  allowScriptWrite: z.boolean(),
+});
+
+function collectAuthorNoteRestore(
+  raw: JsonObject,
+): NonNullable<SqlCommit["authorNotes"]> {
+  const rows = authorNoteRowsSchema.safeParse(raw.globalAuthorNotes);
+  const settings = authorNoteSettingsSchema.safeParse(
+    raw.globalAuthorNoteSettings,
+  );
+  return [
+    {
+      type: "restore",
+      rows: rows.success ? rows.data : [],
+      allowScriptWrite: settings.success
+        ? settings.data.allowScriptWrite
+        : false,
+      clear: true,
+    },
+  ];
 }
 
 /** Collects the plugin custom storage upserts of one snapshot. */
@@ -77,6 +114,31 @@ function collectPresetUpserts(raw: JsonObject): SqlPresetUpsert[] {
     presetUpserts.push({ id, position: i, data: preset });
   }
   return presetUpserts;
+}
+
+function collectPresetSection(
+  raw: JsonObject,
+): NonNullable<SqlCommit["presets"]> {
+  const upserts = collectPresetUpserts(raw);
+  const presetCount = listObjects(raw.botPresets).length;
+  const activeIndex =
+    presetCount === 0
+      ? -1
+      : Math.max(
+          0,
+          Math.min(
+            Math.trunc(Number(raw.botPresetsId) || 0),
+            presetCount - 1,
+          ),
+        );
+  const active =
+    upserts.find((item) => item.position === activeIndex) ?? upserts.at(0);
+  return {
+    upserts,
+    deletes: [],
+    order: upserts.map((item) => item.id),
+    ...(active ? { activeId: active.id } : {}),
+  };
 }
 
 /** Collects the module upserts of one legacy snapshot. */
@@ -204,7 +266,7 @@ export async function replaceDatabase(
   const raw = parseJsonObject(database) ?? {};
   const rootUpserts = collectRootUpserts(raw);
   const pluginStorageUpserts = collectPluginStorageUpserts(raw);
-  const presetUpserts = collectPresetUpserts(raw);
+  const presets = collectPresetSection(raw);
   const moduleUpserts = collectModuleUpserts(raw);
   const { pluginUpserts, pluginScripts } = collectPluginUpserts(raw);
   const { characterUpserts, chatUpserts, messageUpserts } =
@@ -218,7 +280,8 @@ export async function replaceDatabase(
     action: "replace",
     root: { upserts: rootUpserts, deletes: [] },
     pluginStorage: { upserts: pluginStorageUpserts, deletes: [], clear: true },
-    presets: { upserts: presetUpserts, deletes: [] },
+    presets,
+    authorNotes: collectAuthorNoteRestore(raw),
     modules: { upserts: moduleUpserts, deletes: [] },
     plugins: { upserts: pluginUpserts, deletes: [], scripts: pluginScripts },
     characters: characterUpserts,
