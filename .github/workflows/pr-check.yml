@@ -45,6 +45,7 @@ jobs:
               - 'vitest.config.*'
               - '.github/actions/setup-node-pnpm/**'
               - '.github/workflows/pr-check.yml'
+              - '.github/workflows/github-actions-builder.yml'
             android:
               - 'android/**'
               - 'capacitor.config.*'
@@ -195,6 +196,11 @@ jobs:
         env:
           TEST_POSTGRES_URL: postgresql://risuai@127.0.0.1:55432/risuaitest
         run: pnpm test
+
+      - name: Validate pinned WebKitGTK packaging
+        run: |
+          bash -n tooling/build-webkitgtk.sh
+          node --import tsx --test tooling/verify-webkitgtk.test.ts
 
   android-test:
     name: Linux / Android Low-Memory Test
