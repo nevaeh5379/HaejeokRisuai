@@ -656,6 +656,9 @@ importers:
       '@hono/node-server':
         specifier: 2.1.13
         version: 2.1.13(hono@5.0.3)
+      '@logtape/logtape':
+        specifier: ^2.4.3
+        version: 2.4.3
       '@smithy/node-http-handler':
         specifier: ^4.14.2
         version: 4.14.2
@@ -668,6 +671,9 @@ importers:
       kysely:
         specifier: ^0.29.10
         version: 0.29.10
+      lodash:
+        specifier: ^4.18.1
+        version: 4.18.1
       msgpackr:
         specifier: 2.1.4
         version: 2.1.4
@@ -689,12 +695,12 @@ importers:
       proxy-addr:
         specifier: 2.0.8
         version: 2.0.8
+      rfdc:
+        specifier: ^1.4.1
+        version: 1.4.1
       sharp:
         specifier: ^0.35.6
         version: 0.35.6(@types/node@26.6.12)
-      uuid:
-        specifier: ^14.0.3
-        version: 14.0.3
       web-push:
         specifier: ^3.6.7
         version: 3.6.7(supports-color@7.2.0)

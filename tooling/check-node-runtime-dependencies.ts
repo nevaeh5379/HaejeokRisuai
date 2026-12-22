@@ -5,7 +5,7 @@ import ts from "typescript";
 
 const root = resolve(import.meta.dirname, "..");
 const manifest = JSON.parse(
-  await readFile(resolve(root, "server/node/package.json"), "utf8"),
+  await readFile(resolve(root, "backend/runtimes/node/package.json"), "utf8"),
 );
 const declared = new Set(Object.keys(manifest.dependencies ?? {}));
 const builtins = new Set(
@@ -75,7 +75,7 @@ async function inspect(file: string): Promise<void> {
     }
   }
 }
-await inspect(resolve(root, "server/node/server.ts"));
+await inspect(resolve(root, "backend/runtimes/node/server.ts"));
 const missing = [...dependencies].filter((name) => !declared.has(name));
 const unused = [...declared].filter((name) => !dependencies.has(name));
 if (missing.length || unused.length) {

@@ -6,6 +6,10 @@ on:
     types: [completed]
   workflow_dispatch: {}
 
+concurrency:
+  group: docker-build-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   DOCKERHUB_IMAGE: ubfaole9/risuai
   DOCKERHUB_USERNAME: ubfaole9
@@ -26,10 +30,10 @@ jobs:
       commit_sha: ${{ steps.version.outputs.commit_sha }}
 
     steps:
-      - name: Checkout trusted main branch
+      - name: Checkout trusted release commit
         uses: actions/checkout@v6
         with:
-          ref: refs/heads/main
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || 'refs/heads/main' }}
           fetch-depth: 0
 
       - name: Calculate Docker version
