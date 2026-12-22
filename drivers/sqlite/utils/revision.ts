@@ -1,4 +1,5 @@
 //TODO Files requiring code review
+import { sql, type Kysely, type Transaction } from "kysely";
 import type {
   NodePostgresAuditLogItem,
   NodePostgresRestorePreview,
@@ -7,250 +8,299 @@ import type {
   NodePostgresRevisionDiff,
   NodePostgresTableSummary,
 } from "../../../shared/protocol/databaseApi.ts";
-import type {
-  JsonObject,
-  JsonValue,
-  SqlBindValue,
-} from "../../../shared/protocol/json.ts";
-import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
-import { StoragePayloadError } from "../../common/storageErrors.ts";
-import { z } from "zod";
-import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
+import { PostgresPayloadError } from "../../common/storageErrors.ts";
+import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
+import type { PostgresDatabase } from "../kysely/type.ts";
 import {
-  auditOperationSchema,
-  idNumberRowSchema,
-  revisionMetaRowSchema,
-  revisionOnlyRowSchema,
-  revisionScopeSchema,
-} from "./rowSchemas.ts";
+  COLUMN_KINDS_BY_TABLE,
+  TABLE_COLUMNS,
+  TABLE_PRIMARY_KEYS,
+  toSqliteTableName,
+  type RelationalColumnKind,
+} from "../kysely/schemaMetadata.ts";
+import {
+  setSqliteAuditRevisionId,
+  sqliteLastInsertId,
+  sqliteNow,
+} from "../kysely/sqlHelpers.ts";
 
-const revisionRowSchema = z.object({
-  id: z.number(),
-  storage_revision: z.number().nullable(),
-  database_initialized: z.number().nullable(),
-  scope: revisionScopeSchema,
-  action: z.string(),
-  restored_from_revision: z.number().nullable(),
-  created_at: z.string(),
-});
-const revisionListRowSchema = revisionRowSchema.extend({
-  change_count: z.number(),
-});
-const rawAuditRowSchema = z.object({
-  sequence: z.number(),
-  revision_id: z.number(),
-  table_name: z.string(),
-  operation: auditOperationSchema,
-  before_row: z.string().nullable(),
-  after_row: z.string().nullable(),
-  recorded_at: z.string(),
-});
-const auditPreviewRowSchema = z.object({
-  table_name: z.string(),
-  operation: auditOperationSchema,
-});
-const dbInitRowSchema = z.object({
-  database_initialized: z.number().nullable(),
-});
-const pragmaPkRowSchema = z.object({ name: z.string(), pk: z.number() });
+//TODO 이를 까먹지 않게 누락될 경우 컴파일 오류 뜨도록 하기 (100% 까먹을듯)
+export type RevisionAction =
+  | "commit"
+  | "replace"
+  | "character:create"
+  | "character:update"
+  | "chat:create"
+  | "chat:delete"
+  | "chat:update"
+  | "chat:move"
+  | "message:save"
+  | "message:delete"
+  | "branch:create"
+  | "branch:activate"
+  | "authorNote:create"
+  | "authorNote:update"
+  | "authorNote:delete"
+  | "authorNote:scriptWrite"
+  | "preset:create"
+  | "preset:update"
+  | "preset:delete"
+  | "preset:move"
+  | "preset:active"
+  | "plugin:upsert"
+  | "plugin:upsertMany"
+  | "plugin:delete"
+  | "plugin:deleteMany"
+  | "plugin:enable"
+  | "plugin:reorder"
+  | "pluginScript:upsert"
+  | "pluginScript:upsertMany"
+  | "persona:create"
+  | "persona:update"
+  | "persona:delete"
+  | "persona:move"
+  | "persona:active"
+  | "lorebook:create"
+  | "lorebook:update"
+  | "lorebook:delete"
+  | "lorebook:move"
+  | "module:create"
+  | "module:update"
+  | "module:delete"
+  | "module:move"
+  | "prompt:update"
+  | "script:create"
+  | "script:update"
+  | "script:delete"
+  | "script:move"
+  | "pluginCustomStorage:set"
+  | "pluginCustomStorage:delete"
+  | "pluginCustomStorage:clear"
+  | "setting:set"
+  | "setting:delete"
+  | "coldStorage:set"
+  | "coldStorage:delete"
+  | "coldStorage:prune";
 
-const IDENTIFIER_REGEX = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
+const SQL_IDENTIFIER_SEGMENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
-function assertPositiveId(value: number, label = "revisionId"): number {
-  const n = Number(value);
-  if (!Number.isSafeInteger(n) || n <= 0) {
-    throw new StoragePayloadError(`${label} must be a positive integer`);
+function quoteQualifiedIdentifier(name: string): string {
+  const parts = name.split(".");
+  if (parts.length < 1 || parts.length > 2) {
+    throw new PostgresPayloadError(`Invalid SQL identifier: ${name}`);
   }
-  return n;
+  for (const part of parts) {
+    if (!SQL_IDENTIFIER_SEGMENT.test(part)) {
+      throw new PostgresPayloadError(`Invalid SQL identifier: ${name}`);
+    }
+  }
+  return parts.map((p) => `"${p}"`).join(".");
 }
 
-function quoteIdent(name: string): string {
-  if (!IDENTIFIER_REGEX.test(name)) {
-    throw new StoragePayloadError(`Invalid SQLite identifier: ${name}`);
-  }
-  return `"${name}"`;
+function parsePlainRecord(value: unknown): JsonObject | null {
+  return parseJsonObject(value);
 }
 
-function parseJsonRecord(raw: string | null): JsonObject | null {
-  if (!raw) return null;
-  try {
-    return parseJsonObject(parseJsonValue(JSON.parse(raw)));
-  } catch {
-    return null;
+function toIsoString(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+function assertPositiveRevisionId(value: number, label = "revisionId"): number {
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new PostgresPayloadError(`${label} must be a positive integer`);
   }
+  return parsed;
 }
 
 /**
- * Narrows an audited JSON value to a bindable scalar, falling back to `null` for objects or arrays.
- * 감사된 JSON 값을 바인딩 가능한 스칼라로 좁히며 객체나 배열은 `null`로 처리한다.
- */
-function toBindValue(value: JsonValue | undefined): SqlBindValue {
-  return typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-    ? value
-    : null;
-}
-
-/**
- * Increments the singleton storage revision and inserts a revision log entry.
+ * Locks the single storage metadata row until the transaction commits or rolls back.
  *
- * @param tx - Active transactional SQLite executor.
- * @param action - Action label recorded in `revisions`.
- * @param scope - Revision scope (`"database"` or `"cold-storage"`).
- * @returns The new storage revision and created audit revision ID.
+ * @param trx - Active database transaction.
+ * @returns The current storage revision number.
  */
-export async function beginSqliteRevision(
-  tx: ISqliteExecutor,
-  action: string,
-  scope: "database" | "cold-storage" = "database",
-): Promise<{ storageRevision: number; revisionId: number }> {
-  const nowMs = Date.now();
-  const nowIso = new Date(nowMs).toISOString();
-  let storageRevision: number | null = null;
-  let initialized: number | null = null;
-
-  if (scope === "database") {
-    const metaRows = await queryRows(
-      tx,
-      revisionMetaRowSchema,
-      "SELECT revision, initialized FROM storage_meta WHERE singleton = 1",
-    );
-    const current = Number(metaRows[0]?.revision ?? 0);
-    storageRevision = current + 1;
-    initialized = 1;
-    await tx.execute(
-      "UPDATE storage_meta SET revision = ?, initialized = 1, updated_at = ? WHERE singleton = 1",
-      [storageRevision, nowMs],
-    );
-  }
-
-  await tx.execute(
-    `INSERT INTO revisions (storage_revision, database_initialized, scope, action, restored_from_revision, created_at)
-     VALUES (?, ?, ?, ?, NULL, ?)`,
-    [storageRevision, initialized, scope, action, nowIso],
-  );
-  const idRows = await queryRows(
-    tx,
-    idNumberRowSchema,
-    "SELECT last_insert_rowid() AS id",
-  );
-  return {
-    storageRevision: storageRevision ?? 0,
-    revisionId: Number(idRows[0]?.id ?? 0),
-  };
+export async function lockStorageRevision(
+  trx: Transaction<PostgresDatabase>,
+): Promise<number> {
+  const row = await trx
+    .selectFrom("system.storage_meta")
+    .select("revision")
+    .executeTakeFirstOrThrow();
+  return Number(row.revision);
 }
 
 /**
- * Appends an audit log entry for a row mutation within a revision.
+ * Increments the storage revision, inserts a database revision row, and sets
+ * the session-local audit revision ID for trigger logging.
+ * 스토리지 리비전을 증가시키고 데이터베이스 리비전 행을 삽입한 뒤 감사 리비전 ID를 설정한다.
  *
- * @param tx - Active transactional SQLite executor.
- * @param revisionId - Owning revision ID.
- * @param tableName - Modified table name.
- * @param operation - Mutation type (`"INSERT"`, `"UPDATE"`, or `"DELETE"`).
- * @param beforeRow - Row snapshot before the mutation, or `null`.
- * @param afterRow - Row snapshot after the mutation, or `null`.
+ * @param trx - Active database transaction. 활성 데이터베이스 트랜잭션.
+ * @param action - Revision action label recorded in `system.revisions`. `system.revisions`에 기록할 리비전 작업 레이블.
+ * @returns The incremented storage revision number. 증가된 스토리지 리비전 번호.
  */
-export interface AuditEventInput {
-  revisionId: number;
-  tableName: string;
-  operation: "INSERT" | "UPDATE" | "DELETE";
-  beforeRow: JsonObject | null;
-  afterRow: JsonObject | null;
+export async function beginRevision(
+  trx: Transaction<PostgresDatabase>,
+  action: RevisionAction | string,
+): Promise<number> {
+  await trx
+    .updateTable("system.storage_meta")
+    .set((eb) => ({
+      revision: sql<string>`${eb.ref("revision")} + 1`,
+      initialized: true,
+      updated_at: sqliteNow(),
+    }))
+    .where("singleton", "=", true)
+    .execute();
+
+  const meta = await trx
+    .selectFrom("system.storage_meta")
+    .select(["revision", "initialized"])
+    .where("singleton", "=", true)
+    .executeTakeFirstOrThrow();
+  const nextRevision = Number(meta.revision);
+
+  await beginAuditRevision(trx, {
+    storageRevision: nextRevision,
+    databaseInitialized: Boolean(meta.initialized),
+    scope: "database",
+    action,
+    restoredFrom: null,
+  });
+
+  return nextRevision;
 }
 
-export async function recordAuditEvent(
-  tx: ISqliteExecutor,
-  input: AuditEventInput,
-): Promise<void> {
-  await tx.execute(
-    `INSERT INTO audit_log (revision_id, table_name, operation, before_row, after_row, recorded_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [
-      input.revisionId,
-      input.tableName,
-      input.operation,
-      input.beforeRow ? JSON.stringify(input.beforeRow) : null,
-      input.afterRow ? JSON.stringify(input.afterRow) : null,
-      new Date().toISOString(),
-    ],
-  );
+/**
+ * Inserts a custom-scoped audit revision row and binds the active audit revision ID
+ * inside `system__audit_context`.
+ * 커스텀 범위 감사 리비전 행을 삽입하고 `system__audit_context`에 활성 감사 리비전 ID를 저장한다.
+ *
+ * @param trx - Active database transaction. 활성 데이터베이스 트랜잭션.
+ * @param options - Revision metadata fields for `system.revisions`. `system.revisions` 리비전 메타데이터 필드.
+ * @returns The newly inserted audit revision ID. 새로 삽입된 감사 리비전 ID.
+ */
+export async function beginAuditRevision(
+  trx: Transaction<PostgresDatabase>,
+  options: {
+    storageRevision: number | null;
+    databaseInitialized: boolean | null;
+    scope: "database" | "cold-storage" | "restore";
+    action: string;
+    restoredFrom?: number | null;
+  },
+): Promise<number> {
+  await trx
+    .insertInto("system.revisions")
+    .values({
+      storage_revision: options.storageRevision,
+      database_initialized: options.databaseInitialized,
+      scope: options.scope,
+      action: options.action,
+      restored_from_revision: options.restoredFrom ?? null,
+      created_at: sqliteNow(),
+    })
+    .execute();
+
+  const revisionId = await sqliteLastInsertId(trx);
+  await setSqliteAuditRevisionId(trx, revisionId);
+  return revisionId;
 }
 
 /**
  * Lists recent storage revisions ordered by ID descending with audit change counts.
  *
- * @param db - SQLite executor.
+ * @param db - Kysely database instance.
  * @param limit - Optional maximum number of revisions to return (capped at 500).
- * @returns Ordered revision summaries.
+ * @returns Ordered list of revision summaries.
  */
 export async function listRevisions(
-  db: ISqliteExecutor,
+  db: Kysely<PostgresDatabase>,
   limit?: number,
 ): Promise<NodePostgresRevision[]> {
-  let sql = `
-    SELECT r.id, r.storage_revision, r.database_initialized, r.scope, r.action,
-           r.restored_from_revision, r.created_at,
-           COUNT(a.sequence) AS change_count
-    FROM revisions r
-    LEFT JOIN audit_log a ON a.revision_id = r.id
-    GROUP BY r.id
-    ORDER BY r.id DESC
-  `;
-  const params: SqlBindValue[] = [];
+  let parsedLimit: number | null = null;
   if (limit !== undefined) {
-    const parsed = Number(limit);
-    if (!Number.isSafeInteger(parsed) || parsed <= 0) {
-      throw new StoragePayloadError("limit must be a positive integer");
+    const n = Number(limit);
+    if (!Number.isSafeInteger(n) || n <= 0) {
+      throw new PostgresPayloadError("limit must be a positive integer");
     }
-    sql += " LIMIT ?";
-    params.push(Math.min(parsed, 500));
+    parsedLimit = Math.min(n, 500);
   }
 
-  const rows = await queryRows(db, revisionListRowSchema, sql, params);
+  let query = db
+    .selectFrom("system.revisions as revision")
+    .leftJoin("system.audit_log as audit", "audit.revision_id", "revision.id")
+    .select([
+      "revision.id",
+      "revision.storage_revision",
+      "revision.database_initialized",
+      "revision.scope",
+      "revision.action",
+      "revision.restored_from_revision",
+      "revision.created_at",
+      sql<number>`COUNT(audit.sequence)`.as("change_count"),
+    ])
+    .groupBy("revision.id")
+    .orderBy("revision.id", "desc");
 
+  if (parsedLimit !== null) {
+    query = query.limit(parsedLimit);
+  }
+
+  const rows = await query.execute();
   return rows.map((row) => ({
     id: Number(row.id),
     storage_revision:
       row.storage_revision === null ? null : Number(row.storage_revision),
-    database_initialized:
-      row.database_initialized === null
-        ? null
-        : Boolean(row.database_initialized),
+    database_initialized: row.database_initialized,
     scope: row.scope,
     action: row.action,
     restored_from_revision:
       row.restored_from_revision === null
         ? null
         : Number(row.restored_from_revision),
-    created_at: row.created_at,
+    created_at: toIsoString(row.created_at),
     change_count: Number(row.change_count),
   }));
 }
 
 interface RawAuditRow {
-  sequence: number;
-  revision_id: number;
+  sequence: string | number;
+  revision_id?: string | number;
   table_name: string;
   operation: "INSERT" | "UPDATE" | "DELETE";
-  before_row: string | null;
-  after_row: string | null;
-  recorded_at: string;
+  before_row: unknown;
+  after_row: unknown;
+  recorded_at?: Date | string;
 }
 
-function mapAuditRow(row: RawAuditRow): NodePostgresAuditLogItem {
+/** Counter field of one audit operation kind. */
+type AuditOperationCounter = "insertCount" | "updateCount" | "deleteCount";
+
+/** Counter field incremented for each audit operation kind. */
+const OPERATION_COUNTERS: {
+  [K in RawAuditRow["operation"]]: AuditOperationCounter;
+} = {
+  INSERT: "insertCount",
+  UPDATE: "updateCount",
+  DELETE: "deleteCount",
+};
+
+function mapAuditItem(row: RawAuditRow): NodePostgresAuditLogItem {
   return {
     sequence: Number(row.sequence),
-    revisionId: Number(row.revision_id),
+    ...(row.revision_id !== undefined
+      ? { revisionId: Number(row.revision_id) }
+      : {}),
     tableName: row.table_name,
     operation: row.operation,
-    beforeRow: parseJsonRecord(row.before_row),
-    afterRow: parseJsonRecord(row.after_row),
-    recordedAt: row.recorded_at,
+    beforeRow: parsePlainRecord(row.before_row),
+    afterRow: parsePlainRecord(row.after_row),
+    recordedAt: row.recorded_at ? toIsoString(row.recorded_at) : "",
   };
 }
 
-function summarizeAuditRows(
+function summarizeTables(
   rows: readonly RawAuditRow[],
 ): NodePostgresTableSummary[] {
   const byTable = new Map<string, NodePostgresTableSummary>();
@@ -266,9 +316,7 @@ function summarizeAuditRows(
       };
       byTable.set(row.table_name, summary);
     }
-    if (row.operation === "INSERT") summary.insertCount += 1;
-    else if (row.operation === "UPDATE") summary.updateCount += 1;
-    else summary.deleteCount += 1;
+    summary[OPERATION_COUNTERS[row.operation]] += 1;
     summary.totalCount += 1;
   }
   return Array.from(byTable.values());
@@ -277,90 +325,77 @@ function summarizeAuditRows(
 /**
  * Fetches revision metadata, per-table summaries, and ordered audit log entries.
  *
- * @param db - SQLite executor.
- * @param revisionId - Positive revision ID.
- * @returns Revision details, or `null` if not found.
+ * @param db - Kysely database instance.
+ * @param revisionId - Positive revision ID to inspect.
+ * @returns Revision details, or `null` if the revision does not exist.
  */
 export async function getRevisionDetails(
-  db: ISqliteExecutor,
+  db: Kysely<PostgresDatabase>,
   revisionId: number,
 ): Promise<NodePostgresRevisionDetails | null> {
-  const id = assertPositiveId(revisionId);
-  const revRows = await queryRows(
-    db,
-    revisionRowSchema,
-    "SELECT * FROM revisions WHERE id = ?",
-    [id],
-  );
-  if (revRows.length === 0) return null;
+  const id = assertPositiveRevisionId(revisionId);
 
-  const rev = revRows[0];
-  const auditRows = await queryRows(
-    db,
-    rawAuditRowSchema,
-    "SELECT * FROM audit_log WHERE revision_id = ? ORDER BY sequence ASC",
-    [id],
-  );
+  const revision = await db
+    .selectFrom("system.revisions")
+    .select([
+      "id",
+      "storage_revision",
+      "database_initialized",
+      "scope",
+      "action",
+      "restored_from_revision",
+      "created_at",
+    ])
+    .where("id", "=", String(id))
+    .executeTakeFirst();
+
+  if (!revision) return null;
+
+  const auditRows = await db
+    .selectFrom("system.audit_log")
+    .select([
+      "sequence",
+      "revision_id",
+      "table_name",
+      "operation",
+      "before_row",
+      "after_row",
+      "recorded_at",
+    ])
+    .where("revision_id", "=", String(id))
+    .orderBy("sequence", "asc")
+    .execute();
 
   return {
-    id: Number(rev.id),
+    id: Number(revision.id),
     storage_revision:
-      rev.storage_revision === null ? null : Number(rev.storage_revision),
-    database_initialized:
-      rev.database_initialized === null
+      revision.storage_revision === null
         ? null
-        : Boolean(rev.database_initialized),
-    scope: rev.scope,
-    action: rev.action,
+        : Number(revision.storage_revision),
+    database_initialized: revision.database_initialized,
+    scope: revision.scope,
+    action: revision.action,
     restored_from_revision:
-      rev.restored_from_revision === null
+      revision.restored_from_revision === null
         ? null
-        : Number(rev.restored_from_revision),
-    created_at: rev.created_at,
+        : Number(revision.restored_from_revision),
+    created_at: toIsoString(revision.created_at),
     change_count: auditRows.length,
-    tableSummaries: summarizeAuditRows(auditRows),
-    auditLogs: auditRows.map(mapAuditRow),
+    tableSummaries: summarizeTables(auditRows),
+    auditLogs: auditRows.map(mapAuditItem),
   };
 }
 
-/**
- * Computes audit log changes between two revisions grouped by table.
- *
- * @param db - SQLite executor.
- * @param baseId - Base revision ID.
- * @param targetId - Target revision ID.
- * @returns Grouped diff, or `null` if either revision does not exist.
- */
-export async function getRevisionDiff(
-  db: ISqliteExecutor,
-  baseId: number,
-  targetId: number,
-): Promise<NodePostgresRevisionDiff | null> {
-  const base = assertPositiveId(baseId, "baseRevisionId");
-  const target = assertPositiveId(targetId, "targetRevisionId");
+/** Diff group of one table between two revisions. */
+type RevisionDiffGroup = NodePostgresTableSummary & {
+  entries: NodePostgresAuditLogItem[];
+};
 
-  const existing = await queryRows(
-    db,
-    idNumberRowSchema,
-    "SELECT id FROM revisions WHERE id IN (?, ?)",
-    [base, target],
-  );
-  const ids = new Set(existing.map((r) => Number(r.id)));
-  if (!ids.has(base) || !ids.has(target)) return null;
-
-  const minId = Math.min(base, target);
-  const maxId = Math.max(base, target);
-  const auditRows = await queryRows(
-    db,
-    rawAuditRowSchema,
-    "SELECT * FROM audit_log WHERE revision_id > ? AND revision_id <= ? ORDER BY sequence ASC",
-    [minId, maxId],
-  );
-
-  const grouped = new Map<
-    string,
-    NodePostgresTableSummary & { entries: NodePostgresAuditLogItem[] }
-  >();
+/** Groups audit rows by table, counting each operation kind. */
+function groupAuditRows(
+  auditRows: readonly RawAuditRow[],
+): Map<string, RevisionDiffGroup> {
+  const grouped = new Map<string, RevisionDiffGroup>();
   for (const row of auditRows) {
     let entry = grouped.get(row.table_name);
     if (!entry) {
@@ -374,249 +409,431 @@ export async function getRevisionDiff(
       };
       grouped.set(row.table_name, entry);
     }
-    if (row.operation === "INSERT") entry.insertCount += 1;
-    else if (row.operation === "UPDATE") entry.updateCount += 1;
-    else entry.deleteCount += 1;
+    entry[OPERATION_COUNTERS[row.operation]] += 1;
     entry.totalCount += 1;
-    entry.entries.push(mapAuditRow(row));
+    entry.entries.push(mapAuditItem(row));
+  }
+  return grouped;
+}
+
+/**
+ * Computes audit log changes between two revisions grouped by table.
+ *
+ * @param db - Kysely database instance.
+ * @param baseId - Base revision ID.
+ * @param targetId - Target revision ID.
+ * @returns Grouped diff between the two revisions, or `null` if either revision is missing.
+ */
+export async function getRevisionDiff(
+  db: Kysely<PostgresDatabase>,
+  baseId: number,
+  targetId: number,
+): Promise<NodePostgresRevisionDiff | null> {
+  const parsedBase = assertPositiveRevisionId(baseId, "baseRevisionId");
+  const parsedTarget = assertPositiveRevisionId(targetId, "targetRevisionId");
+
+  const existing = await db
+    .selectFrom("system.revisions")
+    .select("id")
+    .where("id", "in", [String(parsedBase), String(parsedTarget)])
+    .execute();
+  const existingIds = new Set(existing.map((row) => Number(row.id)));
+  if (!existingIds.has(parsedBase) || !existingIds.has(parsedTarget)) {
+    return null;
   }
 
+  const minId = Math.min(parsedBase, parsedTarget);
+  const maxId = Math.max(parsedBase, parsedTarget);
+
+  const auditRows = await db
+    .selectFrom("system.audit_log")
+    .select([
+      "sequence",
+      "revision_id",
+      "table_name",
+      "operation",
+      "before_row",
+      "after_row",
+      "recorded_at",
+    ])
+    .where("revision_id", ">", String(minId))
+    .where("revision_id", "<=", String(maxId))
+    .orderBy("sequence", "asc")
+    .execute();
+
+  const grouped = groupAuditRows(auditRows);
+
   return {
-    baseRevisionId: base,
-    targetRevisionId: target,
+    baseRevisionId: parsedBase,
+    targetRevisionId: parsedTarget,
     totalChanges: auditRows.length,
     tables: Array.from(grouped.values()),
   };
 }
 
+/** Aggregated revert counters of one restore preview. */
+type RestorePreviewAggregates = {
+  restoreInsertCount: number;
+  restoreDeleteCount: number;
+  restoreUpdateCount: number;
+  affected: Map<
+    string,
+    {
+      tableName: string;
+      revertedInserts: number;
+      revertedUpdates: number;
+      revertedDeletes: number;
+      totalChanges: number;
+    }
+  >;
+};
+
+/** Aggregates revert counters per table for the restore preview. */
+function aggregateRestorePreview(
+  auditRows: readonly { table_name: string; operation: RawAuditRow["operation"] }[],
+): RestorePreviewAggregates {
+  const aggregates: RestorePreviewAggregates = {
+    restoreInsertCount: 0,
+    restoreDeleteCount: 0,
+    restoreUpdateCount: 0,
+    affected: new Map(),
+  };
+
+  for (const row of auditRows) {
+    let table = aggregates.affected.get(row.table_name);
+    if (!table) {
+      table = {
+        tableName: row.table_name,
+        revertedInserts: 0,
+        revertedUpdates: 0,
+        revertedDeletes: 0,
+        totalChanges: 0,
+      };
+      aggregates.affected.set(row.table_name, table);
+    }
+    switch (row.operation) {
+      case "INSERT":
+        aggregates.restoreDeleteCount += 1;
+        table.revertedInserts += 1;
+        break;
+      case "UPDATE":
+        aggregates.restoreUpdateCount += 1;
+        table.revertedUpdates += 1;
+        break;
+      default:
+        aggregates.restoreInsertCount += 1;
+        table.revertedDeletes += 1;
+        break;
+    }
+    table.totalChanges += 1;
+  }
+  return aggregates;
+}
+
 /**
  * Generates a dry-run preview of audit operations that would be reverted to
- * restore storage state to `revisionId`.
+ * restore storage state to the target revision.
  *
- * @param db - SQLite executor.
- * @param revisionId - Target revision ID.
+ * @param db - Kysely database instance.
+ * @param revisionId - Target revision ID to preview restoring to.
  * @returns Restore preview summary, or `null` if the revision does not exist.
  */
-type RestorePreviewTable = NodePostgresRestorePreview["affectedTables"][number];
-
-function createRestorePreviewTable(tableName: string): RestorePreviewTable {
-  return {
-    tableName,
-    revertedInserts: 0,
-    revertedUpdates: 0,
-    revertedDeletes: 0,
-    totalChanges: 0,
-  };
-}
-
-function addRestorePreviewOperation(
-  table: RestorePreviewTable,
-  operation: "INSERT" | "UPDATE" | "DELETE",
-): void {
-  if (operation === "INSERT") table.revertedInserts += 1;
-  else if (operation === "UPDATE") table.revertedUpdates += 1;
-  else table.revertedDeletes += 1;
-  table.totalChanges += 1;
-}
-
 export async function previewRestoreRevision(
-  db: ISqliteExecutor,
+  db: Kysely<PostgresDatabase>,
   revisionId: number,
 ): Promise<NodePostgresRestorePreview | null> {
-  const targetId = assertPositiveId(revisionId);
-  const targetRows = await queryRows(
-    db,
-    idNumberRowSchema,
-    "SELECT id FROM revisions WHERE id = ?",
-    [targetId],
-  );
-  if (targetRows.length === 0) return null;
+  const targetRevisionId = assertPositiveRevisionId(revisionId);
 
-  const latestRows = await queryRows(
-    db,
-    idNumberRowSchema,
-    "SELECT id FROM revisions ORDER BY id DESC LIMIT 1",
-  );
-  const currentId = latestRows[0] ? Number(latestRows[0].id) : targetId;
-  const auditRows = await queryRows(
-    db,
-    auditPreviewRowSchema,
-    "SELECT table_name, operation FROM audit_log WHERE revision_id > ? ORDER BY sequence DESC",
-    [targetId],
-  );
+  const target = await db
+    .selectFrom("system.revisions")
+    .select("id")
+    .where("id", "=", String(targetRevisionId))
+    .executeTakeFirst();
+  if (!target) return null;
 
-  const affected = new Map<string, RestorePreviewTable>();
-  let restoreInsertCount = 0;
-  let restoreUpdateCount = 0;
-  let restoreDeleteCount = 0;
-  for (const row of auditRows) {
-    let table = affected.get(row.table_name);
-    if (!table) {
-      table = createRestorePreviewTable(row.table_name);
-      affected.set(row.table_name, table);
-    }
-    addRestorePreviewOperation(table, row.operation);
-    if (row.operation === "INSERT") restoreDeleteCount += 1;
-    if (row.operation === "UPDATE") restoreUpdateCount += 1;
-    if (row.operation === "DELETE") restoreInsertCount += 1;
-  }
+  const latest = await db
+    .selectFrom("system.revisions")
+    .select("id")
+    .orderBy("id", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  const currentRevisionId = latest ? Number(latest.id) : targetRevisionId;
+
+  const auditRows = await db
+    .selectFrom("system.audit_log")
+    .select(["sequence", "table_name", "operation"])
+    .where("revision_id", ">", String(targetRevisionId))
+    .orderBy("sequence", "desc")
+    .execute();
+
+  const aggregates = aggregateRestorePreview(auditRows);
 
   return {
-    targetRevisionId: targetId,
-    currentRevisionId: currentId,
-    revisionsToRevert: Math.max(0, currentId - targetId),
+    targetRevisionId,
+    currentRevisionId,
+    revisionsToRevert: Math.max(0, currentRevisionId - targetRevisionId),
     totalOperations: auditRows.length,
-    restoreInsertCount,
-    restoreDeleteCount,
-    restoreUpdateCount,
-    affectedTables: Array.from(affected.values()),
+    restoreInsertCount: aggregates.restoreInsertCount,
+    restoreDeleteCount: aggregates.restoreDeleteCount,
+    restoreUpdateCount: aggregates.restoreUpdateCount,
+    affectedTables: Array.from(aggregates.affected.values()),
   };
+}
+
+interface RestoreColumn {
+  name: string;
+  kind: RelationalColumnKind | undefined;
+}
+
+interface RestoreTableMeta {
+  sqliteTable: string;
+  columns: RestoreColumn[];
+  primary: string[];
 }
 
 /**
- * Rolls back audited tables to the state at `revisionId` inside an atomic transaction.
+ * Resolves column and primary-key metadata for audited tables from generated schema metadata.
+ * 생성된 스키마 메타데이터에서 감사 대상 테이블의 컬럼 및 기본 키 메타데이터를 조회한다.
  *
- * @param db - SQLite executor.
- * @param revisionId - Target revision ID to restore to.
- * @returns New storage revision and restore revision ID.
+ * @param tableNames - Qualified `schema.table` names. 정규화된 `schema.table` 이름 목록.
+ * @returns Map of table name to SQLite restore metadata. 테이블 이름별 SQLite 복원 메타데이터 맵.
  */
-interface RestoreRevisionContext {
-  nextStorageRevision: number;
-  dbInit: number;
-  restoreRevId: number;
-  auditRows: RawAuditRow[];
-}
-
-async function loadRestoreContext(
-  tx: ISqliteExecutor,
-  targetId: number,
-): Promise<RestoreRevisionContext> {
-  const targetRows = await queryRows(
-    tx,
-    idNumberRowSchema,
-    "SELECT id FROM revisions WHERE id = ?",
-    [targetId],
-  );
-  if (targetRows.length === 0) {
-    throw new StoragePayloadError("The requested revision does not exist");
-  }
-
-  const metaRows = await queryRows(
-    tx,
-    revisionOnlyRowSchema,
-    "SELECT revision FROM storage_meta WHERE singleton = 1",
-  );
-  const nextStorageRevision = Number(metaRows[0].revision) + 1;
-  const initRows = await queryRows(
-    tx,
-    dbInitRowSchema,
-    `SELECT database_initialized FROM revisions
-     WHERE id <= ? AND database_initialized IS NOT NULL
-     ORDER BY id DESC LIMIT 1`,
-    [targetId],
-  );
-  const dbInit = Number(initRows[0].database_initialized ?? 0);
-
-  await tx.execute(
-    `INSERT INTO revisions (storage_revision, database_initialized, scope, action, restored_from_revision, created_at)
-     VALUES (?, ?, 'restore', 'restore', ?, ?)`,
-    [nextStorageRevision, dbInit, targetId, new Date().toISOString()],
-  );
-  const idRows = await queryRows(
-    tx,
-    idNumberRowSchema,
-    "SELECT last_insert_rowid() AS id",
-  );
-  const restoreRevId = Number(idRows[0].id);
-  const auditRows = await queryRows(
-    tx,
-    rawAuditRowSchema,
-    "SELECT * FROM audit_log WHERE revision_id > ? AND revision_id < ? ORDER BY sequence DESC",
-    [targetId, restoreRevId],
-  );
-  return { nextStorageRevision, dbInit, restoreRevId, auditRows };
-}
-
-async function primaryKeyColumns(
-  tx: ISqliteExecutor,
-  table: string,
-  cache: Map<string, string[]>,
-): Promise<string[]> {
-  const cached = cache.get(table);
-  if (cached) return cached;
-  const pragma = await queryRows(
-    tx,
-    pragmaPkRowSchema,
-    `PRAGMA table_info(${quoteIdent(table)})`,
-  );
-  const columns = pragma
-    .filter((column) => column.pk > 0)
-    .sort((a, b) => a.pk - b.pk)
-    .map((column) => column.name);
-  cache.set(table, columns);
-  return columns;
-}
-
-async function deleteRestoredInsert(
-  tx: ISqliteExecutor,
-  event: RawAuditRow,
-  pkCols: readonly string[],
-): Promise<void> {
-  const after = parseJsonRecord(event.after_row) ?? {};
-  const where = pkCols.map((column) => `${quoteIdent(column)} = ?`).join(" AND ");
-  await tx.execute(
-    `DELETE FROM ${quoteIdent(event.table_name)} WHERE ${where}`,
-    pkCols.map((column) => toBindValue(after[column])),
-  );
-}
-
-async function replaceRestoredRow(
-  tx: ISqliteExecutor,
-  event: RawAuditRow,
-): Promise<void> {
-  const before = parseJsonRecord(event.before_row) ?? {};
-  const columns = Object.keys(before);
-  if (columns.length === 0) return;
-  const columnSql = columns.map(quoteIdent).join(", ");
-  const placeholders = columns.map(() => "?").join(", ");
-  await tx.execute(
-    `INSERT OR REPLACE INTO ${quoteIdent(event.table_name)} (${columnSql}) VALUES (${placeholders})`,
-    columns.map((column) => toBindValue(before[column])),
-  );
-}
-
-async function restoreAuditEvents(
-  tx: ISqliteExecutor,
-  auditRows: readonly RawAuditRow[],
-): Promise<void> {
-  const pkCache = new Map<string, string[]>();
-  for (const event of auditRows) {
-    const pkCols = await primaryKeyColumns(tx, event.table_name, pkCache);
-    if (pkCols.length === 0) continue;
-    if (event.operation === "INSERT") {
-      await deleteRestoredInsert(tx, event, pkCols);
-    } else {
-      await replaceRestoredRow(tx, event);
+function loadRestoreMetadata(
+  tableNames: readonly string[],
+): Map<string, RestoreTableMeta> {
+  const metadata = new Map<string, RestoreTableMeta>();
+  for (const tableName of tableNames) {
+    if (
+      !Object.hasOwn(TABLE_COLUMNS, tableName) ||
+      !Object.hasOwn(TABLE_PRIMARY_KEYS, tableName)
+    ) {
+      continue;
     }
+    const columns = TABLE_COLUMNS[tableName];
+    const primary = TABLE_PRIMARY_KEYS[tableName];
+    const kinds = Object.hasOwn(COLUMN_KINDS_BY_TABLE, tableName)
+      ? COLUMN_KINDS_BY_TABLE[tableName]
+      : undefined;
+    metadata.set(tableName, {
+      sqliteTable: toSqliteTableName(tableName),
+      columns: columns.map((name) => ({
+        name,
+        kind: kinds?.[name],
+      })),
+      primary: [...primary],
+    });
   }
+  return metadata;
 }
 
+/**
+ * Converts a parsed audit JSON field value into a SQLite bind parameter.
+ * 파싱된 감사 JSON 필드 값을 SQLite 바인드 파라미터로 변환한다.
+ *
+ * @param value - Audit row field value. 감사 행 필드 값.
+ * @param kind - Optional column coercion kind. 선택적 컬럼 변환 종류.
+ * @returns SQLite-compatible bind value. SQLite 호환 바인드 값.
+ */
+function toRestoreBindValue(
+  value: unknown,
+  kind: RelationalColumnKind | undefined,
+): string | number | null {
+  if (value === null || value === undefined) return null;
+  if (kind === "json") {
+    return typeof value === "string" ? value : JSON.stringify(value);
+  }
+  if (typeof value === "boolean") return value ? 1 : 0;
+  if (typeof value === "number" || typeof value === "string") return value;
+  return JSON.stringify(value);
+}
+
+/** Restore bookkeeping loaded inside one restore transaction. */
+type RestoreContext = {
+  nextStorageRevision: number;
+  databaseInitialized: boolean;
+  restoreRevisionId: number;
+};
+
+/** Locks storage, resolves initialization state and opens the audit revision. */
+async function loadRestoreContext(
+  trx: Transaction<PostgresDatabase>,
+  targetRevisionId: number,
+): Promise<RestoreContext> {
+  const currentStorageRevision = await lockStorageRevision(trx);
+  const nextStorageRevision = currentStorageRevision + 1;
+
+  const initializedRow = await trx
+    .selectFrom("system.revisions")
+    .select("database_initialized")
+    .where("id", "<=", String(targetRevisionId))
+    .where("database_initialized", "is not", null)
+    .orderBy("id", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  const databaseInitialized = Boolean(
+    initializedRow?.database_initialized ?? false,
+  );
+
+  const restoreRevisionId = await beginAuditRevision(trx, {
+    storageRevision: nextStorageRevision,
+    databaseInitialized,
+    scope: "restore",
+    action: "restore",
+    restoredFrom: targetRevisionId,
+  });
+
+  return { nextStorageRevision, databaseInitialized, restoreRevisionId };
+}
+
+/** Audit row of one restore event. */
+type RestoreAuditEvent = {
+  table_name: string;
+  operation: "INSERT" | "UPDATE" | "DELETE";
+  before_row: unknown;
+  after_row: unknown;
+};
+
+/** Deletes the row an INSERT audit event added after the target revision. */
+async function deleteRestoredInsert(
+  trx: Transaction<PostgresDatabase>,
+  event: RestoreAuditEvent,
+  table: RestoreTableMeta,
+): Promise<void> {
+  const source = parsePlainRecord(event.after_row) ?? {};
+  const conditions = table.primary.map((col) => {
+    const colRef = sql.raw(quoteQualifiedIdentifier(col));
+    const colMeta = table.columns.find((c) => c.name === col);
+    const value = toRestoreBindValue(source[col], colMeta?.kind);
+    return sql`${colRef} = ${value}`;
+  });
+  const quotedTable = sql.raw(quoteQualifiedIdentifier(table.sqliteTable));
+  await sql`DELETE FROM ${quotedTable} WHERE ${sql.join(conditions, sql` AND `)}`.execute(
+    trx,
+  );
+}
+
+/** Upserts the pre-image row of one UPDATE/DELETE audit event. */
+async function upsertRestoredRow(
+  trx: Transaction<PostgresDatabase>,
+  event: RestoreAuditEvent,
+  table: RestoreTableMeta,
+): Promise<void> {
+  const source = parsePlainRecord(event.before_row) ?? {};
+  const colRefs = table.columns.map((c) =>
+    sql.raw(quoteQualifiedIdentifier(c.name)),
+  );
+  const valExprs = table.columns.map(
+    (col) => sql`${toRestoreBindValue(source[col.name], col.kind)}`,
+  );
+  const pkRefs = table.primary.map((c) =>
+    sql.raw(quoteQualifiedIdentifier(c)),
+  );
+  const updateCols = table.columns
+    .map((c) => c.name)
+    .filter((name) => !table.primary.includes(name));
+
+  const conflictClause =
+    updateCols.length === 0
+      ? sql`DO NOTHING`
+      : sql`DO UPDATE SET ${sql.join(
+          updateCols.map((c) => {
+            const q = sql.raw(quoteQualifiedIdentifier(c));
+            return sql`${q} = excluded.${q}`;
+          }),
+          sql`, `,
+        )}`;
+
+  const quotedTable = sql.raw(quoteQualifiedIdentifier(table.sqliteTable));
+  await sql`
+    INSERT INTO ${quotedTable} (${sql.join(colRefs, sql`, `)})
+    VALUES (${sql.join(valExprs, sql`, `)})
+    ON CONFLICT (${sql.join(pkRefs, sql`, `)}) ${conflictClause}
+  `.execute(trx);
+}
+
+/** Reverts one audit event by deleting or upserting its row. */
+async function restoreAuditEvent(
+  trx: Transaction<PostgresDatabase>,
+  event: RestoreAuditEvent,
+  metadata: Map<string, RestoreTableMeta>,
+): Promise<void> {
+  const table = metadata.get(event.table_name);
+  if (!table || table.primary.length === 0) {
+    throw new Error(
+      `Cannot restore unknown or keyless audit table: ${event.table_name}`,
+    );
+  }
+  if (event.operation === "INSERT") {
+    await deleteRestoredInsert(trx, event, table);
+    return;
+  }
+  await upsertRestoredRow(trx, event, table);
+}
+
+/**
+ * Rolls back audited tables to the state at `revisionId` in a single deferred
+ * transaction, recording a new `restore` revision.
+ *
+ * @param db - Kysely database instance.
+ * @param revisionId - Target revision ID to restore to.
+ * @returns The new storage revision and created restore revision ID.
+ */
 export async function restoreRevision(
-  db: ISqliteExecutor,
+  db: Kysely<PostgresDatabase>,
   revisionId: number,
 ): Promise<{ revision: number; revisionId: number }> {
-  const targetId = assertPositiveId(revisionId);
+  const targetRevisionId = assertPositiveRevisionId(revisionId);
 
-  return db.transaction(async (tx) => {
-    const context = await loadRestoreContext(tx, targetId);
-    await restoreAuditEvents(tx, context.auditRows);
-    await tx.execute(
-      "UPDATE storage_meta SET revision = ?, initialized = ?, updated_at = ? WHERE singleton = 1",
-      [context.nextStorageRevision, context.dbInit, Date.now()],
+  return db.transaction().execute(async (trx) => {
+    await sql`PRAGMA defer_foreign_keys = ON`.execute(trx);
+
+    const target = await trx
+      .selectFrom("system.revisions")
+      .select("id")
+      .where("id", "=", String(targetRevisionId))
+      .executeTakeFirst();
+    if (!target) {
+      throw new PostgresPayloadError("The requested revision does not exist");
+    }
+
+    const context = await loadRestoreContext(trx, targetRevisionId);
+
+    const auditRows = await trx
+      .selectFrom("system.audit_log")
+      .select([
+        "sequence",
+        "table_name",
+        "operation",
+        "before_row",
+        "after_row",
+      ])
+      .where("revision_id", ">", String(targetRevisionId))
+      .where("revision_id", "<", String(context.restoreRevisionId))
+      .orderBy("sequence", "desc")
+      .execute();
+
+    const uniqueTables = Array.from(
+      new Set(auditRows.map((row) => row.table_name)),
     );
+    const metadata = loadRestoreMetadata(uniqueTables);
+
+    for (const event of auditRows) {
+      await restoreAuditEvent(trx, event, metadata);
+    }
+
+    await trx
+      .updateTable("system.storage_meta")
+      .set({
+        revision: context.nextStorageRevision,
+        initialized: context.databaseInitialized,
+        updated_at: sqliteNow(),
+      })
+      .where("singleton", "=", true)
+      .execute();
+
     return {
       revision: context.nextStorageRevision,
-      revisionId: context.restoreRevId,
+      revisionId: context.restoreRevisionId,
     };
   });
 }

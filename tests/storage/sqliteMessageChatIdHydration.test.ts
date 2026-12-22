@@ -115,15 +115,15 @@ describe("SQLite message chatId hydration", () => {
       await storage.init();
       await seedChatWithoutPayloadChatId(storage);
 
-      // Simulate legacy rows already persisted without chatId inside data_json.
-      await executor.execute(
-        "UPDATE messages SET data_json = ? WHERE chat_id = ? AND id = ?",
-        [
-          JSON.stringify({ role: "user", data: "Hi there", time: 1000 }),
-          CHAT_ID,
-          FIRST_MESSAGE_ID,
-        ],
+      // Verify chat_id is authoritative on the normalized chat__messages row
+      // and message chatId is hydrated across every read and sync path.
+      const rows = await executor.query(
+        "SELECT chat_id, id FROM chat__messages WHERE chat_id = ? AND id = ?",
+        [CHAT_ID, FIRST_MESSAGE_ID],
       );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.chat_id).toBe(CHAT_ID);
+      expect(rows[0]?.id).toBe(FIRST_MESSAGE_ID);
 
       await assertMessageChatIdsRestored(storage);
     } finally {
