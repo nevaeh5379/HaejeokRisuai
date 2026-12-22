@@ -104,6 +104,16 @@ export class BackupImportService implements ProgressReporter {
   private readonly adapter: ImportAdapter;
   readonly uploads?: BackupImportUploadStore;
 
+  /**
+   * Creates a backup import coordinator with job, staging, and restore adapter dependencies.
+   * 작업·스테이징·복원 어댑터 의존성으로 백업 가져오기 조율기 생성.
+   *
+   * @param jobs - Job lifecycle state store. 작업 생명주기 상태 저장소.
+   * @param staging - Single-entry scratch staging store. 단일 엔트리 임시 스테이징 저장소.
+   * @param adapter - Runtime restore session factory adapter. 런타임 복원 세션 팩토리 어댑터.
+   * @param options - Optional upload store, timeouts, concurrency limit, and progress hook. 선택적 업로드 저장소·타임아웃·동시 제한·진행률 훅.
+   * @throws TypeError when `idleTimeoutMs` or `maxActiveImports` is not a positive safe integer. `idleTimeoutMs` 또는 `maxActiveImports`가 양의 안전 정수가 아닐 시.
+   */
   constructor(
     jobs: LocalBackupImportJobStore,
     staging: StagingStore,
@@ -129,26 +139,66 @@ export class BackupImportService implements ProgressReporter {
     }
   }
 
+  /**
+   * Creates a new pending backup import job.
+   * 대기 상태 새 백업 가져오기 작업 생성.
+   *
+   * @returns Created job descriptor including upload token. 업로드 토큰을 포함한 생성 작업 정보.
+   */
   createJob(): LocalBackupImportJobCreated {
     return this.jobs.create();
   }
 
+  /**
+   * Checks whether the supplied token authorizes a direct upload for the job.
+   * 제공된 토큰이 해당 작업 직접 업로드 권한을 갖는지 확인.
+   *
+   * @param id - Import job identifier. 가져오기 작업 ID.
+   * @param uploadToken - Bearer upload token from job creation. 작업 생성 시 발급된 업로드 토큰.
+   * @returns `true` when authorized. 권한 유효 시 `true`.
+   */
   authorizeDirectUpload(id: string, uploadToken: string): boolean {
     return this.jobs.authorizeDirectUpload(id, uploadToken);
   }
 
+  /**
+   * Returns the current progress snapshot for an import job.
+   * 가져오기 작업의 현재 진행률 스냅샷 반환.
+   *
+   * @param id - Import job identifier. 가져오기 작업 ID.
+   * @returns Current job status and progress snapshot. 현재 작업 상태·진행률 스냅샷.
+   */
   progress(id: string): LocalBackupImportJobProgress {
     return this.jobs.progress(id);
   }
 
+  /**
+   * Reports whether any import stream or finalization is currently running.
+   * 실행 중인 가져오기 스트림 또는 최종화 존재 여부 반환.
+   *
+   * @returns `true` when at least one import or finalization is active. 활성 가져오기·최종화 존재 시 `true`.
+   */
   hasActiveImports(): boolean {
     return this.active.size > 0 || this.finalizations.size > 0;
   }
 
+  /**
+   * Waits for the specified import job to settle.
+   * 지정 가져오기 작업 완료 대기.
+   *
+   * @param id - Import job identifier. 가져오기 작업 ID.
+   * @returns Final job completion record. 최종 작업 완료 기록.
+   */
   async wait(id: string): Promise<LocalBackupImportJobCompletion> {
     return await this.jobs.wait(id);
   }
 
+  /**
+   * Clears any idle timer and removes the job record from the store.
+   * 유휴 타이머 해제 후 저장소에서 작업 기록 제거.
+   *
+   * @param id - Import job identifier. 가져오기 작업 ID.
+   */
   remove(id: string): void {
     this.clearIdleTimer(id);
     this.jobs.remove(id);
@@ -157,6 +207,8 @@ export class BackupImportService implements ProgressReporter {
   /**
    * Records a progress snapshot emitted by an active import and notifies listeners.
    * 활성 가져오기의 진행률 스냅샷 기록 및 리스너 알림.
+   *
+   * @param update - Normalized progress payload for one job. 단일 작업 정규화 진행률 페이로드.
    */
   reportProgress(update: ProgressUpdate): void {
     this.jobs.updateProgress(update.id, {
@@ -316,6 +368,12 @@ export class BackupImportService implements ProgressReporter {
   /**
    * Streams a direct backup upload through staging and finalizes it.
    * 직접 백업 업로드를 스테이징으로 스트리밍 후 최종화.
+   *
+   * @param id - Import job identifier. 가져오기 작업 ID.
+   * @param chunks - Async stream of backup byte chunks. 백업 바이트 청크 비동기 스트림.
+   * @param options - Optional total byte size and source client id. 선택적 전체 바이트 수·요청 클라이언트 ID.
+   * @returns Final job completion record. 최종 작업 완료 기록.
+   * @throws Error when upload mode conflicts, staging fails, or restore commit fails. 업로드 모드 충돌·스테이징 실패·복원 커밋 실패 시.
    */
   async importStream(
     id: string,
@@ -339,6 +397,13 @@ export class BackupImportService implements ProgressReporter {
   /**
    * Appends one resumable upload chunk and feeds accepted bytes to the parser.
    * 재개 가능한 업로드 청크 추가 후 수락 바이트를 파서에 전달.
+   *
+   * @param id - Import job identifier. 가져오기 작업 ID.
+   * @param offset - Expected starting byte offset for the chunk. 청크 시작 바이트 오프셋.
+   * @param chunks - Async stream of chunk bytes. 청크 바이트 비동기 스트림.
+   * @param totalBytes - Declared total backup size in bytes. 선언된 전체 백업 크기(바이트).
+   * @returns Updated upload offset state. 갱신된 업로드 오프셋 상태.
+   * @throws Error when chunked uploads are unconfigured, job state rejects chunks, or parsing fails. 청크 업로드 미설정·작업 상태 거부·파싱 실패 시.
    */
   async appendUploadChunk(
     id: string,
@@ -433,6 +498,11 @@ export class BackupImportService implements ProgressReporter {
   /**
    * Deduplicates and runs finalization for a completed chunked upload.
    * 완료된 청크 업로드의 최종화를 중복 방지해 실행.
+   *
+   * @param id - Import job identifier. 가져오기 작업 ID.
+   * @param options - Optional originating client identifier. 선택적 요청 클라이언트 ID.
+   * @returns Final job completion record. 최종 작업 완료 기록.
+   * @throws Error when chunked uploads are unconfigured, upload is incomplete, or commit fails. 청크 업로드 미설정·업로드 미완·커밋 실패 시.
    */
   async finalizeUpload(
     id: string,
@@ -455,6 +525,8 @@ export class BackupImportService implements ProgressReporter {
   /**
    * Cancels a pending or active import and removes its scratch state.
    * 대기·활성 가져오기 취소 및 임시 상태 제거.
+   *
+   * @param id - Import job identifier to cancel. 취소할 가져오기 작업 ID.
    */
   async cancel(id: string): Promise<void> {
     this.clearIdleTimer(id);

@@ -74,6 +74,13 @@ interface LegacyDatabase {
   pluginCustomStorage?: JsonObject;
 }
 
+/**
+ * Narrows an unknown decoded value to a non-array legacy database object view.
+ * 미지 디코딩 값을 비배열 레거시 DB 객체 뷰로 좁힘.
+ *
+ * @param value - Decoded legacy database value. 디코딩된 레거시 DB 값.
+ * @returns Legacy database view, or `null` for non-objects and arrays. 레거시 DB 뷰, 비객체·배열이면 `null`.
+ */
 function asLegacyDatabase(value: unknown): LegacyDatabase | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
@@ -81,6 +88,12 @@ function asLegacyDatabase(value: unknown): LegacyDatabase | null {
   return value;
 }
 
+/**
+ * Creates initial mutable validation state for one import job's database records.
+ * 단일 가져오기 작업 DB 레코드용 초기 가변 검증 상태 생성.
+ *
+ * @returns Fresh database import state. 초기화된 DB 가져오기 상태.
+ */
 function initDbState(): DatabaseImportState {
   return {
     mode: "unknown",
@@ -128,6 +141,10 @@ export class ActiveImport implements StreamConsumer {
    * Aborts the restore session if creating the staging session fails.
    * 새 {@link ActiveImport}에 직접 바인딩된 스테이징 세션 오픈.
    * 세션 생성 실패 시 복원 세션 중단.
+   *
+   * @param params - Import identifiers, restore session, staging store, and progress sink. 작업 ID·복원 세션·스테이징 저장소·진행률 싱크.
+   * @returns Ready active import instance. 준비된 활성 가져오기 인스턴스.
+   * @throws Error when creating the staging session fails. 스테이징 세션 생성 실패 시.
    */
   static async open(params: OpenImportParams): Promise<ActiveImport> {
     const instance = new ActiveImport(
@@ -152,6 +169,8 @@ export class ActiveImport implements StreamConsumer {
   /**
    * Reports whether final database validation and commit have started.
    * 최종 DB 검증·커밋 시작 여부 반환.
+   *
+   * @returns `true` once {@link complete} begins finalization. {@link complete} 진입 후 `true`.
    */
   isFinalizing(): boolean {
     return this.finalizing;
@@ -160,6 +179,8 @@ export class ActiveImport implements StreamConsumer {
   /**
    * Feeds backup container byte chunks into the staging parser session.
    * 컨테이너 바이트 청크를 스테이징 파서 세션에 공급.
+   *
+   * @param chunks - Async stream of backup container chunks. 백업 컨테이너 청크 비동기 스트림.
    */
   async writeAll(chunks: AsyncIterable<Uint8Array>): Promise<void> {
     await this.requireParser().writeAll(chunks);
@@ -168,6 +189,10 @@ export class ActiveImport implements StreamConsumer {
   /**
    * Finishes parsing, validates staged records, and commits the restore session.
    * 파싱 종료, 레코드 검증, 복원 세션 커밋.
+   *
+   * @param sourceClientId - Optional originating client identifier. 선택적 요청 클라이언트 ID.
+   * @returns Committed restore revision and record count summary. 커밋된 복원 리비전·레코드 수 요약.
+   * @throws Error when parsing completion, validation, or commit fails. 파싱 완료·검증·커밋 실패 시.
    */
   async complete(sourceClientId: unknown): Promise<RestoreResult> {
     this.finalizing = true;
@@ -218,6 +243,9 @@ export class ActiveImport implements StreamConsumer {
   /**
    * Opens a streaming destination for an asset or validated inlay entry.
    * 에셋 또는 검증된 인레이 엔트리용 스트리밍 대상 오픈.
+   *
+   * @param entry - Streamed entry metadata for an asset or inlay. 에셋·인레이 스트림 엔트리 메타데이터.
+   * @returns Direct or validating entry writer. 직접 또는 검증 래퍼 엔트리 라이터.
    */
   async openAssetEntry(entry: StreamedEntry): Promise<EntryWriter> {
     if (entry.kind === "inlay") {
@@ -246,6 +274,9 @@ export class ActiveImport implements StreamConsumer {
   /**
    * Stages a buffered database, database stream, or cold-storage entry.
    * 버퍼 DB·스트림·콜드 스토리지 엔트리 스테이징.
+   *
+   * @param entry - Buffered entry metadata pointing to its scratch file. 임시 파일 경로를 담은 버퍼 엔트리 메타데이터.
+   * @throws Error when entry formats are mixed, invalid, or unexpectedly buffered. 포맷 혼용·형식 오류·비정상 버퍼 엔트리 시.
    */
   async consumeBufferedEntry(entry: BufferedEntry): Promise<void> {
     switch (entry.kind) {
@@ -268,6 +299,8 @@ export class ActiveImport implements StreamConsumer {
   /**
    * Forwards byte read progress from the staging parser session.
    * 스테이징 파서의 바이트 읽기 진행률 전달.
+   *
+   * @param progress - Read byte count, total bytes, and active entry name. 읽은 바이트·전체 바이트·활성 엔트리 이름.
    */
   onReadProgress(progress: ReadProgress): void {
     const stage = this.sourceKind === "direct" ? "reading" : "uploading";

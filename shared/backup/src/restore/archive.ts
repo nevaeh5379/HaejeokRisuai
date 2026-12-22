@@ -39,6 +39,8 @@ export interface EncryptionState {
 /**
  * Host persistence and decoding port consumed by {@link ArchiveRestorer}.
  * {@link ArchiveRestorer}가 쓰는 호스트 영속화·디코딩 포트.
+ *
+ * @typeParam TSink - Abortable streaming fragment sink type. 중단 가능한 스트리밍 프래그먼트 싱크 타입.
  */
 export interface ArchiveHost<TSink extends AbortableSink>
   extends SinkFactory<TSink> {
@@ -91,6 +93,12 @@ export interface ArchiveObserver {
   onDiagnostic?(event: ArchiveDiagnostic): void;
 }
 
+/**
+ * Aggregated outcome returned after reading and restoring an archive.
+ * 아카이브 읽기·복원 완료 후 반환되는 집계 결과.
+ *
+ * @typeParam TSink - Abortable streaming fragment sink type. 중단 가능한 스트리밍 프래그먼트 싱크 타입.
+ */
 export interface RestoredArchive<TSink extends AbortableSink> {
   encryption: EncryptionState;
   pendingDatabase: Uint8Array | null;
@@ -120,6 +128,13 @@ class RestorePass<TSink extends AbortableSink> {
   private decodedDatabase: object | null = null;
   private skippedExtensions = 0;
 
+  /**
+   * Initializes mutable state for a single archive restore pass.
+   * 단일 아카이브 복원 패스 가변 상태 초기화.
+   *
+   * @param host - Persistence and decoding port. 영속화·디코딩 포트.
+   * @param observer - Optional progress and diagnostic observer. 선택적 진행률·진단 옵저버.
+   */
   constructor(host: ArchiveHost<TSink>, observer?: ArchiveObserver) {
     this.host = host;
     this.observer = observer;
@@ -282,6 +297,14 @@ class RestorePass<TSink extends AbortableSink> {
     );
   }
 
+  /**
+   * Streams and applies every archive item, falling back to raw database decode on container failure.
+   * 모든 아카이브 항목을 스트리밍·적용하며 컨테이너 오류 시 원시 DB 디코딩으로 폴백.
+   *
+   * @param source - Backup archive source to iterate. 순회할 백업 아카이브 소스.
+   * @returns Restored archive state summary. 복원된 아카이브 상태 요약.
+   * @throws Error when container parsing fails without a valid fallback or inlay storage writes fail. 유효한 폴백 없는 파싱 실패 또는 인레이 저장소 쓰기 실패 시.
+   */
   async run(source: LocalBackupSource): Promise<RestoredArchive<TSink>> {
     const reader = new ArchiveReader({
       maxNameBytes: 1024 * 1024,
@@ -315,11 +338,19 @@ class RestorePass<TSink extends AbortableSink> {
  * Restores a backup archive using pull-based container iteration and typed entry
  * decoding while delegating persistence and decoding details to a host port.
  * 풀 기반 컨테이너 순회와 타입 지정 디코딩으로 아카이브 복원. 영속화·디코딩 세부는 호스트 포트 위임.
+ * @typeParam TSink - Abortable streaming fragment sink type. 중단 가능한 스트리밍 프래그먼트 싱크 타입.
  */
 export class ArchiveRestorer<TSink extends AbortableSink> {
   private readonly host: ArchiveHost<TSink>;
   private readonly observer: ArchiveObserver | undefined;
 
+  /**
+   * Creates an archive restorer bound to a host port and optional observer.
+   * 호스트 포트와 선택적 옵저버에 바인딩된 아카이브 복원기 생성.
+   *
+   * @param host - Persistence and decoding port. 영속화·디코딩 포트.
+   * @param observer - Optional progress and diagnostic observer. 선택적 진행률·진단 옵저버.
+   */
   constructor(host: ArchiveHost<TSink>, observer?: ArchiveObserver) {
     this.host = host;
     this.observer = observer;
@@ -328,6 +359,10 @@ export class ArchiveRestorer<TSink extends AbortableSink> {
   /**
    * Executes one isolated restore pass over the given backup source.
    * 지정 백업 소스에 대해 격리된 복원 패스 1회 실행.
+   *
+   * @param source - Backup archive source to restore. 복원할 백업 아카이브 소스.
+   * @returns Restored archive state summary. 복원된 아카이브 상태 요약.
+   * @throws Error when reading fails without a raw database fallback or inlay storage writes fail. 원시 DB 폴백 없는 읽기 실패 또는 인레이 저장 실패 시.
    */
   async restore(source: LocalBackupSource): Promise<RestoredArchive<TSink>> {
     return await new RestorePass<TSink>(this.host, this.observer).run(source);

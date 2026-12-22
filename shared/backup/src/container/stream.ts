@@ -13,6 +13,14 @@ export const BACKUP_CONTAINER_MAX_ENTRY_BYTES = 0xffffffff;
  */
 export class BackupContainerEntryHeaderError extends Error {
   readonly code: "invalid_name" | "invalid_size";
+
+  /**
+   * Creates a container entry header validation error.
+   * 컨테이너 엔트리 헤더 검증 오류 생성.
+   *
+   * @param message - Human-readable error message. 오류 메시지.
+   * @param code - Machine-readable failure reason. 기계 판독용 실패 코드.
+   */
   constructor(message: string, code: "invalid_name" | "invalid_size") {
     super(message);
     this.code = code;
@@ -23,6 +31,10 @@ export class BackupContainerEntryHeaderError extends Error {
 /**
  * Normalizes and UTF-8 encodes an entry name within the size limit.
  * 엔트리 이름을 정규화해 크기 제한 내 UTF-8 바이트로 인코딩.
+ *
+ * @param name - Raw backup entry name. 원본 백업 엔트리 이름.
+ * @returns UTF-8 encoded normalized entry name. 정규화된 엔트리 이름 UTF-8 바이트.
+ * @throws {@link BackupContainerEntryHeaderError} When the normalized name is empty or exceeds the byte limit. 정규화 이름이 비었거나 바이트 한도 초과 시.
  */
 function requireValidEntryName(name: string): Uint8Array {
   const normalizedName = normalizeBackupEntryName(name);
@@ -49,6 +61,11 @@ function requireValidEntryName(name: string): Uint8Array {
 /**
  * Validates that an entry size fits in an unsigned 32-bit integer.
  * 엔트리 크기가 부호 없는 32비트 정수 범위인지 검증.
+ *
+ * @param name - Entry name used in error messages. 오류 메시지에 쓸 엔트리 이름.
+ * @param size - Candidate entry byte length. 검사할 엔트리 바이트 길이.
+ * @returns Validated non-negative size as `bigint`. 검증된 비음수 `bigint` 크기.
+ * @throws {@link BackupContainerEntryHeaderError} When `size` is unsafe, negative, or exceeds `uint32`. `size`가 안전 범위 밖·음수·`uint32` 초과 시.
  */
 function requireValidEntrySize(name: string, size: number | bigint): bigint {
   if (
@@ -77,6 +94,11 @@ function requireValidEntrySize(name: string, size: number | bigint): bigint {
 /**
  * Builds the binary length-prefixed header for a container entry.
  * 컨테이너 엔트리의 길이 접두 바이너리 헤더 생성.
+ *
+ * @param name - Backup entry path name. 백업 엔트리 경로 이름.
+ * @param size - Entry payload size in bytes. 엔트리 페이로드 크기(바이트).
+ * @returns Little-endian length-prefixed binary header. 리틀엔디언 길이 접두 바이너리 헤더.
+ * @throws {@link BackupContainerEntryHeaderError} When `name` or `size` fails validation. `name` 또는 `size` 검증 실패 시.
  */
 export function createBackupContainerEntryHeader(
   name: string,
@@ -149,6 +171,12 @@ export class ContainerParser {
   private entryOffset = 0;
   private currentEntry: EntryInfo | null = null;
 
+  /**
+   * Creates a pull-based container parser with optional size limits.
+   * 선택적 크기 제한을 적용한 풀 기반 컨테이너 파서 생성.
+   *
+   * @param options - Maximum entry name and payload byte limits. 최대 엔트리 이름·페이로드 바이트 제한.
+   */
   constructor(options: ParserOptions = {}) {
     this.maxNameBytes = options.maxNameBytes ?? BACKUP_CONTAINER_MAX_NAME_BYTES;
     this.maxEntryBytes =
@@ -274,6 +302,10 @@ export class ContainerParser {
   /**
    * Feeds a chunk into the container parser and yields zero-copy entry events.
    * 컨테이너 파서에 청크를 넣고 무복사 엔트리 이벤트 방출.
+   *
+   * @param chunk - Next raw container byte chunk. 다음 원본 컨테이너 바이트 청크.
+   * @returns Generator yielding start, zero-copy chunk, and end events. 시작·무복사 청크·종료 이벤트 제너레이터.
+   * @throws Error when an entry name length or payload size exceeds configured limits or state is invalid. 이름 길이·페이로드 크기 한도 초과 또는 내부 상태 이상 시.
    */
   *push(chunk: Uint8Array): Generator<ContainerEvent> {
     let chunkOffset = 0;
@@ -285,6 +317,8 @@ export class ContainerParser {
   /**
    * Verifies no partial entry remains at EOF.
    * EOF 시 미완성 엔트리 잔존 여부 검증.
+   *
+   * @throws Error when the stream ended mid-entry or mid-header. 엔트리·헤더 도중 스트림 종료 시.
    */
   finish(): void {
     if (this.phase !== "nameLength" || this.lengthOffset !== 0) {
@@ -343,6 +377,12 @@ export class ArchiveReader {
   private entriesHandled = 0;
   private skippedExtensions = 0;
 
+  /**
+   * Creates a pull-based archive reader with optional container size limits.
+   * 선택적 컨테이너 크기 제한을 적용한 풀 기반 아카이브 리더 생성.
+   *
+   * @param options - Parser size guard options. 파서 크기 제한 옵션.
+   */
   constructor(options: ParserOptions = {}) {
     this.parser = new ContainerParser(options);
   }
@@ -350,6 +390,8 @@ export class ArchiveReader {
   /**
    * Returns a snapshot of the reader's byte and entry counters.
    * 리더의 바이트·엔트리 카운터 스냅샷 반환.
+   *
+   * @returns Byte read, handled entry, and skipped extension counts. 읽은 바이트·처리 엔트리·건너뛴 확장 수.
    */
   summary(): ReadSummary {
     return {
@@ -435,6 +477,10 @@ export class ArchiveReader {
   /**
    * Streams classified entries, skipped extension notices, and byte progress items.
    * 분류 엔트리, 건너뛴 확장 알림, 진행 바이트 항목 스트리밍.
+   *
+   * @param chunks - Async byte stream of the backup container. 백업 컨테이너 비동기 바이트 스트림.
+   * @returns Async generator yielding progress, entry, and extension items. 진행률·엔트리·확장 항목 비동기 제너레이터.
+   * @throws Error when an entry path is invalid, oversized, or the archive ends mid-entry. 경로 오류·크기 초과·미완성 EOF 시.
    */
   async *read(
     chunks: AsyncIterable<Uint8Array>,

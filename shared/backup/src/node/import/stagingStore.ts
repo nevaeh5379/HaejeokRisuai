@@ -34,14 +34,16 @@ export interface BufferedEntry extends StreamedEntry {
 /**
  * Legacy staged entry alias.
  * 레거시 스테이징 엔트리 별칭.
- * @deprecated Import execution uses StagingSession.
+ *
+ * @deprecated Import execution uses `StagingSession`. 가져오기 실행은 `StagingSession` 사용.
  */
 export type StagedBackupEntry = BufferedEntry;
 
 /**
  * Legacy staged container summary kept for the import-plan helper.
  * import-plan 헬퍼 호환용 레거시 스테이징 컨테이너 요약.
- * @deprecated Kept only for the pure import-plan compatibility helper.
+ *
+ * @deprecated Kept only for the pure import-plan compatibility helper. 순수 import-plan 호환 헬퍼 전용.
  */
 export interface StagedBackupContainer {
   entries: StagedBackupEntry[];
@@ -104,6 +106,13 @@ export class BackupImportStagingError extends Error {
     | "buffered_entry_too_large"
     | "encrypted_backup_unsupported"
     | "staging_error";
+  /**
+   * Creates a staging validation error with an error code.
+   * 오류 코드를 포함한 스테이징 검증 오류 생성.
+   *
+   * @param message - Human-readable error message. 오류 메시지.
+   * @param code - Machine-readable staging failure code. 기계 판독용 스테이징 실패 코드.
+   */
   constructor(
     message: string,
     code:
@@ -121,6 +130,13 @@ export class BackupImportStagingError extends Error {
   }
 }
 
+/**
+ * Returns the maximum allowed buffered entry size for a given entry kind.
+ * 엔트리 종류별 최대 버퍼 엔트리 크기 반환.
+ *
+ * @param kind - Classified backup entry kind. 분류된 백업 엔트리 종류.
+ * @returns Byte limit for buffered entries, or `null` when streamed directly. 버퍼 엔트리 바이트 한도, 직접 스트리밍이면 `null`.
+ */
 function bufferedLimitForKind(kind: BackupEntryKind): number | null {
   switch (kind) {
     case "database":
@@ -160,6 +176,14 @@ export class StagingSession {
   private readonly lease: StagingLease;
   private readonly consumer: StreamConsumer;
   private readonly totalBytes: number;
+  /**
+   * Creates a staging parser session bound to a scratch lease and consumer.
+   * 임시 리스와 컨슈머에 바인딩된 스테이징 파서 세션 생성.
+   *
+   * @param lease - Scratch directory lease owned by this session. 세션이 소유할 임시 디렉터리 리스.
+   * @param consumer - Downstream receiver for streamed and buffered entries. 스트림·버퍼 엔트리 수신 컨슈머.
+   * @param totalBytes - Expected total backup byte size for progress reporting. 진행률 보고용 전체 백업 바이트 크기.
+   */
   constructor(
     lease: StagingLease,
     consumer: StreamConsumer,
@@ -344,6 +368,9 @@ export class StagingSession {
   /**
    * Feeds a single chunk through the parser and reports read progress.
    * 청크 1개를 파서에 통과시키고 읽기 진행률 보고.
+   *
+   * @param chunk - Next raw backup byte chunk. 다음 원본 백업 바이트 청크.
+   * @throws {@link BackupImportStagingError} When the session is finished or an entry violates staging policy. 세션 종료 상태이거나 엔트리 정책 위반 시.
    */
   async write(chunk: Uint8Array): Promise<void> {
     if (this.finished) {
@@ -364,6 +391,9 @@ export class StagingSession {
   /**
    * Feeds all chunks from an async iterable sequentially.
    * 비동기 이터러블의 모든 청크를 순차 공급.
+   *
+   * @param chunks - Async stream of backup byte chunks. 백업 바이트 청크 비동기 스트림.
+   * @throws {@link BackupImportStagingError} When any chunk fails staging validation. 청크 스테이징 검증 실패 시.
    */
   async writeAll(chunks: AsyncIterable<Uint8Array>): Promise<void> {
     for await (const rawChunk of chunks) {
@@ -378,6 +408,9 @@ export class StagingSession {
   /**
    * Finalizes parsing, invokes deferred resolution, and releases scratch storage.
    * 파싱 완료, 지연 참조 해소 호출, 임시 저장소 해제.
+   *
+   * @returns Summary of read bytes, handled entries, and ignored extensions. 읽은 바이트·처리 엔트리·무시된 확장 요약.
+   * @throws {@link BackupImportStagingError} When the parser was already finished. 이미 완료된 파서 재호출 시.
    */
   async finish(): Promise<StreamedContainer> {
     if (this.finished) {
@@ -420,6 +453,12 @@ export class StagingStore {
   private readonly rootPath: string;
   private readonly jobDirectories = new Map<string, string>();
 
+  /**
+   * Creates a staging store rooted at `rootPath`.
+   * `rootPath`를 루트로 하는 스테이징 저장소 생성.
+   *
+   * @param rootPath - Directory path for per-job scratch folders. 작업별 임시 폴더 상위 경로.
+   */
   constructor(rootPath: string) {
     this.rootPath = resolve(rootPath);
   }
@@ -448,6 +487,12 @@ export class StagingStore {
   /**
    * Allocates a staging directory lease and returns a session bound to `consumer`.
    * 스테이징 디렉터리 리스 할당 후 `consumer`에 바인딩된 세션 반환.
+   *
+   * @param id - Validated import job identifier. 검증된 가져오기 작업 ID.
+   * @param consumer - Entry consumer for this session. 이 세션의 엔트리 컨슈머.
+   * @param options - Optional expected total byte size. 선택적 예상 전체 바이트 크기.
+   * @returns Newly created staging session. 새로 생성된 스테이징 세션.
+   * @throws {@link BackupImportStagingError} When `id` is invalid or already has an active session. `id` 형식 오류 또는 기존 세션 중복 시.
    */
   async createSession(
     id: string,
@@ -474,6 +519,9 @@ export class StagingStore {
   /**
    * Removes any remaining staging directory tracked for the job id.
    * 작업 ID에 매핑된 잔여 스테이징 디렉터리 삭제.
+   *
+   * @param id - Import job identifier to clean up. 정리할 가져오기 작업 ID.
+   * @throws {@link BackupImportStagingError} When `id` format is invalid. `id` 형식 오류 시.
    */
   async cleanup(id: string): Promise<void> {
     this.validateJobId(id);

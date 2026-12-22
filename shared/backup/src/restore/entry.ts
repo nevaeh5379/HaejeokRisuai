@@ -25,6 +25,14 @@ export type EncryptionMeta = z.infer<typeof encryptionMetaSchema>;
 export class EncryptionMetaError extends Error {
   readonly reason: "parse" | "incomplete";
 
+  /**
+   * Creates an encryption metadata error with a structured failure reason.
+   * 구조화된 실패 사유를 담은 암호화 메타데이터 오류 생성.
+   *
+   * @param message - Human-readable error message. 오류 메시지.
+   * @param reason - Whether JSON parsing or schema validation failed. JSON 파싱 또는 스키마 검증 실패 구분.
+   * @param cause - Optional underlying cause error. 선택적 원인 오류.
+   */
   constructor(message: string, reason: "parse" | "incomplete", cause?: unknown) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = "EncryptionMetaError";
@@ -88,6 +96,12 @@ export type DecodedEntry =
 export class EntryDecoder {
   private readonly decoder: TextDecoder;
 
+  /**
+   * Creates an entry decoder with an optional reusable `TextDecoder`.
+   * 선택적 재사용 `TextDecoder`로 엔트리 디코더 생성.
+   *
+   * @param decoder - Optional UTF-8 decoder instance. 선택적 UTF-8 디코더 인스턴스.
+   */
   constructor(decoder?: TextDecoder) {
     this.decoder = decoder ?? new TextDecoder();
   }
@@ -154,6 +168,13 @@ export class EntryDecoder {
   /**
    * Decodes one classified backup archive entry into a discriminated domain union.
    * 분류된 백업 엔트리 1개를 판별 도메인 유니온으로 디코딩.
+   *
+   * @param name - Entry path name from the archive container. 아카이브 컨테이너 엔트리 경로 이름.
+   * @param data - Raw entry payload bytes. 원본 엔트리 페이로드 바이트.
+   * @param classification - Pre-computed entry classification metadata. 사전 계산된 엔트리 분류 메타데이터.
+   * @returns Decoded domain entry union. 디코딩된 도메인 엔트리 유니온.
+   * @throws {@link EncryptionMetaError} When account encryption metadata is malformed or incomplete. 계정 암호화 메타데이터 손상·불완전 시.
+   * @throws Error when an entry name is invalid or an unsupported extension entry is passed. 엔트리 이름 오류 또는 미지원 확장 엔트리 전달 시.
    */
   decode(
     name: string,
