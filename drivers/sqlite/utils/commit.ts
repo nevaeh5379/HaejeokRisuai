@@ -58,6 +58,7 @@ const chatSnapshotRowSchema = z.object({
 });
 const messageSnapshotRowSchema = z.object({
   chat_id: z.string(),
+  id: z.string(),
   data_json: z.string(),
 });
 const contentHashRowSchema = z.object({ content_hash: z.string() });
@@ -171,13 +172,16 @@ async function readSnapshotEntities(
   const msgRows = await queryRows(
     db,
     messageSnapshotRowSchema,
-    "SELECT chat_id, data_json FROM messages ORDER BY chat_id ASC, position ASC, id ASC",
+    "SELECT chat_id, id, data_json FROM messages ORDER BY chat_id ASC, position ASC, id ASC",
   );
 
   const msgsByChat = new Map<string, JsonValue[]>();
   for (const row of msgRows) {
     const items = msgsByChat.get(row.chat_id) ?? [];
-    items.push(parseJsonValue(JSON.parse(row.data_json)));
+    items.push({
+      ...parseJsonRecord(row.data_json),
+      chatId: row.id,
+    });
     msgsByChat.set(row.chat_id, items);
   }
 

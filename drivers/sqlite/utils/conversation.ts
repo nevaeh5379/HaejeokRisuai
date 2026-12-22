@@ -19,7 +19,7 @@ import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
 import { beginSqliteRevision } from "./revision.ts";
 import {
   chatBranchReasonSchema,
-  dataJsonRowSchema,
+  idDataJsonRowSchema,
   idStringRowSchema,
   messageRoleSchema,
   totalRowSchema,
@@ -121,9 +121,11 @@ interface BranchRow {
   created_at: number;
 }
 
-function parseMessage(value: string): Message {
+function parseMessage(value: string, messageId: string): Message {
   const parsed = parseJsonObject(JSON.parse(value));
-  return messageSchema.parse(parsed);
+  return messageSchema.parse(
+    parsed ? { ...parsed, chatId: messageId } : parsed,
+  );
 }
 
 function mapBranch(row: BranchRow): SqlChatBranchSummary {
@@ -228,7 +230,7 @@ function messageInsertValues(input: UpsertMessageInput): JsonSafeValue[] {
     typeof message.time === "number" ? message.time : null,
     typeof message.name === "string" ? message.name : null,
     ...generationValues(generation),
-    JSON.stringify(message),
+    JSON.stringify({ ...message, chatId: messageId }),
     Date.now(),
   ];
 }
@@ -452,7 +454,7 @@ async function loadBranchPathPage(
     return { messages: [], offset, total, hasMore: offset > 0 };
   }
 
-  const rows = await queryRows(db, dataJsonRowSchema, `WITH RECURSIVE branch_path(message_id, depth) AS (
+  const rows = await queryRows(db, idDataJsonRowSchema, `WITH RECURSIVE branch_path(message_id, depth) AS (
        SELECT head_message_id, 0 FROM chat_branches WHERE chat_id = ? AND id = ?
        UNION ALL
        SELECT links.parent_message_id, path.depth + 1
@@ -461,7 +463,7 @@ async function loadBranchPathPage(
          ON links.chat_id = ? AND links.message_id = path.message_id
        WHERE links.parent_message_id IS NOT NULL
      )
-     SELECT m.data_json
+     SELECT m.id, m.data_json
      FROM branch_path p
      JOIN messages m ON m.chat_id = ? AND m.id = p.message_id
      ORDER BY p.depth DESC
@@ -470,7 +472,7 @@ async function loadBranchPathPage(
   );
 
   return {
-    messages: rows.map((r) => parseMessage(r.data_json)),
+    messages: rows.map((r) => parseMessage(r.data_json, r.id)),
     offset,
     total,
     hasMore: offset > 0,
@@ -740,7 +742,7 @@ export async function loadChatBranchGraphPage(
     return {
       branches: branchRows.map(mapBranch),
       activeBranchId: activeBranchId ?? undefined,
-      messages: rows.map((r) => parseMessage(r.data_json)),
+      messages: rows.map((r) => parseMessage(r.data_json, r.id)),
       links: rows.map((r) => ({
         messageId: r.id,
         position: Number(r.position),

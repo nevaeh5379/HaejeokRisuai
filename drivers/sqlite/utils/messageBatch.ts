@@ -94,7 +94,7 @@ function messageInsertValues(
     typeof message.time === "number" ? message.time : null,
     typeof message.name === "string" ? message.name : null,
     ...generationValues(generation),
-    JSON.stringify(message),
+    JSON.stringify({ ...message, chatId: messageId }),
     now,
   ];
 }
