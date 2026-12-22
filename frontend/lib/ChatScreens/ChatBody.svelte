@@ -2,6 +2,10 @@
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getChatScreenContext } from "./chatScreenContext.svelte";
+    import {
+        CHAT_BODY_SETTINGS_KEYS,
+        mergeChatBodySettings,
+    } from "./chatHelpers";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -82,37 +86,21 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     type IllustrationHost = { id: string; host: Element };
 
     let translationLoadingHtml = $state('')
-    const settingsKeys = [
-        "autoTranslate",
-        "autoTranslateCachedOnly",
-        "translatorType",
-        "translateBeforeHTMLFormatting",
-        "legacyTranslation",
-        "showTranslationLoading",
-        "newImageHandlingBeta",
-        "illustration",
-        "hideAllImages",
-    ] as const;
-    const settingsDefaults = {
-        autoTranslate: false,
-        autoTranslateCachedOnly: false,
-        translatorType: "none",
-        translateBeforeHTMLFormatting: false,
-        legacyTranslation: false,
-        showTranslationLoading: false,
-        newImageHandlingBeta: false,
-    };
-    const settingsQuery = createSqlQuery({
-        query: async () => {
-            trackSettingKeys(settingsKeys);
-            const sql = await getSqlStorage();
-            return sql.setting.getMany(settingsKeys);
-        },
-    });
-    const appSettings = $derived({
-        ...settingsDefaults,
-        ...(settingsQuery.data ?? {}),
-    });
+    const sharedChatScreen = getChatScreenContext();
+    const settingsQuery = sharedChatScreen
+        ? null
+        : createSqlQuery({
+              query: async () => {
+                  trackSettingKeys(CHAT_BODY_SETTINGS_KEYS);
+                  const sql = await getSqlStorage();
+                  return sql.setting.getMany(CHAT_BODY_SETTINGS_KEYS);
+              },
+          });
+    const appSettings = $derived(
+        sharedChatScreen
+            ? sharedChatScreen.chatBodySettings
+            : mergeChatBodySettings(settingsQuery?.data),
+    );
     const BODY_CHARACTER_KEYS = [
         "type",
         "illustration",
@@ -126,8 +114,6 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         prebuiltAssetStyle?: string;
         additionalAssets?: BodyCharacterFields["additionalAssets"];
     };
-
-    const sharedChatScreen = getChatScreenContext();
 
     /**
      * Reads the minimal character fields ChatBody needs from SQL storage,

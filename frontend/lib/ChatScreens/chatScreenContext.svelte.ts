@@ -1,19 +1,24 @@
 import { getContext, setContext } from "svelte";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { ChatAppSettings, ChatBodyAppSettings } from "./chatHelpers";
 
 const CHAT_SCREEN_CONTEXT_KEY = Symbol("risuai-chat-screen-context");
 
 /**
- * Reactive read-only view of the active character and chat already fetched by
- * `DefaultChatScreen.svelte`, shared with child `Chat.svelte` and `ChatBody.svelte`
- * instances to avoid N duplicate SQL queries per rendered message.
- * `DefaultChatScreen.svelte`가 이미 조회한 활성 캐릭터·채팅의 읽기 전용 반응형 뷰.
- * 하위 `Chat.svelte` 및 `ChatBody.svelte`가 메시지당 중복 SQL 쿼리를 만들지 않도록 공유함.
+ * Reactive read-only view of the active character, chat, and shared settings
+ * already fetched by `DefaultChatScreen.svelte`, shared with child `Chat.svelte`
+ * and `ChatBody.svelte` instances to avoid N duplicate SQL queries per rendered
+ * message.
+ * `DefaultChatScreen.svelte`가 이미 조회한 활성 캐릭터·채팅·공유 설정의 읽기
+ * 전용 반응형 뷰. 하위 `Chat.svelte` 및 `ChatBody.svelte`가 메시지당 중복 SQL
+ * 쿼리를 만들지 않도록 공유함.
  */
 export interface ChatScreenSharedContext {
   readonly character: CharacterFields | null;
   readonly chat: ChatFields | null;
+  readonly chatSettings: ChatAppSettings;
+  readonly chatBodySettings: ChatBodyAppSettings;
 }
 
 /**

@@ -93,6 +93,56 @@ export function mergeChatSettings(
 /** 채팅 메시지 컴포넌트가 사용하는 구체적인 설정 형태. */
 export type ChatAppSettings = ReturnType<typeof mergeChatSettings>;
 
+/** Settings keys read by chat message body components. */
+/** 채팅 메시지 본문 컴포넌트가 읽는 설정 키. */
+export const CHAT_BODY_SETTINGS_KEYS = [
+  "autoTranslate",
+  "autoTranslateCachedOnly",
+  "translatorType",
+  "translateBeforeHTMLFormatting",
+  "legacyTranslation",
+  "showTranslationLoading",
+  "newImageHandlingBeta",
+  "illustration",
+  "hideAllImages",
+] as const;
+
+/** Default values for chat body settings not yet hydrated from SQL storage. */
+/** 아직 SQL 저장소에서 불러오지 않은 채팅 본문 설정의 기본값. */
+export const CHAT_BODY_SETTINGS_DEFAULTS = {
+  autoTranslate: false,
+  autoTranslateCachedOnly: false,
+  translatorType: "none",
+  translateBeforeHTMLFormatting: false,
+  legacyTranslation: false,
+  showTranslationLoading: false,
+  newImageHandlingBeta: false,
+};
+
+/** Union of setting keys required by chat message body components. */
+/** 채팅 메시지 본문 컴포넌트에 필요한 설정 키의 유니온. */
+export type ChatBodySettingKey = (typeof CHAT_BODY_SETTINGS_KEYS)[number];
+
+/**
+ * Merges persisted chat body settings with component defaults.
+ * 저장된 채팅 본문 설정을 컴포넌트 기본값과 병합함.
+ *
+ * @param data - Persisted partial chat body settings. 저장된 부분 채팅 본문 설정.
+ * @returns Complete chat body settings object with defaults applied. 기본값이 적용된 완전한 채팅 본문 설정 객체.
+ */
+export function mergeChatBodySettings(
+  data?: Partial<Pick<SettingFields, ChatBodySettingKey>>,
+) {
+  return {
+    ...CHAT_BODY_SETTINGS_DEFAULTS,
+    ...(data ?? {}),
+  };
+}
+
+/** Concrete settings shape consumed by chat message body components. */
+/** 채팅 메시지 본문 컴포넌트가 사용하는 구체적인 설정 형태. */
+export type ChatBodyAppSettings = ReturnType<typeof mergeChatBodySettings>;
+
 /** Character fields required to render one message avatar. */
 /** 메시지 아바타를 렌더링하는 데 필요한 캐릭터 필드. */
 export const CHARACTER_RENDER_KEYS = [

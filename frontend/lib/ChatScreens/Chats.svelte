@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Message } from "@risuai/protocol/domain/database.ts";
-  import { onDestroy } from "svelte";
+  import { getAllContexts, onDestroy } from "svelte";
   import { selectedCharID } from "src/ts/core/stores.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -61,7 +61,8 @@
   } = $props();
 
   let chatBody: HTMLDivElement | null;
-  const renderer = new ChatListRenderer();
+  const hostContext = getAllContexts<Map<string | symbol, object>>();
+  const renderer = new ChatListRenderer(hostContext);
 
   onDestroy(() => {
     renderer.dispose();

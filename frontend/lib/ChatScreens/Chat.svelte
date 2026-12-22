@@ -116,17 +116,21 @@
     chatTarget,
   }: Props = $props();
 
-  const settingsQuery = createSqlQuery({
-    query: async () => {
-      trackSettingKeys(CHAT_SETTINGS_KEYS);
-      const sql = await getSqlStorage();
-      return sql.setting.getMany(CHAT_SETTINGS_KEYS);
-    },
-  });
-  let appSettings: ChatAppSettings = $derived(
-    mergeChatSettings(settingsQuery.data),
-  );
   const sharedChatScreen = getChatScreenContext();
+  const settingsQuery = sharedChatScreen
+    ? null
+    : createSqlQuery({
+        query: async () => {
+          trackSettingKeys(CHAT_SETTINGS_KEYS);
+          const sql = await getSqlStorage();
+          return sql.setting.getMany(CHAT_SETTINGS_KEYS);
+        },
+      });
+  let appSettings: ChatAppSettings = $derived(
+    sharedChatScreen
+      ? sharedChatScreen.chatSettings
+      : mergeChatSettings(settingsQuery?.data),
+  );
   const characterQuery = sharedChatScreen
     ? null
     : createSqlQuery({

@@ -65,7 +65,10 @@
   import DefaultChatComposer from "./DefaultChatComposer.svelte";
   import DefaultChatMenu from "./DefaultChatMenu.svelte";
   import DefaultChatNewMessageButton from "./DefaultChatNewMessageButton.svelte";
-  import { isGroupCharacterLike } from "./chatHelpers";
+  import {
+    CHAT_BODY_SETTINGS_KEYS, CHAT_SETTINGS_KEYS,
+    isGroupCharacterLike, mergeChatBodySettings, mergeChatSettings,
+  } from "./chatHelpers";
   import {
     DEFAULT_CHAT_SETTINGS_KEYS,
     getEdgeFadeGradient,
@@ -113,21 +116,23 @@
   let appSettings: DefaultChatSettings = $derived(
     mergeDefaultChatSettings(settingsQuery.data),
   );
-  const activeCharacterQuery = createSqlQuery({
-    domains: ["character"],
-    query: readActiveCharacter,
+  const sharedChatSettingsKeys = [...CHAT_SETTINGS_KEYS, ...CHAT_BODY_SETTINGS_KEYS];
+  const sharedSettingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(sharedChatSettingsKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(sharedChatSettingsKeys);
+    },
   });
-  const activeChatQuery = createSqlQuery({
-    domains: ["chat"],
-    query: readActiveChat,
-  });
+  const sharedChatSettings = $derived(mergeChatSettings(sharedSettingsQuery.data));
+  const sharedChatBodySettings = $derived(mergeChatBodySettings(sharedSettingsQuery.data));
+  const activeCharacterQuery = createSqlQuery({ domains: ["character"], query: readActiveCharacter });
+  const activeChatQuery = createSqlQuery({ domains: ["chat"], query: readActiveChat });
   setChatScreenContext({
-    get character() {
-      return activeCharacterQuery.data ?? null;
-    },
-    get chat() {
-      return activeChatQuery.data ?? null;
-    },
+    get character() { return activeCharacterQuery.data ?? null; },
+    get chat() { return activeChatQuery.data ?? null; },
+    get chatSettings() { return sharedChatSettings; },
+    get chatBodySettings() { return sharedChatBodySettings; },
   });
   const messagesQuery = createSqlQuery({
     domains: ["message", "chat", "branch"],

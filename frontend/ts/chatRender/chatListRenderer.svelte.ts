@@ -179,8 +179,21 @@ function narrowChatInstance(mounted: object): ChatInstance {
  */
 export class ChatListRenderer {
   private container: HTMLDivElement | null = null;
+  private readonly hostContext?: Map<string | symbol, object>;
   private readonly entries = new SvelteMap<string, RenderEntry>();
   private syncSequence = 0;
+
+  /**
+   * Creates a chat list renderer that optionally forwards a host Svelte
+   * context map into every imperatively mounted `Chat.svelte` instance.
+   * 명령형으로 마운트되는 모든 `Chat.svelte` 인스턴스에 선택적으로 상위 Svelte
+   * 컨텍스트 맵을 전달하는 채팅 목록 렌더러를 생성함.
+   *
+   * @param hostContext - Svelte context map captured from the host component. 호스트 컴포넌트에서 캡처한 Svelte 컨텍스트 맵.
+   */
+  constructor(hostContext?: Map<string | symbol, object>) {
+    this.hostContext = hostContext;
+  }
 
   /**
    * Binds the target DOM container element that hosts rendered message nodes.
@@ -442,6 +455,7 @@ export class ChatListRenderer {
     const messageState = $state({ value: message });
     const mounted = mount(Chat, {
       target: element,
+      ...(this.hostContext ? { context: this.hostContext } : {}),
       props: {
         get message() {
           return messageState.value.data;
