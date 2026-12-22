@@ -64,8 +64,8 @@ const contentHashRowSchema = z.object({ content_hash: z.string() });
 import {
   detachMessageFromBranch,
   ensureChatBranchGraph,
-  upsertMessageInTrx,
 } from "./conversation.ts";
+import { upsertMessagesBatchInTrx } from "./messageBatch.ts";
 import { beginSqliteRevision } from "./revision.ts";
 import { deleteSettingInTrx, writeSettingInTrx } from "./setting.ts";
 import { buildReplacementCommit } from "./commitReplacement.ts";
@@ -769,14 +769,15 @@ async function writeMessages(
       );
     }
   }
-  for (const message of commit.messages) {
-    await upsertMessageInTrx(tx, {
+  await upsertMessagesBatchInTrx(
+    tx,
+    commit.messages.map((message) => ({
       chatId: message.chatId,
       messageId: message.id,
       position: message.position,
       message: requireJsonObject(message.data, "message data"),
-    });
-  }
+    })),
+  );
 }
 
 /** Executes a revision-guarded atomic `SqlCommit` transaction against SQLite. */

@@ -8,7 +8,9 @@ import {
 } from "./portableDatabaseStream";
 
 export interface PortableDatabaseStreamRestoreProgress {
+  phase?: "staging" | "applying" | "committing";
   appliedRecords: number;
+  totalRecords?: number;
   recordType?: PortableDatabaseStreamPersistedRecord["type"];
 }
 
@@ -208,6 +210,7 @@ export async function createSqlPortableDatabaseStreamRestoreSession(
       stagedRecords += fragment.records.length;
       const lastRecord = fragment.records.at(-1);
       onProgress?.({
+        phase: "staging",
         appliedRecords: stagedRecords,
         ...(lastRecord ? { recordType: lastRecord.type } : {}),
       });
@@ -220,7 +223,11 @@ export async function createSqlPortableDatabaseStreamRestoreSession(
       validator.finish(manifest);
       await storage.restore.apply({
         onProgress: (progress) => {
-          onProgress?.({ appliedRecords: progress.applied });
+          onProgress?.({
+            phase: progress.phase,
+            appliedRecords: progress.applied,
+            totalRecords: progress.total,
+          });
         },
       });
       closed = true;

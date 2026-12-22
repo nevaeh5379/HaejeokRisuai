@@ -18,7 +18,12 @@ import type {
   RestoreStagingStatus,
 } from "../../../shared/storage/src/sqlStorage.ts";
 import { z } from "zod";
-import { queryRows, type ISqliteExecutor } from "../adapters/executor.ts";
+import {
+  executeStatements,
+  queryRows,
+  type ISqliteExecutor,
+  type SqliteBatchStatement,
+} from "../adapters/executor.ts";
 import { countRowSchema } from "./rowSchemas.ts";
 
 const restoreQueueRowSchema = z.object({
@@ -75,26 +80,23 @@ async function deleteChatBranches(
   db: ISqliteExecutor,
   chatIds: readonly string[],
 ): Promise<void> {
+  const statements: SqliteBatchStatement[] = [];
   for (const chatId of chatIds) {
-    await db.execute(
-      "DELETE FROM chat_active_branches WHERE chat_id = ?",
-      [chatId],
+    statements.push(
+      { sql: "DELETE FROM chat_active_branches WHERE chat_id = ?", params: [chatId] },
+      { sql: "DELETE FROM message_branch_links WHERE chat_id = ?", params: [chatId] },
+      { sql: "DELETE FROM chat_branches WHERE chat_id = ?", params: [chatId] },
     );
-    await db.execute(
-      "DELETE FROM message_branch_links WHERE chat_id = ?",
-      [chatId],
-    );
-    await db.execute("DELETE FROM chat_branches WHERE chat_id = ?", [chatId]);
   }
+  await executeStatements(db, statements);
 }
 
 async function insertBranchRows(
   db: ISqliteExecutor,
   branches: readonly RestoreBranchRow[],
 ): Promise<void> {
-  for (const branch of branches) {
-    await db.execute(
-      `INSERT INTO chat_branches (chat_id, id, parent_branch_id, fork_message_id, head_message_id, reason, created_at)
+  const statements: SqliteBatchStatement[] = branches.map((branch) => ({
+    sql: `INSERT INTO chat_branches (chat_id, id, parent_branch_id, fork_message_id, head_message_id, reason, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(chat_id, id) DO UPDATE SET
          parent_branch_id = excluded.parent_branch_id,
@@ -102,31 +104,30 @@ async function insertBranchRows(
          head_message_id = excluded.head_message_id,
          reason = excluded.reason,
          created_at = excluded.created_at`,
-      [
-        branch.chatId,
-        branch.id,
-        branch.parentBranchId,
-        branch.forkMessageId,
-        branch.headMessageId,
-        branch.reason,
-        branch.createdAt,
-      ],
-    );
-  }
+    params: [
+      branch.chatId,
+      branch.id,
+      branch.parentBranchId,
+      branch.forkMessageId,
+      branch.headMessageId,
+      branch.reason,
+      branch.createdAt,
+    ],
+  }));
+  await executeStatements(db, statements);
 }
 
 async function insertActiveBranches(
   db: ISqliteExecutor,
   activeBranches: readonly { chatId: string; branchId: string }[],
 ): Promise<void> {
-  for (const active of activeBranches) {
-    await db.execute(
-      `INSERT INTO chat_active_branches (chat_id, branch_id)
+  const statements: SqliteBatchStatement[] = activeBranches.map((active) => ({
+    sql: `INSERT INTO chat_active_branches (chat_id, branch_id)
        VALUES (?, ?)
        ON CONFLICT(chat_id) DO UPDATE SET branch_id = excluded.branch_id`,
-      [active.chatId, active.branchId],
-    );
-  }
+    params: [active.chatId, active.branchId],
+  }));
+  await executeStatements(db, statements);
 }
 
 async function readRestoreBatch(
@@ -160,22 +161,21 @@ async function upsertMessageBranchLinks(
   links: readonly RestoreMessageBranchLink[],
 ): Promise<void> {
   if (links.length === 0) return;
-  await db.transaction(async (tx) => {
-    for (const link of links) {
-      await tx.execute(
-        `INSERT INTO message_branch_links (chat_id, message_id, parent_message_id, origin_branch_id)
+  const statements: SqliteBatchStatement[] = links.map((link) => ({
+    sql: `INSERT INTO message_branch_links (chat_id, message_id, parent_message_id, origin_branch_id)
          VALUES (?, ?, ?, ?)
          ON CONFLICT(chat_id, message_id) DO UPDATE SET
            parent_message_id = excluded.parent_message_id,
            origin_branch_id = excluded.origin_branch_id`,
-        [
-          link.chatId,
-          link.messageId,
-          link.parentMessageId,
-          link.originBranchId,
-        ],
-      );
-    }
+    params: [
+      link.chatId,
+      link.messageId,
+      link.parentMessageId,
+      link.originBranchId,
+    ],
+  }));
+  await db.transaction(async (tx) => {
+    await executeStatements(tx, statements);
   });
 }
 
@@ -237,16 +237,16 @@ async function appendRestoreRecords(
   records: readonly RestoreRecord[],
 ): Promise<void> {
   if (records.length === 0) return;
+  const statements: SqliteBatchStatement[] = records.map((record) => ({
+    sql: "INSERT INTO restore_records (payload) VALUES (?)",
+    params: [JSON.stringify(record)],
+  }));
+  statements.push({
+    sql: "UPDATE restore_queue SET appended_records = appended_records + ? WHERE singleton = 1",
+    params: [records.length],
+  });
   await db.transaction(async (tx) => {
-    for (const record of records) {
-      await tx.execute("INSERT INTO restore_records (payload) VALUES (?)", [
-        JSON.stringify(record),
-      ]);
-    }
-    await tx.execute(
-      "UPDATE restore_queue SET appended_records = appended_records + ? WHERE singleton = 1",
-      [records.length],
-    );
+    await executeStatements(tx, statements);
   });
 }
 

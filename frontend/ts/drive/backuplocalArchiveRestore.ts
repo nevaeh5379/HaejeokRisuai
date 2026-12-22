@@ -36,6 +36,7 @@ import { restoreUpstreamPluginStorage } from "@risuai/backup-core/format/upstrea
 import {
   createSqlPortableDatabaseStreamRestoreSession,
   type PortableDatabaseStreamRestoreCapable,
+  type PortableDatabaseStreamRestoreProgress,
   type PortableDatabaseStreamRestoreSession,
 } from "../storage/backup/portableDatabaseStreamRestore";
 import type { PortableDatabaseStreamManifest } from "../storage/backup/portableDatabaseStream";
@@ -129,6 +130,7 @@ export class LocalArchiveHost
   private storage: LocalBackupSqlStorage | null = null;
   private decryptionKey: Promise<string> | null = null;
   private lastUiUpdate = 0;
+  private lastApplyUiUpdate = 0;
 
   /**
    * Creates a local archive host adapter for one restore progress range.
@@ -154,6 +156,33 @@ export class LocalArchiveHost
   }
 
   /**
+   * Reports throttled database apply progress after asset staging finishes.
+   * 에셋 스테이징 완료 후 스로틀된 데이터베이스 적용 진행률을 보고한다.
+   *
+   * @param progress - Streaming restore progress snapshot. 스트리밍 복원 진행률 스냅샷.
+   */
+  private handleStreamApplyProgress(
+    progress: PortableDatabaseStreamRestoreProgress,
+  ): void {
+    if (progress.phase === "staging") return;
+    if (progress.phase === "committing") {
+      reportLocalBackupRestoreProgress("branches", { percent: 99 });
+      return;
+    }
+    const now = Date.now();
+    const total = progress.totalRecords ?? 0;
+    const isEdge =
+      progress.appliedRecords === 0 ||
+      (total > 0 && progress.appliedRecords >= total);
+    if (!isEdge && now - this.lastApplyUiUpdate < 80) return;
+    this.lastApplyUiUpdate = now;
+    reportLocalBackupRestoreProgress("database", {
+      current: progress.appliedRecords,
+      total: progress.totalRecords,
+    });
+  }
+
+  /**
    * Opens a bounded portable-database streaming restore session if supported.
    * 지원 시 제한된 포터블 DB 스트리밍 복원 세션 오픈.
    *
@@ -162,10 +191,15 @@ export class LocalArchiveHost
   async createStreamSink(): Promise<PortableDatabaseStreamRestoreSession | null> {
     const storage: StreamStorage = await getSqlStorage();
     this.storage = storage;
+    const onProgress = (progress: PortableDatabaseStreamRestoreProgress): void =>
+      this.handleStreamApplyProgress(progress);
     if (typeof storage.beginPortableDatabaseStreamRestore === "function") {
-      return await storage.beginPortableDatabaseStreamRestore();
+      return await storage.beginPortableDatabaseStreamRestore(onProgress);
     }
-    return await createSqlPortableDatabaseStreamRestoreSession(storage);
+    return await createSqlPortableDatabaseStreamRestoreSession(
+      storage,
+      onProgress,
+    );
   }
 
   /**
@@ -549,9 +583,11 @@ export class LocalRestoreSession {
     if (!confirmed) return null;
 
     logSkippedExtensions(archive.skippedExtensions);
-    reportLocalBackupRestoreProgress("database", { percent: 97 });
-    reportLocalBackupRestoreProgress("branches", { percent: 98 });
     await this.options.beforeDatabaseApply?.();
+    reportLocalBackupRestoreProgress("database", {
+      current: 0,
+      total: streamingManifest.totalRecords,
+    });
     await session.finish(streamingManifest);
     this.streamFinished = true;
     reportLocalBackupRestoreProgress("branches", { percent: 99.5 });

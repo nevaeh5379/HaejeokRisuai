@@ -13,6 +13,15 @@ export interface SqliteRunResult {
 }
 
 /**
+ * Parameterized SQLite statement included in a batched write call.
+ * 배치 쓰기 호출에 포함되는 매개변수화된 SQLite 문장.
+ */
+export interface SqliteBatchStatement {
+  sql: string;
+  params?: readonly SqlBindValue[];
+}
+
+/**
  * Minimal platform-agnostic SQLite execution contract implemented by each
  * runtime adapter (Node `node:sqlite`, Web WASM, Tauri, and Capacitor Android).
  */
@@ -40,6 +49,16 @@ export interface ISqliteExecutor {
     sql: string,
     params?: readonly SqlBindValue[],
   ): Promise<SqliteRunResult>;
+
+  /**
+   * Optional batch execution hook allowing bridge adapters to send multiple
+   * parameterized write statements in bounded chunks.
+   * 브리지 어댑터가 여러 매개변수화 쓰기 문장을 제한된 청크로 묶어 보낼 수 있게 하는
+   * 선택적 배치 실행 훅.
+   *
+   * @param statements - Ordered statements to execute inside the current scope. 현재 스코프에서 순서대로 실행할 문장 목록.
+   */
+  executeBatch?(statements: readonly SqliteBatchStatement[]): Promise<void>;
 
   /**
    * Executes a multi-statement DDL batch (used for schema initialization).
@@ -114,6 +133,28 @@ export async function queryRows<T>(
 ): Promise<T[]> {
   const rows = await db.query(sql, params);
   return rows.map((row) => schema.parse(row));
+}
+
+/**
+ * Executes parameterized write statements using `executor.executeBatch` when
+ * available, falling back to sequential `executor.execute` calls.
+ * `executor.executeBatch`가 있으면 배치로 실행하고, 없으면 순차 `executor.execute`로 폴백한다.
+ *
+ * @param executor - Active SQLite executor or transaction handle. 활성 SQLite 실행기 또는 트랜잭션 핸들.
+ * @param statements - Ordered parameterized write statements. 순서대로 실행할 매개변수화 쓰기 문장 목록.
+ */
+export async function executeStatements(
+  executor: ISqliteExecutor,
+  statements: readonly SqliteBatchStatement[],
+): Promise<void> {
+  if (statements.length === 0) return;
+  if (executor.executeBatch) {
+    await executor.executeBatch(statements);
+    return;
+  }
+  for (const statement of statements) {
+    await executor.execute(statement.sql, statement.params);
+  }
 }
 
 /**
