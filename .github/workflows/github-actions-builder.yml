@@ -11,6 +11,7 @@ concurrency:
 
 jobs:
   prepare-release:
+    name: Prepare Release
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -115,6 +116,7 @@ jobs:
           echo "release_id=${RELEASE_ID}" >> "$GITHUB_OUTPUT"
 
   build-frontend:
+    name: Frontend Build
     needs: prepare-release
     runs-on: ubuntu-latest
     permissions:
@@ -140,6 +142,7 @@ jobs:
           if-no-files-found: error
 
   publish-tauri:
+    name: ${{ matrix.settings.name }}
     needs: [prepare-release, build-frontend]
     permissions:
       contents: write
@@ -147,24 +150,30 @@ jobs:
       fail-fast: false
       matrix:
         settings:
-          - platform: macos-latest
+          - name: macOS Build (arm64)
+            platform: macos-latest
             target: aarch64-apple-darwin
             args: --target aarch64-apple-darwin
-          - platform: macos-latest
+          - name: macOS Build (amd64)
+            platform: macos-latest
             target: x86_64-apple-darwin
             args: --target x86_64-apple-darwin
-          - platform: ubuntu-22.04
+          - name: Linux Build (amd64)
+            platform: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             args: --target x86_64-unknown-linux-gnu
             package_arch: amd64
-          - platform: ubuntu-22.04-arm
+          - name: Linux Build (arm64)
+            platform: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
             args: --target aarch64-unknown-linux-gnu
             package_arch: arm64
-          - platform: windows-latest
+          - name: Windows Build (amd64)
+            platform: windows-latest
             target: x86_64-pc-windows-msvc
             args: --target x86_64-pc-windows-msvc
-          - platform: windows-11-arm
+          - name: Windows Build (arm64)
+            platform: windows-11-arm
             target: aarch64-pc-windows-msvc
             args: --target aarch64-pc-windows-msvc
     runs-on: ${{ matrix.settings.platform }}
@@ -357,6 +366,7 @@ jobs:
           gh release upload "$BUILD_TAG" "$ARCH_PACKAGE" --clobber
 
   publish-android:
+    name: Android Build
     needs: [prepare-release, build-frontend]
     runs-on: ubuntu-latest
     permissions:
@@ -473,6 +483,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/risuai-release.p12"
 
   publish-termux:
+    name: Termux Build
     needs: [prepare-release, build-frontend]
     runs-on: ubuntu-latest
     permissions:
@@ -519,6 +530,7 @@ jobs:
         run: gh release upload "$BUILD_TAG" dist-termux/* --clobber
 
   publish-release:
+    name: Publish Release
     needs: [prepare-release, publish-tauri, publish-android, publish-termux]
     if: ${{ !cancelled() && needs.prepare-release.result == 'success' }}
     runs-on: ubuntu-latest
@@ -575,6 +587,7 @@ jobs:
           fi
 
   publish-ppa:
+    name: Ubuntu PPA
     needs: [prepare-release, publish-release]
     uses: ./.github/workflows/ppa-publish.yml
     with:
@@ -584,7 +597,8 @@ jobs:
     secrets: inherit
 
   publish-arch:
-    needs: [prepare-release, publish-release]
+    name: Arch Linux
+    needs: [prepare-release]
     permissions:
       contents: read
     uses: ./.github/workflows/arch-publish.yml

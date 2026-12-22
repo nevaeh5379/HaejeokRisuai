@@ -60,6 +60,7 @@ concurrency:
 
 jobs:
   prepare:
+    name: Prepare
     runs-on: ubuntu-24.04
     outputs:
       target_matrix: ${{ steps.targets.outputs.matrix }}
@@ -84,13 +85,13 @@ jobs:
 
           case "$ARCH" in
             all)
-              echo 'matrix=[{"arch":"x86_64","runner":"ubuntu-24.04","image":"archlinux:base-devel"},{"arch":"aarch64","runner":"ubuntu-22.04-arm","image":"menci/archlinuxarm:base-devel"}]' >> "$GITHUB_OUTPUT"
+              echo 'matrix=[{"arch":"x86_64","label":"amd64","runner":"ubuntu-24.04","image":"archlinux:base-devel"},{"arch":"aarch64","label":"arm64","runner":"ubuntu-22.04-arm","image":"menci/archlinuxarm:base-devel"}]' >> "$GITHUB_OUTPUT"
               ;;
             x86_64)
-              echo 'matrix=[{"arch":"x86_64","runner":"ubuntu-24.04","image":"archlinux:base-devel"}]' >> "$GITHUB_OUTPUT"
+              echo 'matrix=[{"arch":"x86_64","label":"amd64","runner":"ubuntu-24.04","image":"archlinux:base-devel"}]' >> "$GITHUB_OUTPUT"
               ;;
             aarch64)
-              echo 'matrix=[{"arch":"aarch64","runner":"ubuntu-22.04-arm","image":"menci/archlinuxarm:base-devel"}]' >> "$GITHUB_OUTPUT"
+              echo 'matrix=[{"arch":"aarch64","label":"arm64","runner":"ubuntu-22.04-arm","image":"menci/archlinuxarm:base-devel"}]' >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "Unsupported Arch target: $ARCH" >&2
@@ -99,7 +100,7 @@ jobs:
           esac
 
   build:
-    name: Build Arch package (${{ matrix.target.arch }})
+    name: Arch Linux Build (${{ matrix.target.label }})
     needs: prepare
     runs-on: ${{ matrix.target.runner }}
     timeout-minutes: 90
@@ -155,7 +156,7 @@ jobs:
           retention-days: 7
 
   publish:
-    name: Publish to arch.risuai.dev (Cloudflare R2)
+    name: Publish
     needs: [prepare, build]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'failure') }}
     runs-on: ubuntu-24.04
