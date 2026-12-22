@@ -92,6 +92,21 @@ export type DecodedEntry =
  * Decodes classified backup entries into strongly typed domain values without
  * invoking persistence callbacks or copying payload bytes.
  * 콜백 호출이나 바이트 복사 없이 분류된 엔트리를 타입 지정 도메인 값으로 디코딩.
+ *
+ * @example
+ * ```ts
+ * // Decode one archive item and dispatch by kind / 아카이브 항목 디코딩 후 kind별 분기
+ * const decoder = new EntryDecoder();
+ * const decoded = decoder.decode(item.entry.name, item.data, item.classification);
+ * switch (decoded.kind) {
+ *   case "database":
+ *     pendingDb = decoded.data;
+ *     break;
+ *   case "asset":
+ *     await saveAsset(decoded.path, decoded.data);
+ *     break;
+ * }
+ * ```
  */
 export class EntryDecoder {
   private readonly decoder: TextDecoder;

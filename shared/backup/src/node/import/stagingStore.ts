@@ -448,6 +448,20 @@ export class StagingSession {
  * Owns only current-entry scratch space. Asset bodies are sent directly to the
  * destination supplied by the restore adapter and are never staged here.
  * 현재 엔트리 임시 공간만 소유. 에셋 본문은 스테이징 없이 복원 어댑터 대상으로 직접 전송.
+ *
+ * @example
+ * ```ts
+ * // Stream a backup into one staging session / 단일 스테이징 세션으로 백업 스트리밍
+ * const staging = new StagingStore(scratchRoot);
+ * const session = await staging.createSession(jobId, consumer, { totalBytes });
+ * try {
+ *   await session.writeAll(chunks);
+ *   const summary = await session.finish();
+ * } catch (error) {
+ *   await session.abort();
+ *   throw error;
+ * }
+ * ```
  */
 export class StagingStore {
   private readonly rootPath: string;

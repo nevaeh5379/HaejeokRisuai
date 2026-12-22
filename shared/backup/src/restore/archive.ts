@@ -339,6 +339,17 @@ class RestorePass<TSink extends AbortableSink> {
  * decoding while delegating persistence and decoding details to a host port.
  * 풀 기반 컨테이너 순회와 타입 지정 디코딩으로 아카이브 복원. 영속화·디코딩 세부는 호스트 포트 위임.
  * @typeParam TSink - Abortable streaming fragment sink type. 중단 가능한 스트리밍 프래그먼트 싱크 타입.
+ *
+ * @example
+ * ```ts
+ * // Restore a backup source via a host port / 호스트 포트로 백업 소스 복원
+ * const restorer = new ArchiveRestorer(host, {
+ *   onProgress: (p) => console.info(p.entryName, p.totalBytesRead),
+ *   onDiagnostic: (event) => console.warn(event.kind),
+ * });
+ * const archive = await restorer.restore(source);
+ * const fallbackDb = archive.streamRestore.finishCollected();
+ * ```
  */
 export class ArchiveRestorer<TSink extends AbortableSink> {
   private readonly host: ArchiveHost<TSink>;

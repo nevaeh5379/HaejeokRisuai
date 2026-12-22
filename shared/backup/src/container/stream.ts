@@ -99,6 +99,12 @@ function requireValidEntrySize(name: string, size: number | bigint): bigint {
  * @param size - Entry payload size in bytes. 엔트리 페이로드 크기(바이트).
  * @returns Little-endian length-prefixed binary header. 리틀엔디언 길이 접두 바이너리 헤더.
  * @throws {@link BackupContainerEntryHeaderError} When `name` or `size` fails validation. `name` 또는 `size` 검증 실패 시.
+ *
+ * @example
+ * ```ts
+ * // Encode header before writing payload / 페이로드 기록 전 헤더 인코딩
+ * const header = createBackupContainerEntryHeader("database.bin", payload.byteLength);
+ * ```
  */
 export function createBackupContainerEntryHeader(
   name: string,
@@ -156,6 +162,18 @@ type ParserPhase = "nameLength" | "name" | "dataLength" | "data";
 /**
  * Streaming pull-based parser for length-prefixed backup containers.
  * 길이 접두 백업 컨테이너용 풀 기반 스트리밍 파서.
+ *
+ * @example
+ * ```ts
+ * // Feed chunks incrementally and validate EOF / 청크 순차 공급 후 EOF 검증
+ * const parser = new ContainerParser({ maxNameBytes: 16 * 1024 });
+ * for await (const chunk of chunks) {
+ *   for (const event of parser.push(chunk)) {
+ *     if (event.type === "entryEnd") handleEnd(event.entry);
+ *   }
+ * }
+ * parser.finish();
+ * ```
  */
 export class ContainerParser {
   private readonly decoder = new TextDecoder();
@@ -367,6 +385,20 @@ export interface ReadSummary {
  * extension entries are skipped without allocating their payload buffer.
  * 한 번에 지원 엔트리 1개만 메모리에 적재하는 풀 기반 리더.
  * 이름은 중앙에서 분류하며 잘못된 경로는 중단, 미지원 확장 엔트리는 버퍼 할당 없이 건너뜀.
+ *
+ * @example
+ * ```ts
+ * // Pull classified entries and read counters / 분류 엔트리 순회 후 카운터 조회
+ * const reader = new ArchiveReader({ maxEntryBytes: source.size });
+ * for await (const item of reader.read(chunks)) {
+ *   if (item.type === "entry") {
+ *     await handleEntry(item.entry.name, item.data, item.classification);
+ *   } else if (item.type === "extension") {
+ *     console.info("Skipped extension:", item.entry.name);
+ *   }
+ * }
+ * const { bytesRead, entriesHandled, skippedExtensions } = reader.summary();
+ * ```
  */
 export class ArchiveReader {
   private readonly parser: ContainerParser;

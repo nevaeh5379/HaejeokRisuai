@@ -81,6 +81,18 @@ interface ImportServiceOptions {
  * Coordinates backup import jobs, idle expiry, chunked uploads, and finalization
  * while delegating per-job entry staging to {@link ActiveImport}.
  * 작업별 스테이징은 {@link ActiveImport}에 위임하고 작업·만료·청크 업로드·최종화 조율.
+ *
+ * @example
+ * ```ts
+ * // Direct stream import / 직접 스트림 가져오기
+ * const job = service.createJob();
+ * await service.importStream(job.id, chunks, { totalBytes });
+ *
+ * // Chunked resumable upload import / 청크 재개 업로드 가져오기
+ * const chunkedJob = service.createJob();
+ * await service.appendUploadChunk(chunkedJob.id, 0, firstChunk, totalBytes);
+ * await service.finalizeUpload(chunkedJob.id);
+ * ```
  */
 export class BackupImportService implements ProgressReporter {
   private readonly active = new Map<string, Promise<ActiveImport>>();

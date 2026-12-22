@@ -42,6 +42,20 @@ export type StreamRestoreMode = "empty" | "sink" | "collector";
  * 가능 시 제한된 호스트 싱크로, 아니면 인메모리 호환 컬렉터로 스트림 엔트리 전달.
  * 대상 전달 전에 엔트리 이름과 페이로드 형태 검증.
  * @typeParam TSink - Concrete fragment sink type. 구체 프래그먼트 싱크 타입.
+ *
+ * @example
+ * ```ts
+ * // Route stream entries to host sink or fallback collector / 싱크 또는 호환 컬렉터로 엔트리 전달
+ * const streamRestore = new StreamRestore(host);
+ * const fragment = await streamRestore.acceptEntry(normalizedName, decodedValue);
+ * if (fragment) recordInventory(fragment.records);
+ * // Finalize based on active mode / 활성 모드별 최종화
+ * if (streamRestore.sink && streamRestore.manifest) {
+ *   await streamRestore.sink.finish(streamRestore.manifest);
+ * } else {
+ *   const collectedDb = streamRestore.finishCollected();
+ * }
+ * ```
  */
 export class StreamRestore<TSink extends FragmentSink> {
   readonly #factory: SinkFactory<TSink>;

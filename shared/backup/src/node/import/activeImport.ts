@@ -111,6 +111,26 @@ function initDbState(): DatabaseImportState {
  * {@link StreamConsumer} removes deferred closure indirection.
  * 단일 활성 Node 가져오기 작업의 파서·검증 상태·엔트리 처리 소유.
  * `this`를 {@link StreamConsumer}로 직접 넘겨 지연 클로저 제거.
+ *
+ * @example
+ * ```ts
+ * // Open, stream, and commit one import job / 단일 가져오기 작업 오픈·스트리밍·커밋
+ * const active = await ActiveImport.open({
+ *   id: jobId,
+ *   restore,
+ *   staging,
+ *   sourceKind: "direct",
+ *   totalBytes,
+ *   progress: reporter,
+ * });
+ * try {
+ *   await active.writeAll(chunks);
+ *   const result = await active.complete(sourceClientId);
+ * } catch (error) {
+ *   await active.abort();
+ *   throw error;
+ * }
+ * ```
  */
 export class ActiveImport implements StreamConsumer {
   readonly id: string;
