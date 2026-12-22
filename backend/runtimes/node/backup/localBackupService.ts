@@ -161,7 +161,7 @@ interface PendingLocalBackupProgress {
   timer: ReturnType<typeof setTimeout>;
 }
 
-/** Decodes and validates a stored sync record. 저장된 동기화 레코드를 디코딩하고 검증한다. */
+/** Decodes and validates a stored sync record. 저장된 동기화 레코드 디코딩·검증. */
 function decodedSqlRecord(value: unknown): StorageSyncSqlRecord {
   const parsed = parseJsonValue(value);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -179,7 +179,7 @@ interface TypedFinalizeGate {
   acquire(key: string): Promise<() => void>;
 }
 
-/** Acquires the finalize gate. finalize 게이트를 획득한다. */
+/** Acquires the finalize gate. finalize 게이트 획득. */
 function acquireFinalizeGate(
   gate: TypedFinalizeGate,
   key: string,
@@ -187,7 +187,7 @@ function acquireFinalizeGate(
   return gate.acquire(key);
 }
 
-/** Extracts stream-store record input from the route body. 라우트 본문에서 스트림 저장소 레코드 입력을 추출한다. */
+/** Extracts stream-store record input from the route body. 라우트 본문에서 스트림 레코드 입력 추출. */
 function dbStreamRecordsInput(value: unknown) {
   const parsed = dbStreamRecordsInputSchema.safeParse(value);
   if (!parsed.success) return {};
@@ -198,7 +198,7 @@ function dbStreamRecordsInput(value: unknown) {
   };
 }
 
-/** Builds the database-stream store for a save path. 저장 경로의 데이터베이스 스트림 저장소를 생성한다. */
+/** Builds the database-stream store for a save path. 저장 경로용 DB 스트림 저장소 생성. */
 function createDatabaseStreamStore(savePath: string) {
   return new LocalBackupDatabaseStreamStore(
     path.join(savePath, "__local_backup_database_stream"),
@@ -216,7 +216,7 @@ function createDatabaseStreamStore(savePath: string) {
   );
 }
 
-/** Builds the staged-record validator for a stream file. 스트림 파일용 스테이징 레코드 검증기를 생성한다. */
+/** Builds the staged-record validator for a stream file. 스트림 파일용 스테이징 레코드 검증기 생성. */
 function createLocalBackupSqlStaging(
   filePath: string,
   recordCount: number,
@@ -240,8 +240,8 @@ function createLocalBackupSqlStaging(
 /**
  * Applies a streamed local-backup database through the restore queue.
  * Replays the staged file through the standard restore path.
- * 스트리밍된 로컬 백업 데이터베이스를 복원 큐로 적용한다.
- * 스테이징된 파일을 일반 복원 경로로 재생한다.
+ * 스트리밍된 로컬 백업 DB를 복원 큐로 적용.
+ * 스테이징 파일을 일반 복원 경로로 재생.
  *
  * @param context - Storage and finalize-gate context. 저장소 및 finalize 게이트 컨텍스트.
  * @param prepared - Prepared stream from the database-stream store. 데이터베이스 스트림 저장소가 준비한 스트림.
@@ -303,7 +303,7 @@ async function finalizePreparedLocalBackupSql(
   }
 }
 
-/** Finalizes a database-stream session. 데이터베이스 스트림 세션을 마무리한다. */
+/** Finalizes a database-stream session. DB 스트림 세션 마무리. */
 async function finalizeLocalBackupDatabaseStreamSession(
   context: LocalBackupSqlContext,
   store: ReturnType<typeof createDatabaseStreamStore>,
@@ -350,7 +350,7 @@ interface RestoreAdapterDeps {
 
 /**
  * Node runtime restore session backed by SQL restore staging and batched asset catalog writes.
- * SQL 복원 스테이징과 배치 에셋 카탈로그 쓰기를 사용하는 Node 런타임 복원 세션입니다.
+ * SQL 스테이징 및 배치 에셋 카탈로그 쓰기 기반 Node 복원 세션.
  */
 class ServerRestoreSession implements RestoreSession {
   private readonly sqlStorage: ServerSqlStorage;
@@ -372,7 +372,7 @@ class ServerRestoreSession implements RestoreSession {
 
   /**
    * Appends staged SQL restore records.
-   * 스테이징된 SQL 복원 레코드를 추가합니다.
+   * 스테이징 SQL 복원 레코드 추가.
    */
   async stageDatabaseRecords(records: readonly RestoreRecord[]): Promise<void> {
     await this.sqlStorage.restore.append(records);
@@ -380,7 +380,7 @@ class ServerRestoreSession implements RestoreSession {
 
   /**
    * Appends a single cold-storage restore record.
-   * 단일 콜드 스토리지 복원 레코드를 추가합니다.
+   * 단일 콜드 스토리지 복원 레코드 추가.
    */
   async stageColdStorage(key: string, value: string): Promise<void> {
     await this.sqlStorage.restore.append([
@@ -390,7 +390,7 @@ class ServerRestoreSession implements RestoreSession {
 
   /**
    * Opens a direct asset write stream that records the stored entry in the catalog batch.
-   * 저장된 항목을 카탈로그 배치에 기록하는 직접 에셋 쓰기 스트림을 엽니다.
+   * 저장 항목을 카탈로그 배치에 기록하는 직접 에셋 쓰기 스트림 오픈.
    */
   async openAsset(key: string, size: number) {
     return await openDirectRestoreAsset(
@@ -403,7 +403,7 @@ class ServerRestoreSession implements RestoreSession {
 
   /**
    * Flushes the asset catalog and applies staged SQL restore records under the finalize gate.
-   * 에셋 카탈로그를 플러시하고 finalize 게이트 아래에서 스테이징된 SQL 복원 레코드를 적용합니다.
+   * 카탈로그 플러시 후 finalize 게이트 아래에서 스테이징 SQL 레코드 적용.
    */
   async complete(
     prepared: { sourceRevision: number; databaseRecordCount: number },
@@ -440,7 +440,7 @@ class ServerRestoreSession implements RestoreSession {
 
   /**
    * Flushes pending catalog updates and aborts the SQL restore transaction.
-   * 대기 중인 카탈로그 업데이트를 플러시하고 SQL 복원 트랜잭션을 중단합니다.
+   * 대기 카탈로그 플러시 및 SQL 복원 트랜잭션 중단.
    */
   async abort(): Promise<void> {
     try {
@@ -453,7 +453,7 @@ class ServerRestoreSession implements RestoreSession {
 
 /**
  * Factory adapter that opens {@link ServerRestoreSession} instances for backup imports.
- * 백업 가져오기용 {@link ServerRestoreSession} 인스턴스를 여는 팩토리 어댑터입니다.
+ * 백업 가져오기용 {@link ServerRestoreSession} 생성 어댑터.
  */
 class ServerRestoreAdapter implements ImportAdapter {
   private readonly deps: RestoreAdapterDeps;
@@ -464,7 +464,7 @@ class ServerRestoreAdapter implements ImportAdapter {
 
   /**
    * Resets any stale restore state and opens a fresh {@link ServerRestoreSession}.
-   * 이전 복원 상태를 초기화하고 새 {@link ServerRestoreSession}을 엽니다.
+   * 이전 복원 상태 초기화 후 새 {@link ServerRestoreSession} 오픈.
    */
   async beginRestore(): Promise<RestoreSession> {
     const sqlStorage = this.deps.storageRuntime.getStorage();
@@ -489,7 +489,7 @@ class ServerRestoreAdapter implements ImportAdapter {
 
 /**
  * Broadcasts throttled local-backup import progress.
- * 스로틀링된 로컬 백업 가져오기 진행률을 전파한다.
+ * 스로틀된 로컬 백업 가져오기 진행률 전파.
  *
  * @param realtime - Realtime event hub. 실시간 이벤트 허브.
  * @returns Progress callback. 진행률 콜백.
@@ -543,7 +543,7 @@ function createProgressBroadcaster(realtime: RealtimeEventHub) {
   return broadcastLocalBackupProgress;
 }
 
-/** Builds the import job, staging, and upload stores for a save path. 저장 경로의 가져오기 잡/스테이징/업로드 저장소를 생성한다. */
+/** Builds the import job, staging, and upload stores for a save path. 저장 경로용 잡·스테이징·업로드 저장소 생성. */
 function createImportStores(savePath: string) {
   const importJobs = new LocalBackupImportJobStore();
   const importStagingRoot = path.join(savePath, "__local_backup_import");
@@ -555,7 +555,7 @@ function createImportStores(savePath: string) {
   return { importJobs, importStaging, importUploads };
 }
 
-/** Builds the route facade from the assembled stores. 조립된 저장소에서 라우트 파사드를 생성한다. */
+/** Builds the route facade from the assembled stores. 조립된 저장소 기반 라우트 파사드 생성. */
 function createLocalBackupFacade(parts: {
   localBackupImportService: BackupImportService;
   exportService: LocalBackupExportService;
@@ -614,7 +614,7 @@ function createLocalBackupFacade(parts: {
 
 /**
  * Creates the local backup import/export service.
- * 로컬 백업 가져오기/내보내기 서비스를 생성한다.
+ * 로컬 백업 가져오기·내보내기 서비스 생성.
  *
  * @param deps - Storage, catalog, and realtime dependencies. 저장소, 카탈로그, 실시간 의존성.
  * @returns Local backup facade. 로컬 백업 파사드.

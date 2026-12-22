@@ -24,7 +24,7 @@ export type ImportJob = Awaited<
 
 /**
  * Receives incremental upload byte counts during a Node backup import.
- * Node 백업 가져오기 중 점진적 업로드 바이트 수를 수신합니다.
+ * Node 백업 업로드 중 점진 바이트 수 수신 싱크.
  */
 export interface UploadProgress {
   updateUpload(receivedBytes: number, totalBytes: number): void;
@@ -32,7 +32,7 @@ export interface UploadProgress {
 
 /**
  * Transport strategy that uploads a backup payload for one Node import job.
- * 단일 Node 가져오기 작업에 대해 백업 페이로드를 업로드하는 전송 전략입니다.
+ * 단일 Node 가져오기 작업의 백업 페이로드 업로드 전략.
  */
 export interface UploadTransport {
   readonly reportRemoteUploadProgress?: boolean;
@@ -45,7 +45,7 @@ export interface UploadTransport {
 
 /**
  * Uploads a browser Blob directly in one multipart/body request.
- * 브라우저 Blob을 단일 요청으로 직접 업로드합니다.
+ * 브라우저 Blob 단일 요청 직접 업로드.
  */
 export class BlobUploadTransport implements UploadTransport {
   readonly reportRemoteUploadProgress = true;
@@ -57,7 +57,7 @@ export class BlobUploadTransport implements UploadTransport {
 
   /**
    * Sends the blob to the Node server's direct upload endpoint.
-   * Node 서버의 직접 업로드 엔드포인트로 Blob을 전송합니다.
+   * Node 직접 업로드 엔드포인트로 Blob 전송.
    */
   upload(
     nodeStorage: NodeStorage,
@@ -73,7 +73,7 @@ export class BlobUploadTransport implements UploadTransport {
 
 /**
  * Streams a {@link LocalBackupSource} to the Node server with byte progress updates.
- * 바이트 진행률 업데이트와 함께 {@link LocalBackupSource}를 Node 서버로 스트리밍합니다.
+ * 바이트 진행률 보고와 함께 {@link LocalBackupSource}를 Node 서버로 스트리밍.
  */
 export class StreamUploadTransport implements UploadTransport {
   private readonly source: LocalBackupSource;
@@ -84,7 +84,7 @@ export class StreamUploadTransport implements UploadTransport {
 
   /**
    * Streams the source to the server while forwarding upload byte counts.
-   * 업로드 바이트 수를 전달하며 소스를 서버로 스트리밍합니다.
+   * 업로드 바이트 수를 전달하며 소스를 서버로 스트리밍.
    */
   upload(
     nodeStorage: NodeStorage,
@@ -105,7 +105,7 @@ export class StreamUploadTransport implements UploadTransport {
 
 /**
  * Best-effort HTTP poller used when realtime backup progress events are offline.
- * 실시간 백업 진행률 이벤트가 오프라인일 때 사용하는 최선의 노력형 HTTP 폴러입니다.
+ * 실시간 진행 이벤트 오프라인 시 쓰는 HTTP 폴러.
  */
 class ImportPoller {
   private readonly nodeStorage: NodeStorage;
@@ -129,7 +129,7 @@ class ImportPoller {
 
   /**
    * Starts the polling loop until {@link stop} is called or the job settles.
-   * {@link stop}이 호출되거나 작업이 종료될 때까지 폴링 루프를 시작합니다.
+   * {@link stop} 호출 또는 작업 종료까지 폴링 루프 시작.
    */
   start(): void {
     this.keepPolling = true;
@@ -138,7 +138,7 @@ class ImportPoller {
 
   /**
    * Stops polling and waits for any in-flight poll cycle to finish.
-   * 폴링을 중지하고 진행 중인 폴 주기가 완료될 때까지 대기합니다.
+   * 폴링 중지 및 진행 중 주기 완료 대기.
    */
   async stop(): Promise<void> {
     this.keepPolling = false;
@@ -180,7 +180,7 @@ export interface NodeRestoreOptions {
 
 /**
  * Coordinates creating, uploading, monitoring, and completing a Node backup restore.
- * Node 백업 복원의 생성, 업로드, 모니터링, 완료를 조율합니다.
+ * Node 백업 복원의 생성·업로드·모니터링·완료 조율.
  */
 export class NodeRestorer {
   private readonly file: LocalBackupSource;
@@ -195,7 +195,7 @@ export class NodeRestorer {
 
   /**
    * Runs the full Node backup import and refreshes the app upon completion.
-   * 전체 Node 백업 가져오기를 실행하고 완료 시 앱을 새로 고칩니다.
+   * Node 백업 가져오기 실행 후 완료 시 앱 새로고침.
    */
   async restore(): Promise<void> {
     await forageStorage.Init();

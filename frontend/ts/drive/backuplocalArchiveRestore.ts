@@ -83,7 +83,7 @@ type StreamStorage = LocalBackupSqlStorage &
 
 /**
  * Restores a single inlay backup entry using the configured decode and write hooks.
- * 지정된 디코딩 및 쓰기 훅을 사용해 단일 인레이 백업 엔트리를 복원합니다.
+ * 지정된 디코딩·쓰기 훅으로 단일 인레이 백업 엔트리 복원.
  */
 export async function restoreInlayBackupEntry(
   inlayKey: string,
@@ -102,8 +102,7 @@ export async function restoreInlayBackupEntry(
 /**
  * Browser/Tauri/Capacitor host adapter implementing archive I/O, decryption,
  * throttled progress reporting, and diagnostic logging for one restore session.
- * 단일 복원 세션에 대해 아카이브 I/O, 복호화, 스로틀된 진행률 보고, 진단 로깅을
- * 구현하는 브라우저/Tauri/Capacitor 호스트 어댑터입니다.
+ * 단일 복원 세션의 아카이브 I/O·복호화·스로틀 진행 보고·진단 로깅 담당 호스트 어댑터.
  */
 export class LocalArchiveHost
   implements
@@ -125,7 +124,7 @@ export class LocalArchiveHost
 
   /**
    * Returns the SQL storage instance captured when streaming restore opened.
-   * 스트리밍 복원이 열릴 때 확보한 SQL 스토리지 인스턴스를 반환합니다.
+   * 스트리밍 복원 오픈 시 확보한 SQL 스토리지 반환.
    */
   getStorage(): LocalBackupSqlStorage | null {
     return this.storage;
@@ -133,7 +132,7 @@ export class LocalArchiveHost
 
   /**
    * Opens a bounded portable-database streaming restore session if supported.
-   * 지원되는 경우 제한된 포터블 데이터베이스 스트리밍 복원 세션을 엽니다.
+   * 지원 시 제한된 포터블 DB 스트리밍 복원 세션 오픈.
    */
   async createStreamSink(): Promise<PortableDatabaseStreamRestoreSession | null> {
     const storage: StreamStorage = await getSqlStorage();
@@ -146,7 +145,7 @@ export class LocalArchiveHost
 
   /**
    * Clears the cached stream storage reference after a container fallback.
-   * 컨테이너 폴백 이후 캐시된 스트림 스토리지 참조를 비웁니다.
+   * 컨테이너 폴백 후 캐시된 스트림 스토리지 참조 초기화.
    */
   resetStreamStorage(): void {
     this.storage = null;
@@ -154,7 +153,7 @@ export class LocalArchiveHost
 
   /**
    * Decodes (and lazily decrypts) one streaming database entry payload.
-   * 스트리밍 데이터베이스 엔트리 페이로드 하나를 디코딩하고 필요 시 복호화합니다.
+   * 스트림 DB 엔트리 페이로드 디코딩 및 필요 시 지연 복호화.
    */
   async decodeStreamValue(
     data: Uint8Array,
@@ -184,7 +183,7 @@ export class LocalArchiveHost
 
   /**
    * Decodes a raw fallback `database.bin` snapshot.
-   * 원시 폴백 `database.bin` 스냅샷을 디코딩합니다.
+   * 폴백용 원시 `database.bin` 스냅샷 디코딩.
    */
   async decodeRawDatabase(data: Uint8Array): Promise<unknown> {
     return await decodeRisuSave(data);
@@ -192,7 +191,7 @@ export class LocalArchiveHost
 
   /**
    * Restores a single inlay asset entry.
-   * 단일 인레이 에셋 엔트리를 복원합니다.
+   * 단일 인레이 에셋 엔트리 복원.
    */
   restoreInlay(key: string, data: Uint8Array): Promise<InlayRestoreResult> {
     return restoreInlayBackupEntry(key, data);
@@ -200,7 +199,7 @@ export class LocalArchiveHost
 
   /**
    * Restores a validated cold-storage entry and logs write failures.
-   * 검증된 콜드 스토리지 엔트리를 복원하고 쓰기 실패를 기록합니다.
+   * 검증된 콜드 스토리지 엔트리 복원 및 쓰기 실패 로그.
    */
   async restoreColdStorage(key: string, value: unknown): Promise<boolean> {
     const restored: boolean = await setColdStorageItem(key, value);
@@ -212,7 +211,7 @@ export class LocalArchiveHost
 
   /**
    * Restores an upstream plugin cold-storage entry.
-   * 업스트림 플러그인 콜드 스토리지 엔트리를 복원합니다.
+   * 업스트림 플러그인 콜드 스토리지 엔트리 복원.
    */
   restorePluginColdStorage(key: string, value: unknown): Promise<boolean> {
     return setColdStorageItem(key, value);
@@ -220,7 +219,7 @@ export class LocalArchiveHost
 
   /**
    * Queues an asset entry into the bounded batch writer.
-   * 제한된 배치 라이터에 에셋 엔트리를 추가합니다.
+   * 제한된 배치 라이터에 에셋 엔트리 추가.
    */
   async restoreAsset(path: string, data: Uint8Array): Promise<void> {
     await this.assetWriter.add(path, data);
@@ -228,7 +227,7 @@ export class LocalArchiveHost
 
   /**
    * Flushes any pending batched assets to local storage.
-   * 대기 중인 배치 에셋을 로컬 스토리지에 기록합니다.
+   * 대기 중 배치 에셋을 로컬 스토리지에 플러시.
    */
   async flushAssets(): Promise<void> {
     if (this.assetWriter.size === 0) return;
@@ -238,7 +237,7 @@ export class LocalArchiveHost
 
   /**
    * Reports throttled archive read progress to the restore UI.
-   * 스로틀된 아카이브 읽기 진행률을 복원 UI에 보고합니다.
+   * 스로틀된 아카이브 읽기 진행률 UI 보고.
    */
   onProgress(progress: ReadProgress): void {
     const now: number = Date.now();
@@ -262,7 +261,7 @@ export class LocalArchiveHost
 
   /**
    * Logs structured archive restore diagnostics.
-   * 구조화된 아카이브 복원 진단 이벤트를 기록합니다.
+   * 구조화된 아카이브 복원 진단 로그 기록.
    */
   onDiagnostic(event: ArchiveDiagnostic): void {
     switch (event.kind) {
@@ -308,10 +307,18 @@ interface LegacySnapshotBytes {
 
 type ArchiveResult = RestoredArchive<PortableDatabaseStreamRestoreSession>;
 
+/**
+ * Returns array length or `null` when absent.
+ * 배열 길이 반환. 배열이 아니면 `null`.
+ */
 function countSnapshotArray(value: unknown): number | null {
   return Array.isArray(value) ? value.length : null;
 }
 
+/**
+ * Logs skipped unsupported extension entry count when non-zero.
+ * 건너뛴 미지원 확장 엔트리 수가 0 초과 시 로그 기록.
+ */
 function logSkippedExtensions(skippedExtensions: number): void {
   if (skippedExtensions > 0) {
     console.info(
@@ -320,6 +327,10 @@ function logSkippedExtensions(skippedExtensions: number): void {
   }
 }
 
+/**
+ * Collects referenced cold-storage keys missing from both archive and storage.
+ * 아카이브와 스토리지 모두에 없는 참조 콜드 스토리지 키 수집.
+ */
 async function findMissingColdKeys(
   keys: Iterable<string>,
   restoredColdKeys: Set<string>,
@@ -335,6 +346,10 @@ async function findMissingColdKeys(
   return missingColdKeys;
 }
 
+/**
+ * Decrypts a legacy account-encrypted database payload.
+ * 계정 암호화된 레거시 DB 페이로드 복호화.
+ */
 async function decryptLegacyDb(
   db: Uint8Array,
   time: number,
@@ -351,6 +366,10 @@ async function decryptLegacyDb(
   }
 }
 
+/**
+ * Parses a decoded legacy database value against the schema.
+ * 디코딩된 레거시 DB 값을 스키마로 검증·파싱.
+ */
 function parseLegacyDb(value: unknown) {
   const parsed = legacyDatabaseSchema.safeParse(value);
   if (!parsed.success) throw new Error("Invalid database backup");
@@ -359,7 +378,7 @@ function parseLegacyDb(value: unknown) {
 
 /**
  * Coordinates one full local backup archive restore from reading through commit.
- * 읽기부터 커밋까지 단일 로컬 백업 아카이브 복원 전체를 조율합니다.
+ * 읽기부터 커밋까지 단일 로컬 백업 아카이브 복원 조율.
  */
 export class LocalRestoreSession {
   private readonly source: LocalBackupSource;
@@ -382,7 +401,7 @@ export class LocalRestoreSession {
 
   /**
    * Executes the restore pass and aborts any unfinished streaming sink on exit.
-   * 복원 패스를 실행하고 종료 시 완료되지 않은 스트리밍 싱크를 중단합니다.
+   * 복원 패스 실행. 종료 시 미완료 스트림 싱크 중단.
    */
   async run(): Promise<RestoreOutcome | null> {
     try {

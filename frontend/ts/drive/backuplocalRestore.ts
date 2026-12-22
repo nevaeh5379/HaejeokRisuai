@@ -100,6 +100,8 @@ const nativeBackup = isCapacitor
  * staged assets are never double-committed. Until it succeeds, the next
  * call retries the commit, because a failed commit must not permanently
  * block the restore.
+ * 단일 가져오기 세션용 1회성 네이티브 에셋 커밋 콜백 생성.
+ * 성공 후 재호출은 무시되며, 실패 시 복원을 막지 않도록 다음 호출에서 재시도.
  */
 export function createNativeAssetCommit(
   plugin: Pick<NativeBackupPlugin, "commitImport">,
@@ -112,6 +114,8 @@ export function createNativeAssetCommit(
  * Exposes the native import staging file as a pull-based stream. Keeping the
  * data in Android's cache directory avoids retaining a second complete backup
  * in the WebView as Base64 strings, ArrayBuffers, and Blob parts.
+ * 네이티브 스테이징 파일을 풀 기반 스트림으로 노출.
+ * Android 캐시에 데이터를 유지해 WebView 내 중복 백업 점유 방지.
  */
 export function createNativeImportSource(
   plugin: Pick<NativeBackupPlugin, "readImportChunk">,
@@ -127,6 +131,10 @@ export function createNativeImportSource(
   });
 }
 
+/**
+ * Ensures the Tauri AppData `assets` directory exists.
+ * Tauri AppData `assets` 디렉터리 존재 보장.
+ */
 export async function ensureTauriBackupAssetsDirectory(
   mkdirFn: typeof mkdir = mkdir,
 ) {
@@ -230,7 +238,7 @@ async function restoreSource(
 
 /**
  * Restores a browser {@link File} through the Node API or local archive restore.
- * 브라우저 {@link File}을 Node API 또는 로컬 아카이브 복원 경로로 복원합니다.
+ * 브라우저 {@link File}을 Node API 또는 로컬 아카이브 경로로 복원.
  */
 export async function restoreLocalBackupFile(file: File) {
   if (usesRemoteBackupApi(forageStorage.realStorage)) {
@@ -295,7 +303,7 @@ function importProgress(
 
 /**
  * Node upload transport that delegates the HTTP upload to the Capacitor plugin.
- * HTTP 업로드를 Capacitor 플러그인에 위임하는 Node 업로드 전송 전략입니다.
+ * HTTP 업로드를 Capacitor 플러그인에 위임하는 업로드 전략.
  */
 class NativeUploadTransport implements UploadTransport {
   private readonly session: NativeImportSession;
@@ -308,7 +316,7 @@ class NativeUploadTransport implements UploadTransport {
 
   /**
    * Executes the native direct upload while binding progress events to the session.
-   * 진행률 이벤트를 세션에 바인딩하며 네이티브 직접 업로드를 실행합니다.
+   * 진행 이벤트를 세션에 바인딩해 네이티브 직접 업로드 실행.
    */
   upload(
     nodeStorage: NodeStorage,
@@ -321,7 +329,7 @@ class NativeUploadTransport implements UploadTransport {
 
 /**
  * Manages one Capacitor native backup import session and its progress listener.
- * 단일 Capacitor 네이티브 백업 가져오기 세션과 진행률 리스너를 관리합니다.
+ * Capacitor 네이티브 백업 가져오기 세션 및 진행 리스너 관리.
  */
 class NativeImportSession {
   private readonly plugin: NativeBackupPlugin;
@@ -336,8 +344,7 @@ class NativeImportSession {
   /**
    * Runs the native picker, routes the staged source to remote or local restore,
    * and always releases the native session and listener.
-   * 네이티브 선택기를 실행하고 스테이징된 소스를 원격 또는 로컬 복원으로 전달하며
-   * 항상 네이티브 세션과 리스너를 해제합니다.
+   * 네이티브 선택기 실행 후 원격·로컬 복원 전달. 종료 시 세션·리스너 해제.
    */
   async run(): Promise<void> {
     reportLocalBackupRestoreProgress("selectingSource", { percent: 0 });
@@ -364,7 +371,7 @@ class NativeImportSession {
 
   /**
    * Performs a direct plugin upload while forwarding native progress events.
-   * 네이티브 진행률 이벤트를 전달하며 플러그인 직접 업로드를 수행합니다.
+   * 네이티브 진행 이벤트 전달과 함께 플러그인 직접 업로드 수행.
    */
   async uploadDirect(
     importId: string,
@@ -442,12 +449,12 @@ function readDialogSelectedPath(value: unknown): string | null {
 
 /**
  * Coordinates picking a backup file via Tauri dialogs and running restore.
- * Tauri 대화상자로 백업 파일을 선택하고 복원을 실행합니다.
+ * Tauri 파일 대화상자 선택 및 복원 실행.
  */
 class TauriImporter {
   /**
    * Opens the file dialog and restores the selected backup archive.
-   * 파일 대화상자를 열고 선택된 백업 아카이브를 복원합니다.
+   * 파일 대화상자 오픈 후 선택 아카이브 복원.
    */
   async run(): Promise<void> {
     reportLocalBackupRestoreProgress("selectingSource", { percent: 0 });
@@ -477,7 +484,7 @@ class TauriImporter {
 
 /**
  * Opens a hidden browser file input for choosing a local backup archive.
- * 로컬 백업 아카이브를 선택하기 위한 숨김 브라우저 파일 입력을 엽니다.
+ * 로컬 백업 선택용 숨김 브라우저 파일 입력 오픈.
  */
 class BrowserFilePicker {
   private readonly onError: (error: unknown) => void;
@@ -488,7 +495,7 @@ class BrowserFilePicker {
 
   /**
    * Displays the browser file picker and triggers restore when a file is chosen.
-   * 브라우저 파일 선택기를 표시하고 파일이 선택되면 복원을 시작합니다.
+   * 파일 선택기 표시 후 선택 시 복원 시작.
    */
   open(): void {
     const input = document.createElement("input");
@@ -536,7 +543,7 @@ function reportLoadFailure(error: unknown): void {
 
 /**
  * Entry point for selecting and restoring a local backup on the current platform.
- * 현재 플랫폼에서 로컬 백업을 선택하고 복원하기 위한 진입점입니다.
+ * 현재 플랫폼의 로컬 백업 선택·복원 진입점.
  */
 export async function LoadLocalBackup(): Promise<void> {
   try {
