@@ -1,51 +1,29 @@
-import { restoreUpstreamPluginStorage } from "../upstreamPluginStorage.ts";
-import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
 import type {
-  LocalBackupImportJobCreated,
   LocalBackupImportJobCompletion,
+  LocalBackupImportJobCreated,
   LocalBackupImportJobProgress,
-  LocalBackupImportProgress,
   LocalBackupImportUploadState,
 } from "../api.ts";
-import type { JsonObject } from "../../../protocol/json.ts";
+import type { LegacyBackupSqlRecord } from "../legacyRecords.ts";
 import {
-  getColdStorageBackupKey,
-  isColdStorageBackupData,
-} from "../coldStorage.ts";
-import { normalizeBackupAssetPath } from "../entryPolicy.ts";
-import {
-  iterateLegacyBackupSqlRecords,
-  type LegacyBackupSqlRecord,
-} from "../legacyRecords.ts";
-import { Fragment, Manifest, MANIFEST_NAME } from "../stream/databaseBackup.ts";
-import { decodeLegacyBackupDatabase } from "./legacyFormat.ts";
+  ActiveBackupImport,
+  type BackupImportProgressReporter,
+  type BackupImportProgressUpdate,
+  type BackupImportSourceKind,
+} from "./activeImport.ts";
 import {
   LocalBackupImportJobError,
   LocalBackupImportJobStore,
 } from "./importJobStore.ts";
 import {
-  BACKUP_IMPORT_MAX_LEGACY_DATABASE_ENTRY_BYTES,
-  BACKUP_IMPORT_MAX_NATIVE_DATABASE_ENTRY_BYTES,
   BackupImportStagingStore,
   type BackupImportEntryWriter,
-  type BackupImportStreamHandlers,
-  type BackupImportStreamSession,
-  type BufferedBackupEntry,
-  type StreamedBackupEntry,
 } from "./importStagingStore.ts";
 import {
   BackupImportUploadError,
   BackupImportUploadStore,
 } from "./importUploadStore.ts";
-import { ValidatingInlayWriter } from "./importInlayWriter.ts";
-import {
-  acceptDatabaseRecords,
-  type DatabaseImportState,
-} from "./importRecordValidation.ts";
-import { validateDatabase } from "./importDatabaseValidation.ts";
 
-const DATABASE_STAGE_BATCH_RECORDS = 64;
 const DEFAULT_IMPORT_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
 const DEFAULT_MAX_ACTIVE_IMPORTS = 1;
 
@@ -89,30 +67,6 @@ export interface LocalBackupImportRequestOptions {
   sourceClientId?: unknown;
 }
 
-interface ActiveImport {
-  restore: LocalBackupImportRestoreSession;
-  parser: BackupImportStreamSession;
-  database: DatabaseImportState;
-  sourceKind: "direct" | "chunked";
-  finalizing: boolean;
-  coldEntries: Map<string, string>;
-  deferredLegacy?: BufferedBackupEntry;
-}
-
-/** Decoded legacy database view; only the cold-storage slot needs a record view. */
-interface ImportLegacyDatabase {
-  pluginCustomStorage?: JsonObject;
-}
-
-function parseImportLegacyDatabase(
-  value: unknown,
-): ImportLegacyDatabase | null {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return null;
-  }
-  return value;
-}
-
 interface LocalBackupImportServiceOptions {
   uploads?: BackupImportUploadStore;
   idleTimeoutMs?: number;
@@ -123,8 +77,14 @@ interface LocalBackupImportServiceOptions {
   ) => void;
 }
 
-export class LocalBackupImportService {
-  private readonly active = new Map<string, Promise<ActiveImport>>();
+/**
+ * Coordinates backup import jobs, idle expiry, chunked uploads, and finalization
+ * while delegating per-job entry staging to {@link ActiveBackupImport}.
+ * 작업별 엔트리 스테이징은 {@link ActiveBackupImport}에 위임하면서 백업 가져오기
+ * 작업, 유휴 만료, 청크 업로드 및 최종화를 조율합니다.
+ */
+export class LocalBackupImportService implements BackupImportProgressReporter {
+  private readonly active = new Map<string, Promise<ActiveBackupImport>>();
   private readonly finalizations = new Map<
     string,
     Promise<LocalBackupImportJobCompletion>
@@ -144,6 +104,7 @@ export class LocalBackupImportService {
   readonly staging: BackupImportStagingStore;
   private readonly adapter: LocalBackupImportAdapter;
   readonly uploads?: BackupImportUploadStore;
+
   constructor(
     jobs: LocalBackupImportJobStore,
     staging: BackupImportStagingStore,
@@ -196,6 +157,20 @@ export class LocalBackupImportService {
     this.jobs.remove(id);
   }
 
+  /**
+   * Records a progress snapshot emitted by an active import and notifies listeners.
+   * 활성 가져오기가 방출한 진행률 스냅샷을 기록하고 리스너에 알립니다.
+   */
+  reportProgress(update: BackupImportProgressUpdate): void {
+    this.jobs.updateProgress(update.id, {
+      stage: update.stage,
+      current: Math.max(0, update.current),
+      total: Math.max(0, update.total),
+      ...(update.detail ? { detail: update.detail } : {}),
+    });
+    this.notifyProgress(update.id);
+  }
+
   private clearIdleTimer(id: string): void {
     const timer = this.idleTimers.get(id);
     if (timer) clearTimeout(timer);
@@ -217,22 +192,6 @@ export class LocalBackupImportService {
     await this.abortActive(id);
     await this.staging.cleanup(id).catch(() => {});
     this.jobs.remove(id);
-  }
-
-  private update(input: {
-    id: string;
-    stage: LocalBackupImportProgress["stage"];
-    current: number;
-    total: number;
-    detail?: string;
-  }): void {
-    this.jobs.updateProgress(input.id, {
-      stage: input.stage,
-      current: Math.max(0, input.current),
-      total: Math.max(0, input.total),
-      ...(input.detail ? { detail: input.detail } : {}),
-    });
-    this.notifyProgress(input.id);
   }
 
   private notifyProgress(id: string): void {
@@ -263,359 +222,36 @@ export class LocalBackupImportService {
     this.notifyProgress(id);
   }
 
-  private async stageRecords(
-    id: string,
-    active: ActiveImport,
-    records: readonly LegacyBackupSqlRecord[],
-    detail: string,
-  ): Promise<void> {
-    const baseRecordCount = active.database.recordCount - records.length;
-    for (
-      let offset = 0;
-      offset < records.length;
-      offset += DATABASE_STAGE_BATCH_RECORDS
-    ) {
-      const batch = records.slice(
-        offset,
-        offset + DATABASE_STAGE_BATCH_RECORDS,
-      );
-      await active.restore.stageDatabaseRecords(batch);
-      this.update({
-        id,
-        stage: "database",
-        current: baseRecordCount + Math.min(records.length, offset + batch.length),
-        total: 0,
-        detail,
-      });
-    }
-  }
-
-  private async decodeLegacyDatabaseEntry(
-    entry: BufferedBackupEntry,
-  ): Promise<ImportLegacyDatabase> {
-    const decoded = parseImportLegacyDatabase(
-      decodeLegacyBackupDatabase(
-        new Uint8Array(await fs.readFile(entry.filePath)),
-        {
-          maxOutputBytes: BACKUP_IMPORT_MAX_LEGACY_DATABASE_ENTRY_BYTES * 2,
-        },
-      ),
-    );
-    if (decoded === null) {
-      throw new Error("Legacy backup database must be an object");
-    }
-    return decoded;
-  }
-
-  private async deferLegacyEntry(
-    active: ActiveImport,
-    entry: BufferedBackupEntry,
-  ): Promise<void> {
-    const retained = `${entry.filePath}.${entry.index}.upstream`;
-    await fs.rename(entry.filePath, retained);
-    active.deferredLegacy = { ...entry, filePath: retained };
-  }
-
-  private async restoreUpstreamColdStorage(
-    active: ActiveImport,
-    decoded: ImportLegacyDatabase,
-    pluginStorage: JsonObject,
-  ): Promise<void> {
-    decoded.pluginCustomStorage = await restoreUpstreamPluginStorage(
-      pluginStorage,
-      async (key) => {
-        const path = active.coldEntries.get(key);
-        if (!path) return undefined;
-        const value: unknown = JSON.parse(await fs.readFile(path, "utf8"));
-        return value;
-      },
-    );
-  }
-
-  private async stageRecordBatch(
-    id: string,
-    active: ActiveImport,
-    batch: LegacyBackupSqlRecord[],
-  ): Promise<void> {
-    acceptDatabaseRecords(active.database, batch);
-    await active.restore.stageDatabaseRecords(batch);
-    this.update({
-      id,
-      stage: "database",
-      current: active.database.recordCount,
-      total: 0,
-      detail: "Preparing legacy database",
-    });
-  }
-
-  private async stageLegacyRecords(
-    id: string,
-    active: ActiveImport,
-    decoded: ImportLegacyDatabase,
-  ): Promise<void> {
-    const batch: LegacyBackupSqlRecord[] = [];
-    for (const record of iterateLegacyBackupSqlRecords(decoded, {
-      sourceRevision: 0,
-      idFactory: randomUUID,
-    })) {
-      batch.push(record);
-      if (batch.length < DATABASE_STAGE_BATCH_RECORDS) continue;
-      await this.stageRecordBatch(id, active, batch);
-      batch.length = 0;
-    }
-    if (batch.length > 0) {
-      acceptDatabaseRecords(active.database, batch);
-      await active.restore.stageDatabaseRecords(batch);
-    }
-  }
-
-  private async stageLegacyDatabase(
-    id: string,
-    active: ActiveImport,
-    entry: BufferedBackupEntry,
-  ): Promise<void> {
-    if (active.database.mode !== "unknown" && active.deferredLegacy !== entry) {
-      throw new Error("Backup mixes or duplicates database formats");
-    }
-
-    active.database.mode = "legacy";
-    const decoded = await this.decodeLegacyDatabaseEntry(entry);
-    const pluginStorage = decoded.pluginCustomStorage;
-    if (
-      pluginStorage &&
-      (pluginStorage._coldpluginIndex || pluginStorage._coldplugin)
-    ) {
-      if (!active.finalizing) {
-        await this.deferLegacyEntry(active, entry);
-        return;
-      }
-      await this.restoreUpstreamColdStorage(active, decoded, pluginStorage);
-    }
-    await this.stageLegacyRecords(id, active, decoded);
-  }
-
-  private async stageDatabaseStreamEntry(
-    id: string,
-    active: ActiveImport,
-    entry: BufferedBackupEntry,
-  ): Promise<void> {
-    if (active.database.mode === "legacy") {
-      throw new Error("Backup mixes legacy and streaming database formats");
-    }
-
-    active.database.mode = "stream";
-    const decoded = decodeLegacyBackupDatabase(
-      new Uint8Array(await fs.readFile(entry.filePath)),
-      { maxOutputBytes: BACKUP_IMPORT_MAX_NATIVE_DATABASE_ENTRY_BYTES * 2 },
-    );
-
-    if (entry.name === MANIFEST_NAME) {
-      if (active.database.manifest) {
-        throw new Error("Backup contains more than one streaming manifest");
-      }
-
-      const manifest = Manifest.read(decoded);
-      if (!manifest) {
-        throw new Error("Portable database stream manifest is invalid");
-      }
-
-      active.database.manifest = manifest;
-      return;
-    }
-
-    if (active.database.manifest) {
-      throw new Error("Database stream fragment appears after the manifest");
-    }
-
-    const nameIndex = Fragment.parseName(entry.name);
-    if (nameIndex !== active.database.expectedFragmentIndex) {
-      throw new Error(
-        `Streaming backup fragment order is incomplete; expected ${active.database.expectedFragmentIndex}, got ${String(nameIndex)}`,
-      );
-    }
-
-    const fragment = Fragment.read(decoded, {
-      expectedIndex: active.database.expectedFragmentIndex,
-    });
-    if (!fragment) {
-      throw new Error(`Invalid portable database fragment: ${entry.name}`);
-    }
-
-    const records = fragment.records;
-    const before = active.database.recordCount;
-    acceptDatabaseRecords(active.database, records);
+  private settleFailure(id: string, error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error);
     try {
-      await this.stageRecords(id, active, records, entry.name);
-    } catch (error) {
-      active.database.recordCount = before;
-      throw error;
+      this.settle(id, "error", { error: message });
+    } catch {
+      // Settlement is best-effort; the original error is rethrown by callers.
     }
-    active.database.expectedFragmentIndex++;
-  }
-
-  private async stageColdStorageEntry(
-    id: string,
-    active: ActiveImport,
-    entry: BufferedBackupEntry,
-  ): Promise<void> {
-    const key = getColdStorageBackupKey(entry.name);
-    if (!key) {
-      throw new Error(`Invalid cold storage backup entry '${entry.name}'`);
-    }
-    const value: unknown = JSON.parse(
-      await fs.readFile(entry.filePath, "utf8"),
-    );
-    const retained = `${entry.filePath}.${entry.index}.upstream`;
-    await fs.rename(entry.filePath, retained);
-    active.coldEntries.set(key, retained);
-    if (isColdStorageBackupData(value)) {
-      await active.restore.stageColdStorage(key, value);
-    }
-    this.update({ id, stage: "coldStorage", current: 1, total: 0, detail: entry.name });
-  }
-
-  private async handleBufferedEntry(
-    id: string,
-    active: ActiveImport,
-    entry: BufferedBackupEntry,
-  ): Promise<void> {
-    switch (entry.kind) {
-      case "database":
-        await this.stageLegacyDatabase(id, active, entry);
-        return;
-      case "databaseStream":
-        await this.stageDatabaseStreamEntry(id, active, entry);
-        return;
-      case "coldStorage":
-        await this.stageColdStorageEntry(id, active, entry);
-        return;
-      case "inlay":
-        throw new Error("Inlay entries must use the streaming destination");
-      case "asset":
-        throw new Error("Asset entries must use the streaming destination");
-    }
-  }
-
-  private requireReadyActive(
-    getActive: () => ActiveImport | null,
-  ): ActiveImport {
-    const current = getActive();
-    if (!current) {
-      throw new Error("Import session is not ready");
-    }
-    return current;
-  }
-
-  private async openAssetEntryHandler(
-    restore: LocalBackupImportRestoreSession,
-    id: string,
-    entry: StreamedBackupEntry,
-  ): Promise<BackupImportEntryWriter> {
-    if (entry.kind === "inlay") {
-      const destination = await restore.openAsset(
-        entry.name,
-        entry.size,
-      );
-      this.update({
-        id,
-        stage: "inlays",
-        current: entry.index,
-        total: 0,
-        detail: entry.name,
-      });
-      return new ValidatingInlayWriter(destination, entry.size);
-    }
-    const key = normalizeBackupAssetPath(entry.name);
-    const destination = await restore.openAsset(key, entry.size);
-    this.update({
-      id,
-      stage: "assets",
-      current: entry.index,
-      total: 0,
-      detail: entry.name,
-    });
-    return destination;
-  }
-
-  private createSessionHandlers(
-    id: string,
-    restore: LocalBackupImportRestoreSession,
-    sourceKind: ActiveImport["sourceKind"],
-    getActive: () => ActiveImport | null,
-  ): BackupImportStreamHandlers {
-    return {
-      onBeforeFinish: async (): Promise<void> => {
-        const current = this.requireReadyActive(getActive);
-        if (current.deferredLegacy) {
-          await this.stageLegacyDatabase(
-            id,
-            current,
-            current.deferredLegacy,
-          );
-        }
-      },
-      onBufferedEntry: async (entry: BufferedBackupEntry): Promise<void> => {
-        const current = this.requireReadyActive(getActive);
-        await this.handleBufferedEntry(id, current, entry);
-      },
-      openAssetEntry: async (
-        entry: StreamedBackupEntry,
-      ): Promise<BackupImportEntryWriter> =>
-        await this.openAssetEntryHandler(restore, id, entry),
-      onProgress: (progress): void => {
-        const stage = sourceKind === "direct" ? "reading" : "uploading";
-        this.update({
-          id,
-          stage,
-          current: progress.bytesRead,
-          total: progress.totalBytes,
-          detail: progress.entryName,
-        });
-      },
-    };
   }
 
   private async createActive(
     id: string,
     totalBytes: number,
-    sourceKind: ActiveImport["sourceKind"],
-  ): Promise<ActiveImport> {
+    sourceKind: BackupImportSourceKind,
+  ): Promise<ActiveBackupImport> {
     const restore = await this.adapter.beginRestore(id);
-    const database: DatabaseImportState = {
-      mode: "unknown",
-      expectedFragmentIndex: 1,
-      recordCount: 0,
-      counts: {},
-      sourceRevision: null,
-      manifest: null,
-    };
-    const shell = {
+    return await ActiveBackupImport.open({
+      id,
       restore,
-      database,
+      staging: this.staging,
       sourceKind,
-      finalizing: false,
-      coldEntries: new Map<string, string>(),
-    };
-    let active: ActiveImport | null = null;
-    try {
-      const parser = await this.staging.createSession(
-        id,
-        this.createSessionHandlers(id, restore, sourceKind, () => active),
-        { totalBytes },
-      );
-      active = { ...shell, parser };
-      return active;
-    } catch (error) {
-      await restore.abort().catch(() => {});
-      throw error;
-    }
+      totalBytes,
+      progress: this,
+    });
   }
 
   private async activeImport(
     id: string,
     totalBytes: number,
-    sourceKind: ActiveImport["sourceKind"],
-  ): Promise<ActiveImport> {
+    sourceKind: BackupImportSourceKind,
+  ): Promise<ActiveBackupImport> {
     let active = this.active.get(id);
     if (!active) {
       if (this.active.size >= this.maxActiveImports) {
@@ -627,7 +263,7 @@ export class LocalBackupImportService {
       active = this.createActive(id, totalBytes, sourceKind);
       this.active.set(id, active);
     }
-    let resolved: ActiveImport;
+    let resolved: ActiveBackupImport;
     try {
       resolved = await active;
     } catch (error) {
@@ -650,8 +286,7 @@ export class LocalBackupImportService {
     if (!activePromise) return;
     const active = await activePromise.catch(() => null);
     if (!active) return;
-    await active.parser.abort().catch(() => {});
-    await active.restore.abort().catch(() => {});
+    await active.abort();
   }
 
   private async completeActive(
@@ -666,42 +301,13 @@ export class LocalBackupImportService {
     }
 
     const active = await activePromise;
-    active.finalizing = true;
     try {
-      await active.parser.finish();
-      const prepared = validateDatabase(active.database);
-      const applyTotal = Math.max(1, prepared.databaseRecordCount - 1);
-      this.update({
-        id,
-        stage: "database",
-        current: 0,
-        total: applyTotal,
-        detail: "Applying prepared database",
-      });
-      const result = await active.restore.complete(
-        prepared,
-        sourceClientId,
-        (progress): void => {
-          this.update({
-            id,
-            stage: progress.phase === "committing" ? "finalizing" : "database",
-            current: progress.current,
-            total: progress.total,
-            detail: progress.detail,
-          });
-        },
-      );
+      const result = await active.complete(sourceClientId);
       this.settle(id, "complete", result);
       return await this.jobs.wait(id);
     } catch (error) {
-      await active.parser.abort().catch(() => {});
-      await active.restore.abort().catch(() => {});
-      const message = error instanceof Error ? error.message : String(error);
-      try {
-        this.settle(id, "error", { error: message });
-      } catch {
-        // Settlement is best-effort; the original error is rethrown below.
-      }
+      await active.abort();
+      this.settleFailure(id, error);
       throw error;
     } finally {
       this.clearIdleTimer(id);
@@ -719,17 +325,12 @@ export class LocalBackupImportService {
     this.beginUpload(id, totalBytes);
     try {
       const active = await this.activeImport(id, totalBytes, "direct");
-      await active.parser.writeAll(chunks);
+      await active.writeAll(chunks);
       this.markRestoring(id);
       return await this.completeActive(id, options.sourceClientId);
     } catch (error) {
       await this.abortActive(id);
-      const message = error instanceof Error ? error.message : String(error);
-      try {
-        this.settle(id, "error", { error: message });
-      } catch {
-        // Settlement is best-effort; the original error is rethrown below.
-      }
+      this.settleFailure(id, error);
       throw error;
     }
   }
@@ -762,9 +363,9 @@ export class LocalBackupImportService {
         chunks,
         totalBytes,
         consume: async (acceptedChunks): Promise<void> =>
-          await active.parser.writeAll(acceptedChunks),
+          await active.writeAll(acceptedChunks),
       });
-      this.update({
+      this.reportProgress({
         id,
         stage: "uploading",
         current: state.receivedBytes,
@@ -781,12 +382,7 @@ export class LocalBackupImportService {
         throw error;
       }
       await this.abortActive(id);
-      const message = error instanceof Error ? error.message : String(error);
-      try {
-        this.settle(id, "error", { error: message });
-      } catch {
-        // Settlement is best-effort; the original error is rethrown below.
-      }
+      this.settleFailure(id, error);
       throw error;
     }
   }
@@ -851,7 +447,7 @@ export class LocalBackupImportService {
     this.clearIdleTimer(id);
     await this.uploads?.cleanup(id).catch(() => {});
     const active = await this.active.get(id)?.catch(() => null);
-    if (active?.finalizing) {
+    if (active?.isFinalizing()) {
       await this.jobs.wait(id).catch(() => {});
       this.jobs.remove(id);
       return;

@@ -47,16 +47,31 @@ export interface BackupImportEntryWriter {
   abort(): Promise<void>;
 }
 
-export interface BackupImportStreamHandlers {
+export interface BackupImportReadProgress {
+  bytesRead: number;
+  totalBytes: number;
+  entryName?: string;
+}
+
+/**
+ * Consumer port that receives streamed assets and buffered entries from one staging session.
+ * 단일 스테이징 세션에서 스트리밍된 에셋과 버퍼링된 엔트리를 수신하는 컨슈머 포트입니다.
+ */
+export interface BackupImportStreamConsumer {
   /** Resolve references between entries before scratch files are removed. */
   onBeforeFinish?(): Promise<void>;
-  onBufferedEntry(entry: BufferedBackupEntry): Promise<void>;
+  consumeBufferedEntry(entry: BufferedBackupEntry): Promise<void>;
   openAssetEntry(entry: StreamedBackupEntry): Promise<BackupImportEntryWriter>;
-  onProgress?(progress: {
-    bytesRead: number;
-    totalBytes: number;
-    entryName?: string;
-  }): void;
+  onReadProgress?(progress: BackupImportReadProgress): void;
+}
+
+/**
+ * Disposable scratch directory lease owned by one staging session.
+ * 단일 스테이징 세션이 소유하는 일회용 임시 디렉터리 리스입니다.
+ */
+export interface BackupImportStagingLease {
+  readonly directory: string;
+  release(): Promise<void>;
 }
 
 export interface StreamedBackupContainer {
@@ -123,20 +138,17 @@ export class BackupImportStreamSession {
   private entryIndex = 0;
   private finished = false;
 
-  private readonly directory: string;
-  private readonly handlers: BackupImportStreamHandlers;
+  private readonly lease: BackupImportStagingLease;
+  private readonly consumer: BackupImportStreamConsumer;
   private readonly totalBytes: number;
-  private readonly onDisposed: () => void;
   constructor(
-    directory: string,
-    handlers: BackupImportStreamHandlers,
+    lease: BackupImportStagingLease,
+    consumer: BackupImportStreamConsumer,
     totalBytes: number,
-    onDisposed: () => void,
   ) {
-    this.directory = directory;
-    this.handlers = handlers;
+    this.lease = lease;
+    this.consumer = consumer;
     this.totalBytes = totalBytes;
-    this.onDisposed = onDisposed;
     this.parser = new BackupContainerParser({
       maxNameBytes: BACKUP_IMPORT_MAX_NAME_BYTES,
     });
@@ -206,7 +218,7 @@ export class BackupImportStreamSession {
     info: BackupContainerEntryInfo,
     entry: StreamedBackupEntry,
   ): Promise<void> {
-    const bufferedPath = join(this.directory, "current-entry.part");
+    const bufferedPath = join(this.lease.directory, "current-entry.part");
     await fs.rm(bufferedPath, { force: true });
     const fileWriter = createWriteStream(bufferedPath, {
       flags: "wx",
@@ -263,7 +275,7 @@ export class BackupImportStreamSession {
       this.active = {
         ...this.createEmptyActiveEntry(info),
         entry,
-        destination: await this.handlers.openAssetEntry(entry),
+        destination: await this.consumer.openAssetEntry(entry),
       };
       return;
     }
@@ -300,7 +312,7 @@ export class BackupImportStreamSession {
     current.fileWriter.end();
     await current.fileDone;
     try {
-      await this.handlers.onBufferedEntry({
+      await this.consumer.consumeBufferedEntry({
         ...current.entry,
         filePath: current.bufferedPath,
       });
@@ -319,7 +331,7 @@ export class BackupImportStreamSession {
     for (const event of this.parser.push(chunk)) {
       await this.handleParserEvent(event);
     }
-    this.handlers.onProgress?.({
+    this.consumer.onReadProgress?.({
       bytesRead: this.bytesRead,
       totalBytes: this.totalBytes,
       entryName: this.active?.info.name,
@@ -342,9 +354,9 @@ export class BackupImportStreamSession {
     }
 
     this.parser.finish();
-    await this.handlers.onBeforeFinish?.();
+    await this.consumer.onBeforeFinish?.();
     this.finished = true;
-    await this.disposeDirectory();
+    await this.lease.release();
     return {
       bytesRead: this.bytesRead,
       entriesHandled: this.entriesHandled,
@@ -360,12 +372,7 @@ export class BackupImportStreamSession {
     current?.fileWriter?.destroy();
     await current?.fileDone?.catch(() => {});
     await current?.destination?.abort().catch(() => {});
-    await this.disposeDirectory();
-  }
-
-  private async disposeDirectory(): Promise<void> {
-    await fs.rm(this.directory, { recursive: true, force: true });
-    this.onDisposed();
+    await this.lease.release();
   }
 }
 
@@ -390,9 +397,25 @@ export class BackupImportStagingStore {
     }
   }
 
+  private createLease(id: string, directory: string): BackupImportStagingLease {
+    return {
+      directory,
+      release: async (): Promise<void> => {
+        await fs.rm(directory, { recursive: true, force: true });
+        if (this.jobDirectories.get(id) === directory) {
+          this.jobDirectories.delete(id);
+        }
+      },
+    };
+  }
+
+  /**
+   * Allocates a staging directory lease and returns a session bound to `consumer`.
+   * 스테이징 디렉터리 리스를 할당하고 `consumer`에 바인딩된 세션을 반환합니다.
+   */
   async createSession(
     id: string,
-    handlers: BackupImportStreamHandlers,
+    consumer: BackupImportStreamConsumer,
     options: { totalBytes?: number } = {},
   ): Promise<BackupImportStreamSession> {
     this.validateJobId(id);
@@ -406,14 +429,9 @@ export class BackupImportStagingStore {
     await fs.mkdir(directory, { recursive: true });
     this.jobDirectories.set(id, directory);
     return new BackupImportStreamSession(
-      directory,
-      handlers,
+      this.createLease(id, directory),
+      consumer,
       Math.max(0, options.totalBytes ?? 0),
-      () => {
-        if (this.jobDirectories.get(id) === directory) {
-          this.jobDirectories.delete(id);
-        }
-      },
     );
   }
 

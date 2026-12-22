@@ -15,7 +15,11 @@ import {
 import {
   BackupImportUploadStore,
 } from "../../../../shared/backup/src/node/importUploadStore.ts";
-import { LocalBackupImportService } from "../../../../shared/backup/src/node/importService.ts";
+import {
+  LocalBackupImportService,
+  type LocalBackupImportAdapter,
+  type LocalBackupImportRestoreSession,
+} from "../../../../shared/backup/src/node/importService.ts";
 import {
   decodeStorageSyncValue,
   encodeStorageSyncValue,
@@ -338,104 +342,151 @@ async function finalizeLocalBackupDatabaseStreamSession(
   return response;
 }
 
-/** Completes a staged restore through the finalize gate. finalize 게이트를 통해 스테이징된 복원을 완료한다. */
-async function completeRestore(
-  session: {
-    sqlStorage: ServerSqlStorage;
-    catalog: ReturnType<typeof createAssetCatalogBatch>;
-    finalizeGate: StorageSyncFinalizeGate;
-  },
-  prepared: { databaseRecordCount: number },
-  onProgress: RestoreProgressSink,
-) {
-  await session.catalog.finish();
-  const release = await acquireFinalizeGate(
-    session.finalizeGate,
-    "local-backup",
-  );
-  try {
-    const result = await session.sqlStorage.restore.apply({
-      onProgress: (progress) => {
-        onProgress({
-          phase: progress.phase,
-          current: progress.applied,
-          total: progress.total,
-          detail:
-            progress.phase === "committing"
-              ? "Committing restored database"
-              : "Applying restore records",
-        });
-      },
-    });
-    return {
-      revision: result.revision,
-      recordCount: prepared.databaseRecordCount,
-    };
-  } finally {
-    release();
-  }
-}
-
-/** Aborts a staged restore and finishes the catalog. 스테이징된 복원을 중단하고 카탈로그를 마무리한다. */
-async function abortRestore(
-  sqlStorage: ServerSqlStorage,
-  catalog: ReturnType<typeof createAssetCatalogBatch>,
-) {
-  try {
-    await catalog.finish();
-  } finally {
-    await sqlStorage.restore.abort();
-  }
-}
-
-/** Builds the restore-session adapter for the import service. 가져오기 서비스용 복원 세션 어댑터를 생성한다. */
-function createRestoreAdapter(deps: {
+interface NodeBackupRestoreAdapterDeps {
   storageRuntime: StorageRuntime;
   assetStorageManager: AssetStorageManager;
   assetCatalog: AssetCatalogService;
   backupAssetCatalogBatchSize: number;
   finalizeGate: StorageSyncFinalizeGate;
-}) {
-  return {
-    async beginRestore() {
-      const sqlStorage = deps.storageRuntime.getStorage();
-      await sqlStorage.restore.abort();
-      await sqlStorage.restore.begin({
-        sourceRevision: 0,
-        recordCount: 0,
+}
+
+/**
+ * Node runtime restore session backed by SQL restore staging and batched asset catalog writes.
+ * SQL 복원 스테이징과 배치 에셋 카탈로그 쓰기를 사용하는 Node 런타임 복원 세션입니다.
+ */
+class NodeBackupRestoreSession implements LocalBackupImportRestoreSession {
+  private readonly sqlStorage: ServerSqlStorage;
+  private readonly catalog: ReturnType<typeof createAssetCatalogBatch>;
+  private readonly assetStorageManager: AssetStorageManager;
+  private readonly finalizeGate: StorageSyncFinalizeGate;
+
+  constructor(
+    sqlStorage: ServerSqlStorage,
+    catalog: ReturnType<typeof createAssetCatalogBatch>,
+    assetStorageManager: AssetStorageManager,
+    finalizeGate: StorageSyncFinalizeGate,
+  ) {
+    this.sqlStorage = sqlStorage;
+    this.catalog = catalog;
+    this.assetStorageManager = assetStorageManager;
+    this.finalizeGate = finalizeGate;
+  }
+
+  /**
+   * Appends staged SQL restore records.
+   * 스테이징된 SQL 복원 레코드를 추가합니다.
+   */
+  async stageDatabaseRecords(records: readonly RestoreRecord[]): Promise<void> {
+    await this.sqlStorage.restore.append(records);
+  }
+
+  /**
+   * Appends a single cold-storage restore record.
+   * 단일 콜드 스토리지 복원 레코드를 추가합니다.
+   */
+  async stageColdStorage(key: string, value: string): Promise<void> {
+    await this.sqlStorage.restore.append([
+      { type: "cold-storage", key, value },
+    ]);
+  }
+
+  /**
+   * Opens a direct asset write stream that records the stored entry in the catalog batch.
+   * 저장된 항목을 카탈로그 배치에 기록하는 직접 에셋 쓰기 스트림을 엽니다.
+   */
+  async openAsset(key: string, size: number) {
+    return await openDirectRestoreAsset(
+      this.assetStorageManager,
+      key,
+      size,
+      this.catalog.add,
+    );
+  }
+
+  /**
+   * Flushes the asset catalog and applies staged SQL restore records under the finalize gate.
+   * 에셋 카탈로그를 플러시하고 finalize 게이트 아래에서 스테이징된 SQL 복원 레코드를 적용합니다.
+   */
+  async complete(
+    prepared: { sourceRevision: number; databaseRecordCount: number },
+    _sourceClientId: unknown,
+    onProgress?: RestoreProgressSink,
+  ) {
+    await this.catalog.finish();
+    const release = await acquireFinalizeGate(
+      this.finalizeGate,
+      "local-backup",
+    );
+    try {
+      const result = await this.sqlStorage.restore.apply({
+        onProgress: (progress) => {
+          onProgress?.({
+            phase: progress.phase,
+            current: progress.applied,
+            total: progress.total,
+            detail:
+              progress.phase === "committing"
+                ? "Committing restored database"
+                : "Applying restore records",
+          });
+        },
       });
-      const catalog = createAssetCatalogBatch(
-        deps.backupAssetCatalogBatchSize,
-        (entries) =>
-          deps.assetCatalog.upsertEntries(entries, { throwOnError: true }),
-      );
-      const session = { sqlStorage, catalog, finalizeGate: deps.finalizeGate };
       return {
-        async stageDatabaseRecords(records: readonly RestoreRecord[]) {
-          await sqlStorage.restore.append(records);
-        },
-        async stageColdStorage(key: string, value: string) {
-          await sqlStorage.restore.append([
-            { type: "cold-storage", key, value },
-          ]);
-        },
-        async openAsset(key: string, size: number) {
-          return await openDirectRestoreAsset(
-            deps.assetStorageManager,
-            key,
-            size,
-            catalog.add,
-          );
-        },
-        complete: (
-          prepared: { sourceRevision: number; databaseRecordCount: number },
-          _sourceClientId: unknown,
-          onProgress: RestoreProgressSink,
-        ) => completeRestore(session, prepared, onProgress),
-        abort: () => abortRestore(sqlStorage, catalog),
+        revision: result.revision,
+        recordCount: prepared.databaseRecordCount,
       };
-    },
-  };
+    } finally {
+      release();
+    }
+  }
+
+  /**
+   * Flushes pending catalog updates and aborts the SQL restore transaction.
+   * 대기 중인 카탈로그 업데이트를 플러시하고 SQL 복원 트랜잭션을 중단합니다.
+   */
+  async abort(): Promise<void> {
+    try {
+      await this.catalog.finish();
+    } finally {
+      await this.sqlStorage.restore.abort();
+    }
+  }
+}
+
+/**
+ * Factory adapter that opens {@link NodeBackupRestoreSession} instances for backup imports.
+ * 백업 가져오기용 {@link NodeBackupRestoreSession} 인스턴스를 여는 팩토리 어댑터입니다.
+ */
+class NodeBackupRestoreAdapter implements LocalBackupImportAdapter {
+  private readonly deps: NodeBackupRestoreAdapterDeps;
+
+  constructor(deps: NodeBackupRestoreAdapterDeps) {
+    this.deps = deps;
+  }
+
+  /**
+   * Resets any stale restore state and opens a fresh {@link NodeBackupRestoreSession}.
+   * 이전 복원 상태를 초기화하고 새 {@link NodeBackupRestoreSession}을 엽니다.
+   */
+  async beginRestore(): Promise<LocalBackupImportRestoreSession> {
+    const sqlStorage = this.deps.storageRuntime.getStorage();
+    await sqlStorage.restore.abort();
+    await sqlStorage.restore.begin({
+      sourceRevision: 0,
+      recordCount: 0,
+    });
+    const catalog = createAssetCatalogBatch(
+      this.deps.backupAssetCatalogBatchSize,
+      (entries) =>
+        this.deps.assetCatalog.upsertEntries(entries, { throwOnError: true }),
+    );
+    return new NodeBackupRestoreSession(
+      sqlStorage,
+      catalog,
+      this.deps.assetStorageManager,
+      this.deps.finalizeGate,
+    );
+  }
 }
 
 /**
@@ -596,7 +647,7 @@ export function createLocalBackupService(
   const localBackupImportService = new LocalBackupImportService(
     stores.importJobs,
     stores.importStaging,
-    createRestoreAdapter({
+    new NodeBackupRestoreAdapter({
       storageRuntime,
       assetStorageManager,
       assetCatalog,
