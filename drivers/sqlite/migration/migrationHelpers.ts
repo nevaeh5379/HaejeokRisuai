@@ -142,9 +142,35 @@ export interface GenerationInfoOverrides {
   outputTokens: number | null;
 }
 
+const MAX_INSERT_CHUNK_BYTES = 128 * 1024;
+
 /**
- * Inserts rows into a Kysely table in chunks honoring SQLite's bind-variable limit.
- * SQLite 바인드 변수 제한을 지키는 청크 단위로 Kysely 테이블에 행을 삽입한다.
+ * Estimates serialized byte size of one row object without allocating JSON strings.
+ * JSON 문자열을 할당하지 않고 단일 행 객체의 직렬화 바이트 크기를 추정한다.
+ *
+ * @param row - Row object to measure. 크기를 추정할 행 객체.
+ * @returns Approximate byte size. 대략적인 바이트 크기.
+ */
+function estimateInsertRowBytes(row: object): number {
+  let bytes = 32;
+  for (const value of Object.values(row)) {
+    if (typeof value === "string") {
+      bytes += value.length * 2;
+    } else if (value instanceof Uint8Array) {
+      bytes += value.byteLength * 2;
+    } else {
+      bytes += 16;
+    }
+  }
+  return bytes;
+}
+
+/**
+ * Inserts rows into a Kysely table in chunks honoring both SQLite's bind-variable
+ * limit and a bounded payload byte budget so large rows are never combined into
+ * one oversized multi-row `INSERT`.
+ * SQLite 바인드 변수 제한과 페이로드 바이트 상한을 모두 지키는 청크 단위로 Kysely
+ * 테이블에 행을 삽입하여 대형 행이 하나의 초대형 다중 `INSERT`로 묶이지 않도록 한다.
  *
  * @param trx - Active transaction. 활성 트랜잭션.
  * @param table - Qualified target table name. 정규화된 대상 테이블 이름.
@@ -157,12 +183,27 @@ export async function insertChunked<TB extends keyof SqliteDatabase & string>(
 ): Promise<void> {
   if (rows.length === 0) return;
   const columnCount = Math.max(1, Object.keys(rows.at(0) ?? {}).length);
-  const batchSize = safeInsertBatchRows("sqlite", columnCount);
-  for (let start = 0; start < rows.length; start += batchSize) {
-    await trx
-      .insertInto(table)
-      .values(rows.slice(start, start + batchSize))
-      .execute();
+  const maxRows = safeInsertBatchRows("sqlite", columnCount);
+
+  let batch: Insertable<SqliteDatabase[TB]>[] = [];
+  let batchBytes = 0;
+
+  for (const row of rows) {
+    const rowBytes = estimateInsertRowBytes(row);
+    const exceedsCount = batch.length >= maxRows;
+    const exceedsBytes =
+      batch.length > 0 && batchBytes + rowBytes > MAX_INSERT_CHUNK_BYTES;
+    if (exceedsCount || exceedsBytes) {
+      await trx.insertInto(table).values(batch).execute();
+      batch = [];
+      batchBytes = 0;
+    }
+    batch.push(row);
+    batchBytes += rowBytes;
+  }
+
+  if (batch.length > 0) {
+    await trx.insertInto(table).values(batch).execute();
   }
 }
 
