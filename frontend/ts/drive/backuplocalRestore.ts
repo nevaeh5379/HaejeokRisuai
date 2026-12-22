@@ -28,8 +28,8 @@ import {
 } from "./backup/importer/android";
 import { TauriImporter } from "./backup/importer/tauri";
 export {
-  createNativeAssetCommit,
-  createNativeImportSource,
+  createAndroidAssetCommit,
+  createAndroidImportSource,
 } from "./backup/importer/android";
 export { ensureTauriBackupAssetsDirectory } from "./backup/importer/tauri";
 

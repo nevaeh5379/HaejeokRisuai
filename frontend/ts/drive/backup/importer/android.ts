@@ -22,7 +22,7 @@ import {
   type PreparedLocalBackup,
 } from "./index";
 
-interface NativeBackupPlugin {
+interface AndroidBackupPlugin {
   openImport(options?: { raw?: boolean; direct?: boolean }): Promise<{
     cancelled?: boolean;
     id?: string;
@@ -45,11 +45,11 @@ interface NativeBackupPlugin {
   closeImport(options: { id: string }): Promise<void>;
   addListener(
     eventName: "importProgress",
-    listener: (event: NativeImportProgress) => void,
+    listener: (event: AndroidImportProgress) => void,
   ): Promise<{ remove(): Promise<void> }>;
 }
 
-interface NativeImportProgress {
+interface AndroidImportProgress {
   stage:
     | "extracting"
     | "committing"
@@ -63,71 +63,71 @@ interface NativeImportProgress {
   totalAssets?: number;
 }
 
-const NATIVE_CHUNK_SIZE = 512 * 1024;
+const ANDROID_CHUNK_SIZE = 512 * 1024;
 
 export const androidBackupPlugin = isCapacitor
-  ? registerPlugin<NativeBackupPlugin>("NativeBackup")
+  ? registerPlugin<AndroidBackupPlugin>("NativeBackup")
   : undefined;
 
 /**
- * Builds a once-only native asset commit callback for one import session.
+ * Builds a once-only Android asset commit callback for one import session.
  * A successful commit is remembered, so repeated calls are no-ops and the
  * staged assets are never double-committed. Until it succeeds, the next
  * call retries the commit, because a failed commit must not permanently
  * block the restore.
- * 단일 가져오기 세션용 1회성 네이티브 에셋 커밋 콜백 생성.
+ * 단일 가져오기 세션용 1회성 Android 에셋 커밋 콜백 생성.
  * 성공 후 재호출은 무시되며, 실패 시 복원을 막지 않도록 다음 호출에서 재시도.
- * @param plugin - Native plugin exposing `commitImport`. `commitImport` 제공 네이티브 플러그인.
- * @param id - Native import session identifier. 네이티브 가져오기 세션 ID.
+ * @param plugin - Android plugin exposing `commitImport`. `commitImport` 제공 Android 플러그인.
+ * @param id - Android import session identifier. Android 가져오기 세션 ID.
  * @returns Idempotent commit callback that retries only after failure. 실패 시에만 재시도하는 멱등 커밋 콜백.
  *
  * @example
  * ```ts
  * // Pass once-only commit callback into restore / 1회성 커밋 콜백을 복원 훅으로 전달
- * const commitAssets = createNativeAssetCommit(nativePlugin, importId);
+ * const commitAssets = createAndroidAssetCommit(androidPlugin, importId);
  * const session = new LocalRestoreSession(source, { start: 50, end: 90 }, {
  *   beforeDatabaseApply: commitAssets,
  * });
  * await session.run();
  * ```
  */
-export function createNativeAssetCommit(
-  plugin: Pick<NativeBackupPlugin, "commitImport">,
+export function createAndroidAssetCommit(
+  plugin: Pick<AndroidBackupPlugin, "commitImport">,
   id: string,
 ): () => Promise<void> {
   return createImportCommit(plugin, id);
 }
 
 /**
- * Exposes the native import staging file as a pull-based stream. Keeping the
+ * Exposes the Android import staging file as a pull-based stream. Keeping the
  * data in Android's cache directory avoids retaining a second complete backup
  * in the WebView as Base64 strings, ArrayBuffers, and Blob parts.
- * 네이티브 스테이징 파일을 풀 기반 스트림으로 노출.
+ * Android 스테이징 파일을 풀 기반 스트림으로 노출.
  * Android 캐시에 데이터를 유지해 WebView 내 중복 백업 점유 방지.
- * @param plugin - Native plugin exposing `readImportChunk`. `readImportChunk` 제공 네이티브 플러그인.
- * @param id - Native import session identifier. 네이티브 가져오기 세션 ID.
+ * @param plugin - Android plugin exposing `readImportChunk`. `readImportChunk` 제공 Android 플러그인.
+ * @param id - Android import session identifier. Android 가져오기 세션 ID.
  * @param size - Declared backup file size in bytes. 선언된 백업 파일 크기(바이트).
- * @returns Pull-based backup source backed by native cache reads. 네이티브 캐시 읽기 기반 풀 소스.
+ * @returns Pull-based backup source backed by Android cache reads. Android 캐시 읽기 기반 풀 소스.
  *
  * @example
  * ```ts
- * // Stream staged native cache bytes without copying whole backup / 전체 복사 없이 네이티브 캐시 스트리밍
- * const source = createNativeImportSource(nativePlugin, importId, fileSize);
+ * // Stream staged Android cache bytes without copying whole backup / 전체 복사 없이 Android 캐시 스트리밍
+ * const source = createAndroidImportSource(androidPlugin, importId, fileSize);
  * const restorer = new NodeRestorer({ file: source });
  * await restorer.restore();
  * ```
  */
-export function createNativeImportSource(
-  plugin: Pick<NativeBackupPlugin, "readImportChunk">,
+export function createAndroidImportSource(
+  plugin: Pick<AndroidBackupPlugin, "readImportChunk">,
   id: string,
   size: number,
 ): LocalBackupSource {
   return createEncodedBackupSource(plugin, id, size, {
-    chunkSize: NATIVE_CHUNK_SIZE,
+    chunkSize: ANDROID_CHUNK_SIZE,
     decode(data: string): Uint8Array {
       return new Uint8Array(Buffer.from(data, "base64"));
     },
-    importerLabel: "Native backup importer",
+    importerLabel: "Android backup importer",
   });
 }
 
@@ -153,13 +153,13 @@ function formatUploadDetail(bytesRead: number, totalBytes: number): string {
 }
 
 /**
- * Maps native asset commit progress to a UI progress view.
- * 네이티브 에셋 커밋 진행 이벤트를 UI 진행률 뷰로 매핑.
+ * Maps Android asset commit progress to a UI progress view.
+ * Android 에셋 커밋 진행 이벤트를 UI 진행률 뷰로 매핑.
  *
- * @param event - Native import progress event payload. 네이티브 가져오기 진행 이벤트.
+ * @param event - Android import progress event payload. Android 가져오기 진행 이벤트.
  * @returns UI percent and localized detail text. UI 퍼센트·지역화 상세 문구.
  */
-function commitProgress(event: NativeImportProgress): ProgressView {
+function commitProgress(event: AndroidImportProgress): ProgressView {
   const processed: number = Math.max(0, event.assetsProcessed ?? 0);
   const total: number = Math.max(0, event.totalAssets ?? 0);
   const percent: number =
@@ -172,17 +172,17 @@ function commitProgress(event: NativeImportProgress): ProgressView {
 }
 
 /**
- * Maps native import progress events to a UI progress view.
- * 네이티브 가져오기 진행 이벤트를 UI 진행률 뷰로 매핑.
+ * Maps Android import progress events to a UI progress view.
+ * Android 가져오기 진행 이벤트를 UI 진행률 뷰로 매핑.
  *
- * @param event - Native import progress event. 네이티브 가져오기 진행 이벤트.
+ * @param event - Android import progress event. Android 가져오기 진행 이벤트.
  * @param remote - Whether restoring to a remote Node server. 원격 Node 서버 복원 여부.
  * @param bytesRead - Non-negative bytes read so far. 현재까지 읽은 비음수 바이트 수.
  * @param totalBytes - Non-negative total expected bytes. 비음수 예상 전체 바이트 수.
  * @returns Mapped percent and detail string. 매핑된 퍼센트·상세 문자열.
  */
 function importProgress(
-  event: NativeImportProgress,
+  event: AndroidImportProgress,
   remote: boolean,
   bytesRead: number,
   totalBytes: number,
@@ -208,7 +208,7 @@ function importProgress(
  * Node upload transport that delegates the HTTP upload to the Android Capacitor plugin.
  * HTTP 업로드를 Android Capacitor 플러그인에 위임하는 업로드 전략.
  */
-class NativeUploadTransport implements UploadTransport {
+class AndroidUploadTransport implements UploadTransport {
   private readonly session: AndroidImporter;
   private readonly importId: string;
 
@@ -247,7 +247,7 @@ class NativeUploadTransport implements UploadTransport {
  * Android Capacitor 백업 가져오기 세션 및 진행 리스너 관리.
  */
 export class AndroidImporter extends LocalBackupImporter {
-  private readonly plugin: NativeBackupPlugin;
+  private readonly plugin: AndroidBackupPlugin;
   private activeUploadProgress: UploadProgress | null = null;
 
   /**
@@ -259,7 +259,7 @@ export class AndroidImporter extends LocalBackupImporter {
    * @param restoreLocal - Local archive restore implementation. 로컬 아카이브 복원 구현.
    */
   constructor(
-    plugin: NativeBackupPlugin,
+    plugin: AndroidBackupPlugin,
     remote: boolean,
     restoreLocal: LocalBackupLocalRestorer,
   ) {
@@ -275,7 +275,7 @@ export class AndroidImporter extends LocalBackupImporter {
   async run(): Promise<void> {
     const progressListener = await this.plugin.addListener(
       "importProgress",
-      (event: NativeImportProgress): void => this.handleProgress(event),
+      (event: AndroidImportProgress): void => this.handleProgress(event),
     );
     try {
       await super.run();
@@ -339,18 +339,18 @@ export class AndroidImporter extends LocalBackupImporter {
       await this.plugin.closeImport({ id }).catch(() => {});
     };
     try {
-      const source = createNativeImportSource(
+      const source = createAndroidImportSource(
         this.plugin,
         id,
         Math.max(0, selected.size ?? 0),
       );
-      const commitNativeAssets = createNativeAssetCommit(this.plugin, id);
+      const commitAndroidAssets = createAndroidAssetCommit(this.plugin, id);
       return {
         source,
         localProgress: { start: 50, end: 90 },
-        localRestoreOptions: { beforeDatabaseApply: commitNativeAssets },
+        localRestoreOptions: { beforeDatabaseApply: commitAndroidAssets },
         uploadStart: 2,
-        transport: new NativeUploadTransport(this, id),
+        transport: new AndroidUploadTransport(this, id),
         release,
       };
     } catch (error) {
@@ -359,7 +359,7 @@ export class AndroidImporter extends LocalBackupImporter {
     }
   }
 
-  private handleProgress(event: NativeImportProgress): void {
+  private handleProgress(event: AndroidImportProgress): void {
     const bytesRead: number = Math.max(0, event.bytesRead ?? 0);
     const totalBytes: number = Math.max(0, event.totalBytes ?? 0);
     if (this.remote && event.stage === "uploading") {

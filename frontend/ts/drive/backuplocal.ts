@@ -7,8 +7,8 @@ import { saveLocalBackupWithOptions, listBackupAssetKeys } from "./backuplocalEx
 import {
   LoadLocalBackup,
   restoreLocalBackupFile,
-  createNativeAssetCommit,
-  createNativeImportSource,
+  createAndroidAssetCommit,
+  createAndroidImportSource,
   ensureTauriBackupAssetsDirectory,
   restoreInlayBackupEntry,
 } from "./backuplocalRestore";
@@ -37,8 +37,8 @@ export {
   listBackupAssetKeys,
   LoadLocalBackup,
   restoreLocalBackupFile,
-  createNativeAssetCommit,
-  createNativeImportSource,
+  createAndroidAssetCommit,
+  createAndroidImportSource,
   ensureTauriBackupAssetsDirectory,
   normalizeLocalBackupAssetPath,
   restoreInlayBackupEntry,
