@@ -64,6 +64,9 @@ echo "Building haejeok-risuai-git ${ARCH_PKGVER}-${PKGREL} for ${TARGET_ARCH} us
   -e VITE_RISU_LEGAL_CONFIGURED="${VITE_RISU_LEGAL_CONFIGURED:-}" \
   "$CONTAINER_IMAGE" \
   bash -euo pipefail -c '
+    if ! grep -qE "^[[:space:]]*DisableSandbox\b" /etc/pacman.conf; then
+      sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
+    fi
     pacman-key --init || true
     pacman -Syu --noconfirm --needed \
       cairo \
