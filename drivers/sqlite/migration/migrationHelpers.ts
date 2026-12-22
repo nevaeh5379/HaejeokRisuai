@@ -18,6 +18,50 @@ export const MESSAGE_STREAM_BATCH = 200;
 export const GENERIC_STREAM_BATCH = 200;
 export const PRESET_STREAM_BATCH = 50;
 
+/**
+ * Progress snapshot emitted during in-place SQLite schema migration.
+ * 제자리 SQLite 스키마 마이그레이션 중 전달되는 진행 상태 스냅샷.
+ */
+export interface SqliteMigrationProgress {
+  readonly stage:
+    | "preparing"
+    | "settings"
+    | "presets"
+    | "modules"
+    | "plugins"
+    | "auxiliary"
+    | "characters"
+    | "chats"
+    | "messages"
+    | "branches"
+    | "cold-archives"
+    | "finalizing";
+  readonly message: string;
+  readonly current?: number;
+  readonly total?: number;
+}
+
+/**
+ * Optional callback receiving live SQLite schema migration progress updates.
+ * 실시간 SQLite 스키마 마이그레이션 진행 상태 업데이트를 받는 선택적 콜백.
+ */
+export type SqliteMigrationProgressCallback = (
+  progress: SqliteMigrationProgress,
+) => void;
+
+/**
+ * Clamps a legacy ordering position to a non-negative integer matching
+ * `CHECK (position >= 0)`.
+ * 레거시 정렬 위치를 `CHECK (position >= 0)` 제약에 맞는 0 이상의 정수로 보정한다.
+ *
+ * @param position - Legacy numeric position value. 레거시 숫자 위치 값.
+ * @returns Non-negative integer position. 0 이상의 정수 위치.
+ */
+export function normalizeLegacyPosition(position: number): number {
+  if (!Number.isFinite(position)) return 0;
+  return Math.max(0, Math.trunc(position));
+}
+
 export const tableNameRowSchema = z.object({ name: z.string() });
 export const legacyMetaRowSchema = z.object({
   revision: z.number(),
@@ -871,6 +915,96 @@ export async function copyLegacyMeta(
       }),
     )
     .execute();
+}
+
+/**
+ * Quotes a SQLite identifier safely with double quotes.
+ * SQLite 식별자를 이중 따옴표로 안전하게 감싼다.
+ *
+ * @param identifier - Raw SQLite identifier. 원시 SQLite 식별자.
+ * @returns Escaped double-quoted identifier. 이스케이프된 이중 따옴표 식별자.
+ */
+function quoteSqliteIdentifier(identifier: string): string {
+  return `"${identifier.replace(/"/g, '""')}"`;
+}
+
+/**
+ * Drops a list of SQLite tables in multi-pass FK-safe order inside an active
+ * transaction.
+ * 활성 트랜잭션 안에서 외래 키 제약을 만족하도록 다중 패스로 SQLite 테이블 목록을 삭제한다.
+ *
+ * @param trx - Active migration transaction. 활성 마이그레이션 트랜잭션.
+ * @param initialTables - Table names ordered child-first where possible. 가능한 자식 우선으로 정렬된 테이블 이름 목록.
+ */
+async function dropTablesInFkSafeOrder(
+  trx: Transaction<SqliteDatabase>,
+  initialTables: readonly string[],
+): Promise<void> {
+  let remaining = [...initialTables];
+  while (remaining.length > 0) {
+    const deferred: string[] = [];
+    let lastError: unknown = null;
+    for (const name of remaining) {
+      try {
+        await sql`DROP TABLE IF EXISTS ${sql.raw(quoteSqliteIdentifier(name))}`.execute(trx);
+      } catch (error) {
+        deferred.push(name);
+        lastError = error;
+      }
+    }
+    if (deferred.length === remaining.length) {
+      throw lastError instanceof Error
+        ? lastError
+        : new Error("Failed to reset partial relational-schema-v3 tables");
+    }
+    remaining = deferred;
+  }
+}
+
+/**
+ * Drops any preexisting double-underscore `relational-schema-v3` triggers,
+ * views, and tables inside the active transaction so a previously interrupted
+ * or partially initialized migration can recover cleanly from untouched legacy
+ * tables.
+ * 이전에 중단되거나 부분 초기화된 마이그레이션이 손상되지 않은 레거시 테이블로부터
+ * 안전하게 복구될 수 있도록, 활성 트랜잭션 안에서 기존의 이중 밑줄
+ * `relational-schema-v3` 트리거·뷰·테이블을 모두 삭제한다.
+ *
+ * @param trx - Active migration transaction. 활성 마이그레이션 트랜잭션.
+ */
+export async function resetPartialNewSchemaTables(
+  trx: Transaction<SqliteDatabase>,
+): Promise<void> {
+  const triggerRows = await sql`
+    SELECT name FROM sqlite_master
+    WHERE type = 'trigger' AND tbl_name LIKE '%\\_\\_%' ESCAPE '\\'
+  `.execute(trx);
+  for (const raw of triggerRows.rows) {
+    const name = tableNameRowSchema.parse(raw).name;
+    await sql`DROP TRIGGER IF EXISTS ${sql.raw(quoteSqliteIdentifier(name))}`.execute(trx);
+  }
+
+  const viewRows = await sql`
+    SELECT name FROM sqlite_master
+    WHERE type = 'view' AND name LIKE '%\\_\\_%' ESCAPE '\\'
+  `.execute(trx);
+  for (const raw of viewRows.rows) {
+    const name = tableNameRowSchema.parse(raw).name;
+    await sql`DROP VIEW IF EXISTS ${sql.raw(quoteSqliteIdentifier(name))}`.execute(trx);
+  }
+
+  const tableRows = await sql`
+    SELECT name FROM sqlite_master
+    WHERE type = 'table' AND name LIKE '%\\_\\_%' ESCAPE '\\'
+  `.execute(trx);
+  // Reverse sqlite_master creation order so child tables are dropped before
+  // parent tables under PRAGMA foreign_keys = ON.
+  // PRAGMA foreign_keys = ON 환경에서 부모 테이블보다 자식 테이블이 먼저 삭제되도록
+  // sqlite_master 생성 순서를 역순으로 뒤집는다.
+  const tablesToDrop = tableRows.rows
+    .map((raw) => tableNameRowSchema.parse(raw).name)
+    .reverse();
+  await dropTablesInFkSafeOrder(trx, tablesToDrop);
 }
 
 /**

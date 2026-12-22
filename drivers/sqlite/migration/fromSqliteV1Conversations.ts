@@ -15,10 +15,12 @@ import {
   createMessageBatchBuffers,
   flushMessageBatchBuffers,
   idRowSchema,
+  normalizeLegacyPosition,
   parseJsonText,
   pushSplitMessageRows,
   writeCharacterSplit,
   writeChatSplit,
+  type SqliteMigrationProgressCallback,
 } from "./migrationHelpers.ts";
 
 const characterRowSchema = z.object({
@@ -92,6 +94,7 @@ function buildCharacterDocument(
 export async function migrateSqliteV1Characters(
   trx: Transaction<SqliteDatabase>,
   existingTables: ReadonlySet<string>,
+  onProgress?: SqliteMigrationProgressCallback,
 ): Promise<Set<string>> {
   const migratedIds = new Set<string>();
   if (!existingTables.has("characters")) return migratedIds;
@@ -100,8 +103,17 @@ export async function migrateSqliteV1Characters(
   const idsResult = await sql`
     SELECT id FROM characters ORDER BY position ASC, id ASC
   `.execute(trx);
+  const total = idsResult.rows.length;
+  let processed = 0;
 
   for (const rawId of idsResult.rows) {
+    processed += 1;
+    onProgress?.({
+      stage: "characters",
+      message: `Migrating Database (Do not close): Characters (${processed}/${total})...`,
+      current: processed,
+      total,
+    });
     const id = idRowSchema.parse(rawId).id;
     const rowResult = await sql`
       SELECT id, position, kind, name, image, last_interaction_time, trash_time, data_json
@@ -122,7 +134,7 @@ export async function migrateSqliteV1Characters(
 
     const split = splitCharacter({
       id: row.id,
-      position: row.position,
+      position: normalizeLegacyPosition(row.position),
       data: buildCharacterDocument(row, tags),
     });
     await writeCharacterSplit(trx, row.id, split);
@@ -144,6 +156,7 @@ export async function migrateSqliteV1Chats(
   trx: Transaction<SqliteDatabase>,
   existingTables: ReadonlySet<string>,
   migratedCharacterIds: ReadonlySet<string>,
+  onProgress?: SqliteMigrationProgressCallback,
 ): Promise<Set<string>> {
   const migratedChatIds = new Set<string>();
   if (!existingTables.has("chats")) return migratedChatIds;
@@ -151,8 +164,17 @@ export async function migrateSqliteV1Chats(
   const idsResult = await sql`
     SELECT id FROM chats ORDER BY character_id ASC, position ASC, id ASC
   `.execute(trx);
+  const total = idsResult.rows.length;
+  let processed = 0;
 
   for (const rawId of idsResult.rows) {
+    processed += 1;
+    onProgress?.({
+      stage: "chats",
+      message: `Migrating Database (Do not close): Chats (${processed}/${total})...`,
+      current: processed,
+      total,
+    });
     const id = idRowSchema.parse(rawId).id;
     const rowResult = await sql`
       SELECT id, character_id, position, name, folder_id, last_message_time, data_json
@@ -172,7 +194,7 @@ export async function migrateSqliteV1Chats(
     const split = splitChat({
       id: row.id,
       characterId: row.character_id,
-      position: row.position,
+      position: normalizeLegacyPosition(row.position),
       data: merged,
     });
     await writeChatSplit(trx, row.id, split);
@@ -237,7 +259,7 @@ async function migrateMessagePage(
     const split = splitMessage({
       id: message.id,
       chatId,
-      position: message.position,
+      position: normalizeLegacyPosition(message.position),
       data: buildMessageDocument(message),
     });
     pushSplitMessageRows(buffers, chatId, split, nowIso);
@@ -260,12 +282,22 @@ export async function migrateSqliteV1Messages(
   trx: Transaction<SqliteDatabase>,
   existingTables: ReadonlySet<string>,
   migratedChatIds: ReadonlySet<string>,
+  onProgress?: SqliteMigrationProgressCallback,
 ): Promise<string[]> {
   if (!existingTables.has("messages")) return [];
   const nowIso = new Date().toISOString();
   const affectedChatIds: string[] = [];
+  const totalChats = migratedChatIds.size;
+  let processedChats = 0;
 
   for (const chatId of migratedChatIds) {
+    processedChats += 1;
+    onProgress?.({
+      stage: "messages",
+      message: `Migrating Database (Do not close): Messages (chat ${processedChats}/${totalChats})...`,
+      current: processedChats,
+      total: totalChats,
+    });
     let offset = 0;
     let chatHasMessages = false;
     let hasMore = true;
