@@ -1,7 +1,6 @@
 // @vitest-environment node
 
-import { execSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,31 +10,33 @@ import { encodeUtf16LeBase64 } from "../../drivers/sqlite/kysely/binaryEncoding.
 import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
 
 /**
- * Loads the historical `sqlite-relational-v1` DDL from `HEAD` so migration
- * tests exercise the exact schema previously shipped in this repository.
- * 저장소에 이전에 배포된 정확한 스키마를 검증하도록 `HEAD`에서
- * `sqlite-relational-v1` DDL을 불러온다.
+ * Loads the historical `sqlite-relational-v1` DDL from the static fixture file
+ * so migration tests work even in shallow CI clones without git history.
+ * 얕은 CI 클론에서도 마이그레이션 테스트가 동작하도록 정적 픽스처 파일에서
+ * 이전 `sqlite-relational-v1` DDL을 불러온다.
  *
  * @returns Previous `sqlite-relational-v1` schema SQL. 이전 `sqlite-relational-v1` 스키마 SQL.
  */
 function loadPreviousV1Schema(): string {
-  return execSync("git show HEAD:drivers/sqlite/schema.sql", {
-    encoding: "utf8",
-  });
+  return readFileSync(
+    new URL("./fixtures/legacySqliteV1Schema.sql", import.meta.url),
+    "utf8",
+  );
 }
 
 /**
  * Loads the legacy `packages/storage-sqlite` (`relational-schema-v3`, version 3)
- * DDL that caused `no such column: model` when opened by `sqlite-relational-v1`.
+ * DDL from the static fixture file that caused `no such column: model` when opened
+ * by `sqlite-relational-v1`.
  * `sqlite-relational-v1`이 열 때 `no such column: model`을 일으키던 레거시
- * `packages/storage-sqlite`(`relational-schema-v3`, 버전 3) DDL을 불러온다.
+ * `packages/storage-sqlite`(`relational-schema-v3`, 버전 3) DDL을 정적 픽스처 파일에서 불러온다.
  *
  * @returns Legacy v3 schema SQL. 레거시 v3 스키마 SQL.
  */
 function loadLegacyV3Schema(): string {
-  return execSync(
-    "git show 8ff5e53ec~1:packages/storage-sqlite/src/schema/schema.sql",
-    { encoding: "utf8" },
+  return readFileSync(
+    new URL("./fixtures/legacyV3Schema.sql", import.meta.url),
+    "utf8",
   );
 }
 

@@ -245,9 +245,8 @@ class SqliteExecutorConnection implements DatabaseConnection {
     }
     const readyDeferred = createDeferred<void>();
     const finishDeferred = createDeferred<void>();
-    let txPromise: Promise<void>;
-    try {
-      txPromise = this.rootExecutor.transaction(async (txExecutor) => {
+    const txPromise = Promise.resolve().then(() =>
+      this.rootExecutor.transaction(async (txExecutor) => {
         this.activeTxExecutor = txExecutor;
         readyDeferred.resolve();
         try {
@@ -255,11 +254,8 @@ class SqliteExecutorConnection implements DatabaseConnection {
         } finally {
           this.activeTxExecutor = null;
         }
-      });
-    } catch (error) {
-      readyDeferred.reject(error);
-      throw error;
-    }
+      }),
+    );
     const guardedTxPromise = txPromise.catch((error: unknown) => {
       readyDeferred.reject(error);
       throw error;
