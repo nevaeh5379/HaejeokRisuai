@@ -904,18 +904,35 @@ public class NativeSqlitePlugin extends Plugin {
         return "";
     }
 
+    private static boolean mentionsTable(String sql, String table) {
+        return sql.contains("FROM " + table)
+            || sql.contains("JOIN " + table)
+            || sql.contains("INTO " + table)
+            || sql.contains("UPDATE " + table)
+            || sql.contains("DELETE FROM " + table);
+    }
+
     private static String classifyStatement(String sql) {
         if (sql.contains("message_extension_nodes")) return "message metadata";
-        if (sql.contains("INSERT INTO messages") || sql.contains("UPDATE messages")) return "messages";
+        if (mentionsTable(sql, "messages")) return "messages";
         if (sql.contains("chat_extension_nodes")) return "chat metadata";
-        if (sql.contains("INSERT INTO chats") || sql.contains("DELETE FROM chats")) return "chats";
+        if (mentionsTable(sql, "chats")) return "chats";
         if (sql.contains("character_extension_nodes")) return "character metadata";
-        if (sql.contains("INSERT INTO characters") || sql.contains("DELETE FROM characters")) return "characters";
-        if (sql.contains("module_extension_nodes") || sql.contains("module_records")) return "modules";
+        if (mentionsTable(sql, "characters")) return "characters";
+        if (
+            sql.contains("module_extension_nodes")
+            || sql.contains("module_records")
+            || mentionsTable(sql, "modules")
+        ) return "modules";
         if (sql.contains("plugin_extension_nodes") || sql.contains("plugin_records")) return "plugin metadata";
+        if (mentionsTable(sql, "plugins") || mentionsTable(sql, "plugin_scripts")) return "plugins";
         if (sql.contains("bot_presets")) return "presets";
         if (sql.contains("plugin_custom_storage")) return "plugin storage";
-        if (sql.contains("system_settings") || sql.contains("setting_extension_nodes")) return "settings";
+        if (
+            sql.contains("system_settings")
+            || sql.contains("setting_extension_nodes")
+            || mentionsTable(sql, "settings")
+        ) return "settings";
         return "finalizing";
     }
 
