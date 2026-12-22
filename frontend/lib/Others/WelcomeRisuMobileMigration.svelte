@@ -11,7 +11,7 @@
     RefreshCw,
   } from "@lucide/svelte";
   import * as m from "src/paraglide/messages";
-  import { LoadLocalBackup } from "src/ts/drive/backuplocal";
+  import { LoadLocalBackup } from "src/ts/drive/backup/local";
   import type { LegacyDatabaseInfo } from "src/ts/storage/database/migration";
   import AirisuMascot from "../UI/AirisuMascot.svelte";
   import type { WelcomeStage } from "./WelcomeRisuConfig";

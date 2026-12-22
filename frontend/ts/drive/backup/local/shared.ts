@@ -1,32 +1,32 @@
 import { z } from "zod";
 import { getLogger } from "@logtape/logtape";
-import { LocalWriter } from "../core/globalApi.svelte";
-import { alertProgress as showProgressAlert } from "../gui/alert";
+import { LocalWriter } from "../../../core/globalApi.svelte";
+import { alertProgress as showProgressAlert } from "../../../gui/alert";
 import { isTauri } from "src/ts/core/platform";
-import { NodeStorage } from "../storage/files/nodeStorage";
+import { NodeStorage } from "../../../storage/files/nodeStorage";
 import { createLocalBackupExportMetadata } from "@risuai/backup-core/export/plan";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import {
   attachPortableDatabaseBranchGraphs,
   loadPortableBranchGraphForExport,
 } from "@risuai/backup-core/format/portableBranches";
-import { ensureAllDomains } from "../storage/database/domainRegistry.svelte";
+import { ensureAllDomains } from "../../../storage/database/domainRegistry.svelte";
 import {
   buildPortableLocalBackupDatabase as buildPortableLocalBackupDatabaseCore,
   normalizePortableBackupSnapshot,
 } from "@risuai/backup-core/format/databasePreparation";
-import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import { getSqlStorage } from "../../../storage/sql/sqlStorageFactory";
 import {
   createLocalBackupProgressReporters,
-} from "./localBackupProgress";
+} from "./progress";
 import {
   normalizeLocalBackupPerformance,
   type LocalBackupPerformanceSettings,
-} from "../storage/backup/localBackupPerformance";
+} from "../../../storage/backup/localBackupPerformance";
 import {
   compatibilityOptions,
   type ColdStorageValueMap,
-} from "./backupCompatibility";
+} from "../../backupCompatibility";
 import { normalizeBackupAssetPath } from "@risuai/backup-core/container/entryPolicy";
 import { type LocalBackupMode as BackupCoreLocalBackupMode } from "@risuai/backup-core/protocol/api";
 

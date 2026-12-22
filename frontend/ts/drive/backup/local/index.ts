@@ -1,9 +1,9 @@
-import { alertError, alertConfirm } from "../gui/alert";
+import { alertError, alertConfirm } from "../../../gui/alert";
 import * as m from "src/paraglide/messages";
-import { forageStorage } from "../core/globalApi.svelte";
-import { runExclusiveLocalBackupOperation } from "./localBackupOperationGate";
-import { saveNodeLocalBackupStream } from "./backuplocalNodeStream";
-import { saveLocalBackupWithOptions, listBackupAssetKeys } from "./backuplocalExport";
+import { forageStorage } from "../../../core/globalApi.svelte";
+import { runExclusiveLocalBackupOperation } from "./operationGate";
+import { saveNodeLocalBackupStream } from "./nodeStream";
+import { saveLocalBackupWithOptions, listBackupAssetKeys } from "./export";
 import {
   LoadLocalBackup,
   restoreLocalBackupFile,
@@ -11,7 +11,7 @@ import {
   createAndroidImportSource,
   ensureTauriBackupAssetsDirectory,
   restoreInlayBackupEntry,
-} from "./backuplocalRestore";
+} from "./restore";
 import {
   buildPortableLocalBackupDatabase,
   createBackupDatabaseSnapshot,
@@ -20,7 +20,7 @@ import {
   selectLocalBackupAssetRestoreMode,
   usesRemoteBackupApi,
   type LocalBackupMode,
-} from "./localBackupShared";
+} from "./shared";
 import {
   createNodeBackupAssetRequest,
   streamNodeBackupAssets,
@@ -30,7 +30,7 @@ export type { InlayRestoreResult } from "@risuai/backup-core/restore/inlay";
 export { createNodeBackupAssetRequest, streamNodeBackupAssets };
 export {
   streamRemoteBackupResponse,
-} from "./backuplocalNodeStream";
+} from "./nodeStream";
 export {
   buildPortableLocalBackupDatabase,
   createBackupDatabaseSnapshot,

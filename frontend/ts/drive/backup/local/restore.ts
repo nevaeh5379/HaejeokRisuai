@@ -3,35 +3,35 @@ import {
   restoreInlayBackupEntry,
   type RestoreOptions,
   type RestoreOutcome,
-} from "./backuplocalArchiveRestore";
+} from "./archiveRestore";
 export { restoreInlayBackupEntry };
-import { BlobUploadTransport, NodeRestorer } from "./backuplocalNodeRestore";
+import { BlobUploadTransport, NodeRestorer } from "./nodeRestore";
 import { relaunch } from "@tauri-apps/plugin-process";
 import {
   alertClear,
   alertError,
   alertNormal,
   alertStore,
-} from "../gui/alert";
+} from "../../../gui/alert";
 import { isCapacitor, isTauri } from "src/ts/core/platform";
-import { forageStorage } from "../core/globalApi.svelte";
+import { forageStorage } from "../../../core/globalApi.svelte";
 import type { LocalBackupSource } from "@risuai/backup-core/container/importSource";
 import {
   reportLocalBackupRestoreProgress,
   usesRemoteBackupApi,
-} from "./localBackupShared";
-import { runExclusiveLocalBackupOperation } from "./localBackupOperationGate";
-import type { PreparedLocalBackup } from "./backup/importer";
+} from "./shared";
+import { runExclusiveLocalBackupOperation } from "./operationGate";
+import type { PreparedLocalBackup } from "../importer";
 import {
   AndroidImporter,
   androidBackupPlugin,
-} from "./backup/importer/android";
-import { TauriImporter } from "./backup/importer/tauri";
+} from "../importer/android";
+import { TauriImporter } from "../importer/tauri";
 export {
   createAndroidAssetCommit,
   createAndroidImportSource,
-} from "./backup/importer/android";
-export { ensureTauriBackupAssetsDirectory } from "./backup/importer/tauri";
+} from "../importer/android";
+export { ensureTauriBackupAssetsDirectory } from "../importer/tauri";
 
 const DEFAULT_PROGRESS = { start: 2, end: 90 } as const;
 

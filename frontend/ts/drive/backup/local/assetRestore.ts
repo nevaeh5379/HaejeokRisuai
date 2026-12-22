@@ -5,7 +5,7 @@ import {
   type RestoredAssetBatch,
 } from "@risuai/backup-core/restore/batch";
 import { z } from "zod";
-import { forageStorage } from "../core/globalApi.svelte";
+import { forageStorage } from "../../../core/globalApi.svelte";
 
 const forageReadySchema = z.object({
   ready: z.function(),
@@ -14,7 +14,7 @@ const forageReadySchema = z.object({
 const forageDbInfoContainerSchema = z.object({
   _dbInfo: z.unknown(),
 });
-import { NodeStorage } from "../storage/files/nodeStorage";
+import { NodeStorage } from "../../../storage/files/nodeStorage";
 
 export type LocalBackupAssetRestoreMode = "node" | "tauri" | "browser";
 

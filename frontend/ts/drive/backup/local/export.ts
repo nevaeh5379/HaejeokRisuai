@@ -2,21 +2,21 @@ import {
   alertClear,
   alertNormal,
   alertMd,
-} from "../gui/alert";
-import { LocalWriter, forageStorage } from "../core/globalApi.svelte";
+} from "../../../gui/alert";
+import { LocalWriter, forageStorage } from "../../../core/globalApi.svelte";
 import { isCapacitor, isTauri } from "src/ts/core/platform";
-import { encodeRisuSaveLegacyAsync } from "../storage/backup/risuSave";
-import { sleep } from "../util/util";
+import { encodeRisuSaveLegacyAsync } from "../../../storage/backup/risuSave";
+import { sleep } from "../../../util/util";
 import {
   collectColdStorageBackupPayloads,
   confirmIncompleteColdStorageOperation,
   getColdStorageBackupName,
   isColdStorageBackupData,
   type ColdStorageBackupPayload,
-} from "../process/coldstorage/coldstorage.svelte";
-import type { ColdStorageCharacterReference } from "../process/coldstorage/coldstorageData";
-import { NodeStorage } from "../storage/files/nodeStorage";
-import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+} from "../../../process/coldstorage/coldstorage.svelte";
+import type { ColdStorageCharacterReference } from "../../../process/coldstorage/coldstorageData";
+import { NodeStorage } from "../../../storage/files/nodeStorage";
+import { getSqlStorage } from "../../../storage/sql/sqlStorageFactory";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import { LEGACY_DATABASE_ENTRY_NAME } from "@risuai/backup-core/container/entryPolicy";
 import {
@@ -25,11 +25,11 @@ import {
   type BackupAssetScope,
 } from "@risuai/backup-core/export/assetScope";
 import { StreamingBackupExportInventory } from "@risuai/backup-core/stream/inventory";
-import { collectAllDomainAssets } from "../storage/database/domainRegistry.svelte";
+import { collectAllDomainAssets } from "../../../storage/database/domainRegistry.svelte";
 import {
   listInlayAssets,
   encodeInlayAssetBackup,
-} from "../process/files/inlays";
+} from "../../../process/files/inlays";
 import { streamBackupInlays } from "@risuai/backup-core/export/inlay";
 import {
   exportNativeBackupAssets,
@@ -54,10 +54,10 @@ import {
   type PortableDatabaseStreamExportHooks,
   type PortableDatabaseStreamFragment,
   type PortableDatabaseStreamManifest,
-} from "../storage/backup/portableDatabaseStream";
+} from "../../../storage/backup/portableDatabaseStream";
 import { Fragment } from "@risuai/backup-core/stream/databaseBackup";
-import { encodeStreamingBackupValue } from "./streamingBackupEncryption";
-import type { LocalBackupPerformanceSettings } from "../storage/backup/localBackupPerformance";
+import { encodeStreamingBackupValue } from "../../streamingBackupEncryption";
+import type { LocalBackupPerformanceSettings } from "../../../storage/backup/localBackupPerformance";
 import {
   buildPortableLocalBackupDatabase,
   createBackupDatabaseSnapshot,
@@ -65,7 +65,7 @@ import {
   initializeLocalBackupWriter,
   reportLocalBackupProgress,
   type LocalBackupMode,
-} from "./localBackupShared";
+} from "./shared";
 
 interface LocalBackupExportOptions {
   mode: LocalBackupMode;

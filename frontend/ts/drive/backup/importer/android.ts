@@ -13,9 +13,9 @@ import {
   type ImportJob,
   type UploadProgress,
   type UploadTransport,
-} from "../../backuplocalNodeRestore";
-import { reportLocalBackupRestoreProgress } from "../../localBackupShared";
-import { formatBackupBytes } from "../../localBackupProgress";
+} from "../local/nodeRestore";
+import { reportLocalBackupRestoreProgress } from "../local/shared";
+import { formatBackupBytes } from "../local/progress";
 import {
   LocalBackupImporter,
   type LocalBackupLocalRestorer,

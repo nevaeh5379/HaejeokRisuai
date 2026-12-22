@@ -7,7 +7,7 @@
     import { isTauri, isNodeServer } from "src/ts/core/platform";
     import { getActiveStorageRuntime } from "src/ts/storage/runtime/activeStorageRuntime";
     import { checkDriver } from "src/ts/drive/drive";
-    import { LoadLocalBackup, SaveLocalBackup, SavePartialLocalBackup } from "src/ts/drive/backuplocal";
+    import { LoadLocalBackup, SaveLocalBackup, SavePartialLocalBackup } from "src/ts/drive/backup/local";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";

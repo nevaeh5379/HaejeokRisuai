@@ -14,7 +14,7 @@
   import {
     LoadLocalBackup,
     restoreLocalBackupFile,
-  } from "src/ts/drive/backuplocal";
+  } from "src/ts/drive/backup/local";
   import type { LegacyDatabaseInfo } from "src/ts/storage/database/migration";
   import AirisuMascot from "../UI/AirisuMascot.svelte";
   import { getWelcomeErrorMessage } from "./WelcomeRisuPersistence";

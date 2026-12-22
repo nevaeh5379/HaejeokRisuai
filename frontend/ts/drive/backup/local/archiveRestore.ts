@@ -1,21 +1,21 @@
 import { z } from "zod";
 import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
-import { legacyDatabaseSchema } from "../storage/database/legacyDatabaseSchema";
-import { forageStorage } from "../core/globalApi.svelte";
-import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import { decryptBuffer } from "../util/util";
-import { alertNormalWait } from "../gui/alert";
+import { legacyDatabaseSchema } from "../../../storage/database/legacyDatabaseSchema";
+import { forageStorage } from "../../../core/globalApi.svelte";
+import { getSqlStorage } from "../../../storage/sql/sqlStorageFactory";
+import { decryptBuffer } from "../../../util/util";
+import { alertNormalWait } from "../../../gui/alert";
 import {
   confirmIncompleteColdStorageOperation,
   getColdStorageItem,
   isColdStorageBackupData,
   listColdDataKeys,
   setColdStorageItem,
-} from "../process/coldstorage/coldstorage.svelte";
+} from "../../../process/coldstorage/coldstorage.svelte";
 import {
   decodeInlayAssetBackup,
   setInlayAsset,
-} from "../process/files/inlays";
+} from "../../../process/files/inlays";
 import {
   restoreInlayBackupEntry as restoreInlayBackupEntryCore,
   type InlayRestoreDecode,
@@ -25,22 +25,22 @@ import {
 import {
   decodeStreamingBackupValue,
   type StreamingBackupValueDecodeOptions,
-} from "./streamingBackupEncryption";
+} from "../../streamingBackupEncryption";
 import {
   decryptLegacyAccountBackup,
   fetchLegacyBackupKey,
-} from "./legacyBackupEncryption";
-import { decodeRisuSave } from "../storage/backup/risuSave";
-import { normalizeDatabaseDefaults } from "../storage/database/databaseDefaults";
+} from "../../legacyBackupEncryption";
+import { decodeRisuSave } from "../../../storage/backup/risuSave";
+import { normalizeDatabaseDefaults } from "../../../storage/database/databaseDefaults";
 import { restoreUpstreamPluginStorage } from "@risuai/backup-core/format/upstreamPluginStorage";
 import {
   createSqlPortableDatabaseStreamRestoreSession,
   type PortableDatabaseStreamRestoreCapable,
   type PortableDatabaseStreamRestoreProgress,
   type PortableDatabaseStreamRestoreSession,
-} from "../storage/backup/portableDatabaseStreamRestore";
-import type { PortableDatabaseStreamManifest } from "../storage/backup/portableDatabaseStream";
-import { restorePortableDatabaseBranchGraphs } from "../storage/sql/portableBranchRestore";
+} from "../../../storage/backup/portableDatabaseStreamRestore";
+import type { PortableDatabaseStreamManifest } from "../../../storage/backup/portableDatabaseStream";
+import { restorePortableDatabaseBranchGraphs } from "../../../storage/sql/portableBranchRestore";
 import type { LocalBackupSource } from "@risuai/backup-core/container/importSource";
 import { BoundedAssetBatchWriter } from "@risuai/backup-core/restore/batch";
 import {
@@ -54,13 +54,13 @@ import {
 } from "@risuai/backup-core/restore/archive";
 import { preparePortableDatabaseForBranchRestore } from "@risuai/backup-core/format/portableBranches";
 import { normalizePortableBackupSnapshot } from "@risuai/backup-core/format/databasePreparation";
-import { formatLocalBackupReadProgress } from "./localBackupProgress";
-import { createLocalBackupAssetBatchWriter } from "./localBackupAssetRestore";
+import { formatLocalBackupReadProgress } from "./progress";
+import { createLocalBackupAssetBatchWriter } from "./assetRestore";
 import {
   reportLocalBackupRestoreProgress,
   selectLocalBackupAssetRestoreMode,
   type LocalBackupSqlStorage,
-} from "./localBackupShared";
+} from "./shared";
 
 const promptTemplateSchema = z.object({
   promptTemplate: z.unknown(),

@@ -1,7 +1,7 @@
 import { downloadFile } from "../../core/globalApi.svelte";
 import { alertNormal } from "../../gui/alert";
 import * as m from "src/paraglide/messages";
-import { createBackupDatabaseSnapshot } from "../../drive/backuplocal";
+import { createBackupDatabaseSnapshot } from "../../drive/backup/local";
 
 export async function exportAsDataset() {
   const db = await createBackupDatabaseSnapshot();

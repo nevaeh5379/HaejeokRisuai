@@ -1,8 +1,8 @@
-import { NodeRestorer, type UploadTransport } from "../../backuplocalNodeRestore";
-import type { RestoreOptions } from "../../backuplocalArchiveRestore";
+import { NodeRestorer, type UploadTransport } from "../local/nodeRestore";
+import type { RestoreOptions } from "../local/archiveRestore";
 import type { LocalBackupSource } from "@risuai/backup-core/container/importSource";
 import { alertClear } from "../../../gui/alert";
-import { reportLocalBackupRestoreProgress } from "../../localBackupShared";
+import { reportLocalBackupRestoreProgress } from "../local/shared";
 
 /**
  * Prepared backup source and restore settings returned by a platform picker.

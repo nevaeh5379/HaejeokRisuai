@@ -38,7 +38,7 @@ import { legacyDatabaseSchema } from "../storage/database/legacyDatabaseSchema";
 import {
   buildPortableLocalBackupDatabase,
   createBackupDatabaseSnapshot,
-} from "./backuplocal";
+} from "./backup/local";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 
 type DriveFile = {
