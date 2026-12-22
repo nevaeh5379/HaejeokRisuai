@@ -157,6 +157,7 @@ jobs:
   publish:
     name: Publish to arch.risuai.dev (Cloudflare R2)
     needs: [prepare, build]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'failure') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -191,8 +192,20 @@ jobs:
           pattern: arch-pkg-*
           path: ${{ runner.temp }}/arch-incoming
 
-      - name: Sync existing repository from Cloudflare R2
+      - name: Check available built Arch packages
+        id: packages
         if: steps.creds.outputs.configured == 'true'
+        shell: bash
+        run: |
+          if find "$RUNNER_TEMP/arch-incoming" -type f -name '*.pkg.tar.zst' | grep -q .; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No built Arch packages were found; skipping R2 publish."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sync existing repository from Cloudflare R2
+        if: steps.creds.outputs.configured == 'true' && steps.packages.outputs.available == 'true'
         shell: bash
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -219,7 +232,7 @@ jobs:
           done
 
       - name: Sign packages and update pacman databases
-        if: steps.creds.outputs.configured == 'true'
+        if: steps.creds.outputs.configured == 'true' && steps.packages.outputs.available == 'true'
         shell: bash
         env:
           ARCH_GPG_PRIVATE_KEY: ${{ secrets.ARCH_GPG_PRIVATE_KEY }}
@@ -322,7 +335,7 @@ jobs:
             '
 
       - name: Upload updated repository to Cloudflare R2
-        if: steps.creds.outputs.configured == 'true'
+        if: steps.creds.outputs.configured == 'true' && steps.packages.outputs.available == 'true'
         shell: bash
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

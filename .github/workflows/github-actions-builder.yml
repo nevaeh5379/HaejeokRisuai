@@ -476,6 +476,7 @@ jobs:
 
   publish-release:
     needs: [prepare-release, publish-tauri, publish-android, publish-termux]
+    if: ${{ !cancelled() && needs.prepare-release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -490,6 +491,11 @@ jobs:
         shell: bash
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" > release.json
+          ASSET_COUNT=$(jq '.assets | length' release.json)
+          if [ "$ASSET_COUNT" -eq 0 ]; then
+            echo "No release assets were uploaded by any platform job; keeping release as draft." >&2
+            exit 1
+          fi
           python3 tooling/release_downloads.py release.json release-body.md "$BUILD_TAG"
           jq -n --rawfile body release-body.md '{body: $body}' > release-body.json
           gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" \
