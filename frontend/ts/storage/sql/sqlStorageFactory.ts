@@ -1,0 +1,573 @@
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+import { z } from "zod";
+import { beginSave } from "./saveActivity.svelte";
+import {
+  notifyAllStorageChanged,
+  notifySettingChanged,
+  notifyStorageChanged,
+  onStorageChanged,
+  type StorageDomain,
+} from "./storageEvents.svelte";
+import { isCapacitor, isTauri, isNodeServer } from "../../core/platform";
+import {
+  releaseStorageReadCaches,
+  wrapWithStorageReadCaches,
+} from "./storageReadCaches";
+import { StorageProfileRepository } from "../runtime/storageProfile";
+import { getLogger } from "@logtape/logtape";
+
+let storageSingleton: ISqlStorage | null = null;
+let storageCreationPromise: Promise<ISqlStorage> | null = null;
+
+const logger = getLogger(["haejeok", "storage"]);
+
+const STORAGE_DOMAINS: readonly StorageDomain[] = [
+  "authorNote",
+  "branch",
+  "character",
+  "chat",
+  "lorebook",
+  "message",
+  "module",
+  "persona",
+  "plugin",
+  "pluginCustomStorage",
+  "preset",
+  "prompt",
+  "script",
+  "setting",
+];
+
+const cacheInvalidatorSchema = z.object({
+  invalidateReadCache: z.function(),
+});
+
+const initErrorReaderSchema = z.object({
+  getLastInitError: z.function(),
+});
+
+const androidE2ERemoteEnvSchema = z.object({
+  VITE_ANDROID_E2E: z.literal("TRUE"),
+  VITE_ANDROID_E2E_REMOTE_URL: z.string(),
+});
+
+/**
+ * Runs a storage mutation while tracking save activity and broadcasting domain invalidation.
+ * 저장 활동을 추적하고 도메인 무효화를 알리면서 저장소 변경 작업을 실행함.
+ */
+async function runTrackedMutation<T>(
+  domain: StorageDomain,
+  method: string,
+  run: () => Promise<T>,
+  settingKey?: string,
+): Promise<T> {
+  const finish = beginSave();
+  try {
+    const result = await run();
+    logger.debug("SQL mutation: {domain}.{method}", { domain, method });
+    if (domain === "setting" && settingKey !== undefined) {
+      notifySettingChanged(settingKey);
+    } else {
+      notifyStorageChanged(domain);
+    }
+    return result;
+  } finally {
+    finish();
+  }
+}
+
+/**
+ * Wraps the `authorNote` domain with mutation tracking.
+ * `authorNote` 도메인에 변경 추적을 적용함.
+ */
+function wrapAuthorNoteDomain(
+  authorNote: ISqlStorage["authorNote"],
+): ISqlStorage["authorNote"] {
+  return {
+    ...authorNote,
+    create: (name, content) =>
+      runTrackedMutation("authorNote", "create", () =>
+        authorNote.create(name, content),
+      ),
+    update: (id, patch) =>
+      runTrackedMutation("authorNote", "update", () =>
+        authorNote.update(id, patch),
+      ),
+    delete: (id) =>
+      runTrackedMutation("authorNote", "delete", () => authorNote.delete(id)),
+    scriptWrite: {
+      ...authorNote.scriptWrite,
+      set: (enabled) =>
+        runTrackedMutation("authorNote", "scriptWrite.set", () =>
+          authorNote.scriptWrite.set(enabled),
+        ),
+    },
+  };
+}
+
+/**
+ * Wraps the `chat` domain and its `folder` subdomain with mutation tracking.
+ * `chat` 도메인 및 `folder` 하위 도메인에 변경 추적을 적용함.
+ */
+function wrapChatDomain(chat: ISqlStorage["chat"]): ISqlStorage["chat"] {
+  return {
+    ...chat,
+    create: (characterId, name, position) =>
+      runTrackedMutation("chat", "create", () =>
+        chat.create(characterId, name, position),
+      ),
+    update: (id, patch) =>
+      runTrackedMutation("chat", "update", () => chat.update(id, patch)),
+    delete: (id) => runTrackedMutation("chat", "delete", () => chat.delete(id)),
+    move: (id, position) =>
+      runTrackedMutation("chat", "move", () => chat.move(id, position)),
+    folder: {
+      ...chat.folder,
+      create: (characterId, name, position) =>
+        runTrackedMutation("chat", "folder.create", () =>
+          chat.folder.create(characterId, name, position),
+        ),
+      update: (characterId, folderId, patch) =>
+        runTrackedMutation("chat", "folder.update", () =>
+          chat.folder.update(characterId, folderId, patch),
+        ),
+      delete: (characterId, folderId) =>
+        runTrackedMutation("chat", "folder.delete", () =>
+          chat.folder.delete(characterId, folderId),
+        ),
+      move: (characterId, folderId, position) =>
+        runTrackedMutation("chat", "folder.move", () =>
+          chat.folder.move(characterId, folderId, position),
+        ),
+    },
+  };
+}
+
+/**
+ * Wraps the `persona` and `preset` domains with mutation tracking.
+ * `persona` 및 `preset` 도메인에 변경 추적을 적용함.
+ */
+function wrapSelectionDomains(inner: ISqlStorage): Pick<ISqlStorage, "persona" | "preset"> {
+  const { persona, preset } = inner;
+  return {
+    persona: {
+      ...persona,
+      create: (name) =>
+        runTrackedMutation("persona", "create", () => persona.create(name)),
+      update: (id, patch) =>
+        runTrackedMutation("persona", "update", () => persona.update(id, patch)),
+      delete: (id) =>
+        runTrackedMutation("persona", "delete", () => persona.delete(id)),
+      move: (id, position) =>
+        runTrackedMutation("persona", "move", () => persona.move(id, position)),
+      active: {
+        ...persona.active,
+        set: (id) =>
+          runTrackedMutation("persona", "active.set", () =>
+            persona.active.set(id),
+          ),
+      },
+    },
+    preset: {
+      ...preset,
+      create: (name) =>
+        runTrackedMutation("preset", "create", () => preset.create(name)),
+      update: (id, patch) =>
+        runTrackedMutation("preset", "update", () => preset.update(id, patch)),
+      delete: (id) =>
+        runTrackedMutation("preset", "delete", () => preset.delete(id)),
+      move: (id, position) =>
+        runTrackedMutation("preset", "move", () => preset.move(id, position)),
+      active: {
+        ...preset.active,
+        set: (id) =>
+          runTrackedMutation("preset", "active.set", () =>
+            preset.active.set(id),
+          ),
+      },
+    },
+  };
+}
+
+/**
+ * Wraps the `plugin` domain and its `script` subdomain with mutation tracking.
+ * `plugin` 도메인 및 `script` 하위 도메인에 변경 추적을 적용함.
+ */
+function wrapPluginDomain(
+  plugin: ISqlStorage["plugin"],
+): ISqlStorage["plugin"] {
+  return {
+    ...plugin,
+    upsert: (item) =>
+      runTrackedMutation("plugin", "upsert", () => plugin.upsert(item)),
+    upsertMany: (items) =>
+      runTrackedMutation("plugin", "upsertMany", () =>
+        plugin.upsertMany(items),
+      ),
+    delete: (id) =>
+      runTrackedMutation("plugin", "delete", () => plugin.delete(id)),
+    deleteMany: (ids) =>
+      runTrackedMutation("plugin", "deleteMany", () => plugin.deleteMany(ids)),
+    setEnabled: (id, enabled) =>
+      runTrackedMutation("plugin", "setEnabled", () =>
+        plugin.setEnabled(id, enabled),
+      ),
+    reorder: (ids) =>
+      runTrackedMutation("plugin", "reorder", () => plugin.reorder(ids)),
+    script: {
+      ...plugin.script,
+      upsert: (script) =>
+        runTrackedMutation("plugin", "script.upsert", () =>
+          plugin.script.upsert(script),
+        ),
+      upsertMany: (scripts) =>
+        runTrackedMutation("plugin", "script.upsertMany", () =>
+          plugin.script.upsertMany(scripts),
+        ),
+    },
+  };
+}
+
+/**
+ * Wraps the `lorebook`, `module`, and `script` domains with mutation tracking.
+ * `lorebook`, `module`, `script` 도메인에 변경 추적을 적용함.
+ */
+function wrapContentDomains(
+  inner: ISqlStorage,
+): Pick<ISqlStorage, "lorebook" | "module" | "script"> {
+  const { lorebook, module, script } = inner;
+  return {
+    lorebook: {
+      ...lorebook,
+      create: (name) =>
+        runTrackedMutation("lorebook", "create", () => lorebook.create(name)),
+      update: (position, patch) =>
+        runTrackedMutation("lorebook", "update", () =>
+          lorebook.update(position, patch),
+        ),
+      delete: (position) =>
+        runTrackedMutation("lorebook", "delete", () => lorebook.delete(position)),
+      move: (position, to) =>
+        runTrackedMutation("lorebook", "move", () => lorebook.move(position, to)),
+    },
+    module: {
+      ...module,
+      create: (name) =>
+        runTrackedMutation("module", "create", () => module.create(name)),
+      update: (id, patch) =>
+        runTrackedMutation("module", "update", () => module.update(id, patch)),
+      delete: (id) =>
+        runTrackedMutation("module", "delete", () => module.delete(id)),
+      move: (id, position) =>
+        runTrackedMutation("module", "move", () => module.move(id, position)),
+    },
+    script: {
+      ...script,
+      create: (value, position) =>
+        runTrackedMutation("script", "create", () =>
+          script.create(value, position),
+        ),
+      update: (position, patch) =>
+        runTrackedMutation("script", "update", () =>
+          script.update(position, patch),
+        ),
+      delete: (position) =>
+        runTrackedMutation("script", "delete", () => script.delete(position)),
+      move: (position, to) =>
+        runTrackedMutation("script", "move", () => script.move(position, to)),
+    },
+  };
+}
+
+/**
+ * Wraps the `branch`, `character`, and `message` domains with mutation tracking.
+ * `branch`, `character`, `message` 도메인에 변경 추적을 적용함.
+ */
+function wrapRecordDomains(
+  inner: ISqlStorage,
+): Pick<ISqlStorage, "branch" | "character" | "message"> {
+  const { branch, character, message } = inner;
+  return {
+    branch: {
+      ...branch,
+      create: (input) =>
+        runTrackedMutation("branch", "create", () => branch.create(input)),
+      activate: (chatId, branchId) =>
+        runTrackedMutation("branch", "activate", () =>
+          branch.activate(chatId, branchId),
+        ),
+    },
+    character: {
+      ...character,
+      create: (name, chaId) =>
+        runTrackedMutation("character", "create", () =>
+          character.create(name, chaId),
+        ),
+      update: (id, patch) =>
+        runTrackedMutation("character", "update", () =>
+          character.update(id, patch),
+        ),
+    },
+    message: {
+      ...message,
+      save: (chatId, msg) =>
+        runTrackedMutation("message", "save", () => message.save(chatId, msg)),
+      delete: (chatId, messageId) =>
+        runTrackedMutation("message", "delete", () =>
+          message.delete(chatId, messageId),
+        ),
+    },
+  };
+}
+
+/**
+ * Wraps the `prompt`, `pluginCustomStorage`, and `setting` domains with mutation tracking.
+ * `prompt`, `pluginCustomStorage`, `setting` 도메인에 변경 추적을 적용함.
+ */
+function wrapKvDomains(
+  inner: ISqlStorage,
+): Pick<ISqlStorage, "prompt" | "pluginCustomStorage" | "setting"> {
+  const { prompt, pluginCustomStorage, setting } = inner;
+  return {
+    prompt: {
+      ...prompt,
+      update: (patch) =>
+        runTrackedMutation("prompt", "update", () => prompt.update(patch)),
+    },
+    pluginCustomStorage: {
+      ...pluginCustomStorage,
+      set: (key, value) =>
+        runTrackedMutation("pluginCustomStorage", "set", () =>
+          pluginCustomStorage.set(key, value),
+        ),
+      delete: (key) =>
+        runTrackedMutation("pluginCustomStorage", "delete", () =>
+          pluginCustomStorage.delete(key),
+        ),
+      clear: () =>
+        runTrackedMutation("pluginCustomStorage", "clear", () =>
+          pluginCustomStorage.clear(),
+        ),
+    },
+    setting: {
+      ...setting,
+      set: (key, value) =>
+        runTrackedMutation(
+          "setting",
+          "set",
+          () => setting.set(key, value),
+          key,
+        ),
+      delete: (key) =>
+        runTrackedMutation("setting", "delete", () => setting.delete(key), key),
+    },
+  };
+}
+
+/**
+ * Attaches optional `getLastInitError` forwarding when exposed by the underlying backend.
+ * 하위 백엔드가 `getLastInitError`를 노출하는 경우 선택적으로 전달 메서드를 연결함.
+ */
+function withOptionalInitErrorReader(
+  inner: ISqlStorage,
+  wrapped: ISqlStorage,
+): ISqlStorage {
+  const parsedErrorReader = initErrorReaderSchema.safeParse(inner);
+  if (!parsedErrorReader.success) return wrapped;
+  const readLastInitError = parsedErrorReader.data.getLastInitError;
+  const result: ISqlStorage & { getLastInitError: () => unknown } = {
+    ...wrapped,
+    getLastInitError: (): unknown => Reflect.apply(readLastInitError, inner, []),
+  };
+  return result;
+}
+
+/**
+ * Wraps an {@link ISqlStorage} instance so domain mutations drive the save
+ * activity indicator and bump lightweight reactive invalidation counters in
+ * {@link storageEvents.svelte.ts}.
+ *
+ * @param inner - Underlying SQL storage driver/RPC client.
+ */
+function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
+  const parsedInvalidator = cacheInvalidatorSchema.safeParse(inner);
+  if (parsedInvalidator.success) {
+    const invalidate = parsedInvalidator.data.invalidateReadCache;
+    for (const domain of STORAGE_DOMAINS) {
+      onStorageChanged(domain, (changedKey) => {
+        Reflect.apply(invalidate, inner, [domain, changedKey]);
+      });
+    }
+  }
+
+  const wrapped: ISqlStorage = {
+    table: inner.table,
+    stats: inner.stats,
+    revision: inner.revision,
+    group: inner.group,
+    coldStorage: inner.coldStorage,
+    restore: inner.restore,
+    assetCatalog: inner.assetCatalog,
+    backendKind: inner.backendKind,
+    isEnabled: () => inner.isEnabled(),
+    getRevision: () => inner.getRevision(),
+    getState: () => inner.getState(),
+    init: () => inner.init(),
+    close: () => inner.close(),
+    getStorageSyncSummary: () => inner.getStorageSyncSummary(),
+    exportSnapshot: () => inner.exportSnapshot(),
+    commit: (commit) => inner.commit(commit),
+    replace: async (database, onProgress) => {
+      const finish = beginSave();
+      try {
+        const result = await inner.replace(database, onProgress);
+        notifyAllStorageChanged();
+        return result;
+      } finally {
+        finish();
+      }
+    },
+    authorNote: wrapAuthorNoteDomain(inner.authorNote),
+    chat: wrapChatDomain(inner.chat),
+    plugin: wrapPluginDomain(inner.plugin),
+    ...wrapSelectionDomains(inner),
+    ...wrapContentDomains(inner),
+    ...wrapRecordDomains(inner),
+    ...wrapKvDomains(inner),
+  };
+
+  return wrapWithStorageReadCaches(withOptionalInitErrorReader(inner, wrapped));
+}
+
+/**
+ * Returns whether the Android E2E remote storage URL is configured.
+ * Android E2E 원격 저장소 URL이 설정되어 있는지 반환함.
+ */
+function hasAndroidE2ERemoteUrl(): boolean {
+  const parsed = androidE2ERemoteEnvSchema.safeParse(import.meta.env);
+  return (
+    parsed.success &&
+    parsed.data.VITE_ANDROID_E2E_REMOTE_URL.trim().length > 0
+  );
+}
+
+/**
+ * Detects whether the configured storage profile requires the node runtime.
+ * 구성된 저장소 프로필이 노드 런타임을 요구하는지 감지함.
+ */
+function isRemoteStorageProfile(): boolean {
+  if (isNodeServer) return true;
+  if (typeof localStorage !== "undefined") {
+    const loaded = new StorageProfileRepository(localStorage).load();
+    if (loaded?.mode === "remote") return true;
+  }
+  return hasAndroidE2ERemoteUrl();
+}
+
+async function createCapacitorSqlStorage(): Promise<ISqlStorage> {
+  const [{ createCapacitorSqliteExecutor }, { SqliteStorage }] =
+    await Promise.all([
+      import("@risuai/drivers/sqlite/adapters/capacitorAdapter"),
+      import("@risuai/drivers/sqlite/storage"),
+    ]);
+  const executor = await createCapacitorSqliteExecutor("risuai-local");
+  const storage = new SqliteStorage(executor, "capacitor-sqlite");
+  await storage.init();
+  return wrapWithStorageEvents(storage);
+}
+
+async function createTauriSqlStorage(): Promise<ISqlStorage> {
+  const [{ createTauriSqliteExecutor }, { SqliteStorage }] =
+    await Promise.all([
+      import("@risuai/drivers/sqlite/adapters/tauriAdapter"),
+      import("@risuai/drivers/sqlite/storage"),
+    ]);
+  const executor = await createTauriSqliteExecutor();
+  const storage = new SqliteStorage(executor, "tauri-sqlite");
+  await storage.init();
+  return wrapWithStorageEvents(storage);
+}
+
+async function createWebSqlStorage(): Promise<ISqlStorage> {
+  const { createWorkerFetchTransport } = await import("../../../api/transport");
+  const { RpcSqlStorage } = await import("../../../api/rpcSqlStorage");
+  const worker = new Worker(
+    new URL(
+      "../../../../backend/runtimes/worker/localSqliteWorker.ts",
+      import.meta.url,
+    ),
+    { type: "module" },
+  );
+  const transport = createWorkerFetchTransport(worker);
+  return wrapWithStorageEvents(
+    new RpcSqlStorage(transport, "web-sqlite", () => worker.terminate()),
+  );
+}
+
+async function createSqlStorage(): Promise<ISqlStorage> {
+  const { forageStorage } = await import("../../core/globalApi.svelte");
+  const { NodeStorage } = await import("../files/nodeStorage");
+  if (forageStorage.realStorage instanceof NodeStorage) {
+    return wrapWithStorageEvents(forageStorage.realStorage.sql);
+  }
+
+  if (isRemoteStorageProfile()) {
+    throw new Error(
+      "Remote SQL storage requires the initialized Node asset storage runtime.",
+    );
+  }
+
+  if (isCapacitor) return await createCapacitorSqlStorage();
+  if (isTauri) return await createTauriSqlStorage();
+  return await createWebSqlStorage();
+}
+
+export async function getSqlStorage(): Promise<ISqlStorage> {
+  if (storageSingleton) return storageSingleton;
+  logger.debug("storageSingleton is null");
+
+  storageCreationPromise ??= createSqlStorage();
+  try {
+    storageSingleton = await storageCreationPromise;
+    return storageSingleton;
+  } finally {
+    storageCreationPromise = null;
+  }
+}
+
+/**
+ * Returns whether the SQL storage singleton has already been initialized.
+ */
+export function hasSqlStorage(): boolean {
+  return storageSingleton !== null;
+}
+
+/**
+ * Returns the initialized SQL storage singleton synchronously.
+ *
+ * @throws Error if {@link getSqlStorage} has not resolved yet.
+ */
+export function getSqlStorageSync(): ISqlStorage {
+  if (!storageSingleton) {
+    throw new Error("SQL storage has not been initialized yet.");
+  }
+  return storageSingleton;
+}
+
+/**
+ * Reset the cached storage instance (used when switching backends, e.g.
+ * after configuring SQL on the Node server).
+ */
+export function resetSqlStorage(): void {
+  releaseStorageReadCaches();
+  storageSingleton = null;
+}
+
+export function setSqlStorageForTesting(storage: ISqlStorage | null): void {
+  if (!storage) {
+    releaseStorageReadCaches();
+    storageSingleton = null;
+    return;
+  }
+  storageSingleton = wrapWithStorageEvents(storage);
+}

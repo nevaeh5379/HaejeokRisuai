@@ -1,0 +1,92 @@
+import { z } from "zod";
+import {
+  SQL_DATABASE_VENDORS,
+  SQL_RUNTIME_STATUSES,
+} from "../../../../../shared/protocol/storageConfig.ts";
+
+export const dbVendorSchema = z.enum(SQL_DATABASE_VENDORS);
+
+const poolMax = z.number().int().positive();
+
+const postgresParamsSchema = z.object({
+  connectionString: z.string(),
+  poolMax,
+});
+
+const oracleParamsSchema = z.object({
+  user: z.string(),
+  password: z.string(),
+  tnsAlias: z.string(),
+  walletPath: z.string().optional(),
+  walletPassword: z.string().optional(),
+  poolMax,
+});
+
+const azureParamsSchema = z.object({
+  server: z.string(),
+  database: z.string(),
+  user: z.string(),
+  password: z.string(),
+  port: z.number().int().positive().default(1433),
+  poolMax,
+});
+
+export const dbVendorConfigSchema = z.discriminatedUnion("vendor", [
+  z.object({ vendor: z.literal("postgres"), params: postgresParamsSchema }),
+  z.object({ vendor: z.literal("oracle"), params: oracleParamsSchema }),
+  z.object({ vendor: z.literal("azure"), params: azureParamsSchema }),
+]);
+
+const migrateSchema = z.boolean().optional().default(false);
+
+export const dbConfigUpdateRequestSchema = z.discriminatedUnion("vendor", [
+  z.object({
+    vendor: z.literal("postgres"),
+    params: postgresParamsSchema,
+    migrate: migrateSchema,
+  }),
+  z.object({
+    vendor: z.literal("oracle"),
+    params: oracleParamsSchema,
+    migrate: migrateSchema,
+  }),
+  z.object({
+    vendor: z.literal("azure"),
+    params: azureParamsSchema,
+    migrate: migrateSchema,
+  }),
+]);
+
+export const dbConfigTestRequestSchema = dbVendorConfigSchema;
+
+export const dbConfigResponseSchema = z.object({
+  success: z.literal(true).optional(),
+  vendor: dbVendorSchema,
+  enabled: z.boolean(),
+  configured: z.boolean(),
+  managedByEnvironment: z.boolean(),
+  revision: z.number().nullable(),
+  initialized: z.boolean(),
+  storedVendor: dbVendorSchema.nullable(),
+  params: z.record(z.string(), z.unknown()),
+  runtime: z.object({
+    status: z.enum(SQL_RUNTIME_STATUSES),
+    vendor: dbVendorSchema,
+    error: z
+      .object({
+        code: z.string(),
+        message: z.string(),
+        hint: z.string().nullable(),
+        operation: z.string(),
+        failedAt: z.string(),
+      })
+      .nullable(),
+    attemptStartedAt: z.string().nullable(),
+    readyAt: z.string().nullable(),
+  }),
+});
+
+export type DbVendorConfig = z.infer<typeof dbVendorConfigSchema>;
+export type DbConfigUpdateRequest = z.infer<typeof dbConfigUpdateRequestSchema>;
+export type DbConfigTestRequest = z.infer<typeof dbConfigTestRequestSchema>;
+export type DbConfigResponse = z.infer<typeof dbConfigResponseSchema>;

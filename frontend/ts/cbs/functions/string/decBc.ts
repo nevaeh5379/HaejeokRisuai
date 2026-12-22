@@ -1,0 +1,22 @@
+import { CbsFunction } from "../../base";
+import type { RegisterCallbackResult } from "../../types";
+
+/**
+ * CBS function `{{decbc}}`.
+ * `{{decbc}}` CBS 함수.
+ */
+export class DecBcCbsFunction extends CbsFunction {
+  readonly name = "decbc";
+  readonly alias = ["displayescapedcurlybracketclose"];
+  readonly description = "Returns a special Unicode character that displays as a closing curly bracket } but won't be parsed as CBS syntax. Used to display literal braces in output.\n\nUsage:: {{decbc}}";
+
+  /**
+   * Runs `{{decbc}}` and returns the result.
+   * `{{decbc}}`을 실행해 결과를 반환함.
+   *
+   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
+   */
+  execute(): RegisterCallbackResult {
+      return "\uE9b9";
+    }
+}

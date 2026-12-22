@@ -2,7 +2,7 @@ name: PR Check
 
 on:
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "develop" ]
 
 concurrency:
   group: pr-check-${{ github.ref }}
@@ -28,117 +28,172 @@ jobs:
         with:
           filters: |
             web:
-              - 'src/**'
-              - 'packages/**'
-              - 'server/**'
+              - 'frontend/**'
+              - 'backend/**'
+              - 'drivers/**'
+              - 'shared/**'
+              - 'tests/**'
               - 'deploy/**'
               - 'tooling/**'
+              - 'index.html'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'tsconfig*.json'
+              - 'eslint.config.ts'
               - 'vite.config.*'
               - 'svelte.config.*'
+              - 'vitest.config.*'
+              - '.github/actions/setup-node-pnpm/**'
               - '.github/workflows/pr-check.yml'
             android:
               - 'android/**'
               - 'capacitor.config.*'
-              - 'src/**'
-              - 'packages/backup-core/**'
-              - 'packages/storage-remote/**'
+              - 'frontend/**'
+              - 'shared/backup/**'
+              - 'shared/protocol/**'
+              - 'shared/storage/**'
+              - 'drivers/**'
               - 'android-e2e/**'
               - 'tooling/android-e2e.ts'
               - 'package.json'
               - 'pnpm-lock.yaml'
+              - '.github/actions/setup-node-pnpm/**'
               - '.github/workflows/pr-check.yml'
             android_e2e:
               - 'android/**'
               - 'android-e2e/**'
               - 'capacitor.config.*'
-              - 'src/ts/drive/backuplocal.ts'
-              - 'src/ts/globalApi.svelte.ts'
-              - 'src/ts/files/capacitorFileWriter.ts'
-              - 'src/ts/bootstrap/**'
-              - 'src/ts/storage/**'
-              - 'src/lib/Setting/**'
-              - 'src/lib/Mobile/**'
-              - 'packages/backup-core/**'
-              - 'packages/storage-remote/**'
+              - 'frontend/ts/drive/backuplocal.ts'
+              - 'frontend/ts/core/globalApi.svelte.ts'
+              - 'frontend/ts/files/capacitorFileWriter.ts'
+              - 'frontend/ts/bootstrap/**'
+              - 'frontend/ts/storage/**'
+              - 'frontend/lib/Setting/**'
+              - 'frontend/lib/Mobile/**'
+              - 'shared/backup/**'
+              - 'shared/protocol/**'
+              - 'shared/storage/**'
+              - 'drivers/**'
               - 'tooling/android-e2e.ts'
               - 'package.json'
               - 'pnpm-lock.yaml'
+              - '.github/actions/setup-node-pnpm/**'
               - '.github/workflows/pr-check.yml'
             tauri:
               - 'src-tauri/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
+              - '.github/actions/setup-node-pnpm/**'
               - '.github/workflows/pr-check.yml'
             e2e:
-              - 'src/**'
-              - 'packages/backup-core/**'
-              - 'packages/storage-remote/**'
-              - 'server/**'
-              - 'e2e/**'
+              - 'frontend/**'
+              - 'backend/**'
+              - 'drivers/**'
+              - 'shared/**'
+              - 'tests/playwright/**'
+              - 'tests/fixtures/**'
               - 'index.html'
               - 'package.json'
               - 'pnpm-lock.yaml'
               - 'playwright.config.ts'
               - 'vite.config.*'
               - 'svelte.config.*'
+              - '.github/actions/setup-node-pnpm/**'
               - '.github/workflows/pr-check.yml'
 
-  web-test:
-    name: Linux / Web & Unit Tests
+  eslint:
+    name: Linux / ESLint
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
     steps:
       - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-node-pnpm
+      - name: Compile i18n messages
+        run: pnpm run i18n:compile
+      - name: Run ESLint
+        run: pnpm exec eslint shared drivers backend frontend
 
-      - name: setup node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
+  typecheck:
+    name: Linux / TypeScript Check (tsc)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-node-pnpm
+      - name: Check backup-core types
+        run: pnpm run check:backup-core
+      - name: Check protocol types
+        run: pnpm run check:protocol
+      - name: Check server types
+        run: pnpm run check:server
 
-      - name: install pnpm
-        shell: bash
-        run: |
-          npm install --global pnpm@12.14.0
-          pnpm --version
+  svelte-check:
+    name: Linux / Svelte Check
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-node-pnpm
+      - name: Compile i18n messages
+        run: pnpm run i18n:compile
+      - name: Run svelte-check
+        run: pnpm exec svelte-check --tsconfig ./tsconfig.json
 
-      - name: Get pnpm store directory
-        id: pnpm-cache
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - uses: actions/cache@v5
-        name: Setup pnpm cache
-        with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: install dependencies
-        run: pnpm install --frozen-lockfile
-
+  build:
+    name: Linux / Build
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Validate Termux deployment scripts
         shell: bash
         run: |
           bash -n deploy/termux/install.sh
           bash -n deploy/termux/haejeok.sh
           python3 tooling/release_downloads_test.py
-
-      - name: Run svelte-check
-        run: pnpm check
-
       - name: Build
         run: pnpm build
 
+  vitest:
+    name: Linux / Vitest
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: risuai
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: risuaitest
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd="pg_isready -U risuai -d risuaitest"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Run unit tests
+        env:
+          TEST_POSTGRES_URL: postgresql://risuai@127.0.0.1:55432/risuaitest
         run: pnpm test
 
   android-test:
@@ -148,59 +203,25 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
     steps:
       - uses: actions/checkout@v6
-
-      - name: setup node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-
       - name: Setup Java 21
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
-
       - name: Setup Android SDK 36
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
-
-      - name: install pnpm
-        shell: bash
-        run: |
-          npm install --global pnpm@12.14.0
-          pnpm --version
-
-      - name: Get pnpm store directory
-        id: pnpm-cache
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - uses: actions/cache@v5
-        name: Setup pnpm cache
-        with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: install dependencies
-        run: pnpm install --frozen-lockfile
-
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Build web assets for Capacitor
         run: pnpm build
-
       - name: Sync Capacitor Android
         run: pnpm exec cap sync android
-
       - name: Run Android backup low-memory test
         run: ./android/gradlew -p android :app:testLowMemoryBackup --no-daemon
-
       - name: Upload Android Test Results
         if: failure()
         uses: actions/upload-artifact@v4
@@ -215,50 +236,21 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
     steps:
       - uses: actions/checkout@v6
-
-      - name: setup node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-
       - name: Setup Java 21
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
-
       - name: Setup Android SDK 36
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
-
-      - name: install pnpm
-        shell: bash
-        run: |
-          npm install --global pnpm@12.14.0
-          pnpm --version
-
-      - name: Get pnpm store directory
-        id: android-e2e-pnpm-cache
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - uses: actions/cache@v5
-        name: Setup pnpm cache
+      - uses: ./.github/actions/setup-node-pnpm
         with:
-          path: ${{ steps.android-e2e-pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-android-e2e-pnpm-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-android-e2e-pnpm-
-
-      - name: install dependencies
-        run: pnpm install --frozen-lockfile
-
+          cache-prefix: android-e2e-pnpm
       - name: Enable KVM acceleration
         shell: bash
         run: |
@@ -271,7 +263,6 @@ jobs:
           ls -l /dev/kvm
           test -r /dev/kvm
           test -w /dev/kvm
-
       - name: Run packaged Android E2E
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -286,7 +277,6 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: pnpm test:e2e:android
-
       - name: Upload Android E2E artifacts
         if: failure()
         uses: actions/upload-artifact@v4
@@ -302,38 +292,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
     steps:
       - uses: actions/checkout@v6
-
-      - name: setup node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-
-      - name: install pnpm
-        shell: bash
-        run: |
-          npm install --global pnpm@12.14.0
-          pnpm --version
-
-      - name: Get pnpm store directory
-        id: pnpm-cache
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - uses: actions/cache@v5
-        name: Setup pnpm cache
-        with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: install dependencies
-        run: pnpm install --frozen-lockfile
-
+      - uses: ./.github/actions/setup-node-pnpm
       # Mirrors src-tauri/tauri.conf.json beforeBuildCommand on a clean
       # checkout, so Publish-time tauribuild failures surface at PR time.
       - name: Tauri beforeBuildCommand (pnpm tauribuild)
@@ -346,10 +307,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
     steps:
       - uses: actions/checkout@v6
-
       - name: install system dependencies (ubuntu)
         run: |
           sudo apt-get update
@@ -359,46 +318,15 @@ jobs:
             librsvg2-dev \
             libssl-dev \
             libxdo-dev
-
       - name: install Rust stable
         uses: dtolnay/rust-toolchain@stable
-
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
-
-      - name: setup node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-
-      - name: install pnpm
-        shell: bash
-        run: |
-          npm install --global pnpm@12.14.0
-          pnpm --version
-
-      - name: Get pnpm store directory
-        id: pnpm-cache
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - uses: actions/cache@v5
-        name: Setup pnpm cache
-        with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: install dependencies
-        run: pnpm install --frozen-lockfile
-
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Tauri info and version mismatch check
         run: pnpm tauri info
-
       - name: Cargo check
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
@@ -409,33 +337,26 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: read
-
     steps:
       - uses: actions/checkout@v6
-
       - name: setup node
         uses: actions/setup-node@v6
         with:
           node-version: 24
-
       - name: install pnpm
         shell: bash
         run: npm install --global pnpm@12.14.0
-
       - name: install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
-
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri -> target
           key: windows-x86_64-pc-windows-msvc
-
       - name: install frontend dependencies
         run: pnpm install --frozen-lockfile
-
       - name: Cargo check
         run: cargo check --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
 
@@ -446,44 +367,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
     steps:
       - uses: actions/checkout@v6
-
-      - name: setup node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-
-      - name: install pnpm
-        shell: bash
-        run: |
-          npm install --global pnpm@12.14.0
-          pnpm --version
-
-      - name: Get pnpm store directory
-        id: pnpm-cache
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-
-      - uses: actions/cache@v5
-        name: Setup pnpm cache
-        with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
-
-      - name: install dependencies
-        run: pnpm install --frozen-lockfile
-
+      - uses: ./.github/actions/setup-node-pnpm
       - name: Install Playwright Chromium & Dependencies
         run: pnpm exec playwright install --with-deps chromium
-
       - name: Run Playwright E2E Tests
         run: pnpm exec playwright test --workers=1
-
       - name: Upload Playwright Test Report
         if: failure()
         uses: actions/upload-artifact@v4
@@ -498,13 +388,25 @@ jobs:
     name: PR Check Status
     runs-on: ubuntu-latest
     permissions: {}
-    needs: [changes, web-test, android-test, android-e2e-test, tauri-check, tauri-windows-check, e2e-test]
+    needs:
+      - changes
+      - eslint
+      - typecheck
+      - svelte-check
+      - build
+      - vitest
+      - android-test
+      - android-e2e-test
+      - tauri-build-check
+      - tauri-check
+      - tauri-windows-check
+      - e2e-test
     if: always()
     steps:
       - name: Verify all checks succeeded or were skipped
         shell: bash
         run: |
-          results="${{ needs.web-test.result }} ${{ needs.android-test.result }} ${{ needs.android-e2e-test.result }} ${{ needs.tauri-check.result }} ${{ needs.tauri-windows-check.result }} ${{ needs.e2e-test.result }}"
+          results="${{ needs.eslint.result }} ${{ needs.typecheck.result }} ${{ needs.svelte-check.result }} ${{ needs.build.result }} ${{ needs.vitest.result }} ${{ needs.android-test.result }} ${{ needs.android-e2e-test.result }} ${{ needs.tauri-build-check.result }} ${{ needs.tauri-check.result }} ${{ needs.tauri-windows-check.result }} ${{ needs.e2e-test.result }}"
           echo "Job results: $results"
           if echo "$results" | grep -qE "failure|cancelled"; then
             echo "One or more PR checks failed or were cancelled."

@@ -99,6 +99,7 @@ public class NativeSqlitePlugin extends Plugin {
                 } catch (Exception error) {
                     Log.w(TAG, "Unable to enable WAL; continuing with SQLite default journal mode", error);
                 }
+                applyLowMemoryPragmas();
                 call.resolve();
             } catch (Exception error) {
                 closeDatabaseQuietly();
@@ -125,12 +126,17 @@ public class NativeSqlitePlugin extends Plugin {
     public void queryStreamOpen(PluginCall call) {
         SqliteQueryStream stream = null;
         String id = UUID.randomUUID().toString();
+        String transactionId = call.getString("transactionId");
         try {
             List<SqlStatement> queries = readStatements(call.getArray("queries"));
             stream = new SqliteQueryStream();
             queryStreams.put(id, stream);
             SqliteQueryStream pending = stream;
-            runWhenTransactionIdle(() -> runQueryStream(pending, queries));
+            if (transactionId != null && !transactionId.isEmpty()) {
+                dbExecutor.execute(() -> runTransactionQueryStream(pending, queries, transactionId));
+            } else {
+                runWhenTransactionIdle(() -> runQueryStream(pending, queries));
+            }
             JSObject result = new JSObject();
             result.put("id", id);
             call.resolve(result);
@@ -173,10 +179,30 @@ public class NativeSqlitePlugin extends Plugin {
     }
 
     private void runQueryStream(SqliteQueryStream stream, List<SqlStatement> queries) {
+        runQueryStreamInternal(stream, queries, null);
+    }
+
+    private void runTransactionQueryStream(
+        SqliteQueryStream stream,
+        List<SqlStatement> queries,
+        String transactionId
+    ) {
+        runQueryStreamInternal(stream, queries, transactionId);
+    }
+
+    private void runQueryStreamInternal(
+        SqliteQueryStream stream,
+        List<SqlStatement> queries,
+        String transactionId
+    ) {
         Exception failure = null;
         try {
             stream.checkCancelled();
-            ensureOpen();
+            if (transactionId != null) {
+                ensureTransaction(transactionId);
+            } else {
+                ensureOpen();
+            }
             BufferedWriter output = stream.writer();
             SqliteQueryJsonWriter writer = new SqliteQueryJsonWriter(output);
             for (int index = 0; index < queries.size(); index++) {
@@ -244,6 +270,7 @@ public class NativeSqlitePlugin extends Plugin {
                 }
                 JSObject result = new JSObject();
                 result.put("statements", statements.size());
+                result.put("changes", queryLastChanges());
                 call.resolve(result);
             } catch (Exception error) {
                 call.reject("Native SQLite batch failed: " + errorMessage(error), error);
@@ -800,6 +827,24 @@ public class NativeSqlitePlugin extends Plugin {
         else db.execSQL(sql, bind.toArray(new Object[0]));
     }
 
+    private long queryLastChanges() {
+        try (Cursor cursor = db.rawQuery("SELECT changes()", null)) {
+            return cursor.moveToFirst() ? cursor.getLong(0) : 0L;
+        }
+    }
+
+    private void applyLowMemoryPragmas() {
+        try {
+            db.execSQL("PRAGMA cache_size = -2000;");
+            db.execSQL("PRAGMA temp_store = FILE;");
+            try (Cursor cursor = db.rawQuery("PRAGMA mmap_size = 0", null)) {
+                cursor.moveToFirst();
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "Unable to apply low-memory SQLite PRAGMAs; continuing with defaults", error);
+        }
+    }
+
     private static List<SqlStatement> readStatements(JSArray array) throws JSONException {
         if (array == null) throw new JSONException("statements is required");
         List<SqlStatement> statements = new ArrayList<>();
@@ -859,18 +904,35 @@ public class NativeSqlitePlugin extends Plugin {
         return "";
     }
 
+    private static boolean mentionsTable(String sql, String table) {
+        return sql.contains("FROM " + table)
+            || sql.contains("JOIN " + table)
+            || sql.contains("INTO " + table)
+            || sql.contains("UPDATE " + table)
+            || sql.contains("DELETE FROM " + table);
+    }
+
     private static String classifyStatement(String sql) {
         if (sql.contains("message_extension_nodes")) return "message metadata";
-        if (sql.contains("INSERT INTO messages") || sql.contains("UPDATE messages")) return "messages";
+        if (mentionsTable(sql, "messages")) return "messages";
         if (sql.contains("chat_extension_nodes")) return "chat metadata";
-        if (sql.contains("INSERT INTO chats") || sql.contains("DELETE FROM chats")) return "chats";
+        if (mentionsTable(sql, "chats")) return "chats";
         if (sql.contains("character_extension_nodes")) return "character metadata";
-        if (sql.contains("INSERT INTO characters") || sql.contains("DELETE FROM characters")) return "characters";
-        if (sql.contains("module_extension_nodes") || sql.contains("module_records")) return "modules";
+        if (mentionsTable(sql, "characters")) return "characters";
+        if (
+            sql.contains("module_extension_nodes")
+            || sql.contains("module_records")
+            || mentionsTable(sql, "modules")
+        ) return "modules";
         if (sql.contains("plugin_extension_nodes") || sql.contains("plugin_records")) return "plugin metadata";
+        if (mentionsTable(sql, "plugins") || mentionsTable(sql, "plugin_scripts")) return "plugins";
         if (sql.contains("bot_presets")) return "presets";
         if (sql.contains("plugin_custom_storage")) return "plugin storage";
-        if (sql.contains("system_settings") || sql.contains("setting_extension_nodes")) return "settings";
+        if (
+            sql.contains("system_settings")
+            || sql.contains("setting_extension_nodes")
+            || mentionsTable(sql, "settings")
+        ) return "settings";
         return "finalizing";
     }
 

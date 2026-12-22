@@ -148,31 +148,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: setup node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-
-      - name: install pnpm
-        shell: bash
-        run: |
-          npm install --global pnpm@12.14.0
-          pnpm --version
-
-      - name: Get pnpm store directory
-        id: pnpm-cache
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
-
-      - name: Setup pnpm cache
-        uses: actions/cache@v5
-        with:
-          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-${{ matrix.settings.target }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ matrix.settings.target }}-pnpm-store-
-            ${{ runner.os }}-pnpm-store-
-
       - name: install dependencies (ubuntu only)
         if: startsWith(matrix.settings.platform, 'ubuntu-')
         run: |
@@ -207,8 +182,9 @@ jobs:
           workspaces: src-tauri -> target
           key: ${{ matrix.settings.platform }}-${{ matrix.settings.target }}
 
-      - name: install frontend dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-node-pnpm
+        with:
+          cache-prefix: ${{ matrix.settings.target }}-pnpm-store
 
       - name: Synchronize Tauri bundle version
         shell: bash
@@ -350,11 +326,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24
-
       - name: Setup Java 21
         uses: actions/setup-java@v5
         with:
@@ -367,28 +338,9 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
-      - name: Install pnpm
-        shell: bash
-        run: |
-          npm install --global pnpm@12.14.0
-          pnpm --version
-
-      - name: Get pnpm store directory
-        id: android-pnpm-cache
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
-
-      - name: Setup pnpm cache
-        uses: actions/cache@v5
+      - uses: ./.github/actions/setup-node-pnpm
         with:
-          path: ${{ steps.android-pnpm-cache.outputs.STORE_PATH }}
-          key: ${{ runner.os }}-android-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-android-pnpm-store-
-            ${{ runner.os }}-pnpm-store-
-
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
+          cache-prefix: android-pnpm-store
 
       - name: Restore Android release keystore
         shell: bash
@@ -487,17 +439,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node
-        uses: actions/setup-node@v6
+      - uses: ./.github/actions/setup-node-pnpm
         with:
-          node-version: 24
-
-      - name: Install pnpm
-        shell: bash
-        run: npm install --global pnpm@12.14.0
-
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
+          cache-prefix: termux-pnpm-store
 
       - name: Build Termux frontend
         env:
@@ -511,8 +455,10 @@ jobs:
           BUILD_TAG: ${{ needs.prepare-release.outputs.build_tag }}
         run: |
           rm -rf .termux-runtime dist-termux
-          mkdir -p .termux-runtime/deploy dist-termux
-          cp -R dist server packages .termux-runtime/
+          mkdir -p .termux-runtime/backend/runtimes .termux-runtime/deploy dist-termux
+          cp -R dist shared drivers .termux-runtime/
+          cp -R backend/api .termux-runtime/backend/
+          cp -R backend/runtimes/node .termux-runtime/backend/runtimes/
           cp -R deploy/termux .termux-runtime/deploy/
           cp LICENSE .termux-runtime/
           cp deploy/termux/runtime-package.json .termux-runtime/package.json

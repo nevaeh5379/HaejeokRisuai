@@ -6,6 +6,10 @@ on:
     types: [completed]
   workflow_dispatch: {}
 
+concurrency:
+  group: docker-build-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   DOCKERHUB_IMAGE: ubfaole9/risuai
   DOCKERHUB_USERNAME: ubfaole9
@@ -26,10 +30,10 @@ jobs:
       commit_sha: ${{ steps.version.outputs.commit_sha }}
 
     steps:
-      - name: Checkout trusted main branch
+      - name: Checkout trusted release commit
         uses: actions/checkout@v6
         with:
-          ref: refs/heads/main
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || 'refs/heads/main' }}
           fetch-depth: 0
 
       - name: Calculate Docker version
@@ -79,7 +83,7 @@ jobs:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push ${{ matrix.arch }} image
+      - name: Build and push ${{ matrix.arch }} image by digest
         shell: bash
         env:
           ARCH: ${{ matrix.arch }}
@@ -90,6 +94,7 @@ jobs:
           VITE_RISU_LEGAL_CONFIGURED: ${{ vars.VITE_RISU_LEGAL_CONFIGURED }}
         run: |
           CACHE_REF="${IMAGE}:buildcache-${ARCH}"
+          METADATA_FILE="${RUNNER_TEMP}/docker-metadata-${ARCH}.json"
           docker buildx build \
             --platform "${PLATFORM}" \
             --build-arg "HAEJEOK_BUILD_NUMBER=${BUILD_NUMBER}" \
@@ -99,8 +104,25 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.ref.name=${IMAGE}" \
             --label "org.opencontainers.image.version=${BUILD_TAG}" \
-            -t "${IMAGE}:${BUILD_TAG}-${ARCH}" \
-            --push .
+            --output "type=image,name=${IMAGE},push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file "${METADATA_FILE}" \
+            .
+
+          DIGEST=$(jq -r '.["containerimage.digest"] // empty' "${METADATA_FILE}")
+          if [[ ! "${DIGEST}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Failed to extract valid image digest for ${ARCH}: ${DIGEST}" >&2
+            exit 1
+          fi
+
+          mkdir -p "${RUNNER_TEMP}/digests"
+          printf '%s\n' "${DIGEST}" > "${RUNNER_TEMP}/digests/${ARCH}.digest"
+
+      - name: Upload ${{ matrix.arch }} image digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/${{ matrix.arch }}.digest
+          retention-days: 1
 
   publish-manifest:
     name: Publish multi-arch manifest
@@ -120,17 +142,34 @@ jobs:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Download image digests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: docker-digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
+
       - name: Publish version and latest manifests
         shell: bash
         env:
           BUILD_TAG: ${{ needs.prepare.outputs.build_tag }}
           IMAGE: ${{ env.DOCKERHUB_IMAGE }}
         run: |
+          AMD64_DIGEST=$(tr -d '\r\n' < "${RUNNER_TEMP}/digests/amd64.digest")
+          ARM64_DIGEST=$(tr -d '\r\n' < "${RUNNER_TEMP}/digests/arm64.digest")
+
+          for digest in "${AMD64_DIGEST}" "${ARM64_DIGEST}"; do
+            if [[ ! "${digest}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "Invalid image digest: ${digest}" >&2
+              exit 1
+            fi
+          done
+
           docker buildx imagetools create \
             --tag "${IMAGE}:${BUILD_TAG}" \
             --tag "${IMAGE}:latest" \
-            "${IMAGE}:${BUILD_TAG}-amd64" \
-            "${IMAGE}:${BUILD_TAG}-arm64"
+            "${IMAGE}@${AMD64_DIGEST}" \
+            "${IMAGE}@${ARM64_DIGEST}"
 
       - name: Inspect published manifest
         shell: bash

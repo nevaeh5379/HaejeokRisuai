@@ -1,0 +1,328 @@
+<script lang="ts">
+    import * as m from "src/paraglide/messages";
+    import TextInput from "src/lib/UI/GUI/TextInput.svelte";
+    import ModelList from "src/lib/UI/ModelList.svelte";
+    import ModuleRequestRules from "./ModuleRequestRules.svelte";
+    import LoreBookList from "src/lib/SideBars/LoreBook/LoreBookList.svelte";
+    import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
+    import { DownloadIcon, FolderPlusIcon, HardDriveUploadIcon, PlusIcon, TrashIcon } from "@lucide/svelte";
+    import RegexList from "src/lib/SideBars/Scripts/RegexList.svelte";
+    import TriggerList from "src/lib/SideBars/Scripts/TriggerList.svelte";
+    import Check from "src/lib/UI/GUI/CheckInput.svelte";
+    import Help from "src/lib/Others/Help.svelte";
+    import TextAreaInput from "src/lib/UI/GUI/TextAreaInput.svelte";
+    import { getFileSrc, saveAsset, downloadFile } from "src/ts/core/globalApi.svelte";
+    import { alertNormal, alertError } from "src/ts/gui/alert";
+    import { exportRegex, importRegex } from "src/ts/process/scripts/scripts";
+    import { selectMultipleFile } from "src/ts/util/util";
+    import { getMimeType } from "src/ts/media";
+    import { parseImportedLorebooks } from "./lorebookImport";
+    
+    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { v4 } from "uuid";
+
+    const settingsKeys = ["useAdditionalAssetsPreview", "enableModuleSubModel"] as const;
+    const settingsDefaults = { useAdditionalAssetsPreview: false, enableModuleSubModel: false };
+    const settingsQuery = createSqlQuery({
+        query: async () => {
+            trackSettingKeys(settingsKeys);
+            const sql = await getSqlStorage();
+            return sql.setting.getMany(settingsKeys);
+        },
+    });
+    const appSettings = $derived({
+        ...settingsDefaults,
+        ...(settingsQuery.data ?? {}),
+    });
+
+    let submenu = $state(0)
+    interface Props {
+        currentModule: RisuModule;
+    }
+
+    let { currentModule = $bindable() }: Props = $props();
+    let assetFileExtensions:string[] = $state([])
+    let assetFilePath:string[] = $state([])
+
+    $effect.pre(() => {
+        if (!appSettings.useAdditionalAssetsPreview) return
+        const assets = currentModule.assets
+        if (!assets) return
+        for (let i = 0; i < assets.length; i++) {
+            const asset = assets[i]
+            if (asset[2]) {
+                assetFileExtensions[i] = asset[2]
+            } else {
+                assetFileExtensions[i] = asset[1].split('.').pop() ?? ''
+            }
+            void getFileSrc(asset[1]).then((filePath) => {
+                assetFilePath[i] = filePath
+            })
+        }
+    })
+
+    function addLorebook(){
+        if(Array.isArray(currentModule.lorebook)){
+            currentModule.lorebook.push({
+                key: '',
+                comment: `New Lore`,
+                content: '',
+                mode: 'normal',
+                insertorder: 100,
+                alwaysActive: false,
+                secondkey: "",
+                selective: false
+            })
+
+            currentModule.lorebook = currentModule.lorebook
+        }
+    }
+
+    function addLorebookFolder(){
+        if(Array.isArray(currentModule.lorebook)){
+            const id = v4()
+            currentModule.lorebook.push({
+                key: '\uf000folder:' + id,
+                comment: `New Folder`,
+                content: '',
+                mode: 'folder',
+                insertorder: 100,
+                alwaysActive: false,
+                secondkey: "",
+                selective: false,
+            })
+
+            currentModule.lorebook = currentModule.lorebook
+        }
+    }
+
+    async function exportLoreBook(){
+        try {
+            const lore = currentModule.lorebook        
+            const stringl = Buffer.from(JSON.stringify({
+                type: 'risu',
+                ver: 1,
+                data: lore
+            }), 'utf-8')
+
+            await downloadFile(`lorebook_export.json`, stringl)
+
+            alertNormal(m.successExport())
+        } catch (error) {
+            void alertError(`${error}`)
+        }
+    }
+
+    async function importLoreBook(){
+        const lore = currentModule.lorebook
+        if(!Array.isArray(lore)) return
+        const lorebook = (await selectMultipleFile(['json', 'lorebook']))
+        if(!lorebook){
+            return
+        }
+        try {
+            for(const f of lorebook){
+                const imported = parseImportedLorebooks(Buffer.from(f.data).toString('utf-8'))
+                lore.push(...imported)
+            }
+        } catch (error) {
+            void alertError(`${error}`)
+        }
+    }
+
+    function addRegex(){
+        if(Array.isArray(currentModule.regex)){
+            currentModule.regex.push({
+                comment: "",
+                in: "",
+                out: "",
+                type: "editinput"
+            })
+
+            currentModule.regex = currentModule.regex
+        }
+    }
+</script>
+
+<div class="flex w-full rounded-md border border-darkborderc mb-4 overflow-x-auto h-16 min-h-16 overflow-y-clip">
+    <button onclick={() => {
+        submenu = 0
+    }} class="p-2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 0}>
+        <span>{m.basicInfo()}</span>
+    </button>
+    <button onclick={() => {
+        currentModule.lorebook ??= []
+        submenu = 1
+    }} class="p2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 1}>
+        <span>{m.loreBook()}</span>
+    </button>
+    <button onclick={() => {
+        currentModule.regex ??= []
+        submenu = 2
+    }} class="p-2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 2}>
+        <span>{m.regexScript()}</span>
+    </button>
+    <button onclick={() => {
+        currentModule.trigger ??= [{
+            comment: "",
+            type: "manual",
+            conditions: [],
+            effect: [{
+                type: "v2Header",
+                code: "",
+                indent: 0
+            }]
+        }, {
+            comment: "New Event",
+            type: 'manual',
+            conditions: [],
+            effect: []
+        }]
+        submenu = 3
+    }} class="p-2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 3}>
+        <span>{m.triggerScript()}</span>
+    </button>
+    <button onclick={() => {
+        currentModule.assets ??= []
+        submenu = 5
+    }} class="p-2 flex-1" class:bg-darkbutton={submenu === 5}>
+        <span>{m.additionalAssets()}</span>
+    </button>
+</div>
+
+{#if submenu === 0}
+    <span>{m.name()}</span>
+    <TextInput bind:value={currentModule.name} className="mt-1"/>
+    <span class="mt-4">{m.description()}</span>
+    <TextInput bind:value={currentModule.description} className="mt-1" size="sm"/>
+    <span class="mt-4">{m.namespace()} <Help key="namespace" /></span>
+    <TextInput bind:value={() => currentModule.namespace ?? "", (value: string) => {
+        currentModule.namespace = value;
+    }} className="mt-1" size="sm"/>
+    {#if appSettings.enableModuleSubModel}
+        <span class="mt-4">{m.moduleSubModel() || m.submodel()} <Help key="moduleSubModel" /></span>
+        <div class="mt-1 flex items-center">
+            <ModelList bind:value={currentModule.subModel} blankable noneText={m.defaultSubModel() || m.none()} noMargin />
+        </div>
+        <ModuleRequestRules bind:currentModule />
+    {/if}
+    <div class="flex items-center mt-4">
+        <Check bind:check={currentModule.hideIcon} name={m.hideChatIcon()}/>
+    </div>
+    <span class="mt-4">{m.customPromptTemplateToggle()} <Help key='customPromptTemplateToggle' /></span>
+    <TextAreaInput bind:value={() => currentModule.customModuleToggle ?? "", (value: string) => {
+        currentModule.customModuleToggle = value;
+    }}/>
+{/if}
+{#if submenu === 1 && (Array.isArray(currentModule.lorebook))}
+    <LoreBookList externalLoreBooks={currentModule.lorebook} />
+    <div class="text-textcolor2 mt-2 flex">
+        <button onclick={() => {addLorebook()}} class="hover:text-textcolor cursor-pointer ml-1">
+            <PlusIcon />
+        </button>
+        <button onclick={() => { void exportLoreBook() }} class="hover:text-textcolor cursor-pointer ml-2">
+            <DownloadIcon />
+        </button>
+        <button onclick={() => {
+            addLorebookFolder()
+        }} class="hover:text-textcolor ml-2  cursor-pointer">
+            <FolderPlusIcon />
+        </button>
+        <button onclick={() => { void importLoreBook() }} class="hover:text-textcolor cursor-pointer ml-2">
+            <HardDriveUploadIcon />
+        </button>
+    </div>
+{/if}
+
+{#if submenu === 2 && (Array.isArray(currentModule.regex))}
+    <TextAreaInput bind:value={() => currentModule.backgroundEmbedding ?? "", (value: string) => {
+        currentModule.backgroundEmbedding = value;
+    }} className="mt-2" placeholder={m.backgroundHTML()} size="sm"/>
+    <RegexList bind:value={currentModule.regex}/>
+    <div class="text-textcolor2 mt-2 flex gap-2">
+        <button class="font-medium cursor-pointer hover:text-green-500" onclick={() => {
+            addRegex()
+        }}><PlusIcon /></button>
+        <button class="font-medium cursor-pointer hover:text-green-500" onclick={() => {
+            void exportRegex(currentModule.regex)
+        }}><DownloadIcon /></button>
+        <button class="font-medium cursor-pointer hover:text-green-500" onclick={async () => {
+            currentModule.regex = await importRegex(currentModule.regex)
+        }}><HardDriveUploadIcon /></button>
+    </div>
+{/if}
+
+{#if submenu === 5 && (Array.isArray(currentModule.assets))}
+    <div class="w-full max-w-full border border-selected rounded-md p-2">
+        <table class="contain w-full max-w-full tabler mt-2">
+            <tbody>
+            <tr>
+                <th class="font-medium">{m.value()}</th>
+                <th class="font-medium cursor-pointer w-10">
+                    <button class="hover:text-green-500" onclick={async () => {
+                        const da = await selectMultipleFile(['png', 'webp', 'mp4', 'mp3', 'gif', 'jpeg', 'jpg', 'ttf', 'otf', 'css', 'webm', 'woff', 'woff2', 'svg', 'avif'])
+                        currentModule.assets = currentModule.assets ?? []
+                        if(!da){
+                            return
+                        }
+                        for(const f of da){
+                            const img = f.data
+                            const name = f.name
+                            const extension = (name.split('.').pop() ?? '').toLowerCase()
+                            const imgp = await saveAsset(img,'', extension)
+                            currentModule.assets.push([name, imgp, extension])
+                            currentModule.assets = currentModule.assets
+                        }
+                    }}>
+                        <PlusIcon />
+                    </button>
+                </th>
+            </tr>
+            {#if currentModule.assets.length === 0}
+                <tr>
+                    <td colspan="3">{m.noData()}</td>
+                </tr>
+            {:else}
+                {#each currentModule.assets as assets, i (i)}
+                    <tr>
+                        <td class="font-medium truncate">
+                            {#if assetFilePath[i] && appSettings.useAdditionalAssetsPreview}
+                                {#if ['mp4', 'webm', 'mkv', 'mov', 'avi'].includes(assetFileExtensions[i])}
+                                    <video controls class="mt-2 px-2 w-full m-1 rounded-md"><source src={assetFilePath[i]} type={getMimeType(assetFileExtensions[i])}></video>
+                                {:else if ['mp3', 'wav', 'ogg', 'flac', 'aac'].includes(assetFileExtensions[i])}
+                                    <audio controls class="mt-2 px-2 w-full h-16 m-1 rounded-md" loop><source src={assetFilePath[i]} type={getMimeType(assetFileExtensions[i])}></audio>
+                                {:else}
+                                    <img src={assetFilePath[i]} class="w-16 h-16 m-1 rounded-md" alt={assets[0]}/>
+                                {/if}
+                            {/if}
+                            <TextInput fullwidth size="sm" marginBottom bind:value={currentModule.assets[i][0]} placeholder="..." />
+                        </td>
+                        
+                        <th class="font-medium cursor-pointer w-10">
+                            <button class="hover:text-green-500" onclick={() => {
+                                let additionalAssets = currentModule.assets
+                                if (!additionalAssets) return
+                                additionalAssets.splice(i, 1)
+                                currentModule.assets = additionalAssets
+                            }}>
+                                <TrashIcon />
+                            </button>
+                        </th>
+                    </tr>
+                {/each}
+            {/if}
+            </tbody>
+        </table>
+    </div>
+{/if}
+
+{#if submenu === 3 && (Array.isArray(currentModule.trigger))}
+    <TriggerList bind:value={currentModule.trigger} lowLevelAble={currentModule.lowLevelAccess} />
+
+    <div class="flex items-center mt-4">
+        <Check bind:check={currentModule.lowLevelAccess} name={m.lowLevelAccess()}/>
+        <span> <Help key="lowLevelAccess" name={m.lowLevelAccess()}/></span>
+    </div>
+{/if}
