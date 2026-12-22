@@ -1,13 +1,11 @@
-import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { CharacterRuntimeFields } from "../character/characterParseFields";
 import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
   DatabaseSettings,
-  groupChat,
   loreBook,
   Message,
 } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import { LLMFormat, LLMProvider, LLMTokenizer, type LLMModel } from "../model/types";
@@ -29,7 +27,7 @@ export type matcherArg = {
   authorNoteContent?: string;
   chatID: number;
   db: SettingsState;
-  chara: CharacterFields | character | string | null;
+  chara: Exclude<CharacterRuntimeFields, { type: "group" }> | string | null;
   rmVar: boolean;
   var?: { [key: string]: string };
   tokenizeAccurate?: boolean;
@@ -82,7 +80,7 @@ export type CBSRegisterArg = {
   registerFunction: (arg: CBSRegisterEntry) => void | Promise<void>;
   getSettings: () => SettingsState;
   getPresetSettings: () => PresetState;
-  getCharacters: () => (CharacterFields | character | groupChat)[];
+  getCharacters: () => CharacterRuntimeFields[];
   getActiveChat: (target?: ChatExecutionTarget) => ActiveChatView | undefined;
   getUserName: (target?: ChatExecutionTarget) => string;
   getPersonaPrompt: (target?: ChatExecutionTarget) => string;
@@ -101,10 +99,10 @@ export type CBSRegisterArg = {
   calcString: (str: string) => number;
   dateTimeFormat: (format: string, timestamp?: number) => string;
   getModules: (
-    character?: CharacterFields | character | groupChat,
+    character?: CharacterRuntimeFields,
   ) => RisuModule[];
   getModuleLorebooks: (
-    character?: CharacterFields | character | groupChat,
+    character?: CharacterRuntimeFields,
     overrideIds?: string[],
     chat?: ChatFields | ActiveChatView,
   ) => loreBook[];

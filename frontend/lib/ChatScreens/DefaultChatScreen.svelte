@@ -14,6 +14,11 @@
     startupPhase,
   } from "../../ts/core/stores.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import {
+    activeCharacterSqlCache,
+    activeChatSqlCache,
+    messagesSqlCache,
+  } from "src/ts/storage/sql/chatScreenQueryCaches";
   import { setChatScreenContext } from "./chatScreenContext.svelte";
   import { syncActiveParserRoom } from "src/ts/parser/parser.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -42,7 +47,7 @@
   } from "src/ts/chat/chatLoadPages";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { getCharImage } from "../../ts/character/image";
-  import { createSimpleCharacter } from "../../ts/character/convert";
+  import { createCharacterParseFields } from "../../ts/character/convert";
   import { sleep } from "../../ts/util/util";
   import { getActiveOnboarding, isOnboardingPending } from "src/ts/character/onboarding";
   import {
@@ -126,8 +131,8 @@
   });
   const sharedChatSettings = $derived(mergeChatSettings(sharedSettingsQuery.data));
   const sharedChatBodySettings = $derived(mergeChatBodySettings(sharedSettingsQuery.data));
-  const activeCharacterQuery = createSqlQuery({ domains: ["character"], query: readActiveCharacter });
-  const activeChatQuery = createSqlQuery({ domains: ["chat"], query: readActiveChat });
+  const activeCharacterQuery = createSqlQuery({ domains: ["character"], query: readActiveCharacter, cache: activeCharacterSqlCache() });
+  const activeChatQuery = createSqlQuery({ domains: ["chat"], query: readActiveChat, cache: activeChatSqlCache() });
   setChatScreenContext({
     get character() { return activeCharacterQuery.data ?? null; },
     get chat() { return activeChatQuery.data ?? null; },
@@ -142,6 +147,7 @@
       const sql = await getSqlStorage();
       return sql.message.list(chatId, { mode: "full" });
     },
+    cache: messagesSqlCache(),
   });
   $effect(() => {
     syncActiveParserRoom({
@@ -835,7 +841,7 @@
           {#if (readingFromBeginning || currentChat.length <= loadPages) && currentChat.length >= 0}
             {#if !isGroupCharacterLike(currentCharacter)}
               <Chat
-                character={createSimpleCharacter(currentCharacter)}
+                character={createCharacterParseFields(currentCharacter)}
                 name={currentCharacter.name}
                 message={getSelectedFirstMessage(
                   currentCharacter.firstMessage,

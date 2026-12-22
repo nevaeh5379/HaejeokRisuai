@@ -1,3 +1,4 @@
+import type { CharacterRuntimeFields } from "../../character/characterParseFields";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { get } from "svelte/store";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -53,7 +54,7 @@ export async function stableDiff(
   const rq = await requestChatData(
     {
       formated: promptbody,
-      currentChar: currentChar,
+      currentChar: "utilityBot" in currentChar ? currentChar : undefined,
       triggerTarget: chatTarget,
       temperature: 0.2,
       maxTokens: 300,
@@ -94,7 +95,7 @@ export async function stableDiff(
  */
 type GenerateAIImageArgs = [
   genPrompt: string,
-  currentChar: CharacterFields | character,
+  currentChar: CharacterRuntimeFields,
   neg: string,
   returnSdData: string,
   options?: ImageGenerationOptions,

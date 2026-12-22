@@ -5,7 +5,7 @@
   import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
   import { displayController } from "src/ts/chatRender";
   import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-  import type { simpleCharacterArgument } from "../../ts/parser/parser.svelte";
+  import type { CharacterRuntimeFields } from "../../ts/character/characterParseFields";
   import type {
     Message,
     MessageGenerationInfo,
@@ -25,7 +25,7 @@
   interface Props {
     message: string;
     name: string;
-    character: simpleCharacterArgument | string | null;
+    character: CharacterRuntimeFields | string | null;
     firstMessage: boolean;
     scriptIdx: number;
     idx: number;

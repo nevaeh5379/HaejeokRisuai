@@ -2,26 +2,21 @@ import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
-  groupChat,
   Message,
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { LuaEngine } from "wasmoon";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import type { simpleCharacterArgument } from "../../parser/parser.svelte";
+import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { CharacterRuntimeFields } from "../../character/characterParseFields";
 import type { Mutex } from "../../util/mutex";
 
 export type Chat = ChatFields & { message: Message[] };
 
-export type ScriptingCharacterInput =
-  | CharacterFields
-  | character
-  | groupChat
-  | simpleCharacterArgument;
+export type ScriptingCharacterInput = CharacterRuntimeFields;
 
-export type ResolvedScriptingCharacter = CharacterFields | character | groupChat;
+export type ResolvedScriptingCharacter = CharacterRuntimeFields;
 
 export interface ScriptingEngineState {
   code?: string;
@@ -38,6 +33,7 @@ export interface ScriptingEngineState {
   setVar?: (key: string, value: string) => boolean | void;
   getVar?: (key: string) => string;
   messagesMutated?: boolean;
+  chatFieldsMutated?: boolean;
   stopSending?: boolean;
   subModel?: string;
   sourceModuleId?: string;

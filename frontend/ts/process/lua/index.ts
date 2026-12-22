@@ -1,4 +1,6 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { SqlReadCache } from "src/ts/storage/sql/sqlReadCache";
+import { onStorageChanged } from "src/ts/storage/sql/storageEvents.svelte";
 import {
   acquireScriptingEngineState,
   ensureLuaFactory,
@@ -50,17 +52,31 @@ function collectMessageIds(chat: ScriptedExecution["chat"]): string[] {
  * @param arg - Script invocation arguments. 스크립트 실행 인자.
  * @returns Execution context ready for the mutex run. 뮤텍스 실행 준비가 된 컨텍스트.
  */
+const lowSpecModeCache = new SqlReadCache<string, boolean>({ maxEntries: 1 });
+
+onStorageChanged("setting", (changedKey) => {
+  if (!changedKey || changedKey === "lowSpecMode") {
+    lowSpecModeCache.invalidateTag("setting:lowSpecMode");
+  }
+});
+
+async function readLowSpecMode(
+  sql: Awaited<ReturnType<typeof getSqlStorage>>,
+): Promise<boolean> {
+  return lowSpecModeCache.get("lowSpecMode", {
+    tags: ["setting:lowSpecMode"],
+    load: async () => (await sql.setting.get("lowSpecMode")) === true,
+  });
+}
+
 async function createExecution(
   code: string,
   arg: RunScriptedArg,
 ): Promise<ScriptedExecution> {
   const sql = await getSqlStorage();
-  const char =
-    arg.char && arg.char.type !== "simple"
-      ? arg.char
-      : await loadActiveScriptingCharacter(sql);
+  const char = arg.char ?? (await loadActiveScriptingCharacter(sql));
   const chat = arg.chat ?? (await getActiveChatView(sql));
-  const lowSpecMode = (await sql.setting.get("lowSpecMode")) === true;
+  const lowSpecMode = await readLowSpecMode(sql);
   const maxEngineEntries = lowSpecMode ? 4 : 8;
   const mode = arg.mode ?? "manual";
   await ensureLuaFactory();

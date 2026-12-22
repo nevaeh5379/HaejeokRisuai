@@ -1,4 +1,5 @@
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { CharacterParseFields } from "../character/characterParseFields";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ParserSettingsView } from "./parserState.svelte";
 import {
@@ -17,7 +18,6 @@ import {
   resetAssetsCache,
   type AssetPathEntry,
   type AssetPaths,
-  type simpleCharacterArgument,
 } from "./parserState.svelte";
 
 export const assetRegex =
@@ -27,7 +27,7 @@ const imageCBS = ["img", "image", "emotion", "asset", "bg", "raw", "path"];
 const videoExtensions = ["mp4", "webm", "avi", "m4p", "m4v"];
 
 type AdditionalAssetOptions = {
-  char: simpleCharacterArgument | character | CharacterFields;
+  char: CharacterParseFields | character | CharacterFields;
   mode: "normal" | "back";
   chatId: number;
   settings: ParserSettingsView;
@@ -40,7 +40,7 @@ type AssetTokenState = {
 
 type AssetTokenContext = {
   caches: { assets: AssetPaths; emos: AssetPaths };
-  char: simpleCharacterArgument | character | CharacterFields;
+  char: CharacterParseFields | character | CharacterFields;
   mode: "normal" | "back";
   chatId: number;
   settings: ParserSettingsView;
@@ -267,7 +267,7 @@ async function resolveAssetToken(
  */
 async function replaceSourceTokens(
   data: string,
-  char: simpleCharacterArgument | character | CharacterFields,
+  char: CharacterParseFields | character | CharacterFields,
 ): Promise<string> {
   const charImage = "image" in char ? char.image : undefined;
   let result = data.replace(
@@ -335,7 +335,7 @@ export async function parseAdditionalAssets(
 }
 
 function getClosestMatch(
-  char: simpleCharacterArgument | character | CharacterFields,
+  char: CharacterParseFields | character | CharacterFields,
   name: string,
   assetPaths: AssetPaths,
   assetMaxDifference: number,

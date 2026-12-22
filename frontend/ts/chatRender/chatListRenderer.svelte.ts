@@ -4,14 +4,12 @@ import Chat from "src/lib/ChatScreens/Chat.svelte";
 import { getCharImage } from "src/ts/character/image";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import type {
-  simpleCharacterArgument,
-} from "src/ts/parser/parserState.svelte";
+import {
+  projectCharacterParseFields,
+  readCharacterParseFields,
+  type CharacterParseFields,
+} from "src/ts/character/characterParseFields";
 import { z } from "zod";
-import type {
-  customscript,
-  triggerscript,
-} from "@risuai/protocol/domain/database.ts";
 
 const chatInstanceHostSchema = z.object({
   updateStreamingDisplay: z.function(),
@@ -36,25 +34,6 @@ import type {
 } from "./types";
 
 /**
- * Character fields loaded from SQL storage used to build the simple character
- * argument passed to `Chat.svelte`.
- * `Chat.svelte`에 전달할 심플 캐릭터 인자를 생성하는 데 쓰이는 SQL 저장소
- * 캐릭터 필드.
- */
-interface SimpleCharacterFields {
-  type?: string;
-  image?: string;
-  name?: string;
-  largePortrait?: boolean;
-  customscript: customscript[];
-  chaId: string;
-  additionalAssets?: [string, string, string][];
-  virtualscript?: string;
-  emotionImages?: [string, string][];
-  triggerscript?: triggerscript[];
-}
-
-/**
  * Render inputs shared by every message entry of one sync pass.
  * 한 번의 동기화 패스의 모든 메시지 항목이 공유하는 렌더링 입력값.
  */
@@ -64,7 +43,7 @@ interface ChatRenderContext {
   currentUsername: string;
   userImage: Promise<string>;
   charImage: Promise<string>;
-  simpleChar: simpleCharacterArgument | null;
+  parseCharacter: CharacterParseFields | null;
   characterName: string;
   characterLargePortrait: boolean;
   userIconPortrait: boolean | undefined;
@@ -75,30 +54,6 @@ interface ChatRenderContext {
   loadEnd: number;
   onReroll: (messageIndex?: number) => void | Promise<void>;
   unReroll: (messageIndex?: number) => void | Promise<void>;
-}
-
-/**
- * Builds the simple character argument for `Chat.svelte` when the loaded
- * character is a script character.
- * 불러온 캐릭터가 스크립트 캐릭터일 때 `Chat.svelte`용 심플 캐릭터 인자를
- * 생성함.
- *
- * @param characterFields - Character fields loaded from SQL storage. SQL 저장소에서 불러온 캐릭터 필드.
- * @returns Simple character argument or `null`. 심플 캐릭터 인자 또는 `null`.
- */
-function buildSimpleCharacter(
-  characterFields: SimpleCharacterFields | null,
-): simpleCharacterArgument | null {
-  if (!characterFields || characterFields.type !== "character") return null;
-  return {
-    type: "simple",
-    customscript: characterFields.customscript,
-    chaId: characterFields.chaId,
-    additionalAssets: characterFields.additionalAssets,
-    virtualscript: characterFields.virtualscript,
-    emotionImages: characterFields.emotionImages,
-    triggerscript: characterFields.triggerscript,
-  };
 }
 
 /**
@@ -386,7 +341,7 @@ export class ChatListRenderer {
       currentUsername,
       userImage,
       charImage,
-      simpleChar: buildSimpleCharacter(characterFields),
+      parseCharacter: characterFields,
       characterName: characterFields?.name ?? "",
       characterLargePortrait: characterFields?.largePortrait ?? false,
       userIconPortrait,
@@ -411,7 +366,7 @@ export class ChatListRenderer {
    */
   private async loadSqlRecords(input: ChatListSyncInput): Promise<{
     settings: { streamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode };
-    characterFields: SimpleCharacterFields | null;
+    characterFields: CharacterParseFields | null;
     chatFields: {
       isStreaming?: boolean;
       activeStreamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode;
@@ -427,7 +382,9 @@ export class ChatListRenderer {
           streamingDisplayOptimizationMode:
             input.streamingDisplayOptimizationMode,
         },
-        characterFields: input.character,
+        characterFields: input.character
+          ? projectCharacterParseFields(input.character)
+          : null,
         chatFields: input.chat,
       };
     }
@@ -453,25 +410,17 @@ export class ChatListRenderer {
   }
 
   private async readCharacterFields(
-    sql: Awaited<ReturnType<typeof getSqlStorage>>,
+    _sql: Awaited<ReturnType<typeof getSqlStorage>>,
     input: ChatListSyncInput,
-  ): Promise<SimpleCharacterFields | null> {
-    if (input.character !== undefined) return input.character;
+  ): Promise<CharacterParseFields | null> {
+    if (input.character !== undefined) {
+      return input.character
+        ? projectCharacterParseFields(input.character)
+        : null;
+    }
     const chaId = activeSelection.chaId;
     if (!chaId) return null;
-    return sql.character.read(
-      chaId,
-      "type",
-      "image",
-      "largePortrait",
-      "name",
-      "customscript",
-      "chaId",
-      "additionalAssets",
-      "virtualscript",
-      "emotionImages",
-      "triggerscript",
-    );
+    return readCharacterParseFields(chaId);
   }
 
   private async readChatFields(
@@ -581,7 +530,7 @@ export class ChatListRenderer {
         onReroll: context.onReroll,
         unReroll: context.unReroll,
         rerollIcon: signature.rerollIcon,
-        character: context.simpleChar,
+        character: context.parseCharacter,
         largePortrait: signature.largePortrait,
         messageGenerationInfo: message.generationInfo,
         role: message.role,

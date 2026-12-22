@@ -1,15 +1,10 @@
 import { z } from "zod";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
-import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
-import type {
-  groupChat,
-  triggerscript,
-} from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { triggerscript } from "@risuai/protocol/domain/database.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { RisuModule } from "../../../../shared/protocol/domain/modules.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import type { simpleCharacterArgument } from "../../parser/parser.svelte";
+import type { CharacterRuntimeFields } from "../../character/characterParseFields";
 import {
   getModuleTriggers,
   resolveModuleTriggersFromModules,
@@ -64,11 +59,7 @@ type RunnableTrigger = {
   sandboxModuleIds?: string[];
 };
 
-type TriggerCharacter =
-  | CharacterFields
-  | character
-  | groupChat
-  | simpleCharacterArgument;
+type TriggerCharacter = CharacterRuntimeFields;
 
 type TriggerRuntime = {
   chat?: Chat;
@@ -164,7 +155,7 @@ function collectTriggers(
 ): RunnableTrigger[] {
   if (char.type === "group") return [...moduleTriggers];
   const triggers: RunnableTrigger[] = [];
-  for (const raw of char.triggerscript ?? []) {
+  for (const raw of char.triggerscript) {
     const parsed = parseRawTrigger(raw, lowLevelAccess);
     if (parsed) triggers.push(parsed);
   }
@@ -193,7 +184,7 @@ async function loadTriggerRuntime(
     !chatTarget || activeSelection.chatId === chatTarget.chatId
       ? await getActiveChatView()
       : undefined;
-  const moduleCharacter = char.type === "simple" ? targetCharacter : char;
+  const moduleCharacter = "utilityBot" in char ? char : targetCharacter;
   const moduleTriggers = await getModuleTriggers(
     moduleCharacter,
     undefined,
@@ -333,7 +324,7 @@ async function loadEditTriggerRuntime(
   }
 
   const moduleTriggers = await getModuleTriggers(
-    char.type === "simple" ? undefined : char,
+    "utilityBot" in char ? char : undefined,
     undefined,
     undefined,
     { onePerModule: true },
@@ -439,7 +430,7 @@ export async function runLuaInteractionTrigger(
 
   const runtime = await loadTriggerRuntime(char, chatTarget, false);
   const lowLevelAccess =
-    char.type !== "simple" ? (char.lowLevelAccess ?? false) : false;
+    char.lowLevelAccess ?? false;
   const triggers = collectTriggers(
     char,
     runtime.moduleTriggers,
@@ -480,7 +471,7 @@ export async function runLuaInteractionTrigger(
  * Lua 버튼 클릭 상호작용 트리거를 실행하는 편의 래퍼 함수.
  */
 export function runLuaButtonTrigger(
-  char: character | groupChat | simpleCharacterArgument,
+  char: CharacterRuntimeFields,
   data: string,
   chatTarget?: ChatExecutionTarget,
 ) {

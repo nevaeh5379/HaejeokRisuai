@@ -70,6 +70,7 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
         parsedOptions.data,
       );
       currentChat.localLore = newLocalLoreBooks;
+      ctx.state.chatFieldsMutated = true;
       const chatId = activeSelection.chatId;
       if (chatId) {
         const sql = await getSqlStorage();

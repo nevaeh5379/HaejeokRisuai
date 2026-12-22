@@ -1,22 +1,18 @@
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { InFlightGroup } from "src/ts/storage/sql/inFlight";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
   onStorageChanged,
   storageVersion,
 } from "src/ts/storage/sql/storageEvents.svelte";
+import { SqlReadCache } from "src/ts/storage/sql/sqlReadCache";
 import { isCapacitor } from "src/ts/core/platform";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type {
-  customscript,
   DatabaseSettings,
-  groupChat,
   Message,
-  triggerscript,
 } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { CharacterRuntimeFields } from "../character/characterParseFields";
 import {
   createPresetSettings,
   type PresetSettings,
@@ -66,11 +62,7 @@ export type ParserModuleLorebooks = Awaited<
 
 let activeParserSettings: ParserSettingsView | undefined;
 let activeParserPreset: PresetSettings | undefined;
-let activeParserCharacter:
-  | CharacterFields
-  | character
-  | groupChat
-  | null = null;
+let activeParserCharacter: CharacterRuntimeFields | null = null;
 let activeParserChat: ChatFields | ActiveChatView | undefined;
 let activeParserMessages: Message[] | undefined;
 let activeParserUserName = "User";
@@ -78,7 +70,7 @@ let activeParserPersonaPrompt = "";
 let activeParserModules: ParserModules = [];
 let activeParserModuleLorebooks: ParserModuleLorebooks = [];
 let syncedActiveCharacter = $state<
-  CharacterFields | character | groupChat | undefined
+  CharacterRuntimeFields | undefined
 >(undefined);
 let syncedActiveChat = $state<ActiveChatView | undefined>(undefined);
 
@@ -94,7 +86,7 @@ let syncedActiveChat = $state<ActiveChatView | undefined>(undefined);
  */
 export function syncActiveParserRoom(
   room: {
-    character?: CharacterFields | character | groupChat | null;
+    character?: CharacterRuntimeFields | null;
     chat?: ChatFields | null;
     messages?: Message[] | null;
   } | null,
@@ -339,13 +331,12 @@ const PARSER_SETTING_KEYS = [
   "chatParserCacheEntries",
 ] as const;
 
-const parserSettingsInFlight = new InFlightGroup<
-  string,
-  ParserSettingsView
->();
+const parserSettingsCache = new SqlReadCache<string, ParserSettingsView>({
+  maxEntries: 2,
+});
 
 onStorageChanged("setting", () => {
-  parserSettingsInFlight.clear();
+  parserSettingsCache.invalidatePrefix("setting:");
 });
 
 /**
@@ -357,10 +348,13 @@ onStorageChanged("setting", () => {
  * @returns Complete parser settings snapshot. 완성된 파서 설정 스냅샷.
  */
 export async function loadParserSettings(): Promise<ParserSettingsView> {
-  return parserSettingsInFlight.run("parser-settings", async () => {
-    const sql = await getSqlStorage();
-    const loaded = await sql.setting.getMany(PARSER_SETTING_KEYS);
-    return { ...DEFAULT_PARSER_SETTINGS, ...loaded };
+  return parserSettingsCache.get("parser-settings", {
+    tags: ["setting:parser-settings"],
+    load: async () => {
+      const sql = await getSqlStorage();
+      const loaded = await sql.setting.getMany(PARSER_SETTING_KEYS);
+      return { ...DEFAULT_PARSER_SETTINGS, ...loaded };
+    },
   });
 }
 
@@ -371,7 +365,7 @@ export async function loadParserSettings(): Promise<ParserSettingsView> {
 export type ParserContextSnapshot = {
   settings: ParserSettingsView | undefined;
   preset: PresetSettings | undefined;
-  character: CharacterFields | character | groupChat | null;
+  character: CharacterRuntimeFields | null;
   chat: ChatFields | ActiveChatView | undefined;
   messages: Message[] | undefined;
   userName: string;
@@ -425,7 +419,7 @@ export function restoreParserContext(snapshot: ParserContextSnapshot): void {
  * @param chara - Candidate character value. 후보 캐릭터 값.
  */
 function applyCharaOverride(
-  chara: string | character | groupChat | CharacterFields | null | undefined,
+  chara: string | CharacterRuntimeFields | null | undefined,
 ): void {
   if (chara && typeof chara !== "string") {
     activeParserCharacter = chara;
@@ -441,7 +435,7 @@ function applyCharaOverride(
 export function overrideParserContext(overrides: {
   db?: ParserSettingsView;
   presetSettings?: PresetSettings;
-  chara?: string | character | groupChat | CharacterFields | null;
+  chara?: string | CharacterRuntimeFields | null;
   chat?: ChatFields | ActiveChatView;
   messages?: Message[];
   userName?: string;
@@ -472,7 +466,7 @@ export function overrideParserContext(overrides: {
  *
  * @returns Active or synced character. 활성 또는 동기화된 캐릭터.
  */
-export function currentParserCharacter(): CharacterFields | character | groupChat | null {
+export function currentParserCharacter(): CharacterRuntimeFields | null {
   return activeParserCharacter ?? syncedActiveCharacter ?? null;
 }
 
@@ -669,16 +663,6 @@ $effect.root(() => {
     })();
   });
 });
-
-export interface simpleCharacterArgument {
-  type: "simple";
-  additionalAssets?: [string, string, string][];
-  customscript: customscript[];
-  chaId: string;
-  virtualscript?: string;
-  emotionImages?: [string, string][];
-  triggerscript?: triggerscript[];
-}
 
 export type CbsConditions = {
   firstmsg?: boolean;

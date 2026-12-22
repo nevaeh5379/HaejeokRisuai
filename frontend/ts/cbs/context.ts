@@ -1,8 +1,7 @@
-import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { CharacterRuntimeFields } from "../character/characterParseFields";
 import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-import type { groupChat, loreBook } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { loreBook } from "@risuai/protocol/domain/database.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { LLMModel } from "../model/modellist";
 import type { ChatExecutionTarget } from "../process/request/requestContracts";
@@ -15,7 +14,7 @@ import type {
 } from "./types";
 
 export type CbsRoomInfo = {
-  room: CharacterFields | character | undefined;
+  room: Exclude<CharacterRuntimeFields, { type: "group" }> | undefined;
   chat: ActiveChatView | undefined;
   characterIndex: number;
   chatIndex: number;
@@ -84,7 +83,7 @@ export class CbsContext {
    *
    * @returns Array of characters or group chats. 캐릭터 또는 그룹 채팅 배열.
    */
-  getCharacters(): (CharacterFields | character | groupChat)[] {
+  getCharacters(): CharacterRuntimeFields[] {
     return this.host.getCharacters();
   }
 
@@ -233,7 +232,7 @@ export class CbsContext {
    * @returns List of active modules. 활성화된 모듈 목록.
    */
   getModules(
-    character?: CharacterFields | character | groupChat,
+    character?: CharacterRuntimeFields,
   ): RisuModule[] {
     return this.host.getModules(character);
   }
@@ -248,7 +247,7 @@ export class CbsContext {
    * @returns List of lorebook entries. 로어북 항목 목록.
    */
   getModuleLorebooks(
-    character?: CharacterFields | character | groupChat,
+    character?: CharacterRuntimeFields,
     overrideIds?: string[],
     chat?: ChatFields | ActiveChatView,
   ): loreBook[] {
@@ -308,7 +307,7 @@ export class CbsContext {
    */
   getRoom(matcherArg: matcherArg): CbsRoomInfo {
     const fallbackChar = this.host.getCharacters().at(0);
-    let room: CharacterFields | character | undefined;
+    let room: Exclude<CharacterRuntimeFields, { type: "group" }> | undefined;
     const chara = matcherArg.chara;
     if (chara && typeof chara !== "string") {
       room = chara;
@@ -333,7 +332,7 @@ export class CbsContext {
    */
   getSpeaker(
     matcherArg: matcherArg,
-  ): CharacterFields | character | undefined {
+  ): Exclude<CharacterRuntimeFields, { type: "group" }> | undefined {
     if (matcherArg.chara && typeof matcherArg.chara !== "string") {
       return matcherArg.chara;
     }

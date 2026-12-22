@@ -7,7 +7,7 @@
     import { getUserName, getUserIcon } from "src/ts/util/util";
     import { findCharacterbyId } from "src/ts/character/lookup";
     import { bookmarkListOpen, ScrollToMessageStore } from "src/ts/core/stores.svelte";
-    import { createSimpleCharacter } from "src/ts/character/convert";
+    import { createCharacterParseFields } from "src/ts/character/convert";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -51,7 +51,7 @@
         },
     });
     let chara = $derived(characterQuery.data ?? null);
-    const simpleChar = $derived(createSimpleCharacter(chara));
+    const simpleChar = $derived(createCharacterParseFields(chara));
 
     let userName = $state("");
     $effect(() => {

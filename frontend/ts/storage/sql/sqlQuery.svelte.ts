@@ -2,15 +2,31 @@ import {
   storageVersion,
   type StorageDomain,
 } from "./storageEvents.svelte";
+import type { SqlReadCache } from "./sqlReadCache";
 
 /**
  * @typeParam T - Unwrapped value type returned by `query` (without `Promise<>`), which becomes the type of `data` (`T | undefined`). For example, if `query` returns `Promise<SqlChatListItem[]>`, `T` is `SqlChatListItem[]`. `query`가 반환하는 실제 값의 타입(`Promise<>` 제외)이며, `data`의 타입(`T | undefined`)이 됨. 예를 들어 `query`가 `Promise<SqlChatListItem[]>`를 반환하면 `T`는 `SqlChatListItem[]`.
  */
+export type SqlQuerySharedCache<T> = {
+  /** Shared read cache instance. 공유 읽기 캐시 인스턴스. */
+  store: SqlReadCache<string, T>;
+  /** Builds the cache key for the current query parameters. 현재 조회 매개변수의 캐시 키를 생성함. */
+  key: () => string;
+  /** Dependency tags invalidated by storage events. 저장소 이벤트로 무효화할 의존 태그. */
+  tags: readonly string[] | (() => readonly string[]);
+};
+
 export type SqlQueryOptions<T> = {
   /** Async function that fetches the data. 데이터를 조회하는 비동기 함수. */
   query: () => Promise<T>;
   /** Storage domains that trigger a re-run when mutated. 변경 시 쿼리를 다시 실행할 저장소 도메인 목록. */
   domains?: readonly StorageDomain[];
+  /**
+   * Optional shared cache adapter. When supplied, identical keys share one
+   * cached result and one in-flight request across components.
+   * 선택적 공유 캐시 어댑터. 지정하면 동일 키의 결과와 진행 중 요청을 컴포넌트 간에 공유함.
+   */
+  cache?: SqlQuerySharedCache<T>;
 };
 
 /**
@@ -95,7 +111,14 @@ export function createSqlQuery<T>(options: SqlQueryOptions<T>): SqlQuery<T> {
 
     void (async () => {
       try {
-        const value = await query();
+        const value = options.cache
+          ? await options.cache.store.get(options.cache.key(), {
+              tags: typeof options.cache.tags === "function"
+                ? options.cache.tags()
+                : options.cache.tags,
+              load: query,
+            })
+          : await query();
         if (capturedGeneration !== generation || seq !== sequence) return;
         data = value;
         loading = false;

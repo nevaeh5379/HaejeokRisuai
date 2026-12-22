@@ -2,10 +2,7 @@ export {
   syncActiveParserRoom,
   resetAssetsCache,
 } from "./parserState.svelte";
-export type {
-  CbsConditions,
-  simpleCharacterArgument,
-} from "./parserState.svelte";
+export type { CbsConditions } from "./parserState.svelte";
 export {
   risuUnescape,
   risuEscape,

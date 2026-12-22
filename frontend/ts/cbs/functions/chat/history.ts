@@ -29,7 +29,7 @@ export class HistoryCbsFunction extends CbsFunction {
               data:
                 fmIndex === -1
                   ? selchar.firstMessage
-                  : (selchar.alternateGreetings[fmIndex] ??
+                  : (selchar.alternateGreetings?.[fmIndex] ??
                     selchar.firstMessage),
             },
           ]

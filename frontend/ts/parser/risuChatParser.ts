@@ -1,11 +1,7 @@
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
-import type {
-  groupChat,
-  Message,
-} from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
+import type { CharacterRuntimeFields } from "../character/characterParseFields";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { ActiveChatView, matcherArg } from "../cbs";
 import {
@@ -39,7 +35,7 @@ export type RisuChatParserArg = {
   authorNoteContent?: string;
   chatID?: number;
   db?: ParserSettingsView;
-  chara?: string | character | groupChat | CharacterFields | null;
+  chara?: string | CharacterRuntimeFields | null;
   rmVar?: boolean;
   var?: { [key: string]: string };
   tokenizeAccurate?: boolean;
@@ -61,7 +57,7 @@ export type RisuChatParserArg = {
   moduleLorebooks?: ParserModuleLorebooks;
 };
 
-type CharaValue = CharacterFields | character | string | null;
+type CharaValue = Exclude<CharacterRuntimeFields, { type: "group" }> | string | null;
 
 type RisuMatcherObj = matcherArg & { callStack?: number };
 
@@ -134,7 +130,7 @@ function resolveSessionChara(arg: RisuChatParserArg): CharaValue {
  *
  * @returns Speaker character or `null`. 화자 캐릭터 또는 `null`.
  */
-function resolveGroupSpeaker(): CharacterFields | character | null {
+function resolveGroupSpeaker(): Exclude<CharacterRuntimeFields, { type: "group" }> | null {
   const lastSaying = currentParserMessages()?.at(-1)?.saying;
   if (!lastSaying) return null;
 

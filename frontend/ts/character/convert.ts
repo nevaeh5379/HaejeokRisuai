@@ -5,11 +5,11 @@ import type { JsonValue, JsonObject } from "@risuai/protocol/json.ts";
 import type { RisuPersona } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { createBlankChar } from "./defaults";
+import { projectCharacterParseFields, type CharacterParseFields } from "./characterParseFields";
 
 type Character =
   import("@risuai/protocol/domain/character.ts").CharacterFields;
 type GroupChat = import("@risuai/protocol/domain/database.ts").groupChat;
-type SimpleCharacter = import("../parser/parser.svelte").simpleCharacterArgument;
 type ModuleLorebook = NonNullable<RisuModule["lorebook"]>;
 
 /**
@@ -315,20 +315,9 @@ export function convertCharacterToPersona(c: character): RisuPersona {
   return p;
 }
 
-export function createSimpleCharacter(
+export function createCharacterParseFields(
   char: Character | GroupChat | null,
-): SimpleCharacter | null {
+): CharacterParseFields | null {
   if (!char || char.type === "group") return null;
-
-  const simpleChar: SimpleCharacter = {
-    type: "simple",
-    customscript: char.customscript,
-    chaId: char.chaId,
-    additionalAssets: char.additionalAssets,
-    virtualscript: char.virtualscript,
-    emotionImages: char.emotionImages,
-    triggerscript: char.triggerscript,
-  };
-
-  return simpleChar;
+  return projectCharacterParseFields(char);
 }

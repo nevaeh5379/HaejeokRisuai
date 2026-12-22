@@ -13,8 +13,8 @@
   import {
     ParseMarkdown,
     type CbsConditions,
-    type simpleCharacterArgument,
   } from "../../ts/parser/parser.svelte";
+  import type { CharacterRuntimeFields } from "../../ts/character/characterParseFields";
   import { HideIconStore } from "../../ts/core/stores.svelte";
   import type {
     Message,
@@ -72,7 +72,7 @@
     totalLength?: number;
     onReroll?: (messageIndex?: number) => void | Promise<void>;
     unReroll?: (messageIndex?: number) => void | Promise<void>;
-    character?: simpleCharacterArgument | string | null;
+    character?: CharacterRuntimeFields | string | null;
     firstMessage?: boolean;
     altGreeting?: boolean;
     currentPage?: number;

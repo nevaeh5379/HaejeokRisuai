@@ -1,13 +1,13 @@
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
-import type { groupChat } from "@risuai/protocol/domain/database.ts";
+import type { CharacterRuntimeFields } from "../character/characterParseFields";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import * as m from "src/paraglide/messages";
 import { findCharacterbyId } from "../character/lookup";
 import { checkPersonaBinded, getUserName, getPersonaPrompt } from "../util/util";
 import { readNote } from "../chat/authorNote";
 import { activeSelection } from "../storage/sql/activeSelection.svelte";
-import { InFlightGroup } from "../storage/sql/inFlight";
+import { SqlReadCache } from "../storage/sql/sqlReadCache";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { onStorageChanged } from "../storage/sql/storageEvents.svelte";
 import {
@@ -29,19 +29,14 @@ import {
 import { risuChatParser } from "./risuChatParser";
 import {
   loadParserSettings,
+  resolveActiveChatView,
   withParserContext,
   withParserSettings,
   type CbsConditions,
   type ParserSettingsView,
-  type simpleCharacterArgument,
 } from "./parserState.svelte";
 
-type ParseMarkdownChar =
-  | CharacterFields
-  | character
-  | simpleCharacterArgument
-  | groupChat
-  | null;
+type ParseMarkdownChar = CharacterRuntimeFields | null;
 
 type ParseMarkdownPipelineOptions = {
   data: string;
@@ -60,21 +55,22 @@ type ParserPersonaIdentity = {
   personaPrompt: string;
 };
 
-const personaIdentityInFlight = new InFlightGroup<
-  string,
-  ParserPersonaIdentity
->();
-const authorNoteInFlight = new InFlightGroup<string, string>();
+const personaIdentityCache = new SqlReadCache<string, ParserPersonaIdentity>({
+  maxEntries: 4,
+});
+const authorNoteCache = new SqlReadCache<string, string>({
+  maxEntries: 4,
+});
 
 onStorageChanged("chat", () => {
-  personaIdentityInFlight.clear();
-  authorNoteInFlight.clear();
+  personaIdentityCache.invalidatePrefix("chat:");
+  authorNoteCache.invalidatePrefix("chat:");
 });
 onStorageChanged("persona", () => {
-  personaIdentityInFlight.clear();
+  personaIdentityCache.invalidatePrefix("persona:");
 });
 onStorageChanged("authorNote", () => {
-  authorNoteInFlight.clear();
+  authorNoteCache.invalidatePrefix("authorNote:");
 });
 
 /**
@@ -88,33 +84,36 @@ async function loadParserPersonaIdentity(
   chatTarget?: ChatExecutionTarget,
 ): Promise<ParserPersonaIdentity> {
   const key = chatTarget?.chatId ?? activeSelection.chatId ?? "<active>";
-  return personaIdentityInFlight.run(key, async () => {
-    const binded = await checkPersonaBinded(chatTarget);
-    if (binded) {
+  return personaIdentityCache.get(key, {
+    tags: [`chat:${key}`, "persona:identity"],
+    load: async () => {
+      const binded = await checkPersonaBinded(chatTarget);
+      if (binded) {
+        return {
+          userName: binded.name,
+          personaPrompt: binded.personaPrompt,
+        };
+      }
+      const sql = await getSqlStorage();
+      const active = await sql.persona.active.get();
+      if (active) {
+        const fields = await active.get();
+        return {
+          userName: fields.name,
+          personaPrompt: fields.personaPrompt,
+        };
+      }
+      const first = await sql.persona.list(
+        { offset: 0, limit: 1 },
+        "name",
+        "personaPrompt",
+      );
+      const persona = first.at(0);
       return {
-        userName: binded.name,
-        personaPrompt: binded.personaPrompt,
+        userName: persona?.name ?? "User",
+        personaPrompt: persona?.personaPrompt ?? "",
       };
-    }
-    const sql = await getSqlStorage();
-    const active = await sql.persona.active.get();
-    if (active) {
-      const fields = await active.get();
-      return {
-        userName: fields.name,
-        personaPrompt: fields.personaPrompt,
-      };
-    }
-    const first = await sql.persona.list(
-      { offset: 0, limit: 1 },
-      "name",
-      "personaPrompt",
-    );
-    const persona = first.at(0);
-    return {
-      userName: persona?.name ?? "User",
-      personaPrompt: persona?.personaPrompt ?? "",
-    };
+    },
   });
 }
 
@@ -136,13 +135,16 @@ async function loadParserAuthorNote(
   const selectedChatId = activeSelection.chatId;
   if (!selectedChatId) return undefined;
   if (chatTarget && chatTarget.chatId !== selectedChatId) return undefined;
-  return authorNoteInFlight.run(selectedChatId, async () => {
-    const sql = await getSqlStorage();
-    const noteChat = await sql.chat
-      .read(selectedChatId, "id", "note", "globalAuthorNoteId")
-      .catch(() => null);
-    if (!noteChat) return "";
-    return readNote(noteChat);
+  return authorNoteCache.get(selectedChatId, {
+    tags: [`chat:${selectedChatId}`, `authorNote:${selectedChatId}`],
+    load: async () => {
+      const sql = await getSqlStorage();
+      const noteChat = await sql.chat
+        .read(selectedChatId, "id", "note", "globalAuthorNoteId")
+        .catch(() => null);
+      if (!noteChat) return "";
+      return readNote(noteChat);
+    },
   });
 }
 
@@ -300,20 +302,38 @@ function buildParserScriptContext(
   char: ParseMarkdownChar,
   modules: Awaited<ReturnType<typeof getModules>>,
   authorNoteContent: string | undefined,
+  chatTarget?: ChatExecutionTarget,
 ): ScriptExecutionContext | undefined {
   if (!char) return undefined;
+  const activeChat = resolveActiveChatView(chatTarget);
   return {
     authorNoteContent,
+    moduleCharacter: char.type !== "group" ? char : undefined,
+    moduleChat: activeChat
+      ? {
+          modules: activeChat.modules,
+          bindedPersona: activeChat.bindedPersona,
+        }
+      : undefined,
     preloadedModules: modules,
     moduleRegexScripts: collectModuleRegexScripts(modules),
     moduleAssets: collectModuleAssets(modules),
   };
 }
 
+function resolveModuleCharacter(
+  char: ParseMarkdownChar,
+): Pick<CharacterFields, "modules"> | character | undefined {
+  if (!char || char.type === "group" || !("utilityBot" in char)) {
+    return undefined;
+  }
+  return char;
+}
+
 export async function ParseMarkdown(
   ...args: [
     data: string,
-    charArg?: CharacterFields | character | simpleCharacterArgument | groupChat | string | null,
+    charArg?: CharacterRuntimeFields | string | null,
     mode?: "normal" | "back" | "pretranslate" | "notrim",
     chatID?: number,
     cbsConditions?: CbsConditions,
@@ -333,8 +353,7 @@ export async function ParseMarkdown(
   const additionalAssetMode = mode === "back" ? "back" : "normal";
   const char =
     typeof charArg === "string" ? await findCharacterbyId(charArg) : charArg;
-  const moduleCharacter =
-    char && char.type !== "simple" ? char : undefined;
+  const moduleCharacter = resolveModuleCharacter(char);
   const [identity, modules, authorNoteContent] = await Promise.all([
     loadParserPersonaIdentity(chatTarget),
     getModules(moduleCharacter),
@@ -345,6 +364,7 @@ export async function ParseMarkdown(
     char,
     modules,
     authorNoteContent,
+    chatTarget,
   );
 
   return withParserContext(

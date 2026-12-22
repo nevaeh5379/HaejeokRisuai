@@ -12,7 +12,7 @@
   import { SvelteSet } from "svelte/reactivity";
 import type { BtwSession } from "@risuai/protocol/domain/database.ts";
   import { getCharImage } from "../../ts/character/image";
-  import { createSimpleCharacter } from "../../ts/character/convert";
+  import { createCharacterParseFields } from "../../ts/character/convert";
   import {
     getUserIcon,
     getUserIconProtrait,
@@ -84,7 +84,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
   });
   let simpleCharacter = $derived.by(() => {
     const character = charQuery.data;
-    return character ? createSimpleCharacter(character) : null;
+    return character ? createCharacterParseFields(character) : null;
   });
   const userInfoQuery = createSqlQuery({
     domains: ["persona", "chat"],

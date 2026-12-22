@@ -1,18 +1,15 @@
 import { get } from "svelte/store";
 import { CharEmotion } from "../../character/stores.svelte";
-import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
+import type { CharacterRuntimeFields } from "../../character/characterParseFields";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
   customscript,
-  groupChat,
   Message,
 } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatVarTarget } from "../../parser/chatVar.svelte";
 import {
   risuChatParser,
   type CbsConditions,
-  type simpleCharacterArgument,
 } from "../../parser/parser.svelte";
 import type { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { safeStructuredClone } from "../../util/polyfill";
@@ -30,7 +27,7 @@ export type PScript = {
 type ScriptStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 
 export interface ScriptRunState {
-  char: CharacterFields | character | groupChat | simpleCharacterArgument;
+  char: CharacterRuntimeFields;
   data: string;
   mode: ScriptMode;
   chatID: number;
@@ -142,7 +139,7 @@ function handleEmotion(script: customscript, state: ScriptRunState): void {
   let tempEmotion = getOptionalRecord(charemotions, char.chaId);
   if (!tempEmotion) tempEmotion = [];
   if (tempEmotion.length > 4) tempEmotion.splice(0, 1);
-  if (char.type === "simple") return;
+  if (char.emotionImages.length === 0) return;
 
   for (const emo of char.emotionImages) {
     if (emo[0] !== emoName) continue;

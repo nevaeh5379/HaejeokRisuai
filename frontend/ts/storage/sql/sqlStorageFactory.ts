@@ -9,6 +9,10 @@ import {
   type StorageDomain,
 } from "./storageEvents.svelte";
 import { isCapacitor, isTauri, isNodeServer } from "../../core/platform";
+import {
+  releaseStorageReadCaches,
+  wrapWithStorageReadCaches,
+} from "./storageReadCaches";
 import { StorageProfileRepository } from "../runtime/storageProfile";
 import { getLogger } from "@logtape/logtape";
 
@@ -432,7 +436,7 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
     ...wrapKvDomains(inner),
   };
 
-  return withOptionalInitErrorReader(inner, wrapped);
+  return wrapWithStorageReadCaches(withOptionalInitErrorReader(inner, wrapped));
 }
 
 /**
@@ -555,9 +559,15 @@ export function getSqlStorageSync(): ISqlStorage {
  * after configuring SQL on the Node server).
  */
 export function resetSqlStorage(): void {
+  releaseStorageReadCaches();
   storageSingleton = null;
 }
 
 export function setSqlStorageForTesting(storage: ISqlStorage | null): void {
-  storageSingleton = storage ? wrapWithStorageEvents(storage) : null;
+  if (!storage) {
+    releaseStorageReadCaches();
+    storageSingleton = null;
+    return;
+  }
+  storageSingleton = wrapWithStorageEvents(storage);
 }

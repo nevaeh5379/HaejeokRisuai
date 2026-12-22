@@ -1,20 +1,14 @@
 import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
-import type { groupChat } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { TranslatorPreset } from "@risuai/protocol/domain/translatorPresets.ts";
-import type { simpleCharacterArgument } from "../parser/parser.svelte";
+import type { CharacterRuntimeFields } from "../character/characterParseFields";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { getCurrentTranslatorPresetFromState } from "./presets";
 
 /** Character shape accepted by translation processing helpers.
  * 번역 처리 헬퍼가 허용하는 캐릭터 형태. */
-export type TranslationCharacter =
-  | CharacterFields
-  | character
-  | groupChat
-  | simpleCharacterArgument;
+export type TranslationCharacter = CharacterRuntimeFields;
 
 /** Signature of the lazily loaded Bergamot translation function.
  * 지연 로드되는 Bergamot 번역 함수의 시그니처. */

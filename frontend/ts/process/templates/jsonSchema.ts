@@ -1,17 +1,15 @@
+import type { CharacterRuntimeFields } from "../../character/characterParseFields";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { risuChatParser } from "src/ts/parser/parser.svelte";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
-import type { groupChat } from "@risuai/protocol/domain/database.ts";
-import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { JsonValue } from "@risuai/protocol/json.ts";
 import { z } from "zod";
 
 import { jsonOutputTrimmer } from "src/ts/util/util";
 
 export type JSONSchemaParserContext = {
-  chara?: CharacterFields | character | groupChat;
+  chara?: CharacterRuntimeFields;
   chatTarget?: ChatExecutionTarget;
 };
 

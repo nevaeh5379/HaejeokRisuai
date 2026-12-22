@@ -13,7 +13,7 @@ import { setSqlStorageForTesting } from "src/ts/storage/sql/sqlStorageFactory";
 import { syncActiveChatVarSnapshot } from "src/ts/parser/chatVar.svelte";
 import { ParseMarkdown } from "src/ts/parser/parseMarkdownFlow";
 import { resetScriptCache } from "src/ts/process/scripts/scripts";
-import type { simpleCharacterArgument } from "src/ts/parser/parserState.svelte";
+import type { CharacterParseFields } from "src/ts/character/characterParseFields";
 import type { triggerscript } from "@risuai/protocol/domain/database.ts";
 
 /**
@@ -41,7 +41,7 @@ function wrapCountingExecutor(
   return {
     query(sql, params) {
       counters.total += 1;
-      if (/\bFROM\s+modules\b/i.test(sql)) counters.moduleQueries += 1;
+      if (/\bFROM\s+modules\b/i.test(sql)) { counters.moduleQueries += 1; }
       if (/\b(?:FROM|JOIN)\s+messages\b/i.test(sql)) counters.messageQueries += 1;
       return inner.query(sql, params);
     },
@@ -157,13 +157,27 @@ async function seedConversation(
   selectCharacter(charHandle.id, chatHandle.id);
   await syncActiveChatVarSnapshot();
 
-  const simpleChar: simpleCharacterArgument = {
-    type: "simple",
-    customscript: [],
+  const simpleChar: CharacterParseFields = {
+    type: "character",
     chaId: charHandle.id,
+    name: "Parser Hero",
+    image: "",
+    largePortrait: false,
+    firstMessage: "",
+    alternateGreetings: [],
+    desc: "",
+    backgroundHTML: "",
+    globalLore: [],
+    lowLevelAccess: false,
+    customscript: [],
     triggerscript: [],
-    emotionImages: [],
+    modules: enabledIds,
     additionalAssets: [],
+    virtualscript: "",
+    emotionImages: [],
+    hideChatIcon: false,
+    replaceGlobalNote: "",
+    defaultVariables: "",
   };
   return {
     simpleChar,

@@ -1,12 +1,16 @@
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import {
-  CHARACTER_KEYS,
-  type CharacterFields,
-} from "@risuai/protocol/domain/character.ts";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import { readCharacterParseFields } from "../../character/characterParseFields";
+import {
+  currentParserCharacter,
+  resolveActiveChatView,
+} from "../../parser/parserState.svelte";
+import { SqlReadCache } from "../../storage/sql/sqlReadCache";
+import { onStorageChanged } from "../../storage/sql/storageEvents.svelte";
 import type {
   Chat,
   ResolvedScriptingCharacter,
@@ -18,14 +22,6 @@ import {
   ScriptingLowLevelIds,
   ScriptingSafeIds,
 } from "./engine";
-
-const CHARACTER_READ_KEYS = ((): [
-  keyof CharacterFields,
-  ...(keyof CharacterFields)[],
-] => {
-  const [first, ...rest] = CHARACTER_KEYS;
-  return [first, ...rest];
-})();
 
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
@@ -58,9 +54,27 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "activeBtwSessionId",
 ];
 
+const chatFieldsCache = new SqlReadCache<string, ChatFields>({
+  maxEntries: 8,
+});
+const chatViewCache = new SqlReadCache<string, Chat | null>({
+  maxEntries: 2,
+});
+
+onStorageChanged("chat", () => {
+  chatFieldsCache.invalidatePrefix("chat:");
+  chatViewCache.invalidatePrefix("chat:");
+});
+onStorageChanged("message", () => {
+  chatViewCache.invalidatePrefix("message:");
+});
+onStorageChanged("branch", () => {
+  chatViewCache.invalidatePrefix("branch:");
+});
+
 /**
- * Loads the currently selected character directly from SQL storage.
- * SQL 저장소에서 현재 선택된 캐릭터를 직접 로드함.
+ * Loads the currently selected character through the shared parse-field cache.
+ * 공유 파싱 필드 캐시를 통해 현재 선택된 캐릭터를 불러옴.
  *
  * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스.
  * @returns Resolved active character, or `undefined` when unavailable. 활성 캐릭터, 없으면 `undefined`.
@@ -70,12 +84,12 @@ export async function loadActiveScriptingCharacter(
 ): Promise<ResolvedScriptingCharacter | undefined> {
   const chaId = activeSelection.chaId;
   if (!chaId) return undefined;
-  const sql = storage ?? (await getSqlStorage());
-  try {
-    return await sql.character.read(chaId, ...CHARACTER_READ_KEYS);
-  } catch {
-    return undefined;
+  const activeChar = currentParserCharacter();
+  if (activeChar && activeChar.chaId === chaId && activeChar.type !== "group") {
+    return activeChar;
   }
+  const parseFields = await readCharacterParseFields(chaId, storage);
+  return parseFields ?? undefined;
 }
 
 /**
@@ -90,8 +104,20 @@ export async function loadChatFields(
   chatId: string,
   storage?: ISqlStorage,
 ): Promise<ChatFields> {
-  const sql = storage ?? (await getSqlStorage());
-  return await sql.chat.read(chatId, ...CHAT_READ_KEYS);
+  return chatFieldsCache.get(chatId, {
+    tags: [`chat:${chatId}`],
+    load: async () => {
+      const sql = storage ?? (await getSqlStorage());
+      return await sql.chat.read(chatId, ...CHAT_READ_KEYS);
+    },
+  });
+}
+
+function cloneScriptingChat(view: Chat): Chat {
+  return {
+    ...view,
+    message: view.message.map((message) => ({ ...message })),
+  };
 }
 
 /**
@@ -106,19 +132,24 @@ export async function getActiveChatView(
 ): Promise<Chat | undefined> {
   const chatId = activeSelection.chatId;
   if (!chatId) return undefined;
-  const sql = storage ?? (await getSqlStorage());
-  try {
-    const [fields, messages] = await Promise.all([
-      loadChatFields(chatId, sql),
-      sql.message.list(chatId, { mode: "full" }),
-    ]);
-    return {
-      ...fields,
-      message: messages,
-    };
-  } catch {
-    return undefined;
-  }
+  const synced = resolveActiveChatView();
+  if (synced && synced.id === chatId) return cloneScriptingChat(synced);
+  const cached = await chatViewCache.get(chatId, {
+    tags: [`chat:${chatId}`, `message:${chatId}`, `branch:${chatId}`],
+    load: async (): Promise<Chat | null> => {
+      const sql = storage ?? (await getSqlStorage());
+      try {
+        const [fields, messages] = await Promise.all([
+          loadChatFields(chatId, sql),
+          sql.message.list(chatId, { mode: "full" }),
+        ]);
+        return { ...fields, message: messages };
+      } catch {
+        return null;
+      }
+    },
+  });
+  return cached ? cloneScriptingChat(cached) : undefined;
 }
 
 /**
@@ -130,11 +161,7 @@ export function createScriptingApiContext(
   mode: string,
 ): ScriptingApiContext {
   const getScriptingCharacter = (): ResolvedScriptingCharacter | undefined => {
-    const scriptingChar = state.char;
-    if (scriptingChar && scriptingChar.type !== "simple") {
-      return scriptingChar;
-    }
-    return undefined;
+    return state.char;
   };
 
   const getStoredScriptingCharacter = ():
@@ -168,7 +195,14 @@ export function createScriptingApiContext(
     | character
     | undefined => {
     const scriptingChar = getScriptingCharacter();
-    return scriptingChar?.type === "character" ? scriptingChar : undefined;
+    if (
+      scriptingChar &&
+      scriptingChar.type !== "group" &&
+      "utilityBot" in scriptingChar
+    ) {
+      return scriptingChar;
+    }
+    return undefined;
   };
 
   return {

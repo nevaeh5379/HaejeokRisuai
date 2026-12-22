@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { readNote } from "../../chat/authorNote";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
-import { InFlightGroup } from "../../storage/sql/inFlight";
+import { SqlReadCache } from "../../storage/sql/sqlReadCache";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { onStorageChanged } from "../../storage/sql/storageEvents.svelte";
 import { displayController } from "../../chatRender";
@@ -11,6 +11,7 @@ import {
   type CharacterFields,
 } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { CharacterRuntimeFields } from "../../character/characterParseFields";
 import type {
   customscript,
   groupChat,
@@ -29,7 +30,6 @@ import {
 import {
   type CbsConditions,
   risuChatParser as risuChatParserOrg,
-  type simpleCharacterArgument,
 } from "../../parser/parser.svelte";
 import {
   collectModuleAssets,
@@ -144,10 +144,10 @@ async function resolveActivePresetId(
 }
 
 function resolveModuleRoomForScripts(
-  char: CharacterFields | character | groupChat | simpleCharacterArgument,
+  char: CharacterRuntimeFields,
   moduleCharacter: Pick<CharacterFields, "modules"> | undefined,
 ) {
-  return moduleCharacter ?? (char.type === "simple" ? undefined : char);
+  return moduleCharacter ?? ("utilityBot" in char ? char : undefined);
 }
 
 /**
@@ -161,7 +161,7 @@ function resolveModuleRoomForScripts(
  * @returns Reusable script execution context. 재사용 가능한 스크립트 실행 컨텍스트.
  */
 export async function prepareScriptExecutionContext(
-  char: CharacterFields | character | groupChat | simpleCharacterArgument,
+  char: CharacterRuntimeFields,
   chatTarget?: ChatExecutionTarget,
 ): Promise<ScriptExecutionContext> {
   const selectedChaId = activeSelection.chaId ?? undefined;
@@ -407,7 +407,7 @@ async function attachAuthorNoteTarget(
 }
 
 function readDefaultVariablesForTarget(
-  char: CharacterFields | character | groupChat | simpleCharacterArgument,
+  char: CharacterRuntimeFields,
 ): { defaultVariables: string } | undefined {
   if ("defaultVariables" in char && typeof char.defaultVariables === "string") {
     return { defaultVariables: char.defaultVariables };
@@ -437,7 +437,7 @@ function resolveBaseTarget(
 }
 
 async function resolveProcessTarget(
-  char: CharacterFields | character | groupChat | simpleCharacterArgument,
+  char: CharacterRuntimeFields,
   input: ProcessTargetInput,
 ): Promise<ChatVarTarget | undefined> {
   let target = input.target;
@@ -526,15 +526,12 @@ function isRunnableDisplayTriggerEntry(raw: unknown): boolean {
  * @returns `true` if a display trigger might execute. display 트리거가 실행될 가능성이 있으면 `true`.
  */
 function hasRunnableDisplayTrigger(
-  char: CharacterFields | character | groupChat | simpleCharacterArgument,
+  char: CharacterRuntimeFields,
   preloadedModules: readonly RisuModule[],
 ): boolean {
   if (char.type !== "group") {
-    if (char.type === "simple" && char.triggerscript === undefined) {
-      return true;
-    }
     if (
-      char.triggerscript?.some((entry) => isRunnableDisplayTriggerEntry(entry))
+      char.triggerscript.some((entry) => isRunnableDisplayTriggerEntry(entry))
     ) {
       return true;
     }
@@ -601,30 +598,35 @@ async function runPluginScripts(
   return result;
 }
 
-const presetRegexInFlight = new InFlightGroup<string, customscript[]>();
+const presetRegexCache = new SqlReadCache<string, customscript[]>({
+  maxEntries: 2,
+});
 
 onStorageChanged("preset", () => {
-  presetRegexInFlight.clear();
+  presetRegexCache.invalidatePrefix("preset:");
 });
 
 async function loadPresetRegex(sql: ScriptStorage): Promise<customscript[]> {
-  return presetRegexInFlight.run("active-preset-regex", async () => {
-    const activePreset = await sql.preset.active.get();
-    let activePresetId: string | null = null;
-    if (activePreset) activePresetId = activePreset.id;
-    else {
-      const list = await sql.preset.list({ offset: 0, limit: 1 });
-      const first = list.at(0);
-      if (first) activePresetId = first.id;
-    }
-    if (!activePresetId) return [];
-    const fields = await sql.preset.read(activePresetId, "regex");
-    return fields.regex;
+  return presetRegexCache.get("active-preset-regex", {
+    tags: ["preset:regex"],
+    load: async () => {
+      const activePreset = await sql.preset.active.get();
+      let activePresetId: string | null = null;
+      if (activePreset) activePresetId = activePreset.id;
+      else {
+        const list = await sql.preset.list({ offset: 0, limit: 1 });
+        const first = list.at(0);
+        if (first) activePresetId = first.id;
+      }
+      if (!activePresetId) return [];
+      const fields = await sql.preset.read(activePresetId, "regex");
+      return fields.regex;
+    },
   });
 }
 
 type RegexScriptsInput = {
-  char: CharacterFields | character | groupChat | simpleCharacterArgument;
+  char: CharacterRuntimeFields;
   sql: ScriptStorage;
   scriptContext?: ScriptExecutionContext;
   preloadedModules?: RisuModule[];
@@ -666,7 +668,7 @@ async function resolveRegexScripts(
 }
 
 type ProcessArguments = {
-  char: CharacterFields | character | groupChat | simpleCharacterArgument;
+  char: CharacterRuntimeFields;
   initialData: string;
   mode: ScriptMode;
   chatID: number;
@@ -676,7 +678,7 @@ type ProcessArguments = {
 };
 
 type ProcessSession = {
-  char: CharacterFields | character | groupChat | simpleCharacterArgument;
+  char: CharacterRuntimeFields;
   mode: ScriptMode;
   chatID: number;
   cbsConditions: CbsConditions;
@@ -760,7 +762,7 @@ async function prepareInitialData(session: ProcessSession): Promise<string> {
 function getModuleRoom(session: ProcessSession) {
   return (
     session.selections.character ??
-    (session.char.type === "simple" ? undefined : session.char)
+    ("utilityBot" in session.char ? session.char : undefined)
   );
 }
 
@@ -824,7 +826,7 @@ function buildRunState(session: ProcessSession): ScriptRunState {
 
 export async function processScriptFull(
   ...args: [
-    char: CharacterFields | character | groupChat | simpleCharacterArgument,
+    char: CharacterRuntimeFields,
     data: string,
     mode: ScriptMode,
     chatID?: number,

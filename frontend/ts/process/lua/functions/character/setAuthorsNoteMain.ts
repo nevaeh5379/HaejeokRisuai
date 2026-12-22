@@ -95,6 +95,7 @@ export const setAuthorsNoteMainApi: ScriptingApiDefinition = {
       const source = NoteSource.get(chat);
       if (source.mode === "local") {
         chat.note = content;
+        ctx.state.chatFieldsMutated = true;
         const chatId = activeSelection.chatId;
         if (chatId) {
           const storage = await getSqlStorage();

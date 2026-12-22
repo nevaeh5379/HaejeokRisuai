@@ -1,8 +1,6 @@
 import type { customscript } from "@risuai/protocol/domain/database.ts";
-import {
-  risuChatParser,
-  type simpleCharacterArgument,
-} from "../parser/parser.svelte";
+import { risuChatParser } from "../parser/parser.svelte";
+import type { CharacterRuntimeFields } from "../character/characterParseFields";
 import { getModuleRegexScripts } from "../process/modules/modules";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -54,9 +52,7 @@ async function collectEdittransScripts(
       ? sql.chat.read(activeChatId, "modules").catch(() => undefined)
       : undefined,
   ]);
-  const moduleCharacter =
-    targetCharacter ??
-    (alwaysExistChar.type === "simple" ? undefined : alwaysExistChar);
+  const moduleCharacter = targetCharacter ?? alwaysExistChar;
   const moduleScripts = await getModuleRegexScripts(
     moduleCharacter,
     undefined,
@@ -260,7 +256,7 @@ function applyEdittransScript(
  */
 export async function applyEdittransRegex(
   text: string,
-  charArg: simpleCharacterArgument | string,
+  charArg: CharacterRuntimeFields | string,
   alwaysExistChar: TranslationCharacter,
   options: EdittransOptions = {},
 ): Promise<string> {

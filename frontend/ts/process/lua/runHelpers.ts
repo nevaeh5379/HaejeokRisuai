@@ -144,6 +144,7 @@ export async function prepareExecutionState(
   engineState.setVar = accessors.setVar;
   engineState.getVar = accessors.getVar;
   engineState.messagesMutated = false;
+  engineState.chatFieldsMutated = false;
   engineState.stopSending = false;
   engineState.subModel = arg.subModel;
   engineState.sourceModuleId = arg.sourceModuleId;
@@ -384,7 +385,7 @@ export async function finalizeExecutionChat(
   previousMessageIds: string[],
 ): Promise<Chat | undefined> {
   let chat = execution.engineState.chat;
-  if (chat?.id && activeSelection.chatId === chat.id) {
+  if (execution.engineState.chatFieldsMutated && chat?.id && activeSelection.chatId === chat.id) {
     try {
       const persisted = await loadChatFields(chat.id, execution.sql);
       chat = mergePersistedChat(persisted, chat, Boolean(execution.arg.setVar));

@@ -6,10 +6,11 @@ import { isTauri, isNodeServer } from "src/ts/core/platform";
 import { alertError } from "../gui/alert";
 import { doingChat } from "../process/chat/runtimeState";
 import { processScriptFull } from "../process/scripts/scripts";
+import { applyMarkdownToNode } from "../parser/parser.svelte";
 import {
-  applyMarkdownToNode,
-  type simpleCharacterArgument,
-} from "../parser/parser.svelte";
+  createEmptyCharacterParseFields,
+  type CharacterRuntimeFields,
+} from "../character/characterParseFields";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -581,7 +582,7 @@ interface TranslateHTMLFn {
   (
     html: string,
     reverse: boolean,
-    charArg?: simpleCharacterArgument | string,
+    charArg?: CharacterRuntimeFields | string,
     chatID?: number,
     regenerate?: boolean,
     chatTarget?: ChatExecutionTarget,
@@ -591,7 +592,7 @@ interface TranslateHTMLFn {
 /** Shared context for HTML translation passes.
  * HTML 번역 패스의 공통 컨텍스트. */
 interface HtmlTranslationTarget {
-  charArg: simpleCharacterArgument | string;
+  charArg: CharacterRuntimeFields | string;
   alwaysExistChar: TranslationCharacter;
   chatID: number;
   chatTarget?: ChatExecutionTarget;
@@ -623,14 +624,8 @@ interface DomTranslateContext extends HtmlTranslationTarget {
 
 /** Fallback character used when no real character is available.
  * 실제 캐릭터가 없을 때 사용되는 대체 캐릭터. */
-function createFallbackSimpleChar(): simpleCharacterArgument {
-  return {
-    type: "simple",
-    customscript: [],
-    virtualscript: undefined,
-    emotionImages: [],
-    chaId: "simple",
-  };
+function createFallbackSimpleChar(): CharacterRuntimeFields {
+  return createEmptyCharacterParseFields();
 }
 
 /**
@@ -644,7 +639,7 @@ function createFallbackSimpleChar(): simpleCharacterArgument {
  * @returns The resolved character. / 해석된 캐릭터.
  */
 async function resolveAlwaysExistChar(
-  charArg: simpleCharacterArgument | string,
+  charArg: CharacterRuntimeFields | string,
   chatTarget: ChatExecutionTarget | undefined,
 ): Promise<TranslationCharacter> {
   const fallbackSimpleChar = createFallbackSimpleChar();
@@ -1149,7 +1144,7 @@ export const translateHTML: TranslateHTMLFn = async (...args) => {
 interface ApplyEdittransFn {
   (
     text: string,
-    charArg: simpleCharacterArgument | string,
+    charArg: CharacterRuntimeFields | string,
     alwaysExistChar: TranslationCharacter,
     chatID?: number,
     chatTarget?: ChatExecutionTarget,

@@ -13,8 +13,9 @@ import isEqual from "lodash/isEqual"
     import { z } from "zod";
     import { sleep } from "src/ts/util/util"
     import { alertError } from "../../ts/gui/alert"
-    import { addMetadataToElement, getDistance, ParseMarkdown, postTranslationParse, trimMarkdown, type CbsConditions, type simpleCharacterArgument } from "../../ts/parser/parser.svelte"
+    import { addMetadataToElement, getDistance, ParseMarkdown, postTranslationParse, trimMarkdown, type CbsConditions,  } from "../../ts/parser/parser.svelte"
     import { getLLMCache, translateHTML } from "../../ts/translator/translator"
+    import type { CharacterRuntimeFields } from "../../ts/character/characterParseFields"
     import { resolveCurrentChatAsset } from "src/ts/chat/chatAssetResolver";
     import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
     import { getFileSrc, isLiveObjectUrl, onBlobUrlsRevoked, untrackObjectUrl } from "src/ts/core/globalApi.svelte";
@@ -28,7 +29,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     import { illustrationDisplayLayout } from "src/ts/process/illustration/illustrationDisplay";
 
     interface Props {
-        character?: simpleCharacterArgument|string|null
+        character?: CharacterRuntimeFields|string|null
         firstMessage?: boolean
         idx?: number
         msgDisplay?: string
@@ -141,7 +142,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * @returns Renderable character source, or null when unavailable. 렌더링 가능한 캐릭터 소스. 사용 불가 시 null.
      */
     function getProvidedCharacter(
-        value: simpleCharacterArgument | string | null,
+        value: CharacterRuntimeFields | string | null,
     ): BodyCharacterSource | null {
         if (!value || typeof value === "string") return null;
         return value;
@@ -149,7 +150,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
     let lazyCharacter: BodyCharacterSource | null = null
     let lazyCharacterLoaded = false
-    let lastCharArg:string|simpleCharacterArgument|null = null
+    let lastCharArg:string|CharacterRuntimeFields|null = null
     let lastChatId = -10
     // Bumped when a blob URL embedded in parsed HTML was revoked by asset
     // cache eviction, so the memoized HTML must be rebuilt. Without this,
@@ -176,7 +177,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
     interface MarkParsingOptions {
         data: string
-        charArg: string | simpleCharacterArgument
+        charArg: string | CharacterRuntimeFields
         chatID: number
         requestedRevision: number
         tries: number
@@ -194,7 +195,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id.
      * @returns Cached translation, or null on a cache miss. 캐시된 번역. 캐시 미스 시 null.
      */
-    async function lookupLLMCache(data: string, charArg: string | simpleCharacterArgument, chatID: number): Promise<string | null> {
+    async function lookupLLMCache(data: string, charArg: string | CharacterRuntimeFields, chatID: number): Promise<string | null> {
         if (appSettings.translateBeforeHTMLFormatting) {
             return getLLMCache(data)
         }
@@ -214,7 +215,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id.
      * @returns Whether to translate the message. 메시지 번역 여부.
      */
-    async function resolveTranslateFlag(data: string, charArg: string | simpleCharacterArgument, chatID: number): Promise<boolean> {
+    async function resolveTranslateFlag(data: string, charArg: string | CharacterRuntimeFields, chatID: number): Promise<boolean> {
         if(appSettings.autoTranslateCachedOnly && appSettings.translatorType === 'llm'){
             const cache = await lookupLLMCache(data, charArg, chatID)
             return cache !== null
@@ -235,7 +236,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id.
      * @returns Translated and marked-up message body. 번역 및 마크업된 메시지 본문.
      */
-    async function translateMessageBody(data: string, charArg: string | simpleCharacterArgument, chatID: number): Promise<string> {
+    async function translateMessageBody(data: string, charArg: string | CharacterRuntimeFields, chatID: number): Promise<string> {
         if(appSettings.translatorType === 'llm' && appSettings.translateBeforeHTMLFormatting){
             await sleep(100)
             translating = true
@@ -312,7 +313,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id.
      * @returns Whether parsing must stop and wait. 파싱을 멈추고 대기해야 하면 true.
      */
-    async function syncTranslateDecision(data: string, charArg: string | simpleCharacterArgument, chatID: number): Promise<boolean> {
+    async function syncTranslateDecision(data: string, charArg: string | CharacterRuntimeFields, chatID: number): Promise<boolean> {
         lastCharArg = charArg
         lastChatId = chatID
         let translateText = false
