@@ -89,6 +89,15 @@ type StreamStorage = LocalBackupSqlStorage &
  * @param data - Raw inlay entry bytes. 원본 인레이 엔트리 바이트.
  * @param dependencies - Optional decode and write hook overrides. 선택적 디코딩·쓰기 훅 오버라이드.
  * @returns Restore result indicating success, invalid payload, or storage failure. 성공·손상·저장 실패 구분 복원 결과.
+ *
+ * @example
+ * ```ts
+ * // Restore one inlay entry and handle outcome / 단일 인레이 엔트리 복원 및 결과 분기
+ * const result = await restoreInlayBackupEntry(inlayKey, data);
+ * if (result.status !== "restored") {
+ *   console.warn(`Inlay skipped (${result.status}):`, result.error);
+ * }
+ * ```
  */
 export async function restoreInlayBackupEntry(
   inlayKey: string,
@@ -439,6 +448,18 @@ function parseLegacyDb(value: unknown) {
 /**
  * Coordinates one full local backup archive restore from reading through commit.
  * 읽기부터 커밋까지 단일 로컬 백업 아카이브 복원 조율.
+ *
+ * @example
+ * ```ts
+ * // Run local archive restore session / 로컬 아카이브 복원 세션 실행
+ * const session = new LocalRestoreSession(source, { start: 2, end: 90 }, {
+ *   beforeDatabaseApply: async () => await commitNativeAssets(),
+ * });
+ * const outcome = await session.run();
+ * if (outcome) {
+ *   console.info("Restored with skipped inlays:", outcome.invalidInlayCount);
+ * }
+ * ```
  */
 export class LocalRestoreSession {
   private readonly source: LocalBackupSource;

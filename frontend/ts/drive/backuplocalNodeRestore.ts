@@ -211,6 +211,20 @@ export interface NodeRestoreOptions {
 /**
  * Coordinates creating, uploading, monitoring, and completing a Node backup restore.
  * Node 백업 복원의 생성·업로드·모니터링·완료 조율.
+ *
+ * @example
+ * ```ts
+ * // Upload a browser File via Blob transport / Blob 전송 전략으로 브라우저 파일 복원
+ * const restorer = new NodeRestorer({
+ *   file,
+ *   uploadStart: 2,
+ *   transport: new BlobUploadTransport(file),
+ * });
+ * await restorer.restore();
+ *
+ * // Or stream a LocalBackupSource by default / 기본 스트림 전송 전략으로 소스 복원
+ * await new NodeRestorer({ file: source }).restore();
+ * ```
  */
 export class NodeRestorer {
   private readonly file: LocalBackupSource;

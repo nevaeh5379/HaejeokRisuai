@@ -520,6 +520,19 @@ class ServerRestoreSession implements RestoreSession {
 /**
  * Factory adapter that opens {@link ServerRestoreSession} instances for backup imports.
  * 백업 가져오기용 {@link ServerRestoreSession} 생성 어댑터.
+ *
+ * @example
+ * ```ts
+ * // Open a server restore session, stage records, and commit / 세션 오픈·스테이징·커밋
+ * const session = await adapter.beginRestore();
+ * try {
+ *   await session.stageDatabaseRecords(records);
+ *   const result = await session.complete({ sourceRevision: 0, databaseRecordCount: records.length }, clientId);
+ * } catch (error) {
+ *   await session.abort();
+ *   throw error;
+ * }
+ * ```
  */
 class ServerRestoreAdapter implements ImportAdapter {
   private readonly deps: RestoreAdapterDeps;
@@ -704,6 +717,21 @@ function createLocalBackupFacade(parts: {
  *
  * @param deps - Storage, catalog, and realtime dependencies. 저장소, 카탈로그, 실시간 의존성.
  * @returns Local backup facade. 로컬 백업 파사드.
+ *
+ * @example
+ * ```ts
+ * // Create facade and run a direct import job / 파사드 생성 후 직접 가져오기 작업 실행
+ * const localBackup = createLocalBackupService({
+ *   savePath,
+ *   storageRuntime,
+ *   assetStorageManager,
+ *   assetCatalog,
+ *   finalizeGate,
+ *   realtime,
+ * });
+ * const job = localBackup.createImportJob();
+ * await localBackup.importStream(job.id, chunks, { totalBytes });
+ * ```
  */
 export function createLocalBackupService(
   deps: LocalBackupServiceDependencies,

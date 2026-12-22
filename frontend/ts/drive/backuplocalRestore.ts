@@ -105,6 +105,16 @@ const nativeBackup = isCapacitor
  * @param plugin - Native plugin exposing `commitImport`. `commitImport` 제공 네이티브 플러그인.
  * @param id - Native import session identifier. 네이티브 가져오기 세션 ID.
  * @returns Idempotent commit callback that retries only after failure. 실패 시에만 재시도하는 멱등 커밋 콜백.
+ *
+ * @example
+ * ```ts
+ * // Pass once-only commit callback into restore / 1회성 커밋 콜백을 복원 훅으로 전달
+ * const commitAssets = createNativeAssetCommit(nativePlugin, importId);
+ * const session = new LocalRestoreSession(source, { start: 50, end: 90 }, {
+ *   beforeDatabaseApply: commitAssets,
+ * });
+ * await session.run();
+ * ```
  */
 export function createNativeAssetCommit(
   plugin: Pick<NativeBackupPlugin, "commitImport">,
@@ -123,6 +133,14 @@ export function createNativeAssetCommit(
  * @param id - Native import session identifier. 네이티브 가져오기 세션 ID.
  * @param size - Declared backup file size in bytes. 선언된 백업 파일 크기(바이트).
  * @returns Pull-based backup source backed by native cache reads. 네이티브 캐시 읽기 기반 풀 소스.
+ *
+ * @example
+ * ```ts
+ * // Stream staged native cache bytes without copying whole backup / 전체 복사 없이 네이티브 캐시 스트리밍
+ * const source = createNativeImportSource(nativePlugin, importId, fileSize);
+ * const restorer = new NodeRestorer({ file: source });
+ * await restorer.restore();
+ * ```
  */
 export function createNativeImportSource(
   plugin: Pick<NativeBackupPlugin, "readImportChunk">,
@@ -293,6 +311,14 @@ async function restoreSource(
  * 브라우저 {@link File}을 Node API 또는 로컬 아카이브 경로로 복원.
  *
  * @param file - Browser backup archive file. 브라우저 백업 아카이브 파일.
+ *
+ * @example
+ * ```ts
+ * // Restore a dropped or selected File / 드롭·선택된 File 복원
+ * async function onDropFile(file: File): Promise<void> {
+ *   await restoreLocalBackupFile(file);
+ * }
+ * ```
  */
 export async function restoreLocalBackupFile(file: File) {
   if (usesRemoteBackupApi(forageStorage.realStorage)) {
@@ -667,6 +693,14 @@ function reportLoadFailure(error: unknown): void {
 /**
  * Entry point for selecting and restoring a local backup on the current platform.
  * 현재 플랫폼의 로컬 백업 선택·복원 진입점.
+ *
+ * @example
+ * ```ts
+ * // Trigger platform picker and restore / 플랫폼 선택기 호출 및 복원 실행
+ * button.addEventListener("click", () => {
+ *   void LoadLocalBackup();
+ * });
+ * ```
  */
 export async function LoadLocalBackup(): Promise<void> {
   try {
