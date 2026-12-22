@@ -7,6 +7,10 @@ import {
 export const BACKUP_CONTAINER_MAX_NAME_BYTES = 1024 * 1024;
 export const BACKUP_CONTAINER_MAX_ENTRY_BYTES = 0xffffffff;
 
+/**
+ * Header validation error for backup container entries.
+ * 백업 컨테이너 엔트리 헤더 검증 오류.
+ */
 export class BackupContainerEntryHeaderError extends Error {
   readonly code: "invalid_name" | "invalid_size";
   constructor(message: string, code: "invalid_name" | "invalid_size") {
@@ -16,6 +20,10 @@ export class BackupContainerEntryHeaderError extends Error {
   }
 }
 
+/**
+ * Normalizes and UTF-8 encodes an entry name within the size limit.
+ * 엔트리 이름을 정규화해 크기 제한 내 UTF-8 바이트로 인코딩.
+ */
 function requireValidEntryName(name: string): Uint8Array {
   const normalizedName = normalizeBackupEntryName(name);
   if (!normalizedName) {
@@ -38,6 +46,10 @@ function requireValidEntryName(name: string): Uint8Array {
   return encodedName;
 }
 
+/**
+ * Validates that an entry size fits in an unsigned 32-bit integer.
+ * 엔트리 크기가 부호 없는 32비트 정수 범위인지 검증.
+ */
 function requireValidEntrySize(name: string, size: number | bigint): bigint {
   if (
     (typeof size === "number" && !Number.isSafeInteger(size)) ||
@@ -62,6 +74,10 @@ function requireValidEntrySize(name: string, size: number | bigint): bigint {
   return normalizedSize;
 }
 
+/**
+ * Builds the binary length-prefixed header for a container entry.
+ * 컨테이너 엔트리의 길이 접두 바이너리 헤더 생성.
+ */
 export function createBackupContainerEntryHeader(
   name: string,
   size: number | bigint,
@@ -81,16 +97,28 @@ export function createBackupContainerEntryHeader(
   return header;
 }
 
+/**
+ * Entry metadata emitted before payload bytes are read.
+ * 페이로드 읽기 전에 방출되는 엔트리 메타데이터.
+ */
 export interface EntryInfo {
   name: string;
   size: number;
 }
 
+/**
+ * Size guard options for container parsing.
+ * 컨테이너 파싱 크기 제한 옵션.
+ */
 export interface ParserOptions {
   maxNameBytes?: number;
   maxEntryBytes?: number;
 }
 
+/**
+ * Incremental parser event emitted for container entries.
+ * 컨테이너 엔트리에 대해 방출되는 점진 파서 이벤트.
+ */
 export type ContainerEvent =
   | { readonly type: "entryStart"; readonly entry: EntryInfo }
   | {
@@ -103,6 +131,10 @@ export type ContainerEvent =
 
 type ParserPhase = "nameLength" | "name" | "dataLength" | "data";
 
+/**
+ * Streaming pull-based parser for length-prefixed backup containers.
+ * 길이 접두 백업 컨테이너용 풀 기반 스트리밍 파서.
+ */
 export class ContainerParser {
   private readonly decoder = new TextDecoder();
   private readonly maxNameBytes: number;
@@ -241,7 +273,7 @@ export class ContainerParser {
 
   /**
    * Feeds a chunk into the container parser and yields zero-copy entry events.
-   * 컨테이너 파서에 청크를 공급하고 무복사 엔트리 이벤트를 방출합니다.
+   * 컨테이너 파서에 청크를 넣고 무복사 엔트리 이벤트 방출.
    */
   *push(chunk: Uint8Array): Generator<ContainerEvent> {
     let chunkOffset = 0;
@@ -250,6 +282,10 @@ export class ContainerParser {
     }
   }
 
+  /**
+   * Verifies no partial entry remains at EOF.
+   * EOF 시 미완성 엔트리 잔존 여부 검증.
+   */
   finish(): void {
     if (this.phase !== "nameLength" || this.lengthOffset !== 0) {
       throw new Error("Backup file ended with an incomplete entry");
@@ -295,9 +331,8 @@ export interface ReadSummary {
  * Pull-based reader that materializes at most one supported backup entry at a time.
  * Entry names are classified centrally; invalid paths abort reading and unsupported
  * extension entries are skipped without allocating their payload buffer.
- * 한 번에 최대 하나의 지원되는 백업 엔트리만 메모리에 올리는 풀(pull) 기반 리더입니다.
- * 엔트리 이름은 중앙에서 분류하며, 잘못된 경로는 읽기를 중단하고 지원되지 않는 확장
- * 엔트리는 페이로드 버퍼를 할당하지 않고 건너뜁니다.
+ * 한 번에 지원 엔트리 1개만 메모리에 적재하는 풀 기반 리더.
+ * 이름은 중앙에서 분류하며 잘못된 경로는 중단, 미지원 확장 엔트리는 버퍼 할당 없이 건너뜀.
  */
 export class ArchiveReader {
   private readonly parser: ContainerParser;
@@ -314,7 +349,7 @@ export class ArchiveReader {
 
   /**
    * Returns a snapshot of the reader's byte and entry counters.
-   * 리더의 바이트 및 엔트리 카운터 스냅샷을 반환합니다.
+   * 리더의 바이트·엔트리 카운터 스냅샷 반환.
    */
   summary(): ReadSummary {
     return {
@@ -399,7 +434,7 @@ export class ArchiveReader {
 
   /**
    * Streams classified entries, skipped extension notices, and byte progress items.
-   * 분류된 엔트리, 건너뛴 확장 항목 알림, 바이트 진행률 항목을 스트리밍합니다.
+   * 분류 엔트리, 건너뛴 확장 알림, 진행 바이트 항목 스트리밍.
    */
   async *read(
     chunks: AsyncIterable<Uint8Array>,

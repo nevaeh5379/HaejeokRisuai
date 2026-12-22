@@ -7,6 +7,10 @@ import {
   type BackupEntryClassification,
 } from "../container/entryPolicy.ts";
 
+/**
+ * Account encryption metadata schema parsed at the entry boundary.
+ * 엔트리 경계에서 파싱하는 계정 암호화 메타데이터 스키마.
+ */
 export const encryptionMetaSchema = z.object({
   type: z.literal("account"),
   time: z.number().finite().positive(),
@@ -16,7 +20,7 @@ export type EncryptionMeta = z.infer<typeof encryptionMetaSchema>;
 
 /**
  * Error raised when a backup encryption metadata entry cannot be decoded or validated.
- * 백업 암호화 메타데이터 엔트리를 디코딩하거나 검증할 수 없을 때 발생하는 오류입니다.
+ * 백업 암호화 메타데이터 디코딩·검증 실패 오류.
  */
 export class EncryptionMetaError extends Error {
   readonly reason: "parse" | "incomplete";
@@ -28,6 +32,10 @@ export class EncryptionMetaError extends Error {
   }
 }
 
+/**
+ * Discriminated union representing a decoded backup archive entry.
+ * 디코딩된 백업 아카이브 엔트리 판별 유니온.
+ */
 export type DecodedEntry =
   | {
       readonly kind: "encryption";
@@ -75,8 +83,7 @@ export type DecodedEntry =
 /**
  * Decodes classified backup entries into strongly typed domain values without
  * invoking persistence callbacks or copying payload bytes.
- * 영속화 콜백을 호출하거나 페이로드 바이트를 복사하지 않고 분류된 백업 엔트리를
- * 강한 타입의 도메인 값으로 디코딩합니다.
+ * 콜백 호출이나 바이트 복사 없이 분류된 엔트리를 타입 지정 도메인 값으로 디코딩.
  */
 export class EntryDecoder {
   private readonly decoder: TextDecoder;
@@ -146,7 +153,7 @@ export class EntryDecoder {
 
   /**
    * Decodes one classified backup archive entry into a discriminated domain union.
-   * 분류된 백업 아카이브 엔트리 하나를 판별 가능한 도메인 유니온으로 디코딩합니다.
+   * 분류된 백업 엔트리 1개를 판별 도메인 유니온으로 디코딩.
    */
   decode(
     name: string,

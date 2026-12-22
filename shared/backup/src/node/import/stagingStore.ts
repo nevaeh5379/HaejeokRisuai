@@ -31,10 +31,18 @@ export interface BufferedEntry extends StreamedEntry {
   filePath: string;
 }
 
-/** @deprecated Import execution uses StagingSession. */
+/**
+ * Legacy staged entry alias.
+ * 레거시 스테이징 엔트리 별칭.
+ * @deprecated Import execution uses StagingSession.
+ */
 export type StagedBackupEntry = BufferedEntry;
 
-/** @deprecated Kept only for the pure import-plan compatibility helper. */
+/**
+ * Legacy staged container summary kept for the import-plan helper.
+ * import-plan 헬퍼 호환용 레거시 스테이징 컨테이너 요약.
+ * @deprecated Kept only for the pure import-plan compatibility helper.
+ */
 export interface StagedBackupContainer {
   entries: StagedBackupEntry[];
   bytesRead: number;
@@ -55,10 +63,13 @@ export interface ReadProgress {
 
 /**
  * Consumer port that receives streamed assets and buffered entries from one staging session.
- * 단일 스테이징 세션에서 스트리밍된 에셋과 버퍼링된 엔트리를 수신하는 컨슈머 포트입니다.
+ * 단일 스테이징 세션의 스트림 에셋과 버퍼 엔트리를 받는 컨슈머 포트.
  */
 export interface StreamConsumer {
-  /** Resolve references between entries before scratch files are removed. */
+  /**
+   * Resolves references between entries before scratch files are removed.
+   * 임시 파일 삭제 전에 엔트리 간 참조 해소.
+   */
   onBeforeFinish?(): Promise<void>;
   consumeBufferedEntry(entry: BufferedEntry): Promise<void>;
   openAssetEntry(entry: StreamedEntry): Promise<EntryWriter>;
@@ -67,7 +78,7 @@ export interface StreamConsumer {
 
 /**
  * Disposable scratch directory lease owned by one staging session.
- * 단일 스테이징 세션이 소유하는 일회용 임시 디렉터리 리스입니다.
+ * 단일 스테이징 세션이 소유하는 일회용 임시 디렉터리 리스.
  */
 export interface StagingLease {
   readonly directory: string;
@@ -80,6 +91,10 @@ export interface StreamedContainer {
   ignoredExtensionEntries: number;
 }
 
+/**
+ * Error raised for invalid or oversized staging entries.
+ * 잘못되었거나 크기 제한을 넘은 스테이징 엔트리 오류.
+ */
 export class BackupImportStagingError extends Error {
   readonly code:
     | "invalid_job_id"
@@ -128,6 +143,10 @@ interface ActiveEntry {
   destination: EntryWriter | null;
 }
 
+/**
+ * Parses streamed backup chunks into single-entry scratch files or direct asset writers.
+ * 스트리밍 백업 청크를 단일 임시 파일이나 직접 에셋 라이터로 파싱.
+ */
 export class StagingSession {
   private readonly seenNameDigests = new Set<string>();
   private readonly parser: ContainerParser;
@@ -322,6 +341,10 @@ export class StagingSession {
     }
   }
 
+  /**
+   * Feeds a single chunk through the parser and reports read progress.
+   * 청크 1개를 파서에 통과시키고 읽기 진행률 보고.
+   */
   async write(chunk: Uint8Array): Promise<void> {
     if (this.finished) {
       throw new BackupImportStagingError("Backup parser is already finished");
@@ -338,6 +361,10 @@ export class StagingSession {
     });
   }
 
+  /**
+   * Feeds all chunks from an async iterable sequentially.
+   * 비동기 이터러블의 모든 청크를 순차 공급.
+   */
   async writeAll(chunks: AsyncIterable<Uint8Array>): Promise<void> {
     for await (const rawChunk of chunks) {
       await this.write(
@@ -348,6 +375,10 @@ export class StagingSession {
     }
   }
 
+  /**
+   * Finalizes parsing, invokes deferred resolution, and releases scratch storage.
+   * 파싱 완료, 지연 참조 해소 호출, 임시 저장소 해제.
+   */
   async finish(): Promise<StreamedContainer> {
     if (this.finished) {
       throw new BackupImportStagingError("Backup parser is already finished");
@@ -364,6 +395,10 @@ export class StagingSession {
     };
   }
 
+  /**
+   * Aborts active writers and releases scratch storage immediately.
+   * 활성 라이터를 중단하고 임시 저장소 즉시 해제.
+   */
   async abort(): Promise<void> {
     if (this.finished) return;
     this.finished = true;
@@ -379,6 +414,7 @@ export class StagingSession {
 /**
  * Owns only current-entry scratch space. Asset bodies are sent directly to the
  * destination supplied by the restore adapter and are never staged here.
+ * 현재 엔트리 임시 공간만 소유. 에셋 본문은 스테이징 없이 복원 어댑터 대상으로 직접 전송.
  */
 export class StagingStore {
   private readonly rootPath: string;
@@ -411,7 +447,7 @@ export class StagingStore {
 
   /**
    * Allocates a staging directory lease and returns a session bound to `consumer`.
-   * 스테이징 디렉터리 리스를 할당하고 `consumer`에 바인딩된 세션을 반환합니다.
+   * 스테이징 디렉터리 리스 할당 후 `consumer`에 바인딩된 세션 반환.
    */
   async createSession(
     id: string,
@@ -435,6 +471,10 @@ export class StagingStore {
     );
   }
 
+  /**
+   * Removes any remaining staging directory tracked for the job id.
+   * 작업 ID에 매핑된 잔여 스테이징 디렉터리 삭제.
+   */
   async cleanup(id: string): Promise<void> {
     this.validateJobId(id);
     const directory = this.jobDirectories.get(id);

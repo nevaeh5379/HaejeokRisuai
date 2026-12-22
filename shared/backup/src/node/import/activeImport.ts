@@ -51,7 +51,7 @@ export interface ProgressUpdate {
 
 /**
  * Receives normalized progress updates produced by an {@link ActiveImport}.
- * {@link ActiveImport}가 생성한 정규화된 진행률 업데이트를 수신합니다.
+ * {@link ActiveImport}가 생성한 정규화 진행률 업데이트 수신 포트.
  */
 export interface ProgressReporter {
   reportProgress(update: ProgressUpdate): void;
@@ -66,7 +66,10 @@ export interface OpenImportParams {
   progress: ProgressReporter;
 }
 
-/** Decoded legacy database view; only the cold-storage slot needs a record view. */
+/**
+ * Decoded legacy database view; only the cold-storage slot needs a record view.
+ * 디코딩된 레거시 DB 뷰. 콜드 스토리지 슬롯만 레코드 형태로 노출.
+ */
 interface LegacyDatabase {
   pluginCustomStorage?: JsonObject;
 }
@@ -93,9 +96,8 @@ function initDbState(): DatabaseImportState {
  * Owns the staging parser, database validation state, and entry handlers for
  * one active Node backup import job. Passing `this` directly as the
  * {@link StreamConsumer} removes deferred closure indirection.
- * 단일 활성 Node 백업 가져오기 작업의 스테이징 파서, 데이터베이스 검증 상태 및
- * 엔트리 핸들러를 소유합니다. `this`를 {@link StreamConsumer}로 직접
- * 전달해 지연 클로저 간접 참조를 제거합니다.
+ * 단일 활성 Node 가져오기 작업의 파서·검증 상태·엔트리 처리 소유.
+ * `this`를 {@link StreamConsumer}로 직접 넘겨 지연 클로저 제거.
  */
 export class ActiveImport implements StreamConsumer {
   readonly id: string;
@@ -124,8 +126,8 @@ export class ActiveImport implements StreamConsumer {
   /**
    * Opens a staging session bound directly to a new {@link ActiveImport}.
    * Aborts the restore session if creating the staging session fails.
-   * 새 {@link ActiveImport}에 직접 바인딩된 스테이징 세션을 엽니다.
-   * 스테이징 세션 생성에 실패하면 복원 세션을 중단합니다.
+   * 새 {@link ActiveImport}에 직접 바인딩된 스테이징 세션 오픈.
+   * 세션 생성 실패 시 복원 세션 중단.
    */
   static async open(params: OpenImportParams): Promise<ActiveImport> {
     const instance = new ActiveImport(
@@ -149,7 +151,7 @@ export class ActiveImport implements StreamConsumer {
 
   /**
    * Reports whether final database validation and commit have started.
-   * 최종 데이터베이스 검증 및 커밋이 시작되었는지 여부를 반환합니다.
+   * 최종 DB 검증·커밋 시작 여부 반환.
    */
   isFinalizing(): boolean {
     return this.finalizing;
@@ -157,7 +159,7 @@ export class ActiveImport implements StreamConsumer {
 
   /**
    * Feeds backup container byte chunks into the staging parser session.
-   * 백업 컨테이너 바이트 청크를 스테이징 파서 세션에 공급합니다.
+   * 컨테이너 바이트 청크를 스테이징 파서 세션에 공급.
    */
   async writeAll(chunks: AsyncIterable<Uint8Array>): Promise<void> {
     await this.requireParser().writeAll(chunks);
@@ -165,7 +167,7 @@ export class ActiveImport implements StreamConsumer {
 
   /**
    * Finishes parsing, validates staged records, and commits the restore session.
-   * 파싱을 마치고 스테이징된 레코드를 검증한 뒤 복원 세션을 커밋합니다.
+   * 파싱 종료, 레코드 검증, 복원 세션 커밋.
    */
   async complete(sourceClientId: unknown): Promise<RestoreResult> {
     this.finalizing = true;
@@ -196,7 +198,7 @@ export class ActiveImport implements StreamConsumer {
 
   /**
    * Aborts both the staging parser and the underlying restore session.
-   * 스테이징 파서와 하위 복원 세션을 모두 중단합니다.
+   * 스테이징 파서와 하위 복원 세션 동시 중단.
    */
   async abort(): Promise<void> {
     await this.parser?.abort().catch(() => {});
@@ -205,7 +207,7 @@ export class ActiveImport implements StreamConsumer {
 
   /**
    * Resolves a deferred legacy database after all cold-storage entries arrive.
-   * 모든 콜드 스토리지 엔트리가 도착한 뒤 지연된 레거시 데이터베이스를 해석합니다.
+   * 모든 콜드 스토리지 도착 후 지연된 레거시 DB 해석.
    */
   async onBeforeFinish(): Promise<void> {
     if (this.deferredDb) {
@@ -215,7 +217,7 @@ export class ActiveImport implements StreamConsumer {
 
   /**
    * Opens a streaming destination for an asset or validated inlay entry.
-   * 에셋 또는 검증된 인레이 엔트리를 위한 스트리밍 대상을 엽니다.
+   * 에셋 또는 검증된 인레이 엔트리용 스트리밍 대상 오픈.
    */
   async openAssetEntry(entry: StreamedEntry): Promise<EntryWriter> {
     if (entry.kind === "inlay") {
@@ -243,7 +245,7 @@ export class ActiveImport implements StreamConsumer {
 
   /**
    * Stages a buffered database, database stream, or cold-storage entry.
-   * 버퍼링된 데이터베이스, 데이터베이스 스트림, 또는 콜드 스토리지 엔트리를 스테이징합니다.
+   * 버퍼 DB·스트림·콜드 스토리지 엔트리 스테이징.
    */
   async consumeBufferedEntry(entry: BufferedEntry): Promise<void> {
     switch (entry.kind) {
@@ -265,7 +267,7 @@ export class ActiveImport implements StreamConsumer {
 
   /**
    * Forwards byte read progress from the staging parser session.
-   * 스테이징 파서 세션의 바이트 읽기 진행률을 전달합니다.
+   * 스테이징 파서의 바이트 읽기 진행률 전달.
    */
   onReadProgress(progress: ReadProgress): void {
     const stage = this.sourceKind === "direct" ? "reading" : "uploading";

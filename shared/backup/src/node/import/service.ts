@@ -80,8 +80,7 @@ interface ImportServiceOptions {
 /**
  * Coordinates backup import jobs, idle expiry, chunked uploads, and finalization
  * while delegating per-job entry staging to {@link ActiveImport}.
- * 작업별 엔트리 스테이징은 {@link ActiveImport}에 위임하면서 백업 가져오기
- * 작업, 유휴 만료, 청크 업로드 및 최종화를 조율합니다.
+ * 작업별 스테이징은 {@link ActiveImport}에 위임하고 작업·만료·청크 업로드·최종화 조율.
  */
 export class BackupImportService implements ProgressReporter {
   private readonly active = new Map<string, Promise<ActiveImport>>();
@@ -157,7 +156,7 @@ export class BackupImportService implements ProgressReporter {
 
   /**
    * Records a progress snapshot emitted by an active import and notifies listeners.
-   * 활성 가져오기가 방출한 진행률 스냅샷을 기록하고 리스너에 알립니다.
+   * 활성 가져오기의 진행률 스냅샷 기록 및 리스너 알림.
    */
   reportProgress(update: ProgressUpdate): void {
     this.jobs.updateProgress(update.id, {
@@ -314,6 +313,10 @@ export class BackupImportService implements ProgressReporter {
     }
   }
 
+  /**
+   * Streams a direct backup upload through staging and finalizes it.
+   * 직접 백업 업로드를 스테이징으로 스트리밍 후 최종화.
+   */
   async importStream(
     id: string,
     chunks: AsyncIterable<Uint8Array>,
@@ -333,6 +336,10 @@ export class BackupImportService implements ProgressReporter {
     }
   }
 
+  /**
+   * Appends one resumable upload chunk and feeds accepted bytes to the parser.
+   * 재개 가능한 업로드 청크 추가 후 수락 바이트를 파서에 전달.
+   */
   async appendUploadChunk(
     id: string,
     offset: number,
@@ -423,6 +430,10 @@ export class BackupImportService implements ProgressReporter {
     }
   }
 
+  /**
+   * Deduplicates and runs finalization for a completed chunked upload.
+   * 완료된 청크 업로드의 최종화를 중복 방지해 실행.
+   */
   async finalizeUpload(
     id: string,
     options: Pick<ImportOptions, "sourceClientId"> = {},
@@ -441,6 +452,10 @@ export class BackupImportService implements ProgressReporter {
     }
   }
 
+  /**
+   * Cancels a pending or active import and removes its scratch state.
+   * 대기·활성 가져오기 취소 및 임시 상태 제거.
+   */
   async cancel(id: string): Promise<void> {
     this.clearIdleTimer(id);
     await this.uploads?.cleanup(id).catch(() => {});
