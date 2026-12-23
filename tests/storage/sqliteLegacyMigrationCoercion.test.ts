@@ -36,6 +36,11 @@ function seedLegacyV3MismatchedColumnTypes(dbPath: string): void {
   const db = new DatabaseSync(dbPath);
   try {
     db.exec(loadLegacyV3Schema());
+    // Keep the seeded chat timestamp intact instead of letting the message trigger replace it.
+    // 메시지 삽입 트리거가 시드된 채팅 타임스탬프를 대체하지 않도록 한다.
+    db.prepare(
+      "UPDATE system_write_guards SET suppressed = 1 WHERE key = 'last_message_time'",
+    ).run();
     db.prepare(
       "UPDATE system_storage_meta SET revision = 4, initialized = 1 WHERE singleton = 1",
     ).run();
@@ -115,6 +120,9 @@ async function assertLegacyV3MismatchedColumnTypes(
     expect(character.modification_date).toBe(1714521600000);
     expect(character.trashTime).toBeUndefined();
     expect(character.lastInteraction).toBeUndefined();
+
+    const chat = await storage.chat.read("chat-coerced", "lastDate");
+    expect(chat.lastDate).toBe(1714521600500);
 
     const messages = await storage.message.list("chat-coerced");
     expect(messages).toHaveLength(1);
