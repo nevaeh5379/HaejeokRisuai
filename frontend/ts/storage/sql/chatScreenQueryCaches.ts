@@ -28,6 +28,7 @@ onStorageChanged("message", () => {
   messagesQueryCache.invalidatePrefix("message:");
 });
 onStorageChanged("branch", () => {
+  activeChatQueryCache.invalidatePrefix("chat:");
   messagesQueryCache.invalidatePrefix("branch:");
 });
 

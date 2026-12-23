@@ -13,6 +13,36 @@ export function isLegacyPersonaMirrorKey(key: string): boolean {
 export const DOMAIN_STORE_SETTING_KEYS =
   protocolSettings.DOMAIN_STORE_SETTING_KEYS;
 export const PRESET_STORE_SETTING_KEYS = PRESET_SETTING_KEYS;
+
+/** Root setting keys that invalidate the persona domain. 페르소나 도메인을 무효화하는 루트 설정 키. */
+export const PERSONA_ROOT_KEYS: ReadonlySet<string> = new Set([
+  "activePersonaId",
+  "personas",
+  "selectedPersona",
+  "username",
+  "userIcon",
+  "userNote",
+  "personaPrompt",
+]);
+
+/** Root setting keys that invalidate the module domain. 모듈 도메인을 무효화하는 루트 설정 키. */
+export const MODULE_ROOT_KEYS: ReadonlySet<string> = new Set([
+  "modules",
+  "enabledModules",
+  "moduleFolders",
+  "moduleOrder",
+  "moduleSandboxGroups",
+]);
+
+/** Root setting keys that invalidate the preset domain. 프리셋 도메인을 무효화하는 루트 설정 키. */
+export const PRESET_ROOT_KEYS: ReadonlySet<string> = new Set<string>([
+  ...PRESET_STORE_SETTING_KEYS,
+  "activeBotPresetId",
+]);
+
+/** Root setting keys that invalidate the plugin domain. 플러그인 도메인을 무효화하는 루트 설정 키. */
+export const PLUGIN_ROOT_KEYS: ReadonlySet<string> = new Set(["plugins"]);
+
 const PRESET_STORE_SETTING_KEY_SET = new Set<string>(PRESET_STORE_SETTING_KEYS);
 const PROMPT_SETTING_KEY_SET = new Set<string>(PROMPT_SETTING_KEYS);
 export function isPresetStoreSettingKey(key: string): boolean {

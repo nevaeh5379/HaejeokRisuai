@@ -241,6 +241,7 @@ const databaseChangeSchema = z.object({
   pluginStorageUpsertKeys: idArray(MAX_EVENT_DATABASE_ID_LENGTH).optional(),
   pluginStorageDeleteKeys: idArray(MAX_EVENT_DATABASE_ID_LENGTH).optional(),
   charactersChanged: z.boolean().optional(),
+  chatsChanged: z.boolean().optional(),
   rootChanged: z.boolean().optional(),
   pluginStorageCleared: z.boolean().optional(),
   presetsChanged: z.boolean().optional(),
