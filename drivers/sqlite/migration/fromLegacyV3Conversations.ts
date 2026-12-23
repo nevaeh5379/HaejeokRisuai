@@ -34,37 +34,43 @@ import {
   type SqliteMigrationProgressCallback,
 } from "./migrationHelpers.ts";
 
-const characterRowSchema = z.object({
+export const legacyCharacterBaseSchema = z.object({
   id: z.string(),
   position: z.number(),
   kind: z.string(),
   name: z.string(),
   image: z.string().nullable(),
   trash_time: sqliteNullableTimestampSchema,
-  creation_time: sqliteNullableTimestampSchema,
-  modification_time: sqliteNullableTimestampSchema,
   last_interaction_time: sqliteNullableTimestampSchema,
 });
-const chatRowSchema = z.object({
+const characterRowSchema = legacyCharacterBaseSchema.extend({
+  creation_time: sqliteNullableTimestampSchema,
+  modification_time: sqliteNullableTimestampSchema,
+});
+export const legacyChatBaseSchema = z.object({
   id: z.string(),
   character_id: z.string(),
   position: z.number(),
   name: z.string(),
-  note: z.string(),
   folder_id: z.string().nullable(),
   last_message_time: sqliteNullableTimestampSchema,
 });
-const messageRowSchema = z.object({
+const chatRowSchema = legacyChatBaseSchema.extend({
+  note: z.string(),
+});
+export const legacyMessageBaseSchema = z.object({
   id: z.string(),
   position: z.number(),
   role: z.string(),
   content_text: z.string().nullable(),
-  content_encoded: z.string().nullable(),
   sender_name: z.string().nullable(),
   sent_time: sqliteNullableTimestampSchema,
-  generation_model: z.string().nullable(),
   input_tokens: sqliteNullableIntSchema,
   output_tokens: sqliteNullableIntSchema,
+});
+const messageRowSchema = legacyMessageBaseSchema.extend({
+  content_encoded: z.string().nullable(),
+  generation_model: z.string().nullable(),
 });
 const keyedExtensionNodeRowSchema = extensionNodeRowSchema.extend({
   message_id: z.string(),
