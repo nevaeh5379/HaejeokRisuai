@@ -9,6 +9,11 @@ import {
 import type { SqliteDatabase } from "../kysely/type.ts";
 import { asJsonObject } from "./extensionNodes.ts";
 import {
+  legacyCharacterBaseSchema,
+  legacyChatBaseSchema,
+  legacyMessageBaseSchema,
+} from "./fromLegacyV3Conversations.ts";
+import {
   MESSAGE_STREAM_BATCH,
   applyGenerationInfo,
   characterTagRowSchema,
@@ -24,35 +29,14 @@ import {
   type SqliteMigrationProgressCallback,
 } from "./migrationHelpers.ts";
 
-const characterRowSchema = z.object({
-  id: z.string(),
-  position: z.number(),
-  kind: z.string(),
-  name: z.string(),
-  image: z.string().nullable(),
-  last_interaction_time: z.number().nullable(),
-  trash_time: z.number().nullable(),
+const characterRowSchema = legacyCharacterBaseSchema.extend({
   data_json: z.string(),
 });
-const chatRowSchema = z.object({
-  id: z.string(),
-  character_id: z.string(),
-  position: z.number(),
-  name: z.string(),
-  folder_id: z.string().nullable(),
-  last_message_time: z.number().nullable(),
+const chatRowSchema = legacyChatBaseSchema.extend({
   data_json: z.string(),
 });
-const messageRowSchema = z.object({
-  id: z.string(),
-  position: z.number(),
-  role: z.string(),
-  content_text: z.string().nullable(),
-  sent_time: z.number().nullable(),
-  sender_name: z.string().nullable(),
+const messageRowSchema = legacyMessageBaseSchema.extend({
   model: z.string().nullable(),
-  input_tokens: z.number().nullable(),
-  output_tokens: z.number().nullable(),
   data_json: z.string(),
 });
 
