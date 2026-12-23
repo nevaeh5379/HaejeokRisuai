@@ -79,3 +79,34 @@ describe("ISqlStorage character/group permanent delete (real SQLite)", () => {
     }
   });
 });
+
+describe("ISqlStorage chat.listRecent trashTime filtering (real SQLite)", () => {
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop();
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("excludes trashed characters and includes restored characters with trashTime 0", async () => {
+    const storage = await openStorage();
+    try {
+      const alice = await storage.character.create("Alice");
+      await storage.chat.create(alice.id, "Session 1");
+
+      expect((await storage.chat.listRecent(10)).map((c) => c.characterId)).toEqual([
+        alice.id,
+      ]);
+
+      await storage.character.update(alice.id, { trashTime: Date.now() });
+      expect(await storage.chat.listRecent(10)).toEqual([]);
+
+      await storage.character.update(alice.id, { trashTime: 0 });
+      expect((await storage.chat.listRecent(10)).map((c) => c.characterId)).toEqual([
+        alice.id,
+      ]);
+    } finally {
+      await storage.close();
+    }
+  });
+});

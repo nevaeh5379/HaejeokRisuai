@@ -138,9 +138,8 @@ async function moveCharacterSelection(
       ? await ctx.sql.character.list({ offset: 0, limit: characterCount })
       : [];
   const sorted = characters
-    .map((v, i) => {
-      return { name: v.name, i };
-    })
+    .map((v, i) => ({ name: v.name, i, trashTime: v.trashTime }))
+    .filter((v) => !v.trashTime)
     .sort((a, b) => a.name.localeCompare(b.name));
   const currentIndex = sorted.findIndex((v) => v.i === get(selectedCharID));
   if (currentIndex === 0) return "abort";

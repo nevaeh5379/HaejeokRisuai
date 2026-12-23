@@ -70,7 +70,7 @@ function buildFolderChildren(
     const index = indexById.get(characterId);
     if (index === undefined) continue;
     const character = characters.at(index);
-    if (!character) continue;
+    if (!character || character.trashTime) continue;
     children.push(toNormalSidebarItem(character, characterId, index));
   }
   return children;
@@ -97,7 +97,7 @@ export function buildSidebarItems(
       const index = indexById.get(entry);
       if (index === undefined) continue;
       const character = characters.at(index);
-      if (character) {
+      if (character && !character.trashTime) {
         items.push(toNormalSidebarItem(character, entry, index));
       }
       continue;
