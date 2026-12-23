@@ -407,6 +407,8 @@
         RisyGTP 9+ Mytho Ultra Free
       </span>
     </div>
+  {:else if !$appShellReady && $storageProfileGate.status === "failure"}
+    <LazyComponent loader={storageProfileSetupLoader} />
   {:else if detachedChatWindow && !$appShellReady}
     <div class="w-full h-full min-w-0 flex flex-col bg-bgcolor text-textcolor">
       <div
@@ -436,9 +438,7 @@
       </div>
     </div>
   {:else if !$appShellReady}
-    {#if $storageProfileGate.status !== "idle"}
-      <LazyComponent loader={storageProfileSetupLoader} />
-    {:else if $sqlConfiguredStore === false}
+    {#if $sqlConfiguredStore === false}
       <LazyComponent loader={sqlQuickSetupLoader} />
     {:else}
       <div
@@ -542,6 +542,9 @@
   {/if}
   {#if $settingsOpen && !$MobileGUI}
     <LazyComponent loader={settingsLoader} />
+  {/if}
+  {#if $appShellReady && $storageProfileGate.status === "disconnected"}
+    <LazyComponent loader={storageProfileSetupLoader} />
   {/if}
   {#if $alertStore.type !== "none"}
     <LazyComponent loader={alertLoader} />

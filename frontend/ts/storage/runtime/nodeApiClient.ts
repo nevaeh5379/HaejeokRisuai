@@ -104,18 +104,43 @@ function readGlobalOrigin(): string | undefined {
 }
 
 /**
- * Adapts Tauri HTTP fetch responses to the DOM response shape.
+ * Adapts Tauri HTTP fetch responses to the DOM response shape while forwarding
+ * `requestTimeoutMs` as both `connectTimeout` and a combined abort signal.
+ * `requestTimeoutMs`를 `connectTimeout`과 결합된 중단 시그널로 전달하면서
  * Tauri HTTP fetch 응답을 DOM 응답 형태로 변환함.
  */
 async function callTauriFetch(
   tauriFetch: (
     input: string,
-    init?: Parameters<NodeApiFetch>[1],
+    init?: RequestInit & { connectTimeout?: number },
   ) => Promise<Response>,
   input: string,
   init?: Parameters<NodeApiFetch>[1],
 ): Promise<Response> {
-  return await tauriFetch(input, init);
+  if (!init) return await tauriFetch(input);
+  const { requestTimeoutMs, signal, ...rest } = init;
+  if (!requestTimeoutMs || requestTimeoutMs <= 0) {
+    return await tauriFetch(input, { ...rest, signal });
+  }
+
+  const controller = new AbortController();
+  const forwardAbort = () => controller.abort(signal?.reason);
+  if (signal?.aborted) {
+    controller.abort(signal.reason);
+  } else if (signal) {
+    signal.addEventListener("abort", forwardAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), requestTimeoutMs);
+  try {
+    return await tauriFetch(input, {
+      ...rest,
+      signal: controller.signal,
+      connectTimeout: requestTimeoutMs,
+    });
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", forwardAbort);
+  }
 }
 
 export async function createRemoteNodeApiClient(

@@ -1,7 +1,7 @@
 import { type JsonObject } from "@risuai/protocol/json.ts";
 import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { readJsonBody, readRequiredJsonBody } from "./jsonBody";
-import type { NodeApiClient } from "./nodeApiClient";
+import type { NodeApiClient, NodeApiRequestInit } from "./nodeApiClient";
 import {
   digestRemotePassword,
   type RemoteAuthIdentity,
@@ -90,10 +90,40 @@ export class RemoteAuthController {
     return await this.authTokenPromise;
   }
 
+  /**
+   * Sends an API request bounded by `AUTH_CHECK_TIMEOUT_MS`, clearing the
+   * abort timer once the request settles.
+   * 요청이 종료되면 중단 타이머를 해제하면서 `AUTH_CHECK_TIMEOUT_MS`로
+   * 제한된 API 요청을 전송함.
+   *
+   * @param path - Server API path starting with `/`. `/`로 시작하는 서버 API 경로.
+   * @param init - Request initialization options. 요청 초기화 옵션.
+   * @returns The HTTP response. HTTP 응답.
+   */
+  private async requestWithTimeout(
+    path: string,
+    init?: NodeApiRequestInit,
+  ): Promise<Response> {
+    const timeoutController = new AbortController();
+    const timer = setTimeout(
+      () => timeoutController.abort(),
+      AUTH_CHECK_TIMEOUT_MS,
+    );
+    try {
+      return await this.apiClient.request(path, {
+        ...init,
+        signal: timeoutController.signal,
+        requestTimeoutMs: AUTH_CHECK_TIMEOUT_MS,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async authorizeKey(passwordDigest: string): Promise<void> {
     const keyPair = await this.identity.getKeyPair();
     const publicKey = keyPair.publicKey;
-    const response = await this.apiClient.request("/api/login", {
+    const response = await this.requestWithTimeout("/api/login", {
       method: "POST",
       body: JSON.stringify({ password: passwordDigest, publicKey }),
       headers: { "content-type": "application/json" },
@@ -113,7 +143,7 @@ export class RemoteAuthController {
 
   async connectWithPassword(password: string): Promise<void> {
     await this.apiClient.getCapabilities();
-    const response = await this.apiClient.request("/api/test_auth", {
+    const response = await this.requestWithTimeout("/api/test_auth", {
       headers: { "risu-auth": await this.options.createAuth() },
     });
     if (!response.ok) {
@@ -133,7 +163,7 @@ export class RemoteAuthController {
 
     const digest = await digestRemotePassword(password, this.apiClient);
     if (status === "unset") {
-      const setResponse = await this.apiClient.request("/api/set_password", {
+      const setResponse = await this.requestWithTimeout("/api/set_password", {
         method: "POST",
         body: JSON.stringify({ password: digest }),
         headers: { "content-type": "application/json" },
@@ -159,16 +189,11 @@ export class RemoteAuthController {
   }
 
   private async attemptAuthCheck(): Promise<AuthCheckOutcome> {
-    const timeoutController = new AbortController();
-    setTimeout(() => timeoutController.abort(), AUTH_CHECK_TIMEOUT_MS);
-
     let response: Response;
     try {
-      response = await this.apiClient.request("/api/test_auth", {
+      response = await this.requestWithTimeout("/api/test_auth", {
         method: "GET",
         cache: "no-store",
-        signal: timeoutController.signal,
-        requestTimeoutMs: AUTH_CHECK_TIMEOUT_MS,
         headers: { "risu-auth": await this.options.createAuth() },
       });
     } catch (error) {

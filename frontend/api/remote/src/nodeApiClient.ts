@@ -65,6 +65,56 @@ import type { RemoteStorageProfile } from "./types";
 
 export { CLIENT_STORAGE_API_VERSION };
 
+const DEFAULT_CAPABILITIES_TIMEOUT_MS = 10_000;
+
+interface TimeoutAbortScope {
+  readonly signal: AbortSignal;
+  readonly didTimeout: () => boolean;
+  readonly cleanup: () => void;
+}
+
+/**
+ * Combines an optional external abort signal with a bounded timeout.
+ * 선택적 외부 중단 시그널을 제한된 타임아웃과 결합함.
+ *
+ * @param externalSignal - Caller-supplied abort signal. 호출자가 제공한 중단 시그널.
+ * @param timeoutMs - Timeout duration in milliseconds. 타임아웃 시간(밀리초).
+ * @returns Combined abort signal, timeout flag reader, and cleanup handle. 결합된 시그널, 타임아웃 여부 조회기, 정리 핸들.
+ */
+function createTimeoutAbortScope(
+  externalSignal?: AbortSignal,
+  timeoutMs: number = DEFAULT_CAPABILITIES_TIMEOUT_MS,
+): TimeoutAbortScope {
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const forwardAbort = () => {
+    controller.abort(externalSignal?.reason);
+  };
+  if (externalSignal?.aborted) {
+    controller.abort(externalSignal.reason);
+  } else if (externalSignal) {
+    externalSignal.addEventListener("abort", forwardAbort, { once: true });
+  }
+
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      if (timer !== null) clearTimeout(timer);
+      externalSignal?.removeEventListener("abort", forwardAbort);
+    },
+  };
+}
+
 /**
  * Server feature report fetched via {@link NodeApiClient.getCapabilities}.
  *
@@ -937,12 +987,30 @@ export class NodeApiClient {
    *         the API version differs, or the response is malformed. 엔드포인트가
    *         없거나(404), API 버전이 다르거나, 응답이 잘못된 경우.
    */
-  async getCapabilities(signal?: AbortSignal): Promise<NodeClientCapabilities> {
-    const response = await this.request("/api/client-capabilities", {
-      method: "GET",
-      cache: "no-store",
-      signal,
-    });
+  async getCapabilities(
+    signal?: AbortSignal,
+    timeoutMs: number = DEFAULT_CAPABILITIES_TIMEOUT_MS,
+  ): Promise<NodeClientCapabilities> {
+    const scope = createTimeoutAbortScope(signal, timeoutMs);
+    let response: Response;
+    try {
+      response = await this.request("/api/client-capabilities", {
+        method: "GET",
+        cache: "no-store",
+        signal: scope.signal,
+        requestTimeoutMs: timeoutMs,
+      });
+    } catch (error) {
+      if (scope.didTimeout()) {
+        throw new Error(
+          `Connection to the storage server (${this.baseUrl}) timed out.`,
+          { cause: error },
+        );
+      }
+      throw error;
+    } finally {
+      scope.cleanup();
+    }
     if (!response.ok) {
       await throwCapabilitiesFailure(
         response,

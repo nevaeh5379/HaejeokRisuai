@@ -34,6 +34,14 @@ import { getNodeClientSessionId } from "../../network/nodeClientSession";
 import type { NodeApiClient } from "@risuai/storage-remote/nodeApiClient";
 import { getActiveStorageRuntime } from "../../storage/runtime/activeStorageRuntime";
 import {
+  createRemoteConnectionHealthMonitor,
+  type RemoteConnectionHealthMonitor,
+} from "../../storage/runtime/remoteConnectionHealth";
+import {
+  clearRemoteStorageDisconnect,
+  reportRemoteStorageDisconnected,
+} from "../../storage/runtime/storageProfileGate";
+import {
   clearRemoteChatGeneration,
   isLocalChatGenerationActive,
   setRemoteChatGeneration,
@@ -44,6 +52,7 @@ import {
 } from "./nodeRealtimeChangeQueue";
 import { consumeNodeRealtimeWebSocket } from "./nodeRealtimeWebSocket";
 import {
+  isNodeRealtimeConnected,
   publishNodeBackupProgress,
   setNodeRealtimeConnected,
 } from "./nodeRealtimeBackupProgress";
@@ -62,6 +71,13 @@ let streamController: AbortController | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let lastEventId: number | null = null;
 let databaseChangeQueue: NodeRealtimeChangeQueue | null = null;
+let healthMonitor: RemoteConnectionHealthMonitor | null = null;
+let receivedReadyThisAttempt = false;
+let activeConnectContext: {
+  storage: ISqlStorage;
+  apiClient: NodeApiClient;
+  allowNodeFeatures: boolean;
+} | null = null;
 
 const PERSONA_ROOT_KEYS = new Set([
   "personas",
@@ -578,7 +594,9 @@ async function handleReadyEvent(
   storage: ISqlStorage,
   data: RealtimeReadyEvent,
 ): Promise<void> {
+  receivedReadyThisAttempt = true;
   setNodeRealtimeConnected(true);
+  healthMonitor?.markConnected();
   const inlayErrorResponse =
     (await storage.setting.get("inlayErrorResponse")) ?? false;
   applyReadyEvent(data, inlayErrorResponse);
@@ -755,10 +773,11 @@ function scheduleReconnect(
   allowNodeFeatures: boolean,
 ): void {
   if (!started || reconnectTimer) return;
+  const delay = healthMonitor?.getReconnectDelayMs() ?? 1000;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     void connect(storage, apiClient, allowNodeFeatures);
-  }, 1000);
+  }, delay);
 }
 
 /**
@@ -828,6 +847,38 @@ async function connectViaSse(
   await consumeEventStream(response, storage, allowNodeFeatures);
 }
 
+/**
+ * Cleans up one realtime attempt, records failed non-ready attempts against
+ * the health monitor, and schedules the next reconnect.
+ * 단일 실시간 연결 시도를 정리하고 ready를 받지 못한 실패를 상태 모니터에
+ * 기록한 뒤 다음 재연결을 예약함.
+ *
+ * @param controller - Abort controller for the finished attempt. 종료된 시도의 중단 컨트롤러.
+ * @param attemptError - Error thrown by the attempt, if any. 시도 중 발생한 오류.
+ * @param context - Storage/client context used to reconnect. 재연결에 사용할 저장소/클라이언트 컨텍스트.
+ */
+function finalizeConnectAttempt(
+  controller: AbortController,
+  attemptError: unknown,
+  context: {
+    storage: ISqlStorage;
+    apiClient: NodeApiClient;
+    allowNodeFeatures: boolean;
+  },
+): void {
+  setNodeRealtimeConnected(false);
+  if (streamController === controller) streamController = null;
+  if (controller.signal.aborted) return;
+  if (!receivedReadyThisAttempt) {
+    void healthMonitor?.recordAttemptFailure(attemptError);
+  }
+  scheduleReconnect(
+    context.storage,
+    context.apiClient,
+    context.allowNodeFeatures,
+  );
+}
+
 async function connect(
   storage: ISqlStorage,
   apiClient: NodeApiClient,
@@ -837,6 +888,8 @@ async function connect(
   streamController?.abort();
   const controller = new AbortController();
   streamController = controller;
+  receivedReadyThisAttempt = false;
+  let attemptError: unknown = null;
   try {
     if (isTauri || isCapacitor) {
       await connectViaWebSocket(
@@ -854,16 +907,50 @@ async function connect(
       controller.signal,
     );
   } catch (error) {
+    attemptError = error;
     if (!controller.signal.aborted) {
       console.warn("[NodeRealtimeSync] connection lost", error);
     }
   } finally {
-    setNodeRealtimeConnected(false);
-    if (streamController === controller) streamController = null;
-    if (!controller.signal.aborted) {
-      scheduleReconnect(storage, apiClient, allowNodeFeatures);
-    }
+    finalizeConnectAttempt(controller, attemptError, {
+      storage,
+      apiClient,
+      allowNodeFeatures,
+    });
   }
+}
+
+/**
+ * Triggers an immediate reconnect attempt when realtime is down.
+ * 실시간 연결이 끊겨 있을 때 즉시 재연결을 시도함.
+ */
+function triggerImmediateReconnect(): void {
+  if (!activeConnectContext || streamController || isNodeRealtimeConnected()) {
+    return;
+  }
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  healthMonitor?.resetFailures();
+  const { storage, apiClient, allowNodeFeatures } = activeConnectContext;
+  void connect(storage, apiClient, allowNodeFeatures);
+}
+
+/**
+ * Probes the active remote server immediately and resumes realtime sync on
+ * success. Throws when the server is still unreachable.
+ * 활성 원격 서버를 즉시 확인하고 성공 시 실시간 동기화를 재개함. 아직 연결할 수
+ * 없으면 예외를 던짐.
+ */
+export async function retryNodeRealtimeConnectionNow(): Promise<void> {
+  const apiClient =
+    activeConnectContext?.apiClient ?? getActiveStorageRuntime().nodeApiClient;
+  if (!apiClient) return;
+  await apiClient.getCapabilities(undefined, 8_000);
+  healthMonitor?.markConnected();
+  clearRemoteStorageDisconnect();
+  triggerImmediateReconnect();
 }
 
 export async function initNodeRealtimeSync(): Promise<void> {
@@ -874,14 +961,28 @@ export async function initNodeRealtimeSync(): Promise<void> {
   if (!runtime.nodeApiClient) return;
   const apiClient = runtime.nodeApiClient;
   const allowNodeFeatures = isNodeServer;
+  activeConnectContext = { storage, apiClient, allowNodeFeatures };
+  healthMonitor =
+    !isNodeServer && runtime.profile.mode === "remote"
+      ? createRemoteConnectionHealthMonitor({
+          getRemoteProfile: () =>
+            runtime.profile.mode === "remote" ? runtime.profile : null,
+          probeServer: async () => {
+            await apiClient.getCapabilities(undefined, 5_000);
+          },
+          onDisconnected: reportRemoteStorageDisconnected,
+          onRecovered: clearRemoteStorageDisconnect,
+        })
+      : null;
   databaseChangeQueue = new NodeRealtimeChangeQueue(
     (change) => applyDatabaseChange(storage, change),
     (error) =>
       console.error("[NodeRealtimeSync] database refresh failed", error),
   );
   started = true;
-  window.addEventListener("online", () => {
-    if (!streamController) void connect(storage, apiClient, allowNodeFeatures);
+  window.addEventListener("online", triggerImmediateReconnect);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") triggerImmediateReconnect();
   });
   void connect(storage, apiClient, allowNodeFeatures);
 }
