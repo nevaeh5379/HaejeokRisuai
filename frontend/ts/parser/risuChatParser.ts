@@ -61,15 +61,18 @@ type CharaValue = Exclude<CharacterRuntimeFields, { type: "group" }> | string | 
 
 type RisuMatcherObj = matcherArg & { callStack?: number };
 
+const LEGACY_ANGLE_TAG_RE = /<(?:user|char|bot)>/i;
+const LEGACY_ANGLE_TAG_GLOBAL_RE = /<(user|char|bot)>/gi;
+
 type ParseSession = {
   da: string;
   pointer: number;
   nested: string[];
   stackType: Uint8Array;
-  pureModeNest: Set<number>;
-  blockNestType: Map<number, BlockStartResult>;
+  pureModeNest: Set<number> | null;
+  blockNestType: Map<number, BlockStartResult> | null;
   tempVar: { [key: string]: string };
-  functions: Map<string, FunctionBlock>;
+  functions: Map<string, FunctionBlock> | null;
   arg: RisuChatParserArg;
   chatID: number;
   chara: CharaValue;
@@ -162,14 +165,17 @@ function createSession(
   chara: CharaValue,
 ): ParseSession {
   return {
-    da: da.includes("<") ? da.replace(/<(user|char|bot)>/gi, "{{$1}}") : da,
+    da:
+      da.includes("<") && LEGACY_ANGLE_TAG_RE.test(da)
+        ? da.replace(LEGACY_ANGLE_TAG_GLOBAL_RE, "{{$1}}")
+        : da,
     pointer: 0,
     nested: [""],
     stackType: new Uint8Array(32),
-    pureModeNest: new Set<number>(),
-    blockNestType: new Map<number, BlockStartResult>(),
+    pureModeNest: null,
+    blockNestType: null,
     tempVar: {},
-    functions: arg.functions ?? new Map<string, FunctionBlock>(),
+    functions: arg.functions ?? null,
     arg,
     chatID: arg.chatID ?? -1,
     chara,
@@ -307,7 +313,7 @@ function handleCurlyStatement(
   matcherObj: RisuMatcherObj,
   dat: string,
 ): void {
-  if (session.pureModeNest.size > 0) {
+  if (session.pureModeNest && session.pureModeNest.size > 0) {
     appendChunk(session, `{{${dat}}}`);
     if (dat !== ":else") {
       session.nested.push("");
@@ -324,8 +330,10 @@ function handleCurlyStatement(
 
   session.nested.push("");
   setStackType(session, session.nested.length, 5);
+  session.blockNestType ??= new Map<number, BlockStartResult>();
   session.blockNestType.set(session.nested.length, matchResult);
   if (PURE_BLOCK_TYPES.includes(matchResult.type)) {
+    session.pureModeNest ??= new Set<number>();
     session.pureModeNest.add(session.nested.length);
   }
 }
@@ -356,14 +364,18 @@ function expandEachBlock(
     array = parseArray(type2.substring(0, subind));
   }
 
-  let added = "";
+  const slotToken = `{{slot::${sub}}}`;
+  const parts: string[] = [];
   for (let i = 0; i < array.length; i++) {
     const entry = array[i];
-    added += matchResult.replaceAll(
-      `{{slot::${sub}}}`,
-      typeof entry === "string" ? entry : JSON.stringify(entry),
+    parts.push(
+      matchResult.replaceAll(
+        slotToken,
+        typeof entry === "string" ? entry : JSON.stringify(entry),
+      ),
     );
   }
+  const added = parts.join("");
 
   session.da =
     session.da.substring(0, session.pointer + 1) +
@@ -396,6 +408,7 @@ function appendBlockResult(
     return;
   }
   if (blockType.type === "function" && blockType.funcArg?.length) {
+    session.functions ??= new Map<string, FunctionBlock>();
     session.functions.set(blockType.funcArg[0], {
       data: matchResult,
       arg: blockType.funcArg.slice(1),
@@ -421,12 +434,12 @@ function appendBlockResult(
  * @param session - Parse session. 파싱 세션.
  */
 function handleBlockEnd(session: ParseSession): void {
-  const blockType = session.blockNestType.get(session.nested.length);
+  const blockType = session.blockNestType?.get(session.nested.length);
   if (!blockType) return;
   if (PURE_BLOCK_TYPES.includes(blockType.type)) {
-    session.pureModeNest.delete(session.nested.length);
+    session.pureModeNest?.delete(session.nested.length);
   }
-  session.blockNestType.delete(session.nested.length);
+  session.blockNestType?.delete(session.nested.length);
 
   const dat2 = session.nested.pop() ?? "";
   appendBlockResult(session, blockType, blockEndMatcher(dat2, blockType));
@@ -466,7 +479,8 @@ function handleCallFunction(session: ParseSession, dat: string): boolean {
     appendChunk(session, `ERROR: Call stack limit reached`);
     return true;
   }
-  const argData = dat.split("::").slice(1);
+  if (!session.functions) return false;
+  const argData = dat.slice(6).split("::");
   const funcName = argData[0];
   const func = session.functions.get(funcName);
   if (!func) return false;
@@ -477,7 +491,10 @@ function handleCallFunction(session: ParseSession, dat: string): boolean {
   }
 
   session.arg.functions = session.functions;
-  appendChunk(session, risuChatParser(data, session.arg));
+  appendChunk(
+    session,
+    !data || !hasCbsMarkup(data) ? data : runRisuChatSession(data, session.arg),
+  );
   return true;
 }
 
@@ -495,7 +512,7 @@ function handleMatcherFallback(
   dat: string,
 ): void {
   const mc =
-    session.pureModeNest.size > 0
+    session.pureModeNest && session.pureModeNest.size > 0
       ? null
       : matcher(dat, matcherObj, session.tempVar);
   if (!mc && mc !== "") appendChunk(session, `{{${dat}}}`);
@@ -617,8 +634,6 @@ function runRisuChatSession(da: string, arg: RisuChatParserArg): string {
   return assembleResult(session);
 }
 
-const LEGACY_ANGLE_TAG_RE = /<(?:user|char|bot)>/i;
-
 /**
  * Checks whether a string contains any CBS delimiters or legacy angle tags.
  * 문자열에 CBS 구분자나 레거시 꺾쇠 태그가 포함되어 있는지 확인함.
@@ -635,6 +650,33 @@ function hasCbsMarkup(text: string): boolean {
 }
 
 /**
+ * Checks whether `arg` carries any parser-context override fields.
+ * `arg`에 파서 컨텍스트 재정의 필드가 하나라도 포함되어 있는지 확인함.
+ *
+ * @param arg - Parser arguments. 파서 인자.
+ * @returns `true` when context snapshot/override/restore is needed. 컨텍스트 스냅샷/재정의/복원이 필요하면 `true`.
+ */
+function hasCharaObjectOverride(
+  chara: RisuChatParserArg["chara"],
+): boolean {
+  return chara !== undefined && chara !== null && typeof chara !== "string";
+}
+
+function hasParserContextOverrides(arg: RisuChatParserArg): boolean {
+  return (
+    arg.db !== undefined ||
+    arg.presetSettings !== undefined ||
+    hasCharaObjectOverride(arg.chara) ||
+    arg.chat !== undefined ||
+    arg.messages !== undefined ||
+    arg.userName !== undefined ||
+    arg.personaPrompt !== undefined ||
+    arg.modules !== undefined ||
+    arg.moduleLorebooks !== undefined
+  );
+}
+
+/**
  * Parses Risu CBS markup (`{{...}}`, `{{#block}}`, functions) into display text.
  * Risu CBS 마크업(`{{...}}`, `{{#block}}`, 함수)을 표시 텍스트로 파싱함.
  *
@@ -647,6 +689,9 @@ export function risuChatParser(
   arg: RisuChatParserArg = {},
 ): string {
   if (!da || !hasCbsMarkup(da)) return da;
+  if (!hasParserContextOverrides(arg)) {
+    return runRisuChatSession(da, arg);
+  }
   const snapshot = snapshotParserContext();
   overrideParserContext({
     db: arg.db,

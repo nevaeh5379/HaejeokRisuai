@@ -69,10 +69,10 @@ let activeParserUserName = "User";
 let activeParserPersonaPrompt = "";
 let activeParserModules: ParserModules = [];
 let activeParserModuleLorebooks: ParserModuleLorebooks = [];
-let syncedActiveCharacter = $state<
+let syncedActiveCharacter = $state.raw<
   CharacterRuntimeFields | undefined
 >(undefined);
-let syncedActiveChat = $state<ActiveChatView | undefined>(undefined);
+let syncedActiveChat = $state.raw<ActiveChatView | undefined>(undefined);
 
 /**
  * Publishes the active chat screen's already-loaded character, chat metadata,
@@ -152,6 +152,9 @@ function buildActiveChatView(
   synced: ActiveChatView | undefined,
   messages: Message[] | undefined,
 ): ActiveChatView {
+  if (messages === undefined && "message" in chat && Array.isArray(chat.message)) {
+    return chat;
+  }
   const existingMessages = resolveExistingMessages(chat, synced);
   return {
     ...chat,
@@ -196,19 +199,59 @@ function buildMessagesChatView(
  * @param target - Optional chat execution target. 선택적 채팅 실행 대상.
  * @returns Resolved active chat view, or `undefined` if unavailable. 결정된 활성 채팅 뷰이며 없으면 `undefined`.
  */
+let cachedActiveChatKey: {
+  chat: ChatFields | ActiveChatView | undefined;
+  synced: ActiveChatView | undefined;
+  messages: Message[] | undefined;
+  targetChatId: string | undefined;
+  targetCharacterId: string | undefined;
+} | undefined;
+let cachedActiveChatValue: ActiveChatView | undefined;
+
+function matchesActiveChatCache(
+  synced: ActiveChatView | undefined,
+  targetChatId: string | undefined,
+  targetCharacterId: string | undefined,
+): boolean {
+  return (
+    cachedActiveChatKey !== undefined &&
+    cachedActiveChatKey.chat === activeParserChat &&
+    cachedActiveChatKey.synced === synced &&
+    cachedActiveChatKey.messages === activeParserMessages &&
+    cachedActiveChatKey.targetChatId === targetChatId &&
+    cachedActiveChatKey.targetCharacterId === targetCharacterId
+  );
+}
+
 export function resolveActiveChatView(
   target?: ChatExecutionTarget,
 ): ActiveChatView | undefined {
   const synced = resolveSyncedChat(target);
+  const targetChatId = target?.chatId;
+  const targetCharacterId = target?.characterId;
 
+  if (matchesActiveChatCache(synced, targetChatId, targetCharacterId)) {
+    return cachedActiveChatValue;
+  }
+
+  let result: ActiveChatView | undefined;
   if (activeParserChat) {
-    return buildActiveChatView(activeParserChat, synced, activeParserMessages);
-  }
-  if (activeParserMessages) {
-    return buildMessagesChatView(target, synced, activeParserMessages);
+    result = buildActiveChatView(activeParserChat, synced, activeParserMessages);
+  } else if (activeParserMessages) {
+    result = buildMessagesChatView(target, synced, activeParserMessages);
+  } else {
+    result = synced;
   }
 
-  return synced;
+  cachedActiveChatKey = {
+    chat: activeParserChat,
+    synced,
+    messages: activeParserMessages,
+    targetChatId,
+    targetCharacterId,
+  };
+  cachedActiveChatValue = result;
+  return result;
 }
 
 /**
@@ -243,8 +286,17 @@ const DEFAULT_CBS_SETTINGS: DatabaseSettings = {
   sdProvider: "",
 };
 
+let cachedCbsSettingsSource: ParserSettingsView | undefined;
+let cachedCbsSettingsValue: DatabaseSettings | undefined;
+
 export function currentCbsSettings(): DatabaseSettings {
-  return { ...DEFAULT_CBS_SETTINGS, ...currentParserSettings() };
+  const source = currentParserSettings();
+  if (cachedCbsSettingsValue && cachedCbsSettingsSource === source) {
+    return cachedCbsSettingsValue;
+  }
+  cachedCbsSettingsSource = source;
+  cachedCbsSettingsValue = { ...DEFAULT_CBS_SETTINGS, ...source };
+  return cachedCbsSettingsValue;
 }
 
 /**

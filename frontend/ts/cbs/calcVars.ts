@@ -41,14 +41,16 @@ export function substituteCalcVars(
   target?: ChatVarTarget,
   readChatVar?: (name: string) => string,
 ): string {
-  const withChatVars = replaceNumericVars(
-    expression,
-    CHAT_VAR_PATTERN,
-    readChatVar ?? ((name) => getChatVar(name, target)),
-  );
-  return replaceNumericVars(
-    withChatVars,
-    GLOBAL_VAR_PATTERN,
-    (name) => getGlobalChatVar(name, target),
-  );
+  const withChatVars = expression.includes("$")
+    ? replaceNumericVars(
+        expression,
+        CHAT_VAR_PATTERN,
+        readChatVar ?? ((name) => getChatVar(name, target)),
+      )
+    : expression;
+  return withChatVars.includes("@")
+    ? replaceNumericVars(withChatVars, GLOBAL_VAR_PATTERN, (name) =>
+        getGlobalChatVar(name, target),
+      )
+    : withChatVars;
 }

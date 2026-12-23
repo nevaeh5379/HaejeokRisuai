@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { risuChatParser } from "src/ts/parser/risuChatParser";
+import { findKeyValue } from "src/ts/util/util";
+import { currentCbsSettings } from "src/ts/parser/parserState.svelte";
+import { substituteCalcVars } from "src/ts/cbs/calcVars";
 
 describe("risuChatParser chunk-scanned stack parser", () => {
   it("preserves plain text and expands legacy angle tags and basic CBS", () => {
@@ -48,5 +51,38 @@ describe("risuChatParser chunk-scanned stack parser", () => {
     const depth = 40;
     const nested = "{{".repeat(depth) + "inner" + "}}".repeat(depth);
     expect(risuChatParser(nested)).toBe(nested);
+  });
+});
+
+describe("CBS hot-path helpers", () => {
+  it("handles falsy #when blocks with and without {{:else}} and normalized macro names", () => {
+    expect(risuChatParser("{{#when::0}}dropped\nmultiline{{/when}}")).toBe("");
+    expect(
+      risuChatParser("{{#when::0}}dropped{{:else}}fallback{{/when}}"),
+    ).toBe("fallback");
+    expect(
+      risuChatParser("{{ USER }} / {{c_h-a r}}", {
+        userName: "Alice",
+        chara: "Bob",
+      }),
+    ).toBe("Alice / Bob");
+  });
+
+  it("scans key=value templates without allocating and preserves first-match semantics", () => {
+    const template = "=ignored\nfoo=first=val\nfoo=second\nbar=baz";
+    expect(findKeyValue(template, "foo")).toBe("first=val");
+    expect(findKeyValue(template, "bar")).toBe("baz");
+    expect(findKeyValue(template, "missing")).toBeUndefined();
+    expect(findKeyValue("", "foo")).toBeUndefined();
+  });
+
+  it("memoizes currentCbsSettings and fast-paths substituteCalcVars without sigils", () => {
+    expect(currentCbsSettings()).toBe(currentCbsSettings());
+    expect(substituteCalcVars("1 + 2 * 3")).toBe("1 + 2 * 3");
+    expect(
+      substituteCalcVars("$hp + 5", undefined, (name) =>
+        name === "hp" ? "10" : "0",
+      ),
+    ).toBe("10 + 5");
   });
 });

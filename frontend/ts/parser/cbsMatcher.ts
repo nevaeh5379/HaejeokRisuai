@@ -35,6 +35,20 @@ let matcherInitialized = false;
 
 const matcherMap = new Map<string, RegisterCallback>();
 
+let cachedCharacterRef: ReturnType<typeof currentParserCharacter> = null;
+let cachedCharacterList: NonNullable<ReturnType<typeof currentParserCharacter>>[] = [];
+const EMPTY_CHARACTER_LIST: NonNullable<ReturnType<typeof currentParserCharacter>>[] = [];
+
+function getCachedCharacters(): NonNullable<ReturnType<typeof currentParserCharacter>>[] {
+  const char = currentParserCharacter();
+  if (!char) return EMPTY_CHARACTER_LIST;
+  if (char !== cachedCharacterRef) {
+    cachedCharacterRef = char;
+    cachedCharacterList = [char];
+  }
+  return cachedCharacterList;
+}
+
 function initMatcher(): void {
   if (matcherInitialized) return;
   registerCBS({
@@ -47,10 +61,7 @@ function initMatcher(): void {
     },
     getSettings: () => currentCbsSettings(),
     getPresetSettings: () => currentParserPreset(),
-    getCharacters: () => {
-      const char = currentParserCharacter();
-      return char ? [char] : [];
-    },
+    getCharacters: getCachedCharacters,
     getActiveChat: (target) => resolveActiveChatView(target),
     getUserName: () => currentParserUserName(),
     getPersonaPrompt: () => currentParserPersonaPrompt(),
@@ -87,6 +98,8 @@ function initMatcher(): void {
  * @param vars - Parsed variables so far.지금까지 파싱된 변수.
  * @returns Replacement text/object, or `null` when unresolved. 치환 텍스트/객체이며 해결되지 않으면 `null`.
  */
+const CBS_NAME_NORMALIZE_RE = /[\s_-]/g;
+
 function matcher(
   p1: string,
   matcherArg: matcherArg,
@@ -102,14 +115,29 @@ function matcher(
       ).toString();
     }
     const colonIndex = p1.indexOf(":");
-    const splited =
-      colonIndex !== -1 && p1[colonIndex + 1] === ":"
-        ? p1.split("::")
-        : p1.split(":");
+    let rawName: string;
+    let args: string[];
 
-    const name = splited[0].toLocaleLowerCase().replace(/[\s_-]/g, "");
-    const args = splited.slice(1);
-    const callback = matcherMap.get(name);
+    if (colonIndex === -1) {
+      rawName = p1;
+      args = [];
+    } else if (p1[colonIndex + 1] === ":") {
+      rawName = p1.slice(0, colonIndex);
+      args = p1.slice(colonIndex + 2).split("::");
+    } else {
+      rawName = p1.slice(0, colonIndex);
+      args = p1.slice(colonIndex + 1).split(":");
+    }
+
+    let callback = matcherMap.get(rawName);
+    if (!callback) {
+      const normalized = rawName
+        .toLocaleLowerCase()
+        .replace(CBS_NAME_NORMALIZE_RE, "");
+      if (normalized !== rawName) {
+        callback = matcherMap.get(normalized);
+      }
+    }
     if (callback) return callback(p1, matcherArg, args, vars);
   } catch {
     // Ignore malformed CBS expressions and treat them as unresolved.
@@ -712,11 +740,13 @@ function spliceNewIfLines(
  * @returns Processed content. 처리된 내용.
  */
 function finishNewIf(p1: string, type: BlockStartResult): string {
-  const lines = p1.split("\n");
   const isTruthyBlock = type.type === "newif";
+  const elseIndex = p1.indexOf("{{:else}}");
+  if (!isTruthyBlock && elseIndex === -1) {
+    return "";
+  }
 
-  if (lines.length === 1) {
-    const elseIndex = p1.indexOf("{{:else}}");
+  if (!p1.includes("\n")) {
     if (elseIndex !== -1) {
       return isTruthyBlock
         ? p1.substring(0, elseIndex)
@@ -726,7 +756,7 @@ function finishNewIf(p1: string, type: BlockStartResult): string {
     return isTruthyBlock ? p1 : "";
   }
 
-  return spliceNewIfLines(lines, isTruthyBlock, type.type2);
+  return spliceNewIfLines(p1.split("\n"), isTruthyBlock, type.type2);
 }
 
 /**
@@ -737,18 +767,8 @@ function finishNewIf(p1: string, type: BlockStartResult): string {
  * @param type - Block start result. 블록 시작 결과.
  * @returns Processed content. 처리된 내용.
  */
-/**
- * Processes the remaining closed-block types after the simple ones.
- * 간단한 유형 이후의 남은 닫힌 블록 유형을 처리함.
- *
- * @param p1 - Raw block body. 원본 블록 본문.
- * @param p1Trimmed - Trimmed block body. 잘라낸 블록 본문.
- * @param type - Block start result. 블록 시작 결과.
- * @returns Processed content. 처리된 내용.
- */
 function finishClosedBlock(
   p1: string,
-  p1Trimmed: string,
   type: BlockStartResult,
 ): string {
   switch (type.type) {
@@ -757,10 +777,10 @@ function finishClosedBlock(
       return finishNewIf(p1, type);
     }
     case "normalize": {
-      return normalizeBlockContent(p1Trimmed);
+      return normalizeBlockContent(p1.trim());
     }
     case "escape": {
-      return risuEscape(type.mode === "keep" ? p1 : p1Trimmed);
+      return risuEscape(type.mode === "keep" ? p1 : p1.trim());
     }
     default: {
       return "";
@@ -777,22 +797,21 @@ function finishClosedBlock(
  * @returns Processed content. 처리된 내용.
  */
 export function blockEndMatcher(p1: string, type: BlockStartResult): string {
-  const p1Trimmed = p1.trim();
+  if (type.type === "ifpure") return p1;
   if (
     type.type === "pure" ||
     type.type === "pure-display" ||
     type.type === "function"
   ) {
-    return p1Trimmed;
+    return p1.trim();
   }
-  if (type.type === "ifpure") return p1;
   if (type.type === "parse" || type.type === "each") {
     if (type.type === "each" && type.mode === "keep") return p1;
 
-    return trimLines(p1Trimmed);
+    return trimLines(p1.trim());
   }
 
-  return finishClosedBlock(p1, p1Trimmed, type);
+  return finishClosedBlock(p1, type);
 }
 
 export { matcher };
