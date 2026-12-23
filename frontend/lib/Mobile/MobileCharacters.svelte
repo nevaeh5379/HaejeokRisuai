@@ -5,7 +5,7 @@ import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import BarIcon from "../SideBars/BarIcon.svelte";
-    import { createNewCharacter, changeChar, removeChar, duplicateCharacter } from "src/ts/character/operations";
+    import { createNewCharacter, changeChar, removeChar, duplicateCharacter, restoreCharFromTrash } from "src/ts/character/operations";
     import { createNewGroup } from "src/ts/process/chat/group";
     import { getCharImage } from "src/ts/character/image";
     import { exportChar } from "src/ts/character/cards/export";
@@ -209,9 +209,7 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     async function handleRestoreChar(charIndex: number) {
         const char = characterItems.at(charIndex);
         if (char) {
-            const sql = await getSqlStorage();
-            await sql.character.update(char.chaId, { trashTime: 0 });
-            await checkCharOrder();
+            await restoreCharFromTrash(char.chaId, char.type);
             alertNormal("Character restored");
         }
     }

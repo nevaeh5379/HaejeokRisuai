@@ -73,9 +73,33 @@ export function bindCharacterDomain(
     read: (id, ...keys) => domain.read(id, ...keys),
     readMany: (ids, keys) => domain.readMany(ids, keys),
     update: (id, patch) => domain.update(id, patch),
+    delete: (id) => domain.delete(id),
     position: {
       max: () => domain.position.max(),
     },
+  };
+}
+
+/**
+ * Wraps `ISqlStorage["group"]` as a plain own-property object so object
+ * spread (`{ ...storage.group }`) preserves every method.
+ * 객체 스프레드(`{ ...storage.group }`) 시 모든 메서드가 유지되도록
+ * `ISqlStorage["group"]`을 자체 속성 일반 객체로 감싼다.
+ *
+ * @param domain - Group domain instance. 그룹 도메인 인스턴스.
+ * @returns Spread-safe group domain object. 스프레드 안전 그룹 도메인 객체.
+ */
+export function bindGroupDomain(
+  domain: ISqlStorage["group"],
+): ISqlStorage["group"] {
+  return {
+    ref: (id) => domain.ref(id),
+    load: (id) => domain.load(id),
+    create: (name, chaId) => domain.create(name, chaId),
+    read: (id, ...keys) => domain.read(id, ...keys),
+    readMany: (ids, keys) => domain.readMany(ids, keys),
+    update: (id, patch) => domain.update(id, patch),
+    delete: (id) => domain.delete(id),
   };
 }
 

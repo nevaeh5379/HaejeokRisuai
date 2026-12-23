@@ -287,8 +287,8 @@ function wrapContentDomains(
  */
 function wrapRecordDomains(
   inner: ISqlStorage,
-): Pick<ISqlStorage, "branch" | "character" | "message"> {
-  const { branch, character, message } = inner;
+): Pick<ISqlStorage, "branch" | "character" | "group" | "message"> {
+  const { branch, character, group, message } = inner;
   return {
     branch: {
       ...branch,
@@ -309,6 +309,21 @@ function wrapRecordDomains(
         runTrackedMutation("character", "update", () =>
           character.update(id, patch),
         ),
+      delete: (id) =>
+        runTrackedMutation("character", "delete", () => character.delete(id)),
+    },
+    group: {
+      ...group,
+      create: (name, chaId) =>
+        runTrackedMutation("character", "group.create", () =>
+          group.create(name, chaId),
+        ),
+      update: (id, patch) =>
+        runTrackedMutation("character", "group.update", () =>
+          group.update(id, patch),
+        ),
+      delete: (id) =>
+        runTrackedMutation("character", "group.delete", () => group.delete(id)),
     },
     message: {
       ...message,
@@ -406,7 +421,6 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
     table: inner.table,
     stats: inner.stats,
     revision: inner.revision,
-    group: inner.group,
     coldStorage: inner.coldStorage,
     restore: inner.restore,
     assetCatalog: inner.assetCatalog,

@@ -42,6 +42,7 @@ import {
 import {
   bindCharacterDomain,
   bindChatDomain,
+  bindGroupDomain,
   bindMessageDomain,
   bindModuleDomain,
   bindPersonaDomain,
@@ -164,7 +165,7 @@ export class SqliteStorage implements ISqlStorage {
     this.branch = bindBranchDomain(new BranchStorage(this.domainContext));
     this.plugin = bindPluginDomain(new PluginStorage(this.domainContext));
     this.character = bindCharacterDomain(new CharacterStorage(this.domainContext));
-    this.group = new GroupStorage(this.domainContext);
+    this.group = bindGroupDomain(new GroupStorage(this.domainContext));
     this.authorNote = bindAuthorNoteDomain(new AuthorNoteStorage(this.domainContext));
     this.persona = bindPersonaDomain(new PersonaStorage(this.domainContext));
     this.preset = bindPresetDomain(new PresetStorage(this.domainContext));
