@@ -4,7 +4,6 @@ import type {
   StreamingDisplayOptimizationMode,
 } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
-import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { trimUntilPunctuation } from "../../util/util";
 import {
@@ -354,18 +353,18 @@ async function finishStreamingDisplay(
   state.scriptContext = undefined;
 }
 
-function resetStreamingState(options: StreamDisplayOptions) {
-  const chatId = activeSelection.chatId;
-  if (chatId) {
-    void (async () => {
+async function resetStreamingState(options: StreamDisplayOptions): Promise<void> {
+  try {
+    if (options.chatId) {
       const sql = await getSqlStorage();
-      await sql.chat.update(chatId, {
+      await sql.chat.update(options.chatId, {
         isStreaming: false,
         activeStreamingDisplayOptimizationMode: undefined,
       });
-    })();
+    }
+  } finally {
+    void options.reader.cancel().catch(() => {});
   }
-  void options.reader.cancel().catch(() => {});
 }
 
 function createStreamDisplayState(
@@ -460,7 +459,7 @@ export async function consumeStreamingDisplay(options: StreamDisplayOptions) {
         flush: controller.flush,
       });
     } finally {
-      resetStreamingState(options);
+      await resetStreamingState(options);
     }
   }
 

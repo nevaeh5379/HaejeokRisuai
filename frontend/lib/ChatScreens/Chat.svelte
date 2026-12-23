@@ -2,7 +2,6 @@
   import { ArrowLeftRightIcon, PencilIcon } from "@lucide/svelte";
   import { aiLawApplies } from "src/ts/core/globalApi.svelte";
   import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
-  import { risuChatParser } from "src/ts/process/scripts/scripts";
   import { displayController } from "src/ts/chatRender";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getChatScreenContext } from "./chatScreenContext.svelte";
@@ -12,6 +11,7 @@
   import * as m from "src/paraglide/messages";
   import {
     ParseMarkdown,
+    risuChatParser,
     type CbsConditions,
   } from "../../ts/parser/parser.svelte";
   import type { CharacterRuntimeFields } from "../../ts/character/characterParseFields";
@@ -169,7 +169,6 @@
     },
   );
 
-  let msgDisplay = $state("");
   let translated = $state(false);
   let partialEditEnabled = $state(true);
   let translationViewControlsDisabled = $derived(
@@ -335,7 +334,6 @@
     }
     message = event.detail.newData;
     await saveEditedMessage(event.detail.newData, false);
-    displaya(event.detail.newData);
   }
 
   /**
@@ -441,23 +439,6 @@
   }
 
   /**
-   * Renders a message string into displayed parser output.
-   * 메시지 문자열을 표시용 파서 출력으로 렌더링함.
-   *
-   * @param sourceMessageText - Message text to render. 렌더링할 메시지 텍스트.
-   */
-  function displaya(sourceMessageText: string): void {
-    msgDisplay = risuChatParser(sourceMessageText, {
-      chara: name,
-      chatID: scriptIdx,
-      rmVar: true,
-      visualize: true,
-      cbsConditions: getCbsCondition(),
-      chatTarget: effectiveChatTarget,
-    });
-  }
-
-  /**
    * Sets a transient status message shown beside message buttons.
    * 메시지 버튼 옆에 표시할 일시적 상태 메시지를 설정함.
    *
@@ -486,24 +467,16 @@
   let renderRawStreaming = $derived(
     isOptimizedStreamingMessage && streamingOptimizationMode === "strong",
   );
-  let displayContext = $derived({
-    author: name,
-    index: scriptIdx,
-    first: firstMessage,
-    target: effectiveChatTarget,
-  });
-
-  $effect.pre(() => {
+  let msgDisplay = $derived.by(() => {
     void displayController.revision;
-    if (renderRawStreaming) return;
-    const context = displayContext;
-    msgDisplay = risuChatParser(displayMessage, {
-      chara: context.author,
-      chatID: context.index,
+    if (renderRawStreaming) return "";
+    return risuChatParser(displayMessage, {
+      chara: name,
+      chatID: scriptIdx,
       rmVar: true,
       visualize: true,
-      cbsConditions: { firstmsg: Boolean(context.first), chatRole: undefined },
-      chatTarget: context.target,
+      cbsConditions: { firstmsg: Boolean(firstMessage), chatRole: undefined },
+      chatTarget: effectiveChatTarget,
     });
   });
 

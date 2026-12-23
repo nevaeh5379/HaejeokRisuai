@@ -132,6 +132,8 @@
         // changeChar and changeChatTo), so a session that was just opened
         // moves to the top even while the sidebar stays open.
         void $selectedCharID;
+        void activeSelection.chaId;
+        void activeSelection.chatId;
         void displayController.revision;
         if (!$sideBarStore) return;
         const delayMs = Math.max(0, Number(settings.animationSpeed) * 1000 + 32);

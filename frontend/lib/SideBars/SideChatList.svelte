@@ -7,7 +7,6 @@
 import type { ChatFolder } from "@risuai/protocol/domain/database.ts";
 import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
   import { selectedCharID } from "src/ts/core/stores.svelte";
-  import { displayController } from "src/ts/chatRender";
   import { activeSelection, selectChat } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -232,12 +231,11 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
   };
 
   /**
-   * Selects a side chat and reloads the display controller.
-   * 사이드 채팅을 선택하고 디스플레이 컨트롤러를 다시 불러옴.
+   * Selects a side chat without forcing a global display reload.
+   * 전역 디스플레이 리로드를 강제하지 않고 사이드 채팅을 선택함.
    */
   const selectSideChat = (index: number) => {
     changeChatTo(index);
-    displayController.reload();
   };
 
     // Chat name edits bind to local summaries; persist changed names
@@ -767,7 +765,6 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
         }
       }
       chatsQuery.refresh();
-      displayController.reload();
     }
   };
 </script>
@@ -805,7 +802,6 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
         releaseInactiveChatMessages(() => getProtectedChatIds([chat.id]));
       }
       chatsQuery.refresh();
-      displayController.reload();
     }}
   >
     <PlusIcon size={16} />

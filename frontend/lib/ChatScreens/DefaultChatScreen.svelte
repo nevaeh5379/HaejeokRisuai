@@ -17,7 +17,8 @@
   import {
     activeCharacterSqlCache,
     activeChatSqlCache,
-    messagesSqlCache,
+    sharedChatSettingsSqlCache,
+    userPersonaSqlCache,
   } from "src/ts/storage/sql/chatScreenQueryCaches";
   import { setChatScreenContext } from "./chatScreenContext.svelte";
   import { syncActiveParserRoom } from "src/ts/parser/parser.svelte";
@@ -81,7 +82,7 @@
     DEFAULT_CHAT_SETTINGS_KEYS, EMPTY_MESSAGE_PAGE, getEdgeFadeGradient,
     loadActivePersona, loadFullMessagesIfPaged, mergeDefaultChatSettings,
     openActiveOnboarding, readActiveCharacter, readActiveChat,
-    readActiveChatMessagePage, readActivePreset, readActivePresetId,
+    readCachedActiveChatMessagePage, readActivePreset, readActivePresetId,
     readUserPersona, updateActiveCharacter, updateActiveChat,
     type DefaultChatSettings,
   } from "./defaultChatScreenHelpers";
@@ -110,19 +111,19 @@
   );
   const sharedChatSettingsKeys = [...CHAT_SETTINGS_KEYS, ...CHAT_BODY_SETTINGS_KEYS];
   const sharedSettingsQuery = createSqlQuery({
-    query: async () => {
-      trackSettingKeys(sharedChatSettingsKeys);
-      const sql = await getSqlStorage();
-      return sql.setting.getMany(sharedChatSettingsKeys);
-    },
+    query: async () => (await getSqlStorage()).setting.getMany(sharedChatSettingsKeys),
+    cache: sharedChatSettingsSqlCache(),
   });
   const sharedChatSettings = $derived(mergeChatSettings(sharedSettingsQuery.data));
   const sharedChatBodySettings = $derived(mergeChatBodySettings(sharedSettingsQuery.data));
+  const sharedSettingsReady = $derived(sharedSettingsQuery.data !== undefined);
   const activeCharacterQuery = createSqlQuery({ domains: ["character"], query: readActiveCharacter, cache: activeCharacterSqlCache() });
   const activeChatQuery = createSqlQuery({ domains: ["chat", "branch"], query: readActiveChat, cache: activeChatSqlCache() });
+  let currentCharacter = $derived(activeCharacterQuery.data?.chaId === activeSelection.chaId ? activeCharacterQuery.data : null);
+  let currentChatSession = $derived(activeChatQuery.data?.id === activeSelection.chatId ? activeChatQuery.data : null);
   setChatScreenContext({
-    get character() { return activeCharacterQuery.data ?? null; },
-    get chat() { return activeChatQuery.data ?? null; },
+    get character() { return currentCharacter; },
+    get chat() { return currentChatSession; },
     get chatSettings() { return sharedChatSettings; },
     get chatBodySettings() { return sharedChatBodySettings; },
   });
@@ -134,52 +135,23 @@
   let isScrollingToMessage = $state(false);
   let readingFromBeginning = $state(false);
   let fullHistoryRequested = $state(false);
-  let requiresFullHistory = $derived(
-    fullHistoryRequested || readingFromBeginning || !Number.isFinite(loadPages),
-  );
-  let requestedMessageLimit = $derived(
-    Number.isFinite(loadPages) ? Math.max(1, Math.floor(loadPages)) : 1,
-  );
+  let requiresFullHistory = $derived(fullHistoryRequested || readingFromBeginning || !Number.isFinite(loadPages));
+  let requestedMessageLimit = $derived(Number.isFinite(loadPages) ? Math.max(1, Math.floor(loadPages)) : 1);
   const messagesQuery = createSqlQuery({
     domains: ["message", "chat", "branch"],
-    query: () =>
-      readActiveChatMessagePage(
-        activeSelection.chatId,
-        requiresFullHistory,
-        requestedMessageLimit,
-      ),
-    cache: messagesSqlCache(() =>
-      requiresFullHistory ? "full" : `page:${requestedMessageLimit}`,
-    ),
+    query: () => readCachedActiveChatMessagePage(activeSelection.chatId, requiresFullHistory, requestedMessageLimit),
   });
+  let messagesReady = $derived(messagesQuery.data?.chatId === activeSelection.chatId);
+  let messagePage = $derived(messagesReady && messagesQuery.data ? messagesQuery.data.page : EMPTY_MESSAGE_PAGE);
   $effect(() => {
-    const page = messagesQuery.data ?? EMPTY_MESSAGE_PAGE;
-    syncActiveParserRoom({
-      character: activeCharacterQuery.data ?? null,
-      chat: activeChatQuery.data ?? null,
-      messages: page.messages,
-      messageOffset: page.offset,
-    });
+    syncActiveParserRoom({ character: currentCharacter, chat: currentChatSession, messages: messagePage.messages, messageOffset: messagePage.offset });
   });
-  $effect(() => () => {
-    syncActiveParserRoom(null);
-  });
-  const activePresetQuery = createSqlQuery({
-    domains: ["preset"],
-    query: readActivePreset,
-  });
-  const activePreset = $derived({
-    subModel: activePresetQuery.data?.subModel ?? "",
-    autoSuggestClean: activePresetQuery.data?.autoSuggestClean ?? true,
-  });
-  const presetMetaQuery = createSqlQuery({
-    domains: ["preset"],
-    query: readActivePresetId,
-  });
-  const userPersonaQuery = createSqlQuery({
-    domains: ["persona", "chat"],
-    query: readUserPersona,
-  });
+  $effect(() => () => { syncActiveParserRoom(null); });
+  const activePresetQuery = createSqlQuery({ domains: ["preset"], query: readActivePreset });
+  const activePreset = $derived({ subModel: activePresetQuery.data?.subModel ?? "", autoSuggestClean: activePresetQuery.data?.autoSuggestClean ?? true });
+  const presetMetaQuery = createSqlQuery({ domains: ["preset"], query: readActivePresetId });
+  const userPersonaQuery = createSqlQuery({ domains: ["persona", "chat"], query: readUserPersona, cache: userPersonaSqlCache() });
+  let userPersonaReady = $derived(userPersonaQuery.data?.chatId === activeSelection.chatId);
 
   let lowSpecMode = $derived(appSettings.lowSpecMode === true);
   const loadPlaygroundMenu = () =>
@@ -225,14 +197,16 @@
   let paneGroupId = $derived(groupId ?? chatTabsStore.focusedGroupId);
   let paneTab = $derived(chatTabsStore.activeTabForGroup(paneGroupId));
   let selectedCharacterIndex = $derived(get(selectedCharID));
-  let currentCharacter = $derived(activeCharacterQuery.data ?? null);
-  let currentChatSession = $derived(activeChatQuery.data ?? null);
   let selectedChatIndex = $derived(currentChatSession?.position ?? -1);
-  let messagePage = $derived(messagesQuery.data ?? EMPTY_MESSAGE_PAGE);
   let currentChat = $derived(messagePage.messages);
   let messageOffset = $derived(messagePage.offset);
   let totalMessageCount = $derived(messagePage.total);
   let hasOlderMessages = $derived(messagePage.hasMore);
+  let firstMessageCharacter = $derived(currentCharacter ? createCharacterParseFields(currentCharacter) : null);
+  let firstMessageImagePath = $derived(currentCharacter?.image ?? "");
+  let firstMessageImage = $derived(
+    getCharImage(firstMessageImagePath, "css", lowSpecMode ? { thumbnail: true } : undefined).then((src) => src ?? ""),
+  );
   let currentChatGenerating = $derived(
     Boolean(
       currentChatSession?.id &&
@@ -250,7 +224,9 @@
       selectedCharacterIndex >= 0 &&
       currentCharacter &&
       selectedChatIndex >= 0 &&
-      currentChatSession
+      currentChatSession &&
+      sharedSettingsReady &&
+      userPersonaReady
     ) {
       return;
     }
@@ -706,7 +682,7 @@
         <PlaygroundMenu />
       {/await}
     {/if}
-  {:else if selectedCharacterIndex < 0 || !currentCharacter || selectedChatIndex < 0 || !currentChatSession}
+  {:else if selectedCharacterIndex < 0 || !currentCharacter || selectedChatIndex < 0 || !currentChatSession || !sharedSettingsReady || !userPersonaReady}
     <div
       class="h-full w-full flex items-center justify-center text-textcolor2 bg-bgcolor"
     >
@@ -820,6 +796,7 @@
           <Chats
             bind:this={chatsInstance}
             messages={currentChat}
+            {messagesReady}
             {messageOffset}
             {totalMessageCount}
             {loadPages}
@@ -833,10 +810,10 @@
             targetCharacterIndex={selectedCharacterIndex}
             targetChatIndex={selectedChatIndex}
           />
-          {#if (readingFromBeginning || (messageOffset === 0 && currentChat.length <= loadPages)) && totalMessageCount >= 0}
+          {#if messagesReady && (readingFromBeginning || (messageOffset === 0 && currentChat.length <= loadPages)) && totalMessageCount >= 0}
             {#if !isGroupCharacterLike(currentCharacter)}
               <Chat
-                character={createCharacterParseFields(currentCharacter)}
+                character={firstMessageCharacter}
                 name={currentCharacter.name}
                 message={getSelectedFirstMessage(
                   currentCharacter.firstMessage,
@@ -844,11 +821,7 @@
                   currentChatSession.fmIndex,
                 )}
                 role="char"
-                img={getCharImage(
-                  currentCharacter.image ?? "",
-                  "css",
-                  lowSpecMode ? { thumbnail: true } : undefined,
-                ).then((src) => src ?? "")}
+                img={firstMessageImage}
                 idx={-1}
                 altGreeting={currentCharacter.alternateGreetings.length > 0}
                 largePortrait={currentCharacter.largePortrait}

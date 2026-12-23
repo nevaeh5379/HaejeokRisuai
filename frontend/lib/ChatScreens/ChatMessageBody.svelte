@@ -200,26 +200,25 @@
     style:line-height="{settings.lineHeight *
       (settings.zoomsize / 100)}rem"
   >
-    {#key `${totalLengthPointer}|${chatReloadPointer}`}
-      <ChatBody
-        {character}
-        {firstMessage}
-        idx={scriptIdx}
-        {msgDisplay}
-        {name}
-        {bodyRoot}
-        renderRevision={chatBodyRevision}
-        {modelShortName}
-        {role}
-        bind:translated
-        bind:translating
-        bind:retranslate
-        {renderRawStreaming}
-        {rawStreamingText}
-        {sourceMessage}
-        chatTarget={effectiveChatTarget}
-      />
-    {/key}
+    <ChatBody
+      {character}
+      {firstMessage}
+      idx={scriptIdx}
+      {msgDisplay}
+      {name}
+      {bodyRoot}
+      renderRevision={chatBodyRevision}
+      reloadKey={`${totalLengthPointer}|${chatReloadPointer}`}
+      {modelShortName}
+      {role}
+      bind:translated
+      bind:translating
+      bind:retranslate
+      {renderRawStreaming}
+      {rawStreamingText}
+      {sourceMessage}
+      chatTarget={effectiveChatTarget}
+    />
   </span>
   {#if !hideButtons && idx >= 0 && !editTranslationMode && !isOptimizedStreamingMessage && partialEditEnabled && (settings.enableBlockPartialEdit || settings.enableDragPartialEdit)}
     <PartialEditController

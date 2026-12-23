@@ -1,5 +1,6 @@
 import { mount, unmount } from "svelte";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
+import isEqual from "lodash/isEqual";
 import Chat from "src/lib/ChatScreens/Chat.svelte";
 import { getCharImage } from "src/ts/character/image";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -143,6 +144,31 @@ function narrowChatInstance(mounted: object): ChatInstance {
       void Reflect.apply(updateStreamingDisplay, mounted, [state]);
     },
   };
+}
+
+/**
+ * Checks whether a refreshed message carries identical reactive payload fields
+ * so `entry.messageState.value` is not overwritten on no-op SQL hydrations.
+ * 갱신된 메시지가 동일한 반응형 페이로드 필드를 가지는지 확인해, 변경 없는
+ * SQL 재조회에서 `entry.messageState.value`를 불필요하게 덮어쓰지 않도록 함.
+ *
+ * @param previous - Currently stored message object. 현재 저장된 메시지 객체.
+ * @param next - Newly hydrated message object. 새로 불러온 메시지 객체.
+ * @returns `true` when all reactive fields match. 모든 반응형 필드가 일치하면 `true`.
+ */
+function sameMessagePayload(previous: Message, next: Message): boolean {
+  if (previous === next) return true;
+  return (
+    previous.data === next.data &&
+    previous.chatId === next.chatId &&
+    previous.role === next.role &&
+    previous.name === next.name &&
+    previous.disabled === next.disabled &&
+    previous.time === next.time &&
+    previous.isComment === next.isComment &&
+    isEqual(previous.illustrations, next.illustrations) &&
+    isEqual(previous.generationInfo, next.generationInfo)
+  );
 }
 
 /**
@@ -318,8 +344,13 @@ export class ChatListRenderer {
 
     const { settings, characterFields, chatFields } =
       await this.loadSqlRecords(input);
-    const userImage = getCharImage(userIcon, "css", { thumbnail: true }).then((v) => v ?? "");
-    const charImage = getCharImage(characterFields?.image ?? "", "css", { thumbnail: true }).then((v) => v ?? "");
+    const charIconPath = characterFields?.image ?? "";
+    const userImage = getCharImage(userIcon, "css", { thumbnail: true }).then(
+      (v) => v ?? "",
+    );
+    const charImage = getCharImage(charIconPath, "css", { thumbnail: true }).then(
+      (v) => v ?? "",
+    );
 
     const { performanceMode, activeStreamingIndex } = resolvePerformanceMode(
       settings.streamingDisplayOptimizationMode,
@@ -505,7 +536,9 @@ export class ChatListRenderer {
     const entry = this.entries.get(key);
     if (entry && sameRenderSignature(entry.signature, signature)) {
       // Preserve Chat/ChatBody while SQL hydration replaces the resident message.
-      entry.messageState.value = message;
+      if (!sameMessagePayload(entry.messageState.value, message)) {
+        entry.messageState.value = message;
+      }
       // Finished messages must not receive streaming-state writes on every hydration.
       if (signature.activeStreaming) {
         entry.instance.updateStreamingDisplay?.({

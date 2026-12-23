@@ -79,6 +79,9 @@ export interface ChatListSyncInput {
   onReroll: (messageIndex?: number) => void | Promise<void>;
   unReroll: (messageIndex?: number) => void | Promise<void>;
   character?: CharacterFields | null;
-  chat?: ChatFields | null;
+  chat?: Pick<
+    ChatFields,
+    "isStreaming" | "activeStreamingDisplayOptimizationMode"
+  > | null;
   streamingDisplayOptimizationMode?: StreamingDisplayOptimizationMode;
 }

@@ -20,7 +20,7 @@ import isEqual from "lodash/isEqual"
     import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
     import { getFileSrc, isLiveObjectUrl, onBlobUrlsRevoked, untrackObjectUrl } from "src/ts/core/globalApi.svelte";
     import { isTauriAssetUrl } from "src/ts/media/mediaSrc";
-    import { mount, unmount, tick, onDestroy } from "svelte";
+    import { mount, unmount, tick, onDestroy, untrack } from "svelte";
     import { SvelteMap } from "svelte/reactivity";
     import IllustrationSlot from "./IllustrationSlot.svelte";
     import { safeHtml } from "../Playground/PlaygroundSafeHtml";
@@ -39,6 +39,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         translating: boolean
         retranslate: boolean
         renderRevision?: number
+        reloadKey?: string
         bodyRoot?: HTMLElement|null
         modelShortName: string
         renderRawStreaming?: boolean
@@ -58,6 +59,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         translating = $bindable(false),
         retranslate = $bindable(false),
         renderRevision = 0,
+        reloadKey = '',
         bodyRoot,
         modelShortName = '',
         renderRawStreaming = false,
@@ -152,11 +154,33 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     let lazyCharacterLoaded = false
     let lastCharArg:string|CharacterRuntimeFields|null = null
     let lastChatId = -10
+    let lastAutoTranslate: boolean | null = null
+    let previousStableCharArg: CharacterRuntimeFields | string = ""
+    let pendingPreParsed: {
+        data: string
+        chatID: number
+        mode: "notrim" | "pretranslate"
+        html: string
+    } | null = null
     // Bumped when a blob URL embedded in parsed HTML was revoked by asset
     // cache eviction, so the memoized HTML must be rebuilt. Without this,
     // low-spec eviction makes images vanish until a manual reload.
     let assetRev = $state(0)
-    let lastRenderedRevision: number | null = null
+    let lastRenderedRevision: string | null = null
+
+    let autoTranslate = $derived(appSettings.autoTranslate)
+    let autoTranslateCachedOnly = $derived(appSettings.autoTranslateCachedOnly)
+    let translatorType = $derived(appSettings.translatorType)
+    let translateBeforeHTMLFormatting = $derived(appSettings.translateBeforeHTMLFormatting)
+    let legacyTranslation = $derived(appSettings.legacyTranslation)
+    let showTranslationLoading = $derived(appSettings.showTranslationLoading)
+
+    let stableCharArg = $derived.by(() => {
+        const next = character ?? ""
+        if (isEqual(previousStableCharArg, next)) return previousStableCharArg
+        previousStableCharArg = next
+        return next
+    })
 
     function getCbsCondition(): CbsConditions {
         return {
@@ -179,28 +203,46 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         data: string
         charArg: string | CharacterRuntimeFields
         chatID: number
-        requestedRevision: number
+        requestedRevision: string
         tries: number
+    }
+
+    interface CachedLookupResult {
+        cache: string | null
+        preParsed?: {
+            mode: "notrim" | "pretranslate"
+            html: string
+        }
     }
 
     /**
      * Looks up the LLM translation cache for the message, parsing it first
-     * when translation happens after HTML formatting.
+     * when translation happens after HTML formatting and returning the parsed
+     * HTML so callers can reuse it without running `ParseMarkdown` twice.
      *
      * 번역이 HTML 서식화 뒤에 발생하는 경우 먼저 파싱한 뒤 메시지의
-     * LLM 번역 캐시를 조회함.
+     * LLM 번역 캐시를 조회하며, 호출자가 `ParseMarkdown`을 두 번 실행하지
+     * 않도록 파싱된 HTML을 함께 반환함.
      *
      * @param data - Message source text. 메시지 원문 텍스트.
      * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자.
      * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id.
-     * @returns Cached translation, or null on a cache miss. 캐시된 번역. 캐시 미스 시 null.
+     * @returns Cached translation and optional pre-parsed HTML. 캐시된 번역과 선택적 사전 파싱 HTML.
      */
-    async function lookupLLMCache(data: string, charArg: string | CharacterRuntimeFields, chatID: number): Promise<string | null> {
-        if (appSettings.translateBeforeHTMLFormatting) {
-            return getLLMCache(data)
+    async function lookupLLMCache(
+        data: string,
+        charArg: string | CharacterRuntimeFields,
+        chatID: number,
+    ): Promise<CachedLookupResult> {
+        if (translateBeforeHTMLFormatting) {
+            return { cache: await getLLMCache(data) }
         }
-        const marked = await ParseMarkdown(data, charArg, appSettings.legacyTranslation ? "notrim" : "pretranslate", chatID, getCbsCondition(), parsingTarget)
-        return getLLMCache(marked)
+        const mode = legacyTranslation ? "notrim" : "pretranslate"
+        const marked = await ParseMarkdown(data, charArg, mode, chatID, getCbsCondition(), parsingTarget)
+        return {
+            cache: await getLLMCache(marked),
+            preParsed: { mode, html: marked },
+        }
     }
 
     /**
@@ -213,14 +255,43 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * @param data - Message source text. 메시지 원문 텍스트.
      * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자.
      * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id.
-     * @returns Whether to translate the message. 메시지 번역 여부.
+     * @returns Translation decision and any reusable pre-parsed HTML. 번역 여부와 재사용 가능한 사전 파싱 HTML.
      */
-    async function resolveTranslateFlag(data: string, charArg: string | CharacterRuntimeFields, chatID: number): Promise<boolean> {
-        if(appSettings.autoTranslateCachedOnly && appSettings.translatorType === 'llm'){
-            const cache = await lookupLLMCache(data, charArg, chatID)
-            return cache !== null
+    async function resolveTranslateFlag(
+        data: string,
+        charArg: string | CharacterRuntimeFields,
+        chatID: number,
+    ): Promise<{ shouldTranslate: boolean; preParsed?: CachedLookupResult["preParsed"] }> {
+        if (autoTranslateCachedOnly && translatorType === 'llm') {
+            const lookup = await lookupLLMCache(data, charArg, chatID)
+            return { shouldTranslate: lookup.cache !== null, preParsed: lookup.preParsed }
         }
-        return true
+        return { shouldTranslate: true }
+    }
+
+    /**
+     * Consumes a matching pre-parsed HTML snapshot when the input text,
+     * chat index, and parse mode still match.
+     * 입력 텍스트, 채팅 인덱스, 파싱 모드가 여전히 일치하면 사전 파싱 HTML
+     * 스냅샷을 소비해 반환함.
+     *
+     * @param data - Message source text. 메시지 원문 텍스트.
+     * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id.
+     * @param mode - Required parse mode. 필요한 파싱 모드.
+     * @returns Reusable pre-parsed HTML, or `null` when unavailable. 재사용 가능한 사전 파싱 HTML, 없으면 `null`.
+     */
+    function consumePendingPreParsed(
+        data: string,
+        chatID: number,
+        mode: "notrim" | "pretranslate",
+    ): string | null {
+        const snapshot = pendingPreParsed
+        pendingPreParsed = null
+        if (!snapshot) return null
+        if (snapshot.data !== data || snapshot.chatID !== chatID || snapshot.mode !== mode) {
+            return null
+        }
+        return snapshot.html
     }
 
     /**
@@ -237,7 +308,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * @returns Translated and marked-up message body. 번역 및 마크업된 메시지 본문.
      */
     async function translateMessageBody(data: string, charArg: string | CharacterRuntimeFields, chatID: number): Promise<string> {
-        if(appSettings.translatorType === 'llm' && appSettings.translateBeforeHTMLFormatting){
+        if (translatorType === 'llm' && translateBeforeHTMLFormatting) {
             await sleep(100)
             translating = true
             const translatedText = await translateHTML(data, false, charArg, chatID, retranslate, parsingTarget)
@@ -246,20 +317,24 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
             lastCharArg = charArg
             return marked
         }
-        if(!appSettings.legacyTranslation){
-            const marked = await ParseMarkdown(data, charArg, "pretranslate", chatID, getCbsCondition(), parsingTarget)
+        if (!legacyTranslation) {
+            const marked =
+                consumePendingPreParsed(data, chatID, "pretranslate") ??
+                await ParseMarkdown(data, charArg, "pretranslate", chatID, getCbsCondition(), parsingTarget)
             translating = true
-            const translated = await postTranslationParse(await translateHTML(marked, false, charArg, chatID, retranslate, parsingTarget))
+            const translatedText = await postTranslationParse(await translateHTML(marked, false, charArg, chatID, retranslate, parsingTarget))
             translating = false
             lastCharArg = charArg
-            return translated
+            return translatedText
         }
-        const marked = await ParseMarkdown(data, charArg, "notrim", chatID, getCbsCondition(), parsingTarget)
+        const marked =
+            consumePendingPreParsed(data, chatID, "notrim") ??
+            await ParseMarkdown(data, charArg, "notrim", chatID, getCbsCondition(), parsingTarget)
         translating = true
-        const translated = await translateHTML(marked, false, charArg, chatID, retranslate, parsingTarget)
+        const translatedText = await translateHTML(marked, false, charArg, chatID, retranslate, parsingTarget)
         translating = false
         lastCharArg = charArg
-        return translated
+        return translatedText
     }
 
     /**
@@ -269,7 +344,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * @param preservePendingContent - Whether the pending body is kept. 대기 중 본문 보존 여부.
      */
     function showTranslationLoadingIndicator(preservePendingContent: boolean) {
-        if (appSettings.showTranslationLoading && !preservePendingContent) {
+        if (showTranslationLoading && !preservePendingContent) {
             translationLoadingHtml = `<div style="display:flex;justify-content:center;align-items:center;height:48px;"><div style="animation: spin 1s linear infinite; border-radius: 50%; height: 32px; width: 32px; border: 2px solid #3b82f6; border-top: 2px solid transparent;"></div></div><style>@keyframes spin { to { transform: rotate(360deg); } }</style>`
         }
     }
@@ -301,64 +376,112 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
     /**
      * Remembers a changed character/chat, consults the translation decision
-     * and schedules the `translated` update. Returns true when markParsing
-     * must stop and wait for the state change to re-trigger it.
+     * and schedules the `translated` update when it changed. Returns whether
+     * markParsing should wait for the state change, plus any pre-parsed HTML.
      *
-     * 바뀐 캐릭터/채팅을 기억하고 번역 판단을 조회한 뒤 `translated` 갱신을
-     * 예약함. 상태 변경이 markParsing을 다시 트리거하도록 기다려야 하면
-     * true를 반환함.
+     * 바뀐 캐릭터/채팅을 기억하고 번역 판단을 조회한 뒤 값이 바뀐 경우에만
+     * `translated` 갱신을 예약함. 상태 변경 대기 여부와 사전 파싱 HTML을 반환함.
      *
      * @param data - Message source text. 메시지 원문 텍스트.
      * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자.
      * @param chatID - Chat id owning the message. 메시지를 소유한 채팅 id.
-     * @returns Whether parsing must stop and wait. 파싱을 멈추고 대기해야 하면 true.
+     * @returns Wait flag and optional reusable pre-parsed HTML. 대기 여부와 재사용 가능한 사전 파싱 HTML.
      */
-    async function syncTranslateDecision(data: string, charArg: string | CharacterRuntimeFields, chatID: number): Promise<boolean> {
+    async function syncTranslateDecision(
+        data: string,
+        charArg: string | CharacterRuntimeFields,
+        chatID: number,
+    ): Promise<{ waitForToggle: boolean; preParsed?: CachedLookupResult["preParsed"] }> {
         lastCharArg = charArg
         lastChatId = chatID
+        lastAutoTranslate = autoTranslate
         let translateText = false
+        let preParsed: CachedLookupResult["preParsed"]
         try {
-            if(appSettings.autoTranslate){
-                translateText = await resolveTranslateFlag(data, charArg, chatID)
+            if (autoTranslate) {
+                const resolved = await resolveTranslateFlag(data, charArg, chatID)
+                translateText = resolved.shouldTranslate
+                preParsed = resolved.preParsed
             }
 
             const lastTranslated = translated
-
-            setTimeout(() => {
-                translated = translateText
-            }, 10)
-
-            // State change of `translated` triggers markParsing again,
-            // causing redundant translation attempts
-            return lastTranslated !== translateText
+            if (lastTranslated !== translateText) {
+                if (translateText && preParsed) {
+                    pendingPreParsed = { data, chatID, ...preParsed }
+                }
+                setTimeout(() => {
+                    translated = translateText
+                }, 10)
+                return { waitForToggle: true }
+            }
+            return { waitForToggle: false, preParsed }
         } catch (error) {
             console.error(error)
         }
-        return false
+        return { waitForToggle: false }
+    }
+
+    /**
+     * Checks whether translation state needs re-evaluation for the next parse pass.
+     * 다음 파싱 패스에서 번역 상태를 다시 판정해야 하는지 확인함.
+     *
+     * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자.
+     * @param chatID - Message index being parsed. 파싱할 메시지 인덱스.
+     * @returns `true` when character, message index, or auto-translate changed. 캐릭터·메시지 인덱스·자동 번역 설정이 바뀌었으면 `true`.
+     */
+    function needsTranslateDecisionSync(
+        charArg: string | CharacterRuntimeFields,
+        chatID: number,
+    ): boolean {
+        return (
+            !isEqual(lastCharArg, charArg) ||
+            chatID !== lastChatId ||
+            lastAutoTranslate !== autoTranslate
+        )
+    }
+
+    /**
+     * Executes translation parsing and resets any one-shot retranslation flag.
+     * 번역 파싱을 실행하고 일회성 재번역 플래그를 초기화함.
+     *
+     * @param data - Message source text. 메시지 원문 텍스트.
+     * @param charArg - Character argument for parsing. 파싱용 캐릭터 인자.
+     * @param chatID - Message index being parsed. 파싱할 메시지 인덱스.
+     * @param preservePendingContent - Whether existing content stays visible. 기존 본문 유지 여부.
+     * @returns Translated HTML output. 번역된 HTML 출력.
+     */
+    async function runTranslationPass(
+        data: string,
+        charArg: string | CharacterRuntimeFields,
+        chatID: number,
+        preservePendingContent: boolean,
+    ): Promise<string> {
+        showTranslationLoadingIndicator(preservePendingContent)
+        const transResult = await translateMessageBody(data, charArg, chatID)
+        if (retranslate) {
+            setTimeout(() => {
+                retranslate = false
+            }, 10)
+        }
+        return transResult
     }
 
     const markParsing = async (options: MarkParsingOptions): Promise<string | undefined> => {
         const { data, charArg, chatID, requestedRevision, tries } = options
-        // track 'translated' and 'retranslate' state
-        void translated;
-        void retranslate;
         const preservePendingContent = lastRenderedRevision !== null && requestedRevision !== lastRenderedRevision
         try {
-            if((!isEqual(lastCharArg, charArg)) || (chatID !== lastChatId)){
-                if (await syncTranslateDecision(data, charArg, chatID)) {
-                    return;
-                }
+            let preParsed: CachedLookupResult["preParsed"]
+            if (needsTranslateDecisionSync(charArg, chatID)) {
+                const decision = await syncTranslateDecision(data, charArg, chatID)
+                if (decision.waitForToggle) return
+                preParsed = decision.preParsed
             }
-            if(retranslate || translated){
-                showTranslationLoadingIndicator(preservePendingContent)
-
-                const transResult = await translateMessageBody(data, charArg, chatID)
-
-                setTimeout(() => {
-                    retranslate = false
-                }, 10);
-
-                return transResult
+            if (retranslate || translated) {
+                return await runTranslationPass(data, charArg, chatID, preservePendingContent)
+            }
+            if (preParsed?.mode === "notrim") {
+                lastCharArg = charArg
+                return preParsed.html
             }
             const marked = await ParseMarkdown(data, charArg, "notrim", chatID, getCbsCondition(), parsingTarget)
             lastCharArg = charArg
@@ -472,20 +595,42 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     // Only visible text changes may invalidate the parsing promise and its DOM.
     let parsingRetryKey = $derived(`${idx}|${illustrationDisplay.length}`)
 
+    let effectiveRevisionKey = $derived(`${renderRevision}|${reloadKey}`)
+
     let markParsingResult = $derived.by(() => {
+        if (shouldRenderRawStreaming) {
+            return Promise.resolve<string | undefined>(undefined)
+        }
         void assetRev;
+        void firstMessage;
+        void role;
+        void parsingTargetKey;
+        const isTranslated = translated
+        const isRetranslate = retranslate
+        const isAutoTranslate = autoTranslate
+        if (isTranslated || isRetranslate || isAutoTranslate) {
+            void autoTranslateCachedOnly;
+            void translatorType;
+            void translateBeforeHTMLFormatting;
+            void legacyTranslation;
+            void showTranslationLoading;
+        }
         const retryKey = parsingRetryKey
         if(retryKey !== lastRetryKey){
             lastRetryKey = retryKey
             assetRetries = 0
         }
-        return markParsing({
-            data: illustrationDisplay,
-            charArg: character ?? '',
-            chatID: idx,
-            requestedRevision: renderRevision,
+        const data = illustrationDisplay
+        const charArg = stableCharArg
+        const chatID = idx
+        const requestedRevision = effectiveRevisionKey
+        return untrack(() => markParsing({
+            data,
+            charArg,
+            chatID,
+            requestedRevision,
             tries: 0,
-        })
+        }))
     })
     // Keep one HTML block alive. An await block can switch through its pending
     // branch when upstream props are refreshed, replacing otherwise identical DOM.
@@ -496,6 +641,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
             : '',
     )
     $effect(() => {
+        if (shouldRenderRawStreaming) return;
         const parsed = markParsingResult;
         let cancelled = false;
         void parsed.then((html) => {
@@ -637,17 +783,21 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     }
 
     $effect(() => {
-        const parsed = markParsingResult;
+        const rawStreaming = shouldRenderRawStreaming;
+        const root = bodyRoot;
         const targetKey = illustrationTargetKey;
         const parsedBindings: unknown = JSON.parse(illustrationBindings);
         const bindings = illustrationBindingsSchema.parse(parsedBindings);
-        const root = bodyRoot;
-        const rawStreaming = shouldRenderRawStreaming;
+        if (rawStreaming) {
+            syncIllustrationMounts(root, targetKey, bindings, true);
+            return;
+        }
+        const parsed = markParsingResult;
         let cancelled = false;
         void parsed.then(async () => {
             await tick();
             if (cancelled) return;
-            syncIllustrationMounts(root, targetKey, bindings, rawStreaming);
+            syncIllustrationMounts(root, targetKey, bindings, false);
         }).catch(() => {});
         return () => { cancelled = true; };
     })

@@ -1,4 +1,8 @@
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import {
+  messagesQueryCache,
+  type CachedUserPersona,
+} from "src/ts/storage/sql/chatScreenQueryCaches";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { preLoadChat } from "src/ts/process/coldstorage/coldstorage.svelte";
 import { onboardingModalStore } from "src/ts/core/stores.svelte";
@@ -237,6 +241,31 @@ export async function readActiveChatMessagePage(
 }
 
 /**
+ * Reads a cached message page tagged with its owning `chatId` so chat screens
+ * never render stale messages across chat switches.
+ * 채팅 전환 시 오래된 메시지를 렌더링하지 않도록 소유 `chatId`가 포함된
+ * 캐시 메시지 페이지를 조회함.
+ *
+ * @param chatId - Active chat identifier, or null when unselected. 활성 채팅 식별자 또는 미선택 시 null.
+ * @param needsFullHistory - True when full history is required. 전체 이력이 필요하면 true.
+ * @param pageLimit - Maximum number of recent messages to load. 불러올 최대 최근 메시지 수.
+ * @returns Chat identifier paired with its paged message snapshot. 채팅 식별자와 페이지 단위 메시지 스냅샷 쌍.
+ */
+export async function readCachedActiveChatMessagePage(
+  chatId: string | null,
+  needsFullHistory: boolean,
+  pageLimit: number,
+): Promise<{ chatId: string | null; page: SqlMessagePage }> {
+  const windowKey = needsFullHistory ? "full" : `page:${pageLimit}`;
+  const keyChatId = chatId ?? "";
+  const page = await messagesQueryCache.get(`${keyChatId}:${windowKey}`, {
+    tags: [`chat:${keyChatId}`, `message:${keyChatId}`, `branch:${keyChatId}`],
+    load: () => readActiveChatMessagePage(chatId, needsFullHistory, pageLimit),
+  });
+  return { chatId, page };
+}
+
+/**
  * Returns the full message list when only a recent page is currently loaded.
  * 최근 페이지만 로드된 상태일 때 전체 메시지 목록을 조회해 반환함.
  *
@@ -298,22 +327,24 @@ export async function readActivePresetId(): Promise<string | null> {
  * Reads user persona display fields bound to the active chat.
  * 활성 채팅에 바인딩된 사용자 페르소나 표시 필드를 읽음.
  *
- * @returns Current username, portrait mode, and icon path. 현재 사용자 이름, 초상화 모드, 아이콘 경로.
+ * @returns Chat identifier plus current username, portrait mode, and icon path. 채팅 식별자와 현재 사용자 이름, 초상화 모드, 아이콘 경로.
  */
-export async function readUserPersona(): Promise<{
-  currentUsername: string;
-  userIconPortrait: boolean;
-  userIcon: string;
-}> {
+export async function readUserPersona(): Promise<CachedUserPersona> {
   const chatId = activeSelection.chatId;
   const sql = await getSqlStorage();
   const chat = chatId ? await sql.chat.read(chatId, "bindedPersona") : null;
   const binded = await loadBoundPersona(chat, sql);
   const persona = binded ?? (await loadActivePersona(sql));
   if (!persona) {
-    return { currentUsername: "User", userIconPortrait: false, userIcon: "" };
+    return {
+      chatId,
+      currentUsername: "User",
+      userIconPortrait: false,
+      userIcon: "",
+    };
   }
   return {
+    chatId,
     currentUsername: persona.name,
     userIconPortrait: persona.largePortrait ?? false,
     userIcon: persona.icon,

@@ -1,7 +1,6 @@
 <script lang="ts">
     import { v4 } from "uuid";
     import { selectedCharID, MobileSideBar, alertStore, openPersonaList, openPresetList } from 'src/ts/core/stores.svelte';
-    import { displayController } from 'src/ts/chatRender';
 
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -232,7 +231,6 @@
         }
 
         await changeChatTo(0);
-        displayController.reload();
         $MobileSideBar = 0; // Return to chat immediately!
     }
 
@@ -249,7 +247,6 @@
         if (!chat?.id) return;
         const sql = await getSqlStorage();
         await sql.chat.update(chat.id, { name: newName.trim() });
-        displayController.reload();
     }
 
     async function handleDuplicateChat(chatIndex: number) {
@@ -297,7 +294,6 @@
         if (isDeletingCurrent) {
             await changeChatTo(Math.max(0, chatIndex - 1));
         }
-        displayController.reload();
     }
 
     /**
