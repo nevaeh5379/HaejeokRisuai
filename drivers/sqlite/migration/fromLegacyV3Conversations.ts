@@ -18,10 +18,6 @@ import {
   type ExtensionNodeRow,
 } from "./extensionNodes.ts";
 import {
-  sqliteNullableIntSchema,
-  sqliteNullableTimestampSchema,
-} from "./sqliteIntSchemas.ts";
-import {
   MESSAGE_STREAM_BATCH,
   applyGenerationInfo,
   characterTagRowSchema,
@@ -31,6 +27,8 @@ import {
   idRowSchema,
   normalizeLegacyPosition,
   pushSplitMessageRows,
+  sqliteNullableIntSchema,
+  sqliteNullableTimestampSchema,
   writeCharacterSplit,
   writeChatSplit,
   type SqliteMigrationProgressCallback,

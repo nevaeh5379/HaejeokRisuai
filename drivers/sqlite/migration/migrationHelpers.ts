@@ -8,6 +8,7 @@ import type {
   splitChat,
   splitMessage,
 } from "../codecs/relationalCodec.ts";
+import { nullableNumber } from "../codecs/relationalCodecCore.ts";
 import { splitSetting } from "../codecs/settingsCodec.ts";
 import { safeInsertBatchRows } from "../kysely/schemaMetadata.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
@@ -104,6 +105,28 @@ export const branchLinkRowSchema = z.object({
 export const countRowSchema = z.object({
   count: z.union([z.number(), z.string()]),
 });
+/**
+ * Parses a nullable legacy SQLite `INTEGER` column that may hold numeric text.
+ * 숫자 문자열이 들어 있을 수 있는 레거시 SQLite nullable `INTEGER` 컬럼을 파싱한다.
+ */
+export const sqliteNullableIntSchema = z
+  .union([z.number(), z.string()])
+  .nullable()
+  .transform((value): number | null => nullableNumber(value));
+/**
+ * Parses a nullable legacy SQLite timestamp `INTEGER` column (number, numeric
+ * string, or ISO date string).
+ * 레거시 SQLite nullable 타임스탬프 `INTEGER` 컬럼(숫자, 숫자 문자열, ISO 날짜)을 파싱한다.
+ */
+export const sqliteNullableTimestampSchema = z
+  .union([z.number(), z.string()])
+  .nullable()
+  .transform((value): number | null => {
+    const numeric = nullableNumber(value);
+    if (numeric !== null || typeof value !== "string") return numeric;
+    const parsedDate = Date.parse(value.trim());
+    return Number.isFinite(parsedDate) ? parsedDate : null;
+  });
 
 export type BranchRow = z.infer<typeof branchRowSchema>;
 

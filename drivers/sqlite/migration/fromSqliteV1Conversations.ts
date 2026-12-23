@@ -9,10 +9,6 @@ import {
 import type { SqliteDatabase } from "../kysely/type.ts";
 import { asJsonObject } from "./extensionNodes.ts";
 import {
-  sqliteNullableIntSchema,
-  sqliteNullableTimestampSchema,
-} from "./sqliteIntSchemas.ts";
-import {
   MESSAGE_STREAM_BATCH,
   applyGenerationInfo,
   characterTagRowSchema,
@@ -23,6 +19,8 @@ import {
   normalizeLegacyPosition,
   parseJsonText,
   pushSplitMessageRows,
+  sqliteNullableIntSchema,
+  sqliteNullableTimestampSchema,
   writeCharacterSplit,
   writeChatSplit,
   type SqliteMigrationProgressCallback,
