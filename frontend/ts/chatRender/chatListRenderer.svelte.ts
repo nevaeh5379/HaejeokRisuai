@@ -5,11 +5,38 @@ import Chat from "src/lib/ChatScreens/Chat.svelte";
 import { getCharImage } from "src/ts/character/image";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import {
   projectCharacterParseFields,
   readCharacterParseFields,
   type CharacterParseFields,
 } from "src/ts/character/characterParseFields";
+
+const projectedCharacterCache = new WeakMap<
+  CharacterFields,
+  CharacterParseFields
+>();
+
+/**
+ * Memoizes `projectCharacterParseFields` by character object identity so
+ * repeated list syncs pass a stable reference to `ChatBody`, avoiding deep
+ * `isEqual` comparisons across large asset and script arrays.
+ * 반복적인 목록 동기화에서 `ChatBody`에 안정적인 참조를 전달해 대용량
+ * 에셋·스크립트 배열의 깊은 `isEqual` 비교를 피하도록 캐릭터 객체 정체성별로
+ * `projectCharacterParseFields`를 메모이제이션함.
+ *
+ * @param character - Source character fields. 원본 캐릭터 필드.
+ * @returns Stable projected parse fields. 안정적인 투영 파싱 필드.
+ */
+function memoizedProjectCharacterParseFields(
+  character: CharacterFields,
+): CharacterParseFields {
+  const cached = projectedCharacterCache.get(character);
+  if (cached) return cached;
+  const projected = projectCharacterParseFields(character);
+  projectedCharacterCache.set(character, projected);
+  return projected;
+}
 import { z } from "zod";
 
 const chatInstanceHostSchema = z.object({
@@ -187,6 +214,10 @@ export class ChatListRenderer {
   private readonly hostContext?: Map<string | symbol, object>;
   private readonly entries = new SvelteMap<string, RenderEntry>();
   private syncSequence = 0;
+  private cachedUserIconPath: string | null = null;
+  private cachedUserImagePromise: Promise<string> | null = null;
+  private cachedCharIconPath: string | null = null;
+  private cachedCharImagePromise: Promise<string> | null = null;
 
   /**
    * Creates a chat list renderer that optionally forwards a host Svelte
@@ -345,12 +376,8 @@ export class ChatListRenderer {
     const { settings, characterFields, chatFields } =
       await this.loadSqlRecords(input);
     const charIconPath = characterFields?.image ?? "";
-    const userImage = getCharImage(userIcon, "css", { thumbnail: true }).then(
-      (v) => v ?? "",
-    );
-    const charImage = getCharImage(charIconPath, "css", { thumbnail: true }).then(
-      (v) => v ?? "",
-    );
+    const userImage = this.resolveUserImage(userIcon);
+    const charImage = this.resolveCharImage(charIconPath);
 
     const { performanceMode, activeStreamingIndex } = resolvePerformanceMode(
       settings.streamingDisplayOptimizationMode,
@@ -391,6 +418,45 @@ export class ChatListRenderer {
   }
 
   /**
+   * Reuses the user thumbnail CSS promise when the icon path has not changed.
+   * 아이콘 경로가 바뀌지 않았으면 사용자 썸네일 CSS 프로미스를 재사용함.
+   *
+   * @param userIcon - Current user icon path. 현재 사용자 아이콘 경로.
+   * @returns Resolved CSS image promise. 해석된 CSS 이미지 프로미스.
+   */
+  private resolveUserImage(userIcon: string): Promise<string> {
+    if (this.cachedUserIconPath === userIcon && this.cachedUserImagePromise) {
+      return this.cachedUserImagePromise;
+    }
+    this.cachedUserIconPath = userIcon;
+    this.cachedUserImagePromise = getCharImage(userIcon, "css", {
+      thumbnail: true,
+    }).then((v) => v ?? "");
+    return this.cachedUserImagePromise;
+  }
+
+  /**
+   * Reuses the character thumbnail CSS promise when the icon path has not changed.
+   * 아이콘 경로가 바뀌지 않았으면 캐릭터 썸네일 CSS 프로미스를 재사용함.
+   *
+   * @param charIconPath - Current character icon path. 현재 캐릭터 아이콘 경로.
+   * @returns Resolved CSS image promise. 해석된 CSS 이미지 프로미스.
+   */
+  private resolveCharImage(charIconPath: string): Promise<string> {
+    if (
+      this.cachedCharIconPath === charIconPath &&
+      this.cachedCharImagePromise
+    ) {
+      return this.cachedCharImagePromise;
+    }
+    this.cachedCharIconPath = charIconPath;
+    this.cachedCharImagePromise = getCharImage(charIconPath, "css", {
+      thumbnail: true,
+    }).then((v) => v ?? "");
+    return this.cachedCharImagePromise;
+  }
+
+  /**
    * Reuses character, chat, and streaming settings supplied by the host screen
    * context, reading only missing fields from SQL storage in parallel.
    * 상위 화면 컨텍스트가 제공한 캐릭터·채팅·스트리밍 설정을 재사용하고,
@@ -418,7 +484,7 @@ export class ChatListRenderer {
             input.streamingDisplayOptimizationMode,
         },
         characterFields: input.character
-          ? projectCharacterParseFields(input.character)
+          ? memoizedProjectCharacterParseFields(input.character)
           : null,
         chatFields: input.chat,
       };
@@ -450,7 +516,7 @@ export class ChatListRenderer {
   ): Promise<CharacterParseFields | null> {
     if (input.character !== undefined) {
       return input.character
-        ? projectCharacterParseFields(input.character)
+        ? memoizedProjectCharacterParseFields(input.character)
         : null;
     }
     const chaId = activeSelection.chaId;
