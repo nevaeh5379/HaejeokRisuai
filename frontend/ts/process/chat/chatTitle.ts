@@ -112,7 +112,8 @@ export async function renameChatWithAI(target: ChatTitleTarget): Promise<void> {
         tools: [],
         noMultiGen: true,
       },
-      "submodel",
+      // Same mode as Lua axLLM, so the preset's otherAx fallbacks apply.
+      "otherAx",
     );
     const title = extractGeneratedTitle(response);
     if (!title) {
