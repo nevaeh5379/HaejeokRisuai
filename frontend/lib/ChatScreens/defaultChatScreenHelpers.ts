@@ -12,7 +12,8 @@ import type {
 } from "@risuai/protocol/domain/chat.ts";
 import type { PersonaFields } from "@risuai/protocol/domain/persona.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+import type { ISqlStorage, SqlMessagePage } from "@risuai/storage-core/sqlStorage";
+import type { Message } from "@risuai/protocol/domain/database.ts";
 import {
   ALL_CHARACTER_READ_KEYS,
   CHAT_READ_KEYS,
@@ -201,6 +202,57 @@ export async function readActiveChat(): Promise<ChatFields | null> {
   if (!chatId) return null;
   const sql = await getSqlStorage();
   return sql.chat.read(chatId, ...CHAT_READ_KEYS);
+}
+
+/** Empty paged message snapshot used before a chat is loaded. */
+/** 채팅을 불러오기 전에 사용하는 빈 페이지 메시지 스냅샷. */
+export const EMPTY_MESSAGE_PAGE: SqlMessagePage = {
+  messages: [],
+  offset: 0,
+  total: 0,
+  hasMore: false,
+};
+
+/**
+ * Reads either the full active message history or the latest paged window.
+ * 전체 활성 메시지 이력 또는 최신 페이지 단위 메시지 창을 조회함.
+ *
+ * @param chatId - Active chat identifier, or null when unselected. 활성 채팅 식별자 또는 미선택 시 null.
+ * @param needsFullHistory - True when full history is required. 전체 이력이 필요하면 true.
+ * @param pageLimit - Maximum number of recent messages to load. 불러올 최대 최근 메시지 수.
+ * @returns Paged message snapshot. 페이지 단위 메시지 스냅샷.
+ */
+export async function readActiveChatMessagePage(
+  chatId: string | null,
+  needsFullHistory: boolean,
+  pageLimit: number,
+): Promise<SqlMessagePage> {
+  if (!chatId) return EMPTY_MESSAGE_PAGE;
+  const sql = await getSqlStorage();
+  if (needsFullHistory) {
+    const messages = await sql.message.list(chatId, { mode: "full" });
+    return { messages, offset: 0, total: messages.length, hasMore: false };
+  }
+  return sql.message.page(chatId, undefined, pageLimit);
+}
+
+/**
+ * Returns the full message list when only a recent page is currently loaded.
+ * 최근 페이지만 로드된 상태일 때 전체 메시지 목록을 조회해 반환함.
+ *
+ * @param chatId - Active chat identifier. 활성 채팅 식별자.
+ * @param loadedMessages - Currently resident message slice. 현재 메모리에 상주한 메시지 슬라이스.
+ * @param hasOlderMessages - Whether older unloaded messages exist in SQL. SQL에 미로드 이전 메시지가 있는지 여부.
+ * @returns Complete active branch message array. 전체 활성 브랜치 메시지 배열.
+ */
+export async function loadFullMessagesIfPaged(
+  chatId: string,
+  loadedMessages: Message[],
+  hasOlderMessages: boolean,
+): Promise<Message[]> {
+  if (!hasOlderMessages) return loadedMessages;
+  const sql = await getSqlStorage();
+  return sql.message.list(chatId, { mode: "full" });
 }
 
 /**

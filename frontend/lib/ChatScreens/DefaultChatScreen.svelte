@@ -35,7 +35,10 @@
     chatFoldedStateMessageIndex,
   } from "src/ts/core/globalApi.svelte";
   import { ConnectionOpenStore } from "src/ts/sync/multiuserState";
-  import { compactChatMessages } from "src/ts/storage/sql/chatMemoryControl";
+  import {
+    compactChatMessages,
+    registerChatCompactionHandler,
+  } from "src/ts/storage/sql/chatMemoryControl";
   import {
     coldStorageHeader,
     preLoadChat,
@@ -75,36 +78,20 @@
     isGroupCharacterLike, mergeChatBodySettings, mergeChatSettings,
   } from "./chatHelpers";
   import {
-    DEFAULT_CHAT_SETTINGS_KEYS,
-    getEdgeFadeGradient,
-    loadActivePersona,
-    mergeDefaultChatSettings,
-    openActiveOnboarding,
-    readActiveCharacter,
-    readActiveChat,
-    readActivePreset,
-    readActivePresetId,
-    readUserPersona,
-    updateActiveCharacter,
-    updateActiveChat,
+    DEFAULT_CHAT_SETTINGS_KEYS, EMPTY_MESSAGE_PAGE, getEdgeFadeGradient,
+    loadActivePersona, loadFullMessagesIfPaged, mergeDefaultChatSettings,
+    openActiveOnboarding, readActiveCharacter, readActiveChat,
+    readActiveChatMessagePage, readActivePreset, readActivePresetId,
+    readUserPersona, updateActiveCharacter, updateActiveChat,
     type DefaultChatSettings,
   } from "./defaultChatScreenHelpers";
   import {
-    createChatAbortRegistry,
-    prepareSendPayload,
-    sendChatMainWithRegistry,
-    abortChatWithRegistry,
-    takeChatScreenshot,
+    abortChatWithRegistry, createChatAbortRegistry, prepareSendPayload,
+    sendChatMainWithRegistry, takeChatScreenshot,
   } from "./defaultChatScreenSendHelpers";
+  import { rerollConversation, unRerollConversation } from "./defaultChatScreenRerollHelpers";
   import {
-    rerollConversation,
-    unRerollConversation,
-  } from "./defaultChatScreenRerollHelpers";
-  import {
-    handleChatScroll,
-    scrollChatToBeginning,
-    scrollChatToBottom,
-    scrollChatToMessage,
+    handleChatScroll, scrollChatToBeginning, scrollChatToBottom, scrollChatToMessage,
   } from "./defaultChatScreenScrollHelpers";
 
   interface ChatsInstance {
@@ -139,21 +126,39 @@
     get chatSettings() { return sharedChatSettings; },
     get chatBodySettings() { return sharedChatBodySettings; },
   });
+  let loadPages = $state(untrack(() => getInitialChatLoadPages(appSettings)));
+  let loadPagesUserExpanded = false;
+  let loadPagesCharacterId = -1;
+  let loadPagesChatPage = -1;
+  let loadPagesChatId: string | null = null;
+  let isScrollingToMessage = $state(false);
+  let readingFromBeginning = $state(false);
+  let fullHistoryRequested = $state(false);
+  let requiresFullHistory = $derived(
+    fullHistoryRequested || readingFromBeginning || !Number.isFinite(loadPages),
+  );
+  let requestedMessageLimit = $derived(
+    Number.isFinite(loadPages) ? Math.max(1, Math.floor(loadPages)) : 1,
+  );
   const messagesQuery = createSqlQuery({
     domains: ["message", "chat", "branch"],
-    query: async () => {
-      const chatId = activeSelection.chatId;
-      if (!chatId) return [];
-      const sql = await getSqlStorage();
-      return sql.message.list(chatId, { mode: "full" });
-    },
-    cache: messagesSqlCache(),
+    query: () =>
+      readActiveChatMessagePage(
+        activeSelection.chatId,
+        requiresFullHistory,
+        requestedMessageLimit,
+      ),
+    cache: messagesSqlCache(() =>
+      requiresFullHistory ? "full" : `page:${requestedMessageLimit}`,
+    ),
   });
   $effect(() => {
+    const page = messagesQuery.data ?? EMPTY_MESSAGE_PAGE;
     syncActiveParserRoom({
       character: activeCharacterQuery.data ?? null,
       chat: activeChatQuery.data ?? null,
-      messages: messagesQuery.data ?? [],
+      messages: page.messages,
+      messageOffset: page.offset,
     });
   });
   $effect(() => () => {
@@ -193,10 +198,6 @@
   let messageInput: string = $state("");
   let messageInputTranslate: string = $state("");
   let openMenu = $state(false);
-  let loadPages = $state(untrack(() => getInitialChatLoadPages(appSettings)));
-  let loadPagesCharacterId = -1;
-  let loadPagesChatPage = -1;
-  let loadPagesChatId: string | null = null;
   let autoMode = $state(false);
   let fileInput: string[] = $state([]);
   let showNewMessageButton = $state(false);
@@ -210,8 +211,6 @@
   let bottomFadeStyle = $derived(
     `height: ${edgeFadeSize}px; background: ${getEdgeFadeGradient("to top", edgeFadeCurve)};`,
   );
-  let isScrollingToMessage = $state(false);
-  let readingFromBeginning = $state(false);
   let draftTabId: string | null = null;
   const abortRegistry = createChatAbortRegistry();
   let {
@@ -229,7 +228,11 @@
   let currentCharacter = $derived(activeCharacterQuery.data ?? null);
   let currentChatSession = $derived(activeChatQuery.data ?? null);
   let selectedChatIndex = $derived(currentChatSession?.position ?? -1);
-  let currentChat = $derived(messagesQuery.data ?? []);
+  let messagePage = $derived(messagesQuery.data ?? EMPTY_MESSAGE_PAGE);
+  let currentChat = $derived(messagePage.messages);
+  let messageOffset = $derived(messagePage.offset);
+  let totalMessageCount = $derived(messagePage.total);
+  let hasOlderMessages = $derived(messagePage.hasMore);
   let currentChatGenerating = $derived(
     Boolean(
       currentChatSession?.id &&
@@ -311,6 +314,22 @@
     restoreDraftForTab(activeTabId);
   });
 
+  $effect(() =>
+    registerChatCompactionHandler((chatId) => {
+      if (chatId !== activeSelection.chatId) return;
+      fullHistoryRequested = false;
+      loadPagesUserExpanded = false;
+      loadPages = getInitialChatLoadPages(appSettings);
+    }),
+  );
+
+  $effect(() => {
+    const configuredInitial = getInitialChatLoadPages(appSettings);
+    if (!loadPagesUserExpanded && !readingFromBeginning) {
+      loadPages = configuredInitial;
+    }
+  });
+
   $effect(() => {
     const characterId = selectedCharacterIndex;
     const chatPage = selectedChatIndex;
@@ -320,12 +339,14 @@
     ) {
       return;
     }
-    if (readingFromBeginning && loadPagesChatId) {
+    if ((readingFromBeginning || fullHistoryRequested) && loadPagesChatId) {
       compactChatMessages(loadPagesChatId);
     }
     loadPagesCharacterId = characterId;
     loadPagesChatPage = chatPage;
     loadPagesChatId = activeSelection.chatId;
+    loadPagesUserExpanded = false;
+    fullHistoryRequested = false;
     loadPages = getInitialChatLoadPages(appSettings);
     readingFromBeginning = false;
   });
@@ -346,9 +367,7 @@
     await scrollChatToBottom({
       readingFromBeginning,
       activeChatId: activeSelection.chatId,
-      setReadingFromBeginning: (value) => {
-        readingFromBeginning = value;
-      },
+      setReadingFromBeginning: (v) => { readingFromBeginning = v; },
       scrollToLatest: () => chatsInstance?.scrollToLatestMessage(),
     });
   }
@@ -361,22 +380,13 @@
     await scrollChatToBeginning({
       isScrollingToMessage,
       activeChatId: activeSelection.chatId,
-      setScrollingToMessage: (value) => {
-        isScrollingToMessage = value;
-      },
-      closeMenu: () => {
-        openMenu = false;
-      },
-      setReadingFromBeginning: (value) => {
-        readingFromBeginning = value;
-      },
-      setLoadPages: (value) => {
-        loadPages = value;
-      },
+      setScrollingToMessage: (v) => { isScrollingToMessage = v; },
+      closeMenu: () => { openMenu = false; },
+      setReadingFromBeginning: (v) => { readingFromBeginning = v; },
+      setFullHistoryRequested: (v) => { fullHistoryRequested = v; },
+      setLoadPages: (v) => { loadPagesUserExpanded = false; loadPages = v; },
       initialLoadPages: getInitialChatLoadPages(appSettings),
-      setShowNewMessageButton: (value) => {
-        showNewMessageButton = value;
-      },
+      setShowNewMessageButton: (v) => { showNewMessageButton = v; },
       refreshMessages: messagesQuery.refresh,
       getScrollContainer: () => chatScrollContainer,
     });
@@ -391,17 +401,12 @@
   async function scrollToMessage(index: number): Promise<void> {
     await scrollChatToMessage(index, {
       currentChatLength: currentChat.length,
+      totalMessageCount,
       loadPages,
       readingFromBeginning,
-      setLoadPages: (value) => {
-        loadPages = value;
-      },
-      setReadingFromBeginning: (value) => {
-        readingFromBeginning = value;
-      },
-      setScrollingToMessage: (value) => {
-        isScrollingToMessage = value;
-      },
+      setLoadPages: (v) => { loadPagesUserExpanded = true; loadPages = v; },
+      setReadingFromBeginning: (v) => { readingFromBeginning = v; },
+      setScrollingToMessage: (v) => { isScrollingToMessage = v; },
     });
   }
 
@@ -417,15 +422,12 @@
     void handleChatScroll(container, {
       readingFromBeginning,
       currentChatLength: currentChat.length,
+      hasOlderMessages,
       loadPages,
       additionalLoadPages: getAdditionalChatLoadPages(appSettings),
       fixedChatTextarea: Boolean(appSettings.fixedChatTextarea),
-      setLoadPages: (value) => {
-        loadPages = value;
-      },
-      setShowNewMessageButton: (value) => {
-        showNewMessageButton = value;
-      },
+      setLoadPages: (v) => { loadPagesUserExpanded = true; loadPages = v; },
+      setShowNewMessageButton: (v) => { showNewMessageButton = v; },
     });
   }
 
@@ -462,11 +464,14 @@
     messagesQuery.refresh();
     const activeChat = currentChatSession;
     if (!activeChat) return;
-    const activePersonaName = (await loadActivePersona())?.name ?? "User";
+    const [activePersonaName, fullMessages] = await Promise.all([
+      loadActivePersona().then((persona) => persona?.name ?? "User"),
+      loadFullMessagesIfPaged(activeChat.id, currentChat, hasOlderMessages),
+    ]);
     const result = await prepareSendPayload({
       messageInput,
       fileInput,
-      currentChat,
+      currentChat: fullMessages,
       currentCharacter,
       activeChat,
       selectedCharacterIndex,
@@ -528,48 +533,35 @@
   }
 
   /**
-   * Rerolls the current chat or switches to the next branch.
-   * 현재 채팅을 리롤하거나 다음 브랜치로 전환함.
+   * Executes a forward or backward reroll action on the active chat.
+   * 활성 채팅에서 정방향 또는 역방향 리롤 동작을 실행함.
    *
+   * @param direction - Reroll direction. 리롤 방향.
    * @param targetMessageIndex - Optional target message index. 선택적 대상 메시지 인덱스.
    */
-  async function reroll(targetMessageIndex?: number): Promise<void> {
+  async function runRerollAction(
+    direction: "reroll" | "unReroll",
+    targetMessageIndex?: number,
+  ): Promise<void> {
     if (currentChatGenerating || !currentChatSession) return;
-    await rerollConversation({
+    const fullMessages = await loadFullMessagesIfPaged(
+      currentChatSession.id, currentChat, hasOlderMessages,
+    );
+    const handler = direction === "reroll" ? rerollConversation : unRerollConversation;
+    await handler({
       activeChat: currentChatSession,
-      messages: currentChat,
+      messages: fullMessages,
       targetMessageIndex,
       activeBranchId: currentChatSession.activeBranchId,
       refreshMessages: messagesQuery.refresh,
-      closeMenu: () => {
-        openMenu = false;
-      },
+      closeMenu: () => { openMenu = false; },
       sendChatMain: () => sendChatMain(false),
       snapshotMessage: (message) => $state.snapshot(message),
     });
   }
 
-  /**
-   * Switches to the previous reroll branch.
-   * 이전 리롤 브랜치로 전환함.
-   *
-   * @param targetMessageIndex - Optional target message index. 선택적 대상 메시지 인덱스.
-   */
-  async function unReroll(targetMessageIndex?: number): Promise<void> {
-    if (currentChatGenerating || !currentChatSession) return;
-    await unRerollConversation({
-      activeChat: currentChatSession,
-      messages: currentChat,
-      targetMessageIndex,
-      activeBranchId: currentChatSession.activeBranchId,
-      refreshMessages: messagesQuery.refresh,
-      closeMenu: () => {
-        openMenu = false;
-      },
-      sendChatMain: () => sendChatMain(),
-      snapshotMessage: (message) => $state.snapshot(message),
-    });
-  }
+  const reroll = (targetMessageIndex?: number) => runRerollAction("reroll", targetMessageIndex);
+  const unReroll = (targetMessageIndex?: number) => runRerollAction("unReroll", targetMessageIndex);
 
   /**
    * Opens onboarding for the active chat.
@@ -816,6 +808,7 @@
               <Button
                 className="max-w-xl w-full"
                 onclick={() => {
+                  loadPagesUserExpanded = true;
                   loadPages += chatFoldedStateMessageIndex.index + 1;
                   chatFoldedState.data = null;
                 }}
@@ -827,6 +820,8 @@
           <Chats
             bind:this={chatsInstance}
             messages={currentChat}
+            {messageOffset}
+            {totalMessageCount}
             {loadPages}
             renderFromBeginning={readingFromBeginning}
             onReroll={reroll}
@@ -838,7 +833,7 @@
             targetCharacterIndex={selectedCharacterIndex}
             targetChatIndex={selectedChatIndex}
           />
-          {#if (readingFromBeginning || currentChat.length <= loadPages) && currentChat.length >= 0}
+          {#if (readingFromBeginning || (messageOffset === 0 && currentChat.length <= loadPages)) && totalMessageCount >= 0}
             {#if !isGroupCharacterLike(currentCharacter)}
               <Chat
                 character={createCharacterParseFields(currentCharacter)}
@@ -867,7 +862,7 @@
                 ) + 2}
                 totalPages={currentCharacter.alternateGreetings.length + 1}
               />
-              {#if aiLawApplies() && currentChat.length === 0}
+              {#if aiLawApplies() && totalMessageCount === 0}
                 <div
                   class="ml-auto mr-auto mt-4 text-textcolor2 italic max-w-2/3 wrap-break-word text-center"
                 >
@@ -888,7 +883,7 @@
             settings={appSettings}
             {currentCharacter}
             {currentChatSession}
-            canContinue={currentChat.length >= 2 && currentChat.at(-1)?.role === "char"}
+            canContinue={totalMessageCount >= 2 && currentChat.at(-1)?.role === "char"}
             {selectedCharacterIndex}
             {selectedChatIndex}
             bind:openChatList

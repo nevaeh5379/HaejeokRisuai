@@ -89,6 +89,7 @@ export function syncActiveParserRoom(
     character?: CharacterRuntimeFields | null;
     chat?: ChatFields | null;
     messages?: Message[] | null;
+    messageOffset?: number;
   } | null,
 ): void {
   if (!room) {
@@ -101,6 +102,7 @@ export function syncActiveParserRoom(
     ? {
         ...room.chat,
         message: room.messages ?? [],
+        messageOffset: room.messageOffset ?? 0,
       }
     : undefined;
 }

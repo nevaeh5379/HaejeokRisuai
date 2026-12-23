@@ -35,6 +35,8 @@
 
   let {
     messages,
+    messageOffset = 0,
+    totalMessageCount,
     onReroll = () => {},
     unReroll = () => {},
     currentUsername,
@@ -48,6 +50,8 @@
     targetChatIndex = 0,
   }: {
     messages: Message[];
+    messageOffset?: number;
+    totalMessageCount?: number;
     onReroll?: (messageIndex?: number) => void | Promise<void>;
     unReroll?: (messageIndex?: number) => void | Promise<void>;
     currentUsername: string;
@@ -96,13 +100,17 @@
    * 일으킬지 판단함.
    *
    * @param isSameChat - Whether the active chat room is unchanged since the previous sync. 이전 동기화 이후 활성 채팅방이 동일한지 여부.
+   * @param totalCount - Total message count across the active chat. 활성 채팅의 전체 메시지 수.
    * @returns `true` when the latest message warrants a reaction. 최신 메시지에 반응해야 하면 `true`.
    */
-  function isNewMessageWorthReacting(isSameChat: boolean): boolean {
+  function isNewMessageWorthReacting(
+    isSameChat: boolean,
+    totalCount: number,
+  ): boolean {
     return (
       !hideButtons &&
       isSameChat &&
-      messages.length > previousLength &&
+      totalCount > previousLength &&
       messages[messages.length - 1]?.role === "char" &&
       appSettings.autoScrollToNewMessage === true
     );
@@ -139,9 +147,14 @@
    *
    * @param isSameChat - Whether the active chat room is unchanged since the previous sync. 이전 동기화 이후 활성 채팅방이 동일한지 여부.
    * @param wasAtBottom - Whether the viewport was near the bottom before syncing. 동기화 전에 뷰포트가 하단 근처에 있었는지 여부.
+   * @param totalCount - Total message count across the active chat. 활성 채팅의 전체 메시지 수.
    */
-  function reactToNewMessage(isSameChat: boolean, wasAtBottom: boolean): void {
-    if (!isNewMessageWorthReacting(isSameChat)) return;
+  function reactToNewMessage(
+    isSameChat: boolean,
+    wasAtBottom: boolean,
+    totalCount: number,
+  ): void {
+    if (!isNewMessageWorthReacting(isSameChat, totalCount)) return;
 
     if (!canAutoScrollToLatestMessage(wasAtBottom)) {
       hasNewUnreadMessage = true;
@@ -175,6 +188,7 @@
     }
 
     const currentChatRoomId = getCurrentChatRoomId();
+    const totalCount = totalMessageCount ?? messageOffset + messages.length;
     const isSameChat = currentChatRoomId === previousChatRoomId;
     if (!isSameChat) {
       renderer.clear();
@@ -182,6 +196,8 @@
     const wasAtBottom = checkIfAtBottom();
     void renderer.sync({
       messages,
+      messageOffset,
+      totalMessageCount: totalCount,
       currentUsername,
       userIcon,
       loadPages,
@@ -196,9 +212,9 @@
         sharedChatScreen?.chatSettings.streamingDisplayOptimizationMode,
     });
 
-    reactToNewMessage(isSameChat, wasAtBottom);
+    reactToNewMessage(isSameChat, wasAtBottom, totalCount);
 
-    previousLength = messages.length;
+    previousLength = totalCount;
     previousChatRoomId = currentChatRoomId;
   });
 </script>
