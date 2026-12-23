@@ -7,14 +7,6 @@ import { decodeUtf16LeBase64 } from "../kysely/binaryEncoding.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
 import {
-  legacyBooleanSchema,
-  legacyNullableBooleanSchema,
-  legacyNullableNumberSchema,
-  legacyNullableStringSchema,
-  legacyNumberSchema,
-  legacyStringSchema,
-} from "./legacyColumnSchemas.ts";
-import {
   asJsonObject,
   loadExtensionNodesStreamed,
 } from "./extensionNodes.ts";
@@ -58,40 +50,40 @@ const settingRowSchema = z.object({
     "array",
     "object",
   ]),
-  text_value: legacyNullableStringSchema,
-  encoded_text_value: legacyNullableStringSchema,
-  number_value: legacyNullableNumberSchema,
-  boolean_value: legacyNullableBooleanSchema,
+  text_value: z.string().nullable(),
+  encoded_text_value: z.string().nullable(),
+  number_value: z.number().nullable(),
+  boolean_value: z.union([z.number(), z.boolean()]).nullable(),
 });
 const presetRowSchema = z.object({
   preset_id: z.string(),
-  position: legacyNumberSchema,
-  name: legacyStringSchema,
-  image: legacyStringSchema,
-  api_type: legacyStringSchema,
-  ai_model: legacyStringSchema,
+  position: z.number(),
+  name: z.string(),
+  image: z.string(),
+  api_type: z.string(),
+  ai_model: z.string(),
   data: z.unknown(),
-  content_hash: legacyStringSchema,
+  content_hash: z.string(),
 });
 const moduleIdRowSchema = z.object({
   module_id: z.string(),
-  position: legacyNumberSchema,
+  position: z.number(),
 });
 const pluginRecordRowSchema = z.object({
   plugin_id: z.string(),
-  position: legacyNumberSchema,
-  name: legacyStringSchema,
-  display_name: legacyNullableStringSchema,
-  api_version: legacyNullableStringSchema,
-  plugin_version: legacyNullableStringSchema,
-  update_url: legacyNullableStringSchema,
-  enabled: legacyBooleanSchema,
+  position: z.number(),
+  name: z.string(),
+  display_name: z.string().nullable(),
+  api_version: z.string().nullable(),
+  plugin_version: z.string().nullable(),
+  update_url: z.string().nullable(),
+  enabled: z.union([z.number(), z.boolean()]),
 });
-const pluginScriptRowSchema = z.object({ script: legacyStringSchema });
+const pluginScriptRowSchema = z.object({ script: z.string() });
 const customStorageRowSchema = z.object({ key: z.string(), value: z.unknown() });
 const coldArchiveRowSchema = z.object({
   archive_id: z.string(),
-  archive_kind: legacyStringSchema,
+  archive_kind: z.string(),
 });
 
 /**

@@ -9,12 +9,9 @@ import {
 import type { SqliteDatabase } from "../kysely/type.ts";
 import { asJsonObject } from "./extensionNodes.ts";
 import {
-  legacyNullableNumberSchema,
-  legacyNullableStringSchema,
-  legacyNullableTimestampSchema,
-  legacyNumberSchema,
-  legacyStringSchema,
-} from "./legacyColumnSchemas.ts";
+  sqliteNullableIntSchema,
+  sqliteNullableTimestampSchema,
+} from "./sqliteIntSchemas.ts";
 import {
   MESSAGE_STREAM_BATCH,
   applyGenerationInfo,
@@ -33,33 +30,33 @@ import {
 
 const characterRowSchema = z.object({
   id: z.string(),
-  position: legacyNumberSchema,
-  kind: legacyStringSchema,
-  name: legacyStringSchema,
-  image: legacyNullableStringSchema,
-  last_interaction_time: legacyNullableTimestampSchema,
-  trash_time: legacyNullableTimestampSchema,
+  position: z.number(),
+  kind: z.string(),
+  name: z.string(),
+  image: z.string().nullable(),
+  last_interaction_time: sqliteNullableTimestampSchema,
+  trash_time: sqliteNullableTimestampSchema,
   data_json: z.string(),
 });
 const chatRowSchema = z.object({
   id: z.string(),
   character_id: z.string(),
-  position: legacyNumberSchema,
-  name: legacyStringSchema,
-  folder_id: legacyNullableStringSchema,
-  last_message_time: legacyNullableTimestampSchema,
+  position: z.number(),
+  name: z.string(),
+  folder_id: z.string().nullable(),
+  last_message_time: sqliteNullableTimestampSchema,
   data_json: z.string(),
 });
 const messageRowSchema = z.object({
   id: z.string(),
-  position: legacyNumberSchema,
-  role: legacyStringSchema,
-  content_text: legacyNullableStringSchema,
-  sent_time: legacyNullableTimestampSchema,
-  sender_name: legacyNullableStringSchema,
-  model: legacyNullableStringSchema,
-  input_tokens: legacyNullableNumberSchema,
-  output_tokens: legacyNullableNumberSchema,
+  position: z.number(),
+  role: z.string(),
+  content_text: z.string().nullable(),
+  sent_time: sqliteNullableTimestampSchema,
+  sender_name: z.string().nullable(),
+  model: z.string().nullable(),
+  input_tokens: sqliteNullableIntSchema,
+  output_tokens: sqliteNullableIntSchema,
   data_json: z.string(),
 });
 

@@ -4,14 +4,6 @@ import type { JsonObject } from "../../../shared/protocol/json.ts";
 import { encodeScript } from "../codecs/jsonCodec.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
-import {
-  legacyBooleanSchema,
-  legacyNullableNumberSchema,
-  legacyNullableStringSchema,
-  legacyNullableTimestampSchema,
-  legacyNumberSchema,
-  legacyStringSchema,
-} from "./legacyColumnSchemas.ts";
 import { asJsonObject } from "./extensionNodes.ts";
 import {
   CUSTOM_STORAGE_KEY_BATCH,
@@ -31,18 +23,18 @@ import {
 const keyOnlyRowSchema = z.object({ key: z.string() });
 const moduleHeaderRowSchema = z.object({
   module_id: z.string(),
-  position: legacyNumberSchema,
-  name: legacyStringSchema,
+  position: z.number(),
+  name: z.string(),
 });
 const pluginHeaderRowSchema = z.object({
   plugin_id: z.string(),
-  position: legacyNumberSchema,
-  name: legacyStringSchema,
-  display_name: legacyNullableStringSchema,
-  api_version: legacyNullableStringSchema,
-  plugin_version: legacyNullableStringSchema,
-  update_url: legacyNullableStringSchema,
-  enabled: legacyBooleanSchema,
+  position: z.number(),
+  name: z.string(),
+  display_name: z.string().nullable(),
+  api_version: z.string().nullable(),
+  plugin_version: z.string().nullable(),
+  update_url: z.string().nullable(),
+  enabled: z.union([z.number(), z.boolean()]),
 });
 
 const settingRowSchema = z.object({
@@ -55,34 +47,34 @@ const customStorageRowSchema = z.object({
 });
 const presetRowSchema = z.object({
   preset_id: z.string(),
-  position: legacyNumberSchema,
-  name: legacyStringSchema,
-  image: legacyStringSchema,
-  api_type: legacyStringSchema,
-  ai_model: legacyStringSchema,
+  position: z.number(),
+  name: z.string(),
+  image: z.string(),
+  api_type: z.string(),
+  ai_model: z.string(),
   data_json: z.string(),
-  content_hash: legacyStringSchema,
+  content_hash: z.string(),
 });
 const moduleRowSchema = z.object({
   module_id: z.string(),
-  position: legacyNumberSchema,
-  name: legacyStringSchema,
+  position: z.number(),
+  name: z.string(),
   data_json: z.string(),
 });
 const pluginRowSchema = z.object({
   plugin_id: z.string(),
-  position: legacyNumberSchema,
-  name: legacyStringSchema,
-  display_name: legacyNullableStringSchema,
-  api_version: legacyNullableStringSchema,
-  plugin_version: legacyNullableStringSchema,
-  update_url: legacyNullableStringSchema,
-  enabled: legacyBooleanSchema,
+  position: z.number(),
+  name: z.string(),
+  display_name: z.string().nullable(),
+  api_version: z.string().nullable(),
+  plugin_version: z.string().nullable(),
+  update_url: z.string().nullable(),
+  enabled: z.union([z.number(), z.boolean()]),
   data_json: z.string(),
 });
 const pluginScriptRowSchema = z.object({
   plugin_id: z.string(),
-  script: legacyStringSchema,
+  script: z.string(),
 });
 const coldArchiveRowSchema = z.object({
   id: z.string(),
@@ -90,14 +82,14 @@ const coldArchiveRowSchema = z.object({
 });
 const assetCatalogRowSchema = z.object({
   asset_key: z.string(),
-  size_bytes: legacyNullableNumberSchema,
-  etag: legacyNullableStringSchema,
-  updated_at: legacyNumberSchema,
+  size_bytes: z.number().nullable(),
+  etag: z.string().nullable(),
+  updated_at: z.number(),
 });
 const assetCatalogStateRowSchema = z.object({
-  initialized: legacyBooleanSchema,
-  source_id: legacyNullableStringSchema,
-  synced_at: legacyNullableTimestampSchema,
+  initialized: z.union([z.number(), z.boolean()]),
+  source_id: z.string().nullable(),
+  synced_at: z.number().nullable(),
 });
 
 /**
