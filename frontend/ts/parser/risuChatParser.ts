@@ -162,10 +162,10 @@ function createSession(
   chara: CharaValue,
 ): ParseSession {
   return {
-    da: da.replace(/<(user|char|bot)>/gi, "{{$1}}"),
+    da: da.includes("<") ? da.replace(/<(user|char|bot)>/gi, "{{$1}}") : da,
     pointer: 0,
     nested: [""],
-    stackType: new Uint8Array(512),
+    stackType: new Uint8Array(32),
     pureModeNest: new Set<number>(),
     blockNestType: new Map<number, BlockStartResult>(),
     tempVar: {},
@@ -174,6 +174,37 @@ function createSession(
     chatID: arg.chatID ?? -1,
     chara,
   };
+}
+
+/**
+ * Sets the stack frame type at a given nesting depth, growing the backing
+ * buffer on demand when deeply nested CBS blocks exceed the initial capacity.
+ * 주어진 중첩 깊이의 스택 프레임 유형을 설정하며, 깊게 중첩된 CBS 블록이
+ * 초기 용량을 넘으면 내부 버퍼를 동적으로 확장함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param depth - Current nesting depth (`session.nested.length`). 현재 중첩 깊이(`session.nested.length`).
+ * @param type - Stack frame type code. 스택 프레임 유형 코드.
+ */
+function setStackType(session: ParseSession, depth: number, type: number): void {
+  if (depth >= session.stackType.length) {
+    const nextSize = Math.max(depth + 1, session.stackType.length * 2);
+    const grown = new Uint8Array(nextSize);
+    grown.set(session.stackType);
+    session.stackType = grown;
+  }
+  session.stackType[depth] = type;
+}
+
+/**
+ * Appends a text chunk to the active (top-of-stack) output buffer.
+ * 현재 활성(스택 최상단) 출력 버퍼에 텍스트 청크를 추가함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param chunk - Text chunk to append. 추가할 텍스트 청크.
+ */
+function appendChunk(session: ParseSession, chunk: string): void {
+  session.nested[session.nested.length - 1] += chunk;
 }
 
 /**
@@ -204,22 +235,11 @@ function buildMatcherObj(
     chatTarget: arg.chatTarget,
     triggerId: arg.triggerId,
     callStack: arg.callStack,
-    getNested: () => session.nested,
+    getNested: () => [session.nested[session.nested.length - 1]],
     setNestedRoot: (val: string) => {
-      session.nested[0] = val;
+      session.nested[session.nested.length - 1] = val;
     },
   };
-}
-
-/**
- * Appends one character to the current output buffer.
- * 현재 출력 버퍼에 문자 하나를 추가함.
- *
- * @param session - Parse session. 파싱 세션.
- * @param ch - Character to append. 추가할 문자.
- */
-function appendChar(session: ParseSession, ch: string): void {
-  session.nested[0] += ch;
 }
 
 /**
@@ -233,12 +253,12 @@ function handleOpenBrace(session: ParseSession): void {
     session.da[session.pointer + 1] !== "{" &&
     session.da[session.pointer + 1] !== "#"
   ) {
-    appendChar(session, session.da[session.pointer]);
+    appendChunk(session, session.da[session.pointer]);
     return;
   }
   session.pointer++;
-  session.nested.unshift("");
-  session.stackType[session.nested.length] = 1;
+  session.nested.push("");
+  setStackType(session, session.nested.length, 1);
 }
 
 /**
@@ -265,13 +285,13 @@ function shouldAppendLiteralBrace(session: ParseSession): boolean {
 function handleLegacyHash(session: ParseSession): void {
   //legacy if statement, deprecated
   if (shouldAppendLiteralBrace(session)) {
-    appendChar(session, session.da[session.pointer]);
+    appendChunk(session, session.da[session.pointer]);
     return;
   }
   session.pointer++;
-  const dat = session.nested.shift() ?? "";
+  const dat = session.nested.pop() ?? "";
   const mc = legacyBlockMatcher(dat);
-  session.nested[0] += mc ?? `{#${dat}#}`;
+  appendChunk(session, mc ?? `{#${dat}#}`);
 }
 
 /**
@@ -288,22 +308,22 @@ function handleCurlyStatement(
   dat: string,
 ): void {
   if (session.pureModeNest.size > 0) {
-    session.nested[0] += `{{${dat}}}`;
+    appendChunk(session, `{{${dat}}}`);
     if (dat !== ":else") {
-      session.nested.unshift("");
-      session.stackType[session.nested.length] = 6;
+      session.nested.push("");
+      setStackType(session, session.nested.length, 6);
     }
     return;
   }
 
   const matchResult = blockStartMatcher(dat, matcherObj);
   if (matchResult.type === "nothing") {
-    session.nested[0] += `{{${dat}}}`;
+    appendChunk(session, `{{${dat}}}`);
     return;
   }
 
-  session.nested.unshift("");
-  session.stackType[session.nested.length] = 5;
+  session.nested.push("");
+  setStackType(session, session.nested.length, 5);
   session.blockNestType.set(session.nested.length, matchResult);
   if (PURE_BLOCK_TYPES.includes(matchResult.type)) {
     session.pureModeNest.add(session.nested.length);
@@ -376,7 +396,6 @@ function appendBlockResult(
     return;
   }
   if (blockType.type === "function" && blockType.funcArg?.length) {
-    console.log(matchResult);
     session.functions.set(blockType.funcArg[0], {
       data: matchResult,
       arg: blockType.funcArg.slice(1),
@@ -384,14 +403,15 @@ function appendBlockResult(
     return;
   }
   if (blockType.type === "pure-display") {
-    session.nested[0] += matchResult
-      .replaceAll("{{", "\\{\\{")
-      .replaceAll("}}", "\\}\\}");
+    appendChunk(
+      session,
+      matchResult.replaceAll("{{", "\\{\\{").replaceAll("}}", "\\}\\}"),
+    );
     return;
   }
   if (matchResult === "") return;
 
-  session.nested[0] += matchResult;
+  appendChunk(session, matchResult);
 }
 
 /**
@@ -408,7 +428,7 @@ function handleBlockEnd(session: ParseSession): void {
   }
   session.blockNestType.delete(session.nested.length);
 
-  const dat2 = session.nested.shift() ?? "";
+  const dat2 = session.nested.pop() ?? "";
   appendBlockResult(session, blockType, blockEndMatcher(dat2, blockType));
 }
 
@@ -426,8 +446,8 @@ function handleSlashBlock(session: ParseSession, dat: string): boolean {
     return true;
   }
   if (session.stackType[session.nested.length] === 6) {
-    const sft = session.nested.shift();
-    session.nested[0] += sft + `{{${dat}}}`;
+    const sft = session.nested.pop() ?? "";
+    appendChunk(session, sft + `{{${dat}}}`);
     return true;
   }
   return false;
@@ -443,13 +463,12 @@ function handleSlashBlock(session: ParseSession, dat: string): boolean {
  */
 function handleCallFunction(session: ParseSession, dat: string): boolean {
   if (session.arg.callStack && session.arg.callStack > 20) {
-    session.nested[0] += `ERROR: Call stack limit reached`;
+    appendChunk(session, `ERROR: Call stack limit reached`);
     return true;
   }
   const argData = dat.split("::").slice(1);
   const funcName = argData[0];
   const func = session.functions.get(funcName);
-  console.log(func);
   if (!func) return false;
 
   let data = func.data;
@@ -458,7 +477,7 @@ function handleCallFunction(session: ParseSession, dat: string): boolean {
   }
 
   session.arg.functions = session.functions;
-  session.nested[0] += risuChatParser(data, session.arg);
+  appendChunk(session, risuChatParser(data, session.arg));
   return true;
 }
 
@@ -479,10 +498,10 @@ function handleMatcherFallback(
     session.pureModeNest.size > 0
       ? null
       : matcher(dat, matcherObj, session.tempVar);
-  if (!mc && mc !== "") session.nested[0] += `{{${dat}}}`;
-  else if (typeof mc === "string") session.nested[0] += mc;
+  if (!mc && mc !== "") appendChunk(session, `{{${dat}}}`);
+  else if (typeof mc === "string") appendChunk(session, mc);
   else {
-    session.nested[0] += mc.text;
+    appendChunk(session, mc.text);
     session.tempVar = mc.var;
     if (session.tempVar["__force_return__"]) {
       throw new ForceReturnSignal(session.tempVar["__return__"] ?? "null");
@@ -502,11 +521,11 @@ function handleCloseBrace(
   matcherObj: RisuMatcherObj,
 ): void {
   if (shouldAppendLiteralBrace(session)) {
-    appendChar(session, session.da[session.pointer]);
+    appendChunk(session, session.da[session.pointer]);
     return;
   }
   session.pointer++;
-  const dat = session.nested.shift() ?? "";
+  const dat = session.nested.pop() ?? "";
 
   if (dat.startsWith("#") || dat.startsWith(":")) {
     handleCurlyStatement(session, matcherObj, dat);
@@ -522,19 +541,32 @@ function handleCloseBrace(
 }
 
 /**
- * Runs the token loop until the input is fully consumed.
- * 입력이 모두 소진될 때까지 토큰 루프를 실행함.
+ * Runs the token loop until the input is fully consumed, copying plain text
+ * spans in bulk between special delimiter characters.
+ * 입력이 모두 소진될 때까지 토큰 루프를 실행하며, 특수 구분자 사이의 일반
+ * 텍스트 구간을 청크 단위로 일괄 복사함.
  *
  * @param session - Parse session. 파싱 세션.
  * @param matcherObj - Matcher context. 매처 컨텍스트.
  */
 function runLoop(session: ParseSession, matcherObj: RisuMatcherObj): void {
+  const specialRe = /[{#}]/g;
   while (session.pointer < session.da.length) {
+    specialRe.lastIndex = session.pointer;
+    const match = specialRe.exec(session.da);
+    if (!match) {
+      appendChunk(session, session.da.slice(session.pointer));
+      session.pointer = session.da.length;
+      break;
+    }
+    if (match.index > session.pointer) {
+      appendChunk(session, session.da.slice(session.pointer, match.index));
+    }
+    session.pointer = match.index;
     const ch = session.da[session.pointer];
     if (ch === "{") handleOpenBrace(session);
     else if (ch === "#") handleLegacyHash(session);
-    else if (ch === "}") handleCloseBrace(session, matcherObj);
-    else appendChar(session, ch);
+    else handleCloseBrace(session, matcherObj);
     session.pointer++;
   }
 }
@@ -552,7 +584,7 @@ function assembleResult(session: ParseSession): string {
   let result = "";
   while (session.nested.length > 1) {
     let dat = session.stackType[session.nested.length] === 1 ? "{{" : "<";
-    dat += session.nested.shift();
+    dat += session.nested.pop() ?? "";
     result = dat + result;
   }
   return session.nested[0] + result;
