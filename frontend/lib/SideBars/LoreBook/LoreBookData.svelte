@@ -256,7 +256,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
             <TextInput size="sm" bind:value={value.comment}/>
 
             <div class="mt-4">
-                <LoreBookList externalLoreBooks={externalLoreBooks} showFolder={value.key} />
+                <LoreBookList bind:externalLoreBooks={externalLoreBooks} showFolder={value.key} />
             </div>
             
             <div class="mt-2 flex gap-1">
