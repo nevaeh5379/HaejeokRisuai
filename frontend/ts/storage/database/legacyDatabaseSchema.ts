@@ -324,6 +324,7 @@ export const legacyDatabaseSchema = z.looseObject({
   assetMaxDifference: defaultNumber(0),
   auxModelUnderModelSettings: defaultBoolean(false),
   menuSideBar: defaultBoolean(false),
+  newSidebarUI: defaultBoolean(false),
   pluginV2: defaultArray(pluginSchema),
   showSavingIcon: defaultBoolean(false),
   presetRegex: defaultArray(legacyCustomScriptSchema),

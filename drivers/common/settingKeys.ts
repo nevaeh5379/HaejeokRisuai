@@ -48,7 +48,7 @@ const SETTING_KEYS = [
   "modelTools", "moduleFolders", "moduleIntergration", "moduleOrder", "moduleSandboxGroups", "modules",
   "moveInsteadOfCopyOnCMPConvert", "nanogptKey", "nanogptProvider", "nanogptRequestModel", "nanogptRequestModelName", "nanogptSubProvider",
   "nanogptSubRequestModel", "nanogptSubRequestModelName", "nanogptSubUseSubscriptionEndpoint", "nanogptSubscriptionState", "nanogptUseSubscriptionEndpoint", "newImageHandlingBeta",
-  "newMessageButtonStyle", "newOAIHandle", "noWaitForTranslate", "notification", "novelai", "novellistAPI",
+  "newMessageButtonStyle", "newOAIHandle", "newSidebarUI", "noWaitForTranslate", "notification", "novelai", "novellistAPI",
   "ollamaApiKey", "ollamaCloudModel", "ollamaCloudModelName", "ollamaCloudSubModel", "ollamaCloudSubModelName", "ollamaInputMode",
   "ollamaModel", "ollamaModelName", "ollamaModelSource", "ollamaRequestFormat", "ollamaSubModel", "ollamaSubModelName",
   "ollamaThinkingMode", "ollamaURL", "ooba", "openAIFlexProcessing", "openAIKey", "openaiCompatImage",

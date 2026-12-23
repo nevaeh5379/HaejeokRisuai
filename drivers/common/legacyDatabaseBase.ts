@@ -250,7 +250,7 @@ function databaseBaseChunk4(): Pick<Database, "autoContinueChat" | "autoContinue
   };
 }
 
-function databaseBaseChunk5(): Pick<Database, "customCSS" | "betaMobileGUI" | "jsonSchemaEnabled" | "jsonSchema" | "strictJsonSchema" | "extractJson" | "statics" | "customQuotes" | "customGUI" | "guiHTML" | "OAIPrediction" | "customAPIFormat" | "systemContentReplacement" | "systemRoleReplacement" | "vertexPrivateKey" | "vertexClientEmail" | "vertexAccessToken" | "vertexAccessTokenExpires" | "vertexRegion" | "seperateParametersEnabled" | "seperateParameters" | "translateBeforeHTMLFormatting" | "autoTranslateCachedOnly" | "lightningRealmImport" | "notification" | "customFlags" | "enableCustomFlags" | "googleClaudeTokenizing" | "presetChain" | "assetMaxDifference" | "auxModelUnderModelSettings" | "menuSideBar" | "pluginV2" | "showSavingIcon" | "presetRegex" | "banCharacterset" | "showPromptComparison" | "hypaV3" | "hypaV3Settings" | "hypaV3Presets" | "hypaV3PresetId" | "realmDirectOpen" | "OaiCompAPIKeys" | "inlayErrorResponse" | "reasoningEffort"> {
+function databaseBaseChunk5(): Pick<Database, "customCSS" | "betaMobileGUI" | "jsonSchemaEnabled" | "jsonSchema" | "strictJsonSchema" | "extractJson" | "statics" | "customQuotes" | "customGUI" | "guiHTML" | "OAIPrediction" | "customAPIFormat" | "systemContentReplacement" | "systemRoleReplacement" | "vertexPrivateKey" | "vertexClientEmail" | "vertexAccessToken" | "vertexAccessTokenExpires" | "vertexRegion" | "seperateParametersEnabled" | "seperateParameters" | "translateBeforeHTMLFormatting" | "autoTranslateCachedOnly" | "lightningRealmImport" | "notification" | "customFlags" | "enableCustomFlags" | "googleClaudeTokenizing" | "presetChain" | "assetMaxDifference" | "auxModelUnderModelSettings" | "menuSideBar" | "newSidebarUI" | "pluginV2" | "showSavingIcon" | "presetRegex" | "banCharacterset" | "showPromptComparison" | "hypaV3" | "hypaV3Settings" | "hypaV3Presets" | "hypaV3PresetId" | "realmDirectOpen" | "OaiCompAPIKeys" | "inlayErrorResponse" | "reasoningEffort"> {
   return {
     customCSS: "",
     betaMobileGUI: false,
@@ -284,6 +284,7 @@ function databaseBaseChunk5(): Pick<Database, "customCSS" | "betaMobileGUI" | "j
     assetMaxDifference: 0,
     auxModelUnderModelSettings: false,
     menuSideBar: false,
+    newSidebarUI: false,
     pluginV2: [],
     showSavingIcon: false,
     presetRegex: [],

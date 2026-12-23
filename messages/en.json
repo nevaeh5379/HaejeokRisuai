@@ -2042,6 +2042,7 @@
   "destinationLanguage": "Destination Language",
   "noWebGPU": "Your Browser or OS doesn't support WebGPU. This will slow down the performance significantly.",
   "menuSideBar": "Menu Side Bar",
+  "newSidebarUI": "New Sidebar UI",
   "home": "Home",
   "showSavingIcon": "Show Saving Icon",
   "showChatTabs": "Show Chat Tabs",

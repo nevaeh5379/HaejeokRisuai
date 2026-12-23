@@ -440,6 +440,13 @@ export const displayOtherSettingsItems: SettingItem[] = [
     keywords: ["menu", "sidebar"],
   },
   {
+    id: "display.newSidebarUI",
+    type: "check",
+    labelKey: "newSidebarUI",
+    bindKey: "newSidebarUI",
+    keywords: ["new", "sidebar", "ui", "minimal"],
+  },
+  {
     id: "display.notification",
     type: "custom",
     componentId: "NotificationToggle",
