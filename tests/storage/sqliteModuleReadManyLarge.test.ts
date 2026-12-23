@@ -3,16 +3,15 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
 import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
 
 /**
- * Number of array elements seeded into a module so its flattened
- * `system.module_values` row count exceeds V8's `Function.prototype.apply` /
- * spread argument stack limit (~120k arguments).
- * 평탄화된 `system.module_values` 행 수가 V8의 `Function.prototype.apply` 및
- * 전개 인자 스택 한계(약 12만 개)를 넘도록 모듈에 시드할 배열 원소 수.
+ * Number of asset tuples seeded into a module so its flattened
+ * `system.module_values` row count exceeds V8's spread-argument stack limit.
+ * 평탄화된 `system.module_values` 행 수가 V8 전개 인자 스택 한계를 넘도록
+ * 모듈에 시드할 에셋 튜플 수.
  */
 const LARGE_ASSET_COUNT = 45_000;
 
@@ -34,43 +33,35 @@ function buildLargeAssets(count: number): Array<[string, string, string]> {
 }
 
 describe("SQLite module.readMany large value tree (real SQLite)", () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    while (tempDirs.length > 0) {
-      const dir = tempDirs.pop();
-      if (dir) rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   test("reads modules with >180k module_values rows without exceeding the JS call stack", async () => {
     const dir = mkdtempSync(join(tmpdir(), "risuai-mod-large-"));
-    tempDirs.push(dir);
-    const executor = createNodeSqliteExecutor(join(dir, "test.sqlite"));
-    const storage = new SqliteStorage(executor, "node-sqlite");
+    const storage = new SqliteStorage(
+      createNodeSqliteExecutor(join(dir, "test.sqlite")),
+      "node-sqlite",
+    );
     await storage.init();
 
     try {
-      const largeAssets = buildLargeAssets(LARGE_ASSET_COUNT);
       const mod = await storage.module.create("Heavy Module");
       await mod.update({
         description: "Module with >180k value-tree rows",
-        assets: largeAssets,
+        assets: buildLargeAssets(LARGE_ASSET_COUNT),
       });
 
-      const modules = await storage.module.readMany([mod.id]);
-      expect(modules).toHaveLength(1);
-      expect(modules[0].id).toBe(mod.id);
-      expect(modules[0].name).toBe("Heavy Module");
-      expect(modules[0].assets).toHaveLength(LARGE_ASSET_COUNT);
-      expect(modules[0].assets?.[0]).toEqual(["a0", "d", "png"]);
-      expect(modules[0].assets?.[LARGE_ASSET_COUNT - 1]).toEqual([
+      const [loaded] = await storage.module.readMany([mod.id]);
+      expect(loaded).toBeDefined();
+      expect(loaded.id).toBe(mod.id);
+      expect(loaded.name).toBe("Heavy Module");
+      expect(loaded.assets).toHaveLength(LARGE_ASSET_COUNT);
+      expect(loaded.assets?.[0]).toEqual(["a0", "d", "png"]);
+      expect(loaded.assets?.[LARGE_ASSET_COUNT - 1]).toEqual([
         `a${LARGE_ASSET_COUNT - 1}`,
         "d",
         "png",
       ]);
     } finally {
       await storage.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
 });
