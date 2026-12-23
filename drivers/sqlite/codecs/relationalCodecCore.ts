@@ -142,20 +142,56 @@ export function nullableText(value: unknown): string | null {
   throw new Error("Expected nullable text column");
 }
 
+/**
+ * Coerces a scalar value into a finite number, or `null` when absent or non-numeric.
+ * Rejects strings containing NUL characters.
+ * 스칼라 값을 유한 숫자로 변환하며, 값이 없거나 숫자가 아니면 `null`을 반환한다.
+ * NUL 문자가 포함된 문자열은 거부한다.
+ */
+function parseOptionalNumber(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string") {
+    if (value.includes("\0")) throw new Error("includes \\0.");
+    const trimmed = value.trim();
+    if (trimmed === "") return null;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+const BOOLEAN_TEXT_VALUES = new Map<string, boolean>([
+  ["true", true],
+  ["1", true],
+  ["false", false],
+  ["0", false],
+]);
+
+/**
+ * Coerces a scalar value into a boolean, or `null` when absent or unrecognized.
+ * Rejects strings containing NUL characters.
+ * 스칼라 값을 불리언으로 변환하며, 값이 없거나 인식할 수 없으면 `null`을 반환한다.
+ * NUL 문자가 포함된 문자열은 거부한다.
+ */
+function parseOptionalBoolean(value: unknown): boolean | null {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value !== 0;
+  if (typeof value === "string") {
+    if (value.includes("\0")) throw new Error("includes \\0.");
+    return BOOLEAN_TEXT_VALUES.get(value.trim().toLowerCase()) ?? null;
+  }
+  return null;
+}
+
 /** Nullable numeric column from a runtime value. */
 export function nullableNumber(value: unknown): number | null {
-  if (value === null || value === undefined) return null;
-  const scalar = scalarValue(value);
-  if (typeof scalar === "number") return scalar;
-  throw new Error("Expected nullable numeric column");
+  return parseOptionalNumber(value);
 }
 
 /** Nullable boolean column from a runtime value. */
 export function nullableBoolean(value: unknown): boolean | null {
-  if (value === null || value === undefined) return null;
-  const scalar = scalarValue(value);
-  if (typeof scalar === "boolean") return scalar;
-  throw new Error("Expected nullable boolean column");
+  return parseOptionalBoolean(value);
 }
 
 /** Non-null text column with an empty-string default. */
@@ -168,18 +204,12 @@ export function coreText(value: unknown): string {
 
 /** Non-null numeric column with a numeric default. */
 export function coreNumber(value: unknown, fallback: number): number {
-  if (value === null || value === undefined) return fallback;
-  const scalar = scalarValue(value);
-  if (typeof scalar === "number") return scalar;
-  throw new Error("Expected numeric column");
+  return parseOptionalNumber(value) ?? fallback;
 }
 
 /** Non-null boolean column with a boolean default. */
 export function coreBoolean(value: unknown, fallback: boolean): boolean {
-  if (value === null || value === undefined) return fallback;
-  const scalar = scalarValue(value);
-  if (typeof scalar === "boolean") return scalar;
-  throw new Error("Expected boolean column");
+  return parseOptionalBoolean(value) ?? fallback;
 }
 
 /** Reads one relation list out of a runtime source, rejecting NUL values. */
