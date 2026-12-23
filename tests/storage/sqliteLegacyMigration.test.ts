@@ -7,6 +7,11 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, test } from "vitest";
 import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
 import { encodeUtf16LeBase64 } from "../../drivers/sqlite/kysely/binaryEncoding.ts";
+import {
+  EXTENSION_NODE_PAGE_SIZE,
+  ExtensionNodeStreamBuilder,
+  type ExtensionNodeRow,
+} from "../../drivers/sqlite/migration/extensionNodes.ts";
 import { SQLITE_SCHEMA_SQL } from "../../drivers/sqlite/schemaSql.ts";
 import {
   SqliteStorage,
@@ -601,5 +606,355 @@ describe("SQLite automatic legacy schema migrations (real SQLite files)", () => 
     const dir = mkdtempSync(join(tmpdir(), "risuai-progress-rollback-"));
     tempDirs.push(dir);
     await verifyProgressAndAtomicRollback(dir);
+  });
+});
+
+/**
+ * Seeds a large numeric legacy v3 setting plus an edge-case setting with
+ * `undefined` and sparse `node_order` nodes.
+ * 대형 숫자형 레거시 v3 설정과 `undefined`·희소 `node_order` 노드가 포함된
+ * 엣지 케이스 설정을 시드한다.
+ *
+ * @param dbPath - SQLite file path. SQLite 파일 경로.
+ * @param expectedArray - Numeric array values to seed. 시드할 숫자 배열 값.
+ */
+function seedLargeAndEdgeLegacySettings(
+  dbPath: string,
+  expectedArray: readonly number[],
+): void {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(loadLegacyV3Schema());
+    db.exec("BEGIN");
+    db.prepare(
+      "INSERT INTO system_settings (key, domain, value_type) VALUES (?, ?, ?)",
+    ).run("largeNumbers", "root", "array");
+    const insertNode = db.prepare(
+      `INSERT INTO setting_extension_nodes
+        (setting_key, node_id, parent_node_id, node_order, object_key, value_type, number_value)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertNode.run("largeNumbers", 0, null, 0, null, "array", null);
+    for (let i = 0; i < expectedArray.length; i++) {
+      insertNode.run("largeNumbers", i + 1, 0, i, null, "number", expectedArray[i]);
+    }
+    db.prepare(
+      "INSERT INTO system_settings (key, domain, value_type) VALUES (?, ?, ?)",
+    ).run("edgeSetting", "root", "object");
+    insertNode.run("edgeSetting", 0, null, 0, null, "object", null);
+    insertNode.run("edgeSetting", 1, 0, 0, "skipMe", "undefined", null);
+    insertNode.run("edgeSetting", 2, 0, 1, "list", "array", null);
+    insertNode.run("edgeSetting", 3, 2, 10, null, "number", 2);
+    insertNode.run("edgeSetting", 4, 2, 2, null, "number", 1);
+    insertNode.run("edgeSetting", 5, 2, 5, null, "undefined", null);
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Seeds extension nodes for one large message exceeding `EXTENSION_NODE_PAGE_SIZE`.
+ * `EXTENSION_NODE_PAGE_SIZE`를 초과하는 단일 대형 메시지의 확장 노드를 시드한다.
+ *
+ * @param insertMsgNode - Prepared insert statement. 준비된 삽입 문장.
+ * @param msgId - Target message ID. 대상 메시지 ID.
+ * @param count - Number of numeric array items to insert. 삽입할 숫자 배열 항목 수.
+ */
+function seedBigMessageNodes(
+  insertMsgNode: ReturnType<DatabaseSync["prepare"]>,
+  msgId: string,
+  count: number,
+): void {
+  insertMsgNode.run("chat-big", msgId, 0, null, 0, null, "object", null, null, null);
+  insertMsgNode.run("chat-big", msgId, 1, 0, 0, "bigArr", "array", null, null, null);
+  for (let i = 0; i < count; i++) {
+    insertMsgNode.run("chat-big", msgId, i + 2, 1, i, null, "number", null, i, null);
+  }
+}
+
+/**
+ * Seeds a legacy v3 chat with multi-page `chat_extension_nodes` and multi-page
+ * messages (including a large-node message and small-node messages).
+ * 다중 페이지 `chat_extension_nodes`와 다중 페이지 메시지(대형 노드 메시지 및
+ * 소규모 노드 메시지 포함)를 가진 레거시 v3 채팅을 시드한다.
+ *
+ * @param dbPath - SQLite file path. SQLite 파일 경로.
+ * @param chatNodeCount - Number of `lastSelectedSummaries` nodes. `lastSelectedSummaries` 노드 수.
+ * @param messageCount - Total messages to seed. 시드할 총 메시지 수.
+ * @param bigMessageNodeCount - Node count for message index 30. 30번 메시지의 노드 수.
+ */
+function seedLargeChatAndMessagesV3(
+  dbPath: string,
+  chatNodeCount: number,
+  messageCount: number,
+  bigMessageNodeCount: number,
+): void {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(loadLegacyV3Schema());
+    db.exec("BEGIN");
+    db.prepare(
+      "INSERT INTO characters (id, position, kind, name) VALUES (?, ?, ?, ?)",
+    ).run("char-big", 0, "character", "Big Char");
+    db.prepare(
+      "INSERT INTO chats (id, character_id, position, name, note) VALUES (?, ?, ?, ?, ?)",
+    ).run("chat-big", "char-big", 0, "Big Chat", "note");
+
+    const insertChatNode = db.prepare(
+      `INSERT INTO chat_extension_nodes
+        (chat_id, node_id, parent_node_id, node_order, object_key, value_type, number_value)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    insertChatNode.run("chat-big", 0, null, 0, null, "object", null);
+    insertChatNode.run("chat-big", 1, 0, 0, "hypaV3Data", "object", null);
+    insertChatNode.run("chat-big", 2, 1, 0, "summaries", "array", null);
+    insertChatNode.run("chat-big", 3, 1, 1, "lastSelectedSummaries", "array", null);
+    for (let i = 0; i < chatNodeCount; i++) {
+      insertChatNode.run("chat-big", i + 4, 3, i, null, "number", i);
+    }
+
+    const insertMsg = db.prepare(
+      `INSERT INTO messages (chat_id, id, position, role, content_text, sent_time)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    );
+    const insertMsgNode = db.prepare(
+      `INSERT INTO message_extension_nodes
+        (chat_id, message_id, node_id, parent_node_id, node_order, object_key, value_type, text_value, number_value, boolean_value)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (let m = 0; m < messageCount; m++) {
+      const msgId = `m-${String(m).padStart(3, "0")}`;
+      insertMsg.run("chat-big", msgId, m, m % 2 === 0 ? "user" : "char", `msg-${m}`, 1000 + m);
+      if (m === 30) {
+        seedBigMessageNodes(insertMsgNode, msgId, bigMessageNodeCount);
+      } else if (m % 3 === 0) {
+        insertMsgNode.run("chat-big", msgId, 0, null, 0, null, "object", null, null, null);
+        insertMsgNode.run("chat-big", msgId, 1, 0, 0, "disabled", "boolean", null, null, 1);
+      }
+    }
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Verifies the migrated large chat and multi-page legacy v3 messages.
+ * 마이그레이션된 대형 채팅과 다중 페이지 레거시 v3 메시지를 검증한다.
+ *
+ * @param dbPath - SQLite file path. SQLite 파일 경로.
+ * @param chatNodeCount - Expected `lastSelectedSummaries` length. 기대하는 `lastSelectedSummaries` 길이.
+ * @param messageCount - Expected message count. 기대하는 메시지 수.
+ * @param bigMessageNodeCount - Expected `bigArr` length on message 30. 30번 메시지의 기대 `bigArr` 길이.
+ */
+async function assertLargeChatAndMessagesV3(
+  dbPath: string,
+  chatNodeCount: number,
+  messageCount: number,
+  bigMessageNodeCount: number,
+): Promise<void> {
+  const storage = new SqliteStorage(createNodeSqliteExecutor(dbPath), "node-sqlite");
+  await storage.init();
+  try {
+    const chat = await storage.chat.read("chat-big", "hypaV3Data");
+    const selected = chat.hypaV3Data?.lastSelectedSummaries ?? [];
+    expect(selected).toHaveLength(chatNodeCount);
+    expect(selected[0]).toBe(0);
+    expect(selected[chatNodeCount - 1]).toBe(chatNodeCount - 1);
+
+    const messages = await storage.message.list("chat-big");
+    expect(messages).toHaveLength(messageCount);
+    expect(messages[0]?.data).toBe("msg-0");
+    expect(messages[0]?.disabled).toBe(true);
+    expect(messages[30]?.data).toBe("msg-30");
+    const bigArr = messages[30]?.bigArr;
+    expect(Array.isArray(bigArr) ? bigArr.length : -1).toBe(bigMessageNodeCount);
+    expect(messages[messageCount - 1]?.data).toBe(`msg-${messageCount - 1}`);
+  } finally {
+    await storage.close();
+  }
+}
+
+/**
+ * Seeds a multi-page `sqlite-relational-v1` database covering catalog,
+ * plugin custom storage, cold archives, and messages.
+ * 카탈로그·플러그인 커스텀 저장소·콜드 아카이브·메시지를 포함하는
+ * 다중 페이지 `sqlite-relational-v1` 데이터베이스를 시드한다.
+ *
+ * @param dbPath - SQLite file path. SQLite 파일 경로.
+ * @param messageCount - Number of messages to seed. 시드할 메시지 수.
+ */
+function seedMultiPageSqliteV1(dbPath: string, messageCount: number): void {
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.exec(loadPreviousV1Schema());
+    db.exec("BEGIN");
+    db.prepare("UPDATE storage_meta SET revision = 9, initialized = 1 WHERE singleton = 1").run();
+    db.prepare("INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?)").run(
+      "zoomsize",
+      JSON.stringify(110),
+      1000,
+    );
+    db.prepare("INSERT INTO modules (module_id, position, name, data_json, updated_at) VALUES (?, ?, ?, ?, ?)").run(
+      "mod-v1",
+      0,
+      "V1 Module",
+      JSON.stringify({ name: "V1 Module", description: "desc" }),
+      1000,
+    );
+    db.prepare(
+      "INSERT INTO plugins (plugin_id, position, name, enabled, data_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run("plug-v1", 0, "v1_plug", 1, JSON.stringify({ arguments: {} }), 1000);
+    db.prepare("INSERT INTO plugin_scripts (plugin_id, script, updated_at) VALUES (?, ?, ?)").run(
+      "plug-v1",
+      "export const ok = true;",
+      1000,
+    );
+    db.prepare("INSERT INTO plugin_custom_storage (key, value_json, updated_at) VALUES (?, ?, ?)").run(
+      "k1",
+      JSON.stringify({ hello: "world" }),
+      1000,
+    );
+    db.prepare("INSERT INTO cold_archives (id, payload_json, updated_at) VALUES (?, ?, ?)").run(
+      "22222222-2222-4222-8222-222222222222",
+      JSON.stringify({ archived: true }),
+      1000,
+    );
+    seedSqliteV1CharacterAndChat(db);
+    const insertMsg = db.prepare(
+      `INSERT INTO messages (chat_id, id, position, role, content_text, sent_time, data_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    for (let i = 0; i < messageCount; i++) {
+      insertMsg.run(
+        "chat-v1",
+        `mv1-${String(i).padStart(3, "0")}`,
+        i,
+        i % 2 === 0 ? "user" : "char",
+        `v1-msg-${i}`,
+        2000 + i,
+        JSON.stringify({ role: i % 2 === 0 ? "user" : "char", data: `v1-msg-${i}`, time: 2000 + i }),
+        2000 + i,
+      );
+    }
+    db.exec("COMMIT");
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Asserts `ExtensionNodeStreamBuilder` behavior for out-of-order rows, sparse
+ * `node_order`, depth limits, and cycle detection.
+ * 순서가 어긋난 행·희소 `node_order`·깊이 제한·순환 탐지에 대한
+ * `ExtensionNodeStreamBuilder` 동작을 검증한다.
+ */
+function assertStreamBuilderBehavior(): void {
+  const baseRow = {
+    object_key: null,
+    object_key_encoded: null,
+    text_value: null,
+    encoded_text_value: null,
+    number_value: null,
+    boolean_value: null,
+  } satisfies Omit<ExtensionNodeRow, "node_id" | "parent_node_id" | "node_order" | "value_type">;
+
+  const builder = new ExtensionNodeStreamBuilder();
+  builder.push({ ...baseRow, node_id: 3, parent_node_id: 1, node_order: 5, value_type: "string", text_value: "b" });
+  builder.push({ ...baseRow, node_id: 2, parent_node_id: 1, node_order: 1, value_type: "string", text_value: "a" });
+  builder.push({ ...baseRow, node_id: 1, parent_node_id: 0, node_order: 0, object_key: "items", value_type: "array" });
+  builder.push({ ...baseRow, node_id: 0, parent_node_id: null, node_order: 0, value_type: "object" });
+  expect(builder.finish()).toEqual({ items: ["a", "b"] });
+
+  const deep = new ExtensionNodeStreamBuilder(2);
+  deep.push({ ...baseRow, node_id: 0, parent_node_id: null, node_order: 0, value_type: "object" });
+  deep.push({ ...baseRow, node_id: 1, parent_node_id: 0, node_order: 0, object_key: "a", value_type: "object" });
+  deep.push({ ...baseRow, node_id: 2, parent_node_id: 1, node_order: 0, object_key: "b", value_type: "object" });
+  expect(() =>
+    deep.push({ ...baseRow, node_id: 3, parent_node_id: 2, node_order: 0, object_key: "c", value_type: "string", text_value: "x" }),
+  ).toThrow(RangeError);
+
+  const cyclic = new ExtensionNodeStreamBuilder();
+  cyclic.push({ ...baseRow, node_id: 1, parent_node_id: 2, node_order: 0, object_key: "a", value_type: "object" });
+  cyclic.push({ ...baseRow, node_id: 2, parent_node_id: 1, node_order: 0, object_key: "b", value_type: "object" });
+  expect(() => cyclic.finish()).toThrow(/Cycle detected/);
+}
+
+/**
+ * Verifies a migrated multi-page `sqlite-relational-v1` database.
+ * 마이그레이션된 다중 페이지 `sqlite-relational-v1` 데이터베이스를 검증한다.
+ *
+ * @param dbPath - SQLite file path. SQLite 파일 경로.
+ * @param messageCount - Expected message count. 기대하는 메시지 수.
+ */
+async function assertMultiPageSqliteV1(
+  dbPath: string,
+  messageCount: number,
+): Promise<void> {
+  const storage = new SqliteStorage(createNodeSqliteExecutor(dbPath), "node-sqlite");
+  await storage.init();
+  try {
+    expect(await storage.setting.get("zoomsize")).toBe(110);
+    expect((await storage.module.read("mod-v1")).name).toBe("V1 Module");
+    expect(await storage.pluginCustomStorage.get("k1")).toEqual({ hello: "world" });
+    expect(await storage.coldStorage.get("22222222-2222-4222-8222-222222222222")).toEqual({ archived: true });
+    const messages = await storage.message.list("chat-v1");
+    expect(messages).toHaveLength(messageCount);
+    expect(messages[0]?.data).toBe("v1-msg-0");
+    expect(messages[messageCount - 1]?.data).toBe(`v1-msg-${messageCount - 1}`);
+  } finally {
+    await storage.close();
+  }
+}
+
+describe("SQLite streaming extension nodes and keyset pagination", () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    while (tempDirs.length > 0) {
+      const dir = tempDirs.pop();
+      if (dir) rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("migrates large legacy v3 setting via direct SQL and falls back for undefined/sparse nodes", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "risuai-large-setting-v3-"));
+    tempDirs.push(dir);
+    const dbPath = join(dir, "risuai-local.sqlite3");
+    const expectedArray = Array.from({ length: 5200 }, (_, i) => i * 0.25);
+    seedLargeAndEdgeLegacySettings(dbPath, expectedArray);
+
+    const storage = new SqliteStorage(createNodeSqliteExecutor(dbPath), "node-sqlite");
+    await storage.init();
+    try {
+      expect(await storage.setting.get("largeNumbers")).toEqual(expectedArray);
+      expect(await storage.setting.get("edgeSetting")).toEqual({ list: [1, null, 2] });
+    } finally {
+      await storage.close();
+    }
+  });
+
+  test("streams large chat_extension_nodes and multi-page legacy v3 messages accurately", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "risuai-large-chat-v3-"));
+    tempDirs.push(dir);
+    const dbPath = join(dir, "risuai-local.sqlite3");
+    const chatNodeCount = EXTENSION_NODE_PAGE_SIZE * 3 + 500;
+    const messageCount = 62;
+    const bigMessageNodeCount = EXTENSION_NODE_PAGE_SIZE + 120;
+    seedLargeChatAndMessagesV3(dbPath, chatNodeCount, messageCount, bigMessageNodeCount);
+    await assertLargeChatAndMessagesV3(dbPath, chatNodeCount, messageCount, bigMessageNodeCount);
+  });
+
+  test("ExtensionNodeStreamBuilder handles out-of-order rows, sparse order, depth limit, and cycles", () => {
+    assertStreamBuilderBehavior();
+  });
+
+  test("migrates multi-page sqlite-relational-v1 messages and auxiliary tables via keyset pagination", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "risuai-multipage-v1-"));
+    tempDirs.push(dir);
+    const dbPath = join(dir, "risuai-local.sqlite3");
+    seedMultiPageSqliteV1(dbPath, 62);
+    await assertMultiPageSqliteV1(dbPath, 62);
   });
 });

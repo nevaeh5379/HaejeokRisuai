@@ -265,8 +265,15 @@ public class NativeSqlitePlugin extends Plugin {
         dbExecutor.execute(() -> {
             try {
                 ensureTransaction(id);
+                long startedAt = System.nanoTime();
                 for (SqlStatement statement : statements) {
                     executeStatement(statement.sql, statement.bind);
+                }
+                long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L;
+                if (elapsedMs >= 500L) {
+                    AndroidCrashDiagnostics.checkpoint(
+                        "sqlite:batch-slow count=" + statements.size() + " ms=" + elapsedMs
+                    );
                 }
                 JSObject result = new JSObject();
                 result.put("statements", statements.size());
@@ -446,7 +453,13 @@ public class NativeSqlitePlugin extends Plugin {
         try {
             ensureTransaction(transactionId);
             session.started.complete(null);
+            AndroidCrashDiagnostics.checkpoint("sqlite:tx-stream-start");
+            long startedAt = System.nanoTime();
             int statements = applyStreamStatements(session);
+            long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L;
+            AndroidCrashDiagnostics.checkpoint(
+                "sqlite:tx-stream-end statements=" + statements + " ms=" + elapsedMs
+            );
             if (session.cancelled.get()) throw new IOException("SQLite statement stream was cancelled");
             session.result.complete(statements);
         } catch (Exception error) {
@@ -650,12 +663,25 @@ public class NativeSqlitePlugin extends Plugin {
         List<Object> bind,
         long rowOffset
     ) {
-        if (bind == null || bind.size() != 1) return null;
+        if (bind == null || bind.isEmpty() || !innerSql.contains("ORDER BY node_id")) {
+            return null;
+        }
+        boolean hasKeyset = innerSql.contains("AND node_id > ?");
+        if (innerSql.contains("FROM message_extension_nodes")
+            && innerSql.contains("WHERE chat_id = ? AND message_id = ?")) {
+            return resolveMessageExtensionNodeQuery(bind, rowOffset, hasKeyset);
+        }
         String table = null;
         String ownerColumn = null;
         if (innerSql.contains("FROM setting_extension_nodes") && innerSql.contains("WHERE setting_key = ?")) {
             table = "setting_extension_nodes";
             ownerColumn = "setting_key";
+        } else if (innerSql.contains("FROM module_extension_nodes") && innerSql.contains("WHERE module_id = ?")) {
+            table = "module_extension_nodes";
+            ownerColumn = "module_id";
+        } else if (innerSql.contains("FROM plugin_extension_nodes") && innerSql.contains("WHERE plugin_id = ?")) {
+            table = "plugin_extension_nodes";
+            ownerColumn = "plugin_id";
         } else if (innerSql.contains("FROM character_extension_nodes") && innerSql.contains("WHERE character_id = ?")) {
             table = "character_extension_nodes";
             ownerColumn = "character_id";
@@ -666,12 +692,20 @@ public class NativeSqlitePlugin extends Plugin {
             table = "cold_extension_nodes";
             ownerColumn = "archive_id";
         }
-        if (table == null || !innerSql.contains("ORDER BY node_id")) return null;
+        if (table == null) return null;
+        if (hasKeyset ? bind.size() < 2 : bind.size() != 1) return null;
 
+        List<Object> lookupBind = new ArrayList<>();
+        lookupBind.add(bind.get(0));
+        String whereClause = ownerColumn + " = ?";
+        if (hasKeyset) {
+            whereClause += " AND node_id > ?";
+            lookupBind.add(bind.get(1));
+        }
         Object nodeId = querySingleValue(
-            "SELECT node_id AS v FROM " + table + " WHERE " + ownerColumn +
-                " = ? ORDER BY node_id LIMIT 1 OFFSET " + rowOffset,
-            bind
+            "SELECT node_id AS v FROM " + table + " WHERE " + whereClause +
+                " ORDER BY node_id LIMIT 1 OFFSET " + rowOffset,
+            lookupBind
         );
         if (!(nodeId instanceof Number)) return null;
 
@@ -682,6 +716,38 @@ public class NativeSqlitePlugin extends Plugin {
             "SELECT node_id, parent_node_id, node_order, object_key, object_key_encoded, " +
             "value_type, text_value, encoded_text_value, number_value, boolean_value FROM " +
             table + " WHERE " + ownerColumn + " = ? AND node_id = ?";
+        return new SqlStatement(directSql, directBind);
+    }
+
+    private SqlStatement resolveMessageExtensionNodeQuery(
+        List<Object> bind,
+        long rowOffset,
+        boolean hasKeyset
+    ) {
+        if (hasKeyset ? bind.size() < 3 : bind.size() != 2) return null;
+        List<Object> lookupBind = new ArrayList<>();
+        lookupBind.add(bind.get(0));
+        lookupBind.add(bind.get(1));
+        String whereClause = "chat_id = ? AND message_id = ?";
+        if (hasKeyset) {
+            whereClause += " AND node_id > ?";
+            lookupBind.add(bind.get(2));
+        }
+        Object nodeId = querySingleValue(
+            "SELECT node_id AS v FROM message_extension_nodes WHERE " + whereClause +
+                " ORDER BY node_id LIMIT 1 OFFSET " + rowOffset,
+            lookupBind
+        );
+        if (!(nodeId instanceof Number)) return null;
+
+        List<Object> directBind = new ArrayList<>();
+        directBind.add(bind.get(0));
+        directBind.add(bind.get(1));
+        directBind.add(((Number) nodeId).longValue());
+        String directSql =
+            "SELECT node_id, parent_node_id, node_order, object_key, object_key_encoded, " +
+            "value_type, text_value, encoded_text_value, number_value, boolean_value FROM " +
+            "message_extension_nodes WHERE chat_id = ? AND message_id = ? AND node_id = ?";
         return new SqlStatement(directSql, directBind);
     }
 
@@ -912,27 +978,43 @@ public class NativeSqlitePlugin extends Plugin {
             || sql.contains("DELETE FROM " + table);
     }
 
-    private static String classifyStatement(String sql) {
+    static String classifyStatement(String sql) {
+        if (sql.contains("sqlite_master")) return "schema-meta";
         if (sql.contains("message_extension_nodes")) return "message metadata";
-        if (mentionsTable(sql, "messages")) return "messages";
+        if (sql.contains("chat__message") || mentionsTable(sql, "messages")) return "messages";
         if (sql.contains("chat_extension_nodes")) return "chat metadata";
-        if (mentionsTable(sql, "chats")) return "chats";
+        if (sql.contains("chat__") || mentionsTable(sql, "chats")) return "chats";
         if (sql.contains("character_extension_nodes")) return "character metadata";
-        if (mentionsTable(sql, "characters")) return "characters";
+        if (sql.contains("character__") || mentionsTable(sql, "characters")) return "characters";
         if (
-            sql.contains("module_extension_nodes")
+            sql.contains("system__module_")
+            || sql.contains("module_extension_nodes")
             || sql.contains("module_records")
             || mentionsTable(sql, "modules")
         ) return "modules";
-        if (sql.contains("plugin_extension_nodes") || sql.contains("plugin_records")) return "plugin metadata";
-        if (mentionsTable(sql, "plugins") || mentionsTable(sql, "plugin_scripts")) return "plugins";
-        if (sql.contains("bot_presets")) return "presets";
-        if (sql.contains("plugin_custom_storage")) return "plugin storage";
+        if (sql.contains("system__plugin_custom_storage") || sql.contains("plugin_custom_storage")) {
+            return "plugin storage";
+        }
         if (
-            sql.contains("system_settings")
+            sql.contains("system__plugin_")
+            || sql.contains("plugin_extension_nodes")
+            || sql.contains("plugin_records")
+            || sql.contains("plugin_scripts")
+            || mentionsTable(sql, "plugins")
+        ) return "plugins";
+        if (sql.contains("system__bot_presets") || sql.contains("bot_presets")) return "presets";
+        if (
+            sql.contains("system__setting")
             || sql.contains("setting_extension_nodes")
+            || sql.contains("system_settings")
             || mentionsTable(sql, "settings")
         ) return "settings";
+        if (
+            sql.contains("cold__")
+            || sql.contains("cold_extension_nodes")
+            || sql.contains("cold_archives")
+        ) return "cold-storage";
+        if (sql.contains("system__")) return "system";
         return "finalizing";
     }
 

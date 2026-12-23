@@ -255,6 +255,54 @@ function createRealAndroidBridgeHarness(db: DatabaseSync): {
   return { plugin, metrics: state.metrics };
 }
 
+/**
+ * Wraps a real-SQLite plugin harness so a typed probe query emits scalar, null,
+ * boolean, and BLOB-array NDJSON cells matching Android `SqliteQueryJsonWriter`.
+ * 실제 SQLite 플러그인 하네스를 감싸 타입 프로브 쿼리가 Android
+ * `SqliteQueryJsonWriter`와 동일한 스칼라·null·불리언·BLOB 배열 NDJSON 셀을
+ * 반환하도록 한다.
+ *
+ * @param db - Real `DatabaseSync` instance. 실제 `DatabaseSync` 인스턴스.
+ * @returns Configured plugin handle. 구성된 플러그인 핸들.
+ */
+function createTypedProbePlugin(db: DatabaseSync): NativeSqlitePlugin {
+  const { plugin } = createRealAndroidBridgeHarness(db);
+  const originalOpen = plugin.queryStreamOpen;
+  const originalRead = plugin.queryStreamRead;
+  const originalClose = plugin.queryStreamClose;
+  const customStreams = new Map<string, string[]>();
+
+  plugin.queryStreamOpen = async (options) => {
+    if (!options.queries[0]?.sql.includes("__typed_probe__")) {
+      return originalOpen(options);
+    }
+    const id = "typed-probe-1";
+    const lines = [
+      JSON.stringify({
+        type: "row",
+        queryIndex: 0,
+        row: { text: "hello", num: 42.5, flag: true, empty: null, blob: [1, 2, 255] },
+      }),
+      JSON.stringify({ type: "end", queryIndex: 0 }),
+    ];
+    customStreams.set(id, [
+      Buffer.from(`${lines.join("\n")}\n`, "utf8").toString("base64"),
+    ]);
+    return { id };
+  };
+  plugin.queryStreamRead = async (options) => {
+    const chunks = customStreams.get(options.id);
+    if (!chunks) return originalRead(options);
+    const next = chunks.shift();
+    return { data: next ?? "", done: chunks.length === 0 };
+  };
+  plugin.queryStreamClose = async (options) => {
+    if (customStreams.delete(options.id)) return;
+    return originalClose(options);
+  };
+  return plugin;
+}
+
 describe("Capacitor Android SQLite adapter chunked write streaming (real SQLite)", () => {
   const tempDirs: string[] = [];
 
@@ -296,12 +344,8 @@ describe("Capacitor Android SQLite adapter chunked write streaming (real SQLite)
 
     expect(metrics.restoreOpenCalls).toBe(2);
     expect(metrics.restoreAppendCalls).toBeGreaterThan(4);
-    expect(metrics.maxRestoreAppendChars).toBeLessThanOrEqual(
-      MAX_TRANSPORT_CHUNK_CHARS,
-    );
-    expect(metrics.maxExecuteBatchChars).toBeLessThanOrEqual(
-      MAX_BRIDGE_BATCH_CHARS,
-    );
+    expect(metrics.maxRestoreAppendChars).toBeLessThanOrEqual(MAX_TRANSPORT_CHUNK_CHARS);
+    expect(metrics.maxExecuteBatchChars).toBeLessThanOrEqual(MAX_BRIDGE_BATCH_CHARS);
 
     const rows = await executor.query("SELECT id, payload FROM items ORDER BY id ASC");
     expect(rows).toEqual([
@@ -311,6 +355,20 @@ describe("Capacitor Android SQLite adapter chunked write streaming (real SQLite)
       { id: "small-2", payload: "tiny-2" },
     ]);
 
+    await executor.close();
+  });
+
+  test("decodes scalar, null, boolean, and blob-array query stream rows directly", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "risuai-cap-types-"));
+    tempDirs.push(dir);
+    const db = new DatabaseSync(join(dir, "types.sqlite3"));
+    const executor = createCapacitorSqliteExecutorFromPlugin(
+      createTypedProbePlugin(db),
+    );
+    const rows = await executor.query("SELECT '__typed_probe__'");
+    expect(rows).toEqual([
+      { text: "hello", num: 42.5, flag: true, empty: null, blob: [1, 2, 255] },
+    ]);
     await executor.close();
   });
 });

@@ -1,5 +1,5 @@
+import { z } from "zod";
 import type { JsonObject, SqlBindValue } from "../../../shared/protocol/json.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import {
   splitSqlStatements,
   SqliteWriteQueue,
@@ -7,6 +7,37 @@ import {
   type SqliteBatchStatement,
   type SqliteRunResult,
 } from "./executor.ts";
+
+/**
+ * Zod schema validating one NDJSON cell value emitted by Android
+ * `SqliteQueryJsonWriter`.
+ * Android `SqliteQueryJsonWriter`가 출력하는 단일 NDJSON 셀 값을 검증하는 Zod 스키마.
+ */
+const sqliteCellValueSchema = z.union([
+  z.string(),
+  z.number(),
+  z.boolean(),
+  z.null(),
+  z.array(z.number()),
+]);
+
+/**
+ * Zod schema validating one NDJSON record emitted by Android
+ * `SqliteQueryJsonWriter` at the bridge boundary without double deep-cloning.
+ * 이중 깊은 복사 없이 브리지 경계에서 Android `SqliteQueryJsonWriter`가 출력하는
+ * 단일 NDJSON 레코드를 검증하는 Zod 스키마.
+ */
+const sqliteQueryStreamRecordSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("end"),
+    queryIndex: z.number(),
+  }),
+  z.object({
+    type: z.literal("row"),
+    queryIndex: z.number(),
+    row: z.record(z.string(), sqliteCellValueSchema),
+  }),
+]);
 
 /** JSON-serializable bind shape accepted by the Android `NativeSqlite` plugin. */
 type NativeSqliteBind =
@@ -114,20 +145,16 @@ class QueryStreamReader {
   ) {}
 
   private recordFromLine(line: string): void {
-    const record = parseJsonObject(JSON.parse(line));
-    if (!record || record.queryIndex !== 0) {
-      throw new Error("Invalid SQLite query stream order");
+    const raw: unknown = JSON.parse(line);
+    const parsed = sqliteQueryStreamRecordSchema.safeParse(raw);
+    if (!parsed.success || parsed.data.queryIndex !== 0) {
+      throw new Error("Invalid SQLite query stream record");
     }
-    if (record.type === "end") {
+    if (parsed.data.type === "end") {
       this.ended = true;
       return;
     }
-    if (record.type !== "row") {
-      throw new Error("Invalid SQLite query stream record");
-    }
-    const row = parseJsonObject(record.row);
-    if (!row) throw new Error("Invalid SQLite query stream record");
-    this.rows.push(row);
+    this.rows.push(parsed.data.row);
   }
 
   private consume(text: string): void {

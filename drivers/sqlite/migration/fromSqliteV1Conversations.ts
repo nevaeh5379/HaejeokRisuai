@@ -14,6 +14,7 @@ import {
   characterTagRowSchema,
   createMessageBatchBuffers,
   flushMessageBatchBuffers,
+  flushMessageBatchBuffersIfLarge,
   idRowSchema,
   normalizeLegacyPosition,
   parseJsonText,
@@ -228,34 +229,54 @@ function buildMessageDocument(row: z.infer<typeof messageRowSchema>): JsonObject
   return merged;
 }
 
+interface MessageCursor {
+  readonly position: number;
+  readonly id: string;
+}
+
 /**
- * Streams and inserts one page of `sqlite-relational-v1` messages for a chat.
- * 단일 채팅의 `sqlite-relational-v1` 메시지 한 페이지를 스트리밍하여 삽입한다.
+ * Streams and inserts one keyset page of `sqlite-relational-v1` messages for a chat.
+ * 단일 채팅의 `sqlite-relational-v1` 메시지 키셋 페이지 하나를 스트리밍하여 삽입한다.
  *
  * @param trx - Active transaction. 활성 트랜잭션.
  * @param chatId - Owning chat ID. 소유 채팅 ID.
- * @param offset - Page row offset. 페이지 행 오프셋.
+ * @param cursor - Last migrated `(position, id)` cursor, or `null`. 마지막 마이그레이션된 커서 또는 `null`.
  * @param nowIso - Timestamp string for `updated_at`. `updated_at`용 타임스탬프 문자열.
- * @returns Number of messages processed in this page. 이 페이지에서 처리된 메시지 수.
+ * @returns Processed message count and next keyset cursor. 처리된 메시지 수와 다음 키셋 커서.
  */
 async function migrateMessagePage(
   trx: Transaction<SqliteDatabase>,
   chatId: string,
-  offset: number,
+  cursor: MessageCursor | null,
   nowIso: string,
-): Promise<number> {
-  const msgResult = await sql`
-    SELECT id, position, role, content_text, sent_time, sender_name, model, input_tokens, output_tokens, data_json
-    FROM messages
-    WHERE chat_id = ${chatId}
-    ORDER BY position ASC, id ASC
-    LIMIT ${MESSAGE_STREAM_BATCH} OFFSET ${offset}
-  `.execute(trx);
-  if (msgResult.rows.length === 0) return 0;
+): Promise<{ readonly count: number; readonly lastCursor: MessageCursor | null }> {
+  const msgResult =
+    cursor === null
+      ? await sql`
+          SELECT id, position, role, content_text, sent_time, sender_name, model, input_tokens, output_tokens, data_json
+          FROM messages
+          WHERE chat_id = ${chatId}
+          ORDER BY position ASC, id ASC
+          LIMIT ${MESSAGE_STREAM_BATCH}
+        `.execute(trx)
+      : await sql`
+          SELECT id, position, role, content_text, sent_time, sender_name, model, input_tokens, output_tokens, data_json
+          FROM messages
+          WHERE chat_id = ${chatId}
+            AND (
+              position > ${cursor.position}
+              OR (position = ${cursor.position} AND id > ${cursor.id})
+            )
+          ORDER BY position ASC, id ASC
+          LIMIT ${MESSAGE_STREAM_BATCH}
+        `.execute(trx);
+  if (msgResult.rows.length === 0) return { count: 0, lastCursor: cursor };
 
+  let lastCursor: MessageCursor | null = cursor;
   const buffers = createMessageBatchBuffers();
   for (const raw of msgResult.rows) {
     const message = messageRowSchema.parse(raw);
+    lastCursor = { position: message.position, id: message.id };
     const split = splitMessage({
       id: message.id,
       chatId,
@@ -263,15 +284,17 @@ async function migrateMessagePage(
       data: buildMessageDocument(message),
     });
     pushSplitMessageRows(buffers, chatId, split, nowIso);
+    await flushMessageBatchBuffersIfLarge(trx, buffers);
   }
   await flushMessageBatchBuffers(trx, buffers);
-  return msgResult.rows.length;
+  return { count: msgResult.rows.length, lastCursor };
 }
 
 /**
  * Streams `messages` from `sqlite-relational-v1` for every migrated chat in
- * chunks of 200 rows.
- * 마이그레이션된 모든 채팅의 `sqlite-relational-v1` `messages`를 200행 청크로 스트리밍 이관한다.
+ * bounded keyset pages of {@link MESSAGE_STREAM_BATCH} rows.
+ * 마이그레이션된 모든 채팅의 `sqlite-relational-v1` `messages`를
+ * {@link MESSAGE_STREAM_BATCH}행 키셋 페이지로 스트리밍 이관한다.
  *
  * @param trx - Active transaction. 활성 트랜잭션.
  * @param existingTables - Existing SQLite table names. 존재하는 SQLite 테이블 이름 집합.
@@ -298,15 +321,15 @@ export async function migrateSqliteV1Messages(
       current: processedChats,
       total: totalChats,
     });
-    let offset = 0;
+    let cursor: MessageCursor | null = null;
     let chatHasMessages = false;
     let hasMore = true;
 
     while (hasMore) {
-      const count = await migrateMessagePage(trx, chatId, offset, nowIso);
-      if (count > 0) chatHasMessages = true;
-      offset += count;
-      hasMore = count === MESSAGE_STREAM_BATCH;
+      const page = await migrateMessagePage(trx, chatId, cursor, nowIso);
+      if (page.count > 0) chatHasMessages = true;
+      cursor = page.lastCursor;
+      hasMore = page.count === MESSAGE_STREAM_BATCH;
     }
 
     if (chatHasMessages) affectedChatIds.push(chatId);

@@ -10,6 +10,7 @@ import {
 } from "./storageEvents.svelte";
 import { isCapacitor, isTauri, isNodeServer } from "../../core/platform";
 import { LoadingStatusState } from "../../core/stores.svelte";
+import { androidDiagnosticCheckpoint } from "../../android/androidCrashDiagnostics";
 import {
   releaseStorageReadCaches,
   wrapWithStorageReadCaches,
@@ -472,9 +473,14 @@ async function createCapacitorSqlStorage(): Promise<ISqlStorage> {
       import("@risuai/drivers/sqlite/storage"),
     ]);
   const executor = await createCapacitorSqliteExecutor("risuai-local");
+  let lastMigrationStage: string | null = null;
   const storage = new SqliteStorage(executor, "capacitor-sqlite", {
     onMigrationProgress: (progress) => {
       LoadingStatusState.text = progress.message;
+      if (progress.stage !== lastMigrationStage) {
+        lastMigrationStage = progress.stage;
+        void androidDiagnosticCheckpoint(`startup:sql-migrate-${progress.stage}`);
+      }
     },
   });
   await storage.init();

@@ -9,10 +9,12 @@ import {
 import { decodeUtf16LeBase64 } from "../kysely/binaryEncoding.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
 import {
+  EXTENSION_NODE_PAGE_SIZE,
   asJsonObject,
   decodeExtensionNodes,
   extensionNodeRowSchema,
-  mergeExtensionObject,
+  loadExtensionNodesStreamed,
+  loadMessageExtensionNodesStreamed,
   type ExtensionNodeRow,
 } from "./extensionNodes.ts";
 import {
@@ -21,6 +23,7 @@ import {
   characterTagRowSchema,
   createMessageBatchBuffers,
   flushMessageBatchBuffers,
+  flushMessageBatchBuffersIfLarge,
   idRowSchema,
   normalizeLegacyPosition,
   pushSplitMessageRows,
@@ -63,6 +66,10 @@ const messageRowSchema = z.object({
 });
 const keyedExtensionNodeRowSchema = extensionNodeRowSchema.extend({
   message_id: z.string(),
+});
+const messageNodeCountRowSchema = z.object({
+  message_id: z.string(),
+  node_count: z.union([z.number(), z.string()]),
 });
 
 type LegacyV3MessageRow = z.infer<typeof messageRowSchema>;
@@ -147,19 +154,17 @@ export async function migrateLegacyV3Characters(
       tags = tagResult.rows.map((raw) => characterTagRowSchema.parse(raw).tag);
     }
 
-    let nodes: ExtensionNodeRow[] = [];
-    if (hasNodes) {
-      const nodeResult = await sql`
-        SELECT node_id, parent_node_id, node_order, object_key, object_key_encoded, value_type, text_value, encoded_text_value, number_value, boolean_value
-        FROM character_extension_nodes
-        WHERE character_id = ${id}
-        ORDER BY node_id ASC
-      `.execute(trx);
-      nodes = nodeResult.rows.map((n) => extensionNodeRowSchema.parse(n));
-    }
-
     const base = buildCharacterBase(row, tags);
-    const merged = mergeExtensionObject(base, nodes);
+    const decoded = hasNodes
+      ? asJsonObject(
+          await loadExtensionNodesStreamed(
+            trx,
+            "character_extension_nodes",
+            id,
+          ),
+        )
+      : null;
+    const merged = decoded ? { ...decoded, ...base } : { ...base };
     const split = splitCharacter({
       id: row.id,
       position: normalizeLegacyPosition(row.position),
@@ -172,24 +177,49 @@ export async function migrateLegacyV3Characters(
 }
 
 /**
- * Loads legacy `chat_extension_nodes` for one chat.
- * 단일 채팅의 레거시 `chat_extension_nodes`를 조회한다.
+ * Migrates a single legacy v3 chat row and its extension nodes.
+ * 단일 레거시 v3 채팅 행과 확장 노드를 마이그레이션한다.
  *
  * @param trx - Active transaction. 활성 트랜잭션.
- * @param chatId - Chat identifier. 채팅 식별자.
- * @returns Validated extension node rows. 검증된 확장 노드 행 배열.
+ * @param id - Chat ID. 채팅 ID.
+ * @param migratedCharacterIds - Valid migrated character IDs. 유효하게 마이그레이션된 캐릭터 ID 집합.
+ * @param hasNodes - Whether `chat_extension_nodes` exists. `chat_extension_nodes` 존재 여부.
+ * @returns `true` if the chat was migrated. 채팅이 이관되었으면 `true`.
  */
-async function loadChatExtensionNodes(
+async function migrateSingleLegacyV3Chat(
   trx: Transaction<SqliteDatabase>,
-  chatId: string,
-): Promise<ExtensionNodeRow[]> {
-  const nodeResult = await sql`
-    SELECT node_id, parent_node_id, node_order, object_key, object_key_encoded, value_type, text_value, encoded_text_value, number_value, boolean_value
-    FROM chat_extension_nodes
-    WHERE chat_id = ${chatId}
-    ORDER BY node_id ASC
+  id: string,
+  migratedCharacterIds: ReadonlySet<string>,
+  hasNodes: boolean,
+): Promise<boolean> {
+  const rowResult = await sql`
+    SELECT id, character_id, position, name, note, folder_id, last_message_time
+    FROM chats
+    WHERE id = ${id}
   `.execute(trx);
-  return nodeResult.rows.map((n) => extensionNodeRowSchema.parse(n));
+  const firstRow = rowResult.rows.at(0);
+  if (!firstRow) return false;
+  const row = chatRowSchema.parse(firstRow);
+  if (!migratedCharacterIds.has(row.character_id)) return false;
+
+  const base: JsonObject = { name: row.name, note: row.note };
+  if (row.folder_id !== null) base.folderId = row.folder_id;
+  if (row.last_message_time !== null) base.lastDate = row.last_message_time;
+
+  const decoded = hasNodes
+    ? asJsonObject(
+        await loadExtensionNodesStreamed(trx, "chat_extension_nodes", id),
+      )
+    : null;
+  const merged = decoded ? { ...decoded, ...base } : { ...base };
+  const split = splitChat({
+    id: row.id,
+    characterId: row.character_id,
+    position: normalizeLegacyPosition(row.position),
+    data: merged,
+  });
+  await writeChatSplit(trx, row.id, split);
+  return true;
 }
 
 /**
@@ -226,61 +256,45 @@ export async function migrateLegacyV3Chats(
       total,
     });
     const id = idRowSchema.parse(rawId).id;
-    const rowResult = await sql`
-      SELECT id, character_id, position, name, note, folder_id, last_message_time
-      FROM chats
-      WHERE id = ${id}
-    `.execute(trx);
-    const firstRow = rowResult.rows.at(0);
-    if (!firstRow) continue;
-    const row = chatRowSchema.parse(firstRow);
-    if (!migratedCharacterIds.has(row.character_id)) continue;
-
-    const nodes = hasNodes ? await loadChatExtensionNodes(trx, id) : [];
-    const base: JsonObject = { name: row.name, note: row.note };
-    if (row.folder_id !== null) base.folderId = row.folder_id;
-    if (row.last_message_time !== null) base.lastDate = row.last_message_time;
-
-    const merged = mergeExtensionObject(base, nodes);
-    const split = splitChat({
-      id: row.id,
-      characterId: row.character_id,
-      position: normalizeLegacyPosition(row.position),
-      data: merged,
-    });
-    await writeChatSplit(trx, row.id, split);
-    migratedChatIds.add(row.id);
+    const migrated = await migrateSingleLegacyV3Chat(
+      trx,
+      id,
+      migratedCharacterIds,
+      hasNodes,
+    );
+    if (migrated) migratedChatIds.add(id);
   }
   return migratedChatIds;
 }
 
 /**
- * Merges core legacy v3 message columns and `generationInfo` with decoded
- * `message_extension_nodes`.
- * 레거시 v3 메시지 핵심 컬럼 및 `generationInfo`를 디코딩된 `message_extension_nodes`와 병합한다.
+ * Merges core legacy v3 message columns and `generationInfo` with an already
+ * decoded `message_extension_nodes` object.
+ * 레거시 v3 메시지 핵심 컬럼 및 `generationInfo`를 이미 디코딩된
+ * `message_extension_nodes` 객체와 병합한다.
  *
  * @param row - Validated legacy message row. 검증된 레거시 메시지 행.
- * @param nodes - Extension node rows belonging to that message. 해당 메시지의 확장 노드 행 목록.
+ * @param decoded - Decoded extension node object, or `null`. 디코딩된 확장 노드 객체 또는 `null`.
  * @returns Combined message object ready for `splitMessage`. `splitMessage`에 전달할 병합된 메시지 객체.
  */
 function buildMessageDocument(
   row: LegacyV3MessageRow,
-  nodes: readonly ExtensionNodeRow[],
+  decoded: JsonObject | null,
 ): JsonObject {
-  const decoded = asJsonObject(decodeExtensionNodes(nodes)) ?? {};
+  const base = decoded ?? {};
   const content =
     row.content_encoded !== null
       ? decodeUtf16LeBase64(row.content_encoded)
       : (row.content_text ?? "");
 
   const merged: JsonObject = {
-    ...decoded,
+    ...base,
     role: row.role === "char" ? "char" : "user",
     data: content,
   };
   if (row.sender_name !== null) merged.name = row.sender_name;
   if (row.sent_time !== null) merged.time = row.sent_time;
-  applyGenerationInfo(merged, decoded.generationInfo, {
+  applyGenerationInfo(merged, base.generationInfo, {
     model: row.generation_model,
     inputTokens: row.input_tokens,
     outputTokens: row.output_tokens,
@@ -289,22 +303,58 @@ function buildMessageDocument(
 }
 
 /**
- * Loads `message_extension_nodes` for a single streamed page of messages.
- * 스트리밍된 단일 메시지 페이지의 `message_extension_nodes`를 조회한다.
+ * Counts `message_extension_nodes` rows per message ID for one message page.
+ * 단일 메시지 페이지의 메시지 ID별 `message_extension_nodes` 행 수를 조회한다.
  *
  * @param trx - Active transaction. 활성 트랜잭션.
  * @param chatId - Owning chat ID. 소유 채팅 ID.
  * @param messages - Message rows in the current page. 현재 페이지의 메시지 행 목록.
- * @returns Extension node lists keyed by message ID. 메시지 ID별 확장 노드 목록 맵.
+ * @returns Map from message ID to extension node row count. 메시지 ID별 확장 노드 행 수 맵.
  */
-async function loadMessageExtensionNodes(
+async function countMessageExtensionNodes(
   trx: Transaction<SqliteDatabase>,
   chatId: string,
   messages: readonly LegacyV3MessageRow[],
-): Promise<Map<string, ExtensionNodeRow[]>> {
-  const nodesByMessage = new Map<string, ExtensionNodeRow[]>();
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
   const placeholders = sql.join(
     messages.map((m) => sql`${m.id}`),
+    sql`, `,
+  );
+  const countResult = await sql`
+    SELECT message_id, COUNT(*) AS node_count
+    FROM message_extension_nodes
+    WHERE chat_id = ${chatId} AND message_id IN (${placeholders})
+    GROUP BY message_id
+  `.execute(trx);
+  for (const raw of countResult.rows) {
+    const parsed = messageNodeCountRowSchema.parse(raw);
+    const count = Number(parsed.node_count);
+    if (count > 0) counts.set(parsed.message_id, count);
+  }
+  return counts;
+}
+
+/**
+ * Fetches and decodes extension nodes for a bounded batch of small messages
+ * whose combined node count fits inside {@link EXTENSION_NODE_PAGE_SIZE}.
+ * 합산 노드 수가 {@link EXTENSION_NODE_PAGE_SIZE} 이내인 소규모 메시지 배치의
+ * 확장 노드를 조회·디코딩한다.
+ *
+ * @param trx - Active transaction. 활성 트랜잭션.
+ * @param chatId - Owning chat ID. 소유 채팅 ID.
+ * @param messageIds - Small message IDs to load together. 함께 로드할 소규모 메시지 ID 목록.
+ * @param target - Destination map receiving decoded extension objects. 디코딩된 확장 객체를 저장할 대상 맵.
+ */
+async function loadSmallMessageNodeBatch(
+  trx: Transaction<SqliteDatabase>,
+  chatId: string,
+  messageIds: readonly string[],
+  target: Map<string, JsonObject>,
+): Promise<void> {
+  if (messageIds.length === 0) return;
+  const placeholders = sql.join(
+    messageIds.map((id) => sql`${id}`),
     sql`, `,
   );
   const nodeResult = await sql`
@@ -313,57 +363,133 @@ async function loadMessageExtensionNodes(
     WHERE chat_id = ${chatId} AND message_id IN (${placeholders})
     ORDER BY message_id ASC, node_id ASC
   `.execute(trx);
+  const grouped = new Map<string, ExtensionNodeRow[]>();
   for (const rawNode of nodeResult.rows) {
     const parsed = keyedExtensionNodeRowSchema.parse(rawNode);
     const { message_id: messageId, ...node } = parsed;
-    const bucket = nodesByMessage.get(messageId);
+    const bucket = grouped.get(messageId);
     if (bucket) {
       bucket.push(node);
     } else {
-      nodesByMessage.set(messageId, [node]);
+      grouped.set(messageId, [node]);
     }
   }
-  return nodesByMessage;
+  for (const [messageId, rows] of grouped.entries()) {
+    const decoded = asJsonObject(decodeExtensionNodes(rows));
+    if (decoded) target.set(messageId, decoded);
+  }
 }
 
 /**
- * Streams and inserts one page of legacy v3 messages for a chat.
- * 단일 채팅의 레거시 v3 메시지 한 페이지를 스트리밍하여 삽입한다.
+ * Decodes extension nodes for a page of messages in bounded batches, falling
+ * back to per-message keyset streaming for messages with more than
+ * {@link EXTENSION_NODE_PAGE_SIZE} nodes.
+ * 제한된 배치로 메시지 페이지의 확장 노드를 디코딩하며,
+ * {@link EXTENSION_NODE_PAGE_SIZE}를 초과하는 대형 메시지는 메시지별 키셋
+ * 스트리밍으로 처리한다.
+ *
+ * @param trx - Active transaction. 활성 트랜잭션.
+ * @param chatId - Owning chat ID. 소유 채팅 ID.
+ * @param messages - Message rows in the current page. 현재 페이지의 메시지 행 목록.
+ * @returns Decoded extension objects keyed by message ID. 메시지 ID별 디코딩된 확장 객체 맵.
+ */
+async function decodeMessageExtensionObjects(
+  trx: Transaction<SqliteDatabase>,
+  chatId: string,
+  messages: readonly LegacyV3MessageRow[],
+): Promise<{
+  readonly smallDecoded: Map<string, JsonObject>;
+  readonly largeIds: Set<string>;
+}> {
+  const counts = await countMessageExtensionNodes(trx, chatId, messages);
+  const smallDecoded = new Map<string, JsonObject>();
+  const largeIds = new Set<string>();
+  let batchIds: string[] = [];
+  let batchNodes = 0;
+
+  for (const message of messages) {
+    const nodeCount = counts.get(message.id) ?? 0;
+    if (nodeCount === 0) continue;
+    if (nodeCount > EXTENSION_NODE_PAGE_SIZE) {
+      largeIds.add(message.id);
+      continue;
+    }
+    if (batchIds.length > 0 && batchNodes + nodeCount > EXTENSION_NODE_PAGE_SIZE) {
+      await loadSmallMessageNodeBatch(trx, chatId, batchIds, smallDecoded);
+      batchIds = [];
+      batchNodes = 0;
+    }
+    batchIds.push(message.id);
+    batchNodes += nodeCount;
+  }
+  await loadSmallMessageNodeBatch(trx, chatId, batchIds, smallDecoded);
+  return { smallDecoded, largeIds };
+}
+
+interface MessageCursor {
+  readonly position: number;
+  readonly id: string;
+}
+
+/**
+ * Streams and inserts one keyset page of legacy v3 messages for a chat.
+ * 단일 채팅의 레거시 v3 메시지 키셋 페이지 하나를 스트리밍하여 삽입한다.
  *
  * @param trx - Active transaction. 활성 트랜잭션.
  * @param chatId - Owning chat ID. 소유 채팅 ID.
  * @param options - Streaming options for this page. 이 페이지의 스트리밍 옵션.
- * @returns Number of messages processed in this page. 이 페이지에서 처리된 메시지 수.
+ * @returns Processed message count and next keyset cursor. 처리된 메시지 수와 다음 키셋 커서.
  */
 async function migrateMessagePage(
   trx: Transaction<SqliteDatabase>,
   chatId: string,
   options: {
-    readonly offset: number;
+    readonly cursor: MessageCursor | null;
     readonly hasNodes: boolean;
     readonly nowIso: string;
   },
-): Promise<number> {
-  const msgResult = await sql`
-    SELECT id, position, role, content_text, content_encoded, sender_name, sent_time, generation_model, input_tokens, output_tokens
-    FROM messages
-    WHERE chat_id = ${chatId}
-    ORDER BY position ASC, id ASC
-    LIMIT ${MESSAGE_STREAM_BATCH} OFFSET ${options.offset}
-  `.execute(trx);
-  if (msgResult.rows.length === 0) return 0;
+): Promise<{ readonly count: number; readonly lastCursor: MessageCursor | null }> {
+  const cursor = options.cursor;
+  const msgResult =
+    cursor === null
+      ? await sql`
+          SELECT id, position, role, content_text, content_encoded, sender_name, sent_time, generation_model, input_tokens, output_tokens
+          FROM messages
+          WHERE chat_id = ${chatId}
+          ORDER BY position ASC, id ASC
+          LIMIT ${MESSAGE_STREAM_BATCH}
+        `.execute(trx)
+      : await sql`
+          SELECT id, position, role, content_text, content_encoded, sender_name, sent_time, generation_model, input_tokens, output_tokens
+          FROM messages
+          WHERE chat_id = ${chatId}
+            AND (
+              position > ${cursor.position}
+              OR (position = ${cursor.position} AND id > ${cursor.id})
+            )
+          ORDER BY position ASC, id ASC
+          LIMIT ${MESSAGE_STREAM_BATCH}
+        `.execute(trx);
+  if (msgResult.rows.length === 0) return { count: 0, lastCursor: cursor };
 
   const messages = msgResult.rows.map((raw) => messageRowSchema.parse(raw));
-  const nodesByMessage = options.hasNodes
-    ? await loadMessageExtensionNodes(trx, chatId, messages)
-    : new Map<string, ExtensionNodeRow[]>();
+  const lastMessage = messages[messages.length - 1];
+  const lastCursor: MessageCursor = {
+    position: lastMessage.position,
+    id: lastMessage.id,
+  };
+  const decoded = options.hasNodes
+    ? await decodeMessageExtensionObjects(trx, chatId, messages)
+    : { smallDecoded: new Map<string, JsonObject>(), largeIds: new Set<string>() };
   const buffers = createMessageBatchBuffers();
 
   for (const message of messages) {
-    const doc = buildMessageDocument(
-      message,
-      nodesByMessage.get(message.id) ?? [],
-    );
+    const ext = decoded.largeIds.has(message.id)
+      ? asJsonObject(
+          await loadMessageExtensionNodesStreamed(trx, chatId, message.id),
+        )
+      : (decoded.smallDecoded.get(message.id) ?? null);
+    const doc = buildMessageDocument(message, ext);
     const split = splitMessage({
       id: message.id,
       chatId,
@@ -371,15 +497,17 @@ async function migrateMessagePage(
       data: doc,
     });
     pushSplitMessageRows(buffers, chatId, split, options.nowIso);
+    await flushMessageBatchBuffersIfLarge(trx, buffers);
   }
   await flushMessageBatchBuffers(trx, buffers);
-  return messages.length;
+  return { count: messages.length, lastCursor };
 }
 
 /**
  * Streams legacy `messages` and `message_extension_nodes` for every migrated chat
- * in chunks of 200 rows.
- * 마이그레이션된 모든 채팅의 레거시 `messages`와 `message_extension_nodes`를 200행 청크로 스트리밍 이관한다.
+ * using bounded keyset pages of {@link MESSAGE_STREAM_BATCH} rows.
+ * 마이그레이션된 모든 채팅의 레거시 `messages`와 `message_extension_nodes`를
+ * {@link MESSAGE_STREAM_BATCH}행 키셋 페이지로 스트리밍 이관한다.
  *
  * @param trx - Active transaction. 활성 트랜잭션.
  * @param existingTables - Existing SQLite table names. 존재하는 SQLite 테이블 이름 집합.
@@ -407,19 +535,19 @@ export async function migrateLegacyV3Messages(
       current: processedChats,
       total: totalChats,
     });
-    let offset = 0;
+    let cursor: MessageCursor | null = null;
     let chatHasMessages = false;
     let hasMore = true;
 
     while (hasMore) {
-      const count = await migrateMessagePage(trx, chatId, {
-        offset,
+      const page = await migrateMessagePage(trx, chatId, {
+        cursor,
         hasNodes,
         nowIso,
       });
-      if (count > 0) chatHasMessages = true;
-      offset += count;
-      hasMore = count === MESSAGE_STREAM_BATCH;
+      if (page.count > 0) chatHasMessages = true;
+      cursor = page.lastCursor;
+      hasMore = page.count === MESSAGE_STREAM_BATCH;
     }
 
     if (chatHasMessages) affectedChatIds.push(chatId);

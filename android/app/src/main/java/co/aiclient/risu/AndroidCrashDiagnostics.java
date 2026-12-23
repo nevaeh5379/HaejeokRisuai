@@ -94,7 +94,7 @@ final class AndroidCrashDiagnostics {
         if (instance == null) return "";
         try {
             String report = instance.read("last-report.txt", 48 * 1024);
-            return report.substring(0, Math.min(1800, report.length()));
+            return CrashReportFormatter.preview(report, 2400);
         } catch (IOException ignored) {
             return "";
         }

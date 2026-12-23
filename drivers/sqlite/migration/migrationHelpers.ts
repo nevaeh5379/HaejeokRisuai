@@ -14,9 +14,11 @@ import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
 import { asJsonObject } from "./extensionNodes.ts";
 
-export const MESSAGE_STREAM_BATCH = 200;
+export const MESSAGE_STREAM_BATCH = 25;
 export const GENERIC_STREAM_BATCH = 200;
-export const PRESET_STREAM_BATCH = 50;
+export const PRESET_STREAM_BATCH = 10;
+export const CUSTOM_STORAGE_KEY_BATCH = 100;
+export const MESSAGE_BUFFER_FLUSH_BYTES = 128 * 1024;
 
 /**
  * Progress snapshot emitted during in-place SQLite schema migration.
@@ -130,6 +132,7 @@ export interface MessageBatchBuffers {
     Insertable<SqliteDatabase["chat.message_prompt_toggles"]>
   >;
   promptItemRows: Array<Insertable<SqliteDatabase["chat.message_prompt_items"]>>;
+  estimatedBytes: number;
 }
 
 /**
@@ -649,6 +652,7 @@ export function createMessageBatchBuffers(): MessageBatchBuffers {
     promptInfoRows: [],
     promptToggleRows: [],
     promptItemRows: [],
+    estimatedBytes: 0,
   };
 }
 
@@ -667,32 +671,45 @@ export function pushSplitMessageRows(
   split: ReturnType<typeof splitMessage>,
   nowIso: string,
 ): void {
-  buffers.coreRows.push({ ...split.core, updated_at: nowIso });
+  const coreRow = { ...split.core, updated_at: nowIso };
+  buffers.coreRows.push(coreRow);
+  buffers.estimatedBytes += estimateInsertRowBytes(coreRow);
   for (const attr of split.attributes) {
-    buffers.attrRows.push({
+    const attrRow = {
       chat_id: chatId,
       message_id: split.core.id,
       key: attr.key,
       value: JSON.stringify(attr.value),
-    });
+    };
+    buffers.attrRows.push(attrRow);
+    buffers.estimatedBytes += estimateInsertRowBytes(attrRow);
   }
-  if (split.generation) buffers.genRows.push(split.generation);
+  if (split.generation) {
+    buffers.genRows.push(split.generation);
+    buffers.estimatedBytes += estimateInsertRowBytes(split.generation);
+  }
   if (!split.prompt) return;
   buffers.promptInfoRows.push(split.prompt.info);
+  buffers.estimatedBytes += estimateInsertRowBytes(split.prompt.info);
   for (const toggle of split.prompt.toggles) {
     buffers.promptToggleRows.push(toggle);
+    buffers.estimatedBytes += estimateInsertRowBytes(toggle);
   }
   for (const item of split.prompt.items) {
-    buffers.promptItemRows.push({
+    const itemRow = {
       ...item,
       payload: JSON.stringify(item.payload),
-    });
+    };
+    buffers.promptItemRows.push(itemRow);
+    buffers.estimatedBytes += estimateInsertRowBytes(itemRow);
   }
 }
 
 /**
- * Flushes all buffered message rows into their respective `chat.message*` tables.
- * 버퍼링된 모든 메시지 행을 각 `chat.message*` 테이블에 기록한다.
+ * Flushes all buffered message rows into their respective `chat.message*` tables
+ * and resets the buffers for reuse.
+ * 버퍼링된 모든 메시지 행을 각 `chat.message*` 테이블에 기록하고 재사용을 위해
+ * 버퍼를 초기화한다.
  *
  * @param trx - Active transaction. 활성 트랜잭션.
  * @param buffers - Populated message batch buffers. 채워진 메시지 배치 버퍼.
@@ -711,6 +728,31 @@ export async function flushMessageBatchBuffers(
     buffers.promptToggleRows,
   );
   await insertChunked(trx, "chat.message_prompt_items", buffers.promptItemRows);
+  buffers.coreRows.length = 0;
+  buffers.attrRows.length = 0;
+  buffers.genRows.length = 0;
+  buffers.promptInfoRows.length = 0;
+  buffers.promptToggleRows.length = 0;
+  buffers.promptItemRows.length = 0;
+  buffers.estimatedBytes = 0;
+}
+
+/**
+ * Flushes message batch buffers early once their estimated byte size reaches
+ * {@link MESSAGE_BUFFER_FLUSH_BYTES} so large messages or prompt payloads do not
+ * accumulate in V8 heap.
+ * 추정 바이트 크기가 {@link MESSAGE_BUFFER_FLUSH_BYTES}에 도달하면 대형 메시지나
+ * 프롬프트 페이로드가 V8 힙에 누적되지 않도록 버퍼를 조기 플러시한다.
+ *
+ * @param trx - Active transaction. 활성 트랜잭션.
+ * @param buffers - Populated message batch buffers. 채워진 메시지 배치 버퍼.
+ */
+export async function flushMessageBatchBuffersIfLarge(
+  trx: Transaction<SqliteDatabase>,
+  buffers: MessageBatchBuffers,
+): Promise<void> {
+  if (buffers.estimatedBytes < MESSAGE_BUFFER_FLUSH_BYTES) return;
+  await flushMessageBatchBuffers(trx, buffers);
 }
 
 /**
