@@ -29,6 +29,7 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
     }
 
     let { noContainer, showFavoriteStars = false }: Props = $props();
+    const favoriteToggleKeySet = $derived(new Set($favoriteToggleKeys));
 
     const jailbreakToggleToken = '{{jbtoggled}}'
     const usesJailbreakToggle = (value?: string) =>
@@ -176,7 +177,7 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
 {#snippet favoriteStar(toggle: sidebarToggle)}
     {@const toggleKey = toggle.key}
     {#if showFavoriteStars && toggleKey}
-        {@const isFav = $favoriteToggleKeys.includes(toggleKey)}
+        {@const isFav = favoriteToggleKeySet.has(toggleKey)}
         <button
             type="button"
             onclick={(event) => {

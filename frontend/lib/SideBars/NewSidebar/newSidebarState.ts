@@ -7,7 +7,9 @@ export type NewSidebarCharViewMode = "list" | "grid";
 const CHAR_VIEW_MODE_STORAGE_KEY = "risuai.newSidebar.charViewMode";
 const FAVORITE_TOGGLES_STORAGE_KEY = "risuai.newSidebar.favoriteToggles";
 
-const favoriteTogglesSchema = z.array(z.string());
+const favoriteTogglesSchema = z
+  .array(z.string().min(1))
+  .transform((keys) => [...new Set(keys)]);
 
 /**
  * Reactive open state for the right-side character configuration panel.
@@ -63,7 +65,8 @@ export function loadFavoriteToggleKeys(): string[] {
   try {
     const raw = window.localStorage.getItem(FAVORITE_TOGGLES_STORAGE_KEY);
     if (!raw) return [];
-    const parsed = favoriteTogglesSchema.safeParse(JSON.parse(raw));
+    const value: unknown = JSON.parse(raw);
+    const parsed = favoriteTogglesSchema.safeParse(value);
     return parsed.success ? parsed.data : [];
   } catch {
     return [];
@@ -86,7 +89,7 @@ function saveFavoriteToggleKeys(keys: readonly string[]): void {
       JSON.stringify(keys),
     );
   } catch {
-    // Ignore storage quota or private-mode errors.
+    // Ignore storage quota or private-mode errors. 저장소 용량 초과 또는 시크릿 모드 오류를 무시함.
   }
 }
 

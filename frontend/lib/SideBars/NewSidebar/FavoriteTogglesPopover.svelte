@@ -16,15 +16,15 @@
   import { favoriteToggleKeys } from "./newSidebarState";
 
   interface Props {
-    open: boolean;
+    open?: boolean;
     offsetForRightPanel?: boolean;
-    onManageToggles: () => void;
+    onManageToggles?: () => void;
   }
 
   let {
-    open,
+    open = false,
     offsetForRightPanel = false,
-    onManageToggles,
+    onManageToggles = () => {},
   }: Props = $props();
 
   const presetQuery = createSqlQuery({
@@ -70,15 +70,19 @@
     return parseToggleSyntax(raw);
   });
 
+  const NON_CONTROL_TOGGLE_TYPES = new Set([
+    "group",
+    "groupEnd",
+    "caption",
+    "divider",
+  ]);
+
   const favoriteToggles = $derived.by(() => {
+    const favoriteKeys = $favoriteToggleKeys;
+    if (favoriteKeys.length === 0) return [];
     const byKey = new SvelteMap<string, sidebarToggle>();
     for (const toggle of allParsedToggles) {
-      if (
-        toggle.type === "group" ||
-        toggle.type === "groupEnd" ||
-        toggle.type === "caption" ||
-        toggle.type === "divider"
-      ) {
+      if (toggle.type && NON_CONTROL_TOGGLE_TYPES.has(toggle.type)) {
         continue;
       }
       if (toggle.key && !byKey.has(toggle.key)) {
@@ -86,7 +90,7 @@
       }
     }
     const ordered: Array<{ key: string; toggle: sidebarToggle }> = [];
-    for (const key of $favoriteToggleKeys) {
+    for (const key of favoriteKeys) {
       const item = byKey.get(key);
       if (item) ordered.push({ key, toggle: item });
     }

@@ -26,11 +26,12 @@
     rightCharacterPanelOpen,
     toggleRightCharacterPanel,
   } from "./newSidebarState";
-  import FavoriteTogglesPopover from "./FavoriteTogglesPopover.svelte";
 
   type RightPanelMode = "character" | "toggles";
 
   const togglesLoader = () => import("../Toggles.svelte");
+  const favoriteTogglesLoader = () =>
+    import("./FavoriteTogglesPopover.svelte");
 
   let panelMode = $state<RightPanelMode>("character");
   let favoritesOpen = $state(false);
@@ -49,8 +50,10 @@
   const isGroupCharacter = $derived(charInfoQuery.data?.type === "group");
 
   $effect(() => {
-    if (!hasSelectedCharacter) {
-      if ($rightCharacterPanelOpen) rightCharacterPanelOpen.set(false);
+    if (!hasSelectedCharacter && $rightCharacterPanelOpen) {
+      rightCharacterPanelOpen.set(false);
+    }
+    if (!hasSelectedCharacter || ($rightCharacterPanelOpen && $DynamicGUI)) {
       favoritesOpen = false;
     }
   });
@@ -68,6 +71,7 @@
    * 우측 패널을 토글 탭으로 바로 염.
    */
   function openTogglesTab(): void {
+    favoritesOpen = false;
     panelMode = "toggles";
     rightCharacterPanelOpen.set(true);
   }
@@ -331,9 +335,14 @@
     </aside>
   {/if}
 
-  <FavoriteTogglesPopover
-    open={favoritesOpen}
-    offsetForRightPanel={desktopRightPanelOpen}
-    onManageToggles={openTogglesTab}
-  />
+  {#if favoritesOpen}
+    <LazyComponent
+      loader={favoriteTogglesLoader}
+      props={{
+        open: favoritesOpen,
+        offsetForRightPanel: desktopRightPanelOpen,
+        onManageToggles: openTogglesTab,
+      }}
+    />
+  {/if}
 {/if}
