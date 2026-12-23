@@ -585,6 +585,23 @@ function runRisuChatSession(da: string, arg: RisuChatParserArg): string {
   return assembleResult(session);
 }
 
+const LEGACY_ANGLE_TAG_RE = /<(?:user|char|bot)>/i;
+
+/**
+ * Checks whether a string contains any CBS delimiters or legacy angle tags.
+ * 문자열에 CBS 구분자나 레거시 꺾쇠 태그가 포함되어 있는지 확인함.
+ *
+ * @param text - Candidate message text. 검사할 메시지 텍스트.
+ * @returns `true` when CBS parsing is required. CBS 파싱이 필요하면 `true`.
+ */
+function hasCbsMarkup(text: string): boolean {
+  return (
+    text.includes("{{") ||
+    text.includes("{#") ||
+    (text.includes("<") && LEGACY_ANGLE_TAG_RE.test(text))
+  );
+}
+
 /**
  * Parses Risu CBS markup (`{{...}}`, `{{#block}}`, functions) into display text.
  * Risu CBS 마크업(`{{...}}`, `{{#block}}`, 함수)을 표시 텍스트로 파싱함.
@@ -597,6 +614,7 @@ export function risuChatParser(
   da: string,
   arg: RisuChatParserArg = {},
 ): string {
+  if (!da || !hasCbsMarkup(da)) return da;
   const snapshot = snapshotParserContext();
   overrideParserContext({
     db: arg.db,

@@ -132,7 +132,9 @@ async function applyStreamingInlay(
   const outputMessage = messages[messageIndex];
   const chatId = currentChat.id;
 
-  const inlay = runInlayScreen(options.currentChar, outputMessage.data);
+  const previousData = outputMessage.data;
+  const inlay = runInlayScreen(options.currentChar, previousData);
+  const changed = inlay.text !== previousData;
   outputMessage.data = inlay.text;
   if (!chatId) {
     if (inlay.promise) {
@@ -145,10 +147,12 @@ async function applyStreamingInlay(
     return currentChat;
   }
   const sql = await getSqlStorage();
-  await sql.message.save(chatId, {
-    ...outputMessage,
-    position: messageIndex,
-  });
+  if (changed) {
+    await sql.message.save(chatId, {
+      ...outputMessage,
+      position: messageIndex,
+    });
+  }
   if (!inlay.promise) return currentChat;
   await applyResolvedInlay(
     messages,

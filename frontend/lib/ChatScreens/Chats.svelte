@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Message } from "@risuai/protocol/domain/database.ts";
-  import { getAllContexts, onDestroy } from "svelte";
+  import { getAllContexts, onDestroy, untrack } from "svelte";
   import { selectedCharID } from "src/ts/core/stores.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -35,6 +35,7 @@
 
   let {
     messages,
+    messagesReady = true,
     messageOffset = 0,
     totalMessageCount,
     onReroll = () => {},
@@ -50,6 +51,7 @@
     targetChatIndex = 0,
   }: {
     messages: Message[];
+    messagesReady?: boolean;
     messageOffset?: number;
     totalMessageCount?: number;
     onReroll?: (messageIndex?: number) => void | Promise<void>;
@@ -107,12 +109,13 @@
     isSameChat: boolean,
     totalCount: number,
   ): boolean {
+    const autoScroll = untrack(() => appSettings.autoScrollToNewMessage);
     return (
       !hideButtons &&
       isSameChat &&
       totalCount > previousLength &&
       messages[messages.length - 1]?.role === "char" &&
-      appSettings.autoScrollToNewMessage === true
+      autoScroll === true
     );
   }
 
@@ -131,10 +134,8 @@
    * @returns `true` when auto-scrolling to the latest message is permitted. 최신 메시지로 자동 스크롤이 허용되면 `true`.
    */
   function canAutoScrollToLatestMessage(wasAtBottom: boolean): boolean {
-    return (
-      !renderFromBeginning &&
-      (wasAtBottom || appSettings.alwaysScrollToNewMessage === true)
-    );
+    const alwaysScroll = untrack(() => appSettings.alwaysScrollToNewMessage);
+    return !renderFromBeginning && (wasAtBottom || alwaysScroll === true);
   }
 
   /**
@@ -179,6 +180,13 @@
 
   let previousLength = 0;
   let previousChatRoomId: string | null = null;
+  let sharedChatIsStreaming = $derived(sharedChatScreen?.chat?.isStreaming);
+  let sharedChatStreamingMode = $derived(
+    sharedChatScreen?.chat?.activeStreamingDisplayOptimizationMode,
+  );
+  let sharedStreamingMode = $derived(
+    sharedChatScreen?.chatSettings.streamingDisplayOptimizationMode,
+  );
 
   $effect(() => {
     if (chatBody === null) {
@@ -188,12 +196,24 @@
     }
 
     const currentChatRoomId = getCurrentChatRoomId();
-    const totalCount = totalMessageCount ?? messageOffset + messages.length;
     const isSameChat = currentChatRoomId === previousChatRoomId;
     if (!isSameChat) {
       renderer.clear();
     }
+    if (!messagesReady) {
+      previousLength = 0;
+      previousChatRoomId = currentChatRoomId;
+      return;
+    }
+
+    const totalCount = totalMessageCount ?? messageOffset + messages.length;
     const wasAtBottom = checkIfAtBottom();
+    const streamingChatFields = sharedChatScreen
+      ? {
+          isStreaming: sharedChatIsStreaming,
+          activeStreamingDisplayOptimizationMode: sharedChatStreamingMode,
+        }
+      : undefined;
     void renderer.sync({
       messages,
       messageOffset,
@@ -207,9 +227,8 @@
       onReroll,
       unReroll,
       character: sharedChatScreen?.character,
-      chat: sharedChatScreen?.chat,
-      streamingDisplayOptimizationMode:
-        sharedChatScreen?.chatSettings.streamingDisplayOptimizationMode,
+      chat: streamingChatFields,
+      streamingDisplayOptimizationMode: sharedStreamingMode,
     });
 
     reactToNewMessage(isSameChat, wasAtBottom, totalCount);

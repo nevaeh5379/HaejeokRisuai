@@ -1,4 +1,3 @@
-import { displayController } from "../../../chatRender";
 import {
   activeSelection,
   selectChat,
@@ -126,7 +125,6 @@ export async function changeChatTo(IdOrIndex: string | number) {
 
   const nextChat = chats[index];
   selectChat(nextChat.id);
-  displayController.reload();
   releaseInactiveChatMessages(() => getProtectedChatIds([nextChat.id]));
 }
 

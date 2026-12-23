@@ -354,16 +354,14 @@ async function finishStreamingDisplay(
   state.scriptContext = undefined;
 }
 
-function resetStreamingState(options: StreamDisplayOptions) {
+async function resetStreamingState(options: StreamDisplayOptions): Promise<void> {
   const chatId = activeSelection.chatId;
   if (chatId) {
-    void (async () => {
-      const sql = await getSqlStorage();
-      await sql.chat.update(chatId, {
-        isStreaming: false,
-        activeStreamingDisplayOptimizationMode: undefined,
-      });
-    })();
+    const sql = await getSqlStorage();
+    await sql.chat.update(chatId, {
+      isStreaming: false,
+      activeStreamingDisplayOptimizationMode: undefined,
+    });
   }
   void options.reader.cancel().catch(() => {});
 }
@@ -460,7 +458,7 @@ export async function consumeStreamingDisplay(options: StreamDisplayOptions) {
         flush: controller.flush,
       });
     } finally {
-      resetStreamingState(options);
+      await resetStreamingState(options);
     }
   }
 
