@@ -148,28 +148,44 @@ async function loadParserAuthorNote(
   });
 }
 
+const THOUGHTS_OPEN = "<Thoughts>";
+const THOUGHTS_CLOSE = "</Thoughts>";
+
 /**
- * Scans a `<Thoughts>` block and returns its end position.
- * `<Thoughts>` 블록을 스캔하고 끝 위치를 반환함.
+ * Scans a nested `<Thoughts>` block using `indexOf` jumps and returns its
+ * inner content end and next scan index.
+ * `indexOf` 점프를 사용해 중첩된 `<Thoughts>` 블록을 스캔하고 내부 끝 위치와
+ * 다음 스캔 인덱스를 반환함.
  *
  * @param data - Full text. 전체 텍스트.
  * @param start - Block start index. 블록 시작 인덱스.
- * @returns End position, or `null` when unterminated. 끝 위치이며 종료되지 않으면 `null`.
+ * @returns Content end and next scan index, or `null` when unterminated. 내용 끝 위치와 다음 인덱스, 종료되지 않으면 `null`.
  */
 function scanThoughtsBlock(
   data: string,
   start: number,
-): { end: number } | null {
-  let j = start + 10;
+): { contentEnd: number; nextIndex: number } | null {
+  let cursor = start + THOUGHTS_OPEN.length;
   let depth = 1;
-  while (j < data.length && depth > 0) {
-    if (data.slice(j, j + 10) === "<Thoughts>") depth++;
-    if (data.slice(j, j + 11) === "</Thoughts>") depth--;
-    j++;
+  while (depth > 0) {
+    const nextClose = data.indexOf(THOUGHTS_CLOSE, cursor);
+    if (nextClose === -1) return null;
+    const nextOpen = data.indexOf(THOUGHTS_OPEN, cursor);
+    if (nextOpen !== -1 && nextOpen < nextClose) {
+      depth += 1;
+      cursor = nextOpen + THOUGHTS_OPEN.length;
+    } else {
+      depth -= 1;
+      if (depth === 0) {
+        return {
+          contentEnd: nextClose,
+          nextIndex: nextClose + THOUGHTS_CLOSE.length,
+        };
+      }
+      cursor = nextClose + THOUGHTS_CLOSE.length;
+    }
   }
-
-  if (depth !== 0) return null;
-  return { end: j };
+  return null;
 }
 
 /**
@@ -180,6 +196,7 @@ function scanThoughtsBlock(
  * @returns Text with rendered tool call divs. 렌더링된 tool call div가 들어간 텍스트.
  */
 function replaceToolCalls(result: string): string {
+  if (!result.includes("<tool_call>")) return result;
   return result.replace(
     /<tool_call>(.+?)<\/tool_call>/gms,
     (full: string, txt: string) => {
@@ -198,21 +215,32 @@ function replaceToolCalls(result: string): string {
  * @returns Processed text. 처리된 텍스트.
  */
 function parseThoughtsAndTools(data: string): string {
-  let result = "";
-  let i = 0;
-  while (i < data.length) {
-    if (data.slice(i, i + 10) === "<Thoughts>") {
-      const scanned = scanThoughtsBlock(data, i);
-      if (scanned) {
-        result += `<details><summary>${m.cot()}</summary>${data.substring(i + 10, scanned.end - 1)}</details>`;
-        i = scanned.end + 10;
-        continue;
-      }
+  if (!data.includes(THOUGHTS_OPEN)) return replaceToolCalls(data);
+
+  const chunks: string[] = [];
+  let cursor = 0;
+  while (cursor < data.length) {
+    const openIndex = data.indexOf(THOUGHTS_OPEN, cursor);
+    if (openIndex === -1) {
+      chunks.push(data.slice(cursor));
+      break;
     }
-    result += data[i++];
+    if (openIndex > cursor) {
+      chunks.push(data.slice(cursor, openIndex));
+    }
+    const scanned = scanThoughtsBlock(data, openIndex);
+    if (scanned) {
+      chunks.push(
+        `<details><summary>${m.cot()}</summary>${data.slice(openIndex + THOUGHTS_OPEN.length, scanned.contentEnd)}</details>`,
+      );
+      cursor = scanned.nextIndex;
+    } else {
+      chunks.push(THOUGHTS_OPEN);
+      cursor = openIndex + THOUGHTS_OPEN.length;
+    }
   }
 
-  return replaceToolCalls(result);
+  return replaceToolCalls(chunks.join(""));
 }
 
 /**
