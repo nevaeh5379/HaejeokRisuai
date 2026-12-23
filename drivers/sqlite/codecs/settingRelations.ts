@@ -4,6 +4,7 @@ import type {
   JsonValue,
 } from "../../../shared/protocol/json.ts";
 import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
+import { appendAll } from "../kysely/commonHelpers.ts";
 import { canUseText } from "./jsonCodec.ts";
 import type { RelationRows } from "./settingRelationTables.ts";
 import {
@@ -59,12 +60,6 @@ function emptyRelationRows(): RelationRows {
   const rows: RelationRows = {};
   for (const definition of DEFINITIONS) rows[definition.table] = [];
   return rows;
-}
-
-function pushAll(target: JsonObject[], items: JsonObject[]): void {
-  for (let i = 0; i < items.length; i++) {
-    target.push(items[i]);
-  }
 }
 
 function projectPersonas(key: string, value: unknown, rows: RelationRows): void {
@@ -199,7 +194,7 @@ function projectLoreBook(key: string, value: unknown, rows: RelationRows): void 
         loreItem,
       );
       rows["system.global_lore_entries"].push(projection.entry);
-      pushAll(rows["system.global_lore_cache_items"], projection.cacheItems);
+      appendAll(rows["system.global_lore_cache_items"], projection.cacheItems);
     });
   });
 }
@@ -276,7 +271,7 @@ function projectCustomModels(
       name: text(model.name),
       params: text(model.params),
     });
-    pushAll(rows["system.custom_model_flags"], modelFlagRows(key, position, model.flags));
+    appendAll(rows["system.custom_model_flags"], modelFlagRows(key, position, model.flags));
   });
 }
 
@@ -372,19 +367,19 @@ function projectLoadouts(key: string, value: unknown, rows: RelationRows): void 
       persona_id: text(loadout.personaId),
       icons_present: Object.prototype.hasOwnProperty.call(loadout, "icons"),
     });
-    pushAll(
+    appendAll(
       rows["system.loadout_character_refs"],
       loadoutCharacterRefRows(key, position, loadout),
     );
-    pushAll(
+    appendAll(
       rows["system.loadout_module_refs"],
       loadoutModuleRefRows(key, position, loadout),
     );
-    pushAll(
+    appendAll(
       rows["system.loadout_variables"],
       loadoutVariableRows(key, position, loadout),
     );
-    pushAll(rows["system.loadout_icons"], loadoutIconRows(key, position, loadout));
+    appendAll(rows["system.loadout_icons"], loadoutIconRows(key, position, loadout));
   });
 }
 

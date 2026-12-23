@@ -25,8 +25,8 @@ export const PROMPT_SETTING_KEYS = protocolSettings.PROMPT_SETTING_KEYS;
  * @param items - Source items to append. 추가할 원본 원소 목록.
  */
 export function appendAll<T>(target: T[], items: readonly T[]): void {
-  for (let i = 0; i < items.length; i++) {
-    target.push(items[i]);
+  for (const item of items) {
+    target.push(item);
   }
 }
 

@@ -37,18 +37,19 @@ describe("SQLite module.readMany large value tree (real SQLite)", () => {
     const dir = mkdtempSync(join(tmpdir(), "risuai-mod-large-"));
     const storage = new SqliteStorage(
       createNodeSqliteExecutor(join(dir, "test.sqlite")),
-      "node-sqlite",
+      "node",
     );
-    await storage.init();
-
     try {
+      await storage.init();
       const mod = await storage.module.create("Heavy Module");
       await mod.update({
         description: "Module with >180k value-tree rows",
         assets: buildLargeAssets(LARGE_ASSET_COUNT),
       });
 
-      const [loaded] = await storage.module.readMany([mod.id]);
+      const modules = await storage.module.readMany([mod.id]);
+      expect(modules).toHaveLength(1);
+      const [loaded] = modules;
       expect(loaded).toBeDefined();
       expect(loaded.id).toBe(mod.id);
       expect(loaded.name).toBe("Heavy Module");
@@ -60,8 +61,11 @@ describe("SQLite module.readMany large value tree (real SQLite)", () => {
         "png",
       ]);
     } finally {
-      await storage.close();
-      rmSync(dir, { recursive: true, force: true });
+      try {
+        await storage.close();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
   }, 30_000);
 });
