@@ -65,12 +65,26 @@ class FormatDownloadSectionTest(unittest.TestCase):
         self.assertIn("/releases/download/b11/", updated)
         self.assertNotIn("untagged-generated", updated)
 
-    def test_fails_instead_of_publishing_an_incomplete_platform_list(self):
+    def test_omits_platforms_without_uploaded_assets_instead_of_failing(self):
+        section = format_download_section(
+            [item for item in ASSETS if not item["name"].endswith(".dmg")]
+        )
+
+        self.assertNotIn("macOS:", section)
+        self.assertRegex(section, r"Linux:\n- \[HaejeokRisuai_0\.0\.10_amd64\.AppImage\]")
+        self.assertRegex(section, r"Android:\n- \[RisuAI-Android-b10\.apk\]")
+        self.assertRegex(section, r"Windows:\n- \[HaejeokRisuai_0\.0\.10_x64-setup\.exe\]")
+
+    def test_fails_when_no_installable_release_assets_exist(self):
         with self.assertRaisesRegex(
-            ValueError, "No Android release download was found"
+            ValueError, "No installable release download was found"
         ):
             format_download_section(
-                [item for item in ASSETS if not item["name"].endswith(".apk")]
+                [
+                    asset("RisuAI-Android-b10.apk.sha256"),
+                    asset("HaejeokRisuai_0.0.10_amd64.AppImage.sig"),
+                    asset("latest.json"),
+                ]
             )
 
 

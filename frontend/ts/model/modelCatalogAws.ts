@@ -1,0 +1,165 @@
+import {
+  LLMFlags,
+  LLMProvider,
+  LLMFormat,
+  LLMTokenizer,
+  ClaudeParameters,
+  type LLMModel,
+} from "./types";
+
+/**
+ * Static AWS Bedrock Claude catalog entries.
+ * 정적 AWS Bedrock Claude 카탈로그 항목.
+ */
+export const AwsBedrockClaudeModels: LLMModel[] = [
+  {
+    name: "Claude 4.6 Opus v1",
+    id: "anthropic.claude-opus-4-6-v1",
+    provider: LLMProvider.AWS,
+    format: LLMFormat.AWSBedrockClaude,
+    flags: [
+      LLMFlags.hasPrefill, // actually it doesn't, but leaving it for compatibility
+      LLMFlags.hasImageInput,
+      LLMFlags.hasFirstSystemPrompt,
+      LLMFlags.claudeThinking,
+    ],
+    parameters: [...ClaudeParameters, "thinking_tokens"],
+    tokenizer: LLMTokenizer.Claude,
+  },
+  {
+    name: "Claude 4.5 Opus (20251101) v1",
+    id: "anthropic.claude-opus-4-5-20251101-v1:0",
+    provider: LLMProvider.AWS,
+    format: LLMFormat.AWSBedrockClaude,
+    flags: [
+      LLMFlags.hasPrefill,
+      LLMFlags.hasImageInput,
+      LLMFlags.hasFirstSystemPrompt,
+      LLMFlags.claudeThinking,
+    ],
+    parameters: [...ClaudeParameters, "thinking_tokens"],
+    tokenizer: LLMTokenizer.Claude,
+  },
+  {
+    name: "Claude 4.5 Sonnet (20250929) v1",
+    id: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+    provider: LLMProvider.AWS,
+    format: LLMFormat.AWSBedrockClaude,
+    flags: [
+      LLMFlags.hasPrefill,
+      LLMFlags.hasImageInput,
+      LLMFlags.hasFirstSystemPrompt,
+      LLMFlags.claudeThinking,
+    ],
+    parameters: [...ClaudeParameters, "thinking_tokens"],
+    tokenizer: LLMTokenizer.Claude,
+  },
+  {
+    name: "Claude 4.1 Opus (20250805) v1",
+    id: "anthropic.claude-opus-4-1-20250805-v1:0",
+    provider: LLMProvider.AWS,
+    format: LLMFormat.AWSBedrockClaude,
+    flags: [
+      LLMFlags.hasPrefill,
+      LLMFlags.hasImageInput,
+      LLMFlags.hasFirstSystemPrompt,
+      LLMFlags.claudeThinking,
+    ],
+    parameters: [...ClaudeParameters, "thinking_tokens"],
+    tokenizer: LLMTokenizer.Claude,
+  },
+  {
+    name: "Claude 4 Opus (20250514) v1",
+    id: "anthropic.claude-opus-4-20250514-v1:0",
+    provider: LLMProvider.AWS,
+    format: LLMFormat.AWSBedrockClaude,
+    flags: [
+      LLMFlags.hasPrefill,
+      LLMFlags.hasImageInput,
+      LLMFlags.hasFirstSystemPrompt,
+      LLMFlags.claudeThinking,
+    ],
+    parameters: [...ClaudeParameters, "thinking_tokens"],
+    tokenizer: LLMTokenizer.Claude,
+  },
+  {
+    name: "Claude 4 Sonnet (20250514) v1",
+    id: "anthropic.claude-sonnet-4-20250514-v1:0",
+    provider: LLMProvider.AWS,
+    format: LLMFormat.AWSBedrockClaude,
+    flags: [
+      LLMFlags.hasPrefill,
+      LLMFlags.hasImageInput,
+      LLMFlags.hasFirstSystemPrompt,
+      LLMFlags.claudeThinking,
+    ],
+    parameters: [...ClaudeParameters, "thinking_tokens"],
+    tokenizer: LLMTokenizer.Claude,
+  },
+  {
+    name: "Claude 3.7 Sonnet (20250219) v1",
+    id: "anthropic.claude-3-7-sonnet-20250219-v1:0",
+    provider: LLMProvider.AWS,
+    format: LLMFormat.AWSBedrockClaude,
+    flags: [
+      LLMFlags.hasPrefill,
+      LLMFlags.hasImageInput,
+      LLMFlags.hasFirstSystemPrompt,
+      LLMFlags.claudeThinking,
+    ],
+    parameters: [...ClaudeParameters, "thinking_tokens"],
+    tokenizer: LLMTokenizer.Claude,
+  },
+  {
+    name: "Claude 3.5 Sonnet (20241022) v2",
+    id: "anthropic.claude-3-5-sonnet-20241022-v2:0",
+    provider: LLMProvider.AWS,
+    format: LLMFormat.AWSBedrockClaude,
+    flags: [
+      LLMFlags.hasPrefill,
+      LLMFlags.hasImageInput,
+      LLMFlags.hasFirstSystemPrompt,
+    ],
+    parameters: ClaudeParameters,
+    tokenizer: LLMTokenizer.Claude,
+  },
+  {
+    name: "Claude 3.5 Sonnet (20240620) v1",
+    id: "anthropic.claude-3-5-sonnet-20240620-v1:0",
+    provider: LLMProvider.AWS,
+    format: LLMFormat.AWSBedrockClaude,
+    flags: [
+      LLMFlags.hasPrefill,
+      LLMFlags.hasImageInput,
+      LLMFlags.hasFirstSystemPrompt,
+    ],
+    parameters: ClaudeParameters,
+    tokenizer: LLMTokenizer.Claude,
+  },
+  {
+    name: "Claude 3 Opus (20240229) v1",
+    id: "anthropic.claude-3-opus-20240229-v1:0",
+    provider: LLMProvider.AWS,
+    format: LLMFormat.AWSBedrockClaude,
+    flags: [
+      LLMFlags.hasPrefill,
+      LLMFlags.hasImageInput,
+      LLMFlags.hasFirstSystemPrompt,
+    ],
+    parameters: ClaudeParameters,
+    tokenizer: LLMTokenizer.Claude,
+  },
+  {
+    name: "Claude 3 Sonnet (20240229) v1",
+    id: "anthropic.claude-3-sonnet-20240229-v1:0",
+    provider: LLMProvider.AWS,
+    format: LLMFormat.AWSBedrockClaude,
+    flags: [
+      LLMFlags.hasPrefill,
+      LLMFlags.hasImageInput,
+      LLMFlags.hasFirstSystemPrompt,
+    ],
+    parameters: ClaudeParameters,
+    tokenizer: LLMTokenizer.Claude,
+  },
+];

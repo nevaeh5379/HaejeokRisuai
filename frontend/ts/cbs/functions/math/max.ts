@@ -1,0 +1,31 @@
+import { CbsFunction, type CbsExecuteParams } from "../../base";
+import type { RegisterCallbackResult } from "../../types";
+
+/**
+ * CBS function `{{max}}`.
+ * `{{max}}` CBS 함수.
+ */
+export class MaxCbsFunction extends CbsFunction {
+  readonly name = "max";
+  readonly alias = [];
+  readonly description = "Returns the largest numeric value from the provided values. Can take array as first argument or multiple arguments. Non-numeric values treated as 0.\n\nUsage:: {{max::5::2::8}} → 8";
+
+  /**
+   * Runs `{{max}}` and returns the result.
+   * `{{max}}` 실행 결과를 반환함.
+   *
+   * @param params - Positional CBS execution tuple `[ctx, str, matcherArg, args, vars]`; only used entries are destructured. 위치 기반 CBS 실행 튜플 `[ctx, str, matcherArg, args, vars]`, 필요한 항목만 구조 분해.
+   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
+   */
+  execute(...[ctx, , , args]: CbsExecuteParams): RegisterCallbackResult {
+      const val = args.length > 1 ? args : ctx.parseArray(args[0]);
+      return Math.max(
+        ...val.map((f) => {
+          const num = Number(f);
+          if (Number.isNaN(num)) return 0;
+
+          return num;
+        }),
+      ).toString();
+    }
+}

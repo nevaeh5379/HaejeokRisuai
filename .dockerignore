@@ -25,9 +25,9 @@ dist-*
 build
 # The patterns above only match the context root. Nested generated output has to
 # be listed explicitly, otherwise it leaks into the image.
-server/node/dist
-server/node/.tsbuild
-packages/*/dist
+backend/runtimes/node/dist
+backend/runtimes/node/.tsbuild
+shared/*/dist
 .wrangler
 .tauri
 __pycache__
@@ -40,8 +40,8 @@ docs
 resources
 
 # Node server documentation and development-only helper scripts
-server/node/scripts
-server/node/*.md
+backend/runtimes/node/scripts
+backend/runtimes/node/*.md
 
 # Test sources and runner configuration are not used by production builds
 **/*.test.*
@@ -66,7 +66,7 @@ save/**
 *.har
 *.gz
 *profile.json*
-server/node/ssl/certificate
+backend/runtimes/node/ssl/certificate
 
 .worktree
 

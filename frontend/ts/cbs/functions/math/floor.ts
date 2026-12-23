@@ -1,0 +1,23 @@
+import { CbsFunction, type CbsExecuteParams } from "../../base";
+import type { RegisterCallbackResult } from "../../types";
+
+/**
+ * CBS function `{{floor}}`.
+ * `{{floor}}` CBS 함수.
+ */
+export class FloorCbsFunction extends CbsFunction {
+  readonly name = "floor";
+  readonly alias = [];
+  readonly description = "Rounds a decimal number down to the nearest integer (floor function). Always rounds towards negative infinity.\n\nUsage:: {{floor::3.9}} → 3";
+
+  /**
+   * Runs `{{floor}}` and returns the result.
+   * `{{floor}}` 실행 결과를 반환함.
+   *
+   * @param params - Positional CBS execution tuple `[ctx, str, matcherArg, args, vars]`; only used entries are destructured. 위치 기반 CBS 실행 튜플 `[ctx, str, matcherArg, args, vars]`, 필요한 항목만 구조 분해.
+   * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
+   */
+  execute(...[, , , args]: CbsExecuteParams): RegisterCallbackResult {
+      return Math.floor(Number(args[0])).toString();
+    }
+}

@@ -14,15 +14,77 @@
 // round-tripping the decoded backup in the real app code path.
 import { deflateSync } from "node:zlib";
 import { Packr } from "msgpackr";
-import { createBackupContainerEntryHeader } from "@risuai/backup-core/containerStream";
-import { LEGACY_DATABASE_ENTRY_NAME } from "@risuai/backup-core/entryPolicy";
-import { LEGACY_COMPRESSED_DATABASE_HEADER_BYTES } from "@risuai/backup-core/legacyHeaders";
+import { createBackupContainerEntryHeader } from "@risuai/backup-core/container/stream";
+import { LEGACY_DATABASE_ENTRY_NAME } from "@risuai/backup-core/container/entryPolicy";
+import { LEGACY_COMPRESSED_DATABASE_HEADER_BYTES } from "@risuai/backup-core/format/legacyHeaders";
 
 export const COMPRESSED_HEADER = Buffer.from(
   LEGACY_COMPRESSED_DATABASE_HEADER_BYTES,
 );
 
 type BackupEntry = { name: string; data: Buffer };
+
+interface FixturePersona {
+  name: string;
+  icon: string;
+  personaPrompt: string;
+  note: string;
+  largePortrait: boolean;
+}
+
+interface FixtureChatMessage {
+  chatId: string;
+  role: string;
+  data: string;
+}
+
+interface FixtureChat {
+  id: string;
+  name: string;
+  message: FixtureChatMessage[];
+  note: string;
+  lastDate: number;
+}
+
+interface FixtureCharacter {
+  chaId: string;
+  type: string;
+  name: string;
+  image: string;
+  firstMessage: string;
+  description: string;
+  personality: string;
+  scenario: string;
+  creatorNotes: string;
+  systemPrompt: string;
+  postHistoryInstructions: string;
+  alternativeGreetings: string[];
+  tags: string[];
+  creator: string;
+  chub: { active: boolean };
+  bias: number[];
+  virtualMemory: { title: string; content: string }[];
+  customScripts: string[];
+  loreBooks: string[];
+  totalChatLore: string[];
+  defaultPrompt: string;
+  utilityPrompt: string;
+  uiDisplayName: string;
+  emotionImages: string[];
+  customBackground: string;
+  dataSource: string;
+  chats: FixtureChat[];
+}
+
+interface FixtureBotPreset {
+  name: string;
+  temperature: number;
+}
+
+interface FixturePromptTemplateEntry {
+  name: string;
+  content: string;
+}
 
 export function frameBackupEntry(entry: BackupEntry): Buffer {
   return Buffer.concat([
@@ -45,13 +107,13 @@ export interface FixtureBackupDatabase {
   customBackground?: string;
   didFirstSetup?: boolean;
   language?: string;
-  personas?: unknown[];
+  personas?: FixturePersona[];
   selectedPersona?: number;
-  characters?: unknown[];
-  characterOrder?: unknown[];
-  botPresets?: unknown[];
+  characters?: FixtureCharacter[];
+  characterOrder?: string[];
+  botPresets?: FixtureBotPreset[];
   botPresetsId?: number;
-  promptTemplate?: unknown[];
+  promptTemplate?: FixturePromptTemplateEntry[];
   mainPrompt?: string;
   jailbreak?: string;
   globalNote?: string;
@@ -168,12 +230,7 @@ export function buildTestLocalBackup(
       },
     ],
     characterOrder: [characterId],
-    botPresets: [
-      { name: "Fixture Preset", temperature: 0.8 } as unknown as Record<
-        string,
-        never
-      >,
-    ],
+    botPresets: [{ name: "Fixture Preset", temperature: 0.8 }],
     botPresetsId: 0,
   };
 
