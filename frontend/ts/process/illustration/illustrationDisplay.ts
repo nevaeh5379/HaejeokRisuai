@@ -31,13 +31,24 @@ function collectIllustrationSlots(
   return slots;
 }
 
-/** Keeps each narrative position stable from an unprepared marker through every generated image. */
-export function illustrationDisplayLayout(
+export type IllustrationBinding = { id: string; index: number };
+
+const EMPTY_BINDINGS: readonly IllustrationBinding[] = [];
+
+/**
+ * Computes display HTML and typed illustration bindings without JSON round-trips.
+ * JSON 직렬화 왕복 없이 표시 HTML과 타입이 지정된 삽화 바인딩을 계산함.
+ *
+ * @param text - Narrative message text. 본문 메시지 텍스트.
+ * @param illustrations - Attached illustration metadata. 첨부된 삽화 메타데이터.
+ * @returns Display text and typed bindings. 표시 텍스트와 타입 바인딩 목록.
+ */
+export function illustrationDisplayLayoutEntries(
   text = "",
   illustrations: Illustration[] = [],
-) {
+): { display: string; bindings: readonly IllustrationBinding[] } {
   if (illustrations.length === 0 && !text.includes("<Illustration>")) {
-    return { display: text, bindings: "[]" };
+    return { display: text, bindings: EMPTY_BINDINGS };
   }
   const slots = collectIllustrationSlots(text, illustrations);
   let display = text;
@@ -48,10 +59,25 @@ export function illustrationDisplayLayout(
       `<span data-risu-illustration="${index}"></span>` +
       display.slice(slot.position + slot.length);
   }
+  const bindings: IllustrationBinding[] = [];
+  for (let index = 0; index < slots.length; index++) {
+    const id = slots[index].id;
+    if (id) bindings.push({ id, index });
+  }
+  return { display, bindings };
+}
+
+/** Keeps each narrative position stable from an unprepared marker through every generated image. */
+export function illustrationDisplayLayout(
+  text = "",
+  illustrations: Illustration[] = [],
+) {
+  const { display, bindings } = illustrationDisplayLayoutEntries(
+    text,
+    illustrations,
+  );
   return {
     display,
-    bindings: JSON.stringify(
-      slots.flatMap((slot, index) => (slot.id ? [{ id: slot.id, index }] : [])),
-    ),
+    bindings: bindings.length === 0 ? "[]" : JSON.stringify(bindings),
   };
 }

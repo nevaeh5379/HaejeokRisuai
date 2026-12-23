@@ -54,7 +54,8 @@ function sameStateFields(
     left.isComment === right.isComment &&
     left.activeStreaming === right.activeStreaming &&
     left.rerollIcon === right.rerollIcon &&
-    isEqual(left.generationInfo, right.generationInfo)
+    (left.generationInfo === right.generationInfo ||
+      isEqual(left.generationInfo, right.generationInfo))
   );
 }
 

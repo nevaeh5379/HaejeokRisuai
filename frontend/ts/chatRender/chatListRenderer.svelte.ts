@@ -44,7 +44,7 @@ const chatInstanceHostSchema = z.object({
 });
 import { chatFoldedStateMessageIndex } from "src/ts/core/globalApi.svelte";
 import { getAbsoluteChatMessageIndex } from "src/ts/chat/chatLoadPages";
-import { illustrationDisplayLayout } from "src/ts/process/illustration/illustrationDisplay";
+import { illustrationDisplayLayoutEntries } from "src/ts/process/illustration/illustrationDisplay";
 import type {
   Message,
   StreamingDisplayOptimizationMode,
@@ -113,8 +113,7 @@ function resolvePerformanceMode(
   const performanceMode = isStreaming
     ? (chatFields?.activeStreamingDisplayOptimizationMode ?? baseMode)
     : baseMode;
-  const activeStreamingIndex =
-    performanceMode !== "off" && isStreaming ? messageCount - 1 : -1;
+  const activeStreamingIndex = isStreaming ? messageCount - 1 : -1;
   return { performanceMode, activeStreamingIndex };
 }
 
@@ -183,6 +182,10 @@ function narrowChatInstance(mounted: object): ChatInstance {
  * @param next - Newly hydrated message object. 새로 불러온 메시지 객체.
  * @returns `true` when all reactive fields match. 모든 반응형 필드가 일치하면 `true`.
  */
+function sameOptionalDeepField<T>(left: T, right: T): boolean {
+  return left === right || isEqual(left, right);
+}
+
 function sameMessagePayload(previous: Message, next: Message): boolean {
   if (previous === next) return true;
   return (
@@ -193,8 +196,8 @@ function sameMessagePayload(previous: Message, next: Message): boolean {
     previous.disabled === next.disabled &&
     previous.time === next.time &&
     previous.isComment === next.isComment &&
-    isEqual(previous.illustrations, next.illustrations) &&
-    isEqual(previous.generationInfo, next.generationInfo)
+    sameOptionalDeepField(previous.illustrations, next.illustrations) &&
+    sameOptionalDeepField(previous.generationInfo, next.generationInfo)
   );
 }
 
@@ -571,8 +574,10 @@ export class ChatListRenderer {
       // Image tokens change on completion/reroll without changing narrative text.
       data: activeStreamingMessage
         ? ""
-        : illustrationDisplayLayout(message.data, message.illustrations)
-            .display,
+        : illustrationDisplayLayoutEntries(
+            message.data,
+            message.illustrations,
+          ).display,
       idx: absoluteIndex,
       scriptIdx: absoluteIndex,
       role: message.role,
