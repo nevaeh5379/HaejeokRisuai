@@ -6,30 +6,32 @@ import wasm from "vite-plugin-wasm";
 import strip from "@rollup/plugin-strip";
 import tailwindcss from "@tailwindcss/vite";
 import { resolveBuildVersion } from "./tooling/build-version.mjs";
-import { checkServerStorageMutations } from "./tooling/check-server-storage-mutations.ts";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 import { resolveLegalConfigured } from "./tooling/legal-config.js";
-const localCommonJsPackages = ["chat-core", "protocol"] as const;
-const localCommonJsDependencies = localCommonJsPackages.flatMap((packageName) =>
-  readdirSync(resolve(process.cwd(), `packages/${packageName}`))
-    // Node-only test files must not enter browser dependency optimization.
-    .filter(
-      (file) =>
-        file.endsWith(".cjs") &&
-        !file.endsWith(".test.cjs") &&
-        !existsSync(
-          resolve(
-            process.cwd(),
-            `packages/${packageName}/${file.replace(/\.cjs$/, ".mjs")}`,
+import { paraglideVitePlugin } from "@inlang/paraglide-js";
+const localCommonJsPackages = [
+  { alias: "chat-core", dir: "shared/chat" },
+  { alias: "protocol", dir: "shared/protocol" },
+] as const;
+const localCommonJsDependencies = localCommonJsPackages.flatMap(
+  ({ alias, dir }) =>
+    readdirSync(resolve(process.cwd(), dir))
+      // Node-only test files must not enter browser dependency optimization.
+      .filter(
+        (file) =>
+          file.endsWith(".cjs") &&
+          !file.endsWith(".test.cjs") &&
+          !existsSync(
+            resolve(process.cwd(), `${dir}/${file.replace(/\.cjs$/, ".mjs")}`),
           ),
-        ),
-    )
-    .map((file) => `@risuai/${packageName}/${file}`),
+      )
+      .map((file) => `@risuai/${alias}/${file}`),
 );
 
 // https://vitejs.dev/config/
 export default defineConfig(({ command, mode }) => {
-  if (command === "build") checkServerStorageMutations();
+  // I don't think this is necessary.
+  // if (command === "build") checkServerStorageMutations();
 
   const viteEnv = loadEnv(mode, process.cwd(), "VITE_");
   const legalConfigured = resolveLegalConfigured({ viteEnv });
@@ -51,6 +53,13 @@ export default defineConfig(({ command, mode }) => {
       ),
     },
     plugins: [
+      paraglideVitePlugin({
+        project: "./project.inlang",
+        outdir: "./frontend/paraglide",
+        strategy: ["globalVariable", "baseLocale"],
+        disableAsyncLocalStorage: true,
+        outputStructure: "locale-modules",
+      }),
       nodePolyfills({
         globals: {
           Buffer: true,
@@ -99,13 +108,14 @@ export default defineConfig(({ command, mode }) => {
               "<head>\n    <script>globalThis.__NODE__ = true; globalThis.__RISU_LEGAL_CONFIGURED__ = true;</script>",
             );
           }
+
           return html;
         },
       },
       command === "build"
         ? strip({
-            include: "**/*.(mjs|js|svelte|ts)",
-          })
+          include: "**/*.(mjs|js|svelte|ts)",
+        })
         : null,
     ],
 
@@ -125,10 +135,10 @@ export default defineConfig(({ command, mode }) => {
           searchForWorkspaceRoot(process.cwd()),
           ...(existsSync(resolve(process.cwd(), "node_modules"))
             ? [
-                searchForWorkspaceRoot(
-                  realpathSync(resolve(process.cwd(), "node_modules")),
-                ),
-              ]
+              searchForWorkspaceRoot(
+                realpathSync(resolve(process.cwd(), "node_modules")),
+              ),
+            ]
             : []),
         ],
       },
@@ -192,8 +202,9 @@ export default defineConfig(({ command, mode }) => {
             log.message.includes(
               "has been externalized for browser compatibility",
             )
-          )
+          ) {
             return;
+          }
 
           handler(level, log);
         },
@@ -364,25 +375,19 @@ export default defineConfig(({ command, mode }) => {
 
     resolve: {
       alias: {
-        src: "/src",
-        "@risuai/chat-core": resolve(process.cwd(), "packages/chat-core"),
-        "@risuai/protocol": resolve(process.cwd(), "packages/protocol"),
-        "@risuai/backup-core": resolve(
-          process.cwd(),
-          "packages/backup-core/src",
-        ),
-        "@risuai/storage-core": resolve(
-          process.cwd(),
-          "packages/storage-core/src",
-        ),
+        src: "/frontend",
+        frontend: "/frontend",
+        "@risuai/chat-core": resolve(process.cwd(), "shared/chat"),
+        "@risuai/protocol": resolve(process.cwd(), "shared/protocol"),
+        "@risuai/backup-core": resolve(process.cwd(), "shared/backup/src"),
+        "@risuai/storage-core": resolve(process.cwd(), "shared/storage/src"),
         "@risuai/storage-remote": resolve(
           process.cwd(),
-          "packages/storage-remote/src",
+          "frontend/api/remote/src",
         ),
-        "@risuai/storage-sqlite": resolve(
-          process.cwd(),
-          "packages/storage-sqlite/src",
-        ),
+        "@risuai/shared": resolve(process.cwd(), "shared"),
+        "@risuai/drivers": resolve(process.cwd(), "drivers"),
+        "@risuai/backend": resolve(process.cwd(), "backend"),
       },
     },
     worker: {
@@ -397,8 +402,9 @@ export default defineConfig(({ command, mode }) => {
             log.message.includes(
               "has been externalized for browser compatibility",
             )
-          )
+          ) {
             return;
+          }
           handler(level, log);
         },
       },

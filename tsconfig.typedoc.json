@@ -1,0 +1,33 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "composite": false
+  },
+  "include": [
+    "frontend/vite-env.d.ts",
+    "frontend/types.d.ts",
+    "frontend/ts/**/*.ts",
+    "frontend/api/**/*.ts",
+    "backend/api/**/*.ts",
+    "backend/runtimes/node/**/*.ts",
+    "backend/runtimes/worker/**/*.ts",
+    "drivers/**/*.ts",
+    "shared/backup/src/**/*.ts",
+    "shared/chat/**/*.ts",
+    "shared/comfyui-workflow/src/**/*.ts",
+    "shared/protocol/**/*.ts",
+    "shared/storage/src/**/*.ts"
+  ],
+  "exclude": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/scripts/**",
+    "**/*.test.ts",
+    "**/*.spec.ts",
+    "frontend/**/web/*.ts",
+    "shared/comfyui-workflow/fixtures/**",
+    "drivers/sqlite/adapters/sqliteWasm.d.ts"
+  ],
+  "references": []
+}

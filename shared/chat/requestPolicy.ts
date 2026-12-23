@@ -1,0 +1,90 @@
+import type { ChatFailureResponse, ChatModelResponse } from "./types.ts";
+
+export interface FailedRequestRetryInput {
+  response: ChatFailureResponse;
+  retryCount: number;
+  requestRetries: number;
+  antiServerOverloads: boolean;
+  fallbackIndex: number;
+  fallbackCount: number;
+}
+
+export interface FailedRequestRetryDecision {
+  action: "retry" | "fallback" | "return";
+  retryCount: number;
+  delayMs: number;
+}
+
+const bannedScriptRegexCache = new Map<string, RegExp>();
+
+function getBannedScriptRegex(set: string): RegExp {
+  let regex = bannedScriptRegexCache.get(set);
+  if (!regex) {
+    regex = new RegExp(`\\p{Script=${set}}`, "gu");
+    bannedScriptRegexCache.set(set, regex);
+  }
+  regex.lastIndex = 0;
+  return regex;
+}
+
+function containsBannedCharacterSet(
+  text: string,
+  bannedCharacterSets: readonly string[] | undefined,
+): boolean {
+  if (!bannedCharacterSets?.length || !text) return false;
+  for (const set of bannedCharacterSets) {
+    const checkRegex = getBannedScriptRegex(set);
+    if (checkRegex.test(text)) return true;
+  }
+  return false;
+}
+
+function shouldFallbackOnBlankResponse(
+  response: ChatModelResponse,
+  fallbackIndex: number,
+  fallbackCount: number,
+  enabled: boolean,
+): boolean {
+  return Boolean(
+    enabled &&
+      response.type === "success" &&
+      fallbackIndex !== fallbackCount - 1 &&
+      response.result.trim() === "",
+  );
+}
+
+function isPluginModel(model: string | undefined): boolean {
+  return model === "custom" || Boolean(model?.startsWith("pluginmodel:::"));
+}
+
+function decideFailedRequestRetry(
+  input: FailedRequestRetryInput,
+): FailedRequestRetryDecision {
+  let retryCount = input.retryCount;
+  const delayMs = input.response.failByServerError ? 1000 : 0;
+  if (input.response.failByServerError && input.antiServerOverloads) {
+    retryCount -= 0.5;
+  }
+
+  retryCount += 1;
+
+  if (retryCount <= input.requestRetries) {
+    return { action: "retry", retryCount, delayMs };
+  }
+
+  const lastFallback = input.fallbackIndex === input.fallbackCount - 1;
+  return {
+    action:
+      lastFallback || isPluginModel(input.response.model)
+        ? "return"
+        : "fallback",
+    retryCount,
+    delayMs,
+  };
+}
+
+export {
+  containsBannedCharacterSet,
+  shouldFallbackOnBlankResponse,
+  decideFailedRequestRetry,
+};

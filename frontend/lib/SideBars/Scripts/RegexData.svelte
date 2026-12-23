@@ -1,0 +1,197 @@
+<script lang="ts">
+    import { XIcon } from "@lucide/svelte";
+    import * as m from "src/paraglide/messages";
+    import { displayController } from "src/ts/chatRender";
+    import { alertConfirm } from "src/ts/gui/alert";
+import type { customscript } from "@risuai/protocol/domain/database.ts";
+    import Check from "../../UI/GUI/CheckInput.svelte";
+    import TextInput from "../../UI/GUI/TextInput.svelte";
+    import TextAreaInput from "../../UI/GUI/TextAreaInput.svelte";
+    import SelectInput from "../../UI/GUI/SelectInput.svelte";
+    import OptionInput from "../../UI/GUI/OptionInput.svelte";
+    import Accordion from "src/lib/UI/Accordion.svelte";
+  import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
+  
+interface Props {
+    value: customscript;
+    onRemove?: () => void;
+    onClose?: () => void;
+    onOpen?: () => void;
+    idx: number;
+  }
+
+  let {
+    value = $bindable(),
+    onRemove = () => {},
+    onClose = () => {},
+    onOpen = () => {},
+    idx
+  }: Props = $props();
+
+    const checkFlagContain = (flag:string, matchFlag:string) => {
+        const effectiveFlag = flag.length === 1
+            ? (value.flag ?? '').replace(/<(.+?)>/g, '')
+            : matchFlag
+        return effectiveFlag.includes(flag)
+    }
+
+    const toggleFlag = (flag:string) => {
+        const currentFlag = value.flag ?? ''
+        console.log(flag, checkFlagContain(flag, currentFlag), currentFlag)
+        if(checkFlagContain(flag, currentFlag)){
+            value.flag = currentFlag.replace(flag, '')
+        }
+        else{
+            value.flag = currentFlag + flag
+        }
+    }
+
+    const getOrder = (flag:string) => {
+        const order = flag.match(/<order (-?\d+)>/)?.[1]
+        if(order === undefined){
+            return 0
+        }
+        return parseInt(order)
+    }
+
+    const changeOrder = (order:number) => {
+        const currentFlag = value.flag ?? ''
+        if(currentFlag.includes('<order')){
+            value.flag = currentFlag.replace(/<order (-?\d+)>/, `<order ${order}>`)
+        }
+        else{
+            value.flag = currentFlag + `<order ${order}>`
+        }
+    }
+
+    const flags: [string, string][] = [
+        //Vanila JS flags
+        ['Global (g)', 'g'],
+        ['Case Insensitive (i)', 'i'],
+        ['Multi Line (m)', 'm'],
+        ['Unicode (u)', 'u'],
+        ['Dot All (s)', 's'],
+
+        //Custom flags
+        ['Move Top', '<move_top>'],
+        ['Move Bottom', '<move_bottom>'],
+        ['Repeat Back', '<repeat_back>'],
+        ['IN CBS Parsing', '<cbs>'],
+        ['No Newline Subfix', '<no_end_nl>'],
+    ]
+
+    let open = $state(false)
+</script>
+
+<div class="w-full flex flex-col pt-2 mt-2 border-t border-t-selected first:pt-0 first:mt-0 first:border-0" data-risu-idx={idx}>
+    <div class="flex items-center transition-colors w-full ">
+        <button class="endflex valuer border-borderc" onclick={() => {
+            open = !open
+            if(open){
+                onOpen()
+            }
+            else{
+                onClose()
+            }
+        }}>
+            <span>{value.comment.length === 0 ? 'Unnamed Script' : value.comment}</span>
+        </button>
+        <button class="valuer" onclick={async () => {
+            const d = await alertConfirm(m.removeConfirm() + value.comment)
+            if(d){
+                if(!open){
+                    onClose()
+                }
+                onRemove()
+            }
+        }}>
+            <XIcon />
+        </button>
+    </div>
+    {#if open}
+        <div class="seperator p-2">
+            <span class="text-textcolor mt-6">{m.name()}</span>
+            <TextInput size="sm" bind:value={value.comment} onchange={() => {
+                displayController.reload()
+            }} />
+            <span class="text-textcolor mt-4">Modification Type</span>
+            <SelectInput bind:value={value.type} onchange={() => {
+                displayController.reload()
+            }}>
+                <OptionInput value="editinput">{m.editInput()}</OptionInput>
+                <OptionInput value="editoutput">{m.editOutput()}</OptionInput>
+                <OptionInput value="editprocess">{m.editProcess()}</OptionInput>
+                <OptionInput value="editdisplay">{m.editDisplay()}</OptionInput>
+                <OptionInput value="edittrans">{m.editTranslationDisplay()}</OptionInput>
+                <OptionInput value="disabled">{m.disabled()}</OptionInput>
+            </SelectInput>
+            <span class="text-textcolor mt-6">IN:</span>
+            <TextInput size="sm" bind:value={value.in} />
+            <span class="text-textcolor mt-6">OUT:</span>
+            <TextAreaInput highlight autocomplete="off" size="sm" bind:value={value.out} onInput={() => {
+                displayController.reload()
+            }} />
+            {#if value.ableFlag}
+                <!-- <span class="text-textcolor mt-6">FLAG:</span>
+                <TextInput size="sm" bind:value={value.flag} /> -->
+                <Accordion styled name="FLAGS">
+                    <span class="text-textcolor mt-3">Normal Flag</span>
+                    <div class="grid w-full grid-cols-2 rounded-md border border-darkborderc">
+                        {#each flags as flag, i (flag[1])}
+                            <button class="w-full bg-darkbg border-darkborderc text-sm py-1"
+                                class:border-r-1={i % 2 === 0}
+                                class:border-b-1={i < flags.length - 2}
+                                class:text-textcolor2={!checkFlagContain(flag[1], value.flag ?? '')}
+                                class:text-textcolor={checkFlagContain(flag[1], value.flag ?? '')}
+                                onclick={() => {
+                                    toggleFlag(flag[1])
+                                }}
+                            >
+                                <span>{flag[0]}</span>
+                                </button>     
+                        {/each}
+                    </div>
+
+                    <span class="text-textcolor mt-3">Order Flag</span>
+                    <NumberInput value={getOrder(value.flag ?? '')} onChange={(e: Event & {
+                        currentTarget: EventTarget & HTMLInputElement;
+                    })=>{
+                        changeOrder(parseInt(e.currentTarget.value))
+                    }} />
+                    
+                </Accordion>
+            {/if}
+            <div class="flex items-center mt-4">
+                <Check bind:check={value.ableFlag} onChange={() => {
+                    if(!value.flag){
+                        value.flag = 'g'
+                    }
+                }}/>
+                <span>Custom Flag</span>
+            </div>
+       </div>
+    {/if}
+</div>
+
+<style>
+    .valuer:hover{
+        color: rgba(16, 185, 129, 1);
+        cursor: pointer;
+    }
+
+    .endflex{
+        display: flex;
+        flex-grow: 1;
+        cursor: pointer;
+    }
+
+    .seperator{
+        border: none;
+        outline: 0;
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        margin-bottom: 0.5rem;
+    }
+    
+</style>

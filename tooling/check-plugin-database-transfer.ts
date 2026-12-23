@@ -113,6 +113,17 @@ export async function check(mode: "legacy" | "transfer") {
 );
 
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+/** Shape returned by the sandboxed `check()` fixture for both bridge modes. */
+interface DatabaseBridgeCheckResult {
+  messages: number;
+  graph: boolean;
+  native: boolean;
+  selections: boolean;
+  detached: boolean;
+  save: boolean;
+  stream: boolean;
+  failure: boolean;
+}
 try {
   const output = await build({
     configFile: false,
@@ -134,7 +145,7 @@ try {
     "No browser fixture bundle generated",
   );
   browser = await chromium.launch();
-  const results: unknown[] = [];
+  const results: DatabaseBridgeCheckResult[] = [];
   for (const mode of ["legacy", "transfer"]) {
     const page = await browser.newPage();
     const pageErrors: Error[] = [];
