@@ -365,13 +365,17 @@ async function refreshCharacters(
  * Refreshes chat views for affected chats that are not generating locally.
  * 로컬에서 생성 중이 아닌 영향을 받은 채팅 뷰를 새로고침함.
  *
+ * @param change - Incoming database change event. 수신된 데이터베이스 변경 이벤트.
  * @param analysis - Analyzed change fields. 분석된 변경 필드.
  */
-async function refreshChats(analysis: ChangeAnalysis): Promise<void> {
+async function refreshChats(
+  change: DatabaseChangeEvent,
+  analysis: ChangeAnalysis,
+): Promise<void> {
   const refreshableChatIds = analysis.chatIds.filter(
     (chatId) => !isLocalChatGenerationActive(chatId),
   );
-  if (refreshableChatIds.length === 0) return;
+  if (refreshableChatIds.length === 0 && !change.chatsChanged) return;
   await notifyStorageChangedAsync("chat");
   const activeChatId = activeSelection.chatId;
   if (activeChatId && refreshableChatIds.includes(activeChatId)) {
@@ -396,7 +400,7 @@ async function applyDatabaseChange(
   await refreshDomains(analysis);
   await refreshPlugins(change, analysis);
   await refreshCharacters(change, analysis);
-  await refreshChats(analysis);
+  await refreshChats(change, analysis);
 }
 
 /**

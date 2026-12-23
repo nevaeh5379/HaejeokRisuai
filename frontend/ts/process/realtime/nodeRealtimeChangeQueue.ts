@@ -132,6 +132,13 @@ function mergeBooleanFields(
   if (charactersChanged !== undefined) {
     merged.charactersChanged = charactersChanged;
   }
+  const chatsChanged = mergeBooleanField(
+    existing.chatsChanged,
+    incoming.chatsChanged,
+  );
+  if (chatsChanged !== undefined) {
+    merged.chatsChanged = chatsChanged;
+  }
   const rootChanged = mergeBooleanField(
     existing.rootChanged,
     incoming.rootChanged,

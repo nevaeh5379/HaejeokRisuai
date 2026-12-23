@@ -60,6 +60,31 @@ function character(characterId: string | null, action: string): StorageMutation 
 }
 
 /**
+ * Character-and-chat-scoped event helper for mutations that affect a
+ * character's chat list or chat folders.
+ * 캐릭터의 채팅 목록이나 채팅 폴더에 영향을 주는 변경용 캐릭터·채팅 범위 이벤트 도우미.
+ *
+ * @param characterId - Owning character ID. 소유 캐릭터 ID.
+ * @param action - Realtime action label. 실시간 액션 이름.
+ * @param chatId - Optional created or affected chat ID. 생성되거나 영향받은 선택적 채팅 ID.
+ * @returns Realtime mutation event. 실시간 변경 이벤트.
+ */
+function characterChats(
+  characterId: string | null,
+  action: string,
+  chatId?: string | null,
+): StorageMutation {
+  if (!characterId) return { action, replaceAll: true };
+  return {
+    action,
+    characterIds: [characterId],
+    charactersChanged: true,
+    chatsChanged: true,
+    ...(chatId ? { chatIds: [chatId] } : {}),
+  };
+}
+
+/**
  * Describers keyed by `<domain>.<method>`.
  *
  * Only writes expressible in the realtime contract appear here; reads and
@@ -105,18 +130,18 @@ const DESCRIBERS: Readonly<Record<string, MutationDescriber | undefined>> = {
   "prompt.update": () => ({ action: "prompt-update", rootChanged: true }),
 
   "chat.create": (call) =>
-    character(idAt(call, 0), "chat-create"),
+    characterChats(idAt(call, 0), "chat-create", resultIdAt(call)),
   "chat.update": (call) => chat(idAt(call, 0), "chat-update"),
   "chat.delete": (call) => chat(idAt(call, 0), "chat-delete"),
   "chat.move": (call) => chat(idAt(call, 0), "chat-move"),
   "chat.folder.create": (call) =>
-    character(idAt(call, 0), "chat-folder-create"),
+    characterChats(idAt(call, 0), "chat-folder-create"),
   "chat.folder.update": (call) =>
-    character(idAt(call, 0), "chat-folder-update"),
+    characterChats(idAt(call, 0), "chat-folder-update"),
   "chat.folder.delete": (call) =>
-    character(idAt(call, 0), "chat-folder-delete"),
+    characterChats(idAt(call, 0), "chat-folder-delete"),
   "chat.folder.move": (call) =>
-    character(idAt(call, 0), "chat-folder-move"),
+    characterChats(idAt(call, 0), "chat-folder-move"),
 
   "message.save": (call) => chat(idAt(call, 0), "message-save"),
   "message.delete": (call) => chat(idAt(call, 0), "message-delete"),

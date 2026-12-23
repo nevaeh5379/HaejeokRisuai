@@ -1,4 +1,5 @@
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+import type { SqlCommit } from "./sqlCommit";
 import { z } from "zod";
 import { beginSave } from "./saveActivity.svelte";
 import {
@@ -19,6 +20,7 @@ import { getLogger } from "@logtape/logtape";
 
 let storageSingleton: ISqlStorage | null = null;
 let storageCreationPromise: Promise<ISqlStorage> | null = null;
+let storageEventBridgeUnsubscribers: Array<() => void> = [];
 
 const logger = getLogger(["haejeok", "storage"]);
 
@@ -57,7 +59,7 @@ const androidE2ERemoteEnvSchema = z.object({
  * 저장 활동을 추적하고 도메인 무효화를 알리면서 저장소 변경 작업을 실행함.
  */
 async function runTrackedMutation<T>(
-  domain: StorageDomain,
+  domain: StorageDomain | readonly StorageDomain[],
   method: string,
   run: () => Promise<T>,
   settingKey?: string,
@@ -65,16 +67,188 @@ async function runTrackedMutation<T>(
   const finish = beginSave();
   try {
     const result = await run();
-    logger.debug("SQL mutation: {domain}.{method}", { domain, method });
-    if (domain === "setting" && settingKey !== undefined) {
+    const domains = typeof domain === "string" ? [domain] : domain;
+    logger.debug("SQL mutation: {domain}.{method}", {
+      domain: domains.join(","),
+      method,
+    });
+    if (
+      domains.length === 1 &&
+      domains[0] === "setting" &&
+      settingKey !== undefined
+    ) {
       notifySettingChanged(settingKey);
     } else {
-      notifyStorageChanged(domain);
+      notifyStorageChanged(...domains);
     }
     return result;
   } finally {
     finish();
   }
+}
+
+/**
+ * Checks whether an optional collection has at least one entry.
+ * 선택적 컬렉션에 항목이 하나 이상 있는지 확인함.
+ *
+ * @param items - Optional sized collection to inspect. 확인할 선택적 컬렉션.
+ * @returns True when non-empty. 비어 있지 않으면 true.
+ */
+function hasItems(items: { readonly length: number } | undefined): boolean {
+  return (items?.length ?? 0) > 0;
+}
+
+/**
+ * Checks whether an ordered collection section in a `SqlCommit` carries any mutations.
+ * `SqlCommit`의 정렬 가능한 컬렉션 섹션에 변경 사항이 있는지 확인함.
+ *
+ * @param section - Optional commit section. 선택적 커밋 섹션.
+ * @returns True when the section mutates storage. 저장소를 변경하면 true.
+ */
+function hasSectionMutation(
+  section:
+    | {
+        readonly upserts: { readonly length: number };
+        readonly deletes: { readonly length: number };
+        readonly order?: { readonly length: number };
+        readonly activeId?: string;
+        readonly scripts?: { readonly length: number };
+        readonly enabled?: { readonly length: number };
+      }
+    | undefined,
+): boolean {
+  if (!section) return false;
+  return (
+    hasItems(section.upserts) ||
+    hasItems(section.deletes) ||
+    section.order !== undefined ||
+    section.activeId !== undefined ||
+    hasItems(section.scripts) ||
+    hasItems(section.enabled)
+  );
+}
+
+/**
+ * Checks whether a `SqlCommit` mutates character records or ordering.
+ * `SqlCommit`이 캐릭터 레코드나 순서를 변경하는지 확인함.
+ *
+ * @param commit - Committed SQL batch payload. 커밋된 SQL 배치 페이로드.
+ * @returns True when the character domain changed. 캐릭터 도메인이 변경되었으면 true.
+ */
+function hasCharacterCommitMutation(commit: SqlCommit): boolean {
+  return (
+    hasItems(commit.characters) ||
+    hasItems(commit.characterTouches) ||
+    commit.characterIds !== undefined ||
+    hasItems(commit.characterDeletes)
+  );
+}
+
+/**
+ * Checks whether a `SqlCommit` mutates plugin custom storage entries.
+ * `SqlCommit`이 플러그인 커스텀 저장소 항목을 변경하는지 확인함.
+ *
+ * @param commit - Committed SQL batch payload. 커밋된 SQL 배치 페이로드.
+ * @returns True when plugin custom storage changed. 플러그인 커스텀 저장소가 변경되었으면 true.
+ */
+function hasPluginStorageCommitMutation(commit: SqlCommit): boolean {
+  const storage = commit.pluginStorage;
+  if (!storage) return false;
+  return Boolean(
+    storage.clear || hasItems(storage.upserts) || hasItems(storage.deletes),
+  );
+}
+
+/**
+ * Collects all non-setting storage domains affected by a `SqlCommit`.
+ * `SqlCommit`의 영향을 받는 비설정 저장소 도메인을 모두 수집함.
+ *
+ * @param commit - Committed SQL batch payload. 커밋된 SQL 배치 페이로드.
+ * @returns Affected storage domains. 영향받은 저장소 도메인 목록.
+ */
+function collectCommitDomains(commit: SqlCommit): StorageDomain[] {
+  const predicates: ReadonlyArray<readonly [StorageDomain, boolean]> = [
+    ["authorNote", hasItems(commit.authorNotes)],
+    ["character", hasCharacterCommitMutation(commit)],
+    [
+      "chat",
+      hasItems(commit.chats) ||
+        hasItems(commit.chatManifests) ||
+        hasItems(commit.chatDeletes),
+    ],
+    [
+      "message",
+      hasItems(commit.messages) ||
+        hasItems(commit.messageManifests) ||
+        hasItems(commit.messageDeletes),
+    ],
+    ["pluginCustomStorage", hasPluginStorageCommitMutation(commit)],
+    ["preset", hasSectionMutation(commit.presets)],
+    ["module", hasSectionMutation(commit.modules)],
+    ["plugin", hasSectionMutation(commit.plugins)],
+  ];
+  return predicates
+    .filter(([, changed]) => changed)
+    .map(([domain]) => domain);
+}
+
+/**
+ * Broadcasts storage invalidations for all domains touched by a `SqlCommit`.
+ * `SqlCommit`이 변경한 모든 도메인에 대해 저장소 무효화 알림을 전파함.
+ *
+ * @param commit - Committed SQL batch payload. 커밋된 SQL 배치 페이로드.
+ */
+function notifyCommitChanged(commit: SqlCommit): void {
+  if (commit.replaceAll) {
+    notifyAllStorageChanged();
+    return;
+  }
+
+  const rootKeys = [
+    ...commit.root.upserts.map((item) => item.key),
+    ...commit.root.deletes,
+  ];
+  if (rootKeys.length > 0) {
+    notifySettingChanged(...rootKeys);
+  }
+  const domains = collectCommitDomains(commit);
+  if (domains.length > 0) {
+    notifyStorageChanged(...domains);
+  }
+}
+
+/**
+ * Wraps `inner.commit` with save activity tracking and domain invalidation.
+ * `inner.commit`을 저장 활동 추적 및 도메인 무효화 알림으로 감쌈.
+ *
+ * @param inner - Underlying SQL storage backend. 하위 SQL 저장소 백엔드.
+ * @returns Tracked commit handler. 추적 기능이 적용된 커밋 핸들러.
+ */
+function wrapRootCommit(inner: ISqlStorage): ISqlStorage["commit"] {
+  return async (commit) => {
+    const finish = beginSave();
+    try {
+      const result = await inner.commit(commit);
+      logger.debug("SQL mutation: root.commit ({action})", {
+        action: commit.action ?? "sync",
+      });
+      notifyCommitChanged(commit);
+      return result;
+    } finally {
+      finish();
+    }
+  };
+}
+
+/**
+ * Detaches storage-event bridge listeners bound to the previous storage backend.
+ * 이전 저장소 백엔드에 연결된 저장소 이벤트 브리지 리스너를 해제함.
+ */
+function releaseStorageEventBridge(): void {
+  for (const unsubscribe of storageEventBridgeUnsubscribers) {
+    unsubscribe();
+  }
+  storageEventBridgeUnsubscribers = [];
 }
 
 /**
@@ -294,7 +468,7 @@ function wrapRecordDomains(
       create: (input) =>
         runTrackedMutation("branch", "create", () => branch.create(input)),
       activate: (chatId, branchId) =>
-        runTrackedMutation("branch", "activate", () =>
+        runTrackedMutation(["branch", "chat"], "activate", () =>
           branch.activate(chatId, branchId),
         ),
     },
@@ -406,13 +580,16 @@ function withOptionalInitErrorReader(
  * @param inner - Underlying SQL storage driver/RPC client.
  */
 function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
+  releaseStorageEventBridge();
   const parsedInvalidator = cacheInvalidatorSchema.safeParse(inner);
   if (parsedInvalidator.success) {
     const invalidate = parsedInvalidator.data.invalidateReadCache;
     for (const domain of STORAGE_DOMAINS) {
-      onStorageChanged(domain, (changedKey) => {
-        Reflect.apply(invalidate, inner, [domain, changedKey]);
-      });
+      storageEventBridgeUnsubscribers.push(
+        onStorageChanged(domain, (changedKey) => {
+          Reflect.apply(invalidate, inner, [domain, changedKey]);
+        }),
+      );
     }
   }
 
@@ -431,7 +608,7 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
     close: () => inner.close(),
     getStorageSyncSummary: () => inner.getStorageSyncSummary(),
     exportSnapshot: () => inner.exportSnapshot(),
-    commit: (commit) => inner.commit(commit),
+    commit: wrapRootCommit(inner),
     replace: async (database, onProgress) => {
       const finish = beginSave();
       try {
@@ -595,12 +772,14 @@ export function getSqlStorageSync(): ISqlStorage {
  * after configuring SQL on the Node server).
  */
 export function resetSqlStorage(): void {
+  releaseStorageEventBridge();
   releaseStorageReadCaches();
   storageSingleton = null;
 }
 
 export function setSqlStorageForTesting(storage: ISqlStorage | null): void {
   if (!storage) {
+    releaseStorageEventBridge();
     releaseStorageReadCaches();
     storageSingleton = null;
     return;

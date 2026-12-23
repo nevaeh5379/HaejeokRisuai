@@ -119,7 +119,7 @@
   const sharedChatSettings = $derived(mergeChatSettings(sharedSettingsQuery.data));
   const sharedChatBodySettings = $derived(mergeChatBodySettings(sharedSettingsQuery.data));
   const activeCharacterQuery = createSqlQuery({ domains: ["character"], query: readActiveCharacter, cache: activeCharacterSqlCache() });
-  const activeChatQuery = createSqlQuery({ domains: ["chat"], query: readActiveChat, cache: activeChatSqlCache() });
+  const activeChatQuery = createSqlQuery({ domains: ["chat", "branch"], query: readActiveChat, cache: activeChatSqlCache() });
   setChatScreenContext({
     get character() { return activeCharacterQuery.data ?? null; },
     get chat() { return activeChatQuery.data ?? null; },
