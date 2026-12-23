@@ -47,8 +47,6 @@ type PreparedScript = {
   reg: RegExp;
 };
 
-const dreg = /{{data}}/g;
-
 function getOptionalRecord<T>(
   record: Record<string, T>,
   key: string,
@@ -88,7 +86,9 @@ function scriptHasMoveAction(pscript: PScript, outScript: string): boolean {
 }
 
 function prepareOutScript(script: customscript, pscript: PScript): string {
-  let outScript = script.out.replaceAll("$n", "\n").replace(dreg, "$&");
+  let outScript = script.out.includes("$n")
+    ? script.out.replaceAll("$n", "\n")
+    : script.out;
   if (outScript.endsWith(">") && !pscript.actions.includes("no_end_nl")) {
     outScript += "\n";
   }
@@ -339,15 +339,14 @@ async function executeActionScript(
   }
 }
 
-export async function executeScript(
+export function executeScript(
   pscript: PScript,
   state: ScriptRunState,
-): Promise<void> {
+): void | Promise<void> {
   const prepared = prepareScript(pscript, state);
   if (!prepared) return;
   if (prepared.outScript.startsWith("@@") || pscript.actions.length > 0) {
-    await executeActionScript(prepared, state);
-    return;
+    return executeActionScript(prepared, state);
   }
   applyReplacement(prepared.outScript, prepared.reg, state);
 }

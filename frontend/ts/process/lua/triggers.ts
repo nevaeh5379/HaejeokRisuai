@@ -87,6 +87,7 @@ function applyEditResult(
   result: unknown,
 ): string | OpenAIChat[] {
   if (result === undefined || result === null) return current;
+  if (typeof result === "string") return result;
   const parsed = editResultSchema.safeParse(result);
   return parsed.success ? parsed.data : current;
 }
@@ -113,9 +114,63 @@ function normalizeEditMode(mode: string): string | null {
   }
 }
 
+type CachedRawTriggerPair = {
+  lowLevelTrue?: RunnableTrigger | null;
+  lowLevelFalse?: RunnableTrigger | null;
+};
+
+const rawTriggerObjectCache = new WeakMap<object, CachedRawTriggerPair>();
+const rawTriggerStringCache = new Map<string, RunnableTrigger | null>();
+const MAX_RAW_TRIGGER_STRING_CACHE = 128;
+
+function parseRawTriggerString(
+  raw: string,
+  lowLevelAccess: boolean,
+): RunnableTrigger | null {
+  const cacheKey = `${lowLevelAccess ? "1" : "0"}:${raw}`;
+  if (rawTriggerStringCache.has(cacheKey)) {
+    return rawTriggerStringCache.get(cacheKey) ?? null;
+  }
+  let parsed: RunnableTrigger | null = null;
+  try {
+    const json: unknown = JSON.parse(raw);
+    const checked = rawTriggerSchema.safeParse(json);
+    if (checked.success) parsed = { ...checked.data, lowLevelAccess };
+  } catch {
+    parsed = null;
+  }
+  if (rawTriggerStringCache.size >= MAX_RAW_TRIGGER_STRING_CACHE) {
+    const oldest = rawTriggerStringCache.keys().next().value;
+    if (oldest !== undefined) rawTriggerStringCache.delete(oldest);
+  }
+  rawTriggerStringCache.set(cacheKey, parsed);
+  return parsed;
+}
+
+function parseRawTriggerObject(
+  raw: object,
+  lowLevelAccess: boolean,
+): RunnableTrigger | null {
+  const existing = rawTriggerObjectCache.get(raw);
+  const cached = lowLevelAccess
+    ? existing?.lowLevelTrue
+    : existing?.lowLevelFalse;
+  if (cached !== undefined) return cached;
+
+  const checked = rawTriggerSchema.safeParse(raw);
+  const parsed = checked.success ? { ...checked.data, lowLevelAccess } : null;
+  const entry = existing ?? {};
+  if (lowLevelAccess) entry.lowLevelTrue = parsed;
+  else entry.lowLevelFalse = parsed;
+  rawTriggerObjectCache.set(raw, entry);
+  return parsed;
+}
+
 /**
- * Parses a raw trigger script object from persistence or JSON at the boundary.
- * 저장소 또는 JSON의 원본 트리거 스크립트 객체를 경계에서 해석함.
+ * Parses a raw trigger script object from persistence or JSON at the boundary,
+ * memoizing parsed entries by object identity or bounded JSON string key.
+ * 저장소 또는 JSON의 원본 트리거 스크립트 객체를 경계에서 해석하며,
+ * 객체 식별자 또는 상한 JSON 문자열 키로 결과를 메모이제이션함.
  *
  * @param raw - Raw trigger value. 원본 트리거 값.
  * @param lowLevelAccess - Access level to enforce on the parsed trigger. 해석된 트리거에 적용할 접근 수준.
@@ -125,18 +180,11 @@ function parseRawTrigger(
   raw: unknown,
   lowLevelAccess: boolean,
 ): RunnableTrigger | null {
-  let value: unknown = raw;
-  if (typeof value === "string") {
-    try {
-      const parsed: unknown = JSON.parse(value);
-      value = parsed;
-    } catch {
-      return null;
-    }
+  if (typeof raw === "string") return parseRawTriggerString(raw, lowLevelAccess);
+  if (typeof raw === "object" && raw !== null) {
+    return parseRawTriggerObject(raw, lowLevelAccess);
   }
-  const parsed = rawTriggerSchema.safeParse(value);
-  if (!parsed.success) return null;
-  return { ...parsed.data, lowLevelAccess };
+  return null;
 }
 
 /**
@@ -301,6 +349,7 @@ async function loadEditTriggerRuntime(
   char: TriggerCharacter,
   chatTarget: ChatExecutionTarget | undefined,
   preloadedModules: readonly RisuModule[] | undefined,
+  readOnlyChat: boolean,
 ): Promise<{ triggers: RunnableTrigger[]; chat?: Chat } | null> {
   if (preloadedModules !== undefined) {
     const rawCandidates = collectTriggers(
@@ -318,7 +367,7 @@ async function loadEditTriggerRuntime(
     if (!hasLuaTriggerEffect(triggers)) return null;
     const chat =
       !chatTarget || activeSelection.chatId === chatTarget.chatId
-        ? await getActiveChatView()
+        ? await getActiveChatView(undefined, { readOnly: readOnlyChat })
         : undefined;
     return { triggers, chat };
   }
@@ -333,7 +382,7 @@ async function loadEditTriggerRuntime(
   if (!hasLuaTriggerEffect(triggers)) return null;
   const chat =
     !chatTarget || activeSelection.chatId === chatTarget.chatId
-      ? await getActiveChatView()
+      ? await getActiveChatView(undefined, { readOnly: readOnlyChat })
       : undefined;
   return { triggers, chat };
 }
@@ -382,6 +431,7 @@ export async function runLuaEditTrigger(
       char,
       chatTarget,
       preloadedModules,
+      normalizedMode === "editDisplay",
     );
     if (!runtime) return content;
     for (const trigger of runtime.triggers) {

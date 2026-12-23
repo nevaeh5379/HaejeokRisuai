@@ -1,9 +1,9 @@
 import { v4 } from "uuid";
 import { z } from "zod";
-import { AuthorNoteError } from "@risuai/protocol/src/authorNotes.ts";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import { getCachedAuthorNote } from "src/ts/storage/sql/character/authorNoteCache.svelte";
 import { NoteSource } from "../../chat/authorNote";
 import { getChatVar, setChatVar } from "../../parser/chatVar.svelte";
 import { commitChatMessages } from "../../storage/sql/messagePersistence";
@@ -17,6 +17,7 @@ import { createScriptingApiContext, loadChatFields } from "./helpers";
 import { luaCodeWrapper } from "./wrapper";
 import { registerScriptingApis } from "./functions";
 import type {
+  CachedLuaCallable,
   Chat,
   DeclareApiFn,
   RunScriptedArg,
@@ -35,7 +36,7 @@ const luaFunctionSchema = z.function({
   output: z.unknown(),
 });
 
-type LuaCallable = z.infer<typeof luaFunctionSchema>;
+type LuaCallable = CachedLuaCallable;
 
 export type VariableAccessors = {
   setVar: NonNullable<RunScriptedArg["setVar"]>;
@@ -111,19 +112,9 @@ async function prepareAuthorNoteState(
   if (!chat) return;
   const source = NoteSource.get(chat);
   if (source.mode !== "global") return;
-  const noteId = source.noteId;
-  try {
-    const fields = await sql.authorNote.read(noteId);
-    engineState.authorNote = sql.authorNote.ref(noteId);
-    engineState.authorNoteRaw = fields.content;
-  } catch (error) {
-    if (error instanceof AuthorNoteError && error.code === "missing") {
-      engineState.authorNote = null;
-      engineState.authorNoteRaw = "";
-    } else {
-      throw error;
-    }
-  }
+  const cached = await getCachedAuthorNote(source.noteId, sql);
+  engineState.authorNote = cached.note;
+  engineState.authorNoteRaw = cached.fields?.content ?? "";
 }
 
 /**
@@ -168,8 +159,8 @@ export async function ensureEngineInitialized(
   code: string,
 ): Promise<void> {
   if (code === engineState.code) return;
-  console.log("Creating new Lua engine for mode:", mode);
   engineState.engine?.global.close();
+  engineState.cachedCallables?.clear();
   engineState.code = code;
   engineState.engine = await getLuaFactory().createEngine({
     injectObjects: true,
@@ -183,7 +174,6 @@ export async function ensureEngineInitialized(
     declareAPI,
     createScriptingApiContext(engineState, mode),
   );
-  console.log("Running Lua code:", code);
   await engineState.engine.doString(luaCodeWrapper(code));
   engineState.code = code;
 }
@@ -231,12 +221,22 @@ export function revokeAccessKey(accessKey: string): void {
  * @returns Validated callable, or null when missing. 검증된 호출 가능 함수, 없으면 null.
  */
 function getLuaCallable(
+  engineState: ScriptingEngineState,
   engine: NonNullable<ScriptingEngineState["engine"]>,
   name: string,
 ): LuaCallable | null {
+  const cache = engineState.cachedCallables;
+  if (cache && cache.has(name)) {
+    return cache.get(name) ?? null;
+  }
   const value: unknown = engine.global.get(name);
   const parsed = luaFunctionSchema.safeParse(value);
-  return parsed.success ? parsed.data : null;
+  const resolved = parsed.success ? parsed.data : null;
+  if (!engineState.cachedCallables) {
+    engineState.cachedCallables = new Map();
+  }
+  engineState.cachedCallables.set(name, resolved);
+  return resolved;
 }
 
 /**
@@ -261,9 +261,10 @@ function handlerNameForMode(mode: string): string {
  * @returns Decoded listener result. 디코딩된 리스너 결과.
  */
 async function invokeEditMode(
+  engineState: ScriptingEngineState,
   invocation: InvocationContext,
 ): Promise<unknown> {
-  const func = getLuaCallable(invocation.engine, "callListenMain");
+  const func = getLuaCallable(engineState, invocation.engine, "callListenMain");
   if (!func) return undefined;
   const directString = invocation.mode === "editDisplay";
   const value = directString
@@ -294,10 +295,14 @@ async function invokeEditMode(
  * @returns Handler return value, or undefined when missing. 핸들러 반환값, 없으면 undefined.
  */
 async function invokeEngineMode(
+  engineState: ScriptingEngineState,
   invocation: InvocationContext,
 ): Promise<unknown> {
-  if (EDIT_MODES.has(invocation.mode)) return await invokeEditMode(invocation);
+  if (EDIT_MODES.has(invocation.mode)) {
+    return await invokeEditMode(engineState, invocation);
+  }
   const func = getLuaCallable(
+    engineState,
     invocation.engine,
     handlerNameForMode(invocation.mode),
   );
@@ -331,7 +336,7 @@ export async function runEngineInvocation(
   if (!engine) return undefined;
   let res: unknown;
   try {
-    res = await invokeEngineMode({
+    res = await invokeEngineMode(execution.engineState, {
       engine,
       mode: execution.mode,
       accessKey,

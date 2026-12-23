@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { parseScripts } from "src/ts/process/scripts/scriptExecution";
 import { illustrationDisplayLayout } from "src/ts/process/illustration/illustrationDisplay";
+import {
+  acquireScriptingEngineState,
+  ScriptingEngines,
+} from "src/ts/process/lua/engine";
 import type { customscript } from "@risuai/protocol/domain/database.ts";
 
 describe("scriptExecution parseScripts memoization and illustration fast-path", () => {
@@ -41,5 +45,15 @@ describe("scriptExecution parseScripts memoization and illustration fast-path", 
   it("returns plain text immediately from illustrationDisplayLayout when no markers or illustrations exist", () => {
     const result = illustrationDisplayLayout("Hello world");
     expect(result).toEqual({ display: "Hello world", bindings: "[]" });
+  });
+
+  it("shares a single pooled Lua engine state across edit modes for the same script", () => {
+    ScriptingEngines.clear();
+    const code = "function onOutput() end";
+    const displayState = acquireScriptingEngineState("editDisplay", code);
+    const outputState = acquireScriptingEngineState("editOutput", code);
+    expect(outputState).toBe(displayState);
+    expect(ScriptingEngines.size).toBe(1);
+    ScriptingEngines.clear();
   });
 });

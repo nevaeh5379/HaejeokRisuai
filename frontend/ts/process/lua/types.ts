@@ -18,8 +18,14 @@ export type ScriptingCharacterInput = CharacterRuntimeFields;
 
 export type ResolvedScriptingCharacter = CharacterRuntimeFields;
 
+export type CachedLuaCallable = (
+  ...args: Array<string | OpenAIChat[]>
+) => unknown;
+
 export interface ScriptingEngineState {
   code?: string;
+  activeMode?: string;
+  cachedCallables?: Map<string, CachedLuaCallable | null>;
   mutex: Mutex;
   activeRuns: number;
   executionToken?: symbol;

@@ -477,23 +477,11 @@ const displayTriggerCandidateSchema = z.looseObject({
   effect: z.array(z.looseObject({ type: z.string().optional() })).optional(),
 });
 
-/**
- * Checks whether a single raw trigger definition is runnable in `"display"` mode.
- * 단일 원본 트리거 정의가 `"display"` 모드에서 실행 가능한지 확인한다.
- *
- * @param raw - Raw trigger object or JSON string. 원본 트리거 객체 또는 JSON 문자열.
- * @returns `true` if the trigger is a `"display"` trigger with an allowed effect. 허용된 효과를 가진 `"display"` 트리거면 `true`.
- */
-function isRunnableDisplayTriggerEntry(raw: unknown): boolean {
-  let value: unknown = raw;
-  if (typeof value === "string") {
-    try {
-      const parsed: unknown = JSON.parse(value);
-      value = parsed;
-    } catch {
-      return false;
-    }
-  }
+const displayTriggerObjectCache = new WeakMap<object, boolean>();
+const displayTriggerStringCache = new Map<string, boolean>();
+const MAX_DISPLAY_TRIGGER_STRING_CACHE = 128;
+
+function evaluateDisplayTriggerCandidate(value: unknown): boolean {
   const parsed = displayTriggerCandidateSchema.safeParse(value);
   if (!parsed.success || parsed.data.type !== "display") return false;
   return Boolean(
@@ -505,16 +493,30 @@ function isRunnableDisplayTriggerEntry(raw: unknown): boolean {
   );
 }
 
-/**
- * Checks whether a character or its preloaded modules contain any display trigger
- * worth loading full character/chat/message history for.
- * 전체 캐릭터·채팅·메시지 이력을 로드할 가치가 있는 display 트리거가
- * 캐릭터 또는 사전 로드된 모듈에 존재하는지 확인한다.
- *
- * @param char - Active character or group. 활성 캐릭터 또는 그룹.
- * @param preloadedModules - Active modules already loaded for rendering. 렌더링을 위해 이미 로드된 활성 모듈 목록.
- * @returns `true` if a display trigger might execute. display 트리거가 실행될 가능성이 있으면 `true`.
- */
+function isRunnableDisplayTriggerString(raw: string): boolean {
+  const cached = displayTriggerStringCache.get(raw);
+  if (cached !== undefined) return cached;
+  let result = false;
+  try {
+    result = evaluateDisplayTriggerCandidate(JSON.parse(raw));
+  } catch { /* invalid JSON is not runnable */ }
+  if (displayTriggerStringCache.size >= MAX_DISPLAY_TRIGGER_STRING_CACHE) {
+    const oldest = displayTriggerStringCache.keys().next().value;
+    if (oldest !== undefined) displayTriggerStringCache.delete(oldest);
+  }
+  displayTriggerStringCache.set(raw, result);
+  return result;
+}
+
+function isRunnableDisplayTriggerEntry(raw: unknown): boolean {
+  if (typeof raw === "string") return isRunnableDisplayTriggerString(raw);
+  if (typeof raw !== "object" || raw === null) return false;
+  const cached = displayTriggerObjectCache.get(raw);
+  if (cached !== undefined) return cached;
+  const result = evaluateDisplayTriggerCandidate(raw);
+  displayTriggerObjectCache.set(raw, result);
+  return result;
+}
 function hasRunnableDisplayTrigger(
   char: CharacterRuntimeFields,
   preloadedModules: readonly RisuModule[],
@@ -545,7 +547,6 @@ type DisplayTriggerInput = {
 
 async function runDisplayTrigger(input: DisplayTriggerInput): Promise<string> {
   try {
-    const perf = performance.now();
     const [displayCharacter, displayChatFields, displayMessages] =
       await Promise.all([
         input.sql.character.read(
@@ -566,7 +567,6 @@ async function runDisplayTrigger(input: DisplayTriggerInput): Promise<string> {
       displayData: input.data,
       preloadedModules: input.preloadedModules,
     });
-    console.log("Trigger time", performance.now() - perf);
     return result?.displayData ?? input.data;
   } catch (error) {
     console.error(error);
@@ -760,9 +760,14 @@ async function executeScriptList(
   scripts: customscript[],
   runState: ScriptRunState,
 ): Promise<void> {
-  for (const pscript of parseScripts(scripts)) {
+  const modeScripts = scripts.filter(
+    (script) => script.type === runState.mode && script.in !== "",
+  );
+  if (modeScripts.length === 0) return;
+  for (const pscript of parseScripts(modeScripts)) {
     try {
-      await executeScript(pscript, runState);
+      const pending = executeScript(pscript, runState);
+      if (pending) await pending;
     } catch (error) {
       console.error(error);
     }
