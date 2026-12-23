@@ -1,0 +1,30 @@
+name: Cleanup PR Caches
+
+on:
+  pull_request:
+    types:
+      - closed
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Delete caches for closed pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          gh api \
+            -H "Accept: application/vnd.github+json" \
+            "/repos/${GITHUB_REPOSITORY}/actions/caches?ref=${PR_REF}&per_page=100" \
+            --paginate \
+            --jq '.actions_caches[].id' \
+          | while read -r cache_id; do
+              [ -n "$cache_id" ] || continue
+              echo "Deleting cache ${cache_id} for ${PR_REF}"
+              gh api --method DELETE \
+                -H "Accept: application/vnd.github+json" \
+                "/repos/${GITHUB_REPOSITORY}/actions/caches/${cache_id}" || true
+            done

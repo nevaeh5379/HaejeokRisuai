@@ -1,0 +1,146 @@
+import { globalFetch } from "src/ts/core/globalApi.svelte";
+import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+
+import { contextHash, type VectorArray } from "./hypamemory";
+import {
+  parseGroupedEmbeddings,
+  parseQueryEmbeddings,
+} from "./apiResponse";
+
+export interface ContextualEmbeddingProvider {
+  readonly modelId: string;
+  embedDocumentGroups(groups: string[][]): Promise<VectorArray[][]>;
+  embedQueries(queries: string[]): Promise<VectorArray[]>;
+  getCacheKeySuffix(contextTexts?: string[]): string;
+}
+
+export function isContextModel(model: string): boolean {
+  return model === "voyageContext3";
+}
+
+export function getContextProvider(
+  model: string,
+): ContextualEmbeddingProvider | null {
+  switch (model) {
+    case "voyageContext3":
+      return new VoyageContext3Provider();
+    default:
+      return null;
+  }
+}
+
+const VOYAGE_API_URL = "https://api.voyageai.com/v1/contextualizedembeddings";
+const VOYAGE_MODEL = "voyage-context-3";
+const MAX_CHUNKS_PER_REQUEST = 16000;
+const MAX_INPUTS_PER_REQUEST = 1000;
+
+class VoyageContext3Provider implements ContextualEmbeddingProvider {
+  readonly modelId = VOYAGE_MODEL;
+
+  private async getApiKey(): Promise<string> {
+    const sql = await getSqlStorage();
+    const apiKey = (await sql.setting.get("voyageApiKey"))?.trim();
+    if (!apiKey) throw new Error("Voyage Context 3 requires a Voyage API Key");
+
+    return apiKey;
+  }
+
+  async embedDocumentGroups(groups: string[][]): Promise<VectorArray[][]> {
+    const apiKey = await this.getApiKey();
+    const batches = this.batchGroups(groups);
+    const allResults: VectorArray[][] = Array.from(
+      { length: groups.length },
+      () => [],
+    );
+
+    let groupOffset = 0;
+    for (const batch of batches) {
+      const response = await globalFetch(VOYAGE_API_URL, {
+        headers: {
+          Authorization: "Bearer " + apiKey,
+          "Content-Type": "application/json",
+        },
+        body: {
+          model: VOYAGE_MODEL,
+          inputs: batch,
+          input_type: "document",
+        },
+      });
+
+      if (!response.ok) {
+        throw new Error(JSON.stringify(response.data));
+      }
+
+      const parsed = parseGroupedEmbeddings(response.data);
+      if (!parsed || parsed.length !== batch.length) {
+        throw new Error(JSON.stringify(response.data));
+      }
+
+      for (let i = 0; i < batch.length; i++) {
+        allResults[groupOffset + i] = parsed[i];
+      }
+
+      groupOffset += batch.length;
+    }
+
+    return allResults;
+  }
+
+  async embedQueries(queries: string[]): Promise<VectorArray[]> {
+    const apiKey = await this.getApiKey();
+    const response = await globalFetch(VOYAGE_API_URL, {
+      headers: {
+        Authorization: "Bearer " + apiKey,
+        "Content-Type": "application/json",
+      },
+      body: {
+        inputs: queries.map((s) => [s]),
+        model: VOYAGE_MODEL,
+        input_type: "query",
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(JSON.stringify(response.data));
+    }
+
+    const parsed = parseQueryEmbeddings(response.data);
+    if (!parsed || parsed.length !== queries.length) {
+      throw new Error(JSON.stringify(response.data));
+    }
+
+    return parsed;
+  }
+
+  getCacheKeySuffix(contextTexts?: string[]): string {
+    const ctxPart =
+      contextTexts && contextTexts.length > 1
+        ? `|ctx:${contextHash(contextTexts)}`
+        : "";
+    return `|voyageContext3${ctxPart}`;
+  }
+
+  private batchGroups(groups: string[][]): string[][][] {
+    const batches: string[][][] = [];
+    let currentBatch: string[][] = [];
+    let currentChunkCount = 0;
+
+    for (const group of groups) {
+      if (
+        currentBatch.length > 0 &&
+        (currentBatch.length + 1 > MAX_INPUTS_PER_REQUEST ||
+          currentChunkCount + group.length > MAX_CHUNKS_PER_REQUEST)
+      ) {
+        batches.push(currentBatch);
+        currentBatch = [];
+        currentChunkCount = 0;
+      }
+      currentBatch.push(group);
+      currentChunkCount += group.length;
+    }
+
+    if (currentBatch.length > 0) batches.push(currentBatch);
+
+    return batches;
+  }
+}

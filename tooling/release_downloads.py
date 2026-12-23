@@ -58,6 +58,7 @@ def asset_download_url(asset: dict, tag: str | None) -> str:
 def format_download_section(assets: list[dict], tag: str | None = None) -> str:
     """Render the per-platform download block wrapped in the markers."""
     lines = [DOWNLOADS_START, "## Downloads", ""]
+    matched_any = False
 
     for label, pattern in PLATFORMS:
         downloads = sorted(
@@ -65,14 +66,18 @@ def format_download_section(assets: list[dict], tag: str | None = None) -> str:
             key=lambda item: (item["name"].lower(), item["name"]),
         )
         if not downloads:
-            raise ValueError(f"No {label} release download was found")
+            continue
 
+        matched_any = True
         lines.append(f"{label}:")
         lines.extend(
             f"- [{escape_markdown_label(item['name'])}]({asset_download_url(item, tag)})"
             for item in downloads
         )
         lines.append("")
+
+    if not matched_any:
+        raise ValueError("No installable release download was found")
 
     lines.append(DOWNLOADS_END)
     return "\n".join(lines)

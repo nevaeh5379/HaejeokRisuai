@@ -1,0 +1,199 @@
+.graph-display-bar {
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .graph-display-bar::-webkit-scrollbar {
+        display: none;
+    }
+
+    .graph-mode {
+        white-space: nowrap;
+        border-radius: 0.6rem;
+        padding: 0.35rem 0.65rem;
+        color: var(--risu-theme-textcolor2);
+        transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+    }
+
+    @media (max-width: 640px) {
+        .graph-mode {
+            padding: 0.28rem 0.55rem;
+            font-size: 0.72rem;
+        }
+    }
+
+    .graph-mode:hover {
+        color: var(--risu-theme-textcolor);
+        background: color-mix(in srgb, var(--risu-theme-selected) 42%, transparent);
+    }
+
+    .graph-mode--active {
+        color: var(--risu-theme-textcolor);
+        background: color-mix(in srgb, var(--risu-theme-selected) 72%, transparent);
+        border-color: color-mix(in srgb, var(--risu-theme-selected) 72%, var(--risu-theme-darkborderc));
+    }
+
+    .graph-viewport {
+        cursor: grab;
+        background-color: var(--risu-theme-bgcolor);
+        background-image:
+            radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--risu-theme-selected) 25%, transparent) 0, transparent 42%),
+            radial-gradient(color-mix(in srgb, var(--risu-theme-textcolor2) 18%, transparent) 1px, transparent 1px);
+        background-size: auto, 22px 22px;
+    }
+
+    .graph-viewport.is-panning {
+        cursor: grabbing;
+    }
+
+    .graph-canvas {
+        transform-origin: 0 0;
+        will-change: transform;
+    }
+
+    .graph-canvas--animated {
+        transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    /* Zoomed out the whole canvas is visible at once: drop expensive paint
+       effects that are invisible at small scales but cost the rasterizer
+       large blur buffers per node. */
+    .graph-canvas--zoomed-out .branch-node,
+    .graph-canvas--zoomed-out .branch-node--git,
+    .graph-canvas--zoomed-out .branch-node--radial,
+    .graph-canvas--zoomed-out .branch-node--summary {
+        box-shadow: none;
+        text-shadow: none;
+    }
+
+    .branch-edge {
+        stroke: color-mix(in srgb, var(--risu-theme-textcolor2) 48%, transparent);
+    }
+
+    .branch-edge.active-edge {
+        stroke: #22c55e;
+        filter: drop-shadow(0 0 2.5px rgb(34 197 94 / 0.55));
+    }
+
+    .branch-junction {
+        fill: var(--risu-theme-bgcolor);
+        stroke: color-mix(in srgb, var(--risu-theme-textcolor2) 65%, transparent);
+        stroke-width: 2px;
+    }
+
+    .branch-junction.active-junction {
+        fill: #22c55e;
+        stroke: color-mix(in srgb, #22c55e 35%, var(--risu-theme-bgcolor));
+    }
+
+    .branch-edge--muted,
+    .branch-junction--muted {
+        opacity: 0.16;
+    }
+
+    .branch-node {
+        cursor: default;
+        border-color: color-mix(in srgb, var(--risu-theme-darkborderc) 85%, transparent);
+        background: linear-gradient(145deg,
+            color-mix(in srgb, var(--risu-theme-darkbg) 94%, var(--risu-theme-textcolor) 6%),
+            color-mix(in srgb, var(--risu-theme-bgcolor) 92%, var(--risu-theme-selected) 8%));
+        box-shadow: 0 16px 36px rgb(0 0 0 / 0.2), inset 0 1px 0 color-mix(in srgb, var(--risu-theme-textcolor) 7%, transparent);
+        transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, opacity 160ms ease;
+    }
+
+    .branch-node--git {
+        border-left-width: 3px;
+        border-radius: 0.8rem;
+        box-shadow: 0 10px 24px rgb(0 0 0 / 0.18), inset 0 1px 0 color-mix(in srgb, var(--risu-theme-textcolor) 7%, transparent);
+    }
+
+    .branch-node--radial {
+        box-shadow: 0 12px 30px rgb(0 0 0 / 0.24), inset 0 1px 0 color-mix(in srgb, var(--risu-theme-textcolor) 9%, transparent);
+    }
+
+    .branch-node--muted {
+        opacity: 0.2;
+    }
+
+    /* LOD blocks: no border-radius, no gradients, no shadows — one solid
+       paint rect per node so the compositor survives hundreds of nodes. */
+    .branch-node--lod {
+        cursor: default;
+        border: 1px solid color-mix(in srgb, var(--risu-theme-darkborderc) 85%, transparent);
+        background: color-mix(in srgb, var(--risu-theme-bgcolor) 92%, var(--risu-theme-selected) 8%);
+        border-radius: 6px;
+    }
+
+    .branch-node--lod.branch-node--path {
+        background: color-mix(in srgb, #22c55e 20%, var(--risu-theme-bgcolor));
+    }
+
+    .branch-node--lod.branch-node--active {
+        background: #22c55e;
+    }
+
+    .branch-node--lod.branch-node--summary {
+        border-style: dashed;
+        background: color-mix(in srgb, var(--risu-theme-darkbg) 76%, transparent);
+    }
+
+    .branch-node:hover {
+        border-color: color-mix(in srgb, var(--risu-theme-darkborderc) 85%, transparent);
+    }
+
+    /* The base .branch-node transition covers border/shadow/transform/opacity;
+       strip it from LOD blocks so switching classes never animates paint. */
+    .branch-node--lod {
+        transition: none;
+    }
+
+    .branch-node--lod:hover {
+        transform: none;
+        box-shadow: none;
+    }
+
+    .branch-node--selectable {
+        cursor: pointer;
+    }
+
+    .branch-node--selectable:hover {
+        z-index: 20;
+        transform: translateY(-3px);
+        border-color: color-mix(in srgb, var(--risu-theme-textcolor2) 70%, var(--risu-theme-darkborderc));
+        box-shadow: 0 20px 42px rgb(0 0 0 / 0.3), inset 0 1px 0 color-mix(in srgb, var(--risu-theme-textcolor) 12%, transparent);
+    }
+
+    .branch-node--summary {
+        border-style: dashed;
+        background: color-mix(in srgb, var(--risu-theme-darkbg) 76%, transparent);
+        box-shadow: 0 10px 26px rgb(0 0 0 / 0.14);
+    }
+
+    .branch-node--path {
+        border-color: color-mix(in srgb, #22c55e 38%, var(--risu-theme-darkborderc));
+    }
+
+    .branch-node--active {
+        border-color: #22c55e;
+        box-shadow: 0 18px 44px rgb(34 197 94 / 0.16), 0 0 0 2px rgb(34 197 94 / 0.3), inset 0 1px 0 rgb(255 255 255 / 0.08);
+    }
+
+    .branch-node--active .branch-node-glow {
+        background: #22c55e;
+        opacity: 0.18;
+    }
+
+    .graph-tool {
+        display: flex;
+        width: 2rem;
+        height: 2rem;
+        align-items: center;
+        justify-content: center;
+        border-radius: 0.65rem;
+        transition: color 140ms ease, background-color 140ms ease;
+    }
+
+    .graph-tool:hover {
+        color: var(--risu-theme-textcolor);
+        background: color-mix(in srgb, var(--risu-theme-selected) 65%, transparent);
+    }

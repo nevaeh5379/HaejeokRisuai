@@ -6,7 +6,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/logo_32.png" />
     <link rel="icon" type="image/png" sizes="256x256" href="/logo_256.png" />
     <link rel="manifest" href="/manifest.json" crossorigin="use-credentials" />
-    <link rel="stylesheet" href="/src/styles.css" />
+    <link rel="stylesheet" href="/frontend/styles.css" />
     <link rel="stylesheet" href="/highlights.css" />
     <meta name="description" content="An AI frontend for both light and core users.">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -65,10 +65,10 @@
         </div>
       </noscript>
     </div>
-    <!-- Loading screen, will be removed when /src/main.ts is loaded -->
+    <!-- Loading screen, will be removed when /frontend/main.ts is loaded -->
     <div id="preloading" class="w-full h-full flex justify-center items-center text-textcolor text-xl bg-bgcolor flex-col absolute top-0 left-0 z-50" aria-live="polite">
       <img
-        src="/src/etc/airisu/progress-delivery.png"
+        src="/frontend/etc/airisu/progress-delivery.png"
         alt="Airisu carrying a delivery box"
         class="airisu-preload"
         draggable="false"
@@ -82,6 +82,6 @@
       </div>
       <span class="text-sm mt-2 text-textcolor2">Loading Risuai...</span>
     </div>
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/frontend/main.ts"></script>
   </body>
 </html>

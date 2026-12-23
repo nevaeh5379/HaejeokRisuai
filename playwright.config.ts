@@ -24,7 +24,7 @@ const e2eBaseUrl = `http://127.0.0.1:${e2ePort}`;
  */
 export default defineConfig({
   // Folder containing the test files
-  testDir: "./e2e",
+  testDir: "./tests/playwright/",
 
   // Global timeout per test (60s) to prevent timeouts on slower CI runners
   timeout: 60_000,

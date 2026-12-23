@@ -121,7 +121,7 @@ curl -fL "${ARCHIVE_URL}.sha256" -o "$CHECKSUM" || \
 mkdir -p "$STAGED_APP"
 tar -xzf "$ARCHIVE" -C "$STAGED_APP"
 [ -f "$STAGED_APP/dist/index.html" ] || fail "Runtime bundle is missing dist/index.html."
-[ -f "$STAGED_APP/server/node/server.ts" ] || fail "Runtime bundle is missing the TypeScript Node server."
+[ -f "$STAGED_APP/backend/runtimes/node/server.ts" ] || fail "Runtime bundle is missing the TypeScript Node server."
 [ -f "$STAGED_APP/package.json" ] || fail "Runtime bundle is missing package.json."
 [ -f "$STAGED_APP/package-lock.json" ] || fail "Runtime bundle is missing package-lock.json."
 
@@ -334,7 +334,7 @@ while ! pg_isready -h 127.0.0.1 -p "\$HAEJEOK_DB_PORT" -U "\$HAEJEOK_DB_USER" -d
   sleep 1
 done
 cd "\$HAEJEOK_APP_DIR"
-NODE_ENV=production exec node server/node/server.ts 2>&1
+NODE_ENV=production exec node backend/runtimes/node/server.ts 2>&1
 EOF
 chmod 755 "$RISUAI_SERVICE/run"
 install_service_logger "$RISUAI_SERVICE"

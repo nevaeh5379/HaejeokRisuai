@@ -1,0 +1,415 @@
+name: Publish Arch Repo
+
+on:
+  workflow_call:
+    inputs:
+      build_number:
+        description: GitHub release build number without the b prefix
+        required: true
+        type: string
+      arch:
+        description: Arch Linux target architecture (all, x86_64, or aarch64)
+        required: false
+        type: string
+        default: all
+      pkgrel:
+        description: Arch Linux package release number
+        required: false
+        type: string
+        default: "1"
+      frontend_artifact:
+        description: Optional workflow artifact name containing pre-built frontend dist/
+        required: false
+        type: string
+        default: ""
+    secrets:
+      ARCH_GPG_PRIVATE_KEY:
+        required: false
+      ARCH_GPG_PASSPHRASE:
+        required: false
+      R2_ACCOUNT_ID:
+        required: false
+      R2_ACCESS_KEY_ID:
+        required: false
+      R2_SECRET_ACCESS_KEY:
+        required: false
+      R2_ARCH_BUCKET:
+        required: false
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: GitHub release build number without the b prefix
+        required: true
+        type: string
+      arch:
+        description: Arch Linux target architecture
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - x86_64
+          - aarch64
+      pkgrel:
+        description: Arch Linux package release number
+        required: true
+        type: string
+        default: "1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arch-repo-${{ inputs.build_number }}-${{ inputs.pkgrel }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-24.04
+    outputs:
+      target_matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - name: Validate inputs and prepare target matrix
+        id: targets
+        shell: bash
+        env:
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          ARCH: ${{ inputs.arch }}
+          PKGREL: ${{ inputs.pkgrel }}
+        run: |
+          if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "Invalid build number: $BUILD_NUMBER" >&2
+            exit 2
+          fi
+
+          if [[ ! "$PKGREL" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Invalid pkgrel: $PKGREL" >&2
+            exit 2
+          fi
+
+          case "$ARCH" in
+            all)
+              echo 'matrix=[{"arch":"x86_64","label":"amd64","runner":"ubuntu-24.04","image":"archlinux:base-devel"},{"arch":"aarch64","label":"arm64","runner":"ubuntu-22.04-arm","image":"menci/archlinuxarm:base-devel"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            x86_64)
+              echo 'matrix=[{"arch":"x86_64","label":"amd64","runner":"ubuntu-24.04","image":"archlinux:base-devel"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            aarch64)
+              echo 'matrix=[{"arch":"aarch64","label":"arm64","runner":"ubuntu-22.04-arm","image":"menci/archlinuxarm:base-devel"}]' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "Unsupported Arch target: $ARCH" >&2
+              exit 2
+              ;;
+          esac
+
+  build:
+    name: Arch Linux Build (${{ matrix.target.label }})
+    needs: prepare
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.prepare.outputs.target_matrix) }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Checkout release tag if available
+        shell: bash
+        env:
+          BUILD_TAG: b${{ inputs.build_number }}
+        run: |
+          if git rev-parse --verify --quiet "refs/tags/${BUILD_TAG}" >/dev/null; then
+            git checkout --detach "refs/tags/${BUILD_TAG}"
+          else
+            echo "::notice::Tag ${BUILD_TAG} was not found; building from current HEAD."
+          fi
+
+      - name: Download pre-built frontend dist artifact
+        if: inputs.frontend_artifact != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.frontend_artifact }}
+          path: dist-prebuilt
+
+      - name: Restore Arch container build caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            .arch-build-cache/${{ matrix.target.arch }}/cargo
+            .arch-build-cache/${{ matrix.target.arch }}/pnpm
+          key: arch-build-${{ matrix.target.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: |
+            arch-build-${{ matrix.target.arch }}-
+
+      - name: Build Arch Linux package in container
+        shell: bash
+        env:
+          ARCH_CONTAINER_IMAGE: ${{ matrix.target.image }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          PKGREL: ${{ inputs.pkgrel }}
+          HAEJEOK_PREBUILT_DIST_DIR: ${{ inputs.frontend_artifact != '' && format('{0}/dist-prebuilt', github.workspace) || '' }}
+          VITE_RISU_LEGAL_CONFIGURED: ${{ vars.VITE_RISU_LEGAL_CONFIGURED }}
+        run: |
+          chmod +x packaging/arch/build-arch-package.sh
+          ./packaging/arch/build-arch-package.sh \
+            "$BUILD_NUMBER" \
+            "$PKGREL"
+
+      - name: Upload built Arch package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: arch-pkg-${{ matrix.target.arch }}
+          path: dist-arch/${{ matrix.target.arch }}/*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish
+    needs: [prepare, build]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check signing and R2 credentials
+        id: creds
+        shell: bash
+        env:
+          ARCH_GPG_PRIVATE_KEY: ${{ secrets.ARCH_GPG_PRIVATE_KEY }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          missing=()
+          for name in ARCH_GPG_PRIVATE_KEY R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
+            if [ -z "${!name}" ]; then
+              missing+=("$name")
+            fi
+          done
+
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::warning::Missing secrets (${missing[*]}); skipping Arch repo publish to R2."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Download built Arch packages
+        if: steps.creds.outputs.configured == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: arch-pkg-*
+          path: ${{ runner.temp }}/arch-incoming
+
+      - name: Check available built Arch packages
+        id: packages
+        if: steps.creds.outputs.configured == 'true'
+        shell: bash
+        run: |
+          if find "$RUNNER_TEMP/arch-incoming" -type f -name '*.pkg.tar.zst' | grep -q .; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No built Arch packages were found; skipping R2 publish."
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Sync existing repository from Cloudflare R2
+        if: steps.creds.outputs.configured == 'true' && steps.packages.outputs.available == 'true'
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          R2_BUCKET: ${{ secrets.R2_ARCH_BUCKET || 'haejeok-risuai-arch-repo' }}
+        run: |
+          REPO_DIR="$RUNNER_TEMP/arch-repo"
+          rm -rf "$REPO_DIR"
+          mkdir -p "$REPO_DIR"
+
+          aws s3 sync \
+            "s3://${R2_BUCKET}/" \
+            "$REPO_DIR/" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --no-progress || true
+
+          for arch_dir in "$RUNNER_TEMP"/arch-incoming/arch-pkg-*; do
+            [ -d "$arch_dir" ] || continue
+            arch_name="${arch_dir##*arch-pkg-}"
+            mkdir -p "$REPO_DIR/$arch_name"
+            cp -v "$arch_dir"/*.pkg.tar.zst "$REPO_DIR/$arch_name/"
+          done
+
+      - name: Sign packages and update pacman databases
+        if: steps.creds.outputs.configured == 'true' && steps.packages.outputs.available == 'true'
+        shell: bash
+        env:
+          ARCH_GPG_PRIVATE_KEY: ${{ secrets.ARCH_GPG_PRIVATE_KEY }}
+          ARCH_GPG_PASSPHRASE: ${{ secrets.ARCH_GPG_PASSPHRASE }}
+        run: |
+          GPG_TMP="$RUNNER_TEMP/arch-gpg"
+          rm -rf "$GPG_TMP"
+          install -d -m 700 "$GPG_TMP"
+
+          umask 077
+          printf '%s\n' "$ARCH_GPG_PRIVATE_KEY" > "$GPG_TMP/private.asc"
+          printf '%s' "$ARCH_GPG_PASSPHRASE" > "$GPG_TMP/passphrase"
+
+          docker run --rm -i \
+            -v "$RUNNER_TEMP/arch-repo:/repo" \
+            -v "$RUNNER_TEMP/arch-incoming:/incoming:ro" \
+            -v "$GPG_TMP:/gpg:ro" \
+            archlinux:base-devel \
+            bash -euo pipefail <<'EOF'
+            export GNUPGHOME=/tmp/gnupg
+            install -d -m 700 "$GNUPGHOME"
+
+            printf 'batch\nyes\npinentry-mode loopback\n' > "$GNUPGHOME/gpg.conf"
+            if [ -s /gpg/passphrase ]; then
+              printf 'passphrase-file /gpg/passphrase\n' >> "$GNUPGHOME/gpg.conf"
+            fi
+
+            printf 'allow-loopback-pinentry\n' > "$GNUPGHOME/gpg-agent.conf"
+
+            gpg --import /gpg/private.asc
+
+            FPR="$(gpg --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+            if [ -z "$FPR" ]; then
+              echo "No secret OpenPGP key was imported" >&2
+              exit 1
+            fi
+
+            gpg --armor --export "$FPR" > /repo/haejeok-risuai.gpg
+
+            REPO_NAME="haejeok-risuai"
+
+            for arch in x86_64 aarch64; do
+              ARCH_DIR="/repo/$arch"
+              INCOMING_DIR="/incoming/arch-pkg-$arch"
+              [ -d "$ARCH_DIR" ] || continue
+              [ -d "$INCOMING_DIR" ] || continue
+
+              shopt -s nullglob
+              new_pkgs=()
+              for incoming_pkg in "$INCOMING_DIR"/*.pkg.tar.zst; do
+                pkg_name="$(basename "$incoming_pkg")"
+                new_pkgs+=("$ARCH_DIR/$pkg_name")
+              done
+
+              if [ "${#new_pkgs[@]}" -eq 0 ]; then
+                continue
+              fi
+
+              # Sign newly built packages
+              for pkg in "${new_pkgs[@]}"; do
+                gpg --local-user "$FPR" --detach-sign --output "${pkg}.sig" "$pkg"
+              done
+
+              # Update database with only the newly built packages so sibling packages coexist cleanly
+              cd "$ARCH_DIR"
+              repo-add --sign --key "$FPR" --remove "${REPO_NAME}.db.tar.zst" "${new_pkgs[@]}"
+
+              # Remove repo-add backup files
+              rm -f "${REPO_NAME}".*.old "${REPO_NAME}".*.old.sig
+
+              # Materialize symlinks as regular files because R2/S3 does not support symlinks
+              for link in "${REPO_NAME}.db" "${REPO_NAME}.db.sig" "${REPO_NAME}.files" "${REPO_NAME}.files.sig"; do
+                if [ -L "$link" ]; then
+                  target="$(readlink -f "$link")"
+                  rm -f "$link"
+                  cp "$target" "$link"
+                fi
+              done
+
+              # Prune old package files no longer referenced in the database
+              mapfile -t active_pkgs < <(
+                bsdtar -xOf "${REPO_NAME}.db.tar.zst" "*/desc" \
+                  | awk '$0 == "%FILENAME%" { getline; print }'
+              )
+
+              for pkg in *.pkg.tar.zst; do
+                keep=false
+                for active in "${active_pkgs[@]}"; do
+                  if [ "$pkg" = "$active" ]; then
+                    keep=true
+                    break
+                  fi
+                done
+                if [ "$keep" = false ]; then
+                  echo "Pruning superseded package: $arch/$pkg"
+                  rm -f "$pkg" "${pkg}.sig"
+                fi
+              done
+            done
+          EOF
+
+      - name: Upload updated repository to Cloudflare R2
+        if: steps.creds.outputs.configured == 'true' && steps.packages.outputs.available == 'true'
+        shell: bash
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          R2_BUCKET: ${{ secrets.R2_ARCH_BUCKET || 'haejeok-risuai-arch-repo' }}
+        run: |
+          REPO_DIR="$RUNNER_TEMP/arch-repo"
+
+          # 1. Upload public GPG key
+          aws s3 cp \
+            "$REPO_DIR/haejeok-risuai.gpg" \
+            "s3://${R2_BUCKET}/haejeok-risuai.gpg" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --content-type "application/pgp-keys" \
+            --cache-control "public, max-age=3600"
+
+          # 2. Upload immutable package payloads and signatures first so clients never hit 404
+          aws s3 sync \
+            "$REPO_DIR/" \
+            "s3://${R2_BUCKET}/" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --exclude "*" \
+            --include "*.pkg.tar.zst" \
+            --include "*.pkg.tar.zst.sig" \
+            --cache-control "public, max-age=31536000, immutable" \
+            --no-progress
+
+          # 3. Upload mutable pacman database indexes with no-cache
+          aws s3 sync \
+            "$REPO_DIR/" \
+            "s3://${R2_BUCKET}/" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --exclude "*" \
+            --include "*.db" \
+            --include "*.db.sig" \
+            --include "*.db.tar.zst" \
+            --include "*.db.tar.zst.sig" \
+            --include "*.files" \
+            --include "*.files.sig" \
+            --include "*.files.tar.zst" \
+            --include "*.files.tar.zst.sig" \
+            --cache-control "no-cache, no-store, must-revalidate" \
+            --no-progress
+
+          # 4. Delete pruned old packages from R2 without overwriting Cache-Control headers
+          aws s3 sync \
+            "$REPO_DIR/" \
+            "s3://${R2_BUCKET}/" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --size-only \
+            --delete \
+            --exclude "*" \
+            --include "*.pkg.tar.zst" \
+            --include "*.pkg.tar.zst.sig" \
+            --no-progress
+
+      - name: Clean up signing material
+        if: always()
+        shell: bash
+        run: |
+          rm -rf "$RUNNER_TEMP/arch-gpg" "$RUNNER_TEMP/arch-repo" "$RUNNER_TEMP/arch-incoming"
