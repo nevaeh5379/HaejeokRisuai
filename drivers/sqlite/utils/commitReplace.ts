@@ -1,5 +1,6 @@
 import type { Kysely } from "kysely";
 import { randomUuid } from "../kysely/binaryEncoding.ts";
+import { appendAll } from "../kysely/commonHelpers.ts";
 import type { SqliteWriteBatchController } from "../kysely/sqlHelpers.ts";
 import type { Database } from "../../../shared/protocol/domain/legacy/database.ts";
 import type {
@@ -214,7 +215,7 @@ function collectChatUpserts(
       position: hi,
       data: chatRest,
     });
-    messageUpserts.push(...collectMessageUpserts(chatObj, nestedChatId));
+    appendAll(messageUpserts, collectMessageUpserts(chatObj, nestedChatId));
   }
   return { chatUpserts, messageUpserts };
 }
@@ -241,8 +242,8 @@ function collectCharacterGraphUpserts(
     delete charRest.chats;
     characterUpserts.push({ id: charId, position: ci, data: charRest });
     const nested = collectChatUpserts(charObj, charId);
-    chatUpserts.push(...nested.chatUpserts);
-    messageUpserts.push(...nested.messageUpserts);
+    appendAll(chatUpserts, nested.chatUpserts);
+    appendAll(messageUpserts, nested.messageUpserts);
   }
   return { characterUpserts, chatUpserts, messageUpserts };
 }

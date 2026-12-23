@@ -1,14 +1,20 @@
 //TODO Files requiring code review
 import { sql, type Kysely, type Transaction } from "kysely";
 import { randomUuid } from "../kysely/binaryEncoding.ts";
+import { appendAll } from "../kysely/commonHelpers.ts";
 import { chunkIds, safeInsertBatchRows } from "../kysely/schemaMetadata.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type {
   ModuleFields,
   ModuleUpdate,
 } from "../../../shared/protocol/domain/module.ts";
+import type { ModuleRecordRow } from "../../common/relationalRows.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { rebuildSettings, splitSetting } from "../codecs/settingsCodec.ts";
+import {
+  rebuildSettings,
+  splitSetting,
+  type SettingValueRowLike,
+} from "../codecs/settingsCodec.ts";
 import { projectFields, withProperty } from "../../common/fieldProjection.ts";
 import { moduleFieldsBase } from "../../common/projectionBases.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
@@ -50,7 +56,7 @@ function buildModuleFields(
 
 /** Value-tree rows of modules ordered by module and node. 모듈·노드 순으로 정렬된 모듈 값 트리 행. */
 async function loadModuleValueRows(db: DbOrTrx, ids: readonly string[]) {
-  const rows = [];
+  const rows: SettingValueRowLike[] = [];
   for (const chunk of chunkIds(ids, "sqlite")) {
     const part = await db
       .selectFrom("system.module_values")
@@ -71,7 +77,7 @@ async function loadModuleValueRows(db: DbOrTrx, ids: readonly string[]) {
       .orderBy("module_id", "asc")
       .orderBy("node_id", "asc")
       .execute();
-    rows.push(...part);
+    appendAll(rows, part);
   }
   return rows;
 }
@@ -216,14 +222,14 @@ export async function readManyModules(
   const uniqueIds = [...new Set(ids.filter(Boolean))];
   if (uniqueIds.length === 0) return [];
 
-  const records = [];
+  const records: ModuleRecordRow[] = [];
   for (const chunk of chunkIds(uniqueIds, "sqlite")) {
     const part = await db
       .selectFrom("system.module_records")
       .select(["module_id", "position"])
       .where("module_id", "in", chunk)
       .execute();
-    records.push(...part);
+    appendAll(records, part);
   }
   if (records.length === 0) return [];
 
@@ -554,7 +560,7 @@ async function loadProjectedModuleValueRows(
         parentIds,
         nextFrontier,
       );
-      collected.push(...children);
+      appendAll(collected, children);
     }
     frontier = nextFrontier;
   }

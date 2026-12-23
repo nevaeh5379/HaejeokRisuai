@@ -9,6 +9,7 @@ import type {
   PluginStorageValue,
 } from "../../../shared/protocol/domain/pluginTypes.ts";
 import {
+  appendAll,
   pluginExtensionData,
   rebuildPluginRecords,
 } from "../kysely/commonHelpers.ts";
@@ -19,7 +20,10 @@ import {
   encodeJsonValue,
   encodeScript,
 } from "../codecs/jsonCodec.ts";
-import { splitSetting } from "../codecs/settingsCodec.ts";
+import {
+  splitSetting,
+  type SettingValueRowLike,
+} from "../codecs/settingsCodec.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
@@ -234,7 +238,7 @@ export async function loadAllPlugins(
   if (records.length === 0) return [];
 
   const ids = records.map((r) => r.plugin_id);
-  const values = [];
+  const values: SettingValueRowLike[] = [];
   for (const chunk of chunkIds(ids, "sqlite")) {
     const part = await db
       .selectFrom("system.plugin_values")
@@ -255,7 +259,7 @@ export async function loadAllPlugins(
       .orderBy("plugin_id", "asc")
       .orderBy("node_id", "asc")
       .execute();
-    values.push(...part);
+    appendAll(values, part);
   }
 
   return rebuildPluginRecords(

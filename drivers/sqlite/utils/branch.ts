@@ -15,6 +15,7 @@ import { messageSchema } from "../../common/domainSchemas.ts";
 import { rebuildMessage } from "../codecs/relationalCodec.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
+import { appendAll } from "../kysely/commonHelpers.ts";
 import { chunkIds } from "../kysely/schemaMetadata.ts";
 import {
   ensureChatBranchGraph,
@@ -155,10 +156,10 @@ async function loadFullMessageRelations(
         .orderBy("position", "asc")
         .execute(),
     ]);
-    generations.push(...gens);
-    promptInfos.push(...infos);
-    promptToggles.push(...toggles);
-    promptItems.push(...items);
+    appendAll(generations, gens);
+    appendAll(promptInfos, infos);
+    appendAll(promptToggles, toggles);
+    appendAll(promptItems, items);
   });
 
   return [generations, promptInfos, promptToggles, promptItems] as const;
@@ -188,7 +189,7 @@ async function loadMessageRelations(
         .where("chat_id", "in", chatChunk)
         .where("message_id", "in", idChunk)
         .execute();
-      generations.push(...part);
+      appendAll(generations, part);
     });
     return { ...empty, generations };
   }
@@ -203,7 +204,7 @@ async function loadMessageRelations(
       .orderBy("message_id", "asc")
       .orderBy("key", "asc")
       .execute();
-    attributes.push(...part);
+    appendAll(attributes, part);
   });
 
   if (mode === "generation") {
@@ -314,7 +315,7 @@ export async function loadActiveBranchMessagesMany(
         ON messages.chat_id = branch_path.chat_id AND messages.id = branch_path.message_id
       ORDER BY messages.chat_id ASC, branch_path.depth DESC
     `.execute(trx);
-    rows.push(...messagesResult.rows);
+    appendAll(rows, messagesResult.rows);
   }
 
   if (rows.length === 0) return result;
