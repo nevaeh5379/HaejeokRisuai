@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { changeChar, removeChar } from "../../ts/character/operations";
+    import { changeChar, removeChar, restoreCharFromTrash } from "../../ts/character/operations";
     import { getCharImage } from "../../ts/character/image";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -12,7 +12,6 @@
     import Button from "../UI/GUI/Button.svelte";
     import * as m from "src/paraglide/messages";
     import { parseMultilangString } from "src/ts/util/util";
-    import { checkCharOrder } from "src/ts/character/order";
     import type { NodePostgresCharacterSearchResult } from "src/ts/storage/sql/nodeStorageTypes";
     import MobileCharacters from "../Mobile/MobileCharacters.svelte";
     interface Props {
@@ -227,9 +226,7 @@
                             <button class="hover:text-textcolor text-textcolor2" onclick={async () => {
                                 const restoreIdx = await findCharacterIndexbyId(char.chaId)
                                 if (restoreIdx !== -1) {
-                                    const sql = await getSqlStorage();
-                                    await sql.character.update(char.chaId, { trashTime: 0 });
-                                    await checkCharOrder()
+                                    await restoreCharFromTrash(char.chaId, char.type === "group" ? "group" : "character");
                                 }
                             }}>
                                 <Undo2Icon />

@@ -88,7 +88,7 @@ export async function listRecentChats(
              LIMIT 1) AS last_message_text
     FROM chat.chats AS ch
     JOIN character.characters AS c ON c.id = ch.character_id
-    WHERE c.trash_time IS NULL
+    WHERE (c.trash_time IS NULL OR c.trash_time = 0)
     ORDER BY CASE WHEN ch.id = ${activeId} THEN 1 ELSE 0 END DESC,
              CASE
                WHEN ch.id = ${activeId} THEN GREATEST(COALESCE(ch.last_message_time, 0), COALESCE(c.last_interaction_time, 0), 0)

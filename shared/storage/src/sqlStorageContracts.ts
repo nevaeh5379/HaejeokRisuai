@@ -239,6 +239,11 @@ export interface ISqlStorage {
       keys: readonly K[],
     ): Promise<Array<Pick<CharacterFields, K> & { chaId: string }>>;
     update(id: string, patch: CharacterUpdate): Promise<void>;
+    /**
+     * Permanently deletes a character and its cascading child records.
+     * 캐릭터와 종속된 하위 레코드를 영구 삭제한다.
+     */
+    delete(id: string): Promise<void>;
     position: { max(): Promise<number> };
   };
 
@@ -279,6 +284,11 @@ export interface ISqlStorage {
      * 그룹 채팅을 원자적으로 부분 수정한다.
      */
     update(id: string, patch: GroupChatUpdate): Promise<void>;
+    /**
+     * Permanently deletes a group chat and its cascading child records.
+     * 그룹 채팅과 종속된 하위 레코드를 영구 삭제한다.
+     */
+    delete(id: string): Promise<void>;
   };
 
   authorNote: {

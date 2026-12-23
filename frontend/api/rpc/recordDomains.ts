@@ -127,6 +127,8 @@ export function createCharacterDomain(
       ),
     update: (id: string, patch: CharacterUpdate): Promise<void> =>
       ctx.rpcVoid("character", "update", [id, patch]),
+    delete: (id: string): Promise<void> =>
+      ctx.rpcVoid("character", "delete", [id]),
     position: {
       max: (): Promise<number> => ctx.rpc("character.position", "max", numberSchema),
     },
@@ -184,6 +186,8 @@ export function createGroupDomain(
     },
     update: (id: string, patch: GroupChatUpdate): Promise<void> =>
       ctx.rpcVoid("group", "update", [id, patch]),
+    delete: (id: string): Promise<void> =>
+      ctx.rpcVoid("group", "delete", [id]),
   };
   return group;
 }

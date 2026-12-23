@@ -72,8 +72,10 @@ const DESCRIBERS: Readonly<Record<string, MutationDescriber | undefined>> = {
 
   "character.create": (call) => character(resultIdAt(call), "character-create"),
   "character.update": (call) => character(idAt(call, 0), "character-update"),
+  "character.delete": (call) => character(idAt(call, 0), "character-delete"),
   "group.create": (call) => character(resultIdAt(call), "group-create"),
   "group.update": (call) => character(idAt(call, 0), "group-update"),
+  "group.delete": (call) => character(idAt(call, 0), "group-delete"),
 
   "authorNote.create": () => ({ action: "author-note-create" }),
   "authorNote.update": () => ({ action: "author-note-update" }),

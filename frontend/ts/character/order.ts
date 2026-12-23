@@ -58,6 +58,17 @@ function pruneOrderEntries(
 }
 
 /**
+ * Returns whether a character ID should be appended to the sidebar order.
+ * 캐릭터 ID를 사이드바 순서에 추가해야 하는지 반환함.
+ */
+function shouldAppendToOrder(
+  chaId: string,
+  ordered: ReadonlySet<string>,
+): boolean {
+  return !ordered.has(chaId) && chaId !== "§temp" && chaId !== "§playground";
+}
+
+/**
  * Checks and updates the character order in SQL storage.
  * Ensures that all characters are properly ordered and removes any invalid entries.
  *
@@ -81,9 +92,9 @@ export async function checkCharOrder(): Promise<void> {
     total > 0 ? await sql.character.list({ offset: 0, limit: total }) : [];
 
   for (const char of characters) {
+    if (char.trashTime) continue;
     charIdList.add(char.chaId);
-    if (ordered.has(char.chaId)) continue;
-    if (char.chaId !== "§temp" && char.chaId !== "§playground") {
+    if (shouldAppendToOrder(char.chaId, ordered)) {
       order.push(char.chaId);
     }
   }

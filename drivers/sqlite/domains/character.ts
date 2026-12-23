@@ -669,6 +669,37 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
       ms: Date.now() - startedAt,
     });
   }
+
+  /**
+   * Permanently deletes a character row and its cascading child records.
+   * 캐릭터 행과 종속된 하위 레코드를 영구 삭제한다.
+   *
+   * @param id - Character ID to delete. 삭제할 캐릭터 ID.
+   */
+  async delete(id: string): Promise<void> {
+    const startedAt = Date.now();
+    characterLog.debug("character.delete start", { id });
+    const revision = await this.ctx.db.transaction().execute(async (trx) => {
+      const nextRevision = await beginRevision(trx, "character:delete");
+
+      const result = await trx
+        .deleteFrom("character.characters")
+        .where("id", "=", id)
+        .where("kind", "=", "character")
+        .executeTakeFirst();
+
+      if (result.numDeletedRows === 0n) {
+        throw new Error(`Character not found: ${id}`);
+      }
+      return nextRevision;
+    });
+    this.ctx.setCurrentRevision(revision);
+    characterLog.debug("character.delete done", {
+      id,
+      ms: Date.now() - startedAt,
+    });
+  }
+
   readonly position = {
     max: async (): Promise<number> => {
       const startedAt = Date.now();

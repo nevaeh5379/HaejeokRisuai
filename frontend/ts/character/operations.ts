@@ -176,23 +176,37 @@ async function confirmCharRemoval(name: string): Promise<boolean> {
 }
 
 /**
- * Permanently deletes the character at `chaId` together with its chats.
- * 캐릭터의 채팅과 함께 `chaId`의 캐릭터를 영구 삭제함.
+ * Restores a trashed character or group by clearing its `trashTime` and
+ * refreshing character ordering.
+ * `trashTime`을 초기화하고 캐릭터 순서를 갱신해 휴지통의 캐릭터 또는 그룹을 복구함.
  */
-async function deleteCharacterPermanently(chaId: string): Promise<void> {
+export async function restoreCharFromTrash(
+  chaId: string,
+  type: "character" | "group",
+): Promise<void> {
   const sql = await getSqlStorage();
-  const chatCount = await sql.chat.count(chaId);
-  if (chatCount > 0) {
-    const chatRefs = await sql.chat.list(chaId, {
-      offset: 0,
-      limit: chatCount,
-    });
-    for (const ref of chatRefs) {
-      await sql.chat.delete(ref.id);
-    }
+  if (type === "group") {
+    await sql.group.update(chaId, { trashTime: 0 });
+  } else {
+    await sql.character.update(chaId, { trashTime: 0 });
   }
+  await checkCharOrder();
+}
 
-  await sql.character.update(chaId, { trashTime: Date.now() });
+/**
+ * Permanently deletes the character or group at `chaId` together with its chats.
+ * 캐릭터 또는 그룹과 그 채팅을 함께 영구 삭제함.
+ */
+async function deleteCharacterPermanently(
+  chaId: string,
+  type: "character" | "group",
+): Promise<void> {
+  const sql = await getSqlStorage();
+  if (type === "group") {
+    await sql.group.delete(chaId);
+  } else {
+    await sql.character.delete(chaId);
+  }
   chatTabsStore.pruneCharacter(chaId);
 }
 
@@ -215,9 +229,13 @@ export async function removeChar(
 
   if (type === "normal") {
     const sql = await getSqlStorage();
-    await sql.character.update(item.chaId, { trashTime: Date.now() });
+    if (item.type === "group") {
+      await sql.group.update(item.chaId, { trashTime: Date.now() });
+    } else {
+      await sql.character.update(item.chaId, { trashTime: Date.now() });
+    }
   } else {
-    await deleteCharacterPermanently(item.chaId);
+    await deleteCharacterPermanently(item.chaId, item.type);
   }
 
   await checkCharOrder();
