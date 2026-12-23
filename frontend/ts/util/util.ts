@@ -5,6 +5,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 
 import { activeSelection } from "../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
+import { onStorageChanged } from "../storage/sql/storageEvents.svelte";
 import type { PersonaFields } from "@risuai/protocol/domain/persona.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
@@ -202,51 +203,114 @@ export async function getUserIconProtrait(target?: ChatExecutionTarget) {
   }
 }
 
-export async function selectFileByDom(
+let cachedAllowAllExtensionFiles: boolean | null = null;
+let allowAllExtensionFilesLoad: Promise<boolean> | null = null;
+
+/**
+ * Refreshes the cached `allowAllExtentionFiles` setting in the background so
+ * `selectFileByDom` can trigger the file picker synchronously within the user
+ * activation turn.
+ * `selectFileByDom`이 사용자 제스처(user activation) 턴 안에서 동기적으로 파일
+ * 선택기를 열 수 있도록 `allowAllExtentionFiles` 설정 캐시를 백그라운드에서 갱신함.
+ *
+ * @returns Whether all file extensions are allowed. 모든 파일 확장자 허용 여부.
+ */
+async function primeAllowAllExtensionFiles(): Promise<boolean> {
+  if (allowAllExtensionFilesLoad) return allowAllExtensionFilesLoad;
+
+  const load = (async () => {
+    try {
+      const sql = await getSqlStorage();
+      const value = (await sql.setting.get("allowAllExtentionFiles")) ?? false;
+      cachedAllowAllExtensionFiles = value;
+      return value;
+    } catch {
+      return cachedAllowAllExtensionFiles ?? false;
+    } finally {
+      allowAllExtensionFilesLoad = null;
+    }
+  })();
+
+  allowAllExtensionFilesLoad = load;
+  return load;
+}
+
+onStorageChanged("setting", (changedKey) => {
+  if (!changedKey || changedKey === "allowAllExtentionFiles") {
+    cachedAllowAllExtensionFiles = null;
+    void primeAllowAllExtensionFiles();
+  }
+});
+
+/**
+ * Configures the `accept` attribute on a file input element for the requested
+ * extensions while keeping custom formats selectable on Android pickers.
+ * 안드로이드 파일 선택기에서 커스텀 형식을 선택할 수 있도록 유지하면서
+ * 요청된 확장자에 맞게 파일 입력 요소의 `accept` 속성을 설정함.
+ *
+ * @param fileInput - Target file input element. 대상 파일 입력 요소.
+ * @param allowedExtensions - Allowed lowercase file extensions. 허용할 소문자 확장자 목록.
+ * @param acceptAll - Whether all file types should be accepted. 모든 파일 형식 허용 여부.
+ */
+function applyFileInputAccept(
+  fileInput: HTMLInputElement,
+  allowedExtensions: string[],
+  acceptAll: boolean,
+): void {
+  if (acceptAll) {
+    // An empty accept filter means "all files". The literal "*" is not a
+    // valid HTML accept token and Android WebView may pass it through as an
+    // unusable MIME filter to the system document picker.
+    fileInput.removeAttribute("accept");
+    return;
+  }
+
+  if (!allowedExtensions.length) return;
+
+  // Custom formats (e.g. .risum, .charx, .risupreset) have no system
+  // MIME mapping. Android file pickers drop unknown extensions from
+  // the accept filter, so a list like "json, lorebook, risum, charx"
+  // degrades to "application/json" and hides every custom file. When
+  // any extension is unknown, drop the filter entirely to show all
+  // files; the change handler below still filters by extension.
+  const allKnown = allowedExtensions.every((ext) => hasKnownMimeType(ext));
+  if (!allKnown) {
+    fileInput.removeAttribute("accept");
+    return;
+  }
+
+  fileInput.accept = allowedExtensions.map((ext) => `.${ext}`).join(",");
+}
+
+export function selectFileByDom(
   allowedExtensions: string[],
   multiple: "multiple" | "single" = "single",
-) {
-  const sql = await getSqlStorage();
-  const allowAllExtensionFiles =
-    (await sql.setting.get("allowAllExtentionFiles")) ?? false;
+): Promise<null | File[]> {
+  const allowAllExtensionFiles = cachedAllowAllExtensionFiles ?? false;
+  if (cachedAllowAllExtensionFiles === null) {
+    void primeAllowAllExtensionFiles();
+  }
+
   return new Promise<null | File[]>((resolve) => {
     const fileInput = document.createElement("input");
     fileInput.type = "file";
     fileInput.multiple = multiple === "multiple";
     const acceptAll =
-      allowAllExtensionFiles ||
-      isIOS() ||
-      allowedExtensions[0] === "*";
-    if (!acceptAll) {
-      if (allowedExtensions.length) {
-        // Custom formats (e.g. .risum, .charx, .risupreset) have no system
-        // MIME mapping. Android file pickers drop unknown extensions from
-        // the accept filter, so a list like "json, lorebook, risum, charx"
-        // degrades to "application/json" and hides every custom file. When
-        // any extension is unknown, drop the filter entirely to show all
-        // files; the change handler below still filters by extension.
-        const allKnown =
-          allowedExtensions.length > 0 &&
-          allowedExtensions.every((ext) => hasKnownMimeType(ext));
-        if (!allKnown) fileInput.removeAttribute("accept");
-        else {
-          fileInput.accept = allowedExtensions
-            .map((ext) => `.${ext}`)
-            .join(",");
-        }
-      }
-    } else
-    // An empty accept filter means "all files". The literal "*" is not a
-    // valid HTML accept token and Android WebView may pass it through as an
-    // unusable MIME filter to the system document picker.
-    {
-      fileInput.removeAttribute("accept");
-    }
+      allowAllExtensionFiles || isIOS() || allowedExtensions[0] === "*";
+    applyFileInputAccept(fileInput, allowedExtensions, acceptAll);
+
+    let settled = false;
+    const finish = (files: File[]) => {
+      if (settled) return;
+      settled = true;
+      fileInput.remove();
+      resolve(files);
+    };
 
     fileInput.addEventListener("change", () => {
       const fileList = fileInput.files;
       if (!fileList || fileList.length === 0) {
-        resolve([]);
+        finish([]);
         return;
       }
 
@@ -258,8 +322,11 @@ export async function selectFileByDom(
             return allowedExtensions.includes(fileExtension);
           });
 
-      fileInput.remove();
-      resolve(files);
+      finish(files);
+    });
+
+    fileInput.addEventListener("cancel", () => {
+      finish([]);
     });
 
     document.body.appendChild(fileInput);
