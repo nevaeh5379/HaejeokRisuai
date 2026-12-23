@@ -463,6 +463,10 @@ type InlayAsset = Awaited<ReturnType<typeof getInlayAssetBlob>>;
 
 const blobUrlCache = new Map<string, string>();
 
+type CachedInlayMeta = Pick<NonNullable<InlayAsset>, "type" | "name">;
+
+const inlayMetaCache = new Map<string, CachedInlayMeta>();
+
 /**
  * Evicts the oldest blob URLs beyond the cache limit.
  * 캐시 한계를 넘는 가장 오래된 블롭 URL을 제거함.
@@ -479,6 +483,7 @@ function evictBlobUrls(limit: number): void {
     URL.revokeObjectURL(oldUrl);
   }
   blobUrlCache.delete(oldest.value);
+  inlayMetaCache.delete(oldest.value);
 }
 
 /**
@@ -504,6 +509,7 @@ function ensureInlayBlobUrl(
   const url = URL.createObjectURL(asset.data);
   trackObjectUrl(url);
   blobUrlCache.set(id, url);
+  inlayMetaCache.set(id, { type: asset.type, name: asset.name });
   evictBlobUrls(settings.lowSpecMode ? 8 : 24);
   return url;
 }
@@ -513,14 +519,14 @@ function ensureInlayBlobUrl(
  * 인레이 에셋 토큰의 치환 HTML을 만듦.
  *
  * @param wrapper - Prefix/postfix wrappers. 앞뒤 래퍼.
- * @param asset - Loaded inlay asset. 불러온 인레이 에셋.
+ * @param asset - Loaded inlay asset metadata. 불러온 인레이 에셋 메타데이터.
  * @param url - Blob URL. 블롭 URL.
  * @param settings - Parser settings. 파서 설정.
  * @returns Replacement HTML, or `null` when the type is unsupported. 치환 HTML이며 유형이 지원되지 않으면 `null`.
  */
 function buildInlayReplacement(
   wrapper: { prefix: string; postfix: string },
-  asset: InlayAsset | null,
+  asset: CachedInlayMeta | null,
   url: string | undefined,
   settings: ParserSettingsView,
 ): string | null {
@@ -552,20 +558,42 @@ const INLAY_TOKEN_RE = /{{(inlay|inlayed|inlayeddata)::(.+?)}}/g;
  * @param settings - Parser settings. 파서 설정.
  * @returns Replacement HTML or `null` to keep the token unchanged. 치환 HTML 또는 토큰을 유지할 경우 `null`.
  */
+function resolveCachedInlayReplacement(
+  id: string,
+  wrapper: { prefix: string; postfix: string },
+  settings: ParserSettingsView,
+): string | null | undefined {
+  const cachedUrl = blobUrlCache.get(id);
+  const cachedMeta = inlayMetaCache.get(id);
+  if (cachedUrl && cachedMeta && isLiveObjectUrl(cachedUrl)) {
+    return buildInlayReplacement(wrapper, cachedMeta, cachedUrl, settings);
+  }
+  if (cachedUrl && !isLiveObjectUrl(cachedUrl)) {
+    blobUrlCache.delete(id);
+    inlayMetaCache.delete(id);
+  }
+  return undefined;
+}
+
 async function resolveInlayReplacement(
   inlay: string,
   settings: ParserSettingsView,
 ): Promise<string | null> {
   const inlayType = inlay.startsWith("{{inlayed") ? "inlayed" : "inlay";
   const id = inlay.substring(inlay.indexOf("::") + 2, inlay.length - 2);
-  const prefix = inlayType !== "inlay" ? `<div class="risu-inlay-image">` : "";
-  const postfix = inlayType !== "inlay" ? `</div>\n\n` : "";
+  const wrapper = {
+    prefix: inlayType !== "inlay" ? `<div class="risu-inlay-image">` : "",
+    postfix: inlayType !== "inlay" ? `</div>\n\n` : "",
+  };
+
+  const cached = resolveCachedInlayReplacement(id, wrapper, settings);
+  if (cached !== undefined) return cached;
 
   const asset = await getInlayAssetBlob(id);
   if (asset?.type === "signature") return "";
 
   const url = ensureInlayBlobUrl(id, asset, settings);
-  return buildInlayReplacement({ prefix, postfix }, asset, url, settings);
+  return buildInlayReplacement(wrapper, asset, url, settings);
 }
 
 /**
