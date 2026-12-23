@@ -536,10 +536,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      has_deb: ${{ steps.downloads.outputs.has_deb }}
     steps:
       - uses: actions/checkout@v6
 
       - name: Add platform download links to release notes
+        id: downloads
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
@@ -551,6 +554,11 @@ jobs:
           if [ "$ASSET_COUNT" -eq 0 ]; then
             echo "No release assets were uploaded by any platform job; keeping release as draft." >&2
             exit 1
+          fi
+          if jq -e '.assets[] | select(.name | endswith(".deb"))' release.json >/dev/null; then
+            echo "has_deb=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_deb=false" >> "$GITHUB_OUTPUT"
           fi
           python3 tooling/release_downloads.py release.json release-body.md "$BUILD_TAG"
           jq -n --rawfile body release-body.md '{body: $body}' > release-body.json
@@ -589,6 +597,7 @@ jobs:
   publish-ppa:
     name: Ubuntu PPA
     needs: [prepare-release, publish-release]
+    if: ${{ !cancelled() && needs.prepare-release.result == 'success' && needs.publish-release.result == 'success' && needs.publish-release.outputs.has_deb == 'true' }}
     uses: ./.github/workflows/ppa-publish.yml
     with:
       build_number: ${{ needs.prepare-release.outputs.build_number }}

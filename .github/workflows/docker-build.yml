@@ -1,9 +1,8 @@
 name: Create and publish server Docker image
 
 on:
-  workflow_run:
-    workflows: [Publish]
-    types: [completed]
+  push:
+    branches: [main]
   workflow_dispatch: {}
 
 concurrency:
@@ -16,11 +15,7 @@ env:
 
 jobs:
   prepare:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'main' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+    name: Prepare
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -30,10 +25,9 @@ jobs:
       commit_sha: ${{ steps.version.outputs.commit_sha }}
 
     steps:
-      - name: Checkout trusted release commit
+      - name: Checkout release commit
         uses: actions/checkout@v6
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || 'refs/heads/main' }}
           fetch-depth: 0
 
       - name: Calculate Docker version
