@@ -12,6 +12,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     import { alertError } from "src/ts/gui/alert";
     import { SvelteSet } from "svelte/reactivity";
     import { reorderLoreBooks, revertSortableDomMove } from "./loreBookDrag";
+    import { createDebouncedLoreSaver, shouldSkipLoreHydration } from "./loreBookPersistence";
 
     interface Props {
         globalMode?: boolean;
@@ -45,20 +46,20 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
         domains: ["character"],
         query: async () => {
             const chaId = activeSelection.chaId;
-            if (!chaId) return [];
+            if (!chaId) return null;
             const sql = await getSqlStorage();
             const fields = await sql.character.read(chaId, "globalLore");
-            return fields.globalLore;
+            return { chaId, entries: fields.globalLore };
         },
     });
     const localLoreQuery = createSqlQuery({
         domains: ["chat"],
         query: async () => {
             const chatId = activeSelection.chatId;
-            if (!chatId) return [];
+            if (!chatId) return null;
             const sql = await getSqlStorage();
             const fields = await sql.chat.read(chatId, "localLore");
-            return fields.localLore;
+            return { chatId, entries: fields.localLore };
         },
     });
 
@@ -67,114 +68,208 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     let localLore = $state<loreBook[]>([]);
     let globalBookLore = $state<loreBook[]>([]);
 
+    let lastHydratedChaId: string | null = null;
     let lastGlobalLoreJson = "[]";
     let lastGlobalLoreData: loreBook[] | null = null;
-    let globalLoreHydrated = false;
+    let globalLoreHydrated = $state(false);
+    const globalLoreSaver = createDebouncedLoreSaver<string, loreBook[]>();
+
+    /**
+     * Persists edited character lorebook entries to SQL storage.
+     * 편집된 캐릭터 로어북 항목을 SQL 저장소에 저장함.
+     *
+     * @param chaId - Target character ID. 대상 캐릭터 ID.
+     * @param entries - Updated lorebook entries. 갱신된 로어북 항목 목록.
+     */
+    async function persistGlobalLore(chaId: string, entries: loreBook[]): Promise<void> {
+        const sql = await getSqlStorage();
+        await sql.character.update(chaId, { globalLore: entries });
+    }
+
     $effect(() => {
         const chaId = activeSelection.chaId;
-        const data = globalLoreQuery.data;
-        if (!chaId || !data) {
+        const queryResult = globalLoreQuery.data;
+        if (chaId !== lastHydratedChaId) {
+            globalLoreSaver.flush();
+            lastHydratedChaId = chaId;
+            lastGlobalLoreData = null;
+            globalLoreSaver.resetEcho(null);
+            globalLoreHydrated = false;
+        }
+        if (!chaId || !queryResult || queryResult.chaId !== chaId) {
             globalLore = [];
             lastGlobalLoreJson = "[]";
             lastGlobalLoreData = null;
             globalLoreHydrated = false;
             return;
         }
+        const data = queryResult.entries;
         if (data === lastGlobalLoreData) return;
+        const incoming = structuredClone($state.snapshot(data));
+        const incomingJson = JSON.stringify(incoming);
         lastGlobalLoreData = data;
-        globalLore = structuredClone($state.snapshot(data));
-        lastGlobalLoreJson = JSON.stringify(globalLore);
+        if (
+            globalLoreHydrated &&
+            shouldSkipLoreHydration({
+                incomingJson,
+                currentJson: lastGlobalLoreJson,
+                hasPendingSave: globalLoreSaver.hasPending(),
+                isSaveEcho: globalLoreSaver.isEcho(incomingJson),
+            })
+        ) {
+            return;
+        }
+        globalLore = incoming;
+        lastGlobalLoreJson = incomingJson;
+        globalLoreSaver.resetEcho(incomingJson);
         globalLoreHydrated = true;
     });
     $effect(() => {
         const chaId = activeSelection.chaId;
-        if (!chaId || !globalLoreHydrated) return;
+        const hydrated = globalLoreHydrated;
         const json = JSON.stringify(globalLore);
+        if (!chaId || !hydrated) return;
         if (json === lastGlobalLoreJson) return;
         lastGlobalLoreJson = json;
-        const timer = setTimeout(() => {
-            const current = structuredClone($state.snapshot(globalLore));
-            lastGlobalLoreJson = JSON.stringify(current);
-            void (async () => {
-                const chaIdAtSave = activeSelection.chaId;
-                if (!chaIdAtSave) return;
-                const sql = await getSqlStorage();
-                await sql.character.update(chaIdAtSave, { globalLore: current });
-            })();
-        }, 400);
-        return () => clearTimeout(timer);
+        const snapshot = structuredClone($state.snapshot(globalLore));
+        globalLoreSaver.schedule(chaId, snapshot, json, persistGlobalLore);
     });
 
+    let lastHydratedChatId: string | null = null;
     let lastLocalLoreJson = "[]";
     let lastLocalLoreData: loreBook[] | null = null;
-    let localLoreHydrated = false;
+    let localLoreHydrated = $state(false);
+    const localLoreSaver = createDebouncedLoreSaver<string, loreBook[]>();
+
+    /**
+     * Persists edited chat-local lorebook entries to SQL storage.
+     * 편집된 채팅 로컬 로어북 항목을 SQL 저장소에 저장함.
+     *
+     * @param chatId - Target chat ID. 대상 채팅 ID.
+     * @param entries - Updated lorebook entries. 갱신된 로어북 항목 목록.
+     */
+    async function persistLocalLore(chatId: string, entries: loreBook[]): Promise<void> {
+        const sql = await getSqlStorage();
+        await sql.chat.update(chatId, { localLore: entries });
+    }
+
     $effect(() => {
         const chatId = activeSelection.chatId;
-        const data = localLoreQuery.data;
-        if (!chatId || !data) {
+        const queryResult = localLoreQuery.data;
+        if (chatId !== lastHydratedChatId) {
+            localLoreSaver.flush();
+            lastHydratedChatId = chatId;
+            lastLocalLoreData = null;
+            localLoreSaver.resetEcho(null);
+            localLoreHydrated = false;
+        }
+        if (!chatId || !queryResult || queryResult.chatId !== chatId) {
             localLore = [];
             lastLocalLoreJson = "[]";
             lastLocalLoreData = null;
             localLoreHydrated = false;
             return;
         }
+        const data = queryResult.entries;
         if (data === lastLocalLoreData) return;
+        const incoming = structuredClone($state.snapshot(data));
+        const incomingJson = JSON.stringify(incoming);
         lastLocalLoreData = data;
-        localLore = structuredClone($state.snapshot(data));
-        lastLocalLoreJson = JSON.stringify(localLore);
+        if (
+            localLoreHydrated &&
+            shouldSkipLoreHydration({
+                incomingJson,
+                currentJson: lastLocalLoreJson,
+                hasPendingSave: localLoreSaver.hasPending(),
+                isSaveEcho: localLoreSaver.isEcho(incomingJson),
+            })
+        ) {
+            return;
+        }
+        localLore = incoming;
+        lastLocalLoreJson = incomingJson;
+        localLoreSaver.resetEcho(incomingJson);
         localLoreHydrated = true;
     });
     $effect(() => {
         const chatId = activeSelection.chatId;
-        if (!chatId || !localLoreHydrated) return;
+        const hydrated = localLoreHydrated;
         const json = JSON.stringify(localLore);
+        if (!chatId || !hydrated) return;
         if (json === lastLocalLoreJson) return;
         lastLocalLoreJson = json;
-        const timer = setTimeout(() => {
-            const current = structuredClone($state.snapshot(localLore));
-            lastLocalLoreJson = JSON.stringify(current);
-            void (async () => {
-                const chatIdAtSave = activeSelection.chatId;
-                if (!chatIdAtSave) return;
-                const sql = await getSqlStorage();
-                await sql.chat.update(chatIdAtSave, { localLore: current });
-            })();
-        }, 400);
-        return () => clearTimeout(timer);
+        const snapshot = structuredClone($state.snapshot(localLore));
+        localLoreSaver.schedule(chatId, snapshot, json, persistLocalLore);
     });
 
     let lastSettingBooksRef: unknown = null;
     let lastSettingPage: number | null = null;
     let lastGlobalBookLoreJson = "[]";
-    let globalBookLoreHydrated = false;
+    let globalBookLoreHydrated = $state(false);
+    const globalBookLoreSaver = createDebouncedLoreSaver<
+        { page: number; books: { name: string; data: loreBook[] }[] },
+        loreBook[]
+    >();
+
+    /**
+     * Persists edited global lorebook preset entries to SQL settings storage.
+     * 편집된 전역 로어북 프리셋 항목을 SQL 설정 저장소에 저장함.
+     *
+     * @param target - Target page index and cloned lorebook preset array. 대상 페이지 인덱스와 복제된 로어북 프리셋 배열.
+     * @param entries - Updated lorebook entries for the target page. 대상 페이지의 갱신된 로어북 항목 목록.
+     */
+    async function persistGlobalBookLore(
+        target: { page: number; books: { name: string; data: loreBook[] }[] },
+        entries: loreBook[],
+    ): Promise<void> {
+        if (!target.books[target.page]) return;
+        target.books[target.page].data = entries;
+        const sql = await getSqlStorage();
+        await sql.setting.set("loreBook", target.books);
+    }
+
     $effect(() => {
         const books = settings.loreBook;
         const page = settings.loreBookPage;
+        if (page !== lastSettingPage && lastSettingPage !== null) {
+            globalBookLoreSaver.flush();
+            globalBookLoreSaver.resetEcho(null);
+            globalBookLoreHydrated = false;
+        }
         if (books === lastSettingBooksRef && page === lastSettingPage) return;
         lastSettingBooksRef = books;
         lastSettingPage = page;
         const data = books[page]?.data ?? [];
-        globalBookLore = structuredClone($state.snapshot(data));
-        lastGlobalBookLoreJson = JSON.stringify(globalBookLore);
+        const incoming = structuredClone($state.snapshot(data));
+        const incomingJson = JSON.stringify(incoming);
+        if (
+            globalBookLoreHydrated &&
+            shouldSkipLoreHydration({
+                incomingJson,
+                currentJson: lastGlobalBookLoreJson,
+                hasPendingSave: globalBookLoreSaver.hasPending(),
+                isSaveEcho: globalBookLoreSaver.isEcho(incomingJson),
+            })
+        ) {
+            return;
+        }
+        globalBookLore = incoming;
+        lastGlobalBookLoreJson = incomingJson;
+        globalBookLoreSaver.resetEcho(incomingJson);
         globalBookLoreHydrated = true;
     });
     $effect(() => {
-        if (!globalBookLoreHydrated) return;
+        const hydrated = globalBookLoreHydrated;
         const json = JSON.stringify(globalBookLore);
+        if (!hydrated) return;
         if (json === lastGlobalBookLoreJson) return;
         lastGlobalBookLoreJson = json;
-        const timer = setTimeout(() => {
-            void (async () => {
-                const page = settings.loreBookPage;
-                const books = structuredClone($state.snapshot(settings.loreBook));
-                if (!books[page]) return;
-                books[page].data = structuredClone($state.snapshot(globalBookLore));
-                lastGlobalBookLoreJson = JSON.stringify(globalBookLore);
-                const sql = await getSqlStorage();
-                await sql.setting.set("loreBook", books);
-            })();
-        }, 400);
-        return () => clearTimeout(timer);
+        const target = {
+            page: settings.loreBookPage,
+            books: structuredClone($state.snapshot(settings.loreBook)),
+        };
+        const snapshot = structuredClone($state.snapshot(globalBookLore));
+        globalBookLoreSaver.schedule(target, snapshot, json, persistGlobalBookLore);
     });
     
     // DOM stabilization waiting function
@@ -370,6 +465,9 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     }
 
     onDestroy(() => {
+        globalLoreSaver.flush();
+        localLoreSaver.flush();
+        globalBookLoreSaver.flush();
         if(stb){
             try {
                 stb.destroy()

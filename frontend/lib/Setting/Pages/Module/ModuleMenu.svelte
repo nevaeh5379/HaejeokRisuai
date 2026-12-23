@@ -217,7 +217,7 @@
     }}/>
 {/if}
 {#if submenu === 1 && (Array.isArray(currentModule.lorebook))}
-    <LoreBookList externalLoreBooks={currentModule.lorebook} />
+    <LoreBookList bind:externalLoreBooks={currentModule.lorebook} />
     <div class="text-textcolor2 mt-2 flex">
         <button onclick={() => {addLorebook()}} class="hover:text-textcolor cursor-pointer ml-1">
             <PlusIcon />
