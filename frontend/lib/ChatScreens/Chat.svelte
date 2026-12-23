@@ -1,3 +1,14 @@
+<script module lang="ts">
+  const mobileChatTimeFormatter = new Intl.DateTimeFormat(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    month: "2-digit",
+    day: "2-digit",
+    hour12: false,
+  });
+</script>
+
 <script lang="ts">
   import { ArrowLeftRightIcon, PencilIcon } from "@lucide/svelte";
   import { aiLawApplies } from "src/ts/core/globalApi.svelte";
@@ -755,14 +766,7 @@
                 class="text-xs text-textcolor2/80 mt-1 block"
                 class:text-right={role === "user"}
               >
-                {new Intl.DateTimeFormat(undefined, {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  second: "2-digit",
-                  month: "2-digit",
-                  day: "2-digit",
-                  hour12: false,
-                }).format(sourceMessage.time)}
+                {mobileChatTimeFormatter.format(sourceMessage.time)}
               </span>
             {/if}
           </div>

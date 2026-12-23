@@ -76,12 +76,6 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         return name
     }
 
-    const chatExecutionTargetSchema = z.object({
-        characterId: z.string(),
-        chatId: z.string(),
-        authorNoteContent: z.string().optional(),
-        globalVariables: z.record(z.string(), z.string()).optional(),
-    });
     const illustrationBindingSchema = z.object({ id: z.string(), index: z.number() });
     const illustrationBindingsSchema = z.array(illustrationBindingSchema);
     const illustrationTargetKeySchema = z.tuple([z.string(), z.string(), z.string()]);
@@ -192,11 +186,38 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     let shouldRenderRawStreaming = $derived(renderRawStreaming && !translated && !retranslate)
 
     // SQL hydration may replace the target object without changing the chat.
-    let parsingTargetKey = $derived(JSON.stringify(chatTarget ?? null))
+    let previousParsingTarget: ChatExecutionTarget | undefined = undefined
+
+    /**
+     * Checks whether two execution targets carry identical fields so reactive
+     * derivations avoid JSON round-trips and redundant re-parses.
+     * 두 실행 대상이 동일한 필드를 가지는지 비교해 반응형 파생에서 JSON
+     * 왕복 직렬화와 불필요한 재파싱을 방지함.
+     *
+     * @param prev - Previous execution target. 이전 실행 대상.
+     * @param next - Candidate execution target. 후보 실행 대상.
+     * @returns `true` when both targets are equivalent. 두 대상이 동일하면 `true`.
+     */
+    function sameChatExecutionTarget(
+        prev: ChatExecutionTarget | undefined,
+        next: ChatExecutionTarget | undefined,
+    ): boolean {
+        if (prev === next) return true
+        if (!prev || !next) return false
+        return (
+            prev.characterId === next.characterId &&
+            prev.chatId === next.chatId &&
+            prev.authorNoteContent === next.authorNoteContent &&
+            isEqual(prev.globalVariables, next.globalVariables)
+        )
+    }
+
     let parsingTarget: ChatExecutionTarget | undefined = $derived.by(() => {
-        const parsed: unknown = JSON.parse(parsingTargetKey)
-        if (parsed === null) return undefined
-        return chatExecutionTargetSchema.parse(parsed)
+        if (sameChatExecutionTarget(previousParsingTarget, chatTarget)) {
+            return previousParsingTarget
+        }
+        previousParsingTarget = chatTarget
+        return chatTarget
     })
 
     interface MarkParsingOptions {
@@ -604,7 +625,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         void assetRev;
         void firstMessage;
         void role;
-        void parsingTargetKey;
+        void parsingTarget;
         const isTranslated = translated
         const isRetranslate = retranslate
         const isAutoTranslate = autoTranslate

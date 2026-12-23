@@ -12,7 +12,6 @@ import {
   type CbsConditions,
 } from "../../parser/parser.svelte";
 import type { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
-import { safeStructuredClone } from "../../util/polyfill";
 import type { RegexCompileCache } from "./regexCompileCache";
 
 export type ScriptMode =
@@ -129,7 +128,10 @@ function applyReplacement(
   state: ScriptRunState,
 ): void {
   reg.lastIndex = 0;
-  state.data = parseScriptText(state.data.replace(reg, outScript), state);
+  const replaced = state.data.replace(reg, outScript);
+  if (replaced !== state.data) {
+    state.data = parseScriptText(replaced, state);
+  }
 }
 
 function handleEmotion(script: customscript, state: ScriptRunState): void {
@@ -350,17 +352,39 @@ export async function executeScript(
   applyReplacement(prepared.outScript, prepared.reg, state);
 }
 
+const SCRIPT_ACTION_RE = /<([^>\n]+)>/g;
+
+type CachedParsedScript = {
+  rawFlag: string | undefined;
+  pscript: PScript;
+  orderChanged: boolean;
+};
+
+const parsedScriptActionCache = new WeakMap<customscript, CachedParsedScript>();
+
+/**
+ * Parses `<order N>` and action tags out of a custom script's flag string,
+ * memoizing the parsed metadata per script object without deep cloning.
+ * 사용자 지정 스크립트의 플래그 문자열에서 `<order N>`과 액션 태그를 파싱하고,
+ * 깊은 복사 없이 스크립트 객체별로 결과를 메모이제이션함.
+ *
+ * @param script - Custom script definition. 사용자 지정 스크립트 정의.
+ * @returns Parsed script entry and whether ordering changed. 파싱된 스크립트 항목과 순서 변경 여부.
+ */
 function parseScriptActions(script: customscript): {
   pscript: PScript;
   orderChanged: boolean;
 } {
-  const rregex = /<([^>\n]+)>/g;
-  const scriptData = safeStructuredClone(script);
+  const cached = parsedScriptActionCache.get(script);
+  if (cached && cached.rawFlag === script.flag) {
+    return { pscript: cached.pscript, orderChanged: cached.orderChanged };
+  }
+
   let order = 0;
   let orderChanged = false;
   const actions: string[] = [];
-  scriptData.flag = scriptData.flag?.replace(
-    rregex,
+  const strippedFlag = script.flag?.replace(
+    SCRIPT_ACTION_RE,
     (_match: string, p1: string) => {
       const meta = p1.split(",").map((v) => v.trim());
       for (const item of meta) {
@@ -372,7 +396,14 @@ function parseScriptActions(script: customscript): {
       return "";
     },
   );
-  return { pscript: { script: scriptData, order, actions }, orderChanged };
+  const scriptData: customscript = { ...script, flag: strippedFlag };
+  const pscript: PScript = { script: scriptData, order, actions };
+  parsedScriptActionCache.set(script, {
+    rawFlag: script.flag,
+    pscript,
+    orderChanged,
+  });
+  return { pscript, orderChanged };
 }
 
 export function parseScripts(scripts: customscript[]): PScript[] {

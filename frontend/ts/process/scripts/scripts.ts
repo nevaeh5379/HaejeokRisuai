@@ -1,3 +1,4 @@
+import { LRUCache } from "lru-cache";
 import { z } from "zod";
 import { readNote } from "../../chat/authorNote";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
@@ -275,10 +276,13 @@ export async function importRegex(
   return target;
 }
 
-let processScriptCache = new Map<string, string>();
 const SCRIPT_CACHE_MAX_ENTRIES = 128;
 const SCRIPT_CACHE_MAX_CHARS = 1024 * 1024;
-let processScriptCacheChars = 0;
+const processScriptCache = new LRUCache<string, string>({
+  max: SCRIPT_CACHE_MAX_ENTRIES,
+  maxSize: SCRIPT_CACHE_MAX_CHARS,
+  sizeCalculation: (value, key) => key.length + value.length + 1,
+});
 const compiledRegexCache = new RegexCompileCache(256);
 
 type ScriptCacheKeyInput = {
@@ -344,21 +348,8 @@ function generateScriptCacheKey(input: ScriptCacheKeyInput): string {
 
 function cacheScript(hash: string, result: string) {
   if (!hash) return;
-  const previous = processScriptCache.get(hash);
-  if (previous) processScriptCacheChars -= hash.length + previous.length;
+  if (hash.length + result.length + 1 > SCRIPT_CACHE_MAX_CHARS) return;
   processScriptCache.set(hash, result);
-  processScriptCacheChars += hash.length + result.length;
-
-  while (
-    processScriptCache.size > SCRIPT_CACHE_MAX_ENTRIES ||
-    processScriptCacheChars > SCRIPT_CACHE_MAX_CHARS
-  ) {
-    const oldest = processScriptCache.keys().next().value;
-    if (oldest === undefined) break;
-    const value = processScriptCache.get(oldest) ?? "";
-    processScriptCacheChars -= oldest.length + value.length;
-    processScriptCache.delete(oldest);
-  }
 }
 
 function getScriptCache(hash: string) {
@@ -366,8 +357,7 @@ function getScriptCache(hash: string) {
 }
 
 export function resetScriptCache() {
-  processScriptCache = new Map();
-  processScriptCacheChars = 0;
+  processScriptCache.clear();
   clearBestMatchCache();
   compiledRegexCache.clear();
 }
