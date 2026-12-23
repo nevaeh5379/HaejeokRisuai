@@ -9,7 +9,6 @@ import {
   type StorageDomain,
 } from "./storageEvents.svelte";
 import { isCapacitor, isTauri, isNodeServer } from "../../core/platform";
-import { LoadingStatusState } from "../../core/stores.svelte";
 import { androidDiagnosticCheckpoint } from "../../android/androidCrashDiagnostics";
 import {
   releaseStorageReadCaches,
@@ -481,11 +480,15 @@ function isRemoteStorageProfile(): boolean {
 }
 
 async function createCapacitorSqlStorage(): Promise<ISqlStorage> {
-  const [{ createCapacitorSqliteExecutor }, { SqliteStorage }] =
-    await Promise.all([
-      import("@risuai/drivers/sqlite/adapters/capacitorAdapter"),
-      import("@risuai/drivers/sqlite/storage"),
-    ]);
+  const [
+    { createCapacitorSqliteExecutor },
+    { SqliteStorage },
+    { LoadingStatusState },
+  ] = await Promise.all([
+    import("@risuai/drivers/sqlite/adapters/capacitorAdapter"),
+    import("@risuai/drivers/sqlite/storage"),
+    import("../../core/stores.svelte"),
+  ]);
   const executor = await createCapacitorSqliteExecutor("risuai-local");
   let lastMigrationStage: string | null = null;
   const storage = new SqliteStorage(executor, "capacitor-sqlite", {
@@ -502,11 +505,15 @@ async function createCapacitorSqlStorage(): Promise<ISqlStorage> {
 }
 
 async function createTauriSqlStorage(): Promise<ISqlStorage> {
-  const [{ createTauriSqliteExecutor }, { SqliteStorage }] =
-    await Promise.all([
-      import("@risuai/drivers/sqlite/adapters/tauriAdapter"),
-      import("@risuai/drivers/sqlite/storage"),
-    ]);
+  const [
+    { createTauriSqliteExecutor },
+    { SqliteStorage },
+    { LoadingStatusState },
+  ] = await Promise.all([
+    import("@risuai/drivers/sqlite/adapters/tauriAdapter"),
+    import("@risuai/drivers/sqlite/storage"),
+    import("../../core/stores.svelte"),
+  ]);
   const executor = await createTauriSqliteExecutor();
   const storage = new SqliteStorage(executor, "tauri-sqlite", {
     onMigrationProgress: (progress) => {
