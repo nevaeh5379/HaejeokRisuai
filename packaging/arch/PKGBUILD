@@ -61,6 +61,9 @@ if (process.env.HAEJEOK_BUILD_NUMBER) {
 }
 if (process.env.HAEJEOK_PREBUILT_DIST) {
   config.build = { ...config.build, beforeBuildCommand: '' };
+  if (!process.env.TAURI_SIGNING_PRIVATE_KEY) {
+    config.bundle = { ...config.bundle, createUpdaterArtifacts: false };
+  }
   console.log('Configured Tauri to reuse pre-built frontend dist');
 }
 writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
