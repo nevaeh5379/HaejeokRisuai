@@ -78,17 +78,19 @@
         if (!incoming) return;
         const serialized = JSON.stringify(incoming);
         if (serialized === lastSettingsSnapshot) return;
-        dbState = structuredClone(incoming);
-        previousDbState = structuredClone(incoming);
+        const plainIncoming = $state.snapshot(incoming);
+        dbState = structuredClone(plainIncoming);
+        previousDbState = structuredClone(plainIncoming);
         lastSettingsSnapshot = serialized;
     });
 
     $effect(() => {
         if (!settingsQuery.data) return;
-        // Raw state already holds a plain value, so cloning it is enough to
-        // detach the diff snapshot from the reactive proxy.
-        // Raw 상태는 이미 일반 값이라 클론만으로 반응형 프록시와 분리된 diff 스냅샷을 얻을 수 있습니다.
-        const snapshot = structuredClone(dbState);
+        // Unwrap any reactive proxies before cloning so structuredClone never
+        // fails with DataCloneError on Svelte 5 state proxies.
+        // Svelte 5 상태 프록시에서 structuredClone이 DataCloneError로 실패하지
+        // 않도록 클론 전에 반응형 프록시를 벗김.
+        const snapshot = structuredClone($state.snapshot(dbState));
         if (previousDbState === null) {
             previousDbState = snapshot;
             return;
@@ -118,14 +120,15 @@
         };
         const serialized = JSON.stringify(next);
         if (serialized === lastPresetSnapshot) return;
-        presetState = structuredClone(next);
-        previousPresetState = structuredClone(next);
+        const plainNext = $state.snapshot(next);
+        presetState = structuredClone(plainNext);
+        previousPresetState = structuredClone(plainNext);
         lastPresetSnapshot = serialized;
     });
 
     $effect(() => {
         if (!presetQuery.data) return;
-        const snapshot = structuredClone(presetState);
+        const snapshot = structuredClone($state.snapshot(presetState));
         if (previousPresetState === null) {
             previousPresetState = snapshot;
             return;
