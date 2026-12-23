@@ -9,6 +9,13 @@ import {
 import type { SqliteDatabase } from "../kysely/type.ts";
 import { asJsonObject } from "./extensionNodes.ts";
 import {
+  legacyNullableNumberSchema,
+  legacyNullableStringSchema,
+  legacyNullableTimestampSchema,
+  legacyNumberSchema,
+  legacyStringSchema,
+} from "./legacyColumnSchemas.ts";
+import {
   MESSAGE_STREAM_BATCH,
   applyGenerationInfo,
   characterTagRowSchema,
@@ -26,33 +33,33 @@ import {
 
 const characterRowSchema = z.object({
   id: z.string(),
-  position: z.number(),
-  kind: z.string(),
-  name: z.string(),
-  image: z.string().nullable(),
-  last_interaction_time: z.number().nullable(),
-  trash_time: z.number().nullable(),
+  position: legacyNumberSchema,
+  kind: legacyStringSchema,
+  name: legacyStringSchema,
+  image: legacyNullableStringSchema,
+  last_interaction_time: legacyNullableTimestampSchema,
+  trash_time: legacyNullableTimestampSchema,
   data_json: z.string(),
 });
 const chatRowSchema = z.object({
   id: z.string(),
   character_id: z.string(),
-  position: z.number(),
-  name: z.string(),
-  folder_id: z.string().nullable(),
-  last_message_time: z.number().nullable(),
+  position: legacyNumberSchema,
+  name: legacyStringSchema,
+  folder_id: legacyNullableStringSchema,
+  last_message_time: legacyNullableTimestampSchema,
   data_json: z.string(),
 });
 const messageRowSchema = z.object({
   id: z.string(),
-  position: z.number(),
-  role: z.string(),
-  content_text: z.string().nullable(),
-  sent_time: z.number().nullable(),
-  sender_name: z.string().nullable(),
-  model: z.string().nullable(),
-  input_tokens: z.number().nullable(),
-  output_tokens: z.number().nullable(),
+  position: legacyNumberSchema,
+  role: legacyStringSchema,
+  content_text: legacyNullableStringSchema,
+  sent_time: legacyNullableTimestampSchema,
+  sender_name: legacyNullableStringSchema,
+  model: legacyNullableStringSchema,
+  input_tokens: legacyNullableNumberSchema,
+  output_tokens: legacyNullableNumberSchema,
   data_json: z.string(),
 });
 

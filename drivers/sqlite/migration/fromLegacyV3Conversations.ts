@@ -9,6 +9,13 @@ import {
 import { decodeUtf16LeBase64 } from "../kysely/binaryEncoding.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
 import {
+  legacyNullableNumberSchema,
+  legacyNullableStringSchema,
+  legacyNullableTimestampSchema,
+  legacyNumberSchema,
+  legacyStringSchema,
+} from "./legacyColumnSchemas.ts";
+import {
   EXTENSION_NODE_PAGE_SIZE,
   asJsonObject,
   decodeExtensionNodes,
@@ -34,35 +41,35 @@ import {
 
 const characterRowSchema = z.object({
   id: z.string(),
-  position: z.number(),
-  kind: z.string(),
-  name: z.string(),
-  image: z.string().nullable(),
-  trash_time: z.number().nullable(),
-  creation_time: z.number().nullable(),
-  modification_time: z.number().nullable(),
-  last_interaction_time: z.number().nullable(),
+  position: legacyNumberSchema,
+  kind: legacyStringSchema,
+  name: legacyStringSchema,
+  image: legacyNullableStringSchema,
+  trash_time: legacyNullableTimestampSchema,
+  creation_time: legacyNullableTimestampSchema,
+  modification_time: legacyNullableTimestampSchema,
+  last_interaction_time: legacyNullableTimestampSchema,
 });
 const chatRowSchema = z.object({
   id: z.string(),
   character_id: z.string(),
-  position: z.number(),
-  name: z.string(),
-  note: z.string(),
-  folder_id: z.string().nullable(),
-  last_message_time: z.number().nullable(),
+  position: legacyNumberSchema,
+  name: legacyStringSchema,
+  note: legacyStringSchema,
+  folder_id: legacyNullableStringSchema,
+  last_message_time: legacyNullableTimestampSchema,
 });
 const messageRowSchema = z.object({
   id: z.string(),
-  position: z.number(),
-  role: z.string(),
-  content_text: z.string().nullable(),
-  content_encoded: z.string().nullable(),
-  sender_name: z.string().nullable(),
-  sent_time: z.number().nullable(),
-  generation_model: z.string().nullable(),
-  input_tokens: z.number().nullable(),
-  output_tokens: z.number().nullable(),
+  position: legacyNumberSchema,
+  role: legacyStringSchema,
+  content_text: legacyNullableStringSchema,
+  content_encoded: legacyNullableStringSchema,
+  sender_name: legacyNullableStringSchema,
+  sent_time: legacyNullableTimestampSchema,
+  generation_model: legacyNullableStringSchema,
+  input_tokens: legacyNullableNumberSchema,
+  output_tokens: legacyNullableNumberSchema,
 });
 const keyedExtensionNodeRowSchema = extensionNodeRowSchema.extend({
   message_id: z.string(),

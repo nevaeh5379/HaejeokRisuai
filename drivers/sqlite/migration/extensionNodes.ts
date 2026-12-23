@@ -1,5 +1,11 @@
 import { sql, type Transaction } from "kysely";
 import { z } from "zod";
+import {
+  legacyNullableBooleanSchema,
+  legacyNullableNumberSchema,
+  legacyNullableStringSchema,
+  legacyNumberSchema,
+} from "./legacyColumnSchemas.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import { decodeUtf16LeBase64 } from "../kysely/binaryEncoding.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
@@ -47,11 +53,11 @@ interface SparseArrayItem {
  * 단일 행을 검증하는 Zod 스키마.
  */
 export const extensionNodeRowSchema = z.object({
-  node_id: z.number(),
-  parent_node_id: z.number().nullable(),
-  node_order: z.number(),
-  object_key: z.string().nullable(),
-  object_key_encoded: z.string().nullable(),
+  node_id: legacyNumberSchema,
+  parent_node_id: legacyNullableNumberSchema,
+  node_order: legacyNumberSchema,
+  object_key: legacyNullableStringSchema,
+  object_key_encoded: legacyNullableStringSchema,
   value_type: z.enum([
     "null",
     "undefined",
@@ -61,10 +67,10 @@ export const extensionNodeRowSchema = z.object({
     "array",
     "object",
   ]),
-  text_value: z.string().nullable(),
-  encoded_text_value: z.string().nullable(),
-  number_value: z.number().nullable(),
-  boolean_value: z.union([z.number(), z.boolean()]).nullable(),
+  text_value: legacyNullableStringSchema,
+  encoded_text_value: legacyNullableStringSchema,
+  number_value: legacyNullableNumberSchema,
+  boolean_value: legacyNullableBooleanSchema,
 });
 
 /**

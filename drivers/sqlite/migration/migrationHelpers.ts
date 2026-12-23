@@ -13,6 +13,12 @@ import { safeInsertBatchRows } from "../kysely/schemaMetadata.ts";
 import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "../kysely/type.ts";
 import { asJsonObject } from "./extensionNodes.ts";
+import {
+  legacyBooleanSchema,
+  legacyNullableStringSchema,
+  legacyNumberSchema,
+  legacyStringSchema,
+} from "./legacyColumnSchemas.ts";
 
 export const MESSAGE_STREAM_BATCH = 25;
 export const GENERIC_STREAM_BATCH = 200;
@@ -66,30 +72,30 @@ export function normalizeLegacyPosition(position: number): number {
 
 export const tableNameRowSchema = z.object({ name: z.string() });
 export const legacyMetaRowSchema = z.object({
-  revision: z.number(),
-  initialized: z.union([z.number(), z.boolean()]),
+  revision: legacyNumberSchema,
+  initialized: legacyBooleanSchema,
 });
 export const authorNoteRowSchema = z.object({
   id: z.string(),
-  name: z.string(),
-  content: z.string(),
-  content_hash: z.string(),
-  updated_at: z.number(),
+  name: legacyStringSchema,
+  content: legacyStringSchema,
+  content_hash: legacyStringSchema,
+  updated_at: legacyNumberSchema,
 });
 export const authorNoteSettingsRowSchema = z.object({
-  allow_script_write: z.union([z.number(), z.boolean()]),
-  updated_at: z.number(),
+  allow_script_write: legacyBooleanSchema,
+  updated_at: legacyNumberSchema,
 });
 export const idRowSchema = z.object({ id: z.string() });
-export const characterTagRowSchema = z.object({ tag: z.string() });
+export const characterTagRowSchema = z.object({ tag: legacyStringSchema });
 export const branchRowSchema = z.object({
   chat_id: z.string(),
   id: z.string(),
-  parent_branch_id: z.string().nullable(),
-  fork_message_id: z.string().nullable(),
-  head_message_id: z.string().nullable(),
-  reason: z.enum(["root", "manual", "reroll"]),
-  created_at: z.number(),
+  parent_branch_id: legacyNullableStringSchema,
+  fork_message_id: legacyNullableStringSchema,
+  head_message_id: legacyNullableStringSchema,
+  reason: z.enum(["root", "manual", "reroll"]).catch("manual"),
+  created_at: legacyNumberSchema,
 });
 export const activeBranchRowSchema = z.object({
   chat_id: z.string(),
@@ -98,7 +104,7 @@ export const activeBranchRowSchema = z.object({
 export const branchLinkRowSchema = z.object({
   chat_id: z.string(),
   message_id: z.string(),
-  parent_message_id: z.string().nullable(),
+  parent_message_id: legacyNullableStringSchema,
   origin_branch_id: z.string(),
 });
 export const countRowSchema = z.object({
