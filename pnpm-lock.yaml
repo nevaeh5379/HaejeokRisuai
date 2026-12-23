@@ -346,6 +346,9 @@ importers:
       es-hangul:
         specifier: ^2.4.0
         version: 2.4.0
+      fastest-levenshtein:
+        specifier: ^1.0.16
+        version: 1.0.16
       fflate:
         specifier: ^0.8.4
         version: 0.8.4

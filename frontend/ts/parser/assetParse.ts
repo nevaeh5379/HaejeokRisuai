@@ -1,3 +1,4 @@
+import { distance as levenshteinDistance } from "fastest-levenshtein";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { CharacterParseFields } from "../character/characterParseFields";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
@@ -295,6 +296,7 @@ export async function parseAdditionalAssets(
   data: string,
   options: AdditionalAssetOptions,
 ): Promise<string> {
+  if (!data.includes("{{")) return data;
   const { char, mode, chatId, settings } = options;
   const assetWidthString =
     (settings.assetWidth && settings.assetWidth !== -1) ||
@@ -334,61 +336,94 @@ export async function parseAdditionalAssets(
   return result;
 }
 
+type NormalizedAssetCandidate = {
+  key: string;
+  trimmed: string;
+  path: string;
+  ext: string;
+};
+
+const normalizedAssetsCache = new WeakMap<
+  readonly [string, string, string][],
+  NormalizedAssetCandidate[]
+>();
+
+/**
+ * Returns memoized lowercased and trimmed candidate metadata for a character's
+ * additional assets array so repeated fuzzy lookups avoid re-trimming every entry.
+ * 반복적인 퍼지 검색에서 모든 항목의 정규화를 되풀이하지 않도록 캐릭터의
+ * 추가 에셋 배열에 대한 소문자·정규화 후보 메타데이터를 메모이제이션함.
+ *
+ * @param assets - Character additional assets array. 캐릭터 추가 에셋 배열.
+ * @returns Normalized candidate list. 정규화된 후보 목록.
+ */
+function getNormalizedAssetCandidates(
+  assets: readonly [string, string, string][],
+): NormalizedAssetCandidate[] {
+  const cached = normalizedAssetsCache.get(assets);
+  if (cached) return cached;
+
+  const normalized: NormalizedAssetCandidate[] = assets.map((asset) => {
+    const key = asset[0].toLocaleLowerCase();
+    return {
+      key,
+      trimmed: trimmer(key),
+      path: asset[1],
+      ext: asset[2],
+    };
+  });
+  normalizedAssetsCache.set(assets, normalized);
+  return normalized;
+}
+
 function getClosestMatch(
   char: CharacterParseFields | character | CharacterFields,
   name: string,
   assetPaths: AssetPaths,
   assetMaxDifference: number,
 ): AssetPathEntry | null {
-  if (!char.additionalAssets) return null;
+  if (!char.additionalAssets || char.additionalAssets.length === 0) return null;
 
-  let closest = "";
-  let closestDist = 999999;
-  let targetPath = "";
-  let targetExt = "";
+  let closest: NormalizedAssetCandidate | null = null;
+  let closestDist = assetMaxDifference + 1;
 
   const trimmedName = trimmer(name);
-  for (const asset of char.additionalAssets) {
-    const key = asset[0].toLocaleLowerCase();
-    const dist = getDistance(trimmedName, trimmer(key));
+  const candidates = getNormalizedAssetCandidates(char.additionalAssets);
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    if (Math.abs(trimmedName.length - candidate.trimmed.length) >= closestDist) {
+      continue;
+    }
+    const dist = getDistance(trimmedName, candidate.trimmed);
     if (dist < closestDist) {
-      closest = key;
+      closest = candidate;
       closestDist = dist;
-      targetPath = asset[1];
-      targetExt = asset[2];
+      if (dist === 0) break;
     }
   }
 
-  if (closestDist > assetMaxDifference) return null;
+  if (!closest || closestDist > assetMaxDifference) return null;
 
-  assetPaths[closest] = {
-    srcPaths: [targetPath],
-    ext: targetExt,
+  assetPaths[closest.key] = {
+    srcPaths: [closest.path],
+    ext: closest.ext,
   };
 
-  return assetPaths[closest] ?? null;
+  return assetPaths[closest.key] ?? null;
 }
 
-//Levenshtein distance, new with 1d array
-export function getDistance(a: string, b: string) {
-  const h = a.length + 1;
-  const w = b.length + 1;
-  const d = new Int16Array(h * w);
-  for (let i = 0; i < h; i++) d[i * w] = i;
-
-  for (let i = 0; i < w; i++) d[i] = i;
-
-  for (let i = 1; i < h; i++) {
-    for (let j = 1; j < w; j++) {
-      d[i * w + j] = Math.min(
-        d[(i - 1) * w + j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1),
-        d[(i - 1) * w + j] + 1,
-        d[i * w + j - 1] + 1,
-      );
-    }
-  }
-
-  return d[h * w - 1];
+/**
+ * Computes Levenshtein edit distance between two strings using Myers'
+ * bit-parallel algorithm via `fastest-levenshtein`.
+ * `fastest-levenshtein`의 Myers 비트 병렬 알고리즘을 사용해 두 문자열의
+ * 레벤슈타인 편집 거리를 계산함.
+ *
+ * @param a - First string. 첫 번째 문자열.
+ * @param b - Second string. 두 번째 문자열.
+ * @returns Edit distance. 편집 거리.
+ */
+export function getDistance(a: string, b: string): number {
+  return levenshteinDistance(a, b);
 }
 
 /**
@@ -507,41 +542,37 @@ function buildInlayReplacement(
   }
 }
 
+const INLAY_TOKEN_RE = /{{(inlay|inlayed|inlayeddata)::(.+?)}}/g;
+
 /**
- * Replaces a single inlay token with its rendered asset HTML.
- * 단일 인레이 토큰을 렌더링된 에셋 HTML로 치환함.
+ * Resolves a single inlay token to its replacement HTML string.
+ * 단일 인레이 토큰을 치환 HTML 문자열로 해석함.
  *
- * @param data - Text with inlay tokens. 인레이 토큰이 들어간 텍스트.
  * @param inlay - Inlay token text. 인레이 토큰 텍스트.
  * @param settings - Parser settings. 파서 설정.
- * @returns Text with the token replaced. 토큰이 치환된 텍스트.
+ * @returns Replacement HTML or `null` to keep the token unchanged. 치환 HTML 또는 토큰을 유지할 경우 `null`.
  */
-async function replaceInlayToken(
-  data: string,
+async function resolveInlayReplacement(
   inlay: string,
   settings: ParserSettingsView,
-): Promise<string> {
+): Promise<string | null> {
   const inlayType = inlay.startsWith("{{inlayed") ? "inlayed" : "inlay";
   const id = inlay.substring(inlay.indexOf("::") + 2, inlay.length - 2);
   const prefix = inlayType !== "inlay" ? `<div class="risu-inlay-image">` : "";
   const postfix = inlayType !== "inlay" ? `</div>\n\n` : "";
 
   const asset = await getInlayAssetBlob(id);
-  if (asset?.type === "signature") return data.replace(inlay, "");
+  if (asset?.type === "signature") return "";
 
   const url = ensureInlayBlobUrl(id, asset, settings);
-  const replacement = buildInlayReplacement(
-    { prefix, postfix },
-    asset,
-    url,
-    settings,
-  );
-  return replacement === null ? data : data.replace(inlay, replacement);
+  return buildInlayReplacement({ prefix, postfix }, asset, url, settings);
 }
 
 /**
- * Parses `{{inlay::id}}` tokens into rendered media HTML.
- * `{{inlay::id}}` 토큰을 렌더링된 미디어 HTML로 파싱함.
+ * Parses `{{inlay::id}}` tokens into rendered media HTML, loading distinct
+ * inlay assets in parallel and applying replacements in a single pass.
+ * `{{inlay::id}}` 토큰을 렌더링된 미디어 HTML로 파싱하며, 고유 인레이 에셋을
+ * 병렬로 로드한 뒤 단일 패스로 치환함.
  *
  * @param data - Markdown source. 마크다운 원본.
  * @param settings - Parser settings. 파서 설정.
@@ -551,12 +582,25 @@ export async function parseInlayAssets(
   data: string,
   settings: ParserSettingsView,
 ): Promise<string> {
-  const inlayMatch = data.match(/{{(inlay|inlayed|inlayeddata)::(.+?)}}/g);
-  if (!inlayMatch) return data;
+  if (!data.includes("{{inlay")) return data;
 
-  let result = data;
-  for (const inlay of inlayMatch) {
-    result = await replaceInlayToken(result, inlay, settings);
+  const uniqueTokens = new Set<string>();
+  for (const match of data.matchAll(INLAY_TOKEN_RE)) {
+    uniqueTokens.add(match[0]);
   }
-  return result;
+  if (uniqueTokens.size === 0) return data;
+
+  const replacements = new Map<string, string>();
+  await Promise.all(
+    Array.from(uniqueTokens, async (token) => {
+      const replacement = await resolveInlayReplacement(token, settings);
+      if (replacement !== null) replacements.set(token, replacement);
+    }),
+  );
+
+  if (replacements.size === 0) return data;
+  return data.replace(
+    INLAY_TOKEN_RE,
+    (token: string) => replacements.get(token) ?? token,
+  );
 }
