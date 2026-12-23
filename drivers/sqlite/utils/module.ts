@@ -71,7 +71,9 @@ async function loadModuleValueRows(db: DbOrTrx, ids: readonly string[]) {
       .orderBy("module_id", "asc")
       .orderBy("node_id", "asc")
       .execute();
-    rows.push(...part);
+    for (const row of part) {
+      rows.push(row);
+    }
   }
   return rows;
 }
@@ -223,7 +225,9 @@ export async function readManyModules(
       .select(["module_id", "position"])
       .where("module_id", "in", chunk)
       .execute();
-    records.push(...part);
+    for (const record of part) {
+      records.push(record);
+    }
   }
   if (records.length === 0) return [];
 
@@ -554,7 +558,9 @@ async function loadProjectedModuleValueRows(
         parentIds,
         nextFrontier,
       );
-      collected.push(...children);
+      for (const child of children) {
+        collected.push(child);
+      }
     }
     frontier = nextFrontier;
   }

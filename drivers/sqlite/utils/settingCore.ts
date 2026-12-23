@@ -149,7 +149,9 @@ async function loadComplexSettings(
       .orderBy("setting_key", "asc")
       .orderBy("node_id", "asc")
       .execute();
-    valueRows.push(...part);
+    for (const row of part) {
+      valueRows.push(row);
+    }
   }
 
   const valueKeys = new Set(valueRows.map((r) => r.setting_key));
@@ -209,7 +211,9 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
       .where("key", "in", chunk)
       .orderBy("key", "asc")
       .execute();
-    settingsRows.push(...part);
+    for (const row of part) {
+      settingsRows.push(row);
+    }
   }
 
   if (settingsRows.length === 0) {

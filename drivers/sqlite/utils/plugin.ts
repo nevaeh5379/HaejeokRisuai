@@ -255,7 +255,9 @@ export async function loadAllPlugins(
       .orderBy("plugin_id", "asc")
       .orderBy("node_id", "asc")
       .execute();
-    values.push(...part);
+    for (const row of part) {
+      values.push(row);
+    }
   }
 
   return rebuildPluginRecords(

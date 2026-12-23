@@ -62,7 +62,9 @@ function emptyRelationRows(): RelationRows {
 }
 
 function pushAll(target: JsonObject[], items: JsonObject[]): void {
-  target.push(...items);
+  for (let i = 0; i < items.length; i++) {
+    target.push(items[i]);
+  }
 }
 
 function projectPersonas(key: string, value: unknown, rows: RelationRows): void {

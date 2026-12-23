@@ -17,6 +17,19 @@ import {
 /** Setting keys that compose the prompt domain. 프롬프트 도메인을 구성하는 설정 키 목록. */
 export const PROMPT_SETTING_KEYS = protocolSettings.PROMPT_SETTING_KEYS;
 
+/**
+ * Appends every item of `items` to `target` iteratively without spreading onto the JS call stack.
+ * JS 콜 스택에 펼치지 않고 반복문으로 `items`의 모든 원소를 `target`에 추가한다.
+ *
+ * @param target - Destination array mutated in place. 제자리에서 원소가 추가될 대상 배열.
+ * @param items - Source items to append. 추가할 원본 원소 목록.
+ */
+export function appendAll<T>(target: T[], items: readonly T[]): void {
+  for (let i = 0; i < items.length; i++) {
+    target.push(items[i]);
+  }
+}
+
 type SqlRow = JsonObject;
 type SqlRowGroups = Map<string, SqlRow[]>;
 type RelatedRows = JsonObject;

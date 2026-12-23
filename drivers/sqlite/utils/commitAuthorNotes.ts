@@ -6,6 +6,7 @@ import {
   type AuthorNoteRow,
 } from "../../../shared/protocol/src/authorNotes.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
+import { appendAll } from "../kysely/commonHelpers.ts";
 import * as authorNoteUtils from "./authorNote.ts";
 
 /** Receipt of one author-note mutation. */
@@ -216,7 +217,7 @@ export async function applyAuthorNoteOperations(
 ): Promise<AuthorNoteReceipt[]> {
   const receipts: AuthorNoteReceipt[] = [];
   for (const op of ops) {
-    receipts.push(...(await applyAuthorNoteOperation(trx, op)));
+    appendAll(receipts, await applyAuthorNoteOperation(trx, op));
   }
   return receipts;
 }
