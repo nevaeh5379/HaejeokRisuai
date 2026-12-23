@@ -207,7 +207,11 @@
     }
 
     const totalCount = totalMessageCount ?? messageOffset + messages.length;
-    const wasAtBottom = checkIfAtBottom();
+    const shouldReactToNewMessage = isNewMessageWorthReacting(
+      isSameChat,
+      totalCount,
+    );
+    const wasAtBottom = shouldReactToNewMessage ? checkIfAtBottom() : true;
     const streamingChatFields = sharedChatScreen
       ? {
           isStreaming: sharedChatIsStreaming,
@@ -231,7 +235,9 @@
       streamingDisplayOptimizationMode: sharedStreamingMode,
     });
 
-    reactToNewMessage(isSameChat, wasAtBottom, totalCount);
+    if (shouldReactToNewMessage) {
+      reactToNewMessage(isSameChat, wasAtBottom, totalCount);
+    }
 
     previousLength = totalCount;
     previousChatRoomId = currentChatRoomId;

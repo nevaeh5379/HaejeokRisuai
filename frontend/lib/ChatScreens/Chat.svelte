@@ -32,13 +32,14 @@
     MessageGenerationInfo,
     StreamingDisplayOptimizationMode,
   } from "@risuai/protocol/domain/database.ts";
-  import { illustrationDisplayLayout } from "src/ts/process/illustration/illustrationDisplay";
+  import { illustrationDisplayLayoutEntries } from "src/ts/process/illustration/illustrationDisplay";
   import {
     CHARACTER_RENDER_KEYS,
     CHAT_RENDER_KEYS,
     CHAT_SETTINGS_KEYS,
     branchFromMessage,
     getMaxWidth,
+    hasBookmarkId,
     mergeChatSettings,
     removeMessageAt,
     saveEditedMessage as persistEditedMessage,
@@ -472,7 +473,7 @@
   let displayMessage = $derived(
     isOptimizedStreamingMessage
       ? rawStreamingText
-      : illustrationDisplayLayout(message, sourceMessage?.illustrations)
+      : illustrationDisplayLayoutEntries(message, sourceMessage?.illustrations)
           .display,
   );
   let renderRawStreaming = $derived(
@@ -536,9 +537,7 @@
   }
 
   let isBookmarked = $derived(
-    activeChatSession?.bookmarks?.some(
-      (bookmark) => bookmark.messageId === sourceMessage?.chatId,
-    ) ?? false,
+    hasBookmarkId(activeChatSession?.bookmarks, sourceMessage?.chatId),
   );
 
   /**

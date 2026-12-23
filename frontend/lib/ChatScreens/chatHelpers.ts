@@ -670,3 +670,32 @@ export function getMaxWidth(chatLimitSize: number | undefined): string {
       return "100%";
   }
 }
+
+const bookmarkIdSetCache = new WeakMap<
+  readonly { messageId: string }[],
+  Set<string>
+>();
+
+/**
+ * Checks whether a message ID is bookmarked using a per-array memoized Set so
+ * all mounted chat messages share O(1) bookmark lookup.
+ * 배열별로 메모이제이션된 Set을 사용하여 마운트된 모든 채팅 메시지가
+ * O(1)로 북마크 여부를 조회하도록 함.
+ *
+ * @param bookmarks - Chat bookmarks array. 채팅 북마크 배열.
+ * @param messageId - Message ID to look up. 조회할 메시지 ID.
+ * @returns `true` if bookmarked. 북마크되어 있으면 `true`.
+ */
+export function hasBookmarkId(
+  bookmarks: readonly { messageId: string }[] | undefined,
+  messageId: string | undefined,
+): boolean {
+  if (!bookmarks || bookmarks.length === 0 || !messageId) return false;
+  let idSet = bookmarkIdSetCache.get(bookmarks);
+  if (!idSet) {
+    idSet = new Set<string>();
+    for (const bookmark of bookmarks) idSet.add(bookmark.messageId);
+    bookmarkIdSetCache.set(bookmarks, idSet);
+  }
+  return idSet.has(messageId);
+}
