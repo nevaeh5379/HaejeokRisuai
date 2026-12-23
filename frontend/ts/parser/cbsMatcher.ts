@@ -118,6 +118,15 @@ function matcher(
   return null;
 }
 
+const enMonthLongFormatter = new Intl.DateTimeFormat("en", { month: "long" });
+const enMonthShortFormatter = new Intl.DateTimeFormat("en", { month: "short" });
+const enWeekdayLongFormatter = new Intl.DateTimeFormat("en", {
+  weekday: "long",
+});
+const enWeekdayShortFormatter = new Intl.DateTimeFormat("en", {
+  weekday: "short",
+});
+
 /**
  * Formats a date according to a CBS date pattern string.
  * CBS 날짜 패턴 문자열에 따라 날짜를 서식함.
@@ -136,34 +145,27 @@ const dateTimeFormat = (main: string, time = 0): string => {
   if (pattern.length > 300) return "";
 
   return pattern
-    .replace(/YYYY/g, date.getFullYear().toString())
-    .replace(/YY/g, date.getFullYear().toString().substring(2))
-    .replace(/MMMM/g, Intl.DateTimeFormat("en", { month: "long" }).format(date))
-    .replace(/MMM/g, Intl.DateTimeFormat("en", { month: "short" }).format(date))
-    .replace(/MM/g, (date.getMonth() + 1).toString().padStart(2, "0"))
-    .replace(
-      /DDDD/g,
+    .replace(/YYYY/g, () => date.getFullYear().toString())
+    .replace(/YY/g, () => date.getFullYear().toString().substring(2))
+    .replace(/MMMM/g, () => enMonthLongFormatter.format(date))
+    .replace(/MMM/g, () => enMonthShortFormatter.format(date))
+    .replace(/MM/g, () => (date.getMonth() + 1).toString().padStart(2, "0"))
+    .replace(/DDDD/g, () =>
       Math.floor(
         (date.getTime() - new Date(date.getFullYear(), 0, 0).getTime()) /
           (1000 * 60 * 60 * 24),
       ).toString(),
     )
-    .replace(/DD/g, date.getDate().toString().padStart(2, "0"))
-    .replace(
-      /dddd/g,
-      Intl.DateTimeFormat("en", { weekday: "long" }).format(date),
-    )
-    .replace(
-      /ddd/g,
-      Intl.DateTimeFormat("en", { weekday: "short" }).format(date),
-    )
-    .replace(/HH/g, date.getHours().toString().padStart(2, "0"))
-    .replace(/hh/g, (date.getHours() % 12 || 12).toString().padStart(2, "0"))
-    .replace(/mm/g, date.getMinutes().toString().padStart(2, "0"))
-    .replace(/ss/g, date.getSeconds().toString().padStart(2, "0"))
-    .replace(/X/g, Math.floor(date.getTime() / 1000).toString())
-    .replace(/x/g, date.getTime().toString())
-    .replace(/A/g, date.getHours() >= 12 ? "PM" : "AM");
+    .replace(/DD/g, () => date.getDate().toString().padStart(2, "0"))
+    .replace(/dddd/g, () => enWeekdayLongFormatter.format(date))
+    .replace(/ddd/g, () => enWeekdayShortFormatter.format(date))
+    .replace(/HH/g, () => date.getHours().toString().padStart(2, "0"))
+    .replace(/hh/g, () => (date.getHours() % 12 || 12).toString().padStart(2, "0"))
+    .replace(/mm/g, () => date.getMinutes().toString().padStart(2, "0"))
+    .replace(/ss/g, () => date.getSeconds().toString().padStart(2, "0"))
+    .replace(/X/g, () => Math.floor(date.getTime() / 1000).toString())
+    .replace(/x/g, () => date.getTime().toString())
+    .replace(/A/g, () => (date.getHours() >= 12 ? "PM" : "AM"));
 };
 
 /**
