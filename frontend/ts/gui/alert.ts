@@ -1,6 +1,5 @@
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { get, writable } from "svelte/store";
-import { sleep } from "../util/util";
 import * as m from "src/paraglide/messages";
 import { z } from "zod";
 import { isTauri, isNodeServer } from "src/ts/core/platform";
@@ -157,10 +156,26 @@ async function askTos(type: "tos" | "risu-tos", acceptanceKey: string) {
  */
 export const alert = {
   /** Wait until the currently shown alert is dismissed. */
-  async waitUntilClosed() {
-    while (get(alertStoreImported).type !== "none") {
-      await sleep(10);
+  waitUntilClosed(): Promise<void> {
+    if (get(alertStoreImported).type === "none") {
+      return Promise.resolve();
     }
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      let unsubscribe: (() => void) | null = null;
+      unsubscribe = alertStoreImported.subscribe((value) => {
+        if (settled || value.type !== "none") return;
+        settled = true;
+        if (unsubscribe) {
+          unsubscribe();
+        } else {
+          queueMicrotask(() => {
+            unsubscribe?.();
+          });
+        }
+        resolve();
+      });
+    });
   },
 
   /** True while a blocking (user interaction required) alert is shown. */
