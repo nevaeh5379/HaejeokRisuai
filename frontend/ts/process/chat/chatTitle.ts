@@ -8,6 +8,9 @@ import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { requestChatData } from "../request/chatRequestOrchestrator";
+import { stripThoughts } from "./chatTitleText";
+
+export { stripThoughts };
 
 export interface ChatTitleTarget {
   characterId: string;
@@ -24,7 +27,10 @@ const pending = new Set<string>();
 function buildExcerpt(messages: Message[]): string {
   return messages
     .filter((m) => !m.isComment && !m.disabled && m.data.trim())
-    .map((m) => `${m.role}: ${m.data.slice(0, 600)}`)
+    .flatMap((m) => {
+      const content = stripThoughts(m.data).slice(0, 600);
+      return content ? [`${m.role}: ${content}`] : [];
+    })
     .join("\n");
 }
 
@@ -56,8 +62,7 @@ function extractGeneratedTitle(response: Awaited<ReturnType<typeof requestChatDa
     throw new Error(response.result || m.aiChatTitleFailed());
   }
   if (response.type !== "success") return "";
-  return response.result
-    .trim()
+  return stripThoughts(response.result)
     .split(/\r?\n/, 1)[0]
     .replace(/^["“]|["”]$/g, "")
     .trim();
