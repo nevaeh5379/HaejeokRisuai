@@ -11,7 +11,10 @@ import {
 import { activeSelection } from "./activeSelection.svelte";
 import { SqlReadCache } from "./sqlReadCache";
 import type { SqlQuerySharedCache } from "./sqlQuery.svelte";
-import { onStorageChanged } from "./storageEvents.svelte";
+import {
+  onStorageChanged,
+  trackSettingKeys,
+} from "./storageEvents.svelte";
 
 /** Cached user persona display snapshot scoped to a chat room. */
 /** 특정 채팅방 범위에 캐시된 사용자 페르소나 표시 스냅샷. */
@@ -28,10 +31,12 @@ export type SharedChatSettingsRecord = Partial<
   Pick<SettingFields, ChatSettingKey | ChatBodySettingKey>
 >;
 
-const SHARED_CHAT_SETTINGS_KEY_SET = new Set<string>([
+const SHARED_CHAT_SETTINGS_KEYS = [
   ...CHAT_SETTINGS_KEYS,
   ...CHAT_BODY_SETTINGS_KEYS,
-]);
+] as const;
+
+const SHARED_CHAT_SETTINGS_KEY_SET = new Set<string>(SHARED_CHAT_SETTINGS_KEYS);
 
 export const activeCharacterQueryCache = new SqlReadCache<
   string,
@@ -143,14 +148,21 @@ export function userPersonaSqlCache(): SqlQuerySharedCache<CachedUserPersona> {
 
 /**
  * Builds shared cache options for shared chat and chat-body settings.
+ * Subscribes to the shared setting keys inside `key()` so cache hits still
+ * track fine-grained setting invalidations without re-running on unrelated keys.
  * 공유 채팅 및 채팅 본문 설정 조회용 공유 캐시 옵션을 구성함.
+ * 캐시 히트 시에도 무관한 키 변경으로 재실행되지 않으면서 해당 설정 키의
+ * 세밀한 무효화를 추적하도록 `key()` 내부에서 구독함.
  *
  * @returns Shared cache adapter for shared chat settings. 공유 채팅 설정용 공유 캐시 어댑터.
  */
 export function sharedChatSettingsSqlCache(): SqlQuerySharedCache<SharedChatSettingsRecord> {
   return {
     store: sharedChatSettingsQueryCache,
-    key: () => "shared-chat-settings",
+    key: () => {
+      trackSettingKeys(SHARED_CHAT_SETTINGS_KEYS);
+      return "shared-chat-settings";
+    },
     tags: () => ["setting:shared-chat"],
   };
 }

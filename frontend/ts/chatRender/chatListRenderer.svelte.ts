@@ -187,10 +187,6 @@ export class ChatListRenderer {
   private readonly hostContext?: Map<string | symbol, object>;
   private readonly entries = new SvelteMap<string, RenderEntry>();
   private syncSequence = 0;
-  private cachedUserIconPath: string | null = null;
-  private cachedUserImage: Promise<string> | null = null;
-  private cachedCharIconPath: string | null = null;
-  private cachedCharImage: Promise<string> | null = null;
 
   /**
    * Creates a chat list renderer that optionally forwards a host Svelte
@@ -349,8 +345,12 @@ export class ChatListRenderer {
     const { settings, characterFields, chatFields } =
       await this.loadSqlRecords(input);
     const charIconPath = characterFields?.image ?? "";
-    const userImage = this.resolveUserImage(userIcon);
-    const charImage = this.resolveCharImage(charIconPath);
+    const userImage = getCharImage(userIcon, "css", { thumbnail: true }).then(
+      (v) => v ?? "",
+    );
+    const charImage = getCharImage(charIconPath, "css", { thumbnail: true }).then(
+      (v) => v ?? "",
+    );
 
     const { performanceMode, activeStreamingIndex } = resolvePerformanceMode(
       settings.streamingDisplayOptimizationMode,
@@ -388,42 +388,6 @@ export class ChatListRenderer {
       onReroll,
       unReroll,
     };
-  }
-
-  /**
-   * Reuses the thumbnail image promise when the user icon path is unchanged.
-   * 사용자 아이콘 경로가 같으면 썸네일 이미지 프로미스를 재사용함.
-   *
-   * @param iconPath - User icon asset path. 사용자 아이콘 에셋 경로.
-   * @returns CSS background image promise. CSS 배경 이미지 프로미스.
-   */
-  private resolveUserImage(iconPath: string): Promise<string> {
-    if (this.cachedUserImage && this.cachedUserIconPath === iconPath) {
-      return this.cachedUserImage;
-    }
-    this.cachedUserIconPath = iconPath;
-    this.cachedUserImage = getCharImage(iconPath, "css", {
-      thumbnail: true,
-    }).then((v) => v ?? "");
-    return this.cachedUserImage;
-  }
-
-  /**
-   * Reuses the thumbnail image promise when the character icon path is unchanged.
-   * 캐릭터 아이콘 경로가 같으면 썸네일 이미지 프로미스를 재사용함.
-   *
-   * @param iconPath - Character icon asset path. 캐릭터 아이콘 에셋 경로.
-   * @returns CSS background image promise. CSS 배경 이미지 프로미스.
-   */
-  private resolveCharImage(iconPath: string): Promise<string> {
-    if (this.cachedCharImage && this.cachedCharIconPath === iconPath) {
-      return this.cachedCharImage;
-    }
-    this.cachedCharIconPath = iconPath;
-    this.cachedCharImage = getCharImage(iconPath, "css", {
-      thumbnail: true,
-    }).then((v) => v ?? "");
-    return this.cachedCharImage;
   }
 
   /**

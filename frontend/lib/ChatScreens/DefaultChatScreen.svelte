@@ -111,10 +111,7 @@
   );
   const sharedChatSettingsKeys = [...CHAT_SETTINGS_KEYS, ...CHAT_BODY_SETTINGS_KEYS];
   const sharedSettingsQuery = createSqlQuery({
-    query: async () => {
-      trackSettingKeys(sharedChatSettingsKeys);
-      return (await getSqlStorage()).setting.getMany(sharedChatSettingsKeys);
-    },
+    query: async () => (await getSqlStorage()).setting.getMany(sharedChatSettingsKeys),
     cache: sharedChatSettingsSqlCache(),
   });
   const sharedChatSettings = $derived(mergeChatSettings(sharedSettingsQuery.data));

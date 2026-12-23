@@ -1,5 +1,8 @@
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-import { messagesQueryCache } from "src/ts/storage/sql/chatScreenQueryCaches";
+import {
+  messagesQueryCache,
+  type CachedUserPersona,
+} from "src/ts/storage/sql/chatScreenQueryCaches";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { preLoadChat } from "src/ts/process/coldstorage/coldstorage.svelte";
 import { onboardingModalStore } from "src/ts/core/stores.svelte";
@@ -326,12 +329,7 @@ export async function readActivePresetId(): Promise<string | null> {
  *
  * @returns Chat identifier plus current username, portrait mode, and icon path. 채팅 식별자와 현재 사용자 이름, 초상화 모드, 아이콘 경로.
  */
-export async function readUserPersona(): Promise<{
-  chatId: string | null;
-  currentUsername: string;
-  userIconPortrait: boolean;
-  userIcon: string;
-}> {
+export async function readUserPersona(): Promise<CachedUserPersona> {
   const chatId = activeSelection.chatId;
   const sql = await getSqlStorage();
   const chat = chatId ? await sql.chat.read(chatId, "bindedPersona") : null;
