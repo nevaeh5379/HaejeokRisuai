@@ -241,7 +241,7 @@
 </script>
 
 <aside
-  class="rs-new-sidebar relative h-full flex-col bg-darkbg text-textcolor border-r border-borderc/40 max-h-full select-none"
+  class="rs-new-sidebar relative h-full flex-col bg-darkbg text-textcolor border-r border-darkborderc/50 max-h-full select-none"
   class:rs-new-sidebar-open={!$sideBarClosing}
   class:rs-new-sidebar-close={$sideBarClosing}
   class:dynamic-sidebar={$DynamicGUI}

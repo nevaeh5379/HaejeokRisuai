@@ -158,7 +158,7 @@
 <div class="flex flex-col flex-1 min-h-0 gap-2">
   <div class="flex items-center gap-1.5 shrink-0">
     <div
-      class="flex-1 min-w-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bgcolor border border-borderc/60 text-textcolor2 focus-within:border-selected"
+      class="flex-1 min-w-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bgcolor border border-darkborderc text-textcolor2 focus-within:border-selected"
     >
       <SearchIcon size={14} class="shrink-0" />
       <input
@@ -335,7 +335,7 @@
                 </span>
               </button>
               {#if isOpen}
-                <div class="flex flex-col gap-0.5 pl-3 ml-3 border-l border-borderc/40 my-0.5">
+                <div class="flex flex-col gap-0.5 pl-3 ml-3 border-l border-darkborderc/50 my-0.5">
                   {#each matchingChars as char (char.id)}
                     <button
                       type="button"

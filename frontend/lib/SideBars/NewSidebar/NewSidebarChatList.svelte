@@ -7,7 +7,7 @@
     FolderIcon,
     FolderPlusIcon,
     PencilIcon,
-    PlusIcon,
+    SquarePenIcon,
     Trash2Icon,
   } from "@lucide/svelte";
   import type { ChatFolder } from "@risuai/protocol/domain/database.ts";
@@ -346,19 +346,8 @@
   </div>
 {/snippet}
 
-<div class="flex flex-col flex-1 min-h-0 gap-1.5">
-  <div class="flex items-center gap-1.5 shrink-0">
-    <button
-      type="button"
-      onclick={() => {
-        void handleCreateChat();
-      }}
-      data-testid="new-sidebar-new-chat"
-      class="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-xs font-medium text-textcolor2 hover:text-textcolor bg-bgcolor/60 hover:bg-selected/60 border border-borderc/40 transition-colors cursor-pointer"
-    >
-      <PlusIcon size={14} />
-      <span>{m.newChat()}</span>
-    </button>
+<div class="flex flex-col flex-1 min-h-0 gap-1">
+  <div class="flex items-center justify-end gap-1 shrink-0">
     <button
       type="button"
       onclick={() => {
@@ -368,7 +357,19 @@
       aria-label="New folder"
       class="h-8 w-8 shrink-0 rounded-lg flex items-center justify-center text-textcolor2 hover:text-textcolor hover:bg-selected/60 transition-colors cursor-pointer"
     >
-      <FolderPlusIcon size={15} />
+      <FolderPlusIcon size={16} />
+    </button>
+    <button
+      type="button"
+      onclick={() => {
+        void handleCreateChat();
+      }}
+      data-testid="new-sidebar-new-chat"
+      title={m.newChat()}
+      aria-label={m.newChat()}
+      class="h-8 w-8 shrink-0 rounded-lg flex items-center justify-center text-textcolor2 hover:text-textcolor hover:bg-selected/60 transition-colors cursor-pointer"
+    >
+      <SquarePenIcon size={16} />
     </button>
   </div>
 
@@ -412,7 +413,7 @@
           </button>
         </div>
         {#if !folder.folded}
-          <div class="flex flex-col gap-0.5 pl-3 ml-2.5 border-l border-borderc/40 my-0.5">
+          <div class="flex flex-col gap-0.5 pl-3 ml-2.5 border-l border-darkborderc/50 my-0.5">
             {#each folderChats as entry (entry.chat.id)}
               {@render chatRow(entry.chat, entry.idx)}
             {/each}

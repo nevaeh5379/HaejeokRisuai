@@ -35,7 +35,7 @@
             onclick={toggleSidebar}
             aria-pressed={false}
             aria-label="Open sidebar"
-            class="rs-sidebar-toggle absolute top-3 left-3 z-30 h-8 w-8 rounded-lg flex items-center justify-center bg-darkbg/80 border border-borderc/60 text-textcolor2 hover:text-textcolor hover:border-selected backdrop-blur-xs transition-colors cursor-pointer"
+            class="rs-sidebar-toggle absolute top-3 left-3 z-30 h-8 w-8 rounded-lg flex items-center justify-center bg-darkbg/80 border border-darkborderc text-textcolor2 hover:text-textcolor hover:border-selected backdrop-blur-xs transition-colors cursor-pointer"
             class:macos-sidebar-toggle={isTauriMacOS}
         >
             <PanelLeft size={17} />

@@ -2,6 +2,7 @@
   import {
     ActivityIcon,
     BookIcon,
+    BookmarkIcon,
     BracesIcon,
     PanelRightIcon,
     Share2Icon,
@@ -25,12 +26,14 @@
     rightCharacterPanelOpen,
     toggleRightCharacterPanel,
   } from "./newSidebarState";
+  import FavoriteTogglesPopover from "./FavoriteTogglesPopover.svelte";
 
   type RightPanelMode = "character" | "toggles";
 
   const togglesLoader = () => import("../Toggles.svelte");
 
   let panelMode = $state<RightPanelMode>("character");
+  let favoritesOpen = $state(false);
   const hasSelectedCharacter = $derived($selectedCharID >= 0);
 
   const charInfoQuery = createSqlQuery({
@@ -46,10 +49,28 @@
   const isGroupCharacter = $derived(charInfoQuery.data?.type === "group");
 
   $effect(() => {
-    if (!hasSelectedCharacter && $rightCharacterPanelOpen) {
-      rightCharacterPanelOpen.set(false);
+    if (!hasSelectedCharacter) {
+      if ($rightCharacterPanelOpen) rightCharacterPanelOpen.set(false);
+      favoritesOpen = false;
     }
   });
+
+  /**
+   * Toggles the quick favorite-toggles popover.
+   * 빠른 즐겨찾기 토글 팝오버를 열거나 닫음.
+   */
+  function toggleFavoritesPopover(): void {
+    favoritesOpen = !favoritesOpen;
+  }
+
+  /**
+   * Opens the right panel directly on the toggles tab.
+   * 우측 패널을 토글 탭으로 바로 염.
+   */
+  function openTogglesTab(): void {
+    panelMode = "toggles";
+    rightCharacterPanelOpen.set(true);
+  }
 
   /**
    * Selects a CharConfig submenu tab and switches to character view.
@@ -200,7 +221,7 @@
         </button>
       {/if}
 
-      <div class="w-px h-4 bg-borderc/60 mx-1 shrink-0" aria-hidden="true"></div>
+      <div class="w-px h-4 bg-darkborderc/70 mx-1 shrink-0" aria-hidden="true"></div>
 
       <button
         type="button"
@@ -233,25 +254,56 @@
     {#if panelMode === "character"}
       <LazyComponent loader={loadCharConfig} props={{ hideSubNav: true }} />
     {:else}
-      <LazyComponent loader={togglesLoader} props={{ noContainer: true }} />
+      <LazyComponent
+        loader={togglesLoader}
+        props={{ noContainer: true, showFavoriteStars: true }}
+      />
     {/if}
   </div>
 {/snippet}
 
 {#if hasSelectedCharacter}
-  {#if !$rightCharacterPanelOpen}
-    <button
-      type="button"
-      onclick={toggleRightCharacterPanel}
-      onpointerenter={preloadPanel}
-      data-testid="new-sidebar-right-panel-toggle"
-      aria-pressed={false}
-      aria-label="Open right panel"
-      class="fixed top-3 right-3 z-30 h-8 w-8 rounded-lg flex items-center justify-center bg-darkbg/80 border border-borderc/60 text-textcolor2 hover:text-textcolor hover:border-selected backdrop-blur-xs transition-colors cursor-pointer"
+  {@const desktopRightPanelOpen = $rightCharacterPanelOpen && !$DynamicGUI}
+  {#if !($rightCharacterPanelOpen && $DynamicGUI)}
+    <div
+      class="fixed top-3 z-30 flex items-center gap-1.5 transition-[right] duration-150"
+      style:right={desktopRightPanelOpen ? "calc(24rem + 0.75rem)" : "0.75rem"}
     >
-      <PanelRightIcon size={17} />
-    </button>
-  {:else if $DynamicGUI}
+      <button
+        type="button"
+        data-favorite-toggles-trigger
+        onclick={toggleFavoritesPopover}
+        aria-pressed={favoritesOpen}
+        aria-label="Favorite toggles"
+        title="Favorite toggles"
+        class="h-8 w-8 rounded-lg flex items-center justify-center bg-darkbg/80 border backdrop-blur-xs transition-colors cursor-pointer"
+        class:bg-selected={favoritesOpen}
+        class:border-selected={favoritesOpen}
+        class:text-textcolor={favoritesOpen}
+        class:border-darkborderc={!favoritesOpen}
+        class:text-textcolor2={!favoritesOpen}
+        class:hover:text-textcolor={!favoritesOpen}
+        class:hover:border-selected={!favoritesOpen}
+      >
+        <BookmarkIcon size={16} />
+      </button>
+      {#if !$rightCharacterPanelOpen}
+        <button
+          type="button"
+          onclick={toggleRightCharacterPanel}
+          onpointerenter={preloadPanel}
+          data-testid="new-sidebar-right-panel-toggle"
+          aria-pressed={false}
+          aria-label="Open right panel"
+          class="h-8 w-8 rounded-lg flex items-center justify-center bg-darkbg/80 border border-darkborderc text-textcolor2 hover:text-textcolor hover:border-selected backdrop-blur-xs transition-colors cursor-pointer"
+        >
+          <PanelRightIcon size={17} />
+        </button>
+      {/if}
+    </div>
+  {/if}
+
+  {#if $rightCharacterPanelOpen && $DynamicGUI}
     <div class="fixed inset-0 z-40 flex justify-end">
       <div
         role="button"
@@ -266,16 +318,22 @@
         }}
       ></div>
       <aside
-        class="relative z-10 h-full w-96 max-w-[calc(100%-3rem)] bg-darkbg text-textcolor border-l border-borderc/50 flex flex-col"
+        class="relative z-10 h-full w-96 max-w-[calc(100%-3rem)] bg-darkbg text-textcolor border-l border-darkborderc/60 flex flex-col"
       >
         {@render panelContent()}
       </aside>
     </div>
-  {:else}
+  {:else if $rightCharacterPanelOpen}
     <aside
-      class="h-full w-96 min-w-96 bg-darkbg text-textcolor border-l border-borderc/50 flex flex-col shrink-0"
+      class="h-full w-96 min-w-96 bg-darkbg text-textcolor border-l border-darkborderc/60 flex flex-col shrink-0"
     >
       {@render panelContent()}
     </aside>
   {/if}
+
+  <FavoriteTogglesPopover
+    open={favoritesOpen}
+    offsetForRightPanel={desktopRightPanelOpen}
+    onManageToggles={openTogglesTab}
+  />
 {/if}

@@ -1,9 +1,13 @@
 import { writable } from "svelte/store";
+import { z } from "zod";
 
 /** Display layout mode for the character picker in the new sidebar. 새 사이드바의 캐릭터 목록 표시 모드. */
 export type NewSidebarCharViewMode = "list" | "grid";
 
 const CHAR_VIEW_MODE_STORAGE_KEY = "risuai.newSidebar.charViewMode";
+const FAVORITE_TOGGLES_STORAGE_KEY = "risuai.newSidebar.favoriteToggles";
+
+const favoriteTogglesSchema = z.array(z.string());
 
 /**
  * Reactive open state for the right-side character configuration panel.
@@ -44,6 +48,69 @@ export function saveNewSidebarCharViewMode(mode: NewSidebarCharViewMode): void {
   } catch {
     // Ignore storage quota or private-mode errors.
   }
+}
+
+/**
+ * Loads the persisted favorite toggle keys from localStorage.
+ * localStorage에서 즐겨찾기한 토글 키 목록을 불러옴.
+ *
+ * @returns Array of favorited toggle keys. 즐겨찾기된 토글 키 배열.
+ */
+export function loadFavoriteToggleKeys(): string[] {
+  if (typeof window === "undefined") {
+    return [];
+  }
+  try {
+    const raw = window.localStorage.getItem(FAVORITE_TOGGLES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = favoriteTogglesSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Persists the favorite toggle keys to localStorage.
+ * 즐겨찾기한 토글 키 목록을 localStorage에 저장함.
+ *
+ * @param keys - Toggle keys to persist. 저장할 토글 키 목록.
+ */
+function saveFavoriteToggleKeys(keys: readonly string[]): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(
+      FAVORITE_TOGGLES_STORAGE_KEY,
+      JSON.stringify(keys),
+    );
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+}
+
+/**
+ * Reactive list of favorited prompt/module toggle keys for quick access.
+ * 빠른 접근을 위해 즐겨찾기한 프롬프트/모듈 토글 키 목록 스토어.
+ */
+export const favoriteToggleKeys = writable<string[]>(loadFavoriteToggleKeys());
+
+/**
+ * Adds or removes a toggle key from the favorites list and persists the change.
+ * 토글 키를 즐겨찾기 목록에 추가하거나 제거하고 저장함.
+ *
+ * @param key - Toggle key identifier. 토글 키 식별자.
+ */
+export function toggleFavoriteToggleKey(key: string): void {
+  if (!key) return;
+  favoriteToggleKeys.update((current) => {
+    const next = current.includes(key)
+      ? current.filter((item) => item !== key)
+      : [...current, key];
+    saveFavoriteToggleKeys(next);
+    return next;
+  });
 }
 
 /**

@@ -16,13 +16,19 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
     import TextAreaInput from '../UI/GUI/TextAreaInput.svelte'
     import TextInput from "../UI/GUI/TextInput.svelte";
     import CustomSideBar from "./CustomSidebar.svelte";
+    import { BookmarkIcon } from "@lucide/svelte";
     import { getGlobalChatVar, isLocallyHandledGlobalChatVar, removeLocallyHandledGlobalChatVar, setGlobalChatVar } from "src/ts/parser/chatVar.svelte";
+    import {
+        favoriteToggleKeys,
+        toggleFavoriteToggleKey,
+    } from "./NewSidebar/newSidebarState";
 
     interface Props {
-        noContainer?: boolean
+        noContainer?: boolean;
+        showFavoriteStars?: boolean;
     }
 
-    let { noContainer }: Props = $props();
+    let { noContainer, showFavoriteStars = false }: Props = $props();
 
     const jailbreakToggleToken = '{{jbtoggled}}'
     const usesJailbreakToggle = (value?: string) =>
@@ -167,6 +173,28 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
     {/if}
 {/snippet}
 
+{#snippet favoriteStar(toggle: sidebarToggle)}
+    {@const toggleKey = toggle.key}
+    {#if showFavoriteStars && toggleKey}
+        {@const isFav = $favoriteToggleKeys.includes(toggleKey)}
+        <button
+            type="button"
+            onclick={(event) => {
+                event.stopPropagation();
+                toggleFavoriteToggleKey(toggleKey);
+            }}
+            title={isFav ? "Remove from favorites" : "Add to favorites"}
+            aria-label={isFav ? "Remove toggle from favorites" : "Add toggle to favorites"}
+            aria-pressed={isFav}
+            class="ml-auto p-1 rounded shrink-0 transition-colors cursor-pointer {isFav
+                ? 'text-textcolor'
+                : 'text-textcolor2/40 hover:text-textcolor2'}"
+        >
+            <BookmarkIcon size={14} class={isFav ? "fill-current" : ""} />
+        </button>
+    {/if}
+{/snippet}
+
 {#snippet getToggleDisplayName(toggle: sidebarToggle)}
     {toggle.value}{@render localToggle(toggle)}
 {/snippet}
@@ -189,6 +217,7 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
                         <OptionInput value={i.toString()}>{option}</OptionInput>
                     {/each}
                 </SelectInput>
+                {@render favoriteStar(toggle)}
             </div>
         {:else if toggle.type === 'text'}
             <div class="w-full flex gap-2 mt-2 items-center">
@@ -196,6 +225,7 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
                 <TextInput className="w-32" value={getGlobalChatVarNH(`toggle_${toggle.key}`)} onchange={(e: Event & { currentTarget: EventTarget & HTMLInputElement }) => {
                     setGlobalChatVar(`toggle_${toggle.key}`, e.currentTarget.value)
                 }} />
+                {@render favoriteStar(toggle)}
             </div>
         {:else if toggle.type === 'textarea'}
             <div class="w-full flex gap-2 mt-2 items-start">
@@ -208,6 +238,7 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
                         setGlobalChatVar(`toggle_${toggle.key}`, target.value)
                     }
                 }} />
+                {@render favoriteStar(toggle)}
             </div>
         {:else if toggle.type === 'caption'}
             <div class="w-full mt-1 text-xs text-textcolor2">
@@ -224,12 +255,13 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
                 </div>
             {/if}
         {:else}
-            <div class="w-full flex mt-2 items-center">
+            <div class="w-full flex mt-2 items-center gap-1">
                 <CheckInput check={getGlobalChatVarNH(`toggle_${toggle.key}`) === '1'} reverse={reverse} name={toggle.value} onChange={() => {
                     setGlobalChatVar(`toggle_${toggle.key}`, getGlobalChatVarNH(`toggle_${toggle.key}`) === '1' ? '0' : '1')
                 }}>
                     {@render localToggle(toggle)}
                 </CheckInput>
+                {@render favoriteStar(toggle)}
             </div>
         {/if}
     {/each}
