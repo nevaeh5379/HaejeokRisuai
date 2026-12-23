@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import markdownit from "markdown-it";
 import katex from "katex";
+import { LRUCache } from "lru-cache";
 import css, {
   type CssAtRuleAST,
   type CssDeclarationAST,
@@ -332,6 +333,7 @@ export function risuEscape(text: string): string {
  * @returns Text with rendered KaTeX. KaTeX가 렌더링된 텍스트.
  */
 function renderKaTeX(text: string): string {
+  if (!text.includes("$$")) return text;
   return text.replace(/\$\$(.*?)\$\$/gs, (match: string, content: string) => {
     try {
       const decoded = content
@@ -351,20 +353,22 @@ function renderKaTeX(text: string): string {
   });
 }
 
+const QUOTE_PLACEHOLDER_RE = /[\uE9b0-\uE9b3]/gu;
+const SMART_QUOTE_RE = /[“”‘’]/g;
+
 /**
- * Replaces all quote placeholders with the configured quote characters.
- * 모든 따옴표 플레이스홀더를 설정된 따옴표 문자로 바꿈.
+ * Replaces all quote placeholders with the configured quote characters in one pass.
+ * 모든 따옴표 플레이스홀더를 단일 패스로 설정된 따옴표 문자로 바꿈.
  *
  * @param text - Markdown output. 마크다운 출력.
  * @param quotes - Quote characters. 따옴표 문자들.
  * @returns Text with plain quotes. 일반 따옴표로 바뀐 텍스트.
  */
 function replaceQuotePairs(text: string, quotes: string[]): string {
-  return text
-    .replace(/\uE9b0/gu, quotes[0])
-    .replace(/\uE9b1/gu, quotes[1])
-    .replace(/\uE9b2/gu, quotes[2])
-    .replace(/\uE9b3/gu, quotes[3]);
+  return text.replace(
+    QUOTE_PLACEHOLDER_RE,
+    (ch) => quotes[ch.charCodeAt(0) - 0xe9b0] ?? ch,
+  );
 }
 
 /**
@@ -378,9 +382,11 @@ function replaceQuotePairs(text: string, quotes: string[]): string {
 function applyBlockquoteStyling(text: string, quotes: string[]): string {
   return text
     .replace(/\uE9b0([^\uE9b1\n]+)\uE9b1/gu, (full: string, content: string) => {
-      const marked = content
-        .replace(/\uE9b2/gu, '<mark risu-mark="quote1">' + quotes[2])
-        .replace(/\uE9b3/gu, quotes[3] + "</mark>");
+      const marked = content.replace(/[\uE9b2\uE9b3]/gu, (ch) =>
+        ch === "\uE9b2"
+          ? '<mark risu-mark="quote1">' + quotes[2]
+          : quotes[3] + "</mark>",
+      );
       return `<br><br><mark risu-mark="blockquote2">${quotes[0]}${marked}${quotes[1]}</mark><br><br>`;
     })
     .replace(/\uE9b2([^\uE9b3\n]+)\uE9b3/gu, (full: string, content: string) => {
@@ -389,19 +395,28 @@ function applyBlockquoteStyling(text: string, quotes: string[]): string {
 }
 
 /**
- * Wraps unstyled quote spans in highlight marks.
- * 스타일 없는 인용 구간을 하이라이트 마크로 감쌈.
+ * Wraps unstyled quote spans in highlight marks in a single pass.
+ * 스타일 없는 인용 구간을 단일 패스로 하이라이트 마크로 감쌈.
  *
  * @param text - Markdown output. 마크다운 출력.
  * @param quotes - Quote characters. 따옴표 문자들.
  * @returns Text with quote marks. 따옴표 마크가 들어간 텍스트.
  */
 function wrapQuoteMarks(text: string, quotes: string[]): string {
-  return text
-    .replace(/\uE9b0/gu, '<mark risu-mark="quote2">' + quotes[0])
-    .replace(/\uE9b1/gu, quotes[1] + "</mark>")
-    .replace(/\uE9b2/gu, '<mark risu-mark="quote1">' + quotes[2])
-    .replace(/\uE9b3/gu, quotes[3] + "</mark>");
+  return text.replace(QUOTE_PLACEHOLDER_RE, (ch) => {
+    switch (ch.charCodeAt(0)) {
+      case 0xe9b0:
+        return '<mark risu-mark="quote2">' + quotes[0];
+      case 0xe9b1:
+        return quotes[1] + "</mark>";
+      case 0xe9b2:
+        return '<mark risu-mark="quote1">' + quotes[2];
+      case 0xe9b3:
+        return quotes[3] + "</mark>";
+      default:
+        return ch;
+    }
+  });
 }
 
 /**
@@ -420,9 +435,10 @@ function renderMarkdown(mdInstance: MarkdownItInstance, data: string): string {
   }
 
   const withKaTeX = renderKaTeX(data);
-  let text = risuUnescape(
-    mdInstance.render(withKaTeX.replace(/“|”/g, '"').replace(/‘|’/g, "'")),
+  const normalizedQuotes = withKaTeX.replace(SMART_QUOTE_RE, (ch) =>
+    ch === "“" || ch === "”" ? '"' : "'",
   );
+  let text = risuUnescape(mdInstance.render(normalizedQuotes));
 
   if (settings.unformatQuotes) {
     text = replaceQuotePairs(text, quotes);
@@ -503,74 +519,40 @@ async function resolveHljsEntry(alias: string): Promise<{
   return { lang: entry.lang, fileExt, module: await entry.load() };
 }
 
+const HLJS_PLACEHOLDER_RE =
+  /<pre-hljs-placeholder lang="(.+?)">(.+?)<\/pre-hljs-placeholder>/gms;
+
 /**
- * Replaces one highlight placeholder with escaped, error, or highlighted code.
- * 하이라이트 플레이스홀더를 이스케이프/에러/강조된 코드로 대체함.
+ * Formats one highlight placeholder into escaped, error, or highlighted HTML.
+ * 단일 하이라이트 플레이스홀더를 이스케이프/에러/강조 HTML로 포맷함.
  *
- * @param rendered - Rendered markdown so far. 지금까지 렌더링된 마크다운.
- * @param placeholder - Placeholder text. 플레이스홀더 텍스트.
  * @param code - Code content. 코드 내용.
- * @param lang - Resolved language. 해석된 언어.
- * @param fileExt - File extension label. 파일 확장자 레이블.
- * @returns Updated rendered markdown. 갱신된 렌더링 마크다운.
+ * @param resolved - Resolved language and file extension label. 해석된 언어와 파일 확장자 레이블.
+ * @returns Rendered HTML block. 렌더링된 HTML 블록.
  */
-function renderPlaceholderCode(
-  rendered: string,
-  placeholder: string,
+function formatHighlightedCode(
   code: string,
   resolved: { lang: string; fileExt: string },
 ): string {
   const { lang, fileExt } = resolved;
   if (lang === "none") {
-    return rendered.replace(
-      placeholder,
-      `<pre><code>${md.utils.escapeHtml(code)}</code></pre>`,
-    );
+    return `<pre><code>${md.utils.escapeHtml(code)}</code></pre>`;
   }
   if (lang === "error") {
-    return rendered.replace(
-      placeholder,
-      `<div class="risu-error"><h1>${m.error()}</h1>${md.utils.escapeHtml(code)}</div>`,
-    );
+    return `<div class="risu-error"><h1>${m.error()}</h1>${md.utils.escapeHtml(code)}</div>`;
   }
   const highlighted = hljs.highlight(code, {
     language: lang,
     ignoreIllegals: true,
   }).value;
-  return rendered.replace(
-    placeholder,
-    `<pre class="hljs" x-hl-lang="${fileExt}"><code>${highlighted}</code></pre>`,
-  );
+  return `<pre class="hljs" x-hl-lang="${fileExt}"><code>${highlighted}</code></pre>`;
 }
 
 /**
- * Processes a single highlight placeholder inside the rendered markdown.
- * 렌더링된 마크다운에서 단일 하이라이트 플레이스홀더를 처리함.
- *
- * @param rendered - Rendered markdown so far. 지금까지 렌더링된 마크다운.
- * @param placeholder - Placeholder match. 플레이스홀더 일치.
- * @returns Updated rendered markdown. 갱신된 렌더링 마크다운.
- */
-async function renderHighlightPlaceholder(
-  rendered: string,
-  placeholder: string,
-): Promise<string> {
-  const langAlias = placeholder.match(/lang="(.+?)"/)?.[1];
-  const code = placeholder.match(
-    /<pre-hljs-placeholder lang=".+?">(.+?)<\/pre-hljs-placeholder>/ms,
-  )?.[1];
-  if (!langAlias || !code) return rendered;
-
-  //import language if not already loaded
-  //we do not refactor this to a function because we want to keep vite to only import the languages that are needed
-  const resolved = await resolveHljsEntry(langAlias);
-  if (resolved.module) hljs.registerLanguage(resolved.lang, resolved.module.default);
-  return renderPlaceholderCode(rendered, placeholder, code, resolved);
-}
-
-/**
- * Renders markdown and replaces highlight.js code placeholders lazily.
- * 마크다운을 렌더링하고 하이라이트js 코드 플레이스홀더를 지연 치환함.
+ * Renders markdown and replaces highlight.js code placeholders lazily in a
+ * single replacement pass after loading all needed grammars in parallel.
+ * 마크다운을 렌더링하고 필요한 언어 문법을 병렬로 로드한 뒤 단일 패스로
+ * 하이라이트js 코드 플레이스홀더를 치환함.
  *
  * @param data - Markdown source. 마크다운 원본.
  * @returns Rendered HTML with highlighted code. 코드가 강조된 렌더링 HTML.
@@ -578,21 +560,46 @@ async function renderHighlightPlaceholder(
 export async function renderHighlightableMarkdown(
   data: string,
 ): Promise<string> {
-  let rendered = renderMarkdown(mdHighlight, data);
-  const highlightPlaceholders = rendered.match(
-    /<pre-hljs-placeholder lang="(.+?)">(.+?)<\/pre-hljs-placeholder>/gms,
-  );
-  if (!highlightPlaceholders) return rendered;
+  const rendered = renderMarkdown(mdHighlight, data);
+  if (!rendered.includes("<pre-hljs-placeholder")) return rendered;
 
-  for (const placeholder of highlightPlaceholders) {
-    try {
-      rendered = await renderHighlightPlaceholder(rendered, placeholder);
-    } catch {
-      // Ignore malformed placeholders and keep the rendered markdown as-is.
-    }
+  const aliases = new Set<string>();
+  for (const match of rendered.matchAll(HLJS_PLACEHOLDER_RE)) {
+    const alias = match[1];
+    if (alias) aliases.add(alias);
   }
+  if (aliases.size === 0) return rendered;
 
-  return rendered;
+  const resolvedMap = new Map<string, { lang: string; fileExt: string }>();
+  await Promise.all(
+    Array.from(aliases, async (alias) => {
+      try {
+        const resolved = await resolveHljsEntry(alias);
+        if (resolved.module) {
+          hljs.registerLanguage(resolved.lang, resolved.module.default);
+        }
+        resolvedMap.set(alias, {
+          lang: resolved.lang,
+          fileExt: resolved.fileExt,
+        });
+      } catch {
+        // Ignore malformed language aliases and leave the placeholder intact.
+      }
+    }),
+  );
+
+  return rendered.replace(
+    HLJS_PLACEHOLDER_RE,
+    (full: string, alias: string, code: string) => {
+      const resolved = resolvedMap.get(alias);
+      if (!resolved) return full;
+      try {
+        return formatHighlightedCode(code, resolved);
+      } catch {
+        return full;
+      }
+    },
+  );
 }
 
 const trimPurifyConfig = {
@@ -640,10 +647,21 @@ const onboardingPurifyConfig = {
 };
 
 const DECODED_STYLE_CACHE_MAX = 64;
-const decodedStyleCache = new Map<
+const DECODED_STYLE_CACHE_MAX_CHARS = 256 * 1024;
+const decodedStyleCache = new LRUCache<
   string,
   { css?: string; fallback?: string }
->();
+>({
+  max: DECODED_STYLE_CACHE_MAX,
+  maxSize: DECODED_STYLE_CACHE_MAX_CHARS,
+  sizeCalculation: (value) =>
+    (value.css?.length ?? 0) + (value.fallback?.length ?? 0) + 1,
+});
+
+const SCOPE_SELECTOR_CACHE_MAX = 512;
+const scopeSelectorCache = new LRUCache<string, string>({
+  max: SCOPE_SELECTOR_CACHE_MAX,
+});
 
 /**
  * Computes the cache key for static decoded `<style>` blocks based on active
@@ -677,10 +695,6 @@ function storeDecodedStyleCache(
   value: { css?: string; fallback?: string },
 ): void {
   decodedStyleCache.set(key, value);
-  if (decodedStyleCache.size > DECODED_STYLE_CACHE_MAX) {
-    const oldest = decodedStyleCache.keys().next();
-    if (!oldest.done) decodedStyleCache.delete(oldest.value);
-  }
 }
 
 /**
@@ -693,11 +707,7 @@ function storeDecodedStyleCache(
 function readCachedDecodedStyle(
   key: string,
 ): { css?: string; fallback?: string } | undefined {
-  const cached = decodedStyleCache.get(key);
-  if (cached === undefined) return undefined;
-  decodedStyleCache.delete(key);
-  decodedStyleCache.set(key, cached);
-  return cached;
+  return decodedStyleCache.get(key);
 }
 
 /**
@@ -766,6 +776,7 @@ const styleRegex = /<style>(.+?)<\/style>/gms;
  * @returns Text with encoded style blocks. 인코딩된 스타일 블록이 들어간 텍스트.
  */
 export function encodeStyle(txt: string): string {
+  if (!txt.includes("<style>")) return txt;
   return txt.replaceAll(styleRegex, (f: string, c1: string) => {
     return "<risu-style>" + Buffer.from(c1).toString("hex") + "</risu-style>";
   });
@@ -780,14 +791,20 @@ const scopeSelectorParser = cssSelectorParser((root) => {
 });
 
 /**
- * Prefixes one CSS selector with the `.chattext` scope and adapts class names.
- * 하나의 CSS 선택자에 `.chattext` 스코프를 붙이고 클래스 이름을 조정함.
+ * Prefixes one CSS selector with the `.chattext` scope and adapts class names,
+ * caching results in a bounded LRU cache.
+ * 하나의 CSS 선택자에 `.chattext` 스코프를 붙이고 클래스 이름을 조정하며
+ * 결과를 크기 제한 LRU 캐시에 저장함.
  *
  * @param selector - Raw selector. 원본 선택자.
  * @returns Scoped selector. 스코프가 붙은 선택자.
  */
 function scopeSelector(selector: string): string {
-  return ".chattext " + scopeSelectorParser.processSync(selector);
+  const cached = scopeSelectorCache.get(selector);
+  if (cached !== undefined) return cached;
+  const scoped = ".chattext " + scopeSelectorParser.processSync(selector);
+  scopeSelectorCache.set(selector, scoped);
+  return scoped;
 }
 
 /**
