@@ -642,6 +642,46 @@ export function parseKeyValue(template: string) {
   }
 }
 
+/**
+ * Finds the first value for `targetKey` in a `key=value` newline-delimited template
+ * without allocating intermediate line or tuple arrays.
+ * 줄바꿈으로 구분된 `key=value` 템플릿에서 중간 배열이나 튜플 할당 없이
+ * `targetKey`에 해당하는 첫 번째 값을 찾아 반환함.
+ *
+ * @param template - Newline-delimited `key=value` template string. 줄바꿈으로 구분된 `key=value` 템플릿 문자열.
+ * @param targetKey - Key to look up. 찾을 키.
+ * @returns Matching value string, or `undefined` if not found. 일치하는 값 문자열, 없으면 `undefined`.
+ */
+export function findKeyValue(
+  template: string,
+  targetKey: string,
+): string | undefined {
+  if (!template || !targetKey) return undefined;
+  const keyLen = targetKey.length;
+  const len = template.length;
+  let lineStart = 0;
+
+  while (lineStart <= len) {
+    let lineEnd = template.indexOf("\n", lineStart);
+    if (lineEnd === -1) lineEnd = len;
+
+    const eqIndex = template.indexOf("=", lineStart);
+    if (
+      eqIndex > lineStart &&
+      eqIndex < lineEnd &&
+      eqIndex - lineStart === keyLen &&
+      template.startsWith(targetKey, lineStart)
+    ) {
+      return template.slice(eqIndex + 1, lineEnd);
+    }
+
+    if (lineEnd === len) break;
+    lineStart = lineEnd + 1;
+  }
+
+  return undefined;
+}
+
 export const sortableOptions = {
   delay: 300, // time in milliseconds to define when the sorting should start
   delayOnTouchOnly: true,

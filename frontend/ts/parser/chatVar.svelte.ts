@@ -1,6 +1,6 @@
 import { untrack } from "svelte";
 import type { JsonObject } from "@risuai/protocol/json.ts";
-import { parseKeyValue } from "../util/util";
+import { findKeyValue } from "../util/util";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import {
   getSqlStorage,
@@ -922,11 +922,16 @@ class ChatVarService {
 
     const state = resolved.chat.scriptstate?.["$" + key];
     if (state === undefined || state === null) {
-      const defaultVariables = parseKeyValue(
+      const fromCharacter = findKeyValue(
         resolved.character.defaultVariables ?? "",
-      ).concat(parseKeyValue(resolved.templateDefaultVariables ?? ""));
-      const found = defaultVariables.find((entry) => entry[0] === key);
-      return found ? found[1] : "null";
+        key,
+      );
+      if (fromCharacter !== undefined) return fromCharacter;
+      const fromTemplate = findKeyValue(
+        resolved.templateDefaultVariables ?? "",
+        key,
+      );
+      return fromTemplate ?? "null";
     }
     return state.toString();
   }
@@ -1011,17 +1016,32 @@ class ChatVarService {
   getGlobal(key: string, target?: ChatVarTarget): string {
     const requestValue = target?.globalVariables?.[key];
     if (requestValue !== undefined) return requestValue;
-    const localValue = this.getLocalGlobal(key, target);
-    if (localValue !== undefined) return localValue;
 
     const resolved = this.resolveTarget(target);
-    const fromResolved = resolved?.globalChatVariables;
-    const fromTarget = target?.globalChatVariables;
-    const fromStore = this.store.currentGlobalChatVariables;
+    const localValue = resolved?.chat.GLGlobalVariables?.[key];
+    if (localValue !== undefined) return localValue;
+
+    return this.lookupGlobalFallback(key, resolved?.globalChatVariables, target?.globalChatVariables);
+  }
+
+  /**
+   * Resolves a global variable from resolved, target, or store fallback maps.
+   * 결정된 스냅샷, 대상, 스토어 순으로 전역 변수 폴백 값을 조회함.
+   *
+   * @param key - Variable name. 변수 이름.
+   * @param fromResolved - Resolved global variables map. 결정된 전역 변수 맵.
+   * @param fromTarget - Target global variables map. 대상 전역 변수 맵.
+   * @returns Variable value, or `"null"` when absent. 변수 값, 없으면 `"null"`.
+   */
+  private lookupGlobalFallback(
+    key: string,
+    fromResolved: Record<string, string> | undefined,
+    fromTarget: Record<string, string> | undefined,
+  ): string {
     return (
       firstOwnValue(fromResolved, key) ??
       firstOwnValue(fromTarget, key) ??
-      firstOwnValue(fromStore, key) ??
+      firstOwnValue(this.store.currentGlobalChatVariables, key) ??
       "null"
     );
   }

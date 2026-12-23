@@ -306,13 +306,15 @@ export class CbsContext {
    * @returns Room info object. 방 정보 객체.
    */
   getRoom(matcherArg: matcherArg): CbsRoomInfo {
-    const fallbackChar = this.host.getCharacters().at(0);
     let room: Exclude<CharacterRuntimeFields, { type: "group" }> | undefined;
     const chara = matcherArg.chara;
     if (chara && typeof chara !== "string") {
       room = chara;
-    } else if (fallbackChar && fallbackChar.type !== "group") {
-      room = fallbackChar;
+    } else {
+      const fallbackChar = this.host.getCharacters().at(0);
+      if (fallbackChar && fallbackChar.type !== "group") {
+        room = fallbackChar;
+      }
     }
     const chat = this.host.getActiveChat(matcherArg.chatTarget);
     return {
