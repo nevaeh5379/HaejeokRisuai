@@ -15,6 +15,9 @@
         type SqlVendorConnectionParams,
         type SqlVendorFormValues,
     } from 'src/ts/storage/sql/nodeStorageTypes'
+    import { isNodeServer } from 'src/ts/core/platform'
+    import { StorageProfileRepository } from 'src/ts/storage/runtime/storageProfile'
+    import { openStartupStorageFailureGate } from 'src/ts/storage/runtime/storageProfileGate'
     import { sqlConfiguredStore } from 'src/ts/core/stores.svelte'
 
     type Step = 'welcome' | 'vendor' | 'connection'
@@ -227,6 +230,16 @@
         }
     }
 
+    function openStorageRecovery() {
+        const stored = StorageProfileRepository.default().load()
+        if (stored?.mode === 'remote') {
+            openStartupStorageFailureGate(
+                stored,
+                runtime?.error?.message ?? m.sqlConnectionFailed(),
+            )
+        }
+    }
+
     onMount(async () => {
         try {
             const config = await getNodeStorage().sql.getDatabaseConfig()
@@ -422,6 +435,14 @@
                         </Button>
                     </div>
                 {/if}
+            </div>
+        {/if}
+
+        {#if !isNodeServer}
+            <div class="mt-4 flex justify-end border-t border-borderc pt-4">
+                <Button onclick={openStorageRecovery}>
+                    {m.storageRecovery_switchFromSqlSetup()}
+                </Button>
             </div>
         {/if}
     </div>

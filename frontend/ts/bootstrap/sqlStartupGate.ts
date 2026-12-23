@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { alertError } from "../gui/alert";
-import { isCapacitor, isTauri } from "../core/platform";
+import { isCapacitor, isNodeServer, isTauri } from "../core/platform";
 import { LoadingStatusState, sqlConfiguredStore } from "../core/stores.svelte";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { setSqlRuntime } from "../storage/sql/sqlRuntime";
@@ -141,6 +141,26 @@ function alertSqlInitFailure(storage: ISqlStorage): void {
 }
 
 /**
+ * Handles an exception thrown by `storage.init()` for a Node SQL backend.
+ * Remote clients rethrow unreachable/auth failures unless the server reports
+ * an unconfigured or degraded SQL runtime.
+ * 노드 SQL 백엔드에서 `storage.init()`이 던진 예외를 처리함. 원격 클라이언트는
+ * 서버가 미구성 또는 열화 상태를 보고한 경우가 아니면 연결 불가/인증 실패를
+ * 다시 던짐.
+ *
+ * @param nodeAdmin - Optional Node SQL admin handle. 선택적 노드 SQL 관리자 핸들.
+ * @param error - Thrown initialization error. 발생한 초기화 오류.
+ */
+async function handleNodeSqlInitError(
+  nodeAdmin: NodeSqlStorage | null,
+  error: unknown,
+): Promise<void> {
+  if (isNodeServer) return;
+  if (nodeAdmin && (await shouldGateNodeSql(nodeAdmin))) return;
+  throw error;
+}
+
+/**
  * Initialises the environment-appropriate SQL storage backend (open DB,
  * apply schema). Returns the initialised storage, or `null` when startup
  * must stop because either the Node SQL configuration UI gate is being
@@ -153,16 +173,14 @@ export async function initSqlStorageOrGate(): Promise<ISqlStorage | null> {
   setSqlRuntime(storage);
 
   const isNodeBackend = isNodeSqlStorageAdmin(storage) !== null;
-  if (isNodeBackend) {
+  const nodeAdmin = isNodeBackend ? await resolveNodeSqlAdmin() : null;
+  if (nodeAdmin && (await shouldGateNodeSql(nodeAdmin))) {
     // Ask the server for its state first: while SQL is down the `root.init`
     // probe is answered with 503, which would surface as a bare error alert
     // instead of the setup/recovery gate.
     // 먼저 서버에 상태를 물음. SQL이 죽어 있는 동안 `root.init` 프로브는
     // 503으로 응답하므로, 설정/복구 게이트 대신 맨 오류 경고가 뜹니다.
-    const nodeAdmin = await resolveNodeSqlAdmin();
-    if (nodeAdmin && (await shouldGateNodeSql(nodeAdmin))) {
-      return gateSqlSetup();
-    }
+    return gateSqlSetup();
   }
 
   let ok = false;
@@ -170,10 +188,13 @@ export async function initSqlStorageOrGate(): Promise<ISqlStorage | null> {
     ok = await storage.init();
   } catch (error) {
     // The gate can still close between the probe and this call; for the node
-    // server that is a state report, not an unexpected failure.
+    // server that is a state report, not an unexpected failure. Remote clients
+    // must rethrow unreachable/auth failures so the storage recovery UI opens.
     // 프로브와 이 호출 사이에 게이트가 닫힐 수 있음. 노드 서버에서 이는
-    // 예기치 않은 실패가 아니라 상태 보고임.
+    // 예기치 않은 실패가 아니라 상태 보고임. 원격 클라이언트는 연결 불가/인증
+    // 실패를 다시 던져 저장소 복구 UI가 열리도록 함.
     if (!isNodeBackend) throw error;
+    await handleNodeSqlInitError(nodeAdmin, error);
   }
   if (ok) return storage;
 

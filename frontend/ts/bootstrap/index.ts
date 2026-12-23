@@ -1,7 +1,7 @@
 import { get } from "svelte/store";
 import { configureSync, getConsoleSink } from "@logtape/logtape";
 import { alertError, alertTOS } from "../gui/alert";
-import { changeLanguage } from "../../lang";
+import { changeLanguage, isLocale, resolveLocale } from "../../lang";
 import { installStartupData } from "../storage/database/databaseLifecycle";
 import { loadInitialData, type InitialData } from "./loadInitialData";
 import { forageStorage } from "../core/globalApi.svelte";
@@ -53,8 +53,9 @@ import {
 } from "../storage/runtime/activeStorageRuntime";
 import {
   describeStorageStartupError,
-  storageProfileGate,
+  openStartupStorageFailureGate,
 } from "../storage/runtime/storageProfileGate";
+import { getSafeNavigatorLanguage } from "../util/locale";
 
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import type { State } from "@risuai/storage-core/sqlStorage";
@@ -129,10 +130,17 @@ function resolveE2eStorageProfile(): BootstrapStorageProfile | null {
  * 기본(비-E2E, 비-노드) 저장소 프로필을 해석하며, 기존 데이터를 채택할
  *지 판정하기 위해 로컬 SQL 상태를 조사함.
  */
-async function resolveDefaultStorageProfile(): Promise<BootstrapStorageProfile> {
+async function resolveDefaultStorageProfile(
+  onProfileDetected?: (profile: StorageProfile) => void,
+): Promise<BootstrapStorageProfile> {
   const profiles = StorageProfileRepository.default();
   const stored = profiles.load();
   if (stored) {
+    // Record the saved profile before any validation or network probe so
+    // failures always route remote clients to the recovery screen.
+    // 검증 또는 네트워크 프로브 전에 저장된 프로필을 기록해 실패 시 항상
+    // 원격 클라이언트가 복구 화면으로 이동하도록 함.
+    onProfileDetected?.(stored);
     if (stored.mode === "remote") {
       return {
         profile: StorageProfileFactory.remote(stored.baseUrl, {
@@ -167,22 +175,27 @@ async function resolveDefaultStorageProfile(): Promise<BootstrapStorageProfile> 
   return { profile: local, initialState: state };
 }
 
-async function resolveBootstrapStorageProfile(): Promise<BootstrapStorageProfile | null> {
+async function resolveBootstrapStorageProfile(
+  onProfileDetected?: (profile: StorageProfile) => void,
+): Promise<BootstrapStorageProfile | null> {
   await androidDiagnosticCheckpoint("startup:storage-profile");
   const e2eProfile = resolveE2eStorageProfile();
-  if (e2eProfile) return e2eProfile;
-
-  if (isNodeServer) {
-    return {
-      profile: StorageProfileFactory.remote(location.origin, {
-        allowInsecureHttp: location.protocol === "http:",
-        platform: getCurrentStorageProfilePlatform(),
-        pageProtocol: globalThis.location.protocol,
-      }),
-    };
+  if (e2eProfile) {
+    onProfileDetected?.(e2eProfile.profile);
+    return e2eProfile;
   }
 
-  return resolveDefaultStorageProfile();
+  if (isNodeServer) {
+    const nodeProfile = StorageProfileFactory.remote(location.origin, {
+      allowInsecureHttp: location.protocol === "http:",
+      platform: getCurrentStorageProfilePlatform(),
+      pageProtocol: globalThis.location.protocol,
+    });
+    onProfileDetected?.(nodeProfile);
+    return { profile: nodeProfile };
+  }
+
+  return resolveDefaultStorageProfile(onProfileDetected);
 }
 
 /**
@@ -389,12 +402,17 @@ interface ChatRuntimeContext {
  * 단계 0-1: 저장소 프로필을 해석하고 forage/SQL 저장소를 초기화한 뒤 활성
  * 저장소 런타임을 설치함. 시작을 멈춰야 하면 `null`을 반환함.
  */
-async function bootstrapStorage(): Promise<BootstrapContext | null> {
+async function bootstrapStorage(
+  onProfileResolved: (profile: StorageProfile) => void,
+): Promise<BootstrapContext | null> {
   startupPhase.set("core-loading");
   configureStartupLogging();
-  const resolvedStorage = await resolveBootstrapStorageProfile();
+  const resolvedStorage = await resolveBootstrapStorageProfile(
+    onProfileResolved,
+  );
   if (!resolvedStorage) return null;
   const storageProfile = resolvedStorage.profile;
+  onProfileResolved(storageProfile);
 
   const nodeApiClient = await createNodeApiClientIfNeeded(storageProfile);
   // ── Step 0: Initialise forageStorage (needed for asset access
@@ -518,12 +536,26 @@ async function bootstrapChatRuntime(
 }
 
 /**
+ * Applies the browser or WebView locale before displaying a pre-DB recovery UI.
+ * DB 로드 전 복구 UI를 표시하기 전에 브라우저 또는 WebView 로케일을 적용함.
+ */
+async function applyStartupFallbackLocale(): Promise<void> {
+  try {
+    const rawTag = getSafeNavigatorLanguage();
+    const primary = rawTag.split("-")[0] ?? rawTag;
+    const target = isLocale(rawTag) ? rawTag : resolveLocale(primary);
+    await changeLanguage(target);
+  } catch {
+    // Keep the default locale when fallback locale loading fails.
+    // 폴백 로케일 로드 실패 시 기본 로케일을 유지함.
+  }
+}
+
+/**
  * Handles a startup failure: reports it through the storage-profile gate
- * for remote profiles and alerts the user otherwise. Returns `true` when
- * the failure was handled by the gate.
+ * for remote profiles and alerts the user otherwise.
  * 시작 실패를 처리함. 원격 프로필에서는 저장소 프로필 게이트로 보고하고
- * 그 외에는 사용자에게 경고함. 게이트가 실패를 처리하면 `true`를
- * 반환함.
+ * 그 외에는 사용자에게 경고함.
  */
 async function handleStartupFailure(
   error: unknown,
@@ -531,11 +563,11 @@ async function handleStartupFailure(
 ): Promise<void> {
   await androidDiagnosticCheckpoint("startup:failed");
   if (storageProfile?.mode === "remote" && !isNodeServer) {
-    storageProfileGate.set({
-      status: "failure",
-      profile: storageProfile,
-      error: describeStorageStartupError(error),
-    });
+    await applyStartupFallbackLocale();
+    openStartupStorageFailureGate(
+      storageProfile,
+      describeStorageStartupError(error),
+    );
     return;
   }
   void alertError(error);
@@ -561,7 +593,9 @@ export async function loadData() {
 
   let storageProfile: StorageProfile | null = null;
   try {
-    const context = await bootstrapStorage();
+    const context = await bootstrapStorage((profile) => {
+      storageProfile = profile;
+    });
     if (!context) return;
     storageProfile = context.storageProfile;
     const { startupSettings, presetReady } =
