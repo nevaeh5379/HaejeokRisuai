@@ -20,6 +20,7 @@ export class LastMessageIdCbsFunction extends CbsFunction {
   execute(...[ctx, , matcherArg]: CbsExecuteParams): RegisterCallbackResult {
       const { chat } = ctx.getRoom(matcherArg);
       if (!chat) return "";
-      return (chat.message.length - 1).toString();
+      const offset = chat.messageOffset ?? 0;
+      return (offset + chat.message.length - 1).toString();
     }
 }

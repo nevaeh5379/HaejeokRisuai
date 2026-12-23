@@ -14,7 +14,10 @@ import { safeStructuredClone } from "../util/polyfill";
 import type { ChatExecutionTarget } from "../process/request/requestContracts";
 import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
 
-export type ActiveChatView = ChatFields & { message: Message[] };
+export type ActiveChatView = ChatFields & {
+  message: Message[];
+  messageOffset?: number;
+};
 
 export type SettingsState = DatabaseSettings & {
   language: string;

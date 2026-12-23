@@ -79,6 +79,7 @@ export interface ScrollToBeginningOptions {
   setScrollingToMessage: (value: boolean) => void;
   closeMenu: () => void;
   setReadingFromBeginning: (value: boolean) => void;
+  setFullHistoryRequested?: (value: boolean) => void;
   setLoadPages: (value: number) => void;
   initialLoadPages: number;
   setShowNewMessageButton: (value: boolean) => void;
@@ -98,6 +99,7 @@ export async function scrollChatToBeginning(
   if (options.isScrollingToMessage || !options.activeChatId) return;
   options.setScrollingToMessage(true);
   options.closeMenu();
+  options.setFullHistoryRequested?.(true);
   options.setReadingFromBeginning(true);
   options.setLoadPages(options.initialLoadPages);
   options.setShowNewMessageButton(false);
@@ -131,6 +133,7 @@ export async function scrollChatToBeginning(
 /** 하나의 메시지 인덱스로 스크롤하기 위한 옵션. */
 export interface ScrollToMessageOptions {
   currentChatLength: number;
+  totalMessageCount?: number;
   loadPages: number;
   readingFromBeginning: boolean;
   setLoadPages: (value: number) => void;
@@ -202,7 +205,8 @@ export async function scrollChatToMessage(
       options.setReadingFromBeginning(false);
       await tick();
     }
-    const neededLoadPages = options.currentChatLength - index + 5;
+    const totalCount = options.totalMessageCount ?? options.currentChatLength;
+    const neededLoadPages = totalCount - index + 5;
     if (options.loadPages < neededLoadPages) {
       options.setLoadPages(neededLoadPages);
       await tick();
@@ -231,6 +235,7 @@ export async function scrollChatToMessage(
 export interface ChatScrollHandlerOptions {
   readingFromBeginning: boolean;
   currentChatLength: number;
+  hasOlderMessages?: boolean;
   loadPages: number;
   additionalLoadPages: number;
   fixedChatTextarea: boolean;
@@ -316,7 +321,11 @@ export async function handleChatScroll(
   const reachedPaginationEdge = options.readingFromBeginning
     ? Math.abs(container.scrollTop) < 100
     : scrolledFromTop < 100;
-  if (reachedPaginationEdge && options.currentChatLength > options.loadPages) {
+  const hasMoreToShow = options.readingFromBeginning
+    ? options.currentChatLength > options.loadPages
+    : options.currentChatLength > options.loadPages ||
+      options.hasOlderMessages === true;
+  if (reachedPaginationEdge && hasMoreToShow) {
     if (options.readingFromBeginning) {
       await loadMoreAtBeginningEdge(container, options);
     } else {

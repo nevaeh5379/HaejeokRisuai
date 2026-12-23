@@ -40,6 +40,8 @@ import type {
 interface ChatRenderContext {
   chatBody: HTMLDivElement;
   messages: Message[];
+  messageOffset: number;
+  totalMessageCount: number;
   currentUsername: string;
   userImage: Promise<string>;
   charImage: Promise<string>;
@@ -239,7 +241,11 @@ export class ChatListRenderer {
     const currentKeys = new SvelteSet<string>();
     for (let i = context.loadStart; i >= context.loadEnd; i--) {
       if (i < 0) break;
-      currentKeys.add(messageRenderKey(context.messages[i], i));
+      const absoluteIndex = getAbsoluteChatMessageIndex(
+        i,
+        context.messageOffset,
+      );
+      currentKeys.add(messageRenderKey(context.messages[i], absoluteIndex));
     }
     return currentKeys;
   }
@@ -265,7 +271,11 @@ export class ChatListRenderer {
     for (let i = context.loadStart; i >= context.loadEnd; i--) {
       if (i < 0) break;
       const message = context.messages[i];
-      const key = messageRenderKey(message, i);
+      const absoluteIndex = getAbsoluteChatMessageIndex(
+        i,
+        context.messageOffset,
+      );
+      const key = messageRenderKey(message, absoluteIndex);
       const signature = this.buildSignature(context, i, message);
       const mountedNew = this.mountOrRefreshEntry({
         context,
@@ -301,43 +311,37 @@ export class ChatListRenderer {
     chatBody: HTMLDivElement,
   ): Promise<ChatRenderContext | null> {
     const {
-      messages,
-      currentUsername,
-      userIcon,
-      loadPages,
-      userIconPortrait,
-      hideButtons,
-      renderFromBeginning,
-      onReroll,
-      unReroll,
+      messages, messageOffset = 0, totalMessageCount, currentUsername,
+      userIcon, loadPages, userIconPortrait, hideButtons,
+      renderFromBeginning, onReroll, unReroll,
     } = input;
 
     const { settings, characterFields, chatFields } =
       await this.loadSqlRecords(input);
-    const userImage = getCharImage(userIcon, "css", { thumbnail: true }).then(
-      (v) => v ?? "",
-    );
-    const charImage = getCharImage(
-      characterFields?.image ?? "",
-      "css",
-      { thumbnail: true },
-    ).then((v) => v ?? "");
+    const userImage = getCharImage(userIcon, "css", { thumbnail: true }).then((v) => v ?? "");
+    const charImage = getCharImage(characterFields?.image ?? "", "css", { thumbnail: true }).then((v) => v ?? "");
 
     const { performanceMode, activeStreamingIndex } = resolvePerformanceMode(
       settings.streamingDisplayOptimizationMode,
       chatFields,
       messages.length,
     );
+    const localFoldedIndex =
+      chatFoldedStateMessageIndex.index >= messageOffset
+        ? chatFoldedStateMessageIndex.index - messageOffset
+        : -1;
     const { loadStart, loadEnd } = resolveLoadWindow(messages.length, {
       loadPages,
       renderFromBeginning,
       hideButtons,
-      foldedIndex: chatFoldedStateMessageIndex.index,
+      foldedIndex: localFoldedIndex,
     });
 
     return {
       chatBody,
       messages,
+      messageOffset,
+      totalMessageCount: totalMessageCount ?? messageOffset + messages.length,
       currentUsername,
       userImage,
       charImage,
@@ -461,14 +465,19 @@ export class ChatListRenderer {
         ? (context.userIconPortrait ?? false)
         : context.characterLargePortrait;
 
+    const absoluteIndex = getAbsoluteChatMessageIndex(
+      index,
+      context.messageOffset,
+    );
+
     return {
       // Image tokens change on completion/reroll without changing narrative text.
       data: activeStreamingMessage
         ? ""
         : illustrationDisplayLayout(message.data, message.illustrations)
             .display,
-      idx: index,
-      scriptIdx: getAbsoluteChatMessageIndex(index, 0),
+      idx: absoluteIndex,
+      scriptIdx: absoluteIndex,
       role: message.role,
       name:
         message.role === "user"
@@ -492,7 +501,7 @@ export class ChatListRenderer {
    * @param request - Entry mount request containing context, key, signature, index, message, and nextKey. 컨텍스트, 키, 시그니처, 인덱스, 메시지, nextKey를 담은 항목 마운트 요청.
    */
   private mountOrRefreshEntry(request: MountEntryRequest): boolean {
-    const { context, key, signature, index, message, nextKey } = request;
+    const { context, key, signature, message, nextKey } = request;
     const entry = this.entries.get(key);
     if (entry && sameRenderSignature(entry.signature, signature)) {
       // Preserve Chat/ChatBody while SQL hydration replaces the resident message.
@@ -523,9 +532,9 @@ export class ChatListRenderer {
           return messageState.value;
         },
         isLastMemory: false,
-        idx: index,
+        idx: signature.idx,
         scriptIdx: signature.scriptIdx,
-        totalLength: context.messages.length,
+        totalLength: context.totalMessageCount,
         img: message.role === "user" ? context.userImage : context.charImage,
         onReroll: context.onReroll,
         unReroll: context.unReroll,

@@ -1,6 +1,6 @@
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
-import type { Message } from "@risuai/protocol/domain/database.ts";
+import type { SqlMessagePage } from "@risuai/storage-core/sqlStorage";
 import { activeSelection } from "./activeSelection.svelte";
 import { SqlReadCache } from "./sqlReadCache";
 import type { SqlQuerySharedCache } from "./sqlQuery.svelte";
@@ -13,7 +13,7 @@ export const activeCharacterQueryCache = new SqlReadCache<
 export const activeChatQueryCache = new SqlReadCache<string, ChatFields | null>({
   maxEntries: 4,
 });
-export const messagesQueryCache = new SqlReadCache<string, Message[]>({
+export const messagesQueryCache = new SqlReadCache<string, SqlMessagePage>({
   maxEntries: 2,
 });
 
@@ -60,15 +60,18 @@ export function activeChatSqlCache(): SqlQuerySharedCache<ChatFields | null> {
 }
 
 /**
- * Builds shared cache options for the active chat message list query.
- * 활성 채팅 메시지 목록 조회용 공유 캐시 옵션을 구성함.
+ * Builds shared cache options for the active chat paged message query.
+ * 활성 채팅 페이지 단위 메시지 조회용 공유 캐시 옵션을 구성함.
  *
- * @returns Shared cache adapter for messages. 메시지용 공유 캐시 어댑터.
+ * @param getWindowKey - Returns the current page window key (e.g. limit or "full"). 현재 페이지 창 키(예: limit 또는 "full")를 반환하는 함수.
+ * @returns Shared cache adapter for paged messages. 페이지 단위 메시지용 공유 캐시 어댑터.
  */
-export function messagesSqlCache(): SqlQuerySharedCache<Message[]> {
+export function messagesSqlCache(
+  getWindowKey: () => string = () => "full",
+): SqlQuerySharedCache<SqlMessagePage> {
   return {
     store: messagesQueryCache,
-    key: () => activeSelection.chatId ?? "",
+    key: () => `${activeSelection.chatId ?? ""}:${getWindowKey()}`,
     tags: () => {
       const chatId = activeSelection.chatId ?? "";
       return [`chat:${chatId}`, `message:${chatId}`, `branch:${chatId}`];

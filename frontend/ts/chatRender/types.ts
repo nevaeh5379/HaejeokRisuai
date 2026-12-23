@@ -68,6 +68,8 @@ export interface LoadWindow {
  */
 export interface ChatListSyncInput {
   messages: Message[];
+  messageOffset?: number;
+  totalMessageCount?: number;
   currentUsername: string;
   userIcon: string;
   loadPages?: number;
