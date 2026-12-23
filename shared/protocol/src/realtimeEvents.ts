@@ -105,7 +105,6 @@ export interface RealtimeResyncRequiredEvent {
 export type RealtimeDatabaseChangeEvent = Partial<SqlCommitImpact> & {
   readonly revision?: number;
   readonly sourceClientId?: string | null;
-  readonly chatsChanged?: boolean;
   readonly pluginsChanged?: boolean;
   readonly pluginName?: string;
   readonly pluginEnabled?: boolean;

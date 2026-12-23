@@ -1,5 +1,11 @@
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { SqlCommit } from "./sqlCommit";
+import {
+  MODULE_ROOT_KEYS,
+  PERSONA_ROOT_KEYS,
+  PLUGIN_ROOT_KEYS,
+  PRESET_ROOT_KEYS,
+} from "./sqlDeferredSettings";
 import { z } from "zod";
 import { beginSave } from "./saveActivity.svelte";
 import {
@@ -145,6 +151,36 @@ function hasCharacterCommitMutation(commit: SqlCommit): boolean {
 }
 
 /**
+ * Checks whether a `SqlCommit` mutates chats or chat manifests.
+ * `SqlCommit`이 채팅이나 채팅 매니페스트를 변경하는지 확인함.
+ *
+ * @param commit - Committed SQL batch payload. 커밋된 SQL 배치 페이로드.
+ * @returns True when the chat domain changed. 채팅 도메인이 변경되었으면 true.
+ */
+function hasChatCommitMutation(commit: SqlCommit): boolean {
+  return (
+    hasItems(commit.chats) ||
+    hasItems(commit.chatManifests) ||
+    hasItems(commit.chatDeletes)
+  );
+}
+
+/**
+ * Checks whether a `SqlCommit` mutates messages or message manifests.
+ * `SqlCommit`이 메시지나 메시지 매니페스트를 변경하는지 확인함.
+ *
+ * @param commit - Committed SQL batch payload. 커밋된 SQL 배치 페이로드.
+ * @returns True when the message domain changed. 메시지 도메인이 변경되었으면 true.
+ */
+function hasMessageCommitMutation(commit: SqlCommit): boolean {
+  return (
+    hasItems(commit.messages) ||
+    hasItems(commit.messageManifests) ||
+    hasItems(commit.messageDeletes)
+  );
+}
+
+/**
  * Checks whether a `SqlCommit` mutates plugin custom storage entries.
  * `SqlCommit`이 플러그인 커스텀 저장소 항목을 변경하는지 확인함.
  *
@@ -167,29 +203,42 @@ function hasPluginStorageCommitMutation(commit: SqlCommit): boolean {
  * @returns Affected storage domains. 영향받은 저장소 도메인 목록.
  */
 function collectCommitDomains(commit: SqlCommit): StorageDomain[] {
-  const predicates: ReadonlyArray<readonly [StorageDomain, boolean]> = [
-    ["authorNote", hasItems(commit.authorNotes)],
-    ["character", hasCharacterCommitMutation(commit)],
-    [
-      "chat",
-      hasItems(commit.chats) ||
-        hasItems(commit.chatManifests) ||
-        hasItems(commit.chatDeletes),
-    ],
-    [
-      "message",
-      hasItems(commit.messages) ||
-        hasItems(commit.messageManifests) ||
-        hasItems(commit.messageDeletes),
-    ],
-    ["pluginCustomStorage", hasPluginStorageCommitMutation(commit)],
-    ["preset", hasSectionMutation(commit.presets)],
-    ["module", hasSectionMutation(commit.modules)],
-    ["plugin", hasSectionMutation(commit.plugins)],
-  ];
-  return predicates
-    .filter(([, changed]) => changed)
-    .map(([domain]) => domain);
+  const domains: StorageDomain[] = [];
+  if (hasItems(commit.authorNotes)) domains.push("authorNote");
+  if (hasCharacterCommitMutation(commit)) domains.push("character");
+  if (hasChatCommitMutation(commit)) domains.push("chat");
+  if (hasMessageCommitMutation(commit)) domains.push("message");
+  if (hasPluginStorageCommitMutation(commit)) {
+    domains.push("pluginCustomStorage");
+  }
+  if (hasSectionMutation(commit.presets)) domains.push("preset");
+  if (hasSectionMutation(commit.modules)) domains.push("module");
+  if (hasSectionMutation(commit.plugins)) domains.push("plugin");
+  return domains;
+}
+
+/**
+ * Collects storage domains invalidated by root setting keys in a commit.
+ * 커밋의 루트 설정 키로 무효화할 저장소 도메인을 수집함.
+ *
+ * @param rootKeys - Changed root setting keys. 변경된 루트 설정 키.
+ * @returns Affected storage domains. 영향받은 저장소 도메인 목록.
+ */
+function collectRootCommitDomains(rootKeys: readonly string[]): StorageDomain[] {
+  const domains: StorageDomain[] = [];
+  if (rootKeys.some((key) => PERSONA_ROOT_KEYS.has(key))) {
+    domains.push("persona");
+  }
+  if (rootKeys.some((key) => MODULE_ROOT_KEYS.has(key))) {
+    domains.push("module");
+  }
+  if (rootKeys.some((key) => PRESET_ROOT_KEYS.has(key))) {
+    domains.push("preset");
+  }
+  if (rootKeys.some((key) => PLUGIN_ROOT_KEYS.has(key))) {
+    domains.push("plugin");
+  }
+  return domains;
 }
 
 /**
@@ -211,8 +260,11 @@ function notifyCommitChanged(commit: SqlCommit): void {
   if (rootKeys.length > 0) {
     notifySettingChanged(...rootKeys);
   }
-  const domains = collectCommitDomains(commit);
-  if (domains.length > 0) {
+  const domains = new Set<StorageDomain>(collectCommitDomains(commit));
+  for (const domain of collectRootCommitDomains(rootKeys)) {
+    domains.add(domain);
+  }
+  if (domains.size > 0) {
     notifyStorageChanged(...domains);
   }
 }

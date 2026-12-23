@@ -2,6 +2,11 @@ import { flushSync } from "svelte";
 import { describe, expect, test } from "vitest";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import { parseRealtimeEvent } from "@risuai/protocol/src/realtimeEvents.ts";
+import {
+  createSqlCommitValidator,
+  deriveSqlCommitImpact,
+} from "@risuai/protocol/src/sqlCommit.ts";
+import { StoragePayloadError } from "../../drivers/common/storageErrors.ts";
 import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
 import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
 import { describeStorageMutation } from "../../backend/runtimes/node/storage/mutationEvents.ts";
@@ -92,7 +97,11 @@ async function verifyRootCommitInvalidation(): Promise<void> {
 
     const messageVersionBefore = storageVersion.message;
     const chatVersionBefore = storageVersion.chat;
+    const personaVersionBefore = storageVersion.persona;
+    const moduleVersionBefore = storageVersion.module;
     const commit = createEmptySqlCommit(sql.getRevision(), "illustration");
+    commit.root.upserts.push({ key: "personas", value: [] });
+    commit.root.deletes.push("enabledModules");
     commit.messages.push({
       id: "msg-1",
       chatId: chat.id,
@@ -109,6 +118,8 @@ async function verifyRootCommitInvalidation(): Promise<void> {
 
     expect(storageVersion.message).toBeGreaterThan(messageVersionBefore);
     expect(storageVersion.chat).toBeGreaterThan(chatVersionBefore);
+    expect(storageVersion.persona).toBeGreaterThan(personaVersionBefore);
+    expect(storageVersion.module).toBeGreaterThan(moduleVersionBefore);
     const refreshedPage = await messagesQueryCache.get(adapter.key(), {
       tags: adapter.tags(),
       load: () => sql.message.page(chat.id, undefined, 20),
@@ -240,6 +251,32 @@ function verifyRealtimeChatMutationEvents(): void {
 }
 
 /**
+ * Verifies that commit impact includes chat manifests and character touches.
+ * 커밋 영향도에 채팅 매니페스트와 캐릭터 터치를 반영하는지 검증함.
+ */
+function verifyCommitImpactIncludesAllChangedRecords(): void {
+  const validateCommit = createSqlCommitValidator({
+    PayloadError: StoragePayloadError,
+  });
+  const chatImpact = deriveSqlCommitImpact(
+    validateCommit({
+      ...createEmptySqlCommit(0),
+      chatManifests: [{ characterId: "char-1", ids: [] }],
+    }),
+  );
+  expect(chatImpact.chatsChanged).toBe(true);
+
+  const touchImpact = deriveSqlCommitImpact(
+    validateCommit({
+      ...createEmptySqlCommit(0),
+      characterTouches: [{ id: "char-1", lastInteraction: 123 }],
+    }),
+  );
+  expect(touchImpact.charactersChanged).toBe(true);
+  expect(touchImpact.characterIds).toEqual(["char-1"]);
+}
+
+/**
  * Verifies that `resetSqlStorage` unsubscribes `wrapWithStorageEvents` bridge
  * listeners so detached backends stop receiving invalidations.
  * `resetSqlStorage`가 `wrapWithStorageEvents` 브리지 리스너를 해제해
@@ -272,5 +309,6 @@ describe("SQL storage invalidation, branch activation, realtime chat events, and
   test("root.commit invalidates messagesQueryCache, StorageReadCacheContext, and storageVersion counters", verifyRootCommitInvalidation);
   test("branch.activate invalidates activeChatQueryCache and updates activeChatQuery", verifyBranchActivationInvalidation);
   test("realtime mutation events mark chatsChanged for chat.create and chat.folder.* and survive coalescing", verifyRealtimeChatMutationEvents);
+  test("commit impact includes chat manifests and character touches", verifyCommitImpactIncludesAllChangedRecords);
   test("resetSqlStorage unsubscribes wrapWithStorageEvents bridge listeners", verifyResetUnsubscribesBridgeListeners);
 });

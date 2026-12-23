@@ -25,7 +25,10 @@ import {
   notifyStorageChangedAsync,
 } from "../../storage/sql/storageEvents.svelte";
 import {
-  PRESET_STORE_SETTING_KEYS,
+  MODULE_ROOT_KEYS,
+  PERSONA_ROOT_KEYS,
+  PLUGIN_ROOT_KEYS,
+  PRESET_ROOT_KEYS,
   SETTINGS_STORE_EXCLUDED_KEYS,
 } from "../../storage/sql/sqlDeferredSettings";
 import { recoverDurableModelJobs } from "./modelJobRecovery";
@@ -79,23 +82,6 @@ let activeConnectContext: {
   allowNodeFeatures: boolean;
 } | null = null;
 
-const PERSONA_ROOT_KEYS = new Set([
-  "personas",
-  "selectedPersona",
-  "username",
-  "userIcon",
-  "userNote",
-  "personaPrompt",
-]);
-const MODULE_ROOT_KEYS = new Set([
-  "modules",
-  "enabledModules",
-  "moduleFolders",
-  "moduleOrder",
-  "moduleSandboxGroups",
-]);
-const PRESET_ROOT_KEYS = new Set<string>(PRESET_STORE_SETTING_KEYS);
-PRESET_ROOT_KEYS.add("activeBotPresetId");
 const EXCLUDED_SETTINGS_KEYS = new Set<string>(SETTINGS_STORE_EXCLUDED_KEYS);
 
 /**
@@ -331,7 +317,7 @@ async function refreshPlugins(
   if (
     !change.pluginsChanged &&
     change.action !== "plugin-toggle" &&
-    !analysis.rootKeys.includes("plugins")
+    !analysis.rootKeys.some((key) => PLUGIN_ROOT_KEYS.has(key))
   ) {
     return;
   }

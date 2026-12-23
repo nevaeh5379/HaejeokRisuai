@@ -184,6 +184,7 @@ export interface SqlCommitImpact {
   readonly chatIds: readonly string[];
   readonly characterIds: readonly string[];
   readonly charactersChanged: boolean;
+  readonly chatsChanged: boolean;
   readonly rootUpsertKeys: readonly string[];
   readonly rootDeleteKeys: readonly string[];
   readonly rootChanged: boolean;
@@ -257,6 +258,7 @@ function characterIds(commit: NormalizedSqlCommit): string[] {
   const ids = new Set<string>();
   for (const chat of commit.chats) ids.add(chat.characterId);
   for (const character of commit.characters) ids.add(character.id);
+  for (const touch of commit.characterTouches) ids.add(touch.id);
   for (const characterId of commit.characterDeletes ?? []) ids.add(characterId);
   for (const manifest of commit.chatManifests) ids.add(manifest.characterId);
   return [...ids];
@@ -308,6 +310,47 @@ function pluginsChanged(commit: NormalizedSqlCommit, replaceAll: boolean) {
 }
 
 /**
+ * Checks whether a normalized commit changes character records.
+ * 정규화된 커밋이 캐릭터 레코드를 변경하는지 확인함.
+ *
+ * @param commit - Normalized commit to inspect. 검사할 정규화된 커밋.
+ * @param replaceAll - Whether the commit replaces the whole database. 전체 데이터베이스를 교체하는지 여부.
+ * @returns True when character state changed. 캐릭터 상태가 변경되면 true.
+ */
+function characterCommitChanged(
+  commit: NormalizedSqlCommit,
+  replaceAll: boolean,
+): boolean {
+  return (
+    replaceAll ||
+    commit.characters.length > 0 ||
+    commit.characterTouches.length > 0 ||
+    (commit.characterDeletes?.length ?? 0) > 0 ||
+    commit.characterIds !== undefined
+  );
+}
+
+/**
+ * Checks whether a normalized commit changes chats or chat manifests.
+ * 정규화된 커밋이 채팅이나 채팅 매니페스트를 변경하는지 확인함.
+ *
+ * @param commit - Normalized commit to inspect. 검사할 정규화된 커밋.
+ * @param replaceAll - Whether the commit replaces the whole database. 전체 데이터베이스를 교체하는지 여부.
+ * @returns True when chat state changed. 채팅 상태가 변경되면 true.
+ */
+function chatCommitChanged(
+  commit: NormalizedSqlCommit,
+  replaceAll: boolean,
+): boolean {
+  return (
+    replaceAll ||
+    commit.chats.length > 0 ||
+    commit.chatManifests.length > 0 ||
+    (commit.chatDeletes?.length ?? 0) > 0
+  );
+}
+
+/**
  * Derives a compact realtime impact summary from a normalized commit.
  * 정규화된 커밋에서 압축된 실시간 영향 요약을 도출한다.
  */
@@ -322,11 +365,8 @@ export function deriveSqlCommitImpact(
     replaceAll,
     chatIds: chatIds(commit),
     characterIds: characterIds(commit),
-    charactersChanged:
-      replaceAll ||
-      commit.characters.length > 0 ||
-      (commit.characterDeletes?.length ?? 0) > 0 ||
-      commit.characterIds !== undefined,
+    charactersChanged: characterCommitChanged(commit, replaceAll),
+    chatsChanged: chatCommitChanged(commit, replaceAll),
     rootUpsertKeys,
     rootDeleteKeys,
     rootChanged:
