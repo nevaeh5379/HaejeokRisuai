@@ -4,12 +4,17 @@ import type {
   MultiModal,
   OpenAIChat,
 } from "@risuai/chat-core/types.ts";
-import type { StreamResponseChunk } from "../../../request/requestContracts";
+import type {
+  requestDataArgument,
+  StreamResponseChunk,
+} from "../../../request/requestContracts";
 import { z } from "zod";
 
 const luaOptionsSchema = z.object({
   streaming: z.boolean().optional(),
   mode: z.string().optional(),
+  schema: z.unknown().optional(),
+  maxTokens: z.unknown().optional(),
 });
 
 const luaPromptMessageSchema = z.object({
@@ -41,6 +46,62 @@ export const parseLuaOptions = (
     return {};
   }
 };
+
+/**
+ * Validates optional `schema` and `maxTokens` fields for Lua LLM/axLLM requests.
+ * Lua LLM/axLLM 요청의 선택적 `schema` 및 `maxTokens` 필드를 검증함.
+ */
+export function parseLuaRequestOptions(options: {
+  schema?: unknown;
+  maxTokens?: unknown;
+}):
+  | {
+      request: Pick<
+        requestDataArgument,
+        "schema" | "extractJson" | "maxTokens"
+      >;
+    }
+  | { error: string } {
+  const request: Pick<
+    requestDataArgument,
+    "schema" | "extractJson" | "maxTokens"
+  > = {};
+
+  if (options.maxTokens !== undefined && options.maxTokens !== null) {
+    const maxTokens = options.maxTokens;
+    if (
+      typeof maxTokens !== "number" ||
+      !Number.isInteger(maxTokens) ||
+      maxTokens <= 0
+    ) {
+      return { error: "maxTokens must be a positive integer" };
+    }
+    request.maxTokens = maxTokens;
+  }
+
+  const schema =
+    typeof options.schema === "string"
+      ? options.schema
+      : options.schema && typeof options.schema === "object"
+        ? JSON.stringify(options.schema)
+        : "";
+  if (schema.trim() !== "") {
+    if (!/^(export )?interface /.test(schema)) {
+      try {
+        const parsed: unknown = JSON.parse(schema);
+        if (!parsed || typeof parsed !== "object") {
+          return { error: "schema must be a JSON Schema object" };
+        }
+      } catch {
+        return { error: "schema must be a JSON Schema object" };
+      }
+    }
+    request.schema = schema;
+    request.extractJson = "";
+  }
+
+  return { request };
+}
 
 /**
  * Maps a Lua prompt role name to an OpenAI chat role.

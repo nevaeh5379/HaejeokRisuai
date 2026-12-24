@@ -4,6 +4,7 @@ import {
   expandLuaMultimodal,
   parseLuaOptions,
   parseLuaPrompt,
+  parseLuaRequestOptions,
   serializeLuaLlmResult,
 } from "./shared";
 import type { ScriptingApiDefinition } from "../../types";
@@ -50,6 +51,13 @@ export const llmMainApi: ScriptingApiDefinition = {
       if (useMultimodal) await expandLuaMultimodal(promptbody);
 
       const options = parseLuaOptions(optionsStr);
+      const extra = parseLuaRequestOptions(options);
+      if ("error" in extra) {
+        return JSON.stringify({
+          success: false,
+          result: "Error: " + extra.error,
+        });
+      }
       const result = await requestChatData(
         {
           formated: promptbody,
@@ -59,6 +67,7 @@ export const llmMainApi: ScriptingApiDefinition = {
           useStreaming: options.streaming === true,
           forceStreaming: options.streaming === true,
           noMultiGen: true,
+          ...extra.request,
         },
         "model",
       );
