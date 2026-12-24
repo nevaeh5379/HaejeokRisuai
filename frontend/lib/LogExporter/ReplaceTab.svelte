@@ -68,7 +68,7 @@
                 </div>
                 <h4 class="text-xs font-semibold text-textcolor mb-1">치환 규칙이 없습니다</h4>
                 <p class="text-[11px] text-textcolor2 max-w-xs leading-relaxed mb-4">
-                    로그 내보내기 시 특정 텍스트나 정규식 패턴을 원하는 내용으로 자동 변환합니다.
+                    로그 내보내기 시 특정 텍스트, HTML 또는 정규식 패턴을 원하는 내용으로 자동 변환합니다.
                 </p>
                 <button
                     type="button"
