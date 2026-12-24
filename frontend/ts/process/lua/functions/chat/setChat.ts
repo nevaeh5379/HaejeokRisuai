@@ -36,6 +36,7 @@ export const setChatApi: ScriptingApiDefinition = {
         if (message.data !== newValue) {
           message.data = newValue;
           ctx.state.messagesMutated = true;
+          ctx.state.scheduleFlushMessages?.();
         }
       }
     };

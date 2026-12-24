@@ -124,7 +124,9 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
       mode === "editDisplay" ? [] : collectMessageIds(execution.chat);
     await prepareExecutionState(execution);
     let flushChain: Promise<void> = Promise.resolve();
+    let flushScheduled = false;
     engineState.flushMessages = () => {
+      flushScheduled = false;
       flushChain = flushChain.then(async () => {
         const currentChat = engineState.chat;
         if (!engineState.messagesMutated || !currentChat?.id) return;
@@ -138,6 +140,14 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
       });
       return flushChain;
     };
+    engineState.scheduleFlushMessages = () => {
+      if (flushScheduled) return;
+      flushScheduled = true;
+      queueMicrotask(() => {
+        flushScheduled = false;
+        void engineState.flushMessages?.();
+      });
+    };
     await ensureEngineInitialized(engineState, mode, code);
 
     const accessKey = registerAccessKey(mode, execution.lowLevelAccess);
@@ -147,6 +157,7 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
 
     const chat = await finalizeExecutionChat(execution, previousMessageIds);
     engineState.flushMessages = undefined;
+    engineState.scheduleFlushMessages = undefined;
     return {
       stopSending: Boolean(engineState.stopSending),
       chat,

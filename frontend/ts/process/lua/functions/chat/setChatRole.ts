@@ -35,6 +35,7 @@ export const setChatRoleApi: ScriptingApiDefinition = {
       if (message) {
         message.role = value === "user" ? "user" : "char";
         ctx.state.messagesMutated = true;
+        ctx.state.scheduleFlushMessages?.();
       }
     };
   },

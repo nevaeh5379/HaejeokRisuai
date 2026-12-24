@@ -60,6 +60,7 @@ export const setFullChatMainApi: ScriptingApiDefinition = {
         };
       });
       ctx.state.messagesMutated = true;
+      ctx.state.scheduleFlushMessages?.();
     };
   },
 };

@@ -34,6 +34,7 @@ export const cutChatApi: ScriptingApiDefinition = {
 
       ctx.state.chat.message = ctx.state.chat.message.slice(start, end);
       ctx.state.messagesMutated = true;
+      ctx.state.scheduleFlushMessages?.();
     };
   },
 };
