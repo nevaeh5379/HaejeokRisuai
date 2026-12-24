@@ -339,9 +339,12 @@ async function finishStreamingDisplay(
   const aborted = options.abortSignal.aborted || state.streamAborted;
   if (aborted) {
     if (state.pendingResult !== null) {
-      targetMessage(options).data = options.reformatContent(
-        options.prefix + state.pendingResult,
-      );
+      const target = targetMessage(options);
+      if (target) {
+        target.data = options.reformatContent(
+          options.prefix + state.pendingResult,
+        );
+      }
       state.pendingResult = null;
       await persistTargetMessage(options, state, true);
     }
