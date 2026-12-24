@@ -433,7 +433,6 @@ type RebuildRow = (
   options?: { shallow: boolean },
 ) => SqlRow;
 
-/** Rebuilds one message row from its typed message relation rows. */
 type RebuildMessageRow = (row: SqlRow, related: MessageRelatedRows) => SqlRow;
 
 interface RebuildDatabaseGraphOptions {

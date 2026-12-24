@@ -11,7 +11,14 @@ import type {
   MessageSplit,
 } from "../common/relationalRows.ts";
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
-import { jsonValueSchema } from "../common/domainSchemas.ts";
+import {
+  storedMessageRelatedSchema,
+  type StoredGenerationRow,
+  type StoredMessageRelated,
+  type StoredPromptInfoRow,
+  type StoredPromptItemRow,
+  type StoredPromptToggleRow,
+} from "../common/messageRelationSchemas.ts";
 import {
   applyAttributes,
   containsNul,
@@ -103,62 +110,6 @@ const storedMessageRowSchema = z.looseObject({
 });
 
 type StoredMessageRow = z.infer<typeof storedMessageRowSchema>;
-
-const storedGenerationSchema = z.looseObject({
-  model: z.string().nullable().optional(),
-  generation_id: z.string().nullable().optional(),
-  input_tokens: z.number().nullable().optional(),
-  output_tokens: z.number().nullable().optional(),
-  max_context: z.number().nullable().optional(),
-  stage1_time: z.number().nullable().optional(),
-  stage2_time: z.number().nullable().optional(),
-  stage3_time: z.number().nullable().optional(),
-  stage4_time: z.number().nullable().optional(),
-});
-
-type StoredGenerationRow = z.infer<typeof storedGenerationSchema>;
-
-const storedPromptInfoSchema = z.looseObject({
-  prompt_name: z.string().nullable().optional(),
-});
-
-type StoredPromptInfoRow = z.infer<typeof storedPromptInfoSchema>;
-
-const storedPromptToggleSchema = z.looseObject({
-  toggle_key: z.string(),
-  toggle_value: z.string().nullable().optional(),
-});
-
-type StoredPromptToggleRow = z.infer<typeof storedPromptToggleSchema>;
-
-const storedPromptItemSchema = z.looseObject({
-  payload: jsonValueSchema,
-});
-
-type StoredPromptItemRow = z.infer<typeof storedPromptItemSchema>;
-
-const storedMessageAttributeSchema = z.looseObject({
-  key: z.string(),
-  value: jsonValueSchema,
-});
-
-/**
- * Zod schema validating related rows passed to `rebuildMessage`.
- * `rebuildMessage`에 전달되는 관계 행 묶음을 검증하는 Zod 스키마.
- */
-export const storedMessageRelatedSchema = z.looseObject({
-  attributes: z.array(storedMessageAttributeSchema).optional(),
-  generation: storedGenerationSchema.nullable().optional(),
-  promptInfo: storedPromptInfoSchema.nullable().optional(),
-  promptToggles: z.array(storedPromptToggleSchema).optional(),
-  promptItems: z.array(storedPromptItemSchema).optional(),
-});
-
-/**
- * Related rows supplied to `rebuildMessage`.
- * `rebuildMessage`에 전달되는 메시지 관계 행 묶음.
- */
-export type StoredMessageRelated = z.infer<typeof storedMessageRelatedSchema>;
 
 /**
  * Validates a nullable text column value, throwing when non-string.

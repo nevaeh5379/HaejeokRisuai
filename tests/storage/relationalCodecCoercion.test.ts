@@ -2,10 +2,8 @@
 
 import { describe, expect, test } from "vitest";
 import { splitLore as splitSqliteLore } from "../../drivers/sqlite/codecs/relationalCodecLore.ts";
-import {
-  rebuildMessage as rebuildSqliteMessage,
-  storedMessageRelatedSchema as sqliteStoredMessageRelatedSchema,
-} from "../../drivers/sqlite/codecs/relationalCodecMessage.ts";
+import { storedMessageRelatedSchema } from "../../drivers/common/messageRelationSchemas.ts";
+import { rebuildMessage as rebuildSqliteMessage } from "../../drivers/sqlite/codecs/relationalCodecMessage.ts";
 import {
   coreBoolean as sqliteCoreBoolean,
   coreNumber as sqliteCoreNumber,
@@ -13,10 +11,7 @@ import {
   nullableNumber as sqliteNullableNumber,
 } from "../../drivers/sqlite/codecs/relationalCodecCore.ts";
 import { splitLore as splitPostgresLore } from "../../drivers/postgres/relationalCodecLore.ts";
-import {
-  rebuildMessage as rebuildPostgresMessage,
-  storedMessageRelatedSchema as postgresStoredMessageRelatedSchema,
-} from "../../drivers/postgres/relationalCodecMessage.ts";
+import { rebuildMessage as rebuildPostgresMessage } from "../../drivers/postgres/relationalCodecMessage.ts";
 import {
   coreBoolean as postgresCoreBoolean,
   coreNumber as postgresCoreNumber,
@@ -143,29 +138,26 @@ const VALID_STORED_RELATED = {
 
 describe("storedMessageRelatedSchema and rebuildMessage", () => {
   test("rejects array-wrapped generation or promptInfo rows and malformed relation fields", () => {
-    for (const schema of [
-      sqliteStoredMessageRelatedSchema,
-      postgresStoredMessageRelatedSchema,
-    ]) {
-      expect(
-        schema.safeParse({
-          generation: [{ model: "gpt-4o", input_tokens: 10 }],
-        }).success,
-      ).toBe(false);
-      expect(
-        schema.safeParse({ promptInfo: [{ prompt_name: "Default" }] }).success,
-      ).toBe(false);
-      expect(
-        schema.safeParse({
-          generation: { model: "gpt-4o", input_tokens: "not-a-number" },
-        }).success,
-      ).toBe(false);
-      expect(
-        schema.safeParse({
-          promptToggles: [{ toggle_key: 123, toggle_value: "on" }],
-        }).success,
-      ).toBe(false);
-    }
+    expect(
+      storedMessageRelatedSchema.safeParse({
+        generation: [{ model: "gpt-4o", input_tokens: 10 }],
+      }).success,
+    ).toBe(false);
+    expect(
+      storedMessageRelatedSchema.safeParse({
+        promptInfo: [{ prompt_name: "Default" }],
+      }).success,
+    ).toBe(false);
+    expect(
+      storedMessageRelatedSchema.safeParse({
+        generation: { model: "gpt-4o", input_tokens: "not-a-number" },
+      }).success,
+    ).toBe(false);
+    expect(
+      storedMessageRelatedSchema.safeParse({
+        promptToggles: [{ toggle_key: 123, toggle_value: "on" }],
+      }).success,
+    ).toBe(false);
   });
 
   test("rebuilds generationInfo, promptInfo, and attributes without leaking undefined as null or NaN", () => {
