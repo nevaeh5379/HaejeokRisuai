@@ -32,6 +32,13 @@ export const reloadDisplayApi: ScriptingApiDefinition = {
         return;
       }
 
+      if (ctx.state.messagesMutated && ctx.state.flushMessages) {
+        void ctx.state.flushMessages().finally(() => {
+          displayController.reload();
+        });
+        return;
+      }
+
       displayController.reload();
     };
   },

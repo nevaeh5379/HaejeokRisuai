@@ -50,6 +50,9 @@ export const llmMainApi: ScriptingApiDefinition = {
       if (useMultimodal) await expandLuaMultimodal(promptbody);
 
       const options = parseLuaOptions(optionsStr);
+      if (ctx.state.messagesMutated) {
+        await ctx.state.flushMessages?.();
+      }
       const result = await requestChatData(
         {
           formated: promptbody,

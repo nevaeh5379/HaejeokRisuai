@@ -21,6 +21,7 @@ import {
   runEngineInvocation,
   type ScriptedExecution,
 } from "./runHelpers";
+import { commitChatMessages } from "../../storage/sql/messagePersistence";
 import type { RunScriptedArg } from "./types";
 
 export {
@@ -119,9 +120,24 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
   const run = engineState.mutex.runExclusive(async () => {
     engineState.executionToken = executionToken;
     engineState.activeMode = mode;
-    const previousMessageIds =
+    let previousMessageIds =
       mode === "editDisplay" ? [] : collectMessageIds(execution.chat);
     await prepareExecutionState(execution);
+    let flushChain: Promise<void> = Promise.resolve();
+    engineState.flushMessages = () => {
+      flushChain = flushChain.then(async () => {
+        const currentChat = engineState.chat;
+        if (!engineState.messagesMutated || !currentChat?.id) return;
+        engineState.messagesMutated = false;
+        await commitChatMessages(
+          currentChat.id,
+          currentChat.message,
+          previousMessageIds,
+        );
+        previousMessageIds = collectMessageIds(currentChat);
+      });
+      return flushChain;
+    };
     await ensureEngineInitialized(engineState, mode, code);
 
     const accessKey = registerAccessKey(mode, execution.lowLevelAccess);
@@ -130,6 +146,7 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
     revokeAccessKey(accessKey);
 
     const chat = await finalizeExecutionChat(execution, previousMessageIds);
+    engineState.flushMessages = undefined;
     return {
       stopSending: Boolean(engineState.stopSending),
       chat,

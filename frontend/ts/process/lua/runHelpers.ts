@@ -399,7 +399,9 @@ export async function finalizeExecutionChat(
       // 활성 채팅 행을 다시 읽을 수 없으면 메모리의 채팅을 유지함.
     }
   }
-  if (execution.engineState.messagesMutated && chat?.id) {
+  if (execution.engineState.flushMessages) {
+    await execution.engineState.flushMessages();
+  } else if (execution.engineState.messagesMutated && chat?.id) {
     await commitChatMessages(chat.id, chat.message, previousMessageIds);
   }
   return chat;
