@@ -7,6 +7,8 @@ import { getCachedAuthorNote } from "src/ts/storage/sql/character/authorNoteCach
 import { NoteSource } from "../../chat/authorNote";
 import { getChatVar, setChatVar } from "../../parser/chatVar.svelte";
 import { commitChatMessages } from "../../storage/sql/messagePersistence";
+import { describeModuleSandbox } from "../modules/modules";
+import { getPersonaPrompt, getUserName } from "../../util/util";
 import {
   ScriptingEditDisplayIds,
   ScriptingLowLevelIds,
@@ -143,6 +145,14 @@ export async function prepareExecutionState(
   engineState.sandboxGroupId = arg.sandboxGroupId;
   engineState.sandboxInstanceId = arg.sandboxInstanceId;
   engineState.sandboxModuleIds = arg.sandboxModuleIds;
+  const [moduleSandbox, personaName, personaPrompt] = await Promise.all([
+    describeModuleSandbox(arg.sandboxGroupId, arg.sandboxModuleIds),
+    getUserName(arg.chatTarget),
+    getPersonaPrompt(arg.chatTarget),
+  ]);
+  engineState.preloadedModuleSandbox = moduleSandbox;
+  engineState.preloadedPersonaName = personaName;
+  engineState.preloadedPersonaPrompt = personaPrompt;
 }
 
 /**

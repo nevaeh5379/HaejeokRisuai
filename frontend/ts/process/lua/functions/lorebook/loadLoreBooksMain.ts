@@ -123,10 +123,12 @@ export const loadLoreBooksMainApi: ScriptingApiDefinition = {
    * 주어진 스크립팅 컨텍스트에 바인딩된 `loadLoreBooksMain` 핸들러를 생성함.
    */
   create: (ctx) => {
-    return async (id: string, reserve: number) => {
+    return async (id: string, reserve: number = 0) => {
+      const safeReserve =
+        typeof reserve === "number" && Number.isFinite(reserve) ? reserve : 0;
       logger.debug("loadLoreBooksMain called: id={id}, reserve={reserve}", {
         id,
-        reserve,
+        reserve: safeReserve,
         mode: ctx.mode,
       });
       if (!ctx.lowLevelIds.has(id)) {
@@ -143,7 +145,7 @@ export const loadLoreBooksMainApi: ScriptingApiDefinition = {
       const sql = await getSqlStorage();
       const maxContextSetting = await loadMaxContextSetting(sql);
       const maxContext =
-        (maxContextSetting ?? createPresetSettings().maxContext) - reserve;
+        (maxContextSetting ?? createPresetSettings().maxContext) - safeReserve;
       if (maxContext < 0) return JSON.stringify([]);
 
       const candidates = buildLoreCandidates(

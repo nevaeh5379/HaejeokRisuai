@@ -1,5 +1,4 @@
 import { getLogger } from "@logtape/logtape";
-import { describeModuleSandbox } from "../../../modules/modules";
 import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "lorebook"]);
@@ -25,12 +24,7 @@ export const getModuleSandboxMainApi: ScriptingApiDefinition = {
         sandboxGroupId: ctx.state.sandboxGroupId,
         mode: ctx.mode,
       });
-      return JSON.stringify(
-        describeModuleSandbox(
-          ctx.state.sandboxGroupId,
-          ctx.state.sandboxModuleIds,
-        ),
-      );
+      return JSON.stringify(ctx.state.preloadedModuleSandbox ?? null);
     };
   },
 };
