@@ -1,5 +1,4 @@
 import { getLogger } from "@logtape/logtape";
-import { getPersonaPrompt } from "../../../../util/util";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import type { ScriptingApiDefinition } from "../../types";
 
@@ -21,13 +20,13 @@ export const getPersonaDescriptionApi: ScriptingApiDefinition = {
    * 주어진 스크립팅 컨텍스트에 바인딩된 `getPersonaDescription` 핸들러를 생성함.
    */
   create: (ctx) => {
-    return async (id: string) => {
+    return (id: string) => {
       logger.debug("getPersonaDescription called: id={id}", {
         id,
         mode: ctx.mode,
       });
       const scriptingChar = ctx.getScriptingCharacter();
-      const personaPrompt = await getPersonaPrompt(ctx.state.chatTarget);
+      const personaPrompt = ctx.state.preloadedPersonaPrompt ?? "";
       return risuChatParser(personaPrompt, {
         chara: scriptingChar,
         chatTarget: ctx.state.chatTarget,
