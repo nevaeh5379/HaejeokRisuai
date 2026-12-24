@@ -1,4 +1,4 @@
-import { mount, unmount } from "svelte";
+import { mount, unmount, untrack } from "svelte";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import isEqual from "lodash/isEqual";
 import Chat from "src/lib/ChatScreens/Chat.svelte";
@@ -250,10 +250,12 @@ export class ChatListRenderer {
    */
   clear(): void {
     this.syncSequence += 1;
-    for (const { mounted } of this.entries.values()) {
-      void unmount(mounted);
-    }
-    this.entries.clear();
+    untrack(() => {
+      for (const { mounted } of this.entries.values()) {
+        void unmount(mounted);
+      }
+      this.entries.clear();
+    });
     if (this.container) {
       this.container.innerHTML = "";
     }
@@ -273,7 +275,9 @@ export class ChatListRenderer {
   async sync(input: ChatListSyncInput): Promise<void> {
     const chatBody = this.container;
     if (!chatBody) return;
-    if (input.messages.length === 0 && this.entries.size === 0) return;
+    if (input.messages.length === 0 && untrack(() => this.entries.size) === 0) {
+      return;
+    }
 
     const sequence = ++this.syncSequence;
     const context = await this.loadRenderContext(input, chatBody);

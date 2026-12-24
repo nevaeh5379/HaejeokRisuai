@@ -820,16 +820,18 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         bindings: readonly IllustrationBinding[],
         rawStreaming: boolean,
     ) {
-        const hosts = new SvelteMap<string, IllustrationHost>();
-        if (root && target && !rawStreaming && bindings.length > 0) {
-            const targetPrefix = `${target.characterId}:${target.chatId}:${target.messageId}`;
-            for (const { id, index } of bindings) {
-                const host = root.querySelector(`[data-risu-illustration="${index}"]`);
-                if (host) hosts.set(`${targetPrefix}:${id}`, { id, host });
+        untrack(() => {
+            const hosts = new SvelteMap<string, IllustrationHost>();
+            if (root && target && !rawStreaming && bindings.length > 0) {
+                const targetPrefix = `${target.characterId}:${target.chatId}:${target.messageId}`;
+                for (const { id, index } of bindings) {
+                    const host = root.querySelector(`[data-risu-illustration="${index}"]`);
+                    if (host) hosts.set(`${targetPrefix}:${id}`, { id, host });
+                }
             }
-        }
-        unmountStaleIllustrations(hosts);
-        mountMissingIllustrations(hosts, target);
+            unmountStaleIllustrations(hosts);
+            mountMissingIllustrations(hosts, target);
+        });
     }
 
     $effect(() => {
