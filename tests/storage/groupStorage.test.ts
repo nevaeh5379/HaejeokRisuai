@@ -1,34 +1,14 @@
 // @vitest-environment node
 
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import { expect, test } from "vitest";
+import {
+  describeSqlStorage,
+  withSqlStorage,
+} from "./helpers/storageDrivers.ts";
 
-describe("ISqlStorage.group (real SQLite)", () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    while (tempDirs.length > 0) {
-      const dir = tempDirs.pop();
-      if (dir) rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  async function openStorage(): Promise<SqliteStorage> {
-    const dir = mkdtempSync(join(tmpdir(), "risuai-group-test-"));
-    tempDirs.push(dir);
-    const executor = createNodeSqliteExecutor(join(dir, "test.sqlite"));
-    const storage = new SqliteStorage(executor, "node-sqlite");
-    await storage.init();
-    return storage;
-  }
-
+describeSqlStorage("ISqlStorage.group", (driver) => {
   test("creates, loads, reads, updates, and isolates group chats from characters", async () => {
-    const storage = await openStorage();
-    try {
+    await withSqlStorage(driver, async (storage) => {
       const memberA = await storage.character.create("Alice");
       const memberB = await storage.character.create("Bob");
       const group = await storage.group.create("Tea Party");
@@ -150,8 +130,6 @@ describe("ISqlStorage.group (real SQLite)", () => {
       const chat = await storage.chat.create(group.id, "Session 1");
       const chats = await storage.chat.list(group.id);
       expect(chats.map((c) => c.id)).toContain(chat.id);
-    } finally {
-      await storage.close();
-    }
+    }, "risuai-group-test-");
   });
 });

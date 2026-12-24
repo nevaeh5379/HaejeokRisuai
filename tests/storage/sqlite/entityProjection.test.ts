@@ -4,10 +4,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import type { ISqliteExecutor } from "../../drivers/sqlite/adapters/executor.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
-import type { JsonObject } from "../../shared/protocol/json.ts";
+import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
+import type { ISqliteExecutor } from "../../../drivers/sqlite/adapters/executor.ts";
+import { SqliteStorage } from "../../../drivers/sqlite/storage.ts";
+import type { JsonObject } from "../../../shared/protocol/json.ts";
 
 /**
  * Recorded SQL trace collected from a real SQLite executor wrapper.

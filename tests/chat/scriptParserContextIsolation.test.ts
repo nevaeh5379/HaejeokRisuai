@@ -1,9 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
 import { setSqlStorageForTesting } from "src/ts/storage/sql/sqlStorageFactory";
 import { clearActiveSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { readCharacterParseFields } from "src/ts/character/characterParseFields";
@@ -12,40 +7,34 @@ import {
   processScriptFull,
   resetScriptCache,
 } from "src/ts/process/scripts/scripts";
+import {
+  openInMemorySqlStorage,
+  type StorageTestHandle,
+} from "../storage/helpers/sqliteStorage.ts";
 
-let activeTempDir: string | null = null;
-let activeStorage: SqliteStorage | null = null;
+let activeHandle: StorageTestHandle | null = null;
 
 afterEach(async () => {
   resetScriptCache();
   clearActiveSelection();
   setSqlStorageForTesting(null);
-  if (activeStorage) {
-    await activeStorage.close();
-    activeStorage = null;
-  }
-  if (activeTempDir) {
-    rmSync(activeTempDir, { recursive: true, force: true });
-    activeTempDir = null;
+  if (activeHandle) {
+    await activeHandle.close();
+    activeHandle = null;
   }
 });
 
 /**
- * Creates a real temporary SQLite storage seeded with one character carrying a
+ * Creates a real `ISqlStorage` instance seeded with one character carrying a
  * CBS-aware `editdisplay` regex script.
  * CBS를 사용하는 `editdisplay` 정규식 스크립트가 포함된 캐릭터 하나를 시드한
- * 실제 임시 SQLite 저장소를 생성함.
+ * 실제 `ISqlStorage` 인스턴스를 생성함.
  *
  * @returns Seeded storage, character parse fields, and chat target. 시드된 저장소, 캐릭터 파싱 필드, 채팅 대상.
  */
 async function createSeededScriptEnv() {
-  activeTempDir = mkdtempSync(join(tmpdir(), "risu-script-ctx-"));
-  const dbPath = join(activeTempDir, "test.sqlite");
-  activeStorage = new SqliteStorage(
-    createNodeSqliteExecutor(dbPath),
-    "node-sqlite",
-  );
-  await activeStorage.init();
+  activeHandle = await openInMemorySqlStorage();
+  const activeStorage = activeHandle.storage;
   setSqlStorageForTesting(activeStorage);
 
   const character = await activeStorage.character.create("Narrator");

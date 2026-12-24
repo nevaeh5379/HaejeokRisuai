@@ -1,11 +1,10 @@
 // @vitest-environment node
 
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, expect, test } from "vitest";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import { expect, test } from "vitest";
+import {
+  describeSqlStorage,
+  withSqlStorage,
+} from "./helpers/storageDrivers.ts";
 
 /**
  * Number of asset tuples seeded into a module so its flattened
@@ -32,15 +31,9 @@ function buildLargeAssets(count: number): Array<[string, string, string]> {
   return assets;
 }
 
-describe("SQLite module.readMany large value tree (real SQLite)", () => {
+describeSqlStorage("ISqlStorage module.readMany large value tree", (driver) => {
   test("reads modules with >180k module_values rows without exceeding the JS call stack", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "risuai-mod-large-"));
-    const storage = new SqliteStorage(
-      createNodeSqliteExecutor(join(dir, "test.sqlite")),
-      "node",
-    );
-    try {
-      await storage.init();
+    await withSqlStorage(driver, async (storage) => {
       const mod = await storage.module.create("Heavy Module");
       await mod.update({
         description: "Module with >180k value-tree rows",
@@ -60,12 +53,6 @@ describe("SQLite module.readMany large value tree (real SQLite)", () => {
         "d",
         "png",
       ]);
-    } finally {
-      try {
-        await storage.close();
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
-    }
+    }, "risuai-mod-large-");
   }, 30_000);
 });

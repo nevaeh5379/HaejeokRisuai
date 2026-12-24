@@ -5,18 +5,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, test } from "vitest";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { encodeUtf16LeBase64 } from "../../drivers/sqlite/kysely/binaryEncoding.ts";
+import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
+import { encodeUtf16LeBase64 } from "../../../drivers/sqlite/kysely/binaryEncoding.ts";
 import {
   EXTENSION_NODE_PAGE_SIZE,
   ExtensionNodeStreamBuilder,
   type ExtensionNodeRow,
-} from "../../drivers/sqlite/migration/extensionNodes.ts";
-import { SQLITE_SCHEMA_SQL } from "../../drivers/sqlite/schemaSql.ts";
+} from "../../../drivers/sqlite/migration/extensionNodes.ts";
+import { SQLITE_SCHEMA_SQL } from "../../../drivers/sqlite/schemaSql.ts";
 import {
   SqliteStorage,
   type SqliteMigrationProgress,
-} from "../../drivers/sqlite/storage.ts";
+} from "../../../drivers/sqlite/storage.ts";
 
 /**
  * Loads the historical `sqlite-relational-v1` DDL from the static fixture file

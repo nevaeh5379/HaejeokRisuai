@@ -1,8 +1,7 @@
 import { flushSync } from "svelte";
 import { describe, expect, test } from "vitest";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import { openInMemorySqlStorage } from "../helpers/sqliteStorage.ts";
 import { createSqlQuery, type SqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import {
   getSqlStorage,
@@ -31,21 +30,20 @@ async function waitForQuerySettled<T>(query: SqlQuery<T>): Promise<void> {
 }
 
 /**
- * Runs the onboarding setting cache invalidation race scenario against real SQLite.
- * 실제 SQLite에서 온보딩 설정 캐시 무효화 경쟁 조건 시나리오를 실행한다.
+ * Runs the onboarding setting cache invalidation race scenario against real `ISqlStorage`.
+ * 실제 `ISqlStorage`에서 온보딩 설정 캐시 무효화 경쟁 조건 시나리오를 실행한다.
  */
 async function verifyCacheInvalidatesBeforeReactiveBump(): Promise<void> {
-  const storage = new SqliteStorage(createNodeSqliteExecutor(":memory:"));
+  const handle = await openInMemorySqlStorage();
   let unsubscribe = () => {};
   let disposeRoot = () => {};
   try {
-    await storage.init();
     // Register an earlier async listener so read-cache invalidation runs second.
     // 읽기 캐시 무효화가 두 번째로 실행되도록 선행 비동기 리스너를 먼저 등록한다.
     unsubscribe = onStorageChanged("setting", async () => {
       await Promise.resolve();
     });
-    setSqlStorageForTesting(storage);
+    setSqlStorageForTesting(handle.storage);
     const sql = await getSqlStorage();
 
     // Prime the cached setting value as absent before mounting the reactive query.
@@ -80,7 +78,7 @@ async function verifyCacheInvalidatesBeforeReactiveBump(): Promise<void> {
     disposeRoot();
     unsubscribe();
     setSqlStorageForTesting(null);
-    await storage.close();
+    await handle.close();
   }
 }
 
@@ -91,10 +89,9 @@ async function verifyCacheInvalidatesBeforeReactiveBump(): Promise<void> {
  * 반환하지 않는지 검증한다(`createNewCharacter` 회귀 방지).
  */
 async function verifyReadAfterWriteInsideBatch(): Promise<void> {
-  const storage = new SqliteStorage(createNodeSqliteExecutor(":memory:"));
+  const handle = await openInMemorySqlStorage();
   try {
-    await storage.init();
-    setSqlStorageForTesting(storage);
+    setSqlStorageForTesting(handle.storage);
     const sql = await getSqlStorage();
 
     expect(await sql.character.count()).toBe(0);
@@ -104,11 +101,11 @@ async function verifyReadAfterWriteInsideBatch(): Promise<void> {
     });
   } finally {
     setSqlStorageForTesting(null);
-    await storage.close();
+    await handle.close();
   }
 }
 
-describe("storageEvents cache invalidation ordering (real SQLite)", () => {
+describe("storageEvents cache invalidation ordering (ISqlStorage)", () => {
   test("invalidates read caches before bumping settingKeyVersions inside batched notifications", async () => {
     await verifyCacheInvalidatesBeforeReactiveBump();
   });

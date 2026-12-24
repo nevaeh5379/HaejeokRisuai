@@ -1,34 +1,14 @@
 // @vitest-environment node
 
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import { expect, test } from "vitest";
+import {
+  describeSqlStorage,
+  withSqlStorage,
+} from "./helpers/storageDrivers.ts";
 
-describe("ISqlStorage.chat.folder (real SQLite)", () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    while (tempDirs.length > 0) {
-      const dir = tempDirs.pop();
-      if (dir) rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  async function openStorage(): Promise<SqliteStorage> {
-    const dir = mkdtempSync(join(tmpdir(), "risuai-chat-folder-test-"));
-    tempDirs.push(dir);
-    const executor = createNodeSqliteExecutor(join(dir, "test.sqlite"));
-    const storage = new SqliteStorage(executor, "node-sqlite");
-    await storage.init();
-    return storage;
-  }
-
+describeSqlStorage("ISqlStorage.chat.folder", (driver) => {
   test("supports folder CRUD, reordering, chat folder assignment/unassignment via null, and cascading delete", async () => {
-    const storage = await openStorage();
-    try {
+    await withSqlStorage(driver, async (storage) => {
       const char = await storage.character.create("Alice");
       const chatA = await storage.chat.create(char.id, "Chat A", 0);
       const chatB = await storage.chat.create(char.id, "Chat B", 1);
@@ -77,8 +57,6 @@ describe("ISqlStorage.chat.folder (real SQLite)", () => {
       expect(listed.find((c) => c.id === chatB.id)?.folderId).toBeUndefined();
       const readB = await storage.chat.read(chatB.id, "folderId");
       expect(readB.folderId).toBeUndefined();
-    } finally {
-      await storage.close();
-    }
+    }, "risuai-chat-folder-test-");
   });
 });

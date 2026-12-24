@@ -2,10 +2,10 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, test } from "vitest";
-import { splitSqlStatements } from "../../drivers/sqlite/adapters/executor.ts";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SQLITE_SCHEMA_SQL } from "../../drivers/sqlite/schemaSql.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import { splitSqlStatements } from "../../../drivers/sqlite/adapters/executor.ts";
+import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
+import { SQLITE_SCHEMA_SQL } from "../../../drivers/sqlite/schemaSql.ts";
+import { SqliteStorage } from "../../../drivers/sqlite/storage.ts";
 
 /**
  * Counts user tables matching the `<schema>__<table>` relational layout.

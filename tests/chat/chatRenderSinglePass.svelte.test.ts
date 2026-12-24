@@ -1,12 +1,10 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options { "url": "file:///index.html" }
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, test } from "vitest";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import DefaultChatScreen from "src/lib/ChatScreens/DefaultChatScreen.svelte";
 import ChatBody from "src/lib/ChatScreens/ChatBody.svelte";
 import {
@@ -28,6 +26,7 @@ import {
   ScriptingEngines,
   disposeScriptingEngineState,
 } from "src/ts/process/lua/engine";
+import { openSqliteFileStorage } from "../storage/helpers/sqliteStorage.ts";
 import { syncActiveChatVarSnapshot } from "src/ts/parser/chatVar.svelte";
 import { readCharacterParseFields } from "src/ts/character/characterParseFields";
 import type { triggerscript } from "@risuai/protocol/domain/database.ts";
@@ -166,15 +165,15 @@ async function settle(ms = 120): Promise<void> {
 }
 
 /**
- * Seeds a real SQLite database with a persona, a Lua-equipped character, and
+ * Seeds a real `ISqlStorage` database with a persona, a Lua-equipped character, and
  * two distinct chats for render-count verification.
- * 렌더링 횟수 검증을 위해 실제 SQLite 데이터베이스에 페르소나, Lua가 장착된
+ * 렌더링 횟수 검증을 위해 실제 `ISqlStorage` 데이터베이스에 페르소나, Lua가 장착된
  * 캐릭터, 서로 다른 두 채팅방을 시드함.
  *
- * @param storage - Real SQLite storage instance. 실제 SQLite 저장소 인스턴스.
+ * @param storage - Real `ISqlStorage` instance. 실제 `ISqlStorage` 인스턴스.
  * @returns Seeded character and chat identifiers. 시드된 캐릭터 및 채팅 식별자.
  */
-async function seedLuaChatWorkspace(storage: SqliteStorage): Promise<{
+async function seedLuaChatWorkspace(storage: ISqlStorage): Promise<{
   characterId: string;
   chatAId: string;
   chatBId: string;
@@ -225,7 +224,7 @@ async function seedLuaChatWorkspace(storage: SqliteStorage): Promise<{
 }
 
 interface TestHarness {
-  storage: SqliteStorage;
+  storage: ISqlStorage;
   host: HTMLDivElement;
   mounted: object | null;
   characterId: string;
@@ -234,9 +233,9 @@ interface TestHarness {
 }
 
 /**
- * Opens an isolated real SQLite workspace, installs the Lua fetch shim, and
+ * Opens an isolated real `ISqlStorage` workspace, installs the Lua fetch shim, and
  * prepares a host DOM container with a single cleanup callback.
- * 격리된 실제 SQLite 작업 공간을 열고 Lua fetch 래퍼와 호스트 DOM 컨테이너,
+ * 격리된 실제 `ISqlStorage` 작업 공간을 열고 Lua fetch 래퍼와 호스트 DOM 컨테이너,
  * 정리 콜백을 함께 준비함.
  *
  * @param prefix - Temporary directory prefix. 임시 디렉터리 접두사.
@@ -244,12 +243,8 @@ interface TestHarness {
  */
 async function createTestHarness(prefix: string): Promise<TestHarness> {
   const restoreFetch = installLocalLuaAssetFetch();
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  const storage = new SqliteStorage(
-    createNodeSqliteExecutor(join(dir, "test.sqlite")),
-    "node-sqlite",
-  );
-  await storage.init();
+  const handle = await openSqliteFileStorage(prefix);
+  const { storage } = handle;
   setSqlStorageForTesting(storage);
   const { characterId, chatAId } = await seedLuaChatWorkspace(storage);
   const host = document.createElement("div");
@@ -267,8 +262,7 @@ async function createTestHarness(prefix: string): Promise<TestHarness> {
       resetRuntimeState();
       setSqlStorageForTesting(null);
       restoreFetch();
-      await storage.close();
-      rmSync(dir, { recursive: true, force: true });
+      await handle.close();
     },
   };
   return harness;
