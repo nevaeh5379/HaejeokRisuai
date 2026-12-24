@@ -288,3 +288,29 @@ describe("CBS multiline #when block slicing", () => {
     expect(risuChatParser(keepBlock)).toBe("\n\nkept\n");
   });
 });
+
+describe("Tiered IR compiler & VM correctness", () => {
+  it("re-evaluates dynamic context and variables fresh after hot-template promotion", () => {
+    const tpl =
+      "{{user}} & {{char}} | {{fixnum::3.14159::2}} | {{and::1::1}} | {{or::0::1}} | {{join::[\"a\",\"b\"]::,}} | {{arrayelement::[\"x\",\"y\"]::1}}";
+    // Run 3 times (cold -> promoted -> cached IR) with changing context each time.
+    expect(risuChatParser(tpl, { userName: "Alice", chara: "Bob" })).toBe(
+      "Alice & Bob | 3.14 | 1 | 1 | a,b | y",
+    );
+    expect(risuChatParser(tpl, { userName: "Carol", chara: "Dave" })).toBe(
+      "Carol & Dave | 3.14 | 1 | 1 | a,b | y",
+    );
+    expect(risuChatParser(tpl, { userName: "Eve", chara: "Frank" })).toBe(
+      "Eve & Frank | 3.14 | 1 | 1 | a,b | y",
+    );
+  });
+
+  it("preserves non-taken #when branch side effects inside compiled #each loops", () => {
+    const tpl =
+      "{{settempvar::c::0}}" +
+      "{{#each 1§2§3 as n}}" +
+      "{{#when::{{? {{slot::n}} >= 3}}}}[H{{slot::n}}]{{settempvar::c::{{? {{tempvar::c}} + 1}}}}{{:else}}[L{{slot::n}}]{{/when}}" +
+      "{{/each}}|c={{tempvar::c}}";
+    expect(risuChatParser(tpl)).toBe("[L1][L2][H3]|c=3");
+  });
+});

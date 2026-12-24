@@ -86,7 +86,7 @@ ASCII_DOUBLE_OP[38] = OP_AND;
 ASCII_DOUBLE_SECOND[124] = 124; // '||'
 ASCII_DOUBLE_OP[124] = OP_OR;
 
-// Reusable stacks for synchronous single-pass evaluation (zero per-call allocation).
+// Reusable state & stacks for synchronous single-pass evaluation (zero per-call allocation).
 let valStack = new Float64Array(256);
 let opStack = new Uint8Array(256);
 
@@ -94,6 +94,12 @@ type CalcState = {
   valTop: number;
   opTop: number;
   expectOperand: boolean;
+};
+
+const sharedCalcState: CalcState = {
+  valTop: 0,
+  opTop: 0,
+  expectOperand: true,
 };
 
 /**
@@ -494,27 +500,23 @@ function stepCalcToken(text: string, pos: number, state: CalcState): number {
 }
 
 /**
- * Evaluates a pure numeric/boolean expression string with parentheses and returns the number.
- * Variable tokens (`$var`, `@var`) must be replaced before calling this function.
- * 괄호가 포함된 순수 숫자/논리 수식 문자열을 계산해 숫자로 반환함.
- * 변수 토큰(`$var`, `@var`)은 호출 전에 미리 치환되어 있어야 함.
+ * Evaluates a numeric/boolean expression slice `text[start..end)` without
+ * allocating a substring.
+ * 부분 문자열을 할당하지 않고 `text[start..end)` 범위의 숫자·논리 수식을 계산함.
  *
- * @param text - Numeric/boolean expression string. 숫자/논리 수식 문자열.
+ * @param text - Source string containing the expression. 수식이 포함된 원본 문자열.
+ * @param start - Inclusive start offset. 포함 시작 오프셋.
+ * @param end - Exclusive end offset. 미포함 끝 오프셋.
  * @returns Evaluated numeric result. 계산된 숫자 결과.
  */
-export function calcString(text: string): number {
-  const state: CalcState = { valTop: 0, opTop: 0, expectOperand: true };
-  const len = text.length;
-  let pos = 0;
-
-  while (pos < len) {
-    if (isWhitespace(text.charCodeAt(pos))) {
-      pos++;
-      continue;
-    }
-    pos = stepCalcToken(text, pos, state);
-  }
-
+/**
+ * Flushes remaining stacked operators and returns the final numeric value.
+ * 스택에 남은 연산자를 모두 환원하고 최종 숫자 값을 반환함.
+ *
+ * @param state - Active evaluation state. 현재 평가 상태.
+ * @returns Evaluated numeric result. 계산된 숫자 결과.
+ */
+function finalizeCalcState(state: CalcState): number {
   if (state.expectOperand && state.opTop > 0) {
     pushVal(state, 0);
   }
@@ -525,6 +527,41 @@ export function calcString(text: string): number {
     }
     reduceTopOperator(state);
   }
-
   return state.valTop > 0 ? valStack[state.valTop - 1] : 0;
+}
+
+export function calcStringRange(
+  text: string,
+  start: number,
+  end: number,
+): number {
+  const state = sharedCalcState;
+  state.valTop = 0;
+  state.opTop = 0;
+  state.expectOperand = true;
+  let pos = start;
+
+  while (pos < end) {
+    if (isWhitespace(text.charCodeAt(pos))) {
+      pos++;
+      continue;
+    }
+    const nextPos = stepCalcToken(text, pos, state);
+    pos = nextPos > end ? end : nextPos;
+  }
+
+  return finalizeCalcState(state);
+}
+
+/**
+ * Evaluates a pure numeric/boolean expression string with parentheses and returns the number.
+ * Variable tokens (`$var`, `@var`) must be replaced before calling this function.
+ * 괄호가 포함된 순수 숫자/논리 수식 문자열을 계산해 숫자로 반환함.
+ * 변수 토큰(`$var`, `@var`)은 호출 전에 미리 치환되어 있어야 함.
+ *
+ * @param text - Numeric/boolean expression string. 숫자/논리 수식 문자열.
+ * @returns Evaluated numeric result. 계산된 숫자 결과.
+ */
+export function calcString(text: string): number {
+  return calcStringRange(text, 0, text.length);
 }

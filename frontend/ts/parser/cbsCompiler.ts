@@ -19,6 +19,10 @@ export const OP_MAKE_ARRAY = 14;
 export const OP_WHEN = 15;
 export const OP_EACH = 16;
 export const OP_TAG = 17;
+export const OP_USER = 18;
+export const OP_CHAR = 19;
+export const OP_JOIN = 20;
+export const OP_ARRAY_ELEMENT = 21;
 
 export type WhenCondKind = "truthy" | "not" | "is" | "isnot" | "raw";
 
@@ -372,6 +376,8 @@ function tryCompileBinaryAndRangeOp(
     ["and", OP_AND],
     ["or", OP_OR],
     ["fixnum", OP_FIXNUM],
+    ["join", OP_JOIN],
+    ["arrayelement", OP_ARRAY_ELEMENT],
   ];
   for (let i = 0; i < specs.length; i++) {
     const [name, opcode] = specs[i];
@@ -458,28 +464,21 @@ function isPersistentVarWrite(head: string): boolean {
  * @param head - Leading text. 선두 텍스트.
  * @returns `OP_SLOT` node, or `null`. `OP_SLOT` 노드 또는 `null`.
  */
-function tryCompileSlotOp(
+function tryCompileSlotOrIdentityOp(
   state: CompileState,
   tagOps: IrNode[],
   head: string,
 ): IrNode | null {
-  if (state.slotNames === null || tagOps.length !== 1 || !head.startsWith("slot::")) {
-    return null;
-  }
+  if (tagOps.length !== 1) return null;
+  if (head === "user") return makeNode(OP_USER);
+  if (head === "char" || head === "bot") return makeNode(OP_CHAR);
+  if (state.slotNames === null || !head.startsWith("slot::")) return null;
   const slotKey = head.slice(6);
   if (!state.slotNames.has(slotKey)) return null;
   state.usesSlot = true;
   return makeNode(OP_SLOT, slotKey);
 }
 
-/**
- * Classifies a compiled `{{...}}` tag body into a specialized IR op or generic `OP_TAG`.
- * 컴파일된 `{{...}}` 태그 본문을 전용 IR 명령어 또는 일반 `OP_TAG`로 분류함.
- *
- * @param state - Active compiler state. 활성 컴파일러 상태.
- * @param tagOps - Compiled ops inside `{{...}}`. `{{...}}` 내부 명령어.
- * @returns Compiled op, or `null` when compilation must abort to fallback. 컴파일된 명령어 또는 `null`.
- */
 function classifyTagOps(
   state: CompileState,
   tagOps: IrNode[],
@@ -491,8 +490,8 @@ function classifyTagOps(
     return makeNode(OP_TAG, "", "", tagOps);
   }
   const head = first.s1;
-  const slotOp = tryCompileSlotOp(state, tagOps, head);
-  if (slotOp !== null) return slotOp;
+  const quickOp = tryCompileSlotOrIdentityOp(state, tagOps, head);
+  if (quickOp !== null) return quickOp;
   if (isUnsupportedTagPrefix(head)) return null;
 
   const specialized =

@@ -14,6 +14,10 @@ import {
   renderEachTemplate,
 } from "./cbsFastPath";
 import { blockStartMatcher, makeArray, matcher } from "./cbsMatcher";
+import {
+  currentParserCharacter,
+  currentParserUserName,
+} from "./parserState.svelte";
 
 type SlotOnlyCachedEntry = {
   singleProgram: CompiledProgram | null;
@@ -363,6 +367,24 @@ function execGenericTag(tagOps: IrNode[], ctx: CbsVmContext): string {
 
 type OpHandler = (item: IrNode, ctx: CbsVmContext) => string;
 
+/**
+ * Resolves `{{char}}` / `{{bot}}` dynamically for the active VM context.
+ * 활성 VM 컨텍스트에 대해 `{{char}}` / `{{bot}}`을 동적으로 결정함.
+ *
+ * @param ctx - Active VM context. 활성 VM 컨텍스트.
+ * @returns Character name or `"botname"`. 캐릭터 이름 또는 `"botname"`.
+ */
+function resolveVmCharName(ctx: CbsVmContext): string {
+  const m = ctx.matcherObj;
+  if (m.consistantChar) return "botname";
+  if (m.chara) {
+    return typeof m.chara === "string" ? m.chara : m.chara.nickname || m.chara.name;
+  }
+  const current = currentParserCharacter();
+  if (!current) return "botname";
+  return current.nickname || current.name || "botname";
+}
+
 const OP_HANDLERS: readonly OpHandler[] = [
   // 0: OP_TEXT
   (item) => item.s1,
@@ -433,6 +455,24 @@ const OP_HANDLERS: readonly OpHandler[] = [
   (item, ctx) => (item.each !== null ? execEachOp(item.each, ctx) : ""),
   // 17: OP_TAG
   (item, ctx) => (item.a !== null ? execGenericTag(item.a, ctx) : ""),
+  // 18: OP_USER
+  (_item, ctx) =>
+    ctx.matcherObj.consistantChar ? "username" : currentParserUserName(),
+  // 19: OP_CHAR
+  (_item, ctx) => resolveVmCharName(ctx),
+  // 20: OP_JOIN
+  (item, ctx) =>
+    parseEachArrayCached(evalOps(item.a ?? [], ctx)).join(
+      evalOps(item.b ?? [], ctx),
+    ),
+  // 21: OP_ARRAY_ELEMENT
+  (item, ctx) => {
+    const el =
+      parseEachArrayCached(evalOps(item.a ?? [], ctx)).at(
+        Number(evalOps(item.b ?? [], ctx)),
+      ) ?? "null";
+    return typeof el === "object" ? JSON.stringify(el) : String(el);
+  },
 ];
 
 /**
@@ -488,4 +528,42 @@ export function tryExecCompiledEach(
     compiledBody: body,
   };
   return execCompiledEachBody(req.array, meta, body, ctx);
+}
+
+const HOT_TEMPLATE_MAX_LEN = 65536;
+const HOT_SEEN_MAX_ENTRIES = 64;
+const HOT_COMPILED_MAX_ENTRIES = 32;
+const seenHotTemplates = new Set<string>();
+const compiledTemplateCache = new Map<string, CompiledProgram | null>();
+
+/**
+ * Looks up or promotes a repeatedly rendered CBS template (2-hit promotion,
+ * bounded to small templates) into a compiled IR program. Never caches outputs;
+ * every render still evaluates all variables and dynamic state fresh.
+ * 반복 렌더링되는 CBS 템플릿을 2회 히트 시 컴파일된 IR 프로그램으로 승격함
+ * (크기·개수 엄격 제한). 출력은 절대 캐싱하지 않으며 매 실행마다 모든 변수와
+ * 동적 상태를 새로 평가함.
+ *
+ * @param da - Raw template string. 원본 템플릿 문자열.
+ * @returns Compiled IR program, or `null` to use the streaming scanner. 컴파일된 IR 프로그램 또는 `null`.
+ */
+export function getOrPromoteHotTemplate(da: string): CompiledProgram | null {
+  if (da.length > HOT_TEMPLATE_MAX_LEN) return null;
+  const cached = compiledTemplateCache.get(da);
+  if (cached !== undefined) return cached;
+  if (!seenHotTemplates.has(da)) {
+    if (seenHotTemplates.size >= HOT_SEEN_MAX_ENTRIES) {
+      const oldest = seenHotTemplates.values().next().value;
+      if (oldest !== undefined) seenHotTemplates.delete(oldest);
+    }
+    seenHotTemplates.add(da);
+    return null;
+  }
+  const prog = compileCbsTemplate(da, null);
+  if (compiledTemplateCache.size >= HOT_COMPILED_MAX_ENTRIES) {
+    const oldest = compiledTemplateCache.keys().next().value;
+    if (oldest !== undefined) compiledTemplateCache.delete(oldest);
+  }
+  compiledTemplateCache.set(da, prog);
+  return prog;
 }

@@ -1,5 +1,10 @@
 import type { JsonValue } from "@risuai/protocol/json.ts";
-import { calcString, substituteCalcVars, type matcherArg } from "../cbs";
+import {
+  calcString,
+  calcStringRange,
+  substituteCalcVars,
+  type matcherArg,
+} from "../cbs";
 import { makeArray, parseArray } from "./cbsMatcher";
 import {
   currentParserCharacter,
@@ -17,6 +22,9 @@ const eachArrayCache = new Map<string, readonly JsonValue[]>();
 export type FastPathSession = {
   tempVar: { [key: string]: string };
   pureModeDepth: number;
+  consistantChar: boolean;
+  chara: matcherArg["chara"];
+  chatTarget: matcherArg["chatTarget"];
 };
 
 /**
@@ -473,6 +481,196 @@ function writeLeafSetTempVarSlice(
  * @param end - Exclusive end offset of tag body. 태그 본문 끝 오프셋.
  * @returns Replacement string when handled, or `null` to fall back. 처리되면 치환 문자열, 폴백이면 `null`.
  */
+/**
+ * Resolves `{{char}}` / `{{bot}}` directly from session fields without
+ * constructing a full `matcherObj`.
+ * 전체 `matcherObj`를 생성하지 않고 세션 필드에서 `{{char}}` / `{{bot}}`을 직접 결정함.
+ *
+ * @param consistantChar - Consistent character mode flag. 일관 캐릭터 모드 플래그.
+ * @param chara - Session character value. 세션 캐릭터 값.
+ * @returns Resolved character display name. 결정된 캐릭터 표시 이름.
+ */
+function resolveSessionCharName(
+  consistantChar: boolean,
+  chara: matcherArg["chara"],
+): string {
+  if (consistantChar) return "botname";
+  if (chara) {
+    return typeof chara === "string" ? chara : chara.nickname || chara.name;
+  }
+  const currentChar = currentParserCharacter();
+  if (!currentChar) return "botname";
+  return currentChar.nickname || currentChar.name || "botname";
+}
+
+/**
+ * Checks whether `da[start..end)` contains `$` or `@` without scanning past `end`.
+ * `end` 이후를 스캔하지 않고 `da[start..end)` 안에 `$` 또는 `@`가 있는지 확인함.
+ *
+ * @param da - Source string. 원본 문자열.
+ * @param start - Inclusive start offset. 포함 시작 오프셋.
+ * @param end - Exclusive end offset. 미포함 끝 오프셋.
+ * @returns `true` if a variable sigil is present. 변수 기호가 있으면 `true`.
+ */
+function hasSigilInRange(da: string, start: number, end: number): boolean {
+  for (let i = start; i < end; i++) {
+    const c = da.charCodeAt(i);
+    if (c === 36 /* '$' */ || c === 64 /* '@' */) return true;
+  }
+  return false;
+}
+
+/**
+ * Evaluates a `{{? ...}}` slice directly without allocating a substring when
+ * `da[exprStart..end)` contains no `$`/`@` variable sigils.
+ * `da[exprStart..end)`에 `$`/`@` 변수 기호가 없을 때 부분 문자열 할당 없이
+ * `{{? ...}}` 슬라이스를 직접 평가함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param da - Current input string. 현재 입력 문자열.
+ * @param exprStart - Inclusive start offset of expression. 수식 시작 오프셋.
+ * @param end - Exclusive end offset. 수식 끝 오프셋.
+ * @returns Evaluated numeric string. 평가된 숫자 문자열.
+ */
+function evalLeafCalcSlice(
+  session: FastPathSession,
+  da: string,
+  exprStart: number,
+  end: number,
+): string {
+  if (!hasSigilInRange(da, exprStart, end)) {
+    return calcStringRange(da, exprStart, end).toString();
+  }
+  return calcString(
+    substituteCalcVars(da.slice(exprStart, end), session.chatTarget),
+  ).toString();
+}
+
+/**
+ * Evaluates a flat `{{join:...}}` leaf tag from `da[bodyStart..end)`.
+ * `da[bodyStart..end)`에서 단순 리프 `{{join:...}}` 태그를 평가함.
+ *
+ * @param da - Current input string. 현재 입력 문자열.
+ * @param bodyStart - Start offset of tag body. 태그 본문 시작 오프셋.
+ * @param end - Exclusive end offset of tag body. 태그 본문 끝 오프셋.
+ * @returns Joined string. 합쳐진 문자열.
+ */
+function evalLeafJoinSlice(da: string, bodyStart: number, end: number): string {
+  const isDouble = da.charCodeAt(bodyStart + 5) === 58 /* ':' */;
+  const sep = isDouble ? "::" : ":";
+  const argStart = bodyStart + (isDouble ? 6 : 5);
+  const sep1 = da.indexOf(sep, argStart);
+  if (sep1 === -1 || sep1 >= end) {
+    return parseEachArrayCached(da.slice(argStart, end)).join();
+  }
+  const delimStart = sep1 + sep.length;
+  const sep2 = da.indexOf(sep, delimStart);
+  const delimEnd = sep2 === -1 || sep2 >= end ? end : sep2;
+  return parseEachArrayCached(da.slice(argStart, sep1)).join(
+    da.slice(delimStart, delimEnd),
+  );
+}
+
+/**
+ * Evaluates a flat `{{arrayelement:...}}` leaf tag from `da[bodyStart..end)`.
+ * `da[bodyStart..end)`에서 단순 리프 `{{arrayelement:...}}` 태그를 평가함.
+ *
+ * @param da - Current input string. 현재 입력 문자열.
+ * @param bodyStart - Start offset of tag body. 태그 본문 시작 오프셋.
+ * @param end - Exclusive end offset of tag body. 태그 본문 끝 오프셋.
+ * @returns Element string or `"null"`. 원소 문자열 또는 `"null"`.
+ */
+function evalLeafArrayElementSlice(
+  da: string,
+  bodyStart: number,
+  end: number,
+): string {
+  const isDouble = da.charCodeAt(bodyStart + 13) === 58 /* ':' */;
+  const sep = isDouble ? "::" : ":";
+  const argStart = bodyStart + (isDouble ? 14 : 13);
+  const sep1 = da.indexOf(sep, argStart);
+  if (sep1 === -1 || sep1 >= end) return "null";
+  const idxStart = sep1 + sep.length;
+  const sep2 = da.indexOf(sep, idxStart);
+  const idxEnd = sep2 === -1 || sep2 >= end ? end : sep2;
+  const el =
+    parseEachArrayCached(da.slice(argStart, sep1)).at(
+      Number(da.slice(idxStart, idxEnd)),
+    ) ?? "null";
+  return typeof el === "object" ? JSON.stringify(el) : String(el);
+}
+
+/**
+ * Evaluates a flat `user`, `char`, `bot`, `join:`, or `arrayelement:` leaf tag.
+ * 단순 리프 `user`, `char`, `bot`, `join:`, `arrayelement:` 태그를 평가함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param da - Current input string. 현재 입력 문자열.
+ * @param bodyStart - Start offset of tag body. 태그 본문 시작 오프셋.
+ * @param end - Exclusive end offset of tag body. 태그 본문 끝 오프셋.
+ * @returns Evaluated string, or `null` when unmatched. 평가된 문자열 또는 `null`.
+ */
+/**
+ * Evaluates a flat `user`, `char`, or `bot` leaf tag.
+ * 단순 리프 `user`, `char`, `bot` 태그를 평가함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param da - Current input string. 현재 입력 문자열.
+ * @param bodyStart - Start offset of tag body. 태그 본문 시작 오프셋.
+ * @param tagLen - Length of tag body. 태그 본문 길이.
+ * @returns Evaluated identity name, or `null`. 평가된 이름 또는 `null`.
+ */
+function evalLeafIdentitySlice(
+  session: FastPathSession,
+  da: string,
+  bodyStart: number,
+  tagLen: number,
+): string | null {
+  if (tagLen === 4) {
+    if (da.startsWith("user", bodyStart)) {
+      return session.consistantChar ? "username" : currentParserUserName();
+    }
+    if (da.startsWith("char", bodyStart)) {
+      return resolveSessionCharName(session.consistantChar, session.chara);
+    }
+  }
+  if (tagLen === 3 && da.startsWith("bot", bodyStart)) {
+    return resolveSessionCharName(session.consistantChar, session.chara);
+  }
+  return null;
+}
+
+function evalLeafMiscSlice(
+  session: FastPathSession,
+  da: string,
+  bodyStart: number,
+  end: number,
+): string | null {
+  const idRes = evalLeafIdentitySlice(session, da, bodyStart, end - bodyStart);
+  if (idRes !== null) return idRes;
+  const c0 = da.charCodeAt(bodyStart);
+  if (c0 === 106 /* 'j' */ && da.startsWith("join:", bodyStart)) {
+    return evalLeafJoinSlice(da, bodyStart, end);
+  }
+  if (c0 === 97 /* 'a' */ && da.startsWith("arrayelement:", bodyStart)) {
+    return evalLeafArrayElementSlice(da, bodyStart, end);
+  }
+  return null;
+}
+
+/**
+ * Attempts to evaluate a flat leaf `{{...}}` tag (`tempvar:`, `settempvar:`,
+ * `user`, `char`, `bot`, `? `, `join:`, or `arrayelement:`) directly from
+ * `da[bodyStart..end)` without allocating the full tag slice or a `matcherObj`.
+ * 전체 태그 슬라이스나 `matcherObj`를 할당하지 않고 `da[bodyStart..end)`에서
+ * 단순 리프 `{{...}}` 태그를 직접 평가함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param da - Current input string. 현재 입력 문자열.
+ * @param bodyStart - Start offset of tag body. 태그 본문 시작 오프셋.
+ * @param end - Exclusive end offset of tag body. 태그 본문 끝 오프셋.
+ * @returns Replacement string when handled, or `null` to fall back. 처리되면 치환 문자열, 폴백이면 `null`.
+ */
 export function evalLeafTempVarSlice(
   session: FastPathSession,
   da: string,
@@ -489,5 +687,8 @@ export function evalLeafTempVarSlice(
       ? ""
       : null;
   }
-  return null;
+  if (c0 === 63 /* '?' */ && da.charCodeAt(bodyStart + 1) === 32 /* ' ' */) {
+    return evalLeafCalcSlice(session, da, bodyStart + 2, end);
+  }
+  return evalLeafMiscSlice(session, da, bodyStart, end);
 }
