@@ -1,8 +1,8 @@
 import { get } from "svelte/store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NodeApiClient } from "@risuai/storage-remote/nodeApiClient";
-import type { RemoteStorageProfile } from "../../frontend/ts/storage/runtime/storageProfile";
-import { createRemoteConnectionHealthMonitor } from "../../frontend/ts/storage/runtime/remoteConnectionHealth";
+import type { RemoteStorageProfile } from "../../../frontend/ts/storage/runtime/storageProfile";
+import { createRemoteConnectionHealthMonitor } from "../../../frontend/ts/storage/runtime/remoteConnectionHealth";
 import {
   clearRemoteStorageDisconnect,
   dismissRemoteStorageDisconnect,
@@ -12,7 +12,7 @@ import {
   reportRemoteStorageDisconnected,
   resetStorageProfileGate,
   storageProfileGate,
-} from "../../frontend/ts/storage/runtime/storageProfileGate";
+} from "../../../frontend/ts/storage/runtime/storageProfileGate";
 
 const remoteProfile: RemoteStorageProfile = {
   version: 1,

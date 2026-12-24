@@ -16,11 +16,6 @@ vi.hoisted(() => {
   }
 });
 
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
 import {
   clearActiveSelection,
   selectCharacter,
@@ -31,21 +26,20 @@ import {
   syncActiveChatVarSnapshot,
 } from "src/ts/parser/chatVar.svelte";
 import { encodeStyle, trimMarkdown } from "src/ts/parser/markdownRender";
+import {
+  openInMemorySqlStorage,
+  type StorageTestHandle,
+} from "../storage/helpers/storageDrivers.ts";
 
 describe("markdownRender decoded style LRU cache and hoisted selector parser", () => {
-  const tempDirs: string[] = [];
-  let activeStorage: SqliteStorage | null = null;
+  let activeHandle: StorageTestHandle | null = null;
 
   afterEach(async () => {
     clearActiveSelection();
     setSqlStorageForTesting(null);
-    if (activeStorage) {
-      await activeStorage.close();
-      activeStorage = null;
-    }
-    while (tempDirs.length > 0) {
-      const dir = tempDirs.pop();
-      if (dir) rmSync(dir, { recursive: true, force: true });
+    if (activeHandle) {
+      await activeHandle.close();
+      activeHandle = null;
     }
   });
 
@@ -65,13 +59,8 @@ describe("markdownRender decoded style LRU cache and hoisted selector parser", (
   });
 
   test("bypasses cache for dynamic CBS style blocks when chat variables change", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "risuai-style-cache-"));
-    tempDirs.push(dir);
-    const storage = new SqliteStorage(
-      createNodeSqliteExecutor(join(dir, "test.sqlite")),
-    );
-    await storage.init();
-    activeStorage = storage;
+    activeHandle = await openInMemorySqlStorage();
+    const { storage } = activeHandle;
     setSqlStorageForTesting(storage);
 
     const charHandle = await storage.character.create("Style Hero");

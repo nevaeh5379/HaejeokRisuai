@@ -1,34 +1,14 @@
 // @vitest-environment node
 
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import { expect, test } from "vitest";
+import {
+  describeSqlStorage,
+  withSqlStorage,
+} from "./helpers/storageDrivers.ts";
 
-const tempDirs: string[] = [];
-
-async function openStorage(): Promise<SqliteStorage> {
-  const dir = mkdtempSync(join(tmpdir(), "risuai-char-delete-test-"));
-  tempDirs.push(dir);
-  const executor = createNodeSqliteExecutor(join(dir, "test.sqlite"));
-  const storage = new SqliteStorage(executor, "node-sqlite");
-  await storage.init();
-  return storage;
-}
-
-describe("ISqlStorage character/group permanent delete (real SQLite)", () => {
-  afterEach(() => {
-    while (tempDirs.length > 0) {
-      const dir = tempDirs.pop();
-      if (dir) rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
+describeSqlStorage("ISqlStorage character/group permanent delete", (driver) => {
   test("permanently deletes a trashed character and cascades its chats", async () => {
-    const storage = await openStorage();
-    try {
+    await withSqlStorage(driver, async (storage) => {
       const alice = await storage.character.create("Alice");
       const bob = await storage.character.create("Bob");
       const chat = await storage.chat.create(alice.id, "Session 1");
@@ -47,14 +27,11 @@ describe("ISqlStorage character/group permanent delete (real SQLite)", () => {
       await expect(storage.chat.load(chat.id)).rejects.toThrow();
       expect(await storage.chat.count(alice.id)).toBe(0);
       await expect(storage.character.delete(alice.id)).rejects.toThrow();
-    } finally {
-      await storage.close();
-    }
+    }, "risuai-char-delete-test-");
   });
 
   test("permanently deletes a trashed group and enforces domain isolation", async () => {
-    const storage = await openStorage();
-    try {
+    await withSqlStorage(driver, async (storage) => {
       const alice = await storage.character.create("Alice");
       const group = await storage.group.create("Tea Party");
       const groupChat = await storage.chat.create(group.id, "Group Session");
@@ -74,23 +51,13 @@ describe("ISqlStorage character/group permanent delete (real SQLite)", () => {
       await expect(storage.group.load(group.id)).rejects.toThrow();
       await expect(storage.chat.load(groupChat.id)).rejects.toThrow();
       await expect(storage.group.delete(group.id)).rejects.toThrow();
-    } finally {
-      await storage.close();
-    }
+    }, "risuai-char-delete-test-");
   });
 });
 
-describe("ISqlStorage chat.listRecent trashTime filtering (real SQLite)", () => {
-  afterEach(() => {
-    while (tempDirs.length > 0) {
-      const dir = tempDirs.pop();
-      if (dir) rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
+describeSqlStorage("ISqlStorage chat.listRecent trashTime filtering", (driver) => {
   test("excludes trashed characters and includes restored characters with trashTime 0", async () => {
-    const storage = await openStorage();
-    try {
+    await withSqlStorage(driver, async (storage) => {
       const alice = await storage.character.create("Alice");
       await storage.chat.create(alice.id, "Session 1");
 
@@ -105,8 +72,6 @@ describe("ISqlStorage chat.listRecent trashTime filtering (real SQLite)", () => 
       expect((await storage.chat.listRecent(10)).map((c) => c.characterId)).toEqual([
         alice.id,
       ]);
-    } finally {
-      await storage.close();
-    }
+    }, "risuai-char-delete-test-");
   });
 });

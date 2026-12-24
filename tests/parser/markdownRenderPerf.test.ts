@@ -16,11 +16,7 @@ vi.hoisted(() => {
   }
 });
 
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { clearActiveSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { setSqlStorageForTesting } from "src/ts/storage/sql/sqlStorageFactory";
 import {
@@ -29,40 +25,33 @@ import {
   trimMarkdown,
 } from "src/ts/parser/markdownRender";
 import { ParseMarkdown } from "src/ts/parser/parseMarkdownFlow";
+import {
+  openInMemorySqlStorage,
+  type StorageTestHandle,
+} from "../storage/helpers/storageDrivers.ts";
 
-const tempDirs: string[] = [];
-let activeStorage: SqliteStorage | null = null;
+let activeHandle: StorageTestHandle | null = null;
 
-async function initRealSqlite(): Promise<SqliteStorage> {
-  const dir = mkdtempSync(join(tmpdir(), "risuai-md-perf-"));
-  tempDirs.push(dir);
-  const storage = new SqliteStorage(
-    createNodeSqliteExecutor(join(dir, "test.sqlite")),
-  );
-  await storage.init();
-  activeStorage = storage;
-  setSqlStorageForTesting(storage);
-  return storage;
+async function initTestStorage(): Promise<ISqlStorage> {
+  activeHandle = await openInMemorySqlStorage();
+  setSqlStorageForTesting(activeHandle.storage);
+  return activeHandle.storage;
 }
 
-async function cleanupRealSqlite(): Promise<void> {
+async function cleanupTestStorage(): Promise<void> {
   clearActiveSelection();
   setSqlStorageForTesting(null);
-  if (activeStorage) {
-    await activeStorage.close();
-    activeStorage = null;
-  }
-  while (tempDirs.length > 0) {
-    const dir = tempDirs.pop();
-    if (dir) rmSync(dir, { recursive: true, force: true });
+  if (activeHandle) {
+    await activeHandle.close();
+    activeHandle = null;
   }
 }
 
-describe("markdownRender and parseMarkdownFlow optimizations (real SQLite)", () => {
-  afterEach(cleanupRealSqlite);
+describe("markdownRender and parseMarkdownFlow optimizations (ISqlStorage)", () => {
+  afterEach(cleanupTestStorage);
 
   it("renders nested and unterminated <Thoughts> blocks and tool calls", async () => {
-    await initRealSqlite();
+    await initTestStorage();
 
     const nested = await ParseMarkdown(
       "before <Thoughts>outer <Thoughts>inner</Thoughts> tail</Thoughts> after",

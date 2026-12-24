@@ -6,10 +6,11 @@ import {
   createSqlCommitValidator,
   deriveSqlCommitImpact,
 } from "@risuai/protocol/src/sqlCommit.ts";
-import { StoragePayloadError } from "../../drivers/common/storageErrors.ts";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
-import { describeStorageMutation } from "../../backend/runtimes/node/storage/mutationEvents.ts";
+import { StoragePayloadError } from "../../../drivers/common/storageErrors.ts";
+import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
+import { SqliteStorage } from "../../../drivers/sqlite/storage.ts";
+import { describeStorageMutation } from "../../../backend/runtimes/node/storage/mutationEvents.ts";
+import { openInMemorySqlStorage } from "../helpers/storageDrivers.ts";
 import { readActiveChat } from "src/lib/ChatScreens/defaultChatScreenHelpers";
 import { mergeDatabaseChanges } from "src/ts/process/realtime/nodeRealtimeChangeQueue";
 import {
@@ -72,10 +73,9 @@ class ObservableSqliteStorage extends SqliteStorage {
  * 반응형 `storageVersion` 카운터를 무효화하는지 검증한다.
  */
 async function verifyRootCommitInvalidation(): Promise<void> {
-  const storage = new SqliteStorage(createNodeSqliteExecutor(":memory:"));
+  const handle = await openInMemorySqlStorage();
   try {
-    await storage.init();
-    setSqlStorageForTesting(storage);
+    setSqlStorageForTesting(handle.storage);
     const sql = await getSqlStorage();
     const character = await sql.character.create("Commit Hero");
     const chat = await sql.chat.create(character.id, "Initial Chat");
@@ -131,7 +131,7 @@ async function verifyRootCommitInvalidation(): Promise<void> {
     activeChatQueryCache.clear();
     messagesQueryCache.clear();
     setSqlStorageForTesting(null);
-    await storage.close();
+    await handle.close();
   }
 }
 
@@ -142,11 +142,10 @@ async function verifyRootCommitInvalidation(): Promise<void> {
  * `activeChatQuery` 상태를 갱신하는지 검증한다.
  */
 async function verifyBranchActivationInvalidation(): Promise<void> {
-  const storage = new SqliteStorage(createNodeSqliteExecutor(":memory:"));
+  const handle = await openInMemorySqlStorage();
   let disposeRoot = () => {};
   try {
-    await storage.init();
-    setSqlStorageForTesting(storage);
+    setSqlStorageForTesting(handle.storage);
     const sql = await getSqlStorage();
     const character = await sql.character.create("Branch Hero");
     const chat = await sql.chat.create(character.id, "Branch Chat");
@@ -195,7 +194,7 @@ async function verifyBranchActivationInvalidation(): Promise<void> {
     activeChatQueryCache.clear();
     messagesQueryCache.clear();
     setSqlStorageForTesting(null);
-    await storage.close();
+    await handle.close();
   }
 }
 
@@ -305,7 +304,7 @@ async function verifyResetUnsubscribesBridgeListeners(): Promise<void> {
   }
 }
 
-describe("SQL storage invalidation, branch activation, realtime chat events, and listener lifecycle (real SQLite)", () => {
+describe("SQL storage invalidation, branch activation, realtime chat events, and listener lifecycle (ISqlStorage)", () => {
   test("root.commit invalidates messagesQueryCache, StorageReadCacheContext, and storageVersion counters", verifyRootCommitInvalidation);
   test("branch.activate invalidates activeChatQueryCache and updates activeChatQuery", verifyBranchActivationInvalidation);
   test("realtime mutation events mark chatsChanged for chat.create and chat.folder.* and survive coalescing", verifyRealtimeChatMutationEvents);

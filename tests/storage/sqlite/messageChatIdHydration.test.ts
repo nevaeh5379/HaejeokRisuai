@@ -4,9 +4,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
-import { iterateStorageSyncSqlRecords } from "../../frontend/ts/storage/runtime/storageSyncSource.ts";
+import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
+import { SqliteStorage } from "../../../drivers/sqlite/storage.ts";
+import { iterateStorageSyncSqlRecords } from "../../../frontend/ts/storage/runtime/storageSyncSource.ts";
 
 const CHAT_ID = "c85f434a-38fa-4049-82f4-7086288c8344";
 const FIRST_MESSAGE_ID = "msg-1";

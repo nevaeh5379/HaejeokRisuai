@@ -9,7 +9,7 @@ import { z } from "zod";
 import {
   createCapacitorSqliteExecutorFromPlugin,
   type NativeSqlitePlugin,
-} from "../../drivers/sqlite/adapters/capacitorAdapter.ts";
+} from "../../../drivers/sqlite/adapters/capacitorAdapter.ts";
 
 const MAX_TRANSPORT_CHUNK_CHARS = 256 * 1024;
 const MAX_BRIDGE_BATCH_CHARS = 256 * 1024;

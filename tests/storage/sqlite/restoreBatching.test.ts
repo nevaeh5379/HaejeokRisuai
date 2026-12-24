@@ -4,22 +4,22 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
+import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
 import type {
   ISqliteExecutor,
   SqliteBatchStatement,
-} from "../../drivers/sqlite/adapters/executor.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+} from "../../../drivers/sqlite/adapters/executor.ts";
+import { SqliteStorage } from "../../../drivers/sqlite/storage.ts";
 import {
   Fragment,
   Manifest,
   MAX_FRAGMENT_RECORDS,
   type BackupRecord,
-} from "../../shared/backup/src/stream/databaseBackup.ts";
+} from "../../../shared/backup/src/stream/databaseBackup.ts";
 import {
   createSqlPortableDatabaseStreamRestoreSession,
   type PortableDatabaseStreamRestoreProgress,
-} from "../../frontend/ts/storage/backup/portableDatabaseStreamRestore.ts";
+} from "../../../frontend/ts/storage/backup/portableDatabaseStreamRestore.ts";
 
 /**
  * Call counters captured from a real SQLite executor wrapper.

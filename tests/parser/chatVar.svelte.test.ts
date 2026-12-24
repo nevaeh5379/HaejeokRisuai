@@ -1,10 +1,6 @@
 import { flushSync } from "svelte";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import {
   clearActiveSelection,
   selectCharacter,
@@ -22,33 +18,27 @@ import {
   syncActiveChatVarSnapshot,
 } from "src/ts/parser/chatVar.svelte";
 import { calcString, substituteCalcVars } from "src/ts/cbs";
+import {
+  openInMemorySqlStorage,
+  type StorageTestHandle,
+} from "../storage/helpers/storageDrivers.ts";
 
-describe("chatVar defaultVariables & snapshot resolution (real SQLite)", () => {
-  const tempDirs: string[] = [];
-  let activeStorage: SqliteStorage | null = null;
+describe("chatVar defaultVariables & snapshot resolution (ISqlStorage)", () => {
+  let activeHandle: StorageTestHandle | null = null;
 
   afterEach(async () => {
     clearActiveSelection();
     setSqlStorageForTesting(null);
-    if (activeStorage) {
-      await activeStorage.close();
-      activeStorage = null;
-    }
-    while (tempDirs.length > 0) {
-      const dir = tempDirs.pop();
-      if (dir) rmSync(dir, { recursive: true, force: true });
+    if (activeHandle) {
+      await activeHandle.close();
+      activeHandle = null;
     }
   });
 
-  async function openTestStorage(): Promise<SqliteStorage> {
-    const dir = mkdtempSync(join(tmpdir(), "risuai-chatvar-test-"));
-    tempDirs.push(dir);
-    const executor = createNodeSqliteExecutor(join(dir, "test.sqlite"));
-    const storage = new SqliteStorage(executor);
-    await storage.init();
-    activeStorage = storage;
-    setSqlStorageForTesting(storage);
-    return storage;
+  async function openTestStorage(): Promise<ISqlStorage> {
+    activeHandle = await openInMemorySqlStorage();
+    setSqlStorageForTesting(activeHandle.storage);
+    return activeHandle.storage;
   }
 
   test("resolves character defaultVariables, preset templateDefaultVariables, and scriptstate precedence", async () => {

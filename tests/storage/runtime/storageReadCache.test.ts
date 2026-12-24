@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import type { ISqliteExecutor } from "../../drivers/sqlite/adapters/executor.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
+import type { ISqliteExecutor } from "../../../drivers/sqlite/adapters/executor.ts";
+import { SqliteStorage } from "../../../drivers/sqlite/storage.ts";
 import {
   getSqlStorage,
   setSqlStorageForTesting,
@@ -18,7 +18,7 @@ interface QueryTrace {
 }
 
 type CacheScenario = (
-  storage: SqliteStorage,
+  storage: ISqlStorage,
   trace: QueryTrace,
   sql: ISqlStorage,
 ) => Promise<void>;
@@ -105,7 +105,7 @@ async function withCachedStorage(run: CacheScenario): Promise<void> {
 }
 
 async function settingCacheScenario(
-  _storage: SqliteStorage,
+  _storage: ISqlStorage,
   trace: QueryTrace,
   sql: ISqlStorage,
 ): Promise<void> {
@@ -123,7 +123,7 @@ async function settingCacheScenario(
 }
 
 async function presetCacheScenario(
-  storage: SqliteStorage,
+  storage: ISqlStorage,
   trace: QueryTrace,
   sql: ISqlStorage,
 ): Promise<void> {
@@ -143,7 +143,7 @@ async function presetCacheScenario(
 }
 
 async function moduleCacheScenario(
-  storage: SqliteStorage,
+  storage: ISqlStorage,
   trace: QueryTrace,
   sql: ISqlStorage,
 ): Promise<void> {
@@ -161,7 +161,7 @@ async function moduleCacheScenario(
 }
 
 async function conversationCacheScenario(
-  storage: SqliteStorage,
+  storage: ISqlStorage,
   trace: QueryTrace,
   sql: ISqlStorage,
 ): Promise<void> {

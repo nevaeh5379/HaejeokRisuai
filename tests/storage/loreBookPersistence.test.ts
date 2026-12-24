@@ -1,31 +1,15 @@
 // @vitest-environment node
 
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { loreBook } from "../../shared/protocol/domain/database.ts";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
 import {
   createDebouncedLoreSaver,
   shouldSkipLoreHydration,
 } from "../../frontend/lib/SideBars/LoreBook/loreBookPersistence.ts";
-
-const tempDirs: string[] = [];
-
-/**
- * Creates a temporary real SQLite storage instance for integration testing.
- * 통합 테스트용 임시 실제 SQLite 저장소 인스턴스를 생성함.
- */
-async function openStorage(): Promise<SqliteStorage> {
-  const dir = mkdtempSync(join(tmpdir(), "risuai-lore-persist-test-"));
-  tempDirs.push(dir);
-  const executor = createNodeSqliteExecutor(join(dir, "test.sqlite"));
-  const storage = new SqliteStorage(executor, "node-sqlite");
-  await storage.init();
-  return storage;
-}
+import {
+  describeSqlStorage,
+  withSqlStorage,
+} from "./helpers/storageDrivers.ts";
 
 /**
  * Builds a sample lorebook entry with optional overrides.
@@ -120,17 +104,9 @@ describe("shouldSkipLoreHydration", () => {
   });
 });
 
-describe("SQLite lorebook edit persistence (real SQLite)", () => {
-  afterEach(() => {
-    while (tempDirs.length > 0) {
-      const dir = tempDirs.pop();
-      if (dir) rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
+describeSqlStorage("ISqlStorage lorebook edit persistence", (driver) => {
   test("persists globalLore edits via debounced flush", async () => {
-    const storage = await openStorage();
-    try {
+    await withSqlStorage(driver, async (storage) => {
       const char = await storage.character.create("Lore Tester");
       await storage.character.update(char.id, {
         globalLore: [makeLoreEntry({ comment: "Initial", content: "v1" })],
@@ -159,23 +135,11 @@ describe("SQLite lorebook edit persistence (real SQLite)", () => {
       expect(readChar.globalLore[0]?.content).toBe("Updated content v2");
       expect(readChar.globalLore[0]?.alwaysActive).toBe(true);
       expect(readChar.globalLore[0]?.insertorder).toBe(250);
-    } finally {
-      await storage.close();
-    }
-  });
-});
-
-describe("SQLite localLore edit persistence (real SQLite)", () => {
-  afterEach(() => {
-    while (tempDirs.length > 0) {
-      const dir = tempDirs.pop();
-      if (dir) rmSync(dir, { recursive: true, force: true });
-    }
+    }, "risuai-lore-persist-test-");
   });
 
   test("persists localLore edits via debounced flush", async () => {
-    const storage = await openStorage();
-    try {
+    await withSqlStorage(driver, async (storage) => {
       const char = await storage.character.create("Local Lore Tester");
       const chat = await storage.chat.create(char.id, "Session 1");
       const saver = createDebouncedLoreSaver<string, loreBook[]>(400);
@@ -200,8 +164,6 @@ describe("SQLite localLore edit persistence (real SQLite)", () => {
       expect(readChat.localLore[0]?.content).toBe("Local lore persisted");
       expect(readChat.localLore[0]?.selective).toBe(true);
       expect(readChat.localLore[0]?.secondkey).toBe("whisper");
-    } finally {
-      await storage.close();
-    }
+    }, "risuai-lore-persist-test-");
   });
 });

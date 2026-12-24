@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import { openInMemorySqlStorage } from "../helpers/storageDrivers.ts";
 import {
   getSqlStorage,
   setSqlStorageForTesting,
@@ -32,16 +31,15 @@ function createTestContext(): SettingContext {
 }
 
 /**
- * Verifies that `setSettingValue` persists to SQLite and invalidates read
+ * Verifies that `setSettingValue` persists to `ISqlStorage` and invalidates read
  * caches before invoking `item.onChange`.
- * `setSettingValue`가 `item.onChange`를 호출하기 전에 SQLite 저장과 읽기 캐시
+ * `setSettingValue`가 `item.onChange`를 호출하기 전에 `ISqlStorage` 저장과 읽기 캐시
  * 무효화를 완료하는지 검증함.
  */
 async function verifyOnChangeReadsFreshValue(): Promise<void> {
-  const storage = new SqliteStorage(createNodeSqliteExecutor(":memory:"));
+  const handle = await openInMemorySqlStorage();
   try {
-    await storage.init();
-    setSqlStorageForTesting(storage);
+    setSqlStorageForTesting(handle.storage);
     const sql = await getSqlStorage();
 
     await sql.setting.set("uiTheme", "default");
@@ -71,7 +69,7 @@ async function verifyOnChangeReadsFreshValue(): Promise<void> {
     expect(await sql.setting.get("uiTheme")).toBe("android");
   } finally {
     setSqlStorageForTesting(null);
-    await storage.close();
+    await handle.close();
   }
 }
 
@@ -82,10 +80,9 @@ async function verifyOnChangeReadsFreshValue(): Promise<void> {
  * 검증함.
  */
 async function verifySequentialSelectChanges(): Promise<void> {
-  const storage = new SqliteStorage(createNodeSqliteExecutor(":memory:"));
+  const handle = await openInMemorySqlStorage();
   try {
-    await storage.init();
-    setSqlStorageForTesting(storage);
+    setSqlStorageForTesting(handle.storage);
     const sql = await getSqlStorage();
 
     await sql.setting.set("textTheme", "standard");
@@ -118,12 +115,12 @@ async function verifySequentialSelectChanges(): Promise<void> {
     expect(await sql.setting.get("textTheme")).toBe("standard");
   } finally {
     setSqlStorageForTesting(null);
-    await storage.close();
+    await handle.close();
   }
 }
 
-describe("setSettingValue persistence ordering (real SQLite)", () => {
-  test("awaits SQLite persistence and cache invalidation before firing onChange", async () => {
+describe("setSettingValue persistence ordering (ISqlStorage)", () => {
+  test("awaits storage persistence and cache invalidation before firing onChange", async () => {
     await verifyOnChangeReadsFreshValue();
   });
 

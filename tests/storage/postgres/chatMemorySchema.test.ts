@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { rebuild } from "../../drivers/postgres/utils/chat.ts";
+import { rebuild } from "../../../drivers/postgres/utils/chat.ts";
 
 describe("postgres chat memory schemas", () => {
   it("accepts null legacy first-message markers in hypaV3Data and hypaV2Data", () => {

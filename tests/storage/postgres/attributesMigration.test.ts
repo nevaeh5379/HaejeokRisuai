@@ -1,14 +1,13 @@
-import { createConnection } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "kysely";
-import { PostgresStorage } from "../../drivers/postgres/storage.ts";
-import { runAttributesFallbackMigration } from "../../drivers/postgres/migrations/attributesFallback.ts";
-import { encodeJsonValue } from "../../drivers/postgres/jsonCodec.ts";
-import { parseKeyValue } from "../../frontend/ts/util/util.ts";
-
-const POSTGRES_URL =
-  process.env.TEST_POSTGRES_URL ??
-  "postgresql://risuai:risuai@127.0.0.1:55432/risuaitest";
+import { PostgresStorage } from "../../../drivers/postgres/storage.ts";
+import { runAttributesFallbackMigration } from "../../../drivers/postgres/migrations/attributesFallback.ts";
+import { encodeJsonValue } from "../../../drivers/postgres/jsonCodec.ts";
+import { parseKeyValue } from "../../../frontend/ts/util/util.ts";
+import {
+  TEST_POSTGRES_URL,
+  isPostgresReachable,
+} from "../helpers/storageDrivers.ts";
 
 describe("parseKeyValue empty variable handling", () => {
   it("preserves empty values such as $1233= and values containing '='", () => {
@@ -21,36 +20,9 @@ describe("parseKeyValue empty variable handling", () => {
   });
 });
 
-/**
- * Checks whether the configured PostgreSQL TCP endpoint accepts connections.
- * 설정된 PostgreSQL TCP 엔드포인트가 연결을 수락하는지 확인함.
- */
-function isPostgresReachable(connectionUrl: string): Promise<boolean> {
-  let host = "127.0.0.1";
-  let port = 5432;
-  try {
-    const parsed = new URL(connectionUrl);
-    host = parsed.hostname || host;
-    port = parsed.port ? Number(parsed.port) : port;
-  } catch {
-    return Promise.resolve(false);
-  }
-  return new Promise((resolve) => {
-    const socket = createConnection({ host, port });
-    const done = (ok: boolean): void => {
-      socket.destroy();
-      resolve(ok);
-    };
-    socket.setTimeout(500);
-    socket.once("connect", () => done(true));
-    socket.once("timeout", () => done(false));
-    socket.once("error", () => done(false));
-  });
-}
-
 const requirePostgres = Boolean(process.env.CI || process.env.TEST_POSTGRES_URL);
 const canRunPostgres =
-  requirePostgres || (await isPostgresReachable(POSTGRES_URL));
+  requirePostgres || (await isPostgresReachable(TEST_POSTGRES_URL));
 
 describe.skipIf(!canRunPostgres)(
   "PostgreSQL script_state null/undefined and attributes fallback migration",
@@ -58,7 +30,7 @@ describe.skipIf(!canRunPostgres)(
   let storage: PostgresStorage;
 
   beforeAll(async () => {
-    storage = new PostgresStorage(POSTGRES_URL);
+    storage = new PostgresStorage(TEST_POSTGRES_URL);
     await storage.init();
   });
 

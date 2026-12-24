@@ -2,47 +2,36 @@
 
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import { WebSocket as NodeWebSocket } from "ws";
-import { createBackendApiRouter } from "../../backend/api/router.ts";
-import { attachWebSocketServer } from "../../backend/runtimes/node/realtime/webSocketServer.ts";
-import type { AuthService } from "../../backend/runtimes/node/auth/authService.ts";
-import type { RealtimeEventHub } from "../../backend/runtimes/node/http/realtimeEvents.ts";
-import type { ProxyService } from "../../backend/runtimes/node/proxy/proxyService.ts";
-import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
-import { RpcSqlStorage } from "../../frontend/api/rpcSqlStorage.ts";
+import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
+import { createBackendApiRouter } from "../../../backend/api/router.ts";
+import { attachWebSocketServer } from "../../../backend/runtimes/node/realtime/webSocketServer.ts";
+import type { AuthService } from "../../../backend/runtimes/node/auth/authService.ts";
+import type { RealtimeEventHub } from "../../../backend/runtimes/node/http/realtimeEvents.ts";
+import type { ProxyService } from "../../../backend/runtimes/node/proxy/proxyService.ts";
+import { RpcSqlStorage } from "../../../frontend/api/rpcSqlStorage.ts";
 import {
   StorageRpcWebSocketClient,
   type StorageRpcWebSocketConstructor,
-} from "../../frontend/api/storageRpcWebSocket.ts";
-import type { StorageDriverRegistry } from "../../shared/storage/src/driverSpi.ts";
+} from "../../../frontend/api/storageRpcWebSocket.ts";
+import type { StorageDriverRegistry } from "../../../shared/storage/src/driverSpi.ts";
+import {
+  describeSqlStorage,
+  type StorageTestHandle,
+} from "../helpers/storageDrivers.ts";
 
-describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + RpcSqlStorage)", () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    while (tempDirs.length > 0) {
-      const dir = tempDirs.pop();
-      if (dir) rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
+describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSqlStorage)", (driver) => {
   async function openRpcPair(options?: { disableBatchEndpoint?: boolean }): Promise<{
-    sqlite: SqliteStorage;
+    handle: StorageTestHandle;
+    storage: ISqlStorage;
     rpc: RpcSqlStorage;
     getRpcCount: () => number;
     getBatchCount: () => number;
     resetRpcCount: () => void;
   }> {
-    const dir = mkdtempSync(join(tmpdir(), "risuai-rpc-opt-"));
-    tempDirs.push(dir);
-    const executor = createNodeSqliteExecutor(join(dir, "test.sqlite"));
-    const sqlite = new SqliteStorage(executor, "node-sqlite");
-    await sqlite.init();
+    const handle = await driver.open("risuai-rpc-opt-");
+    const { storage } = handle;
 
     const emptyRegistry = {
       list: () => [],
@@ -53,7 +42,7 @@ describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + R
     const router = createBackendApiRouter({
       platform: "node",
       drivers: emptyRegistry,
-      getStorage: () => sqlite,
+      getStorage: () => storage,
       setStorage: () => {},
     });
 
@@ -74,14 +63,15 @@ describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + R
         const req = new Request(`http://localhost${path}`, init);
         return router.fetch(req);
       },
-      "node-sqlite",
+      storage.backendKind,
     );
     await rpc.init();
     rpcCount = 0;
     batchCount = 0;
 
     return {
-      sqlite,
+      handle,
+      storage,
       rpc,
       getRpcCount: () => rpcCount,
       getBatchCount: () => batchCount,
@@ -93,7 +83,7 @@ describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + R
   }
 
   test("module.readMany fetches multiple modules in one RPC preserving order", async () => {
-    const { sqlite, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
+    const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
     try {
       const m1 = await rpc.module.create("Alpha");
       await m1.update({ description: "first" });
@@ -118,11 +108,12 @@ describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + R
       expect(cached.map((m) => m.name)).toEqual(["Gamma", "Alpha", "Beta"]);
     } finally {
       await rpc.close();
+      await handle.close();
     }
   });
 
   test("recordFieldCache serves overlapping field reads with zero extra RPCs and invalidates on write", async () => {
-    const { sqlite, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
+    const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
     try {
       const char = await rpc.character.create("Alice");
       await char.update({ desc: "Wonderland", notes: "Initial note" });
@@ -168,11 +159,12 @@ describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + R
       expect(getRpcCount()).toBe(1);
     } finally {
       await rpc.close();
+      await handle.close();
     }
   });
 
   test("caches absent optional chat fields and coalesces message.list with immediate invalidation on save", async () => {
-    const { rpc, getRpcCount, resetRpcCount } = await openRpcPair();
+    const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
     try {
       const char = await rpc.character.create("Bob");
       const chat = await rpc.chat.create(char.id, "Session");
@@ -219,11 +211,12 @@ describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + R
       expect(list3[0].data).toBe("Hello");
     } finally {
       await rpc.close();
+      await handle.close();
     }
   });
 
   test("HTTP batch RPC combines concurrent cross-domain reads into one request and isolates per-item errors", async () => {
-    const { rpc, getRpcCount, getBatchCount, resetRpcCount } =
+    const { handle, rpc, getRpcCount, getBatchCount, resetRpcCount } =
       await openRpcPair();
     try {
       const char = await rpc.character.create("Charlie");
@@ -265,11 +258,12 @@ describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + R
       expect(failOutcome.status).toBe("rejected");
     } finally {
       await rpc.close();
+      await handle.close();
     }
   });
 
   test("HTTP batch RPC falls back to single /api/v1/storage/rpc when batch endpoint returns 404", async () => {
-    const { rpc, getRpcCount, getBatchCount, resetRpcCount } =
+    const { handle, rpc, getRpcCount, getBatchCount, resetRpcCount } =
       await openRpcPair({ disableBatchEndpoint: true });
     try {
       const char = await rpc.character.create("Dana");
@@ -299,15 +293,13 @@ describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + R
       expect(getRpcCount()).toBe(2);
     } finally {
       await rpc.close();
+      await handle.close();
     }
   });
 
   test("WebSocket RPC multiplexes calls with zero HTTP requests, propagates errors, and falls back to HTTP when closed", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "risuai-ws-rpc-"));
-    tempDirs.push(dir);
-    const executor = createNodeSqliteExecutor(join(dir, "test.sqlite"));
-    const sqlite = new SqliteStorage(executor, "node-sqlite");
-    await sqlite.init();
+    const handle = await driver.open("risuai-ws-rpc-");
+    const { storage } = handle;
 
     const observedClientIds: Array<string | null> = [];
     const emptyRegistry = {
@@ -319,7 +311,7 @@ describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + R
     const router = createBackendApiRouter({
       platform: "node",
       drivers: emptyRegistry,
-      getStorage: () => sqlite,
+      getStorage: () => storage,
       setStorage: () => {},
       onStorageRpc: (inv) => {
         observedClientIds.push(inv.sourceClientId);
@@ -430,6 +422,7 @@ describe("RPC optimization & module.readMany (real SQLite + BackendApiRouter + R
     } finally {
       await rpc.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      await handle.close();
     }
   });
 });
