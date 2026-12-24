@@ -22,6 +22,7 @@ import { appVer } from "../core/appVersion";
 import { CurrentTriggerIdStore, selectedCharID } from "../core/stores.svelte";
 import { getModelInfo } from "../model/modellist";
 import { getChatVar, getGlobalChatVar, setChatVar } from "./chatVar.svelte";
+import { tryParseWithRapidCbs } from "./rapidcbs";
 import {
   currentCbsSettings,
   currentParserCharacter,
@@ -144,13 +145,15 @@ export function risuChatParser(
   if (!da || !hasCbsMarkup(da)) return da;
   const engine = getFrontendCbsEngine();
   const engineArg: StandaloneRisuChatParserArg = arg;
+  const runParse = () =>
+    tryParseWithRapidCbs(da, arg) ?? engine.parse(da, engineArg);
   if (!hasFullParserContextOverrides(arg)) {
     if (arg.userName === undefined) {
-      return engine.parse(da, engineArg);
+      return runParse();
     }
     const prevUserName = swapParserUserName(arg.userName);
     try {
-      return engine.parse(da, engineArg);
+      return runParse();
     } finally {
       swapParserUserName(prevUserName);
     }
@@ -168,7 +171,7 @@ export function risuChatParser(
     moduleLorebooks: arg.moduleLorebooks,
   });
   try {
-    return engine.parse(da, engineArg);
+    return runParse();
   } finally {
     restoreParserContext(snapshot);
   }
