@@ -3,10 +3,7 @@ import { calcString, calcStringRange } from "../calc";
 import { substituteCalcVarsWithReader } from "../calcVars";
 import type { matcherArg } from "../types";
 import { makeArray, parseArray } from "../utils";
-import {
-  resolveCharacterDisplayName,
-  type CbsRuntimeHost,
-} from "./host";
+import { resolveCbsCharacterName, type CbsRuntimeHost } from "./host";
 
 const EACH_ARRAY_CACHE_MAX_ENTRIES = 64;
 const EACH_ARRAY_CACHE_MAX_LEN = 16384;
@@ -286,11 +283,11 @@ function resolveFastCharName(
   host: CbsRuntimeHost,
   matcherObj: matcherArg,
 ): string {
-  if (matcherObj.consistantChar) return "botname";
-  if (matcherObj.chara) {
-    return resolveCharacterDisplayName(matcherObj.chara);
-  }
-  return resolveCharacterDisplayName(host.getCurrentCharacter());
+  return resolveCbsCharacterName(
+    host,
+    matcherObj.consistantChar,
+    matcherObj.chara,
+  );
 }
 
 /**
@@ -513,11 +510,7 @@ function resolveSessionCharName(
   consistantChar: boolean,
   chara: matcherArg["chara"],
 ): string {
-  if (consistantChar) return "botname";
-  if (chara) {
-    return resolveCharacterDisplayName(chara);
-  }
-  return resolveCharacterDisplayName(host.getCurrentCharacter());
+  return resolveCbsCharacterName(host, consistantChar, chara);
 }
 
 /**

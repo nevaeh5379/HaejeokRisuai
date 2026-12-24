@@ -511,18 +511,7 @@ export function blobToUint8Array(data: Blob) {
   });
 }
 
-export function sfc32(a: number, b: number, c: number, d: number) {
-  const state = new Int32Array([a, b, c, d]);
-  return function () {
-    const t = Math.imul(state[0] + state[1] + state[3], 1);
-    state[3] += 1;
-    state[0] = state[1] ^ (state[1] >>> 9);
-    state[1] = state[2] + (state[2] << 3);
-    state[2] = (state[2] << 21) | (state[2] >>> 11);
-    state[2] += t;
-    return (t >>> 0) / 4294967296;
-  };
-}
+export { pickHashRand, sfc32 } from "@risuai/cbs";
 
 export function uuidtoNumber(uuid: string) {
   let result = 0;
@@ -690,22 +679,6 @@ export const sortableOptions = {
     return event.related.className.indexOf("no-sort") === -1;
   },
 } as const;
-
-export function pickHashRand(cid: number, word: string) {
-  let hashAddress = 5515;
-  const rand = (word: string) => {
-    for (let counter = 0; counter < word.length; counter++) {
-      hashAddress = (hashAddress << 5) + hashAddress + word.charCodeAt(counter);
-    }
-
-    return hashAddress;
-  };
-  const randF = sfc32(rand(word), rand(word), rand(word), rand(word));
-  const v = cid % 1000;
-  for (let i = 0; i < v; i++) randF();
-
-  return randF();
-}
 
 export async function replaceAsync(
   string: string,

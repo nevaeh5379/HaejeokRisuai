@@ -1,4 +1,5 @@
 import { CbsFunction, type CbsExecuteParams } from "../../base";
+import { resolveCharacterDisplayName } from "../../engine/host";
 import type { RegisterCallbackResult } from "../../types";
 
 /**
@@ -18,13 +19,9 @@ export class CharCbsFunction extends CbsFunction {
    * @returns Result text, text/vars object, or `null`. 결과 문자열, 텍스트·변수 객체, 또는 `null`.
    */
   execute(...[ctx, , matcherArg]: CbsExecuteParams): RegisterCallbackResult {
-      if (matcherArg.consistantChar) return "botname";
-
-      if (matcherArg.chara) {
-        if (typeof matcherArg.chara === "string") return matcherArg.chara;
-        return matcherArg.chara.nickname || matcherArg.chara.name;
-      }
-      const currentChar = ctx.getRoom(matcherArg).room;
-      return currentChar?.nickname || currentChar?.name || "botname";
-    }
+    if (matcherArg.consistantChar) return "botname";
+    return resolveCharacterDisplayName(
+      matcherArg.chara || ctx.getRoom(matcherArg).room,
+    );
+  }
 }

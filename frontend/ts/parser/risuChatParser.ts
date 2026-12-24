@@ -75,7 +75,11 @@ const EMPTY_CHARACTER_LIST: readonly CbsCharacterEntry[] = [];
 
 function getCachedCharacters(): readonly CbsCharacterEntry[] {
   const char = currentParserCharacter();
-  if (!char) return EMPTY_CHARACTER_LIST;
+  if (!char) {
+    cachedCharacterRef = null;
+    cachedCharacterList = EMPTY_CHARACTER_LIST;
+    return EMPTY_CHARACTER_LIST;
+  }
   if (char !== cachedCharacterRef) {
     cachedCharacterRef = char;
     cachedCharacterList = [char];

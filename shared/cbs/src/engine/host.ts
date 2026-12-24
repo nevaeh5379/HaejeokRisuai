@@ -334,3 +334,22 @@ export function resolveCharacterDisplayName(
   if (chara.type === "group") return chara.name || "botname";
   return chara.nickname || chara.name || "botname";
 }
+
+/**
+ * Resolves the display name for the active character or a per-call override.
+ * 활성 캐릭터 또는 호출별 재정의의 표시 이름을 결정함.
+ *
+ * @param host - Active CBS runtime host. 활성 CBS 런타임 호스트.
+ * @param consistantChar - Whether consistent character mode is enabled. 일관 캐릭터 모드 활성화 여부.
+ * @param chara - Optional character override. 선택적 캐릭터 재정의.
+ * @returns Resolved display name. 결정된 표시 이름.
+ */
+export function resolveCbsCharacterName(
+  host: CbsRuntimeHost,
+  consistantChar: boolean | undefined,
+  chara: CbsCharacterEntry | string | null | undefined,
+): string {
+  if (consistantChar) return "botname";
+  if (chara) return resolveCharacterDisplayName(chara);
+  return resolveCharacterDisplayName(host.getCurrentCharacter());
+}

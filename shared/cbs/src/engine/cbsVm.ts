@@ -3,10 +3,7 @@ import { calcString } from "../calc";
 import { substituteCalcVarsWithReader } from "../calcVars";
 import type { matcherArg } from "../types";
 import { makeArray } from "../utils";
-import {
-  resolveCharacterDisplayName,
-  type CbsRuntimeHost,
-} from "./host";
+import { resolveCbsCharacterName, type CbsRuntimeHost } from "./host";
 import { evalCalcIr } from "./cbsCalcIr";
 import {
   compileCbsTemplate,
@@ -385,11 +382,7 @@ type OpHandler = (item: IrNode, ctx: CbsVmContext) => string;
  */
 function resolveVmCharName(ctx: CbsVmContext): string {
   const m = ctx.matcherObj;
-  if (m.consistantChar) return "botname";
-  if (m.chara) {
-    return resolveCharacterDisplayName(m.chara);
-  }
-  return resolveCharacterDisplayName(ctx.host.getCurrentCharacter());
+  return resolveCbsCharacterName(ctx.host, m.consistantChar, m.chara);
 }
 
 const OP_HANDLERS: readonly OpHandler[] = [
