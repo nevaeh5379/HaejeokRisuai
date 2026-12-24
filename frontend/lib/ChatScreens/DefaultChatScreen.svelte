@@ -655,7 +655,7 @@
 </script>
 
 <div
-  class="w-full h-full relative"
+  class="w-full h-full relative cursor-auto"
   style={customStyle}
   role="button"
   tabindex="0"
