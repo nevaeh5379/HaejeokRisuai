@@ -341,7 +341,9 @@ async function handleTriggerLua(
     if (triggerCodeResult.stopSending) runtime.stopSending = true;
     if (triggerCodeResult.chat) {
       runtime.chat = triggerCodeResult.chat;
-      runtime.target.chat = triggerCodeResult.chat;
+      if (runtime.target) {
+        runtime.target.chat = triggerCodeResult.chat;
+      }
     }
   }
 }
