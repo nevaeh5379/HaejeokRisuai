@@ -1,7 +1,15 @@
 <script lang="ts">
-    import { Plus, Trash2, ArrowLeftRight } from '@lucide/svelte'
+    import { Plus, Trash2, ArrowLeftRight, Download, Upload } from '@lucide/svelte'
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte'
     import { v4 as uuidv4 } from 'uuid'
+    import { selectSingleFile } from 'src/ts/util/util'
+    import { alert } from 'src/ts/gui/alert'
+    import { saveAsFile } from 'src/ts/logexporter/fileService'
+    import {
+        buildReplacementRulesFilename,
+        parseReplacementRulesJson,
+        serializeReplacementRules,
+    } from 'src/ts/logexporter/replacementRulesCodec'
     import type { LogExporterSettings, ReplacementRule } from 'src/ts/logexporter/types'
 
     interface Props {
@@ -38,25 +46,87 @@
     function patchRule(id: string, patch: Partial<ReplacementRule>) {
         updateRules(rules.map((r) => (r.id === id ? { ...r, ...patch } : r)))
     }
+
+    async function exportRules() {
+        if (rules.length === 0) return
+        const json = serializeReplacementRules(rules)
+        const ok = await saveAsFile(buildReplacementRulesFilename(), json)
+        if (ok) {
+            alert.toast(`치환 규칙 ${rules.length}개를 JSON으로 내보냈습니다.`)
+        }
+    }
+
+    async function importRules() {
+        try {
+            const file = await selectSingleFile(['json'])
+            if (!file) return
+
+            const text = new TextDecoder('utf-8').decode(file.data)
+            const imported = parseReplacementRulesJson(text)
+
+            if (rules.length > 0) {
+                const choice = await alert.select(
+                    ['기존 규칙에 추가', '기존 규칙 덮어쓰기', '취소'],
+                    `${imported.length}개의 치환 규칙을 불러왔습니다. 어떻게 적용할까요?`
+                )
+                if (choice === '0') {
+                    updateRules([...rules, ...imported])
+                    alert.toast(`치환 규칙 ${imported.length}개를 추가했습니다.`)
+                } else if (choice === '1') {
+                    updateRules(imported)
+                    alert.toast(`치환 규칙 ${imported.length}개로 덮어썼습니다.`)
+                }
+            } else {
+                updateRules(imported)
+                alert.toast(`치환 규칙 ${imported.length}개를 가져왔습니다.`)
+            }
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err)
+            void alert.error(`치환 규칙 가져오기에 실패했습니다: ${msg}`)
+        }
+    }
 </script>
 
 <div class="flex flex-col h-full min-h-0 text-sm">
     <!-- Header -->
-    <div class="flex shrink-0 items-center justify-between px-4 py-3 border-b border-darkborderc bg-darkbg/40">
+    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-darkborderc bg-darkbg/40">
         <div class="flex items-center gap-2">
             <span class="text-xs font-semibold text-textcolor">텍스트 치환 규칙</span>
             <span class="text-[11px] px-2 py-0.2 rounded-full bg-selected/20 text-textcolor border border-selected/40 font-bold tabular-nums">
                 {rules.length}
             </span>
         </div>
-        <button
-            type="button"
-            class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-selected text-white hover:brightness-110 active:scale-95 text-xs font-medium transition shadow-xs"
-            onclick={addRule}
-        >
-            <Plus size={13} strokeWidth={2.5} />
-            규칙 추가
-        </button>
+        <div class="flex items-center gap-1.5">
+            <button
+                type="button"
+                class="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-darkbutton hover:bg-darkborderc border border-darkborderc text-textcolor text-xs font-medium transition active:scale-95"
+                title="JSON에서 치환 규칙 가져오기"
+                aria-label="JSON에서 치환 규칙 가져오기"
+                onclick={importRules}
+            >
+                <Upload size={13} />
+                <span>가져오기</span>
+            </button>
+            <button
+                type="button"
+                class="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-darkbutton hover:bg-darkborderc border border-darkborderc text-textcolor text-xs font-medium transition active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
+                title="치환 규칙을 JSON으로 내보내기"
+                aria-label="치환 규칙을 JSON으로 내보내기"
+                disabled={rules.length === 0}
+                onclick={exportRules}
+            >
+                <Download size={13} />
+                <span>내보내기</span>
+            </button>
+            <button
+                type="button"
+                class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-selected text-white hover:brightness-110 active:scale-95 text-xs font-medium transition shadow-xs"
+                onclick={addRule}
+            >
+                <Plus size={13} strokeWidth={2.5} />
+                규칙 추가
+            </button>
+        </div>
     </div>
 
     <!-- Rule list -->
@@ -70,14 +140,24 @@
                 <p class="text-[11px] text-textcolor2 max-w-xs leading-relaxed mb-4">
                     로그 내보내기 시 특정 텍스트나 정규식 패턴을 원하는 내용으로 자동 변환합니다.
                 </p>
-                <button
-                    type="button"
-                    class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-darkbutton hover:bg-darkborderc border border-darkborderc text-xs font-medium text-textcolor transition active:scale-95"
-                    onclick={addRule}
-                >
-                    <Plus size={13} />
-                    첫 번째 규칙 만들기
-                </button>
+                <div class="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                        type="button"
+                        class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-darkbutton hover:bg-darkborderc border border-darkborderc text-xs font-medium text-textcolor transition active:scale-95"
+                        onclick={addRule}
+                    >
+                        <Plus size={13} />
+                        첫 번째 규칙 만들기
+                    </button>
+                    <button
+                        type="button"
+                        class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-darkbutton hover:bg-darkborderc border border-darkborderc text-xs font-medium text-textcolor transition active:scale-95"
+                        onclick={importRules}
+                    >
+                        <Upload size={13} />
+                        JSON 가져오기
+                    </button>
+                </div>
             </div>
         {/if}
 
