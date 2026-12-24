@@ -15,8 +15,6 @@
     import { resolveClaudeThinkingType } from "src/ts/model/types";
     import BotSettingsProviderPanel from "./BotSettingsProviderPanel.svelte";
     import BotSettingsParametersSection from "./BotSettingsParametersSection.svelte";
-    import BotSettingsOtherSection from "./BotSettingsOtherSection.svelte";
-    import BotSettingsPromptSection from "./BotSettingsPromptSection.svelte";
     import {
         ALL_PRESET_READ_KEYS,
         ALL_PRESET_UPDATE_KEYS,
@@ -154,10 +152,6 @@
         name: "",
         image: "",
     });
-    const presetMeta = $derived({
-        activeImage: activePresetMeta.image,
-        activeName: activePresetMeta.name,
-    });
     let presetInitialized = $state(false);
     let lastPresetSnapshot: PresetSnapshot | null = null;
     let presetSaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -219,21 +213,6 @@
         if (presetSaveTimer) clearTimeout(presetSaveTimer);
         presetSaveTimer = setTimeout(flushPresetSave, 150);
     });
-
-    /**
-     * Records a saved preset icon in local state and resets the preset snapshot.
-     * 저장된 프리셋 아이콘을 로컬 상태에 기록하고 프리셋 스냅샷을 재설정함.
-     *
-     * @param data - Data URL of the resized icon. 조정된 아이콘의 데이터 URL.
-     */
-    function handlePresetIconSaved(data: string): void {
-        activePresetMeta = { ...activePresetMeta, image: data };
-        lastPresetSnapshot = {
-            ...$state.snapshot(activePreset),
-            name: activePresetMeta.name,
-            image: data,
-        };
-    }
 
     onDestroy(() => {
         flushSettingsSave();
@@ -326,20 +305,13 @@
         previousNanoGPTKey = key
     })
 
-    let tokens = $state({
-        mainPrompt: 0,
-        jailbreak: 0,
-        globalNote: 0,
-    })
-
     interface Props {
-        goPromptTemplate?: () => void;
         targetSubmenu?: number;
         targetModelTab?: 'main' | 'sub' | 'provider';
         hideTabs?: boolean;
     }
 
-    let { goPromptTemplate = () => {}, targetSubmenu, targetModelTab, hideTabs = false }: Props = $props();
+    let { targetSubmenu, targetModelTab, hideTabs = false }: Props = $props();
 
     $effect.pre(() => {
         if(activePreset.aiModel === 'textgen_webui' || activePreset.subModel === 'mancer'){
@@ -454,8 +426,6 @@
      */
     function sectionTitleForSubmenu(submenuValue: number): string {
         if (submenuValue === 1) return m.parameters();
-        if (submenuValue === 2) return m.prompt();
-        if (submenuValue === 3) return m.others();
         return '';
     }
 
@@ -493,7 +463,7 @@
 
 <div class="mb-3 flex items-center justify-between">
     <div class="flex items-baseline gap-2.5">
-        <h2 class="text-2xl font-bold">{m.chatBot()}</h2>
+        <h2 class="text-2xl font-bold">{m.modelSettings()}</h2>
         {#if hideTabs && currentSectionTitle}
             <span class="text-base font-medium text-textcolor2">/ {currentSectionTitle}</span>
         {/if}
@@ -511,16 +481,6 @@
             submenu = 1
         }} class="py-2 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center {submenu === 1 ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}">
             <span>{m.parameters()}</span>
-        </button>
-        <button onclick={() => {
-            submenu = 2
-        }} class="py-2 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center {submenu === 2 ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}">
-            <span>{m.prompt()}</span>
-        </button>
-        <button onclick={() => {
-            submenu = 3
-        }} class="py-2 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center {submenu === 3 ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}">
-            <span>{m.others()}</span>
         </button>
     </div>
 {/if}
@@ -667,16 +627,3 @@
 {#if submenu === 1 || submenu === -1}
     <BotSettingsParametersSection bind:appSettings bind:activePreset {modelInfo} {subModelInfo} />
 {/if}
-
-{#if submenu === 3 || submenu === -1}
-    <BotSettingsOtherSection
-        bind:appSettings
-        bind:activePreset
-        {submenu}
-        {presetMeta}
-        {updateActivePreset}
-        onIconSaved={handlePresetIconSaved}
-    />
-{/if}
-
-<BotSettingsPromptSection bind:activePreset bind:tokens {submenu} {goPromptTemplate} />

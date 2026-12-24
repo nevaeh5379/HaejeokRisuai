@@ -22,11 +22,11 @@
     import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
     import {
         parseHypaV3Import,
-        type OtherBotSettingsState,
+        type MemorySettingsState,
     } from "./OtherBotSettingsHelpers";
 
     interface Props {
-        appSettings: OtherBotSettingsState;
+        appSettings: MemorySettingsState;
         disabled: boolean;
     }
 

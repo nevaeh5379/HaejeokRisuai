@@ -112,8 +112,8 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
     function getPrimarySettingsTitle(index: number): string | null {
         switch (index) {
             case 0: return `${m.data()} & ${m.backup()}`;
-            case 1: return m.chatBot();
-            case 2: return m.otherBots();
+            case 1: return m.modelSettings();
+            case 2: return m.mediaSettings();
             case 3: return m.display();
             case 4: return m.plugin();
             default: return null;
@@ -152,13 +152,15 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
             case 13: return m.promptTemplate();
             case 14: return m.modules();
             case 15: return m.hotkey();
+            case 18: return m.prompt();
+            case 19: return m.longTermMemory();
             case 77: return m.supporterThanks();
             default: return null;
         }
     }
 
     let settingsMenuTitle = $derived.by(() => {
-        if ($SettingsMenuIndex === 1 && $mobileBotTargetStore?.title) {
+        if (($SettingsMenuIndex === 1 || $SettingsMenuIndex === 2 || $SettingsMenuIndex === 18) && $mobileBotTargetStore?.title) {
             return $mobileBotTargetStore.title;
         }
         return getPrimarySettingsTitle($SettingsMenuIndex)

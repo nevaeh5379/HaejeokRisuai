@@ -2565,5 +2565,12 @@
   "providerSettings": "API 및 프로바이더",
   "exitAppConfirm": "RisuAI를 종료할까요?",
   "createDesktopShortcut": "바로가기 만들기",
-  "desktopShortcutCreated": "바탕화면에 바로가기를 만들었습니다."
+  "desktopShortcutCreated": "바탕화면에 바로가기를 만들었습니다.",
+  "promptDetails": "세부 설정",
+  "modelSettings": "모델 설정",
+  "mediaSettings": "미디어",
+  "settingsSectionChat": "채팅",
+  "settingsSectionInterface": "인터페이스",
+  "settingsSectionSystem": "시스템",
+  "pluginCustomSettings": "플러그인 커스텀 설정"
 }

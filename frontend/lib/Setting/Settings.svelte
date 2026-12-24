@@ -60,6 +60,8 @@
   let pluginStorageExplorerOpen = $state(false);
   let searchNavigation = $state<SettingsSearchNavigation | null>(null);
   let desktopBotTarget = $state<DesktopBotTarget>({ submenu: 0, modelTab: "main" });
+  let desktopPromptSubmenu = $state<number>(0);
+  let desktopMediaSubmenu = $state<number>(0);
   let innerWidth = $state(
     typeof window !== "undefined" ? window.innerWidth : 1200,
   );
@@ -81,15 +83,19 @@
     if ($SettingsMenuIndex === -1) {
       $mobileBotTargetStore = null;
     }
-    if (
-      searchNavigation &&
-      searchNavigation.menuIndex === 1 &&
-      searchNavigation.subTab !== undefined
-    ) {
+  });
+
+  $effect(() => {
+    if (!searchNavigation || searchNavigation.subTab === undefined) return;
+    if (searchNavigation.menuIndex === 1) {
       desktopBotTarget = {
         submenu: searchNavigation.subTab,
         modelTab: searchNavigation.modelTab || "main",
       };
+    } else if (searchNavigation.menuIndex === 18) {
+      desktopPromptSubmenu = searchNavigation.subTab;
+    } else if (searchNavigation.menuIndex === 2) {
+      desktopMediaSubmenu = searchNavigation.subTab;
     }
   });
 
@@ -133,7 +139,7 @@
       subTab: target.subTab,
       modelTab: target.modelTab,
     };
-    if (isMobile && target.menuIndex === 1) {
+    if (isMobile && (target.menuIndex === 1 || target.menuIndex === 2 || target.menuIndex === 18)) {
       $mobileBotTargetStore = {
         submenu: target.subTab ?? 0,
         modelTab: target.modelTab,
@@ -169,6 +175,8 @@
           isMobile={isMobile}
           mobileBotTarget={$mobileBotTargetStore}
           desktopBotTarget={desktopBotTarget}
+          desktopPromptSubmenu={desktopPromptSubmenu}
+          desktopMediaSubmenu={desktopMediaSubmenu}
           bind:openLoreList
           onGoPromptTemplate={handleGoPromptTemplate}
         />
@@ -240,6 +248,8 @@
           isMobile={isMobile}
           mobileBotTarget={$mobileBotTargetStore}
           desktopBotTarget={desktopBotTarget}
+          desktopPromptSubmenu={desktopPromptSubmenu}
+          desktopMediaSubmenu={desktopMediaSubmenu}
           bind:openLoreList
           onGoPromptTemplate={handleGoPromptTemplate}
         />
@@ -283,9 +293,9 @@
 
       <!-- Sidebar -->
       <div
-        class="rs-settings-menu flex h-full flex-col p-4 pt-6 gap-2 overflow-y-auto relative rs-setting-cont-3 shrink-0 bg-darkbg border-r border-darkborderc w-64 md:w-72"
+        class="rs-settings-menu flex h-full flex-col p-3 pt-4 gap-1 overflow-y-auto relative rs-setting-cont-3 shrink-0 bg-darkbg border-r border-darkborderc w-64 md:w-72"
       >
-        <SettingsDesktopMenu bind:desktopBotTarget bind:dbExplorerOpen bind:storageExplorerOpen bind:pluginStorageExplorerOpen enableRisuaiProTools={enableRisuaiProTools} isRemoteStorage={isRemoteStorage} hasLocalExplorers={hasLocalExplorers} onselect={handleSearchSelect} />
+        <SettingsDesktopMenu bind:desktopBotTarget bind:desktopPromptSubmenu bind:desktopMediaSubmenu bind:dbExplorerOpen bind:storageExplorerOpen bind:pluginStorageExplorerOpen enableRisuaiProTools={enableRisuaiProTools} isRemoteStorage={isRemoteStorage} hasLocalExplorers={hasLocalExplorers} onselect={handleSearchSelect} />
       </div>
 
       <!-- Content Area -->
@@ -299,6 +309,8 @@
           isMobile={isMobile}
           mobileBotTarget={$mobileBotTargetStore}
           desktopBotTarget={desktopBotTarget}
+          desktopPromptSubmenu={desktopPromptSubmenu}
+          desktopMediaSubmenu={desktopMediaSubmenu}
           bind:openLoreList
           onGoPromptTemplate={handleGoPromptTemplate}
         />

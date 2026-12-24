@@ -2611,5 +2611,12 @@
   "providerSettings": "API & Providers",
   "exitAppConfirm": "Exit RisuAI?",
   "createDesktopShortcut": "Create Shortcut",
-  "desktopShortcutCreated": "Created a shortcut on the desktop."
+  "desktopShortcutCreated": "Created a shortcut on the desktop.",
+  "promptDetails": "Details",
+  "modelSettings": "Model Settings",
+  "mediaSettings": "Media",
+  "settingsSectionChat": "Chat",
+  "settingsSectionInterface": "Interface",
+  "settingsSectionSystem": "System",
+  "pluginCustomSettings": "Plugin Custom Settings"
 }

@@ -67,7 +67,6 @@ export const botSettingKeys = [
   "hordeConfig",
   "echoMessage",
   "echoDelay",
-  "additionalParams",
 ] as const satisfies readonly (keyof SettingFields)[];
 
 /** A single bot setting key. 봇 설정 키 하나. */
@@ -269,7 +268,6 @@ export function createBotSettingsDefaults(): BotSettings {
     hordeConfig: { apiKey: "", model: "", softPrompt: "" },
     echoMessage: "",
     echoDelay: 0,
-    additionalParams: [],
   };
 }
 
