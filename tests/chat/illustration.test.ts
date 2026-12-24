@@ -3,7 +3,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
 import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
 import {
@@ -24,6 +24,7 @@ import {
   readIllustrationMessage,
 } from "../../shared/protocol/src/illustrationStorage.ts";
 import { createIllustrationStorageView } from "../../backend/runtimes/node/executors/illustrationExecutor.ts";
+import { createIllustrationImages } from "../../backend/runtimes/node/executors/illustrationImages.ts";
 import { decodeIllustrationTagResponse } from "../../backend/runtimes/node/executors/illustrationTagResponse.ts";
 
 const countChars = (messages: IllustrationPromptMessage[]): Promise<number> =>
@@ -330,4 +331,48 @@ describe("illustration SQLite storage view", () => {
       await storage.close();
     }
   });
+});
+
+test("createIllustrationImages fetchJson reads binary rawResponse without consuming body as JSON", async () => {
+  const zipBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]);
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
+    if (String(url).endsWith("/zip")) {
+      return Promise.resolve(
+        new Response(zipBytes, {
+          status: 200,
+          headers: { "content-type": "application/zip" },
+        }),
+      );
+    }
+    return Promise.resolve(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+  });
+
+  try {
+    const images = createIllustrationImages(
+      () => ({
+        read: () => Promise.resolve(new Uint8Array()),
+        write: () => Promise.resolve(),
+        remove: () => Promise.resolve(),
+      }),
+      () => Promise.resolve(),
+      () => Promise.resolve(),
+    );
+
+    const raw = await images.runtime.fetchJson("https://example.test/zip", {
+      rawResponse: true,
+    });
+    expect(raw.ok).toBe(true);
+    expect(raw.data).toEqual(zipBytes);
+
+    const json = await images.runtime.fetchJson("https://example.test/json", {});
+    expect(json.ok).toBe(true);
+    expect(json.data).toEqual({ ok: true });
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });
