@@ -1,6 +1,6 @@
 //TODO Files requiring code review
 
-import { sql, type Kysely, type Transaction } from "kysely";
+import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
 import type {
   SqlChatBranchGraphData,
@@ -288,11 +288,11 @@ type MessageRelationRow = { chat_id: string; message_id: string };
 
 /** Message relation rows loaded for one hydration pass. 단일 하이드레이션용으로 로드한 메시지 관계 행. */
 type HydrationRelations = {
-  attributes: readonly MessageRelationRow[];
-  generations: readonly MessageRelationRow[];
-  promptInfos: readonly MessageRelationRow[];
-  promptToggles: readonly MessageRelationRow[];
-  promptItems: readonly MessageRelationRow[];
+  attributes: readonly Selectable<PostgresDatabase["chat.message_attributes"]>[];
+  generations: readonly Selectable<PostgresDatabase["chat.message_generation"]>[];
+  promptInfos: readonly Selectable<PostgresDatabase["chat.message_prompt_info"]>[];
+  promptToggles: readonly Selectable<PostgresDatabase["chat.message_prompt_toggles"]>[];
+  promptItems: readonly Selectable<PostgresDatabase["chat.message_prompt_items"]>[];
 };
 
 /** Groups rows by chat/message key, preserving row order. 행 순서를 유지하며 채팅·메시지 키별로 묶는다. */
@@ -406,8 +406,8 @@ function hydrateMessageRows(
     return messageSchema.parse(
       rebuildMessage(row, {
         attributes: attrMap.get(key),
-        generation: genMap.get(key),
-        promptInfo: promptInfoMap.get(key),
+        generation: genMap.get(key)?.[0],
+        promptInfo: promptInfoMap.get(key)?.[0],
         promptToggles: promptTogglesMap.get(key),
         promptItems: promptItemsMap.get(key),
       }),

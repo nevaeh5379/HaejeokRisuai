@@ -1,6 +1,6 @@
 //TODO Files requiring code review
 
-import { sql, type Kysely, type Transaction } from "kysely";
+import { sql, type Kysely, type Selectable, type Transaction } from "kysely";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
 import type {
   SqlChatBranchGraphData,
@@ -67,11 +67,11 @@ type MessageRelationRow = { chat_id: string; message_id: string };
 
 /** Message relation rows loaded for one hydration pass. 단일 하이드레이션용으로 로드한 메시지 관계 행. */
 type HydrationRelations = {
-  attributes: readonly MessageRelationRow[];
-  generations: readonly MessageRelationRow[];
-  promptInfos: readonly MessageRelationRow[];
-  promptToggles: readonly MessageRelationRow[];
-  promptItems: readonly MessageRelationRow[];
+  attributes: readonly Selectable<PostgresDatabase["chat.message_attributes"]>[];
+  generations: readonly Selectable<PostgresDatabase["chat.message_generation"]>[];
+  promptInfos: readonly Selectable<PostgresDatabase["chat.message_prompt_info"]>[];
+  promptToggles: readonly Selectable<PostgresDatabase["chat.message_prompt_toggles"]>[];
+  promptItems: readonly Selectable<PostgresDatabase["chat.message_prompt_items"]>[];
 };
 
 /** Groups rows by chat/message key, preserving row order. 행 순서를 유지하며 채팅·메시지 키별로 묶는다. */
@@ -120,10 +120,10 @@ async function loadFullMessageRelations(
   chatIds: readonly string[],
   ids: readonly string[],
 ) {
-  const generations: MessageRelationRow[] = [];
-  const promptInfos: MessageRelationRow[] = [];
-  const promptToggles: MessageRelationRow[] = [];
-  const promptItems: MessageRelationRow[] = [];
+  const generations: Selectable<PostgresDatabase["chat.message_generation"]>[] = [];
+  const promptInfos: Selectable<PostgresDatabase["chat.message_prompt_info"]>[] = [];
+  const promptToggles: Selectable<PostgresDatabase["chat.message_prompt_toggles"]>[] = [];
+  const promptItems: Selectable<PostgresDatabase["chat.message_prompt_items"]>[] = [];
 
   await forEachBoundedMessageKeyChunk(chatIds, ids, async (chatChunk, idChunk) => {
     const [gens, infos, toggles, items] = await Promise.all([
@@ -181,7 +181,7 @@ async function loadMessageRelations(
   };
 
   if (mode === "graph") {
-    const generations: MessageRelationRow[] = [];
+    const generations: Selectable<PostgresDatabase["chat.message_generation"]>[] = [];
     await forEachBoundedMessageKeyChunk(chatIds, ids, async (chatChunk, idChunk) => {
       const part = await trx
         .selectFrom("chat.message_generation")
@@ -194,7 +194,7 @@ async function loadMessageRelations(
     return { ...empty, generations };
   }
 
-  const attributes: MessageRelationRow[] = [];
+  const attributes: Selectable<PostgresDatabase["chat.message_attributes"]>[] = [];
   await forEachBoundedMessageKeyChunk(chatIds, ids, async (chatChunk, idChunk) => {
     const part = await trx
       .selectFrom("chat.message_attributes")

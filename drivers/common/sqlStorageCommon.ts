@@ -6,6 +6,11 @@ import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
 import type {
   ExternalSyncTransaction,
+  MessageAttributeRow,
+  MessageGenerationRow,
+  MessagePromptInfoRow,
+  MessagePromptItemRow,
+  MessagePromptToggleRow,
   PluginRecordRow,
   SyncOptions,
   SyncProgressCallback,
@@ -258,8 +263,10 @@ function groupRows<TRow extends SqlRow>(
   return grouped;
 }
 
-function groupMessageRows(rows: readonly SqlRow[]): Map<string, SqlRow[]> {
-  const grouped = new Map<string, SqlRow[]>();
+function groupMessageRows<
+  T extends { chat_id: string; message_id: string },
+>(rows: readonly T[]): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
   for (const row of rows) {
     const key = `${row.chat_id}\0${row.message_id}`;
     const items = grouped.get(key) || [];
@@ -369,18 +376,26 @@ function createChatRelations({
 }
 
 type MessageRelationRows = {
-  attributes: readonly SqlRow[];
-  generations: readonly SqlRow[];
-  promptInfos: readonly SqlRow[];
-  promptToggles: readonly SqlRow[];
-  promptItems: readonly SqlRow[];
+  attributes: readonly MessageAttributeRow[];
+  generations: readonly MessageGenerationRow[];
+  promptInfos: readonly MessagePromptInfoRow[];
+  promptToggles: readonly MessagePromptToggleRow[];
+  promptItems: readonly MessagePromptItemRow[];
 };
 type MessageRowGroups = {
-  attributes: SqlRowGroups;
-  generation: Map<string, SqlRow>;
-  promptInfo: Map<string, SqlRow>;
-  promptToggles: SqlRowGroups;
-  promptItems: SqlRowGroups;
+  attributes: Map<string, MessageAttributeRow[]>;
+  generation: Map<string, MessageGenerationRow>;
+  promptInfo: Map<string, MessagePromptInfoRow>;
+  promptToggles: Map<string, MessagePromptToggleRow[]>;
+  promptItems: Map<string, MessagePromptItemRow[]>;
+};
+
+type MessageRelatedRows = {
+  attributes: MessageAttributeRow[];
+  generation: MessageGenerationRow | null;
+  promptInfo: MessagePromptInfoRow | null;
+  promptToggles: MessagePromptToggleRow[];
+  promptItems: MessagePromptItemRow[];
 };
 
 function createMessageRelations({
@@ -390,14 +405,21 @@ function createMessageRelations({
   promptToggles,
   promptItems,
 }: MessageRelationRows): MessageRowGroups {
-  const messageKey = (row: SqlRow) => `${row.chat_id}\0${row.message_id}`;
+  const messageKey = (row: { chat_id: string; message_id: string }) =>
+    `${row.chat_id}\0${row.message_id}`;
   return {
     attributes: groupMessageRows(attributes),
     generation: new Map(
-      generations.map((row): [string, SqlRow] => [messageKey(row), row]),
+      generations.map((row): [string, MessageGenerationRow] => [
+        messageKey(row),
+        row,
+      ]),
     ),
     promptInfo: new Map(
-      promptInfos.map((row): [string, SqlRow] => [messageKey(row), row]),
+      promptInfos.map((row): [string, MessagePromptInfoRow] => [
+        messageKey(row),
+        row,
+      ]),
     ),
     promptToggles: groupMessageRows(promptToggles),
     promptItems: groupMessageRows(promptItems),
@@ -411,6 +433,9 @@ type RebuildRow = (
   options?: { shallow: boolean },
 ) => SqlRow;
 
+/** Rebuilds one message row from its typed message relation rows. */
+type RebuildMessageRow = (row: SqlRow, related: MessageRelatedRows) => SqlRow;
+
 interface RebuildDatabaseGraphOptions {
   database: SqlRow;
   characters: readonly SqlRow[];
@@ -421,7 +446,7 @@ interface RebuildDatabaseGraphOptions {
   messageRelations?: MessageRowGroups | null;
   rebuildCharacter: RebuildRow;
   rebuildChat: RebuildRow;
-  rebuildMessage: RebuildRow;
+  rebuildMessage: RebuildMessageRow;
   shallow?: boolean;
 }
 
@@ -430,13 +455,13 @@ function buildMessagesByChat(
   messages: readonly SqlRow[],
   messageRelations: MessageRowGroups | null,
   shallow: boolean,
-  rebuildMessage: RebuildRow,
+  rebuildMessage: RebuildMessageRow,
 ): Map<string, SqlRow[]> {
   const result = new Map<string, SqlRow[]>();
   if (shallow || !messageRelations) return result;
   for (const row of messages) {
     const key = `${row.chat_id}\0${row.id}`;
-    const related: RelatedRows = {
+    const related: MessageRelatedRows = {
       attributes: messageRelations.attributes.get(key) || [],
       generation: messageRelations.generation.get(key) || null,
       promptInfo: messageRelations.promptInfo.get(key) || null,
