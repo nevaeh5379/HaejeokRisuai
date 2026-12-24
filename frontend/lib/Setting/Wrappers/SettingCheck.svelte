@@ -13,23 +13,23 @@
 
     let { item, ctx }: Props = $props();
 
-    let pendingValue = $state<boolean | undefined | typeof UNINITIALIZED>(UNINITIALIZED);
+    let pendingValue = $state<boolean | typeof UNINITIALIZED>(UNINITIALIZED);
     let inFlightWrites = 0;
 
     /**
-     * Reads the persisted boolean setting value from the setting context.
-     * 설정 컨텍스트에서 저장된 불리언 설정 값을 읽음.
+     * Reads the persisted boolean setting value from the setting context, defaulting to false.
+     * 설정 컨텍스트에서 저장된 불리언 설정 값을 읽으며, 값이 없으면 false를 반환함.
      */
-    function getPersistedValue(): boolean | undefined {
+    function getPersistedValue(): boolean {
         const value = getSettingValue(item, ctx);
-        return typeof value === 'boolean' ? value : undefined;
+        return typeof value === 'boolean' ? value : false;
     }
 
     /**
      * Reads the current boolean setting value, preferring an in-flight user toggle until SQL reloads.
      * 현재 불리언 설정 값을 읽으며, SQL 재조회가 완료될 때까지 진행 중인 사용자 토글을 우선함.
      */
-    function getLocalValue(): boolean | undefined {
+    function getLocalValue(): boolean {
         if (pendingValue !== UNINITIALIZED) return pendingValue;
         return getPersistedValue();
     }
@@ -39,13 +39,14 @@
      * UI 상태를 유지한 채 변경된 불리언 값을 설정 스토어에 저장함.
      */
     function setLocalValue(value: boolean | undefined): void {
+        const next = Boolean(value);
         untrack(() => {
-            if (value === getLocalValue()) return;
-            pendingValue = value;
+            if (next === getLocalValue()) return;
+            pendingValue = next;
             inFlightWrites += 1;
-            void setSettingValue(item, value, ctx)
+            void setSettingValue(item, next, ctx)
                 .catch(() => {
-                    if (pendingValue === value) {
+                    if (pendingValue === next) {
                         pendingValue = UNINITIALIZED;
                     }
                 })

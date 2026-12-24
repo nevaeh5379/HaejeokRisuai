@@ -79,8 +79,20 @@ test("SettingCheck keeps checkbox checked during delayed SQL persistence and sav
     const sql = await getSqlStorage();
     expect(await sql.setting.get("useChatIllustrations")).toBe(true);
     expect(input?.checked).toBe(true);
-  } finally {
+
+    // Reopen SettingRenderer (unmount -> mount) and verify checkbox stays checked.
     await unmount(component);
+    const reopened = mount(SettingRenderer, { target, props: { items } });
+    try {
+      await waitMs(60);
+      const reopenedInput = target.querySelector<HTMLInputElement>(
+        'input[type="checkbox"]',
+      );
+      expect(reopenedInput?.checked).toBe(true);
+    } finally {
+      await unmount(reopened);
+    }
+  } finally {
     await close();
   }
 });
