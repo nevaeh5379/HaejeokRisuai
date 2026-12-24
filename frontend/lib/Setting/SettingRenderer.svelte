@@ -139,8 +139,8 @@
     });
 
     // Derive modelInfo if not provided
-    let effectiveModelInfo = $derived(modelInfo ?? getModelInfo(presetState.aiModel));
-    let effectiveSubModelInfo = $derived(subModelInfo ?? getModelInfo(presetState.subModel));
+    let effectiveModelInfo = $derived(modelInfo ?? getModelInfo(presetState.aiModel, { preset: presetState }));
+    let effectiveSubModelInfo = $derived(subModelInfo ?? getModelInfo(presetState.subModel, { preset: presetState }));
 
     // Build context for condition checks
     let ctx: SettingContext = $derived({

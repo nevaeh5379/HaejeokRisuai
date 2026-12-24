@@ -184,7 +184,9 @@ async function resolveInlays(
   activePreset: PresetSettings,
 ) {
   const multimodals: MultiModal[] = [];
-  const modelInfo = getModelInfo(activePreset.aiModel);
+  const modelInfo = getModelInfo(activePreset.aiModel, {
+    preset: activePreset,
+  });
   const supportsImage = modelInfo.flags.includes(LLMFlags.hasImageInput);
   let result = content;
   for (const inlay of inlays) {
