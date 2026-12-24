@@ -6,7 +6,9 @@
     CodeXmlIcon,
     PowerIcon,
     PowerOffIcon,
+    ShieldIcon,
   } from "@lucide/svelte";
+  import PluginPermissionPanel from "./PluginPermissionPanel.svelte";
   import * as m from "src/paraglide/messages";
   import { alertConfirm, alertMd, alertSelect } from "src/ts/gui/alert";
   import { TriangleAlert } from "@lucide/svelte";
@@ -32,6 +34,7 @@
   import { downloadFile } from "src/ts/files/downloadFile";
 
   let showParams = $state<number[]>([]);
+  let showPermissions = $state<string[]>([]);
   let plugins = $state<PluginMetadata[]>([]);
   let isLoading = $state(true);
   let loadFailed = $state(false);
@@ -224,6 +227,28 @@
           {/await}
         {/if}
 
+        {#if plugin.version === "3.0"}
+          <button
+            type="button"
+            class="hover:gray-200 cursor-pointer"
+            class:text-textcolor={showPermissions.includes(plugin.id)}
+            class:text-textcolor2={!showPermissions.includes(plugin.id)}
+            title="플러그인 권한 관리"
+            aria-label="플러그인 권한 관리"
+            aria-expanded={showPermissions.includes(plugin.id)}
+            onclick={(e) => {
+              e.stopPropagation();
+              if (showPermissions.includes(plugin.id)) {
+                showPermissions.splice(showPermissions.indexOf(plugin.id), 1);
+              } else {
+                showPermissions.push(plugin.id);
+              }
+            }}
+          >
+            <ShieldIcon />
+          </button>
+        {/if}
+
         <button
           class="textcolor2 hover:gray-200 cursor-pointer"
           onclick={async (e) => {
@@ -269,6 +294,9 @@
           <TrashIcon />
         </button>
       </div>
+      {#if plugin.version === "3.0" && showPermissions.includes(plugin.id)}
+        <PluginPermissionPanel {plugin} />
+      {/if}
       {#if plugin.version === 1}
         <span class="text-draculared text-xs">
           {m.pluginVersionWarn()
