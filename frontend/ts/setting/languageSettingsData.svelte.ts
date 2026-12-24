@@ -11,7 +11,7 @@ import { parseJsonObject } from "@risuai/protocol/jsonValue.ts";
 import { isTauri } from "../core/platform";
 import { changeLanguage, resolveLocale } from "src/lang";
 import * as m from "src/paraglide/messages";
-import { sleep } from "../util/util";
+import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import {
   alertNormal,
   alertSelect,
@@ -81,6 +81,7 @@ async function handleUiLanguageChange(
   val: unknown,
   ctx: SettingContext,
 ): Promise<void> {
+  let targetLanguage = typeof val === "string" ? val : (ctx.db.language ?? "");
   if (val === "translang") {
     const j = await alertSelect([
       "Continue Translating Existing Language",
@@ -111,11 +112,12 @@ async function handleUiLanguageChange(
       );
     }
 
-    ctx.db.language = "en";
+    const sql = await getSqlStorage();
+    await sql.setting.set("language", "en");
+    targetLanguage = "en";
   }
 
-  await sleep(10);
-  await changeLanguage(ctx.db.language ?? "");
+  await changeLanguage(targetLanguage);
   langState.changed = true;
 }
 
