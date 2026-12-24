@@ -38,6 +38,8 @@
     registerCBSMonaco()
     registerLuaMonaco()
 
+    let suggestDocsInitialized = false;
+
     interface Props {
         value: string;
         language?: string;
@@ -67,12 +69,21 @@
             minimap: { enabled: false },
             wordWrap: 'on',
             lineNumbers: 'on',
+            folding: true,
+            showFoldingControls: 'always',
             scrollBeyondLastLine: false,
             fontSize: 14,
             fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
             padding: { top: 8, bottom: 8 },
             renderLineHighlight: 'gutter',
             overviewRulerBorder: false,
+            suggest: {
+                showInlineDetails: true,
+                showStatusBar: true,
+            },
+            parameterHints: {
+                enabled: true,
+            },
             scrollbar: {
                 verticalScrollbarSize: 6,
                 horizontalScrollbarSize: 6,
@@ -80,6 +91,35 @@
         });
 
         editor = createdEditor;
+        if (!suggestDocsInitialized) {
+            suggestDocsInitialized = true;
+            try {
+                const suggestController = createdEditor.getContribution('editor.contrib.suggestController');
+                if (suggestController && typeof suggestController === 'object' && 'widget' in suggestController) {
+                    const widgetHolder = suggestController.widget;
+                    if (widgetHolder && typeof widgetHolder === 'object' && 'value' in widgetHolder) {
+                        const suggestWidget = widgetHolder.value;
+                        if (
+                            suggestWidget &&
+                            typeof suggestWidget === 'object' &&
+                            '_setDetailsVisible' in suggestWidget &&
+                            typeof suggestWidget._setDetailsVisible === 'function'
+                        ) {
+                            const isVisible =
+                                '_isDetailsVisible' in suggestWidget &&
+                                typeof suggestWidget._isDetailsVisible === 'function'
+                                    ? suggestWidget._isDetailsVisible()
+                                    : false;
+                            if (!isVisible) {
+                                suggestWidget._setDetailsVisible(true);
+                            }
+                        }
+                    }
+                }
+            } catch {
+                // Ignore if Monaco internal suggest widget API changes
+            }
+        }
         createdEditor.onDidChangeModelContent(() => {
             const newValue = createdEditor.getValue();
             value = newValue;
@@ -112,6 +152,23 @@
                     () => null
                 );
             }
+        }
+    });
+
+    $effect(() => {
+        const nextLanguage = language;
+        if (editor) {
+            const model = editor.getModel();
+            if (model && model.getLanguageId() !== nextLanguage) {
+                monaco.editor.setModelLanguage(model, nextLanguage);
+            }
+        }
+    });
+
+    $effect(() => {
+        const nextTheme = theme;
+        if (editor) {
+            monaco.editor.setTheme(nextTheme);
         }
     });
 </script>
