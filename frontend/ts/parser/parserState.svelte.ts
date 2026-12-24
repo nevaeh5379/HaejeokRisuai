@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import {
@@ -112,8 +113,10 @@ function isVitestEnv(): boolean {
  */
 async function refreshSyncedParserModules(force = false): Promise<void> {
   if (isVitestEnv()) return;
-  const char = syncedActiveCharacter;
-  const chat = syncedActiveChat;
+  const { char, chat } = untrack(() => ({
+    char: syncedActiveCharacter,
+    chat: syncedActiveChat,
+  }));
   const key = `${char?.chaId ?? ""}::${chat?.id ?? ""}`;
   if (!force && key === modulesSyncKey) return;
   modulesSyncKey = key;
@@ -173,7 +176,9 @@ export function syncActiveParserRoom(
     : undefined;
   syncedActiveUserName = room.userName ?? undefined;
   syncedActivePersonaPrompt = room.personaPrompt ?? undefined;
-  void refreshSyncedParserModules();
+  untrack(() => {
+    void refreshSyncedParserModules();
+  });
 }
 
 /**
