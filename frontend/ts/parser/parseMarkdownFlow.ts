@@ -487,7 +487,15 @@ export async function parseOnboardingHTML(
         chatId: -1,
         settings,
       });
-      parsed = risuChatParser(parsed, { chara: char, chatTarget, db: settings });
+      parsed = risuChatParser(parsed, {
+        chara: char,
+        chatTarget,
+        db: settings,
+        userName,
+        personaPrompt,
+        modules,
+        moduleLorebooks,
+      });
       parsed = await parseInlayAssets(parsed, settings);
       parsed = encodeStyle(parsed);
       return trimMarkdown(parsed, onboardingPurifyConfig, settings);

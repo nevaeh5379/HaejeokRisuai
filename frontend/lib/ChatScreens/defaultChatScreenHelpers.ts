@@ -101,6 +101,7 @@ export type DefaultChatSettings = ReturnType<typeof mergeDefaultChatSettings>;
 export interface PersonaDisplayFields {
   name: string;
   icon: string;
+  personaPrompt: string;
   largePortrait?: boolean;
 }
 
@@ -339,6 +340,7 @@ export async function readUserPersona(): Promise<CachedUserPersona> {
     return {
       chatId,
       currentUsername: "User",
+      personaPrompt: "",
       userIconPortrait: false,
       userIcon: "",
     };
@@ -346,6 +348,7 @@ export async function readUserPersona(): Promise<CachedUserPersona> {
   return {
     chatId,
     currentUsername: persona.name,
+    personaPrompt: persona.personaPrompt,
     userIconPortrait: persona.largePortrait ?? false,
     userIcon: persona.icon,
   };
