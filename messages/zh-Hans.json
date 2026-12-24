@@ -1646,5 +1646,12 @@
   "recentSessions": "最近对话列表",
   "noRecentSessions": "暂无最近对话",
   "searchSessions": "搜索对话...",
-  "noMatchingSessions": "没有找到匹配的对话"
+  "noMatchingSessions": "没有找到匹配的对话",
+  "promptDetails": "详细设置",
+  "modelSettings": "模型设置",
+  "mediaSettings": "媒体",
+  "settingsSectionChat": "聊天",
+  "settingsSectionInterface": "界面",
+  "settingsSectionSystem": "系统",
+  "pluginCustomSettings": "插件自定义设置"
 }

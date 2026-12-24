@@ -4,8 +4,52 @@ import type { HypaV3Settings } from "@risuai/protocol/domain/hypav3Preset.ts";
 import { normalizeSettingsDefaults } from "src/ts/storage/database/databaseDefaults";
 import { createHypaV3Preset } from "src/ts/process/memory/hypav3Preset";
 
+export const memorySettingKeys = [
+    "loreBookToken", "hideApiKey", "hypaV3", "hypav2",
+    "supaModelType", "hanuraiEnable", "memoryAlgorithmType", "hanuraiTokens",
+    "hanuraiSplit", "supaMemoryKey", "supaMemoryPrompt", "hypaChunkSize",
+    "hypaAllocatedTokens", "hypaV3Presets", "hypaV3PresetId", "maxSupaChunkSize",
+    "hypaMemory", "hypaModel", "hypaCustomSettings", "voyageApiKey",
+] as const;
+
+export type MemorySettingKey = (typeof memorySettingKeys)[number];
+
+export type MemorySettingsState = Pick<SettingFields, MemorySettingKey>;
+
+/**
+ * Creates cloned default values for every long-term memory settings key.
+ * 모든 장기 기억 설정 키의 복제된 기본값을 생성함.
+ *
+ * @returns Default values for the memory settings subset. 장기 기억 설정 부분집합의 기본값.
+ */
+export function createMemorySettingsDefaults(): MemorySettingsState {
+    const defaults = normalizeSettingsDefaults({});
+    return {
+        loreBookToken: structuredClone(defaults.loreBookToken),
+        hideApiKey: structuredClone(defaults.hideApiKey),
+        hypaV3: false,
+        hypav2: false,
+        supaModelType: structuredClone(defaults.supaModelType),
+        hanuraiEnable: structuredClone(defaults.hanuraiEnable),
+        memoryAlgorithmType: "none",
+        hanuraiTokens: structuredClone(defaults.hanuraiTokens),
+        hanuraiSplit: structuredClone(defaults.hanuraiSplit),
+        supaMemoryKey: structuredClone(defaults.supaMemoryKey),
+        supaMemoryPrompt: structuredClone(defaults.supaMemoryPrompt),
+        hypaChunkSize: structuredClone(defaults.hypaChunkSize),
+        hypaAllocatedTokens: structuredClone(defaults.hypaAllocatedTokens),
+        hypaV3Presets: [createHypaV3Preset("Default")],
+        hypaV3PresetId: structuredClone(defaults.hypaV3PresetId),
+        maxSupaChunkSize: structuredClone(defaults.maxSupaChunkSize),
+        hypaMemory: false,
+        hypaModel: structuredClone(defaults.hypaModel),
+        hypaCustomSettings: structuredClone(defaults.hypaCustomSettings),
+        voyageApiKey: structuredClone(defaults.voyageApiKey),
+    };
+}
+
 export const otherBotSettingKeys = [
-    "useLegacyGUI", "useChatIllustrations", "loreBookToken", "sdProvider",
+    "useLegacyGUI", "useChatIllustrations", "sdProvider",
     "webUiUrl", "sdSteps", "sdCFG", "sdConfig",
     "NAIImgUrl", "NAIApiKey", "NAIImgModel", "NAII2I",
     "NAIImgConfig", "openAIKey", "dallEQuality", "stabilityKey",
@@ -14,11 +58,7 @@ export const otherBotSettingKeys = [
     "ImagenModel", "ImagenImageSize", "ImagenAspectRatio", "ImagenPersonGeneration",
     "google", "openaiCompatImage", "wavespeedImage", "hideApiKey",
     "ttsAutoSpeech", "elevenLabKey", "voicevoxUrl", "huggingfaceKey",
-    "fishSpeechKey", "emotionProcesser", "hypaV3", "hypav2",
-    "supaModelType", "hanuraiEnable", "memoryAlgorithmType", "hanuraiTokens",
-    "hanuraiSplit", "supaMemoryKey", "supaMemoryPrompt", "hypaChunkSize",
-    "hypaAllocatedTokens", "hypaV3Presets", "hypaV3PresetId", "maxSupaChunkSize",
-    "hypaMemory", "hypaModel", "hypaCustomSettings", "voyageApiKey",
+    "fishSpeechKey", "emotionProcesser",
 ] as const;
 
 export type OtherBotSettingKey = (typeof otherBotSettingKeys)[number];
@@ -68,7 +108,7 @@ export function createOtherBotSettingsDefaults(): OtherBotSettingsState {
         style_aware: false,
     };
     return {
-        useLegacyGUI: false, useChatIllustrations: structuredClone(otherSettingsDefaults.useChatIllustrations), loreBookToken: structuredClone(otherSettingsDefaults.loreBookToken),
+        useLegacyGUI: false, useChatIllustrations: structuredClone(otherSettingsDefaults.useChatIllustrations),
         sdProvider: "", webUiUrl: structuredClone(otherSettingsDefaults.webUiUrl), sdSteps: structuredClone(otherSettingsDefaults.sdSteps),
         sdCFG: structuredClone(otherSettingsDefaults.sdCFG), sdConfig: structuredClone(otherSettingsDefaults.sdConfig), NAIImgUrl: structuredClone(otherSettingsDefaults.NAIImgUrl),
         NAIApiKey: structuredClone(otherSettingsDefaults.NAIApiKey), NAIImgModel: structuredClone(otherSettingsDefaults.NAIImgModel), NAII2I: structuredClone(otherSettingsDefaults.NAII2I),
@@ -80,13 +120,7 @@ export function createOtherBotSettingsDefaults(): OtherBotSettingsState {
         ImagenPersonGeneration: structuredClone(otherSettingsDefaults.ImagenPersonGeneration), google: structuredClone(otherSettingsDefaults.google), openaiCompatImage: structuredClone(otherSettingsDefaults.openaiCompatImage),
         wavespeedImage: structuredClone(otherSettingsDefaults.wavespeedImage), hideApiKey: structuredClone(otherSettingsDefaults.hideApiKey), ttsAutoSpeech: structuredClone(otherSettingsDefaults.ttsAutoSpeech),
         elevenLabKey: structuredClone(otherSettingsDefaults.elevenLabKey), voicevoxUrl: structuredClone(otherSettingsDefaults.voicevoxUrl), huggingfaceKey: structuredClone(otherSettingsDefaults.huggingfaceKey),
-        fishSpeechKey: structuredClone(otherSettingsDefaults.fishSpeechKey), emotionProcesser: structuredClone(otherSettingsDefaults.emotionProcesser), hypaV3: false,
-        hypav2: false, supaModelType: structuredClone(otherSettingsDefaults.supaModelType), hanuraiEnable: structuredClone(otherSettingsDefaults.hanuraiEnable),
-        memoryAlgorithmType: "none", hanuraiTokens: structuredClone(otherSettingsDefaults.hanuraiTokens), hanuraiSplit: structuredClone(otherSettingsDefaults.hanuraiSplit),
-        supaMemoryKey: structuredClone(otherSettingsDefaults.supaMemoryKey), supaMemoryPrompt: structuredClone(otherSettingsDefaults.supaMemoryPrompt), hypaChunkSize: structuredClone(otherSettingsDefaults.hypaChunkSize),
-        hypaAllocatedTokens: structuredClone(otherSettingsDefaults.hypaAllocatedTokens), hypaV3Presets: [createHypaV3Preset("Default")], hypaV3PresetId: structuredClone(otherSettingsDefaults.hypaV3PresetId),
-        maxSupaChunkSize: structuredClone(otherSettingsDefaults.maxSupaChunkSize), hypaMemory: false, hypaModel: structuredClone(otherSettingsDefaults.hypaModel),
-        hypaCustomSettings: structuredClone(otherSettingsDefaults.hypaCustomSettings), voyageApiKey: structuredClone(otherSettingsDefaults.voyageApiKey),
+        fishSpeechKey: structuredClone(otherSettingsDefaults.fishSpeechKey), emotionProcesser: structuredClone(otherSettingsDefaults.emotionProcesser),
     };
 }
 

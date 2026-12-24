@@ -17,40 +17,38 @@
 
     interface Props {
         activePreset: BotPresetSettings;
-        submenu: number;
+        isLegacy?: boolean;
         tokens: TokenCounts;
         goPromptTemplate?: () => void;
     }
 
-    let { activePreset = $bindable(), submenu, tokens = $bindable(), goPromptTemplate = () => {} }: Props = $props();
+    let { activePreset = $bindable(), isLegacy = false, tokens = $bindable(), goPromptTemplate = () => {} }: Props = $props();
 </script>
 
-{#if submenu === 2 || submenu === -1}
-    {#if !activePreset.promptTemplate}
-        <span class="text-textcolor">{m.mainPrompt()} <Help key="mainprompt"/></span>
-        <TextAreaInput fullwidth autocomplete="off" height="32" bind:value={activePreset.mainPrompt}></TextAreaInput>
-        <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.mainPrompt} {m.tokens()}</span>
-        <span class="text-textcolor">{m.jailbreakPrompt()} <Help key="jailbreak"/></span>
-        <TextAreaInput fullwidth autocomplete="off" height="32" bind:value={activePreset.jailbreak}></TextAreaInput>
-        <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.jailbreak} {m.tokens()}</span>
-        <span class="text-textcolor">{m.globalNote()} <Help key="globalNote"/></span>
-        <TextAreaInput fullwidth autocomplete="off" height="32" bind:value={activePreset.globalNote}></TextAreaInput>
-        <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.globalNote} {m.tokens()}</span>
-        <span class="text-textcolor mb-2 mt-4">{m.formatingOrder()} <Help key="formatOrder"/></span>
-        <DropList bind:list={activePreset.formatingOrder} />
-        <div class="flex items-center mt-4">
-            <Check bind:check={activePreset.promptPreprocess} name={m.promptPreprocess()}/>
-        </div>
-    {:else if submenu === 2}
-        <PromptSettings mode='inline' />
-    {/if}
+{#if !activePreset.promptTemplate}
+    <span class="text-textcolor">{m.mainPrompt()} <Help key="mainprompt"/></span>
+    <TextAreaInput fullwidth autocomplete="off" height="32" bind:value={activePreset.mainPrompt}></TextAreaInput>
+    <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.mainPrompt} {m.tokens()}</span>
+    <span class="text-textcolor">{m.jailbreakPrompt()} <Help key="jailbreak"/></span>
+    <TextAreaInput fullwidth autocomplete="off" height="32" bind:value={activePreset.jailbreak}></TextAreaInput>
+    <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.jailbreak} {m.tokens()}</span>
+    <span class="text-textcolor">{m.globalNote()} <Help key="globalNote"/></span>
+    <TextAreaInput fullwidth autocomplete="off" height="32" bind:value={activePreset.globalNote}></TextAreaInput>
+    <span class="text-textcolor2 mb-6 text-sm mt-2">{tokens.globalNote} {m.tokens()}</span>
+    <span class="text-textcolor mb-2 mt-4">{m.formatingOrder()} <Help key="formatOrder"/></span>
+    <DropList bind:list={activePreset.formatingOrder} />
+    <div class="flex items-center mt-4">
+        <Check bind:check={activePreset.promptPreprocess} name={m.promptPreprocess()}/>
+    </div>
+{:else if !isLegacy}
+    <PromptSettings mode='inline' />
 {/if}
 
-{#if activePreset.promptTemplate && submenu === -1}
+{#if activePreset.promptTemplate && isLegacy}
     <div class="mt-2">
         <Button onclick={goPromptTemplate} size="sm">{m.promptTemplate()}</Button>
     </div>
 {/if}
-{#if submenu === -1}
+{#if isLegacy}
     <Button onclick={() => {$openPresetList = true}} className="mt-4">{m.presets()}</Button>
 {/if}

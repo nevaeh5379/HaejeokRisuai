@@ -89,10 +89,10 @@
   function openGlobalSettings() {
     $hypaV3ModalOpen = false;
     if ($MobileGUI) {
-      openMobileSettingsPage(2, $selectedCharID, $MobileSideBar);
+      openMobileSettingsPage(19, $selectedCharID, $MobileSideBar);
     } else {
       $settingsOpen = true;
-      $SettingsMenuIndex = 2; // Other bot settings
+      $SettingsMenuIndex = 19; // Long-term memory settings
     }
   }
 
