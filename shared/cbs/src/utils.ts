@@ -241,29 +241,43 @@ export function encodeBase64(bytes: Uint8Array): string {
 }
 
 /**
- * Decodes a Base64 string into raw bytes without relying on Node `Buffer` or DOM globals.
- * Node `Buffer`나 DOM 전역 객체에 의존하지 않고 Base64 문자열을 원시 바이트로 디코딩함.
+ * Decodes the Base64 value of a single character code, supporting URL-safe variants.
+ * URL-safe 변형을 포함해 단일 문자 코드의 Base64 값을 디코딩함.
+ *
+ * @param code - Character code from a Base64 string. Base64 문자열의 문자 코드.
+ * @returns Decoded 6-bit value, or `-1` when invalid. 디코딩된 6비트 값, 유효하지 않으면 `-1`.
+ */
+function base64CharValue(code: number): number {
+  if (code === 45 /* '-' */) return 62;
+  if (code === 95 /* '_' */) return 63;
+  if (code >= 128) return -1;
+  return BASE64_LOOKUP[code];
+}
+
+/**
+ * Decodes a standard or URL-safe Base64 string into raw bytes without relying on Node `Buffer` or DOM globals.
+ * Node `Buffer`나 DOM 전역 객체에 의존하지 않고 표준 또는 URL-safe Base64 문자열을 원시 바이트로 디코딩함.
  *
  * @param base64 - Base64-encoded input string. Base64 인코딩 입력 문자열.
  * @returns Decoded byte array. 디코딩된 바이트 배열.
  */
 export function decodeBase64(base64: string): Uint8Array {
-  const bytes: number[] = [];
+  const out = new Uint8Array(Math.floor((base64.length * 3) / 4));
+  let length = 0;
   let buffer = 0;
   let bits = 0;
   for (let i = 0; i < base64.length; i++) {
     const code = base64.charCodeAt(i);
     if (code === 61 /* '=' */) break;
-    if (code >= 128) continue;
-    const val = BASE64_LOOKUP[code];
+    const val = base64CharValue(code);
     if (val === -1) continue;
     buffer = (buffer << 6) | val;
     bits += 6;
     if (bits >= 8) {
       bits -= 8;
-      bytes.push((buffer >>> bits) & 0xff);
+      out[length++] = (buffer >>> bits) & 0xff;
     }
   }
-  return new Uint8Array(bytes);
+  return length === out.length ? out : out.slice(0, length);
 }
 

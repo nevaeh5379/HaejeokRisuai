@@ -1,6 +1,7 @@
 import { get } from "svelte/store";
 import {
   createCbsEngine,
+  hasCbsMarkup,
   type CbsCharacterEntry,
   type CbsContextOverrides,
   type CbsEngine,
@@ -154,7 +155,7 @@ export function risuChatParser(
   da: string,
   arg: RisuChatParserArg = {},
 ): string {
-  if (!da) return da;
+  if (!da || !hasCbsMarkup(da)) return da;
   const engine = getFrontendCbsEngine();
   const engineArg: StandaloneRisuChatParserArg = arg;
   if (!hasFullParserContextOverrides(arg)) {

@@ -97,6 +97,23 @@ function findOverride<K extends keyof CbsContextOverrides>(
   return undefined;
 }
 
+/**
+ * Finds the nearest object-character override on the override stack.
+ * 재정의 스택에서 가장 가까운 객체 캐릭터 재정의 항목을 찾음.
+ *
+ * @param stack - Active context override stack. 활성 컨텍스트 재정의 스택.
+ * @returns Overridden character entry, or `undefined` when absent. 재정의된 캐릭터 항목, 없으면 `undefined`.
+ */
+function findOverrideCharacter(
+  stack: readonly CbsContextOverrides[],
+): CbsCharacterEntry | undefined {
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const chara = extractOverrideCharacter(stack[i].chara);
+    if (chara) return chara;
+  }
+  return undefined;
+}
+
 function createVarStoreHost(options: CbsHostOptions): Pick<
   CbsRuntimeHost,
   "getChatVar" | "setChatVar" | "getGlobalChatVar"
@@ -151,7 +168,9 @@ const DEFAULT_STATIC_HOST_FIELDS: Omit<
   appVer: "0.0.0",
 };
 
-function stripUndefinedHostOptions(options: CbsHostOptions): Partial<CbsRuntimeHost> {
+function pickDefinedHostOptions(
+  options: CbsHostOptions,
+): Partial<CbsRuntimeHost> {
   const result: Partial<CbsRuntimeHost> = {};
   if (options.getSettings) result.getSettings = options.getSettings;
   if (options.getPresetSettings) result.getPresetSettings = options.getPresetSettings;
@@ -164,7 +183,9 @@ function stripUndefinedHostOptions(options: CbsHostOptions): Partial<CbsRuntimeH
   return result;
 }
 
-function stripUndefinedRuntimeOptions(options: CbsHostOptions): Partial<CbsRuntimeHost> {
+function pickDefinedRuntimeOptions(
+  options: CbsHostOptions,
+): Partial<CbsRuntimeHost> {
   const result: Partial<CbsRuntimeHost> = {};
   if (options.getModelInfo) result.getModelInfo = options.getModelInfo;
   if (options.callInternalFunction) result.callInternalFunction = options.callInternalFunction;
@@ -175,7 +196,9 @@ function stripUndefinedRuntimeOptions(options: CbsHostOptions): Partial<CbsRunti
   return result;
 }
 
-function stripUndefinedEnvOptions(options: CbsHostOptions): Partial<CbsRuntimeHost> {
+function pickDefinedEnvOptions(
+  options: CbsHostOptions,
+): Partial<CbsRuntimeHost> {
   const result: Partial<CbsRuntimeHost> = {};
   if (options.isTauri !== undefined) result.isTauri = options.isTauri;
   if (options.isNodeServer !== undefined) result.isNodeServer = options.isNodeServer;
@@ -192,9 +215,9 @@ function createBaseHost(options: CbsHostOptions): CbsRuntimeHost {
     options.getActiveChat ?? DEFAULT_STATIC_HOST_FIELDS.getActiveChat;
   return {
     ...DEFAULT_STATIC_HOST_FIELDS,
-    ...stripUndefinedHostOptions(options),
-    ...stripUndefinedRuntimeOptions(options),
-    ...stripUndefinedEnvOptions(options),
+    ...pickDefinedHostOptions(options),
+    ...pickDefinedRuntimeOptions(options),
+    ...pickDefinedEnvOptions(options),
     ...createVarStoreHost(options),
     getCharacters:
       options.getCharacters ?? (() => toCharacterList(getCurrentCharacter())),
@@ -231,11 +254,7 @@ function resolveOverriddenCharacter(
   stack: readonly CbsContextOverrides[],
   base: CbsRuntimeHost,
 ): CbsCharacterEntry | null {
-  for (let i = stack.length - 1; i >= 0; i--) {
-    const chara = extractOverrideCharacter(stack[i].chara);
-    if (chara) return chara;
-  }
-  return base.getCurrentCharacter();
+  return findOverrideCharacter(stack) ?? base.getCurrentCharacter();
 }
 
 function resolveOverriddenMessages(
@@ -270,8 +289,8 @@ export function createDefaultCbsHost(
     getPresetSettings: () =>
       findOverride(stack, "presetSettings") ?? base.getPresetSettings(),
     getCharacters: () => {
-      const overrideChar = resolveOverriddenCharacter(stack, base);
-      return stack.length > 0 && overrideChar
+      const overrideChar = findOverrideCharacter(stack);
+      return overrideChar
         ? toCharacterList(overrideChar)
         : base.getCharacters();
     },

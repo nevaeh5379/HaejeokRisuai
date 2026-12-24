@@ -75,6 +75,7 @@ export {
   type CbsEngineOptions,
 } from "./engine/engine";
 export {
+  hasCbsMarkup,
   type FunctionBlock,
   type RisuChatParserArg,
 } from "./engine/risuChatParser";

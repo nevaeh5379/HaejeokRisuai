@@ -1,9 +1,4 @@
-import {
-  parseJsonArrayText,
-  parseJsonObjectText,
-  type JsonObject,
-  type JsonValue,
-} from "./json";
+import type { JsonObject, JsonValue } from "./json";
 import { calcString } from "./calc";
 import {
   dateTimeFormat,
@@ -253,8 +248,8 @@ export const defaultCBSRegisterArg: CBSRegisterArg = {
   risuChatParser: (text: string) => text,
   makeArray: makeArray,
   safeStructuredClone: safeStructuredClone,
-  parseArray: (str: string) => parseJsonArrayText(str) ?? parseArray(str),
-  parseDict: (str: string) => parseJsonObjectText(str) ?? parseDict(str),
+  parseArray,
+  parseDict,
   getChatVar: () => "",
   setChatVar: () => {},
   getGlobalChatVar: () => "",

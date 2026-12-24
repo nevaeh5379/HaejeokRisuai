@@ -1115,16 +1115,23 @@ export function hasCbsMarkup(text: string): boolean {
 }
 
 /**
- * Checks whether `arg` carries any parser-context override fields.
- * `arg`에 파서 컨텍스트 재정의 필드가 하나라도 포함되어 있는지 확인함.
+ * Checks whether `chara` is an object character override.
+ * `chara`가 객체 캐릭터 재정의인지 확인함.
  *
- * @param arg - Parser arguments. 파서 인자.
- * @returns `true` when context snapshot/override/restore is needed. 컨텍스트 스냅샷/재정의/복원이 필요하면 `true`.
+ * @param chara - Character argument value. 캐릭터 인자 값.
+ * @returns `true` when a character object is provided. 캐릭터 객체가 제공되면 `true`.
  */
 function hasCharaObjectOverride(chara: RisuChatParserArg["chara"]): boolean {
   return chara !== undefined && chara !== null && typeof chara !== "string";
 }
 
+/**
+ * Checks whether `arg` carries full parser-context override fields.
+ * `arg`에 전체 파서 컨텍스트 재정의 필드가 포함되어 있는지 확인함.
+ *
+ * @param arg - Parser arguments. 파서 인자.
+ * @returns `true` when context snapshot/override/restore is needed. 컨텍스트 스냅샷/재정의/복원이 필요하면 `true`.
+ */
 function hasFullParserContextOverrides(arg: RisuChatParserArg): boolean {
   return (
     arg.db !== undefined ||
@@ -1138,6 +1145,13 @@ function hasFullParserContextOverrides(arg: RisuChatParserArg): boolean {
   );
 }
 
+/**
+ * Checks whether `arg` carries any scoped parser-context override, including `userName`.
+ * `userName`을 포함해 `arg`에 호출 범위 파서 컨텍스트 재정의가 하나라도 포함되어 있는지 확인함.
+ *
+ * @param arg - Parser arguments. 파서 인자.
+ * @returns `true` when scoped overrides should be applied. 호출 범위 재정의를 적용해야 하면 `true`.
+ */
 export function hasAnyContextOverride(arg: RisuChatParserArg): boolean {
   return arg.userName !== undefined || hasFullParserContextOverrides(arg);
 }
