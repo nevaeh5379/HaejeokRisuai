@@ -81,14 +81,20 @@ async function fetchJsonResponse(
     await response.body?.cancel();
     return { ok: false, status: response.status, data: null };
   }
+  if (options.rawResponse) {
+    return {
+      ok: response.ok,
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      data: new Uint8Array(await response.arrayBuffer()),
+    };
+  }
   const parsed: unknown = await response.json();
   return {
     ok: response.ok,
     status: response.status,
     headers: Object.fromEntries(response.headers),
-    data: options.rawResponse
-      ? new Uint8Array(await response.arrayBuffer())
-      : (parseJsonValue(parsed) ?? null),
+    data: parseJsonValue(parsed) ?? null,
   };
 }
 
