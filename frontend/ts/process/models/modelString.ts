@@ -1,7 +1,7 @@
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import { getModelInfo } from "../../model/modellist";
+import { getModelInfoAsync } from "../../model/modellist";
 
 async function readActivePresetFields<K extends keyof PresetFields>(
   keys: readonly [K, ...K[]],
@@ -31,7 +31,7 @@ export async function getRequestModelLabel(
   registeredName?: string,
 ): Promise<string> {
   if (id.startsWith("xcustom:::") || id.startsWith("pluginmodel:::")) {
-    const name = registeredName ?? getModelInfo(id).name;
+    const name = registeredName ?? (await getModelInfoAsync(id)).name;
     return name && name !== id ? name : id.split(":::")[1] || id;
   }
   if (id === "custom") {

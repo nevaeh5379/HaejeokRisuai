@@ -2,7 +2,12 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { v4 } from "uuid";
 import { getImageType } from "src/ts/media";
 
-import { getModelInfo, LLMFlags, LLMFormat } from "src/ts/model/modellist";
+import {
+  getModelInfo,
+  getModelInfoAsync,
+  LLMFlags,
+  LLMFormat,
+} from "src/ts/model/modellist";
 import { asBuffer } from "../../util/util";
 import {
   clearInlayCache,
@@ -428,7 +433,9 @@ export async function supportsInlayImage(): Promise<boolean> {
   }
   if (!targetId) return false;
   const preset = await sql.preset.read(targetId, "aiModel");
-  return getModelInfo(preset.aiModel).flags.includes(LLMFlags.hasImageInput);
+  return (await getModelInfoAsync(preset.aiModel)).flags.includes(
+    LLMFlags.hasImageInput,
+  );
 }
 
 export async function reencodeImage(img: Uint8Array) {

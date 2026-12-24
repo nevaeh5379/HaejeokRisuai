@@ -341,8 +341,8 @@
             if (targetModelTab !== 'provider') providerModelRole = targetModelTab
         }
     })
-    let modelInfo = $derived(getModelInfo(activePreset.aiModel))
-    let subModelInfo = $derived(getModelInfo(activePreset.subModel))
+    let modelInfo = $derived(getModelInfo(activePreset.aiModel, { preset: activePreset }))
+    let subModelInfo = $derived(getModelInfo(activePreset.subModel, { preset: activePreset }))
     let configuredModelIds = $derived(collectConfiguredModelIds(
         activePreset.aiModel,
         activePreset.subModel,

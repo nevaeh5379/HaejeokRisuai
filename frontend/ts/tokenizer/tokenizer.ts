@@ -175,19 +175,21 @@ function resolveServerTiktokenEncoding(
 
 export async function getServerTiktokenEncoding(): Promise<TokenizerEncoding | null> {
   const sql = await getSqlStorage();
-  const [preset, customTokenizer] = await Promise.all([
+  const [preset, settings] = await Promise.all([
     readActivePresetProjection(sql, ["aiModel", "currentPluginProvider"]),
-    sql.setting.get("customTokenizer"),
+    sql.setting.getMany(["customTokenizer", "customModels"]),
   ]);
   const aiModel = preset?.aiModel ?? "";
   const currentPluginProvider = preset?.currentPluginProvider ?? "";
-  const modelInfo = getModelInfo(aiModel);
+  const modelInfo = getModelInfo(aiModel, {
+    customModels: settings.customModels,
+  });
   const pluginTokenizer = resolvePluginTokenizer(currentPluginProvider);
   return resolveServerTiktokenEncoding(
     modelInfo,
     pluginTokenizer,
     aiModel,
-    customTokenizer ?? "",
+    settings.customTokenizer ?? "",
   );
 }
 
@@ -296,6 +298,7 @@ async function readTokenizerContext(
       "customTokenizer",
       "googleClaudeTokenizing",
       "useTokenizerCaching",
+      "customModels",
     ]),
   ]);
   const aiModel = preset?.aiModel ?? "";
@@ -306,7 +309,9 @@ async function readTokenizerContext(
     customTokenizer: settings.customTokenizer ?? "",
     googleClaudeTokenizing: settings.googleClaudeTokenizing ?? false,
     useTokenizerCaching: settings.useTokenizerCaching ?? false,
-    modelInfo: getModelInfo(modelOverride ?? aiModel),
+    modelInfo: getModelInfo(modelOverride ?? aiModel, {
+      customModels: settings.customModels,
+    }),
     pluginTokenizer: resolvePluginTokenizer(currentPluginProvider),
   };
 }
@@ -515,11 +520,14 @@ const googleCloudTokenizedCache = new LRUMap<string, number>(128);
 
 async function tokenizeGoogleCloud(text: string) {
   const sql = await getSqlStorage();
-  const [preset, google] = await Promise.all([
+  const [preset, settings] = await Promise.all([
     readActivePresetProjection(sql, ["aiModel"]),
-    sql.setting.get("google"),
+    sql.setting.getMany(["google", "customModels"]),
   ]);
-  const model = getModelInfo(preset?.aiModel ?? "");
+  const model = getModelInfo(preset?.aiModel ?? "", {
+    customModels: settings.customModels,
+  });
+  const google = settings.google;
   const cacheKey = text + model.internalID;
 
   const cachedCount = googleCloudTokenizedCache.get(cacheKey);

@@ -78,12 +78,14 @@
         models.push({
           id: cm.id,
           name: cm.name || "Custom Model",
+          shortName: cm.name || "Custom Model",
           fullName: `Custom: ${cm.name || cm.id}`,
+          internalID: cm.internalId || cm.name || cm.id,
           provider: LLMProvider.AsIs,
-          flags: [],
-          format: LLMFormat.OpenAICompatible,
+          flags: cm.flags ?? [],
+          format: cm.format ?? LLMFormat.OpenAICompatible,
           parameters: [],
-          tokenizer: LLMTokenizer.Unknown,
+          tokenizer: cm.tokenizer ?? LLMTokenizer.Unknown,
           recommended: true
         });
       }
@@ -120,7 +122,7 @@
   }
 
   function isCustomOrPlugin(model: LLMModel): boolean {
-    return model.id.startsWith('custom') || model.id.startsWith('plugin') || model.provider === LLMProvider.AsIs;
+    return model.id.startsWith('xcustom:::') || model.id.startsWith('custom') || model.id.startsWith('plugin') || model.provider === LLMProvider.AsIs;
   }
 
   /**

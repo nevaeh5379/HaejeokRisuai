@@ -108,7 +108,8 @@ function getFrontendCbsEngine(): CbsEngine {
     getModuleLorebooks: (): readonly CbsLoreBook[] =>
       currentParserModuleLorebooks(),
     getSelectedCharID: () => get(selectedCharID),
-    getModelInfo: (model) => getModelInfo(model),
+    getModelInfo: (model) =>
+      getModelInfo(model, { preset: currentParserPreset() }),
     callInternalFunction: () => "",
     getTriggerId: () => get(CurrentTriggerIdStore),
     getScreenWidth: () =>
