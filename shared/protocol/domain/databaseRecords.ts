@@ -116,12 +116,22 @@ export type Message = {
   isComment?: boolean;
 }
 
+export type ContextTokenBreakdown = {
+  prompt: number;
+  persona: number;
+  description: number;
+  lorebook: number;
+  memory: number;
+  chat: number;
+};
+
 export type MessageGenerationInfo = {
   model?: string;
   generationId?: string;
   inputTokens?: number;
   outputTokens?: number;
   maxContext?: number;
+  contextBreakdown?: ContextTokenBreakdown;
   stageTiming?: {
     stage1?: number;
     stage2?: number;

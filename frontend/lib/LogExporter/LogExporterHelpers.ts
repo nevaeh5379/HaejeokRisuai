@@ -42,6 +42,16 @@ const generationInfoSchema = z.object({
   inputTokens: z.number().optional(),
   outputTokens: z.number().optional(),
   maxContext: z.number().optional(),
+  contextBreakdown: z
+    .object({
+      prompt: z.number(),
+      persona: z.number(),
+      description: z.number(),
+      lorebook: z.number(),
+      memory: z.number(),
+      chat: z.number(),
+    })
+    .optional(),
   stageTiming: z
     .object({
       stage1: z.number().optional(),
