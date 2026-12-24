@@ -42,6 +42,7 @@
   } from "src/ts/storage/sql/chatMemoryControl";
   import {
     coldStorageHeader,
+    loadChatMessages,
     preLoadChat,
   } from "src/ts/process/coldstorage/coldstorage.svelte";
   import { chatTabsStore, navigateToChatTab } from "src/ts/chat/chatTabs.svelte";
@@ -52,7 +53,6 @@
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { getCharImage } from "../../ts/character/image";
   import { createCharacterParseFields } from "../../ts/character/convert";
-  import { sleep } from "../../ts/util/util";
   import { getActiveOnboarding, isOnboardingPending } from "src/ts/character/onboarding";
   import {
     getNextFirstMessageIndex,
@@ -443,14 +443,16 @@
       await tick();
       chatsInstance?.scrollToLatestMessage();
     }
-    await preLoadChat({ full: true });
-    messagesQuery.refresh();
     const activeChat = currentChatSession;
     if (!activeChat) return;
+    const connectionOpen = $ConnectionOpenStore;
     const [activePersonaName, fullMessages] = await Promise.all([
-      loadActivePersona().then((persona) => persona?.name ?? "User"),
-      loadFullMessagesIfPaged(activeChat.id, currentChat, hasOlderMessages),
+      connectionOpen
+        ? loadActivePersona().then((persona) => persona?.name ?? "User")
+        : "User",
+      loadChatMessages(activeChat.id, "full"),
     ]);
+    if (currentChatSession?.id !== activeChat.id) return;
     const result = await prepareSendPayload({
       messageInput,
       fileInput,
@@ -461,7 +463,7 @@
       selectedChatIndex,
       activePersonaName,
       useSayNothing: appSettings.useSayNothing,
-      connectionOpen: $ConnectionOpenStore,
+      connectionOpen,
       refreshMessages: messagesQuery.refresh,
     });
     messageInput = result.messageInput;
@@ -471,7 +473,7 @@
     if (result.appendedUserMessage) {
       await saveChatMessage(activeChat.id, result.appendedUserMessage);
     }
-    await sleep(10);
+    if (activeSelection.chatId !== activeChat.id) return;
     await sendChatMain(continueResponse);
   }
 
