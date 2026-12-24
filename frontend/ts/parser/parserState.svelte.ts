@@ -458,6 +458,29 @@ export type ParserContextSnapshot = {
  *
  * @returns Snapshot of the current context. 현재 컨텍스트의 스냅샷.
  */
+/**
+ * Swaps only `activeParserUserName` and returns the previous value so hot
+ * per-call `{ userName }` overrides avoid allocating snapshot/override objects.
+ * `activeParserUserName`만 교체하고 이전 값을 반환해, 호출별 `{ userName }`
+ * 재정의 시 스냅샷·재정의 객체 할당을 피함.
+ *
+ * @param userName - New active user name override or `undefined`. 새 활성 사용자 이름 또는 `undefined`.
+ * @returns Previous `activeParserUserName` value. 이전 `activeParserUserName` 값.
+ */
+export function swapParserUserName(
+  userName: string | undefined,
+): string | undefined {
+  const prev = activeParserUserName;
+  activeParserUserName = userName;
+  return prev;
+}
+
+/**
+ * Captures the current parser context fields into a snapshot.
+ * 현재 파서 컨텍스트 필드를 스냅샷으로 캡처함.
+ *
+ * @returns Context snapshot. 컨텍스트 스냅샷.
+ */
 export function snapshotParserContext(): ParserContextSnapshot {
   return {
     settings: activeParserSettings,

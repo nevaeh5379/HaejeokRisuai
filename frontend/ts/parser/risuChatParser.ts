@@ -11,6 +11,7 @@ import {
   parseEachArrayCached,
   renderEachTemplate,
 } from "./cbsFastPath";
+import { tryExecCompiledEach, type CbsVmContext } from "./cbsVm";
 import {
   blockEndMatcher,
   blockStartMatcher,
@@ -26,6 +27,7 @@ import {
   overrideParserContext,
   restoreParserContext,
   snapshotParserContext,
+  swapParserUserName,
   type CbsConditions,
   type ParserModuleLorebooks,
   type ParserModules,
@@ -99,6 +101,7 @@ type ParseSession = {
   pureModeDepth: number;
   blockStack: (BlockStartResult | undefined)[] | null;
   tempVar: { [key: string]: string };
+  vmCtx: CbsVmContext | null;
   functions: Map<string, FunctionBlock> | null;
   arg: RisuChatParserArg;
   chatID: number;
@@ -214,6 +217,7 @@ function createSession(
     pureModeDepth: 0,
     blockStack: null,
     tempVar: {},
+    vmCtx: null,
     functions: arg.functions ?? null,
     arg,
     chatID: arg.chatID ?? -1,
@@ -262,6 +266,8 @@ function appendChunk(session: ParseSession, chunk: string): void {
  * @param session - Parse session. 파싱 세션.
  * @returns Matcher context. 매처 컨텍스트.
  */
+const EMPTY_CBS_CONDITIONS: CbsConditions = {};
+
 function buildMatcherObj(
   session: ParseSession,
 ): RisuMatcherObj & { getNested: () => string[] } {
@@ -279,7 +285,7 @@ function buildMatcherObj(
     role: arg.role,
     runVar: arg.runVar ?? false,
     consistantChar: arg.consistantChar ?? false,
-    cbsConditions: arg.cbsConditions ?? {},
+    cbsConditions: arg.cbsConditions ?? EMPTY_CBS_CONDITIONS,
     chatTarget: arg.chatTarget,
     triggerId: arg.triggerId,
     callStack: arg.callStack,
@@ -476,17 +482,67 @@ function pushEachStream(
 }
 
 /**
- * Expands an `#each` block body across every array entry, streaming multi-item
- * loops one iteration at a time to keep peak memory minimal on low-RAM devices.
- * `#each` 블록 본체를 배열의 모든 항목에 대해 확장하며, 다중 항목 루프는
- * 저메모리 기기에서 피크 메모리를 최소화하도록 한 반복씩 스트리밍함.
+ * Returns or lazily creates the per-session VM context used to execute
+ * compiled `#each` bodies without global state retention.
+ * 전역 상태를 남기지 않고 컴파일된 `#each` 본문을 실행하는 세션별 VM 컨텍스트를
+ * 반환하거나 지연 생성함.
  *
  * @param session - Parse session. 파싱 세션.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
+ * @returns Per-session VM context. 세션별 VM 컨텍스트.
+ */
+function runNestedFallback(
+  parentSession: ParseSession,
+  matcherObj: RisuMatcherObj,
+  text: string,
+): string {
+  const subSession = createSession(
+    text,
+    parentSession.arg,
+    parentSession.chara,
+  );
+  subSession.tempVar = parentSession.tempVar;
+  subSession.functions = parentSession.functions;
+  subSession.vmCtx = parentSession.vmCtx;
+  runLoop(subSession, matcherObj);
+  parentSession.tempVar = subSession.tempVar;
+  parentSession.functions = subSession.functions;
+  return assembleResult(subSession);
+}
+
+function getOrCreateVmCtx(
+  session: ParseSession,
+  matcherObj: RisuMatcherObj,
+): CbsVmContext {
+  if (session.vmCtx !== null) return session.vmCtx;
+  const ctx: CbsVmContext = {
+    tempVar: session.tempVar,
+    matcherObj,
+    compiledBlocks: new Map(),
+    slotOnlyArrayCache: new Map(),
+    slots: {},
+    fallbackParse: (text: string) =>
+      runNestedFallback(session, matcherObj, text),
+  };
+  session.vmCtx = ctx;
+  return ctx;
+}
+
+/**
+ * Expands an `#each` block body across every array entry, preferring the
+ * per-session IR compiler/VM and falling back to streaming expansion for
+ * unsupported syntax.
+ * `#each` 블록 본체를 배열의 모든 항목에 대해 확장하며, 세션별 IR 컴파일러·VM을
+ * 우선 사용하고 미지원 문법은 스트리밍 확장으로 폴백함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
  * @param blockType - Each block result. each 블록 결과.
  * @param matchResult - Processed block body. 처리된 블록 본문.
  */
 function expandEachBlock(
   session: ParseSession,
+  matcherObj: RisuMatcherObj,
   blockType: BlockStartResult,
   matchResult: string,
 ): void {
@@ -507,14 +563,25 @@ function expandEachBlock(
   const array = parseEachArrayCached(arrayText);
   if (array.length === 0) return;
 
-  const slotToken = `{{slot::${sub}}}`;
-  if (array.length === 1 || matchResult === slotToken) {
-    const added = renderEachTemplate(matchResult, slotToken, array);
-    pushInputSource(session, blockType.mode === "keep" ? added : added.trim());
+  const keep = blockType.mode === "keep";
+  const vmCtx = getOrCreateVmCtx(session, matcherObj);
+  const compiledOut = tryExecCompiledEach(
+    { array, matchResult, slotName: sub, keep },
+    vmCtx,
+  );
+  if (compiledOut !== null) {
+    session.tempVar = vmCtx.tempVar;
+    appendChunk(session, compiledOut);
     return;
   }
 
-  const keep = blockType.mode === "keep";
+  const slotToken = `{{slot::${sub}}}`;
+  if (array.length === 1 || matchResult === slotToken) {
+    const added = renderEachTemplate(matchResult, slotToken, array);
+    pushInputSource(session, keep ? added : added.trim());
+    return;
+  }
+
   const hasSlot = matchResult.includes(slotToken);
   pushEachStream(session, {
     templateParts: hasSlot ? matchResult.split(slotToken) : null,
@@ -543,11 +610,12 @@ function expandEachBlock(
  */
 function appendBlockResult(
   session: ParseSession,
+  matcherObj: RisuMatcherObj,
   blockType: BlockStartResult,
   matchResult: string,
 ): void {
   if (blockType.type === "each" && blockType.type2) {
-    expandEachBlock(session, blockType, matchResult);
+    expandEachBlock(session, matcherObj, blockType, matchResult);
     return;
   }
   if (blockType.type === "function" && blockType.funcArg?.length) {
@@ -576,7 +644,10 @@ function appendBlockResult(
  *
  * @param session - Parse session. 파싱 세션.
  */
-function handleBlockEnd(session: ParseSession): void {
+function handleBlockEnd(
+  session: ParseSession,
+  matcherObj: RisuMatcherObj,
+): void {
   const depth = session.nested.length;
   const blockType = session.blockStack?.[depth];
   if (!blockType) return;
@@ -588,7 +659,12 @@ function handleBlockEnd(session: ParseSession): void {
   }
 
   const dat2 = session.nested.pop() ?? "";
-  appendBlockResult(session, blockType, blockEndMatcher(dat2, blockType));
+  appendBlockResult(
+    session,
+    matcherObj,
+    blockType,
+    blockEndMatcher(dat2, blockType),
+  );
 }
 
 /**
@@ -596,12 +672,17 @@ function handleBlockEnd(session: ParseSession): void {
  * 열린 블록 스택에 대한 `/` 닫기 문을 처리함.
  *
  * @param session - Parse session. 파싱 세션.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
  * @param dat - Closing statement content. 닫는 문의 내용.
  * @returns `true` when the statement was consumed. 문을 소비하면 `true`.
  */
-function handleSlashBlock(session: ParseSession, dat: string): boolean {
+function handleSlashBlock(
+  session: ParseSession,
+  matcherObj: RisuMatcherObj,
+  dat: string,
+): boolean {
   if (session.stackType[session.nested.length] === 5) {
-    handleBlockEnd(session);
+    handleBlockEnd(session, matcherObj);
     return true;
   }
   if (session.stackType[session.nested.length] === 6) {
@@ -697,7 +778,7 @@ function dispatchClosedTag(
     return;
   }
   if (firstCode === 47 /* '/' */ && dat.charCodeAt(1) !== 47) {
-    if (handleSlashBlock(session, dat)) return;
+    if (handleSlashBlock(session, matcherObj, dat)) return;
   }
   if (firstCode === 99 /* 'c' */ && dat.startsWith("call::")) {
     if (handleCallFunction(session, dat)) return;
@@ -1029,14 +1110,13 @@ function hasCharaObjectOverride(
   return chara !== undefined && chara !== null && typeof chara !== "string";
 }
 
-function hasParserContextOverrides(arg: RisuChatParserArg): boolean {
+function hasFullParserContextOverrides(arg: RisuChatParserArg): boolean {
   return (
     arg.db !== undefined ||
     arg.presetSettings !== undefined ||
     hasCharaObjectOverride(arg.chara) ||
     arg.chat !== undefined ||
     arg.messages !== undefined ||
-    arg.userName !== undefined ||
     arg.personaPrompt !== undefined ||
     arg.modules !== undefined ||
     arg.moduleLorebooks !== undefined
@@ -1056,8 +1136,16 @@ export function risuChatParser(
   arg: RisuChatParserArg = {},
 ): string {
   if (!da || !hasCbsMarkup(da)) return da;
-  if (!hasParserContextOverrides(arg)) {
-    return runRisuChatSession(da, arg);
+  if (!hasFullParserContextOverrides(arg)) {
+    if (arg.userName === undefined) {
+      return runRisuChatSession(da, arg);
+    }
+    const prevUserName = swapParserUserName(arg.userName);
+    try {
+      return runRisuChatSession(da, arg);
+    } finally {
+      swapParserUserName(prevUserName);
+    }
   }
   const snapshot = snapshotParserContext();
   overrideParserContext({
