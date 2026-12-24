@@ -142,6 +142,13 @@ const LUA_WRAPPER_PART_4 = `
     end
 end
 
+local function awaitIfPromise(val)
+    if type(val) == 'userdata' and val == Promise.resolve(val) then
+        return val:await()
+    end
+    return val
+end
+
 callListenMain = async(function(eventType, id, value, meta)
     local realValue = value
     local realMeta = json.decode(meta)
@@ -149,7 +156,7 @@ callListenMain = async(function(eventType, id, value, meta)
     if eventType == 'editDisplay' then
         local realValue = value
         for _, func in ipairs(editDisplayFuncs) do
-            local output = func(id, realValue, realMeta)
+            local output = awaitIfPromise(func(id, realValue, realMeta))
             local outputType = type(output)
             if outputType == 'string' then
                 realValue = output
@@ -164,7 +171,7 @@ callListenMain = async(function(eventType, id, value, meta)
 
     if eventType == 'editRequest' then
         for _, func in ipairs(editRequestFuncs) do
-            realValue = func(id, realValue, realMeta)
+            realValue = awaitIfPromise(func(id, realValue, realMeta))
         end
     end
 
@@ -172,13 +179,13 @@ callListenMain = async(function(eventType, id, value, meta)
 
 const LUA_WRAPPER_PART_5 = `    if eventType == 'editInput' then
         for _, func in ipairs(editInputFuncs) do
-            realValue = func(id, realValue, realMeta)
+            realValue = awaitIfPromise(func(id, realValue, realMeta))
         end
     end
 
     if eventType == 'editOutput' then
         for _, func in ipairs(editOutputFuncs) do
-            realValue = func(id, realValue, realMeta)
+            realValue = awaitIfPromise(func(id, realValue, realMeta))
         end
     end
 

@@ -116,12 +116,14 @@ function buildPositionById(
   msgs: Message[],
   existing: Message[],
   currentIds: Set<string>,
+  hasRemovals: boolean,
 ): Map<string, number> {
   const positionById = new Map<string, number>();
   const coversExisting =
     existing.length > 0 &&
     existing.every((item) => existingItemCovered(item, currentIds));
-  const source = coversExisting ? msgs : existing;
+  const useIncomingOrder = coversExisting || hasRemovals;
+  const source = useIncomingOrder ? msgs : existing;
   for (let index = 0; index < source.length; index++) {
     const id = source[index].chatId;
     if (id) positionById.set(id, index);
@@ -133,10 +135,15 @@ function buildMessageUpserts(
   msgs: Message[],
   positionById: Map<string, number>,
   existingLength: number,
+  useIncomingOrder: boolean,
 ): Array<{ message: Message; position: number }> {
   let nextPosition = existingLength;
-  return msgs.map((message) => {
+  return msgs.map((message, index) => {
     const id = (message.chatId ||= uuidv4());
+    if (useIncomingOrder) {
+      positionById.set(id, index);
+      return { message, position: index };
+    }
     let position = positionById.get(id);
     if (position === undefined) {
       position = nextPosition++;
@@ -156,15 +163,30 @@ export async function commitChatMessages(
   try {
     const storage = await getSqlStorage();
     const existing = await storage.message.list(chatId, { mode: "full" });
-    const positionById = buildPositionById(msgs, existing, currentIds);
-    const upserts = buildMessageUpserts(msgs, positionById, existing.length);
     const removedIds = previousMessageIds.filter((id) => !currentIds.has(id));
+    const hasRemovals = removedIds.length > 0;
+    const coversExisting =
+      existing.length > 0 &&
+      existing.every((item) => existingItemCovered(item, currentIds));
+    const useIncomingOrder = coversExisting || hasRemovals;
+    const positionById = buildPositionById(
+      msgs,
+      existing,
+      currentIds,
+      hasRemovals,
+    );
+    const upserts = buildMessageUpserts(
+      msgs,
+      positionById,
+      existing.length,
+      useIncomingOrder,
+    );
 
-    for (const { message, position } of upserts) {
-      await storage.message.save(chatId, { ...message, position });
-    }
     for (const removedId of removedIds) {
       await storage.message.delete(chatId, removedId);
+    }
+    for (const { message, position } of upserts) {
+      await storage.message.save(chatId, { ...message, position });
     }
   } catch (error) {
     console.error("[messagePersistence] Failed to commit messages:", error);

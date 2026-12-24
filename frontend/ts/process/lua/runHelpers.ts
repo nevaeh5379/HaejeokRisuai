@@ -161,7 +161,7 @@ export async function ensureEngineInitialized(
   if (code === engineState.code) return;
   engineState.engine?.global.close();
   engineState.cachedCallables?.clear();
-  engineState.code = code;
+  engineState.code = undefined;
   engineState.engine = await getLuaFactory().createEngine({
     injectObjects: true,
     enableProxy: false,

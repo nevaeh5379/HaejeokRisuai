@@ -16,20 +16,26 @@ import {
 import { runScripted } from "./index";
 import type { Chat } from "./types";
 
+const nullishOpt = <T extends z.ZodType>(schema: T) =>
+  schema
+    .nullable()
+    .transform((v) => v ?? undefined)
+    .optional();
+
 const rawTriggerEffectSchema = z.looseObject({
   type: z.string(),
-  code: z.string().optional(),
+  code: nullishOpt(z.string()),
 });
 
 const rawTriggerSchema = z.looseObject({
-  effect: z.array(rawTriggerEffectSchema).optional(),
-  lowLevelAccess: z.boolean().optional(),
-  subModel: z.string().optional(),
-  sourceModuleId: z.string().optional(),
-  sandboxOwnerModuleIds: z.array(z.string()).optional(),
-  sandboxGroupId: z.string().optional(),
-  sandboxInstanceId: z.string().optional(),
-  sandboxModuleIds: z.array(z.string()).optional(),
+  effect: nullishOpt(z.array(rawTriggerEffectSchema)),
+  lowLevelAccess: nullishOpt(z.boolean()),
+  subModel: nullishOpt(z.string()),
+  sourceModuleId: nullishOpt(z.string()),
+  sandboxOwnerModuleIds: nullishOpt(z.array(z.string())),
+  sandboxGroupId: nullishOpt(z.string()),
+  sandboxInstanceId: nullishOpt(z.string()),
+  sandboxModuleIds: nullishOpt(z.array(z.string())),
 });
 
 const luaChatMessageSchema = z.object({

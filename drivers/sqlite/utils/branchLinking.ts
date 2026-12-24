@@ -502,8 +502,85 @@ async function persistBranchLinksAndHeads(
 }
 
 /**
- * Links newly inserted messages to each chat's active branch and advances the head pointer.
- * 새로 삽입된 메시지를 각 채팅의 활성 브랜치에 연결하고 헤드 포인터를 전진시킨다.
+ * Inserts one unlinked message into the middle of an active branch right before
+ * `successorId`, re-parenting `successorId` to the inserted message without
+ * moving the branch head pointer.
+ * 미연결 메시지 하나를 활성 브랜치의 `successorId` 직전에 삽입하고,
+ * 브랜치 헤드 포인터를 이동하지 않은 채 `successorId`의 부모를 새 메시지로
+ * 재연결함.
+ */
+async function insertMidBranchLink(
+  trx: DbOrTrx,
+  chatId: string,
+  activeBranchId: string,
+  messageId: string,
+  successorId: string,
+): Promise<void> {
+  const successorLink = await trx
+    .selectFrom("chat.message_branch_links")
+    .select("parent_message_id")
+    .where("chat_id", "=", chatId)
+    .where("message_id", "=", successorId)
+    .executeTakeFirst();
+  const prevParentId = successorLink?.parent_message_id ?? null;
+
+  await trx
+    .insertInto("chat.message_branch_links")
+    .values({
+      chat_id: chatId,
+      message_id: messageId,
+      parent_message_id: prevParentId,
+      origin_branch_id: activeBranchId,
+    })
+    .onConflict((oc) => oc.columns(["chat_id", "message_id"]).doNothing())
+    .execute();
+
+  await trx
+    .updateTable("chat.message_branch_links")
+    .set({ parent_message_id: messageId })
+    .where("chat_id", "=", chatId)
+    .where("message_id", "=", successorId)
+    .execute();
+}
+
+/**
+ * Finds the earliest existing linked message in the chat whose `position` is
+ * greater than or equal to `targetPosition` (excluding `excludeId`), or `null`
+ * when the new message belongs at the tail of the active branch.
+ * 해당 채팅에서 `position`이 `targetPosition` 이상인 가장 앞선 기존 연결
+ * 메시지(`excludeId` 제외)를 찾으며, 활성 브랜치 끝에 추가해야 하면 `null`을
+ * 반환함.
+ */
+async function findBranchSuccessorId(
+  trx: DbOrTrx,
+  chatId: string,
+  targetPosition: number,
+  excludeId: string,
+): Promise<string | null> {
+  const row = await trx
+    .selectFrom("chat.messages as m")
+    .innerJoin("chat.message_branch_links as l", (join) =>
+      join
+        .onRef("l.chat_id", "=", "m.chat_id")
+        .onRef("l.message_id", "=", "m.id"),
+    )
+    .select("m.id")
+    .where("m.chat_id", "=", chatId)
+    .where("m.id", "!=", excludeId)
+    .where("m.position", ">=", targetPosition)
+    .orderBy("m.position", "asc")
+    .orderBy("m.id", "asc")
+    .executeTakeFirst();
+  return row?.id ?? null;
+}
+
+/**
+ * Links newly inserted messages to each chat's active branch, inserting in-place
+ * when a message's `position` precedes an existing linked message and otherwise
+ * appending to the branch head.
+ * 새로 삽입된 메시지를 각 채팅의 활성 브랜치에 연결하며, 메시지의 `position`이
+ * 기존 연결 메시지보다 앞설 때는 해당 위치에 삽입하고 그 외에는 브랜치 헤드에
+ * 추가한다.
  */
 export async function linkIncomingMessagesToActiveBranches(
   trx: DbOrTrx,
@@ -528,17 +605,42 @@ export async function linkIncomingMessagesToActiveBranches(
     const activeBranchId = activeBranchByChat.get(chatId);
     const branchKey = `${chatId}\0${activeBranchId}`;
     if (!activeBranchId || !headByBranchKey.has(branchKey)) continue;
-    appendChatIncomingLinks(
-      {
+
+    const tailItems: IncomingBranchMessage[] = [];
+    for (const item of items) {
+      if (existingLinkKeys.has(`${chatId}\0${item.id}`)) continue;
+      const successorId = await findBranchSuccessorId(
+        trx,
         chatId,
-        items,
-        activeBranchId,
-        initialHeadId: headByBranchKey.get(branchKey) ?? null,
-        existingLinkKeys,
-      },
-      newLinks,
-      insertedSummaries,
-    );
+        item.position,
+        item.id,
+      );
+      if (successorId) {
+        await insertMidBranchLink(
+          trx,
+          chatId,
+          activeBranchId,
+          item.id,
+          successorId,
+        );
+      } else {
+        tailItems.push(item);
+      }
+    }
+
+    if (tailItems.length > 0) {
+      appendChatIncomingLinks(
+        {
+          chatId,
+          items: tailItems,
+          activeBranchId,
+          initialHeadId: headByBranchKey.get(branchKey) ?? null,
+          existingLinkKeys,
+        },
+        newLinks,
+        insertedSummaries,
+      );
+    }
   }
 
   await persistBranchLinksAndHeads(trx, incoming, newLinks, insertedSummaries);

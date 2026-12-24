@@ -4,12 +4,20 @@ import type { ScriptingApiDefinition } from "../../types";
 
 const logger = getLogger(["haejeok", "lua", "chat"]);
 
-const fullChatSchema = z.array(
-  z.object({
-    role: z.enum(["user", "char"]),
-    data: z.string(),
-  }),
-);
+const fullChatItemSchema = z.object({
+  role: z
+    .string()
+    .transform((role): "user" | "char" => (role === "user" ? "user" : "char")),
+  data: z.string(),
+});
+
+const fullChatSchema = z.union([
+  z.array(fullChatItemSchema),
+  z
+    .record(z.string(), z.unknown())
+    .refine((obj) => Object.keys(obj).length === 0)
+    .transform((): Array<{ role: "user" | "char"; data: string }> => []),
+]);
 
 /**
  * Scripting API definition for `setFullChatMain`.
