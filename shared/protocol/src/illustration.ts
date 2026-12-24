@@ -744,7 +744,7 @@ function advanceLine(text: string, index: number): number {
 }
 
 function scanFenceLine(text: string, index: number, scan: MarkerScan): number {
-  if (index !== 0 && text[index - 1] !== "\n") return -1;
+  if (index !== 0 && text[index - 1] !== "\n") return 0;
   const line = text.slice(index, index + lineLength(text, index));
   const fenced = /^( {0,3})(`{3,}|~{3,})/.exec(line);
   if (fenced) {
@@ -761,15 +761,15 @@ function scanFenceLine(text: string, index: number, scan: MarkerScan): number {
   }
   return scan.fence || /^( {4}|\t)/.test(line)
     ? advanceLine(text, index)
-    : -1;
+    : 0;
 }
 
 function scanInline(text: string, index: number, scan: MarkerScan): number {
   if (text[index] !== "`" || (index !== 0 && text[index - 1] === "\\")) {
-    return -1;
+    return 0;
   }
   const opening = /^`+/.exec(text.slice(index));
-  if (!opening) return -1;
+  if (!opening) return 0;
   const run = opening[0].length;
   if (scan.inline === run) scan.inline = 0;
   else if (!scan.inline) {
@@ -787,7 +787,7 @@ function scanInline(text: string, index: number, scan: MarkerScan): number {
 }
 
 function scanTag(text: string, index: number, scan: MarkerScan): number {
-  if (scan.inline) return -1;
+  if (scan.inline) return 0;
   const tag =
     /^<(\/)?(thoughts?|think|analysis|reasoning|pre|code)\b[^>]*>/i.exec(
       text.slice(index),
@@ -803,7 +803,7 @@ function scanTag(text: string, index: number, scan: MarkerScan): number {
     !text.startsWith("<Illustration>", index) ||
     (index !== 0 && text[index - 1] === "\\")
   ) {
-    return -1;
+    return 0;
   }
   scan.positions.push(index);
   return "<Illustration>".length;
