@@ -16,6 +16,7 @@ import type {
   triggerscript,
 } from "../../../../shared/protocol/domain/triggers.ts";
 import { getRecordItem } from "./triggerJson";
+import type { ScriptParserContext } from "./scriptExecution";
 
 export type TriggerChat = ChatFields & { message: Message[] };
 export type TriggerCharacter = CharacterFields | character;
@@ -24,6 +25,7 @@ export type TriggerStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 export type TriggerRunArg = {
   chat: TriggerChat;
   target?: ChatVarTarget;
+  parserContext?: ScriptParserContext;
   recursiveCount?: number;
   additonalSysPrompt?: additonalSysPrompt;
   stopSending?: boolean;
@@ -123,6 +125,7 @@ export class TriggerRuntime {
       chatTarget: this.target,
       authorNoteContent: this.authorNoteContent,
       triggerId: this.arg.triggerId,
+      ...this.arg.parserContext,
     });
   }
 
