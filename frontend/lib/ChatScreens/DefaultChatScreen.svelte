@@ -143,15 +143,22 @@
   });
   let messagesReady = $derived(messagesQuery.data?.chatId === activeSelection.chatId);
   let messagePage = $derived(messagesReady && messagesQuery.data ? messagesQuery.data.page : EMPTY_MESSAGE_PAGE);
-  $effect(() => {
-    syncActiveParserRoom({ character: currentCharacter, chat: currentChatSession, messages: messagePage.messages, messageOffset: messagePage.offset });
-  });
-  $effect(() => () => { syncActiveParserRoom(null); });
   const activePresetQuery = createSqlQuery({ domains: ["preset"], query: readActivePreset });
   const activePreset = $derived({ subModel: activePresetQuery.data?.subModel ?? "", autoSuggestClean: activePresetQuery.data?.autoSuggestClean ?? true });
   const presetMetaQuery = createSqlQuery({ domains: ["preset"], query: readActivePresetId });
   const userPersonaQuery = createSqlQuery({ domains: ["persona", "chat"], query: readUserPersona, cache: userPersonaSqlCache() });
   let userPersonaReady = $derived(userPersonaQuery.data?.chatId === activeSelection.chatId);
+  $effect(() => {
+    syncActiveParserRoom({
+      character: currentCharacter,
+      chat: currentChatSession,
+      messages: messagePage.messages,
+      messageOffset: messagePage.offset,
+      userName: userPersonaReady ? userPersonaQuery.data?.currentUsername : undefined,
+      personaPrompt: userPersonaReady ? userPersonaQuery.data?.personaPrompt : undefined,
+    });
+  });
+  $effect(() => () => { syncActiveParserRoom(null); });
 
   let lowSpecMode = $derived(appSettings.lowSpecMode === true);
   const loadPlaygroundMenu = () =>

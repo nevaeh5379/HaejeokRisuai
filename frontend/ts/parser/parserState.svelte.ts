@@ -60,27 +60,41 @@ export type ParserModuleLorebooks = Awaited<
   ReturnType<typeof getModuleLorebooks>
 >;
 
+type ParserContextFrame = {
+  userName?: string;
+  personaPrompt?: string;
+  modules?: ParserModules;
+  moduleLorebooks?: ParserModuleLorebooks;
+};
+
+const EMPTY_PARSER_MODULES: ParserModules = [];
+const EMPTY_PARSER_MODULE_LOREBOOKS: ParserModuleLorebooks = [];
+
 let activeParserSettings: ParserSettingsView | undefined;
 let activeParserPreset: PresetSettings | undefined;
 let activeParserCharacter: CharacterRuntimeFields | null = null;
 let activeParserChat: ChatFields | ActiveChatView | undefined;
 let activeParserMessages: Message[] | undefined;
-let activeParserUserName = "User";
-let activeParserPersonaPrompt = "";
-let activeParserModules: ParserModules = [];
-let activeParserModuleLorebooks: ParserModuleLorebooks = [];
+let activeParserUserName: string | undefined;
+let activeParserPersonaPrompt: string | undefined;
+let activeParserModules: ParserModules | undefined;
+let activeParserModuleLorebooks: ParserModuleLorebooks | undefined;
+const activeParserContextFrames: ParserContextFrame[] = [];
 let syncedActiveCharacter = $state.raw<
   CharacterRuntimeFields | undefined
 >(undefined);
 let syncedActiveChat = $state.raw<ActiveChatView | undefined>(undefined);
+let syncedActiveUserName = $state.raw<string | undefined>(undefined);
+let syncedActivePersonaPrompt = $state.raw<string | undefined>(undefined);
 
 /**
  * Publishes the active chat screen's already-loaded character, chat metadata,
- * and message list to the CBS parser without issuing duplicate SQL queries.
- * Pass `null` when the chat screen unmounts to release references.
- * 채팅 화면이 이미 불러온 활성 캐릭터, 채팅 메타데이터, 메시지 목록을 중복 SQL
- * 쿼리 없이 CBS 파서에 공유함. 채팅 화면이 언마운트될 때 `null`을 전달해
- * 참조를 해제함.
+ * message list, and active persona fields to the CBS parser without issuing
+ * duplicate SQL queries. Pass `null` when the chat screen unmounts to release
+ * references.
+ * 채팅 화면이 이미 불러온 활성 캐릭터, 채팅 메타데이터, 메시지 목록, 활성
+ * 페르소나 필드를 중복 SQL 쿼리 없이 CBS 파서에 공유함. 채팅 화면이 언마운트될
+ * 때 `null`을 전달해 참조를 해제함.
  *
  * @param room - Active room snapshot or `null` to clear. 활성 방 스냅샷 또는 해제용 `null`.
  */
@@ -90,11 +104,15 @@ export function syncActiveParserRoom(
     chat?: ChatFields | null;
     messages?: Message[] | null;
     messageOffset?: number;
+    userName?: string | null;
+    personaPrompt?: string | null;
   } | null,
 ): void {
   if (!room) {
     syncedActiveCharacter = undefined;
     syncedActiveChat = undefined;
+    syncedActiveUserName = undefined;
+    syncedActivePersonaPrompt = undefined;
     return;
   }
   syncedActiveCharacter = room.character ?? undefined;
@@ -105,6 +123,8 @@ export function syncActiveParserRoom(
         messageOffset: room.messageOffset ?? 0,
       }
     : undefined;
+  syncedActiveUserName = room.userName ?? undefined;
+  syncedActivePersonaPrompt = room.personaPrompt ?? undefined;
 }
 
 /**
@@ -310,41 +330,45 @@ export function currentParserPreset(): PresetSettings {
 }
 
 /**
+ * Finds the most recently pushed context frame value for a given field.
+ * 주어진 필드에 대해 가장 최근에 푸시된 컨텍스트 프레임 값을 찾음.
+ *
+ * @param key - Context frame field key. 컨텍스트 프레임 필드 키.
+ * @returns Latest defined field value, or `undefined` when absent. 가장 최근의 정의된 필드 값이며 없으면 `undefined`.
+ */
+function findLatestFrameField<K extends keyof ParserContextFrame>(
+  key: K,
+): ParserContextFrame[K] {
+  for (let i = activeParserContextFrames.length - 1; i >= 0; i--) {
+    const value = activeParserContextFrames[i][key];
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
+/**
  * Runs an async parser callback with an explicit context snapshot.
+ * Tracks active frames per invocation so overlapping async calls completing
+ * out of order never leak stale values into module state.
  * 명시적 컨텍스트 스냅샷으로 비동기 파서 콜백을 실행함.
+ * 호출별 활성 프레임을 추적하므로 겹치는 비동기 호출이 역순으로 종료되어도
+ * 오래된 값이 모듈 상태에 잔류하지 않음.
  *
  * @param context - Context fields to override. 재정의할 컨텍스트 필드.
  * @param fn - Async callback to run. 실행할 비동기 콜백.
  * @returns Callback result. 콜백의 반환값.
  */
 export async function withParserContext<T>(
-  context: {
-    userName?: string;
-    personaPrompt?: string;
-    modules?: ParserModules;
-    moduleLorebooks?: ParserModuleLorebooks;
-  },
+  context: ParserContextFrame,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const previousUserName = activeParserUserName;
-  const previousPersonaPrompt = activeParserPersonaPrompt;
-  const previousModules = activeParserModules;
-  const previousModuleLorebooks = activeParserModuleLorebooks;
-  if (context.userName !== undefined) activeParserUserName = context.userName;
-  if (context.personaPrompt !== undefined) {
-    activeParserPersonaPrompt = context.personaPrompt;
-  }
-  if (context.modules !== undefined) activeParserModules = context.modules;
-  if (context.moduleLorebooks !== undefined) {
-    activeParserModuleLorebooks = context.moduleLorebooks;
-  }
+  const frame: ParserContextFrame = { ...context };
+  activeParserContextFrames.push(frame);
   try {
     return await fn();
   } finally {
-    activeParserUserName = previousUserName;
-    activeParserPersonaPrompt = previousPersonaPrompt;
-    activeParserModules = previousModules;
-    activeParserModuleLorebooks = previousModuleLorebooks;
+    const index = activeParserContextFrames.lastIndexOf(frame);
+    if (index !== -1) activeParserContextFrames.splice(index, 1);
   }
 }
 
@@ -422,10 +446,10 @@ export type ParserContextSnapshot = {
   character: CharacterRuntimeFields | null;
   chat: ChatFields | ActiveChatView | undefined;
   messages: Message[] | undefined;
-  userName: string;
-  personaPrompt: string;
-  modules: ParserModules;
-  moduleLorebooks: ParserModuleLorebooks;
+  userName: string | undefined;
+  personaPrompt: string | undefined;
+  modules: ParserModules | undefined;
+  moduleLorebooks: ParserModuleLorebooks | undefined;
 };
 
 /**
@@ -531,7 +555,12 @@ export function currentParserCharacter(): CharacterRuntimeFields | null {
  * @returns User name. 사용자 이름.
  */
 export function currentParserUserName(): string {
-  return activeParserUserName;
+  return (
+    activeParserUserName ??
+    findLatestFrameField("userName") ??
+    syncedActiveUserName ??
+    "User"
+  );
 }
 
 /**
@@ -551,7 +580,12 @@ export function currentParserMessages(): Message[] | undefined {
  * @returns Persona prompt. 페르소나 프롬프트.
  */
 export function currentParserPersonaPrompt(): string {
-  return activeParserPersonaPrompt;
+  return (
+    activeParserPersonaPrompt ??
+    findLatestFrameField("personaPrompt") ??
+    syncedActivePersonaPrompt ??
+    ""
+  );
 }
 
 /**
@@ -561,7 +595,11 @@ export function currentParserPersonaPrompt(): string {
  * @returns Modules. 모듈 목록.
  */
 export function currentParserModules(): ParserModules {
-  return activeParserModules;
+  return (
+    activeParserModules ??
+    findLatestFrameField("modules") ??
+    EMPTY_PARSER_MODULES
+  );
 }
 
 /**
@@ -571,7 +609,11 @@ export function currentParserModules(): ParserModules {
  * @returns Module lorebooks. 모듈 북마크 목록.
  */
 export function currentParserModuleLorebooks(): ParserModuleLorebooks {
-  return activeParserModuleLorebooks;
+  return (
+    activeParserModuleLorebooks ??
+    findLatestFrameField("moduleLorebooks") ??
+    EMPTY_PARSER_MODULE_LOREBOOKS
+  );
 }
 
 export type AssetPathEntry = {

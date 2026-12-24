@@ -21,6 +21,7 @@ import {
 export interface CachedUserPersona {
   chatId: string | null;
   currentUsername: string;
+  personaPrompt: string;
   userIconPortrait: boolean;
   userIcon: string;
 }

@@ -478,8 +478,9 @@ export async function parseOnboardingHTML(
     getModules(char),
   ]);
   const moduleLorebooks = modules.flatMap((module) => module.lorebook ?? []);
+  const context = { userName, personaPrompt, modules, moduleLorebooks };
   return withParserContext(
-    { userName, personaPrompt, modules, moduleLorebooks },
+    context,
     async () => {
       let parsed = await parseAdditionalAssets(data, {
         char,
@@ -487,7 +488,12 @@ export async function parseOnboardingHTML(
         chatId: -1,
         settings,
       });
-      parsed = risuChatParser(parsed, { chara: char, chatTarget, db: settings });
+      parsed = risuChatParser(parsed, {
+        chara: char,
+        chatTarget,
+        db: settings,
+        ...context,
+      });
       parsed = await parseInlayAssets(parsed, settings);
       parsed = encodeStyle(parsed);
       return trimMarkdown(parsed, onboardingPurifyConfig, settings);

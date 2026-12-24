@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { parseArray, parseDict } from "src/ts/parser/cbsMatcher";
 import { risuChatParser } from "src/ts/parser/risuChatParser";
 import { findKeyValue } from "src/ts/util/util";
-import { currentCbsSettings } from "src/ts/parser/parserState.svelte";
+import {
+  currentCbsSettings,
+  currentParserPersonaPrompt,
+  currentParserUserName,
+  syncActiveParserRoom,
+  withParserContext,
+} from "src/ts/parser/parserState.svelte";
 import { substituteCalcVars } from "src/ts/cbs/calcVars";
 
 describe("risuChatParser chunk-scanned stack parser", () => {
@@ -109,5 +115,75 @@ describe("CBS hot-path helpers", () => {
     expect(risuChatParser('{{dictelement::{"name":"John"}::name}}')).toBe(
       "John",
     );
+  });
+});
+
+describe("CBS active persona and async parser context", () => {
+  it("resolves {{user}} and {{persona}} from synced room state and updates on persona switch", () => {
+    try {
+      syncActiveParserRoom({
+        userName: "John",
+        personaPrompt: "Brave traveler",
+      });
+      expect(risuChatParser("{{user}} - {{persona}}")).toBe(
+        "John - Brave traveler",
+      );
+
+      // Explicit per-call override takes precedence without leaking.
+      expect(risuChatParser("{{user}}", { userName: "Override" })).toBe(
+        "Override",
+      );
+      expect(risuChatParser("{{user}}")).toBe("John");
+
+      // Switching persona immediately reflects in subsequent parses.
+      syncActiveParserRoom({
+        userName: "Jane",
+        personaPrompt: "Quiet scholar",
+      });
+      expect(risuChatParser("{{user}} - {{persona}}")).toBe(
+        "Jane - Quiet scholar",
+      );
+    } finally {
+      syncActiveParserRoom(null);
+    }
+
+    expect(currentParserUserName()).toBe("User");
+    expect(currentParserPersonaPrompt()).toBe("");
+  });
+
+  it("does not leak active userName when overlapping withParserContext calls finish out of order", async () => {
+    let finishA: (() => void) | undefined;
+    let finishB: (() => void) | undefined;
+
+    const jobA = withParserContext(
+      { userName: "Luna", personaPrompt: "Prompt A" },
+      () =>
+        new Promise<void>((resolve) => {
+          finishA = resolve;
+        }),
+    );
+    const jobB = withParserContext(
+      { userName: "Stella", personaPrompt: "Prompt B" },
+      () =>
+        new Promise<void>((resolve) => {
+          finishB = resolve;
+        }),
+    );
+
+    expect(currentParserUserName()).toBe("Stella");
+    expect(currentParserPersonaPrompt()).toBe("Prompt B");
+
+    // Finish A before B (A+, B+, A-, B-): B remains active while running.
+    finishA?.();
+    await jobA;
+    expect(currentParserUserName()).toBe("Stella");
+    expect(currentParserPersonaPrompt()).toBe("Prompt B");
+
+    // Finish B: no stale context leaks into module state.
+    finishB?.();
+    await jobB;
+    expect(currentParserUserName()).toBe("User");
+    expect(currentParserPersonaPrompt()).toBe("");
+    expect(risuChatParser("{{user}}")).toBe("User");
   });
 });
