@@ -16,6 +16,7 @@
     import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
     import { getModelInfo } from "src/ts/model/modellist";
     import { buildModuleRootItems, filterModuleRootItems, MODULE_CATALOG_KEYS, type ModuleCatalogEntry } from "./moduleRootItems";
+    import { isMcpModule } from "./moduleStorage";
 
     async function updateActiveCharacter(patch: CharacterUpdate, storage?: ISqlStorage) {
         const chaId = activeSelection.chaId;
@@ -37,6 +38,7 @@
     }
 
     let { close = () => {}, alertMode = false }: Props = $props();
+    let activeTab = $state<"modules" | "mcp">("modules");
     let moduleSearch = $state('')
     const moduleSubModelKeys = ["enableModuleSubModel"] as const;
     const settingsQuery = createSqlQuery({
@@ -95,7 +97,9 @@
             return { character, chat };
         },
     });
-    let modules = $derived(moduleQuery.data?.catalog ?? [])
+    let allCatalog = $derived(moduleQuery.data?.catalog ?? [])
+    let modules = $derived(allCatalog.filter((entry) => !isMcpModule(entry)))
+    let mcps = $derived(allCatalog.filter(isMcpModule))
     let enabledModules = $derived(moduleQuery.data?.enabledModules ?? [])
     let folders = $derived(moduleQuery.data?.folders ?? [])
     let currentCharacter = $derived(charChatQuery.data?.character ?? null)
@@ -120,7 +124,16 @@
         }
     }
 
-    let displayItems = $derived(filterModuleRootItems(rootItems, moduleSearch.trim().toLowerCase()))
+    let normalizedSearch = $derived(moduleSearch.trim().toLowerCase())
+    let displayItems = $derived(filterModuleRootItems(rootItems, normalizedSearch))
+    let displayMcps = $derived.by(() => {
+        if (!normalizedSearch) return mcps;
+        return mcps.filter((entry) =>
+            entry.name.toLowerCase().includes(normalizedSearch) ||
+            entry.description.toLowerCase().includes(normalizedSearch) ||
+            (entry.mcp?.url.toLowerCase().includes(normalizedSearch) ?? false),
+        );
+    })
 
     /**
      * Picks the CSS class for the enable button based on current chat/character membership.
@@ -142,7 +155,7 @@
 <div class="fixed top-0 left-0 w-full h-full z-[1000] bg-black/50 flex justify-center items-center">
     <div class="bg-darkbg p-4 break-any rounded-md flex flex-col max-w-3xl w-full max-h-full overflow-y-auto">
         <div class="flex items-center text-textcolor">
-            <h2 class="mt-0 mb-0 text-lg">{m.modules()}</h2>
+            <h2 class="mt-0 mb-0 text-lg">{!alertMode && activeTab === "mcp" ? m.mcp() : m.modules()}</h2>
             <div class="grow flex justify-end">
                 <button class="text-textcolor2 hover:text-green-500 mr-2 cursor-pointer items-center" onclick={() => {
                     close('')
@@ -152,56 +165,84 @@
             </div>
         </div>
 
-        <span class="text-sm text-textcolor2">{m.chatModulesInfo()}</span>
+        {#if !alertMode}
+            <div class="mt-2 mb-2 flex border-b border-darkborderc">
+                <button
+                    type="button"
+                    class="px-4 py-1.5 text-sm border-b-2 cursor-pointer {activeTab === 'modules' ? 'border-blue-500 text-textcolor' : 'border-transparent text-textcolor2 hover:text-textcolor'}"
+                    onclick={() => { activeTab = "modules"; }}
+                >{m.modules()}</button>
+                <button
+                    type="button"
+                    class="px-4 py-1.5 text-sm border-b-2 cursor-pointer {activeTab === 'mcp' ? 'border-blue-500 text-textcolor' : 'border-transparent text-textcolor2 hover:text-textcolor'}"
+                    onclick={() => { activeTab = "mcp"; }}
+                >{m.mcp()}</button>
+            </div>
+        {/if}
+
+        <span class="text-sm text-textcolor2">{!alertMode && activeTab === "mcp" ? m.chatMcpInfo() : m.chatModulesInfo()}</span>
 
         <TextInput className="mt-4" placeholder={m.search()} bind:value={moduleSearch} />
 
-        <div class="contain w-full max-w-full mt-4 flex flex-col border-selected border-1 rounded-md max-h-[60vh] overflow-y-auto">
-            {#if modules.length === 0 && folders.length === 0}
-                <div class="text-textcolor2 p-3">{m.noModules()}</div>
-            {:else if displayItems.length === 0}
-                <div class="text-textcolor2 p-3">{m.noModules()}</div>
-            {:else}
-                {#each displayItems as item, i (item.type === 'folder' ? 'folder:' + item.folder.id : item.module.id)}
-                    {#if i !== 0}
-                        <div class="border-t-1 border-selected"></div>
-                    {/if}
-                    {#if item.type === 'folder'}
-                        <div class="flex flex-col">
-                            <button
-                                class="w-full flex items-center px-3 py-2 text-left hover:bg-textcolor/5 cursor-pointer"
-                                onclick={() => toggleFolder(item.folder.id)}
-                            >
+        {#if alertMode || activeTab === "modules"}
+            <div class="contain w-full max-w-full mt-4 flex flex-col border-selected border-1 rounded-md max-h-[60vh] overflow-y-auto">
+                {#if modules.length === 0 && folders.length === 0}
+                    <div class="text-textcolor2 p-3">{m.noModules()}</div>
+                {:else if displayItems.length === 0}
+                    <div class="text-textcolor2 p-3">{m.noModules()}</div>
+                {:else}
+                    {#each displayItems as item, i (item.type === 'folder' ? 'folder:' + item.folder.id : item.module.id)}
+                        {#if i !== 0}
+                            <div class="border-t-1 border-selected"></div>
+                        {/if}
+                        {#if item.type === 'folder'}
+                            <div class="flex flex-col">
+                                <button
+                                    class="w-full flex items-center px-3 py-2 text-left hover:bg-textcolor/5 cursor-pointer"
+                                    onclick={() => toggleFolder(item.folder.id)}
+                                >
+                                    {#if openFolders.has(item.folder.id)}
+                                        <ChevronDown size={18} class="mr-2 text-textcolor2 shrink-0" />
+                                    {:else}
+                                        <ChevronRight size={18} class="mr-2 text-textcolor2 shrink-0" />
+                                    {/if}
+                                    <FolderIcon size={18} class="mr-2 text-textcolor2 shrink-0" />
+                                    <span class="text-base font-semibold truncate">{item.folder.name}</span>
+                                    <span class="ml-2 text-xs text-textcolor2 shrink-0">({item.modules.length})</span>
+                                </button>
                                 {#if openFolders.has(item.folder.id)}
-                                    <ChevronDown size={18} class="mr-2 text-textcolor2 shrink-0" />
-                                {:else}
-                                    <ChevronRight size={18} class="mr-2 text-textcolor2 shrink-0" />
+                                    <div class="flex flex-col pl-4 border-t-1 border-selected/50 bg-textcolor/2">
+                                        {#each item.modules as fmodule, mIdx (fmodule.id)}
+                                            {@render chatModuleRow(fmodule, mIdx !== 0)}
+                                        {/each}
+                                    </div>
                                 {/if}
-                                <FolderIcon size={18} class="mr-2 text-textcolor2 shrink-0" />
-                                <span class="text-base font-semibold truncate">{item.folder.name}</span>
-                                <span class="ml-2 text-xs text-textcolor2 shrink-0">({item.modules.length})</span>
-                            </button>
-                            {#if openFolders.has(item.folder.id)}
-                                <div class="flex flex-col pl-4 border-t-1 border-selected/50 bg-textcolor/2">
-                                    {#each item.modules as fmodule, mIdx (fmodule.id)}
-                                        {@render chatModuleRow(fmodule, mIdx !== 0)}
-                                    {/each}
-                                </div>
-                            {/if}
-                        </div>
-                    {:else}
-                        {@render chatModuleRow(item.module, false)}
-                    {/if}
-                {/each}
-            {/if}
-        </div>
+                            </div>
+                        {:else}
+                            {@render chatModuleRow(item.module, false)}
+                        {/if}
+                    {/each}
+                {/if}
+            </div>
+        {:else}
+            <div class="contain w-full max-w-full mt-4 flex flex-col border-selected border-1 rounded-md max-h-[60vh] overflow-y-auto">
+                {#if displayMcps.length === 0}
+                    <div class="text-textcolor2 p-3">{m.noMcps()}</div>
+                {:else}
+                    {#each displayMcps as mcpEntry, i (mcpEntry.id)}
+                        {@render chatModuleRow(mcpEntry, i !== 0)}
+                    {/each}
+                {/if}
+            </div>
+        {/if}
         <div>
             <Button className="mt-4 grow-0" size="sm" onclick={() => {
+                const targetMenu = !alertMode && activeTab === "mcp" ? 20 : 14;
                 if ($MobileGUI) {
                     close('')
-                    openMobileSettingsPage(14, $selectedCharID, $MobileSideBar);
+                    openMobileSettingsPage(targetMenu, $selectedCharID, $MobileSideBar);
                 } else {
-                    $SettingsMenuIndex = 14
+                    $SettingsMenuIndex = targetMenu
                     $settingsOpen = true
                     close('')
                 }

@@ -367,15 +367,11 @@ async function installImportedMcpModule(
   const sql = await getSqlStorage();
   await batchStorageNotifications(async () => {
     const created = await sql.module.create(
-      installedModule.name || "Untitled Module",
+      installedModule.name || "Untitled MCP",
     );
     const { id: _ignoredId, ...patch } = installedModule;
     void _ignoredId;
     await created.update(patch);
-    const currentOrder = (await sql.setting.get("moduleOrder")) ?? [];
-    if (!currentOrder.includes(created.id)) {
-      await sql.setting.set("moduleOrder", [...currentOrder, created.id]);
-    }
   });
 }
 

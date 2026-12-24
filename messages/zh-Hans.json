@@ -1653,5 +1653,9 @@
   "settingsSectionChat": "聊天",
   "settingsSectionInterface": "界面",
   "settingsSectionSystem": "系统",
-  "pluginCustomSettings": "插件自定义设置"
+  "pluginCustomSettings": "插件自定义设置",
+  "mcp": "MCP",
+  "importMcp": "导入 MCP",
+  "noMcps": "未安装 MCP 服务器",
+  "chatMcpInfo": "为此聊天或角色启用或禁用 MCP 服务器。"
 }
