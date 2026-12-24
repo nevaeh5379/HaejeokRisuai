@@ -96,6 +96,7 @@ function initMatcher(): void {
  * @returns Replacement text/object, or `null` when unresolved. 치환 텍스트/객체이며 해결되지 않으면 `null`.
  */
 const CBS_NAME_NORMALIZE_RE = /[\s_-]/g;
+const EMPTY_ARGS: string[] = [];
 
 function matcher(
   p1: string,
@@ -105,7 +106,7 @@ function matcher(
   initMatcher();
 
   try {
-    if (p1.startsWith("? ")) {
+    if (p1.charCodeAt(0) === 63 /* '?' */ && p1.charCodeAt(1) === 32 /* ' ' */) {
       const substring = p1.substring(2);
       return calcString(
         substituteCalcVars(substring, matcherArg.chatTarget),
@@ -117,8 +118,8 @@ function matcher(
 
     if (colonIndex === -1) {
       rawName = p1;
-      args = [];
-    } else if (p1[colonIndex + 1] === ":") {
+      args = EMPTY_ARGS;
+    } else if (p1.charCodeAt(colonIndex + 1) === 58 /* ':' */) {
       rawName = p1.slice(0, colonIndex);
       args = p1.slice(colonIndex + 2).split("::");
     } else {
@@ -129,7 +130,7 @@ function matcher(
     let callback = matcherMap.get(rawName);
     if (!callback) {
       const normalized = rawName
-        .toLocaleLowerCase()
+        .toLowerCase()
         .replace(CBS_NAME_NORMALIZE_RE, "");
       if (normalized !== rawName) {
         callback = matcherMap.get(normalized);
@@ -272,13 +273,26 @@ export function parseDict(p1: string): JsonObject {
  * @returns JSON string. JSON 문자열.
  */
 export function makeArray(p1: JsonValue[]): string {
-  return JSON.stringify(
-    p1.map((f) => {
-      if (typeof f === "string") return f.replace(/::/g, "\\u003A\\u003A");
+  const len = p1.length;
+  let needsEscape = false;
+  for (let i = 0; i < len; i++) {
+    const item = p1[i];
+    if (typeof item === "string" && item.includes("::")) {
+      needsEscape = true;
+      break;
+    }
+  }
+  if (!needsEscape) return JSON.stringify(p1);
 
-      return f;
-    }),
-  );
+  const escaped = new Array<JsonValue>(len);
+  for (let i = 0; i < len; i++) {
+    const item = p1[i];
+    escaped[i] =
+      typeof item === "string" && item.includes("::")
+        ? item.replaceAll("::", "\\u003A\\u003A")
+        : item;
+  }
+  return JSON.stringify(escaped);
 }
 
 /**
@@ -481,6 +495,21 @@ function evaluateWhenOperators(
   return isTruthyState(statement[0]);
 }
 
+const BLOCK_NEWIF: BlockStartResult = { type: "newif" };
+const BLOCK_NEWIF_FALSY: BlockStartResult = { type: "newif-falsy" };
+const BLOCK_NEWIF_KEEP: BlockStartResult = { type: "newif", type2: "keep" };
+const BLOCK_NEWIF_KEEP_FALSY: BlockStartResult = {
+  type: "newif-falsy",
+  type2: "keep",
+};
+const BLOCK_PARSE: BlockStartResult = { type: "parse" };
+const BLOCK_IGNORE: BlockStartResult = { type: "ignore" };
+const BLOCK_NOTHING: BlockStartResult = { type: "nothing" };
+const BLOCK_PURE: BlockStartResult = { type: "pure" };
+const BLOCK_PURE_DISPLAY: BlockStartResult = { type: "pure-display" };
+const BLOCK_NORMALIZE: BlockStartResult = { type: "normalize" };
+const BLOCK_IFPURE: BlockStartResult = { type: "ifpure" };
+
 /**
  * Maps the final truthiness and mode to a `#when::` block result.
  * 최종 참 여부와 모드를 `#when::` 블록 결과로 매핑함.
@@ -491,14 +520,74 @@ function evaluateWhenOperators(
  */
 function finalizeWhenResult(truthy: boolean, mode: WhenMode): BlockStartResult {
   if (truthy) {
-    if (mode === "keep") return { type: "newif", type2: "keep" };
-    if (mode === "legacy") return { type: "parse" };
-    return { type: "newif" };
+    if (mode === "keep") return BLOCK_NEWIF_KEEP;
+    if (mode === "legacy") return BLOCK_PARSE;
+    return BLOCK_NEWIF;
   }
 
-  if (mode === "keep") return { type: "newif-falsy", type2: "keep" };
-  if (mode === "legacy") return { type: "ignore" };
-  return { type: "newif-falsy" };
+  if (mode === "keep") return BLOCK_NEWIF_KEEP_FALSY;
+  if (mode === "legacy") return BLOCK_IGNORE;
+  return BLOCK_NEWIF_FALSY;
+}
+
+/**
+ * Evaluates a 2-token `#when::op::cond` expression without allocating arrays.
+ * 2토큰 `#when::op::cond` 식을 배열 할당 없이 평가함.
+ *
+ * @param op - Operator token. 연산자 토큰.
+ * @param cond - Condition token. 조건 토큰.
+ * @param matcherArg - Current matcher context. 현재 매처 컨텍스트.
+ * @returns Block result when handled, or `null` to fall back. 처리되면 블록 결과, 폴백이 필요하면 `null`.
+ */
+function parseWhenTwoPart(
+  op: string,
+  cond: string,
+  matcherArg: matcherArg,
+): BlockStartResult | null {
+  if (op === "not") {
+    return isTruthyState(cond) ? BLOCK_NEWIF_FALSY : BLOCK_NEWIF;
+  }
+  if (op === "var") {
+    return isTruthyState(getChatVar(cond, matcherArg.chatTarget))
+      ? BLOCK_NEWIF
+      : BLOCK_NEWIF_FALSY;
+  }
+  if (op === "toggle") {
+    return isTruthyState(
+      getGlobalChatVar("toggle_" + cond, matcherArg.chatTarget),
+    )
+      ? BLOCK_NEWIF
+      : BLOCK_NEWIF_FALSY;
+  }
+  return null;
+}
+
+/**
+ * Evaluates a 3-token `#when::lhs::op::rhs` expression without allocating arrays.
+ * 3토큰 `#when::lhs::op::rhs` 식을 배열 할당 없이 평가함.
+ *
+ * @param p1 - Full `#when::...` string. 전체 `#when::...` 문자열.
+ * @param firstSep - Offset of first `::` after `#when::`. `#when::` 뒤 첫 `::` 오프셋.
+ * @param secondSep - Offset of second `::`. 두 번째 `::` 오프셋.
+ * @returns Block result when handled, or `null` to fall back. 처리되면 블록 결과, 폴백이 필요하면 `null`.
+ */
+function parseWhenThreePart(
+  p1: string,
+  firstSep: number,
+  secondSep: number,
+): BlockStartResult | null {
+  const op = p1.slice(firstSep + 2, secondSep);
+  if (op === "is") {
+    return p1.slice(7, firstSep) === p1.slice(secondSep + 2)
+      ? BLOCK_NEWIF
+      : BLOCK_NEWIF_FALSY;
+  }
+  if (op === "isnot") {
+    return p1.slice(7, firstSep) !== p1.slice(secondSep + 2)
+      ? BLOCK_NEWIF
+      : BLOCK_NEWIF_FALSY;
+  }
+  return null;
 }
 
 /**
@@ -513,11 +602,25 @@ function parseWhenExpression(
   p1: string,
   matcherArg: matcherArg,
 ): BlockStartResult {
-  const statement = p1.split("::").slice(1);
-  if (statement.length === 1) {
-    return { type: isTruthyState(statement[0]) ? "newif" : "newif-falsy" };
+  const firstSep = p1.indexOf("::", 7);
+  if (firstSep === -1) {
+    return isTruthyState(p1.slice(7)) ? BLOCK_NEWIF : BLOCK_NEWIF_FALSY;
   }
 
+  const secondSep = p1.indexOf("::", firstSep + 2);
+  if (secondSep === -1) {
+    const fast = parseWhenTwoPart(
+      p1.slice(7, firstSep),
+      p1.slice(firstSep + 2),
+      matcherArg,
+    );
+    if (fast !== null) return fast;
+  } else if (p1.indexOf("::", secondSep + 2) === -1) {
+    const fast = parseWhenThreePart(p1, firstSep, secondSep);
+    if (fast !== null) return fast;
+  }
+
+  const statement = p1.slice(7).split("::");
   const ctx: WhenContext = { matcherArg, mode: "normal" };
   const truthy = evaluateWhenOperators(statement, ctx);
   return finalizeWhenResult(truthy, ctx.mode);
@@ -532,17 +635,16 @@ function parseWhenExpression(
  * @returns Block start result. 블록 시작 결과.
  */
 function parseWhenBlock(p1: string, matcherArg: matcherArg): BlockStartResult {
-  if (p1.startsWith("#when ")) {
-    const statement = p1.split(" ", 2);
-    return {
-      type: isTruthyState(statement[1]) ? "newif" : "newif-falsy",
-    };
-  }
   if (p1.startsWith("#when::")) {
     return parseWhenExpression(p1, matcherArg);
   }
+  if (p1.startsWith("#when ")) {
+    const spaceIdx = p1.indexOf(" ", 6);
+    const token = spaceIdx === -1 ? p1.slice(6) : p1.slice(6, spaceIdx);
+    return isTruthyState(token) ? BLOCK_NEWIF : BLOCK_NEWIF_FALSY;
+  }
 
-  return { type: "newif-falsy" };
+  return BLOCK_NEWIF_FALSY;
 }
 
 /**
@@ -553,15 +655,18 @@ function parseWhenBlock(p1: string, matcherArg: matcherArg): BlockStartResult {
  * @returns Block start result. 블록 시작 결과.
  */
 function parseIfBlock(p1: string): BlockStartResult {
-  const statement = p1.split(" ", 2);
-  const state = statement[1];
+  const firstSpace = p1.indexOf(" ");
+  if (firstSpace === -1) return BLOCK_IGNORE;
+  const secondSpace = p1.indexOf(" ", firstSpace + 1);
+  const state =
+    secondSpace === -1
+      ? p1.slice(firstSpace + 1)
+      : p1.slice(firstSpace + 1, secondSpace);
   if (isTruthyState(state)) {
-    return {
-      type: p1.startsWith("#if_pure") ? "ifpure" : "parse",
-    };
+    return p1.startsWith("#if_pure") ? BLOCK_IFPURE : BLOCK_PARSE;
   }
 
-  return { type: "ignore" };
+  return BLOCK_IGNORE;
 }
 
 /**
@@ -595,26 +700,26 @@ export function blockStartMatcher(
   p1: string,
   matcherArg: matcherArg,
 ): BlockStartResult {
-  if (p1.startsWith("#if") || p1.startsWith("#if_pure ")) {
-    return parseIfBlock(p1);
-  }
-
   if (p1.startsWith("#when")) {
     return parseWhenBlock(p1, matcherArg);
   }
 
-  if (p1 === "#pure") return { type: "pure" };
-
-  if (p1 === "#pure_display" || p1 === "#puredisplay") {
-    return { type: "pure-display" };
+  if (p1.startsWith("#if") || p1.startsWith("#if_pure ")) {
+    return parseIfBlock(p1);
   }
 
-  if (p1 === "#code") return { type: "normalize" };
+  if (p1 === "#pure") return BLOCK_PURE;
+
+  if (p1 === "#pure_display" || p1 === "#puredisplay") {
+    return BLOCK_PURE_DISPLAY;
+  }
+
+  if (p1 === "#code") return BLOCK_NORMALIZE;
 
   const simple = parseSimpleBlock(p1);
   if (simple) return simple;
 
-  return { type: "nothing" };
+  return BLOCK_NOTHING;
 }
 
 /**
@@ -643,12 +748,11 @@ function parseSimpleBlock(p1: string): BlockStartResult | null {
   return null;
 }
 
-function trimLines(p1: string) {
+function trimLines(p1: string): string {
+  if (!p1.includes("\n")) return p1.trim();
   return p1
     .split("\n")
-    .map((v) => {
-      return v.trimStart();
-    })
+    .map((v) => v.trimStart())
     .join("\n")
     .trim();
 }
@@ -685,47 +789,155 @@ function normalizeBlockContent(content: string): string {
 }
 
 /**
- * Finishes a multi-line new-if block by splicing around `{{:else}}`.
- * `{{:else}}` 주변을 잘라내어 여러 행 new-if 블록을 마무리함.
+ * Checks whether `text[start..end)` consists solely of whitespace characters.
+ * `text[start..end)` 구간이 공백 문자로만 이루어져 있는지 확인함.
  *
- * @param lines - Block lines. 블록 행들.
- * @param isTruthyBlock - Whether the block is a truthy new-if. 참 new-if이면 `true`.
- * @param type2 - Optional keep mode. 선택적 keep 모드.
- * @returns Joined remaining lines. 남은 행들을 조인한 텍스트.
+ * @param text - Source text. 원본 문자열.
+ * @param start - Inclusive start offset. 포함 시작 오프셋.
+ * @param end - Exclusive end offset. 미포함 끝 오프셋.
+ * @returns `true` if the slice is blank. 공백뿐이면 `true`.
  */
-function trimEdgeBlankLines(
-  lines: string[],
-  type2: string | undefined,
-): string {
-  if (type2 !== "keep") {
-    while (lines.length > 0 && lines[0].trim() === "") lines.shift();
-
-    while (lines.length > 0 && lines[lines.length - 1].trim() === "") {
-      lines.pop();
+function isSliceBlank(text: string, start: number, end: number): boolean {
+  for (let i = start; i < end; i++) {
+    const c = text.charCodeAt(i);
+    if (c > 32) return false;
+    if (c !== 32 && c !== 9 && c !== 13 && c !== 10 && c !== 12 && c !== 11) {
+      return false;
     }
   }
-
-  return lines.join("\n");
+  return true;
 }
 
-function spliceNewIfLines(
-  lines: string[],
-  isTruthyBlock: boolean,
-  type2: string | undefined,
-): string {
-  const elseLine = lines.findIndex((v) => {
-    return v.trim() === "{{:else}}";
-  });
-
-  if (elseLine !== -1) {
-    //else line and everything after it is removed
-    if (isTruthyBlock) lines.splice(elseLine);
-    else lines.splice(0, elseLine + 1); //everything before else line is removed
-  } else if (!isTruthyBlock) {
-    return "";
+/**
+ * Finds the line boundaries `[lineStart, lineEnd]` of the first line whose
+ * trimmed content equals `{{:else}}`, or `null` when absent.
+ * 공백 제거 후 내용이 `{{:else}}`와 정확히 일치하는 첫 줄의 경계
+ * `[lineStart, lineEnd]`를 찾으며, 없으면 `null`을 반환함.
+ *
+ * @param text - Multi-line block body. 여러 줄 블록 본문.
+ * @param firstHit - Initial `indexOf("{{:else}}")` offset. 첫 `{{:else}}` 오프셋.
+ * @returns Tuple `[lineStart, lineEnd]` or `null`. `[줄 시작, 줄 끝]` 튜플 또는 `null`.
+ */
+function findElseLineBounds(
+  text: string,
+  firstHit: number,
+): [number, number] | null {
+  let pos = firstHit;
+  while (pos !== -1) {
+    const prevNl = text.lastIndexOf("\n", pos);
+    const lineStart = prevNl === -1 ? 0 : prevNl + 1;
+    const nextNl = text.indexOf("\n", pos + 9);
+    const lineEnd = nextNl === -1 ? text.length : nextNl;
+    if (isSliceBlank(text, lineStart, pos) && isSliceBlank(text, pos + 9, lineEnd)) {
+      return [lineStart, lineEnd];
+    }
+    pos = text.indexOf("{{:else}}", pos + 9);
   }
+  return null;
+}
 
-  return trimEdgeBlankLines(lines, type2);
+/**
+ * Advances `start` past any leading blank lines within `text[start..end)`.
+ * `text[start..end)` 범위에서 앞쪽의 빈 줄을 건너뛴 시작 오프셋을 반환함.
+ *
+ * @param text - Source text. 원본 문자열.
+ * @param start - Inclusive start offset. 포함 시작 오프셋.
+ * @param end - Exclusive end offset. 미포함 끝 오프셋.
+ * @returns First non-blank line start offset. 첫 비어 있지 않은 줄의 시작 오프셋.
+ */
+function skipLeadingBlankLines(
+  text: string,
+  start: number,
+  end: number,
+): number {
+  let s = start;
+  while (s < end) {
+    const nl = text.indexOf("\n", s);
+    const lineEnd = nl === -1 || nl > end ? end : nl;
+    if (!isSliceBlank(text, s, lineEnd)) break;
+    s = lineEnd + 1;
+  }
+  return s;
+}
+
+/**
+ * Rewinds `end` past any trailing blank lines within `text[start..end)`.
+ * `text[start..end)` 범위에서 뒤쪽의 빈 줄을 건너뛴 끝 오프셋을 반환함.
+ *
+ * @param text - Source text. 원본 문자열.
+ * @param start - Inclusive start offset. 포함 시작 오프셋.
+ * @param end - Exclusive end offset. 미포함 끝 오프셋.
+ * @returns End offset of the last non-blank line. 마지막 비어 있지 않은 줄의 끝 오프셋.
+ */
+function skipTrailingBlankLines(
+  text: string,
+  start: number,
+  end: number,
+): number {
+  let e = end;
+  while (e > start) {
+    const prevNl = text.lastIndexOf("\n", e - 1);
+    const lineStart = prevNl < start ? start : prevNl + 1;
+    if (!isSliceBlank(text, lineStart, e)) break;
+    e = prevNl < start ? start : prevNl;
+  }
+  return e;
+}
+
+/**
+ * Trims leading and trailing blank lines from `text[start..end)` without
+ * splitting the string into a line array.
+ * 문자열을 줄 배열로 분할하지 않고 `text[start..end)`의 앞뒤 빈 줄을 제거함.
+ *
+ * @param text - Source text. 원본 문자열.
+ * @param start - Inclusive start offset. 포함 시작 오프셋.
+ * @param end - Exclusive end offset. 미포함 끝 오프셋.
+ * @param keep - When `true`, preserves edge blank lines. `true`이면 앞뒤 빈 줄을 유지함.
+ * @returns Sliced result. 잘라낸 결과 문자열.
+ */
+function sliceTrimEdgeBlankLines(
+  text: string,
+  start: number,
+  end: number,
+  keep: boolean,
+): string {
+  if (start >= end) return "";
+  if (keep) return text.slice(start, end);
+
+  const s = skipLeadingBlankLines(text, start, end);
+  if (s >= end) return "";
+  const e = skipTrailingBlankLines(text, s, end);
+  return s >= e ? "" : text.slice(s, e);
+}
+
+/**
+ * Finishes a multi-line new-if block by slicing around the `{{:else}}` line.
+ * `{{:else}}` 줄을 기준으로 잘라내어 여러 줄 new-if 블록을 마무리함.
+ *
+ * @param p1 - Multi-line block body. 여러 줄 블록 본문.
+ * @param elseIndex - First `indexOf("{{:else}}")` offset. 첫 `{{:else}}` 오프셋.
+ * @param isTruthyBlock - Whether the block is truthy. 참 블록 여부.
+ * @param keep - Whether to preserve edge blank lines. 앞뒤 빈 줄 유지 여부.
+ * @returns Processed block body. 처리된 블록 본문.
+ */
+function finishMultiLineNewIf(
+  p1: string,
+  elseIndex: number,
+  isTruthyBlock: boolean,
+  keep: boolean,
+): string {
+  if (elseIndex === -1) {
+    return sliceTrimEdgeBlankLines(p1, 0, p1.length, keep);
+  }
+  const bounds = findElseLineBounds(p1, elseIndex);
+  if (bounds === null) {
+    return isTruthyBlock ? sliceTrimEdgeBlankLines(p1, 0, p1.length, keep) : "";
+  }
+  if (isTruthyBlock) {
+    return sliceTrimEdgeBlankLines(p1, 0, bounds[0] > 0 ? bounds[0] - 1 : 0, keep);
+  }
+  const start = bounds[1] < p1.length ? bounds[1] + 1 : p1.length;
+  return sliceTrimEdgeBlankLines(p1, start, p1.length, keep);
 }
 
 /**
@@ -744,16 +956,13 @@ function finishNewIf(p1: string, type: BlockStartResult): string {
   }
 
   if (!p1.includes("\n")) {
-    if (elseIndex !== -1) {
-      return isTruthyBlock
-        ? p1.substring(0, elseIndex)
-        : p1.substring(elseIndex + 9);
-    }
-
-    return isTruthyBlock ? p1 : "";
+    if (elseIndex === -1) return isTruthyBlock ? p1 : "";
+    return isTruthyBlock
+      ? p1.substring(0, elseIndex)
+      : p1.substring(elseIndex + 9);
   }
 
-  return spliceNewIfLines(p1.split("\n"), isTruthyBlock, type.type2);
+  return finishMultiLineNewIf(p1, elseIndex, isTruthyBlock, type.type2 === "keep");
 }
 
 /**

@@ -10,6 +10,7 @@ import {
   blockEndMatcher,
   blockStartMatcher,
   legacyBlockMatcher,
+  makeArray,
   matcher,
   parseArray,
   type BlockStartResult,
@@ -595,52 +596,61 @@ function handleCallFunction(session: ParseSession, dat: string): boolean {
  *
  * @param session - Parse session. 파싱 세션.
  * @param dat - Raw tag content. 원본 태그 내용.
- * @param keyStart - Byte offset where the variable name begins. 변수 이름이 시작하는 오프셋.
+ * @param keyStart - Offset where the variable name begins. 변수 이름이 시작하는 오프셋.
+ * @param sep - Argument separator (`"::"` or `":"`). 인자 구분자(`"::"` 또는 `":"`).
  */
 function appendFastTempVar(
   session: ParseSession,
   dat: string,
   keyStart: number,
+  sep: string,
 ): void {
-  const extraSep = dat.indexOf("::", keyStart);
+  const extraSep = dat.indexOf(sep, keyStart);
   const key = extraSep === -1 ? dat.slice(keyStart) : dat.slice(keyStart, extraSep);
   const val = session.tempVar[key];
   if (val) appendChunk(session, val);
 }
 
 /**
- * Sets a temporary variable on the session from a `settempvar::` tag.
- * `settempvar::` 태그에서 세션의 임시 변수를 설정함.
+ * Sets a temporary variable on the session from a `settempvar` tag.
+ * `settempvar` 태그에서 세션의 임시 변수를 설정함.
  *
  * @param session - Parse session. 파싱 세션.
  * @param dat - Raw tag content. 원본 태그 내용.
+ * @param keyStart - Offset where the variable name begins. 변수 이름이 시작하는 오프셋.
+ * @param sep - Argument separator (`"::"` or `":"`). 인자 구분자(`"::"` 또는 `":"`).
  * @returns `true` when handled inline. 인라인 처리되었으면 `true`.
  */
-function handleFastSetTempVar(session: ParseSession, dat: string): boolean {
-  const sep1 = dat.indexOf("::", 12);
+function handleFastSetTempVar(
+  session: ParseSession,
+  dat: string,
+  keyStart: number,
+  sep: string,
+): boolean {
+  const sep1 = dat.indexOf(sep, keyStart);
   if (sep1 === -1) return false;
-  const sep2 = dat.indexOf("::", sep1 + 2);
-  const val = sep2 === -1 ? dat.slice(sep1 + 2) : dat.slice(sep1 + 2, sep2);
-  session.tempVar[dat.slice(12, sep1)] = val;
+  const valStart = sep1 + sep.length;
+  const sep2 = dat.indexOf(sep, valStart);
+  const val = sep2 === -1 ? dat.slice(valStart) : dat.slice(valStart, sep2);
+  session.tempVar[dat.slice(keyStart, sep1)] = val;
   return true;
 }
 
 /**
- * Evaluates a `{{? ...}}` calc expression inline.
- * `{{? ...}}` 수식을 인라인으로 평가함.
+ * Evaluates a `{{? ...}}` or `{{calc::...}}` expression inline.
+ * `{{? ...}}` 또는 `{{calc::...}}` 수식을 인라인으로 평가함.
  *
  * @param session - Parse session. 파싱 세션.
  * @param matcherObj - Matcher context. 매처 컨텍스트.
- * @param dat - Raw tag content. 원본 태그 내용.
+ * @param expr - Raw expression string. 원본 수식 문자열.
  * @returns `true` when handled inline. 인라인 처리되었으면 `true`.
  */
-function handleFastCalc(
+function handleFastCalcExpr(
   session: ParseSession,
   matcherObj: RisuMatcherObj,
-  dat: string,
+  expr: string,
 ): boolean {
   try {
-    const expr = dat.slice(2);
     appendChunk(
       session,
       calcString(substituteCalcVars(expr, matcherObj.chatTarget)).toString(),
@@ -652,11 +662,157 @@ function handleFastCalc(
 }
 
 /**
+ * Evaluates `{{equal::a::b}}` or `{{notequal::a::b}}` inline.
+ * `{{equal::a::b}}` 또는 `{{notequal::a::b}}`를 인라인으로 평가함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param dat - Raw tag content. 원본 태그 내용.
+ * @param argStart - Offset of the first argument. 첫 인자 시작 오프셋.
+ * @param invert - `true` for `notequal`, `false` for `equal`. `notequal`이면 `true`, `equal`이면 `false`.
+ */
+function handleFastEquality(
+  session: ParseSession,
+  dat: string,
+  argStart: number,
+  invert: boolean,
+): void {
+  const sep1 = dat.indexOf("::", argStart);
+  if (sep1 === -1) {
+    appendChunk(session, invert ? "1" : "0");
+    return;
+  }
+  const rhsStart = sep1 + 2;
+  const sep2 = dat.indexOf("::", rhsStart);
+  const lhs = dat.slice(argStart, sep1);
+  const rhs = sep2 === -1 ? dat.slice(rhsStart) : dat.slice(rhsStart, sep2);
+  const isEqual = lhs === rhs;
+  appendChunk(session, isEqual !== invert ? "1" : "0");
+}
+
+/**
+ * Handles `equal`, `notequal`, and `not_equal` expressions inline.
+ * `equal`, `notequal`, `not_equal` 식을 인라인으로 처리함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param dat - Statement content. 문 내용.
+ * @param firstCode - First char code of `dat`. `dat`의 첫 문자 코드.
+ * @returns `true` when handled inline. 인라인 처리되었으면 `true`.
+ */
+function handleFastLogicMatcher(
+  session: ParseSession,
+  dat: string,
+  firstCode: number,
+): boolean {
+  if (firstCode === 101 /* 'e' */ && dat.startsWith("equal::")) {
+    handleFastEquality(session, dat, 7, false);
+    return true;
+  }
+  if (firstCode === 110 /* 'n' */ && dat.startsWith("notequal::")) {
+    handleFastEquality(session, dat, 10, true);
+    return true;
+  }
+  if (firstCode === 110 /* 'n' */ && dat.startsWith("not_equal::")) {
+    handleFastEquality(session, dat, 11, true);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Handles secondary hot CBS expressions (`calc`, `equal`, `notequal`, `floor`, `a`).
+ * 보조 고빈도 CBS 식(`calc`, `equal`, `notequal`, `floor`, `a`)을 인라인으로 처리함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
+ * @param dat - Statement content. 문 내용.
+ * @param firstCode - First char code of `dat`. `dat`의 첫 문자 코드.
+ * @returns `true` when handled inline. 인라인 처리되었으면 `true`.
+ */
+function handleSecondaryFastMatcher(
+  session: ParseSession,
+  matcherObj: RisuMatcherObj,
+  dat: string,
+  firstCode: number,
+): boolean {
+  if (firstCode === 99 /* 'c' */ && dat.startsWith("calc::")) {
+    const sep = dat.indexOf("::", 6);
+    const expr = sep === -1 ? dat.slice(6) : dat.slice(6, sep);
+    return handleFastCalcExpr(session, matcherObj, expr);
+  }
+  if (firstCode === 102 /* 'f' */ && dat.startsWith("floor::")) {
+    const sep = dat.indexOf("::", 7);
+    const raw = sep === -1 ? dat.slice(7) : dat.slice(7, sep);
+    appendChunk(session, Math.floor(Number(raw)).toString());
+    return true;
+  }
+  if (firstCode === 97 /* 'a' */ && dat.startsWith("a::")) {
+    appendChunk(session, makeArray(dat.slice(3).split("::")));
+    return true;
+  }
+  return handleFastLogicMatcher(session, dat, firstCode);
+}
+
+/**
+ * Dispatches a `tempvar`/`gettempvar` read given the index of its first colon.
+ * 첫 콜론 위치를 기준으로 `tempvar`/`gettempvar` 읽기를 처리함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param dat - Statement content. 문 내용.
+ * @param colonPos - Index of the first `:`. 첫 `:`의 인덱스.
+ */
+function readFastTempVarAt(
+  session: ParseSession,
+  dat: string,
+  colonPos: number,
+): void {
+  const isDouble = dat.charCodeAt(colonPos + 1) === 58 /* ':' */;
+  appendFastTempVar(
+    session,
+    dat,
+    colonPos + (isDouble ? 2 : 1),
+    isDouble ? "::" : ":",
+  );
+}
+
+/**
+ * Handles `tempvar`, `gettempvar`, and `settempvar` inline for both `::` and `:` syntax.
+ * `::` 및 `:` 문법 모두에 대해 `tempvar`, `gettempvar`, `settempvar`를 인라인 처리함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param dat - Statement content. 문 내용.
+ * @param firstCode - First char code of `dat`. `dat`의 첫 문자 코드.
+ * @returns `true` when handled inline. 인라인 처리되었으면 `true`.
+ */
+function handleFastTempVarTag(
+  session: ParseSession,
+  dat: string,
+  firstCode: number,
+): boolean {
+  if (firstCode === 116 /* 't' */ && dat.startsWith("tempvar:")) {
+    readFastTempVarAt(session, dat, 7);
+    return true;
+  }
+  if (firstCode === 115 /* 's' */ && dat.startsWith("settempvar:")) {
+    const isDouble = dat.charCodeAt(11) === 58 /* ':' */;
+    return handleFastSetTempVar(
+      session,
+      dat,
+      isDouble ? 12 : 11,
+      isDouble ? "::" : ":",
+    );
+  }
+  if (firstCode === 103 /* 'g' */ && dat.startsWith("gettempvar:")) {
+    readFastTempVarAt(session, dat, 10);
+    return true;
+  }
+  return false;
+}
+
+/**
  * Handles ultra-hot CBS expressions (`tempvar`, `gettempvar`, `settempvar`,
- * and `? ` calc expressions) inline without allocating split arrays or wrapper
- * result objects.
- * 초고빈도 CBS 식(`tempvar`, `gettempvar`, `settempvar`, `? ` 수식)을 split 배열이나
- * 래퍼 결과 객체 할당 없이 인라인으로 처리함.
+ * `? `, `calc`, `equal`, `notequal`, `floor`, `a`) inline without allocating
+ * split arrays or wrapper result objects.
+ * 초고빈도 CBS 식을 split 배열이나 래퍼 결과 객체 할당 없이 인라인으로 처리함.
  *
  * @param session - Parse session. 파싱 세션.
  * @param matcherObj - Matcher context. 매처 컨텍스트.
@@ -669,21 +825,11 @@ function handleFastMatcher(
   dat: string,
 ): boolean {
   const firstCode = dat.charCodeAt(0);
-  if (firstCode === 116 /* 't' */ && dat.startsWith("tempvar::")) {
-    appendFastTempVar(session, dat, 9);
-    return true;
-  }
-  if (firstCode === 115 /* 's' */ && dat.startsWith("settempvar::")) {
-    return handleFastSetTempVar(session, dat);
-  }
-  if (firstCode === 103 /* 'g' */ && dat.startsWith("gettempvar::")) {
-    appendFastTempVar(session, dat, 12);
-    return true;
-  }
+  if (handleFastTempVarTag(session, dat, firstCode)) return true;
   if (firstCode === 63 /* '?' */ && dat.charCodeAt(1) === 32 /* ' ' */) {
-    return handleFastCalc(session, matcherObj, dat);
+    return handleFastCalcExpr(session, matcherObj, dat.slice(2));
   }
-  return false;
+  return handleSecondaryFastMatcher(session, matcherObj, dat, firstCode);
 }
 
 function handleMatcherFallback(
@@ -711,6 +857,33 @@ function handleMatcherFallback(
 }
 
 /**
+ * Dispatches a completed `{{...}}` tag body to block/function/matcher handlers.
+ * 닫힌 `{{...}}` 태그 본문을 블록·함수·매처 핸들러로 분배함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
+ * @param dat - Tag body text. 태그 본문 텍스트.
+ */
+function dispatchClosedTag(
+  session: ParseSession,
+  matcherObj: RisuMatcherObj,
+  dat: string,
+): void {
+  const firstCode = dat.charCodeAt(0);
+  if (firstCode === HASH_CODE || firstCode === 58 /* ':' */) {
+    handleCurlyStatement(session, matcherObj, dat);
+    return;
+  }
+  if (firstCode === 47 /* '/' */ && dat.charCodeAt(1) !== 47) {
+    if (handleSlashBlock(session, dat)) return;
+  }
+  if (firstCode === 99 /* 'c' */ && dat.startsWith("call::")) {
+    if (handleCallFunction(session, dat)) return;
+  }
+  handleMatcherFallback(session, matcherObj, dat);
+}
+
+/**
  * Handles the `}` token of the parse loop.
  * 파싱 루프의 `}` 토큰을 처리함.
  *
@@ -722,23 +895,12 @@ function handleCloseBrace(
   matcherObj: RisuMatcherObj,
 ): void {
   if (shouldAppendLiteralBrace(session)) {
-    appendChunk(session, session.da[session.pointer]);
+    appendChunk(session, "}");
     return;
   }
   session.pointer++;
   const dat = session.nested.pop() ?? "";
-
-  if (dat.startsWith("#") || dat.startsWith(":")) {
-    handleCurlyStatement(session, matcherObj, dat);
-    return;
-  }
-  if (dat.startsWith("/") && !dat.startsWith("//")) {
-    if (handleSlashBlock(session, dat)) return;
-  }
-  if (dat.startsWith("call::")) {
-    if (handleCallFunction(session, dat)) return;
-  }
-  handleMatcherFallback(session, matcherObj, dat);
+  dispatchClosedTag(session, matcherObj, dat);
 }
 
 /**
@@ -810,11 +972,18 @@ function findNextTagDelimiter(
 
 /**
  * Advances the scanner outside of an active tag by jumping directly to the next `{`.
+ * When `{{` opens a flat leaf tag without nested braces, dispatches it directly
+ * without pushing or popping a stack frame.
  * 활성 태그 밖에서 다음 `{` 위치로 바로 건너뛰어 스캐너를 전진시킴.
+ * `{{`가 중첩 중괄호 없는 단순 리프 태그를 열면 스택 프레임 푸시/팝 없이 즉시 처리함.
  *
  * @param session - Parse session. 파싱 세션.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
  */
-function stepOutsideTag(session: ParseSession): void {
+function stepOutsideTag(
+  session: ParseSession,
+  matcherObj: RisuMatcherObj,
+): void {
   const da = session.da;
   const ptr = session.pointer;
   const nextOpen = da.indexOf("{", ptr);
@@ -825,6 +994,21 @@ function stepOutsideTag(session: ParseSession): void {
   }
   if (nextOpen > ptr) {
     appendChunk(session, da.slice(ptr, nextOpen));
+  }
+  const nextCode = da.charCodeAt(nextOpen + 1);
+  if (nextCode === OPEN_BRACE_CODE) {
+    const bodyStart = nextOpen + 2;
+    const delimIdx = findNextTagDelimiter(da, bodyStart, session.hasLegacyHash);
+    if (
+      delimIdx !== -1 &&
+      da.charCodeAt(delimIdx) === CLOSE_BRACE_CODE &&
+      da.charCodeAt(delimIdx + 1) === CLOSE_BRACE_CODE
+    ) {
+      session.pointer = delimIdx + 1;
+      dispatchClosedTag(session, matcherObj, da.slice(bodyStart, delimIdx));
+      session.pointer++;
+      return;
+    }
   }
   session.pointer = nextOpen;
   handleOpenBrace(session);
@@ -880,7 +1064,7 @@ function runLoop(session: ParseSession, matcherObj: RisuMatcherObj): void {
     }
     const depth = session.nested.length;
     if (depth === 1 || session.stackType[depth] !== 1) {
-      stepOutsideTag(session);
+      stepOutsideTag(session, matcherObj);
     } else {
       stepInsideTag(session, matcherObj);
     }
