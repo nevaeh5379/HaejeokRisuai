@@ -4,7 +4,7 @@ function parseJsonArray<T>(value: readonly T[]): JsonValue[] | null {
   const len = value.length;
   const result = new Array<JsonValue>(len);
   for (let i = 0; i < len; i++) {
-    const item = value[i];
+    const item: unknown = value[i];
     if (
       item === null ||
       typeof item === "string" ||
