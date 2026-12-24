@@ -39,6 +39,8 @@ export interface ScriptingEngineState {
   setVar?: (key: string, value: string) => boolean | void;
   getVar?: (key: string) => string;
   messagesMutated?: boolean;
+  flushMessages?: () => Promise<void>;
+  scheduleFlushMessages?: () => void;
   chatFieldsMutated?: boolean;
   stopSending?: boolean;
   subModel?: string;

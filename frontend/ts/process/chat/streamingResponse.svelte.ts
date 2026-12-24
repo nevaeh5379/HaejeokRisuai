@@ -190,7 +190,7 @@ async function finalizeStreamingOutput(
   if (listenerChatId) {
     // Plugin output listeners rewrite messages in place; the generation only
     // commits its own last two messages afterwards.
-    void commitTriggeredMessages(
+    await commitTriggeredMessages(
       listenerChatId,
       messageSnapshot,
       currentChat.message,

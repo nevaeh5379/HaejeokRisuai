@@ -16,7 +16,7 @@ export const setChatVarChangedApi: ScriptingApiDefinition = {
   create: (ctx) => (id: string, key: string, value: string) => {
     logger.debug("setChatVarChanged called: {key}", {
       key,
-      valueLength: value.length,
+      valueLength: typeof value === "string" ? value.length : 0,
       mode: ctx.mode,
     });
 

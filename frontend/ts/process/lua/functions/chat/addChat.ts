@@ -37,6 +37,7 @@ export const addChatApi: ScriptingApiDefinition = {
         data: value,
       });
       ctx.state.messagesMutated = true;
+      ctx.state.scheduleFlushMessages?.();
     };
   },
 };

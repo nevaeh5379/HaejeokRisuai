@@ -22,7 +22,7 @@ export const setChatApi: ScriptingApiDefinition = {
     return (id: string, index: number, value: string) => {
       logger.debug("setChat called: index={index}, length={length}", {
         index,
-        length: value.length,
+        length: typeof value === "string" ? value.length : 0,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id)) {
@@ -36,6 +36,7 @@ export const setChatApi: ScriptingApiDefinition = {
         if (message.data !== newValue) {
           message.data = newValue;
           ctx.state.messagesMutated = true;
+          ctx.state.scheduleFlushMessages?.();
         }
       }
     };

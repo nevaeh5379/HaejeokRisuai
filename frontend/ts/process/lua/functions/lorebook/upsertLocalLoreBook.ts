@@ -41,7 +41,9 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
       content: string,
       options: unknown,
     ) => {
-      const parsedOptions = upsertLoreBookOptionsSchema.safeParse(options);
+      const parsedOptions = upsertLoreBookOptionsSchema.safeParse(
+        options ?? {},
+      );
       logger.debug("upsertLocalLoreBook called: name={name}, key={key}", {
         name,
         key: parsedOptions.success ? parsedOptions.data.key : undefined,
@@ -71,7 +73,7 @@ export const upsertLocalLoreBookApi: ScriptingApiDefinition = {
       );
       currentChat.localLore = newLocalLoreBooks;
       ctx.state.chatFieldsMutated = true;
-      const chatId = activeSelection.chatId;
+      const chatId = currentChat.id || activeSelection.chatId;
       if (chatId) {
         const sql = await getSqlStorage();
         await sql.chat.update(chatId, { localLore: newLocalLoreBooks });

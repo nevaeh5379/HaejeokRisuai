@@ -249,7 +249,7 @@ export async function processNonStreamingResponse(
   );
   const listenerChatId = activeSelection.chatId ?? options.currentChat.id;
   const messageSnapshot = snapshotTriggeredMessages(
-    options.currentChat.message,
+    triggered.currentChat.message,
   );
   await notifyOutputListener(
     options,
@@ -259,7 +259,7 @@ export async function processNonStreamingResponse(
   if (listenerChatId) {
     // Plugin output listeners rewrite messages in place; the generation only
     // commits its own last two messages afterwards.
-    void commitTriggeredMessages(
+    await commitTriggeredMessages(
       listenerChatId,
       messageSnapshot,
       triggered.currentChat.message,

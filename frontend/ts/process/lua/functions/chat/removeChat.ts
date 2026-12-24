@@ -33,6 +33,7 @@ export const removeChatApi: ScriptingApiDefinition = {
 
       if (ctx.state.chat.message.splice(index, 1).length > 0) {
         ctx.state.messagesMutated = true;
+        ctx.state.scheduleFlushMessages?.();
       }
     };
   },

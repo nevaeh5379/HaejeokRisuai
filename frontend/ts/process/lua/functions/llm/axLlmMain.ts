@@ -103,6 +103,9 @@ export const axLlmMainApi: ScriptingApiDefinition = {
         });
       }
 
+      if (ctx.state.messagesMutated) {
+        await ctx.state.flushMessages?.();
+      }
       const sandboxOwner = await resolveSandboxOwner(ctx);
       const result = await requestChatData(
         {

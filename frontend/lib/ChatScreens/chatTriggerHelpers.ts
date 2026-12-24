@@ -8,6 +8,7 @@ import {
 } from "src/ts/storage/sql/character/chatPatchDiff";
 import { commitChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
 import { displayController } from "src/ts/chatRender";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
@@ -47,16 +48,18 @@ async function persistTriggerResult(
   if (!triggerChat) return;
   const previousIds = collectMessageIds(messages);
   const replacedMessages = triggerChat.message;
-  await commitChatMessages(currentChat.id, replacedMessages, previousIds);
   const beforeChat = snapshotChatFields(currentChat);
   const chatPatch = diffChatUpdate(beforeChat, triggerChat);
-  if (chatPatch) {
-    const chatId = activeSelection.chatId;
-    if (chatId) {
-      const sql = await getSqlStorage();
-      await sql.chat.update(chatId, chatPatch);
+  await batchStorageNotifications(async () => {
+    await commitChatMessages(currentChat.id, replacedMessages, previousIds);
+    if (chatPatch) {
+      const chatId = currentChat.id || activeSelection.chatId;
+      if (chatId) {
+        const sql = await getSqlStorage();
+        await sql.chat.update(chatId, chatPatch);
+      }
     }
-  }
+  });
   displayController.reload();
 }
 

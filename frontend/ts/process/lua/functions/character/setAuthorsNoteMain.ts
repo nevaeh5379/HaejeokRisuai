@@ -83,7 +83,7 @@ export const setAuthorsNoteMainApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return async (id: string, content: string) => {
       logger.debug("setAuthorsNoteMain called: length={length}", {
-        length: content.length,
+        length: typeof content === "string" ? content.length : 0,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id) || typeof content !== "string") {
@@ -96,7 +96,7 @@ export const setAuthorsNoteMainApi: ScriptingApiDefinition = {
       if (source.mode === "local") {
         chat.note = content;
         ctx.state.chatFieldsMutated = true;
-        const chatId = activeSelection.chatId;
+        const chatId = chat.id || activeSelection.chatId;
         if (chatId) {
           const storage = await getSqlStorage();
           await storage.chat.update(chatId, { note: content });

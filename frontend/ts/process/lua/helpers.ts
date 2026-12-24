@@ -5,10 +5,7 @@ import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { readCharacterParseFields } from "../../character/characterParseFields";
-import {
-  currentParserCharacter,
-  resolveActiveChatView,
-} from "../../parser/parserState.svelte";
+import { currentParserCharacter } from "../../parser/parserState.svelte";
 import { SqlReadCache } from "../../storage/sql/sqlReadCache";
 import { onStorageChanged } from "../../storage/sql/storageEvents.svelte";
 import type {
@@ -134,10 +131,6 @@ export async function getActiveChatView(
   const chatId = activeSelection.chatId;
   if (!chatId) return undefined;
   const readOnly = options?.readOnly === true;
-  const synced = resolveActiveChatView();
-  if (synced && synced.id === chatId) {
-    return readOnly ? synced : cloneScriptingChat(synced);
-  }
   const cached = await chatViewCache.get(chatId, {
     tags: [`chat:${chatId}`, `message:${chatId}`, `branch:${chatId}`],
     load: async (): Promise<Chat | null> => {
@@ -180,17 +173,20 @@ export function createScriptingApiContext(
     | undefined => {
     const scriptingChar = getStoredScriptingCharacter();
     if (scriptingChar && scriptingChar.type !== "group") {
-      void (async () => {
-        const chaId = activeSelection.chaId;
-        if (!chaId) return;
-        const sql = await getSqlStorage();
-        await sql.character.update(chaId, {
-          globalLore: scriptingChar.globalLore,
-          backgroundHTML: scriptingChar.backgroundHTML,
-          desc: scriptingChar.desc,
-          firstMessage: scriptingChar.firstMessage,
-        });
-      })();
+      queueMicrotask(() => {
+        void (async () => {
+          const chaId = scriptingChar.chaId || activeSelection.chaId;
+          if (!chaId) return;
+          const sql = await getSqlStorage();
+          await sql.character.update(chaId, {
+            name: scriptingChar.name,
+            globalLore: scriptingChar.globalLore,
+            backgroundHTML: scriptingChar.backgroundHTML,
+            desc: scriptingChar.desc,
+            firstMessage: scriptingChar.firstMessage,
+          });
+        })();
+      });
     }
     return scriptingChar;
   };

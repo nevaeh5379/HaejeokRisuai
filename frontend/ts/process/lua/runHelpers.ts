@@ -132,7 +132,19 @@ export async function prepareExecutionState(
   await prepareAuthorNoteState(engineState, chat, execution.sql);
   engineState.chatTarget = arg.chatTarget;
   engineState.triggerId = arg.triggerId;
-  engineState.setVar = accessors.setVar;
+  const sandboxPrefix = arg.sandboxGroupId
+    ? `__module_sandbox:${arg.sandboxGroupId}:`
+    : "";
+  engineState.setVar = (key: string, value: string) => {
+    const changed = accessors.setVar(key, value);
+    if (engineState.chat) {
+      engineState.chat.scriptstate = {
+        ...(engineState.chat.scriptstate ?? {}),
+        [`$${sandboxPrefix}${key}`]: value,
+      };
+    }
+    return changed;
+  };
   engineState.getVar = accessors.getVar;
   engineState.messagesMutated = false;
   engineState.chatFieldsMutated = false;
@@ -161,7 +173,7 @@ export async function ensureEngineInitialized(
   if (code === engineState.code) return;
   engineState.engine?.global.close();
   engineState.cachedCallables?.clear();
-  engineState.code = code;
+  engineState.code = undefined;
   engineState.engine = await getLuaFactory().createEngine({
     injectObjects: true,
     enableProxy: false,
@@ -362,16 +374,13 @@ export async function runEngineInvocation(
 function mergePersistedChat(
   persisted: Omit<Chat, "message">,
   current: Chat,
-  customSetVar: boolean,
 ): Chat {
-  if (!customSetVar || !current.scriptstate) {
-    return { ...persisted, message: current.message };
-  }
   return {
     ...persisted,
+    localLore: current.localLore,
     scriptstate: {
-      ...persisted.scriptstate,
-      ...current.scriptstate,
+      ...(persisted.scriptstate ?? {}),
+      ...(current.scriptstate ?? {}),
     },
     message: current.message,
   };
@@ -393,13 +402,15 @@ export async function finalizeExecutionChat(
   if (execution.engineState.chatFieldsMutated && chat?.id && activeSelection.chatId === chat.id) {
     try {
       const persisted = await loadChatFields(chat.id, execution.sql);
-      chat = mergePersistedChat(persisted, chat, Boolean(execution.arg.setVar));
+      chat = mergePersistedChat(persisted, chat);
     } catch {
       // Keep the in-memory chat when the active chat row cannot be re-read.
       // 활성 채팅 행을 다시 읽을 수 없으면 메모리의 채팅을 유지함.
     }
   }
-  if (execution.engineState.messagesMutated && chat?.id) {
+  if (execution.engineState.flushMessages) {
+    await execution.engineState.flushMessages();
+  } else if (execution.engineState.messagesMutated && chat?.id) {
     await commitChatMessages(chat.id, chat.message, previousMessageIds);
   }
   return chat;
