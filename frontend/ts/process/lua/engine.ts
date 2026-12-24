@@ -188,7 +188,7 @@ function buildSandboxKey(scope: {
  * @param maxEntries - Maximum retained engine instances. 유지할 최대 엔진 인스턴스 수.
  */
 export function acquireScriptingEngineState(
-  _mode: string,
+  mode: string,
   code: string,
   ...scope: [
     sourceModuleId?: string,
@@ -210,7 +210,8 @@ export function acquireScriptingEngineState(
     sandboxOwnerModuleId,
     sandboxGroupId,
   });
-  const key = `lua:${sandboxKey}`;
+  const modeScope = mode === "editDisplay" ? "display" : "run";
+  const key = `lua:${modeScope}:${sandboxKey}`;
   const existingState = ScriptingEngines.get(key);
   let engineState: ScriptingEngineState;
   if (existingState) {
