@@ -1,13 +1,123 @@
 <script lang="ts">
   import { GaugeIcon, RefreshCwIcon } from "@lucide/svelte";
   import type { ContextTokenBreakdown } from "@risuai/protocol/domain/database.ts";
-  import * as m from "src/paraglide/messages";
+  import { getLocale } from "src/lang";
   import {
     buildContextUsageSegments,
     formatCompactTokenCount,
     getContextBreakdownTotal,
     type ContextCategoryKey,
   } from "src/ts/process/chat/contextUsage";
+
+  interface ContextUsageLabels {
+    title: string;
+    prompt: string;
+    persona: string;
+    description: string;
+    lorebook: string;
+    memory: string;
+    chat: string;
+    remaining: string;
+    refresh: string;
+    inputTokens: string;
+    outputTokens: string;
+  }
+
+  const LABELS: Record<string, ContextUsageLabels> = {
+    en: {
+      title: "Context Usage",
+      prompt: "Prompt",
+      persona: "Persona",
+      description: "Character Desc",
+      lorebook: "Lorebook",
+      memory: "Long-term Memory",
+      chat: "Chat",
+      remaining: "Remaining",
+      refresh: "Refresh context usage",
+      inputTokens: "Input Tokens",
+      outputTokens: "Output Tokens",
+    },
+    ko: {
+      title: "컨텍스트 사용량",
+      prompt: "프롬프트",
+      persona: "페르소나",
+      description: "캐릭터 설명",
+      lorebook: "로어북",
+      memory: "장기 기억",
+      chat: "챗",
+      remaining: "남은 용량",
+      refresh: "컨텍스트 사용량 새로고침",
+      inputTokens: "입력 토큰",
+      outputTokens: "출력 토큰",
+    },
+    de: {
+      title: "Kontextnutzung",
+      prompt: "Prompt",
+      persona: "Persona",
+      description: "Charakterbeschreibung",
+      lorebook: "Lorebook",
+      memory: "Langzeitgedächtnis",
+      chat: "Chat",
+      remaining: "Verbleibend",
+      refresh: "Kontextnutzung aktualisieren",
+      inputTokens: "Input Tokens",
+      outputTokens: "Output Tokens",
+    },
+    es: {
+      title: "Uso de contexto",
+      prompt: "Prompt",
+      persona: "Persona",
+      description: "Descripción",
+      lorebook: "Lorebook",
+      memory: "Memoria a largo plazo",
+      chat: "Chat",
+      remaining: "Restante",
+      refresh: "Actualizar uso de contexto",
+      inputTokens: "Input Tokens",
+      outputTokens: "Output Tokens",
+    },
+    vi: {
+      title: "Mức dùng ngữ cảnh",
+      prompt: "Prompt",
+      persona: "Persona",
+      description: "Mô tả nhân vật",
+      lorebook: "Lorebook",
+      memory: "Ký ức dài hạn",
+      chat: "Trò chuyện",
+      remaining: "Còn lại",
+      refresh: "Làm mới mức dùng ngữ cảnh",
+      inputTokens: "Input Tokens",
+      outputTokens: "Output Tokens",
+    },
+    "zh-Hans": {
+      title: "上下文使用量",
+      prompt: "提示词",
+      persona: "人设",
+      description: "角色描述",
+      lorebook: "世界书",
+      memory: "长期记忆",
+      chat: "聊天",
+      remaining: "剩余容量",
+      refresh: "刷新上下文使用量",
+      inputTokens: "输入令牌",
+      outputTokens: "输出令牌",
+    },
+    "zh-Hant": {
+      title: "上下文使用量",
+      prompt: "提示詞",
+      persona: "人設",
+      description: "角色描述",
+      lorebook: "世界書",
+      memory: "長期記憶",
+      chat: "聊天",
+      remaining: "剩餘容量",
+      refresh: "重新整理上下文使用量",
+      inputTokens: "輸入權杖",
+      outputTokens: "輸出權杖",
+    },
+  };
+
+  let labels = $derived(LABELS[getLocale()] ?? LABELS.en);
 
   interface Props {
     breakdown?: ContextTokenBreakdown | null;
@@ -32,17 +142,17 @@
   const getCategoryLabel = (key: ContextCategoryKey): string => {
     switch (key) {
       case "prompt":
-        return m.contextUsagePrompt();
+        return labels.prompt;
       case "persona":
-        return m.contextUsagePersona();
+        return labels.persona;
       case "description":
-        return m.contextUsageDescription();
+        return labels.description;
       case "lorebook":
-        return m.contextUsageLorebook();
+        return labels.lorebook;
       case "memory":
-        return m.contextUsageMemory();
+        return labels.memory;
       case "chat":
-        return m.contextUsageChat();
+        return labels.chat;
     }
   };
 
@@ -93,14 +203,14 @@
           ? 'text-xs'
           : 'text-sm'}"
       >
-        {m.contextUsageTitle()}
+        {labels.title}
       </span>
       {#if onRefresh}
         <button
           type="button"
           class="text-textcolor2 hover:text-textcolor transition-colors p-0.5 rounded cursor-pointer"
-          title={m.contextUsageRefresh()}
-          aria-label={m.contextUsageRefresh()}
+          title={labels.refresh}
+          aria-label={labels.refresh}
           onclick={onRefresh}
         >
           <RefreshCwIcon
@@ -125,7 +235,7 @@
       ? 'h-4 rounded-md'
       : 'h-6 rounded-lg'}"
     role="img"
-    aria-label={`${m.contextUsageTitle()} ${usedTokens.toLocaleString()}/${safeMaxContext.toLocaleString()}`}
+    aria-label={`${labels.title} ${usedTokens.toLocaleString()}/${safeMaxContext.toLocaleString()}`}
   >
     {#if breakdown}
       {#each segments as seg (seg.key)}
@@ -144,7 +254,7 @@
           class="h-full transition-[width] duration-300"
           style:width={`${legacyInputPct}%`}
           style:background-color="#7c8cff"
-          title={`${m.inputTokens()}: ${usedTokens.toLocaleString()}`}
+          title={`${labels.inputTokens}: ${usedTokens.toLocaleString()}`}
         ></div>
       {/if}
       {#if legacyOutputPct > 0}
@@ -152,7 +262,7 @@
           class="h-full transition-[width] duration-300"
           style:width={`${legacyOutputPct}%`}
           style:background-color="#4ce07a"
-          title={`${m.outputTokens()}: ${safeOutputTokens.toLocaleString()}`}
+          title={`${labels.outputTokens}: ${safeOutputTokens.toLocaleString()}`}
         ></div>
       {/if}
     {/if}
@@ -194,7 +304,7 @@
               ? 'w-2 h-2'
               : 'w-2.5 h-2.5'}"
           ></span>
-          <span class="text-textcolor2">{m.contextUsageRemaining()}</span>
+          <span class="text-textcolor2">{labels.remaining}</span>
           <span class="text-textcolor font-medium tabular-nums">
             {formatCompactTokenCount(remainingTokens)}
           </span>
@@ -206,7 +316,7 @@
                 ? 'w-2 h-2'
                 : 'w-2.5 h-2.5'}"
             ></span>
-            <span class="text-textcolor2">{m.outputTokens()}</span>
+            <span class="text-textcolor2">{labels.outputTokens}</span>
             <span class="text-textcolor font-medium tabular-nums">
               {safeOutputTokens.toLocaleString()}
             </span>
@@ -224,7 +334,7 @@
             class="rounded-full shrink-0 {compact ? 'w-2 h-2' : 'w-2.5 h-2.5'}"
             style:background-color="#7c8cff"
           ></span>
-          <span class="text-textcolor2">{m.inputTokens()}</span>
+          <span class="text-textcolor2">{labels.inputTokens}</span>
           <span class="text-textcolor font-medium tabular-nums">
             {usedTokens.toLocaleString()}
           </span>
@@ -235,7 +345,7 @@
               class="rounded-full shrink-0 {compact ? 'w-2 h-2' : 'w-2.5 h-2.5'}"
               style:background-color="#4ce07a"
             ></span>
-            <span class="text-textcolor2">{m.outputTokens()}</span>
+            <span class="text-textcolor2">{labels.outputTokens}</span>
             <span class="text-textcolor font-medium tabular-nums">
               {safeOutputTokens.toLocaleString()}
             </span>
@@ -247,7 +357,7 @@
               ? 'w-2 h-2'
               : 'w-2.5 h-2.5'}"
           ></span>
-          <span class="text-textcolor2">{m.contextUsageRemaining()}</span>
+          <span class="text-textcolor2">{labels.remaining}</span>
           <span class="text-textcolor font-medium tabular-nums">
             {formatCompactTokenCount(
               Math.max(0, safeMaxContext - usedTokens - safeOutputTokens),

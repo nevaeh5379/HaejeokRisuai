@@ -2572,14 +2572,5 @@
   "settingsSectionChat": "채팅",
   "settingsSectionInterface": "인터페이스",
   "settingsSectionSystem": "시스템",
-  "pluginCustomSettings": "플러그인 커스텀 설정",
-  "contextUsageTitle": "컨텍스트 사용량",
-  "contextUsagePrompt": "프롬프트",
-  "contextUsagePersona": "페르소나",
-  "contextUsageDescription": "캐릭터 설명",
-  "contextUsageLorebook": "로어북",
-  "contextUsageMemory": "장기 기억",
-  "contextUsageChat": "챗",
-  "contextUsageRemaining": "남은 용량",
-  "contextUsageRefresh": "컨텍스트 사용량 새로고침"
+  "pluginCustomSettings": "플러그인 커스텀 설정"
 }

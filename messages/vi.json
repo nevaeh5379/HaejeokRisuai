@@ -1611,14 +1611,5 @@
   "settingsSectionChat": "Trò chuyện",
   "settingsSectionInterface": "Giao diện",
   "settingsSectionSystem": "Hệ thống",
-  "pluginCustomSettings": "Cài đặt tùy chỉnh plugin",
-  "contextUsageTitle": "Mức dùng ngữ cảnh",
-  "contextUsagePrompt": "Prompt",
-  "contextUsagePersona": "Persona",
-  "contextUsageDescription": "Mô tả nhân vật",
-  "contextUsageLorebook": "Lorebook",
-  "contextUsageMemory": "Ký ức dài hạn",
-  "contextUsageChat": "Trò chuyện",
-  "contextUsageRemaining": "Còn lại",
-  "contextUsageRefresh": "Làm mới mức dùng ngữ cảnh"
+  "pluginCustomSettings": "Cài đặt tùy chỉnh plugin"
 }
