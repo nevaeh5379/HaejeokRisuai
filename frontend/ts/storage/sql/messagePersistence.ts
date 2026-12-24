@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from "uuid";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import { getSqlStorage } from "./sqlStorageFactory";
+import { batchStorageNotifications } from "./storageEvents.svelte";
 
 function generateUniqueMessageId(usedIds: Set<string>): string {
   let candidate = uuidv4();
@@ -153,6 +154,32 @@ function buildMessageUpserts(
   });
 }
 
+/**
+ * Checks whether an existing persisted message already matches the incoming
+ * message and target position so unchanged rows skip redundant SQL writes.
+ * 이미 저장된 메시지가 입력 메시지 및 목표 위치와 완전히 일치하는지 확인해
+ * 변경 없는 행의 불필요한 SQL 쓰기를 건너뜀.
+ */
+function isPersistedMessageUnchanged(
+  existing: { message: Message; position: number } | undefined,
+  nextMessage: Message,
+  nextPosition: number,
+): boolean {
+  if (!existing || existing.position !== nextPosition) return false;
+  if (
+    existing.message.data !== nextMessage.data ||
+    existing.message.role !== nextMessage.role ||
+    existing.message.saying !== nextMessage.saying ||
+    existing.message.name !== nextMessage.name ||
+    existing.message.time !== nextMessage.time ||
+    existing.message.disabled !== nextMessage.disabled ||
+    existing.message.isComment !== nextMessage.isComment
+  ) {
+    return false;
+  }
+  return JSON.stringify(existing.message) === JSON.stringify(nextMessage);
+}
+
 export async function commitChatMessages(
   chatId: string,
   msgs: Message[],
@@ -163,6 +190,11 @@ export async function commitChatMessages(
   try {
     const storage = await getSqlStorage();
     const existing = await storage.message.list(chatId, { mode: "full" });
+    const existingById = new Map<string, { message: Message; position: number }>();
+    for (let index = 0; index < existing.length; index++) {
+      const id = existing[index].chatId;
+      if (id) existingById.set(id, { message: existing[index], position: index });
+    }
     const removedIds = previousMessageIds.filter((id) => !currentIds.has(id));
     const hasRemovals = removedIds.length > 0;
     const coversExisting =
@@ -181,13 +213,20 @@ export async function commitChatMessages(
       existing.length,
       useIncomingOrder,
     );
+    const changedUpserts = upserts.filter(({ message, position }) => {
+      const id = message.chatId;
+      return !id || !isPersistedMessageUnchanged(existingById.get(id), message, position);
+    });
+    if (removedIds.length === 0 && changedUpserts.length === 0) return;
 
-    for (const removedId of removedIds) {
-      await storage.message.delete(chatId, removedId);
-    }
-    for (const { message, position } of upserts) {
-      await storage.message.save(chatId, { ...message, position });
-    }
+    await batchStorageNotifications(async () => {
+      for (const removedId of removedIds) {
+        await storage.message.delete(chatId, removedId);
+      }
+      for (const { message, position } of changedUpserts) {
+        await storage.message.save(chatId, { ...message, position });
+      }
+    });
   } catch (error) {
     console.error("[messagePersistence] Failed to commit messages:", error);
     if (requireDurable) throw error;
