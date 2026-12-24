@@ -110,7 +110,7 @@ export type PresetState = {
   mainPrompt: string;
   jailbreak: string;
   globalNote: string;
-  promptTemplate?: readonly CbsPromptTemplateItem[];
+  promptTemplate?: readonly CbsPromptTemplateItem[] | null;
 };
 
 export type CbsModelInfo = {

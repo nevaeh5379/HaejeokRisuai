@@ -34,6 +34,7 @@ import {
   currentParserSettings,
   withParserSettings,
 } from "./parserState.svelte";
+import { risuEscape } from "@risuai/cbs";
 import { risuChatParser } from "./risuChatParser";
 
 const markdownItOptions = {
@@ -298,22 +299,7 @@ export function risuUnescape(text: string): string {
  * @param text - Text to escape. 이스케이프할 텍스트.
  * @returns Escaped text. 이스케이프된 텍스트.
  */
-export function risuEscape(text: string): string {
-  return text.replace(/[{}()]/g, (f) => {
-    switch (f) {
-      case "{":
-        return "\uE9B8";
-      case "}":
-        return "\uE9B9";
-      case "(":
-        return "\uE9BA";
-      case ")":
-        return "\uE9BB";
-      default:
-        return f;
-    }
-  });
-}
+export { risuEscape };
 
 function renderKaTeX(text: string): string {
   if (!text.includes("$$")) return text;

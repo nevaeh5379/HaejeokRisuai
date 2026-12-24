@@ -29,27 +29,16 @@ export type CbsMatcherRuntime = {
   ) => RegisterCallbackResult;
 };
 
-/**
- * Creates a host-bound CBS matcher instance backed by the provided registry.
- * 제공된 레지스트리를 사용하는 호스트 결합형 CBS 매처 인스턴스를 생성함.
- *
- * @param host - Active CBS runtime host. 활성 CBS 런타임 호스트.
- * @param parseNested - Nested CBS parser callback. 중첩 CBS 파서 콜백.
- * @param registry - Optional CBS function registry; defaults to built-in registry. 선택적 CBS 함수 레지스트리(기본값은 내장 레지스트리).
- * @returns Matcher runtime instance. 매처 런타임 인스턴스.
- */
-export function createCbsMatcher(
+function populateMatcherMap(
   host: CbsRuntimeHost,
   parseNested: (text: string, arg: matcherArg) => string,
-  registry: CbsRegistry = getDefaultCbsRegistry(),
-): CbsMatcherRuntime {
-  const matcherMap = new Map<string, RegisterCallback>();
-
+  registry: CbsRegistry,
+  matcherMap: Map<string, RegisterCallback>,
+): void {
   registry.registerAll({
     registerFunction: (arg) => {
       const callback = arg.callback;
       if (callback === "doc_only") return;
-
       const names = [arg.name, ...arg.alias];
       for (const name of names) matcherMap.set(name, callback);
     },
@@ -85,59 +74,79 @@ export function createCbsMatcher(
     isMobile: host.isMobile,
     appVer: host.appVer,
   });
+}
 
-  const match = (
-    p1: string,
-    matcherArg: matcherArg,
-    vars: { [key: string]: string } | null = null,
-  ): RegisterCallbackResult => {
-    try {
-      if (
-        p1.charCodeAt(0) === 63 /* '?' */ &&
-        p1.charCodeAt(1) === 32 /* ' ' */
-      ) {
-        const substring = p1.substring(2);
-        return calcString(
-          substituteCalcVarsWithReader(substring, {
-            getChatVar: (name) => host.getChatVar(name, matcherArg.chatTarget),
-            getGlobalChatVar: (name) =>
-              host.getGlobalChatVar(name, matcherArg.chatTarget),
-          }),
-        ).toString();
-      }
-      const colonIndex = p1.indexOf(":");
-      let rawName: string;
-      let args: string[];
-
-      if (colonIndex === -1) {
-        rawName = p1;
-        args = EMPTY_ARGS;
-      } else if (p1.charCodeAt(colonIndex + 1) === 58 /* ':' */) {
-        rawName = p1.slice(0, colonIndex);
-        args = p1.slice(colonIndex + 2).split("::");
-      } else {
-        rawName = p1.slice(0, colonIndex);
-        args = p1.slice(colonIndex + 1).split(":");
-      }
-
-      let callback = matcherMap.get(rawName);
-      if (!callback) {
-        const normalized = rawName
-          .toLowerCase()
-          .replace(CBS_NAME_NORMALIZE_RE, "");
-        if (normalized !== rawName) {
-          callback = matcherMap.get(normalized);
-        }
-      }
-      if (callback) return callback(p1, matcherArg, args, vars);
-    } catch {
-      // Ignore malformed CBS expressions and treat them as unresolved.
-    }
-
-    return null;
+function splitMatcherInvocation(p1: string): { rawName: string; args: string[] } {
+  const colonIndex = p1.indexOf(":");
+  if (colonIndex === -1) return { rawName: p1, args: EMPTY_ARGS };
+  if (p1.charCodeAt(colonIndex + 1) === 58 /* ':' */) {
+    return {
+      rawName: p1.slice(0, colonIndex),
+      args: p1.slice(colonIndex + 2).split("::"),
+    };
+  }
+  return {
+    rawName: p1.slice(0, colonIndex),
+    args: p1.slice(colonIndex + 1).split(":"),
   };
+}
 
-  return { match };
+type MatcherState = {
+  host: CbsRuntimeHost;
+  matcherMap: Map<string, RegisterCallback>;
+};
+
+function evaluateMatcherTag(
+  state: MatcherState,
+  p1: string,
+  matcherArg: matcherArg,
+  vars: { [key: string]: string } | null,
+): RegisterCallbackResult {
+  try {
+    if (p1.charCodeAt(0) === 63 /* '?' */ && p1.charCodeAt(1) === 32 /* ' ' */) {
+      return calcString(
+        substituteCalcVarsWithReader(p1.substring(2), {
+          getChatVar: (name) =>
+            state.host.getChatVar(name, matcherArg.chatTarget),
+          getGlobalChatVar: (name) =>
+            state.host.getGlobalChatVar(name, matcherArg.chatTarget),
+        }),
+      ).toString();
+    }
+    const { rawName, args } = splitMatcherInvocation(p1);
+    let callback = state.matcherMap.get(rawName);
+    if (!callback) {
+      const normalized = rawName.toLowerCase().replace(CBS_NAME_NORMALIZE_RE, "");
+      if (normalized !== rawName) callback = state.matcherMap.get(normalized);
+    }
+    if (callback) return callback(p1, matcherArg, args, vars);
+  } catch {
+    // Ignore malformed CBS expressions and treat them as unresolved.
+  }
+  return null;
+}
+
+/**
+ * Creates a host-bound CBS matcher instance backed by the provided registry.
+ * 제공된 레지스트리를 사용하는 호스트 결합형 CBS 매처 인스턴스를 생성함.
+ *
+ * @param host - Active CBS runtime host. 활성 CBS 런타임 호스트.
+ * @param parseNested - Nested CBS parser callback. 중첩 CBS 파서 콜백.
+ * @param registry - Optional CBS function registry; defaults to built-in registry. 선택적 CBS 함수 레지스트리(기본값은 내장 레지스트리).
+ * @returns Matcher runtime instance. 매처 런타임 인스턴스.
+ */
+export function createCbsMatcher(
+  host: CbsRuntimeHost,
+  parseNested: (text: string, arg: matcherArg) => string,
+  registry: CbsRegistry = getDefaultCbsRegistry(),
+): CbsMatcherRuntime {
+  const matcherMap = new Map<string, RegisterCallback>();
+  populateMatcherMap(host, parseNested, registry, matcherMap);
+  const state: MatcherState = { host, matcherMap };
+  return {
+    match: (p1, matcherArg, vars = null) =>
+      evaluateMatcherTag(state, p1, matcherArg, vars),
+  };
 }
 
 /**

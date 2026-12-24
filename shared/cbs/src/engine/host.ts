@@ -66,45 +66,187 @@ export type CbsHostOptions = Partial<CbsRuntimeHost> & {
   initialGlobalVars?: Record<string, string>;
 };
 
-/**
- * Checks whether a chat value already includes a `message` array.
- * 채팅 객체에 `message` 배열이 이미 포함되어 있는지 확인함.
- *
- * @param chat - Candidate chat object. 확인할 채팅 객체.
- * @returns `true` if `chat` is an `ActiveChatView`. `ActiveChatView`이면 `true`.
- */
 function hasMessages(
   chat: CbsChatFields | ActiveChatView,
 ): ActiveChatView | null {
   return "message" in chat && Array.isArray(chat.message) ? chat : null;
 }
 
-/**
- * Builds an active character list from a nullable character entry.
- * null 가능한 캐릭터 항목에서 캐릭터 목록 배열을 생성함.
- *
- * @param chara - Active character or `null`. 활성 캐릭터 또는 `null`.
- * @returns Single-element or empty array. 단일 원소 배열 또는 빈 배열.
- */
 function toCharacterList(
   chara: CbsCharacterEntry | null,
 ): readonly CbsCharacterEntry[] {
   return chara ? [chara] : [];
 }
 
-/**
- * Extracts a character object from an override value when present.
- * 재정의 값에 캐릭터 객체가 있으면 추출함.
- *
- * @param chara - Override character value. 재정의 캐릭터 값.
- * @returns Character entry or `undefined`. 캐릭터 항목 또는 `undefined`.
- */
 function extractOverrideCharacter(
   chara: CbsContextOverrides["chara"],
 ): CbsCharacterEntry | undefined {
   return chara !== undefined && chara !== null && typeof chara !== "string"
     ? chara
     : undefined;
+}
+
+function findOverride<K extends keyof CbsContextOverrides>(
+  stack: readonly CbsContextOverrides[],
+  key: K,
+): CbsContextOverrides[K] | undefined {
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const value = stack[i][key];
+    if (value !== undefined) return value;
+  }
+  return undefined;
+}
+
+function createVarStoreHost(options: CbsHostOptions): Pick<
+  CbsRuntimeHost,
+  "getChatVar" | "setChatVar" | "getGlobalChatVar"
+> {
+  const chatVars = new Map<string, string>(
+    Object.entries(options.initialChatVars ?? {}),
+  );
+  const globalVars = new Map<string, string>(
+    Object.entries(options.initialGlobalVars ?? {}),
+  );
+  return {
+    getChatVar: options.getChatVar ?? ((key) => chatVars.get(key) ?? ""),
+    setChatVar:
+      options.setChatVar ??
+      ((key, value) => {
+        chatVars.set(key, value);
+      }),
+    getGlobalChatVar:
+      options.getGlobalChatVar ??
+      ((key, target) =>
+        target?.globalVariables?.[key] ?? globalVars.get(key) ?? ""),
+  };
+}
+
+const DEFAULT_STATIC_HOST_FIELDS: Omit<
+  CbsRuntimeHost,
+  | "getCharacters"
+  | "getCurrentCharacter"
+  | "getCurrentMessages"
+  | "getChatVar"
+  | "setChatVar"
+  | "getGlobalChatVar"
+  | "withOverrides"
+> = {
+  getSettings: () => DEFAULT_CBS_SETTINGS,
+  getPresetSettings: () => DEFAULT_CBS_PRESET,
+  getActiveChat: () => undefined,
+  getUserName: () => "User",
+  getPersonaPrompt: () => "",
+  getModules: () => [],
+  getModuleLorebooks: () => [],
+  getSelectedCharID: () => 0,
+  getModelInfo: () => DEFAULT_CBS_MODEL_INFO,
+  callInternalFunction: () => "",
+  getTriggerId: () => null,
+  getScreenWidth: () => 0,
+  getScreenHeight: () => 0,
+  getBrowserLanguage: () => "",
+  isTauri: false,
+  isNodeServer: false,
+  isMobile: false,
+  appVer: "0.0.0",
+};
+
+function stripUndefinedHostOptions(options: CbsHostOptions): Partial<CbsRuntimeHost> {
+  const result: Partial<CbsRuntimeHost> = {};
+  if (options.getSettings) result.getSettings = options.getSettings;
+  if (options.getPresetSettings) result.getPresetSettings = options.getPresetSettings;
+  if (options.getActiveChat) result.getActiveChat = options.getActiveChat;
+  if (options.getUserName) result.getUserName = options.getUserName;
+  if (options.getPersonaPrompt) result.getPersonaPrompt = options.getPersonaPrompt;
+  if (options.getModules) result.getModules = options.getModules;
+  if (options.getModuleLorebooks) result.getModuleLorebooks = options.getModuleLorebooks;
+  if (options.getSelectedCharID) result.getSelectedCharID = options.getSelectedCharID;
+  return result;
+}
+
+function stripUndefinedRuntimeOptions(options: CbsHostOptions): Partial<CbsRuntimeHost> {
+  const result: Partial<CbsRuntimeHost> = {};
+  if (options.getModelInfo) result.getModelInfo = options.getModelInfo;
+  if (options.callInternalFunction) result.callInternalFunction = options.callInternalFunction;
+  if (options.getTriggerId) result.getTriggerId = options.getTriggerId;
+  if (options.getScreenWidth) result.getScreenWidth = options.getScreenWidth;
+  if (options.getScreenHeight) result.getScreenHeight = options.getScreenHeight;
+  if (options.getBrowserLanguage) result.getBrowserLanguage = options.getBrowserLanguage;
+  return result;
+}
+
+function stripUndefinedEnvOptions(options: CbsHostOptions): Partial<CbsRuntimeHost> {
+  const result: Partial<CbsRuntimeHost> = {};
+  if (options.isTauri !== undefined) result.isTauri = options.isTauri;
+  if (options.isNodeServer !== undefined) result.isNodeServer = options.isNodeServer;
+  if (options.isMobile !== undefined) result.isMobile = options.isMobile;
+  if (options.appVer !== undefined) result.appVer = options.appVer;
+  return result;
+}
+
+function createBaseHost(options: CbsHostOptions): CbsRuntimeHost {
+  const getCurrentCharacter =
+    options.getCurrentCharacter ??
+    (() => options.getCharacters?.().at(0) ?? null);
+  const getActiveChat =
+    options.getActiveChat ?? DEFAULT_STATIC_HOST_FIELDS.getActiveChat;
+  return {
+    ...DEFAULT_STATIC_HOST_FIELDS,
+    ...stripUndefinedHostOptions(options),
+    ...stripUndefinedRuntimeOptions(options),
+    ...stripUndefinedEnvOptions(options),
+    ...createVarStoreHost(options),
+    getCharacters:
+      options.getCharacters ?? (() => toCharacterList(getCurrentCharacter())),
+    getCurrentCharacter,
+    getCurrentMessages:
+      options.getCurrentMessages ?? (() => getActiveChat()?.message),
+    withOverrides: options.withOverrides,
+  };
+}
+
+function resolveOverriddenActiveChat(
+  stack: readonly CbsContextOverrides[],
+  base: CbsRuntimeHost,
+  target?: CbsChatTarget,
+): ActiveChatView | undefined {
+  const overrideChat = findOverride(stack, "chat");
+  const overrideMessages = findOverride(stack, "messages");
+  if (overrideChat) {
+    if (overrideMessages) return { ...overrideChat, message: overrideMessages };
+    const existingView = hasMessages(overrideChat);
+    if (existingView) return existingView;
+    return { ...overrideChat, message: base.getCurrentMessages() ?? [] };
+  }
+  if (overrideMessages) {
+    const baseChat = base.getActiveChat(target);
+    return baseChat
+      ? { ...baseChat, message: overrideMessages }
+      : { message: overrideMessages };
+  }
+  return base.getActiveChat(target);
+}
+
+function resolveOverriddenCharacter(
+  stack: readonly CbsContextOverrides[],
+  base: CbsRuntimeHost,
+): CbsCharacterEntry | null {
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const chara = extractOverrideCharacter(stack[i].chara);
+    if (chara) return chara;
+  }
+  return base.getCurrentCharacter();
+}
+
+function resolveOverriddenMessages(
+  stack: readonly CbsContextOverrides[],
+  base: CbsRuntimeHost,
+): readonly CbsMessage[] | undefined {
+  const overrideMessages = findOverride(stack, "messages");
+  if (overrideMessages !== undefined) return overrideMessages;
+  const overrideChat = findOverride(stack, "chat");
+  const view = overrideChat ? hasMessages(overrideChat) : null;
+  return view ? view.message : base.getCurrentMessages();
 }
 
 /**
@@ -119,148 +261,43 @@ function extractOverrideCharacter(
 export function createDefaultCbsHost(
   options: CbsHostOptions = {},
 ): CbsRuntimeHost {
-  const chatVars = new Map<string, string>(
-    Object.entries(options.initialChatVars ?? {}),
-  );
-  const globalVars = new Map<string, string>(
-    Object.entries(options.initialGlobalVars ?? {}),
-  );
-  const overrideStack: CbsContextOverrides[] = [];
+  const base = createBaseHost(options);
+  const stack: CbsContextOverrides[] = [];
 
-  const findOverride = <K extends keyof CbsContextOverrides>(
-    key: K,
-  ): CbsContextOverrides[K] | undefined => {
-    for (let i = overrideStack.length - 1; i >= 0; i--) {
-      const value = overrideStack[i][key];
-      if (value !== undefined) return value;
-    }
-    return undefined;
-  };
-
-  const baseGetSettings =
-    options.getSettings ?? (() => DEFAULT_CBS_SETTINGS);
-  const baseGetPreset =
-    options.getPresetSettings ?? (() => DEFAULT_CBS_PRESET);
-  const baseGetCurrentCharacter =
-    options.getCurrentCharacter ??
-    (() => options.getCharacters?.().at(0) ?? null);
-  const baseGetCharacters =
-    options.getCharacters ?? (() => toCharacterList(baseGetCurrentCharacter()));
-  const baseGetActiveChat = options.getActiveChat ?? (() => undefined);
-  const baseGetCurrentMessages =
-    options.getCurrentMessages ?? (() => baseGetActiveChat()?.message);
-  const baseGetUserName = options.getUserName ?? (() => "User");
-  const baseGetPersonaPrompt = options.getPersonaPrompt ?? (() => "");
-  const baseGetChatVar =
-    options.getChatVar ?? ((key: string) => chatVars.get(key) ?? "");
-  const baseSetChatVar =
-    options.setChatVar ??
-    ((key: string, value: string) => {
-      chatVars.set(key, value);
-    });
-  const baseGetGlobalChatVar =
-    options.getGlobalChatVar ??
-    ((key: string, target?: CbsChatTarget) =>
-      target?.globalVariables?.[key] ?? globalVars.get(key) ?? "");
-  const baseGetModules = options.getModules ?? (() => []);
-  const baseGetModuleLorebooks = options.getModuleLorebooks ?? (() => []);
-  const baseGetSelectedCharID = options.getSelectedCharID ?? (() => 0);
-  const baseGetModelInfo =
-    options.getModelInfo ?? (() => DEFAULT_CBS_MODEL_INFO);
-  const baseCallInternalFunction = options.callInternalFunction ?? (() => "");
-  const baseGetTriggerId = options.getTriggerId ?? (() => null);
-  const baseGetScreenWidth = options.getScreenWidth ?? (() => 0);
-  const baseGetScreenHeight = options.getScreenHeight ?? (() => 0);
-  const baseGetBrowserLanguage = options.getBrowserLanguage ?? (() => "");
-
-  const getCurrentCharacter = (): CbsCharacterEntry | null => {
-    for (let i = overrideStack.length - 1; i >= 0; i--) {
-      const chara = extractOverrideCharacter(overrideStack[i].chara);
-      if (chara) return chara;
-    }
-    return baseGetCurrentCharacter();
-  };
-
-  const getActiveChat = (target?: CbsChatTarget): ActiveChatView | undefined => {
-    const overrideChat = findOverride("chat");
-    const overrideMessages = findOverride("messages");
-    if (overrideChat) {
-      const existingView = hasMessages(overrideChat);
-      if (overrideMessages) {
-        return { ...overrideChat, message: overrideMessages };
-      }
-      if (existingView) return existingView;
-      return { ...overrideChat, message: baseGetCurrentMessages() ?? [] };
-    }
-    if (overrideMessages) {
-      const base = baseGetActiveChat(target);
-      return base
-        ? { ...base, message: overrideMessages }
-        : { message: overrideMessages };
-    }
-    return baseGetActiveChat(target);
-  };
-
-  const getCurrentMessages = (): readonly CbsMessage[] | undefined => {
-    const overrideMessages = findOverride("messages");
-    if (overrideMessages !== undefined) return overrideMessages;
-    const overrideChat = findOverride("chat");
-    if (overrideChat) {
-      const view = hasMessages(overrideChat);
-      if (view) return view.message;
-    }
-    return baseGetCurrentMessages();
-  };
-
-  const host: CbsRuntimeHost = {
-    getSettings: () => findOverride("db") ?? baseGetSettings(),
-    getPresetSettings: () => findOverride("presetSettings") ?? baseGetPreset(),
+  return {
+    ...base,
+    getSettings: () => findOverride(stack, "db") ?? base.getSettings(),
+    getPresetSettings: () =>
+      findOverride(stack, "presetSettings") ?? base.getPresetSettings(),
     getCharacters: () => {
-      const overrideChar = getCurrentCharacter();
-      if (overrideStack.length > 0 && overrideChar) {
-        return toCharacterList(overrideChar);
-      }
-      return baseGetCharacters();
+      const overrideChar = resolveOverriddenCharacter(stack, base);
+      return stack.length > 0 && overrideChar
+        ? toCharacterList(overrideChar)
+        : base.getCharacters();
     },
-    getActiveChat,
-    getCurrentCharacter,
-    getCurrentMessages,
+    getActiveChat: (target) => resolveOverriddenActiveChat(stack, base, target),
+    getCurrentCharacter: () => resolveOverriddenCharacter(stack, base),
+    getCurrentMessages: () => resolveOverriddenMessages(stack, base),
     getUserName: (target) =>
-      findOverride("userName") ?? baseGetUserName(target),
+      findOverride(stack, "userName") ?? base.getUserName(target),
     getPersonaPrompt: (target) =>
-      findOverride("personaPrompt") ?? baseGetPersonaPrompt(target),
-    getChatVar: baseGetChatVar,
-    setChatVar: baseSetChatVar,
-    getGlobalChatVar: baseGetGlobalChatVar,
+      findOverride(stack, "personaPrompt") ?? base.getPersonaPrompt(target),
     getModules: (character) =>
-      findOverride("modules") ?? baseGetModules(character),
+      findOverride(stack, "modules") ?? base.getModules(character),
     getModuleLorebooks: (character, overrideIds, chat) =>
-      findOverride("moduleLorebooks") ??
-      baseGetModuleLorebooks(character, overrideIds, chat),
-    getSelectedCharID: baseGetSelectedCharID,
-    getModelInfo: baseGetModelInfo,
-    callInternalFunction: baseCallInternalFunction,
-    getTriggerId: baseGetTriggerId,
-    getScreenWidth: baseGetScreenWidth,
-    getScreenHeight: baseGetScreenHeight,
-    getBrowserLanguage: baseGetBrowserLanguage,
-    isTauri: options.isTauri ?? false,
-    isNodeServer: options.isNodeServer ?? false,
-    isMobile: options.isMobile ?? false,
-    appVer: options.appVer ?? "0.0.0",
+      findOverride(stack, "moduleLorebooks") ??
+      base.getModuleLorebooks(character, overrideIds, chat),
     withOverrides:
-      options.withOverrides ??
+      base.withOverrides ??
       (<T>(overrides: CbsContextOverrides, fn: () => T): T => {
-        overrideStack.push(overrides);
+        stack.push(overrides);
         try {
           return fn();
         } finally {
-          overrideStack.pop();
+          stack.pop();
         }
       }),
   };
-
-  return host;
 }
 
 /**

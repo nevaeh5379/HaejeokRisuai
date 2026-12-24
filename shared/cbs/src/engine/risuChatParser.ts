@@ -1,8 +1,4 @@
 import type { JsonValue } from "../json";
-import { calcString } from "../calc";
-import { substituteCalcVarsWithReader } from "../calcVars";
-import { getDefaultCbsRegistry } from "../register";
-import type { CbsRegistry } from "../registry";
 import type {
   ActiveChatView,
   CbsCharacter,
@@ -32,18 +28,17 @@ import {
 import {
   blockEndMatcher,
   blockStartMatcher,
-  createCbsMatcher,
   legacyBlockMatcher,
   type BlockStartResult,
   type blockMatch,
   type CbsMatcherRuntime,
 } from "./cbsMatcher";
-import {
-  createDefaultCbsHost,
-  type CbsContextOverrides,
-  type CbsHostOptions,
-  type CbsRuntimeHost,
-} from "./host";
+import type { CbsRuntimeHost } from "./host";
+
+export type CbsParserRuntime = {
+  host: CbsRuntimeHost;
+  matcherRuntime: CbsMatcherRuntime;
+};
 
 export type FunctionBlock = {
   data: string;
@@ -74,22 +69,6 @@ export type RisuChatParserArg = {
   personaPrompt?: string;
   modules?: readonly CbsModule[];
   moduleLorebooks?: readonly CbsLoreBook[];
-};
-
-export type CbsEngineOptions = CbsHostOptions & {
-  registry?: CbsRegistry;
-};
-
-export type CbsEngine = {
-  parse: (text: string, arg?: RisuChatParserArg) => string;
-  evaluateCalc: (expression: string, target?: CbsChatTarget) => number;
-  substituteCalcVars: (
-    expression: string,
-    target?: CbsChatTarget,
-    readChatVar?: (name: string) => string,
-  ) => string;
-  readonly host: CbsRuntimeHost;
-  readonly registry: CbsRegistry;
 };
 
 type CharaValue = CbsCharacter | string | null;
@@ -239,8 +218,7 @@ function resolveGroupSpeaker(host: CbsRuntimeHost): CbsCharacter | null {
  * @returns Fresh session. 새로운 세션.
  */
 function createSession(
-  host: CbsRuntimeHost,
-  matcherRuntime: CbsMatcherRuntime,
+  runtime: CbsParserRuntime,
   da: string,
   arg: RisuChatParserArg,
   chara: CharaValue,
@@ -250,8 +228,8 @@ function createSession(
       ? da.replace(LEGACY_ANGLE_TAG_GLOBAL_RE, "{{$1}}")
       : da;
   return {
-    host,
-    matcherRuntime,
+    host: runtime.host,
+    matcherRuntime: runtime.matcherRuntime,
     da: normalizedDa,
     pointer: 0,
     legacyHashDepth: 0,
@@ -561,8 +539,7 @@ function runNestedFallback(
   text: string,
 ): string {
   const subSession = createSession(
-    parentSession.host,
-    parentSession.matcherRuntime,
+    { host: parentSession.host, matcherRuntime: parentSession.matcherRuntime },
     text,
     parentSession.arg,
     parentSession.chara,
@@ -756,7 +733,11 @@ function handleCallFunction(session: ParseSession, dat: string): boolean {
     session,
     !data || !hasCbsMarkup(data)
       ? data
-      : runRisuChatSession(session.host, session.matcherRuntime, data, session.arg),
+      : runRisuChatSession(
+          { host: session.host, matcherRuntime: session.matcherRuntime },
+          data,
+          session.arg,
+        ),
   );
   return true;
 }
@@ -1077,8 +1058,7 @@ function assembleResult(session: ParseSession): string {
  * @returns Rendered output when executed via VM, or `null` to use the scanner. VM 실행 결과 또는 `null`.
  */
 function tryRunHotTemplate(
-  host: CbsRuntimeHost,
-  matcherRuntime: CbsMatcherRuntime,
+  runtime: CbsParserRuntime,
   da: string,
   arg: RisuChatParserArg,
   chara: CharaValue,
@@ -1092,13 +1072,12 @@ function tryRunHotTemplate(
   }
   const hotProg = getOrPromoteHotTemplate(da);
   if (hotProg === null) return null;
-  const session = createSession(host, matcherRuntime, da, arg, chara);
+  const session = createSession(runtime, da, arg, chara);
   return evalOps(hotProg.ops, getOrCreateVmCtx(session));
 }
 
-function runRisuChatSession(
-  host: CbsRuntimeHost,
-  matcherRuntime: CbsMatcherRuntime,
+export function runRisuChatSession(
+  runtime: CbsParserRuntime,
   da: string,
   arg: RisuChatParserArg,
 ): string {
@@ -1106,12 +1085,12 @@ function runRisuChatSession(
 
   if (arg.callStack > 20) return "ERROR: Call stack limit reached";
 
-  const chara = resolveSessionChara(host, arg);
+  const chara = resolveSessionChara(runtime.host, arg);
   try {
-    const hotOut = tryRunHotTemplate(host, matcherRuntime, da, arg, chara);
+    const hotOut = tryRunHotTemplate(runtime, da, arg, chara);
     if (hotOut !== null) return hotOut;
 
-    const session = createSession(host, matcherRuntime, da, arg, chara);
+    const session = createSession(runtime, da, arg, chara);
     runLoop(session);
     return assembleResult(session);
   } catch (error) {
@@ -1127,7 +1106,7 @@ function runRisuChatSession(
  * @param text - Candidate message text. 검사할 메시지 텍스트.
  * @returns `true` when CBS parsing is required. CBS 파싱이 필요하면 `true`.
  */
-function hasCbsMarkup(text: string): boolean {
+export function hasCbsMarkup(text: string): boolean {
   return (
     text.includes("{{") ||
     text.includes("{#") ||
@@ -1159,73 +1138,6 @@ function hasFullParserContextOverrides(arg: RisuChatParserArg): boolean {
   );
 }
 
-function hasAnyContextOverride(arg: RisuChatParserArg): boolean {
-  return (
-    arg.userName !== undefined ||
-    hasFullParserContextOverrides(arg)
-  );
-}
-
-/**
- * Creates a standalone CBS engine instance that parses CBS markup without
- * relying on browser globals, Svelte stores, or global singleton state.
- * 브라우저 전역 객체, Svelte 스토어, 전역 싱글톤 상태에 의존하지 않고
- * CBS 마크업을 파싱하는 독립형 CBS 엔진 인스턴스를 생성함.
- *
- * @param options - Optional host callbacks, initial variables, and custom registry. 선택적 호스트 콜백, 초기 변수, 사용자 정의 레지스트리.
- * @returns Configured `CbsEngine` instance. 구성된 `CbsEngine` 인스턴스.
- */
-export function createCbsEngine(options: CbsEngineOptions = {}): CbsEngine {
-  const { registry = getDefaultCbsRegistry(), ...hostOptions } = options;
-  const host = createDefaultCbsHost(hostOptions);
-
-  const parse = (da: string, arg: RisuChatParserArg = {}): string => {
-    if (!da || !hasCbsMarkup(da)) return da;
-    if (!hasAnyContextOverride(arg) || !host.withOverrides) {
-      return runRisuChatSession(host, matcherRuntime, da, arg);
-    }
-    const overrides: CbsContextOverrides = {
-      db: arg.db,
-      presetSettings: arg.presetSettings,
-      chara: arg.chara,
-      chat: arg.chat,
-      messages: arg.messages,
-      userName: arg.userName,
-      personaPrompt: arg.personaPrompt,
-      modules: arg.modules,
-      moduleLorebooks: arg.moduleLorebooks,
-    };
-    return host.withOverrides(overrides, () =>
-      runRisuChatSession(host, matcherRuntime, da, arg),
-    );
-  };
-
-  const matcherRuntime = createCbsMatcher(
-    host,
-    (text, nestedArg) => parse(text, nestedArg),
-    registry,
-  );
-
-  const substituteCalcVars = (
-    expression: string,
-    target?: CbsChatTarget,
-    readChatVar?: (name: string) => string,
-  ): string =>
-    substituteCalcVarsWithReader(expression, {
-      getChatVar: readChatVar ?? ((name) => host.getChatVar(name, target)),
-      getGlobalChatVar: (name) => host.getGlobalChatVar(name, target),
-    });
-
-  const evaluateCalc = (
-    expression: string,
-    target?: CbsChatTarget,
-  ): number => calcString(substituteCalcVars(expression, target));
-
-  return {
-    parse,
-    evaluateCalc,
-    substituteCalcVars,
-    host,
-    registry,
-  };
+export function hasAnyContextOverride(arg: RisuChatParserArg): boolean {
+  return arg.userName !== undefined || hasFullParserContextOverrides(arg);
 }

@@ -378,6 +378,7 @@ export default defineConfig(({ command, mode }) => {
         src: "/frontend",
         frontend: "/frontend",
         "@risuai/chat-core": resolve(process.cwd(), "shared/chat"),
+        "@risuai/cbs": resolve(process.cwd(), "shared/cbs/src/index.ts"),
         "@risuai/protocol": resolve(process.cwd(), "shared/protocol"),
         "@risuai/backup-core": resolve(process.cwd(), "shared/backup/src"),
         "@risuai/storage-core": resolve(process.cwd(), "shared/storage/src"),

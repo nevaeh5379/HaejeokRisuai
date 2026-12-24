@@ -73,6 +73,8 @@ export {
   createCbsEngine,
   type CbsEngine,
   type CbsEngineOptions,
+} from "./engine/engine";
+export {
   type FunctionBlock,
   type RisuChatParserArg,
 } from "./engine/risuChatParser";
