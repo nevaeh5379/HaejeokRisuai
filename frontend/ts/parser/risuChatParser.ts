@@ -1,15 +1,27 @@
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
+import type { JsonValue } from "@risuai/protocol/json.ts";
 import type { CharacterRuntimeFields } from "../character/characterParseFields";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { ActiveChatView, matcherArg } from "../cbs";
+import {
+  evalFastMatcher,
+  evalLeafTempVarSlice,
+  parseEachArrayCached,
+  renderEachTemplate,
+} from "./cbsFastPath";
+import {
+  evalOps,
+  getOrPromoteHotTemplate,
+  tryExecCompiledEach,
+  type CbsVmContext,
+} from "./cbsVm";
 import {
   blockEndMatcher,
   blockStartMatcher,
   legacyBlockMatcher,
   matcher,
-  parseArray,
   type BlockStartResult,
   type blockMatch,
 } from "./cbsMatcher";
@@ -20,6 +32,7 @@ import {
   overrideParserContext,
   restoreParserContext,
   snapshotParserContext,
+  swapParserUserName,
   type CbsConditions,
   type ParserModuleLorebooks,
   type ParserModules,
@@ -64,28 +77,64 @@ type RisuMatcherObj = matcherArg & { callStack?: number };
 const LEGACY_ANGLE_TAG_RE = /<(?:user|char|bot)>/i;
 const LEGACY_ANGLE_TAG_GLOBAL_RE = /<(user|char|bot)>/gi;
 
+const OPEN_BRACE_CODE = 123; // '{'
+const CLOSE_BRACE_CODE = 125; // '}'
+const HASH_CODE = 35; // '#'
+
+type EachStreamFrame = {
+  templateParts: string[] | null;
+  rawBody: string;
+  array: readonly JsonValue[];
+  index: number;
+  trimStartPending: boolean;
+  trimEndLast: boolean;
+};
+
+type InputFrame = {
+  da: string;
+  pointer: number;
+  each: EachStreamFrame | null;
+};
+
+const REUSABLE_STACK_TYPE = new Uint8Array(64);
+
 type ParseSession = {
   da: string;
   pointer: number;
+  legacyHashDepth: number;
+  inputFrames: InputFrame[] | null;
   nested: string[];
   stackType: Uint8Array;
-  pureModeNest: Set<number> | null;
-  blockNestType: Map<number, BlockStartResult> | null;
+  pureModeDepth: number;
+  blockStack: (BlockStartResult | undefined)[] | null;
   tempVar: { [key: string]: string };
+  vmCtx: CbsVmContext | null;
+  matcherObj: RisuMatcherObj | null;
   functions: Map<string, FunctionBlock> | null;
   arg: RisuChatParserArg;
   chatID: number;
   chara: CharaValue;
+  consistantChar: boolean;
+  chatTarget: ChatExecutionTarget | undefined;
 };
 
-const PURE_BLOCK_TYPES: readonly blockMatch[] = [
-  "ignore",
-  "pure",
-  "each",
-  "function",
-  "pure-display",
-  "escape",
-];
+/**
+ * Checks whether a block type suspends inner CBS evaluation (pure mode).
+ * 블록 유형이 내부 CBS 평가를 중단하는 순수 모드인지 확인함.
+ *
+ * @param type - Block match type. 블록 매칭 유형.
+ * @returns `true` when the block runs in pure mode. 순수 모드 블록이면 `true`.
+ */
+function isPureBlockType(type: blockMatch): boolean {
+  return (
+    type === "ignore" ||
+    type === "pure" ||
+    type === "each" ||
+    type === "function" ||
+    type === "pure-display" ||
+    type === "escape"
+  );
+}
 
 /**
  * Internal signal carrying an early `__return__` value out of the parse loop.
@@ -164,21 +213,29 @@ function createSession(
   arg: RisuChatParserArg,
   chara: CharaValue,
 ): ParseSession {
+  const normalizedDa =
+    da.includes("<") && LEGACY_ANGLE_TAG_RE.test(da)
+      ? da.replace(LEGACY_ANGLE_TAG_GLOBAL_RE, "{{$1}}")
+      : da;
   return {
-    da:
-      da.includes("<") && LEGACY_ANGLE_TAG_RE.test(da)
-        ? da.replace(LEGACY_ANGLE_TAG_GLOBAL_RE, "{{$1}}")
-        : da,
+    da: normalizedDa,
     pointer: 0,
+    legacyHashDepth: 0,
+    inputFrames: null,
     nested: [""],
-    stackType: new Uint8Array(32),
-    pureModeNest: null,
-    blockNestType: null,
+    stackType:
+      arg.callStack === 1 ? REUSABLE_STACK_TYPE : new Uint8Array(32),
+    pureModeDepth: 0,
+    blockStack: null,
     tempVar: {},
+    vmCtx: null,
+    matcherObj: null,
     functions: arg.functions ?? null,
     arg,
     chatID: arg.chatID ?? -1,
     chara,
+    consistantChar: arg.consistantChar ?? false,
+    chatTarget: arg.chatTarget,
   };
 }
 
@@ -210,7 +267,10 @@ function setStackType(session: ParseSession, depth: number, type: number): void 
  * @param chunk - Text chunk to append. 추가할 텍스트 청크.
  */
 function appendChunk(session: ParseSession, chunk: string): void {
-  session.nested[session.nested.length - 1] += chunk;
+  if (chunk.length === 0) return;
+  const top = session.nested.length - 1;
+  const current = session.nested[top];
+  session.nested[top] = current.length === 0 ? chunk : current + chunk;
 }
 
 /**
@@ -220,6 +280,8 @@ function appendChunk(session: ParseSession, chunk: string): void {
  * @param session - Parse session. 파싱 세션.
  * @returns Matcher context. 매처 컨텍스트.
  */
+const EMPTY_CBS_CONDITIONS: CbsConditions = {};
+
 function buildMatcherObj(
   session: ParseSession,
 ): RisuMatcherObj & { getNested: () => string[] } {
@@ -237,7 +299,7 @@ function buildMatcherObj(
     role: arg.role,
     runVar: arg.runVar ?? false,
     consistantChar: arg.consistantChar ?? false,
-    cbsConditions: arg.cbsConditions ?? {},
+    cbsConditions: arg.cbsConditions ?? EMPTY_CBS_CONDITIONS,
     chatTarget: arg.chatTarget,
     triggerId: arg.triggerId,
     callStack: arg.callStack,
@@ -249,18 +311,33 @@ function buildMatcherObj(
 }
 
 /**
+ * Returns or lazily creates the session's `matcherObj`.
+ * 세션의 `matcherObj`를 반환하거나 필요 시 지연 생성함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @returns Matcher context. 매처 컨텍스트.
+ */
+function getMatcherObj(session: ParseSession): RisuMatcherObj {
+  if (session.matcherObj !== null) return session.matcherObj;
+  const obj = buildMatcherObj(session);
+  session.matcherObj = obj;
+  return obj;
+}
+
+/**
  * Handles the `{` token of the parse loop.
  * 파싱 루프의 `{` 토큰을 처리함.
  *
  * @param session - Parse session. 파싱 세션.
  */
 function handleOpenBrace(session: ParseSession): void {
-  if (
-    session.da[session.pointer + 1] !== "{" &&
-    session.da[session.pointer + 1] !== "#"
-  ) {
-    appendChunk(session, session.da[session.pointer]);
+  const nextCode = session.da.charCodeAt(session.pointer + 1);
+  if (nextCode !== OPEN_BRACE_CODE && nextCode !== HASH_CODE) {
+    appendChunk(session, "{");
     return;
+  }
+  if (nextCode === HASH_CODE) {
+    session.legacyHashDepth++;
   }
   session.pointer++;
   session.nested.push("");
@@ -276,7 +353,7 @@ function handleOpenBrace(session: ParseSession): void {
  */
 function shouldAppendLiteralBrace(session: ParseSession): boolean {
   return (
-    session.da[session.pointer + 1] !== "}" ||
+    session.da.charCodeAt(session.pointer + 1) !== CLOSE_BRACE_CODE ||
     session.nested.length === 1 ||
     session.stackType[session.nested.length] !== 1
   );
@@ -294,6 +371,9 @@ function handleLegacyHash(session: ParseSession): void {
     appendChunk(session, session.da[session.pointer]);
     return;
   }
+  if (session.legacyHashDepth > 0) {
+    session.legacyHashDepth--;
+  }
   session.pointer++;
   const dat = session.nested.pop() ?? "";
   const mc = legacyBlockMatcher(dat);
@@ -310,10 +390,9 @@ function handleLegacyHash(session: ParseSession): void {
  */
 function handleCurlyStatement(
   session: ParseSession,
-  matcherObj: RisuMatcherObj,
   dat: string,
 ): void {
-  if (session.pureModeNest && session.pureModeNest.size > 0) {
+  if (session.pureModeDepth > 0) {
     appendChunk(session, `{{${dat}}}`);
     if (dat !== ":else") {
       session.nested.push("");
@@ -322,25 +401,162 @@ function handleCurlyStatement(
     return;
   }
 
-  const matchResult = blockStartMatcher(dat, matcherObj);
+  const matchResult = blockStartMatcher(dat, getMatcherObj(session));
   if (matchResult.type === "nothing") {
     appendChunk(session, `{{${dat}}}`);
     return;
   }
 
   session.nested.push("");
-  setStackType(session, session.nested.length, 5);
-  session.blockNestType ??= new Map<number, BlockStartResult>();
-  session.blockNestType.set(session.nested.length, matchResult);
-  if (PURE_BLOCK_TYPES.includes(matchResult.type)) {
-    session.pureModeNest ??= new Set<number>();
-    session.pureModeNest.add(session.nested.length);
+  const depth = session.nested.length;
+  setStackType(session, depth, 5);
+  session.blockStack ??= [];
+  session.blockStack[depth] = matchResult;
+  if (isPureBlockType(matchResult.type)) {
+    session.pureModeDepth++;
   }
 }
 
 /**
- * Expands an `#each` block body across every array entry.
- * `#each` 블록 본체를 배열의 모든 항목에 대해 확장함.
+ * Pushes the remainder of the current input buffer onto the input stack.
+ * 현재 입력 버퍼의 남은 구간을 입력 스택에 저장함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ */
+function saveCurrentInputSource(session: ParseSession): void {
+  const resumeAt = session.pointer + 1;
+  if (resumeAt < session.da.length) {
+    session.inputFrames ??= [];
+    session.inputFrames.push({
+      da: session.da,
+      pointer: resumeAt,
+      each: null,
+    });
+  }
+}
+
+/**
+ * Pushes a dynamically expanded text buffer onto the input source stack so the
+ * loop consumes it before resuming the remainder of the current input.
+ * 동적으로 확장된 텍스트 버퍼를 입력 소스 스택에 올려 현재 입력의 나머지보다
+ * 먼저 소비하도록 함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param expanded - Expanded text to parse next. 다음에 파싱할 확장 텍스트.
+ */
+function pushInputSource(session: ParseSession, expanded: string): void {
+  if (expanded.length === 0) return;
+  saveCurrentInputSource(session);
+  session.da = expanded;
+  session.pointer = -1;
+}
+
+/**
+ * Renders one iteration of a streaming `#each` frame without allocating the
+ * entire concatenated loop output up front.
+ * 전체 루프 출력을 미리 이어 붙이지 않고 스트리밍 `#each` 프레임의 한 반복을 렌더링함.
+ *
+ * @param frame - Active `#each` stream frame. 활성 `#each` 스트림 프레임.
+ * @returns Rendered chunk for the current entry. 현재 항목의 렌더링 청크.
+ */
+function renderEachStreamChunk(frame: EachStreamFrame): string {
+  const idx = frame.index;
+  let chunk: string;
+  if (frame.templateParts === null) {
+    chunk = frame.rawBody;
+  } else {
+    const entry = frame.array[idx];
+    const value = typeof entry === "string" ? entry : JSON.stringify(entry);
+    const parts = frame.templateParts;
+    chunk = parts.length === 2 ? parts[0] + value + parts[1] : parts.join(value);
+  }
+  if (frame.trimStartPending) {
+    chunk = chunk.trimStart();
+    if (chunk.length > 0) frame.trimStartPending = false;
+  }
+  if (idx === frame.array.length - 1 && frame.trimEndLast) {
+    chunk = chunk.trimEnd();
+  }
+  return chunk;
+}
+
+/**
+ * Pushes a lazy streaming `#each` frame onto the input stack so large loops
+ * allocate only one iteration chunk at a time.
+ * 큰 `#each` 루프가 한 번에 한 반복 청크만 할당하도록 지연 스트리밍 프레임을
+ * 입력 스택에 올림.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param frame - Streaming `#each` frame. 스트리밍 `#each` 프레임.
+ */
+function pushEachStream(
+  session: ParseSession,
+  frame: EachStreamFrame,
+): void {
+  saveCurrentInputSource(session);
+  const firstChunk = renderEachStreamChunk(frame);
+  frame.index = 1;
+  if (frame.index < frame.array.length) {
+    session.inputFrames ??= [];
+    session.inputFrames.push({
+      da: "",
+      pointer: 0,
+      each: frame,
+    });
+  }
+  session.da = firstChunk;
+  session.pointer = -1;
+}
+
+/**
+ * Returns or lazily creates the per-session VM context used to execute
+ * compiled `#each` bodies without global state retention.
+ * 전역 상태를 남기지 않고 컴파일된 `#each` 본문을 실행하는 세션별 VM 컨텍스트를
+ * 반환하거나 지연 생성함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
+ * @returns Per-session VM context. 세션별 VM 컨텍스트.
+ */
+function runNestedFallback(
+  parentSession: ParseSession,
+  text: string,
+): string {
+  const subSession = createSession(
+    text,
+    parentSession.arg,
+    parentSession.chara,
+  );
+  subSession.tempVar = parentSession.tempVar;
+  subSession.functions = parentSession.functions;
+  subSession.vmCtx = parentSession.vmCtx;
+  subSession.matcherObj = parentSession.matcherObj;
+  runLoop(subSession);
+  parentSession.tempVar = subSession.tempVar;
+  parentSession.functions = subSession.functions;
+  return assembleResult(subSession);
+}
+
+function getOrCreateVmCtx(session: ParseSession): CbsVmContext {
+  if (session.vmCtx !== null) return session.vmCtx;
+  const ctx: CbsVmContext = {
+    tempVar: session.tempVar,
+    matcherObj: getMatcherObj(session),
+    compiledBlocks: new Map(),
+    slotOnlyArrayCache: new Map(),
+    slots: {},
+    fallbackParse: (text: string) => runNestedFallback(session, text),
+  };
+  session.vmCtx = ctx;
+  return ctx;
+}
+
+/**
+ * Expands an `#each` block body across every array entry, preferring the
+ * per-session IR compiler/VM and falling back to streaming expansion for
+ * unsupported syntax.
+ * `#each` 블록 본체를 배열의 모든 항목에 대해 확장하며, 세션별 IR 컴파일러·VM을
+ * 우선 사용하고 미지원 문법은 스트리밍 확장으로 폴백함.
  *
  * @param session - Parse session. 파싱 세션.
  * @param blockType - Each block result. each 블록 결과.
@@ -353,43 +569,51 @@ function expandEachBlock(
 ): void {
   const type2 = blockType.type2 ?? "";
   const asIndex = type2.lastIndexOf(" as ");
-  let sub = type2.substring(asIndex + 4).trim();
-  let array = parseArray(type2.substring(0, asIndex));
-  if (asIndex === -1) {
-    //compability mode
+  let sub: string;
+  let arrayText: string;
+  if (asIndex !== -1) {
+    sub = type2.substring(asIndex + 4).trim();
+    arrayText = type2.substring(0, asIndex);
+  } else {
     const subind = type2.lastIndexOf(" ");
     if (subind === -1) return;
-
     sub = type2.substring(subind + 1);
-    array = parseArray(type2.substring(0, subind));
+    arrayText = type2.substring(0, subind);
+  }
+
+  const array = parseEachArrayCached(arrayText);
+  if (array.length === 0) return;
+
+  const keep = blockType.mode === "keep";
+  const vmCtx = getOrCreateVmCtx(session);
+  const compiledOut = tryExecCompiledEach(
+    { array, matchResult, slotName: sub, keep },
+    vmCtx,
+  );
+  if (compiledOut !== null) {
+    session.tempVar = vmCtx.tempVar;
+    appendChunk(session, compiledOut);
+    return;
   }
 
   const slotToken = `{{slot::${sub}}}`;
-  const parts: string[] = [];
-  for (let i = 0; i < array.length; i++) {
-    const entry = array[i];
-    parts.push(
-      matchResult.replaceAll(
-        slotToken,
-        typeof entry === "string" ? entry : JSON.stringify(entry),
-      ),
-    );
+  if (array.length === 1 || matchResult === slotToken) {
+    const added = renderEachTemplate(matchResult, slotToken, array);
+    pushInputSource(session, keep ? added : added.trim());
+    return;
   }
-  const added = parts.join("");
 
-  session.da =
-    session.da.substring(0, session.pointer + 1) +
-    (blockType.mode === "keep" ? added : added.trim()) +
-    session.da.substring(session.pointer + 1);
+  const hasSlot = matchResult.includes(slotToken);
+  pushEachStream(session, {
+    templateParts: hasSlot ? matchResult.split(slotToken) : null,
+    rawBody: matchResult,
+    array,
+    index: 0,
+    trimStartPending: !keep,
+    trimEndLast: !keep,
+  });
 }
 
-/**
- * Finishes a closed block: each expansion, function registration, or append.
- * 닫힌 블록을 마무리: each 확장, 함수 등록, 또는 추가.
- *
- * @param session - Parse session. 파싱 세션.
- * @param dat - Closing statement content. 닫는 문의 내용.
- */
 /**
  * Appends a finished block result according to its block type.
  * 종료된 블록 결과를 블록 유형에 따라 추가함.
@@ -434,25 +658,20 @@ function appendBlockResult(
  * @param session - Parse session. 파싱 세션.
  */
 function handleBlockEnd(session: ParseSession): void {
-  const blockType = session.blockNestType?.get(session.nested.length);
+  const depth = session.nested.length;
+  const blockType = session.blockStack?.[depth];
   if (!blockType) return;
-  if (PURE_BLOCK_TYPES.includes(blockType.type)) {
-    session.pureModeNest?.delete(session.nested.length);
+  if (isPureBlockType(blockType.type)) {
+    session.pureModeDepth--;
   }
-  session.blockNestType?.delete(session.nested.length);
+  if (session.blockStack) {
+    session.blockStack[depth] = undefined;
+  }
 
   const dat2 = session.nested.pop() ?? "";
   appendBlockResult(session, blockType, blockEndMatcher(dat2, blockType));
 }
 
-/**
- * Handles `/` closing statements for open block stacks.
- * 열린 블록 스택에 대한 `/` 닫기 문을 처리함.
- *
- * @param session - Parse session. 파싱 세션.
- * @param dat - Closing statement content. 닫는 문의 내용.
- * @returns `true` when the statement was consumed. 문을 소비하면 `true`.
- */
 function handleSlashBlock(session: ParseSession, dat: string): boolean {
   if (session.stackType[session.nested.length] === 5) {
     handleBlockEnd(session);
@@ -508,13 +727,19 @@ function handleCallFunction(session: ParseSession, dat: string): boolean {
  */
 function handleMatcherFallback(
   session: ParseSession,
-  matcherObj: RisuMatcherObj,
   dat: string,
 ): void {
-  const mc =
-    session.pureModeNest && session.pureModeNest.size > 0
-      ? null
-      : matcher(dat, matcherObj, session.tempVar);
+  if (session.pureModeDepth > 0) {
+    appendChunk(session, `{{${dat}}}`);
+    return;
+  }
+  const matcherObj = getMatcherObj(session);
+  const fastResult = evalFastMatcher(session.tempVar, matcherObj, dat);
+  if (fastResult !== null) {
+    appendChunk(session, fastResult);
+    return;
+  }
+  const mc = matcher(dat, matcherObj, session.tempVar);
   if (!mc && mc !== "") appendChunk(session, `{{${dat}}}`);
   else if (typeof mc === "string") appendChunk(session, mc);
   else {
@@ -526,35 +751,32 @@ function handleMatcherFallback(
   }
 }
 
-/**
- * Handles the `}` token of the parse loop.
- * 파싱 루프의 `}` 토큰을 처리함.
- *
- * @param session - Parse session. 파싱 세션.
- * @param matcherObj - Matcher context. 매처 컨텍스트.
- */
-function handleCloseBrace(
+function dispatchClosedTag(
   session: ParseSession,
-  matcherObj: RisuMatcherObj,
+  dat: string,
 ): void {
+  const firstCode = dat.charCodeAt(0);
+  if (firstCode === HASH_CODE || firstCode === 58 /* ':' */) {
+    handleCurlyStatement(session, dat);
+    return;
+  }
+  if (firstCode === 47 /* '/' */ && dat.charCodeAt(1) !== 47) {
+    if (handleSlashBlock(session, dat)) return;
+  }
+  if (firstCode === 99 /* 'c' */ && dat.startsWith("call::")) {
+    if (handleCallFunction(session, dat)) return;
+  }
+  handleMatcherFallback(session, dat);
+}
+
+function handleCloseBrace(session: ParseSession): void {
   if (shouldAppendLiteralBrace(session)) {
-    appendChunk(session, session.da[session.pointer]);
+    appendChunk(session, "}");
     return;
   }
   session.pointer++;
   const dat = session.nested.pop() ?? "";
-
-  if (dat.startsWith("#") || dat.startsWith(":")) {
-    handleCurlyStatement(session, matcherObj, dat);
-    return;
-  }
-  if (dat.startsWith("/") && !dat.startsWith("//")) {
-    if (handleSlashBlock(session, dat)) return;
-  }
-  if (dat.startsWith("call::")) {
-    if (handleCallFunction(session, dat)) return;
-  }
-  handleMatcherFallback(session, matcherObj, dat);
+  dispatchClosedTag(session, dat);
 }
 
 /**
@@ -566,25 +788,207 @@ function handleCloseBrace(
  * @param session - Parse session. 파싱 세션.
  * @param matcherObj - Matcher context. 매처 컨텍스트.
  */
-function runLoop(session: ParseSession, matcherObj: RisuMatcherObj): void {
-  const specialRe = /[{#}]/g;
-  while (session.pointer < session.da.length) {
-    specialRe.lastIndex = session.pointer;
-    const match = specialRe.exec(session.da);
-    if (!match) {
-      appendChunk(session, session.da.slice(session.pointer));
-      session.pointer = session.da.length;
-      break;
+/**
+ * Pops the next pending input source from the session stack when the current
+ * input buffer reaches its end.
+ * 현재 입력 버퍼가 끝에 도달했을 때 세션 스택에서 다음 대기 입력 소스를 꺼냄.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @returns `true` when another input source was restored. 다른 입력 소스를 복원했으면 `true`.
+ */
+/**
+ * Advances the active streaming `#each` frame at the top of the input stack,
+ * popping it once its final iteration has been scheduled.
+ * 입력 스택 최상단의 스트리밍 `#each` 프레임을 한 단계 전진시키며,
+ * 마지막 반복이 예약되면 스택에서 제거함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param eachFrame - Active streaming frame. 활성 스트리밍 프레임.
+ */
+function advanceEachStreamFrame(
+  session: ParseSession,
+  frames: InputFrame[],
+  eachFrame: EachStreamFrame,
+): void {
+  const chunk = renderEachStreamChunk(eachFrame);
+  eachFrame.index++;
+  if (eachFrame.index >= eachFrame.array.length) {
+    frames.pop();
+  }
+  session.da = chunk;
+  session.pointer = 0;
+}
+
+function popInputSource(session: ParseSession): boolean {
+  const frames = session.inputFrames;
+  if (!frames || frames.length === 0) return false;
+  const top = frames[frames.length - 1];
+  if (top.each !== null) {
+    advanceEachStreamFrame(session, frames, top.each);
+    return true;
+  }
+  frames.pop();
+  session.da = top.da;
+  session.pointer = top.pointer;
+  return true;
+}
+
+/**
+ * Finds the next `{` or `}` delimiter index in `da` starting at `start`.
+ * `da`의 `start` 위치부터 다음 `{` 또는 `}` 구분자 인덱스를 찾음.
+ *
+ * @param da - Current input string. 현재 입력 문자열.
+ * @param start - Starting offset. 시작 오프셋.
+ * @returns Index of the next brace, or `-1` when none exists. 다음 중괄호 인덱스이며 없으면 `-1`.
+ */
+function findNextBrace(da: string, start: number): number {
+  const len = da.length;
+  for (let i = start; i < len; i++) {
+    const code = da.charCodeAt(i);
+    if (code === OPEN_BRACE_CODE || code === CLOSE_BRACE_CODE) return i;
+  }
+  return -1;
+}
+
+/**
+ * Finds the next delimiter character index inside an open `{{...}}` or `{#...#}` tag.
+ * 열린 `{{...}}` 또는 `{#...#}` 태그 안에서 다음 구분자 문자 인덱스를 찾음.
+ *
+ * @param da - Current input string. 현재 입력 문자열.
+ * @param start - Starting offset. 시작 오프셋.
+ * @param includeHash - Whether `#` should also be treated as a delimiter. `#`도 구분자로 볼지 여부.
+ * @returns Index of the next delimiter, or `-1` when none exists. 다음 구분자 인덱스이며 없으면 `-1`.
+ */
+function findNextTagDelimiter(
+  da: string,
+  start: number,
+  includeHash: boolean,
+): number {
+  if (!includeHash) return findNextBrace(da, start);
+  const len = da.length;
+  for (let i = start; i < len; i++) {
+    const code = da.charCodeAt(i);
+    if (
+      code === OPEN_BRACE_CODE ||
+      code === CLOSE_BRACE_CODE ||
+      code === HASH_CODE
+    ) {
+      return i;
     }
-    if (match.index > session.pointer) {
-      appendChunk(session, session.da.slice(session.pointer, match.index));
+  }
+  return -1;
+}
+
+/**
+ * Opens a `{{` tag starting at `openIdx`, either dispatching it immediately as
+ * a flat leaf tag or pushing its already-scanned prefix onto the stack without
+ * re-scanning any characters.
+ * `openIdx`에서 시작하는 `{{` 태그를 열어, 단순 리프 태그면 즉시 처리하고 중첩
+ * 태그면 이미 스캔한 접두사를 스택에 올려 문자를 중복 스캔하지 않음.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param da - Current input string. 현재 입력 문자열.
+ * @param openIdx - Index of the first `{`. 첫 `{`의 인덱스.
+ */
+function openDoubleCurlyAt(
+  session: ParseSession,
+  da: string,
+  openIdx: number,
+): void {
+  const bodyStart = openIdx + 2;
+  const delimIdx = findNextTagDelimiter(
+    da,
+    bodyStart,
+    session.legacyHashDepth > 0,
+  );
+  if (
+    delimIdx !== -1 &&
+    da.charCodeAt(delimIdx) === CLOSE_BRACE_CODE &&
+    da.charCodeAt(delimIdx + 1) === CLOSE_BRACE_CODE
+  ) {
+    session.pointer = delimIdx + 1;
+    if (
+      da.charCodeAt(bodyStart) === 47 /* '/' */ &&
+      da.charCodeAt(bodyStart + 1) !== 47 &&
+      session.stackType[session.nested.length] === 5
+    ) {
+      handleBlockEnd(session);
+      session.pointer++;
+      return;
     }
-    session.pointer = match.index;
-    const ch = session.da[session.pointer];
-    if (ch === "{") handleOpenBrace(session);
-    else if (ch === "#") handleLegacyHash(session);
-    else handleCloseBrace(session, matcherObj);
+    const leafRes = evalLeafTempVarSlice(session, da, bodyStart, delimIdx);
+    if (leafRes !== null) {
+      appendChunk(session, leafRes);
+    } else {
+      dispatchClosedTag(session, da.slice(bodyStart, delimIdx));
+    }
     session.pointer++;
+    return;
+  }
+  if (delimIdx === -1) {
+    session.nested.push(da.slice(bodyStart));
+    setStackType(session, session.nested.length, 1);
+    session.pointer = da.length;
+    return;
+  }
+  session.nested.push(da.slice(bodyStart, delimIdx));
+  setStackType(session, session.nested.length, 1);
+  session.pointer = delimIdx;
+}
+
+function stepOutsideTag(session: ParseSession): void {
+  const da = session.da;
+  const ptr = session.pointer;
+  const nextOpen = da.indexOf("{", ptr);
+  if (nextOpen === -1) {
+    appendChunk(session, ptr === 0 ? da : da.slice(ptr));
+    session.pointer = da.length;
+    return;
+  }
+  if (nextOpen > ptr) {
+    appendChunk(session, da.slice(ptr, nextOpen));
+  }
+  if (da.charCodeAt(nextOpen + 1) === OPEN_BRACE_CODE) {
+    openDoubleCurlyAt(session, da, nextOpen);
+    return;
+  }
+  session.pointer = nextOpen;
+  handleOpenBrace(session);
+  session.pointer++;
+}
+
+function stepInsideTag(session: ParseSession): void {
+  const da = session.da;
+  const ptr = session.pointer;
+  const idx = findNextTagDelimiter(da, ptr, session.legacyHashDepth > 0);
+  if (idx === -1) {
+    appendChunk(session, ptr === 0 ? da : da.slice(ptr));
+    session.pointer = da.length;
+    return;
+  }
+  if (idx > ptr) {
+    appendChunk(session, da.slice(ptr, idx));
+  }
+  session.pointer = idx;
+  const code = da.charCodeAt(idx);
+  if (code === OPEN_BRACE_CODE) handleOpenBrace(session);
+  else if (code === HASH_CODE) handleLegacyHash(session);
+  else handleCloseBrace(session);
+  session.pointer++;
+}
+
+function runLoop(session: ParseSession): void {
+  for (;;) {
+    if (session.pointer >= session.da.length) {
+      if (!popInputSource(session)) break;
+      continue;
+    }
+    const depth = session.nested.length;
+    if (depth === 1 || session.stackType[depth] !== 1) {
+      stepOutsideTag(session);
+    } else {
+      stepInsideTag(session);
+    }
   }
 }
 
@@ -615,23 +1019,50 @@ function assembleResult(session: ParseSession): string {
  * @param arg - Parser arguments. 파서 인자.
  * @returns Parsed output. 파싱된 출력.
  */
+/**
+ * Attempts to run a promoted hot template through the IR VM when eligible.
+ * 조건을 충족하는 승격된 핫 템플릿을 IR VM으로 실행 시도함.
+ *
+ * @param da - Raw template string. 원본 템플릿 문자열.
+ * @param arg - Parser arguments. 파서 인자.
+ * @param chara - Resolved character. 결정된 캐릭터.
+ * @returns Rendered output when executed via VM, or `null` to use the scanner. VM 실행 결과 또는 `null`.
+ */
+function tryRunHotTemplate(
+  da: string,
+  arg: RisuChatParserArg,
+  chara: CharaValue,
+): string | null {
+  if (
+    arg.callStack !== 1 ||
+    arg.functions ||
+    (da.includes("<") && LEGACY_ANGLE_TAG_RE.test(da))
+  ) {
+    return null;
+  }
+  const hotProg = getOrPromoteHotTemplate(da);
+  if (hotProg === null) return null;
+  const session = createSession(da, arg, chara);
+  return evalOps(hotProg.ops, getOrCreateVmCtx(session));
+}
+
 function runRisuChatSession(da: string, arg: RisuChatParserArg): string {
   arg.callStack = (arg.callStack ?? 0) + 1;
 
   if (arg.callStack > 20) return "ERROR: Call stack limit reached";
 
   const chara = resolveSessionChara(arg);
-  const session = createSession(da, arg, chara);
-  const matcherObj = buildMatcherObj(session);
-
   try {
-    runLoop(session, matcherObj);
+    const hotOut = tryRunHotTemplate(da, arg, chara);
+    if (hotOut !== null) return hotOut;
+
+    const session = createSession(da, arg, chara);
+    runLoop(session);
+    return assembleResult(session);
   } catch (error) {
     if (error instanceof ForceReturnSignal) return error.value;
     throw error;
   }
-
-  return assembleResult(session);
 }
 
 /**
@@ -656,20 +1087,17 @@ function hasCbsMarkup(text: string): boolean {
  * @param arg - Parser arguments. 파서 인자.
  * @returns `true` when context snapshot/override/restore is needed. 컨텍스트 스냅샷/재정의/복원이 필요하면 `true`.
  */
-function hasCharaObjectOverride(
-  chara: RisuChatParserArg["chara"],
-): boolean {
+function hasCharaObjectOverride(chara: RisuChatParserArg["chara"]): boolean {
   return chara !== undefined && chara !== null && typeof chara !== "string";
 }
 
-function hasParserContextOverrides(arg: RisuChatParserArg): boolean {
+function hasFullParserContextOverrides(arg: RisuChatParserArg): boolean {
   return (
     arg.db !== undefined ||
     arg.presetSettings !== undefined ||
     hasCharaObjectOverride(arg.chara) ||
     arg.chat !== undefined ||
     arg.messages !== undefined ||
-    arg.userName !== undefined ||
     arg.personaPrompt !== undefined ||
     arg.modules !== undefined ||
     arg.moduleLorebooks !== undefined
@@ -689,8 +1117,16 @@ export function risuChatParser(
   arg: RisuChatParserArg = {},
 ): string {
   if (!da || !hasCbsMarkup(da)) return da;
-  if (!hasParserContextOverrides(arg)) {
-    return runRisuChatSession(da, arg);
+  if (!hasFullParserContextOverrides(arg)) {
+    if (arg.userName === undefined) {
+      return runRisuChatSession(da, arg);
+    }
+    const prevUserName = swapParserUserName(arg.userName);
+    try {
+      return runRisuChatSession(da, arg);
+    } finally {
+      swapParserUserName(prevUserName);
+    }
   }
   const snapshot = snapshotParserContext();
   overrideParserContext({

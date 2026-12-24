@@ -1,5 +1,5 @@
 export { CbsDocFunction, CbsEntry, CbsFunction } from "./base";
-export { calcString } from "./calc";
+export { calcString, calcStringRange } from "./calc";
 export { replaceNumericVars, substituteCalcVars } from "./calcVars";
 export { CbsContext, type CbsRoomInfo } from "./context";
 export { createAllCbsEntries } from "./functions";

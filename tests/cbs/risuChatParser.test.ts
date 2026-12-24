@@ -9,7 +9,7 @@ import {
   syncActiveParserRoom,
   withParserContext,
 } from "src/ts/parser/parserState.svelte";
-import { substituteCalcVars } from "src/ts/cbs/calcVars";
+import { calcString, substituteCalcVars } from "src/ts/cbs";
 
 describe("risuChatParser chunk-scanned stack parser", () => {
   it("preserves plain text and expands legacy angle tags and basic CBS", () => {
@@ -185,5 +185,132 @@ describe("CBS active persona and async parser context", () => {
     expect(currentParserUserName()).toBe("User");
     expect(currentParserPersonaPrompt()).toBe("");
     expect(risuChatParser("{{user}}")).toBe("User");
+  });
+});
+
+describe("calcString zero-allocation evaluator", () => {
+  it("evaluates arithmetic, precedence, parentheses, unary minus, and scientific notation", () => {
+    expect(calcString("1 + 2 * 3")).toBe(7);
+    expect(calcString("(1 + 2) * 3")).toBe(9);
+    expect(calcString("2 ^ 3 + 10 % 4")).toBe(10);
+    expect(calcString("-5 + 3")).toBe(-2);
+    expect(calcString("3 + -2")).toBe(1);
+    expect(calcString("-(3 + 4)")).toBe(-7);
+    expect(calcString("0.0 + 2")).toBe(2);
+    expect(calcString("1.5 * 2")).toBe(3);
+    expect(calcString("1e2 + 5")).toBe(105);
+    expect(calcString("2.5e-1")).toBe(0.25);
+  });
+
+  it("evaluates comparisons, logical operators, null, and incomplete expressions", () => {
+    expect(calcString("5 >= 5 && 3 < 4")).toBe(1);
+    expect(calcString("5 == 4 || 2 != 3")).toBe(1);
+    expect(calcString("3 ≤ 3")).toBe(1);
+    expect(calcString("4 ≥ 5")).toBe(0);
+    expect(calcString("2 ≠ 3")).toBe(1);
+    expect(calcString("!0")).toBe(1);
+    expect(calcString("!1")).toBe(0);
+    expect(calcString("null + 5")).toBe(5);
+    expect(calcString("NULL + 3")).toBe(3);
+    expect(calcString("")).toBe(0);
+    expect(calcString("()")).toBe(0);
+    expect(calcString("(1 + 2 * 3")).toBe(7);
+  });
+});
+
+describe("CBS fast paths, streaming #each, and multiline #when", () => {
+  it("supports single-colon and double-colon syntax for hot CBS functions", () => {
+    expect(
+      risuChatParser(
+        "{{settempvar:k:val}}{{tempvar:k}}|{{gettempvar:k}}|{{TEMPVAR::k}}",
+      ),
+    ).toBe("val|val|val");
+    expect(
+      risuChatParser(
+        "{{calc:1+2*3}}|{{calc::(1+2)*3}}|{{? 10 % 3}}|{{floor:3.9}}|{{floor::-2.1}}",
+      ),
+    ).toBe("7|9|1|3|-3");
+    expect(
+      risuChatParser(
+        "{{equal:a:a}}|{{equal:a:b}}|{{notequal:a:b}}|{{not_equal::a::a}}",
+      ),
+    ).toBe("1|0|1|0");
+    expect(risuChatParser("{{a:x:y}}|{{a::p::q}}")).toBe('["x","y"]|["p","q"]');
+    expect(risuChatParser("before{{return::early}}after")).toBe("early");
+  });
+
+  it("streams nested #each loops and handles range, slot-only, and keep modes", () => {
+    expect(
+      risuChatParser(
+        "{{#each {{range::3}} as i}}({{#each {{range::2}} as j}}{{slot::i}}.{{slot::j}}{{/each}}){{/each}}",
+      ),
+    ).toBe("(0.00.1)(1.01.1)(2.02.1)");
+    expect(
+      risuChatParser('{{#each ["x","y","z"] x}}{{slot::x}}{{/each}}'),
+    ).toBe("xyz");
+    expect(
+      risuChatParser("{{#each::keep a§b as item}} {{slot::item}} {{/each}}"),
+    ).toBe(" a  b ");
+    expect(risuChatParser("{{range::[2,8,2]}}")).toBe('["2","4","6"]');
+  });
+});
+
+describe("CBS multiline #when block slicing", () => {
+  it("handles multiline #when blocks with {{:else}}, blank-line trimming, and keep mode", () => {
+    const truthyBlock = [
+      "{{#when::a::is::a}}",
+      "",
+      "  kept line",
+      "",
+      "{{:else}}",
+      "dropped line",
+      "{{/when}}",
+    ].join("\n");
+    expect(risuChatParser(truthyBlock)).toBe("  kept line");
+
+    const falsyBlock = [
+      "{{#when::a::isnot::a}}",
+      "dropped",
+      "  {{:else}}  ",
+      "",
+      "fallback line",
+      "",
+      "{{/when}}",
+    ].join("\n");
+    expect(risuChatParser(falsyBlock)).toBe("fallback line");
+
+    const keepBlock = [
+      "{{#when::keep::1}}",
+      "",
+      "kept",
+      "{{/when}}",
+    ].join("\n");
+    expect(risuChatParser(keepBlock)).toBe("\n\nkept\n");
+  });
+});
+
+describe("Tiered IR compiler & VM correctness", () => {
+  it("re-evaluates dynamic context and variables fresh after hot-template promotion", () => {
+    const tpl =
+      "{{user}} & {{char}} | {{fixnum::3.14159::2}} | {{and::1::1}} | {{or::0::1}} | {{join::[\"a\",\"b\"]::,}} | {{arrayelement::[\"x\",\"y\"]::1}}";
+    // Run 3 times (cold -> promoted -> cached IR) with changing context each time.
+    expect(risuChatParser(tpl, { userName: "Alice", chara: "Bob" })).toBe(
+      "Alice & Bob | 3.14 | 1 | 1 | a,b | y",
+    );
+    expect(risuChatParser(tpl, { userName: "Carol", chara: "Dave" })).toBe(
+      "Carol & Dave | 3.14 | 1 | 1 | a,b | y",
+    );
+    expect(risuChatParser(tpl, { userName: "Eve", chara: "Frank" })).toBe(
+      "Eve & Frank | 3.14 | 1 | 1 | a,b | y",
+    );
+  });
+
+  it("preserves non-taken #when branch side effects inside compiled #each loops", () => {
+    const tpl =
+      "{{settempvar::c::0}}" +
+      "{{#each 1§2§3 as n}}" +
+      "{{#when::{{? {{slot::n}} >= 3}}}}[H{{slot::n}}]{{settempvar::c::{{? {{tempvar::c}} + 1}}}}{{:else}}[L{{slot::n}}]{{/when}}" +
+      "{{/each}}|c={{tempvar::c}}";
+    expect(risuChatParser(tpl)).toBe("[L1][L2][H3]|c=3");
   });
 });

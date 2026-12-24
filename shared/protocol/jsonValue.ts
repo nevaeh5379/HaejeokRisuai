@@ -1,15 +1,26 @@
 import type { JsonObject, JsonValue } from "./json.ts";
 
 function parseJsonArray<T>(value: readonly T[]): JsonValue[] | null {
-  const result: JsonValue[] = [];
-  for (const item of value) {
-    if (item === null) {
-      result.push(null);
+  const len = value.length;
+  const result = new Array<JsonValue>(len);
+  for (let i = 0; i < len; i++) {
+    const item: unknown = value[i];
+    if (
+      item === null ||
+      typeof item === "string" ||
+      typeof item === "boolean"
+    ) {
+      result[i] = item;
+      continue;
+    }
+    if (typeof item === "number") {
+      if (!Number.isFinite(item)) return null;
+      result[i] = item;
       continue;
     }
     const parsed = parseJsonValue(item);
     if (parsed === null) return null;
-    result.push(parsed);
+    result[i] = parsed;
   }
   return result;
 }
