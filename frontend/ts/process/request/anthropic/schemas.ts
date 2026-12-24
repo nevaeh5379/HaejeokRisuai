@@ -1,16 +1,25 @@
 import { z } from "zod";
 
+const nullishString = () =>
+  z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined);
+
 const anthropicResponseContentSchema = z.object({
   type: z.string(),
-  text: z.string().optional(),
-  thinking: z.string().optional(),
-  id: z.string().optional(),
-  name: z.string().optional(),
+  text: nullishString(),
+  thinking: nullishString(),
+  id: nullishString(),
+  name: nullishString(),
   input: z.json().optional(),
 });
 
 export const anthropicMessageResponseSchema = z.object({
-  content: z.array(anthropicResponseContentSchema).optional(),
+  content: z
+    .array(anthropicResponseContentSchema)
+    .nullish()
+    .transform((v) => v ?? undefined),
   error: z.json().optional(),
 });
 
@@ -22,46 +31,49 @@ export type AnthropicMessageResponse = z.infer<
 >;
 
 export const anthropicStreamEventSchema = z.object({
-  type: z.string().optional(),
+  type: nullishString(),
   delta: z
     .object({
-      type: z.string().optional(),
-      text: z.string().optional(),
-      thinking: z.string().optional(),
+      type: nullishString(),
+      text: nullishString(),
+      thinking: nullishString(),
     })
-    .optional(),
+    .nullish()
+    .transform((v) => v ?? undefined),
   error: z
     .object({
-      type: z.string().optional(),
-      message: z.string().optional(),
+      type: nullishString(),
+      message: nullishString(),
     })
-    .optional(),
+    .nullish()
+    .transform((v) => v ?? undefined),
 });
 
 export type AnthropicStreamEvent = z.infer<typeof anthropicStreamEventSchema>;
 
 export const anthropicBatchCreateResponseSchema = z.object({
-  id: z.string().optional(),
+  id: nullishString(),
 });
 
 export const anthropicBatchStatusResponseSchema = z.object({
-  processing_status: z.string().optional(),
+  processing_status: nullishString(),
 });
 
 const anthropicBatchContentSchema = z.object({
   type: z.string(),
-  text: z.string().optional(),
-  thinking: z.string().optional(),
+  text: nullishString(),
+  thinking: nullishString(),
 });
 
 const anthropicBatchErrorSchema = z
   .object({
     error: z
       .object({
-        type: z.string().optional(),
-        message: z.string().optional(),
+        type: nullishString(),
+        message: nullishString(),
       })
-      .optional(),
+      .nullish()
+      .transform((v) => v ?? undefined),
   })
   .catchall(z.json());
 
@@ -71,12 +83,19 @@ export const anthropicBatchResultLineSchema = z.object({
       type: z.string(),
       message: z
         .object({
-          content: z.array(anthropicBatchContentSchema).optional(),
+          content: z
+            .array(anthropicBatchContentSchema)
+            .nullish()
+            .transform((v) => v ?? undefined),
         })
-        .optional(),
-      error: anthropicBatchErrorSchema.optional(),
+        .nullish()
+        .transform((v) => v ?? undefined),
+      error: anthropicBatchErrorSchema
+        .nullish()
+        .transform((v) => v ?? undefined),
     })
-    .optional(),
+    .nullish()
+    .transform((v) => v ?? undefined),
 });
 
 export type AnthropicBatchResultLine = z.infer<

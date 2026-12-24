@@ -92,13 +92,23 @@ function parseTriggerType(value: unknown): triggerscript["type"] {
 }
 
 function parseConditions(value: unknown): triggerCondition[] {
-  const parsed = z.array(triggerConditionSchema).safeParse(value);
-  return parsed.success ? parsed.data : [];
+  if (!Array.isArray(value)) return [];
+  const items: triggerCondition[] = [];
+  for (const entry of value) {
+    const parsed = triggerConditionSchema.safeParse(entry);
+    if (parsed.success) items.push(parsed.data);
+  }
+  return items;
 }
 
 function parseEffects(value: unknown): triggerEffect[] {
-  const parsed = z.array(triggerEffectSchema).safeParse(value);
-  return parsed.success ? parsed.data : [];
+  if (!Array.isArray(value)) return [];
+  const items: triggerEffect[] = [];
+  for (const entry of value) {
+    const parsed = triggerEffectSchema.safeParse(entry);
+    if (parsed.success) items.push(parsed.data);
+  }
+  return items;
 }
 
 function parseLoreMode(value: unknown): loreBook["mode"] {

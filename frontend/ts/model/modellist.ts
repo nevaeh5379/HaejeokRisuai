@@ -37,11 +37,18 @@ const googleDynamicSchema = z.object({
     .array(
       z.object({
         name: z.string(),
-        displayName: z.string().optional(),
-        supportedGenerationMethods: z.array(z.string()).optional(),
+        displayName: z
+          .string()
+          .nullish()
+          .transform((v) => v ?? undefined),
+        supportedGenerationMethods: z
+          .array(z.string())
+          .nullish()
+          .transform((v) => v ?? undefined),
       }),
     )
-    .optional(),
+    .nullish()
+    .transform((v) => v ?? undefined),
 });
 
 const anthropicDynamicSchema = z.object({
@@ -49,10 +56,14 @@ const anthropicDynamicSchema = z.object({
     .array(
       z.object({
         id: z.string(),
-        display_name: z.string(),
+        display_name: z
+          .string()
+          .nullish()
+          .transform((v) => v ?? undefined),
       }),
     )
-    .optional(),
+    .nullish()
+    .transform((v) => v ?? undefined),
 });
 
 const openaiDynamicSchema = z.object({
