@@ -170,6 +170,20 @@ export function isIOS(): boolean {
 }
 
 /**
+ * Returns true on mobile phones, tablets (including iPadOS), Capacitor, or coarse-pointer touch devices.
+ * 모바일, 태블릿(iPadOS 포함), Capacitor 또는 터치 포인터 환경 여부를 반환함.
+ */
+export function isMobileOrTablet(): boolean {
+  if (isMobile || isIOS() || isCapacitor) {
+    return true;
+  }
+  if (typeof window !== "undefined") {
+    return Boolean(window.matchMedia?.("(pointer: coarse)")?.matches);
+  }
+  return false;
+}
+
+/**
  * Detects the OS name from user agent and platform strings using ordered
  * pattern matching, returning null when no known OS matches.
  * 사용자 에이전트와 플랫폼 문자열에서 순차적 패턴 매칭으로 OS 이름을 감지하고,
