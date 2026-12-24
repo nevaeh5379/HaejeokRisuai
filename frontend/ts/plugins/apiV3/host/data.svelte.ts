@@ -8,9 +8,13 @@ import { v4 } from "uuid";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import {
+  getCachedCharacterOrder,
+  getCachedChatOrder,
   loadAllPluginSnapshots,
   loadCharacterSnapshot,
+  loadCharacterSnapshotReadOnly,
   loadChatSnapshot,
+  loadLegacyChatSnapshotReadOnly,
   saveCharacterSnapshot,
   saveChatSnapshot,
 } from "../../legacyStorageBridge";
@@ -30,8 +34,6 @@ import type {
 import type { PersonaFields } from "@risuai/protocol/domain/persona.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import {
-  toLegacyCharacterSnapshot,
-  toLegacyChatSnapshot,
   toLegacyPersona,
   toLegacyPlugin,
   fromLegacyCharacter,
@@ -108,8 +110,7 @@ export async function loadPluginCharacter(
   target: SnapshotTarget,
 ): Promise<LegacyCharacter | null> {
   logger.debug("loading plugin character: {target}", { target });
-  const value = await loadCharacterSnapshot(target);
-  return value ? toLegacyCharacterSnapshot(value) : null;
+  return await loadCharacterSnapshotReadOnly(target);
 }
 export async function savePluginCharacter(
   target: SnapshotTarget,
@@ -131,8 +132,7 @@ export async function loadPluginChat(
     character,
     chat,
   });
-  const value = await loadChatSnapshot(character, chat);
-  return value ? toLegacyChatSnapshot(value) : null;
+  return await loadLegacyChatSnapshotReadOnly(character, chat);
 }
 export async function savePluginChat(
   character: SnapshotTarget,
@@ -251,22 +251,16 @@ export async function getCurrentCharacterIndex(): Promise<number> {
   logger.debug("getting current character index");
   const chaId = activeSelection.chaId;
   if (!chaId) return -1;
-  const sql = await getSqlStorage();
-  const total = await sql.character.count();
-  if (total === 0) return -1;
-  const rows = await sql.character.list({ offset: 0, limit: total });
-  return rows.findIndex((character) => character.chaId === chaId);
+  const order = await getCachedCharacterOrder();
+  return order.indexOf(chaId);
 }
 export async function getCurrentChatIndex(): Promise<number> {
   logger.debug("getting current chat index");
   const chaId = activeSelection.chaId;
   const chatId = activeSelection.chatId;
   if (!chaId || !chatId) return -1;
-  const sql = await getSqlStorage();
-  const total = await sql.chat.count(chaId);
-  if (total === 0) return -1;
-  const rows = await sql.chat.list(chaId, { offset: 0, limit: total });
-  return rows.findIndex((chat) => chat.id === chatId);
+  const order = await getCachedChatOrder(chaId);
+  return order.indexOf(chatId);
 }
 export async function getPluginCharacter(): Promise<
   LegacyCharacter | undefined

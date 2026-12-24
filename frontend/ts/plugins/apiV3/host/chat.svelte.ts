@@ -149,16 +149,18 @@ export const pluginChat = {
     logger.debug("parsing risu chat");
     const { chaId, chatId } = resolveParseTarget();
     const sql = await getSqlStorage();
-    const [char, , messages] = await Promise.all([
+    const [char, , page] = await Promise.all([
       sql.character.read(chaId, ...CHARACTER_READ_KEYS),
       sql.chat.read(chatId, "id"),
-      sql.message.list(chatId, { mode: "full" }),
+      options?.messageIndex === undefined || options.messageIndex === -1
+        ? undefined
+        : sql.message.page(chatId, undefined, 1),
     ]);
     const chatTarget = {
       characterId: chaId,
       chatId,
     };
-    const chatID = resolveMessageIndex(options, messages.length);
+    const chatID = resolveMessageIndex(options, page?.total ?? 0);
     const cbsConditions = buildCbsConditions(options);
     const parsed = risuChatParser(text, {
       chara: char,

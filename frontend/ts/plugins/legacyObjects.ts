@@ -556,6 +556,31 @@ function legacyTrigger(value: triggerscript): LegacyTrigger {
 export function toLegacyMessage(value: Message): LegacyMessage {
   return structuredClone(legacyMessage(value));
 }
+/**
+ * Builds a legacy Plugin V3 chat object without deep cloning.
+ * 깊은 복제 없이 레거시 Plugin V3 채팅 객체를 생성함.
+ *
+ * @param value - Chat fields from SQL storage. SQL 저장소의 채팅 필드.
+ * @param messages - Ordered messages belonging to the chat. 채팅에 속한 정렬된 메시지 목록.
+ * @returns Legacy chat object. 레거시 채팅 객체.
+ */
+export function buildLegacyChat(
+  value: ChatFields,
+  messages: readonly Message[],
+): LegacyChat {
+  return legacyChat({ ...value, message: [...messages] });
+}
+/**
+ * Builds a legacy Plugin V3 chat object from a domain chat snapshot without
+ * deep cloning.
+ * 도메인 채팅 스냅샷으로부터 깊은 복제 없이 레거시 Plugin V3 채팅 객체를 생성함.
+ *
+ * @param value - Domain chat snapshot. 도메인 채팅 스냅샷.
+ * @returns Legacy chat object. 레거시 채팅 객체.
+ */
+export function buildLegacyChatSnapshot(value: DomainChatSnapshot): LegacyChat {
+  return legacyChat(value);
+}
 export function toLegacyChat(
   value: ChatFields,
   messages: readonly Message[],
@@ -564,6 +589,26 @@ export function toLegacyChat(
 }
 export function toLegacyChatSnapshot(value: DomainChatSnapshot): LegacyChat {
   return structuredClone(legacyChat(value));
+}
+/**
+ * Builds a legacy Plugin V3 character object from already-converted legacy chats
+ * without re-mapping messages or deep cloning.
+ * 이미 변환된 레거시 채팅 목록으로부터 메시지 재매핑이나 깊은 복제 없이
+ * 레거시 Plugin V3 캐릭터 객체를 생성함.
+ *
+ * @param value - Character fields from SQL storage. SQL 저장소의 캐릭터 필드.
+ * @param chats - Pre-converted legacy chats. 미리 변환된 레거시 채팅 목록.
+ * @param chatFolders - Chat folders owned by this character. 이 캐릭터가 소유한 채팅 폴더 목록.
+ * @param chatPage - Active chat page index. 활성 채팅 페이지 인덱스.
+ * @returns Legacy character object. 레거시 캐릭터 객체.
+ */
+export function buildLegacyCharacter(
+  value: CharacterFields,
+  chats: LegacyChat[],
+  chatFolders: character["chatFolders"],
+  chatPage: number,
+): character {
+  return legacyCharacter({ ...value, chats, chatFolders, chatPage }, chats);
 }
 export function toLegacyCharacter(
   value: CharacterFields,
@@ -574,6 +619,26 @@ export function toLegacyCharacter(
   return structuredClone(
     legacyCharacter({ ...value, chats: [...chats], chatFolders, chatPage }),
   );
+}
+/**
+ * Builds a legacy Plugin V3 group chat object from already-converted legacy
+ * chats without re-mapping messages or deep cloning.
+ * 이미 변환된 레거시 채팅 목록으로부터 메시지 재매핑이나 깊은 복제 없이
+ * 레거시 Plugin V3 그룹 채팅 객체를 생성함.
+ *
+ * @param value - Group chat fields from SQL storage. SQL 저장소의 그룹 채팅 필드.
+ * @param chats - Pre-converted legacy chats. 미리 변환된 레거시 채팅 목록.
+ * @param chatFolders - Chat folders owned by this group. 이 그룹이 소유한 채팅 폴더 목록.
+ * @param chatPage - Active chat page index. 활성 채팅 페이지 인덱스.
+ * @returns Legacy group chat object. 레거시 그룹 채팅 객체.
+ */
+export function buildLegacyGroup(
+  value: GroupChatFields,
+  chats: LegacyChat[],
+  chatFolders: LegacyGroup["chatFolders"],
+  chatPage: number,
+): LegacyGroup {
+  return legacyGroup({ ...value, chats, chatFolders, chatPage }, chats);
 }
 /**
  * Converts a SQL `GroupChatFields` record plus its chats and folders into a legacy
