@@ -11,8 +11,25 @@ import {
   risuChatParser,
   type CbsConditions,
 } from "../../parser/parser.svelte";
+import type {
+  ParserModuleLorebooks,
+  ParserModules,
+} from "../../parser/parserState.svelte";
 import type { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import type { RegexCompileCache } from "./regexCompileCache";
+
+/**
+ * Explicit parser context passed through async script and trigger pipelines
+ * so overlapping calls stay isolated from module-level parser state.
+ * 겹치는 비동기 호출이 모듈 전역 파서 상태에 간섭받지 않도록 스크립트 및
+ * 트리거 파이프라인에 명시적으로 전달하는 파서 컨텍스트.
+ */
+export type ScriptParserContext = {
+  userName?: string;
+  personaPrompt?: string;
+  modules?: ParserModules;
+  moduleLorebooks?: ParserModuleLorebooks;
+};
 
 export type ScriptMode =
   "editinput" | "editoutput" | "editprocess" | "editdisplay";
@@ -32,6 +49,7 @@ export interface ScriptRunState {
   chatID: number;
   cbsConditions: CbsConditions;
   chatTarget?: ChatVarTarget;
+  parserContext?: ScriptParserContext;
   selectedChaId?: string;
   selectedChatId?: string;
   sql: ScriptStorage;
@@ -63,6 +81,7 @@ function parseScriptText(text: string, state: ScriptRunState): string {
     chatID: state.chatID,
     cbsConditions: state.cbsConditions,
     chatTarget: state.chatTarget,
+    ...state.parserContext,
   });
 }
 

@@ -372,8 +372,21 @@ function buildParserScriptContext(input: {
   projections: ModuleProjections;
   authorNoteContent: string | undefined;
   chatTarget?: ChatExecutionTarget;
+  parserContext: {
+    userName: string;
+    personaPrompt: string;
+    modules: Awaited<ReturnType<typeof getModules>>;
+    moduleLorebooks: ModuleProjections["lorebooks"];
+  };
 }): ScriptExecutionContext | undefined {
-  const { char, modules, projections, authorNoteContent, chatTarget } = input;
+  const {
+    char,
+    modules,
+    projections,
+    authorNoteContent,
+    chatTarget,
+    parserContext,
+  } = input;
   if (!char) return undefined;
   const activeChat = resolveActiveChatView(chatTarget);
   return {
@@ -388,6 +401,7 @@ function buildParserScriptContext(input: {
     preloadedModules: modules,
     moduleRegexScripts: projections.regexScripts,
     moduleAssets: projections.assets,
+    parserContext,
   };
 }
 
@@ -430,21 +444,23 @@ export async function ParseMarkdown(
     char ? loadParserAuthorNote(chatTarget) : Promise.resolve(undefined),
   ]);
   const projections = getModuleProjections(modules);
+  const parserContext = {
+    userName: identity.userName,
+    personaPrompt: identity.personaPrompt,
+    modules,
+    moduleLorebooks: projections.lorebooks,
+  };
   const scriptContext = buildParserScriptContext({
     char,
     modules,
     projections,
     authorNoteContent,
     chatTarget,
+    parserContext,
   });
 
   return withParserContext(
-    {
-      userName: identity.userName,
-      personaPrompt: identity.personaPrompt,
-      modules,
-      moduleLorebooks: projections.lorebooks,
-    },
+    parserContext,
     () =>
       runParseMarkdownPipeline({
         data,
