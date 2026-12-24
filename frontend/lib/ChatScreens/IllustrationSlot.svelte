@@ -6,8 +6,8 @@
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { collectIllustrationImageIds, describeIllustrationError, illustrationImageTags, isIllustrationBusy, type IllustrationAction, type IllustrationTarget, type IllustrationErrorDetails, type IllustrationErrorCode, type IllustrationErrorStage, type IllustrationStatus } from "@risuai/protocol/src/illustration.ts";
-  let { target, width = 100, hideImages = false }: { target: IllustrationTarget; width?: number; hideImages?: boolean } = $props();
+  import { collectIllustrationImageIds, describeIllustrationError, illustrationImageTags, isIllustrationBusy, type Illustration, type IllustrationAction, type IllustrationTarget, type IllustrationErrorDetails, type IllustrationErrorCode, type IllustrationErrorStage, type IllustrationStatus } from "@risuai/protocol/src/illustration.ts";
+  let { target, width = 100, hideImages = false, sourceIllustrations, hasSourceMessage = false }: { target: IllustrationTarget; width?: number; hideImages?: boolean; sourceIllustrations?: readonly Illustration[]; hasSourceMessage?: boolean } = $props();
   const settingsKeys = ["useChatIllustrations"] as const;
   const settingsDefaults = { useChatIllustrations: true };
   /**
@@ -55,8 +55,11 @@
     ...(settingsQuery.data ?? {}),
   });
   const itemQuery = createSqlQuery({
-    domains: ["character", "chat", "message"],
+    domains: ["message"],
     query: async () => {
+      if (hasSourceMessage) {
+        return undefined;
+      }
       const chaId = activeSelection.chaId;
       const chatId = activeSelection.chatId;
       const targetCharacterId = target.characterId;
@@ -78,7 +81,11 @@
         );
     },
   });
-  let item = $derived(itemQuery.data);
+  let item = $derived(
+    hasSourceMessage
+      ? sourceIllustrations?.find((i) => i.id === target.illustrationId)
+      : itemQuery.data,
+  );
   let working = $state(false);
   let error = $state("");
   let imageError = $state("");

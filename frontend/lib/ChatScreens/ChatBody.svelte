@@ -795,6 +795,8 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
             if (illustrationMounts.has(key)) continue;
             const component = mount(IllustrationSlot, { target: host, props: {
                 target: { characterId, chatId, messageId, illustrationId: id },
+                get sourceIllustrations() { return sourceMessage?.illustrations; },
+                get hasSourceMessage() { return sourceMessage !== undefined; },
                 get width() { return illustrationWidth; },
                 get hideImages() { return appSettings.hideAllImages; },
             } });
