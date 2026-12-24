@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import * as m from "src/paraglide/messages";
   import { illustrationViewer } from "src/ts/gui/illustrationViewer";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -175,22 +175,12 @@
     } catch (caught) { error = formatError(describeIllustrationError(caught, "prepare")); }
     finally { working = false; }
   }
-  onMount(() => {
+  $effect(() => {
+    const activeStatus = item?.status;
+    if (!activeStatus || !isIllustrationBusy(activeStatus)) return;
     let stopped = false;
     let recovering = false;
-    /**
-     * Reads the disposal flag of the owning onMount callback.
-     * 호스트 onMount 콜백의 해제 플래그를 읽음.
-     */
     const isStopped = () => stopped;
-    /**
-     * Polls a visible busy slot for progress or interruption without starting new generation.
-     * 보이는 처리 중 삽화의 진행·중단 상태를 조회하며 새 생성 요청은 시작하지 않음.
-     *
-     * @remarks
-     * Checks component disposal before and after lazy loading to avoid updating an unmounted slot.
-     * 지연 로딩 전후 해제 여부를 확인해 사라진 화면의 삽화 갱신을 방지함.
-     */
     const recover = async () => {
       if (isStopped() || recovering || !item || !isIllustrationBusy(item.status)) return;
       recovering = true;

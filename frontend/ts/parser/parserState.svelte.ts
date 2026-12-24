@@ -702,6 +702,24 @@ export async function getFileSrcCached(path: string): Promise<string> {
   return src;
 }
 
+let lastAssetsSignature = "";
+
+/**
+ * Builds a compact signature for character, emotion, and module asset lists so
+ * unchanged character updates never wipe `fileSrcCache`.
+ * 변경되지 않은 캐릭터 업데이트가 `fileSrcCache`를 비우지 않도록 캐릭터·감정·
+ * 모듈 에셋 목록의 간결한 시그니처를 생성함.
+ */
+function buildAssetsSignature(
+  charAssets: string[][],
+  emoAssets: string[][],
+  moduleAssets: string[][],
+): string {
+  const encode = (rows: string[][]) =>
+    rows.map((row) => row.join("\x1f")).join("\x1e");
+  return `${encode(charAssets)}\x1d${encode(emoAssets)}\x1d${encode(moduleAssets)}`;
+}
+
 /**
  * Resets the character/module/emotion asset caches.
  * 캐릭터/모듈/감정 에셋 캐시를 재설정함.
@@ -715,6 +733,10 @@ export function resetAssetsCache(
   emoAssets: string[][],
   moduleAssets: string[][],
 ): void {
+  const signature = buildAssetsSignature(charAssets, emoAssets, moduleAssets);
+  if (assetsCache && emoAssetsCache && signature === lastAssetsSignature) {
+    return;
+  }
   const assetPaths: AssetPaths = {};
   const charEmoPaths: AssetPaths = {};
 
@@ -724,6 +746,7 @@ export function resetAssetsCache(
 
   assetsCache = assetPaths;
   emoAssetsCache = charEmoPaths;
+  lastAssetsSignature = signature;
   fileSrcCache.clear();
 }
 
@@ -773,7 +796,11 @@ $effect.root(() => {
           charAssets = char.additionalAssets ?? [];
           emoAssets = char.emotionImages;
         }
-        const moduleAssets = await getModuleAssets();
+        const moduleAssets = await getModuleAssets(
+          synced && synced.chaId === chaId ? synced : undefined,
+          undefined,
+          syncedActiveChat,
+        );
 
         resetAssetsCache(charAssets, emoAssets, moduleAssets);
       } catch {

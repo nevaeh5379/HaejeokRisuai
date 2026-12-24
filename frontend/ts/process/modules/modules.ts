@@ -59,7 +59,8 @@ async function getModuleById(id: string) {
 }
 
 const activeModulesInFlight = new InFlightGroup<string, RisuModule[]>();
-let cachedActiveModules: { key: string; modules: RisuModule[] } | null = null;
+const cachedActiveModules = new Map<string, RisuModule[]>();
+const MAX_CACHED_ACTIVE_MODULES = 6;
 
 const MODULE_INVALIDATION_DOMAINS = [
   "module",
@@ -67,14 +68,37 @@ const MODULE_INVALIDATION_DOMAINS = [
   "chat",
   "preset",
   "persona",
-  "setting",
 ] as const;
 
 for (const domain of MODULE_INVALIDATION_DOMAINS) {
   onStorageChanged(domain, () => {
     activeModulesInFlight.clear();
-    cachedActiveModules = null;
+    cachedActiveModules.clear();
   });
+}
+
+onStorageChanged("setting", (changedKey) => {
+  if (changedKey && changedKey !== "enabledModules") return;
+  activeModulesInFlight.clear();
+  cachedActiveModules.clear();
+});
+
+/**
+ * Stores a resolved active-module list under one or more lookup keys with a
+ * small upper bound so callers passing explicit vs implicit room state share
+ * the cache without evicting each other.
+ * 명시적/암묵적 방 상태를 전달하는 호출자들이 서로 캐시를 밀어내지 않도록
+ * 소형 상한 내에서 해석된 활성 모듈 목록을 저장함.
+ */
+function rememberActiveModules(keys: string[], modules: RisuModule[]): void {
+  for (const k of keys) {
+    cachedActiveModules.set(k, modules);
+  }
+  while (cachedActiveModules.size > MAX_CACHED_ACTIVE_MODULES) {
+    const oldest = cachedActiveModules.keys().next().value;
+    if (oldest === undefined) break;
+    cachedActiveModules.delete(oldest);
+  }
 }
 
 /**
@@ -241,12 +265,9 @@ export async function getModules(
   chat?: ModuleChat,
 ) {
   const key = buildGetModulesKey(character, overrideIds, chat);
-  if (
-    overrideIds === undefined &&
-    cachedActiveModules !== null &&
-    cachedActiveModules.key === key
-  ) {
-    return cachedActiveModules.modules;
+  if (overrideIds === undefined) {
+    const cached = cachedActiveModules.get(key);
+    if (cached !== undefined) return cached;
   }
   return activeModulesInFlight.run(key, async () => {
     if (overrideIds !== undefined) return getModuleByIds(overrideIds);
@@ -266,8 +287,18 @@ export async function getModules(
         "bindedPersona",
       );
     }
+    const resolvedKey = buildGetModulesKey(
+      resolvedCharacter,
+      undefined,
+      resolvedChat,
+    );
+    const resolvedCached = cachedActiveModules.get(resolvedKey);
+    if (resolvedCached !== undefined) {
+      if (chaId) rememberActiveModules([key], resolvedCached);
+      return resolvedCached;
+    }
     const modules = await getModulesForCharacter(resolvedCharacter, resolvedChat);
-    cachedActiveModules = chaId ? { key, modules } : null;
+    if (chaId) rememberActiveModules([key, resolvedKey], modules);
     return modules;
   });
 }

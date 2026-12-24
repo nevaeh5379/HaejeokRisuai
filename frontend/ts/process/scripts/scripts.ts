@@ -28,6 +28,7 @@ import {
 } from "../../parser/chatVar.svelte";
 import {
   type CbsConditions,
+  resolveActiveChatView,
   risuChatParser as risuChatParserOrg,
 } from "../../parser/parser.svelte";
 import {
@@ -476,19 +477,23 @@ type DisplayTriggerInput = {
 
 async function runDisplayTrigger(input: DisplayTriggerInput): Promise<string> {
   try {
-    const [displayCharacter, displayChatFields, displayMessages] =
-      await Promise.all([
-        input.sql.character.read(
-          input.selectedChaId,
-          ...ALL_CHARACTER_READ_KEYS,
-        ),
-        input.sql.chat.read(input.selectedChatId, ...CHAT_READ_KEYS),
-        input.sql.message.list(input.selectedChatId),
-      ]);
-    const displayChat = {
-      ...displayChatFields,
-      message: displayMessages,
-    };
+    const syncedChat = resolveActiveChatView(input.chatTarget);
+    const canReuseSyncedChat =
+      syncedChat !== undefined &&
+      syncedChat.id === input.selectedChatId &&
+      (syncedChat.messageOffset ?? 0) === 0;
+    const [displayCharacter, displayChat] = await Promise.all([
+      input.sql.character.read(
+        input.selectedChaId,
+        ...ALL_CHARACTER_READ_KEYS,
+      ),
+      canReuseSyncedChat
+        ? Promise.resolve(syncedChat)
+        : Promise.all([
+            input.sql.chat.read(input.selectedChatId, ...CHAT_READ_KEYS),
+            input.sql.message.list(input.selectedChatId),
+          ]).then(([fields, messages]) => ({ ...fields, message: messages })),
+    ]);
     const result = await runTrigger(displayCharacter, "display", {
       chat: displayChat,
       target: input.chatTarget,

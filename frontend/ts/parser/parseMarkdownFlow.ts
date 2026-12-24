@@ -438,9 +438,10 @@ export async function ParseMarkdown(
   const char =
     typeof charArg === "string" ? await findCharacterbyId(charArg) : charArg;
   const moduleCharacter = resolveModuleCharacter(char);
+  const activeChat = resolveActiveChatView(chatTarget);
   const [identity, modules, authorNoteContent] = await Promise.all([
     loadParserPersonaIdentity(chatTarget),
-    getModules(moduleCharacter),
+    getModules(moduleCharacter, undefined, activeChat),
     char ? loadParserAuthorNote(chatTarget) : Promise.resolve(undefined),
   ]);
   const projections = getModuleProjections(modules);

@@ -26,23 +26,6 @@ export type ScriptCacheKeyInput = {
   parserContext?: ScriptParserContext;
 };
 
-function scriptUsesAuthorNote(script: customscript, mode: ScriptMode): boolean {
-  if (script.type !== mode) return false;
-  return Boolean(
-    script.flag?.includes("<cbs>") ||
-      script.ableFlag ||
-      /author_?note/i.test(script.in + script.out),
-  );
-}
-
-function hasAuthorNoteSensitiveScript(input: ScriptCacheKeyInput): boolean {
-  if (input.chatTarget?.authorNoteContent === undefined) return false;
-  for (const script of input.scripts) {
-    if (scriptUsesAuthorNote(script, input.mode)) return true;
-  }
-  return false;
-}
-
 function scriptCacheHashSegment(
   script: customscript,
   input: ScriptCacheKeyInput,
@@ -60,18 +43,18 @@ function scriptCacheHashSegment(
 
 /**
  * Generates a deterministic cache key for processed script output, scoped by
- * target chat and explicit persona parser context.
- * 대상 채팅과 명시적 페르소나 파서 컨텍스트로 범위가 지정된 스크립트 처리
- * 출력용 결정적 캐시 키를 생성함.
+ * target chat, author note content, and explicit persona parser context.
+ * 대상 채팅, 저자 노트 내용, 명시적 페르소나 파서 컨텍스트로 범위가 지정된
+ * 스크립트 처리 출력용 결정적 캐시 키를 생성함.
  *
  * @param input - Script cache key inputs. 스크립트 캐시 키 입력값.
- * @returns Cache key string, or empty string when caching must be bypassed. 캐시 키 문자열, 캐싱을 건너뛰어야 하면 빈 문자열.
+ * @returns Cache key string. 캐시 키 문자열.
  */
 export function generateScriptCacheKey(input: ScriptCacheKeyInput): string {
-  if (hasAuthorNoteSensitiveScript(input)) return "";
   const targetKey = input.chatTarget
     ? `${input.chatTarget.characterId}:${input.chatTarget.chatId}`
     : "selected";
+  const authorNoteKey = input.chatTarget?.authorNoteContent ?? "";
   const personaKey = input.parserContext
     ? `${input.parserContext.userName ?? ""}\0${input.parserContext.personaPrompt ?? ""}`
     : "";
@@ -83,6 +66,8 @@ export function generateScriptCacheKey(input: ScriptCacheKeyInput): string {
     displayController.scriptCacheRevision +
     "|||" +
     targetKey +
+    "|||" +
+    authorNoteKey +
     "|||" +
     personaKey +
     "|||";

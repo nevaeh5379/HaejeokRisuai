@@ -1,8 +1,5 @@
 <script lang="ts">
     import { createEventDispatcher, onDestroy } from 'svelte';
-    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
-    import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import * as m from "src/paraglide/messages";
     import { 
         findAllOriginalRangesFromHtml,
@@ -31,6 +28,8 @@
         blockEditEnabled?: boolean;
         dragEditEnabled?: boolean;
         translatedView?: boolean;
+        zoomsize?: number;
+        lineHeight?: number;
         getTranslationEditContext?: () => Promise<{ key: string; data: string } | null>;
     }
 
@@ -40,22 +39,10 @@
         blockEditEnabled = false,
         dragEditEnabled = false,
         translatedView = false,
+        zoomsize = 100,
+        lineHeight = 1.25,
         getTranslationEditContext,
     }: Props = $props();
-
-    const settingsKeys = ["zoomsize", "lineHeight"] as const;
-    const settingsDefaults = { zoomsize: 100, lineHeight: 1.25 };
-    const settingsQuery = createSqlQuery({
-        query: async () => {
-            trackSettingKeys(settingsKeys);
-            const sql = await getSqlStorage();
-            return sql.setting.getMany(settingsKeys);
-        },
-    });
-    const appSettings = $derived({
-        ...settingsDefaults,
-        ...(settingsQuery.data ?? {}),
-    });
 
     const dispatch = createEventDispatcher<{
         save: { newData: string; target: 'original' | 'translation'; translationKey?: string };
@@ -613,8 +600,8 @@
         bind:this={editModal}
         bind:editText={editText}
         selectedRange={matchingState.selectedRange}
-        lineHeight={appSettings.lineHeight}
-        zoomsize={appSettings.zoomsize}
+        lineHeight={lineHeight}
+        zoomsize={zoomsize}
         onSave={handleSave}
         onCancel={handleCancel}
     />
