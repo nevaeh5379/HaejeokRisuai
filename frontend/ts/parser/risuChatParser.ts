@@ -1,18 +1,20 @@
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
-import type { JsonValue } from "@risuai/protocol/json.ts";
 import type { CharacterRuntimeFields } from "../character/characterParseFields";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-import { calcString, substituteCalcVars } from "../cbs";
 import type { ActiveChatView, matcherArg } from "../cbs";
+import {
+  evalFastMatcher,
+  evalLeafTempVarSlice,
+  parseEachArrayCached,
+  renderEachTemplate,
+} from "./cbsFastPath";
 import {
   blockEndMatcher,
   blockStartMatcher,
   legacyBlockMatcher,
-  makeArray,
   matcher,
-  parseArray,
   type BlockStartResult,
   type blockMatch,
 } from "./cbsMatcher";
@@ -390,47 +392,6 @@ function pushInputSource(session: ParseSession, expanded: string): void {
 }
 
 /**
- * Renders the `#each` block body for all array entries using a pre-split template.
- * 미리 분할된 템플릿을 사용해 배열의 모든 항목에 대해 `#each` 블록 본문을 렌더링함.
- *
- * @param matchResult - Block body template. 블록 본문 템플릿.
- * @param slotToken - Slot placeholder string. 슬롯 플레이스홀더 문자열.
- * @param array - Parsed array entries. 파싱된 배열 항목.
- * @returns Concatenated expanded body. 이어 붙인 확장 본문.
- */
-function renderEachTemplate(
-  matchResult: string,
-  slotToken: string,
-  array: readonly JsonValue[],
-): string {
-  const len = array.length;
-  if (!matchResult.includes(slotToken)) {
-    return matchResult.repeat(len);
-  }
-  const templateParts = matchResult.split(slotToken);
-  const parts = new Array<string>(len);
-  if (templateParts.length === 2) {
-    const prefix = templateParts[0];
-    const suffix = templateParts[1];
-    for (let i = 0; i < len; i++) {
-      const entry = array[i];
-      parts[i] =
-        prefix +
-        (typeof entry === "string" ? entry : JSON.stringify(entry)) +
-        suffix;
-    }
-    return parts.join("");
-  }
-  for (let i = 0; i < len; i++) {
-    const entry = array[i];
-    parts[i] = templateParts.join(
-      typeof entry === "string" ? entry : JSON.stringify(entry),
-    );
-  }
-  return parts.join("");
-}
-
-/**
  * Expands an `#each` block body across every array entry.
  * `#each` 블록 본체를 배열의 모든 항목에 대해 확장함.
  *
@@ -457,7 +418,7 @@ function expandEachBlock(
     arrayText = type2.substring(0, subind);
   }
 
-  const array = parseArray(arrayText);
+  const array = parseEachArrayCached(arrayText);
   if (array.length === 0) return;
 
   const added = renderEachTemplate(matchResult, `{{slot::${sub}}}`, array);
@@ -590,248 +551,6 @@ function handleCallFunction(session: ParseSession, dat: string): boolean {
  * @param matcherObj - Matcher context. 매처 컨텍스트.
  * @param dat - Statement content. 문 내용.
  */
-/**
- * Reads a temporary variable from the session and appends its value if non-empty.
- * 세션에서 임시 변수를 읽어 비어 있지 않으면 출력 버퍼에 추가함.
- *
- * @param session - Parse session. 파싱 세션.
- * @param dat - Raw tag content. 원본 태그 내용.
- * @param keyStart - Offset where the variable name begins. 변수 이름이 시작하는 오프셋.
- * @param sep - Argument separator (`"::"` or `":"`). 인자 구분자(`"::"` 또는 `":"`).
- */
-function appendFastTempVar(
-  session: ParseSession,
-  dat: string,
-  keyStart: number,
-  sep: string,
-): void {
-  const extraSep = dat.indexOf(sep, keyStart);
-  const key = extraSep === -1 ? dat.slice(keyStart) : dat.slice(keyStart, extraSep);
-  const val = session.tempVar[key];
-  if (val) appendChunk(session, val);
-}
-
-/**
- * Sets a temporary variable on the session from a `settempvar` tag.
- * `settempvar` 태그에서 세션의 임시 변수를 설정함.
- *
- * @param session - Parse session. 파싱 세션.
- * @param dat - Raw tag content. 원본 태그 내용.
- * @param keyStart - Offset where the variable name begins. 변수 이름이 시작하는 오프셋.
- * @param sep - Argument separator (`"::"` or `":"`). 인자 구분자(`"::"` 또는 `":"`).
- * @returns `true` when handled inline. 인라인 처리되었으면 `true`.
- */
-function handleFastSetTempVar(
-  session: ParseSession,
-  dat: string,
-  keyStart: number,
-  sep: string,
-): boolean {
-  const sep1 = dat.indexOf(sep, keyStart);
-  if (sep1 === -1) return false;
-  const valStart = sep1 + sep.length;
-  const sep2 = dat.indexOf(sep, valStart);
-  const val = sep2 === -1 ? dat.slice(valStart) : dat.slice(valStart, sep2);
-  session.tempVar[dat.slice(keyStart, sep1)] = val;
-  return true;
-}
-
-/**
- * Evaluates a `{{? ...}}` or `{{calc::...}}` expression inline.
- * `{{? ...}}` 또는 `{{calc::...}}` 수식을 인라인으로 평가함.
- *
- * @param session - Parse session. 파싱 세션.
- * @param matcherObj - Matcher context. 매처 컨텍스트.
- * @param expr - Raw expression string. 원본 수식 문자열.
- * @returns `true` when handled inline. 인라인 처리되었으면 `true`.
- */
-function handleFastCalcExpr(
-  session: ParseSession,
-  matcherObj: RisuMatcherObj,
-  expr: string,
-): boolean {
-  try {
-    appendChunk(
-      session,
-      calcString(substituteCalcVars(expr, matcherObj.chatTarget)).toString(),
-    );
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Evaluates `{{equal::a::b}}` or `{{notequal::a::b}}` inline.
- * `{{equal::a::b}}` 또는 `{{notequal::a::b}}`를 인라인으로 평가함.
- *
- * @param session - Parse session. 파싱 세션.
- * @param dat - Raw tag content. 원본 태그 내용.
- * @param argStart - Offset of the first argument. 첫 인자 시작 오프셋.
- * @param invert - `true` for `notequal`, `false` for `equal`. `notequal`이면 `true`, `equal`이면 `false`.
- */
-function handleFastEquality(
-  session: ParseSession,
-  dat: string,
-  argStart: number,
-  invert: boolean,
-): void {
-  const sep1 = dat.indexOf("::", argStart);
-  if (sep1 === -1) {
-    appendChunk(session, invert ? "1" : "0");
-    return;
-  }
-  const rhsStart = sep1 + 2;
-  const sep2 = dat.indexOf("::", rhsStart);
-  const lhs = dat.slice(argStart, sep1);
-  const rhs = sep2 === -1 ? dat.slice(rhsStart) : dat.slice(rhsStart, sep2);
-  const isEqual = lhs === rhs;
-  appendChunk(session, isEqual !== invert ? "1" : "0");
-}
-
-/**
- * Handles `equal`, `notequal`, and `not_equal` expressions inline.
- * `equal`, `notequal`, `not_equal` 식을 인라인으로 처리함.
- *
- * @param session - Parse session. 파싱 세션.
- * @param dat - Statement content. 문 내용.
- * @param firstCode - First char code of `dat`. `dat`의 첫 문자 코드.
- * @returns `true` when handled inline. 인라인 처리되었으면 `true`.
- */
-function handleFastLogicMatcher(
-  session: ParseSession,
-  dat: string,
-  firstCode: number,
-): boolean {
-  if (firstCode === 101 /* 'e' */ && dat.startsWith("equal::")) {
-    handleFastEquality(session, dat, 7, false);
-    return true;
-  }
-  if (firstCode === 110 /* 'n' */ && dat.startsWith("notequal::")) {
-    handleFastEquality(session, dat, 10, true);
-    return true;
-  }
-  if (firstCode === 110 /* 'n' */ && dat.startsWith("not_equal::")) {
-    handleFastEquality(session, dat, 11, true);
-    return true;
-  }
-  return false;
-}
-
-/**
- * Handles secondary hot CBS expressions (`calc`, `equal`, `notequal`, `floor`, `a`).
- * 보조 고빈도 CBS 식(`calc`, `equal`, `notequal`, `floor`, `a`)을 인라인으로 처리함.
- *
- * @param session - Parse session. 파싱 세션.
- * @param matcherObj - Matcher context. 매처 컨텍스트.
- * @param dat - Statement content. 문 내용.
- * @param firstCode - First char code of `dat`. `dat`의 첫 문자 코드.
- * @returns `true` when handled inline. 인라인 처리되었으면 `true`.
- */
-function handleSecondaryFastMatcher(
-  session: ParseSession,
-  matcherObj: RisuMatcherObj,
-  dat: string,
-  firstCode: number,
-): boolean {
-  if (firstCode === 99 /* 'c' */ && dat.startsWith("calc::")) {
-    const sep = dat.indexOf("::", 6);
-    const expr = sep === -1 ? dat.slice(6) : dat.slice(6, sep);
-    return handleFastCalcExpr(session, matcherObj, expr);
-  }
-  if (firstCode === 102 /* 'f' */ && dat.startsWith("floor::")) {
-    const sep = dat.indexOf("::", 7);
-    const raw = sep === -1 ? dat.slice(7) : dat.slice(7, sep);
-    appendChunk(session, Math.floor(Number(raw)).toString());
-    return true;
-  }
-  if (firstCode === 97 /* 'a' */ && dat.startsWith("a::")) {
-    appendChunk(session, makeArray(dat.slice(3).split("::")));
-    return true;
-  }
-  return handleFastLogicMatcher(session, dat, firstCode);
-}
-
-/**
- * Dispatches a `tempvar`/`gettempvar` read given the index of its first colon.
- * 첫 콜론 위치를 기준으로 `tempvar`/`gettempvar` 읽기를 처리함.
- *
- * @param session - Parse session. 파싱 세션.
- * @param dat - Statement content. 문 내용.
- * @param colonPos - Index of the first `:`. 첫 `:`의 인덱스.
- */
-function readFastTempVarAt(
-  session: ParseSession,
-  dat: string,
-  colonPos: number,
-): void {
-  const isDouble = dat.charCodeAt(colonPos + 1) === 58 /* ':' */;
-  appendFastTempVar(
-    session,
-    dat,
-    colonPos + (isDouble ? 2 : 1),
-    isDouble ? "::" : ":",
-  );
-}
-
-/**
- * Handles `tempvar`, `gettempvar`, and `settempvar` inline for both `::` and `:` syntax.
- * `::` 및 `:` 문법 모두에 대해 `tempvar`, `gettempvar`, `settempvar`를 인라인 처리함.
- *
- * @param session - Parse session. 파싱 세션.
- * @param dat - Statement content. 문 내용.
- * @param firstCode - First char code of `dat`. `dat`의 첫 문자 코드.
- * @returns `true` when handled inline. 인라인 처리되었으면 `true`.
- */
-function handleFastTempVarTag(
-  session: ParseSession,
-  dat: string,
-  firstCode: number,
-): boolean {
-  if (firstCode === 116 /* 't' */ && dat.startsWith("tempvar:")) {
-    readFastTempVarAt(session, dat, 7);
-    return true;
-  }
-  if (firstCode === 115 /* 's' */ && dat.startsWith("settempvar:")) {
-    const isDouble = dat.charCodeAt(11) === 58 /* ':' */;
-    return handleFastSetTempVar(
-      session,
-      dat,
-      isDouble ? 12 : 11,
-      isDouble ? "::" : ":",
-    );
-  }
-  if (firstCode === 103 /* 'g' */ && dat.startsWith("gettempvar:")) {
-    readFastTempVarAt(session, dat, 10);
-    return true;
-  }
-  return false;
-}
-
-/**
- * Handles ultra-hot CBS expressions (`tempvar`, `gettempvar`, `settempvar`,
- * `? `, `calc`, `equal`, `notequal`, `floor`, `a`) inline without allocating
- * split arrays or wrapper result objects.
- * 초고빈도 CBS 식을 split 배열이나 래퍼 결과 객체 할당 없이 인라인으로 처리함.
- *
- * @param session - Parse session. 파싱 세션.
- * @param matcherObj - Matcher context. 매처 컨텍스트.
- * @param dat - Statement content. 문 내용.
- * @returns `true` when handled inline. 인라인 처리되었으면 `true`.
- */
-function handleFastMatcher(
-  session: ParseSession,
-  matcherObj: RisuMatcherObj,
-  dat: string,
-): boolean {
-  const firstCode = dat.charCodeAt(0);
-  if (handleFastTempVarTag(session, dat, firstCode)) return true;
-  if (firstCode === 63 /* '?' */ && dat.charCodeAt(1) === 32 /* ' ' */) {
-    return handleFastCalcExpr(session, matcherObj, dat.slice(2));
-  }
-  return handleSecondaryFastMatcher(session, matcherObj, dat, firstCode);
-}
-
 function handleMatcherFallback(
   session: ParseSession,
   matcherObj: RisuMatcherObj,
@@ -841,7 +560,9 @@ function handleMatcherFallback(
     appendChunk(session, `{{${dat}}}`);
     return;
   }
-  if (handleFastMatcher(session, matcherObj, dat)) {
+  const fastResult = evalFastMatcher(session.tempVar, matcherObj, dat);
+  if (fastResult !== null) {
+    appendChunk(session, fastResult);
     return;
   }
   const mc = matcher(dat, matcherObj, session.tempVar);
@@ -1005,7 +726,12 @@ function stepOutsideTag(
       da.charCodeAt(delimIdx + 1) === CLOSE_BRACE_CODE
     ) {
       session.pointer = delimIdx + 1;
-      dispatchClosedTag(session, matcherObj, da.slice(bodyStart, delimIdx));
+      const leafRes = evalLeafTempVarSlice(session, da, bodyStart, delimIdx);
+      if (leafRes !== null) {
+        appendChunk(session, leafRes);
+      } else {
+        dispatchClosedTag(session, matcherObj, da.slice(bodyStart, delimIdx));
+      }
       session.pointer++;
       return;
     }
