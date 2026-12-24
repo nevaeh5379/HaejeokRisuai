@@ -163,6 +163,10 @@ async function initializePluginMcp(mcp: string): Promise<boolean> {
 
 async function initializeStdioMcp(mcp: string): Promise<string | null> {
   if (!mcp.startsWith("stdio:")) return mcp;
+  if (isTauri) {
+    console.warn("STDIO MCP is temporarily disabled on Tauri for security.");
+    return null;
+  }
   try {
     const outcome = await resolveStdioMcp(mcp);
     if (outcome.kind === "url") return outcome.url;

@@ -47,7 +47,6 @@
     "core:window:allow-maximize",
     "core:window:allow-toggle-maximize",
     "core:window:allow-set-fullscreen",
-    "shell:allow-open",
     "dialog:allow-open",
     "dialog:allow-save",
     "dialog:allow-message",
@@ -93,39 +92,6 @@
     "http:default",
     "deep-link:default",
     "sql:default",
-    "sql:allow-execute",
-    {
-      "identifier": "shell:allow-spawn",
-      "allow": [
-        {
-          "name": "node",
-          "cmd": "node",
-          "args": true
-        },
-        {
-          "name": "npm",
-          "cmd": "npm",
-          "args": true
-        },
-        {
-          "name": "npx",
-          "cmd": "npx",
-          "args": true
-        },
-        {
-          "name": "docker",
-          "cmd": "docker",
-          "args": true
-        },
-        {
-          "name": "uvx",
-          "cmd": "uvx",
-          "args": true
-        }
-      ]
-    },
-    "shell:allow-kill",
-    "shell:allow-open",
-    "shell:allow-stdin-write"
+    "sql:allow-execute"
   ]
 }

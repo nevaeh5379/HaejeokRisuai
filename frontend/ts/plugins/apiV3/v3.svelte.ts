@@ -164,6 +164,8 @@ function getPermissionAlertTitle(
       return m.fetchLogConsent().replace("{}", pluginName);
     case "db":
       return m.getFullDatabaseConsent().replace("{}", pluginName);
+    case "dbWrite":
+      return `Plugin ${pluginName} is requesting permission to modify your database (characters, chats, or settings). Do you want to allow this?`;
     case "mainDom":
       return m.mainDomAccessConsent().replace("{}", pluginName);
     case "replacer":
@@ -264,8 +266,18 @@ const authorizationHeaders = [
  * @param url - 확인할 요청 URL.
  */
 function assertUrlNotBlacklisted(url: string): void {
+  let hostname = "";
+  try {
+    hostname = new URL(url).hostname.toLowerCase();
+  } catch {
+    hostname = url.toLowerCase();
+  }
   for (const blocked of urlBlacklist) {
-    if (url.toLowerCase().includes(blocked)) {
+    if (
+      hostname === blocked ||
+      hostname.endsWith("." + blocked) ||
+      url.toLowerCase().includes(blocked)
+    ) {
       throw new Error(
         `Requests to ${blocked} are blocked for security reasons.`,
       );
@@ -390,7 +402,12 @@ function buildFetchApis(context: ApiBuilderContext) {
       return services.nativeFetch(url, options ?? {});
     },
     getChar: services.getChar,
-    setChar: services.setChar,
+    setChar: async (...args: Parameters<typeof services.setChar>) => {
+      if (!(await context.getPermission("dbWrite"))) {
+        throw new Error("Permission denied to write database.");
+      }
+      return services.setChar(...args);
+    },
   };
 }
 
@@ -458,8 +475,20 @@ function buildHookApis(context: ApiBuilderContext) {
 function buildDataApis(context: ApiBuilderContext) {
   const { services, getPermission } = context;
   return {
-    setDatabaseLite: services.setDatabaseLite,
-    setDatabase: services.setDatabase,
+    setDatabaseLite: async (
+      ...args: Parameters<typeof services.setDatabaseLite>
+    ) => {
+      if (!(await getPermission("dbWrite"))) {
+        throw new Error("Permission denied to write database.");
+      }
+      return services.setDatabaseLite(...args);
+    },
+    setDatabase: async (...args: Parameters<typeof services.setDatabase>) => {
+      if (!(await getPermission("dbWrite"))) {
+        throw new Error("Permission denied to write database.");
+      }
+      return services.setDatabase(...args);
+    },
     loadPlugins: (...args: Parameters<typeof services.loadPlugins>) => {
       logger.debug("loadPlugins called");
       return services.loadPlugins(...args);
