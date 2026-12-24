@@ -1,4 +1,5 @@
 import type { RCBSArgs, RCBSHost } from "@panpka/rapidcbs";
+import { untrack } from "svelte";
 import { get } from "svelte/store";
 import { LLMFlags, LLMFormat } from "../model/types";
 import { getModelInfo } from "../model/modellist";
@@ -120,7 +121,8 @@ const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
     const settings = currentCbsSettings();
     const char = resolveCharacter(args);
     const activeChat = resolveActiveChatView(args.parserArg.chatTarget);
-    const modelInfo = getModelInfo(preset.aiModel, { preset });
+    const resolveMainModelInfo = () =>
+      getModelInfo(preset.aiModel, { preset });
 
     switch (key) {
       case "userName":
@@ -174,25 +176,29 @@ const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
       case "maxContext":
         return String(preset.maxContext ?? 0);
       case "modelFullName":
-        return modelInfo.name ?? "";
-      case "modelShortName":
+        return resolveMainModelInfo().name ?? "";
+      case "modelShortName": {
+        const modelInfo = resolveMainModelInfo();
         return modelInfo.shortName ?? modelInfo.name ?? "";
-      case "modelInternalId":
+      }
+      case "modelInternalId": {
+        const modelInfo = resolveMainModelInfo();
         return modelInfo.internalID ?? modelInfo.id ?? "";
+      }
       case "mainModel":
         return preset.aiModel?.startsWith("xcustom:::")
-          ? modelInfo.name
+          ? resolveMainModelInfo().name
           : (preset.aiModel ?? "");
       case "auxModel":
         return preset.subModel?.startsWith("xcustom:::")
           ? getModelInfo(preset.subModel, { preset }).name
           : (preset.subModel ?? "");
       case "modelFormat":
-        return String(modelInfo.format ?? "");
+        return String(resolveMainModelInfo().format ?? "");
       case "modelProvider":
-        return String(modelInfo.provider ?? "");
+        return String(resolveMainModelInfo().provider ?? "");
       case "modelTokenizer":
-        return String(modelInfo.tokenizer ?? "");
+        return String(resolveMainModelInfo().tokenizer ?? "");
       default:
         return undefined;
     }
@@ -202,7 +208,6 @@ const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
     const preset = currentParserPreset();
     const settings = currentCbsSettings();
     const char = resolveCharacter(args);
-    const modelInfo = getModelInfo(preset.aiModel, { preset });
 
     switch (key) {
       case "isGroup":
@@ -212,7 +217,8 @@ const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
         return args.parserArg.chatID === -1;
       case "jailbreakOn":
         return Boolean(settings.jailbreakToggle);
-      case "canPrefill":
+      case "canPrefill": {
+        const modelInfo = getModelInfo(preset.aiModel, { preset });
         if (
           modelInfo.format === LLMFormat.Anthropic ||
           modelInfo.format === LLMFormat.AnthropicLegacy
@@ -220,6 +226,7 @@ const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
           return modelInfo.flags.includes(LLMFlags.hasPrefill);
         }
         return (preset.aiModel ?? "").startsWith("claude");
+      }
       default:
         return false;
     }
@@ -420,7 +427,12 @@ function canUseRapidCbs(arg: RisuChatParserArg): boolean {
   if (!ready || !loadedModule || activeRenderDepth > 0) return false;
   if (arg.functions && arg.functions.size > 0) return false;
   if (arg.var && Object.keys(arg.var).length > 0) return false;
-  if (arg.cbsConditions) return false;
+  if (
+    arg.cbsConditions &&
+    (arg.cbsConditions.firstmsg || arg.cbsConditions.chatRole)
+  ) {
+    return false;
+  }
   if (arg.callStack && arg.callStack > 0) return false;
   return true;
 }
@@ -439,7 +451,7 @@ export function tryParseWithRapidCbs(
 ): string | null {
   const isVitest =
     typeof process !== "undefined" && Boolean(process.env?.VITEST);
-  if (!isVitest && !currentCbsSettings().useRapidCBS) {
+  if (!isVitest && !untrack(() => currentCbsSettings().useRapidCBS)) {
     return null;
   }
   if (
