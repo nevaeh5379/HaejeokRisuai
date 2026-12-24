@@ -99,6 +99,7 @@
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             aria-expanded={openGroups.model}
             onclick={() => toggleGroup("model")}
+            data-testid="settings-model-category-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -130,6 +131,7 @@
                   };
                   $SettingsMenuIndex = 1;
                 }}
+                data-testid="settings-main-model-button"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <BotIcon size={16} class="text-blue-400 shrink-0" />
@@ -148,6 +150,7 @@
                   };
                   $SettingsMenuIndex = 1;
                 }}
+                data-testid="settings-sub-model-button"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <SparkleIcon size={16} class="text-blue-400 shrink-0" />
@@ -166,6 +169,7 @@
                   };
                   $SettingsMenuIndex = 1;
                 }}
+                data-testid="settings-provider-button"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <KeyIcon size={16} class="text-blue-400 shrink-0" />
@@ -183,6 +187,7 @@
                   };
                   $SettingsMenuIndex = 1;
                 }}
+                data-testid="settings-parameters-button"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <SlidersHorizontal size={16} class="text-blue-400 shrink-0" />
@@ -199,6 +204,7 @@
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             aria-expanded={openGroups.prompt}
             onclick={() => toggleGroup("prompt")}
+            data-testid="settings-prompt-category-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -226,6 +232,7 @@
                   $mobileBotTargetStore = { submenu: 0, title: m.template() };
                   $SettingsMenuIndex = 18;
                 }}
+                data-testid="settings-prompt-template-button"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <FileTextIcon size={16} class="text-indigo-400 shrink-0" />
@@ -240,6 +247,7 @@
                   $mobileBotTargetStore = { submenu: 1, title: m.promptDetails() };
                   $SettingsMenuIndex = 18;
                 }}
+                data-testid="settings-prompt-details-button"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <Settings2Icon size={16} class="text-indigo-400 shrink-0" />
@@ -256,6 +264,7 @@
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             aria-expanded={openGroups.media}
             onclick={() => toggleGroup("media")}
+            data-testid="settings-media-category-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -283,6 +292,7 @@
                   $mobileBotTargetStore = { submenu: 0, title: "TTS" };
                   $SettingsMenuIndex = 2;
                 }}
+                data-testid="settings-media-tts-button"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <Volume2Icon size={16} class="text-amber-400 shrink-0" />
@@ -297,6 +307,7 @@
                   $mobileBotTargetStore = { submenu: 1, title: m.emotionImage() };
                   $SettingsMenuIndex = 2;
                 }}
+                data-testid="settings-media-emotion-button"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <SmileIcon size={16} class="text-amber-400 shrink-0" />
@@ -311,6 +322,7 @@
                   $mobileBotTargetStore = { submenu: 2, title: m.imageGeneration() };
                   $SettingsMenuIndex = 2;
                 }}
+                data-testid="settings-media-image-button"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <ImageIcon size={16} class="text-amber-400 shrink-0" />
@@ -328,6 +340,7 @@
             onclick={() => {
               $SettingsMenuIndex = 19;
             }}
+            data-testid="settings-memory-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -347,6 +360,7 @@
             onclick={() => {
               $SettingsMenuIndex = 12;
             }}
+            data-testid="settings-persona-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -366,6 +380,7 @@
             onclick={() => {
               $SettingsMenuIndex = 14;
             }}
+            data-testid="settings-modules-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -398,6 +413,7 @@
             onclick={() => {
               $SettingsMenuIndex = 3;
             }}
+            data-testid="settings-display-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -416,6 +432,7 @@
           onclick={() => {
             $SettingsMenuIndex = 10;
           }}
+          data-testid="settings-language-button"
         >
           <div class="flex items-center gap-3.5 min-w-0">
             <div
@@ -434,6 +451,7 @@
             onclick={() => {
               $SettingsMenuIndex = 11;
             }}
+            data-testid="settings-accessibility-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -451,6 +469,7 @@
             onclick={() => {
               $SettingsMenuIndex = 15;
             }}
+            data-testid="settings-hotkey-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -482,6 +501,7 @@
           class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
           aria-expanded={openGroups.data}
           onclick={() => toggleGroup("data")}
+          data-testid="settings-data-category-button"
         >
           <div class="flex items-center gap-3.5 min-w-0">
             <div
@@ -508,6 +528,7 @@
               onclick={() => {
                 $SettingsMenuIndex = 0;
               }}
+              data-testid="settings-data-backup-button"
             >
               <div class="flex items-center gap-3 min-w-0">
                 <ArchiveRestoreIcon size={16} class="text-cyan-400 shrink-0" />
@@ -521,6 +542,7 @@
               onclick={() => {
                 $SettingsMenuIndex = 17;
               }}
+              data-testid="settings-storage-button"
             >
               <div class="flex items-center gap-3 min-w-0">
                 <HardDriveIcon size={16} class="text-cyan-400 shrink-0" />
@@ -538,6 +560,7 @@
                     pluginStorageExplorerOpen = false;
                     dbExplorerOpen = true;
                   }}
+                  data-testid="settings-db-explorer-button"
                 >
                   <div class="flex items-center gap-3 min-w-0">
                     <DatabaseIcon size={16} class="text-cyan-400 shrink-0" />
@@ -553,6 +576,7 @@
                     pluginStorageExplorerOpen = false;
                     storageExplorerOpen = true;
                   }}
+                  data-testid="settings-storage-explorer-button"
                 >
                   <div class="flex items-center gap-3 min-w-0">
                     <HardDriveIcon size={16} class="text-cyan-400 shrink-0" />
@@ -569,6 +593,7 @@
                   storageExplorerOpen = false;
                   pluginStorageExplorerOpen = true;
                 }}
+                data-testid="settings-plugin-storage-explorer-button"
               >
                 <div class="flex items-center gap-3 min-w-0">
                   <CodeIcon size={16} class="text-cyan-400 shrink-0" />
@@ -587,6 +612,7 @@
             onclick={() => {
               $SettingsMenuIndex = 4;
             }}
+            data-testid="settings-plugin-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -604,6 +630,7 @@
             onclick={() => {
               $SettingsMenuIndex = 6;
             }}
+            data-testid="settings-advanced-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -621,6 +648,7 @@
             onclick={() => {
               $SettingsMenuIndex = 77;
             }}
+            data-testid="settings-thanks-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -639,6 +667,7 @@
               onclick={() => {
                 easyPanelStore.open = true;
               }}
+              data-testid="settings-easypanel-button"
             >
               <div class="flex items-center gap-3.5 min-w-0">
                 <div
@@ -673,6 +702,7 @@
               onclick={() => {
                 void menu.callback();
               }}
+              data-testid={`settings-plugin-custom-${menu.id}-button`}
             >
               <div class="flex items-center gap-3.5 min-w-0">
                 <div

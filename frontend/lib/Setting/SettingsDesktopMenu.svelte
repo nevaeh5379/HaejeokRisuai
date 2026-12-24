@@ -130,6 +130,7 @@
         : menuBtnInactive}"
       aria-expanded={openGroups.model}
       onclick={() => toggleGroup("model")}
+      data-testid="settings-model-category-button"
     >
       <BotIcon size={17} class="shrink-0" />
       <span class="truncate">{m.modelSettings()}</span>
@@ -175,6 +176,7 @@
             $SettingsMenuIndex = 1;
             desktopBotTarget = { submenu: 0, modelTab: "sub" };
           }}
+          data-testid="settings-sub-model-button"
         >
           <SparkleIcon size={14} class="shrink-0" />
           <span class="truncate">
@@ -193,6 +195,7 @@
             $SettingsMenuIndex = 1;
             desktopBotTarget = { submenu: 0, modelTab: "provider" };
           }}
+          data-testid="settings-provider-button"
         >
           <KeyIcon size={14} class="shrink-0" />
           <span class="truncate">
@@ -208,6 +211,7 @@
             $SettingsMenuIndex = 1;
             desktopBotTarget = { submenu: 1 };
           }}
+          data-testid="settings-parameters-button"
         >
           <SlidersHorizontal size={14} class="shrink-0" />
           <span class="truncate">{m.parameters()}</span>
@@ -247,7 +251,7 @@
             $SettingsMenuIndex = 18;
             desktopPromptSubmenu = 0;
           }}
-          data-testid="settings-prompt-button"
+          data-testid="settings-prompt-template-button"
         >
           <FileTextIcon size={14} class="shrink-0" />
           <span class="truncate">{m.template()}</span>
@@ -261,7 +265,7 @@
             $SettingsMenuIndex = 18;
             desktopPromptSubmenu = 1;
           }}
-          data-testid="settings-prompt-others-button"
+          data-testid="settings-prompt-details-button"
         >
           <Settings2Icon size={14} class="shrink-0" />
           <span class="truncate">{m.promptDetails()}</span>
@@ -300,6 +304,7 @@
             $SettingsMenuIndex = 2;
             desktopMediaSubmenu = 0;
           }}
+          data-testid="settings-media-tts-button"
         >
           <Volume2Icon size={14} class="shrink-0" />
           <span class="truncate">TTS</span>
@@ -313,6 +318,7 @@
             $SettingsMenuIndex = 2;
             desktopMediaSubmenu = 1;
           }}
+          data-testid="settings-media-emotion-button"
         >
           <SmileIcon size={14} class="shrink-0" />
           <span class="truncate">{m.emotionImage()}</span>
@@ -326,6 +332,7 @@
             $SettingsMenuIndex = 2;
             desktopMediaSubmenu = 2;
           }}
+          data-testid="settings-media-image-button"
         >
           <ImageIcon size={14} class="shrink-0" />
           <span class="truncate">{m.imageGeneration()}</span>
@@ -353,6 +360,7 @@
       onclick={() => {
         $SettingsMenuIndex = 12;
       }}
+      data-testid="settings-persona-button"
     >
       <ContactIcon size={17} class="shrink-0" />
       <span class="truncate">{m.persona()}</span>
@@ -364,6 +372,7 @@
       onclick={() => {
         $SettingsMenuIndex = 14;
       }}
+      data-testid="settings-modules-button"
     >
       <PackageIcon size={17} class="shrink-0" />
       <span class="truncate">{m.modules()}</span>
@@ -383,6 +392,7 @@
       onclick={() => {
         $SettingsMenuIndex = 3;
       }}
+      data-testid="settings-display-button"
     >
       <MonitorIcon size={17} class="shrink-0" />
       <span class="truncate">{m.display()}</span>
@@ -395,6 +405,7 @@
     onclick={() => {
       $SettingsMenuIndex = 10;
     }}
+    data-testid="settings-language-button"
   >
     <LanguagesIcon size={17} class="shrink-0" />
     <span class="truncate">{m.language()}</span>
@@ -407,6 +418,7 @@
       onclick={() => {
         $SettingsMenuIndex = 11;
       }}
+      data-testid="settings-accessibility-button"
     >
       <AccessibilityIcon size={17} class="shrink-0" />
       <span class="truncate">{m.accessibility()}</span>
@@ -419,6 +431,7 @@
     onclick={() => {
       $SettingsMenuIndex = 15;
     }}
+    data-testid="settings-hotkey-button"
   >
     <KeyboardIcon size={17} class="shrink-0" />
     <span class="truncate">{m.hotkey()}</span>
@@ -461,6 +474,7 @@
           pluginStorageExplorerOpen = false;
           $SettingsMenuIndex = 0;
         }}
+        data-testid="settings-data-backup-button"
       >
         <ArchiveRestoreIcon size={14} class="shrink-0" />
         <span class="truncate">{m.data()} & {m.backup()}</span>
@@ -479,6 +493,7 @@
           pluginStorageExplorerOpen = false;
           $SettingsMenuIndex = 17;
         }}
+        data-testid="settings-storage-button"
       >
         <HardDriveIcon size={14} class="shrink-0" />
         <span class="truncate">저장소</span>
@@ -494,6 +509,7 @@
               pluginStorageExplorerOpen = false;
               dbExplorerOpen = true;
             }}
+            data-testid="settings-db-explorer-button"
           >
             <DatabaseIcon size={14} class="shrink-0" />
             <span class="truncate">{m.postgresDbExplorer()}</span>
@@ -507,6 +523,7 @@
               pluginStorageExplorerOpen = false;
               storageExplorerOpen = true;
             }}
+            data-testid="settings-storage-explorer-button"
           >
             <HardDriveIcon size={14} class="shrink-0" />
             <span class="truncate">{m.storageExplorer()}</span>
@@ -521,6 +538,7 @@
             storageExplorerOpen = false;
             pluginStorageExplorerOpen = true;
           }}
+          data-testid="settings-plugin-storage-explorer-button"
         >
           <CodeIcon size={14} class="shrink-0" />
           <span class="truncate">{m.pluginStorageExplorer()}</span>
@@ -549,6 +567,7 @@
       onclick={() => {
         $SettingsMenuIndex = 6;
       }}
+      data-testid="settings-advanced-button"
     >
       <ActivityIcon size={17} class="shrink-0" />
       <span class="truncate">{m.advancedSettings()}</span>
@@ -560,6 +579,7 @@
       onclick={() => {
         $SettingsMenuIndex = 77;
       }}
+      data-testid="settings-thanks-button"
     >
       <BoxIcon size={17} class="shrink-0" />
       <span class="truncate">{m.supporterThanks()}</span>
@@ -573,6 +593,7 @@
         onclick={() => {
           easyPanelStore.open = true;
         }}
+        data-testid="settings-easypanel-button"
       >
         <!-- From Lucide Icons, licensed under MIT/ISC License, modified to fit the design. see license from bundled lucide icons. -->
         <svg width={17} height={17} class="shrink-0" viewBox="0 0 24 24">
@@ -598,6 +619,7 @@
           onclick={() => {
             void menu.callback();
           }}
+          data-testid={`settings-plugin-custom-${menu.id}-button`}
         >
           <PluginDefinedIcon ico={menu} />
           <span class="truncate">{menu.name}</span>
