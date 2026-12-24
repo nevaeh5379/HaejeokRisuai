@@ -17,6 +17,8 @@
       "src/*": ["./frontend/*"],
       "frontend/*": ["./frontend/*"],
       "@risuai/chat-core/*": ["./shared/chat/*"],
+      "@risuai/cbs": ["./shared/cbs/src/index.ts"],
+      "@risuai/cbs/*": ["./shared/cbs/src/*"],
       "@risuai/protocol/*": ["./shared/protocol/*"],
       "@risuai/backup-core/*": ["./shared/backup/src/*"],
       "@risuai/storage-core/*": ["./shared/storage/src/*"],

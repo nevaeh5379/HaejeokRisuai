@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { parseArray, parseDict } from "src/ts/parser/cbsMatcher";
 import { risuChatParser } from "src/ts/parser/risuChatParser";
 import { findKeyValue } from "src/ts/util/util";
 import {
@@ -9,7 +8,12 @@ import {
   syncActiveParserRoom,
   withParserContext,
 } from "src/ts/parser/parserState.svelte";
-import { calcString, substituteCalcVars } from "src/ts/cbs";
+import {
+  calcString,
+  parseArray,
+  parseDict,
+  substituteCalcVars,
+} from "src/ts/cbs";
 
 describe("risuChatParser chunk-scanned stack parser", () => {
   it("preserves plain text and expands legacy angle tags and basic CBS", () => {

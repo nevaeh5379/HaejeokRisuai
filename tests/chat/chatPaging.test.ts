@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { LastMessageIdCbsFunction } from "../../frontend/ts/cbs/functions/chat/lastMessageId";
-import { CbsContext } from "../../frontend/ts/cbs/context";
-import { defaultCBSRegisterArg, type matcherArg } from "../../frontend/ts/cbs/types";
+import { LastMessageIdCbsFunction } from "../../shared/cbs/src/functions/chat/lastMessageId";
+import { CbsContext, defaultCBSRegisterArg, type matcherArg } from "@risuai/cbs";
 import {
   getAbsoluteChatMessageIndex,
   getInitialChatLoadPages,
