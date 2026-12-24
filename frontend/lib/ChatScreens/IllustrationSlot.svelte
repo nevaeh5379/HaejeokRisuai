@@ -6,7 +6,7 @@
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-  import { describeIllustrationError, illustrationImageTags, isIllustrationBusy, type IllustrationAction, type IllustrationTarget, type IllustrationErrorDetails, type IllustrationErrorCode, type IllustrationErrorStage, type IllustrationStatus } from "@risuai/protocol/src/illustration.ts";
+  import { collectIllustrationImageIds, describeIllustrationError, illustrationImageTags, isIllustrationBusy, type IllustrationAction, type IllustrationTarget, type IllustrationErrorDetails, type IllustrationErrorCode, type IllustrationErrorStage, type IllustrationStatus } from "@risuai/protocol/src/illustration.ts";
   let { target, width = 100, hideImages = false }: { target: IllustrationTarget; width?: number; hideImages?: boolean } = $props();
   const settingsKeys = ["useChatIllustrations"] as const;
   const settingsDefaults = { useChatIllustrations: true };
@@ -83,7 +83,7 @@
   let error = $state("");
   let imageError = $state("");
   let busy = $derived(!appSettings.useChatIllustrations || working || (item && isIllustrationBusy(item.status)));
-  let images = $derived([...new Set([...(item?.imageIds ?? []), ...(item?.imageId ? [item.imageId] : [])])]);
+  let images = $derived(item ? collectIllustrationImageIds(item) : []);
   let latestImageId = $derived(item?.imageId);
   let selectedImageId = $derived(latestImageId);
   let imageUrl = $state("");

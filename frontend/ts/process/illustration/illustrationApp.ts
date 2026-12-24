@@ -1,13 +1,12 @@
 import {
+  applyIllustrationAction,
   buildIllustrationPrompt,
+  composeIllustrationPrompts,
   findIllustrationMarkers,
   fitIllustrationPrompt,
-  illustrationSourceHash,
   isIllustrationBusy,
   needsIllustrationTags,
   prepareIllustrations,
-  prepareIllustrationRegeneration,
-  retainIllustrationImageTags,
   resolveIllustrationSettings,
   validIllustration,
   describeIllustrationError,
@@ -98,7 +97,10 @@ async function chatIllustrationsEnabled(storage: SqlStorage): Promise<boolean> {
  *
  * @throws When the resident chat no longer exists. / 적재된 대상 채팅이 사라진 경우.
  */
-async function getSettings(target: IllustrationTarget) {
+async function getSettings(
+  target: IllustrationTarget,
+  existing?: ResolvedIllustrationTarget,
+) {
   const storage = await getSqlStorage();
   const settings = await storage.setting.getMany([
     "useChatIllustrations",
@@ -107,7 +109,7 @@ async function getSettings(target: IllustrationTarget) {
   if (!settings.useChatIllustrations) {
     throw new Error("Chat illustrations are disabled");
   }
-  const resolved = await resolveTarget(target);
+  const resolved = existing ?? (await resolveTarget(target));
   if (!resolved) throw new Error("The illustration chat was removed");
   return resolveIllustrationSettings(
     settings.illustration,
@@ -127,7 +129,7 @@ async function loadTagPreparation(
   if (!located || !resolved) {
     throw new Error("The illustration message was removed");
   }
-  const settings = await getSettings(target);
+  const settings = await getSettings(target, resolved);
   const history = await readIllustrationHistory(
     illustrationReader(storage),
     target.chatId,
@@ -214,13 +216,13 @@ async function tagArguments(
   const { prepared } = await prepareBrowserProviderContext(arg, "submodel");
   const maxContext = await resolveMaxContext(preparation.storage);
   const formated = await fitIllustrationPrompt(
-    buildIllustrationPrompt(
-      preparation.settings,
-      preparation.history,
-      record.message,
-      record.item,
+    buildIllustrationPrompt({
+      settings: preparation.settings,
+      history: preparation.history,
+      message: record.message,
+      item: record.item,
       context,
-    ),
+    }),
     async (messages) => {
       let total = 0;
       for (const message of messages) {
@@ -301,13 +303,8 @@ const runner = createIllustrationRunner({
    *
    * 한국어: 장면 태그에 대상의 현재 삽화 전용 기본·네거티브 프롬프트를 적용하는 함수.
    */
-  prompts: async (tags, target) => {
-    const settings = await getSettings(target);
-    return {
-      prompt: [settings.basePrompt, tags].filter(Boolean).join(", "),
-      negativePrompt: settings.negativePrompt,
-    };
-  },
+  prompts: async (tags, target) =>
+    composeIllustrationPrompts(await getSettings(target), tags),
   /**
    * Lazily loads the image core/browser adapter and generates an image for the latest character.
    *
@@ -736,14 +733,6 @@ async function refreshBusyServerSlot(
   return await locateActionSlot(target);
 }
 
-function resetRewrittenIllustration(item: Illustration): void {
-  retainIllustrationImageTags(item);
-  delete item.batch;
-  delete item.tags;
-  delete item.prompt;
-  delete item.negativePrompt;
-}
-
 async function prepareActionSlot(
   target: IllustrationTarget,
   located: LocatedIllustration,
@@ -751,23 +740,20 @@ async function prepareActionSlot(
   selectedImageId?: string,
 ): Promise<void> {
   const { resolved, message, item } = located;
-  if (action === "regenerate") {
-    prepareIllustrationRegeneration(
-      item,
-      selectedImageId,
-      (await getSettings(target)).generationCount,
-    );
-  }
-  item.version++;
-  if (action === "retry" && item.batch) item.batch.version = item.version;
-  item.branchId = resolved.chat.activeBranchId;
-  item.sourceHash = illustrationSourceHash(message);
+  const generationCount =
+    action === "regenerate"
+      ? (await getSettings(target, resolved)).generationCount
+      : 1;
+  applyIllustrationAction(item, message, resolved.chat.activeBranchId, {
+    action,
+    generationCount,
+    selectedImageId,
+  });
   item.status = "queued";
   item.runId = appRunId;
   item.executor = (await usesAppIllustrationExecutor()) ? "app" : "server";
   delete item.error;
   delete item.errorDetails;
-  if (action === "rewrite") resetRewrittenIllustration(item);
 }
 
 /**
