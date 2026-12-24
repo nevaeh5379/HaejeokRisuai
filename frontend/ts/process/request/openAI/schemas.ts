@@ -106,34 +106,38 @@ export function parseOpenAIChatExtra(message: OpenAIChat): OpenAIChatExtra {
 const nullishString = () =>
   z
     .string()
-    .nullish()
-    .transform((v) => v ?? undefined);
+    .nullable()
+    .transform((v) => v ?? undefined)
+    .optional();
 
 const nullishNumber = () =>
   z
     .number()
-    .nullish()
-    .transform((v) => v ?? undefined);
+    .nullable()
+    .transform((v) => v ?? undefined)
+    .optional();
+
+const nullishOpt = <T extends z.ZodType>(schema: T) =>
+  schema
+    .nullable()
+    .transform((v) => v ?? undefined)
+    .optional();
 
 const openAIResponseToolCallSchema = z.object({
   id: z.string().nullable().optional(),
   type: nullishString(),
-  function: z
-    .object({
+  function: nullishOpt(
+    z.object({
       name: z.string().nullable().optional(),
       arguments: z.string().nullable().optional(),
-    })
-    .nullish()
-    .transform((v) => v ?? undefined),
+    }),
+  ),
 });
 
 const openAIResponseMessageSchema = z.object({
   role: nullishString(),
   content: z.union([z.string(), z.array(contentsSchema)]).nullable().optional(),
-  tool_calls: z
-    .array(openAIResponseToolCallSchema)
-    .nullish()
-    .transform((v) => v ?? undefined),
+  tool_calls: nullishOpt(z.array(openAIResponseToolCallSchema)),
   reasoning_content: z.string().nullable().optional(),
   reasoning: z.string().nullable().optional(),
   name: nullishString(),
@@ -142,32 +146,25 @@ const openAIResponseMessageSchema = z.object({
 const openAIResponseChoiceSchema = z.object({
   index: nullishNumber(),
   text: nullishString(),
-  message: openAIResponseMessageSchema
-    .nullish()
-    .transform((v) => v ?? undefined),
+  message: nullishOpt(openAIResponseMessageSchema),
   reasoning_content: z.string().nullable().optional(),
 });
 
 export const openAIChatCompletionResponseSchema = z.object({
-  choices: z
-    .array(openAIResponseChoiceSchema)
-    .nullish()
-    .transform((v) => v ?? undefined),
-  error: z
-    .object({
+  choices: nullishOpt(z.array(openAIResponseChoiceSchema)),
+  error: nullishOpt(
+    z.object({
       message: nullishString(),
-    })
-    .nullish()
-    .transform((v) => v ?? undefined),
+    }),
+  ),
 });
 
 export const openAIErrorResponseSchema = z.object({
-  error: z
-    .object({
+  error: nullishOpt(
+    z.object({
       message: nullishString(),
-    })
-    .nullish()
-    .transform((v) => v ?? undefined),
+    }),
+  ),
 });
 
 export type OpenAIChatCompletionResponse = z.infer<
@@ -183,37 +180,29 @@ export const openAICompletionResponseSchema = z.object({
 const openAIStreamToolCallDeltaSchema = z.object({
   index: nullishNumber(),
   id: nullishString(),
-  function: z
-    .object({
+  function: nullishOpt(
+    z.object({
       name: nullishString(),
       arguments: nullishString(),
-    })
-    .nullish()
-    .transform((v) => v ?? undefined),
+    }),
+  ),
 });
 
 const openAIStreamChoiceSchema = z.object({
   index: nullishNumber(),
   text: nullishString(),
-  delta: z
-    .object({
+  delta: nullishOpt(
+    z.object({
       content: nullishString(),
-      tool_calls: z
-        .array(openAIStreamToolCallDeltaSchema)
-        .nullish()
-        .transform((v) => v ?? undefined),
+      tool_calls: nullishOpt(z.array(openAIStreamToolCallDeltaSchema)),
       reasoning_content: nullishString(),
       reasoning: nullishString(),
-    })
-    .nullish()
-    .transform((v) => v ?? undefined),
+    }),
+  ),
 });
 
 export const openAIStreamChunkSchema = z.object({
-  choices: z
-    .array(openAIStreamChoiceSchema)
-    .nullish()
-    .transform((v) => v ?? undefined),
+  choices: nullishOpt(z.array(openAIStreamChoiceSchema)),
 });
 
 export type OpenAIStreamChunk = z.infer<typeof openAIStreamChunkSchema>;
@@ -272,10 +261,7 @@ const responseContentItemSchema = z.object({
   type: z.string(),
   text: nullishString(),
   refusal: nullishString(),
-  annotations: z
-    .array(z.json())
-    .nullish()
-    .transform((v) => v ?? undefined),
+  annotations: nullishOpt(z.array(z.json())),
   summary_text: z.json().optional(),
   reasoning_text: z.json().optional(),
   reasoning: z.json().optional(),
@@ -290,10 +276,7 @@ const responseOutputItemSchema = z.object({
   arguments: nullishString(),
   status: nullishString(),
   role: nullishString(),
-  content: z
-    .array(responseContentItemSchema)
-    .nullish()
-    .transform((v) => v ?? undefined),
+  content: nullishOpt(z.array(responseContentItemSchema)),
   summary: z.json().optional(),
   text: nullishString(),
   summary_text: nullishString(),
@@ -312,10 +295,7 @@ export const responsesApiResponseSchema = z.object({
     .nullable()
     .optional(),
   output_text: nullishString(),
-  output: z
-    .array(responseOutputItemSchema)
-    .nullish()
-    .transform((v) => v ?? undefined),
+  output: nullishOpt(z.array(responseOutputItemSchema)),
 });
 
 export type ResponsesApiResponse = z.infer<typeof responsesApiResponseSchema>;
@@ -338,13 +318,9 @@ export const responsesStreamEventSchema = z.object({
   call_id: nullishString(),
   item_id: nullishString(),
   output_index: nullishNumber(),
-  item: responsesStreamItemSchema
-    .nullish()
-    .transform((v) => v ?? undefined),
+  item: nullishOpt(responsesStreamItemSchema),
   error: z.json().optional(),
-  response: responsesApiResponseSchema
-    .nullish()
-    .transform((v) => v ?? undefined),
+  response: nullishOpt(responsesApiResponseSchema),
 });
 
 export type ResponsesStreamEvent = z.infer<typeof responsesStreamEventSchema>;

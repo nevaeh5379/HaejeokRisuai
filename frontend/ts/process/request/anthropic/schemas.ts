@@ -3,8 +3,15 @@ import { z } from "zod";
 const nullishString = () =>
   z
     .string()
-    .nullish()
-    .transform((v) => v ?? undefined);
+    .nullable()
+    .transform((v) => v ?? undefined)
+    .optional();
+
+const nullishOpt = <T extends z.ZodType>(schema: T) =>
+  schema
+    .nullable()
+    .transform((v) => v ?? undefined)
+    .optional();
 
 const anthropicResponseContentSchema = z.object({
   type: z.string(),
@@ -16,10 +23,7 @@ const anthropicResponseContentSchema = z.object({
 });
 
 export const anthropicMessageResponseSchema = z.object({
-  content: z
-    .array(anthropicResponseContentSchema)
-    .nullish()
-    .transform((v) => v ?? undefined),
+  content: nullishOpt(z.array(anthropicResponseContentSchema)),
   error: z.json().optional(),
 });
 
@@ -32,21 +36,19 @@ export type AnthropicMessageResponse = z.infer<
 
 export const anthropicStreamEventSchema = z.object({
   type: nullishString(),
-  delta: z
-    .object({
+  delta: nullishOpt(
+    z.object({
       type: nullishString(),
       text: nullishString(),
       thinking: nullishString(),
-    })
-    .nullish()
-    .transform((v) => v ?? undefined),
-  error: z
-    .object({
+    }),
+  ),
+  error: nullishOpt(
+    z.object({
       type: nullishString(),
       message: nullishString(),
-    })
-    .nullish()
-    .transform((v) => v ?? undefined),
+    }),
+  ),
 });
 
 export type AnthropicStreamEvent = z.infer<typeof anthropicStreamEventSchema>;
@@ -67,35 +69,27 @@ const anthropicBatchContentSchema = z.object({
 
 const anthropicBatchErrorSchema = z
   .object({
-    error: z
-      .object({
+    error: nullishOpt(
+      z.object({
         type: nullishString(),
         message: nullishString(),
-      })
-      .nullish()
-      .transform((v) => v ?? undefined),
+      }),
+    ),
   })
   .catchall(z.json());
 
 export const anthropicBatchResultLineSchema = z.object({
-  result: z
-    .object({
+  result: nullishOpt(
+    z.object({
       type: z.string(),
-      message: z
-        .object({
-          content: z
-            .array(anthropicBatchContentSchema)
-            .nullish()
-            .transform((v) => v ?? undefined),
-        })
-        .nullish()
-        .transform((v) => v ?? undefined),
-      error: anthropicBatchErrorSchema
-        .nullish()
-        .transform((v) => v ?? undefined),
-    })
-    .nullish()
-    .transform((v) => v ?? undefined),
+      message: nullishOpt(
+        z.object({
+          content: nullishOpt(z.array(anthropicBatchContentSchema)),
+        }),
+      ),
+      error: nullishOpt(anthropicBatchErrorSchema),
+    }),
+  ),
 });
 
 export type AnthropicBatchResultLine = z.infer<
