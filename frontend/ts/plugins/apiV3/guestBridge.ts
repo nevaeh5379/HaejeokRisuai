@@ -21,6 +21,15 @@ await (async function() {
             callbackIdByFunction.set(arg, id);
             return { __type: 'CALLBACK_REF', id: id };
         }
+        if (arg instanceof AbortSignal) {
+            const abortId = 'abort_' + Math.random().toString(36).substring(2);
+            if (!arg.aborted) {
+                arg.addEventListener('abort', () => {
+                    send({ type: 'ABORT_SIGNAL', abortId });
+                }, { once: true });
+            }
+            return { __type: 'ABORT_SIGNAL_REF', abortId, aborted: arg.aborted };
+        }
         if (arg && typeof arg === 'object') {
             const refId = proxyRefRegistry.get(arg);
             if (refId) {
@@ -102,9 +111,10 @@ await (async function() {
         return transferables;
     }
 
-    function replaceStreamsWithPorts(obj) {
+    function replaceStreamsWithPorts(obj, onAllStreamsFinished) {
         const ports = [];
         const cleanups = [];
+        let activeStreams = 0;
         if (!obj || typeof obj !== 'object') return { result: obj, ports, cleanups };
 
         function replace(val) {
@@ -112,6 +122,7 @@ await (async function() {
 
             const ch = new MessageChannel();
             ports.push(ch.port2);
+            activeStreams++;
 
             const reader = val.getReader();
             let credits = 0;
@@ -119,9 +130,14 @@ await (async function() {
             let finished = false;
 
             function finish() {
+                if (finished) return;
                 finished = true;
                 ch.port1.onmessage = null;
                 ch.port1.close();
+                activeStreams--;
+                if (activeStreams === 0 && typeof onAllStreamsFinished === 'function') {
+                    onAllStreamsFinished();
+                }
             }
 
             cleanups.push(() => {
@@ -322,32 +338,41 @@ await (async function() {
                 streamCleanups = [];
             };
 
+            const cleanupAbortControllers = () => {
+                for (const id of usedAbortIds) {
+                    abortControllers.delete(id);
+                }
+            };
+            let hasDeferredStreamCleanup = false;
             try {
                 if (!fn) throw new Error("Callback not found or released");
                 const deserializedArgs = (data.args || []).map(function(a) {
                     if (a && typeof a === 'object' && a.__type === 'ABORT_SIGNAL_REF') {
                         const controller = new AbortController();
-                        abortControllers.set(a.abortId, controller);
-                        usedAbortIds.push(a.abortId);
-                        if (a.aborted) { controller.abort(); }
+                        if (a.aborted) {
+                            controller.abort();
+                        } else {
+                            abortControllers.set(a.abortId, controller);
+                            usedAbortIds.push(a.abortId);
+                        }
                         return controller.signal;
                     }
                     return a;
                 });
                 const result = await fn(...deserializedArgs);
                 response.result = result;
-                const { result: streamResult, ports: streamPorts, cleanups } = replaceStreamsWithPorts(response.result);
+                const { result: streamResult, ports: streamPorts, cleanups } = replaceStreamsWithPorts(response.result, cleanupAbortControllers);
                 response.result = streamResult;
                 streamCleanups = cleanups;
+                hasDeferredStreamCleanup = streamPorts.length > 0;
                 transferables = collectTransferables(response, streamPorts);
             } catch (e) {
                 rollbackStreams();
                 delete response.result;
                 response.error = (e && e.message) || String(e || "Guest callback error");
             }
-            // Clean up abort controllers after callback completes
-            for (const id of usedAbortIds) {
-                abortControllers.delete(id);
+            if (!hasDeferredStreamCleanup) {
+                cleanupAbortControllers();
             }
             try {
                 send(response, transferables);
