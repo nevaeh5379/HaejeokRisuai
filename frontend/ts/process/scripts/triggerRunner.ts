@@ -46,12 +46,14 @@ import {
   type TriggerRunArg,
 } from "./triggerRuntime";
 import { optionalString } from "./triggerJson";
+import type { ScriptParserContext } from "./scriptExecution";
 
 type TriggerStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 
 type TriggerArg = {
   chat: TriggerChat;
   target?: ChatExecutionTarget;
+  parserContext?: ScriptParserContext;
   recursiveCount?: number;
   additonalSysPrompt?: additonalSysPrompt;
   stopSending?: boolean;
