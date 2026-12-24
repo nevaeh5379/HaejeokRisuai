@@ -2618,5 +2618,6 @@
   "settingsSectionChat": "Chat",
   "settingsSectionInterface": "Interface",
   "settingsSectionSystem": "System",
-  "pluginCustomSettings": "Plugin Custom Settings"
+  "pluginCustomSettings": "Plugin Custom Settings",
+  "useRapidCBS": "RapidCBS Engine (Rust WASM)"
 }

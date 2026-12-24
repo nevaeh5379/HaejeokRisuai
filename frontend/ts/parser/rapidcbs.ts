@@ -1,6 +1,6 @@
 import type { RCBSArgs, RCBSHost } from "@panpka/rapidcbs";
 import { get } from "svelte/store";
-import { LLMFlags } from "../model/types";
+import { LLMFlags, LLMFormat } from "../model/types";
 import { getModelInfo } from "../model/modellist";
 import { isNodeServer, isTauri } from "src/ts/core/platform";
 import { appVer } from "../core/appVersion";
@@ -85,7 +85,33 @@ function findMatchingModule(name: string | undefined) {
   if (name === undefined) {
     return modules.find((mod) => !mod.namespace);
   }
-  return modules.find((mod) => mod.namespace === name || mod.name === name);
+  return modules.find((mod) => mod.namespace === name);
+}
+
+/**
+ * Resolves the active chat message offset for windowed chats.
+ * 윈도우 채팅에서 활성 채팅 메시지 오프셋을 반환함.
+ */
+function resolveMessageOffset(args: RapidCbsCallArgs): number {
+  if (args.parserArg.messages) return 0;
+  const active = resolveActiveChatView(args.parserArg.chatTarget);
+  return active?.messageOffset ?? 0;
+}
+
+/**
+ * Resolves displayable character asset names matching `{{chardisplayasset}}`.
+ * `{{chardisplayasset}}`와 일치하는 표시 가능 캐릭터 에셋 이름 목록을 반환함.
+ */
+function resolveDisplayAssets(args: RapidCbsCallArgs): string[] {
+  const char = resolveCharacter(args);
+  if (!char || char.type === "group" || !char.prebuiltAssetCommand) return [];
+  const excluded = char.prebuiltAssetExclude ?? [];
+  const assets = char.additionalAssets ?? [];
+  const out: string[] = [];
+  for (const item of assets) {
+    if (!excluded.includes(item[1])) out.push(item[0]);
+  }
+  return out;
 }
 
 const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
@@ -94,7 +120,7 @@ const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
     const settings = currentCbsSettings();
     const char = resolveCharacter(args);
     const activeChat = resolveActiveChatView(args.parserArg.chatTarget);
-    const modelInfo = getModelInfo(preset.aiModel);
+    const modelInfo = getModelInfo(preset.aiModel, { preset });
 
     switch (key) {
       case "userName":
@@ -159,7 +185,7 @@ const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
           : (preset.aiModel ?? "");
       case "auxModel":
         return preset.subModel?.startsWith("xcustom:::")
-          ? getModelInfo(preset.subModel).name
+          ? getModelInfo(preset.subModel, { preset }).name
           : (preset.subModel ?? "");
       case "modelFormat":
         return String(modelInfo.format ?? "");
@@ -176,7 +202,7 @@ const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
     const preset = currentParserPreset();
     const settings = currentCbsSettings();
     const char = resolveCharacter(args);
-    const modelInfo = getModelInfo(preset.aiModel);
+    const modelInfo = getModelInfo(preset.aiModel, { preset });
 
     switch (key) {
       case "isGroup":
@@ -187,7 +213,13 @@ const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
       case "jailbreakOn":
         return Boolean(settings.jailbreakToggle);
       case "canPrefill":
-        return modelInfo.flags.includes(LLMFlags.hasPrefill);
+        if (
+          modelInfo.format === LLMFormat.Anthropic ||
+          modelInfo.format === LLMFormat.AnthropicLegacy
+        ) {
+          return modelInfo.flags.includes(LLMFlags.hasPrefill);
+        }
+        return (preset.aiModel ?? "").startsWith("claude");
       default:
         return false;
     }
@@ -197,19 +229,24 @@ const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
     const char = resolveCharacter(args);
     const activeChat = resolveActiveChatView(args.parserArg.chatTarget);
     const messages = resolveChatMessages(args);
+    const offset = resolveMessageOffset(args);
 
     switch (key) {
       case "messages":
-      case "messageTexts":
-        return messages[at]?.data;
-      case "messageRoles":
-        return messages[at]?.role;
+      case "messageTexts": {
+        const localIdx = at - offset;
+        return localIdx >= 0 ? messages[localIdx]?.data : undefined;
+      }
+      case "messageRoles": {
+        const localIdx = at - offset;
+        return localIdx >= 0 ? messages[localIdx]?.role : undefined;
+      }
       case "emotions":
         return char && char.type !== "group"
           ? char.emotionImages?.[at]?.[0]
           : undefined;
       case "displays":
-        return undefined;
+        return resolveDisplayAssets(args)[at];
       case "assets":
         return char && char.type !== "group"
           ? char.additionalAssets?.[at]?.[0]
@@ -231,18 +268,19 @@ const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
     const char = resolveCharacter(args);
     const activeChat = resolveActiveChatView(args.parserArg.chatTarget);
     const messages = resolveChatMessages(args);
+    const offset = resolveMessageOffset(args);
 
     switch (key) {
       case "messages":
       case "messageTexts":
       case "messageRoles":
-        return messages.length;
+        return offset + messages.length;
       case "emotions":
         return char && char.type !== "group"
           ? (char.emotionImages?.length ?? 0)
           : 0;
       case "displays":
-        return 0;
+        return resolveDisplayAssets(args).length;
       case "assets":
         return char && char.type !== "group"
           ? (char.additionalAssets?.length ?? 0)
@@ -284,17 +322,20 @@ const rapidCbsHost: RCBSHost<RapidCbsCallArgs> = {
 
   getLastMsg(role, end, args) {
     const messages = resolveChatMessages(args);
-    const start = Math.min(end - 1, messages.length - 1);
+    const offset = resolveMessageOffset(args);
+    const start = Math.min(end - 1 - offset, messages.length - 1);
     for (let i = start; i >= 0; i--) {
-      if (messages[i]?.role === role) return i;
+      if (messages[i]?.role === role) return i + offset;
     }
     return undefined;
   },
 
   getMsgTime(at, args) {
     const messages = resolveChatMessages(args);
-    if (at < 0 || at >= messages.length) return undefined;
-    const t = messages[at]?.time;
+    const offset = resolveMessageOffset(args);
+    const localIdx = at - offset;
+    if (localIdx < 0 || localIdx >= messages.length) return undefined;
+    const t = messages[localIdx]?.time;
     return typeof t === "number" ? t : null;
   },
 
@@ -398,6 +439,9 @@ export function tryParseWithRapidCbs(
 ): string | null {
   const isVitest =
     typeof process !== "undefined" && Boolean(process.env?.VITEST);
+  if (!isVitest && !currentCbsSettings().useRapidCBS) {
+    return null;
+  }
   if (
     !ready &&
     !permanentlyDisabled &&

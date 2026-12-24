@@ -47,11 +47,13 @@ export type ParserSettingsView = Pick<
   | "chatParserCacheEntries"
   | "language"
   | "jailbreakToggle"
+  | "useRapidCBS"
 >;
 
 const DEFAULT_PARSER_SETTINGS: ParserSettingsView = {
   ...createPresetSettings(),
   ...normalizeSettingsDefaults({}),
+  useRapidCBS: false,
 };
 const DEFAULT_PARSER_PRESET: PresetSettings = createPresetSettings();
 
@@ -407,6 +409,9 @@ const PARSER_SETTING_KEYS = [
   "lowSpecMode",
   "returnCSSError",
   "chatParserCacheEntries",
+  "language",
+  "jailbreakToggle",
+  "useRapidCBS",
 ] as const;
 
 const parserSettingsCache = new SqlReadCache<string, ParserSettingsView>({

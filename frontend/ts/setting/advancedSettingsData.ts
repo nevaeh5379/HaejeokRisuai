@@ -415,6 +415,16 @@ export const advancedSettingsItems: SettingItem[] = [
     showExperimental: true,
     classes: "mt-4",
   },
+  {
+    id: "adv.exp.rapidCBS",
+    type: "check",
+    labelKey: "useRapidCBS",
+    fallbackLabel: "RapidCBS Engine (Rust WASM)",
+    bindKey: "useRapidCBS",
+    condition: (ctx) => !!ctx.db.useExperimental,
+    showExperimental: true,
+    classes: "mt-4",
+  },
   // Unrecommended Section
   {
     id: "adv.cot",

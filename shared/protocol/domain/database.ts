@@ -356,6 +356,7 @@ export interface DatabaseSettings extends PresetSettings {
   lightningRealmImport: boolean;
   notification: boolean;
   googleClaudeTokenizing: boolean;
+  useRapidCBS: boolean;
   presetChain: string;
   legacyMediaFindings?: boolean;
   geminiStream?: boolean;

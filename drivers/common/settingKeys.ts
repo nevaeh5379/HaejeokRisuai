@@ -73,7 +73,7 @@ const SETTING_KEYS = [
   "translatorPresetId", "translatorPresets", "translatorPrompt", "translatorType", "ttsAutoSpeech", "uiTheme",
   "unformatQuotes", "upstreamSaveKV", "useAdditionalAssetsPreview", "useAutoSuggestions", "useAutoTranslateInput", "useChatCopy",
   "useChatIllustrations", "useChatSticker", "useExperimental", "useExperimentalGoogleTranslator", "useInstructPrompt", "useLegacyGUI",
-  "useLiquidLoadingSpinner", "usePlainFetch", "useSayNothing", "useStreaming", "useTokenizerCaching", "verbosity",
+  "useLiquidLoadingSpinner", "usePlainFetch", "useRapidCBS", "useSayNothing", "useStreaming", "useTokenizerCaching", "verbosity",
   "vertexAccessToken", "vertexAccessTokenExpires", "vertexClientEmail", "vertexPrivateKey", "vertexRegion", "voicevoxUrl",
   "voyageApiKey", "waifuWidth", "waifuWidth2", "waitingMinigame", "wavespeedImage", "webUiUrl",
   "zoomsize",

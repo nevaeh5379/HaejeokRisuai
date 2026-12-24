@@ -344,6 +344,7 @@ export interface Database {
   customFlags: LLMFlags[];
   enableCustomFlags: boolean;
   googleClaudeTokenizing: boolean;
+  useRapidCBS: boolean;
   presetChain: string;
   legacyMediaFindings?: boolean;
   geminiStream?: boolean;
