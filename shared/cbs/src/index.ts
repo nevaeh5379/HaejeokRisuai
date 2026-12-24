@@ -76,6 +76,7 @@ export {
 } from "./engine/engine";
 export {
   hasCbsMarkup,
+  hasFullParserContextOverrides,
   type FunctionBlock,
   type RisuChatParserArg,
 } from "./engine/risuChatParser";

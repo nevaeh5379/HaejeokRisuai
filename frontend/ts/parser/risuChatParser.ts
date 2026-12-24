@@ -2,6 +2,7 @@ import { get } from "svelte/store";
 import {
   createCbsEngine,
   hasCbsMarkup,
+  hasFullParserContextOverrides,
   type CbsCharacterEntry,
   type CbsContextOverrides,
   type CbsEngine,
@@ -85,25 +86,6 @@ function getCachedCharacters(): readonly CbsCharacterEntry[] {
     cachedCharacterList = [char];
   }
   return cachedCharacterList;
-}
-
-function hasCharaObjectOverride(
-  chara: RisuChatParserArg["chara"],
-): boolean {
-  return chara !== undefined && chara !== null && typeof chara !== "string";
-}
-
-function hasFullParserContextOverrides(arg: RisuChatParserArg): boolean {
-  return (
-    arg.db !== undefined ||
-    arg.presetSettings !== undefined ||
-    hasCharaObjectOverride(arg.chara) ||
-    arg.chat !== undefined ||
-    arg.messages !== undefined ||
-    arg.personaPrompt !== undefined ||
-    arg.modules !== undefined ||
-    arg.moduleLorebooks !== undefined
-  );
 }
 
 let frontendEngine: CbsEngine | null = null;

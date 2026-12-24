@@ -35,6 +35,22 @@ export type CbsEngine = {
 };
 
 /**
+ * Assigns an override field only when a defined value was supplied.
+ * 정의된 값이 제공된 경우에만 재정의 필드를 할당함.
+ *
+ * @param overrides - Override object being populated. 채울 재정의 객체.
+ * @param key - Override field name. 재정의 필드 이름.
+ * @param value - Candidate value; `undefined` values are skipped. 후보 값이며 `undefined`는 건너뜀.
+ */
+function setOverride<K extends keyof CbsContextOverrides>(
+  overrides: CbsContextOverrides,
+  key: K,
+  value: CbsContextOverrides[K] | undefined,
+): void {
+  if (value !== undefined) overrides[key] = value;
+}
+
+/**
  * Creates a standalone CBS engine instance that parses CBS markup without
  * relying on browser globals, Svelte stores, or global singleton state.
  * 브라우저 전역 객체, Svelte 스토어, 전역 싱글톤 상태에 의존하지 않고
@@ -52,17 +68,16 @@ export function createCbsEngine(options: CbsEngineOptions = {}): CbsEngine {
     if (!hasAnyContextOverride(arg) || !host.withOverrides) {
       return runRisuChatSession(runtime, da, arg);
     }
-    const overrides: CbsContextOverrides = {
-      db: arg.db,
-      presetSettings: arg.presetSettings,
-      chara: arg.chara,
-      chat: arg.chat,
-      messages: arg.messages,
-      userName: arg.userName,
-      personaPrompt: arg.personaPrompt,
-      modules: arg.modules,
-      moduleLorebooks: arg.moduleLorebooks,
-    };
+    const overrides: CbsContextOverrides = {};
+    setOverride(overrides, "db", arg.db);
+    setOverride(overrides, "presetSettings", arg.presetSettings);
+    setOverride(overrides, "chara", arg.chara);
+    setOverride(overrides, "chat", arg.chat);
+    setOverride(overrides, "messages", arg.messages);
+    setOverride(overrides, "userName", arg.userName);
+    setOverride(overrides, "personaPrompt", arg.personaPrompt);
+    setOverride(overrides, "modules", arg.modules);
+    setOverride(overrides, "moduleLorebooks", arg.moduleLorebooks);
     return host.withOverrides(overrides, () =>
       runRisuChatSession(runtime, da, arg),
     );

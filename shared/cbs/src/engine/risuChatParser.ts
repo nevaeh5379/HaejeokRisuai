@@ -1132,7 +1132,7 @@ function hasCharaObjectOverride(chara: RisuChatParserArg["chara"]): boolean {
  * @param arg - Parser arguments. 파서 인자.
  * @returns `true` when context snapshot/override/restore is needed. 컨텍스트 스냅샷/재정의/복원이 필요하면 `true`.
  */
-function hasFullParserContextOverrides(arg: RisuChatParserArg): boolean {
+export function hasFullParserContextOverrides(arg: RisuChatParserArg): boolean {
   return (
     arg.db !== undefined ||
     arg.presetSettings !== undefined ||
