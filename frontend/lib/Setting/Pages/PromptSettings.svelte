@@ -382,7 +382,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
             {openedItemIndices.size === activePreset.promptTemplate.length ? 'Collapse All' : 'Expand All'}
         </button>
     </div>
-    <div class="contain w-full max-w-full flex flex-col p-3 rounded-md">
+    <div class="contain w-full max-w-full flex flex-col px-0 py-2 sm:p-2 rounded-md">
         {#if activePreset.promptTemplate.length === 0}
                 <div class="text-textcolor2">No Format</div>
         {/if}
