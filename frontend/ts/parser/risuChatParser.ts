@@ -1,6 +1,7 @@
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
+import type { JsonValue } from "@risuai/protocol/json.ts";
 import type { CharacterRuntimeFields } from "../character/characterParseFields";
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
 import type { ActiveChatView, matcherArg } from "../cbs";
@@ -73,13 +74,28 @@ const OPEN_BRACE_CODE = 123; // '{'
 const CLOSE_BRACE_CODE = 125; // '}'
 const HASH_CODE = 35; // '#'
 
+type EachStreamFrame = {
+  templateParts: string[] | null;
+  rawBody: string;
+  rawHasLegacyHash: boolean;
+  array: readonly JsonValue[];
+  index: number;
+  trimStartPending: boolean;
+  trimEndLast: boolean;
+};
+
+type InputFrame = {
+  da: string;
+  pointer: number;
+  hasLegacyHash: boolean;
+  each: EachStreamFrame | null;
+};
+
 type ParseSession = {
   da: string;
   pointer: number;
   hasLegacyHash: boolean;
-  inputStack: string[] | null;
-  pointerStack: number[] | null;
-  legacyHashStack: boolean[] | null;
+  inputFrames: InputFrame[] | null;
   nested: string[];
   stackType: Uint8Array;
   pureModeDepth: number;
@@ -194,9 +210,7 @@ function createSession(
     da: normalizedDa,
     pointer: 0,
     hasLegacyHash: normalizedDa.includes("{#"),
-    inputStack: null,
-    pointerStack: null,
-    legacyHashStack: null,
+    inputFrames: null,
     nested: [""],
     stackType: new Uint8Array(32),
     pureModeDepth: 0,
@@ -367,6 +381,25 @@ function handleCurlyStatement(
 }
 
 /**
+ * Pushes the remainder of the current input buffer onto the input stack.
+ * 현재 입력 버퍼의 남은 구간을 입력 스택에 저장함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ */
+function saveCurrentInputSource(session: ParseSession): void {
+  const resumeAt = session.pointer + 1;
+  if (resumeAt < session.da.length) {
+    session.inputFrames ??= [];
+    session.inputFrames.push({
+      da: session.da,
+      pointer: resumeAt,
+      hasLegacyHash: session.hasLegacyHash,
+      each: null,
+    });
+  }
+}
+
+/**
  * Pushes a dynamically expanded text buffer onto the input source stack so the
  * loop consumes it before resuming the remainder of the current input.
  * 동적으로 확장된 텍스트 버퍼를 입력 소스 스택에 올려 현재 입력의 나머지보다
@@ -377,23 +410,79 @@ function handleCurlyStatement(
  */
 function pushInputSource(session: ParseSession, expanded: string): void {
   if (expanded.length === 0) return;
-  const resumeAt = session.pointer + 1;
-  if (resumeAt < session.da.length) {
-    session.inputStack ??= [];
-    session.pointerStack ??= [];
-    session.legacyHashStack ??= [];
-    session.inputStack.push(session.da);
-    session.pointerStack.push(resumeAt);
-    session.legacyHashStack.push(session.hasLegacyHash);
-  }
+  saveCurrentInputSource(session);
   session.da = expanded;
   session.pointer = -1;
   session.hasLegacyHash = expanded.includes("{#");
 }
 
 /**
- * Expands an `#each` block body across every array entry.
- * `#each` 블록 본체를 배열의 모든 항목에 대해 확장함.
+ * Renders one iteration of a streaming `#each` frame without allocating the
+ * entire concatenated loop output up front.
+ * 전체 루프 출력을 미리 이어 붙이지 않고 스트리밍 `#each` 프레임의 한 반복을 렌더링함.
+ *
+ * @param frame - Active `#each` stream frame. 활성 `#each` 스트림 프레임.
+ * @returns Rendered chunk for the current entry. 현재 항목의 렌더링 청크.
+ */
+function renderEachStreamChunk(frame: EachStreamFrame): string {
+  const idx = frame.index;
+  let chunk: string;
+  if (frame.templateParts === null) {
+    chunk = frame.rawBody;
+  } else {
+    const entry = frame.array[idx];
+    const value = typeof entry === "string" ? entry : JSON.stringify(entry);
+    const parts = frame.templateParts;
+    chunk = parts.length === 2 ? parts[0] + value + parts[1] : parts.join(value);
+  }
+  if (frame.trimStartPending) {
+    chunk = chunk.trimStart();
+    if (chunk.length > 0) frame.trimStartPending = false;
+  }
+  if (idx === frame.array.length - 1 && frame.trimEndLast) {
+    chunk = chunk.trimEnd();
+  }
+  return chunk;
+}
+
+/**
+ * Pushes a lazy streaming `#each` frame onto the input stack so large loops
+ * allocate only one iteration chunk at a time.
+ * 큰 `#each` 루프가 한 번에 한 반복 청크만 할당하도록 지연 스트리밍 프레임을
+ * 입력 스택에 올림.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param frame - Streaming `#each` frame. 스트리밍 `#each` 프레임.
+ */
+function pushEachStream(
+  session: ParseSession,
+  frame: EachStreamFrame,
+): void {
+  saveCurrentInputSource(session);
+  const firstChunk = renderEachStreamChunk(frame);
+  frame.index = 1;
+  if (frame.index < frame.array.length) {
+    session.inputFrames ??= [];
+    session.inputFrames.push({
+      da: "",
+      pointer: 0,
+      hasLegacyHash: false,
+      each: frame,
+    });
+  }
+  session.da = firstChunk;
+  session.pointer = -1;
+  session.hasLegacyHash =
+    frame.templateParts === null
+      ? frame.rawHasLegacyHash
+      : firstChunk.includes("{#");
+}
+
+/**
+ * Expands an `#each` block body across every array entry, streaming multi-item
+ * loops one iteration at a time to keep peak memory minimal on low-RAM devices.
+ * `#each` 블록 본체를 배열의 모든 항목에 대해 확장하며, 다중 항목 루프는
+ * 저메모리 기기에서 피크 메모리를 최소화하도록 한 반복씩 스트리밍함.
  *
  * @param session - Parse session. 파싱 세션.
  * @param blockType - Each block result. each 블록 결과.
@@ -421,8 +510,24 @@ function expandEachBlock(
   const array = parseEachArrayCached(arrayText);
   if (array.length === 0) return;
 
-  const added = renderEachTemplate(matchResult, `{{slot::${sub}}}`, array);
-  pushInputSource(session, blockType.mode === "keep" ? added : added.trim());
+  const slotToken = `{{slot::${sub}}}`;
+  if (array.length === 1 || matchResult === slotToken) {
+    const added = renderEachTemplate(matchResult, slotToken, array);
+    pushInputSource(session, blockType.mode === "keep" ? added : added.trim());
+    return;
+  }
+
+  const keep = blockType.mode === "keep";
+  const hasSlot = matchResult.includes(slotToken);
+  pushEachStream(session, {
+    templateParts: hasSlot ? matchResult.split(slotToken) : null,
+    rawBody: matchResult,
+    rawHasLegacyHash: matchResult.includes("{#"),
+    array,
+    index: 0,
+    trimStartPending: !keep,
+    trimEndLast: !keep,
+  });
 }
 
 /**
@@ -641,17 +746,63 @@ function handleCloseBrace(
  * @param session - Parse session. 파싱 세션.
  * @returns `true` when another input source was restored. 다른 입력 소스를 복원했으면 `true`.
  */
+/**
+ * Advances the active streaming `#each` frame at the top of the input stack,
+ * popping it once its final iteration has been scheduled.
+ * 입력 스택 최상단의 스트리밍 `#each` 프레임을 한 단계 전진시키며,
+ * 마지막 반복이 예약되면 스택에서 제거함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param eachFrame - Active streaming frame. 활성 스트리밍 프레임.
+ */
+function advanceEachStreamFrame(
+  session: ParseSession,
+  frames: InputFrame[],
+  eachFrame: EachStreamFrame,
+): void {
+  const chunk = renderEachStreamChunk(eachFrame);
+  eachFrame.index++;
+  if (eachFrame.index >= eachFrame.array.length) {
+    frames.pop();
+  }
+  session.da = chunk;
+  session.pointer = 0;
+  session.hasLegacyHash =
+    eachFrame.templateParts === null
+      ? eachFrame.rawHasLegacyHash
+      : chunk.includes("{#");
+}
+
 function popInputSource(session: ParseSession): boolean {
-  const inputStack = session.inputStack;
-  if (!inputStack || inputStack.length === 0) return false;
-  const nextDa = inputStack.pop();
-  const nextPtr = session.pointerStack?.pop();
-  const nextLegacy = session.legacyHashStack?.pop();
-  if (nextDa === undefined || nextPtr === undefined) return false;
-  session.da = nextDa;
-  session.pointer = nextPtr;
-  session.hasLegacyHash = nextLegacy ?? false;
+  const frames = session.inputFrames;
+  if (!frames || frames.length === 0) return false;
+  const top = frames[frames.length - 1];
+  if (top.each !== null) {
+    advanceEachStreamFrame(session, frames, top.each);
+    return true;
+  }
+  frames.pop();
+  session.da = top.da;
+  session.pointer = top.pointer;
+  session.hasLegacyHash = top.hasLegacyHash;
   return true;
+}
+
+/**
+ * Finds the next `{` or `}` delimiter index in `da` starting at `start`.
+ * `da`의 `start` 위치부터 다음 `{` 또는 `}` 구분자 인덱스를 찾음.
+ *
+ * @param da - Current input string. 현재 입력 문자열.
+ * @param start - Starting offset. 시작 오프셋.
+ * @returns Index of the next brace, or `-1` when none exists. 다음 중괄호 인덱스이며 없으면 `-1`.
+ */
+function findNextBrace(da: string, start: number): number {
+  const len = da.length;
+  for (let i = start; i < len; i++) {
+    const code = da.charCodeAt(i);
+    if (code === OPEN_BRACE_CODE || code === CLOSE_BRACE_CODE) return i;
+  }
+  return -1;
 }
 
 /**
@@ -668,27 +819,58 @@ function findNextTagDelimiter(
   start: number,
   includeHash: boolean,
 ): number {
+  if (!includeHash) return findNextBrace(da, start);
   const len = da.length;
-  if (includeHash) {
-    for (let i = start; i < len; i++) {
-      const code = da.charCodeAt(i);
-      if (
-        code === OPEN_BRACE_CODE ||
-        code === CLOSE_BRACE_CODE ||
-        code === HASH_CODE
-      ) {
-        return i;
-      }
-    }
-    return -1;
-  }
   for (let i = start; i < len; i++) {
     const code = da.charCodeAt(i);
-    if (code === OPEN_BRACE_CODE || code === CLOSE_BRACE_CODE) {
+    if (
+      code === OPEN_BRACE_CODE ||
+      code === CLOSE_BRACE_CODE ||
+      code === HASH_CODE
+    ) {
       return i;
     }
   }
   return -1;
+}
+
+/**
+ * Attempts to dispatch a flat `{{...}}` leaf tag starting at `openIdx` without
+ * pushing or popping a stack frame.
+ * `openIdx`에서 시작하는 중첩 없는 단순 `{{...}}` 리프 태그를 스택 프레임 푸시/팝
+ * 없이 즉시 처리함.
+ *
+ * @param session - Parse session. 파싱 세션.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
+ * @param da - Current input string. 현재 입력 문자열.
+ * @param openIdx - Index of the first `{`. 첫 `{`의 인덱스.
+ * @returns `true` when dispatched as a leaf tag. 리프 태그로 처리되었으면 `true`.
+ */
+function tryDispatchLeafAt(
+  session: ParseSession,
+  matcherObj: RisuMatcherObj,
+  da: string,
+  openIdx: number,
+): boolean {
+  if (da.charCodeAt(openIdx + 1) !== OPEN_BRACE_CODE) return false;
+  const bodyStart = openIdx + 2;
+  const delimIdx = findNextTagDelimiter(da, bodyStart, session.hasLegacyHash);
+  if (
+    delimIdx === -1 ||
+    da.charCodeAt(delimIdx) !== CLOSE_BRACE_CODE ||
+    da.charCodeAt(delimIdx + 1) !== CLOSE_BRACE_CODE
+  ) {
+    return false;
+  }
+  session.pointer = delimIdx + 1;
+  const leafRes = evalLeafTempVarSlice(session, da, bodyStart, delimIdx);
+  if (leafRes !== null) {
+    appendChunk(session, leafRes);
+  } else {
+    dispatchClosedTag(session, matcherObj, da.slice(bodyStart, delimIdx));
+  }
+  session.pointer++;
+  return true;
 }
 
 /**
@@ -716,26 +898,7 @@ function stepOutsideTag(
   if (nextOpen > ptr) {
     appendChunk(session, da.slice(ptr, nextOpen));
   }
-  const nextCode = da.charCodeAt(nextOpen + 1);
-  if (nextCode === OPEN_BRACE_CODE) {
-    const bodyStart = nextOpen + 2;
-    const delimIdx = findNextTagDelimiter(da, bodyStart, session.hasLegacyHash);
-    if (
-      delimIdx !== -1 &&
-      da.charCodeAt(delimIdx) === CLOSE_BRACE_CODE &&
-      da.charCodeAt(delimIdx + 1) === CLOSE_BRACE_CODE
-    ) {
-      session.pointer = delimIdx + 1;
-      const leafRes = evalLeafTempVarSlice(session, da, bodyStart, delimIdx);
-      if (leafRes !== null) {
-        appendChunk(session, leafRes);
-      } else {
-        dispatchClosedTag(session, matcherObj, da.slice(bodyStart, delimIdx));
-      }
-      session.pointer++;
-      return;
-    }
-  }
+  if (tryDispatchLeafAt(session, matcherObj, da, nextOpen)) return;
   session.pointer = nextOpen;
   handleOpenBrace(session);
   session.pointer++;
