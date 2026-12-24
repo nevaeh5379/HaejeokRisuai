@@ -362,12 +362,7 @@ export async function withParserContext<T>(
   context: ParserContextFrame,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const frame: ParserContextFrame = {
-    userName: context.userName,
-    personaPrompt: context.personaPrompt,
-    modules: context.modules,
-    moduleLorebooks: context.moduleLorebooks,
-  };
+  const frame: ParserContextFrame = { ...context };
   activeParserContextFrames.push(frame);
   try {
     return await fn();

@@ -478,8 +478,9 @@ export async function parseOnboardingHTML(
     getModules(char),
   ]);
   const moduleLorebooks = modules.flatMap((module) => module.lorebook ?? []);
+  const context = { userName, personaPrompt, modules, moduleLorebooks };
   return withParserContext(
-    { userName, personaPrompt, modules, moduleLorebooks },
+    context,
     async () => {
       let parsed = await parseAdditionalAssets(data, {
         char,
@@ -491,10 +492,7 @@ export async function parseOnboardingHTML(
         chara: char,
         chatTarget,
         db: settings,
-        userName,
-        personaPrompt,
-        modules,
-        moduleLorebooks,
+        ...context,
       });
       parsed = await parseInlayAssets(parsed, settings);
       parsed = encodeStyle(parsed);
