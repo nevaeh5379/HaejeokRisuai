@@ -1,7 +1,7 @@
 import { flushSync } from "svelte";
 import { describe, expect, test } from "vitest";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
-import { openInMemorySqlStorage } from "../helpers/storageDrivers.ts";
+import { openInMemorySqlStorage } from "../helpers/sqliteStorage.ts";
 import { createSqlQuery, type SqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import {
   getSqlStorage,

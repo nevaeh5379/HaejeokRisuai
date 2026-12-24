@@ -1,13 +1,14 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { createConnection } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "pg";
 import { describe } from "vitest";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { PostgresStorage } from "../../../drivers/postgres/storage.ts";
-import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
-import { SqliteStorage } from "../../../drivers/sqlite/storage.ts";
+import { openSqliteFileStorage } from "./sqliteStorage.ts";
+import type { StorageTestHandle } from "./storageTestTypes.ts";
+
+export { openInMemorySqlStorage, openSqliteFileStorage } from "./sqliteStorage.ts";
+export type { StorageTestHandle } from "./storageTestTypes.ts";
 
 /**
  * Default PostgreSQL connection URL used for storage integration tests.
@@ -17,23 +18,7 @@ export const TEST_POSTGRES_URL =
   process.env.TEST_POSTGRES_URL ??
   "postgresql://risuai:risuai@127.0.0.1:55432/risuaitest";
 
-const POSTGRES_TEST_ADVISORY_LOCK_KEY = 73571001;
-
-/**
- * An initialized real `ISqlStorage` instance paired with its teardown callback.
- * 정리 콜백과 함께 초기화된 실제 `ISqlStorage` 인스턴스.
- */
-export interface StorageTestHandle {
-  /** Driver identifier (e.g. `"sqlite"`, `"postgres"`). 드라이버 식별자(예: `"sqlite"`, `"postgres"`). */
-  readonly driverName: string;
-  /** Initialized `ISqlStorage` implementation. 초기화된 `ISqlStorage` 구현체. */
-  readonly storage: ISqlStorage;
-  /**
-   * Closes the storage connection and releases any temporary resources.
-   * 저장소 연결을 닫고 임시 리소스를 해제한다.
-   */
-  close(): Promise<void>;
-}
+const SQL_STORAGE_SUITE_TIMEOUT_MS = 30_000;
 
 /**
  * Descriptor for a real `ISqlStorage` driver participating in contract tests.
@@ -102,131 +87,85 @@ function parseRequestedDriverFilter(): Set<string> | null {
 }
 
 /**
- * Opens an isolated file-backed real SQLite `ISqlStorage` instance.
- * 격리된 파일 기반 실제 SQLite `ISqlStorage` 인스턴스를 연다.
+ * Drops a disposable database and disconnects its remaining clients.
+ * 남아 있는 클라이언트를 disconnect한 후 임시 데이터베이스를 삭제한다.
  *
- * @param prefix - Optional temp directory prefix. 선택적 임시 디렉터리 접두사.
- * @returns Opened SQLite storage handle. 열린 SQLite 저장소 핸들.
+ * @param client - Administration connection. 관리용 연결.
+ * @param databaseName - Generated database name. 생성된 데이터베이스 이름.
  */
-export async function openSqliteFileStorage(
-  prefix = "risuai-sql-test-",
-): Promise<StorageTestHandle> {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  const executor = createNodeSqliteExecutor(join(dir, "test.sqlite"));
-  const storage = new SqliteStorage(executor, "node-sqlite");
-  try {
-    await storage.init();
-  } catch (error) {
-    try {
-      await storage.close();
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-    throw error;
-  }
-
-  return {
-    driverName: "sqlite",
-    storage,
-    async close(): Promise<void> {
-      try {
-        await storage.close();
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
-    },
-  };
-}
-
-/**
- * Opens an in-memory real SQLite `ISqlStorage` instance for fast runtime/UI tests.
- * 빠른 런타임/UI 테스트를 위해 인메모리 실제 SQLite `ISqlStorage` 인스턴스를 연다.
- *
- * @returns Opened in-memory SQLite storage handle. 열린 인메모리 SQLite 저장소 핸들.
- */
-export async function openInMemorySqlStorage(): Promise<StorageTestHandle> {
-  const storage = new SqliteStorage(
-    createNodeSqliteExecutor(":memory:"),
-    "node-sqlite",
+async function dropPostgresDatabase(
+  client: Client,
+  databaseName: string,
+): Promise<void> {
+  await client.query(
+    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()",
+    [databaseName],
   );
-  try {
-    await storage.init();
-  } catch (error) {
-    await storage.close();
-    throw error;
-  }
-
-  return {
-    driverName: "sqlite",
-    storage,
-    async close(): Promise<void> {
-      await storage.close();
-    },
-  };
+  await client.query(`DROP DATABASE IF EXISTS "${databaseName}"`);
 }
 
 /**
- * Opens an isolated real PostgreSQL `ISqlStorage` instance guarded by a session advisory lock.
- * 세션 어드바이저리 락으로 격리된 실제 PostgreSQL `ISqlStorage` 인스턴스를 연다.
+ * Opens an isolated real PostgreSQL `ISqlStorage` instance in a fresh database.
+ * 새 데이터베이스에 격리된 실제 PostgreSQL `ISqlStorage` 인스턴스를 연다.
  *
- * @param connectionUrl - PostgreSQL connection URL. PostgreSQL 연결 URL.
+ * @param connectionUrl - PostgreSQL administration URL with CREATE DATABASE permission. CREATE DATABASE 권한이 있는 PostgreSQL 관리용 URL.
  * @returns Opened PostgreSQL storage handle. 열린 PostgreSQL 저장소 핸들.
  */
 export async function openPostgresStorage(
   connectionUrl = TEST_POSTGRES_URL,
-): Promise<StorageTestHandle> {
-  const lockClient = new Client({ connectionString: connectionUrl });
-  await lockClient.connect();
-  let lockHeld = false;
+): Promise<StorageTestHandle<PostgresStorage>> {
+  const adminClient = new Client({ connectionString: connectionUrl });
+  const databaseName = `risuai_test_${randomUUID().replaceAll("-", "")}`;
+  let databaseCreated = false;
   let storage: PostgresStorage | null = null;
   try {
-    await lockClient.query("SELECT pg_advisory_lock($1)", [
-      POSTGRES_TEST_ADVISORY_LOCK_KEY,
-    ]);
-    lockHeld = true;
-    await lockClient.query(
-      "DROP SCHEMA IF EXISTS cold, chat, character, system CASCADE",
-    );
-    storage = new PostgresStorage(connectionUrl);
+    await adminClient.connect();
+    await adminClient.query(`CREATE DATABASE "${databaseName}"`);
+    databaseCreated = true;
+    const targetUrl = new URL(connectionUrl);
+    targetUrl.pathname = `/${databaseName}`;
+    storage = new PostgresStorage(targetUrl.toString());
     await storage.init();
   } catch (error) {
     if (storage) {
       await storage.close().catch(() => {});
     }
-    if (lockHeld) {
-      await lockClient
-        .query("SELECT pg_advisory_unlock($1)", [
-          POSTGRES_TEST_ADVISORY_LOCK_KEY,
-        ])
-        .catch(() => {});
+    if (databaseCreated) {
+      await dropPostgresDatabase(adminClient, databaseName).catch(() => {});
     }
-    await lockClient.end().catch(() => {});
+    await adminClient.end().catch(() => {});
     throw error;
   }
 
   const activeStorage = storage;
+  let closePromise: Promise<void> | null = null;
   return {
     driverName: "postgres",
     storage: activeStorage,
-    async close(): Promise<void> {
-      try {
-        await activeStorage.close();
-      } finally {
+    close(): Promise<void> {
+      closePromise ??= (async () => {
         try {
-          await lockClient.query("SELECT pg_advisory_unlock($1)", [
-            POSTGRES_TEST_ADVISORY_LOCK_KEY,
-          ]);
+          await activeStorage.close();
         } finally {
-          await lockClient.end();
+          try {
+            await dropPostgresDatabase(adminClient, databaseName);
+          } finally {
+            await adminClient.end();
+          }
         }
-      }
+      })();
+      return closePromise;
     },
   };
 }
 
+const requestedDriverFilter = parseRequestedDriverFilter();
+const postgresRequested =
+  requestedDriverFilter === null || requestedDriverFilter.has("postgres");
 const requirePostgres = Boolean(process.env.CI || process.env.TEST_POSTGRES_URL);
 const postgresReachable =
-  requirePostgres || (await isPostgresReachable(TEST_POSTGRES_URL));
+  postgresRequested &&
+  (requirePostgres || (await isPostgresReachable(TEST_POSTGRES_URL)));
 
 /**
  * Registered real `ISqlStorage` drivers for multi-driver contract testing.
@@ -254,10 +193,9 @@ export const SQL_STORAGE_TEST_DRIVERS: readonly StorageTestDriver[] = [
  * @returns Filtered list of storage test drivers. 필터링된 저장소 테스트 드라이버 목록.
  */
 export function getSqlStorageTestDrivers(): readonly StorageTestDriver[] {
-  const filter = parseRequestedDriverFilter();
-  if (!filter) return SQL_STORAGE_TEST_DRIVERS;
+  if (!requestedDriverFilter) return SQL_STORAGE_TEST_DRIVERS;
   return SQL_STORAGE_TEST_DRIVERS.filter((driver) =>
-    filter.has(driver.name.toLowerCase()),
+    requestedDriverFilter.has(driver.name.toLowerCase()),
   );
 }
 
@@ -275,9 +213,13 @@ export function describeSqlStorage(
   defineSuite: (driver: StorageTestDriver) => void,
 ): void {
   for (const driver of getSqlStorageTestDrivers()) {
-    describe.skipIf(!driver.available)(`${title} [${driver.name}]`, () => {
-      defineSuite(driver);
-    });
+    describe.skipIf(!driver.available)(
+      `${title} [${driver.name}]`,
+      { timeout: SQL_STORAGE_SUITE_TIMEOUT_MS },
+      () => {
+        defineSuite(driver);
+      },
+    );
   }
 }
 

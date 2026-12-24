@@ -10,7 +10,7 @@ import {
 import {
   openInMemorySqlStorage,
   type StorageTestHandle,
-} from "../storage/helpers/storageDrivers.ts";
+} from "../storage/helpers/sqliteStorage.ts";
 
 let activeHandle: StorageTestHandle | null = null;
 

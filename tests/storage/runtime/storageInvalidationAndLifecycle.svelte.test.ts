@@ -10,7 +10,7 @@ import { StoragePayloadError } from "../../../drivers/common/storageErrors.ts";
 import { createNodeSqliteExecutor } from "../../../drivers/sqlite/adapters/nodeAdapter.ts";
 import { SqliteStorage } from "../../../drivers/sqlite/storage.ts";
 import { describeStorageMutation } from "../../../backend/runtimes/node/storage/mutationEvents.ts";
-import { openInMemorySqlStorage } from "../helpers/storageDrivers.ts";
+import { openInMemorySqlStorage } from "../helpers/sqliteStorage.ts";
 import { readActiveChat } from "src/lib/ChatScreens/defaultChatScreenHelpers";
 import { mergeDatabaseChanges } from "src/ts/process/realtime/nodeRealtimeChangeQueue";
 import {

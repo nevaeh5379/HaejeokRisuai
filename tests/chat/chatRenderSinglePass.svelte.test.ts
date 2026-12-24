@@ -26,7 +26,7 @@ import {
   ScriptingEngines,
   disposeScriptingEngineState,
 } from "src/ts/process/lua/engine";
-import { openSqliteFileStorage } from "../storage/helpers/storageDrivers.ts";
+import { openSqliteFileStorage } from "../storage/helpers/sqliteStorage.ts";
 import { syncActiveChatVarSnapshot } from "src/ts/parser/chatVar.svelte";
 import { readCharacterParseFields } from "src/ts/character/characterParseFields";
 import type { triggerscript } from "@risuai/protocol/domain/database.ts";

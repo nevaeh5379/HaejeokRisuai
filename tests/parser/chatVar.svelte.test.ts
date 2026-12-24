@@ -21,7 +21,7 @@ import { calcString, substituteCalcVars } from "src/ts/cbs";
 import {
   openInMemorySqlStorage,
   type StorageTestHandle,
-} from "../storage/helpers/storageDrivers.ts";
+} from "../storage/helpers/sqliteStorage.ts";
 
 describe("chatVar defaultVariables & snapshot resolution (ISqlStorage)", () => {
   let activeHandle: StorageTestHandle | null = null;

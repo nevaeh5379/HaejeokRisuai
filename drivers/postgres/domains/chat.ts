@@ -466,7 +466,7 @@ export class ChatStorage implements ISqlStorageDomain<"chat"> {
     await this.ctx.db.transaction().execute(async (trx) => {
       await beginRevision(trx, "chat:create");
       const maxPosition = await chat.position.max(characterId, trx);
-      if (position !== undefined && maxPosition === -1) {
+      if (position !== undefined && position > 0 && maxPosition === -1) {
         throw new Error("position has value. but maxPosition's -1.");
       }
 

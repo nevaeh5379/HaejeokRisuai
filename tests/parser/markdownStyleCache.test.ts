@@ -29,7 +29,7 @@ import { encodeStyle, trimMarkdown } from "src/ts/parser/markdownRender";
 import {
   openInMemorySqlStorage,
   type StorageTestHandle,
-} from "../storage/helpers/storageDrivers.ts";
+} from "../storage/helpers/sqliteStorage.ts";
 
 describe("markdownRender decoded style LRU cache and hoisted selector parser", () => {
   let activeHandle: StorageTestHandle | null = null;

@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "kysely";
-import { PostgresStorage } from "../../../drivers/postgres/storage.ts";
+import type { PostgresStorage } from "../../../drivers/postgres/storage.ts";
 import { runAttributesFallbackMigration } from "../../../drivers/postgres/migrations/attributesFallback.ts";
 import { encodeJsonValue } from "../../../drivers/postgres/jsonCodec.ts";
 import { parseKeyValue } from "../../../frontend/ts/util/util.ts";
 import {
   TEST_POSTGRES_URL,
   isPostgresReachable,
+  openPostgresStorage,
+  type StorageTestHandle,
 } from "../helpers/storageDrivers.ts";
 
 describe("parseKeyValue empty variable handling", () => {
@@ -28,14 +30,15 @@ describe.skipIf(!canRunPostgres)(
   "PostgreSQL script_state null/undefined and attributes fallback migration",
   () => {
   let storage: PostgresStorage;
+  let handle: StorageTestHandle<PostgresStorage> | undefined;
 
   beforeAll(async () => {
-    storage = new PostgresStorage(TEST_POSTGRES_URL);
-    await storage.init();
+    handle = await openPostgresStorage();
+    storage = handle.storage;
   });
 
   afterAll(async () => {
-    await storage.close();
+    await handle?.close();
   });
 
   it("stores empty string, null, number, boolean and skips undefined in chat.script_state", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-import { openInMemorySqlStorage } from "../helpers/storageDrivers.ts";
+import { openInMemorySqlStorage } from "../helpers/sqliteStorage.ts";
 import {
   getSqlStorage,
   setSqlStorageForTesting,
