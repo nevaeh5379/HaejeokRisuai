@@ -25,6 +25,8 @@ const PROVIDER_PRESET_KEYS = [
   "proxyKey",
   "systemContentReplacement",
   "systemRoleReplacement",
+  "enableCustomFlags",
+  "customFlags",
 ] as const;
 
 const PROVIDER_SETTING_KEYS = [
@@ -175,7 +177,11 @@ export async function prepareBrowserProviderContext(
     prepared: prepareProviderExecutionContext(
       { ...arg, mode: model },
       buildExecutionContextOptions(preset, settings, model),
-      getModelInfo,
+      (id) =>
+        getModelInfo(id, {
+          customModels: settings.customModels,
+          preset,
+        }),
     ),
     messageFormatting: buildMessageFormatting(preset),
   };
