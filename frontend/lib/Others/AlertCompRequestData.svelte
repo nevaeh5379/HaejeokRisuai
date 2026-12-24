@@ -242,7 +242,7 @@
                     </div>
                   {:else}
                     <div class="grid grid-cols-2 gap-y-2 gap-x-4">
-                      {#each promptInfo.promptToggles as toggle (toggle.key)}
+                      {#each promptInfo.promptToggles as toggle, toggleIndex (toggleIndex)}
                         <span class="text-gray-200 truncate">{toggle.key}</span>
                         <span class="text-gray-200 justify-self-end truncate">
                           {toggle.value}
