@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { asEntries } from "./rpc/wireFields.ts";
+import { recordWsRpcSend } from "./rpc/wsRpcDebugTracer.ts";
 
 /**
  * Wire payload shape returned by a storage RPC invocation over WebSocket.
@@ -220,6 +221,9 @@ export class StorageRpcWebSocketClient implements StorageRpcSocketTransport {
       this.pending.set(id, { domain, method, resolve, reject, timer });
 
       try {
+        if (import.meta.env.DEV) {
+          recordWsRpcSend(domain, method, encodedArgs);
+        }
         socket.send(
           JSON.stringify({
             type: "rpc",
