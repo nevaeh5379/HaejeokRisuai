@@ -365,8 +365,13 @@ type ApiBuilderContext = {
  * @param context - 플러그인, iframe, 서비스, 권한 요청기.
  * @returns fetch와 캐릭터 접근자 객체.
  */
-function buildFetchApis(context: ApiBuilderContext) {
+function buildFetchApis(
+  context: ApiBuilderContext,
+  activeProviderChatIds: string[],
+) {
   const { services } = context;
+  const resolveActiveChatId = (existing?: string): string | undefined =>
+    existing ?? activeProviderChatIds.at(-1);
   return {
     risuFetch: (
       url: string,
@@ -378,7 +383,8 @@ function buildFetchApis(context: ApiBuilderContext) {
       );
       assertUrlNotBlacklisted(url);
       warnSensitiveHeaders(options?.headers ?? {}, "handling of such headers may be changed to only work with nativeFetch.");
-      return services.risuFetch(url, options);
+      const chatId = resolveActiveChatId(options?.chatId);
+      return services.risuFetch(url, chatId ? { ...(options ?? {}), chatId } : options);
     },
     nativeFetch: (
       url: string,
@@ -387,7 +393,11 @@ function buildFetchApis(context: ApiBuilderContext) {
       logger.debug("nativeFetch called: {url}", { url });
       assertUrlNotBlacklisted(url);
       warnSensitiveHeaders(options?.headers ?? {}, "handling of such headers may be changed to use server-side approch with write-only api access in the future for better security.");
-      return services.nativeFetch(url, options ?? {});
+      const chatId = resolveActiveChatId(options?.chatId);
+      return services.nativeFetch(
+        url,
+        chatId ? { ...(options ?? {}), chatId } : (options ?? {}),
+      );
     },
     getChar: services.getChar,
     setChar: services.setChar,
@@ -914,9 +924,10 @@ const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
     services,
     getPermission,
   };
+  const activeProviderChatIds: string[] = [];
   return {
-    ...buildFetchApis(context),
-    ...createProviderApi(getPermission),
+    ...buildFetchApis(context, activeProviderChatIds),
+    ...createProviderApi(getPermission, activeProviderChatIds),
     ...buildHookApis(context),
     ...buildDataApis(context),
     ...buildCharacterApis(context),
