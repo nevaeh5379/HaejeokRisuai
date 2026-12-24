@@ -1,18 +1,22 @@
 import {
   cleanIllustrationTags,
-  retainIllustrationImageTags,
+  collectIllustrationImageIds,
   describeIllustrationError,
   IllustrationQueue,
-  validIllustration,
   normalizeIllustrationGenerationCount,
+  retainIllustrationImageTags,
+  validIllustration,
   type Illustration,
+  type IllustrationBatchEntry,
+  type IllustrationErrorStage,
   type IllustrationMessage,
   type IllustrationTarget,
-  type IllustrationErrorStage,
 } from "./illustration.ts";
 
 /**
  * Groups the latest message, its slot and active branch for a guarded transition.
+ *
+ * 한국어: 검증된 상태 전환을 위해 최신 메시지, 삽화 자리, 활성 분기를 묶는 레코드.
  */
 export interface IllustrationRecord {
   message: IllustrationMessage;
@@ -22,6 +26,8 @@ export interface IllustrationRecord {
 
 /**
  * Supplies platform-specific persistence, submodel, provider and asset operations.
+ *
+ * 한국어: 플랫폼별 저장, 보조 모델, 이미지 생성기, 자산 저장 동작을 제공하는 런타임 계약.
  */
 export interface IllustrationRuntime {
   generationCount?(target: IllustrationTarget): Promise<number>;
@@ -41,7 +47,11 @@ export interface IllustrationRuntime {
     tags: string,
     target: IllustrationTarget,
   ): Promise<{ prompt: string; negativePrompt: string }>;
-  createImage(prompt: string, negativePrompt: string, target: IllustrationTarget): Promise<string>;
+  createImage(
+    prompt: string,
+    negativePrompt: string,
+    target: IllustrationTarget,
+  ): Promise<string>;
   storeImage(data: string): Promise<string>;
   removeImage(id: string): Promise<void>;
   summarizeError(error: unknown): string;
@@ -49,6 +59,8 @@ export interface IllustrationRuntime {
 
 /**
  * Encodes all stable target IDs into an unambiguous queue/context key.
+ *
+ * 한국어: 안정적인 대상 ID 4개를 모호하지 않은 큐·문맥 키로 직렬화하는 함수.
  */
 export function illustrationJobKey(target: IllustrationTarget): string {
   return JSON.stringify([
@@ -65,14 +77,6 @@ type ReadyEntry = {
   failure?: { error: unknown };
 };
 
-interface ReadyBatchOptions {
-  runtime: IllustrationRuntime;
-  target: IllustrationTarget;
-  record: IllustrationRecord;
-  count: number;
-  mode: "sequential" | "parallel";
-}
-
 interface RunContext {
   runtime: IllustrationRuntime;
   target: IllustrationTarget;
@@ -80,196 +84,196 @@ interface RunContext {
 }
 
 interface RunResources {
-  storedId: string | undefined;
+  storedId?: string;
   stage: IllustrationErrorStage;
-  failure: { error: unknown; stage: IllustrationErrorStage } | undefined;
+  failure?: { error: unknown; stage: IllustrationErrorStage };
 }
 
-function isRunStopped(state: { stopped: boolean }): boolean {
-  return state.stopped;
-}
-
-function requireItemBatch(
-  item: Illustration,
-): NonNullable<Illustration["batch"]> {
+function getBatch(item: Illustration): NonNullable<Illustration["batch"]> {
   if (!item.batch) throw new Error("Illustration batch is missing");
   return item.batch;
 }
 
-function requireBatch(record: IllustrationRecord): NonNullable<Illustration["batch"]> {
-  return requireItemBatch(record.item);
-}
-
-function requireEntry(record: IllustrationRecord, index: number) {
-  const entry = requireBatch(record).entries.at(index);
+function getBatchEntry(
+  item: Illustration,
+  index: number,
+): IllustrationBatchEntry {
+  const entry = getBatch(item).entries.at(index);
   if (!entry) throw new Error("Illustration batch entry is missing");
   return entry;
 }
 
-async function* readyBatchEntries(options: ReadyBatchOptions): AsyncGenerator<ReadyEntry> {
-  const { runtime, target, record, count, mode } = options;
-  const indices = Array.from({ length: count }, (_, index) => index).filter(
-    (index) => !requireBatch(record).entries[index]?.imageId,
+async function* yieldReadyEntries(
+  context: RunContext,
+  record: IllustrationRecord,
+  count: number,
+  mode: "sequential" | "parallel",
+): AsyncGenerator<ReadyEntry> {
+  const batch = getBatch(record.item);
+  const indices = Array.from({ length: count }, (_, i) => i).filter(
+    (i) => !batch.entries[i]?.imageId,
   );
   if (mode === "sequential") {
     for (const index of indices) yield { index };
     return;
   }
+
   const ready: ReadyEntry[] = [];
   let next = 0;
-  const state = { stopped: false };
+  let stopped = false;
   let wake = () => {};
+  const isStopped = () => stopped;
+
   const worker = async () => {
-    while (!state.stopped && next < indices.length) {
+    while (!isStopped() && next < indices.length) {
       const index = indices[next++];
       let result: ReadyEntry;
       try {
         const tags =
-          requireBatch(record).entries[index]?.tags ??
-          cleanIllustrationTags(await runtime.createTags(target, record));
+          batch.entries[index]?.tags ??
+          cleanIllustrationTags(
+            await context.runtime.createTags(context.target, record),
+          );
         result = { index, tags };
       } catch (error) {
         result = { index, failure: { error } };
       }
-      if (isRunStopped(state)) return;
+      if (isStopped()) return;
       ready.push(result);
       wake();
       wake = () => {};
     }
   };
+
   const workers = Array.from({ length: Math.min(4, indices.length) }, worker);
   try {
-    for (let completed = 0; completed < indices.length; completed++) {
+    for (let done = 0; done < indices.length; done++) {
       if (!ready.length) {
         await new Promise<void>((resolve) => {
           wake = resolve;
         });
       }
-      const result = ready.shift();
-      if (result) yield result;
+      const nextReady = ready.shift();
+      if (nextReady) yield nextReady;
     }
   } finally {
-    state.stopped = true;
+    stopped = true;
     wake();
     await Promise.allSettled(workers);
   }
 }
 
-async function ensureBatch(
+async function initializeBatch(
   context: RunContext,
 ): Promise<IllustrationRecord | null> {
-  const record = await context.runtime.update(context.target, context.version, () => {});
-  if (!record) return null;
-  if (record.item.batch?.version === context.version) return record;
-  const count = normalizeIllustrationGenerationCount(
-    (await context.runtime.generationCount?.(context.target)) ??
-      record.item.batch?.count ??
-      1,
+  const requestedCount = await context.runtime.generationCount?.(
+    context.target,
   );
   return context.runtime.update(context.target, context.version, ({ item }) => {
+    if (item.batch?.version === context.version) return;
+    const count = normalizeIllustrationGenerationCount(
+      requestedCount ?? item.batch?.count ?? 1,
+    );
     retainIllustrationImageTags(item);
     const previous = item.batch?.entries ?? [
-      { tags: item.tags, prompt: item.prompt, negativePrompt: item.negativePrompt },
+      {
+        tags: item.tags,
+        prompt: item.prompt,
+        negativePrompt: item.negativePrompt,
+      },
     ];
     item.batch = {
       version: context.version,
       count,
-      entries: Array.from({ length: count }, (_, index) => {
-        const { tags, prompt, negativePrompt } = previous[index] ?? {};
+      entries: Array.from({ length: count }, (_, i) => {
+        const { tags, prompt, negativePrompt } = previous[i] ?? {};
         return { tags, prompt, negativePrompt };
       }),
     };
   });
 }
 
-async function setTagging(context: RunContext): Promise<boolean> {
-  const record = await context.runtime.update(context.target, context.version, ({ item }) => {
-    item.status = "tagging";
-  });
-  return record !== null;
-}
-
-async function ensureTags(
+async function resolveEntryPrompt(
   context: RunContext,
   index: number,
   ready: ReadyEntry,
-  record: IllustrationRecord,
-): Promise<IllustrationRecord | null> {
-  const entry = requireEntry(record, index);
-  if (entry.tags) return record;
-  if (!(await setTagging(context))) return null;
-  const tags = cleanIllustrationTags(
-    ready.tags ?? (await context.runtime.createTags(context.target, record)),
+  current: IllustrationRecord,
+): Promise<IllustrationBatchEntry | null> {
+  const entry = getBatchEntry(current.item, index);
+  let tags = entry.tags;
+  if (!tags) {
+    const marked = await context.runtime.update(
+      context.target,
+      context.version,
+      ({ item }) => {
+        item.status = "tagging";
+      },
+    );
+    if (!marked) return null;
+    tags = cleanIllustrationTags(
+      ready.tags ?? (await context.runtime.createTags(context.target, current)),
+    );
+  }
+  if (entry.prompt) return { ...entry, tags };
+  const prompts = await context.runtime.prompts(tags, context.target);
+  const updated = await context.runtime.update(
+    context.target,
+    context.version,
+    ({ item }) => {
+      const targetEntry = getBatchEntry(item, index);
+      targetEntry.tags = tags;
+      targetEntry.prompt = prompts.prompt;
+      targetEntry.negativePrompt = prompts.negativePrompt;
+    },
   );
-  const prompts = await context.runtime.prompts(tags, context.target);
-  return context.runtime.update(context.target, context.version, ({ item }) => {
-    const batchEntry = requireItemBatch(item).entries[index];
-    batchEntry.prompt = prompts.prompt;
-    batchEntry.negativePrompt = prompts.negativePrompt;
-    batchEntry.tags = tags;
-  });
+  return updated ? getBatchEntry(updated.item, index) : null;
 }
 
-async function ensurePrompt(
+async function generateAndStoreEntry(
   context: RunContext,
+  resources: RunResources,
   index: number,
-  record: IllustrationRecord,
-  entry: { tags?: string; prompt?: string },
-): Promise<IllustrationRecord | null> {
-  if (entry.prompt) return record;
-  const tags = entry.tags;
-  if (!tags) throw new Error("Illustration entry has no tags");
-  const prompts = await context.runtime.prompts(tags, context.target);
-  return context.runtime.update(context.target, context.version, ({ item }) => {
-    const batchEntry = requireItemBatch(item).entries[index];
-    batchEntry.prompt = prompts.prompt;
-    batchEntry.negativePrompt = prompts.negativePrompt;
-  });
-}
-
-interface CompleteEntryOptions {
-  context: RunContext;
-  resources: RunResources;
-  index: number;
-  entry: { tags?: string; prompt?: string; negativePrompt?: string };
-}
-
-async function completeEntry(options: CompleteEntryOptions): Promise<void> {
-  const { context, resources, index, entry } = options;
-  const tags = entry.tags;
-  const prompt = entry.prompt;
+  entry: IllustrationBatchEntry,
+): Promise<void> {
+  const { tags, prompt } = entry;
   if (!tags || !prompt) throw new Error("Illustration entry is incomplete");
-  const record = await context.runtime.update(context.target, context.version, ({ item }) => {
-    item.status = "generating";
-    item.tags = tags;
-    item.prompt = prompt;
-    item.negativePrompt = entry.negativePrompt;
-    delete item.error;
-    delete item.errorDetails;
-  });
-  if (!record) return;
+  const marked = await context.runtime.update(
+    context.target,
+    context.version,
+    ({ item }) => {
+      item.status = "generating";
+      item.tags = tags;
+      item.prompt = prompt;
+      item.negativePrompt = entry.negativePrompt;
+      delete item.error;
+      delete item.errorDetails;
+    },
+  );
+  if (!marked) return;
+
   resources.stage = "image";
-  const data = await context.runtime.createImage(prompt, entry.negativePrompt ?? "", context.target);
-  if (!(await context.runtime.update(context.target, context.version, () => {}))) return;
+  const data = await context.runtime.createImage(
+    prompt,
+    entry.negativePrompt ?? "",
+    context.target,
+  );
+  if (!(await context.runtime.update(context.target, context.version, () => {}))) {
+    return;
+  }
+
   resources.stage = "save";
-  resources.storedId = await context.runtime.storeImage(data);
-  const imageId = resources.storedId;
+  const imageId = await context.runtime.storeImage(data);
+  resources.storedId = imageId;
   const completed = await context.runtime.update(
     context.target,
     context.version,
     ({ message, item }) => {
       const token = `{{inlay::${imageId}}}`;
-      item.imageIds = [
-        ...new Set([
-          ...(item.imageIds ?? []),
-          ...(item.imageId ? [item.imageId] : []),
-          imageId,
-        ]),
-      ];
-      requireItemBatch(item).entries[index].imageId = imageId;
-      const imageTags = item.imageTags ?? {};
-      imageTags[imageId] = tags;
-      item.imageTags = imageTags;
+      item.imageIds = collectIllustrationImageIds({
+        imageIds: [...collectIllustrationImageIds(item), imageId],
+      });
+      getBatchEntry(item, index).imageId = imageId;
+      item.imageTags = { ...item.imageTags, [imageId]: tags };
       message.data = message.data.replace(item.token, token);
       item.token = token;
       item.imageId = imageId;
@@ -278,30 +282,28 @@ async function completeEntry(options: CompleteEntryOptions): Promise<void> {
   if (completed) resources.storedId = undefined;
 }
 
-async function processReady(
+async function processEntry(
   context: RunContext,
   resources: RunResources,
-  record: IllustrationRecord,
   ready: ReadyEntry,
 ): Promise<boolean> {
-  const { index } = ready;
   resources.stage = "prepare";
-  const current = await context.runtime.update(context.target, context.version, () => {});
+  const current = await context.runtime.update(
+    context.target,
+    context.version,
+    () => {},
+  );
   if (!current) return false;
-  if (requireBatch(current).entries[index]?.imageId) return true;
+  if (getBatch(current.item).entries[ready.index]?.imageId) return true;
   try {
     if (ready.failure) {
       resources.stage = "tags";
       throw ready.failure.error;
     }
-    let prepared = await ensureTags(context, index, ready, current);
-    if (!prepared) return false;
-    let entry = requireEntry(prepared, index);
-    prepared = await ensurePrompt(context, index, prepared, entry);
-    if (!prepared) return false;
-    entry = requireEntry(prepared, index);
+    const entry = await resolveEntryPrompt(context, ready.index, ready, current);
+    if (!entry) return false;
     resources.stage = "image";
-    await completeEntry({ context, resources, index, entry });
+    await generateAndStoreEntry(context, resources, ready.index, entry);
     return true;
   } catch (error) {
     resources.failure = { error, stage: resources.stage };
@@ -314,85 +316,74 @@ async function processReady(
   }
 }
 
-interface RunBatchOptions {
-  context: RunContext;
-  resources: RunResources;
-  record: IllustrationRecord;
-  count: number;
-  mode: "sequential" | "parallel";
-}
-
-async function runBatch(options: RunBatchOptions): Promise<boolean> {
-  const { context, resources, record, count, mode } = options;
-  for await (const ready of readyBatchEntries({
-    runtime: context.runtime,
-    target: context.target,
-    record,
-    count,
-    mode,
-  })) {
-    if (!(await processReady(context, resources, record, ready))) return false;
-  }
-  return true;
-}
-
-async function finalizeRun(
-  context: RunContext,
-  resources: RunResources,
-): Promise<void> {
-  await context.runtime.update(context.target, context.version, ({ item }) => {
-    const failure = resources.failure;
-    item.status = failure ? "failed" : "complete";
-    if (failure) {
-      item.error = context.runtime.summarizeError(failure.error);
-      item.errorDetails = describeIllustrationError(failure.error, failure.stage);
-    } else {
-      delete item.error;
-      delete item.errorDetails;
-    }
-  });
-}
-
-async function runVersion(
-  context: RunContext,
-  target: IllustrationTarget,
-  version: number,
-): Promise<void> {
-  const resources: RunResources = { storedId: undefined, stage: "prepare", failure: undefined };
+async function runVersion(context: RunContext): Promise<void> {
+  const resources: RunResources = { stage: "prepare" };
   try {
-    const initial = await ensureBatch(context);
+    const initial = await initializeBatch(context);
     if (!initial) return;
-    const count = normalizeIllustrationGenerationCount(requireBatch(initial).count);
-    const mode = (await context.runtime.tagRequestMode?.(context.target)) ?? "sequential";
-    if (mode === "parallel" && !(await setTagging(context))) return;
-    if (!(await runBatch({ context, resources, record: initial, count, mode }))) return;
-    await finalizeRun(context, resources);
+    const count = normalizeIllustrationGenerationCount(
+      getBatch(initial.item).count,
+    );
+    const mode =
+      (await context.runtime.tagRequestMode?.(context.target)) ?? "sequential";
+    if (mode === "parallel") {
+      const marked = await context.runtime.update(
+        context.target,
+        context.version,
+        ({ item }) => {
+          item.status = "tagging";
+        },
+      );
+      if (!marked) return;
+    }
+    for await (const ready of yieldReadyEntries(context, initial, count, mode)) {
+      if (!(await processEntry(context, resources, ready))) return;
+    }
+    await context.runtime.update(context.target, context.version, ({ item }) => {
+      const failure = resources.failure;
+      item.status = failure ? "failed" : "complete";
+      if (failure) {
+        item.error = context.runtime.summarizeError(failure.error);
+        item.errorDetails = describeIllustrationError(
+          failure.error,
+          failure.stage,
+        );
+      } else {
+        delete item.error;
+        delete item.errorDetails;
+      }
+    });
   } catch (error) {
     await context.runtime
-      .update(context.target, version, ({ item }) => {
+      .update(context.target, context.version, ({ item }) => {
         item.status = "failed";
         item.error = context.runtime.summarizeError(error);
         item.errorDetails = describeIllustrationError(error, resources.stage);
       })
       .catch(() => {});
   } finally {
-    if (resources.storedId) await context.runtime.removeImage(resources.storedId).catch(() => {});
+    if (resources.storedId) {
+      await context.runtime.removeImage(resources.storedId).catch(() => {});
+    }
   }
 }
 
 /**
  * Creates a serial tag-to-image runner shared by the app and Node adapters.
+ *
+ * 한국어: 앱과 Node 어댑터가 공유하는 순차 태그-이미지 실행기를 생성하는 함수.
  */
 export function createIllustrationRunner(runtime: IllustrationRuntime) {
   const queue = new IllustrationQueue();
-  const run = (target: IllustrationTarget, version: number) =>
-    queue.enqueue(`${illustrationJobKey(target)}:${version}`, () =>
-      runVersion({ runtime, target, version }, target, version),
-    );
   return {
-    run,
+    run: (target: IllustrationTarget, version: number) =>
+      queue.enqueue(`${illustrationJobKey(target)}:${version}`, () =>
+        runVersion({ runtime, target, version }),
+      ),
     /**
      * Checks a specific version, or any pending version when omitted.
+     *
+     * 한국어: 특정 버전 또는 생략 시 대기 중인 모든 버전을 확인하는 함수.
      */
     has: (target: IllustrationTarget, version?: number) =>
       version === undefined
@@ -403,6 +394,8 @@ export function createIllustrationRunner(runtime: IllustrationRuntime) {
 
 /**
  * Validates a loaded record before either adapter changes state or applies a result.
+ *
+ * 한국어: 어댑터가 상태를 변경하거나 결과를 반영하기 전에 레코드 유효성을 검증하는 함수.
  */
 export function canUpdateIllustration(
   record: IllustrationRecord,
