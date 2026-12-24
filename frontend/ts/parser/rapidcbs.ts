@@ -42,7 +42,7 @@ function resolveChatMessages(args: RapidCbsCallArgs) {
   if (args.parserArg.messages) return args.parserArg.messages;
   const active = resolveActiveChatView(args.parserArg.chatTarget);
   if (active?.message) return active.message;
-  return currentParserMessages();
+  return currentParserMessages() ?? [];
 }
 
 function resolveCurrentCharName(args: RapidCbsCallArgs): string {
