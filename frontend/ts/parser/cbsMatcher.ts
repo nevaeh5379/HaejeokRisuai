@@ -1,14 +1,11 @@
 import { get } from "svelte/store";
 import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
-import {
-  parseJsonObject,
-  parseJsonValue,
-} from "@risuai/protocol/jsonValue.ts";
 import { appVer } from "../core/appVersion";
 import { isNodeServer, isTauri } from "src/ts/core/platform";
 import { selectedCharID } from "../core/stores.svelte";
 import { getModelInfo } from "../model/modellist";
 import { pickHashRand } from "../util/util";
+import { parseJsonArrayText, parseJsonObjectText } from "../cbs/json";
 import {
   calcString,
   registerCBS,
@@ -250,8 +247,8 @@ export type BlockStartResult = {
  * @returns Parsed JSON values. 파싱된 JSON 값들.
  */
 export function parseArray(p1: string): JsonValue[] {
-  const parsed = parseJsonValue(p1);
-  if (parsed && Array.isArray(parsed)) return parsed;
+  const parsed = parseJsonArrayText(p1);
+  if (parsed !== null) return parsed;
 
   return p1.split("§");
 }
@@ -264,7 +261,7 @@ export function parseArray(p1: string): JsonValue[] {
  * @returns Parsed JSON object. 파싱된 JSON 객체.
  */
 export function parseDict(p1: string): JsonObject {
-  return parseJsonObject(p1) ?? {};
+  return parseJsonObjectText(p1) ?? {};
 }
 
 /**

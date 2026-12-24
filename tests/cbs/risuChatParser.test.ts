@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { parseArray, parseDict } from "src/ts/parser/cbsMatcher";
 import { risuChatParser } from "src/ts/parser/risuChatParser";
 import { findKeyValue } from "src/ts/util/util";
 import { currentCbsSettings } from "src/ts/parser/parserState.svelte";
@@ -84,5 +85,29 @@ describe("CBS hot-path helpers", () => {
         name === "hp" ? "10" : "0",
       ),
     ).toBe("10 + 5");
+  });
+
+  it("parses JSON arrays and objects in CBS helpers and templates", () => {
+    expect(parseArray("[1,2,3]")).toEqual([1, 2, 3]);
+    expect(parseArray(' ["a", null, true] ')).toEqual(["a", null, true]);
+    expect(parseArray("[]")).toEqual([]);
+    expect(parseArray("a§b§c")).toEqual(["a", "b", "c"]);
+    expect(parseArray("[invalid")).toEqual(["[invalid"]);
+    expect(parseArray('{"a":1}')).toEqual(['{"a":1}']);
+
+    expect(parseDict('{"a":1,"b":"two"}')).toEqual({ a: 1, b: "two" });
+    expect(parseDict(' {"ok":true} ')).toEqual({ ok: true });
+    expect(parseDict("{invalid")).toEqual({});
+    expect(parseDict("[1,2]")).toEqual({});
+    expect(parseDict("plain")).toEqual({});
+
+    expect(risuChatParser("{{arrayelement::[1,2,3]::0}}")).toBe("1");
+    expect(risuChatParser('{{join::["a","b"]::;}}')).toBe("a;b");
+    expect(
+      risuChatParser('{{#each ["x","y","z"] as item}}[{{slot::item}}]{{/each}}'),
+    ).toBe("[x][y][z]");
+    expect(risuChatParser('{{dictelement::{"name":"John"}::name}}')).toBe(
+      "John",
+    );
   });
 });
