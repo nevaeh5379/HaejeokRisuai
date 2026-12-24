@@ -231,10 +231,19 @@ export async function commitTriggeredMessages(
       message.data !== snapshot.get(message.chatId),
   );
   const currentIds = new Set(msgs.map((message) => message.chatId));
-  const removedIds = [...snapshot.keys()].filter((id) => !currentIds.has(id));
+  const previousIds = [...snapshot.keys()];
+  const removedIds = previousIds.filter((id) => !currentIds.has(id));
   if (changed.length === 0 && removedIds.length === 0) return;
 
-  await commitChatMessages(chatId, changed, removedIds);
+  const hasAdditions = changed.some(
+    (message) => !message.chatId || !snapshot.has(message.chatId),
+  );
+  if (removedIds.length > 0 || hasAdditions) {
+    await commitChatMessages(chatId, msgs, previousIds);
+    return;
+  }
+
+  await commitChatMessages(chatId, changed, []);
 }
 
 /**

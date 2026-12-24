@@ -24,12 +24,16 @@ export const simpleLlmApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return async (id: string, prompt: string) => {
       logger.debug("simpleLLM called: promptLength={promptLength}", {
-        promptLength: prompt.length,
+        promptLength: typeof prompt === "string" ? prompt.length : 0,
         mode: ctx.mode,
       });
       if (!ctx.lowLevelIds.has(id)) {
         logger.debug("simpleLLM: permission denied");
         return;
+      }
+
+      if (ctx.state.messagesMutated) {
+        await ctx.state.flushMessages?.();
       }
 
       const result = await requestChatData(

@@ -21,7 +21,7 @@ export const hashApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return async (id: string, value: string) => {
       logger.debug("hash called: length={length}, mode={mode}", {
-        length: value.length,
+        length: typeof value === "string" ? value.length : 0,
         mode: ctx.mode,
       });
 

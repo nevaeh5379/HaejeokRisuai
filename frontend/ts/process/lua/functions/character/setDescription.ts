@@ -23,7 +23,7 @@ export const setDescriptionApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return (id: string, desc: string) => {
       logger.debug("setDescription called: length={length}", {
-        length: desc.length,
+        length: typeof desc === "string" ? desc.length : 0,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id)) {
@@ -37,7 +37,7 @@ export const setDescriptionApi: ScriptingApiDefinition = {
       }
 
       scriptingChar.desc = desc;
-      const chaId = activeSelection.chaId;
+      const chaId = scriptingChar.chaId || activeSelection.chaId;
       if (chaId) {
         void (async () => {
           const sql = await getSqlStorage();

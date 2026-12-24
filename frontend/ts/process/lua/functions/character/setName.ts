@@ -22,7 +22,7 @@ export const setNameApi: ScriptingApiDefinition = {
     return (id: string, name: string) => {
       logger.debug("setName called: id={id}, nameLength={nameLength}", {
         id,
-        nameLength: name.length,
+        nameLength: typeof name === "string" ? name.length : 0,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id)) {

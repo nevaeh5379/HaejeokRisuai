@@ -423,9 +423,9 @@ async function finalizeRuntime(runtime: TriggerRuntime): Promise<TriggerResult> 
     for (const count of counts) calculatedTokens += count;
   }
   if (runtime.varChanged) {
-    const chatId = activeSelection.chatId;
+    const chatId = runtime.chat.id || activeSelection.chatId;
     if (chatId) {
-      void runtime.sql.chat.update(chatId, {
+      await runtime.sql.chat.update(chatId, {
         scriptstate: runtime.chat.scriptstate,
       });
     }

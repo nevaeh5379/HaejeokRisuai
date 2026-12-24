@@ -38,15 +38,47 @@ const rawTriggerSchema = z.looseObject({
   sandboxModuleIds: nullishOpt(z.array(z.string())),
 });
 
+const luaStringArraySchema = z
+  .union([
+    z.array(z.string()),
+    z
+      .record(z.string(), z.unknown())
+      .refine((obj) => Object.keys(obj).length === 0)
+      .transform((): string[] => []),
+  ])
+  .nullable()
+  .transform((v) => v ?? undefined)
+  .optional();
+
+const luaMultimodalSchema = z.object({
+  type: z.enum(["image", "video", "audio", "signature"]),
+  base64: z.string(),
+  height: z.number().optional(),
+  width: z.number().optional(),
+});
+
 const luaChatMessageSchema = z.object({
   role: z.enum(["system", "user", "assistant", "function"]),
   content: z.string(),
-  memo: z.string().optional(),
-  name: z.string().optional(),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
+  memo: nullishOpt(z.string()),
+  name: nullishOpt(z.string()),
+  removable: nullishOpt(z.boolean()),
+  attr: luaStringArraySchema,
+  thoughts: luaStringArraySchema,
+  multimodals: z
+    .union([
+      z.array(luaMultimodalSchema),
+      z
+        .record(z.string(), z.unknown())
+        .refine((obj) => Object.keys(obj).length === 0)
+        .transform(
+          (): Array<z.infer<typeof luaMultimodalSchema>> => [],
+        ),
+    ])
+    .nullable()
+    .transform((v) => v ?? undefined)
+    .optional(),
+  cachePoint: nullishOpt(z.boolean()),
 });
 
 const editResultSchema = z.union([

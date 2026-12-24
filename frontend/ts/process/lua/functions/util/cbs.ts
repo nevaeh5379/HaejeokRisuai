@@ -24,7 +24,7 @@ export const cbsApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return (value: string) => {
       logger.debug("cbs called: length={length}, mode={mode}", {
-        length: value.length,
+        length: typeof value === "string" ? value.length : 0,
         mode: ctx.mode,
       });
 

@@ -51,7 +51,7 @@ async function persistTriggerResult(
   const beforeChat = snapshotChatFields(currentChat);
   const chatPatch = diffChatUpdate(beforeChat, triggerChat);
   if (chatPatch) {
-    const chatId = activeSelection.chatId;
+    const chatId = currentChat.id || activeSelection.chatId;
     if (chatId) {
       const sql = await getSqlStorage();
       await sql.chat.update(chatId, chatPatch);

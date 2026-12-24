@@ -339,7 +339,10 @@ async function handleTriggerLua(
       sandboxModuleIds: trigger.sandboxModuleIds,
     });
     if (triggerCodeResult.stopSending) runtime.stopSending = true;
-    if (triggerCodeResult.chat) runtime.chat = triggerCodeResult.chat;
+    if (triggerCodeResult.chat) {
+      runtime.chat = triggerCodeResult.chat;
+      runtime.target.chat = triggerCodeResult.chat;
+    }
   }
 }
 

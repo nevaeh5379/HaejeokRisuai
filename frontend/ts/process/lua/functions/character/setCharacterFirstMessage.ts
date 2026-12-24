@@ -23,7 +23,7 @@ export const setCharacterFirstMessageApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return (id: string, data: string) => {
       logger.debug("setCharacterFirstMessage called: length={length}", {
-        length: data.length,
+        length: typeof data === "string" ? data.length : 0,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id)) {
@@ -34,8 +34,8 @@ export const setCharacterFirstMessageApi: ScriptingApiDefinition = {
       const scriptingChar = ctx.getStoredScriptingCharacter();
       if (!scriptingChar) return false;
       scriptingChar.firstMessage = data;
+      const chaId = scriptingChar.chaId || activeSelection.chaId;
       void (async () => {
-        const chaId = activeSelection.chaId;
         if (!chaId) return;
         const sql = await getSqlStorage();
         await sql.character.update(chaId, { firstMessage: data });

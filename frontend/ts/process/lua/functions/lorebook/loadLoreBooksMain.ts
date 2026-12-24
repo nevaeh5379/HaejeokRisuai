@@ -137,6 +137,10 @@ export const loadLoreBooksMainApi: ScriptingApiDefinition = {
       const selectedChar = ctx.getScriptingCharacter();
       if (!selectedChar || selectedChar.type !== "character") return;
 
+      if (ctx.state.messagesMutated) {
+        await ctx.state.flushMessages?.();
+      }
+
       const fullLoreBooks = (
         await loadLoreBookV3Prompt(ctx.state.chatTarget)
       ).actives;

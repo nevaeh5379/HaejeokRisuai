@@ -23,7 +23,7 @@ export const setBackgroundEmbeddingApi: ScriptingApiDefinition = {
   create: (ctx) => {
     return (id: string, data: string) => {
       logger.debug("setBackgroundEmbedding called: length={length}", {
-        length: data.length,
+        length: typeof data === "string" ? data.length : 0,
         mode: ctx.mode,
       });
       if (!ctx.safeIds.has(id)) {
@@ -34,7 +34,7 @@ export const setBackgroundEmbeddingApi: ScriptingApiDefinition = {
       const scriptingChar = ctx.getStoredScriptingCharacter();
       if (!scriptingChar) return false;
       scriptingChar.backgroundHTML = data;
-      const chaId = activeSelection.chaId;
+      const chaId = scriptingChar.chaId || activeSelection.chaId;
       if (chaId) {
         void (async () => {
           const sql = await getSqlStorage();

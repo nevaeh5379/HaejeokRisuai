@@ -173,17 +173,20 @@ export function createScriptingApiContext(
     | undefined => {
     const scriptingChar = getStoredScriptingCharacter();
     if (scriptingChar && scriptingChar.type !== "group") {
-      void (async () => {
-        const chaId = activeSelection.chaId;
-        if (!chaId) return;
-        const sql = await getSqlStorage();
-        await sql.character.update(chaId, {
-          globalLore: scriptingChar.globalLore,
-          backgroundHTML: scriptingChar.backgroundHTML,
-          desc: scriptingChar.desc,
-          firstMessage: scriptingChar.firstMessage,
-        });
-      })();
+      queueMicrotask(() => {
+        void (async () => {
+          const chaId = scriptingChar.chaId || activeSelection.chaId;
+          if (!chaId) return;
+          const sql = await getSqlStorage();
+          await sql.character.update(chaId, {
+            name: scriptingChar.name,
+            globalLore: scriptingChar.globalLore,
+            backgroundHTML: scriptingChar.backgroundHTML,
+            desc: scriptingChar.desc,
+            firstMessage: scriptingChar.firstMessage,
+          });
+        })();
+      });
     }
     return scriptingChar;
   };
