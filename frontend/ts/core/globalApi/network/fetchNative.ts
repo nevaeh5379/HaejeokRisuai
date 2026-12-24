@@ -846,7 +846,7 @@ async function fetchViaProxyRoute(ctx: FetchNativeContext): Promise<Response> {
         signal: ctx.requestSignal,
         requestTimeoutMs: ctx.arg.requestTimeoutMs,
         chatId: ctx.arg.chatId,
-        fetchLogIndex: ctx.fetchLogIndex,
+        fetchLogIndex: null,
       });
     } catch (wsErr) {
       console.warn("[ProxyJobWS] fallback to /proxy2 due to error:", wsErr);
