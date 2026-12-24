@@ -4,7 +4,7 @@
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { getCharacterListItemByIndex } from "src/ts/character/lookup";
-    import { ArrowLeft, StarIcon, SortAscIcon, SearchIcon } from "@lucide/svelte";
+    import { ArrowLeft, FolderIcon, StarIcon, SortAscIcon, SearchIcon } from "@lucide/svelte";
     import { getVersionString } from "src/ts/core/globalApi.svelte";
     import * as m from "src/paraglide/messages";
     import {
@@ -22,7 +22,13 @@
     import { SvelteMap, SvelteSet } from "svelte/reactivity";
     import { isCapacitor, isTauriMacOS, isTauriWindows } from "src/ts/core/platform";
     import { windowDragRegion } from "src/ts/desktop/nativeWindowChrome";
-    import { indexMainMenuCharacters, type MainMenuCharacterEntry } from "./mainMenuCharacters";
+    import {
+        buildSidebarOrderedMainMenuItems,
+        flattenSidebarOrderedCharacters,
+        type MainMenuCharacterEntry,
+        type MainMenuDisplayItem,
+    } from "./mainMenuCharacters";
+    import type { folder } from "@risuai/protocol/domain/database.ts";
     import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
 
     const realmLoader = () => import('./Realm/RealmMain.svelte')
@@ -46,6 +52,7 @@
     let sortMode = $state<SortMode>('default')
     let showFavoritesOnly = $state(false)
     let showHidden = $state(false)
+    let openFolderId = $state<string | null>(null)
     let searchInput = $state('')
     let searchQuery = $state('')
     let innerWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1024)
@@ -61,16 +68,18 @@
 
     let contextMenu = $state<{ x: number; y: number; index: number } | null>(null)
 
-    const settingsKeys = ["characterFavorites", "characterHidden", "hideAllImages", "blurHiddenCharacters"] as const;
+    const settingsKeys = ["characterFavorites", "characterHidden", "characterOrder", "hideAllImages", "blurHiddenCharacters"] as const;
     interface SettingsDefaults {
         characterFavorites: string[]
         characterHidden: string[]
+        characterOrder: (string | folder)[]
         hideAllImages: boolean
         blurHiddenCharacters: boolean
     }
     const settingsDefaults: SettingsDefaults = {
         characterFavorites: [],
         characterHidden: [],
+        characterOrder: [],
         hideAllImages: false,
         blurHiddenCharacters: false,
     };
@@ -99,6 +108,7 @@
     let allCharacters = $derived(characterListQuery.data ?? [])
     let favorites = $derived(settings.characterFavorites)
     let hidden = $derived(settings.characterHidden)
+    let characterOrder = $derived(settings.characterOrder)
 
     // Image URL cache — keyed by chaId, survives re-sort/filter without re-fetch
     let imageUrlCache = new SvelteMap<string, string | null>()
@@ -161,12 +171,42 @@
         return hidden.includes(char.chaId)
     }
 
-    let sortedCharacters = $derived.by(() => {
-        let list = indexMainMenuCharacters(allCharacters)
+    let sidebarOrderedItems = $derived(
+        buildSidebarOrderedMainMenuItems(allCharacters, characterOrder, {
+            includePredicate: (char) =>
+                showHidden ? isHidden(char) : !isHidden(char),
+        }),
+    )
 
-        if (!showHidden) {
-            list = list.filter(({ char }) => !isHidden(char))
+    let activeFolder = $derived.by(() => {
+        if (!openFolderId) return null
+        for (const item of sidebarOrderedItems) {
+            if (item.type === 'folder' && item.id === openFolderId) {
+                return item
+            }
         }
+        return null
+    })
+
+    let useFolderView = $derived(
+        sortMode === 'default' &&
+        !searchQuery.trim() &&
+        !showFavoritesOnly &&
+        !showHidden &&
+        !activeFolder,
+    )
+
+    let sortedDisplayItems = $derived.by((): MainMenuDisplayItem<SqlCharacterListItem>[] => {
+        if (useFolderView) {
+            return sidebarOrderedItems
+        }
+
+        let list: MainMenuCharacterEntry<SqlCharacterListItem>[] = activeFolder
+            ? [...activeFolder.items]
+            : flattenSidebarOrderedCharacters(allCharacters, characterOrder, {
+                  includePredicate: (char) =>
+                      showHidden ? isHidden(char) : !isHidden(char),
+              })
 
         if (showFavoritesOnly) {
             list = list.filter(({ char }) => isFavorite(char))
@@ -186,33 +226,52 @@
 
         switch (sortMode) {
             case 'name':
-                return [...list].sort((a, b) =>
+                list = [...list].sort((a, b) =>
                     a.char.name.localeCompare(b.char.name)
                 )
+                break
             case 'recent':
-                return [...list].sort((a, b) =>
+                list = [...list].sort((a, b) =>
                     (b.char.lastInteraction ?? 0) - (a.char.lastInteraction ?? 0)
                 )
+                break
             case 'favorite':
-                return [...list].sort((a, b) => {
+                list = [...list].sort((a, b) => {
                     const af = isFavorite(a.char) ? 1 : 0
                     const bf = isFavorite(b.char) ? 1 : 0
                     return bf - af
                 })
+                break
             default:
                 if (q) {
-                    return [...list].sort((a, b) => b.matchScore - a.matchScore)
+                    list = [...list].sort((a, b) => b.matchScore - a.matchScore)
                 }
-                return list
+                break
         }
+
+        return list.map((entry) => ({ type: 'character' as const, ...entry }))
     })
 
-    let visibleCharacters = $derived(sortedCharacters.slice(0, visibleCount))
+    let visibleDisplayItems = $derived(sortedDisplayItems.slice(0, visibleCount))
+
+    let visibleCharacters = $derived.by((): MainMenuCharacterEntry<SqlCharacterListItem>[] => {
+        const chars: MainMenuCharacterEntry<SqlCharacterListItem>[] = []
+        for (const item of visibleDisplayItems) {
+            if (item.type === 'character') {
+                chars.push(item)
+            } else {
+                for (const child of item.items.slice(0, 4)) {
+                    chars.push(child)
+                }
+            }
+        }
+        return chars
+    })
 
     let columns = $derived.by(() => {
-        const cols: typeof visibleCharacters[] = Array.from({ length: columnCount }, () => [])
-        for (let i = 0; i < visibleCharacters.length; i++) {
-            cols[i % columnCount].push(visibleCharacters[i])
+        const cols: typeof visibleDisplayItems[] = Array.from({ length: columnCount }, () => [])
+        for (let i = 0; i < visibleDisplayItems.length; i++) {
+            cols[i % columnCount].push(visibleDisplayItems[i])
         }
         return cols
     })
@@ -220,7 +279,7 @@
     // Reset paging when filter/sort/search changes
     $effect(() => {
         // Touch reactive deps to track changes
-        void showHidden; void showFavoritesOnly; void searchQuery; void sortMode
+        void showHidden; void showFavoritesOnly; void searchQuery; void sortMode; void openFolderId
         visibleCount = pageSize
     })
 
@@ -233,8 +292,8 @@
         observer?.disconnect()
         observer = new IntersectionObserver((entries) => {
             for (const entry of entries) {
-                if (entry.isIntersecting && visibleCount < sortedCharacters.length) {
-                    visibleCount = Math.min(visibleCount + pageSize, sortedCharacters.length)
+                if (entry.isIntersecting && visibleCount < sortedDisplayItems.length) {
+                    visibleCount = Math.min(visibleCount + pageSize, sortedDisplayItems.length)
                 }
             }
         }, { rootMargin: isCapacitor ? '320px' : '600px' })
@@ -488,10 +547,13 @@
         </button>
         <button
           class="rs-main-chip flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-md transition-colors shrink-0 {showHidden ? 'bg-selected text-textcolor' : 'bg-darkbg text-textcolor2 hover:text-textcolor'}"
-          title={showHidden ? 'Showing hidden characters' : 'Click to show hidden characters'}
-          onclick={() => (showHidden = !showHidden)}
+          title={showHidden ? 'Showing hidden characters only' : 'Click to view hidden characters'}
+          onclick={() => {
+            showHidden = !showHidden
+            openFolderId = null
+          }}
         >
-          {showHidden ? 'Show Hidden' : 'Hide Hidden'}
+          {showHidden ? 'Hidden Only' : 'Show Hidden'}
         </button>
         <div class="rs-main-sort flex items-center gap-1.5 text-sm px-3 py-1.5 bg-darkbg rounded-md shrink-0">
           <SortAscIcon class="w-4 h-4 text-textcolor2" />
@@ -505,86 +567,138 @@
           </select>
         </div>
       </div>
-      {#if visibleCharacters.length > 0}
+      {#if activeFolder}
+        <div class="flex items-center gap-2 mb-3">
+          <button
+            type="button"
+            class="flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-md bg-darkbg text-textcolor2 hover:text-textcolor transition-colors cursor-pointer"
+            onclick={() => (openFolderId = null)}
+          >
+            <ArrowLeft class="w-4 h-4" />
+            <span>{activeFolder.name || 'Folder'}</span>
+            <span class="text-xs text-textcolor2">({activeFolder.items.length})</span>
+          </button>
+        </div>
+      {/if}
+      {#if visibleDisplayItems.length > 0}
         <div class="flex gap-3 w-full items-start">
           {#each columns as col, colIndex (colIndex)}
             <div class="flex-1 flex flex-col gap-3 min-w-0">
-              {#each col as { char, index } (char.chaId)}
-                <button
-                  class="group relative w-full break-inside-avoid overflow-hidden rounded-xl bg-darkbg block transition-all duration-300 hover:-translate-y-1 hover:ring-2 hover:ring-selected/50 hover:shadow-xl hover:shadow-darkbg/50 [content-visibility:auto] [contain-intrinsic-size:240px_320px]"
-                  use:observeCardImage={char.chaId}
-                  onclick={() => changeChar(index)}
-                  oncontextmenu={(e) => openContextMenu(index, e)}
-                  ontouchstart={(e) => {
-                    const target = e.target
-                    if (!target) return
-                    let timer: ReturnType<typeof setTimeout>
-                    let moved = false
-                    const start = { x: e.touches[0].clientX, y: e.touches[0].clientY }
-                    const onStart = (ev: Event) => {
-                        if (!(ev instanceof TouchEvent)) return
-                        const touch = ev.touches[0]
-                        if (Math.abs(touch.clientX - start.x) > 10 || Math.abs(touch.clientY - start.y) > 10) {
-                            moved = true
-                            clearTimeout(timer)
-                        }
-                    }
-                    const onEnd = () => {
-                        clearTimeout(timer)
-                        target.removeEventListener('touchmove', onStart)
-                        target.removeEventListener('touchend', onEnd)
-                    }
-                    timer = setTimeout(() => {
-                        if (!moved) openContextMenuTouch(index, e)
-                        target.removeEventListener('touchmove', onStart)
-                        target.removeEventListener('touchend', onEnd)
-                    }, 500)
-                    target.addEventListener('touchmove', onStart, { passive: true })
-                    target.addEventListener('touchend', onEnd, { passive: true })
-                  }}
-                >
-                  {#if char.image && !settings.hideAllImages}
-                    {@const url = getImageUrl(char)}
-                    <div class="relative w-full overflow-hidden bg-darkbutton/50 rounded-xl min-h-[140px] flex items-center justify-center">
-                      {#if url === undefined}
-                        <div class="w-full aspect-[3/4] bg-darkbutton animate-pulse"></div>
-                      {:else if url}
-                        <img
-                          src={url}
-                          alt={char.name}
-                          class="w-full aspect-[3/4] object-cover object-top block transition-all duration-300 group-hover:scale-105 {isHidden(char) && settings.blurHiddenCharacters ? 'blur-xl' : ''}"
-                          loading={isCapacitor ? "eager" : "lazy"}
-                          decoding="async"
-                          fetchpriority="auto"
-                          draggable="false"
-                        />
-                      {:else}
-                        <div class="w-full aspect-[3/4] flex items-center justify-center bg-darkbutton text-textcolor2 text-4xl font-bold">
-                          {char.name.charAt(0).toUpperCase()}
+              {#each col as item (item.type === 'folder' ? `folder:${item.id}` : item.char.chaId)}
+                {#if item.type === 'folder'}
+                  <button
+                    type="button"
+                    class="group relative w-full break-inside-avoid overflow-hidden rounded-xl bg-darkbg border border-darkborderc/60 block transition-all duration-300 hover:-translate-y-1 hover:ring-2 hover:ring-selected/50 hover:shadow-xl hover:shadow-darkbg/50 cursor-pointer"
+                    onclick={() => (openFolderId = item.id)}
+                  >
+                    <div class="grid grid-cols-2 gap-0.5 w-full aspect-[3/4] bg-darkbutton/50 overflow-hidden">
+                      {#each item.items.slice(0, 4) as child (child.char.chaId)}
+                        {@const childUrl = child.char.image && !settings.hideAllImages ? getImageUrl(child.char) : null}
+                        <div class="relative w-full h-full overflow-hidden bg-darkbutton/60 flex items-center justify-center" use:observeCardImage={child.char.chaId}>
+                          {#if childUrl}
+                            <img
+                              src={childUrl}
+                              alt={child.char.name}
+                              class="w-full h-full object-cover object-top block"
+                              loading={isCapacitor ? "eager" : "lazy"}
+                              decoding="async"
+                              draggable="false"
+                            />
+                          {:else}
+                            <span class="text-textcolor2 text-lg font-bold">
+                              {child.char.name.charAt(0).toUpperCase()}
+                            </span>
+                          {/if}
                         </div>
-                      {/if}
+                      {/each}
                     </div>
-                  {:else}
-                    <div class="w-full aspect-square flex items-center justify-center bg-darkbutton text-textcolor2 text-4xl font-bold">
-                      {char.name.charAt(0).toUpperCase()}
+                    <div class="absolute top-2 left-2 z-10 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-sm text-white text-xs">
+                      <FolderIcon class="w-3 h-3" />
+                      <span>{item.items.length}</span>
                     </div>
-                  {/if}
-                  {#if isFavorite(char)}
-                    <div class="absolute top-2 right-2 z-10 flex gap-1">
-                      <div class="p-1 rounded-full bg-black/40 backdrop-blur-sm text-yellow-400 pointer-events-none">
-                        <StarIcon class="w-3 h-3" fill="currentColor" />
+                    <div class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-2 pt-8">
+                      <span class="text-white text-sm font-medium truncate block text-left">{item.name || 'Folder'}</span>
+                    </div>
+                  </button>
+                {:else}
+                  {@const char = item.char}
+                  {@const index = item.index}
+                  <button
+                    class="group relative w-full break-inside-avoid overflow-hidden rounded-xl bg-darkbg block transition-all duration-300 hover:-translate-y-1 hover:ring-2 hover:ring-selected/50 hover:shadow-xl hover:shadow-darkbg/50 [content-visibility:auto] [contain-intrinsic-size:240px_320px]"
+                    use:observeCardImage={char.chaId}
+                    onclick={() => changeChar(index)}
+                    oncontextmenu={(e) => openContextMenu(index, e)}
+                    ontouchstart={(e) => {
+                      const target = e.target
+                      if (!target) return
+                      let timer: ReturnType<typeof setTimeout>
+                      let moved = false
+                      const start = { x: e.touches[0].clientX, y: e.touches[0].clientY }
+                      const onStart = (ev: Event) => {
+                          if (!(ev instanceof TouchEvent)) return
+                          const touch = ev.touches[0]
+                          if (Math.abs(touch.clientX - start.x) > 10 || Math.abs(touch.clientY - start.y) > 10) {
+                              moved = true
+                              clearTimeout(timer)
+                          }
+                      }
+                      const onEnd = () => {
+                          clearTimeout(timer)
+                          target.removeEventListener('touchmove', onStart)
+                          target.removeEventListener('touchend', onEnd)
+                      }
+                      timer = setTimeout(() => {
+                          if (!moved) openContextMenuTouch(index, e)
+                          target.removeEventListener('touchmove', onStart)
+                          target.removeEventListener('touchend', onEnd)
+                      }, 500)
+                      target.addEventListener('touchmove', onStart, { passive: true })
+                      target.addEventListener('touchend', onEnd, { passive: true })
+                    }}
+                  >
+                    {#if char.image && !settings.hideAllImages}
+                      {@const url = getImageUrl(char)}
+                      <div class="relative w-full overflow-hidden bg-darkbutton/50 rounded-xl min-h-[140px] flex items-center justify-center">
+                        {#if url === undefined}
+                          <div class="w-full aspect-[3/4] bg-darkbutton animate-pulse"></div>
+                        {:else if url}
+                          <img
+                            src={url}
+                            alt={char.name}
+                            class="w-full aspect-[3/4] object-cover object-top block transition-all duration-300 group-hover:scale-105 {isHidden(char) && settings.blurHiddenCharacters ? 'blur-xl' : ''}"
+                            loading={isCapacitor ? "eager" : "lazy"}
+                            decoding="async"
+                            fetchpriority="auto"
+                            draggable="false"
+                          />
+                        {:else}
+                          <div class="w-full aspect-[3/4] flex items-center justify-center bg-darkbutton text-textcolor2 text-4xl font-bold">
+                            {char.name.charAt(0).toUpperCase()}
+                          </div>
+                        {/if}
                       </div>
+                    {:else}
+                      <div class="w-full aspect-square flex items-center justify-center bg-darkbutton text-textcolor2 text-4xl font-bold">
+                        {char.name.charAt(0).toUpperCase()}
+                      </div>
+                    {/if}
+                    {#if isFavorite(char)}
+                      <div class="absolute top-2 right-2 z-10 flex gap-1">
+                        <div class="p-1 rounded-full bg-black/40 backdrop-blur-sm text-yellow-400 pointer-events-none">
+                          <StarIcon class="w-3 h-3" fill="currentColor" />
+                        </div>
+                      </div>
+                    {/if}
+                    <div class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-2 pt-8 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                      <span class="text-white text-sm font-medium truncate block">{char.name}</span>
                     </div>
-                  {/if}
-                  <div class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-2 pt-8 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                    <span class="text-white text-sm font-medium truncate block">{char.name}</span>
-                  </div>
-                </button>
+                  </button>
+                {/if}
               {/each}
             </div>
           {/each}
         </div>
-        {#if visibleCount < sortedCharacters.length}
+        {#if visibleCount < sortedDisplayItems.length}
           <div bind:this={sentinelEl} class="w-full h-10 flex items-center justify-center py-4">
             <div class="w-6 h-6 border-2 border-textcolor2/30 border-t-textcolor2 rounded-full animate-spin"></div>
           </div>
