@@ -555,11 +555,21 @@ export function createSettingDomain(
       value: SettingFields[K],
     ): Promise<void> => {
       ctx.forgetSetting(key);
-      await ctx.rpcVoid("setting", "set", [key, value]);
+      try {
+        await ctx.rpcVoid("setting", "set", [key, value]);
+      } finally {
+        // Forget again after the RPC settles so concurrent reads during the
+        // in-flight write cannot leave stale pre-write values cached.
+        ctx.forgetSetting(key);
+      }
     },
     delete: async <K extends keyof SettingFields>(key: K): Promise<void> => {
       ctx.forgetSetting(key);
-      await ctx.rpcVoid("setting", "delete", [key]);
+      try {
+        await ctx.rpcVoid("setting", "delete", [key]);
+      } finally {
+        ctx.forgetSetting(key);
+      }
     },
     keys: async (): Promise<Array<keyof SettingFields>> => {
       const keys = await ctx.rpc("setting", "keys", stringArraySchema);
