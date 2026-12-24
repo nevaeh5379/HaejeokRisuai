@@ -151,15 +151,17 @@
     });
 </script>
 
-{#each items as item (item.id)}
-    {#if checkCondition(item, ctx)}
-        {@const Component = settingRegistry[item.type]}
-        {#if Component}
-            <div class="contents" data-setting-id={item.id}>
-                <Component {item} {ctx} />
-            </div>
-        {:else}
-            <div class="text-draculared text-xs mt-2">Unknown setting type: {item.type}</div>
+{#if settingsQuery.data && presetQuery.data}
+    {#each items as item (item.id)}
+        {#if checkCondition(item, ctx)}
+            {@const Component = settingRegistry[item.type]}
+            {#if Component}
+                <div class="contents" data-setting-id={item.id}>
+                    <Component {item} {ctx} />
+                </div>
+            {:else}
+                <div class="text-draculared text-xs mt-2">Unknown setting type: {item.type}</div>
+            {/if}
         {/if}
-    {/if}
-{/each}
+    {/each}
+{/if}

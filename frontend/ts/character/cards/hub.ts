@@ -22,21 +22,66 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
 /** Zod schema for one v3 lorebook entry. v3 loreBook 엔트리 하나의 Zod 스키마. */
 const lorebookEntrySchema = z.object({
-  keys: z.array(z.string()),
-  content: z.string(),
-  extensions: z.record(z.string(), z.unknown()),
-  enabled: z.boolean(),
-  insertion_order: z.number(),
-  use_regex: z.boolean(),
-  case_sensitive: z.optional(z.boolean()),
-  name: z.optional(z.string()),
-  priority: z.optional(z.number()),
-  id: z.optional(z.number()),
-  comment: z.optional(z.string()),
-  selective: z.optional(z.boolean()),
-  secondary_keys: z.optional(z.array(z.string())),
-  position: z.optional(z.enum(["before_char", "after_char"])),
-  constant: z.optional(z.boolean()),
+  keys: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+  content: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? ""),
+  extensions: z
+    .record(z.string(), z.unknown())
+    .nullish()
+    .transform((v) => v ?? {}),
+  enabled: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? true),
+  insertion_order: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? 0),
+  use_regex: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? false),
+  case_sensitive: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  name: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  priority: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  id: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  comment: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  selective: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  secondary_keys: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? undefined),
+  position: z
+    .enum(["before_char", "after_char"])
+    .nullish()
+    .transform((v) => v ?? undefined),
+  constant: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? undefined),
 });
 
 /** Zod schema for a v3 character card. v3 캐릭터 카드의 Zod 스키마. */
@@ -44,49 +89,130 @@ const characterCardV3Schema = z.object({
   spec: z.literal("chara_card_v3"),
   spec_version: z.literal("3.0"),
   data: z.object({
-    name: z.string(),
-    description: z.string(),
-    tags: z.array(z.string()),
-    creator: z.string(),
-    character_version: z.string(),
-    mes_example: z.string(),
-    extensions: z.record(z.string(), z.unknown()),
-    system_prompt: z.string(),
-    post_history_instructions: z.string(),
-    first_mes: z.string(),
-    alternate_greetings: z.array(z.string()),
-    personality: z.string(),
-    scenario: z.string(),
-    creator_notes: z.string(),
-    character_book: z.optional(
-      z.object({
-        name: z.optional(z.string()),
-        description: z.optional(z.string()),
-        scan_depth: z.optional(z.number()),
-        token_budget: z.optional(z.number()),
-        recursive_scanning: z.optional(z.boolean()),
-        extensions: z.record(z.string(), z.unknown()),
-        entries: z.array(lorebookEntrySchema),
-      }),
-    ),
-    assets: z.optional(
-      z.array(
+    name: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    description: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    tags: z
+      .array(z.string())
+      .nullish()
+      .transform((v) => v ?? []),
+    creator: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    character_version: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    mes_example: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    extensions: z
+      .record(z.string(), z.unknown())
+      .nullish()
+      .transform((v) => v ?? {}),
+    system_prompt: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    post_history_instructions: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    first_mes: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    alternate_greetings: z
+      .array(z.string())
+      .nullish()
+      .transform((v) => v ?? []),
+    personality: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    scenario: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    creator_notes: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? ""),
+    character_book: z
+      .object({
+        name: z
+          .string()
+          .nullish()
+          .transform((v) => v ?? undefined),
+        description: z
+          .string()
+          .nullish()
+          .transform((v) => v ?? undefined),
+        scan_depth: z
+          .number()
+          .nullish()
+          .transform((v) => v ?? undefined),
+        token_budget: z
+          .number()
+          .nullish()
+          .transform((v) => v ?? undefined),
+        recursive_scanning: z
+          .boolean()
+          .nullish()
+          .transform((v) => v ?? undefined),
+        extensions: z
+          .record(z.string(), z.unknown())
+          .nullish()
+          .transform((v) => v ?? {}),
+        entries: z
+          .array(lorebookEntrySchema)
+          .nullish()
+          .transform((v) => v ?? []),
+      })
+      .nullish()
+      .transform((v) => v ?? undefined),
+    assets: z
+      .array(
         z.object({
           type: z.string(),
           uri: z.string(),
           name: z.string(),
           ext: z.string(),
         }),
-      ),
-    ),
-    nickname: z.optional(z.string()),
-    creator_notes_multilingual: z.optional(
-      z.record(z.string(), z.string()),
-    ),
-    source: z.optional(z.array(z.string())),
-    group_only_greetings: z.array(z.string()),
-    creation_date: z.optional(z.number()),
-    modification_date: z.optional(z.number()),
+      )
+      .nullish()
+      .transform((v) => v ?? undefined),
+    nickname: z
+      .string()
+      .nullish()
+      .transform((v) => v ?? undefined),
+    creator_notes_multilingual: z
+      .record(z.string(), z.string())
+      .nullish()
+      .transform((v) => v ?? undefined),
+    source: z
+      .array(z.string())
+      .nullish()
+      .transform((v) => v ?? undefined),
+    group_only_greetings: z
+      .array(z.string())
+      .nullish()
+      .transform((v) => v ?? []),
+    creation_date: z
+      .number()
+      .nullish()
+      .transform((v) => v ?? undefined),
+    modification_date: z
+      .number()
+      .nullish()
+      .transform((v) => v ?? undefined),
   }),
 });
 

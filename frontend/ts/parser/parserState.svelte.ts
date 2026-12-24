@@ -13,8 +13,10 @@ import type {
   Message,
 } from "@risuai/protocol/domain/database.ts";
 import type { CharacterRuntimeFields } from "../character/characterParseFields";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import {
   createPresetSettings,
+  PRESET_SETTING_KEYS,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import { normalizeSettingsDefaults } from "../storage/database/databaseDefaults";
@@ -86,6 +88,73 @@ let syncedActiveCharacter = $state.raw<
 let syncedActiveChat = $state.raw<ActiveChatView | undefined>(undefined);
 let syncedActiveUserName = $state.raw<string | undefined>(undefined);
 let syncedActivePersonaPrompt = $state.raw<string | undefined>(undefined);
+let syncedActivePreset = $state.raw<PresetSettings | undefined>(undefined);
+let syncedParserSettings = $state.raw<ParserSettingsView | undefined>(undefined);
+let presetSyncLoaded = false;
+let presetSyncInflight: Promise<void> | null = null;
+let settingsSyncLoaded = false;
+let settingsSyncInflight: Promise<void> | null = null;
+
+const ALL_PARSER_PRESET_KEYS: [
+  keyof PresetFields,
+  ...(keyof PresetFields)[],
+] = ["id", ...PRESET_SETTING_KEYS];
+
+/**
+ * Loads the active preset settings from SQL storage into the reactive parser
+ * cache so `{{model}}`, `{{axmodel}}`, and other preset-backed macros reflect
+ * the real active preset even without explicit per-call overrides.
+ * 호출별 명시적 재정의가 없어도 `{{model}}`, `{{axmodel}}` 등 프리셋 기반
+ * 매크로가 실제 활성 프리셋을 반영하도록 SQL 저장소에서 활성 프리셋 설정을
+ * 반응형 파서 캐시로 불러옴.
+ */
+async function refreshActiveParserPreset(): Promise<void> {
+  if (presetSyncInflight) return presetSyncInflight;
+  const run = (async () => {
+    try {
+      const sql = await getSqlStorage();
+      const active = await sql.preset.active.get();
+      let targetId: string | null = active?.id ?? null;
+      if (!targetId) {
+        const first = await sql.preset.list({ offset: 0, limit: 1 });
+        targetId = first[0]?.id ?? null;
+      }
+      if (!targetId) {
+        syncedActivePreset = DEFAULT_PARSER_PRESET;
+      } else {
+        const raw = await sql.preset.read(targetId, ...ALL_PARSER_PRESET_KEYS);
+        syncedActivePreset = createPresetSettings(raw);
+      }
+      presetSyncLoaded = true;
+    } catch {
+      // Ignore when SQL storage is unavailable (e.g. isolated unit tests).
+    } finally {
+      presetSyncInflight = null;
+    }
+  })();
+  presetSyncInflight = run;
+  return run;
+}
+
+/**
+ * Loads parser-relevant root settings from SQL storage into the reactive cache.
+ * 파서 관련 루트 설정을 SQL 저장소에서 반응형 캐시로 불러옴.
+ */
+async function refreshSyncedParserSettings(): Promise<void> {
+  if (settingsSyncInflight) return settingsSyncInflight;
+  const run = (async () => {
+    try {
+      syncedParserSettings = await loadParserSettings();
+      settingsSyncLoaded = true;
+    } catch {
+      // Ignore when SQL storage is unavailable (e.g. isolated unit tests).
+    } finally {
+      settingsSyncInflight = null;
+    }
+  })();
+  settingsSyncInflight = run;
+  return run;
+}
 
 /**
  * Publishes the active chat screen's already-loaded character, chat metadata,
@@ -281,7 +350,11 @@ export function resolveActiveChatView(
  * @returns Settings snapshot. 설정 스냅샷.
  */
 export function currentParserSettings(): ParserSettingsView {
-  return activeParserSettings ?? DEFAULT_PARSER_SETTINGS;
+  if (activeParserSettings) return activeParserSettings;
+  if (!settingsSyncLoaded && !settingsSyncInflight) {
+    void refreshSyncedParserSettings();
+  }
+  return syncedParserSettings ?? DEFAULT_PARSER_SETTINGS;
 }
 
 /**
@@ -326,7 +399,11 @@ export function currentCbsSettings(): DatabaseSettings {
  * @returns Preset snapshot. 프리셋 스냅샷.
  */
 export function currentParserPreset(): PresetSettings {
-  return activeParserPreset ?? DEFAULT_PARSER_PRESET;
+  if (activeParserPreset) return activeParserPreset;
+  if (!presetSyncLoaded && !presetSyncInflight) {
+    void refreshActiveParserPreset();
+  }
+  return syncedActivePreset ?? DEFAULT_PARSER_PRESET;
 }
 
 /**
@@ -407,6 +484,8 @@ const PARSER_SETTING_KEYS = [
   "lowSpecMode",
   "returnCSSError",
   "chatParserCacheEntries",
+  "language",
+  "jailbreakToggle",
 ] as const;
 
 const parserSettingsCache = new SqlReadCache<string, ParserSettingsView>({
@@ -415,6 +494,11 @@ const parserSettingsCache = new SqlReadCache<string, ParserSettingsView>({
 
 onStorageChanged("setting", () => {
   parserSettingsCache.invalidatePrefix("setting:");
+  void refreshSyncedParserSettings();
+});
+
+onStorageChanged("preset", () => {
+  void refreshActiveParserPreset();
 });
 
 /**
