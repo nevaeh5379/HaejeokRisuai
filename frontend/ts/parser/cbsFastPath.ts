@@ -1,6 +1,10 @@
 import type { JsonValue } from "@risuai/protocol/json.ts";
 import { calcString, substituteCalcVars, type matcherArg } from "../cbs";
 import { makeArray, parseArray } from "./cbsMatcher";
+import {
+  currentParserCharacter,
+  currentParserUserName,
+} from "./parserState.svelte";
 
 const EACH_ARRAY_CACHE_MAX_ENTRIES = 64;
 const EACH_ARRAY_CACHE_MAX_LEN = 16384;
@@ -258,9 +262,99 @@ function evalFastLogicTag(dat: string, firstCode: number): string | null {
 }
 
 /**
+ * Resolves the active character display name without going through `matcher()`.
+ * `matcher()`를 거치지 않고 현재 활성 캐릭터의 표시 이름을 결정함.
+ *
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
+ * @returns Character name or `"botname"`. 캐릭터 이름 또는 `"botname"`.
+ */
+function resolveFastCharName(matcherObj: matcherArg): string {
+  if (matcherObj.consistantChar) return "botname";
+  if (matcherObj.chara) {
+    if (typeof matcherObj.chara === "string") return matcherObj.chara;
+    return matcherObj.chara.nickname || matcherObj.chara.name;
+  }
+  const currentChar = currentParserCharacter();
+  if (!currentChar) return "botname";
+  return currentChar.nickname || currentChar.name || "botname";
+}
+
+/**
+ * Evaluates `{{join:...}}` inline for both `::` and `:` syntax.
+ * `::` 및 `:` 문법 모두에 대해 `{{join:...}}`을 인라인 평가함.
+ *
+ * @param dat - Statement content. 문 내용.
+ * @returns Joined string. 합쳐진 문자열.
+ */
+function evalFastJoin(dat: string): string {
+  const isDouble = dat.charCodeAt(5) === 58 /* ':' */;
+  const sep = isDouble ? "::" : ":";
+  const argStart = isDouble ? 6 : 5;
+  const sep1 = dat.indexOf(sep, argStart);
+  if (sep1 === -1) return parseEachArrayCached(dat.slice(argStart)).join();
+  const delimStart = sep1 + sep.length;
+  const sep2 = dat.indexOf(sep, delimStart);
+  const delim =
+    sep2 === -1 ? dat.slice(delimStart) : dat.slice(delimStart, sep2);
+  return parseEachArrayCached(dat.slice(argStart, sep1)).join(delim);
+}
+
+/**
+ * Evaluates `{{arrayelement:...}}` inline for both `::` and `:` syntax.
+ * `::` 및 `:` 문법 모두에 대해 `{{arrayelement:...}}`을 인라인 평가함.
+ *
+ * @param dat - Statement content. 문 내용.
+ * @returns Element string or `"null"`. 원소 문자열 또는 `"null"`.
+ */
+function evalFastArrayElement(dat: string): string {
+  const isDouble = dat.charCodeAt(13) === 58 /* ':' */;
+  const sep = isDouble ? "::" : ":";
+  const argStart = isDouble ? 14 : 13;
+  const sep1 = dat.indexOf(sep, argStart);
+  if (sep1 === -1) return "null";
+  const idxStart = sep1 + sep.length;
+  const sep2 = dat.indexOf(sep, idxStart);
+  const idxStr = sep2 === -1 ? dat.slice(idxStart) : dat.slice(idxStart, sep2);
+  const element =
+    parseEachArrayCached(dat.slice(argStart, sep1)).at(Number(idxStr)) ?? "null";
+  return typeof element === "object"
+    ? JSON.stringify(element)
+    : String(element);
+}
+
+/**
+ * Evaluates `user`, `char`, `bot`, `join`, and `arrayelement` inline.
+ * `user`, `char`, `bot`, `join`, `arrayelement`를 인라인 평가함.
+ *
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
+ * @param dat - Statement content. 문 내용.
+ * @param firstCode - First char code of `dat`. `dat`의 첫 문자 코드.
+ * @returns Replacement string when handled, or `null`. 처리되면 치환 문자열, 아니면 `null`.
+ */
+function evalFastIdentityOrCollectionTag(
+  matcherObj: matcherArg,
+  dat: string,
+  firstCode: number,
+): string | null {
+  if (dat === "user") {
+    return matcherObj.consistantChar ? "username" : currentParserUserName();
+  }
+  if (dat === "char" || dat === "bot") {
+    return resolveFastCharName(matcherObj);
+  }
+  if (firstCode === 106 /* 'j' */ && dat.startsWith("join:")) {
+    return evalFastJoin(dat);
+  }
+  if (firstCode === 97 /* 'a' */ && dat.startsWith("arrayelement:")) {
+    return evalFastArrayElement(dat);
+  }
+  return null;
+}
+
+/**
  * Evaluates secondary hot CBS expressions (`calc`, `floor`, `a`, `equal`,
- * `notequal`) inline for both `::` and `:` syntax.
- * `::` 및 `:` 문법 모두에 대해 보조 고빈도 CBS 식을 인라인으로 평가함.
+ * `notequal`, `user`, `char`, `bot`, `join`, `arrayelement`) inline.
+ * 보조 고빈도 CBS 식을 인라인으로 평가함.
  *
  * @param matcherObj - Matcher context. 매처 컨텍스트.
  * @param dat - Statement content. 문 내용.
@@ -272,6 +366,8 @@ function evalSecondaryFastTag(
   dat: string,
   firstCode: number,
 ): string | null {
+  const idOrCol = evalFastIdentityOrCollectionTag(matcherObj, dat, firstCode);
+  if (idOrCol !== null) return idOrCol;
   if (firstCode === 99 /* 'c' */ && dat.startsWith("calc:")) {
     return evalFastCalcExpr(matcherObj, readFirstColonArg(dat, 4));
   }

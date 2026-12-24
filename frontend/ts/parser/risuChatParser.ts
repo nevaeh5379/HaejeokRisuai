@@ -77,7 +77,6 @@ const HASH_CODE = 35; // '#'
 type EachStreamFrame = {
   templateParts: string[] | null;
   rawBody: string;
-  rawHasLegacyHash: boolean;
   array: readonly JsonValue[];
   index: number;
   trimStartPending: boolean;
@@ -87,14 +86,13 @@ type EachStreamFrame = {
 type InputFrame = {
   da: string;
   pointer: number;
-  hasLegacyHash: boolean;
   each: EachStreamFrame | null;
 };
 
 type ParseSession = {
   da: string;
   pointer: number;
-  hasLegacyHash: boolean;
+  legacyHashDepth: number;
   inputFrames: InputFrame[] | null;
   nested: string[];
   stackType: Uint8Array;
@@ -209,7 +207,7 @@ function createSession(
   return {
     da: normalizedDa,
     pointer: 0,
-    hasLegacyHash: normalizedDa.includes("{#"),
+    legacyHashDepth: 0,
     inputFrames: null,
     nested: [""],
     stackType: new Uint8Array(32),
@@ -304,6 +302,9 @@ function handleOpenBrace(session: ParseSession): void {
     appendChunk(session, "{");
     return;
   }
+  if (nextCode === HASH_CODE) {
+    session.legacyHashDepth++;
+  }
   session.pointer++;
   session.nested.push("");
   setStackType(session, session.nested.length, 1);
@@ -335,6 +336,9 @@ function handleLegacyHash(session: ParseSession): void {
   if (shouldAppendLiteralBrace(session)) {
     appendChunk(session, session.da[session.pointer]);
     return;
+  }
+  if (session.legacyHashDepth > 0) {
+    session.legacyHashDepth--;
   }
   session.pointer++;
   const dat = session.nested.pop() ?? "";
@@ -393,7 +397,6 @@ function saveCurrentInputSource(session: ParseSession): void {
     session.inputFrames.push({
       da: session.da,
       pointer: resumeAt,
-      hasLegacyHash: session.hasLegacyHash,
       each: null,
     });
   }
@@ -413,7 +416,6 @@ function pushInputSource(session: ParseSession, expanded: string): void {
   saveCurrentInputSource(session);
   session.da = expanded;
   session.pointer = -1;
-  session.hasLegacyHash = expanded.includes("{#");
 }
 
 /**
@@ -466,16 +468,11 @@ function pushEachStream(
     session.inputFrames.push({
       da: "",
       pointer: 0,
-      hasLegacyHash: false,
       each: frame,
     });
   }
   session.da = firstChunk;
   session.pointer = -1;
-  session.hasLegacyHash =
-    frame.templateParts === null
-      ? frame.rawHasLegacyHash
-      : firstChunk.includes("{#");
 }
 
 /**
@@ -522,7 +519,6 @@ function expandEachBlock(
   pushEachStream(session, {
     templateParts: hasSlot ? matchResult.split(slotToken) : null,
     rawBody: matchResult,
-    rawHasLegacyHash: matchResult.includes("{#"),
     array,
     index: 0,
     trimStartPending: !keep,
@@ -767,10 +763,6 @@ function advanceEachStreamFrame(
   }
   session.da = chunk;
   session.pointer = 0;
-  session.hasLegacyHash =
-    eachFrame.templateParts === null
-      ? eachFrame.rawHasLegacyHash
-      : chunk.includes("{#");
 }
 
 function popInputSource(session: ParseSession): boolean {
@@ -784,7 +776,6 @@ function popInputSource(session: ParseSession): boolean {
   frames.pop();
   session.da = top.da;
   session.pointer = top.pointer;
-  session.hasLegacyHash = top.hasLegacyHash;
   return true;
 }
 
@@ -854,7 +845,11 @@ function tryDispatchLeafAt(
 ): boolean {
   if (da.charCodeAt(openIdx + 1) !== OPEN_BRACE_CODE) return false;
   const bodyStart = openIdx + 2;
-  const delimIdx = findNextTagDelimiter(da, bodyStart, session.hasLegacyHash);
+  const delimIdx = findNextTagDelimiter(
+    da,
+    bodyStart,
+    session.legacyHashDepth > 0,
+  );
   if (
     delimIdx === -1 ||
     da.charCodeAt(delimIdx) !== CLOSE_BRACE_CODE ||
@@ -917,7 +912,7 @@ function stepInsideTag(
 ): void {
   const da = session.da;
   const ptr = session.pointer;
-  const idx = findNextTagDelimiter(da, ptr, session.hasLegacyHash);
+  const idx = findNextTagDelimiter(da, ptr, session.legacyHashDepth > 0);
   if (idx === -1) {
     appendChunk(session, ptr === 0 ? da : da.slice(ptr));
     session.pointer = da.length;
