@@ -28,9 +28,9 @@ import {
 } from "../../parser/chatVar.svelte";
 import {
   type CbsConditions,
-  resolveActiveChatView,
   risuChatParser as risuChatParserOrg,
 } from "../../parser/parser.svelte";
+import { resolveActiveChatView } from "../../parser/parserState.svelte";
 import {
   collectModuleAssets,
   collectModuleRegexScripts,

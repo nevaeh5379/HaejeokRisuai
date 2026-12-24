@@ -891,6 +891,6 @@ export async function moduleUpdate(
 }
 
 export function refreshModules() {
-  cachedActiveModules = null;
+  cachedActiveModules.clear();
   activeModulesInFlight.clear();
 }
