@@ -230,11 +230,11 @@ export function getSettingValue(item: SettingItem, ctx: SettingContext): unknown
  * 중첩 객체를 거쳐 하나 이상의 값을 기록하며, 없는 중간 객체를 생성한 후 변경된
  * 루트 객체를 저장함.
  */
-function writeBindPathValue(
+async function writeBindPathValue(
   bindPath: string,
   newValue: RootSettingValue,
   ctx: SettingContext,
-): void {
+): Promise<void> {
   const parts = bindPath.split(".");
   const root = parts.shift();
   const leaf = parts.pop();
@@ -254,24 +254,36 @@ function writeBindPathValue(
     }
   }
   obj[leaf] = parseJsonValue(newValue) ?? null;
-  void setSetting(rootKey, state);
+  await setSetting(rootKey, state);
 }
 
-export function setSettingValue(
+/**
+ * Persists a setting change to SQL storage and runs the item's `onChange`
+ * callback only after persistence completes so side-effect readers never
+ * observe stale cached values.
+ * 설정 변경을 SQL 저장소에 저장하고, 부수 효과 읽기가 오래된 캐시 값을
+ * 읽지 않도록 저장이 완료된 뒤에만 항목의 `onChange` 콜백을 실행함.
+ *
+ * @param item - Setting item metadata. 설정 항목 메타데이터.
+ * @param newValue - New value to persist. 저장할 새 값.
+ * @param ctx - Active setting context. 활성 설정 컨텍스트.
+ * @returns Promise resolving after persistence and `onChange` invocation. 저장 및 `onChange` 호출 후 완료되는 Promise.
+ */
+export async function setSettingValue(
   item: SettingItem,
   newValue: RootSettingValue,
   ctx: SettingContext,
-): void {
+): Promise<void> {
   if (item.setValue) {
     item.setValue(ctx, newValue);
     if (item.bindKey) {
       const current = getSetting(item.bindKey, ctx);
-      if (current !== undefined) void setSetting(item.bindKey, current);
+      if (current !== undefined) await setSetting(item.bindKey, current);
     }
   } else if (item.bindPath) {
-    writeBindPathValue(item.bindPath, newValue, ctx);
+    await writeBindPathValue(item.bindPath, newValue, ctx);
   } else if (item.bindKey) {
-    void setSetting(item.bindKey, newValue);
+    await setSetting(item.bindKey, newValue);
   }
 
   if (item.onChange) item.onChange(newValue, ctx);
