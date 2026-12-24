@@ -46,9 +46,13 @@ function resultIdAt(invocation: StorageRpcInvocation): string | null {
 }
 
 /** Chat-scoped event helper. 채팅 범위 이벤트 도우미. */
-function chat(chatId: string | null, action: string): StorageMutation {
+function chat(
+  chatId: string | null,
+  action: string,
+  chatsChanged = true,
+): StorageMutation {
   return chatId
-    ? { action, chatIds: [chatId], charactersChanged: false }
+    ? { action, chatIds: [chatId], charactersChanged: false, chatsChanged }
     : { action, replaceAll: true };
 }
 
@@ -143,8 +147,8 @@ const DESCRIBERS: Readonly<Record<string, MutationDescriber | undefined>> = {
   "chat.folder.move": (call) =>
     characterChats(idAt(call, 0), "chat-folder-move"),
 
-  "message.save": (call) => chat(idAt(call, 0), "message-save"),
-  "message.delete": (call) => chat(idAt(call, 0), "message-delete"),
+  "message.save": (call) => chat(idAt(call, 0), "message-save", false),
+  "message.delete": (call) => chat(idAt(call, 0), "message-delete", false),
 
   "branch.create": (call) => chat(chatIdAt(call, 0), "chat-branch-create"),
   "branch.activate": (call) => chat(idAt(call, 0), "chat-branch-activate"),

@@ -361,8 +361,13 @@ async function refreshChats(
   const refreshableChatIds = analysis.chatIds.filter(
     (chatId) => !isLocalChatGenerationActive(chatId),
   );
-  if (refreshableChatIds.length === 0 && !change.chatsChanged) return;
-  await notifyStorageChangedAsync("chat");
+  const chatsChanged =
+    change.chatsChanged !== false &&
+    (Boolean(change.chatsChanged) || refreshableChatIds.length > 0);
+  if (refreshableChatIds.length === 0 && !chatsChanged) return;
+  if (chatsChanged) {
+    await notifyStorageChangedAsync("chat");
+  }
   const activeChatId = activeSelection.chatId;
   if (activeChatId && refreshableChatIds.includes(activeChatId)) {
     await notifyStorageChangedAsync("message");
