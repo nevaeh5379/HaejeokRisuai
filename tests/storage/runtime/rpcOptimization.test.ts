@@ -204,6 +204,41 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
     }
   });
 
+  test("recordFieldCache deduplicates overlapping in-flight reads across microtasks", async () => {
+    const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair({
+      disableBatchEndpoint: true,
+    });
+    try {
+      const char = await rpc.character.create("Alice");
+      await char.update({ desc: "Wonderland", notes: "Initial note" });
+      // Trigger batch endpoint fallback detection once before measuring single RPC count.
+      await rpc.character.read(char.id, "name");
+      rpc.invalidateReadCache();
+
+      resetRpcCount();
+      // Trigger the first batch flush so (name, desc) is in-flight over RPC.
+      const firstPromise = rpc.character.read(char.id, "name", "desc");
+      await Promise.resolve();
+
+      // Subset read arriving in a later microtask attaches to the in-flight RPC (0 extra RPCs).
+      const subsetPromise = rpc.character.read(char.id, "name");
+      // Partially overlapping read reuses in-flight "desc" and only fetches "notes" (+1 RPC).
+      const partialPromise = rpc.character.read(char.id, "desc", "notes");
+
+      const [first, subset, partial] = await Promise.all([
+        firstPromise,
+        subsetPromise,
+        partialPromise,
+      ]);
+      expect(first).toEqual({ name: "Alice", desc: "Wonderland" });
+      expect(subset).toEqual({ name: "Alice" });
+      expect(partial).toEqual({ desc: "Wonderland", notes: "Initial note" });
+      expect(getRpcCount()).toBe(2);
+    } finally {
+      await closeRpcPair(handle, rpc);
+    }
+  });
+
   test("caches absent optional chat fields and coalesces message.list with immediate invalidation on save", async () => {
     const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
     try {
