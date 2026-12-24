@@ -250,8 +250,15 @@ export type BlockStartResult = {
  * @returns Parsed JSON values. 파싱된 JSON 값들.
  */
 export function parseArray(p1: string): JsonValue[] {
-  const parsed = parseJsonValue(p1);
-  if (parsed && Array.isArray(parsed)) return parsed;
+  if (p1.trimStart().startsWith("[")) {
+    try {
+      const raw: unknown = JSON.parse(p1);
+      const parsed = parseJsonValue(raw);
+      if (Array.isArray(parsed)) return parsed;
+    } catch {
+      // Fall back to `§`-separated parsing for invalid JSON input.
+    }
+  }
 
   return p1.split("§");
 }
@@ -264,7 +271,16 @@ export function parseArray(p1: string): JsonValue[] {
  * @returns Parsed JSON object. 파싱된 JSON 객체.
  */
 export function parseDict(p1: string): JsonObject {
-  return parseJsonObject(p1) ?? {};
+  if (p1.trimStart().startsWith("{")) {
+    try {
+      const raw: unknown = JSON.parse(p1);
+      return parseJsonObject(raw) ?? {};
+    } catch {
+      return {};
+    }
+  }
+
+  return {};
 }
 
 /**
