@@ -1,6 +1,6 @@
 import localforage from "localforage";
 import { hasher } from "src/ts/util/hash";
-import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadPluginScript } from "./host/data.svelte";
 import type { PluginMetadata } from "@risuai/protocol/domain/pluginTypes.ts";
 import {
   createPluginScriptHashGetter,
@@ -37,9 +37,8 @@ export function getPermissionLastGrantTimeKey(
 export async function getPluginScriptHash(
   plugin: PluginMetadata,
 ): Promise<string> {
-  const sql = await getSqlStorage();
-  const row = await sql.plugin.read(plugin.id, "script");
-  return createPluginScriptHashGetter(row.script ?? "", hasher)();
+  const { script } = await loadPluginScript(plugin.id);
+  return createPluginScriptHashGetter(script ?? "", hasher)();
 }
 
 export async function getStoredPluginPermissions(
