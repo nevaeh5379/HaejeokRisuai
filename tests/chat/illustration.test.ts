@@ -1,0 +1,333 @@
+// @vitest-environment node
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { createNodeSqliteExecutor } from "../../drivers/sqlite/adapters/nodeAdapter.ts";
+import { SqliteStorage } from "../../drivers/sqlite/storage.ts";
+import {
+  applyIllustrationAction,
+  buildIllustrationPrompt,
+  DEFAULT_ILLUSTRATION_SETTINGS,
+  findIllustrationMarkers,
+  fitIllustrationPrompt,
+  parseIllustrationSettings,
+  prepareIllustrations,
+  resolveIllustrationSettings,
+  type Illustration,
+  type IllustrationMessage,
+  type IllustrationPromptMessage,
+} from "../../shared/protocol/src/illustration.ts";
+import {
+  readIllustrationHistory,
+  readIllustrationMessage,
+} from "../../shared/protocol/src/illustrationStorage.ts";
+import { createIllustrationStorageView } from "../../backend/runtimes/node/executors/illustrationExecutor.ts";
+import { decodeIllustrationTagResponse } from "../../backend/runtimes/node/executors/illustrationTagResponse.ts";
+
+const countChars = (messages: IllustrationPromptMessage[]): Promise<number> =>
+  Promise.resolve(
+    messages.reduce((sum, entry) => sum + entry.content.length, 0),
+  );
+
+function makeSlot(id: string): Illustration {
+  return {
+    id,
+    token: `{{illustration::${id}}}`,
+    status: "queued",
+    version: 1,
+    sourceHash: "h",
+    executor: "app",
+    runId: "run-1",
+  };
+}
+
+async function seedIllustrationChat(
+  storage: SqliteStorage,
+  chatId: string,
+  targetMessage: IllustrationMessage,
+): Promise<void> {
+  await storage.commit({
+    baseRevision: 0,
+    root: { upserts: [], deletes: [] },
+    characters: [
+      {
+        id: "char-1",
+        position: 0,
+        data: { type: "character", name: "Lady", firstMessage: "Welcome" },
+      },
+    ],
+    chats: [
+      {
+        id: chatId,
+        characterId: "char-1",
+        position: 0,
+        data: { name: "Tea Chat", note: "" },
+      },
+    ],
+    chatManifests: [{ characterId: "char-1", ids: [chatId] }],
+    messages: [
+      {
+        id: "msg-1",
+        chatId,
+        position: 0,
+        data: { role: "user", data: "Pour some tea.", time: 1000 },
+      },
+      {
+        id: "msg-2",
+        chatId,
+        position: 1,
+        data: {
+          role: "char",
+          data: targetMessage.data,
+          illustrations: targetMessage.illustrations,
+          time: 2000,
+        },
+      },
+    ],
+    messageManifests: [{ chatId, ids: ["msg-1", "msg-2"] }],
+  });
+}
+
+test("consolidates recent chat history and current scene into a single user turn", async () => {
+  const settings = resolveIllustrationSettings({
+    recentMessages: 4,
+    includeDescription: true,
+    includePersona: true,
+  });
+  const history: IllustrationMessage[] = [
+    { role: "user", data: "Hello there!" },
+    { role: "char", data: "<think>secret</think>She smiled under the rain." },
+    { role: "user", data: "{{inlay::old-id}}   " },
+  ];
+  const message: IllustrationMessage = {
+    role: "char",
+    data: "She opened her umbrella. {{illustration::slot-1}} Later they walked home.",
+  };
+
+  const built = buildIllustrationPrompt({
+    settings,
+    history,
+    message,
+    item: makeSlot("slot-1"),
+    context: {
+      description: "Silver-haired noblewoman",
+      persona: "Traveler in a dark coat",
+    },
+  });
+
+  const fitted = await fitIllustrationPrompt(built, countChars, 10000, 100);
+
+  expect(fitted).toHaveLength(2);
+  expect(fitted.map((m) => m.role)).toEqual(["system", "user"]);
+  expect(fitted[0].content).toContain("Character:\nSilver-haired noblewoman");
+  expect(fitted[0].content).toContain("Persona:\nTraveler in a dark coat");
+  expect(fitted[1].content).toContain("Recent conversation:");
+  expect(fitted[1].content).toContain("User:\nHello there!");
+  expect(fitted[1].content).toContain("Character:\nShe smiled under the rain.");
+  expect(fitted[1].content).not.toContain("secret");
+  expect(fitted[1].content).toContain(
+    "Current scene (illustrate its final moment):\nShe opened her umbrella.",
+  );
+  expect(fitted[1].content).not.toContain("Later they walked home.");
+});
+
+test("trims oldest history entries first and omits history header when all trimmed", async () => {
+  const settings = resolveIllustrationSettings({ recentMessages: 4 });
+  const history: IllustrationMessage[] = [
+    { role: "user", data: "Oldest turn that should be dropped first" },
+    { role: "char", data: "Second turn" },
+  ];
+  const message: IllustrationMessage = {
+    role: "char",
+    data: "Final moment {{illustration::slot-2}}",
+  };
+  const built = buildIllustrationPrompt({
+    settings,
+    history,
+    message,
+    item: makeSlot("slot-2"),
+    context: {},
+  });
+
+  const baseOnlyLength = built.system.content.length + built.currentScene.length;
+  const fitted = await fitIllustrationPrompt(
+    built,
+    countChars,
+    baseOnlyLength + 50,
+    50,
+  );
+  expect(fitted).toHaveLength(2);
+  expect(fitted[1].content).not.toContain("Recent conversation:");
+  expect(fitted[1].content).toBe(built.currentScene);
+
+  await expect(
+    fitIllustrationPrompt(built, countChars, baseOnlyLength - 1, 0),
+  ).rejects.toThrow(/exceed the submodel context limit/i);
+});
+
+test("finds narrative markers while skipping code blocks, inline code, reasoning, and escaped markers", () => {
+  const text = [
+    "Opening scene. <Illustration>",
+    "```",
+    "<Illustration>",
+    "```",
+    "Inline `<Illustration>` and escaped \\<Illustration>.",
+    "<think>Plan <Illustration></think>",
+    "Closing scene. <Illustration>",
+  ].join("\n");
+
+  const positions = findIllustrationMarkers(text);
+  expect(positions).toHaveLength(2);
+  expect(positions[0]).toBe(text.indexOf("<Illustration>"));
+  expect(positions[1]).toBe(text.lastIndexOf("<Illustration>"));
+});
+
+test("parses partial settings without overwriting defaults with undefined", () => {
+  const parsed = parseIllustrationSettings({
+    enabled: true,
+    generationCount: "not-a-number",
+    recentMessages: 10,
+    basePrompt: "masterpiece",
+  });
+  expect(parsed).toEqual({
+    enabled: true,
+    recentMessages: 10,
+    basePrompt: "masterpiece",
+  });
+  const resolved = resolveIllustrationSettings(parsed);
+  expect(resolved.generationCount).toBe(
+    DEFAULT_ILLUSTRATION_SETTINGS.generationCount,
+  );
+  expect(resolved.enabled).toBe(true);
+  expect(resolved.recentMessages).toBe(10);
+});
+
+test("applies rewrite and regenerate transitions consistently", () => {
+  const message: IllustrationMessage = {
+    role: "char",
+    data: "Scene {{inlay::img-1}}",
+  };
+  const item: Illustration = {
+    ...makeSlot("slot-1"),
+    token: "{{inlay::img-1}}",
+    status: "complete",
+    executor: "server",
+    tags: "1girl, moonlit garden",
+    imageId: "img-1",
+    imageIds: ["img-1"],
+  };
+
+  applyIllustrationAction(item, message, "branch-a", {
+    action: "regenerate",
+    generationCount: 2,
+    selectedImageId: "img-1",
+  });
+  expect(item.version).toBe(2);
+  expect(item.batch?.count).toBe(2);
+  expect(
+    item.batch?.entries.every((e) => e.tags === "1girl, moonlit garden"),
+  ).toBe(true);
+
+  applyIllustrationAction(item, message, "branch-a", {
+    action: "rewrite",
+    generationCount: 2,
+  });
+  expect(item.version).toBe(3);
+  expect(item.batch).toBeUndefined();
+  expect(item.tags).toBeUndefined();
+  expect(item.imageTags?.["img-1"]).toBe("1girl, moonlit garden");
+});
+
+test("decodes OpenAI, Anthropic, Gemini, and Horde tag responses while skipping thinking blocks", () => {
+  expect(
+    decodeIllustrationTagResponse({
+      choices: [{ message: { content: "1girl, sunset" } }],
+    }),
+  ).toBe("1girl, sunset");
+
+  expect(
+    decodeIllustrationTagResponse({
+      content: [
+        { type: "thinking", text: "internal reasoning" },
+        { type: "text", text: "1boy, library" },
+      ],
+    }),
+  ).toBe("1boy, library");
+
+  expect(
+    decodeIllustrationTagResponse({
+      candidates: [
+        {
+          content: {
+            parts: [
+              { thought: true, text: "hidden thought" },
+              { text: "forest, fog" },
+            ],
+          },
+        },
+      ],
+    }),
+  ).toBe("forest, fog");
+
+  expect(
+    decodeIllustrationTagResponse({
+      generations: [{ text: "castle, starry sky" }],
+    }),
+  ).toBe("castle, starry sky");
+});
+
+describe("illustration SQLite storage view", () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("preserves message illustrations and reads bounded history from real SQLite", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "risuai-illustration-test-"));
+    tempDirs.push(dir);
+    const storage = new SqliteStorage(
+      createNodeSqliteExecutor(join(dir, "test.sqlite")),
+    );
+    await storage.init();
+
+    try {
+      const chatId = "11111111-1111-4111-8111-111111111111";
+      const targetMessage: IllustrationMessage = {
+        role: "char",
+        data: "A quiet tea room. <Illustration>",
+      };
+      const slots = prepareIllustrations(
+        targetMessage,
+        undefined,
+        "server",
+        "run-1",
+      );
+      expect(slots).toHaveLength(1);
+      await seedIllustrationChat(storage, chatId, targetMessage);
+
+      const view = createIllustrationStorageView(storage);
+      const located = await readIllustrationMessage(view, {
+        chatId,
+        messageId: "msg-2",
+      });
+      expect(located?.message.illustrations).toHaveLength(1);
+      expect(located?.message.illustrations?.[0].id).toBe(slots[0].id);
+
+      const history = await readIllustrationHistory(
+        view,
+        chatId,
+        located?.position ?? 0,
+        6,
+      );
+      expect(history).toHaveLength(1);
+      expect(history[0].data).toBe("Pour some tea.");
+    } finally {
+      await storage.close();
+    }
+  });
+});
