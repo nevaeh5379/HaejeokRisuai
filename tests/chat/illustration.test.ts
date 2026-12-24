@@ -26,6 +26,9 @@ import {
 import { createIllustrationStorageView } from "../../backend/runtimes/node/executors/illustrationExecutor.ts";
 import { createIllustrationImages } from "../../backend/runtimes/node/executors/illustrationImages.ts";
 import { decodeIllustrationTagResponse } from "../../backend/runtimes/node/executors/illustrationTagResponse.ts";
+import { generateWithComfyUi } from "../../shared/protocol/src/imageGenerationProviders.ts";
+import { buildImageGenerationSettings } from "../../backend/runtimes/node/executors/imageGenerationSettings.ts";
+import type { ImageGenerationRuntime } from "../../shared/protocol/src/imageGeneration.ts";
 
 const countChars = (messages: IllustrationPromptMessage[]): Promise<number> =>
   Promise.resolve(
@@ -375,4 +378,121 @@ test("createIllustrationImages fetchJson reads binary rawResponse without consum
   } finally {
     fetchSpy.mockRestore();
   }
+});
+
+function buildComfyTestSettings(workflow: string) {
+  return buildImageGenerationSettings({
+    sdProvider: "comfyui",
+    webUiUrl: undefined,
+    sdConfig: undefined,
+    sdSteps: undefined,
+    sdCFG: undefined,
+    NAIImgModel: undefined,
+    NAIImgConfig: undefined,
+    NAIApiKey: undefined,
+    NAII2I: undefined,
+    NAIImgUrl: undefined,
+    dallEQuality: undefined,
+    openAIKey: undefined,
+    stabilityModel: undefined,
+    stabllityStyle: undefined,
+    stabilityKey: undefined,
+    comfyConfig: {
+      workflow,
+      posNodeID: "",
+      posInputName: "",
+      negNodeID: "",
+      negInputName: "",
+      timeout: 5,
+    },
+    comfyUiUrl: "http://localhost:8080/comfyui/",
+    falModel: undefined,
+    falToken: undefined,
+    falLora: undefined,
+    falLoraScale: undefined,
+    ImagenModel: undefined,
+    ImagenImageSize: undefined,
+    ImagenAspectRatio: undefined,
+    ImagenPersonGeneration: undefined,
+    google: undefined,
+    openaiCompatImage: undefined,
+    wavespeedImage: undefined,
+  });
+}
+
+function createComfyTestRuntime(onSubmit: (prompt: unknown) => void) {
+  const fetchJson: ImageGenerationRuntime["fetchJson"] = (_url, options) => {
+    onSubmit(options.body?.prompt);
+    return Promise.resolve({ ok: true, status: 200, data: { prompt_id: "p1" } });
+  };
+  const fetchNative: ImageGenerationRuntime["fetchNative"] = (url) => {
+    if (url.includes("/history")) {
+      const payload = {
+        p1: {
+          outputs: {
+            "17": { images: [{ filename: "a.png", subfolder: "", type: "output" }] },
+          },
+        },
+      };
+      return Promise.resolve(new Response(JSON.stringify(payload), { status: 200 }));
+    }
+    return Promise.resolve(new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+  };
+  const runtime: ImageGenerationRuntime = {
+    fetchJson,
+    fetchNative,
+    readImage: () => Promise.resolve(null),
+    resizeReference: () => Promise.resolve(""),
+    unzipImage: () => Promise.resolve(""),
+  };
+  return { runtime, fetchJson, fetchNative };
+}
+
+test("generateWithComfyUi preserves class_type, node links, booleans, and nested objects", async () => {
+  const workflowJson = JSON.stringify({
+    "4": {
+      inputs: { allow_compile: true, model: ["86", 0] },
+      class_type: "PathchSageAttentionKJ",
+    },
+    "13": { inputs: { seed: -1 }, class_type: "Seed (rgthree)" },
+    "15": {
+      inputs: { text: "{{risu_prompt}}", clip: ["86", 1] },
+      class_type: "CLIPTextEncode",
+    },
+    "86": {
+      inputs: { loras: { __value__: [{ name: "test", active: true }] } },
+      class_type: "Lora Loader (LoraManager)",
+    },
+  });
+  let submittedPrompt: unknown;
+  const { runtime, fetchJson, fetchNative } = createComfyTestRuntime(
+    (prompt) => {
+      submittedPrompt = prompt;
+    },
+  );
+
+  const result = await generateWithComfyUi({
+    db: buildComfyTestSettings(workflowJson),
+    runtime,
+    fetchJson,
+    fetchNative,
+    prompt: "1girl, tea room",
+    negativePrompt: "lowres",
+    currentChar: {},
+  });
+  expect(result).toBe("data:image/png;base64,AQID");
+  expect(submittedPrompt).toMatchObject({
+    "4": {
+      class_type: "PathchSageAttentionKJ",
+      inputs: { allow_compile: true, model: ["86", 0] },
+    },
+    "15": {
+      class_type: "CLIPTextEncode",
+      inputs: { text: "1girl, tea room", clip: ["86", 1] },
+    },
+    "86": {
+      class_type: "Lora Loader (LoraManager)",
+      inputs: { loras: { __value__: [{ name: "test", active: true }] } },
+    },
+  });
 });
