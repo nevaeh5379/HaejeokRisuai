@@ -25,6 +25,7 @@
     SmileIcon,
     SparkleIcon,
     Volume2Icon,
+    WaypointsIcon,
   } from "@lucide/svelte";
   import * as m from "src/paraglide/messages";
   import {
@@ -390,6 +391,26 @@
               </div>
               <span class="text-base font-medium text-textcolor truncate">
                 {m.modules()}
+              </span>
+            </div>
+          </button>
+
+          <!-- MCP -->
+          <button
+            class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+            onclick={() => {
+              $SettingsMenuIndex = 20;
+            }}
+            data-testid="settings-mcp-button"
+          >
+            <div class="flex items-center gap-3.5 min-w-0">
+              <div
+                class="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-400 flex items-center justify-center shrink-0"
+              >
+                <WaypointsIcon size={18} />
+              </div>
+              <span class="text-base font-medium text-textcolor truncate">
+                {m.mcp()}
               </span>
             </div>
           </button>

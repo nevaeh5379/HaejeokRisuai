@@ -318,6 +318,12 @@ manualEntries.push(
     target: { kind: "menu", menuIndex: 14 },
   },
   {
+    id: "page.mcp",
+    label: () => m.mcp(),
+    keywords: ["mcp", "model context protocol", "tool", "tools", "도구", "서버"],
+    target: { kind: "menu", menuIndex: 20 },
+  },
+  {
     id: "page.hotkey",
     label: () => m.hotkey(),
     keywords: ["hotkey", "shortcut", "keyboard", "핫키", "단축키"],

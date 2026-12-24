@@ -31,19 +31,21 @@ import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
         { offset: 0, limit: total },
         ...MODULE_CATALOG_KEYS,
       );
-      return rows.map((row) => ({
-        id: row.id,
-        name: row.name,
-        description: row.description,
-        namespace: row.namespace,
-        folderId: row.folderId,
-        hideIcon: row.hideIcon,
-        icon: row.icon,
-        mcp: row.mcp,
-        subModel: row.subModel,
-        lowLevelAccess: row.lowLevelAccess,
-        subModelRequestRules: row.subModelRequestRules,
-      }));
+      return rows
+        .filter((row) => !row.mcp)
+        .map((row) => ({
+          id: row.id,
+          name: row.name,
+          description: row.description,
+          namespace: row.namespace,
+          folderId: row.folderId,
+          hideIcon: row.hideIcon,
+          icon: row.icon,
+          mcp: row.mcp,
+          subModel: row.subModel,
+          lowLevelAccess: row.lowLevelAccess,
+          subModelRequestRules: row.subModelRequestRules,
+        }));
     },
   });
   const catalog = $derived(moduleQuery.data ?? []);

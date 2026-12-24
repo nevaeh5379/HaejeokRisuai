@@ -7,6 +7,17 @@ import type { ModuleFolder, RisuModule } from "@risuai/protocol/domain/modules.t
 import { MODULE_CATALOG_KEYS, type ModuleCatalogEntry } from "./moduleRootItems";
 
 /**
+ * Returns whether a module entry represents an MCP server rather than a regular module.
+ * 모듈 항목이 일반 모듈이 아니라 MCP 서버를 나타내는지 반환함.
+ *
+ * @param entry - Module entry containing an optional `mcp` descriptor. 선택적 `mcp` 설명자를 포함한 모듈 항목.
+ * @returns True when the entry is an MCP server. 항목이 MCP 서버이면 true.
+ */
+export function isMcpModule(entry: Pick<RisuModule, "mcp">): boolean {
+    return Boolean(entry.mcp);
+}
+
+/**
  * Lists all modules with only the catalog fields used by the settings UI.
  * 설정 UI에서 사용하는 카탈로그 필드만으로 모든 모듈을 조회함.
  *
@@ -34,6 +45,34 @@ export async function listModuleCatalog(storage?: ISqlStorage): Promise<ModuleCa
         lowLevelAccess: row.lowLevelAccess,
         subModelRequestRules: row.subModelRequestRules,
     }));
+}
+
+/**
+ * Lists regular (non-MCP) modules with only the catalog fields used by the settings UI.
+ * 설정 UI에서 사용하는 카탈로그 필드만으로 일반(비-MCP) 모듈을 조회함.
+ *
+ * @param storage - Optional SQL storage handle. 선택적 SQL 저장소 핸들.
+ * @returns Non-MCP catalog entries in storage order. 저장소 순서의 비-MCP 카탈로그 항목.
+ */
+export async function listStandardModuleCatalog(
+    storage?: ISqlStorage,
+): Promise<ModuleCatalogEntry[]> {
+    const catalog = await listModuleCatalog(storage);
+    return catalog.filter((entry) => !isMcpModule(entry));
+}
+
+/**
+ * Lists MCP server entries with only the catalog fields used by the settings UI.
+ * 설정 UI에서 사용하는 카탈로그 필드만으로 MCP 서버 항목을 조회함.
+ *
+ * @param storage - Optional SQL storage handle. 선택적 SQL 저장소 핸들.
+ * @returns MCP catalog entries in storage order. 저장소 순서의 MCP 카탈로그 항목.
+ */
+export async function listMcpModuleCatalog(
+    storage?: ISqlStorage,
+): Promise<ModuleCatalogEntry[]> {
+    const catalog = await listModuleCatalog(storage);
+    return catalog.filter(isMcpModule);
 }
 
 /**
