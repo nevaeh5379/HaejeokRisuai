@@ -5,7 +5,7 @@
   import { addGroupChar, rmCharFromGroup } from "src/ts/process/chat/group";
   import { findCharacterbyId } from "../../ts/character/lookup";
   import { getCharImage } from "../../ts/character/image";
-  import { PlusIcon, User } from "@lucide/svelte";
+  import { ArrowDown, ArrowUp, PlusIcon, TrashIcon, User } from "@lucide/svelte";
   import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
   import AuthorNoteEditor from "./AuthorNoteEditor.svelte";
   import BarIcon from "./BarIcon.svelte";
@@ -14,6 +14,7 @@
   import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
   import Help from "../Others/Help.svelte";
   import {
+    updateActiveChat,
     updateActiveGroup,
     type CharacterConfigData,
   } from "./charConfigHelpers";
@@ -29,10 +30,55 @@
     tokens: TokenState;
     activeChat: Pick<ChatFields, "id" | "globalAuthorNoteId"> | null;
     licensed: string;
+    greetingIndex?: number;
   }
 
-  let { config, tokens, activeChat, licensed }: Props = $props();
+  let {
+    config,
+    tokens,
+    activeChat,
+    licensed,
+    greetingIndex = $bindable(-1),
+  }: Props = $props();
   let charMainTab = $state(0);
+
+  function moveAlternateGreetingUp(index: number): void {
+    if (index <= 0 || config.type !== "character") return;
+    const alternateGreetings = [...config.alternateGreetings];
+    const temp = alternateGreetings[index];
+    alternateGreetings[index] = alternateGreetings[index - 1];
+    alternateGreetings[index - 1] = temp;
+    config.alternateGreetings = alternateGreetings;
+    greetingIndex = index - 1;
+  }
+
+  function moveAlternateGreetingDown(index: number): void {
+    if (config.type !== "character" || index >= config.alternateGreetings.length - 1) return;
+    const alternateGreetings = [...config.alternateGreetings];
+    const temp = alternateGreetings[index];
+    alternateGreetings[index] = alternateGreetings[index + 1];
+    alternateGreetings[index + 1] = temp;
+    config.alternateGreetings = alternateGreetings;
+    greetingIndex = index + 1;
+  }
+
+  function addAlternateGreeting(): void {
+    if (config.type !== "character") return;
+    const alternateGreetings = [...config.alternateGreetings, ""];
+    config.alternateGreetings = alternateGreetings;
+    greetingIndex = alternateGreetings.length - 1;
+  }
+
+  function removeAlternateGreeting(index: number): void {
+    if (config.type !== "character") return;
+    if (activeSelection.chatId) {
+      void updateActiveChat({ fmIndex: -1 });
+    }
+    const alternateGreetings = [...config.alternateGreetings];
+    alternateGreetings.splice(index, 1);
+    config.alternateGreetings = alternateGreetings;
+    greetingIndex = Math.min(index, alternateGreetings.length - 1);
+  }
 
   /**
    * Resolves a group member's thumbnail image source.
@@ -121,15 +167,100 @@
           {m.tokens()}
         </span>
       </div>
-      <div class="flex-1 min-h-0 flex flex-col mb-1">
-        <TextAreaInput
-          height="full"
-          className="flex-1 h-full min-h-0"
-          highlight
-          autocomplete="off"
-          bind:value={config.firstMessage}
-        ></TextAreaInput>
-      </div>
+      {#if config.type === "character"}
+        <div class="flex items-center gap-1 mb-2 shrink-0 flex-wrap">
+          <button
+            type="button"
+            class="px-2 py-1 text-xs rounded border border-selected transition-colors cursor-pointer"
+            class:bg-selected={greetingIndex === -1}
+            onclick={() => {
+              greetingIndex = -1;
+            }}
+          >
+            #1
+          </button>
+          {#each config.alternateGreetings as _, i (i)}
+            <button
+              type="button"
+              class="px-2 py-1 text-xs rounded border border-selected transition-colors cursor-pointer"
+              class:bg-selected={greetingIndex === i}
+              onclick={() => {
+                greetingIndex = i;
+              }}
+            >
+              #{i + 2}
+            </button>
+          {/each}
+          <button
+            type="button"
+            class="p-1 text-xs rounded border border-selected hover:text-green-500 transition-colors cursor-pointer"
+            title={m.altGreet()}
+            onclick={addAlternateGreeting}
+          >
+            <PlusIcon size={14} />
+          </button>
+        </div>
+        {#if greetingIndex >= 0 && greetingIndex < config.alternateGreetings.length}
+          <div class="flex items-center justify-between mb-1 shrink-0 text-xs text-textcolor2">
+            <span>{m.altGreet()} #{greetingIndex + 1}</span>
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                class="p-1 hover:text-blue-500 disabled:opacity-40 cursor-pointer"
+                disabled={greetingIndex === 0}
+                onclick={() => moveAlternateGreetingUp(greetingIndex)}
+              >
+                <ArrowUp size={14} />
+              </button>
+              <button
+                type="button"
+                class="p-1 hover:text-blue-500 disabled:opacity-40 cursor-pointer"
+                disabled={greetingIndex === config.alternateGreetings.length - 1}
+                onclick={() => moveAlternateGreetingDown(greetingIndex)}
+              >
+                <ArrowDown size={14} />
+              </button>
+              <button
+                type="button"
+                class="p-1 hover:text-red-500 cursor-pointer"
+                onclick={() => removeAlternateGreeting(greetingIndex)}
+              >
+                <TrashIcon size={14} />
+              </button>
+            </div>
+          </div>
+          <div class="flex-1 min-h-0 flex flex-col mb-1">
+            <TextAreaInput
+              height="full"
+              className="flex-1 h-full min-h-0"
+              highlight
+              autocomplete="off"
+              placeholder="..."
+              bind:value={config.alternateGreetings[greetingIndex]}
+            ></TextAreaInput>
+          </div>
+        {:else}
+          <div class="flex-1 min-h-0 flex flex-col mb-1">
+            <TextAreaInput
+              height="full"
+              className="flex-1 h-full min-h-0"
+              highlight
+              autocomplete="off"
+              bind:value={config.firstMessage}
+            ></TextAreaInput>
+          </div>
+        {/if}
+      {:else}
+        <div class="flex-1 min-h-0 flex flex-col mb-1">
+          <TextAreaInput
+            height="full"
+            className="flex-1 h-full min-h-0"
+            highlight
+            autocomplete="off"
+            bind:value={config.firstMessage}
+          ></TextAreaInput>
+        </div>
+      {/if}
     {:else if charMainTab === 2}
       <div class="flex items-center justify-between mb-1 shrink-0">
         <span class="text-textcolor flex items-center gap-1">
