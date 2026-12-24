@@ -17,6 +17,11 @@ import {
   estimatePromptTemplateTokens,
   formatPromptForRequest,
 } from "./promptTemplate";
+import {
+  createContextPromptBuckets,
+  tokenizeContextBuckets,
+  type ContextPromptBuckets,
+} from "./contextUsage";
 import { buildChatHistory } from "./historyBuilder";
 import { applyChatMemory } from "./memory";
 import type { ChatStageTimings, OpenAIChat } from "@risuai/chat-core/types.ts";
@@ -191,6 +196,7 @@ async function renderGenerationPrompt(
   sections: PreparedPromptSections,
   historyStage: Awaited<ReturnType<typeof buildHistoryStage>> & { ok: true },
   memories: OpenAIChat[],
+  categoryBuckets: ContextPromptBuckets,
 ) {
   return formatPromptForRequest({
     promptTemplate: sections.promptTemplate,
@@ -199,6 +205,7 @@ async function renderGenerationPrompt(
     hasCachePoint: historyStage.estimate.hasCachePoint,
     continued: options.continued,
     promptInfo: options.promptInfo,
+    categoryBuckets,
   });
 }
 
@@ -332,16 +339,26 @@ export async function buildGenerationPrompt(
     historyStage,
     memory,
   );
+  const categoryBuckets = createContextPromptBuckets();
   const formated = await renderGenerationPrompt(
     options,
     stage.sections,
     historyStage,
     memories,
+    categoryBuckets,
   );
   formated.push(...stage.markerInstructions);
+  if (stage.markerInstructions.length > 0) {
+    categoryBuckets.prompt.push(...stage.markerInstructions);
+  }
+  const contextBreakdown = await tokenizeContextBuckets(
+    categoryBuckets,
+    options.tokenizer,
+  );
   return {
     ok: true as const,
     formated,
+    contextBreakdown,
     biases: buildPromptBiases(
       stage.sections.runtime.preset.bias.concat(options.currentChar.bias),
       (text) =>

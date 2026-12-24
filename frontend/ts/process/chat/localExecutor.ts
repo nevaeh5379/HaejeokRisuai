@@ -1,4 +1,7 @@
-import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
+import type {
+  ContextTokenBreakdown,
+  MessageGenerationInfo,
+} from "@risuai/protocol/domain/database.ts";
 import * as m from "src/paraglide/messages";
 import { setChatProcessStage } from "./runtimeState";
 import { getRequestModelLabel } from "../models/modelString";
@@ -109,6 +112,7 @@ function createGenerationInfo(
   plan: ReadyPlan,
   maxContextTokens: number,
   stageTimings: ChatStageTimings,
+  contextBreakdown?: ContextTokenBreakdown,
 ): MessageGenerationInfo {
   return {
     model: plan.generationModel,
@@ -116,6 +120,7 @@ function createGenerationInfo(
     inputTokens: plan.inputTokens,
     outputTokens: plan.outputTokens,
     maxContext: maxContextTokens,
+    contextBreakdown,
     stageTiming: {
       stage1: stageTimings.stage1Duration,
       stage2: stageTimings.stage2Duration,
@@ -292,6 +297,7 @@ export class LocalChatExecutor implements ChatExecutor {
       plan,
       session.maxContextTokens,
       setup.stageTimings,
+      prompt.contextBreakdown,
     );
     setup.errorContext.generationInfo = generationInfo;
     const currentChat = prompt.currentChat;

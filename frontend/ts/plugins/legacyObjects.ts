@@ -54,6 +54,14 @@ function legacyMessage(value: Message): LegacyMessage {
       inputTokens: value.generationInfo.inputTokens,
       outputTokens: value.generationInfo.outputTokens,
       maxContext: value.generationInfo.maxContext,
+      contextBreakdown: value.generationInfo.contextBreakdown && {
+        prompt: value.generationInfo.contextBreakdown.prompt,
+        persona: value.generationInfo.contextBreakdown.persona,
+        description: value.generationInfo.contextBreakdown.description,
+        lorebook: value.generationInfo.contextBreakdown.lorebook,
+        memory: value.generationInfo.contextBreakdown.memory,
+        chat: value.generationInfo.contextBreakdown.chat,
+      },
       stageTiming: value.generationInfo.stageTiming && {
         stage1: value.generationInfo.stageTiming.stage1,
         stage2: value.generationInfo.stageTiming.stage2,

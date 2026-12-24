@@ -1720,5 +1720,14 @@
   "settingsSectionChat": "聊天",
   "settingsSectionInterface": "介面",
   "settingsSectionSystem": "系統",
-  "pluginCustomSettings": "外掛自訂設定"
+  "pluginCustomSettings": "外掛自訂設定",
+  "contextUsageTitle": "上下文使用量",
+  "contextUsagePrompt": "提示詞",
+  "contextUsagePersona": "人設",
+  "contextUsageDescription": "角色描述",
+  "contextUsageLorebook": "世界書",
+  "contextUsageMemory": "長期記憶",
+  "contextUsageChat": "聊天",
+  "contextUsageRemaining": "剩餘容量",
+  "contextUsageRefresh": "重新整理上下文使用量"
 }

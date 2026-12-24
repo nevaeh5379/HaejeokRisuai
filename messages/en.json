@@ -2618,5 +2618,14 @@
   "settingsSectionChat": "Chat",
   "settingsSectionInterface": "Interface",
   "settingsSectionSystem": "System",
-  "pluginCustomSettings": "Plugin Custom Settings"
+  "pluginCustomSettings": "Plugin Custom Settings",
+  "contextUsageTitle": "Context Usage",
+  "contextUsagePrompt": "Prompt",
+  "contextUsagePersona": "Persona",
+  "contextUsageDescription": "Character Desc",
+  "contextUsageLorebook": "Lorebook",
+  "contextUsageMemory": "Long-term Memory",
+  "contextUsageChat": "Chat",
+  "contextUsageRemaining": "Remaining",
+  "contextUsageRefresh": "Refresh context usage"
 }

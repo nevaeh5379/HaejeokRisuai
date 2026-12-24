@@ -1610,5 +1610,14 @@
   "settingsSectionChat": "Chat",
   "settingsSectionInterface": "Interfaz",
   "settingsSectionSystem": "Sistema",
-  "pluginCustomSettings": "Configuración personalizada de plugins"
+  "pluginCustomSettings": "Configuración personalizada de plugins",
+  "contextUsageTitle": "Uso de contexto",
+  "contextUsagePrompt": "Prompt",
+  "contextUsagePersona": "Persona",
+  "contextUsageDescription": "Descripción",
+  "contextUsageLorebook": "Lorebook",
+  "contextUsageMemory": "Memoria a largo plazo",
+  "contextUsageChat": "Chat",
+  "contextUsageRemaining": "Restante",
+  "contextUsageRefresh": "Actualizar uso de contexto"
 }

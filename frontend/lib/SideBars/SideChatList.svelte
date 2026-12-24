@@ -25,6 +25,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
   import SideChatFolder from "./SideChatFolder.svelte";
   import SideChatItem from "./SideChatItem.svelte";
   import SideChatToolbar from "./SideChatToolbar.svelte";
+  import SideChatContextUsage from "./SideChatContextUsage.svelte";
 
   import { persistNewChatMessages } from "src/ts/storage/sql/messagePersistence";
 
@@ -908,6 +909,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
     <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5">
       {#if activeSelection.chaId !== "§playground"}
+        <SideChatContextUsage />
         <Toggles noContainer />
       {/if}
       {#if characterQuery.data?.type === "group"}

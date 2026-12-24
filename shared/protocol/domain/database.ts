@@ -39,6 +39,7 @@ export type {
   ChatBranchTimeline,
   ChatFolder,
   CharacterOnboarding,
+  ContextTokenBreakdown,
   FormatingOrderItem,
   Message,
   MessageGenerationInfo,

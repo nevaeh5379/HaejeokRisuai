@@ -24,6 +24,10 @@ import {
   type PromptRuntimeSettings,
   type PromptSections,
 } from "./promptSections";
+import {
+  classifyChatHistoryPrompt,
+  type ContextPromptBuckets,
+} from "./contextUsage";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 
 interface RenderContext {
@@ -493,6 +497,7 @@ interface FormatPromptOptions {
   hasCachePoint: boolean;
   continued?: boolean;
   promptInfo: MessagePresetInfo;
+  categoryBuckets?: ContextPromptBuckets;
 }
 
 function appendContinuePrompt(options: FormatPromptOptions) {
@@ -508,6 +513,29 @@ function appendContinuePrompt(options: FormatPromptOptions) {
     role: "system",
     content: "[Continue the last response]",
   });
+}
+
+function recordTemplateCardBuckets(
+  card: PromptItem,
+  prompts: OpenAIChat[],
+  buckets?: ContextPromptBuckets,
+) {
+  if (!buckets || prompts.length === 0) return;
+  if (card.type === "persona") {
+    buckets.persona.push(...prompts);
+  } else if (card.type === "description") {
+    buckets.description.push(...prompts);
+  } else if (card.type === "lorebook") {
+    buckets.lorebook.push(...prompts);
+  } else if (card.type === "memory") {
+    buckets.memory.push(...prompts);
+  } else if (card.type === "chat") {
+    for (const prompt of prompts) {
+      buckets[classifyChatHistoryPrompt(prompt, true)].push(prompt);
+    }
+  } else {
+    buckets.prompt.push(...prompts);
+  }
 }
 
 function renderTemplateCards(
@@ -528,6 +556,7 @@ function renderTemplateCards(
       options.memories,
       capturePromptInfo,
     );
+    recordTemplateCardBuckets(card, rendered.prompts, options.categoryBuckets);
     mergePrompts(
       formated,
       rendered.prompts,
@@ -541,6 +570,31 @@ function renderTemplateCards(
     ) {
       applyCachePoint(formated, 3, "user");
     }
+  }
+}
+
+function recordLegacySectionBuckets(
+  key: keyof PromptSections,
+  prompts: OpenAIChat[],
+  buckets?: ContextPromptBuckets,
+) {
+  if (!buckets || prompts.length === 0) return;
+  if (key === "personaPrompt") {
+    buckets.persona.push(...prompts);
+  } else if (key === "description") {
+    buckets.description.push(...prompts);
+  } else if (key === "lorebook") {
+    buckets.lorebook.push(...prompts);
+  } else if (key === "chats") {
+    for (const prompt of prompts) {
+      buckets[classifyChatHistoryPrompt(prompt, true)].push(prompt);
+    }
+  } else if (key === "lastChat") {
+    for (const prompt of prompts) {
+      buckets[classifyChatHistoryPrompt(prompt, false)].push(prompt);
+    }
+  } else {
+    buckets.prompt.push(...prompts);
   }
 }
 
@@ -558,7 +612,9 @@ function renderLegacyPromptOrder(
   formatOrder.push("postEverything");
   const aiModel = options.context.runtime.preset.aiModel;
   for (const key of formatOrder) {
-    mergePrompts(formated, options.context.unformated[key], aiModel);
+    const sectionPrompts = options.context.unformated[key];
+    recordLegacySectionBuckets(key, sectionPrompts, options.categoryBuckets);
+    mergePrompts(formated, sectionPrompts, aiModel);
   }
 }
 
@@ -572,13 +628,15 @@ function insertCharacterDepthPrompt(
 ) {
   const depthPrompt = options.context.currentChar.depth_prompt;
   if (!depthPrompt?.prompt) return;
-  formated.splice(formated.length - depthPrompt.depth, 0, {
+  const depthChat: OpenAIChat = {
     role: "system",
     content: risuChatParser(depthPrompt.prompt, {
       chara: options.context.currentChar,
       chatTarget: options.context.chatTarget,
     }),
-  });
+  };
+  options.categoryBuckets?.prompt.push(depthChat);
+  formated.splice(formated.length - depthPrompt.depth, 0, depthChat);
 }
 
 async function runPromptEditTriggers(
