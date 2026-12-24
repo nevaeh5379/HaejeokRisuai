@@ -6,6 +6,7 @@ export {
   type CalcVarReader,
 } from "./calcVars";
 export { CbsContext, type CbsRoomInfo } from "./context";
+export { withAxModel } from "./functions/prompt/axModel";
 export { createAllCbsEntries } from "./functions";
 export {
   parseJsonArrayText,

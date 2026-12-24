@@ -6,6 +6,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
 import type { ChatVarTarget } from "../../parser/chatVar.svelte";
+import { withAxModel } from "@risuai/cbs";
 import { risuChatParser } from "../../parser/parser.svelte";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
 import type { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
@@ -81,6 +82,7 @@ export class TriggerRuntime {
   readonly noteSource: TriggerRuntimeConfig["noteSource"];
   readonly defaultVariables: [string, string][];
   readonly enableModuleSubModel: boolean;
+  currentTriggerAxModel: string | undefined;
   readonly tempVars: Record<string, string>;
   readonly runNested: NestedTriggerRunner;
   chat: TriggerChat;
@@ -120,13 +122,15 @@ export class TriggerRuntime {
   }
 
   parseText(text: string): string {
-    return risuChatParser(text, {
-      chara: this.char,
-      chatTarget: this.target,
-      authorNoteContent: this.authorNoteContent,
-      triggerId: this.arg.triggerId,
-      ...this.arg.parserContext,
-    });
+    return withAxModel(this.currentTriggerAxModel, () =>
+      risuChatParser(text, {
+        chara: this.char,
+        chatTarget: this.target,
+        authorNoteContent: this.authorNoteContent,
+        triggerId: this.arg.triggerId,
+        ...this.arg.parserContext,
+      }),
+    );
   }
 
   resolveValue(text: string, type: "var" | "value"): string {

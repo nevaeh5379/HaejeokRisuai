@@ -285,9 +285,16 @@ async function runTriggerEffects(
 
 async function executeTriggers(runtime: TriggerRuntime): Promise<void> {
   for (const trigger of runtime.triggers) {
-    if (!shouldRunTrigger(runtime, trigger)) continue;
-    await runTriggerEffects(runtime, trigger);
-    if (runtime.aborted) return;
+    runtime.currentTriggerAxModel = runtime.enableModuleSubModel
+      ? trigger.subModel
+      : undefined;
+    try {
+      if (!shouldRunTrigger(runtime, trigger)) continue;
+      await runTriggerEffects(runtime, trigger);
+      if (runtime.aborted) return;
+    } finally {
+      runtime.currentTriggerAxModel = undefined;
+    }
   }
 }
 

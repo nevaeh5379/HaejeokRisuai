@@ -1,6 +1,7 @@
 import { getLogger } from "@logtape/logtape";
+import { withAxModel } from "@risuai/cbs";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
-import { getModuleLorebooksWithSource } from "../../../modules/modules";
+import { getModules, getModuleLorebooksWithSource } from "../../../modules/modules";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import type {
   ResolvedScriptingCharacter,
@@ -69,24 +70,46 @@ function buildLoreSources(
  * @param ctx - Scripting API context. 스크립팅 API 컨텍스트.
  * @returns Matching lore entries with parsed content. 파싱된 내용이 있는 일치 로어 항목.
  */
-function findMatchingLore(
+async function findMatchingLore(
   sources: LoreSource[],
   search: string,
   character: Exclude<ResolvedScriptingCharacter, { type: "group" }>,
   ctx: ScriptingApiContext,
 ) {
+  const matched = sources.filter(({ lorebook }) => lorebook.comment === search);
+  const moduleIdSet = new Set<string>();
+  for (const entry of matched) {
+    if (entry.sourceModuleId) moduleIdSet.add(entry.sourceModuleId);
+  }
+  const moduleIds = [...moduleIdSet];
+  const moduleSubModels = new Map<string, string>();
+  if (moduleIds.length > 0) {
+    const modules = await getModules(
+      ctx.getScriptingRequestCharacter(),
+      moduleIds,
+      ctx.state.chat,
+    );
+    for (const mod of modules) {
+      if (mod.subModel) moduleSubModels.set(mod.id, mod.subModel);
+    }
+  }
+
   const found: Array<
     loreBook & { sourceModuleId: string | undefined; content: string }
   > = [];
-  for (const { lorebook, sourceModuleId } of sources) {
-    if (lorebook.comment !== search) continue;
+  for (const { lorebook, sourceModuleId } of matched) {
+    const axModel =
+      (sourceModuleId ? moduleSubModels.get(sourceModuleId) : undefined) ??
+      ctx.state.subModel;
     found.push({
       ...lorebook,
       sourceModuleId,
-      content: risuChatParser(lorebook.content, {
-        chara: character,
-        chatTarget: ctx.state.chatTarget,
-      }),
+      content: withAxModel(axModel, () =>
+        risuChatParser(lorebook.content, {
+          chara: character,
+          chatTarget: ctx.state.chatTarget,
+        }),
+      ),
     });
   }
   return found;
@@ -133,7 +156,7 @@ export const getLoreBooksMainApi: ScriptingApiDefinition = {
         selectedChar,
         moduleLoreSources,
       );
-      const found = findMatchingLore(loreSources, search, selectedChar, ctx);
+      const found = await findMatchingLore(loreSources, search, selectedChar, ctx);
       return JSON.stringify(found);
     };
   },
