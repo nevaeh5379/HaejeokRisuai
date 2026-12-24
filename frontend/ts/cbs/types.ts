@@ -12,7 +12,7 @@ import { LLMFormat, LLMProvider, LLMTokenizer, type LLMModel } from "../model/ty
 import type { CbsConditions } from "../parser/parser.svelte";
 import { safeStructuredClone } from "../util/polyfill";
 import type { ChatExecutionTarget } from "../process/request/requestContracts";
-import { parseJsonObject, parseJsonValue } from "@risuai/protocol/jsonValue.ts";
+import { parseJsonArrayText, parseJsonObjectText } from "./json";
 
 export type ActiveChatView = ChatFields & {
   message: Message[];
@@ -136,23 +136,8 @@ export const defaultCBSRegisterArg: CBSRegisterArg = {
   risuChatParser: (text: string) => text,
   makeArray: (arr: JsonValue[]) => JSON.stringify(arr),
   safeStructuredClone: safeStructuredClone,
-  parseArray: (str: string) => {
-    try {
-      const parsed: unknown = JSON.parse(str);
-      const value = parseJsonValue(parsed);
-      return Array.isArray(value) ? value : [];
-    } catch {
-      return [];
-    }
-  },
-  parseDict: (str: string) => {
-    try {
-      const parsed: unknown = JSON.parse(str);
-      return parseJsonObject(parsed) ?? {};
-    } catch {
-      return {};
-    }
-  },
+  parseArray: (str: string) => parseJsonArrayText(str) ?? [],
+  parseDict: (str: string) => parseJsonObjectText(str) ?? {},
   getChatVar: () => "",
   setChatVar: () => {},
   getGlobalChatVar: () => "",

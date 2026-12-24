@@ -1,14 +1,11 @@
 import { get } from "svelte/store";
 import type { JsonObject, JsonValue } from "@risuai/protocol/json.ts";
-import {
-  parseJsonObject,
-  parseJsonValue,
-} from "@risuai/protocol/jsonValue.ts";
 import { appVer } from "../core/appVersion";
 import { isNodeServer, isTauri } from "src/ts/core/platform";
 import { selectedCharID } from "../core/stores.svelte";
 import { getModelInfo } from "../model/modellist";
 import { pickHashRand } from "../util/util";
+import { parseJsonArrayText, parseJsonObjectText } from "../cbs/json";
 import {
   calcString,
   registerCBS,
@@ -250,15 +247,8 @@ export type BlockStartResult = {
  * @returns Parsed JSON values. 파싱된 JSON 값들.
  */
 export function parseArray(p1: string): JsonValue[] {
-  if (p1.trimStart().startsWith("[")) {
-    try {
-      const raw: unknown = JSON.parse(p1);
-      const parsed = parseJsonValue(raw);
-      if (Array.isArray(parsed)) return parsed;
-    } catch {
-      // Fall back to `§`-separated parsing for invalid JSON input.
-    }
-  }
+  const parsed = parseJsonArrayText(p1);
+  if (parsed !== null) return parsed;
 
   return p1.split("§");
 }
@@ -271,16 +261,7 @@ export function parseArray(p1: string): JsonValue[] {
  * @returns Parsed JSON object. 파싱된 JSON 객체.
  */
 export function parseDict(p1: string): JsonObject {
-  if (p1.trimStart().startsWith("{")) {
-    try {
-      const raw: unknown = JSON.parse(p1);
-      return parseJsonObject(raw) ?? {};
-    } catch {
-      return {};
-    }
-  }
-
-  return {};
+  return parseJsonObjectText(p1) ?? {};
 }
 
 /**
