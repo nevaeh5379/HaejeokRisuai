@@ -731,6 +731,18 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     await handleChatMenuOption(option, chat, chatIdx);
   };
 
+  /**
+   * Handles the quick AI rename button click without selecting the chat row.
+   * 채팅 행 선택 없이 빠른 AI 이름 짓기 버튼 클릭을 처리함.
+   */
+  const handleRenameChatWithAI = (
+    e: MouseEvent,
+    chat: SqlChatListItem,
+  ): void => {
+    e.stopPropagation();
+    void renameChatByAI(chat);
+  };
+
   const handleExportChat = async (e: MouseEvent, chat: SqlChatListItem) => {
     e.stopPropagation();
     if (!chat.id) return;
@@ -837,6 +849,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
             onChatMenu={(target: SqlChatListItem, index: number) => {
               void handleChatMenu(target, index);
             }}
+            onRenameChatWithAI={handleRenameChatWithAI}
             onExportChat={(event: MouseEvent, target: SqlChatListItem) => {
               void handleExportChat(event, target);
             }}
@@ -860,6 +873,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
               onMenu={(target: SqlChatListItem, index: number) => {
                 void handleChatMenu(target, index);
               }}
+              onRenameWithAI={handleRenameChatWithAI}
               onToggleEdit={toggleEditMode}
               onExport={(event: MouseEvent, target: SqlChatListItem) => {
                 void handleExportChat(event, target);

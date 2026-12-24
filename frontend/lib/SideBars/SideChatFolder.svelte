@@ -32,6 +32,7 @@
     onToggleEdit: () => void;
     onSelectChat: (index: number) => void;
     onChatMenu: (chat: SqlChatListItem, index: number) => void;
+    onRenameChatWithAI: (event: MouseEvent, chat: SqlChatListItem) => void;
     onExportChat: (event: MouseEvent, chat: SqlChatListItem) => void;
     onDeleteChat: (event: MouseEvent, chat: SqlChatListItem) => void;
   }
@@ -48,6 +49,7 @@
     onToggleEdit,
     onSelectChat,
     onChatMenu,
+    onRenameChatWithAI,
     onExportChat,
     onDeleteChat,
   }: Props = $props();
@@ -126,6 +128,7 @@
           active={idx === activeChatIndex}
           onSelect={onSelectChat}
           onMenu={onChatMenu}
+          onRenameWithAI={onRenameChatWithAI}
           {onToggleEdit}
           onExport={onExportChat}
           onDelete={onDeleteChat}
