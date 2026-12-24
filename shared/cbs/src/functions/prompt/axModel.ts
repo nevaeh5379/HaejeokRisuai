@@ -1,6 +1,26 @@
 import { CbsFunction, type CbsExecuteParams } from "../../base";
 import type { RegisterCallbackResult } from "../../types";
 
+let axModelOverride: string | undefined;
+
+/**
+ * Runs a synchronous CBS parse in which `{{axmodel}}` reports `model`, the
+ * auxiliary model a module or bundle actually requests with.
+ *
+ * 모듈이나 번들이 실제로 요청하는 보조 모델이 `{{axmodel}}`에 반환되도록
+ * 동기 CBS 파싱을 실행함.
+ */
+export function withAxModel<T>(model: string | undefined, parse: () => T): T {
+  if (!model) return parse();
+  const previous = axModelOverride;
+  axModelOverride = model;
+  try {
+    return parse();
+  } finally {
+    axModelOverride = previous;
+  }
+}
+
 /**
  * CBS function `{{axmodel}}`.
  * `{{axmodel}}` CBS 함수.
@@ -8,7 +28,7 @@ import type { RegisterCallbackResult } from "../../types";
 export class AxModelCbsFunction extends CbsFunction {
   readonly name = "axmodel";
   readonly alias = [];
-  readonly description = "Returns the currently selected sub/auxiliary model ID. Used for specialized tasks like embedding or secondary processing.\n\nUsage:: {{axmodel}}";
+  readonly description = "Returns the currently selected sub/auxiliary model ID. Used for specialized tasks like embedding or secondary processing. Inside a module's Lua, triggers or lorebooks read by Lua, returns the auxiliary model of that module or bundle. For custom models, returns the model name.\n\nUsage:: {{axmodel}}";
 
   /**
    * Runs `{{axmodel}}` and returns the result.
@@ -19,6 +39,10 @@ export class AxModelCbsFunction extends CbsFunction {
    */
   execute(...[ctx]: CbsExecuteParams): RegisterCallbackResult {
       const db = ctx.getPresetSettings();
-      return db.subModel;
+      const subModel = axModelOverride || db.subModel;
+      if (subModel?.startsWith("xcustom:::")) {
+        return ctx.getModelInfo(subModel).name;
+      }
+      return subModel;
     }
 }

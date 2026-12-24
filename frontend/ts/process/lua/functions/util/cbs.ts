@@ -1,4 +1,5 @@
 import { getLogger } from "@logtape/logtape";
+import { withAxModel } from "@risuai/cbs";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import type { ScriptingApiDefinition } from "../../types";
 
@@ -28,11 +29,13 @@ export const cbsApi: ScriptingApiDefinition = {
         mode: ctx.mode,
       });
 
-      return risuChatParser(value, {
-        chara: ctx.getScriptingCharacter(),
-        chatTarget: ctx.state.chatTarget,
-        triggerId: ctx.state.triggerId,
-      });
+      return withAxModel(ctx.state.subModel, () =>
+        risuChatParser(value, {
+          chara: ctx.getScriptingCharacter(),
+          chatTarget: ctx.state.chatTarget,
+          triggerId: ctx.state.triggerId,
+        }),
+      );
     };
   },
 };
