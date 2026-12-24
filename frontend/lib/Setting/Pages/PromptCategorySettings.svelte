@@ -163,14 +163,18 @@
         activeName: activePresetMeta.name,
     });
     let presetInitialized = $state(false);
+    let loadedPresetId: string | null = null;
     let lastPresetSnapshot: PresetSnapshot | null = null;
     let presetSaveTimer: ReturnType<typeof setTimeout> | null = null;
     const pendingPresetKeys = new SvelteSet<keyof PresetUpdate>();
 
     $effect(() => {
-        if (presetInitialized) return;
         const data = activePresetQuery.data;
         if (!data) return;
+        if (presetInitialized && data.id === loadedPresetId) return;
+        if (presetInitialized) {
+            flushPresetSave();
+        }
         const normalized = normalizePresetSettings(data.settings);
         activePreset = normalized;
         activePresetMeta = { id: data.id, name: data.name, image: data.image };
@@ -179,6 +183,7 @@
             name: data.name,
             image: data.image,
         };
+        loadedPresetId = data.id;
         presetInitialized = true;
     });
 

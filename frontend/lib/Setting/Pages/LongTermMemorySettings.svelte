@@ -28,9 +28,11 @@
   );
   let lastSettingsSnapshot = "";
   let previousSettingsSnapshot: MemorySettingsState | null = null;
+  let pendingSettingsWrites = 0;
 
   $effect(() => {
     if (settingsQuery.data == null) return;
+    if (pendingSettingsWrites > 0) return;
     const incoming = structuredClone($state.snapshot(settingsValues));
     const serialized = JSON.stringify(incoming);
     if (serialized === lastSettingsSnapshot) return;
@@ -48,12 +50,17 @@
     lastSettingsSnapshot = serialized;
     previousSettingsSnapshot = structuredClone($state.snapshot(snapshot));
     if (!previous) return;
+    pendingSettingsWrites += 1;
     void (async () => {
-      const sql = await getSqlStorage();
-      for (const key of memorySettingKeys) {
-        if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
-          await sql.setting.set(key, snapshot[key]);
+      try {
+        const sql = await getSqlStorage();
+        for (const key of memorySettingKeys) {
+          if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
+            await sql.setting.set(key, snapshot[key]);
+          }
         }
+      } finally {
+        pendingSettingsWrites -= 1;
       }
     })();
   });

@@ -154,9 +154,12 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         },
     });
 
+    let pendingPresetWrites = 0;
+    let pendingSettingsWrites = 0;
+
     $effect(() => {
         const data = presetQuery.data;
-        if (!data) return;
+        if (!data || pendingPresetWrites > 0) return;
         const next: EditablePreset = {
             ...structuredClone($state.snapshot(data.settings)),
             promptTemplate: structuredClone($state.snapshot(data.settings.promptTemplate ?? [])),
@@ -179,12 +182,15 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         if (!previous) return;
         const patch = buildPresetPatch(previous, snapshot);
         if (Object.keys(patch).length > 0) {
-            void updateActivePreset(patch);
+            pendingPresetWrites += 1;
+            void updateActivePreset(patch).finally(() => {
+                pendingPresetWrites -= 1;
+            });
         }
     });
 
     $effect(() => {
-        if (settingsQuery.data == null) return;
+        if (settingsQuery.data == null || pendingSettingsWrites > 0) return;
         const incoming = structuredClone($state.snapshot({ ...defaultPromptSettings, ...settingsQuery.data }));
         const serialized = JSON.stringify(incoming);
         if (serialized === lastSettingsSnapshot) return;
@@ -202,12 +208,17 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         lastSettingsSnapshot = serialized;
         previousSettingsSnapshot = structuredClone($state.snapshot(snapshot));
         if (!previous) return;
+        pendingSettingsWrites += 1;
         void (async () => {
-            const sql = await getSqlStorage();
-            for (const key of promptSettingKeys) {
-                if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
-                    await sql.setting.set(key, snapshot[key]);
+            try {
+                const sql = await getSqlStorage();
+                for (const key of promptSettingKeys) {
+                    if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
+                        await sql.setting.set(key, snapshot[key]);
+                    }
                 }
+            } finally {
+                pendingSettingsWrites -= 1;
             }
         })();
     });

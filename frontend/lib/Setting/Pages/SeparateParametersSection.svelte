@@ -3,7 +3,7 @@
 import * as m from "src/paraglide/messages";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { PRESET_SETTING_KEYS, createPresetSettings, presetSchema, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
     import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 
     import Accordion from 'src/lib/UI/Accordion.svelte';
@@ -25,10 +25,6 @@ import * as m from "src/paraglide/messages";
         "image",
         ...PRESET_SETTING_KEYS,
     ];
-    const separateParametersSnapshotSchema = presetSchema.pick({
-        seperateParametersEnabled: true,
-        seperateParameters: true,
-    });
 
     const presetQuery = createSqlQuery({
         domains: ["preset"],
@@ -76,30 +72,40 @@ import * as m from "src/paraglide/messages";
         createPresetSettings().seperateParameters,
     );
     let initialized = $state(false);
+    let loadedPresetId: string | null = null;
     let lastSnapshot = "";
+    let previousSnapshot: {
+        seperateParametersEnabled: boolean;
+        seperateParameters: PresetSettings["seperateParameters"];
+    } | null = null;
 
     $effect(() => {
-        if (initialized || !presetQuery.data) return;
-        const settings = presetQuery.data.settings;
+        const data = presetQuery.data;
+        if (!data) return;
+        if (initialized && data.id === loadedPresetId) return;
+        const settings = data.settings;
+        const nextParams = structuredClone($state.snapshot(settings.seperateParameters));
         seperateParametersEnabled = settings.seperateParametersEnabled;
-        seperateParameters = structuredClone($state.snapshot(settings.seperateParameters));
-        lastSnapshot = JSON.stringify({
-            seperateParametersEnabled,
-            seperateParameters: $state.snapshot(seperateParameters),
-        });
+        seperateParameters = nextParams;
+        previousSnapshot = {
+            seperateParametersEnabled: settings.seperateParametersEnabled,
+            seperateParameters: structuredClone(nextParams),
+        };
+        lastSnapshot = JSON.stringify(previousSnapshot);
+        loadedPresetId = data.id;
         initialized = true;
     });
 
     $effect(() => {
-        if (!initialized) return;
+        if (!initialized || previousSnapshot === null) return;
         const snapshot = {
             seperateParametersEnabled,
-            seperateParameters: $state.snapshot(seperateParameters),
+            seperateParameters: structuredClone($state.snapshot(seperateParameters)),
         };
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastSnapshot) return;
-        const parsedSnapshot: unknown = JSON.parse(lastSnapshot);
-        const previous = separateParametersSnapshotSchema.parse(parsedSnapshot);
+        const previous = previousSnapshot;
+        previousSnapshot = structuredClone(snapshot);
         lastSnapshot = serialized;
         const patch: PresetUpdate = {};
         if (snapshot.seperateParametersEnabled !== previous.seperateParametersEnabled) {

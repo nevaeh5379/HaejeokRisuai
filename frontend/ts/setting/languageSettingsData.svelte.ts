@@ -294,6 +294,7 @@ export const languageSettingsItems: SettingItem[] = [
     id: "lang.deeplKey",
     type: "text",
     labelKey: "deeplKey",
+    bindKey: "deeplOptions",
     getValue: (ctx) => ctx.db.deeplOptions?.key,
     setValue: (ctx, value: unknown) => {
       if (typeof value === "string") {
@@ -310,6 +311,7 @@ export const languageSettingsItems: SettingItem[] = [
     id: "lang.deeplFree",
     type: "check",
     labelKey: "deeplFreeKey",
+    bindKey: "deeplOptions",
     getValue: (ctx) => ctx.db.deeplOptions?.freeApi,
     setValue: (ctx, value: unknown) => {
       if (typeof value === "boolean") {
@@ -326,6 +328,7 @@ export const languageSettingsItems: SettingItem[] = [
     id: "lang.deeplXUrl",
     type: "text",
     labelKey: "deeplXUrl",
+    bindKey: "deeplXOptions",
     getValue: (ctx) => ctx.db.deeplXOptions?.url,
     setValue: (ctx, value: unknown) => {
       if (typeof value === "string") {
@@ -342,6 +345,7 @@ export const languageSettingsItems: SettingItem[] = [
     id: "lang.deeplXToken",
     type: "text",
     labelKey: "deeplXToken",
+    bindKey: "deeplXOptions",
     getValue: (ctx) => ctx.db.deeplXOptions?.token,
     setValue: (ctx, value: unknown) => {
       if (typeof value === "string") {

@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { z } from "zod";
     import type { HelpKey } from "src/lang";
     import * as m from "src/paraglide/messages";
     import { alertConfirm, alertError, alertNormal } from "src/ts/gui/alert";
@@ -49,12 +48,6 @@
         localBackupWriterBufferKiB: DEFAULT_LOCAL_BACKUP_PERFORMANCE.writerBufferKiB,
         localBackupProgressUpdateMs: DEFAULT_LOCAL_BACKUP_PERFORMANCE.progressUpdateMs,
     };
-    const backupPerformanceSnapshotSchema = z.object({
-        localBackupDatabasePageRecords: z.number(),
-        localBackupFragmentRecords: z.number(),
-        localBackupWriterBufferKiB: z.number(),
-        localBackupProgressUpdateMs: z.number(),
-    });
     const settingsQuery = createSqlQuery({
         query: async () => {
             trackSettingKeys(backupPerformanceKeys);
@@ -70,6 +63,7 @@
         ...defaultBackupPerformance,
     });
     let settingsInitialized = $state(false);
+    let previousSettingsSnapshot: BackupPerformanceSettings | null = null;
     let lastSettingsSnapshot = "";
 
     $effect(() => {
@@ -82,22 +76,27 @@
             localBackupProgressUpdateMs: values.localBackupProgressUpdateMs,
         }));
         appSettings = merged;
-        lastSettingsSnapshot = JSON.stringify($state.snapshot(merged));
+        previousSettingsSnapshot = structuredClone(merged);
+        lastSettingsSnapshot = JSON.stringify(merged);
         settingsInitialized = true;
     });
 
     $effect(() => {
-        if (!settingsInitialized) return;
+        if (!settingsInitialized || previousSettingsSnapshot === null) return;
         const snapshot = $state.snapshot(appSettings);
+        const allFiniteNumbers = backupPerformanceKeys.every(
+            (key) => typeof snapshot[key] === "number" && Number.isFinite(snapshot[key]),
+        );
+        if (!allFiniteNumbers) return;
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastSettingsSnapshot) return;
-        const parsedPrevious: unknown = JSON.parse(lastSettingsSnapshot);
-        const previous = backupPerformanceSnapshotSchema.parse(parsedPrevious);
+        const previous = previousSettingsSnapshot;
+        previousSettingsSnapshot = structuredClone(snapshot);
         lastSettingsSnapshot = serialized;
         void (async () => {
             const sql = await getSqlStorage();
             for (const key of backupPerformanceKeys) {
-                if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
+                if (previous[key] !== snapshot[key]) {
                     await sql.setting.set(key, snapshot[key]);
                 }
             }
