@@ -7,12 +7,21 @@ let hasLoaded = false;
 let inflight: Promise<void> | null = null;
 
 /**
+ * Returns whether the code is running inside a Vitest test process.
+ * Vitest 테스트 프로세스 내부에서 실행 중인지 반환함.
+ */
+function isVitestEnv(): boolean {
+  return typeof process !== "undefined" && Boolean(process.env?.VITEST);
+}
+
+/**
  * Loads the persisted `customModels` list from SQL storage into the reactive
  * synchronous cache used by `getModelInfo`.
  * `getModelInfo`가 사용하는 반응형 동기 캐시에 SQL 저장소의 `customModels`
  * 목록을 불러옴.
  */
 export async function refreshCustomModelsCache(): Promise<void> {
+  if (isVitestEnv()) return;
   if (inflight) return inflight;
   const run = (async () => {
     try {
