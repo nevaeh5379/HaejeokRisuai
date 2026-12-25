@@ -16,7 +16,6 @@ import type {
   SqlCommitResult,
 } from "../../shared/protocol/src/sqlCommit.ts";
 import type {
-  IPluginStorage,
   ISqlStorage,
   SqlBackendKind,
   SqlDatabaseSnapshotResult,
@@ -49,24 +48,9 @@ import {
   TableStorage,
 } from "./domains/system.ts";
 import {
-  bindCharacterDomain,
-  bindChatDomain,
-  bindGroupDomain,
-  bindMessageDomain,
-  bindModuleDomain,
-  bindPersonaDomain,
-  bindPresetDomain,
-  bindSettingDomain,
-} from "../../shared/storage/src/bindDomains.ts";
-import {
-  bindAuthorNoteDomain,
-  bindBranchDomain,
-  bindLorebookDomain,
-  bindPluginCustomStorageDomain,
-  bindPluginDomain,
-  bindPromptDomain,
-  bindScriptDomain,
-} from "../../shared/storage/src/bindExtraDomains.ts";
+  SqlDomainStorageBase,
+  createBoundSqlStorageDomains,
+} from "../../shared/storage/src/sqlDomainStorageBase.ts";
 import type { PostgresDatabase } from "./type.ts";
 import { runAttributesFallbackMigration } from "./migrations/attributesFallback.ts";
 import * as commitUtils from "./utils/commit.ts";
@@ -91,7 +75,10 @@ type PoolLike = {
   options?: object;
 };
 
-export class PostgresStorage implements ISqlStorage {
+export class PostgresStorage
+  extends SqlDomainStorageBase
+  implements ISqlStorage
+{
   db: Kysely<PostgresDatabase>;
 
   readonly backendKind: SqlBackendKind = "node";
@@ -104,29 +91,6 @@ export class PostgresStorage implements ISqlStorage {
     typeof restoreUtils.createPostgresRestore
   > | null = null;
 
-  private readonly domainContext: PostgresDomainContext;
-  readonly table: ISqlStorage["table"];
-  readonly stats: ISqlStorage["stats"];
-  readonly revision: ISqlStorage["revision"];
-  readonly chat: ISqlStorage["chat"];
-  readonly message: ISqlStorage["message"];
-  readonly branch: ISqlStorage["branch"];
-  readonly plugin: IPluginStorage;
-  readonly character: ISqlStorage["character"];
-  readonly group: ISqlStorage["group"];
-  readonly authorNote: ISqlStorage["authorNote"];
-  readonly persona: ISqlStorage["persona"];
-  readonly preset: ISqlStorage["preset"];
-  readonly lorebook: ISqlStorage["lorebook"];
-  readonly module: ISqlStorage["module"];
-  readonly prompt: ISqlStorage["prompt"];
-  readonly script: ISqlStorage["script"];
-  readonly pluginCustomStorage: ISqlStorage["pluginCustomStorage"];
-  readonly setting: ISqlStorage["setting"];
-  readonly coldStorage: ISqlStorage["coldStorage"];
-  readonly restore: ISqlStorage["restore"];
-  readonly assetCatalog: ISqlStorage["assetCatalog"];
-
   constructor(
     connectionString: string,
     poolMax = 10,
@@ -134,44 +98,50 @@ export class PostgresStorage implements ISqlStorage {
       pool?: PoolLike;
     },
   ) {
+    const hooks: {
+      getDb?: () => Kysely<PostgresDatabase>;
+      setCurrentRevision?: (revision: number) => void;
+      restoreOps?: () => ReturnType<typeof restoreUtils.createPostgresRestore>;
+    } = {};
+    const domainContext: PostgresDomainContext = {
+      get db() {
+        if (!hooks.getDb) {
+          throw new Error("PostgresStorage accessed before initialization");
+        }
+        return hooks.getDb();
+      },
+      setCurrentRevision: (revision: number) => {
+        hooks.setCurrentRevision?.(revision);
+      },
+    };
+    super(
+      createBoundSqlStorageDomains(
+        domainContext,
+        () => {
+          if (!hooks.restoreOps) {
+            throw new Error("PostgresStorage restore accessed before initialization");
+          }
+          return hooks.restoreOps();
+        },
+        {
+          ChatReaders, TableStorage, StatsStorage, RevisionStorage,
+          ChatStorage, MessageStorage, BranchStorage, PluginStorage,
+          CharacterStorage, GroupStorage, AuthorNoteStorage, PersonaStorage,
+          PresetStorage, LorebookStorage, ModuleStorage, PromptStorage,
+          ScriptStorage, PluginCustomStorage, SettingStorage, ColdStorage,
+          RestoreStorage, AssetCatalogStorage,
+        },
+      ),
+    );
     this.hasConnection =
       Boolean(options?.pool) ||
       (typeof connectionString === "string" &&
         connectionString.trim().length > 0);
     this.db = this.createDatabase(connectionString, poolMax, options?.pool);
-
-    const getDb = () => this.db;
-    this.domainContext = {
-      get db() {
-        return getDb();
-      },
-      setCurrentRevision: (revision: number) => this.setCurrentRevision(revision),
-    };
-
-    const chatReaders = new ChatReaders(this.domainContext);
-    this.table = new TableStorage(this.domainContext);
-    this.stats = new StatsStorage(this.domainContext);
-    this.revision = new RevisionStorage(this.domainContext);
-    this.chat = bindChatDomain(new ChatStorage(this.domainContext, chatReaders));
-    this.message = bindMessageDomain(new MessageStorage(this.domainContext));
-    this.branch = bindBranchDomain(new BranchStorage(this.domainContext));
-    this.plugin = bindPluginDomain(new PluginStorage(this.domainContext));
-    this.character = bindCharacterDomain(new CharacterStorage(this.domainContext));
-    this.group = bindGroupDomain(new GroupStorage(this.domainContext));
-    this.authorNote = bindAuthorNoteDomain(new AuthorNoteStorage(this.domainContext));
-    this.persona = bindPersonaDomain(new PersonaStorage(this.domainContext));
-    this.preset = bindPresetDomain(new PresetStorage(this.domainContext));
-    this.lorebook = bindLorebookDomain(new LorebookStorage(this.domainContext));
-    this.module = bindModuleDomain(new ModuleStorage(this.domainContext));
-    this.prompt = bindPromptDomain(new PromptStorage(this.domainContext));
-    this.script = bindScriptDomain(new ScriptStorage(this.domainContext));
-    this.pluginCustomStorage = bindPluginCustomStorageDomain(
-      new PluginCustomStorage(this.domainContext),
-    );
-    this.setting = bindSettingDomain(new SettingStorage(this.domainContext));
-    this.coldStorage = new ColdStorage(this.domainContext);
-    this.restore = new RestoreStorage(() => this.restoreOps());
-    this.assetCatalog = new AssetCatalogStorage(this.domainContext);
+    hooks.getDb = () => this.db;
+    hooks.setCurrentRevision = (revision: number) =>
+      this.setCurrentRevision(revision);
+    hooks.restoreOps = () => this.restoreOps();
   }
 
   /**
