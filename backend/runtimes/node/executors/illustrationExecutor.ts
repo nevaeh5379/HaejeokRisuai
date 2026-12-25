@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import type { Hono, MiddlewareHandler } from "hono";
 import { z } from "zod";
 import {
+  applyIllustrationAction,
+  composeIllustrationPrompts,
   isIllustrationBusy,
   needsIllustrationTags,
-  prepareIllustrationRegeneration,
-  retainIllustrationImageTags,
+  parseIllustrationSettings,
   resolveIllustrationSettings,
-  illustrationSourceHash,
   summarizeIllustrationError,
   type Illustration,
   type IllustrationAction,
@@ -41,7 +41,6 @@ import {
 } from "../../../../shared/protocol/src/imageGeneration.ts";
 import { loadImageGenerationSettings } from "./imageGenerationSettings.ts";
 import { executorRouteGuards } from "./executorRouteGuards.ts";
-import { parseIllustrationSettings } from "./illustrationSettings.ts";
 import {
   parseTagRequest,
   runTagRequest,
@@ -186,31 +185,14 @@ export function createIllustrationStorageView(storage: ISqlStorage): Storage {
           : await storage.message.page(chatId, undefined, limit);
       return {
         activeBranchId: chat.activeBranchId,
-        message: (page?.messages ?? []).map((message) => ({
-          chatId: message.chatId,
-          data: message.data,
-          role: message.role,
-          time: message.time,
-        })),
+        message: page?.messages ?? [],
       };
     },
-    loadChatMessagePage: async (
+    loadChatMessagePage: (
       chatId: string,
       before: number | undefined,
       limit: number,
-    ) => {
-      const page = await storage.message.page(chatId, before, limit);
-      return {
-        messages: page.messages.map((message) => ({
-          chatId: message.chatId,
-          data: message.data,
-          role: message.role,
-          time: message.time,
-        })),
-        offset: page.offset,
-        hasMore: page.hasMore,
-      };
-    },
+    ) => storage.message.page(chatId, before, limit),
     loadSettingKey: <K extends keyof SettingFields>(key: K) =>
       storage.setting.get(key),
     loadCharacter: (id: string) => readCharacterView(storage, id),
@@ -227,16 +209,22 @@ function hasControlCharacter(value: string): boolean {
   return false;
 }
 
-const illustrationTargetEnvelopeSchema = z.object({
-  characterId: z.unknown().optional(),
-  chatId: z.unknown().optional(),
-  messageId: z.unknown().optional(),
-  illustrationId: z.unknown().optional(),
+const targetIdSchema = z
+  .string()
+  .min(1)
+  .max(TARGET_ID_MAX_LENGTH)
+  .refine((value) => !hasControlCharacter(value));
+
+const illustrationTargetSchema = z.object({
+  characterId: targetIdSchema,
+  chatId: targetIdSchema,
+  messageId: targetIdSchema,
+  illustrationId: targetIdSchema,
 });
 
-const illustrationJobInputSchema = illustrationTargetEnvelopeSchema.extend({
-  version: z.unknown().optional(),
-  action: z.unknown().optional(),
+const illustrationJobInputSchema = illustrationTargetSchema.extend({
+  version: z.number().int().min(1),
+  action: z.enum(["retry", "regenerate", "rewrite"]).optional(),
   tagRequest: z.unknown().optional(),
   selectedImageId: z.string().optional().catch(undefined),
 });
@@ -245,37 +233,16 @@ const retryBodySchema = z.object({
   action: z.unknown().optional(),
 });
 
-/** Validates a target identifier field value. 대상 식별자 필드 값을 검증한다. */
-function validateTargetField(value: unknown, key: string): string {
-  if (
-    typeof value !== "string" ||
-    !value.length ||
-    value.length > TARGET_ID_MAX_LENGTH ||
-    hasControlCharacter(value)
-  ) {
-    throw new TypeError(`Invalid ${key}`);
-  }
-  return value;
-}
-
 /**
  * Validates target IDs at the HTTP boundary and copies accepted fields.
  * HTTP 입력의 대상 ID를 검증하고 허용된 필드만 복사한다.
  */
 function normalizeTarget(value: unknown): IllustrationTarget {
-  const parsed = illustrationTargetEnvelopeSchema.safeParse(value);
+  const parsed = illustrationTargetSchema.safeParse(value);
   if (!parsed.success) {
     throw new TypeError("Invalid illustration target");
   }
-  return {
-    characterId: validateTargetField(parsed.data.characterId, "characterId"),
-    chatId: validateTargetField(parsed.data.chatId, "chatId"),
-    messageId: validateTargetField(parsed.data.messageId, "messageId"),
-    illustrationId: validateTargetField(
-      parsed.data.illustrationId,
-      "illustrationId",
-    ),
-  };
+  return parsed.data;
 }
 
 /** Guarded slot transition inputs. 검증된 슬롯 전환 입력. */
@@ -477,36 +444,28 @@ interface ParsedJobInput {
   selectedImageId?: string;
 }
 
-/** Validates the action discriminator of an acceptance request. 접수 요청의 액션 판별자를 검증한다. */
-function parseJobAction(value: unknown): IllustrationAction | undefined {
-  if (value === undefined) return undefined;
-  if (value === "retry" || value === "regenerate" || value === "rewrite") {
-    return value;
-  }
-  throw new TypeError("Invalid illustration action");
-}
-
 /** Validates target, version, and action of an acceptance request. 접수 요청의 대상, 버전, 액션을 검증한다. */
 function parseIllustrationJobInput(raw: unknown): ParsedJobInput {
   const parsed = illustrationJobInputSchema.safeParse(raw);
   if (!parsed.success) {
-    throw new TypeError("Invalid illustration target");
+    throw new TypeError("Invalid illustration request");
   }
-  const target = normalizeTarget(raw);
-  const version = parsed.data.version;
-  if (
-    typeof version !== "number" ||
-    !Number.isSafeInteger(version) ||
-    version < 1
-  ) {
-    throw new TypeError("Invalid illustration version");
-  }
-  return {
-    target,
+  const {
+    characterId,
+    chatId,
+    messageId,
+    illustrationId,
     version,
-    action: parseJobAction(parsed.data.action),
-    tagRequest: parsed.data.tagRequest,
-    selectedImageId: parsed.data.selectedImageId,
+    action,
+    tagRequest,
+    selectedImageId,
+  } = parsed.data;
+  return {
+    target: { characterId, chatId, messageId, illustrationId },
+    version,
+    action,
+    tagRequest,
+    selectedImageId,
   };
 }
 
@@ -528,38 +487,6 @@ interface AcceptanceActionOptions {
   selectedImageId?: string;
 }
 
-/** Applies the user action part of an acceptance transition. 접수 전환의 사용자 액션을 적용한다. */
-function applyAcceptanceAction(
-  item: Illustration,
-  message: IllustrationMessage,
-  branchId: string | undefined,
-  options: AcceptanceActionOptions,
-): void {
-  if (!message.data.includes(item.token)) {
-    throw new TypeError("Illustration position was removed");
-  }
-  if (options.action === "regenerate") {
-    prepareIllustrationRegeneration(
-      item,
-      options.selectedImageId,
-      options.illustration.generationCount,
-    );
-  }
-  item.version++;
-  if (options.action === "retry" && item.batch) {
-    item.batch.version = item.version;
-  }
-  item.branchId = branchId;
-  item.sourceHash = illustrationSourceHash(message);
-  if (options.action === "rewrite") {
-    retainIllustrationImageTags(item);
-    delete item.batch;
-    delete item.tags;
-    delete item.prompt;
-    delete item.negativePrompt;
-  }
-}
-
 /** Builds the record change applied when an acceptance succeeds. 접수 성공 시 적용할 레코드 변경 콜백을 생성한다. */
 function buildAcceptanceChange(
   runId: string,
@@ -572,7 +499,11 @@ function buildAcceptanceChange(
       throw new TypeError("Illustration is assigned to the app executor");
     }
     if (options.action && !isIllustrationBusy(item.status)) {
-      applyAcceptanceAction(item, message, branchId, options);
+      applyIllustrationAction(item, message, branchId, {
+        action: options.action,
+        generationCount: options.illustration.generationCount,
+        selectedImageId: options.selectedImageId,
+      });
     }
     if (
       needsIllustrationTags(
@@ -828,13 +759,11 @@ function createNodeIllustrationRunner(
       (await resolveIllustrationContext(deps, target)).illustration
         .tagRequestMode,
     createTags: (target, record) => runTagRequest(tagRequests, target, record),
-    prompts: async (tags, target) => {
-      const { illustration } = await resolveIllustrationContext(deps, target);
-      return {
-        prompt: [illustration.basePrompt, tags].filter(Boolean).join(", "),
-        negativePrompt: illustration.negativePrompt,
-      };
-    },
+    prompts: async (tags, target) =>
+      composeIllustrationPrompts(
+        (await resolveIllustrationContext(deps, target)).illustration,
+        tags,
+      ),
     createImage: async (prompt, negative, target) => {
       const { char } = await resolveIllustrationContext(deps, target);
       const imageSettings = await loadImageGenerationSettings(

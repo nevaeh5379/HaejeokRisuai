@@ -154,6 +154,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
             case 15: return m.hotkey();
             case 18: return m.prompt();
             case 19: return m.longTermMemory();
+            case 20: return m.mcp();
             case 77: return m.supporterThanks();
             default: return null;
         }

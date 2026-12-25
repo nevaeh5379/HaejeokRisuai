@@ -1610,5 +1610,9 @@
   "settingsSectionChat": "Chat",
   "settingsSectionInterface": "Interfaz",
   "settingsSectionSystem": "Sistema",
-  "pluginCustomSettings": "Configuración personalizada de plugins"
+  "pluginCustomSettings": "Configuración personalizada de plugins",
+  "mcp": "MCP",
+  "importMcp": "Importar MCP",
+  "noMcps": "No hay servidores MCP instalados",
+  "chatMcpInfo": "Activa o desactiva servidores MCP para este chat o personaje."
 }

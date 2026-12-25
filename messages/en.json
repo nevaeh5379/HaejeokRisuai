@@ -2619,5 +2619,9 @@
   "settingsSectionInterface": "Interface",
   "settingsSectionSystem": "System",
   "pluginCustomSettings": "Plugin Custom Settings",
+  "mcp": "MCP",
+  "importMcp": "Import MCP",
+  "noMcps": "No MCP servers installed",
+  "chatMcpInfo": "Enable or disable MCP servers for this chat or character.",
   "useRapidCBS": "RapidCBS Engine (Rust WASM)"
 }

@@ -1,4 +1,5 @@
 import {
+  collectIllustrationImageIds,
   illustrationSourceHash,
   type Illustration,
   type IllustrationMessage,
@@ -18,24 +19,14 @@ function hasRejectedTransition(
   );
 }
 
-function collectImageIds(incoming: Illustration): Set<string> {
-  return new Set([
-    ...(incoming.imageIds ?? []),
-    ...(incoming.imageId ? [incoming.imageId] : []),
-  ]);
-}
-
 function hasStaleSameVersionUpdate(
   incoming: Illustration,
   current: Illustration,
 ): boolean {
   if (incoming.version !== current.version) return false;
   if ((incoming.progress ?? 0) < (current.progress ?? 0)) return true;
-  const images = collectImageIds(incoming);
-  return [
-    ...(current.imageIds ?? []),
-    ...(current.imageId ? [current.imageId] : []),
-  ].some((id) => !images.has(id));
+  const images = new Set(collectIllustrationImageIds(incoming));
+  return collectIllustrationImageIds(current).some((id) => !images.has(id));
 }
 
 /** Merges one committed slot without fetching/replacing the whole chat or reverting a newer snapshot. */

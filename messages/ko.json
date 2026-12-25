@@ -2573,5 +2573,9 @@
   "settingsSectionInterface": "인터페이스",
   "settingsSectionSystem": "시스템",
   "pluginCustomSettings": "플러그인 커스텀 설정",
+  "mcp": "MCP",
+  "importMcp": "MCP 가져오기",
+  "noMcps": "설치된 MCP가 없습니다",
+  "chatMcpInfo": "이 채팅 또는 캐릭터에서 사용할 MCP를 활성화하거나 비활성화합니다.",
   "useRapidCBS": "RapidCBS 엔진 (Rust WASM)"
 }

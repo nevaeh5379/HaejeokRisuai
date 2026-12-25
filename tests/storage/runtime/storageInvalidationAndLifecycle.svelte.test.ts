@@ -250,6 +250,64 @@ function verifyRealtimeChatMutationEvents(): void {
 }
 
 /**
+ * Verifies that message-only realtime mutations keep `chatsChanged: false`
+ * while chat metadata mutations mark `chatsChanged: true` and win when merged.
+ * 메시지 전용 실시간 변경은 `chatsChanged: false`를 유지하고, 채팅 메타데이터
+ * 변경은 `chatsChanged: true`를 표시하며 병합 시 우선함을 검증함.
+ */
+function verifyRealtimeMessageOnlyMutationEvents(): void {
+  const messageSave = describeStorageMutation({
+    domain: "message",
+    method: "save",
+    args: ["chat-1", { data: "hello" }],
+    result: { revision: 1 },
+    revision: 1,
+    sourceClientId: "client-a",
+  });
+  expect(messageSave).toEqual({
+    action: "message-save",
+    chatIds: ["chat-1"],
+    charactersChanged: false,
+    chatsChanged: false,
+  });
+
+  const messageDelete = describeStorageMutation({
+    domain: "message",
+    method: "delete",
+    args: ["chat-1", "msg-1"],
+    result: { revision: 2 },
+    revision: 2,
+    sourceClientId: "client-a",
+  });
+  expect(messageDelete).toEqual({
+    action: "message-delete",
+    chatIds: ["chat-1"],
+    charactersChanged: false,
+    chatsChanged: false,
+  });
+
+  const chatUpdate = describeStorageMutation({
+    domain: "chat",
+    method: "update",
+    args: ["chat-1", { name: "Renamed" }],
+    result: undefined,
+    revision: null,
+    sourceClientId: "client-a",
+  });
+  expect(chatUpdate).toEqual({
+    action: "chat-update",
+    chatIds: ["chat-1"],
+    charactersChanged: false,
+    chatsChanged: true,
+  });
+
+  if (messageSave && messageDelete && chatUpdate) {
+    expect(mergeDatabaseChanges(messageSave, messageDelete).chatsChanged).toBe(false);
+    expect(mergeDatabaseChanges(messageSave, chatUpdate).chatsChanged).toBe(true);
+  }
+}
+
+/**
  * Verifies that commit impact includes chat manifests and character touches.
  * 커밋 영향도에 채팅 매니페스트와 캐릭터 터치를 반영하는지 검증함.
  */
@@ -308,6 +366,7 @@ describe("SQL storage invalidation, branch activation, realtime chat events, and
   test("root.commit invalidates messagesQueryCache, StorageReadCacheContext, and storageVersion counters", verifyRootCommitInvalidation);
   test("branch.activate invalidates activeChatQueryCache and updates activeChatQuery", verifyBranchActivationInvalidation);
   test("realtime mutation events mark chatsChanged for chat.create and chat.folder.* and survive coalescing", verifyRealtimeChatMutationEvents);
+  test("message-only realtime mutations keep chatsChanged false unless merged with chat changes", verifyRealtimeMessageOnlyMutationEvents);
   test("commit impact includes chat manifests and character touches", verifyCommitImpactIncludesAllChangedRecords);
   test("resetSqlStorage unsubscribes wrapWithStorageEvents bridge listeners", verifyResetUnsubscribesBridgeListeners);
 });
