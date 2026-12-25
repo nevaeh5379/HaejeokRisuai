@@ -1,8 +1,13 @@
 <script lang="ts">
-  import type { Message } from "@risuai/protocol/domain/database.ts";
+  import type {
+    ContextTokenBreakdown,
+    Message,
+  } from "@risuai/protocol/domain/database.ts";
   import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
   import { alertGenerationInfoStore } from "src/ts/gui/alert";
   import { alertStore } from "src/ts/core/stores.svelte";
+  import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+  import { estimateLiveContextUsage } from "src/ts/process/chat/contextUsage";
   import { aiLawApplies, getFetchData } from "src/ts/core/globalApi.svelte";
   import { tokenize } from "src/ts/tokenizer/tokenizer";
   import * as m from "src/paraglide/messages";
@@ -22,6 +27,51 @@
     activeMessages,
     activeChatData,
   }: Props = $props();
+
+  let estimatedBreakdown = $state<ContextTokenBreakdown | null>(null);
+  let estimatingBreakdown = $state(false);
+
+  $effect(() => {
+    const isOpen = $alertStore.type === "requestdata";
+    const genStore = $alertGenerationInfoStore;
+    const savedBreakdown = genStore?.genInfo.contextBreakdown ?? null;
+    const chaId = activeSelection.chaId;
+    const chatId = activeSelection.chatId;
+
+    if (
+      !isOpen ||
+      generationInfoMenuIndex !== 0 ||
+      savedBreakdown !== null ||
+      !chaId ||
+      !chatId ||
+      chaId === "§playground"
+    ) {
+      estimatedBreakdown = null;
+      estimatingBreakdown = false;
+      return;
+    }
+
+    const controller = new AbortController();
+    estimatingBreakdown = true;
+    void estimateLiveContextUsage(chaId, chatId, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        estimatedBreakdown = result?.breakdown ?? null;
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        estimatedBreakdown = null;
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          estimatingBreakdown = false;
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  });
 </script>
 
 {#if $alertStore.type === "requestdata"}
@@ -88,10 +138,11 @@
           {#if generationInfoMenuIndex === 0}
             <div class="mt-4 w-full">
               <ContextUsageBar
-                breakdown={genStore.genInfo.contextBreakdown ?? null}
+                breakdown={genStore.genInfo.contextBreakdown ?? estimatedBreakdown}
                 {maxContext}
                 fallbackInputTokens={inputTokens}
                 {outputTokens}
+                loading={estimatingBreakdown}
               />
             </div>
             <span class="text-textcolor2 text-sm mt-3 block">
