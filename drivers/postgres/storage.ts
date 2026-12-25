@@ -48,6 +48,25 @@ import {
   StatsStorage,
   TableStorage,
 } from "./domains/system.ts";
+import {
+  bindCharacterDomain,
+  bindChatDomain,
+  bindGroupDomain,
+  bindMessageDomain,
+  bindModuleDomain,
+  bindPersonaDomain,
+  bindPresetDomain,
+  bindSettingDomain,
+} from "../../shared/storage/src/bindDomains.ts";
+import {
+  bindAuthorNoteDomain,
+  bindBranchDomain,
+  bindLorebookDomain,
+  bindPluginCustomStorageDomain,
+  bindPluginDomain,
+  bindPromptDomain,
+  bindScriptDomain,
+} from "../../shared/storage/src/bindExtraDomains.ts";
 import type { PostgresDatabase } from "./type.ts";
 import { runAttributesFallbackMigration } from "./migrations/attributesFallback.ts";
 import * as commitUtils from "./utils/commit.ts";
@@ -133,21 +152,23 @@ export class PostgresStorage implements ISqlStorage {
     this.table = new TableStorage(this.domainContext);
     this.stats = new StatsStorage(this.domainContext);
     this.revision = new RevisionStorage(this.domainContext);
-    this.chat = new ChatStorage(this.domainContext, chatReaders);
-    this.message = new MessageStorage(this.domainContext);
-    this.branch = new BranchStorage(this.domainContext);
-    this.plugin = new PluginStorage(this.domainContext);
-    this.character = new CharacterStorage(this.domainContext);
-    this.group = new GroupStorage(this.domainContext);
-    this.authorNote = new AuthorNoteStorage(this.domainContext);
-    this.persona = new PersonaStorage(this.domainContext);
-    this.preset = new PresetStorage(this.domainContext);
-    this.lorebook = new LorebookStorage(this.domainContext);
-    this.module = new ModuleStorage(this.domainContext);
-    this.prompt = new PromptStorage(this.domainContext);
-    this.script = new ScriptStorage(this.domainContext);
-    this.pluginCustomStorage = new PluginCustomStorage(this.domainContext);
-    this.setting = new SettingStorage(this.domainContext);
+    this.chat = bindChatDomain(new ChatStorage(this.domainContext, chatReaders));
+    this.message = bindMessageDomain(new MessageStorage(this.domainContext));
+    this.branch = bindBranchDomain(new BranchStorage(this.domainContext));
+    this.plugin = bindPluginDomain(new PluginStorage(this.domainContext));
+    this.character = bindCharacterDomain(new CharacterStorage(this.domainContext));
+    this.group = bindGroupDomain(new GroupStorage(this.domainContext));
+    this.authorNote = bindAuthorNoteDomain(new AuthorNoteStorage(this.domainContext));
+    this.persona = bindPersonaDomain(new PersonaStorage(this.domainContext));
+    this.preset = bindPresetDomain(new PresetStorage(this.domainContext));
+    this.lorebook = bindLorebookDomain(new LorebookStorage(this.domainContext));
+    this.module = bindModuleDomain(new ModuleStorage(this.domainContext));
+    this.prompt = bindPromptDomain(new PromptStorage(this.domainContext));
+    this.script = bindScriptDomain(new ScriptStorage(this.domainContext));
+    this.pluginCustomStorage = bindPluginCustomStorageDomain(
+      new PluginCustomStorage(this.domainContext),
+    );
+    this.setting = bindSettingDomain(new SettingStorage(this.domainContext));
     this.coldStorage = new ColdStorage(this.domainContext);
     this.restore = new RestoreStorage(() => this.restoreOps());
     this.assetCatalog = new AssetCatalogStorage(this.domainContext);

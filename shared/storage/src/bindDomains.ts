@@ -1,4 +1,4 @@
-import type { ISqlStorage } from "../../../shared/storage/src/sqlStorage.ts";
+import type { ISqlStorage } from "./sqlStorage.ts";
 
 /**
  * Wraps `ISqlStorage["setting"]` as a plain own-property object so object

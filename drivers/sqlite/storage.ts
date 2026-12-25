@@ -48,7 +48,7 @@ import {
   bindPersonaDomain,
   bindPresetDomain,
   bindSettingDomain,
-} from "./kysely/bindDomains.ts";
+} from "../../shared/storage/src/bindDomains.ts";
 import {
   bindAuthorNoteDomain,
   bindBranchDomain,
@@ -57,7 +57,7 @@ import {
   bindPluginDomain,
   bindPromptDomain,
   bindScriptDomain,
-} from "./kysely/bindExtraDomains.ts";
+} from "../../shared/storage/src/bindExtraDomains.ts";
 import { createSqliteKysely } from "./kysely/kyselyAdapter.ts";
 import type { SqliteWriteBatchController } from "./kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "./kysely/type.ts";
