@@ -260,7 +260,7 @@ export async function readCachedActiveChatMessagePage(
   const windowKey = needsFullHistory ? "full" : `page:${pageLimit}`;
   const keyChatId = chatId ?? "";
   const page = await messagesQueryCache.get(`${keyChatId}:${windowKey}`, {
-    tags: [`chat:${keyChatId}`, `message:${keyChatId}`, `branch:${keyChatId}`],
+    tags: [`message:${keyChatId}`, `branch:${keyChatId}`],
     load: () => readActiveChatMessagePage(chatId, needsFullHistory, pageLimit),
   });
   return { chatId, page };

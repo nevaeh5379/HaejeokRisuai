@@ -1,4 +1,4 @@
-import type { ISqlStorage } from "../../../shared/storage/src/sqlStorage.ts";
+import type { ISqlStorage } from "./sqlStorage.ts";
 
 /**
  * Wraps `ISqlStorage["setting"]` as a plain own-property object so object
@@ -22,6 +22,49 @@ export function bindSettingDomain(
 }
 
 /**
+ * Shared contract for ordered entity domains with an active selection pointer.
+ * 활성 선택 포인터를 가진 정렬 엔티티 도메인의 공통 계약.
+ */
+interface ActiveOrderedDomain<TEntity, TPatch> {
+  ref(id: string): TEntity;
+  load(id: string): Promise<TEntity>;
+  update(id: string, patch: TPatch): Promise<void>;
+  create(name: string): Promise<TEntity>;
+  delete(id: string): Promise<void>;
+  count(): Promise<number>;
+  move(id: string, position: number): Promise<void>;
+  active: {
+    get(): Promise<TEntity | null>;
+    set(id: string): Promise<void>;
+  };
+}
+
+/**
+ * Wraps the shared methods of an active-ordered entity domain as own properties.
+ * 활성 선택 포인터를 가진 정렬 엔티티 도메인의 공통 메서드를 자체 속성으로 감싼다.
+ *
+ * @param domain - Ordered entity domain instance. 정렬 엔티티 도메인 인스턴스.
+ * @returns Spread-safe shared domain methods. 스프레드 안전 공통 도메인 메서드 객체.
+ */
+function bindActiveOrderedDomain<TEntity, TPatch>(
+  domain: ActiveOrderedDomain<TEntity, TPatch>,
+): ActiveOrderedDomain<TEntity, TPatch> {
+  return {
+    ref: (id) => domain.ref(id),
+    load: (id) => domain.load(id),
+    update: (id, patch) => domain.update(id, patch),
+    create: (name) => domain.create(name),
+    delete: (id) => domain.delete(id),
+    count: () => domain.count(),
+    move: (id, position) => domain.move(id, position),
+    active: {
+      get: () => domain.active.get(),
+      set: (id) => domain.active.set(id),
+    },
+  };
+}
+
+/**
  * Wraps `ISqlStorage["preset"]` as a plain own-property object so object
  * spread (`{ ...storage.preset }`) preserves every method.
  * 객체 스프레드(`{ ...storage.preset }`) 시 모든 메서드가 유지되도록
@@ -34,19 +77,9 @@ export function bindPresetDomain(
   domain: ISqlStorage["preset"],
 ): ISqlStorage["preset"] {
   return {
-    ref: (id) => domain.ref(id),
-    load: (id) => domain.load(id),
+    ...bindActiveOrderedDomain(domain),
     read: (id, ...keys) => domain.read(id, ...keys),
-    update: (id, patch) => domain.update(id, patch),
-    create: (name) => domain.create(name),
-    delete: (id) => domain.delete(id),
-    count: () => domain.count(),
     list: (options, ...keys) => domain.list(options, ...keys),
-    move: (id, position) => domain.move(id, position),
-    active: {
-      get: () => domain.active.get(),
-      set: (id) => domain.active.set(id),
-    },
   };
 }
 
@@ -185,19 +218,9 @@ export function bindPersonaDomain(
   domain: ISqlStorage["persona"],
 ): ISqlStorage["persona"] {
   return {
-    ref: (id) => domain.ref(id),
-    load: (id) => domain.load(id),
+    ...bindActiveOrderedDomain(domain),
     read: (id) => domain.read(id),
-    update: (id, patch) => domain.update(id, patch),
-    create: (name) => domain.create(name),
-    delete: (id) => domain.delete(id),
-    count: () => domain.count(),
     list: (options, ...keys) => domain.list(options, ...keys),
-    move: (id, position) => domain.move(id, position),
-    active: {
-      get: () => domain.active.get(),
-      set: (id) => domain.active.set(id),
-    },
   };
 }
 

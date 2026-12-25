@@ -50,7 +50,9 @@ import {
 } from "./illustrationSchemas";
 import {
   illustrationReader,
+  readTargetMessage,
   resolveTarget,
+  resolveTargetIllustrationSettings,
   update,
   type IllustrationChat,
   type ResolvedIllustrationTarget,
@@ -109,11 +111,13 @@ async function getSettings(
   if (!settings.useChatIllustrations) {
     throw new Error("Chat illustrations are disabled");
   }
-  const resolved = existing ?? (await resolveTarget(target));
-  if (!resolved) throw new Error("The illustration chat was removed");
+  const resolvedChar = existing
+    ? { illustration: existing.char.illustration }
+    : await resolveTargetIllustrationSettings(storage, target);
+  if (!resolvedChar) throw new Error("The illustration chat was removed");
   return resolveIllustrationSettings(
     settings.illustration,
-    resolved.char.illustration,
+    resolvedChar.illustration,
   );
 }
 
@@ -855,10 +859,11 @@ function isRefreshDirty(refresh: { dirty: boolean }): boolean {
 export async function refreshServerIllustration(
   target: IllustrationTarget,
 ): Promise<void> {
-  const resolved = await resolveTarget(target);
-  const item = resolved?.chat.message
-    .find((message) => message.chatId === target.messageId)
-    ?.illustrations?.find((entry) => entry.id === target.illustrationId);
+  const storage = await getSqlStorage();
+  const located = await readTargetMessage(storage, target);
+  const item = located?.message.illustrations?.find(
+    (entry) => entry.id === target.illustrationId,
+  );
   if (item?.executor !== "server") return Promise.resolve();
   const key = illustrationJobKey(target);
   const pending = progressRefreshes.get(key);
@@ -895,10 +900,9 @@ function isTargetPending(target: IllustrationTarget): boolean {
 async function locateRecoverSlot(
   target: IllustrationTarget,
 ): Promise<{ message: Message; item: Illustration } | null> {
-  const resolved = await resolveTarget(target);
-  const message = resolved?.chat.message.find(
-    (entry) => entry.chatId === target.messageId,
-  );
+  const storage = await getSqlStorage();
+  const located = await readTargetMessage(storage, target);
+  const message = located?.message;
   const item = message?.illustrations?.find(
     (entry) => entry.id === target.illustrationId,
   );

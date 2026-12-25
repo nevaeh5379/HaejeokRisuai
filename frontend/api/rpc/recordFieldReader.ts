@@ -34,6 +34,23 @@ interface PendingRecordBatch {
   waiters: RecordWaiter[];
 }
 
+/** Active `(domain, id)` RPC batch whose response has not settled yet. */
+interface InFlightRecordBatch {
+  readonly domain: RecordDomain;
+  readonly fields: ReadonlySet<string>;
+  readonly promise: Promise<JsonObject | null>;
+  invalidated: boolean;
+}
+
+/** Split of missing keys into keys covered by active RPCs and keys still needing a fetch. */
+interface InFlightMatch {
+  readonly waitList: Array<{
+    readonly promise: Promise<JsonObject | null>;
+    readonly keys: string[];
+  }>;
+  readonly uncachedKeys: string[];
+}
+
 /** Cached fields plus missing keys for one batched record read. */
 interface RecordReadPlan {
   batchKey: string;
@@ -68,6 +85,7 @@ interface RecordSettle {
 export class RecordFieldBatchReader {
   private readonly recordFieldCache = new Map<string, RecordFieldCacheEntry>();
   private readonly pendingRecordReads = new Map<string, PendingRecordBatch>();
+  private readonly inFlightBatches = new Map<string, Set<InFlightRecordBatch>>();
   private recordBatchScheduled = false;
   private readonly readRecord: RecordRead;
 
@@ -105,18 +123,18 @@ export class RecordFieldBatchReader {
     if (plan.missingKeys.length === 0) {
       return Promise.resolve(plan.cachedResult);
     }
-    return new Promise<JsonObject>((resolve, reject) => {
-      this.addWaiter(plan, {
-        resolve: (fetched) => resolve({ ...plan.cachedResult, ...fetched }),
-        reject,
-      });
-      this.scheduleFlush();
-    });
+    const inFlightMatch = this.matchInFlight(batchKey, plan.missingKeys);
+    if (inFlightMatch.waitList.length === 0) {
+      return this.enqueueMissing(plan);
+    }
+    return this.joinInFlightAndMissing(plan, inFlightMatch);
   }
 
   /**
-   * Evicts field cache entries belonging to one root domain.
-   * 하나의 루트 도메인에 속한 필드 캐시 항목을 제거함.
+   * Evicts field cache entries and detaches in-flight batches belonging to one
+   * root domain so subsequent reads never attach to stale responses.
+   * 하나의 루트 도메인에 속한 필드 캐시 항목을 제거하고 진행 중 배치를
+   * 분리하여 후속 읽기가 오래된 응답에 합류하지 않도록 함.
    *
    * @param root - Root domain name. 루트 도메인 이름.
    */
@@ -126,27 +144,50 @@ export class RecordFieldBatchReader {
         this.recordFieldCache.delete(key);
       }
     }
-  }
-
-  /** Clears the whole per-record field cache. */
-  clearCache(): void {
-    this.recordFieldCache.clear();
+    for (const [key, batches] of this.inFlightBatches) {
+      for (const batch of batches) {
+        if (batch.domain === root) {
+          batch.invalidated = true;
+          batches.delete(batch);
+        }
+      }
+      if (batches.size === 0) {
+        this.inFlightBatches.delete(key);
+      }
+    }
   }
 
   /**
-   * Drops patched fields from one record's field cache entry before the
-   * mutation RPC is sent.
-   * 변이 RPC 전송 전에 하나의 레코드 필드 캐시 항목에서 패치된 필드를 제거함.
+   * Clears the whole per-record field cache and detaches all in-flight batches.
+   * 전체 레코드별 필드 캐시를 비우고 모든 진행 중 배치를 분리함.
+   */
+  clearCache(): void {
+    this.recordFieldCache.clear();
+    for (const batches of this.inFlightBatches.values()) {
+      for (const batch of batches) {
+        batch.invalidated = true;
+      }
+    }
+    this.inFlightBatches.clear();
+  }
+
+  /**
+   * Drops patched fields from one record's field cache entry and detaches any
+   * overlapping in-flight batches before the mutation RPC is sent.
+   * 변이 RPC 전송 전에 하나의 레코드 필드 캐시 항목에서 패치된 필드를
+   * 제거하고 겹치는 진행 중 배치를 분리함.
    *
    * @param cacheKey - Record cache key. 레코드 캐시 키.
    * @param keys - Patched field names. 패치된 필드 이름 목록.
    */
   removeFields(cacheKey: string, keys: readonly string[]): void {
     const entry = this.recordFieldCache.get(cacheKey);
-    if (!entry) return;
-    for (const key of keys) {
-      entry.fields.delete(key);
+    if (entry) {
+      for (const key of keys) {
+        entry.fields.delete(key);
+      }
     }
+    this.detachOverlappingInFlight(cacheKey, keys);
   }
 
   /**
@@ -254,35 +295,165 @@ export class RecordFieldBatchReader {
     }
   }
 
+  /**
+   * Queues missing keys into the current microtask batch and merges them with
+   * any already-cached fields.
+   * 누락된 키를 현재 마이크로태스크 배치에 등록하고 이미 캐시된 필드와 병합함.
+   */
+  private enqueueMissing(plan: RecordReadPlan): Promise<JsonObject> {
+    return new Promise<JsonObject>((resolve, reject) => {
+      this.addWaiter(plan, {
+        resolve: (fetched) => resolve({ ...plan.cachedResult, ...fetched }),
+        reject,
+      });
+      this.scheduleFlush();
+    });
+  }
+
+  /**
+   * Matches missing keys against active in-flight batches for the same record.
+   * 동일 레코드의 진행 중 배치와 누락된 키를 매칭함.
+   */
+  private matchInFlight(
+    batchKey: string,
+    missingKeys: readonly string[],
+  ): InFlightMatch {
+    const activeBatches = this.inFlightBatches.get(batchKey);
+    if (!activeBatches || activeBatches.size === 0) {
+      return { waitList: [], uncachedKeys: [...missingKeys] };
+    }
+    const grouped = new Map<Promise<JsonObject | null>, string[]>();
+    const uncachedKeys: string[] = [];
+    for (const key of missingKeys) {
+      const owner = findInFlightOwner(activeBatches, key);
+      if (!owner) {
+        uncachedKeys.push(key);
+        continue;
+      }
+      const bucket = grouped.get(owner.promise);
+      if (bucket) {
+        bucket.push(key);
+      } else {
+        grouped.set(owner.promise, [key]);
+      }
+    }
+    const waitList = [...grouped.entries()].map(([promise, keys]) => ({
+      promise,
+      keys,
+    }));
+    return { waitList, uncachedKeys };
+  }
+
+  /**
+   * Awaits matched in-flight batches and optionally fetches any remaining
+   * uncached keys in a new microtask batch, then merges all slices.
+   * 매칭된 진행 중 배치를 기다리고 남은 미캐시 키만 새 마이크로태스크 배치로
+   * 조회한 뒤 모든 조각을 병합함.
+   */
+  private async joinInFlightAndMissing(
+    plan: RecordReadPlan,
+    match: InFlightMatch,
+  ): Promise<JsonObject> {
+    const pendingParts: Promise<JsonObject>[] = match.waitList.map(
+      async ({ promise, keys }) => sliceFields(await promise, keys),
+    );
+    if (match.uncachedKeys.length > 0) {
+      pendingParts.push(
+        this.enqueueMissing({
+          ...plan,
+          cachedResult: {},
+          missingKeys: match.uncachedKeys,
+        }),
+      );
+    }
+    const parts = await Promise.all(pendingParts);
+    const merged: JsonObject = { ...plan.cachedResult };
+    for (const part of parts) {
+      for (const [key, value] of Object.entries(part)) {
+        merged[key] = value;
+      }
+    }
+    return merged;
+  }
+
+  /**
+   * Detaches in-flight batches whose requested fields overlap with patched keys.
+   * 패치된 키와 요청 필드가 겹치는 진행 중 배치를 분리함.
+   */
+  private detachOverlappingInFlight(
+    cacheKey: string,
+    keys: readonly string[],
+  ): void {
+    const batches = this.inFlightBatches.get(cacheKey);
+    if (!batches) return;
+    for (const batch of batches) {
+      if (keys.some((key) => batch.fields.has(key))) {
+        batch.invalidated = true;
+        batches.delete(batch);
+      }
+    }
+    if (batches.size === 0) {
+      this.inFlightBatches.delete(cacheKey);
+    }
+  }
+
   /** Sends one union-field RPC for a pending batch. */
   private flushBatch(batch: PendingRecordBatch): void {
     const mergedFields = [...batch.fields].sort((a, b) => a.localeCompare(b));
     const cacheKey = `${batch.domain}:${batch.id}`;
-    void this.readRecord(batch.domain, batch.id, mergedFields).then(
-      (fullRecord) =>
-        this.settleSuccess(cacheKey, batch, mergedFields, fullRecord),
+    const rpcPromise = this.readRecord(batch.domain, batch.id, mergedFields)
+      .then((fullRecord) => asJsonObject(fullRecord));
+    const inFlight: InFlightRecordBatch = {
+      domain: batch.domain,
+      fields: new Set(mergedFields),
+      promise: rpcPromise,
+      invalidated: false,
+    };
+    this.trackInFlight(cacheKey, inFlight);
+
+    void rpcPromise.then(
+      (record) => {
+        this.untrackInFlight(cacheKey, inFlight);
+        if (record && !inFlight.invalidated) {
+          this.mergeCache(cacheKey, batch.domain, mergedFields, record);
+        }
+        this.settleSuccess(batch, record);
+      },
       (error) => {
+        this.untrackInFlight(cacheKey, inFlight);
         this.settleError(batch, error);
       },
     );
   }
 
+  /** Registers an active in-flight batch for `cacheKey`. */
+  private trackInFlight(cacheKey: string, batch: InFlightRecordBatch): void {
+    let set = this.inFlightBatches.get(cacheKey);
+    if (!set) {
+      set = new Set<InFlightRecordBatch>();
+      this.inFlightBatches.set(cacheKey, set);
+    }
+    set.add(batch);
+  }
+
+  /** Removes a settled in-flight batch from `cacheKey`. */
+  private untrackInFlight(cacheKey: string, batch: InFlightRecordBatch): void {
+    const set = this.inFlightBatches.get(cacheKey);
+    if (!set) return;
+    set.delete(batch);
+    if (set.size === 0) {
+      this.inFlightBatches.delete(cacheKey);
+    }
+  }
+
   /**
-   * Merges a successful record response into the field cache and slices each
-   * waiter's requested keys.
-   * 성공한 레코드 응답을 필드 캐시에 병합하고 각 대기자가 요청한 키만 잘라
-   * 전달함.
+   * Resolves each waiter with its requested slice of a successful record response.
+   * 성공한 레코드 응답에서 각 대기자가 요청한 키만 잘라 전달함.
    */
   private settleSuccess(
-    cacheKey: string,
     batch: PendingRecordBatch,
-    mergedFields: string[],
-    fullRecord: JsonValue | undefined,
+    record: JsonObject | null,
   ): void {
-    const record = asJsonObject(fullRecord);
-    if (record) {
-      this.mergeCache(cacheKey, batch.domain, mergedFields, record);
-    }
     for (const waiter of batch.waiters) {
       waiter.resolve(sliceFields(record, waiter.keys));
     }
@@ -336,6 +507,26 @@ export class RecordFieldBatchReader {
     this.recordFieldCache.set(cacheKey, fresh);
     return fresh;
   }
+}
+
+/**
+ * Finds a non-invalidated in-flight batch that is already fetching `key`.
+ * 이미 `key`를 조회 중이며 무효화되지 않은 진행 중 배치를 찾음.
+ *
+ * @param batches - Active batches for one record. 하나의 레코드에 대한 진행 중 배치 집합.
+ * @param key - Target field name. 대상 필드 이름.
+ * @returns Matching batch or undefined. 일치하는 배치 또는 undefined.
+ */
+function findInFlightOwner(
+  batches: ReadonlySet<InFlightRecordBatch>,
+  key: string,
+): InFlightRecordBatch | undefined {
+  for (const batch of batches) {
+    if (!batch.invalidated && batch.fields.has(key)) {
+      return batch;
+    }
+  }
+  return undefined;
 }
 
 /**

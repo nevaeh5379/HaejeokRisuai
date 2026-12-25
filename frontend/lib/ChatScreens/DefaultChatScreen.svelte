@@ -138,7 +138,7 @@
   let requiresFullHistory = $derived(fullHistoryRequested || readingFromBeginning || !Number.isFinite(loadPages));
   let requestedMessageLimit = $derived(Number.isFinite(loadPages) ? Math.max(1, Math.floor(loadPages)) : 1);
   const messagesQuery = createSqlQuery({
-    domains: ["message", "chat", "branch"],
+    domains: ["message", "branch"],
     query: () => readCachedActiveChatMessagePage(activeSelection.chatId, requiresFullHistory, requestedMessageLimit),
   });
   let messagesReady = $derived(messagesQuery.data?.chatId === activeSelection.chatId);
@@ -655,7 +655,7 @@
 </script>
 
 <div
-  class="w-full h-full relative"
+  class="w-full h-full relative cursor-auto"
   style={customStyle}
   role="button"
   tabindex="0"

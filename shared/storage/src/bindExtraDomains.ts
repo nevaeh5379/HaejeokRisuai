@@ -1,7 +1,4 @@
-import type {
-  IPluginStorage,
-  ISqlStorage,
-} from "../../../shared/storage/src/sqlStorage.ts";
+import type { IPluginStorage, ISqlStorage } from "./sqlStorage.ts";
 
 /**
  * Wraps `ISqlStorage["authorNote"]` as a plain own-property object so object

@@ -12,6 +12,13 @@ import type {
 } from "../../../shared/storage/src/sqlStorage.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
 import { messageSchema } from "../../common/domainSchemas.ts";
+import type {
+  MessageAttributeRow,
+  MessageGenerationRow,
+  MessagePromptInfoRow,
+  MessagePromptItemRow,
+  MessagePromptToggleRow,
+} from "../../common/relationalRows.ts";
 import { rebuildMessage } from "../codecs/relationalCodec.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
@@ -67,11 +74,11 @@ type MessageRelationRow = { chat_id: string; message_id: string };
 
 /** Message relation rows loaded for one hydration pass. 단일 하이드레이션용으로 로드한 메시지 관계 행. */
 type HydrationRelations = {
-  attributes: readonly MessageRelationRow[];
-  generations: readonly MessageRelationRow[];
-  promptInfos: readonly MessageRelationRow[];
-  promptToggles: readonly MessageRelationRow[];
-  promptItems: readonly MessageRelationRow[];
+  attributes: readonly MessageAttributeRow[];
+  generations: readonly MessageGenerationRow[];
+  promptInfos: readonly MessagePromptInfoRow[];
+  promptToggles: readonly MessagePromptToggleRow[];
+  promptItems: readonly MessagePromptItemRow[];
 };
 
 /** Groups rows by chat/message key, preserving row order. 행 순서를 유지하며 채팅·메시지 키별로 묶는다. */
@@ -120,10 +127,10 @@ async function loadFullMessageRelations(
   chatIds: readonly string[],
   ids: readonly string[],
 ) {
-  const generations: MessageRelationRow[] = [];
-  const promptInfos: MessageRelationRow[] = [];
-  const promptToggles: MessageRelationRow[] = [];
-  const promptItems: MessageRelationRow[] = [];
+  const generations: MessageGenerationRow[] = [];
+  const promptInfos: MessagePromptInfoRow[] = [];
+  const promptToggles: MessagePromptToggleRow[] = [];
+  const promptItems: MessagePromptItemRow[] = [];
 
   await forEachBoundedMessageKeyChunk(chatIds, ids, async (chatChunk, idChunk) => {
     const [gens, infos, toggles, items] = await Promise.all([
@@ -181,7 +188,7 @@ async function loadMessageRelations(
   };
 
   if (mode === "graph") {
-    const generations: MessageRelationRow[] = [];
+    const generations: MessageGenerationRow[] = [];
     await forEachBoundedMessageKeyChunk(chatIds, ids, async (chatChunk, idChunk) => {
       const part = await trx
         .selectFrom("chat.message_generation")
@@ -194,7 +201,7 @@ async function loadMessageRelations(
     return { ...empty, generations };
   }
 
-  const attributes: MessageRelationRow[] = [];
+  const attributes: MessageAttributeRow[] = [];
   await forEachBoundedMessageKeyChunk(chatIds, ids, async (chatChunk, idChunk) => {
     const part = await trx
       .selectFrom("chat.message_attributes")
