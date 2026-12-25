@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import {
   describeSqlStorage,
   withSqlStorage,
-  type StorageDriver,
+  type StorageTestDriver,
 } from "./helpers/storageDrivers.ts";
 import {
   getSqlStorage,
@@ -16,7 +16,7 @@ import {
  * @param driver - Storage driver under test. 테스트 대상 스토리지 드라이버.
  */
 async function verifyWrappedDomainMethodsCallable(
-  driver: StorageDriver,
+  driver: StorageTestDriver,
 ): Promise<void> {
   await withSqlStorage(driver, async (storage) => {
     setSqlStorageForTesting(storage);
