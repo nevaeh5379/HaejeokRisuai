@@ -1,6 +1,6 @@
 <script lang="ts">
     import { v4 } from "uuid";
-    import { selectedCharID, MobileSideBar, alertStore, openPersonaList, openPresetList } from 'src/ts/core/stores.svelte';
+    import { MobileSideBar, alertStore, openPersonaList, openPresetList } from 'src/ts/core/stores.svelte';
 
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -249,10 +249,10 @@
         await sql.chat.update(chat.id, { name: newName.trim() });
     }
 
-    async function handleDuplicateChat(chatIndex: number) {
+    async function handleDuplicateChat(chat: SqlChatListItem) {
         activeActionChat = null;
-        if (!activeSelection.chaId) return;
-        const duplicated = await duplicateChat($selectedCharID, chatIndex);
+        if (!activeSelection.chaId || !chat.id) return;
+        const duplicated = await duplicateChat(activeSelection.chaId, chat.id);
         if (duplicated) {
             alertNormal("Chat duplicated");
         }
@@ -742,7 +742,7 @@
                     <button
                         onclick={() => {
                             if (activeActionChat) {
-                                void handleDuplicateChat(activeActionChat.index);
+                                void handleDuplicateChat(activeActionChat.chat);
                             }
                         }}
                         class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-darkbutton text-textcolor text-xs font-semibold transition-colors"

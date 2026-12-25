@@ -316,37 +316,65 @@ function buildDuplicatePatch(sourceFields: ChatFields) {
 }
 
 /**
+ * Resolves the target SQL position for a duplicated chat.
+ * 복제된 채팅의 대상 SQL 위치를 계산함.
+ *
+ * @param sourcePosition - Position of the source chat. 원본 채팅의 위치.
+ * @param options - Duplication options (`selectNew`, `insertIndex`). 복제 옵션 (`selectNew`, `insertIndex`).
+ * @returns Non-negative insert position for `sql.chat.create`. `sql.chat.create`에 전달할 0 이상의 삽입 위치.
+ */
+function resolveDuplicateInsertPosition(
+  sourcePosition: number,
+  options: { selectNew?: boolean; insertIndex?: number },
+): number {
+  const position =
+    options.insertIndex ?? (options.selectNew ? 0 : sourcePosition + 1);
+  return Math.max(0, position);
+}
+
+/**
+ * Checks whether an error indicates that a requested chat ID does not exist.
+ * 요청한 채팅 ID가 존재하지 않음을 나타내는 오류인지 확인함.
+ *
+ * @param error - Caught error value. 포착된 오류 값.
+ * @returns `true` if the error is a chat-not-found error. 채팅 미존재 오류이면 `true`.
+ */
+function isChatNotFoundError(error: unknown): boolean {
+  return error instanceof Error && /(^|: )Chat not found:/.test(error.message);
+}
+
+/**
  * Duplicates a chat (including all messages and metadata) in SQL storage.
+ * SQL 스토리지에서 채팅(모든 메시지와 메타데이터 포함)을 복제함.
+ *
+ * @param characterId - ID of the character owning the chat. 채팅을 소유한 캐릭터의 ID.
+ * @param chatId - ID of the chat to duplicate. 복제할 채팅의 ID.
+ * @param options - Optional duplication settings (`selectNew`, `insertIndex`). 선택적 복제 옵션 (`selectNew`, `insertIndex`).
+ * @returns The newly created chat fields, or `null` if the character or chat was not found. 새로 생성된 채팅 필드 또는 캐릭터/채팅을 찾지 못한 경우 `null`.
  */
 export async function duplicateChat(
-  characterIndex: number,
-  chatIndex: number,
-  options: { selectNew?: boolean } = {},
+  characterId: string,
+  chatId: string,
+  options: { selectNew?: boolean; insertIndex?: number } = {},
 ): Promise<ChatFields | null> {
+  if (!characterId || !chatId) return null;
+
   const sql = await getSqlStorage();
-  const characterCount = await sql.character.count();
-  const characters = await sql.character.list({
-    offset: 0,
-    limit: characterCount,
-  });
-  const item = characters.find((_, index) => index === characterIndex);
-  if (!item) return null;
+  let sourceFields: ChatFields;
+  try {
+    sourceFields = await sql.chat.read(chatId, ...CHAT_READ_KEYS);
+  } catch (error) {
+    if (isChatNotFoundError(error)) return null;
+    throw error;
+  }
+  if (sourceFields.characterId !== characterId) return null;
 
-  const chatRefs = await sql.chat.list(item.chaId, {
-    offset: chatIndex,
-    limit: 1,
-  });
-  const sourceRef = chatRefs.find((_, index) => index === chatIndex);
-  if (!sourceRef) return null;
-
-  const [sourceFields, sourceMessages] = await Promise.all([
-    sql.chat.read(sourceRef.id, ...CHAT_READ_KEYS),
-    sql.message.list(sourceRef.id, { mode: "full" }),
-  ]);
+  const sourceMessages = await sql.message.list(chatId, { mode: "full" });
 
   const created = await sql.chat.create(
-    item.chaId,
+    characterId,
     `${sourceFields.name || "Chat"} (Copy)`,
+    resolveDuplicateInsertPosition(sourceFields.position, options),
   );
   await sql.chat.update(created.id, buildDuplicatePatch(sourceFields));
 
@@ -354,9 +382,9 @@ export async function duplicateChat(
     ...safeStructuredClone(msg),
     chatId: v4(),
   }));
-  await persistNewChatMessages(item.chaId, created.id, clonedMessages);
+  await persistNewChatMessages(characterId, created.id, clonedMessages);
 
-  if (activeSelection.chaId === item.chaId && options.selectNew) {
+  if (activeSelection.chaId === characterId && options.selectNew) {
     selectChat(created.id);
   }
 
