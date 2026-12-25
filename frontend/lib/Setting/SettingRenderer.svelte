@@ -159,6 +159,17 @@
         modelInfo: effectiveModelInfo,
         subModelInfo: effectiveSubModelInfo,
     });
+
+    let queryError = $derived(settingsQuery.error ?? presetQuery.error);
+
+    /**
+     * Retries any initial settings or preset SQL query that failed.
+     * 실패한 초기 설정 또는 프리셋 SQL 쿼리를 다시 시도함.
+     */
+    function retryLoadSettings(): void {
+        if (settingsQuery.error) settingsQuery.refresh();
+        if (presetQuery.error) presetQuery.refresh();
+    }
 </script>
 
 {#if settingsQuery.data && presetQuery.data}
@@ -174,4 +185,20 @@
             {/if}
         {/if}
     {/each}
+{:else if queryError}
+    <div
+        class="mt-2 flex flex-col gap-2 rounded-md border border-draculared/40 bg-darkbg p-3 text-sm"
+        role="alert"
+    >
+        <p class="text-draculared">
+            {queryError.message || "Failed to load settings."}
+        </p>
+        <button
+            type="button"
+            class="self-start rounded-md border border-darkborderc px-3 py-1 text-xs text-textcolor hover:border-selected"
+            onclick={retryLoadSettings}
+        >
+            Retry
+        </button>
+    </div>
 {/if}
