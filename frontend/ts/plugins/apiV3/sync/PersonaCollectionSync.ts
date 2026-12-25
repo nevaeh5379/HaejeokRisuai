@@ -1,7 +1,8 @@
 import type { RisuPersona } from "@risuai/protocol/domain/legacy/persona.ts";
-import type {
-  PersonaFields,
-  PersonaUpdate,
+import {
+  PERSONA_DATA_KEYS,
+  type PersonaFields,
+  type PersonaUpdate,
 } from "@risuai/protocol/domain/persona.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { fromLegacyPersona, toLegacyPersona } from "../../legacyObjects";
@@ -9,17 +10,6 @@ import {
   LegacyCollectionSync,
   type LegacyCollectionSyncOptions,
 } from "./LegacyCollectionSync";
-
-const PLUGIN_PERSONA_KEYS = [
-  "name",
-  "icon",
-  "personaPrompt",
-  "note",
-  "largePortrait",
-  "embeddedModule",
-] as const satisfies readonly (keyof RisuPersona & keyof PersonaUpdate)[];
-
-const PERSONA_LIST_LIMIT = 1000;
 
 /**
  * Legacy Plugin V3 collection synchronizer for user personas.
@@ -35,7 +25,7 @@ export class PersonaCollectionSync extends LegacyCollectionSync<
   PersonaFields,
   PersonaUpdate
 > {
-  protected readonly patchKeys = PLUGIN_PERSONA_KEYS;
+  protected readonly patchKeys = PERSONA_DATA_KEYS;
 
   constructor(options?: LegacyCollectionSyncOptions) {
     super("persona", options);
@@ -47,9 +37,11 @@ export class PersonaCollectionSync extends LegacyCollectionSync<
 
   protected async loadExisting(): Promise<PersonaFields[]> {
     const storage = await getSqlStorage();
+    const count = await storage.persona.count();
+    if (count === 0) return [];
     return await storage.persona.list(
-      { offset: 0, limit: PERSONA_LIST_LIMIT },
-      ...PLUGIN_PERSONA_KEYS,
+      { offset: 0, limit: count },
+      ...PERSONA_DATA_KEYS,
     );
   }
 

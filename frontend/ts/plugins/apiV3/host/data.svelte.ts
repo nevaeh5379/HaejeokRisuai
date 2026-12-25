@@ -27,7 +27,10 @@ import type {
   PluginScript,
   PluginStorageValue,
 } from "@risuai/protocol/domain/pluginTypes.ts";
-import type { PersonaFields } from "@risuai/protocol/domain/persona.ts";
+import {
+  PERSONA_DATA_KEYS,
+  type PersonaFields,
+} from "@risuai/protocol/domain/persona.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import {
   toLegacyCharacterSnapshot,
@@ -59,20 +62,22 @@ const personaCollectionSync = new PersonaCollectionSync();
 
 type SnapshotTarget = number | string;
 
-async function loadActivePersonaFromStorage(
+/**
+ * Loads every persona in position order with all legacy-visible fields.
+ * 위치 순으로 모든 페르소나를 레거시에 노출되는 모든 필드와 함께 불러옴.
+ *
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
+ * @returns All persona records. 전체 페르소나 레코드.
+ */
+async function listPersonaSnapshots(
   storage: ISqlStorage,
-): Promise<PersonaFields | null> {
-  const active = await storage.persona.active.get();
-  if (active) return active.get();
-  const first = await storage.persona.list(
-    { offset: 0, limit: 1 },
-    "name",
-    "icon",
-    "personaPrompt",
-    "note",
-    "largePortrait",
+): Promise<PersonaFields[]> {
+  const count = await storage.persona.count();
+  if (count === 0) return [];
+  return await storage.persona.list(
+    { offset: 0, limit: count },
+    ...PERSONA_DATA_KEYS,
   );
-  return first[0] ?? null;
 }
 
 async function readActivePresetField<K extends keyof PresetFields>(
@@ -504,12 +509,16 @@ async function readSpecialDatabaseEntry(
     case "enabledModules":
       return { enabledModules: (await storage.setting.get(key)) ?? [] };
     case "personas": {
-      const active = await loadActivePersonaFromStorage(storage);
-      return { personas: active ? [toLegacyPersona(active)] : [] };
+      const personas = await listPersonaSnapshots(storage);
+      return { personas: personas.map((persona) => toLegacyPersona(persona)) };
     }
     case "selectedPersona": {
-      const active = await loadActivePersonaFromStorage(storage);
-      return { selectedPersona: active?.position ?? 0 };
+      const personas = await listPersonaSnapshots(storage);
+      const active = await storage.persona.active.get();
+      const activeIndex = active
+        ? personas.findIndex((persona) => persona.id === active.id)
+        : -1;
+      return { selectedPersona: activeIndex >= 0 ? activeIndex : 0 };
     }
     case "pluginCustomStorage":
       return { pluginCustomStorage: await loadPluginCustomStorageMap(storage) };
