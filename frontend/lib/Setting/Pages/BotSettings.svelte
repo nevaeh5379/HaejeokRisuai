@@ -12,6 +12,7 @@
     import { KeyIcon } from "@lucide/svelte";
     import ModelBrowser from "src/lib/UI/Model/ModelBrowser.svelte";
     import { getModelInfo, LLMFlags, LLMProvider } from "src/ts/model/modellist";
+    import { createCustomModelsQuery } from "src/ts/model/customModelsQuery.svelte";
     import { resolveClaudeThinkingType } from "src/ts/model/types";
     import BotSettingsProviderPanel from "./BotSettingsProviderPanel.svelte";
     import BotSettingsParametersSection from "./BotSettingsParametersSection.svelte";
@@ -341,8 +342,9 @@
             if (targetModelTab !== 'provider') providerModelRole = targetModelTab
         }
     })
-    let modelInfo = $derived(getModelInfo(activePreset.aiModel))
-    let subModelInfo = $derived(getModelInfo(activePreset.subModel))
+    const customModelsQuery = createCustomModelsQuery()
+    let modelInfo = $derived(getModelInfo(activePreset.aiModel, { customModels: customModelsQuery.data }))
+    let subModelInfo = $derived(getModelInfo(activePreset.subModel, { customModels: customModelsQuery.data }))
     let configuredModelIds = $derived(collectConfiguredModelIds(
         activePreset.aiModel,
         activePreset.subModel,

@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
-  import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { createCustomModelsQuery } from "src/ts/model/customModelsQuery.svelte";
   import { getHordeModels } from "src/ts/horde/getModels";
   import Accordion from "./Accordion.svelte";
   import * as m from "src/paraglide/messages";
@@ -33,15 +31,8 @@
 
   let openOptions = $state(false);
 
-  const settingsKeys = ["customModels"] as const;
-  const settingsQuery = createSqlQuery({
-    query: async () => {
-      trackSettingKeys(settingsKeys);
-      const sql = await getSqlStorage();
-      return sql.setting.getMany(settingsKeys);
-    },
-  });
-  const customModels = $derived(settingsQuery.data?.customModels ?? []);
+  const customModelsQuery = createCustomModelsQuery();
+  const customModels = $derived(customModelsQuery.data ?? []);
 
   function changeModel(name: string) {
     value = name;
@@ -140,5 +131,5 @@
   onclick={() => { openOptions = true; }}
   class="drop-shadow-lg p-2.5 flex justify-center items-center rounded-md bg-darkbutton border-darkborderc border text-textcolor hover:bg-selected transition-colors text-sm cursor-pointer {noMargin ? '' : 'my-2'}"
 >
-  {value ? getModelInfo(value).fullName || value : (noneText || m.none())}
+  {value ? getModelInfo(value, { customModels }).fullName || value : (noneText || m.none())}
 </button>

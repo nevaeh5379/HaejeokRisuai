@@ -12,6 +12,7 @@ import type {
   DatabaseSettings,
   Message,
 } from "@risuai/protocol/domain/database.ts";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { CharacterRuntimeFields } from "../character/characterParseFields";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import {
@@ -90,10 +91,9 @@ let syncedActiveUserName = $state.raw<string | undefined>(undefined);
 let syncedActivePersonaPrompt = $state.raw<string | undefined>(undefined);
 let syncedActivePreset = $state.raw<PresetSettings | undefined>(undefined);
 let syncedParserSettings = $state.raw<ParserSettingsView | undefined>(undefined);
-let presetSyncLoaded = false;
-let presetSyncInflight: Promise<void> | null = null;
-let settingsSyncLoaded = false;
-let settingsSyncInflight: Promise<void> | null = null;
+let syncedCustomModels = $state.raw<SettingFields["customModels"] | undefined>(
+  undefined,
+);
 
 const ALL_PARSER_PRESET_KEYS: [
   keyof PresetFields,
@@ -101,59 +101,26 @@ const ALL_PARSER_PRESET_KEYS: [
 ] = ["id", ...PRESET_SETTING_KEYS];
 
 /**
- * Loads the active preset settings from SQL storage into the reactive parser
- * cache so `{{model}}`, `{{axmodel}}`, and other preset-backed macros reflect
- * the real active preset even without explicit per-call overrides.
- * 호출별 명시적 재정의가 없어도 `{{model}}`, `{{axmodel}}` 등 프리셋 기반
- * 매크로가 실제 활성 프리셋을 반영하도록 SQL 저장소에서 활성 프리셋 설정을
- * 반응형 파서 캐시로 불러옴.
+ * Loads the active preset settings from SQL storage for component-scoped
+ * `createSqlQuery` subscriptions so `{{model}}` and `{{axmodel}}` reflect the
+ * active preset without maintaining a permanent global cache.
+ * 컴포넌트 범위의 `createSqlQuery` 구독에서 활성 프리셋 설정을 SQL 저장소로부터
+ * 불러와 영구 전역 캐시 없이도 `{{model}}`, `{{axmodel}}`이 활성 프리셋을
+ * 반영하도록 함.
+ *
+ * @returns Active preset settings snapshot. 활성 프리셋 설정 스냅샷.
  */
-async function refreshActiveParserPreset(): Promise<void> {
-  if (presetSyncInflight) return presetSyncInflight;
-  const run = (async () => {
-    try {
-      const sql = await getSqlStorage();
-      const active = await sql.preset.active.get();
-      let targetId: string | null = active?.id ?? null;
-      if (!targetId) {
-        const first = await sql.preset.list({ offset: 0, limit: 1 });
-        targetId = first[0]?.id ?? null;
-      }
-      if (!targetId) {
-        syncedActivePreset = DEFAULT_PARSER_PRESET;
-      } else {
-        const raw = await sql.preset.read(targetId, ...ALL_PARSER_PRESET_KEYS);
-        syncedActivePreset = createPresetSettings(raw);
-      }
-      presetSyncLoaded = true;
-    } catch {
-      // Ignore when SQL storage is unavailable (e.g. isolated unit tests).
-    } finally {
-      presetSyncInflight = null;
-    }
-  })();
-  presetSyncInflight = run;
-  return run;
-}
-
-/**
- * Loads parser-relevant root settings from SQL storage into the reactive cache.
- * 파서 관련 루트 설정을 SQL 저장소에서 반응형 캐시로 불러옴.
- */
-async function refreshSyncedParserSettings(): Promise<void> {
-  if (settingsSyncInflight) return settingsSyncInflight;
-  const run = (async () => {
-    try {
-      syncedParserSettings = await loadParserSettings();
-      settingsSyncLoaded = true;
-    } catch {
-      // Ignore when SQL storage is unavailable (e.g. isolated unit tests).
-    } finally {
-      settingsSyncInflight = null;
-    }
-  })();
-  settingsSyncInflight = run;
-  return run;
+export async function loadActiveParserPreset(): Promise<PresetSettings> {
+  const sql = await getSqlStorage();
+  const active = await sql.preset.active.get();
+  let targetId: string | null = active?.id ?? null;
+  if (!targetId) {
+    const first = await sql.preset.list({ offset: 0, limit: 1 });
+    targetId = first[0]?.id ?? null;
+  }
+  if (!targetId) return DEFAULT_PARSER_PRESET;
+  const raw = await sql.preset.read(targetId, ...ALL_PARSER_PRESET_KEYS);
+  return createPresetSettings(raw);
 }
 
 /**
@@ -167,6 +134,51 @@ async function refreshSyncedParserSettings(): Promise<void> {
  *
  * @param room - Active room snapshot or `null` to clear. 활성 방 스냅샷 또는 해제용 `null`.
  */
+/**
+ * Builds an active chat view from synced room fields.
+ * 동기화된 방 필드로부터 활성 채팅 뷰를 생성함.
+ */
+function toSyncedChatView(
+  chat: ChatFields | null | undefined,
+  messages: Message[] | null | undefined,
+  messageOffset: number | undefined,
+): ActiveChatView | undefined {
+  if (!chat) return undefined;
+  return {
+    ...chat,
+    message: messages ?? [],
+    messageOffset: messageOffset ?? 0,
+  };
+}
+
+/**
+ * Resets all room-scoped parser snapshots to `undefined`.
+ * 채팅방 범위의 모든 파서 스냅샷을 `undefined`로 초기화함.
+ */
+function clearSyncedParserRoom(): void {
+  syncedActiveCharacter = undefined;
+  syncedActiveChat = undefined;
+  syncedActiveUserName = undefined;
+  syncedActivePersonaPrompt = undefined;
+  syncedActivePreset = undefined;
+  syncedParserSettings = undefined;
+  syncedCustomModels = undefined;
+}
+
+/**
+ * Syncs preset, parser settings, and custom models snapshots for the active room.
+ * 활성 채팅방의 프리셋, 파서 설정, 커스텀 모델 스냅샷을 동기화함.
+ */
+function syncParserRoomConfig(room: {
+  preset?: PresetSettings | null;
+  settings?: ParserSettingsView | null;
+  customModels?: SettingFields["customModels"] | null;
+}): void {
+  syncedActivePreset = room.preset ?? undefined;
+  syncedParserSettings = room.settings ?? undefined;
+  syncedCustomModels = room.customModels ?? undefined;
+}
+
 export function syncActiveParserRoom(
   room: {
     character?: CharacterRuntimeFields | null;
@@ -175,25 +187,24 @@ export function syncActiveParserRoom(
     messageOffset?: number;
     userName?: string | null;
     personaPrompt?: string | null;
+    preset?: PresetSettings | null;
+    settings?: ParserSettingsView | null;
+    customModels?: SettingFields["customModels"] | null;
   } | null,
 ): void {
   if (!room) {
-    syncedActiveCharacter = undefined;
-    syncedActiveChat = undefined;
-    syncedActiveUserName = undefined;
-    syncedActivePersonaPrompt = undefined;
+    clearSyncedParserRoom();
     return;
   }
   syncedActiveCharacter = room.character ?? undefined;
-  syncedActiveChat = room.chat
-    ? {
-        ...room.chat,
-        message: room.messages ?? [],
-        messageOffset: room.messageOffset ?? 0,
-      }
-    : undefined;
+  syncedActiveChat = toSyncedChatView(
+    room.chat,
+    room.messages,
+    room.messageOffset,
+  );
   syncedActiveUserName = room.userName ?? undefined;
   syncedActivePersonaPrompt = room.personaPrompt ?? undefined;
+  syncParserRoomConfig(room);
 }
 
 /**
@@ -350,11 +361,7 @@ export function resolveActiveChatView(
  * @returns Settings snapshot. 설정 스냅샷.
  */
 export function currentParserSettings(): ParserSettingsView {
-  if (activeParserSettings) return activeParserSettings;
-  if (!settingsSyncLoaded && !settingsSyncInflight) {
-    void refreshSyncedParserSettings();
-  }
-  return syncedParserSettings ?? DEFAULT_PARSER_SETTINGS;
+  return activeParserSettings ?? syncedParserSettings ?? DEFAULT_PARSER_SETTINGS;
 }
 
 /**
@@ -399,11 +406,19 @@ export function currentCbsSettings(): DatabaseSettings {
  * @returns Preset snapshot. 프리셋 스냅샷.
  */
 export function currentParserPreset(): PresetSettings {
-  if (activeParserPreset) return activeParserPreset;
-  if (!presetSyncLoaded && !presetSyncInflight) {
-    void refreshActiveParserPreset();
-  }
-  return syncedActivePreset ?? DEFAULT_PARSER_PRESET;
+  return activeParserPreset ?? syncedActivePreset ?? DEFAULT_PARSER_PRESET;
+}
+
+/**
+ * Returns the room-scoped custom models list synced from `DefaultChatScreen`.
+ * `DefaultChatScreen`에서 동기화된 채팅방 범위의 커스텀 모델 목록을 반환함.
+ *
+ * @returns Custom models list or `undefined` when no room is active. 커스텀 모델 목록 또는 활성 방이 없으면 `undefined`.
+ */
+export function currentParserCustomModels():
+  | SettingFields["customModels"]
+  | undefined {
+  return syncedCustomModels;
 }
 
 /**
@@ -494,11 +509,6 @@ const parserSettingsCache = new SqlReadCache<string, ParserSettingsView>({
 
 onStorageChanged("setting", () => {
   parserSettingsCache.invalidatePrefix("setting:");
-  void refreshSyncedParserSettings();
-});
-
-onStorageChanged("preset", () => {
-  void refreshActiveParserPreset();
 });
 
 /**

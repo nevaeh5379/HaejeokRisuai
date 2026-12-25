@@ -9,11 +9,13 @@
     import * as m from "src/paraglide/messages";
     import { getFullSettingsData } from 'src/ts/setting/utils';
     import { getModelInfo } from 'src/ts/model/modellist';
+    import { createCustomModelsQuery } from "src/ts/model/customModelsQuery.svelte";
     import { get } from 'svelte/store';
     import SettingRenderer from '../Setting/SettingRenderer.svelte';
     import { checkPersonaBinded } from 'src/ts/util/util';
 
     const settingsKeys = ["customSidebarItems", "lastLoadedLoadoutName"] as const;
+    const customModelsQuery = createCustomModelsQuery();
     const settingsDefaults = { customSidebarItems: [], lastLoadedLoadoutName: "" };
     const settingsQuery = createSqlQuery({
         query: async () => {
@@ -98,7 +100,9 @@
                     settingsOpen.set(true);
                 }
             }}>{
-                getModelInfo(activePresetFields?.aiModel ?? '').fullName || activePresetFields?.aiModel || m.none()
+                getModelInfo(activePresetFields?.aiModel ?? '', {
+                    customModels: customModelsQuery.data,
+                }).fullName || activePresetFields?.aiModel || m.none()
             }</Button>
         {:else if item.type === 'preset'}
             <Button onclick={() => {
