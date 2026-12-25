@@ -6,7 +6,6 @@ import type {
   SqlCommitResult,
 } from "../../shared/protocol/src/sqlCommit.ts";
 import type {
-  IPluginStorage,
   ISqlStorage,
   SqlBackendKind,
   SqlDatabaseSnapshotResult,
@@ -40,24 +39,9 @@ import {
   TableStorage,
 } from "./domains/system.ts";
 import {
-  bindCharacterDomain,
-  bindChatDomain,
-  bindGroupDomain,
-  bindMessageDomain,
-  bindModuleDomain,
-  bindPersonaDomain,
-  bindPresetDomain,
-  bindSettingDomain,
-} from "../../shared/storage/src/bindDomains.ts";
-import {
-  bindAuthorNoteDomain,
-  bindBranchDomain,
-  bindLorebookDomain,
-  bindPluginCustomStorageDomain,
-  bindPluginDomain,
-  bindPromptDomain,
-  bindScriptDomain,
-} from "../../shared/storage/src/bindExtraDomains.ts";
+  SqlDomainStorageBase,
+  createBoundSqlStorageDomains,
+} from "../../shared/storage/src/sqlDomainStorageBase.ts";
 import { createSqliteKysely } from "./kysely/kyselyAdapter.ts";
 import type { SqliteWriteBatchController } from "./kysely/sqlHelpers.ts";
 import type { SqliteDatabase } from "./kysely/type.ts";
@@ -92,7 +76,10 @@ const driverLog = getLogger(["haejeok", "storage", "sqlite"]);
  * PostgreSQL의 `relational-schema-v3`(스키마 버전 4, 단일 SQLite 파일 내 `<schema>__<table>`
  * 100개 테이블)를 그대로 따르는 정규화 Kysely 기반 SQLite {@link ISqlStorage} 구현체.
  */
-export class SqliteStorage implements ISqlStorage {
+export class SqliteStorage
+  extends SqlDomainStorageBase
+  implements ISqlStorage
+{
   readonly db: Kysely<SqliteDatabase>;
   readonly backendKind: SqlBackendKind;
 
@@ -107,79 +94,55 @@ export class SqliteStorage implements ISqlStorage {
     typeof restoreUtils.createSqliteRestore
   > | null = null;
 
-  private readonly domainContext: SqliteDomainContext;
-  readonly table: ISqlStorage["table"];
-  readonly stats: ISqlStorage["stats"];
-  readonly revision: ISqlStorage["revision"];
-  readonly chat: ISqlStorage["chat"];
-  readonly message: ISqlStorage["message"];
-  readonly branch: ISqlStorage["branch"];
-  readonly plugin: IPluginStorage;
-  readonly character: ISqlStorage["character"];
-  readonly group: ISqlStorage["group"];
-  readonly authorNote: ISqlStorage["authorNote"];
-  readonly persona: ISqlStorage["persona"];
-  readonly preset: ISqlStorage["preset"];
-  readonly lorebook: ISqlStorage["lorebook"];
-  readonly module: ISqlStorage["module"];
-  readonly prompt: ISqlStorage["prompt"];
-  readonly script: ISqlStorage["script"];
-  readonly pluginCustomStorage: ISqlStorage["pluginCustomStorage"];
-  readonly setting: ISqlStorage["setting"];
-  readonly coldStorage: ISqlStorage["coldStorage"];
-  readonly restore: ISqlStorage["restore"];
-  readonly assetCatalog: ISqlStorage["assetCatalog"];
-
   constructor(
     executor: ISqliteExecutor,
     backendKind: SqlBackendKind = "web-sqlite",
     options?: SqliteStorageOptions,
   ) {
+    const kyselyRuntime = createSqliteKysely(executor);
+    const hooks: {
+      setCurrentRevision?: (revision: number) => void;
+      restoreOps?: () => ReturnType<typeof restoreUtils.createSqliteRestore>;
+    } = {};
+    const domainContext: SqliteDomainContext = {
+      get db() {
+        return kyselyRuntime.db;
+      },
+      get batchController() {
+        return kyselyRuntime.batchController;
+      },
+      setCurrentRevision: (revision: number) => {
+        hooks.setCurrentRevision?.(revision);
+      },
+    };
+    super(
+      createBoundSqlStorageDomains(
+        domainContext,
+        () => {
+          if (!hooks.restoreOps) {
+            throw new Error("SqliteStorage restore accessed before initialization");
+          }
+          return hooks.restoreOps();
+        },
+        {
+          ChatReaders, TableStorage, StatsStorage, RevisionStorage,
+          ChatStorage, MessageStorage, BranchStorage, PluginStorage,
+          CharacterStorage, GroupStorage, AuthorNoteStorage, PersonaStorage,
+          PresetStorage, LorebookStorage, ModuleStorage, PromptStorage,
+          ScriptStorage, PluginCustomStorage, SettingStorage, ColdStorage,
+          RestoreStorage, AssetCatalogStorage,
+        },
+      ),
+    );
     this.executor = executor;
     this.backendKind = backendKind;
     this.onMigrationProgress = options?.onMigrationProgress;
-
-    const kyselyRuntime = createSqliteKysely(executor);
     this.db = kyselyRuntime.db;
     this.batchController = kyselyRuntime.batchController;
     this.destroyKysely = kyselyRuntime.destroy;
-
-    const getDb = () => this.db;
-    const getBatchController = () => this.batchController;
-    this.domainContext = {
-      get db() {
-        return getDb();
-      },
-      get batchController() {
-        return getBatchController();
-      },
-      setCurrentRevision: (revision: number) => this.setCurrentRevision(revision),
-    };
-
-    const chatReaders = new ChatReaders(this.domainContext);
-    this.table = new TableStorage(this.domainContext);
-    this.stats = new StatsStorage(this.domainContext);
-    this.revision = new RevisionStorage(this.domainContext);
-    this.chat = bindChatDomain(new ChatStorage(this.domainContext, chatReaders));
-    this.message = bindMessageDomain(new MessageStorage(this.domainContext));
-    this.branch = bindBranchDomain(new BranchStorage(this.domainContext));
-    this.plugin = bindPluginDomain(new PluginStorage(this.domainContext));
-    this.character = bindCharacterDomain(new CharacterStorage(this.domainContext));
-    this.group = bindGroupDomain(new GroupStorage(this.domainContext));
-    this.authorNote = bindAuthorNoteDomain(new AuthorNoteStorage(this.domainContext));
-    this.persona = bindPersonaDomain(new PersonaStorage(this.domainContext));
-    this.preset = bindPresetDomain(new PresetStorage(this.domainContext));
-    this.lorebook = bindLorebookDomain(new LorebookStorage(this.domainContext));
-    this.module = bindModuleDomain(new ModuleStorage(this.domainContext));
-    this.prompt = bindPromptDomain(new PromptStorage(this.domainContext));
-    this.script = bindScriptDomain(new ScriptStorage(this.domainContext));
-    this.pluginCustomStorage = bindPluginCustomStorageDomain(
-      new PluginCustomStorage(this.domainContext),
-    );
-    this.setting = bindSettingDomain(new SettingStorage(this.domainContext));
-    this.coldStorage = new ColdStorage(this.domainContext);
-    this.restore = new RestoreStorage(() => this.restoreOps());
-    this.assetCatalog = new AssetCatalogStorage(this.domainContext);
+    hooks.setCurrentRevision = (revision: number) =>
+      this.setCurrentRevision(revision);
+    hooks.restoreOps = () => this.restoreOps();
   }
 
   /**
