@@ -256,6 +256,9 @@ importers:
       '@noble/curves':
         specifier: 2.5.1
         version: 2.5.1
+      '@panpka/rapidcbs':
+        specifier: 0.3.2
+        version: 0.3.2
       '@risuai/ccardlib':
         specifier: ^0.4.2
         version: 0.4.2
@@ -2247,6 +2250,9 @@ packages:
 
   '@oxc-project/types@0.163.0':
     resolution: {integrity: sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w==}
+
+  '@panpka/rapidcbs@0.3.2':
+    resolution: {integrity: sha512-FW9zpLwDGh6Xb2iPUH+aCC/p7B45NNvB+SSNRNe4bUTycR3Jb8Gw+OKOUpwS13PKfqwhjGlqJbPxDUC37IyB3Q==}
 
   '@playwright/test@1.66.1':
     resolution: {integrity: sha512-JDVkFvGJAOGyod8pCw6ts/Xz/IWaL0zo9VFLMRwZhrHocq2jEohmLJo1urZBTISHj2OGodaJX9y+O5Jpi85TgA==}
@@ -8088,6 +8094,8 @@ snapshots:
     optional: true
 
   '@oxc-project/types@0.163.0': {}
+
+  '@panpka/rapidcbs@0.3.2': {}
 
   '@playwright/test@1.66.1':
     dependencies:

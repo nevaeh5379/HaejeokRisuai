@@ -320,6 +320,7 @@ export const legacyDatabaseSchema = z.looseObject({
   customFlags: defaultArray(llmFlagSchema),
   enableCustomFlags: defaultBoolean(false),
   googleClaudeTokenizing: defaultBoolean(false),
+  useRapidCBS: defaultBoolean(false),
   presetChain: defaultString(),
   assetMaxDifference: defaultNumber(0),
   auxModelUnderModelSettings: defaultBoolean(false),

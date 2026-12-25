@@ -70,6 +70,7 @@
     "@lucide/svelte": "^1.94.0",
     "@mlc-ai/web-tokenizers": "^0.1.6",
     "@noble/curves": "2.5.1",
+    "@panpka/rapidcbs": "0.3.2",
     "@risuai/ccardlib": "^0.4.2",
     "@smithy/node-http-handler": "^4.14.2",
     "@smithy/protocol-http": "^5.6.2",

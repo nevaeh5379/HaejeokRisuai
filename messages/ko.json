@@ -2576,5 +2576,6 @@
   "mcp": "MCP",
   "importMcp": "MCP 가져오기",
   "noMcps": "설치된 MCP가 없습니다",
-  "chatMcpInfo": "이 채팅 또는 캐릭터에서 사용할 MCP를 활성화하거나 비활성화합니다."
+  "chatMcpInfo": "이 채팅 또는 캐릭터에서 사용할 MCP를 활성화하거나 비활성화합니다.",
+  "useRapidCBS": "RapidCBS 엔진 (Rust WASM)"
 }
