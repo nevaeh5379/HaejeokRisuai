@@ -1,96 +1,68 @@
 // @vitest-environment node
 
-import { Writable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
 import { Packet } from "../../backend/runtimes/node/http/packet.ts";
+import type { AssetEntry } from "../../backend/runtimes/node/serverTypes.ts";
+import { BulkWriteAccumulator } from "../../backend/runtimes/node/api/bulk/bulkWriteProtocol.ts";
+import { HttpStatusError } from "../../backend/runtimes/node/runtime/protocolError.ts";
+import { LocalFsStorage } from "../../backend/runtimes/node/storage/assets/assetLocalFsStorage.ts";
+import type { ISqlStorage } from "../../shared/storage/src/sqlStorage.ts";
 import {
-  BulkWriteAccumulator,
-  type BulkAssetStorage,
-  type BulkWriteStream,
-} from "../../backend/runtimes/node/api/bulk/bulkWriteProtocol.ts";
-import type { AssetEntry, AssetReadResult } from "../../backend/runtimes/node/serverTypes.ts";
+  describeSqlStorage,
+  withSqlStorage,
+} from "../storage/helpers/storageDrivers.ts";
 
-/**
- * In-memory writable capture used to verify streamed bulk write payloads.
- * 스트리밍된 벌크 쓰기 페이로드를 검증하기 위한 메모리 내 쓰기 캡처입니다.
- */
-interface CapturedStorage {
-  storage: BulkAssetStorage;
-  files: Map<string, Buffer>;
-  catalog: AssetEntry[];
+interface BulkEnvironment {
+  accumulator: BulkWriteAccumulator;
+  assetStorage: LocalFsStorage;
+  close: () => Promise<void>;
 }
 
 /**
- * Creates a writable bulk storage double backed by Node streams.
- * Node 스트림 기반의 쓰기 가능한 벌크 저장소 테스트 대역을 생성합니다.
+ * Opens a local-fs asset storage and a bulk write accumulator wired to
+ * provided SQL storage.
+ * 로컬 fs 자산 저장소와, 전달된 SQL 저장소에 연결된 벌크 쓰기
+ * 누산기를 연다.
  *
- * @returns Storage handle along with captured file buffers and catalog entries.
- *   저장소 핸들과 캡처된 파일 버퍼 및 카탈로그 항목.
+ * @param sqlStorage - Opened SQL storage. 열린 SQL 저장소.
+ * @returns Opened environment with a cleanup function. 열린 환경과 정리 함수.
  */
-function createCapturedStorage(): CapturedStorage {
-  const files = new Map<string, Buffer>();
-  const catalog: AssetEntry[] = [];
+async function openBulkEnvironment(
+  sqlStorage: ISqlStorage,
+): Promise<BulkEnvironment> {
+  const saveDir = mkdtempSync(join(tmpdir(), "risuai-bulk-"));
+  const assetStorage = new LocalFsStorage(join(saveDir, "assets"));
+  await assetStorage.init();
 
-  const storage: BulkAssetStorage = {
-    type: "local",
-    async read(): Promise<AssetReadResult> {
-      return { exists: false };
+  const accumulator = new BulkWriteAccumulator({
+    storage: assetStorage,
+    maxNameBytes: 64 * 1024,
+    maxChunkBytes: 8 * 1024 * 1024,
+    maxFiles: 10000,
+    maxOpenFiles: 64,
+    s3BulkUploadConcurrency: 12,
+    createProtocolError: (message: string) =>
+      new HttpStatusError(message, 400),
+    upsertAssetCatalogEntries: async (entries: AssetEntry[]) => {
+      await sqlStorage.assetCatalog.upsert(entries);
     },
-    async write(): Promise<{ success: boolean }> {
-      return { success: true };
-    },
-    async delete(): Promise<{ success: boolean }> {
-      return { success: true };
-    },
-    async list(): Promise<string[]> {
-      return Array.from(files.keys());
-    },
-    async exists(key: string): Promise<boolean> {
-      return files.has(key);
-    },
-    async getSize(key: string): Promise<number> {
-      return files.get(key)?.length ?? 0;
-    },
-    createWriteStream(key: string): BulkWriteStream {
-      const chunks: Buffer[] = [];
-      let resolveDone: (() => void) | undefined;
-      let rejectDone: ((error: Error) => void) | undefined;
-      const donePromise = new Promise<void>((resolve, reject) => {
-        resolveDone = resolve;
-        rejectDone = reject;
-      });
-      const stream = new Writable({
-        write(chunk, _encoding, callback) {
-          chunks.push(
-            Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)),
-          );
-          callback();
-        },
-        final(callback) {
-          files.set(key, Buffer.concat(chunks));
-          resolveDone?.();
-          callback();
-        },
-      });
-      stream.on("error", (error: Error) => {
-        rejectDone?.(error);
-      });
-      return {
-        stream,
-        done: () => donePromise,
-        async abort(): Promise<void> {
-          stream.destroy();
-        },
-      };
+  });
+
+  return {
+    accumulator,
+    assetStorage,
+    async close(): Promise<void> {
+      rmSync(saveDir, { recursive: true, force: true });
     },
   };
-
-  return { storage, files, catalog };
 }
 
 /**
  * Encodes a list of named byte buffers into a bulk write packet stream.
- * 이름과 바이트 버퍼 목록을 벌크 쓰기 패킷 스트림으로 인코딩합니다.
+ * 이름과 바이트 버퍼 목록을 벌크 쓰기 패킷 스트림으로 인코딩한다.
  *
  * @param entries - Files to encode in order. 순서대로 인코딩할 파일 목록.
  * @returns Concatenated binary bulk payload. 연결된 이진 벌크 페이로드.
@@ -111,88 +83,161 @@ function encodeBulkPayload(
 }
 
 /**
- * Creates a {@link BulkWriteAccumulator} configured with default protocol limits.
- * 기본 프로토콜 제한으로 설정된 {@link BulkWriteAccumulator}를 생성합니다.
+ * Reads a stored asset through the local-fs storage implementation.
+ * 로컬 fs 저장소 구현을 통해 저장된 자산을 읽는다.
  *
- * @param captured - Captured storage container. 캡처된 저장소 컨테이너.
- * @returns Configured accumulator instance. 설정된 누산기 인스턴스.
+ * @param storage - Local-fs asset storage. 로컬 fs 자산 저장소.
+ * @param key - Asset key as sent in the bulk header. 벌크 헤더로 전송된 자산 키.
+ * @returns Stored bytes. 저장된 바이트.
  */
-function createAccumulator(captured: CapturedStorage): BulkWriteAccumulator {
-  return new BulkWriteAccumulator({
-    storage: captured.storage,
-    maxNameBytes: 1024,
-    maxChunkBytes: 1024 * 1024,
-    maxFiles: 100,
-    maxOpenFiles: 64,
-    s3BulkUploadConcurrency: 4,
-    createProtocolError: (message: string) => new Error(message),
-    upsertAssetCatalogEntries: async (entries) => {
-      captured.catalog.push(...entries);
-    },
-  });
+async function readStoredAsset(
+  storage: LocalFsStorage,
+  key: string,
+): Promise<Buffer> {
+  const encodedName = Buffer.from(key, "utf8").toString("hex");
+  const result = await storage.read(encodedName);
+  if (!result.exists || !result.stream) {
+    throw new Error(`Asset was not stored: ${key}`);
+  }
+  const chunks: Buffer[] = [];
+  for await (const chunk of result.stream) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
 }
 
-describe("BulkWriteAccumulator", () => {
-  it("handles packet headers, chunk headers, and end packets split across 1-byte chunks", async () => {
-    const captured = createCapturedStorage();
-    const accumulator = createAccumulator(captured);
+/**
+ * Sends an encoded payload in fixed-size network chunks and finishes it.
+ * 인코딩된 페이로드를 고정 크기 네트워크 청크로 전송하고 종료한다.
+ *
+ * @param accumulator - BulkWriteAccumulator receiving the chunks. 청크를 전달받을 BulkWriteAccumulator.
+ * @param payload - Encoded bulk payload. 인코딩된 벌크 페이로드.
+ * @param chunkSize - Consume call size in bytes. consume 호출당 바이트 크기.
+ */
+async function writeInChunks(
+  accumulator: BulkWriteAccumulator,
+  payload: Buffer,
+  chunkSize: number,
+): Promise<void> {
+  for (let offset = 0; offset < payload.length; offset += chunkSize) {
+    await accumulator.consume(
+      payload.subarray(offset, Math.min(offset + chunkSize, payload.length)),
+    );
+  }
+  await accumulator.finish();
+}
+
+/**
+ * Asserts that every entry was persisted to local-fs storage.
+ * 모든 항목이 로컬 fs 저장소에 기록되었는지 확인한다.
+ *
+ * @param env - Opened environment. 열린 환경.
+ * @param entries - Expected files. 기대 파일 목록.
+ */
+async function expectAssetsStored(
+  env: BulkEnvironment,
+  entries: ReadonlyArray<{ name: string; data: Buffer }>,
+): Promise<void> {
+  for (const entry of entries) {
+    expect(await readStoredAsset(env.assetStorage, entry.name)).toEqual(
+      entry.data,
+    );
+  }
+}
+
+/**
+ * Tests 1-byte chunked bulk writes against asset and SQL storage.
+ * 자산·SQL 저장소로 1바이트 단위 분할 벌크 쓰기를 검증한다.
+ *
+ * @param sqlStorage - Opened SQL storage. 열린 SQL 저장소.
+ */
+async function testOneByteChunkedWrite(sqlStorage: ISqlStorage): Promise<void> {
+  const env = await openBulkEnvironment(sqlStorage);
+  try {
     const entries = [
       { name: "assets/first.png", data: Buffer.from("hello bulk world") },
       { name: "assets/empty.png", data: Buffer.alloc(0) },
       { name: "assets/second.jpeg", data: Buffer.alloc(1024, 0x5a) },
     ];
-    const payload = encodeBulkPayload(entries);
+    await writeInChunks(env.accumulator, encodeBulkPayload(entries), 1);
 
-    for (let offset = 0; offset < payload.length; offset += 1) {
-      await accumulator.consume(payload.subarray(offset, offset + 1));
-    }
-    const written = await accumulator.finish();
-
-    expect(written).toBe(entries.length);
-    expect(captured.catalog).toEqual(
-      entries.map((entry) => ({ key: entry.name, size: entry.data.length })),
+    await expectAssetsStored(env, entries);
+    const catalogPage = await sqlStorage.assetCatalog.page("", {
+      offset: 0,
+      limit: 100,
+    });
+    expect(
+      catalogPage.entries
+        .map((entry) => ({ key: entry.key, size: entry.size }))
+        .sort((left, right) => left.key.localeCompare(right.key)),
+    ).toEqual(
+      entries
+        .map((entry) => ({ key: entry.name, size: entry.data.length }))
+        .sort((left, right) => left.key.localeCompare(right.key)),
     );
-    for (const entry of entries) {
-      const encodedName = Buffer.from(entry.name, "utf8").toString("hex");
-      expect(captured.files.get(encodedName)).toEqual(entry.data);
-    }
-  });
+  } finally {
+    await env.close();
+  }
+}
 
-  it("streams multi-asset payloads across typical HTTP 64KB chunk boundaries", async () => {
-    const captured = createCapturedStorage();
-    const accumulator = createAccumulator(captured);
+/**
+ * Tests multi-asset bulk writes split across 64KB network chunks.
+ * 64KB 네트워크 청크 경계로 분할된 다중 자산 벌크 쓰기를 검증한다.
+ *
+ * @param sqlStorage - Opened SQL storage. 열린 SQL 저장소.
+ */
+async function testMultiChunkWrite(sqlStorage: ISqlStorage): Promise<void> {
+  const env = await openBulkEnvironment(sqlStorage);
+  try {
     const entries = Array.from({ length: 23 }, (_, index) => ({
       name: `assets/asset_${index + 1}.png`,
       data: Buffer.alloc(70_000 + index * 137, (index + 1) & 0xff),
     }));
-    const payload = encodeBulkPayload(entries);
-    const chunkSize = 64 * 1024;
+    await writeInChunks(
+      env.accumulator,
+      encodeBulkPayload(entries),
+      64 * 1024,
+    );
 
-    for (let offset = 0; offset < payload.length; offset += chunkSize) {
-      await accumulator.consume(
-        payload.subarray(offset, Math.min(offset + chunkSize, payload.length)),
-      );
-    }
-    const written = await accumulator.finish();
+    await expectAssetsStored(env, entries);
+  } finally {
+    await env.close();
+  }
+}
 
-    expect(written).toBe(entries.length);
-    for (const entry of entries) {
-      const encodedName = Buffer.from(entry.name, "utf8").toString("hex");
-      expect(captured.files.get(encodedName)).toEqual(entry.data);
-    }
-  });
-
-  it("rejects streams ending with an incomplete packet", async () => {
-    const captured = createCapturedStorage();
-    const accumulator = createAccumulator(captured);
+/**
+ * Tests rejection of a stream that ends with an incomplete packet.
+ * 미완성 패킷으로 끝나는 스트림의 거부를 검증한다.
+ *
+ * @param sqlStorage - Opened SQL storage. 열린 SQL 저장소.
+ */
+async function testIncompletePacket(sqlStorage: ISqlStorage): Promise<void> {
+  const env = await openBulkEnvironment(sqlStorage);
+  try {
     const payload = encodeBulkPayload([
       { name: "assets/truncated.png", data: Buffer.from("abc") },
     ]);
 
-    await accumulator.consume(payload.subarray(0, payload.length - 2));
-    await expect(accumulator.finish()).rejects.toThrow(
+    await env.accumulator.consume(payload.subarray(0, payload.length - 2));
+    await expect(env.accumulator.finish()).rejects.toThrow(
       "Bulk write request ended with an incomplete packet",
     );
-    await accumulator.cleanup();
+    await env.accumulator.cleanup();
+  } finally {
+    await env.close();
+  }
+}
+
+describeSqlStorage("BulkWriteAccumulator", (driver) => {
+  it("handles packet headers, chunk headers, and end packets split across 1-byte chunks", async () => {
+    await withSqlStorage(driver, testOneByteChunkedWrite);
+  });
+
+  it("streams multi-asset payloads across typical HTTP 64KB chunk boundaries", async () => {
+    await withSqlStorage(driver, testMultiChunkWrite);
+  });
+
+  it("rejects streams ending with an incomplete packet", async () => {
+    await withSqlStorage(driver, testIncompletePacket);
   });
 });
