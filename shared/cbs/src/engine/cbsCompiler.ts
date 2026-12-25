@@ -1,244 +1,117 @@
-import { compileCalcIr, type CalcExpr } from "./cbsCalcIr";
+import {
+  compileCalcIr,
+  wrapCalcBytecodeUnary,
+  type CalcExpr,
+} from "./cbsCalcIr";
 import { makeArray } from "../utils";
+import {
+  asStaticText,
+  getConstRange,
+  makeBinaryNode,
+  makeNode,
+  matchColonName,
+  parseCanonicalNumericText,
+  OP_ABS,
+  OP_AND,
+  OP_ARRAY_ELEMENT,
+  OP_CALC,
+  OP_CHAR,
+  OP_EACH,
+  OP_EQUAL,
+  OP_FIXNUM,
+  OP_FLOOR,
+  OP_GET_TEMPVAR,
+  OP_GET_TEMPVAR_DYN,
+  OP_GETVAR,
+  OP_JOIN,
+  OP_MAKE_ARRAY,
+  OP_NOTEQUAL,
+  OP_OR,
+  OP_SET_TEMPVAR,
+  OP_SET_TEMPVAR_CALC,
+  OP_SET_TEMPVAR_CONST,
+  OP_SET_TEMPVAR_DYN,
+  OP_SETVAR,
+  OP_SLOT,
+  OP_TAG,
+  OP_TEXT,
+  OP_USER,
+  OP_WHEN,
+  splitOpsBySeparator,
+  stripLeadingText,
+  trimEachBodyLines,
+  type CompiledProgram,
+  type IrNode,
+  type WhenCondKind,
+} from "./cbsIrTypes";
 
-export const OP_TEXT = 0;
-export const OP_SLOT = 1;
-export const OP_GET_TEMPVAR = 2;
-export const OP_GET_TEMPVAR_DYN = 3;
-export const OP_SET_TEMPVAR_CONST = 4;
-export const OP_SET_TEMPVAR = 5;
-export const OP_SET_TEMPVAR_DYN = 6;
-export const OP_CALC = 7;
-export const OP_EQUAL = 8;
-export const OP_NOTEQUAL = 9;
-export const OP_FLOOR = 10;
-export const OP_FIXNUM = 11;
-export const OP_AND = 12;
-export const OP_OR = 13;
-export const OP_MAKE_ARRAY = 14;
-export const OP_WHEN = 15;
-export const OP_EACH = 16;
-export const OP_TAG = 17;
-export const OP_USER = 18;
-export const OP_CHAR = 19;
-export const OP_JOIN = 20;
-export const OP_ARRAY_ELEMENT = 21;
-export const OP_SET_TEMPVAR_CALC = 22;
-export const OP_ABS = 23;
-
-export type WhenCondKind = "truthy" | "not" | "is" | "isnot" | "raw";
-
-export type WhenMeta = {
-  kind: WhenCondKind;
-  condA: IrNode[];
-  condB: IrNode[] | null;
-  condCalc: CalcExpr | null;
-  truthyOps: IrNode[];
-  falsyOps: IrNode[];
-  truthyHasSideEffect: boolean;
-  falsyHasSideEffect: boolean;
-  isMultiline: boolean;
-  keep: boolean;
-};
-
-export type EachMeta = {
-  arrayOps: IrNode[];
-  slotName: string;
-  keep: boolean;
-  isSlotOnly: boolean;
-  usesSlot: boolean;
-  rawBody: string;
-  compiledBody: CompiledProgram | null;
-};
-
-/**
- * Monomorphic IR instruction node — every instruction shares one V8 hidden
- * class so `execSingleOp` runs with monomorphic inline caches.
- * 단일 형태(monomorphic) IR 명령어 노드 — 모든 명령어가 하나의 V8 히든 클래스를
- * 공유해 `execSingleOp`이 모노모픽 인라인 캐시로 실행됨.
- */
-export type IrNode = {
-  op: number;
-  s1: string;
-  s2: string;
-  a: IrNode[] | null;
-  b: IrNode[] | null;
-  calc: CalcExpr | null;
-  items: IrNode[][] | null;
-  when: WhenMeta | null;
-  each: EachMeta | null;
-};
-
-export type CompiledProgram = {
-  ops: IrNode[];
-  usesSlot: boolean;
-  hasSideEffect: boolean;
-};
+export {
+  OP_ABS,
+  OP_AND,
+  OP_ARRAY_ELEMENT,
+  OP_CALC,
+  OP_CHAR,
+  OP_EACH,
+  OP_EQUAL,
+  OP_FIXNUM,
+  OP_FLOOR,
+  OP_GET_TEMPVAR,
+  OP_GET_TEMPVAR_DYN,
+  OP_GETVAR,
+  OP_JOIN,
+  OP_MAKE_ARRAY,
+  OP_NOTEQUAL,
+  OP_OR,
+  OP_SET_TEMPVAR,
+  OP_SET_TEMPVAR_CALC,
+  OP_SET_TEMPVAR_CONST,
+  OP_SET_TEMPVAR_DYN,
+  OP_SETVAR,
+  OP_SLOT,
+  OP_TAG,
+  OP_TEXT,
+  OP_USER,
+  OP_WHEN,
+  type CompiledProgram,
+  type EachMeta,
+  type IrNode,
+  type WhenCondKind,
+  type WhenMeta,
+} from "./cbsIrTypes";
 
 type CompileState = {
   src: string;
   pos: number;
   slotNames: Set<string> | null;
+  constVars: Map<string, string> | null;
   usesSlot: boolean;
   hasSideEffect: boolean;
+  hasLoop: boolean;
 };
 
-const SIMPLE_RANGE_LIMIT = 256;
-const constRangeTable = new Map<number, string>();
-
 /**
- * Constructs a monomorphic `IrNode` with every field initialized in a fixed order.
- * 모든 필드가 고정된 순서로 초기화된 단일 형태 `IrNode`를 생성함.
+ * Appends `node` to `ops`, merging adjacent `OP_TEXT` literals so constant
+ * folding collapses sequences like `{{unicodedecode::123}}{{unicodedecode::123}}`
+ * into a single static text node.
+ * `ops`에 `node`를 추가하며 인접한 `OP_TEXT` 리터럴을 병합해 상수 폴딩 시
+ * 단일 정적 텍스트 노드로 합침.
  *
- * @param op - Opcode constant. 연산 코드 상수.
- * @param s1 - Primary string payload. 첫 번째 문자열 페이로드.
- * @param s2 - Secondary string payload. 두 번째 문자열 페이로드.
- * @param a - Primary child op list. 첫 번째 자식 명령어 목록.
- * @returns Monomorphic `IrNode`. 단일 형태 `IrNode`.
+ * @param ops - Output op list. 출력 명령어 목록.
+ * @param node - Op node to append. 추가할 명령어 노드.
  */
-function makeNode(
-  op: number,
-  s1 = "",
-  s2 = "",
-  a: IrNode[] | null = null,
-): IrNode {
-  return {
-    op,
-    s1,
-    s2,
-    a,
-    b: null,
-    calc: null,
-    items: null,
-    when: null,
-    each: null,
-  };
-}
-
-/**
- * Constructs a monomorphic binary `IrNode` with both `a` and `b` child lists.
- * `a`와 `b` 자식 목록을 모두 가진 단일 형태 이항 `IrNode`를 생성함.
- *
- * @param op - Opcode constant. 연산 코드 상수.
- * @param a - Left child op list. 좌측 자식 명령어 목록.
- * @param b - Right child op list. 우측 자식 명령어 목록.
- * @returns Monomorphic `IrNode`. 단일 형태 `IrNode`.
- */
-function makeBinaryNode(op: number, a: IrNode[], b: IrNode[]): IrNode {
-  return {
-    op,
-    s1: "",
-    s2: "",
-    a,
-    b,
-    calc: null,
-    items: null,
-    when: null,
-    each: null,
-  };
-}
-
-/**
- * Returns a pre-serialized constant range JSON array for `[0..n-1]`.
- * `[0..n-1]` 상수 범위에 대해 사전 직렬화된 JSON 배열 문자열을 반환함.
- *
- * @param n - Exclusive upper bound. 미포함 상한.
- * @returns Serialized JSON array string. 직렬화된 JSON 배열 문자열.
- */
-function getConstRange(n: number): string {
-  const hit = constRangeTable.get(n);
-  if (hit !== undefined) return hit;
-  const arr = new Array<string>(n);
-  for (let i = 0; i < n; i++) arr[i] = i.toString();
-  const s = JSON.stringify(arr);
-  constRangeTable.set(n, s);
-  return s;
-}
-
-/**
- * Checks whether a compiled op list is a single static text literal and returns it.
- * 컴파일된 명령어 목록이 단일 정적 텍스트 리터럴인지 확인하고 그 문자열을 반환함.
- *
- * @param ops - Compiled op list. 컴파일된 명령어 목록.
- * @returns Static string, or `null` if dynamic. 정적 문자열이며 동적이면 `null`.
- */
-function asStaticText(ops: IrNode[]): string | null {
-  if (ops.length === 0) return "";
-  if (ops.length === 1 && ops[0].op === OP_TEXT) return ops[0].s1;
-  return null;
-}
-
-/**
- * Trims leading indentation on each line of a block body (matching `trimLines`).
- * 블록 본문의 각 줄 앞 공백을 제거함(`trimLines`와 동일).
- *
- * @param text - Trimmed block body. 앞뒤 공백이 제거된 블록 본문.
- * @returns Line-trimmed body. 줄별 공백이 제거된 본문.
- */
-function trimEachBodyLines(text: string): string {
-  const trimmed = text.trim();
-  if (!trimmed.includes("\n")) return trimmed;
-  return trimmed
-    .split("\n")
-    .map((line) => line.trimStart())
-    .join("\n")
-    .trim();
-}
-
-/**
- * Splits a tag's compiled op list at top-level occurrences of `sep` (`"::"` or `":"`).
- * 태그의 컴파일된 명령어 목록을 최상위 `sep`(`"::"` 또는 `":"`) 기준으로 분할함.
- *
- * @param ops - Tag body ops after the tag name prefix. 태그 이름 접두사 뒤의 명령어 목록.
- * @param sep - Argument separator (`"::"` or `":"`). 인자 구분자(`"::"` 또는 `":"`).
- * @returns Array of argument op lists. 인자별 명령어 목록 배열.
- */
-function splitOpsBySeparator(ops: IrNode[], sep: string): IrNode[][] {
-  const segments: IrNode[][] = [];
-  let current: IrNode[] = [];
-  const sepLen = sep.length;
-
-  for (let i = 0; i < ops.length; i++) {
-    const item = ops[i];
-    if (item.op !== OP_TEXT || !item.s1.includes(sep)) {
-      current.push(item);
-      continue;
-    }
-    const text = item.s1;
-    let start = 0;
-    let idx = text.indexOf(sep, 0);
-    while (idx !== -1) {
-      if (idx > start) current.push(makeNode(OP_TEXT, text.slice(start, idx)));
-      segments.push(current);
-      current = [];
-      start = idx + sepLen;
-      idx = text.indexOf(sep, start);
-    }
-    if (start < text.length) {
-      current.push(makeNode(OP_TEXT, text.slice(start)));
-    }
+function pushMergedOp(ops: IrNode[], node: IrNode): void {
+  if (
+    node.op === OP_TEXT &&
+    ops.length > 0 &&
+    ops[ops.length - 1].op === OP_TEXT
+  ) {
+    ops[ops.length - 1].s1 += node.s1;
+    return;
   }
-  segments.push(current);
-  return segments;
+  ops.push(node);
 }
 
-/**
- * Strips `prefixLen` characters from the leading `OP_TEXT` of `ops`.
- * `ops`의 선두 `OP_TEXT`에서 `prefixLen` 글자를 잘라냄.
- *
- * @param ops - Non-empty op list starting with `OP_TEXT`. `OP_TEXT`로 시작하는 명령어 목록.
- * @param prefixLen - Number of characters to strip. 잘라낼 글자 수.
- * @returns Remaining op list. 남은 명령어 목록.
- */
-function stripLeadingText(ops: IrNode[], prefixLen: number): IrNode[] {
-  const first = ops[0];
-  if (first.op !== OP_TEXT) return ops;
-  const rest = first.s1.slice(prefixLen);
-  if (rest.length === 0) return ops.slice(1);
-  const out = ops.slice();
-  out[0] = makeNode(OP_TEXT, rest);
-  return out;
-}
+const SIMPLE_RANGE_LIMIT = 256;
 
 /**
  * Checks whether a tag body starting with `firstText` must fall back to the
@@ -266,21 +139,6 @@ function isUnsupportedTagPrefix(firstText: string): boolean {
 }
 
 /**
- * Checks whether a colon-separated tag starts with `name` followed by `:` or `::`.
- * 콜론 구분 태그가 `name` 뒤에 `:` 또는 `::`로 시작하는지 확인함.
- *
- * @param text - Leading tag text. 선두 태그 텍스트.
- * @param name - Expected function name. 기대하는 함수 이름.
- * @returns `"::"` or `":"` when matched, or `null`. 일치하면 `"::"` 또는 `":"`, 아니면 `null`.
- */
-function matchColonName(text: string, name: string): "::" | ":" | null {
-  const n = name.length;
-  if (text.length <= n || text.charCodeAt(n) !== 58 /* ':' */) return null;
-  if (!text.startsWith(name)) return null;
-  return text.charCodeAt(n + 1) === 58 /* ':' */ ? "::" : ":";
-}
-
-/**
  * Compiles `tempvar`/`gettempvar`/`settempvar` into specialized IR ops.
  * `tempvar`/`gettempvar`/`settempvar`를 전용 IR 명령어로 컴파일함.
  *
@@ -296,18 +154,60 @@ function matchColonName(text: string, name: string): "::" | ":" | null {
  * @param args - Split `[keyOps, valOps]` arguments. 분할된 `[키, 값]` 인자.
  * @returns Compiled `IrNode`. 컴파일된 `IrNode`.
  */
-function buildSetTempVarNode(args: IrNode[][]): IrNode {
+/**
+ * Extracts a compiled `CalcExpr` from a single-op numeric value (`OP_CALC`,
+ * `OP_FLOOR`, or `OP_ABS`) for direct unboxed numeric tempvar assignment.
+ * 단일 숫자 명령어(`OP_CALC`, `OP_FLOOR`, `OP_ABS`)에서 언박싱 숫자 임시 변수
+ * 대입용 `CalcExpr`를 추출함.
+ *
+ * @param valOps - Right-hand side op list. 우변 명령어 목록.
+ * @returns Compiled `CalcExpr` or `null`. 컴파일된 `CalcExpr` 또는 `null`.
+ */
+function extractNumericAssignCalc(valOps: IrNode[]): CalcExpr | null {
+  if (valOps.length !== 1) return null;
+  const node = valOps[0];
+  if (node.calc === null) return null;
+  if (node.op === OP_CALC) return node.calc;
+  if (node.op === OP_FLOOR) return wrapCalcBytecodeUnary(node.calc, "floor");
+  if (node.op === OP_ABS) return wrapCalcBytecodeUnary(node.calc, "abs");
+  return null;
+}
+
+/**
+ * Builds an `OP_SET_TEMPVAR_CONST` node, pre-parsing canonical numeric literals
+ * into `node.numVal` so arena writes stay unboxed.
+ * 정식 숫자 리터럴을 `node.numVal`에 미리 파싱해 아레나 기록 시 언박싱을
+ * 유지하는 `OP_SET_TEMPVAR_CONST` 노드를 생성함.
+ *
+ * @param staticKey - Static variable name. 정적 변수 이름.
+ * @param staticVal - Static string value. 정적 문자열 값.
+ * @returns Compiled `OP_SET_TEMPVAR_CONST` node. 컴파일된 노드.
+ */
+function makeConstSetTempVarNode(staticKey: string, staticVal: string): IrNode {
+  const node = makeNode(OP_SET_TEMPVAR_CONST, staticKey, staticVal);
+  node.numVal = parseCanonicalNumericText(staticVal);
+  return node;
+}
+
+function buildSetTempVarNode(
+  state: CompileState,
+  args: IrNode[][],
+): IrNode {
   const staticKey = asStaticText(args[0]);
   const valOps = args[1];
-  const singleCalc =
-    valOps.length === 1 && valOps[0].op === OP_CALC ? valOps[0].calc : null;
+  const singleCalc = extractNumericAssignCalc(valOps);
   if (staticKey === null) {
+    state.constVars?.clear();
     const node = makeBinaryNode(OP_SET_TEMPVAR_DYN, args[0], valOps);
     node.calc = singleCalc;
     return node;
   }
   const staticVal = asStaticText(valOps);
-  if (staticVal !== null) return makeNode(OP_SET_TEMPVAR_CONST, staticKey, staticVal);
+  if (staticVal !== null) {
+    state.constVars?.set(staticKey, staticVal);
+    return makeConstSetTempVarNode(staticKey, staticVal);
+  }
+  state.constVars?.delete(staticKey);
   if (singleCalc !== null) {
     const node = makeNode(OP_SET_TEMPVAR_CALC, staticKey);
     node.calc = singleCalc;
@@ -326,9 +226,12 @@ function tryCompileTempVarOp(
     const prefixLen = (head.startsWith("gettempvar") ? 10 : 7) + tvSep.length;
     const args = splitOpsBySeparator(stripLeadingText(tagOps, prefixLen), tvSep);
     const staticKey = asStaticText(args[0]);
-    return staticKey !== null
-      ? makeNode(OP_GET_TEMPVAR, staticKey)
-      : makeNode(OP_GET_TEMPVAR_DYN, "", "", args[0]);
+    if (staticKey !== null) {
+      const folded = state.constVars?.get(staticKey);
+      if (folded !== undefined) return makeNode(OP_TEXT, folded);
+      return makeNode(OP_GET_TEMPVAR, staticKey);
+    }
+    return makeNode(OP_GET_TEMPVAR_DYN, "", "", args[0]);
   }
   const stvSep = matchColonName(head, "settempvar");
   if (stvSep === null) return null;
@@ -337,7 +240,7 @@ function tryCompileTempVarOp(
     stripLeadingText(tagOps, 10 + stvSep.length),
     stvSep,
   );
-  return args.length >= 2 ? buildSetTempVarNode(args) : null;
+  return args.length >= 2 ? buildSetTempVarNode(state, args) : null;
 }
 
 /**
@@ -393,7 +296,32 @@ function buildMakeArrayNode(args: IrNode[][]): IrNode {
  * @param head - Leading static text. 선두 정적 텍스트.
  * @returns Compiled `OP_TEXT` node, or `null`. 컴파일된 `OP_TEXT` 노드 또는 `null`.
  */
+/**
+ * Compiles a constant `{{unicodedecode::N}}` tag into a static `OP_TEXT` node.
+ * 상수 `{{unicodedecode::N}}` 태그를 정적 `OP_TEXT` 노드로 컴파일함.
+ *
+ * @param tagOps - Tag ops. 태그 명령어 목록.
+ * @param head - Leading static text. 선두 정적 텍스트.
+ * @returns Compiled `OP_TEXT` node, or `null`. 컴파일된 `OP_TEXT` 노드 또는 `null`.
+ */
+function tryCompileUnicodeDecodeOp(
+  tagOps: IrNode[],
+  head: string,
+): IrNode | null {
+  if (tagOps.length !== 1) return null;
+  const uniSep =
+    matchColonName(head, "unicodedecode") ??
+    matchColonName(head, "unicode_decode");
+  if (uniSep === null) return null;
+  const prefixLen = (head.startsWith("unicode_decode") ? 14 : 13) + uniSep.length;
+  const raw = head.slice(prefixLen);
+  if (raw.length === 0 || raw.includes(uniSep)) return null;
+  return makeNode(OP_TEXT, String.fromCharCode(Number(raw)));
+}
+
 function tryCompileConstRangeOp(tagOps: IrNode[], head: string): IrNode | null {
+  const uni = tryCompileUnicodeDecodeOp(tagOps, head);
+  if (uni !== null) return uni;
   const rangeSep = matchColonName(head, "range");
   if (rangeSep === null || tagOps.length !== 1) return null;
   const raw = head.slice(5 + rangeSep.length);
@@ -402,6 +330,37 @@ function tryCompileConstRangeOp(tagOps: IrNode[], head: string): IrNode | null {
     return makeNode(OP_TEXT, getConstRange(n));
   }
   return null;
+}
+
+/**
+ * Strips an identical static prefix from `OP_EQUAL` / `OP_NOTEQUAL` operands
+ * (e.g. `{{notequal:x{{tempvar:v}}:x}}`) to avoid allocating a temporary
+ * concatenated string on every comparison.
+ * `OP_EQUAL` / `OP_NOTEQUAL` 양변의 동일한 정적 접두사를 제거해 매 비교마다
+ * 임시 결합 문자열을 할당하지 않도록 함.
+ *
+ * @param opcode - `OP_EQUAL` or `OP_NOTEQUAL`. `OP_EQUAL` 또는 `OP_NOTEQUAL`.
+ * @param a - Left operand ops. 좌변 명령어 목록.
+ * @param b - Right operand ops. 우변 명령어 목록.
+ * @returns Optimized binary node. 최적화된 이항 노드.
+ */
+function buildEqualityNode(opcode: number, a: IrNode[], b: IrNode[]): IrNode {
+  if (a.length > 0 && b.length > 0 && a[0].op === OP_TEXT && b[0].op === OP_TEXT) {
+    const sa = a[0].s1;
+    const sb = b[0].s1;
+    if (sa === sb) {
+      return makeBinaryNode(opcode, a.slice(1), b.slice(1));
+    }
+    if (a.length > 1 && b.length === 1 && sb.startsWith(sa)) {
+      const restB = sb.slice(sa.length);
+      return makeBinaryNode(
+        opcode,
+        a.slice(1),
+        restB.length === 0 ? [] : [makeNode(OP_TEXT, restB)],
+      );
+    }
+  }
+  return makeBinaryNode(opcode, a, b);
 }
 
 function tryCompileBinaryAndRangeOp(
@@ -427,6 +386,9 @@ function tryCompileBinaryAndRangeOp(
       sep,
     );
     if (args.length < 2) continue;
+    if (opcode === OP_EQUAL || opcode === OP_NOTEQUAL) {
+      return buildEqualityNode(opcode, args[0], args[1]);
+    }
     const node = makeBinaryNode(opcode, args[0], args[1]);
     if (opcode === OP_FIXNUM) node.calc = extractSingleCalc(args[0]);
     return node;
@@ -442,6 +404,45 @@ function tryCompileBinaryAndRangeOp(
  * @param head - Leading static text. 선두 정적 텍스트.
  * @returns Specialized op, or `null`. 전용 명령어 또는 `null`.
  */
+/**
+ * Compiles `getvar` and `setvar` tags into specialized VM opcodes.
+ * `getvar` 및 `setvar` 태그를 전용 VM 연산 코드로 컴파일함.
+ *
+ * @param state - Active compiler state. 활성 컴파일러 상태.
+ * @param tagOps - Compiled ops inside `{{...}}`. `{{...}}` 내부 명령어.
+ * @param head - Leading static text. 선두 정적 텍스트.
+ * @returns Specialized op, or `null`. 전용 명령어 또는 `null`.
+ */
+function tryCompileChatVarOp(
+  state: CompileState,
+  tagOps: IrNode[],
+  head: string,
+): IrNode | null {
+  const gvSep = matchColonName(head, "getvar");
+  if (gvSep !== null) {
+    const args = splitOpsBySeparator(
+      stripLeadingText(tagOps, 6 + gvSep.length),
+      gvSep,
+    );
+    const staticKey = asStaticText(args[0]);
+    return staticKey !== null
+      ? makeNode(OP_GETVAR, staticKey)
+      : makeNode(OP_GETVAR, "", "", args[0]);
+  }
+  const svSep = matchColonName(head, "setvar");
+  if (svSep === null) return null;
+  state.hasSideEffect = true;
+  const args = splitOpsBySeparator(
+    stripLeadingText(tagOps, 6 + svSep.length),
+    svSep,
+  );
+  if (args.length < 2) return null;
+  const staticKey = asStaticText(args[0]);
+  return staticKey !== null
+    ? makeNode(OP_SETVAR, staticKey, "", args[1])
+    : makeBinaryNode(OP_SETVAR, args[0], args[1]);
+}
+
 function tryCompileExprOp(tagOps: IrNode[], head: string): IrNode | null {
   if (head.startsWith("? ")) {
     return buildCalcNode(stripLeadingText(tagOps, 2));
@@ -540,7 +541,9 @@ function classifyTagOps(
   if (isUnsupportedTagPrefix(head)) return null;
 
   const specialized =
-    tryCompileTempVarOp(state, tagOps, head) ?? tryCompileExprOp(tagOps, head);
+    tryCompileTempVarOp(state, tagOps, head) ??
+    tryCompileChatVarOp(state, tagOps, head) ??
+    tryCompileExprOp(tagOps, head);
   if (specialized !== null) return specialized;
 
   if (isPersistentVarWrite(head)) state.hasSideEffect = true;
@@ -737,6 +740,37 @@ function parseEachHeaderOps(
   return [arrayOps, split[1], keep];
 }
 
+/**
+ * Compiles the body of an `#each` block and returns its compiled body metadata.
+ * `#each` 블록의 본문을 컴파일하고 컴파일된 본문 메타데이터를 반환함.
+ *
+ * @param state - Enclosing compiler state. 상위 컴파일러 상태.
+ * @param rawBody - Raw body substring between `#each` and `/each`. `#each`와 `/each` 사이 원문.
+ * @param slotName - Slot variable name. 슬롯 변수 이름.
+ * @param keep - Whether `::keep` mode is active. `::keep` 모드 여부.
+ * @returns Tuple `[processedBody, isSlotOnly, compiledBody, bodyUsesSlot]`.
+ */
+function compileEachBody(
+  state: CompileState,
+  rawBody: string,
+  slotName: string,
+  keep: boolean,
+): [string, boolean, CompiledProgram | null, boolean] {
+  const processedBody = keep ? rawBody : trimEachBodyLines(rawBody);
+  const isSlotOnly = processedBody === `{{slot::${slotName}}}`;
+  if (isSlotOnly) {
+    state.hasLoop = true;
+    return [processedBody, true, null, false];
+  }
+  const innerSlots = new Set<string>(state.slotNames ?? undefined);
+  innerSlots.add(slotName);
+  const compiledBody = compileCbsTemplateWithSlots(processedBody, innerSlots);
+  const bodyUsesSlot = compiledBody !== null && compiledBody.usesSlot;
+  if (bodyUsesSlot) state.usesSlot = true;
+  else state.hasLoop = true;
+  return [processedBody, false, compiledBody, bodyUsesSlot];
+}
+
 function compileEachBlock(
   state: CompileState,
   headerOps: IrNode[],
@@ -748,15 +782,10 @@ function compileEachBlock(
   if (scanned === null) return null;
   state.pos = scanned[1];
   state.hasSideEffect = true;
+  state.constVars?.clear();
 
-  const processedBody = keep ? scanned[0] : trimEachBodyLines(scanned[0]);
-  const isSlotOnly = processedBody === `{{slot::${slotName}}}`;
-  const innerSlots = new Set<string>(state.slotNames ?? undefined);
-  innerSlots.add(slotName);
-  const compiledBody = isSlotOnly
-    ? null
-    : compileCbsTemplateWithSlots(processedBody, innerSlots);
-  if (compiledBody?.usesSlot) state.usesSlot = true;
+  const [processedBody, isSlotOnly, compiledBody, bodyUsesSlot] =
+    compileEachBody(state, scanned[0], slotName, keep);
 
   const node = makeNode(OP_EACH);
   node.each = {
@@ -764,7 +793,7 @@ function compileEachBlock(
     slotName,
     keep,
     isSlotOnly,
-    usesSlot: isSlotOnly || Boolean(compiledBody?.usesSlot),
+    usesSlot: isSlotOnly || bodyUsesSlot,
     rawBody: processedBody,
     compiledBody,
   };
@@ -779,20 +808,30 @@ function compileEachBlock(
  * @param startPos - Position immediately after `{{:else}}`. `{{:else}}` 직후 오프셋.
  * @returns Tuple `[falsyOps, falsyHasSideEffect, endPos]` or `null`. 튜플 또는 `null`.
  */
+function makeChildCompileState(
+  state: CompileState,
+  pos: number,
+): CompileState {
+  return {
+    src: state.src,
+    pos,
+    slotNames: state.slotNames,
+    constVars: null,
+    usesSlot: false,
+    hasSideEffect: false,
+    hasLoop: false,
+  };
+}
+
 function compileWhenElseBranch(
   state: CompileState,
   startPos: number,
 ): [IrNode[], boolean, number] | null {
-  const falsyState: CompileState = {
-    src: state.src,
-    pos: startPos,
-    slotNames: state.slotNames,
-    usesSlot: false,
-    hasSideEffect: false,
-  };
+  const falsyState = makeChildCompileState(state, startPos);
   const falsyRes = compileSequence(falsyState, false);
   if (falsyRes === null || falsyRes.stopReason !== "slash") return null;
   state.usesSlot = state.usesSlot || falsyState.usesSlot;
+  if (falsyState.hasLoop) state.hasLoop = true;
   return [falsyRes.ops, falsyState.hasSideEffect, falsyState.pos];
 }
 
@@ -835,6 +874,48 @@ function buildWhenNode(
   return node;
 }
 
+/**
+ * Finalizes a compiled `#when` block after its truthy branch finishes.
+ * 참 분기 컴파일 완료 후 `#when` 블록을 마무리함.
+ *
+ * @param state - Enclosing compiler state. 상위 컴파일러 상태.
+ * @param truthyState - Truthy branch state. 참 분기 상태.
+ * @param truthyRes - Truthy branch sequence result. 참 분기 결과.
+ * @returns Tuple `[falsyOps, falsyHasSideEffect, endPos]` or `null`.
+ */
+function finishWhenBranches(
+  state: CompileState,
+  truthyState: CompileState,
+  truthyRes: SequenceResult,
+): [IrNode[], boolean, number] | null {
+  if (truthyRes.stopReason === "else") {
+    return compileWhenElseBranch(state, truthyState.pos);
+  }
+  return [[], false, truthyState.pos];
+}
+
+/**
+ * Propagates slot usage, loop flags, and side effects from a `#when` branch
+ * into the enclosing compiler state.
+ * `#when` 분기의 슬롯 사용, 루프 플래그, 부작용을 상위 컴파일러 상태에 반영함.
+ *
+ * @param state - Enclosing compiler state. 상위 컴파일러 상태.
+ * @param truthyState - Compiled truthy branch state. 참 분기 컴파일 상태.
+ * @param falsyHasSideEffect - Whether the falsy branch has side effects. 거짓 분기 부작용 여부.
+ */
+function mergeWhenBranchState(
+  state: CompileState,
+  truthyState: CompileState,
+  falsyHasSideEffect: boolean,
+): void {
+  if (truthyState.usesSlot) state.usesSlot = true;
+  if (truthyState.hasLoop) state.hasLoop = true;
+  if (truthyState.hasSideEffect || falsyHasSideEffect) {
+    state.hasSideEffect = true;
+    state.constVars?.clear();
+  }
+}
+
 function compileWhenBlock(
   state: CompileState,
   headerOps: IrNode[],
@@ -842,28 +923,15 @@ function compileWhenBlock(
   const parsed = compileWhenHeader(headerOps);
   if (parsed === null) return null;
   const bodyStart = state.pos;
-  const truthyState: CompileState = {
-    src: state.src,
-    pos: state.pos,
-    slotNames: state.slotNames,
-    usesSlot: false,
-    hasSideEffect: false,
-  };
+  const truthyState = makeChildCompileState(state, state.pos);
   const truthyRes = compileSequence(truthyState, true);
   if (truthyRes === null || truthyRes.stopReason === "eof") return null;
 
-  let falsyOps: IrNode[] = [];
-  let falsyHasSideEffect = false;
-  let endPos = truthyState.pos;
-  if (truthyRes.stopReason === "else") {
-    const elseBranch = compileWhenElseBranch(state, truthyState.pos);
-    if (elseBranch === null) return null;
-    [falsyOps, falsyHasSideEffect, endPos] = elseBranch;
-  }
+  const elseRes = finishWhenBranches(state, truthyState, truthyRes);
+  if (elseRes === null) return null;
+  const [falsyOps, falsyHasSideEffect, endPos] = elseRes;
 
-  state.usesSlot = state.usesSlot || truthyState.usesSlot;
-  state.hasSideEffect =
-    state.hasSideEffect || truthyState.hasSideEffect || falsyHasSideEffect;
+  mergeWhenBranchState(state, truthyState, falsyHasSideEffect);
   state.pos = endPos;
 
   const nlIdx = state.src.indexOf("\n", bodyStart);
@@ -928,12 +996,14 @@ function compileTagInterior(state: CompileState): IrNode[] | null {
     const marker = findNextTagMarker(src, state.pos);
     if (marker === null || marker[1] === 3) return null;
     const [idx, kind] = marker;
-    if (idx > textStart) ops.push(makeNode(OP_TEXT, src.slice(textStart, idx)));
+    if (idx > textStart) {
+      pushMergedOp(ops, makeNode(OP_TEXT, src.slice(textStart, idx)));
+    }
     state.pos = idx + 2;
     if (kind === 2) return ops;
     const innerOp = compileNestedTagOp(state);
     if (innerOp === null) return null;
-    ops.push(innerOp);
+    pushMergedOp(ops, innerOp);
     textStart = state.pos;
   }
 }
@@ -1047,8 +1117,10 @@ function compileCbsTemplateWithSlots(
     src: source,
     pos: 0,
     slotNames,
+    constVars: slotNames === null ? new Map() : null,
     usesSlot: false,
     hasSideEffect: false,
+    hasLoop: false,
   };
   const res = compileSequence(state, false);
   if (res === null || res.stopReason !== "eof") return null;
@@ -1056,6 +1128,7 @@ function compileCbsTemplateWithSlots(
     ops: res.ops,
     usesSlot: state.usesSlot,
     hasSideEffect: state.hasSideEffect,
+    hasLoop: state.hasLoop,
   };
 }
 

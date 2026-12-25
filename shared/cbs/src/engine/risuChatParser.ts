@@ -34,8 +34,10 @@ import {
 } from "./cbsStreamFastPath";
 import {
   evalOps,
+  execHotProgramDirect,
   getOrPromoteHotTemplate,
   tryExecCompiledEach,
+  writeVmDynVarNumTo,
   type CbsVmContext,
 } from "./cbsVm";
 import {
@@ -155,20 +157,15 @@ function resolveSessionChara(
 ): CharaValue {
   const aChara = arg.chara;
   let chara: CharaValue = null;
-
   if (aChara) {
-    if (typeof aChara !== "string" && aChara.type === "group") {
-      chara = resolveGroupSpeaker(host) ?? "bot";
-    } else {
-      chara = aChara;
-    }
+    chara =
+      typeof aChara !== "string" && aChara.type === "group"
+        ? (resolveGroupSpeaker(host) ?? "bot")
+        : aChara;
   }
-
-  if (arg.tokenizeAccurate) {
-    const selchar = chara ?? host.getCurrentCharacter();
-    if (!selchar) chara = "bot";
+  if (arg.tokenizeAccurate && !(chara ?? host.getCurrentCharacter())) {
+    chara = "bot";
   }
-
   return chara;
 }
 
@@ -329,21 +326,12 @@ function handleOpenBrace(session: ParseSession): void {
     appendChunk(session, "{");
     return;
   }
-  if (nextCode === HASH_CODE) {
-    session.legacyHashDepth++;
-  }
+  if (nextCode === HASH_CODE) session.legacyHashDepth++;
   session.pointer++;
   session.nested.push("");
   setStackType(session, session.nested.length, 1);
 }
 
-/**
- * Checks whether a `}`/`#` token is not a real brace pair start.
- * `}`/`#` 토큰이 실제 중괄호 쌍의 시작이 아닌지 확인함.
- *
- * @param session - Parse session. 파싱 세션.
- * @returns `true` when the token should be appended literally. 문자 그대로 추가해야 하면 `true`.
- */
 function shouldAppendLiteralBrace(session: ParseSession): boolean {
   return (
     session.da.charCodeAt(session.pointer + 1) !== CLOSE_BRACE_CODE ||
@@ -352,25 +340,15 @@ function shouldAppendLiteralBrace(session: ParseSession): boolean {
   );
 }
 
-/**
- * Handles the legacy `{#...#}` if statement token.
- * 레거시 `{#...#}` if 문 토큰을 처리함.
- *
- * @param session - Parse session. 파싱 세션.
- */
 function handleLegacyHash(session: ParseSession): void {
-  //legacy if statement, deprecated
   if (shouldAppendLiteralBrace(session)) {
     appendChunk(session, session.da[session.pointer]);
     return;
   }
-  if (session.legacyHashDepth > 0) {
-    session.legacyHashDepth--;
-  }
+  if (session.legacyHashDepth > 0) session.legacyHashDepth--;
   session.pointer++;
   const dat = session.nested.pop() ?? "";
-  const mc = legacyBlockMatcher(dat);
-  appendChunk(session, mc ?? `{#${dat}#}`);
+  appendChunk(session, legacyBlockMatcher(dat) ?? `{#${dat}#}`);
 }
 
 /**
@@ -529,6 +507,7 @@ function getOrCreateVmCtx(session: ParseSession): CbsVmContext {
   const ctx: CbsVmContext = {
     host: session.host,
     matcherRuntime: session.matcherRuntime,
+    arena: null,
     tempVar: session.tempVar,
     numTempVar,
     dirtyNumKeys: [],
@@ -538,6 +517,9 @@ function getOrCreateVmCtx(session: ParseSession): CbsVmContext {
     slotOnlyArrayCache: new Map(),
     slots: {},
     numSlots: {},
+    evalOpsFn: (ops) => evalOps(ops, ctx),
+    writeDynVarNumTo: (keyOps, target, idx) =>
+      writeVmDynVarNumTo(keyOps, ctx, target, idx),
     fallbackParse: (text: string) => runNestedFallback(session, text),
   };
   session.vmCtx = ctx;
@@ -1035,7 +1017,14 @@ function tryRunHotTemplate(
   const hotProg = getOrPromoteHotTemplate(da);
   if (hotProg === null) return null;
   const session = createSession(runtime, da, arg, chara);
-  return evalOps(hotProg.ops, getOrCreateVmCtx(session));
+  return execHotProgramDirect({
+    prog: hotProg,
+    host: runtime.host,
+    matcherRuntime: runtime.matcherRuntime,
+    matcherObj: buildMatcherObj(session),
+    fallbackParse: (text: string) =>
+      runRisuChatSession(runtime, text, { ...arg, callStack: 1 }),
+  });
 }
 
 export function runRisuChatSession(
@@ -1083,14 +1072,12 @@ export function hasCbsMarkup(text: string): boolean {
 }
 
 export function hasFullParserContextOverrides(arg: RisuChatParserArg): boolean {
+  const hasCharaObj =
+    arg.chara !== undefined && arg.chara !== null && typeof arg.chara !== "string";
   return (
-    arg.db !== undefined ||
-    arg.presetSettings !== undefined ||
-    (arg.chara !== undefined && arg.chara !== null && typeof arg.chara !== "string") ||
-    arg.chat !== undefined ||
-    arg.messages !== undefined ||
-    arg.personaPrompt !== undefined ||
-    arg.modules !== undefined ||
+    arg.db !== undefined || arg.presetSettings !== undefined || hasCharaObj ||
+    arg.chat !== undefined || arg.messages !== undefined ||
+    arg.personaPrompt !== undefined || arg.modules !== undefined ||
     arg.moduleLorebooks !== undefined
   );
 }
