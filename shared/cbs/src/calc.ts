@@ -292,18 +292,20 @@ function scanExponentEnd(text: string, expIndex: number): number {
   return end > digitStart ? end : -1;
 }
 
+let lastFracVal = 0;
+let lastFracHasDigits = false;
+
 /**
- * Scans digits after a decimal point and returns the updated index and fraction.
- * 소수점 뒤의 숫자를 스캔해 갱신된 인덱스와 소수부 값을 반환함.
+ * Scans digits after a decimal point without allocating a tuple, writing the
+ * fraction and digit flag to module-level slots and returning the next offset.
+ * 튜플을 할당하지 않고 소수점 뒤의 숫자를 스캔해 모듈 슬롯에 소수부와 숫자
+ * 발견 여부를 기록하고 다음 오프셋을 반환함.
  *
  * @param text - Source expression. 원본 수식.
  * @param dotPos - Offset of `.`. `.`의 오프셋.
- * @returns Tuple `[nextPos, fraction, foundDigits]`. `[다음 위치, 소수부, 숫자 발견 여부]` 튜플.
+ * @returns Next offset after fraction digits. 소수부 숫자 뒤의 다음 오프셋.
  */
-function readFraction(
-  text: string,
-  dotPos: number,
-): [number, number, boolean] {
+function readFraction(text: string, dotPos: number): number {
   const len = text.length;
   let i = dotPos + 1;
   let frac = 0;
@@ -317,7 +319,9 @@ function readFraction(
     found = true;
     i++;
   }
-  return [i, frac / scale, found];
+  lastFracVal = frac / scale;
+  lastFracHasDigits = found;
+  return i;
 }
 
 /**
@@ -389,10 +393,9 @@ function readNumber(
   let hasDigits = i > start;
 
   if (i < len && text.charCodeAt(i) === 46 /* '.' */) {
-    const [nextI, frac, fracDigits] = readFraction(text, i);
-    i = nextI;
-    value += frac;
-    hasDigits = hasDigits || fracDigits;
+    i = readFraction(text, i);
+    value += lastFracVal;
+    hasDigits = hasDigits || lastFracHasDigits;
   }
 
   const exp = i < len ? tryReadExponent(text, start, i) : null;

@@ -6,9 +6,11 @@ import { makeArray, parseArray } from "../utils";
 import { numToCbsString } from "./cbsVm";
 import { resolveCbsCharacterName, type CbsRuntimeHost } from "./host";
 
-const EACH_ARRAY_CACHE_MAX_ENTRIES = 64;
+const EACH_ARRAY_CACHE_MAX_ENTRIES = 256;
 const EACH_ARRAY_CACHE_MAX_LEN = 16384;
+const EACH_ARRAY_CACHE_MAX_BYTES = 262144;
 const eachArrayCache = new Map<string, readonly JsonValue[]>();
+let eachArrayCacheBytes = 0;
 
 /**
  * Minimal session interface required by CBS fast-path evaluators.
@@ -42,11 +44,19 @@ export function parseEachArrayCached(arrayText: string): readonly JsonValue[] {
   const cached = eachArrayCache.get(arrayText);
   if (cached !== undefined) return cached;
   const parsed = parseArray(arrayText);
-  if (eachArrayCache.size >= EACH_ARRAY_CACHE_MAX_ENTRIES) {
+  const cost = arrayText.length;
+  while (
+    eachArrayCache.size > 0 &&
+    (eachArrayCache.size >= EACH_ARRAY_CACHE_MAX_ENTRIES ||
+      eachArrayCacheBytes + cost > EACH_ARRAY_CACHE_MAX_BYTES)
+  ) {
     const oldest = eachArrayCache.keys().next().value;
-    if (oldest !== undefined) eachArrayCache.delete(oldest);
+    if (oldest === undefined) break;
+    eachArrayCache.delete(oldest);
+    eachArrayCacheBytes -= oldest.length;
   }
   eachArrayCache.set(arrayText, parsed);
+  eachArrayCacheBytes += cost;
   return parsed;
 }
 
@@ -409,6 +419,25 @@ function evalFastIdentityOrCollectionTag(
  * @param firstCode - First char code of `dat`. `dat`의 첫 문자 코드.
  * @returns Replacement string when handled, or `null` to fall back. 처리되면 치환 문자열, 폴백이면 `null`.
  */
+/**
+ * Evaluates a `{{a:...}}` / `{{a::...}}` array literal inline, skipping
+ * `.split()` when the array has a single element.
+ * 단일 원소 배열에서는 `.split()`을 건너뛰며 `{{a:...}}` / `{{a::...}}` 배열
+ * 리터럴을 인라인 평가함.
+ *
+ * @param dat - Full `a:...` tag body. 전체 `a:...` 태그 본문.
+ * @returns Serialized JSON array string. 직렬화된 JSON 배열 문자열.
+ */
+function evalFastMakeArray(dat: string): string {
+  const isDouble = dat.charCodeAt(2) === 58 /* ':' */;
+  const bodyStart = isDouble ? 3 : 2;
+  const sep = isDouble ? "::" : ":";
+  if (dat.indexOf(sep, bodyStart) === -1) {
+    return makeArray([dat.slice(bodyStart)]);
+  }
+  return makeArray(dat.slice(bodyStart).split(sep));
+}
+
 function evalSecondaryFastTag(
   host: CbsRuntimeHost,
   matcherObj: matcherArg,
@@ -429,8 +458,7 @@ function evalSecondaryFastTag(
     return numToCbsString(Math.floor(Number(readFirstColonArg(dat, 5))));
   }
   if (firstCode === 97 /* 'a' */ && dat.charCodeAt(1) === 58 /* ':' */) {
-    const isDouble = dat.charCodeAt(2) === 58 /* ':' */;
-    return makeArray(dat.slice(isDouble ? 3 : 2).split(isDouble ? "::" : ":"));
+    return evalFastMakeArray(dat);
   }
   return evalFastLogicTag(dat, firstCode);
 }

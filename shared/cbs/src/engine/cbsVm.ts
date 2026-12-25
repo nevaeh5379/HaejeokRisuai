@@ -7,6 +7,8 @@ import { resolveCbsCharacterName, type CbsRuntimeHost } from "./host";
 import { evalCalcIr } from "./cbsCalcIr";
 import {
   compileCbsTemplate,
+  OP_GET_TEMPVAR,
+  OP_GET_TEMPVAR_DYN,
   type CompiledProgram,
   type EachMeta,
   type IrNode,
@@ -25,7 +27,7 @@ type SlotOnlyCachedEntry = {
   multiEntries: readonly JsonValue[] | null;
 };
 
-const SMALL_INT_LIMIT = 1024;
+const SMALL_INT_LIMIT = 4096;
 const SMALL_INT_STRINGS: readonly string[] = Array.from(
   { length: SMALL_INT_LIMIT },
   (_, i) => i.toString(),
@@ -52,6 +54,7 @@ export type CbsVmContext = {
   matcherRuntime: CbsMatcherRuntime;
   tempVar: { [key: string]: string };
   numTempVar: { [key: string]: number | undefined };
+  dirtyNumKeys: string[];
   hasDirtyNumTempVar: boolean;
   matcherObj: matcherArg;
   compiledBlocks: Map<string, CompiledProgram | null>;
@@ -60,6 +63,61 @@ export type CbsVmContext = {
   numSlots: { [key: string]: number | undefined };
   fallbackParse: (text: string) => string;
 };
+
+/**
+ * Records a numeric value in `ctx.numTempVar`, tracking newly dirtied keys
+ * in `ctx.dirtyNumKeys` so flushing never allocates `for..in` enum caches.
+ * `ctx.numTempVar`에 숫자 값을 기록하며, 플러시 시 `for..in` 열거 캐시를
+ * 할당하지 않도록 새로 변경된 키를 `ctx.dirtyNumKeys`에 추적함.
+ *
+ * @param ctx - Active VM context. 활성 VM 컨텍스트.
+ * @param key - Temporary variable name. 임시 변수 이름.
+ * @param value - Numeric value. 숫자 값.
+ */
+function writeNumTempVar(ctx: CbsVmContext, key: string, value: number): void {
+  if (ctx.numTempVar[key] === undefined) ctx.dirtyNumKeys.push(key);
+  ctx.numTempVar[key] = value;
+  ctx.hasDirtyNumTempVar = true;
+}
+
+/**
+ * Writes a tempvar assignment `key = evalOps(valOps)` while preserving raw
+ * numeric values (zero stringification) when `valOps` is a direct tempvar copy.
+ * `valOps`가 직접 임시 변수 복사일 때 문자열 변환 없이 숫자 값을 그대로 유지하며
+ * `key = evalOps(valOps)` 할당을 수행함.
+ *
+ * @param ctx - Active VM context. 활성 VM 컨텍스트.
+ * @param key - Destination variable name. 대상 변수 이름.
+ * @param valOps - Right-hand side ops. 우변 명령어 목록.
+ */
+function assignTempVarOps(
+  ctx: CbsVmContext,
+  key: string,
+  valOps: IrNode[],
+): void {
+  if (ctx.hasDirtyNumTempVar && valOps.length === 1) {
+    const src = valOps[0];
+    if (src.op === OP_GET_TEMPVAR) {
+      const nv = ctx.numTempVar[src.s1];
+      if (nv !== undefined) {
+        writeNumTempVar(ctx, key, nv);
+        return;
+      }
+    } else if (src.op === OP_GET_TEMPVAR_DYN) {
+      const srcKey = evalOps(src.a ?? [], ctx);
+      const nv = ctx.numTempVar[srcKey];
+      if (nv !== undefined) {
+        writeNumTempVar(ctx, key, nv);
+        return;
+      }
+      ctx.tempVar[key] = ctx.tempVar[srcKey] ?? "";
+      ctx.numTempVar[key] = undefined;
+      return;
+    }
+  }
+  ctx.tempVar[key] = evalOps(valOps, ctx);
+  if (ctx.hasDirtyNumTempVar) ctx.numTempVar[key] = undefined;
+}
 
 /**
  * Flushes deferred numeric temporary variables into `ctx.tempVar` before
@@ -71,15 +129,18 @@ export type CbsVmContext = {
  */
 export function flushNumTempVars(ctx: CbsVmContext): void {
   if (!ctx.hasDirtyNumTempVar) return;
+  const keys = ctx.dirtyNumKeys;
   const nums = ctx.numTempVar;
   const str = ctx.tempVar;
-  for (const key in nums) {
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
     const v = nums[key];
     if (v !== undefined) {
       str[key] = numToCbsString(v);
       nums[key] = undefined;
     }
   }
+  keys.length = 0;
   ctx.hasDirtyNumTempVar = false;
 }
 
@@ -521,15 +582,17 @@ const OP_HANDLERS: readonly OpHandler[] = [
   },
   // 5: OP_SET_TEMPVAR
   (item, ctx) => {
-    ctx.tempVar[item.s1] = evalOps(item.a ?? [], ctx);
-    if (ctx.hasDirtyNumTempVar) ctx.numTempVar[item.s1] = undefined;
+    assignTempVarOps(ctx, item.s1, item.a ?? []);
     return "";
   },
   // 6: OP_SET_TEMPVAR_DYN
   (item, ctx) => {
     const k = evalOps(item.a ?? [], ctx);
-    ctx.tempVar[k] = evalOps(item.b ?? [], ctx);
-    if (ctx.hasDirtyNumTempVar) ctx.numTempVar[k] = undefined;
+    if (item.calc !== null) {
+      writeNumTempVar(ctx, k, evalCalcIr(item.calc, ctx));
+      return "";
+    }
+    assignTempVarOps(ctx, k, item.b ?? []);
     return "";
   },
   // 7: OP_CALC
@@ -544,12 +607,20 @@ const OP_HANDLERS: readonly OpHandler[] = [
   (item, ctx) =>
     evalOps(item.a ?? [], ctx) !== evalOps(item.b ?? [], ctx) ? "1" : "0",
   // 10: OP_FLOOR
-  (item, ctx) => numToCbsString(Math.floor(Number(evalOps(item.a ?? [], ctx)))),
+  (item, ctx) =>
+    numToCbsString(
+      Math.floor(
+        item.calc !== null
+          ? evalCalcIr(item.calc, ctx)
+          : Number(evalOps(item.a ?? [], ctx)),
+      ),
+    ),
   // 11: OP_FIXNUM
   (item, ctx) =>
-    Number(evalOps(item.a ?? [], ctx)).toFixed(
-      Number(evalOps(item.b ?? [], ctx)),
-    ),
+    (item.calc !== null
+      ? evalCalcIr(item.calc, ctx)
+      : Number(evalOps(item.a ?? [], ctx))
+    ).toFixed(Number(evalOps(item.b ?? [], ctx))),
   // 12: OP_AND
   (item, ctx) =>
     evalOps(item.a ?? [], ctx) === "1" && evalOps(item.b ?? [], ctx) === "1"
@@ -596,11 +667,19 @@ const OP_HANDLERS: readonly OpHandler[] = [
   // 22: OP_SET_TEMPVAR_CALC
   (item, ctx) => {
     if (item.calc !== null) {
-      ctx.numTempVar[item.s1] = evalCalcIr(item.calc, ctx);
-      ctx.hasDirtyNumTempVar = true;
+      writeNumTempVar(ctx, item.s1, evalCalcIr(item.calc, ctx));
     }
     return "";
   },
+  // 23: OP_ABS
+  (item, ctx) =>
+    numToCbsString(
+      Math.abs(
+        item.calc !== null
+          ? evalCalcIr(item.calc, ctx)
+          : Number(evalOps(item.a ?? [], ctx)),
+      ),
+    ),
 ];
 
 /**
@@ -615,6 +694,12 @@ export function evalOps(ops: IrNode[], ctx: CbsVmContext): string {
   const len = ops.length;
   if (len === 0) return "";
   if (len === 1) return OP_HANDLERS[ops[0].op](ops[0], ctx);
+  if (len === 2) {
+    return (
+      OP_HANDLERS[ops[0].op](ops[0], ctx) +
+      OP_HANDLERS[ops[1].op](ops[1], ctx)
+    );
+  }
 
   let out = "";
   for (let i = 0; i < len; i++) {

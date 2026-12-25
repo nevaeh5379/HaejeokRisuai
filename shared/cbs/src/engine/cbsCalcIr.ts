@@ -1,5 +1,13 @@
 import type { IrNode } from "./cbsCompiler";
-import { OP_GET_TEMPVAR, OP_SLOT, OP_TEXT } from "./cbsCompiler";
+import {
+  OP_ABS,
+  OP_CALC,
+  OP_FIXNUM,
+  OP_FLOOR,
+  OP_GET_TEMPVAR,
+  OP_SLOT,
+  OP_TEXT,
+} from "./cbsCompiler";
 
 const CALC_NUM = 0;
 const CALC_TEMPVAR = 1;
@@ -7,6 +15,9 @@ const CALC_SLOT = 2;
 const CALC_BINOP = 3;
 const CALC_UNARY_NOT = 4;
 const CALC_UNARY_NEG = 5;
+const CALC_FLOOR = 6;
+const CALC_ABS = 7;
+const CALC_FIXNUM = 8;
 
 const BIN_ADD = 1;
 const BIN_SUB = 2;
@@ -90,9 +101,10 @@ export type CalcExpr = {
 };
 
 type CalcToken = {
-  kind: "num" | "var" | "slot" | "op" | "lparen" | "rparen";
+  kind: "num" | "var" | "slot" | "expr" | "op" | "lparen" | "rparen";
   num: number;
   key: string;
+  expr: CalcExpr | null;
   op: number;
   prec: number;
 };
@@ -143,6 +155,18 @@ function makeBinExpr(binOp: number, left: CalcExpr, right: CalcExpr): CalcExpr {
  */
 function makeUnaryExpr(kind: number, operand: CalcExpr): CalcExpr {
   return { kind, num: 0, binOp: 0, key: "", left: operand, right: null };
+}
+
+/**
+ * Creates a `CALC_FIXNUM` expression node rounding `operand` to `digits` decimals.
+ * `operand`를 소수점 `digits` 자리로 반올림하는 `CALC_FIXNUM` 식 노드를 생성함.
+ *
+ * @param operand - Inner numeric expression. 내부 숫자 식.
+ * @param digits - Non-negative integer decimal places. 음이 아닌 정수 소수 자릿수.
+ * @returns Monomorphic `CalcExpr`. 단일 형태 `CalcExpr`.
+ */
+function makeFixnumExpr(operand: CalcExpr, digits: number): CalcExpr {
+  return { kind: CALC_FIXNUM, num: digits, binOp: 0, key: "", left: operand, right: null };
 }
 
 /**
@@ -216,6 +240,7 @@ function stepTextToken(text: string, pos: number, tokens: CalcToken[]): number {
       kind: c === 40 ? "lparen" : "rparen",
       num: 0,
       key: "",
+      expr: null,
       op: 0,
       prec: 0,
     });
@@ -224,12 +249,12 @@ function stepTextToken(text: string, pos: number, tokens: CalcToken[]): number {
   if ((c >= 48 && c <= 57) || c === 46) {
     const lit = readCalcLiteral(text, pos);
     if (lit === null) return -1;
-    tokens.push({ kind: "num", num: lit[0], key: "", op: 0, prec: 0 });
+    tokens.push({ kind: "num", num: lit[0], key: "", expr: null, op: 0, prec: 0 });
     return lit[1];
   }
   const opInfo = readCalcOp(text, pos);
   if (opInfo === null) return -1;
-  tokens.push({ kind: "op", num: 0, key: "", op: opInfo[0], prec: opInfo[1] });
+  tokens.push({ kind: "op", num: 0, key: "", expr: null, op: opInfo[0], prec: opInfo[1] });
   return pos + opInfo[2];
 }
 
@@ -259,6 +284,40 @@ function tokenizeTextSegment(text: string, tokens: CalcToken[]): boolean {
 }
 
 /**
+ * Extracts a static `0..20` decimal digit count from `OP_FIXNUM`'s second arg.
+ * `OP_FIXNUM`의 두 번째 인자에서 정적 `0..20` 소수 자릿수를 추출함.
+ *
+ * @param argOps - Second argument ops. 두 번째 인자 명령어 목록.
+ * @returns Valid digit count, or `-1`. 유효한 자릿수 또는 `-1`.
+ */
+function readStaticFixnumDigits(argOps: IrNode[] | null): number {
+  if (argOps === null || argOps.length !== 1 || argOps[0].op !== OP_TEXT) {
+    return -1;
+  }
+  const d = Number(argOps[0].s1);
+  return Number.isInteger(d) && d >= 0 && d <= 20 ? d : -1;
+}
+
+/**
+ * Converts a nested numeric IR node (`OP_CALC`, `OP_FLOOR`, `OP_ABS`, or
+ * static-digits `OP_FIXNUM`) into an embedded `CalcExpr`, or `null`.
+ * 중첩 숫자 IR 노드(`OP_CALC`, `OP_FLOOR`, `OP_ABS`, 정적 자릿수 `OP_FIXNUM`)를
+ * 내장 `CalcExpr`로 변환하며 불가능하면 `null`을 반환함.
+ *
+ * @param node - Candidate IR node. 후보 IR 노드.
+ * @returns Embedded `CalcExpr` or `null`. 내장 `CalcExpr` 또는 `null`.
+ */
+function tryEmbedNumericNode(node: IrNode): CalcExpr | null {
+  if (node.calc === null) return null;
+  if (node.op === OP_CALC) return node.calc;
+  if (node.op === OP_FLOOR) return makeUnaryExpr(CALC_FLOOR, node.calc);
+  if (node.op === OP_ABS) return makeUnaryExpr(CALC_ABS, node.calc);
+  if (node.op !== OP_FIXNUM) return null;
+  const digits = readStaticFixnumDigits(node.b);
+  return digits === -1 ? null : makeFixnumExpr(node.calc, digits);
+}
+
+/**
  * Converts an `IrNode[]` calc expression into a flat token stream.
  * `IrNode[]` 수식을 평탄 토큰 스트림으로 변환함.
  *
@@ -274,14 +333,16 @@ function tokenizeCalcIr(exprOps: IrNode[]): CalcToken[] | null {
       continue;
     }
     if (node.op === OP_GET_TEMPVAR) {
-      tokens.push({ kind: "var", num: 0, key: node.s1, op: 0, prec: 0 });
+      tokens.push({ kind: "var", num: 0, key: node.s1, expr: null, op: 0, prec: 0 });
       continue;
     }
     if (node.op === OP_SLOT) {
-      tokens.push({ kind: "slot", num: 0, key: node.s1, op: 0, prec: 0 });
+      tokens.push({ kind: "slot", num: 0, key: node.s1, expr: null, op: 0, prec: 0 });
       continue;
     }
-    return null;
+    const embedded = tryEmbedNumericNode(node);
+    if (embedded === null) return null;
+    tokens.push({ kind: "expr", num: 0, key: "", expr: embedded, op: 0, prec: 0 });
   }
   return tokens;
 }
@@ -360,6 +421,10 @@ function parsePrimary(cur: ParserCursor): CalcExpr | null {
   if (tok.kind === "slot") {
     cur.pos++;
     return makeKeyExpr(CALC_SLOT, tok.key);
+  }
+  if (tok.kind === "expr" && tok.expr !== null) {
+    cur.pos++;
+    return tok.expr;
   }
   return parseUnaryOrParen(cur, tok);
 }
@@ -442,9 +507,34 @@ function readCalcSlotNum(key: string, env: CalcIrEnv): number {
   return parsed;
 }
 
+const FIXNUM_POW10: readonly number[] = [
+  1, 10, 100, 1000, 1e4, 1e5, 1e6,
+];
+
 /**
- * Evaluates a unary `CalcExpr` (`CALC_UNARY_NEG` or `CALC_UNARY_NOT`).
- * 단항 `CalcExpr`(`CALC_UNARY_NEG` 또는 `CALC_UNARY_NOT`)을 평가함.
+ * Rounds `v` to `digits` decimal places without string allocation for safe
+ * magnitudes (`|v| < 1e9`, `digits <= 6`), falling back to `toFixed` otherwise.
+ * 안전한 크기(`|v| < 1e9`, `digits <= 6`)에서는 문자열 할당 없이 `v`를 소수점
+ * `digits` 자리로 반올림하며, 그 외에는 `toFixed`로 폴백함.
+ *
+ * @param v - Numeric value. 숫자 값.
+ * @param digits - Decimal places (`0..20`). 소수 자릿수(`0..20`).
+ * @returns Rounded number. 반올림된 숫자.
+ */
+function evalFixnumFast(v: number, digits: number): number {
+  if ((v | 0) === v) return v;
+  if (digits <= 6 && v > -1e9 && v < 1e9) {
+    const scale = FIXNUM_POW10[digits];
+    const abs = v < 0 ? -v : v;
+    const rounded = Math.round(abs * scale) / scale;
+    return v < 0 ? -rounded : rounded;
+  }
+  return Number(v.toFixed(digits));
+}
+
+/**
+ * Evaluates a unary `CalcExpr` (`NEG`, `NOT`, `FLOOR`, `ABS`, or `FIXNUM`).
+ * 단항 `CalcExpr`(`NEG`, `NOT`, `FLOOR`, `ABS`, `FIXNUM`)을 평가함.
  *
  * @param expr - Unary expression node. 단항 수식 노드.
  * @param env - Active variable/slot environment. 활성 변수·슬롯 환경.
@@ -452,7 +542,11 @@ function readCalcSlotNum(key: string, env: CalcIrEnv): number {
  */
 function evalCalcUnary(expr: CalcExpr, env: CalcIrEnv): number {
   const v = expr.left !== null ? evalCalcIr(expr.left, env) : 0;
-  if (expr.kind === CALC_UNARY_NEG) return -v;
+  const kind = expr.kind;
+  if (kind === CALC_FIXNUM) return evalFixnumFast(v, expr.num);
+  if (kind === CALC_FLOOR) return Math.floor(v);
+  if (kind === CALC_ABS) return Math.abs(v);
+  if (kind === CALC_UNARY_NEG) return -v;
   return v ? 0 : 1;
 }
 

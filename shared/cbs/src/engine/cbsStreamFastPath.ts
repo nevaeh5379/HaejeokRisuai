@@ -95,10 +95,68 @@ export type StreamFastSession = {
   pointer: number;
   legacyHashDepth: number;
   pureModeDepth: number;
+  nested: string[];
+  stackType: Uint8Array;
   tempVar: { [key: string]: string };
   numTempVar: { [key: string]: number | undefined } | null;
   hasDirtyNumTempVar: boolean;
 };
+
+/**
+ * Checks whether a parent tag buffer `parent` is a `settempvar::KEY::` or
+ * `settempvar:KEY:` prefix with a single key and no extra separator, returning
+ * the extracted key name or `null`.
+ * 상위 태그 버퍼 `parent`가 추가 구분자 없는 `settempvar::KEY::` 또는
+ * `settempvar:KEY:` 접두사인지 확인해 키 이름을 반환하거나 `null`을 반환함.
+ *
+ * @param parent - Parent nested buffer string. 상위 중첩 버퍼 문자열.
+ * @returns Key name, or `null`. 키 이름 또는 `null`.
+ */
+function extractPendingSetTempVarKey(parent: string): string | null {
+  if (parent.charCodeAt(0) !== 115 /* 's' */ || !parent.startsWith("settempvar:")) {
+    return null;
+  }
+  const isDouble = parent.charCodeAt(11) === 58 /* ':' */;
+  const sep = isDouble ? "::" : ":";
+  const keyStart = isDouble ? 12 : 11;
+  const keyEnd = parent.length - sep.length;
+  if (keyEnd <= keyStart || !parent.endsWith(sep)) return null;
+  if (parent.indexOf(sep, keyStart) !== keyEnd) return null;
+  return parent.slice(keyStart, keyEnd);
+}
+
+/**
+ * Writes `value` directly into `session.tempVar` when the enclosing tag on
+ * `session.nested` is `settempvar::KEY::` and is immediately closed by `}}`,
+ * avoiding ConsString flattening and copying of large values (e.g. `{{a::...}}`).
+ * 상위 중첩 태그가 `settempvar::KEY::`이고 바로 `}}`로 닫힐 때 큰 값의
+ * ConsString 평탄화·복사를 피하며 `session.tempVar`에 직접 기록함.
+ *
+ * @param session - Stream fast session. 스트림 패스트 세션.
+ * @param value - Evaluated child tag value. 평가된 자식 태그 값.
+ * @returns `true` if the enclosing `settempvar` was closed directly. 상위 `settempvar`를 직접 닫았으면 `true`.
+ */
+export function tryCommitEnclosingSetTempVar(
+  session: StreamFastSession,
+  value: string,
+): boolean {
+  const depth = session.nested.length;
+  if (depth <= 1 || session.stackType[depth] !== 1) return false;
+  const nextPos = session.pointer + 1;
+  if (!isDoubleCloseAt(session.da, nextPos)) return false;
+  const parent = session.nested[depth - 1];
+  const key = extractPendingSetTempVarKey(parent);
+  if (key === null) return false;
+  const sep = parent.charCodeAt(11) === 58 ? "::" : ":";
+  const extraSep = value.indexOf(sep);
+  session.tempVar[key] = extraSep === -1 ? value : value.slice(0, extraSep);
+  if (session.hasDirtyNumTempVar && session.numTempVar !== null) {
+    session.numTempVar[key] = undefined;
+  }
+  session.nested.pop();
+  session.pointer = nextPos + 1;
+  return true;
+}
 
 /**
  * Flushes deferred numeric temporary variables on `session` into `session.tempVar`.

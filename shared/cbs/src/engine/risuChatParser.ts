@@ -27,6 +27,7 @@ import {
   NESTED_WHEN_FALSE,
   NESTED_WHEN_TRUE,
   renderEachStreamChunk,
+  tryCommitEnclosingSetTempVar,
   tryEvalNestedDoubleCurly,
   trySkipPureFalsyWhenBody,
   type EachStreamFrame,
@@ -518,11 +519,11 @@ function getOrCreateVmCtx(session: ParseSession): CbsVmContext {
   if (session.vmCtx !== null) {
     session.vmCtx.tempVar = session.tempVar;
     if (session.hasDirtyNumTempVar && session.numTempVar !== null) {
-      session.vmCtx.numTempVar = session.numTempVar;
-      session.vmCtx.hasDirtyNumTempVar = true;
+      flushSessionNumTempVars(session);
     }
     return session.vmCtx;
   }
+  if (session.hasDirtyNumTempVar) flushSessionNumTempVars(session);
   const numTempVar = session.numTempVar ?? {};
   session.numTempVar = numTempVar;
   const ctx: CbsVmContext = {
@@ -530,7 +531,8 @@ function getOrCreateVmCtx(session: ParseSession): CbsVmContext {
     matcherRuntime: session.matcherRuntime,
     tempVar: session.tempVar,
     numTempVar,
-    hasDirtyNumTempVar: session.hasDirtyNumTempVar,
+    dirtyNumKeys: [],
+    hasDirtyNumTempVar: false,
     matcherObj: getMatcherObj(session),
     compiledBlocks: new Map(),
     slotOnlyArrayCache: new Map(),
@@ -739,7 +741,9 @@ function handleMatcherFallback(
     dat,
   );
   if (fastResult !== null) {
-    appendChunk(session, fastResult);
+    if (!tryCommitEnclosingSetTempVar(session, fastResult)) {
+      appendChunk(session, fastResult);
+    }
     return;
   }
   const mc = session.matcherRuntime.match(dat, matcherObj, session.tempVar);

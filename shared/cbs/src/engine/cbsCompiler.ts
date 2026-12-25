@@ -24,6 +24,7 @@ export const OP_CHAR = 19;
 export const OP_JOIN = 20;
 export const OP_ARRAY_ELEMENT = 21;
 export const OP_SET_TEMPVAR_CALC = 22;
+export const OP_ABS = 23;
 
 export type WhenCondKind = "truthy" | "not" | "is" | "isnot" | "raw";
 
@@ -297,13 +298,19 @@ function matchColonName(text: string, name: string): "::" | ":" | null {
  */
 function buildSetTempVarNode(args: IrNode[][]): IrNode {
   const staticKey = asStaticText(args[0]);
-  if (staticKey === null) return makeBinaryNode(OP_SET_TEMPVAR_DYN, args[0], args[1]);
   const valOps = args[1];
+  const singleCalc =
+    valOps.length === 1 && valOps[0].op === OP_CALC ? valOps[0].calc : null;
+  if (staticKey === null) {
+    const node = makeBinaryNode(OP_SET_TEMPVAR_DYN, args[0], valOps);
+    node.calc = singleCalc;
+    return node;
+  }
   const staticVal = asStaticText(valOps);
   if (staticVal !== null) return makeNode(OP_SET_TEMPVAR_CONST, staticKey, staticVal);
-  if (valOps.length === 1 && valOps[0].op === OP_CALC && valOps[0].calc !== null) {
+  if (singleCalc !== null) {
     const node = makeNode(OP_SET_TEMPVAR_CALC, staticKey);
-    node.calc = valOps[0].calc;
+    node.calc = singleCalc;
     return node;
   }
   return makeNode(OP_SET_TEMPVAR, staticKey, "", valOps);
@@ -378,6 +385,25 @@ function buildMakeArrayNode(args: IrNode[][]): IrNode {
  * @param head - Leading static text. 선두 정적 텍스트.
  * @returns Specialized op, or `null`. 전용 명령어 또는 `null`.
  */
+/**
+ * Compiles a constant `{{range::N}}` tag into a static `OP_TEXT` JSON array.
+ * 상수 `{{range::N}}` 태그를 정적 `OP_TEXT` JSON 배열로 컴파일함.
+ *
+ * @param tagOps - Tag ops. 태그 명령어 목록.
+ * @param head - Leading static text. 선두 정적 텍스트.
+ * @returns Compiled `OP_TEXT` node, or `null`. 컴파일된 `OP_TEXT` 노드 또는 `null`.
+ */
+function tryCompileConstRangeOp(tagOps: IrNode[], head: string): IrNode | null {
+  const rangeSep = matchColonName(head, "range");
+  if (rangeSep === null || tagOps.length !== 1) return null;
+  const raw = head.slice(5 + rangeSep.length);
+  const n = Number(raw);
+  if (raw.length > 0 && Number.isInteger(n) && n >= 0 && n <= SIMPLE_RANGE_LIMIT) {
+    return makeNode(OP_TEXT, getConstRange(n));
+  }
+  return null;
+}
+
 function tryCompileBinaryAndRangeOp(
   tagOps: IrNode[],
   head: string,
@@ -395,23 +421,17 @@ function tryCompileBinaryAndRangeOp(
   for (let i = 0; i < specs.length; i++) {
     const [name, opcode] = specs[i];
     const sep = matchColonName(head, name);
-    if (sep !== null) {
-      const args = splitOpsBySeparator(
-        stripLeadingText(tagOps, name.length + sep.length),
-        sep,
-      );
-      if (args.length >= 2) return makeBinaryNode(opcode, args[0], args[1]);
-    }
+    if (sep === null) continue;
+    const args = splitOpsBySeparator(
+      stripLeadingText(tagOps, name.length + sep.length),
+      sep,
+    );
+    if (args.length < 2) continue;
+    const node = makeBinaryNode(opcode, args[0], args[1]);
+    if (opcode === OP_FIXNUM) node.calc = extractSingleCalc(args[0]);
+    return node;
   }
-  const rangeSep = matchColonName(head, "range");
-  if (rangeSep !== null && tagOps.length === 1) {
-    const raw = head.slice(5 + rangeSep.length);
-    const n = Number(raw);
-    if (raw.length > 0 && Number.isInteger(n) && n >= 0 && n <= SIMPLE_RANGE_LIMIT) {
-      return makeNode(OP_TEXT, getConstRange(n));
-    }
-  }
-  return null;
+  return tryCompileConstRangeOp(tagOps, head);
 }
 
 /**
@@ -440,7 +460,19 @@ function tryCompileExprOp(tagOps: IrNode[], head: string): IrNode | null {
       stripLeadingText(tagOps, 5 + floorSep.length),
       floorSep,
     );
-    return makeNode(OP_FLOOR, "", "", args[0]);
+    const node = makeNode(OP_FLOOR, "", "", args[0]);
+    node.calc = extractSingleCalc(args[0]);
+    return node;
+  }
+  const absSep = matchColonName(head, "abs");
+  if (absSep !== null) {
+    const args = splitOpsBySeparator(
+      stripLeadingText(tagOps, 3 + absSep.length),
+      absSep,
+    );
+    const node = makeNode(OP_ABS, "", "", args[0]);
+    node.calc = extractSingleCalc(args[0]);
+    return node;
   }
   const aSep = matchColonName(head, "a");
   if (aSep !== null) {
