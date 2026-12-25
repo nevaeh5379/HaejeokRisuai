@@ -11,7 +11,7 @@ let inflight: Promise<void> | null = null;
  * Vitest 테스트 프로세스 내부에서 실행 중인지 반환함.
  */
 function isVitestEnv(): boolean {
-  return typeof process !== "undefined" && Boolean(process.env?.VITEST);
+  return typeof process !== "undefined" && Boolean(process.env.VITEST);
 }
 
 /**
