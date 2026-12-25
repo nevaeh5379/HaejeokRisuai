@@ -823,11 +823,13 @@ export function hasAssetCaches(): boolean {
   return !!assetsCache && !!emoAssetsCache;
 }
 
+const syncedParserCharacter = $derived(syncedParserRoom?.character);
+
 $effect.root(() => {
   $effect(() => {
     const chaId = activeSelection.chaId;
     void storageVersion.character;
-    const synced = syncedParserRoom?.character;
+    const synced = syncedParserCharacter;
     if (!chaId) return;
     void (async () => {
       try {
