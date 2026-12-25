@@ -101,14 +101,6 @@ const ALL_PARSER_PRESET_KEYS: [
 ] = ["id", ...PRESET_SETTING_KEYS];
 
 /**
- * Returns whether the code is running inside a Vitest test process.
- * Vitest 테스트 프로세스 내부에서 실행 중인지 반환함.
- */
-function isVitestEnv(): boolean {
-  return typeof process !== "undefined" && Boolean(process.env.VITEST);
-}
-
-/**
  * Loads the active preset settings from SQL storage into the reactive parser
  * cache so `{{model}}`, `{{axmodel}}`, and other preset-backed macros reflect
  * the real active preset even without explicit per-call overrides.
@@ -117,7 +109,6 @@ function isVitestEnv(): boolean {
  * 반응형 파서 캐시로 불러옴.
  */
 async function refreshActiveParserPreset(): Promise<void> {
-  if (isVitestEnv()) return;
   if (presetSyncInflight) return presetSyncInflight;
   const run = (async () => {
     try {
@@ -150,7 +141,6 @@ async function refreshActiveParserPreset(): Promise<void> {
  * 파서 관련 루트 설정을 SQL 저장소에서 반응형 캐시로 불러옴.
  */
 async function refreshSyncedParserSettings(): Promise<void> {
-  if (isVitestEnv()) return;
   if (settingsSyncInflight) return settingsSyncInflight;
   const run = (async () => {
     try {
