@@ -214,6 +214,82 @@ await (async function() {
         return obj;
     }
 
+    const MAX_GUEST_CHAR_SNAPSHOTS = 2;
+    const MAX_GUEST_CHAT_SNAPSHOTS = 4;
+    const guestCharSnapshots = new Map();
+    const guestChatSnapshots = new Map();
+    const SNAPSHOT_READ_METHODS = new Set([
+        'getCharacter',
+        'getChar',
+        'getCharacterFromIndex',
+        'getChatFromIndex'
+    ]);
+    const SNAPSHOT_MUTATE_METHODS = new Set([
+        'setCharacter',
+        'setChar',
+        'setCharacterToIndex',
+        'setChatToIndex',
+        'sendChat',
+        'setDatabase',
+        'setDatabaseLite',
+        'setDatabaseFull'
+    ]);
+
+    function setGuestLru(map, key, value, maxSize) {
+        map.delete(key);
+        map.set(key, value);
+        while (map.size > maxSize) {
+            const oldest = map.keys().next().value;
+            if (oldest === undefined) break;
+            map.delete(oldest);
+        }
+    }
+
+    function clearGuestSnapshots() {
+        guestCharSnapshots.clear();
+        guestChatSnapshots.clear();
+    }
+
+    function collectGuestSnapshotKeys() {
+        const keys = [];
+        for (const key of guestCharSnapshots.keys()) keys.push(key);
+        for (const key of guestChatSnapshots.keys()) keys.push(key);
+        return keys;
+    }
+
+    function resolveGuestSnapshotHit(hit) {
+        if (!hit) return { found: false, value: undefined };
+        if (hit.kind === 'char') {
+            const cached = guestCharSnapshots.get(hit.key);
+            if (!cached) return { found: false, value: undefined };
+            setGuestLru(guestCharSnapshots, hit.key, cached, MAX_GUEST_CHAR_SNAPSHOTS);
+            const value = cached.chatPage === hit.chatPage ? cached : { ...cached, chatPage: hit.chatPage };
+            return { found: true, value };
+        }
+        if (hit.kind === 'chat') {
+            const cached = guestChatSnapshots.get(hit.key);
+            if (!cached) return { found: false, value: undefined };
+            setGuestLru(guestChatSnapshots, hit.key, cached, MAX_GUEST_CHAT_SNAPSHOTS);
+            return { found: true, value: cached };
+        }
+        if (hit.kind === 'charChat') {
+            const cachedChar = guestCharSnapshots.get(hit.key);
+            if (!cachedChar || !Array.isArray(cachedChar.chats)) return { found: false, value: undefined };
+            setGuestLru(guestCharSnapshots, hit.key, cachedChar, MAX_GUEST_CHAR_SNAPSHOTS);
+            return { found: true, value: cachedChar.chats[hit.chatIndex] ?? null };
+        }
+        return { found: false, value: undefined };
+    }
+
+    function storeGuestSnapshot(store, value) {
+        if (!store || !value || typeof value !== 'object') return;
+        if (store.kind === 'char') {
+            setGuestLru(guestCharSnapshots, store.key, value, MAX_GUEST_CHAR_SNAPSHOTS);
+        } else if (store.kind === 'chat') {
+            setGuestLru(guestChatSnapshots, store.key, value, MAX_GUEST_CHAT_SNAPSHOTS);
+        }
+    }
+
     function send(payload, transferables = []) {
         window.parent.postMessage(payload, '*', transferables);
     }
@@ -221,7 +297,8 @@ await (async function() {
     function sendRequest(type, payload) {
         return new Promise((resolve, reject) => {
             const reqId = Math.random().toString(36).substring(7);
-            pendingRequests.set(reqId, { resolve, reject });
+            const rawArgs = payload.args ? payload.args.slice() : undefined;
+            pendingRequests.set(reqId, { resolve, reject, method: payload.method, args: rawArgs });
 
 
             if (payload.args) {
@@ -274,12 +351,27 @@ await (async function() {
                     req.databaseSnapshot?.abort();
                     req.reject(new Error(data.error));
                 }
+                else if (data.snapshotHit) {
+                    const hit = resolveGuestSnapshotHit(data.snapshotHit);
+                    if (hit.found) {
+                        req.resolve(hit.value);
+                    } else {
+                        // Cache evicted while request was in flight: retry without snapshotKeys.
+                        const retryPayload = { method: req.method, args: req.args };
+                        sendRequest('CALL_ROOT', retryPayload).then(req.resolve, req.reject);
+                    }
+                }
                 else {
                     try {
-                        const result = reconstructStreamsFromPorts(
-                            data.databaseSnapshot ? (req.databaseSnapshot ? req.databaseSnapshot.finish() : {}) : data.result,
-                            event.ports);
-                        req.resolve(deserializeResult(result));
+                        if (data.snapshotStore) {
+                            storeGuestSnapshot(data.snapshotStore, data.result);
+                            req.resolve(data.result);
+                        } else {
+                            const result = reconstructStreamsFromPorts(
+                                data.databaseSnapshot ? (req.databaseSnapshot ? req.databaseSnapshot.finish() : {}) : data.result,
+                                event.ports);
+                            req.resolve(deserializeResult(result));
+                        }
                     } catch (e) {
                         req.databaseSnapshot?.abort();
                         req.reject(e);
@@ -374,6 +466,21 @@ await (async function() {
         get: (target, prop) => {
             if (propertyCache.has(prop)) {
                 return propertyCache.get(prop);
+            }
+            if (SNAPSHOT_MUTATE_METHODS.has(prop)) {
+                return (...args) => {
+                    clearGuestSnapshots();
+                    return sendRequest('CALL_ROOT', { method: prop, args: args });
+                };
+            }
+            if (SNAPSHOT_READ_METHODS.has(prop)) {
+                return (...args) => {
+                    const snapshotKeys = collectGuestSnapshotKeys();
+                    const payload = snapshotKeys.length > 0
+                        ? { method: prop, args: args, snapshotKeys }
+                        : { method: prop, args: args };
+                    return sendRequest('CALL_ROOT', payload);
+                };
             }
             return (...args) => sendRequest('CALL_ROOT', { method: prop, args: args });
         }

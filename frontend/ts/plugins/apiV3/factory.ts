@@ -1,4 +1,10 @@
 import { DatabaseSnapshotTransfer } from "./databaseSnapshot.svelte";
+import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
+import {
+  getCharacterSnapshotCacheMeta,
+  getChatSnapshotCacheMeta,
+  type SnapshotTarget,
+} from "../legacyStorageBridge";
 import { GUEST_BRIDGE_SCRIPT } from "./guestBridge";
 import {
   collectTransferables,
@@ -25,7 +31,124 @@ import {
   type InvokeCallbackMessage,
   type PendingCallback,
   type ResponseMessage,
+  type SnapshotCacheHit,
+  type SnapshotCacheStore,
 } from "./rpcTypes";
+
+const PLAIN_SNAPSHOT_METHODS = new Set([
+  "getCharacter",
+  "getChar",
+  "getCharacterFromIndex",
+  "getChatFromIndex",
+]);
+
+/**
+ * Extracts a valid snapshot target (`number | string`) from an RPC argument.
+ * RPC 인자에서 유효한 스냅샷 대상(`number | string`)을 추출함.
+ *
+ * @param arg - Raw RPC argument. 원본 RPC 인자.
+ * @returns Snapshot target, or `null` if invalid. 스냅샷 대상이며 유효하지 않으면 `null`.
+ */
+function resolveSnapshotTargetArg(arg: unknown): SnapshotTarget | null {
+  return typeof arg === "string" || typeof arg === "number" ? arg : null;
+}
+
+/**
+ * Checks whether a guest-side snapshot cache key matches the current clean
+ * host snapshot so `postMessage` can reply with a tiny hit descriptor instead
+ * of re-serializing the full character or chat payload.
+ * 게스트 측 스냅샷 캐시 키가 현재 최신 호스트 스냅샷과 일치하는지 확인하여,
+ * 전체 캐릭터·채팅 페이로드를 다시 직렬화하지 않고 경량 적중 응답만 보낼 수 있게 함.
+ *
+ * @param data - Incoming RPC call message. 수신된 RPC 호출 메시지.
+ * @returns Snapshot cache hit descriptor, or `null` on miss. 스냅샷 캐시 적중 정보이며 미스 시 `null`.
+ */
+async function tryResolveSnapshotHit(
+  data: CallMessage,
+): Promise<SnapshotCacheHit | null> {
+  if (data.type !== "CALL_ROOT") return null;
+  const keys = data.snapshotKeys;
+  if (!keys || keys.length === 0) return null;
+  if (data.method === "getCharacter" || data.method === "getChar") {
+    const chaId = activeSelection.chaId;
+    if (!chaId) return null;
+    const meta = await getCharacterSnapshotCacheMeta(chaId);
+    if (meta && keys.includes(meta.snapshotKey)) {
+      return { kind: "char", key: meta.snapshotKey, chatPage: meta.chatPage };
+    }
+    return null;
+  }
+  if (data.method === "getCharacterFromIndex") {
+    const target = resolveSnapshotTargetArg(data.args[0]);
+    if (target === null) return null;
+    const meta = await getCharacterSnapshotCacheMeta(target);
+    if (meta && keys.includes(meta.snapshotKey)) {
+      return { kind: "char", key: meta.snapshotKey, chatPage: meta.chatPage };
+    }
+    return null;
+  }
+  if (data.method === "getChatFromIndex") {
+    const charTarget = resolveSnapshotTargetArg(data.args[0]);
+    const chatTarget = resolveSnapshotTargetArg(data.args[1]);
+    if (charTarget === null || chatTarget === null) return null;
+    const meta = await getChatSnapshotCacheMeta(charTarget, chatTarget);
+    if (!meta) return null;
+    if (
+      meta.charSnapshotKey &&
+      meta.chatIndex !== undefined &&
+      keys.includes(meta.charSnapshotKey)
+    ) {
+      return {
+        kind: "charChat",
+        key: meta.charSnapshotKey,
+        chatIndex: meta.chatIndex,
+      };
+    }
+    if (keys.includes(meta.snapshotKey)) {
+      return { kind: "chat", key: meta.snapshotKey };
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolves the cache-store key to attach after a snapshot cache miss so the
+ * guest iframe can reuse the payload on subsequent calls.
+ * 스냅샷 캐시 미스 이후 게스트 iframe이 후속 호출에서 페이로드를 재사용할 수
+ * 있도록 첨부할 캐시 저장 키를 확인함.
+ *
+ * @param data - Incoming RPC call message. 수신된 RPC 호출 메시지.
+ * @param result - Resolved snapshot value. 조회된 스냅샷 값.
+ * @returns Cache store metadata, or `undefined`. 캐시 저장 메타데이터 또는 `undefined`.
+ */
+async function resolveSnapshotStoreAfterInvoke(
+  data: CallMessage,
+  result: unknown,
+): Promise<SnapshotCacheStore | undefined> {
+  if (data.type !== "CALL_ROOT" || result === null || result === undefined) {
+    return undefined;
+  }
+  if (data.method === "getCharacter" || data.method === "getChar") {
+    const chaId = activeSelection.chaId;
+    if (!chaId) return undefined;
+    const meta = await getCharacterSnapshotCacheMeta(chaId);
+    return meta ? { kind: "char", key: meta.snapshotKey } : undefined;
+  }
+  if (data.method === "getCharacterFromIndex") {
+    const target = resolveSnapshotTargetArg(data.args[0]);
+    if (target === null) return undefined;
+    const meta = await getCharacterSnapshotCacheMeta(target);
+    return meta ? { kind: "char", key: meta.snapshotKey } : undefined;
+  }
+  if (data.method === "getChatFromIndex") {
+    const charTarget = resolveSnapshotTargetArg(data.args[0]);
+    const chatTarget = resolveSnapshotTargetArg(data.args[1]);
+    if (charTarget === null || chatTarget === null) return undefined;
+    const meta = await getChatSnapshotCacheMeta(charTarget, chatTarget);
+    return meta ? { kind: "chat", key: meta.snapshotKey } : undefined;
+  }
+  return undefined;
+}
 
 /**
  * Builds the HTML document loaded into a plugin iframe.
@@ -436,10 +559,25 @@ export class SandboxHost {
     let transferables: Transferable[] = [];
     let streamCleanups: (() => void)[] = [];
     try {
+      const snapshotHit = await tryResolveSnapshotHit(data);
+      if (snapshotHit) {
+        response.snapshotHit = snapshotHit;
+        this.postCallResponse(data, response, [], []);
+        return;
+      }
       const result = await this.invokeApiMethod(data, usedAbortIds);
       if (result instanceof DatabaseSnapshotTransfer) {
         await this.sendDatabaseSnapshot(result, data, streamCleanups);
         response.databaseSnapshot = true;
+      } else if (
+        data.type === "CALL_ROOT" &&
+        PLAIN_SNAPSHOT_METHODS.has(data.method)
+      ) {
+        response.result = result;
+        response.snapshotStore = await resolveSnapshotStoreAfterInvoke(
+          data,
+          result,
+        );
       } else {
         response.result = this.serialize(result);
         const stream = replaceStreamsWithPorts(

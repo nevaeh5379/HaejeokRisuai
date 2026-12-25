@@ -553,6 +553,16 @@ function legacyTrigger(value: triggerscript): LegacyTrigger {
   };
 }
 
+/**
+ * Builds a legacy Plugin V3 message object without deep cloning.
+ * 깊은 복제 없이 레거시 Plugin V3 메시지 객체를 생성함.
+ *
+ * @param value - Domain message from SQL storage. SQL 저장소의 도메인 메시지.
+ * @returns Legacy message object. 레거시 메시지 객체.
+ */
+export function buildLegacyMessage(value: Message): LegacyMessage {
+  return legacyMessage(value);
+}
 export function toLegacyMessage(value: Message): LegacyMessage {
   return structuredClone(legacyMessage(value));
 }

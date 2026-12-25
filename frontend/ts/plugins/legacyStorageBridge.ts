@@ -27,6 +27,7 @@ import {
   buildLegacyChat,
   buildLegacyChatSnapshot,
   buildLegacyGroup,
+  buildLegacyMessage,
   fromLegacyChat,
   type DomainChatSnapshot,
   type LegacyCharacter,
@@ -100,6 +101,8 @@ const inFlightLegacySnapshot = new InFlightGroup<
 >();
 
 const cachedCharacterSnapshots = new Map<string, LegacyCharacter>();
+const dirtyCharacterMessageChats = new Map<string, Set<string>>();
+const dirtyCharacterMetaChats = new Map<string, Set<string>>();
 let characterCacheGeneration = 0;
 let activeCharacterCacheLoads = 0;
 const inFlightCharacterSnapshots = new InFlightGroup<
@@ -242,12 +245,22 @@ function detachLegacyInvalidationListeners(): void {
 
 /**
  * Lazily subscribes invalidation listeners for the per-character snapshot cache.
- * 단일 캐릭터 스냅샷 캐시의 무효화 리스너를 지연 구독함.
+ * Uses targeted per-chat dirty tracking when a single `chatId` is supplied on
+ * `message` or `chat` mutations so inactive chats are never re-read from SQL.
+ * 단일 캐릭터 스냅샷 캐시의 무효화 리스너를 지연 구독함. `message`나 `chat`
+ * 변경 시 단일 `chatId`가 전달되면 해당 채팅만 갱신 대상으로 표시해 비활성
+ * 채팅 전체를 SQL에서 다시 읽지 않도록 함.
  */
 function ensureCharacterCacheListeners(): void {
   if (characterCacheUnsubscribers.length > 0) return;
   characterCacheUnsubscribers = CHARACTER_CACHE_DOMAINS.map((domain) =>
-    onStorageChanged(domain, invalidateCharacterSnapshotCache),
+    onStorageChanged(domain, (changedKey) => {
+      if (changedKey && (domain === "message" || domain === "chat")) {
+        markCharacterChatDirty(changedKey, domain === "chat");
+        return;
+      }
+      invalidateCharacterSnapshotCache();
+    }),
   );
 }
 
@@ -258,7 +271,13 @@ function ensureCharacterCacheListeners(): void {
 function ensureChatCacheListeners(): void {
   if (chatCacheUnsubscribers.length > 0) return;
   chatCacheUnsubscribers = CHAT_CACHE_DOMAINS.map((domain) =>
-    onStorageChanged(domain, invalidateChatSnapshotCache),
+    onStorageChanged(domain, (changedKey) => {
+      if (changedKey && (domain === "message" || domain === "chat")) {
+        invalidateSingleChatSnapshotCache(changedKey);
+        return;
+      }
+      invalidateChatSnapshotCache();
+    }),
   );
 }
 
@@ -275,13 +294,62 @@ function ensureCharacterOrderListeners(): void {
 
 /**
  * Lazily subscribes invalidation listeners for the cached chat ID order.
- * 캐시된 채팅 ID 순서의 무효화 리스너를 지연 구독함.
+ * Skips invalidation on single-chat metadata updates (`chat.update`) since
+ * updating a chat's fields never changes chat ordering.
+ * 캐시된 채팅 ID 순서의 무효화 리스너를 지연 구독함. 단일 채팅 메타데이터
+ * 갱신(`chat.update`)은 채팅 순서를 바꾸지 않으므로 무효화를 생략함.
  */
 function ensureChatOrderListeners(): void {
   if (chatOrderUnsubscribers.length > 0) return;
   chatOrderUnsubscribers = CHAT_ORDER_DOMAINS.map((domain) =>
-    onStorageChanged(domain, invalidateChatOrderCache),
+    onStorageChanged(domain, (changedKey) => {
+      if (domain === "chat" && changedKey) return;
+      invalidateChatOrderCache();
+    }),
   );
+}
+
+/**
+ * Marks one chat as dirty inside any cached character snapshot that owns it,
+ * bumping `characterCacheGeneration` so guest-side caches immediately see a
+ * revision mismatch without discarding unaffected chats.
+ * 해당 채팅을 소유한 캐시 캐릭터 스냅샷에서 그 채팅만 갱신 대상으로 표시하고
+ * `characterCacheGeneration`을 증가시켜, 무관한 채팅을 버리지 않고도 게스트
+ * 캐시가 즉시 리비전 변경을 감지하도록 함.
+ *
+ * @param chatId - Mutated chat ID. 변경된 채팅 ID.
+ * @param metaDirty - Whether chat metadata fields also changed. 채팅 메타데이터도 변경되었는지 여부.
+ */
+function markCharacterChatDirty(chatId: string, metaDirty: boolean): void {
+  characterCacheGeneration += 1;
+  inFlightCharacterSnapshots.clear();
+  for (const [chaId, cached] of cachedCharacterSnapshots) {
+    if (!cached.chats.some((c) => c.id === chatId)) continue;
+    const targetMap = metaDirty
+      ? dirtyCharacterMetaChats
+      : dirtyCharacterMessageChats;
+    let set = targetMap.get(chaId);
+    if (!set) {
+      set = new Set<string>();
+      targetMap.set(chaId, set);
+    }
+    set.add(chatId);
+  }
+}
+
+/**
+ * Invalidates only a single chat entry in the per-chat snapshot cache.
+ * 단일 채팅 스냅샷 캐시에서 특정 채팅 항목 하나만 무효화함.
+ *
+ * @param chatId - Mutated chat ID. 변경된 채팅 ID.
+ */
+function invalidateSingleChatSnapshotCache(chatId: string): void {
+  chatCacheGeneration += 1;
+  cachedChatSnapshots.delete(chatId);
+  inFlightChatSnapshots.clear();
+  if (cachedChatSnapshots.size === 0 && activeChatCacheLoads === 0) {
+    detachUnsubscribers(chatCacheUnsubscribers);
+  }
 }
 
 /**
@@ -307,6 +375,8 @@ function invalidateFullDatabaseSnapshotCache(): void {
 function invalidateCharacterSnapshotCache(): void {
   characterCacheGeneration += 1;
   cachedCharacterSnapshots.clear();
+  dirtyCharacterMessageChats.clear();
+  dirtyCharacterMetaChats.clear();
   inFlightCharacterSnapshots.clear();
   detachUnsubscribers(characterCacheUnsubscribers);
 }
@@ -677,6 +747,171 @@ export async function loadChatSnapshot(
  * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스.
  * @returns Read-only legacy chat, or `null`. 읽기 전용 레거시 채팅이며 없으면 `null`.
  */
+/**
+ * Reports whether a cached character snapshot has any pending dirty chats.
+ * 캐시된 캐릭터 스냅샷에 갱신이 필요한 채팅이 남아 있는지 확인함.
+ *
+ * @param chaId - Character ID to check. 확인할 캐릭터 ID.
+ * @returns `true` if any chat in this character needs refresh. 갱신이 필요한 채팅이 있으면 `true`.
+ */
+function hasDirtyCharacterChats(chaId: string): boolean {
+  const dirtyMessages = dirtyCharacterMessageChats.get(chaId);
+  if (dirtyMessages && dirtyMessages.size > 0) return true;
+  const dirtyMeta = dirtyCharacterMetaChats.get(chaId);
+  return Boolean(dirtyMeta && dirtyMeta.size > 0);
+}
+
+/**
+ * Refreshes only the dirty chat(s) of a cached character snapshot from SQL
+ * storage without re-reading unaffected chats.
+ * 영향받지 않은 채팅은 다시 읽지 않고, 캐시된 캐릭터 스냅샷에서 변경된 채팅만
+ * SQL 저장소로부터 갱신함.
+ *
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @param chaId - Target character ID. 대상 캐릭터 ID.
+ * @param cached - Existing cached legacy character. 기존 캐시된 레거시 캐릭터.
+ * @returns Updated legacy character. 갱신된 레거시 캐릭터.
+ */
+async function refreshDirtyChatsForCharacter(
+  sql: ISqlStorage,
+  chaId: string,
+  cached: LegacyCharacter,
+): Promise<LegacyCharacter> {
+  const dirtyMessages = dirtyCharacterMessageChats.get(chaId);
+  const dirtyMeta = dirtyCharacterMetaChats.get(chaId);
+  const dirtyIds = new Set<string>();
+  if (dirtyMessages) {
+    for (const id of dirtyMessages) dirtyIds.add(id);
+  }
+  if (dirtyMeta) {
+    for (const id of dirtyMeta) dirtyIds.add(id);
+  }
+  if (dirtyIds.size === 0) return cached;
+
+  const updatedById = new Map<string, LegacyChat>();
+  await Promise.all(
+    Array.from(dirtyIds).map(async (chatId) => {
+      const existingChat = cached.chats.find((c) => c.id === chatId);
+      if (!existingChat) return;
+      const needsMeta = Boolean(dirtyMeta?.has(chatId));
+      const needsMessages = Boolean(dirtyMessages?.has(chatId));
+      if (needsMeta) {
+        const [fields, messages] = await Promise.all([
+          sql.chat.read(chatId, ...CHAT_READ_KEYS),
+          needsMessages
+            ? sql.message.list(chatId, { mode: "full" })
+            : Promise.resolve(null),
+        ]);
+        const nextMessages = messages ?? existingChat.message;
+        updatedById.set(chatId, buildLegacyChat(fields, nextMessages));
+      } else if (needsMessages) {
+        const messages = await sql.message.list(chatId, { mode: "full" });
+        updatedById.set(chatId, {
+          ...existingChat,
+          message: messages.map(buildLegacyMessage),
+        });
+      }
+    }),
+  );
+
+  if (updatedById.size === 0) return cached;
+  const nextChats = cached.chats.map((chat) =>
+    chat.id ? (updatedById.get(chat.id) ?? chat) : chat,
+  );
+  return { ...cached, chats: nextChats };
+}
+
+/**
+ * Cache metadata used by the Plugin V3 iframe bridge to avoid re-serializing
+ * unchanged character snapshots across `postMessage`.
+ * Plugin V3 iframe 브리지가 변경되지 않은 캐릭터 스냅샷을 `postMessage`로
+ * 반복 직렬화하지 않도록 사용하는 캐시 메타데이터.
+ */
+export interface CharacterSnapshotCacheMeta {
+  chaId: string;
+  snapshotKey: string;
+  chatPage: number;
+}
+
+/**
+ * Cache metadata used by the Plugin V3 iframe bridge to avoid re-serializing
+ * unchanged chat snapshots across `postMessage`.
+ * Plugin V3 iframe 브리지가 변경되지 않은 채팅 스냅샷을 `postMessage`로
+ * 반복 직렬화하지 않도록 사용하는 캐시 메타데이터.
+ */
+export interface ChatSnapshotCacheMeta {
+  snapshotKey: string;
+  charSnapshotKey?: string;
+  chatIndex?: number;
+}
+
+/**
+ * Returns cache revision metadata for a target character if it is already
+ * cached cleanly on the host (zero SQL queries, zero cloning).
+ * 대상 캐릭터가 호스트에 최신 상태로 캐시되어 있으면 캐시 리비전 메타데이터를
+ * 반환함(SQL 조회 0회, 복제 0회).
+ *
+ * @param target - Character index or `chaId`. 캐릭터 인덱스 또는 `chaId`.
+ * @returns Cache metadata when cleanly cached, or `null`. 최신 캐시 상태면 메타데이터, 아니면 `null`.
+ */
+export async function getCharacterSnapshotCacheMeta(
+  target: SnapshotTarget,
+): Promise<CharacterSnapshotCacheMeta | null> {
+  const sql = await getSqlStorage();
+  const chaId = await resolveCharacterId(target, sql, true);
+  if (!chaId) return null;
+  if (hasDirtyCharacterChats(chaId)) return null;
+  const cachedChar = getLruEntry(cachedCharacterSnapshots, chaId);
+  if (!cachedChar) return null;
+  const active = applyActiveChatPage(cachedChar);
+  return {
+    chaId,
+    snapshotKey: `char:${chaId}:${characterCacheGeneration}`,
+    chatPage: active.chatPage,
+  };
+}
+
+/**
+ * Returns cache revision metadata for a target chat if it is already cached
+ * cleanly on the host (either inside a cached character or the per-chat cache).
+ * 대상 채팅이 호스트에 최신 상태로 캐시되어 있으면(캐시된 캐릭터 내부 또는
+ * 단일 채팅 캐시) 캐시 리비전 메타데이터를 반환함.
+ *
+ * @param character - Character index or `chaId`. 캐릭터 인덱스 또는 `chaId`.
+ * @param chat - Chat index or `chatId`. 채팅 인덱스 또는 `chatId`.
+ * @returns Cache metadata when cleanly cached, or `null`. 최신 캐시 상태면 메타데이터, 아니면 `null`.
+ */
+export async function getChatSnapshotCacheMeta(
+  character: SnapshotTarget,
+  chat: SnapshotTarget,
+): Promise<ChatSnapshotCacheMeta | null> {
+  const sql = await getSqlStorage();
+  const chaId = await resolveCharacterId(character, sql, true);
+  if (chaId && !hasDirtyCharacterChats(chaId)) {
+    const cachedChar = getLruEntry(cachedCharacterSnapshots, chaId);
+    if (cachedChar) {
+      const chatIndex =
+        typeof chat === "number"
+          ? chat
+          : cachedChar.chats.findIndex((c) => c.id === chat);
+      const hit = chatIndex >= 0 ? cachedChar.chats[chatIndex] : undefined;
+      if (hit?.id) {
+        return {
+          snapshotKey: `chat:${hit.id}:${characterCacheGeneration}`,
+          charSnapshotKey: `char:${chaId}:${characterCacheGeneration}`,
+          chatIndex,
+        };
+      }
+    }
+  }
+  const chatId = await resolveChatId(character, chat, sql, true);
+  if (!chatId) return null;
+  if (!cachedChatSnapshots.has(chatId)) return null;
+  return {
+    snapshotKey: `chat:${chatId}:${chatCacheGeneration}`,
+  };
+}
+
 export async function loadLegacyChatSnapshotReadOnly(
   character: SnapshotTarget,
   chat: SnapshotTarget,
@@ -685,7 +920,7 @@ export async function loadLegacyChatSnapshotReadOnly(
   if (!storage) {
     const sql = await getSqlStorage();
     const chaId = await resolveCharacterId(character, sql, true);
-    if (chaId) {
+    if (chaId && !hasDirtyCharacterChats(chaId)) {
       const cachedChar = getLruEntry(cachedCharacterSnapshots, chaId);
       if (cachedChar) {
         if (typeof chat === "number") {
@@ -827,10 +1062,19 @@ export async function loadCharacterSnapshotReadOnly(
   }
   if (useCache) {
     const cachedChar = getLruEntry(cachedCharacterSnapshots, chaId);
-    if (cachedChar) return applyActiveChatPage(cachedChar);
+    if (cachedChar && !hasDirtyCharacterChats(chaId)) {
+      return applyActiveChatPage(cachedChar);
+    }
   }
-  const load = (): Promise<LegacyCharacter | null> =>
-    loadCharacterFromStorage(sql, chaId);
+  const load = (): Promise<LegacyCharacter | null> => {
+    if (useCache) {
+      const cachedChar = cachedCharacterSnapshots.get(chaId);
+      if (cachedChar && hasDirtyCharacterChats(chaId)) {
+        return refreshDirtyChatsForCharacter(sql, chaId, cachedChar);
+      }
+    }
+    return loadCharacterFromStorage(sql, chaId);
+  };
   if (!useCache) {
     const result = await load();
     return result ? applyActiveChatPage(result) : null;
@@ -841,6 +1085,8 @@ export async function loadCharacterSnapshotReadOnly(
   try {
     const result = await inFlightCharacterSnapshots.run(chaId, load);
     if (result && capturedGeneration === characterCacheGeneration) {
+      dirtyCharacterMessageChats.delete(chaId);
+      dirtyCharacterMetaChats.delete(chaId);
       setLruEntry(
         cachedCharacterSnapshots,
         chaId,

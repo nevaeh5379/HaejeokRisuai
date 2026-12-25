@@ -11,6 +11,8 @@ import {
   setSqlStorageForTesting,
 } from "src/ts/storage/sql/sqlStorageFactory";
 import {
+  getCharacterSnapshotCacheMeta,
+  getChatSnapshotCacheMeta,
   invalidateLegacySnapshotCache,
   loadCharacterSnapshot,
 } from "src/ts/plugins/legacyStorageBridge";
@@ -126,16 +128,32 @@ describe("Plugin V3 legacy character/chat snapshot cache", () => {
       expect(afterSetting?.chats[0]?.message[0]?.data).toBe("before edit");
       expect(messageListManySpy).toHaveBeenCalledTimes(1);
 
-      // Message edit must invalidate cache synchronously and reflect on next read.
+      // Message edit must refresh ONLY the edited chat without re-reading all chats via listMany.
+      const messageListSpy = vi.spyOn(sql.message, "list");
+      const metaBefore = await getCharacterSnapshotCacheMeta(char.id);
+      expect(metaBefore).not.toBeNull();
+
       await sql.message.save(chat.id, {
         chatId: "msg-1",
         role: "user",
         data: "after edit",
         position: 0,
       });
+      // While dirty, cache meta returns null so iframe bridge fetches the updated snapshot.
+      expect(await getCharacterSnapshotCacheMeta(char.id)).toBeNull();
+
       const afterMessageEdit = await getPluginCharacter();
       expect(afterMessageEdit?.chats[0]?.message[0]?.data).toBe("after edit");
-      expect(messageListManySpy).toHaveBeenCalledTimes(2);
+      expect(messageListManySpy).toHaveBeenCalledTimes(1);
+      expect(messageListSpy).toHaveBeenCalledTimes(1);
+
+      const metaAfter = await getCharacterSnapshotCacheMeta(char.id);
+      expect(metaAfter).not.toBeNull();
+      expect(metaAfter?.snapshotKey).not.toBe(metaBefore?.snapshotKey);
+
+      const chatMeta = await getChatSnapshotCacheMeta(0, 0);
+      expect(chatMeta?.charSnapshotKey).toBe(metaAfter?.snapshotKey);
+      expect(chatMeta?.chatIndex).toBe(0);
 
       // Non-plugin loadCharacterSnapshot returns a cloned object so caller mutations cannot corrupt cache.
       const mutable = await loadCharacterSnapshot(char.id);
@@ -145,7 +163,7 @@ describe("Plugin V3 legacy character/chat snapshot cache", () => {
       }
       const cachedAgain = await getPluginCharacter();
       expect(cachedAgain?.name).toBe("Editable Char");
-      expect(messageListManySpy).toHaveBeenCalledTimes(2);
+      expect(messageListManySpy).toHaveBeenCalledTimes(1);
     } finally {
       await handle.close();
     }
