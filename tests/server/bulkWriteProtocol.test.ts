@@ -113,18 +113,19 @@ async function readStoredAsset(
  * @param accumulator - BulkWriteAccumulator receiving the chunks. 청크를 전달받을 BulkWriteAccumulator.
  * @param payload - Encoded bulk payload. 인코딩된 벌크 페이로드.
  * @param chunkSize - Consume call size in bytes. consume 호출당 바이트 크기.
+ * @returns Number of written files reported by finish(). finish()가 반환한 기록 파일 수.
  */
 async function writeInChunks(
   accumulator: BulkWriteAccumulator,
   payload: Buffer,
   chunkSize: number,
-): Promise<void> {
+): Promise<number> {
   for (let offset = 0; offset < payload.length; offset += chunkSize) {
     await accumulator.consume(
       payload.subarray(offset, Math.min(offset + chunkSize, payload.length)),
     );
   }
-  await accumulator.finish();
+  return accumulator.finish();
 }
 
 /**
@@ -145,13 +146,22 @@ async function expectAssetsStored(
   }
 }
 
+interface OneByteWriteResult {
+  writtenCount: number;
+  actualCatalog: Array<{ key: string; size: number }>;
+  expectedCatalog: Array<{ key: string; size: number }>;
+}
+
 /**
- * Tests 1-byte chunked bulk writes against asset and SQL storage.
- * 자산·SQL 저장소로 1바이트 단위 분할 벌크 쓰기를 검증한다.
+ * Runs a 1-byte chunked bulk write, verifies stored assets, and returns catalog summaries.
+ * 1바이트 단위 분할 벌크 쓰기를 실행해 저장된 자산을 검증하고 카탈로그 요약을 반환한다.
  *
  * @param sqlStorage - Opened SQL storage. 열린 SQL 저장소.
+ * @returns Written file count and sorted actual/expected catalog entries. 기록된 파일 수와 정렬된 실제·기대 카탈로그 항목.
  */
-async function testOneByteChunkedWrite(sqlStorage: ISqlStorage): Promise<void> {
+async function runOneByteChunkedWrite(
+  sqlStorage: ISqlStorage,
+): Promise<OneByteWriteResult> {
   const env = await openBulkEnvironment(sqlStorage);
   try {
     const entries = [
@@ -159,59 +169,68 @@ async function testOneByteChunkedWrite(sqlStorage: ISqlStorage): Promise<void> {
       { name: "assets/empty.png", data: Buffer.alloc(0) },
       { name: "assets/second.jpeg", data: Buffer.alloc(1024, 0x5a) },
     ];
-    await writeInChunks(env.accumulator, encodeBulkPayload(entries), 1);
+    const writtenCount = await writeInChunks(
+      env.accumulator,
+      encodeBulkPayload(entries),
+      1,
+    );
 
     await expectAssetsStored(env, entries);
     const catalogPage = await sqlStorage.assetCatalog.page("", {
       offset: 0,
       limit: 100,
     });
-    expect(
-      catalogPage.entries
-        .map((entry) => ({ key: entry.key, size: entry.size }))
-        .sort((left, right) => left.key.localeCompare(right.key)),
-    ).toEqual(
-      entries
-        .map((entry) => ({ key: entry.name, size: entry.data.length }))
-        .sort((left, right) => left.key.localeCompare(right.key)),
-    );
+    const actualCatalog = catalogPage.entries
+      .map((entry) => ({ key: entry.key, size: entry.size }))
+      .sort((left, right) => left.key.localeCompare(right.key));
+    const expectedCatalog = entries
+      .map((entry) => ({ key: entry.name, size: entry.data.length }))
+      .sort((left, right) => left.key.localeCompare(right.key));
+
+    return { writtenCount, actualCatalog, expectedCatalog };
   } finally {
     await env.close();
   }
 }
 
 /**
- * Tests multi-asset bulk writes split across 64KB network chunks.
- * 64KB 네트워크 청크 경계로 분할된 다중 자산 벌크 쓰기를 검증한다.
+ * Runs a 64KB chunked multi-asset bulk write, verifies stored assets, and returns counts.
+ * 64KB 청크 경계 다중 자산 벌크 쓰기를 실행해 저장된 자산을 검증하고 개수를 반환한다.
  *
  * @param sqlStorage - Opened SQL storage. 열린 SQL 저장소.
+ * @returns Written and expected file counts. 기록된 파일 수와 기대 파일 수.
  */
-async function testMultiChunkWrite(sqlStorage: ISqlStorage): Promise<void> {
+async function runMultiChunkWrite(
+  sqlStorage: ISqlStorage,
+): Promise<{ writtenCount: number; expectedCount: number }> {
   const env = await openBulkEnvironment(sqlStorage);
   try {
     const entries = Array.from({ length: 23 }, (_, index) => ({
       name: `assets/asset_${index + 1}.png`,
       data: Buffer.alloc(70_000 + index * 137, (index + 1) & 0xff),
     }));
-    await writeInChunks(
+    const writtenCount = await writeInChunks(
       env.accumulator,
       encodeBulkPayload(entries),
       64 * 1024,
     );
 
     await expectAssetsStored(env, entries);
+    return { writtenCount, expectedCount: entries.length };
   } finally {
     await env.close();
   }
 }
 
 /**
- * Tests rejection of a stream that ends with an incomplete packet.
- * 미완성 패킷으로 끝나는 스트림의 거부를 검증한다.
+ * Feeds a truncated bulk payload and attempts to finish, cleaning up afterwards.
+ * 잘린 벌크 페이로드를 주입하고 종료를 시도한 뒤 정리한다.
  *
  * @param sqlStorage - Opened SQL storage. 열린 SQL 저장소.
  */
-async function testIncompletePacket(sqlStorage: ISqlStorage): Promise<void> {
+async function runIncompletePacketWrite(
+  sqlStorage: ISqlStorage,
+): Promise<void> {
   const env = await openBulkEnvironment(sqlStorage);
   try {
     const payload = encodeBulkPayload([
@@ -219,25 +238,32 @@ async function testIncompletePacket(sqlStorage: ISqlStorage): Promise<void> {
     ]);
 
     await env.accumulator.consume(payload.subarray(0, payload.length - 2));
-    await expect(env.accumulator.finish()).rejects.toThrow(
-      "Bulk write request ended with an incomplete packet",
-    );
-    await env.accumulator.cleanup();
+    await env.accumulator.finish();
   } finally {
+    await env.accumulator.cleanup();
     await env.close();
   }
 }
 
 describeSqlStorage("BulkWriteAccumulator", (driver) => {
   it("handles packet headers, chunk headers, and end packets split across 1-byte chunks", async () => {
-    await withSqlStorage(driver, testOneByteChunkedWrite);
+    await withSqlStorage(driver, async (sqlStorage) => {
+      const result = await runOneByteChunkedWrite(sqlStorage);
+      expect(result.writtenCount).toBe(result.expectedCatalog.length);
+      expect(result.actualCatalog).toEqual(result.expectedCatalog);
+    });
   });
 
   it("streams multi-asset payloads across typical HTTP 64KB chunk boundaries", async () => {
-    await withSqlStorage(driver, testMultiChunkWrite);
+    await withSqlStorage(driver, async (sqlStorage) => {
+      const result = await runMultiChunkWrite(sqlStorage);
+      expect(result.writtenCount).toBe(result.expectedCount);
+    });
   });
 
   it("rejects streams ending with an incomplete packet", async () => {
-    await withSqlStorage(driver, testIncompletePacket);
+    await expect(
+      withSqlStorage(driver, runIncompletePacketWrite),
+    ).rejects.toThrow("Bulk write request ended with an incomplete packet");
   });
 });
