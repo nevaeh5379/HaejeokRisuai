@@ -143,7 +143,9 @@ export function createBoundSqlStorageDomains<
  * for relational SQL drivers.
  * 관계형 SQL 드라이버의 모든 `ISqlStorage` 도메인 파사드를 선언하고 할당하는 공용 기반 클래스.
  */
-export abstract class SqlDomainStorageBase {
+export abstract class SqlDomainStorageBase<TRestoreOps = unknown> {
+  protected currentRevision = 0;
+
   readonly table: ISqlStorage["table"];
   readonly stats: ISqlStorage["stats"];
   readonly revision: ISqlStorage["revision"];
@@ -167,12 +169,21 @@ export abstract class SqlDomainStorageBase {
   readonly assetCatalog: ISqlStorage["assetCatalog"];
 
   /**
-   * Assigns all bound domain facades onto the storage instance.
-   * 바인딩된 모든 도메인 파사드를 스토리지 인스턴스에 할당한다.
+   * Builds and assigns all bound domain facades onto the storage instance.
+   * 바인딩된 모든 도메인 파사드를 생성해 스토리지 인스턴스에 할당한다.
    *
-   * @param domains - Bound domain set created by `createBoundSqlStorageDomains`. `createBoundSqlStorageDomains`로 생성한 도메인 세트.
+   * @param buildDomains - Factory receiving non-nullable revision and restore callbacks. 널 불가 리비전·복원 콜백을 받는 도메인 팩토리.
    */
-  protected constructor(domains: SqlStorageDomainSet) {
+  protected constructor(
+    buildDomains: (
+      setCurrentRevision: (revision: number) => void,
+      getRestoreOps: () => TRestoreOps,
+    ) => SqlStorageDomainSet,
+  ) {
+    const domains = buildDomains(
+      (revision) => this.setCurrentRevision(revision),
+      () => this.restoreOps(),
+    );
     this.table = domains.table;
     this.stats = domains.stats;
     this.revision = domains.revision;
@@ -195,4 +206,22 @@ export abstract class SqlDomainStorageBase {
     this.restore = domains.restore;
     this.assetCatalog = domains.assetCatalog;
   }
+
+  /**
+   * Lazily provides driver-specific restore queue operations.
+   * 드라이버별 복원 큐 작업을 지연 제공한다.
+   */
+  protected abstract restoreOps(): TRestoreOps;
+
+  /**
+   * Updates the tracked storage revision when given a valid non-negative number.
+   * 유효한 0 이상 숫자가 주어지면 추적 중인 스토리지 리비전을 갱신한다.
+   *
+   * @param revision - New revision number. 새 리비전 번호.
+   */
+  protected readonly setCurrentRevision = (revision: number): void => {
+    if (Number.isFinite(revision) && revision >= 0) {
+      this.currentRevision = revision;
+    }
+  };
 }
