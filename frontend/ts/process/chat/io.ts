@@ -340,7 +340,7 @@ function resolveDuplicateInsertPosition(
  * @returns `true` if the error is a chat-not-found error. 채팅 미존재 오류이면 `true`.
  */
 function isChatNotFoundError(error: unknown): boolean {
-  return error instanceof Error && error.message.startsWith("Chat not found:");
+  return error instanceof Error && /(^|: )Chat not found:/.test(error.message);
 }
 
 /**
