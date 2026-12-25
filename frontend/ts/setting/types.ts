@@ -102,6 +102,7 @@ export interface SettingOptions {
   hideText?: boolean; // For password-like inputs
   inputClassName?: string;
   marginBottom?: boolean;
+  popupLanguage?: string;
 
   // button
   onClick?: () => void | Promise<void>;
