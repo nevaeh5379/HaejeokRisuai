@@ -1,7 +1,10 @@
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import {
   storageVersion,
+  trackSettingKeys,
   type StorageDomain,
 } from "./storageEvents.svelte";
+import { getSqlStorage } from "./sqlStorageFactory";
 import type { SqlReadCache } from "./sqlReadCache";
 
 /**
@@ -156,4 +159,28 @@ export function createSqlQuery<T>(options: SqlQueryOptions<T>): SqlQuery<T> {
       manualTrigger += 1;
     },
   };
+}
+
+/**
+ * Subscribes a Svelte component to a subset of persisted SQL settings keys.
+ * Re-runs automatically only when one of the tracked keys changes, reusing the
+ * underlying storage read cache without creating an extra cache layer.
+ * Svelte 컴포넌트가 지정된 SQL 설정 키 부분집합을 구독하도록 함.
+ * 추적 중인 키가 변경될 때만 자동으로 다시 실행되며, 별도 캐시 계층 없이
+ * 하위 저장소 읽기 캐시를 그대로 재사용함.
+ *
+ * @typeParam K - Setting key union to read. 조회할 설정 키 유니온.
+ * @param keys - Setting keys to track and load. 추적하고 불러올 설정 키 목록.
+ * @returns Reactive `SqlQuery` handle for the requested settings subset. 요청한 설정 부분집합용 반응형 `SqlQuery` 핸들.
+ */
+export function createSettingsQuery<const K extends keyof SettingFields>(
+  keys: readonly K[],
+): SqlQuery<Partial<Pick<SettingFields, K>>> {
+  return createSqlQuery({
+    query: async () => {
+      trackSettingKeys(keys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(keys);
+    },
+  });
 }

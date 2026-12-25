@@ -425,43 +425,39 @@ export async function runLuaEditTrigger(
   const normalizedMode = normalizeEditMode(mode);
   if (normalizedMode === null) return content;
 
-  try {
-    let data: string | OpenAIChat[] = content;
-    const runtime = await loadEditTriggerRuntime(
-      char,
-      chatTarget,
-      preloadedModules,
-      normalizedMode === "editDisplay",
-    );
-    if (!runtime) return content;
-    for (const trigger of runtime.triggers) {
-      const code = getLuaTriggerCode(trigger);
-      if (code === null) continue;
-      for (const owner of getSandboxOwners(trigger)) {
-        const runResult = await runScripted(
+  let data: string | OpenAIChat[] = content;
+  const runtime = await loadEditTriggerRuntime(
+    char,
+    chatTarget,
+    preloadedModules,
+    normalizedMode === "editDisplay",
+  );
+  if (!runtime) return content;
+  for (const trigger of runtime.triggers) {
+    const code = getLuaTriggerCode(trigger);
+    if (code === null) continue;
+    for (const owner of getSandboxOwners(trigger)) {
+      const runResult = await runScripted(
+        code,
+        buildTriggerArg(
+          {
+            char,
+            chat: runtime.chat,
+            chatTarget,
+            meta,
+            mode: normalizedMode,
+            data,
+            lowLevelAccess: false,
+          },
+          trigger,
           code,
-          buildTriggerArg(
-            {
-              char,
-              chat: runtime.chat,
-              chatTarget,
-              meta,
-              mode: normalizedMode,
-              data,
-              lowLevelAccess: false,
-            },
-            trigger,
-            code,
-            owner,
-          ),
-        );
-        data = applyEditResult(data, runResult.res);
-      }
+          owner,
+        ),
+      );
+      data = applyEditResult(data, runResult.res);
     }
-    return data;
-  } catch {
-    return content;
   }
+  return data;
 }
 
 /**

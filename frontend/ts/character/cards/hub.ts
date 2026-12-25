@@ -20,6 +20,14 @@ import {
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 
+/**
+ * Wraps an optional schema so `null` values in external JSON normalize to `undefined`.
+ * 외부 JSON에서 `null`로 전달되는 선택 필드를 `undefined`로 정규화하는 래퍼.
+ */
+function nullishOptional<T extends z.ZodType>(schema: T) {
+  return schema.nullish().transform((v) => v ?? undefined);
+}
+
 /** Zod schema for one v3 lorebook entry. v3 loreBook 엔트리 하나의 Zod 스키마. */
 const lorebookEntrySchema = z.object({
   keys: z.array(z.string()),
@@ -28,15 +36,15 @@ const lorebookEntrySchema = z.object({
   enabled: z.boolean(),
   insertion_order: z.number(),
   use_regex: z.boolean(),
-  case_sensitive: z.optional(z.boolean()),
-  name: z.optional(z.string()),
-  priority: z.optional(z.number()),
-  id: z.optional(z.number()),
-  comment: z.optional(z.string()),
-  selective: z.optional(z.boolean()),
-  secondary_keys: z.optional(z.array(z.string())),
-  position: z.optional(z.enum(["before_char", "after_char"])),
-  constant: z.optional(z.boolean()),
+  case_sensitive: nullishOptional(z.boolean()),
+  name: nullishOptional(z.string()),
+  priority: nullishOptional(z.number()),
+  id: nullishOptional(z.number()),
+  comment: nullishOptional(z.string()),
+  selective: nullishOptional(z.boolean()),
+  secondary_keys: nullishOptional(z.array(z.string())),
+  position: nullishOptional(z.enum(["before_char", "after_char"])),
+  constant: nullishOptional(z.boolean()),
 });
 
 /** Zod schema for a v3 character card. v3 캐릭터 카드의 Zod 스키마. */
@@ -58,18 +66,18 @@ const characterCardV3Schema = z.object({
     personality: z.string(),
     scenario: z.string(),
     creator_notes: z.string(),
-    character_book: z.optional(
+    character_book: nullishOptional(
       z.object({
-        name: z.optional(z.string()),
-        description: z.optional(z.string()),
-        scan_depth: z.optional(z.number()),
-        token_budget: z.optional(z.number()),
-        recursive_scanning: z.optional(z.boolean()),
+        name: nullishOptional(z.string()),
+        description: nullishOptional(z.string()),
+        scan_depth: nullishOptional(z.number()),
+        token_budget: nullishOptional(z.number()),
+        recursive_scanning: nullishOptional(z.boolean()),
         extensions: z.record(z.string(), z.unknown()),
         entries: z.array(lorebookEntrySchema),
       }),
     ),
-    assets: z.optional(
+    assets: nullishOptional(
       z.array(
         z.object({
           type: z.string(),
@@ -79,14 +87,14 @@ const characterCardV3Schema = z.object({
         }),
       ),
     ),
-    nickname: z.optional(z.string()),
-    creator_notes_multilingual: z.optional(
+    nickname: nullishOptional(z.string()),
+    creator_notes_multilingual: nullishOptional(
       z.record(z.string(), z.string()),
     ),
-    source: z.optional(z.array(z.string())),
-    group_only_greetings: z.array(z.string()),
-    creation_date: z.optional(z.number()),
-    modification_date: z.optional(z.number()),
+    source: nullishOptional(z.array(z.string())),
+    group_only_greetings: z.array(z.string()).default([]),
+    creation_date: nullishOptional(z.number()),
+    modification_date: nullishOptional(z.number()),
   }),
 });
 

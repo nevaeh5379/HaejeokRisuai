@@ -1,8 +1,7 @@
 <script lang="ts">
     import { PinIcon } from '@lucide/svelte'
     import { loadoutModalStore, openPersonaList, openPresetList, selectedCharID, settingsOpen, SettingsMenuIndex, MobileGUI, MobileSideBar, openMobileSettingsPage } from 'src/ts/core/stores.svelte';
-    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import Button from '../UI/GUI/Button.svelte';
@@ -13,15 +12,12 @@
     import SettingRenderer from '../Setting/SettingRenderer.svelte';
     import { checkPersonaBinded } from 'src/ts/util/util';
 
-    const settingsKeys = ["customSidebarItems", "lastLoadedLoadoutName"] as const;
     const settingsDefaults = { customSidebarItems: [], lastLoadedLoadoutName: "" };
-    const settingsQuery = createSqlQuery({
-        query: async () => {
-            trackSettingKeys(settingsKeys);
-            const sql = await getSqlStorage();
-            return sql.setting.getMany(settingsKeys);
-        },
-    });
+    const settingsQuery = createSettingsQuery([
+        "customSidebarItems",
+        "lastLoadedLoadoutName",
+        "customModels",
+    ]);
     const settings = $derived({
         ...settingsDefaults,
         ...(settingsQuery.data ?? {}),
@@ -98,7 +94,9 @@
                     settingsOpen.set(true);
                 }
             }}>{
-                getModelInfo(activePresetFields?.aiModel ?? '').fullName || activePresetFields?.aiModel || m.none()
+                getModelInfo(activePresetFields?.aiModel ?? '', {
+                    customModels: settingsQuery.data?.customModels,
+                }).fullName || activePresetFields?.aiModel || m.none()
             }</Button>
         {:else if item.type === 'preset'}
             <Button onclick={() => {

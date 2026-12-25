@@ -34,8 +34,8 @@ function getModuleSandbox(id)
 end
 
 
-function loadLoreBooks(id)
-    return json.decode(loadLoreBooksMain(id):await())
+function loadLoreBooks(id, reserve)
+    return json.decode(loadLoreBooksMain(id, reserve):await())
 end
 
 function LLM(id, prompt, useMultimodal, options)

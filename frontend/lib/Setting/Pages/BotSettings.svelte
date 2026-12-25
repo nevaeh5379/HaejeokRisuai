@@ -6,7 +6,7 @@
     import Help from "src/lib/Others/Help.svelte";
     import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
     import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-    import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+    import { createSettingsQuery, createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { KeyIcon } from "@lucide/svelte";
@@ -341,8 +341,9 @@
             if (targetModelTab !== 'provider') providerModelRole = targetModelTab
         }
     })
-    let modelInfo = $derived(getModelInfo(activePreset.aiModel))
-    let subModelInfo = $derived(getModelInfo(activePreset.subModel))
+    const customModelsQuery = createSettingsQuery(["customModels"])
+    let modelInfo = $derived(getModelInfo(activePreset.aiModel, { customModels: customModelsQuery.data?.customModels }))
+    let subModelInfo = $derived(getModelInfo(activePreset.subModel, { customModels: customModelsQuery.data?.customModels }))
     let configuredModelIds = $derived(collectConfiguredModelIds(
         activePreset.aiModel,
         activePreset.subModel,

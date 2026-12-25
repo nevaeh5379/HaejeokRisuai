@@ -21,7 +21,11 @@
     userPersonaSqlCache,
   } from "src/ts/storage/sql/chatScreenQueryCaches";
   import { setChatScreenContext } from "./chatScreenContext.svelte";
-  import { syncActiveParserRoom } from "src/ts/parser/parser.svelte";
+  import {
+    loadActiveParserPreset,
+    loadParserSettings,
+    syncActiveParserRoom,
+  } from "src/ts/parser/parser.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -144,6 +148,8 @@
   let messagesReady = $derived(messagesQuery.data?.chatId === activeSelection.chatId);
   let messagePage = $derived(messagesReady && messagesQuery.data ? messagesQuery.data.page : EMPTY_MESSAGE_PAGE);
   const activePresetQuery = createSqlQuery({ domains: ["preset"], query: readActivePreset });
+  const parserPresetQuery = createSqlQuery({ domains: ["preset"], query: loadActiveParserPreset });
+  const parserSettingsQuery = createSqlQuery({ domains: ["setting"], query: loadParserSettings });
   const activePreset = $derived({ subModel: activePresetQuery.data?.subModel ?? "", autoSuggestClean: activePresetQuery.data?.autoSuggestClean ?? true });
   const presetMetaQuery = createSqlQuery({ domains: ["preset"], query: readActivePresetId });
   const userPersonaQuery = createSqlQuery({ domains: ["persona", "chat"], query: readUserPersona, cache: userPersonaSqlCache() });
@@ -156,6 +162,9 @@
       messageOffset: messagePage.offset,
       userName: userPersonaReady ? userPersonaQuery.data?.currentUsername : undefined,
       personaPrompt: userPersonaReady ? userPersonaQuery.data?.personaPrompt : undefined,
+      preset: parserPresetQuery.data,
+      settings: parserSettingsQuery.data,
+      customModels: sharedChatSettings.customModels,
     });
   });
   $effect(() => () => { syncActiveParserRoom(null); });
