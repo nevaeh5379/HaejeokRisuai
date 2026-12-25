@@ -37,7 +37,7 @@ async function verifyDuplicateSelectNewAtTop(
       selectCharacter(char.id);
       selectChat(chatB.id);
 
-      const duplicated = await duplicateChat(0, 1, { selectNew: true });
+      const duplicated = await duplicateChat(char.id, chatB.id, { selectNew: true });
       expect(duplicated).not.toBeNull();
       expect(duplicated?.name).toBe("Chat B (Copy)");
       expect(duplicated?.note).toBe("Keep this note");
@@ -80,7 +80,7 @@ async function verifyDuplicateAfterSourceWithGaps(
       const chat2 = await storage.chat.create(char.id, "Chat 2", 2);
       await storage.chat.delete(chat0.id);
 
-      const duplicated = await duplicateChat(0, 0);
+      const duplicated = await duplicateChat(char.id, chat1.id);
       expect(duplicated).not.toBeNull();
       expect(duplicated?.name).toBe("Chat 1 (Copy)");
 
@@ -97,32 +97,35 @@ async function verifyDuplicateAfterSourceWithGaps(
 }
 
 /**
- * Verifies negative character or chat indices return `null`.
- * 음수 캐릭터 또는 채팅 인덱스 전달 시 `null`을 반환하는지 검증함.
+ * Verifies missing, empty, or mismatched IDs return `null`.
+ * 없거나 비어 있거나 캐릭터가 일치하지 않는 ID 전달 시 `null`을 반환하는지 검증함.
  */
-async function verifyDuplicateNegativeIndices(
+async function verifyDuplicateInvalidIds(
   driver: StorageDriver,
 ): Promise<void> {
   await withSqlStorage(driver, async (storage) => {
     setSqlStorageForTesting(storage);
     try {
-      const char = await storage.character.create("Carol");
-      await storage.chat.create(char.id, "Chat 0", 0);
-      expect(await duplicateChat(-1, 0)).toBeNull();
-      expect(await duplicateChat(0, -1)).toBeNull();
+      const charA = await storage.character.create("Carol");
+      const charB = await storage.character.create("Dave");
+      const chat0 = await storage.chat.create(charA.id, "Chat 0", 0);
+      expect(await duplicateChat("", chat0.id)).toBeNull();
+      expect(await duplicateChat(charA.id, "")).toBeNull();
+      expect(await duplicateChat(charA.id, "missing-chat-id")).toBeNull();
+      expect(await duplicateChat(charB.id, chat0.id)).toBeNull();
     } finally {
       setSqlStorageForTesting(null);
     }
-  }, "risuai-duplicate-chat-neg-");
+  }, "risuai-duplicate-chat-invalid-");
 }
 
 describeSqlStorage("duplicateChat", (driver) => {
-  test("inserts duplicated chat at top when selectNew is true and supports non-zero chatIndex", () =>
+  test("inserts duplicated chat at top when selectNew is true for a non-first chat", () =>
     verifyDuplicateSelectNewAtTop(driver));
 
   test("inserts duplicated chat right after source when selectNew is omitted, even with position gaps", () =>
     verifyDuplicateAfterSourceWithGaps(driver));
 
-  test("returns null for negative indices", () =>
-    verifyDuplicateNegativeIndices(driver));
+  test("returns null for empty, missing, or mismatched IDs", () =>
+    verifyDuplicateInvalidIds(driver));
 });
