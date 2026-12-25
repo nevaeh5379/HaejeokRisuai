@@ -77,7 +77,7 @@ const driverLog = getLogger(["haejeok", "storage", "sqlite"]);
  * 100개 테이블)를 그대로 따르는 정규화 Kysely 기반 SQLite {@link ISqlStorage} 구현체.
  */
 export class SqliteStorage
-  extends SqlDomainStorageBase
+  extends SqlDomainStorageBase<ReturnType<typeof restoreUtils.createSqliteRestore>>
   implements ISqlStorage
 {
   readonly db: Kysely<SqliteDatabase>;
@@ -88,7 +88,6 @@ export class SqliteStorage
   private readonly destroyKysely: () => Promise<void>;
   private readonly onMigrationProgress?: SqliteMigrationProgressCallback;
   private enabled = false;
-  private currentRevision = 0;
   private initPromise: Promise<boolean> | null = null;
   private restoreNamespace: ReturnType<
     typeof restoreUtils.createSqliteRestore
@@ -100,49 +99,31 @@ export class SqliteStorage
     options?: SqliteStorageOptions,
   ) {
     const kyselyRuntime = createSqliteKysely(executor);
-    const hooks: {
-      setCurrentRevision?: (revision: number) => void;
-      restoreOps?: () => ReturnType<typeof restoreUtils.createSqliteRestore>;
-    } = {};
-    const domainContext: SqliteDomainContext = {
-      get db() {
-        return kyselyRuntime.db;
-      },
-      get batchController() {
-        return kyselyRuntime.batchController;
-      },
-      setCurrentRevision: (revision: number) => {
-        hooks.setCurrentRevision?.(revision);
-      },
-    };
-    super(
-      createBoundSqlStorageDomains(
-        domainContext,
-        () => {
-          if (!hooks.restoreOps) {
-            throw new Error("SqliteStorage restore accessed before initialization");
-          }
-          return hooks.restoreOps();
+    super((setCurrentRevision, getRestoreOps) => {
+      const domainContext: SqliteDomainContext = {
+        get db() {
+          return kyselyRuntime.db;
         },
-        {
-          ChatReaders, TableStorage, StatsStorage, RevisionStorage,
-          ChatStorage, MessageStorage, BranchStorage, PluginStorage,
-          CharacterStorage, GroupStorage, AuthorNoteStorage, PersonaStorage,
-          PresetStorage, LorebookStorage, ModuleStorage, PromptStorage,
-          ScriptStorage, PluginCustomStorage, SettingStorage, ColdStorage,
-          RestoreStorage, AssetCatalogStorage,
+        get batchController() {
+          return kyselyRuntime.batchController;
         },
-      ),
-    );
+        setCurrentRevision,
+      };
+      return createBoundSqlStorageDomains(domainContext, getRestoreOps, {
+        ChatReaders, TableStorage, StatsStorage, RevisionStorage,
+        ChatStorage, MessageStorage, BranchStorage, PluginStorage,
+        CharacterStorage, GroupStorage, AuthorNoteStorage, PersonaStorage,
+        PresetStorage, LorebookStorage, ModuleStorage, PromptStorage,
+        ScriptStorage, PluginCustomStorage, SettingStorage, ColdStorage,
+        RestoreStorage, AssetCatalogStorage,
+      });
+    });
     this.executor = executor;
     this.backendKind = backendKind;
     this.onMigrationProgress = options?.onMigrationProgress;
     this.db = kyselyRuntime.db;
     this.batchController = kyselyRuntime.batchController;
     this.destroyKysely = kyselyRuntime.destroy;
-    hooks.setCurrentRevision = (revision: number) =>
-      this.setCurrentRevision(revision);
-    hooks.restoreOps = () => this.restoreOps();
   }
 
   /**
@@ -152,7 +133,7 @@ export class SqliteStorage
    *
    * @returns Restore queue namespace operations. 복원 큐 네임스페이스 작업 객체.
    */
-  private restoreOps() {
+  protected restoreOps() {
     this.restoreNamespace ??= restoreUtils.createSqliteRestore(
       this.db,
       () => this,
@@ -160,18 +141,6 @@ export class SqliteStorage
     );
     return this.restoreNamespace;
   }
-
-  /**
-   * Updates the cached storage revision when given a valid non-negative number.
-   * 유효한 0 이상의 숫자가 전달되면 캐시된 저장소 리비전을 갱신한다.
-   *
-   * @param revision - Storage revision number. 저장소 리비전 번호.
-   */
-  private setCurrentRevision = (revision: number): void => {
-    if (Number.isFinite(revision) && revision >= 0) {
-      this.currentRevision = revision;
-    }
-  };
 
   /**
    * Releases Kysely and underlying SQLite executor resources.
