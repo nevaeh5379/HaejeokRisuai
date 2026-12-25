@@ -419,31 +419,62 @@ function parseVarNum(raw: string | undefined): number {
   return Number.isNaN(f) ? 0 : f;
 }
 
+export type CalcIrEnv = {
+  tempVar: { [key: string]: string };
+  numTempVar: { [key: string]: number | undefined };
+  slots: { [key: string]: string };
+  numSlots: { [key: string]: number | undefined };
+};
+
+/**
+ * Reads a `#each` slot as a number, caching the parsed value in `env.numSlots`.
+ * `#each` 슬롯을 숫자로 읽으며 파싱된 값을 `env.numSlots`에 캐싱함.
+ *
+ * @param key - Slot variable name. 슬롯 변수 이름.
+ * @param env - Active calc variable environment. 활성 수식 변수 환경.
+ * @returns Numeric value. 숫자 값.
+ */
+function readCalcSlotNum(key: string, env: CalcIrEnv): number {
+  const ns = env.numSlots[key];
+  if (ns !== undefined) return ns;
+  const parsed = parseVarNum(env.slots[key]);
+  env.numSlots[key] = parsed;
+  return parsed;
+}
+
+/**
+ * Evaluates a unary `CalcExpr` (`CALC_UNARY_NEG` or `CALC_UNARY_NOT`).
+ * 단항 `CalcExpr`(`CALC_UNARY_NEG` 또는 `CALC_UNARY_NOT`)을 평가함.
+ *
+ * @param expr - Unary expression node. 단항 수식 노드.
+ * @param env - Active variable/slot environment. 활성 변수·슬롯 환경.
+ * @returns Evaluated number. 평가된 숫자.
+ */
+function evalCalcUnary(expr: CalcExpr, env: CalcIrEnv): number {
+  const v = expr.left !== null ? evalCalcIr(expr.left, env) : 0;
+  if (expr.kind === CALC_UNARY_NEG) return -v;
+  return v ? 0 : 1;
+}
+
 /**
  * Evaluates a compiled `CalcExpr` directly to an IEEE-754 number without
  * allocating intermediate strings.
  * 중간 문자열 할당 없이 컴파일된 `CalcExpr`를 직접 IEEE-754 숫자로 평가함.
  *
  * @param expr - Compiled numeric expression. 컴파일된 숫자 식.
- * @param tempVar - Session temporary variable table. 세션 임시 변수 테이블.
- * @param slots - Active `#each` slot values. 활성 `#each` 슬롯 값.
+ * @param env - Active variable/slot environment. 활성 변수·슬롯 환경.
  * @returns Evaluated number. 평가된 숫자.
  */
-export function evalCalcIr(
-  expr: CalcExpr,
-  tempVar: { [key: string]: string },
-  slots: { [key: string]: string },
-): number {
+export function evalCalcIr(expr: CalcExpr, env: CalcIrEnv): number {
   const kind = expr.kind;
   if (kind === CALC_NUM) return expr.num;
-  if (kind === CALC_TEMPVAR) return parseVarNum(tempVar[expr.key]);
-  if (kind === CALC_SLOT) return parseVarNum(slots[expr.key]);
-  if (kind === CALC_BINOP) {
-    const a = expr.left !== null ? evalCalcIr(expr.left, tempVar, slots) : 0;
-    const b = expr.right !== null ? evalCalcIr(expr.right, tempVar, slots) : 0;
-    return BIN_EVALUATORS[expr.binOp](a, b);
+  if (kind === CALC_TEMPVAR) {
+    const nv = env.numTempVar[expr.key];
+    return nv !== undefined ? nv : parseVarNum(env.tempVar[expr.key]);
   }
-  const v = expr.left !== null ? evalCalcIr(expr.left, tempVar, slots) : 0;
-  if (kind === CALC_UNARY_NEG) return -v;
-  return v ? 0 : 1;
+  if (kind === CALC_SLOT) return readCalcSlotNum(expr.key, env);
+  if (kind !== CALC_BINOP) return evalCalcUnary(expr, env);
+  const a = expr.left !== null ? evalCalcIr(expr.left, env) : 0;
+  const b = expr.right !== null ? evalCalcIr(expr.right, env) : 0;
+  return BIN_EVALUATORS[expr.binOp](a, b);
 }

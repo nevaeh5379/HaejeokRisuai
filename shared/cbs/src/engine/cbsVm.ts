@@ -25,16 +25,63 @@ type SlotOnlyCachedEntry = {
   multiEntries: readonly JsonValue[] | null;
 };
 
+const SMALL_INT_LIMIT = 1024;
+const SMALL_INT_STRINGS: readonly string[] = Array.from(
+  { length: SMALL_INT_LIMIT },
+  (_, i) => i.toString(),
+);
+
+/**
+ * Converts a finite or non-finite number to its CBS string form, reusing
+ * pre-allocated strings for small non-negative integers (`0..1023`).
+ * 숫자를 CBS 문자열로 변환하며, 작은 비음수 정수(`0..1023`)는 사전 할당된
+ * 문자열을 재사용함.
+ *
+ * @param n - Numeric value. 숫자 값.
+ * @returns String representation. 문자열 표현.
+ */
+export function numToCbsString(n: number): string {
+  if (n >= 0 && n < SMALL_INT_LIMIT && (n | 0) === n) {
+    return SMALL_INT_STRINGS[n];
+  }
+  return n.toString();
+}
+
 export type CbsVmContext = {
   host: CbsRuntimeHost;
   matcherRuntime: CbsMatcherRuntime;
   tempVar: { [key: string]: string };
+  numTempVar: { [key: string]: number | undefined };
+  hasDirtyNumTempVar: boolean;
   matcherObj: matcherArg;
   compiledBlocks: Map<string, CompiledProgram | null>;
   slotOnlyArrayCache: Map<string, SlotOnlyCachedEntry>;
   slots: { [key: string]: string };
+  numSlots: { [key: string]: number | undefined };
   fallbackParse: (text: string) => string;
 };
+
+/**
+ * Flushes deferred numeric temporary variables into `ctx.tempVar` before
+ * escaping to string-based matchers or fallback parsing.
+ * 문자열 기반 매처나 폴백 파싱으로 넘어가기 전에 지연된 숫자 임시 변수를
+ * `ctx.tempVar`에 반영함.
+ *
+ * @param ctx - Active VM context. 활성 VM 컨텍스트.
+ */
+export function flushNumTempVars(ctx: CbsVmContext): void {
+  if (!ctx.hasDirtyNumTempVar) return;
+  const nums = ctx.numTempVar;
+  const str = ctx.tempVar;
+  for (const key in nums) {
+    const v = nums[key];
+    if (v !== undefined) {
+      str[key] = numToCbsString(v);
+      nums[key] = undefined;
+    }
+  }
+  ctx.hasDirtyNumTempVar = false;
+}
 
 export type CompiledEachRequest = {
   array: readonly JsonValue[];
@@ -72,37 +119,54 @@ function trimBranchBlankLines(text: string): string {
 }
 
 /**
- * Evaluates a compiled `#when` condition header.
- * 컴파일된 `#when` 조건 헤더를 평가함.
+ * Evaluates a `raw` `#when` condition via `blockStartMatcher`.
+ * `blockStartMatcher`를 통해 `raw` `#when` 조건을 평가함.
  *
  * @param meta - Compiled `#when` metadata. 컴파일된 `#when` 메타데이터.
  * @param ctx - Active VM context. 활성 VM 컨텍스트.
- * @returns Tuple `[truthy, keep]`. `[참 여부, keep 모드 여부]` 튜플.
+ * @returns Bitmask (`1` = truthy, `2` = keep mode). 비트마스크(`1` = 참, `2` = keep 모드).
  */
-function evalWhenCondition(
-  meta: WhenMeta,
-  ctx: CbsVmContext,
-): [boolean, boolean] {
-  if (meta.condCalc !== null) {
-    const isOne = evalCalcIr(meta.condCalc, ctx.tempVar, ctx.slots) === 1;
-    return [meta.kind === "not" ? !isOne : isOne, false];
-  }
-  const kind = meta.kind;
-  if (kind === "truthy") return [isTruthy(evalOps(meta.condA, ctx)), false];
-  if (kind === "not") return [!isTruthy(evalOps(meta.condA, ctx)), false];
-  if (kind === "is" || kind === "isnot") {
-    const eq = evalOps(meta.condA, ctx) === evalOps(meta.condB ?? [], ctx);
-    return [kind === "is" ? eq : !eq, false];
-  }
+function evalWhenRawCondition(meta: WhenMeta, ctx: CbsVmContext): number {
   const block = blockStartMatcher(
     evalOps(meta.condA, ctx),
     ctx.matcherObj,
     ctx.host,
   );
-  return [
-    block.type === "newif" || block.type === "parse",
-    block.type2 === "keep",
-  ];
+  const truthyBit = block.type === "newif" || block.type === "parse" ? 1 : 0;
+  return truthyBit | (block.type2 === "keep" ? 2 : 0);
+}
+
+/**
+ * Evaluates a non-calc `#when` condition header without allocating tuples.
+ * 수식이 아닌 `#when` 조건 헤더를 튜플 할당 없이 평가함.
+ *
+ * @param meta - Compiled `#when` metadata. 컴파일된 `#when` 메타데이터.
+ * @param ctx - Active VM context. 활성 VM 컨텍스트.
+ * @returns Bitmask (`1` = truthy, `2` = keep mode). 비트마스크(`1` = 참, `2` = keep 모드).
+ */
+function evalWhenNonCalcCondition(meta: WhenMeta, ctx: CbsVmContext): number {
+  const kind = meta.kind;
+  if (kind === "truthy") return isTruthy(evalOps(meta.condA, ctx)) ? 1 : 0;
+  if (kind === "not") return !isTruthy(evalOps(meta.condA, ctx)) ? 1 : 0;
+  if (kind === "is" || kind === "isnot") {
+    const eq = evalOps(meta.condA, ctx) === evalOps(meta.condB ?? [], ctx);
+    return (kind === "is" ? eq : !eq) ? 1 : 0;
+  }
+  return evalWhenRawCondition(meta, ctx);
+}
+
+/**
+ * Evaluates a compiled `#when` condition header without allocating tuples.
+ * 튜플을 할당하지 않고 컴파일된 `#when` 조건 헤더를 평가함.
+ *
+ * @param meta - Compiled `#when` metadata. 컴파일된 `#when` 메타데이터.
+ * @param ctx - Active VM context. 활성 VM 컨텍스트.
+ * @returns Bitmask (`1` = truthy, `2` = keep mode). 비트마스크(`1` = 참, `2` = keep 모드).
+ */
+function evalWhenCondition(meta: WhenMeta, ctx: CbsVmContext): number {
+  if (meta.condCalc === null) return evalWhenNonCalcCondition(meta, ctx);
+  const isOne = evalCalcIr(meta.condCalc, ctx) === 1;
+  return (meta.kind === "not" ? !isOne : isOne) ? 1 : 0;
 }
 
 /**
@@ -116,8 +180,9 @@ function evalWhenCondition(
  * @returns Branch output text. 분기 출력 텍스트.
  */
 function execWhenOp(meta: WhenMeta, ctx: CbsVmContext): string {
-  const [truthy, dynKeep] = evalWhenCondition(meta, ctx);
-  const keep = meta.keep || dynKeep;
+  const flags = evalWhenCondition(meta, ctx);
+  const truthy = (flags & 1) !== 0;
+  const keep = meta.keep || (flags & 2) !== 0;
   let out: string;
   if (truthy) {
     out = evalOps(meta.truthyOps, ctx);
@@ -130,20 +195,20 @@ function execWhenOp(meta: WhenMeta, ctx: CbsVmContext): string {
 }
 
 /**
- * Runs one slot-only code string through the session's `compiledBlocks` cache.
- * 슬롯 전용 코드 문자열 하나를 세션의 `compiledBlocks` 캐시를 통해 실행함.
+ * Runs one slot-only code string through the session's `compiledBlocks` cache
+ * and the bounded 2-hit hot block cache.
+ * 슬롯 전용 코드 문자열 하나를 세션의 `compiledBlocks` 캐시와 크기 제한 2회 히트
+ * 핫 블록 캐시를 통해 실행함.
  *
  * @param code - Trimmed CBS code string. 공백 정리된 CBS 코드 문자열.
  * @param ctx - Active VM context. 활성 VM 컨텍스트.
  * @returns Rendered output. 렌더링된 출력.
  */
 function runCachedBlockCode(code: string, ctx: CbsVmContext): string {
-  let prog = ctx.compiledBlocks.get(code);
-  if (prog === undefined) {
-    prog = compileCbsTemplate(code, null);
-    ctx.compiledBlocks.set(code, prog);
-  }
-  return prog !== null ? evalOps(prog.ops, ctx) : ctx.fallbackParse(code);
+  const prog = getOrCompileBlock(code, ctx.compiledBlocks);
+  if (prog !== null) return evalOps(prog.ops, ctx);
+  flushNumTempVars(ctx);
+  return ctx.fallbackParse(code);
 }
 
 /**
@@ -187,7 +252,10 @@ function runSlotOnlyCachedEntry(
   ctx: CbsVmContext,
 ): string {
   if (entry.singleProgram !== null) return evalOps(entry.singleProgram.ops, ctx);
-  if (entry.singleFallback !== null) return ctx.fallbackParse(entry.singleFallback);
+  if (entry.singleFallback !== null) {
+    flushNumTempVars(ctx);
+    return ctx.fallbackParse(entry.singleFallback);
+  }
   if (entry.multiEntries !== null) {
     return execSlotOnlyArray(entry.multiEntries, keep, ctx);
   }
@@ -214,6 +282,7 @@ function runSlotOnlyCachedEntry(
 function buildSlotOnlyCacheEntry(
   array: readonly JsonValue[],
   keep: boolean,
+  sessionBlocks: Map<string, CompiledProgram | null>,
 ): SlotOnlyCachedEntry {
   if (array.length === 0) {
     return { singleProgram: null, singleFallback: null, multiEntries: null };
@@ -224,7 +293,7 @@ function buildSlotOnlyCacheEntry(
   const first = array[0];
   const raw = typeof first === "string" ? first : JSON.stringify(first);
   const code = keep ? raw : raw.trim();
-  const prog = code.length > 0 ? compileCbsTemplate(code, null) : null;
+  const prog = code.length > 0 ? getOrCompileBlock(code, sessionBlocks) : null;
   return {
     singleProgram: prog,
     singleFallback: prog === null && code.length > 0 ? code : null,
@@ -240,7 +309,11 @@ function execSlotOnlyByText(
   const cached = ctx.slotOnlyArrayCache.get(arrText);
   if (cached !== undefined) return runSlotOnlyCachedEntry(cached, keep, ctx);
 
-  const entry = buildSlotOnlyCacheEntry(parseEachArrayCached(arrText), keep);
+  const entry = buildSlotOnlyCacheEntry(
+    parseEachArrayCached(arrText),
+    keep,
+    ctx.compiledBlocks,
+  );
   ctx.slotOnlyArrayCache.set(arrText, entry);
   return runSlotOnlyCachedEntry(entry, keep, ctx);
 }
@@ -296,11 +369,13 @@ function execSlottedEachItem(
   ctx: CbsVmContext,
 ): string {
   if (val.includes("{")) {
+    flushNumTempVars(ctx);
     return ctx.fallbackParse(
       meta.rawBody.replaceAll(`{{slot::${meta.slotName}}}`, val),
     );
   }
   ctx.slots[meta.slotName] = val;
+  ctx.numSlots[meta.slotName] = undefined;
   return evalOps(body.ops, ctx);
 }
 
@@ -316,6 +391,7 @@ function execCompiledEachBody(
   const slotName = meta.slotName;
   const hasPrev = Object.prototype.hasOwnProperty.call(ctx.slots, slotName);
   const prevSlot = ctx.slots[slotName];
+  const prevNumSlot = ctx.numSlots[slotName];
   let out = "";
   for (let i = 0; i < array.length; i++) {
     const entry = array[i];
@@ -323,8 +399,13 @@ function execCompiledEachBody(
     const piece = execSlottedEachItem(val, meta, body, ctx);
     if (piece.length > 0) out = out.length === 0 ? piece : out + piece;
   }
-  if (hasPrev) ctx.slots[slotName] = prevSlot;
-  else delete ctx.slots[slotName];
+  if (hasPrev) {
+    ctx.slots[slotName] = prevSlot;
+    ctx.numSlots[slotName] = prevNumSlot;
+  } else {
+    delete ctx.slots[slotName];
+    ctx.numSlots[slotName] = undefined;
+  }
   return out;
 }
 
@@ -349,6 +430,7 @@ function execEachOp(meta: EachMeta, ctx: CbsVmContext): string {
     `{{slot::${meta.slotName}}}`,
     array,
   );
+  flushNumTempVars(ctx);
   return ctx.fallbackParse(meta.keep ? expanded : expanded.trim());
 }
 
@@ -362,6 +444,7 @@ function execEachOp(meta: EachMeta, ctx: CbsVmContext): string {
  */
 function execGenericTag(tagOps: IrNode[], ctx: CbsVmContext): string {
   const dat = evalOps(tagOps, ctx);
+  flushNumTempVars(ctx);
   const fast = evalFastMatcher(ctx.host, ctx.tempVar, ctx.matcherObj, dat);
   if (fast !== null) return fast;
   const mc = ctx.matcherRuntime.match(dat, ctx.matcherObj, ctx.tempVar);
@@ -385,42 +468,75 @@ function resolveVmCharName(ctx: CbsVmContext): string {
   return resolveCbsCharacterName(ctx.host, m.consistantChar, m.chara);
 }
 
+/**
+ * Evaluates an uncompiled `OP_CALC` expression string, skipping variable
+ * substitution closures when no `$` or `@` sigil is present.
+ * `$` 또는 `@` 기호가 없으면 변수 치환 클로저 생성을 건너뛰고 미컴파일
+ * `OP_CALC` 수식 문자열을 평가함.
+ *
+ * @param expr - Evaluated expression string. 평가된 수식 문자열.
+ * @param ctx - Active VM context. 활성 VM 컨텍스트.
+ * @returns Stringified numeric result. 문자열화된 숫자 결과.
+ */
+function evalDynamicCalc(expr: string, ctx: CbsVmContext): string {
+  const resolved =
+    expr.includes("$") || expr.includes("@")
+      ? substituteCalcVarsWithReader(expr, {
+          getChatVar: (name) =>
+            ctx.host.getChatVar(name, ctx.matcherObj.chatTarget),
+          getGlobalChatVar: (name) =>
+            ctx.host.getGlobalChatVar(name, ctx.matcherObj.chatTarget),
+        })
+      : expr;
+  return numToCbsString(calcString(resolved));
+}
+
 const OP_HANDLERS: readonly OpHandler[] = [
   // 0: OP_TEXT
   (item) => item.s1,
   // 1: OP_SLOT
   (item, ctx) => ctx.slots[item.s1] ?? "",
   // 2: OP_GET_TEMPVAR
-  (item, ctx) => ctx.tempVar[item.s1] ?? "",
+  (item, ctx) => {
+    if (ctx.hasDirtyNumTempVar) {
+      const nv = ctx.numTempVar[item.s1];
+      if (nv !== undefined) return numToCbsString(nv);
+    }
+    return ctx.tempVar[item.s1] ?? "";
+  },
   // 3: OP_GET_TEMPVAR_DYN
-  (item, ctx) => ctx.tempVar[evalOps(item.a ?? [], ctx)] ?? "",
+  (item, ctx) => {
+    const k = evalOps(item.a ?? [], ctx);
+    if (ctx.hasDirtyNumTempVar) {
+      const nv = ctx.numTempVar[k];
+      if (nv !== undefined) return numToCbsString(nv);
+    }
+    return ctx.tempVar[k] ?? "";
+  },
   // 4: OP_SET_TEMPVAR_CONST
   (item, ctx) => {
     ctx.tempVar[item.s1] = item.s2;
+    if (ctx.hasDirtyNumTempVar) ctx.numTempVar[item.s1] = undefined;
     return "";
   },
   // 5: OP_SET_TEMPVAR
   (item, ctx) => {
     ctx.tempVar[item.s1] = evalOps(item.a ?? [], ctx);
+    if (ctx.hasDirtyNumTempVar) ctx.numTempVar[item.s1] = undefined;
     return "";
   },
   // 6: OP_SET_TEMPVAR_DYN
   (item, ctx) => {
-    ctx.tempVar[evalOps(item.a ?? [], ctx)] = evalOps(item.b ?? [], ctx);
+    const k = evalOps(item.a ?? [], ctx);
+    ctx.tempVar[k] = evalOps(item.b ?? [], ctx);
+    if (ctx.hasDirtyNumTempVar) ctx.numTempVar[k] = undefined;
     return "";
   },
   // 7: OP_CALC
   (item, ctx) =>
     item.calc !== null
-      ? evalCalcIr(item.calc, ctx.tempVar, ctx.slots).toString()
-      : calcString(
-          substituteCalcVarsWithReader(evalOps(item.a ?? [], ctx), {
-            getChatVar: (name) =>
-              ctx.host.getChatVar(name, ctx.matcherObj.chatTarget),
-            getGlobalChatVar: (name) =>
-              ctx.host.getGlobalChatVar(name, ctx.matcherObj.chatTarget),
-          }),
-        ).toString(),
+      ? numToCbsString(evalCalcIr(item.calc, ctx))
+      : evalDynamicCalc(evalOps(item.a ?? [], ctx), ctx),
   // 8: OP_EQUAL
   (item, ctx) =>
     evalOps(item.a ?? [], ctx) === evalOps(item.b ?? [], ctx) ? "1" : "0",
@@ -428,7 +544,7 @@ const OP_HANDLERS: readonly OpHandler[] = [
   (item, ctx) =>
     evalOps(item.a ?? [], ctx) !== evalOps(item.b ?? [], ctx) ? "1" : "0",
   // 10: OP_FLOOR
-  (item, ctx) => Math.floor(Number(evalOps(item.a ?? [], ctx))).toString(),
+  (item, ctx) => numToCbsString(Math.floor(Number(evalOps(item.a ?? [], ctx)))),
   // 11: OP_FIXNUM
   (item, ctx) =>
     Number(evalOps(item.a ?? [], ctx)).toFixed(
@@ -477,6 +593,14 @@ const OP_HANDLERS: readonly OpHandler[] = [
       ) ?? "null";
     return typeof el === "object" ? JSON.stringify(el) : String(el);
   },
+  // 22: OP_SET_TEMPVAR_CALC
+  (item, ctx) => {
+    if (item.calc !== null) {
+      ctx.numTempVar[item.s1] = evalCalcIr(item.calc, ctx);
+      ctx.hasDirtyNumTempVar = true;
+    }
+    return "";
+  },
 ];
 
 /**
@@ -517,7 +641,9 @@ export function tryExecCompiledEach(
 ): string | null {
   const slotToken = `{{slot::${req.slotName}}}`;
   if (req.matchResult === slotToken) {
-    return execSlotOnlyArray(req.array, req.keep, ctx);
+    const res = execSlotOnlyArray(req.array, req.keep, ctx);
+    flushNumTempVars(ctx);
+    return res;
   }
   const body = compileCbsTemplate(req.matchResult, req.slotName);
   if (body === null) return null;
@@ -531,7 +657,9 @@ export function tryExecCompiledEach(
     rawBody: req.matchResult,
     compiledBody: body,
   };
-  return execCompiledEachBody(req.array, meta, body, ctx);
+  const res = execCompiledEachBody(req.array, meta, body, ctx);
+  flushNumTempVars(ctx);
+  return res;
 }
 
 const HOT_TEMPLATE_MAX_LEN = 65536;
@@ -539,6 +667,94 @@ const HOT_SEEN_MAX_ENTRIES = 64;
 const HOT_COMPILED_MAX_ENTRIES = 32;
 const seenHotTemplates = new Set<string>();
 const compiledTemplateCache = new Map<string, CompiledProgram | null>();
+
+const HOT_BLOCK_MAX_LEN = 16384;
+const HOT_BLOCK_SEEN_MAX = 512;
+const HOT_BLOCK_MAX_TOTAL_BYTES = 262144;
+const seenHotBlocks = new Set<string>();
+const compiledBlockCache = new Map<string, CompiledProgram | null>();
+let compiledBlockCacheBytes = 0;
+
+/**
+ * Inserts a compiled block into the byte-bounded global hot block cache,
+ * evicting the oldest entries when `HOT_BLOCK_MAX_TOTAL_BYTES` would be exceeded.
+ * `HOT_BLOCK_MAX_TOTAL_BYTES`를 초과하면 가장 오래된 항목을 제거하며
+ * 컴파일된 블록을 바이트 제한 전역 핫 블록 캐시에 저장함.
+ *
+ * @param code - Block source string. 블록 소스 문자열.
+ * @param prog - Compiled program or `null`. 컴파일된 프로그램 또는 `null`.
+ */
+function storeHotBlock(code: string, prog: CompiledProgram | null): void {
+  const cost = code.length;
+  while (
+    compiledBlockCache.size > 0 &&
+    compiledBlockCacheBytes + cost > HOT_BLOCK_MAX_TOTAL_BYTES
+  ) {
+    const oldest = compiledBlockCache.keys().next().value;
+    if (oldest === undefined) break;
+    compiledBlockCache.delete(oldest);
+    compiledBlockCacheBytes -= oldest.length;
+  }
+  compiledBlockCache.set(code, prog);
+  compiledBlockCacheBytes += cost;
+}
+
+/**
+ * Records a first-seen block source in `seenHotBlocks` (evicting the oldest
+ * entry at capacity) or promotes a second-seen block into `compiledBlockCache`.
+ * 처음 본 블록 소스를 `seenHotBlocks`에 기록(용량 초과 시 가장 오래된 항목 제거)
+ * 하거나 두 번째 본 블록을 `compiledBlockCache`로 승격함.
+ *
+ * @param code - Block source string. 블록 소스 문자열.
+ * @param prog - Compiled program or `null`. 컴파일된 프로그램 또는 `null`.
+ */
+function promoteOrRecordHotBlock(
+  code: string,
+  prog: CompiledProgram | null,
+): void {
+  if (seenHotBlocks.has(code)) {
+    storeHotBlock(code, prog);
+    return;
+  }
+  if (seenHotBlocks.size >= HOT_BLOCK_SEEN_MAX) {
+    const oldest = seenHotBlocks.values().next().value;
+    if (oldest !== undefined) seenHotBlocks.delete(oldest);
+  }
+  seenHotBlocks.add(code);
+}
+
+/**
+ * Resolves a compiled program for a dynamically executed `#each` code block,
+ * using the session map first and promoting repeatedly executed blocks into
+ * the byte-bounded 2-hit global cache.
+ * 동적으로 실행되는 `#each` 코드 블록의 컴파일된 프로그램을 세션 맵에서 먼저
+ * 조회하고, 반복 실행되는 블록은 바이트 제한 2회 히트 전역 캐시로 승격함.
+ *
+ * @param code - Trimmed CBS code block string. 공백 정리된 CBS 코드 블록 문자열.
+ * @param sessionBlocks - Per-session block compilation cache. 세션별 블록 컴파일 캐시.
+ * @returns Compiled program or `null`. 컴파일된 프로그램 또는 `null`.
+ */
+function getOrCompileBlock(
+  code: string,
+  sessionBlocks: Map<string, CompiledProgram | null>,
+): CompiledProgram | null {
+  const sessionHit = sessionBlocks.get(code);
+  if (sessionHit !== undefined) return sessionHit;
+
+  const isCacheable = code.length <= HOT_BLOCK_MAX_LEN;
+  if (isCacheable) {
+    const globalHit = compiledBlockCache.get(code);
+    if (globalHit !== undefined) {
+      sessionBlocks.set(code, globalHit);
+      return globalHit;
+    }
+  }
+
+  const prog = compileCbsTemplate(code, null);
+  sessionBlocks.set(code, prog);
+  if (isCacheable) promoteOrRecordHotBlock(code, prog);
+  return prog;
+}
 
 /**
  * Looks up or promotes a repeatedly rendered CBS template (2-hit promotion,

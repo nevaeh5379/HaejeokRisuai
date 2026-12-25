@@ -1,4 +1,3 @@
-import type { JsonValue } from "../json";
 import type {
   ActiveChatView,
   CbsCharacter,
@@ -20,17 +19,32 @@ import {
   renderEachTemplate,
 } from "./cbsFastPath";
 import {
+  findNextTagDelimiter,
+  flushSessionNumTempVars,
+  getLastNestedChunk,
+  NESTED_CHUNK,
+  NESTED_HANDLED,
+  NESTED_WHEN_FALSE,
+  NESTED_WHEN_TRUE,
+  renderEachStreamChunk,
+  tryEvalNestedDoubleCurly,
+  trySkipPureFalsyWhenBody,
+  type EachStreamFrame,
+} from "./cbsStreamFastPath";
+import {
   evalOps,
   getOrPromoteHotTemplate,
   tryExecCompiledEach,
   type CbsVmContext,
 } from "./cbsVm";
 import {
+  BLOCK_NEWIF,
+  BLOCK_NEWIF_FALSY,
   blockEndMatcher,
   blockStartMatcher,
+  isPureBlockType,
   legacyBlockMatcher,
   type BlockStartResult,
-  type blockMatch,
   type CbsMatcherRuntime,
 } from "./cbsMatcher";
 import type { CbsRuntimeHost } from "./host";
@@ -82,15 +96,6 @@ const OPEN_BRACE_CODE = 123; // '{'
 const CLOSE_BRACE_CODE = 125; // '}'
 const HASH_CODE = 35; // '#'
 
-type EachStreamFrame = {
-  templateParts: string[] | null;
-  rawBody: string;
-  array: readonly JsonValue[];
-  index: number;
-  trimStartPending: boolean;
-  trimEndLast: boolean;
-};
-
 type InputFrame = {
   da: string;
   pointer: number;
@@ -111,6 +116,8 @@ type ParseSession = {
   pureModeDepth: number;
   blockStack: (BlockStartResult | undefined)[] | null;
   tempVar: { [key: string]: string };
+  numTempVar: { [key: string]: number | undefined } | null;
+  hasDirtyNumTempVar: boolean;
   vmCtx: CbsVmContext | null;
   matcherObj: RisuMatcherObj | null;
   functions: Map<string, FunctionBlock> | null;
@@ -120,24 +127,6 @@ type ParseSession = {
   consistantChar: boolean;
   chatTarget: CbsChatTarget | undefined;
 };
-
-/**
- * Checks whether a block type suspends inner CBS evaluation (pure mode).
- * 블록 유형이 내부 CBS 평가를 중단하는 순수 모드인지 확인함.
- *
- * @param type - Block match type. 블록 매칭 유형.
- * @returns `true` when the block runs in pure mode. 순수 모드 블록이면 `true`.
- */
-function isPureBlockType(type: blockMatch): boolean {
-  return (
-    type === "ignore" ||
-    type === "pure" ||
-    type === "each" ||
-    type === "function" ||
-    type === "pure-display" ||
-    type === "escape"
-  );
-}
 
 /**
  * Internal signal carrying an early `__return__` value out of the parse loop.
@@ -192,17 +181,10 @@ function resolveSessionChara(
 function resolveGroupSpeaker(host: CbsRuntimeHost): CbsCharacter | null {
   const lastSaying = host.getCurrentMessages()?.at(-1)?.saying;
   if (!lastSaying) return null;
-
   const activeChar = host.getCurrentCharacter();
-  if (
-    !activeChar ||
-    typeof activeChar === "string" ||
-    activeChar.type === "group" ||
-    activeChar.chaId !== lastSaying
-  ) {
+  if (!activeChar || typeof activeChar === "string" || activeChar.type === "group" || activeChar.chaId !== lastSaying) {
     return null;
   }
-
   return activeChar;
 }
 
@@ -223,14 +205,10 @@ function createSession(
   arg: RisuChatParserArg,
   chara: CharaValue,
 ): ParseSession {
-  const normalizedDa =
-    da.includes("<") && LEGACY_ANGLE_TAG_RE.test(da)
-      ? da.replace(LEGACY_ANGLE_TAG_GLOBAL_RE, "{{$1}}")
-      : da;
   return {
     host: runtime.host,
     matcherRuntime: runtime.matcherRuntime,
-    da: normalizedDa,
+    da,
     pointer: 0,
     legacyHashDepth: 0,
     inputFrames: null,
@@ -240,6 +218,8 @@ function createSession(
     pureModeDepth: 0,
     blockStack: null,
     tempVar: {},
+    numTempVar: null,
+    hasDirtyNumTempVar: false,
     vmCtx: null,
     matcherObj: null,
     functions: arg.functions ?? null,
@@ -423,6 +403,17 @@ function handleCurlyStatement(
     return;
   }
 
+  if (
+    matchResult.type === "newif-falsy" &&
+    session.legacyHashDepth === 0
+  ) {
+    const skipEnd = trySkipPureFalsyWhenBody(session.da, session.pointer + 1);
+    if (skipEnd !== -1) {
+      session.pointer = skipEnd - 1;
+      return;
+    }
+  }
+
   session.nested.push("");
   const depth = session.nested.length;
   setStackType(session, depth, 5);
@@ -443,11 +434,7 @@ function saveCurrentInputSource(session: ParseSession): void {
   const resumeAt = session.pointer + 1;
   if (resumeAt < session.da.length) {
     session.inputFrames ??= [];
-    session.inputFrames.push({
-      da: session.da,
-      pointer: resumeAt,
-      each: null,
-    });
+    session.inputFrames.push({ da: session.da, pointer: resumeAt, each: null });
   }
 }
 
@@ -468,35 +455,6 @@ function pushInputSource(session: ParseSession, expanded: string): void {
 }
 
 /**
- * Renders one iteration of a streaming `#each` frame without allocating the
- * entire concatenated loop output up front.
- * 전체 루프 출력을 미리 이어 붙이지 않고 스트리밍 `#each` 프레임의 한 반복을 렌더링함.
- *
- * @param frame - Active `#each` stream frame. 활성 `#each` 스트림 프레임.
- * @returns Rendered chunk for the current entry. 현재 항목의 렌더링 청크.
- */
-function renderEachStreamChunk(frame: EachStreamFrame): string {
-  const idx = frame.index;
-  let chunk: string;
-  if (frame.templateParts === null) {
-    chunk = frame.rawBody;
-  } else {
-    const entry = frame.array[idx];
-    const value = typeof entry === "string" ? entry : JSON.stringify(entry);
-    const parts = frame.templateParts;
-    chunk = parts.length === 2 ? parts[0] + value + parts[1] : parts.join(value);
-  }
-  if (frame.trimStartPending) {
-    chunk = chunk.trimStart();
-    if (chunk.length > 0) frame.trimStartPending = false;
-  }
-  if (idx === frame.array.length - 1 && frame.trimEndLast) {
-    chunk = chunk.trimEnd();
-  }
-  return chunk;
-}
-
-/**
  * Pushes a lazy streaming `#each` frame onto the input stack so large loops
  * allocate only one iteration chunk at a time.
  * 큰 `#each` 루프가 한 번에 한 반복 청크만 할당하도록 지연 스트리밍 프레임을
@@ -514,11 +472,7 @@ function pushEachStream(
   frame.index = 1;
   if (frame.index < frame.array.length) {
     session.inputFrames ??= [];
-    session.inputFrames.push({
-      da: "",
-      pointer: 0,
-      each: frame,
-    });
+    session.inputFrames.push({ da: "", pointer: 0, each: frame });
   }
   session.da = firstChunk;
   session.pointer = -1;
@@ -538,9 +492,14 @@ function runNestedFallback(
   parentSession: ParseSession,
   text: string,
 ): string {
+  flushSessionNumTempVars(parentSession);
+  const normalized =
+    text.includes("<") && LEGACY_ANGLE_TAG_RE.test(text)
+      ? text.replace(LEGACY_ANGLE_TAG_GLOBAL_RE, "{{$1}}")
+      : text;
   const subSession = createSession(
     { host: parentSession.host, matcherRuntime: parentSession.matcherRuntime },
-    text,
+    normalized,
     parentSession.arg,
     parentSession.chara,
   );
@@ -549,21 +508,34 @@ function runNestedFallback(
   subSession.vmCtx = parentSession.vmCtx;
   subSession.matcherObj = parentSession.matcherObj;
   runLoop(subSession);
+  flushSessionNumTempVars(subSession);
   parentSession.tempVar = subSession.tempVar;
   parentSession.functions = subSession.functions;
   return assembleResult(subSession);
 }
 
 function getOrCreateVmCtx(session: ParseSession): CbsVmContext {
-  if (session.vmCtx !== null) return session.vmCtx;
+  if (session.vmCtx !== null) {
+    session.vmCtx.tempVar = session.tempVar;
+    if (session.hasDirtyNumTempVar && session.numTempVar !== null) {
+      session.vmCtx.numTempVar = session.numTempVar;
+      session.vmCtx.hasDirtyNumTempVar = true;
+    }
+    return session.vmCtx;
+  }
+  const numTempVar = session.numTempVar ?? {};
+  session.numTempVar = numTempVar;
   const ctx: CbsVmContext = {
     host: session.host,
     matcherRuntime: session.matcherRuntime,
     tempVar: session.tempVar,
+    numTempVar,
+    hasDirtyNumTempVar: session.hasDirtyNumTempVar,
     matcherObj: getMatcherObj(session),
     compiledBlocks: new Map(),
     slotOnlyArrayCache: new Map(),
     slots: {},
+    numSlots: {},
     fallbackParse: (text: string) => runNestedFallback(session, text),
   };
   session.vmCtx = ctx;
@@ -611,6 +583,7 @@ function expandEachBlock(
   );
   if (compiledOut !== null) {
     session.tempVar = vmCtx.tempVar;
+    session.hasDirtyNumTempVar = vmCtx.hasDirtyNumTempVar;
     appendChunk(session, compiledOut);
     return;
   }
@@ -757,6 +730,7 @@ function handleMatcherFallback(
     appendChunk(session, `{{${dat}}}`);
     return;
   }
+  flushSessionNumTempVars(session);
   const matcherObj = getMatcherObj(session);
   const fastResult = evalFastMatcher(
     session.host,
@@ -863,62 +837,51 @@ function popInputSource(session: ParseSession): boolean {
 }
 
 /**
- * Finds the next `{` or `}` delimiter index in `da` starting at `start`.
- * `da`의 `start` 위치부터 다음 `{` 또는 `}` 구분자 인덱스를 찾음.
+ * Pushes a `#when` block frame (`BLOCK_NEWIF` or `BLOCK_NEWIF_FALSY`) onto `session`.
+ * `#when` 블록 프레임(`BLOCK_NEWIF` 또는 `BLOCK_NEWIF_FALSY`)을 `session`에 푸시함.
  *
- * @param da - Current input string. 현재 입력 문자열.
- * @param start - Starting offset. 시작 오프셋.
- * @returns Index of the next brace, or `-1` when none exists. 다음 중괄호 인덱스이며 없으면 `-1`.
+ * @param session - Parse session. 파싱 세션.
+ * @param truthy - Whether the condition evaluated truthy. 조건 참 여부.
  */
-function findNextBrace(da: string, start: number): number {
-  const len = da.length;
-  for (let i = start; i < len; i++) {
-    const code = da.charCodeAt(i);
-    if (code === OPEN_BRACE_CODE || code === CLOSE_BRACE_CODE) return i;
-  }
-  return -1;
+function pushWhenBlockFrame(session: ParseSession, truthy: boolean): void {
+  session.nested.push("");
+  const depth = session.nested.length;
+  setStackType(session, depth, 5);
+  session.blockStack ??= [];
+  session.blockStack[depth] = truthy ? BLOCK_NEWIF : BLOCK_NEWIF_FALSY;
 }
 
 /**
- * Finds the next delimiter character index inside an open `{{...}}` or `{#...#}` tag.
- * 열린 `{{...}}` 또는 `{#...#}` 태그 안에서 다음 구분자 문자 인덱스를 찾음.
- *
- * @param da - Current input string. 현재 입력 문자열.
- * @param start - Starting offset. 시작 오프셋.
- * @param includeHash - Whether `#` should also be treated as a delimiter. `#`도 구분자로 볼지 여부.
- * @returns Index of the next delimiter, or `-1` when none exists. 다음 구분자 인덱스이며 없으면 `-1`.
- */
-function findNextTagDelimiter(
-  da: string,
-  start: number,
-  includeHash: boolean,
-): number {
-  if (!includeHash) return findNextBrace(da, start);
-  const len = da.length;
-  for (let i = start; i < len; i++) {
-    const code = da.charCodeAt(i);
-    if (
-      code === OPEN_BRACE_CODE ||
-      code === CLOSE_BRACE_CODE ||
-      code === HASH_CODE
-    ) {
-      return i;
-    }
-  }
-  return -1;
-}
-
-/**
- * Opens a `{{` tag starting at `openIdx`, either dispatching it immediately as
- * a flat leaf tag or pushing its already-scanned prefix onto the stack without
- * re-scanning any characters.
- * `openIdx`에서 시작하는 `{{` 태그를 열어, 단순 리프 태그면 즉시 처리하고 중첩
- * 태그면 이미 스캔한 접두사를 스택에 올려 문자를 중복 스캔하지 않음.
+ * Dispatches a flat closed `{{...}}` tag from `da[bodyStart..delimIdx)`.
+ * `da[bodyStart..delimIdx)` 범위의 닫힌 단순 `{{...}}` 태그를 처리함.
  *
  * @param session - Parse session. 파싱 세션.
  * @param da - Current input string. 현재 입력 문자열.
- * @param openIdx - Index of the first `{`. 첫 `{`의 인덱스.
+ * @param bodyStart - Tag body start offset. 태그 본문 시작 오프셋.
+ * @param delimIdx - Closing `}}` offset. 닫는 `}}` 오프셋.
  */
+function dispatchFlatDoubleCurly(
+  session: ParseSession,
+  da: string,
+  bodyStart: number,
+  delimIdx: number,
+): void {
+  session.pointer = delimIdx + 1;
+  if (
+    da.charCodeAt(bodyStart) === 47 /* '/' */ &&
+    da.charCodeAt(bodyStart + 1) !== 47 &&
+    session.stackType[session.nested.length] === 5
+  ) {
+    handleBlockEnd(session);
+    session.pointer++;
+    return;
+  }
+  const leafRes = evalLeafTempVarSlice(session, da, bodyStart, delimIdx);
+  if (leafRes !== null) appendChunk(session, leafRes);
+  else dispatchClosedTag(session, da.slice(bodyStart, delimIdx));
+  session.pointer++;
+}
+
 function openDoubleCurlyAt(
   session: ParseSession,
   da: string,
@@ -930,35 +893,28 @@ function openDoubleCurlyAt(
     bodyStart,
     session.legacyHashDepth > 0,
   );
-  if (
-    delimIdx !== -1 &&
-    da.charCodeAt(delimIdx) === CLOSE_BRACE_CODE &&
-    da.charCodeAt(delimIdx + 1) === CLOSE_BRACE_CODE
-  ) {
-    session.pointer = delimIdx + 1;
-    if (
-      da.charCodeAt(bodyStart) === 47 /* '/' */ &&
-      da.charCodeAt(bodyStart + 1) !== 47 &&
-      session.stackType[session.nested.length] === 5
-    ) {
-      handleBlockEnd(session);
-      session.pointer++;
-      return;
-    }
-    const leafRes = evalLeafTempVarSlice(session, da, bodyStart, delimIdx);
-    if (leafRes !== null) {
-      appendChunk(session, leafRes);
-    } else {
-      dispatchClosedTag(session, da.slice(bodyStart, delimIdx));
-    }
-    session.pointer++;
-    return;
-  }
   if (delimIdx === -1) {
     session.nested.push(da.slice(bodyStart));
     setStackType(session, session.nested.length, 1);
     session.pointer = da.length;
     return;
+  }
+  const delimCode = da.charCodeAt(delimIdx);
+  if (delimCode === CLOSE_BRACE_CODE && da.charCodeAt(delimIdx + 1) === CLOSE_BRACE_CODE) {
+    dispatchFlatDoubleCurly(session, da, bodyStart, delimIdx);
+    return;
+  }
+  if (delimCode === OPEN_BRACE_CODE && da.charCodeAt(delimIdx + 1) === OPEN_BRACE_CODE) {
+    const code = tryEvalNestedDoubleCurly(session, da, bodyStart, delimIdx);
+    if (code === NESTED_HANDLED) return;
+    if (code === NESTED_CHUNK) {
+      appendChunk(session, getLastNestedChunk());
+      return;
+    }
+    if (code === NESTED_WHEN_TRUE || code === NESTED_WHEN_FALSE) {
+      pushWhenBlockFrame(session, code === NESTED_WHEN_TRUE);
+      return;
+    }
   }
   session.nested.push(da.slice(bodyStart, delimIdx));
   setStackType(session, session.nested.length, 1);
@@ -968,7 +924,8 @@ function openDoubleCurlyAt(
 function stepOutsideTag(session: ParseSession): void {
   const da = session.da;
   const ptr = session.pointer;
-  const nextOpen = da.indexOf("{", ptr);
+  const nextOpen =
+    da.charCodeAt(ptr) === OPEN_BRACE_CODE ? ptr : da.indexOf("{", ptr);
   if (nextOpen === -1) {
     appendChunk(session, ptr === 0 ? da : da.slice(ptr));
     session.pointer = da.length;
@@ -998,8 +955,15 @@ function stepInsideTag(session: ParseSession): void {
   if (idx > ptr) {
     appendChunk(session, da.slice(ptr, idx));
   }
-  session.pointer = idx;
   const code = da.charCodeAt(idx);
+  if (
+    code === OPEN_BRACE_CODE &&
+    da.charCodeAt(idx + 1) === OPEN_BRACE_CODE
+  ) {
+    openDoubleCurlyAt(session, da, idx);
+    return;
+  }
+  session.pointer = idx;
   if (code === OPEN_BRACE_CODE) handleOpenBrace(session);
   else if (code === HASH_CODE) handleLegacyHash(session);
   else handleCloseBrace(session);
@@ -1063,13 +1027,7 @@ function tryRunHotTemplate(
   arg: RisuChatParserArg,
   chara: CharaValue,
 ): string | null {
-  if (
-    arg.callStack !== 1 ||
-    arg.functions ||
-    (da.includes("<") && LEGACY_ANGLE_TAG_RE.test(da))
-  ) {
-    return null;
-  }
+  if (arg.callStack !== 1 || arg.functions) return null;
   const hotProg = getOrPromoteHotTemplate(da);
   if (hotProg === null) return null;
   const session = createSession(runtime, da, arg, chara);
@@ -1086,11 +1044,17 @@ export function runRisuChatSession(
   if (arg.callStack > 20) return "ERROR: Call stack limit reached";
 
   const chara = resolveSessionChara(runtime.host, arg);
+  const hasLegacyAngle = da.includes("<") && LEGACY_ANGLE_TAG_RE.test(da);
   try {
-    const hotOut = tryRunHotTemplate(runtime, da, arg, chara);
-    if (hotOut !== null) return hotOut;
+    if (!hasLegacyAngle) {
+      const hotOut = tryRunHotTemplate(runtime, da, arg, chara);
+      if (hotOut !== null) return hotOut;
+    }
 
-    const session = createSession(runtime, da, arg, chara);
+    const normalizedDa = hasLegacyAngle
+      ? da.replace(LEGACY_ANGLE_TAG_GLOBAL_RE, "{{$1}}")
+      : da;
+    const session = createSession(runtime, normalizedDa, arg, chara);
     runLoop(session);
     return assembleResult(session);
   } catch (error) {
@@ -1114,29 +1078,11 @@ export function hasCbsMarkup(text: string): boolean {
   );
 }
 
-/**
- * Checks whether `chara` is an object character override.
- * `chara`가 객체 캐릭터 재정의인지 확인함.
- *
- * @param chara - Character argument value. 캐릭터 인자 값.
- * @returns `true` when a character object is provided. 캐릭터 객체가 제공되면 `true`.
- */
-function hasCharaObjectOverride(chara: RisuChatParserArg["chara"]): boolean {
-  return chara !== undefined && chara !== null && typeof chara !== "string";
-}
-
-/**
- * Checks whether `arg` carries full parser-context override fields.
- * `arg`에 전체 파서 컨텍스트 재정의 필드가 포함되어 있는지 확인함.
- *
- * @param arg - Parser arguments. 파서 인자.
- * @returns `true` when context snapshot/override/restore is needed. 컨텍스트 스냅샷/재정의/복원이 필요하면 `true`.
- */
 export function hasFullParserContextOverrides(arg: RisuChatParserArg): boolean {
   return (
     arg.db !== undefined ||
     arg.presetSettings !== undefined ||
-    hasCharaObjectOverride(arg.chara) ||
+    (arg.chara !== undefined && arg.chara !== null && typeof arg.chara !== "string") ||
     arg.chat !== undefined ||
     arg.messages !== undefined ||
     arg.personaPrompt !== undefined ||

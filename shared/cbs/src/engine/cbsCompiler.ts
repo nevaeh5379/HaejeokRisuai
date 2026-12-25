@@ -23,6 +23,7 @@ export const OP_USER = 18;
 export const OP_CHAR = 19;
 export const OP_JOIN = 20;
 export const OP_ARRAY_ELEMENT = 21;
+export const OP_SET_TEMPVAR_CALC = 22;
 
 export type WhenCondKind = "truthy" | "not" | "is" | "isnot" | "raw";
 
@@ -287,6 +288,27 @@ function matchColonName(text: string, name: string): "::" | ":" | null {
  * @param head - Leading static text. 선두 정적 텍스트.
  * @returns Specialized op, or `null`. 전용 명령어 또는 `null`.
  */
+/**
+ * Builds the specialized `OP_SET_TEMPVAR_*` IR node from split arguments.
+ * 분할된 인자에서 전용 `OP_SET_TEMPVAR_*` IR 노드를 생성함.
+ *
+ * @param args - Split `[keyOps, valOps]` arguments. 분할된 `[키, 값]` 인자.
+ * @returns Compiled `IrNode`. 컴파일된 `IrNode`.
+ */
+function buildSetTempVarNode(args: IrNode[][]): IrNode {
+  const staticKey = asStaticText(args[0]);
+  if (staticKey === null) return makeBinaryNode(OP_SET_TEMPVAR_DYN, args[0], args[1]);
+  const valOps = args[1];
+  const staticVal = asStaticText(valOps);
+  if (staticVal !== null) return makeNode(OP_SET_TEMPVAR_CONST, staticKey, staticVal);
+  if (valOps.length === 1 && valOps[0].op === OP_CALC && valOps[0].calc !== null) {
+    const node = makeNode(OP_SET_TEMPVAR_CALC, staticKey);
+    node.calc = valOps[0].calc;
+    return node;
+  }
+  return makeNode(OP_SET_TEMPVAR, staticKey, "", valOps);
+}
+
 function tryCompileTempVarOp(
   state: CompileState,
   tagOps: IrNode[],
@@ -308,16 +330,7 @@ function tryCompileTempVarOp(
     stripLeadingText(tagOps, 10 + stvSep.length),
     stvSep,
   );
-  if (args.length < 2) return null;
-  const staticKey = asStaticText(args[0]);
-  const staticVal = asStaticText(args[1]);
-  if (staticKey !== null && staticVal !== null) {
-    return makeNode(OP_SET_TEMPVAR_CONST, staticKey, staticVal);
-  }
-  if (staticKey !== null) {
-    return makeNode(OP_SET_TEMPVAR, staticKey, "", args[1]);
-  }
-  return makeBinaryNode(OP_SET_TEMPVAR_DYN, args[0], args[1]);
+  return args.length >= 2 ? buildSetTempVarNode(args) : null;
 }
 
 /**
