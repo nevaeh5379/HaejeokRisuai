@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { createCustomModelsQuery } from "src/ts/model/customModelsQuery.svelte";
+  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getHordeModels } from "src/ts/horde/getModels";
   import Accordion from "./Accordion.svelte";
   import * as m from "src/paraglide/messages";
@@ -31,8 +31,8 @@
 
   let openOptions = $state(false);
 
-  const customModelsQuery = createCustomModelsQuery();
-  const customModels = $derived(customModelsQuery.data ?? []);
+  const settingsQuery = createSettingsQuery(["customModels"]);
+  const customModels = $derived(settingsQuery.data?.customModels ?? []);
 
   function changeModel(name: string) {
     value = name;

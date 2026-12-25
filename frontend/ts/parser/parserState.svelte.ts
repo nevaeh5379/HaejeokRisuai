@@ -83,17 +83,17 @@ let activeParserPersonaPrompt: string | undefined;
 let activeParserModules: ParserModules | undefined;
 let activeParserModuleLorebooks: ParserModuleLorebooks | undefined;
 const activeParserContextFrames: ParserContextFrame[] = [];
-let syncedActiveCharacter = $state.raw<
-  CharacterRuntimeFields | undefined
->(undefined);
-let syncedActiveChat = $state.raw<ActiveChatView | undefined>(undefined);
-let syncedActiveUserName = $state.raw<string | undefined>(undefined);
-let syncedActivePersonaPrompt = $state.raw<string | undefined>(undefined);
-let syncedActivePreset = $state.raw<PresetSettings | undefined>(undefined);
-let syncedParserSettings = $state.raw<ParserSettingsView | undefined>(undefined);
-let syncedCustomModels = $state.raw<SettingFields["customModels"] | undefined>(
-  undefined,
-);
+interface SyncedParserRoom {
+  character?: CharacterRuntimeFields;
+  chat?: ActiveChatView;
+  userName?: string;
+  personaPrompt?: string;
+  preset?: PresetSettings;
+  settings?: ParserSettingsView;
+  customModels?: SettingFields["customModels"];
+}
+
+let syncedParserRoom = $state.raw<SyncedParserRoom | null>(null);
 
 const ALL_PARSER_PRESET_KEYS: [
   keyof PresetFields,
@@ -151,34 +151,6 @@ function toSyncedChatView(
   };
 }
 
-/**
- * Resets all room-scoped parser snapshots to `undefined`.
- * 채팅방 범위의 모든 파서 스냅샷을 `undefined`로 초기화함.
- */
-function clearSyncedParserRoom(): void {
-  syncedActiveCharacter = undefined;
-  syncedActiveChat = undefined;
-  syncedActiveUserName = undefined;
-  syncedActivePersonaPrompt = undefined;
-  syncedActivePreset = undefined;
-  syncedParserSettings = undefined;
-  syncedCustomModels = undefined;
-}
-
-/**
- * Syncs preset, parser settings, and custom models snapshots for the active room.
- * 활성 채팅방의 프리셋, 파서 설정, 커스텀 모델 스냅샷을 동기화함.
- */
-function syncParserRoomConfig(room: {
-  preset?: PresetSettings | null;
-  settings?: ParserSettingsView | null;
-  customModels?: SettingFields["customModels"] | null;
-}): void {
-  syncedActivePreset = room.preset ?? undefined;
-  syncedParserSettings = room.settings ?? undefined;
-  syncedCustomModels = room.customModels ?? undefined;
-}
-
 export function syncActiveParserRoom(
   room: {
     character?: CharacterRuntimeFields | null;
@@ -193,18 +165,18 @@ export function syncActiveParserRoom(
   } | null,
 ): void {
   if (!room) {
-    clearSyncedParserRoom();
+    syncedParserRoom = null;
     return;
   }
-  syncedActiveCharacter = room.character ?? undefined;
-  syncedActiveChat = toSyncedChatView(
-    room.chat,
-    room.messages,
-    room.messageOffset,
-  );
-  syncedActiveUserName = room.userName ?? undefined;
-  syncedActivePersonaPrompt = room.personaPrompt ?? undefined;
-  syncParserRoomConfig(room);
+  syncedParserRoom = {
+    character: room.character ?? undefined,
+    chat: toSyncedChatView(room.chat, room.messages, room.messageOffset),
+    userName: room.userName ?? undefined,
+    personaPrompt: room.personaPrompt ?? undefined,
+    preset: room.preset ?? undefined,
+    settings: room.settings ?? undefined,
+    customModels: room.customModels ?? undefined,
+  };
 }
 
 /**
@@ -217,9 +189,10 @@ export function syncActiveParserRoom(
 function resolveSyncedChat(
   target?: ChatExecutionTarget,
 ): ActiveChatView | undefined {
-  if (!syncedActiveChat) return undefined;
-  if (target?.chatId && syncedActiveChat.id !== target.chatId) return undefined;
-  return syncedActiveChat;
+  const syncedChat = syncedParserRoom?.chat;
+  if (!syncedChat) return undefined;
+  if (target?.chatId && syncedChat.id !== target.chatId) return undefined;
+  return syncedChat;
 }
 
 /**
@@ -361,7 +334,11 @@ export function resolveActiveChatView(
  * @returns Settings snapshot. 설정 스냅샷.
  */
 export function currentParserSettings(): ParserSettingsView {
-  return activeParserSettings ?? syncedParserSettings ?? DEFAULT_PARSER_SETTINGS;
+  return (
+    activeParserSettings ??
+    syncedParserRoom?.settings ??
+    DEFAULT_PARSER_SETTINGS
+  );
 }
 
 /**
@@ -406,7 +383,9 @@ export function currentCbsSettings(): DatabaseSettings {
  * @returns Preset snapshot. 프리셋 스냅샷.
  */
 export function currentParserPreset(): PresetSettings {
-  return activeParserPreset ?? syncedActivePreset ?? DEFAULT_PARSER_PRESET;
+  return (
+    activeParserPreset ?? syncedParserRoom?.preset ?? DEFAULT_PARSER_PRESET
+  );
 }
 
 /**
@@ -418,7 +397,7 @@ export function currentParserPreset(): PresetSettings {
 export function currentParserCustomModels():
   | SettingFields["customModels"]
   | undefined {
-  return syncedCustomModels;
+  return syncedParserRoom?.customModels;
 }
 
 /**
@@ -662,7 +641,7 @@ export function overrideParserContext(overrides: {
  * @returns Active or synced character. 활성 또는 동기화된 캐릭터.
  */
 export function currentParserCharacter(): CharacterRuntimeFields | null {
-  return activeParserCharacter ?? syncedActiveCharacter ?? null;
+  return activeParserCharacter ?? syncedParserRoom?.character ?? null;
 }
 
 /**
@@ -675,7 +654,7 @@ export function currentParserUserName(): string {
   return (
     activeParserUserName ??
     findLatestFrameField("userName") ??
-    syncedActiveUserName ??
+    syncedParserRoom?.userName ??
     "User"
   );
 }
@@ -700,7 +679,7 @@ export function currentParserPersonaPrompt(): string {
   return (
     activeParserPersonaPrompt ??
     findLatestFrameField("personaPrompt") ??
-    syncedActivePersonaPrompt ??
+    syncedParserRoom?.personaPrompt ??
     ""
   );
 }
@@ -848,7 +827,7 @@ $effect.root(() => {
   $effect(() => {
     const chaId = activeSelection.chaId;
     void storageVersion.character;
-    const synced = syncedActiveCharacter;
+    const synced = syncedParserRoom?.character;
     if (!chaId) return;
     void (async () => {
       try {

@@ -5,7 +5,7 @@
   import { alertStore } from "src/ts/core/stores.svelte";
   import { aiLawApplies, getFetchData } from "src/ts/core/globalApi.svelte";
   import { getModelInfo } from "src/ts/model/modellist";
-  import { createCustomModelsQuery } from "src/ts/model/customModelsQuery.svelte";
+  import { createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { tokenize } from "src/ts/tokenizer/tokenizer";
   import * as m from "src/paraglide/messages";
   import Button from "../UI/GUI/Button.svelte";
@@ -24,7 +24,7 @@
     activeChatData,
   }: Props = $props();
 
-  const customModelsQuery = createCustomModelsQuery();
+  const customModelsQuery = createSettingsQuery(["customModels"]);
 </script>
 
 {#if $alertStore.type === "requestdata"}
@@ -128,7 +128,7 @@
               <span class="text-amber-500 justify-self-end">
                 {genStore.genInfo.model
                   ? getModelInfo(genStore.genInfo.model, {
-                      customModels: customModelsQuery.data,
+                      customModels: customModelsQuery.data?.customModels,
                     }).fullName || genStore.genInfo.model
                   : ""}
               </span>
