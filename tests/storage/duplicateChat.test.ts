@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import {
   describeSqlStorage,
   withSqlStorage,
-  type StorageDriver,
+  type StorageTestDriver,
 } from "./helpers/storageDrivers.ts";
 import { setSqlStorageForTesting } from "src/ts/storage/sql/sqlStorageFactory";
 import {
@@ -17,7 +17,7 @@ import { duplicateChat } from "src/ts/process/chat/io";
  * `selectNew: true`로 0이 아닌 인덱스의 채팅을 복제할 때 최상단에 삽입되는지 검증함.
  */
 async function verifyDuplicateSelectNewAtTop(
-  driver: StorageDriver,
+  driver: StorageTestDriver,
 ): Promise<void> {
   await withSqlStorage(driver, async (storage) => {
     setSqlStorageForTesting(storage);
@@ -69,7 +69,7 @@ async function verifyDuplicateSelectNewAtTop(
  * `selectNew` 없이 복제할 때 position 공백이 있어도 원본 바로 아래에 삽입되는지 검증함.
  */
 async function verifyDuplicateAfterSourceWithGaps(
-  driver: StorageDriver,
+  driver: StorageTestDriver,
 ): Promise<void> {
   await withSqlStorage(driver, async (storage) => {
     setSqlStorageForTesting(storage);
@@ -101,7 +101,7 @@ async function verifyDuplicateAfterSourceWithGaps(
  * 없거나 비어 있거나 캐릭터가 일치하지 않는 ID 전달 시 `null`을 반환하는지 검증함.
  */
 async function verifyDuplicateInvalidIds(
-  driver: StorageDriver,
+  driver: StorageTestDriver,
 ): Promise<void> {
   await withSqlStorage(driver, async (storage) => {
     setSqlStorageForTesting(storage);
