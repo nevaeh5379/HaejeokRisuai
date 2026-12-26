@@ -25,9 +25,9 @@
     import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
 
     const realmLoader = () => import('./Realm/RealmMain.svelte')
-    // Request bounded 3:4 display thumbnails for main menu cards (192x256 keeps
-    // crisp >1.3x density on ~147x196 desktop cards while minimizing bitmap RAM).
-    const cardImageOptions = { size: 'display' as const, width: 192, height: 256 }
+    // Keep original-quality character art. Viewport gating limits how many
+    // cards decode at once without reducing image resolution.
+    const cardImageOptions = { size: 'full' as const }
 
     type SortMode = 'default' | 'name' | 'recent' | 'favorite'
 

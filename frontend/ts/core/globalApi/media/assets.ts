@@ -446,30 +446,6 @@ async function getNativeImageAssetSrc(
 }
 
 /**
- * Prepares the final bytes and MIME type for a browser-served image asset,
- * downsampling thumbnail and display requests to bounded WebP images.
- * 브라우저 제공 이미지 에셋의 최종 바이트와 MIME 타입을 준비하며,
- * 썸네일 및 디스플레이 요청은 크기가 제한된 WebP 이미지로 축소함.
- *
- * @param req - Browser asset request descriptor. 브라우저 에셋 요청 정보.
- * @param raw - Original asset bytes. 원본 에셋 바이트.
- * @returns Encoded bytes and MIME type. 인코딩된 바이트와 MIME 타입.
- */
-async function prepareBrowserAssetPayload(
-  req: BrowserAssetRequest,
-  raw: Uint8Array,
-): Promise<{ data: Uint8Array; mime: string }> {
-  if (!req.isThumb && !req.isDisplay) {
-    return { data: raw, mime: getMimeType(req.loc) };
-  }
-  const maxDimension = req.isThumb
-    ? 128
-    : Math.max(req.options?.width ?? 512, req.options?.height ?? 512);
-  const data = new Uint8Array(await generateClientThumbnail(raw, maxDimension));
-  return { data, mime: "image/webp" };
-}
-
-/**
  * Resolves a browser-served asset URL: reusing live cached URLs, trying the
  * native image routes, and finally building a blob URL from the stored bytes.
  * 브라우저 제공 에셋 URL 해석: 살아 있는 캐시 URL 재사용, 네이티브 이미지
@@ -489,7 +465,10 @@ async function getBrowserAssetSrc(req: BrowserAssetRequest): Promise<string> {
 
   const raw = await getAssetBytes(req.loc);
   if (!raw) return "";
-  const { data, mime } = await prepareBrowserAssetPayload(req, raw);
+  const data = req.isThumb
+    ? new Uint8Array(await generateClientThumbnail(raw, 128))
+    : raw;
+  const mime = req.isThumb ? "image/webp" : getMimeType(req.loc);
   const url = URL.createObjectURL(new Blob([data], { type: mime }));
   if (!req.isTransient) {
     trackObjectUrl(url);

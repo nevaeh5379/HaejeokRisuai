@@ -754,15 +754,9 @@ const fileSrcCache = new BoundedCache<string, string>({
 let assetsCache: AssetPaths | null = null;
 let emoAssetsCache: AssetPaths | null = null;
 
-const STATIC_RASTER_IMAGE_RE = /\.(?:png|jpe?g|webp|avif)(?:$|\?)/i;
-
 /**
  * Resolves a file source through the bounded cache, reloading revoked blobs.
- * Static raster chat images request a bounded display variant so multi-megapixel
- * illustrations do not exhaust renderer bitmap memory.
  * 제한된 캐시를 통해 파일 소스를 해결하고 폐기된 블롭을 다시 불러옴.
- * 정적 래스터 채팅 이미지는 초고해상도 일러스트가 렌더러 비트맵 메모리를
- * 과도하게 점유하지 않도록 크기가 제한된 디스플레이 버전을 요청함.
  *
  * @param path - File path. 파일 경로.
  * @returns Cached or freshly loaded source. 캐시된 또는 새로 불러온 소스.
@@ -776,9 +770,7 @@ export async function getFileSrcCached(path: string): Promise<string> {
     fileSrcCache.delete(path);
   }
 
-  const src = STATIC_RASTER_IMAGE_RE.test(path)
-    ? await getFileSrc(path, { display: true, width: 480, height: 640 })
-    : await getFileSrc(path);
+  const src = await getFileSrc(path);
   fileSrcCache.set(path, src);
   return src;
 }

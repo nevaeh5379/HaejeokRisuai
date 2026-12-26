@@ -1,8 +1,8 @@
 <script lang="ts">
-    import errorImage from '../../etc/airisu/error-disconnected.webp'
-    import helpImage from '../../etc/airisu/help-guide.webp'
-    import progressImage from '../../etc/airisu/progress-delivery.webp'
-    import welcomeImage from '../../etc/airisu/welcome-wave.webp'
+    import errorImage from '../../etc/airisu/error-disconnected.png'
+    import helpImage from '../../etc/airisu/help-guide.png'
+    import progressImage from '../../etc/airisu/progress-delivery.png'
+    import welcomeImage from '../../etc/airisu/welcome-wave.png'
 
     export type AirisuMascotVariant = 'error' | 'help' | 'progress' | 'welcome'
 
