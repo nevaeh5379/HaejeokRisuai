@@ -13,16 +13,15 @@
     getGlobalChatVar,
     setGlobalChatVar,
   } from "src/ts/parser/chatVar.svelte";
+  import * as m from "src/paraglide/messages";
   import { favoriteToggleKeys } from "./newSidebarState";
 
   interface Props {
-    open?: boolean;
     offsetForRightPanel?: boolean;
     onManageToggles?: () => void;
   }
 
   let {
-    open = false,
     offsetForRightPanel = false,
     onManageToggles = () => {},
   }: Props = $props();
@@ -110,7 +109,6 @@
   }
 </script>
 
-{#if open}
   <div
     data-testid="favorite-toggles-popover"
     class="fixed top-13 z-30 w-72 max-w-[calc(100vw-1.5rem)] max-h-[65vh] flex flex-col rounded-xl bg-darkbg/95 border border-darkborderc shadow-2xl backdrop-blur-md text-textcolor overflow-hidden transition-[right] duration-150"
@@ -120,7 +118,7 @@
       <div class="p-4 flex flex-col items-center gap-2.5 text-center">
         <BookmarkIcon size={18} class="text-textcolor2/60" />
         <p class="text-xs text-textcolor2 leading-relaxed">
-          즐겨찾기한 토글이 없습니다. 우측 토글 탭에서 북마크를 눌러 추가하세요.
+          {m.noFavoriteToggles()}
         </p>
         <button
           type="button"
@@ -128,7 +126,7 @@
           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-selected/70 hover:bg-selected text-textcolor transition-colors cursor-pointer"
         >
           <SlidersHorizontalIcon size={13} />
-          <span>토글 목록 열기</span>
+          <span>{m.openToggleList()}</span>
         </button>
       </div>
     {:else}
@@ -200,4 +198,3 @@
       </div>
     {/if}
   </div>
-{/if}

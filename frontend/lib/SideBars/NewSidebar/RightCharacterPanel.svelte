@@ -14,9 +14,9 @@
   import { CharConfigSubMenu } from "../../../ts/character/stores.svelte";
   import { DynamicGUI, selectedCharID } from "../../../ts/core/stores.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import { createSqlQuery, createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import * as m from "src/paraglide/messages";
   import LazyComponent from "../../Others/LazyComponent.svelte";
   import {
     loadCharConfig,
@@ -30,6 +30,26 @@
   } from "./newSidebarState";
 
   type RightPanelMode = "character" | "toggles";
+
+  /** One icon entry in the single-row CharConfig submenu strip. CharConfig 하위 메뉴 한 줄 아이콘 띠의 항목 하나. */
+  interface CharSubMenuItem {
+    subMenu: number;
+    icon: typeof UserIcon;
+    testid: string;
+    title: () => string;
+    ariaLabel: () => string;
+    hideForGroup?: boolean;
+  }
+
+  const charSubMenuItems: readonly CharSubMenuItem[] = [
+    { subMenu: 0, icon: UserIcon, testid: "sidebar-user-icon", title: m.basic, ariaLabel: m.characterProfile },
+    { subMenu: 1, icon: SmileIcon, testid: "sidebar-smile-icon", title: m.displayTab, ariaLabel: m.characterDisplay },
+    { subMenu: 3, icon: BookIcon, testid: "sidebar-book-icon", title: m.loreBook, ariaLabel: m.loreBook },
+    { subMenu: 5, icon: Volume2Icon, testid: "sidebar-volume2-icon", title: m.voiceAndTTS, ariaLabel: m.voiceAndTTS, hideForGroup: true },
+    { subMenu: 4, icon: BracesIcon, testid: "sidebar-braces-icon", title: m.scripts, ariaLabel: m.scriptsAndTriggers, hideForGroup: true },
+    { subMenu: 2, icon: ActivityIcon, testid: "sidebar-activity-icon", title: m.advanced, ariaLabel: m.advancedSettings },
+    { subMenu: 6, icon: Share2Icon, testid: "sidebar-share2-icon", title: m.shareCharacter, ariaLabel: m.shareCharacter, hideForGroup: true },
+  ];
 
   const togglesLoader = () => import("../Toggles.svelte");
   const favoriteTogglesLoader = () =>
@@ -51,13 +71,7 @@
   });
 
   const borderSettingKeys = ["sidebarElasticBorder"] as const;
-  const borderSettingsQuery = createSqlQuery({
-    query: async () => {
-      trackSettingKeys(borderSettingKeys);
-      const sql = await getSqlStorage();
-      return sql.setting.getMany(borderSettingKeys);
-    },
-  });
+  const borderSettingsQuery = createSettingsQuery(borderSettingKeys);
   const elasticBorderEnabled = $derived(
     borderSettingsQuery.data?.sidebarElasticBorder ?? false,
   );
@@ -130,123 +144,35 @@
 {#snippet panelContent()}
   <div class="flex items-center justify-between gap-1 px-3 pt-2.5 pb-2 shrink-0">
     <div class="flex items-center gap-0.5 min-w-0">
-      <button
-        type="button"
-        data-testid="sidebar-user-icon"
-        onclick={() => selectCharSubMenu(0)}
-        title="Basic"
-        aria-label="Character profile"
-        class="h-8 w-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
-        class:bg-selected={panelMode === "character" && $CharConfigSubMenu === 0}
-        class:text-textcolor={panelMode === "character" && $CharConfigSubMenu === 0}
-        class:text-textcolor2={panelMode !== "character" || $CharConfigSubMenu !== 0}
-        class:hover:text-textcolor={panelMode !== "character" || $CharConfigSubMenu !== 0}
-        class:hover:bg-selected={panelMode !== "character" || $CharConfigSubMenu !== 0}
-      >
-        <UserIcon size={17} />
-      </button>
-      <button
-        type="button"
-        data-testid="sidebar-smile-icon"
-        onclick={() => selectCharSubMenu(1)}
-        title="Display"
-        aria-label="Character display"
-        class="h-8 w-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
-        class:bg-selected={panelMode === "character" && $CharConfigSubMenu === 1}
-        class:text-textcolor={panelMode === "character" && $CharConfigSubMenu === 1}
-        class:text-textcolor2={panelMode !== "character" || $CharConfigSubMenu !== 1}
-        class:hover:text-textcolor={panelMode !== "character" || $CharConfigSubMenu !== 1}
-        class:hover:bg-selected={panelMode !== "character" || $CharConfigSubMenu !== 1}
-      >
-        <SmileIcon size={17} />
-      </button>
-      <button
-        type="button"
-        data-testid="sidebar-book-icon"
-        onclick={() => selectCharSubMenu(3)}
-        title="Lorebook"
-        aria-label="Lorebook"
-        class="h-8 w-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
-        class:bg-selected={panelMode === "character" && $CharConfigSubMenu === 3}
-        class:text-textcolor={panelMode === "character" && $CharConfigSubMenu === 3}
-        class:text-textcolor2={panelMode !== "character" || $CharConfigSubMenu !== 3}
-        class:hover:text-textcolor={panelMode !== "character" || $CharConfigSubMenu !== 3}
-        class:hover:bg-selected={panelMode !== "character" || $CharConfigSubMenu !== 3}
-      >
-        <BookIcon size={17} />
-      </button>
-      {#if !isGroupCharacter}
-        <button
-          type="button"
-          data-testid="sidebar-volume2-icon"
-          onclick={() => selectCharSubMenu(5)}
-          title="TTS"
-          aria-label="Voice and TTS"
-          class="h-8 w-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
-          class:bg-selected={panelMode === "character" && $CharConfigSubMenu === 5}
-          class:text-textcolor={panelMode === "character" && $CharConfigSubMenu === 5}
-          class:text-textcolor2={panelMode !== "character" || $CharConfigSubMenu !== 5}
-          class:hover:text-textcolor={panelMode !== "character" || $CharConfigSubMenu !== 5}
-          class:hover:bg-selected={panelMode !== "character" || $CharConfigSubMenu !== 5}
-        >
-          <Volume2Icon size={17} />
-        </button>
-        <button
-          type="button"
-          data-testid="sidebar-braces-icon"
-          onclick={() => selectCharSubMenu(4)}
-          title="Scripts"
-          aria-label="Scripts and triggers"
-          class="h-8 w-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
-          class:bg-selected={panelMode === "character" && $CharConfigSubMenu === 4}
-          class:text-textcolor={panelMode === "character" && $CharConfigSubMenu === 4}
-          class:text-textcolor2={panelMode !== "character" || $CharConfigSubMenu !== 4}
-          class:hover:text-textcolor={panelMode !== "character" || $CharConfigSubMenu !== 4}
-          class:hover:bg-selected={panelMode !== "character" || $CharConfigSubMenu !== 4}
-        >
-          <BracesIcon size={17} />
-        </button>
-      {/if}
-      <button
-        type="button"
-        data-testid="sidebar-activity-icon"
-        onclick={() => selectCharSubMenu(2)}
-        title="Advanced"
-        aria-label="Advanced settings"
-        class="h-8 w-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
-        class:bg-selected={panelMode === "character" && $CharConfigSubMenu === 2}
-        class:text-textcolor={panelMode === "character" && $CharConfigSubMenu === 2}
-        class:text-textcolor2={panelMode !== "character" || $CharConfigSubMenu !== 2}
-        class:hover:text-textcolor={panelMode !== "character" || $CharConfigSubMenu !== 2}
-        class:hover:bg-selected={panelMode !== "character" || $CharConfigSubMenu !== 2}
-      >
-        <ActivityIcon size={17} />
-      </button>
-      {#if !isGroupCharacter}
-        <button
-          type="button"
-          data-testid="sidebar-share2-icon"
-          onclick={() => selectCharSubMenu(6)}
-          title="Share"
-          aria-label="Share character"
-          class="h-8 w-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
-          class:bg-selected={panelMode === "character" && $CharConfigSubMenu === 6}
-          class:text-textcolor={panelMode === "character" && $CharConfigSubMenu === 6}
-          class:text-textcolor2={panelMode !== "character" || $CharConfigSubMenu !== 6}
-          class:hover:text-textcolor={panelMode !== "character" || $CharConfigSubMenu !== 6}
-          class:hover:bg-selected={panelMode !== "character" || $CharConfigSubMenu !== 6}
-        >
-          <Share2Icon size={17} />
-        </button>
-      {/if}
+      {#each charSubMenuItems as item (item.subMenu)}
+        {#if !(isGroupCharacter && item.hideForGroup)}
+          {@const Icon = item.icon}
+          {@const active = panelMode === "character" && $CharConfigSubMenu === item.subMenu}
+          <button
+            type="button"
+            data-testid={item.testid}
+            onclick={() => selectCharSubMenu(item.subMenu)}
+            title={item.title()}
+            aria-label={item.ariaLabel()}
+            class="h-8 w-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
+            class:bg-selected={active}
+            class:text-textcolor={active}
+            class:text-textcolor2={!active}
+            class:hover:text-textcolor={!active}
+            class:hover:bg-selected={!active}
+          >
+            <Icon size={17} />
+          </button>
+        {/if}
+      {/each}
 
       <div class="w-px h-4 bg-darkborderc/70 mx-1 shrink-0" aria-hidden="true"></div>
 
       <button
         type="button"
         onclick={selectTogglesView}
-        title="Presets & Toggles"
-        aria-label="Presets and toggles"
+        title={m.presetsAndToggles()}
+        aria-label={m.presetsAndToggles()}
         class="h-8 w-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer"
         class:bg-selected={panelMode === "toggles"}
         class:text-textcolor={panelMode === "toggles"}
@@ -262,7 +188,7 @@
       type="button"
       onclick={toggleRightCharacterPanel}
       data-testid="new-sidebar-right-panel-toggle"
-      aria-label="Close right panel"
+      aria-label={m.closeRightPanel()}
       class="h-8 w-8 shrink-0 rounded-lg flex items-center justify-center text-textcolor2 hover:text-textcolor hover:bg-selected/60 transition-colors cursor-pointer"
     >
       <PanelRightIcon size={17} />
@@ -293,8 +219,8 @@
         data-favorite-toggles-trigger
         onclick={toggleFavoritesPopover}
         aria-pressed={favoritesOpen}
-        aria-label="Favorite toggles"
-        title="Favorite toggles"
+        aria-label={m.favoriteToggles()}
+        title={m.favoriteToggles()}
         class="h-8 w-8 rounded-lg flex items-center justify-center bg-darkbg/80 border backdrop-blur-xs transition-colors cursor-pointer"
         class:bg-selected={favoritesOpen}
         class:border-selected={favoritesOpen}
@@ -313,7 +239,7 @@
           onpointerenter={preloadPanel}
           data-testid="new-sidebar-right-panel-toggle"
           aria-pressed={false}
-          aria-label="Open right panel"
+          aria-label={m.openRightPanel()}
           class="h-8 w-8 rounded-lg flex items-center justify-center bg-darkbg/80 border border-darkborderc text-textcolor2 hover:text-textcolor hover:border-selected backdrop-blur-xs transition-colors cursor-pointer"
         >
           <PanelRightIcon size={17} />
@@ -327,7 +253,7 @@
       <div
         role="button"
         tabindex="0"
-        aria-label="Close right panel"
+        aria-label={m.closeRightPanel()}
         class="absolute inset-0 bg-black/50"
         onclick={closePanel}
         onkeydown={(event) => {
@@ -374,7 +300,6 @@
     <LazyComponent
       loader={favoriteTogglesLoader}
       props={{
-        open: favoritesOpen,
         offsetForRightPanel: desktopRightPanelOpen,
         onManageToggles: openTogglesTab,
       }}

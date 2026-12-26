@@ -172,14 +172,14 @@
     svgHeight = currentHeight;
 
     const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-    const loop = createLoopController(
-      physics,
-      () => currentHeight,
-      { main: mainPath, glow: glowPath, leftFill, rightFill },
-    );
+    const loop = createLoopController(physics, () => currentHeight, {
+      main: mainPath,
+      glow: glowPath,
+      leftFill,
+      rightFill,
+    });
     loop.render(0);
 
     const onPointerMove = (event: PointerEvent) => {
@@ -200,9 +200,7 @@
       loop.wake();
     };
 
-    const onPointerReset = () => {
-      prevPointerX = null;
-    };
+    const onPointerReset = () => { prevPointerX = null; };
 
     const resizeObserver =
       typeof ResizeObserver !== "undefined"
@@ -216,15 +214,16 @@
         : null;
     resizeObserver?.observe(host);
 
+    const docEl = document.documentElement;
     window.addEventListener("pointermove", onPointerMove, { passive: true });
-    window.addEventListener("pointerleave", onPointerReset, { passive: true });
+    docEl.addEventListener("pointerleave", onPointerReset, { passive: true });
     window.addEventListener("blur", onPointerReset);
 
     return () => {
       loop.stop();
       resizeObserver?.disconnect();
       window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerleave", onPointerReset);
+      docEl.removeEventListener("pointerleave", onPointerReset);
       window.removeEventListener("blur", onPointerReset);
     };
   });

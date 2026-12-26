@@ -24,8 +24,7 @@
     type DragItem,
     type DropPosition,
   } from "../../../ts/sidebar/order";
-  import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import { createSqlQuery, createSettingsQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { getCharacterListItemByIndex } from "src/ts/character/lookup";
   import {
@@ -74,13 +73,7 @@
     sidebarElasticBorder: false,
   };
 
-  const settingsQuery = createSqlQuery({
-    query: async () => {
-      trackSettingKeys(settingsKeys);
-      const sql = await getSqlStorage();
-      return sql.setting.getMany(settingsKeys);
-    },
-  });
+  const settingsQuery = createSettingsQuery(settingsKeys);
 
   const settings = $derived({
     ...settingsDefaults,
@@ -324,7 +317,7 @@
     <button
       type="button"
       onclick={closeSidebar}
-      aria-label="Close sidebar"
+      aria-label={m.closeSidebar()}
       class="h-8 w-8 rounded-lg flex items-center justify-center text-textcolor2 hover:text-textcolor hover:bg-selected/60 transition-colors cursor-pointer"
     >
       <PanelLeftCloseIcon size={17} />
@@ -418,7 +411,7 @@
   <div
     role="button"
     tabindex="0"
-    aria-label="Close sidebar"
+    aria-label={m.closeSidebar()}
     class="absolute inset-0 z-[-1]"
     class:hidden
     onclick={closeSidebar}

@@ -12,6 +12,7 @@
     SearchIcon,
   } from "@lucide/svelte";
   import type { DragItem, DropPosition } from "../../../ts/sidebar/order";
+  import * as m from "src/paraglide/messages";
   import SidebarAvatar from "../SidebarAvatar.svelte";
   import {
     folderColorClass,
@@ -451,16 +452,16 @@
       <input
         type="text"
         bind:value={searchQuery}
-        placeholder="Search"
-        aria-label="Search characters"
+        placeholder={m.search()}
+        aria-label={m.searchCharacters()}
         class="w-full min-w-0 bg-transparent text-xs text-textcolor placeholder:text-textcolor2 outline-none"
       />
     </div>
     <button
       type="button"
       onclick={toggleViewMode}
-      title={viewMode === "grid" ? "List view" : "Icon view"}
-      aria-label={viewMode === "grid" ? "List view" : "Icon view"}
+      title={viewMode === "grid" ? m.listView() : m.iconView()}
+      aria-label={viewMode === "grid" ? m.listView() : m.iconView()}
       class="h-8 w-8 shrink-0 rounded-lg flex items-center justify-center text-textcolor2 hover:text-textcolor hover:bg-selected/50 transition-colors cursor-pointer"
     >
       {#if viewMode === "grid"}
@@ -472,8 +473,8 @@
     <button
       type="button"
       onclick={onAddCharacter}
-      title="Add character"
-      aria-label="Add character"
+      title={m.addCharacter()}
+      aria-label={m.addCharacter()}
       data-testid="new-sidebar-add-character"
       class="h-8 w-8 shrink-0 rounded-lg flex items-center justify-center text-textcolor2 hover:text-textcolor hover:bg-selected/50 transition-colors cursor-pointer"
     >
@@ -648,7 +649,7 @@
                       <span
                         class="no-sort pointer-events-none px-2 py-1 text-[11px] text-textcolor2/60 select-none"
                       >
-                        Empty
+                        {m.empty()}
                       </span>
                     {:else}
                       {#each matchingChars as char (char.id)}

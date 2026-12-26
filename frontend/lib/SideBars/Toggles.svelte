@@ -184,8 +184,8 @@ import type { PromptItem } from "@risuai/protocol/domain/promptTypes.ts";
                 event.stopPropagation();
                 toggleFavoriteToggleKey(toggleKey);
             }}
-            title={isFav ? "Remove from favorites" : "Add to favorites"}
-            aria-label={isFav ? "Remove toggle from favorites" : "Add toggle to favorites"}
+            title={isFav ? m.removeFromFavorites() : m.addToFavorites()}
+            aria-label={isFav ? m.removeFromFavorites() : m.addToFavorites()}
             aria-pressed={isFav}
             class="ml-auto p-1 rounded shrink-0 transition-colors cursor-pointer {isFav
                 ? 'text-textcolor'

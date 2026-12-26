@@ -32,11 +32,14 @@
     alertChatOptions,
     alertConfirm,
     alertError,
+    alertNormal,
   } from "src/ts/gui/alert";
   import {
     collectSortedChats,
     computeMinimalMoves,
+    loadActivePersona,
     readSideChatCharacterInfo,
+    updateActiveChat,
   } from "../sideChatListHelpers";
 
   const characterQuery = createSqlQuery({
@@ -161,7 +164,7 @@
       try {
         folderStb.destroy();
       } catch {
-        // Ignore stale Sortable instances.
+        // Ignore stale Sortable instances. 만료된 Sortable 인스턴스를 무시함.
       }
       folderStb = null;
     }
@@ -169,7 +172,7 @@
       try {
         sortable.destroy();
       } catch {
-        // Ignore stale Sortable instances.
+        // Ignore stale Sortable instances. 만료된 Sortable 인스턴스를 무시함.
       }
     }
     chatsStb = [];
@@ -456,7 +459,6 @@
       selectChat(chat.id);
       releaseInactiveChatMessages(() => getProtectedChatIds([chat.id]));
     }
-    chatsQuery.refresh();
   }
 
   /**
@@ -468,7 +470,6 @@
     if (!chaId) return;
     const sql = await getSqlStorage();
     await sql.chat.folder.create(chaId, `New Folder ${chatFolders.length + 1}`, 0);
-    chatFoldersQuery.refresh();
   }
 
   /**
@@ -483,7 +484,6 @@
     if (!chaId) return;
     const sql = await getSqlStorage();
     await sql.chat.folder.update(chaId, folder.id, { folded: !folder.folded });
-    chatFoldersQuery.refresh();
   }
 
   /**
@@ -504,8 +504,6 @@
     if (!confirmed) return;
     const sql = await getSqlStorage();
     await sql.chat.folder.delete(chaId, folder.id);
-    chatFoldersQuery.refresh();
-    chatsQuery.refresh();
   }
 
   /**
@@ -533,12 +531,76 @@
     if (!targetId || !nextName) return;
     const sql = await getSqlStorage();
     await sql.chat.update(targetId, { name: nextName });
-    chatsQuery.refresh();
   }
 
   /**
-   * Opens the chat options menu for duplicate, rename by AI, or export actions.
-   * 복제, AI 제목 변경 등의 채팅 옵션 메뉴를 염.
+   * Writes a persona binding value to either the active chat or a stored chat.
+   * 활성 채팅 또는 저장된 채팅에 페르소나 바인딩 값을 기록함.
+   *
+   * @param chatId - Target chat identifier. 대상 채팅 ID.
+   * @param value - Persona ID to bind, or empty string to unbind. 연결할 페르소나 ID, 해제 시 빈 문자열.
+   */
+  async function setChatPersonaBinding(
+    chatId: string,
+    value: string,
+  ): Promise<void> {
+    if (chatId === activeSelection.chatId) {
+      await updateActiveChat({ bindedPersona: value });
+      return;
+    }
+    const sql = await getSqlStorage();
+    await sql.chat.update(chatId, { bindedPersona: value });
+  }
+
+  /**
+   * Toggles persona binding for the selected chat after user confirmation.
+   * 사용자 확인 후 선택한 채팅의 페르소나 바인딩을 연결하거나 해제함.
+   *
+   * @param chat - Target chat item. 대상 채팅 항목.
+   */
+  async function togglePersonaBinding(chat: SqlChatListItem): Promise<void> {
+    if (!chat.id) return;
+    const sql = await getSqlStorage();
+    const { bindedPersona } = await sql.chat.read(chat.id, "bindedPersona");
+    if (bindedPersona) {
+      const confirmed = await alertConfirm(m.doYouWantToUnbindCurrentPersona());
+      if (!confirmed) return;
+      await setChatPersonaBinding(chat.id, "");
+      void alertNormal(m.personaUnbindedSuccess());
+      return;
+    }
+    const confirmed = await alertConfirm(m.doYouWantToBindCurrentPersona());
+    if (!confirmed) return;
+    const currentPersona = await loadActivePersona();
+    if (!currentPersona) return;
+    await setChatPersonaBinding(chat.id, currentPersona.id);
+    void alertNormal(m.personaBindedSuccess());
+  }
+
+  /**
+   * Renames a chat using the AI title generator.
+   * AI 제목 생성기로 채팅 이름을 변경함.
+   *
+   * @param chat - Target chat item. 대상 채팅 항목.
+   */
+  async function renameChatByAI(chat: SqlChatListItem): Promise<void> {
+    if (!chat.id || !activeSelection.chaId) return;
+    try {
+      const { renameChatWithAI } = await import(
+        "src/ts/process/chat/chatTitle"
+      );
+      await renameChatWithAI({
+        characterId: activeSelection.chaId,
+        chatId: chat.id,
+      });
+    } catch (error) {
+      void alertError(error instanceof Error ? error : String(error));
+    }
+  }
+
+  /**
+   * Opens the chat options menu for duplicate, persona binding, multiuser, shortcut, or AI rename.
+   * 복제, 페르소나 바인딩, 멀티유저, 바로가기, AI 제목 변경 채팅 옵션 메뉴를 염.
    *
    * @param event - Mouse click event. 마우스 클릭 이벤트.
    * @param chat - Target chat item. 대상 채팅 항목.
@@ -553,22 +615,19 @@
     const option = await alertChatOptions();
     if (option === 0) {
       await duplicateChat($selectedCharID, chatIdx, { selectNew: true });
-      chatsQuery.refresh();
-      return;
-    }
-    if (option === 4 && chat.id && activeSelection.chaId) {
-      try {
-        const { renameChatWithAI } = await import(
-          "src/ts/process/chat/chatTitle"
-        );
-        await renameChatWithAI({
-          characterId: activeSelection.chaId,
-          chatId: chat.id,
-        });
-        chatsQuery.refresh();
-      } catch (error) {
-        void alertError(error instanceof Error ? error : String(error));
-      }
+    } else if (option === 1) {
+      await togglePersonaBinding(chat);
+    } else if (option === 2) {
+      handleSelectChat(chat.id);
+      const { createMultiuserRoom } = await import("src/ts/sync/multiuser");
+      void createMultiuserRoom();
+    } else if (option === 3) {
+      const { createWindowsChatShortcut } = await import(
+        "src/ts/desktop/windowsShortcut"
+      );
+      await createWindowsChatShortcut($selectedCharID, chatIdx);
+    } else if (option === 4) {
+      await renameChatByAI(chat);
     }
   }
 
@@ -608,7 +667,6 @@
         selectChat(null);
       }
     }
-    chatsQuery.refresh();
   }
 </script>
 
@@ -659,8 +717,8 @@
         <button
           type="button"
           onclick={(event) => startRenameChat(event, chat)}
-          title="Rename"
-          aria-label="Rename chat"
+          title={m.rename()}
+          aria-label={m.renameChat()}
           class="p-1 rounded text-textcolor2 hover:text-textcolor hover:bg-bgcolor/60 cursor-pointer"
         >
           <PencilIcon size={12} />
@@ -670,8 +728,8 @@
           onclick={(event) => {
             void handleChatOptions(event, chat, chatIdx);
           }}
-          title="More options"
-          aria-label="Chat options"
+          title={m.chatOptions()}
+          aria-label={m.chatOptions()}
           class="p-1 rounded text-textcolor2 hover:text-textcolor hover:bg-bgcolor/60 cursor-pointer"
         >
           <EllipsisIcon size={12} />
@@ -681,8 +739,8 @@
           onclick={(event) => {
             void handleDeleteChat(event, chat);
           }}
-          title="Delete"
-          aria-label="Delete chat"
+          title={m.delete()}
+          aria-label={m.deleteChat()}
           class="p-1 rounded text-textcolor2 hover:text-red-400 hover:bg-bgcolor/60 cursor-pointer"
         >
           <Trash2Icon size={12} />
@@ -699,8 +757,8 @@
       onclick={() => {
         void handleCreateFolder();
       }}
-      title="New folder"
-      aria-label="New folder"
+      title={m.newFolder()}
+      aria-label={m.newFolder()}
       class="h-8 w-8 shrink-0 rounded-lg flex items-center justify-center text-textcolor2 hover:text-textcolor hover:bg-selected/60 transition-colors cursor-pointer"
     >
       <FolderPlusIcon size={16} />
@@ -750,14 +808,14 @@
                 <ChevronDownIcon size={13} class="shrink-0" />
               {/if}
               <FolderIcon size={13} class="shrink-0" />
-              <span class="flex-1 truncate">{folder.name ?? "Folder"}</span>
+              <span class="flex-1 truncate">{folder.name ?? m.folder()}</span>
               <button
                 type="button"
                 onclick={(event) => {
                   void handleDeleteFolder(event, folder);
                 }}
-                title="Delete folder"
-                aria-label="Delete folder"
+                title={m.deleteFolder()}
+                aria-label={m.deleteFolder()}
                 class="p-0.5 rounded opacity-0 group-hover:opacity-100 text-textcolor2 hover:text-red-400 transition-opacity cursor-pointer"
               >
                 <Trash2Icon size={12} />
@@ -771,7 +829,7 @@
                 <span
                   class="no-sort pointer-events-none px-2 py-1 text-[11px] text-textcolor2/60 select-none"
                 >
-                  Empty
+                  {m.empty()}
                 </span>
               {:else}
                 {#each folderChats as entry (entry.chat.id)}

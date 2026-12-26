@@ -48,7 +48,7 @@ export function saveNewSidebarCharViewMode(mode: NewSidebarCharViewMode): void {
   try {
     window.localStorage.setItem(CHAR_VIEW_MODE_STORAGE_KEY, mode);
   } catch {
-    // Ignore storage quota or private-mode errors.
+    // Ignore storage quota or private-mode errors. 저장소 용량 초과 또는 시크릿 모드 오류를 무시함.
   }
 }
 
