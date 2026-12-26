@@ -673,16 +673,9 @@ public class NativeSqlitePlugin extends Plugin {
         long rowOffset,
         String[] columns
     ) {
-        String[] valueTable = findOversizedRowValueTable(innerSql);
+        String[] valueTable = valueTableOf(innerSql);
         if (valueTable != null) {
-            return rewriteOversizedRowQueryByPrimaryKey(
-                innerSql,
-                bind,
-                rowOffset,
-                columns,
-                valueTable[0],
-                valueTable[1]
-            );
+            return oversizedRowByPk(innerSql, bind, rowOffset, columns, valueTable[0], valueTable[1]);
         }
         if (bind == null || bind.isEmpty() || !innerSql.contains("ORDER BY node_id")) {
             return null;
@@ -772,7 +765,7 @@ public class NativeSqlitePlugin extends Plugin {
         return new SqlStatement(directSql, directBind);
     }
 
-    static String[] findOversizedRowValueTable(String sql) {
+    static String[] valueTableOf(String sql) {
         if (sql == null) return null;
         if (mentionsFromTable(sql, "system__plugin_values")) {
             return new String[] { "system__plugin_values", "plugin_id" };
@@ -793,7 +786,7 @@ public class NativeSqlitePlugin extends Plugin {
             || sql.contains("from \"" + table + "\"");
     }
 
-    static String findOwnerColumnInResult(String ownerColumn, String[] columns) {
+    static String ownerColumnIn(String ownerColumn, String[] columns) {
         if (columns == null) return null;
         boolean hasNodeId = false;
         String ownerResultColumn = null;
@@ -806,7 +799,7 @@ public class NativeSqlitePlugin extends Plugin {
         return hasNodeId ? ownerResultColumn : null;
     }
 
-    static String buildSingleRowPrimaryKeySelect(String table, String ownerColumn, String[] columns) {
+    static String selectRowByPkSql(String table, String ownerColumn, String[] columns) {
         StringBuilder sb = new StringBuilder("SELECT ");
         for (int index = 0; index < columns.length; index++) {
             if (index > 0) sb.append(", ");
@@ -822,7 +815,7 @@ public class NativeSqlitePlugin extends Plugin {
         return sb.toString();
     }
 
-    private SqlStatement rewriteOversizedRowQueryByPrimaryKey(
+    private SqlStatement oversizedRowByPk(
         String innerSql,
         List<Object> bind,
         long rowOffset,
@@ -830,7 +823,7 @@ public class NativeSqlitePlugin extends Plugin {
         String table,
         String ownerColumn
     ) {
-        String ownerResultColumn = findOwnerColumnInResult(ownerColumn, columns);
+        String ownerResultColumn = ownerColumnIn(ownerColumn, columns);
         if (ownerResultColumn == null) return null;
 
         String lookupSql =
@@ -848,7 +841,7 @@ public class NativeSqlitePlugin extends Plugin {
         List<Object> directBind = new ArrayList<>();
         directBind.add(ownerValue);
         directBind.add(((Number) nodeId).longValue());
-        return new SqlStatement(buildSingleRowPrimaryKeySelect(table, ownerColumn, columns), directBind);
+        return new SqlStatement(selectRowByPkSql(table, ownerColumn, columns), directBind);
     }
 
     private void writeOversizedRow(
