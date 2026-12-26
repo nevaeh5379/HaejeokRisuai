@@ -384,39 +384,53 @@ class SqliteExecutorConnection implements DatabaseConnection {
 }
 
 /**
- * FIFO async mutex serializing access to the single SQLite Kysely connection so
- * concurrent transactions queue cleanly instead of throwing nested-transaction
- * errors, and non-transactional reads never piggyback onto an active transaction.
- * 단일 SQLite Kysely 커넥션 접근을 FIFO 순서로 직렬화하는 비동기 뮤텍스.
- * 동시 트랜잭션이 중첩 트랜잭션 오류 없이 순서대로 대기하게 하며,
- * 비-트랜잭션 읽기가 활성 트랜잭션 핸들에 섞여 들어가는 문제를 방지한다.
+ * Direct-handoff FIFO async mutex serializing access to the single SQLite
+ * Kysely connection in O(1) amortized scheduling per lock/unlock so concurrent
+ * transactions queue cleanly without thundering-herd wakeups, and
+ * non-transactional reads never piggyback onto an active transaction.
+ * 단일 SQLite Kysely 커넥션 접근을 잠금·해제당 분할 상환 O(1)로 직렬화하는
+ * 직접 인계 FIFO 비동기 뮤텍스. 동시 트랜잭션이 대량 재깨움 없이 순서대로
+ * 대기하게 하며, 비-트랜잭션 읽기가 활성 트랜잭션 핸들에 섞여 들어가는 문제를
+ * 방지한다.
  */
 class ConnectionMutex {
-  private promise: Promise<void> | undefined;
-  private resolve: (() => void) | undefined;
+  private locked = false;
+  private readonly waiters: Array<() => void> = [];
+  private waiterHead = 0;
 
   /**
-   * Acquires exclusive ownership of the connection, waiting for prior holders.
-   * 이전 보유자가 해제할 때까지 대기한 뒤 커넥션의 독점 소유권을 획득한다.
+   * Acquires exclusive ownership of the connection, queuing behind prior holders.
+   * 이전 보유자 뒤에 대기한 뒤 커넥션의 독점 소유권을 획득한다.
    */
   async lock(): Promise<void> {
-    while (this.promise) {
-      await this.promise;
+    if (!this.locked) {
+      this.locked = true;
+      return;
     }
-    this.promise = new Promise((resolve) => {
-      this.resolve = resolve;
+    await new Promise<void>((resolve) => {
+      this.waiters.push(resolve);
     });
   }
 
   /**
-   * Releases exclusive ownership so the next waiting caller can proceed.
-   * 다음 대기 호출자가 진행할 수 있도록 독점 소유권을 해제한다.
+   * Hands exclusive ownership directly to the next queued waiter, or unlocks.
+   * 다음 대기 호출자에게 독점 소유권을 직접 인계하거나, 대기자가 없으면 잠금을 해제한다.
    */
   unlock(): void {
-    const resolve = this.resolve;
-    this.promise = undefined;
-    this.resolve = undefined;
-    resolve?.();
+    if (this.waiterHead < this.waiters.length) {
+      const next = this.waiters[this.waiterHead];
+      this.waiterHead += 1;
+      if (this.waiterHead === this.waiters.length) {
+        this.waiters.length = 0;
+        this.waiterHead = 0;
+      } else if (this.waiterHead >= 64 && this.waiterHead * 2 >= this.waiters.length) {
+        this.waiters.splice(0, this.waiterHead);
+        this.waiterHead = 0;
+      }
+      next();
+    } else {
+      this.locked = false;
+    }
   }
 }
 

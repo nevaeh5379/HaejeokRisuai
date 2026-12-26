@@ -14,7 +14,10 @@ import {
   saveChatSnapshot,
 } from "../../legacyStorageBridge";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
+import {
+  batchStorageNotifications,
+  storageVersion,
+} from "src/ts/storage/sql/storageEvents.svelte";
 import type {
   PresetFields,
   PresetUpdate,
@@ -176,16 +179,24 @@ export async function savePluginCharacters(
   });
   await characterCollectionSync.syncAll(values);
 }
+const MAX_PLUGIN_LOAD_ATTEMPTS = 3;
+
 export async function loadPluginRecords(): Promise<RisuPlugin[]> {
   logger.debug("loading plugin records");
   const storage = await getSqlStorage();
-  const plugins = await storage.plugin.loadAll();
-  const records: RisuPlugin[] = [];
-  for (const plugin of plugins) {
-    const loaded = await storage.plugin.script.load(plugin.id);
-    records.push(toLegacyPlugin(plugin, loaded?.script ?? ""));
+  for (let attempt = 0; attempt < MAX_PLUGIN_LOAD_ATTEMPTS; attempt++) {
+    const version = storageVersion.plugin;
+    const revision = storage.getRevision();
+    const plugins = await storage.plugin.loadAll();
+    const records: RisuPlugin[] = [];
+    for (const plugin of plugins) {
+      const loaded = await storage.plugin.script.load(plugin.id);
+      if (storageVersion.plugin !== version || storage.getRevision() !== revision) break;
+      records.push(toLegacyPlugin(plugin, loaded?.script ?? ""));
+    }
+    if (records.length === plugins.length && storageVersion.plugin === version && storage.getRevision() === revision) return records;
   }
-  return records;
+  throw new Error("Plugin records changed concurrently during load");
 }
 /**
  * Loads every installed module as a legacy object straight from SQL storage.
