@@ -1075,6 +1075,12 @@ public class NativeSqlitePlugin extends Plugin {
         } catch (IOException ignored) {}
     }
 
+    /**
+     * Cancels every active restore stream session, closes its pipes, and clears the session map
+     * so blocked reader threads are released immediately.
+     * 활성 상태인 모든 복원 스트림 세션을 취소하고 파이프를 닫은 뒤 세션 맵을 비워
+     * 대기 중인 리더 스레드가 즉시 해제되도록 함.
+     */
     private void cancelRestoreSessions() {
         for (RestoreSession session : restoreSessions.values()) {
             session.cancelled.set(true);
