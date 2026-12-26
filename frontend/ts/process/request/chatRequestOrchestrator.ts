@@ -332,14 +332,50 @@ function cloneAndUnescapeFormated(formated: OpenAIChat[]): OpenAIChat[] {
   });
 }
 
+const ABORTED_SENTINEL = Symbol("chat-request-aborted");
+
+async function raceWithAbort<T>(
+  promise: Promise<T>,
+  abortSignal?: AbortSignal | null,
+): Promise<T | typeof ABORTED_SENTINEL> {
+  if (!abortSignal) return promise;
+  if (abortSignal.aborted) {
+    void promise.catch(() => {});
+    return ABORTED_SENTINEL;
+  }
+  let onAbort: (() => void) | null = null;
+  const abortPromise = new Promise<typeof ABORTED_SENTINEL>((resolve) => {
+    onAbort = () => resolve(ABORTED_SENTINEL);
+    abortSignal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    const result = await Promise.race([promise, abortPromise]);
+    if (result === ABORTED_SENTINEL) {
+      void promise.catch(() => {});
+    }
+    return result;
+  } finally {
+    if (onAbort) {
+      abortSignal.removeEventListener("abort", onAbort);
+    }
+  }
+}
+
 async function applyBeforeRequestPlugins(
   arg: requestDataArgument,
   model: ModelModeExtended,
-): Promise<void> {
-  if (pluginV2.replacerbeforeRequest.size === 0) return;
+  abortSignal?: AbortSignal,
+): Promise<boolean> {
+  if (pluginV2.replacerbeforeRequest.size === 0) return true;
   for (const replacer of pluginV2.replacerbeforeRequest) {
-    arg.formated = await replacer(arg.formated, model);
+    const next = await raceWithAbort(
+      Promise.resolve(replacer(arg.formated, model)),
+      abortSignal,
+    );
+    if (next === ABORTED_SENTINEL) return false;
+    arg.formated = next;
   }
+  return true;
 }
 
 function parseTriggerFormated(
@@ -370,16 +406,21 @@ async function runRequestTrigger(
   arg: requestDataArgument,
   currentChar: CharacterFields | character | undefined,
   triggerChat: Awaited<ReturnType<typeof loadChatViewById>> | undefined,
-): Promise<void> {
-  if (!currentChar || !triggerChat) return;
+  abortSignal?: AbortSignal,
+): Promise<boolean> {
+  if (!currentChar || !triggerChat) return true;
   try {
     const perf = performance.now();
-    const triggerResult = await runTrigger(currentChar, "request", {
-      chat: triggerChat,
-      target: arg.triggerTarget,
-      displayMode: true,
-      displayData: JSON.stringify(arg.formated),
-    });
+    const triggerResult = await raceWithAbort(
+      runTrigger(currentChar, "request", {
+        chat: triggerChat,
+        target: arg.triggerTarget,
+        displayMode: true,
+        displayData: JSON.stringify(arg.formated),
+      }),
+      abortSignal,
+    );
+    if (triggerResult === ABORTED_SENTINEL) return false;
     arg.formated = parseTriggerFormated(
       triggerResult?.displayData,
       arg.formated,
@@ -388,6 +429,7 @@ async function runRequestTrigger(
   } catch (error) {
     console.error(error);
   }
+  return true;
 }
 
 type ChatAttemptOptions = {
@@ -424,7 +466,8 @@ async function applyAfterResponsePlugins(
   response: requestDataResponse,
   arg: requestDataArgument,
   model: ModelModeExtended,
-): Promise<void> {
+  abortSignal?: AbortSignal,
+): Promise<boolean> {
   if (response.type === "success" && arg.escape) {
     response.result = risuEscape(response.result);
   }
@@ -432,24 +475,34 @@ async function applyAfterResponsePlugins(
     response.type !== "success" ||
     pluginV2.replacerafterRequest.size === 0
   ) {
-    return;
+    return true;
   }
   for (const replacer of pluginV2.replacerafterRequest) {
-    response.result = await replacer(response.result, model);
+    const next = await raceWithAbort(
+      Promise.resolve(replacer(response.result, model)),
+      abortSignal,
+    );
+    if (next === ABORTED_SENTINEL) return false;
+    response.result = next;
   }
+  return true;
 }
 
 async function executeChatAttempt(
   options: ChatAttemptOptions,
 ): Promise<requestDataResponse> {
   const { arg, model, abortSignal, sql, tools } = options;
-  await applyBeforeRequestPlugins(arg, model);
+  if (!(await applyBeforeRequestPlugins(arg, model, abortSignal))) {
+    return { type: "fail", result: "Aborted" };
+  }
   const triggerChat = await resolveTriggerChat(
     activeSelection.chatId ?? undefined,
     arg,
     sql,
   );
-  await runRequestTrigger(arg, options.requestCharacter, triggerChat);
+  if (!(await runRequestTrigger(arg, options.requestCharacter, triggerChat, abortSignal))) {
+    return { type: "fail", result: "Aborted" };
+  }
 
   const selectedModel = resolveAndCaptureModuleDecision(options);
   const response = await requestChatDataMain(
@@ -457,7 +510,9 @@ async function executeChatAttempt(
     model,
     abortSignal,
   );
-  await applyAfterResponsePlugins(response, arg, model);
+  if (!(await applyAfterResponsePlugins(response, arg, model, abortSignal))) {
+    return { type: "fail", result: "Aborted" };
+  }
   return response;
 }
 

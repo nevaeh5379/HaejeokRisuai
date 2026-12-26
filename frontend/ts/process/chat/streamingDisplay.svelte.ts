@@ -336,6 +336,21 @@ async function finishStreamingDisplay(
   state: StreamDisplayState,
   finish: StreamingFinishOptions,
 ) {
+  const aborted = options.abortSignal.aborted || state.streamAborted;
+  if (aborted) {
+    if (state.pendingResult !== null) {
+      const target = targetMessage(options);
+      if (target) {
+        target.data = options.reformatContent(
+          options.prefix + state.pendingResult,
+        );
+      }
+      state.pendingResult = null;
+      await persistTargetMessage(options, state, true);
+    }
+    state.scriptContext = undefined;
+    return;
+  }
   if (finish.coalesceDisplay) {
     try {
       await finish.flush();
