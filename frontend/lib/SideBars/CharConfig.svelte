@@ -48,6 +48,12 @@
     localNote: number | null;
   };
 
+  interface Props {
+    hideSubNav?: boolean;
+  }
+
+  let { hideSubNav = false }: Props = $props();
+
   const iconButtonSize = window.innerWidth > 360 ? 24 : 20;
   let tokens = $state<TokenState>({
     desc: null,
@@ -298,7 +304,7 @@
 
 
 {#if charConfig}
-  {#if licensed !== "private" && !$MobileGUI}
+  {#if !hideSubNav && licensed !== "private" && !$MobileGUI}
     <div
       class="rs-charconfig-subnav flex mb-2"
       class:gap-2={iconButtonSize === 24}

@@ -440,6 +440,27 @@ export const displayOtherSettingsItems: SettingItem[] = [
     keywords: ["menu", "sidebar"],
   },
   {
+    id: "display.newSidebarUI",
+    type: "check",
+    labelKey: "newSidebarUI",
+    bindKey: "newSidebarUI",
+    keywords: ["new", "sidebar", "ui", "minimal"],
+  },
+  {
+    id: "display.sidebarLavaLamp",
+    type: "check",
+    labelKey: "sidebarLavaLamp",
+    bindKey: "sidebarLavaLamp",
+    keywords: ["sidebar", "lava", "lamp", "effect", "background"],
+  },
+  {
+    id: "display.sidebarElasticBorder",
+    type: "check",
+    labelKey: "sidebarElasticBorder",
+    bindKey: "sidebarElasticBorder",
+    keywords: ["sidebar", "elastic", "border", "wave", "physics", "effect"],
+  },
+  {
     id: "display.notification",
     type: "custom",
     componentId: "NotificationToggle",
