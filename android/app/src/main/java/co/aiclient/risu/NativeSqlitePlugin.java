@@ -77,11 +77,20 @@ public class NativeSqlitePlugin extends Plugin {
             call.reject("Invalid SQLite database name");
             return;
         }
+        // Cancel any streams left behind by a previous WebView lifecycle (e.g.
+        // location.reload()) before queuing on dbExecutor so blocked pipes
+        // release the single DB thread immediately.
+        cancelQueryStreams();
+        cancelRestoreSessions();
         dbExecutor.execute(() -> {
             try {
                 if (db != null && db.isOpen()) {
                     if (!database.equals(databaseName)) {
                         throw new IOException("A different SQLite database is already open");
+                    }
+                    if (activeTransactionId != null) {
+                        Log.w(TAG, "Rolling back stale native SQLite transaction on reopen: " + activeTransactionId);
+                        rollbackActiveTransaction();
                     }
                     call.resolve();
                     return;
@@ -1066,16 +1075,20 @@ public class NativeSqlitePlugin extends Plugin {
         } catch (IOException ignored) {}
     }
 
-    @Override
-    protected void handleOnDestroy() {
-        cancelQueryStreams();
-        queryWatchdog.shutdownNow();
+    private void cancelRestoreSessions() {
         for (RestoreSession session : restoreSessions.values()) {
             session.cancelled.set(true);
             closeOutput(session);
             closeInput(session);
         }
         restoreSessions.clear();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        cancelQueryStreams();
+        queryWatchdog.shutdownNow();
+        cancelRestoreSessions();
         dbExecutor.execute(this::closeDatabaseQuietly);
         dbExecutor.shutdown();
         ioExecutor.shutdownNow();
