@@ -765,6 +765,14 @@ public class NativeSqlitePlugin extends Plugin {
         return new SqlStatement(directSql, directBind);
     }
 
+    /**
+     * Identifies the relational value table and its owner key column referenced by a query.
+     * 쿼리가 참조하는 관계형 값 테이블과 소유자 키 컬럼을 식별함.
+     *
+     * @param sql SQL statement to inspect. 검사할 SQL 문.
+     * @return Two-element array {@code {tableName, ownerColumn}}, or {@code null} when unmatched.
+     *     {@code {tableName, ownerColumn}} 2원소 배열, 일치하지 않으면 {@code null}.
+     */
     static String[] valueTableOf(String sql) {
         if (sql == null) return null;
         if (mentionsFromTable(sql, "system__plugin_values")) {
@@ -779,6 +787,15 @@ public class NativeSqlitePlugin extends Plugin {
         return null;
     }
 
+    /**
+     * Reports whether a SQL statement selects from the given table using quoted or unquoted syntax.
+     * SQL 문이 따옴표 포함 여부와 무관하게 지정된 테이블에서 조회하는지 보고함.
+     *
+     * @param sql SQL statement to inspect. 검사할 SQL 문.
+     * @param table Unquoted table name to match. 일치시킬 따옴표 없는 테이블명.
+     * @return {@code true} if {@code sql} contains a {@code FROM} clause targeting {@code table}.
+     *     {@code sql}에 {@code table}을 대상으로 하는 {@code FROM} 절이 있으면 {@code true}.
+     */
     private static boolean mentionsFromTable(String sql, String table) {
         return sql.contains("FROM " + table)
             || sql.contains("FROM \"" + table + "\"")
@@ -786,6 +803,15 @@ public class NativeSqlitePlugin extends Plugin {
             || sql.contains("from \"" + table + "\"");
     }
 
+    /**
+     * Finds the owner identifier column name in a query's result columns when {@code node_id} is also selected.
+     * {@code node_id}가 함께 선택된 쿼리 결과 컬럼 목록에서 소유자 식별자 컬럼명을 찾음.
+     *
+     * @param ownerColumn Physical owner key column of the value table. 값 테이블의 물리적 소유자 키 컬럼.
+     * @param columns Result column names returned by the query. 쿼리가 반환한 결과 컬럼명 배열.
+     * @return Matching result column name (including {@code setting_key} alias), or {@code null} if unavailable.
+     *     일치하는 결과 컬럼명({@code setting_key} 별칭 포함), 사용할 수 없으면 {@code null}.
+     */
     static String ownerColumnIn(String ownerColumn, String[] columns) {
         if (columns == null) return null;
         boolean hasNodeId = false;
@@ -799,6 +825,18 @@ public class NativeSqlitePlugin extends Plugin {
         return hasNodeId ? ownerResultColumn : null;
     }
 
+    /**
+     * Builds a single-row primary-key {@code SELECT} query that preserves the original result column names
+     * so oversized text/blob columns can be chunked without rescanning the full subquery.
+     * 초대형 텍스트/블롭 컬럼을 전체 서브쿼리 재스캔 없이 청크 단위로 읽을 수 있도록,
+     * 원래 결과 컬럼명을 유지하는 단건 기본키 {@code SELECT} 쿼리를 생성함.
+     *
+     * @param table Physical value table name. 물리적 값 테이블명.
+     * @param ownerColumn Physical owner key column of {@code table}. {@code table}의 물리적 소유자 키 컬럼.
+     * @param columns Result column names to project. 투영할 결과 컬럼명 배열.
+     * @return Parameterized SQL query selecting one row by {@code (ownerColumn, node_id)}.
+     *     {@code (ownerColumn, node_id)}로 단건 행을 조회하는 매개변수화 SQL 쿼리.
+     */
     static String selectRowByPkSql(String table, String ownerColumn, String[] columns) {
         StringBuilder sb = new StringBuilder("SELECT ");
         for (int index = 0; index < columns.length; index++) {
@@ -815,6 +853,23 @@ public class NativeSqlitePlugin extends Plugin {
         return sb.toString();
     }
 
+    /**
+     * Resolves an oversized row at {@code rowOffset} to a direct composite primary-key lookup
+     * so {@link #writeOversizedRow} can read large cells in chunks without repeating {@code OFFSET} scans.
+     * {@code rowOffset} 위치의 초대형 행을 복합 기본키 단건 조회로 변환하여
+     * {@link #writeOversizedRow}가 {@code OFFSET} 스캔을 반복하지 않고 대용량 셀을 청크로 읽게 함.
+     *
+     * @param innerSql Normalized subquery that triggered a {@code CursorWindow} overflow.
+     *     {@code CursorWindow} 초과를 유발한 정규화 서브쿼리.
+     * @param bind Bind parameters for {@code innerSql}. {@code innerSql}의 바인드 매개변수.
+     * @param rowOffset Zero-based offset of the oversized row within {@code innerSql}.
+     *     {@code innerSql} 내 초대형 행의 0 기준 오프셋.
+     * @param columns Result column names of {@code innerSql}. {@code innerSql}의 결과 컬럼명 배열.
+     * @param table Physical value table name. 물리적 값 테이블명.
+     * @param ownerColumn Physical owner key column of {@code table}. {@code table}의 물리적 소유자 키 컬럼.
+     * @return Direct primary-key {@link SqlStatement}, or {@code null} when the row cannot be resolved.
+     *     직통 기본키 {@link SqlStatement}, 해석할 수 없으면 {@code null}.
+     */
     private SqlStatement oversizedRowByPk(
         String innerSql,
         List<Object> bind,
