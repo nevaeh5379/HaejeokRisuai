@@ -21,6 +21,7 @@ export type LLMParameter =
   | "reasoning_effort_min_medium"
   | "reasoning_effort_none"
   | "reasoning_effort_xhigh"
+  | "reasoning_effort_max"
   | "thinking_tokens"
   | "verbosity";
 
@@ -31,6 +32,7 @@ const REASONING_CAPABILITY_PARAMETERS_SET = new Set<LLMParameter>([
   "reasoning_effort_min_medium",
   "reasoning_effort_none",
   "reasoning_effort_xhigh",
+  "reasoning_effort_max",
 ]);
 
 export function isReasoningCapabilityParameter(
@@ -234,6 +236,7 @@ type ParameterContext = {
   reasoningDisabledEffort: "minimal" | "none";
   reasoningMinEffort: "low" | "medium";
   supportsXHighReasoning: boolean;
+  supportsMaxReasoning: boolean;
 };
 
 type ParameterValue = number | string;
@@ -323,6 +326,7 @@ function createParameterContext(
       ? "medium"
       : "low",
     supportsXHighReasoning: parameters.includes("reasoning_effort_xhigh"),
+    supportsMaxReasoning: parameters.includes("reasoning_effort_max"),
   };
 }
 
@@ -341,6 +345,10 @@ function getEffort(effort: number, context: ParameterContext): string {
       return "high";
     }
     case 3: {
+      return context.supportsXHighReasoning ? "xhigh" : "high";
+    }
+    case 4: {
+      if (context.supportsMaxReasoning) return "max";
       return context.supportsXHighReasoning ? "xhigh" : "high";
     }
     default: {

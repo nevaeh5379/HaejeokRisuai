@@ -16,13 +16,17 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
     import { selectedCharID } from "../../ts/core/stores.svelte";
     import { isTauri } from 'src/ts/core/platform';
     import { translate } from "src/ts/translator/translator";
-    import { CopyIcon, LanguagesIcon, RefreshCcwIcon } from "@lucide/svelte";
+    import { CornerDownLeft, LanguagesIcon, RefreshCcwIcon } from "@lucide/svelte";
+    import { tooltip } from "src/ts/gui/tooltip";
     import { alertConfirm } from "src/ts/gui/alert";
     import * as m from "src/paraglide/messages";
     import { getUserName, replacePlaceholders } from "../../ts/util/util";
     import { onDestroy, untrack } from 'svelte';
     import { ParseMarkdown } from "src/ts/parser/parser.svelte";
-    import {defaultAutoSuggestPrompt} from "@risuai/protocol/domain/defaultPrompts.ts";
+    import {
+        defaultAutoSuggestPrompt,
+        legacyAutoSuggestPrompt,
+    } from "@risuai/protocol/domain/defaultPrompts.ts";
 
     interface Props {
         send: () => void;
@@ -122,10 +126,13 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
      * @returns Prompt text and submodel to use. 사용할 프롬프트 텍스트와 서브모델.
      */
     function pickSuggestPresetFields(preset: { autoSuggestPrompt: string; subModel: string; id: string } | null): { autoSuggestPrompt: string; subModel: string } {
+        const storedPrompt = preset?.autoSuggestPrompt ?? "";
+        const resolvedPrompt =
+            storedPrompt.length > 0 && storedPrompt !== legacyAutoSuggestPrompt
+                ? storedPrompt
+                : defaultAutoSuggestPrompt;
         return {
-            autoSuggestPrompt: preset?.autoSuggestPrompt && preset.autoSuggestPrompt.length > 0
-                ? preset.autoSuggestPrompt
-                : defaultAutoSuggestPrompt,
+            autoSuggestPrompt: resolvedPrompt,
             subModel: preset?.subModel ?? "",
         }
     }
@@ -323,15 +330,15 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
     void progressChatId;
 </script>
 
-<div class="ml-4 flex flex-wrap">
+<div class="mx-4 mb-2 flex min-w-0 flex-col gap-2">
     {#if progress}
-        <div class="flex bg-textcolor2 p-2 rounded-lg items-center">
+        <div class="flex self-start bg-textcolor2 p-2 rounded-lg items-center">
             <div class="loadmove mx-2"></div>
             <div>{m.creatingSuggestions()}</div>
         </div>
     {:else if !isCurrentChatGenerating()}
-        {#if appSettings.translator !== ''}
-            <div class="flex mr-2 mb-2">
+        <div class="flex gap-2">
+            {#if appSettings.translator !== ''}
                 <button class={"bg-textcolor2 hover:bg-darkbutton font-bold py-2 px-4 rounded-sm " + (toggleTranslate ? 'text-green-500' : 'text-textcolor')}
                     onclick={() => {
                         toggleTranslate = !toggleTranslate
@@ -339,11 +346,7 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
                 >
                     <LanguagesIcon/>
                 </button>
-            </div>
-        {/if}
-
-
-        <div class="flex mr-2 mb-2">
+            {/if}
             <button class="bg-textcolor2 hover:bg-darkbutton font-bold py-2 px-4 rounded-sm text-textcolor"
                 onclick={() => {
                     void alertConfirm(m.askReRollAutoSuggestions()).then((result) => {
@@ -359,8 +362,8 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
             </button>
         </div>
         {#each suggestMessages as suggest, i (i)}
-            <div class="flex mr-2 mb-2">
-                <button class="bg-textcolor2 hover:bg-darkbutton text-textcolor font-bold py-2 px-4 rounded-sm" onclick={() => {
+            <div class="flex w-full min-w-0 gap-1">
+                <button class="suggestion-text min-w-0 flex-1 bg-textcolor2 hover:bg-darkbutton text-textcolor text-left font-normal wrap-anywhere py-2 px-4 rounded-sm" onclick={() => {
                     suggestMessages = []
                     messageInput(suggest)
                     send()
@@ -369,10 +372,10 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
                     <span class="contents" use:safeHtml={md}></span>
                 {/await}
                 </button>
-                <button class="bg-textcolor2 hover:bg-darkbutton text-textcolor font-bold py-2 px-4 rounded-sm ml-1" onclick={() => {
+                <button class="shrink-0 bg-textcolor2 hover:bg-darkbutton text-textcolor py-2 px-4 rounded-sm" use:tooltip={m.insertSuggestionToInput()} aria-label={m.insertSuggestionToInput()} onclick={() => {
                     messageInput(suggest)
                 }}>
-                    <CopyIcon/>
+                    <CornerDownLeft aria-hidden="true"/>
                 </button>
             </div>
         {/each}

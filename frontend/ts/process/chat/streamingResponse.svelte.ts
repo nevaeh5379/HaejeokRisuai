@@ -9,7 +9,10 @@ import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
+import {
+  isTruncatedFinishReason,
+  type ChatModelResponse,
+} from "@risuai/chat-core/types.ts";
 import { addRerolls } from "./prereroll";
 import {
   commitTriggeredMessages,
@@ -55,6 +58,11 @@ async function prepareStreamingTarget(options: StreamingOptions) {
   if (options.continueGeneration) {
     msgIndex -= 1;
     prefix = messages[msgIndex]?.data ?? "";
+    const existing = messages[msgIndex];
+    if (existing) {
+      existing.generationInfo = options.generationInfo;
+      existing.promptInfo = options.promptInfo;
+    }
   } else {
     const message: Message = {
       role: "char",
@@ -242,6 +250,31 @@ export async function processStreamingResponse(options: StreamingOptions) {
       resendChat: false,
       currentChat: options.currentChat,
     };
+  }
+
+  const finishReason = streamed.lastResponseChunk["__finish_reason"];
+  if (finishReason) {
+    const truncated = isTruncatedFinishReason(finishReason);
+    options.generationInfo.stopReason = finishReason;
+    options.generationInfo.truncated = truncated;
+    const outputIdx = findOutputMessageIndex(
+      options.currentChat.message,
+      target.outputMessageId,
+    );
+    const outputMsg =
+      outputIdx !== -1 ? options.currentChat.message[outputIdx] : undefined;
+    if (outputMsg) {
+      outputMsg.generationInfo = {
+        ...outputMsg.generationInfo,
+        stopReason: finishReason,
+        truncated,
+      };
+      const chatId = activeSelection.chatId ?? options.currentChat.id;
+      if (chatId) {
+        const sql = await getSqlStorage();
+        await sql.message.save(chatId, { ...outputMsg, position: outputIdx });
+      }
+    }
   }
 
   addRerolls(options.generationId, streamed.rerolls);

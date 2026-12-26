@@ -169,7 +169,7 @@ const separateParametersSchema: z.ZodType<SeparateParameters> = z.object({
   adaptive_thinking_effort: z
     .enum(["low", "medium", "high", "xhigh", "max"])
     .optional(),
-  deepseek_reasoning_effort: z.enum(["high", "max"]).optional(),
+  deepseek_reasoning_effort: z.enum(["low", "high", "max"]).optional(),
   outputImageModal: z.boolean().optional(),
   verbosity: z.number().optional(),
 });
@@ -343,6 +343,7 @@ const llmFlagSchema = z.union([
   z.literal(26),
   z.literal(27),
   z.literal(28),
+  z.literal(29),
 ]);
 const fallbackModelsSchema = z.object({
   memory: z.array(z.string()).catch(() => []),
@@ -451,7 +452,7 @@ export const presetSchema = z.object({
   adaptiveThinkingEffort: z
     .enum(["low", "medium", "high", "xhigh", "max"])
     .catch("high"),
-  deepseekReasoningEffort: z.enum(["high", "max"]).catch("high"),
+  deepseekReasoningEffort: z.enum(["low", "high", "max"]).catch("high"),
   outputImageModal: defaultBoolean(false),
   seperateModelsForAxModels: defaultBoolean(false),
   seperateModels: defaultObject(

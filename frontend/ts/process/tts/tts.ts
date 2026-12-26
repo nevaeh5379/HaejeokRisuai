@@ -406,7 +406,7 @@ async function speakWithVoicevox(
 ): Promise<void> {
   const jpText = await translateVox(text);
   const queryResponse = await fetch(
-    `${settings.voicevoxUrl}/audio_query?text=${jpText}&speaker=${character.ttsSpeech}`,
+    `${settings.voicevoxUrl}/audio_query?text=${encodeURIComponent(jpText)}&speaker=${character.ttsSpeech}`,
     { method: "POST", headers: { "Content-Type": "application/json" } },
   );
   if (queryResponse.status !== 200) return;
@@ -607,7 +607,7 @@ async function requestHfAudio(
   hfTTS: NonNullable<CharacterFields["hfTTS"]>,
 ): Promise<void> {
   const response = await fetch(
-    `https://api-inference.huggingface.co/models/${hfTTS.model}`,
+    `https://router.huggingface.co/hf-inference/models/${hfTTS.model}`,
     {
       method: "POST",
       headers: {

@@ -8,7 +8,10 @@ import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import type { ChatModelResponse } from "@risuai/chat-core/types.ts";
+import {
+  isTruncatedFinishReason,
+  type ChatModelResponse,
+} from "@risuai/chat-core/types.ts";
 import { processScriptFull } from "../scripts/scripts";
 import { addRerolls } from "./prereroll";
 import {
@@ -114,6 +117,12 @@ function createGeneratedMessage(
   role: Message["role"],
   data: string,
 ): Message {
+  const finishReason =
+    options.req.type === "success" ? options.req.finishReason : undefined;
+  if (finishReason) {
+    options.generationInfo.stopReason = finishReason;
+    options.generationInfo.truncated = isTruncatedFinishReason(finishReason);
+  }
   return {
     role,
     data,

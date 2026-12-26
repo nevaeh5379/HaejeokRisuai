@@ -206,7 +206,11 @@ async function handleToolCallResponse(
     return { type: "success", result };
   }
   if (resRec.type === "success") {
-    return { type: "success", result: result + "\n\n" + resRec.result };
+    return {
+      type: "success",
+      result: result + "\n\n" + resRec.result,
+      finishReason: resRec.finishReason,
+    };
   }
   return resRec;
 }
@@ -273,7 +277,12 @@ async function interpretSuccessfulResponse(
   }
 
   const result = await processTextResponse(response, arg, jsonSchemaEnabled);
-  return { type: "success", result };
+  const finishReason = response.choices?.[0]?.finish_reason ?? undefined;
+  return {
+    type: "success",
+    result,
+    ...(finishReason ? { finishReason } : {}),
+  };
 }
 
 type NonStreamingSettings = {

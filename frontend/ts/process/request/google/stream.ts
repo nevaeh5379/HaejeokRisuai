@@ -180,32 +180,82 @@ async function applyStreamJson(
 
 type GoogleTranStreamRuntime = {
   buffer: string;
+  decoder: TextDecoder;
+  readed: StreamResponseChunk;
+  done: boolean;
   modelInfo: LLMModel;
   saveSignature: boolean;
 };
+
+async function processGoogleBufferedEvents(
+  runtime: GoogleTranStreamRuntime,
+  control: TransformStreamDefaultController<StreamResponseChunk>,
+  flushRemainder = false,
+): Promise<void> {
+  if (runtime.done) return;
+  let hasNewData = false;
+  const eventBoundary = /\r\n\r\n|\n\n|\r\r/;
+
+  const consumeEventBlock = async (block: string) => {
+    const dataLines: string[] = [];
+    for (const line of block.split(/\r\n|\n|\r/)) {
+      if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).replace(/^ /, ""));
+      }
+    }
+    const dataStr = dataLines.join("\n").trim();
+    if (!dataStr) return;
+    if (dataStr === "[DONE]") {
+      runtime.done = true;
+      return;
+    }
+    const jsonData = parseGoogleResponse(dataStr);
+    if (!jsonData) return;
+    hasNewData = true;
+    await applyStreamJson(
+      jsonData,
+      runtime.readed,
+      runtime.modelInfo,
+      runtime.saveSignature,
+    );
+  };
+
+  while (!runtime.done) {
+    const match = eventBoundary.exec(runtime.buffer);
+    if (!match || match.index === undefined) break;
+    const block = runtime.buffer.slice(0, match.index);
+    runtime.buffer = runtime.buffer.slice(match.index + match[0].length);
+    await consumeEventBlock(block);
+  }
+
+  if (flushRemainder && !runtime.done && runtime.buffer.trim()) {
+    const remainder = runtime.buffer;
+    runtime.buffer = "";
+    await consumeEventBlock(remainder);
+  }
+
+  if (!hasNewData) return;
+  control.enqueue({ ...runtime.readed });
+}
 
 async function transformGoogleStreamChunk(
   runtime: GoogleTranStreamRuntime,
   chunk: Uint8Array,
   control: TransformStreamDefaultController<StreamResponseChunk>,
 ): Promise<void> {
-  runtime.buffer += new TextDecoder().decode(chunk);
-  const lines = runtime.buffer.split("\n");
-  const readed = initStreamState();
-  for (const line of lines) {
-    if (!line.startsWith("data: ")) continue;
-    const dataStr = line.slice(6).trim();
-    if (dataStr === "[DONE]") return;
-    const jsonData = parseGoogleResponse(dataStr);
-    if (!jsonData) return;
-    await applyStreamJson(
-      jsonData,
-      readed,
-      runtime.modelInfo,
-      runtime.saveSignature,
-    );
-  }
-  control.enqueue(readed);
+  if (runtime.done) return;
+  runtime.buffer += runtime.decoder.decode(chunk, { stream: true });
+  await processGoogleBufferedEvents(runtime, control, false);
+}
+
+async function flushGoogleStreamChunk(
+  runtime: GoogleTranStreamRuntime,
+  control: TransformStreamDefaultController<StreamResponseChunk>,
+): Promise<void> {
+  if (runtime.done) return;
+  runtime.buffer += runtime.decoder.decode();
+  if (!runtime.buffer) return;
+  await processGoogleBufferedEvents(runtime, control, true);
 }
 
 export function getGoogleTranStream(args: {
@@ -214,12 +264,18 @@ export function getGoogleTranStream(args: {
 }): TransformStream<Uint8Array, StreamResponseChunk> {
   const runtime: GoogleTranStreamRuntime = {
     buffer: "",
+    decoder: new TextDecoder("utf-8"),
+    readed: initStreamState(),
+    done: false,
     modelInfo: args.modelInfo,
     saveSignature: args.saveSignature,
   };
   return new TransformStream<Uint8Array, StreamResponseChunk>({
     async transform(chunk, control) {
       await transformGoogleStreamChunk(runtime, chunk, control);
+    },
+    async flush(control) {
+      await flushGoogleStreamChunk(runtime, control);
     },
   });
 }
@@ -545,6 +601,7 @@ async function runGoogleToolStream(
     }
     reader = continuation.reader;
     prefix = continuation.prefix;
+    lastValue = initStreamState();
   }
 }
 

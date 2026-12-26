@@ -218,6 +218,7 @@
       bind:retranslate
       {renderRawStreaming}
       {rawStreamingText}
+      isStreaming={isOptimizedStreamingMessage}
       {sourceMessage}
       chatTarget={effectiveChatTarget}
     />

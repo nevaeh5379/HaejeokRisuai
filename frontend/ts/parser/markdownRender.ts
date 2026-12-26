@@ -400,7 +400,11 @@ function wrapQuoteMarks(text: string, quotes: string[]): string {
  * @param data - Markdown source. 마크다운 원본.
  * @returns Rendered HTML. 렌더링된 HTML.
  */
-function renderMarkdown(mdInstance: MarkdownItInstance, data: string): string {
+function renderMarkdown(
+  mdInstance: MarkdownItInstance,
+  data: string,
+  inline = false,
+): string {
   const settings = currentParserSettings();
   let quotes = ["“", "”", "‘", "’"];
   if (settings.customQuotes) {
@@ -411,7 +415,11 @@ function renderMarkdown(mdInstance: MarkdownItInstance, data: string): string {
   const normalizedQuotes = withKaTeX.replace(SMART_QUOTE_RE, (ch) =>
     ch === "“" || ch === "”" ? '"' : "'",
   );
-  let text = risuUnescape(mdInstance.render(normalizedQuotes));
+  let text = risuUnescape(
+    inline
+      ? mdInstance.renderInline(normalizedQuotes)
+      : mdInstance.render(normalizedQuotes),
+  );
 
   if (settings.unformatQuotes) {
     text = replaceQuotePairs(text, quotes);
@@ -1096,7 +1104,7 @@ function applyMarkdownToTextNode(node: Node): void {
   const text = node.textContent;
   if (!text) return;
 
-  const markdown = renderMarkdown(md, text);
+  const markdown = renderMarkdown(md, text, true);
   if (markdown === text) return;
 
   const span = document.createElement("span");

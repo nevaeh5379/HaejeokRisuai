@@ -347,7 +347,7 @@ export const legacyDatabaseSchema = z.looseObject({
   thinkingType: defaultPicklist(["off", "budget", "adaptive"], "budget"),
   deepseekThinkingType: defaultPicklist(["off", "enabled"], "off"),
   adaptiveThinkingEffort: defaultPicklist(["low", "medium", "high", "xhigh", "max"], "high"),
-  deepseekReasoningEffort: defaultPicklist(["high", "max"], "high"),
+  deepseekReasoningEffort: defaultPicklist(["low", "high", "max"], "high"),
   antiServerOverloads: defaultBoolean(false),
   hypaCustomSettings: defaultObjectSchema(hypaCustomSettingsSchema),
   localActivationInGlobalLorebook: defaultBoolean(false),
