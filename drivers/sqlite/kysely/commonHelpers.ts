@@ -351,9 +351,16 @@ export function rebuildPluginRecords(
     valueRows,
   );
   return records.map((row) => {
-    const stored = parseJsonObject(extension[row.plugin_id]) ?? {};
+    const rawExtension = extension[row.plugin_id];
+    if (
+      !rawExtension ||
+      typeof rawExtension !== "object" ||
+      Array.isArray(rawExtension)
+    ) {
+      throw new Error(`Invalid plugin extension payload: ${row.plugin_id}`);
+    }
     return pluginMetadataSchema.parse({
-      ...stored,
+      ...rawExtension,
       id: row.plugin_id,
       position: Number(row.position),
       name: row.name,
