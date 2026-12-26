@@ -242,12 +242,17 @@ export class LocalChatExecutor implements ChatExecutor {
       selectedChat: -1,
       targetChatId: arg.targetChatId,
     };
+    const rawThrowError = createChatErrorHandler(errorContext);
+    const throwError = (error: string) => {
+      if (abortSignal.aborted) return;
+      rawThrowError(error);
+    };
     const setup: LocalRunSetup = {
       chatProcessIndex,
       arg,
       abortSignal,
       errorContext,
-      throwError: createChatErrorHandler(errorContext),
+      throwError,
       stageTimings: createStageTimings(),
       generationStartedAt: Date.now(),
     };
@@ -406,6 +411,7 @@ export class LocalChatExecutor implements ChatExecutor {
       if (state.trackGeneration) {
         cancelChatGenerationStats(state.plan.generationId);
       }
+      if (isAborted(state.setup.abortSignal)) return null;
       throw error;
     }
     if (!response.ok) {
