@@ -34,26 +34,85 @@ const OP_PRECEDENCE = new Uint8Array([
   5, // NOT
 ]);
 
-type OpEvaluator = (a: number, b: number) => number;
+/**
+ * Applies a boolean operator (`&&`, `||`, `!`) to `(a, b)`.
+ * 논리 연산자(`&&`, `||`, `!`)를 `(a, b)`에 적용함.
+ *
+ * @param op - Operator code. 연산자 코드.
+ * @param a - Left operand. 좌측 피연산자.
+ * @param b - Right operand. 우측 피연산자.
+ * @returns Computed numeric result. 계산된 숫자 결과.
+ */
+function applyBoolCalcOp(op: number, a: number, b: number): number {
+  if (op === OP_AND) return a && b;
+  if (op === OP_OR) return a || b;
+  if (op === OP_NOT) return b ? 0 : 1;
+  return 0;
+}
 
-const OP_EVALUATORS: readonly OpEvaluator[] = [
-  () => 0, // LPAREN (unused)
-  (a, b) => (a < b ? 1 : 0),
-  (a, b) => (a > b ? 1 : 0),
-  (a, b) => a || b,
-  (a, b) => a && b,
-  (a, b) => (a <= b ? 1 : 0),
-  (a, b) => (a >= b ? 1 : 0),
-  (a, b) => (a === b ? 1 : 0),
-  (a, b) => (a !== b ? 1 : 0),
-  (a, b) => a + b,
-  (a, b) => a - b,
-  (a, b) => a * b,
-  (a, b) => a / b,
-  (a, b) => a % b,
-  (a, b) => a ** b,
-  (_a, b) => (b ? 0 : 1),
-];
+/**
+ * Applies an ordering comparison (`<`, `>`, `<=`, `>=`) to `(a, b)`.
+ * 크기 비교 연산자(`<`, `>`, `<=`, `>=`)를 `(a, b)`에 적용함.
+ *
+ * @param op - Operator code. 연산자 코드.
+ * @param a - Left operand. 좌측 피연산자.
+ * @param b - Right operand. 우측 피연산자.
+ * @returns `1` or `0`. `1` 또는 `0`.
+ */
+function applyOrderCalcOp(op: number, a: number, b: number): number {
+  if (op === OP_LT) return a < b ? 1 : 0;
+  if (op === OP_GT) return a > b ? 1 : 0;
+  if (op === OP_LE) return a <= b ? 1 : 0;
+  return a >= b ? 1 : 0;
+}
+
+/**
+ * Applies a comparison or boolean operator `op` to `(a, b)`.
+ * 비교 또는 논리 연산자 `op`를 `(a, b)`에 적용함.
+ *
+ * @param op - Operator code. 연산자 코드.
+ * @param a - Left operand. 좌측 피연산자.
+ * @param b - Right operand. 우측 피연산자.
+ * @returns Computed numeric result. 계산된 숫자 결과.
+ */
+function applyLogicCalcOp(op: number, a: number, b: number): number {
+  if (op === OP_LT || op === OP_GT || op === OP_LE || op === OP_GE) {
+    return applyOrderCalcOp(op, a, b);
+  }
+  if (op === OP_EQ) return a === b ? 1 : 0;
+  if (op === OP_NE) return a !== b ? 1 : 0;
+  return applyBoolCalcOp(op, a, b);
+}
+
+/**
+ * Applies operator `op` to `(a, b)` using direct jump-table switches so V8
+ * avoids indirect function-array calls in hot calc loops.
+ * 핫 수식 루프에서 간접 함수 배열 호출을 피하도록 직접 분기 switch로
+ * 연산자 `op`를 `(a, b)`에 적용함.
+ *
+ * @param op - Operator code. 연산자 코드.
+ * @param a - Left operand. 좌측 피연산자.
+ * @param b - Right operand. 우측 피연산자.
+ * @returns Computed numeric result. 계산된 숫자 결과.
+ */
+function applyCalcOp(op: number, a: number, b: number): number {
+  switch (op) {
+    case OP_ADD:
+      return a + b;
+    case OP_SUB:
+      return a - b;
+    case OP_MUL:
+      return a * b;
+    case OP_DIV:
+      return a / b;
+    case OP_MOD:
+      return a % b;
+    case OP_POW:
+      return a ** b;
+    default:
+      return applyLogicCalcOp(op, a, b);
+  }
+}
 
 // Single-character ASCII operator lookup (0 = not an operator).
 const ASCII_SINGLE_OP = new Uint8Array(128);
@@ -148,7 +207,7 @@ function reduceTopOperator(state: CalcState): void {
   const op = opStack[--state.opTop];
   const b = state.valTop > 0 ? valStack[--state.valTop] : 0;
   const a = state.valTop > 0 ? valStack[--state.valTop] : 0;
-  pushVal(state, OP_EVALUATORS[op](a, b));
+  pushVal(state, applyCalcOp(op, a, b));
 }
 
 /**
@@ -233,18 +292,20 @@ function scanExponentEnd(text: string, expIndex: number): number {
   return end > digitStart ? end : -1;
 }
 
+let lastFracVal = 0;
+let lastFracHasDigits = false;
+
 /**
- * Scans digits after a decimal point and returns the updated index and fraction.
- * 소수점 뒤의 숫자를 스캔해 갱신된 인덱스와 소수부 값을 반환함.
+ * Scans digits after a decimal point without allocating a tuple, writing the
+ * fraction and digit flag to module-level slots and returning the next offset.
+ * 튜플을 할당하지 않고 소수점 뒤의 숫자를 스캔해 모듈 슬롯에 소수부와 숫자
+ * 발견 여부를 기록하고 다음 오프셋을 반환함.
  *
  * @param text - Source expression. 원본 수식.
  * @param dotPos - Offset of `.`. `.`의 오프셋.
- * @returns Tuple `[nextPos, fraction, foundDigits]`. `[다음 위치, 소수부, 숫자 발견 여부]` 튜플.
+ * @returns Next offset after fraction digits. 소수부 숫자 뒤의 다음 오프셋.
  */
-function readFraction(
-  text: string,
-  dotPos: number,
-): [number, number, boolean] {
+function readFraction(text: string, dotPos: number): number {
   const len = text.length;
   let i = dotPos + 1;
   let frac = 0;
@@ -258,7 +319,9 @@ function readFraction(
     found = true;
     i++;
   }
-  return [i, frac / scale, found];
+  lastFracVal = frac / scale;
+  lastFracHasDigits = found;
+  return i;
 }
 
 /**
@@ -330,10 +393,9 @@ function readNumber(
   let hasDigits = i > start;
 
   if (i < len && text.charCodeAt(i) === 46 /* '.' */) {
-    const [nextI, frac, fracDigits] = readFraction(text, i);
-    i = nextI;
-    value += frac;
-    hasDigits = hasDigits || fracDigits;
+    i = readFraction(text, i);
+    value += lastFracVal;
+    hasDigits = hasDigits || lastFracHasDigits;
   }
 
   const exp = i < len ? tryReadExponent(text, start, i) : null;
@@ -551,6 +613,217 @@ export function calcStringRange(
   }
 
   return finalizeCalcState(state);
+}
+
+/**
+ * Checks whether `code` is a radix prefix letter (`x`, `X`, `b`, `B`, `o`, `O`).
+ * `code`가 진법 접두 문자(`x`, `X`, `b`, `B`, `o`, `O`)인지 확인함.
+ *
+ * @param code - UTF-16 character code. UTF-16 문자 코드.
+ * @returns `true` if radix prefix character. 진법 접두 문자이면 `true`.
+ */
+function isRadixPrefixChar(code: number): boolean {
+  const lower = code | 32;
+  return lower === 120 /* 'x' */ || lower === 98 /* 'b' */ || lower === 111 /* 'o' */;
+}
+
+/**
+ * Parses a CBS string value as a strict decimal number, returning `NaN` when
+ * the string is empty, non-numeric, or contains operators/hex so callers can
+ * safely fall back to full textual expansion.
+ * CBS 문자열 값을 엄격한 10진 숫자로 파싱하며, 빈 문자열·비숫자·연산자·16진수
+ * 등이 포함되면 호출자가 전체 텍스트 확장으로 안전하게 폴백할 수 있도록 `NaN`을 반환함.
+ *
+ * @param raw - Raw variable string value. 원본 변수 문자열 값.
+ * @returns Parsed number, or `NaN` to signal fallback. 파싱된 숫자 또는 폴백 신호 `NaN`.
+ */
+function parseStrictDecimal(raw: string | undefined): number {
+  if (!raw) return Number.NaN;
+  const c0 = raw.charCodeAt(0);
+  if (!isDigit(c0) && c0 !== 45 /* '-' */ && c0 !== 46 /* '.' */) {
+    return Number.NaN;
+  }
+  if (raw.length > 1 && isRadixPrefixChar(raw.charCodeAt(1))) {
+    return Number.NaN;
+  }
+  return Number(raw);
+}
+
+/**
+ * Finds the colon offset of `tempvar:` or `gettempvar:` at `bodyStart`, or `-1`.
+ * `bodyStart`의 `tempvar:` 또는 `gettempvar:` 콜론 오프셋을 반환하며 없으면 `-1`.
+ *
+ * @param text - Full source string. 전체 원본 문자열.
+ * @param bodyStart - Offset right after `{{`. `{{` 직후 오프셋.
+ * @returns Colon offset, or `-1`. 콜론 오프셋 또는 `-1`.
+ */
+function matchTempVarColonPos(text: string, bodyStart: number): number {
+  const c0 = text.charCodeAt(bodyStart);
+  if (c0 === 116 /* 't' */ && text.startsWith("tempvar:", bodyStart)) {
+    return bodyStart + 7;
+  }
+  if (c0 === 103 /* 'g' */ && text.startsWith("gettempvar:", bodyStart)) {
+    return bodyStart + 10;
+  }
+  return -1;
+}
+
+/**
+ * Scans a flat `{{tempvar:key}}` body from `keyStart` to `}}`, recording the
+ * closing position and key end in module-level slots without allocation.
+ * `keyStart`부터 `}}`까지 단순 `{{tempvar:key}}` 본문을 스캔하며, 할당 없이
+ * 닫힘 위치와 키 끝 오프셋을 기록함.
+ *
+ * @param text - Full source string. 전체 원본 문자열.
+ * @param keyStart - Start offset of key name. 키 이름 시작 오프셋.
+ * @param isDouble - Whether `::` separator is used. `::` 구분자 사용 여부.
+ * @returns Closing `}}` offset, or `-1`. 닫는 `}}` 오프셋 또는 `-1`.
+ */
+let scannedKeyEnd = -1;
+
+function scanFlatTempVarClose(
+  text: string,
+  keyStart: number,
+  isDouble: boolean,
+): number {
+  const limit = text.length - 1;
+  let keyEnd = -1;
+  for (let i = keyStart; i < limit; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 123 /* '{' */) return -1;
+    if (c === 125 /* '}' */ && text.charCodeAt(i + 1) === 125) {
+      scannedKeyEnd = keyEnd === -1 ? i : keyEnd;
+      return i;
+    }
+    if (keyEnd === -1 && c === 58 && (!isDouble || text.charCodeAt(i + 1) === 58)) {
+      keyEnd = i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Resolves an inline `{{tempvar:...}}` or `{{gettempvar:...}}` tag at
+ * `text[bodyStart..)` into a numeric operand on `sharedCalcState`, returning
+ * the index immediately after `}}` or `-1` to bail out.
+ * `text[bodyStart..)`의 인라인 `{{tempvar:...}}` 또는 `{{gettempvar:...}}`
+ * 태그를 `sharedCalcState`의 숫자 피연산자로 해석해 `}}` 직후 인덱스를 반환하며,
+ * 지원하지 않는 형태면 `-1`을 반환함.
+ *
+ * @param text - Full source string. 전체 원본 문자열.
+ * @param bodyStart - Offset immediately after `{{`. `{{` 직후 오프셋.
+ * @param tempVar - Session string tempvar map. 세션 문자열 임시 변수 맵.
+ * @param numTempVar - Session numeric tempvar shadow map. 세션 숫자 임시 변수 섀도 맵.
+ * @returns Offset immediately after `}}`, or `-1` on bailout. `}}` 직후 오프셋 또는 `-1`.
+ */
+function stepInlineTempVar(
+  text: string,
+  bodyStart: number,
+  tempVar: { [key: string]: string },
+  numTempVar: { [key: string]: number | undefined } | null,
+): number {
+  const colonPos = matchTempVarColonPos(text, bodyStart);
+  if (colonPos === -1) return -1;
+
+  const isDouble = text.charCodeAt(colonPos + 1) === 58 /* ':' */;
+  const keyStart = colonPos + (isDouble ? 2 : 1);
+  const closePos = scanFlatTempVarClose(text, keyStart, isDouble);
+  if (closePos === -1) return -1;
+
+  const key = text.slice(keyStart, scannedKeyEnd);
+  let val = numTempVar !== null ? numTempVar[key] : undefined;
+  if (val === undefined) {
+    val = parseStrictDecimal(tempVar[key]);
+    if (Number.isNaN(val)) return -1;
+  }
+
+  commitNumber(sharedCalcState, val, false);
+  return closePos + 2;
+}
+
+let lastCalcClosePos = -1;
+
+/**
+ * Returns the closing `}}` index recorded by the most recent
+ * `calcCbsUntilClose` call.
+ * 직전 `calcCbsUntilClose` 호출이 기록한 닫는 `}}` 인덱스를 반환함.
+ *
+ * @returns Index of `}}`, or `-1`. `}}`의 인덱스 또는 `-1`.
+ */
+export function getLastCalcClosePos(): number {
+  return lastCalcClosePos;
+}
+
+/**
+ * Evaluates a CBS calc expression starting at `start` up to its closing `}}`
+ * in a single pass with zero intermediate string allocations. Records the
+ * closing `}}` offset (readable via `getLastCalcClosePos()`) and returns `NaN`
+ * to signal fallback.
+ * `start`부터 닫는 `}}`까지의 CBS 수식을 중간 문자열 할당 없이 단일 패스로
+ * 평가함. 닫는 `}}` 오프셋을 기록(`getLastCalcClosePos()`로 조회)하며,
+ * 폴백이 필요하면 `NaN`을 반환함.
+ *
+ * @param text - Full source string. 전체 원본 문자열.
+ * @param start - Inclusive expression start offset. 수식 시작 오프셋.
+ * @param tempVar - Session string tempvar map. 세션 문자열 임시 변수 맵.
+ * @param numTempVar - Optional numeric shadow map. 선택적 숫자 섀도 맵.
+ * @returns Evaluated finite number, or `NaN` to fall back. 계산된 숫자 또는 폴백 신호 `NaN`.
+ */
+/**
+ * Consumes one non-whitespace token inside `calcCbsUntilClose`, returning the
+ * next offset or `-1` on bailout.
+ * `calcCbsUntilClose` 내부에서 공백이 아닌 토큰 하나를 소비해 다음 오프셋
+ * 또는 폴백 신호 `-1`을 반환함.
+ *
+ * @param text - Full source string. 전체 원본 문자열.
+ * @param pos - Current non-whitespace offset. 현재 오프셋.
+ * @param tempVar - Session string tempvar map. 세션 문자열 임시 변수 맵.
+ * @param numTempVar - Optional numeric shadow map. 선택적 숫자 섀도 맵.
+ * @returns Next offset, or `-1` to bail out. 다음 오프셋 또는 `-1`.
+ */
+function stepCbsCalcToken(
+  text: string,
+  pos: number,
+  tempVar: { [key: string]: string },
+  numTempVar: { [key: string]: number | undefined } | null,
+): number {
+  const code = text.charCodeAt(pos);
+  if (code === 36 /* '$' */ || code === 64 /* '@' */) return -1;
+  if (code === 123 /* '{' */) {
+    if (text.charCodeAt(pos + 1) !== 123) return -1;
+    return stepInlineTempVar(text, pos + 2, tempVar, numTempVar);
+  }
+  return stepCalcToken(text, pos, sharedCalcState);
+}
+
+export function calcCbsUntilClose(
+  text: string,
+  start: number,
+  tempVar: { [key: string]: string },
+  numTempVar: { [key: string]: number | undefined } | null,
+): number {
+  const state = sharedCalcState;
+  state.valTop = 0;
+  state.opTop = 0;
+  state.expectOperand = true;
+  const len = text.length;
+  let pos = start;
+
+  while (pos < len) {
+    const code = text.charCodeAt(pos);
+    if (isWhitespace(code)) {
+      pos++;
+      continue;
+    }
+    if (code === 125 /* '}' */ && text.charCodeAt(pos + 1) === 125) {
+      lastCalcClosePos = pos;
+      return finalizeCalcState(state);
+    }
+    pos = stepCbsCalcToken(text, pos, tempVar, numTempVar);
+    if (pos === -1) return Number.NaN;
+  }
+
+  return Number.NaN;
 }
 
 /**

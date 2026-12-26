@@ -196,6 +196,24 @@ export type BlockStartResult = {
 };
 
 /**
+ * Checks whether a block type suspends inner CBS evaluation (pure mode).
+ * 블록 유형이 내부 CBS 평가를 중단하는 순수 모드인지 확인함.
+ *
+ * @param type - Block match type. 블록 매칭 유형.
+ * @returns `true` when the block runs in pure mode. 순수 모드 블록이면 `true`.
+ */
+export function isPureBlockType(type: blockMatch): boolean {
+  return (
+    type === "ignore" ||
+    type === "pure" ||
+    type === "each" ||
+    type === "function" ||
+    type === "pure-display" ||
+    type === "escape"
+  );
+}
+
+/**
  * Checks whether a CBS state token is truthy.
  * CBS 상태 토큰이 참인지 확인함.
  *
@@ -396,8 +414,8 @@ function evaluateWhenOperators(
   return isTruthyState(statement[0]);
 }
 
-const BLOCK_NEWIF: BlockStartResult = { type: "newif" };
-const BLOCK_NEWIF_FALSY: BlockStartResult = { type: "newif-falsy" };
+export const BLOCK_NEWIF: BlockStartResult = { type: "newif" };
+export const BLOCK_NEWIF_FALSY: BlockStartResult = { type: "newif-falsy" };
 const BLOCK_NEWIF_KEEP: BlockStartResult = { type: "newif", type2: "keep" };
 const BLOCK_NEWIF_KEEP_FALSY: BlockStartResult = {
   type: "newif-falsy",

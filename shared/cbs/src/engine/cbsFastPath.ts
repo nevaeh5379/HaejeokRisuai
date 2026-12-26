@@ -3,11 +3,14 @@ import { calcString, calcStringRange } from "../calc";
 import { substituteCalcVarsWithReader } from "../calcVars";
 import type { matcherArg } from "../types";
 import { makeArray, parseArray } from "../utils";
+import { numToCbsString } from "./cbsVm";
 import { resolveCbsCharacterName, type CbsRuntimeHost } from "./host";
 
-const EACH_ARRAY_CACHE_MAX_ENTRIES = 64;
+const EACH_ARRAY_CACHE_MAX_ENTRIES = 256;
 const EACH_ARRAY_CACHE_MAX_LEN = 16384;
+const EACH_ARRAY_CACHE_MAX_BYTES = 262144;
 const eachArrayCache = new Map<string, readonly JsonValue[]>();
+let eachArrayCacheBytes = 0;
 
 /**
  * Minimal session interface required by CBS fast-path evaluators.
@@ -16,6 +19,8 @@ const eachArrayCache = new Map<string, readonly JsonValue[]>();
 export type FastPathSession = {
   host: CbsRuntimeHost;
   tempVar: { [key: string]: string };
+  numTempVar: { [key: string]: number | undefined } | null;
+  hasDirtyNumTempVar: boolean;
   pureModeDepth: number;
   consistantChar: boolean;
   chara: matcherArg["chara"];
@@ -39,11 +44,19 @@ export function parseEachArrayCached(arrayText: string): readonly JsonValue[] {
   const cached = eachArrayCache.get(arrayText);
   if (cached !== undefined) return cached;
   const parsed = parseArray(arrayText);
-  if (eachArrayCache.size >= EACH_ARRAY_CACHE_MAX_ENTRIES) {
+  const cost = arrayText.length;
+  while (
+    eachArrayCache.size > 0 &&
+    (eachArrayCache.size >= EACH_ARRAY_CACHE_MAX_ENTRIES ||
+      eachArrayCacheBytes + cost > EACH_ARRAY_CACHE_MAX_BYTES)
+  ) {
     const oldest = eachArrayCache.keys().next().value;
-    if (oldest !== undefined) eachArrayCache.delete(oldest);
+    if (oldest === undefined) break;
+    eachArrayCache.delete(oldest);
+    eachArrayCacheBytes -= oldest.length;
   }
   eachArrayCache.set(arrayText, parsed);
+  eachArrayCacheBytes += cost;
   return parsed;
 }
 
@@ -207,22 +220,52 @@ function evalFastEqualityAt(
  * @param expr - Raw expression string. 원본 수식 문자열.
  * @returns Evaluated string, or `null` on error. 평가된 문자열이며 오류 시 `null`.
  */
-function evalFastCalcExpr(
+function evalFastCalcRange(
   host: CbsRuntimeHost,
   matcherObj: matcherArg,
-  expr: string,
+  dat: string,
+  exprStart: number,
 ): string | null {
   try {
-    return calcString(
-      substituteCalcVarsWithReader(expr, {
-        getChatVar: (name) => host.getChatVar(name, matcherObj.chatTarget),
-        getGlobalChatVar: (name) =>
-          host.getGlobalChatVar(name, matcherObj.chatTarget),
-      }),
-    ).toString();
+    const exprEnd = dat.length;
+    if (!hasSigilInRange(dat, exprStart, exprEnd)) {
+      return numToCbsString(calcStringRange(dat, exprStart, exprEnd));
+    }
+    return numToCbsString(
+      calcString(
+        substituteCalcVarsWithReader(dat.slice(exprStart, exprEnd), {
+          getChatVar: (name) => host.getChatVar(name, matcherObj.chatTarget),
+          getGlobalChatVar: (name) =>
+            host.getGlobalChatVar(name, matcherObj.chatTarget),
+        }),
+      ),
+    );
   } catch {
     return null;
   }
+}
+
+/**
+ * Evaluates a `{{calc:...}}` tag inline without allocating closures when no
+ * `$`/`@` sigil is present.
+ * `$`/`@` 기호가 없을 때 클로저 할당 없이 `{{calc:...}}` 태그를 인라인 평가함.
+ *
+ * @param host - Active CBS runtime host. 활성 CBS 런타임 호스트.
+ * @param matcherObj - Matcher context. 매처 컨텍스트.
+ * @param dat - Full `calc:...` tag body. 전체 `calc:...` 태그 본문.
+ * @returns Evaluated numeric string, or `null` on error. 평가된 숫자 문자열 또는 `null`.
+ */
+function evalFastCalcTag(
+  host: CbsRuntimeHost,
+  matcherObj: matcherArg,
+  dat: string,
+): string | null {
+  const isDouble = dat.charCodeAt(5) === 58 /* ':' */;
+  const argStart = isDouble ? 6 : 5;
+  const sep = isDouble ? "::" : ":";
+  const nextSep = dat.indexOf(sep, argStart);
+  if (nextSep === -1) return evalFastCalcRange(host, matcherObj, dat, argStart);
+  return evalFastCalcRange(host, matcherObj, dat.slice(0, nextSep), argStart);
 }
 
 /**
@@ -376,6 +419,25 @@ function evalFastIdentityOrCollectionTag(
  * @param firstCode - First char code of `dat`. `dat`의 첫 문자 코드.
  * @returns Replacement string when handled, or `null` to fall back. 처리되면 치환 문자열, 폴백이면 `null`.
  */
+/**
+ * Evaluates a `{{a:...}}` / `{{a::...}}` array literal inline, skipping
+ * `.split()` when the array has a single element.
+ * 단일 원소 배열에서는 `.split()`을 건너뛰며 `{{a:...}}` / `{{a::...}}` 배열
+ * 리터럴을 인라인 평가함.
+ *
+ * @param dat - Full `a:...` tag body. 전체 `a:...` 태그 본문.
+ * @returns Serialized JSON array string. 직렬화된 JSON 배열 문자열.
+ */
+function evalFastMakeArray(dat: string): string {
+  const isDouble = dat.charCodeAt(2) === 58 /* ':' */;
+  const bodyStart = isDouble ? 3 : 2;
+  const sep = isDouble ? "::" : ":";
+  if (dat.indexOf(sep, bodyStart) === -1) {
+    return makeArray([dat.slice(bodyStart)]);
+  }
+  return makeArray(dat.slice(bodyStart).split(sep));
+}
+
 function evalSecondaryFastTag(
   host: CbsRuntimeHost,
   matcherObj: matcherArg,
@@ -390,14 +452,13 @@ function evalSecondaryFastTag(
   );
   if (idOrCol !== null) return idOrCol;
   if (firstCode === 99 /* 'c' */ && dat.startsWith("calc:")) {
-    return evalFastCalcExpr(host, matcherObj, readFirstColonArg(dat, 4));
+    return evalFastCalcTag(host, matcherObj, dat);
   }
   if (firstCode === 102 /* 'f' */ && dat.startsWith("floor:")) {
-    return Math.floor(Number(readFirstColonArg(dat, 5))).toString();
+    return numToCbsString(Math.floor(Number(readFirstColonArg(dat, 5))));
   }
   if (firstCode === 97 /* 'a' */ && dat.charCodeAt(1) === 58 /* ':' */) {
-    const isDouble = dat.charCodeAt(2) === 58 /* ':' */;
-    return makeArray(dat.slice(isDouble ? 3 : 2).split(isDouble ? "::" : ":"));
+    return evalFastMakeArray(dat);
   }
   return evalFastLogicTag(dat, firstCode);
 }
@@ -423,7 +484,7 @@ export function evalFastMatcher(
   const tempRes = evalFastTempVarTag(tempVar, dat, firstCode);
   if (tempRes !== null) return tempRes;
   if (firstCode === 63 /* '?' */ && dat.charCodeAt(1) === 32 /* ' ' */) {
-    return evalFastCalcExpr(host, matcherObj, dat.slice(2));
+    return evalFastCalcRange(host, matcherObj, dat, 2);
   }
   return evalSecondaryFastTag(host, matcherObj, dat, firstCode);
 }
@@ -441,7 +502,7 @@ export function evalFastMatcher(
  * @returns Variable value or empty string. 변수 값 또는 빈 문자열.
  */
 function readLeafTempVarSlice(
-  tempVar: { [key: string]: string },
+  session: FastPathSession,
   da: string,
   bodyStart: number,
   end: number,
@@ -451,7 +512,12 @@ function readLeafTempVarSlice(
   const sep = isDouble ? "::" : ":";
   const extraSep = da.indexOf(sep, keyStart);
   const keyEnd = extraSep === -1 || extraSep >= end ? end : extraSep;
-  return tempVar[da.slice(keyStart, keyEnd)] ?? "";
+  const key = da.slice(keyStart, keyEnd);
+  if (session.hasDirtyNumTempVar && session.numTempVar !== null) {
+    const nv = session.numTempVar[key];
+    if (nv !== undefined) return numToCbsString(nv);
+  }
+  return session.tempVar[key] ?? "";
 }
 
 /**
@@ -460,14 +526,14 @@ function readLeafTempVarSlice(
  * 전체 태그 문자열을 자르지 않고 `da[bodyStart..end)`에서 단순 `{{settempvar:...}}`
  * 리프 태그를 직접 기록함.
  *
- * @param tempVar - Session temporary variable map. 세션 임시 변수 맵.
+ * @param session - Fast-path parse session. 패스트패스 파싱 세션.
  * @param da - Current input string. 현재 입력 문자열.
  * @param bodyStart - Start offset of tag body. 태그 본문 시작 오프셋.
  * @param end - Exclusive end offset of tag body. 태그 본문 끝 오프셋.
  * @returns `true` when handled directly. 직접 처리되었으면 `true`.
  */
 function writeLeafSetTempVarSlice(
-  tempVar: { [key: string]: string },
+  session: FastPathSession,
   da: string,
   bodyStart: number,
   end: number,
@@ -480,7 +546,11 @@ function writeLeafSetTempVarSlice(
   const valStart = sep1 + sep.length;
   const sep2 = da.indexOf(sep, valStart);
   const valEnd = sep2 === -1 || sep2 >= end ? end : sep2;
-  tempVar[da.slice(keyStart, sep1)] = da.slice(valStart, valEnd);
+  const key = da.slice(keyStart, sep1);
+  session.tempVar[key] = da.slice(valStart, valEnd);
+  if (session.hasDirtyNumTempVar && session.numTempVar !== null) {
+    session.numTempVar[key] = undefined;
+  }
   return true;
 }
 
@@ -549,15 +619,17 @@ function evalLeafCalcSlice(
   end: number,
 ): string {
   if (!hasSigilInRange(da, exprStart, end)) {
-    return calcStringRange(da, exprStart, end).toString();
+    return numToCbsString(calcStringRange(da, exprStart, end));
   }
-  return calcString(
-    substituteCalcVarsWithReader(da.slice(exprStart, end), {
-      getChatVar: (name) => session.host.getChatVar(name, session.chatTarget),
-      getGlobalChatVar: (name) =>
-        session.host.getGlobalChatVar(name, session.chatTarget),
-    }),
-  ).toString();
+  return numToCbsString(
+    calcString(
+      substituteCalcVarsWithReader(da.slice(exprStart, end), {
+        getChatVar: (name) => session.host.getChatVar(name, session.chatTarget),
+        getGlobalChatVar: (name) =>
+          session.host.getGlobalChatVar(name, session.chatTarget),
+      }),
+    ),
+  );
 }
 
 /**
@@ -704,12 +776,10 @@ export function evalLeafTempVarSlice(
   if (session.pureModeDepth > 0) return null;
   const c0 = da.charCodeAt(bodyStart);
   if (c0 === 116 /* 't' */ && da.startsWith("tempvar:", bodyStart)) {
-    return readLeafTempVarSlice(session.tempVar, da, bodyStart, end);
+    return readLeafTempVarSlice(session, da, bodyStart, end);
   }
   if (c0 === 115 /* 's' */ && da.startsWith("settempvar:", bodyStart)) {
-    return writeLeafSetTempVarSlice(session.tempVar, da, bodyStart, end)
-      ? ""
-      : null;
+    return writeLeafSetTempVarSlice(session, da, bodyStart, end) ? "" : null;
   }
   if (c0 === 63 /* '?' */ && da.charCodeAt(bodyStart + 1) === 32 /* ' ' */) {
     return evalLeafCalcSlice(session, da, bodyStart + 2, end);
