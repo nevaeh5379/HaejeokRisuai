@@ -4,6 +4,7 @@
     MenuIcon,
     PencilIcon,
     TrashIcon,
+    WandSparklesIcon,
   } from "@lucide/svelte";
   import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
   import TextInput from "../UI/GUI/TextInput.svelte";
@@ -17,6 +18,7 @@
     active: boolean;
     onSelect: (index: number) => void;
     onMenu: (chat: SqlChatListItem, index: number) => void;
+    onRenameWithAI: (event: MouseEvent, chat: SqlChatListItem) => void;
     onToggleEdit: () => void;
     onExport: (event: MouseEvent, chat: SqlChatListItem) => void;
     onDelete: (event: MouseEvent, chat: SqlChatListItem) => void;
@@ -30,6 +32,7 @@
     active,
     onSelect,
     onMenu,
+    onRenameWithAI,
     onToggleEdit,
     onExport,
     onDelete,
@@ -66,6 +69,13 @@
       }}
     >
       <MenuIcon size={18} />
+    </SideChatActionButton>
+    <SideChatActionButton
+      onClick={(event: MouseEvent) => {
+        onRenameWithAI(event, chat);
+      }}
+    >
+      <WandSparklesIcon size={18} />
     </SideChatActionButton>
     <SideChatActionButton onClick={onToggleEdit}>
       <PencilIcon size={18} />
