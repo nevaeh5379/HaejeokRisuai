@@ -12,7 +12,13 @@ export default defineConfig({
       disableAsyncLocalStorage: true,
       outputStructure: "locale-modules",
     }),
-    svelte(),
+    svelte({
+      compilerOptions: {
+        experimental: {
+          async: true,
+        },
+      },
+    }),
   ],
   oxc: {
     include: [/\.(?:[jt]sx?|cts)(?:$|\?)/],

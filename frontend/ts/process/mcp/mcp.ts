@@ -11,6 +11,7 @@ import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { RisuModule } from "@risuai/protocol/domain/modules.ts";
 import type { groupChat } from "@risuai/protocol/domain/database.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
+import { isTauri } from "src/ts/core/platform";
 import { alertError, alertInput, alertNormal } from "src/ts/gui/alert";
 import { v4 } from "uuid";
 import type { MCPClientLike } from "./internalmcp";
@@ -163,6 +164,10 @@ async function initializePluginMcp(mcp: string): Promise<boolean> {
 
 async function initializeStdioMcp(mcp: string): Promise<string | null> {
   if (!mcp.startsWith("stdio:")) return mcp;
+  if (isTauri) {
+    console.warn("STDIO MCP is temporarily disabled on Tauri for security.");
+    return null;
+  }
   try {
     const outcome = await resolveStdioMcp(mcp);
     if (outcome.kind === "url") return outcome.url;

@@ -15,7 +15,6 @@ import {
 } from "@risuai/chat-core/tokenAccounting.ts";
 import { supportsInlayImage } from "../process/files/inlays";
 import { risuChatParser } from "../parser/parser.svelte";
-import { tokenizeGGUFModel } from "../process/models/local";
 import { forageStorage } from "../core/globalApi.svelte";
 import { getModelInfo, LLMTokenizer, type LLMModel } from "../model/modellist";
 import {
@@ -588,7 +587,7 @@ async function tokenizeWithRoute(
     case "tiktoken":
       return await tikJS(data, route.encoding);
     case "gguf":
-      return await tokenizeGGUFModel(data);
+      return await tikJS(data);
     case "googleCloud":
       return await tokenizeGoogleCloud(data);
     case "plugin":

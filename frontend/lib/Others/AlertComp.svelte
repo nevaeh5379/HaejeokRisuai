@@ -310,7 +310,7 @@
 
 {#if $alertStore.type !== "none" && $alertStore.type !== "toast" && $alertStore.type !== "cardexport" && $alertStore.type !== "branches" && $alertStore.type !== "selectModule" && $alertStore.type !== "pukmakkurit" && $alertStore.type !== "requestlogs"}
   <div
-    class="fixed inset-0 z-[1000] bg-black/50 flex justify-center items-center p-3"
+    class="fixed inset-0 z-[1100] bg-black/50 flex justify-center items-center p-3"
     class:vis={$alertStore.type === "wait2"}
   >
     <div
