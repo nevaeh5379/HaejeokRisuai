@@ -1084,8 +1084,8 @@ public class NativeSqlitePlugin extends Plugin {
     private void cancelRestoreSessions() {
         for (RestoreSession session : restoreSessions.values()) {
             session.cancelled.set(true);
-            closeOutput(session);
             closeInput(session);
+            closeOutput(session);
         }
         restoreSessions.clear();
     }
