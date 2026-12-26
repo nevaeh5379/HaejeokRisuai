@@ -384,11 +384,49 @@ class SqliteExecutorConnection implements DatabaseConnection {
 }
 
 /**
+ * FIFO async mutex serializing access to the single SQLite Kysely connection so
+ * concurrent transactions queue cleanly instead of throwing nested-transaction
+ * errors, and non-transactional reads never piggyback onto an active transaction.
+ * 단일 SQLite Kysely 커넥션 접근을 FIFO 순서로 직렬화하는 비동기 뮤텍스.
+ * 동시 트랜잭션이 중첩 트랜잭션 오류 없이 순서대로 대기하게 하며,
+ * 비-트랜잭션 읽기가 활성 트랜잭션 핸들에 섞여 들어가는 문제를 방지한다.
+ */
+class ConnectionMutex {
+  private promise: Promise<void> | undefined;
+  private resolve: (() => void) | undefined;
+
+  /**
+   * Acquires exclusive ownership of the connection, waiting for prior holders.
+   * 이전 보유자가 해제할 때까지 대기한 뒤 커넥션의 독점 소유권을 획득한다.
+   */
+  async lock(): Promise<void> {
+    while (this.promise) {
+      await this.promise;
+    }
+    this.promise = new Promise((resolve) => {
+      this.resolve = resolve;
+    });
+  }
+
+  /**
+   * Releases exclusive ownership so the next waiting caller can proceed.
+   * 다음 대기 호출자가 진행할 수 있도록 독점 소유권을 해제한다.
+   */
+  unlock(): void {
+    const resolve = this.resolve;
+    this.promise = undefined;
+    this.resolve = undefined;
+    resolve?.();
+  }
+}
+
+/**
  * Kysely `Driver` wrapping a single {@link SqliteExecutorConnection}.
  * 단일 {@link SqliteExecutorConnection}을 감싸는 Kysely `Driver`.
  */
 class SqliteExecutorDriver implements Driver {
   private readonly connection: SqliteExecutorConnection;
+  private readonly connectionMutex = new ConnectionMutex();
   private readonly executor: ISqliteExecutor;
   private destroyPromise: Promise<void> | null = null;
 
@@ -401,8 +439,9 @@ class SqliteExecutorDriver implements Driver {
     return Promise.resolve();
   }
 
-  acquireConnection(): Promise<DatabaseConnection> {
-    return Promise.resolve(this.connection);
+  async acquireConnection(): Promise<DatabaseConnection> {
+    await this.connectionMutex.lock();
+    return this.connection;
   }
 
   beginTransaction(): Promise<void> {
@@ -445,6 +484,7 @@ class SqliteExecutorDriver implements Driver {
   }
 
   releaseConnection(): Promise<void> {
+    this.connectionMutex.unlock();
     return Promise.resolve();
   }
 
