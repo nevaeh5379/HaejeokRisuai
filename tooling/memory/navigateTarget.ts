@@ -60,32 +60,6 @@ async function findByDisplayName(
 }
 
 /**
- * Installs a Playwright locator handler that dismisses blocking alert or
- * plugin-permission overlays whenever they appear during target navigation.
- *
- * 봇·채팅 이동 중 알림이나 플러그인 권한 확인 모달이 나타나면 자동으로 닫아
- * 클릭을 이어갈 수 있게 하는 Playwright 로케이터 핸들러를 등록함.
- *
- * @param page - Playwright page instance. Playwright 페이지 인스턴스.
- */
-async function registerAlertDismissHandler(page: Page): Promise<void> {
-  const overlay = page.locator(".fixed.inset-0.z-\\[1000\\]");
-  await page.addLocatorHandler(
-    overlay,
-    async () => {
-      for (const name of ["NO", "OK", "Cancel", "Close"]) {
-        const btn = overlay.getByRole("button", { name, exact: true }).first();
-        if (await btn.isVisible().catch(() => false)) {
-          await btn.click({ force: true }).catch(() => undefined);
-          return;
-        }
-      }
-    },
-    { noWaitAfter: true },
-  );
-}
-
-/**
  * Searches for and opens a character card on the main menu by name.
  *
  * 메인 메뉴에서 봇 이름으로 캐릭터 카드를 검색해 클릭하고 채팅 화면 진입을 대기함.
@@ -105,7 +79,7 @@ async function openBotByName(
     .first();
   await searchInput.waitFor({ state: "visible", timeout: 5000 }).catch(() => undefined);
   if (await searchInput.isVisible().catch(() => false)) {
-    await searchInput.fill(botName);
+    await searchInput.fill(botName, { force: true });
     await sleep(450);
   }
 
@@ -119,8 +93,9 @@ async function openBotByName(
   const targetCard = charId
     ? page.locator(`button[data-lazy-character-id="${charId}"]`).first()
     : match.item;
-  await targetCard.scrollIntoViewIfNeeded().catch(() => undefined);
-  await targetCard.click({ force: true });
+  await targetCard.evaluate((el) => {
+    if (el instanceof HTMLElement) el.click();
+  });
 
   await page
     .getByTestId("chat-input")
@@ -153,8 +128,9 @@ async function openChatByName(
     throw new Error(`Could not find chat matching "${chatName}" in the sidebar.`);
   }
 
-  await match.item.scrollIntoViewIfNeeded().catch(() => undefined);
-  await match.item.click({ force: true });
+  await match.item.evaluate((el) => {
+    if (el instanceof HTMLElement) el.click();
+  });
   await sleep(500);
 
   return match.label;
@@ -181,7 +157,6 @@ export async function navigateToTargetBotAndChat(
     return { botOpened: null, chatOpened: null };
   }
 
-  await registerAlertDismissHandler(page);
   const botOpened = await openBotByName(page, options.bot, options.timeoutMs);
   const chatOpened = options.chat
     ? await openChatByName(page, options.chat, options.timeoutMs)
