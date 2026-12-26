@@ -229,6 +229,8 @@
       blockEditEnabled={settings.enableBlockPartialEdit}
       dragEditEnabled={settings.enableDragPartialEdit}
       translatedView={translated}
+      zoomsize={settings.zoomsize}
+      lineHeight={settings.lineHeight}
       getTranslationEditContext={getTranslationEditContext}
       on:save={onPartialEditSave}
     />

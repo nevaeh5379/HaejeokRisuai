@@ -672,7 +672,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     let parsedHtml = $state('')
     let sanitizedHtml = $derived(
         parsedHtml
-            ? addMetadataToElement(trimMarkdown(parsedHtml), modelShortName)
+            ? untrack(() => addMetadataToElement(trimMarkdown(parsedHtml), modelShortName))
             : '',
     )
     $effect(() => {
