@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import type Sortable from "sortablejs";
   import {
     ChevronDownIcon,
     ChevronLeftIcon,
@@ -9,6 +11,7 @@
     PlusIcon,
     SearchIcon,
   } from "@lucide/svelte";
+  import type { DragItem, DropPosition } from "../../../ts/sidebar/order";
   import SidebarAvatar from "../SidebarAvatar.svelte";
   import {
     folderColorClass,
@@ -31,6 +34,7 @@
     onPreload: () => void;
     onAddCharacter: () => void;
     onFolderMenu: (event: MouseEvent, item: SidebarItem) => void;
+    onMoveItem: (source: DragItem, target: DropPosition) => void;
   }
 
   let {
@@ -42,12 +46,20 @@
     onPreload,
     onAddCharacter,
     onFolderMenu,
+    onMoveItem,
   }: Props = $props();
 
   let searchQuery = $state("");
   let viewMode = $state<NewSidebarCharViewMode>(loadNewSidebarCharViewMode());
   let openListFolders = $state<string[]>([]);
   let activeGridFolderId = $state<string | null>(null);
+
+  let scrollContainerEle: HTMLDivElement | undefined = $state();
+  let sortables: Sortable[] = [];
+  let sorted = $state(0);
+  let sortableLoadId = 0;
+  let suppressClick = false;
+  let suppressClickTimer: ReturnType<typeof setTimeout> | null = null;
 
   const normalizedQuery = $derived(searchQuery.trim().toLowerCase());
 
@@ -94,6 +106,232 @@
   );
 
   /**
+   * Destroys all active SortableJS instances for character containers.
+   * 캐릭터 목록 컨테이너의 활성 SortableJS 인스턴스를 모두 해제함.
+   */
+  function destroySortables(): void {
+    for (const stb of sortables) {
+      try {
+        stb.destroy();
+      } catch {
+        // Ignore stale Sortable instances.
+      }
+    }
+    sortables = [];
+  }
+
+  /**
+   * Marks drag start to ignore synthetic click events right after dragging.
+   * 드래그 직후 발생하는 가짜 클릭 이벤트를 무시하도록 드래그 시작을 표시함.
+   */
+  function handleSortStart(): void {
+    if (suppressClickTimer !== null) {
+      clearTimeout(suppressClickTimer);
+      suppressClickTimer = null;
+    }
+    suppressClick = true;
+  }
+
+  /**
+   * Schedules clearing the post-drag click suppression flag.
+   * 드래그 이후 클릭 억제 플래그 해제를 예약함.
+   */
+  function releaseSortClickSuppression(): void {
+    if (suppressClickTimer !== null) {
+      clearTimeout(suppressClickTimer);
+    }
+    suppressClickTimer = setTimeout(() => {
+      suppressClick = false;
+      suppressClickTimer = null;
+    }, 0);
+  }
+
+  /**
+   * Remounts the keyed scroll container while preserving the current scroll offset.
+   * 현재 스크롤 위치를 유지한 채 키 기반 스크롤 컨테이너를 다시 마운트함.
+   */
+  async function remountPreservingScroll(): Promise<void> {
+    const prevScrollTop = scrollContainerEle?.scrollTop ?? 0;
+    sorted += 1;
+    await tick();
+    if (scrollContainerEle) {
+      scrollContainerEle.scrollTop = prevScrollTop;
+    }
+  }
+
+  /**
+   * Collects ordered character and folder IDs from the direct children of a container.
+   * 컨테이너의 직계 자식 요소에서 정렬된 캐릭터 및 폴더 ID 목록을 수집함.
+   *
+   * @param container - Sortable container element. 정렬 가능한 컨테이너 요소.
+   * @returns Ordered list of item IDs. 정렬된 항목 ID 목록.
+   */
+  function collectDirectItemIds(container: HTMLElement): string[] {
+    const ids: string[] = [];
+    for (const child of Array.from(container.children)) {
+      const id = child.getAttribute("data-risu-char-id");
+      if (id) {
+        ids.push(id);
+      }
+    }
+    return ids;
+  }
+
+  /**
+   * Computes the `DragItem` source and `DropPosition` target for a completed sort event.
+   * 완료된 정렬 이벤트에서 `DragItem` 출발지와 `DropPosition` 목표 위치를 계산함.
+   *
+   * @param event - SortableJS end event. SortableJS 종료 이벤트.
+   * @returns Move payload, or null when no reorder is needed. 이동 정보 또는 재정렬이 불필요하면 null.
+   */
+  function resolveMoveFromSortEvent(
+    event: Sortable.SortableEvent,
+  ): { source: DragItem; target: DropPosition } | null {
+    const draggedId = event.item.getAttribute("data-risu-char-id");
+    if (!draggedId) return null;
+
+    const orderedIds = collectDirectItemIds(event.to);
+    const newIndex = orderedIds.indexOf(draggedId);
+    if (newIndex < 0) return null;
+
+    const fromFolder = event.from.getAttribute("data-risu-char-folder-id") ?? undefined;
+    const toFolder = event.to.getAttribute("data-risu-char-folder-id") ?? undefined;
+
+    const source: DragItem = fromFolder
+      ? { id: draggedId, folder: fromFolder }
+      : { id: draggedId };
+    const folderPatch = toFolder ? { folder: toFolder } : {};
+    const prevId = newIndex > 0 ? orderedIds[newIndex - 1] : undefined;
+    const target: DropPosition = prevId
+      ? { id: prevId, ...folderPatch, after: true }
+      : folderPatch;
+
+    return { source, target };
+  }
+
+  /**
+   * Resolves the drag source and drop target from a SortableJS end event and commits the move.
+   * SortableJS 종료 이벤트에서 드래그 출발지와 드롭 위치를 계산해 이동을 반영함.
+   *
+   * @param event - SortableJS end event. SortableJS 종료 이벤트.
+   */
+  async function handleSortEnd(event: Sortable.SortableEvent): Promise<void> {
+    releaseSortClickSuppression();
+    if (event.from === event.to && event.oldIndex === event.newIndex) {
+      return;
+    }
+
+    const move = resolveMoveFromSortEvent(event);
+    if (move) {
+      onMoveItem(move.source, move.target);
+    }
+    await remountPreservingScroll();
+  }
+
+  /**
+   * Lazily loads SortableJS and binds mouse/touch drag reordering to character lists and grids.
+   * SortableJS를 지연 로드해 캐릭터 리스트 및 그리드에 마우스/터치 드래그 재정렬을 연결함.
+   */
+  async function createSortables(): Promise<void> {
+    const loadId = ++sortableLoadId;
+    destroySortables();
+    if (normalizedQuery || items.length === 0) return;
+
+    await tick();
+    const { default: Sortable } = await import("sortablejs");
+    if (loadId !== sortableLoadId || !scrollContainerEle) return;
+
+    const containers = scrollContainerEle.querySelectorAll<HTMLElement>(
+      ".risu-new-char-list",
+    );
+    const sharedGroup = viewMode === "list" ? "new-sidebar-chars" : undefined;
+
+    for (const container of containers) {
+      const stb = new Sortable(container, {
+        group: sharedGroup,
+        delay: 300,
+        delayOnTouchOnly: true,
+        touchStartThreshold: 5,
+        animation: 150,
+        scroll: true,
+        scrollSensitivity: 60,
+        scrollSpeed: 12,
+        bubbleScroll: true,
+        filter: ".no-sort",
+        ghostClass: "rs-char-sort-ghost",
+        chosenClass: "rs-char-sort-chosen",
+        onMove: (event: Sortable.MoveEvent) => {
+          if (event.related.classList.contains("no-sort")) {
+            return false;
+          }
+          const draggedType = event.dragged.getAttribute("data-risu-char-type");
+          const targetFolderId = event.to.getAttribute(
+            "data-risu-char-folder-id",
+          );
+          if (draggedType === "folder" && targetFolderId) {
+            return false;
+          }
+          return true;
+        },
+        onStart: handleSortStart,
+        onEnd: (event: Sortable.SortableEvent) => {
+          void handleSortEnd(event);
+        },
+      });
+      sortables.push(stb);
+    }
+  }
+
+  /**
+   * Declares reactive dependencies for character sortable initialization.
+   * 캐릭터 정렬 가능 초기화의 반응형 의존성을 선언함.
+   *
+   * @param deps - Reactive inputs that require re-binding SortableJS. SortableJS 재연결이 필요한 반응형 입력.
+   */
+  function observeSortableInputs(deps: {
+    order: number;
+    mode: NewSidebarCharViewMode;
+    gridFolderId: string | null;
+    query: string;
+    itemCount: number;
+    openFolderCount: number;
+  }): void {
+    void deps;
+  }
+
+  $effect(() => {
+    observeSortableInputs({
+      order: sorted,
+      mode: viewMode,
+      gridFolderId: activeGridFolderId,
+      query: normalizedQuery,
+      itemCount: items.length,
+      openFolderCount: openListFolders.length,
+    });
+    void createSortables();
+    return () => {
+      sortableLoadId += 1;
+      if (suppressClickTimer !== null) {
+        clearTimeout(suppressClickTimer);
+        suppressClickTimer = null;
+      }
+      suppressClick = false;
+      destroySortables();
+    };
+  });
+
+  /**
+   * Selects a character unless a drag gesture just ended.
+   * 드래그 직후가 아닐 때 캐릭터를 선택함.
+   *
+   * @param index - Character index in the list. 목록에서의 캐릭터 인덱스.
+   */
+  function handleSelectCharacter(index: number): void {
+    if (suppressClick) return;
+    onSelectCharacter(index);
+  }
+
+  /**
    * Switches between list and icon-grid display modes and persists the choice.
    * 리스트형과 아이콘(그리드)형 표시 모드를 전환하고 선택을 저장함.
    */
@@ -110,6 +348,7 @@
    * @param folderId - Target folder identifier. 대상 폴더 ID.
    */
   function toggleListFolder(folderId: string): void {
+    if (suppressClick) return;
     if (openListFolders.includes(folderId)) {
       openListFolders = openListFolders.filter((id) => id !== folderId);
     } else {
@@ -124,6 +363,7 @@
    * @param folderId - Target folder identifier. 대상 폴더 ID.
    */
   function enterGridFolder(folderId: string): void {
+    if (suppressClick) return;
     activeGridFolderId = folderId;
   }
 
@@ -194,50 +434,18 @@
     </button>
   </div>
 
-  <div class="flex-1 min-h-0 overflow-y-auto pr-0.5">
-    {#if viewMode === "grid"}
-      {#if normalizedQuery}
-        <div class="grid grid-cols-3 gap-1.5">
-          {#each searchedCharacters as char (char.id)}
-            <button
-              type="button"
-              onclick={() => onSelectCharacter(char.index)}
-              onpointerenter={onPreload}
-              class="flex flex-col items-center gap-1 p-1.5 rounded-xl border transition-colors cursor-pointer min-w-0"
-              class:bg-selected={selectedCharIndex === char.index}
-              class:border-selected={selectedCharIndex === char.index}
-              class:border-transparent={selectedCharIndex !== char.index}
-              class:hover:bg-selected={selectedCharIndex !== char.index}
-            >
-              <SidebarAvatar
-                rounded={iconRounded}
-                src={char.img ? () => getThumbnail(char.img) : ""}
-                name={char.name}
-                size="48"
-                chaId={char.id}
-              />
-              <span class="w-full truncate text-center text-[11px] text-textcolor">
-                {char.name}
-              </span>
-            </button>
-          {/each}
-        </div>
-      {:else if activeGridFolder}
-        <div class="flex flex-col gap-2">
-          <button
-            type="button"
-            onclick={exitGridFolder}
-            class="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium text-textcolor2 hover:text-textcolor hover:bg-selected/50 transition-colors cursor-pointer w-full text-left"
-          >
-            <ChevronLeftIcon size={15} class="shrink-0" />
-            <FolderIcon size={14} class="shrink-0" />
-            <span class="truncate">{activeGridFolder.name}</span>
-          </button>
+  {#key sorted}
+    <div
+      bind:this={scrollContainerEle}
+      class="flex-1 min-h-0 overflow-y-auto pr-0.5"
+    >
+      {#if viewMode === "grid"}
+        {#if normalizedQuery}
           <div class="grid grid-cols-3 gap-1.5">
-            {#each activeGridFolder.folder as char (char.id)}
+            {#each searchedCharacters as char (char.id)}
               <button
                 type="button"
-                onclick={() => onSelectCharacter(char.index)}
+                onclick={() => handleSelectCharacter(char.index)}
                 onpointerenter={onPreload}
                 class="flex flex-col items-center gap-1 p-1.5 rounded-xl border transition-colors cursor-pointer min-w-0"
                 class:bg-selected={selectedCharIndex === char.index}
@@ -258,37 +466,182 @@
               </button>
             {/each}
           </div>
-        </div>
+        {:else if activeGridFolder}
+          <div class="flex flex-col gap-2">
+            <button
+              type="button"
+              onclick={exitGridFolder}
+              class="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium text-textcolor2 hover:text-textcolor hover:bg-selected/50 transition-colors cursor-pointer w-full text-left"
+            >
+              <ChevronLeftIcon size={15} class="shrink-0" />
+              <FolderIcon size={14} class="shrink-0" />
+              <span class="truncate">{activeGridFolder.name}</span>
+            </button>
+            <div
+              class="risu-new-char-list grid grid-cols-3 gap-1.5"
+              data-risu-char-folder-id={activeGridFolder.id}
+            >
+              {#each activeGridFolder.folder as char (char.id)}
+                <button
+                  type="button"
+                  data-risu-char-id={char.id}
+                  data-risu-char-type="normal"
+                  onclick={() => handleSelectCharacter(char.index)}
+                  onpointerenter={onPreload}
+                  class="flex flex-col items-center gap-1 p-1.5 rounded-xl border transition-colors cursor-pointer min-w-0"
+                  class:bg-selected={selectedCharIndex === char.index}
+                  class:border-selected={selectedCharIndex === char.index}
+                  class:border-transparent={selectedCharIndex !== char.index}
+                  class:hover:bg-selected={selectedCharIndex !== char.index}
+                >
+                  <SidebarAvatar
+                    rounded={iconRounded}
+                    src={char.img ? () => getThumbnail(char.img) : ""}
+                    name={char.name}
+                    size="48"
+                    chaId={char.id}
+                  />
+                  <span class="w-full truncate text-center text-[11px] text-textcolor">
+                    {char.name}
+                  </span>
+                </button>
+              {/each}
+            </div>
+          </div>
+        {:else}
+          <div class="risu-new-char-list grid grid-cols-3 gap-1.5">
+            {#each items as item (item.id)}
+              {#if item.type === "folder"}
+                <button
+                  type="button"
+                  data-risu-char-id={item.id}
+                  data-risu-char-type="folder"
+                  onclick={() => enterGridFolder(item.id)}
+                  oncontextmenu={(event) => onFolderMenu(event, item)}
+                  class="flex flex-col items-center gap-1 p-1.5 rounded-xl border border-transparent hover:bg-selected/50 transition-colors cursor-pointer min-w-0"
+                >
+                  <SidebarAvatar
+                    rounded={iconRounded}
+                    src="slot"
+                    name={item.name}
+                    size="48"
+                    color={item.color}
+                    backgroundimg={item.img ? () => getThumbnail(item.img) : ""}
+                  >
+                    <FolderIcon size={20} class="text-textcolor" />
+                  </SidebarAvatar>
+                  <span class="w-full truncate text-center text-[11px] text-textcolor2">
+                    {item.name}
+                  </span>
+                </button>
+              {:else}
+                <button
+                  type="button"
+                  data-risu-char-id={item.id}
+                  data-risu-char-type="normal"
+                  onclick={() => handleSelectCharacter(item.index)}
+                  onpointerenter={onPreload}
+                  class="flex flex-col items-center gap-1 p-1.5 rounded-xl border transition-colors cursor-pointer min-w-0"
+                  class:bg-selected={selectedCharIndex === item.index}
+                  class:border-selected={selectedCharIndex === item.index}
+                  class:border-transparent={selectedCharIndex !== item.index}
+                  class:hover:bg-selected={selectedCharIndex !== item.index}
+                >
+                  <SidebarAvatar
+                    rounded={iconRounded}
+                    src={item.img ? () => getThumbnail(item.img) : ""}
+                    name={item.name}
+                    size="48"
+                    chaId={item.id}
+                  />
+                  <span class="w-full truncate text-center text-[11px] text-textcolor">
+                    {item.name}
+                  </span>
+                </button>
+              {/if}
+            {/each}
+          </div>
+        {/if}
       {:else}
-        <div class="grid grid-cols-3 gap-1.5">
+        <div class="risu-new-char-list flex flex-col gap-0.5 min-h-10">
           {#each items as item (item.id)}
             {#if item.type === "folder"}
-              <button
-                type="button"
-                onclick={() => enterGridFolder(item.id)}
-                oncontextmenu={(event) => onFolderMenu(event, item)}
-                class="flex flex-col items-center gap-1 p-1.5 rounded-xl border border-transparent hover:bg-selected/50 transition-colors cursor-pointer min-w-0"
-              >
-                <SidebarAvatar
-                  rounded={iconRounded}
-                  src="slot"
-                  name={item.name}
-                  size="48"
-                  color={item.color}
-                  backgroundimg={item.img ? () => getThumbnail(item.img) : ""}
+              {@const matchingChars = getMatchingFolderChars(item)}
+              {#if !normalizedQuery || matchingChars.length > 0}
+                {@const isOpen =
+                  Boolean(normalizedQuery) || openListFolders.includes(item.id)}
+                <div
+                  data-risu-char-id={item.id}
+                  data-risu-char-type="folder"
+                  class="flex flex-col"
                 >
-                  <FolderIcon size={20} class="text-textcolor" />
-                </SidebarAvatar>
-                <span class="w-full truncate text-center text-[11px] text-textcolor2">
-                  {item.name}
-                </span>
-              </button>
-            {:else}
+                  <button
+                    type="button"
+                    onclick={() => toggleListFolder(item.id)}
+                    oncontextmenu={(event) => onFolderMenu(event, item)}
+                    class="flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium text-textcolor2 hover:text-textcolor hover:bg-selected/40 transition-colors cursor-pointer w-full text-left {folderColorClass(item.color)}"
+                  >
+                    {#if isOpen}
+                      <ChevronDownIcon size={14} class="shrink-0" />
+                    {:else}
+                      <ChevronRightIcon size={14} class="shrink-0" />
+                    {/if}
+                    <FolderIcon size={14} class="shrink-0" />
+                    <span class="truncate flex-1">{item.name}</span>
+                    <span class="text-[11px] opacity-70 shrink-0">
+                      {matchingChars.length}
+                    </span>
+                  </button>
+                  {#if isOpen}
+                    <div
+                      class="risu-new-char-list flex flex-col gap-0.5 pl-3 ml-3 border-l border-darkborderc/50 my-0.5 min-h-7"
+                      data-risu-char-folder-id={item.id}
+                    >
+                      {#if matchingChars.length === 0}
+                        <span
+                          class="no-sort pointer-events-none px-2 py-1 text-[11px] text-textcolor2/60 select-none"
+                        >
+                          Empty
+                        </span>
+                      {:else}
+                        {#each matchingChars as char (char.id)}
+                          <button
+                            type="button"
+                            data-risu-char-id={char.id}
+                            data-risu-char-type="normal"
+                            onclick={() => handleSelectCharacter(char.index)}
+                            onpointerenter={onPreload}
+                            class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg border transition-colors cursor-pointer w-full text-left min-w-0"
+                            class:bg-selected={selectedCharIndex === char.index}
+                            class:border-selected={selectedCharIndex === char.index}
+                            class:border-transparent={selectedCharIndex !== char.index}
+                            class:hover:bg-selected={selectedCharIndex !== char.index}
+                          >
+                            <SidebarAvatar
+                              rounded={iconRounded}
+                              src={char.img ? () => getThumbnail(char.img) : ""}
+                              name={char.name}
+                              size="32"
+                              chaId={char.id}
+                            />
+                            <span class="truncate text-xs font-medium text-textcolor">
+                              {char.name}
+                            </span>
+                          </button>
+                        {/each}
+                      {/if}
+                    </div>
+                  {/if}
+                </div>
+              {/if}
+            {:else if !normalizedQuery || item.name.toLowerCase().includes(normalizedQuery)}
               <button
                 type="button"
-                onclick={() => onSelectCharacter(item.index)}
+                data-risu-char-id={item.id}
+                data-risu-char-type="normal"
+                onclick={() => handleSelectCharacter(item.index)}
                 onpointerenter={onPreload}
-                class="flex flex-col items-center gap-1 p-1.5 rounded-xl border transition-colors cursor-pointer min-w-0"
+                class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg border transition-colors cursor-pointer w-full text-left min-w-0"
                 class:bg-selected={selectedCharIndex === item.index}
                 class:border-selected={selectedCharIndex === item.index}
                 class:border-transparent={selectedCharIndex !== item.index}
@@ -298,10 +651,10 @@
                   rounded={iconRounded}
                   src={item.img ? () => getThumbnail(item.img) : ""}
                   name={item.name}
-                  size="48"
+                  size="32"
                   chaId={item.id}
                 />
-                <span class="w-full truncate text-center text-[11px] text-textcolor">
+                <span class="truncate text-xs font-medium text-textcolor">
                   {item.name}
                 </span>
               </button>
@@ -309,84 +662,16 @@
           {/each}
         </div>
       {/if}
-    {:else}
-      <div class="flex flex-col gap-0.5">
-        {#each items as item (item.id)}
-          {#if item.type === "folder"}
-            {@const matchingChars = getMatchingFolderChars(item)}
-            {#if !normalizedQuery || matchingChars.length > 0}
-              {@const isOpen =
-                Boolean(normalizedQuery) || openListFolders.includes(item.id)}
-              <button
-                type="button"
-                onclick={() => toggleListFolder(item.id)}
-                oncontextmenu={(event) => onFolderMenu(event, item)}
-                class="flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-medium text-textcolor2 hover:text-textcolor hover:bg-selected/40 transition-colors cursor-pointer w-full text-left {folderColorClass(item.color)}"
-              >
-                {#if isOpen}
-                  <ChevronDownIcon size={14} class="shrink-0" />
-                {:else}
-                  <ChevronRightIcon size={14} class="shrink-0" />
-                {/if}
-                <FolderIcon size={14} class="shrink-0" />
-                <span class="truncate flex-1">{item.name}</span>
-                <span class="text-[11px] opacity-70 shrink-0">
-                  {matchingChars.length}
-                </span>
-              </button>
-              {#if isOpen}
-                <div class="flex flex-col gap-0.5 pl-3 ml-3 border-l border-darkborderc/50 my-0.5">
-                  {#each matchingChars as char (char.id)}
-                    <button
-                      type="button"
-                      onclick={() => onSelectCharacter(char.index)}
-                      onpointerenter={onPreload}
-                      class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg border transition-colors cursor-pointer w-full text-left min-w-0"
-                      class:bg-selected={selectedCharIndex === char.index}
-                      class:border-selected={selectedCharIndex === char.index}
-                      class:border-transparent={selectedCharIndex !== char.index}
-                      class:hover:bg-selected={selectedCharIndex !== char.index}
-                    >
-                      <SidebarAvatar
-                        rounded={iconRounded}
-                        src={char.img ? () => getThumbnail(char.img) : ""}
-                        name={char.name}
-                        size="32"
-                        chaId={char.id}
-                      />
-                      <span class="truncate text-xs font-medium text-textcolor">
-                        {char.name}
-                      </span>
-                    </button>
-                  {/each}
-                </div>
-              {/if}
-            {/if}
-          {:else if !normalizedQuery || item.name.toLowerCase().includes(normalizedQuery)}
-            <button
-              type="button"
-              onclick={() => onSelectCharacter(item.index)}
-              onpointerenter={onPreload}
-              class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg border transition-colors cursor-pointer w-full text-left min-w-0"
-              class:bg-selected={selectedCharIndex === item.index}
-              class:border-selected={selectedCharIndex === item.index}
-              class:border-transparent={selectedCharIndex !== item.index}
-              class:hover:bg-selected={selectedCharIndex !== item.index}
-            >
-              <SidebarAvatar
-                rounded={iconRounded}
-                src={item.img ? () => getThumbnail(item.img) : ""}
-                name={item.name}
-                size="32"
-                chaId={item.id}
-              />
-              <span class="truncate text-xs font-medium text-textcolor">
-                {item.name}
-              </span>
-            </button>
-          {/if}
-        {/each}
-      </div>
-    {/if}
-  </div>
+    </div>
+  {/key}
 </div>
+
+<style>
+  :global(.rs-char-sort-ghost) {
+    opacity: 0.35;
+  }
+
+  :global(.rs-char-sort-chosen) {
+    background-color: var(--risu-theme-selected);
+  }
+</style>

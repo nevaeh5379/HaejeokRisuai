@@ -19,7 +19,11 @@
     RoomIdStore,
   } from "src/ts/sync/multiuserState";
   import { btwRuntime } from "src/ts/process/btw/btwRuntime.svelte";
-  import { Order } from "../../../ts/sidebar/order";
+  import {
+    Order,
+    type DragItem,
+    type DropPosition,
+  } from "../../../ts/sidebar/order";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -118,6 +122,20 @@
       structuredClone($state.snapshot(characterOrder)),
     );
     await checkCharOrder();
+  }
+
+  /**
+   * Moves a character or folder within `characterOrder` and persists the change.
+   * `characterOrder` 내에서 캐릭터나 폴더의 위치를 이동하고 변경 사항을 저장함.
+   *
+   * @param source - Dragged character or folder descriptor. 드래그한 캐릭터 또는 폴더 정보.
+   * @param target - Destination drop position. 드롭할 대상 위치.
+   */
+  function moveCharacterOrder(source: DragItem, target: DropPosition): void {
+    if (order.move(source, target)) {
+      charImages = buildSidebarItems(characterItems, characterOrder);
+      void persistCharacterOrder();
+    }
   }
 
   /**
@@ -328,6 +346,7 @@
           void addNewCharacter();
         }}
         onFolderMenu={openFolderMenu}
+        onMoveItem={moveCharacterOrder}
       />
     {:else if $selectedCharID < 0}
       <div class="flex-1 min-h-0 overflow-y-auto">
