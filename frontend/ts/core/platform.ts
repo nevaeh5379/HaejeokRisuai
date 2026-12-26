@@ -272,6 +272,17 @@ export async function getDetailedOSLabel(): Promise<string> {
   return joinOSLabel(osName, browserVersion ?? getUserAgentOSVersion(osName));
 }
 
+/**
+ * Checks whether the current host OS is macOS (either Tauri macOS or browser on macOS).
+ * 현재 호스트 운영체제가 macOS인지 확인합니다(Tauri macOS 또는 macOS 브라우저).
+ *
+ * @returns `true` on macOS. macOS이면 `true`.
+ */
+export function isMacOS(): boolean {
+  if (isTauriMacOS) return true;
+  return getBrowserOSName() === "macOS";
+}
+
 export const isInStandaloneMode: boolean =
   typeof window !== "undefined"
     ? window.matchMedia("(display-mode: standalone)").matches ||

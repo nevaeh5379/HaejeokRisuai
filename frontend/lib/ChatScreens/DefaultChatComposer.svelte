@@ -75,6 +75,8 @@
   }: Props = $props();
 
   let toggleStickers = $state(false);
+  let inputFileDropActive = $state(false);
+  let inputFileDropDepth = 0;
   let inputHeight = $state("44px");
   let spinnerSize = $derived(Math.floor((parseInt(inputHeight) || 44) * 0.8));
   let inputEle: HTMLTextAreaElement | undefined = $state();
@@ -235,6 +237,77 @@
     messageInput = updated.input;
     fileInput = updated.files;
     updateInputSizeAll();
+  }
+
+  /**
+   * Checks whether a drag event carries media files suitable for chat attachment.
+   * 드래그 이벤트에 채팅 첨부 가능한 미디어 파일이 포함되어 있는지 확인합니다.
+   *
+   * @param event - Drag event. 드래그 이벤트.
+   * @returns `true` if the payload contains files. 파일이 포함되어 있으면 `true`.
+   */
+  function hasDraggedFiles(event: DragEvent): boolean {
+    const types = event.dataTransfer?.types;
+    return Boolean(types && Array.from(types).includes("Files"));
+  }
+
+  function isChatMediaFile(file: File): boolean {
+    if (
+      file.type.startsWith("image/") ||
+      file.type.startsWith("audio/") ||
+      file.type.startsWith("video/")
+    ) {
+      return true;
+    }
+    const ext = file.name.split(".").at(-1)?.toLowerCase() ?? "";
+    return [
+      "jpg",
+      "jpeg",
+      "png",
+      "webp",
+      "gif",
+      "avif",
+      "wav",
+      "mp3",
+      "ogg",
+      "flac",
+      "mp4",
+      "webm",
+      "mpeg",
+      "avi",
+    ].includes(ext);
+  }
+
+  function handleComposerDragEnter(event: DragEvent): void {
+    if (!hasDraggedFiles(event)) return;
+    inputFileDropDepth += 1;
+    inputFileDropActive = true;
+  }
+
+  function handleComposerDragOver(event: DragEvent): void {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+  }
+
+  function handleComposerDragLeave(event: DragEvent): void {
+    if (!hasDraggedFiles(event)) return;
+    inputFileDropDepth = Math.max(0, inputFileDropDepth - 1);
+    if (inputFileDropDepth === 0) inputFileDropActive = false;
+  }
+
+  function handleComposerDrop(event: DragEvent): void {
+    inputFileDropDepth = 0;
+    inputFileDropActive = false;
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length === 0) return;
+    const mediaFiles = files.filter(isChatMediaFile);
+    // Let non-media drops (e.g. .charx/.risum) bubble up to the app-level importer.
+    if (mediaFiles.length === 0 || mediaFiles.length !== files.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    for (const file of mediaFiles) {
+      void handlePastedImage(file);
+    }
   }
 
   /**
@@ -422,7 +495,16 @@
       aria-hidden="true"
     ></div>
   {/if}
-  <div class="flex items-stretch w-full rs-chat-input-row">
+  <div
+    class="flex items-stretch w-full rs-chat-input-row"
+    class:ring-2={inputFileDropActive}
+    class:ring-blue-500={inputFileDropActive}
+    role="region"
+    ondragenter={handleComposerDragEnter}
+    ondragover={handleComposerDragOver}
+    ondragleave={handleComposerDragLeave}
+    ondrop={handleComposerDrop}
+  >
     {#if settings.useChatSticker && !isGroupCharacterLike(currentCharacter)}
       <button
         type="button"
