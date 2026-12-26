@@ -15,7 +15,7 @@ import type {
   SyncOptions,
   SyncProgressCallback,
 } from "./relationalRows.ts";
-import { pluginMetadataSchema } from "./domainSchemas.ts";
+import { pluginExtensionSchema } from "./domainSchemas.ts";
 import { pluginApiVersion } from "./relationalRows.ts";
 import {
   createSqlStorageHelpers,
@@ -597,27 +597,17 @@ function rebuildPluginRecords(
     records.map((row) => ({ key: row.plugin_id })),
     valueRows,
   );
-  return records.map((row) => {
-    const rawExtension = extension[row.plugin_id];
-    if (
-      !rawExtension ||
-      typeof rawExtension !== "object" ||
-      Array.isArray(rawExtension)
-    ) {
-      throw new Error(`Invalid plugin extension payload: ${row.plugin_id}`);
-    }
-    return pluginMetadataSchema.parse({
-      ...rawExtension,
-      id: row.plugin_id,
-      position: Number(row.position),
-      name: row.name,
-      displayName: row.display_name ?? undefined,
-      version: pluginApiVersion(row.api_version),
-      versionOfPlugin: row.plugin_version ?? undefined,
-      updateURL: row.update_url ?? undefined,
-      enabled: Boolean(row.enabled),
-    });
-  });
+  return records.map((row) => ({
+    ...pluginExtensionSchema.parse(extension[row.plugin_id]),
+    id: row.plugin_id,
+    position: Number(row.position),
+    name: row.name,
+    displayName: row.display_name ?? undefined,
+    version: pluginApiVersion(row.api_version),
+    versionOfPlugin: row.plugin_version ?? undefined,
+    updateURL: row.update_url ?? undefined,
+    enabled: Boolean(row.enabled),
+  }));
 }
 
 /** Pattern the database explorer accepts for table and column names. */

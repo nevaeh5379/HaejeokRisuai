@@ -78,12 +78,7 @@ export const normalizedPersonaSchema = z.looseObject({
   id: z.string(),
 });
 
-/** Concrete metadata shape persisted for one plugin record. */
-export const pluginMetadataSchema = z.looseObject({
-  id: z.string(),
-  position: z.number(),
-  name: z.string().catch(""),
-  displayName: z.string().optional(),
+const pluginExtensionShape = {
   arguments: z
     .record(
       z.string(),
@@ -93,9 +88,6 @@ export const pluginMetadataSchema = z.looseObject({
   realArg: z
     .record(z.string(), z.union([z.number(), z.string()]))
     .catch(() => ({})),
-  version: z
-    .union([z.literal(1), z.literal(2), z.literal("2.1"), z.literal("3.0")])
-    .optional(),
   customLink: z
     .array(
       z.looseObject({
@@ -107,10 +99,25 @@ export const pluginMetadataSchema = z.looseObject({
   argMeta: z
     .record(z.string(), z.record(z.string(), z.string()))
     .catch(() => ({})),
+  allowedIPC: z.array(z.string()).optional(),
+};
+
+/** Extension payload stored in `system__plugin_values` for one plugin record. */
+export const pluginExtensionSchema = z.looseObject(pluginExtensionShape);
+
+/** Concrete metadata shape persisted for one plugin record. */
+export const pluginMetadataSchema = z.looseObject({
+  id: z.string(),
+  position: z.number(),
+  name: z.string().catch(""),
+  displayName: z.string().optional(),
+  version: z
+    .union([z.literal(1), z.literal(2), z.literal("2.1"), z.literal("3.0")])
+    .optional(),
   versionOfPlugin: z.string().optional(),
   updateURL: z.string().optional(),
   enabled: z.boolean().optional(),
-  allowedIPC: z.array(z.string()).optional(),
+  ...pluginExtensionShape,
 });
 
 /** Message payload stored inside chat or branch records. */

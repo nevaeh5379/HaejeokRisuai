@@ -85,9 +85,7 @@ describe("SQLite plugin record hydration with null extension fields", () => {
       "plug-invalid-root",
       `('plug-invalid-root', 0, NULL, NULL, NULL, NULL, 'null', NULL, NULL, NULL, NULL)`,
       async (storage) => {
-        await expect(storage.plugin.loadAll()).rejects.toThrow(
-          /Invalid plugin extension payload: plug-invalid-root/,
-        );
+        await expect(storage.plugin.loadAll()).rejects.toThrow(/object/i);
       },
     );
   });
