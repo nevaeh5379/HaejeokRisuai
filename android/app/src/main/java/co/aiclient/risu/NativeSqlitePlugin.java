@@ -574,7 +574,7 @@ public class NativeSqlitePlugin extends Plugin {
                         writeCursorRows(writer, index,
                             wrapQueryRange(innerSql, emitted[0], badRow - emitted[0]), bind, emitted);
                     }
-                    SqlStatement direct = directRelationalNodeQuery(innerSql, bind, badRow);
+                    SqlStatement direct = directRelationalNodeQuery(innerSql, bind, badRow, columns);
                     writeOversizedRow(writer, index, direct == null ? innerSql : direct.sql,
                         direct == null ? bind : direct.bind, columns, direct == null ? badRow : 0);
                     emitted[0]++;
@@ -649,7 +649,7 @@ public class NativeSqlitePlugin extends Plugin {
         offset += completed;
         count -= completed;
         if (count == 1) {
-            SqlStatement direct = directRelationalNodeQuery(innerSql, bind, offset);
+            SqlStatement direct = directRelationalNodeQuery(innerSql, bind, offset, columns);
             writeOversizedRow(writer, queryIndex, direct == null ? innerSql : direct.sql,
                 direct == null ? bind : direct.bind, columns, direct == null ? offset : 0);
             emitted[0]++;
@@ -661,17 +661,22 @@ public class NativeSqlitePlugin extends Plugin {
     }
 
     /**
-     * loadNodeValue() reads one relational-node table ordered by node_id. When
-     * one TEXT/BLOB cell is larger than CursorWindow, resolving it again through
-     * the original subquery + OFFSET repeats the same ordered scan for every
-     * chunk. Relational nodes already have a composite primary key, so resolve
-     * the offending node_id once and chunk that exact row by PK instead.
+     * Resolves an oversized row in either a relational-schema-v3 value table
+     * (`system__setting_values`, `system__module_values`, `system__plugin_values`)
+     * or a legacy extension-node table to a single composite primary-key lookup
+     * so `writeOversizedColumn` does not repeat the full ordered scan + OFFSET
+     * for every 256 KiB chunk.
      */
     private SqlStatement directRelationalNodeQuery(
         String innerSql,
         List<Object> bind,
-        long rowOffset
+        long rowOffset,
+        String[] columns
     ) {
+        String[] v3Table = matchV3ValueTable(innerSql);
+        if (v3Table != null) {
+            return resolveV3ValueTableQuery(innerSql, bind, rowOffset, columns, v3Table[0], v3Table[1]);
+        }
         if (bind == null || bind.isEmpty() || !innerSql.contains("ORDER BY node_id")) {
             return null;
         }
@@ -758,6 +763,85 @@ public class NativeSqlitePlugin extends Plugin {
             "value_type, text_value, encoded_text_value, number_value, boolean_value FROM " +
             "message_extension_nodes WHERE chat_id = ? AND message_id = ? AND node_id = ?";
         return new SqlStatement(directSql, directBind);
+    }
+
+    static String[] matchV3ValueTable(String sql) {
+        if (sql == null) return null;
+        if (mentionsFromTable(sql, "system__plugin_values")) {
+            return new String[] { "system__plugin_values", "plugin_id" };
+        }
+        if (mentionsFromTable(sql, "system__setting_values")) {
+            return new String[] { "system__setting_values", "setting_key" };
+        }
+        if (mentionsFromTable(sql, "system__module_values")) {
+            return new String[] { "system__module_values", "module_id" };
+        }
+        return null;
+    }
+
+    private static boolean mentionsFromTable(String sql, String table) {
+        return sql.contains("FROM " + table)
+            || sql.contains("FROM \"" + table + "\"")
+            || sql.contains("from " + table)
+            || sql.contains("from \"" + table + "\"");
+    }
+
+    static String findV3OwnerResultColumn(String ownerColumn, String[] columns) {
+        if (columns == null) return null;
+        boolean hasNodeId = false;
+        String ownerResultColumn = null;
+        for (String col : columns) {
+            if ("node_id".equals(col)) hasNodeId = true;
+            if (ownerColumn.equals(col) || "setting_key".equals(col)) {
+                ownerResultColumn = col;
+            }
+        }
+        return hasNodeId ? ownerResultColumn : null;
+    }
+
+    static String buildDirectV3ValueSelect(String table, String ownerColumn, String[] columns) {
+        StringBuilder sb = new StringBuilder("SELECT ");
+        for (int index = 0; index < columns.length; index++) {
+            if (index > 0) sb.append(", ");
+            String col = columns[index];
+            if ("setting_key".equals(col) && !"setting_key".equals(ownerColumn)) {
+                sb.append(quoteIdentifier(ownerColumn)).append(" AS ").append(quoteIdentifier("setting_key"));
+            } else {
+                sb.append(quoteIdentifier(col));
+            }
+        }
+        sb.append(" FROM ").append(quoteIdentifier(table))
+            .append(" WHERE ").append(quoteIdentifier(ownerColumn)).append(" = ? AND \"node_id\" = ?");
+        return sb.toString();
+    }
+
+    private SqlStatement resolveV3ValueTableQuery(
+        String innerSql,
+        List<Object> bind,
+        long rowOffset,
+        String[] columns,
+        String table,
+        String ownerColumn
+    ) {
+        String ownerResultColumn = findV3OwnerResultColumn(ownerColumn, columns);
+        if (ownerResultColumn == null) return null;
+
+        String lookupSql =
+            "SELECT " + quoteIdentifier(ownerResultColumn) + " AS o, \"node_id\" AS n FROM (" +
+            innerSql + ") AS risu_pk LIMIT 1 OFFSET " + rowOffset;
+        Object ownerValue;
+        Object nodeId;
+        try (Cursor cursor = queryCursor(lookupSql, bind == null ? new ArrayList<>() : bind)) {
+            if (!cursor.moveToFirst()) return null;
+            ownerValue = readCursorValue(cursor, 0);
+            nodeId = readCursorValue(cursor, 1);
+        }
+        if (!(ownerValue instanceof String) || !(nodeId instanceof Number)) return null;
+
+        List<Object> directBind = new ArrayList<>();
+        directBind.add(ownerValue);
+        directBind.add(((Number) nodeId).longValue());
+        return new SqlStatement(buildDirectV3ValueSelect(table, ownerColumn, columns), directBind);
     }
 
     private void writeOversizedRow(
@@ -967,7 +1051,7 @@ public class NativeSqlitePlugin extends Plugin {
 
     private static String queryDiagnosticSuffix(String sql, List<Object> bind) {
         if (
-            sql.contains("setting_extension_nodes") &&
+            (sql.contains("setting_extension_nodes") || sql.contains("system__setting_values")) &&
             bind != null &&
             !bind.isEmpty() &&
             bind.get(0) instanceof String
