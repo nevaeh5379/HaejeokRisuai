@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { PluginMetadata } from "@risuai/protocol/domain/pluginTypes.ts";
-import { loadPluginRecords } from "src/ts/plugins/apiV3/host/data.svelte";
+import { loadPluginRecords } from "src/ts/plugins/apiV3/host/pluginRecords";
 import {
   getSqlStorage,
   setSqlStorageForTesting,

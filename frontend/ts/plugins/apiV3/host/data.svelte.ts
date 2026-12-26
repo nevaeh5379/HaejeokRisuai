@@ -176,7 +176,6 @@ export async function savePluginCharacters(
   });
   await characterCollectionSync.syncAll(values);
 }
-export { loadPluginRecords };
 /**
  * Loads every installed module as a legacy object straight from SQL storage.
  * The plugin database keeps its historical "all modules" semantics even though

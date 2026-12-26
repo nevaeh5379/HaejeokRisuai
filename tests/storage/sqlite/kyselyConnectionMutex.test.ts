@@ -111,15 +111,13 @@ describe("SqliteExecutorDriver connection mutex and sequential snapshot", () => 
       metrics.maxConcurrentTransactions = 0;
       metrics.rootReadsDuringTransaction = 0;
 
-      const [snapshot, plugins, writeA, writeB] = await Promise.all([
+      const [snapshot, plugins] = await Promise.all([
         storage.exportSnapshot(),
         storage.plugin.loadAll(),
         storage.pluginCustomStorage.set("k1", "v1"),
         storage.pluginCustomStorage.set("k2", "v2"),
       ]);
 
-      void writeA;
-      void writeB;
       expect(snapshot?.database?.characters?.length).toBe(1);
       expect(snapshot?.database?.characters?.[0]?.chaId).toBe(char.id);
       expect(plugins.map((p) => p.name)).toEqual(["Alpha"]);

@@ -402,12 +402,12 @@ class ConnectionMutex {
    * Acquires exclusive ownership of the connection, queuing behind prior holders.
    * 이전 보유자 뒤에 대기한 뒤 커넥션의 독점 소유권을 획득한다.
    */
-  async lock(): Promise<void> {
+  lock(): Promise<void> {
     if (!this.locked) {
       this.locked = true;
-      return;
+      return Promise.resolve();
     }
-    await new Promise<void>((resolve) => {
+    return new Promise<void>((resolve) => {
       this.waiters.push(resolve);
     });
   }
