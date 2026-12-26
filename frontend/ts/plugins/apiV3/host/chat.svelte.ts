@@ -1,6 +1,8 @@
 import { toLegacyLorebook } from "../../legacyObjects";
+import { getCachedChatOrder } from "../../legacyStorageBridge";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { onStorageChanged } from "src/ts/storage/sql/storageEvents.svelte";
 import { v4 } from "uuid";
 import {
   risuChatParser,
@@ -12,7 +14,10 @@ import { getModelInfo } from "src/ts/model/modellist";
 import { getModuleLorebooks } from "src/ts/process/modules/modules";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
-import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
+import {
+  CHARACTER_KEYS,
+  type CharacterFields,
+} from "@risuai/protocol/domain/character.ts";
 import { getLogger } from "@logtape/logtape";
 
 const logger = getLogger(["haejeok", "plugin", "api"]);
@@ -45,6 +50,56 @@ const CHARACTER_READ_KEYS = toNonEmptyKeyTuple(
   CHARACTER_KEYS[0],
   ...CHARACTER_KEYS.slice(1),
 );
+
+const PARSE_CHAR_CACHE_DOMAINS = ["character", "lorebook", "script"] as const;
+let cachedParseChar: { chaId: string; fields: CharacterFields } | null = null;
+let parseCharCacheGeneration = 0;
+let parseCharCacheUnsubscribers: Array<() => void> = [];
+
+/**
+ * Clears the single-entry character fields cache used by `parseRisuChat` and
+ * detaches its storage invalidation listeners.
+ * `parseRisuChat`가 사용하는 단일 캐릭터 필드 캐시를 비우고 저장소 무효화
+ * 리스너 구독을 해제함.
+ */
+function invalidateParseCharCache(): void {
+  parseCharCacheGeneration += 1;
+  cachedParseChar = null;
+  for (const unsubscribe of parseCharCacheUnsubscribers) {
+    unsubscribe();
+  }
+  parseCharCacheUnsubscribers = [];
+}
+
+/**
+ * Loads character fields for `parseRisuChat`, reusing a single-entry cache
+ * invalidated synchronously on character, lorebook, or script mutations.
+ * `parseRisuChat`용 캐릭터 필드를 불러오며, 캐릭터·로어북·스크립트 변경 시
+ * 동기적으로 무효화되는 단일 항목 캐시를 재사용함.
+ *
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @param chaId - Active character ID. 활성 캐릭터 ID.
+ * @returns Character fields for parsing. 파싱에 사용할 캐릭터 필드.
+ */
+async function loadParseCharacterFields(
+  sql: ISqlStorage,
+  chaId: string,
+): Promise<CharacterFields> {
+  if (cachedParseChar && cachedParseChar.chaId === chaId) {
+    return cachedParseChar.fields;
+  }
+  if (parseCharCacheUnsubscribers.length === 0) {
+    parseCharCacheUnsubscribers = PARSE_CHAR_CACHE_DOMAINS.map((domain) =>
+      onStorageChanged(domain, invalidateParseCharCache),
+    );
+  }
+  const capturedGeneration = parseCharCacheGeneration;
+  const fields = await sql.character.read(chaId, ...CHARACTER_READ_KEYS);
+  if (capturedGeneration === parseCharCacheGeneration) {
+    cachedParseChar = { chaId, fields };
+  }
+  return fields;
+}
 
 /**
  * Resolves the active character and chat for a parse request.
@@ -149,16 +204,21 @@ export const pluginChat = {
     logger.debug("parsing risu chat");
     const { chaId, chatId } = resolveParseTarget();
     const sql = await getSqlStorage();
-    const [char, , messages] = await Promise.all([
-      sql.character.read(chaId, ...CHARACTER_READ_KEYS),
-      sql.chat.read(chatId, "id"),
-      sql.message.list(chatId, { mode: "full" }),
+    const [char, chatOrder, page] = await Promise.all([
+      loadParseCharacterFields(sql, chaId),
+      getCachedChatOrder(chaId),
+      options?.messageIndex === undefined || options.messageIndex === -1
+        ? undefined
+        : sql.message.page(chatId, undefined, 1),
     ]);
+    if (!chatOrder.includes(chatId)) {
+      await sql.chat.read(chatId, "id");
+    }
     const chatTarget = {
       characterId: chaId,
       chatId,
     };
-    const chatID = resolveMessageIndex(options, messages.length);
+    const chatID = resolveMessageIndex(options, page?.total ?? 0);
     const cbsConditions = buildCbsConditions(options);
     const parsed = risuChatParser(text, {
       chara: char,

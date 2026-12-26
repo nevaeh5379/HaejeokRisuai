@@ -288,6 +288,28 @@ export function notifyStorageChanged(...domains: StorageDomain[]): void {
 }
 
 /**
+ * Notifies cache-invalidation listeners synchronously for a single domain with
+ * an entity key (e.g. `chatId`), allowing listeners to perform targeted
+ * invalidation instead of flushing unrelated cached records.
+ * 단일 도메인에 엔티티 키(예: `chatId`)와 함께 캐시 무효화 리스너를 동기적으로
+ * 호출하여, 무관한 캐시 전체를 비우지 않고 대상 항목만 갱신할 수 있게 함.
+ *
+ * @param domain - Storage domain whose persisted state changed. 변경된 저장소 도메인.
+ * @param changedKey - Entity identifier within the domain. 도메인 내 변경된 엔티티 식별자.
+ */
+export function notifyDomainKeyChanged(
+  domain: StorageDomain,
+  changedKey: string,
+): void {
+  notifyDomainListenersSync(domain, changedKey);
+  if (batchDepth > 0) {
+    pendingBatchedDomains.add(domain);
+    return;
+  }
+  bumpDomainVersion(domain);
+}
+
+/**
  * Awaits each registered listener sequentially (keeping memory bounded on
  * low-RAM Android devices during realtime sync), then increments (or batches)
  * the reactive version counter for one or more storage domains.

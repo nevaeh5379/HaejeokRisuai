@@ -10,6 +10,7 @@ import { z } from "zod";
 import { beginSave } from "./saveActivity.svelte";
 import {
   notifyAllStorageChanged,
+  notifyDomainKeyChanged,
   notifySettingChanged,
   notifyStorageChanged,
   onStorageChanged,
@@ -68,7 +69,7 @@ async function runTrackedMutation<T>(
   domain: StorageDomain | readonly StorageDomain[],
   method: string,
   run: () => Promise<T>,
-  settingKey?: string,
+  changedKey?: string,
 ): Promise<T> {
   const finish = beginSave();
   try {
@@ -81,9 +82,11 @@ async function runTrackedMutation<T>(
     if (
       domains.length === 1 &&
       domains[0] === "setting" &&
-      settingKey !== undefined
+      changedKey !== undefined
     ) {
-      notifySettingChanged(settingKey);
+      notifySettingChanged(changedKey);
+    } else if (domains.length === 1 && changedKey !== undefined) {
+      notifyDomainKeyChanged(domains[0], changedKey);
     } else {
       notifyStorageChanged(...domains);
     }
@@ -344,7 +347,7 @@ function wrapChatDomain(chat: ISqlStorage["chat"]): ISqlStorage["chat"] {
         chat.create(characterId, name, position),
       ),
     update: (id, patch) =>
-      runTrackedMutation("chat", "update", () => chat.update(id, patch)),
+      runTrackedMutation("chat", "update", () => chat.update(id, patch), id),
     delete: (id) => runTrackedMutation("chat", "delete", () => chat.delete(id)),
     move: (id, position) =>
       runTrackedMutation("chat", "move", () => chat.move(id, position)),
@@ -553,10 +556,18 @@ function wrapRecordDomains(
     message: {
       ...message,
       save: (chatId, msg) =>
-        runTrackedMutation("message", "save", () => message.save(chatId, msg)),
+        runTrackedMutation(
+          "message",
+          "save",
+          () => message.save(chatId, msg),
+          chatId,
+        ),
       delete: (chatId, messageId) =>
-        runTrackedMutation("message", "delete", () =>
-          message.delete(chatId, messageId),
+        runTrackedMutation(
+          "message",
+          "delete",
+          () => message.delete(chatId, messageId),
+          chatId,
         ),
     },
   };

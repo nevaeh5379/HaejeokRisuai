@@ -59,6 +59,7 @@ export const callRootMessageSchema = z.object({
   reqId: z.string(),
   method: z.string(),
   args: z.array(z.unknown()).default([]),
+  snapshotKeys: z.array(z.string()).max(16).optional(),
 });
 
 export const callInstanceMessageSchema = z.object({
@@ -111,12 +112,24 @@ export interface InvokeCallbackMessage {
   args: ApiArgument[];
 }
 
+export type SnapshotCacheHit =
+  | { kind: "char"; key: string; chatPage: number }
+  | { kind: "chat"; key: string }
+  | { kind: "charChat"; key: string; chatIndex: number };
+
+export interface SnapshotCacheStore {
+  kind: "char" | "chat";
+  key: string;
+}
+
 export interface ResponseMessage {
   type: "RESPONSE";
   reqId: string;
   result?: unknown;
   error?: string;
   databaseSnapshot?: boolean;
+  snapshotHit?: SnapshotCacheHit;
+  snapshotStore?: SnapshotCacheStore;
 }
 
 export const execResultSchema = z.object({
