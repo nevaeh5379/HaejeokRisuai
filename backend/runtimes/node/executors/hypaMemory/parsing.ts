@@ -121,7 +121,8 @@ export function normalizeHypaModel(model: unknown): HypaModel {
     model === "ada" ||
     model === "openai3small" ||
     model === "openai3large" ||
-    model === "voyageContext3"
+    model === "voyageContext3" ||
+    model === "voyageContext4"
   ) {
     return model;
   }

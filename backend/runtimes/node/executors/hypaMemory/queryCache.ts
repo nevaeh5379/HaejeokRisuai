@@ -115,6 +115,9 @@ export function queryProviderFingerprint(config: HypaConfig): string {
   if (model === "voyageContext3") {
     return `voyageContext3:${secretFingerprint(config.voyageApiKey)}`;
   }
+  if (model === "voyageContext4") {
+    return `voyageContext4:dim2048:${secretFingerprint(config.voyageApiKey)}`;
+  }
   return `${model}:${secretFingerprint(config.supaMemoryKey)}`;
 }
 
