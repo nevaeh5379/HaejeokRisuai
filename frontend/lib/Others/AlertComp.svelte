@@ -56,7 +56,6 @@
   let showDetails = $state(false);
   let translatedStackTrace = $state("");
   let stackTraceTranslationState = $state<StackTraceTranslationUiState>("idle");
-  let stackTraceTranslationGeneration = 0;
   let stackTraceAbortController: AbortController | null = null;
   let persistedBranchGraphChat = $state<Chat | null>(null);
   let persistedBranchGraph = $state<SqlChatBranchGraphData | null>(null);
@@ -225,7 +224,6 @@
     void $alertStore.stackTrace;
     stackTraceAbortController?.abort();
     stackTraceAbortController = null;
-    stackTraceTranslationGeneration += 1;
     showDetails = false;
     translatedStackTrace = "";
     stackTraceTranslationState = "idle";
@@ -249,20 +247,10 @@
     }
   });
 
-  function isStaleTranslation(
-    controller: AbortController,
-    generation: number,
-  ): boolean {
-    return (
-      controller.signal.aborted || generation !== stackTraceTranslationGeneration
-    );
-  }
-
   async function loadTranslatedTrace(rawStackTrace: string) {
     if (stackTraceTranslationState !== "idle" || !rawStackTrace) {
       return;
     }
-    const generation = stackTraceTranslationGeneration;
     const controller = new AbortController();
     stackTraceAbortController = controller;
     stackTraceTranslationState = "translating";
@@ -271,13 +259,13 @@
         rawStackTrace,
         controller.signal,
       );
-      if (isStaleTranslation(controller, generation)) return;
+      if (controller.signal.aborted) return;
       if (result.status === "translated") {
         translatedStackTrace = result.stackTrace;
       }
       stackTraceTranslationState = result.status;
     } catch (e) {
-      if (isStaleTranslation(controller, generation)) return;
+      if (controller.signal.aborted) return;
       console.error("Failed to translate stack trace:", e);
       stackTraceTranslationState = "failed";
     } finally {

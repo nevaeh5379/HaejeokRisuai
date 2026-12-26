@@ -19,7 +19,6 @@ describe("translateStackTrace", () => {
     const result = await translateStackTrace("");
     expect(result).toEqual({
       stackTrace: "",
-      didTranslate: false,
       status: "not-applicable",
     });
   });
@@ -30,7 +29,6 @@ describe("translateStackTrace", () => {
 
     expect(result).toEqual({
       stackTrace: "TypeError: Failed to fetch",
-      didTranslate: false,
       status: "not-applicable",
     });
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -48,7 +46,6 @@ describe("translateStackTrace", () => {
 
     expect(result).toEqual({
       stackTrace: stack,
-      didTranslate: false,
       status: "failed",
     });
   });
@@ -68,7 +65,6 @@ describe("translateStackTrace", () => {
 
     expect(result).toEqual({
       stackTrace: stack,
-      didTranslate: false,
       status: "not-applicable",
     });
   });
@@ -99,7 +95,6 @@ describe("translateStackTrace cancellation", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(result).toEqual({
       stackTrace: stack,
-      didTranslate: false,
       status: "not-applicable",
     });
   });

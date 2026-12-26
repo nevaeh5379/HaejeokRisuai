@@ -21,7 +21,6 @@ export type StackTraceTranslationStatus =
 
 export interface StackTraceTranslationResult {
   stackTrace: string;
-  didTranslate: boolean;
   status: StackTraceTranslationStatus;
 }
 
@@ -245,17 +244,13 @@ export async function translateStackTrace(
   signal?: AbortSignal,
 ): Promise<StackTraceTranslationResult> {
   if (!stackTrace || signal?.aborted) {
-    return {
-      stackTrace: stackTrace || "",
-      didTranslate: false,
-      status: "not-applicable",
-    };
+    return { stackTrace: stackTrace || "", status: "not-applicable" };
   }
 
   const stackLines = stackTrace.split("\n");
   const urlsToFetch = collectMapUrls(stackLines);
   if (urlsToFetch.size === 0) {
-    return { stackTrace, didTranslate: false, status: "not-applicable" };
+    return { stackTrace, status: "not-applicable" };
   }
 
   const ctx: SourcemapFetchContext = {
@@ -277,17 +272,18 @@ export async function translateStackTrace(
   );
 
   if (signal?.aborted) {
-    return { stackTrace, didTranslate: false, status: "not-applicable" };
+    return { stackTrace, status: "not-applicable" };
   }
   if (translatedFrameCount === 0) {
-    const status = hasOriginalBundledFrames(stackLines)
-      ? "failed"
-      : "not-applicable";
-    return { stackTrace, didTranslate: false, status };
+    return {
+      stackTrace,
+      status: hasOriginalBundledFrames(stackLines)
+        ? "failed"
+        : "not-applicable",
+    };
   }
   return {
     stackTrace: lines.join("\n"),
-    didTranslate: true,
     status: "translated",
   };
 }
