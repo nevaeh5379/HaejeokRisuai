@@ -48,11 +48,13 @@
   );
   let lastSettingsSnapshot = "";
   let previousSettingsSnapshot: OtherBotSettingsState | null = null;
+  let pendingSettingsWrites = 0;
   let submenu = $state(-1);
   let submenuInitialized = $state(false);
 
   $effect(() => {
     if (settingsQuery.data == null) return;
+    if (pendingSettingsWrites > 0) return;
     const incoming = structuredClone($state.snapshot(settingsValues));
     if (incoming.NAIImgConfig.vibe_data && !incoming.NAIImgConfig.reference_strength_multiple) {
       incoming.NAIImgConfig.reference_strength_multiple = [0.7];
@@ -77,12 +79,17 @@
     lastSettingsSnapshot = serialized;
     previousSettingsSnapshot = structuredClone($state.snapshot(snapshot));
     if (!previous) return;
+    pendingSettingsWrites += 1;
     void (async () => {
-      const sql = await getSqlStorage();
-      for (const key of otherBotSettingKeys) {
-        if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
-          await sql.setting.set(key, snapshot[key]);
+      try {
+        const sql = await getSqlStorage();
+        for (const key of otherBotSettingKeys) {
+          if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
+            await sql.setting.set(key, snapshot[key]);
+          }
         }
+      } finally {
+        pendingSettingsWrites -= 1;
       }
     })();
   });
