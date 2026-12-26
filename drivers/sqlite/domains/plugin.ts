@@ -1,5 +1,6 @@
 import type {
   PluginMetadata,
+  PluginRecordWithScript,
   PluginScript,
 } from "../../../shared/protocol/domain/pluginTypes.ts";
 import type {
@@ -111,6 +112,31 @@ export class PluginStorage implements IPluginStorage {
     });
     const plugins = await pluginUtils.loadAllPlugins(this.ctx.db, options);
     pluginLog.debug("plugin.loadAll done", {
+      count: plugins.length,
+      ms: Date.now() - startedAt,
+    });
+    return plugins;
+  }
+
+  /**
+   * Loads all plugins together with their scripts in a single transaction.
+   * 단일 트랜잭션 안에서 모든 플러그인과 스크립트를 함께 로드한다.
+   *
+   * @param options - Optional filter options (`enabledOnly`). 선택적 필터 옵션(`enabledOnly`).
+   * @returns Ordered plugin metadata and script pairs. 정렬된 플러그인 메타데이터·스크립트 쌍 목록.
+   */
+  async loadAllWithScripts(
+    options?: PluginLoadOptions,
+  ): Promise<PluginRecordWithScript[]> {
+    const startedAt = Date.now();
+    pluginLog.debug("plugin.loadAllWithScripts start", {
+      enabledOnly: options?.enabledOnly ?? null,
+    });
+    const plugins = await pluginUtils.loadAllPluginsWithScripts(
+      this.ctx.db,
+      options,
+    );
+    pluginLog.debug("plugin.loadAllWithScripts done", {
       count: plugins.length,
       ms: Date.now() - startedAt,
     });

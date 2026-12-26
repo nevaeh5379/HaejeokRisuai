@@ -8,7 +8,6 @@ import { v4 } from "uuid";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import {
-  loadAllPluginSnapshots,
   loadCharacterSnapshot,
   loadChatSnapshot,
   saveCharacterSnapshot,
@@ -16,6 +15,7 @@ import {
 } from "../../legacyStorageBridge";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
+import { loadPluginRecords } from "./pluginRecords";
 import type {
   PresetFields,
   PresetUpdate,
@@ -39,7 +39,6 @@ import {
   toLegacyCharacterSnapshot,
   toLegacyChatSnapshot,
   toLegacyPersona,
-  toLegacyPlugin,
   fromLegacyCharacter,
   type LegacyCharacter,
 } from "../../legacyObjects";
@@ -176,20 +175,6 @@ export async function savePluginCharacters(
     count: values.length,
   });
   await characterCollectionSync.syncAll(values);
-}
-export async function loadPluginRecords(): Promise<RisuPlugin[]> {
-  logger.debug("loading plugin records");
-  const fromSnapshot = await loadAllPluginSnapshots();
-  if (fromSnapshot) return fromSnapshot;
-
-  const storage = await getSqlStorage();
-  const plugins = await storage.plugin.loadAll();
-  return await Promise.all(
-    plugins.map(async (plugin) => {
-      const loaded = await storage.plugin.script.load(plugin.id);
-      return toLegacyPlugin(plugin, loaded?.script ?? "");
-    }),
-  );
 }
 /**
  * Loads every installed module as a legacy object straight from SQL storage.

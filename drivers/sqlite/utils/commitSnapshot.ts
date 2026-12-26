@@ -33,136 +33,129 @@ function scalarSettingValue(row: {
 
 /** Settings, setting values and preset rows of the snapshot. */
 async function loadSnapshotCore(trx: Transaction<PostgresDatabase>) {
-  const [settingsRows, settingValueRows, botPresetRows] = await Promise.all([
-    trx.selectFrom("system.settings").selectAll().orderBy("key", "asc").execute(),
-    trx
-      .selectFrom("system.setting_values")
-      .selectAll()
-      .orderBy("setting_key", "asc")
-      .orderBy("node_id", "asc")
-      .execute(),
-    trx
-      .selectFrom("system.bot_presets")
-      .selectAll()
-      .orderBy("position", "asc")
-      .execute(),
-  ]);
+  const settingsRows = await trx
+    .selectFrom("system.settings")
+    .selectAll()
+    .orderBy("key", "asc")
+    .execute();
+  const settingValueRows = await trx
+    .selectFrom("system.setting_values")
+    .selectAll()
+    .orderBy("setting_key", "asc")
+    .orderBy("node_id", "asc")
+    .execute();
+  const botPresetRows = await trx
+    .selectFrom("system.bot_presets")
+    .selectAll()
+    .orderBy("position", "asc")
+    .execute();
   return { settingsRows, settingValueRows, botPresetRows };
 }
 
 /** Module records and value rows of the snapshot. */
 async function loadSnapshotModules(trx: Transaction<PostgresDatabase>) {
-  const [moduleRecords, moduleValues] = await Promise.all([
-    trx
-      .selectFrom("system.module_records")
-      .selectAll()
-      .orderBy("position", "asc")
-      .execute(),
-    trx
-      .selectFrom("system.module_values")
-      .select([
-        "module_id as setting_key",
-        "node_id",
-        "parent_node_id",
-        "member_key",
-        "encoded_member_key",
-        "position",
-        "value_type",
-        "text_value",
-        "encoded_text_value",
-        "number_value",
-        "boolean_value",
-      ])
-      .orderBy("module_id", "asc")
-      .orderBy("node_id", "asc")
-      .execute(),
-  ]);
+  const moduleRecords = await trx
+    .selectFrom("system.module_records")
+    .selectAll()
+    .orderBy("position", "asc")
+    .execute();
+  const moduleValues = await trx
+    .selectFrom("system.module_values")
+    .select([
+      "module_id as setting_key",
+      "node_id",
+      "parent_node_id",
+      "member_key",
+      "encoded_member_key",
+      "position",
+      "value_type",
+      "text_value",
+      "encoded_text_value",
+      "number_value",
+      "boolean_value",
+    ])
+    .orderBy("module_id", "asc")
+    .orderBy("node_id", "asc")
+    .execute();
   return { moduleRecords, moduleValues };
 }
 
 /** Plugin storage, records, values and scripts of the snapshot. */
 async function loadSnapshotPlugins(trx: Transaction<PostgresDatabase>) {
-  const [
-    pluginCustomStorageRows,
-    pluginRecords,
-    pluginValues,
-    pluginScripts,
-  ] = await Promise.all([
-    trx
-      .selectFrom("system.plugin_custom_storage")
-      .selectAll()
-      .orderBy("key", "asc")
-      .execute(),
-    trx
-      .selectFrom("system.plugin_records")
-      .selectAll()
-      .orderBy("position", "asc")
-      .execute(),
-    trx
-      .selectFrom("system.plugin_values")
-      .select([
-        "plugin_id as setting_key",
-        "node_id",
-        "parent_node_id",
-        "member_key",
-        "encoded_member_key",
-        "position",
-        "value_type",
-        "text_value",
-        "encoded_text_value",
-        "number_value",
-        "boolean_value",
-      ])
-      .orderBy("plugin_id", "asc")
-      .orderBy("node_id", "asc")
-      .execute(),
-    trx.selectFrom("system.plugin_scripts").selectAll().execute(),
-  ]);
+  const pluginCustomStorageRows = await trx
+    .selectFrom("system.plugin_custom_storage")
+    .selectAll()
+    .orderBy("key", "asc")
+    .execute();
+  const pluginRecords = await trx
+    .selectFrom("system.plugin_records")
+    .selectAll()
+    .orderBy("position", "asc")
+    .execute();
+  const pluginValues = await trx
+    .selectFrom("system.plugin_values")
+    .select([
+      "plugin_id as setting_key",
+      "node_id",
+      "parent_node_id",
+      "member_key",
+      "encoded_member_key",
+      "position",
+      "value_type",
+      "text_value",
+      "encoded_text_value",
+      "number_value",
+      "boolean_value",
+    ])
+    .orderBy("plugin_id", "asc")
+    .orderBy("node_id", "asc")
+    .execute();
+  const pluginScripts = await trx
+    .selectFrom("system.plugin_scripts")
+    .selectAll()
+    .execute();
   return { pluginCustomStorageRows, pluginRecords, pluginValues, pluginScripts };
 }
 
 /** Core character rows of the snapshot. */
 async function loadSnapshotCharacterCore(trx: Transaction<PostgresDatabase>) {
-  const [characters, charAttributes, charTags, charGreetings, charBiases, charEmotions] =
-    await Promise.all([
-      trx
-        .selectFrom("character.characters")
-        .selectAll()
-        .orderBy("position", "asc")
-        .orderBy("id", "asc")
-        .execute(),
-      trx
-        .selectFrom("character.attributes")
-        .selectAll()
-        .orderBy("character_id", "asc")
-        .orderBy("key", "asc")
-        .execute(),
-      trx
-        .selectFrom("character.tags")
-        .selectAll()
-        .orderBy("character_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-      trx
-        .selectFrom("character.greetings")
-        .selectAll()
-        .orderBy("character_id", "asc")
-        .orderBy("greeting_type", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-      trx
-        .selectFrom("character.biases")
-        .selectAll()
-        .orderBy("character_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-      trx
-        .selectFrom("character.emotions")
-        .selectAll()
-        .orderBy("character_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-    ]);
+  const characters = await trx
+    .selectFrom("character.characters")
+    .selectAll()
+    .orderBy("position", "asc")
+    .orderBy("id", "asc")
+    .execute();
+  const charAttributes = await trx
+    .selectFrom("character.attributes")
+    .selectAll()
+    .orderBy("character_id", "asc")
+    .orderBy("key", "asc")
+    .execute();
+  const charTags = await trx
+    .selectFrom("character.tags")
+    .selectAll()
+    .orderBy("character_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
+  const charGreetings = await trx
+    .selectFrom("character.greetings")
+    .selectAll()
+    .orderBy("character_id", "asc")
+    .orderBy("greeting_type", "asc")
+    .orderBy("position", "asc")
+    .execute();
+  const charBiases = await trx
+    .selectFrom("character.biases")
+    .selectAll()
+    .orderBy("character_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
+  const charEmotions = await trx
+    .selectFrom("character.emotions")
+    .selectAll()
+    .orderBy("character_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
   return { characters, charAttributes, charTags, charGreetings, charBiases, charEmotions };
 }
 
@@ -170,154 +163,149 @@ async function loadSnapshotCharacterCore(trx: Transaction<PostgresDatabase>) {
 async function loadSnapshotCharacterRelations(
   trx: Transaction<PostgresDatabase>,
 ) {
-  const [charModules, charGroupMembers, charChatFolders, charScripts, charSdData, charAssets, charLore] =
-    await Promise.all([
-      trx
-        .selectFrom("character.modules")
-        .selectAll()
-        .orderBy("character_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-      trx
-        .selectFrom("character.group_members")
-        .selectAll()
-        .orderBy("group_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-      trx
-        .selectFrom("character.chat_folders")
-        .selectAll()
-        .orderBy("character_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-      trx
-        .selectFrom("character.scripts")
-        .selectAll()
-        .orderBy("character_id", "asc")
-        .orderBy("script_kind", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-      trx
-        .selectFrom("character.sd_data")
-        .selectAll()
-        .orderBy("character_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-      trx
-        .selectFrom("character.assets")
-        .selectAll()
-        .orderBy("character_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-      trx
-        .selectFrom("character.lore_entries")
-        .selectAll()
-        .orderBy("character_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-    ]);
+  const charModules = await trx
+    .selectFrom("character.modules")
+    .selectAll()
+    .orderBy("character_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
+  const charGroupMembers = await trx
+    .selectFrom("character.group_members")
+    .selectAll()
+    .orderBy("group_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
+  const charChatFolders = await trx
+    .selectFrom("character.chat_folders")
+    .selectAll()
+    .orderBy("character_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
+  const charScripts = await trx
+    .selectFrom("character.scripts")
+    .selectAll()
+    .orderBy("character_id", "asc")
+    .orderBy("script_kind", "asc")
+    .orderBy("position", "asc")
+    .execute();
+  const charSdData = await trx
+    .selectFrom("character.sd_data")
+    .selectAll()
+    .orderBy("character_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
+  const charAssets = await trx
+    .selectFrom("character.assets")
+    .selectAll()
+    .orderBy("character_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
+  const charLore = await trx
+    .selectFrom("character.lore_entries")
+    .selectAll()
+    .orderBy("character_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
   return { charModules, charGroupMembers, charChatFolders, charScripts, charSdData, charAssets, charLore };
 }
 
 /** Core chat rows of the snapshot. */
 async function loadSnapshotChatCore(trx: Transaction<PostgresDatabase>) {
-  const [chats, chatAttributes, chatSuggestions, chatModules, chatScriptState, chatBookmarks] =
-    await Promise.all([
-      trx
-        .selectFrom("chat.chats")
-        .selectAll()
-        .orderBy("character_id", "asc")
-        .orderBy("position", "asc")
-        .orderBy("id", "asc")
-        .execute(),
-      trx
-        .selectFrom("chat.attributes")
-        .selectAll()
-        .orderBy("chat_id", "asc")
-        .orderBy("key", "asc")
-        .execute(),
-      trx
-        .selectFrom("chat.suggestions")
-        .selectAll()
-        .orderBy("chat_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-      trx
-        .selectFrom("chat.modules")
-        .selectAll()
-        .orderBy("chat_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-      trx
-        .selectFrom("chat.script_state")
-        .selectAll()
-        .orderBy("chat_id", "asc")
-        .orderBy("key", "asc")
-        .execute(),
-      trx
-        .selectFrom("chat.bookmarks")
-        .selectAll()
-        .orderBy("chat_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-    ]);
+  const chats = await trx
+    .selectFrom("chat.chats")
+    .selectAll()
+    .orderBy("character_id", "asc")
+    .orderBy("position", "asc")
+    .orderBy("id", "asc")
+    .execute();
+  const chatAttributes = await trx
+    .selectFrom("chat.attributes")
+    .selectAll()
+    .orderBy("chat_id", "asc")
+    .orderBy("key", "asc")
+    .execute();
+  const chatSuggestions = await trx
+    .selectFrom("chat.suggestions")
+    .selectAll()
+    .orderBy("chat_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
+  const chatModules = await trx
+    .selectFrom("chat.modules")
+    .selectAll()
+    .orderBy("chat_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
+  const chatScriptState = await trx
+    .selectFrom("chat.script_state")
+    .selectAll()
+    .orderBy("chat_id", "asc")
+    .orderBy("key", "asc")
+    .execute();
+  const chatBookmarks = await trx
+    .selectFrom("chat.bookmarks")
+    .selectAll()
+    .orderBy("chat_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
   return { chats, chatAttributes, chatSuggestions, chatModules, chatScriptState, chatBookmarks };
 }
 
 /** Memory and lore rows of the snapshot chats. */
 async function loadSnapshotChatRelations(trx: Transaction<PostgresDatabase>) {
-  const [chatMemory, chatLore] = await Promise.all([
-    trx
-      .selectFrom("chat.memory")
-      .selectAll()
-      .orderBy("chat_id", "asc")
-      .orderBy("memory_type", "asc")
-      .execute(),
-    trx
-      .selectFrom("chat.lore_entries")
-      .selectAll()
-      .orderBy("chat_id", "asc")
-      .orderBy("position", "asc")
-      .execute(),
-  ]);
+  const chatMemory = await trx
+    .selectFrom("chat.memory")
+    .selectAll()
+    .orderBy("chat_id", "asc")
+    .orderBy("memory_type", "asc")
+    .execute();
+  const chatLore = await trx
+    .selectFrom("chat.lore_entries")
+    .selectAll()
+    .orderBy("chat_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
   return { chatMemory, chatLore };
 }
 
 /** Message rows and their relations in the snapshot. */
 async function loadSnapshotMessages(trx: Transaction<PostgresDatabase>) {
-  const [messages, msgAttributes, msgGeneration, msgPromptInfo, msgPromptToggles, msgPromptItems] =
-    await Promise.all([
-      trx
-        .selectFrom("chat.messages")
-        .selectAll()
-        .orderBy("chat_id", "asc")
-        .orderBy("position", "asc")
-        .orderBy("id", "asc")
-        .execute(),
-      trx
-        .selectFrom("chat.message_attributes")
-        .selectAll()
-        .orderBy("chat_id", "asc")
-        .orderBy("message_id", "asc")
-        .orderBy("key", "asc")
-        .execute(),
-      trx.selectFrom("chat.message_generation").selectAll().execute(),
-      trx.selectFrom("chat.message_prompt_info").selectAll().execute(),
-      trx
-        .selectFrom("chat.message_prompt_toggles")
-        .selectAll()
-        .orderBy("chat_id", "asc")
-        .orderBy("message_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-      trx
-        .selectFrom("chat.message_prompt_items")
-        .selectAll()
-        .orderBy("chat_id", "asc")
-        .orderBy("message_id", "asc")
-        .orderBy("position", "asc")
-        .execute(),
-    ]);
+  const messages = await trx
+    .selectFrom("chat.messages")
+    .selectAll()
+    .orderBy("chat_id", "asc")
+    .orderBy("position", "asc")
+    .orderBy("id", "asc")
+    .execute();
+  const msgAttributes = await trx
+    .selectFrom("chat.message_attributes")
+    .selectAll()
+    .orderBy("chat_id", "asc")
+    .orderBy("message_id", "asc")
+    .orderBy("key", "asc")
+    .execute();
+  const msgGeneration = await trx
+    .selectFrom("chat.message_generation")
+    .selectAll()
+    .execute();
+  const msgPromptInfo = await trx
+    .selectFrom("chat.message_prompt_info")
+    .selectAll()
+    .execute();
+  const msgPromptToggles = await trx
+    .selectFrom("chat.message_prompt_toggles")
+    .selectAll()
+    .orderBy("chat_id", "asc")
+    .orderBy("message_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
+  const msgPromptItems = await trx
+    .selectFrom("chat.message_prompt_items")
+    .selectAll()
+    .orderBy("chat_id", "asc")
+    .orderBy("message_id", "asc")
+    .orderBy("position", "asc")
+    .execute();
   return { messages, msgAttributes, msgGeneration, msgPromptInfo, msgPromptToggles, msgPromptItems };
 }
 
@@ -489,17 +477,18 @@ export async function exportDatabaseSnapshot(
       return { revision, database: null };
     }
 
-    const [core, modules, plugins, charCore, charRelations, chatCore, chatRelations, messageRows] =
-      await Promise.all([
-        loadSnapshotCore(trx),
-        loadSnapshotModules(trx),
-        loadSnapshotPlugins(trx),
-        loadSnapshotCharacterCore(trx),
-        loadSnapshotCharacterRelations(trx),
-        loadSnapshotChatCore(trx),
-        loadSnapshotChatRelations(trx),
-        loadSnapshotMessages(trx),
-      ]);
+    // Run snapshot reads sequentially on SQLite's single connection so Android
+    // never opens 36 concurrent NativeSqlite query pipes and threads at once.
+    // Android에서 36개의 NativeSqlite 쿼리 파이프와 스레드를 동시에 열지 않도록
+    // 스냅샷 읽기를 SQLite 단일 커넥션에서 순차적으로 실행한다.
+    const core = await loadSnapshotCore(trx);
+    const modules = await loadSnapshotModules(trx);
+    const plugins = await loadSnapshotPlugins(trx);
+    const charCore = await loadSnapshotCharacterCore(trx);
+    const charRelations = await loadSnapshotCharacterRelations(trx);
+    const chatCore = await loadSnapshotChatCore(trx);
+    const chatRelations = await loadSnapshotChatRelations(trx);
+    const messageRows = await loadSnapshotMessages(trx);
 
     const database: JsonObject = {};
     mergeScalarSettings(database, core.settingsRows, core.settingValueRows);
