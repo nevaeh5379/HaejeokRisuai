@@ -61,7 +61,13 @@ All runtime schema validation must be unified on **`zod`** (`import { z } from "
 - If an external object does not yet have a defined specification, define a concrete domain Zod schema for it rather than reading fields ad hoc.
 - Once data crosses a boundary, pass concrete typed domain values (`z.infer<typeof ...>` or domain interfaces) through internal code with **zero redundant runtime re-validation**.
 - When internal function signatures do not match typed SQL/Kysely rows or internal objects, **align the TypeScript signatures** instead of inserting runtime parsers (e.g., do not re-parse Kysely `SELECT` rows or scatter `objectProperty` / `parseJsonObject` across internal functions).
+- Never replace `parseJsonObject(...) ?? {}` or similar helpers with hand-written runtime guards (`if (!x || typeof x !== "object" || Array.isArray(x))`); validate boundary payloads directly with a declarative Zod schema (e.g., `z.looseObject` / `z.object`) instead, and do not re-validate already-typed SQL columns.
 - Never recursively walk or deep-clone huge JSON payloads (such as local backups) just to satisfy a type check; keep 4GB Android memory and stack limits in mind.
+- Extract shared row-mapping and validation helpers into `drivers/common/` instead of duplicating identical blocks across SQLite and PostgreSQL drivers (SonarCloud requires ≤ 3% duplication on new code).
+
+## Fail-Fast Validation (No Silent Fallbacks)
+- **Do not swallow invalid data or `null` with `.catch(...)` or silent fallbacks** (e.g., `.catch(undefined)`, `?? {}`, or catch-log-and-fallback). If an unexpected `null` or wrong type appears, let `ZodError` fail fast so the root cause can be identified and fixed rather than masked.
+- Never add `.catch(...)` to schemas shared across read and write boundaries; doing so silently strips or mutates malformed payloads instead of rejecting them.
 
 ## Forbidden Type-Bypass Tricks
 Never use workarounds that silence ESLint/TypeScript while providing no real type safety:
