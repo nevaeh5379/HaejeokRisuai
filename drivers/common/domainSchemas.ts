@@ -110,7 +110,7 @@ export const pluginMetadataSchema = z.looseObject({
   versionOfPlugin: z.string().optional(),
   updateURL: z.string().optional(),
   enabled: z.boolean().optional(),
-  allowedIPC: z.array(z.string()).optional().catch(undefined),
+  allowedIPC: z.array(z.string()).optional(),
 });
 
 /** Message payload stored inside chat or branch records. */
