@@ -23,6 +23,7 @@ import type { ModuleFields } from "../../../shared/protocol/domain/module.ts";
 import type { PersonaFields } from "../../../shared/protocol/domain/persona.ts";
 import type {
   PluginMetadata,
+  PluginRecordWithScript,
   PluginScript,
 } from "../../../shared/protocol/domain/pluginTypes.ts";
 import type { PromptFields } from "../../../shared/protocol/domain/prompt.ts";
@@ -318,6 +319,16 @@ export const pluginMetadataNullableSchema: z.ZodType<PluginMetadata | null> =
 /** Schema for plugin metadata arrays. */
 export const pluginMetadataListSchema: z.ZodType<PluginMetadata[]> =
   z.array(pluginMetadataSchema);
+
+/** Schema for plugin metadata and script record pairs. */
+export const pluginRecordWithScriptListSchema: z.ZodType<
+  PluginRecordWithScript[]
+> = z.array(
+  z.object({
+    metadata: pluginMetadataSchema,
+    script: z.string(),
+  }),
+);
 
 /** Schema for global lorebook list rows. */
 export const lorebookListSchema: z.ZodType<

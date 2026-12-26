@@ -5,6 +5,7 @@ import {
   getSqlStorage,
   setSqlStorageForTesting,
 } from "src/ts/storage/sql/sqlStorageFactory";
+import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
 import { openInMemorySqlStorage } from "../storage/helpers/sqliteStorage";
 
 /**
@@ -76,93 +77,33 @@ describe("Plugin V3 loadPluginRecords", () => {
     }
   });
 
-  test("retries and returns consistent metadata and script when a plugin updates mid-load", async () => {
+  test("returns a consistent metadata and script pair while batchStorageNotifications is open", async () => {
     const handle = await openInMemorySqlStorage();
     setSqlStorageForTesting(handle.storage);
 
-    try {
-      const storage = await getSqlStorage();
-      await seedPlugin(storage, "An-Chan v1", "1.0.0", "Risuai.log('v1');");
-
-      const originalLoad = storage.plugin.script.load;
-      let mutatedOnce = false;
-      const scriptSpy = vi
-        .spyOn(storage.plugin.script, "load")
-        .mockImplementation(async (pluginId) => {
-          if (!mutatedOnce) {
-            mutatedOnce = true;
-            await seedPlugin(storage, "An-Chan v2", "2.0.0", "Risuai.log('v2');");
-          }
-          return await originalLoad(pluginId);
-        });
-
-      const loaded = await loadPluginRecords();
-      expect(scriptSpy).toHaveBeenCalledTimes(2);
-      expect(loaded).toHaveLength(1);
-      expect(loaded[0]?.displayName).toBe("An-Chan v2");
-      expect(loaded[0]?.versionOfPlugin).toBe("2.0.0");
-      expect(loaded[0]?.script).toBe("Risuai.log('v2');");
-      scriptSpy.mockRestore();
-    } finally {
-      setSqlStorageForTesting(null);
-      await handle.close();
-    }
-  });
-});
-
-describe("Plugin V3 loadPluginRecords isolation", () => {
-  afterEach(() => {
-    setSqlStorageForTesting(null);
-  });
-
-  test("ignores unrelated writes that bump global revision during plugin load", async () => {
-    const handle = await openInMemorySqlStorage();
-    setSqlStorageForTesting(handle.storage);
-
-    try {
-      const storage = await getSqlStorage();
-      await seedPlugin(storage, "An-Chan", "1.0.0", "Risuai.log('ok');");
-      const originalLoad = storage.plugin.script.load;
-      const scriptSpy = vi
-        .spyOn(storage.plugin.script, "load")
-        .mockImplementation(async (pluginId) => {
-          await storage.pluginCustomStorage.set("unrelated", "value");
-          return await originalLoad(pluginId);
-        });
-
-      const loaded = await loadPluginRecords();
-      expect(scriptSpy).toHaveBeenCalledTimes(1);
-      expect(loaded).toHaveLength(1);
-      expect(loaded[0]?.script).toBe("Risuai.log('ok');");
-      scriptSpy.mockRestore();
-    } finally {
-      setSqlStorageForTesting(null);
-      await handle.close();
-    }
-  });
-
-  test("returns best-effort records instead of rejecting after repeated concurrent updates", async () => {
-    const handle = await openInMemorySqlStorage();
-    setSqlStorageForTesting(handle.storage);
     try {
       const storage = await getSqlStorage();
       await seedPlugin(storage, "An-Chan v0", "0.0.0", "Risuai.log('v0');");
-      const originalLoad = storage.plugin.script.load;
-      let count = 0;
-      const scriptSpy = vi
-        .spyOn(storage.plugin.script, "load")
-        .mockImplementation(async (pluginId) => {
-          count += 1;
-          await seedPlugin(storage, `An-Chan v${count}`, `${count}.0.0`, `Risuai.log('v${count}');`);
-          return await originalLoad(pluginId);
-        });
-      const loaded = await loadPluginRecords();
-      expect(scriptSpy).toHaveBeenCalledTimes(5);
-      expect(loaded).toHaveLength(1);
-      expect(loaded[0]?.displayName).toBe("An-Chan v5");
-      expect(loaded[0]?.versionOfPlugin).toBe("5.0.0");
-      expect(loaded[0]?.script).toBe("Risuai.log('v5');");
-      scriptSpy.mockRestore();
+
+      await batchStorageNotifications(async () => {
+        const [loaded] = await Promise.all([
+          loadPluginRecords(),
+          (async () => {
+            const sql = await getSqlStorage();
+            await seedPlugin(sql, "An-Chan v1", "1.0.0", "Risuai.log('v1');");
+          })(),
+        ]);
+        expect(loaded).toHaveLength(1);
+        expect(loaded[0]?.displayName).toBe("An-Chan v0");
+        expect(loaded[0]?.versionOfPlugin).toBe("0.0.0");
+        expect(loaded[0]?.script).toBe("Risuai.log('v0');");
+
+        const afterUpdate = await loadPluginRecords();
+        expect(afterUpdate).toHaveLength(1);
+        expect(afterUpdate[0]?.displayName).toBe("An-Chan v1");
+        expect(afterUpdate[0]?.versionOfPlugin).toBe("1.0.0");
+        expect(afterUpdate[0]?.script).toBe("Risuai.log('v1');");
+      });
     } finally {
       setSqlStorageForTesting(null);
       await handle.close();
