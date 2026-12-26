@@ -330,7 +330,7 @@ async function countMissingTexts(
 
   const counts = new Array<number>(missingTexts.length);
   for (let i = 0; i < missingTexts.length; i++) {
-    counts[i] = (await encode(missingTexts[i])).length;
+    counts[i] = (await encodeWithContext(missingTexts[i], context)).length;
   }
   return counts;
 }
@@ -455,6 +455,14 @@ export async function encode(
   modelOverride?: string,
 ): Promise<number[] | Uint32Array | Int32Array> {
   const context = await readTokenizerContext(modelOverride);
+  return encodeWithContext(data, context, modelOverride);
+}
+
+async function encodeWithContext(
+  data: string,
+  context: TokenizerContext,
+  modelOverride?: string,
+): Promise<number[] | Uint32Array | Int32Array> {
   let cacheKey = "";
   if (context.useTokenizerCaching) {
     const key: TokenizerCacheKey = {
@@ -683,14 +691,16 @@ export class ChatTokenizer {
     countThoughts = false,
   ): Promise<ChatTokenAccountingOptions> {
     const sql = await getSqlStorage();
-    const gptVisionQuality =
-      (await sql.setting.get("gptVisionQuality")) ?? "";
+    const [gptVisionQuality, supportsImage] = await Promise.all([
+      sql.setting.get("gptVisionQuality"),
+      supportsInlayImage(),
+    ]);
     return {
       chatAdditionalTokens: this.chatAdditionalTokens,
       useName: this.useName === "name",
       countThoughts,
-      supportsInlayImage: await supportsInlayImage(),
-      visionQuality: gptVisionQuality,
+      supportsInlayImage: supportsImage,
+      visionQuality: gptVisionQuality ?? "",
     };
   }
   async tokenizeChat(data: OpenAIChat, args: { countThoughts?: boolean } = {}) {
@@ -701,6 +711,7 @@ export class ChatTokenizer {
     data: OpenAIChat[],
     args: { countThoughts?: boolean } = {},
   ): Promise<number[]> {
+    if (data.length === 0) return [];
     return countChatTokensDetailed(
       data,
       countTokenTexts,

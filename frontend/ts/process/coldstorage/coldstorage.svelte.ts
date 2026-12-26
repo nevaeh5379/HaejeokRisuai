@@ -589,26 +589,23 @@ export async function preLoadChat(
   if (!chatId || !hasSqlStorage()) return;
 
   try {
-    const sql = await getSqlStorage();
-    const messages = await sql.message.list(chatId, {
-      mode: options.full ? "full" : "generation",
-    });
-    const { messages: restoredMessages, chatPatch } =
-      await restoreColdStorageMessagesIfNeeded(messages);
-    if (chatPatch) {
-      await sql.chat.update(chatId, chatPatch);
-    }
-    if (restoredMessages !== messages) {
-      await commitChatMessages(
-        chatId,
-        restoredMessages,
-        collectMessageIds(messages),
-        true,
-      );
-    }
+    await loadChatMessages(chatId, options.full ? "full" : "generation");
   } catch (error) {
     console.error(`SQL loadChat failed for chat ${chatId}:`, error);
   }
+}
+
+export async function loadChatMessages(
+  chatId: string,
+  mode: "full" | "generation",
+): Promise<Message[]> {
+  const sql = await getSqlStorage();
+  const messages = await sql.message.list(chatId, { mode });
+  const restored = await restoreColdStorageMessagesIfNeeded(messages);
+  if (restored.chatPatch) await sql.chat.update(chatId, restored.chatPatch);
+  if (restored.messages === messages) return messages;
+  await commitChatMessages(chatId, restored.messages, collectMessageIds(messages), true);
+  return restored.messages;
 }
 
 /**
