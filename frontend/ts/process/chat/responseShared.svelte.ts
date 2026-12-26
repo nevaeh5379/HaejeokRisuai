@@ -151,7 +151,7 @@ export async function applyOutputTrigger(
   }
   // Chat variables and output triggers rewrite message bodies in memory only;
   // persist the rewrites so a reload does not show the unsubstituted text.
-  void commitTriggeredMessages(
+  await commitTriggeredMessages(
     chatId,
     messageSnapshot,
     currentChat.message,
