@@ -1,6 +1,8 @@
 import { z } from "zod";
+import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import type { JsonValue } from "../../shared/protocol/json.ts";
 import type { RestoreRecord } from "../../shared/storage/src/sqlStorage.ts";
+import { pluginApiVersion, type PluginRecordRow } from "./relationalRows.ts";
 
 /** Concrete runtime shape of any JSON value stored in a driver column. */
 export const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
@@ -78,12 +80,7 @@ export const normalizedPersonaSchema = z.looseObject({
   id: z.string(),
 });
 
-/** Concrete metadata shape persisted for one plugin record. */
-export const pluginMetadataSchema = z.looseObject({
-  id: z.string(),
-  position: z.number(),
-  name: z.string().catch(""),
-  displayName: z.string().optional(),
+const pluginExtensionShape = {
   arguments: z
     .record(
       z.string(),
@@ -93,9 +90,6 @@ export const pluginMetadataSchema = z.looseObject({
   realArg: z
     .record(z.string(), z.union([z.number(), z.string()]))
     .catch(() => ({})),
-  version: z
-    .union([z.literal(1), z.literal(2), z.literal("2.1"), z.literal("3.0")])
-    .optional(),
   customLink: z
     .array(
       z.looseObject({
@@ -107,10 +101,46 @@ export const pluginMetadataSchema = z.looseObject({
   argMeta: z
     .record(z.string(), z.record(z.string(), z.string()))
     .catch(() => ({})),
+  allowedIPC: z.array(z.string()).optional(),
+};
+
+/** Extension payload stored in `system__plugin_values` for one plugin record. */
+export const pluginExtensionSchema = z.looseObject(pluginExtensionShape);
+
+/**
+ * Builds one validated `PluginMetadata` record from its SQL row and `system__plugin_values` extension payload.
+ * SQL 레코드 행과 `system__plugin_values` 확장 페이로드로부터 검증된 `PluginMetadata` 레코드 하나를 생성한다.
+ */
+export function buildPluginMetadata(
+  row: PluginRecordRow,
+  extension: unknown,
+): PluginMetadata {
+  return {
+    ...pluginExtensionSchema.parse(extension),
+    id: row.plugin_id,
+    position: Number(row.position),
+    name: row.name,
+    displayName: row.display_name ?? undefined,
+    version: pluginApiVersion(row.api_version),
+    versionOfPlugin: row.plugin_version ?? undefined,
+    updateURL: row.update_url ?? undefined,
+    enabled: Boolean(row.enabled),
+  };
+}
+
+/** Concrete metadata shape persisted for one plugin record. */
+export const pluginMetadataSchema = z.looseObject({
+  id: z.string(),
+  position: z.number(),
+  name: z.string().catch(""),
+  displayName: z.string().optional(),
+  version: z
+    .union([z.literal(1), z.literal(2), z.literal("2.1"), z.literal("3.0")])
+    .optional(),
   versionOfPlugin: z.string().optional(),
   updateURL: z.string().optional(),
   enabled: z.boolean().optional(),
-  allowedIPC: z.array(z.string()).optional(),
+  ...pluginExtensionShape,
 });
 
 /** Message payload stored inside chat or branch records. */

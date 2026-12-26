@@ -5,14 +5,14 @@ import {
   parseJsonValue,
 } from "../../../shared/protocol/jsonValue.ts";
 import protocolSettings from "../../../shared/protocol/settings.ts";
-import {
-  pluginApiVersion,
-  type MessageAttributeRow,
-  type MessageGenerationRow,
-  type MessagePromptInfoRow,
-  type MessagePromptItemRow,
-  type MessagePromptToggleRow,
-  type PluginRecordRow,
+import { buildPluginMetadata } from "../../common/domainSchemas.ts";
+import type {
+  MessageAttributeRow,
+  MessageGenerationRow,
+  MessagePromptInfoRow,
+  MessagePromptItemRow,
+  MessagePromptToggleRow,
+  PluginRecordRow,
 } from "../../common/relationalRows.ts";
 import {
   rebuildSettings,
@@ -349,24 +349,9 @@ export function rebuildPluginRecords(
     records.map((row) => ({ key: row.plugin_id })),
     valueRows,
   );
-  return records.map((row) => {
-    const stored = parseJsonObject(extension[row.plugin_id]) ?? {};
-    return {
-      arguments: {},
-      realArg: {},
-      customLink: [],
-      argMeta: {},
-      ...stored,
-      id: row.plugin_id,
-      position: Number(row.position),
-      name: row.name,
-      displayName: row.display_name ?? undefined,
-      version: pluginApiVersion(row.api_version),
-      versionOfPlugin: row.plugin_version ?? undefined,
-      updateURL: row.update_url ?? undefined,
-      enabled: Boolean(row.enabled),
-    };
-  });
+  return records.map((row) =>
+    buildPluginMetadata(row, extension[row.plugin_id]),
+  );
 }
 
 const DB_EXPLORER_IDENTIFIER_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
