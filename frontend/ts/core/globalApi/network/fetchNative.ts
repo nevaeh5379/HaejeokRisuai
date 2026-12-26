@@ -16,7 +16,11 @@ import {
   getDurableGenerationContext,
 } from "../../../network/durableModelJobs";
 import { getNodeServerProxyAuth } from "../../../storage/files/nodeStorage";
-import { addFetchLog, pipeFetchLog } from "./fetchLog";
+import { addFetchLogEntry, type fetchLog } from "./fetchLog";
+import {
+  attachFetchLogToResponse,
+  pipeFetchLogStream,
+} from "./streamedFetchLog";
 import { fetchViaProxyJobWs } from "./proxyJobWsFetch";
 import {
   buildTimeoutSignal,
@@ -223,7 +227,7 @@ type FetchNativeContext = {
   shouldLogFetch: boolean;
   requestSignal: AbortSignal | undefined;
   timeoutCleanup: () => void;
-  fetchLogIndex: number | null;
+  fetchLogEntry: fetchLog | null;
 };
 
 /**
@@ -325,14 +329,8 @@ async function tryDurableFetchNative(
       generationId: arg.chatId,
       interceptor: arg.interceptor,
     });
-    if (ctx.fetchLogIndex !== null && durableResponse.body) {
-      return new Response(
-        pipeFetchLog(ctx.fetchLogIndex, durableResponse.body),
-        {
-          headers: durableResponse.headers,
-          status: durableResponse.status,
-        },
-      );
+    if (ctx.fetchLogEntry) {
+      return attachFetchLogToResponse(ctx.fetchLogEntry, durableResponse);
     }
 
     return durableResponse;
@@ -785,12 +783,12 @@ async function runNativeStreamFetch(
   session.dispatch();
 
   const stream = session.createStream();
-  const readableStream =
-    ctx.shouldLogFetch && ctx.fetchLogIndex !== null
-      ? pipeFetchLog(ctx.fetchLogIndex, stream)
-      : stream;
-
   const resHeaders = await session.waitHeaders();
+  const contentType = resHeaders?.["content-type"] ?? resHeaders?.["Content-Type"] ?? null;
+  const readableStream =
+    ctx.shouldLogFetch && ctx.fetchLogEntry
+      ? pipeFetchLogStream(ctx.fetchLogEntry, stream, contentType)
+      : stream;
 
   return await buildNativeResponse(session, readableStream, resHeaders);
 }
@@ -848,7 +846,7 @@ async function fetchViaProxyRoute(ctx: FetchNativeContext): Promise<Response> {
         signal: ctx.requestSignal,
         requestTimeoutMs: ctx.arg.requestTimeoutMs,
         chatId: ctx.arg.chatId,
-        fetchLogIndex: ctx.fetchLogIndex,
+        fetchLogIndex: null,
       });
     } catch (wsErr) {
       console.warn("[ProxyJobWS] fallback to /proxy2 due to error:", wsErr);
@@ -928,9 +926,9 @@ function logNativeFetch(
   url: string,
   arg: FetchNativeArgs,
   realBody: Uint8Array<ArrayBuffer> | undefined,
-): number | null {
+): fetchLog | null {
   if (!(arg.logFetch ?? true)) return null;
-  return addFetchLog({
+  return addFetchLogEntry({
     body: realBody ? new TextDecoder().decode(realBody) : "",
     headers: arg.headers,
     response: "Streamed Fetch",
@@ -973,7 +971,7 @@ function buildFetchNativeContext(
     shouldLogFetch: arg.logFetch ?? true,
     requestSignal: prepared.timeoutSignal.signal,
     timeoutCleanup: prepared.timeoutSignal.cleanup,
-    fetchLogIndex: logNativeFetch(url, arg, prepared.realBody),
+    fetchLogEntry: logNativeFetch(url, arg, prepared.realBody),
   };
 }
 
@@ -1048,18 +1046,26 @@ export async function fetchNative(
       realBody,
       throughProxy,
     );
-    if (userScriptResponse) return userScriptResponse;
+    if (userScriptResponse) {
+      return attachFetchLogToResponse(ctx.fetchLogEntry, userScriptResponse);
+    }
     if (isTauri || isCapacitor) {
       return await runNativeStreamFetch(ctx, cleanupGuard);
     }
-    if (throughProxy) return await fetchViaProxyRoute(ctx);
+    if (throughProxy) {
+      return attachFetchLogToResponse(
+        ctx.fetchLogEntry,
+        await fetchViaProxyRoute(ctx),
+      );
+    }
 
-    return await fetch(url, {
+    const directResponse = await fetch(url, {
       body: realBody,
       headers: ctx.headers,
       method,
       signal: ctx.requestSignal,
     });
+    return attachFetchLogToResponse(ctx.fetchLogEntry, directResponse);
   } finally {
     if (cleanupGuard.cleanupTimeoutOnReturn) timeoutSignal.cleanup();
   }

@@ -1,4 +1,5 @@
 import type { GlobalFetchArgs } from "./shared";
+import { pipeFetchLogStream } from "./streamedFetchLog";
 
 export interface fetchLog {
   body: string;
@@ -34,7 +35,7 @@ export function getFetchData(id: string) {
  * @param arg - Arguments for the fetch log entry (body, headers, response, success, url, resType, chatId, status). 페치 로그 항목 인자(body, headers, response, success, url, resType, chatId, status).
  * @returns Index of the added fetch log entry. 추가된 페치 로그 항목의 인덱스.
  */
-export function addFetchLog(arg: {
+export function addFetchLogEntry(arg: {
   body: unknown;
   headers?: { [key: string]: string };
   response: unknown;
@@ -43,8 +44,8 @@ export function addFetchLog(arg: {
   resType?: string;
   chatId?: string;
   status?: number;
-}): number {
-  fetchLogs.unshift({
+}): fetchLog {
+  const entry: fetchLog = {
     body:
       typeof arg.body === "string"
         ? arg.body
@@ -60,7 +61,23 @@ export function addFetchLog(arg: {
     url: arg.url,
     chatId: arg.chatId,
     status: arg.status,
-  });
+  };
+  fetchLogs.unshift(entry);
+  if (fetchLogs.length > 20) fetchLogs.pop();
+  return entry;
+}
+
+export function addFetchLog(arg: {
+  body: unknown;
+  headers?: { [key: string]: string };
+  response: unknown;
+  success: boolean;
+  url: string;
+  resType?: string;
+  chatId?: string;
+  status?: number;
+}): number {
+  addFetchLogEntry(arg);
   return 0;
 }
 
@@ -155,13 +172,9 @@ export function getFetchLogs() {
 export function pipeFetchLog(
   fetchLogIndex: number,
   readableStream: ReadableStream<Uint8Array>,
+  contentType: string | null = null,
 ) {
-  const splited = readableStream.tee();
-
-  void (async () => {
-    const text = await new Response(splited[0]).text();
-    fetchLogs[fetchLogIndex].response = text;
-  })();
-
-  return splited[1];
+  const entry = fetchLogs[fetchLogIndex];
+  if (!entry) return readableStream;
+  return pipeFetchLogStream(entry, readableStream, contentType);
 }
