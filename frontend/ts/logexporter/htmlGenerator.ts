@@ -9,7 +9,11 @@ import type {
 } from "./types";
 import { generateMarkdownLog, generateTextLog } from "./logGenerator";
 import { escapeHtml } from "./chatData.svelte";
-import { applyRulesToString, imageUrlToDataUrl } from "./messageRenderer";
+import {
+  applyReplacements,
+  applyRulesToString,
+  imageUrlToDataUrl,
+} from "./messageRenderer";
 import Chats from "src/lib/ChatScreens/Chats.svelte";
 import { selectedCharID } from "src/ts/core/stores.svelte";
 import { get } from "svelte/store";
@@ -376,10 +380,7 @@ export async function renderLogHtml(
   const selItem = selId >= 0 ? await getCharacterListItemByIndex(selId) : null;
   const currentChar = await resolveRenderCharacter(data, selItem);
 
-  const chatMessages = convertLogDataToMessages(
-    data,
-    settings.replacementRules,
-  );
+  const chatMessages = convertLogDataToMessages(data);
   const userIcon = await getUserIcon();
   const currentUsername = await getUserName();
   const largePortrait =
@@ -402,6 +403,12 @@ export async function renderLogHtml(
 
   try {
     await waitForChatsRenderReady(container, chatMessages.length);
+    if (settings.replacementRules && settings.replacementRules.length > 0) {
+      applyReplacements(container, settings.replacementRules);
+      if (!settings.allowHtmlRendering) {
+        container.querySelectorAll("script").forEach((s) => s.remove());
+      }
+    }
     if (settings.embedImages !== false) await embedContainerImages(container);
 
     return container.innerHTML;
