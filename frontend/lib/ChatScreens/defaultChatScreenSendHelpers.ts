@@ -395,7 +395,15 @@ export async function abortChatWithRegistry(
   chatId: string | null | undefined,
 ): Promise<void> {
   if (!chatId) return;
-  if (registry.abort(chatId)) return;
+  const abortedLocal = registry.abort(chatId);
+  if (!abortedLocal) {
+    const { localGenerationController } = await import(
+      "../../ts/process/chat/generationCancellation"
+    );
+    if (localGenerationController.abort(chatId)) return;
+  } else {
+    return;
+  }
   const { cancelNodeChatGeneration } =
     await import("../../ts/process/realtime/nodeRealtimeSync");
   await cancelNodeChatGeneration(chatId);
