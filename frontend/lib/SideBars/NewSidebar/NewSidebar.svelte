@@ -48,6 +48,7 @@
   } from "../sidebarHelpers";
   import NewSidebarCharacterList from "./NewSidebarCharacterList.svelte";
   import NewSidebarChatList from "./NewSidebarChatList.svelte";
+  import NewSidebarLavaLamp from "./NewSidebarLavaLamp.svelte";
 
   interface Props {
     hidden?: boolean;
@@ -59,10 +60,15 @@
   const quickSettingsLoader = () => import("../../Others/QuickSettingsGUI.svelte");
   const btwPanelLoader = () => import("../../ChatScreens/BtwPanel.svelte");
 
-  const settingsKeys = ["characterOrder", "roundIcons"] as const;
+  const settingsKeys = [
+    "characterOrder",
+    "roundIcons",
+    "sidebarLavaLamp",
+  ] as const;
   const settingsDefaults = {
     characterOrder: [],
     roundIcons: false,
+    sidebarLavaLamp: false,
   };
 
   const settingsQuery = createSqlQuery({
@@ -96,6 +102,7 @@
 
   let charImages = $state<SidebarItem[]>([]);
   let showingCharacters = $state(false);
+  let sidebarEle: HTMLElement | undefined = $state();
 
   const selectedCharacter = $derived(
     $selectedCharID >= 0 ? characterItems[$selectedCharID] : undefined,
@@ -259,7 +266,8 @@
 </script>
 
 <aside
-  class="rs-new-sidebar relative h-full flex-col bg-darkbg text-textcolor border-r border-darkborderc/50 max-h-full select-none"
+  bind:this={sidebarEle}
+  class="rs-new-sidebar relative h-full flex-col bg-darkbg text-textcolor border-r border-darkborderc/50 max-h-full select-none overflow-hidden"
   class:rs-new-sidebar-open={!$sideBarClosing}
   class:rs-new-sidebar-close={$sideBarClosing}
   class:dynamic-sidebar={$DynamicGUI}
@@ -282,6 +290,13 @@
     }
   }}
 >
+  {#if settings.sidebarLavaLamp}
+    <NewSidebarLavaLamp
+      container={sidebarEle}
+      active={!hidden && !$sideBarClosing}
+    />
+  {/if}
+
   {#if isTauriMacOS || isTauriWindows}
     <div
       class="absolute top-0 left-0 right-0 h-5 z-10"
@@ -322,7 +337,7 @@
   </header>
 
   <div
-    class="flex-1 min-h-0 flex flex-col overflow-hidden"
+    class="relative z-10 flex-1 min-h-0 flex flex-col overflow-hidden"
     class:px-3={!btwRuntime.open}
     class:py-1={!btwRuntime.open}
   >
@@ -373,7 +388,7 @@
     {/if}
   </div>
 
-  <footer class="flex items-center px-3 py-2.5 shrink-0">
+  <footer class="relative z-10 flex items-center px-3 py-2.5 shrink-0">
     <button
       type="button"
       onclick={toggleSettings}

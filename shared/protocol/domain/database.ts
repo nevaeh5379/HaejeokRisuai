@@ -363,6 +363,7 @@ export interface DatabaseSettings extends PresetSettings {
   auxModelUnderModelSettings: boolean;
   menuSideBar: boolean;
   newSidebarUI: boolean;
+  sidebarLavaLamp: boolean;
   pluginV2: Array<Omit<PluginMetadata, "id" | "position"> & { script: string }>;
   showSavingIcon: boolean;
   showChatTabs: boolean;

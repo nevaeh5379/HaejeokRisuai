@@ -351,6 +351,7 @@ export interface Database {
   auxModelUnderModelSettings: boolean;
   menuSideBar: boolean;
   newSidebarUI: boolean;
+  sidebarLavaLamp: boolean;
   pluginV2: RisuPlugin[];
   showSavingIcon: boolean;
   presetRegex: customscript[];

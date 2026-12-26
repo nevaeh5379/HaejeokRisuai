@@ -2043,6 +2043,7 @@
   "noWebGPU": "Your Browser or OS doesn't support WebGPU. This will slow down the performance significantly.",
   "menuSideBar": "Menu Side Bar",
   "newSidebarUI": "New Sidebar UI",
+  "sidebarLavaLamp": "Sidebar Lava Lamp Effect",
   "home": "Home",
   "showSavingIcon": "Show Saving Icon",
   "showChatTabs": "Show Chat Tabs",

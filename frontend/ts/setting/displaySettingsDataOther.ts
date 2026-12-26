@@ -447,6 +447,13 @@ export const displayOtherSettingsItems: SettingItem[] = [
     keywords: ["new", "sidebar", "ui", "minimal"],
   },
   {
+    id: "display.sidebarLavaLamp",
+    type: "check",
+    labelKey: "sidebarLavaLamp",
+    bindKey: "sidebarLavaLamp",
+    keywords: ["sidebar", "lava", "lamp", "effect", "background"],
+  },
+  {
     id: "display.notification",
     type: "custom",
     componentId: "NotificationToggle",
