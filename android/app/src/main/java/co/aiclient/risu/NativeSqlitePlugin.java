@@ -77,11 +77,20 @@ public class NativeSqlitePlugin extends Plugin {
             call.reject("Invalid SQLite database name");
             return;
         }
+        // Cancel any streams left behind by a previous WebView lifecycle (e.g.
+        // location.reload()) before queuing on dbExecutor so blocked pipes
+        // release the single DB thread immediately.
+        cancelQueryStreams();
+        cancelRestoreSessions();
         dbExecutor.execute(() -> {
             try {
                 if (db != null && db.isOpen()) {
                     if (!database.equals(databaseName)) {
                         throw new IOException("A different SQLite database is already open");
+                    }
+                    if (activeTransactionId != null) {
+                        Log.w(TAG, "Rolling back stale native SQLite transaction on reopen: " + activeTransactionId);
+                        rollbackActiveTransaction();
                     }
                     call.resolve();
                     return;
@@ -1066,16 +1075,26 @@ public class NativeSqlitePlugin extends Plugin {
         } catch (IOException ignored) {}
     }
 
+    /**
+     * Cancels every active restore stream session, closes its pipes, and clears the session map
+     * so blocked reader threads are released immediately.
+     * 활성 상태인 모든 복원 스트림 세션을 취소하고 파이프를 닫은 뒤 세션 맵을 비워
+     * 대기 중인 리더 스레드가 즉시 해제되도록 함.
+     */
+    private void cancelRestoreSessions() {
+        for (RestoreSession session : restoreSessions.values()) {
+            session.cancelled.set(true);
+            closeInput(session);
+            closeOutput(session);
+        }
+        restoreSessions.clear();
+    }
+
     @Override
     protected void handleOnDestroy() {
         cancelQueryStreams();
         queryWatchdog.shutdownNow();
-        for (RestoreSession session : restoreSessions.values()) {
-            session.cancelled.set(true);
-            closeOutput(session);
-            closeInput(session);
-        }
-        restoreSessions.clear();
+        cancelRestoreSessions();
         dbExecutor.execute(this::closeDatabaseQuietly);
         dbExecutor.shutdown();
         ioExecutor.shutdownNow();
