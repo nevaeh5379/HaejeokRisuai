@@ -8,7 +8,7 @@ import type { RegisterCallbackResult } from "../../types";
 export class ModelCbsFunction extends CbsFunction {
   readonly name = "model";
   readonly alias = [];
-  readonly description = 'Returns the ID/name of the currently selected AI model (e.g., "gpt-4", "claude-3-opus").\n\nUsage:: {{model}}';
+  readonly description = 'Returns the ID/name of the currently selected AI model (e.g., "gpt-4", "claude-3-opus"). For custom models, returns the model name.\n\nUsage:: {{model}}';
 
   /**
    * Runs `{{model}}` and returns the result.
@@ -19,6 +19,9 @@ export class ModelCbsFunction extends CbsFunction {
    */
   execute(...[ctx]: CbsExecuteParams): RegisterCallbackResult {
       const db = ctx.getPresetSettings();
+      if (db.aiModel?.startsWith("xcustom:::")) {
+        return ctx.getModelInfo(db.aiModel).name;
+      }
       return db.aiModel;
     }
 }
