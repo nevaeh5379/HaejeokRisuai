@@ -186,15 +186,14 @@ export async function loadPluginRecords(): Promise<RisuPlugin[]> {
   const storage = await getSqlStorage();
   for (let attempt = 0; attempt < MAX_PLUGIN_LOAD_ATTEMPTS; attempt++) {
     const version = storageVersion.plugin;
-    const revision = storage.getRevision();
     const plugins = await storage.plugin.loadAll();
     const records: RisuPlugin[] = [];
     for (const plugin of plugins) {
       const loaded = await storage.plugin.script.load(plugin.id);
-      if (storageVersion.plugin !== version || storage.getRevision() !== revision) break;
+      if (storageVersion.plugin !== version) break;
       records.push(toLegacyPlugin(plugin, loaded?.script ?? ""));
     }
-    if (records.length === plugins.length && storageVersion.plugin === version && storage.getRevision() === revision) return records;
+    if (records.length === plugins.length && storageVersion.plugin === version) return records;
   }
   throw new Error("Plugin records changed concurrently during load");
 }

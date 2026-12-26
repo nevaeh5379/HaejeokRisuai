@@ -109,3 +109,35 @@ describe("Plugin V3 loadPluginRecords", () => {
     }
   });
 });
+
+describe("Plugin V3 loadPluginRecords isolation", () => {
+  afterEach(() => {
+    setSqlStorageForTesting(null);
+  });
+
+  test("ignores unrelated writes that bump global revision during plugin load", async () => {
+    const handle = await openInMemorySqlStorage();
+    setSqlStorageForTesting(handle.storage);
+
+    try {
+      const storage = await getSqlStorage();
+      await seedPlugin(storage, "An-Chan", "1.0.0", "Risuai.log('ok');");
+      const originalLoad = storage.plugin.script.load;
+      const scriptSpy = vi
+        .spyOn(storage.plugin.script, "load")
+        .mockImplementation(async (pluginId) => {
+          await storage.pluginCustomStorage.set("unrelated", "value");
+          return await originalLoad(pluginId);
+        });
+
+      const loaded = await loadPluginRecords();
+      expect(scriptSpy).toHaveBeenCalledTimes(1);
+      expect(loaded).toHaveLength(1);
+      expect(loaded[0]?.script).toBe("Risuai.log('ok');");
+      scriptSpy.mockRestore();
+    } finally {
+      setSqlStorageForTesting(null);
+      await handle.close();
+    }
+  });
+});

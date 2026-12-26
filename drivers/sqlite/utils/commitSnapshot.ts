@@ -479,6 +479,8 @@ export async function exportDatabaseSnapshot(
 
     // Run snapshot reads sequentially on SQLite's single connection so Android
     // never opens 36 concurrent NativeSqlite query pipes and threads at once.
+    // Android에서 36개의 NativeSqlite 쿼리 파이프와 스레드를 동시에 열지 않도록
+    // 스냅샷 읽기를 SQLite 단일 커넥션에서 순차적으로 실행한다.
     const core = await loadSnapshotCore(trx);
     const modules = await loadSnapshotModules(trx);
     const plugins = await loadSnapshotPlugins(trx);
