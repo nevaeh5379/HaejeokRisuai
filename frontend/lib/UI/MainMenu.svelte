@@ -39,6 +39,7 @@
         cardImageObserver = null
         for (const key of pinnedImageKeys) {
             unpinCharacterImageCache(key)
+            fullImageBlobCache.delete(key)
         }
         pinnedImageKeys.clear()
     })

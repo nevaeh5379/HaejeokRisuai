@@ -21,13 +21,14 @@ export async function createThumbnailBuffer(
   const sharpInstance = await loadSharp().catch(() => null);
   if (!sharpInstance) return null;
 
+  const isDisplaySize = width >= 400 || height >= 400;
   try {
     return await sharpInstance(buffer)
       .resize({
         width,
         height,
-        fit: "cover",
-        position: "top",
+        fit: isDisplaySize ? "inside" : "cover",
+        position: isDisplaySize ? undefined : "top",
         withoutEnlargement: true,
       })
       .webp({ quality: 80 })

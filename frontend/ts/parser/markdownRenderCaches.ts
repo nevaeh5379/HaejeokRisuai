@@ -57,3 +57,29 @@ export class BoundedStringLru {
 export const scopedClassCache = new BoundedStringLru(128, 32_768);
 export const katexRenderCache = new BoundedStringLru(32, 65_536);
 export const hljsRenderCache = new BoundedStringLru(64, 262_144);
+
+const hoistedChatImports = new Set<string>();
+
+/**
+ * Hoists unique `@import` rules into a single shared `<style>` element in
+ * `document.head` so repeated per-message font imports do not register
+ * hundreds of duplicate `@font-face` entries.
+ * 메시지마다 반복되는 `@import` 규칙을 `document.head`의 단일 공유 `<style>`
+ * 요소로 한 번만 올려 중복 `@font-face` 등록을 방지함.
+ *
+ * @param importText - Raw `@import` rule text. 원본 `@import` 규칙 문자열.
+ */
+export function hoistChatCssImport(importText: string): void {
+  if (typeof document === "undefined") return;
+  const normalized = importText.trim();
+  if (!normalized || hoistedChatImports.has(normalized)) return;
+  hoistedChatImports.add(normalized);
+
+  let styleEl = document.getElementById("risu-chat-imports");
+  if (!styleEl) {
+    styleEl = document.createElement("style");
+    styleEl.id = "risu-chat-imports";
+    document.head.appendChild(styleEl);
+  }
+  styleEl.textContent = `${styleEl.textContent}@import ${normalized};\n`;
+}
