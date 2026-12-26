@@ -476,6 +476,7 @@ export const advancedSettingsItems: SettingItem[] = [
     type: "check",
     labelKey: "enableRemoteSaving",
     bindKey: "enableRemoteSaving",
+    classes: "mt-4",
   },
 
   // Dynamic Assets & Others

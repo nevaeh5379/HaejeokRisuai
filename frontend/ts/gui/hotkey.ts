@@ -27,6 +27,7 @@ import {
 import * as m from "src/paraglide/messages";
 import { updateTextThemeAndCSS } from "./colorscheme";
 import { defaultHotkeys } from "./defaulthotkeys";
+import { isPrimaryModifierPressed } from "./hotkeyModifiers";
 import type { Hotkey } from "@risuai/protocol/domain/hotkeys.ts";
 import { RISU_SIDEBAR_DRAG_TYPE } from "./dragTypes";
 
@@ -268,7 +269,7 @@ function handleEscapeAndEnter(ev: KeyboardEvent): void {
  * @param ev - Keydown event. keydown 이벤트.
  */
 function handleCtrlNumberShortcut(ev: KeyboardEvent): void {
-  if (!ev.ctrlKey) return;
+  if (!isPrimaryModifierPressed(ev)) return;
   const presetIndex = CTRL_NUMBER_PRESETS.get(ev.key);
   if (presetIndex === undefined) return;
   void changeToPreset(presetIndex);
@@ -285,6 +286,7 @@ function handleCtrlNumberShortcut(ev: KeyboardEvent): void {
 async function handleKeyDown(ev: KeyboardEvent): Promise<void> {
   if (
     !ev.ctrlKey &&
+    !ev.metaKey &&
     !ev.altKey &&
     !ev.shiftKey &&
     isTypingTarget(document.activeElement)
@@ -379,8 +381,9 @@ export function initHotkey() {
  * @returns Whether all modifiers match. 모든 수식 키가 일치하면 `true`.
  */
 function hotkeyModifiersMatch(hotkey: Hotkey, ev: KeyboardEvent): boolean {
+  const primaryPressed = isPrimaryModifierPressed(ev);
   return (
-    hotkey.ctrl === ev.ctrlKey &&
+    hotkey.ctrl === primaryPressed &&
     hotkey.alt === ev.altKey &&
     hotkey.shift === ev.shiftKey
   );

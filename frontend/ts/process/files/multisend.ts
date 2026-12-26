@@ -402,7 +402,7 @@ export async function postChatFile(
   const results: postFileResult[] = [];
 
   for (const file of files) {
-    const extention = file.name.split(".").at(-1);
+    const extention = file.name.split(".").at(-1)?.toLowerCase();
     console.log(extention);
     const result = await postSingleChatFile(file, xquery, extention);
     if (result) results.push(result);
