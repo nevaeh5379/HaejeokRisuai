@@ -4,36 +4,15 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { z } from "zod";
-import { remote } from "webdriverio";
+import { resetAndroidE2eAppData } from "./android-device";
 import {
-  ANDROID_E2E_APP_ACTIVITY,
-  ANDROID_E2E_APP_PACKAGE,
-  resetAndroidE2eAppData,
-} from "./android-device";
-import {
-  getAndroidE2eConnectionRetryTimeout,
-  getAndroidE2eInfrastructureCapabilities,
-  getAndroidE2eTestTimeout,
-} from "./appium-capabilities";
+  ANDROID_E2E_ARTIFACTS_DIR,
+  ANDROID_E2E_CHROMEDRIVER_DIR,
+  createAndroidDriver,
+  waitForWebviewContext,
+} from "./android-session";
+import { getAndroidE2eTestTimeout } from "./appium-capabilities";
 
-const appiumUrl = new URL(
-  process.env.ANDROID_E2E_APPIUM_URL ?? "http://127.0.0.1:4723",
-);
-const artifactsDir =
-  process.env.ANDROID_E2E_ARTIFACTS ?? "android-e2e/artifacts";
-const chromedriverDir =
-  process.env.ANDROID_E2E_CHROMEDRIVER_DIR ??
-  join(artifactsDir, "chromedrivers");
-
-const logLevelSchema = z.enum([
-  "trace",
-  "debug",
-  "info",
-  "warn",
-  "error",
-  "silent",
-]);
-const contextsSchema = z.array(z.string());
 const launchStateSchema = z.object({
   bodyText: z.string(),
   href: z.string(),
@@ -48,17 +27,6 @@ const materialStateSchema = z.object({
 let driver: WebdriverIO.Browser | undefined;
 
 /**
- * Resolves the configured WebdriverIO log level.
- * 설정된 WebdriverIO 로그 레벨을 확인함.
- */
-function getLogLevel(): z.infer<typeof logLevelSchema> {
-  const value = process.env.ANDROID_E2E_WDIO_LOG_LEVEL ?? "warn";
-  const parsed = logLevelSchema.safeParse(value);
-  if (parsed.success) return parsed.data;
-  throw new Error(`Unsupported ANDROID_E2E_WDIO_LOG_LEVEL: ${value}`);
-}
-
-/**
  * Captures the Android window manager dump via adb.
  * adb로 Android 윈도우 매니저 덤프를 가져옴.
  */
@@ -67,76 +35,6 @@ function readWindowDump(): string {
     ? ["-s", process.env.ANDROID_E2E_UDID, "shell", "dumpsys", "window"]
     : ["shell", "dumpsys", "window"];
   return execFileSync("adb", args, { encoding: "utf8" });
-}
-
-/**
- * Starts a WebdriverIO session attached to the packaged Android app.
- * 패키징된 Android 앱에 연결된 WebdriverIO 세션을 시작함.
- */
-async function createAndroidDriver(): Promise<WebdriverIO.Browser> {
-  return await remote({
-    protocol: appiumUrl.protocol.replace(":", ""),
-    hostname: appiumUrl.hostname,
-    port: Number(appiumUrl.port),
-    path: "/",
-    logLevel: getLogLevel(),
-    connectionRetryTimeout: getAndroidE2eConnectionRetryTimeout(),
-    capabilities: {
-      platformName: "Android",
-      "appium:automationName": "UiAutomator2",
-      ...getAndroidE2eInfrastructureCapabilities(),
-      "appium:deviceName": process.env.ANDROID_E2E_DEVICE_NAME ?? "Android",
-      ...(process.env.ANDROID_E2E_UDID
-        ? { "appium:udid": process.env.ANDROID_E2E_UDID }
-        : {}),
-      "appium:appPackage": ANDROID_E2E_APP_PACKAGE,
-      "appium:appActivity": ANDROID_E2E_APP_ACTIVITY,
-      "appium:autoGrantPermissions": true,
-      "appium:noReset": true,
-      "appium:newCommandTimeout": 120,
-      "appium:ensureWebviewsHavePages": true,
-      "appium:chromedriverExecutableDir": chromedriverDir,
-    },
-  });
-}
-
-/**
- * Picks the app Capacitor WebView context name from a list of contexts.
- * 컨텍스트 목록에서 앱의 Capacitor WebView 컨텍스트 이름을 선택함.
- */
-function pickWebviewContext(rawContexts: unknown): string | undefined {
-  const parsed = contextsSchema.safeParse(rawContexts);
-  if (!parsed.success) return undefined;
-  return (
-    parsed.data.find((context) => context === "WEBVIEW_co.aiclient.risu") ??
-    parsed.data.find(
-      (context) =>
-        context.startsWith("WEBVIEW_") && context !== "WEBVIEW_chrome",
-    )
-  );
-}
-
-/**
- * Waits until the packaged app exposes a Capacitor WebView context and switches to it.
- * 패키징된 앱이 Capacitor WebView 컨텍스트를 노출할 때까지 기다린 뒤 전환함.
- */
-async function waitForWebviewContext(
-  browser: WebdriverIO.Browser,
-): Promise<void> {
-  let webviewContext: string | undefined;
-  await browser.waitUntil(
-    async () => {
-      webviewContext = pickWebviewContext(await browser.getContexts());
-      return Boolean(webviewContext);
-    },
-    {
-      timeout: 30_000,
-      interval: 500,
-      timeoutMsg: "Capacitor WebView context did not appear",
-    },
-  );
-  assert.ok(webviewContext);
-  await browser.switchContext(webviewContext);
 }
 
 /**
@@ -256,7 +154,7 @@ test(
   "the packaged Android app exposes a working Capacitor WebView",
   { timeout: getAndroidE2eTestTimeout(120_000) },
   async () => {
-    await mkdir(chromedriverDir, { recursive: true });
+    await mkdir(ANDROID_E2E_CHROMEDRIVER_DIR, { recursive: true });
     resetAndroidE2eAppData();
     driver = await createAndroidDriver();
 
@@ -265,8 +163,10 @@ test(
       await assertWebviewRendered(driver);
       await assertAndroidMaterialTheme(driver);
     } catch (error) {
-      await mkdir(artifactsDir, { recursive: true });
-      await driver.saveScreenshot(join(artifactsDir, "app-launch-failure.png"));
+      await mkdir(ANDROID_E2E_ARTIFACTS_DIR, { recursive: true });
+      await driver.saveScreenshot(
+        join(ANDROID_E2E_ARTIFACTS_DIR, "app-launch-failure.png"),
+      );
       throw error;
     }
   },
