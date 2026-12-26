@@ -481,8 +481,16 @@ export class SafeMutationObserver {
   __classType = "REMOTE_REQUIRED" as const;
   constructor(callback: SafeMutationCallback) {
     this.#observer = new MutationObserver((mutations) => {
-      const safeMutations: SafeMutationRecordObject[] = mutations.map(
+      const safeMutations: SafeMutationRecordObject[] = mutations.flatMap(
         (mutation) => {
+          const target =
+            mutation.target instanceof HTMLElement
+              ? mutation.target
+              : mutation.target.parentElement;
+          if (!(target instanceof HTMLElement)) {
+            return [];
+          }
+
           const elementMapHelper = (nodeList: NodeList): SafeElement[] => {
             const elements: SafeElement[] = [];
             nodeList.forEach((node) => {
@@ -493,15 +501,14 @@ export class SafeMutationObserver {
             return elements;
           };
 
-          return {
-            type: mutation.type,
-            target:
-              mutation.target instanceof HTMLElement
-                ? new SafeElement(mutation.target)
-                : new SafeElement(document.documentElement),
-            addedNodes: elementMapHelper(mutation.addedNodes),
-            removedNodes: elementMapHelper(mutation.removedNodes),
-          };
+          return [
+            {
+              type: mutation.type,
+              target: new SafeElement(target),
+              addedNodes: elementMapHelper(mutation.addedNodes),
+              removedNodes: elementMapHelper(mutation.removedNodes),
+            },
+          ];
         },
       );
 

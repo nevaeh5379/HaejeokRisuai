@@ -13,6 +13,7 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
     import { SvelteSet } from "svelte/reactivity";
     import { reorderLoreBooks, revertSortableDomMove } from "./loreBookDrag";
     import { createDebouncedLoreSaver, shouldSkipLoreHydration } from "./loreBookPersistence";
+    import { getLoreBookSubtree } from "src/ts/process/lorebook/lorebookFolders";
 
     interface Props {
         globalMode?: boolean;
@@ -497,33 +498,15 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                         openFolders={openFolders}
                         isLastInContainer={book === lastVisibleItem}
                         onRemove={() => {
-                            if (openedRefs.has(book) && !book.folder) {
-                                onClose(true, book)
+                            const lore = externalLoreBooks ?? []
+                            const removed = getLoreBookSubtree(lore, book)
+                            for (const item of removed) {
+                                if (openedRefs.has(item)) {
+                                    onClose(item.mode !== 'folder', item)
+                                }
                             }
-                            else if(openedRefs.has(book) && book.folder){
-                                onClose(false, book)
-                            }
-                            
-                            let lore = externalLoreBooks ?? []
-                            
-                            // When deleting a folder, also delete all items that belong to that folder
-                            if (book.mode === 'folder') {
-                                // Close items belonging to the folder if they are open
-                                lore.forEach(item => {
-                                    if (item.folder === book.key && openedRefs.has(item)) {
-                                        onClose(true, item)
-                                    }
-                                })
-                                
-                                // Filter out the folder and all items belonging to it
-                                lore = lore.filter(item => 
-                                    item !== book && item.folder !== book.key
-                                )
-                            } else {
-                                // Delete regular item
-                                lore.splice(i, 1)
-                            }
-                            
+                            const remaining = lore.filter(item => !removed.has(item))
+                            lore.splice(0, lore.length, ...remaining)
                             externalLoreBooks = lore
                         }} 
                         onOpen={(isDetail = true) => onOpen(isDetail, book)}
@@ -548,34 +531,15 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                         openFolders={openFolders}
                         isLastInContainer={book === lastVisibleItem}
                         onRemove={() => {
-                            if (openedRefs.has(book) && !book.folder) {
-                                onClose(true, book)
+                            const removed = getLoreBookSubtree(globalLore, book)
+                            for (const item of removed) {
+                                if (openedRefs.has(item)) {
+                                    onClose(item.mode !== 'folder', item)
+                                }
                             }
-                            else if(openedRefs.has(book) && book.folder){
-                                onClose(false, book)
-                            }
-                            
-                            let lore = [...globalLore]
-                            
-                            // When deleting a folder, also delete all items that belong to that folder
-                            if (book.mode === 'folder') {
-                                // Close items belonging to the folder if they are open
-                                lore.forEach(item => {
-                                    if (item.folder === book.key && openedRefs.has(item)) {
-                                        onClose(true, item)
-                                    }
-                                })
-                                
-                                // Filter out the folder and all items belonging to it
-                                lore = lore.filter(item => 
-                                    item !== book && item.folder !== book.key
-                                )
-                            } else {
-                                // Delete regular item
-                                lore.splice(i, 1)
-                            }
-                            
-                            globalLore = lore
+                            const remaining = globalLore.filter(item => !removed.has(item))
+                            globalLore.splice(0, globalLore.length, ...remaining)
+                            globalLore = [...globalLore]
                         }} 
                         onOpen={(isDetail = true) => onOpen(isDetail, book)}
                         onClose={(isDetail = true) => onClose(isDetail, book)}
@@ -599,34 +563,15 @@ import type { loreBook } from "@risuai/protocol/domain/database.ts";
                         openFolders={openFolders}
                         isLastInContainer={book === lastVisibleItem}
                         onRemove={() => {
-                            if (openedRefs.has(book) && !book.folder) {
-                                onClose(true, book)
+                            const removed = getLoreBookSubtree(localLore, book)
+                            for (const item of removed) {
+                                if (openedRefs.has(item)) {
+                                    onClose(item.mode !== 'folder', item)
+                                }
                             }
-                            else if(openedRefs.has(book) && book.folder){
-                                onClose(false, book)
-                            }
-                            
-                            let lore = [...localLore]
-                            
-                            // When deleting a folder, also delete all items that belong to that folder
-                            if (book.mode === 'folder') {
-                                // Close items belonging to the folder if they are open
-                                lore.forEach(item => {
-                                    if (item.folder === book.key && openedRefs.has(item)) {
-                                        onClose(true, item)
-                                    }
-                                })
-                                
-                                // Filter out the folder and all items belonging to it
-                                lore = lore.filter(item => 
-                                    item !== book && item.folder !== book.key
-                                )
-                            } else {
-                                // Delete regular item
-                                lore.splice(i, 1)
-                            }
-                            
-                            localLore = lore
+                            const remaining = localLore.filter(item => !removed.has(item))
+                            localLore.splice(0, localLore.length, ...remaining)
+                            localLore = [...localLore]
                         }} 
                         onOpen={(isDetail = true) => onOpen(isDetail, book)}
                         onClose={(isDetail = true) => onClose(isDetail, book)}

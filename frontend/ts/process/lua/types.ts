@@ -27,6 +27,7 @@ export interface ScriptingEngineState {
   code?: string;
   activeMode?: string;
   cachedCallables?: Map<string, CachedLuaCallable | null>;
+  editListeners?: Set<string>;
   mutex: Mutex;
   activeRuns: number;
   executionToken?: symbol;
