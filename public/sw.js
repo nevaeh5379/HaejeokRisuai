@@ -3,7 +3,9 @@ self.addEventListener("install", () => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.delete("risuCache").then(() => self.clients.claim()),
+  );
 });
 
 const downloadStreams = new Map();
@@ -525,6 +527,9 @@ async function registerCache(
     url.pathname = path.join("/");
   }
   const buf = new Uint8Array(await buffer);
+  if (buf.byteLength === 0) {
+    return new Response("Empty asset buffer", { status: 400 });
+  }
   let contentType = customContentType;
   if (!contentType && !noContentType) {
     const rawHex = url.pathname.split("/").pop() || "";

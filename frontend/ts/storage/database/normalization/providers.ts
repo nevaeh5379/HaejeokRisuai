@@ -42,6 +42,7 @@ const providerScalarDefaults = {
       "openai3small",
       "openai3large",
       "voyageContext3",
+      "voyageContext4",
     ],
     "openai3small",
   ),

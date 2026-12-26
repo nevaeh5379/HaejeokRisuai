@@ -9,7 +9,8 @@ export type HypaModel =
   | "ada"
   | "openai3small"
   | "openai3large"
-  | "voyageContext3";
+  | "voyageContext3"
+  | "voyageContext4";
 
 /** Execution modes accepted by the start endpoint. 시작 엔드포인트가 받는 실행 모드. */
 export type HypaMode = "legacy" | "v2" | "v3";

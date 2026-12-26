@@ -751,7 +751,8 @@ export type HypaModel =
   | "multiMiniLMGPU"
   | "bgeM3Ko"
   | "bgeM3KoGPU"
-  | "voyageContext3";
+  | "voyageContext3"
+  | "voyageContext4";
 
 export interface HypaV3Settings {
   summarizationModel: string;

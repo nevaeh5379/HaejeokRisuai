@@ -288,15 +288,31 @@ async function registerSwAsset(
     contentType = "image/webp";
   }
 
-  if (bytes) {
-    await fetch("/sw/register/" + encoded, {
+  if (bytes && bytes.byteLength > 0) {
+    const registered = await fetch("/sw/register/" + encoded, {
       method: "POST",
       headers: {
         "content-type": contentType,
       },
       body: bytes,
     });
-    registeredSwCaches.set(cacheKey, true);
+    if (registered.ok) {
+      registeredSwCaches.set(cacheKey, true);
+    }
+  }
+}
+
+/**
+ * Clears all cached image URLs and deletes the service worker `risuCache` store.
+ * 캐시된 이미지 URL을 모두 비우고 서비스 워커의 `risuCache` 저장소를 삭제합니다.
+ */
+export async function clearImageCache(): Promise<void> {
+  registeredSwCaches.clear();
+  swRegistrationPromises.clear();
+  browserAssetUrls.clear();
+  browserAssetWeights.clear();
+  if (typeof caches !== "undefined") {
+    await caches.delete("risuCache");
   }
 }
 
@@ -608,6 +624,13 @@ export async function saveAsset(
  * @returns Loaded asset bytes. 로드된 에셋 바이트 데이터.
  */
 export async function loadAsset(id: string) {
+  if (
+    typeof id !== "string" ||
+    !id.startsWith("assets/") ||
+    id.split(/[\\/]/).includes("..")
+  ) {
+    throw new Error(`Invalid asset id: ${String(id)}`);
+  }
   if (forageStorage.realStorage instanceof TauriAssetStorage) {
     return await readFile(id, { baseDir: BaseDirectory.AppData });
   }
