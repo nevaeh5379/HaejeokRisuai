@@ -34,6 +34,7 @@
     "test:e2e:codegen": "node tooling/e2e-codegen.ts",
     "test:e2e:android": "tsx tooling/android-e2e.ts",
     "test:e2e:android:doctor": "tsx tooling/android-e2e.ts --doctor",
+    "measure:memory": "tsx tooling/measure-memory.ts",
     "tauri": "node tooling/tauri.mjs",
     "buildsite": "pnpm check && vite build --outDir dist",
     "runserver": "node backend/runtimes/node/server.ts",

@@ -39,7 +39,8 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
     alertSelect,
   } from "src/ts/gui/alert";
   import * as m from "src/paraglide/messages";
-  import Toggles from "./Toggles.svelte";
+  import LazyComponent from "../Others/LazyComponent.svelte";
+  const togglesLoader = () => import("./Toggles.svelte");
   import { releaseInactiveChatMessages } from "src/ts/storage/sql/chatMemoryControl";
   import { getProtectedChatIds } from "src/ts/memory/chatWorkingSet";
   import { pruneChatTargets } from "src/ts/chat/chatTabs.svelte";
@@ -908,7 +909,7 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
 
     <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5">
       {#if activeSelection.chaId !== "§playground"}
-        <Toggles noContainer />
+        <LazyComponent loader={togglesLoader} props={{ noContainer: true }} />
       {/if}
       {#if characterQuery.data?.type === "group"}
         <div class="flex mt-2 items-center">

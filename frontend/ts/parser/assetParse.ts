@@ -66,7 +66,7 @@ async function renderEmotionAsset(
   const path = srcPath ? await getFileSrcCached(srcPath) : null;
   if (!path) return "";
 
-  return `<img src="${path}" alt="${path}" style="${ctx.assetWidthString} "/>`;
+  return `<img src="${path}" alt="${path}" loading="lazy" decoding="async" style="${ctx.assetWidthString} "/>`;
 }
 
 /**
@@ -147,7 +147,7 @@ function renderAssetExtensionTag(
     return `<video autoplay muted loop><source src="${p}" type="${getMimeType(pSrc)}"></video>\n`;
   }
 
-  return `<img src="${p}" alt="${p}" style="${ctx.assetWidthString} "/>\n`;
+  return `<img src="${p}" alt="${p}" loading="lazy" decoding="async" style="${ctx.assetWidthString} "/>\n`;
 }
 
 /**
@@ -186,9 +186,9 @@ function renderMediaAssetTag(
     case "path":
       return p;
     case "img":
-      return `<img src="${p}" alt="${p}" style="${ctx.assetWidthString} "/>`;
+      return `<img src="${p}" alt="${p}" loading="lazy" decoding="async" style="${ctx.assetWidthString} "/>`;
     case "image":
-      return `<div class="risu-inlay-image"><img src="${p}" alt="${p}" style="${ctx.assetWidthString}"/></div>\n`;
+      return `<div class="risu-inlay-image"><img src="${p}" alt="${p}" loading="lazy" decoding="async" style="${ctx.assetWidthString}"/></div>\n`;
     case "video":
       return `<video controls autoplay loop><source src="${p}" type="${getMimeType(pSrc)}"></video>\n`;
     case "video-img":

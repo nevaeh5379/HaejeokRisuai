@@ -1,5 +1,4 @@
 import "./ts/util/polyfill";
-import "katex/dist/katex.min.css";
 import { mount } from "svelte";
 import { Buffer } from "node:buffer";
 import {
@@ -76,7 +75,11 @@ async function start() {
     });
   }
 
-  const { default: App } = await import("./App.svelte");
+  const [{ default: App }, { ensureInitialLocale }] = await Promise.all([
+    import("./App.svelte"),
+    import("./lang"),
+  ]);
+  await ensureInitialLocale();
   await androidDiagnosticCheckpoint("js:mount");
   const target = document.getElementById("app");
   if (!target) throw new Error("Missing #app mount target");

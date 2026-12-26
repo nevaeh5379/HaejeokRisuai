@@ -2,14 +2,8 @@ import { toLegacyLorebook } from "../../legacyObjects";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { v4 } from "uuid";
-import {
-  risuChatParser,
-  type CbsConditions,
-} from "src/ts/parser/parser.svelte";
+import type { CbsConditions } from "src/ts/parser/parser.svelte";
 import { isChatGenerationActive } from "src/ts/process/chat/runtimeState";
-import { processScriptFull } from "src/ts/process/scripts/scripts";
-import { getModelInfo } from "src/ts/model/modellist";
-import { getModuleLorebooks } from "src/ts/process/modules/modules";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
@@ -160,6 +154,7 @@ export const pluginChat = {
     };
     const chatID = resolveMessageIndex(options, messages.length);
     const cbsConditions = buildCbsConditions(options);
+    const { risuChatParser } = await import("src/ts/parser/parser.svelte");
     const parsed = risuChatParser(text, {
       chara: char,
       chatID,
@@ -171,6 +166,7 @@ export const pluginChat = {
       cbsConditions,
     });
     if (!options?.processRegex) return parsed;
+    const { processScriptFull } = await import("src/ts/process/scripts/scripts");
     return (
       await processScriptFull(
         char,
@@ -195,6 +191,9 @@ export const pluginChat = {
     ]);
     const characterLore = charFields.globalLore;
     const chatLore = chatFields ? chatFields.localLore : [];
+    const { getModuleLorebooks } = await import(
+      "src/ts/process/modules/modules"
+    );
     const moduleLore = await getModuleLorebooks();
     return $state
       .snapshot(characterLore.concat(chatLore).concat(moduleLore))
@@ -208,6 +207,7 @@ export const pluginChat = {
 
     const sql = await getSqlStorage();
     const aiModel = await resolveActiveAiModel(sql);
+    const { getModelInfo } = await import("src/ts/model/modellist");
     if (getModelInfo(aiModel).id.startsWith("pluginmodel:::"))
     // Executing plugin provider is block because it can be used for loopholes for ipc right now.
     {

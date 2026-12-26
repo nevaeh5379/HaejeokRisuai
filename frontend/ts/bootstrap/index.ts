@@ -65,7 +65,6 @@ import { getCurrentStorageProfilePlatform } from "../storage/runtime/storageProf
 import { NodeStorage } from "../storage/files/nodeStorage";
 import { androidDiagnosticCheckpoint } from "../android/androidCrashDiagnostics";
 import { listen } from "@tauri-apps/api/event";
-import { enqueueFiles } from "../character/cards/import";
 
 type BootstrapStorageProfile = {
   profile: StorageProfile;
@@ -347,7 +346,9 @@ async function runTauriDesktopSteps(
     return false;
   }
   await listen<string[]>("tauri-opened-files", (event) => {
-    void enqueueFiles(event.payload);
+    void import("../character/cards/import").then(({ enqueueFiles }) =>
+      enqueueFiles(event.payload),
+    );
   });
   await initializeTauriChatWorkspaceRuntime();
   if (!auxiliaryChatWindow) {

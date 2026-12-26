@@ -5,6 +5,7 @@ import {
   acquireScriptingEngineState,
   ensureLuaFactory,
   releaseScriptingExecutionContext,
+  scheduleIdleLuaCleanup,
   trimScriptingEngines,
 } from "./engine";
 import {
@@ -145,5 +146,6 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
       engineState.executionToken = undefined;
     }
     trimScriptingEngines(maxEngineEntries);
+    scheduleIdleLuaCleanup();
   });
 }

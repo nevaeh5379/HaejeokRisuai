@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import markdownit from "markdown-it";
-import katex from "katex";
+import type KatexType from "katex";
+import type HljsCoreType from "highlight.js/lib/core";
 import { LRUCache } from "lru-cache";
 import css, {
   type CssAtRuleAST,
@@ -8,9 +9,37 @@ import css, {
   type CssRuleAST,
 } from "@adobe/css-tools";
 import cssSelectorParser from "postcss-selector-parser";
-import hljs from "highlight.js/lib/core";
-import "highlight.js/styles/atom-one-dark.min.css";
 import * as m from "src/paraglide/messages";
+
+let loadedKatex: typeof KatexType | null = null;
+let loadedHljs: typeof HljsCoreType | null = null;
+
+/**
+ * Lazily loads KaTeX and its stylesheet on first math expression encounter.
+ * 첫 수식 표현을 만났을 때 KaTeX와 스타일시트를 지연 로딩함.
+ */
+async function ensureKatexLoaded(): Promise<void> {
+  if (loadedKatex) return;
+  const [katexMod] = await Promise.all([
+    import("katex"),
+    import("katex/dist/katex.min.css"),
+  ]);
+  loadedKatex = katexMod.default;
+}
+
+/**
+ * Lazily loads highlight.js core and its theme stylesheet on first code block.
+ * 첫 코드 블록을 만났을 때 highlight.js 코어와 테마 스타일시트를 지연 로딩함.
+ */
+async function ensureHljsLoaded(): Promise<typeof HljsCoreType> {
+  if (loadedHljs) return loadedHljs;
+  const [hljsMod] = await Promise.all([
+    import("highlight.js/lib/core"),
+    import("highlight.js/styles/atom-one-dark.min.css"),
+  ]);
+  loadedHljs = hljsMod.default;
+  return loadedHljs;
+}
 import { get } from "svelte/store";
 import { isTauri } from "src/ts/core/platform";
 import { aiWatermarkingLawApplies } from "../core/globalApi.svelte";
@@ -27,6 +56,7 @@ import { shouldForceKeepMediaSrc } from "../media/mediaSrc";
 import type { ParserSettingsView } from "./parserState.svelte";
 import {
   hljsRenderCache,
+  hoistChatCssImport,
   katexRenderCache,
   scopedClassCache,
 } from "./markdownRenderCaches";
@@ -302,7 +332,8 @@ export function risuUnescape(text: string): string {
 export { risuEscape };
 
 function renderKaTeX(text: string): string {
-  if (!text.includes("$$")) return text;
+  if (!text.includes("$$") || !loadedKatex) return text;
+  const katexInstance = loadedKatex;
   return text.replace(/\$\$(.*?)\$\$/gs, (match: string, content: string) => {
     const cached = katexRenderCache.get(content);
     if (cached !== undefined) return cached;
@@ -312,7 +343,7 @@ function renderKaTeX(text: string): string {
         .replace(/\uE9b9/gu, "}")
         .replace(/\uE9ba/gu, "(")
         .replace(/\uE9bb/gu, ")");
-      const rendered = katex.renderToString(decoded, {
+      const rendered = katexInstance.renderToString(decoded, {
         displayMode: false,
         throwOnError: true,
         output: "mathml",
@@ -426,7 +457,7 @@ function renderMarkdown(mdInstance: MarkdownItInstance, data: string): string {
   return text;
 }
 
-type HljsLanguageFn = Parameters<typeof hljs.registerLanguage>[1];
+type HljsLanguageFn = Parameters<typeof HljsCoreType.registerLanguage>[1];
 type HljsLanguageModule = { default: HljsLanguageFn };
 
 type HljsEntry = {
@@ -485,7 +516,7 @@ async function resolveHljsEntry(alias: string): Promise<{
   if (!entry) return { lang: "none", fileExt: "none", module: null };
 
   const fileExt = entry.fileExt === HLJS_ALIAS_FILE_EXT ? alias : entry.fileExt;
-  if (!entry.load || hljs.getLanguage(entry.lang)) {
+  if (!entry.load || loadedHljs?.getLanguage(entry.lang)) {
     return { lang: entry.lang, fileExt, module: null };
   }
 
@@ -517,7 +548,11 @@ function formatHighlightedCode(
   const cacheKey = `${lang}\0${fileExt}\0${code}`;
   const cached = hljsRenderCache.get(cacheKey);
   if (cached !== undefined) return cached;
-  const highlighted = hljs.highlight(code, {
+  const hljsInstance = loadedHljs;
+  if (!hljsInstance) {
+    return `<pre><code>${md.utils.escapeHtml(code)}</code></pre>`;
+  }
+  const highlighted = hljsInstance.highlight(code, {
     language: lang,
     ignoreIllegals: true,
   }).value;
@@ -538,6 +573,9 @@ function formatHighlightedCode(
 export async function renderHighlightableMarkdown(
   data: string,
 ): Promise<string> {
+  if (data.includes("$$")) {
+    await ensureKatexLoaded();
+  }
   const rendered = renderMarkdown(mdHighlight, data);
   if (!rendered.includes("<pre-hljs-placeholder")) return rendered;
 
@@ -548,13 +586,14 @@ export async function renderHighlightableMarkdown(
   }
   if (aliases.size === 0) return rendered;
 
+  const hljsInstance = await ensureHljsLoaded();
   const resolvedMap = new Map<string, { lang: string; fileExt: string }>();
   await Promise.all(
     Array.from(aliases, async (alias) => {
       try {
         const resolved = await resolveHljsEntry(alias);
         if (resolved.module) {
-          hljs.registerLanguage(resolved.lang, resolved.module.default);
+          hljsInstance.registerLanguage(resolved.lang, resolved.module.default);
         }
         resolvedMap.set(alias, {
           lang: resolved.lang,
@@ -704,9 +743,20 @@ function compileScopedStyle(rawCss: string): { css: string } {
   }
   const ast = css.parse(text);
   const rules = ast.stylesheet.rules;
+  const scopedRules: typeof rules = [];
   for (let i = 0; i < rules.length; i++) {
-    rules[i] = decodeStyleRule(rules[i]);
+    const rule = rules[i];
+    if (
+      rule.type === "import" &&
+      "import" in rule &&
+      typeof rule.import === "string"
+    ) {
+      hoistChatCssImport(rule.import);
+      continue;
+    }
+    scopedRules.push(decodeStyleRule(rule));
   }
+  ast.stylesheet.rules = scopedRules;
   return {
     css: css.stringify(ast, {
       indent: "",

@@ -1,27 +1,5 @@
-import hljs from "highlight.js/lib/core";
-import json from "highlight.js/lib/languages/json";
-
 declare global {
   var __RISU_LEGAL_CONFIGURED__: boolean | undefined;
-}
-
-if (!hljs.getLanguage("json")) {
-  hljs.registerLanguage("json", json);
-}
-
-/**
- * Highlights a JSON string for request log display.
- * 요청 로그 표시용으로 JSON 문자열에 구문 강조를 적용함.
- *
- * @param code - Raw JSON text. 원본 JSON 텍스트.
- * @returns Highlighted HTML. 강조된 HTML.
- */
-export function highlightJson(code: string): string {
-  try {
-    return hljs.highlight(code, { language: "json" }).value;
-  } catch {
-    return code.replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  }
 }
 
 /**

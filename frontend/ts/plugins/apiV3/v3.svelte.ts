@@ -47,12 +47,9 @@ import {
   registerMCPModule,
   unregisterMCPModule,
 } from "src/ts/process/mcp/pluginmcp";
-import { getInlayAsset } from "src/ts/process/files/inlays";
-import { getLLMCache, searchLLMCache } from "src/ts/translator/translator";
 import { hasher } from "src/ts/util/hash";
 import localforage from "localforage";
 import type { ModelModeExtended } from "src/ts/process/request/shared";
-import { requestChatDataMain } from "src/ts/process/request/request";
 import {
   registerTTSPreprocessor,
   unregisterTTSPreprocessor,
@@ -469,6 +466,7 @@ function buildDataApis(context: ApiBuilderContext) {
       logger.debug("reading inlay: {id}", { id });
       const conf = await getPermission("inlay", "periodically");
       if (!conf) return null;
+      const { getInlayAsset } = await import("src/ts/process/files/inlays");
       return getInlayAsset(id);
     },
     saveAsset: services.saveAsset,
@@ -740,10 +738,12 @@ function buildTranslationApis(context: ApiBuilderContext) {
       logger.debug("searching translation cache: {partialKey}", {
         partialKey,
       });
+      const { searchLLMCache } = await import("src/ts/translator/translator");
       return searchLLMCache(partialKey);
     },
     getTranslationCache: async (key: string) => {
       logger.debug("getting translation cache: {key}", { key });
+      const { getLLMCache } = await import("src/ts/translator/translator");
       return getLLMCache(key);
     },
     _getAliases: () => ({
@@ -788,6 +788,9 @@ function buildLlmApi(context: ApiBuilderContext) {
       allowPlugins?: boolean;
     }) => {
       logger.debug("running LLM model: {mode}", { mode: options.mode });
+      const { requestChatDataMain } = await import(
+        "src/ts/process/request/request"
+      );
       return requestChatDataMain(
         {
           formated: options.messages,

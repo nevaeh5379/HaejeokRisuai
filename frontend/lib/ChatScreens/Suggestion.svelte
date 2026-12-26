@@ -6,7 +6,6 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { CHARACTER_READ_KEYS } from "./characterReadKeys";
 import { safeHtml } from "../Playground/PlaygroundSafeHtml";
-import { requestChatData } from "src/ts/process/request/chatRequestOrchestrator";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
     import type { OpenAIChat } from "@risuai/chat-core/types.ts";
@@ -205,12 +204,16 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
         requestTarget: ChatExecutionTarget;
     }): void {
         const { sql, chatId, requestCharId, charFields, promptbody, requestId, signal, requestTarget } = options
-        void requestChatData({
-            formated: promptbody,
-            bias: {},
-            currentChar : charFields,
-            triggerTarget: requestTarget,
-        }, 'submodel', signal).then(async rq2=>{
+        void import("src/ts/process/request/chatRequestOrchestrator")
+            .then(({ requestChatData }) =>
+                requestChatData({
+                    formated: promptbody,
+                    bias: {},
+                    currentChar : charFields,
+                    triggerTarget: requestTarget,
+                }, 'submodel', signal),
+            )
+            .then(async rq2=>{
             const stillCurrentRequest = suggestionRequestId === requestId && $selectedCharID === requestCharId && activeSelection.chatId === chatId
             if(rq2.type !== 'fail' && rq2.type !== 'streaming' && rq2.type !== 'multiline' && progress && stillCurrentRequest){
                 const suggestMessagesNew = rq2.result.split('\n').filter(msg => msg.startsWith('-')).map(msg => msg.replace('-','').trim())

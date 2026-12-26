@@ -1,9 +1,33 @@
-import { LuaFactory } from "wasmoon";
+import type { LuaFactory as LuaFactoryType } from "wasmoon";
 import { Mutex } from "../../util/mutex";
 import type { ScriptingEngineState } from "./types";
 
-let luaFactory: LuaFactory | null = null;
+let luaFactory: LuaFactoryType | null = null;
 let luaFactoryPromise: Promise<void> | null = null;
+let idleCleanupTimer: ReturnType<typeof setTimeout> | null = null;
+const LUA_IDLE_DISPOSE_MS = 5_000;
+
+/**
+ * Deletes configurable Emscripten debug getter stubs added to `globalThis`
+ * during Wasmoon initialization. Without removing them, their closures retain
+ * the entire 16 MB WASM `ArrayBuffer` on `window` even after Lua engines close.
+ * Wasmoon 초기화 중 `globalThis`에 등록되는 Emscripten 디버그 getter 스텁을
+ * 제거함. 이를 지우지 않으면 클로저가 Lua 엔진 종료 후에도 16 MB WASM
+ * `ArrayBuffer` 전체를 `window`에 영구 고정함.
+ *
+ * @param baselineKeys - Property names present on `globalThis` before init. 초기화 전 `globalThis`에 존재하던 속성 이름 집합.
+ */
+function stripEmscriptenGlobalLeakStubs(
+  baselineKeys: ReadonlySet<string>,
+): void {
+  for (const key of Object.getOwnPropertyNames(globalThis)) {
+    if (baselineKeys.has(key)) continue;
+    const desc = Object.getOwnPropertyDescriptor(globalThis, key);
+    if (desc?.configurable && typeof desc.get === "function") {
+      Reflect.deleteProperty(globalThis, key);
+    }
+  }
+}
 
 export const ScriptingSafeIds = new Set<string>();
 export const ScriptingEditDisplayIds = new Set<string>();
@@ -14,7 +38,7 @@ export const ScriptingEngines = new Map<string, ScriptingEngineState>();
  * Returns the initialized Wasmoon LuaFactory instance.
  * 초기화된 Wasmoon LuaFactory 인스턴스를 반환함.
  */
-export function getLuaFactory(): LuaFactory {
+export function getLuaFactory(): LuaFactoryType {
   if (!luaFactory) throw new Error("Lua factory is not initialized");
   return luaFactory;
 }
@@ -24,6 +48,8 @@ export function getLuaFactory(): LuaFactory {
  * Wasmoon LuaFactory를 생성하고 json.lua 같은 번들 Lua 라이브러리를 마운트함.
  */
 async function makeLuaFactory() {
+  const baselineGlobalKeys = new Set(Object.getOwnPropertyNames(globalThis));
+  const { LuaFactory } = await import("wasmoon");
   const _luaFactory = new LuaFactory();
   async function mountFile(name: string) {
     let code = "";
@@ -43,6 +69,7 @@ async function makeLuaFactory() {
   }
 
   await mountFile("json.lua");
+  stripEmscriptenGlobalLeakStubs(baselineGlobalKeys);
   luaFactory = _luaFactory;
 }
 
@@ -110,6 +137,42 @@ export function disposeScriptingEngineState(engineState: ScriptingEngineState) {
   } catch (error) {
     console.warn("Failed to dispose scripting engine state", error);
   }
+}
+
+/**
+ * Cancels any pending idle Lua VM disposal timer.
+ * 예약된 유휴 Lua VM 정리 타이머를 취소함.
+ */
+function cancelIdleLuaCleanup(): void {
+  if (idleCleanupTimer !== null) {
+    clearTimeout(idleCleanupTimer);
+    idleCleanupTimer = null;
+  }
+}
+
+/**
+ * Disposes all idle Lua engines and releases the WASM factory after an idle
+ * period so the 16 MB Wasmoon linear memory is not retained while reading.
+ * 읽기 중 16 MB Wasmoon 선형 메모리가 점유되지 않도록 유휴 시간이 지나면
+ * 모든 유휴 Lua 엔진을 정리하고 WASM 팩토리를 해제함.
+ */
+export function scheduleIdleLuaCleanup(): void {
+  cancelIdleLuaCleanup();
+  idleCleanupTimer = setTimeout(() => {
+    idleCleanupTimer = null;
+    let hasActive = false;
+    for (const [key, state] of ScriptingEngines) {
+      if (state.activeRuns > 0) {
+        hasActive = true;
+        continue;
+      }
+      ScriptingEngines.delete(key);
+      disposeScriptingEngineState(state);
+    }
+    if (!hasActive && ScriptingEngines.size === 0 && !luaFactoryPromise) {
+      luaFactory = null;
+    }
+  }, LUA_IDLE_DISPOSE_MS);
 }
 
 /**
@@ -225,6 +288,7 @@ export function acquireScriptingEngineState(
     };
     ScriptingEngines.set(key, engineState);
   }
+  cancelIdleLuaCleanup();
   engineState.activeRuns += 1;
   trimScriptingEngines(maxEntries);
   return engineState;

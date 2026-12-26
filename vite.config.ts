@@ -9,6 +9,7 @@ import { resolveBuildVersion } from "./tooling/build-version.mjs";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 import { resolveLegalConfigured } from "./tooling/legal-config.js";
 import { paraglideVitePlugin } from "@inlang/paraglide-js";
+import { paraglideLazyLocalesPlugin } from "./tooling/paraglideLazyPlugin.ts";
 const localCommonJsPackages = [
   { alias: "chat-core", dir: "shared/chat" },
   { alias: "protocol", dir: "shared/protocol" },
@@ -60,6 +61,7 @@ export default defineConfig(({ command, mode }) => {
         disableAsyncLocalStorage: true,
         outputStructure: "locale-modules",
       }),
+      paraglideLazyLocalesPlugin(),
       nodePolyfills({
         globals: {
           Buffer: true,
@@ -352,6 +354,36 @@ export default defineConfig(({ command, mode }) => {
                 // FFmpeg.wasm — media conversion for the log exporter, lazy-loaded.
                 name: "ffmpeg",
                 test: /node_modules[\\/]@ffmpeg[\\/]/,
+                priority: 80,
+              },
+              {
+                // KaTeX math renderer — only needed when markdown/math renders.
+                name: "katex",
+                test: /node_modules[\\/]katex(?=[\\/]|$)/,
+                priority: 80,
+              },
+              {
+                // Kysely SQL query builder — only needed for local SQLite/OPFS storage.
+                name: "kysely",
+                test: /node_modules[\\/]kysely(?=[\\/]|$)/,
+                priority: 80,
+              },
+              {
+                // ViewerJS image lightbox — lazy-loaded when opening full-screen media.
+                name: "viewerjs",
+                test: /node_modules[\\/]viewerjs(?=[\\/]|$)/,
+                priority: 80,
+              },
+              {
+                // Markdown & CSS selector parsing — only needed when rendering chat/markdown.
+                name: "markdown-runtime",
+                test: /node_modules[\\/](?:markdown-it|postcss-selector-parser|entities)(?=[\\/]|$)/,
+                priority: 80,
+              },
+              {
+                // Tauri desktop bridge APIs — keep out of web/node/android initial vendor chunk.
+                name: "tauri-api",
+                test: /node_modules[\\/]@tauri-apps[\\/]/,
                 priority: 80,
               },
               {

@@ -1,6 +1,6 @@
 // Keep the low-spec DOM deliberately small: every rendered message owns a
 // Svelte component, parsed HTML, event handlers, and potentially decoded media.
-export const DEFAULT_CHAT_LOAD_INITIAL_PAGES = 12;
+export const DEFAULT_CHAT_LOAD_INITIAL_PAGES = 6;
 export const DEFAULT_CHAT_LOAD_ADDITIONAL_PAGES = 8;
 export const LOW_SPEC_CHAT_LOAD_INITIAL_PAGES = 4;
 export const LOW_SPEC_CHAT_LOAD_ADDITIONAL_PAGES = 6;

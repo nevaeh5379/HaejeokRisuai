@@ -254,9 +254,9 @@
   });
 
   $effect(() => {
-    if ($sideBarStore || $selectedCharID) {
-      // Defer the asset manager chunk so it never competes with the
-      // sidebar open animation on low-end devices.
+    if ($selectedCharID >= 0) {
+      // Defer the asset manager chunk until a character is actually active
+      // so initial landing memory stays lean on low-RAM devices.
       scheduleIdleTask(() => {
         void assetManagerLoader().catch((error) => {
           console.error("Failed to preload component", error);
