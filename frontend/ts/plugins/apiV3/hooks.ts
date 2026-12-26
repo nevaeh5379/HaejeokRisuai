@@ -52,6 +52,7 @@ export const pluginHooks = {
     (
       arg: PluginV2ProviderArgument,
       abortSignal?: AbortSignal,
+      context?: { chatId?: string },
     ) => Promise<{ success: boolean; content: string | ReadableStream<string> }>
   >(),
   providerOptions: new Map<string, PluginV2ProviderOptions>(),

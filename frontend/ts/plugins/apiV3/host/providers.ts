@@ -123,6 +123,39 @@ function buildPluginProviderModel(
  * @param options - Provider options. 제공자 옵션.
  * @param getPermission - Permission checker. 권한 검사기.
  */
+function wrapProviderStreamWithCleanup(
+  stream: ReadableStream<string>,
+  onDone: () => void,
+): ReadableStream<string> {
+  let cleaned = false;
+  const finish = () => {
+    if (cleaned) return;
+    cleaned = true;
+    onDone();
+  };
+  const reader = stream.getReader();
+  return new ReadableStream<string>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          finish();
+          controller.close();
+          return;
+        }
+        controller.enqueue(value);
+      } catch (err) {
+        finish();
+        controller.error(err);
+      }
+    },
+    async cancel(reason) {
+      finish();
+      await reader.cancel(reason).catch(() => {});
+    },
+  });
+}
+
 function registerProviderEntry(
   name: string,
   func: ProviderFunction,
@@ -131,17 +164,42 @@ function registerProviderEntry(
     permission: PluginPermission,
     reconfirm?: boolean | "periodically",
   ) => Promise<boolean>,
+  activeProviderChatIds?: string[],
 ): void {
+  const releaseProviderChatId = (chatId: string) => {
+    if (!activeProviderChatIds) return;
+    const idx = activeProviderChatIds.lastIndexOf(chatId);
+    if (idx !== -1) activeProviderChatIds.splice(idx, 1);
+  };
   const provs = get(customProviderStore);
   provs.push(name);
-  pluginV2.providers.set(name, (arg, abortSignal) => {
+  pluginV2.providers.set(name, (arg, abortSignal, context) => {
     return runWithPluginPermission(
       () => getPermission("provider", "periodically"),
       async () => {
         //mode is overridden to v3, due to vulnerabilities using mode.
         //Alternative to mode will be added in future
         arg.mode = "v3";
-        return func(arg, abortSignal);
+        const chatId = context?.chatId;
+        if (chatId && activeProviderChatIds) activeProviderChatIds.push(chatId);
+        let deferredRelease = false;
+        try {
+          const res = await func(arg, abortSignal);
+          if (chatId && activeProviderChatIds && res?.content instanceof ReadableStream) {
+            deferredRelease = true;
+            return {
+              ...res,
+              content: wrapProviderStreamWithCleanup(res.content, () =>
+                releaseProviderChatId(chatId),
+              ),
+            };
+          }
+          return res;
+        } finally {
+          if (chatId && !deferredRelease) {
+            releaseProviderChatId(chatId);
+          }
+        }
       },
       {
         success: false,
@@ -158,6 +216,7 @@ export function createProviderApi(
     permission: PluginPermission,
     reconfirm?: boolean | "periodically",
   ) => Promise<boolean>,
+  activeProviderChatIds?: string[],
 ) {
   return {
     addProvider: (
@@ -169,7 +228,13 @@ export function createProviderApi(
       console.warn(
         `[WARN] addProvider is a powerful API that can potentially be unsafe if used incorrectly. addProvider's functionality might be limited or changed in future updates to ensure security. please use other APIs if possible.`,
       );
-      registerProviderEntry(name, func, options, getPermission);
+      registerProviderEntry(
+        name,
+        func,
+        options,
+        getPermission,
+        activeProviderChatIds,
+      );
       customV3ProviderMetaStore.push(buildPluginProviderModel(name, options));
     },
   };
