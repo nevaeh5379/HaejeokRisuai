@@ -1,4 +1,5 @@
 import { Buffer } from "buffer";
+import type { JsonObject } from "../json.ts";
 import { parseJsonObject } from "../jsonValue.ts";
 import {
   getComfyGenerationConfig,
@@ -655,8 +656,8 @@ export function createComfyUrlBuilder(
   };
 }
 
-type ComfyWorkflowNode = {
-  inputs: Record<string, string | number>;
+type ComfyWorkflowNode = JsonObject & {
+  inputs: JsonObject;
 };
 
 type ComfyWorkflowGraph = Record<string, ComfyWorkflowNode>;
@@ -703,33 +704,15 @@ function injectComfyPrompts(options: InjectComfyPromptsOptions): void {
   }
 }
 
-function parseWorkflowInputs(
-  value: unknown,
-): ComfyWorkflowNode["inputs"] | null {
-  const inputs = parseJsonObject(value);
-  if (!inputs) return null;
-  const result: ComfyWorkflowNode["inputs"] = {};
-  for (const [inputKey, input] of Object.entries(inputs)) {
-    if (
-      (typeof input !== "string" && typeof input !== "number") ||
-      (typeof input === "number" && !Number.isFinite(input))
-    ) {
-      return null;
-    }
-    result[inputKey] = input;
-  }
-  return result;
-}
-
 function parseComfyWorkflow(value: unknown): ComfyWorkflowGraph | null {
   const root = parseJsonObject(value);
   if (!root) return null;
   const result: ComfyWorkflowGraph = {};
   for (const [key, nodeValue] of Object.entries(root)) {
     const node = parseJsonObject(nodeValue);
-    const inputs = node ? parseWorkflowInputs(node.inputs) : null;
-    if (!inputs) return null;
-    result[key] = { inputs };
+    const inputs = node ? parseJsonObject(node.inputs) : null;
+    if (!node || !inputs) return null;
+    result[key] = { ...node, inputs: { ...inputs } };
   }
   return result;
 }

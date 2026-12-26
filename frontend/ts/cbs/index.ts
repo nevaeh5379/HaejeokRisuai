@@ -1,18 +1,87 @@
-export { CbsDocFunction, CbsEntry, CbsFunction } from "./base";
-export { calcString } from "./calc";
-export { replaceNumericVars, substituteCalcVars } from "./calcVars";
-export { CbsContext, type CbsRoomInfo } from "./context";
-export { createAllCbsEntries } from "./functions";
+import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
+
+export type ActiveChatView = ChatFields & {
+  message: Message[];
+  messageOffset?: number;
+};
+
 export {
+  CbsContext,
+  CbsDocFunction,
+  CbsEntry,
+  CbsFunction,
+  CbsRegistry,
+  CBS_MODEL_FLAGS,
+  CBS_MODEL_FORMAT,
+  DEFAULT_CBS_MODEL_INFO,
+  DEFAULT_CBS_PRESET,
+  DEFAULT_CBS_SETTINGS,
+  blockEndMatcher,
+  blockStartMatcher,
+  calcString,
+  calcStringRange,
+  createAllCbsEntries,
+  createCbsEngine,
+  createCbsMatcher,
+  createDefaultCbsHost,
+  dateTimeFormat,
+  decodeBase64,
   defaultCBSRegisterArg,
+  encodeBase64,
   getDefaultCbsRegistry,
+  legacyBlockMatcher,
+  makeArray,
+  parseArray,
+  parseDict,
+  parseJsonArrayText,
+  parseJsonObject,
+  parseJsonObjectText,
+  parseJsonValue,
+  pickHashRand,
   registerCBS,
+  replaceNumericVars,
+  resolveCharacterDisplayName,
+  risuEscape,
+  safeStructuredClone,
+  sfc32,
+  substituteCalcVarsWithReader,
+  type ActiveChatView as CbsActiveChatView,
+  type BlockStartResult,
   type CBSDeprecatedInfo,
   type CBSRegisterArg,
   type CBSRegisterEntry,
-  type matcherArg,
+  type CalcVarReader,
+  type CbsAssetTuple,
+  type CbsCharacter,
+  type CbsCharacterEntry,
+  type CbsChatFields,
+  type CbsChatTarget,
+  type CbsConditions,
+  type CbsContextOverrides,
+  type CbsEngine,
+  type CbsEngineOptions,
+  type CbsExecuteParams,
+  type CbsGroupCharacter,
+  type CbsHostOptions,
+  type CbsLoreBook,
+  type CbsMatcherRuntime,
+  type CbsMessage,
+  type CbsModelInfo,
+  type CbsModule,
+  type CbsPromptTemplateItem,
+  type CbsRoomInfo,
+  type CbsRuntimeHost,
+  type FunctionBlock,
+  type JsonObject,
+  type JsonPrimitive,
+  type JsonValue,
+  type PresetState,
   type RegisterCallback,
   type RegisterCallbackResult,
-} from "./register";
-export { CbsRegistry } from "./registry";
-export type { ActiveChatView } from "./types";
+  type RisuChatParserArg,
+  type SettingsState,
+  type blockMatch,
+  type matcherArg,
+} from "@risuai/cbs";
+export { substituteCalcVars } from "./calcVars";

@@ -29,8 +29,8 @@ export interface DesktopBotTarget {
  */
 const menuTitles: Record<number, () => string> = {
   0: () => `${m.data()} & ${m.backup()}`,
-  1: () => m.chatBot(),
-  2: () => m.otherBots(),
+  1: () => m.modelSettings(),
+  2: () => m.mediaSettings(),
   3: () => m.display(),
   4: () => m.plugin(),
   6: () => m.advancedSettings(),
@@ -44,6 +44,9 @@ const menuTitles: Record<number, () => string> = {
   14: () => m.modules(),
   15: () => m.hotkey(),
   17: () => "저장소",
+  18: () => m.prompt(),
+  19: () => m.longTermMemory(),
+  20: () => m.mcp(),
   77: () => m.supporterThanks(),
 };
 
@@ -61,7 +64,7 @@ export function resolveMenuTitle(
   isMobile: boolean,
   mobileBotTitle: string | undefined,
 ): string {
-  if (isMobile && menuIndex === 1 && mobileBotTitle) {
+  if (isMobile && (menuIndex === 1 || menuIndex === 2 || menuIndex === 18) && mobileBotTitle) {
     return mobileBotTitle;
   }
   if (menuIndex in menuTitles) {
@@ -132,4 +135,64 @@ export function resolveBotModelTab(
     return mobileBotTarget.modelTab;
   }
   return desktopModelTab;
+}
+
+/**
+ * Resolves the submenu for the prompt category settings page.
+ * 프롬프트 카테고리 설정 페이지의 서브 메뉴를 결정함.
+ *
+ * Search navigation wins when it targets the prompt category menu, even when it carries
+ * no sub-tab; otherwise the mobile target wins on mobile, and the desktop
+ * submenu wins elsewhere.
+ * 검색 이동이 프롬프트 카테고리 메뉴를 대상으로 하면 서브 탭이 없어도 우선하고, 그 외에는 모바일에서는 모바일 대상, 그 외 환경에서는 데스크톱 서브 메뉴가 우선함.
+ *
+ * @param searchNavigation - Active search navigation, if any. 활성화된 검색 이동(있는 경우).
+ * @param isMobile - Whether the mobile layout is active. 모바일 레이아웃 활성화 여부.
+ * @param mobileBotTarget - Mobile target, if any. 모바일 대상(있는 경우).
+ * @param desktopSubmenu - Desktop submenu to fall back to. 폴백으로 사용할 데스크톱 서브 메뉴.
+ * @returns Submenu index, or undefined when search navigation targets the prompt menu without a sub-tab. 서브 메뉴 인덱스, 서브 탭 없는 프롬프트 메뉴 검색 이동 시 undefined.
+ */
+export function resolvePromptSubmenu(
+  searchNavigation: SettingsSearchNavigation | null,
+  isMobile: boolean,
+  mobileBotTarget: MobileBotTarget | null,
+  desktopSubmenu: number,
+): number | undefined {
+  if (searchNavigation !== null && searchNavigation.menuIndex === 18) {
+    return searchNavigation.subTab;
+  }
+  if (isMobile && mobileBotTarget !== null) {
+    return mobileBotTarget.submenu;
+  }
+  return desktopSubmenu;
+}
+
+/**
+ * Resolves the submenu for the media settings page.
+ * 미디어 설정 페이지의 서브 메뉴를 결정함.
+ *
+ * Search navigation wins when it targets the media menu, even when it carries
+ * no sub-tab; otherwise the mobile target wins on mobile, and the desktop
+ * submenu wins elsewhere.
+ * 검색 이동이 미디어 메뉴를 대상으로 하면 서브 탭이 없어도 우선하고, 그 외에는 모바일에서는 모바일 대상, 그 외 환경에서는 데스크톱 서브 메뉴가 우선함.
+ *
+ * @param searchNavigation - Active search navigation, if any. 활성화된 검색 이동(있는 경우).
+ * @param isMobile - Whether the mobile layout is active. 모바일 레이아웃 활성화 여부.
+ * @param mobileBotTarget - Mobile target, if any. 모바일 대상(있는 경우).
+ * @param desktopSubmenu - Desktop submenu to fall back to. 폴백으로 사용할 데스크톱 서브 메뉴.
+ * @returns Submenu index, or undefined when search navigation targets the media menu without a sub-tab. 서브 메뉴 인덱스, 서브 탭 없는 미디어 메뉴 검색 이동 시 undefined.
+ */
+export function resolveMediaSubmenu(
+  searchNavigation: SettingsSearchNavigation | null,
+  isMobile: boolean,
+  mobileBotTarget: MobileBotTarget | null,
+  desktopSubmenu: number,
+): number | undefined {
+  if (searchNavigation !== null && searchNavigation.menuIndex === 2) {
+    return searchNavigation.subTab;
+  }
+  if (isMobile && mobileBotTarget !== null) {
+    return mobileBotTarget.submenu;
+  }
+  return desktopSubmenu;
 }

@@ -618,6 +618,14 @@ export function adaptSingleColor(
   return rgbaToString(adapted);
 }
 
+const IMPORTANT_TEST_RE = /!\s*important/i;
+const IMPORTANT_STRIP_RE = /!\s*important/gi;
+const RGBA_COLOR_RE = /rgba?\s*\([^)]+\)/gi;
+const HSLA_COLOR_RE = /hsla?\s*\([^)]+\)/gi;
+const HEX_COLOR_RE = /#[0-9a-fA-F]{3,8}\b/g;
+const NAMED_COLOR_RE =
+  /\b(white|black|gray|grey|darkgray|darkgrey|lightgray|lightgrey|dimgray|dimgrey)\b/gi;
+
 /**
  * Adapts all colors within an arbitrary CSS property value (including linear-gradient,
  * radial-gradient, box-shadow, shorthand border, multiple color stops, and !important).
@@ -630,42 +638,35 @@ export function adaptCssValue(
 ): string {
   if (!val || typeof val !== "string") return val;
 
-  const hasImportant = /!\s*important/i.test(val);
-  let cleanVal = val.replace(/!\s*important/gi, "").trim();
+  const hasImportant = IMPORTANT_TEST_RE.test(val);
+  let cleanVal = hasImportant
+    ? val.replace(IMPORTANT_STRIP_RE, "").trim()
+    : val.trim();
 
   // If it's a url(...) image without gradient, don't modify the URL part
   if (cleanVal.includes("url(") && !cleanVal.includes("gradient")) return val;
 
   // 1. rgba? / hsla?
-  cleanVal = cleanVal.replace(/rgba?\s*\([^)]+\)/gi, (match) => {
-    return adaptSingleColor(match, role, toLight, engine);
-  });
-  cleanVal = cleanVal.replace(/hsla?\s*\([^)]+\)/gi, (match) => {
-    return adaptSingleColor(match, role, toLight, engine);
-  });
+  if (cleanVal.includes("(")) {
+    cleanVal = cleanVal.replace(RGBA_COLOR_RE, (match) =>
+      adaptSingleColor(match, role, toLight, engine),
+    );
+    cleanVal = cleanVal.replace(HSLA_COLOR_RE, (match) =>
+      adaptSingleColor(match, role, toLight, engine),
+    );
+  }
 
   // 2. Hex colors (#rgb, #rgba, #rrggbb, #rrggbbaa)
-  cleanVal = cleanVal.replace(/#[0-9a-fA-F]{3,8}\b/g, (match) => {
-    return adaptSingleColor(match, role, toLight, engine);
-  });
+  if (cleanVal.includes("#")) {
+    cleanVal = cleanVal.replace(HEX_COLOR_RE, (match) =>
+      adaptSingleColor(match, role, toLight, engine),
+    );
+  }
 
   // 3. Known named colors (whole word boundary)
-  const named = [
-    "white",
-    "black",
-    "gray",
-    "grey",
-    "darkgray",
-    "darkgrey",
-    "lightgray",
-    "lightgrey",
-    "dimgray",
-    "dimgrey",
-  ];
-  const namedRegex = new RegExp(`\\b(${named.join("|")})\\b`, "gi");
-  cleanVal = cleanVal.replace(namedRegex, (match) => {
-    return adaptSingleColor(match, role, toLight, engine);
-  });
+  cleanVal = cleanVal.replace(NAMED_COLOR_RE, (match) =>
+    adaptSingleColor(match, role, toLight, engine),
+  );
 
   return cleanVal + (hasImportant ? " !important" : "");
 }
@@ -702,6 +703,50 @@ function resolveStyleRole(prop: string): ColorRole | null {
   return null;
 }
 
+const MAX_INLINE_STYLE_CACHE_ENTRIES = 128;
+const MAX_INLINE_STYLE_CACHE_CHARS = 65_536;
+const inlineStyleCache = new Map<string, string>();
+let inlineStyleCacheChars = 0;
+
+function readInlineStyleCache(key: string): string | undefined {
+  const cached = inlineStyleCache.get(key);
+  if (cached === undefined) return undefined;
+  inlineStyleCache.delete(key);
+  inlineStyleCache.set(key, cached);
+  return cached;
+}
+
+function writeInlineStyleCache(key: string, value: string): void {
+  const cost = key.length + value.length;
+  if (cost > MAX_INLINE_STYLE_CACHE_CHARS / 2) return;
+  while (
+    inlineStyleCache.size >= MAX_INLINE_STYLE_CACHE_ENTRIES ||
+    inlineStyleCacheChars + cost > MAX_INLINE_STYLE_CACHE_CHARS
+  ) {
+    const oldest = inlineStyleCache.entries().next();
+    if (oldest.done) break;
+    inlineStyleCache.delete(oldest.value[0]);
+    inlineStyleCacheChars -= oldest.value[0].length + oldest.value[1].length;
+  }
+  inlineStyleCache.set(key, value);
+  inlineStyleCacheChars += cost;
+}
+
+function adaptInlineDeclaration(
+  decl: string,
+  toLight: boolean,
+  engine: ColorAdaptEngine,
+): string | null {
+  const trimmed = decl.trim();
+  if (!trimmed) return null;
+  const colonIdx = trimmed.indexOf(":");
+  if (colonIdx === -1) return trimmed;
+  const prop = trimmed.slice(0, colonIdx).trim().toLowerCase();
+  const val = trimmed.slice(colonIdx + 1).trim();
+  const role = resolveStyleRole(prop);
+  return role ? `${prop}: ${adaptCssValue(val, role, toLight, engine)}` : trimmed;
+}
+
 /**
  * Adapts an inline CSS style string so that dark hardcoded colors
  * adapt beautifully to light theme (and vice-versa).
@@ -713,30 +758,19 @@ export function adaptInlineStyle(
 ): string {
   if (!styleStr || typeof styleStr !== "string") return styleStr;
 
-  const declarations = styleStr.split(";");
+  const cacheKey = `${toLight ? "1" : "0"}:${engine}:${styleStr}`;
+  const cached = readInlineStyleCache(cacheKey);
+  if (cached !== undefined) return cached;
+
   const result: string[] = [];
-
-  for (const decl of declarations) {
-    const trimmed = decl.trim();
-    if (!trimmed) continue;
-
-    const colonIdx = trimmed.indexOf(":");
-    if (colonIdx === -1) {
-      result.push(trimmed);
-      continue;
-    }
-
-    const prop = trimmed.slice(0, colonIdx).trim().toLowerCase();
-    const val = trimmed.slice(colonIdx + 1).trim();
-    const role = resolveStyleRole(prop);
-    result.push(
-      role
-        ? `${prop}: ${adaptCssValue(val, role, toLight, engine)}`
-        : trimmed,
-    );
+  for (const decl of styleStr.split(";")) {
+    const adaptedDecl = adaptInlineDeclaration(decl, toLight, engine);
+    if (adaptedDecl !== null) result.push(adaptedDecl);
   }
 
-  return result.join("; ") + (result.length > 0 ? ";" : "");
+  const adapted = result.join("; ") + (result.length > 0 ? ";" : "");
+  writeInlineStyleCache(cacheKey, adapted);
+  return adapted;
 }
 
 /**

@@ -30,6 +30,8 @@ Do not include test code that performs hash verification.
 
 Do not use a mock database for testing. Tests must be conducted using a connection to an actual database—no exceptions.
 
+For `ISqlStorage` tests, place test files directly under `tests/storage/` and use `describeSqlStorage` and `withSqlStorage` from `tests/storage/helpers/storageDrivers.ts` so tests run against all registered real storage drivers (SQLite, PostgreSQL, etc.). Reserve `tests/storage/sqlite/` and `tests/storage/postgres/` strictly for driver-specific internals (such as migrations, adapters, or engine-specific SQL).
+
 # File Structure
 
 The current directory structure is entirely flat; this is unintentional and does not align with the project's design goals. Please organize files into an appropriate hierarchical structure to improve readability.

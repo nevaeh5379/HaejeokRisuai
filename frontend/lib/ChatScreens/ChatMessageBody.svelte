@@ -94,7 +94,9 @@
 
   let modelShortName = $derived(
     renderedGenerationInfo
-      ? (getModelInfo(renderedGenerationInfo.model ?? "").shortName ?? "")
+      ? (getModelInfo(renderedGenerationInfo.model ?? "", {
+          customModels: settings.customModels,
+        }).shortName ?? "")
       : "",
   );
 

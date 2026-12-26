@@ -21,7 +21,11 @@
     userPersonaSqlCache,
   } from "src/ts/storage/sql/chatScreenQueryCaches";
   import { setChatScreenContext } from "./chatScreenContext.svelte";
-  import { syncActiveParserRoom } from "src/ts/parser/parser.svelte";
+  import {
+    loadActiveParserPreset,
+    loadParserSettings,
+    syncActiveParserRoom,
+  } from "src/ts/parser/parser.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -138,20 +142,32 @@
   let requiresFullHistory = $derived(fullHistoryRequested || readingFromBeginning || !Number.isFinite(loadPages));
   let requestedMessageLimit = $derived(Number.isFinite(loadPages) ? Math.max(1, Math.floor(loadPages)) : 1);
   const messagesQuery = createSqlQuery({
-    domains: ["message", "chat", "branch"],
+    domains: ["message", "branch"],
     query: () => readCachedActiveChatMessagePage(activeSelection.chatId, requiresFullHistory, requestedMessageLimit),
   });
   let messagesReady = $derived(messagesQuery.data?.chatId === activeSelection.chatId);
   let messagePage = $derived(messagesReady && messagesQuery.data ? messagesQuery.data.page : EMPTY_MESSAGE_PAGE);
-  $effect(() => {
-    syncActiveParserRoom({ character: currentCharacter, chat: currentChatSession, messages: messagePage.messages, messageOffset: messagePage.offset });
-  });
-  $effect(() => () => { syncActiveParserRoom(null); });
   const activePresetQuery = createSqlQuery({ domains: ["preset"], query: readActivePreset });
+  const parserPresetQuery = createSqlQuery({ domains: ["preset"], query: loadActiveParserPreset });
+  const parserSettingsQuery = createSqlQuery({ domains: ["setting"], query: loadParserSettings });
   const activePreset = $derived({ subModel: activePresetQuery.data?.subModel ?? "", autoSuggestClean: activePresetQuery.data?.autoSuggestClean ?? true });
   const presetMetaQuery = createSqlQuery({ domains: ["preset"], query: readActivePresetId });
   const userPersonaQuery = createSqlQuery({ domains: ["persona", "chat"], query: readUserPersona, cache: userPersonaSqlCache() });
   let userPersonaReady = $derived(userPersonaQuery.data?.chatId === activeSelection.chatId);
+  $effect(() => {
+    syncActiveParserRoom({
+      character: currentCharacter,
+      chat: currentChatSession,
+      messages: messagePage.messages,
+      messageOffset: messagePage.offset,
+      userName: userPersonaReady ? userPersonaQuery.data?.currentUsername : undefined,
+      personaPrompt: userPersonaReady ? userPersonaQuery.data?.personaPrompt : undefined,
+      preset: parserPresetQuery.data,
+      settings: parserSettingsQuery.data,
+      customModels: sharedChatSettings.customModels,
+    });
+  });
+  $effect(() => () => { syncActiveParserRoom(null); });
 
   let lowSpecMode = $derived(appSettings.lowSpecMode === true);
   const loadPlaygroundMenu = () =>
@@ -648,7 +664,7 @@
 </script>
 
 <div
-  class="w-full h-full relative"
+  class="w-full h-full relative cursor-auto"
   style={customStyle}
   role="button"
   tabindex="0"

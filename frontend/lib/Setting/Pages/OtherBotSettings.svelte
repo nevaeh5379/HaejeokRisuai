@@ -16,10 +16,8 @@
   import SliderInput from "src/lib/UI/GUI/SliderInput.svelte";
   import Accordion from "src/lib/UI/Accordion.svelte";
   import CheckInput from "src/lib/UI/GUI/CheckInput.svelte";
-  import { untrack } from "svelte";
   import OtherBotSettingsNai from "./OtherBotSettingsNai.svelte";
   import OtherBotSettingsWaveSpeed from "./OtherBotSettingsWaveSpeed.svelte";
-  import OtherBotSettingsMemory from "./OtherBotSettingsMemory.svelte";
   import {
     createOtherBotSettingsDefaults,
     otherBotSettingKeys,
@@ -28,9 +26,10 @@
 
   interface Props {
     targetSubmenu?: number;
+    hideTabs?: boolean;
   }
 
-  let { targetSubmenu }: Props = $props();
+  let { targetSubmenu, hideTabs = false }: Props = $props();
 
   const defaultOtherBotSettings = createOtherBotSettingsDefaults();
   const settingsQuery = createSqlQuery({
@@ -64,7 +63,7 @@
     lastSettingsSnapshot = serialized;
     previousSettingsSnapshot = structuredClone($state.snapshot(incoming));
     if (!submenuInitialized) {
-      submenu = appSettings.useLegacyGUI ? -1 : 0;
+      submenu = appSettings.useLegacyGUI ? -1 : (targetSubmenu ?? 0);
       submenuInitialized = true;
     }
   });
@@ -94,73 +93,53 @@
     }
   });
 
-  // HypaV3
-  $effect(() => {
-    const settings = appSettings.hypaV3Presets.at(appSettings.hypaV3PresetId)?.settings;
-    if (!settings) return;
-    const currentValue = settings.similarMemoryRatio;
+  /**
+   * Returns the section title for the active media submenu.
+   * 활성화된 미디어 서브메뉴의 섹션 제목을 반환함.
+   *
+   * @param submenuValue - Media submenu index (0: TTS, 1: emotion image, 2: image generation). 미디어 서브메뉴 인덱스(0: TTS, 1: 감정 이미지, 2: 이미지 생성).
+   * @returns Section title for the submenu. 서브메뉴의 섹션 제목.
+   */
+  function sectionTitleForSubmenu(submenuValue: number): string {
+    if (submenuValue === 0) return "TTS";
+    if (submenuValue === 1) return m.emotionImage();
+    if (submenuValue === 2) return m.imageGeneration();
+    return "";
+  }
 
-    if (!currentValue) return;
-
-    untrack(() => {
-      const newValue = Math.min(currentValue, 1);
-
-      settings.similarMemoryRatio = newValue;
-
-      if (newValue + settings.recentMemoryRatio > 1) {
-        settings.recentMemoryRatio = 1 - newValue;
-      }
-    });
-  });
-
-  $effect(() => {
-    const settings = appSettings.hypaV3Presets.at(appSettings.hypaV3PresetId)?.settings;
-    if (!settings) return;
-    const currentValue = settings.recentMemoryRatio;
-
-    if (!currentValue) return;
-
-    untrack(() => {
-      const newValue = Math.min(currentValue, 1);
-
-      settings.recentMemoryRatio = newValue;
-
-      if (newValue + settings.similarMemoryRatio > 1) {
-        settings.similarMemoryRatio = 1 - newValue;
-      }
-    });
-  });
-  // End HypaV3
+  let currentSectionTitle = $derived(sectionTitleForSubmenu(submenu));
 </script>
-<h2 class="mb-2 text-2xl font-bold mt-2">{m.otherBots()}</h2>
+<div class="mb-3 flex items-center justify-between">
+    <div class="flex items-baseline gap-2.5">
+        <h2 class="text-2xl font-bold">{m.mediaSettings()}</h2>
+        {#if hideTabs && currentSectionTitle}
+            <span class="text-base font-medium text-textcolor2">/ {currentSectionTitle}</span>
+        {/if}
+    </div>
+</div>
 
 
-{#if submenu !== -1}
-    <div class="rs-segmented-control flex w-full rounded-md border border-darkborderc mb-4">
+{#if !hideTabs && submenu !== -1}
+    <div class="flex w-full rounded-xl border border-darkborderc overflow-hidden bg-darkbg/40 p-1 gap-1 mb-4">
         <button onclick={() => {
             submenu = 0
-        }} class="p-2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 0} aria-pressed={submenu === 0}>
-            <span>{m.longTermMemory()}</span>
-        </button>
-        <button onclick={() => {
-            submenu = 1
-        }} class="p-2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 1} aria-pressed={submenu === 1}>
+        }} class="py-2 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center {submenu === 0 ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}" aria-pressed={submenu === 0}>
             <span>TTS</span>
         </button>
         <button onclick={() => {
-            submenu = 2
-        }} class="p-2 flex-1 border-r border-darkborderc" class:bg-darkbutton={submenu === 2} aria-pressed={submenu === 2}>
+            submenu = 1
+        }} class="py-2 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center {submenu === 1 ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}" aria-pressed={submenu === 1}>
             <span>{m.emotionImage()}</span>
         </button>
         <button onclick={() => {
-            submenu = 3
-        }} class="p-2 flex-1" class:bg-darkbutton={submenu === 3} aria-pressed={submenu === 3}>
+            submenu = 2
+        }} class="py-2 px-3 flex-1 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center justify-center {submenu === 2 ? 'bg-darkbutton text-textcolor shadow-sm' : 'text-textcolor2 hover:text-textcolor'}" aria-pressed={submenu === 2}>
             <span>{m.imageGeneration()}</span>
         </button>
     </div>
 {/if}
 
-{#if submenu === 3 || submenu === -1}
+{#if submenu === 2 || submenu === -1}
     {#if appSettings.useChatIllustrations}
         <IllustrationSettings />
     {/if}
@@ -397,7 +376,7 @@
     </Accordion>
 {/if}
 
-{#if submenu === 1 || submenu === -1}
+{#if submenu === 0 || submenu === -1}
 <Accordion name="TTS" styled disabled={submenu !== -1}>
     <CheckInput bind:check={appSettings.ttsAutoSpeech} name="Auto Speech" className="mt-2"/>
 
@@ -422,7 +401,7 @@
 </Accordion>
 {/if}
 
-{#if submenu === 2 || submenu === -1}
+{#if submenu === 1 || submenu === -1}
 <Accordion name={m.emotionImage()} styled disabled={submenu !== -1}>
     <span class="text-textcolor mt-2">{m.emotionMethod()}</span>
 
@@ -431,9 +410,5 @@
         <OptionInput value="embedding" >MiniLM-L6-v2</OptionInput>
     </SelectInput>
 </Accordion>
-{/if}
-
-{#if submenu === 0 || submenu === -1}
-    <OtherBotSettingsMemory {appSettings} disabled={submenu !== -1} />
 {/if}
 

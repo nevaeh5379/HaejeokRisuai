@@ -15,7 +15,8 @@
     import Accordion from "src/lib/UI/Accordion.svelte";
     import PromptSettings from "./PromptSettings.svelte";
     import RegexList from "src/lib/SideBars/Scripts/RegexList.svelte";
-    import { parseBiasImport, type BotPresetSettings, type BotSettings } from "./BotSettingsHelpers";
+    import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
+    import { parseBiasImport, type BotPresetSettings } from "./BotSettingsHelpers";
 
     interface PresetMeta {
         activeImage: string;
@@ -23,15 +24,15 @@
     }
 
     interface Props {
-        appSettings: BotSettings;
+        additionalParams: SettingFields["additionalParams"];
         activePreset: BotPresetSettings;
-        submenu: number;
+        isLegacy?: boolean;
         presetMeta: PresetMeta;
         updateActivePreset: (patch: PresetUpdate) => Promise<void>;
         onIconSaved: (data: string) => void;
     }
 
-    let { appSettings = $bindable(), activePreset = $bindable(), submenu, presetMeta, updateActivePreset, onIconSaved }: Props = $props();
+    let { additionalParams = $bindable(), activePreset = $bindable(), isLegacy = false, presetMeta, updateActivePreset, onIconSaved }: Props = $props();
 
     /**
      * Adds an empty bias entry to the active preset.
@@ -83,7 +84,7 @@
      * 앱 설정에 빈 추가 매개변수 항목을 추가함.
      */
     function addAdditionalParam(): void {
-        appSettings.additionalParams.push(['', '']);
+        additionalParams.push(['', '']);
     }
 
     /**
@@ -93,9 +94,7 @@
      * @param index - Index of the entry to remove. 제거할 항목의 인덱스.
      */
     function removeAdditionalParam(index: number): void {
-        const additionalParams = appSettings.additionalParams;
         additionalParams.splice(index, 1);
-        appSettings.additionalParams = additionalParams;
     }
 
     /**
@@ -208,12 +207,12 @@
                 <button class="font-medium cursor-pointer hover:text-green-500 w-full flex justify-center items-center" onclick={addAdditionalParam}><PlusIcon /></button>
             </th>
         </tr>
-        {#if appSettings.additionalParams.length === 0}
+        {#if additionalParams.length === 0}
             <tr class="text-textcolor2">
                 <td colspan="3">{m.noData()}</td>
             </tr>
         {/if}
-        {#each appSettings.additionalParams as entry, i (i)}
+        {#each additionalParams as entry, i (i)}
             <tr>
                 <td class="font-medium truncate">
                     <TextInput bind:value={entry[0]} size="lg" fullwidth/>
@@ -232,7 +231,7 @@
 
 <Accordion styled name={m.promptTemplate()}>
     {#if activePreset.promptTemplate}
-        {#if submenu !== -1}
+        {#if !isLegacy}
             <PromptSettings mode='inline' subMenu={1} />
         {/if}
     {:else}
@@ -308,6 +307,6 @@
         <UploadIcon />
     </button>
 </Accordion>
-{#if submenu !== -1}
+{#if !isLegacy}
     <Button onclick={() => {$openPresetList = true}} className="mt-4">{m.presets()}</Button>
 {/if}

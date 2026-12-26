@@ -326,12 +326,67 @@ async function runParseMarkdownPipeline(
  * @param authorNoteContent - Optional resolved author note content. 선택적 해석된 작가의 노트 내용.
  * @returns Script execution context, or `undefined` without a character. 스크립트 실행 컨텍스트, 캐릭터가 없으면 `undefined`.
  */
-function buildParserScriptContext(
-  char: ParseMarkdownChar,
+type ModuleProjections = {
+  lorebooks: ReturnType<typeof collectModuleLorebooks>;
+  regexScripts: ReturnType<typeof collectModuleRegexScripts>;
+  assets: ReturnType<typeof collectModuleAssets>;
+};
+
+function collectModuleLorebooks(
   modules: Awaited<ReturnType<typeof getModules>>,
-  authorNoteContent: string | undefined,
-  chatTarget?: ChatExecutionTarget,
-): ScriptExecutionContext | undefined {
+) {
+  return modules.flatMap((module) => module.lorebook ?? []);
+}
+
+const moduleProjectionsCache = new WeakMap<
+  Awaited<ReturnType<typeof getModules>>,
+  ModuleProjections
+>();
+
+/**
+ * Memoizes derived lorebooks, regex scripts, and assets per loaded module array
+ * so rendering N visible messages does not rebuild module projections N times.
+ * 로드된 모듈 배열별로 로어북·정규식 스크립트·에셋 투영을 메모이제이션하여
+ * N개의 메시지를 렌더링할 때 모듈 투영이 N번 반복 생성되는 것을 방지함.
+ *
+ * @param modules - Preloaded active modules. 사전 로드된 활성 모듈 목록.
+ * @returns Cached module projections. 캐시된 모듈 투영.
+ */
+function getModuleProjections(
+  modules: Awaited<ReturnType<typeof getModules>>,
+): ModuleProjections {
+  const cached = moduleProjectionsCache.get(modules);
+  if (cached) return cached;
+  const projections: ModuleProjections = {
+    lorebooks: collectModuleLorebooks(modules),
+    regexScripts: collectModuleRegexScripts(modules),
+    assets: collectModuleAssets(modules),
+  };
+  moduleProjectionsCache.set(modules, projections);
+  return projections;
+}
+
+function buildParserScriptContext(input: {
+  char: ParseMarkdownChar;
+  modules: Awaited<ReturnType<typeof getModules>>;
+  projections: ModuleProjections;
+  authorNoteContent: string | undefined;
+  chatTarget?: ChatExecutionTarget;
+  parserContext: {
+    userName: string;
+    personaPrompt: string;
+    modules: Awaited<ReturnType<typeof getModules>>;
+    moduleLorebooks: ModuleProjections["lorebooks"];
+  };
+}): ScriptExecutionContext | undefined {
+  const {
+    char,
+    modules,
+    projections,
+    authorNoteContent,
+    chatTarget,
+    parserContext,
+  } = input;
   if (!char) return undefined;
   const activeChat = resolveActiveChatView(chatTarget);
   return {
@@ -344,8 +399,9 @@ function buildParserScriptContext(
         }
       : undefined,
     preloadedModules: modules,
-    moduleRegexScripts: collectModuleRegexScripts(modules),
-    moduleAssets: collectModuleAssets(modules),
+    moduleRegexScripts: projections.regexScripts,
+    moduleAssets: projections.assets,
+    parserContext,
   };
 }
 
@@ -387,21 +443,24 @@ export async function ParseMarkdown(
     getModules(moduleCharacter),
     char ? loadParserAuthorNote(chatTarget) : Promise.resolve(undefined),
   ]);
-  const moduleLorebooks = modules.flatMap((module) => module.lorebook ?? []);
-  const scriptContext = buildParserScriptContext(
+  const projections = getModuleProjections(modules);
+  const parserContext = {
+    userName: identity.userName,
+    personaPrompt: identity.personaPrompt,
+    modules,
+    moduleLorebooks: projections.lorebooks,
+  };
+  const scriptContext = buildParserScriptContext({
     char,
     modules,
+    projections,
     authorNoteContent,
     chatTarget,
-  );
+    parserContext,
+  });
 
   return withParserContext(
-    {
-      userName: identity.userName,
-      personaPrompt: identity.personaPrompt,
-      modules,
-      moduleLorebooks,
-    },
+    parserContext,
     () =>
       runParseMarkdownPipeline({
         data,
@@ -435,8 +494,9 @@ export async function parseOnboardingHTML(
     getModules(char),
   ]);
   const moduleLorebooks = modules.flatMap((module) => module.lorebook ?? []);
+  const context = { userName, personaPrompt, modules, moduleLorebooks };
   return withParserContext(
-    { userName, personaPrompt, modules, moduleLorebooks },
+    context,
     async () => {
       let parsed = await parseAdditionalAssets(data, {
         char,
@@ -444,7 +504,12 @@ export async function parseOnboardingHTML(
         chatId: -1,
         settings,
       });
-      parsed = risuChatParser(parsed, { chara: char, chatTarget, db: settings });
+      parsed = risuChatParser(parsed, {
+        chara: char,
+        chatTarget,
+        db: settings,
+        ...context,
+      });
       parsed = await parseInlayAssets(parsed, settings);
       parsed = encodeStyle(parsed);
       return trimMarkdown(parsed, onboardingPurifyConfig, settings);

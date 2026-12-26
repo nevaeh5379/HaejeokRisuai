@@ -29,7 +29,7 @@
     function setLocalValue(value: number): void {
         untrack(() => {
             if (value !== getSettingValue(item, ctx)) {
-                setSettingValue(item, value, ctx);
+                void setSettingValue(item, value, ctx);
             }
         });
     }

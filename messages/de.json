@@ -1604,5 +1604,16 @@
   "recentSessions": "Letzte Sitzungen",
   "noRecentSessions": "Keine letzten Sitzungen",
   "searchSessions": "Sitzungen durchsuchen...",
-  "noMatchingSessions": "Keine Sitzungen gefunden"
+  "noMatchingSessions": "Keine Sitzungen gefunden",
+  "promptDetails": "Details",
+  "modelSettings": "Modelleinstellungen",
+  "mediaSettings": "Medien",
+  "settingsSectionChat": "Chat",
+  "settingsSectionInterface": "Oberfläche",
+  "settingsSectionSystem": "System",
+  "pluginCustomSettings": "Benutzerdefinierte Plugin-Einstellungen",
+  "mcp": "MCP",
+  "importMcp": "MCP importieren",
+  "noMcps": "Keine MCP-Server installiert",
+  "chatMcpInfo": "MCP-Server für diesen Chat oder Charakter aktivieren oder deaktivieren."
 }

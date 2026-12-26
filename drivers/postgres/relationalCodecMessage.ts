@@ -12,6 +12,14 @@ import type {
 } from "../common/relationalRows.ts";
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
 import {
+  storedMessageRelatedSchema,
+  type StoredGenerationRow,
+  type StoredMessageRelated,
+  type StoredPromptInfoRow,
+  type StoredPromptItemRow,
+  type StoredPromptToggleRow,
+} from "../common/messageRelationSchemas.ts";
+import {
   applyAttributes,
   containsNul,
   decodeJson,
@@ -102,27 +110,6 @@ const storedMessageRowSchema = z.looseObject({
 });
 
 type StoredMessageRow = z.infer<typeof storedMessageRowSchema>;
-
-const storedGenerationSchema = z.looseObject({
-  model: z.unknown().optional(),
-  generation_id: z.unknown().optional(),
-  input_tokens: z.unknown().optional(),
-  output_tokens: z.unknown().optional(),
-  max_context: z.unknown().optional(),
-  stage1_time: z.unknown().optional(),
-  stage2_time: z.unknown().optional(),
-  stage3_time: z.unknown().optional(),
-  stage4_time: z.unknown().optional(),
-});
-
-const storedPromptInfoSchema = z.looseObject({
-  prompt_name: z.unknown().optional(),
-});
-
-const storedMessageRelatedSchema = z.looseObject({
-  generation: z.unknown().optional(),
-  promptInfo: z.unknown().optional(),
-});
 
 /**
  * Validates a nullable text column value, throwing when non-string.
@@ -334,19 +321,20 @@ const STAGE_COLUMNS = [
   ["stage4_time", "stage4"],
 ] as const;
 
-function applyGenerationInfo(message: JsonObject, rawGeneration: unknown): void {
-  const parsed = storedGenerationSchema.safeParse(rawGeneration);
-  if (!parsed.success) return;
-  const generation = parsed.data;
+function applyGenerationInfo(
+  message: JsonObject,
+  generation: StoredGenerationRow | null | undefined,
+): void {
+  if (!generation) return;
   const info: JsonObject = {};
   for (const [column, property] of GENERATION_COLUMNS) {
     const value = generation[column];
-    if (value !== null) info[property] = jsonValue(value);
+    if (value !== null && value !== undefined) info[property] = value;
   }
   const timing: JsonObject = {};
   for (const [column, property] of STAGE_COLUMNS) {
     const value = generation[column];
-    if (value !== null) timing[property] = Number(value);
+    if (value !== null && value !== undefined) timing[property] = value;
   }
   if (Object.keys(timing).length) info.stageTiming = timing;
   message.generationInfo = info;
@@ -354,33 +342,37 @@ function applyGenerationInfo(message: JsonObject, rawGeneration: unknown): void 
 
 function applyPromptInfo(
   message: JsonObject,
-  rawInfo: unknown,
-  related: object,
+  promptInfo: StoredPromptInfoRow | null | undefined,
+  promptToggles: readonly StoredPromptToggleRow[] | undefined,
+  promptItems: readonly StoredPromptItemRow[] | undefined,
 ): void {
-  const parsed = storedPromptInfoSchema.safeParse(rawInfo);
-  if (!parsed.success) return;
+  if (!promptInfo) return;
   const prompt: JsonObject = {};
-  if (parsed.data.prompt_name !== null) {
-    prompt.promptName = jsonValue(parsed.data.prompt_name);
+  if (
+    promptInfo.prompt_name !== null &&
+    promptInfo.prompt_name !== undefined
+  ) {
+    prompt.promptName = promptInfo.prompt_name;
   }
-  const toggles = relatedList(related, "promptToggles");
-  if (toggles.length) {
-    prompt.promptToggles = toggles.map((item) => ({
-      key: itemText(item, "toggle_key"),
-      value: itemTextOrNull(item, "toggle_value"),
+  if (promptToggles && promptToggles.length > 0) {
+    prompt.promptToggles = promptToggles.map((item) => ({
+      key: item.toggle_key,
+      value: item.toggle_value ?? null,
     }));
   }
-  const items = relatedList(related, "promptItems");
-  if (items.length) {
-    prompt.promptText = items.map((item) =>
-      jsonValue(decodeJson(itemField(item, "payload"))),
+  if (promptItems && promptItems.length > 0) {
+    prompt.promptText = promptItems.map((item) =>
+      jsonValue(decodeJson(item.payload)),
     );
   }
   message.promptInfo = prompt;
 }
 
 /** Reassembles one message from its core row and relation rows. */
-export function rebuildMessage(row: object, related: object = {}): JsonObject {
+export function rebuildMessage(
+  row: object,
+  related: StoredMessageRelated = {},
+): JsonObject {
   const parsedRow = storedMessageRowSchema.parse(row);
   const parsedRelated = storedMessageRelatedSchema.parse(related);
   const message: JsonObject = {
@@ -390,8 +382,13 @@ export function rebuildMessage(row: object, related: object = {}): JsonObject {
   applySimpleColumns(message, parsedRow);
   applyDisabledScope(message, parsedRow);
   applyGenerationInfo(message, parsedRelated.generation);
-  applyPromptInfo(message, parsedRelated.promptInfo, related);
-  applyAttributes(message, relatedList(related, "attributes"));
+  applyPromptInfo(
+    message,
+    parsedRelated.promptInfo,
+    parsedRelated.promptToggles,
+    parsedRelated.promptItems,
+  );
+  applyAttributes(message, parsedRelated.attributes);
   message.chatId = jsonValue(parsedRow.id);
   return message;
 }

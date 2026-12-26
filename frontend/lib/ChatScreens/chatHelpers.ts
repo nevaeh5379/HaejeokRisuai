@@ -44,7 +44,10 @@ export const CHAT_SETTINGS_KEYS = [
   "guiHTML",
   "roundIcons",
   "streamingDisplayOptimizationMode",
+  "customModels",
 ] as const;
+
+const EMPTY_CUSTOM_MODELS: SettingFields["customModels"] = [];
 
 /** Default values for settings not yet hydrated from SQL storage. */
 /** 아직 SQL 저장소에서 불러오지 않은 설정의 기본값. */
@@ -68,6 +71,7 @@ export const CHAT_SETTINGS_DEFAULTS = {
   theme: "default",
   guiHTML: "",
   roundIcons: false,
+  customModels: EMPTY_CUSTOM_MODELS,
 };
 
 /** Union of setting keys required by the chat message component. */
@@ -669,4 +673,33 @@ export function getMaxWidth(chatLimitSize: number | undefined): string {
     default:
       return "100%";
   }
+}
+
+const bookmarkIdSetCache = new WeakMap<
+  readonly { messageId: string }[],
+  Set<string>
+>();
+
+/**
+ * Checks whether a message ID is bookmarked using a per-array memoized Set so
+ * all mounted chat messages share O(1) bookmark lookup.
+ * 배열별로 메모이제이션된 Set을 사용하여 마운트된 모든 채팅 메시지가
+ * O(1)로 북마크 여부를 조회하도록 함.
+ *
+ * @param bookmarks - Chat bookmarks array. 채팅 북마크 배열.
+ * @param messageId - Message ID to look up. 조회할 메시지 ID.
+ * @returns `true` if bookmarked. 북마크되어 있으면 `true`.
+ */
+export function hasBookmarkId(
+  bookmarks: readonly { messageId: string }[] | undefined,
+  messageId: string | undefined,
+): boolean {
+  if (!bookmarks || bookmarks.length === 0 || !messageId) return false;
+  let idSet = bookmarkIdSetCache.get(bookmarks);
+  if (!idSet) {
+    idSet = new Set<string>();
+    for (const bookmark of bookmarks) idSet.add(bookmark.messageId);
+    bookmarkIdSetCache.set(bookmarks, idSet);
+  }
+  return idSet.has(messageId);
 }

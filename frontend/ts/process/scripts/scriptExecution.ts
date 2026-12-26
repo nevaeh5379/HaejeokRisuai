@@ -11,8 +11,25 @@ import {
   risuChatParser,
   type CbsConditions,
 } from "../../parser/parser.svelte";
+import type {
+  ParserModuleLorebooks,
+  ParserModules,
+} from "../../parser/parserState.svelte";
 import type { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import type { RegexCompileCache } from "./regexCompileCache";
+
+/**
+ * Explicit parser context passed through async script and trigger pipelines
+ * so overlapping calls stay isolated from module-level parser state.
+ * 겹치는 비동기 호출이 모듈 전역 파서 상태에 간섭받지 않도록 스크립트 및
+ * 트리거 파이프라인에 명시적으로 전달하는 파서 컨텍스트.
+ */
+export type ScriptParserContext = {
+  userName?: string;
+  personaPrompt?: string;
+  modules?: ParserModules;
+  moduleLorebooks?: ParserModuleLorebooks;
+};
 
 export type ScriptMode =
   "editinput" | "editoutput" | "editprocess" | "editdisplay";
@@ -32,6 +49,7 @@ export interface ScriptRunState {
   chatID: number;
   cbsConditions: CbsConditions;
   chatTarget?: ChatVarTarget;
+  parserContext?: ScriptParserContext;
   selectedChaId?: string;
   selectedChatId?: string;
   sql: ScriptStorage;
@@ -46,8 +64,6 @@ type PreparedScript = {
   flag: string;
   reg: RegExp;
 };
-
-const dreg = /{{data}}/g;
 
 function getOptionalRecord<T>(
   record: Record<string, T>,
@@ -65,6 +81,7 @@ function parseScriptText(text: string, state: ScriptRunState): string {
     chatID: state.chatID,
     cbsConditions: state.cbsConditions,
     chatTarget: state.chatTarget,
+    ...state.parserContext,
   });
 }
 
@@ -88,7 +105,9 @@ function scriptHasMoveAction(pscript: PScript, outScript: string): boolean {
 }
 
 function prepareOutScript(script: customscript, pscript: PScript): string {
-  let outScript = script.out.replaceAll("$n", "\n").replace(dreg, "$&");
+  let outScript = script.out.includes("$n")
+    ? script.out.replaceAll("$n", "\n")
+    : script.out;
   if (outScript.endsWith(">") && !pscript.actions.includes("no_end_nl")) {
     outScript += "\n";
   }
@@ -339,15 +358,14 @@ async function executeActionScript(
   }
 }
 
-export async function executeScript(
+export function executeScript(
   pscript: PScript,
   state: ScriptRunState,
-): Promise<void> {
+): void | Promise<void> {
   const prepared = prepareScript(pscript, state);
   if (!prepared) return;
   if (prepared.outScript.startsWith("@@") || pscript.actions.length > 0) {
-    await executeActionScript(prepared, state);
-    return;
+    return executeActionScript(prepared, state);
   }
   applyReplacement(prepared.outScript, prepared.reg, state);
 }

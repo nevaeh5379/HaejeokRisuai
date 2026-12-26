@@ -239,12 +239,11 @@
         $MobileSideBar = 0; // Return to chat!
     }
 
-    async function handleRenameChat(chatIndex: number, currentName: string) {
+    async function handleRenameChat(chat: SqlChatListItem) {
         activeActionChat = null;
-        const newName = await alertInput(m.name() || "Rename Chat", undefined, currentName);
+        if (!chat.id) return;
+        const newName = await alertInput(m.name() || "Rename Chat", undefined, chat.name || "Chat");
         if (!newName || !newName.trim()) return;
-        const chat = chats.at(chatIndex);
-        if (!chat?.id) return;
         const sql = await getSqlStorage();
         await sql.chat.update(chat.id, { name: newName.trim() });
     }
@@ -275,15 +274,21 @@
         await exportChatInteractive(chatId);
     }
 
-    async function handleDeleteChat(chatIndex: number, chatName: string) {
+    async function handleDeleteChat(chat: SqlChatListItem) {
         activeActionChat = null;
+        if (!chat.id) return;
         if (chats.length <= 1) {
             alertNormal("There must be at least one chat");
             return;
         }
+        const chatName = chat.name || "Chat";
         if (!await alertConfirm(`Delete this chat? (${chatName})`)) return;
-        const chat = chats.at(chatIndex);
-        if (!chat?.id) return;
+        const currentIndex = chats.findIndex((item) => item.id === chat.id);
+        if (currentIndex === -1) return;
+        if (chats.length <= 1) {
+            alertNormal("There must be at least one chat");
+            return;
+        }
         const isDeletingCurrent = chat.id === activeSelection.chatId;
         const sql = await getSqlStorage();
         await sql.chat.delete(chat.id);
@@ -292,7 +297,7 @@
         // its loading gate once activated.
         pruneChatTargets(chat.id);
         if (isDeletingCurrent) {
-            await changeChatTo(Math.max(0, chatIndex - 1));
+            await changeChatTo(Math.max(0, currentIndex - 1));
         }
     }
 
@@ -729,7 +734,7 @@
                     <button
                         onclick={() => {
                             if (activeActionChat) {
-                                void handleRenameChat(activeActionChat.index, activeActionChat.chat.name || "Chat");
+                                void handleRenameChat(activeActionChat.chat);
                             }
                         }}
                         class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-darkbutton text-textcolor text-xs font-semibold transition-colors"
@@ -796,7 +801,7 @@
                     <button
                         onclick={() => {
                             if (activeActionChat) {
-                                void handleDeleteChat(activeActionChat.index, activeActionChat.chat.name || "Chat");
+                                void handleDeleteChat(activeActionChat.chat);
                             }
                         }}
                         class="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-draculared/10 text-draculared text-xs font-semibold transition-colors"

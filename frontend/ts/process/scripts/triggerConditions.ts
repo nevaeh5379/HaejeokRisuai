@@ -38,6 +38,28 @@ function compareCondition(
   }
 }
 
+const MAX_CONDITION_REGEX_CACHE = 64;
+const conditionRegexCache = new Map<string, RegExp>();
+
+/**
+ * Compiles and caches a trigger condition regular expression in a bounded map.
+ * 트리거 조건 정규식을 컴파일하여 상한 맵에 캐시함.
+ *
+ * @param pattern - Regex pattern string. 정규식 패턴 문자열.
+ * @returns Compiled RegExp instance. 컴파일된 RegExp 인스턴스.
+ */
+function getConditionRegex(pattern: string): RegExp {
+  const cached = conditionRegexCache.get(pattern);
+  if (cached) return cached;
+  const compiled = new RegExp(pattern);
+  if (conditionRegexCache.size >= MAX_CONDITION_REGEX_CACHE) {
+    const oldest = conditionRegexCache.keys().next().value;
+    if (oldest !== undefined) conditionRegexCache.delete(oldest);
+  }
+  conditionRegexCache.set(pattern, compiled);
+  return compiled;
+}
+
 function evaluateExistsCondition(
   runtime: TriggerRuntime,
   condition: Extract<triggerCondition, { type: "exists" }>,
@@ -52,7 +74,7 @@ function evaluateExistsCondition(
   if (condition.type2 === "loose") {
     return da.toLowerCase().includes(val.toLowerCase());
   }
-  return new RegExp(val).test(da);
+  return getConditionRegex(val).test(da);
 }
 
 function evaluateCondition(

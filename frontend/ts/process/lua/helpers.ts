@@ -129,11 +129,15 @@ function cloneScriptingChat(view: Chat): Chat {
  */
 export async function getActiveChatView(
   storage?: ISqlStorage,
+  options?: { readOnly?: boolean },
 ): Promise<Chat | undefined> {
   const chatId = activeSelection.chatId;
   if (!chatId) return undefined;
+  const readOnly = options?.readOnly === true;
   const synced = resolveActiveChatView();
-  if (synced && synced.id === chatId) return cloneScriptingChat(synced);
+  if (synced && synced.id === chatId) {
+    return readOnly ? synced : cloneScriptingChat(synced);
+  }
   const cached = await chatViewCache.get(chatId, {
     tags: [`chat:${chatId}`, `message:${chatId}`, `branch:${chatId}`],
     load: async (): Promise<Chat | null> => {
@@ -149,7 +153,8 @@ export async function getActiveChatView(
       }
     },
   });
-  return cached ? cloneScriptingChat(cached) : undefined;
+  if (!cached) return undefined;
+  return readOnly ? cached : cloneScriptingChat(cached);
 }
 
 /**
@@ -207,7 +212,9 @@ export function createScriptingApiContext(
 
   return {
     state,
-    mode,
+    get mode() {
+      return state.activeMode ?? mode;
+    },
     safeIds: ScriptingSafeIds,
     editDisplayIds: ScriptingEditDisplayIds,
     lowLevelIds: ScriptingLowLevelIds,

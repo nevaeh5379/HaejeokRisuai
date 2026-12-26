@@ -5,6 +5,7 @@ import type {
 } from "../../../shared/protocol/domain/prompt.ts";
 import type { SettingFields } from "../../../shared/protocol/domain/setting.ts";
 import {
+  appendAll,
   createSettingColumnMappers,
   PROMPT_SETTING_KEYS,
 } from "../kysely/commonHelpers.ts";
@@ -24,6 +25,7 @@ import { parseKnownSettingKeys } from "../../common/settingKeys.ts";
 import {
   rebuildSettings,
   splitSetting,
+  type SettingValueRowLike,
 } from "../codecs/settingsCodec.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
@@ -140,7 +142,7 @@ async function loadComplexSettings(
   complexKeys: readonly string[],
   result: JsonObject,
 ): Promise<void> {
-  const valueRows = [];
+  const valueRows: SettingValueRowLike[] = [];
   for (const chunk of chunkIds(complexKeys, "sqlite")) {
     const part = await db
       .selectFrom("system.setting_values")
@@ -149,7 +151,7 @@ async function loadComplexSettings(
       .orderBy("setting_key", "asc")
       .orderBy("node_id", "asc")
       .execute();
-    valueRows.push(...part);
+    appendAll(valueRows, part);
   }
 
   const valueKeys = new Set(valueRows.map((r) => r.setting_key));
@@ -201,7 +203,7 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
     return toPartialSettings<K>(result);
   }
 
-  const settingsRows = [];
+  const settingsRows: ScalarSettingRow[] = [];
   for (const chunk of chunkIds(uniqueKeys, "sqlite")) {
     const part = await db
       .selectFrom("system.settings")
@@ -209,7 +211,7 @@ export async function readSettingsManyInTrx<K extends keyof SettingFields>(
       .where("key", "in", chunk)
       .orderBy("key", "asc")
       .execute();
-    settingsRows.push(...part);
+    appendAll(settingsRows, part);
   }
 
   if (settingsRows.length === 0) {

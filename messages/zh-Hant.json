@@ -1713,5 +1713,16 @@
   "recentSessions": "最近對話列表",
   "noRecentSessions": "暫無最近對話",
   "searchSessions": "搜尋對話...",
-  "noMatchingSessions": "沒有找到匹配的對話"
+  "noMatchingSessions": "沒有找到匹配的對話",
+  "promptDetails": "詳細設定",
+  "modelSettings": "模型設定",
+  "mediaSettings": "媒體",
+  "settingsSectionChat": "聊天",
+  "settingsSectionInterface": "介面",
+  "settingsSectionSystem": "系統",
+  "pluginCustomSettings": "外掛自訂設定",
+  "mcp": "MCP",
+  "importMcp": "匯入 MCP",
+  "noMcps": "未安裝 MCP 伺服器",
+  "chatMcpInfo": "為此聊天或角色啟用或停用 MCP 伺服器。"
 }

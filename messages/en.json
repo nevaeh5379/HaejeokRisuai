@@ -2612,5 +2612,16 @@
   "providerSettings": "API & Providers",
   "exitAppConfirm": "Exit RisuAI?",
   "createDesktopShortcut": "Create Shortcut",
-  "desktopShortcutCreated": "Created a shortcut on the desktop."
+  "desktopShortcutCreated": "Created a shortcut on the desktop.",
+  "promptDetails": "Details",
+  "modelSettings": "Model Settings",
+  "mediaSettings": "Media",
+  "settingsSectionChat": "Chat",
+  "settingsSectionInterface": "Interface",
+  "settingsSectionSystem": "System",
+  "pluginCustomSettings": "Plugin Custom Settings",
+  "mcp": "MCP",
+  "importMcp": "Import MCP",
+  "noMcps": "No MCP servers installed",
+  "chatMcpInfo": "Enable or disable MCP servers for this chat or character."
 }

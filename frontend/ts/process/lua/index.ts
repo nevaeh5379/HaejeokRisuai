@@ -74,11 +74,13 @@ async function createExecution(
   arg: RunScriptedArg,
 ): Promise<ScriptedExecution> {
   const sql = await getSqlStorage();
+  const mode = arg.mode ?? "manual";
   const char = arg.char ?? (await loadActiveScriptingCharacter(sql));
-  const chat = arg.chat ?? (await getActiveChatView(sql));
+  const chat =
+    arg.chat ??
+    (await getActiveChatView(sql, { readOnly: mode === "editDisplay" }));
   const lowSpecMode = await readLowSpecMode(sql);
   const maxEngineEntries = lowSpecMode ? 4 : 8;
-  const mode = arg.mode ?? "manual";
   await ensureLuaFactory();
   const engineState = acquireScriptingEngineState(
     mode,
@@ -116,7 +118,9 @@ export async function runScripted(code: string, arg: RunScriptedArg) {
 
   const run = engineState.mutex.runExclusive(async () => {
     engineState.executionToken = executionToken;
-    const previousMessageIds = collectMessageIds(execution.chat);
+    engineState.activeMode = mode;
+    const previousMessageIds =
+      mode === "editDisplay" ? [] : collectMessageIds(execution.chat);
     await prepareExecutionState(execution);
     await ensureEngineInitialized(engineState, mode, code);
 

@@ -5,21 +5,27 @@
     ArchiveRestoreIcon,
     BotIcon,
     BoxIcon,
-    ChevronRight,
+    BrainIcon,
+    ChevronDown,
     CodeIcon,
     ContactIcon,
     DatabaseIcon,
+    FileTextIcon,
+    FilmIcon,
     HardDriveIcon,
+    ImageIcon,
     KeyboardIcon,
     KeyIcon,
     LanguagesIcon,
-    LayersIcon,
     MessageSquareIcon,
     MonitorIcon,
     PackageIcon,
-    Sailboat,
+    Settings2Icon,
     SlidersHorizontal,
+    SmileIcon,
     SparkleIcon,
+    Volume2Icon,
+    WaypointsIcon,
   } from "@lucide/svelte";
   import * as m from "src/paraglide/messages";
   import {
@@ -52,6 +58,25 @@
     hasLocalExplorers,
     onselect,
   }: Props = $props();
+
+  type MobileCollapsibleGroup = "model" | "prompt" | "media" | "data";
+
+  let openGroups = $state<Record<MobileCollapsibleGroup, boolean>>({
+    model: true,
+    prompt: false,
+    media: false,
+    data: false,
+  });
+
+  /**
+   * Toggles the expanded state of a collapsible mobile settings group.
+   * 접이식 모바일 설정 그룹의 펼침/접힘 상태를 전환함.
+   *
+   * @param group - Collapsible group key. 접이식 그룹 키.
+   */
+  function toggleGroup(group: MobileCollapsibleGroup): void {
+    openGroups[group] = !openGroups[group];
+  }
 </script>
 
   <div
@@ -60,27 +85,22 @@
     <SettingsSearch {onselect} />
 
     {#if !$isLite}
-      <!-- Group 1: AI & Chat -->
+      <!-- Group 1: Chat -->
       <div class="flex flex-col gap-1.5">
         <span
           class="text-xs font-semibold text-textcolor2 uppercase tracking-wider px-2"
         >
-          AI & Chat
+          {m.settingsSectionChat()}
         </span>
         <div
           class="bg-darkbg rounded-2xl border border-darkborderc overflow-hidden divide-y divide-darkborderc/40 shadow-xs"
         >
-          <!-- 1. AI Model Selection -->
+          <!-- Model Settings (Collapsible) -->
           <button
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
-            onclick={() => {
-              $mobileBotTargetStore = {
-                submenu: 0,
-                modelTab: "main",
-                title: m.mainModelCardTitle() || m.model(),
-              };
-              $SettingsMenuIndex = 1;
-            }}
+            aria-expanded={openGroups.model}
+            onclick={() => toggleGroup("model")}
+            data-testid="settings-model-category-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -89,97 +109,107 @@
                 <BotIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {m.mainModelCardTitle() || m.model()}
+                {m.modelSettings()}
               </span>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
+            <ChevronDown
+              size={18}
+              class="text-textcolor2/60 shrink-0 transition-transform duration-150 {openGroups.model
+                ? 'rotate-180'
+                : ''}"
+            />
           </button>
 
-          <!-- 2. Auxiliary Model Selection -->
-          <button
-            class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
-            onclick={() => {
-              $mobileBotTargetStore = {
-                submenu: 0,
-                modelTab: "sub",
-                title: m.subModelCardTitle() || m.submodel(),
-              };
-              $SettingsMenuIndex = 1;
-            }}
-          >
-            <div class="flex items-center gap-3.5 min-w-0">
-              <div
-                class="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-400 flex items-center justify-center shrink-0"
+          {#if openGroups.model}
+            <div class="bg-bgcolor/30 divide-y divide-darkborderc/30">
+              <button
+                class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+                onclick={() => {
+                  $mobileBotTargetStore = {
+                    submenu: 0,
+                    modelTab: "main",
+                    title: m.mainModelCardTitle() || m.model(),
+                  };
+                  $SettingsMenuIndex = 1;
+                }}
+                data-testid="settings-main-model-button"
               >
-                <SparkleIcon size={18} />
-              </div>
-              <span class="text-base font-medium text-textcolor truncate">
-                {m.subModelCardTitle() || m.submodel()}
-              </span>
-            </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
-          </button>
-
-          <!-- 3. API Keys & Providers -->
-          <button
-            class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
-            onclick={() => {
-              $mobileBotTargetStore = {
-                submenu: 0,
-                modelTab: "provider",
-                title: m.providerSettings() || "API & Providers",
-              };
-              $SettingsMenuIndex = 1;
-            }}
-          >
-            <div class="flex items-center gap-3.5 min-w-0">
-              <div
-                class="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-400 flex items-center justify-center shrink-0"
+                <div class="flex items-center gap-3 min-w-0">
+                  <BotIcon size={16} class="text-blue-400 shrink-0" />
+                  <span class="text-sm font-medium text-textcolor truncate">
+                    {m.mainModelCardTitle() || m.model()}
+                  </span>
+                </div>
+              </button>
+              <button
+                class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+                onclick={() => {
+                  $mobileBotTargetStore = {
+                    submenu: 0,
+                    modelTab: "sub",
+                    title: m.subModelCardTitle() || m.submodel(),
+                  };
+                  $SettingsMenuIndex = 1;
+                }}
+                data-testid="settings-sub-model-button"
               >
-                <KeyIcon size={18} />
-              </div>
-              <span class="text-base font-medium text-textcolor truncate">
-                {m.providerSettings() || "API & Providers"}
-              </span>
-            </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
-          </button>
-
-          <!-- 4. Generation Parameters -->
-          <button
-            class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
-            onclick={() => {
-              $mobileBotTargetStore = {
-                submenu: 1,
-                title: m.parameters(),
-              };
-              $SettingsMenuIndex = 1;
-            }}
-          >
-            <div class="flex items-center gap-3.5 min-w-0">
-              <div
-                class="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-400 flex items-center justify-center shrink-0"
+                <div class="flex items-center gap-3 min-w-0">
+                  <SparkleIcon size={16} class="text-blue-400 shrink-0" />
+                  <span class="text-sm font-medium text-textcolor truncate">
+                    {m.subModelCardTitle() || m.submodel()}
+                  </span>
+                </div>
+              </button>
+              <button
+                class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+                onclick={() => {
+                  $mobileBotTargetStore = {
+                    submenu: 0,
+                    modelTab: "provider",
+                    title: m.providerSettings() || "API & Providers",
+                  };
+                  $SettingsMenuIndex = 1;
+                }}
+                data-testid="settings-provider-button"
               >
-                <SlidersHorizontal size={18} />
-              </div>
-              <span class="text-base font-medium text-textcolor truncate">
-                {m.parameters()}
-              </span>
+                <div class="flex items-center gap-3 min-w-0">
+                  <KeyIcon size={16} class="text-blue-400 shrink-0" />
+                  <span class="text-sm font-medium text-textcolor truncate">
+                    {m.providerSettings() || "API & Providers"}
+                  </span>
+                </div>
+              </button>
+              <button
+                class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+                onclick={() => {
+                  $mobileBotTargetStore = {
+                    submenu: 1,
+                    title: m.parameters(),
+                  };
+                  $SettingsMenuIndex = 1;
+                }}
+                data-testid="settings-parameters-button"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <SlidersHorizontal size={16} class="text-blue-400 shrink-0" />
+                  <span class="text-sm font-medium text-textcolor truncate">
+                    {m.parameters()}
+                  </span>
+                </div>
+              </button>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
-          </button>
+          {/if}
 
-          <!-- 5. Prompts & Formats -->
+          <!-- Prompt (Collapsible) -->
           <button
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
-            onclick={() => {
-              $mobileBotTargetStore = { submenu: 2, title: m.prompt() };
-              $SettingsMenuIndex = 1;
-            }}
+            aria-expanded={openGroups.prompt}
+            onclick={() => toggleGroup("prompt")}
+            data-testid="settings-prompt-category-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
-                class="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-400 flex items-center justify-center shrink-0"
+                class="w-8 h-8 rounded-lg bg-indigo-500/15 text-indigo-400 flex items-center justify-center shrink-0"
               >
                 <MessageSquareIcon size={18} />
               </div>
@@ -187,36 +217,151 @@
                 {m.prompt()}
               </span>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
+            <ChevronDown
+              size={18}
+              class="text-textcolor2/60 shrink-0 transition-transform duration-150 {openGroups.prompt
+                ? 'rotate-180'
+                : ''}"
+            />
           </button>
 
-          <!-- 6. Others -->
+          {#if openGroups.prompt}
+            <div class="bg-bgcolor/30 divide-y divide-darkborderc/30">
+              <button
+                class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+                onclick={() => {
+                  $mobileBotTargetStore = { submenu: 0, title: m.template() };
+                  $SettingsMenuIndex = 18;
+                }}
+                data-testid="settings-prompt-template-button"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <FileTextIcon size={16} class="text-indigo-400 shrink-0" />
+                  <span class="text-sm font-medium text-textcolor truncate">
+                    {m.template()}
+                  </span>
+                </div>
+              </button>
+              <button
+                class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+                onclick={() => {
+                  $mobileBotTargetStore = { submenu: 1, title: m.promptDetails() };
+                  $SettingsMenuIndex = 18;
+                }}
+                data-testid="settings-prompt-details-button"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <Settings2Icon size={16} class="text-indigo-400 shrink-0" />
+                  <span class="text-sm font-medium text-textcolor truncate">
+                    {m.promptDetails()}
+                  </span>
+                </div>
+              </button>
+            </div>
+          {/if}
+
+          <!-- Media (Collapsible) -->
+          <button
+            class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+            aria-expanded={openGroups.media}
+            onclick={() => toggleGroup("media")}
+            data-testid="settings-media-category-button"
+          >
+            <div class="flex items-center gap-3.5 min-w-0">
+              <div
+                class="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0"
+              >
+                <FilmIcon size={18} />
+              </div>
+              <span class="text-base font-medium text-textcolor truncate">
+                {m.mediaSettings()}
+              </span>
+            </div>
+            <ChevronDown
+              size={18}
+              class="text-textcolor2/60 shrink-0 transition-transform duration-150 {openGroups.media
+                ? 'rotate-180'
+                : ''}"
+            />
+          </button>
+
+          {#if openGroups.media}
+            <div class="bg-bgcolor/30 divide-y divide-darkborderc/30">
+              <button
+                class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+                onclick={() => {
+                  $mobileBotTargetStore = { submenu: 0, title: "TTS" };
+                  $SettingsMenuIndex = 2;
+                }}
+                data-testid="settings-media-tts-button"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <Volume2Icon size={16} class="text-amber-400 shrink-0" />
+                  <span class="text-sm font-medium text-textcolor truncate">
+                    TTS
+                  </span>
+                </div>
+              </button>
+              <button
+                class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+                onclick={() => {
+                  $mobileBotTargetStore = { submenu: 1, title: m.emotionImage() };
+                  $SettingsMenuIndex = 2;
+                }}
+                data-testid="settings-media-emotion-button"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <SmileIcon size={16} class="text-amber-400 shrink-0" />
+                  <span class="text-sm font-medium text-textcolor truncate">
+                    {m.emotionImage()}
+                  </span>
+                </div>
+              </button>
+              <button
+                class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+                onclick={() => {
+                  $mobileBotTargetStore = { submenu: 2, title: m.imageGeneration() };
+                  $SettingsMenuIndex = 2;
+                }}
+                data-testid="settings-media-image-button"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <ImageIcon size={16} class="text-amber-400 shrink-0" />
+                  <span class="text-sm font-medium text-textcolor truncate">
+                    {m.imageGeneration()}
+                  </span>
+                </div>
+              </button>
+            </div>
+          {/if}
+
+          <!-- Long-Term Memory -->
           <button
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             onclick={() => {
-              $mobileBotTargetStore = { submenu: 3, title: m.others() };
-              $SettingsMenuIndex = 1;
+              $SettingsMenuIndex = 19;
             }}
+            data-testid="settings-memory-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
                 class="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-400 flex items-center justify-center shrink-0"
               >
-                <LayersIcon size={18} />
+                <BrainIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {m.others()}
+                {m.longTermMemory()}
               </span>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
           </button>
 
-          <!-- 6. Persona -->
+          <!-- Persona -->
           <button
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             onclick={() => {
               $SettingsMenuIndex = 12;
             }}
+            data-testid="settings-persona-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -228,15 +373,15 @@
                 {m.persona()}
               </span>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
           </button>
 
-          <!-- 7. Modules -->
+          <!-- Modules -->
           <button
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             onclick={() => {
               $SettingsMenuIndex = 14;
             }}
+            data-testid="settings-modules-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -248,38 +393,37 @@
                 {m.modules()}
               </span>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
           </button>
 
-          <!-- 8. Other Bots -->
+          <!-- MCP -->
           <button
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             onclick={() => {
-              $SettingsMenuIndex = 2;
+              $SettingsMenuIndex = 20;
             }}
+            data-testid="settings-mcp-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
                 class="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-400 flex items-center justify-center shrink-0"
               >
-                <Sailboat size={18} />
+                <WaypointsIcon size={18} />
               </div>
               <span class="text-base font-medium text-textcolor truncate">
-                {m.otherBots()}
+                {m.mcp()}
               </span>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
           </button>
         </div>
       </div>
     {/if}
 
-    <!-- Group 2: Display & System -->
+    <!-- Group 2: Interface -->
     <div class="flex flex-col gap-1.5">
       <span
         class="text-xs font-semibold text-textcolor2 uppercase tracking-wider px-2"
       >
-        Interface & System
+        {m.settingsSectionInterface()}
       </span>
       <div
         class="bg-darkbg rounded-2xl border border-darkborderc overflow-hidden divide-y divide-darkborderc/40 shadow-xs"
@@ -290,6 +434,7 @@
             onclick={() => {
               $SettingsMenuIndex = 3;
             }}
+            data-testid="settings-display-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -301,7 +446,6 @@
                 {m.display()}
               </span>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
           </button>
         {/if}
         <button
@@ -309,6 +453,7 @@
           onclick={() => {
             $SettingsMenuIndex = 10;
           }}
+          data-testid="settings-language-button"
         >
           <div class="flex items-center gap-3.5 min-w-0">
             <div
@@ -320,7 +465,6 @@
               {m.language()}
             </span>
           </div>
-          <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
         </button>
         {#if !$isLite}
           <button
@@ -328,6 +472,7 @@
             onclick={() => {
               $SettingsMenuIndex = 11;
             }}
+            data-testid="settings-accessibility-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -339,13 +484,13 @@
                 {m.accessibility()}
               </span>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
           </button>
           <button
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             onclick={() => {
               $SettingsMenuIndex = 15;
             }}
+            data-testid="settings-hotkey-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -357,64 +502,138 @@
                 {m.hotkey()}
               </span>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
           </button>
         {/if}
       </div>
     </div>
 
-    <!-- Group 3: Account & Advanced -->
+    <!-- Group 3: System -->
     <div class="flex flex-col gap-1.5">
       <span
         class="text-xs font-semibold text-textcolor2 uppercase tracking-wider px-2"
       >
-        Account & Data
+        {m.settingsSectionSystem()}
       </span>
       <div
         class="bg-darkbg rounded-2xl border border-darkborderc overflow-hidden divide-y divide-darkborderc/40 shadow-xs"
       >
+        <!-- Data (Collapsible) -->
         <button
           class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
-          onclick={() => {
-            $SettingsMenuIndex = 0;
-          }}
+          aria-expanded={openGroups.data}
+          onclick={() => toggleGroup("data")}
+          data-testid="settings-data-category-button"
         >
           <div class="flex items-center gap-3.5 min-w-0">
             <div
-              class="w-8 h-8 rounded-lg bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0"
+              class="w-8 h-8 rounded-lg bg-cyan-500/15 text-cyan-400 flex items-center justify-center shrink-0"
             >
-              <ArchiveRestoreIcon size={18} />
+              <DatabaseIcon size={18} />
             </div>
             <span class="text-base font-medium text-textcolor truncate">
-              {m.data()} & {m.backup()}
+              {m.data()}
             </span>
           </div>
-          <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
+          <ChevronDown
+            size={18}
+            class="text-textcolor2/60 shrink-0 transition-transform duration-150 {openGroups.data
+              ? 'rotate-180'
+              : ''}"
+          />
         </button>
-        <button
-          class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
-          onclick={() => {
-            $SettingsMenuIndex = 17;
-          }}
-        >
-          <div class="flex items-center gap-3.5 min-w-0">
-            <div
-              class="w-8 h-8 rounded-lg bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0"
+
+        {#if openGroups.data}
+          <div class="bg-bgcolor/30 divide-y divide-darkborderc/30">
+            <button
+              class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+              onclick={() => {
+                $SettingsMenuIndex = 0;
+              }}
+              data-testid="settings-data-backup-button"
             >
-              <HardDriveIcon size={18} />
-            </div>
-            <span class="text-base font-medium text-textcolor truncate">
-              저장소
-            </span>
+              <div class="flex items-center gap-3 min-w-0">
+                <ArchiveRestoreIcon size={16} class="text-cyan-400 shrink-0" />
+                <span class="text-sm font-medium text-textcolor truncate">
+                  {m.data()} & {m.backup()}
+                </span>
+              </div>
+            </button>
+            <button
+              class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+              onclick={() => {
+                $SettingsMenuIndex = 17;
+              }}
+              data-testid="settings-storage-button"
+            >
+              <div class="flex items-center gap-3 min-w-0">
+                <HardDriveIcon size={16} class="text-cyan-400 shrink-0" />
+                <span class="text-sm font-medium text-textcolor truncate">
+                  저장소
+                </span>
+              </div>
+            </button>
+            {#if !$isLite}
+              {#if isRemoteStorage || hasLocalExplorers}
+                <button
+                  class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+                  onclick={() => {
+                    storageExplorerOpen = false;
+                    pluginStorageExplorerOpen = false;
+                    dbExplorerOpen = true;
+                  }}
+                  data-testid="settings-db-explorer-button"
+                >
+                  <div class="flex items-center gap-3 min-w-0">
+                    <DatabaseIcon size={16} class="text-cyan-400 shrink-0" />
+                    <span class="text-sm font-medium text-textcolor truncate">
+                      {m.postgresDbExplorer()}
+                    </span>
+                  </div>
+                </button>
+                <button
+                  class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+                  onclick={() => {
+                    dbExplorerOpen = false;
+                    pluginStorageExplorerOpen = false;
+                    storageExplorerOpen = true;
+                  }}
+                  data-testid="settings-storage-explorer-button"
+                >
+                  <div class="flex items-center gap-3 min-w-0">
+                    <HardDriveIcon size={16} class="text-cyan-400 shrink-0" />
+                    <span class="text-sm font-medium text-textcolor truncate">
+                      {m.storageExplorer()}
+                    </span>
+                  </div>
+                </button>
+              {/if}
+              <button
+                class="w-full flex items-center justify-between py-3 pl-10 pr-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+                onclick={() => {
+                  dbExplorerOpen = false;
+                  storageExplorerOpen = false;
+                  pluginStorageExplorerOpen = true;
+                }}
+                data-testid="settings-plugin-storage-explorer-button"
+              >
+                <div class="flex items-center gap-3 min-w-0">
+                  <CodeIcon size={16} class="text-cyan-400 shrink-0" />
+                  <span class="text-sm font-medium text-textcolor truncate">
+                    {m.pluginStorageExplorer()}
+                  </span>
+                </div>
+              </button>
+            {/if}
           </div>
-          <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
-        </button>
+        {/if}
+
         {#if !$isLite}
           <button
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             onclick={() => {
               $SettingsMenuIndex = 4;
             }}
+            data-testid="settings-plugin-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -426,13 +645,13 @@
                 {m.plugin()}
               </span>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
           </button>
           <button
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             onclick={() => {
               $SettingsMenuIndex = 6;
             }}
+            data-testid="settings-advanced-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -444,75 +663,13 @@
                 {m.advancedSettings()}
               </span>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
-          </button>
-          {#if isRemoteStorage || hasLocalExplorers}
-            <button
-              class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
-              onclick={() => {
-                storageExplorerOpen = false;
-                pluginStorageExplorerOpen = false;
-                dbExplorerOpen = true;
-              }}
-            >
-              <div class="flex items-center gap-3.5 min-w-0">
-                <div
-                  class="w-8 h-8 rounded-lg bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0"
-                >
-                  <DatabaseIcon size={18} />
-                </div>
-                <span class="text-base font-medium text-textcolor truncate">
-                  {m.postgresDbExplorer()}
-                </span>
-              </div>
-              <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
-            </button>
-            <button
-              class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
-              onclick={() => {
-                dbExplorerOpen = false;
-                pluginStorageExplorerOpen = false;
-                storageExplorerOpen = true;
-              }}
-            >
-              <div class="flex items-center gap-3.5 min-w-0">
-                <div
-                  class="w-8 h-8 rounded-lg bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0"
-                >
-                  <HardDriveIcon size={18} />
-                </div>
-                <span class="text-base font-medium text-textcolor truncate">
-                  {m.storageExplorer()}
-                </span>
-              </div>
-              <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
-            </button>
-          {/if}
-          <button
-            class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
-            onclick={() => {
-              dbExplorerOpen = false;
-              storageExplorerOpen = false;
-              pluginStorageExplorerOpen = true;
-            }}
-          >
-            <div class="flex items-center gap-3.5 min-w-0">
-              <div
-                class="w-8 h-8 rounded-lg bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0"
-              >
-                <CodeIcon size={18} />
-              </div>
-              <span class="text-base font-medium text-textcolor truncate">
-                {m.pluginStorageExplorer()}
-              </span>
-            </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
           </button>
           <button
             class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
             onclick={() => {
               $SettingsMenuIndex = 77;
             }}
+            data-testid="settings-thanks-button"
           >
             <div class="flex items-center gap-3.5 min-w-0">
               <div
@@ -524,34 +681,14 @@
                 {m.supporterThanks()}
               </span>
             </div>
-            <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
           </button>
-          {#each additionalSettingsMenu as menu (menu.id)}
-            <button
-              class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
-              onclick={() => {
-                void menu.callback();
-              }}
-            >
-              <div class="flex items-center gap-3.5 min-w-0">
-                <div
-                  class="w-8 h-8 rounded-lg bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0"
-                >
-                  <PluginDefinedIcon ico={menu} />
-                </div>
-                <span class="text-base font-medium text-textcolor truncate">
-                  {menu.name}
-                </span>
-              </div>
-              <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
-            </button>
-          {/each}
           {#if enableRisuaiProTools}
             <button
               class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
               onclick={() => {
                 easyPanelStore.open = true;
               }}
+              data-testid="settings-easypanel-button"
             >
               <div class="flex items-center gap-3.5 min-w-0">
                 <div
@@ -563,10 +700,44 @@
                   {m.easyPanel()}
                 </span>
               </div>
-              <ChevronRight size={18} class="text-textcolor2/60 shrink-0" />
             </button>
           {/if}
         {/if}
       </div>
     </div>
+
+    {#if !$isLite && additionalSettingsMenu.length > 0}
+      <!-- Group 4: Plugin Custom Settings -->
+      <div class="flex flex-col gap-1.5">
+        <span
+          class="text-xs font-semibold text-textcolor2 uppercase tracking-wider px-2"
+        >
+          {m.pluginCustomSettings()}
+        </span>
+        <div
+          class="bg-darkbg rounded-2xl border border-darkborderc overflow-hidden divide-y divide-darkborderc/40 shadow-xs"
+        >
+          {#each additionalSettingsMenu as menu (menu.id)}
+            <button
+              class="w-full flex items-center justify-between py-3.5 px-4 text-left transition-colors active:bg-textcolor/10 cursor-pointer"
+              onclick={() => {
+                void menu.callback();
+              }}
+              data-testid={`settings-plugin-custom-${menu.id}-button`}
+            >
+              <div class="flex items-center gap-3.5 min-w-0">
+                <div
+                  class="w-8 h-8 rounded-lg bg-fuchsia-500/15 text-fuchsia-400 flex items-center justify-center shrink-0"
+                >
+                  <PluginDefinedIcon ico={menu} />
+                </div>
+                <span class="text-base font-medium text-textcolor truncate">
+                  {menu.name}
+                </span>
+              </div>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
   </div>

@@ -12,9 +12,12 @@ import type {
   DatabaseSettings,
   Message,
 } from "@risuai/protocol/domain/database.ts";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { CharacterRuntimeFields } from "../character/characterParseFields";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import {
   createPresetSettings,
+  PRESET_SETTING_KEYS,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import { normalizeSettingsDefaults } from "../storage/database/databaseDefaults";
@@ -60,51 +63,120 @@ export type ParserModuleLorebooks = Awaited<
   ReturnType<typeof getModuleLorebooks>
 >;
 
+type ParserContextFrame = {
+  userName?: string;
+  personaPrompt?: string;
+  modules?: ParserModules;
+  moduleLorebooks?: ParserModuleLorebooks;
+};
+
+const EMPTY_PARSER_MODULES: ParserModules = [];
+const EMPTY_PARSER_MODULE_LOREBOOKS: ParserModuleLorebooks = [];
+
 let activeParserSettings: ParserSettingsView | undefined;
 let activeParserPreset: PresetSettings | undefined;
 let activeParserCharacter: CharacterRuntimeFields | null = null;
 let activeParserChat: ChatFields | ActiveChatView | undefined;
 let activeParserMessages: Message[] | undefined;
-let activeParserUserName = "User";
-let activeParserPersonaPrompt = "";
-let activeParserModules: ParserModules = [];
-let activeParserModuleLorebooks: ParserModuleLorebooks = [];
-let syncedActiveCharacter = $state<
-  CharacterRuntimeFields | undefined
->(undefined);
-let syncedActiveChat = $state<ActiveChatView | undefined>(undefined);
+let activeParserUserName: string | undefined;
+let activeParserPersonaPrompt: string | undefined;
+let activeParserModules: ParserModules | undefined;
+let activeParserModuleLorebooks: ParserModuleLorebooks | undefined;
+const activeParserContextFrames: ParserContextFrame[] = [];
+interface SyncedParserRoom {
+  character?: CharacterRuntimeFields;
+  chat?: ActiveChatView;
+  userName?: string;
+  personaPrompt?: string;
+  preset?: PresetSettings;
+  settings?: ParserSettingsView;
+  customModels?: SettingFields["customModels"];
+}
+
+let syncedParserRoom = $state.raw<SyncedParserRoom | null>(null);
+
+const ALL_PARSER_PRESET_KEYS: [
+  keyof PresetFields,
+  ...(keyof PresetFields)[],
+] = ["id", ...PRESET_SETTING_KEYS];
+
+/**
+ * Loads the active preset settings from SQL storage for component-scoped
+ * `createSqlQuery` subscriptions so `{{model}}` and `{{axmodel}}` reflect the
+ * active preset without maintaining a permanent global cache.
+ * 컴포넌트 범위의 `createSqlQuery` 구독에서 활성 프리셋 설정을 SQL 저장소로부터
+ * 불러와 영구 전역 캐시 없이도 `{{model}}`, `{{axmodel}}`이 활성 프리셋을
+ * 반영하도록 함.
+ *
+ * @returns Active preset settings snapshot. 활성 프리셋 설정 스냅샷.
+ */
+export async function loadActiveParserPreset(): Promise<PresetSettings> {
+  const sql = await getSqlStorage();
+  const active = await sql.preset.active.get();
+  let targetId: string | null = active?.id ?? null;
+  if (!targetId) {
+    const first = await sql.preset.list({ offset: 0, limit: 1 });
+    targetId = first[0]?.id ?? null;
+  }
+  if (!targetId) return DEFAULT_PARSER_PRESET;
+  const raw = await sql.preset.read(targetId, ...ALL_PARSER_PRESET_KEYS);
+  return createPresetSettings(raw);
+}
 
 /**
  * Publishes the active chat screen's already-loaded character, chat metadata,
- * and message list to the CBS parser without issuing duplicate SQL queries.
- * Pass `null` when the chat screen unmounts to release references.
- * 채팅 화면이 이미 불러온 활성 캐릭터, 채팅 메타데이터, 메시지 목록을 중복 SQL
- * 쿼리 없이 CBS 파서에 공유함. 채팅 화면이 언마운트될 때 `null`을 전달해
- * 참조를 해제함.
+ * message list, and active persona fields to the CBS parser without issuing
+ * duplicate SQL queries. Pass `null` when the chat screen unmounts to release
+ * references.
+ * 채팅 화면이 이미 불러온 활성 캐릭터, 채팅 메타데이터, 메시지 목록, 활성
+ * 페르소나 필드를 중복 SQL 쿼리 없이 CBS 파서에 공유함. 채팅 화면이 언마운트될
+ * 때 `null`을 전달해 참조를 해제함.
  *
  * @param room - Active room snapshot or `null` to clear. 활성 방 스냅샷 또는 해제용 `null`.
  */
+/**
+ * Builds an active chat view from synced room fields.
+ * 동기화된 방 필드로부터 활성 채팅 뷰를 생성함.
+ */
+function toSyncedChatView(
+  chat: ChatFields | null | undefined,
+  messages: Message[] | null | undefined,
+  messageOffset: number | undefined,
+): ActiveChatView | undefined {
+  if (!chat) return undefined;
+  return {
+    ...chat,
+    message: messages ?? [],
+    messageOffset: messageOffset ?? 0,
+  };
+}
+
 export function syncActiveParserRoom(
   room: {
     character?: CharacterRuntimeFields | null;
     chat?: ChatFields | null;
     messages?: Message[] | null;
     messageOffset?: number;
+    userName?: string | null;
+    personaPrompt?: string | null;
+    preset?: PresetSettings | null;
+    settings?: ParserSettingsView | null;
+    customModels?: SettingFields["customModels"] | null;
   } | null,
 ): void {
   if (!room) {
-    syncedActiveCharacter = undefined;
-    syncedActiveChat = undefined;
+    syncedParserRoom = null;
     return;
   }
-  syncedActiveCharacter = room.character ?? undefined;
-  syncedActiveChat = room.chat
-    ? {
-        ...room.chat,
-        message: room.messages ?? [],
-        messageOffset: room.messageOffset ?? 0,
-      }
-    : undefined;
+  syncedParserRoom = {
+    character: room.character ?? undefined,
+    chat: toSyncedChatView(room.chat, room.messages, room.messageOffset),
+    userName: room.userName ?? undefined,
+    personaPrompt: room.personaPrompt ?? undefined,
+    preset: room.preset ?? undefined,
+    settings: room.settings ?? undefined,
+    customModels: room.customModels ?? undefined,
+  };
 }
 
 /**
@@ -117,9 +189,10 @@ export function syncActiveParserRoom(
 function resolveSyncedChat(
   target?: ChatExecutionTarget,
 ): ActiveChatView | undefined {
-  if (!syncedActiveChat) return undefined;
-  if (target?.chatId && syncedActiveChat.id !== target.chatId) return undefined;
-  return syncedActiveChat;
+  const syncedChat = syncedParserRoom?.chat;
+  if (!syncedChat) return undefined;
+  if (target?.chatId && syncedChat.id !== target.chatId) return undefined;
+  return syncedChat;
 }
 
 /**
@@ -152,6 +225,9 @@ function buildActiveChatView(
   synced: ActiveChatView | undefined,
   messages: Message[] | undefined,
 ): ActiveChatView {
+  if (messages === undefined && "message" in chat && Array.isArray(chat.message)) {
+    return chat;
+  }
   const existingMessages = resolveExistingMessages(chat, synced);
   return {
     ...chat,
@@ -196,19 +272,59 @@ function buildMessagesChatView(
  * @param target - Optional chat execution target. 선택적 채팅 실행 대상.
  * @returns Resolved active chat view, or `undefined` if unavailable. 결정된 활성 채팅 뷰이며 없으면 `undefined`.
  */
+let cachedActiveChatKey: {
+  chat: ChatFields | ActiveChatView | undefined;
+  synced: ActiveChatView | undefined;
+  messages: Message[] | undefined;
+  targetChatId: string | undefined;
+  targetCharacterId: string | undefined;
+} | undefined;
+let cachedActiveChatValue: ActiveChatView | undefined;
+
+function matchesActiveChatCache(
+  synced: ActiveChatView | undefined,
+  targetChatId: string | undefined,
+  targetCharacterId: string | undefined,
+): boolean {
+  return (
+    cachedActiveChatKey !== undefined &&
+    cachedActiveChatKey.chat === activeParserChat &&
+    cachedActiveChatKey.synced === synced &&
+    cachedActiveChatKey.messages === activeParserMessages &&
+    cachedActiveChatKey.targetChatId === targetChatId &&
+    cachedActiveChatKey.targetCharacterId === targetCharacterId
+  );
+}
+
 export function resolveActiveChatView(
   target?: ChatExecutionTarget,
 ): ActiveChatView | undefined {
   const synced = resolveSyncedChat(target);
+  const targetChatId = target?.chatId;
+  const targetCharacterId = target?.characterId;
 
+  if (matchesActiveChatCache(synced, targetChatId, targetCharacterId)) {
+    return cachedActiveChatValue;
+  }
+
+  let result: ActiveChatView | undefined;
   if (activeParserChat) {
-    return buildActiveChatView(activeParserChat, synced, activeParserMessages);
-  }
-  if (activeParserMessages) {
-    return buildMessagesChatView(target, synced, activeParserMessages);
+    result = buildActiveChatView(activeParserChat, synced, activeParserMessages);
+  } else if (activeParserMessages) {
+    result = buildMessagesChatView(target, synced, activeParserMessages);
+  } else {
+    result = synced;
   }
 
-  return synced;
+  cachedActiveChatKey = {
+    chat: activeParserChat,
+    synced,
+    messages: activeParserMessages,
+    targetChatId,
+    targetCharacterId,
+  };
+  cachedActiveChatValue = result;
+  return result;
 }
 
 /**
@@ -218,7 +334,11 @@ export function resolveActiveChatView(
  * @returns Settings snapshot. 설정 스냅샷.
  */
 export function currentParserSettings(): ParserSettingsView {
-  return activeParserSettings ?? DEFAULT_PARSER_SETTINGS;
+  return (
+    activeParserSettings ??
+    syncedParserRoom?.settings ??
+    DEFAULT_PARSER_SETTINGS
+  );
 }
 
 /**
@@ -243,8 +363,17 @@ const DEFAULT_CBS_SETTINGS: DatabaseSettings = {
   sdProvider: "",
 };
 
+let cachedCbsSettingsSource: ParserSettingsView | undefined;
+let cachedCbsSettingsValue: DatabaseSettings | undefined;
+
 export function currentCbsSettings(): DatabaseSettings {
-  return { ...DEFAULT_CBS_SETTINGS, ...currentParserSettings() };
+  const source = currentParserSettings();
+  if (cachedCbsSettingsValue && cachedCbsSettingsSource === source) {
+    return cachedCbsSettingsValue;
+  }
+  cachedCbsSettingsSource = source;
+  cachedCbsSettingsValue = { ...DEFAULT_CBS_SETTINGS, ...source };
+  return cachedCbsSettingsValue;
 }
 
 /**
@@ -254,45 +383,63 @@ export function currentCbsSettings(): DatabaseSettings {
  * @returns Preset snapshot. 프리셋 스냅샷.
  */
 export function currentParserPreset(): PresetSettings {
-  return activeParserPreset ?? DEFAULT_PARSER_PRESET;
+  return (
+    activeParserPreset ?? syncedParserRoom?.preset ?? DEFAULT_PARSER_PRESET
+  );
+}
+
+/**
+ * Returns the room-scoped custom models list synced from `DefaultChatScreen`.
+ * `DefaultChatScreen`에서 동기화된 채팅방 범위의 커스텀 모델 목록을 반환함.
+ *
+ * @returns Custom models list or `undefined` when no room is active. 커스텀 모델 목록 또는 활성 방이 없으면 `undefined`.
+ */
+export function currentParserCustomModels():
+  | SettingFields["customModels"]
+  | undefined {
+  return syncedParserRoom?.customModels;
+}
+
+/**
+ * Finds the most recently pushed context frame value for a given field.
+ * 주어진 필드에 대해 가장 최근에 푸시된 컨텍스트 프레임 값을 찾음.
+ *
+ * @param key - Context frame field key. 컨텍스트 프레임 필드 키.
+ * @returns Latest defined field value, or `undefined` when absent. 가장 최근의 정의된 필드 값이며 없으면 `undefined`.
+ */
+function findLatestFrameField<K extends keyof ParserContextFrame>(
+  key: K,
+): ParserContextFrame[K] {
+  for (let i = activeParserContextFrames.length - 1; i >= 0; i--) {
+    const value = activeParserContextFrames[i][key];
+    if (value !== undefined) return value;
+  }
+  return undefined;
 }
 
 /**
  * Runs an async parser callback with an explicit context snapshot.
+ * Tracks active frames per invocation so overlapping async calls completing
+ * out of order never leak stale values into module state.
  * 명시적 컨텍스트 스냅샷으로 비동기 파서 콜백을 실행함.
+ * 호출별 활성 프레임을 추적하므로 겹치는 비동기 호출이 역순으로 종료되어도
+ * 오래된 값이 모듈 상태에 잔류하지 않음.
  *
  * @param context - Context fields to override. 재정의할 컨텍스트 필드.
  * @param fn - Async callback to run. 실행할 비동기 콜백.
  * @returns Callback result. 콜백의 반환값.
  */
 export async function withParserContext<T>(
-  context: {
-    userName?: string;
-    personaPrompt?: string;
-    modules?: ParserModules;
-    moduleLorebooks?: ParserModuleLorebooks;
-  },
+  context: ParserContextFrame,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const previousUserName = activeParserUserName;
-  const previousPersonaPrompt = activeParserPersonaPrompt;
-  const previousModules = activeParserModules;
-  const previousModuleLorebooks = activeParserModuleLorebooks;
-  if (context.userName !== undefined) activeParserUserName = context.userName;
-  if (context.personaPrompt !== undefined) {
-    activeParserPersonaPrompt = context.personaPrompt;
-  }
-  if (context.modules !== undefined) activeParserModules = context.modules;
-  if (context.moduleLorebooks !== undefined) {
-    activeParserModuleLorebooks = context.moduleLorebooks;
-  }
+  const frame: ParserContextFrame = { ...context };
+  activeParserContextFrames.push(frame);
   try {
     return await fn();
   } finally {
-    activeParserUserName = previousUserName;
-    activeParserPersonaPrompt = previousPersonaPrompt;
-    activeParserModules = previousModules;
-    activeParserModuleLorebooks = previousModuleLorebooks;
+    const index = activeParserContextFrames.lastIndexOf(frame);
+    if (index !== -1) activeParserContextFrames.splice(index, 1);
   }
 }
 
@@ -331,6 +478,8 @@ const PARSER_SETTING_KEYS = [
   "lowSpecMode",
   "returnCSSError",
   "chatParserCacheEntries",
+  "language",
+  "jailbreakToggle",
 ] as const;
 
 const parserSettingsCache = new SqlReadCache<string, ParserSettingsView>({
@@ -370,10 +519,10 @@ export type ParserContextSnapshot = {
   character: CharacterRuntimeFields | null;
   chat: ChatFields | ActiveChatView | undefined;
   messages: Message[] | undefined;
-  userName: string;
-  personaPrompt: string;
-  modules: ParserModules;
-  moduleLorebooks: ParserModuleLorebooks;
+  userName: string | undefined;
+  personaPrompt: string | undefined;
+  modules: ParserModules | undefined;
+  moduleLorebooks: ParserModuleLorebooks | undefined;
 };
 
 /**
@@ -381,6 +530,29 @@ export type ParserContextSnapshot = {
  * 변경 가능한 모든 파서 컨텍스트 필드를 캡처함.
  *
  * @returns Snapshot of the current context. 현재 컨텍스트의 스냅샷.
+ */
+/**
+ * Swaps only `activeParserUserName` and returns the previous value so hot
+ * per-call `{ userName }` overrides avoid allocating snapshot/override objects.
+ * `activeParserUserName`만 교체하고 이전 값을 반환해, 호출별 `{ userName }`
+ * 재정의 시 스냅샷·재정의 객체 할당을 피함.
+ *
+ * @param userName - New active user name override or `undefined`. 새 활성 사용자 이름 또는 `undefined`.
+ * @returns Previous `activeParserUserName` value. 이전 `activeParserUserName` 값.
+ */
+export function swapParserUserName(
+  userName: string | undefined,
+): string | undefined {
+  const prev = activeParserUserName;
+  activeParserUserName = userName;
+  return prev;
+}
+
+/**
+ * Captures the current parser context fields into a snapshot.
+ * 현재 파서 컨텍스트 필드를 스냅샷으로 캡처함.
+ *
+ * @returns Context snapshot. 컨텍스트 스냅샷.
  */
 export function snapshotParserContext(): ParserContextSnapshot {
   return {
@@ -469,7 +641,7 @@ export function overrideParserContext(overrides: {
  * @returns Active or synced character. 활성 또는 동기화된 캐릭터.
  */
 export function currentParserCharacter(): CharacterRuntimeFields | null {
-  return activeParserCharacter ?? syncedActiveCharacter ?? null;
+  return activeParserCharacter ?? syncedParserRoom?.character ?? null;
 }
 
 /**
@@ -479,7 +651,12 @@ export function currentParserCharacter(): CharacterRuntimeFields | null {
  * @returns User name. 사용자 이름.
  */
 export function currentParserUserName(): string {
-  return activeParserUserName;
+  return (
+    activeParserUserName ??
+    findLatestFrameField("userName") ??
+    syncedParserRoom?.userName ??
+    "User"
+  );
 }
 
 /**
@@ -499,7 +676,12 @@ export function currentParserMessages(): Message[] | undefined {
  * @returns Persona prompt. 페르소나 프롬프트.
  */
 export function currentParserPersonaPrompt(): string {
-  return activeParserPersonaPrompt;
+  return (
+    activeParserPersonaPrompt ??
+    findLatestFrameField("personaPrompt") ??
+    syncedParserRoom?.personaPrompt ??
+    ""
+  );
 }
 
 /**
@@ -509,7 +691,11 @@ export function currentParserPersonaPrompt(): string {
  * @returns Modules. 모듈 목록.
  */
 export function currentParserModules(): ParserModules {
-  return activeParserModules;
+  return (
+    activeParserModules ??
+    findLatestFrameField("modules") ??
+    EMPTY_PARSER_MODULES
+  );
 }
 
 /**
@@ -519,7 +705,11 @@ export function currentParserModules(): ParserModules {
  * @returns Module lorebooks. 모듈 북마크 목록.
  */
 export function currentParserModuleLorebooks(): ParserModuleLorebooks {
-  return activeParserModuleLorebooks;
+  return (
+    activeParserModuleLorebooks ??
+    findLatestFrameField("moduleLorebooks") ??
+    EMPTY_PARSER_MODULE_LOREBOOKS
+  );
 }
 
 export type AssetPathEntry = {
@@ -633,11 +823,13 @@ export function hasAssetCaches(): boolean {
   return !!assetsCache && !!emoAssetsCache;
 }
 
+const syncedParserCharacter = $derived(syncedParserRoom?.character);
+
 $effect.root(() => {
   $effect(() => {
     const chaId = activeSelection.chaId;
     void storageVersion.character;
-    const synced = syncedActiveCharacter;
+    const synced = syncedParserCharacter;
     if (!chaId) return;
     void (async () => {
       try {

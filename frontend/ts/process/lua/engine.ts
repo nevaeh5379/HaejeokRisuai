@@ -77,6 +77,7 @@ export async function ensureLuaFactory() {
 export function releaseScriptingExecutionContext(
   engineState: ScriptingEngineState,
 ) {
+  engineState.activeMode = undefined;
   engineState.char = undefined;
   engineState.chat = undefined;
   engineState.chatTarget = undefined;
@@ -91,6 +92,7 @@ export function releaseScriptingExecutionContext(
   engineState.sandboxGroupId = undefined;
   engineState.sandboxInstanceId = undefined;
   engineState.sandboxModuleIds = undefined;
+  engineState.preloadedModuleLoreSources = undefined;
 }
 
 /**
@@ -101,6 +103,7 @@ export function disposeScriptingEngineState(engineState: ScriptingEngineState) {
   releaseScriptingExecutionContext(engineState);
   engineState.executionToken = undefined;
   engineState.code = undefined;
+  engineState.cachedCallables?.clear();
   try {
     engineState.engine?.global.close();
     engineState.engine = undefined;
@@ -126,53 +129,67 @@ export function trimScriptingEngines(maxEntries = 8) {
   }
 }
 
+const MAX_LUA_HASH_CACHE_ENTRIES = 128;
+const luaCodeHashCache = new Map<string, string>();
+
 /**
- * Computes a fast, lightweight FNV-1a 32-bit fingerprint for a Lua script.
- * Lua 스크립트에 대한 경량 FNV-1a 32비트 지문을 계산함.
+ * Computes a fast, lightweight FNV-1a 32-bit fingerprint for a Lua script,
+ * memoized in a bounded cache to avoid rehashing identical scripts per message.
+ * Lua 스크립트에 대한 경량 FNV-1a 32비트 지문을 계산하며, 메시지마다 동일
+ * 스크립트를 재해싱하지 않도록 상한 캐시에 메모이제이션함.
  */
 function hashLuaCode(code: string): string {
+  const cached = luaCodeHashCache.get(code);
+  if (cached !== undefined) return cached;
   let hash = 0x811c9dc5;
   for (let i = 0; i < code.length; i++) {
     hash ^= code.charCodeAt(i);
     hash = Math.imul(hash, 0x01000193);
   }
-  return `${code.length.toString(36)}:${(hash >>> 0).toString(36)}`;
+  const digest = `${code.length.toString(36)}:${(hash >>> 0).toString(36)}`;
+  if (luaCodeHashCache.size >= MAX_LUA_HASH_CACHE_ENTRIES) {
+    const oldest = luaCodeHashCache.keys().next().value;
+    if (oldest !== undefined) luaCodeHashCache.delete(oldest);
+  }
+  luaCodeHashCache.set(code, digest);
+  return digest;
 }
 
 /**
  * Builds the engine pool key prefix for a script and its sandbox scope.
+ * Mode is intentionally excluded so one VM is reused across edit/trigger modes.
  * 스크립트와 샌드박스 범위에 대한 엔진 풀 키 접두사를 생성함.
+ * 편집/트리거 모드 간에 단일 VM을 재사용하도록 모드는 의도적으로 제외함.
  *
  * @param scope - Script scope identifiers. 스크립트 범위 식별자.
  * @returns Sandbox key prefix. 샌드박스 키 접두사.
  */
 function buildSandboxKey(scope: {
-  mode: string;
   codeKey: string;
   sourceModuleId?: string;
   sandboxOwnerModuleId?: string;
   sandboxGroupId?: string;
 }): string {
   if (scope.sandboxGroupId) {
-    return `${scope.mode}:group:${scope.sandboxGroupId}:${scope.sourceModuleId ?? "unknown"}:${scope.codeKey}`;
+    return `group:${scope.sandboxGroupId}:${scope.sourceModuleId ?? "unknown"}:${scope.codeKey}`;
   }
   if (scope.sandboxOwnerModuleId) {
-    return `${scope.mode}:module:${scope.sourceModuleId ?? "unknown"}:${scope.sandboxOwnerModuleId}:${scope.codeKey}`;
+    return `module:${scope.sourceModuleId ?? "unknown"}:${scope.sandboxOwnerModuleId}:${scope.codeKey}`;
   }
   if (scope.sourceModuleId) {
-    return `${scope.mode}:module:${scope.sourceModuleId}:${scope.codeKey}`;
+    return `module:${scope.sourceModuleId}:${scope.codeKey}`;
   }
-  return `${scope.mode}:${scope.codeKey}`;
+  return scope.codeKey;
 }
 
 /**
- * Acquires or creates a pooled Lua engine state keyed by mode, sandbox/module scope, and script fingerprint.
- * 실행 모드, 샌드박스/모듈 범위, 스크립트 지문을 키로 사용하여 풀링된 Lua 엔진 상태를 가져오거나 생성함.
+ * Acquires or creates a pooled Lua engine state keyed by sandbox/module scope and script fingerprint.
+ * 샌드박스/모듈 범위와 스크립트 지문을 키로 사용하여 풀링된 Lua 엔진 상태를 가져오거나 생성함.
  *
  * @param maxEntries - Maximum retained engine instances. 유지할 최대 엔진 인스턴스 수.
  */
 export function acquireScriptingEngineState(
-  mode: string,
+  _mode: string,
   code: string,
   ...scope: [
     sourceModuleId?: string,
@@ -189,7 +206,6 @@ export function acquireScriptingEngineState(
   ] = scope;
   const codeKey = hashLuaCode(code);
   const sandboxKey = buildSandboxKey({
-    mode,
     codeKey,
     sourceModuleId,
     sandboxOwnerModuleId,

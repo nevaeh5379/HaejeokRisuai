@@ -511,18 +511,7 @@ export function blobToUint8Array(data: Blob) {
   });
 }
 
-export function sfc32(a: number, b: number, c: number, d: number) {
-  const state = new Int32Array([a, b, c, d]);
-  return function () {
-    const t = Math.imul(state[0] + state[1] + state[3], 1);
-    state[3] += 1;
-    state[0] = state[1] ^ (state[1] >>> 9);
-    state[1] = state[2] + (state[2] << 3);
-    state[2] = (state[2] << 21) | (state[2] >>> 11);
-    state[2] += t;
-    return (t >>> 0) / 4294967296;
-  };
-}
+export { pickHashRand, sfc32 } from "@risuai/cbs";
 
 export function uuidtoNumber(uuid: string) {
   let result = 0;
@@ -642,6 +631,46 @@ export function parseKeyValue(template: string) {
   }
 }
 
+/**
+ * Finds the first value for `targetKey` in a `key=value` newline-delimited template
+ * without allocating intermediate line or tuple arrays.
+ * 줄바꿈으로 구분된 `key=value` 템플릿에서 중간 배열이나 튜플 할당 없이
+ * `targetKey`에 해당하는 첫 번째 값을 찾아 반환함.
+ *
+ * @param template - Newline-delimited `key=value` template string. 줄바꿈으로 구분된 `key=value` 템플릿 문자열.
+ * @param targetKey - Key to look up. 찾을 키.
+ * @returns Matching value string, or `undefined` if not found. 일치하는 값 문자열, 없으면 `undefined`.
+ */
+export function findKeyValue(
+  template: string,
+  targetKey: string,
+): string | undefined {
+  if (!template || !targetKey) return undefined;
+  const keyLen = targetKey.length;
+  const len = template.length;
+  let lineStart = 0;
+
+  while (lineStart <= len) {
+    let lineEnd = template.indexOf("\n", lineStart);
+    if (lineEnd === -1) lineEnd = len;
+
+    const eqIndex = template.indexOf("=", lineStart);
+    if (
+      eqIndex > lineStart &&
+      eqIndex < lineEnd &&
+      eqIndex - lineStart === keyLen &&
+      template.startsWith(targetKey, lineStart)
+    ) {
+      return template.slice(eqIndex + 1, lineEnd);
+    }
+
+    if (lineEnd === len) break;
+    lineStart = lineEnd + 1;
+  }
+
+  return undefined;
+}
+
 export const sortableOptions = {
   delay: 300, // time in milliseconds to define when the sorting should start
   delayOnTouchOnly: true,
@@ -650,22 +679,6 @@ export const sortableOptions = {
     return event.related.className.indexOf("no-sort") === -1;
   },
 } as const;
-
-export function pickHashRand(cid: number, word: string) {
-  let hashAddress = 5515;
-  const rand = (word: string) => {
-    for (let counter = 0; counter < word.length; counter++) {
-      hashAddress = (hashAddress << 5) + hashAddress + word.charCodeAt(counter);
-    }
-
-    return hashAddress;
-  };
-  const randF = sfc32(rand(word), rand(word), rand(word), rand(word));
-  const v = cid % 1000;
-  for (let i = 0; i < v; i++) randF();
-
-  return randF();
-}
 
 export async function replaceAsync(
   string: string,

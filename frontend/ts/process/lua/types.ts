@@ -2,6 +2,7 @@ import type { AuthorNote } from "@risuai/protocol/domain/authorNote.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type {
+  loreBook,
   Message,
   triggerscript,
 } from "@risuai/protocol/domain/database.ts";
@@ -18,8 +19,14 @@ export type ScriptingCharacterInput = CharacterRuntimeFields;
 
 export type ResolvedScriptingCharacter = CharacterRuntimeFields;
 
+export type CachedLuaCallable = (
+  ...args: Array<string | OpenAIChat[]>
+) => unknown;
+
 export interface ScriptingEngineState {
   code?: string;
+  activeMode?: string;
+  cachedCallables?: Map<string, CachedLuaCallable | null>;
   mutex: Mutex;
   activeRuns: number;
   executionToken?: symbol;
@@ -41,6 +48,10 @@ export interface ScriptingEngineState {
   sandboxGroupId?: string;
   sandboxInstanceId?: string;
   sandboxModuleIds?: string[];
+  preloadedModuleLoreSources?: Array<{
+    lorebook: loreBook;
+    sourceModuleId: string | undefined;
+  }>;
 }
 
 export interface RunScriptedArg {
@@ -60,6 +71,10 @@ export interface RunScriptedArg {
   sandboxGroupId?: string;
   sandboxInstanceId?: string;
   sandboxModuleIds?: string[];
+  preloadedModuleLoreSources?: Array<{
+    lorebook: loreBook;
+    sourceModuleId: string | undefined;
+  }>;
 }
 
 export type LuaApiFunction = (...args: never[]) => unknown;

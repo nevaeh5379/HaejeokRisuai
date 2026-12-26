@@ -16,6 +16,7 @@ import {
   type MutationRecordScope,
   type MutationScope,
 } from "./wireProtocol.ts";
+import { recordRpcInvalidation } from "./wsRpcDebugTracer.ts";
 
 /** Outcome of attempting a WebSocket call before falling back to HTTP. */
 type SocketCallOutcome =
@@ -121,7 +122,7 @@ export class RpcExecutor {
     if (scope.kind === "record") {
       return this.mutateRecord(scope, domain, method, args);
     }
-    this.applyInvalidation(scope);
+    this.applyInvalidation(scope, domain, method);
     return this.execute(domain, method, args);
   }
 
@@ -138,6 +139,9 @@ export class RpcExecutor {
     args: StorageRpcWireArg[],
   ): Promise<unknown> {
     this.options.evictDomainReadsOnly(scope.root);
+    if (import.meta.env.DEV) {
+      recordRpcInvalidation(`record:${scope.root}`, `${domain}.${method}(${scope.id})`);
+    }
     const cacheKey = `${domain}:${scope.id}`;
     this.options.recordReader.removeFields(cacheKey, Object.keys(scope.patch));
     const result = await this.execute(domain, method, args);
@@ -146,17 +150,30 @@ export class RpcExecutor {
   }
 
   /** Applies the non-record invalidation scopes. */
-  private applyInvalidation(scope: MutationScope): void {
+  private applyInvalidation(
+    scope: MutationScope,
+    domain: string,
+    method: string,
+  ): void {
     if (scope.kind === "all") {
       this.options.invalidateReadCache();
+      if (import.meta.env.DEV) {
+        recordRpcInvalidation("all", `${domain}.${method}`);
+      }
       return;
     }
     if (scope.kind === "setting") {
       this.options.invalidateReadCache("setting", scope.key);
+      if (import.meta.env.DEV) {
+        recordRpcInvalidation(`setting:${scope.key}`, `${domain}.${method}`);
+      }
       return;
     }
     if (scope.kind === "domain") {
       this.options.invalidateReadCache(scope.root);
+      if (import.meta.env.DEV) {
+        recordRpcInvalidation(`domain:${scope.root}`, `${domain}.${method}`);
+      }
     }
   }
 

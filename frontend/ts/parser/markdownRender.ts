@@ -26,9 +26,15 @@ import { ColorSchemeTypeStore } from "../gui/colorscheme";
 import { shouldForceKeepMediaSrc } from "../media/mediaSrc";
 import type { ParserSettingsView } from "./parserState.svelte";
 import {
+  hljsRenderCache,
+  katexRenderCache,
+  scopedClassCache,
+} from "./markdownRenderCaches";
+import {
   currentParserSettings,
   withParserSettings,
 } from "./parserState.svelte";
+import { risuEscape } from "@risuai/cbs";
 import { risuChatParser } from "./risuChatParser";
 
 const markdownItOptions = {
@@ -114,25 +120,25 @@ DOMPurify.addHook("uponSanitizeElement", (node, data) => {
   if (data.tagName === "img") handleSanitizedImage(node);
 });
 
-/**
- * Returns whether the dark color scheme is active.
- * 다크 색상 스킴이 활성인지 반환함.
- *
- * @returns `true` for the dark scheme. 다크 스킴이면 `true`.
- */
-function isDarkTheme(): boolean {
-  return get(ColorSchemeTypeStore) === "dark";
+type SanitizeSnapshot = {
+  settings: ParserSettingsView;
+  toLight: boolean;
+  engine: ColorAdaptEngine;
+};
+
+let activeSanitizeSnapshot: SanitizeSnapshot | null = null;
+
+function getSanitizeSnapshot(): SanitizeSnapshot {
+  if (activeSanitizeSnapshot) return activeSanitizeSnapshot;
+  const settings = currentParserSettings();
+  return {
+    settings,
+    toLight: get(ColorSchemeTypeStore) !== "dark",
+    engine: settings.colorAdaptEngine ?? "oklch",
+  };
 }
 
-/**
- * Returns the configured color adaptation engine.
- * 설정된 색상 조정 엔진을 반환함.
- *
- * @returns Color engine. 색상 엔진.
- */
-function currentColorEngine(): ColorAdaptEngine {
-  return currentParserSettings().colorAdaptEngine ?? "oklch";
-}
+const BG_IMAGE_URL_RE = /background(-image)?:\s*url\([^)]*\);?/gi;
 
 /**
  * Strips background image URLs and adapts an inline style attribute.
@@ -141,30 +147,26 @@ function currentColorEngine(): ColorAdaptEngine {
  * @param data - Attribute data. 속성 데이터.
  */
 function adaptStyleAttr(data: SanitizedAttributeInfo): void {
-  const settings = currentParserSettings();
-  if (settings.hideAllImages && data.attrValue) {
+  if (!data.attrValue) return;
+  const { settings, toLight, engine } = getSanitizeSnapshot();
+  if (settings.hideAllImages) {
     // Remove background-image property from inline styles
-    data.attrValue = data.attrValue.replace(
-      /background(-image)?:\s*url\([^)]*\);?/gi,
-      "",
-    );
+    data.attrValue = data.attrValue.replace(BG_IMAGE_URL_RE, "");
     // Also remove background property if it contains url()
-    data.attrValue = data.attrValue
-      .split(";")
-      .filter((decl) => {
-        const lower = decl.trim().toLowerCase();
-        return !(lower.startsWith("background:") && lower.includes("url("));
-      })
-      .join(";");
+    if (data.attrValue.includes("url(")) {
+      data.attrValue = data.attrValue
+        .split(";")
+        .filter((decl) => {
+          const lower = decl.trim().toLowerCase();
+          return !(lower.startsWith("background:") && lower.includes("url("));
+        })
+        .join(";");
+    }
   }
 
   // Automatically adapt inline style colors to the current theme
   if (settings.autoColorAdapt && data.attrValue) {
-    data.attrValue = adaptInlineStyle(
-      data.attrValue,
-      !isDarkTheme(),
-      currentColorEngine(),
-    );
+    data.attrValue = adaptInlineStyle(data.attrValue, toLight, engine);
   }
 }
 
@@ -175,14 +177,10 @@ function adaptStyleAttr(data: SanitizedAttributeInfo): void {
  * @param data - Attribute data. 속성 데이터.
  */
 function adaptBgColorAttr(data: SanitizedAttributeInfo): void {
-  const settings = currentParserSettings();
-  if (settings.autoColorAdapt && data.attrValue) {
-    data.attrValue = adaptSingleColor(
-      data.attrValue,
-      "bg",
-      !isDarkTheme(),
-      currentColorEngine(),
-    );
+  if (!data.attrValue) return;
+  const { settings, toLight, engine } = getSanitizeSnapshot();
+  if (settings.autoColorAdapt) {
+    data.attrValue = adaptSingleColor(data.attrValue, "bg", toLight, engine);
   }
 }
 
@@ -193,35 +191,29 @@ function adaptBgColorAttr(data: SanitizedAttributeInfo): void {
  * @param data - Attribute data. 속성 데이터.
  */
 function adaptColorAttr(data: SanitizedAttributeInfo): void {
-  const settings = currentParserSettings();
-  if (settings.autoColorAdapt && data.attrValue) {
-    data.attrValue = adaptSingleColor(
-      data.attrValue,
-      "fg",
-      !isDarkTheme(),
-      currentColorEngine(),
-    );
+  if (!data.attrValue) return;
+  const { settings, toLight, engine } = getSanitizeSnapshot();
+  if (settings.autoColorAdapt) {
+    data.attrValue = adaptSingleColor(data.attrValue, "fg", toLight, engine);
   }
 }
 
-/**
- * Prefixes every non-namespaced class name with `x-risu-`.
- * 네임스페이스가 없는 모든 클래스 이름에 `x-risu-`를 붙.
- *
- * @param data - Attribute data. 속성 데이터.
- */
 function scopeClassAttr(data: SanitizedAttributeInfo): void {
-  if (!data.attrValue) return;
-  data.attrValue = data.attrValue
+  const raw = data.attrValue;
+  if (!raw) return;
+  const cached = scopedClassCache.get(raw);
+  if (cached !== undefined) {
+    data.attrValue = cached;
+    return;
+  }
+  const scoped = raw
     .split(" ")
-    .map((v) => {
-      if (v.startsWith("hljs")) return v;
-
-      if (v.startsWith("x-risu-")) return v;
-
-      return "x-risu-" + v;
-    })
+    .map((v) =>
+      v.startsWith("hljs") || v.startsWith("x-risu-") ? v : "x-risu-" + v,
+    )
     .join(" ");
+  scopedClassCache.set(raw, scoped);
+  data.attrValue = scoped;
 }
 
 /**
@@ -245,6 +237,8 @@ function handleHrefAttr(
   data.attrValue = "";
 }
 
+const MEDIA_SRC_TAGS = new Set(["IMG", "SOURCE", "VIDEO", "AUDIO", "STYLE"]);
+
 DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
   switch (data.attrName) {
     case "style":
@@ -262,17 +256,14 @@ DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
     case "href":
       handleHrefAttr(node, data);
       break;
-  }
-});
-
-DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
-  if (
-    ["IMG", "SOURCE", "VIDEO", "AUDIO", "STYLE"].includes(node.nodeName) &&
-    data.attrName === "src"
-  ) {
-    if (shouldForceKeepMediaSrc(data.attrValue, isTauri)) {
-      data.forceKeepAttr = true;
-    }
+    case "src":
+      if (
+        MEDIA_SRC_TAGS.has(node.nodeName) &&
+        shouldForceKeepMediaSrc(data.attrValue, isTauri)
+      ) {
+        data.forceKeepAttr = true;
+      }
+      break;
   }
 });
 
@@ -308,44 +299,26 @@ export function risuUnescape(text: string): string {
  * @param text - Text to escape. 이스케이프할 텍스트.
  * @returns Escaped text. 이스케이프된 텍스트.
  */
-export function risuEscape(text: string): string {
-  return text.replace(/[{}()]/g, (f) => {
-    switch (f) {
-      case "{":
-        return "\uE9B8";
-      case "}":
-        return "\uE9B9";
-      case "(":
-        return "\uE9BA";
-      case ")":
-        return "\uE9BB";
-      default:
-        return f;
-    }
-  });
-}
+export { risuEscape };
 
-/**
- * Renders `$$...$$` KaTeX blocks, falling back to the raw match on error.
- * `$$...$$` KaTeX 블록을 렌더링하고 실패 시 원본 일치 그대로 반환함.
- *
- * @param text - Markdown source. 마크다운 원본.
- * @returns Text with rendered KaTeX. KaTeX가 렌더링된 텍스트.
- */
 function renderKaTeX(text: string): string {
   if (!text.includes("$$")) return text;
   return text.replace(/\$\$(.*?)\$\$/gs, (match: string, content: string) => {
+    const cached = katexRenderCache.get(content);
+    if (cached !== undefined) return cached;
     try {
       const decoded = content
         .replace(/\uE9b8/gu, "{")
         .replace(/\uE9b9/gu, "}")
         .replace(/\uE9ba/gu, "(")
         .replace(/\uE9bb/gu, ")");
-      return katex.renderToString(decoded, {
+      const rendered = katex.renderToString(decoded, {
         displayMode: false,
         throwOnError: true,
         output: "mathml",
       });
+      katexRenderCache.set(content, rendered);
+      return rendered;
     } catch (error) {
       console.error("KaTeX render error:", error);
       return match;
@@ -541,11 +514,16 @@ function formatHighlightedCode(
   if (lang === "error") {
     return `<div class="risu-error"><h1>${m.error()}</h1>${md.utils.escapeHtml(code)}</div>`;
   }
+  const cacheKey = `${lang}\0${fileExt}\0${code}`;
+  const cached = hljsRenderCache.get(cacheKey);
+  if (cached !== undefined) return cached;
   const highlighted = hljs.highlight(code, {
     language: lang,
     ignoreIllegals: true,
   }).value;
-  return `<pre class="hljs" x-hl-lang="${fileExt}"><code>${highlighted}</code></pre>`;
+  const html = `<pre class="hljs" x-hl-lang="${fileExt}"><code>${highlighted}</code></pre>`;
+  hljsRenderCache.set(cacheKey, html);
+  return html;
 }
 
 /**
@@ -931,30 +909,41 @@ export function trimMarkdown(
   settings?: ParserSettingsView,
 ) {
   return withParserSettings(settings, () => {
-    if (!data.includes("<risu-style")) {
-      return DOMPurify.sanitize(data, purifyConfig);
-    }
-
-    const root = DOMPurify.sanitize(data, {
-      ...purifyConfig,
-      RETURN_DOM: true,
-    });
-    if (!(root instanceof HTMLElement)) return "";
-
-    for (const el of Array.from(root.querySelectorAll("risu-style"))) {
-      const decoded = decodeStyleContent(el.textContent);
-      if (decoded.css === undefined) {
-        el.replaceWith(
-          root.ownerDocument.createTextNode(decoded.fallback ?? ""),
-        );
-        continue;
+    const previousSnapshot = activeSanitizeSnapshot;
+    const current = currentParserSettings();
+    activeSanitizeSnapshot = {
+      settings: current,
+      toLight: get(ColorSchemeTypeStore) !== "dark",
+      engine: current.colorAdaptEngine ?? "oklch",
+    };
+    try {
+      if (!data.includes("<risu-style")) {
+        return DOMPurify.sanitize(data, purifyConfig);
       }
-      const style = root.ownerDocument.createElement("style");
-      style.textContent = decoded.css.replaceAll(/<\/(?=style)/gi, "<\\/");
-      el.replaceWith(style);
-    }
 
-    return root.innerHTML;
+      const root = DOMPurify.sanitize(data, {
+        ...purifyConfig,
+        RETURN_DOM: true,
+      });
+      if (!(root instanceof HTMLElement)) return "";
+
+      for (const el of Array.from(root.querySelectorAll("risu-style"))) {
+        const decoded = decodeStyleContent(el.textContent);
+        if (decoded.css === undefined) {
+          el.replaceWith(
+            root.ownerDocument.createTextNode(decoded.fallback ?? ""),
+          );
+          continue;
+        }
+        const style = root.ownerDocument.createElement("style");
+        style.textContent = decoded.css.replaceAll(/<\/(?=style)/gi, "<\\/");
+        el.replaceWith(style);
+      }
+
+      return root.innerHTML;
+    } finally {
+      activeSanitizeSnapshot = previousSnapshot;
+    }
   });
 }
 

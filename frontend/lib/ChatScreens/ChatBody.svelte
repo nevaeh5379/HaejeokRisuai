@@ -10,7 +10,6 @@
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
     import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import isEqual from "lodash/isEqual"
-    import { z } from "zod";
     import { sleep } from "src/ts/util/util"
     import { alertError } from "../../ts/gui/alert"
     import { addMetadataToElement, getDistance, ParseMarkdown, postTranslationParse, trimMarkdown, type CbsConditions,  } from "../../ts/parser/parser.svelte"
@@ -26,7 +25,10 @@ import isEqual from "lodash/isEqual"
     import { safeHtml } from "../Playground/PlaygroundSafeHtml";
 import type { Message } from "@risuai/protocol/domain/database.ts";
     import { resolveIllustrationSettings } from "@risuai/protocol/src/illustration.ts";
-    import { illustrationDisplayLayout } from "src/ts/process/illustration/illustrationDisplay";
+    import {
+        illustrationDisplayLayoutEntries,
+        type IllustrationBinding,
+    } from "src/ts/process/illustration/illustrationDisplay";
 
     interface Props {
         character?: CharacterRuntimeFields|string|null
@@ -76,10 +78,11 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         return name
     }
 
-    const illustrationBindingSchema = z.object({ id: z.string(), index: z.number() });
-    const illustrationBindingsSchema = z.array(illustrationBindingSchema);
-    const illustrationTargetKeySchema = z.tuple([z.string(), z.string(), z.string()]);
-    type IllustrationBinding = z.infer<typeof illustrationBindingSchema>;
+    type IllustrationTarget = {
+        characterId: string;
+        chatId: string;
+        messageId: string;
+    };
     type IllustrationHost = { id: string; host: Element };
 
     let translationLoadingHtml = $state('')
@@ -606,12 +609,23 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     // Metadata is replaced on every illustration progress update. Keep the
     // parser dependent on the displayed text so tagging/status changes do not
     // create a new parsing promise or replace the message DOM.
-    let illustrationLayout = $derived(illustrationDisplayLayout(msgDisplay, sourceMessage?.illustrations))
+    let illustrationLayout = $derived(illustrationDisplayLayoutEntries(msgDisplay, sourceMessage?.illustrations))
     let illustrationDisplay = $derived(illustrationLayout.display)
     // Chat normalizes the display before CBS; slot identity comes from the stored narrative.
-    let illustrationBindings = $derived(illustrationDisplayLayout(sourceMessage?.data, sourceMessage?.illustrations).bindings)
-    let illustrationTargetKey = $derived(chatTarget && sourceMessage?.chatId
-        ? JSON.stringify([chatTarget.characterId, chatTarget.chatId, sourceMessage.chatId]) : '')
+    let illustrationBindings = $derived(
+        shouldRenderRawStreaming
+            ? []
+            : illustrationDisplayLayoutEntries(sourceMessage?.data, sourceMessage?.illustrations).bindings,
+    )
+    let illustrationTarget = $derived<IllustrationTarget | null>(
+        chatTarget && sourceMessage?.chatId
+            ? {
+                  characterId: chatTarget.characterId,
+                  chatId: chatTarget.chatId,
+                  messageId: sourceMessage.chatId,
+              }
+            : null,
+    )
     // Generated inlay tokens vary in length while the rendered slot stays the same.
     // Only visible text changes may invalidate the parsing promise and its DOM.
     let parsingRetryKey = $derived(`${idx}|${illustrationDisplay.length}`)
@@ -695,30 +709,36 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     })
 
     $effect(() => {
-        if(shouldRenderRawStreaming){
-            return
-        }
-        void markParsingResult;
-        void checkImg()
-        void markParsingResult.then(() => checkImg())
-
+        const root = bodyRoot;
+        if (!root) return;
         const onError = (e: Event) => {
             if (!(e.target instanceof HTMLImageElement)) return;
             const img = e.target;
             // A slot owns its image lifecycle; its failures must never replace the chat body.
-            if(img.closest('[data-risu-illustration-image]')) return;
+            if (img.closest('[data-risu-illustration-image]')) return;
             const src = img.getAttribute('src') || ''
-            if(src.startsWith('blob:')){
+            if (src.startsWith('blob:')) {
                 // Image failed to load after its blob was evicted; re-parse
                 // the message so a fresh URL is embedded.
                 untrackObjectUrl(src)
                 bumpAssetRev()
             }
         }
-        bodyRoot?.addEventListener('error', onError, true)
+        root.addEventListener('error', onError, true)
         return () => {
-            bodyRoot?.removeEventListener('error', onError, true)
+            root.removeEventListener('error', onError, true)
         }
+    })
+
+    $effect(() => {
+        if (shouldRenderRawStreaming) return;
+        const html = sanitizedHtml;
+        if (!html || !html.includes('<img')) return;
+        let cancelled = false;
+        void tick().then(() => {
+            if (!cancelled) void checkImg();
+        });
+        return () => { cancelled = true; };
     })
 
     let illustrationWidth = $derived.by(() => {
@@ -765,13 +785,18 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * @param hosts - Current binding hosts keyed by slot key. 슬롯 키로 매핑된 현재 바인딩 호스트.
      * @param targetKey - Serialized execution target key. 직렬화된 실행 대상 키.
      */
-    function mountMissingIllustrations(hosts: SvelteMap<string, IllustrationHost>, targetKey: string) {
+    function mountMissingIllustrations(
+        hosts: SvelteMap<string, IllustrationHost>,
+        target: IllustrationTarget | null,
+    ) {
+        if (!target) return;
+        const { characterId, chatId, messageId } = target;
         for (const [key, { id, host }] of hosts) {
             if (illustrationMounts.has(key)) continue;
-            const parsedTargetKey: unknown = JSON.parse(targetKey);
-            const [characterId, chatId, messageId] = illustrationTargetKeySchema.parse(parsedTargetKey);
             const component = mount(IllustrationSlot, { target: host, props: {
                 target: { characterId, chatId, messageId, illustrationId: id },
+                get sourceIllustrations() { return sourceMessage?.illustrations; },
+                get hasSourceMessage() { return sourceMessage !== undefined; },
                 get width() { return illustrationWidth; },
                 get hideImages() { return appSettings.hideAllImages; },
             } });
@@ -787,30 +812,35 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
      * 오래된 슬롯은 해제하고 없는 슬롯은 마운트함.
      *
      * @param root - Parsed message root element. 파싱된 메시지 루트 요소.
-     * @param targetKey - Serialized execution target key. 직렬화된 실행 대상 키.
+     * @param target - Execution target metadata. 실행 대상 메타데이터.
      * @param bindings - Illustration bindings from the parser. 파서가 만든 삽화 바인딩.
      * @param rawStreaming - Whether raw streaming is rendered. 원본 스트리밍 렌더링 여부.
      */
-    function syncIllustrationMounts(root: HTMLElement | null | undefined, targetKey: string, bindings: IllustrationBinding[], rawStreaming: boolean) {
+    function syncIllustrationMounts(
+        root: HTMLElement | null | undefined,
+        target: IllustrationTarget | null,
+        bindings: readonly IllustrationBinding[],
+        rawStreaming: boolean,
+    ) {
         const hosts = new SvelteMap<string, IllustrationHost>();
-        if (root && targetKey && !rawStreaming) {
+        if (root && target && !rawStreaming && bindings.length > 0) {
+            const targetPrefix = `${target.characterId}:${target.chatId}:${target.messageId}`;
             for (const { id, index } of bindings) {
                 const host = root.querySelector(`[data-risu-illustration="${index}"]`);
-                if (host) hosts.set(`${targetKey}:${id}`, { id, host });
+                if (host) hosts.set(`${targetPrefix}:${id}`, { id, host });
             }
         }
         unmountStaleIllustrations(hosts);
-        mountMissingIllustrations(hosts, targetKey);
+        mountMissingIllustrations(hosts, target);
     }
 
     $effect(() => {
         const rawStreaming = shouldRenderRawStreaming;
         const root = bodyRoot;
-        const targetKey = illustrationTargetKey;
-        const parsedBindings: unknown = JSON.parse(illustrationBindings);
-        const bindings = illustrationBindingsSchema.parse(parsedBindings);
+        const target = illustrationTarget;
+        const bindings = illustrationBindings;
         if (rawStreaming) {
-            syncIllustrationMounts(root, targetKey, bindings, true);
+            syncIllustrationMounts(root, target, bindings, true);
             return;
         }
         const parsed = markParsingResult;
@@ -818,7 +848,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         void parsed.then(async () => {
             await tick();
             if (cancelled) return;
-            syncIllustrationMounts(root, targetKey, bindings, false);
+            syncIllustrationMounts(root, target, bindings, false);
         }).catch(() => {});
         return () => { cancelled = true; };
     })

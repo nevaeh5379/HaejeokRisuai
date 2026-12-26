@@ -12,14 +12,19 @@
   import AccessibilitySettings from "./Pages/AccessibilitySettings.svelte";
   import PersonaSettings from "./Pages/PersonaSettings.svelte";
   import PromptSettings from "./Pages/PromptSettings.svelte";
+  import PromptCategorySettings from "./Pages/PromptCategorySettings.svelte";
+  import LongTermMemorySettings from "./Pages/LongTermMemorySettings.svelte";
   import ThanksPage from "./Pages/ThanksPage.svelte";
   import ModuleSettings from "./Pages/Module/ModuleSettings.svelte";
+  import McpSettings from "./Pages/Mcp/McpSettings.svelte";
   import HotkeySettings from "./Pages/HotkeySettings.svelte";
   import StorageSettings from "./Pages/StorageSettings.svelte";
   import { SettingsMenuIndex, type MobileBotTarget } from "src/ts/core/stores.svelte";
   import {
     resolveBotModelTab,
     resolveBotSubmenu,
+    resolveMediaSubmenu,
+    resolvePromptSubmenu,
     type DesktopBotTarget,
     type SettingsSearchNavigation,
   } from "./settingsNavigation";
@@ -30,6 +35,8 @@
     isMobile: boolean;
     mobileBotTarget: MobileBotTarget | null;
     desktopBotTarget: DesktopBotTarget;
+    desktopPromptSubmenu: number;
+    desktopMediaSubmenu: number;
     openLoreList: boolean;
     onGoPromptTemplate: () => void;
   }
@@ -40,6 +47,8 @@
     isMobile,
     mobileBotTarget,
     desktopBotTarget,
+    desktopPromptSubmenu,
+    desktopMediaSubmenu,
     openLoreList = $bindable(),
     onGoPromptTemplate,
   }: Props = $props();
@@ -52,13 +61,11 @@
       targetSubmenu={resolveBotSubmenu(searchNavigation, isMobile, mobileBotTarget, desktopBotTarget.submenu)}
       targetModelTab={resolveBotModelTab(searchNavigation, isMobile, mobileBotTarget, desktopBotTarget.modelTab)}
       hideTabs={!isMobile || !!mobileBotTarget}
-      goPromptTemplate={onGoPromptTemplate}
     />
   {:else if menuIndex === 2}
     <OtherBotSettings
-      targetSubmenu={searchNavigation?.menuIndex === 2
-        ? searchNavigation.subTab
-        : undefined}
+      targetSubmenu={resolveMediaSubmenu(searchNavigation, isMobile, mobileBotTarget, desktopMediaSubmenu)}
+      hideTabs={!isMobile || !!mobileBotTarget}
     />
   {:else if menuIndex === 3}
     <DisplaySettings
@@ -87,13 +94,23 @@
   {:else if menuIndex === 13}
     <PromptSettings
       onGoBack={() => {
-        $SettingsMenuIndex = 1;
+        $SettingsMenuIndex = 18;
       }}
     />
   {:else if menuIndex === 15 && window.innerWidth >= 768}
     <HotkeySettings />
   {:else if menuIndex === 17}
     <StorageSettings />
+  {:else if menuIndex === 18}
+    <PromptCategorySettings
+      targetSubmenu={resolvePromptSubmenu(searchNavigation, isMobile, mobileBotTarget, desktopPromptSubmenu)}
+      hideTabs={!isMobile || !!mobileBotTarget}
+      goPromptTemplate={onGoPromptTemplate}
+    />
+  {:else if menuIndex === 19}
+    <LongTermMemorySettings />
+  {:else if menuIndex === 20}
+    <McpSettings />
   {:else if menuIndex === 77}
     <ThanksPage />
   {/if}

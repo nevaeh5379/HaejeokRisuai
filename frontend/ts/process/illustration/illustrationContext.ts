@@ -159,9 +159,6 @@ function collectNeededIds(
   supa: string[],
 ): Set<string> {
   const needed = new Set(candidates.flatMap((c) => c.chatMemos));
-  for (const candidate of candidates) {
-    for (const id of candidate.chatMemos) needed.add(id);
-  }
   if (supa[0] && !supa[0].startsWith("hypa:")) needed.add(supa[0]);
   return needed;
 }

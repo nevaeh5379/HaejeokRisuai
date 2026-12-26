@@ -1,6 +1,5 @@
 import { getLogger } from "@logtape/logtape";
 import type { loreBook } from "@risuai/protocol/domain/database.ts";
-import { getModuleLorebooksWithSource } from "../../../modules/modules";
 import { risuChatParser } from "../../../../parser/parser.svelte";
 import type {
   ResolvedScriptingCharacter,
@@ -23,7 +22,7 @@ type LoreSource = {
  * @param state - Current scripting state. 현재 스크립팅 상태.
  * @returns Module IDs to include, or undefined for default modules. 포함할 모듈 ID 기본 모듈인 경우 undefined.
  */
-function resolveModuleOverrideIds(
+export function resolveModuleOverrideIds(
   state: ScriptingEngineState,
 ): string[] | undefined {
   if (state.sandboxModuleIds?.length) return state.sandboxModuleIds;
@@ -113,7 +112,7 @@ export const getLoreBooksMainApi: ScriptingApiDefinition = {
    * 주어진 스크립팅 컨텍스트에 바인딩된 `getLoreBooksMain` 핸들러를 생성함.
    */
   create: (ctx) => {
-    return async (id: string, search: string) => {
+    return (id: string, search: string) => {
       logger.debug("getLoreBooksMain called: search={search}", {
         search,
         mode: ctx.mode,
@@ -123,11 +122,7 @@ export const getLoreBooksMainApi: ScriptingApiDefinition = {
         return JSON.stringify([]);
       }
 
-      const moduleLoreSources = await getModuleLorebooksWithSource(
-        selectedChar,
-        resolveModuleOverrideIds(ctx.state),
-        ctx.state.chat,
-      );
+      const moduleLoreSources = ctx.state.preloadedModuleLoreSources ?? [];
       const loreSources = buildLoreSources(
         ctx.state.chat,
         selectedChar,

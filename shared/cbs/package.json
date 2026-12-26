@@ -1,0 +1,20 @@
+{
+  "name": "@risuai/cbs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone RisuAI Curly Braced Syntax (CBS) parser, compiler, VM, and built-in function library with zero frontend/DOM dependencies.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./calc": "./src/calc.ts",
+    "./json": "./src/json.ts",
+    "./utils": "./src/utils.ts"
+  },
+  "scripts": {
+    "check": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.0.0"
+  }
+}

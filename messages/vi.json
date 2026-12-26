@@ -1604,5 +1604,16 @@
   "recentSessions": "Phiên trò chuyện gần đây",
   "noRecentSessions": "Không có phiên gần đây",
   "searchSessions": "Tìm kiếm phiên trò chuyện...",
-  "noMatchingSessions": "Không tìm thấy phiên trò chuyện phù hợp"
+  "noMatchingSessions": "Không tìm thấy phiên trò chuyện phù hợp",
+  "promptDetails": "Chi tiết",
+  "modelSettings": "Cài đặt mô hình",
+  "mediaSettings": "Phương tiện",
+  "settingsSectionChat": "Trò chuyện",
+  "settingsSectionInterface": "Giao diện",
+  "settingsSectionSystem": "Hệ thống",
+  "pluginCustomSettings": "Cài đặt tùy chỉnh plugin",
+  "mcp": "MCP",
+  "importMcp": "Nhập MCP",
+  "noMcps": "Chưa cài đặt máy chủ MCP nào",
+  "chatMcpInfo": "Bật hoặc tắt máy chủ MCP cho cuộc trò chuyện hoặc nhân vật này."
 }
