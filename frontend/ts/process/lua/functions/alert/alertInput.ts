@@ -20,7 +20,7 @@ export const alertInputApi: ScriptingApiDefinition = {
    * 주어진 스크립팅 컨텍스트에 바인딩된 `alertInput` 핸들러를 생성함.
    */
   create: (ctx) => {
-    return (id: string, value: string) => {
+    return (id: string, value: string, defaultValue?: string) => {
       logger.debug("alertInput called: {id}", {
         id,
         length: value.length,
@@ -35,7 +35,7 @@ export const alertInputApi: ScriptingApiDefinition = {
         return;
       }
 
-      return alertInput(value);
+      return alertInput(value, undefined, defaultValue);
     };
   },
 };

@@ -1,4 +1,5 @@
 import { endsWithCompletionPunctuation } from "@risuai/chat-core/finalization.ts";
+import { replaceThoughtBlocks } from "@risuai/chat-core/thoughts.ts";
 import { writable, type Writable } from "svelte/store";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
@@ -934,7 +935,7 @@ Example: <img src="{{ele::{{chardisplayasset}}::0}}">
 `;
 
 export const jsonOutputTrimmer = (data: string) => {
-  let result = data.replace(/<Thoughts>(.+?)<\/Thoughts>/gms, "").trim();
+  let result = replaceThoughtBlocks(data, () => "").trim();
   if (result.startsWith("```json") && result.endsWith("```")) {
     result = result.slice(7, -3).trim();
   }

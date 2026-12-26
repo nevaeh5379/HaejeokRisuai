@@ -1,3 +1,4 @@
+import { replaceThoughtBlocks } from "@risuai/chat-core/thoughts.ts";
 import type { CharacterRuntimeFields } from "../../character/characterParseFields";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { get } from "svelte/store";
@@ -74,7 +75,7 @@ export async function stableDiff(
     return false;
   }
 
-  const r = rq.result.replace(/<Thoughts>[\s\S]*?<\/Thoughts>/g, "").trim();
+  const r = replaceThoughtBlocks(rq.result, () => "").trim();
 
   const genPrompt = newGenData.prompt.replaceAll("{{slot}}", r);
   const neg = newGenData.negative;

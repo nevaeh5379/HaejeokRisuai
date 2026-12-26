@@ -1,3 +1,4 @@
+import { replaceThoughtBlocks } from "@risuai/chat-core/thoughts.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -345,12 +346,14 @@ function extractThoughts(text: string): {
   reasoningContent: string;
 } {
   let reasoningContent = "";
-  const content = text.replace(
-    /<Thoughts>\n?([\s\S]*?)\n?<\/Thoughts>\n*/g,
-    (_match, p1: string) => {
-      reasoningContent += (reasoningContent ? "\n" : "") + p1;
+  const content = replaceThoughtBlocks(
+    text,
+    (inner) => {
+      const trimmed = inner.replace(/^\n/, "").replace(/\n$/, "");
+      reasoningContent += (reasoningContent ? "\n" : "") + trimmed;
       return "";
     },
+    { stripTrailingNewlines: true },
   );
   return { content, reasoningContent };
 }

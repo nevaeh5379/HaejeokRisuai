@@ -76,13 +76,30 @@ function getArrayItem<T>(items: readonly T[], index: number): T | undefined {
   return items[index];
 }
 
-function parseScriptText(text: string, state: ScriptRunState): string {
-  return risuChatParser(text, {
-    chatID: state.chatID,
-    cbsConditions: state.cbsConditions,
-    chatTarget: state.chatTarget,
-    ...state.parserContext,
-  });
+const MAX_SCRIPT_CBS_PASSES = 5;
+
+/**
+ * Runs bounded multi-pass CBS parsing until output stabilizes or no CBS delimiters remain.
+ * 출력이 안정화되거나 CBS 구분자가 남지 않을 때까지 제한된 다중 패스 CBS 파싱을 실행합니다.
+ *
+ * @param text - Input text to parse. 파싱할 입력 텍스트.
+ * @param state - Active script execution state. 활성 스크립트 실행 상태.
+ * @returns Parsed text after up to `MAX_SCRIPT_CBS_PASSES` passes. 최대 `MAX_SCRIPT_CBS_PASSES`회 패스 후의 텍스트.
+ */
+export function parseScriptText(text: string, state: ScriptRunState): string {
+  let current = text;
+  for (let pass = 0; pass < MAX_SCRIPT_CBS_PASSES; pass++) {
+    if (!current.includes("{") && !current.includes("<")) break;
+    const next = risuChatParser(current, {
+      chatID: state.chatID,
+      cbsConditions: state.cbsConditions,
+      chatTarget: state.chatTarget,
+      ...state.parserContext,
+    });
+    if (next === current) break;
+    current = next;
+  }
+  return current;
 }
 
 function sanitizeRegexFlags(flag: string): string {
@@ -184,7 +201,11 @@ async function handleInject(reg: RegExp, state: ScriptRunState): Promise<void> {
       });
     }
   }
+  const before = state.data;
   state.data = state.data.replace(reg, "");
+  if (state.data !== before) {
+    state.data = parseScriptText(state.data, state);
+  }
 }
 
 function expandMoveTemplate(
@@ -225,6 +246,7 @@ function handleMove(input: MoveInput): void {
   reg.lastIndex = 0;
   const matchAll = isGlobal ? state.data.matchAll(reg) : [state.data.match(reg)];
   reg.lastIndex = 0;
+  const before = state.data;
   state.data = state.data.replace(reg, "");
   for (const matched of matchAll) {
     if (!matched) continue;
@@ -234,6 +256,9 @@ function handleMove(input: MoveInput): void {
       pscript.actions.includes("move_top");
     if (moveTop) state.data = expanded + "\n" + state.data;
     else state.data = state.data + "\n" + expanded;
+  }
+  if (state.data !== before) {
+    state.data = parseScriptText(state.data, state);
   }
 }
 
@@ -308,7 +333,13 @@ async function handleRepeatBack(
   const reg = prepared.reg;
   reg.lastIndex = 0;
   const matched = lastChat.match(reg);
-  if (matched) state.data = applyRepeatBack(value, matched[0], state.data);
+  if (matched) {
+    const before = state.data;
+    state.data = applyRepeatBack(value, matched[0], state.data);
+    if (state.data !== before) {
+      state.data = parseScriptText(state.data, state);
+    }
+  }
 }
 
 async function handleMatchedAction(

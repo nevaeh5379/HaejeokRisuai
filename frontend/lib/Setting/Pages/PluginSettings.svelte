@@ -6,7 +6,9 @@
     CodeXmlIcon,
     PowerIcon,
     PowerOffIcon,
+    ArrowUpDownIcon,
   } from "@lucide/svelte";
+  import PluginOrderModal from "src/lib/Others/PluginOrderModal.svelte";
   import * as m from "src/paraglide/messages";
   import { alertConfirm, alertMd, alertSelect } from "src/ts/gui/alert";
   import { TriangleAlert } from "@lucide/svelte";
@@ -31,8 +33,12 @@
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { downloadFile } from "src/ts/files/downloadFile";
 
-  let showParams = $state<number[]>([]);
+  let showParams = $state<string[]>([]);
+  let showOrderModal = $state(false);
   let plugins = $state<PluginMetadata[]>([]);
+  let v3PluginCount = $derived(
+    plugins.filter((plugin) => plugin.version === "3.0").length,
+  );
   let isLoading = $state(true);
   let loadFailed = $state(false);
   let loadRequestId = 0;
@@ -165,10 +171,10 @@
         role="button"
         tabindex="0"
         onclick={() => {
-          if (showParams.includes(i)) {
-            showParams.splice(showParams.indexOf(i), 1);
+          if (showParams.includes(plugin.id)) {
+            showParams.splice(showParams.indexOf(plugin.id), 1);
           } else {
-            showParams.push(i);
+            showParams.push(plugin.id);
           }
         }}
       >
@@ -283,7 +289,7 @@
             .replace("{{required_version}}", "API V3")}
         </span>
         <!--List up args-->
-      {:else if Object.keys(plugin.arguments).filter((i) => !i.startsWith("hidden_")).length > 0 && showParams.includes(i)}
+      {:else if Object.keys(plugin.arguments).filter((i) => !i.startsWith("hidden_")).length > 0 && showParams.includes(plugin.id)}
         <div class="flex flex-col mt-2 bg-dark-900/50 p-3">
           {#each Object.keys(plugin.arguments) as arg (arg)}
             {@const meta = getArgMeta(plugin, arg)}
@@ -448,5 +454,27 @@
     >
       <CodeXmlIcon />
     </button>
+
+    {#if v3PluginCount > 1}
+      <button
+        onclick={() => {
+          showOrderModal = true;
+        }}
+        class="hover:text-textcolor cursor-pointer"
+        title={m.pluginLoadOrder()}
+        aria-label={m.pluginLoadOrder()}
+      >
+        <ArrowUpDownIcon />
+      </button>
+    {/if}
   </div>
+{/if}
+
+{#if showOrderModal}
+  <PluginOrderModal
+    {plugins}
+    onclose={() => {
+      showOrderModal = false;
+    }}
+  />
 {/if}

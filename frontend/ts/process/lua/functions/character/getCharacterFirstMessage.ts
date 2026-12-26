@@ -19,12 +19,21 @@ export const getCharacterFirstMessageApi: ScriptingApiDefinition = {
    * 주어진 스크립팅 컨텍스트에 바인딩된 `getCharacterFirstMessage` 핸들러를 생성함.
    */
   create: (ctx) => {
-    return (id: string) => {
+    return (id: string, index?: number | null) => {
       logger.debug("getCharacterFirstMessage called: id={id}", {
         id,
+        index,
         mode: ctx.mode,
       });
-      return ctx.getScriptingCharacter()?.firstMessage ?? "";
+      const selchar = ctx.getScriptingCharacter();
+      if (!selchar) return "";
+      if (index === undefined || index === null || index === -1) {
+        return selchar.firstMessage ?? "";
+      }
+      if ("alternateGreetings" in selchar && Array.isArray(selchar.alternateGreetings)) {
+        return selchar.alternateGreetings[index] ?? "";
+      }
+      return "";
     };
   },
 };

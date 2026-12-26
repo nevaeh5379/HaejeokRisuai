@@ -100,9 +100,29 @@ interface ImageSearchArgs {
   safe?: "active" | "off";
 }
 
+const DEFAULT_GOOGLE_SEARCH_BASE_URL =
+  "https://customsearch.googleapis.com/customsearch/v1";
+
+/**
+ * Validates and normalizes a Google Custom Search endpoint URL.
+ * Google Custom Search 엔드포인트 URL을 검증하고 정규화합니다.
+ *
+ * @param baseUrl - Optional custom endpoint URL. 선택적 커스텀 엔드포인트 URL.
+ * @returns Validated HTTP(S) URL or the default Google Custom Search URL. 검증된 HTTP(S) URL 또는 기본 URL.
+ */
+function resolveGoogleSearchBaseUrl(baseUrl?: string): string {
+  const trimmed = baseUrl?.trim();
+  if (!trimmed) return DEFAULT_GOOGLE_SEARCH_BASE_URL;
+  if (!/^https?:\/\//i.test(trimmed)) {
+    throw new Error("Google Custom Search Base URL must start with http:// or https://");
+  }
+  return trimmed;
+}
+
 interface GoogleSearchCredentials {
   apiKey: string;
   searchEngineId: string;
+  baseUrl?: string;
 }
 
 function parseWebSearchArgs(args: unknown): WebSearchArgs {
@@ -202,6 +222,7 @@ export class GoogleSearchClient extends MCPClientLike {
   private initialized: boolean = false;
   private API_KEY = "";
   private SEARCH_ENGINE_ID = "";
+  private BASE_URL = DEFAULT_GOOGLE_SEARCH_BASE_URL;
   private credentialsStorage = localforage.createInstance({
     name: "google-search-credentials",
     storeName: "credentials",
@@ -236,6 +257,7 @@ export class GoogleSearchClient extends MCPClientLike {
     ) {
       this.API_KEY = storedCredentials.apiKey;
       this.SEARCH_ENGINE_ID = storedCredentials.searchEngineId;
+      this.BASE_URL = resolveGoogleSearchBaseUrl(storedCredentials.baseUrl);
       return;
     }
 
@@ -253,15 +275,24 @@ export class GoogleSearchClient extends MCPClientLike {
       throw new Error("Google Custom Search Engine ID is required");
     }
 
+    const baseUrlInput = await alertInput(
+      "Please enter your Google Custom Search Base URL (leave default for official Google API):",
+      [],
+      DEFAULT_GOOGLE_SEARCH_BASE_URL,
+    );
+    const resolvedBaseUrl = resolveGoogleSearchBaseUrl(baseUrlInput);
+
     const credentials: GoogleSearchCredentials = {
       apiKey: apiKey.trim(),
       searchEngineId: searchEngineId.trim(),
+      baseUrl: resolvedBaseUrl,
     };
 
     await this.credentialsStorage.setItem("google-search-creds", credentials);
 
     this.API_KEY = credentials.apiKey;
     this.SEARCH_ENGINE_ID = credentials.searchEngineId;
+    this.BASE_URL = resolvedBaseUrl;
   }
 
   getToolList(): Promise<MCPTool[]> {
@@ -292,14 +323,13 @@ export class GoogleSearchClient extends MCPClientLike {
     query: string,
     extraParams: Record<string, string>,
   ): string {
-    const baseUrl = "https://customsearch.googleapis.com/customsearch/v1";
     const params = new URLSearchParams({
       key: this.API_KEY,
       cx: this.SEARCH_ENGINE_ID,
       q: query.trim(),
       ...extraParams,
     });
-    return `${baseUrl}?${params.toString()}`;
+    return `${this.BASE_URL}?${params.toString()}`;
   }
 
   private async requestSearch(
@@ -497,5 +527,6 @@ export class GoogleSearchClient extends MCPClientLike {
     this.initialized = false;
     this.API_KEY = "";
     this.SEARCH_ENGINE_ID = "";
+    this.BASE_URL = DEFAULT_GOOGLE_SEARCH_BASE_URL;
   }
 }

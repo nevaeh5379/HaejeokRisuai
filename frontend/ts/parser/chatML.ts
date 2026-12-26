@@ -1,4 +1,5 @@
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
+import { replaceThoughtBlocks } from "@risuai/chat-core/thoughts.ts";
 import { risuChatParser } from "./parser.svelte";
 
 const STARTER = "<|im_start|>";
@@ -63,13 +64,10 @@ function extractThoughts(content: string): {
   thoughts: string[];
 } {
   const thoughts: string[] = [];
-  const cleaned = content.replace(
-    /<Thoughts>(.+)<\/Thoughts>/gms,
-    (_full: string, thought: string) => {
-      thoughts.push(thought);
-      return "";
-    },
-  );
+  const cleaned = replaceThoughtBlocks(content, (thought) => {
+    if (thought.length > 0) thoughts.push(thought);
+    return "";
+  });
   return { content: cleaned, thoughts };
 }
 

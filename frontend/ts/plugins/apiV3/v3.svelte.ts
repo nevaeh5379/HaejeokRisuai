@@ -48,6 +48,7 @@ import {
   unregisterMCPModule,
 } from "src/ts/process/mcp/pluginmcp";
 import { getInlayAsset } from "src/ts/process/files/inlays";
+import { HypaProcesser } from "src/ts/process/memory/hypamemory";
 import { getLLMCache, searchLLMCache } from "src/ts/translator/translator";
 import { hasher } from "src/ts/util/hash";
 import localforage from "localforage";
@@ -174,6 +175,8 @@ function getPermissionAlertTitle(
       return m.sendChatConsent().replace("{}", pluginName);
     case "inlay":
       return m.inlayPermissionConsent().replace("{}", pluginName);
+    case "embedding":
+      return m.embeddingConsent().replace("{}", pluginName);
     default:
       return null;
   }
@@ -313,6 +316,7 @@ function parsePluginPermission(permission: string): PluginPermission | null {
     case "provider":
     case "sendChat":
     case "inlay":
+    case "embedding":
       return permission;
     default:
       return null;
@@ -931,8 +935,81 @@ const makeRisuaiAPIV3 = (
     ...buildTranslationApis(context),
     ...buildLlmApi(context),
     ...buildChannelApis(context),
+    ...buildEmbeddingApis(context),
   };
 };
+
+class PluginEmbeddingIndex {
+  __classType = "REMOTE_REQUIRED" as const;
+  private readonly processer: HypaProcesser;
+
+  constructor() {
+    this.processer = new HypaProcesser();
+  }
+
+  async addTexts(texts: string[]): Promise<void> {
+    if (!Array.isArray(texts) || !texts.every((t) => typeof t === "string")) {
+      throw new Error("texts must be an array of strings");
+    }
+    await this.processer.addText(texts);
+  }
+
+  async similaritySearchScored(
+    query: string,
+  ): Promise<{ content: string; score: number }[]> {
+    if (typeof query !== "string") {
+      throw new Error("query must be a string");
+    }
+    const results = await this.processer.similaritySearchScored(query);
+    return results.map(([content, score]) => ({ content, score }));
+  }
+}
+
+/**
+ * Builds the string embedding comparison APIs exposed to Plugin V3 guests.
+ * Plugin V3 게스트에 노출할 문자열 임베딩 비교 API를 생성합니다.
+ *
+ * @param context - Plugin API context providing permission checks. 권한 검사를 제공하는 플러그인 API 컨텍스트.
+ * @returns Embedding API methods (`similaritySearchScored`, `createEmbeddingIndex`). 임베딩 API 메서드.
+ */
+function buildEmbeddingApis(context: {
+  getPermission: (
+    permission: PluginPermission,
+    reconfirm?: boolean | "periodically",
+  ) => Promise<boolean>;
+}) {
+  return {
+    similaritySearchScored: async (
+      query: string,
+      documents: string[],
+    ): Promise<{ content: string; score: number }[]> => {
+      if (typeof query !== "string") {
+        throw new Error("query must be a string");
+      }
+      if (
+        !Array.isArray(documents) ||
+        !documents.every((doc) => typeof doc === "string")
+      ) {
+        throw new Error("documents must be an array of strings");
+      }
+      const conf = await context.getPermission("embedding", "periodically");
+      if (!conf) {
+        throw new Error("Permission denied for embedding");
+      }
+      const processer = new HypaProcesser();
+      await processer.addText(documents);
+      const results = await processer.similaritySearchScored(query);
+      return results.map(([content, score]) => ({ content, score }));
+    },
+    createEmbeddingIndex: async (): Promise<PluginEmbeddingIndex> => {
+      const conf = await context.getPermission("embedding", "periodically");
+      if (!conf) {
+        throw new Error("Permission denied for embedding");
+      }
+      return new PluginEmbeddingIndex();
+    },
+  };
+}
 
 type V3PluginInstance = {
   name: string;
