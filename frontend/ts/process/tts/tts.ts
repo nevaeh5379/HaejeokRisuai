@@ -316,7 +316,7 @@ async function loadTtsSettings(): Promise<TtsSettings> {
   ]);
   return {
     elevenLabKey: settingValues.elevenLabKey ?? "",
-    voicevoxUrl: settingValues.voicevoxUrl ?? "",
+    voicevoxUrl: (settingValues.voicevoxUrl ?? "").trim(),
     openAIKey: settingValues.openAIKey ?? "",
     NAIApiKey: settingValues.NAIApiKey ?? "",
     huggingfaceKey: settingValues.huggingfaceKey ?? "",
@@ -862,22 +862,51 @@ export function getWebSpeechTTSVoices() {
   });
 }
 
+/**
+ * Fetches a TTS voice list response body as text, returning `null` on network,
+ * transport, or non-OK HTTP failures while keeping JSON/schema parsing outside
+ * so malformed payloads still fail fast.
+ * TTS 음성 목록 응답 본문을 텍스트로 가져오며, 네트워크·전송·비정상 HTTP 실패 시
+ * `null`을 반환하고 JSON/스키마 파싱은 외부에 두어 잘못된 페이로드는 즉시 실패하게 함.
+ *
+ * @param url - Endpoint URL to fetch. 요청할 엔드포인트 URL.
+ * @param init - Optional fetch request options. 선택적 fetch 요청 옵션.
+ * @param warningLabel - Warning message prefix logged on transport failure. 전송 실패 시 기록할 경고 메시지 접두사.
+ * @returns Response body text, or `null` when the request or body stream failed. 응답 본문 텍스트, 요청 또는 본문 스트림 실패 시 `null`.
+ */
+async function fetchVoiceListText(
+  url: string,
+  init: RequestInit | undefined,
+  warningLabel: string,
+): Promise<string | null> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (error) {
+    console.warn(warningLabel, error);
+    return null;
+  }
+  if (!response.ok) return null;
+  try {
+    return await response.text();
+  } catch (error) {
+    console.warn(warningLabel, error);
+    return null;
+  }
+}
+
 export async function getElevenTTSVoices() {
   const sql = await getSqlStorage();
   const settingValues = await sql.setting.getMany(["elevenLabKey"]);
   const elevenLabKey = settingValues.elevenLabKey ?? "";
 
-  let response: Response;
-  try {
-    response = await fetch("https://api.elevenlabs.io/v1/voices", {
-      headers: elevenLabKey ? { "xi-api-key": elevenLabKey } : undefined,
-    });
-  } catch (error) {
-    console.warn("Failed to load ElevenLabs TTS voices:", error);
-    return [];
-  }
-  if (!response.ok) return [];
-  const parsed = elevenVoicesSchema.parse(await response.json());
+  const bodyText = await fetchVoiceListText(
+    "https://api.elevenlabs.io/v1/voices",
+    { headers: elevenLabKey ? { "xi-api-key": elevenLabKey } : undefined },
+    "Failed to load ElevenLabs TTS voices:",
+  );
+  if (bodyText === null) return [];
+  const parsed = elevenVoicesSchema.parse(JSON.parse(bodyText));
   return parsed.voices;
 }
 
@@ -890,15 +919,13 @@ export async function getVOICEVOXVoices() {
   const voicevoxUrl = (settingValues.voicevoxUrl ?? "").trim();
   if (!voicevoxUrl) return defaultSpeakers;
 
-  let response: Response;
-  try {
-    response = await fetch(`${voicevoxUrl}/speakers`);
-  } catch (error) {
-    console.warn("Failed to load VOICEVOX speakers:", error);
-    return defaultSpeakers;
-  }
-  if (!response.ok) return defaultSpeakers;
-  const speakerList = voicevoxSpeakersSchema.parse(await response.json());
+  const bodyText = await fetchVoiceListText(
+    `${voicevoxUrl}/speakers`,
+    undefined,
+    "Failed to load VOICEVOX speakers:",
+  );
+  if (bodyText === null) return defaultSpeakers;
+  const speakerList = voicevoxSpeakersSchema.parse(JSON.parse(bodyText));
   const speakersInfo: Array<{ name: string; list: string | null }> =
     speakerList.map((speaker) => {
       const styles = speaker.styles.map((style) => {

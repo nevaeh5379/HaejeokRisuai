@@ -80,7 +80,23 @@ const cardExportResponseSchema = z.object({
   type2: z.string(),
 });
 
-const STACK_FRAME_LINE_PATTERN = /^\s*(?:at\s+.+|[^@\s]*@.+:\d+(?::\d+)?)/m;
+const V8_FRAME_LINE_PATTERN = /^[ \t]*at[ \t]+\S/;
+const TRAILING_LINE_COL_PATTERN = /:\d+(?::\d+)?[ \t]*$/;
+
+/**
+ * Checks whether a single stack line represents a V8 or Firefox/Safari stack frame.
+ * 단일 스택 줄이 V8 또는 Firefox/Safari 스택 프레임인지 확인함.
+ *
+ * @param line - One line from an error stack trace. 오류 스택 트레이스의 한 줄.
+ * @returns `true` if the line is a stack frame. 스택 프레임 줄이면 `true`.
+ */
+function isStackFrameLine(line: string): boolean {
+  if (V8_FRAME_LINE_PATTERN.test(line)) return true;
+  const atIndex = line.indexOf("@");
+  if (atIndex < 0) return false;
+  const location = line.slice(atIndex + 1);
+  return location.length > 0 && TRAILING_LINE_COL_PATTERN.test(location);
+}
 
 /**
  * Checks whether a stack trace string contains at least one stack frame line.
@@ -90,31 +106,38 @@ const STACK_FRAME_LINE_PATTERN = /^\s*(?:at\s+.+|[^@\s]*@.+:\d+(?::\d+)?)/m;
  * @returns `true` if at least one stack frame line exists. 스택 프레임 줄이 하나 이상 있으면 `true`.
  */
 function hasStackFrames(stack: string): boolean {
-  return STACK_FRAME_LINE_PATTERN.test(stack);
+  return stack.split("\n").some(isStackFrameLine);
 }
 
 /**
- * Captures caller frames from `new Error().stack`, omitting internal alert helpers.
- * 내부 알림 헬퍼 프레임을 제외한 호출 지점 스택 프레임을 `new Error().stack`에서 수집함.
+ * Captures caller frames using V8's `Error.captureStackTrace` when available
+ * (resilient to minification) or positional frame skipping as a fallback.
+ * 가능하면 난독화에 안전한 V8 `Error.captureStackTrace`를 사용하고,
+ * 그렇지 않으면 위치 기반 프레임 건너뛰기로 호출자 스택 프레임을 수집함.
  *
+ * @param omitAbove - Entry function above which frames should be omitted in V8. V8에서 그 위 프레임을 제외할 진입 함수.
+ * @param skipInternalFrames - Fixed number of internal helper frames to drop when `Error.captureStackTrace` is unavailable. `Error.captureStackTrace`가 없을 때 제거할 내부 헬퍼 프레임 수.
  * @returns Caller stack frame lines, or an empty array if unavailable. 호출자 스택 프레임 줄 배열, 없으면 빈 배열.
  */
-function captureCallerStackFrames(): string[] {
+function captureCallerStackFrames(
+  omitAbove: (...args: never[]) => unknown,
+  skipInternalFrames: number,
+): string[] {
+  if (typeof Error.captureStackTrace === "function") {
+    const holder: { stack?: string } = {};
+    Error.captureStackTrace(holder, omitAbove);
+    if (!holder.stack) return [];
+    return holder.stack
+      .split("\n")
+      .filter((line) => isStackFrameLine(line));
+  }
+
   const captured = new Error().stack;
   if (!captured) return [];
-  const lines = captured
+  const frameLines = captured
     .split("\n")
-    .slice(1)
-    .filter((line) => line.trim().length > 0);
-  const firstCallerIdx = lines.findIndex(
-    (line) =>
-      !line.includes("captureCallerStackFrames") &&
-      !line.includes("ensureStackTraceHasFrames") &&
-      !line.includes("resolveErrorText") &&
-      !line.includes("Object.error") &&
-      !/\balert\.ts\b/.test(line),
-  );
-  return firstCallerIdx >= 0 ? lines.slice(firstCallerIdx) : lines;
+    .filter((line) => isStackFrameLine(line));
+  return frameLines.slice(skipInternalFrames);
 }
 
 /**
@@ -124,15 +147,21 @@ function captureCallerStackFrames(): string[] {
  * 호출 지점 스택 프레임을 덧붙여 스택 트레이스를 보강함.
  *
  * @param error - Error instance being reported. 보고할 Error 인스턴스.
+ * @param omitAbove - Entry function to omit from V8 captured stacks. V8 캡처 스택에서 제외할 진입 함수.
+ * @param skipInternalFrames - Internal frames to skip in non-V8 engines. 비-V8 엔진에서 건너뛸 내부 프레임 수.
  * @returns Stack trace with caller frames attached when originally frameless. 원래 프레임이 없으면 호출자 프레임이 덧붙은 스택 트레이스.
  */
-function ensureStackTraceHasFrames(error: Error): string {
+function ensureStackTraceHasFrames(
+  error: Error,
+  omitAbove: (...args: never[]) => unknown,
+  skipInternalFrames: number,
+): string {
   if (error.stack && hasStackFrames(error.stack)) {
     return error.stack;
   }
 
   const rawStack = error.stack?.trim() || `${error.name}: ${error.message}`;
-  const callerFrames = captureCallerStackFrames();
+  const callerFrames = captureCallerStackFrames(omitAbove, skipInternalFrames);
   if (callerFrames.length === 0) return rawStack;
   return `${rawStack}\n${CAPTURED_ALERT_STACK_MARKER}\n${callerFrames.join("\n")}`;
 }
@@ -162,9 +191,15 @@ export function selectNetworkFetchSubmsg(env: {
  * 임의의 알림 오류에서 표시 텍스트와 스택 트레이스를 추출함.
  *
  * @param msg - Raw error value passed to `alert.error`. `alert.error`에 전달된 원본 오류 값.
+ * @param omitAbove - Optional entry function to omit when capturing fallback stacks. 폴백 스택 수집 시 제외할 선택적 진입 함수.
+ * @param skipInternalFrames - Internal frames to skip on non-V8 runtimes. 비-V8 런타임에서 건너뛸 내부 프레임 수.
  * @returns Trimmed text with optional stack trace. 선택적 스택 트레이스가 포함된 정리된 텍스트.
  */
-export function resolveErrorText(msg: unknown): {
+export function resolveErrorText(
+  msg: unknown,
+  omitAbove: (...args: never[]) => unknown = resolveErrorText,
+  skipInternalFrames = 3,
+): {
   text: string;
   stackTrace: string | undefined;
 } {
@@ -176,7 +211,11 @@ export function resolveErrorText(msg: unknown): {
   } else {
     try {
       if (msg instanceof Error) {
-        stackTrace = ensureStackTraceHasFrames(msg);
+        stackTrace = ensureStackTraceHasFrames(
+          msg,
+          omitAbove,
+          skipInternalFrames,
+        );
         text = msg.message;
       } else {
         text = String(JSON.stringify(msg));
@@ -346,7 +385,7 @@ export const alert = {
   async error(msg: unknown) {
     console.error(msg);
 
-    const { text, stackTrace } = resolveErrorText(msg);
+    const { text, stackTrace } = resolveErrorText(msg, alert.error, 4);
     if (["{}"].includes(text)) return;
 
     const submsg = await resolveErrorSubmsg(text);

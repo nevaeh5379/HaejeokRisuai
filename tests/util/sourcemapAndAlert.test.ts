@@ -101,7 +101,7 @@ describe("translateStackTrace cancellation", () => {
 });
 
 describe("resolveErrorText", () => {
-  it("appends caller stack frames when Error.stack has no frames", () => {
+  it("appends caller stack frames without internal alert helpers when Error.stack has no frames", () => {
     const err = new TypeError("Failed to fetch");
     err.stack = "TypeError: Failed to fetch";
 
@@ -110,6 +110,8 @@ describe("resolveErrorText", () => {
     expect(resolved.text).toBe("Failed to fetch");
     expect(resolved.stackTrace).toContain("TypeError: Failed to fetch");
     expect(resolved.stackTrace).toContain(CAPTURED_ALERT_STACK_MARKER);
+    expect(resolved.stackTrace).not.toContain("captureCallerStackFrames");
+    expect(resolved.stackTrace).not.toContain("ensureStackTraceHasFrames");
   });
 
   it("preserves V8 Error.stack verbatim when frames are already present", () => {
@@ -124,15 +126,29 @@ describe("resolveErrorText", () => {
     expect(resolved.stackTrace).toBe(existingStack);
   });
 
-  it("preserves anonymous Firefox/Safari stack frames without appending fallback frames", () => {
-    const err = new TypeError("Failed to fetch");
-    const existingStack = "@https://example.com/assets/app.js:10:5";
-    err.stack = existingStack;
+  it("preserves anonymous and Safari space-labeled frames without appending fallback frames", () => {
+    for (const existingStack of [
+      "@https://example.com/assets/app.js:10:5",
+      "global code@https://example.com/app.js:1:42",
+    ]) {
+      const err = new TypeError("Failed to fetch");
+      err.stack = existingStack;
 
+      const resolved = resolveErrorText(err);
+
+      expect(resolved.stackTrace).toBe(existingStack);
+      expect(resolved.stackTrace).not.toContain(CAPTURED_ALERT_STACK_MARKER);
+    }
+  });
+
+  it("handles stacks with thousands of blank lines without regex backtracking", () => {
+    const err = new Error("Server error\n" + "\n".repeat(16_000) + "x");
+    const startedAt = performance.now();
     const resolved = resolveErrorText(err);
+    const elapsedMs = performance.now() - startedAt;
 
-    expect(resolved.stackTrace).toBe(existingStack);
-    expect(resolved.stackTrace).not.toContain(CAPTURED_ALERT_STACK_MARKER);
+    expect(resolved.stackTrace).toBe(err.stack);
+    expect(elapsedMs).toBeLessThan(200);
   });
 });
 
