@@ -15,6 +15,7 @@ import type {
   SyncOptions,
   SyncProgressCallback,
 } from "./relationalRows.ts";
+import { pluginMetadataSchema } from "./domainSchemas.ts";
 import { pluginApiVersion } from "./relationalRows.ts";
 import {
   createSqlStorageHelpers,
@@ -598,11 +599,7 @@ function rebuildPluginRecords(
   );
   return records.map((row) => {
     const stored = parseJsonObject(extension[row.plugin_id]) ?? {};
-    return {
-      arguments: {},
-      realArg: {},
-      customLink: [],
-      argMeta: {},
+    return pluginMetadataSchema.parse({
       ...stored,
       id: row.plugin_id,
       position: Number(row.position),
@@ -612,7 +609,7 @@ function rebuildPluginRecords(
       versionOfPlugin: row.plugin_version ?? undefined,
       updateURL: row.update_url ?? undefined,
       enabled: Boolean(row.enabled),
-    };
+    });
   });
 }
 

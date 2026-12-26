@@ -5,6 +5,7 @@ import {
   parseJsonValue,
 } from "../../../shared/protocol/jsonValue.ts";
 import protocolSettings from "../../../shared/protocol/settings.ts";
+import { pluginMetadataSchema } from "../../common/domainSchemas.ts";
 import {
   pluginApiVersion,
   type MessageAttributeRow,
@@ -351,11 +352,7 @@ export function rebuildPluginRecords(
   );
   return records.map((row) => {
     const stored = parseJsonObject(extension[row.plugin_id]) ?? {};
-    return {
-      arguments: {},
-      realArg: {},
-      customLink: [],
-      argMeta: {},
+    return pluginMetadataSchema.parse({
       ...stored,
       id: row.plugin_id,
       position: Number(row.position),
@@ -365,7 +362,7 @@ export function rebuildPluginRecords(
       versionOfPlugin: row.plugin_version ?? undefined,
       updateURL: row.update_url ?? undefined,
       enabled: Boolean(row.enabled),
-    };
+    });
   });
 }
 
