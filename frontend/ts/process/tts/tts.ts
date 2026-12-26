@@ -886,7 +886,10 @@ async function fetchVoiceListText(
     console.warn(warningLabel, error);
     return null;
   }
-  if (!response.ok) return null;
+  if (!response.ok) {
+    console.warn(warningLabel, response.status);
+    return null;
+  }
   try {
     return await response.text();
   } catch (error) {

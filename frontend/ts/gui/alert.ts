@@ -94,6 +94,8 @@ function isStackFrameLine(line: string): boolean {
   if (V8_FRAME_LINE_PATTERN.test(line)) return true;
   const atIndex = line.indexOf("@");
   if (atIndex < 0) return false;
+  // Reject URLs containing credentials like `https://user@host:8080` inside error messages.
+  if (line.slice(0, atIndex).includes("://")) return false;
   const location = line.slice(atIndex + 1);
   return location.length > 0 && TRAILING_LINE_COL_PATTERN.test(location);
 }

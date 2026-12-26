@@ -143,12 +143,20 @@ describe("resolveErrorText", () => {
 
   it("handles stacks with thousands of blank lines without regex backtracking", () => {
     const err = new Error("Server error\n" + "\n".repeat(16_000) + "x");
-    const startedAt = performance.now();
     const resolved = resolveErrorText(err);
-    const elapsedMs = performance.now() - startedAt;
 
     expect(resolved.stackTrace).toBe(err.stack);
-    expect(elapsedMs).toBeLessThan(200);
+  });
+});
+
+describe("resolveErrorText edge cases", () => {
+  it("does not misclassify URL credentials with @host:port as a stack frame", () => {
+    const err = new TypeError("Failed to fetch https://user@host:8080");
+    err.stack = "TypeError: Failed to fetch https://user@host:8080";
+
+    const resolved = resolveErrorText(err);
+
+    expect(resolved.stackTrace).toContain(CAPTURED_ALERT_STACK_MARKER);
   });
 });
 

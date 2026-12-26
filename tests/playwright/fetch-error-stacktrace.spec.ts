@@ -84,15 +84,16 @@ test("보충 호출 스택의 번들 .js 소스맵이 지연 후 404여도 프�
     await route.fulfill({ status: 404, body: "Not Found" });
   });
 
-  await page.evaluate(() => {
+  const origin = new URL(page.url()).origin;
+  await page.evaluate((baseOrigin) => {
     const err = new TypeError("Failed to fetch");
     err.stack = [
       "TypeError: Failed to fetch",
       "[Captured at alert.error]",
-      "    at rejectHandler (http://127.0.0.1:5174/assets/release-captured.js:1:42)",
+      `    at rejectHandler (${baseOrigin}/assets/release-captured.js:1:42)`,
     ].join("\n");
     void Promise.reject(err);
-  });
+  }, origin);
 
   await expect(page.getByTestId("error-message")).toHaveText("Failed to fetch");
   await page.getByRole("button", { name: "Show Error Details" }).click();
@@ -115,12 +116,12 @@ test("원본 번들 .js 프레임의 sourcemap을 찾지 못하면 번역 실패
     await route.fulfill({ status: 404, body: "Not Found" });
   });
 
-  await page.evaluate(() => {
+  const origin = new URL(page.url()).origin;
+  await page.evaluate((baseOrigin) => {
     const err = new TypeError("Failed to fetch");
-    err.stack =
-      "TypeError: Failed to fetch\n    at broken (http://127.0.0.1:5174/assets/missing-bundle.js:1:42)";
+    err.stack = `TypeError: Failed to fetch\n    at broken (${baseOrigin}/assets/missing-bundle.js:1:42)`;
     void Promise.reject(err);
-  });
+  }, origin);
 
   await expect(page.getByTestId("error-message")).toHaveText("Failed to fetch");
   await page.getByRole("button", { name: "Show Error Details" }).click();
