@@ -4,28 +4,18 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { z } from "zod";
-import { remote } from "webdriverio";
 import {
-  ANDROID_E2E_APP_ACTIVITY,
   ANDROID_E2E_APP_PACKAGE,
   resetAndroidE2eAppData,
 } from "./android-device";
 import {
-  getAndroidE2eConnectionRetryTimeout,
-  getAndroidE2eInfrastructureCapabilities,
-  getAndroidE2eTestTimeout,
-} from "./appium-capabilities";
+  ANDROID_E2E_ARTIFACTS_DIR,
+  ANDROID_E2E_CHROMEDRIVER_DIR,
+  createAndroidDriver,
+  waitForWebviewContext,
+} from "./android-session";
+import { getAndroidE2eTestTimeout } from "./appium-capabilities";
 
-const appiumUrl = new URL(
-  process.env.ANDROID_E2E_APPIUM_URL ?? "http://127.0.0.1:4723",
-);
-const artifactsDir =
-  process.env.ANDROID_E2E_ARTIFACTS ?? "android-e2e/artifacts";
-const chromedriverDir =
-  process.env.ANDROID_E2E_CHROMEDRIVER_DIR ??
-  join(artifactsDir, "chromedrivers");
-
-const contextsSchema = z.array(z.string());
 const pluginPageStateSchema = z.object({
   hasLoadingStatus: z.boolean(),
   statusText: z.string(),
@@ -130,76 +120,6 @@ function runAdbBuffer(args: string[]): Buffer {
     ? ["-s", process.env.ANDROID_E2E_UDID, ...args]
     : args;
   return execFileSync("adb", scopedArgs, { maxBuffer: 64 * 1024 * 1024 });
-}
-
-/**
- * Starts a WebdriverIO session attached to the packaged Android app.
- * 패키징된 Android 앱에 연결된 WebdriverIO 세션을 시작함.
- */
-async function createAndroidDriver(): Promise<WebdriverIO.Browser> {
-  return await remote({
-    protocol: appiumUrl.protocol.replace(":", ""),
-    hostname: appiumUrl.hostname,
-    port: Number(appiumUrl.port),
-    path: "/",
-    logLevel: "warn",
-    connectionRetryTimeout: getAndroidE2eConnectionRetryTimeout(),
-    capabilities: {
-      platformName: "Android",
-      "appium:automationName": "UiAutomator2",
-      ...getAndroidE2eInfrastructureCapabilities(),
-      "appium:deviceName": process.env.ANDROID_E2E_DEVICE_NAME ?? "Android",
-      ...(process.env.ANDROID_E2E_UDID
-        ? { "appium:udid": process.env.ANDROID_E2E_UDID }
-        : {}),
-      "appium:appPackage": ANDROID_E2E_APP_PACKAGE,
-      "appium:appActivity": ANDROID_E2E_APP_ACTIVITY,
-      "appium:autoGrantPermissions": true,
-      "appium:noReset": true,
-      "appium:newCommandTimeout": 120,
-      "appium:ensureWebviewsHavePages": true,
-      "appium:chromedriverExecutableDir": chromedriverDir,
-    },
-  });
-}
-
-/**
- * Picks the app Capacitor WebView context from available contexts.
- * 사용 가능한 컨텍스트 중 앱의 Capacitor WebView 컨텍스트를 선택함.
- */
-function pickWebviewContext(rawContexts: unknown): string | undefined {
-  const parsed = contextsSchema.safeParse(rawContexts);
-  if (!parsed.success) return undefined;
-  return (
-    parsed.data.find((context) => context === "WEBVIEW_co.aiclient.risu") ??
-    parsed.data.find(
-      (context) =>
-        context.startsWith("WEBVIEW_") && context !== "WEBVIEW_chrome",
-    )
-  );
-}
-
-/**
- * Waits until the packaged app exposes its WebView context and switches to it.
- * 패키징된 앱이 WebView 컨텍스트를 노출할 때까지 기다린 뒤 전환함.
- */
-async function waitForWebviewContext(
-  browser: WebdriverIO.Browser,
-): Promise<void> {
-  let webviewContext: string | undefined;
-  await browser.waitUntil(
-    async () => {
-      webviewContext = pickWebviewContext(await browser.getContexts());
-      return Boolean(webviewContext);
-    },
-    {
-      timeout: 30_000,
-      interval: 500,
-      timeoutMsg: "Capacitor WebView context did not appear",
-    },
-  );
-  assert.ok(webviewContext);
-  await browser.switchContext(webviewContext);
 }
 
 /**
@@ -377,8 +297,8 @@ async function openNativeSqliteTransaction(
  * 앱 SQLite 데이터베이스를 가져와 `seedSql`을 실행한 뒤 다시 푸시함.
  */
 async function applySqlToAndroidDb(seedSql: string): Promise<void> {
-  const localDb = join(artifactsDir, "tmp-plugin-e2e.db");
-  const sqlScript = join(artifactsDir, "tmp-plugin-e2e.sql");
+  const localDb = join(ANDROID_E2E_ARTIFACTS_DIR, "tmp-plugin-e2e.db");
+  const sqlScript = join(ANDROID_E2E_ARTIFACTS_DIR, "tmp-plugin-e2e.sql");
   await rm(localDb, { force: true });
   await rm(`${localDb}-wal`, { force: true });
   await rm(`${localDb}-shm`, { force: true });
@@ -441,7 +361,7 @@ test(
   "Android NativeSqlitePlugin recovers cleanly when WebView reloads during an active transaction",
   { timeout: getAndroidE2eTestTimeout(120_000) },
   async () => {
-    await mkdir(chromedriverDir, { recursive: true });
+    await mkdir(ANDROID_E2E_CHROMEDRIVER_DIR, { recursive: true });
     resetAndroidE2eAppData();
 
     driver = await createAndroidDriver();
