@@ -46,10 +46,18 @@
   import AlertCompCardExport from "./AlertCompCardExport.svelte";
   import AlertCompRequestLogs from "./AlertCompRequestLogs.svelte";
 
+  type StackTraceTranslationUiState =
+    | "idle"
+    | "translating"
+    | "translated"
+    | "not-applicable"
+    | "failed";
+
   let showDetails = $state(false);
   let translatedStackTrace = $state("");
-  let stackTraceTranslationFailed = $state(false);
-  let isTranslating = $state(false);
+  let stackTraceTranslationState = $state<StackTraceTranslationUiState>("idle");
+  let stackTraceTranslationGeneration = 0;
+  let stackTraceAbortController: AbortController | null = null;
   let persistedBranchGraphChat = $state<Chat | null>(null);
   let persistedBranchGraph = $state<SqlChatBranchGraphData | null>(null);
   let branchGraphLoading = $state(false);
@@ -166,9 +174,9 @@
       `Risu environment: ${risuEnvironment}`,
     ];
 
-    if (stackTraceTranslationFailed) {
+    if (stackTraceTranslationState === "failed") {
       lines.push(m.stackTraceTranslationFailed());
-    } else if (isTranslating) {
+    } else if (stackTraceTranslationState === "translating") {
       lines.push(m.translating());
     }
 
@@ -213,49 +221,69 @@
   }
 
   $effect.pre(() => {
+    void $alertStore.type;
+    void $alertStore.stackTrace;
+    stackTraceAbortController?.abort();
+    stackTraceAbortController = null;
+    stackTraceTranslationGeneration += 1;
     showDetails = false;
     translatedStackTrace = "";
-    stackTraceTranslationFailed = false;
-    isTranslating = false;
+    stackTraceTranslationState = "idle";
     if (btn) {
       btn.focus();
     }
+    return () => {
+      stackTraceAbortController?.abort();
+      stackTraceAbortController = null;
+    };
   });
 
   $effect(() => {
+    const rawStackTrace = $alertStore.stackTrace;
     if (
       $alertStore.type === "error" &&
-      $alertStore.stackTrace &&
-      !translatedStackTrace &&
-      !stackTraceTranslationFailed &&
-      !isTranslating
+      rawStackTrace &&
+      stackTraceTranslationState === "idle"
     ) {
-      void loadTranslatedTrace();
+      void loadTranslatedTrace(rawStackTrace);
     }
   });
 
-  async function loadTranslatedTrace() {
-    if (
-      isTranslating ||
-      translatedStackTrace ||
-      stackTraceTranslationFailed ||
-      !$alertStore.stackTrace
-    ) {
+  function isStaleTranslation(
+    controller: AbortController,
+    generation: number,
+  ): boolean {
+    return (
+      controller.signal.aborted || generation !== stackTraceTranslationGeneration
+    );
+  }
+
+  async function loadTranslatedTrace(rawStackTrace: string) {
+    if (stackTraceTranslationState !== "idle" || !rawStackTrace) {
       return;
     }
-    isTranslating = true;
+    const generation = stackTraceTranslationGeneration;
+    const controller = new AbortController();
+    stackTraceAbortController = controller;
+    stackTraceTranslationState = "translating";
     try {
-      const result = await translateStackTrace($alertStore.stackTrace);
-      if (result.didTranslate) {
+      const result = await translateStackTrace(
+        rawStackTrace,
+        controller.signal,
+      );
+      if (isStaleTranslation(controller, generation)) return;
+      if (result.status === "translated") {
         translatedStackTrace = result.stackTrace;
-      } else {
-        stackTraceTranslationFailed = true;
       }
+      stackTraceTranslationState = result.status;
     } catch (e) {
+      if (isStaleTranslation(controller, generation)) return;
       console.error("Failed to translate stack trace:", e);
-      stackTraceTranslationFailed = true;
+      stackTraceTranslationState = "failed";
     } finally {
-      isTranslating = false;
+      if (stackTraceAbortController === controller) {
+        stackTraceAbortController = null;
+      }
     }
   }
 
@@ -499,7 +527,10 @@
                     <CopyIcon size={14} />
                   {/if}
                 </button>
-                <pre class="stack-trace">{stackTraceCodeBlock}</pre>
+                <pre
+                  class="stack-trace"
+                  data-translation-state={stackTraceTranslationState}
+                >{stackTraceCodeBlock}</pre>
               </div>
             {/if}
           </div>

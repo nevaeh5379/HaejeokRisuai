@@ -2,7 +2,8 @@ import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { get, writable } from "svelte/store";
 import * as m from "src/paraglide/messages";
 import { z } from "zod";
-import { isTauri, isNodeServer } from "src/ts/core/platform";
+import { isCapacitor, isTauri, isNodeServer } from "src/ts/core/platform";
+import { CAPTURED_ALERT_STACK_MARKER } from "../util/sourcemap";
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
 
 import { alertStore as alertStoreImported } from "../core/stores.svelte";
@@ -79,6 +80,83 @@ const cardExportResponseSchema = z.object({
   type2: z.string(),
 });
 
+const STACK_FRAME_LINE_PATTERN = /^\s*(?:at\s+.+|[^@\s]*@.+:\d+(?::\d+)?)/m;
+
+/**
+ * Checks whether a stack trace string contains at least one stack frame line.
+ * 스택 트레이스 문자열에 스택 프레임 줄이 하나 이상 포함되어 있는지 확인함.
+ *
+ * @param stack - Raw stack trace string. 원본 스택 트레이스 문자열.
+ * @returns `true` if at least one stack frame line exists. 스택 프레임 줄이 하나 이상 있으면 `true`.
+ */
+function hasStackFrames(stack: string): boolean {
+  return STACK_FRAME_LINE_PATTERN.test(stack);
+}
+
+/**
+ * Captures caller frames from `new Error().stack`, omitting internal alert helpers.
+ * 내부 알림 헬퍼 프레임을 제외한 호출 지점 스택 프레임을 `new Error().stack`에서 수집함.
+ *
+ * @returns Caller stack frame lines, or an empty array if unavailable. 호출자 스택 프레임 줄 배열, 없으면 빈 배열.
+ */
+function captureCallerStackFrames(): string[] {
+  const captured = new Error().stack;
+  if (!captured) return [];
+  const lines = captured
+    .split("\n")
+    .slice(1)
+    .filter((line) => line.trim().length > 0);
+  const firstCallerIdx = lines.findIndex(
+    (line) =>
+      !line.includes("captureCallerStackFrames") &&
+      !line.includes("ensureStackTraceHasFrames") &&
+      !line.includes("resolveErrorText") &&
+      !line.includes("Object.error") &&
+      !/\balert\.ts\b/.test(line),
+  );
+  return firstCallerIdx >= 0 ? lines.slice(firstCallerIdx) : lines;
+}
+
+/**
+ * Ensures an Error stack trace includes caller frames when the runtime omitted them
+ * (for example, Chromium/WebView `TypeError: Failed to fetch`).
+ * 런타임이 스택 프레임을 생략한 경우(예: Chromium/WebView의 `TypeError: Failed to fetch`)
+ * 호출 지점 스택 프레임을 덧붙여 스택 트레이스를 보강함.
+ *
+ * @param error - Error instance being reported. 보고할 Error 인스턴스.
+ * @returns Stack trace with caller frames attached when originally frameless. 원래 프레임이 없으면 호출자 프레임이 덧붙은 스택 트레이스.
+ */
+function ensureStackTraceHasFrames(error: Error): string {
+  if (error.stack && hasStackFrames(error.stack)) {
+    return error.stack;
+  }
+
+  const rawStack = error.stack?.trim() || `${error.name}: ${error.message}`;
+  const callerFrames = captureCallerStackFrames();
+  if (callerFrames.length === 0) return rawStack;
+  return `${rawStack}\n${CAPTURED_ALERT_STACK_MARKER}\n${callerFrames.join("\n")}`;
+}
+
+/**
+ * Selects the localized network failure sub message for the given runtime flags.
+ * 주어진 런타임 플래그에 맞는 지역화된 네트워크 실패 하위 메시지를 선택함.
+ *
+ * @param env - Platform and fetch transport flags. 플랫폼 및 페치 전송 플래그.
+ * @returns Localized network error sub message. 지역화된 네트워크 오류 하위 메시지.
+ */
+export function selectNetworkFetchSubmsg(env: {
+  isTauri: boolean;
+  isCapacitor: boolean;
+  isNodeServer: boolean;
+  usePlainFetch: boolean;
+}): string {
+  if (!env.isTauri && !env.isCapacitor && !env.isNodeServer) {
+    return m.errors_networkFetchWeb();
+  }
+  if (env.usePlainFetch) return m.errors_networkFetchPlain();
+  return m.errors_networkFetch();
+}
+
 /**
  * Extracts the display text and stack trace from an arbitrary alert error.
  * 임의의 알림 오류에서 표시 텍스트와 스택 트레이스를 추출함.
@@ -86,7 +164,7 @@ const cardExportResponseSchema = z.object({
  * @param msg - Raw error value passed to `alert.error`. `alert.error`에 전달된 원본 오류 값.
  * @returns Trimmed text with optional stack trace. 선택적 스택 트레이스가 포함된 정리된 텍스트.
  */
-function resolveErrorText(msg: unknown): {
+export function resolveErrorText(msg: unknown): {
   text: string;
   stackTrace: string | undefined;
 } {
@@ -98,7 +176,7 @@ function resolveErrorText(msg: unknown): {
   } else {
     try {
       if (msg instanceof Error) {
-        stackTrace = msg.stack;
+        stackTrace = ensureStackTraceHasFrames(msg);
         text = msg.message;
       } else {
         text = String(JSON.stringify(msg));
@@ -118,7 +196,7 @@ function resolveErrorText(msg: unknown): {
  * @param text - Trimmed error text. 정리된 오류 텍스트.
  * @returns Localized sub message, empty for other errors. 지역화된 하위 메시지, 다른 오류이면 빈 문자열.
  */
-async function resolveErrorSubmsg(text: string): Promise<string> {
+export async function resolveErrorSubmsg(text: string): Promise<string> {
   const isNetworkError =
     text.includes("Failed to fetch") ||
     text.includes("NetworkError when attempting to fetch resource.");
@@ -132,9 +210,12 @@ async function resolveErrorSubmsg(text: string): Promise<string> {
     // Fall back to the standard network error message.
   }
 
-  if (!isTauri && !isNodeServer) return m.errors_networkFetchWeb();
-  if (usePlainFetch) return m.errors_networkFetchPlain();
-  return m.errors_networkFetch();
+  return selectNetworkFetchSubmsg({
+    isTauri,
+    isCapacitor,
+    isNodeServer,
+    usePlainFetch,
+  });
 }
 
 /** Show a TOS dialog once per acceptance key and remember the answer. */

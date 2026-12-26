@@ -867,18 +867,37 @@ export async function getElevenTTSVoices() {
   const settingValues = await sql.setting.getMany(["elevenLabKey"]);
   const elevenLabKey = settingValues.elevenLabKey ?? "";
 
-  const response = await fetch("https://api.elevenlabs.io/v1/voices", {
-    headers: elevenLabKey ? { "xi-api-key": elevenLabKey } : undefined,
-  });
+  let response: Response;
+  try {
+    response = await fetch("https://api.elevenlabs.io/v1/voices", {
+      headers: elevenLabKey ? { "xi-api-key": elevenLabKey } : undefined,
+    });
+  } catch (error) {
+    console.warn("Failed to load ElevenLabs TTS voices:", error);
+    return [];
+  }
+  if (!response.ok) return [];
   const parsed = elevenVoicesSchema.parse(await response.json());
   return parsed.voices;
 }
 
 export async function getVOICEVOXVoices() {
+  const defaultSpeakers: Array<{ name: string; list: string | null }> = [
+    { name: "None", list: null },
+  ];
   const sql = await getSqlStorage();
   const settingValues = await sql.setting.getMany(["voicevoxUrl"]);
-  const voicevoxUrl = settingValues.voicevoxUrl ?? "";
-  const response = await fetch(`${voicevoxUrl}/speakers`);
+  const voicevoxUrl = (settingValues.voicevoxUrl ?? "").trim();
+  if (!voicevoxUrl) return defaultSpeakers;
+
+  let response: Response;
+  try {
+    response = await fetch(`${voicevoxUrl}/speakers`);
+  } catch (error) {
+    console.warn("Failed to load VOICEVOX speakers:", error);
+    return defaultSpeakers;
+  }
+  if (!response.ok) return defaultSpeakers;
   const speakerList = voicevoxSpeakersSchema.parse(await response.json());
   const speakersInfo: Array<{ name: string; list: string | null }> =
     speakerList.map((speaker) => {

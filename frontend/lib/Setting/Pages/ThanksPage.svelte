@@ -19,8 +19,10 @@
     const supporterListSchema = z.array(supporterSchema);
 
     async function loadSupporters() {
-
         const supp = await fetch("https://sv.risuai.xyz/patreon/list")
+        if (!supp.ok) {
+            throw new Error(`Failed to load supporters (${supp.status})`)
+        }
 
         const payload: unknown = await supp.json()
         const list = supporterListSchema.parse(payload)
@@ -112,6 +114,8 @@
             </div>
         {/each}
     </div>
+{:catch}
+    <span class="mt-4 text-sm text-textcolor2">{m.errors_networkFetch()}</span>
 {/await}
 
 
