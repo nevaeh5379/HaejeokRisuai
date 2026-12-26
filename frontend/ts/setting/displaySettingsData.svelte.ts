@@ -98,6 +98,9 @@ export const displayThemeSettingsItems: SettingItem[] = [
     helpKey: "chatHTML",
     bindKey: "guiHTML",
     condition: (ctx) => ctx.db.theme === "customHTML",
+    options: {
+      popupLanguage: "html",
+    },
     keywords: ["custom", "html", "chat"],
   },
   {

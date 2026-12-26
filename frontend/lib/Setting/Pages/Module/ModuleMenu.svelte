@@ -239,7 +239,7 @@
 {#if submenu === 2 && (Array.isArray(currentModule.regex))}
     <TextAreaInput bind:value={() => currentModule.backgroundEmbedding ?? "", (value: string) => {
         currentModule.backgroundEmbedding = value;
-    }} className="mt-2" placeholder={m.backgroundHTML()} size="sm"/>
+    }} popupLanguage="html" className="mt-2" placeholder={m.backgroundHTML()} size="sm"/>
     <RegexList bind:value={currentModule.regex}/>
     <div class="text-textcolor2 mt-2 flex gap-2">
         <button class="font-medium cursor-pointer hover:text-green-500" onclick={() => {

@@ -469,6 +469,9 @@ export const displayOtherSettingsItems: SettingItem[] = [
     helpKey: "customCSS",
     bindKey: "customCSS",
     classes: "mt-4",
+    options: {
+      popupLanguage: "css",
+    },
     onChange: () => { void updateTextThemeAndCSS(); },
     keywords: ["custom", "css"],
   },

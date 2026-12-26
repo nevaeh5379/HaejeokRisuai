@@ -202,7 +202,7 @@ import type { CharacterOnboarding, OnboardingQuestion } from "@risuai/protocol/d
 
         {#if char.onboarding.mode === 'html'}
             <span class="text-textcolor2 text-sm">HTML</span>
-            <TextAreaInput highlight margin="none" autocomplete="off" bind:value={char.onboarding.html} placeholder='<button risu-change-var-name="route" risu-change-var-value="a">A</button>' />
+            <TextAreaInput highlight margin="none" autocomplete="off" popupLanguage="html" bind:value={char.onboarding.html} placeholder='<button risu-change-var-name="route" risu-change-var-value="a">A</button>' />
             <span class="text-xs text-textcolor2">{m.onboardingHTMLHint()}</span>
         {:else}
             <span class="text-textcolor2 text-sm">{m.description()}</span>
