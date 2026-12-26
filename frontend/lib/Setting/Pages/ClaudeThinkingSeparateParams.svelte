@@ -83,7 +83,7 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
             return value.deepseek_reasoning_effort ?? 'high'
         },
         set value(next: string | number) {
-            if (next === 'high' || next === 'max') {
+            if (next === 'low' || next === 'high' || next === 'max') {
                 value.deepseek_reasoning_effort = next
             }
         },
@@ -178,6 +178,7 @@ import type { SeparateParameters } from "@risuai/protocol/domain/database.ts";
 {#if value.deepseek_thinking_type === 'enabled'}
     <span class="text-textcolor">DeepSeek Reasoning Effort</span>
     <SelectInput bind:value={deepseekReasoningEffortBinding.value}>
+        <OptionInput value="low">Low</OptionInput>
         <OptionInput value="high">High</OptionInput>
         <OptionInput value="max">Max</OptionInput>
     </SelectInput>

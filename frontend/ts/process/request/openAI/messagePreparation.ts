@@ -8,6 +8,8 @@ async function expandRememberedToolCalls(
 ): Promise<OpenAIChatExtra[]> {
   const segments = text.split(/(<tool_call>.*?<\/tool_call>)/gms);
   const processedMessages: OpenAIChatExtra[] = [];
+  const { cachePoint: originalCachePoint, ...baseOriginalMessage } =
+    originalMessage;
   let currentContent = "";
 
   for (const segment of segments) {
@@ -20,7 +22,7 @@ async function expandRememberedToolCalls(
     const call = await decodeToolCall(toolCallMatch[1]);
     if (!call) continue;
     processedMessages.push({
-      ...originalMessage,
+      ...baseOriginalMessage,
       role: "assistant",
       content: currentContent,
       tool_calls: [
@@ -44,17 +46,20 @@ async function expandRememberedToolCalls(
       role: "tool",
       content: textContents.join("\n"),
       tool_call_id: call.call.id,
-      cachePoint: true,
     });
     currentContent = "";
   }
 
   if (currentContent.trim()) {
     processedMessages.push({
-      ...originalMessage,
+      ...baseOriginalMessage,
       role: "assistant",
       content: currentContent,
     });
+  }
+
+  if (originalCachePoint && processedMessages.length > 0) {
+    processedMessages[processedMessages.length - 1].cachePoint = true;
   }
 
   return processedMessages;

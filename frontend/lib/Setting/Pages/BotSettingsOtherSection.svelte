@@ -274,6 +274,7 @@
         {@render CustomFlagButton('claudeXHighEffort', LLMFlags.claudeXHighEffort)}
         {@render CustomFlagButton('deepSeekThinkingToggle', LLMFlags.deepSeekThinkingToggle)}
         {@render CustomFlagButton('geminiThinkingLevel', LLMFlags.geminiThinkingLevel)}
+        {@render CustomFlagButton('kimiK3PreservedThinking', LLMFlags.kimiK3PreservedThinking)}
     {/if}
 </Accordion>
 

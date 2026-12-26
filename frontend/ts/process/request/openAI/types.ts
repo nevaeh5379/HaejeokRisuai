@@ -1,21 +1,28 @@
 import type { MultiModal, OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { JsonValue } from "@risuai/protocol/json.ts";
 
+export type PromptCacheBreakpoint = {
+  mode: "explicit";
+};
+
 export type ResponseInputItem = {
   content: (
     | {
         type: "input_text";
         text: string;
+        prompt_cache_breakpoint?: PromptCacheBreakpoint;
       }
     | {
         detail: "high" | "low" | "auto";
         type: "input_image";
         image_url: string;
+        prompt_cache_breakpoint?: PromptCacheBreakpoint;
       }
     | {
         type: "input_file";
         file_data: string;
         filename?: string;
+        prompt_cache_breakpoint?: PromptCacheBreakpoint;
       }
   )[];
   role: "user" | "system" | "developer";
@@ -76,6 +83,7 @@ export type ResponseItem =
 type TextContents = {
   type: "text";
   text: string;
+  prompt_cache_breakpoint?: PromptCacheBreakpoint;
 };
 
 type ImageContents = {
@@ -84,6 +92,7 @@ type ImageContents = {
     url: string;
     detail: string;
   };
+  prompt_cache_breakpoint?: PromptCacheBreakpoint;
 };
 
 export type Contents = TextContents | ImageContents;
@@ -137,5 +146,7 @@ export type OpenAIRequestBody = {
   service_tier?: string;
   tools?: JsonValue;
   thinking?: JsonValue;
+  reasoning_effort?: string;
+  prompt_cache_key?: string;
   response_format?: JsonValue;
 };

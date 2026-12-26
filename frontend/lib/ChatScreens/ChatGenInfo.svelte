@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BotIcon, PencilIcon, RefreshCcwIcon } from "@lucide/svelte";
+  import { BotIcon, PencilIcon, RefreshCcwIcon, ScissorsIcon } from "@lucide/svelte";
   import { getModelInfo } from "src/ts/model/modellist";
   import { getChatScreenContext } from "./chatScreenContext.svelte";
   import { capitalize } from "src/ts/util/util";
@@ -88,6 +88,15 @@
 
 {#if !hideButtons}
   <div class="flex flex-col items-end">
+    {#if renderedGenerationInfo?.truncated}
+      <div
+        class="text-sm p-1 text-draculared border-darkborderc float-end mr-2 my-1 rounded-md flex justify-center items-center"
+        title={m.truncatedMessage()}
+      >
+        <ScissorsIcon size={20} />
+        <span class="ml-1">{m.truncated()}</span>
+      </div>
+    {/if}
     {#if renderedGenerationInfo && showRequestInfo}
       <button
         class="text-sm p-1 text-textcolor2 border-darkborderc float-end mr-2 my-1

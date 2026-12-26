@@ -24,9 +24,25 @@ export interface ChatStreamChunk {
 export interface ChatSuccessResponse {
   type: "success";
   result: string;
+  finishReason?: string;
   noRetry?: boolean;
   special?: { emotion?: string };
   model?: string;
+}
+
+/**
+ * Checks whether a provider finish/stop reason indicates token-limit truncation.
+ * 프로바이더의 종료 사유가 토큰 제한으로 인한 잘림을 나타내는지 확인합니다.
+ *
+ * @param reason - Raw finish or stop reason string. 원본 종료 사유 문자열.
+ * @returns `true` if the generation was truncated due to max tokens. 최대 토큰 제한으로 잘렸으면 `true`.
+ */
+export function isTruncatedFinishReason(reason?: string): boolean {
+  return (
+    reason === "length" ||
+    reason === "max_tokens" ||
+    reason === "MAX_TOKENS"
+  );
 }
 
 export interface ChatFailureResponse {

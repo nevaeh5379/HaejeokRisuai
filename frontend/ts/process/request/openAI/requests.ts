@@ -38,6 +38,9 @@ async function prepareNormalizedChat(
     deepSeekThinkingInput: arg.modelInfo.flags.includes(
       LLMFlags.deepSeekThinkingInput,
     ),
+    kimiK3PreservedThinking: arg.modelInfo.flags.includes(
+      LLMFlags.kimiK3PreservedThinking,
+    ),
     reverseProxyOobaMode:
       arg.aiModel === "reverse_proxy" && settings.reverseProxyOobaMode,
     developerRole: arg.modelInfo.flags.includes(LLMFlags.DeveloperRole),

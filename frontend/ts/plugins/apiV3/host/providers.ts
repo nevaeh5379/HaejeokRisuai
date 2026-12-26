@@ -29,6 +29,7 @@ type ProviderFunction = (
 ) => Promise<{
   success: boolean;
   content: string | ReadableStream<string>;
+  noRetry?: boolean;
 }>;
 
 /**

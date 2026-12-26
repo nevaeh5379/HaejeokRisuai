@@ -46,6 +46,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         modelShortName: string
         renderRawStreaming?: boolean
         rawStreamingText?: string
+        isStreaming?: boolean
         chatTarget?: ChatExecutionTarget
         sourceMessage?: Message
     }
@@ -66,6 +67,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         modelShortName = '',
         renderRawStreaming = false,
         rawStreamingText = '',
+        isStreaming = false,
         chatTarget,
         sourceMessage,
     }: Props =  $props()
@@ -152,6 +154,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     let lastCharArg:string|CharacterRuntimeFields|null = null
     let lastChatId = -10
     let lastAutoTranslate: boolean | null = null
+    let lastIsStreaming: boolean | null = null
     let previousStableCharArg: CharacterRuntimeFields | string = ""
     let pendingPreParsed: {
         data: string
@@ -419,10 +422,11 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         lastCharArg = charArg
         lastChatId = chatID
         lastAutoTranslate = autoTranslate
+        lastIsStreaming = isStreaming
         let translateText = false
         let preParsed: CachedLookupResult["preParsed"]
         try {
-            if (autoTranslate) {
+            if (autoTranslate && !isStreaming) {
                 const resolved = await resolveTranslateFlag(data, charArg, chatID)
                 translateText = resolved.shouldTranslate
                 preParsed = resolved.preParsed
@@ -460,7 +464,8 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         return (
             !isEqual(lastCharArg, charArg) ||
             chatID !== lastChatId ||
-            lastAutoTranslate !== autoTranslate
+            lastAutoTranslate !== autoTranslate ||
+            lastIsStreaming !== isStreaming
         )
     }
 
@@ -500,7 +505,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
                 if (decision.waitForToggle) return
                 preParsed = decision.preParsed
             }
-            if (retranslate || translated) {
+            if (!isStreaming && (retranslate || translated)) {
                 return await runTranslationPass(data, charArg, chatID, preservePendingContent)
             }
             if (preParsed?.mode === "notrim") {
@@ -640,6 +645,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         void firstMessage;
         void role;
         void parsingTarget;
+        void isStreaming;
         const isTranslated = translated
         const isRetranslate = retranslate
         const isAutoTranslate = autoTranslate
