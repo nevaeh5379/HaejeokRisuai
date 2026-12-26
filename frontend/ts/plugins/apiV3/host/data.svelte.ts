@@ -14,10 +14,8 @@ import {
   saveChatSnapshot,
 } from "../../legacyStorageBridge";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-import {
-  batchStorageNotifications,
-  storageVersion,
-} from "src/ts/storage/sql/storageEvents.svelte";
+import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
+import { loadPluginRecords } from "./pluginRecords";
 import type {
   PresetFields,
   PresetUpdate,
@@ -41,7 +39,6 @@ import {
   toLegacyCharacterSnapshot,
   toLegacyChatSnapshot,
   toLegacyPersona,
-  toLegacyPlugin,
   fromLegacyCharacter,
   type LegacyCharacter,
 } from "../../legacyObjects";
@@ -179,28 +176,7 @@ export async function savePluginCharacters(
   });
   await characterCollectionSync.syncAll(values);
 }
-const MAX_PLUGIN_LOAD_ATTEMPTS = 5;
-
-export async function loadPluginRecords(): Promise<RisuPlugin[]> {
-  logger.debug("loading plugin records");
-  const storage = await getSqlStorage();
-  let lastRecords: RisuPlugin[] = [];
-  for (let attempt = 0; attempt < MAX_PLUGIN_LOAD_ATTEMPTS; attempt++) {
-    const version = storageVersion.plugin;
-    const isLast = attempt === MAX_PLUGIN_LOAD_ATTEMPTS - 1;
-    const plugins = await storage.plugin.loadAll();
-    const records: RisuPlugin[] = [];
-    for (const plugin of plugins) {
-      const loaded = await storage.plugin.script.load(plugin.id);
-      if (!isLast && storageVersion.plugin !== version) break;
-      records.push(toLegacyPlugin(plugin, loaded?.script ?? ""));
-    }
-    if (storageVersion.plugin === version) return records;
-    lastRecords = records;
-  }
-  logger.warn("plugin records changed during final load attempt");
-  return lastRecords;
-}
+export { loadPluginRecords };
 /**
  * Loads every installed module as a legacy object straight from SQL storage.
  * The plugin database keeps its historical "all modules" semantics even though

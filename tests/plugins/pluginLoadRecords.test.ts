@@ -159,6 +159,8 @@ describe("Plugin V3 loadPluginRecords isolation", () => {
       const loaded = await loadPluginRecords();
       expect(scriptSpy).toHaveBeenCalledTimes(5);
       expect(loaded).toHaveLength(1);
+      expect(loaded[0]?.displayName).toBe("An-Chan v5");
+      expect(loaded[0]?.versionOfPlugin).toBe("5.0.0");
       expect(loaded[0]?.script).toBe("Risuai.log('v5');");
       scriptSpy.mockRestore();
     } finally {
