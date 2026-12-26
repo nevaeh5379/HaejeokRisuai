@@ -48,6 +48,7 @@
   } from "../sidebarHelpers";
   import NewSidebarCharacterList from "./NewSidebarCharacterList.svelte";
   import NewSidebarChatList from "./NewSidebarChatList.svelte";
+  import NewSidebarElasticBorder from "./NewSidebarElasticBorder.svelte";
   import NewSidebarLavaLamp from "./NewSidebarLavaLamp.svelte";
 
   interface Props {
@@ -64,11 +65,13 @@
     "characterOrder",
     "roundIcons",
     "sidebarLavaLamp",
+    "sidebarElasticBorder",
   ] as const;
   const settingsDefaults = {
     characterOrder: [],
     roundIcons: false,
     sidebarLavaLamp: false,
+    sidebarElasticBorder: false,
   };
 
   const settingsQuery = createSqlQuery({
@@ -267,7 +270,9 @@
 
 <aside
   bind:this={sidebarEle}
-  class="rs-new-sidebar relative h-full flex-col bg-darkbg text-textcolor border-r border-darkborderc/50 max-h-full select-none overflow-hidden"
+  class="rs-new-sidebar relative h-full flex-col bg-darkbg text-textcolor max-h-full select-none {settings.sidebarElasticBorder
+    ? ''
+    : 'border-r border-darkborderc/50'}"
   class:rs-new-sidebar-open={!$sideBarClosing}
   class:rs-new-sidebar-close={$sideBarClosing}
   class:dynamic-sidebar={$DynamicGUI}
@@ -290,6 +295,13 @@
     }
   }}
 >
+  {#if settings.sidebarElasticBorder}
+    <NewSidebarElasticBorder
+      container={sidebarEle}
+      active={!hidden && !$sideBarClosing}
+    />
+  {/if}
+
   {#if settings.sidebarLavaLamp}
     <NewSidebarLavaLamp
       container={sidebarEle}

@@ -364,6 +364,7 @@ export interface DatabaseSettings extends PresetSettings {
   menuSideBar: boolean;
   newSidebarUI: boolean;
   sidebarLavaLamp: boolean;
+  sidebarElasticBorder: boolean;
   pluginV2: Array<Omit<PluginMetadata, "id" | "position"> & { script: string }>;
   showSavingIcon: boolean;
   showChatTabs: boolean;
@@ -831,11 +832,7 @@ interface NAIVibeData {
   type: string;
   image: string;
   id: string;
-  encodings: {
-    [key: string]: {
-      [key: string]: NAIVibeEncoding;
-    };
-  };
+  encodings: Record<string, Record<string, NAIVibeEncoding>>;
   name: string;
   thumbnail: string;
   createdAt: number;

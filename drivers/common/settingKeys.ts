@@ -63,7 +63,7 @@ const SETTING_KEYS = [
   "seperateModels", "seperateModelsForAxModels", "seperateParameters", "seperateParametersByModel", "seperateParametersEnabled", "settingsCloseButtonSize",
   "showChatTabs", "showDeprecatedTriggerV1", "showDeprecatedTriggerV2", "showFirstMessagePages", "showFolderName", "showMemoryLimit",
   "showMenuChatList", "showMenuHypaMemoryModal", "showPromptComparison", "showSavingIcon", "showTranslationLoading", "showUnrecommended",
-  "sideBarSize", "sidebarLavaLamp", "sideMenuRerollButton", "simplifiedToolUse", "skipSavingAssetsOnWebSync", "stabilityKey", "stabilityModel",
+  "sideBarSize", "sidebarElasticBorder", "sidebarLavaLamp", "sideMenuRerollButton", "simplifiedToolUse", "skipSavingAssetsOnWebSync", "stabilityKey", "stabilityModel",
   "stabllityStyle", "statics", "streamGeminiThoughts", "streamingDisplayOptimizationMode", "strictJsonSchema", "subModel",
   "supaMemoryKey", "supaMemoryPrompt", "supaModelType", "swipe", "systemContentReplacement", "systemRoleReplacement",
   "temperature", "templateDefaultVariables", "textAreaSize", "textAreaTextSize", "textBorder", "textScreenBorder",

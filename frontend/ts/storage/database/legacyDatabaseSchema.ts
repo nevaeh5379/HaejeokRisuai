@@ -326,6 +326,7 @@ export const legacyDatabaseSchema = z.looseObject({
   menuSideBar: defaultBoolean(false),
   newSidebarUI: defaultBoolean(false),
   sidebarLavaLamp: defaultBoolean(false),
+  sidebarElasticBorder: defaultBoolean(false),
   pluginV2: defaultArray(pluginSchema),
   showSavingIcon: defaultBoolean(false),
   presetRegex: defaultArray(legacyCustomScriptSchema),

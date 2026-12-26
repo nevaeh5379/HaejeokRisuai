@@ -15,6 +15,7 @@
   import { DynamicGUI, selectedCharID } from "../../../ts/core/stores.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import LazyComponent from "../../Others/LazyComponent.svelte";
   import {
@@ -22,6 +23,7 @@
     preloadCharacterSidebarPanel,
   } from "../sidebarPanelLoaders";
   import { readSideChatCharacterInfo } from "../sideChatListHelpers";
+  import NewSidebarElasticBorder from "./NewSidebarElasticBorder.svelte";
   import {
     rightCharacterPanelOpen,
     toggleRightCharacterPanel,
@@ -35,6 +37,7 @@
 
   let panelMode = $state<RightPanelMode>("character");
   let favoritesOpen = $state(false);
+  let panelEle: HTMLElement | undefined = $state();
   const hasSelectedCharacter = $derived($selectedCharID >= 0);
 
   const charInfoQuery = createSqlQuery({
@@ -46,6 +49,18 @@
       return readSideChatCharacterInfo(sql, chaId);
     },
   });
+
+  const borderSettingKeys = ["sidebarElasticBorder"] as const;
+  const borderSettingsQuery = createSqlQuery({
+    query: async () => {
+      trackSettingKeys(borderSettingKeys);
+      const sql = await getSqlStorage();
+      return sql.setting.getMany(borderSettingKeys);
+    },
+  });
+  const elasticBorderEnabled = $derived(
+    borderSettingsQuery.data?.sidebarElasticBorder ?? false,
+  );
 
   const isGroupCharacter = $derived(charInfoQuery.data?.type === "group");
 
@@ -322,15 +337,35 @@
         }}
       ></div>
       <aside
-        class="relative z-10 h-full w-96 max-w-[calc(100%-3rem)] bg-darkbg text-textcolor border-l border-darkborderc/60 flex flex-col"
+        bind:this={panelEle}
+        class="relative z-10 h-full w-96 max-w-[calc(100%-3rem)] bg-darkbg text-textcolor flex flex-col {elasticBorderEnabled
+          ? ''
+          : 'border-l border-darkborderc/60'}"
       >
+        {#if elasticBorderEnabled}
+          <NewSidebarElasticBorder
+            container={panelEle}
+            side="left"
+            active={$rightCharacterPanelOpen}
+          />
+        {/if}
         {@render panelContent()}
       </aside>
     </div>
   {:else if $rightCharacterPanelOpen}
     <aside
-      class="h-full w-96 min-w-96 bg-darkbg text-textcolor border-l border-darkborderc/60 flex flex-col shrink-0"
+      bind:this={panelEle}
+      class="relative h-full w-96 min-w-96 bg-darkbg text-textcolor flex flex-col shrink-0 {elasticBorderEnabled
+        ? ''
+        : 'border-l border-darkborderc/60'}"
     >
+      {#if elasticBorderEnabled}
+        <NewSidebarElasticBorder
+          container={panelEle}
+          side="left"
+          active={$rightCharacterPanelOpen}
+        />
+      {/if}
       {@render panelContent()}
     </aside>
   {/if}
