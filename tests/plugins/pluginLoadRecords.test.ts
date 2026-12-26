@@ -140,4 +140,30 @@ describe("Plugin V3 loadPluginRecords isolation", () => {
       await handle.close();
     }
   });
+
+  test("returns best-effort records instead of rejecting after repeated concurrent updates", async () => {
+    const handle = await openInMemorySqlStorage();
+    setSqlStorageForTesting(handle.storage);
+    try {
+      const storage = await getSqlStorage();
+      await seedPlugin(storage, "An-Chan v0", "0.0.0", "Risuai.log('v0');");
+      const originalLoad = storage.plugin.script.load;
+      let count = 0;
+      const scriptSpy = vi
+        .spyOn(storage.plugin.script, "load")
+        .mockImplementation(async (pluginId) => {
+          count += 1;
+          await seedPlugin(storage, `An-Chan v${count}`, `${count}.0.0`, `Risuai.log('v${count}');`);
+          return await originalLoad(pluginId);
+        });
+      const loaded = await loadPluginRecords();
+      expect(scriptSpy).toHaveBeenCalledTimes(5);
+      expect(loaded).toHaveLength(1);
+      expect(loaded[0]?.script).toBe("Risuai.log('v5');");
+      scriptSpy.mockRestore();
+    } finally {
+      setSqlStorageForTesting(null);
+      await handle.close();
+    }
+  });
 });
