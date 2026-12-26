@@ -1,6 +1,7 @@
 import DOMPurify from "dompurify";
 import markdownit from "markdown-it";
 import katex from "katex";
+import "katex/dist/katex.min.css";
 import { LRUCache } from "lru-cache";
 import css, {
   type CssAtRuleAST,

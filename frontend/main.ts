@@ -1,5 +1,4 @@
 import "./ts/util/polyfill";
-import "katex/dist/katex.min.css";
 import { mount } from "svelte";
 import { Buffer } from "node:buffer";
 import {

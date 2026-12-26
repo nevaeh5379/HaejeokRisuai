@@ -27,6 +27,12 @@ export function resolveLocale(lang: string): Locale {
   return isLocale(mapped) ? mapped : "en";
 }
 
+declare global {
+  var __risuEnsureParaglideLocale:
+    | ((locale: string) => Promise<void>)
+    | undefined;
+}
+
 /**
  * Switches the active application locale without reloading the document.
  * 문서를 새로고침하지 않고 활성 애플리케이션 로케일을 전환함.
@@ -36,5 +42,6 @@ export function resolveLocale(lang: string): Locale {
  */
 export async function changeLanguage(lang: string): Promise<void> {
   const locale = resolveLocale(lang);
+  await globalThis.__risuEnsureParaglideLocale?.(locale);
   await setLocale(locale, { reload: false });
 }

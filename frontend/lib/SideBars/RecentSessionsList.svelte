@@ -11,7 +11,7 @@
     import { shouldEagerLoadRecentSessionThumbnails } from 'src/ts/gui/recentSessionThumbnails';
     import { getSafeNavigatorLanguages } from 'src/ts/util/locale';
     import { sideBarStore, selectedCharID } from 'src/ts/core/stores.svelte';
-    import { displayController } from 'src/ts/chatRender';
+    import { displayController } from 'src/ts/chatRender/displayController.svelte';
     import SidebarAvatar from './SidebarAvatar.svelte';
     import { buildRecentSessionItems, fetchRecentSessionFeed, type SessionItem } from './recentSessionsHelpers';
     import {

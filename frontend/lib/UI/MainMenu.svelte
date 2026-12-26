@@ -14,7 +14,6 @@
         pinCharacterImageCache,
         unpinCharacterImageCache
     } from "src/ts/character/image";
-    import { changeChar } from "src/ts/character/operations";
     import { matchCharacterKorean } from "src/ts/util/koreanSearch";
     import Title from "./Title.svelte";
     import LazyComponent from '../Others/LazyComponent.svelte'
@@ -26,9 +25,9 @@
     import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
 
     const realmLoader = () => import('./Realm/RealmMain.svelte')
-    // Keep original-quality character art. Android uses a direct app-owned
-    // WebView asset route instead of runtime downsampling or JS blob copies.
-    const cardImageOptions = { size: 'full' as const }
+    // Request bounded 3:4 display thumbnails for main menu cards (224x298 covers
+    // >1.5x HiDPI on desktop ~147x196 cards while keeping decoded bitmaps lean).
+    const cardImageOptions = { size: 'display' as const, width: 224, height: 298 }
 
     type SortMode = 'default' | 'name' | 'recent' | 'favorite'
 
@@ -119,7 +118,7 @@
     }
 
     function observeCardImage(node: HTMLElement, chaId: string) {
-        if (!isCapacitor || typeof IntersectionObserver === 'undefined') {
+        if (typeof IntersectionObserver === 'undefined') {
             updateNearViewport(chaId, true)
             return { destroy: () => updateNearViewport(chaId, false) }
         }
@@ -131,7 +130,7 @@
                     const id = entry.target.dataset.lazyCharacterId
                     if (id) updateNearViewport(id, entry.isIntersecting)
                 }
-            }, { rootMargin: '256px 0px' })
+            }, { rootMargin: '128px 0px' })
         }
         cardImageObserver.observe(node)
         return {
@@ -373,7 +372,7 @@
 
     $effect(() => {
         const renderedItems = visibleCharacters
-        const items = isCapacitor
+        const items = typeof IntersectionObserver !== 'undefined'
             ? renderedItems.filter(({ char }) => nearViewportIds.has(char.chaId))
             : renderedItems
         const hideImages = settings.hideAllImages
@@ -513,7 +512,9 @@
                 <button
                   class="group relative w-full break-inside-avoid overflow-hidden rounded-xl bg-darkbg block transition-all duration-300 hover:-translate-y-1 hover:ring-2 hover:ring-selected/50 hover:shadow-xl hover:shadow-darkbg/50 [content-visibility:auto] [contain-intrinsic-size:240px_320px]"
                   use:observeCardImage={char.chaId}
-                  onclick={() => changeChar(index)}
+                  onclick={() => {
+                    void import("src/ts/character/operations").then(({ changeChar }) => changeChar(index))
+                  }}
                   oncontextmenu={(e) => openContextMenu(index, e)}
                   ontouchstart={(e) => {
                     const target = e.target

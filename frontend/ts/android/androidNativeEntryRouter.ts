@@ -2,7 +2,6 @@ import { get } from "svelte/store";
 import type { AndroidNativeEntry } from "./androidNativeIntegration";
 import { queueAndroidComposerPrefill } from "./androidNativeEntryState";
 import { appShellReady, MobileSideBar, settingsOpen } from "../core/stores.svelte";
-import { changeChar } from "../character/operations";
 import { findCharacterIndexbyId } from "../character/lookup";
 import { findChatTarget } from "../chat/chatTabs.svelte";
 
@@ -40,6 +39,7 @@ async function openTarget(
   const characterIndex = await findCharacterIndexbyId(characterId);
   if (characterIndex < 0) return false;
 
+  const { changeChar } = await import("../character/operations");
   await changeChar(characterIndex, chatId ? { chatId } : {});
   settingsOpen.set(false);
   MobileSideBar.set(0);

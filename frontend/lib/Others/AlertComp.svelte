@@ -6,7 +6,6 @@
     notifyStorageChanged,
     trackSettingKeys,
   } from "src/ts/storage/sql/storageEvents.svelte";
-  import { ParseMarkdown } from "../../ts/parser/parser.svelte";
   import { ChevronRightIcon } from "@lucide/svelte";
   import { openURL } from "src/ts/core/globalApi.svelte";
   import Button from "../UI/GUI/Button.svelte";
@@ -18,12 +17,10 @@
   } from "@lucide/svelte";
   import * as m from "src/paraglide/messages";
   import { alertStore } from "src/ts/core/stores.svelte";
-  import ModuleChatMenu from "../Setting/Pages/Module/ModuleChatMenu.svelte";
   import { ColorSchemeTypeStore } from "src/ts/gui/colorscheme";
   import AirisuMascot from "../UI/AirisuMascot.svelte";
-  import BranchGraphModal from "./BranchGraphModal.svelte";
+  import LazyComponent from "./LazyComponent.svelte";
   import { appVer } from "../../ts/core/appVersion";
-  import { translateStackTrace } from "../../ts/util/sourcemap";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import type { SqlChatBranchGraphData } from "@risuai/storage-core/sqlStorage";
   import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
@@ -41,10 +38,31 @@
   import { safeHtml } from "../Playground/PlaygroundSafeHtml";
   import AlertCompProgress from "./AlertCompProgress.svelte";
   import AlertCompActions from "./AlertCompActions.svelte";
-  import AlertCompRequestData from "./AlertCompRequestData.svelte";
-  import AlertCompAddChar from "./AlertCompAddChar.svelte";
-  import AlertCompCardExport from "./AlertCompCardExport.svelte";
-  import AlertCompRequestLogs from "./AlertCompRequestLogs.svelte";
+
+  const alertCompRequestDataLoader = () =>
+    import("./AlertCompRequestData.svelte");
+
+  const moduleChatMenuLoader = () =>
+    import("../Setting/Pages/Module/ModuleChatMenu.svelte");
+  const branchGraphModalLoader = () => import("./BranchGraphModal.svelte");
+  const alertCompAddCharLoader = () => import("./AlertCompAddChar.svelte");
+  const alertCompCardExportLoader = () => import("./AlertCompCardExport.svelte");
+  const alertCompRequestLogsLoader = () =>
+    import("./AlertCompRequestLogs.svelte");
+
+  /**
+   * Lazily parses alert markdown so the full markdown/highlight/parser stack
+   * is not pulled into startup when simple alerts (such as password prompts) open.
+   * 단순 알림(예: 비밀번호 입력)이 열릴 때 전체 마크다운/하이라이트/파서 스택이
+   * 초기 구동에 딸려 오지 않도록 지연 로딩으로 마크다운을 파싱함.
+   *
+   * @param text - Markdown alert message. 마크다운 알림 문자열.
+   * @returns Rendered HTML string. 렌더링된 HTML 문자열.
+   */
+  async function renderAlertMarkdown(text: string): Promise<string> {
+    const { ParseMarkdown } = await import("../../ts/parser/parser.svelte");
+    return await ParseMarkdown(text);
+  }
 
   let showDetails = $state(false);
   let translatedStackTrace = $state("");
@@ -245,6 +263,7 @@
     }
     isTranslating = true;
     try {
+      const { translateStackTrace } = await import("../../ts/util/sourcemap");
       const result = await translateStackTrace($alertStore.stackTrace);
       if (result.didTranslate) {
         translatedStackTrace = result.stackTrace;
@@ -354,7 +373,7 @@
                 <SparkleIcon size={12} />
                 <span>{m.showHelp() || "Help"}</span>
               </div>
-              {#await ParseMarkdown($alertStore.msg) then msg}
+              {#await renderAlertMarkdown($alertStore.msg) then msg}
                 <span
                   class="text-textcolor chattext prose chattext2 text-sm leading-relaxed"
                   class:prose-invert={$ColorSchemeTypeStore === "dark"}
@@ -365,7 +384,7 @@
           </div>
         {:else}
           <div class="overflow-y-auto">
-            {#await ParseMarkdown($alertStore.msg) then msg}
+            {#await renderAlertMarkdown($alertStore.msg) then msg}
               <span
                 class="text-gray-300 chattext prose chattext2"
                 class:prose-invert={$ColorSchemeTypeStore === "dark"}
@@ -512,22 +531,30 @@
       <AlertCompActions {characterItems} />
 
       {#if $alertStore.type === "requestdata" || $alertStore.type === "hypaV2"}
-        <AlertCompRequestData
-          bind:generationInfoMenuIndex
-          {activeMessages}
-          {activeChatData}
-        />
+        {#await alertCompRequestDataLoader() then { default: AlertCompRequestData }}
+          <AlertCompRequestData
+            bind:generationInfoMenuIndex
+            {activeMessages}
+            {activeChatData}
+          />
+        {/await}
       {/if}
 
       {#if $alertStore.type === "addchar" || $alertStore.type === "chatOptions"}
-        <AlertCompAddChar {useExperimental} />
+        <LazyComponent
+          loader={alertCompAddCharLoader}
+          props={{ useExperimental }}
+        />
       {/if}
     </div>
   </div>
 {:else if $alertStore.type === "cardexport"}
-  <AlertCompCardExport
-    {presetMetaData}
-    hasNonCharxAssets={activeCharHasExtraAssets}
+  <LazyComponent
+    loader={alertCompCardExportLoader}
+    props={{
+      presetMetaData,
+      hasNonCharxAssets: activeCharHasExtraAssets,
+    }}
   />
 {:else if $alertStore.type === "toast"}
   <div
@@ -542,13 +569,16 @@
     {$alertStore.msg}
   </div>
 {:else if $alertStore.type === "selectModule"}
-  <ModuleChatMenu
-    alertMode
-    close={(d: string) => {
-      alertStore.set({
-        type: "none",
-        msg: d,
-      });
+  <LazyComponent
+    loader={moduleChatMenuLoader}
+    props={{
+      alertMode: true,
+      close: (d: string) => {
+        alertStore.set({
+          type: "none",
+          msg: d,
+        });
+      },
     }}
   />
 {:else if $alertStore.type === "pukmakkurit"}
@@ -568,12 +598,15 @@
   </div>
 {:else if $alertStore.type === "branches"}
   {#if persistedBranchGraphChat || persistedBranchGraph}
-    <BranchGraphModal
-      chat={persistedBranchGraphChat}
-      branchGraph={persistedBranchGraph}
-      loading={branchGraphLoading}
-      onselect={switchBranchFromGraph}
-      onclose={() => alertStore.set({ type: "none", msg: "" })}
+    <LazyComponent
+      loader={branchGraphModalLoader}
+      props={{
+        chat: persistedBranchGraphChat,
+        branchGraph: persistedBranchGraph,
+        loading: branchGraphLoading,
+        onselect: switchBranchFromGraph,
+        onclose: () => alertStore.set({ type: "none", msg: "" }),
+      }}
     />
   {:else}
     <div
@@ -583,7 +616,10 @@
     </div>
   {/if}
 {:else if $alertStore.type === "requestlogs"}
-  <AlertCompRequestLogs {copiedKey} {copyToClipboard} />
+  <LazyComponent
+    loader={alertCompRequestLogsLoader}
+    props={{ copiedKey, copyToClipboard }}
+  />
 {/if}
 
 <style>

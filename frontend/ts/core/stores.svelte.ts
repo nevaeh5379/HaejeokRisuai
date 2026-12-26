@@ -349,8 +349,9 @@ $effect.root(() => {
 
   $effect(() => {
     if (!shellReady) return;
-    void activeSelection.chaId;
-    void activeSelection.chatId;
+    const chaId = activeSelection.chaId;
+    const chatId = activeSelection.chatId;
+    if (!chaId && !chatId) return;
     void storageVersion.character;
     void storageVersion.chat;
     void storageVersion.preset;
