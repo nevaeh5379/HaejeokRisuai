@@ -1,16 +1,17 @@
 import type { Plugin } from "vite";
 
-const NON_EN_IMPORT_RE =
-  /^import \* as (\w+) from "\.\/([^"]+)\.js";?\s*$/gm;
+const LOCALE_IMPORT_RE = /^import \* as (\w+) from "\.\/([^"]+)\.js";?\s*$/gm;
 
-const DISPATCH_BLOCK_RE =
-  /const locale = experimentalStaticLocale \?\? options\.locale \?\? getLocale\(\)\n(?:\tif \(locale === "[^"]+"\) return \w+\.(\w+)\(inputs\)\n)+\treturn __en\.\1\(inputs\)/g;
+const MESSAGE_FN_RE =
+  /const (\w+) = \/\*\*[\s\S]*?\*\/ \(\(inputs = \{\}, options = \{\}\) => \{\n\tconst locale = experimentalStaticLocale \?\? options\.locale \?\? getLocale\(\)\n(?:\tif \(locale === "[^"]+"\) return \w+\.\1\(inputs\)\n)+\treturn __en\.\1\(inputs\)\n\}\);/g;
 
 /**
- * Builds the lazy locale loader preamble injected into Paraglide's `_index.js`.
- * Paraglide `_index.js`에 주입할 지연 로케일 로더 프리앰블을 생성함.
+ * Builds the compact lazy locale loader and message factory preamble injected
+ * into Paraglide's `_index.js`.
+ * Paraglide `_index.js`에 주입할 경량 지연 로케일 로더 및 메시지 팩토리
+ * 프리앰블을 생성함.
  *
- * @param locales - Non-English locale module names to lazy-load. 지연 로딩할 비영어 로케일 모듈 이름 목록.
+ * @param locales - All locale module names to lazy-load. 지연 로딩할 모든 로케일 모듈 이름 목록.
  * @returns JavaScript preamble source. 자바스크립트 프리앰블 소스.
  */
 function buildLazyLoaderPreamble(locales: readonly string[]): string {
@@ -20,25 +21,35 @@ function buildLazyLoaderPreamble(locales: readonly string[]): string {
 
   return [
     "const __loadedLocales = new Map();",
+    "let __fallbackLocaleMod = null;",
     "const __localeLoaders = {",
     entries,
     "};",
     "globalThis.__risuEnsureParaglideLocale = async (locale) => {",
-    '  if (locale === "en" || __loadedLocales.has(locale)) return;',
+    "  if (__loadedLocales.has(locale)) return;",
     "  const loader = __localeLoaders[locale];",
     "  if (!loader) return;",
-    "  __loadedLocales.set(locale, await loader());",
+    "  const mod = await loader();",
+    "  __loadedLocales.set(locale, mod);",
+    "  if (!__fallbackLocaleMod || locale === 'en') __fallbackLocaleMod = mod;",
+    "};",
+    "const __m = (k) => (inputs = {}, options = {}) => {",
+    "  const locale = experimentalStaticLocale ?? options.locale ?? getLocale();",
+    "  const mod = __loadedLocales.get(locale) ?? __fallbackLocaleMod;",
+    "  const fn = mod?.[k] ?? __fallbackLocaleMod?.[k];",
+    '  return fn ? fn(inputs) : "";',
     "};",
   ].join("\n");
 }
 
 /**
- * Rewrites Paraglide's generated `messages/_index.js` so non-English locale
- * modules are loaded on demand via dynamic `import()` instead of being bundled
- * eagerly into the initial startup chunk.
+ * Rewrites Paraglide's generated `messages/_index.js` so all locale modules
+ * are loaded on demand via dynamic `import()` and message wrappers share a
+ * single compact factory function instead of 3,500+ duplicated closures.
  *
- * Paraglide가 생성한 `messages/_index.js`를 변환하여 비영어 로케일 모듈이
- * 초기 구동 청크에 정적으로 포함되지 않고 필요 시 동적 `import()`로 로드되도록 함.
+ * Paraglide가 생성한 `messages/_index.js`를 변환하여 모든 로케일 모듈이
+ * 필요 시 동적 `import()`로 로드되고 3,500개 이상의 중복 클로저 대신
+ * 단일 경량 팩토리 함수를 공유하도록 함.
  *
  * @returns Vite plugin instance. Vite 플러그인 인스턴스.
  */
@@ -52,32 +63,26 @@ export function paraglideLazyLocalesPlugin(): Plugin {
         return null;
       }
 
-      const nonEnLocales: string[] = [];
+      const locales: string[] = [];
       let stripped = code.replace(
-        NON_EN_IMPORT_RE,
-        (fullMatch, _ident: string, locale: string) => {
-          if (locale === "en") return fullMatch;
-          nonEnLocales.push(locale);
+        LOCALE_IMPORT_RE,
+        (_fullMatch, _ident: string, locale: string) => {
+          locales.push(locale);
           return "";
         },
       );
 
-      if (nonEnLocales.length === 0) return null;
+      if (locales.length === 0) return null;
 
-      const preamble = buildLazyLoaderPreamble(nonEnLocales);
+      const preamble = buildLazyLoaderPreamble(locales);
       stripped = stripped.replace(
-        'import * as __en from "./en.js"',
-        `import * as __en from "./en.js"\n${preamble}`,
+        'import { getLocale, experimentalStaticLocale } from "../runtime.js"',
+        `import { getLocale, experimentalStaticLocale } from "../runtime.js"\n${preamble}`,
       );
 
       const rewritten = stripped.replace(
-        DISPATCH_BLOCK_RE,
-        (_match, fnName: string) =>
-          [
-            "const locale = experimentalStaticLocale ?? options.locale ?? getLocale()",
-            `\tconst __mod = locale === "en" ? __en : (__loadedLocales.get(locale) ?? __en)`,
-            `\treturn (__mod.${fnName} ?? __en.${fnName})(inputs)`,
-          ].join("\n"),
+        MESSAGE_FN_RE,
+        (_match, fnName: string) => `const ${fnName} = __m(${JSON.stringify(fnName)});`,
       );
 
       return { code: rewritten, map: null };

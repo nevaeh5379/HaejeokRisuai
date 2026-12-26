@@ -30,7 +30,7 @@
           }
         }
       },
-      { rootMargin: '320px' },
+      { rootMargin: '128px' },
     );
     sharedObserver = observer;
     return observer;

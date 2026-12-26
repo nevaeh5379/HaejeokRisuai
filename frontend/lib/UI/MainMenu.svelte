@@ -25,9 +25,9 @@
     import type { SqlCharacterListItem } from "@risuai/storage-core/sqlStorage";
 
     const realmLoader = () => import('./Realm/RealmMain.svelte')
-    // Request bounded 3:4 display thumbnails for main menu cards (224x298 covers
-    // >1.5x HiDPI on desktop ~147x196 cards while keeping decoded bitmaps lean).
-    const cardImageOptions = { size: 'display' as const, width: 224, height: 298 }
+    // Request bounded 3:4 display thumbnails for main menu cards (192x256 keeps
+    // crisp >1.3x density on ~147x196 desktop cards while minimizing bitmap RAM).
+    const cardImageOptions = { size: 'display' as const, width: 192, height: 256 }
 
     type SortMode = 'default' | 'name' | 'recent' | 'favorite'
 
@@ -237,7 +237,7 @@
                     visibleCount = Math.min(visibleCount + pageSize, sortedCharacters.length)
                 }
             }
-        }, { rootMargin: isCapacitor ? '320px' : '600px' })
+        }, { rootMargin: isCapacitor ? '160px' : '200px' })
         observer.observe(sentinelEl)
         return () => observer?.disconnect()
     })

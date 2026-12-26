@@ -34,6 +34,29 @@ declare global {
 }
 
 /**
+ * Preloads the initial locale module (based on the active Paraglide locale or
+ * browser language) before the first UI components mount.
+ * 첫 UI 컴포넌트가 마운트되기 전에 활성 Paraglide 로케일 또는 브라우저 언어에
+ * 맞는 초기 로케일 모듈을 미리 로드함.
+ *
+ * @param preferredLang - Optional preferred language hint. 선택적 우선 언어 힌트.
+ */
+export async function ensureInitialLocale(
+  preferredLang?: string,
+): Promise<void> {
+  const hint =
+    preferredLang ??
+    (typeof navigator !== "undefined"
+      ? navigator.language.split("-")[0]
+      : undefined);
+  const locale = hint ? resolveLocale(hint) : getLocale();
+  await globalThis.__risuEnsureParaglideLocale?.(locale);
+  if (locale !== getLocale()) {
+    await setLocale(locale, { reload: false });
+  }
+}
+
+/**
  * Switches the active application locale without reloading the document.
  * 문서를 새로고침하지 않고 활성 애플리케이션 로케일을 전환함.
  *
