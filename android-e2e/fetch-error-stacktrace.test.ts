@@ -247,6 +247,67 @@ async function waitForPluginFloatingButton(
 }
 
 /**
+ * Collects WebView console logs and DOM snapshot when an Android E2E wait times out.
+ * Android E2E 대기가 시간 초과될 때 WebView 콘솔 로그와 DOM 스냅샷을 수집함.
+ */
+async function collectFailureDiagnostics(
+  browser: WebdriverIO.Browser,
+): Promise<string> {
+  const parts: string[] = [];
+  try {
+    const domSnapshot: unknown = await browser.execute(() => ({
+      href: location.href,
+      fetchName: window.fetch.name,
+      tosKey: localStorage.getItem("haejeok_tos_2026_08_23"),
+      errorEl: document.querySelector('[data-testid="error-message"]')?.textContent ?? null,
+      bodyPreview: document.body.innerText.slice(0, 400),
+    }));
+    parts.push(`dom=${JSON.stringify(domSnapshot)}`);
+  } catch (error) {
+    parts.push(`domError=${String(error)}`);
+  }
+  try {
+    const logs = await browser.getLogs("browser");
+    parts.push(`console=${JSON.stringify(logs.slice(-15))}`);
+  } catch (error) {
+    parts.push(`consoleError=${String(error)}`);
+  }
+  return parts.join(" | ");
+}
+
+/**
+ * Waits until an error modal appears matching `predicate`, attaching WebView diagnostics on timeout.
+ * `predicate`를 만족하는 오류 모달이 나타날 때까지 기다리며, 시간 초과 시 WebView 진단을 첨부함.
+ */
+async function waitForErrorModal(
+  browser: WebdriverIO.Browser,
+  predicate: (modal: z.infer<typeof errorModalStateSchema>) => boolean,
+  label: string,
+): Promise<z.infer<typeof errorModalStateSchema>> {
+  let modal = await readErrorModalState(browser);
+  try {
+    await browser.waitUntil(
+      async () => {
+        modal = await readErrorModalState(browser);
+        return predicate(modal);
+      },
+      {
+        timeout: 20_000,
+        interval: 250,
+        timeoutMsg: label,
+      },
+    );
+  } catch (error) {
+    const diag = await collectFailureDiagnostics(browser);
+    throw new Error(
+      `${label} (lastModal=${JSON.stringify(modal)}) | ${diag}`,
+      { cause: error },
+    );
+  }
+  return modal;
+}
+
+/**
  * Clicks the plugin floating button matching `buttonLabel` and waits for an error modal.
  * `buttonLabel`과 일치하는 플러그인 플로팅 버튼을 클릭하고 오류 모달을 기다림.
  */
@@ -264,20 +325,11 @@ async function triggerPluginButtonAndWaitForError(
   }, buttonLabel);
   assert.equal(clicked, true, `${buttonLabel} button was not clickable`);
 
-  let modal = await readErrorModalState(browser);
-  await browser.waitUntil(
-    async () => {
-      modal = await readErrorModalState(browser);
-      return modal.visible && modal.message.length > 0;
-    },
-    {
-      timeout: 20_000,
-      interval: 250,
-      timeoutMsg:
-        "Plugin nativeFetch failure did not show an error modal on Android",
-    },
+  return await waitForErrorModal(
+    browser,
+    (modal) => modal.visible && modal.message.length > 0,
+    "Plugin nativeFetch failure did not show an error modal on Android",
   );
-  return modal;
 }
 
 after(async () => {
@@ -306,18 +358,10 @@ test(
         triggerAndroidUnhandledFetch();
       });
 
-      let modal = await readErrorModalState(driver);
-      await driver.waitUntil(
-        async () => {
-          modal = await readErrorModalState(driver);
-          return modal.visible && modal.message === "Failed to fetch";
-        },
-        {
-          timeout: 20_000,
-          interval: 250,
-          timeoutMsg:
-            "Failed to fetch error modal did not appear in Android WebView",
-        },
+      const modal = await waitForErrorModal(
+        driver,
+        (state) => state.visible && state.message === "Failed to fetch",
+        "Failed to fetch error modal did not appear in Android WebView",
       );
 
       assert.equal(modal.hasDetailsButton, true);
