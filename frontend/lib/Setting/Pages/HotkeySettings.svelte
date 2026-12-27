@@ -1,6 +1,7 @@
 <script lang="ts">
     import * as m from "src/paraglide/messages";
     import { defaultHotkeys } from "src/ts/gui/defaulthotkeys";
+    import { getPrimaryModifierLabel } from "src/ts/gui/hotkeyModifiers";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -96,71 +97,60 @@
             hotkeys = incoming.map((hotkey) => ({ ...hotkey }));
         }
     });
+    let primaryModLabel = $derived(getPrimaryModifierLabel(false));
 </script>
 
-{#if window.innerWidth < 768}
-    <span class="text-red-500">
-        {m.screenTooSmall()}
-    </span>
+<h2 class="mb-2 text-2xl font-bold mt-2">{m.hotkey()}</h2>
 
-{:else}
-
-    <table>
-        <thead>
-            <tr>
-                <th>{m.hotkey()}</th>
-            </tr>
-        </thead>
-        <tbody>
-            {#each hotkeys as hotkey, index (index)}
-                <tr>
-                    <td>{hotkeyDescriptions.get(hotkey.action)?.() ?? hotkey.action}</td>
-                    <td>
-
-                        <button
-                            class:text-textcolor={hotkey.ctrl}
-                            class:text-textcolor2={!hotkey.ctrl}
-                            onclick={() => {
-                                updateHotkey(index, { ctrl: !hotkey.ctrl });
-                            }}
-                        >
-                            Ctrl
-                        </button>
-                    </td>
-                    <td>
-                        <button
-                            class:text-textcolor={hotkey.shift}
-                            class:text-textcolor2={!hotkey.shift}
-                            onclick={() => {
-                                updateHotkey(index, { shift: !hotkey.shift });
-                            }}
-                        >
-                            Shift
-                        </button>
-                    </td>
-                    <td>
-                        <button
-                            class:text-textcolor={hotkey.alt}
-                            class:text-textcolor2={!hotkey.alt}
-                            onclick={() => {
-                                updateHotkey(index, { alt: !hotkey.alt });
-                            }}
-                        >
-                            Alt
-                        </button>
-                    </td>
-                    <td>
-                        <input
-                            value={hotkey.key === ' ' ? "SPACE" : hotkey.key.toLocaleUpperCase()}
-                            class="bg-bgcolor border-none w-16"
-                            onkeydown={(e) => {
-                                e.preventDefault();
-                                updateHotkey(index, { key: e.key });
-                            }}
-                        >
-                    </td>
-                </tr>
-            {/each}
-        </tbody>
-    </table>
-{/if}
+<div class="flex flex-col border border-darkborderc rounded-md divide-y divide-darkborderc">
+    {#each hotkeys as hotkey, index (index)}
+        <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+            <span class="text-sm text-textcolor flex-1 min-w-36">
+                {hotkeyDescriptions.get(hotkey.action)?.() ?? hotkey.action}
+            </span>
+            <div class="flex items-center gap-2 shrink-0">
+                <button
+                    class="px-2 py-1 rounded border border-darkborderc text-xs"
+                    class:text-textcolor={hotkey.ctrl}
+                    class:bg-selected={hotkey.ctrl}
+                    class:text-textcolor2={!hotkey.ctrl}
+                    onclick={() => {
+                        updateHotkey(index, { ctrl: !hotkey.ctrl });
+                    }}
+                >
+                    {primaryModLabel}
+                </button>
+                <button
+                    class="px-2 py-1 rounded border border-darkborderc text-xs"
+                    class:text-textcolor={hotkey.shift}
+                    class:bg-selected={hotkey.shift}
+                    class:text-textcolor2={!hotkey.shift}
+                    onclick={() => {
+                        updateHotkey(index, { shift: !hotkey.shift });
+                    }}
+                >
+                    Shift
+                </button>
+                <button
+                    class="px-2 py-1 rounded border border-darkborderc text-xs"
+                    class:text-textcolor={hotkey.alt}
+                    class:bg-selected={hotkey.alt}
+                    class:text-textcolor2={!hotkey.alt}
+                    onclick={() => {
+                        updateHotkey(index, { alt: !hotkey.alt });
+                    }}
+                >
+                    Alt
+                </button>
+                <input
+                    value={hotkey.key === ' ' ? "SPACE" : hotkey.key.toLocaleUpperCase()}
+                    class="bg-bgcolor border border-darkborderc rounded px-2 py-1 text-xs text-center w-16"
+                    onkeydown={(e) => {
+                        e.preventDefault();
+                        updateHotkey(index, { key: e.key });
+                    }}
+                >
+            </div>
+        </div>
+    {/each}
+</div>

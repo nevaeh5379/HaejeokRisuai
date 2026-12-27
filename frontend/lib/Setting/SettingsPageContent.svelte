@@ -97,7 +97,7 @@
         $SettingsMenuIndex = 18;
       }}
     />
-  {:else if menuIndex === 15 && window.innerWidth >= 768}
+  {:else if menuIndex === 15}
     <HotkeySettings />
   {:else if menuIndex === 17}
     <StorageSettings />

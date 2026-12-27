@@ -23,7 +23,8 @@
 
     let containerRef: HTMLDivElement | undefined = $state();
     let indicatorStyle = $state('');
-    let mounted = $state(false);
+    let ready = $state(false);
+    let animate = $state(false);
 
     // Compute the active index from the current value
     let activeIndex = $derived(options.findIndex(opt => opt.value === value));
@@ -51,9 +52,10 @@
         void activeIndex;
         void tick().then(() => {
             updateIndicator();
-            if (!mounted) {
+            if (!ready && indicatorStyle) {
+                ready = true;
                 requestAnimationFrame(() => {
-                    mounted = true;
+                    animate = true;
                 });
             }
         });
@@ -72,7 +74,8 @@
     <!-- Sliding indicator -->
     <div
         class="segmented-indicator"
-        class:no-transition={!mounted}
+        class:no-transition={!animate}
+        class:opacity-0={!ready}
         style={indicatorStyle}
     ></div>
 

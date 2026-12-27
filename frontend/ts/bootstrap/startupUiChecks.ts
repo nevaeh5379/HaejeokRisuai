@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { alertError, alertMd, waitAlert } from "../gui/alert";
+import { startIosScrollRest } from "../gui/iosScrollRest";
+import { isTauri, isCapacitor } from "../core/platform";
 import * as m from "src/paraglide/messages";
 
 const errorTargetFieldSchema = z.object({
@@ -34,6 +36,17 @@ export function updateErrorHandling() {
   };
   window.addEventListener("error", errorHandler);
   window.addEventListener("unhandledrejection", rejectHandler);
+
+  if (
+    !isTauri &&
+    !isCapacitor &&
+    typeof navigator !== "undefined" &&
+    /iP(?:hone|ad|od)/.test(navigator.userAgent) &&
+    /Safari/i.test(navigator.userAgent) &&
+    !/CriOS|FxiOS|EdgiOS/i.test(navigator.userAgent)
+  ) {
+    startIosScrollRest();
+  }
 }
 
 /**

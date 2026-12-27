@@ -1897,6 +1897,10 @@ body {
     1px 1px 0 white;
 }
 
+html.risu-ios-rest {
+  min-height: calc(100% + 1px);
+}
+
 /* Leave WKWebView scrollbars untouched on macOS Tauri so WebKit can use
  * the system-native overlay scrollbar appearance and auto-hide behavior. */
 html:not(.tauri-macos-vibrancy)::-webkit-scrollbar,

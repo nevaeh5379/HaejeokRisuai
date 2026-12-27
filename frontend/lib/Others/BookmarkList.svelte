@@ -1,7 +1,7 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { SvelteMap, SvelteSet } from "svelte/reactivity";
-    import { XIcon, TrashIcon, PencilIcon, BookOpenCheckIcon, BookLockIcon, ArrowRightIcon } from "@lucide/svelte";
+    import { XIcon, TrashIcon, PencilIcon, BookOpenCheckIcon, BookLockIcon, ArrowRightIcon, ArrowUpDownIcon } from "@lucide/svelte";
     import Chat from "../ChatScreens/Chat.svelte";
     import { getCharImage } from "src/ts/character/image";
     import { getUserName, getUserIcon } from "src/ts/util/util";
@@ -133,6 +133,8 @@
         };
     });
 
+    let sortByMessageOrder = $state(true);
+
     const bookmarkedMessages = $derived.by(() => {
         const messages: BookmarkedMessage[] = [];
         if (!chara) return messages;
@@ -144,8 +146,22 @@
             const speaker = message.saying ? (speakerMap[message.saying] ?? null) : null;
             messages.push({ ...message, bookmarkName: entry.name, speaker });
         }
+        if (sortByMessageOrder) {
+            messages.sort((a, b) => a.originalIndex - b.originalIndex);
+        }
         return messages;
     });
+
+    /**
+     * Strips HTML tags from message text to build a readable fallback bookmark title.
+     * 메시지 텍스트에서 HTML 태그를 제거하여 읽기 쉬운 기본 북마크 제목을 만듭니다.
+     *
+     * @param raw - Raw message content. 원본 메시지 내용.
+     * @returns Plain-text preview string. 평문 미리보기 문자열.
+     */
+    function stripPreviewText(raw: string): string {
+        return raw.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    }
 
     let expandedBookmarks = $state<Set<string>>(new Set());
     let expandAll = $state(false);
@@ -247,6 +263,14 @@
         <div class="flex items-center text-textcolor mb-4">
             <h2 class="text-xl font-bold">{m.bookmarks()}</h2>
             <div class="ml-auto flex items-center gap-2">
+                <button
+                    class="text-textcolor2 hover:text-green-500 flex items-center gap-1 text-xs px-2 py-1 rounded border border-darkborderc"
+                    onclick={() => { sortByMessageOrder = !sortByMessageOrder; }}
+                    title={sortByMessageOrder ? m.sortByMessageOrder() : m.sortByAddedOrder()}
+                >
+                    <ArrowUpDownIcon size={14} />
+                    <span>{sortByMessageOrder ? m.sortByMessageOrder() : m.sortByAddedOrder()}</span>
+                </button>
                 <button 
                     class="text-textcolor2 hover:text-green-500" 
                     onclick={toggleExpandAll}
@@ -277,7 +301,10 @@
                             role="button"
                             tabindex="0"
                         >
-                            <span class="grow text-left truncate">{msg.bookmarkName || msg.data.substring(0, 30) + '...'}</span>
+                            <span class="grow text-left line-clamp-2 text-sm">
+                                <span class="text-textcolor2 mr-1.5 font-mono text-xs">#{msg.originalIndex + 1}</span>
+                                {msg.bookmarkName || stripPreviewText(msg.data)}
+                            </span>
                             <div class="shrink-0 flex items-center gap-2 ml-2">
                                 <button class="text-textcolor2 hover:text-blue-500" title={m.goToChat()} onclick={(e) => { e.stopPropagation(); goToChat(msg.originalIndex); }}>
                                     <ArrowRightIcon size={20} />
