@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir } from "node:fs/promises";
 import { after, test } from "node:test";
 import { z } from "zod";
+import { resetAndroidE2eAppData } from "./android-device";
 import {
-  ANDROID_E2E_APP_PACKAGE,
-  resetAndroidE2eAppData,
-} from "./android-device";
-import {
-  ANDROID_E2E_ARTIFACTS_DIR,
   ANDROID_E2E_CHROMEDRIVER_DIR,
+  applySqlToAndroidDb,
   createAndroidDriver,
+  waitForAppShell,
   waitForWebviewContext,
 } from "./android-session";
 import { getAndroidE2eTestTimeout } from "./appium-capabilities";
@@ -99,50 +95,6 @@ const RESILIENCE_COMBO_SEED_SQL = `
 `;
 
 let driver: WebdriverIO.Browser | undefined;
-
-/**
- * Runs an adb command scoped to `ANDROID_E2E_UDID` when configured.
- * `ANDROID_E2E_UDID`가 설정된 경우 해당 기기로 한정해 adb 명령을 실행함.
- */
-function runAdb(args: string[]): string {
-  const scopedArgs = process.env.ANDROID_E2E_UDID
-    ? ["-s", process.env.ANDROID_E2E_UDID, ...args]
-    : args;
-  return execFileSync("adb", scopedArgs, { encoding: "utf8" });
-}
-
-/**
- * Runs an adb command returning raw binary output.
- * 원시 바이너리 출력을 반환하는 adb 명령을 실행함.
- */
-function runAdbBuffer(args: string[]): Buffer {
-  const scopedArgs = process.env.ANDROID_E2E_UDID
-    ? ["-s", process.env.ANDROID_E2E_UDID, ...args]
-    : args;
-  return execFileSync("adb", scopedArgs, { maxBuffer: 64 * 1024 * 1024 });
-}
-
-/**
- * Waits for the E2E fixture character to render in the main app shell.
- * 메인 앱 셸에 E2E 픽스처 캐릭터가 렌더링될 때까지 기다림.
- */
-async function waitForAppShell(browser: WebdriverIO.Browser): Promise<void> {
-  await browser.waitUntil(
-    async () =>
-      Boolean(
-        await browser.execute(() =>
-          document.body.innerText.includes(
-            "Android E2E Module Rendering Character",
-          ),
-        ),
-      ),
-    {
-      timeout: 30_000,
-      interval: 500,
-      timeoutMsg: "App shell did not render fixture character",
-    },
-  );
-}
 
 /**
  * Waits for the first visible button matching any selector and clicks it.
@@ -260,97 +212,134 @@ async function waitForPluginSettingsSettled(
 }
 
 /**
- * Opens an uncommitted NativeSqlite transaction inside the Android WebView.
- * Android WebView 내부에서 커밋되지 않은 NativeSqlite 트랜잭션을 시작함.
+ * Invokes a `NativeSqlite` Capacitor plugin method via `Capacitor.nativePromise`.
+ * `Capacitor.nativePromise`를 통해 `NativeSqlite` Capacitor 플러그인 메서드를 호출함.
+ */
+async function callNativeSqlite(
+  browser: WebdriverIO.Browser,
+  method: "beginTransaction" | "rollbackTransaction",
+  options: { expectedRevision?: null; id?: string },
+): Promise<z.infer<typeof txOpenResultSchema>> {
+  const raw: unknown = await browser.execute(
+    async (
+      pluginMethod: "beginTransaction" | "rollbackTransaction",
+      pluginOptions: { expectedRevision?: null; id?: string },
+    ) => {
+      const readProp = (target: unknown, key: string): unknown => {
+        if (!target || typeof target !== "object") return undefined;
+        return Object.getOwnPropertyDescriptor(target, key)?.value;
+      };
+      const capacitor = readProp(globalThis, "Capacitor");
+      const nativePromise = readProp(capacitor, "nativePromise");
+      if (typeof nativePromise !== "function") {
+        return { ok: false, reason: "Capacitor.nativePromise missing" };
+      }
+      try {
+        const result: unknown = await Reflect.apply(nativePromise, capacitor, [
+          "NativeSqlite",
+          pluginMethod,
+          pluginOptions,
+        ]);
+        if (pluginMethod === "rollbackTransaction") {
+          return { ok: true };
+        }
+        const id = readProp(result, "id");
+        if (typeof id === "string") {
+          return { ok: true, id };
+        }
+        return { ok: false, id: undefined };
+      } catch (err: unknown) {
+        return { ok: false, reason: String(err) };
+      }
+    },
+    method,
+    options,
+  );
+  return txOpenResultSchema.parse(raw);
+}
+
+const ACTIVE_TRANSACTION_ERROR =
+  "A native SQLite transaction is already active";
+
+/**
+ * Opens an uncommitted NativeSqlite transaction inside the Android WebView,
+ * retrying briefly if the app's own background transaction is currently active.
+ * Android WebView 내부에서 커밋되지 않은 NativeSqlite 트랜잭션을 시작하며,
+ * 앱 자체의 백그라운드 트랜잭션이 활성 상태인 경우 잠시 재시도함.
  */
 async function openNativeSqliteTransaction(
   browser: WebdriverIO.Browser,
 ): Promise<z.infer<typeof txOpenResultSchema>> {
-  const raw: unknown = await browser.execute(async () => {
-    const readProp = (target: unknown, key: string): unknown => {
-      if (!target || typeof target !== "object") return undefined;
-      return Object.getOwnPropertyDescriptor(target, key)?.value;
-    };
-    const nativeSqlite = readProp(
-      readProp(readProp(globalThis, "Capacitor"), "Plugins"),
-      "NativeSqlite",
-    );
-    const beginFn = readProp(nativeSqlite, "beginTransaction");
-    if (typeof beginFn !== "function" || !nativeSqlite) {
-      return { ok: false, reason: "NativeSqlite.beginTransaction missing" };
-    }
-    try {
-      const result: unknown = await Reflect.apply(beginFn, nativeSqlite, [
-        { expectedRevision: null },
-      ]);
-      const id = readProp(result, "id");
-      return { ok: typeof id === "string", id: typeof id === "string" ? id : undefined };
-    } catch (err: unknown) {
-      return { ok: false, reason: String(err) };
-    }
-  });
-  return txOpenResultSchema.parse(raw);
+  let lastResult: z.infer<typeof txOpenResultSchema> = {
+    ok: false,
+    reason: "NativeSqlite.beginTransaction did not run",
+  };
+  await browser.waitUntil(
+    async () => {
+      lastResult = await callNativeSqlite(browser, "beginTransaction", {
+        expectedRevision: null,
+      });
+      if (lastResult.ok) {
+        return true;
+      }
+      return !lastResult.reason?.includes(ACTIVE_TRANSACTION_ERROR);
+    },
+    {
+      timeout: 15_000,
+      interval: 250,
+      timeoutMsg:
+        "Timed out waiting for active NativeSqlite transaction to finish",
+    },
+  );
+  return lastResult;
 }
 
 /**
- * Pulls the app SQLite database, executes `seedSql`, and pushes it back.
- * 앱 SQLite 데이터베이스를 가져와 `seedSql`을 실행한 뒤 다시 푸시함.
+ * Rolls back an active NativeSqlite transaction inside the Android WebView.
+ * Android WebView 내부에서 활성 NativeSqlite 트랜잭션을 롤백함.
  */
-async function applySqlToAndroidDb(seedSql: string): Promise<void> {
-  const localDb = join(ANDROID_E2E_ARTIFACTS_DIR, "tmp-plugin-e2e.db");
-  const sqlScript = join(ANDROID_E2E_ARTIFACTS_DIR, "tmp-plugin-e2e.sql");
-  await rm(localDb, { force: true });
-  await rm(`${localDb}-wal`, { force: true });
-  await rm(`${localDb}-shm`, { force: true });
+async function rollbackNativeSqliteTransaction(
+  browser: WebdriverIO.Browser,
+  id: string,
+): Promise<z.infer<typeof txOpenResultSchema>> {
+  return await callNativeSqlite(browser, "rollbackTransaction", { id });
+}
 
-  runAdb(["shell", "am", "force-stop", ANDROID_E2E_APP_PACKAGE]);
-
-  const dbBytes = runAdbBuffer([
-    "exec-out",
-    "run-as",
-    ANDROID_E2E_APP_PACKAGE,
-    "cat",
-    "databases/risuai-localSQLite.db",
-  ]);
-  await writeFile(localDb, dbBytes);
-
-  for (const suffix of ["-wal", "-shm"]) {
-    try {
-      const extra = runAdbBuffer([
-        "exec-out",
-        "run-as",
-        ANDROID_E2E_APP_PACKAGE,
-        "cat",
-        `databases/risuai-localSQLite.db${suffix}`,
-      ]);
-      if (
-        extra.length > 0 &&
-        !extra.toString("utf8").includes("No such file")
-      ) {
-        await writeFile(`${localDb}${suffix}`, extra);
-      }
-    } catch {
-      // Optional WAL/SHM sidecar files.
-    }
-  }
-
-  await writeFile(
-    sqlScript,
-    `PRAGMA wal_checkpoint(TRUNCATE);\nPRAGMA journal_mode=DELETE;\n${seedSql}\n`,
-    "utf8",
-  );
-  execFileSync("sqlite3", [localDb, `.read ${sqlScript}`], {
-    stdio: "inherit",
+/**
+ * Reloads the Capacitor WebView and waits until the new document finishes loading.
+ * Capacitor WebView를 새로고침하고 새 문서 로드가 완료될 때까지 기다림.
+ */
+async function reloadWebview(browser: WebdriverIO.Browser): Promise<void> {
+  await browser.execute(() => {
+    document.documentElement.dataset.e2eReloadMarker = "before";
   });
-
-  runAdb(["push", localDb, "/data/local/tmp/risuai-plugin-e2e.db"]);
-  runAdb([
-    "shell",
-    `run-as ${ANDROID_E2E_APP_PACKAGE} sh -c 'rm -f databases/risuai-localSQLite.db-wal databases/risuai-localSQLite.db-shm && cp /data/local/tmp/risuai-plugin-e2e.db databases/risuai-localSQLite.db'`,
-  ]);
-  runAdb(["shell", "rm", "-f", "/data/local/tmp/risuai-plugin-e2e.db"]);
-  await rm(localDb, { force: true });
-  await rm(sqlScript, { force: true });
+  try {
+    await browser.execute(() => {
+      location.reload();
+    });
+  } catch {
+    // Reloading can invalidate the execution context before execute returns.
+  }
+  await browser.waitUntil(
+    async () => {
+      try {
+        return Boolean(
+          await browser.execute(
+            () =>
+              document.documentElement.dataset.e2eReloadMarker !== "before" &&
+              document.readyState === "complete",
+          ),
+        );
+      } catch {
+        return false;
+      }
+    },
+    {
+      timeout: 30_000,
+      interval: 250,
+      timeoutMsg: "WebView did not finish reloading",
+    },
+  );
 }
 
 after(async () => {
@@ -372,9 +361,7 @@ test(
       const txOpened = await openNativeSqliteTransaction(driver);
       assert.equal(txOpened.ok, true, txOpened.reason);
 
-      await driver.execute(() => {
-        location.reload();
-      });
+      await reloadWebview(driver);
 
       await waitForAppShell(driver);
       const rawReload: unknown = await driver.execute(() => ({
@@ -386,6 +373,16 @@ test(
         reloadState.bodyText,
         /Android E2E Module Rendering Character/,
       );
+
+      const postReloadTx = await openNativeSqliteTransaction(driver);
+      assert.equal(postReloadTx.ok, true, postReloadTx.reason);
+      assert.ok(postReloadTx.id);
+      assert.notEqual(postReloadTx.id, txOpened.id);
+      const rolledBack = await rollbackNativeSqliteTransaction(
+        driver,
+        postReloadTx.id,
+      );
+      assert.equal(rolledBack.ok, true, rolledBack.reason);
     } finally {
       await driver.deleteSession();
       driver = undefined;

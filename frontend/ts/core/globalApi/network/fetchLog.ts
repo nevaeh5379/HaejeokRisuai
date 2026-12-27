@@ -157,10 +157,22 @@ export function pipeFetchLog(
   readableStream: ReadableStream<Uint8Array>,
 ) {
   const splited = readableStream.tee();
+  const logEntry = fetchLogs.at(fetchLogIndex);
 
   void (async () => {
-    const text = await new Response(splited[0]).text();
-    fetchLogs[fetchLogIndex].response = text;
+    try {
+      const text = await new Response(splited[0]).text();
+      if (logEntry) logEntry.response = text;
+    } catch (error) {
+      // Stream errors are already surfaced to the caller via splited[1];
+      // record the failure in the log entry without emitting an unhandled rejection.
+      // 스트림 오류는 splited[1]을 통해 호출자에게 이미 전달되므로,
+      // 처리되지 않은 거부 없이 로그 항목에만 실패를 기록함.
+      if (logEntry) {
+        logEntry.response = error instanceof Error ? error.message : `${error}`;
+        logEntry.success = false;
+      }
+    }
   })();
 
   return splited[1];

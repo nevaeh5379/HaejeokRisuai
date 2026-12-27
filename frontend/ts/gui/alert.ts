@@ -3,7 +3,15 @@ import { get, writable } from "svelte/store";
 import * as m from "src/paraglide/messages";
 import { z } from "zod";
 import { isCapacitor, isTauri, isNodeServer } from "src/ts/core/platform";
-import { CAPTURED_ALERT_STACK_MARKER } from "../util/sourcemap";
+import {
+  CAPTURED_ALERT_STACK_MARKER,
+  captureCallerStackFrames,
+  hasStackFrames,
+} from "../util/stackTrace";
+import {
+  redactNonFrameLines,
+  redactUrlsInErrorMessageLine,
+} from "../util/fetchDiagnostics";
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
 
 import { alertStore as alertStoreImported } from "../core/stores.svelte";
@@ -80,68 +88,6 @@ const cardExportResponseSchema = z.object({
   type2: z.string(),
 });
 
-const V8_FRAME_LINE_PATTERN = /^[ \t]*at[ \t]+\S/;
-const TRAILING_LINE_COL_PATTERN = /:\d+(?::\d+)?[ \t]*$/;
-
-/**
- * Checks whether a single stack line represents a V8 or Firefox/Safari stack frame.
- * 단일 스택 줄이 V8 또는 Firefox/Safari 스택 프레임인지 확인함.
- *
- * @param line - One line from an error stack trace. 오류 스택 트레이스의 한 줄.
- * @returns `true` if the line is a stack frame. 스택 프레임 줄이면 `true`.
- */
-function isStackFrameLine(line: string): boolean {
-  if (V8_FRAME_LINE_PATTERN.test(line)) return true;
-  const atIndex = line.indexOf("@");
-  if (atIndex < 0) return false;
-  // Reject URLs containing credentials like `https://user@host:8080` inside error messages.
-  if (line.slice(0, atIndex).includes("://")) return false;
-  const location = line.slice(atIndex + 1);
-  return location.length > 0 && TRAILING_LINE_COL_PATTERN.test(location);
-}
-
-/**
- * Checks whether a stack trace string contains at least one stack frame line.
- * 스택 트레이스 문자열에 스택 프레임 줄이 하나 이상 포함되어 있는지 확인함.
- *
- * @param stack - Raw stack trace string. 원본 스택 트레이스 문자열.
- * @returns `true` if at least one stack frame line exists. 스택 프레임 줄이 하나 이상 있으면 `true`.
- */
-function hasStackFrames(stack: string): boolean {
-  return stack.split("\n").some(isStackFrameLine);
-}
-
-/**
- * Captures caller frames using V8's `Error.captureStackTrace` when available
- * (resilient to minification) or positional frame skipping as a fallback.
- * 가능하면 난독화에 안전한 V8 `Error.captureStackTrace`를 사용하고,
- * 그렇지 않으면 위치 기반 프레임 건너뛰기로 호출자 스택 프레임을 수집함.
- *
- * @param omitAbove - Entry function above which frames should be omitted in V8. V8에서 그 위 프레임을 제외할 진입 함수.
- * @param skipInternalFrames - Fixed number of internal helper frames to drop when `Error.captureStackTrace` is unavailable. `Error.captureStackTrace`가 없을 때 제거할 내부 헬퍼 프레임 수.
- * @returns Caller stack frame lines, or an empty array if unavailable. 호출자 스택 프레임 줄 배열, 없으면 빈 배열.
- */
-function captureCallerStackFrames(
-  omitAbove: (...args: never[]) => unknown,
-  skipInternalFrames: number,
-): string[] {
-  if (typeof Error.captureStackTrace === "function") {
-    const holder: { stack?: string } = {};
-    Error.captureStackTrace(holder, omitAbove);
-    if (!holder.stack) return [];
-    return holder.stack
-      .split("\n")
-      .filter((line) => isStackFrameLine(line));
-  }
-
-  const captured = new Error().stack;
-  if (!captured) return [];
-  const frameLines = captured
-    .split("\n")
-    .filter((line) => isStackFrameLine(line));
-  return frameLines.slice(skipInternalFrames);
-}
-
 /**
  * Ensures an Error stack trace includes caller frames when the runtime omitted them
  * (for example, Chromium/WebView `TypeError: Failed to fetch`).
@@ -213,12 +159,10 @@ export function resolveErrorText(
   } else {
     try {
       if (msg instanceof Error) {
-        stackTrace = ensureStackTraceHasFrames(
-          msg,
-          omitAbove,
-          skipInternalFrames,
+        stackTrace = redactNonFrameLines(
+          ensureStackTraceHasFrames(msg, omitAbove, skipInternalFrames),
         );
-        text = msg.message;
+        text = redactUrlsInErrorMessageLine(msg.message);
       } else {
         text = String(JSON.stringify(msg));
       }

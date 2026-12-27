@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as m from "src/paraglide/messages";
 import {
   CAPTURED_ALERT_STACK_MARKER,
+  CAPTURED_FETCH_STACK_MARKER,
   translateStackTrace,
 } from "../../frontend/ts/util/sourcemap";
 import {
@@ -55,18 +56,52 @@ describe("translateStackTrace", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response("Not Found", { status: 404, statusText: "Not Found" }),
     );
+    for (const marker of [
+      CAPTURED_ALERT_STACK_MARKER,
+      `${CAPTURED_FETCH_STACK_MARKER} GET https://example.com`,
+    ]) {
+      const stack = [
+        "TypeError: Failed to fetch",
+        marker,
+        "    at rejectHandler (https://localhost/assets/index-abc.js:1:42)",
+      ].join("\n");
+
+      const result = await translateStackTrace(stack);
+
+      expect(result).toEqual({
+        stackTrace: stack,
+        status: "not-applicable",
+      });
+    }
+  });
+});
+
+describe("translateStackTrace fetch markers", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("returns failed when original bundled frames precede a fetch marker and ignores marker lines during map collection", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("Not Found", { status: 404, statusText: "Not Found" }),
+    );
     const stack = [
       "TypeError: Failed to fetch",
-      CAPTURED_ALERT_STACK_MARKER,
-      "    at rejectHandler (https://localhost/assets/index-abc.js:1:42)",
+      "    at realCaller (https://localhost/assets/app-abc.js:12:3)",
+      `${CAPTURED_FETCH_STACK_MARKER} GET https://example.com/fake.js:1:2`,
     ].join("\n");
 
     const result = await translateStackTrace(stack);
 
     expect(result).toEqual({
       stackTrace: stack,
-      status: "not-applicable",
+      status: "failed",
     });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe(
+      "https://localhost/assets/app-abc.js.map",
+    );
   });
 });
 
@@ -150,13 +185,18 @@ describe("resolveErrorText", () => {
 });
 
 describe("resolveErrorText edge cases", () => {
-  it("does not misclassify URL credentials with @host:port as a stack frame", () => {
-    const err = new TypeError("Failed to fetch https://user@host:8080");
-    err.stack = "TypeError: Failed to fetch https://user@host:8080";
+  it("does not misclassify URL credentials with @host:port as a stack frame and redacts them from alert text", () => {
+    const err = new TypeError("Failed to fetch https://user:secret@host:8080/path?key=1");
+    err.stack = "TypeError: Failed to fetch https://user:secret@host:8080/path?key=1";
 
     const resolved = resolveErrorText(err);
 
     expect(resolved.stackTrace).toContain(CAPTURED_ALERT_STACK_MARKER);
+    expect(resolved.stackTrace).not.toContain("secret");
+    expect(resolved.stackTrace).not.toContain("key=1");
+    expect(resolved.text).toBe("Failed to fetch https://host:8080");
+    expect(resolved.text).not.toContain("secret");
+    expect(resolved.text).not.toContain("key=1");
   });
 });
 
