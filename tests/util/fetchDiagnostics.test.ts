@@ -144,20 +144,16 @@ describe("createInstrumentedFetch stack attachment", () => {
     };
     const instrumented = createInstrumentedFetch(baseFetch);
 
+    const expectedStack = [
+      "TypeError: Failed to load https://example.org",
+      "    at existingFrame (https://localhost/assets/app.js:12:3)",
+      `${CAPTURED_FETCH_STACK_MARKER} GET https://api.example.com`,
+    ].join("\n");
+
     await expect(
       instrumented("https://api.example.com/v1/chat?token=SECRET"),
     ).rejects.toSatisfy((error: unknown) => {
-      if (!(error instanceof Error) || !error.stack) return false;
-      return (
-        error.stack.includes("https://example.org") &&
-        error.stack.includes(
-          "existingFrame (https://localhost/assets/app.js:12:3)",
-        ) &&
-        error.stack.includes(
-          `${CAPTURED_FETCH_STACK_MARKER} GET https://api.example.com`,
-        ) &&
-        !error.stack.includes("SECRET")
-      );
+      return error instanceof Error && error.stack === expectedStack;
     });
   });
 });
