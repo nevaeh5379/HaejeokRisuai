@@ -91,13 +91,14 @@ async function buildPluginV2Argument(
 
 async function invokePluginProvider(
   arg: RequestDataArgumentExtended,
-  config: Awaited<ReturnType<typeof readPluginConfig>>,
   v2Function: PluginProviderFunction | undefined,
+  readConfig: () => Promise<Awaited<ReturnType<typeof readPluginConfig>>>,
 ): Promise<PluginResult | undefined> {
   if (v2Function) {
     const pluginArgument = await buildPluginV2Argument(arg);
     return await v2Function(pluginArgument, arg.abortSignal);
   }
+  const config = await readConfig();
   return await pluginProcess({
     bias: arg.biasString ?? [],
     prompt_chat: arg.formated,
@@ -155,14 +156,10 @@ export async function requestPlugin(
 ): Promise<requestDataResponse> {
   const isV3Model = arg.aiModel.startsWith("pluginmodel:::");
   const responseModel = isV3Model ? arg.aiModel : "custom";
-  let currentPluginProvider = "";
+  let currentPluginProvider = isV3Model
+    ? arg.aiModel.replace("pluginmodel:::", "")
+    : "";
   try {
-    const config = await readPluginConfig();
-    currentPluginProvider = config.currentPluginProvider;
-    const model = isV3Model
-      ? arg.aiModel.replace("pluginmodel:::", "")
-      : currentPluginProvider;
-
     if (arg.previewBody) {
       return {
         type: "success",
@@ -172,8 +169,19 @@ export async function requestPlugin(
       };
     }
 
-    const v2Function = pluginV2.providers.get(model);
-    const d = await invokePluginProvider(arg, config, v2Function);
+    let cachedConfig:
+      | Awaited<ReturnType<typeof readPluginConfig>>
+      | undefined;
+    const loadConfig = async () => {
+      cachedConfig ??= await readPluginConfig();
+      return cachedConfig;
+    };
+    if (!isV3Model) {
+      currentPluginProvider = (await loadConfig()).currentPluginProvider;
+    }
+
+    const v2Function = pluginV2.providers.get(currentPluginProvider);
+    const d = await invokePluginProvider(arg, v2Function, loadConfig);
     return await formatPluginResponse(d, responseModel);
   } catch (error) {
     console.error(error);

@@ -452,14 +452,22 @@
       await tick();
       chatsInstance?.scrollToLatestMessage();
     }
-    await preLoadChat({ full: true });
-    messagesQuery.refresh();
     const activeChat = currentChatSession;
     if (!activeChat) return;
-    const [activePersonaName, fullMessages] = await Promise.all([
+    const [activePersonaName, hydrated] = await Promise.all([
       loadActivePersona().then((persona) => persona?.name ?? "User"),
-      loadFullMessagesIfPaged(activeChat.id, currentChat, hasOlderMessages),
+      preLoadChat({ full: true }),
     ]);
+    if (hydrated?.restored) {
+      messagesQuery.refresh();
+    }
+    const fullMessages = hydrated
+      ? hydrated.messages
+      : await loadFullMessagesIfPaged(
+          activeChat.id,
+          currentChat,
+          hasOlderMessages,
+        );
     const result = await prepareSendPayload({
       messageInput,
       fileInput,

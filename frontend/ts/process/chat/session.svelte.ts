@@ -39,8 +39,7 @@ import { v4 } from "uuid";
 import { selectGroupGenerationOrder } from "@risuai/chat-core/group.ts";
 import { risuChatParser } from "../scripts/scripts";
 import { getModuleToggles } from "../modules/modules";
-import { pluginV2 } from "../../plugins/plugins.svelte";
-import { preLoadChat } from "../coldstorage/coldstorage.svelte";
+import { restoreColdStorageForChat } from "../coldstorage/coldstorage.svelte";
 import { setChatProcessStage } from "./runtimeState";
 import {
   connectionOpen,
@@ -405,24 +404,22 @@ async function loadSelectedChat(options: PrepareChatSessionOptions) {
   const chatId = activeSelection.chatId;
   if (!characterId || !chatId) return null;
 
-  const room = await loadRoom(sql, characterId);
-  if (!room) return null;
+  const [room, selectedChar, chatList, chatFields, rawMessages] =
+    await Promise.all([
+      loadRoom(sql, characterId),
+      findCharacterIndexbyId(characterId),
+      sql.chat.list(characterId),
+      sql.chat.read(chatId, ...CHAT_READ_KEYS).catch(() => null),
+      sql.message.list(chatId, { mode: "full" }).catch(() => null),
+    ]);
+  if (!room || !chatFields || !rawMessages) return null;
 
-  const selectedChar = await findCharacterIndexbyId(characterId);
   options.errorContext.selectedChar = selectedChar;
   touchInteraction(sql, room, characterId);
-  const chatList = await sql.chat.list(characterId);
   const selectedChat = chatList.findIndex((item) => item.id === chatId);
   if (selectedChat === -1) return null;
   options.errorContext.selectedChat = selectedChat;
-  await preLoadChat({
-    full: true,
-    generation: pluginV2.chatOutput.size === 0,
-  });
-  const [chatFields, messages] = await Promise.all([
-    sql.chat.read(chatId, ...CHAT_READ_KEYS),
-    sql.message.list(chatId, { mode: "full" }),
-  ]);
+  const { messages } = await restoreColdStorageForChat(chatId, rawMessages, sql);
   for (const message of messages) {
     message.chatId ??= v4();
   }

@@ -29,6 +29,7 @@ import type { ModelModeExtended } from "./shared";
 import { getModules } from "../modules/modules";
 import { resolveModuleRequestRules } from "../modules/moduleRequestRules";
 import { captureModuleRequest } from "../modules/moduleRequestCapture";
+import type { RisuModule } from "../../../../shared/protocol/domain/modules.ts";
 
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
@@ -81,6 +82,56 @@ const triggerChatSchema = z.object({
 });
 
 const triggerChatListSchema = z.array(triggerChatSchema);
+
+const requestTriggerCandidateSchema = z.looseObject({
+  type: z.string().optional(),
+  effect: z.array(z.unknown()).optional(),
+});
+
+/**
+ * Checks whether a raw trigger entry is a runnable `request` trigger.
+ * 원시 트리거 항목이 실행 가능한 `request` 트리거인지 확인함.
+ *
+ * @param raw - Raw trigger entry from character or module storage. 캐릭터 또는 모듈 저장소의 원시 트리거 항목.
+ * @returns True when the entry declares a `request` trigger with effects. 이펙트가 있는 `request` 트리거이면 true.
+ */
+function isRequestTriggerEntry(raw: unknown): boolean {
+  let value: unknown = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return false;
+    }
+  }
+  const parsed = requestTriggerCandidateSchema.safeParse(value);
+  return (
+    parsed.success &&
+    parsed.data.type === "request" &&
+    (parsed.data.effect?.length ?? 0) > 0
+  );
+}
+
+/**
+ * Checks whether the character or active modules define any `request` trigger.
+ * 캐릭터 또는 활성 모듈에 `request` 트리거가 정의되어 있는지 확인함.
+ *
+ * @param char - Target character fields. 대상 캐릭터 필드.
+ * @param modules - Active modules for this request. 이 요청의 활성 모듈 목록.
+ * @returns True when at least one `request` trigger exists. 하나 이상의 `request` 트리거가 있으면 true.
+ */
+function hasRunnableRequestTrigger(
+  char: CharacterFields | character | undefined,
+  modules: readonly RisuModule[],
+): boolean {
+  if (!char) return false;
+  if (char.triggerscript.some((entry) => isRequestTriggerEntry(entry))) {
+    return true;
+  }
+  return modules.some((mod) =>
+    Boolean(mod.trigger?.some((entry) => isRequestTriggerEntry(entry))),
+  );
+}
 
 /**
  * Loads all persisted fields of a character directly from SQL storage.
@@ -307,24 +358,6 @@ async function loadRequestChatIfNeeded(options: {
   );
 }
 
-async function loadRuleModules(options: {
-  useModuleRules: boolean;
-  requestCharacter: CharacterFields | character | undefined;
-  arg: requestDataArgument;
-  requestChat: Pick<ChatFields, "id" | "modules" | "bindedPersona"> | undefined;
-}): Promise<RuleModuleSnapshot[]> {
-  const { useModuleRules, requestCharacter, arg, requestChat } = options;
-  if (!useModuleRules || !requestCharacter) return [];
-  if (arg.triggerTarget && !requestChat) return [];
-  const modules = await getModules(requestCharacter, undefined, requestChat);
-  return modules.map((module) => ({
-    id: module.id,
-    name: module.name,
-    subModel: module.subModel,
-    subModelRequestRules: safeStructuredClone(module.subModelRequestRules),
-  }));
-}
-
 function cloneAndUnescapeFormated(formated: OpenAIChat[]): OpenAIChat[] {
   return safeStructuredClone(formated).map((message) => {
     message.content = risuUnescape(message.content);
@@ -370,6 +403,7 @@ async function runRequestTrigger(
   arg: requestDataArgument,
   currentChar: CharacterFields | character | undefined,
   triggerChat: Awaited<ReturnType<typeof loadChatViewById>> | undefined,
+  preloadedModules: RisuModule[],
 ): Promise<void> {
   if (!currentChar || !triggerChat) return;
   try {
@@ -379,6 +413,7 @@ async function runRequestTrigger(
       target: arg.triggerTarget,
       displayMode: true,
       displayData: JSON.stringify(arg.formated),
+      preloadedModules,
     });
     arg.formated = parseTriggerFormated(
       triggerResult?.displayData,
@@ -396,6 +431,8 @@ type ChatAttemptOptions = {
   abortSignal?: AbortSignal;
   sql: ISqlStorage;
   requestCharacter: CharacterFields | character | undefined;
+  hasRequestTrigger: boolean;
+  activeModules: RisuModule[];
   useModuleRules: boolean;
   ruleModules: RuleModuleSnapshot[];
   tools: NonNullable<requestDataArgument["tools"]>;
@@ -444,12 +481,19 @@ async function executeChatAttempt(
 ): Promise<requestDataResponse> {
   const { arg, model, abortSignal, sql, tools } = options;
   await applyBeforeRequestPlugins(arg, model);
-  const triggerChat = await resolveTriggerChat(
-    activeSelection.chatId ?? undefined,
-    arg,
-    sql,
-  );
-  await runRequestTrigger(arg, options.requestCharacter, triggerChat);
+  if (options.hasRequestTrigger) {
+    const triggerChat = await resolveTriggerChat(
+      activeSelection.chatId ?? undefined,
+      arg,
+      sql,
+    );
+    await runRequestTrigger(
+      arg,
+      options.requestCharacter,
+      triggerChat,
+      options.activeModules,
+    );
+  }
 
   const selectedModel = resolveAndCaptureModuleDecision(options);
   const response = await requestChatDataMain(
@@ -469,6 +513,52 @@ type PreparedChatExecution = {
   originalFormated: OpenAIChat[];
 };
 
+/**
+ * Builds rule module snapshots when submodel module rules apply to the request.
+ * 서브모델 모듈 규칙이 적용될 때 규칙 모듈 스냅샷 목록을 생성함.
+ *
+ * @param options - Rule-matching eligibility flags and loaded modules. 규칙 적용 여부 및 로드된 모듈 목록.
+ * @returns Module rule snapshots, or an empty array when disabled. 모듈 규칙 스냅샷 배열.
+ */
+function buildRuleModuleSnapshots(options: {
+  useModuleRules: boolean;
+  hasCharacter: boolean;
+  hasTargetMismatch: boolean;
+  activeModules: readonly RisuModule[];
+}): RuleModuleSnapshot[] {
+  if (!options.useModuleRules || !options.hasCharacter || options.hasTargetMismatch) {
+    return [];
+  }
+  return options.activeModules.map((module) => ({
+    id: module.id,
+    name: module.name,
+    subModel: module.subModel,
+    subModelRequestRules: safeStructuredClone(module.subModelRequestRules),
+  }));
+}
+
+/**
+ * Determines whether module submodel routing rules apply to this request.
+ * 이 요청에 모듈 서브모델 라우팅 규칙이 적용되는지 판단함.
+ *
+ * @param enableModuleSubModel - Global setting flag. 전역 설정 플래그.
+ * @param arg - Chat request arguments. 채팅 요청 인자.
+ * @param model - Target model mode. 대상 모델 모드.
+ * @returns True when module rules should be evaluated. 모듈 규칙을 평가해야 하면 true.
+ */
+function shouldUseModuleRules(
+  enableModuleSubModel: boolean,
+  arg: requestDataArgument,
+  model: ModelModeExtended,
+): boolean {
+  return (
+    enableModuleSubModel &&
+    !arg.moduleSandboxOwnerId &&
+    !arg.moduleSandboxGroupId &&
+    (model === "submodel" || model === "otherAx")
+  );
+}
+
 async function loadChatRuntime(
   arg: requestDataArgument,
   model: ModelModeExtended,
@@ -482,26 +572,36 @@ async function loadChatRuntime(
     selectedChaId,
     sql,
   );
-  const useModuleRules =
-    enableModuleSubModel &&
-    !arg.moduleSandboxOwnerId &&
-    !arg.moduleSandboxGroupId &&
-    (model === "submodel" || model === "otherAx");
+  const useModuleRules = shouldUseModuleRules(enableModuleSubModel, arg, model);
   const requestChat = await loadRequestChatIfNeeded({
-    useModuleRules,
+    useModuleRules: useModuleRules || Boolean(requestCharacter),
     requestCharacter,
     selectedChatId,
     arg,
     sql,
   });
-  const ruleModules = await loadRuleModules({
+  const activeModules = requestCharacter
+    ? await getModules(requestCharacter, undefined, requestChat)
+    : [];
+  const ruleModules = buildRuleModuleSnapshots({
     useModuleRules,
-    requestCharacter,
-    arg,
-    requestChat,
+    hasCharacter: Boolean(requestCharacter),
+    hasTargetMismatch: Boolean(arg.triggerTarget) && !requestChat,
+    activeModules,
   });
+  const hasRequestTrigger = hasRunnableRequestTrigger(
+    requestCharacter,
+    activeModules,
+  );
   const tools = arg.tools ?? (await getTools(toMcpCharacter(requestCharacter)));
-  return { requestCharacter, useModuleRules, ruleModules, tools };
+  return {
+    requestCharacter,
+    hasRequestTrigger,
+    activeModules,
+    useModuleRules,
+    ruleModules,
+    tools,
+  };
 }
 
 async function prepareChatExecution(
@@ -545,6 +645,8 @@ async function prepareChatExecution(
     abortSignal,
     sql,
     requestCharacter: runtime.requestCharacter,
+    hasRequestTrigger: runtime.hasRequestTrigger,
+    activeModules: runtime.activeModules,
     useModuleRules: runtime.useModuleRules,
     ruleModules: runtime.ruleModules,
     tools: runtime.tools,

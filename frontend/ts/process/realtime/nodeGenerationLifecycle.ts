@@ -6,6 +6,21 @@ type GenerationLifecycleState = "started" | "finished" | "failed" | "aborted";
 
 const activeLifecycles = new Map<string, string>();
 const failedLifecycles = new Set<string>();
+const pendingStartPublishes = new Map<string, Promise<void>>();
+
+/**
+ * Waits for an in-flight `started` lifecycle publish for the given id to settle
+ * so terminal states (`finished`, `failed`, `aborted`) are always delivered after it.
+ * 종료 상태(`finished`, `failed`, `aborted`)가 항상 `started` 이후에 전달되도록
+ * 진행 중인 `started` 발행이 마무리될 때까지 기다림.
+ *
+ * @param lifecycleId - Generation lifecycle identifier. 생성 생명주기 식별자.
+ */
+async function waitForPendingStart(lifecycleId: string): Promise<void> {
+  const pending = pendingStartPublishes.get(lifecycleId);
+  if (!pending) return;
+  await pending;
+}
 
 export function getActiveNodeGenerationLifecycleId(
   chatId: string,
@@ -73,15 +88,30 @@ async function publishState(
   }
 }
 
-export async function beginNodeGenerationLifecycle(
+export function beginNodeGenerationLifecycle(
   chatId: string,
   signal?: AbortSignal,
 ): Promise<string | null> {
-  if (!chatId || !getRealtimeApiClient()) return null;
+  if (!chatId || !getRealtimeApiClient()) return Promise.resolve(null);
   const lifecycleId = createLifecycleId();
   activeLifecycles.set(chatId, lifecycleId);
-  await publishState(chatId, lifecycleId, "started", undefined, signal);
-  return lifecycleId;
+  // Publish `started` in the background so chat preparation does not block on
+  // a realtime HTTP round-trip; terminal events wait on `pendingStartPublishes`.
+  // 실시간 HTTP 왕복이 채팅 준비를 막지 않도록 `started`는 백그라운드로 발행하고,
+  // 종료 이벤트는 `pendingStartPublishes`를 기다려 순서를 보장함.
+  const publishPromise = publishState(
+    chatId,
+    lifecycleId,
+    "started",
+    undefined,
+    signal,
+  ).finally(() => {
+    if (pendingStartPublishes.get(lifecycleId) === publishPromise) {
+      pendingStartPublishes.delete(lifecycleId);
+    }
+  });
+  pendingStartPublishes.set(lifecycleId, publishPromise);
+  return Promise.resolve(lifecycleId);
 }
 
 export function reportNodeGenerationFailure(
@@ -93,7 +123,9 @@ export function reportNodeGenerationFailure(
   if (!lifecycleId || failedLifecycles.has(lifecycleId)) return;
   failedLifecycles.add(lifecycleId);
   const message = error instanceof Error ? error.message : String(error);
-  void publishState(chatId, lifecycleId, "failed", message);
+  void waitForPendingStart(lifecycleId).then(() =>
+    publishState(chatId, lifecycleId, "failed", message),
+  );
 }
 
 export async function endNodeGenerationLifecycle(
@@ -106,6 +138,7 @@ export async function endNodeGenerationLifecycle(
     activeLifecycles.delete(chatId);
   }
 
+  await waitForPendingStart(lifecycleId);
   if (failedLifecycles.delete(lifecycleId)) return;
   await publishState(chatId, lifecycleId, aborted ? "aborted" : "finished");
 }
