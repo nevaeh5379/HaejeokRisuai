@@ -18,9 +18,10 @@ function hasManifest(release: Release, name: Manifest): boolean {
 }
 
 async function request(path: string): Promise<Response> {
-  const response = await fetch(releasesUrl + path, {
-    signal: AbortSignal.timeout(15000),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(async () => controller.abort(), 15000);
+  const response = await fetch(releasesUrl + path, {signal: controller.signal}).finally(() => clearTimeout(timer));
+
   if (!response.ok && !(path === "/latest" && response.status === 404)) {
     throw new Error(`GitHub release lookup failed (HTTP ${response.status})`);
   }
