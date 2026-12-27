@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
+  import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
   import * as m from "src/paraglide/messages";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -8,9 +10,11 @@
   import {
     createMemorySettingsDefaults,
     memorySettingKeys,
+    type MemorySettingKey,
     type MemorySettingsState,
   } from "./OtherBotSettingsHelpers";
 
+  const DEBOUNCE_MS = 500;
   const defaultMemorySettings = createMemorySettingsDefaults();
   const settingsQuery = createSqlQuery({
     query: async () => {
@@ -19,82 +23,141 @@
       return sql.setting.getMany(memorySettingKeys);
     },
   });
-  const settingsValues = $derived({
+
+  let pendingOverrides = $state<Partial<MemorySettingsState>>({});
+  const pendingTimers = new SvelteMap<MemorySettingKey, ReturnType<typeof setTimeout>>();
+  const pendingWriters = new SvelteMap<MemorySettingKey, () => Promise<void>>();
+  const settledKeys = new SvelteSet<MemorySettingKey>();
+  let writeQueue: Promise<void> = Promise.resolve();
+
+  const settings = $derived<MemorySettingsState>({
     ...defaultMemorySettings,
     ...(settingsQuery.data ?? {}),
-  });
-  let appSettings = $state<MemorySettingsState>(createMemorySettingsDefaults());
-  let lastSettingsSnapshot = "";
-  let previousSettingsSnapshot: MemorySettingsState | null = null;
-  let pendingSettingsWrites = 0;
-  let settingsWriteQueue: Promise<void> = Promise.resolve();
-
-  $effect(() => {
-    if (settingsQuery.data == null) return;
-    if (pendingSettingsWrites > 0) return;
-    const incoming = $state.snapshot(settingsValues);
-    const serialized = JSON.stringify(incoming);
-    if (serialized === lastSettingsSnapshot) return;
-    appSettings = incoming;
-    lastSettingsSnapshot = serialized;
-    previousSettingsSnapshot = structuredClone(incoming);
+    ...pendingOverrides,
   });
 
   $effect(() => {
     if (settingsQuery.data == null) return;
-    const snapshot = $state.snapshot(appSettings);
-    const serialized = JSON.stringify(snapshot);
-    if (serialized === lastSettingsSnapshot) return;
-    const previous = previousSettingsSnapshot;
-    lastSettingsSnapshot = serialized;
-    previousSettingsSnapshot = snapshot;
-    if (!previous) return;
-    const changedKeys = memorySettingKeys.filter(
-      (key) => JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key]),
-    );
-    if (changedKeys.length === 0) return;
-    pendingSettingsWrites += 1;
-    const runWrite = async (): Promise<void> => {
-      const sql = await getSqlStorage();
-      await batchStorageNotifications(async () => {
-        for (const key of changedKeys) {
-          await sql.setting.set(key, snapshot[key]);
-        }
-      });
-    };
-    settingsWriteQueue = settingsWriteQueue
-      .then(runWrite, runWrite)
-      .finally(() => {
-        pendingSettingsWrites -= 1;
-      });
-  });
-
-  // HypaV3 ratio clamping
-  $effect(() => {
-    const settings = appSettings.hypaV3Presets.at(appSettings.hypaV3PresetId)?.settings;
-    if (!settings) return;
-    const currentValue = settings.similarMemoryRatio;
-    if (!currentValue) return;
     untrack(() => {
-      const newValue = Math.min(currentValue, 1);
-      settings.similarMemoryRatio = newValue;
-      if (newValue + settings.recentMemoryRatio > 1) {
-        settings.recentMemoryRatio = 1 - newValue;
+      if (settledKeys.size === 0) return;
+      for (const key of settledKeys) {
+        delete pendingOverrides[key];
       }
+      settledKeys.clear();
     });
   });
 
-  $effect(() => {
-    const settings = appSettings.hypaV3Presets.at(appSettings.hypaV3PresetId)?.settings;
-    if (!settings) return;
-    const currentValue = settings.recentMemoryRatio;
-    if (!currentValue) return;
-    untrack(() => {
-      const newValue = Math.min(currentValue, 1);
-      settings.recentMemoryRatio = newValue;
-      if (newValue + settings.similarMemoryRatio > 1) {
-        settings.similarMemoryRatio = 1 - newValue;
+  /**
+   * Serializes asynchronous setting writes without letting a prior failure block subsequent saves.
+   * 이전 실패가 후속 저장을 막지 않도록 비동기 설정 쓰기를 직렬화함.
+   *
+   * @param run - Async write task to enqueue. 큐에 넣을 비동기 쓰기 작업.
+   */
+  function enqueueWrite(run: () => Promise<void>): void {
+    writeQueue = writeQueue.then(run, run);
+  }
+
+  /**
+   * Cancels any scheduled debounce timer and pending writer for a setting key.
+   * 특정 설정 키에 예약된 디바운스 타이머와 대기 쓰기를 취소함.
+   *
+   * @param key - Memory setting key to clear. 정리할 장기 기억 설정 키.
+   */
+  function clearPendingKey(key: MemorySettingKey): void {
+    const existingTimer = pendingTimers.get(key);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+      pendingTimers.delete(key);
+    }
+    pendingWriters.delete(key);
+    settledKeys.delete(key);
+  }
+
+  /**
+   * Updates a single memory setting key with optional immediate persistence or 500ms debounce.
+   * 단일 장기 기억 설정 키를 즉시 저장 또는 500ms 디바운스로 갱신함.
+   *
+   * @param key - Setting key to update. 갱신할 설정 키.
+   * @param value - Next value for the key. 키의 새 값.
+   * @param immediate - When `true`, writes right away instead of debouncing. `true`이면 디바운스 없이 즉시 저장함.
+   */
+  function updateSetting<K extends MemorySettingKey>(
+    key: K,
+    value: SettingFields[K],
+    immediate = false,
+  ): void {
+    clearPendingKey(key);
+    pendingOverrides[key] = value;
+
+    const write = async (): Promise<void> => {
+      const sql = await getSqlStorage();
+      await sql.setting.set(key, value);
+      if (pendingOverrides[key] === value) {
+        settledKeys.add(key);
       }
+    };
+
+    if (immediate) {
+      enqueueWrite(write);
+      return;
+    }
+
+    pendingWriters.set(key, write);
+    const timer = setTimeout(() => {
+      pendingTimers.delete(key);
+      const pending = pendingWriters.get(key);
+      if (!pending) return;
+      pendingWriters.delete(key);
+      enqueueWrite(pending);
+    }, DEBOUNCE_MS);
+    pendingTimers.set(key, timer);
+  }
+
+  /**
+   * Applies multiple memory setting updates atomically in a single storage notification batch.
+   * 여러 장기 기억 설정 갱신을 단일 저장소 알림 배치로 묶어 적용함.
+   *
+   * @param apply - Callback invoking `set` for each changed key. 변경된 각 키에 대해 `set`을 호출하는 콜백.
+   */
+  function updateSettingsBatch(
+    apply: (set: <K extends MemorySettingKey>(key: K, value: SettingFields[K]) => void) => void,
+  ): void {
+    const writers: Array<() => Promise<void>> = [];
+    apply((key, value) => {
+      clearPendingKey(key);
+      pendingOverrides[key] = value;
+      writers.push(async () => {
+        const sql = await getSqlStorage();
+        await sql.setting.set(key, value);
+        if (pendingOverrides[key] === value) {
+          settledKeys.add(key);
+        }
+      });
+    });
+    if (writers.length === 0) return;
+    enqueueWrite(async () => {
+      await batchStorageNotifications(async () => {
+        for (const write of writers) {
+          await write();
+        }
+      });
+    });
+  }
+
+  onDestroy(() => {
+    for (const timer of pendingTimers.values()) {
+      clearTimeout(timer);
+    }
+    pendingTimers.clear();
+    if (pendingWriters.size === 0) return;
+    const writers = [...pendingWriters.values()];
+    pendingWriters.clear();
+    enqueueWrite(async () => {
+      await batchStorageNotifications(async () => {
+        for (const write of writers) {
+          await write();
+        }
+      });
     });
   });
 </script>
@@ -103,4 +166,9 @@
   <h2 class="text-2xl font-bold">{m.longTermMemory()}</h2>
 </div>
 
-<OtherBotSettingsMemory {appSettings} disabled={true} />
+<OtherBotSettingsMemory
+  {settings}
+  disabled={true}
+  {updateSetting}
+  {updateSettingsBatch}
+/>
