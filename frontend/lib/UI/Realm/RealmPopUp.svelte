@@ -1,7 +1,7 @@
 <script lang="ts">
     import { BanIcon, BookIcon, FlagIcon, ImageIcon, PaperclipIcon, SmileIcon } from "@lucide/svelte";
     import * as m from "src/paraglide/messages";
-    import { alertConfirm, alertInput, alertNormal } from "src/ts/gui/alert";
+    import { alertConfirm, alertError, alertInput, alertNormal } from "src/ts/gui/alert";
     import { hubURL } from "src/ts/realm/hub";
     import { type hubType } from "src/ts/realm/hubCatalog";
     import { downloadRisuHub, getRealmInfo } from "src/ts/character/cards/hub";
@@ -143,14 +143,18 @@
                 const conf = await alertConfirm('Report this character?')
                 if(conf){
                     const report = await alertInput('Write a report text that would be sent to the admin (for copywrite issues, use email)')
-                    const da = await fetch(hubURL + '/hub/report', {
-                        method: "POST",
-                        body: JSON.stringify({
-                            id: data.id,
-                            report: report
+                    try {
+                        const da = await fetch(hubURL + '/hub/report', {
+                            method: "POST",
+                            body: JSON.stringify({
+                                id: data.id,
+                                report: report
+                            })
                         })
-                    })
-                    alertNormal(await da.text())
+                        alertNormal(await da.text())
+                    } catch (error) {
+                        void alertError(error)
+                    }
                 }
             })}>
                 <FlagIcon />

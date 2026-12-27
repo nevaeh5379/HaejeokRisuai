@@ -92,6 +92,7 @@ export function releaseScriptingExecutionContext(
   engineState.sandboxGroupId = undefined;
   engineState.sandboxInstanceId = undefined;
   engineState.sandboxModuleIds = undefined;
+  engineState.preloadedModuleLoreSources = undefined;
 }
 
 /**

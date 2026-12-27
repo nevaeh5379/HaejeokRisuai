@@ -525,26 +525,35 @@ async function tokenizeGoogleCloud(text: string) {
   const cachedCount = googleCloudTokenizedCache.get(cacheKey);
   if (cachedCount !== undefined) return new Uint32Array(cachedCount);
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model.internalID}:countTokens?key=${google?.accessToken}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
+  let res: Response;
+  try {
+    res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model.internalID}:countTokens?key=${google?.accessToken}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: text,
+                },
+              ],
+            },
+          ],
+        }),
       },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              {
-                text: text,
-              },
-            ],
-          },
-        ],
-      }),
-    },
-  );
+    );
+  } catch (error) {
+    console.warn(
+      "[Tokenizer] Google Cloud countTokens fetch failed; falling back to local gemma tokenizer:",
+      error,
+    );
+    return await tokenizeWebTokenizers(text, "gemma");
+  }
 
   if (res.status !== 200) return await tokenizeWebTokenizers(text, "gemma");
 
@@ -634,15 +643,15 @@ async function tikJS(text: string, model = "cl100k_base") {
 async function tokenizeWebTokenizers(text: string, target: WebTokenizerTarget) {
   return queueWebTokenizer(async () => {
     if (target !== tokenizersTarget || !tokenizersTokenizer) {
-      tokenizersTokenizer?.dispose();
-      tokenizersTokenizer = null;
       const webTokenizer = await import("@mlc-ai/web-tokenizers");
       const source = webTokenizerSources[target];
       const buffer = await (await fetch(source.path)).arrayBuffer();
-      tokenizersTokenizer =
+      const nextTokenizer =
         source.loader === "json"
           ? await webTokenizer.Tokenizer.fromJSON(buffer)
           : await webTokenizer.Tokenizer.fromSentencePiece(buffer);
+      tokenizersTokenizer?.dispose();
+      tokenizersTokenizer = nextTokenizer;
       tokenizersTarget = target;
     }
     return tokenizersTokenizer.encode(text);

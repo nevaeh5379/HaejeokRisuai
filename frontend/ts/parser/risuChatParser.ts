@@ -29,6 +29,7 @@ import {
   currentParserModuleLorebooks,
   currentParserModules,
   currentParserPersonaPrompt,
+  currentParserCustomModels,
   currentParserPreset,
   currentParserUserName,
   overrideParserContext,
@@ -108,7 +109,8 @@ function getFrontendCbsEngine(): CbsEngine {
     getModuleLorebooks: (): readonly CbsLoreBook[] =>
       currentParserModuleLorebooks(),
     getSelectedCharID: () => get(selectedCharID),
-    getModelInfo: (model) => getModelInfo(model),
+    getModelInfo: (model) =>
+      getModelInfo(model, { customModels: currentParserCustomModels() }),
     callInternalFunction: () => "",
     getTriggerId: () => get(CurrentTriggerIdStore),
     getScreenWidth: () =>

@@ -18,21 +18,31 @@
     });
     const supporterListSchema = z.array(supporterSchema);
 
-    async function loadSupporters() {
+    async function loadSupporters(): Promise<supporters | null> {
+        let bodyText: string;
+        try {
+            const supp = await fetch("https://sv.risuai.xyz/patreon/list");
+            if (!supp.ok) {
+                console.warn("Failed to load supporters list:", supp.status);
+                return null;
+            }
+            bodyText = await supp.text();
+        } catch (error) {
+            console.warn("Failed to load supporters list:", error);
+            return null;
+        }
 
-        const supp = await fetch("https://sv.risuai.xyz/patreon/list")
-
-        const payload: unknown = await supp.json()
-        const list = supporterListSchema.parse(payload)
-        const thanks:supporters = {
+        const payload: unknown = JSON.parse(bodyText);
+        const list = supporterListSchema.parse(payload);
+        const thanks: supporters = {
             //random names
             I: list.filter((v) => v.amount < 5).map((v) => v.name),
             II: list.filter((v) => v.amount >= 5 && v.amount < 10).map((v) => v.name),
             III: list.filter((v) => v.amount >= 10 && v.amount < 20).map((v) => v.name),
             IV: list.filter((v) => v.amount >= 20 && v.amount < 50).map((v) => v.name),
             V: list.filter((v) => v.amount >= 50).map((v) => v.name),
-        }
-        return thanks
+        };
+        return thanks;
     }
 </script>
 
@@ -59,6 +69,9 @@
     <span>Loading...</span>
 
 {:then supporter}
+    {#if supporter === null}
+        <span class="mt-4 text-sm text-textcolor2">{m.errors_networkFetch()}</span>
+    {:else}
     <h3 class="text-xl font-bold mt-4">Supporter V</h3>
     <div class="flex w-full max-w-full flex-wrap gap-2"> 
         {#each supporter.V as support, index (`${index}-${support}`)}
@@ -112,6 +125,7 @@
             </div>
         {/each}
     </div>
+    {/if}
 {/await}
 
 

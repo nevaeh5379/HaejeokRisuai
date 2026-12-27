@@ -63,7 +63,6 @@ onStorageChanged("character", () => {
 });
 onStorageChanged("chat", () => {
   activeChatQueryCache.invalidatePrefix("chat:");
-  messagesQueryCache.invalidatePrefix("chat:");
   userPersonaQueryCache.invalidatePrefix("chat:");
 });
 onStorageChanged("message", () => {
@@ -125,7 +124,7 @@ export function messagesSqlCache(
     key: () => `${activeSelection.chatId ?? ""}:${getWindowKey()}`,
     tags: () => {
       const chatId = activeSelection.chatId ?? "";
-      return [`chat:${chatId}`, `message:${chatId}`, `branch:${chatId}`];
+      return [`message:${chatId}`, `branch:${chatId}`];
     },
   };
 }

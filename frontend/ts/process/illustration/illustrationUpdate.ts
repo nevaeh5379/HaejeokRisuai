@@ -23,6 +23,83 @@ export interface ResolvedIllustrationTarget {
   chat: IllustrationChat;
 }
 
+/**
+ * Lightweight character illustration settings paired with chat existence check.
+ * 채팅 존재 여부 확인과 함께 조회한 경량 캐릭터 삽화 설정.
+ */
+export interface ResolvedIllustrationChar {
+  illustration: CharacterFields["illustration"];
+}
+
+/**
+ * Single located message along with its chat's active branch identifier.
+ * 채팅의 활성 브랜치 식별자와 함께 찾은 단일 메시지.
+ */
+export interface LocatedTargetMessage {
+  message: Message;
+  activeBranchId: string | undefined;
+}
+
+const TARGET_MESSAGE_PAGE_SIZE = 50;
+
+/**
+ * Reads only the character's illustration configuration and verifies the target
+ * chat exists without loading any messages.
+ * 메시지를 전혀 불러오지 않고 캐릭터의 삽화 설정과 대상 채팅의 존재 여부만 조회함.
+ *
+ * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스.
+ * @param target - Character and chat identifiers. 캐릭터 및 채팅 식별자.
+ * @returns Character illustration settings, or null for groups or missing targets. 캐릭터 삽화 설정, 그룹이거나 대상이 없으면 null.
+ */
+export async function resolveTargetIllustrationSettings(
+  storage: SqlStorage,
+  target: Pick<IllustrationTarget, "characterId" | "chatId">,
+): Promise<ResolvedIllustrationChar | null> {
+  const [char, chat] = await Promise.all([
+    storage.character
+      .read(target.characterId, "illustration")
+      .catch(() => null),
+    storage.chat.read(target.chatId, "id").catch(() => null),
+  ]);
+  if (!char || !chat) return null;
+  return { illustration: char.illustration };
+}
+
+/**
+ * Locates a single target message via bounded `message.page` reads instead of
+ * hydrating the entire conversation with `message.list`.
+ * `message.list`로 전체 대화를 적재하는 대신 제한된 `message.page` 조회로
+ * 단일 대상 메시지를 찾음.
+ *
+ * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스.
+ * @param target - Character, chat, and message identifiers. 캐릭터·채팅·메시지 식별자.
+ * @returns Located message and active branch ID, or null if absent. 찾은 메시지와 활성 브랜치 ID, 없으면 null.
+ */
+export async function readTargetMessage(
+  storage: SqlStorage,
+  target: Pick<IllustrationTarget, "characterId" | "chatId" | "messageId">,
+): Promise<LocatedTargetMessage | null> {
+  const [char, chat] = await Promise.all([
+    storage.character.read(target.characterId, "name").catch(() => null),
+    storage.chat.read(target.chatId, "activeBranchId").catch(() => null),
+  ]);
+  if (!char || !chat) return null;
+  let before: number | undefined;
+  for (;;) {
+    const page = await storage.message.page(
+      target.chatId,
+      before,
+      TARGET_MESSAGE_PAGE_SIZE,
+    );
+    const found = page.messages.find((entry) => entry.chatId === target.messageId);
+    if (found) {
+      return { message: found, activeBranchId: chat.activeBranchId };
+    }
+    if (!page.hasMore || page.offset <= 0) return null;
+    before = page.offset;
+  }
+}
+
 interface UpdateValidation {
   target: IllustrationTarget;
   latest: ResolvedIllustrationTarget | null;

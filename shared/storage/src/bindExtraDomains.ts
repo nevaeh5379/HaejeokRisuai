@@ -1,7 +1,4 @@
-import type {
-  IPluginStorage,
-  ISqlStorage,
-} from "../../../shared/storage/src/sqlStorage.ts";
+import type { IPluginStorage, ISqlStorage } from "./sqlStorage.ts";
 
 /**
  * Wraps `ISqlStorage["authorNote"]` as a plain own-property object so object
@@ -72,6 +69,7 @@ export function bindPluginDomain(domain: IPluginStorage): IPluginStorage {
     },
     load: (pluginId) => domain.load(pluginId),
     loadAll: (options) => domain.loadAll(options),
+    loadAllWithScripts: (options) => domain.loadAllWithScripts(options),
     upsert: (plugin) => domain.upsert(plugin),
     upsertMany: (plugins) => domain.upsertMany(plugins),
     delete: (pluginId) => domain.delete(pluginId),

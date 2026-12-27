@@ -86,7 +86,9 @@ export class BulkWriteAccumulator {
     this.totalReceived += chunk.length;
     let offset = 0;
     while (offset < this.pending.length) {
-      offset += await this.processPacket(offset);
+      const consumed = await this.processPacket(offset);
+      if (consumed === 0) break;
+      offset += consumed;
     }
     this.pending =
       offset === this.pending.length
@@ -279,7 +281,8 @@ export class BulkWriteAccumulator {
         });
       })
       .catch((error: unknown) => {
-        if (error instanceof Error) this.finalizationError ??= error;
+        this.finalizationError ??=
+          error instanceof Error ? error : new Error(String(error));
       })
       .finally(() => {
         this.pendingFinalizations.delete(finalize);

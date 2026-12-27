@@ -44,7 +44,10 @@ export const CHAT_SETTINGS_KEYS = [
   "guiHTML",
   "roundIcons",
   "streamingDisplayOptimizationMode",
+  "customModels",
 ] as const;
+
+const EMPTY_CUSTOM_MODELS: SettingFields["customModels"] = [];
 
 /** Default values for settings not yet hydrated from SQL storage. */
 /** 아직 SQL 저장소에서 불러오지 않은 설정의 기본값. */
@@ -68,6 +71,7 @@ export const CHAT_SETTINGS_DEFAULTS = {
   theme: "default",
   guiHTML: "",
   roundIcons: false,
+  customModels: EMPTY_CUSTOM_MODELS,
 };
 
 /** Union of setting keys required by the chat message component. */

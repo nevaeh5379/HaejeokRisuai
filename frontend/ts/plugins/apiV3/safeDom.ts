@@ -105,6 +105,35 @@ function normalizeStyleProperty(property: string): string {
   return /^(webkit|moz|ms|o)-/.test(kebab) ? `-${kebab}` : kebab;
 }
 
+/**
+ * Invokes a plugin DOM or MutationObserver callback and isolates any returned
+ * Promise rejection so plugin callback failures do not leak into the global
+ * `unhandledrejection` handler and flood the app with error modals.
+ * 플러그인 DOM 또는 MutationObserver 콜백을 호출하고 반환된 Promise 거부를
+ * 격리하여 플러그인 콜백 실패가 전역 `unhandledrejection` 핸들러로 새어
+ * 앱에 오류 모달을 띄우지 않도록 함.
+ *
+ * @param callback - Plugin callback function to invoke. 호출할 플러그인 콜백 함수.
+ * @param arg - Argument passed to the callback. 콜백에 전달할 인자.
+ * @param context - Diagnostic label describing the callback source. 콜백 출처를 설명하는 진단 라벨.
+ */
+function invokePluginDomCallback<T>(
+  callback: (arg: T) => unknown,
+  arg: T,
+  context: string,
+): void {
+  try {
+    const result = callback(arg);
+    if (result instanceof Promise) {
+      void result.catch((error: unknown) => {
+        console.error(`[Plugin ${context}] Unhandled callback rejection:`, error);
+      });
+    }
+  } catch (error) {
+    console.error(`[Plugin ${context}] Callback threw synchronously:`, error);
+  }
+}
+
 class SafeElement {
   #element: HTMLElement;
   #eventTarget: EventTarget; // Differs from #element for SafeDocument
@@ -332,7 +361,11 @@ class SafeElement {
         this.#trackListener(
           type,
           (event: Event) => {
-            listener(trimPluginEvent(event));
+            invokePluginDomCallback(
+              listener,
+              trimPluginEvent(event),
+              `event:${type}`,
+            );
           },
           realOptions,
         ),
@@ -348,7 +381,11 @@ class SafeElement {
             // cryptographic sampling and the modulo/scaling bias CodeQL warns about.
             const delay = Math.floor(Math.random() * 100); // 0-99 ms
             setTimeout(() => {
-              listener(trimPluginEvent(event));
+              invokePluginDomCallback(
+                listener,
+                trimPluginEvent(event),
+                `event:${type}`,
+              );
             }, delay);
           },
           realOptions,
@@ -512,7 +549,7 @@ export class SafeMutationObserver {
         );
       }
 
-      callback(safeClassed);
+      invokePluginDomCallback(callback, safeClassed, "MutationObserver");
     });
   }
 

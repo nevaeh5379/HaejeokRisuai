@@ -8,7 +8,6 @@ import { v4 } from "uuid";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import {
-  loadAllPluginSnapshots,
   loadCharacterSnapshot,
   loadChatSnapshot,
   saveCharacterSnapshot,
@@ -16,7 +15,11 @@ import {
 } from "../../legacyStorageBridge";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { batchStorageNotifications } from "src/ts/storage/sql/storageEvents.svelte";
-import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
+import { loadPluginRecords } from "./pluginRecords";
+import type {
+  PresetFields,
+  PresetUpdate,
+} from "@risuai/protocol/domain/preset.ts";
 import { changeUserPersona } from "src/ts/character/persona";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin.ts";
@@ -27,13 +30,15 @@ import type {
   PluginScript,
   PluginStorageValue,
 } from "@risuai/protocol/domain/pluginTypes.ts";
-import type { PersonaFields } from "@risuai/protocol/domain/persona.ts";
+import {
+  PERSONA_DATA_KEYS,
+  type PersonaFields,
+} from "@risuai/protocol/domain/persona.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import {
   toLegacyCharacterSnapshot,
   toLegacyChatSnapshot,
   toLegacyPersona,
-  toLegacyPlugin,
   fromLegacyCharacter,
   type LegacyCharacter,
 } from "../../legacyObjects";
@@ -59,20 +64,22 @@ const personaCollectionSync = new PersonaCollectionSync();
 
 type SnapshotTarget = number | string;
 
-async function loadActivePersonaFromStorage(
+/**
+ * Loads every persona in position order with all legacy-visible fields.
+ * 위치 순으로 모든 페르소나를 레거시에 노출되는 모든 필드와 함께 불러옴.
+ *
+ * @param storage - SQL storage instance. SQL 저장소 인스턴스.
+ * @returns All persona records. 전체 페르소나 레코드.
+ */
+async function listPersonaSnapshots(
   storage: ISqlStorage,
-): Promise<PersonaFields | null> {
-  const active = await storage.persona.active.get();
-  if (active) return active.get();
-  const first = await storage.persona.list(
-    { offset: 0, limit: 1 },
-    "name",
-    "icon",
-    "personaPrompt",
-    "note",
-    "largePortrait",
+): Promise<PersonaFields[]> {
+  const count = await storage.persona.count();
+  if (count === 0) return [];
+  return await storage.persona.list(
+    { offset: 0, limit: count },
+    ...PERSONA_DATA_KEYS,
   );
-  return first[0] ?? null;
 }
 
 async function readActivePresetField<K extends keyof PresetFields>(
@@ -169,20 +176,6 @@ export async function savePluginCharacters(
   });
   await characterCollectionSync.syncAll(values);
 }
-export async function loadPluginRecords(): Promise<RisuPlugin[]> {
-  logger.debug("loading plugin records");
-  const fromSnapshot = await loadAllPluginSnapshots();
-  if (fromSnapshot) return fromSnapshot;
-
-  const storage = await getSqlStorage();
-  const plugins = await storage.plugin.loadAll();
-  return await Promise.all(
-    plugins.map(async (plugin) => {
-      const loaded = await storage.plugin.script.load(plugin.id);
-      return toLegacyPlugin(plugin, loaded?.script ?? "");
-    }),
-  );
-}
 /**
  * Loads every installed module as a legacy object straight from SQL storage.
  * The plugin database keeps its historical "all modules" semantics even though
@@ -276,7 +269,9 @@ export async function getPluginCharacter(): Promise<
   if (!chaId) return undefined;
   return (await loadPluginCharacter(chaId)) ?? undefined;
 }
-export async function setPluginCharacter(value: LegacyCharacter): Promise<void> {
+export async function setPluginCharacter(
+  value: LegacyCharacter,
+): Promise<void> {
   logger.debug("setting current plugin character");
   const chaId = activeSelection.chaId;
   if (!chaId) return;
@@ -427,10 +422,7 @@ function parseSettingDatabaseKey(key: string): SettingDatabaseKey | null {
  * @returns Special key, or `null`. 특수 키이거나 `null`.
  */
 type SpecialDatabaseKey =
-  | "enabledModules"
-  | "personas"
-  | "selectedPersona"
-  | "pluginCustomStorage";
+  "enabledModules" | "personas" | "selectedPersona" | "pluginCustomStorage";
 
 function parseSpecialDatabaseKey(key: string): SpecialDatabaseKey | null {
   switch (key) {
@@ -504,12 +496,13 @@ async function readSpecialDatabaseEntry(
     case "enabledModules":
       return { enabledModules: (await storage.setting.get(key)) ?? [] };
     case "personas": {
-      const active = await loadActivePersonaFromStorage(storage);
-      return { personas: active ? [toLegacyPersona(active)] : [] };
+      const personas = await listPersonaSnapshots(storage);
+      return { personas: personas.map((persona) => toLegacyPersona(persona)) };
     }
     case "selectedPersona": {
-      const active = await loadActivePersonaFromStorage(storage);
-      return { selectedPersona: active?.position ?? 0 };
+      const active = await storage.persona.active.get();
+      if (!active) return { selectedPersona: 0 };
+      return { selectedPersona: (await active.get()).position };
     }
     case "pluginCustomStorage":
       return { pluginCustomStorage: await loadPluginCustomStorageMap(storage) };
@@ -643,7 +636,11 @@ async function applyPresetDatabaseField(
 ): Promise<void> {
   switch (key) {
     case "moduleIntergration":
-      await setPresetFieldIfDefined("moduleIntergration", value.moduleIntergration, storage);
+      await setPresetFieldIfDefined(
+        "moduleIntergration",
+        value.moduleIntergration,
+        storage,
+      );
       break;
     case "temperature":
       await setPresetFieldIfDefined("temperature", value.temperature, storage);
@@ -655,16 +652,32 @@ async function applyPresetDatabaseField(
       await setPresetFieldIfDefined("maxResponse", value.maxResponse, storage);
       break;
     case "frequencyPenalty":
-      await setPresetFieldIfDefined("frequencyPenalty", value.frequencyPenalty, storage);
+      await setPresetFieldIfDefined(
+        "frequencyPenalty",
+        value.frequencyPenalty,
+        storage,
+      );
       break;
     case "PresensePenalty":
-      await setPresetFieldIfDefined("PresensePenalty", value.PresensePenalty, storage);
+      await setPresetFieldIfDefined(
+        "PresensePenalty",
+        value.PresensePenalty,
+        storage,
+      );
       break;
     case "seperateModelsForAxModels":
-      await setPresetFieldIfDefined("seperateModelsForAxModels", value.seperateModelsForAxModels, storage);
+      await setPresetFieldIfDefined(
+        "seperateModelsForAxModels",
+        value.seperateModelsForAxModels,
+        storage,
+      );
       break;
     case "seperateModels":
-      await setPresetFieldIfDefined("seperateModels", value.seperateModels, storage);
+      await setPresetFieldIfDefined(
+        "seperateModels",
+        value.seperateModels,
+        storage,
+      );
       break;
   }
 }
@@ -705,15 +718,25 @@ async function applySettingDatabaseField(
       await setSettingFieldIfDefined("guiHTML", value.guiHTML, storage);
       break;
     case "colorSchemeName":
-      await setSettingFieldIfDefined("colorSchemeName", value.colorSchemeName, storage);
+      await setSettingFieldIfDefined(
+        "colorSchemeName",
+        value.colorSchemeName,
+        storage,
+      );
       break;
     case "characterOrder":
-      await setSettingFieldIfDefined("characterOrder", value.characterOrder, storage);
+      await setSettingFieldIfDefined(
+        "characterOrder",
+        value.characterOrder,
+        storage,
+      );
       break;
   }
 }
 
-async function applyCharactersDatabaseField(value: PluginDatabase): Promise<void> {
+async function applyCharactersDatabaseField(
+  value: PluginDatabase,
+): Promise<void> {
   const characters = value.characters;
   if (!Array.isArray(characters)) {
     throw new TypeError("Plugin database characters must be an array");
@@ -775,7 +798,9 @@ async function applyPluginsDatabaseField(
  *
  * @param value - Plugin database payload. 플러그인 데이터베이스 페이로드.
  */
-async function applyPersonasDatabaseField(value: PluginDatabase): Promise<void> {
+async function applyPersonasDatabaseField(
+  value: PluginDatabase,
+): Promise<void> {
   const personas = value.personas;
   if (!Array.isArray(personas)) {
     throw new TypeError("Plugin database personas must be an array");

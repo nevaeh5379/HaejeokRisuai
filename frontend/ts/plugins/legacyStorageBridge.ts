@@ -20,7 +20,6 @@ import { InFlightGroup } from "src/ts/storage/sql/inFlight";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { onStorageChanged } from "src/ts/storage/sql/storageEvents.svelte";
 import type { Database } from "@risuai/protocol/domain/legacy/database";
-import type { RisuPlugin } from "@risuai/protocol/domain/legacy/plugin";
 import {
   fromLegacyChat,
   toLegacyCharacter,
@@ -227,26 +226,6 @@ export async function loadAllCharacterSnapshots(
     return structuredClone(db.characters);
   }
   return [];
-}
-
-/**
- * Loads every plugin record (with scripts) in legacy format using the shared
- * single-RPC `exportSnapshot()` cache.
- * 공유 단일 RPC `exportSnapshot()` 캐시를 사용해 모든 플러그인(스크립트 포함)을
- * 레거시 형식으로 불러옴.
- *
- * @param storage - Optional SQL storage instance. 선택적 SQL 저장소 인스턴스.
- * @returns Cloned legacy plugin array, or null when snapshot is unavailable. 복제된 레거시 플러그인 배열이거나, 스냅샷이 없으면 null.
- */
-export async function loadAllPluginSnapshots(
-  storage?: ISqlStorage,
-): Promise<RisuPlugin[] | null> {
-  logger.debug("loading All Plugin Snapshots....");
-  const db = await loadLegacyDatabaseSnapshot(storage);
-  if (db && Array.isArray(db.plugins)) {
-    return structuredClone(db.plugins);
-  }
-  return null;
 }
 
 export type SnapshotTarget = number | string;

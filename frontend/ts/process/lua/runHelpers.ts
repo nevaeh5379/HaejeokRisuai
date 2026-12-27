@@ -14,6 +14,8 @@ import {
   getLuaFactory,
 } from "./engine";
 import { createScriptingApiContext, loadChatFields } from "./helpers";
+import { getModuleLorebooksWithSource } from "../modules/modules";
+import { resolveModuleOverrideIds } from "./functions/lorebook/getLoreBooksMain";
 import { luaCodeWrapper } from "./wrapper";
 import { registerScriptingApis } from "./functions";
 import type {
@@ -143,6 +145,14 @@ export async function prepareExecutionState(
   engineState.sandboxGroupId = arg.sandboxGroupId;
   engineState.sandboxInstanceId = arg.sandboxInstanceId;
   engineState.sandboxModuleIds = arg.sandboxModuleIds;
+  engineState.preloadedModuleLoreSources =
+    char && char.type !== "group"
+      ? await getModuleLorebooksWithSource(
+          char,
+          resolveModuleOverrideIds(engineState),
+          chat,
+        )
+      : [];
 }
 
 /**

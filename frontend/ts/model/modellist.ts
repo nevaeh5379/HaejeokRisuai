@@ -464,7 +464,7 @@ function findXCusttomModelInfo(
   id: string,
   context?: ModelInfoContext,
 ): LLMModel | undefined {
-  const customModels = context?.customModels || [];
+  const customModels = context?.customModels ?? [];
   const found = customModels.find((model) => model.id === id);
   if (!found) return undefined;
   return {

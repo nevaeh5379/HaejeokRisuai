@@ -5,6 +5,7 @@ import { sqliteNow } from "../kysely/sqlHelpers.ts";
 import type { PluginLoadOptions } from "../../../shared/protocol/domain/pluginStorage.ts";
 import type {
   PluginMetadata,
+  PluginRecordWithScript,
   PluginScript,
   PluginStorageValue,
 } from "../../../shared/protocol/domain/pluginTypes.ts";
@@ -266,6 +267,41 @@ export async function loadAllPlugins(
     [...records],
     values,
   );
+}
+
+/**
+ * Loads all plugin metadata records together with their scripts inside a single
+ * transaction so metadata and script pairs always come from one consistent snapshot.
+ * 단일 트랜잭션 안에서 모든 플러그인 메타데이터와 스크립트를 함께 로드하여
+ * 메타데이터와 스크립트 쌍이 항상 동일한 일관 스냅샷에서 나오도록 보장한다.
+ *
+ * @param db - Kysely database instance. Kysely 데이터베이스 인스턴스.
+ * @param options - Optional filter options (`enabledOnly`). 선택적 필터 옵션(`enabledOnly`).
+ * @returns Ordered plugin metadata and script pairs. 정렬된 플러그인 메타데이터·스크립트 쌍 목록.
+ */
+export async function loadAllPluginsWithScripts(
+  db: Kysely<PostgresDatabase>,
+  options?: PluginLoadOptions,
+): Promise<PluginRecordWithScript[]> {
+  return db.transaction().execute(async (trx) => {
+    const plugins = await loadAllPlugins(trx, options);
+    if (plugins.length === 0) return [];
+    const scriptByPluginId = new Map<string, string>();
+    for (const chunk of chunkIds(plugins.map((p) => p.id), "sqlite")) {
+      const rows = await trx
+        .selectFrom("system.plugin_scripts")
+        .select(["plugin_id", "script"])
+        .where("plugin_id", "in", chunk)
+        .execute();
+      for (const row of rows) {
+        scriptByPluginId.set(row.plugin_id, decodeScript(row.script));
+      }
+    }
+    return plugins.map((metadata) => ({
+      metadata,
+      script: scriptByPluginId.get(metadata.id) ?? "",
+    }));
+  });
 }
 
 async function replacePluginValueRows(

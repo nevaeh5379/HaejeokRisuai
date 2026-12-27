@@ -8,7 +8,7 @@
     PowerOffIcon,
   } from "@lucide/svelte";
   import * as m from "src/paraglide/messages";
-  import { alertConfirm, alertMd, alertSelect } from "src/ts/gui/alert";
+  import { alertConfirm, alertError, alertMd, alertSelect } from "src/ts/gui/alert";
   import { TriangleAlert } from "@lucide/svelte";
 
   import { hotReloading } from "src/ts/core/stores.svelte";
@@ -35,17 +35,24 @@
   let plugins = $state<PluginMetadata[]>([]);
   let isLoading = $state(true);
   let loadFailed = $state(false);
+  let loadRequestId = 0;
 
   async function loadPluginSettings() {
+    const requestId = ++loadRequestId;
     isLoading = true;
     loadFailed = false;
     try {
       const storage = await getSqlStorage();
-      plugins = await storage.plugin.loadAll();
+      const loaded = await storage.plugin.loadAll();
+      if (requestId !== loadRequestId) return;
+      plugins = loaded;
     } catch {
+      if (requestId !== loadRequestId) return;
       loadFailed = true;
     } finally {
-      isLoading = false;
+      if (requestId === loadRequestId) {
+        isLoading = false;
+      }
     }
   }
 
@@ -188,8 +195,8 @@
           </button>
         {/if}
 
-        {#if plugin.customLink}
-          {#each plugin.customLink as link (link.link)}
+        {#if Array.isArray(plugin.customLink)}
+          {#each plugin.customLink as link, linkIndex (`${linkIndex}:${link.link}`)}
             {#if typeof link.link === "string" && (link.link.startsWith("http://") || link.link.startsWith("https://"))}
               <a
                 href={link.link}
@@ -319,8 +326,8 @@
                   bind:value={() => readRealArgString(plugins[i], arg), (value: string) => { writeRealArgString(plugins[i], arg, value); }}
                   onchange={() => void savePluginArg(plugins[i])}
                 >
-                  {#each plugin.arguments[arg] as a (a)}
-                    <OptionInput value={a}>a</OptionInput>
+                  {#each plugin.arguments[arg] as a, optIndex (`${optIndex}:${a}`)}
+                    <OptionInput value={a}>{a}</OptionInput>
                   {/each}
                 </SelectInput>
               {:else if plugin.arguments[arg] === "string"}
@@ -331,7 +338,7 @@
                     placeholder={meta.placeholder}
                   />
                 {:else if meta?.radio}
-                  {#each meta.radio.split(",") as radioOption (radioOption)}
+                  {#each meta.radio.split(",") as radioOption, radioIndex (`${radioIndex}:${radioOption}`)}
                     <CheckInput
                       check={plugins[i].realArg[arg] ===
                         radioOption.split("|").at(-1)}
@@ -367,7 +374,7 @@
                       : meta.checkbox}
                   />
                 {:else if meta?.radio}
-                  {#each meta.radio.split(",") as radioOption (radioOption)}
+                  {#each meta.radio.split(",") as radioOption, radioIndex (`${radioIndex}:${radioOption}`)}
                     <CheckInput
                       check={plugins[i].realArg[arg] ===
                         parseInt(radioOption.split("|").at(-1) ?? "", 10)}
@@ -423,16 +430,20 @@
             await hotReloadPluginFiles();
             break;
           case 1: {
-            const response = await fetch("/plugin_start.7z");
-            if (!response.ok) {
-              throw new Error(
-                `Failed to load plugin template (${response.status})`,
+            try {
+              const response = await fetch("/plugin_start.7z");
+              if (!response.ok) {
+                throw new Error(
+                  `Failed to load plugin template (${response.status})`,
+                );
+              }
+              await downloadFile(
+                "plugin_starter.7z",
+                await response.arrayBuffer(),
               );
+            } catch (error) {
+              void alertError(error);
             }
-            await downloadFile(
-              "plugin_starter.7z",
-              await response.arrayBuffer(),
-            );
             break;
           }
         }

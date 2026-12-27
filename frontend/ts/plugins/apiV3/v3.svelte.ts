@@ -890,9 +890,13 @@ function buildChannelApis(context: ApiBuilderContext) {
   };
 }
 
-const makeRisuaiAPIV3 = (iframe: HTMLIFrameElement, plugin: PluginMetadata) => {
+const makeRisuaiAPIV3 = (
+  iframe: HTMLIFrameElement,
+  plugin: PluginMetadata,
+  initialScriptHash?: Promise<string>,
+) => {
   const services = createPluginServices();
-  let scriptHash: Promise<string> | undefined;
+  let scriptHash: Promise<string> | undefined = initialScriptHash;
   const getPluginScriptHash = () =>
     (scriptHash ??= loadPluginScript(plugin.id).then(({ script }) =>
       createPluginScriptHashGetter(script, hasher)(),
@@ -971,7 +975,14 @@ export async function loadV3Plugins(plugins: PluginMetadata[]) {
     // CrashGuard: record which plugin is about to load so a renderer
     // death mid-load can blame it (Android only; no-op elsewhere).
     await crashGuard?.setLoading(plugin.name);
-    await executePluginV3(plugin);
+    try {
+      await executePluginV3(plugin);
+    } catch (error) {
+      logger.error("Failed to load V3 plugin {name}: {error}", {
+        name: plugin.name,
+        error,
+      });
+    }
   }
   // Boot finished loading plugin sandboxes. Keep the last ledger entry
   // for a grace window so an init-path runaway is still attributable,
@@ -999,6 +1010,7 @@ export async function executePluginV3(plugin: PluginMetadata) {
   }
 
   const script = (await loadPluginScript(plugin.id)).script;
+  const initialScriptHash = createPluginScriptHashGetter(script, hasher)();
   const iframe = document.createElement("iframe");
   iframe.style.display = "none";
   const loaded = new Promise<void>((resolve) => {
@@ -1012,7 +1024,9 @@ export async function executePluginV3(plugin: PluginMetadata) {
       { once: true },
     );
   });
-  const host = new SandboxHost(makeRisuaiAPIV3(iframe, plugin));
+  const host = new SandboxHost(
+    makeRisuaiAPIV3(iframe, plugin, initialScriptHash),
+  );
   v3PluginInstances.push({
     name: plugin.name,
     host,
