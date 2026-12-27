@@ -1,6 +1,29 @@
 import { fileURLToPath } from "node:url";
+import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures.ts";
 import { createScratchBot } from "./helpers/character.ts";
+
+/**
+ * Imports a test plugin fixture from `tests/fixtures/` via the plugin settings UI.
+ * 플러그인 설정 UI를 통해 `tests/fixtures/`의 테스트 플러그인 픽스처를 가져옴.
+ */
+async function importPluginFixture(
+  page: Page,
+  fixtureFileName: string,
+  expectedDisplayName: string,
+): Promise<void> {
+  await page.getByTestId("hamburger-button").click();
+  await page.getByTestId("settings-button").click();
+  await page.getByTestId("settings-plugin-button").click();
+
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page.getByTestId("settings-plugin-import-button").click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles(
+    fileURLToPath(new URL(`../fixtures/${fixtureFileName}`, import.meta.url)),
+  );
+  await expect(page.getByText(expectedDisplayName)).toBeVisible();
+}
 
 test("Supporter Thanks 페이지에서 fetch 실패 시 인라인 오류를 표시하고 전역 에러 모달이 뜨지 않는다", async ({
   page,
@@ -180,21 +203,11 @@ test("테스트 플러그인의 updateURL fetch 실패는 무시하고 버튼 �
   );
 
   await createScratchBot(page);
-
-  await page.getByTestId("hamburger-button").click();
-  await page.getByTestId("settings-button").click();
-  await page.getByTestId("settings-plugin-button").click();
-
-  const chooserPromise = page.waitForEvent("filechooser");
-  await page.getByTestId("settings-plugin-import-button").click();
-  const chooser = await chooserPromise;
-  await chooser.setFiles(
-    fileURLToPath(
-      new URL("../fixtures/test-fetch-error-plugin.js", import.meta.url),
-    ),
+  await importPluginFixture(
+    page,
+    "test-fetch-error-plugin.js",
+    "Test Fetch Error Plugin",
   );
-
-  await expect(page.getByText("Test Fetch Error Plugin")).toBeVisible();
   await failedUpdateCheck;
   await expect(page.getByTestId("error-message")).toHaveCount(0);
 
@@ -231,20 +244,11 @@ test("자동 번역(Google Translate) fetch 실패 시 전역 에러 모달 없�
   );
 
   await createScratchBot(page);
-
-  await page.getByTestId("hamburger-button").click();
-  await page.getByTestId("settings-button").click();
-  await page.getByTestId("settings-plugin-button").click();
-
-  const chooserPromise = page.waitForEvent("filechooser");
-  await page.getByTestId("settings-plugin-import-button").click();
-  const chooser = await chooserPromise;
-  await chooser.setFiles(
-    fileURLToPath(
-      new URL("../fixtures/test-provider-plugin.js", import.meta.url),
-    ),
+  await importPluginFixture(
+    page,
+    "test-provider-plugin.js",
+    "Test Provider Plugin",
   );
-  await expect(page.getByText("Test Provider Plugin")).toBeVisible();
 
   await page.reload();
   await page.getByTestId("hamburger-button").click();

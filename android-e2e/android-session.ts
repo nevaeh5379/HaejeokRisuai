@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { remote } from "webdriverio";
@@ -116,6 +117,54 @@ export async function waitForWebviewContext(
 }
 
 /**
+ * Resolves a fixed absolute executable path from known non-writable locations
+ * so `execFileSync` does not rely on an untrusted `PATH` lookup.
+ * 신뢰할 수 없는 `PATH` 조회에 의존하지 않도록 알려진 고정 경로에서
+ * 절대 실행 파일 경로를 찾음.
+ */
+function resolveFixedExecutable(
+  name: string,
+  candidates: readonly string[],
+): string {
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) return candidate;
+  }
+  throw new Error(
+    `Could not locate ${name} in fixed paths: ${candidates.filter(Boolean).join(", ")}`,
+  );
+}
+
+/**
+ * Resolves the absolute `adb` binary path from Android SDK environment or fixed system paths.
+ * Android SDK 환경 변수 또는 고정 시스템 경로에서 `adb` 바이너리의 절대 경로를 찾음.
+ */
+function resolveAdbExecutable(): string {
+  const candidates: string[] = [];
+  for (const root of [
+    process.env.ANDROID_HOME,
+    process.env.ANDROID_SDK_ROOT,
+    "/opt/android-sdk",
+  ]) {
+    if (root) candidates.push(join(root, "platform-tools", "adb"));
+  }
+  candidates.push("/usr/bin/adb", "/usr/local/bin/adb");
+  return resolveFixedExecutable("adb", candidates);
+}
+
+/**
+ * Resolves the absolute `sqlite3` binary path from fixed system locations.
+ * 고정 시스템 경로에서 `sqlite3` 바이너리의 절대 경로를 찾음.
+ */
+function resolveSqlite3Executable(): string {
+  return resolveFixedExecutable("sqlite3", [
+    "/usr/bin/sqlite3",
+    "/usr/local/bin/sqlite3",
+    "/bin/sqlite3",
+    "/opt/homebrew/bin/sqlite3",
+  ]);
+}
+
+/**
  * Runs an adb command scoped to `ANDROID_E2E_UDID` when configured.
  * `ANDROID_E2E_UDID`가 설정된 경우 해당 기기로 한정해 adb 명령을 실행함.
  */
@@ -123,7 +172,7 @@ export function runAdb(args: string[]): string {
   const scopedArgs = process.env.ANDROID_E2E_UDID
     ? ["-s", process.env.ANDROID_E2E_UDID, ...args]
     : args;
-  return execFileSync("adb", scopedArgs, { encoding: "utf8" });
+  return execFileSync(resolveAdbExecutable(), scopedArgs, { encoding: "utf8" });
 }
 
 /**
@@ -134,7 +183,9 @@ export function runAdbBuffer(args: string[]): Buffer {
   const scopedArgs = process.env.ANDROID_E2E_UDID
     ? ["-s", process.env.ANDROID_E2E_UDID, ...args]
     : args;
-  return execFileSync("adb", scopedArgs, { maxBuffer: 64 * 1024 * 1024 });
+  return execFileSync(resolveAdbExecutable(), scopedArgs, {
+    maxBuffer: 64 * 1024 * 1024,
+  });
 }
 
 /**
@@ -214,7 +265,7 @@ export async function applySqlToAndroidDb(
     `PRAGMA wal_checkpoint(TRUNCATE);\nPRAGMA journal_mode=DELETE;\n${seedSql}\n`,
     "utf8",
   );
-  execFileSync("sqlite3", [localDb, `.read ${sqlScript}`], {
+  execFileSync(resolveSqlite3Executable(), [localDb, `.read ${sqlScript}`], {
     stdio: "inherit",
   });
 

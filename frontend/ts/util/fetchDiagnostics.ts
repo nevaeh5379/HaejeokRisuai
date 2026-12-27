@@ -265,11 +265,13 @@ export function createInstrumentedFetch(
       throw error;
     };
 
+    let pending: Promise<Response>;
     try {
-      return baseFetch(input, init).catch(enrich);
+      pending = baseFetch(input, init);
     } catch (error) {
       return enrich(error);
     }
+    return pending.catch(enrich);
   };
   return wrappedFetch;
 }
