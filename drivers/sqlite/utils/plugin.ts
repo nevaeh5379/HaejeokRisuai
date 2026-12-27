@@ -27,6 +27,7 @@ import {
 } from "../codecs/settingsCodec.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import type { PostgresDatabase } from "../kysely/type.ts";
+import { createPluginArgumentPatcher } from "../../common/pluginArguments.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
 type DbOrTrx = Kysely<PostgresDatabase> | Transaction<PostgresDatabase>;
@@ -304,7 +305,7 @@ export async function loadAllPluginsWithScripts(
   });
 }
 
-export async function replacePluginValueRows(
+async function replacePluginValueRows(
   trx: Transaction<PostgresDatabase>,
   pluginId: string,
   extensionData: JsonObject,
@@ -756,3 +757,7 @@ export async function clearPluginCustomStorage(
     await trx.deleteFrom("system.plugin_custom_storage").execute();
   });
 }
+
+export const patchPluginArguments = createPluginArgumentPatcher<PostgresDatabase>({
+  lockStorageRevision, beginRevision, loadPlugin, pluginExtensionData, replacePluginValueRows,
+});
