@@ -431,9 +431,8 @@ test(
       ANDROID_OFFLINE_AUTO_TRANSLATE_SEED_SQL,
       "offline-translate-e2e",
     );
-    setAndroidNetworkEnabled(false);
-
     try {
+      setAndroidNetworkEnabled(false);
       driver = await createAndroidDriver();
       await waitForWebviewContext(driver);
       await waitForAppShell(driver);

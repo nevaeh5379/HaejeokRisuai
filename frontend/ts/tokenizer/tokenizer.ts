@@ -643,15 +643,15 @@ async function tikJS(text: string, model = "cl100k_base") {
 async function tokenizeWebTokenizers(text: string, target: WebTokenizerTarget) {
   return queueWebTokenizer(async () => {
     if (target !== tokenizersTarget || !tokenizersTokenizer) {
-      tokenizersTokenizer?.dispose();
-      tokenizersTokenizer = null;
       const webTokenizer = await import("@mlc-ai/web-tokenizers");
       const source = webTokenizerSources[target];
       const buffer = await (await fetch(source.path)).arrayBuffer();
-      tokenizersTokenizer =
+      const nextTokenizer =
         source.loader === "json"
           ? await webTokenizer.Tokenizer.fromJSON(buffer)
           : await webTokenizer.Tokenizer.fromSentencePiece(buffer);
+      tokenizersTokenizer?.dispose();
+      tokenizersTokenizer = nextTokenizer;
       tokenizersTarget = target;
     }
     return tokenizersTokenizer.encode(text);
