@@ -433,8 +433,8 @@ test(
     );
     setAndroidNetworkEnabled(false);
 
-    driver = await createAndroidDriver();
     try {
+      driver = await createAndroidDriver();
       await waitForWebviewContext(driver);
       await waitForAppShell(driver);
 
@@ -446,14 +446,16 @@ test(
       await driver.waitUntil(
         async () =>
           Boolean(
-            await driver.execute(() =>
-              document.body.innerText.includes("Android E2E"),
+            await driver?.execute(() =>
+              document.body.innerText.includes(
+                "ANDROID_E2E_PROMPT_MODULE_MARKER",
+              ),
             ),
           ),
         {
           timeout: 20_000,
           interval: 500,
-          timeoutMsg: "Chat screen did not render while offline",
+          timeoutMsg: "Seeded chat message did not render while offline",
         },
       );
 
@@ -469,8 +471,10 @@ test(
       );
     } finally {
       setAndroidNetworkEnabled(true);
-      await driver.deleteSession();
-      driver = undefined;
+      if (driver) {
+        await driver.deleteSession();
+        driver = undefined;
+      }
     }
   },
 );

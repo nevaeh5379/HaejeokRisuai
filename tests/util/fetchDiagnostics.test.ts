@@ -10,6 +10,12 @@ import {
 import { CAPTURED_FETCH_STACK_MARKER } from "../../frontend/ts/util/stackTrace";
 
 class HostileStackError extends TypeError {
+  constructor(message: string) {
+    super(message);
+    // Delete the own `stack` property created by V8 so prototype accessors run.
+    // V8이 생성한 자체 `stack` 속성을 제거해 프로토타입 접근자가 실행되게 함.
+    delete this.stack;
+  }
   override get stack(): string {
     throw new Error("hostile getter");
   }
@@ -76,6 +82,9 @@ describe("redactUrlsInErrorMessageLine & resolveFetchMethod", () => {
         "TypeError: (https://user:pass@example.org/a(b)?key=SECRET)",
       ),
     ).toBe("TypeError: (https://example.org)");
+  });
+
+  it("redacts URLs containing internal single or double quotes without leaking trailing tokens", () => {
     expect(
       redactUrlsInErrorMessageLine(
         "TypeError: https://user:pass@example.org/O'Brien?key=SECRET",
@@ -86,7 +95,20 @@ describe("redactUrlsInErrorMessageLine & resolveFetchMethod", () => {
         "TypeError: 'https://user:pass@example.org/O'Brien?key=SECRET'",
       ),
     ).toBe("TypeError: 'https://example.org'");
+    expect(
+      redactUrlsInErrorMessageLine(
+        'TypeError: https://user:pass@example.org/a"b?key=SECRET',
+      ),
+    ).toBe("TypeError: https://example.org");
+    expect(
+      redactUrlsInErrorMessageLine(
+        'TypeError: "https://user:pass@example.org/a"b?key=SECRET"',
+      ),
+    ).toBe('TypeError: "https://example.org"');
   });
+});
+
+describe("resolveFetchMethod", () => {
 
   it("resolves uppercase HTTP method from init, Request, or GET default", () => {
     expect(resolveFetchMethod("https://example.com")).toBe("GET");
@@ -185,6 +207,7 @@ describe("createInstrumentedFetch error safety & performance", () => {
     ).rejects.toBe(frozenErr);
 
     const hostileErr = new HostileStackError("Failed to fetch");
+    expect(() => hostileErr.stack).toThrow("hostile getter");
     const instrumentedHostile = createInstrumentedFetch(() =>
       Promise.reject(hostileErr),
     );

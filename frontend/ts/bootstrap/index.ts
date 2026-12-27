@@ -507,6 +507,11 @@ async function bootstrapChatRuntime(
   // Doing this later can overwrite a character the user selected while
   // the remaining startup work is still loading.
   selectedCharID.set(-1);
+  // Install global error/rejection handlers and fetch stack capture before the
+  // shell is revealed so early plugin or UI interactions never lose rejections.
+  // 셸이 표시되기 전에 전역 오류·거부 핸들러와 fetch 스택 캡처를 설치해
+  // 초기 플러그인이나 UI 상호작용에서 거부가 유실되지 않도록 함.
+  updateErrorHandling();
   const auxiliaryChatWindow = isAuxiliaryChatWindow();
   const revealShell = createShellRevealer(
     auxiliaryChatWindow,

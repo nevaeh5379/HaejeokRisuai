@@ -11,6 +11,8 @@ const standaloneNavigatorSchema = z.object({
   standalone: z.literal(true),
 });
 
+let errorHandlingInstalled = false;
+
 /**
  * Updates the error handling by adding custom handlers for errors and
  * unhandled promise rejections.
@@ -18,6 +20,8 @@ const standaloneNavigatorSchema = z.object({
  * 처리를 갱신함.
  */
 export function updateErrorHandling() {
+  if (errorHandlingInstalled) return;
+  errorHandlingInstalled = true;
   installFetchErrorStackCapture();
   const errorHandler = (event: ErrorEvent) => {
     const error: unknown = event.error;

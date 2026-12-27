@@ -8,7 +8,7 @@ import {
 let originalGlobalFetch: typeof globalThis.fetch | null = null;
 let installedWrappedFetch: typeof globalThis.fetch | null = null;
 
-const EMBEDDED_URL_PATTERN = /https?:\/\/[^\s"<>]+/gi;
+const EMBEDDED_URL_PATTERN = /https?:\/\/[^\s<>]+/gi;
 
 /**
  * Extracts the raw URL string from a `fetch()` input argument safely.
@@ -75,16 +75,16 @@ export function sanitizeFetchUrl(input: RequestInfo | URL): string {
  */
 function splitUnmatchedTrailingDelimiters(
   candidate: string,
-  precededBySingleQuote: boolean,
+  precedingQuote: "'" | '"' | null,
 ): {
   core: string;
   suffix: string;
 } {
   let core = candidate;
   let suffix = "";
-  if (precededBySingleQuote && core.endsWith("'")) {
+  if (precedingQuote && core.endsWith(precedingQuote)) {
     core = core.slice(0, -1);
-    suffix = "'";
+    suffix = precedingQuote;
   }
   let openCount = 0;
   let closeCount = 0;
@@ -113,11 +113,12 @@ export function redactUrlsInErrorMessageLine(line: string): string {
   return line.replace(
     EMBEDDED_URL_PATTERN,
     (candidate, offset: number, fullLine: string) => {
-      const precededBySingleQuote =
-        offset > 0 && fullLine.charAt(offset - 1) === "'";
+      const prevChar = offset > 0 ? fullLine.charAt(offset - 1) : "";
+      const precedingQuote =
+        prevChar === "'" || prevChar === '"' ? prevChar : null;
       const { core, suffix } = splitUnmatchedTrailingDelimiters(
         candidate,
-        precededBySingleQuote,
+        precedingQuote,
       );
       try {
         const parsed = new URL(core);

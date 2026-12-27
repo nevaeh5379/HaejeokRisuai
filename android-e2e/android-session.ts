@@ -139,16 +139,21 @@ function resolveFixedExecutable(
  * Android SDK 환경 변수 또는 고정 시스템 경로에서 `adb` 바이너리의 절대 경로를 찾음.
  */
 function resolveAdbExecutable(): string {
+  const isWindows = process.platform === "win32";
+  const binaryName = isWindows ? "adb.exe" : "adb";
   const candidates: string[] = [];
   for (const root of [
     process.env.ANDROID_HOME,
     process.env.ANDROID_SDK_ROOT,
+    isWindows && process.env.LOCALAPPDATA
+      ? join(process.env.LOCALAPPDATA, "Android", "Sdk")
+      : undefined,
     "/opt/android-sdk",
   ]) {
-    if (root) candidates.push(join(root, "platform-tools", "adb"));
+    if (root) candidates.push(join(root, "platform-tools", binaryName));
   }
-  candidates.push("/usr/bin/adb", "/usr/local/bin/adb");
-  return resolveFixedExecutable("adb", candidates);
+  if (!isWindows) candidates.push("/usr/bin/adb", "/usr/local/bin/adb");
+  return resolveFixedExecutable(binaryName, candidates);
 }
 
 /**
@@ -156,6 +161,12 @@ function resolveAdbExecutable(): string {
  * 고정 시스템 경로에서 `sqlite3` 바이너리의 절대 경로를 찾음.
  */
 function resolveSqlite3Executable(): string {
+  if (process.platform === "win32") {
+    return resolveFixedExecutable("sqlite3.exe", [
+      "C:\\sqlite\\sqlite3.exe",
+      "C:\\Program Files\\SQLite\\sqlite3.exe",
+    ]);
+  }
   return resolveFixedExecutable("sqlite3", [
     "/usr/bin/sqlite3",
     "/usr/local/bin/sqlite3",

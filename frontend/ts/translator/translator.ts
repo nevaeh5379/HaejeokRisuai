@@ -255,37 +255,30 @@ export async function runTranslator(
   let allChunksCacheable = true;
 
   for (const chunk of chunks) {
-    if (!chunk[1]) {
-      fullResult.push(chunk[0]);
-      continue;
-    }
     const trimed = chunk[0].trim();
-    if (trimed.length === 0) {
+    if (!chunk[1] || trimed.length === 0) {
       fullResult.push(chunk[0]);
       continue;
     }
     const chunkOutcome = await translateMain(trimed, arg);
     const result = chunkOutcome.text;
-    allChunksCacheable = allChunksCacheable && chunkOutcome.cacheable;
-
     if (result.startsWith("ERR::")) {
       void alertError(result);
       return text;
     }
-
+    if (!chunkOutcome.cacheable) {
+      allChunksCacheable = false;
+      fullResult.push(chunk[0]);
+      continue;
+    }
     fullResult.push(result.trim());
   }
 
-  const result = fullResult.join("\n").trim();
+  if (!allChunksCacheable) return fullResult.join("\n");
 
-  if (allChunksCacheable && !arg.translatorNote) {
-    storeTranslationCache({
-      engine,
-      from,
-      to,
-      source: text,
-      translated: result,
-    });
+  const result = fullResult.join("\n").trim();
+  if (!arg.translatorNote) {
+    storeTranslationCache({ engine, from, to, source: text, translated: result });
   }
 
   return result;
