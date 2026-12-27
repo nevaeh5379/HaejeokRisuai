@@ -2,6 +2,7 @@ import {
   CAPTURED_FETCH_STACK_MARKER,
   createLazyCallerStackCapture,
   hasStackFrames,
+  isStackFrameLine,
 } from "./stackTrace";
 
 let originalGlobalFetch: typeof globalThis.fetch | null = null;
@@ -185,7 +186,9 @@ function safeReadErrorStack(error: Error): string | undefined {
 export function redactNonFrameLines(rawStack: string): string {
   return rawStack
     .split("\n")
-    .map((line) => (hasStackFrames(line) ? line : redactUrlsInErrorMessageLine(line)))
+    .map((line) =>
+      isStackFrameLine(line) ? line : redactUrlsInErrorMessageLine(line),
+    )
     .join("\n");
 }
 
@@ -221,18 +224,12 @@ function attachFetchDiagnostics(
       ? `${CAPTURED_FETCH_STACK_MARKER} ${method} ${sanitizedUrl}`
       : `${CAPTURED_FETCH_STACK_MARKER} ${method}`;
 
-    let nextStack: string;
-    if (existingStack && hasStackFrames(existingStack)) {
-      nextStack = `${safeBaseStack}\n${header}`;
-    } else {
-      const callerFrames = readCallerFrames();
-      nextStack =
-        callerFrames.length > 0
-          ? `${safeBaseStack}\n${header}\n${callerFrames.join("\n")}`
-          : `${safeBaseStack}\n${header}`;
+    const stackLines = [safeBaseStack, header];
+    if (!existingStack || !hasStackFrames(existingStack)) {
+      stackLines.push(...readCallerFrames());
     }
 
-    error.stack = nextStack;
+    error.stack = stackLines.join("\n");
   } catch {
     // Ignore diagnostic or read-only `stack` failures so the original rejection is preserved.
     // 진단 실패나 읽기 전용 `stack` 속성 오류는 무시하여 원래 거부를 그대로 보존함.
