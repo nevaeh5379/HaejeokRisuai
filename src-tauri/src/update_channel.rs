@@ -8,27 +8,31 @@ pub fn is_package_managed() -> bool {
         && std::path::Path::new("/usr/share/haejeok-risuai/package-managed").is_file()
 }
 
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Channel {
-    Stable,
-    Build,
-}
-
 #[tauri::command]
 pub async fn check_channel_update(
     webview: Webview,
-    channel: Channel,
+    tag: String,
 ) -> Result<Option<serde_json::Value>, String> {
     if is_package_managed() {
         return Ok(None);
     }
-    let manifest = match channel {
-        Channel::Stable => "stable.json",
-        Channel::Build => "build.json",
+    let valid = match tag.as_bytes().split_first() {
+        Some((b'b', number)) => !number.is_empty() && number.iter().all(u8::is_ascii_digit),
+        Some((b'v', version)) => {
+            let mut parts = version.split(|byte| *byte == b'.');
+            (0..3).all(|_| {
+                parts
+                    .next()
+                    .is_some_and(|part| !part.is_empty() && part.iter().all(u8::is_ascii_digit))
+            }) && parts.next().is_none()
+        }
+        _ => false,
     };
+    if !valid {
+        return Err("Invalid release tag".into());
+    }
     let endpoint = url::Url::parse(&format!(
-        "https://github.com/nevaeh5379/HaejeokRisuAI/releases/download/update-channels/{manifest}"
+        "https://github.com/nevaeh5379/HaejeokRisuAI/releases/download/{tag}/latest.json"
     ))
     .map_err(|error| error.to_string())?;
     let updater = webview
