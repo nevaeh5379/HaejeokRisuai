@@ -34,7 +34,7 @@ const pluginMountStateSchema = z.object({
 
 const ANDROID_FETCH_PLUGIN_SCRIPT = `
 const BUTTON_NAME = "Android Fetch Error";
-const FAILING_ENDPOINT = "https://android-plugin-fetch-fail.invalid/v1/test?api_key=ANDROID_SECRET";
+const FAILING_ENDPOINT = "https://127.0.0.1:1/v1/test?api_key=ANDROID_SECRET";
 
 async function triggerAndroidPluginFetchFailure() {
   await risuai.nativeFetch(FAILING_ENDPOINT, {
@@ -72,7 +72,7 @@ const ANDROID_FETCH_PLUGIN_SEED_SQL = `
     'Android Fetch Error Plugin',
     '3.0',
     '1.0.0',
-    'https://android-plugin-update-fail.invalid/plugin.js',
+    'https://127.0.0.1:1/plugin.js',
     1
   );
   INSERT INTO system__plugin_scripts (plugin_id, script)
@@ -104,6 +104,28 @@ function setAndroidNetworkEnabled(enabled: boolean): void {
   const mode = enabled ? "enable" : "disable";
   runAdb(["shell", "svc", "wifi", mode]);
   runAdb(["shell", "svc", "data", mode]);
+}
+
+/**
+ * Dismisses the startup TOS modal if present so it cannot overwrite or obscure
+ * subsequent error-modal assertions on slower CI emulators.
+ * 느린 CI 에뮬레이터에서 시작 TOS 모달이 이후 오류 모달을 덮어쓰거나 가리지
+ * 않도록 표시되어 있으면 닫음.
+ */
+async function dismissStartupTosIfPresent(
+  browser: WebdriverIO.Browser,
+): Promise<void> {
+  await browser.execute(() => {
+    localStorage.setItem("haejeok_tos_2026_08_23", "true");
+    if (!document.body.innerText.includes("Terms of Use")) return;
+    const acceptBtn = Array.from(document.querySelectorAll("button")).find(
+      (btn) => {
+        const label = (btn.textContent ?? "").trim().toLowerCase();
+        return label === "yes" || label === "accept" || label === "agree";
+      },
+    );
+    if (acceptBtn instanceof HTMLButtonElement) acceptBtn.click();
+  });
 }
 
 /**
@@ -273,11 +295,12 @@ test(
     try {
       await waitForWebviewContext(driver);
       await waitForAppShell(driver);
+      await dismissStartupTosIfPresent(driver);
 
       await driver.execute(() => {
         function triggerAndroidUnhandledFetch() {
           void fetch(
-            "https://android-e2e-fetch-fail.invalid/botSECRET_TOKEN/test?key=SECRET_KEY#frag",
+            "https://127.0.0.1:1/botSECRET_TOKEN/test?key=SECRET_KEY#frag",
           );
         }
         triggerAndroidUnhandledFetch();
@@ -309,7 +332,7 @@ test(
       assert.match(stack.text, /TypeError: Failed to fetch/);
       assert.match(
         stack.text,
-        /\[Captured at fetch\] GET https:\/\/android-e2e-fetch-fail\.invalid/,
+        /\[Captured at fetch\] GET https:\/\/127\.0\.0\.1:1/,
       );
       assert.match(stack.text, /triggerAndroidUnhandledFetch/);
       assert.doesNotMatch(stack.text, /\[Captured at alert\.error\]/);
@@ -332,6 +355,7 @@ test(
     try {
       await waitForWebviewContext(driver);
       await waitForAppShell(driver);
+      await dismissStartupTosIfPresent(driver);
 
       const mountState = await waitForPluginFloatingButton(
         driver,
