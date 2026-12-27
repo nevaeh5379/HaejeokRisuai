@@ -7,7 +7,7 @@ import {
 let originalGlobalFetch: typeof globalThis.fetch | null = null;
 let installedWrappedFetch: typeof globalThis.fetch | null = null;
 
-const EMBEDDED_URL_PATTERN = /https?:\/\/[^\s"'<>()]+/g;
+const EMBEDDED_URL_PATTERN = /https?:\/\/[^\s"'<>]+/gi;
 
 /**
  * Extracts the raw URL string from a `fetch()` input argument safely.
@@ -19,9 +19,11 @@ const EMBEDDED_URL_PATTERN = /https?:\/\/[^\s"'<>()]+/g;
 function extractRawFetchUrl(input: unknown): string {
   try {
     if (typeof input === "string") return input;
-    if (input instanceof URL) return input.href;
+    if (input instanceof URL) {
+      return typeof input.href === "string" ? input.href : "";
+    }
     if (typeof Request !== "undefined" && input instanceof Request) {
-      return input.url;
+      return typeof input.url === "string" ? input.url : "";
     }
   } catch {
     // Ignore hostile or invalid input objects so the underlying fetch reports the real error.
@@ -41,10 +43,10 @@ function extractRawFetchUrl(input: unknown): string {
  * @returns Sanitized origin/scheme summary, or empty string on parse failure. 정제된 오리진/스킴 요약, 파싱 실패 시 빈 문자열.
  */
 export function sanitizeFetchUrl(input: RequestInfo | URL): string {
-  const raw = extractRawFetchUrl(input).trim();
-  if (!raw) return "";
-
   try {
+    const raw = extractRawFetchUrl(input).trim();
+    if (!raw) return "";
+
     const base =
       typeof globalThis.location !== "undefined" &&
       typeof globalThis.location.href === "string"
@@ -61,6 +63,36 @@ export function sanitizeFetchUrl(input: RequestInfo | URL): string {
 }
 
 /**
+ * Splits unmatched trailing closing parentheses from a URL candidate so
+ * parenthesized URLs keep surrounding punctuation while URLs with balanced
+ * parentheses (such as `/a(b)?key=SECRET`) are redacted as a single URL.
+ * 괄호로 감싼 URL의 바깥 닫는 괄호는 보존하되, 균형 잡힌 괄호가 포함된
+ * URL(`/a(b)?key=SECRET`)은 하나의 URL로 정제되도록 끝부분 짝 없는 `)`를 분리함.
+ *
+ * @param candidate - Raw URL token matched from text. 텍스트에서 매칭된 원본 URL 토큰.
+ * @returns Core URL and trailing unmatched suffix. 핵심 URL과 끝부분 짝 없는 접미사.
+ */
+function splitUnmatchedTrailingParens(candidate: string): {
+  core: string;
+  suffix: string;
+} {
+  let core = candidate;
+  let suffix = "";
+  let openCount = 0;
+  let closeCount = 0;
+  for (const ch of core) {
+    if (ch === "(") openCount += 1;
+    else if (ch === ")") closeCount += 1;
+  }
+  while (core.endsWith(")") && closeCount > openCount) {
+    core = core.slice(0, -1);
+    suffix = ")" + suffix;
+    closeCount -= 1;
+  }
+  return { core, suffix };
+}
+
+/**
  * Redacts credentials, path tokens, query strings, and hash fragments from
  * HTTP(S) URLs embedded inside a non-frame error message line.
  * 스택 프레임이 아닌 오류 메시지 줄에 포함된 HTTP(S) URL에서
@@ -71,11 +103,12 @@ export function sanitizeFetchUrl(input: RequestInfo | URL): string {
  */
 export function redactUrlsInErrorMessageLine(line: string): string {
   return line.replace(EMBEDDED_URL_PATTERN, (candidate) => {
+    const { core, suffix } = splitUnmatchedTrailingParens(candidate);
     try {
-      const parsed = new URL(candidate);
-      return parsed.origin;
+      const parsed = new URL(core);
+      return `${parsed.origin}${suffix}`;
     } catch {
-      return "<redacted-url>";
+      return `<redacted-url>${suffix}`;
     }
   });
 }

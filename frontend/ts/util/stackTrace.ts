@@ -42,6 +42,7 @@ export function isStackFrameLine(line: string): boolean {
   const atIndex = line.indexOf("@");
   if (atIndex < 0) return false;
   // Reject URLs containing credentials like `https://user@host:8080` inside error messages.
+  // 오류 메시지 안에 포함된 `https://user@host:8080` 같은 자격증명 URL은 제외함.
   if (line.slice(0, atIndex).includes("://")) return false;
   const location = line.slice(atIndex + 1);
   return location.length > 0 && TRAILING_LINE_COL_PATTERN.test(location);

@@ -50,8 +50,10 @@ describe("sanitizeFetchUrl, redactUrlsInErrorMessageLine & resolveFetchMethod", 
     expect(sanitizeFetchUrl("data:text/plain;base64,SGVsbG8=")).toBe("data:");
     expect(sanitizeFetchUrl("blob:https://localhost/1234-5678")).toBe("blob:");
   });
+});
 
-  it("redacts embedded URLs in error message lines", () => {
+describe("redactUrlsInErrorMessageLine & resolveFetchMethod", () => {
+  it("redacts embedded URLs in error message lines including uppercase schemes and balanced parentheses", () => {
     expect(
       redactUrlsInErrorMessageLine(
         "TypeError: Request cannot be constructed from a URL that includes credentials: https://user:pass@example.org/a?key=SECRET",
@@ -59,6 +61,21 @@ describe("sanitizeFetchUrl, redactUrlsInErrorMessageLine & resolveFetchMethod", 
     ).toBe(
       "TypeError: Request cannot be constructed from a URL that includes credentials: https://example.org",
     );
+    expect(
+      redactUrlsInErrorMessageLine(
+        "TypeError: HTTPS://user:pass@example.org/path?key=SECRET",
+      ),
+    ).toBe("TypeError: https://example.org");
+    expect(
+      redactUrlsInErrorMessageLine(
+        "TypeError: https://example.org/a(b)?key=SECRET",
+      ),
+    ).toBe("TypeError: https://example.org");
+    expect(
+      redactUrlsInErrorMessageLine(
+        "TypeError: (https://user:pass@example.org/a(b)?key=SECRET)",
+      ),
+    ).toBe("TypeError: (https://example.org)");
   });
 
   it("resolves uppercase HTTP method from init, Request, or GET default", () => {
