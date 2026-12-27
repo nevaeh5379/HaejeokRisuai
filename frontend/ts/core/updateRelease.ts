@@ -63,7 +63,7 @@ function newestBuild(releases: Release[], manifest: Manifest): string | null {
 
 async function findBuildTag(manifest: Manifest): Promise<string | null> {
   for (let page = 1; ; page++) {
-    const response = await request(`?per_page=10&page=${page}`);
+    const response = await request(`?per_page=100&page=${page}`);
     const tag = newestBuild(releasePage.parse(await response.json()), manifest);
     if (tag || !response.headers.get("link")?.includes('rel="next"')) {
       return tag;
