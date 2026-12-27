@@ -1,17 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir } from "node:fs/promises";
 import { after, test } from "node:test";
 import { z } from "zod";
+import { resetAndroidE2eAppData } from "./android-device";
 import {
-  ANDROID_E2E_APP_PACKAGE,
-  resetAndroidE2eAppData,
-} from "./android-device";
-import {
-  ANDROID_E2E_ARTIFACTS_DIR,
   ANDROID_E2E_CHROMEDRIVER_DIR,
+  applySqlToAndroidDb,
   createAndroidDriver,
+  waitForAppShell,
   waitForWebviewContext,
 } from "./android-session";
 import { getAndroidE2eTestTimeout } from "./appium-capabilities";
@@ -99,50 +95,6 @@ const RESILIENCE_COMBO_SEED_SQL = `
 `;
 
 let driver: WebdriverIO.Browser | undefined;
-
-/**
- * Runs an adb command scoped to `ANDROID_E2E_UDID` when configured.
- * `ANDROID_E2E_UDID`가 설정된 경우 해당 기기로 한정해 adb 명령을 실행함.
- */
-function runAdb(args: string[]): string {
-  const scopedArgs = process.env.ANDROID_E2E_UDID
-    ? ["-s", process.env.ANDROID_E2E_UDID, ...args]
-    : args;
-  return execFileSync("adb", scopedArgs, { encoding: "utf8" });
-}
-
-/**
- * Runs an adb command returning raw binary output.
- * 원시 바이너리 출력을 반환하는 adb 명령을 실행함.
- */
-function runAdbBuffer(args: string[]): Buffer {
-  const scopedArgs = process.env.ANDROID_E2E_UDID
-    ? ["-s", process.env.ANDROID_E2E_UDID, ...args]
-    : args;
-  return execFileSync("adb", scopedArgs, { maxBuffer: 64 * 1024 * 1024 });
-}
-
-/**
- * Waits for the E2E fixture character to render in the main app shell.
- * 메인 앱 셸에 E2E 픽스처 캐릭터가 렌더링될 때까지 기다림.
- */
-async function waitForAppShell(browser: WebdriverIO.Browser): Promise<void> {
-  await browser.waitUntil(
-    async () =>
-      Boolean(
-        await browser.execute(() =>
-          document.body.innerText.includes(
-            "Android E2E Module Rendering Character",
-          ),
-        ),
-      ),
-    {
-      timeout: 30_000,
-      interval: 500,
-      timeoutMsg: "App shell did not render fixture character",
-    },
-  );
-}
 
 /**
  * Waits for the first visible button matching any selector and clicks it.
@@ -290,67 +242,6 @@ async function openNativeSqliteTransaction(
     }
   });
   return txOpenResultSchema.parse(raw);
-}
-
-/**
- * Pulls the app SQLite database, executes `seedSql`, and pushes it back.
- * 앱 SQLite 데이터베이스를 가져와 `seedSql`을 실행한 뒤 다시 푸시함.
- */
-async function applySqlToAndroidDb(seedSql: string): Promise<void> {
-  const localDb = join(ANDROID_E2E_ARTIFACTS_DIR, "tmp-plugin-e2e.db");
-  const sqlScript = join(ANDROID_E2E_ARTIFACTS_DIR, "tmp-plugin-e2e.sql");
-  await rm(localDb, { force: true });
-  await rm(`${localDb}-wal`, { force: true });
-  await rm(`${localDb}-shm`, { force: true });
-
-  runAdb(["shell", "am", "force-stop", ANDROID_E2E_APP_PACKAGE]);
-
-  const dbBytes = runAdbBuffer([
-    "exec-out",
-    "run-as",
-    ANDROID_E2E_APP_PACKAGE,
-    "cat",
-    "databases/risuai-localSQLite.db",
-  ]);
-  await writeFile(localDb, dbBytes);
-
-  for (const suffix of ["-wal", "-shm"]) {
-    try {
-      const extra = runAdbBuffer([
-        "exec-out",
-        "run-as",
-        ANDROID_E2E_APP_PACKAGE,
-        "cat",
-        `databases/risuai-localSQLite.db${suffix}`,
-      ]);
-      if (
-        extra.length > 0 &&
-        !extra.toString("utf8").includes("No such file")
-      ) {
-        await writeFile(`${localDb}${suffix}`, extra);
-      }
-    } catch {
-      // Optional WAL/SHM sidecar files.
-    }
-  }
-
-  await writeFile(
-    sqlScript,
-    `PRAGMA wal_checkpoint(TRUNCATE);\nPRAGMA journal_mode=DELETE;\n${seedSql}\n`,
-    "utf8",
-  );
-  execFileSync("sqlite3", [localDb, `.read ${sqlScript}`], {
-    stdio: "inherit",
-  });
-
-  runAdb(["push", localDb, "/data/local/tmp/risuai-plugin-e2e.db"]);
-  runAdb([
-    "shell",
-    `run-as ${ANDROID_E2E_APP_PACKAGE} sh -c 'rm -f databases/risuai-localSQLite.db-wal databases/risuai-localSQLite.db-shm && cp /data/local/tmp/risuai-plugin-e2e.db databases/risuai-localSQLite.db'`,
-  ]);
-  runAdb(["shell", "rm", "-f", "/data/local/tmp/risuai-plugin-e2e.db"]);
-  await rm(localDb, { force: true });
-  await rm(sqlScript, { force: true });
 }
 
 after(async () => {
