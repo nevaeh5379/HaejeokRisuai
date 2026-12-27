@@ -7,6 +7,9 @@ import type {
   IPluginStorage,
   PluginLoadOptions,
 } from "../../../shared/storage/src/sqlStorage.ts";
+import { patchPluginArguments } from "../../common/pluginArguments.ts";
+import { beginRevision, lockStorageRevision } from "../utils/revision.ts";
+import { pluginExtensionData } from "../../common/sqlStorageCommon.ts";
 import * as pluginUtils from "../utils/plugin.ts";
 import { namespaceLogger, type PostgresDomainContext } from "./shared.ts";
 
@@ -215,6 +218,20 @@ export class PluginStorage implements IPluginStorage {
       count: pluginIds.length,
       ms: Date.now() - startedAt,
     });
+  }
+
+  async patchArguments(id: string, patch: PluginMetadata["realArg"]): Promise<void> {
+    await this.ctx.db.transaction().execute((trx) =>
+      patchPluginArguments(trx, id, patch, {
+        lock: lockStorageRevision,
+        load: pluginUtils.loadPlugin,
+        save: async (tx, plugin) => {
+          const rev = await beginRevision(tx, "plugin:arguments");
+          await pluginUtils.replacePluginValueRows(tx, id, pluginExtensionData(plugin));
+          this.ctx.setCurrentRevision(rev);
+        },
+      }),
+    );
   }
 
   /**

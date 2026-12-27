@@ -1,3 +1,5 @@
+import { displayOtherSettingsItems } from "src/ts/setting/displaySettingsDataOther";
+import { setSettingValue } from "src/ts/setting/utils";
 import { flushSync, mount, unmount } from "svelte";
 import { expect, test, vi } from "vitest";
 import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
@@ -64,6 +66,36 @@ describeSqlStorage("settings input debounce", (driver) => {
         expect(await storage.preset.read(second.id, "mainPrompt")).toEqual({ mainPrompt: "untouched" });
       } finally {
         vi.useRealTimers();
+        setSqlStorageForTesting(null);
+      }
+    });
+  });
+});
+
+describeSqlStorage("custom setting saves", (driver) => {
+  test("combines sibling edits from stale contexts without mutating query state", async () => {
+    await withSqlStorage(driver, async (storage) => {
+      const left = displayOtherSettingsItems.find((item) => item.id === "display.leadingDoubleQuote");
+      const right = displayOtherSettingsItems.find((item) => item.id === "display.trailingDoubleQuote");
+      if (!left || !right) throw new Error("Missing quote settings");
+      const defaults = createPresetSettings();
+      const original: [string, string, string, string] = ["a", "b", "c", "d"];
+      await storage.setting.set("customQuotesData", original);
+      const ctx = {
+        db: { ...defaults, customQuotesData: original },
+        preset: { ...defaults, id: "", position: 0, name: "" },
+        modelInfo: getModelInfo(""),
+        subModelInfo: getModelInfo(""),
+      };
+      setSqlStorageForTesting(storage);
+      try {
+        await Promise.all([
+          setSettingValue(left, "L", ctx),
+          setSettingValue(right, "R", { ...ctx, db: { ...ctx.db } }),
+        ]);
+        expect(ctx.db.customQuotesData).toEqual(["a", "b", "c", "d"]);
+        expect(await storage.setting.get("customQuotesData")).toEqual(["L", "R", "c", "d"]);
+      } finally {
         setSqlStorageForTesting(null);
       }
     });

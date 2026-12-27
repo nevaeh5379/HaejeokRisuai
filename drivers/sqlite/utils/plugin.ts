@@ -304,7 +304,7 @@ export async function loadAllPluginsWithScripts(
   });
 }
 
-async function replacePluginValueRows(
+export async function replacePluginValueRows(
   trx: Transaction<PostgresDatabase>,
   pluginId: string,
   extensionData: JsonObject,

@@ -151,11 +151,13 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         const data = presetQuery.data;
         if (!data) return;
         const presetChanged = data.id !== loadedPresetId;
-        if (presetSave.pending && !presetChanged) return;
+        const draft = data.id ? presetSave.draft(data.id) : undefined;
+        if (draft && !presetChanged) return;
         const settingsSnapshot = $state.snapshot(data.settings);
         const next: EditablePreset = {
             ...settingsSnapshot,
-            promptTemplate: settingsSnapshot.promptTemplate ?? [],
+            ...draft,
+            promptTemplate: draft?.promptTemplate ?? settingsSnapshot.promptTemplate ?? [],
         };
         const serialized = JSON.stringify(next);
         loadedPresetId = data.id;

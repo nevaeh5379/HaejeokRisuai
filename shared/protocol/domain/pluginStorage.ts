@@ -27,6 +27,7 @@ export interface IPluginStorage {
   upsertMany(plugins: readonly PluginMetadata[]): Promise<void>;
   delete(pluginId: string): Promise<void>;
   deleteMany(pluginIds: readonly string[]): Promise<void>;
+  patchArguments(id: string, patch: PluginMetadata["realArg"]): Promise<void>;
   setEnabled(pluginId: string, enabled: boolean): Promise<void>;
   reorder(pluginIds: readonly string[]): Promise<void>;
 }

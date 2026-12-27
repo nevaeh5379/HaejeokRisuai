@@ -144,19 +144,6 @@ function findObjectSettingKey(candidate: string): SettingKey | undefined {
 
 
 /**
- * Reads a root setting value through the typed key overloads.
- * 타입 지정 키 오버로드를 통해 루트 설정 값을 읽음.
- */
-function getSetting(
-  key: SettingKey,
-  ctx: SettingContext,
-): RootSettingValue | undefined {
-  const presetKey = PRESET_STORE_SETTING_KEYS.find((k) => k === key);
-  if (presetKey !== undefined) return ctx.preset[presetKey];
-  return ctx.db[key];
-}
-
-/**
  * Reads a root setting value from an untrusted key string by walking the object.
  * 신뢰할 수 없는 키 문자열로 객체를 순회하며 루트 설정 값을 읽음.
  */
@@ -253,6 +240,32 @@ async function writeBindPathValue(
   await setSetting(rootKey, state, ctx.preset.id);
 }
 
+const customWrites = new Map<SettingKey, Promise<void>>();
+
+async function saveCustomSetting(
+  key: SettingKey,
+  apply: NonNullable<SettingItem["setValue"]>,
+  value: RootSettingValue,
+  ctx: SettingContext,
+) {
+  const run = async () => {
+    const sql = await getSqlStorage();
+    const stored = await sql.setting.get(key);
+    const draft: SettingContext = { ...ctx, db: { ...ctx.db, [key]: stored } };
+    apply(draft, value);
+    const current = draft.db[key];
+    if (current !== undefined) await setSetting(key, current, ctx.preset.id);
+  };
+  const previous = customWrites.get(key) ?? Promise.resolve();
+  const write = previous.then(run, run);
+  customWrites.set(key, write);
+  try {
+    await write;
+  } finally {
+    if (customWrites.get(key) === write) customWrites.delete(key);
+  }
+}
+
 /**
  * Persists a setting change to SQL storage and runs the item's `onChange`
  * callback only after persistence completes so side-effect readers never
@@ -270,12 +283,10 @@ export async function setSettingValue(
   newValue: RootSettingValue,
   ctx: SettingContext,
 ): Promise<void> {
-  if (item.setValue) {
+  if (item.setValue && item.bindKey) {
+    await saveCustomSetting(item.bindKey, item.setValue, newValue, ctx);
+  } else if (item.setValue) {
     item.setValue(ctx, newValue);
-    if (item.bindKey) {
-      const current = getSetting(item.bindKey, ctx);
-      if (current !== undefined) await setSetting(item.bindKey, current, ctx.preset.id);
-    }
   } else if (item.bindPath) {
     await writeBindPathValue(item.bindPath, newValue, ctx);
   } else if (item.bindKey) {

@@ -27,6 +27,7 @@
   let pendingOverrides = $state<Partial<MemorySettingsState>>({});
   const pendingTimers = new SvelteMap<MemorySettingKey, ReturnType<typeof setTimeout>>();
   const pendingWriters = new SvelteMap<MemorySettingKey, () => Promise<void>>();
+  const tokens = new SvelteMap<MemorySettingKey, symbol>();
   const settledKeys = new SvelteSet<MemorySettingKey>();
   let writeQueue: Promise<void> = Promise.resolve();
 
@@ -54,7 +55,9 @@
    * @param run - Async write task to enqueue. 큐에 넣을 비동기 쓰기 작업.
    */
   function enqueueWrite(run: () => Promise<void>): void {
-    writeQueue = writeQueue.then(run, run);
+    writeQueue = writeQueue.then(run, run).catch((error: unknown) => {
+      console.error("Memory settings save failed", error);
+    });
   }
 
   /**
@@ -73,6 +76,39 @@
     settledKeys.delete(key);
   }
 
+  function enqueueBatch(writers: Array<() => Promise<void>>) {
+    enqueueWrite(() => batchStorageNotifications(async () => {
+      const failures: Error[] = [];
+      for (const write of writers) {
+        try {
+          await write();
+        } catch (error) {
+          failures.push(error instanceof Error ? error : new Error(String(error)));
+        }
+      }
+      if (failures.length) throw new AggregateError(failures, "Memory settings save failed");
+    }));
+  }
+
+  function prepareWrite<K extends MemorySettingKey>(key: K, value: SettingFields[K]) {
+    clearPendingKey(key);
+    const token = Symbol(key);
+    tokens.set(key, token);
+    pendingOverrides[key] = value;
+    return async () => {
+      try {
+        const sql = await getSqlStorage();
+        await sql.setting.set(key, value);
+        if (tokens.get(key) === token) settledKeys.add(key);
+      } catch (error) {
+        if (tokens.get(key) === token) delete pendingOverrides[key];
+        throw error;
+      } finally {
+        if (tokens.get(key) === token) tokens.delete(key);
+      }
+    };
+  }
+
   /**
    * Updates a single memory setting key with optional immediate persistence or 500ms debounce.
    * 단일 장기 기억 설정 키를 즉시 저장 또는 500ms 디바운스로 갱신함.
@@ -86,17 +122,7 @@
     value: SettingFields[K],
     immediate = false,
   ): void {
-    clearPendingKey(key);
-    pendingOverrides[key] = value;
-
-    const write = async (): Promise<void> => {
-      const sql = await getSqlStorage();
-      await sql.setting.set(key, value);
-      if (pendingOverrides[key] === value) {
-        settledKeys.add(key);
-      }
-    };
-
+    const write = prepareWrite(key, value);
     if (immediate) {
       enqueueWrite(write);
       return;
@@ -123,25 +149,9 @@
     apply: (set: <K extends MemorySettingKey>(key: K, value: SettingFields[K]) => void) => void,
   ): void {
     const writers: Array<() => Promise<void>> = [];
-    apply((key, value) => {
-      clearPendingKey(key);
-      pendingOverrides[key] = value;
-      writers.push(async () => {
-        const sql = await getSqlStorage();
-        await sql.setting.set(key, value);
-        if (pendingOverrides[key] === value) {
-          settledKeys.add(key);
-        }
-      });
-    });
+    apply((key, value) => writers.push(prepareWrite(key, value)));
     if (writers.length === 0) return;
-    enqueueWrite(async () => {
-      await batchStorageNotifications(async () => {
-        for (const write of writers) {
-          await write();
-        }
-      });
-    });
+    enqueueBatch(writers);
   }
 
   onDestroy(() => {
@@ -152,13 +162,7 @@
     if (pendingWriters.size === 0) return;
     const writers = [...pendingWriters.values()];
     pendingWriters.clear();
-    enqueueWrite(async () => {
-      await batchStorageNotifications(async () => {
-        for (const write of writers) {
-          await write();
-        }
-      });
-    });
+    enqueueBatch(writers);
   });
 </script>
 

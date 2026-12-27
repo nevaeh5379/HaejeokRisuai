@@ -435,6 +435,8 @@ function wrapPluginDomain(
       runTrackedMutation("plugin", "delete", () => plugin.delete(id)),
     deleteMany: (ids) =>
       runTrackedMutation("plugin", "deleteMany", () => plugin.deleteMany(ids)),
+    patchArguments: (id, patch) =>
+      runTrackedMutation("plugin", "patchArguments", () => plugin.patchArguments(id, patch)),
     setEnabled: (id, enabled) =>
       runTrackedMutation("plugin", "setEnabled", () =>
         plugin.setEnabled(id, enabled),

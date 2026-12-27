@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { normalizeMemoryRatios } from "src/ts/process/memory/hypav3Preset";
     import * as m from "src/paraglide/messages";
     import Accordion from "src/lib/UI/Accordion.svelte";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
@@ -127,6 +128,17 @@
         );
         updateSetting("hypaV3Presets", nextPresets, immediate);
     }
+
+    let lastNormalized: HypaV3PresetSettings | undefined;
+    $effect(() => {
+        if (settings.hypaV3PresetId < 0) return;
+        const active = settings.hypaV3Presets.at(settings.hypaV3PresetId);
+        if (!active || active.settings === lastNormalized) return;
+        const normalized = normalizeMemoryRatios(active.settings);
+        if (normalized === active.settings) return;
+        lastNormalized = active.settings;
+        updateActiveHypaV3Settings(normalized, true);
+    });
 
     /**
      * Updates the HypaV3 recent memory ratio while clamping combined ratios to at most 1.

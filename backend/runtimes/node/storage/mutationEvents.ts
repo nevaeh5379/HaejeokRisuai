@@ -200,6 +200,7 @@ const DESCRIBERS: Readonly<Record<string, MutationDescriber | undefined>> = {
     action: "plugin-delete",
     pluginsChanged: true,
   }),
+  "plugin.patchArguments": () => ({ action: "plugin-upsert", pluginsChanged: true }),
   "plugin.setEnabled": (call) => ({
     action: "plugin-toggle",
     pluginsChanged: true,
