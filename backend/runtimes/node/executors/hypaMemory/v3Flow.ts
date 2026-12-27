@@ -323,19 +323,25 @@ function advanceStartIdx(
   chatTokenCounts: number[],
   currentTokens: number,
 ): { startIdx: number; currentTokens: number } {
-  const lastSummary = data.summaries.at(-1);
-  if (!lastSummary) return { startIdx: 0, currentTokens };
-  const lastMemo = lastSummary.chatMemos.at(-1);
-  const lastIndex = chats.findIndex((chat) => chat.memo === lastMemo);
-  if (lastIndex < 0) return { startIdx: 0, currentTokens };
-  return {
-    startIdx: lastIndex + 1,
-    currentTokens:
-      currentTokens -
-      chatTokenCounts
-        .slice(0, lastIndex + 1)
-        .reduce((sum, value) => sum + value, 0),
-  };
+  for (let i = data.summaries.length - 1; i >= 0; i--) {
+    const memos = data.summaries[i].chatMemos;
+    for (let j = memos.length - 1; j >= 0; j--) {
+      const memo = memos[j];
+      if (memo == null) continue;
+      const lastIndex = chats.findIndex((chat) => chat.memo === memo);
+      if (lastIndex >= 0) {
+        return {
+          startIdx: lastIndex + 1,
+          currentTokens:
+            currentTokens -
+            chatTokenCounts
+              .slice(0, lastIndex + 1)
+              .reduce((sum, value) => sum + value, 0),
+        };
+      }
+    }
+  }
+  return { startIdx: 0, currentTokens };
 }
 
 /** Maps summaries to their indexes in the data. 요약을 데이터 내 인덱스로 변환하는 함수. */

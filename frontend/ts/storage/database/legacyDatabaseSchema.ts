@@ -200,7 +200,7 @@ export const legacyDatabaseSchema = z.looseObject({
   colorScheme: colorSchemeSchema.catch(() => ({ ...defaultColorScheme })),
   colorSchemeName: defaultString(),
   customColorScheme: colorSchemeSchema.catch(() => ({ ...defaultColorScheme })),
-  hypaModel: defaultPicklist(["custom", "ada", "openai3small", "openai3large", "MiniLM", "MiniLMGPU", "nomic", "nomicGPU", "bgeSmallEn", "bgeSmallEnGPU", "bgem3", "bgem3GPU", "multiMiniLM", "multiMiniLMGPU", "bgeM3Ko", "bgeM3KoGPU", "voyageContext3"], "custom"),
+  hypaModel: defaultPicklist(["custom", "ada", "openai3small", "openai3large", "MiniLM", "MiniLMGPU", "nomic", "nomicGPU", "bgeSmallEn", "bgeSmallEnGPU", "bgem3", "bgem3GPU", "multiMiniLM", "multiMiniLMGPU", "bgeM3Ko", "bgeM3KoGPU", "voyageContext3", "voyageContext4"], "custom"),
   mancerHeader: defaultString(),
   emotionProcesser: defaultPicklist(["submodel", "embedding"], "submodel"),
   translatorType: defaultPicklist(["google", "deepl", "none", "llm", "deeplX", "bergamot"], "google"),

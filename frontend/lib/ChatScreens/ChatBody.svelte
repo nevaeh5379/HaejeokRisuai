@@ -577,7 +577,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
         if(!appSettings.newImageHandlingBeta || !bodyRoot){
             return
         }
-        const imgs = bodyRoot.querySelectorAll<HTMLImageElement>('img:not([src^="data:"]):not([src^="http:"]):not([src^="https:"]):not([src^="blob:"]):not([src^="file:"]):not([src^="tauri:"]):not([noimage])')
+        const imgs = bodyRoot.querySelectorAll<HTMLImageElement>('img:not([src^="data:"]):not([src^="http:"]):not([src^="https:"]):not([src^="blob:"]):not([src^="file:"]):not([src^="tauri:"]):not([src^="/sw/img/"]):not([noimage])')
         
         if (imgs.length > 0) {
             let currentCharacter = getProvidedCharacter(character)

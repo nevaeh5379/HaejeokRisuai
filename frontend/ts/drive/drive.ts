@@ -277,7 +277,7 @@ async function uploadTauriDriveAssets(
       percent,
     );
     const key = asset.name;
-    if (!key || !key.endsWith(".png")) continue;
+    if (!key || asset.isDirectory) continue;
 
     await uploadDriveAssetIfMissing(ACCESS_TOKEN, fileNames, key, async () =>
       await readFile("assets/" + asset.name, {
@@ -301,7 +301,7 @@ async function uploadStoredDriveAssets(
       percent,
     );
     const key = keys[i];
-    if (!key.endsWith(".png")) continue;
+    if (!key.startsWith("assets/")) continue;
 
     await uploadDriveAssetIfMissing(ACCESS_TOKEN, fileNames, key, async () =>
       await forageStorage.getItem(key),

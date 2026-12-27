@@ -25,6 +25,7 @@ const SUPPORTED_HYPA_MODELS = [
   "openai3small",
   "openai3large",
   "voyageContext3",
+  "voyageContext4",
 ] as const;
 
 const OPENAI_EMBEDDING_MODELS: Record<

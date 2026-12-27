@@ -156,12 +156,41 @@ export function pipeFetchLog(
   fetchLogIndex: number,
   readableStream: ReadableStream<Uint8Array>,
 ) {
-  const splited = readableStream.tee();
+  // Capture the entry reference immediately so later unshift() calls never shift the target.
+  const entry = fetchLogs[fetchLogIndex];
+  if (!entry) return readableStream;
 
-  void (async () => {
-    const text = await new Response(splited[0]).text();
-    fetchLogs[fetchLogIndex].response = text;
-  })();
+  const reader = readableStream.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let captured = "";
 
-  return splited[1];
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            captured += decoder.decode();
+            entry.response = captured;
+            controller.close();
+            return;
+          }
+          if (value) {
+            captured += decoder.decode(value, { stream: true });
+            controller.enqueue(value);
+          }
+        } catch (error) {
+          captured += decoder.decode();
+          entry.response = captured;
+          controller.error(error);
+        }
+      },
+      async cancel(reason) {
+        captured += decoder.decode();
+        entry.response = captured;
+        await reader.cancel(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
 }

@@ -75,16 +75,31 @@ export function splitBySeparator(text: string, separator: string): string[] {
  * Index of the chat a summary ended on, or -1 when it cannot be located.
  * 요약이 끝난 채팅의 인덱스, 찾을 수 없으면 -1.
  */
+/**
+ * Finds the highest chat index that is still covered by any existing summary,
+ * walking summaries and their chat memos backwards so deleting the latest messages
+ * does not force a full re-summarization from index 0.
+ * 기존 요약에 여전히 포함된 가장 마지막 채팅 인덱스를 뒤에서부터 탐색하여,
+ * 최근 메시지 삭제 시 인덱스 0부터 전체 재요약되는 현상을 방지합니다.
+ *
+ * @param chats - Current chat message list. 현재 채팅 메시지 목록.
+ * @param summaries - Existing HypaV3 summaries in chronological order. 시간순 기존 HypaV3 요약 목록.
+ * @returns Index of the latest summarized chat still present, or `-1`. 여전히 존재하는 마지막 요약 채팅 인덱스, 없으면 `-1`.
+ */
 export function lastSummarizedChatIndex(
   chats: OpenAIChat[],
-  lastSummary: Summary | undefined,
+  summaries: readonly Summary[],
 ): number {
-  let lastMemo: string | null | undefined;
-  // Read the last-inserted memo directly; copying the Set here is pure waste.
-  for (const memo of lastSummary?.chatMemos ?? []) lastMemo = memo;
-
-  if (lastMemo == null) return -1;
-  return chats.findIndex((chat) => chat.memo === lastMemo);
+  for (let i = summaries.length - 1; i >= 0; i--) {
+    const memos = Array.from(summaries[i].chatMemos);
+    for (let j = memos.length - 1; j >= 0; j--) {
+      const memo = memos[j];
+      if (memo == null) continue;
+      const idx = chats.findIndex((chat) => chat.memo === memo);
+      if (idx !== -1) return idx;
+    }
+  }
+  return -1;
 }
 
 /**
@@ -447,7 +462,7 @@ export async function prepareHypaV3(options: {
   if (data.summaries.length > 0) {
     const lastChatIndex = lastSummarizedChatIndex(
       options.chats,
-      data.summaries.at(-1),
+      data.summaries,
     );
 
     if (lastChatIndex !== -1) {

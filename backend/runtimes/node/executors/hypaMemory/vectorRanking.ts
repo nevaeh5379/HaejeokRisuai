@@ -120,7 +120,8 @@ async function collectMissingEntries(
   params: MissingEmbeddingParams,
 ): Promise<VectorUpsertEntry[]> {
   if (
-    params.config.hypaModel === "voyageContext3" &&
+    (params.config.hypaModel === "voyageContext3" ||
+      params.config.hypaModel === "voyageContext4") &&
     params.contextualGroups
   ) {
     return embedMissingVoyageGroups(params);

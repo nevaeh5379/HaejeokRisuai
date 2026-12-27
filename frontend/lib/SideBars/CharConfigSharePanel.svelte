@@ -14,7 +14,7 @@
   let { config }: Props = $props();
 </script>
 
-{#if config.license !== "CC BY-NC-SA 4.0" && config.license !== "CC BY-SA 4.0"}
+{#if config.license !== "private" && config.license !== "CC BY-NC-SA 4.0" && config.license !== "CC BY-SA 4.0"}
   <Button
     size="lg"
     onclick={async () => {
@@ -32,7 +32,7 @@
   </Button>
 {/if}
 
-{#if config.license !== "CC BY-NC-SA 4.0" && config.license !== "CC BY-SA 4.0" && config.license !== "CC BY-ND 4.0" && config.license !== "CC BY-NC-ND 4.0"}
+{#if config.license !== "private" && config.license !== "CC BY-NC-SA 4.0" && config.license !== "CC BY-SA 4.0" && config.license !== "CC BY-ND 4.0" && config.license !== "CC BY-NC-ND 4.0"}
   <Button
     size="sm"
     onclick={async () => {

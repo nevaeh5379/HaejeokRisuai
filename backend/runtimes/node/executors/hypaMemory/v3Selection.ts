@@ -132,7 +132,10 @@ function buildV3Docs(
   }
   if (docs.length === 0) return null;
   const groups =
-    state.config.hypaModel === "voyageContext3" ? contextualGroups : null;
+    state.config.hypaModel === "voyageContext3" ||
+    state.config.hypaModel === "voyageContext4"
+      ? contextualGroups
+      : null;
   return { docs, groups };
 }
 

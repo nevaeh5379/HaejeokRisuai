@@ -293,12 +293,19 @@
     ) {
       $CharConfigSubMenu = 0;
     }
+    if (
+      licensed === "private" &&
+      $CharConfigSubMenu !== 0 &&
+      $CharConfigSubMenu !== 6
+    ) {
+      $CharConfigSubMenu = 0;
+    }
   });
 </script>
 
 
 {#if charConfig}
-  {#if licensed !== "private" && !$MobileGUI}
+  {#if !$MobileGUI}
     <div
       class="rs-charconfig-subnav flex mb-2"
       class:gap-2={iconButtonSize === 24}
@@ -313,57 +320,59 @@
       >
         <UserIcon size={iconButtonSize} />
       </button>
-      <button
-        data-testid="sidebar-smile-icon"
-        class={$CharConfigSubMenu === 1 ? "text-textcolor" : "text-textcolor2"}
-        onclick={() => {
-          $CharConfigSubMenu = 1;
-        }}
-      >
-        <SmileIcon size={iconButtonSize} />
-      </button>
-      <button
-        data-testid="sidebar-book-icon"
-        class={$CharConfigSubMenu === 3 ? "text-textcolor" : "text-textcolor2"}
-        onclick={() => {
-          $CharConfigSubMenu = 3;
-        }}
-      >
-        <BookIcon size={iconButtonSize} />
-      </button>
-      {#if charConfig.type === "character"}
+      {#if licensed !== "private"}
         <button
-          data-testid="sidebar-volume2-icon"
-          class={$CharConfigSubMenu === 5
-            ? "text-textcolor"
-            : "text-textcolor2"}
+          data-testid="sidebar-smile-icon"
+          class={$CharConfigSubMenu === 1 ? "text-textcolor" : "text-textcolor2"}
           onclick={() => {
-            $CharConfigSubMenu = 5;
+            $CharConfigSubMenu = 1;
           }}
         >
-          <Volume2Icon size={iconButtonSize} />
+          <SmileIcon size={iconButtonSize} />
         </button>
         <button
-          data-testid="sidebar-braces-icon"
-          class={$CharConfigSubMenu === 4
-            ? "text-textcolor"
-            : "text-textcolor2"}
+          data-testid="sidebar-book-icon"
+          class={$CharConfigSubMenu === 3 ? "text-textcolor" : "text-textcolor2"}
           onclick={() => {
-            $CharConfigSubMenu = 4;
+            $CharConfigSubMenu = 3;
           }}
         >
-          <Braces size={iconButtonSize} />
+          <BookIcon size={iconButtonSize} />
+        </button>
+        {#if charConfig.type === "character"}
+          <button
+            data-testid="sidebar-volume2-icon"
+            class={$CharConfigSubMenu === 5
+              ? "text-textcolor"
+              : "text-textcolor2"}
+            onclick={() => {
+              $CharConfigSubMenu = 5;
+            }}
+          >
+            <Volume2Icon size={iconButtonSize} />
+          </button>
+          <button
+            data-testid="sidebar-braces-icon"
+            class={$CharConfigSubMenu === 4
+              ? "text-textcolor"
+              : "text-textcolor2"}
+            onclick={() => {
+              $CharConfigSubMenu = 4;
+            }}
+          >
+            <Braces size={iconButtonSize} />
+          </button>
+        {/if}
+        <button
+          data-testid="sidebar-activity-icon"
+          class={$CharConfigSubMenu === 2 ? "text-textcolor" : "text-textcolor2"}
+          onclick={() => {
+            $CharConfigSubMenu = 2;
+          }}
+        >
+          <ActivityIcon size={iconButtonSize} />
         </button>
       {/if}
-      <button
-        data-testid="sidebar-activity-icon"
-        class={$CharConfigSubMenu === 2 ? "text-textcolor" : "text-textcolor2"}
-        onclick={() => {
-          $CharConfigSubMenu = 2;
-        }}
-      >
-        <ActivityIcon size={iconButtonSize} />
-      </button>
       {#if charConfig.type === "character"}
         <button
           data-testid="sidebar-share2-icon"
@@ -387,7 +396,7 @@
       {activeChat}
       {licensed}
     />
-  {:else if licensed === "private"}
+  {:else if licensed === "private" && $CharConfigSubMenu !== 6}
     <span>You are not allowed</span>
     {(() => {
       $CharConfigSubMenu = 0;

@@ -133,7 +133,10 @@ export async function embedRegular(
   config: HypaConfig,
 ): Promise<number[][]> {
   if (texts.length === 0) return [];
-  if (config.hypaModel === "voyageContext3") {
+  if (
+    config.hypaModel === "voyageContext3" ||
+    config.hypaModel === "voyageContext4"
+  ) {
     const groups = await embedVoyageGroups(
       texts.map((text) => [text]),
       config,
@@ -193,8 +196,13 @@ export async function embedVoyageGroups(
   config: HypaConfig,
   inputType: "document" | "query" = "document",
 ): Promise<number[][][]> {
+  const isContext4 = config.hypaModel === "voyageContext4";
   const key = String(config.voyageApiKey || "").trim();
-  if (!key) throw new Error("Voyage Context 3 requires a Voyage API Key");
+  if (!key) {
+    throw new Error(
+      `${isContext4 ? "Voyage Context 4" : "Voyage Context 3"} requires a Voyage API Key`,
+    );
+  }
   const output: number[][][] = [];
   for (const inputs of chunkVoyageGroups(groups)) {
     const data = await fetchJson(VOYAGE_EMBEDDINGS_URL, {
@@ -204,9 +212,12 @@ export async function embedVoyageGroups(
         "content-type": "application/json",
       },
       body: JSON.stringify({
-        model: "voyage-context-3",
+        model: isContext4 ? "voyage-context-4" : "voyage-context-3",
         inputs,
         input_type: inputType,
+        ...(isContext4
+          ? { output_dimension: 2048, output_dtype: "float" }
+          : {}),
       }),
     });
     appendVoyageBatchGroups(output, readEmbeddingDataArray(data));
@@ -280,7 +291,10 @@ async function fetchQueryBatch(
   epoch: number,
 ): Promise<Map<string, number[]>> {
   let vectors: number[][];
-  if (config.hypaModel === "voyageContext3") {
+  if (
+    config.hypaModel === "voyageContext3" ||
+    config.hypaModel === "voyageContext4"
+  ) {
     const groups = await embedVoyageGroups(
       pending.map((item) => [item.text]),
       config,

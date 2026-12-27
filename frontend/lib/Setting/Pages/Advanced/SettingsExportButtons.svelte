@@ -5,8 +5,9 @@
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { alertError, alertMd, alertNormal } from "src/ts/gui/alert";
+    import { alertConfirm, alertError, alertMd, alertNormal } from "src/ts/gui/alert";
     import { downloadFile, getRequestLog } from "src/ts/core/globalApi.svelte";
+    import { clearImageCache } from "src/ts/core/globalApi/media/assets";
     
     import { isCapacitorAndroid, isNodeServer, isTauri } from "src/ts/core/platform";
     import { shareAndroidDiagnostics } from "src/ts/android/androidCrashDiagnostics";
@@ -122,6 +123,13 @@
         alertNormal(m.settingsExported());
     }
 
+    async function handleClearImageCache(): Promise<void> {
+        const confirmed = await alertConfirm(m.clearImageCacheConfirm());
+        if (!confirmed) return;
+        await clearImageCache();
+        alertNormal(m.clearImageCacheDone());
+    }
+
 </script>
 
 {#if isCapacitorAndroid}
@@ -140,4 +148,8 @@ Show Statistics
 
 <Button className="mt-4" onclick={() => void exportSettingsForBugReport()}>
 Export Settings for Bug Report
+</Button>
+
+<Button className="mt-4" onclick={() => void handleClearImageCache()}>
+{m.clearImageCache()}
 </Button>

@@ -53,7 +53,7 @@ export function isEssentialBackupAsset(
   assetMap: BackupAssetMap,
   key: string,
 ): boolean {
-  if (!key.endsWith(".png")) return false;
+  if (!key.startsWith("assets/")) return false;
   return Boolean(findBackupAssetInfo(assetMap, key));
 }
 
