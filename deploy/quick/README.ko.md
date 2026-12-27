@@ -12,6 +12,8 @@ curl -fsSL https://raw.githubusercontent.com/nevaeh5379/HaejeokRisuAI/main/insta
 
 설치 프로그램은 기본적으로 `~/haejeok-risuai`에 파일을 생성하고, 무작위 서비스 인증 정보를 생성하며, 사전 빌드된 `ubfaole9/risuai:latest` 이미지를 받아 스택을 실행합니다.
 
+설치 디렉터리의 `.env`에서 `RISUAI_IMAGE_TAG`를 지정합니다. 기본값 `latest`는 안정판을, `develop`은 개발 빌드를 받습니다. `v26.12.1` 또는 `b8502`처럼 특정 버전으로 고정할 수도 있습니다. 변경 후 `docker compose pull risuai && docker compose up -d risuai`를 실행합니다.
+
 기본 엔드포인트는 루프백(localhost) 전용으로 바인딩됩니다:
 
 - Haejeok RisuAI: `http://localhost:6001`

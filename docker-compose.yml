@@ -32,7 +32,7 @@ services:
       - rustfs-data:/data
 
   risuai:
-    image: ubfaole9/risuai:latest
+    image: ubfaole9/risuai:${RISUAI_IMAGE_TAG:-latest}
     restart: unless-stopped
     depends_on:
       postgres:

@@ -12,6 +12,8 @@ curl -fsSL https://raw.githubusercontent.com/nevaeh5379/HaejeokRisuAI/main/insta
 
 The installer writes its files to `~/haejeok-risuai` by default, generates random service credentials, pulls the prebuilt `ubfaole9/risuai:latest` image, and starts the stack.
 
+Set `RISUAI_IMAGE_TAG` in the installation directory’s `.env` file. The default tag `latest` tracks stable releases. Use `develop` for development or pin a tag such as `v26.12.1` or `b8502`. Apply changes with `docker compose pull risuai && docker compose up -d risuai`.
+
 The default endpoints are loopback-only:
 
 - Haejeok RisuAI: `http://localhost:6001`

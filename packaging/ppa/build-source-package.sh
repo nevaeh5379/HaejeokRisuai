@@ -9,17 +9,33 @@ BUILD_NUMBER="${1:-}"
 
 cd "$REPO_ROOT"
 
-if [[ -z "$BUILD_NUMBER" ]]; then
+TAG="${STABLE_TAG:-}"
+if [[ -z "$TAG" && -z "$BUILD_NUMBER" ]]; then
   TAG="$(gh release view --repo "$REPOSITORY" --json tagName --jq '.tagName')"
-  BUILD_NUMBER="${TAG#b}"
-else
-  TAG="b${BUILD_NUMBER}"
+elif [[ -z "$TAG" ]]; then
+  TAG="b$BUILD_NUMBER"
 fi
 
-if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
-  echo "Invalid build number: $BUILD_NUMBER" >&2
+if [[ ! "$TAG" =~ ^(b[0-9]+|v[0-9]{2}\.([1-9]|1[0-2])\.[1-9][0-9]*)$ ]]; then
+  echo "Invalid release tag: $TAG" >&2
   exit 2
 fi
+
+if ! git cat-file -e "refs/tags/${TAG}^{commit}" 2>/dev/null; then
+  git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}"
+fi
+if [[ "$TAG" == v* ]]; then
+  STABLE_TAG="$TAG"
+  COUNT=$(git rev-list --count "refs/tags/$TAG")
+  if [[ -n "$BUILD_NUMBER" && "$BUILD_NUMBER" != "$COUNT" ]]; then
+    echo "Build number does not match $TAG" >&2
+    exit 2
+  fi
+  BUILD_NUMBER="$COUNT"
+else
+  BUILD_NUMBER="${TAG#b}"
+fi
+source packaging/channel.sh
 
 if [[ ! "$SERIES" =~ ^[a-z][a-z0-9-]*$ ]]; then
   echo "Invalid Ubuntu series: $SERIES" >&2
@@ -31,19 +47,15 @@ if [[ ! "$PPA_REVISION" =~ ^[1-9][0-9]*$ ]]; then
   exit 2
 fi
 
-VERSION="0.0.${BUILD_NUMBER}"
+VERSION="$PACKAGE_VERSION"
 PACKAGE_VERSION="${VERSION}-1~ppa${PPA_REVISION}~${SERIES}1"
 OUT_DIR="$REPO_ROOT/dist-ppa/${TAG}-${SERIES}-ppa${PPA_REVISION}"
 WORK_DIR="$(mktemp -d)"
-SOURCE_NAME="haejeok-risuai-${VERSION}"
+SOURCE_NAME="${PACKAGE_NAME}-${VERSION}"
 SOURCE_DIR="$WORK_DIR/$SOURCE_NAME"
 
 trap 'rm -rf "$WORK_DIR"' EXIT
 mkdir -p "$SOURCE_DIR"
-
-if ! git cat-file -e "${TAG}^{commit}" 2>/dev/null; then
-  git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}"
-fi
 
 git archive "$TAG" | tar -x -C "$SOURCE_DIR"
 rm -rf "$SOURCE_DIR/debian"
@@ -51,7 +63,7 @@ mkdir -p "$SOURCE_DIR/payload"
 
 download_payload() {
   local arch="$1"
-  local asset="HaejeokRisuai_${VERSION}_${arch}.deb"
+  local asset="HaejeokRisuai_0.0.${BUILD_NUMBER}_${arch}.deb"
   local target="$SOURCE_DIR/payload/$asset"
   local digest expected actual
 
@@ -76,7 +88,7 @@ download_payload() {
 download_payload amd64
 download_payload arm64
 
-ORIG_TAR="$WORK_DIR/haejeok-risuai_${VERSION}.orig.tar.xz"
+ORIG_TAR="$WORK_DIR/${PACKAGE_NAME}_${VERSION}.orig.tar.xz"
 TAG_EPOCH="$(git show -s --format=%ct "$TAG")"
 
 tar_args=(
@@ -93,8 +105,14 @@ tar "${tar_args[@]}"
 
 cp -a "$REPO_ROOT/debian" "$SOURCE_DIR/debian"
 
+sed -i -e "s/^Source: .*/Source: $PACKAGE_NAME/" \
+  -e "s/^Package: .*/Package: $PACKAGE_NAME/" \
+  -e "s/^Conflicts: .*/Conflicts: risu-ai, $OTHER_PACKAGE/" \
+  -e "s/^Replaces: .*/Replaces: risu-ai, $OTHER_PACKAGE/" \
+  "$SOURCE_DIR/debian/control"
+
 cat > "$SOURCE_DIR/debian/changelog" <<EOF
-haejeok-risuai (${PACKAGE_VERSION}) ${SERIES}; urgency=medium
+${PACKAGE_NAME} (${PACKAGE_VERSION}) ${SERIES}; urgency=medium
 
   * Package Haejeok RisuAI ${VERSION} for Ubuntu ${SERIES}.
   * Repackage the official GitHub release payload.
@@ -124,7 +142,7 @@ build_source_package() {
 
 build_source_package
 mkdir -p "$OUT_DIR"
-find "$WORK_DIR" -maxdepth 1 -type f -name 'haejeok-risuai_*'   -exec cp -f '{}' "$OUT_DIR/" ';'
+find "$WORK_DIR" -maxdepth 1 -type f -name "${PACKAGE_NAME}_*"   -exec cp -f '{}' "$OUT_DIR/" ';'
 
 printf 'Source package prepared in %s\n' "$OUT_DIR"
 printf 'Version: %s\n' "$PACKAGE_VERSION"

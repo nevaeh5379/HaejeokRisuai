@@ -1,7 +1,7 @@
-name: haejeok-risuai
+name: ${PACKAGE_NAME}
 arch: ${NFPM_ARCH}
 platform: linux
-version: ${NFPM_VERSION}
+version: ${ARCH_PKGVER}
 version_schema: none
 release: "1"
 maintainer: nevaeh5379
@@ -14,11 +14,14 @@ contents:
   - src: .linux-package-root/usr/
     dst: /usr
   - src: LICENSE
-    dst: /usr/share/licenses/haejeok-risuai/LICENSE
+    dst: /usr/share/licenses/${PACKAGE_NAME}/LICENSE
+  - src: .linux-package-root/package-managed
+    dst: /usr/share/haejeok-risuai/package-managed
 
 provides:
   - risuai
 conflicts:
+  - ${OTHER_PACKAGE}
   - risuai
 
 depends:
@@ -33,5 +36,5 @@ depends:
   - webkit2gtk-4.1
 
 archlinux:
-  pkgbase: haejeok-risuai
+  pkgbase: ${PACKAGE_NAME}
   packager: nevaeh5379

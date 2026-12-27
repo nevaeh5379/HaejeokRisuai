@@ -20,7 +20,7 @@ Package: haejeok-risuai
 Architecture: amd64 arm64
 Depends: ${shlibs:Depends}, ${misc:Depends}
 Provides: risu-ai
-Conflicts: risu-ai
-Replaces: risu-ai
+Conflicts: risu-ai, haejeok-risuai-git
+Replaces: risu-ai, haejeok-risuai-git
 Description: Haejeok RisuAI desktop client
  A desktop client for RisuAI maintained by the Haejeok RisuAI project.

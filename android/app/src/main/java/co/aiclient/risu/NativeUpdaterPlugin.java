@@ -31,8 +31,8 @@ import org.json.JSONObject;
 
 @CapacitorPlugin(name = "NativeUpdater")
 public class NativeUpdaterPlugin extends Plugin {
-    private static final String UPDATE_MANIFEST_URL =
-        "https://github.com/nevaeh5379/HaejeokRisuai/releases/latest/download/android-update.json";
+    private static final String UPDATE_MANIFEST_BASE =
+        "https://github.com/nevaeh5379/HaejeokRisuai/releases/download/update-channels/";
     private static final int BUFFER_SIZE = 256 * 1024;
     private static final int MAX_MANIFEST_BYTES = 256 * 1024;
     private static final long MAX_APK_BYTES = 512L * 1024L * 1024L;
@@ -45,12 +45,12 @@ public class NativeUpdaterPlugin extends Plugin {
     public void check(PluginCall call) {
         executor.execute(() -> {
             try {
-                UpdateManifest update = fetchManifest();
+                UpdateManifest update = fetchManifest(call);
                 long currentCode = getCurrentVersionCode();
                 JSObject result = new JSObject();
                 result.put("available", update.versionCode > currentCode);
                 result.put("currentVersion", getCurrentVersionName());
-                result.put("latestVersion", update.version);
+                result.put("latestVersion", update.tag);
                 result.put("latestVersionCode", update.versionCode);
                 call.resolve(result);
             } catch (Exception error) {
@@ -63,7 +63,11 @@ public class NativeUpdaterPlugin extends Plugin {
     public void downloadAndInstall(PluginCall call) {
         executor.execute(() -> {
             try {
-                UpdateManifest update = fetchManifest();
+                UpdateManifest update = fetchManifest(call);
+                if (!update.tag.equals(call.getString("tag"))) {
+                    call.reject("The release changed. Check for updates again.");
+                    return;
+                }
                 if (update.versionCode <= getCurrentVersionCode()) {
                     call.reject("The installed version is already up to date");
                     return;
@@ -123,8 +127,12 @@ public class NativeUpdaterPlugin extends Plugin {
         }
     }
 
-    private UpdateManifest fetchManifest() throws Exception {
-        HttpURLConnection connection = openConnection(UPDATE_MANIFEST_URL);
+    private UpdateManifest fetchManifest(PluginCall call) throws Exception {
+        String channel = call.getString("channel");
+        if (!"stable".equals(channel) && !"build".equals(channel)) {
+            throw new IllegalArgumentException("Invalid update channel");
+        }
+        HttpURLConnection connection = openConnection(UPDATE_MANIFEST_BASE + channel + "-android.json");
         try {
             long declaredLength = connection.getContentLengthLong();
             if (declaredLength > MAX_MANIFEST_BYTES) {
@@ -311,12 +319,14 @@ public class NativeUpdaterPlugin extends Plugin {
     }
 
     private static final class UpdateManifest {
+        final String tag;
         final String version;
         final long versionCode;
         final String url;
         final String sha256;
 
-        UpdateManifest(String version, long versionCode, String url, String sha256) {
+        UpdateManifest(String tag, String version, long versionCode, String url, String sha256) {
+            this.tag = tag;
             this.version = version;
             this.versionCode = versionCode;
             this.url = url;
@@ -337,7 +347,7 @@ public class NativeUpdaterPlugin extends Plugin {
             if (!sha256.matches("[0-9a-f]{64}")) {
                 throw new IllegalArgumentException("Invalid Android update SHA-256");
             }
-            return new UpdateManifest(version, versionCode, url, sha256);
+            return new UpdateManifest(json.getString("tag"), version, versionCode, url, sha256);
         }
     }
 }

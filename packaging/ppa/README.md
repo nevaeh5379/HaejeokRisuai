@@ -8,8 +8,10 @@ uploads for the Launchpad PPA:
 Launchpad builds run without relying on npm or crates.io. To keep the PPA
 build deterministic, the source package contains the complete Git tag plus
 the official amd64 and arm64 `.deb` release payloads. The Debian build step
-selects the payload for the current architecture and repackages it as
-`haejeok-risuai`.
+selects the payload for the current architecture. Stable releases use the source and
+binary package name `haejeok-risuai` and the monthly version (e.g. `26.12.1`).
+Development releases use `haejeok-risuai-git` and `0.0.<build-number>`.
+Install the desired package to switch channels. APT handles updates.
 
 The resulting PPA package therefore contains the same application binary as
 the corresponding GitHub release. Launchpad still performs the final Debian
@@ -58,6 +60,8 @@ From the repository root:
 cd dist-ppa/b7376-noble-ppa1
 ```
 
+For a stable upload use `STABLE_TAG=v26.12.1 ./packaging/ppa/build-source-package.sh "" noble 1` from a full checkout.
+
 Arguments are `<build-number> <ubuntu-series> <ppa-revision>`. If the build
 number is omitted, the helper uses the latest GitHub release. The Ubuntu
 series defaults to `noble` and the PPA revision defaults to `1`.
@@ -67,7 +71,7 @@ The helper intentionally creates an unsigned source upload. Sign the generated
 
 ```bash
 debsign -k<fingerprint> \
-  haejeok-risuai_0.0.7376-1~ppa1~noble1_source.changes
+  haejeok-risuai-git_0.0.7376-1~ppa1~noble1_source.changes
 ```
 
 On systems whose `dput` does not understand the `ppa:` shorthand, add a
@@ -87,5 +91,5 @@ Then upload the signed source package from the same output directory:
 
 ```bash
 dput haejeok-risuai \
-  haejeok-risuai_0.0.7376-1~ppa1~noble1_source.changes
+  haejeok-risuai-git_0.0.7376-1~ppa1~noble1_source.changes
 ```
