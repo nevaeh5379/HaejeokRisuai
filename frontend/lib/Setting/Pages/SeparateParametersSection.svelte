@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { usePresetSave } from "src/ts/setting/settingsSave";
 
 import * as m from "src/paraglide/messages";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
@@ -56,21 +57,7 @@ import * as m from "src/paraglide/messages";
             };
         },
     });
-    async function persistActivePreset(patch: PresetUpdate, targetPresetId?: string | null) {
-        const sql = await getSqlStorage();
-        if (targetPresetId) {
-            await sql.preset.update(targetPresetId, patch);
-            return;
-        }
-        const active = await sql.preset.active.get();
-        let targetId = active?.id ?? null;
-        if (!targetId) {
-            const first = await sql.preset.list({ offset: 0, limit: 1 });
-            targetId = first[0]?.id ?? null;
-        }
-        if (!targetId) return;
-        await sql.preset.update(targetId, patch);
-    }
+    const presetSave = usePresetSave();
     let seperateParametersEnabled = $state(false);
     let seperateParameters = $state<PresetSettings["seperateParameters"]>(
         createPresetSettings().seperateParameters,
@@ -118,7 +105,7 @@ import * as m from "src/paraglide/messages";
         if (JSON.stringify(snapshot.seperateParameters) !== JSON.stringify(previous.seperateParameters)) {
             patch.seperateParameters = snapshot.seperateParameters;
         }
-        if (Object.keys(patch).length > 0) void persistActivePreset(patch, loadedPresetId);
+        if (loadedPresetId && Object.keys(patch).length > 0) presetSave.schedule(patch, loadedPresetId);
     });
 </script>
 

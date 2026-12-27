@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { useRootSettingsSave } from "src/ts/setting/settingsSave";
     import { alertConfirm } from "../../ts/gui/alert";
     import * as m from "src/paraglide/messages";
     
@@ -32,6 +33,7 @@
     let settingsInitialized = $state(false);
     let previousLoreBookState: LoreBookState | null = null;
     let lastSettingsSnapshot = "";
+    const settingsSave = useRootSettingsSave();
 
     $effect(() => {
         if (settingsInitialized || settingsQuery.data == null) return;
@@ -55,15 +57,10 @@
         const previous = previousLoreBookState;
         previousLoreBookState = structuredClone(snapshot);
         lastSettingsSnapshot = serialized;
-        void (async () => {
-            const sql = await getSqlStorage();
-            if (JSON.stringify(previous.loreBook) !== JSON.stringify(snapshot.loreBook)) {
-                await sql.setting.set("loreBook", snapshot.loreBook);
-            }
-            if (JSON.stringify(previous.loreBookPage) !== JSON.stringify(snapshot.loreBookPage)) {
-                await sql.setting.set("loreBookPage", snapshot.loreBookPage);
-            }
-        })();
+        for (const key of settingsKeys) {
+            if (JSON.stringify(previous[key]) === JSON.stringify(snapshot[key])) continue;
+            settingsSave.set(key, snapshot[key]);
+        }
     });
 </script>
 

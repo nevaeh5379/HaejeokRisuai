@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { useRootSettingsSave } from "src/ts/setting/settingsSave";
     import type { HelpKey } from "src/lang";
     import * as m from "src/paraglide/messages";
     import { alertConfirm, alertError, alertNormal } from "src/ts/gui/alert";
@@ -65,6 +66,7 @@
     let settingsInitialized = $state(false);
     let previousSettingsSnapshot: BackupPerformanceSettings | null = null;
     let lastSettingsSnapshot = "";
+    const settingsSave = useRootSettingsSave();
 
     $effect(() => {
         if (settingsInitialized || settingsQuery.data == null) return;
@@ -93,14 +95,10 @@
         const previous = previousSettingsSnapshot;
         previousSettingsSnapshot = structuredClone(snapshot);
         lastSettingsSnapshot = serialized;
-        void (async () => {
-            const sql = await getSqlStorage();
-            for (const key of backupPerformanceKeys) {
-                if (previous[key] !== snapshot[key]) {
-                    await sql.setting.set(key, snapshot[key]);
-                }
-            }
-        })();
+        for (const key of backupPerformanceKeys) {
+            if (previous[key] === snapshot[key]) continue;
+            settingsSave.set(key, snapshot[key]);
+        }
     });
     let backupSaveOpen = $state(true);
     let backupRestoreOpen = $state(true);
@@ -157,18 +155,21 @@
     }
 
     async function saveNativeBackup() {
+        await settingsSave.flush();
         if (await alertConfirm(m.backupConfirm())) {
             void SaveLocalBackup("native");
         }
     }
 
     async function saveCompatibleBackup() {
+        await settingsSave.flush();
         if (await alertConfirm(m.backupConfirm())) {
             void SaveLocalBackup("compatible");
         }
     }
 
     async function saveDriveBackup() {
+        await settingsSave.flush();
         if (await alertConfirm(m.backupConfirm())) {
             localStorage.setItem("backup", "save");
             void checkDriver(isTauri || isNodeServer ? "savetauri" : "save");
@@ -227,7 +228,7 @@
     >
         {@render backupAction("backup.saveNative", "saveBackupLocalNative", () => { void saveNativeBackup(); }, m.saveBackupLocalNative())}
         {@render backupAction("backup.saveCompatible", "saveBackupLocalCompatible", () => { void saveCompatibleBackup(); }, m.saveBackupLocalCompatible())}
-        {@render backupAction("backup.savePartial", "savePartialLocalBackup", () => { void SavePartialLocalBackup(); }, m.savePartialLocalBackup())}
+        {@render backupAction("backup.savePartial", "savePartialLocalBackup", () => { void settingsSave.flush().then(() => SavePartialLocalBackup()); }, m.savePartialLocalBackup())}
         {@render backupAction("backup.saveDrive", "savebackup", () => { void saveDriveBackup(); }, m.savebackup())}
     </CollapsibleSettingsSection>
 

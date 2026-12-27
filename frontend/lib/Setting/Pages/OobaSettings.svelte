@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { usePresetSave } from "src/ts/setting/settingsSave";
 
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
@@ -57,7 +58,8 @@
     let localStopStrings = $state<string[] | undefined>(undefined);
     let hydrated = $state(false);
     let lastPersistedJson = "";
-    let pendingWrites = 0;
+    const oobaSave = usePresetSave();
+    let loadedId: string | null = null;
 
     $effect(() => {
         const settings = presetQuery.data?.settings;
@@ -69,14 +71,15 @@
             ? [...settings.localStopStrings]
             : undefined;
         const incomingJson = JSON.stringify([incomingArgs, incomingStop ?? null]);
-        if (!untrack(() => hydrated)) {
+        if (!untrack(() => hydrated) || loadedId !== presetQuery.data.id) {
+            loadedId = presetQuery.data.id;
             oobaArgs = incomingArgs;
             localStopStrings = incomingStop;
             lastPersistedJson = incomingJson;
             hydrated = true;
             return;
         }
-        if (pendingWrites > 0) return;
+        if (oobaSave.pending) return;
         const localJson = untrack(() =>
             JSON.stringify([oobaArgs, localStopStrings ?? null]),
         );
@@ -96,21 +99,12 @@
         const stopSnapshot = Array.isArray(localStopStrings)
             ? [...localStopStrings]
             : undefined;
-        pendingWrites += 1;
-        void (async () => {
-            const sql = await getSqlStorage();
-            const active = await sql.preset.active.get();
-            const firstPreset = (await sql.preset.list({ offset: 0, limit: 1 })).at(0);
-            const targetId = active?.id ?? firstPreset?.id ?? null;
-            if (targetId) {
-                await sql.preset.update(targetId, {
-                    reverseProxyOobaArgs: argsSnapshot,
-                    localStopStrings: stopSnapshot,
-                });
-            }
-        })().finally(() => {
-            pendingWrites -= 1;
-        });
+        const targetId = loadedId;
+        if (!targetId) return;
+        oobaSave.schedule({
+            reverseProxyOobaArgs: argsSnapshot,
+            localStopStrings: stopSnapshot,
+        }, targetId);
     });
 </script>
 

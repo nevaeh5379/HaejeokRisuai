@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SETTINGS_DEBOUNCE_MS } from "src/ts/setting/debouncedWrite";
   import { onDestroy, untrack } from "svelte";
   import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
@@ -14,7 +15,6 @@
     type MemorySettingsState,
   } from "./OtherBotSettingsHelpers";
 
-  const DEBOUNCE_MS = 500;
   const defaultMemorySettings = createMemorySettingsDefaults();
   const settingsQuery = createSqlQuery({
     query: async () => {
@@ -109,7 +109,7 @@
       if (!pending) return;
       pendingWriters.delete(key);
       enqueueWrite(pending);
-    }, DEBOUNCE_MS);
+    }, SETTINGS_DEBOUNCE_MS);
     pendingTimers.set(key, timer);
   }
 

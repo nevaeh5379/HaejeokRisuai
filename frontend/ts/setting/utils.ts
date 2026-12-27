@@ -172,22 +172,18 @@ function readSettingValue(key: string, ctx: SettingContext): unknown {
  *
  * @param key - Root setting key to write. 저장할 루트 설정 키.
  * @param value - Value to persist. 저장할 값.
+ * @param presetId - Preset shown during editing. 편집 시 표시된 프리셋 ID.
  */
 async function setSetting<K extends SettingKey>(
   key: K,
   value: SettingFields[K],
+  presetId: string,
 ): Promise<void> {
   if (isPresetStoreSettingKey(key)) {
     const sql = await getSqlStorage();
-    const active = await sql.preset.active.get();
-    let targetId = active?.id ?? null;
-    if (!targetId) {
-      const first = await sql.preset.list({ offset: 0, limit: 1 });
-      targetId = first[0]?.id ?? null;
-    }
-    if (targetId) {
+    if (presetId) {
       const patch: PresetUpdate = { [key]: value };
-      await sql.preset.update(targetId, patch);
+      await sql.preset.update(presetId, patch);
     }
     return;
   }
@@ -254,7 +250,7 @@ async function writeBindPathValue(
     }
   }
   obj[leaf] = parseJsonValue(newValue) ?? null;
-  await setSetting(rootKey, state);
+  await setSetting(rootKey, state, ctx.preset.id);
 }
 
 /**
@@ -278,12 +274,12 @@ export async function setSettingValue(
     item.setValue(ctx, newValue);
     if (item.bindKey) {
       const current = getSetting(item.bindKey, ctx);
-      if (current !== undefined) await setSetting(item.bindKey, current);
+      if (current !== undefined) await setSetting(item.bindKey, current, ctx.preset.id);
     }
   } else if (item.bindPath) {
     await writeBindPathValue(item.bindPath, newValue, ctx);
   } else if (item.bindKey) {
-    await setSetting(item.bindKey, newValue);
+    await setSetting(item.bindKey, newValue, ctx.preset.id);
   }
 
   if (item.onChange) item.onChange(newValue, ctx);

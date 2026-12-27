@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useSettingsSave } from "src/ts/setting/debouncedWrite";
   import {
     PlusIcon,
     TrashIcon,
@@ -56,9 +57,13 @@
     }
   }
 
-  async function savePluginArg(plugin: PluginMetadata) {
-    const storage = await getSqlStorage();
-    await storage.plugin.upsert($state.snapshot(plugin));
+  const pluginSave = useSettingsSave();
+
+  function savePluginArg(plugin: PluginMetadata) {
+    pluginSave.schedule(async () => {
+      const storage = await getSqlStorage();
+      await storage.plugin.upsert($state.snapshot(plugin));
+    }, plugin.id);
   }
 
   /**
@@ -127,7 +132,7 @@
 
   $effect(() => {
     void storageVersion.plugin;
-    void loadPluginSettings();
+    if (!pluginSave.pending) void loadPluginSettings();
   });
 </script>
 
@@ -221,6 +226,7 @@
                     m.pluginUpdateFoundInstallIt(),
                   );
                   if (v) {
+                    await pluginSave.flush();
                     void updatePlugin(plugin);
                   }
                 }}
@@ -234,6 +240,7 @@
         <button
           class="textcolor2 hover:gray-200 cursor-pointer"
           onclick={async (e) => {
+            await pluginSave.flush();
             await togglePluginEnabled(plugin.id);
             e.preventDefault();
           }}
@@ -268,6 +275,7 @@
                   });
                 }
               }
+              await pluginSave.flush();
               await storage.plugin.delete(plugin.id);
               await loadPlugins();
             }
@@ -427,6 +435,7 @@
         );
         switch (v) {
           case 0:
+            await pluginSave.flush();
             await hotReloadPluginFiles();
             break;
           case 1: {

@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { useRootSettingsSave } from "src/ts/setting/settingsSave";
     import { DownloadIcon, HardDriveUploadIcon, PlusIcon } from "@lucide/svelte";
     import * as m from "src/paraglide/messages";
     import Help from "src/lib/Others/Help.svelte";
@@ -22,7 +23,7 @@
     let globalscript = $state<customscript[]>([]);
     let hydrated = $state(false);
     let lastPersistedJson = "";
-    let pendingWrites = 0;
+    const regexSave = useRootSettingsSave();
 
     $effect(() => {
         if (settingsQuery.data == null) return;
@@ -34,7 +35,7 @@
             hydrated = true;
             return;
         }
-        if (pendingWrites > 0) return;
+        if (regexSave.pending) return;
         const localJson = untrack(() => JSON.stringify(globalscript));
         if (incomingJson !== localJson) {
             globalscript = incoming.map((script) => ({ ...script }));
@@ -48,12 +49,7 @@
         if (json === lastPersistedJson) return;
         lastPersistedJson = json;
         const snapshot = globalscript.map((script) => ({ ...script }));
-        pendingWrites += 1;
-        void getSqlStorage()
-            .then((sql) => sql.setting.set("globalscript", snapshot))
-            .finally(() => {
-                pendingWrites -= 1;
-            });
+        regexSave.set("globalscript", snapshot);
     });
 </script>
 <h2 class="mb-2 text-2xl font-bold mt-2">{m.globalRegexScript()} <Help key="regexScript" /></h2>

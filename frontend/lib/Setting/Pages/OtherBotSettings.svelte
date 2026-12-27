@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useRootSettingsSave } from "src/ts/setting/settingsSave";
 
   import IllustrationSettings from "./IllustrationSettings.svelte";
   import ComfyWorkflowSettings from "./ComfyWorkflowSettings.svelte";
@@ -6,7 +7,7 @@
   import * as m from "src/paraglide/messages";
   import Help from "src/lib/Others/Help.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { isTauri } from "src/ts/core/platform";
   import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
@@ -46,14 +47,13 @@
   let appSettings = $state<OtherBotSettingsState>(createOtherBotSettingsDefaults());
   let lastSettingsSnapshot = "";
   let previousSettingsSnapshot: OtherBotSettingsState | null = null;
-  let pendingSettingsWrites = 0;
-  let settingsWriteQueue: Promise<void> = Promise.resolve();
+  const settingsSave = useRootSettingsSave();
   let submenu = $state(-1);
   let submenuInitialized = $state(false);
 
   $effect(() => {
     if (settingsQuery.data == null) return;
-    if (pendingSettingsWrites > 0) return;
+    if (settingsSave.pending) return;
     const incoming = $state.snapshot(settingsValues);
     if (incoming.NAIImgConfig.vibe_data && !incoming.NAIImgConfig.reference_strength_multiple) {
       incoming.NAIImgConfig.reference_strength_multiple = [0.7];
@@ -81,21 +81,9 @@
     const changedKeys = otherBotSettingKeys.filter(
       (key) => JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key]),
     );
-    if (changedKeys.length === 0) return;
-    pendingSettingsWrites += 1;
-    const runWrite = async (): Promise<void> => {
-      const sql = await getSqlStorage();
-      await batchStorageNotifications(async () => {
-        for (const key of changedKeys) {
-          await sql.setting.set(key, snapshot[key]);
-        }
-      });
-    };
-    settingsWriteQueue = settingsWriteQueue
-      .then(runWrite, runWrite)
-      .finally(() => {
-        pendingSettingsWrites -= 1;
-      });
+    for (const key of changedKeys) {
+      settingsSave.set(key, snapshot[key]);
+    }
   });
 
   $effect(() => {

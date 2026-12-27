@@ -5,6 +5,7 @@
     import { createPresetSettings, PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+    import { isPresetStoreSettingKey } from "src/ts/storage/sql/sqlDeferredSettings";
     import { getModelInfo } from 'src/ts/model/modellist';
     import { settingRegistry } from 'src/ts/setting/settingRegistry';
     import { checkCondition } from 'src/ts/setting/utils';
@@ -178,7 +179,9 @@
             {@const Component = settingRegistry[item.type]}
             {#if Component}
                 <div class="contents" data-setting-id={item.id}>
-                    <Component {item} {ctx} />
+                    {#key item.bindKey && isPresetStoreSettingKey(item.bindKey) ? ctx.preset.id : item.id}
+                        <Component {item} {ctx} />
+                    {/key}
                 </div>
             {:else}
                 <div class="text-draculared text-xs mt-2">Unknown setting type: {item.type}</div>

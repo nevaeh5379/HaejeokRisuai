@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { SETTINGS_DEBOUNCE_MS } from "src/ts/setting/debouncedWrite";
     import { onDestroy, untrack } from "svelte";
     import { SvelteSet } from "svelte/reactivity";
     import * as m from "src/paraglide/messages";
@@ -126,7 +127,7 @@
             pendingSettingKeys.add(key);
         }
         if (settingsSaveTimer) clearTimeout(settingsSaveTimer);
-        settingsSaveTimer = setTimeout(flushSettingsSave, 150);
+        settingsSaveTimer = setTimeout(flushSettingsSave, SETTINGS_DEBOUNCE_MS);
     });
 
     const activePresetQuery = createSqlQuery({
@@ -218,7 +219,7 @@
             pendingPresetKeys.add(key);
         }
         if (presetSaveTimer) clearTimeout(presetSaveTimer);
-        presetSaveTimer = setTimeout(() => flushPresetSave(), 150);
+        presetSaveTimer = setTimeout(() => flushPresetSave(), SETTINGS_DEBOUNCE_MS);
     });
 
     /**
