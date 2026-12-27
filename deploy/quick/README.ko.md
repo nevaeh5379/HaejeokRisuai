@@ -12,6 +12,7 @@ curl -fsSL https://raw.githubusercontent.com/nevaeh5379/HaejeokRisuAI/main/insta
 
 설치 프로그램은 기본적으로 `~/haejeok-risuai`에 파일을 생성하고, 무작위 서비스 인증 정보를 생성하며, 사전 빌드된 `ubfaole9/risuai:latest` 이미지를 받아 스택을 실행합니다.
 
+
 기본 엔드포인트는 루프백(localhost) 전용으로 바인딩됩니다:
 
 - Haejeok RisuAI: `http://localhost:6001`
@@ -19,6 +20,18 @@ curl -fsSL https://raw.githubusercontent.com/nevaeh5379/HaejeokRisuAI/main/insta
 - RustFS 콘솔: `http://127.0.0.1:9001`
 
 PostgreSQL은 호스트 포트를 외부에 노출하지 않습니다.
+
+### 이미지 채널 변경
+
+설치 디렉터리(기본값 `~/haejeok-risuai`)에서 다음 순서로 변경합니다.
+
+1. 기존 설치의 `docker-compose.yml`에서 `risuai` 서비스가 `image: ubfaole9/risuai:latest`로 고정돼 있다면 파일을 백업한 뒤 해당 줄만 `image: ubfaole9/risuai:${RISUAI_IMAGE_TAG:-latest}`로 바꿉니다. 나머지 설정과 볼륨은 유지합니다.
+2. 기존 `.env`의 인증 정보를 유지하고 `RISUAI_IMAGE_TAG=develop`을 추가하거나 수정합니다. 안정판은 `latest`(기본값), 개발판은 `develop`이며 `v26.12.1`이나 `b8502`처럼 버전을 고정할 수도 있습니다.
+3. `docker compose --env-file .env config --images`를 실행합니다. 출력에 원하는 이미지(예: `ubfaole9/risuai:develop`)가 표시되는지 확인한 뒤에만 아래 명령으로 서비스를 갱신합니다.
+
+```sh
+docker compose --env-file .env pull risuai && docker compose --env-file .env up -d --no-deps risuai
+```
 
 ## 파일 및 영구 데이터
 

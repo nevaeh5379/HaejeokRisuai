@@ -12,6 +12,7 @@ RUN --mount=type=cache,id=pnpm-static,target=/pnpm/store pnpm install --frozen-l
 
 COPY . .
 ARG HAEJEOK_BUILD_NUMBER
+ARG VITE_HAEJEOK_STABLE_TAG
 ARG VITE_RISU_LEGAL_CONFIGURED
 ENV HAEJEOK_BUILD_NUMBER=${HAEJEOK_BUILD_NUMBER}
 RUN --mount=type=cache,id=pnpm-static,target=/pnpm/store \

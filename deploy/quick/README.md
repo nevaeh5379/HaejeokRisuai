@@ -12,6 +12,7 @@ curl -fsSL https://raw.githubusercontent.com/nevaeh5379/HaejeokRisuAI/main/insta
 
 The installer writes its files to `~/haejeok-risuai` by default, generates random service credentials, pulls the prebuilt `ubfaole9/risuai:latest` image, and starts the stack.
 
+
 The default endpoints are loopback-only:
 
 - Haejeok RisuAI: `http://localhost:6001`
@@ -19,6 +20,18 @@ The default endpoints are loopback-only:
 - RustFS console: `http://127.0.0.1:9001`
 
 PostgreSQL has no published host port.
+
+### Change the image channel
+
+In the installation directory (default `~/haejeok-risuai`):
+
+1. If the `risuai` service in an older `docker-compose.yml` uses `image: ubfaole9/risuai:latest`, back up the file and change only that line to `image: ubfaole9/risuai:${RISUAI_IMAGE_TAG:-latest}`. Keep your other settings and volumes.
+2. Add or edit `RISUAI_IMAGE_TAG=develop` in the existing `.env`, preserving credentials. Use `latest` (default) for stable, `develop` for development, or pin a version such as `v26.12.1` or `b8502`.
+3. Run `docker compose --env-file .env config --images`. Only continue with the commands below if the output includes the intended image, for example `ubfaole9/risuai:develop`.
+
+```sh
+docker compose --env-file .env pull risuai && docker compose --env-file .env up -d --no-deps risuai
+```
 
 ## Files and persistent data
 

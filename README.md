@@ -26,28 +26,27 @@ You can use HaejeokRisuai immediately by visiting [risuai.dev](https://risuai.de
 
 ### Using installation files from GitHub Releases (macOS, Linux, Windows, Android)
 
-You can find the latest build versions at [this link](https://github.com/nevaeh5379/HaejeokRisuai/releases/tag/b7476).
+The [latest stable release](https://github.com/nevaeh5379/HaejeokRisuAI/releases/latest) uses a two-digit year, month, and monthly release number, such as `v26.12.1`. [All releases](https://github.com/nevaeh5379/HaejeokRisuAI/releases) also lists development builds prefixed with `b`.
+
+Desktop and Android apps default to the installed release channel. Change it per device under **Settings → Advanced Settings → Update channel**. Starting at the next launch, the app offers only newer builds from the selected channel.
 
 Support for arm64 and amd64 architectures is available for macOS, Linux, and Windows.
-Android supports arm64 only. ### Installation via PPA (Debian-based systems)
+Android supports arm64 only.
 
-1. Register the repository
+### Ubuntu PPA and Arch Linux
 
-`sudo add-apt-repository ppa:nevaeh5379/haejeok-risuai`
+The [Ubuntu PPA](./packaging/ppa/README.md) and [Arch repository](./packaging/arch/README.md) each offer both channels. Choose one package and use APT or pacman for updates.
 
-2. Update the repository
+| Channel | Ubuntu | Arch Linux |
+| --- | --- | --- |
+| Stable | `sudo apt install haejeok-risuai` | `sudo pacman -Syu haejeok-risuai` |
+| Development | `sudo apt install haejeok-risuai-git` | `sudo pacman -Syu haejeok-risuai-git` |
 
-`sudo update`
+On Ubuntu, add the PPA first.
 
-3. Install Haejeok-Risuai
-
-`sudo apt install haejeok-risuai`
-
-Script:
 ```bash
 sudo add-apt-repository ppa:nevaeh5379/haejeok-risuai
-sudo update
-sudo apt install haejeok-risuai
+sudo apt update
 ```
 
 ### Launching the server using Termux

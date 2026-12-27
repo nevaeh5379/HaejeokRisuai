@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin } from "@capacitor/core";
+import { registerPlugin } from "@capacitor/core";
 import {
   alertClear,
   alertConfirm,
@@ -7,20 +7,28 @@ import {
   alertSelect,
 } from "../gui/alert";
 import * as m from "src/paraglide/messages";
-import { isCapacitor, isTauri } from "./platform";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
+import { isCapacitorAndroid, isTauri } from "./platform";
+import { z } from "zod";
+import { appVer } from "./appVersion";
+import { getUpdateChannel, type UpdateChannel } from "./updateChannel";
 
 const UPDATE_REMINDER_KEY = "risu_update_reminder";
-const isAndroidNative = isCapacitor && Capacitor.getPlatform() === "android";
 
 type ListenerHandle = { remove(): Promise<void> };
 
-type AndroidUpdateCheck = {
-  available: boolean;
-  currentVersion: string;
-  latestVersion: string;
-  latestVersionCode: number;
-};
+const androidUpdate = z.object({
+  available: z.boolean(),
+  latestVersion: z.string().min(1),
+});
+
+const desktopUpdate = z
+  .object({
+    rid: z.number().int(),
+    version: z.string(),
+    currentVersion: z.string(),
+    rawJson: z.object({ tag: z.string().min(1) }),
+  })
+  .nullable();
 
 type AndroidDownloadProgress = {
   bytesDownloaded: number;
@@ -29,56 +37,39 @@ type AndroidDownloadProgress = {
 };
 
 interface NativeUpdaterPlugin {
-  check(): Promise<AndroidUpdateCheck>;
-  downloadAndInstall(): Promise<void>;
+  check(options: { channel: UpdateChannel }): Promise<unknown>;
+  downloadAndInstall(options: {
+    channel: UpdateChannel;
+    tag: string;
+  }): Promise<void>;
   addListener(
     eventName: "downloadProgress",
     listener: (event: AndroidDownloadProgress) => void,
   ): Promise<ListenerHandle>;
 }
 
-const nativeUpdater = isAndroidNative
+const nativeUpdater = isCapacitorAndroid
   ? registerPlugin<NativeUpdaterPlugin>("NativeUpdater")
   : null;
 
-interface UpdateReminder {
-  version: string;
-  until?: number;
-  ignored?: boolean;
-}
+const reminderSchema = z.object({
+  version: z.string(),
+  until: z.number().optional(),
+  ignored: z.boolean().optional(),
+});
+type UpdateReminder = z.infer<typeof reminderSchema>;
 
 interface UpdateCandidate {
   version: string;
-  currentVersion: string;
+  close?: () => Promise<void>;
   install: () => Promise<void>;
 }
 
 let activeUpdateCheck: Promise<void> | null = null;
 
-/**
- * Parses a raw stored value into a validated update reminder, returning null
- * when the value is not an object carrying a string version.
- * 원본 저장 값을 검증된 업데이트 리마인드로 파싱하고, 문자열 버전이 없는
- * 객체가 아니면 null을 반환함.
- */
-function parseUpdateReminder(value: unknown): UpdateReminder | null {
-  const parsed = parseJsonObject(value);
-  if (!parsed || typeof parsed.version !== "string") return null;
-  const reminder: UpdateReminder = { version: parsed.version };
-  if (typeof parsed.until === "number") reminder.until = parsed.until;
-  if (typeof parsed.ignored === "boolean") reminder.ignored = parsed.ignored;
-  return reminder;
-}
-
 function getUpdateReminder(): UpdateReminder | null {
-  try {
-    const stored = localStorage.getItem(UPDATE_REMINDER_KEY);
-    if (!stored) return null;
-    const parsed: unknown = JSON.parse(stored);
-    return parseUpdateReminder(parsed);
-  } catch {
-    return null;
-  }
+  const stored = localStorage.getItem(UPDATE_REMINDER_KEY);
+  return stored === null ? null : reminderSchema.parse(JSON.parse(stored));
 }
 
 function setUpdateReminder(version: string, days: number): void {
@@ -124,30 +115,37 @@ function showDownloadProgress(
   alertProgress(`Updating to ${version}...`, percent);
 }
 
-async function getTauriUpdate(): Promise<UpdateCandidate | null> {
+async function getTauriUpdate(
+  channel: UpdateChannel,
+): Promise<UpdateCandidate | null> {
   if (!isTauri) return null;
-  const [{ check }, { relaunch }] = await Promise.all([
+  const [{ Update }, { relaunch }, { invoke }] = await Promise.all([
     import("@tauri-apps/plugin-updater"),
     import("@tauri-apps/plugin-process"),
+    import("@tauri-apps/api/core"),
   ]);
-  const update = await check();
-  if (!update) return null;
+  const metadata = desktopUpdate.parse(
+    await invoke("check_channel_update", { channel }),
+  );
+  if (!metadata) return null;
+  const update = new Update(metadata);
+  const version = metadata.rawJson.tag;
 
   return {
-    version: update.version,
-    currentVersion: update.currentVersion,
+    version,
+    close: () => update.close(),
     install: async () => {
       let downloaded = 0;
       let total = 0;
       await update.downloadAndInstall((event) => {
         if (event.event === "Started") {
           total = event.data.contentLength ?? 0;
-          showDownloadProgress(update.version, 0, total);
+          showDownloadProgress(version, 0, total);
         } else if (event.event === "Progress") {
           downloaded += event.data.chunkLength;
-          showDownloadProgress(update.version, downloaded, total);
+          showDownloadProgress(version, downloaded, total);
         } else {
-          alertProgress(`Updating to ${update.version}...`, 100);
+          alertProgress(`Updating to ${version}...`, 100);
         }
       });
       await relaunch();
@@ -155,13 +153,14 @@ async function getTauriUpdate(): Promise<UpdateCandidate | null> {
   };
 }
 
-async function getAndroidUpdate(): Promise<UpdateCandidate | null> {
+async function getAndroidUpdate(
+  channel: UpdateChannel,
+): Promise<UpdateCandidate | null> {
   if (!nativeUpdater) return null;
-  const checked = await nativeUpdater.check();
+  const checked = androidUpdate.parse(await nativeUpdater.check({ channel }));
   if (!checked.available) return null;
   return {
     version: checked.latestVersion,
-    currentVersion: checked.currentVersion,
     install: async () => {
       const listener = await nativeUpdater.addListener(
         "downloadProgress",
@@ -175,7 +174,10 @@ async function getAndroidUpdate(): Promise<UpdateCandidate | null> {
         },
       );
       try {
-        await nativeUpdater.downloadAndInstall();
+        await nativeUpdater.downloadAndInstall({
+          channel,
+          tag: checked.latestVersion,
+        });
       } finally {
         await listener.remove();
       }
@@ -183,17 +185,11 @@ async function getAndroidUpdate(): Promise<UpdateCandidate | null> {
   };
 }
 
-async function findUpdate(): Promise<UpdateCandidate | null> {
-  if (isTauri) return getTauriUpdate();
-  if (isAndroidNative) return getAndroidUpdate();
-  return null;
-}
-
 async function promptForUpdate(candidate: UpdateCandidate): Promise<void> {
   if (isUpdateReminderActive(candidate.version)) return;
 
   const conf = await alertConfirm(
-    `${m.newVersion()}\n\n${candidate.currentVersion} → ${candidate.version}`,
+    `${m.newVersion()}\n\n${appVer} → ${candidate.version}`,
   );
   if (conf) {
     clearUpdateReminder();
@@ -244,10 +240,18 @@ async function promptForUpdate(candidate: UpdateCandidate): Promise<void> {
 }
 
 async function checkRisuUpdateInternal(): Promise<void> {
-  if (!isTauri && !isAndroidNative) return;
+  if (!isTauri && !isCapacitorAndroid) return;
   try {
-    const candidate = await findUpdate();
-    if (candidate) await promptForUpdate(candidate);
+    const channel = getUpdateChannel();
+    const candidate = isTauri
+      ? await getTauriUpdate(channel)
+      : await getAndroidUpdate(channel);
+    if (!candidate) return;
+    try {
+      if (channel === getUpdateChannel()) await promptForUpdate(candidate);
+    } finally {
+      await candidate.close?.();
+    }
   } catch (error) {
     console.warn("Failed to check for application updates:", error);
   }

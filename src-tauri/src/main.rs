@@ -14,6 +14,7 @@ mod linux_renderer;
 #[cfg(target_os = "macos")]
 mod macos_vibrancy;
 mod sqlite_transaction;
+mod update_channel;
 #[cfg(target_os = "windows")]
 mod windows_installed_app;
 mod windows_shortcut;
@@ -1603,6 +1604,8 @@ fn main() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_sql::Builder::default().build())
         .invoke_handler(tauri::generate_handler![
+            update_channel::is_package_managed,
+            update_channel::check_channel_update,
             greet,
             get_safe_mode,
             get_app_display_name,
