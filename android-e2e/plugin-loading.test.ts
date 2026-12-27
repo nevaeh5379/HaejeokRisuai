@@ -306,16 +306,40 @@ async function callNativeSqlite(
   return txOpenResultSchema.parse(raw);
 }
 
+const ACTIVE_TRANSACTION_ERROR =
+  "A native SQLite transaction is already active";
+
 /**
- * Opens an uncommitted NativeSqlite transaction inside the Android WebView.
- * Android WebView 내부에서 커밋되지 않은 NativeSqlite 트랜잭션을 시작함.
+ * Opens an uncommitted NativeSqlite transaction inside the Android WebView,
+ * retrying briefly if the app's own background transaction is currently active.
+ * Android WebView 내부에서 커밋되지 않은 NativeSqlite 트랜잭션을 시작하며,
+ * 앱 자체의 백그라운드 트랜잭션이 활성 상태인 경우 잠시 재시도함.
  */
 async function openNativeSqliteTransaction(
   browser: WebdriverIO.Browser,
 ): Promise<z.infer<typeof txOpenResultSchema>> {
-  return await callNativeSqlite(browser, "beginTransaction", {
-    expectedRevision: null,
-  });
+  let lastResult: z.infer<typeof txOpenResultSchema> = {
+    ok: false,
+    reason: "NativeSqlite.beginTransaction did not run",
+  };
+  await browser.waitUntil(
+    async () => {
+      lastResult = await callNativeSqlite(browser, "beginTransaction", {
+        expectedRevision: null,
+      });
+      if (lastResult.ok) {
+        return true;
+      }
+      return !lastResult.reason?.includes(ACTIVE_TRANSACTION_ERROR);
+    },
+    {
+      timeout: 15_000,
+      interval: 250,
+      timeoutMsg:
+        "Timed out waiting for active NativeSqlite transaction to finish",
+    },
+  );
+  return lastResult;
 }
 
 /**
