@@ -1,5 +1,12 @@
 import { SourceMapConsumer } from "source-map";
 import mappingsWasmUrl from "source-map/lib/mappings.wasm?url";
+import {
+  CAPTURED_ALERT_STACK_MARKER,
+  CAPTURED_FETCH_STACK_MARKER,
+  isCapturedStackMarkerLine,
+} from "./stackTrace";
+
+export { CAPTURED_ALERT_STACK_MARKER, CAPTURED_FETCH_STACK_MARKER };
 
 // Initialize the source-map library with the bundled wasm asset URL
 SourceMapConsumer.initialize({
@@ -10,9 +17,6 @@ SourceMapConsumer.initialize({
 const FETCH_TIMEOUT_MS = 10000;
 
 const STACK_LINE_PATTERN = /(http[s]?:\/\/[^\s)]+\.js):(\d+):(\d+)/;
-
-/** Marker line separating a frameless error from caller frames captured at `alert.error`. 프레임 없는 오류와 `alert.error`에서 수집한 호출자 프레임을 구분하는 마커 줄. */
-export const CAPTURED_ALERT_STACK_MARKER = "[Captured at alert.error]";
 
 export type StackTraceTranslationStatus =
   | "translated"
@@ -31,7 +35,7 @@ export interface StackTraceTranslationResult {
  */
 function hasOriginalBundledFrames(stackLines: string[]): boolean {
   for (const line of stackLines) {
-    if (line.trim() === CAPTURED_ALERT_STACK_MARKER) {
+    if (isCapturedStackMarkerLine(line)) {
       return false;
     }
     if (STACK_LINE_PATTERN.test(line)) {

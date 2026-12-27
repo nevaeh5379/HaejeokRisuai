@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { alertError, alertMd, waitAlert } from "../gui/alert";
+import { installFetchErrorStackCapture } from "../util/fetchDiagnostics";
 import * as m from "src/paraglide/messages";
 
 const errorTargetFieldSchema = z.object({
@@ -17,6 +18,7 @@ const standaloneNavigatorSchema = z.object({
  * 처리를 갱신함.
  */
 export function updateErrorHandling() {
+  installFetchErrorStackCapture();
   const errorHandler = (event: ErrorEvent) => {
     const error: unknown = event.error;
     console.error(error);

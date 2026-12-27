@@ -8,7 +8,7 @@
     PowerOffIcon,
   } from "@lucide/svelte";
   import * as m from "src/paraglide/messages";
-  import { alertConfirm, alertMd, alertSelect } from "src/ts/gui/alert";
+  import { alertConfirm, alertError, alertMd, alertSelect } from "src/ts/gui/alert";
   import { TriangleAlert } from "@lucide/svelte";
 
   import { hotReloading } from "src/ts/core/stores.svelte";
@@ -430,16 +430,20 @@
             await hotReloadPluginFiles();
             break;
           case 1: {
-            const response = await fetch("/plugin_start.7z");
-            if (!response.ok) {
-              throw new Error(
-                `Failed to load plugin template (${response.status})`,
+            try {
+              const response = await fetch("/plugin_start.7z");
+              if (!response.ok) {
+                throw new Error(
+                  `Failed to load plugin template (${response.status})`,
+                );
+              }
+              await downloadFile(
+                "plugin_starter.7z",
+                await response.arrayBuffer(),
               );
+            } catch (error) {
+              void alertError(error);
             }
-            await downloadFile(
-              "plugin_starter.7z",
-              await response.arrayBuffer(),
-            );
             break;
           }
         }

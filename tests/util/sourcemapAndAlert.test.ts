@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as m from "src/paraglide/messages";
 import {
   CAPTURED_ALERT_STACK_MARKER,
+  CAPTURED_FETCH_STACK_MARKER,
   translateStackTrace,
 } from "../../frontend/ts/util/sourcemap";
 import {
@@ -55,18 +56,23 @@ describe("translateStackTrace", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response("Not Found", { status: 404, statusText: "Not Found" }),
     );
-    const stack = [
-      "TypeError: Failed to fetch",
+    for (const marker of [
       CAPTURED_ALERT_STACK_MARKER,
-      "    at rejectHandler (https://localhost/assets/index-abc.js:1:42)",
-    ].join("\n");
+      `${CAPTURED_FETCH_STACK_MARKER} GET https://example.com/api/test`,
+    ]) {
+      const stack = [
+        "TypeError: Failed to fetch",
+        marker,
+        "    at rejectHandler (https://localhost/assets/index-abc.js:1:42)",
+      ].join("\n");
 
-    const result = await translateStackTrace(stack);
+      const result = await translateStackTrace(stack);
 
-    expect(result).toEqual({
-      stackTrace: stack,
-      status: "not-applicable",
-    });
+      expect(result).toEqual({
+        stackTrace: stack,
+        status: "not-applicable",
+      });
+    }
   });
 });
 

@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { expect, test } from "./fixtures.ts";
 import { createScratchBot } from "./helpers/character.ts";
 
@@ -131,4 +132,87 @@ test("원본 번들 .js 프레임의 sourcemap을 찾지 못하면 번역 실패
   await expect(stackPre).toHaveAttribute("data-translation-state", "failed");
   await expect(stackPre).toContainText("Stack trace translation failed.");
   await expect(stackPre).toContainText("missing-bundle.js:1:42");
+});
+
+test("처리되지 않은 fetch 네트워크 실패 시 rejectHandler 대신 원래 fetch 호출 지점과 정제된 URL을 보존한다", async ({
+  page,
+}) => {
+  await page.route("https://unhandled-fetch-fail.invalid/**", (route) =>
+    route.abort("failed"),
+  );
+
+  await page.evaluate(() => {
+    function triggerUnhandledFetchInPage() {
+      void fetch(
+        "https://unhandled-fetch-fail.invalid/api/v1/check?key=SECRET_KEY#frag",
+      );
+    }
+    triggerUnhandledFetchInPage();
+  });
+
+  await expect(page.getByTestId("error-message")).toHaveText("Failed to fetch");
+  await page.getByRole("button", { name: "Show Error Details" }).click();
+
+  const stackPre = page.locator("pre.stack-trace");
+  await expect(stackPre).toBeVisible();
+  await expect(stackPre).toContainText("TypeError: Failed to fetch");
+  await expect(stackPre).toContainText(
+    "[Captured at fetch] GET https://unhandled-fetch-fail.invalid/api/v1/check",
+  );
+  await expect(stackPre).toContainText("triggerUnhandledFetchInPage");
+  await expect(stackPre).not.toContainText("[Captured at alert.error]");
+  await expect(stackPre).not.toContainText("SECRET_KEY");
+  await expect(stackPre).not.toContainText("Stack trace translation failed.");
+});
+
+test("테스트 플러그인의 updateURL fetch 실패는 무시하고 버튼 콜백의 nativeFetch 실패는 에러 모달과 스택을 표시한다", async ({
+  page,
+}) => {
+  const failedUpdateCheck = page.waitForEvent("requestfailed", (req) =>
+    req.url().includes("plugin-update-fail.invalid/test-fetch-error-plugin.js"),
+  );
+  await page.route("https://plugin-update-fail.invalid/**", (route) =>
+    route.abort("failed"),
+  );
+  await page.route("https://plugin-fetch-fail.invalid/**", (route) =>
+    route.abort("failed"),
+  );
+
+  await createScratchBot(page);
+
+  await page.getByTestId("hamburger-button").click();
+  await page.getByTestId("settings-button").click();
+  await page.getByTestId("settings-plugin-button").click();
+
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page.getByTestId("settings-plugin-import-button").click();
+  (await chooserPromise).setFiles(
+    fileURLToPath(
+      new URL("../fixtures/test-fetch-error-plugin.js", import.meta.url),
+    ),
+  );
+
+  await expect(page.getByText("Test Fetch Error Plugin")).toBeVisible();
+  await failedUpdateCheck;
+  await expect(page.getByTestId("error-message")).toHaveCount(0);
+
+  await page.getByTestId("settings-close-button").click();
+  await page.locator("[data-char-id]").first().click();
+
+  const triggerButton = page.getByRole("button", { name: "FETCH_ERR" });
+  await expect(triggerButton).toBeVisible();
+
+  const failedPluginFetch = page.waitForEvent("requestfailed", (req) =>
+    req.url().includes("plugin-fetch-fail.invalid/v1/test"),
+  );
+  await triggerButton.click();
+  await failedPluginFetch;
+
+  await expect(page.getByTestId("error-message")).toHaveText("Failed to fetch");
+  await page.getByRole("button", { name: "Show Error Details" }).click();
+
+  const stackPre = page.locator("pre.stack-trace");
+  await expect(stackPre).toBeVisible();
+  await expect(stackPre).toContainText("Failed to fetch");
+  await expect(stackPre).not.toContainText("SECRET_TOKEN");
 });

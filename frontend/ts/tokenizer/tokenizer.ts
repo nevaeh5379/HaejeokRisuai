@@ -525,26 +525,35 @@ async function tokenizeGoogleCloud(text: string) {
   const cachedCount = googleCloudTokenizedCache.get(cacheKey);
   if (cachedCount !== undefined) return new Uint32Array(cachedCount);
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model.internalID}:countTokens?key=${google?.accessToken}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
+  let res: Response;
+  try {
+    res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model.internalID}:countTokens?key=${google?.accessToken}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                {
+                  text: text,
+                },
+              ],
+            },
+          ],
+        }),
       },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              {
-                text: text,
-              },
-            ],
-          },
-        ],
-      }),
-    },
-  );
+    );
+  } catch (error) {
+    console.warn(
+      "[Tokenizer] Google Cloud countTokens fetch failed; falling back to local gemma tokenizer:",
+      error,
+    );
+    return await tokenizeWebTokenizers(text, "gemma");
+  }
 
   if (res.status !== 200) return await tokenizeWebTokenizers(text, "gemma");
 
