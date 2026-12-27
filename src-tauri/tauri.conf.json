@@ -57,7 +57,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEIxMDRCMTM1RTU4RDlGNDIKUldSQ240M2xOYkVFc1ZrbTFYWVRLVVpzbWFpL2p6alE2N1RUWGJUWE9iRUR2V2lVdWN6SWhTYlAK",
       "endpoints": [
-        "https://github.com/nevaeh5379/HaejeokRisuai/releases/download/update-channels/stable.json"
+        "https://github.com/nevaeh5379/HaejeokRisuai/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

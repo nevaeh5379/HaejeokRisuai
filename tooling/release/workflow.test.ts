@@ -17,11 +17,6 @@ const releaseStep = workflow.slice(
 
 const publishStep = workflow.slice(
   workflow.indexOf("      - name: Publish release"),
-  workflow.indexOf("  publish-channel:"),
-);
-
-const channelJob = workflow.slice(
-  workflow.indexOf("  publish-channel:"),
   workflow.indexOf("  publish-stable-docker:"),
 );
 
@@ -92,18 +87,9 @@ test("reserves early Git tags for builds and requires both stable manifests", ()
   );
 });
 
-test("retries channel uploads independently of release and package publication", () => {
-  assert.match(channelJob, /needs: \[prepare-release, publish-release\]/);
-  assert.match(channelJob, /\.draft == false and \.tag_name == \$tag/);
-  assert.doesNotMatch(channelJob, /--method PATCH/);
-  assert.doesNotMatch(
-    workflow.slice(workflow.indexOf("  publish-stable-docker:")),
-    /needs: .*publish-channel/,
-  );
-  assert.match(
-    channelJob,
-    /gh release upload update-channels "\$output" --clobber/,
-  );
+test("publishes updater metadata only on versioned releases", () => {
+  assert.doesNotMatch(workflow, /update-channels|publish-channel:/);
+  assert.match(workflow, /dist-android\/android-update\.json/);
 });
 
 test("checks stable draft ownership before modifying or publishing assets", () => {

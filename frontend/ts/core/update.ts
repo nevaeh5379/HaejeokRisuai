@@ -10,7 +10,8 @@ import * as m from "src/paraglide/messages";
 import { isCapacitorAndroid, isTauri } from "./platform";
 import { z } from "zod";
 import { appVer } from "./appVersion";
-import { getUpdateChannel, type UpdateChannel } from "./updateChannel";
+import { canChooseUpdateChannel, getUpdateChannel } from "./updateChannel";
+import { findUpdateTag } from "./updateRelease";
 
 const UPDATE_REMINDER_KEY = "risu_update_reminder";
 
@@ -18,15 +19,13 @@ type ListenerHandle = { remove(): Promise<void> };
 
 const androidUpdate = z.object({
   available: z.boolean(),
-  latestVersion: z.string().min(1),
 });
 
 const desktopUpdate = z
-  .object({
-    rid: z.number().int(),
-    version: z.string(),
-    currentVersion: z.string(),
-    rawJson: z.object({ tag: z.string().min(1) }),
+  .strictObject({
+    rid: z.uint32(),
+    version: z.string().min(1),
+    currentVersion: z.string().min(1),
   })
   .nullable();
 
@@ -37,11 +36,8 @@ type AndroidDownloadProgress = {
 };
 
 interface NativeUpdaterPlugin {
-  check(options: { channel: UpdateChannel }): Promise<unknown>;
-  downloadAndInstall(options: {
-    channel: UpdateChannel;
-    tag: string;
-  }): Promise<void>;
+  check(options: { tag: string }): Promise<unknown>;
+  downloadAndInstall(options: { tag: string }): Promise<void>;
   addListener(
     eventName: "downloadProgress",
     listener: (event: AndroidDownloadProgress) => void,
@@ -115,9 +111,7 @@ function showDownloadProgress(
   alertProgress(`Updating to ${version}...`, percent);
 }
 
-async function getTauriUpdate(
-  channel: UpdateChannel,
-): Promise<UpdateCandidate | null> {
+async function getTauriUpdate(tag: string): Promise<UpdateCandidate | null> {
   if (!isTauri) return null;
   const [{ Update }, { relaunch }, { invoke }] = await Promise.all([
     import("@tauri-apps/plugin-updater"),
@@ -125,11 +119,14 @@ async function getTauriUpdate(
     import("@tauri-apps/api/core"),
   ]);
   const metadata = desktopUpdate.parse(
-    await invoke("check_channel_update", { channel }),
+    await invoke("check_channel_update", { tag }),
   );
   if (!metadata) return null;
-  const update = new Update(metadata);
-  const version = metadata.rawJson.tag;
+  const update = new Update({
+    ...metadata,
+    rawJson: { version: metadata.version },
+  });
+  const version = tag;
 
   return {
     version,
@@ -153,30 +150,24 @@ async function getTauriUpdate(
   };
 }
 
-async function getAndroidUpdate(
-  channel: UpdateChannel,
-): Promise<UpdateCandidate | null> {
+async function getAndroidUpdate(tag: string): Promise<UpdateCandidate | null> {
   if (!nativeUpdater) return null;
-  const checked = androidUpdate.parse(await nativeUpdater.check({ channel }));
+  const checked = androidUpdate.parse(await nativeUpdater.check({ tag }));
   if (!checked.available) return null;
   return {
-    version: checked.latestVersion,
+    version: tag,
     install: async () => {
       const listener = await nativeUpdater.addListener(
         "downloadProgress",
         (event) => {
           if (event.totalBytes > 0) {
-            alertProgress(
-              `Updating to ${checked.latestVersion}...`,
-              event.percent,
-            );
-          } else alertProgress(`Updating to ${checked.latestVersion}...`, 0);
+            alertProgress(`Updating to ${tag}...`, event.percent);
+          } else alertProgress(`Updating to ${tag}...`, 0);
         },
       );
       try {
         await nativeUpdater.downloadAndInstall({
-          channel,
-          tag: checked.latestVersion,
+          tag,
         });
       } finally {
         await listener.remove();
@@ -240,12 +231,17 @@ async function promptForUpdate(candidate: UpdateCandidate): Promise<void> {
 }
 
 async function checkRisuUpdateInternal(): Promise<void> {
-  if (!isTauri && !isCapacitorAndroid) return;
   try {
+    if (!(await canChooseUpdateChannel())) return;
     const channel = getUpdateChannel();
+    const tag = await findUpdateTag(
+      channel,
+      isTauri ? "latest.json" : "android-update.json",
+    );
+    if (!tag) return;
     const candidate = isTauri
-      ? await getTauriUpdate(channel)
-      : await getAndroidUpdate(channel);
+      ? await getTauriUpdate(tag)
+      : await getAndroidUpdate(tag);
     if (!candidate) return;
     try {
       if (channel === getUpdateChannel()) await promptForUpdate(candidate);
