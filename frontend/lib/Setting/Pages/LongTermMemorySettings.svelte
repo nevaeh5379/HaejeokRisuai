@@ -2,7 +2,7 @@
   import { untrack } from "svelte";
   import * as m from "src/paraglide/messages";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import OtherBotSettingsMemory from "./OtherBotSettingsMemory.svelte";
   import {
@@ -23,22 +23,21 @@
     ...defaultMemorySettings,
     ...(settingsQuery.data ?? {}),
   });
-  let appSettings = $state<MemorySettingsState>(
-    structuredClone($state.snapshot(defaultMemorySettings)),
-  );
+  let appSettings = $state<MemorySettingsState>(createMemorySettingsDefaults());
   let lastSettingsSnapshot = "";
   let previousSettingsSnapshot: MemorySettingsState | null = null;
   let pendingSettingsWrites = 0;
+  let settingsWriteQueue: Promise<void> = Promise.resolve();
 
   $effect(() => {
     if (settingsQuery.data == null) return;
     if (pendingSettingsWrites > 0) return;
-    const incoming = structuredClone($state.snapshot(settingsValues));
+    const incoming = $state.snapshot(settingsValues);
     const serialized = JSON.stringify(incoming);
     if (serialized === lastSettingsSnapshot) return;
     appSettings = incoming;
     lastSettingsSnapshot = serialized;
-    previousSettingsSnapshot = structuredClone($state.snapshot(incoming));
+    previousSettingsSnapshot = structuredClone(incoming);
   });
 
   $effect(() => {
@@ -48,21 +47,25 @@
     if (serialized === lastSettingsSnapshot) return;
     const previous = previousSettingsSnapshot;
     lastSettingsSnapshot = serialized;
-    previousSettingsSnapshot = structuredClone($state.snapshot(snapshot));
+    previousSettingsSnapshot = snapshot;
     if (!previous) return;
+    const changedKeys = memorySettingKeys.filter(
+      (key) => JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key]),
+    );
+    if (changedKeys.length === 0) return;
     pendingSettingsWrites += 1;
-    void (async () => {
-      try {
+    settingsWriteQueue = settingsWriteQueue
+      .then(async () => {
         const sql = await getSqlStorage();
-        for (const key of memorySettingKeys) {
-          if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
+        await batchStorageNotifications(async () => {
+          for (const key of changedKeys) {
             await sql.setting.set(key, snapshot[key]);
           }
-        }
-      } finally {
+        });
+      })
+      .finally(() => {
         pendingSettingsWrites -= 1;
-      }
-    })();
+      });
   });
 
   // HypaV3 ratio clamping

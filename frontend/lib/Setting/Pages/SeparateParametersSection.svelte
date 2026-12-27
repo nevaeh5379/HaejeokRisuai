@@ -56,8 +56,12 @@ import * as m from "src/paraglide/messages";
             };
         },
     });
-    async function persistActivePreset(patch: PresetUpdate) {
+    async function persistActivePreset(patch: PresetUpdate, targetPresetId?: string | null) {
         const sql = await getSqlStorage();
+        if (targetPresetId) {
+            await sql.preset.update(targetPresetId, patch);
+            return;
+        }
         const active = await sql.preset.active.get();
         let targetId = active?.id ?? null;
         if (!targetId) {
@@ -84,7 +88,7 @@ import * as m from "src/paraglide/messages";
         if (!data) return;
         if (initialized && data.id === loadedPresetId) return;
         const settings = data.settings;
-        const nextParams = structuredClone($state.snapshot(settings.seperateParameters));
+        const nextParams = $state.snapshot(settings.seperateParameters);
         seperateParametersEnabled = settings.seperateParametersEnabled;
         seperateParameters = nextParams;
         previousSnapshot = {
@@ -100,12 +104,12 @@ import * as m from "src/paraglide/messages";
         if (!initialized || previousSnapshot === null) return;
         const snapshot = {
             seperateParametersEnabled,
-            seperateParameters: structuredClone($state.snapshot(seperateParameters)),
+            seperateParameters: $state.snapshot(seperateParameters),
         };
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastSnapshot) return;
         const previous = previousSnapshot;
-        previousSnapshot = structuredClone(snapshot);
+        previousSnapshot = snapshot;
         lastSnapshot = serialized;
         const patch: PresetUpdate = {};
         if (snapshot.seperateParametersEnabled !== previous.seperateParametersEnabled) {
@@ -114,7 +118,7 @@ import * as m from "src/paraglide/messages";
         if (JSON.stringify(snapshot.seperateParameters) !== JSON.stringify(previous.seperateParameters)) {
             patch.seperateParameters = snapshot.seperateParameters;
         }
-        if (Object.keys(patch).length > 0) void persistActivePreset(patch);
+        if (Object.keys(patch).length > 0) void persistActivePreset(patch, loadedPresetId);
     });
 </script>
 

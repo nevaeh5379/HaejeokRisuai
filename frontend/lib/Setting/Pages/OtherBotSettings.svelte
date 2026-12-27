@@ -6,7 +6,7 @@
   import * as m from "src/paraglide/messages";
   import Help from "src/lib/Others/Help.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
-  import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+  import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
   import { isTauri } from "src/ts/core/platform";
   import NumberInput from "src/lib/UI/GUI/NumberInput.svelte";
@@ -43,19 +43,18 @@
     ...defaultOtherBotSettings,
     ...(settingsQuery.data ?? {}),
   });
-  let appSettings = $state<OtherBotSettingsState>(
-    structuredClone($state.snapshot(defaultOtherBotSettings)),
-  );
+  let appSettings = $state<OtherBotSettingsState>(createOtherBotSettingsDefaults());
   let lastSettingsSnapshot = "";
   let previousSettingsSnapshot: OtherBotSettingsState | null = null;
   let pendingSettingsWrites = 0;
+  let settingsWriteQueue: Promise<void> = Promise.resolve();
   let submenu = $state(-1);
   let submenuInitialized = $state(false);
 
   $effect(() => {
     if (settingsQuery.data == null) return;
     if (pendingSettingsWrites > 0) return;
-    const incoming = structuredClone($state.snapshot(settingsValues));
+    const incoming = $state.snapshot(settingsValues);
     if (incoming.NAIImgConfig.vibe_data && !incoming.NAIImgConfig.reference_strength_multiple) {
       incoming.NAIImgConfig.reference_strength_multiple = [0.7];
     }
@@ -63,7 +62,7 @@
     if (serialized === lastSettingsSnapshot) return;
     appSettings = incoming;
     lastSettingsSnapshot = serialized;
-    previousSettingsSnapshot = structuredClone($state.snapshot(incoming));
+    previousSettingsSnapshot = structuredClone(incoming);
     if (!submenuInitialized) {
       submenu = appSettings.useLegacyGUI ? -1 : (targetSubmenu ?? 0);
       submenuInitialized = true;
@@ -77,21 +76,25 @@
     if (serialized === lastSettingsSnapshot) return;
     const previous = previousSettingsSnapshot;
     lastSettingsSnapshot = serialized;
-    previousSettingsSnapshot = structuredClone($state.snapshot(snapshot));
+    previousSettingsSnapshot = snapshot;
     if (!previous) return;
+    const changedKeys = otherBotSettingKeys.filter(
+      (key) => JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key]),
+    );
+    if (changedKeys.length === 0) return;
     pendingSettingsWrites += 1;
-    void (async () => {
-      try {
+    settingsWriteQueue = settingsWriteQueue
+      .then(async () => {
         const sql = await getSqlStorage();
-        for (const key of otherBotSettingKeys) {
-          if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
+        await batchStorageNotifications(async () => {
+          for (const key of changedKeys) {
             await sql.setting.set(key, snapshot[key]);
           }
-        }
-      } finally {
+        });
+      })
+      .finally(() => {
         pendingSettingsWrites -= 1;
-      }
-    })();
+      });
   });
 
   $effect(() => {

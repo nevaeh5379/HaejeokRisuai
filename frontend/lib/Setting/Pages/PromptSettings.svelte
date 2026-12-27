@@ -10,7 +10,7 @@ import { tokenizePreset } from "src/ts/process/chat/prompt";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
+    import { batchStorageNotifications, trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { templateCheck } from "src/ts/process/templates/templateCheck";
 
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
@@ -41,7 +41,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         ...createPresetSettings(),
         promptTemplate: [],
     };
-    let activePreset = $state<EditablePreset>(structuredClone($state.snapshot(defaultActivePreset)));
+    let activePreset = $state<EditablePreset>(structuredClone(defaultActivePreset));
     let lastPresetSnapshot = "";
     let previousPresetSnapshot: EditablePreset | null = null;
 
@@ -66,9 +66,13 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         ...PRESET_SETTING_KEYS,
     ];
 
-    async function updateActivePreset(patch: PresetUpdate) {
+    async function updateActivePreset(patch: PresetUpdate, targetPresetId?: string | null) {
         if (Object.keys(patch).length === 0) return;
         const sql = await getSqlStorage();
+        if (targetPresetId) {
+            await sql.preset.update(targetPresetId, patch);
+            return;
+        }
         let active = await sql.preset.active.get();
         if (!active) {
             const first = await sql.preset.list({ offset: 0, limit: 1 });
@@ -122,7 +126,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         },
     });
     let appSettings = $state<Pick<SettingFields, PromptSettingKey>>(
-        structuredClone($state.snapshot(defaultPromptSettings)),
+        structuredClone(defaultPromptSettings),
     );
     let lastSettingsSnapshot = "";
     let previousSettingsSnapshot: Pick<SettingFields, PromptSettingKey> | null = null;
@@ -154,21 +158,26 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         },
     });
 
+    let loadedPresetId: string | null = null;
     let pendingPresetWrites = 0;
     let pendingSettingsWrites = 0;
+    let presetWriteQueue: Promise<void> = Promise.resolve();
+    let settingsWriteQueue: Promise<void> = Promise.resolve();
 
     $effect(() => {
         const data = presetQuery.data;
         if (!data || pendingPresetWrites > 0) return;
+        const settingsSnapshot = $state.snapshot(data.settings);
         const next: EditablePreset = {
-            ...structuredClone($state.snapshot(data.settings)),
-            promptTemplate: structuredClone($state.snapshot(data.settings.promptTemplate ?? [])),
+            ...settingsSnapshot,
+            promptTemplate: settingsSnapshot.promptTemplate ?? [],
         };
         const serialized = JSON.stringify(next);
+        loadedPresetId = data.id;
         if (serialized === lastPresetSnapshot) return;
         activePreset = next;
         lastPresetSnapshot = serialized;
-        previousPresetSnapshot = structuredClone($state.snapshot(next));
+        previousPresetSnapshot = structuredClone(next);
     });
 
     $effect(() => {
@@ -178,25 +187,28 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         if (serialized === lastPresetSnapshot) return;
         const previous = previousPresetSnapshot;
         lastPresetSnapshot = serialized;
-        previousPresetSnapshot = structuredClone($state.snapshot(snapshot));
+        previousPresetSnapshot = snapshot;
         if (!previous) return;
         const patch = buildPresetPatch(previous, snapshot);
         if (Object.keys(patch).length > 0) {
+            const targetPresetId = loadedPresetId;
             pendingPresetWrites += 1;
-            void updateActivePreset(patch).finally(() => {
-                pendingPresetWrites -= 1;
-            });
+            presetWriteQueue = presetWriteQueue
+                .then(() => updateActivePreset(patch, targetPresetId))
+                .finally(() => {
+                    pendingPresetWrites -= 1;
+                });
         }
     });
 
     $effect(() => {
         if (settingsQuery.data == null || pendingSettingsWrites > 0) return;
-        const incoming = structuredClone($state.snapshot({ ...defaultPromptSettings, ...settingsQuery.data }));
+        const incoming = $state.snapshot({ ...defaultPromptSettings, ...settingsQuery.data });
         const serialized = JSON.stringify(incoming);
         if (serialized === lastSettingsSnapshot) return;
         appSettings = incoming;
         lastSettingsSnapshot = serialized;
-        previousSettingsSnapshot = structuredClone($state.snapshot(incoming));
+        previousSettingsSnapshot = structuredClone(incoming);
     });
 
     $effect(() => {
@@ -206,21 +218,25 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         if (serialized === lastSettingsSnapshot) return;
         const previous = previousSettingsSnapshot;
         lastSettingsSnapshot = serialized;
-        previousSettingsSnapshot = structuredClone($state.snapshot(snapshot));
+        previousSettingsSnapshot = snapshot;
         if (!previous) return;
+        const changedKeys = promptSettingKeys.filter(
+            (key) => JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key]),
+        );
+        if (changedKeys.length === 0) return;
         pendingSettingsWrites += 1;
-        void (async () => {
-            try {
+        settingsWriteQueue = settingsWriteQueue
+            .then(async () => {
                 const sql = await getSqlStorage();
-                for (const key of promptSettingKeys) {
-                    if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
+                await batchStorageNotifications(async () => {
+                    for (const key of changedKeys) {
                         await sql.setting.set(key, snapshot[key]);
                     }
-                }
-            } finally {
+                });
+            })
+            .finally(() => {
                 pendingSettingsWrites -= 1;
-            }
-        })();
+            });
     });
 
   interface Props {

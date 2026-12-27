@@ -159,6 +159,7 @@
     let presetInitialized = $state(false);
     let lastPresetSnapshot: PresetSnapshot | null = null;
     let presetSaveTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingPresetTargetId: string | null = null;
     const pendingPresetKeys = new SvelteSet<keyof PresetUpdate>();
 
     $effect(() => {
@@ -167,7 +168,7 @@
         untrack(() => {
             if (presetInitialized && data.id === activePresetMeta.id) return;
             if (presetInitialized) {
-                flushPresetSave(activePresetMeta.id);
+                flushPresetSave(true);
             }
             const normalized = normalizePresetSettings(data.settings);
             activePreset = normalized;
@@ -185,17 +186,19 @@
      * Immediately persists all pending active preset changes and clears any scheduled debounce timer.
      * 대기 중인 모든 활성 프리셋 변경 사항을 즉시 저장하고 예약된 디바운스 타이머를 정리함.
      *
-     * @param targetPresetId - Explicit preset ID to write to when flushing before a preset switch; `null` discards pending writes without touching the newly active preset. 프리셋 전환 직전 플러시할 대상 프리셋 ID; `null`이면 새로 활성화된 프리셋을 건드리지 않고 대기 중인 쓰기를 폐기함.
+     * @param discardIfUnbound - When `true`, discards pending writes if no preset ID was bound during editing (prevents overwriting a newly active preset on switch). `true`이면 편집 중 바인딩된 프리셋 ID가 없을 때 대기 중인 쓰기를 폐기함(전환 시 새 활성 프리셋 덮어쓰기 방지).
      */
-    function flushPresetSave(targetPresetId?: string | null) {
+    function flushPresetSave(discardIfUnbound = false) {
         if (presetSaveTimer) {
             clearTimeout(presetSaveTimer);
             presetSaveTimer = null;
         }
+        const targetPresetId = pendingPresetTargetId;
+        pendingPresetTargetId = null;
         if (pendingPresetKeys.size === 0) return;
         const keys = [...pendingPresetKeys];
         pendingPresetKeys.clear();
-        if (targetPresetId === null) return;
+        if (targetPresetId === null && discardIfUnbound) return;
         const current: PresetSnapshot = {
             ...$state.snapshot(activePreset),
             name: activePresetMeta.name,
@@ -203,7 +206,7 @@
         };
         const patch = buildPresetUpdatePatch(current, keys);
         if (Object.keys(patch).length === 0) return;
-        void updateActivePreset(patch, targetPresetId);
+        void updateActivePreset(patch, targetPresetId ?? undefined);
     }
 
     $effect(() => {
@@ -219,11 +222,12 @@
         const changed = findChangedKeys(previous, currentPatch, ALL_PRESET_UPDATE_KEYS);
         if (changed.length === 0) return;
         lastPresetSnapshot = currentPatch;
+        pendingPresetTargetId = untrack(() => activePresetMeta.id);
         for (const key of changed) {
             pendingPresetKeys.add(key);
         }
         if (presetSaveTimer) clearTimeout(presetSaveTimer);
-        presetSaveTimer = setTimeout(flushPresetSave, 150);
+        presetSaveTimer = setTimeout(() => flushPresetSave(), 150);
     });
 
     onDestroy(() => {
