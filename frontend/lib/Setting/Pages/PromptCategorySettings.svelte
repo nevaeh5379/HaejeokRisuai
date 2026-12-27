@@ -163,10 +163,13 @@
         name: "",
         image: "",
     });
-    const presetMeta = $derived({
-        activeId: activePresetMeta.id,
-        activeImage: activePresetMeta.image,
-        activeName: activePresetMeta.name,
+    const presetMeta = $derived.by(() => {
+        if (activePresetMeta.id === null) return null;
+        return {
+            activeId: activePresetMeta.id,
+            activeImage: activePresetMeta.image,
+            activeName: activePresetMeta.name,
+        };
     });
     let presetInitialized = $state(false);
     let lastPresetSnapshot: PresetSnapshot | null = null;
@@ -249,8 +252,8 @@
      * @param data - Data URL of the resized icon. 조정된 아이콘의 데이터 URL.
      * @param targetPresetId - Preset ID captured when icon selection began. 아이콘 선택 시작 시 캡처된 프리셋 ID.
      */
-    function handlePresetIconSaved(data: string, targetPresetId: string | null): void {
-        if (targetPresetId !== null && activePresetMeta.id !== targetPresetId) return;
+    function handlePresetIconSaved(data: string, targetPresetId: string): void {
+        if (activePresetMeta.id !== targetPresetId) return;
         activePresetMeta = { ...activePresetMeta, image: data };
         lastPresetSnapshot = {
             ...$state.snapshot(activePreset),

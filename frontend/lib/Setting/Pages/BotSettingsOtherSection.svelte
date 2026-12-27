@@ -19,7 +19,7 @@
     import { parseBiasImport, type BotPresetSettings } from "./BotSettingsHelpers";
 
     interface PresetMeta {
-        activeId: string | null;
+        activeId: string;
         activeImage: string;
         activeName: string;
     }
@@ -28,9 +28,9 @@
         additionalParams: SettingFields["additionalParams"];
         activePreset: BotPresetSettings;
         isLegacy?: boolean;
-        presetMeta: PresetMeta;
-        updateActivePreset: (patch: PresetUpdate, targetPresetId?: string) => Promise<void>;
-        onIconSaved: (data: string, targetPresetId: string | null) => void;
+        presetMeta: PresetMeta | null;
+        updateActivePreset: (patch: PresetUpdate, targetPresetId: string) => Promise<void>;
+        onIconSaved: (data: string, targetPresetId: string) => void;
     }
 
     let { additionalParams = $bindable(), activePreset = $bindable(), isLegacy = false, presetMeta, updateActivePreset, onIconSaved }: Props = $props();
@@ -135,9 +135,10 @@
     /**
      * Uploads a preset icon, resizing it to 48 by 48 before persisting it.
      * 프리셋 아이콘을 업로드하며, 저장 전에 48x48로 크기를 조정함.
+     *
+     * @param targetPresetId - Target preset ID to persist the resized icon to. 크기가 조정된 아이콘을 저장할 대상 프리셋 ID.
      */
-    async function uploadPresetIcon(): Promise<void> {
-        const targetPresetId = presetMeta.activeId;
+    async function uploadPresetIcon(targetPresetId: string): Promise<void> {
         const sel = await selectSingleFile(['png', 'jpg', 'jpeg', 'webp']);
         if (!sel) return;
         const canvas = document.createElement('canvas');
@@ -154,7 +155,7 @@
             canvas.height = 48;
             ctx.drawImage(img, 0, 0, 48, 48);
             const data = canvas.toDataURL('image/jpeg', 0.7);
-            await updateActivePreset({ image: data }, targetPresetId ?? undefined);
+            await updateActivePreset({ image: data }, targetPresetId);
             onIconSaved(data, targetPresetId);
         } finally {
             img.src = '';
@@ -291,6 +292,7 @@
     <RegexList bind:value={activePreset.regex} buttons />
 </Accordion>
 
+{#if presetMeta}
 <Accordion styled name={m.icon()}>
     <div class="p-2 rounded-md border border-darkborderc flex flex-col items-center gap-2">
         <span>
@@ -305,10 +307,11 @@
             {/if}
         </div>
     </div>
-    <button class="mt-2 text-textcolor2 hover:text-textcolor focus-within:text-textcolor" onclick={uploadPresetIcon}>
+    <button class="mt-2 text-textcolor2 hover:text-textcolor focus-within:text-textcolor" onclick={() => { void uploadPresetIcon(presetMeta.activeId); }}>
         <UploadIcon />
     </button>
 </Accordion>
+{/if}
 {#if !isLegacy}
     <Button onclick={() => {$openPresetList = true}} className="mt-4">{m.presets()}</Button>
 {/if}
