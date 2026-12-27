@@ -10,6 +10,7 @@ import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { PersonaFields } from "@risuai/protocol/domain/persona.ts";
 import type { ModuleFields } from "@risuai/protocol/domain/module.ts";
+import type { PluginStorageValue } from "@risuai/protocol/domain/pluginTypes.ts";
 import { Preset } from "@risuai/protocol/domain/preset.ts";
 import { Character } from "@risuai/protocol/domain/character.ts";
 import { Chat } from "@risuai/protocol/domain/chat.ts";
@@ -31,6 +32,53 @@ import { SqlReadCache } from "./sqlReadCache";
 import { onStorageChanged } from "./storageEvents.svelte";
 
 type CachedFieldMap = JsonObject;
+
+const MAX_CACHED_PLUGIN_STORAGE_CHARS = 32 * 1024;
+
+/**
+ * Checks whether a plugin custom storage value is lightweight enough to keep
+ * in the bounded read cache on 4GB Android devices.
+ * 4GB 안드로이드 기기에서 제한된 읽기 캐시에 보관할 만큼 경량인 플러그인
+ * 사용자 정의 저장소 값인지 확인함.
+ *
+ * @param value - Value loaded from `pluginCustomStorage.get`. 조회된 플러그인 저장소 값.
+ * @returns True when the value should be cached. 캐시해도 안전하면 true.
+ */
+function shouldCachePluginStorageValue(
+  value: PluginStorageValue | undefined,
+): boolean {
+  if (
+    value === undefined ||
+    value === null ||
+    typeof value === "boolean" ||
+    typeof value === "number"
+  ) {
+    return true;
+  }
+  if (typeof value === "string") {
+    return value.length <= MAX_CACHED_PLUGIN_STORAGE_CHARS;
+  }
+  try {
+    return JSON.stringify(value).length <= MAX_CACHED_PLUGIN_STORAGE_CHARS;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Clones cached object/array plugin storage values so caller mutations cannot
+ * corrupt cached entries.
+ * 호출자의 변이가 캐시 항목을 오염시키지 않도록 객체/배열 플러그인 저장소 값을 복제함.
+ *
+ * @param value - Cached plugin storage value. 캐시된 플러그인 저장소 값.
+ * @returns Isolated value safe for callers to mutate. 호출자가 안전하게 사용할 수 있는 값.
+ */
+function clonePluginStorageValue(
+  value: PluginStorageValue | undefined,
+): PluginStorageValue | undefined {
+  if (value === null || typeof value !== "object") return value;
+  return structuredClone(value);
+}
 
 /**
  * Converts a projected record into a plain key/value field map for caching.
@@ -132,6 +180,13 @@ class StorageReadCacheContext {
     maxEntries: 8,
   });
   private readonly moduleCountCache = new SqlReadCache<string, number>({
+    maxEntries: 1,
+  });
+  private readonly pluginStorageValueCache = new SqlReadCache<
+    string,
+    PluginStorageValue | undefined
+  >({ maxEntries: 64 });
+  private readonly pluginStorageCountCache = new SqlReadCache<string, number>({
     maxEntries: 1,
   });
   private readonly unsubscribers: Array<() => void> = [];
@@ -247,6 +302,10 @@ class StorageReadCacheContext {
       onStorageChanged("plugin", () => {
         this.settingReader.clearAll();
       }),
+      onStorageChanged("pluginCustomStorage", () => {
+        this.pluginStorageValueCache.clear();
+        this.pluginStorageCountCache.clear();
+      }),
     ];
   }
 
@@ -272,6 +331,8 @@ class StorageReadCacheContext {
     this.moduleReadManyCache.clear();
     this.moduleListCache.clear();
     this.moduleCountCache.clear();
+    this.pluginStorageValueCache.clear();
+    this.pluginStorageCountCache.clear();
   }
 
   /**
@@ -299,6 +360,30 @@ class StorageReadCacheContext {
       character: this.wrapCharacter(storage.character),
       chat: this.wrapChat(storage.chat),
       module: this.wrapModule(storage.module),
+      pluginCustomStorage: this.wrapPluginCustomStorage(
+        storage.pluginCustomStorage,
+      ),
+    };
+  }
+
+  private wrapPluginCustomStorage(
+    pluginCustomStorage: ISqlStorage["pluginCustomStorage"],
+  ): ISqlStorage["pluginCustomStorage"] {
+    return {
+      ...pluginCustomStorage,
+      get: async (key) => {
+        const cached = await this.pluginStorageValueCache.get(key, {
+          tags: [`pluginCustomStorage:${key}`],
+          load: () => pluginCustomStorage.get(key),
+          shouldCache: shouldCachePluginStorageValue,
+        });
+        return clonePluginStorageValue(cached);
+      },
+      count: () =>
+        this.pluginStorageCountCache.get("count", {
+          tags: ["pluginCustomStorage:count"],
+          load: () => pluginCustomStorage.count(),
+        }),
     };
   }
 

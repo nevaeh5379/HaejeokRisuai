@@ -58,6 +58,7 @@ export const COALESCE_DOMAINS: ReadonlySet<string> = new Set([
   "persona.active",
   "module",
   "prompt",
+  "pluginCustomStorage",
 ]);
 
 /** Coalescing TTL for ordinary domain reads. */

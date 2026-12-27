@@ -16,6 +16,8 @@ export interface SqlReadLoadOptions<V> {
   tags: readonly string[];
   /** Loads the value on a cache miss. 캐시 미스 시 값을 불러옴. */
   load: () => Promise<V>;
+  /** Optional predicate skipping cache storage for oversized values. 대용량 값의 캐시 저장을 건너뛰는 선택적 조건. */
+  shouldCache?: (value: V) => boolean;
 }
 
 /**
@@ -59,7 +61,10 @@ export class SqlReadCache<K, V> {
     const versions = options.tags.map((tag) => this.versionOf(tag));
     return this.inFlight.run(key, async () => {
       const value = await options.load();
-      if (this.isCurrent(options.tags, versions)) {
+      if (
+        this.isCurrent(options.tags, versions) &&
+        (options.shouldCache?.(value) ?? true)
+      ) {
         this.store(key, { value, tags: options.tags });
       }
       return value;
