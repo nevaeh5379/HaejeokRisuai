@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { createDebouncedWrite } from "./debouncedWrite";
+import { createDebouncedWrite } from "src/ts/setting/debouncedWrite";
 
 test("merges fields per target and drains pending timers exactly once", async () => {
   vi.useFakeTimers();
