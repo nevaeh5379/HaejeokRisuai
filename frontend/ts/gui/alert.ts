@@ -8,6 +8,10 @@ import {
   captureCallerStackFrames,
   hasStackFrames,
 } from "../util/stackTrace";
+import {
+  redactNonFrameLines,
+  redactUrlsInErrorMessageLine,
+} from "../util/fetchDiagnostics";
 import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
 
 import { alertStore as alertStoreImported } from "../core/stores.svelte";
@@ -155,12 +159,10 @@ export function resolveErrorText(
   } else {
     try {
       if (msg instanceof Error) {
-        stackTrace = ensureStackTraceHasFrames(
-          msg,
-          omitAbove,
-          skipInternalFrames,
+        stackTrace = redactNonFrameLines(
+          ensureStackTraceHasFrames(msg, omitAbove, skipInternalFrames),
         );
-        text = msg.message;
+        text = redactUrlsInErrorMessageLine(msg.message);
       } else {
         text = String(JSON.stringify(msg));
       }

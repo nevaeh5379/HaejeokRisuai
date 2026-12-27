@@ -157,15 +157,16 @@ test("처리되지 않은 fetch 네트워크 실패 시 rejectHandler 대신 원
   await expect(stackPre).toBeVisible();
   await expect(stackPre).toContainText("TypeError: Failed to fetch");
   await expect(stackPre).toContainText(
-    "[Captured at fetch] GET https://unhandled-fetch-fail.invalid/api/v1/check",
+    "[Captured at fetch] GET https://unhandled-fetch-fail.invalid",
   );
   await expect(stackPre).toContainText("triggerUnhandledFetchInPage");
   await expect(stackPre).not.toContainText("[Captured at alert.error]");
+  await expect(stackPre).not.toContainText("/api/v1/check");
   await expect(stackPre).not.toContainText("SECRET_KEY");
   await expect(stackPre).not.toContainText("Stack trace translation failed.");
 });
 
-test("테스트 플러그인의 updateURL fetch 실패는 무시하고 버튼 콜백의 nativeFetch 실패는 에러 모달과 스택을 표시한다", async ({
+test("테스트 플러그인의 updateURL fetch 실패는 무시하고 버튼 콜백의 nativeFetch 거부 시 에러 모달과 콜백 스택을 표시한다", async ({
   page,
 }) => {
   const failedUpdateCheck = page.waitForEvent("requestfailed", (req) =>
@@ -186,7 +187,8 @@ test("테스트 플러그인의 updateURL fetch 실패는 무시하고 버튼 �
 
   const chooserPromise = page.waitForEvent("filechooser");
   await page.getByTestId("settings-plugin-import-button").click();
-  (await chooserPromise).setFiles(
+  const chooser = await chooserPromise;
+  await chooser.setFiles(
     fileURLToPath(
       new URL("../fixtures/test-fetch-error-plugin.js", import.meta.url),
     ),
@@ -214,5 +216,6 @@ test("테스트 플러그인의 updateURL fetch 실패는 무시하고 버튼 �
   const stackPre = page.locator("pre.stack-trace");
   await expect(stackPre).toBeVisible();
   await expect(stackPre).toContainText("Failed to fetch");
+  await expect(stackPre).toContainText("handleCallbackReturn");
   await expect(stackPre).not.toContainText("SECRET_TOKEN");
 });

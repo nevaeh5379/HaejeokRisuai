@@ -2,23 +2,39 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createInstrumentedFetch,
   installFetchErrorStackCapture,
+  redactUrlsInErrorMessageLine,
   resolveFetchMethod,
   sanitizeFetchUrl,
   uninstallFetchErrorStackCapture,
 } from "../../frontend/ts/util/fetchDiagnostics";
 import { CAPTURED_FETCH_STACK_MARKER } from "../../frontend/ts/util/stackTrace";
 
-describe("sanitizeFetchUrl & resolveFetchMethod", () => {
-  it("strips credentials, query strings, and hash fragments from HTTP(S) URLs", () => {
+class HostileStackError extends TypeError {
+  override get stack(): string {
+    throw new Error("hostile getter");
+  }
+  override set stack(_value: string | undefined) {
+    throw new Error("hostile setter");
+  }
+}
+
+describe("sanitizeFetchUrl, redactUrlsInErrorMessageLine & resolveFetchMethod", () => {
+  it("reduces HTTP(S) URLs to origin only so credentials, path tokens, queries, and hashes are stripped", () => {
     expect(
       sanitizeFetchUrl(
         "https://user:pass@api.example.com:8443/v1/models?key=SECRET_KEY#section",
       ),
-    ).toBe("https://api.example.com:8443/v1/models");
+    ).toBe("https://api.example.com:8443");
+
+    expect(
+      sanitizeFetchUrl(
+        "https://api.telegram.org/botSECRET_TOKEN/sendMessage",
+      ),
+    ).toBe("https://api.telegram.org");
 
     expect(
       sanitizeFetchUrl(new URL("https://example.com/a/b?token=xyz")),
-    ).toBe("https://example.com/a/b");
+    ).toBe("https://example.com");
 
     expect(
       sanitizeFetchUrl(
@@ -26,19 +42,30 @@ describe("sanitizeFetchUrl & resolveFetchMethod", () => {
           method: "POST",
         }),
       ),
-    ).toBe("https://example.com/req/path");
+    ).toBe("https://example.com");
   });
 
-  it("redacts non-HTTP(S) schemes to protocol only", () => {
+  it("omits unparseable URLs and redacts non-HTTP(S) schemes", () => {
+    expect(sanitizeFetchUrl("https://user:SECRET@bad host/p?q=1")).toBe("");
     expect(sanitizeFetchUrl("data:text/plain;base64,SGVsbG8=")).toBe("data:");
     expect(sanitizeFetchUrl("blob:https://localhost/1234-5678")).toBe("blob:");
   });
 
+  it("redacts embedded URLs in error message lines", () => {
+    expect(
+      redactUrlsInErrorMessageLine(
+        "TypeError: Request cannot be constructed from a URL that includes credentials: https://user:pass@example.org/a?key=SECRET",
+      ),
+    ).toBe(
+      "TypeError: Request cannot be constructed from a URL that includes credentials: https://example.org",
+    );
+  });
+
   it("resolves uppercase HTTP method from init, Request, or GET default", () => {
     expect(resolveFetchMethod("https://example.com")).toBe("GET");
-    expect(
-      resolveFetchMethod("https://example.com", { method: "post" }),
-    ).toBe("POST");
+    expect(resolveFetchMethod("https://example.com", { method: "post" })).toBe(
+      "POST",
+    );
     expect(
       resolveFetchMethod(
         new Request("https://example.com", { method: "delete" }),
@@ -53,8 +80,8 @@ describe("sanitizeFetchUrl & resolveFetchMethod", () => {
   });
 });
 
-describe("createInstrumentedFetch", () => {
-  it("attaches call-site stack and sanitized request summary to frameless fetch rejections", async () => {
+describe("createInstrumentedFetch stack attachment", () => {
+  it("attaches call-site stack and origin-only request summary to frameless fetch rejections", async () => {
     const baseFetch: typeof globalThis.fetch = () => {
       const err = new TypeError("Failed to fetch");
       err.stack = "TypeError: Failed to fetch";
@@ -64,7 +91,7 @@ describe("createInstrumentedFetch", () => {
 
     async function invokeFromNamedCaller() {
       return await instrumented(
-        "https://api.example.com/v1/chat?key=TOP_SECRET",
+        "https://api.example.com/botTOP_SECRET/chat?key=TOP_SECRET",
         { method: "post" },
       );
     }
@@ -80,17 +107,21 @@ describe("createInstrumentedFetch", () => {
     const stack = caught instanceof Error ? (caught.stack ?? "") : "";
     expect(stack).toContain("TypeError: Failed to fetch");
     expect(stack).toContain(
-      `${CAPTURED_FETCH_STACK_MARKER} POST https://api.example.com/v1/chat`,
+      `${CAPTURED_FETCH_STACK_MARKER} POST https://api.example.com`,
     );
     expect(stack).not.toContain("TOP_SECRET");
     expect(stack).toContain("invokeFromNamedCaller");
   });
 
-  it("preserves existing error frames and appends only the sanitized fetch marker", async () => {
-    const existingStack =
-      "TypeError: Failed to fetch\n    at existingFrame (https://localhost/assets/app.js:12:3)";
+  it("redacts embedded credentials in error message headers while preserving existing frames", async () => {
+    const existingStack = [
+      "TypeError: Failed to load https://user:SECRET@example.org/secret?key=1",
+      "    at existingFrame (https://localhost/assets/app.js:12:3)",
+    ].join("\n");
     const baseFetch: typeof globalThis.fetch = () => {
-      const err = new TypeError("Failed to fetch");
+      const err = new TypeError(
+        "Failed to load https://user:SECRET@example.org/secret?key=1",
+      );
       err.stack = existingStack;
       return Promise.reject(err);
     };
@@ -99,15 +130,56 @@ describe("createInstrumentedFetch", () => {
     await expect(
       instrumented("https://api.example.com/v1/chat?token=SECRET"),
     ).rejects.toSatisfy((error: unknown) => {
+      if (!(error instanceof Error) || !error.stack) return false;
       return (
-        error instanceof Error &&
-        error.stack ===
-          `${existingStack}\n${CAPTURED_FETCH_STACK_MARKER} GET https://api.example.com/v1/chat`
+        error.stack.includes("https://example.org") &&
+        error.stack.includes(
+          "existingFrame (https://localhost/assets/app.js:12:3)",
+        ) &&
+        error.stack.includes(
+          `${CAPTURED_FETCH_STACK_MARKER} GET https://api.example.com`,
+        ) &&
+        !error.stack.includes("SECRET")
       );
     });
   });
+});
 
-  it("returns the response unchanged when fetch resolves", async () => {
+describe("createInstrumentedFetch error safety & performance", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("preserves the exact original error instance for frozen stacks, hostile getters, and sync throws", async () => {
+    const frozenErr = new TypeError("Failed to fetch");
+    frozenErr.stack = "TypeError: Failed to fetch";
+    Object.freeze(frozenErr);
+    const instrumentedFrozen = createInstrumentedFetch(() =>
+      Promise.reject(frozenErr),
+    );
+    await expect(
+      instrumentedFrozen("https://api.example.com/readonly"),
+    ).rejects.toBe(frozenErr);
+
+    const hostileErr = new HostileStackError("Failed to fetch");
+    const instrumentedHostile = createInstrumentedFetch(() =>
+      Promise.reject(hostileErr),
+    );
+    await expect(
+      instrumentedHostile("https://api.example.com/hostile"),
+    ).rejects.toBe(hostileErr);
+
+    const syncErr = new TypeError("Invalid fetch argument");
+    const instrumentedSync = createInstrumentedFetch(() => {
+      throw syncErr;
+    });
+    expect(() => instrumentedSync("https://api.example.com/sync")).toThrow(
+      syncErr,
+    );
+  });
+
+  it("returns the response unchanged and avoids eager stack formatting on success", async () => {
+    const captureSpy = vi.spyOn(Error, "captureStackTrace");
     const response = new Response("ok", { status: 200 });
     const baseFetch: typeof globalThis.fetch = vi
       .fn<typeof globalThis.fetch>()
@@ -116,6 +188,7 @@ describe("createInstrumentedFetch", () => {
 
     const result = await instrumented("https://api.example.com/ok");
     expect(result).toBe(response);
+    expect(captureSpy).toHaveBeenCalledTimes(1);
   });
 });
 

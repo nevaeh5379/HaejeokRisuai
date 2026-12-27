@@ -4,32 +4,41 @@ import {
   hasStackFrames,
 } from "./stackTrace";
 
-const MAX_FALLBACK_URL_LENGTH = 120;
-
 let originalGlobalFetch: typeof globalThis.fetch | null = null;
 let installedWrappedFetch: typeof globalThis.fetch | null = null;
 
+const EMBEDDED_URL_PATTERN = /https?:\/\/[^\s"'<>()]+/g;
+
 /**
- * Extracts the raw URL string from a `fetch()` input argument.
- * `fetch()` 입력 인자에서 원본 URL 문자열을 추출함.
+ * Extracts the raw URL string from a `fetch()` input argument safely.
+ * `fetch()` 입력 인자에서 원본 URL 문자열을 안전하게 추출함.
  *
  * @param input - First argument passed to `fetch()`. `fetch()`에 전달된 첫 번째 인자.
- * @returns Raw URL string. 원본 URL 문자열.
+ * @returns Raw URL string, or empty string if unreadable. 원본 URL 문자열, 읽을 수 없으면 빈 문자열.
  */
-function extractRawFetchUrl(input: RequestInfo | URL): string {
-  if (typeof input === "string") return input;
-  if (input instanceof URL) return input.href;
-  return input.url;
+function extractRawFetchUrl(input: unknown): string {
+  try {
+    if (typeof input === "string") return input;
+    if (input instanceof URL) return input.href;
+    if (typeof Request !== "undefined" && input instanceof Request) {
+      return input.url;
+    }
+  } catch {
+    // Ignore hostile or invalid input objects so the underlying fetch reports the real error.
+    // 잘못되거나 예외를 던지는 입력 객체는 무시하여 기본 fetch가 원래 오류를 보고하게 함.
+  }
+  return "";
 }
 
 /**
- * Strips credentials, query parameters, and hash fragments from a fetch URL
- * so diagnostic stack headers never leak API keys or tokens.
- * 진단 스택 헤더에 API 키나 토큰이 노출되지 않도록 페치 URL에서
- * 자격증명, 쿼리 매개변수, 해시 조각을 제거함.
+ * Redacts a URL down to its HTTP(S) origin (or scheme only for non-HTTP(S))
+ * so diagnostic traces never expose credentials, path tokens, query strings,
+ * or hash fragments. Returns an empty string when parsing fails.
+ * 진단 트레이스에 자격증명, 경로 토큰, 쿼리 문자열, 해시 조각이 노출되지 않도록
+ * URL을 HTTP(S) 오리진(비-HTTP(S)는 스킴만)으로 축소함. 파싱 실패 시 빈 문자열을 반환함.
  *
  * @param input - First argument passed to `fetch()`. `fetch()`에 전달된 첫 번째 인자.
- * @returns Sanitized URL summary (`origin + pathname` for HTTP(S), scheme only for non-HTTP(S)). 정제된 URL 요약(HTTP(S)는 `origin + pathname`, 그 외에는 스킴만).
+ * @returns Sanitized origin/scheme summary, or empty string on parse failure. 정제된 오리진/스킴 요약, 파싱 실패 시 빈 문자열.
  */
 export function sanitizeFetchUrl(input: RequestInfo | URL): string {
   const raw = extractRawFetchUrl(input).trim();
@@ -43,18 +52,37 @@ export function sanitizeFetchUrl(input: RequestInfo | URL): string {
         : undefined;
     const parsed = new URL(raw, base);
     if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return `${parsed.origin}${parsed.pathname}`;
+      return parsed.origin;
     }
     return parsed.protocol;
   } catch {
-    const stripped = raw.split(/[?#]/, 1)[0] ?? "";
-    return stripped.slice(0, MAX_FALLBACK_URL_LENGTH);
+    return "";
   }
 }
 
 /**
- * Resolves the uppercase HTTP method for a `fetch()` invocation.
- * `fetch()` 호출의 대문자 HTTP 메서드를 결정함.
+ * Redacts credentials, path tokens, query strings, and hash fragments from
+ * HTTP(S) URLs embedded inside a non-frame error message line.
+ * 스택 프레임이 아닌 오류 메시지 줄에 포함된 HTTP(S) URL에서
+ * 자격증명, 경로 토큰, 쿼리 문자열, 해시 조각을 제거함.
+ *
+ * @param line - Non-frame error text line. 스택 프레임이 아닌 오류 텍스트 줄.
+ * @returns Redacted line with embedded HTTP(S) URLs reduced to origin or `<redacted-url>`. 포함된 HTTP(S) URL을 오리진 또는 `<redacted-url>`로 축소한 줄.
+ */
+export function redactUrlsInErrorMessageLine(line: string): string {
+  return line.replace(EMBEDDED_URL_PATTERN, (candidate) => {
+    try {
+      const parsed = new URL(candidate);
+      return parsed.origin;
+    } catch {
+      return "<redacted-url>";
+    }
+  });
+}
+
+/**
+ * Resolves the uppercase HTTP method for a `fetch()` invocation safely.
+ * `fetch()` 호출의 대문자 HTTP 메서드를 안전하게 결정함.
  *
  * @param input - First argument passed to `fetch()`. `fetch()`에 전달된 첫 번째 인자.
  * @param init - Optional `RequestInit` options. 선택적 `RequestInit` 옵션.
@@ -64,25 +92,66 @@ export function resolveFetchMethod(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): string {
-  const initMethod = init?.method?.trim();
-  if (initMethod) return initMethod.toUpperCase();
-  if (typeof Request !== "undefined" && input instanceof Request) {
-    const reqMethod = input.method.trim();
-    if (reqMethod) return reqMethod.toUpperCase();
+  try {
+    const initMethod =
+      init && typeof init.method === "string" ? init.method.trim() : "";
+    if (initMethod) return initMethod.toUpperCase();
+    if (
+      typeof Request !== "undefined" &&
+      input instanceof Request &&
+      typeof input.method === "string"
+    ) {
+      const reqMethod = input.method.trim();
+      if (reqMethod) return reqMethod.toUpperCase();
+    }
+  } catch {
+    // Fall back to GET if inspecting method throws on invalid inputs.
+    // 잘못된 입력에서 메서드 조회가 예외를 던지면 GET으로 폴백함.
   }
   return "GET";
 }
 
 /**
+ * Safely reads the raw stack string of an Error without throwing on hostile getters.
+ * 예외를 던지는 getter에서도 안전하게 Error의 원본 스택 문자열을 읽음.
+ *
+ * @param error - Error instance to inspect. 검사할 Error 인스턴스.
+ * @returns Raw stack string, or `undefined` if unavailable. 원본 스택 문자열, 사용할 수 없으면 `undefined`.
+ */
+function safeReadErrorStack(error: Error): string | undefined {
+  try {
+    const raw = error.stack;
+    return typeof raw === "string" ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Redacts embedded URLs in the non-frame message header lines of a stack string.
+ * 스택 문자열에서 프레임이 아닌 메시지 헤더 줄에 포함된 URL을 정제함.
+ *
+ * @param rawStack - Raw stack trace string. 원본 스택 트레이스 문자열.
+ * @returns Stack string with message lines redacted and frame lines preserved. 메시지 줄은 정제되고 프레임 줄은 보존된 스택 문자열.
+ */
+export function redactNonFrameLines(rawStack: string): string {
+  return rawStack
+    .split("\n")
+    .map((line) => (hasStackFrames(line) ? line : redactUrlsInErrorMessageLine(line)))
+    .join("\n");
+}
+
+/**
  * Attaches the sanitized request summary (and captured `fetch()` call-site stack
  * when the runtime omitted frames, such as Chromium/WebView `TypeError: Failed to fetch`)
- * to a rejected error instance.
+ * to a rejected error instance. Never throws so the original rejection is preserved.
  * 거부된 오류 인스턴스에 정제된 요청 요약을 덧붙이며, 런타임이 프레임을 생략한 경우
  * (예: Chromium/WebView의 `TypeError: Failed to fetch`) 수집된 `fetch()` 호출 지점 스택도 함께 붙임.
+ * 원래 거부가 보존되도록 절대 예외를 던지지 않음.
  *
  * @param error - Rejected or thrown value from `fetch()`. `fetch()`에서 거부되거나 던져진 값.
  * @param method - Uppercase HTTP method. 대문자 HTTP 메서드.
- * @param sanitizedUrl - Sanitized request URL. 정제된 요청 URL.
+ * @param sanitizedUrl - Sanitized request origin/scheme. 정제된 요청 오리진/스킴.
  * @param readCallerFrames - Lazy reader for caller stack frames. 호출자 스택 프레임 지연 리더.
  */
 function attachFetchDiagnostics(
@@ -91,38 +160,42 @@ function attachFetchDiagnostics(
   sanitizedUrl: string,
   readCallerFrames: () => string[],
 ): void {
-  if (!(error instanceof Error)) return;
-
-  const rawStack = error.stack?.trim() || `${error.name}: ${error.message}`;
-  if (rawStack.includes(CAPTURED_FETCH_STACK_MARKER)) return;
-
-  const header = sanitizedUrl
-    ? `${CAPTURED_FETCH_STACK_MARKER} ${method} ${sanitizedUrl}`
-    : `${CAPTURED_FETCH_STACK_MARKER} ${method}`;
-
-  let nextStack: string;
-  if (error.stack && hasStackFrames(error.stack)) {
-    nextStack = `${rawStack}\n${header}`;
-  } else {
-    const callerFrames = readCallerFrames();
-    nextStack =
-      callerFrames.length > 0
-        ? `${rawStack}\n${header}\n${callerFrames.join("\n")}`
-        : `${rawStack}\n${header}`;
-  }
-
   try {
+    if (!(error instanceof Error)) return;
+
+    const existingStack = safeReadErrorStack(error);
+    const rawStack =
+      existingStack?.trim() || `${error.name}: ${error.message}`;
+    if (rawStack.includes(CAPTURED_FETCH_STACK_MARKER)) return;
+
+    const safeBaseStack = redactNonFrameLines(rawStack);
+    const header = sanitizedUrl
+      ? `${CAPTURED_FETCH_STACK_MARKER} ${method} ${sanitizedUrl}`
+      : `${CAPTURED_FETCH_STACK_MARKER} ${method}`;
+
+    let nextStack: string;
+    if (existingStack && hasStackFrames(existingStack)) {
+      nextStack = `${safeBaseStack}\n${header}`;
+    } else {
+      const callerFrames = readCallerFrames();
+      nextStack =
+        callerFrames.length > 0
+          ? `${safeBaseStack}\n${header}\n${callerFrames.join("\n")}`
+          : `${safeBaseStack}\n${header}`;
+    }
+
     error.stack = nextStack;
   } catch {
-    // Ignore read-only `stack` properties so the original rejection is preserved.
+    // Ignore diagnostic or read-only `stack` failures so the original rejection is preserved.
+    // 진단 실패나 읽기 전용 `stack` 속성 오류는 무시하여 원래 거부를 그대로 보존함.
   }
 }
 
 /**
  * Wraps a `fetch` implementation so frameless network errors preserve the
- * original `fetch()` call-site stack frames and sanitized request target.
+ * original `fetch()` call-site stack frames and sanitized request origin.
  * 프레임 없는 네트워크 오류가 원래 `fetch()` 호출 지점 스택 프레임과
- * 정제된 요청 대상을 보존하도록 `fetch` 구현을 감쌈.
+ * 정제된 요청 오리진을 보존하도록 `fetch` 구현을 감쌈.
  *
  * @param baseFetch - Underlying fetch function to wrap. 감쌀 기본 fetch 함수.
  * @returns Instrumented fetch function. 계측된 fetch 함수.
@@ -131,14 +204,16 @@ export function createInstrumentedFetch(
   baseFetch: typeof globalThis.fetch,
 ): typeof globalThis.fetch {
   const wrappedFetch: typeof globalThis.fetch = (input, init) => {
+    // Extract primitive metadata eagerly so the rejection closure never retains
+    // `input` or large `init.body` buffers across the lifetime of an in-flight request.
+    // 진행 중인 요청 수명 동안 거부 클로저가 `input`이나 대용량 `init.body` 버퍼를
+    // 붙잡지 않도록 원시 메타데이터만 미리 추출함.
+    const method = resolveFetchMethod(input, init);
+    const sanitizedUrl = sanitizeFetchUrl(input);
     const readCallerFrames = createLazyCallerStackCapture(wrappedFetch, 2);
+
     const enrich = (error: unknown): never => {
-      attachFetchDiagnostics(
-        error,
-        resolveFetchMethod(input, init),
-        sanitizeFetchUrl(input),
-        readCallerFrames,
-      );
+      attachFetchDiagnostics(error, method, sanitizedUrl, readCallerFrames);
       throw error;
     };
 

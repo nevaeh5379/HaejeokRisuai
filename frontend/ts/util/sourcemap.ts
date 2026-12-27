@@ -52,6 +52,7 @@ function hasOriginalBundledFrames(stackLines: string[]): boolean {
 function collectMapUrls(stackLines: string[]): Set<string> {
   const urlsToFetch = new Set<string>();
   for (const line of stackLines) {
+    if (isCapturedStackMarkerLine(line)) continue;
     const match = line.match(STACK_LINE_PATTERN);
     if (match) {
       urlsToFetch.add(match[1] + ".map");
@@ -193,6 +194,7 @@ function translateStackLine(
   line: string,
   consumerCache: Map<string, SourceMapConsumer>,
 ): { line: string; translated: boolean } {
+  if (isCapturedStackMarkerLine(line)) return { line, translated: false };
   const match = line.match(STACK_LINE_PATTERN);
   if (!match) return { line, translated: false };
 
