@@ -166,7 +166,9 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
 
     $effect(() => {
         const data = presetQuery.data;
-        if (!data || pendingPresetWrites > 0) return;
+        if (!data) return;
+        const presetChanged = data.id !== loadedPresetId;
+        if (pendingPresetWrites > 0 && !presetChanged) return;
         const settingsSnapshot = $state.snapshot(data.settings);
         const next: EditablePreset = {
             ...settingsSnapshot,
@@ -174,7 +176,7 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         };
         const serialized = JSON.stringify(next);
         loadedPresetId = data.id;
-        if (serialized === lastPresetSnapshot) return;
+        if (!presetChanged && serialized === lastPresetSnapshot) return;
         activePreset = next;
         lastPresetSnapshot = serialized;
         previousPresetSnapshot = structuredClone(next);
@@ -193,8 +195,9 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         if (Object.keys(patch).length > 0) {
             const targetPresetId = loadedPresetId;
             pendingPresetWrites += 1;
+            const runWrite = (): Promise<void> => updateActivePreset(patch, targetPresetId);
             presetWriteQueue = presetWriteQueue
-                .then(() => updateActivePreset(patch, targetPresetId))
+                .then(runWrite, runWrite)
                 .finally(() => {
                     pendingPresetWrites -= 1;
                 });
@@ -225,15 +228,16 @@ import { defaultAutoSuggestPrompt } from "@risuai/protocol/domain/defaultPrompts
         );
         if (changedKeys.length === 0) return;
         pendingSettingsWrites += 1;
+        const runWrite = async (): Promise<void> => {
+            const sql = await getSqlStorage();
+            await batchStorageNotifications(async () => {
+                for (const key of changedKeys) {
+                    await sql.setting.set(key, snapshot[key]);
+                }
+            });
+        };
         settingsWriteQueue = settingsWriteQueue
-            .then(async () => {
-                const sql = await getSqlStorage();
-                await batchStorageNotifications(async () => {
-                    for (const key of changedKeys) {
-                        await sql.setting.set(key, snapshot[key]);
-                    }
-                });
-            })
+            .then(runWrite, runWrite)
             .finally(() => {
                 pendingSettingsWrites -= 1;
             });

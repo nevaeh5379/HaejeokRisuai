@@ -54,15 +54,16 @@
     );
     if (changedKeys.length === 0) return;
     pendingSettingsWrites += 1;
+    const runWrite = async (): Promise<void> => {
+      const sql = await getSqlStorage();
+      await batchStorageNotifications(async () => {
+        for (const key of changedKeys) {
+          await sql.setting.set(key, snapshot[key]);
+        }
+      });
+    };
     settingsWriteQueue = settingsWriteQueue
-      .then(async () => {
-        const sql = await getSqlStorage();
-        await batchStorageNotifications(async () => {
-          for (const key of changedKeys) {
-            await sql.setting.set(key, snapshot[key]);
-          }
-        });
-      })
+      .then(runWrite, runWrite)
       .finally(() => {
         pendingSettingsWrites -= 1;
       });

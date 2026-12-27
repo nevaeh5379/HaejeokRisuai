@@ -164,6 +164,7 @@
         image: "",
     });
     const presetMeta = $derived({
+        activeId: activePresetMeta.id,
         activeImage: activePresetMeta.image,
         activeName: activePresetMeta.name,
     });
@@ -242,12 +243,14 @@
     });
 
     /**
-     * Records a saved preset icon in local state and resets the preset snapshot.
-     * 저장된 프리셋 아이콘을 로컬 상태에 기록하고 프리셋 스냅샷을 재설정함.
+     * Records a saved preset icon in local state and resets the preset snapshot when the target preset is still active.
+     * 대상 프리셋이 여전히 활성 상태일 때 저장된 프리셋 아이콘을 로컬 상태에 기록하고 프리셋 스냅샷을 재설정함.
      *
      * @param data - Data URL of the resized icon. 조정된 아이콘의 데이터 URL.
+     * @param targetPresetId - Preset ID captured when icon selection began. 아이콘 선택 시작 시 캡처된 프리셋 ID.
      */
-    function handlePresetIconSaved(data: string): void {
+    function handlePresetIconSaved(data: string, targetPresetId: string | null): void {
+        if (targetPresetId !== null && activePresetMeta.id !== targetPresetId) return;
         activePresetMeta = { ...activePresetMeta, image: data };
         lastPresetSnapshot = {
             ...$state.snapshot(activePreset),

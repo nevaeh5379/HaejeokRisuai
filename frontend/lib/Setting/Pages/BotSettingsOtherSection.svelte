@@ -19,6 +19,7 @@
     import { parseBiasImport, type BotPresetSettings } from "./BotSettingsHelpers";
 
     interface PresetMeta {
+        activeId: string | null;
         activeImage: string;
         activeName: string;
     }
@@ -28,8 +29,8 @@
         activePreset: BotPresetSettings;
         isLegacy?: boolean;
         presetMeta: PresetMeta;
-        updateActivePreset: (patch: PresetUpdate) => Promise<void>;
-        onIconSaved: (data: string) => void;
+        updateActivePreset: (patch: PresetUpdate, targetPresetId?: string) => Promise<void>;
+        onIconSaved: (data: string, targetPresetId: string | null) => void;
     }
 
     let { additionalParams = $bindable(), activePreset = $bindable(), isLegacy = false, presetMeta, updateActivePreset, onIconSaved }: Props = $props();
@@ -136,6 +137,7 @@
      * 프리셋 아이콘을 업로드하며, 저장 전에 48x48로 크기를 조정함.
      */
     async function uploadPresetIcon(): Promise<void> {
+        const targetPresetId = presetMeta.activeId;
         const sel = await selectSingleFile(['png', 'jpg', 'jpeg', 'webp']);
         if (!sel) return;
         const canvas = document.createElement('canvas');
@@ -152,8 +154,8 @@
             canvas.height = 48;
             ctx.drawImage(img, 0, 0, 48, 48);
             const data = canvas.toDataURL('image/jpeg', 0.7);
-            await updateActivePreset({ image: data });
-            onIconSaved(data);
+            await updateActivePreset({ image: data }, targetPresetId ?? undefined);
+            onIconSaved(data, targetPresetId);
         } finally {
             img.src = '';
             URL.revokeObjectURL(objectUrl);
