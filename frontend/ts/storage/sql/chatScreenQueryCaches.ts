@@ -58,7 +58,8 @@ export const sharedChatSettingsQueryCache = new SqlReadCache<
   SharedChatSettingsRecord
 >({ maxEntries: 1 });
 
-onStorageChanged("character", () => {
+onStorageChanged("character", (changedKey) => {
+  if (changedKey === "lastInteraction") return;
   activeCharacterQueryCache.invalidatePrefix("character:");
 });
 onStorageChanged("chat", () => {

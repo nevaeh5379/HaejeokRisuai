@@ -57,7 +57,8 @@ const characterParseCache = new SqlReadCache<string, CharacterParseFields | null
   maxEntries: 8,
 });
 
-onStorageChanged("character", () => {
+onStorageChanged("character", (changedKey) => {
+  if (changedKey === "lastInteraction") return;
   characterParseCache.invalidatePrefix("character:");
 });
 

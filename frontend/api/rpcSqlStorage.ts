@@ -233,6 +233,13 @@ export class RpcSqlStorage implements ISqlStorage {
         this.settingReader.clearAll();
       }
     }
+    if (root === "character" && changedKey === "lastInteraction") {
+      this.coalescer.evictDomain("character");
+      this.coalescer.evictDomain("group");
+      this.recordReader.removeDomainField("character", "lastInteraction");
+      this.recordReader.removeDomainField("group", "lastInteraction");
+      return;
+    }
     this.coalescer.evictDomain(root);
     this.recordReader.invalidateDomain(root);
   }

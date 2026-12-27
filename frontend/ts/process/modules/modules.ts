@@ -71,7 +71,8 @@ const MODULE_INVALIDATION_DOMAINS = [
 ] as const;
 
 for (const domain of MODULE_INVALIDATION_DOMAINS) {
-  onStorageChanged(domain, () => {
+  onStorageChanged(domain, (changedKey) => {
+    if (domain === "character" && changedKey === "lastInteraction") return;
     activeModulesInFlight.clear();
     cachedActiveModules = null;
   });

@@ -331,14 +331,19 @@ export function classifyMutation(
  * @param args - Raw wire arguments. 원시 와이어 인수.
  * @returns Patch descriptor, or null when the call is not a record patch. 패치 서술자, 레코드 패치가 아니면 null.
  */
+const RECORD_PATCH_DOMAINS: ReadonlySet<string> = new Set([
+  "character",
+  "group",
+  "chat",
+  "preset",
+]);
+
 function readRecordPatch(
   domain: string,
   method: string,
   args: readonly StorageRpcWireArg[],
 ): { id: string; patch: JsonObject } | null {
-  const isRecordDomain =
-    domain === "character" || domain === "group" || domain === "chat";
-  if (!isRecordDomain || method !== "update") return null;
+  if (!RECORD_PATCH_DOMAINS.has(domain) || method !== "update") return null;
   const id = args[0];
   const rawPatch = args[1];
   if (typeof id !== "string") return null;

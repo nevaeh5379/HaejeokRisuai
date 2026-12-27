@@ -10,6 +10,7 @@ import { z } from "zod";
 import { beginSave } from "./saveActivity.svelte";
 import {
   notifyAllStorageChanged,
+  notifyDomainKeyChanged,
   notifySettingChanged,
   notifyStorageChanged,
   onStorageChanged,
@@ -61,6 +62,18 @@ const androidE2ERemoteEnvSchema = z.object({
 });
 
 /**
+ * Returns whether a character or group update patch mutates only `lastInteraction`.
+ * 캐릭터 또는 그룹 업데이트 패치가 `lastInteraction` 필드만 변경하는지 반환함.
+ *
+ * @param patch - Record update patch object. 레코드 업데이트 패치 객체.
+ * @returns True when only `lastInteraction` is present. `lastInteraction`만 포함하면 true.
+ */
+function isLastInteractionOnlyPatch(patch: object): boolean {
+  const keys = Object.keys(patch);
+  return keys.length === 1 && keys[0] === "lastInteraction";
+}
+
+/**
  * Runs a storage mutation while tracking save activity and broadcasting domain invalidation.
  * 저장 활동을 추적하고 도메인 무효화를 알리면서 저장소 변경 작업을 실행함.
  */
@@ -68,7 +81,7 @@ async function runTrackedMutation<T>(
   domain: StorageDomain | readonly StorageDomain[],
   method: string,
   run: () => Promise<T>,
-  settingKey?: string,
+  changedKey?: string,
 ): Promise<T> {
   const finish = beginSave();
   try {
@@ -78,12 +91,12 @@ async function runTrackedMutation<T>(
       domain: domains.join(","),
       method,
     });
-    if (
-      domains.length === 1 &&
-      domains[0] === "setting" &&
-      settingKey !== undefined
-    ) {
-      notifySettingChanged(settingKey);
+    if (domains.length === 1 && changedKey !== undefined) {
+      if (domains[0] === "setting") {
+        notifySettingChanged(changedKey);
+      } else {
+        notifyDomainKeyChanged(domains[0], changedKey);
+      }
     } else {
       notifyStorageChanged(...domains);
     }
@@ -533,8 +546,11 @@ function wrapRecordDomains(
           character.create(name, chaId),
         ),
       update: (id, patch) =>
-        runTrackedMutation("character", "update", () =>
-          character.update(id, patch),
+        runTrackedMutation(
+          "character",
+          "update",
+          () => character.update(id, patch),
+          isLastInteractionOnlyPatch(patch) ? "lastInteraction" : undefined,
         ),
       delete: (id) =>
         runTrackedMutation("character", "delete", () => character.delete(id)),
@@ -546,8 +562,11 @@ function wrapRecordDomains(
           group.create(name, chaId),
         ),
       update: (id, patch) =>
-        runTrackedMutation("character", "group.update", () =>
-          group.update(id, patch),
+        runTrackedMutation(
+          "character",
+          "group.update",
+          () => group.update(id, patch),
+          isLastInteractionOnlyPatch(patch) ? "lastInteraction" : undefined,
         ),
       delete: (id) =>
         runTrackedMutation("character", "group.delete", () => group.delete(id)),

@@ -185,6 +185,98 @@ async function conversationCacheScenario(
   expect(countQueries(trace, "chat__chats")).toBe(1);
 }
 
+async function presetSubsetCacheScenario(
+  storage: ISqlStorage,
+  trace: QueryTrace,
+  sql: ISqlStorage,
+): Promise<void> {
+  const preset = await storage.preset.create("Subset Preset");
+  await storage.preset.update(preset.id, {
+    aiModel: "pluginmodel:::demo",
+    subModel: "sub-demo",
+    temperature: 75,
+    maxContext: 8192,
+    maxResponse: 1024,
+    frequencyPenalty: 10,
+    PresensePenalty: 20,
+    currentPluginProvider: "demo",
+    moduleIntergration: "mod-a",
+  });
+  resetTrace(trace);
+  await sql.preset.read(
+    preset.id,
+    "name",
+    "aiModel",
+    "subModel",
+    "temperature",
+    "maxContext",
+    "maxResponse",
+    "frequencyPenalty",
+    "PresensePenalty",
+    "currentPluginProvider",
+    "moduleIntergration",
+  );
+  expect(countQueries(trace, "system__bot_presets")).toBe(1);
+
+  const subsets = await Promise.all([
+    sql.preset.read(preset.id, "aiModel"),
+    sql.preset.read(preset.id, "subModel"),
+    sql.preset.read(preset.id, "temperature"),
+    sql.preset.read(preset.id, "maxContext"),
+    sql.preset.read(preset.id, "maxResponse"),
+    sql.preset.read(preset.id, "frequencyPenalty"),
+    sql.preset.read(preset.id, "PresensePenalty"),
+    sql.preset.read(preset.id, "currentPluginProvider"),
+    sql.preset.read(preset.id, "moduleIntergration"),
+    sql.preset.read(preset.id, "aiModel", "currentPluginProvider", "temperature"),
+  ]);
+  expect(subsets[0].aiModel).toBe("pluginmodel:::demo");
+  expect(subsets[9].temperature).toBe(75);
+  expect(countQueries(trace, "system__bot_presets")).toBe(1);
+
+  await sql.preset.update(preset.id, { temperature: 90 });
+  resetTrace(trace);
+  expect((await sql.preset.read(preset.id, "temperature")).temperature).toBe(90);
+  expect(countQueries(trace, "system__bot_presets")).toBe(1);
+}
+
+async function interactionTouchPreservesCharacterCacheScenario(
+  storage: ISqlStorage,
+  trace: QueryTrace,
+  sql: ISqlStorage,
+): Promise<void> {
+  const char = await storage.character.create("Touch Hero");
+  await storage.character.update(char.id, {
+    desc: "Cached description",
+    modules: ["mod-1"],
+    lastInteraction: 1000,
+  });
+  resetTrace(trace);
+
+  expect(await sql.character.count()).toBe(1);
+  expect(
+    (await sql.character.read(char.id, "name", "desc", "modules", "lastInteraction"))
+      .desc,
+  ).toBe("Cached description");
+  expect(countQueries(trace, "character__characters")).toBe(2);
+
+  await sql.character.update(char.id, { lastInteraction: 2000 });
+  resetTrace(trace);
+
+  // Unrelated character fields and count stay warm after a lastInteraction-only touch.
+  expect(await sql.character.count()).toBe(1);
+  expect((await sql.character.read(char.id, "name", "desc", "modules")).desc).toBe(
+    "Cached description",
+  );
+  expect(countQueries(trace, "character__characters")).toBe(0);
+
+  // Reading lastInteraction fetches the updated timestamp cleanly.
+  expect(
+    (await sql.character.read(char.id, "lastInteraction")).lastInteraction,
+  ).toBe(2000);
+  expect(countQueries(trace, "character__characters")).toBe(1);
+}
+
 describe("shared SQL storage read cache (real SQLite)", () => {
   test("coalesces settings reads and invalidates on writes", async () => {
     await withCachedStorage(settingCacheScenario);
@@ -192,10 +284,16 @@ describe("shared SQL storage read cache (real SQLite)", () => {
   test("coalesces preset active/read and invalidates on mutations", async () => {
     await withCachedStorage(presetCacheScenario);
   });
+  test("serves overlapping preset subset reads without LRU thrashing", async () => {
+    await withCachedStorage(presetSubsetCacheScenario);
+  });
   test("coalesces module reads and invalidates on updates", async () => {
     await withCachedStorage(moduleCacheScenario);
   });
   test("coalesces character/chat reads and invalidates on updates", async () => {
     await withCachedStorage(conversationCacheScenario);
+  });
+  test("preserves unrelated character fields and count across lastInteraction-only touches", async () => {
+    await withCachedStorage(interactionTouchPreservesCharacterCacheScenario);
   });
 });

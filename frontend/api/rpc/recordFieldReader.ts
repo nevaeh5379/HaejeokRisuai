@@ -3,7 +3,7 @@ import { COALESCE_TTL_MS, RECORD_FIELD_CACHE_MAX } from "./wireProtocol.ts";
 import { asJsonObject } from "./wireFields.ts";
 
 /** Record domains served by field-level batched reads. */
-export type RecordDomain = "character" | "group" | "chat";
+export type RecordDomain = "character" | "group" | "chat" | "preset";
 
 /** Fetches the union of requested fields for one record. */
 export type RecordRead = (
@@ -169,6 +169,30 @@ export class RecordFieldBatchReader {
       }
     }
     this.inFlightBatches.clear();
+  }
+
+  /**
+   * Drops one field from every cached record entry belonging to `domain`
+   * without evicting unrelated fields, and detaches overlapping in-flight batches.
+   * `domain`에 속한 모든 캐시 레코드 항목에서 관련 없는 필드는 유지한 채
+   * 단일 필드만 제거하고, 겹치는 진행 중 배치를 분리함.
+   *
+   * @param domain - Target record domain. 대상 레코드 도메인.
+   * @param field - Field name to remove. 제거할 필드 이름.
+   */
+  removeDomainField(domain: RecordDomain, field: string): void {
+    const keys = [field];
+    const prefix = `${domain}:`;
+    for (const entry of this.recordFieldCache.values()) {
+      if (entry.domainRoot === domain) {
+        entry.fields.delete(field);
+      }
+    }
+    for (const cacheKey of [...this.inFlightBatches.keys()]) {
+      if (cacheKey.startsWith(prefix)) {
+        this.detachOverlappingInFlight(cacheKey, keys);
+      }
+    }
   }
 
   /**

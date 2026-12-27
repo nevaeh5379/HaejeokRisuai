@@ -75,7 +75,6 @@ import {
   projectRowsWithIdAndPosition,
   recentChatListSchema,
   stringArraySchema,
-  toShallowJsonObject,
 } from "./wireSchemas.ts";
 
 /**
@@ -441,7 +440,7 @@ export function createPresetDomain(
   ): Promise<Pick<PresetFields, K>> =>
     projectRuntimeFields(
       presetFieldsBase(),
-      toShallowJsonObject(await ctx.rpcRaw("preset", "read", [id, ...keys])),
+      await ctx.readRecordFields("preset", id, keys),
       keys,
     );
   const preset: ISqlStorage["preset"] = {
