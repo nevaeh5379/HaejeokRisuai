@@ -18,22 +18,15 @@
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import { parseBiasImport, type BotPresetSettings } from "./BotSettingsHelpers";
 
-    interface PresetMeta {
-        activeId: string;
-        activeImage: string;
-        activeName: string;
-    }
-
     interface Props {
         additionalParams: SettingFields["additionalParams"];
         activePreset: BotPresetSettings;
         isLegacy?: boolean;
-        presetMeta: PresetMeta | null;
         updateActivePreset: (patch: PresetUpdate, targetPresetId: string) => Promise<void>;
         onIconSaved: (data: string, targetPresetId: string) => void;
     }
 
-    let { additionalParams = $bindable(), activePreset = $bindable(), isLegacy = false, presetMeta, updateActivePreset, onIconSaved }: Props = $props();
+    let { additionalParams = $bindable(), activePreset = $bindable(), isLegacy = false, updateActivePreset, onIconSaved }: Props = $props();
 
     /**
      * Adds an empty bias entry to the active preset.
@@ -292,22 +285,22 @@
     <RegexList bind:value={activePreset.regex} buttons />
 </Accordion>
 
-{#if presetMeta}
+{#if activePreset.id}
 <Accordion styled name={m.icon()}>
     <div class="p-2 rounded-md border border-darkborderc flex flex-col items-center gap-2">
         <span>
             {m.preview()}
         </span>
         <div class="flex items-center justify-center gap-2">
-            {#if presetMeta.activeImage}
-                <img src={presetMeta.activeImage} alt="icon" class="w-6 h-6 rounded-md" decoding="async"/>
-                <span class="text-textcolor2">{presetMeta.activeName}</span>
+            {#if activePreset.image}
+                <img src={activePreset.image} alt="icon" class="w-6 h-6 rounded-md" decoding="async"/>
+                <span class="text-textcolor2">{activePreset.name}</span>
             {:else}
                 <span class="text-textcolor2">{m.noImages()}</span>
             {/if}
         </div>
     </div>
-    <button class="mt-2 text-textcolor2 hover:text-textcolor focus-within:text-textcolor" onclick={() => { void uploadPresetIcon(presetMeta.activeId); }}>
+    <button class="mt-2 text-textcolor2 hover:text-textcolor focus-within:text-textcolor" onclick={() => { void uploadPresetIcon(activePreset.id); }}>
         <UploadIcon />
     </button>
 </Accordion>
