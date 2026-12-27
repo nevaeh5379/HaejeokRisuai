@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy } from "svelte";
+    import { onDestroy, untrack } from "svelte";
     import { SvelteSet } from "svelte/reactivity";
     import * as m from "src/paraglide/messages";
     import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
@@ -42,14 +42,19 @@
     }
 
     /**
-     * Applies a partial update to the active preset, creating or selecting one if absent.
-     * 활성 프리셋에 부분 업데이트를 적용하며, 없으면 생성하거나 선택함.
+     * Applies a partial update to the active preset (or an explicit target preset), creating or selecting one if absent.
+     * 활성 프리셋(또는 명시된 대상 프리셋)에 부분 업데이트를 적용하며, 없으면 생성하거나 선택함.
      *
      * @param patch - Partial preset update to persist. 저장할 부분 프리셋 업데이트.
+     * @param targetPresetId - Optional explicit preset ID to update directly. 직접 업데이트할 선택적 프리셋 ID.
      */
-    async function updateActivePreset(patch: PresetUpdate): Promise<void> {
+    async function updateActivePreset(patch: PresetUpdate, targetPresetId?: string): Promise<void> {
         if (Object.keys(patch).length === 0) return;
         const sql = await getSqlStorage();
+        if (targetPresetId) {
+            await sql.preset.update(targetPresetId, patch);
+            return;
+        }
         let active = await sql.preset.active.get();
         if (!active) {
             const first = await sql.preset.list({ offset: 0, limit: 1 });
@@ -163,7 +168,6 @@
         activeName: activePresetMeta.name,
     });
     let presetInitialized = $state(false);
-    let loadedPresetId: string | null = null;
     let lastPresetSnapshot: PresetSnapshot | null = null;
     let presetSaveTimer: ReturnType<typeof setTimeout> | null = null;
     const pendingPresetKeys = new SvelteSet<keyof PresetUpdate>();
@@ -171,27 +175,30 @@
     $effect(() => {
         const data = activePresetQuery.data;
         if (!data) return;
-        if (presetInitialized && data.id === loadedPresetId) return;
-        if (presetInitialized) {
-            flushPresetSave();
-        }
-        const normalized = normalizePresetSettings(data.settings);
-        activePreset = normalized;
-        activePresetMeta = { id: data.id, name: data.name, image: data.image };
-        lastPresetSnapshot = {
-            ...$state.snapshot(normalized),
-            name: data.name,
-            image: data.image,
-        };
-        loadedPresetId = data.id;
-        presetInitialized = true;
+        untrack(() => {
+            if (presetInitialized && data.id === activePresetMeta.id) return;
+            if (presetInitialized) {
+                flushPresetSave(activePresetMeta.id);
+            }
+            const normalized = normalizePresetSettings(data.settings);
+            activePreset = normalized;
+            activePresetMeta = { id: data.id, name: data.name, image: data.image };
+            lastPresetSnapshot = {
+                ...$state.snapshot(normalized),
+                name: data.name,
+                image: data.image,
+            };
+            presetInitialized = true;
+        });
     });
 
     /**
      * Immediately persists all pending active preset changes and clears any scheduled debounce timer.
      * 대기 중인 모든 활성 프리셋 변경 사항을 즉시 저장하고 예약된 디바운스 타이머를 정리함.
+     *
+     * @param targetPresetId - Explicit preset ID to write to when flushing before a preset switch; `null` discards pending writes without touching the newly active preset. 프리셋 전환 직전 플러시할 대상 프리셋 ID; `null`이면 새로 활성화된 프리셋을 건드리지 않고 대기 중인 쓰기를 폐기함.
      */
-    function flushPresetSave(): void {
+    function flushPresetSave(targetPresetId?: string | null): void {
         if (presetSaveTimer) {
             clearTimeout(presetSaveTimer);
             presetSaveTimer = null;
@@ -199,6 +206,7 @@
         if (pendingPresetKeys.size === 0) return;
         const keys = [...pendingPresetKeys];
         pendingPresetKeys.clear();
+        if (targetPresetId === null) return;
         const current: PresetSnapshot = {
             ...$state.snapshot(activePreset),
             name: activePresetMeta.name,
@@ -206,7 +214,7 @@
         };
         const patch = buildPresetUpdatePatch(current, keys);
         if (Object.keys(patch).length === 0) return;
-        void updateActivePreset(patch);
+        void updateActivePreset(patch, targetPresetId);
     }
 
     $effect(() => {
