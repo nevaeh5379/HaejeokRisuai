@@ -421,6 +421,59 @@ async function translateGoogleExperimental(
 }
 
 /**
+ * Fetches JSON from the Google Translate guest endpoint, returning `null` on
+ * transport or non-OK HTTP failures so callers can keep the source text.
+ * Google Translate 게스트 엔드포인트에서 JSON을 가져오며, 전송 또는 비정상 HTTP
+ * 실패 시 호출자가 원문을 유지할 수 있도록 `null`을 반환함.
+ *
+ * @param url - Guest endpoint URL. / 게스트 엔드포인트 URL.
+ * @returns Parsed JSON payload, or `null` when the request fails. / 파싱된 JSON 페이로드, 요청 실패 시 `null`.
+ */
+async function fetchGoogleTranslatePayload(url: string): Promise<unknown> {
+  let response: Response;
+  try {
+    response = await fetch(url, { method: "GET" });
+  } catch (error) {
+    console.warn("[Translator] Google Translate fetch failed:", error);
+    return null;
+  }
+  if (!response.ok) {
+    console.warn("[Translator] Google Translate HTTP error:", response.status);
+    return null;
+  }
+  return await response.json();
+}
+
+/**
+ * Parses the JSON array returned by Google Translate's guest endpoint into
+ * translated text, falling back to the source text when empty or malformed.
+ * Google Translate 게스트 엔드포인트가 반환한 JSON 배열을 번역 텍스트로
+ * 파싱하며, 비어 있거나 형식이 다르면 원문을 반환함.
+ *
+ * @param res - Raw JSON payload. / 원본 JSON 페이로드.
+ * @param fallbackText - Source text returned when parsing yields nothing. / 파싱 결과가 없을 때 반환할 원문.
+ * @returns Parsed translated text or `fallbackText`. / 파싱된 번역 텍스트 또는 `fallbackText`.
+ */
+function parseGoogleTranslatePayload(res: unknown, fallbackText: string): string {
+  if (typeof res === "string") return res;
+  if (!Array.isArray(res)) return fallbackText;
+
+  const first: unknown = res[0];
+  if (!Array.isArray(first) || first.length === 0) return fallbackText;
+
+  const segments: string[] = [];
+  for (const entry of first) {
+    const value: unknown = Array.isArray(entry) ? entry[0] : undefined;
+    if (typeof value === "string" && value.length > 0) segments.push(value);
+  }
+
+  return segments
+    .join("")
+    .replace(/\* ([^*]+)\*/g, "*$1*")
+    .replace(/\*([^*]+) \*/g, "*$1*");
+}
+
+/**
  * Translates text through the plain Google Translate guest endpoint.
  * 일반 Google Translate 게스트 엔드포인트로 텍스트를 번역함.
  *
@@ -436,30 +489,9 @@ async function translateGoogleFallback(
     `https://${arg.host}/translate_a/single?client=gtx&dt=t&sl=${arg.from}&tl=${arg.to}&q=` +
     encodeURIComponent(text);
 
-  const f = await fetch(url, {
-    method: "GET",
-  });
-
-  const res: unknown = await f.json();
-
-  if (typeof res === "string") return res;
-
-  if (!Array.isArray(res)) return text;
-
-  const first: unknown = res[0];
-  if (!first || !Array.isArray(first) || first.length === 0) return text;
-
-  const segments: string[] = [];
-  for (const entry of first) {
-    const value: unknown = Array.isArray(entry) ? entry[0] : undefined;
-    if (typeof value === "string" && value.length > 0) segments.push(value);
-  }
-
-  const result = segments
-    .join("")
-    .replace(/\* ([^*]+)\*/g, "*$1*")
-    .replace(/\*([^*]+) \*/g, "*$1*");
-  return result;
+  const res: unknown = await fetchGoogleTranslatePayload(url);
+  if (res === null) return text;
+  return parseGoogleTranslatePayload(res, text);
 }
 
 /**

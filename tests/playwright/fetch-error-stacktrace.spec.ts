@@ -219,3 +219,63 @@ test("테스트 플러그인의 updateURL fetch 실패는 무시하고 버튼 �
   await expect(stackPre).toContainText("handleCallbackReturn");
   await expect(stackPre).not.toContainText("SECRET_TOKEN");
 });
+
+test("자동 번역(Google Translate) fetch 실패 시 전역 에러 모달 없이 원문 채팅 응답을 표시한다", async ({
+  page,
+}) => {
+  const failedTranslate = page.waitForEvent("requestfailed", (req) =>
+    req.url().includes("translate.googleapis.com/translate_a/single"),
+  );
+  await page.route("https://translate.googleapis.com/**", (route) =>
+    route.abort("failed"),
+  );
+
+  await createScratchBot(page);
+
+  await page.getByTestId("hamburger-button").click();
+  await page.getByTestId("settings-button").click();
+  await page.getByTestId("settings-plugin-button").click();
+
+  const chooserPromise = page.waitForEvent("filechooser");
+  await page.getByTestId("settings-plugin-import-button").click();
+  const chooser = await chooserPromise;
+  await chooser.setFiles(
+    fileURLToPath(
+      new URL("../fixtures/test-provider-plugin.js", import.meta.url),
+    ),
+  );
+  await expect(page.getByText("Test Provider Plugin")).toBeVisible();
+
+  await page.reload();
+  await page.getByTestId("hamburger-button").click();
+  await page.getByTestId("settings-button").click();
+
+  await page.getByTestId("settings-main-model-button").click();
+  await page
+    .getByRole("button")
+    .and(page.getByTitle("pluginmodel:::Test Provider", { exact: true }))
+    .click();
+
+  await page.getByTestId("settings-language-button").click();
+  const translatorSelect = page
+    .locator('select:has(option[value=""])')
+    .filter({ has: page.locator('option[value="ko"]') })
+    .first();
+  await expect(translatorSelect).toBeVisible();
+  await translatorSelect.selectOption("ko");
+  await page.getByText("Auto Translation", { exact: true }).click();
+
+  await page.getByTestId("settings-close-button").click();
+  await page.locator("[data-char-id]").first().click();
+  await expect(page.getByTestId("chat-input")).toBeVisible();
+
+  await page.getByTestId("chat-input").fill("hello translator!");
+  await page.getByTestId("chat-input").press("Shift+Enter");
+  await page.getByRole("button", { name: "YES", exact: true }).click();
+
+  await failedTranslate;
+  await expect(
+    page.getByText("[Test Provider] hello translator!"),
+  ).toBeVisible();
+  await expect(page.getByTestId("error-message")).toHaveCount(0);
+});
