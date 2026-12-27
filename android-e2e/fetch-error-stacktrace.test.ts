@@ -437,20 +437,23 @@ test(
       driver = await createAndroidDriver();
       await waitForWebviewContext(driver);
       await waitForAppShell(driver);
-
-      await driver.execute(() => {
-        const charEl = document.querySelector("[data-char-id]");
-        if (charEl instanceof HTMLElement) charEl.click();
-      });
+      await dismissStartupTosIfPresent(driver);
 
       await driver.waitUntil(
         async () =>
           Boolean(
-            await driver?.execute(() =>
-              document.body.innerText.includes(
-                "ANDROID_E2E_PROMPT_MODULE_MARKER",
-              ),
-            ),
+            await driver?.execute(() => {
+              if (
+                document.body.innerText.includes(
+                  "ANDROID_E2E_PROMPT_MODULE_MARKER",
+                )
+              ) {
+                return true;
+              }
+              const charEl = document.querySelector("[data-char-id]");
+              if (charEl instanceof HTMLElement) charEl.click();
+              return false;
+            }),
           ),
         {
           timeout: 20_000,
