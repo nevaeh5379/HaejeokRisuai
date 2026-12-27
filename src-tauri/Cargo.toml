@@ -21,8 +21,6 @@ tiktoken-rs = "0.12.1"
 base64 = "0.23.1"
 reqwest = { version = "0.13.5", features = ["json"] }
 darling = "0.24.1"
-zip = "9.0.5"
-tar = "0.4.46"
 eventsource-client = "0.18.1"
 futures = "0.3.34"
 url = "2.5"

@@ -22,3 +22,21 @@ function resolveHubURL(): string {
 }
 
 export const hubURL = resolveHubURL();
+
+/**
+ * Checks whether an origin belongs to a trusted RisuAI hub or the current app.
+ * 주어진 origin이 신뢰할 수 있는 RisuAI 허브 또는 현재 앱인지 확인함.
+ */
+export function isTrustedHubOrigin(origin: string): boolean {
+  if (
+    origin === EXTERNAL_HUB_URL ||
+    origin === NIGHTLY_HUB_URL ||
+    (typeof window !== "undefined" && origin === window.location.origin)
+  ) {
+    return true;
+  }
+  return (
+    import.meta.env.DEV &&
+    (origin === "http://127.0.0.1" || origin.startsWith("http://127.0.0.1:"))
+  );
+}

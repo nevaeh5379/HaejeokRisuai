@@ -17,9 +17,6 @@
       "icons/RisuAI.icon",
       "icons/icon.ico"
     ],
-    "resources": [
-      "src-python/*"
-    ],
     "targets": ["deb", "rpm", "appimage", "nsis", "app", "dmg"],
     "linux": {
       "appimage": {

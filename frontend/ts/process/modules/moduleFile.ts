@@ -341,6 +341,13 @@ export async function readModule(buf: Buffer): Promise<RisuModule | undefined> {
   }
 
   module.id = v4();
+  delete module.mcp;
+  if (
+    module.lowLevelAccess &&
+    !(await alertConfirm(m.lowLevelAccessConfirm()))
+  ) {
+    module.lowLevelAccess = false;
+  }
   return module;
 }
 
