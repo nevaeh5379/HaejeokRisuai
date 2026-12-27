@@ -279,7 +279,7 @@ async function callNativeSqlite(
       };
       const capacitor = readProp(globalThis, "Capacitor");
       const nativePromise = readProp(capacitor, "nativePromise");
-      if (typeof nativePromise !== "function" || !capacitor) {
+      if (typeof nativePromise !== "function") {
         return { ok: false, reason: "Capacitor.nativePromise missing" };
       }
       try {
@@ -292,10 +292,10 @@ async function callNativeSqlite(
           return { ok: true };
         }
         const id = readProp(result, "id");
-        return {
-          ok: typeof id === "string",
-          id: typeof id === "string" ? id : undefined,
-        };
+        if (typeof id === "string") {
+          return { ok: true, id };
+        }
+        return { ok: false, id: undefined };
       } catch (err: unknown) {
         return { ok: false, reason: String(err) };
       }
