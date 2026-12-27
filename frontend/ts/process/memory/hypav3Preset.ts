@@ -157,6 +157,16 @@ function applyMatchingOverrides(
   applyBooleanOverrides(settings, existingSettings);
 }
 
+export function normalizeMemoryRatios(settings: HypaV3Settings) {
+  const recentMemoryRatio = Math.max(0, Math.min(1, settings.recentMemoryRatio));
+  const similar = Math.max(0, settings.similarMemoryRatio);
+  const similarMemoryRatio = recentMemoryRatio + similar > 1 ? 1 - recentMemoryRatio : similar;
+  if (recentMemoryRatio === settings.recentMemoryRatio && similarMemoryRatio === settings.similarMemoryRatio) {
+    return settings;
+  }
+  return { ...settings, recentMemoryRatio, similarMemoryRatio };
+}
+
 export function createHypaV3Preset(
   name = "New Preset",
   existingSettings: Partial<HypaV3Settings> = {},
@@ -164,5 +174,5 @@ export function createHypaV3Preset(
   const settings: HypaV3Settings = { ...DEFAULT_SETTINGS };
   applyMatchingOverrides(settings, existingSettings);
 
-  return { name, settings };
+  return { name, settings: normalizeMemoryRatios(settings) };
 }

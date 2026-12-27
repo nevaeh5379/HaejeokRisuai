@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { usePatchSave } from "src/ts/setting/debouncedWrite";
   import {
     PlusIcon,
     TrashIcon,
@@ -39,12 +40,12 @@
 
   async function loadPluginSettings() {
     const requestId = ++loadRequestId;
-    isLoading = true;
+    isLoading = requestId === 1;
     loadFailed = false;
     try {
       const storage = await getSqlStorage();
       const loaded = await storage.plugin.loadAll();
-      if (requestId !== loadRequestId) return;
+      if (requestId !== loadRequestId || pluginSave.pending) return;
       plugins = loaded;
     } catch {
       if (requestId !== loadRequestId) return;
@@ -56,9 +57,13 @@
     }
   }
 
-  async function savePluginArg(plugin: PluginMetadata) {
+  const pluginSave = usePatchSave<PluginMetadata["realArg"]>(async (patch, id) => {
     const storage = await getSqlStorage();
-    await storage.plugin.upsert($state.snapshot(plugin));
+    await storage.plugin.patchArguments(id, patch);
+  });
+
+  function savePluginArg(plugin: PluginMetadata, arg: string) {
+    pluginSave.schedule({ [arg]: plugin.realArg[arg] }, plugin.id);
   }
 
   /**
@@ -97,6 +102,7 @@
    */
   function writeRealArgString(plugin: PluginMetadata, arg: string, value: string) {
     plugin.realArg[arg] = value;
+    savePluginArg(plugin, arg);
   }
 
   /**
@@ -123,11 +129,12 @@
    */
   function writeRealArgNumber(plugin: PluginMetadata, arg: string, value: number) {
     plugin.realArg[arg] = value;
+    savePluginArg(plugin, arg);
   }
 
   $effect(() => {
     void storageVersion.plugin;
-    void loadPluginSettings();
+    if (!pluginSave.pending) void loadPluginSettings();
   });
 </script>
 
@@ -221,6 +228,7 @@
                     m.pluginUpdateFoundInstallIt(),
                   );
                   if (v) {
+                    await pluginSave.flush();
                     void updatePlugin(plugin);
                   }
                 }}
@@ -234,6 +242,7 @@
         <button
           class="textcolor2 hover:gray-200 cursor-pointer"
           onclick={async (e) => {
+            await pluginSave.flush();
             await togglePluginEnabled(plugin.id);
             e.preventDefault();
           }}
@@ -268,6 +277,7 @@
                   });
                 }
               }
+              await pluginSave.flush();
               await storage.plugin.delete(plugin.id);
               await loadPlugins();
             }
@@ -324,7 +334,6 @@
                 <SelectInput
                   className="mt-2 mb-4"
                   bind:value={() => readRealArgString(plugins[i], arg), (value: string) => { writeRealArgString(plugins[i], arg, value); }}
-                  onchange={() => void savePluginArg(plugins[i])}
                 >
                   {#each plugin.arguments[arg] as a, optIndex (`${optIndex}:${a}`)}
                     <OptionInput value={a}>{a}</OptionInput>
@@ -334,7 +343,6 @@
                 {#if meta?.textarea}
                   <TextAreaInput
                     bind:value={() => readRealArgString(plugins[i], arg), (value: string) => { writeRealArgString(plugins[i], arg, value); }}
-                    onInput={() => void savePluginArg(plugins[i])}
                     placeholder={meta.placeholder}
                   />
                 {:else if meta?.radio}
@@ -346,7 +354,7 @@
                         if (e) {
                           const nextValue = radioOption.split("|").at(-1) ?? "";
                           plugins[i].realArg[arg] = nextValue;
-                          void savePluginArg(plugins[i]);
+                          savePluginArg(plugins[i], arg);
                         }
                       }}
                       margin={false}
@@ -356,7 +364,6 @@
                 {:else}
                   <TextInput
                     bind:value={() => readRealArgString(plugins[i], arg), (value: string) => { writeRealArgString(plugins[i], arg, value); }}
-                    oninput={() => void savePluginArg(plugins[i])}
                     placeholder={meta?.placeholder}
                   />
                 {/if}
@@ -366,7 +373,7 @@
                     check={plugins[i].realArg[arg] === "1"}
                     onChange={(e) => {
                       plugins[i].realArg[arg] = e ? "1" : "0";
-                      void savePluginArg(plugins[i]);
+                      savePluginArg(plugins[i], arg);
                     }}
                     margin={false}
                     name={meta.checkbox === "1"
@@ -384,7 +391,7 @@
                             radioOption.split("|").at(-1) ?? "",
                             10,
                           );
-                          void savePluginArg(plugins[i]);
+                          savePluginArg(plugins[i], arg);
                         }
                       }}
                       margin={false}
@@ -394,7 +401,6 @@
                 {:else}
                   <NumberInput
                     bind:value={() => readRealArgNumber(plugins[i], arg), (value: number) => { writeRealArgNumber(plugins[i], arg, value); }}
-                    onChange={() => void savePluginArg(plugins[i])}
                     placeholder={meta?.placeholder}
                   />
                 {/if}
@@ -427,6 +433,7 @@
         );
         switch (v) {
           case 0:
+            await pluginSave.flush();
             await hotReloadPluginFiles();
             break;
           case 1: {

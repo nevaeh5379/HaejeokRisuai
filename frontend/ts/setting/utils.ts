@@ -144,19 +144,6 @@ function findObjectSettingKey(candidate: string): SettingKey | undefined {
 
 
 /**
- * Reads a root setting value through the typed key overloads.
- * 타입 지정 키 오버로드를 통해 루트 설정 값을 읽음.
- */
-function getSetting(
-  key: SettingKey,
-  ctx: SettingContext,
-): RootSettingValue | undefined {
-  const presetKey = PRESET_STORE_SETTING_KEYS.find((k) => k === key);
-  if (presetKey !== undefined) return ctx.preset[presetKey];
-  return ctx.db[key];
-}
-
-/**
  * Reads a root setting value from an untrusted key string by walking the object.
  * 신뢰할 수 없는 키 문자열로 객체를 순회하며 루트 설정 값을 읽음.
  */
@@ -172,22 +159,18 @@ function readSettingValue(key: string, ctx: SettingContext): unknown {
  *
  * @param key - Root setting key to write. 저장할 루트 설정 키.
  * @param value - Value to persist. 저장할 값.
+ * @param presetId - Preset shown during editing. 편집 시 표시된 프리셋 ID.
  */
 async function setSetting<K extends SettingKey>(
   key: K,
   value: SettingFields[K],
+  presetId: string,
 ): Promise<void> {
   if (isPresetStoreSettingKey(key)) {
     const sql = await getSqlStorage();
-    const active = await sql.preset.active.get();
-    let targetId = active?.id ?? null;
-    if (!targetId) {
-      const first = await sql.preset.list({ offset: 0, limit: 1 });
-      targetId = first[0]?.id ?? null;
-    }
-    if (targetId) {
+    if (presetId) {
       const patch: PresetUpdate = { [key]: value };
-      await sql.preset.update(targetId, patch);
+      await sql.preset.update(presetId, patch);
     }
     return;
   }
@@ -254,7 +237,33 @@ async function writeBindPathValue(
     }
   }
   obj[leaf] = parseJsonValue(newValue) ?? null;
-  await setSetting(rootKey, state);
+  await setSetting(rootKey, state, ctx.preset.id);
+}
+
+const customWrites = new Map<SettingKey, Promise<void>>();
+
+async function saveCustomSetting(
+  key: SettingKey,
+  apply: NonNullable<SettingItem["setValue"]>,
+  value: RootSettingValue,
+  ctx: SettingContext,
+) {
+  const run = async () => {
+    const sql = await getSqlStorage();
+    const stored = await sql.setting.get(key);
+    const draft: SettingContext = { ...ctx, db: { ...ctx.db, [key]: stored } };
+    apply(draft, value);
+    const current = draft.db[key];
+    if (current !== undefined) await setSetting(key, current, ctx.preset.id);
+  };
+  const previous = customWrites.get(key) ?? Promise.resolve();
+  const write = previous.then(run, run);
+  customWrites.set(key, write);
+  try {
+    await write;
+  } finally {
+    if (customWrites.get(key) === write) customWrites.delete(key);
+  }
 }
 
 /**
@@ -274,16 +283,14 @@ export async function setSettingValue(
   newValue: RootSettingValue,
   ctx: SettingContext,
 ): Promise<void> {
-  if (item.setValue) {
+  if (item.setValue && item.bindKey) {
+    await saveCustomSetting(item.bindKey, item.setValue, newValue, ctx);
+  } else if (item.setValue) {
     item.setValue(ctx, newValue);
-    if (item.bindKey) {
-      const current = getSetting(item.bindKey, ctx);
-      if (current !== undefined) await setSetting(item.bindKey, current);
-    }
   } else if (item.bindPath) {
     await writeBindPathValue(item.bindPath, newValue, ctx);
   } else if (item.bindKey) {
-    await setSetting(item.bindKey, newValue);
+    await setSetting(item.bindKey, newValue, ctx.preset.id);
   }
 
   if (item.onChange) item.onChange(newValue, ctx);

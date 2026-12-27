@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useRootSettingsSave } from "src/ts/setting/settingsSave";
   import * as m from "src/paraglide/messages";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -50,6 +51,7 @@
 
   let config = $state<ComfyConfig>(structuredClone($state.snapshot(defaultComfyConfig)));
   let configInitialized = $state(false);
+  const configSave = useRootSettingsSave();
   let lastSavedSnapshot = "";
 
   $effect(() => {
@@ -66,10 +68,7 @@
     const serialized = JSON.stringify(snapshot);
     if (serialized === lastSavedSnapshot) return;
     lastSavedSnapshot = serialized;
-    void (async () => {
-      const sql = await getSqlStorage();
-      await sql.setting.set("comfyConfig", snapshot);
-    })();
+    configSave.set("comfyConfig", snapshot);
   });
 
   const workflows = $derived(config.workflows ?? []);

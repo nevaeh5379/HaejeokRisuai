@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { usePatchSave } from "src/ts/setting/debouncedWrite";
     import * as m from "src/paraglide/messages";
     import Button from "src/lib/UI/GUI/Button.svelte";
     import Check from "src/lib/UI/GUI/CheckInput.svelte";
@@ -16,7 +17,6 @@
     import { storageVersion } from 'src/ts/storage/sql/storageEvents.svelte';
     import { createSqlQuery } from 'src/ts/storage/sql/sqlQuery.svelte';
     import type { PersonaFields, PersonaUpdate } from '@risuai/protocol/domain/persona.ts';
-    import { onDestroy } from "svelte";
     import { 
         PlusIcon, 
         UserIcon, 
@@ -78,24 +78,19 @@
         personasReady = true;
     }
 
-    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+    const personaSave = usePatchSave<PersonaUpdate>(async (patch, id) => {
+        const storage = await getSqlStorage();
+        await storage.persona.update(id, patch);
+    });
     function persistSelectedPatch(patch: PersonaUpdate) {
         const id = selectedPersona?.id;
         if (!id) return;
-        if (saveTimer) clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => {
-            saveTimer = null;
-            void getSqlStorage().then((storage) => storage.persona.update(id, patch));
-        }, 150);
+        personaSave.schedule(patch, id);
     }
 
     $effect(() => {
         void storageVersion.persona;
         void loadPersonas();
-    });
-
-    onDestroy(() => {
-        if (saveTimer) clearTimeout(saveTimer);
     });
 
     let filteredPersonas = $derived.by(() => {
@@ -157,6 +152,7 @@
             const deletingId = selectedPersona.id;
             const next = personas.find((p) => p.id !== deletingId);
             const storage = await getSqlStorage();
+            await personaSave.flush();
             await storage.persona.delete(deletingId);
             if (next) await changeUserPersona(next.id);
             viewMode = 'list';

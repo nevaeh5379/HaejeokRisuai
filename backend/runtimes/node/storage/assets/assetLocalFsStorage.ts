@@ -266,27 +266,26 @@ export class LocalFsStorage {
     const fullPath = resolveAssetHexPath(this.savePath, safeHexPath);
     if (!fullPath || !safeHexPath) throw new Error("Invalid asset path");
     const fileStream = fs.createWriteStream(fullPath);
-    const donePromise = new Promise<{ success: boolean }>((resolve, reject) => {
-      const finish = async (): Promise<void> => {
-        try {
-          const thumbDir = path.join(this.savePath, "__thumbs");
-          await removeThumbnailsForHex(thumbDir, safeHexPath);
-          resolve({ success: true });
-        } catch (err: unknown) {
-          reject(err instanceof Error ? err : new Error(String(err)));
-        }
-      };
-      fileStream.on("finish", () => {
-        void finish();
-      });
-      fileStream.on("error", reject);
+    let opened = false;
+    let failure: Error | undefined;
+    fileStream.once("open", () => { opened = true; });
+    fileStream.on("error", (error) => { failure = error; });
+    const closed = new Promise<void>((resolve) => {
+      fileStream.once("close", resolve);
     });
     return {
       stream: fileStream,
-      done: () => donePromise,
+      done: async () => {
+        await closed;
+        if (failure) throw failure;
+        if (!fileStream.writableFinished) throw new Error("Asset write aborted");
+        await removeThumbnailsForHex(path.join(this.savePath, "__thumbs"), safeHexPath);
+        return { success: true };
+      },
       abort: async () => {
         fileStream.destroy();
-        await fs.promises.unlink(fullPath).catch(() => {});
+        await closed;
+        if (opened) await fs.promises.rm(fullPath, { force: true });
       },
     };
   }

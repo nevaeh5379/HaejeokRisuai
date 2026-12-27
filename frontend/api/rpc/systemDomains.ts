@@ -335,6 +335,7 @@ export function createPluginDomain(ctx: RpcDomainContext): IPluginStorage {
       ctx.rpcVoid("plugin", "delete", [pluginId]),
     deleteMany: (pluginIds: readonly string[]): Promise<void> =>
       ctx.rpcVoid("plugin", "deleteMany", [pluginIds]),
+    patchArguments: (id, patch) => ctx.rpcVoid("plugin", "patchArguments", [id, patch]),
     setEnabled: (pluginId: string, enabled: boolean): Promise<void> =>
       ctx.rpcVoid("plugin", "setEnabled", [pluginId, enabled]),
     reorder: (pluginIds: readonly string[]): Promise<void> =>

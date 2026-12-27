@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { z } from "zod";
+    import { useRootSettingsSave } from "src/ts/setting/settingsSave";
     import type { HelpKey } from "src/lang";
     import * as m from "src/paraglide/messages";
     import { alertConfirm, alertError, alertNormal } from "src/ts/gui/alert";
@@ -49,12 +49,6 @@
         localBackupWriterBufferKiB: DEFAULT_LOCAL_BACKUP_PERFORMANCE.writerBufferKiB,
         localBackupProgressUpdateMs: DEFAULT_LOCAL_BACKUP_PERFORMANCE.progressUpdateMs,
     };
-    const backupPerformanceSnapshotSchema = z.object({
-        localBackupDatabasePageRecords: z.number(),
-        localBackupFragmentRecords: z.number(),
-        localBackupWriterBufferKiB: z.number(),
-        localBackupProgressUpdateMs: z.number(),
-    });
     const settingsQuery = createSqlQuery({
         query: async () => {
             trackSettingKeys(backupPerformanceKeys);
@@ -70,7 +64,9 @@
         ...defaultBackupPerformance,
     });
     let settingsInitialized = $state(false);
+    let previousSettingsSnapshot: BackupPerformanceSettings | null = null;
     let lastSettingsSnapshot = "";
+    const settingsSave = useRootSettingsSave();
 
     $effect(() => {
         if (settingsInitialized || settingsQuery.data == null) return;
@@ -82,26 +78,27 @@
             localBackupProgressUpdateMs: values.localBackupProgressUpdateMs,
         }));
         appSettings = merged;
-        lastSettingsSnapshot = JSON.stringify($state.snapshot(merged));
+        previousSettingsSnapshot = structuredClone(merged);
+        lastSettingsSnapshot = JSON.stringify(merged);
         settingsInitialized = true;
     });
 
     $effect(() => {
-        if (!settingsInitialized) return;
+        if (!settingsInitialized || previousSettingsSnapshot === null) return;
         const snapshot = $state.snapshot(appSettings);
+        const allFiniteNumbers = backupPerformanceKeys.every(
+            (key) => typeof snapshot[key] === "number" && Number.isFinite(snapshot[key]),
+        );
+        if (!allFiniteNumbers) return;
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastSettingsSnapshot) return;
-        const parsedPrevious: unknown = JSON.parse(lastSettingsSnapshot);
-        const previous = backupPerformanceSnapshotSchema.parse(parsedPrevious);
+        const previous = previousSettingsSnapshot;
+        previousSettingsSnapshot = structuredClone(snapshot);
         lastSettingsSnapshot = serialized;
-        void (async () => {
-            const sql = await getSqlStorage();
-            for (const key of backupPerformanceKeys) {
-                if (JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) {
-                    await sql.setting.set(key, snapshot[key]);
-                }
-            }
-        })();
+        for (const key of backupPerformanceKeys) {
+            if (previous[key] === snapshot[key]) continue;
+            settingsSave.set(key, snapshot[key]);
+        }
     });
     let backupSaveOpen = $state(true);
     let backupRestoreOpen = $state(true);
@@ -158,18 +155,21 @@
     }
 
     async function saveNativeBackup() {
+        await settingsSave.flush();
         if (await alertConfirm(m.backupConfirm())) {
             void SaveLocalBackup("native");
         }
     }
 
     async function saveCompatibleBackup() {
+        await settingsSave.flush();
         if (await alertConfirm(m.backupConfirm())) {
             void SaveLocalBackup("compatible");
         }
     }
 
     async function saveDriveBackup() {
+        await settingsSave.flush();
         if (await alertConfirm(m.backupConfirm())) {
             localStorage.setItem("backup", "save");
             void checkDriver(isTauri || isNodeServer ? "savetauri" : "save");
@@ -228,7 +228,7 @@
     >
         {@render backupAction("backup.saveNative", "saveBackupLocalNative", () => { void saveNativeBackup(); }, m.saveBackupLocalNative())}
         {@render backupAction("backup.saveCompatible", "saveBackupLocalCompatible", () => { void saveCompatibleBackup(); }, m.saveBackupLocalCompatible())}
-        {@render backupAction("backup.savePartial", "savePartialLocalBackup", () => { void SavePartialLocalBackup(); }, m.savePartialLocalBackup())}
+        {@render backupAction("backup.savePartial", "savePartialLocalBackup", () => { void settingsSave.flush().then(() => SavePartialLocalBackup()); }, m.savePartialLocalBackup())}
         {@render backupAction("backup.saveDrive", "savebackup", () => { void saveDriveBackup(); }, m.savebackup())}
     </CollapsibleSettingsSection>
 

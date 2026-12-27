@@ -1,9 +1,10 @@
 <script lang="ts">
+    import { usePresetSave } from "src/ts/setting/settingsSave";
 
 import * as m from "src/paraglide/messages";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { PRESET_SETTING_KEYS, createPresetSettings, presetSchema, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
     import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 
     import Accordion from 'src/lib/UI/Accordion.svelte';
@@ -25,10 +26,6 @@ import * as m from "src/paraglide/messages";
         "image",
         ...PRESET_SETTING_KEYS,
     ];
-    const separateParametersSnapshotSchema = presetSchema.pick({
-        seperateParametersEnabled: true,
-        seperateParameters: true,
-    });
 
     const presetQuery = createSqlQuery({
         domains: ["preset"],
@@ -60,46 +57,46 @@ import * as m from "src/paraglide/messages";
             };
         },
     });
-    async function persistActivePreset(patch: PresetUpdate) {
-        const sql = await getSqlStorage();
-        const active = await sql.preset.active.get();
-        let targetId = active?.id ?? null;
-        if (!targetId) {
-            const first = await sql.preset.list({ offset: 0, limit: 1 });
-            targetId = first[0]?.id ?? null;
-        }
-        if (!targetId) return;
-        await sql.preset.update(targetId, patch);
-    }
+    const presetSave = usePresetSave();
     let seperateParametersEnabled = $state(false);
     let seperateParameters = $state<PresetSettings["seperateParameters"]>(
         createPresetSettings().seperateParameters,
     );
     let initialized = $state(false);
+    let loadedPresetId: string | null = null;
     let lastSnapshot = "";
+    let previousSnapshot: {
+        seperateParametersEnabled: boolean;
+        seperateParameters: PresetSettings["seperateParameters"];
+    } | null = null;
 
     $effect(() => {
-        if (initialized || !presetQuery.data) return;
-        const settings = presetQuery.data.settings;
+        const data = presetQuery.data;
+        if (!data) return;
+        if (initialized && data.id === loadedPresetId) return;
+        const settings = data.settings;
+        const nextParams = $state.snapshot(settings.seperateParameters);
         seperateParametersEnabled = settings.seperateParametersEnabled;
-        seperateParameters = structuredClone($state.snapshot(settings.seperateParameters));
-        lastSnapshot = JSON.stringify({
-            seperateParametersEnabled,
-            seperateParameters: $state.snapshot(seperateParameters),
-        });
+        seperateParameters = nextParams;
+        previousSnapshot = {
+            seperateParametersEnabled: settings.seperateParametersEnabled,
+            seperateParameters: structuredClone(nextParams),
+        };
+        lastSnapshot = JSON.stringify(previousSnapshot);
+        loadedPresetId = data.id;
         initialized = true;
     });
 
     $effect(() => {
-        if (!initialized) return;
+        if (!initialized || previousSnapshot === null) return;
         const snapshot = {
             seperateParametersEnabled,
             seperateParameters: $state.snapshot(seperateParameters),
         };
         const serialized = JSON.stringify(snapshot);
         if (serialized === lastSnapshot) return;
-        const parsedSnapshot: unknown = JSON.parse(lastSnapshot);
-        const previous = separateParametersSnapshotSchema.parse(parsedSnapshot);
+        const previous = previousSnapshot;
+        previousSnapshot = snapshot;
         lastSnapshot = serialized;
         const patch: PresetUpdate = {};
         if (snapshot.seperateParametersEnabled !== previous.seperateParametersEnabled) {
@@ -108,7 +105,7 @@ import * as m from "src/paraglide/messages";
         if (JSON.stringify(snapshot.seperateParameters) !== JSON.stringify(previous.seperateParameters)) {
             patch.seperateParameters = snapshot.seperateParameters;
         }
-        if (Object.keys(patch).length > 0) void persistActivePreset(patch);
+        if (loadedPresetId && Object.keys(patch).length > 0) presetSave.schedule(patch, loadedPresetId);
     });
 </script>
 

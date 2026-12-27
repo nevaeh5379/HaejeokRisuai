@@ -1,7 +1,7 @@
 <script lang="ts">
     import type { SettingItem, SettingContext } from 'src/ts/setting/types';
-    import { getLabel, getSettingValue, setSettingValue } from 'src/ts/setting/utils';
-    import { untrack } from 'svelte';
+    import { getLabel, getSettingValue } from 'src/ts/setting/utils';
+    import { createSettingInput } from './settingInput.svelte';
     import NumberInput from 'src/lib/UI/GUI/NumberInput.svelte';
     import Help from 'src/lib/Others/Help.svelte';
     import { parseHelpKey } from './helpKey';
@@ -14,24 +14,17 @@
     let { item, ctx }: Props = $props();
 
     /**
-     * Reads the current numeric setting value, falling back to zero.
-     * 현재 숫자 설정 값을 읽으며, 숫자가 아니면 0을 반환함.
+     * Reads the persisted numeric setting value, falling back to zero.
+     * 저장된 숫자 설정 값을 읽으며, 숫자가 아니면 0을 반환함.
      */
-    function getLocalValue(): number {
+    function getPersistedValue(): number {
         const value = getSettingValue(item, ctx);
         return typeof value === 'number' ? value : 0;
     }
 
-    /**
-     * Persists a changed numeric value back to the setting store.
-     * 변경된 숫자 값을 설정 스토어에 저장함.
-     */
-    function setLocalValue(value: number): void {
-        untrack(() => {
-            if (value !== getSettingValue(item, ctx)) {
-                void setSettingValue(item, value, ctx);
-            }
-        });
+    const input = createSettingInput(getPersistedValue, () => ctx, () => item);
+    function setLocalValue(value: number | null | undefined): void {
+        if (typeof value === 'number' && Number.isFinite(value)) input.set(value);
     }
 </script>
 
@@ -44,5 +37,5 @@
     size="sm"
     min={item.options?.min}
     max={item.options?.max}
-    bind:value={getLocalValue, setLocalValue}
+    bind:value={input.get, setLocalValue}
 />

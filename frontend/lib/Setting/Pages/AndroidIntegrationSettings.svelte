@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { useSettingsSave } from "src/ts/setting/debouncedWrite";
     import Button from '../../UI/GUI/Button.svelte';
     import NumberInput from '../../UI/GUI/NumberInput.svelte';
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
@@ -32,8 +33,10 @@
     let botCount = $state(DEFAULT_WIDGET_BOT_COUNT);
     $effect(() => {
         const count = settingsQuery.data?.androidWidgetBotCount ?? DEFAULT_WIDGET_BOT_COUNT;
-        botCount = count;
+        if (!settingsSave.pending) botCount = count;
     });
+
+    const settingsSave = useSettingsSave();
 
     /**
      * Persists the widget bot display count to SQL storage.
@@ -41,9 +44,12 @@
      *
      * @param count - Clamped bot count to persist. 저장할 보정된 봇 개수.
      */
-    async function saveBotCount(count: number): Promise<void> {
-        const sql = await getSqlStorage();
-        await sql.setting.set("androidWidgetBotCount", count);
+    function saveBotCount(count: number): void {
+        settingsSave.schedule(async () => {
+            const sql = await getSqlStorage();
+            await sql.setting.set("androidWidgetBotCount", count);
+            await refreshAndroidNativeSurfaces();
+        });
     }
 
     function onBotCountChange() {
@@ -52,8 +58,7 @@
             Math.min(MAX_WIDGET_BOT_COUNT, Math.floor(botCount || DEFAULT_WIDGET_BOT_COUNT))
         );
         botCount = clamped;
-        void saveBotCount(clamped);
-        void refreshAndroidNativeSurfaces();
+        saveBotCount(clamped);
     }
 
     /**

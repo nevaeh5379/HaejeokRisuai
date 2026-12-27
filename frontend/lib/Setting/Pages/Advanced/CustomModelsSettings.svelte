@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { useRootSettingsSave } from "src/ts/setting/settingsSave";
     import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
@@ -100,7 +101,7 @@
             const parsed = parseTokenizerValue(event.currentTarget.value);
             if (parsed !== null) {
                 models[index].tokenizer = parsed;
-                void saveModels();
+                saveModels();
             }
         };
     }
@@ -117,7 +118,7 @@
             const parsed = parseFormatValue(event.currentTarget.value);
             if (parsed !== null) {
                 models[index].format = parsed;
-                void saveModels();
+                saveModels();
             }
         };
     }
@@ -147,16 +148,17 @@
         modelsInitialized = true;
     });
 
+    const settingsSave = useRootSettingsSave();
+
     /**
      * Persists the custom model list to SQL storage.
      * 사용자 정의 모델 목록을 SQL 저장소에 저장함.
      *
      * @param next - Custom models to persist; defaults to the current local list. 저장할 모델 목록이며 기본값은 현재 로컬 목록.
      */
-    async function saveModels(next: CustomModel[] = models): Promise<void> {
+    function saveModels(next: CustomModel[] = models): void {
         const snapshot = $state.snapshot(next);
-        const sql = await getSqlStorage();
-        await sql.setting.set("customModels", snapshot);
+        settingsSave.set("customModels", snapshot);
     }
 
     /**
@@ -172,7 +174,7 @@
         const next = [...models];
         [next[index], next[target]] = [next[target], next[index]];
         models = next;
-        void saveModels(next);
+        saveModels(next);
     }
 
     /**
@@ -188,7 +190,7 @@
         if (removed !== undefined) {
             openedModels.delete(removed.id);
         }
-        void saveModels(next);
+        saveModels(next);
     }
 
     /**
@@ -211,7 +213,7 @@
             },
         ];
         models = next;
-        void saveModels(next);
+        saveModels(next);
     }
 
     /**
@@ -232,7 +234,7 @@
             i === index ? { ...model, flags: nextFlags } : model,
         );
         models = next;
-        void saveModels(next);
+        saveModels(next);
     }
 
     let { noAccordion }:{
@@ -279,11 +281,11 @@
             {#if openedModels.has(model.id)}
             <div class="flex flex-col border border-selected p-2 rounded-b-md overflow-x-auto">
             <span class="text-textcolor mt-4">{m.name()}</span>
-            <TextInput size="sm" bind:value={models[index].name} oninput={() => void saveModels()}/>
+            <TextInput size="sm" bind:value={models[index].name} oninput={() => saveModels()}/>
             <span class="text-textcolor mt-4">{m.proxyRequestModel()}</span>
-            <TextInput size="sm" bind:value={models[index].internalId} oninput={() => void saveModels()}/>
+            <TextInput size="sm" bind:value={models[index].internalId} oninput={() => saveModels()}/>
             <span class="text-textcolor mt-4">URL</span>
-            <TextInput size="sm" bind:value={models[index].url} oninput={() => void saveModels()}/>
+            <TextInput size="sm" bind:value={models[index].url} oninput={() => saveModels()}/>
             <span class="text-textcolor mt-4">{m.tokenizer()}</span>
             <SelectInput size="sm" value={models[index].tokenizer.toString()} onchange={tokenizerChangeHandler(index)}>
                 <OptionInput value="0">Unknown</OptionInput>
@@ -322,9 +324,9 @@
                 <OptionInput value="18">OpenAIResponseAPI</OptionInput>
             </SelectInput>
             <span class="text-textcolor">{m.proxyAPIKey()}</span>
-            <TextInput size="sm" bind:value={models[index].key} oninput={() => void saveModels()}/>
+            <TextInput size="sm" bind:value={models[index].key} oninput={() => saveModels()}/>
             <span class="text-textcolor">{m.additionalParams()}</span>
-            <TextAreaInput bind:value={models[index].params} onInput={() => void saveModels()} placeholder={`temperature=0.7
+            <TextAreaInput bind:value={models[index].params} onInput={() => saveModels()} placeholder={`temperature=0.7
     max_tokens=2000
     reasoning_effort="high"
     header::anthropic-dangerous-direct-browser-access=true

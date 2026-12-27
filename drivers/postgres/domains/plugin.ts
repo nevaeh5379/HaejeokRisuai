@@ -217,6 +217,10 @@ export class PluginStorage implements IPluginStorage {
     });
   }
 
+  patchArguments(id: string, patch: PluginMetadata["realArg"]): Promise<void> {
+    return pluginUtils.patchPluginArguments(this.ctx, id, patch);
+  }
+
   /**
    * Sets plugin enabled state.
    * 플러그인 활성화 상태를 설정한다.

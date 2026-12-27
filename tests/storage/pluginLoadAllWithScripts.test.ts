@@ -57,3 +57,23 @@ describeSqlStorage("ISqlStorage plugin.loadAllWithScripts", (driver) => {
     }, "plugin-load-all-with-scripts");
   });
 });
+
+describeSqlStorage("plugin argument patches", (driver) => {
+  test("keeps reloaded metadata and sibling arguments and never recreates a deleted plugin", async () => {
+    await withSqlStorage(driver, async ({ plugin }) => {
+      const current = makePlugin("edited", 0, true);
+      current.arguments = { prompt: "string", count: "int" };
+      current.realArg = { prompt: "old", count: 2 };
+      await plugin.upsert(current);
+      await plugin.patchArguments(current.id, { prompt: "new", removed: "ignored" });
+      expect(await plugin.load(current.id)).toMatchObject({
+        ...current,
+        realArg: { prompt: "new", count: 2 },
+      });
+      expect((await plugin.load(current.id))?.realArg).not.toHaveProperty("removed");
+      await plugin.delete(current.id);
+      await plugin.patchArguments(current.id, { prompt: "late" });
+      expect(await plugin.load(current.id)).toBeNull();
+    });
+  });
+});

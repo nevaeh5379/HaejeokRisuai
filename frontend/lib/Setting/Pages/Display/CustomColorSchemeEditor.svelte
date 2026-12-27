@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { useSettingsSave } from "src/ts/setting/debouncedWrite";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -53,19 +54,23 @@
         colorSchemeInitialized = true;
     });
 
+    const settingsSave = useSettingsSave();
+
     /**
      * Persists the edited custom color scheme and applies it to the document.
      * 편집한 사용자 지정 색상 구성을 저장하고 문서에 적용함.
      *
      * @param next - Color scheme to persist. 저장할 색상 구성.
      */
-    async function persistColorScheme(next: ColorScheme): Promise<void> {
+    function persistColorScheme(next: ColorScheme): void {
         const snapshot = $state.snapshot(next);
-        const sql = await getSqlStorage();
-        await sql.setting.set("customColorScheme", snapshot);
-        await sql.setting.set("colorScheme", structuredClone($state.snapshot(snapshot)));
-        await sql.setting.set("colorSchemeName", "custom");
-        await updateColorScheme();
+        settingsSave.schedule(async () => {
+            const sql = await getSqlStorage();
+            await sql.setting.set("customColorScheme", snapshot);
+            if (await sql.setting.get("colorSchemeName") !== "custom") return;
+            await sql.setting.set("colorScheme", snapshot);
+            await updateColorScheme();
+        });
     }
 
     /**
@@ -79,7 +84,7 @@
         const next: ColorScheme = { ...customColorScheme };
         next[key] = value;
         customColorScheme = next;
-        void persistColorScheme(next);
+        persistColorScheme(next);
     }
 
     /**
@@ -94,7 +99,7 @@
             type: value === 'light' ? 'light' : 'dark',
         };
         customColorScheme = next;
-        void persistColorScheme(next);
+        persistColorScheme(next);
     }
 
     /**
@@ -144,7 +149,8 @@
                 return;
             }
             customColorScheme = result.data;
-            await persistColorScheme(result.data);
+            persistColorScheme(result.data);
+            await settingsSave.flush();
         } catch {
             await alertError("Invalid color scheme");
         }
