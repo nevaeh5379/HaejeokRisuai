@@ -7,7 +7,7 @@ import {
 let originalGlobalFetch: typeof globalThis.fetch | null = null;
 let installedWrappedFetch: typeof globalThis.fetch | null = null;
 
-const EMBEDDED_URL_PATTERN = /https?:\/\/[^\s"'<>]+/gi;
+const EMBEDDED_URL_PATTERN = /https?:\/\/[^\s"<>]+/gi;
 
 /**
  * Extracts the raw URL string from a `fetch()` input argument safely.
@@ -72,12 +72,19 @@ export function sanitizeFetchUrl(input: RequestInfo | URL): string {
  * @param candidate - Raw URL token matched from text. 텍스트에서 매칭된 원본 URL 토큰.
  * @returns Core URL and trailing unmatched suffix. 핵심 URL과 끝부분 짝 없는 접미사.
  */
-function splitUnmatchedTrailingParens(candidate: string): {
+function splitUnmatchedTrailingDelimiters(
+  candidate: string,
+  precededBySingleQuote: boolean,
+): {
   core: string;
   suffix: string;
 } {
   let core = candidate;
   let suffix = "";
+  if (precededBySingleQuote && core.endsWith("'")) {
+    core = core.slice(0, -1);
+    suffix = "'";
+  }
   let openCount = 0;
   let closeCount = 0;
   for (const ch of core) {
@@ -102,15 +109,23 @@ function splitUnmatchedTrailingParens(candidate: string): {
  * @returns Redacted line with embedded HTTP(S) URLs reduced to origin or `<redacted-url>`. 포함된 HTTP(S) URL을 오리진 또는 `<redacted-url>`로 축소한 줄.
  */
 export function redactUrlsInErrorMessageLine(line: string): string {
-  return line.replace(EMBEDDED_URL_PATTERN, (candidate) => {
-    const { core, suffix } = splitUnmatchedTrailingParens(candidate);
-    try {
-      const parsed = new URL(core);
-      return `${parsed.origin}${suffix}`;
-    } catch {
-      return `<redacted-url>${suffix}`;
-    }
-  });
+  return line.replace(
+    EMBEDDED_URL_PATTERN,
+    (candidate, offset: number, fullLine: string) => {
+      const precededBySingleQuote =
+        offset > 0 && fullLine.charAt(offset - 1) === "'";
+      const { core, suffix } = splitUnmatchedTrailingDelimiters(
+        candidate,
+        precededBySingleQuote,
+      );
+      try {
+        const parsed = new URL(core);
+        return `${parsed.origin}${suffix}`;
+      } catch {
+        return `<redacted-url>${suffix}`;
+      }
+    },
+  );
 }
 
 /**

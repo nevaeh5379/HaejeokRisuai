@@ -76,6 +76,16 @@ describe("redactUrlsInErrorMessageLine & resolveFetchMethod", () => {
         "TypeError: (https://user:pass@example.org/a(b)?key=SECRET)",
       ),
     ).toBe("TypeError: (https://example.org)");
+    expect(
+      redactUrlsInErrorMessageLine(
+        "TypeError: https://user:pass@example.org/O'Brien?key=SECRET",
+      ),
+    ).toBe("TypeError: https://example.org");
+    expect(
+      redactUrlsInErrorMessageLine(
+        "TypeError: 'https://user:pass@example.org/O'Brien?key=SECRET'",
+      ),
+    ).toBe("TypeError: 'https://example.org'");
   });
 
   it("resolves uppercase HTTP method from init, Request, or GET default", () => {
