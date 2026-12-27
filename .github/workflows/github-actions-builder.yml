@@ -628,14 +628,32 @@ jobs:
             exit 1
           fi
 
-      - name: Publish channel manifests
-        if: github.ref == 'refs/heads/main'
+  publish-channel:
+    name: Publish channel manifests
+    needs: [prepare-release, publish-release]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.publish-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Update desktop and Android manifests
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
           BUILD_TAG: ${{ needs.prepare-release.outputs.build_tag }}
           CHANNEL: ${{ inputs.channel || 'build' }}
         run: |
+          gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" > release.json
+          jq -e --arg tag "$BUILD_TAG" '.draft == false and .tag_name == $tag' release.json >/dev/null
+          if [[ "$CHANNEL" == stable ]]; then
+            latest_id=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.id')
+            if [[ "$latest_id" != "$RELEASE_ID" ]]; then
+              echo "::error::Refusing to replace the current stable manifests with an older release."
+              exit 1
+            fi
+          fi
           gh release view update-channels >/dev/null 2>&1 || \
             gh release create update-channels --target "$GITHUB_SHA" --prerelease \
               --title "Update channels" --notes "Updater manifests for desktop and Android." || \

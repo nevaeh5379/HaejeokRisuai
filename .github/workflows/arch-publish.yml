@@ -193,6 +193,7 @@ jobs:
     name: Publish
     concurrency:
       group: arch-r2-publish
+      queue: max
       cancel-in-progress: false
     needs: [prepare, build]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.build.result == 'success' || (inputs.stable_tag == '' && needs.build.result == 'failure')) }}
