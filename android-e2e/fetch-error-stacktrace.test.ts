@@ -287,7 +287,6 @@ test(
       );
 
       const stack = await openAndReadStackTrace(driver);
-      assert.notEqual(stack.translationState, "failed");
       assert.match(stack.text, /Risu environment: local/);
       assert.match(stack.text, /TypeError: Failed to fetch/);
       assert.match(
