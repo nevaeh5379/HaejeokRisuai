@@ -104,4 +104,8 @@ async function countChatTokensDetailed(
   return detailed;
 }
 
-export { calculateMultimodalTokenCost, countChatTokensDetailed };
+export {
+  calculateMultimodalTokenCost,
+  collectChatTexts,
+  countChatTokensDetailed,
+};

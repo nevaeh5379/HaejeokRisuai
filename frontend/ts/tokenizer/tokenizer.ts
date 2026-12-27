@@ -10,9 +10,11 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { MultiModal, OpenAIChat } from "@risuai/chat-core/types.ts";
 import {
   calculateMultimodalTokenCost,
+  collectChatTexts,
   countChatTokensDetailed,
   type ChatTokenAccountingOptions,
 } from "@risuai/chat-core/tokenAccounting.ts";
+import { SessionTokenCountCache } from "./sessionTokenCountCache.ts";
 import { supportsInlayImage } from "../process/files/inlays";
 import { risuChatParser } from "../parser/parser.svelte";
 import { tokenizeGGUFModel } from "../process/models/local";
@@ -408,9 +410,21 @@ function storeTokenCounts(options: {
   }
 }
 
-export async function countTokenTexts(texts: string[]): Promise<number[]> {
+/**
+ * Counts tokens for `texts` using a preloaded tokenizer context, checking the
+ * global count cache when enabled and deduplicating repeated missing texts.
+ * 미리 불러온 토크나이저 컨텍스트로 `texts`의 토큰 수를 계산하며, 활성화된
+ * 경우 전역 카운트 캐시를 확인하고 중복된 누락 텍스트를 제거함.
+ *
+ * @param texts - Strings to count. 토큰 수를 계산할 문자열 목록.
+ * @param context - Preloaded tokenizer context. 미리 불러온 토크나이저 컨텍스트.
+ * @returns Token counts matching `texts`. `texts`에 대응하는 토큰 수 배열.
+ */
+async function countTokenTextsWithContext(
+  texts: string[],
+  context: TokenizerContext,
+): Promise<number[]> {
   if (texts.length === 0) return [];
-  const context = await readTokenizerContext();
   const results = new Array<number>(texts.length);
   const missingTexts: string[] = [];
   const missingIndexes: number[] = [];
@@ -436,6 +450,12 @@ export async function countTokenTexts(texts: string[]): Promise<number[]> {
   const counts = await countMissingTexts(context, missingTexts);
   storeTokenCounts({ context, results, texts, missingIndexes, counts });
   return results;
+}
+
+export async function countTokenTexts(texts: string[]): Promise<number[]> {
+  if (texts.length === 0) return [];
+  const context = await readTokenizerContext();
+  return countTokenTextsWithContext(texts, context);
 }
 
 /**
@@ -679,29 +699,111 @@ export async function tokenizeAccurate(data: string, consistantChar?: boolean) {
   return encoded.length;
 }
 
+/** Shared vision/inlay accounting settings memoized per ChatTokenizer turn. */
+interface CachedAccountingBase {
+  readonly supportsInlayImage: boolean;
+  readonly visionQuality: string;
+}
+
 export class ChatTokenizer {
   private chatAdditionalTokens: number;
   private useName: "name" | "noName";
+  private readonly sessionTextCache = new SessionTokenCountCache();
+  private accountingBasePromise: Promise<CachedAccountingBase> | null = null;
+  private tokenizerContextPromise: Promise<TokenizerContext> | null = null;
 
   constructor(chatAdditionalTokens: number, useName: "name" | "noName") {
     this.chatAdditionalTokens = chatAdditionalTokens;
     this.useName = useName;
   }
 
+  /**
+   * Loads and memoizes vision and inlay accounting settings for this tokenizer
+   * instance.
+   * 이 토크나이저 인스턴스 동안 비전 및 인레이 토큰 계산 설정을 불러와 메모이제이션함.
+   *
+   * @returns Memoized inlay image support flag and vision quality.
+   * 메모이제이션된 인레이 이미지 지원 여부와 비전 품질 설정.
+   */
+  private loadAccountingBase(): Promise<CachedAccountingBase> {
+    if (!this.accountingBasePromise) {
+      this.accountingBasePromise = (async () => {
+        const sql = await getSqlStorage();
+        const [visionQuality, inlaySupported] = await Promise.all([
+          sql.setting.get("gptVisionQuality"),
+          supportsInlayImage(),
+        ]);
+        return {
+          supportsInlayImage: inlaySupported,
+          visionQuality: visionQuality ?? "",
+        };
+      })();
+    }
+    return this.accountingBasePromise;
+  }
+
+  /**
+   * Loads and memoizes tokenizer context settings for this tokenizer instance.
+   * 이 토크나이저 인스턴스 동안 토크나이저 컨텍스트 설정을 불러와 메모이제이션함.
+   *
+   * @returns Memoized tokenizer context. 메모이제이션된 토크나이저 컨텍스트.
+   */
+  private loadTokenizerContext(): Promise<TokenizerContext> {
+    this.tokenizerContextPromise ??= readTokenizerContext();
+    return this.tokenizerContextPromise;
+  }
+
+  /**
+   * Counts token lengths for `texts` using this instance's session cache and
+   * memoized tokenizer context.
+   * 이 인스턴스의 세션 캐시와 메모이제이션된 토크나이저 컨텍스트를 사용해
+   * `texts`의 토큰 길이를 계산함.
+   *
+   * @param texts - Strings to count. 토큰 수를 계산할 문자열 목록.
+   * @returns Token counts matching `texts`. `texts`와 대응하는 토큰 수 배열.
+   */
+  private countSessionTexts(texts: string[]): Promise<number[]> {
+    return this.sessionTextCache.countTexts(texts, async (uniqueMissing) => {
+      const context = await this.loadTokenizerContext();
+      return countTokenTextsWithContext(uniqueMissing, context);
+    });
+  }
+
   async getTokenAccountingOptions(
     countThoughts = false,
   ): Promise<ChatTokenAccountingOptions> {
-    const sql = await getSqlStorage();
-    const gptVisionQuality =
-      (await sql.setting.get("gptVisionQuality")) ?? "";
+    const base = await this.loadAccountingBase();
     return {
       chatAdditionalTokens: this.chatAdditionalTokens,
       useName: this.useName === "name",
       countThoughts,
-      supportsInlayImage: await supportsInlayImage(),
-      visionQuality: gptVisionQuality,
+      supportsInlayImage: base.supportsInlayImage,
+      visionQuality: base.visionQuality,
     };
   }
+
+  /**
+   * Reports whether this tokenizer already has session-cached counts that
+   * overlap with `chats`, indicating local planning can reuse cached counts
+   * instead of uploading the full prompt to `/api/chat-executor/plan`.
+   * 이 토크나이저가 `chats`와 겹치는 세션 캐시 토큰 수를 이미 보유하는지
+   * 반환하여, 전체 프롬프트를 `/api/chat-executor/plan`으로 다시 올리지 않고
+   * 로컬 계획에서 캐시를 재사용할 수 있는지 판단함.
+   *
+   * @param chats - Formatted chat messages to inspect. 검사할 포맷된 채팅 메시지 목록.
+   * @param args - Optional thought-counting flag. 선택적 사고 태그 포함 여부.
+   * @returns True when cached counts overlap with `chats`. 캐시된 수치가 겹치면 true.
+   */
+  async hasCachedChatTokenCounts(
+    chats: readonly OpenAIChat[],
+    args: { countThoughts?: boolean } = {},
+  ): Promise<boolean> {
+    if (chats.length === 0) return true;
+    const options = await this.getTokenAccountingOptions(args.countThoughts);
+    const texts = collectChatTexts(chats, options);
+    return this.sessionTextCache.hasCachedOverlap(texts);
+  }
+
   async tokenizeChat(data: OpenAIChat, args: { countThoughts?: boolean } = {}) {
     return (await this.tokenizeChatsDetailed([data], args))[0];
   }
@@ -710,9 +812,10 @@ export class ChatTokenizer {
     data: OpenAIChat[],
     args: { countThoughts?: boolean } = {},
   ): Promise<number[]> {
+    if (data.length === 0) return [];
     return countChatTokensDetailed(
       data,
-      countTokenTexts,
+      (texts) => this.countSessionTexts(texts),
       await this.getTokenAccountingOptions(args.countThoughts),
     );
   }
@@ -721,6 +824,7 @@ export class ChatTokenizer {
     data: OpenAIChat[],
     args: { countThoughts?: boolean } = {},
   ) {
+    if (data.length === 0) return 0;
     const counts = await this.tokenizeChatsDetailed(data, args);
     let total = 0;
     for (let i = 0; i < counts.length; i++) total += counts[i];

@@ -434,13 +434,12 @@ async function initializeHistory(
   activePreset: PresetSettings,
   scriptContext?: ScriptExecutionContext,
 ) {
-  const chats = exampleMessage(
+  const exampleChats = exampleMessage(
     options.currentChar,
     await getUserName(options.chatTarget),
     options.chatTarget,
   );
-  let currentTokens =
-    options.currentTokens + (await options.tokenizer.tokenizeChats(chats));
+  const chats = [...exampleChats];
   const promptSettings = generationOverride(
     options.generation,
     "promptSettings",
@@ -468,9 +467,11 @@ async function initializeHistory(
     generation: options.generation,
     scriptContext,
   });
-  if (firstMessage) {
-    currentTokens += await options.tokenizer.tokenizeChat(firstMessage);
-  }
+  const tokenTargets = firstMessage
+    ? [...exampleChats, firstMessage]
+    : exampleChats;
+  const currentTokens =
+    options.currentTokens + (await options.tokenizer.tokenizeChats(tokenTargets));
 
   return { chats, currentTokens };
 }
@@ -529,12 +530,22 @@ interface AppendHistoryInput {
   options: BuildChatHistoryOptions;
   chats: OpenAIChat[];
   messages: Message[];
-  currentTokens: number;
   activePreset: PresetSettings;
   scriptContext?: ScriptExecutionContext;
 }
 
-async function appendHistoryMessages(input: AppendHistoryInput) {
+/**
+ * Formats active history messages and appends them to `chats`, returning the
+ * newly appended slice for batched token counting.
+ * 활성 대화 이력 메시지를 포맷해 `chats`에 추가하고, 일괄 토큰 계산을 위해
+ * 새로 추가된 조각을 반환함.
+ *
+ * @param input - History formatting parameters. 이력 포맷 매개변수.
+ * @returns Newly appended formatted chat messages. 새로 추가된 포맷 메시지 목록.
+ */
+async function appendFormattedHistoryMessages(
+  input: AppendHistoryInput,
+): Promise<OpenAIChat[]> {
   const { options, chats, messages } = input;
   const historyStart = chats.length;
   for (let index = 0; index < messages.length; index++) {
@@ -555,34 +566,34 @@ async function appendHistoryMessages(input: AppendHistoryInput) {
     );
   }
 
-  return (
-    input.currentTokens +
-    (await options.tokenizer.tokenizeChats(chats.slice(historyStart)))
-  );
+  return chats.slice(historyStart);
 }
 
-async function collectDepthPrompts(
-  options: BuildChatHistoryOptions,
-  currentTokens: number,
-) {
+/**
+ * Collects active depth lore prompts and formats them into OpenAI chat items
+ * so they can be token-counted together with chat history in one batch.
+ * 활성 depth 로어 프롬프트를 수집해 OpenAI 채팅 항목으로 변환하여 대화 이력과
+ * 한 번의 배치로 토큰 수를 계산할 수 있게 함.
+ *
+ * @param options - Chat history build options. 채팅 이력 구성 옵션.
+ * @returns Matched depth lore entries and their formatted chat items.
+ * 일치하는 depth 로어 항목과 포맷된 채팅 항목 목록.
+ */
+function buildDepthPromptChats(options: BuildChatHistoryOptions) {
   const depthPrompts = options.lorePrompt.actives.filter(
     (prompt) =>
       (prompt.pos === "depth" && prompt.depth > 0) ||
       prompt.pos === "reverse_depth",
   );
-  let nextTokens = currentTokens;
-  if (depthPrompts.length > 0) {
-    const depthPromptChats: OpenAIChat[] = depthPrompts.map((depthPrompt) => ({
-      role: depthPrompt.role,
-      content: risuChatParser(options.resolvePosition(depthPrompt.prompt), {
-        chara: options.currentChar,
-        chatTarget: options.chatTarget,
-      }),
-    }));
-    nextTokens += await options.tokenizer.tokenizeChats(depthPromptChats);
-  }
+  const depthPromptChats: OpenAIChat[] = depthPrompts.map((depthPrompt) => ({
+    role: depthPrompt.role,
+    content: risuChatParser(options.resolvePosition(depthPrompt.prompt), {
+      chara: options.currentChar,
+      chatTarget: options.chatTarget,
+    }),
+  }));
 
-  return { depthPrompts, currentTokens: nextTokens };
+  return { depthPrompts, depthPromptChats };
 }
 
 export async function buildChatHistory(options: BuildChatHistoryOptions) {
@@ -626,20 +637,23 @@ export async function buildChatHistory(options: BuildChatHistoryOptions) {
     return { stopSending: true as const, currentChat, currentTokens };
   }
 
-  currentTokens = await appendHistoryMessages({
+  const appendedHistoryChats = await appendFormattedHistoryMessages({
     options,
     chats,
     messages: triggered.active.messages,
-    currentTokens,
     activePreset,
     scriptContext,
   });
-  const depth = await collectDepthPrompts(options, currentTokens);
+  const depth = buildDepthPromptChats(options);
+  currentTokens += await options.tokenizer.tokenizeChats([
+    ...appendedHistoryChats,
+    ...depth.depthPromptChats,
+  ]);
   return {
     stopSending: false as const,
     chats,
     currentChat,
-    currentTokens: depth.currentTokens,
+    currentTokens,
     triggerResult: triggered.triggerResult,
     depthPrompts: depth.depthPrompts,
   };
