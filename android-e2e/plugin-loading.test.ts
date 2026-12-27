@@ -271,25 +271,58 @@ async function openNativeSqliteTransaction(
       if (!target || typeof target !== "object") return undefined;
       return Object.getOwnPropertyDescriptor(target, key)?.value;
     };
-    const nativeSqlite = readProp(
-      readProp(readProp(globalThis, "Capacitor"), "Plugins"),
-      "NativeSqlite",
-    );
-    const beginFn = readProp(nativeSqlite, "beginTransaction");
-    if (typeof beginFn !== "function" || !nativeSqlite) {
-      return { ok: false, reason: "NativeSqlite.beginTransaction missing" };
+    const capacitor = readProp(globalThis, "Capacitor");
+    const nativePromise = readProp(capacitor, "nativePromise");
+    if (typeof nativePromise !== "function" || !capacitor) {
+      return { ok: false, reason: "Capacitor.nativePromise missing" };
     }
     try {
-      const result: unknown = await Reflect.apply(beginFn, nativeSqlite, [
+      const result: unknown = await Reflect.apply(nativePromise, capacitor, [
+        "NativeSqlite",
+        "beginTransaction",
         { expectedRevision: null },
       ]);
       const id = readProp(result, "id");
-      return { ok: typeof id === "string", id: typeof id === "string" ? id : undefined };
+      return {
+        ok: typeof id === "string",
+        id: typeof id === "string" ? id : undefined,
+      };
     } catch (err: unknown) {
       return { ok: false, reason: String(err) };
     }
   });
   return txOpenResultSchema.parse(raw);
+}
+
+/**
+ * Reloads the Capacitor WebView and waits until the new document finishes loading.
+ * Capacitor WebView를 새로고침하고 새 문서 로드가 완료될 때까지 기다림.
+ */
+async function reloadWebview(browser: WebdriverIO.Browser): Promise<void> {
+  await browser.execute(() => {
+    document.documentElement.dataset.e2eReloadMarker = "before";
+    location.reload();
+  });
+  await browser.waitUntil(
+    async () => {
+      try {
+        return Boolean(
+          await browser.execute(
+            () =>
+              document.documentElement.dataset.e2eReloadMarker !== "before" &&
+              document.readyState === "complete",
+          ),
+        );
+      } catch {
+        return false;
+      }
+    },
+    {
+      timeout: 30_000,
+      interval: 250,
+      timeoutMsg: "WebView did not finish reloading",
+    },
+  );
 }
 
 /**
@@ -372,9 +405,7 @@ test(
       const txOpened = await openNativeSqliteTransaction(driver);
       assert.equal(txOpened.ok, true, txOpened.reason);
 
-      await driver.execute(() => {
-        location.reload();
-      });
+      await reloadWebview(driver);
 
       await waitForAppShell(driver);
       const rawReload: unknown = await driver.execute(() => ({
