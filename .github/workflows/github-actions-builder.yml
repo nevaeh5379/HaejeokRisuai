@@ -89,9 +89,13 @@ jobs:
 
           echo "Existing release id: ${RELEASE_ID:-none}"
           if [[ "$BUILD_TAG" == v* && -n "$RELEASE_ID" ]]; then
-            DRAFT=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" --jq '.draft')
-            if [[ "$DRAFT" != true ]]; then
-              echo "::error::Stable release $BUILD_TAG is already published for this commit."
+            gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" > existing-release.json
+            if ! jq -e '.draft == true' existing-release.json >/dev/null; then
+              echo "::error::Stable release $BUILD_TAG is already published."
+              exit 1
+            fi
+            if ! jq -e --arg target "$GITHUB_SHA" '.target_commitish == $target' existing-release.json >/dev/null; then
+              echo "::error::Draft $RELEASE_ID for $BUILD_TAG belongs to another commit. Retry the original run or remove the stale draft before publishing."
               exit 1
             fi
           fi
@@ -575,7 +579,10 @@ jobs:
         run: |
           gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" > release.json
           if [[ "$BUILD_TAG" == v* ]]; then
-            jq -e '[.assets[].name] | contains(["latest.json", "android-update.json"])' release.json >/dev/null
+            jq -e --arg target "$GITHUB_SHA" --arg tag "$BUILD_TAG" '
+              .draft == true and .target_commitish == $target and .tag_name == $tag
+              and ([.assets[].name] | contains(["latest.json", "android-update.json"]))
+            ' release.json >/dev/null
           fi
           ASSET_COUNT=$(jq '.assets | length' release.json)
           if [ "$ASSET_COUNT" -eq 0 ]; then

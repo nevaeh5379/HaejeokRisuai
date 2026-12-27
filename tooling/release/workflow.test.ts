@@ -89,3 +89,23 @@ test("reserves early Git tags for builds and requires both stable manifests", ()
     /gh release upload update-channels "\$output" --clobber/,
   );
 });
+
+test("checks stable draft ownership before modifying or publishing assets", () => {
+  const guard = releaseStep.indexOf(".target_commitish == $target");
+  assert.ok(guard >= 0 && guard < releaseStep.indexOf("gh api --method PATCH"));
+  assert.match(
+    downloadLinksStep,
+    /\.draft == true and \.target_commitish == \$target and \.tag_name == \$tag/,
+  );
+});
+
+test("PPA release builds check out the complete history", () => {
+  const ppa = readFileSync(
+    new URL("../../.github/workflows/ppa-publish.yml", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    ppa.slice(ppa.indexOf("  publish:")),
+    /actions\/checkout@v\d+\s+with:\s+fetch-depth: 0/,
+  );
+});

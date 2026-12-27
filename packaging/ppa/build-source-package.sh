@@ -25,6 +25,10 @@ if ! git cat-file -e "refs/tags/${TAG}^{commit}" 2>/dev/null; then
   git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}"
 fi
 if [[ "$TAG" == v* ]]; then
+  if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+    echo "Stable PPA packaging requires full Git history. Run git fetch --unshallow origin first." >&2
+    exit 2
+  fi
   STABLE_TAG="$TAG"
   COUNT=$(git rev-list --count "refs/tags/$TAG")
   if [[ -n "$BUILD_NUMBER" && "$BUILD_NUMBER" != "$COUNT" ]]; then
