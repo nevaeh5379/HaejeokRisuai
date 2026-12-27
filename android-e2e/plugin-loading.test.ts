@@ -336,8 +336,14 @@ async function rollbackNativeSqliteTransaction(
 async function reloadWebview(browser: WebdriverIO.Browser): Promise<void> {
   await browser.execute(() => {
     document.documentElement.dataset.e2eReloadMarker = "before";
-    location.reload();
   });
+  try {
+    await browser.execute(() => {
+      location.reload();
+    });
+  } catch {
+    // Reloading can invalidate the execution context before execute returns.
+  }
   await browser.waitUntil(
     async () => {
       try {
