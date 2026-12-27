@@ -196,9 +196,9 @@ describe("createInstrumentedFetch error safety & performance", () => {
     const instrumentedSync = createInstrumentedFetch(() => {
       throw syncErr;
     });
-    expect(() => instrumentedSync("https://api.example.com/sync")).toThrow(
-      syncErr,
-    );
+    await expect(
+      instrumentedSync("https://api.example.com/sync"),
+    ).rejects.toBe(syncErr);
   });
 
   it("returns the response unchanged and avoids eager stack formatting on success", async () => {

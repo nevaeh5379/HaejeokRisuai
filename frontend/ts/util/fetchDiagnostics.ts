@@ -251,7 +251,7 @@ function attachFetchDiagnostics(
 export function createInstrumentedFetch(
   baseFetch: typeof globalThis.fetch,
 ): typeof globalThis.fetch {
-  const wrappedFetch: typeof globalThis.fetch = (input, init) => {
+  const wrappedFetch: typeof globalThis.fetch = async (input, init) => {
     // Extract primitive metadata eagerly so the rejection closure never retains
     // `input` or large `init.body` buffers across the lifetime of an in-flight request.
     // 진행 중인 요청 수명 동안 거부 클로저가 `input`이나 대용량 `init.body` 버퍼를
@@ -260,18 +260,12 @@ export function createInstrumentedFetch(
     const sanitizedUrl = sanitizeFetchUrl(input);
     const readCallerFrames = createLazyCallerStackCapture(wrappedFetch, 2);
 
-    const enrich = (error: unknown): never => {
+    try {
+      return await baseFetch(input, init);
+    } catch (error) {
       attachFetchDiagnostics(error, method, sanitizedUrl, readCallerFrames);
       throw error;
-    };
-
-    let pending: Promise<Response>;
-    try {
-      pending = baseFetch(input, init);
-    } catch (error) {
-      return enrich(error);
     }
-    return pending.catch(enrich);
   };
   return wrappedFetch;
 }
