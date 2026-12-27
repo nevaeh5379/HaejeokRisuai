@@ -260,38 +260,73 @@ async function waitForPluginSettingsSettled(
 }
 
 /**
+ * Invokes a `NativeSqlite` Capacitor plugin method via `Capacitor.nativePromise`.
+ * `Capacitor.nativePromise`를 통해 `NativeSqlite` Capacitor 플러그인 메서드를 호출함.
+ */
+async function callNativeSqlite(
+  browser: WebdriverIO.Browser,
+  method: "beginTransaction" | "rollbackTransaction",
+  options: { expectedRevision?: null; id?: string },
+): Promise<z.infer<typeof txOpenResultSchema>> {
+  const raw: unknown = await browser.execute(
+    async (
+      pluginMethod: "beginTransaction" | "rollbackTransaction",
+      pluginOptions: { expectedRevision?: null; id?: string },
+    ) => {
+      const readProp = (target: unknown, key: string): unknown => {
+        if (!target || typeof target !== "object") return undefined;
+        return Object.getOwnPropertyDescriptor(target, key)?.value;
+      };
+      const capacitor = readProp(globalThis, "Capacitor");
+      const nativePromise = readProp(capacitor, "nativePromise");
+      if (typeof nativePromise !== "function" || !capacitor) {
+        return { ok: false, reason: "Capacitor.nativePromise missing" };
+      }
+      try {
+        const result: unknown = await Reflect.apply(nativePromise, capacitor, [
+          "NativeSqlite",
+          pluginMethod,
+          pluginOptions,
+        ]);
+        if (pluginMethod === "rollbackTransaction") {
+          return { ok: true };
+        }
+        const id = readProp(result, "id");
+        return {
+          ok: typeof id === "string",
+          id: typeof id === "string" ? id : undefined,
+        };
+      } catch (err: unknown) {
+        return { ok: false, reason: String(err) };
+      }
+    },
+    method,
+    options,
+  );
+  return txOpenResultSchema.parse(raw);
+}
+
+/**
  * Opens an uncommitted NativeSqlite transaction inside the Android WebView.
  * Android WebView 내부에서 커밋되지 않은 NativeSqlite 트랜잭션을 시작함.
  */
 async function openNativeSqliteTransaction(
   browser: WebdriverIO.Browser,
 ): Promise<z.infer<typeof txOpenResultSchema>> {
-  const raw: unknown = await browser.execute(async () => {
-    const readProp = (target: unknown, key: string): unknown => {
-      if (!target || typeof target !== "object") return undefined;
-      return Object.getOwnPropertyDescriptor(target, key)?.value;
-    };
-    const capacitor = readProp(globalThis, "Capacitor");
-    const nativePromise = readProp(capacitor, "nativePromise");
-    if (typeof nativePromise !== "function" || !capacitor) {
-      return { ok: false, reason: "Capacitor.nativePromise missing" };
-    }
-    try {
-      const result: unknown = await Reflect.apply(nativePromise, capacitor, [
-        "NativeSqlite",
-        "beginTransaction",
-        { expectedRevision: null },
-      ]);
-      const id = readProp(result, "id");
-      return {
-        ok: typeof id === "string",
-        id: typeof id === "string" ? id : undefined,
-      };
-    } catch (err: unknown) {
-      return { ok: false, reason: String(err) };
-    }
+  return await callNativeSqlite(browser, "beginTransaction", {
+    expectedRevision: null,
   });
-  return txOpenResultSchema.parse(raw);
+}
+
+/**
+ * Rolls back an active NativeSqlite transaction inside the Android WebView.
+ * Android WebView 내부에서 활성 NativeSqlite 트랜잭션을 롤백함.
+ */
+async function rollbackNativeSqliteTransaction(
+  browser: WebdriverIO.Browser,
+  id: string,
+): Promise<z.infer<typeof txOpenResultSchema>> {
+  return await callNativeSqlite(browser, "rollbackTransaction", { id });
 }
 
 /**
@@ -417,6 +452,16 @@ test(
         reloadState.bodyText,
         /Android E2E Module Rendering Character/,
       );
+
+      const postReloadTx = await openNativeSqliteTransaction(driver);
+      assert.equal(postReloadTx.ok, true, postReloadTx.reason);
+      assert.ok(postReloadTx.id);
+      assert.notEqual(postReloadTx.id, txOpened.id);
+      const rolledBack = await rollbackNativeSqliteTransaction(
+        driver,
+        postReloadTx.id,
+      );
+      assert.equal(rolledBack.ok, true, rolledBack.reason);
     } finally {
       await driver.deleteSession();
       driver = undefined;
