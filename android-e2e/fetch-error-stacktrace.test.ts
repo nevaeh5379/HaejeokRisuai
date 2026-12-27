@@ -7,6 +7,7 @@ import {
   ANDROID_E2E_CHROMEDRIVER_DIR,
   applySqlToAndroidDb,
   createAndroidDriver,
+  runAdb,
   waitForAppShell,
   waitForWebviewContext,
 } from "./android-session";
@@ -85,7 +86,25 @@ const ANDROID_FETCH_PLUGIN_SEED_SQL = `
     ('android-fetch-err-1', 2, 0, 'realArg', NULL, NULL, 'object', NULL, NULL, NULL, NULL);
 `;
 
+const ANDROID_OFFLINE_AUTO_TRANSLATE_SEED_SQL = `
+  INSERT OR REPLACE INTO system__settings (key, text_val, num_val, bool_val)
+  VALUES
+    ('translator', 'ko', NULL, NULL),
+    ('translatorType', 'google', NULL, NULL),
+    ('autoTranslate', NULL, NULL, 1);
+`;
+
 let driver: WebdriverIO.Browser | undefined;
+
+/**
+ * Toggles Android emulator Wi-Fi and mobile data connectivity for offline tests.
+ * 오프라인 테스트를 위해 Android 에뮬레이터의 Wi-Fi 및 모바일 데이터 연결을 전환함.
+ */
+function setAndroidNetworkEnabled(enabled: boolean): void {
+  const mode = enabled ? "enable" : "disable";
+  runAdb(["shell", "svc", "wifi", mode]);
+  runAdb(["shell", "svc", "data", mode]);
+}
 
 /**
  * Reads the current error modal state from the Android WebView DOM.
@@ -169,11 +188,6 @@ async function waitForPluginFloatingButton(
   browser: WebdriverIO.Browser,
   buttonLabel: string,
 ): Promise<z.infer<typeof pluginMountStateSchema>> {
-  await browser.execute(() => {
-    const charEl = document.querySelector("[data-char-id]");
-    if (charEl instanceof HTMLElement) charEl.click();
-  });
-
   let mountState: z.infer<typeof pluginMountStateSchema> = {
     iframeCount: 0,
     hasErrorModal: false,
@@ -185,6 +199,10 @@ async function waitForPluginFloatingButton(
         const triggerBtn = Array.from(
           document.querySelectorAll("button"),
         ).find((btn) => (btn.textContent ?? "").includes(label));
+        if (!triggerBtn) {
+          const charEl = document.querySelector("[data-char-id]");
+          if (charEl instanceof HTMLElement) charEl.click();
+        }
         return {
           iframeCount: document.querySelectorAll(
             "iframe[data-risu-plugin-frame]",
@@ -331,6 +349,58 @@ test(
       assert.ok(stack.text.length > 0);
       assert.doesNotMatch(stack.text, /ANDROID_SECRET/);
     } finally {
+      await driver.deleteSession();
+      driver = undefined;
+    }
+  },
+);
+
+test(
+  "Android offline Google Translate auto-translation renders source message without Failed to fetch modal",
+  { timeout: getAndroidE2eTestTimeout(120_000) },
+  async () => {
+    await applySqlToAndroidDb(
+      ANDROID_OFFLINE_AUTO_TRANSLATE_SEED_SQL,
+      "offline-translate-e2e",
+    );
+    setAndroidNetworkEnabled(false);
+
+    driver = await createAndroidDriver();
+    try {
+      await waitForWebviewContext(driver);
+      await waitForAppShell(driver);
+
+      await driver.execute(() => {
+        const charEl = document.querySelector("[data-char-id]");
+        if (charEl instanceof HTMLElement) charEl.click();
+      });
+
+      await driver.waitUntil(
+        async () =>
+          Boolean(
+            await driver.execute(() =>
+              document.body.innerText.includes("Android E2E"),
+            ),
+          ),
+        {
+          timeout: 20_000,
+          interval: 500,
+          timeoutMsg: "Chat screen did not render while offline",
+        },
+      );
+
+      // Give background Google Translate fetch attempts time to fail offline.
+      // 오프라인 상태에서 백그라운드 Google Translate fetch 시도가 실패할 시간을 확보함.
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+
+      const modal = await readErrorModalState(driver);
+      assert.equal(
+        modal.visible,
+        false,
+        `Unexpected error modal during offline auto-translation: ${modal.message}`,
+      );
+    } finally {
+      setAndroidNetworkEnabled(true);
       await driver.deleteSession();
       driver = undefined;
     }
