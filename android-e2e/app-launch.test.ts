@@ -163,10 +163,14 @@ test(
       await assertWebviewRendered(driver);
       await assertAndroidMaterialTheme(driver);
     } catch (error) {
-      await mkdir(ANDROID_E2E_ARTIFACTS_DIR, { recursive: true });
-      await driver.saveScreenshot(
-        join(ANDROID_E2E_ARTIFACTS_DIR, "app-launch-failure.png"),
-      );
+      try {
+        await mkdir(ANDROID_E2E_ARTIFACTS_DIR, { recursive: true });
+        await driver.saveScreenshot(
+          join(ANDROID_E2E_ARTIFACTS_DIR, "app-launch-failure.png"),
+        );
+      } catch (screenshotError) {
+        console.error("Could not capture Android launch failure", screenshotError);
+      }
       throw error;
     }
   },
