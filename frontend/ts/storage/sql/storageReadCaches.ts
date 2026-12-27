@@ -11,8 +11,7 @@ import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { PersonaFields } from "@risuai/protocol/domain/persona.ts";
 import type { ModuleFields } from "@risuai/protocol/domain/module.ts";
 import { Preset } from "@risuai/protocol/domain/preset.ts";
-import { PRESET_SETTING_KEYS } from "@risuai/protocol/domain/presetSchema.ts";
-import { Character, CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
+import { Character } from "@risuai/protocol/domain/character.ts";
 import { Chat } from "@risuai/protocol/domain/chat.ts";
 import { Persona } from "@risuai/protocol/domain/persona.ts";
 import { Module } from "@risuai/protocol/domain/module.ts";
@@ -22,52 +21,17 @@ import {
   withProperty,
 } from "@risuai/drivers/common/fieldProjection";
 import {
-  characterFieldsBase,
   chatFieldsBase,
   moduleFieldsBase,
   presetFieldsBase,
+  characterFieldsBase,
 } from "@risuai/drivers/common/projectionBases";
-import {
-  RecordFieldBatchReader,
-  type RecordDomain,
-} from "src/api/rpc/recordFieldReader";
 import { SettingBatchReader } from "src/api/rpc/settingBatchReader";
 import { SqlReadCache } from "./sqlReadCache";
+import { TypedRecordFieldCache } from "./typedRecordFieldCache";
 import { onStorageChanged } from "./storageEvents.svelte";
 
 type CachedFieldMap = JsonObject;
-
-const PRESET_FIELD_KEY_MAP = new Map<string, keyof PresetFields>(
-  (["id", "position", "name", "image", ...PRESET_SETTING_KEYS] as const).map(
-    (key) => [key, key],
-  ),
-);
-
-const CHARACTER_FIELD_KEY_MAP = new Map<string, keyof CharacterFields>(
-  CHARACTER_KEYS.map((key) => [key, key]),
-);
-
-/**
- * Resolves a list of string field names into a non-empty typed key tuple.
- * 문자열 필드 이름 목록을 비어 있지 않은 타입 키 튜플로 변환함.
- *
- * @param fields - Raw field names. 원시 필드 이름 목록.
- * @param lookup - Map from field name to typed key. 필드 이름과 타입 키의 맵.
- * @returns Non-empty typed key tuple, or null when empty. 비어 있지 않은 키 튜플, 비어 있으면 null.
- */
-function resolveTypedFieldKeys<K extends string>(
-  fields: readonly string[],
-  lookup: ReadonlyMap<string, K>,
-): [K, ...K[]] | null {
-  const resolved: K[] = [];
-  for (const field of fields) {
-    const key = lookup.get(field);
-    if (key !== undefined) resolved.push(key);
-  }
-  const first = resolved.at(0);
-  if (first === undefined) return null;
-  return [first, ...resolved.slice(1)];
-}
 
 /**
  * Converts a projected record into a plain key/value field map for caching.
@@ -128,7 +92,8 @@ function projectCachedFields<T extends object, K extends keyof T>(
 class StorageReadCacheContext {
   private readonly source: ISqlStorage;
   private readonly settingReader: SettingBatchReader;
-  private readonly recordFieldReader: RecordFieldBatchReader;
+  private readonly presetFieldCache: TypedRecordFieldCache<PresetFields>;
+  private readonly characterFieldCache: TypedRecordFieldCache<CharacterFields>;
   private readonly presetActiveCache = new SqlReadCache<string, string | null>({
     maxEntries: 1,
   });
@@ -186,37 +151,17 @@ class StorageReadCacheContext {
       }
       return result;
     });
-    this.recordFieldReader = new RecordFieldBatchReader((domain, id, fields) =>
-      this.fetchRecordFields(domain, id, fields),
-    );
+    this.presetFieldCache = new TypedRecordFieldCache<PresetFields>({
+      maxEntries: 8,
+      createBase: presetFieldsBase,
+      loadFields: (id, keys) => this.source.preset.read(id, ...keys),
+    });
+    this.characterFieldCache = new TypedRecordFieldCache<CharacterFields>({
+      maxEntries: 32,
+      createBase: characterFieldsBase,
+      loadFields: (id, keys) => this.source.character.read(id, ...keys),
+    });
     this.subscribeInvalidation();
-  }
-
-  /**
-   * Loads one batched field projection from the underlying storage domain.
-   * 하위 저장소 도메인에서 일괄 필드 투영 하나를 불러옴.
-   *
-   * @param domain - Target record domain. 대상 레코드 도메인.
-   * @param id - Record identifier. 레코드 식별자.
-   * @param fields - Field names to read. 읽을 필드 이름 목록.
-   * @returns Plain field map, or undefined when unsupported. 일반 필드 맵, 미지원 시 undefined.
-   */
-  private async fetchRecordFields(
-    domain: RecordDomain,
-    id: string,
-    fields: readonly string[],
-  ): Promise<JsonObject | undefined> {
-    if (domain === "preset") {
-      const keys = resolveTypedFieldKeys(fields, PRESET_FIELD_KEY_MAP);
-      if (!keys) return {};
-      return toFieldMap(await this.source.preset.read(id, ...keys));
-    }
-    if (domain === "character") {
-      const keys = resolveTypedFieldKeys(fields, CHARACTER_FIELD_KEY_MAP);
-      if (!keys) return {};
-      return toFieldMap(await this.source.character.read(id, ...keys));
-    }
-    return undefined;
   }
 
   /**
@@ -230,7 +175,7 @@ class StorageReadCacheContext {
       }),
       onStorageChanged("preset", () => {
         this.presetActiveCache.clear();
-        this.recordFieldReader.invalidateDomain("preset");
+        this.presetFieldCache.clear();
         this.settingReader.forget("activeBotPresetId");
       }),
       onStorageChanged("persona", () => {
@@ -282,13 +227,10 @@ class StorageReadCacheContext {
       onStorageChanged("character", (changedKey) => {
         if (changedKey === "lastInteraction") {
           this.characterListCache.clear();
-          this.recordFieldReader.removeDomainField(
-            "character",
-            "lastInteraction",
-          );
+          this.characterFieldCache.removeField("lastInteraction");
           return;
         }
-        this.recordFieldReader.invalidateDomain("character");
+        this.characterFieldCache.clear();
         this.characterCountCache.clear();
         this.characterListCache.clear();
       }),
@@ -328,7 +270,8 @@ class StorageReadCacheContext {
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.unsubscribers.length = 0;
     this.settingReader.clearAll();
-    this.recordFieldReader.clearCache();
+    this.presetFieldCache.clear();
+    this.characterFieldCache.clear();
     this.presetActiveCache.clear();
     this.personaActiveCache.clear();
     this.personaReadCache.clear();
@@ -383,7 +326,7 @@ class StorageReadCacheContext {
       new Preset(
         id,
         <K extends keyof PresetFields>(...keys: [K, ...K[]]) =>
-          this.readPreset(preset, id, ...keys),
+          this.readPreset(id, ...keys),
         (patch) => preset.update(id, patch),
       );
     return {
@@ -396,7 +339,7 @@ class StorageReadCacheContext {
       read: <K extends keyof PresetFields>(
         id: string,
         ...keys: [K, ...K[]]
-      ) => this.readPreset(preset, id, ...keys),
+      ) => this.readPreset(id, ...keys),
       active: {
         get: async () => {
           const activeId = await this.presetActiveCache.get("active", {
@@ -414,13 +357,11 @@ class StorageReadCacheContext {
     };
   }
 
-  private async readPreset<K extends keyof PresetFields>(
-    _preset: ISqlStorage["preset"],
+  private readPreset<K extends keyof PresetFields>(
     id: string,
     ...keys: [K, ...K[]]
   ): Promise<Pick<PresetFields, K>> {
-    const fields = await this.recordFieldReader.readFields("preset", id, keys);
-    return projectCachedFields(presetFieldsBase(), keys, fields);
+    return this.presetFieldCache.read(id, keys);
   }
 
   private wrapPersona(persona: ISqlStorage["persona"]): ISqlStorage["persona"] {
@@ -473,7 +414,7 @@ class StorageReadCacheContext {
       new Character(
         id,
         <K extends keyof CharacterFields>(...keys: [K, ...K[]]) =>
-          this.readCharacter(character, id, ...keys),
+          this.readCharacter(id, ...keys),
         (patch) => character.update(id, patch),
       );
     return {
@@ -490,7 +431,7 @@ class StorageReadCacheContext {
       read: <K extends keyof CharacterFields>(
         id: string,
         ...keys: [K, ...K[]]
-      ) => this.readCharacter(character, id, ...keys),
+      ) => this.readCharacter(id, ...keys),
       count: () =>
         this.characterCountCache.get("count", {
           tags: ["character:count"],
@@ -507,17 +448,11 @@ class StorageReadCacheContext {
     };
   }
 
-  private async readCharacter<K extends keyof CharacterFields>(
-    _character: ISqlStorage["character"],
+  private readCharacter<K extends keyof CharacterFields>(
     id: string,
     ...keys: [K, ...K[]]
   ): Promise<Pick<CharacterFields, K>> {
-    const fields = await this.recordFieldReader.readFields(
-      "character",
-      id,
-      keys,
-    );
-    return projectCachedFields(characterFieldsBase(), keys, fields);
+    return this.characterFieldCache.read(id, keys);
   }
 
   private wrapChat(chat: ISqlStorage["chat"]): ISqlStorage["chat"] {
