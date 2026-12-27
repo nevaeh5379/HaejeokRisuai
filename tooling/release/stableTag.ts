@@ -29,7 +29,7 @@ export function nextStableTag(
 
 if (import.meta.main) {
   const list = (...args: string[]) =>
-    execFileSync("git", ["tag", "--list", "v*", ...args], {
+    execFileSync("/usr/bin/git", ["tag", "--list", "v*", ...args], {
       encoding: "utf8",
     }).split("\n");
   console.log(nextStableTag(new Date(), list(), list("--points-at", "HEAD")));

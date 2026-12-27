@@ -759,7 +759,6 @@
   "updateChannel": "更新頻道",
   "updateStable": "穩定版",
   "updateBuild": "開發版",
-  "updateChannelHint": "自下次啟動起，僅提示此頻道中較新的組建版本。",
   "newVersion": "發現更新，要立即安裝嗎？",
   "remindLaterQuestion": "要在什麼時候再次提醒？",
   "remindIgnore": "忽略",

@@ -738,7 +738,6 @@
   "updateChannel": "Kênh cập nhật",
   "updateStable": "Ổn định",
   "updateBuild": "Bản phát triển",
-  "updateChannelHint": "Từ lần khởi động sau, ứng dụng chỉ đề xuất các bản mới hơn trên kênh này.",
   "newVersion": "Đã tìm thấy bản cập nhật, bạn có muốn cài đặt không?",
   "remindLaterQuestion": "Khi nào tôi nên nhắc bạn?",
   "remindIgnore": "Bỏ qua",

@@ -23,7 +23,6 @@
                     <option value="build">{m.updateBuild()} (bxxxx)</option>
                 </SelectInput>
             </label>
-            <p class="text-sm text-textcolor2 mt-1">{m.updateChannelHint()}</p>
         </div>
     {/if}
 {/await}

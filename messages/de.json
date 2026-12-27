@@ -738,7 +738,6 @@
   "updateChannel": "Update-Kanal",
   "updateStable": "Stabil",
   "updateBuild": "Entwicklung",
-  "updateChannelHint": "Ab dem nächsten Start werden nur neuere Builds dieses Kanals angeboten.",
   "newVersion": "Update gefunden, möchten Sie installieren?",
   "remindLaterQuestion": "Wann soll ich Sie erinnern?",
   "remindIgnore": "Ignorieren",
