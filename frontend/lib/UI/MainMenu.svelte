@@ -18,7 +18,7 @@
     import { matchCharacterKorean } from "src/ts/util/koreanSearch";
     import Title from "./Title.svelte";
     import LazyComponent from '../Others/LazyComponent.svelte'
-    import { onDestroy } from "svelte";
+    import { onDestroy, untrack } from "svelte";
     import { SvelteMap, SvelteSet } from "svelte/reactivity";
     import { isCapacitor, isTauriMacOS, isTauriWindows } from "src/ts/core/platform";
     import { windowDragRegion } from "src/ts/desktop/nativeWindowChrome";
@@ -109,19 +109,21 @@
     let nearViewportIds = new SvelteSet<string>()
     let cardImageObserver: IntersectionObserver | null = null
     function updateNearViewport(chaId: string, isNear: boolean) {
-        // Mutate in place: SvelteSet tracks has/add/delete natively, so the
-        // gating effect re-runs without needing a copy-and-swap reassignment.
-        // 제자리 수정: SvelteSet이 has/add/delete를 네이티브로 추적하므로 복사-재할당 없이도 게이팅 이펙트가 재실행됨.
-        const changed = isNear ? !nearViewportIds.has(chaId) : nearViewportIds.has(chaId)
-        if (!changed) return
-        if (isNear) nearViewportIds.add(chaId)
-        else nearViewportIds.delete(chaId)
+        // Untrack reads/writes so `use:observeCardImage` never subscribes to `nearViewportIds`
+        // and enters a destroy/remount infinite loop in Svelte 5.
+        // `use:observeCardImage`가 `nearViewportIds`를 구독해 Svelte 5 파괴/재실행 무한 루프에
+        // 빠지지 않도록 읽기/쓰기를 `untrack`으로 감쌈.
+        untrack(() => {
+            const changed = isNear ? !nearViewportIds.has(chaId) : nearViewportIds.has(chaId)
+            if (!changed) return
+            if (isNear) nearViewportIds.add(chaId)
+            else nearViewportIds.delete(chaId)
+        })
     }
 
     function observeCardImage(node: HTMLElement, chaId: string) {
         if (!isCapacitor || typeof IntersectionObserver === 'undefined') {
-            updateNearViewport(chaId, true)
-            return { destroy: () => updateNearViewport(chaId, false) }
+            return
         }
         node.dataset.lazyCharacterId = chaId
         if (!cardImageObserver) {
@@ -377,20 +379,23 @@
             ? renderedItems.filter(({ char }) => nearViewportIds.has(char.chaId))
             : renderedItems
         const hideImages = settings.hideAllImages
-        const { pinnedKeys, visibleIds } = collectImagePins(items, hideImages)
-        syncPinnedImageKeys(pinnedKeys)
-        const cacheUpdated = pruneImageUrlCache(visibleIds)
 
-        if (hideImages) {
-            if (cacheUpdated) imageUrlCache = new SvelteMap(imageUrlCache)
-            return
-        }
+        untrack(() => {
+            const { pinnedKeys, visibleIds } = collectImagePins(items, hideImages)
+            syncPinnedImageKeys(pinnedKeys)
+            const cacheUpdated = pruneImageUrlCache(visibleIds)
 
-        const { toLoad, cacheUpdated: loadCacheUpdated } = collectImageLoadTargets(items)
-        if (cacheUpdated || loadCacheUpdated) imageUrlCache = new SvelteMap(imageUrlCache)
-        if (toLoad.length === 0) return
+            if (hideImages) {
+                if (cacheUpdated) imageUrlCache = new SvelteMap(imageUrlCache)
+                return
+            }
 
-        loadCharacterImages(toLoad)
+            const { toLoad, cacheUpdated: loadCacheUpdated } = collectImageLoadTargets(items)
+            if (cacheUpdated || loadCacheUpdated) imageUrlCache = new SvelteMap(imageUrlCache)
+            if (toLoad.length === 0) return
+
+            loadCharacterImages(toLoad)
+        })
     })
 
     function getImageUrl(char: SqlCharacterListItem): string | null | undefined {
