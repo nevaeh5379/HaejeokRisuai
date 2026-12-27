@@ -22,11 +22,10 @@ const androidUpdate = z.object({
 });
 
 const desktopUpdate = z
-  .object({
-    rid: z.number().int(),
-    version: z.string(),
-    currentVersion: z.string(),
-    rawJson: z.record(z.string(), z.unknown()),
+  .strictObject({
+    rid: z.uint32(),
+    version: z.string().min(1),
+    currentVersion: z.string().min(1),
   })
   .nullable();
 
@@ -123,7 +122,10 @@ async function getTauriUpdate(tag: string): Promise<UpdateCandidate | null> {
     await invoke("check_channel_update", { tag }),
   );
   if (!metadata) return null;
-  const update = new Update(metadata);
+  const update = new Update({
+    ...metadata,
+    rawJson: { version: metadata.version },
+  });
   const version = tag;
 
   return {

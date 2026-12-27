@@ -8,11 +8,19 @@ pub fn is_package_managed() -> bool {
         && std::path::Path::new("/usr/share/haejeok-risuai/package-managed").is_file()
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateMetadata {
+    rid: tauri::ResourceId,
+    current_version: String,
+    version: String,
+}
+
 #[tauri::command]
 pub async fn check_channel_update(
     webview: Webview,
     tag: String,
-) -> Result<Option<serde_json::Value>, String> {
+) -> Result<Option<UpdateMetadata>, String> {
     if is_package_managed() {
         return Ok(None);
     }
@@ -41,13 +49,9 @@ pub async fn check_channel_update(
         .and_then(|builder| builder.build())
         .map_err(|error| error.to_string())?;
     let update = updater.check().await.map_err(|error| error.to_string())?;
-    Ok(update.map(|update| {
-        let mut metadata = serde_json::json!({
-            "currentVersion": update.current_version,
-            "version": update.version,
-            "rawJson": update.raw_json,
-        });
-        metadata["rid"] = webview.resources_table().add(update).into();
-        metadata
+    Ok(update.map(|update| UpdateMetadata {
+        current_version: update.current_version.clone(),
+        version: update.version.clone(),
+        rid: webview.resources_table().add(update),
     }))
 }
