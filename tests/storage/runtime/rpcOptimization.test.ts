@@ -10,6 +10,10 @@ import { createRealtimeEventHub } from "../../../backend/runtimes/node/http/real
 import type { ProxyService } from "../../../backend/runtimes/node/proxy/proxyService.ts";
 import { RpcSqlStorage } from "../../../frontend/api/rpcSqlStorage.ts";
 import { StorageRpcWebSocketClient } from "../../../frontend/api/storageRpcWebSocket.ts";
+import {
+  getSqlStorage,
+  setSqlStorageForTesting,
+} from "../../../frontend/ts/storage/sql/sqlStorageFactory.ts";
 import { StorageDriverRegistry } from "../../../shared/storage/src/driverSpi.ts";
 import {
   describeSqlStorage,
@@ -128,15 +132,17 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
   test("module.readMany fetches multiple modules in one RPC preserving order", async () => {
     const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
     try {
-      const m1 = await rpc.module.create("Alpha");
+      setSqlStorageForTesting(rpc);
+      const cached = await getSqlStorage();
+      const m1 = await cached.module.create("Alpha");
       await m1.update({ description: "first" });
-      const m2 = await rpc.module.create("Beta");
+      const m2 = await cached.module.create("Beta");
       await m2.update({ description: "second" });
-      const m3 = await rpc.module.create("Gamma");
+      const m3 = await cached.module.create("Gamma");
       await m3.update({ description: "third" });
 
       resetRpcCount();
-      const loaded = await rpc.module.readMany([m3.id, "missing", m1.id, m2.id]);
+      const loaded = await cached.module.readMany([m3.id, "missing", m1.id, m2.id]);
       expect(getRpcCount()).toBe(1);
       expect(loaded.map((m) => m.name)).toEqual(["Gamma", "Alpha", "Beta"]);
       expect(loaded.map((m) => m.description)).toEqual([
@@ -145,38 +151,41 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
         "second",
       ]);
 
-      // Second identical readMany hits 60s coalesce cache (0 additional RPCs)
-      const cached = await rpc.module.readMany([m3.id, "missing", m1.id, m2.id]);
+      // Second identical readMany hits DBCache (0 additional RPCs)
+      const second = await cached.module.readMany([m3.id, "missing", m1.id, m2.id]);
       expect(getRpcCount()).toBe(1);
-      expect(cached.map((m) => m.name)).toEqual(["Gamma", "Alpha", "Beta"]);
+      expect(second.map((m) => m.name)).toEqual(["Gamma", "Alpha", "Beta"]);
     } finally {
+      setSqlStorageForTesting(null);
       await closeRpcPair(handle, rpc);
     }
   });
 
-  test("recordFieldCache serves overlapping field reads with zero extra RPCs and invalidates on write", async () => {
+  test("DBCache serves overlapping field reads with zero extra RPCs and write-through updates", async () => {
     const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
     try {
       const char = await rpc.character.create("Alice");
       await char.update({ desc: "Wonderland", notes: "Initial note" });
+      setSqlStorageForTesting(rpc);
+      const cached = await getSqlStorage();
 
       resetRpcCount();
-      const first = await rpc.character.read(char.id, "name", "desc");
+      const first = await cached.character.read(char.id, "name", "desc");
       expect(first).toEqual({ name: "Alice", desc: "Wonderland" });
       expect(getRpcCount()).toBe(1);
 
-      // Subset read across ticks hits recordFieldCache (0 RPCs)
-      const subset = await rpc.character.read(char.id, "name");
+      // Subset read across ticks hits DBCache (0 RPCs)
+      const subset = await cached.character.read(char.id, "name");
       expect(subset).toEqual({ name: "Alice" });
       expect(getRpcCount()).toBe(1);
 
       // Partially overlapping read fetches only the missing field ("notes")
-      const extended = await rpc.character.read(char.id, "name", "notes");
+      const extended = await cached.character.read(char.id, "name", "notes");
       expect(extended).toEqual({ name: "Alice", notes: "Initial note" });
       expect(getRpcCount()).toBe(2);
 
       // All three fields now cached (0 additional RPCs)
-      const allThree = await rpc.character.read(
+      const allThree = await cached.character.read(
         char.id,
         "name",
         "desc",
@@ -191,39 +200,43 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
 
       // Mutation updates only patched fields via write-through (0 extra RPCs for cached fields)
       resetRpcCount();
-      await rpc.character.update(char.id, { name: "Alice Liddell" });
+      await cached.character.update(char.id, { name: "Alice Liddell" });
       expect(getRpcCount()).toBe(1);
-      const afterUpdate = await rpc.character.read(char.id, "name", "desc");
+      const afterUpdate = await cached.character.read(char.id, "name", "desc");
       expect(afterUpdate).toEqual({
         name: "Alice Liddell",
         desc: "Wonderland",
       });
       expect(getRpcCount()).toBe(1);
     } finally {
+      setSqlStorageForTesting(null);
       await closeRpcPair(handle, rpc);
     }
   });
 
-  test("recordFieldCache deduplicates overlapping in-flight reads across microtasks", async () => {
+  test("DBCache deduplicates overlapping in-flight field reads across microtasks", async () => {
     const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair({
       disableBatchEndpoint: true,
     });
     try {
-      const char = await rpc.character.create("Alice");
+      setSqlStorageForTesting(rpc);
+      const cached = await getSqlStorage();
+      const char = await cached.character.create("Alice");
       await char.update({ desc: "Wonderland", notes: "Initial note" });
       // Trigger batch endpoint fallback detection once before measuring single RPC count.
       await rpc.character.read(char.id, "name");
-      rpc.invalidateReadCache();
+      setSqlStorageForTesting(rpc);
+      const fresh = await getSqlStorage();
 
       resetRpcCount();
       // Trigger the first batch flush so (name, desc) is in-flight over RPC.
-      const firstPromise = rpc.character.read(char.id, "name", "desc");
+      const firstPromise = fresh.character.read(char.id, "name", "desc");
       await Promise.resolve();
 
       // Subset read arriving in a later microtask attaches to the in-flight RPC (0 extra RPCs).
-      const subsetPromise = rpc.character.read(char.id, "name");
+      const subsetPromise = fresh.character.read(char.id, "name");
       // Partially overlapping read reuses in-flight "desc" and only fetches "notes" (+1 RPC).
-      const partialPromise = rpc.character.read(char.id, "desc", "notes");
+      const partialPromise = fresh.character.read(char.id, "desc", "notes");
 
       const [first, subset, partial] = await Promise.all([
         firstPromise,
@@ -235,19 +248,22 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       expect(partial).toEqual({ desc: "Wonderland", notes: "Initial note" });
       expect(getRpcCount()).toBe(2);
     } finally {
+      setSqlStorageForTesting(null);
       await closeRpcPair(handle, rpc);
     }
   });
 
-  test("caches absent optional chat fields and coalesces message.list with immediate invalidation on save", async () => {
+  test("DBCache caches absent optional chat fields and normalizes message.list with immediate invalidation on save", async () => {
     const { handle, rpc, getRpcCount, resetRpcCount } = await openRpcPair();
     try {
-      const char = await rpc.character.create("Bob");
-      const chat = await rpc.chat.create(char.id, "Session");
+      setSqlStorageForTesting(rpc);
+      const cached = await getSqlStorage();
+      const char = await cached.character.create("Bob");
+      const chat = await cached.chat.create(char.id, "Session");
 
       // Chat read with optional undefined fields (e.g. hypaV2Data, activeBtwSessionId)
       resetRpcCount();
-      const firstChat = await rpc.chat.read(
+      const firstChat = await cached.chat.read(
         chat.id,
         "id",
         "name",
@@ -257,8 +273,8 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       expect(firstChat.name).toBe("Session");
       expect(getRpcCount()).toBe(1);
 
-      // Repeating the same read including undefined optional fields hits cache (0 extra RPCs)
-      const secondChat = await rpc.chat.read(
+      // Repeating the same read including undefined optional fields hits DBCache (0 extra RPCs)
+      const secondChat = await cached.chat.read(
         chat.id,
         "id",
         "name",
@@ -270,22 +286,23 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
 
       // message.list normalizes omitted options and { mode: "full" } to the same cache key
       resetRpcCount();
-      const list1 = await rpc.message.list(chat.id);
-      const list2 = await rpc.message.list(chat.id, { mode: "full" });
+      const list1 = await cached.message.list(chat.id);
+      const list2 = await cached.message.list(chat.id, { mode: "full" });
       expect(list1).toEqual([]);
       expect(list2).toEqual([]);
       expect(getRpcCount()).toBe(1);
 
-      await rpc.message.save(chat.id, {
+      await cached.message.save(chat.id, {
         role: "user",
         data: "Hello",
         chatId: "msg-1",
         position: 0,
       });
-      const list3 = await rpc.message.list(chat.id, { mode: "full" });
+      const list3 = await cached.message.list(chat.id, { mode: "full" });
       expect(list3).toHaveLength(1);
       expect(list3[0].data).toBe("Hello");
     } finally {
+      setSqlStorageForTesting(null);
       await closeRpcPair(handle, rpc);
     }
   });
@@ -299,7 +316,6 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       const mod = await rpc.module.create("ModA");
       await rpc.setting.set("theme", "dark");
 
-      rpc.invalidateReadCache();
       resetRpcCount();
 
       const [charFields, chatFields, modules, theme] = await Promise.all([
@@ -318,7 +334,6 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       expect(getRpcCount()).toBe(0);
 
       // Partial failure inside a batch rejects only the failing call while resolving siblings
-      rpc.invalidateReadCache();
       resetRpcCount();
       const [okOutcome, failOutcome] = await Promise.allSettled([
         rpc.chat.read(chat.id, "name"),
@@ -343,7 +358,6 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       const char = await rpc.character.create("Dana");
       const chat = await rpc.chat.create(char.id, "FallbackChat");
 
-      rpc.invalidateReadCache();
       resetRpcCount();
 
       const [charFields, chatFields] = await Promise.all([
@@ -357,7 +371,6 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       expect(getRpcCount()).toBe(2);
 
       // Subsequent concurrent reads skip the 404 batch endpoint directly
-      rpc.invalidateReadCache();
       resetRpcCount();
       await Promise.all([
         rpc.character.read(char.id, "name"),
@@ -489,7 +502,6 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       const chat = await activeRpc.chat.create(char.id, "WsChat");
       await activeRpc.setting.set("theme", "midnight");
 
-      activeRpc.invalidateReadCache();
       const [charFields, chatFields, theme] = await Promise.all([
         activeRpc.character.read(char.id, "name"),
         activeRpc.chat.read(chat.id, "name"),
@@ -513,7 +525,6 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       // Closing the WebSocket falls back seamlessly to HTTP batch RPC
       activeWsClient.close();
       expect(activeWsClient.isReady()).toBe(false);
-      activeRpc.invalidateReadCache();
 
       const [fallbackChar, fallbackChat] = await Promise.all([
         activeRpc.character.read(char.id, "name"),

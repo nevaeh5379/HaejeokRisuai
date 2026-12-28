@@ -19,7 +19,10 @@ import { displayController } from "../../chatRender";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
 import { InFlightGroup } from "../../storage/sql/inFlight";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
-import { onStorageChanged } from "../../storage/sql/storageEvents.svelte";
+import {
+  onStorageChanged,
+  type StorageDomain,
+} from "../../storage/sql/storageEvents.svelte";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { safeStructuredClone } from "../../util/polyfill";
 import type {
@@ -70,8 +73,26 @@ const MODULE_INVALIDATION_DOMAINS = [
   "setting",
 ] as const;
 
+const MODULE_DOMAIN_FIELD_DEPS: Partial<
+  Record<StorageDomain, ReadonlySet<string>>
+> = {
+  character: new Set(["modules"]),
+  chat: new Set(["modules", "bindedPersona"]),
+  preset: new Set(["moduleIntergration"]),
+  setting: new Set([
+    "enabledModules",
+    "moduleSandboxGroups",
+    "activeBotPresetId",
+    "activePersonaId",
+    "selectedPersona",
+    "personas",
+  ]),
+};
+
 for (const domain of MODULE_INVALIDATION_DOMAINS) {
-  onStorageChanged(domain, () => {
+  const fieldDeps = MODULE_DOMAIN_FIELD_DEPS[domain];
+  onStorageChanged(domain, (changedKey) => {
+    if (changedKey && fieldDeps && !fieldDeps.has(changedKey)) return;
     activeModulesInFlight.clear();
     cachedActiveModules = null;
   });
@@ -725,26 +746,42 @@ export async function getModuleMcps(
   return urls;
 }
 
-function appendModuleToCharacter(
+/**
+ * Builds updated character arrays with entries appended from `module` without
+ * mutating the arrays read from storage cache.
+ * 저장소 캐시에서 읽은 배열을 직접 변이하지 않고 `module`의 항목을 추가한
+ * 새 캐릭터 배열 패치를 생성함.
+ *
+ * @param currentChar - Current character lore and script arrays. 현재 캐릭터의 로어 및 스크립트 배열.
+ * @param module - Cloned module definition to append. 추가할 복제된 모듈 정의.
+ * @returns New non-mutating arrays ready for `sql.character.update`. `sql.character.update`에 전달할 새 배열 패치.
+ */
+function buildModuleCharacterPatch(
   currentChar: {
     globalLore: loreBook[];
     customscript: customscript[];
     triggerscript: triggerscript[];
   },
   module: RisuModule,
-): void {
-  if (module.lorebook) {
-    for (const lore of module.lorebook) currentChar.globalLore.push(lore);
-  }
-  if (module.regex) {
-    for (const regex of module.regex) currentChar.customscript.push(regex);
-  }
+): {
+  globalLore: loreBook[];
+  customscript: customscript[];
+  triggerscript: triggerscript[];
+} {
+  const globalLore = module.lorebook
+    ? [...currentChar.globalLore, ...module.lorebook]
+    : [...currentChar.globalLore];
+  const customscript = module.regex
+    ? [...currentChar.customscript, ...module.regex]
+    : [...currentChar.customscript];
+  const triggerscript = [...currentChar.triggerscript];
   if (module.trigger) {
     for (const value of module.trigger) {
       const trigger = normalizeModuleTrigger(value);
-      if (trigger) currentChar.triggerscript.push(trigger);
+      if (trigger) triggerscript.push(trigger);
     }
   }
+  return { globalLore, customscript, triggerscript };
 }
 
 export async function applyModule() {
@@ -765,13 +802,8 @@ export async function applyModule() {
     "triggerscript",
   );
 
-  appendModuleToCharacter(currentChar, module);
-
-  await sql.character.update(chaId, {
-    globalLore: currentChar.globalLore,
-    customscript: currentChar.customscript,
-    triggerscript: currentChar.triggerscript,
-  });
+  const patch = buildModuleCharacterPatch(currentChar, module);
+  await sql.character.update(chaId, patch);
 
   alertNormal(m.successApplyModule());
 }

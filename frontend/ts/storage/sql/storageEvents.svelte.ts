@@ -265,6 +265,34 @@ export async function batchStorageNotifications<T>(
 }
 
 /**
+ * Notifies cache-invalidation listeners with one or more changed field keys
+ * and increments (or batches) the reactive version counter for one storage domain.
+ * 하나의 저장소 도메인에 대해 변경된 하나 이상의 필드 키와 함께 캐시 무효화
+ * 리스너를 즉시 호출하고 반응형 버전 카운터를 증가(또는 배치 병합)시킨다.
+ *
+ * @param domain - Storage domain whose persisted SQL state changed. 영속 SQL 상태가 변경된 저장소 도메인.
+ * @param changedKeys - Field keys that changed within the domain. 도메인 내에서 변경된 필드 키 목록.
+ */
+export function notifyDomainKeysChanged(
+  domain: StorageDomain,
+  ...changedKeys: string[]
+): void {
+  const unique = [...new SvelteSet(changedKeys)];
+  if (unique.length === 0) {
+    notifyStorageChanged(domain);
+    return;
+  }
+  for (const key of unique) {
+    notifyDomainListenersSync(domain, key);
+  }
+  if (batchDepth > 0) {
+    pendingBatchedDomains.add(domain);
+    return;
+  }
+  bumpDomainVersion(domain);
+}
+
+/**
  * Notifies cache-invalidation listeners immediately and increments (or batches)
  * reactive version counters for one or more storage domains.
  * 하나 이상의 저장소 도메인에 대해 캐시 무효화 리스너를 즉시 호출하고

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { asEntries } from "./rpc/wireFields.ts";
 import { recordWsRpcSend } from "./rpc/wsRpcDebugTracer.ts";
 
 /**
@@ -9,7 +8,6 @@ import { recordWsRpcSend } from "./rpc/wsRpcDebugTracer.ts";
 export interface StorageRpcSocketWirePayload {
   result?: unknown;
   __type?: string;
-  entries?: [unknown, unknown][];
   error?: string;
   ok?: boolean;
   code?: string;
@@ -477,15 +475,14 @@ function eventText(data: unknown): string {
 }
 
 const socketRpcFrameSchema = z.object({
-  type: z.string().optional().catch(undefined),
-  id: z.number().optional().catch(undefined),
+  type: z.string().optional(),
+  id: z.number().optional(),
   result: z.unknown().optional(),
-  __type: z.string().optional().catch(undefined),
-  entries: z.unknown().optional(),
-  error: z.string().optional().catch(undefined),
-  ok: z.boolean().optional().catch(undefined),
-  code: z.string().optional().catch(undefined),
-  status: z.number().optional().catch(undefined),
+  __type: z.string().optional(),
+  error: z.string().optional(),
+  ok: z.boolean().optional(),
+  code: z.string().optional(),
+  status: z.number().optional(),
 });
 
 /**
@@ -513,7 +510,6 @@ function parseFrame(text: string): SocketRpcFrame | null {
     payload: {
       result: frame.result,
       __type: frame.__type,
-      entries: asEntries(frame.entries),
       error: frame.error,
       ok: frame.ok,
       code: frame.code,

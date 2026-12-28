@@ -5,14 +5,14 @@ import {
   type StorageDomain,
 } from "./storageEvents.svelte";
 import { getSqlStorage } from "./sqlStorageFactory";
-import type { SqlReadCache } from "./sqlReadCache";
+import type { DBCache } from "./dbCache";
 
 /**
  * @typeParam T - Unwrapped value type returned by `query` (without `Promise<>`), which becomes the type of `data` (`T | undefined`). For example, if `query` returns `Promise<SqlChatListItem[]>`, `T` is `SqlChatListItem[]`. `query`가 반환하는 실제 값의 타입(`Promise<>` 제외)이며, `data`의 타입(`T | undefined`)이 됨. 예를 들어 `query`가 `Promise<SqlChatListItem[]>`를 반환하면 `T`는 `SqlChatListItem[]`.
  */
 export type SqlQuerySharedCache<T> = {
   /** Shared read cache instance. 공유 읽기 캐시 인스턴스. */
-  store: SqlReadCache<string, T>;
+  store: DBCache<T>;
   /** Builds the cache key for the current query parameters. 현재 조회 매개변수의 캐시 키를 생성함. */
   key: () => string;
   /** Dependency tags invalidated by storage events. 저장소 이벤트로 무효화할 의존 태그. */

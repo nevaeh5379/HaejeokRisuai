@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { readNote } from "../../chat/authorNote";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
-import { SqlReadCache } from "../../storage/sql/sqlReadCache";
+import { DBCache } from "../../storage/sql/dbCache";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
 import { onStorageChanged } from "../../storage/sql/storageEvents.svelte";
 import type { RisuModule } from "../../../../shared/protocol/domain/modules.ts";
@@ -518,7 +518,7 @@ async function runPluginScripts(
   return result;
 }
 
-const presetRegexCache = new SqlReadCache<string, customscript[]>({
+const presetRegexCache = new DBCache<customscript[]>({
   maxEntries: 2,
 });
 

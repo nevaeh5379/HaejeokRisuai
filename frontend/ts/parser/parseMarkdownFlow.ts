@@ -7,7 +7,7 @@ import { findCharacterbyId } from "../character/lookup";
 import { checkPersonaBinded, getUserName, getPersonaPrompt } from "../util/util";
 import { readNote } from "../chat/authorNote";
 import { activeSelection } from "../storage/sql/activeSelection.svelte";
-import { SqlReadCache } from "../storage/sql/sqlReadCache";
+import { DBCache } from "../storage/sql/dbCache";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
 import { onStorageChanged } from "../storage/sql/storageEvents.svelte";
 import {
@@ -55,10 +55,10 @@ type ParserPersonaIdentity = {
   personaPrompt: string;
 };
 
-const personaIdentityCache = new SqlReadCache<string, ParserPersonaIdentity>({
+const personaIdentityCache = new DBCache<ParserPersonaIdentity>({
   maxEntries: 4,
 });
-const authorNoteCache = new SqlReadCache<string, string>({
+const authorNoteCache = new DBCache<string>({
   maxEntries: 4,
 });
 

@@ -9,7 +9,7 @@ import {
   type ChatSettingKey,
 } from "src/lib/ChatScreens/chatHelpers";
 import { activeSelection } from "./activeSelection.svelte";
-import { SqlReadCache } from "./sqlReadCache";
+import { DBCache } from "./dbCache";
 import type { SqlQuerySharedCache } from "./sqlQuery.svelte";
 import {
   onStorageChanged,
@@ -39,22 +39,19 @@ const SHARED_CHAT_SETTINGS_KEYS = [
 
 const SHARED_CHAT_SETTINGS_KEY_SET = new Set<string>(SHARED_CHAT_SETTINGS_KEYS);
 
-export const activeCharacterQueryCache = new SqlReadCache<
-  string,
-  CharacterFields | null
->({ maxEntries: 4 });
-export const activeChatQueryCache = new SqlReadCache<string, ChatFields | null>({
+export const activeCharacterQueryCache = new DBCache<CharacterFields | null>({
   maxEntries: 4,
 });
-export const messagesQueryCache = new SqlReadCache<string, SqlMessagePage>({
+export const activeChatQueryCache = new DBCache<ChatFields | null>({
+  maxEntries: 4,
+});
+export const messagesQueryCache = new DBCache<SqlMessagePage>({
   maxEntries: 2,
 });
-export const userPersonaQueryCache = new SqlReadCache<
-  string,
-  CachedUserPersona
->({ maxEntries: 4 });
-export const sharedChatSettingsQueryCache = new SqlReadCache<
-  string,
+export const userPersonaQueryCache = new DBCache<CachedUserPersona>({
+  maxEntries: 4,
+});
+export const sharedChatSettingsQueryCache = new DBCache<
   SharedChatSettingsRecord
 >({ maxEntries: 1 });
 

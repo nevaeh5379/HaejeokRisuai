@@ -53,23 +53,9 @@ async function waitForQuerySettled<T>(query: SqlQuery<T>): Promise<void> {
 }
 
 /**
- * Real SQLite storage subclass exposing `invalidateReadCache` to verify
- * `wrapWithStorageEvents` bridge listener cleanup on reset.
- * `resetSqlStorage` 시 `wrapWithStorageEvents` 브리지 리스너 해제를 검증하기 위해
- * `invalidateReadCache`를 노출하는 실제 SQLite 저장소 하위 클래스.
- */
-class ObservableSqliteStorage extends SqliteStorage {
-  readonly invalidations: Array<{ domain: string; changedKey?: string }> = [];
-
-  invalidateReadCache(domain: string, changedKey?: string): void {
-    this.invalidations.push({ domain, changedKey });
-  }
-}
-
-/**
  * Verifies that `root.commit` invalidates `messagesQueryCache`,
- * `StorageReadCacheContext`, and reactive `storageVersion` counters.
- * `root.commit`이 `messagesQueryCache`, `StorageReadCacheContext` 및
+ * `DBCache`, and reactive `storageVersion` counters.
+ * `root.commit`이 `messagesQueryCache`, `DBCache` 및
  * 반응형 `storageVersion` 카운터를 무효화하는지 검증한다.
  */
 async function verifyRootCommitInvalidation(): Promise<void> {
@@ -334,28 +320,29 @@ function verifyCommitImpactIncludesAllChangedRecords(): void {
 }
 
 /**
- * Verifies that `resetSqlStorage` unsubscribes `wrapWithStorageEvents` bridge
- * listeners so detached backends stop receiving invalidations.
- * `resetSqlStorage`가 `wrapWithStorageEvents` 브리지 리스너를 해제해
- * 분리된 백엔드가 더 이상 무효화 알림을 받지 않는지 검증한다.
+ * Verifies that `resetSqlStorage` releases `DBCache` entries and listeners so
+ * a freshly attached storage never observes stale cached values.
+ * `resetSqlStorage`가 `DBCache` 항목과 구독을 해제해 새로 연결된 저장소가
+ * 이전 캐시 값을 읽지 않는지 검증한다.
  */
-async function verifyResetUnsubscribesBridgeListeners(): Promise<void> {
-  const storage = new ObservableSqliteStorage(
-    createNodeSqliteExecutor(":memory:"),
-  );
+async function verifyResetReleasesDBCache(): Promise<void> {
+  const storage = new SqliteStorage(createNodeSqliteExecutor(":memory:"));
   try {
     await storage.init();
     setSqlStorageForTesting(storage);
+    const sql = await getSqlStorage();
+    const char = await sql.character.create("Reset Hero");
+    expect((await sql.character.read(char.id, "name")).name).toBe("Reset Hero");
 
-    notifyStorageChanged("chat");
-    expect(storage.invalidations).toEqual([
-      { domain: "chat", changedKey: undefined },
-    ]);
-
+    await storage.character.update(char.id, { name: "Fresh After Reset" });
     resetSqlStorage();
+    setSqlStorageForTesting(storage);
+    const reattached = await getSqlStorage();
 
+    expect((await reattached.character.read(char.id, "name")).name).toBe(
+      "Fresh After Reset",
+    );
     notifyStorageChanged("chat");
-    expect(storage.invalidations).toHaveLength(1);
   } finally {
     resetSqlStorage();
     await storage.close();
@@ -363,10 +350,10 @@ async function verifyResetUnsubscribesBridgeListeners(): Promise<void> {
 }
 
 describe("SQL storage invalidation, branch activation, realtime chat events, and listener lifecycle (ISqlStorage)", () => {
-  test("root.commit invalidates messagesQueryCache, StorageReadCacheContext, and storageVersion counters", verifyRootCommitInvalidation);
+  test("root.commit invalidates messagesQueryCache, DBCache, and storageVersion counters", verifyRootCommitInvalidation);
   test("branch.activate invalidates activeChatQueryCache and updates activeChatQuery", verifyBranchActivationInvalidation);
   test("realtime mutation events mark chatsChanged for chat.create and chat.folder.* and survive coalescing", verifyRealtimeChatMutationEvents);
   test("message-only realtime mutations keep chatsChanged false unless merged with chat changes", verifyRealtimeMessageOnlyMutationEvents);
   test("commit impact includes chat manifests and character touches", verifyCommitImpactIncludesAllChangedRecords);
-  test("resetSqlStorage unsubscribes wrapWithStorageEvents bridge listeners", verifyResetUnsubscribesBridgeListeners);
+  test("resetSqlStorage releases DBCache state and listeners", verifyResetReleasesDBCache);
 });

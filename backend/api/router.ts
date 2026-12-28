@@ -39,7 +39,6 @@ export type StorageRpcDispatchResult =
       readonly ok: true;
       readonly body:
         | { readonly __type: "undefined" }
-        | { readonly __type: "Map"; readonly entries: [unknown, unknown][] }
         | { readonly result: unknown };
     }
   | {
@@ -262,15 +261,6 @@ function observeRpc(
 function encodeRpcResult(result: unknown): StorageRpcDispatchResult {
   if (result === undefined) {
     return { ok: true, body: { __type: "undefined" } };
-  }
-  if (result instanceof Map) {
-    return {
-      ok: true,
-      body: {
-        __type: "Map",
-        entries: Array.from(result.entries()),
-      },
-    };
   }
   return { ok: true, body: { result } };
 }
