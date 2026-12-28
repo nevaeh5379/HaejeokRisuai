@@ -58,8 +58,8 @@ function fieldsCacheKey(id: string, keys: readonly PropertyKey[]): string {
 }
 
 /**
- * Projects a partial cached row onto a fresh protocol base without `JsonObject`.
- * `JsonObject` 없이 부분 캐시 행을 새 프로토콜 기준 객체에 투영함.
+ * Projects a partial cached row onto a fresh protocol base.
+ * 부분 캐시 행을 새 프로토콜 기준 객체에 투영함.
  */
 function projectPartialRow<T extends object, K extends keyof T>(
   base: T,

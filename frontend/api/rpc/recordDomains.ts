@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { NodePostgresCharacterSearchResult } from "../../../shared/protocol/databaseApi.ts";
 import {
   AuthorNote,
@@ -44,10 +45,9 @@ import type {
 } from "../../../shared/storage/src/sqlStorageTypes.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorageContracts.ts";
 import {
-  projectRuntimeFields,
+  projectFields,
   withProperty,
 } from "../../../drivers/common/fieldProjection.ts";
-import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import {
   authorNoteFieldsBase,
   characterFieldsBase,
@@ -81,6 +81,27 @@ import {
   stringArraySchema,
 } from "./wireSchemas.ts";
 
+const wireRecordSchema = z.looseObject({});
+
+/**
+ * Overlays requested wire fields onto a typed base object and projects `keys`.
+ * 요청된 와이어 필드를 타입 기준 객체에 덮어쓰고 `keys`만 투영함.
+ */
+function projectRecordPayload<T extends object, K extends keyof T>(
+  base: T,
+  values: object,
+  keys: readonly K[],
+): Pick<T, K> {
+  const allowed = new Set<string>(keys.map(String));
+  let full = base;
+  for (const [name, value] of Object.entries(values)) {
+    if (allowed.has(name)) {
+      full = withProperty(full, name, value);
+    }
+  }
+  return projectFields(full, keys);
+}
+
 /**
  * Creates the `character` domain with batched field reads and write-through
  * handle references.
@@ -97,9 +118,9 @@ export function createCharacterDomain(
     id: string,
     keys: readonly K[],
   ): Promise<Pick<CharacterFields, K>> =>
-    projectRuntimeFields(
+    projectRecordPayload(
       characterFieldsBase(),
-      parseJsonObject(await ctx.rpcRaw("character", "read", [id, ...keys])) ?? {},
+      await ctx.rpc("character", "read", wireRecordSchema, [id, ...keys]),
       keys,
     );
   const character: ISqlStorage["character"] = {
@@ -172,11 +193,12 @@ export function createGroupDomain(
     read: async <K extends keyof GroupChatFields>(
       id: string,
       ...keys: [K, ...K[]]
-    ): Promise<Pick<GroupChatFields, K>> => {
-      const raw =
-        parseJsonObject(await ctx.rpcRaw("group", "read", [id, ...keys])) ?? {};
-      return projectRuntimeFields(groupChatFieldsBase(), raw, keys);
-    },
+    ): Promise<Pick<GroupChatFields, K>> =>
+      projectRecordPayload(
+        groupChatFieldsBase(),
+        await ctx.rpc("group", "read", wireRecordSchema, [id, ...keys]),
+        keys,
+      ),
     readMany: async <K extends keyof GroupChatFields>(
       ids: readonly string[],
       keys: readonly K[],
@@ -209,9 +231,9 @@ export function createChatDomain(ctx: RpcDomainContext): ISqlStorage["chat"] {
     id: string,
     ...keys: [K, ...K[]]
   ): Promise<Pick<ChatFields, K>> =>
-    projectRuntimeFields(
+    projectRecordPayload(
       chatFieldsBase(),
-      parseJsonObject(await ctx.rpcRaw("chat", "read", [id, ...keys])) ?? {},
+      await ctx.rpc("chat", "read", wireRecordSchema, [id, ...keys]),
       keys,
     );
   const chat: ISqlStorage["chat"] = {
@@ -443,9 +465,9 @@ export function createPresetDomain(
     id: string,
     ...keys: [K, ...K[]]
   ): Promise<Pick<PresetFields, K>> =>
-    projectRuntimeFields(
+    projectRecordPayload(
       presetFieldsBase(),
-      parseJsonObject(await ctx.rpcRaw("preset", "read", [id, ...keys])) ?? {},
+      await ctx.rpc("preset", "read", wireRecordSchema, [id, ...keys]),
       keys,
     );
   const preset: ISqlStorage["preset"] = {
@@ -551,12 +573,12 @@ export function createSettingDomain(
     keys: readonly K[],
   ): Promise<Partial<Pick<SettingFields, K>>> => {
     if (keys.length === 0) return {};
-    const values = parseJsonObject(await ctx.rpcRaw("setting", "getMany", [keys])) ?? {};
+    const values = await ctx.rpc("setting", "getMany", wireRecordSchema, [keys]);
+    const allowed = new Set<string>(keys.map(String));
     let projected: Partial<Pick<SettingFields, K>> = {};
-    for (const key of keys) {
-      const name = String(key);
-      if (Object.hasOwn(values, name)) {
-        projected = withProperty(projected, name, values[name]);
+    for (const [name, value] of Object.entries(values)) {
+      if (allowed.has(name) && value !== undefined) {
+        projected = withProperty(projected, name, value);
       }
     }
     return projected;

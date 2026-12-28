@@ -1,9 +1,7 @@
 import { z } from "zod";
-import type { JsonValue } from "../../../shared/protocol/json.ts";
 import protocolSettings from "../../../shared/protocol/settings.ts";
 import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
 import { asEntries } from "./wireFields.ts";
-import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 
 /** Relative HTTP path for a single storage RPC call. */
 export const RPC_SINGLE_PATH = "/api/v1/storage/rpc";
@@ -126,7 +124,7 @@ const batchWireItemSchema = wirePayloadSchema.extend({
 });
 
 const batchResultsEnvelopeSchema = z.object({
-  results: z.unknown().optional(),
+  results: z.array(batchWireItemSchema),
 });
 
 const bodyErrorSchema = z.object({
@@ -154,44 +152,25 @@ export function toWirePayload(value: unknown): RpcWirePayload {
 }
 
 /**
- * Reads one item of an HTTP batch response into a wire item, tolerating
- * non-object items by returning an empty item.
- * HTTP 배치 응답의 항목 하나를 와이어 항목으로 읽으며, 객체가 아닌 항목에
- * 대해서는 빈 항목을 반환한다.
- *
- * @param value - Parsed batch item. 파싱된 배치 항목.
- * @returns Batch wire item. 배치 와이어 항목.
- */
-export function readWireItem(value: unknown): BatchRpcWireItem {
-  const parsed = batchWireItemSchema.safeParse(value);
-  if (!parsed.success) return {};
-  return {
-    ok: parsed.data.ok,
-    code: parsed.data.code,
-    status: parsed.data.status,
-    error: parsed.data.error,
-    __type: parsed.data.__type,
-    result: parsed.data.result,
-    entries: asEntries(parsed.data.entries),
-  };
-}
-
-/**
- * Reads the `results` array of a batch response body, validating every
- * element as JSON.
- * 배치 응답 본문의 `results` 배열을 읽으며 모든 요소를 JSON으로 검증한다.
+ * Reads and validates the `results` array of a batch response body as decoded
+ * batch wire items.
+ * 배치 응답 본문의 `results` 배열을 배치 와이어 항목 목록으로 검증해 읽는다.
  *
  * @param value - Parsed JSON body. 파싱된 JSON 본문.
- * @returns Parsed results array, or null when absent or invalid. 파싱된 결과 배열, 없거나 잘못된 경우 null.
+ * @returns Validated batch wire items, or null when absent or invalid. 검증된 배치 와이어 항목 배열, 없거나 잘못된 경우 null.
  */
-export function readBatchResults(
-  value: unknown,
-): Array<JsonValue | undefined> | null {
+export function readBatchResults(value: unknown): BatchRpcWireItem[] | null {
   const parsedBody = batchResultsEnvelopeSchema.safeParse(value);
   if (!parsedBody.success) return null;
-  const parsed = parseJsonValue(parsedBody.data.results);
-  if (!Array.isArray(parsed)) return null;
-  return parsed;
+  return parsedBody.data.results.map((item) => ({
+    ok: item.ok,
+    code: item.code,
+    status: item.status,
+    error: item.error,
+    __type: item.__type,
+    result: item.result,
+    entries: asEntries(item.entries),
+  }));
 }
 
 /**
