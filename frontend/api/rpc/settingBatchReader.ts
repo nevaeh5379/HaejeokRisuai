@@ -76,6 +76,7 @@ export class SettingBatchReader {
   private pendingSettingKeys = new Set<string>();
   private pendingSettingResolvers: SettingWaiter[] = [];
   private settingBatchScheduled = false;
+  private cachingEnabled = true;
   private readonly fetchSettings: SettingFetch;
 
   /**
@@ -119,6 +120,31 @@ export class SettingBatchReader {
   }
 
   /**
+   * Enables or disables local key caching while keeping chunked batching and
+   * in-flight deduplication active.
+   * 청크 단위 배치와 진행 중 중복 제거는 유지하면서 로컬 키 캐시 저장 여부를
+   * 전환함.
+   *
+   * @param enabled - Whether to retain fetched scalar keys in memory. 조회한 스칼라 키를 메모리에 보관할지 여부.
+   */
+  setCachingEnabled(enabled: boolean): void {
+    this.cachingEnabled = enabled;
+    if (!enabled) {
+      this.settingKeyCache.clear();
+    }
+  }
+
+  /**
+   * Returns the number of scalar setting keys currently cached in memory.
+   * 현재 메모리에 캐시된 스칼라 설정 키 수를 반환함.
+   *
+   * @returns Cached setting key count. 캐시된 설정 키 수.
+   */
+  getCachedEntryCount(): number {
+    return this.settingKeyCache.size;
+  }
+
+  /**
    * Forgets one setting key so the next read refetches it from the server.
    * 하나의 설정 키를 캐시에서 삭제해 다음 읽기 때 서버에서 다시 조회하게 함.
    *
@@ -148,7 +174,11 @@ export class SettingBatchReader {
     const plan: SettingReadPlan = { inFlight: [], missing: [] };
     for (const key of keys) {
       const k: string = key;
-      if (!HEAVY_SETTING_KEYS.has(k) && this.settingKeyCache.has(k)) {
+      if (
+        this.cachingEnabled &&
+        !HEAVY_SETTING_KEYS.has(k) &&
+        this.settingKeyCache.has(k)
+      ) {
         const cached = this.settingKeyCache.get(k);
         if (cached !== undefined) result[k] = cached;
         continue;
@@ -286,7 +316,7 @@ export class SettingBatchReader {
     const stillValid =
       ownPromise !== undefined &&
       this.inFlightSettingKeys.get(k) === ownPromise;
-    if (stillValid && !HEAVY_SETTING_KEYS.has(k)) {
+    if (this.cachingEnabled && stillValid && !HEAVY_SETTING_KEYS.has(k)) {
       this.cacheValue(k, val);
     }
   }

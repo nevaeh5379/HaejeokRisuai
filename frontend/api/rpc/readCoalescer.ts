@@ -25,6 +25,37 @@ export class ReadCoalescer {
   private readonly inFlightReads = new Map<string, Promise<unknown>>();
   private readonly recentReads = new Map<string, CoalescedEntry>();
   private readonly recentMessageReads = new Map<string, CoalescedEntry>();
+  private uncachedDomains: ReadonlySet<string> = new Set();
+
+  /**
+   * Configures domains whose read responses are cached by an outer layer so
+   * this coalescer skips storing duplicate entries while keeping in-flight
+   * deduplication active.
+   * 상위 계층이 읽기 응답을 캐시하는 도메인을 지정해, 진행 중 중복 제거는
+   * 유지하면서 이 코얼레서가 중복 캐시 항목을 저장하지 않도록 설정함.
+   *
+   * @param domains - Root domain names owned by an outer cache. 상위 캐시가 담당하는 루트 도메인 이름 집합.
+   */
+  setUncachedDomains(domains: ReadonlySet<string>): void {
+    this.uncachedDomains = new Set(domains);
+    for (const domain of this.uncachedDomains) {
+      this.evictDomain(domain);
+    }
+    if (this.uncachedDomains.has("message")) {
+      this.recentMessageReads.clear();
+    }
+  }
+
+  /**
+   * Returns the total number of entries currently stored in the coalescer's
+   * recent-read caches.
+   * 코얼레서의 최근 읽기 캐시에 현재 저장된 총 항목 수를 반환함.
+   *
+   * @returns Count of cached read entries. 캐시된 읽기 항목 수.
+   */
+  getCachedEntryCount(): number {
+    return this.recentReads.size + this.recentMessageReads.size;
+  }
 
   /**
    * Returns the fresh coalesced entry for a read, evicting it when expired.
@@ -35,6 +66,8 @@ export class ReadCoalescer {
    * @returns Fresh entry, or undefined. 최신 항목 또는 undefined.
    */
   takeFresh(domain: string, cacheKey: string): CoalescedEntry | undefined {
+    const domainRoot = domain.split(".")[0];
+    if (this.uncachedDomains.has(domainRoot)) return undefined;
     const now = Date.now();
     if (domain === "message") {
       return this.takeFreshFrom(this.recentMessageReads, cacheKey, now);
@@ -57,6 +90,7 @@ export class ReadCoalescer {
    */
   remember(domain: string, cacheKey: string, value: unknown): void {
     const domainRoot = domain.split(".")[0];
+    if (this.uncachedDomains.has(domainRoot)) return;
     const now = Date.now();
     if (domain === "message") {
       this.store(

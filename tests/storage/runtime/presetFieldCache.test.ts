@@ -3,6 +3,10 @@
 import { expect, test } from "vitest";
 import { createBackendApiRouter } from "../../../backend/api/router.ts";
 import { RpcSqlStorage } from "../../../frontend/api/rpcSqlStorage.ts";
+import {
+  getSqlStorage,
+  setSqlStorageForTesting,
+} from "../../../frontend/ts/storage/sql/sqlStorageFactory.ts";
 import { StorageDriverRegistry } from "../../../shared/storage/src/driverSpi.ts";
 import {
   describeSqlStorage,
@@ -149,9 +153,89 @@ async function verifyLastInteractionInvalidation(
   }
 }
 
+/**
+ * Verifies wrapping `RpcSqlStorage` via `sqlStorageFactory` disables duplicate
+ * inner RPC caching for domains owned by `StorageReadCacheContext` while
+ * keeping single-layer hits and RPC-only domain caching intact.
+ * `sqlStorageFactory`로 `RpcSqlStorage`를 감쌀 때 `StorageReadCacheContext`가
+ * 담당하는 도메인의 내부 중복 캐시가 비활성화되면서 단일 계층 캐시 적중과
+ * RPC 전용 도메인 캐싱은 유지되는지 검증함.
+ *
+ * @param driver - Storage test driver. 저장소 테스트 드라이버.
+ */
+async function verifyNoDoubleCacheWhenWrapped(
+  driver: StorageTestDriver,
+): Promise<void> {
+  const pair = await openRpcPair(driver);
+  try {
+    const { rpc, getRpcCount, resetRpcCount } = pair;
+    setSqlStorageForTesting(rpc);
+    const wrapped = await getSqlStorage();
+
+    const preset = await wrapped.preset.create("Single Layer Preset");
+    await preset.update({ aiModel: "custom", maxContext: 8192 });
+    const char = await wrapped.character.create("Single Layer Hero");
+    await char.update({ desc: "No duplicate cache" });
+    const chat = await wrapped.chat.create(char.id, "Main Chat");
+    await wrapped.setting.set("theme", "dark");
+
+    resetRpcCount();
+    expect(await wrapped.preset.read(preset.id, "aiModel", "maxContext")).toEqual({
+      aiModel: "custom",
+      maxContext: 8192,
+    });
+    expect(await wrapped.character.read(char.id, "name", "desc")).toEqual({
+      name: "Single Layer Hero",
+      desc: "No duplicate cache",
+    });
+    expect(await wrapped.chat.read(chat.id, "name")).toEqual({
+      name: "Main Chat",
+    });
+    expect(await wrapped.setting.get("theme")).toBe("dark");
+
+    // Inner RPC caches must retain zero duplicate entries for outer-cached domains.
+    expect(rpc.getInternalCacheEntryCounts()).toEqual({
+      coalescer: 0,
+      recordFields: 0,
+      settings: 0,
+    });
+
+    // Repeated subset reads are served from the single outer cache with 0 RPCs.
+    resetRpcCount();
+    expect(await wrapped.preset.read(preset.id, "aiModel")).toEqual({
+      aiModel: "custom",
+    });
+    expect(await wrapped.character.read(char.id, "desc")).toEqual({
+      desc: "No duplicate cache",
+    });
+    expect(await wrapped.chat.read(chat.id, "name")).toEqual({
+      name: "Main Chat",
+    });
+    expect(await wrapped.setting.get("theme")).toBe("dark");
+    expect(getRpcCount()).toBe(0);
+
+    // Domains not wrapped by StorageReadCacheContext (e.g. group) still use RPC cache.
+    const group = await wrapped.group.create("Party");
+    resetRpcCount();
+    expect(await wrapped.group.read(group.id, "name")).toEqual({
+      name: "Party",
+    });
+    expect(rpc.getInternalCacheEntryCounts().recordFields).toBe(1);
+    expect(await wrapped.group.read(group.id, "name")).toEqual({
+      name: "Party",
+    });
+    expect(getRpcCount()).toBe(1);
+  } finally {
+    setSqlStorageForTesting(null);
+    await closeRpcPair(pair);
+  }
+}
+
 describeSqlStorage("RPC preset field cache & lastInteraction invalidation", (driver) => {
   test("shares per-preset field cache across overlapping subsets and write-through patches", () =>
     verifyPresetFieldCache(driver));
   test("preserves unrelated cached character fields when invalidating lastInteraction", () =>
     verifyLastInteractionInvalidation(driver));
+  test("disables duplicate inner RPC caches when wrapped by StorageReadCacheContext", () =>
+    verifyNoDoubleCacheWhenWrapped(driver));
 });

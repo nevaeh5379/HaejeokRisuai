@@ -19,6 +19,7 @@ import {
 import { isCapacitor, isTauri, isNodeServer } from "../../core/platform";
 import { androidDiagnosticCheckpoint } from "../../android/androidCrashDiagnostics";
 import {
+  STORAGE_READ_CACHED_DOMAINS,
   releaseStorageReadCaches,
   wrapWithStorageReadCaches,
 } from "./storageReadCaches";
@@ -50,6 +51,10 @@ const STORAGE_DOMAINS: readonly StorageDomain[] = [
 
 const cacheInvalidatorSchema = z.object({
   invalidateReadCache: z.function(),
+});
+
+const externalCacheControllerSchema = z.object({
+  setExternallyCachedDomains: z.function(),
 });
 
 const initErrorReaderSchema = z.object({
@@ -654,6 +659,14 @@ function withOptionalInitErrorReader(
  */
 function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
   releaseStorageEventBridge();
+  const parsedCacheController = externalCacheControllerSchema.safeParse(inner);
+  if (parsedCacheController.success) {
+    Reflect.apply(
+      parsedCacheController.data.setExternallyCachedDomains,
+      inner,
+      [STORAGE_READ_CACHED_DOMAINS],
+    );
+  }
   const parsedInvalidator = cacheInvalidatorSchema.safeParse(inner);
   if (parsedInvalidator.success) {
     const invalidate = parsedInvalidator.data.invalidateReadCache;

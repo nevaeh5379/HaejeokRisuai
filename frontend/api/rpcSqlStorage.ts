@@ -204,6 +204,42 @@ export class RpcSqlStorage implements ISqlStorage {
   }
 
   /**
+   * Disables internal read-cache storage for domains already cached by an
+   * outer storage facade (such as `StorageReadCacheContext`) so values are
+   * never retained twice in memory while keeping RPC batching and in-flight
+   * deduplication active.
+   * 상위 저장소 파사드(`StorageReadCacheContext` 등)가 이미 캐시하는 도메인에
+   * 대해 내부 읽기 캐시 저장을 비활성화하여 RPC 배치와 진행 중 중복 제거는
+   * 유지하면서 메모리에 값이 이중 보관되지 않도록 함.
+   *
+   * @param domains - Root domain names owned by the outer cache. 상위 캐시가 담당하는 루트 도메인 이름 집합.
+   */
+  setExternallyCachedDomains(domains: ReadonlySet<string>): void {
+    this.coalescer.setUncachedDomains(domains);
+    this.recordReader.setUncachedDomains(domains);
+    this.settingReader.setCachingEnabled(!domains.has("setting"));
+  }
+
+  /**
+   * Returns current entry counts across the RPC client's internal read caches.
+   * RPC 클라이언트 내부 읽기 캐시들의 현재 항목 수를 반환함.
+   *
+   * @returns Entry counts for coalescer, record field, and setting caches.
+   * 코얼레서, 레코드 필드, 설정 캐시의 항목 수.
+   */
+  getInternalCacheEntryCounts(): {
+    coalescer: number;
+    recordFields: number;
+    settings: number;
+  } {
+    return {
+      coalescer: this.coalescer.getCachedEntryCount(),
+      recordFields: this.recordReader.getCachedEntryCount(),
+      settings: this.settingReader.getCachedEntryCount(),
+    };
+  }
+
+  /**
    * Invalidates short-lived read coalescing entries for a storage domain (or all domains when omitted).
    * When `domain` is `"setting"` and `changedKey` is provided, only that setting key is evicted
    * so unrelated cached settings remain warm.

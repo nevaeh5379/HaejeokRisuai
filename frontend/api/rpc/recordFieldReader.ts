@@ -86,6 +86,7 @@ export class RecordFieldBatchReader {
   private readonly recordFieldCache = new Map<string, RecordFieldCacheEntry>();
   private readonly pendingRecordReads = new Map<string, PendingRecordBatch>();
   private readonly inFlightBatches = new Map<string, Set<InFlightRecordBatch>>();
+  private uncachedDomains: ReadonlySet<string> = new Set();
   private recordBatchScheduled = false;
   private readonly readRecord: RecordRead;
 
@@ -128,6 +129,34 @@ export class RecordFieldBatchReader {
       return this.enqueueMissing(plan);
     }
     return this.joinInFlightAndMissing(plan, inFlightMatch);
+  }
+
+  /**
+   * Marks domains whose field caching is handled by an outer layer so this
+   * reader skips retaining duplicate field entries while preserving microtask
+   * batching and in-flight deduplication.
+   * 상위 계층이 필드 캐싱을 담당하는 도메인을 지정해, 마이크로태스크 배치와
+   * 진행 중 중복 제거는 유지하면서 중복 필드 캐시 보관을 건너뛰도록 설정함.
+   *
+   * @param domains - Root domain names owned by an outer cache. 상위 캐시가 담당하는 루트 도메인 이름 집합.
+   */
+  setUncachedDomains(domains: ReadonlySet<string>): void {
+    this.uncachedDomains = new Set(domains);
+    for (const [key, entry] of this.recordFieldCache) {
+      if (this.uncachedDomains.has(entry.domainRoot)) {
+        this.recordFieldCache.delete(key);
+      }
+    }
+  }
+
+  /**
+   * Returns the number of cached record field entries currently retained.
+   * 현재 보관 중인 캐시된 레코드 필드 항목 수를 반환함.
+   *
+   * @returns Cached record entry count. 캐시된 레코드 항목 수.
+   */
+  getCachedEntryCount(): number {
+    return this.recordFieldCache.size;
   }
 
   /**
@@ -502,6 +531,7 @@ export class RecordFieldBatchReader {
     mergedFields: string[],
     record: JsonObject,
   ): void {
+    if (this.uncachedDomains.has(domain)) return;
     const entry = this.touchCacheEntry(cacheKey, domain);
     for (const key of mergedFields) {
       entry.fields.set(key, key in record ? record[key] : undefined);

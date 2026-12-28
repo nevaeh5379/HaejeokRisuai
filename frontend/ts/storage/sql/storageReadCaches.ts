@@ -34,6 +34,23 @@ import { onStorageChanged } from "./storageEvents.svelte";
 type CachedFieldMap = JsonObject;
 
 /**
+ * Storage root domains whose reads are cached by `StorageReadCacheContext`.
+ * When wrapping an `RpcSqlStorage`, these domains are marked externally cached
+ * so the RPC client does not retain a duplicate copy in memory.
+ * `StorageReadCacheContext`가 읽기를 캐시하는 저장소 루트 도메인 집합.
+ * `RpcSqlStorage`를 감쌀 때 이 도메인들을 외부 캐시 대상으로 지정하여 RPC
+ * 클라이언트가 메모리에 중복 사본을 보관하지 않도록 함.
+ */
+export const STORAGE_READ_CACHED_DOMAINS: ReadonlySet<string> = new Set([
+  "setting",
+  "preset",
+  "persona",
+  "character",
+  "chat",
+  "module",
+]);
+
+/**
  * Converts a projected record into a plain key/value field map for caching.
  * 캐싱을 위해 투영된 레코드를 일반 키/값 필드 맵으로 변환함.
  *
@@ -94,6 +111,7 @@ class StorageReadCacheContext {
   private readonly settingReader: SettingBatchReader;
   private readonly presetFieldCache: TypedRecordFieldCache<PresetFields>;
   private readonly characterFieldCache: TypedRecordFieldCache<CharacterFields>;
+  private readonly chatFieldCache: TypedRecordFieldCache<ChatFields>;
   private readonly presetActiveCache = new SqlReadCache<string, string | null>({
     maxEntries: 1,
   });
@@ -110,9 +128,6 @@ class StorageReadCacheContext {
     string,
     SqlCharacterListItem[]
   >({ maxEntries: 8 });
-  private readonly chatReadCache = new SqlReadCache<string, CachedFieldMap>({
-    maxEntries: 32,
-  });
   private readonly chatCountCache = new SqlReadCache<string, number>({
     maxEntries: 8,
   });
@@ -160,6 +175,11 @@ class StorageReadCacheContext {
       maxEntries: 32,
       createBase: characterFieldsBase,
       loadFields: (id, keys) => this.source.character.read(id, ...keys),
+    });
+    this.chatFieldCache = new TypedRecordFieldCache<ChatFields>({
+      maxEntries: 32,
+      createBase: chatFieldsBase,
+      loadFields: (id, keys) => this.source.chat.read(id, ...keys),
     });
     this.subscribeInvalidation();
   }
@@ -235,12 +255,12 @@ class StorageReadCacheContext {
         this.characterListCache.clear();
       }),
       onStorageChanged("chat", () => {
-        this.chatReadCache.clear();
+        this.chatFieldCache.clear();
         this.chatCountCache.clear();
         this.chatListCache.clear();
       }),
       onStorageChanged("branch", () => {
-        this.chatReadCache.clear();
+        this.chatFieldCache.clear();
         this.chatListCache.clear();
       }),
       onStorageChanged("message", () => {
@@ -272,12 +292,12 @@ class StorageReadCacheContext {
     this.settingReader.clearAll();
     this.presetFieldCache.clear();
     this.characterFieldCache.clear();
+    this.chatFieldCache.clear();
     this.presetActiveCache.clear();
     this.personaActiveCache.clear();
     this.personaReadCache.clear();
     this.characterCountCache.clear();
     this.characterListCache.clear();
-    this.chatReadCache.clear();
     this.chatCountCache.clear();
     this.chatListCache.clear();
     this.moduleReadCache.clear();
@@ -460,7 +480,7 @@ class StorageReadCacheContext {
       new Chat(
         id,
         <K extends keyof ChatFields>(...keys: [K, ...K[]]) =>
-          this.readChat(chat, id, ...keys),
+          this.readChat(id, ...keys),
         (patch) => chat.update(id, patch),
       );
     return {
@@ -475,7 +495,7 @@ class StorageReadCacheContext {
         return wrapRef(created.id);
       },
       read: <K extends keyof ChatFields>(id: string, ...keys: [K, ...K[]]) =>
-        this.readChat(chat, id, ...keys),
+        this.readChat(id, ...keys),
       count: (characterId) =>
         this.chatCountCache.get(characterId, {
           tags: [`chat:count:${characterId}`],
@@ -492,17 +512,11 @@ class StorageReadCacheContext {
     };
   }
 
-  private async readChat<K extends keyof ChatFields>(
-    chat: ISqlStorage["chat"],
+  private readChat<K extends keyof ChatFields>(
     id: string,
     ...keys: [K, ...K[]]
   ): Promise<Pick<ChatFields, K>> {
-    const cacheKey = fieldsCacheKey(id, keys);
-    const fields = await this.chatReadCache.get(cacheKey, {
-      tags: [`chat:${id}`],
-      load: async () => toFieldMap(await chat.read(id, ...keys)),
-    });
-    return projectCachedFields(chatFieldsBase(), keys, fields);
+    return this.chatFieldCache.read(id, keys);
   }
 
   private wrapModule(module: ISqlStorage["module"]): ISqlStorage["module"] {
