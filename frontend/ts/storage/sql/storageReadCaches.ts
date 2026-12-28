@@ -44,25 +44,110 @@ const MAX_CACHED_PLUGIN_STORAGE_CHARS = 32 * 1024;
  * @param value - Value loaded from `pluginCustomStorage.get`. 조회된 플러그인 저장소 값.
  * @returns True when the value should be cached. 캐시해도 안전하면 true.
  */
-function shouldCachePluginStorageValue(
-  value: PluginStorageValue | undefined,
-): boolean {
+/**
+ * Estimates the byte cost of a single primitive or binary leaf without
+ * serializing the whole value.
+ * 전체 값을 직렬화하지 않고 단일 원시 값 또는 바이너리 리프의 바이트 크기를 추정함.
+ *
+ * @param value - Candidate leaf value. 후보 리프 값.
+ * @returns Estimated size in bytes, or null when `value` is a container object.
+ * 추정 바이트 크기, 컨테이너 객체이면 null.
+ */
+function measureLeafSize(value: unknown): number | null {
   if (
     value === undefined ||
     value === null ||
     typeof value === "boolean" ||
     typeof value === "number"
   ) {
-    return true;
+    return 8;
   }
-  if (typeof value === "string") {
-    return value.length <= MAX_CACHED_PLUGIN_STORAGE_CHARS;
+  if (typeof value === "string") return value.length;
+  if (value instanceof ArrayBuffer) return value.byteLength;
+  if (ArrayBuffer.isView(value)) return value.byteLength;
+  return null;
+}
+
+/**
+ * Pushes child values of an array or plain object onto the traversal stack
+ * and returns the structural overhead added by this container.
+ * 배열 또는 일반 객체의 하위 값을 순회 스택에 추가하고 이 컨테이너가 더하는
+ * 구조 오버헤드를 반환함.
+ *
+ * @param container - Array or plain object container. 배열 또는 일반 객체 컨테이너.
+ * @param stack - Explicit traversal stack. 명시적 순회 스택.
+ * @returns Estimated structural byte overhead. 추정 구조 바이트 오버헤드.
+ */
+function enqueueContainerChildren(
+  container: object,
+  stack: Array<PluginStorageValue | undefined>,
+): number {
+  if (Array.isArray(container)) {
+    for (let i = container.length - 1; i >= 0; i -= 1) {
+      stack.push(container[i]);
+    }
+    return container.length * 2 + 2;
   }
-  try {
-    return JSON.stringify(value).length <= MAX_CACHED_PLUGIN_STORAGE_CHARS;
-  } catch {
-    return false;
+  let overhead = 2;
+  for (const [key, child] of Object.entries(container)) {
+    overhead += key.length + 4;
+    stack.push(child);
   }
+  return overhead;
+}
+
+/**
+ * Computes one traversal step for the bounded plugin storage size estimator.
+ * 상한 기반 플러그인 저장소 크기 추정기의 단일 순회 단계를 계산함.
+ *
+ * @param current - Popped candidate value. 꺼낸 후보 값.
+ * @param visited - Seen object references for cycle detection. 순환 참조 감지용 방문 집합.
+ * @param stack - Explicit traversal stack. 명시적 순회 스택.
+ * @returns Byte increment for this step, or null to reject caching. 이 단계의 바이트 증가량, 캐시 불가 시 null.
+ */
+function measureTraversalStep(
+  current: PluginStorageValue | undefined,
+  visited: Set<object>,
+  stack: Array<PluginStorageValue | undefined>,
+): number | null {
+  const leafSize = measureLeafSize(current);
+  if (leafSize !== null) return leafSize;
+  if (typeof current !== "object" || current === null || visited.has(current)) {
+    return null;
+  }
+  visited.add(current);
+  return enqueueContainerChildren(current, stack);
+}
+
+/**
+ * Checks whether a plugin custom storage value fits within the cache size cap
+ * using a short-circuiting iterative estimator that stops immediately once
+ * `MAX_CACHED_PLUGIN_STORAGE_CHARS` is exceeded (avoiding full `JSON.stringify`
+ * allocations on multi-megabyte payloads on 4GB Android devices).
+ * `MAX_CACHED_PLUGIN_STORAGE_CHARS`를 초과하는 즉시 중단하는 단락 반복 추정기를
+ * 사용해 플러그인 사용자 저장소 값이 캐시 크기 상한 이내인지 확인함
+ * (4GB Android 기기에서 수 MB 페이로드의 전체 `JSON.stringify` 할당을 방지함).
+ *
+ * @param value - Candidate value to cache. 캐시 후보 값.
+ * @returns True when the value should be cached. 캐시해도 안전하면 true.
+ */
+function shouldCachePluginStorageValue(
+  value: PluginStorageValue | undefined,
+): boolean {
+  const leafSize = measureLeafSize(value);
+  if (leafSize !== null) return leafSize <= MAX_CACHED_PLUGIN_STORAGE_CHARS;
+
+  const stack: Array<PluginStorageValue | undefined> = [value];
+  const visited = new Set<object>();
+  let total = 0;
+
+  while (stack.length > 0) {
+    const stepSize = measureTraversalStep(stack.pop(), visited, stack);
+    if (stepSize === null) return false;
+    total += stepSize;
+    if (total > MAX_CACHED_PLUGIN_STORAGE_CHARS) return false;
+  }
+  return true;
 }
 
 /**

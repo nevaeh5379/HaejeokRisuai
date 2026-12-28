@@ -111,6 +111,7 @@ async function verifyPluginStorageCaching(): Promise<void> {
     expect(countTableQueries(db.sqls, "system__plugin_custom_storage")).toBe(1);
 
     // Oversized values bypass the cache to protect 4GB Android RAM budgets.
+    // 4GB Android RAM 예산을 보호하기 위해 대용량 값은 캐시를 우회함.
     db.sqls.length = 0;
     expect(await sql.pluginCustomStorage.get("oversized")).toHaveLength(
       40 * 1024,
@@ -120,7 +121,18 @@ async function verifyPluginStorageCaching(): Promise<void> {
     );
     expect(countTableQueries(db.sqls, "system__plugin_custom_storage")).toBe(2);
 
+    // Oversized nested objects also bypass the cache without serializing the full payload.
+    // 대용량 중첩 객체 역시 전체 직렬화 없이 캐시를 우회함.
+    await sql.pluginCustomStorage.set("oversized_obj", {
+      blob: "y".repeat(40 * 1024),
+    });
+    db.sqls.length = 0;
+    expect(await sql.pluginCustomStorage.get("oversized_obj")).toBeDefined();
+    expect(await sql.pluginCustomStorage.get("oversized_obj")).toBeDefined();
+    expect(countTableQueries(db.sqls, "system__plugin_custom_storage")).toBe(2);
+
     // Mutations invalidate cached pluginCustomStorage reads immediately.
+    // 쓰기 변경 시 캐시된 pluginCustomStorage 읽기가 즉시 무효화됨.
     await sql.pluginCustomStorage.set("provider_cfg", { model: "gpt-next" });
     db.sqls.length = 0;
     expect(await sql.pluginCustomStorage.get("provider_cfg")).toEqual({
@@ -162,12 +174,15 @@ async function verifyBatchedPluginDatabaseView(): Promise<void> {
     expect(view.pluginCustomStorage?.api_key_alias).toBe("my-provider");
 
     // Preset active + single batched preset.read (not 8 separate preset reads).
+    // 활성 프리셋 조회 + 단일 일괄 preset.read(프리셋 개별 조회 8회가 아님).
     expect(countTableQueries(db.sqls, "system__bot_presets")).toBeLessThanOrEqual(
       2,
     );
     // Batched setting.getMany + active pointers (not 10 separate setting reads).
+    // 일괄 setting.getMany + 활성 포인터 조회(설정 개별 조회 10회가 아님).
     expect(countTableQueries(db.sqls, "system__settings")).toBeLessThanOrEqual(4);
     // Single pass over pluginCustomStorage (count + keys + 1 get = 3, not 2x).
+    // pluginCustomStorage 단일 순회(count + keys + get 1회 = 3회, 2배 중복 없음).
     expect(countTableQueries(db.sqls, "system__plugin_custom_storage")).toBe(3);
   } finally {
     await closeTracedDb(db);
