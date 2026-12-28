@@ -311,36 +311,36 @@ async function setupRuntime(
   const selectedChaId = activeSelection.chaId ?? undefined;
   const selectedChatId = activeSelection.chatId ?? undefined;
   const sql = await getSqlStorage();
-  const selectedChatModules =
-    arg.preloadedModules !== undefined
-      ? undefined
-      : await loadSelectedChatModules(sql, selectedChatId);
   const baseTarget = resolveTargetBase(
     char,
     arg,
     selectedChaId,
     selectedChatId,
   );
-  const targetCharacter =
+  const [selectedChatModules, targetCharacter] =
     arg.preloadedModules !== undefined
-      ? undefined
-      : await loadTargetCharacter(sql, baseTarget, selectedChaId);
+      ? [undefined, undefined]
+      : await Promise.all([
+          loadSelectedChatModules(sql, selectedChatId),
+          loadTargetCharacter(sql, baseTarget, selectedChaId),
+        ]);
   const triggers = await loadAllTriggers(
     char,
     targetCharacter,
     selectedChatModules,
     arg.preloadedModules,
   );
-  const enableModuleSubModel =
-    (await sql.setting.get("enableModuleSubModel")) ?? false;
-  const templateDefaultVariables = await loadPresetTemplateVariables(sql);
+  if (triggers.length === 0) return null;
+  const [enableModuleSubModel, templateDefaultVariables] = await Promise.all([
+    sql.setting.get("enableModuleSubModel"),
+    loadPresetTemplateVariables(sql),
+  ]);
   const defaultVariables = parseKeyValue(char.defaultVariables ?? "").concat(
     parseKeyValue(templateDefaultVariables),
   );
   const chat: TriggerChat = arg.displayMode
     ? arg.chat
     : safeStructuredClone(arg.chat);
-  if (triggers.length === 0) return null;
   const target = baseTarget
     ? {
         ...baseTarget,
@@ -358,7 +358,7 @@ async function setupRuntime(
     target,
     chat,
     defaultVariables,
-    enableModuleSubModel,
+    enableModuleSubModel: enableModuleSubModel ?? false,
   };
 }
 

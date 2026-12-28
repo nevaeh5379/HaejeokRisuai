@@ -16,6 +16,7 @@ import { downloadFile } from "src/ts/core/globalApi.svelte";
 import { sleep } from "src/ts/util/util";
 import * as m from "src/paraglide/messages";
 import { v4 } from "uuid";
+import isEqual from "lodash/isEqual";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
@@ -221,14 +222,15 @@ async function processCharacterInput(
     target: executionTarget,
   });
   if (triggerResult) {
-    const previousIds = collectMessageIds(options.currentChat);
     const replacedMessages = triggerResult.chat.message;
-    await commitChatMessages(
-      options.activeChat.id,
-      replacedMessages,
-      previousIds,
-    );
-    options.refreshMessages();
+    if (!isEqual(options.currentChat, replacedMessages)) {
+      await commitChatMessages(
+        options.activeChat.id,
+        replacedMessages,
+        collectMessageIds(options.currentChat),
+      );
+      options.refreshMessages();
+    }
     const chatPatch = diffChatUpdate(beforeChat, triggerResult.chat);
     if (chatPatch) {
       void updateActiveChat(chatPatch);

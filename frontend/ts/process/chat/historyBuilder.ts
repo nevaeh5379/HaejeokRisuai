@@ -203,6 +203,7 @@ interface AssetPromptInput {
 }
 
 async function resolveAssetPrompts(input: AssetPromptInput) {
+  if (!/\{\{asset_?prompt::/iu.test(input.content)) return input.content;
   const assetPromises: Promise<void>[] = [];
   const moduleAssets = await getModuleAssets(
     input.moduleRoom,
