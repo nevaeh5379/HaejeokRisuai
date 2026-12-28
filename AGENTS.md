@@ -52,6 +52,16 @@ Please analyze the ISqlStorage structure before starting your work. In most case
 
 The detailedLoaded variable no longer exists.
 
+## Naming Discipline
+- **Avoid vague `resolve*` names**: Do not name functions or methods `resolve*` as a generic catch-all. Use explicit, descriptive names that immediately convey what the function does (e.g., `read*`, `load*`, `build*`, `select*`, `partition*`, `normalize*`).
+- **Prefer concise, intuitive names**: Avoid redundant implementation-detail prefixes when a simpler name is clearer (e.g., `DBCache` instead of `SqlReadCache` when `read` is not a meaningful distinction).
+
+## Caching & Invalidation Architecture
+- **Single unified cache layer, zero double caching**: Keep client-side SQL storage caching in a single unified `DBCache` layer (`frontend/ts/storage/sql/dbCache.ts`, `frontend/ts/storage/sql/storageReadCaches.ts`). Never stack a second cache layer underneath it (such as TTL or field caches inside `RpcSqlStorage` or RPC transport)—keep transport layers cache-free.
+- **Platform-uniform caching**: Apply the exact same caching architecture across all platforms (Tauri, Web, Node, Android). Do not introduce platform-divergent cache layers that increase complexity and cause platform-only bugs.
+- **Keep cache abstractions simple**: Do not split caching into separate bespoke cache classes per shape (record field cache, setting cache, single-item cache, list cache) when `DBCache` can handle them uniformly.
+- **No special-casing individual fields**: Never hardcode bypasses for a single field (e.g., `if (changedKey === "lastInteraction") return;`). Use generic field-key invalidation (`notifyDomainKeysChanged`) and have each cache declare the exact set of field keys it actually depends on.
+
 # Type Safety & Validation Discipline
 
 All runtime schema validation must be unified on **`zod`** (`import { z } from "zod"`). Do not use `valibot`.
@@ -72,6 +82,8 @@ All runtime schema validation must be unified on **`zod`** (`import { z } from "
 ## Forbidden Type-Bypass Tricks
 Never use workarounds that silence ESLint/TypeScript while providing no real type safety:
 - **No `z.custom<T>(...)` / `v.custom<T>(...)` rubber-stamps** (e.g., `z.custom<T>(() => true)`, `z.custom<T>(isJsonObject)`, `z.custom<T>(isString)`).
+- **No generic untyped JSON catch-all types or helpers**: Do not introduce or use `JsonValue`, `JsonObject`, `parseJsonValue`, `parseJsonObject`, or `asEntries`-style untyped converters to sidestep defining concrete domain schemas.
+- **No `z.unknown()` structural bypasses**: Do not use `z.tuple([z.unknown(), z.unknown()])`, `z.array(z.unknown())`, or `z.record(z.string(), z.unknown())` to rubber-stamp untyped payloads through Zod; define concrete domain schemas instead.
 - **No `Object.assign([], [x])[0]`** or other `Object.assign` / `Object.create` / `Object.defineProperty` / `Reflect.get` / `Reflect.set` tricks to smuggle `any`.
 - **No unchecked overload casts** (`function cast<T>(value: unknown): T; function cast(value: unknown): unknown { return value; }`).
 - **No disguised `unknown` unions** that enumerate all JavaScript types (`string | number | boolean | bigint | symbol | function | object | null | undefined`) with a catch-all `typeof` switch.
