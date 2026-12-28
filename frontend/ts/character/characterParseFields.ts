@@ -119,6 +119,7 @@ export async function readCharacterParseFields(
 ): Promise<CharacterParseFields | null> {
   return characterParseCache.get(chaId, {
     tags: [`character:${chaId}`],
+    shouldCache: (value) => value !== null,
     load: async () => {
       const sql = storage ?? (await getSqlStorage());
       try {

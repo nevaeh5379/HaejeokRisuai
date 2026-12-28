@@ -255,6 +255,7 @@ class DBCacheStorageContext {
       }),
       onStorageChanged("message", () => {
         this.cache.invalidateTag("chat:list");
+        this.cache.invalidateTag("chat:field:lastDate");
         this.clearMessageCache();
       }),
       onStorageChanged("module", () => {
