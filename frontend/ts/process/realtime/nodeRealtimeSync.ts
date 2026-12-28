@@ -123,6 +123,7 @@ async function pruneInvalidChatTabs(): Promise<void> {
 }
 
 async function applyFullResync(storage: ISqlStorage): Promise<void> {
+  notifyStorageChanged("pluginCustomStorage");
   const selectedCharacterId = activeSelection.chaId;
   const selectedChatId = activeSelection.chatId;
   const startup = await loadInitialData(storage);

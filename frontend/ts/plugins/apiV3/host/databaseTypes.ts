@@ -1,32 +1,54 @@
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
+import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { PluginStorageRecord } from "@risuai/protocol/domain/pluginTypes.ts";
 
-export const allowedDbKeys = [
+export const COLLECTION_DATABASE_KEYS = [
   "characters",
   "modules",
-  "enabledModules",
-  "moduleIntergration",
-  "pluginV2",
-  "personas",
   "plugins",
-  "pluginCustomStorage",
+] as const satisfies readonly (keyof Database)[];
+
+export const PRESET_DATABASE_KEYS = [
+  "moduleIntergration",
   "temperature",
-  "askRemoval",
   "maxContext",
   "maxResponse",
   "frequencyPenalty",
   "PresensePenalty",
+  "seperateModelsForAxModels",
+  "seperateModels",
+] as const satisfies readonly (keyof PresetFields & keyof Database)[];
+
+export const SETTING_DATABASE_KEYS = [
+  "pluginV2",
+  "askRemoval",
   "theme",
   "textTheme",
   "lineHeight",
-  "seperateModelsForAxModels",
-  "seperateModels",
   "customCSS",
   "guiHTML",
   "colorSchemeName",
-  "selectedPersona",
   "characterOrder",
+] as const satisfies readonly (keyof SettingFields & keyof Database)[];
+
+export const SPECIAL_DATABASE_KEYS = [
+  "personas",
+  "selectedPersona",
+  "pluginCustomStorage",
 ] as const satisfies readonly (keyof Database)[];
+
+export const allowedDbKeys = [
+  ...COLLECTION_DATABASE_KEYS,
+  "enabledModules",
+  ...PRESET_DATABASE_KEYS,
+  ...SETTING_DATABASE_KEYS,
+  ...SPECIAL_DATABASE_KEYS,
+] as const satisfies readonly (keyof Database)[];
+
+export type PresetDatabaseKey = (typeof PRESET_DATABASE_KEYS)[number];
+export type SettingDatabaseKey = (typeof SETTING_DATABASE_KEYS)[number];
+export type SpecialDatabaseKey = (typeof SPECIAL_DATABASE_KEYS)[number];
 
 export type PluginDatabaseKey = (typeof allowedDbKeys)[number];
 export type PluginDatabaseFields = Omit<
