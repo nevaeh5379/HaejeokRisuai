@@ -718,38 +718,73 @@ export class ChatTokenizer {
   }
 
   /**
+   * Reads vision and inlay accounting settings from SQL storage.
+   * SQL 저장소에서 비전 및 인레이 토큰 계산 설정을 읽어옴.
+   *
+   * @returns Current inlay image support flag and vision quality.
+   * 현재 인레이 이미지 지원 여부와 비전 품질 설정.
+   */
+  private async readAccountingBase(): Promise<CachedAccountingBase> {
+    const sql = await getSqlStorage();
+    const [visionQuality, inlaySupported] = await Promise.all([
+      sql.setting.get("gptVisionQuality"),
+      supportsInlayImage(),
+    ]);
+    return {
+      supportsInlayImage: inlaySupported,
+      visionQuality: visionQuality ?? "",
+    };
+  }
+
+  /**
    * Loads and memoizes vision and inlay accounting settings for this tokenizer
-   * instance.
-   * 이 토크나이저 인스턴스 동안 비전 및 인레이 토큰 계산 설정을 불러와 메모이제이션함.
+   * instance, clearing the memoized promise if loading fails so retries can
+   * recover.
+   * 이 토크나이저 인스턴스 동안 비전 및 인레이 토큰 계산 설정을 불러와
+   * 메모이제이션하며, 로딩이 실패하면 재시도가 복구될 수 있도록 메모이제이션된
+   * 프로미스를 초기화함.
    *
    * @returns Memoized inlay image support flag and vision quality.
    * 메모이제이션된 인레이 이미지 지원 여부와 비전 품질 설정.
    */
   private loadAccountingBase(): Promise<CachedAccountingBase> {
     if (!this.accountingBasePromise) {
-      this.accountingBasePromise = (async () => {
-        const sql = await getSqlStorage();
-        const [visionQuality, inlaySupported] = await Promise.all([
-          sql.setting.get("gptVisionQuality"),
-          supportsInlayImage(),
-        ]);
-        return {
-          supportsInlayImage: inlaySupported,
-          visionQuality: visionQuality ?? "",
-        };
-      })();
+      const pending = this.readAccountingBase().then(
+        (value) => value,
+        (error: unknown) => {
+          if (this.accountingBasePromise === pending) {
+            this.accountingBasePromise = null;
+          }
+          throw error;
+        },
+      );
+      this.accountingBasePromise = pending;
     }
     return this.accountingBasePromise;
   }
 
   /**
-   * Loads and memoizes tokenizer context settings for this tokenizer instance.
-   * 이 토크나이저 인스턴스 동안 토크나이저 컨텍스트 설정을 불러와 메모이제이션함.
+   * Loads and memoizes tokenizer context settings for this tokenizer instance,
+   * clearing the memoized promise on rejection so transient errors do not
+   * poison later calls.
+   * 이 토크나이저 인스턴스 동안 토크나이저 컨텍스트 설정을 불러와
+   * 메모이제이션하며, 실패 시 이후 호출이 오염되지 않도록 프로미스를 초기화함.
    *
    * @returns Memoized tokenizer context. 메모이제이션된 토크나이저 컨텍스트.
    */
   private loadTokenizerContext(): Promise<TokenizerContext> {
-    this.tokenizerContextPromise ??= readTokenizerContext();
+    if (!this.tokenizerContextPromise) {
+      const pending = readTokenizerContext().then(
+        (value) => value,
+        (error: unknown) => {
+          if (this.tokenizerContextPromise === pending) {
+            this.tokenizerContextPromise = null;
+          }
+          throw error;
+        },
+      );
+      this.tokenizerContextPromise = pending;
+    }
     return this.tokenizerContextPromise;
   }
 

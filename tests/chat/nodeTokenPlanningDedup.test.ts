@@ -23,7 +23,10 @@ vi.mock("src/ts/core/platform", async (importOriginal) => {
 
 import { forageStorage } from "src/ts/core/globalApi.svelte";
 import { NodeStorage } from "src/ts/storage/files/nodeStorage";
-import { setSqlStorageForTesting } from "src/ts/storage/sql/sqlStorageFactory";
+import {
+  getSqlStorage,
+  setSqlStorageForTesting,
+} from "src/ts/storage/sql/sqlStorageFactory";
 import { SessionTokenCountCache } from "src/ts/tokenizer/sessionTokenCountCache";
 import { ChatTokenizer } from "src/ts/tokenizer/tokenizer";
 import { tryCreateNodeChatGenerationPlan } from "src/ts/process/chat/nodePlanner";
@@ -237,6 +240,87 @@ async function verifyColdRemotePlanning(): Promise<void> {
   }
 }
 
+/**
+ * Verifies overlapping concurrent `SessionTokenCountCache.countTexts` calls
+ * share in-flight promises and never duplicate uncached loads.
+ * 동시에 겹치는 `SessionTokenCountCache.countTexts` 호출이 진행 중인 프로미스를
+ * 공유하며 미캐시 로딩을 중복 실행하지 않는지 검증함.
+ */
+async function verifyConcurrentCacheDedup(): Promise<void> {
+  const cache = new SessionTokenCountCache();
+  const batches: string[][] = [];
+  const gates: Array<() => void> = [];
+
+  const loader = (uniqueTexts: string[]): Promise<number[]> => {
+    batches.push([...uniqueTexts]);
+    return new Promise((resolve) => {
+      gates.push(() => resolve(uniqueTexts.map((text) => text.length)));
+    });
+  };
+
+  const firstCall = cache.countTexts(["alpha", "beta", "alpha"], loader);
+  const secondCall = cache.countTexts(["beta", "gamma", "beta"], loader);
+
+  expect(batches).toEqual([["alpha", "beta"], ["gamma"]]);
+  for (const release of gates) {
+    release();
+  }
+
+  expect(await Promise.all([firstCall, secondCall])).toEqual([
+    [5, 4, 5],
+    [4, 5, 4],
+  ]);
+  expect(await cache.countTexts(["alpha", "beta", "gamma"], loader)).toEqual([
+    5, 4, 5,
+  ]);
+  expect(batches).toHaveLength(2);
+}
+
+/**
+ * Verifies `ChatTokenizer` clears memoized loader promises on rejection so
+ * subsequent retries recover cleanly.
+ * `ChatTokenizer`의 메모이제이션 로더가 실패 시 프로미스를 초기화하여 이후
+ * 재시도가 정상 복구되는지 검증함.
+ */
+async function verifyTokenizerLoaderRecovery(): Promise<void> {
+  attachNodePlannerSpy("retry-gen-id");
+  const sql = await getSqlStorage();
+  const tokenizer = new ChatTokenizer(3, "name");
+
+  const originalSettingGet = sql.setting.get.bind(sql.setting);
+  let accountingFailedOnce = false;
+  vi.spyOn(sql.setting, "get").mockImplementation(async (key) => {
+    if (key === "gptVisionQuality" && !accountingFailedOnce) {
+      accountingFailedOnce = true;
+      throw new Error("transient setting read failure");
+    }
+    return originalSettingGet(key);
+  });
+
+  await expect(tokenizer.getTokenAccountingOptions(false)).rejects.toThrow(
+    "transient setting read failure",
+  );
+  const accounting = await tokenizer.getTokenAccountingOptions(false);
+  expect(accounting.visionQuality).toBe("low");
+
+  const originalPresetActiveGet = sql.preset.active.get.bind(sql.preset.active);
+  let contextFailedOnce = false;
+  vi.spyOn(sql.preset.active, "get").mockImplementation(async () => {
+    if (!contextFailedOnce) {
+      contextFailedOnce = true;
+      throw new Error("transient preset read failure");
+    }
+    return originalPresetActiveGet();
+  });
+
+  await expect(
+    tokenizer.tokenizeChats([{ role: "user", content: "Retry prompt" }]),
+  ).rejects.toThrow("transient preset read failure");
+  expect(
+    await tokenizer.tokenizeChats([{ role: "user", content: "Retry prompt" }]),
+  ).toBeGreaterThan(0);
+}
+
 describe("SessionTokenCountCache", () => {
   test("deduplicates repeated strings within a batch and across subsequent calls", async () => {
     const cache = new SessionTokenCountCache();
@@ -271,6 +355,26 @@ describe("SessionTokenCountCache", () => {
     await cache.countTexts(["cached line"], async () => [3]);
     expect(cache.hasCachedOverlap(["other", "cached line"])).toBe(true);
     expect(cache.hasCachedOverlap(["other", "another"])).toBe(false);
+  });
+
+  test("deduplicates overlapping texts across concurrent in-flight loads", async () => {
+    await verifyConcurrentCacheDedup();
+  });
+
+  test("clears in-flight state on rejection so subsequent calls retry cleanly", async () => {
+    const cache = new SessionTokenCountCache();
+    let attempt = 0;
+    const loader = async (uniqueTexts: string[]): Promise<number[]> => {
+      attempt += 1;
+      if (attempt === 1) throw new Error("transient tokenize failure");
+      return uniqueTexts.map((text) => text.length);
+    };
+
+    await expect(cache.countTexts(["retry-me"], loader)).rejects.toThrow(
+      "transient tokenize failure",
+    );
+    expect(await cache.countTexts(["retry-me"], loader)).toEqual([8]);
+    expect(attempt).toBe(2);
   });
 });
 
@@ -322,6 +426,15 @@ describe("Node chat token planning deduplication", () => {
     const harness = await openTokenizerSqliteHarness();
     try {
       await verifyColdRemotePlanning();
+    } finally {
+      await harness.cleanup();
+    }
+  });
+
+  test("recovers from transient rejections in ChatTokenizer memoized loaders", async () => {
+    const harness = await openTokenizerSqliteHarness();
+    try {
+      await verifyTokenizerLoaderRecovery();
     } finally {
       await harness.cleanup();
     }
