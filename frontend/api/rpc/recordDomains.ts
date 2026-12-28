@@ -43,7 +43,11 @@ import type {
   SqlChatListItem,
 } from "../../../shared/storage/src/sqlStorageTypes.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorageContracts.ts";
-import { projectRuntimeFields } from "../../../drivers/common/fieldProjection.ts";
+import {
+  projectRuntimeFields,
+  withProperty,
+} from "../../../drivers/common/fieldProjection.ts";
+import { parseJsonObject } from "../../../shared/protocol/jsonValue.ts";
 import {
   authorNoteFieldsBase,
   characterFieldsBase,
@@ -95,7 +99,7 @@ export function createCharacterDomain(
   ): Promise<Pick<CharacterFields, K>> =>
     projectRuntimeFields(
       characterFieldsBase(),
-      await ctx.readRecordFields("character", id, keys),
+      parseJsonObject(await ctx.rpcRaw("character", "read", [id, ...keys])) ?? {},
       keys,
     );
   const character: ISqlStorage["character"] = {
@@ -169,7 +173,8 @@ export function createGroupDomain(
       id: string,
       ...keys: [K, ...K[]]
     ): Promise<Pick<GroupChatFields, K>> => {
-      const raw = await ctx.readRecordFields("group", id, keys);
+      const raw =
+        parseJsonObject(await ctx.rpcRaw("group", "read", [id, ...keys])) ?? {};
       return projectRuntimeFields(groupChatFieldsBase(), raw, keys);
     },
     readMany: async <K extends keyof GroupChatFields>(
@@ -206,7 +211,7 @@ export function createChatDomain(ctx: RpcDomainContext): ISqlStorage["chat"] {
   ): Promise<Pick<ChatFields, K>> =>
     projectRuntimeFields(
       chatFieldsBase(),
-      await ctx.readRecordFields("chat", id, keys),
+      parseJsonObject(await ctx.rpcRaw("chat", "read", [id, ...keys])) ?? {},
       keys,
     );
   const chat: ISqlStorage["chat"] = {
@@ -440,7 +445,7 @@ export function createPresetDomain(
   ): Promise<Pick<PresetFields, K>> =>
     projectRuntimeFields(
       presetFieldsBase(),
-      await ctx.readRecordFields("preset", id, keys),
+      parseJsonObject(await ctx.rpcRaw("preset", "read", [id, ...keys])) ?? {},
       keys,
     );
   const preset: ISqlStorage["preset"] = {
@@ -542,31 +547,40 @@ export function createModuleDomain(
 export function createSettingDomain(
   ctx: RpcDomainContext,
 ): ISqlStorage["setting"] {
+  const getMany = async <K extends keyof SettingFields>(
+    keys: readonly K[],
+  ): Promise<Partial<Pick<SettingFields, K>>> => {
+    if (keys.length === 0) return {};
+    const values = parseJsonObject(await ctx.rpcRaw("setting", "getMany", [keys])) ?? {};
+    let projected: Partial<Pick<SettingFields, K>> = {};
+    for (const key of keys) {
+      const name = String(key);
+      if (Object.hasOwn(values, name)) {
+        projected = withProperty(projected, name, values[name]);
+      }
+    }
+    return projected;
+  };
   return {
     get: async <K extends keyof SettingFields>(
       key: K,
     ): Promise<SettingFields[K] | undefined> => {
-      const res = await ctx.readSettingsBatched([key]);
+      const res = await getMany([key]);
       return res[key];
     },
     set: async <K extends keyof SettingFields>(
       key: K,
       value: SettingFields[K],
     ): Promise<void> => {
-      ctx.forgetSetting(key);
       await ctx.rpcVoid("setting", "set", [key, value]);
     },
     delete: async <K extends keyof SettingFields>(key: K): Promise<void> => {
-      ctx.forgetSetting(key);
       await ctx.rpcVoid("setting", "delete", [key]);
     },
     keys: async (): Promise<Array<keyof SettingFields>> => {
       const keys = await ctx.rpc("setting", "keys", stringArraySchema);
       return parseKnownSettingKeys(keys);
     },
-    getMany: <K extends keyof SettingFields>(
-      keys: readonly K[],
-    ): Promise<Partial<Pick<SettingFields, K>>> =>
-      ctx.readSettingsBatched(keys),
+    getMany,
   };
 }

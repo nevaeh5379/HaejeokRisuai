@@ -8,7 +8,7 @@ import type {
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import { SqlReadCache } from "../storage/sql/sqlReadCache";
+import { DBCache } from "../storage/sql/dbCache";
 import { onStorageChanged } from "../storage/sql/storageEvents.svelte";
 
 export const CHARACTER_PARSE_FIELD_KEYS = [
@@ -53,7 +53,7 @@ export type CharacterRuntimeFields =
   | groupChat
   | CharacterParseFields;
 
-const characterParseCache = new SqlReadCache<string, CharacterParseFields | null>({
+const characterParseCache = new DBCache<CharacterParseFields | null>({
   maxEntries: 8,
 });
 

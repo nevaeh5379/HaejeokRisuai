@@ -1,28 +1,26 @@
 import { z } from "zod";
-import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
+import type { JsonValue } from "../../../shared/protocol/json.ts";
 import protocolSettings from "../../../shared/protocol/settings.ts";
 import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
 import { asEntries } from "./wireFields.ts";
-import { parseJsonObject, parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
+import { parseJsonValue } from "../../../shared/protocol/jsonValue.ts";
 
 /** Relative HTTP path for a single storage RPC call. */
 export const RPC_SINGLE_PATH = "/api/v1/storage/rpc";
 /** Relative HTTP path for a batched storage RPC call. */
 export const RPC_BATCH_PATH = "/api/v1/storage/rpc/batch";
 
-/** Setting keys whose deferred payloads are never kept in the key cache. */
+/** Setting keys whose deferred payloads are never kept in `DBCache`. */
 export const HEAVY_SETTING_KEYS: ReadonlySet<string> = new Set<string>(
   protocolSettings.DEFERRED_SETTING_KEYS.filter(
     (key) => key !== "customTokenizer",
   ),
 );
 
-/** Maximum number of lightweight setting keys kept in the key cache. */
-export const SETTING_KEY_CACHE_MAX = 256;
-/** Maximum number of keys requested per chunked `setting.getMany` RPC. */
+/** Maximum number of keys requested per chunked `setting.getMany` call. */
 export const SETTING_BATCH_CHUNK_SIZE = 256;
 
-/** RPC method names treated as safe, cacheable reads. */
+/** RPC method names treated as safe read operations for in-flight dedup and WS fallback. */
 export const READ_RPC_METHODS: ReadonlySet<string> = new Set([
   "get",
   "getMany",
@@ -46,30 +44,6 @@ export const READ_RPC_METHODS: ReadonlySet<string> = new Set([
   "status",
 ]);
 
-/** Domains whose reads are kept in the short-lived coalescing cache. */
-export const COALESCE_DOMAINS: ReadonlySet<string> = new Set([
-  "setting",
-  "character",
-  "group",
-  "chat",
-  "preset",
-  "preset.active",
-  "persona",
-  "persona.active",
-  "module",
-  "prompt",
-]);
-
-/** Coalescing TTL for ordinary domain reads. */
-export const COALESCE_TTL_MS = 60_000;
-/** Coalescing TTL for message reads. */
-export const MESSAGE_COALESCE_TTL_MS = 5_000;
-/** Maximum number of coalesced ordinary domain entries. */
-export const COALESCE_MAX_ENTRIES = 64;
-/** Maximum number of coalesced message entries. */
-export const MESSAGE_COALESCE_MAX_ENTRIES = 4;
-/** Maximum number of per-record field cache entries. */
-export const RECORD_FIELD_CACHE_MAX = 16;
 /** Milliseconds concurrent HTTP reads wait before being flushed as one batch. */
 export const RPC_BATCH_WINDOW_MS = 8;
 /** Maximum number of calls packed into one HTTP batch request. */
@@ -105,21 +79,6 @@ export interface PendingHttpBatchItem {
   resolve: (value: unknown) => void;
   reject: (reason: unknown) => void;
 }
-
-/** Record-patch mutation scope with its record id and patch fields. */
-export interface MutationRecordScope {
-  kind: "record";
-  root: string;
-  id: string;
-  patch: JsonObject;
-}
-
-/** Cache scope to apply before a mutation RPC is sent. */
-export type MutationScope =
-  | { kind: "all" }
-  | { kind: "domain"; root: string }
-  | { kind: "setting"; key: string }
-  | MutationRecordScope;
 
 /**
  * Encodes wire arguments, replacing `undefined` with the
@@ -250,9 +209,9 @@ export function readBodyError(value: unknown): string | undefined {
 
 /**
  * Normalizes `message.list` calls with omitted or empty options to the
- * explicit `{ mode: "full" }` form so they share one coalescing cache key.
+ * explicit `{ mode: "full" }` form so concurrent requests share one in-flight key.
  * 인수가 생략되었거나 비어 있는 `message.list` 호출을 명시적인
- * `{ mode: "full" }` 형태로 정규화해 동일한 병합 캐시 키를 공유하게 한다.
+ * `{ mode: "full" }` 형태로 정규화해 동시 요청이 동일한 진행 중 키를 공유하게 한다.
  *
  * @param domain - Target storage domain. 대상 저장소 도메인.
  * @param method - Target method name. 대상 메서드 이름.
@@ -271,86 +230,8 @@ export function normalizeReadArgs(
   return needsFullMode ? [args[0], { mode: "full" }] : [...args];
 }
 
-/**
- * Checks whether a `message.list` options argument is absent or an empty
- * object.
- * `message.list` 옵션 인수가 없거나 빈 객체인지 확인한다.
- *
- * @param value - Options argument. 옵션 인수.
- * @returns True when the options carry no explicit mode. 옵션에 명시적 모드가 없으면 true.
- */
 function isEmptyMessageOptions(value: StorageRpcWireArg): boolean {
   if (value === undefined) return true;
   if (typeof value !== "object" || value === null) return false;
   return Object.keys(value).length === 0;
-}
-
-/**
- * Classifies the cache invalidation scope required before sending a mutation
- * RPC: whole-cache reset for root commits, single-key eviction for setting
- * writes, field-level eviction for record patches, and domain eviction
- * otherwise.
- * 변이 RPC 전송 전에 필요한 캐시 무효화 범주를 분류한다: 루트 커밋은 전체
- * 캐시 초기화, 설정 쓰기는 단일 키 제거, 레코드 패치는 필드 단위 제거,
- * 그 외에는 도메인 단위 제거다.
- *
- * @param domain - Target storage domain. 대상 저장소 도메인.
- * @param method - Target method name. 대상 메서드 이름.
- * @param args - Raw wire arguments. 원시 와이어 인수.
- * @returns Invalidation scope to apply. 적용할 무효화 범위.
- */
-export function classifyMutation(
-  domain: string,
-  method: string,
-  args: readonly StorageRpcWireArg[],
-): MutationScope {
-  if (domain === "root" && (method === "commit" || method === "replace")) {
-    return { kind: "all" };
-  }
-  if (
-    domain === "setting" &&
-    (method === "set" || method === "delete") &&
-    typeof args[0] === "string"
-  ) {
-    return { kind: "setting", key: args[0] };
-  }
-  const root = domain.split(".")[0];
-  const patch = readRecordPatch(domain, method, args);
-  if (patch) return { kind: "record", root, id: patch.id, patch: patch.patch };
-  return { kind: "domain", root };
-}
-
-/**
- * Detects a record patch mutation (`character`/`group`/`chat` `update` with a
- * string id and an object patch) and extracts its id and patch fields.
- * 레코드 패치 변이(문자열 id와 객체 패치를 가진 `character`/`group`/`chat` `update`)를
- * 감지해 id와 패치 필드를 추출한다.
- *
- * @param domain - Target storage domain. 대상 저장소 도메인.
- * @param method - Target method name. 대상 메서드 이름.
- * @param args - Raw wire arguments. 원시 와이어 인수.
- * @returns Patch descriptor, or null when the call is not a record patch. 패치 서술자, 레코드 패치가 아니면 null.
- */
-const RECORD_PATCH_DOMAINS: ReadonlySet<string> = new Set([
-  "character",
-  "group",
-  "chat",
-  "preset",
-]);
-
-function readRecordPatch(
-  domain: string,
-  method: string,
-  args: readonly StorageRpcWireArg[],
-): { id: string; patch: JsonObject } | null {
-  if (!RECORD_PATCH_DOMAINS.has(domain) || method !== "update") return null;
-  const id = args[0];
-  const rawPatch = args[1];
-  if (typeof id !== "string") return null;
-  if (typeof rawPatch !== "object" || rawPatch === null) return null;
-  const patch = parseJsonObject(rawPatch);
-  if (!patch || Object.keys(patch).length !== Object.keys(rawPatch).length) {
-    return null;
-  }
-  return { id, patch };
 }

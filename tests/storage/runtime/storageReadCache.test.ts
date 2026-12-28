@@ -12,6 +12,7 @@ import {
   getSqlStorage,
   setSqlStorageForTesting,
 } from "src/ts/storage/sql/sqlStorageFactory";
+import { notifyDomainKeyChanged } from "src/ts/storage/sql/storageEvents.svelte";
 
 interface QueryTrace {
   sqls: string[];
@@ -173,16 +174,16 @@ async function conversationCacheScenario(
   expect(countQueries(trace, "character__characters")).toBe(1);
   await sql.character.update(char.id, { name: "Updated Hero" });
   resetTrace(trace);
-  expect((await sql.character.read(char.id, "name")).name).toBe("Updated Hero");
-  expect(countQueries(trace, "character__characters")).toBe(1);
+  expect((await sql.character.read(char.id, "name", "image")).name).toBe("Updated Hero");
+  expect(countQueries(trace, "character__characters")).toBe(0);
   resetTrace(trace);
   expect((await sql.chat.read(chat.id, "name", "modules")).name).toBe("Cache Chat");
   expect((await sql.chat.read(chat.id, "name", "modules")).name).toBe("Cache Chat");
   expect(countQueries(trace, "chat__chats")).toBe(1);
   await sql.chat.update(chat.id, { name: "Updated Chat" });
   resetTrace(trace);
-  expect((await sql.chat.read(chat.id, "name")).name).toBe("Updated Chat");
-  expect(countQueries(trace, "chat__chats")).toBe(1);
+  expect((await sql.chat.read(chat.id, "name", "modules")).name).toBe("Updated Chat");
+  expect(countQueries(trace, "chat__chats")).toBe(0);
 }
 
 async function presetSubsetCacheScenario(
@@ -237,7 +238,7 @@ async function presetSubsetCacheScenario(
   await sql.preset.update(preset.id, { temperature: 90 });
   resetTrace(trace);
   expect((await sql.preset.read(preset.id, "temperature")).temperature).toBe(90);
-  expect(countQueries(trace, "system__bot_presets")).toBe(1);
+  expect(countQueries(trace, "system__bot_presets")).toBe(0);
 }
 
 async function interactionTouchPreservesCharacterCacheScenario(
@@ -263,17 +264,26 @@ async function interactionTouchPreservesCharacterCacheScenario(
   await sql.character.update(char.id, { lastInteraction: 2000 });
   resetTrace(trace);
 
-  // Unrelated character fields and count stay warm after a lastInteraction-only touch.
+  // Local write-through updates lastInteraction while preserving unrelated fields and count.
   expect(await sql.character.count()).toBe(1);
+  expect(
+    (await sql.character.read(char.id, "name", "desc", "modules", "lastInteraction"))
+      .lastInteraction,
+  ).toBe(2000);
+  expect(countQueries(trace, "character__characters")).toBe(0);
+
+  // External lastInteraction invalidation refreshes only lastInteraction.
+  await storage.character.update(char.id, { lastInteraction: 3000 });
+  notifyDomainKeyChanged("character", "lastInteraction");
+  resetTrace(trace);
+
   expect((await sql.character.read(char.id, "name", "desc", "modules")).desc).toBe(
     "Cached description",
   );
   expect(countQueries(trace, "character__characters")).toBe(0);
-
-  // Reading lastInteraction fetches the updated timestamp cleanly.
   expect(
     (await sql.character.read(char.id, "lastInteraction")).lastInteraction,
-  ).toBe(2000);
+  ).toBe(3000);
   expect(countQueries(trace, "character__characters")).toBe(1);
 }
 

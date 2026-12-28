@@ -13,49 +13,21 @@ import {
   notifyDomainKeyChanged,
   notifySettingChanged,
   notifyStorageChanged,
-  onStorageChanged,
   type StorageDomain,
 } from "./storageEvents.svelte";
 import { isCapacitor, isTauri, isNodeServer } from "../../core/platform";
 import { androidDiagnosticCheckpoint } from "../../android/androidCrashDiagnostics";
 import {
-  STORAGE_READ_CACHED_DOMAINS,
-  releaseStorageReadCaches,
-  wrapWithStorageReadCaches,
+  releaseDBCache,
+  wrapWithDBCache,
 } from "./storageReadCaches";
 import { StorageProfileRepository } from "../runtime/storageProfile";
 import { getLogger } from "@logtape/logtape";
 
 let storageSingleton: ISqlStorage | null = null;
 let storageCreationPromise: Promise<ISqlStorage> | null = null;
-let storageEventBridgeUnsubscribers: Array<() => void> = [];
 
 const logger = getLogger(["haejeok", "storage"]);
-
-const STORAGE_DOMAINS: readonly StorageDomain[] = [
-  "authorNote",
-  "branch",
-  "character",
-  "chat",
-  "lorebook",
-  "message",
-  "module",
-  "persona",
-  "plugin",
-  "pluginCustomStorage",
-  "preset",
-  "prompt",
-  "script",
-  "setting",
-];
-
-const cacheInvalidatorSchema = z.object({
-  invalidateReadCache: z.function(),
-});
-
-const externalCacheControllerSchema = z.object({
-  setExternallyCachedDomains: z.function(),
-});
 
 const initErrorReaderSchema = z.object({
   getLastInitError: z.function(),
@@ -308,17 +280,6 @@ function wrapRootCommit(inner: ISqlStorage): ISqlStorage["commit"] {
       finish();
     }
   };
-}
-
-/**
- * Detaches storage-event bridge listeners bound to the previous storage backend.
- * 이전 저장소 백엔드에 연결된 저장소 이벤트 브리지 리스너를 해제함.
- */
-function releaseStorageEventBridge(): void {
-  for (const unsubscribe of storageEventBridgeUnsubscribers) {
-    unsubscribe();
-  }
-  storageEventBridgeUnsubscribers = [];
 }
 
 /**
@@ -658,27 +619,6 @@ function withOptionalInitErrorReader(
  * @param inner - Underlying SQL storage driver/RPC client.
  */
 function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
-  releaseStorageEventBridge();
-  const parsedCacheController = externalCacheControllerSchema.safeParse(inner);
-  if (parsedCacheController.success) {
-    Reflect.apply(
-      parsedCacheController.data.setExternallyCachedDomains,
-      inner,
-      [STORAGE_READ_CACHED_DOMAINS],
-    );
-  }
-  const parsedInvalidator = cacheInvalidatorSchema.safeParse(inner);
-  if (parsedInvalidator.success) {
-    const invalidate = parsedInvalidator.data.invalidateReadCache;
-    for (const domain of STORAGE_DOMAINS) {
-      storageEventBridgeUnsubscribers.push(
-        onStorageChanged(domain, (changedKey) => {
-          Reflect.apply(invalidate, inner, [domain, changedKey]);
-        }),
-      );
-    }
-  }
-
   const wrapped: ISqlStorage = {
     table: inner.table,
     stats: inner.stats,
@@ -714,7 +654,7 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
     ...wrapKvDomains(inner),
   };
 
-  return wrapWithStorageReadCaches(withOptionalInitErrorReader(inner, wrapped));
+  return wrapWithDBCache(withOptionalInitErrorReader(inner, wrapped));
 }
 
 /**
@@ -858,15 +798,13 @@ export function getSqlStorageSync(): ISqlStorage {
  * after configuring SQL on the Node server).
  */
 export function resetSqlStorage(): void {
-  releaseStorageEventBridge();
-  releaseStorageReadCaches();
+  releaseDBCache();
   storageSingleton = null;
 }
 
 export function setSqlStorageForTesting(storage: ISqlStorage | null): void {
   if (!storage) {
-    releaseStorageEventBridge();
-    releaseStorageReadCaches();
+    releaseDBCache();
     storageSingleton = null;
     return;
   }
