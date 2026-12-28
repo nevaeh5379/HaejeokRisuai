@@ -1,7 +1,7 @@
 import { z } from "zod";
 import protocolSettings from "../../../shared/protocol/settings.ts";
 import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
-import { asEntries } from "./wireFields.ts";
+import { wireEntriesSchema } from "./wireFields.ts";
 
 /** Relative HTTP path for a single storage RPC call. */
 export const RPC_SINGLE_PATH = "/api/v1/storage/rpc";
@@ -112,15 +112,15 @@ export function decodeWirePayload(body: RpcWirePayload): unknown {
 
 const wirePayloadSchema = z.object({
   result: z.unknown().optional(),
-  __type: z.string().optional().catch(undefined),
-  entries: z.unknown().optional(),
-  error: z.string().optional().catch(undefined),
+  __type: z.string().optional(),
+  entries: wireEntriesSchema.optional(),
+  error: z.string().optional(),
 });
 
 const batchWireItemSchema = wirePayloadSchema.extend({
-  ok: z.boolean().optional().catch(undefined),
-  code: z.string().optional().catch(undefined),
-  status: z.number().optional().catch(undefined),
+  ok: z.boolean().optional(),
+  code: z.string().optional(),
+  status: z.number().optional(),
 });
 
 const batchResultsEnvelopeSchema = z.object({
@@ -128,7 +128,7 @@ const batchResultsEnvelopeSchema = z.object({
 });
 
 const bodyErrorSchema = z.object({
-  error: z.string().optional().catch(undefined),
+  error: z.string().optional(),
 });
 
 /**
@@ -143,12 +143,7 @@ const bodyErrorSchema = z.object({
 export function toWirePayload(value: unknown): RpcWirePayload {
   const parsed = wirePayloadSchema.safeParse(value);
   if (!parsed.success) return {};
-  return {
-    result: parsed.data.result,
-    __type: parsed.data.__type,
-    entries: asEntries(parsed.data.entries),
-    error: parsed.data.error,
-  };
+  return parsed.data;
 }
 
 /**
@@ -162,15 +157,7 @@ export function toWirePayload(value: unknown): RpcWirePayload {
 export function readBatchResults(value: unknown): BatchRpcWireItem[] | null {
   const parsedBody = batchResultsEnvelopeSchema.safeParse(value);
   if (!parsedBody.success) return null;
-  return parsedBody.data.results.map((item) => ({
-    ok: item.ok,
-    code: item.code,
-    status: item.status,
-    error: item.error,
-    __type: item.__type,
-    result: item.result,
-    entries: asEntries(item.entries),
-  }));
+  return parsedBody.data.results;
 }
 
 /**
