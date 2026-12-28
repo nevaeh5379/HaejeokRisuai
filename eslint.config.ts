@@ -33,7 +33,7 @@ const STRICT_TYPE_AWARE_RULES = {
 
 const DOMAIN_TYPE_GUIDANCE =
   "Preserve the domain type. Parse external data once with Zod at the boundary. " +
-  "Do not hide known fields behind JsonObject, JsonRecord, or JsonValue.";
+  "Never use generic JSON types or helpers as untyped catch-alls, even for dynamic keys.";
 
 export default defineConfig([
   globalIgnores([
