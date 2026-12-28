@@ -404,22 +404,29 @@ async function loadSelectedChat(options: PrepareChatSessionOptions) {
   const chatId = activeSelection.chatId;
   if (!characterId || !chatId) return null;
 
-  const [room, selectedChar, chatList, chatFields, rawMessages] =
+  const [room, selectedChar, chatList, initialChatFields, rawMessages] =
     await Promise.all([
       loadRoom(sql, characterId),
       findCharacterIndexbyId(characterId),
       sql.chat.list(characterId),
-      sql.chat.read(chatId, ...CHAT_READ_KEYS).catch(() => null),
-      sql.message.list(chatId, { mode: "full" }).catch(() => null),
+      sql.chat.read(chatId, ...CHAT_READ_KEYS),
+      sql.message.list(chatId, { mode: "full" }),
     ]);
-  if (!room || !chatFields || !rawMessages) return null;
+  if (!room) return null;
 
   options.errorContext.selectedChar = selectedChar;
   touchInteraction(sql, room, characterId);
   const selectedChat = chatList.findIndex((item) => item.id === chatId);
   if (selectedChat === -1) return null;
   options.errorContext.selectedChat = selectedChat;
-  const { messages } = await restoreColdStorageForChat(chatId, rawMessages, sql);
+  const { messages, restored } = await restoreColdStorageForChat(
+    chatId,
+    rawMessages,
+    sql,
+  );
+  const chatFields = restored
+    ? await sql.chat.read(chatId, ...CHAT_READ_KEYS)
+    : initialChatFields;
   for (const message of messages) {
     message.chatId ??= v4();
   }
