@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { createBackendApiRouter } from "../../backend/api/router.ts";
 import { RpcSqlStorage } from "../../frontend/api/rpcSqlStorage.ts";
+import { DBCache } from "../../frontend/ts/storage/sql/dbCache.ts";
 import {
   getSqlStorage,
   setSqlStorageForTesting,
@@ -238,6 +239,197 @@ async function verifyRpcTransportHasNoDuplicateCache(
   });
 }
 
+/**
+ * Verifies `chat.update` with `undefined` (omitted) fields evicts rather than
+ * caching `undefined` over the stored value.
+ * `chat.update`에 생략 의미의 `undefined`가 전달될 때 저장된 값 위에
+ * `undefined`를 캐시하지 않고 제거 후 다시 읽는지 검증함.
+ *
+ * @param driver - Storage test driver. 저장소 테스트 드라이버.
+ */
+async function verifyOmittedUndefinedPatchReloads(
+  driver: StorageTestDriver,
+): Promise<void> {
+  await withSqlStorage(
+    driver,
+    async (storage) => {
+      setSqlStorageForTesting(storage);
+      try {
+        const cached = await getSqlStorage();
+        const char = await cached.character.create("Chat Omission Hero");
+        const chat = await cached.chat.create(char.id, "Initial");
+        await cached.chat.update(chat.id, { name: "Working" });
+        expect((await cached.chat.read(chat.id, "name")).name).toBe("Working");
+
+        await cached.chat.update(chat.id, { name: undefined });
+        expect((await cached.chat.read(chat.id, "name")).name).toBe("Working");
+      } finally {
+        setSqlStorageForTesting(null);
+      }
+    },
+    "risuai-omitted-patch-",
+  );
+}
+
+/**
+ * Verifies independent mutations completing during a pending write-through
+ * update are not suppressed by `storageReadCaches`.
+ * write-through 업데이트가 대기 중인 동안 완료된 독립 변경의 무효화 알림이
+ * `storageReadCaches`에서 억제되지 않는지 검증함.
+ *
+ * @param driver - Storage test driver. 저장소 테스트 드라이버.
+ */
+async function verifyConcurrentActivePresetInvalidation(
+  driver: StorageTestDriver,
+): Promise<void> {
+  await withSqlStorage(
+    driver,
+    async (storage) => {
+      let releaseUpdate: (() => void) | null = null;
+      const updateStarted = new Promise<void>((resolve) => {
+        const originalUpdate = storage.preset.update.bind(storage.preset);
+        storage.preset.update = async (id, patch) => {
+          resolve();
+          await new Promise<void>((done) => {
+            releaseUpdate = done;
+          });
+          await originalUpdate(id, patch);
+        };
+      });
+
+      setSqlStorageForTesting(storage);
+      try {
+        const cached = await getSqlStorage();
+        const presetA = await cached.preset.create("Preset A");
+        const presetB = await cached.preset.create("Preset B");
+        await cached.preset.active.set(presetA.id);
+        expect((await cached.preset.active.get())?.id).toBe(presetA.id);
+
+        const pendingUpdate = cached.preset.update(presetA.id, {
+          temperature: 77,
+        });
+        await updateStarted;
+
+        await cached.preset.active.set(presetB.id);
+        releaseUpdate?.();
+        await pendingUpdate;
+
+        expect((await cached.preset.active.get())?.id).toBe(presetB.id);
+      } finally {
+        releaseUpdate?.();
+        setSqlStorageForTesting(null);
+      }
+    },
+    "risuai-concurrent-preset-",
+  );
+}
+
+/**
+ * Verifies group membership patches invalidate all coupled member arrays
+ * (`characters`, `characterTalks`, `characterActive`) while unrelated patches
+ * keep member arrays cached.
+ * 그룹 멤버십 패치가 연동된 세 배열(`characters`, `characterTalks`,
+ * `characterActive`)을 모두 무효화하고 무관한 패치는 캐시를 유지하는지 검증함.
+ *
+ * @param driver - Storage test driver. 저장소 테스트 드라이버.
+ */
+async function verifyGroupMembershipInvalidation(
+  driver: StorageTestDriver,
+): Promise<void> {
+  await withRpcHarness(driver, async ({ rpc, getRpcCount, resetRpcCount }) => {
+    setSqlStorageForTesting(rpc);
+    const cached = await getSqlStorage();
+    const c1 = await cached.character.create("Member One");
+    const c2 = await cached.character.create("Member Two");
+    const group = await cached.group.create("Party");
+    await cached.group.update(group.id, {
+      characters: [c1.id, c2.id],
+      characterTalks: [1, 2],
+      characterActive: [true, false],
+    });
+
+    const initial = await cached.group.read(
+      group.id,
+      "name",
+      "characters",
+      "characterTalks",
+      "characterActive",
+    );
+    expect(initial.characters).toEqual([c1.id, c2.id]);
+    expect(initial.characterTalks).toEqual([1, 2]);
+    expect(initial.characterActive).toEqual([true, false]);
+
+    await cached.group.update(group.id, { characters: [c1.id] });
+    const shrunk = await cached.group.read(
+      group.id,
+      "characters",
+      "characterTalks",
+      "characterActive",
+    );
+    expect(shrunk.characters).toEqual([c1.id]);
+    expect(shrunk.characterTalks).toEqual([1]);
+    expect(shrunk.characterActive).toEqual([true]);
+
+    resetRpcCount();
+    await cached.group.update(group.id, { name: "Solo Party" });
+    expect(getRpcCount()).toBe(1);
+    const renamed = await cached.group.read(
+      group.id,
+      "name",
+      "characters",
+      "characterTalks",
+    );
+    expect(renamed.name).toBe("Solo Party");
+    expect(renamed.characters).toEqual([c1.id]);
+    expect(renamed.characterTalks).toEqual([1]);
+    expect(getRpcCount()).toBe(1);
+  });
+}
+
+/**
+ * Verifies `DBCacheFields` attaches rejection handlers to both in-flight and
+ * missing field promises simultaneously via `Promise.all`.
+ * `DBCacheFields`가 진행 중 필드와 누락 필드 프로미스 모두에 `Promise.all`로
+ * 거부 핸들러를 즉시 연결하는지 검증함.
+ */
+async function verifyDualRejectionHandled(): Promise<void> {
+  let unhandledCount = 0;
+  const onUnhandled = () => {
+    unhandledCount += 1;
+  };
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    let failFirst: ((error: Error) => void) | null = null;
+    let calls = 0;
+    const cache = new DBCache({ maxEntries: 16 });
+    const fields = cache.fields<{ a: string; b: string }>({
+      namespace: "dual",
+      load: (_id, keys) => {
+        calls += 1;
+        if (calls === 1) {
+          return new Promise<Partial<{ a: string; b: string }>>((_, reject) => {
+            failFirst = reject;
+          });
+        }
+        return Promise.reject(new Error(`missing failed: ${keys.join(",")}`));
+      },
+    });
+
+    const first = fields.readPartial("r1", ["a"]);
+    await Promise.resolve();
+    const second = fields.readPartial("r1", ["a", "b"]);
+    await Promise.resolve();
+    failFirst?.(new Error("in-flight failed"));
+
+    await expect(first).rejects.toThrow("in-flight failed");
+    await expect(second).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(unhandledCount).toBe(0);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+}
+
 describeSqlStorage("Unified DBCache over RPC transport", (driver) => {
   test("shares preset field cache across subsets and write-through patches", () =>
     verifyPresetFieldCache(driver));
@@ -247,4 +439,12 @@ describeSqlStorage("Unified DBCache over RPC transport", (driver) => {
     verifyMessageEvictsChatLastDate(driver));
   test("keeps RpcSqlStorage cache-free so DBCache is the sole cache layer", () =>
     verifyRpcTransportHasNoDuplicateCache(driver));
+  test("evicts omitted undefined patch values instead of caching undefined", () =>
+    verifyOmittedUndefinedPatchReloads(driver));
+  test("preserves independent preset.active invalidation during pending preset.update", () =>
+    verifyConcurrentActivePresetInvalidation(driver));
+  test("invalidates coupled group membership arrays on partial membership update", () =>
+    verifyGroupMembershipInvalidation(driver));
+  test("handles simultaneous in-flight and missing field rejections without unhandledRejection", () =>
+    verifyDualRejectionHandled());
 });

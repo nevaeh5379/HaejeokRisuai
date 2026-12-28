@@ -76,6 +76,40 @@ function projectPartialRow<T extends object, K extends keyof T>(
 }
 
 /**
+ * Checks whether a group patch modifies any coupled membership array field.
+ * 그룹 패치가 연동된 멤버십 배열 필드 중 하나라도 수정하는지 확인함.
+ *
+ * @param patch - Submitted group update patch. 제출된 그룹 업데이트 패치.
+ * @returns True when any membership array key is present. 멤버십 배열 키가 하나라도 있으면 true.
+ */
+function touchesGroupMembership(patch: Partial<GroupChatFields>): boolean {
+  return (
+    Object.hasOwn(patch, "characters") ||
+    Object.hasOwn(patch, "characterTalks") ||
+    Object.hasOwn(patch, "characterActive")
+  );
+}
+
+/**
+ * Strips coupled membership fields from a group patch so those fields reload
+ * from storage after the driver rebuilds member rows.
+ * 드라이버가 멤버 행을 재구성한 뒤 저장소에서 다시 읽도록 그룹 패치에서
+ * 연동된 멤버십 필드를 제외함.
+ *
+ * @param patch - Submitted group update patch. 제출된 그룹 업데이트 패치.
+ * @returns Patch containing only non-membership fields. 멤버십 필드를 제외한 패치.
+ */
+function omitGroupMembershipFields(
+  patch: Partial<GroupChatFields>,
+): Partial<GroupChatFields> {
+  const copy: Partial<GroupChatFields> = { ...patch };
+  delete copy.characters;
+  delete copy.characterTalks;
+  delete copy.characterActive;
+  return copy;
+}
+
+/**
  * Unified single-layer `DBCache` wrapper applied identically across all
  * storage platforms (Android SQLite, Tauri SQLite, Web Worker, Node RPC).
  * 모든 저장소 플랫폼(Android SQLite, Tauri SQLite, Web Worker, Node RPC)에
@@ -100,7 +134,6 @@ class DBCacheStorageContext {
   private readonly messageListView: DBCacheView<Message[]>;
   private readonly recentMessageKeys: string[] = [];
   private readonly unsubscribers: Array<() => void> = [];
-  private writeThroughDomain: string | null = null;
 
   /**
    * Creates a unified `DBCache` storage context around `source`.
@@ -183,7 +216,6 @@ class DBCacheStorageContext {
         this.invalidateSettingKey(changedKey);
       }),
       onStorageChanged("preset", (changedKey) => {
-        if (this.writeThroughDomain === "preset") return;
         if (changedKey) {
           this.cache.invalidateTag(`preset:field:${changedKey}`);
           return;
@@ -223,10 +255,6 @@ class DBCacheStorageContext {
   private subscribeRecordInvalidation(): Array<() => void> {
     return [
       onStorageChanged("character", (changedKey) => {
-        if (this.writeThroughDomain === "character" || this.writeThroughDomain === "group") {
-          this.cache.invalidateTag("character:list");
-          return;
-        }
         if (changedKey) {
           this.cache.invalidateTag("character:list");
           this.cache.invalidateTag(`character:field:${changedKey}`);
@@ -237,10 +265,6 @@ class DBCacheStorageContext {
         this.cache.invalidateTag("group");
       }),
       onStorageChanged("chat", (changedKey) => {
-        if (this.writeThroughDomain === "chat") {
-          this.cache.invalidateTag("chat:list");
-          return;
-        }
         if (changedKey) {
           this.cache.invalidateTag("chat:list");
           this.cache.invalidateTag(`chat:field:${changedKey}`);
@@ -282,16 +306,16 @@ class DBCacheStorageContext {
     fields: DBCacheFields<T>;
     id: string;
     patch: DBCacheFieldPatch<T>;
+    dropPatch?: DBCacheFieldPatch<T>;
+    writePatch?: DBCacheFieldPatch<T>;
     commit: () => Promise<void>;
   }): Promise<void> {
-    options.fields.drop(options.id, options.patch);
-    this.writeThroughDomain = options.domain;
-    try {
-      await options.commit();
-    } finally {
-      this.writeThroughDomain = null;
+    const domainVersion = this.cache.captureVersions([options.domain]);
+    options.fields.drop(options.id, options.dropPatch ?? options.patch);
+    await options.commit();
+    if (this.cache.areVersionsCurrent([options.domain], domainVersion)) {
+      options.fields.write(options.id, options.writePatch ?? options.patch);
     }
-    options.fields.write(options.id, options.patch);
   }
 
   private wrapSetting(setting: ISqlStorage["setting"]): ISqlStorage["setting"] {
@@ -447,14 +471,25 @@ class DBCacheStorageContext {
   }
 
   private wrapGroup(group: ISqlStorage["group"]): ISqlStorage["group"] {
-    const updateGroup = (id: string, patch: Partial<GroupChatFields>) =>
-      this.runWriteThrough({
+    const updateGroup = (id: string, patch: Partial<GroupChatFields>) => {
+      const rebuildsMembers = touchesGroupMembership(patch);
+      return this.runWriteThrough({
         domain: "group",
         fields: this.groups,
         id,
         patch,
+        dropPatch: rebuildsMembers
+          ? {
+              ...patch,
+              characters: undefined,
+              characterTalks: undefined,
+              characterActive: undefined,
+            }
+          : patch,
+        writePatch: rebuildsMembers ? omitGroupMembershipFields(patch) : patch,
         commit: () => group.update(id, patch),
       });
+    };
     const wrapRef = (id: string): GroupChat =>
       new GroupChat(
         id,

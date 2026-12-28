@@ -485,6 +485,29 @@ function wrapContentDomains(
   };
 }
 
+const GROUP_MEMBERSHIP_KEYS: readonly string[] = [
+  "characters",
+  "characterTalks",
+  "characterActive",
+];
+
+/**
+ * Expands group update keys so modifying any membership array also notifies
+ * coupled membership fields (`characters`, `characterTalks`, `characterActive`).
+ * 그룹 멤버십 배열 중 하나라도 변경되면 연동된 모든 멤버십 필드(`characters`,
+ * `characterTalks`, `characterActive`)가 함께 무효화되도록 변경 키를 확장함.
+ *
+ * @param keys - Patched field keys. 패치된 필드 키 목록.
+ * @returns Expanded changed keys. 확장된 변경 키 목록.
+ */
+function expandGroupChangedKeys(keys: readonly string[]): string[] {
+  const touchesMembership = keys.some((key) =>
+    GROUP_MEMBERSHIP_KEYS.includes(key),
+  );
+  if (!touchesMembership) return [...keys];
+  return [...new Set([...keys, ...GROUP_MEMBERSHIP_KEYS])];
+}
+
 /**
  * Wraps the `branch`, `character`, and `message` domains with mutation tracking.
  * `branch`, `character`, `message` 도메인에 변경 추적을 적용함.
@@ -530,7 +553,7 @@ function wrapRecordDomains(
           "character",
           "group.update",
           () => group.update(id, patch),
-          Object.keys(patch),
+          expandGroupChangedKeys(Object.keys(patch)),
         ),
       delete: (id) =>
         runTrackedMutation("character", "group.delete", () => group.delete(id)),

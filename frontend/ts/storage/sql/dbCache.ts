@@ -62,7 +62,7 @@ export interface DBCacheFields<T extends object> {
   ): Promise<Partial<Pick<T, K>>>;
   /** Evicts patched fields and detaches overlapping in-flight reads before a write. 쓰기 전에 패치된 필드를 제거하고 겹치는 진행 중 읽기를 분리함. */
   drop(id: string, patch: DBCacheFieldPatch<T>): void;
-  /** Writes confirmed patch fields directly into `DBCache`, dropping `null` clears. 확정된 패치 필드를 `DBCache`에 직접 반영하고 `null` 초기화는 제거함. */
+  /** Writes confirmed patch fields directly into `DBCache`, dropping `null` and `undefined` entries so cleared or omitted values reload from storage. 확정된 패치 필드를 `DBCache`에 직접 반영하며, `null` 및 `undefined` 항목은 제거해 초기화되거나 생략된 값이 저장소에서 다시 읽히도록 함. */
   write(id: string, patch: DBCacheFieldPatch<T>): void;
 }
 
@@ -209,7 +209,7 @@ class DBCacheFieldController<T extends object> implements DBCacheFields<T> {
       const entryKey = buildFieldEntryKey(this.namespace, id, field);
       this.inFlight.delete(entryKey);
       const value = patch[key];
-      if (value === null) {
+      if (value === null || value === undefined) {
         this.cache.deleteKey(entryKey);
         continue;
       }
@@ -235,14 +235,21 @@ class DBCacheFieldController<T extends object> implements DBCacheFields<T> {
         ],
       ),
     );
-    const missingPromise: Promise<Partial<T>> =
+    const missingPromise: Promise<Array<[K, T[keyof T] | undefined]>> =
       split.missing.length > 0
-        ? this.enqueueMissing(id, split.missing)
-        : Promise.resolve({});
-    const inFlightValues = await inFlightPromise;
-    const fetched = await missingPromise;
+        ? this.enqueueMissing(id, split.missing).then((fetched) =>
+            split.missing.map((key): [K, T[keyof T] | undefined] => [
+              key,
+              fetched[key],
+            ]),
+          )
+        : Promise.resolve([]);
+    const [inFlightValues, missingValues] = await Promise.all([
+      inFlightPromise,
+      missingPromise,
+    ]);
     for (const [key, value] of inFlightValues) result.set(key, value);
-    for (const key of split.missing) result.set(key, fetched[key]);
+    for (const [key, value] of missingValues) result.set(key, value);
     return result;
   }
 
