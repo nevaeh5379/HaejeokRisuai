@@ -76,27 +76,37 @@ function measureLeafSize(value: unknown): number | null {
 
 /**
  * Pushes child values of an array or plain object onto the traversal stack
- * and returns the structural overhead added by this container.
- * 배열 또는 일반 객체의 하위 값을 순회 스택에 추가하고 이 컨테이너가 더하는
- * 구조 오버헤드를 반환함.
+ * while stopping immediately if the structural overhead exceeds `remainingBudget`.
+ * 구조 오버헤드가 `remainingBudget`를 초과하면 즉시 중단하면서 배열 또는
+ * 일반 객체의 하위 값을 순회 스택에 추가함.
  *
  * @param container - Array or plain object container. 배열 또는 일반 객체 컨테이너.
  * @param stack - Explicit traversal stack. 명시적 순회 스택.
- * @returns Estimated structural byte overhead. 추정 구조 바이트 오버헤드.
+ * @param remainingBudget - Remaining byte budget before rejecting caching. 캐시 거부 전 남은 바이트 예산.
+ * @returns Estimated structural byte overhead, or null when the budget is exceeded.
+ * 추정 구조 바이트 오버헤드, 예산 초과 시 null.
  */
 function enqueueContainerChildren(
   container: object,
   stack: Array<PluginStorageValue | undefined>,
-): number {
+  remainingBudget: number,
+): number | null {
   if (Array.isArray(container)) {
+    const overhead = container.length * 2 + 2;
+    if (overhead > remainingBudget) return null;
     for (let i = container.length - 1; i >= 0; i -= 1) {
       stack.push(container[i]);
     }
-    return container.length * 2 + 2;
+    return overhead;
   }
   let overhead = 2;
-  for (const [key, child] of Object.entries(container)) {
+  if (overhead > remainingBudget) return null;
+  for (const key in container) {
+    if (!Object.hasOwn(container, key)) continue;
     overhead += key.length + 4;
+    if (overhead > remainingBudget) return null;
+    const descriptor = Object.getOwnPropertyDescriptor(container, key);
+    const child: PluginStorageValue = descriptor?.value;
     stack.push(child);
   }
   return overhead;
@@ -109,20 +119,22 @@ function enqueueContainerChildren(
  * @param current - Popped candidate value. 꺼낸 후보 값.
  * @param visited - Seen object references for cycle detection. 순환 참조 감지용 방문 집합.
  * @param stack - Explicit traversal stack. 명시적 순회 스택.
+ * @param remainingBudget - Remaining byte budget. 남은 바이트 예산.
  * @returns Byte increment for this step, or null to reject caching. 이 단계의 바이트 증가량, 캐시 불가 시 null.
  */
 function measureTraversalStep(
   current: PluginStorageValue | undefined,
   visited: Set<object>,
   stack: Array<PluginStorageValue | undefined>,
+  remainingBudget: number,
 ): number | null {
   const leafSize = measureLeafSize(current);
-  if (leafSize !== null) return leafSize;
+  if (leafSize !== null) return leafSize <= remainingBudget ? leafSize : null;
   if (typeof current !== "object" || current === null || visited.has(current)) {
     return null;
   }
   visited.add(current);
-  return enqueueContainerChildren(current, stack);
+  return enqueueContainerChildren(current, stack, remainingBudget);
 }
 
 /**
@@ -145,13 +157,18 @@ function shouldCachePluginStorageValue(
 
   const stack: Array<PluginStorageValue | undefined> = [value];
   const visited = new Set<object>();
-  let total = 0;
+  let remainingBudget = MAX_CACHED_PLUGIN_STORAGE_CHARS;
 
   while (stack.length > 0) {
-    const stepSize = measureTraversalStep(stack.pop(), visited, stack);
+    const stepSize = measureTraversalStep(
+      stack.pop(),
+      visited,
+      stack,
+      remainingBudget,
+    );
     if (stepSize === null) return false;
-    total += stepSize;
-    if (total > MAX_CACHED_PLUGIN_STORAGE_CHARS) return false;
+    remainingBudget -= stepSize;
+    if (remainingBudget < 0) return false;
   }
   return true;
 }
@@ -798,19 +815,23 @@ class DBCacheStorageContext {
     return {
       ...pluginCustomStorage,
       get: async (key) => {
+        const cacheState = { cacheable: true };
         const cached = await this.pluginStorageValueView.get(
           `pluginCustomStorage:${key}`,
           {
-            tags: ["pluginCustomStorage", `pluginCustomStorage:${key}`],
+            tags: ["pluginCustomStorage"],
             load: () => pluginCustomStorage.get(key),
-            shouldCache: shouldCachePluginStorageValue,
+            shouldCache: (value) => {
+              cacheState.cacheable = shouldCachePluginStorageValue(value);
+              return cacheState.cacheable;
+            },
           },
         );
-        return clonePluginStorageValue(cached);
+        return cacheState.cacheable ? clonePluginStorageValue(cached) : cached;
       },
       count: () =>
         this.countView.get("pluginCustomStorage:count", {
-          tags: ["pluginCustomStorage", "pluginCustomStorage:count"],
+          tags: ["pluginCustomStorage"],
           load: () => pluginCustomStorage.count(),
         }),
     };

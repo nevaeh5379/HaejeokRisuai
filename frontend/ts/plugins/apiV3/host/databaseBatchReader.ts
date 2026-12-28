@@ -1,6 +1,5 @@
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
-import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { PluginStorageValue } from "@risuai/protocol/domain/pluginTypes.ts";
 import {
   PERSONA_DATA_KEYS,
@@ -8,35 +7,16 @@ import {
 } from "@risuai/protocol/domain/persona.ts";
 import { toLegacyPersona } from "../../legacyObjects";
 import {
-  allowedDbKeys,
+  PRESET_DATABASE_KEYS,
+  SETTING_DATABASE_KEYS,
+  SPECIAL_DATABASE_KEYS,
   type PluginDatabaseFields,
+  type PresetDatabaseKey,
+  type SettingDatabaseKey,
+  type SpecialDatabaseKey,
 } from "./databaseTypes";
 
-export type PresetDatabaseKey =
-  | "moduleIntergration"
-  | "temperature"
-  | "maxContext"
-  | "maxResponse"
-  | "frequencyPenalty"
-  | "PresensePenalty"
-  | "seperateModelsForAxModels"
-  | "seperateModels";
-
-export type SettingDatabaseKey =
-  | "pluginV2"
-  | "askRemoval"
-  | "theme"
-  | "textTheme"
-  | "lineHeight"
-  | "customCSS"
-  | "guiHTML"
-  | "colorSchemeName"
-  | "characterOrder";
-
-type SpecialDatabaseKey =
-  | "personas"
-  | "selectedPersona"
-  | "pluginCustomStorage";
+export type { PresetDatabaseKey, SettingDatabaseKey } from "./databaseTypes";
 
 interface DatabaseKeyBuckets {
   presetKeys: PresetDatabaseKey[];
@@ -44,12 +24,6 @@ interface DatabaseKeyBuckets {
   includeEnabledModules: boolean;
   specialKeys: SpecialDatabaseKey[];
 }
-
-const COLLECTION_KEYS: ReadonlySet<string> = new Set([
-  "characters",
-  "modules",
-  "plugins",
-]);
 
 /**
  * Parses a database key into a preset field key, or returns `null`.
@@ -59,19 +33,10 @@ const COLLECTION_KEYS: ReadonlySet<string> = new Set([
  * @returns Preset field key, or `null`. 프리셋 필드 키이거나 `null`.
  */
 export function parsePresetDatabaseKey(key: string): PresetDatabaseKey | null {
-  switch (key) {
-    case "moduleIntergration":
-    case "temperature":
-    case "maxContext":
-    case "maxResponse":
-    case "frequencyPenalty":
-    case "PresensePenalty":
-    case "seperateModelsForAxModels":
-    case "seperateModels":
-      return key;
-    default:
-      return null;
+  for (const candidate of PRESET_DATABASE_KEYS) {
+    if (candidate === key) return candidate;
   }
+  return null;
 }
 
 /**
@@ -84,38 +49,10 @@ export function parsePresetDatabaseKey(key: string): PresetDatabaseKey | null {
 export function parseSettingDatabaseKey(
   key: string,
 ): SettingDatabaseKey | null {
-  switch (key) {
-    case "pluginV2":
-    case "askRemoval":
-    case "theme":
-    case "textTheme":
-    case "lineHeight":
-    case "customCSS":
-    case "guiHTML":
-    case "colorSchemeName":
-    case "characterOrder":
-      return key;
-    default:
-      return null;
+  for (const candidate of SETTING_DATABASE_KEYS) {
+    if (candidate === key) return candidate;
   }
-}
-
-/**
- * Parses a database key into a non-preset, non-setting special key, or `null`.
- * 데이터베이스 키를 프리셋·설정이 아닌 특수 키로 파싱하거나, 없으면 `null`을 반환함.
- *
- * @param key - Database key to parse. 파싱할 데이터베이스 키.
- * @returns Special key, or `null`. 특수 키이거나 `null`.
- */
-function parseSpecialDatabaseKey(key: string): SpecialDatabaseKey | null {
-  switch (key) {
-    case "personas":
-    case "selectedPersona":
-    case "pluginCustomStorage":
-      return key;
-    default:
-      return null;
-  }
+  return null;
 }
 
 /**
@@ -182,44 +119,21 @@ async function loadPluginCustomStorageMap(
 }
 
 /**
- * Copies one typed preset field from a read projection into the database slice.
- * 읽은 투영 객체에서 타입이 보존된 프리셋 필드 하나를 데이터베이스 조각에 복사함.
+ * Copies one typed field from a batch read result into the database slice,
+ * preserving requested keys even when the value is `undefined`.
+ * 일괄 조회 결과에서 타입이 보존된 필드 하나를 데이터베이스 조각에 복사하며,
+ * 값이 `undefined`여도 요청된 키를 유지함.
  *
  * @param target - Destination partial database fields. 대상 부분 데이터베이스 필드.
- * @param key - Preset database key to copy. 복사할 프리셋 데이터베이스 키.
- * @param fields - Source preset field projection. 원본 프리셋 필드 투영.
+ * @param key - Database field key to copy. 복사할 데이터베이스 필드 키.
+ * @param source - Source partial field map. 원본 부분 필드 맵.
  */
-function copyPresetDatabaseField(
+function copyDatabaseField<K extends PresetDatabaseKey | SettingDatabaseKey>(
   target: Partial<PluginDatabaseFields>,
-  key: PresetDatabaseKey,
-  fields: Partial<Pick<PresetFields, PresetDatabaseKey>>,
+  key: K,
+  source: Partial<Pick<PluginDatabaseFields, K>>,
 ): void {
-  switch (key) {
-    case "moduleIntergration":
-      target.moduleIntergration = fields.moduleIntergration;
-      break;
-    case "temperature":
-      target.temperature = fields.temperature;
-      break;
-    case "maxContext":
-      target.maxContext = fields.maxContext;
-      break;
-    case "maxResponse":
-      target.maxResponse = fields.maxResponse;
-      break;
-    case "frequencyPenalty":
-      target.frequencyPenalty = fields.frequencyPenalty;
-      break;
-    case "PresensePenalty":
-      target.PresensePenalty = fields.PresensePenalty;
-      break;
-    case "seperateModelsForAxModels":
-      target.seperateModelsForAxModels = fields.seperateModelsForAxModels;
-      break;
-    case "seperateModels":
-      target.seperateModels = fields.seperateModels;
-      break;
-  }
+  target[key] = source[key];
 }
 
 /**
@@ -237,57 +151,14 @@ async function readPresetDatabaseBatch(
   const firstKey = keys.at(0);
   if (!firstKey) return {};
   const targetId = await findActiveOrFirstPresetId(storage);
-  if (!targetId) return {};
-  const fields = await storage.preset.read(targetId, firstKey, ...keys.slice(1));
+  const fields: Partial<Pick<PresetFields, PresetDatabaseKey>> = targetId
+    ? await storage.preset.read(targetId, firstKey, ...keys.slice(1))
+    : {};
   const result: Partial<PluginDatabaseFields> = {};
   for (const key of keys) {
-    copyPresetDatabaseField(result, key, fields);
+    copyDatabaseField(result, key, fields);
   }
   return result;
-}
-
-/**
- * Copies one typed setting field from a `setting.getMany` response into the database slice.
- * `setting.getMany` 응답에서 타입이 보존된 설정 필드 하나를 데이터베이스 조각에 복사함.
- *
- * @param target - Destination partial database fields. 대상 부분 데이터베이스 필드.
- * @param key - Setting database key to copy. 복사할 설정 데이터베이스 키.
- * @param values - Source setting values map. 원본 설정 값 맵.
- */
-function copySettingDatabaseField(
-  target: Partial<PluginDatabaseFields>,
-  key: SettingDatabaseKey,
-  values: Partial<Pick<SettingFields, SettingDatabaseKey>>,
-): void {
-  switch (key) {
-    case "pluginV2":
-      target.pluginV2 = values.pluginV2;
-      break;
-    case "askRemoval":
-      target.askRemoval = values.askRemoval;
-      break;
-    case "theme":
-      target.theme = values.theme;
-      break;
-    case "textTheme":
-      target.textTheme = values.textTheme;
-      break;
-    case "lineHeight":
-      target.lineHeight = values.lineHeight;
-      break;
-    case "customCSS":
-      target.customCSS = values.customCSS;
-      break;
-    case "guiHTML":
-      target.guiHTML = values.guiHTML;
-      break;
-    case "colorSchemeName":
-      target.colorSchemeName = values.colorSchemeName;
-      break;
-    case "characterOrder":
-      target.characterOrder = values.characterOrder;
-      break;
-  }
 }
 
 /**
@@ -310,7 +181,7 @@ async function readSettingDatabaseBatch(
   const values = await storage.setting.getMany(queryKeys);
   const result: Partial<PluginDatabaseFields> = {};
   for (const key of keys) {
-    copySettingDatabaseField(result, key, values);
+    copyDatabaseField(result, key, values);
   }
   if (includeEnabledModules) {
     result.enabledModules = values.enabledModules ?? [];
@@ -346,35 +217,6 @@ async function readSpecialDatabaseEntry(
 }
 
 /**
- * Places one allowed database key into its corresponding fetch bucket.
- * 허용된 데이터베이스 키 하나를 해당하는 조회 버킷에 분류함.
- *
- * @param key - Allowed database key. 허용된 데이터베이스 키.
- * @param buckets - Mutable fetch buckets. 가변 조회 버킷.
- */
-function addKeyToDatabaseBucket(
-  key: string,
-  buckets: DatabaseKeyBuckets,
-): void {
-  const presetKey = parsePresetDatabaseKey(key);
-  if (presetKey) {
-    buckets.presetKeys.push(presetKey);
-    return;
-  }
-  const settingKey = parseSettingDatabaseKey(key);
-  if (settingKey) {
-    buckets.settingKeys.push(settingKey);
-    return;
-  }
-  if (key === "enabledModules") {
-    buckets.includeEnabledModules = true;
-    return;
-  }
-  const specialKey = parseSpecialDatabaseKey(key);
-  if (specialKey) buckets.specialKeys.push(specialKey);
-}
-
-/**
  * Groups requested non-collection plugin database keys by backing store.
  * 컬렉션이 아닌 요청된 플러그인 데이터베이스 키를 저장소별로 묶음.
  *
@@ -384,18 +226,13 @@ function addKeyToDatabaseBucket(
 function groupDatabaseKeys(
   includeSet: ReadonlySet<string> | null,
 ): DatabaseKeyBuckets {
-  const buckets: DatabaseKeyBuckets = {
-    presetKeys: [],
-    settingKeys: [],
-    includeEnabledModules: false,
-    specialKeys: [],
+  const matches = (key: string): boolean => !includeSet || includeSet.has(key);
+  return {
+    presetKeys: PRESET_DATABASE_KEYS.filter(matches),
+    settingKeys: SETTING_DATABASE_KEYS.filter(matches),
+    includeEnabledModules: matches("enabledModules"),
+    specialKeys: SPECIAL_DATABASE_KEYS.filter(matches),
   };
-  for (const key of allowedDbKeys) {
-    if (COLLECTION_KEYS.has(key)) continue;
-    if (includeSet && !includeSet.has(key)) continue;
-    addKeyToDatabaseBucket(key, buckets);
-  }
-  return buckets;
 }
 
 /**
