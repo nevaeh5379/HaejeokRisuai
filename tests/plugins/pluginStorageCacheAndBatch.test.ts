@@ -62,6 +62,17 @@ async function verifyPluginStorageCaching(): Promise<void> {
     expect(await sql.pluginCustomStorage.get("oversized_obj")).toBeDefined();
     expect(countQueries(trace, "system__plugin_custom_storage")).toBe(2);
 
+    // Concurrent in-flight reads of an oversized object share the load and skip structuredClone for all waiters.
+    // 대용량 객체의 동시 인플라이트 읽기는 로드를 공유하며 모든 대기자에서 structuredClone을 건너뜀.
+    resetTrace(trace);
+    const [concurrentA, concurrentB] = await Promise.all([
+      sql.pluginCustomStorage.get("oversized_obj"),
+      sql.pluginCustomStorage.get("oversized_obj"),
+    ]);
+    expect(concurrentA).toBeDefined();
+    expect(concurrentA).toBe(concurrentB);
+    expect(countQueries(trace, "system__plugin_custom_storage")).toBe(1);
+
     // Wide arrays and wide objects bypass the cache on structural budget alone.
     // 폭이 넓은 배열과 객체도 구조 예산만으로 캐시를 우회함.
     await sql.pluginCustomStorage.set(

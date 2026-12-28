@@ -46,6 +46,11 @@ import {
 } from "./dbCache";
 import { onStorageChanged } from "./storageEvents.svelte";
 
+interface CachedPluginStorageEntry {
+  readonly value: PluginStorageValue | undefined;
+  readonly cacheable: boolean;
+}
+
 const DB_CACHE_MAX_ENTRIES = 512;
 const MAX_CACHED_MESSAGE_LISTS = 2;
 const MAX_CACHED_PLUGIN_STORAGE_CHARS = 32 * 1024;
@@ -272,9 +277,7 @@ class DBCacheStorageContext {
   private readonly moduleListView: DBCacheView<Array<Partial<ModuleFields>>>;
   private readonly promptView: DBCacheView<PromptFields>;
   private readonly messageListView: DBCacheView<Message[]>;
-  private readonly pluginStorageValueView: DBCacheView<
-    PluginStorageValue | undefined
-  >;
+  private readonly pluginStorageValueView: DBCacheView<CachedPluginStorageEntry>;
   private readonly recentMessageKeys: string[] = [];
   private readonly unsubscribers: Array<() => void> = [];
 
@@ -317,9 +320,7 @@ class DBCacheStorageContext {
     this.moduleListView = this.cache.view<Array<Partial<ModuleFields>>>();
     this.promptView = this.cache.view<PromptFields>();
     this.messageListView = this.cache.view<Message[]>();
-    this.pluginStorageValueView = this.cache.view<
-      PluginStorageValue | undefined
-    >();
+    this.pluginStorageValueView = this.cache.view<CachedPluginStorageEntry>();
     this.subscribeInvalidation();
   }
 
@@ -815,19 +816,23 @@ class DBCacheStorageContext {
     return {
       ...pluginCustomStorage,
       get: async (key) => {
-        const cacheState = { cacheable: true };
-        const cached = await this.pluginStorageValueView.get(
+        const entry = await this.pluginStorageValueView.get(
           `pluginCustomStorage:${key}`,
           {
             tags: ["pluginCustomStorage"],
-            load: () => pluginCustomStorage.get(key),
-            shouldCache: (value) => {
-              cacheState.cacheable = shouldCachePluginStorageValue(value);
-              return cacheState.cacheable;
+            load: async () => {
+              const value = await pluginCustomStorage.get(key);
+              return {
+                value,
+                cacheable: shouldCachePluginStorageValue(value),
+              };
             },
+            shouldCache: (loaded) => loaded.cacheable,
           },
         );
-        return cacheState.cacheable ? clonePluginStorageValue(cached) : cached;
+        return entry.cacheable
+          ? clonePluginStorageValue(entry.value)
+          : entry.value;
       },
       count: () =>
         this.countView.get("pluginCustomStorage:count", {
