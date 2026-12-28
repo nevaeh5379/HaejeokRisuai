@@ -182,8 +182,12 @@ class DBCacheStorageContext {
       onStorageChanged("setting", (changedKey) => {
         this.invalidateSettingKey(changedKey);
       }),
-      onStorageChanged("preset", () => {
+      onStorageChanged("preset", (changedKey) => {
         if (this.writeThroughDomain === "preset") return;
+        if (changedKey) {
+          this.cache.invalidateTag(`preset:field:${changedKey}`);
+          return;
+        }
         this.cache.invalidateTag("preset");
         this.cache.invalidateTag("setting:field:activeBotPresetId");
       }),
@@ -223,18 +227,23 @@ class DBCacheStorageContext {
           this.cache.invalidateTag("character:list");
           return;
         }
-        if (changedKey === "lastInteraction") {
+        if (changedKey) {
           this.cache.invalidateTag("character:list");
-          this.cache.invalidateTag("character:field:lastInteraction");
-          this.cache.invalidateTag("group:field:lastInteraction");
+          this.cache.invalidateTag(`character:field:${changedKey}`);
+          this.cache.invalidateTag(`group:field:${changedKey}`);
           return;
         }
         this.cache.invalidateTag("character");
         this.cache.invalidateTag("group");
       }),
-      onStorageChanged("chat", () => {
+      onStorageChanged("chat", (changedKey) => {
         if (this.writeThroughDomain === "chat") {
           this.cache.invalidateTag("chat:list");
+          return;
+        }
+        if (changedKey) {
+          this.cache.invalidateTag("chat:list");
+          this.cache.invalidateTag(`chat:field:${changedKey}`);
           return;
         }
         this.cache.invalidateTag("chat");

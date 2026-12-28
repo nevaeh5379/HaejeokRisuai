@@ -19,7 +19,10 @@ import { displayController } from "../../chatRender";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
 import { InFlightGroup } from "../../storage/sql/inFlight";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
-import { onStorageChanged } from "../../storage/sql/storageEvents.svelte";
+import {
+  onStorageChanged,
+  type StorageDomain,
+} from "../../storage/sql/storageEvents.svelte";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { safeStructuredClone } from "../../util/polyfill";
 import type {
@@ -70,9 +73,26 @@ const MODULE_INVALIDATION_DOMAINS = [
   "setting",
 ] as const;
 
+const MODULE_DOMAIN_FIELD_DEPS: Partial<
+  Record<StorageDomain, ReadonlySet<string>>
+> = {
+  character: new Set(["modules"]),
+  chat: new Set(["modules", "bindedPersona"]),
+  preset: new Set(["moduleIntergration"]),
+  setting: new Set([
+    "enabledModules",
+    "moduleSandboxGroups",
+    "activeBotPresetId",
+    "activePersonaId",
+    "selectedPersona",
+    "personas",
+  ]),
+};
+
 for (const domain of MODULE_INVALIDATION_DOMAINS) {
+  const fieldDeps = MODULE_DOMAIN_FIELD_DEPS[domain];
   onStorageChanged(domain, (changedKey) => {
-    if (domain === "character" && changedKey === "lastInteraction") return;
+    if (changedKey && fieldDeps && !fieldDeps.has(changedKey)) return;
     activeModulesInFlight.clear();
     cachedActiveModules = null;
   });

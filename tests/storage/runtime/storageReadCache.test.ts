@@ -12,7 +12,7 @@ import {
   getSqlStorage,
   setSqlStorageForTesting,
 } from "src/ts/storage/sql/sqlStorageFactory";
-import { notifyDomainKeyChanged } from "src/ts/storage/sql/storageEvents.svelte";
+import { notifyDomainKeysChanged } from "src/ts/storage/sql/storageEvents.svelte";
 
 interface QueryTrace {
   sqls: string[];
@@ -272,9 +272,9 @@ async function interactionTouchPreservesCharacterCacheScenario(
   ).toBe(2000);
   expect(countQueries(trace, "character__characters")).toBe(0);
 
-  // External lastInteraction invalidation refreshes only lastInteraction.
+  // External single-field invalidation refreshes only the changed field.
   await storage.character.update(char.id, { lastInteraction: 3000 });
-  notifyDomainKeyChanged("character", "lastInteraction");
+  notifyDomainKeysChanged("character", "lastInteraction");
   resetTrace(trace);
 
   expect((await sql.character.read(char.id, "name", "desc", "modules")).desc).toBe(

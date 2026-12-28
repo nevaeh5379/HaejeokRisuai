@@ -7,7 +7,7 @@ import {
   getSqlStorage,
   setSqlStorageForTesting,
 } from "../../../frontend/ts/storage/sql/sqlStorageFactory.ts";
-import { notifyDomainKeyChanged } from "../../../frontend/ts/storage/sql/storageEvents.svelte.ts";
+import { notifyDomainKeysChanged } from "../../../frontend/ts/storage/sql/storageEvents.svelte.ts";
 import { StorageDriverRegistry } from "../../../shared/storage/src/driverSpi.ts";
 import {
   describeSqlStorage,
@@ -150,9 +150,9 @@ async function verifyLastInteractionInvalidation(
     });
     expect(getRpcCount()).toBe(1);
 
-    // Simulate an external touch (e.g. realtime sync) invalidating only lastInteraction.
+    // Simulate an external single-field update invalidating only that field.
     await pair.handle.storage.character.update(char.id, { lastInteraction: 200 });
-    notifyDomainKeyChanged("character", "lastInteraction");
+    notifyDomainKeysChanged("character", "lastInteraction");
     resetRpcCount();
 
     expect(await cached.character.read(char.id, "name", "desc")).toEqual({

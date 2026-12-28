@@ -53,12 +53,14 @@ export type CharacterRuntimeFields =
   | groupChat
   | CharacterParseFields;
 
+const CHARACTER_PARSE_FIELD_KEY_SET = new Set<string>(CHARACTER_PARSE_FIELD_KEYS);
+
 const characterParseCache = new DBCache<CharacterParseFields | null>({
   maxEntries: 8,
 });
 
 onStorageChanged("character", (changedKey) => {
-  if (changedKey === "lastInteraction") return;
+  if (changedKey && !CHARACTER_PARSE_FIELD_KEY_SET.has(changedKey)) return;
   characterParseCache.invalidatePrefix("character:");
 });
 

@@ -10,7 +10,7 @@ import { z } from "zod";
 import { beginSave } from "./saveActivity.svelte";
 import {
   notifyAllStorageChanged,
-  notifyDomainKeyChanged,
+  notifyDomainKeysChanged,
   notifySettingChanged,
   notifyStorageChanged,
   type StorageDomain,
@@ -39,18 +39,6 @@ const androidE2ERemoteEnvSchema = z.object({
 });
 
 /**
- * Returns whether a character or group update patch mutates only `lastInteraction`.
- * 캐릭터 또는 그룹 업데이트 패치가 `lastInteraction` 필드만 변경하는지 반환함.
- *
- * @param patch - Record update patch object. 레코드 업데이트 패치 객체.
- * @returns True when only `lastInteraction` is present. `lastInteraction`만 포함하면 true.
- */
-function isLastInteractionOnlyPatch(patch: object): boolean {
-  const keys = Object.keys(patch);
-  return keys.length === 1 && keys[0] === "lastInteraction";
-}
-
-/**
  * Runs a storage mutation while tracking save activity and broadcasting domain invalidation.
  * 저장 활동을 추적하고 도메인 무효화를 알리면서 저장소 변경 작업을 실행함.
  */
@@ -58,7 +46,7 @@ async function runTrackedMutation<T>(
   domain: StorageDomain | readonly StorageDomain[],
   method: string,
   run: () => Promise<T>,
-  changedKey?: string,
+  changedKeys?: readonly string[],
 ): Promise<T> {
   const finish = beginSave();
   try {
@@ -68,11 +56,11 @@ async function runTrackedMutation<T>(
       domain: domains.join(","),
       method,
     });
-    if (domains.length === 1 && changedKey !== undefined) {
+    if (domains.length === 1 && changedKeys && changedKeys.length > 0) {
       if (domains[0] === "setting") {
-        notifySettingChanged(changedKey);
+        notifySettingChanged(...changedKeys);
       } else {
-        notifyDomainKeyChanged(domains[0], changedKey);
+        notifyDomainKeysChanged(domains[0], ...changedKeys);
       }
     } else {
       notifyStorageChanged(...domains);
@@ -323,7 +311,12 @@ function wrapChatDomain(chat: ISqlStorage["chat"]): ISqlStorage["chat"] {
         chat.create(characterId, name, position),
       ),
     update: (id, patch) =>
-      runTrackedMutation("chat", "update", () => chat.update(id, patch)),
+      runTrackedMutation(
+        "chat",
+        "update",
+        () => chat.update(id, patch),
+        Object.keys(patch),
+      ),
     delete: (id) => runTrackedMutation("chat", "delete", () => chat.delete(id)),
     move: (id, position) =>
       runTrackedMutation("chat", "move", () => chat.move(id, position)),
@@ -379,7 +372,12 @@ function wrapSelectionDomains(inner: ISqlStorage): Pick<ISqlStorage, "persona" |
       create: (name) =>
         runTrackedMutation("preset", "create", () => preset.create(name)),
       update: (id, patch) =>
-        runTrackedMutation("preset", "update", () => preset.update(id, patch)),
+        runTrackedMutation(
+          "preset",
+          "update",
+          () => preset.update(id, patch),
+          Object.keys(patch),
+        ),
       delete: (id) =>
         runTrackedMutation("preset", "delete", () => preset.delete(id)),
       move: (id, position) =>
@@ -516,7 +514,7 @@ function wrapRecordDomains(
           "character",
           "update",
           () => character.update(id, patch),
-          isLastInteractionOnlyPatch(patch) ? "lastInteraction" : undefined,
+          Object.keys(patch),
         ),
       delete: (id) =>
         runTrackedMutation("character", "delete", () => character.delete(id)),
@@ -532,7 +530,7 @@ function wrapRecordDomains(
           "character",
           "group.update",
           () => group.update(id, patch),
-          isLastInteractionOnlyPatch(patch) ? "lastInteraction" : undefined,
+          Object.keys(patch),
         ),
       delete: (id) =>
         runTrackedMutation("character", "group.delete", () => group.delete(id)),
@@ -585,10 +583,12 @@ function wrapKvDomains(
           "setting",
           "set",
           () => setting.set(key, value),
-          key,
+          [key],
         ),
       delete: (key) =>
-        runTrackedMutation("setting", "delete", () => setting.delete(key), key),
+        runTrackedMutation("setting", "delete", () => setting.delete(key), [
+          key,
+        ]),
     },
   };
 }

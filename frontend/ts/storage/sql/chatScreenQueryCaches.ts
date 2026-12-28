@@ -55,8 +55,7 @@ export const sharedChatSettingsQueryCache = new DBCache<
   SharedChatSettingsRecord
 >({ maxEntries: 1 });
 
-onStorageChanged("character", (changedKey) => {
-  if (changedKey === "lastInteraction") return;
+onStorageChanged("character", () => {
   activeCharacterQueryCache.invalidatePrefix("character:");
 });
 onStorageChanged("chat", () => {
