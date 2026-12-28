@@ -290,9 +290,7 @@ export async function commitChatMessages(
     );
     return true;
   } catch (error) {
-    console.error("[messagePersistence] Failed to commit messages:", error);
-    if (requireDurable) throw error;
-    return false;
+    throw error;
   }
 }
 
