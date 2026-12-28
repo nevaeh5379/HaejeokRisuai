@@ -19,7 +19,7 @@ function hasManifest(release: Release, name: Manifest): boolean {
 
 async function request(path: string): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(async () => controller.abort(), 15000);
+  const timer = setTimeout(() => controller.abort(), 15000);
   const response = await fetch(releasesUrl + path, {signal: controller.signal}).finally(() => clearTimeout(timer));
 
   if (!response.ok && !(path === "/latest" && response.status === 404)) {
