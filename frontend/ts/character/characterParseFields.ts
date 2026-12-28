@@ -8,7 +8,7 @@ import type {
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
-import { SqlReadCache } from "../storage/sql/sqlReadCache";
+import { DBCache } from "../storage/sql/dbCache";
 import { onStorageChanged } from "../storage/sql/storageEvents.svelte";
 
 export const CHARACTER_PARSE_FIELD_KEYS = [
@@ -53,11 +53,14 @@ export type CharacterRuntimeFields =
   | groupChat
   | CharacterParseFields;
 
-const characterParseCache = new SqlReadCache<string, CharacterParseFields | null>({
+const CHARACTER_PARSE_FIELD_KEY_SET = new Set<string>(CHARACTER_PARSE_FIELD_KEYS);
+
+const characterParseCache = new DBCache<CharacterParseFields | null>({
   maxEntries: 8,
 });
 
-onStorageChanged("character", () => {
+onStorageChanged("character", (changedKey) => {
+  if (changedKey && !CHARACTER_PARSE_FIELD_KEY_SET.has(changedKey)) return;
   characterParseCache.invalidatePrefix("character:");
 });
 
@@ -116,6 +119,7 @@ export async function readCharacterParseFields(
 ): Promise<CharacterParseFields | null> {
   return characterParseCache.get(chaId, {
     tags: [`character:${chaId}`],
+    shouldCache: (value) => value !== null,
     load: async () => {
       const sql = storage ?? (await getSqlStorage());
       try {

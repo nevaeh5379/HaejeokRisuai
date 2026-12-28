@@ -4,7 +4,7 @@ import {
   onStorageChanged,
   storageVersion,
 } from "src/ts/storage/sql/storageEvents.svelte";
-import { SqlReadCache } from "src/ts/storage/sql/sqlReadCache";
+import { DBCache } from "src/ts/storage/sql/dbCache";
 import { isCapacitor } from "src/ts/core/platform";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
@@ -482,7 +482,7 @@ const PARSER_SETTING_KEYS = [
   "jailbreakToggle",
 ] as const;
 
-const parserSettingsCache = new SqlReadCache<string, ParserSettingsView>({
+const parserSettingsCache = new DBCache<ParserSettingsView>({
   maxEntries: 2,
 });
 

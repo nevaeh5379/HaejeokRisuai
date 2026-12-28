@@ -10,46 +10,24 @@ import { z } from "zod";
 import { beginSave } from "./saveActivity.svelte";
 import {
   notifyAllStorageChanged,
+  notifyDomainKeysChanged,
   notifySettingChanged,
   notifyStorageChanged,
-  onStorageChanged,
   type StorageDomain,
 } from "./storageEvents.svelte";
 import { isCapacitor, isTauri, isNodeServer } from "../../core/platform";
 import { androidDiagnosticCheckpoint } from "../../android/androidCrashDiagnostics";
 import {
-  releaseStorageReadCaches,
-  wrapWithStorageReadCaches,
+  releaseDBCache,
+  wrapWithDBCache,
 } from "./storageReadCaches";
 import { StorageProfileRepository } from "../runtime/storageProfile";
 import { getLogger } from "@logtape/logtape";
 
 let storageSingleton: ISqlStorage | null = null;
 let storageCreationPromise: Promise<ISqlStorage> | null = null;
-let storageEventBridgeUnsubscribers: Array<() => void> = [];
 
 const logger = getLogger(["haejeok", "storage"]);
-
-const STORAGE_DOMAINS: readonly StorageDomain[] = [
-  "authorNote",
-  "branch",
-  "character",
-  "chat",
-  "lorebook",
-  "message",
-  "module",
-  "persona",
-  "plugin",
-  "pluginCustomStorage",
-  "preset",
-  "prompt",
-  "script",
-  "setting",
-];
-
-const cacheInvalidatorSchema = z.object({
-  invalidateReadCache: z.function(),
-});
 
 const initErrorReaderSchema = z.object({
   getLastInitError: z.function(),
@@ -68,7 +46,7 @@ async function runTrackedMutation<T>(
   domain: StorageDomain | readonly StorageDomain[],
   method: string,
   run: () => Promise<T>,
-  settingKey?: string,
+  changedKeys?: readonly string[],
 ): Promise<T> {
   const finish = beginSave();
   try {
@@ -78,12 +56,12 @@ async function runTrackedMutation<T>(
       domain: domains.join(","),
       method,
     });
-    if (
-      domains.length === 1 &&
-      domains[0] === "setting" &&
-      settingKey !== undefined
-    ) {
-      notifySettingChanged(settingKey);
+    if (domains.length === 1 && changedKeys && changedKeys.length > 0) {
+      if (domains[0] === "setting") {
+        notifySettingChanged(...changedKeys);
+      } else {
+        notifyDomainKeysChanged(domains[0], ...changedKeys);
+      }
     } else {
       notifyStorageChanged(...domains);
     }
@@ -293,17 +271,6 @@ function wrapRootCommit(inner: ISqlStorage): ISqlStorage["commit"] {
 }
 
 /**
- * Detaches storage-event bridge listeners bound to the previous storage backend.
- * 이전 저장소 백엔드에 연결된 저장소 이벤트 브리지 리스너를 해제함.
- */
-function releaseStorageEventBridge(): void {
-  for (const unsubscribe of storageEventBridgeUnsubscribers) {
-    unsubscribe();
-  }
-  storageEventBridgeUnsubscribers = [];
-}
-
-/**
  * Wraps the `authorNote` domain with mutation tracking.
  * `authorNote` 도메인에 변경 추적을 적용함.
  */
@@ -344,7 +311,12 @@ function wrapChatDomain(chat: ISqlStorage["chat"]): ISqlStorage["chat"] {
         chat.create(characterId, name, position),
       ),
     update: (id, patch) =>
-      runTrackedMutation("chat", "update", () => chat.update(id, patch)),
+      runTrackedMutation(
+        "chat",
+        "update",
+        () => chat.update(id, patch),
+        Object.keys(patch),
+      ),
     delete: (id) => runTrackedMutation("chat", "delete", () => chat.delete(id)),
     move: (id, position) =>
       runTrackedMutation("chat", "move", () => chat.move(id, position)),
@@ -400,7 +372,12 @@ function wrapSelectionDomains(inner: ISqlStorage): Pick<ISqlStorage, "persona" |
       create: (name) =>
         runTrackedMutation("preset", "create", () => preset.create(name)),
       update: (id, patch) =>
-        runTrackedMutation("preset", "update", () => preset.update(id, patch)),
+        runTrackedMutation(
+          "preset",
+          "update",
+          () => preset.update(id, patch),
+          Object.keys(patch),
+        ),
       delete: (id) =>
         runTrackedMutation("preset", "delete", () => preset.delete(id)),
       move: (id, position) =>
@@ -508,6 +485,29 @@ function wrapContentDomains(
   };
 }
 
+const GROUP_MEMBERSHIP_KEYS: readonly string[] = [
+  "characters",
+  "characterTalks",
+  "characterActive",
+];
+
+/**
+ * Expands group update keys so modifying any membership array also notifies
+ * coupled membership fields (`characters`, `characterTalks`, `characterActive`).
+ * 그룹 멤버십 배열 중 하나라도 변경되면 연동된 모든 멤버십 필드(`characters`,
+ * `characterTalks`, `characterActive`)가 함께 무효화되도록 변경 키를 확장함.
+ *
+ * @param keys - Patched field keys. 패치된 필드 키 목록.
+ * @returns Expanded changed keys. 확장된 변경 키 목록.
+ */
+function expandGroupChangedKeys(keys: readonly string[]): string[] {
+  const touchesMembership = keys.some((key) =>
+    GROUP_MEMBERSHIP_KEYS.includes(key),
+  );
+  if (!touchesMembership) return [...keys];
+  return [...new Set([...keys, ...GROUP_MEMBERSHIP_KEYS])];
+}
+
 /**
  * Wraps the `branch`, `character`, and `message` domains with mutation tracking.
  * `branch`, `character`, `message` 도메인에 변경 추적을 적용함.
@@ -533,8 +533,11 @@ function wrapRecordDomains(
           character.create(name, chaId),
         ),
       update: (id, patch) =>
-        runTrackedMutation("character", "update", () =>
-          character.update(id, patch),
+        runTrackedMutation(
+          "character",
+          "update",
+          () => character.update(id, patch),
+          Object.keys(patch),
         ),
       delete: (id) =>
         runTrackedMutation("character", "delete", () => character.delete(id)),
@@ -546,8 +549,11 @@ function wrapRecordDomains(
           group.create(name, chaId),
         ),
       update: (id, patch) =>
-        runTrackedMutation("character", "group.update", () =>
-          group.update(id, patch),
+        runTrackedMutation(
+          "character",
+          "group.update",
+          () => group.update(id, patch),
+          expandGroupChangedKeys(Object.keys(patch)),
         ),
       delete: (id) =>
         runTrackedMutation("character", "group.delete", () => group.delete(id)),
@@ -600,10 +606,12 @@ function wrapKvDomains(
           "setting",
           "set",
           () => setting.set(key, value),
-          key,
+          [key],
         ),
       delete: (key) =>
-        runTrackedMutation("setting", "delete", () => setting.delete(key), key),
+        runTrackedMutation("setting", "delete", () => setting.delete(key), [
+          key,
+        ]),
     },
   };
 }
@@ -634,19 +642,6 @@ function withOptionalInitErrorReader(
  * @param inner - Underlying SQL storage driver/RPC client.
  */
 function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
-  releaseStorageEventBridge();
-  const parsedInvalidator = cacheInvalidatorSchema.safeParse(inner);
-  if (parsedInvalidator.success) {
-    const invalidate = parsedInvalidator.data.invalidateReadCache;
-    for (const domain of STORAGE_DOMAINS) {
-      storageEventBridgeUnsubscribers.push(
-        onStorageChanged(domain, (changedKey) => {
-          Reflect.apply(invalidate, inner, [domain, changedKey]);
-        }),
-      );
-    }
-  }
-
   const wrapped: ISqlStorage = {
     table: inner.table,
     stats: inner.stats,
@@ -682,7 +677,7 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
     ...wrapKvDomains(inner),
   };
 
-  return wrapWithStorageReadCaches(withOptionalInitErrorReader(inner, wrapped));
+  return wrapWithDBCache(withOptionalInitErrorReader(inner, wrapped));
 }
 
 /**
@@ -826,15 +821,13 @@ export function getSqlStorageSync(): ISqlStorage {
  * after configuring SQL on the Node server).
  */
 export function resetSqlStorage(): void {
-  releaseStorageEventBridge();
-  releaseStorageReadCaches();
+  releaseDBCache();
   storageSingleton = null;
 }
 
 export function setSqlStorageForTesting(storage: ISqlStorage | null): void {
   if (!storage) {
-    releaseStorageEventBridge();
-    releaseStorageReadCaches();
+    releaseDBCache();
     storageSingleton = null;
     return;
   }

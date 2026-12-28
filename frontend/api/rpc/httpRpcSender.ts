@@ -1,19 +1,16 @@
-import type { JsonValue } from "../../../shared/protocol/json.ts";
-import type {
-  FetchTransport,
-} from "../transport.ts";
+import type { FetchTransport } from "../transport.ts";
 import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
 import {
   decodeWirePayload,
   readBatchResults,
   readBodyError,
-  readWireItem,
   toWirePayload,
   RPC_BATCH_MAX_SIZE,
   RPC_BATCH_PATH,
   RPC_BATCH_WINDOW_MS,
   RPC_SINGLE_PATH,
   READ_RPC_METHODS,
+  type BatchRpcWireItem,
   type PendingHttpBatchItem,
 } from "./wireProtocol.ts";
 
@@ -195,11 +192,11 @@ export class HttpRpcSender {
    */
   private settleResults(
     batch: PendingHttpBatchItem[],
-    results: readonly (JsonValue | undefined)[],
+    results: readonly BatchRpcWireItem[],
   ): void {
     for (const [index, item] of batch.entries()) {
-      const raw = results[index];
-      if (raw === undefined) {
+      const entry = results.at(index);
+      if (!entry) {
         item.reject(
           new Error(
             `Storage RPC failed (${item.domain}.${item.method}): missing batch result`,
@@ -207,7 +204,6 @@ export class HttpRpcSender {
         );
         continue;
       }
-      const entry = readWireItem(raw);
       if (entry.ok === false) {
         const detail = entry.error ?? "missing batch result";
         item.reject(

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { NodePostgresCharacterSearchResult } from "../../../shared/protocol/databaseApi.ts";
 import {
   AuthorNote,
@@ -43,7 +44,10 @@ import type {
   SqlChatListItem,
 } from "../../../shared/storage/src/sqlStorageTypes.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorageContracts.ts";
-import { projectRuntimeFields } from "../../../drivers/common/fieldProjection.ts";
+import {
+  projectFields,
+  withProperty,
+} from "../../../drivers/common/fieldProjection.ts";
 import {
   authorNoteFieldsBase,
   characterFieldsBase,
@@ -75,8 +79,28 @@ import {
   projectRowsWithIdAndPosition,
   recentChatListSchema,
   stringArraySchema,
-  toShallowJsonObject,
 } from "./wireSchemas.ts";
+
+const wireRecordSchema = z.looseObject({});
+
+/**
+ * Overlays requested wire fields onto a typed base object and projects `keys`.
+ * 요청된 와이어 필드를 타입 기준 객체에 덮어쓰고 `keys`만 투영함.
+ */
+function projectRecordPayload<T extends object, K extends keyof T>(
+  base: T,
+  values: object,
+  keys: readonly K[],
+): Pick<T, K> {
+  const allowed = new Set<string>(keys.map(String));
+  let full = base;
+  for (const [name, value] of Object.entries(values)) {
+    if (allowed.has(name)) {
+      full = withProperty(full, name, value);
+    }
+  }
+  return projectFields(full, keys);
+}
 
 /**
  * Creates the `character` domain with batched field reads and write-through
@@ -94,9 +118,9 @@ export function createCharacterDomain(
     id: string,
     keys: readonly K[],
   ): Promise<Pick<CharacterFields, K>> =>
-    projectRuntimeFields(
+    projectRecordPayload(
       characterFieldsBase(),
-      await ctx.readRecordFields("character", id, keys),
+      await ctx.rpc("character", "read", wireRecordSchema, [id, ...keys]),
       keys,
     );
   const character: ISqlStorage["character"] = {
@@ -169,10 +193,12 @@ export function createGroupDomain(
     read: async <K extends keyof GroupChatFields>(
       id: string,
       ...keys: [K, ...K[]]
-    ): Promise<Pick<GroupChatFields, K>> => {
-      const raw = await ctx.readRecordFields("group", id, keys);
-      return projectRuntimeFields(groupChatFieldsBase(), raw, keys);
-    },
+    ): Promise<Pick<GroupChatFields, K>> =>
+      projectRecordPayload(
+        groupChatFieldsBase(),
+        await ctx.rpc("group", "read", wireRecordSchema, [id, ...keys]),
+        keys,
+      ),
     readMany: async <K extends keyof GroupChatFields>(
       ids: readonly string[],
       keys: readonly K[],
@@ -205,9 +231,9 @@ export function createChatDomain(ctx: RpcDomainContext): ISqlStorage["chat"] {
     id: string,
     ...keys: [K, ...K[]]
   ): Promise<Pick<ChatFields, K>> =>
-    projectRuntimeFields(
+    projectRecordPayload(
       chatFieldsBase(),
-      await ctx.readRecordFields("chat", id, keys),
+      await ctx.rpc("chat", "read", wireRecordSchema, [id, ...keys]),
       keys,
     );
   const chat: ISqlStorage["chat"] = {
@@ -439,9 +465,9 @@ export function createPresetDomain(
     id: string,
     ...keys: [K, ...K[]]
   ): Promise<Pick<PresetFields, K>> =>
-    projectRuntimeFields(
+    projectRecordPayload(
       presetFieldsBase(),
-      toShallowJsonObject(await ctx.rpcRaw("preset", "read", [id, ...keys])),
+      await ctx.rpc("preset", "read", wireRecordSchema, [id, ...keys]),
       keys,
     );
   const preset: ISqlStorage["preset"] = {
@@ -543,31 +569,40 @@ export function createModuleDomain(
 export function createSettingDomain(
   ctx: RpcDomainContext,
 ): ISqlStorage["setting"] {
+  const getMany = async <K extends keyof SettingFields>(
+    keys: readonly K[],
+  ): Promise<Partial<Pick<SettingFields, K>>> => {
+    if (keys.length === 0) return {};
+    const values = await ctx.rpc("setting", "getMany", wireRecordSchema, [keys]);
+    const allowed = new Set<string>(keys.map(String));
+    let projected: Partial<Pick<SettingFields, K>> = {};
+    for (const [name, value] of Object.entries(values)) {
+      if (allowed.has(name) && value !== undefined) {
+        projected = withProperty(projected, name, value);
+      }
+    }
+    return projected;
+  };
   return {
     get: async <K extends keyof SettingFields>(
       key: K,
     ): Promise<SettingFields[K] | undefined> => {
-      const res = await ctx.readSettingsBatched([key]);
+      const res = await getMany([key]);
       return res[key];
     },
     set: async <K extends keyof SettingFields>(
       key: K,
       value: SettingFields[K],
     ): Promise<void> => {
-      ctx.forgetSetting(key);
       await ctx.rpcVoid("setting", "set", [key, value]);
     },
     delete: async <K extends keyof SettingFields>(key: K): Promise<void> => {
-      ctx.forgetSetting(key);
       await ctx.rpcVoid("setting", "delete", [key]);
     },
     keys: async (): Promise<Array<keyof SettingFields>> => {
       const keys = await ctx.rpc("setting", "keys", stringArraySchema);
       return parseKnownSettingKeys(keys);
     },
-    getMany: <K extends keyof SettingFields>(
-      keys: readonly K[],
-    ): Promise<Partial<Pick<SettingFields, K>>> =>
-      ctx.readSettingsBatched(keys),
+    getMany,
   };
 }
