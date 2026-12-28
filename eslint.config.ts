@@ -31,6 +31,10 @@ const STRICT_TYPE_AWARE_RULES = {
   "@typescript-eslint/require-await": "error",
 } as const;
 
+const DOMAIN_TYPE_GUIDANCE =
+  "Preserve the domain type. Parse external data once with Zod at the boundary. " +
+  "Do not hide known fields behind JsonObject, JsonRecord, or JsonValue.";
+
 export default defineConfig([
   globalIgnores([
     // Build outputs and generated native projects.
@@ -176,13 +180,13 @@ export default defineConfig([
           object: "z",
           property: "custom",
           message:
-            "Avoid z.custom. Define a concrete z.object/z.enum/z.union schema instead of using z.custom as a disguised type assertion.",
+            "Define a concrete Zod schema for external input. Pass typed internal values through without revalidating them.",
         },
         {
           object: "Object",
           property: "assign",
           message:
-            "Avoid Object.assign. It can bypass types and mutate readonly properties; use object spread ({ ...a, ...b }) or schema parsing instead.",
+            "Use a typed object literal or object spread to preserve field types and avoid mutating readonly properties.",
         },
         {
           object: "Object",
@@ -223,49 +227,41 @@ export default defineConfig([
       "no-restricted-syntax": [
         "error",
         {
-          // Block excessive/unchecked type predicate guards (`x is T`).
           selector: "TSTypePredicate",
           message:
-            "Avoid type predicates (`x is T`). Return a parsed/narrowed value (e.g. `T | null`) or validate with a schema instead.",
+            "Return the narrowed value directly. Validate untrusted input once at the boundary with a concrete Zod schema.",
         },
         {
-          // Block Record<string, unknown>, Record<PropertyKey, unknown>, etc.
           selector:
             "TSTypeReference[typeName.name='Record'] > TSTypeParameterInstantiation > TSUnknownKeyword",
-          message:
-            "Avoid Record<*, unknown>. Define a concrete interface/type, schema, or use a dedicated JSON type.",
+          message: `Define the record's keys and value types. ${DOMAIN_TYPE_GUIDANCE}`,
         },
         {
-          // Block bypassing via { [key: string]: unknown } index signatures.
           selector: "TSIndexSignature > TSTypeAnnotation > TSUnknownKeyword",
-          message:
-            "Avoid [key: string]: unknown. Define explicit property types or use a dedicated JSON type.",
+          message: `Declare known fields explicitly. For dynamic keys, specify the value type. ${DOMAIN_TYPE_GUIDANCE}`,
         },
         {
-          // Block bypassing via Map<string, unknown>.
           selector:
             "TSTypeReference[typeName.name='Map'] > TSTypeParameterInstantiation > TSUnknownKeyword:last-child",
-          message: "Avoid Map<*, unknown>. Specify a concrete value type.",
+          message: `Specify the map's value type. ${DOMAIN_TYPE_GUIDANCE}`,
         },
         {
           // Block unchecked generic overload casts (`function cast<T>(x: unknown): T; function cast(x: unknown): unknown { ... }`).
           selector: "TSDeclareFunction[typeParameters][declare!=true]",
           message:
-            "Avoid generic function overload declarations, which can smuggle unchecked type casts. Use concrete types or Zod schemas instead.",
+            "Use a single typed implementation that preserves the relationship between input and output types.",
         },
         {
           // Block indirect `any` smuggling via ReturnType<typeof JSON.parse>.
           selector:
             "TSTypeReference[typeName.name='ReturnType'] TSTypeQuery > TSQualifiedName[left.name='JSON'][right.name='parse']",
           message:
-            "Avoid ReturnType<typeof JSON.parse>, which resolves to `any`. Define a concrete interface/type or Zod schema instead.",
+            "ReturnType<typeof JSON.parse> resolves to `any`. Parse the input once with a concrete Zod schema and use its inferred type.",
         },
         {
-          // Block overuse of unknown[] and Array<unknown>.
           selector:
             "TSArrayType > TSUnknownKeyword, TSTypeReference[typeName.name='Array'] > TSTypeParameterInstantiation > TSUnknownKeyword",
-          message:
-            "Avoid unknown[] and Array<unknown>. Define a concrete element type.",
+          message: `Specify the array's element type. ${DOMAIN_TYPE_GUIDANCE}`,
         },
       ],
     },
