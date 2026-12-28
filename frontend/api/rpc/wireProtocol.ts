@@ -1,7 +1,6 @@
 import { z } from "zod";
 import protocolSettings from "../../../shared/protocol/settings.ts";
 import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
-import { wireEntriesSchema } from "./wireFields.ts";
 
 /** Relative HTTP path for a single storage RPC call. */
 export const RPC_SINGLE_PATH = "/api/v1/storage/rpc";
@@ -58,7 +57,6 @@ export const UNBATCHED_ROOT_METHODS: ReadonlySet<string> = new Set([
 export interface RpcWirePayload {
   result?: unknown;
   __type?: string;
-  entries?: [unknown, unknown][];
   error?: string;
 }
 
@@ -95,25 +93,20 @@ export function encodeWireArgs(
 }
 
 /**
- * Decodes a wire RPC payload into its JavaScript value (`undefined`, `Map`,
- * or the plain result).
- * 와이어 RPC 페이로드를 JavaScript 값(`undefined`, `Map`, 일반 결과)으로 복원한다.
+ * Decodes a wire RPC payload into its JavaScript value (`undefined` or plain result).
+ * 와이어 RPC 페이로드를 JavaScript 값(`undefined` 또는 일반 결과)으로 복원한다.
  *
  * @param body - Wire response payload. 와이어 응답 페이로드.
  * @returns Decoded result value. 복원된 결과 값.
  */
 export function decodeWirePayload(body: RpcWirePayload): unknown {
   if (body.__type === "undefined") return undefined;
-  if (body.__type === "Map" && body.entries !== undefined) {
-    return new Map(body.entries);
-  }
   return body.result;
 }
 
 const wirePayloadSchema = z.object({
   result: z.unknown().optional(),
   __type: z.string().optional(),
-  entries: wireEntriesSchema.optional(),
   error: z.string().optional(),
 });
 
