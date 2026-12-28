@@ -18,6 +18,11 @@ In particular, lazy loading must be prioritized. This is because lazy loading is
 Existing JavaScript files (such as those with .mjs or .cjs extensions) are targets for refactoring into TypeScript.
 Please write code in TypeScript rather than JavaScript.
 
+# Pull Requests
+
+- A single maintainer reviews all PRs. Split work into the smallest practical PRs, each covering one independently reviewable change and its tests. Open separate PRs for unrelated fixes, refactors, and features. When changes depend on one another, stack the PRs and state the review order.
+- **ESLint must pass before opening or updating each PR.** Run the same checks as the [PR workflow](.github/workflows/pr-check.yml) on each branch. Run `pnpm run i18n:compile` followed by `pnpm exec eslint shared drivers backend frontend`. Fix any ESLint errors and rerun the check before submitting.
+
 # Plugin API Compatibility
 
 This project exclusively supports the Plugin V3 API. Older API versions (v2.0, v2.1, etc.) are not supported; please do not take them into account.
