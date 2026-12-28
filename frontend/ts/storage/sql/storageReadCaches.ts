@@ -53,7 +53,56 @@ interface CachedPluginStorageEntry {
 
 const DB_CACHE_MAX_ENTRIES = 512;
 const MAX_CACHED_MESSAGE_LISTS = 2;
-const MAX_CACHED_PLUGIN_STORAGE_CHARS = 32 * 1024;
+const MAX_CACHED_PLUGIN_STORAGE_BYTES = 32 * 1024;
+const MAX_CACHED_PLUGIN_STORAGE_DEPTH = 128;
+
+interface PluginStorageTraversalFrame {
+  readonly value: PluginStorageValue | undefined;
+  readonly depth: number;
+}
+
+/**
+ * Counts UTF-8 byte length of `text`, stopping immediately once `maxBytes` is
+ * exceeded without allocating an encoded buffer.
+ * 인코딩 버퍼를 할당하지 않고 `text`의 UTF-8 바이트 길이를 세며 `maxBytes`를
+ * 초과하는 즉시 중단함.
+ *
+ * @param text - String to measure. 측정할 문자열.
+ * @param maxBytes - Maximum allowed byte count. 허용되는 최대 바이트 수.
+ * @returns UTF-8 byte length, or null when `maxBytes` is exceeded.
+ * UTF-8 바이트 길이, `maxBytes` 초과 시 null.
+ */
+function measureStringBytes(text: string, maxBytes: number): number | null {
+  if (maxBytes < 0 || text.length > maxBytes) return null;
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      bytes += 1;
+    } else if (code < 0x800) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      bytes += 4;
+      i += 1;
+    } else {
+      bytes += 3;
+    }
+    if (bytes > maxBytes) return null;
+  }
+  return bytes;
+}
+
+/**
+ * Returns `bytes` when it fits within `remainingBudget`, or `-1` otherwise.
+ * `bytes`가 `remainingBudget` 이내면 그대로 반환하고, 초과하면 `-1`을 반환함.
+ *
+ * @param bytes - Measured byte count. 측정된 바이트 수.
+ * @param remainingBudget - Remaining byte budget. 남은 바이트 예산.
+ * @returns `bytes` or `-1`. `bytes` 또는 `-1`.
+ */
+function fitBudget(bytes: number, remainingBudget: number): number {
+  return bytes <= remainingBudget ? bytes : -1;
+}
 
 /**
  * Estimates the byte cost of a single primitive or binary leaf without
@@ -61,21 +110,29 @@ const MAX_CACHED_PLUGIN_STORAGE_CHARS = 32 * 1024;
  * 전체 값을 직렬화하지 않고 단일 원시 값 또는 바이너리 리프의 바이트 크기를 추정함.
  *
  * @param value - Candidate leaf value. 후보 리프 값.
- * @returns Estimated size in bytes, or null when `value` is a container object.
- * 추정 바이트 크기, 컨테이너 객체이면 null.
+ * @param remainingBudget - Remaining byte budget. 남은 바이트 예산.
+ * @returns Estimated size in bytes, null when `value` is a container object, or
+ * `-1` when a leaf already exceeds `remainingBudget`.
+ * 추정 바이트 크기, 컨테이너 객체이면 null, 리프가 이미 예산을 초과하면 `-1`.
  */
-function measureLeafSize(value: unknown): number | null {
+function measureLeafSize(
+  value: unknown,
+  remainingBudget: number,
+): number | null {
   if (
     value === undefined ||
     value === null ||
     typeof value === "boolean" ||
     typeof value === "number"
   ) {
-    return 8;
+    return fitBudget(8, remainingBudget);
   }
-  if (typeof value === "string") return value.length;
-  if (value instanceof ArrayBuffer) return value.byteLength;
-  if (ArrayBuffer.isView(value)) return value.byteLength;
+  if (typeof value === "string") {
+    return measureStringBytes(value, remainingBudget) ?? -1;
+  }
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+    return fitBudget(value.byteLength, remainingBudget);
+  }
   return null;
 }
 
@@ -86,6 +143,7 @@ function measureLeafSize(value: unknown): number | null {
  * 일반 객체의 하위 값을 순회 스택에 추가함.
  *
  * @param container - Array or plain object container. 배열 또는 일반 객체 컨테이너.
+ * @param childDepth - Nesting depth assigned to child values. 하위 값에 부여할 중첩 깊이.
  * @param stack - Explicit traversal stack. 명시적 순회 스택.
  * @param remainingBudget - Remaining byte budget before rejecting caching. 캐시 거부 전 남은 바이트 예산.
  * @returns Estimated structural byte overhead, or null when the budget is exceeded.
@@ -93,14 +151,15 @@ function measureLeafSize(value: unknown): number | null {
  */
 function enqueueContainerChildren(
   container: object,
-  stack: Array<PluginStorageValue | undefined>,
+  childDepth: number,
+  stack: PluginStorageTraversalFrame[],
   remainingBudget: number,
 ): number | null {
   if (Array.isArray(container)) {
     const overhead = container.length * 2 + 2;
     if (overhead > remainingBudget) return null;
     for (let i = container.length - 1; i >= 0; i -= 1) {
-      stack.push(container[i]);
+      stack.push({ value: container[i], depth: childDepth });
     }
     return overhead;
   }
@@ -108,11 +167,13 @@ function enqueueContainerChildren(
   if (overhead > remainingBudget) return null;
   for (const key in container) {
     if (!Object.hasOwn(container, key)) continue;
-    overhead += key.length + 4;
-    if (overhead > remainingBudget) return null;
+    const keyBudget = remainingBudget - overhead - 4;
+    const keyBytes = measureStringBytes(key, keyBudget);
+    if (keyBytes === null) return null;
+    overhead += keyBytes + 4;
     const descriptor = Object.getOwnPropertyDescriptor(container, key);
     const child: PluginStorageValue = descriptor?.value;
-    stack.push(child);
+    stack.push({ value: child, depth: childDepth });
   }
   return overhead;
 }
@@ -121,35 +182,48 @@ function enqueueContainerChildren(
  * Computes one traversal step for the bounded plugin storage size estimator.
  * 상한 기반 플러그인 저장소 크기 추정기의 단일 순회 단계를 계산함.
  *
- * @param current - Popped candidate value. 꺼낸 후보 값.
+ * @param frame - Popped traversal frame. 꺼낸 순회 프레임.
  * @param visited - Seen object references for cycle detection. 순환 참조 감지용 방문 집합.
  * @param stack - Explicit traversal stack. 명시적 순회 스택.
  * @param remainingBudget - Remaining byte budget. 남은 바이트 예산.
  * @returns Byte increment for this step, or null to reject caching. 이 단계의 바이트 증가량, 캐시 불가 시 null.
  */
 function measureTraversalStep(
-  current: PluginStorageValue | undefined,
+  frame: PluginStorageTraversalFrame,
   visited: Set<object>,
-  stack: Array<PluginStorageValue | undefined>,
+  stack: PluginStorageTraversalFrame[],
   remainingBudget: number,
 ): number | null {
-  const leafSize = measureLeafSize(current);
-  if (leafSize !== null) return leafSize <= remainingBudget ? leafSize : null;
-  if (typeof current !== "object" || current === null || visited.has(current)) {
+  const leafSize = measureLeafSize(frame.value, remainingBudget);
+  if (leafSize !== null) return leafSize >= 0 ? leafSize : null;
+  const current = frame.value;
+  if (
+    typeof current !== "object" ||
+    current === null ||
+    visited.has(current) ||
+    frame.depth >= MAX_CACHED_PLUGIN_STORAGE_DEPTH
+  ) {
     return null;
   }
   visited.add(current);
-  return enqueueContainerChildren(current, stack, remainingBudget);
+  return enqueueContainerChildren(
+    current,
+    frame.depth + 1,
+    stack,
+    remainingBudget,
+  );
 }
 
 /**
- * Checks whether a plugin custom storage value fits within the cache size cap
- * using a short-circuiting iterative estimator that stops immediately once
- * `MAX_CACHED_PLUGIN_STORAGE_CHARS` is exceeded (avoiding full `JSON.stringify`
- * allocations on multi-megabyte payloads on 4GB Android devices).
- * `MAX_CACHED_PLUGIN_STORAGE_CHARS`를 초과하는 즉시 중단하는 단락 반복 추정기를
- * 사용해 플러그인 사용자 저장소 값이 캐시 크기 상한 이내인지 확인함
- * (4GB Android 기기에서 수 MB 페이로드의 전체 `JSON.stringify` 할당을 방지함).
+ * Checks whether a plugin custom storage value fits within the cache byte and
+ * nesting-depth caps using a short-circuiting iterative estimator that stops
+ * immediately once `MAX_CACHED_PLUGIN_STORAGE_BYTES` or
+ * `MAX_CACHED_PLUGIN_STORAGE_DEPTH` is exceeded (avoiding full serialization on
+ * 4GB Android devices and preventing `structuredClone` stack overflows).
+ * `MAX_CACHED_PLUGIN_STORAGE_BYTES` 또는 `MAX_CACHED_PLUGIN_STORAGE_DEPTH`를
+ * 초과하는 즉시 중단하는 단락 반복 추정기를 사용해 플러그인 사용자 저장소 값이
+ * 캐시 바이트·중첩 깊이 상한 이내인지 확인함(4GB Android 기기에서의 전체
+ * 직렬화와 `structuredClone` 스택 오버플로를 방지함).
  *
  * @param value - Candidate value to cache. 캐시 후보 값.
  * @returns True when the value should be cached. 캐시해도 안전하면 true.
@@ -157,16 +231,18 @@ function measureTraversalStep(
 function shouldCachePluginStorageValue(
   value: PluginStorageValue | undefined,
 ): boolean {
-  const leafSize = measureLeafSize(value);
-  if (leafSize !== null) return leafSize <= MAX_CACHED_PLUGIN_STORAGE_CHARS;
+  const leafSize = measureLeafSize(value, MAX_CACHED_PLUGIN_STORAGE_BYTES);
+  if (leafSize !== null) return leafSize >= 0;
 
-  const stack: Array<PluginStorageValue | undefined> = [value];
+  const stack: PluginStorageTraversalFrame[] = [{ value, depth: 0 }];
   const visited = new Set<object>();
-  let remainingBudget = MAX_CACHED_PLUGIN_STORAGE_CHARS;
+  let remainingBudget = MAX_CACHED_PLUGIN_STORAGE_BYTES;
 
   while (stack.length > 0) {
+    const frame = stack.pop();
+    if (!frame) continue;
     const stepSize = measureTraversalStep(
-      stack.pop(),
+      frame,
       visited,
       stack,
       remainingBudget,
@@ -817,7 +893,7 @@ class DBCacheStorageContext {
       ...pluginCustomStorage,
       get: async (key) => {
         const entry = await this.pluginStorageValueView.get(
-          `pluginCustomStorage:${key}`,
+          `pluginCustomStorage:value:${key}`,
           {
             tags: ["pluginCustomStorage"],
             load: async () => {

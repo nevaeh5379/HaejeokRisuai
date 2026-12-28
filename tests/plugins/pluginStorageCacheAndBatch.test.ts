@@ -22,6 +22,26 @@ function buildWideObject(count: number): Record<string, number> {
   return wide;
 }
 
+interface NestedTestNode {
+  leaf?: boolean;
+  a?: NestedTestNode;
+}
+
+/**
+ * Builds a deeply nested plain object chain of the given depth.
+ * 지정된 깊이의 중첩 일반 객체 체인을 생성함.
+ *
+ * @param depth - Number of nested object wrappers. 중첩 객체 래퍼 깊이.
+ * @returns Deeply nested object. 깊게 중첩된 객체.
+ */
+function buildNestedObject(depth: number): NestedTestNode {
+  let current: NestedTestNode = { leaf: true };
+  for (let i = 0; i < depth; i += 1) {
+    current = { a: current };
+  }
+  return current;
+}
+
 /**
  * Verifies bounded pluginCustomStorage caching, mutation isolation, invalidation,
  * and oversized-value bypass (including wide arrays and wide objects).
@@ -102,6 +122,46 @@ async function verifyPluginStorageCaching(): Promise<void> {
 }
 
 /**
+ * Verifies UTF-8 byte accounting, deep-nesting bypass, and `"count"` key
+ * namespace isolation in `pluginCustomStorage` caching.
+ * `pluginCustomStorage` 캐싱의 UTF-8 바이트 계산, 깊은 중첩 우회, `"count"` 키
+ * 네임스페이스 격리를 검증함.
+ */
+async function verifyPluginStorageEdgeCases(): Promise<void> {
+  await withCachedStorage(async (_storage, trace, sql) => {
+    // Multi-byte UTF-8 strings exceeding 32 KiB bypass the cache despite <= 32,768 UTF-16 code units.
+    // UTF-16 길이는 32,768 이하여도 UTF-8 바이트가 32 KiB를 넘는 멀티바이트 문자열은 캐시를 우회함.
+    await sql.pluginCustomStorage.set("multibyte_str", "한".repeat(20_000));
+    resetTrace(trace);
+    expect(await sql.pluginCustomStorage.get("multibyte_str")).toHaveLength(
+      20_000,
+    );
+    expect(await sql.pluginCustomStorage.get("multibyte_str")).toHaveLength(
+      20_000,
+    );
+    expect(countQueries(trace, "system__plugin_custom_storage")).toBe(2);
+
+    // Deeply nested values bypass caching and cloning so reads never hit structuredClone stack overflow.
+    // 깊게 중첩된 값은 캐싱과 복제를 우회해 structuredClone 스택 오버플로 없이 읽히도록 보장함.
+    await sql.pluginCustomStorage.set("deep_obj", buildNestedObject(1_700));
+    resetTrace(trace);
+    expect(await sql.pluginCustomStorage.get("deep_obj")).toBeDefined();
+    expect(await sql.pluginCustomStorage.get("deep_obj")).toBeDefined();
+    expect(countQueries(trace, "system__plugin_custom_storage")).toBe(2);
+
+    // Key named "count" must not collide with the cached count() entry in the shared LRU.
+    // "count"라는 이름의 키는 공유 LRU의 count() 캐시 항목과 충돌하지 않아야 함.
+    await sql.pluginCustomStorage.set("count", { value: 42 });
+    resetTrace(trace);
+    for (let i = 0; i < 3; i += 1) {
+      expect(await sql.pluginCustomStorage.count()).toBeGreaterThan(0);
+      expect(await sql.pluginCustomStorage.get("count")).toEqual({ value: 42 });
+    }
+    expect(countQueries(trace, "system__plugin_custom_storage")).toBe(2);
+  }, "risuai-plugin-storage-cache-");
+}
+
+/**
  * Verifies `getPluginDatabaseView` batches preset/setting reads and reads
  * `pluginCustomStorage` once instead of issuing serial per-key queries.
  * `getPluginDatabaseView`가 키별 직렬 조회 대신 프리셋·설정 읽기를 일괄 처리하고
@@ -162,6 +222,7 @@ describe("Plugin V3 storage read cache and batched database snapshot", () => {
   });
 
   test("caches lightweight pluginCustomStorage reads while bypassing oversized values", verifyPluginStorageCaching);
+  test("handles UTF-8 byte budgets, deep nesting, and count key namespace isolation", verifyPluginStorageEdgeCases);
   test("batches preset, setting, and pluginCustomStorage reads in getPluginDatabaseView", verifyBatchedPluginDatabaseView);
   test("preserves preset key precedence over pluginCustomStorage when no preset exists", verifyEmptyPresetKeyPrecedence);
 });
