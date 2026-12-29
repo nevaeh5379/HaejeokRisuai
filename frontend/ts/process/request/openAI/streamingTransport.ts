@@ -1,5 +1,4 @@
 import {
-  addFetchLog,
   fetchNative,
   textifyReadableStream,
 } from "src/ts/core/globalApi.svelte";
@@ -62,14 +61,6 @@ async function sendOpenAIStreamingRequest(
   if (!response.body) {
     return { type: "fail", result: "Empty response body" };
   }
-
-  addFetchLog({
-    body,
-    response: "Streaming",
-    success: true,
-    url: replacerURL,
-    status: response.status,
-  });
 
   const transtream = getTranStream(arg);
   void response.body.pipeTo(transtream.writable);

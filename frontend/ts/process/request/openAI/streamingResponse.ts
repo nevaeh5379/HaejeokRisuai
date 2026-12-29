@@ -7,7 +7,7 @@ import {
   type OpenAIToolCallLike,
 } from "@risuai/chat-core/openAIProvider.ts";
 import { alertError } from "src/ts/gui/alert";
-import { addFetchLog, fetchNative } from "src/ts/core/globalApi.svelte";
+import { fetchNative } from "src/ts/core/globalApi.svelte";
 import { LLMFlags } from "src/ts/model/modellist";
 
 import { extractJSON } from "../../templates/jsonSchema";
@@ -439,13 +439,6 @@ async function fetchToolStreamResponse(
     });
     const contentType = response.headers.get("Content-Type") ?? "";
     if (response.status === 200 && contentType.includes("text/event-stream")) {
-      addFetchLog({
-        body,
-        response: "Streaming",
-        success: true,
-        url: replacerURL,
-        status: response.status,
-      });
       return response;
     }
   }

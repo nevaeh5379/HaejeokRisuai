@@ -4,7 +4,6 @@ import { LLMFormat } from "src/ts/model/modellist";
 import type { JsonObject } from "@risuai/protocol/json.ts";
 import { DEFAULT_OPENAI_RESPONSES_URL } from "@risuai/chat-core/openAIProvider.ts";
 import {
-  addFetchLog,
   fetchNative,
   globalFetch,
   textifyReadableStream,
@@ -254,13 +253,6 @@ async function requestResponsesStreaming(
       result: await textifyReadableStream(response.body),
     };
   }
-  addFetchLog({
-    body: externalBody,
-    response: "Streaming",
-    success: true,
-    url: requestURL,
-    status: response.status,
-  });
   if (!response.body) {
     return { type: "fail", result: "Empty response body" };
   }
