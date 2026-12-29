@@ -361,7 +361,7 @@ function buildChatBranchGraph(
   const branches = branchRows.map(mapBranchRow);
   const messages = graphRows.map((row) => {
     const message = rebuildMessage(row);
-    if (row.graph_generation_model != null) {
+    if (typeof row.graph_generation_model === "string") {
       message.generationInfo = { model: row.graph_generation_model };
     }
 

@@ -11,7 +11,6 @@ import type {
   SqlMessagePage,
 } from "../../../shared/storage/src/sqlStorage.ts";
 import { PostgresPayloadError } from "../../common/storageErrors.ts";
-import { messageSchema } from "../../common/domainSchemas.ts";
 import type {
   MessageAttributeRow,
   MessageGenerationRow,
@@ -410,15 +409,13 @@ function hydrateMessageRows(
 
   return messageRows.map((row) => {
     const key = `${row.chat_id}\0${row.id}`;
-    return messageSchema.parse(
-      rebuildMessage(row, {
-        attributes: attrMap.get(key),
-        generation: genMap.get(key)?.[0],
-        promptInfo: promptInfoMap.get(key)?.[0],
-        promptToggles: promptTogglesMap.get(key),
-        promptItems: promptItemsMap.get(key),
-      }),
-    );
+    return rebuildMessage(row, {
+      attributes: attrMap.get(key),
+      generation: genMap.get(key)?.[0],
+      promptInfo: promptInfoMap.get(key)?.[0],
+      promptToggles: promptTogglesMap.get(key),
+      promptItems: promptItemsMap.get(key),
+    });
   });
 }
 

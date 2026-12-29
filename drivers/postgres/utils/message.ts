@@ -1,7 +1,7 @@
 //TODO Files requiring code review
 import { sql, type Kysely, type Transaction } from "kysely";
-import { z } from "zod";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
+import { readMessageIdentity } from "../../../shared/protocol/domain/messageCodec.ts";
 import type { NodePostgresMessageSearchResult } from "../../../shared/protocol/databaseApi.ts";
 import type { SqlCommitResult } from "../../../shared/protocol/src/sqlCommit.ts";
 import type {
@@ -359,10 +359,6 @@ export async function upsertMessageInTransaction(
   return { chatId: input.chatId, id: core.id, position: core.position };
 }
 
-const legacyMessageChatIdSchema = z.looseObject({
-  chatId: z.string(),
-});
-
 /**
  * Saves one message atomically through the revision-guarded write path and links it to the active branch.
  * 리비전 검증 쓰기 경로로 메시지 하나를 원자적으로 저장하고 활성 브랜치에 연결한다.
@@ -376,15 +372,7 @@ export async function saveMessage(
   if (typeof chatId !== "string" || chatId.trim().length === 0) {
     throw new PostgresPayloadError("chatId must be a non-empty string");
   }
-  const messageIdText =
-    typeof message.id === "string" && message.id.length > 0
-      ? message.id
-      : undefined;
-  const parsedLegacyChatId = legacyMessageChatIdSchema.safeParse(message);
-  const fallbackChatId = parsedLegacyChatId.success
-    ? parsedLegacyChatId.data.chatId
-    : undefined;
-  const messageId = messageIdText ?? fallbackChatId;
+  const messageId = readMessageIdentity(message);
   if (messageId === undefined || messageId.trim().length === 0) {
     throw new PostgresPayloadError("message must have a non-empty id");
   }

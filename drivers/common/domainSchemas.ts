@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { domainMessageSchema } from "../../shared/protocol/domain/messageCodec.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import type { JsonValue } from "../../shared/protocol/json.ts";
 import type { RestoreRecord } from "../../shared/storage/src/sqlStorage.ts";
@@ -144,14 +145,7 @@ export const pluginMetadataSchema = z.looseObject({
 });
 
 /** Message payload stored inside chat or branch records. */
-export const messageSchema = z.looseObject({
-  id: z.string(),
-  role: z.enum(["user", "char"]),
-  data: z.string(),
-  otherUser: z.boolean(),
-  disabled: z.union([z.boolean(), z.literal("allBefore")]),
-  isComment: z.boolean(),
-});
+export const messageSchema = domainMessageSchema;
 
 const authorNoteRecordSchema = z.looseObject({
   id: z.string(),

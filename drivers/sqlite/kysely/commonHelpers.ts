@@ -1,3 +1,8 @@
+import type { Message } from "../../../shared/protocol/domain/database.ts";
+import {
+  toPortableMessage,
+  type PortableMessage,
+} from "../../../shared/protocol/domain/messageCodec.ts";
 import type { PluginMetadata } from "../../../shared/protocol/domain/pluginTypes.ts";
 import type { JsonObject, JsonValue } from "../../../shared/protocol/json.ts";
 import {
@@ -225,7 +230,13 @@ type RebuildRow = (
   options?: { shallow: boolean },
 ) => SqlRow;
 
-type RebuildMessageRow = (row: SqlRow, related: MessageRelatedRows) => SqlRow;
+type RebuildChatRow = (
+  row: SqlRow,
+  related: RelatedRows,
+  messages: readonly PortableMessage[],
+) => SqlRow;
+
+type RebuildMessageRow = (row: SqlRow, related: MessageRelatedRows) => Message;
 
 interface RebuildDatabaseGraphOptions {
   database: SqlRow;
@@ -236,18 +247,9 @@ interface RebuildDatabaseGraphOptions {
   chatRelations: Record<string, SqlRowGroups>;
   messageRelations?: MessageRowGroups | null;
   rebuildCharacter: RebuildRow;
-  rebuildChat: RebuildRow;
+  rebuildChat: RebuildChatRow;
   rebuildMessage: RebuildMessageRow;
   shallow?: boolean;
-}
-
-/**
- * Converts a rebuilt domain message row into the legacy snapshot shape (`id` to `chatId`).
- * 재구성된 도메인 메시지 행을 레거시 스냅샷 형식(`id`에서 `chatId`로)으로 변환한다.
- */
-function toLegacySnapshotMessage(rebuilt: SqlRow): SqlRow {
-  const { id, ...rest } = rebuilt;
-  return typeof id === "string" ? { ...rest, chatId: id } : rest;
 }
 
 /** Collects rebuilt message rows grouped by `chat_id`. */
@@ -256,8 +258,8 @@ function buildMessagesByChat(
   messageRelations: MessageRowGroups | null,
   shallow: boolean,
   rebuildMessage: RebuildMessageRow,
-): Map<string, SqlRow[]> {
-  const result = new Map<string, SqlRow[]>();
+): Map<string, PortableMessage[]> {
+  const result = new Map<string, PortableMessage[]>();
   if (shallow || !messageRelations) return result;
   for (const row of messages) {
     const key = `${String(row.chat_id)}\0${String(row.id)}`;
@@ -270,7 +272,7 @@ function buildMessagesByChat(
     };
     const chatId = String(row.chat_id);
     const items = result.get(chatId) ?? [];
-    items.push(toLegacySnapshotMessage(rebuildMessage(row, related)));
+    items.push(toPortableMessage(rebuildMessage(row, related)));
     result.set(chatId, items);
   }
   return result;
@@ -315,10 +317,10 @@ export function rebuildDatabaseGraph(
   );
   const chatsByCharacter = new Map<string, SqlRow[]>();
   for (const row of chats) {
-    const related = relatedWithGroups(row, chatRelations, {
-      messages: messagesByChat.get(String(row.id)) ?? [],
-    });
-    const rebuilt = rebuildChat(row, related);
+    const chatId = String(row.id);
+    const related = relatedWithGroups(row, chatRelations, {});
+    const chatMessages = messagesByChat.get(chatId) ?? [];
+    const rebuilt = rebuildChat(row, related, chatMessages);
     rebuilt.messagesLoaded = !shallow;
     rebuilt.detailsLoaded = !shallow;
     const characterId = String(row.character_id);

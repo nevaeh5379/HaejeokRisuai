@@ -1,24 +1,14 @@
 import type { Message } from "@risuai/protocol/domain/database.ts";
+import { portableMessageCodec } from "@risuai/protocol/domain/messageCodec.ts";
 import type {
   PortableBranchGraph,
   PortableBranchGraphMap,
 } from "@risuai/backup-core/format/portableBranches";
 import { portableBranchPath } from "@risuai/backup-core/format/portableBranches";
-import { z } from "zod";
 import { createEmptySqlCommit, sqlMessageData } from "./sqlCommit";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 
 type Branch = PortableBranchGraph["branches"][number];
-
-const portableMessageSchema = z.looseObject({
-  role: z.enum(["user", "char"]),
-  data: z.string(),
-  id: z.string().optional(),
-  chatId: z.string().optional(),
-  otherUser: z.boolean().optional(),
-  disabled: z.union([z.boolean(), z.literal("allBefore")]).optional(),
-  isComment: z.boolean().optional(),
-});
 
 function firstBranch(graph: PortableBranchGraph): Branch | undefined {
   return graph.branches.length > 0 ? graph.branches[0] : undefined;
@@ -60,17 +50,8 @@ function parentFirstBranches(graph: PortableBranchGraph): Branch[] {
 function parsePathMessages(graph: PortableBranchGraph, branchId: string): Message[] {
   const messages: Message[] = [];
   for (const item of portableBranchPath(graph, branchId)) {
-    const parsed = portableMessageSchema.safeParse(item);
-    if (!parsed.success) continue;
-    const { chatId: legacyId, id: directId, otherUser, disabled, isComment, ...rest } = parsed.data;
-    const id = directId ?? legacyId ?? "";
-    messages.push({
-      ...rest,
-      id,
-      otherUser: otherUser ?? false,
-      disabled: disabled ?? false,
-      isComment: isComment ?? false,
-    });
+    const parsed = portableMessageCodec.safeParse(item);
+    if (parsed.success) messages.push(parsed.data);
   }
   return messages;
 }

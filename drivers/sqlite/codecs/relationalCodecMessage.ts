@@ -2,6 +2,8 @@
 // `chat.messages` rows and reassembles a message from its relation rows.
 
 import { z } from "zod";
+import type { Message } from "../../../shared/protocol/domain/database.ts";
+import { domainMessageSchema } from "../../../shared/protocol/domain/messageCodec.ts";
 import type {
   AttributeRow,
   MessageCoreRow,
@@ -383,7 +385,7 @@ function applyPromptInfo(
 export function rebuildMessage(
   row: object,
   related: StoredMessageRelated = {},
-): JsonObject {
+): Message {
   const parsedRow = storedMessageRowSchema.parse(row);
   const parsedRelated = storedMessageRelatedSchema.parse(related);
   const message: JsonObject = {
@@ -402,5 +404,5 @@ export function rebuildMessage(
   applyAttributes(message, parsedRelated.attributes);
   delete message.chatId;
   message.id = jsonValue(parsedRow.id);
-  return message;
+  return domainMessageSchema.parse(message);
 }

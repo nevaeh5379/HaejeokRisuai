@@ -38,10 +38,8 @@ import {
   type CharacterFields,
 } from "../../../../shared/protocol/domain/character.ts";
 import type { ChatFields } from "../../../../shared/protocol/domain/chat.ts";
-import type {
-  Message,
-  RisuModule,
-} from "../../../../shared/protocol/domain/database.ts";
+import type { RisuModule } from "../../../../shared/protocol/domain/database.ts";
+import { toPortableMessage } from "../../../../shared/protocol/domain/messageCodec.ts";
 import type { AssetStorage } from "../serverTypes.ts";
 import type { StorageRuntime } from "../storage/storageRuntime.ts";
 import type { AssetStorageManager } from "../storage/assetStorage.ts";
@@ -283,17 +281,6 @@ async function assertServerBackupRevision(
 
 /** Loads a portable database snapshot with full branch graphs. 전체 분기 그래프를 포함한 포터블 데이터베이스 스냅샷을 불러온다. */
 /**
- * Converts a domain message into a portable legacy message carrying `chatId`.
- * 도메인 메시지를 `chatId`를 가진 포터블 레거시 메시지로 변환한다.
- */
-function toPortableBranchMessage(
-  message: Message,
-): Omit<Message, "id"> & { chatId: string } {
-  const { id, ...rest } = message;
-  return { ...rest, chatId: id };
-}
-
-/**
  * Converts a SQL branch graph into the portable legacy branch graph shape.
  * SQL 분기 그래프를 포터블 레거시 분기 그래프 형식으로 변환한다.
  */
@@ -302,7 +289,7 @@ function toPortableBranchGraph(
 ): PortableBranchGraph {
   return {
     ...graph,
-    messages: graph.messages.map((message) => toPortableBranchMessage(message)),
+    messages: graph.messages.map(toPortableMessage),
   };
 }
 
@@ -328,7 +315,7 @@ async function buildPortableServerDatabase(
           const messages = await storageRuntime
             .getStorage()
             .branch.messages(id, branchId, { mode: "full" });
-          return messages.map((message) => toPortableBranchMessage(message));
+          return messages.map(toPortableMessage);
         },
       );
     },

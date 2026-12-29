@@ -1,6 +1,11 @@
 "use strict";
 
 import type { NormalizedSqlCommit } from "../../shared/protocol/src/sqlCommit.ts";
+import type { Message } from "../../shared/protocol/domain/database.ts";
+import {
+  toPortableMessage,
+  type PortableMessage,
+} from "../../shared/protocol/domain/messageCodec.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
 import { parseJsonObject } from "../../shared/protocol/jsonValue.ts";
@@ -426,14 +431,20 @@ function createMessageRelations({
   };
 }
 
-/** Rebuilds one message, chat, or character row from its related rows. */
+/** Rebuilds one character row from its related rows. */
 type RebuildRow = (
   row: SqlRow,
   related: RelatedRows,
   options?: { shallow: boolean },
 ) => SqlRow;
 
-type RebuildMessageRow = (row: SqlRow, related: MessageRelatedRows) => SqlRow;
+type RebuildChatRow = (
+  row: SqlRow,
+  related: RelatedRows,
+  messages: readonly PortableMessage[],
+) => SqlRow;
+
+type RebuildMessageRow = (row: SqlRow, related: MessageRelatedRows) => Message;
 
 interface RebuildDatabaseGraphOptions {
   database: SqlRow;
@@ -444,18 +455,9 @@ interface RebuildDatabaseGraphOptions {
   chatRelations: Record<string, SqlRowGroups>;
   messageRelations?: MessageRowGroups | null;
   rebuildCharacter: RebuildRow;
-  rebuildChat: RebuildRow;
+  rebuildChat: RebuildChatRow;
   rebuildMessage: RebuildMessageRow;
   shallow?: boolean;
-}
-
-/**
- * Converts a rebuilt domain message row into the legacy snapshot shape (`id` to `chatId`).
- * 재구성된 도메인 메시지 행을 레거시 스냅샷 형식(`id`에서 `chatId`로)으로 변환한다.
- */
-function toLegacySnapshotMessage(rebuilt: SqlRow): SqlRow {
-  const { id, ...rest } = rebuilt;
-  return typeof id === "string" ? { ...rest, chatId: id } : rest;
 }
 
 /** Reassembles normalized relational rows into the application database graph. */
@@ -464,8 +466,8 @@ function buildMessagesByChat(
   messageRelations: MessageRowGroups | null,
   shallow: boolean,
   rebuildMessage: RebuildMessageRow,
-): Map<string, SqlRow[]> {
-  const result = new Map<string, SqlRow[]>();
+): Map<string, PortableMessage[]> {
+  const result = new Map<string, PortableMessage[]>();
   if (shallow || !messageRelations) return result;
   for (const row of messages) {
     const key = `${row.chat_id}\0${row.id}`;
@@ -478,7 +480,7 @@ function buildMessagesByChat(
     };
     const chatId = String(row.chat_id);
     const items = result.get(chatId) || [];
-    items.push(toLegacySnapshotMessage(rebuildMessage(row, related)));
+    items.push(toPortableMessage(rebuildMessage(row, related)));
     result.set(chatId, items);
   }
   return result;
@@ -498,9 +500,9 @@ function relatedWithGroups(
 
 interface ChatGraphBuild {
   chats: readonly SqlRow[];
-  messagesByChat: Map<string, SqlRow[]>;
+  messagesByChat: Map<string, PortableMessage[]>;
   relations: Record<string, SqlRowGroups>;
-  rebuild: RebuildRow;
+  rebuild: RebuildChatRow;
   shallow: boolean;
 }
 
@@ -515,12 +517,10 @@ interface CharacterGraphBuild {
 function buildChatsByCharacter(build: ChatGraphBuild): Map<string, SqlRow[]> {
   const result = new Map<string, SqlRow[]>();
   for (const row of build.chats) {
-    const related = relatedWithGroups(
-      row,
-      build.relations,
-      { messages: build.messagesByChat.get(String(row.id)) || [] },
-    );
-    const rebuilt = build.rebuild(row, related);
+    const chatId = String(row.id);
+    const related = relatedWithGroups(row, build.relations, {});
+    const messages = build.messagesByChat.get(chatId) || [];
+    const rebuilt = build.rebuild(row, related, messages);
     rebuilt.messagesLoaded = !build.shallow;
     rebuilt.detailsLoaded = !build.shallow;
     const characterId = String(row.character_id);

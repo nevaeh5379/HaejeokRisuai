@@ -1,3 +1,7 @@
+import {
+  normalizeDisabledValue,
+  readMessageIdentity,
+} from "@risuai/protocol/domain/messageCodec.ts";
 import { v4 } from "uuid";
 import * as m from "src/paraglide/messages";
 import { alertError, alertNormal } from "../../gui/alert";
@@ -62,27 +66,11 @@ function normalizeImportedLoreBooks(raw: JsonValue): loreBook[] {
   return parseLoreBookArray(raw) ?? [];
 }
 
-/**
- * Reads a message identifier from an imported JSON object, accepting `id` or legacy `chatId`.
- * 가져온 JSON 객체에서 `id` 또는 기존 `chatId`를 읽어 메시지 식별자를 반환함.
- *
- * @param entry - Imported message JSON object. 가져온 메시지 JSON 객체.
- * @returns Message identifier, or a fresh UUID when absent. 메시지 식별자(없으면 새 UUID).
- */
-function readImportedMessageId(entry: JsonObject): string {
-  if (typeof entry.id === "string") return entry.id;
-  if (typeof entry.chatId === "string") return entry.chatId;
-  return v4();
-}
-
 function toImportedMessage(entry: JsonObject): Message {
   const role = entry.role === "user" ? "user" : "char";
   const data = typeof entry.data === "string" ? entry.data : "";
-  const id = readImportedMessageId(entry);
-  const disabled =
-    entry.disabled === true || entry.disabled === "allBefore"
-      ? entry.disabled
-      : false;
+  const id = readMessageIdentity(entry) ?? v4();
+  const disabled = normalizeDisabledValue(entry.disabled);
   return {
     id,
     role,

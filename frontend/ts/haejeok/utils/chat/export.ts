@@ -16,6 +16,10 @@ import type {
   ChatFolder,
   Message,
 } from "@risuai/protocol/domain/database.ts";
+import {
+  toPortableMessage,
+  type PortableMessage,
+} from "@risuai/protocol/domain/messageCodec.ts";
 
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
   "id",
@@ -153,25 +157,10 @@ function sanitizeExportFileName(name: string): string {
   return name.replace(/[<>:"/\\|?*.,]/g, "");
 }
 
-/** Portable message wire shape emitted by JSON and HTML exports. */
-type PortableExportMessage = Omit<Message, "id"> & { chatId: string };
-
 /** Portable chat payload emitted by JSON and embedded HTML exports. */
 type PortableExportChat = Omit<ExportChat, "message"> & {
-  message: PortableExportMessage[];
+  message: PortableMessage[];
 };
-
-/**
- * Maps a domain {@link Message} to the portable export wire shape (`chatId` instead of `id`).
- * 도메인 {@link Message}를 이식 가능한 내보내기 포맷(`id` 대신 `chatId`)으로 변환함.
- *
- * @param message - Domain message record. 도메인 메시지 레코드.
- * @returns Portable message carrying `chatId`. `chatId`를 포함한 이식용 메시지.
- */
-function toPortableExportMessage(message: Message): PortableExportMessage {
-  const { id, ...rest } = message;
-  return { ...rest, chatId: id };
-}
 
 /**
  * Strips runtime-only branch state and maps messages to the portable `chatId`
@@ -186,7 +175,7 @@ function cleanChatForExport(chat: ExportChat): PortableExportChat {
   const { message, ...rest } = chat;
   const exported: PortableExportChat = {
     ...rest,
-    message: message.map(toPortableExportMessage),
+    message: message.map(toPortableMessage),
   };
   delete exported.branch;
   delete exported.branchState;
@@ -263,14 +252,14 @@ async function exportChatJson(
         const graph = await branchStorage.branch.graph(id);
         return {
           ...graph,
-          messages: graph.messages.map(toPortableExportMessage),
+          messages: graph.messages.map(toPortableMessage),
         };
       },
       async (id: string, branchId: string) => {
         const messages = await branchStorage.branch.messages(id, branchId, {
           mode: "full",
         });
-        return messages.map(toPortableExportMessage);
+        return messages.map(toPortableMessage);
       },
     );
   }
@@ -452,7 +441,7 @@ async function buildChatHtmlDocument(
   );
   const embeddedChat = JSON.stringify({
     ...chat,
-    message: chat.message.map(toPortableExportMessage),
+    message: chat.message.map(toPortableMessage),
   })
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");

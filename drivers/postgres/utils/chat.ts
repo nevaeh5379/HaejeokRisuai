@@ -6,6 +6,7 @@ import {
 } from "kysely";
 import type { PostgresDatabase } from "../type.ts";
 import type { ChatFields } from "../../../shared/protocol/domain/chat.ts";
+import type { PortableMessage } from "../../../shared/protocol/domain/messageCodec.ts";
 import type { ChatsTable } from "../../../shared/protocol/tables/chat.ts";
 import type { JsonObject } from "../../../shared/protocol/json.ts";
 import {
@@ -518,12 +519,13 @@ export function rebuild<K extends keyof ChatFields>(
 const ALL_CHAT_FIELD_KEYS = typedKeys(CHAT_FIELD_READERS);
 
 /**
- * Rebuilds a full chat projection for the snapshot graph, including hydrated `related.messages`.
- * 스냅샷 그래프용 전체 채팅 투영(`related.messages` 포함)을 조립한다.
+ * Rebuilds a full chat projection for the snapshot graph, including hydrated portable messages.
+ * 스냅샷 그래프용 전체 채팅 투영(포터블 메시지 포함)을 조립한다.
  */
 export function rebuildChatSnapshot(
   row: JsonObject,
   related: JsonObject,
+  messages: readonly PortableMessage[] = [],
 ): JsonObject {
   return {
     ...rebuild(
@@ -531,7 +533,7 @@ export function rebuildChatSnapshot(
       ALL_CHAT_FIELD_KEYS,
       chatSnapshotRelations(related),
     ),
-    message: relationObjects(related, "messages"),
+    message: [...messages],
   };
 }
 

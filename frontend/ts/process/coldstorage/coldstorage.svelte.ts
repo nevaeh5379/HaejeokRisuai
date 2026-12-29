@@ -1,5 +1,4 @@
 import { v4 } from "uuid";
-import { z } from "zod";
 import {
   writeFile,
   BaseDirectory,
@@ -507,29 +506,15 @@ export async function confirmIncompleteColdStorageOperation(
   return await alertConfirm(message);
 }
 
-const coldMessageIdSchema = z.object({ id: z.string() });
-
 /**
- * Normalizes a cold-storage message payload into a domain {@link Message},
- * accepting both current `id` and legacy `chatId` fields.
- * 콜드 스토리지 메시지 페이로드를 도메인 {@link Message}로 정규화하며,
- * 현재 `id`와 기존 `chatId` 필드를 모두 수용함.
+ * Ensures a decoded cold-storage message carries a non-empty identifier.
+ * 디코딩된 콜드 스토리지 메시지가 비어 있지 않은 식별자를 갖도록 보장함.
  *
- * @param entry - Parsed cold-storage message object. 파싱된 콜드 스토리지 메시지 객체.
- * @returns Normalized domain message. 정규화된 도메인 메시지.
+ * @param entry - Decoded cold-storage message. 디코딩된 콜드 스토리지 메시지.
+ * @returns Domain message with a guaranteed non-empty id. 비어 있지 않은 id가 보장된 도메인 메시지.
  */
-function normalizeColdStorageMessage(
-  entry: z.infer<typeof coldStorageMessageListSchema>[number],
-): Message {
-  const { chatId, ...rest } = entry;
-  const parsedId = coldMessageIdSchema.safeParse(entry);
-  return {
-    ...rest,
-    id: parsedId.success ? parsedId.data.id : (chatId ?? v4()),
-    disabled: entry.disabled ?? false,
-    otherUser: entry.otherUser ?? false,
-    isComment: entry.isComment ?? false,
-  };
+function ensureColdStorageMessageId(entry: Message): Message {
+  return entry.id.length > 0 ? entry : { ...entry, id: v4() };
 }
 
 function restoreColdData(
@@ -538,7 +523,7 @@ function restoreColdData(
   const messagesParsed = coldStorageMessageListSchema.safeParse(coldData);
   if (messagesParsed.success) {
     return {
-      messages: messagesParsed.data.map(normalizeColdStorageMessage),
+      messages: messagesParsed.data.map(ensureColdStorageMessageId),
       chatPatch: { lastDate: Date.now() },
     };
   }
@@ -552,7 +537,7 @@ function restoreColdData(
   if (record.scriptstate) chatPatch.scriptstate = record.scriptstate;
   if (record.localLore) chatPatch.localLore = record.localLore;
   return {
-    messages: record.message.map(normalizeColdStorageMessage),
+    messages: record.message.map(ensureColdStorageMessageId),
     chatPatch,
   };
 }

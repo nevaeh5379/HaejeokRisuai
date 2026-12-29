@@ -7,6 +7,7 @@ import { selectedCharID } from "src/ts/core/stores.svelte";
 import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
 import type { character, groupChat as LegacyGroupChat } from "@risuai/protocol/domain/legacy/character.ts";
 import type { Message as LegacyMessage } from "@risuai/protocol/domain/legacy/chat.ts";
+import { fromLegacyMessage } from "@risuai/protocol/domain/messageCodec.ts";
 import { ParseMarkdown } from "src/ts/parser/parser.svelte";
 import { getFileSrc } from "src/ts/core/globalApi.svelte";
 import { getUserName, getUserIcon } from "src/ts/util/util";
@@ -124,30 +125,6 @@ function resolveChatPage(
   return 0;
 }
 
-/**
- * Converts a legacy chat message snapshot into a domain {@link Message}.
- * 레거시 채팅 메시지 스냅샷을 도메인 {@link Message}로 변환함.
- *
- * @param msg - Legacy message from a character snapshot. 캐릭터 스냅샷의 레거시 메시지.
- * @param index - Zero-based index within the chat. 채팅 내 0 기반 인덱스.
- * @returns Domain message with required status fields normalized. 필수 상태 필드가 정규화된 도메인 메시지.
- */
-function toDomainMessage(msg: LegacyMessage, index: number): Message {
-  return {
-    id: msg.chatId ?? `log-msg-${index}`,
-    role: msg.role,
-    data: msg.data,
-    saying: msg.saying,
-    time: msg.time,
-    generationInfo: msg.generationInfo,
-    promptInfo: msg.promptInfo,
-    name: msg.name,
-    otherUser: msg.otherUser ?? false,
-    disabled: msg.disabled ?? false,
-    isComment: msg.isComment ?? false,
-  };
-}
-
 function buildRawItems(
   char: LogCharacter,
   chat: { message?: LegacyMessage[]; fmIndex?: number },
@@ -174,7 +151,7 @@ function buildRawItems(
   const chatMessages = chat.message ?? [];
   for (let i = 0; i < chatMessages.length; i++) {
     items.push({
-      msg: toDomainMessage(chatMessages[i], i),
+      msg: fromLegacyMessage(chatMessages[i], `log-msg-${i}`),
       isFirstMessage: false,
       chatIndex: i,
     });

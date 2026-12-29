@@ -23,6 +23,7 @@ import type { triggerscript as LegacyTrigger } from "@risuai/protocol/domain/leg
 import type { RisuModule as DomainModule } from "@risuai/protocol/domain/modules.ts";
 import type { PluginMetadata } from "@risuai/protocol/domain/pluginTypes.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import { fromLegacyMessage as normalizeLegacyMessage } from "@risuai/protocol/domain/messageCodec.ts";
 
 export type LegacyCharacter = character | LegacyGroup;
 export type CharacterSnapshot = LegacyCharacter;
@@ -622,29 +623,16 @@ export function toLegacyPlugin(
   return structuredClone(legacyPlugin({ ...value, script }));
 }
 
-/**
- * Reads the required message status fields with defaults from a legacy message and optional current message.
- * 레거시 메시지와 기존 메시지에서 필수 상태 필드를 기본값과 함께 읽음.
- */
-function readMessageStatusFields(
-  legacy: LegacyMessage,
-  current?: Message,
-): Pick<Message, "otherUser" | "disabled" | "isComment"> {
-  return {
-    otherUser: legacy.otherUser ?? current?.otherUser ?? false,
-    disabled: legacy.disabled ?? current?.disabled ?? false,
-    isComment: legacy.isComment ?? current?.isComment ?? false,
-  };
-}
-
 function applyMessage(value: LegacyMessage, current?: Message): Message {
   const converted = legacyMessage(value);
-  const { chatId, ...rest } = converted;
+  const normalized = normalizeLegacyMessage(
+    converted,
+    current?.id || crypto.randomUUID(),
+    current,
+  );
   return {
     ...current,
-    ...rest,
-    id: chatId || current?.id || crypto.randomUUID(),
-    ...readMessageStatusFields(converted, current),
+    ...normalized,
   };
 }
 function applyChat(
