@@ -507,8 +507,8 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
             role={message.role}
             totalLength={activeSession.messages.length}
             character={simpleCharacter}
-            isComment={message.isComment ?? false}
-            disabled={message.disabled ?? false}
+            isComment={message.isComment}
+            disabled={message.disabled}
             hideButtons={true}
             sourceMessage={message}
             {chatTarget}

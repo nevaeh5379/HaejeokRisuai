@@ -57,6 +57,7 @@ async function prepareStreamingTarget(options: StreamingOptions) {
     prefix = messages[msgIndex]?.data ?? "";
   } else {
     const message: Message = {
+      illustrations: [],
       role: "char",
       data: "",
       saying: options.currentChar.chaId,
@@ -64,12 +65,16 @@ async function prepareStreamingTarget(options: StreamingOptions) {
       generationInfo: options.generationInfo,
       promptInfo: options.promptInfo,
       chatId: options.generationId,
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     };
     messages.push(message);
     const chatId = activeSelection.chatId ?? options.currentChat.id;
     if (chatId) {
       const sql = await getSqlStorage();
-      await sql.message.save(chatId, { ...message, position: msgIndex });
+      await sql.message.create(chatId, message);
     }
   }
 
@@ -114,9 +119,8 @@ async function applyResolvedInlay(
   if (asyncIndex === -1) return;
   messages[asyncIndex].data = resolved;
   if (target) {
-    await target.sql.message.save(target.chatId, {
-      ...messages[asyncIndex],
-      position: asyncIndex,
+    await target.sql.message.update(messages[asyncIndex].chatId, {
+      data: resolved,
     });
   }
 }
@@ -148,9 +152,8 @@ async function applyStreamingInlay(
   }
   const sql = await getSqlStorage();
   if (changed) {
-    await sql.message.save(chatId, {
-      ...outputMessage,
-      position: messageIndex,
+    await sql.message.update(outputMessage.chatId, {
+      data: outputMessage.data,
     });
   }
   if (!inlay.promise) return currentChat;

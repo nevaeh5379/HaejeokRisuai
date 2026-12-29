@@ -7,7 +7,7 @@ import {
 import { notifyChatResponse } from "../../chat/chatNotifications";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
-import { saveChatMessage } from "../../storage/sql/messagePersistence";
+import { loadChatMessages } from "../../storage/sql/messagePersistence";
 import { getNodeServerProxyAuth } from "../../storage/files/nodeStorage";
 import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { DurableModelJobRecord } from "../../../../shared/protocol/modelJobs.ts";
@@ -468,7 +468,7 @@ function findRecoveredMessage(
   for (const message of messages) {
     if (
       message.chatId === generationId ||
-      message.generationInfo?.generationId === generationId
+      message.generationInfo.generationId === generationId
     ) {
       return message;
     }
@@ -490,18 +490,23 @@ function createRecoveredMessage(
   generationId: string,
   text: string,
 ): Message {
-  const message: Message = {
+  return {
+    chatId: generationId,
+    illustrations: [],
     role: "char",
     data: text,
+    saying: job.speakerId ?? "",
     time: Date.now(),
-    chatId: generationId,
     generationInfo: {
       generationId,
       model: job.model ?? undefined,
     },
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
-  if (job.speakerId) message.saying = job.speakerId;
-  return message;
 }
 
 /**
@@ -545,10 +550,10 @@ async function previewRecoveredText(
   const chatId = activeSelection.chatId;
   if (!chatId || chatId !== job.chatId) return;
   const sql = await getSqlStorage();
-  const messages = await sql.message.list(chatId, { mode: "full" });
+  const messages = await loadChatMessages(sql, chatId);
   const existing = findRecoveredMessage(messages, generationId);
   if (!existing) {
-    await saveChatMessage(
+    await sql.message.create(
       chatId,
       createRecoveredMessage(job, generationId, text),
     );
@@ -557,10 +562,12 @@ async function previewRecoveredText(
   }
   if (existing.data.length > text.length) return;
   existing.data = text;
-  existing.generationInfo ??= {};
   existing.generationInfo.generationId = generationId;
   if (job.model) existing.generationInfo.model = job.model;
-  await saveChatMessage(chatId, existing);
+  await sql.message.update(existing.chatId, {
+    data: existing.data,
+    generationInfo: existing.generationInfo,
+  });
 }
 
 async function clearRecoveredPreview(
@@ -574,7 +581,7 @@ async function clearRecoveredPreview(
   if (activeSelection.chatId !== job.chatId) return;
   try {
     const sql = await getSqlStorage();
-    await sql.message.delete(job.chatId, generationId);
+    await sql.message.delete(generationId);
   } catch (error) {
     console.warn("[ModelJobRecovery] preview cleanup failed", job.id, error);
   }
@@ -598,11 +605,14 @@ async function updateRecoveredSlotMessage(
   const wasPreview = remotePreviewGenerationIds.delete(generationId);
   const changed = existing.data.length < text.length;
   if (changed) existing.data = text;
-  existing.generationInfo ??= {};
   existing.generationInfo.generationId = generationId;
   if (job.model) existing.generationInfo.model = job.model;
   if (wasPreview || changed) {
-    await saveChatMessage(job.chatId, existing);
+    const sql = await getSqlStorage();
+    await sql.message.update(existing.chatId, {
+      data: existing.data,
+      generationInfo: existing.generationInfo,
+    });
   }
 }
 
@@ -614,13 +624,13 @@ async function slotRecoveredText(
   if (!generationId || !text.trim()) return;
   pendingPreviewTexts.delete(job.id);
   const storage = await getSqlStorage();
-  const messages = await storage.message.list(job.chatId, { mode: "full" });
+  const messages = await loadChatMessages(storage, job.chatId);
   const existing = findRecoveredMessage(messages, generationId);
 
   if (existing) {
     await updateRecoveredSlotMessage(job, existing, generationId, text);
   } else {
-    await saveChatMessage(
+    await storage.message.create(
       job.chatId,
       createRecoveredMessage(job, generationId, text),
     );

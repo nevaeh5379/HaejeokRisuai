@@ -14,6 +14,14 @@ import type {
   Message,
 } from "../../../shared/protocol/domain/database.ts";
 import type {
+  MessageFields,
+  MessagePatch,
+} from "../../../shared/protocol/domain/message.ts";
+import {
+  projectFields,
+  withProperty,
+} from "../../../drivers/common/fieldProjection.ts";
+import type {
   LorebookFields,
   LorebookUpdate,
 } from "../../../shared/protocol/domain/lorebook.ts";
@@ -45,7 +53,6 @@ import type {
   SqlChatBranchSummary,
   SqlCreateChatBranchInput,
 } from "../../../shared/storage/src/sqlStorageTypes.ts";
-import type { SqlCommitResult } from "../../../shared/protocol/src/sqlCommit.ts";
 import type { ISqlStorage } from "../../../shared/storage/src/sqlStorageContracts.ts";
 import type { StorageRpcWireArg } from "../storageRpcWebSocket.ts";
 import type { RpcDomainContext } from "./domainContext.ts";
@@ -61,7 +68,6 @@ import {
   decodePromptFields,
   lorebookFieldsSchema,
   lorebookListSchema,
-  messageListManySchema,
   messageListSchema,
   messagePageSchema,
   messageSearchListSchema,
@@ -79,12 +85,15 @@ import {
   revisionListSchema,
   scriptListSchema,
   singleCustomScriptSchema,
-  sqlCommitResultSchema,
   stringArraySchema,
   tableDataSchema,
   tableInfoListSchema,
   tokenUsageListSchema,
 } from "./wireSchemas.ts";
+import { messageSchema } from "../../../drivers/common/domainSchemas.ts";
+import { z } from "zod";
+
+const wireRecordSchema = z.looseObject({});
 
 /**
  * Validates that a caller-supplied value can be serialized as a storage RPC
@@ -236,11 +245,40 @@ export function createBranchDomain(
   };
 }
 
+const messageFieldsBase = (): MessageFields => ({
+  chatId: "",
+  illustrations: [],
+  role: "user",
+  data: "",
+  saying: "",
+  time: 0,
+  generationInfo: {},
+  promptInfo: {},
+  name: "",
+  otherUser: false,
+  disabled: false,
+  isComment: false,
+});
+
+const wireRecordListSchema = z.array(wireRecordSchema);
+
+function projectMessageFields<K extends keyof MessageFields>(
+  raw: object,
+  keys: readonly K[],
+): Pick<MessageFields, K> {
+  const allowed = new Set<string>(keys.map(String));
+  let full = messageFieldsBase();
+  for (const [name, value] of Object.entries(raw)) {
+    if (allowed.has(name)) {
+      full = withProperty(full, name, value);
+    }
+  }
+  return projectFields(full, keys);
+}
+
 /**
- * Creates the `message` domain (save, delete, list, page, and search) and
- * records revisions reported by commit-backed mutations.
- * `message` 도메인(저장, 삭제, 목록, 페이지, 검색)을 생성하며, 커밋 기반
- * 변이가 보고한 리비전을 기록함.
+ * Creates the `message` domain (create, delete, list, read, readMany, update, page, and search).
+ * `message` 도메인(생성, 삭제, 목록, 조회, 배치 조회, 수정, 페이지, 검색)을 생성함.
  *
  * @param ctx - Domain RPC context. 도메인 RPC 컨텍스트.
  * @returns The message domain. 메시지 도메인.
@@ -249,38 +287,32 @@ export function createMessageDomain(
   ctx: RpcDomainContext,
 ): ISqlStorage["message"] {
   return {
-    save: async (
-      chatId: string,
-      message: Message & { position: number },
-    ): Promise<SqlCommitResult> => {
-      const res = await ctx.rpc("message", "save", sqlCommitResultSchema, [
-        chatId,
-        message,
+    create: (chatId: string, message: Message): Promise<Message> =>
+      ctx.rpc("message", "create", messageSchema, [chatId, message]),
+    delete: (id: string): Promise<void> =>
+      ctx.rpcVoid("message", "delete", [id]),
+    list: (chatId: string): Promise<string[]> =>
+      ctx.rpc("message", "list", stringArraySchema, [chatId]),
+    read: async <K extends keyof MessageFields>(
+      id: string,
+      ...keys: [K, ...K[]]
+    ): Promise<Pick<MessageFields, K>> =>
+      projectMessageFields(
+        await ctx.rpc("message", "read", wireRecordSchema, [id, ...keys]),
+        keys,
+      ),
+    readMany: async <K extends keyof MessageFields>(
+      ids: readonly string[],
+      keys: readonly [K, ...K[]],
+    ): Promise<Array<Pick<MessageFields, K>>> => {
+      const rows = await ctx.rpc("message", "readMany", wireRecordListSchema, [
+        ids,
+        keys,
       ]);
-      ctx.noteRevision(res.revision);
-      return res;
+      return rows.map((row) => projectMessageFields(row, keys));
     },
-    delete: async (
-      chatId: string,
-      messageId: string,
-    ): Promise<SqlCommitResult> => {
-      const res = await ctx.rpc("message", "delete", sqlCommitResultSchema, [
-        chatId,
-        messageId,
-      ]);
-      ctx.noteRevision(res.revision);
-      return res;
-    },
-    list: (
-      chatId: string,
-      options?: { mode?: "full" | "generation" },
-    ): Promise<Message[]> =>
-      ctx.rpc("message", "list", messageListSchema, [chatId, options]),
-    listMany: (
-      chatIds: readonly string[],
-      options?: { mode?: "full" | "generation" },
-    ): Promise<Record<string, Message[]>> =>
-      ctx.rpc("message", "listMany", messageListManySchema, [chatIds, options]),
+    update: (id: string, patch: MessagePatch): Promise<void> =>
+      ctx.rpcVoid("message", "update", [id, patch]),
     page: (
       chatId: string,
       before: number | undefined,

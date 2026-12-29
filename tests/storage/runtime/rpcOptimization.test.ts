@@ -284,23 +284,32 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       expect(secondChat.name).toBe("Session");
       expect(getRpcCount()).toBe(1);
 
-      // message.list normalizes omitted options and { mode: "full" } to the same cache key
+      // message.list caches the message ID array and invalidates on message.create
       resetRpcCount();
       const list1 = await cached.message.list(chat.id);
-      const list2 = await cached.message.list(chat.id, { mode: "full" });
+      const list2 = await cached.message.list(chat.id);
       expect(list1).toEqual([]);
       expect(list2).toEqual([]);
       expect(getRpcCount()).toBe(1);
 
-      await cached.message.save(chat.id, {
+      await cached.message.create(chat.id, {
+        illustrations: [],
         role: "user",
         data: "Hello",
+        saying: "",
         chatId: "msg-1",
-        position: 0,
+        time: Date.now(),
+        generationInfo: {},
+        promptInfo: {},
+        name: "",
+        otherUser: false,
+        disabled: false,
+        isComment: false,
       });
-      const list3 = await cached.message.list(chat.id, { mode: "full" });
-      expect(list3).toHaveLength(1);
-      expect(list3[0].data).toBe("Hello");
+      const list3 = await cached.message.list(chat.id);
+      expect(list3).toEqual(["msg-1"]);
+      const readBack = await cached.message.read("msg-1", "data");
+      expect(readBack.data).toBe("Hello");
     } finally {
       setSqlStorageForTesting(null);
       await closeRpcPair(handle, rpc);

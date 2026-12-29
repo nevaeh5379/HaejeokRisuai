@@ -16,6 +16,7 @@
     
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { CHARACTER_KEYS, type CharacterFields } from "@risuai/protocol/domain/character.ts";
 import { v4 } from "uuid";
     import TextAreaInput from "../UI/GUI/TextAreaInput.svelte";
@@ -171,7 +172,7 @@ import { v4 } from "uuid";
             const chatId = activeSelection.chatId;
             if (!chatId) return [];
             const sql = await getSqlStorage();
-            return sql.message.list(chatId);
+            return loadChatMessages(sql, chatId);
         },
     });
     let messages = $derived(messagesQuery.data ?? []);
@@ -333,14 +334,20 @@ import { v4 } from "uuid";
             const chatId = activeSelection.chatId
             if (!chatId) return
             const message = {
+                chatId: v4(),
+                illustrations: [],
                 role: 'user' as const,
                 data: autopilot[i],
-                chatId: v4(),
+                saying: '',
                 time: Date.now(),
+                generationInfo: {},
+                promptInfo: {},
+                name: '',
+                otherUser: false,
+                disabled: false,
+                isComment: false,
             }
-            const page = await sql.message.page(chatId, undefined, 1)
-            const position = page.total
-            await sql.message.save(chatId, { ...message, position })
+            await sql.message.create(chatId, message)
             if(isDoingChat()){
                 return
             }

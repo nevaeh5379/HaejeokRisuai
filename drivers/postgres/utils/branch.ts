@@ -447,24 +447,14 @@ async function hydrateMessages(
 /**
  * Loads ordered active-branch messages for multiple chats in one batched pass.
  * 여러 채팅의 활성 브랜치 메시지를 단일 배치 조회로 순서대로 불러온다.
- *
- * @param trx - Database or transaction handle. 데이터베이스 또는 트랜잭션 핸들.
- * @param chatIds - Chat IDs to load. 조회할 채팅 ID 목록.
- * @param mode - Hydration mode. 하이드레이션 모드.
- * @returns Record mapping each chat ID to its ordered active-branch messages. 채팅 ID별 활성 브랜치 메시지 배열 맵.
  */
 export async function loadActiveBranchMessagesMany(
   trx: DbOrTrx,
   chatIds: readonly string[],
   mode: "full" | "generation" | "graph" = "full",
 ): Promise<Record<string, Message[]>> {
-  const uniqueIds = [
-    ...new Set(chatIds.filter((id) => typeof id === "string" && id.trim().length > 0)),
-  ];
-  const result: Record<string, Message[]> = {};
-  for (const id of uniqueIds) {
-    result[id] = [];
-  }
+  const uniqueIds = [...new Set(chatIds.filter((id) => typeof id === "string" && id.trim().length > 0))];
+  const result: Record<string, Message[]> = Object.fromEntries(uniqueIds.map((id) => [id, []]));
   if (uniqueIds.length === 0) return result;
 
   await ensureChatBranchGraphs(trx, uniqueIds);
@@ -650,6 +640,34 @@ function mapBranchLinks(rows: readonly JsonObject[]) {
       : {}),
     originBranchId: String(row.origin_branch_id),
   }));
+}
+
+/**
+ * Lists ordered active-branch message IDs for a chat without hydrating payloads.
+ * 페이로드를 하이드레이션하지 않고 채팅의 활성 브랜치 메시지 ID 목록을 순서대로 조회한다.
+ */
+export async function loadActiveBranchMessageIds(
+  trx: DbOrTrx,
+  chatId: string,
+): Promise<string[]> {
+  const branchId = await ensureChatBranchGraph(trx, chatId);
+  if (!branchId) return [];
+  const result = await sql<{ id: string }>`
+    WITH RECURSIVE branch_path(message_id, depth) AS (
+      SELECT head_message_id, 0 FROM chat.branches WHERE chat_id = ${chatId} AND id = ${branchId}
+      UNION ALL
+      SELECT links.parent_message_id, path.depth + 1
+      FROM branch_path path
+      JOIN chat.message_branch_links links
+        ON links.chat_id = ${chatId} AND links.message_id = path.message_id
+      WHERE links.parent_message_id IS NOT NULL
+    )
+    SELECT message_id AS id
+    FROM branch_path
+    WHERE message_id IS NOT NULL
+    ORDER BY depth DESC
+  `.execute(trx);
+  return result.rows.map((row) => row.id);
 }
 
 /**

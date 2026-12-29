@@ -74,11 +74,11 @@
         return undefined;
       }
       const sql = await getSqlStorage();
-      const messages = await sql.message.list(chatId);
-      return messages
-        .find((m) => m.chatId === messageId)?.illustrations?.find(
-          (i) => i.id === illustrationId,
-        );
+      const { illustrations } = await sql.message.read(
+        messageId,
+        "illustrations",
+      );
+      return illustrations.find((i) => i.id === illustrationId);
     },
   });
   let item = $derived(

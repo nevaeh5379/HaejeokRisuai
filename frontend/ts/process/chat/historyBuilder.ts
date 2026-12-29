@@ -279,7 +279,7 @@ function resolveMessageRole(input: MessageRoleInput) {
     "promptSettings",
     input.activePreset.promptSettings,
   );
-  const speaker = input.findCharacter(input.message.saying ?? "");
+  const speaker = input.findCharacter(input.message.saying);
   const shouldWrapName = shouldWrapRoleName(
     input,
     speaker,
@@ -383,7 +383,7 @@ async function formatHistoryMessage(
   input: FormatHistoryMessageInput,
 ): Promise<OpenAIChat> {
   const { message, currentChar, nowChatroom, chatTarget } = input;
-  message.chatId ??= v4();
+  message.chatId ||= v4();
   const payload = await resolveHistoryMessagePayload(input);
   const roleResult = resolveMessageRole({
     message,

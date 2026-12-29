@@ -710,7 +710,7 @@ async function locateActionSlot(
   const message = resolved?.chat.message.find(
     (entry) => entry.chatId === target.messageId,
   );
-  const item = message?.illustrations?.find(
+  const item = message?.illustrations.find(
     (entry) => entry.id === target.illustrationId,
   );
   if (!resolved || !message || !item || !message.data.includes(item.token)) {
@@ -861,7 +861,7 @@ export async function refreshServerIllustration(
 ): Promise<void> {
   const storage = await getSqlStorage();
   const located = await readTargetMessage(storage, target);
-  const item = located?.message.illustrations?.find(
+  const item = located?.message.illustrations.find(
     (entry) => entry.id === target.illustrationId,
   );
   if (item?.executor !== "server") return Promise.resolve();
@@ -903,7 +903,7 @@ async function locateRecoverSlot(
   const storage = await getSqlStorage();
   const located = await readTargetMessage(storage, target);
   const message = located?.message;
-  const item = message?.illustrations?.find(
+  const item = message?.illustrations.find(
     (entry) => entry.id === target.illustrationId,
   );
   if (!message || !item || !isIllustrationBusy(item.status)) return null;

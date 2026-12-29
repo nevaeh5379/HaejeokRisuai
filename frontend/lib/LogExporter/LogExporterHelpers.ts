@@ -1,3 +1,4 @@
+import { messageSchema } from "../../../drivers/common/domainSchemas.ts";
 import { z } from "zod";
 import type {
   ColorKey,
@@ -36,35 +37,6 @@ const colorKeySchema = z.enum([
  */
 export const COLOR_KEYS: readonly ColorKey[] = colorKeySchema.options;
 
-const generationInfoSchema = z.object({
-  model: z.string().optional(),
-  generationId: z.string().optional(),
-  inputTokens: z.number().optional(),
-  outputTokens: z.number().optional(),
-  maxContext: z.number().optional(),
-  stageTiming: z
-    .object({
-      stage1: z.number().optional(),
-      stage2: z.number().optional(),
-      stage3: z.number().optional(),
-      stage4: z.number().optional(),
-    })
-    .optional(),
-});
-
-const rawMessageSchema = z.object({
-  role: z.enum(["user", "char"]),
-  data: z.string(),
-  saying: z.string().optional(),
-  chatId: z.string().optional(),
-  time: z.number().optional(),
-  generationInfo: generationInfoSchema.optional(),
-  name: z.string().optional(),
-  otherUser: z.boolean().optional(),
-  disabled: z.union([z.boolean(), z.literal("allBefore")]).optional(),
-  isComment: z.boolean().optional(),
-});
-
 const logMessageBackupSchema = z.object({
   key: z.string(),
   role: z.enum(["user", "char"]),
@@ -74,7 +46,7 @@ const logMessageBackupSchema = z.object({
   time: z.number().optional(),
   isUser: z.boolean(),
   avatarUrl: z.string(),
-  rawMessage: rawMessageSchema.optional(),
+  rawMessage: messageSchema.optional(),
 });
 
 const backupEnvelopeSchema = z.object({

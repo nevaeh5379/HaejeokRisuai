@@ -25,6 +25,7 @@
   import { appVer } from "../../ts/core/appVersion";
   import { translateStackTrace } from "../../ts/util/sourcemap";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+  import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
   import type { SqlChatBranchGraphData } from "@risuai/storage-core/sqlStorage";
   import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
   import {
@@ -125,7 +126,7 @@
       const chatId = activeSelection.chatId;
       if (!chatId) return [];
       const sql = await getSqlStorage();
-      return sql.message.list(chatId);
+      return loadChatMessages(sql, chatId);
     },
   });
   let activeMessages = $derived(messagesQuery.data ?? []);

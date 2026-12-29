@@ -61,11 +61,21 @@ function handleImpersonate(
 ): void {
   if (effect.type !== "impersonate") return;
   const effectValue = runtime.parseText(effect.value);
-  if (effect.role === "user") {
-    runtime.chat.message.push({ role: "user", data: effectValue });
-  } else {
-    runtime.chat.message.push({ role: "char", data: effectValue });
-  }
+  const role: "user" | "char" = effect.role === "user" ? "user" : "char";
+  runtime.chat.message.push({
+    chatId: crypto.randomUUID(),
+    illustrations: [],
+    role,
+    data: effectValue,
+    saying: "",
+    time: Date.now(),
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
+  });
 }
 
 async function handleCommand(

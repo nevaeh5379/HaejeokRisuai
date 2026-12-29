@@ -4,17 +4,11 @@ import type {
   PortableBranchGraphMap,
 } from "@risuai/backup-core/format/portableBranches";
 import { portableBranchPath } from "@risuai/backup-core/format/portableBranches";
-import { z } from "zod";
+import { messageSchema } from "../../../../drivers/common/domainSchemas.ts";
 import { createEmptySqlCommit, sqlMessageData } from "./sqlCommit";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 
 type Branch = PortableBranchGraph["branches"][number];
-
-const portableMessageSchema = z.looseObject({
-  role: z.enum(["user", "char"]),
-  data: z.string(),
-  chatId: z.string().optional(),
-});
 
 function firstBranch(graph: PortableBranchGraph): Branch | undefined {
   return graph.branches.length > 0 ? graph.branches[0] : undefined;
@@ -56,7 +50,7 @@ function parentFirstBranches(graph: PortableBranchGraph): Branch[] {
 function parsePathMessages(graph: PortableBranchGraph, branchId: string): Message[] {
   const messages: Message[] = [];
   for (const item of portableBranchPath(graph, branchId)) {
-    const parsed = portableMessageSchema.safeParse(item);
+    const parsed = messageSchema.safeParse(item);
     if (parsed.success) messages.push(parsed.data);
   }
   return messages;

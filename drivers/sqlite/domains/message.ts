@@ -1,19 +1,24 @@
 import type { NodePostgresMessageSearchResult } from "../../../shared/protocol/databaseApi.ts";
 import type { Message } from "../../../shared/protocol/domain/database.ts";
-import type { SqlCommitResult } from "../../../shared/protocol/src/sqlCommit.ts";
 import type {
-  SqlMessagePage,
-} from "../../../shared/storage/src/sqlStorage.ts";
+  MessageFields,
+  MessageUpdate,
+} from "../../../shared/protocol/domain/message.ts";
+import type { SqlMessagePage } from "../../../shared/storage/src/sqlStorage.ts";
+import * as messageFields from "../utils/messageFields.ts";
 import * as messageUtils from "../utils/message.ts";
-import { type ISqlStorageDomain, namespaceLogger, type PostgresDomainContext } from "./shared.ts";
+import {
+  type ISqlStorageDomain,
+  namespaceLogger,
+  type PostgresDomainContext,
+} from "./shared.ts";
 
 const messageLog = namespaceLogger("message");
 
 /**
- * PostgreSQL `ISqlStorage["message"]` implementation.
- * PostgreSQL `ISqlStorage["message"]` 구현체다.
+ * SQLite `ISqlStorage["message"]` implementation.
+ * SQLite `ISqlStorage["message"]` 구현체다.
  */
-
 export class MessageStorage implements ISqlStorageDomain<"message"> {
   private readonly ctx: PostgresDomainContext;
 
@@ -21,120 +26,94 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
     this.ctx = ctx;
   }
 
-
   /**
-   * Saves one message through the revision-guarded commit path.
-   * 리비전 검증 커밋 경로로 메시지 하나를 저장한다.
+   * Creates one message in a chat and links it to the active branch.
+   * 채팅에 메시지 하나를 생성하고 활성 브랜치에 연결한다.
    */
-  async save(
-      chatId: string,
-      message: Message & { position: number },
-    ): Promise<SqlCommitResult> {
+  async create(chatId: string, message: Message): Promise<Message> {
     const startedAt = Date.now();
-    messageLog.debug("message.save start", {
-      chatId,
-      position: message.position,
-      role: message.role,
-      dataLength: message.data.length,
-    });
-    const result = await messageUtils.saveMessage(
+    messageLog.debug("message.create start", { chatId, role: message.role });
+    const created = await messageFields.createMessage(
       this.ctx.db,
       chatId,
       message,
       this.ctx.setCurrentRevision,
     );
-    messageLog.debug("message.save done", {
+    messageLog.debug("message.create done", {
       chatId,
-      position: message.position,
-      revision: result.revision,
+      id: created.chatId,
       ms: Date.now() - startedAt,
     });
-    return result;
+    return created;
   }
 
   /**
    * Deletes a message by ID.
    * ID로 메시지를 삭제한다.
    */
-  async delete(
-      chatId: string,
-      messageId: string,
-    ): Promise<SqlCommitResult> {
+  async delete(id: string): Promise<void> {
     const startedAt = Date.now();
-    messageLog.debug("message.delete start", { chatId, messageId });
-    const result = await messageUtils.deleteMessage(
+    messageLog.debug("message.delete start", { id });
+    await messageFields.deleteMessageById(
       this.ctx.db,
-      chatId,
-      messageId,
+      id,
       this.ctx.setCurrentRevision,
     );
-    messageLog.debug("message.delete done", {
-      chatId,
-      messageId,
-      revision: result.revision,
-      ms: Date.now() - startedAt,
-    });
-    return result;
+    messageLog.debug("message.delete done", { id, ms: Date.now() - startedAt });
   }
 
   /**
-   * Lists messages for a chat.
-   * 채팅의 메시지를 조회한다.
+   * Lists ordered active-branch message IDs for a chat.
+   * 채팅의 활성 브랜치 메시지 ID 목록을 조회한다.
    */
-  async list(
-      chatId: string,
-      options?: { mode?: "full" | "generation" },
-    ): Promise<Message[]> {
+  async list(chatId: string): Promise<string[]> {
     const startedAt = Date.now();
-    messageLog.debug("message.list start", {
-      chatId,
-      mode: options?.mode ?? null,
-    });
-    const messages = await messageUtils.listMessages(
-      this.ctx.db,
-      chatId,
-      options,
-    );
+    messageLog.debug("message.list start", { chatId });
+    const ids = await messageFields.listMessageIds(this.ctx.db, chatId);
     messageLog.debug("message.list done", {
       chatId,
-      count: messages.length,
+      count: ids.length,
       ms: Date.now() - startedAt,
     });
-    return messages;
+    return ids;
   }
 
   /**
-   * Lists active-branch messages for multiple chats in a single batched pass.
-   * 여러 채팅의 활성 브랜치 메시지를 단일 배치 조회로 불러온다.
-   *
-   * @param chatIds - Chat IDs to load messages for. 메시지를 조회할 채팅 ID 목록.
-   * @param options - Optional hydration mode. 선택적 하이드레이션 모드.
-   * @returns Record mapping each chat ID to its ordered active-branch messages. 채팅 ID별 활성 브랜치 메시지 배열 맵.
+   * Reads requested fields for one message by ID.
+   * ID로 단일 메시지의 요청 필드를 조회한다.
    */
-  async listMany(
-      chatIds: readonly string[],
-      options?: { mode?: "full" | "generation" },
-    ): Promise<Record<string, Message[]>> {
+  async read<K extends keyof MessageFields>(
+    id: string,
+    ...keys: [K, ...K[]]
+  ): Promise<Pick<MessageFields, K>> {
+    return messageFields.readMessage(this.ctx.db, id, keys);
+  }
+
+  /**
+   * Reads requested fields for multiple messages in a batched query.
+   * 여러 메시지의 요청 필드를 배치 쿼리로 조회한다.
+   */
+  async readMany<K extends keyof MessageFields>(
+    ids: readonly string[],
+    keys: readonly [K, ...K[]],
+  ): Promise<Array<Pick<MessageFields, K>>> {
+    return messageFields.readMessagesMany(this.ctx.db, ids, keys);
+  }
+
+  /**
+   * Partially updates fields on an existing message by ID.
+   * ID로 기존 메시지의 필드를 부분 수정한다.
+   */
+  async update<T extends MessageUpdate<T>>(id: string, patch: T): Promise<void> {
     const startedAt = Date.now();
-    messageLog.debug("message.listMany start", {
-      chatCount: chatIds.length,
-      mode: options?.mode ?? null,
-    });
-    const messagesByChat = await messageUtils.listMessagesMany(
+    messageLog.debug("message.update start", { id });
+    await messageFields.updateMessage(
       this.ctx.db,
-      chatIds,
-      options,
+      id,
+      patch,
+      this.ctx.setCurrentRevision,
     );
-    let totalMessages = 0;
-    for (const list of Object.values(messagesByChat)) {
-      totalMessages += list.length;
-    }
-    messageLog.debug("message.listMany done", {
-      chatCount: chatIds.length,
-      totalMessages,
-      ms: Date.now() - startedAt,
-    });
-    return messagesByChat;
+    messageLog.debug("message.update done", { id, ms: Date.now() - startedAt });
   }
 
   /**
@@ -142,30 +121,11 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
    * 메시지의 페이지네이션 구간을 조회한다.
    */
   async page(
-      chatId: string,
-      before: number | undefined,
-      limit: number,
-    ): Promise<SqlMessagePage> {
-    const startedAt = Date.now();
-    messageLog.debug("message.page start", {
-      chatId,
-      before: before ?? null,
-      limit,
-    });
-    const page = await messageUtils.pageMessages(
-      this.ctx.db,
-      chatId,
-      before,
-      limit,
-    );
-    messageLog.debug("message.page done", {
-      chatId,
-      count: page.messages.length,
-      total: page.total,
-      hasMore: page.hasMore,
-      ms: Date.now() - startedAt,
-    });
-    return page;
+    chatId: string,
+    before: number | undefined,
+    limit: number,
+  ): Promise<SqlMessagePage> {
+    return messageUtils.pageMessages(this.ctx.db, chatId, before, limit);
   }
 
   /**
@@ -173,27 +133,10 @@ export class MessageStorage implements ISqlStorageDomain<"message"> {
    * 범위 내에서 메시지 텍스트를 검색한다.
    */
   async search(
-      query: string,
-      scope?: "all" | "active" | "cold",
-      limit?: number,
-    ): Promise<NodePostgresMessageSearchResult[]> {
-    const startedAt = Date.now();
-    messageLog.debug("message.search start", {
-      queryLength: query.length,
-      scope: scope ?? null,
-      limit: limit ?? null,
-    });
-    const results = await messageUtils.searchMessages(
-      this.ctx.db,
-      query,
-      scope,
-      limit,
-    );
-    messageLog.debug("message.search done", {
-      count: results.length,
-      ms: Date.now() - startedAt,
-    });
-    return results;
+    query: string,
+    scope?: "all" | "active" | "cold",
+    limit?: number,
+  ): Promise<NodePostgresMessageSearchResult[]> {
+    return messageUtils.searchMessages(this.ctx.db, query, scope, limit);
   }
-
 }

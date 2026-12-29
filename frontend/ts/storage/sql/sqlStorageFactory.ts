@@ -560,12 +560,14 @@ function wrapRecordDomains(
     },
     message: {
       ...message,
-      save: (chatId, msg) =>
-        runTrackedMutation("message", "save", () => message.save(chatId, msg)),
-      delete: (chatId, messageId) =>
-        runTrackedMutation("message", "delete", () =>
-          message.delete(chatId, messageId),
+      create: (chatId, msg) =>
+        runTrackedMutation("message", "create", () =>
+          message.create(chatId, msg),
         ),
+      update: (id, patch) =>
+        runTrackedMutation("message", "update", () => message.update(id, patch)),
+      delete: (id) =>
+        runTrackedMutation("message", "delete", () => message.delete(id)),
     },
   };
 }

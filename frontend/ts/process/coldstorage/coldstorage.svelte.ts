@@ -20,7 +20,10 @@ import {
 } from "@risuai/protocol/domain/groupChat.ts";
 import type { ChatFields, ChatUpdate } from "@risuai/protocol/domain/chat.ts";
 import type { Message } from "@risuai/protocol/domain/database.ts";
-import { commitChatMessages } from "../../storage/sql/messagePersistence";
+import {
+  commitChatMessages,
+  loadChatMessages,
+} from "../../storage/sql/messagePersistence";
 import { NodeStorage } from "../../storage/files/nodeStorage";
 import {
   compress as fflateCompress,
@@ -558,9 +561,18 @@ export async function restoreColdStorageMessagesIfNeeded(
   return {
     messages: [
       {
+        chatId: crypto.randomUUID(),
+        illustrations: [],
         time: Date.now(),
         data: `[Cold storage data could not be loaded. Key: ${coldDataKey}]`,
         role: "char",
+        saying: "",
+        generationInfo: {},
+        promptInfo: {},
+        name: "",
+        otherUser: false,
+        disabled: false,
+        isComment: false,
       },
     ],
     chatPatch: { lastDate: Date.now() },
@@ -583,16 +595,15 @@ function collectMessageIds(messages: Message[]): string[] {
  * otherwise a bounded recent window is loaded.
  */
 export async function preLoadChat(
-  options: { full?: boolean; generation?: boolean } = {},
+  options?: { full?: boolean; generation?: boolean },
 ) {
+  void options;
   const chatId = activeSelection.chatId;
   if (!chatId || !hasSqlStorage()) return;
 
   try {
     const sql = await getSqlStorage();
-    const messages = await sql.message.list(chatId, {
-      mode: options.full ? "full" : "generation",
-    });
+    const messages = await loadChatMessages(sql, chatId);
     const { messages: restoredMessages, chatPatch } =
       await restoreColdStorageMessagesIfNeeded(messages);
     if (chatPatch) {
@@ -638,7 +649,7 @@ export async function loadChatDataForTarget(
           .catch(() => null),
       ),
     sql.chat.read(chatId, ...CHAT_READ_KEYS).catch(() => null),
-    sql.message.list(chatId, { mode: "full" }).catch((): Message[] => []),
+    loadChatMessages(sql, chatId).catch((): Message[] => []),
   ]);
   if (!chatFields) return null;
 

@@ -293,18 +293,18 @@ function messageContent(row: StoredMessageRow): string {
 }
 
 function applySimpleColumns(message: JsonObject, row: StoredMessageRow): void {
-  if (row.saying_character_id !== null) {
+  if (row.saying_character_id != null) {
     message.saying = jsonValue(row.saying_character_id);
   }
-  if (row.sent_time !== null) message.time = Number(row.sent_time);
-  if (row.sender_name !== null) message.name = jsonValue(row.sender_name);
-  if (row.other_user !== null) message.otherUser = jsonValue(row.other_user);
-  if (row.is_comment !== null) message.isComment = jsonValue(row.is_comment);
+  if (row.sent_time != null) message.time = Number(row.sent_time);
+  if (row.sender_name != null) message.name = jsonValue(row.sender_name);
+  if (row.other_user != null) message.otherUser = Boolean(row.other_user);
+  if (row.is_comment != null) message.isComment = Boolean(row.is_comment);
 }
 
 function applyDisabledScope(message: JsonObject, row: StoredMessageRow): void {
   const scope = row.disabled_scope;
-  if (scope === null) return;
+  if (scope === null || scope === undefined) return;
   if (scope === "false") {
     message.disabled = false;
   } else if (scope === "true") {
@@ -384,8 +384,18 @@ export function rebuildMessage(
   const parsedRow = storedMessageRowSchema.parse(row);
   const parsedRelated = storedMessageRelatedSchema.parse(related);
   const message: JsonObject = {
+    chatId: jsonValue(parsedRow.id),
+    illustrations: [],
     role: jsonValue(parsedRow.role),
     data: messageContent(parsedRow),
+    saying: "",
+    time: 0,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
   applySimpleColumns(message, parsedRow);
   applyDisabledScope(message, parsedRow);

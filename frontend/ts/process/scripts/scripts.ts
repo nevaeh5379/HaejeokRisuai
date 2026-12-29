@@ -3,6 +3,7 @@ import { readNote } from "../../chat/authorNote";
 import { activeSelection } from "../../storage/sql/activeSelection.svelte";
 import { DBCache } from "../../storage/sql/dbCache";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "../../storage/sql/messagePersistence";
 import { onStorageChanged } from "../../storage/sql/storageEvents.svelte";
 import type { RisuModule } from "../../../../shared/protocol/domain/modules.ts";
 import {
@@ -483,7 +484,7 @@ async function runDisplayTrigger(input: DisplayTriggerInput): Promise<string> {
           ...ALL_CHARACTER_READ_KEYS,
         ),
         input.sql.chat.read(input.selectedChatId, ...CHAT_READ_KEYS),
-        input.sql.message.list(input.selectedChatId),
+        loadChatMessages(input.sql, input.selectedChatId),
       ]);
     const displayChat = {
       ...displayChatFields,

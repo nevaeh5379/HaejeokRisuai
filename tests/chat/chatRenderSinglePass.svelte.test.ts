@@ -193,31 +193,63 @@ async function seedLuaChatWorkspace(storage: ISqlStorage): Promise<{
   });
 
   const chatA = await storage.chat.create(character.id, "Salon A", 0);
-  await storage.message.save(chatA.id, {
+  await storage.message.create(chatA.id, {
     chatId: "chat-a-user-0",
+    illustrations: [],
     role: "user",
     data: "Alpha user line",
-    position: 0,
+    saying: "",
+    time: 0,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   });
-  await storage.message.save(chatA.id, {
+  await storage.message.create(chatA.id, {
     chatId: "chat-a-char-1",
+    illustrations: [],
     role: "char",
     data: "Alpha char line",
-    position: 1,
+    saying: "",
+    time: 0,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   });
 
   const chatB = await storage.chat.create(character.id, "Salon B", 1);
-  await storage.message.save(chatB.id, {
+  await storage.message.create(chatB.id, {
     chatId: "chat-b-user-0",
+    illustrations: [],
     role: "user",
     data: "Beta user line",
-    position: 0,
+    saying: "",
+    time: 0,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   });
-  await storage.message.save(chatB.id, {
+  await storage.message.create(chatB.id, {
     chatId: "chat-b-char-1",
+    illustrations: [],
     role: "char",
     data: "Beta char line",
-    position: 1,
+    saying: "",
+    time: 0,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   });
 
   return { characterId: character.id, chatAId: chatA.id, chatBId: chatB.id };

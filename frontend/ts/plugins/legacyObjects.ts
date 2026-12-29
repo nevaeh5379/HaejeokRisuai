@@ -41,7 +41,7 @@ export interface DomainChatSnapshot extends Omit<
   message: Message[];
 }
 
-function legacyMessage(value: Message): LegacyMessage {
+function legacyMessage(value: Message | LegacyMessage): LegacyMessage {
   return {
     role: value.role,
     data: value.data,
@@ -622,8 +622,26 @@ export function toLegacyPlugin(
   return structuredClone(legacyPlugin({ ...value, script }));
 }
 
+const EMPTY_MESSAGE_DEFAULTS = {
+  illustrations: [],
+  saying: "",
+  time: 0,
+  generationInfo: {},
+  promptInfo: {},
+  name: "",
+  otherUser: false,
+  disabled: false,
+  isComment: false,
+} satisfies Omit<Message, "role" | "data" | "chatId">;
+
 function applyMessage(value: LegacyMessage, current?: Message): Message {
-  return { ...current, ...legacyMessage(value) };
+  const converted = legacyMessage(value);
+  const base: Omit<Message, "role" | "data" | "chatId"> = current ?? EMPTY_MESSAGE_DEFAULTS;
+  return {
+    ...base,
+    ...converted,
+    chatId: converted.chatId || current?.chatId || crypto.randomUUID(),
+  };
 }
 function applyChat(
   value: LegacyChat,
@@ -750,6 +768,7 @@ function mergeIncomingChats(
       existing
         ? {
             ...existing,
+            message: existing.message.map((msg) => applyMessage(msg)),
             bookmarks: fromLegacyBookmarks(
               existing.bookmarks,
               existing.bookmarkNames,

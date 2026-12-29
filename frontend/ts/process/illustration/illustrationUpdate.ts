@@ -186,6 +186,34 @@ function buildUpdateOutcome(
   };
 }
 
+function cloneTargetMessage(
+  resident: Message | undefined,
+  stored: {
+    chatId?: string;
+    illustrations?: Message["illustrations"];
+    role: Message["role"];
+    data: string;
+  },
+  messageId: string,
+): Message {
+  return safeStructuredClone(
+    resident ?? {
+      chatId: stored.chatId ?? messageId,
+      illustrations: stored.illustrations ?? [],
+      role: stored.role,
+      data: stored.data,
+      saying: "",
+      time: 0,
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
+    },
+  );
+}
+
 async function prepareIllustrationUpdate(
   storage: SqlStorage,
   target: IllustrationTarget,
@@ -204,10 +232,8 @@ async function prepareIllustrationUpdate(
   const resident = resolved.chat.message.find(
     (message) => message.chatId === target.messageId,
   );
-  const message: Message = safeStructuredClone(
-    resident ?? stored.message,
-  );
-  const item = message.illustrations?.find(
+  const message = cloneTargetMessage(resident, stored.message, target.messageId);
+  const item = message.illustrations.find(
     (illustration) => illustration.id === target.illustrationId,
   );
   if (!item) return null;
@@ -245,7 +271,7 @@ async function mirrorUpdatedResident(
     (message) => message.chatId === target.messageId,
   );
   if (!resident) return;
-  const residentItem = resident.illustrations?.find(
+  const residentItem = resident.illustrations.find(
     (illustration) => illustration.id === target.illustrationId,
   );
   if (
@@ -255,7 +281,7 @@ async function mirrorUpdatedResident(
     return;
   }
   resident.data = result.message.data;
-  resident.illustrations = result.message.illustrations;
+  resident.illustrations = result.message.illustrations ?? [];
 }
 
 /**

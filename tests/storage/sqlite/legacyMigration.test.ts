@@ -377,11 +377,16 @@ async function assertLegacyV3MigratedData(storage: SqliteStorage): Promise<void>
     tags: ["fantasy"],
   });
 
-  const messages = await storage.message.list("chat-1");
-  expect(messages).toHaveLength(2);
+  const messageIds = await storage.message.list("chat-1");
+  expect(messageIds).toHaveLength(2);
+  const messages = await storage.message.readMany(messageIds, [
+    "data",
+    "disabled",
+    "generationInfo",
+  ]);
   expect(messages[0]?.data).toBe("Hello legacy");
   expect(messages[0]?.disabled).toBe(true);
-  expect(messages[0]?.generationInfo?.model).toBe("gpt-4o");
+  expect(messages[0]?.generationInfo.model).toBe("gpt-4o");
   expect(messages[1]?.data).toBe("line1\0line2");
 
   const usage = await storage.stats.tokenUsage();
@@ -454,10 +459,14 @@ async function verifySqliteV1Migration(dbPath: string): Promise<void> {
       desc: "From sqlite-relational-v1",
       tags: ["sci-fi"],
     });
-    const messages = await storage.message.list("chat-v1");
-    expect(messages).toHaveLength(1);
+    const messageIds = await storage.message.list("chat-v1");
+    expect(messageIds).toHaveLength(1);
+    const messages = await storage.message.readMany(messageIds, [
+      "data",
+      "generationInfo",
+    ]);
     expect(messages[0]?.data).toBe("Hello from v1");
-    expect(messages[0]?.generationInfo?.model).toBe("claude-sonnet-4");
+    expect(messages[0]?.generationInfo.model).toBe("claude-sonnet-4");
 
     const legacyTables = await executor.query(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('storage_meta', 'messages', 'cold_messages')",
@@ -754,7 +763,8 @@ async function assertLargeChatAndMessagesV3(
   messageCount: number,
   bigMessageNodeCount: number,
 ): Promise<void> {
-  const storage = new SqliteStorage(createNodeSqliteExecutor(dbPath), "node-sqlite");
+  const executor = createNodeSqliteExecutor(dbPath);
+  const storage = new SqliteStorage(executor, "node-sqlite");
   await storage.init();
   try {
     const chat = await storage.chat.read("chat-big", "hypaV3Data");
@@ -763,14 +773,28 @@ async function assertLargeChatAndMessagesV3(
     expect(selected[0]).toBe(0);
     expect(selected[chatNodeCount - 1]).toBe(chatNodeCount - 1);
 
-    const messages = await storage.message.list("chat-big");
-    expect(messages).toHaveLength(messageCount);
+    const messageIds = await storage.message.list("chat-big");
+    expect(messageIds).toHaveLength(messageCount);
+    const messages = await storage.message.readMany(messageIds, [
+      "data",
+      "disabled",
+    ]);
     expect(messages[0]?.data).toBe("msg-0");
     expect(messages[0]?.disabled).toBe(true);
     expect(messages[30]?.data).toBe("msg-30");
-    const bigArr = messages[30]?.bigArr;
-    expect(Array.isArray(bigArr) ? bigArr.length : -1).toBe(bigMessageNodeCount);
     expect(messages[messageCount - 1]?.data).toBe(`msg-${messageCount - 1}`);
+
+    const attrRows = await executor.query(
+      "SELECT value FROM chat__message_attributes WHERE chat_id = ? AND message_id = ? AND key = ?",
+      ["chat-big", "m-030", "bigArr"],
+    );
+    expect(attrRows).toHaveLength(1);
+    const rawValue = attrRows[0]?.value;
+    const bigArr: unknown =
+      typeof rawValue === "string" ? JSON.parse(rawValue) : rawValue;
+    expect(Array.isArray(bigArr) ? bigArr.length : -1).toBe(
+      bigMessageNodeCount,
+    );
   } finally {
     await storage.close();
   }
@@ -899,8 +923,9 @@ async function assertMultiPageSqliteV1(
     expect((await storage.module.read("mod-v1")).name).toBe("V1 Module");
     expect(await storage.pluginCustomStorage.get("k1")).toEqual({ hello: "world" });
     expect(await storage.coldStorage.get("22222222-2222-4222-8222-222222222222")).toEqual({ archived: true });
-    const messages = await storage.message.list("chat-v1");
-    expect(messages).toHaveLength(messageCount);
+    const messageIds = await storage.message.list("chat-v1");
+    expect(messageIds).toHaveLength(messageCount);
+    const messages = await storage.message.readMany(messageIds, ["data"]);
     expect(messages[0]?.data).toBe("v1-msg-0");
     expect(messages[messageCount - 1]?.data).toBe(`v1-msg-${messageCount - 1}`);
   } finally {

@@ -147,8 +147,9 @@ const DESCRIBERS: Readonly<Record<string, MutationDescriber | undefined>> = {
   "chat.folder.move": (call) =>
     characterChats(idAt(call, 0), "chat-folder-move"),
 
-  "message.save": (call) => chat(idAt(call, 0), "message-save", false),
-  "message.delete": (call) => chat(idAt(call, 0), "message-delete", false),
+  "message.create": (call) => chat(idAt(call, 0), "message-create", false),
+  "message.update": () => ({ action: "message-update", domains: ["chat"] }),
+  "message.delete": () => ({ action: "message-delete", domains: ["chat"] }),
 
   "branch.create": (call) => chat(chatIdAt(call, 0), "chat-branch-create"),
   "branch.activate": (call) => chat(idAt(call, 0), "chat-branch-activate"),

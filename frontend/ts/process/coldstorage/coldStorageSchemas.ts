@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { messageSchema } from "../../../../drivers/common/domainSchemas.ts";
 
 const scriptStateValueSchema = z.union([
   z.string(),
@@ -81,17 +82,7 @@ const hypaV3DataSchema = z.looseObject({
   modalSettings: hypaV3ModalSettingsSchema.optional(),
 });
 
-export const coldStorageMessageSchema = z.looseObject({
-  role: z.enum(["user", "char"]),
-  data: z.string(),
-  chatId: z.string().optional(),
-  time: z.number().optional(),
-  saying: z.string().optional(),
-  name: z.string().optional(),
-  otherUser: z.boolean().optional(),
-  disabled: z.union([z.literal(false), z.literal(true), z.literal("allBefore")]).optional(),
-  isComment: z.boolean().optional(),
-});
+export const coldStorageMessageSchema = messageSchema;
 
 export const coldStorageMessageListSchema = z.array(coldStorageMessageSchema);
 

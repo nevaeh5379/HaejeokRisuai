@@ -237,10 +237,12 @@ export function bindMessageDomain(
   domain: ISqlStorage["message"],
 ): ISqlStorage["message"] {
   return {
-    save: (chatId, message) => domain.save(chatId, message),
-    delete: (chatId, messageId) => domain.delete(chatId, messageId),
-    list: (chatId, options) => domain.list(chatId, options),
-    listMany: (chatIds, options) => domain.listMany(chatIds, options),
+    create: (chatId, message) => domain.create(chatId, message),
+    delete: (id) => domain.delete(id),
+    list: (chatId) => domain.list(chatId),
+    read: (id, ...keys) => domain.read(id, ...keys),
+    readMany: (ids, keys) => domain.readMany(ids, keys),
+    update: (id, patch) => domain.update(id, patch),
     page: (chatId, before, limit) => domain.page(chatId, before, limit),
     search: (query, scope, limit) => domain.search(query, scope, limit),
   };

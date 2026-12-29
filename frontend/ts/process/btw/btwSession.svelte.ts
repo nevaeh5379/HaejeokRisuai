@@ -35,6 +35,7 @@ type Chat = ChatFields & {
 import { safeStructuredClone } from "../../util/polyfill";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { preLoadChat } from "../coldstorage/coldstorage.svelte";
 import { getModules, getModuleToggles } from "../modules/modules";
 import { getGlobalChatVar } from "../../parser/chatVar.svelte";
@@ -64,34 +65,13 @@ function toGroupRoom(fields: GroupChatFields): groupChat {
   return { ...fields, chats: [], chatFolders: [], chatPage: 0 };
 }
 const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
-  "id",
-  "characterId",
-  "position",
-  "lastDate",
-  "activeBranchId",
-  "note",
-  "globalAuthorNoteId",
-  "name",
-  "localLore",
-  "sdData",
-  "supaMemoryData",
-  "hypaV2Data",
-  "lastMemory",
-  "suggestMessages",
-  "isStreaming",
-  "activeStreamingDisplayOptimizationMode",
-  "scriptstate",
-  "modules",
-  "bindedPersona",
-  "fmIndex",
-  "hypaV3Data",
-  "folderId",
-  "bookmarks",
-  "useLocallySetGlobalVariables",
-  "GLGlobalVariables",
-  "onboardingDone",
-  "btwSessions",
-  "activeBtwSessionId",
+  "id", "characterId", "position", "lastDate", "activeBranchId", "note",
+  "globalAuthorNoteId", "name", "localLore", "sdData", "supaMemoryData",
+  "hypaV2Data", "lastMemory", "suggestMessages", "isStreaming",
+  "activeStreamingDisplayOptimizationMode", "scriptstate", "modules",
+  "bindedPersona", "fmIndex", "hypaV3Data", "folderId", "bookmarks",
+  "useLocallySetGlobalVariables", "GLGlobalVariables", "onboardingDone",
+  "btwSessions", "activeBtwSessionId",
 ];
 
 type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
@@ -176,7 +156,7 @@ async function loadRoomByChaId(
 async function loadChatView(chatId: string, sql: SqlStorage): Promise<Chat> {
   const [chatFields, messages] = await Promise.all([
     sql.chat.read(chatId, ...CHAT_READ_KEYS),
-    sql.message.list(chatId, { mode: "full" }),
+    loadChatMessages(sql, chatId),
   ]);
   return { ...chatFields, message: messages };
 }
@@ -689,16 +669,32 @@ function pushBtwUserTurn(
 ): BtwTurn {
   const assistantId = v4();
   const userMessage: Message = {
+    illustrations: [],
     role: "user",
     data: text,
+    saying: "",
     time: Date.now(),
     chatId: v4(),
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
   const assistantDraft: Message = {
+    illustrations: [],
     role: "char",
     data: "",
+    saying: "",
     time: Date.now(),
     chatId: assistantId,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
   if (session.messages.length === 0 && session.name.startsWith("BTW ")) {
     session.name = text.replace(/\s+/g, " ").slice(0, 48);

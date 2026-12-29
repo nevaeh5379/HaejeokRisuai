@@ -61,7 +61,9 @@ async function findLatestResponse(chatId?: string): Promise<string> {
   if (!chatId) return "";
   try {
     const sql = await getSqlStorage();
-    const messages = await sql.message.list(chatId);
+    const ids = await sql.message.list(chatId);
+    if (ids.length === 0) return "";
+    const messages = await sql.message.readMany(ids, ["role", "data"]);
     return latestResponseFromMessages(messages);
   } catch {
     return "";

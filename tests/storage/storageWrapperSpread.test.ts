@@ -35,7 +35,7 @@ async function verifyWrappedDomainMethodsCallable(
       expect(readManyChats).toHaveLength(1);
       expect(await wrapped.chat.list(char.id)).toHaveLength(1);
 
-      expect(await wrapped.message.list(chat.id, { mode: "full" })).toEqual([]);
+      expect(await wrapped.message.list(chat.id)).toEqual([]);
       expect(await wrapped.branch.list(chat.id)).toBeInstanceOf(Array);
       expect(await wrapped.setting.keys()).toBeInstanceOf(Array);
       expect(await wrapped.preset.count()).toBeGreaterThanOrEqual(0);

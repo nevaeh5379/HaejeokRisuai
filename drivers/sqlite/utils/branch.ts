@@ -485,6 +485,34 @@ function mapBranchLinks(rows: readonly JsonObject[]) {
 }
 
 /**
+ * Lists ordered active-branch message IDs for a chat without hydrating payloads.
+ * 페이로드를 하이드레이션하지 않고 채팅의 활성 브랜치 메시지 ID 목록을 순서대로 조회한다.
+ */
+export async function loadActiveBranchMessageIds(
+  trx: DbOrTrx,
+  chatId: string,
+): Promise<string[]> {
+  const branchId = await ensureChatBranchGraph(trx, chatId);
+  if (!branchId) return [];
+  const result = await sql<{ id: string }>`
+    WITH RECURSIVE branch_path(message_id, depth) AS (
+      SELECT head_message_id, 0 FROM chat__branches WHERE chat_id = ${chatId} AND id = ${branchId}
+      UNION ALL
+      SELECT links.parent_message_id, path.depth + 1
+      FROM branch_path path
+      JOIN chat__message_branch_links links
+        ON links.chat_id = ${chatId} AND links.message_id = path.message_id
+      WHERE links.parent_message_id IS NOT NULL
+    )
+    SELECT message_id AS id
+    FROM branch_path
+    WHERE message_id IS NOT NULL
+    ORDER BY depth DESC
+  `.execute(trx);
+  return result.rows.map((row) => row.id);
+}
+
+/**
  * Loads the complete branch graph (branches, active branch ID, messages, links) for a chat.
  * 채팅의 전체 브랜치 그래프(브랜치·활성 ID·메시지·링크)를 로드한다.
  */

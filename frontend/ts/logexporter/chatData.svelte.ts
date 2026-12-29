@@ -5,6 +5,7 @@ import { get } from "svelte/store";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { selectedCharID } from "src/ts/core/stores.svelte";
 import type { groupChat, Message } from "@risuai/protocol/domain/database.ts";
+import type { Message as LegacyMessage } from "@risuai/protocol/domain/legacy/chat.ts";
 import type { character, groupChat as LegacyGroupChat } from "@risuai/protocol/domain/legacy/character.ts";
 import { ParseMarkdown } from "src/ts/parser/parser.svelte";
 import { getFileSrc } from "src/ts/core/globalApi.svelte";
@@ -101,7 +102,7 @@ interface RawItem {
 interface ChatContext {
   char: LogCharacter;
   chatPage: number;
-  chat: { id?: string; message?: Message[]; name?: string; fmIndex?: number };
+  chat: { id?: string; message?: LegacyMessage[]; name?: string; fmIndex?: number };
   charAvatarUrl: string;
   userIconUrl: string;
   avatarCache: Map<string, string>;
@@ -125,7 +126,7 @@ function resolveChatPage(
 
 function buildRawItems(
   char: LogCharacter,
-  chat: { message?: Message[]; fmIndex?: number },
+  chat: { message?: LegacyMessage[]; fmIndex?: number },
 ): RawItem[] {
   const firstMessageText = getFirstMessageText(char, chat);
   const hasFirstMessage =
@@ -134,18 +135,46 @@ function buildRawItems(
   if (hasFirstMessage) {
     items.push({
       msg: {
+        illustrations: [],
         role: "char",
         data: firstMessageText,
+        saying: "",
         name: char.name,
         chatId: "first-message",
+        time: 0,
+        generationInfo: {},
+        promptInfo: {},
+        otherUser: false,
+        disabled: false,
+        isComment: false,
       },
       isFirstMessage: true,
       chatIndex: -1,
     });
   }
+  const baseMessage = {
+    illustrations: [],
+    saying: "",
+    time: 0,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
+  };
   const chatMessages = chat.message ?? [];
   for (let i = 0; i < chatMessages.length; i++) {
-    items.push({ msg: chatMessages[i], isFirstMessage: false, chatIndex: i });
+    const legacy = chatMessages[i];
+    items.push({
+      msg: {
+        ...baseMessage,
+        ...legacy,
+        chatId: legacy.chatId ?? `log-msg-${i}`,
+      },
+      isFirstMessage: false,
+      chatIndex: i,
+    });
   }
   return items;
 }

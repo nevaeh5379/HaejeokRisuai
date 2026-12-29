@@ -115,6 +115,10 @@ export interface SqlCommit {
   messageDeletes?: { chatId: string; ids: string[] }[];
 }
 
+
+/**
+ * @deprecated DO NOT USE IT.
+ */
 export interface SqlCommitResult {
   authorNotes?: Pick<AuthorNoteRow, "id" | "contentHash" | "updatedAt">[];
   revision: number;

@@ -12,9 +12,10 @@ import {
 import {
   commitTriggeredMessages,
   deleteChatMessages,
-  saveChatMessage,
+  loadChatMessages,
   snapshotTriggeredMessages,
 } from "../../storage/sql/messagePersistence";
+import { v4 } from "uuid";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
 import type { GroupChatFields } from "@risuai/protocol/domain/groupChat.ts";
@@ -227,7 +228,7 @@ async function resolveCommandContext(
   if (!chatId) return null;
   const currentChat = await sql.chat.read(chatId, ...CHAT_READ_KEYS);
   if (!currentChat.id) return null;
-  const messages = await sql.message.list(currentChat.id, { mode: "full" });
+  const messages = await loadChatMessages(sql, currentChat.id);
   const chatTarget =
     currentChar.chaId && currentChat.id
       ? { characterId: currentChar.chaId, chatId: currentChat.id }
@@ -296,9 +297,20 @@ async function handleSend(
   args: CommandArgs,
   role: "user" | "char",
 ): Promise<CommandResult> {
-  await saveChatMessage(context.currentChat.id, {
+  const sql = await getSqlStorage();
+  await sql.message.create(context.currentChat.id, {
+    chatId: v4(),
+    illustrations: [],
     role,
     data: args.arg,
+    saying: "",
+    time: Date.now(),
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   });
   return args.pipe;
 }
@@ -321,7 +333,8 @@ async function handleComment(
   const last = context.messages.at(-1);
   if (last) {
     last.data += addition;
-    await saveChatMessage(context.currentChat.id, last);
+    const sql = await getSqlStorage();
+    await sql.message.update(last.chatId, { data: last.data });
   }
   return args.pipe;
 }
@@ -393,9 +406,20 @@ async function handleMultiSend(
   if (clearMode) splited.shift();
   for (const entry of splited) {
     if (clearMode) await clearAllMessages(context);
-    await saveChatMessage(context.currentChat.id, {
+    const sql = await getSqlStorage();
+    await sql.message.create(context.currentChat.id, {
+      chatId: v4(),
+      illustrations: [],
       role: "user",
       data: entry,
+      saying: "",
+      time: Date.now(),
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     });
     await sendChat(-1);
   }

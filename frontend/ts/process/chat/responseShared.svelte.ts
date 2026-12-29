@@ -15,6 +15,7 @@ import {
   snapshotTriggeredMessages,
 } from "src/ts/storage/sql/messagePersistence";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { pluginV2 } from "../../plugins/plugins.svelte";
 import { loadChatVarTarget } from "../../parser/chatVar.svelte";
 import { risuChatParser } from "../scripts/scripts";
@@ -123,7 +124,7 @@ export async function applyOutputTrigger(
   };
   const [chatFields, messages] = await Promise.all([
     sql.chat.read(chatId, ...CHAT_READ_KEYS),
-    sql.message.list(chatId, { mode: "full" }),
+    loadChatMessages(sql, chatId),
   ]);
   let currentChat: Chat = {
     ...chatFields,

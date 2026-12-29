@@ -7,6 +7,7 @@ import {
   selectChat,
 } from "../../storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "../../storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "../../storage/sql/messagePersistence";
 import { persistNewChatMessages } from "../../storage/sql/messagePersistence";
 import { toLegacyChat } from "../../plugins/legacyObjects";
 import { materializeChatNote } from "../../chat/authorNote";
@@ -66,11 +67,21 @@ function toImportedMessage(entry: JsonObject): Message {
   const role = entry.role === "user" ? "user" : "char";
   const data = typeof entry.data === "string" ? entry.data : "";
   return {
+    illustrations: [],
     role,
     data,
-    saying: typeof entry.saying === "string" ? entry.saying : undefined,
+    saying: typeof entry.saying === "string" ? entry.saying : "",
     chatId: typeof entry.chatId === "string" ? entry.chatId : v4(),
-    time: typeof entry.time === "number" ? entry.time : undefined,
+    time: typeof entry.time === "number" ? entry.time : 0,
+    generationInfo: {},
+    promptInfo: {},
+    name: typeof entry.name === "string" ? entry.name : "",
+    otherUser: entry.otherUser === true,
+    disabled:
+      entry.disabled === true || entry.disabled === "allBefore"
+        ? entry.disabled
+        : false,
+    isComment: entry.isComment === true,
   };
 }
 
@@ -125,9 +136,18 @@ async function parseJsonlMessages(
     const parsed = parseJsonObject(parsedValue);
     if (parsed && typeof parsed.mes === "string" && !isFirst) {
       messages.push({
+        illustrations: [],
         role: parsed.is_user ? "user" : "char",
         data: await formatTavernChat(parsed.mes, charName),
+        saying: "",
         chatId: v4(),
+        time: 0,
+        generationInfo: {},
+        promptInfo: {},
+        name: "",
+        otherUser: false,
+        disabled: false,
+        isComment: false,
       });
     }
     isFirst = false;
@@ -257,7 +277,7 @@ export async function exportAllChats(): Promise<void> {
     const allChats: LegacyChat[] = [];
     for (const ref of refs) {
       const fields = await sql.chat.read(ref.id, ...CHAT_READ_KEYS);
-      const messages = await sql.message.list(ref.id, { mode: "full" });
+      const messages = await loadChatMessages(sql, ref.id);
       const legacyChat = toLegacyChat(fields, messages);
       allChats.push(await materializeChatNote(legacyChat));
     }
@@ -341,7 +361,7 @@ export async function duplicateChat(
 
   const [sourceFields, sourceMessages] = await Promise.all([
     sql.chat.read(sourceRef.id, ...CHAT_READ_KEYS),
-    sql.message.list(sourceRef.id, { mode: "full" }),
+    loadChatMessages(sql, sourceRef.id),
   ]);
 
   const created = await sql.chat.create(

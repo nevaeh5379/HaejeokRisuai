@@ -67,10 +67,10 @@
         const chats = await storage.sql.chat.list(characterId);
         const header = coldStorageHeader + archiveId;
         for (const row of chats) {
-            const msgs = await storage.sql.message.list(row.id, {
-                mode: "full",
-            });
-            if (msgs[0]?.data === header) {
+            const msgIds = await storage.sql.message.list(row.id);
+            if (msgIds.length === 0) continue;
+            const { data } = await storage.sql.message.read(msgIds[0], "data");
+            if (data === header) {
                 return row.id;
             }
         }

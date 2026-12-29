@@ -75,7 +75,7 @@ async function assertMessageChatIdsRestored(
   expect(graphPage.messages.map((m) => m.chatId)).toEqual(expectedIds);
 
   const listed = await storage.message.list(CHAT_ID);
-  expect(listed.map((m) => m.chatId)).toEqual(expectedIds);
+  expect(listed).toEqual(expectedIds);
 
   const paged = await storage.message.page(CHAT_ID, undefined, 10);
   expect(paged.messages.map((m) => m.chatId)).toEqual(expectedIds);

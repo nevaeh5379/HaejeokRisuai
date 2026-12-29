@@ -207,12 +207,20 @@ function parseMessage(value: LegacyBranchMessageInput): Message | null {
   if ((role !== "user" && role !== "char") || typeof data !== "string") {
     return null;
   }
-  const result: Message = { role, data };
-  if (typeof value.chatId === "string") result.chatId = value.chatId;
-  if (typeof value.saying === "string") result.saying = value.saying;
-  if (typeof value.time === "number") result.time = value.time;
-  if (typeof value.name === "string") result.name = value.name;
-  return result;
+  return {
+    illustrations: [],
+    role,
+    data,
+    saying: typeof value.saying === "string" ? value.saying : "",
+    chatId: typeof value.chatId === "string" ? value.chatId : "",
+    time: typeof value.time === "number" ? value.time : 0,
+    generationInfo: {},
+    promptInfo: {},
+    name: typeof value.name === "string" ? value.name : "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
+  };
 }
 
 function branchReason(

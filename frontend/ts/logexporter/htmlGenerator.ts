@@ -191,16 +191,23 @@ export function convertLogDataToMessages(
   data: LogExportData,
   rules?: ReplacementRule[],
 ): Message[] {
+  const defaults = {
+    illustrations: [],
+    saying: "",
+    disabled: false,
+    isComment: false,
+    otherUser: false,
+    generationInfo: {},
+    promptInfo: {},
+  };
   return data.messages.map((m, idx) => ({
+    ...defaults,
+    ...m.rawMessage,
     role: m.role,
     data: resolveMessageText(m, rules),
     name: m.name,
-    time: m.time,
+    time: m.time ?? 0,
     chatId: m.rawMessage?.chatId ?? `log-msg-${idx}`,
-    saying: m.rawMessage?.saying,
-    disabled: m.rawMessage?.disabled,
-    isComment: m.rawMessage?.isComment,
-    generationInfo: m.rawMessage?.generationInfo,
   }));
 }
 

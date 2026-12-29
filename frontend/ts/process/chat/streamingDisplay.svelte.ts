@@ -104,10 +104,8 @@ async function persistTargetMessage(
     return;
   }
   const sql = await getSqlStorage();
-  await sql.message.save(options.chatId, {
-    ...message,
-    position: options.msgIndex,
-  });
+  const { chatId: id, ...patch } = message;
+  await sql.message.update(id, patch);
   if (state) state.lastPersistedAt = Date.now();
 }
 

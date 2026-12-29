@@ -1,4 +1,4 @@
-import type { AuthorNote, AuthorNoteFields, AuthorNoteUpdate, Chat, ChatFields, ChatFolder, ChatFolderUpdate, ExactChatUpdate, GroupChat, GroupChatFields, GroupChatUpdate, Message, customscript, Database, Persona, PersonaFields, PersonaUpdate, Preset, PresetFields, PresetUpdate, LorebookFields, LorebookUpdate, Module, ModuleFields, ModuleUpdate, PromptFields, PromptUpdate, SettingFields, PluginStorageValue, IPluginStorage, SqlCommit, SqlCommitResult, Character, CharacterFields, CharacterUpdate, NodePostgresTableInfo, NodePostgresTableData, NodePostgresTokenUsage, NodePostgresBotChatStats, NodePostgresRevision, NodePostgresRevisionDetails, NodePostgresRevisionDiff, NodePostgresRestorePreview, NodePostgresMessageSearchResult, NodePostgresCharacterSearchResult, SqlBackendKind, State, SqlDatabaseSnapshotResult, SqlStorageSyncSummary, SqlMessagePage, SqlChatBranchSummary, SqlChatBranchGraphData, SqlChatBranchGraphPage, SqlCreateChatBranchInput, SqlCharacterListItem, SqlChatListItem, RecentChat, RestoreRecord, RestoreApplyProgress, RestoreApplyResult, RestoreStagingStatus, AssetCatalogInput, AssetCatalogPage, AssetCatalogState, AssetCatalogStats } from "./sqlStorageTypes.ts";
+import type { AuthorNote, AuthorNoteFields, AuthorNoteUpdate, Chat, ChatFields, ChatFolder, ChatFolderUpdate, ExactChatUpdate, GroupChat, GroupChatFields, GroupChatUpdate, Message, MessageFields, MessageUpdate, customscript, Database, Persona, PersonaFields, PersonaUpdate, Preset, PresetFields, PresetUpdate, LorebookFields, LorebookUpdate, Module, ModuleFields, ModuleUpdate, PromptFields, PromptUpdate, SettingFields, PluginStorageValue, IPluginStorage, SqlCommit, SqlCommitResult, Character, CharacterFields, CharacterUpdate, NodePostgresTableInfo, NodePostgresTableData, NodePostgresTokenUsage, NodePostgresBotChatStats, NodePostgresRevision, NodePostgresRevisionDetails, NodePostgresRevisionDiff, NodePostgresRestorePreview, NodePostgresMessageSearchResult, NodePostgresCharacterSearchResult, SqlBackendKind, State, SqlDatabaseSnapshotResult, SqlStorageSyncSummary, SqlMessagePage, SqlChatBranchSummary, SqlChatBranchGraphData, SqlChatBranchGraphPage, SqlCreateChatBranchInput, SqlCharacterListItem, SqlChatListItem, RecentChat, RestoreRecord, RestoreApplyProgress, RestoreApplyResult, RestoreStagingStatus, AssetCatalogInput, AssetCatalogPage, AssetCatalogState, AssetCatalogStats } from "./sqlStorageTypes.ts";
 
 /**
  * Core SQL storage interface that every backend (Node server, web SQLite WASM,
@@ -126,23 +126,35 @@ export interface ISqlStorage {
 
   message: {
     /** Saves one message through the revision-guarded commit path. */
-    save(
+    create(
       chatId: string,
-      message: Message & { position: number },
-    ): Promise<SqlCommitResult>;
-    delete(chatId: string, messageId: string): Promise<SqlCommitResult>;
+      message: Message,
+    ): Promise<Message>;
+
+    delete(id: string): Promise<void>;
+
+    /**
+     * chatId로 메시지 목록 id를 가져옵니다.
+     * @param chatId - Owning chat identifier.
+     */
     list(
       chatId: string,
-      options?: { mode?: "full" | "generation" },
-    ): Promise<Message[]>;
+    ): Promise<string[]>;
+
+    read<K extends keyof MessageFields>(
+      id: string,
+      ...keys: [K, ...K[]]
+    ): Promise<Pick<MessageFields, K>>;
     /**
-     * Lists active-branch messages for multiple chats in a single batched call.
-     * 여러 채팅의 활성 브랜치 메시지를 단일 배치 호출로 조회한다.
+     * Reads requested fields for multiple chats in a batched query; missing IDs are omitted.
+     * 여러 채팅의 요청 필드를 배치 쿼리로 조회하며 존재하지 않는 ID는 생략한다.
      */
-    listMany(
-      chatIds: readonly string[],
-      options?: { mode?: "full" | "generation" },
-    ): Promise<Record<string, Message[]>>;
+    readMany<K extends keyof MessageFields>(
+      ids: readonly string[],
+      keys: readonly [K, ...K[]],
+    ): Promise<Array<Pick<MessageFields, K>>>;
+    update<T extends MessageUpdate<T>>(id: string, patch: T): Promise<void>;
+
     page(
       chatId: string,
       before: number | undefined,

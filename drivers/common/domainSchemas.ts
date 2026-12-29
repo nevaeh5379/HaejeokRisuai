@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { illustrationSchema } from "../../shared/protocol/src/illustration.ts";
 import type { PluginMetadata } from "../../shared/protocol/domain/pluginTypes.ts";
 import type { JsonValue } from "../../shared/protocol/json.ts";
 import type { RestoreRecord } from "../../shared/storage/src/sqlStorage.ts";
@@ -143,10 +144,67 @@ export const pluginMetadataSchema = z.looseObject({
   ...pluginExtensionShape,
 });
 
+const messageGenerationInfoSchema = z.object({
+  model: z.string().optional(),
+  generationId: z.string().optional(),
+  inputTokens: z.number().optional(),
+  outputTokens: z.number().optional(),
+  maxContext: z.number().optional(),
+  stageTiming: z
+    .object({
+      stage1: z.number().optional(),
+      stage2: z.number().optional(),
+      stage3: z.number().optional(),
+      stage4: z.number().optional(),
+    })
+    .optional(),
+});
+
+const messagePresetInfoSchema = z.object({
+  promptName: z.string().optional(),
+  promptToggles: z
+    .array(z.object({ key: z.string(), value: z.string() }))
+    .optional(),
+  promptText: z
+    .array(
+      z.object({
+        role: z.enum(["system", "user", "assistant", "function"]),
+        content: z.string(),
+        memo: z.string().optional(),
+        name: z.string().optional(),
+        removable: z.boolean().optional(),
+        attr: z.array(z.string()).optional(),
+        multimodals: z
+          .array(
+            z.object({
+              type: z.enum(["image", "video", "audio", "signature"]),
+              base64: z.string(),
+              height: z.number().optional(),
+              width: z.number().optional(),
+            }),
+          )
+          .optional(),
+        thoughts: z.array(z.string()).optional(),
+        cachePoint: z.boolean().optional(),
+      }),
+    )
+    .optional(),
+});
+
 /** Message payload stored inside chat or branch records. */
-export const messageSchema = z.looseObject({
+export const messageSchema = z.object({
+  illustrations: z.array(illustrationSchema),
   role: z.enum(["user", "char"]),
   data: z.string(),
+  saying: z.string(),
+  chatId: z.string(),
+  time: z.number(),
+  generationInfo: messageGenerationInfoSchema,
+  promptInfo: messagePresetInfoSchema,
+  name: z.string(),
+  otherUser: z.boolean(),
+  disabled: z.union([z.boolean(), z.literal("allBefore")]),
+  isComment: z.boolean(),
 });
 
 const authorNoteRecordSchema = z.looseObject({

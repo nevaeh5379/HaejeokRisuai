@@ -27,7 +27,6 @@
     syncActiveParserRoom,
   } from "src/ts/parser/parser.svelte";
   import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
-  import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import {
     activeGenerationChatIds,
@@ -478,7 +477,8 @@
     messageInputTranslate = "";
     fileInput = result.fileInput;
     if (result.appendedUserMessage) {
-      await saveChatMessage(activeChat.id, result.appendedUserMessage);
+      const sql = await getSqlStorage();
+      await sql.message.create(activeChat.id, result.appendedUserMessage);
     }
     await sleep(10);
     await sendChatMain(continueResponse);

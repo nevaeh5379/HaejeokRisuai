@@ -10,7 +10,6 @@ import { isChatGenerationActive } from "src/ts/process/chat/runtimeState";
 import { processScriptFull } from "src/ts/process/scripts/scripts";
 import { getModelInfo } from "src/ts/model/modellist";
 import { getModuleLorebooks } from "src/ts/process/modules/modules";
-import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { CHARACTER_KEYS } from "@risuai/protocol/domain/character.ts";
 import { getLogger } from "@logtape/logtape";
@@ -129,18 +128,19 @@ async function appendUserMessage(
   chatId: string,
   message: string,
 ): Promise<void> {
-  const appendedUserMessage: Message = {
+  await sql.message.create(chatId, {
+    chatId: v4(),
+    illustrations: [],
     role: "user",
     data: message,
-    chatId: v4(),
+    saying: "",
     time: Date.now(),
-  };
-  const existingMessages = await sql.message.list(chatId, {
-    mode: "full",
-  });
-  await sql.message.save(chatId, {
-    ...appendedUserMessage,
-    position: existingMessages.length,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   });
 }
 
@@ -149,16 +149,16 @@ export const pluginChat = {
     logger.debug("parsing risu chat");
     const { chaId, chatId } = resolveParseTarget();
     const sql = await getSqlStorage();
-    const [char, , messages] = await Promise.all([
+    const [char, , messageIds] = await Promise.all([
       sql.character.read(chaId, ...CHARACTER_READ_KEYS),
       sql.chat.read(chatId, "id"),
-      sql.message.list(chatId, { mode: "full" }),
+      sql.message.list(chatId),
     ]);
     const chatTarget = {
       characterId: chaId,
       chatId,
     };
-    const chatID = resolveMessageIndex(options, messages.length);
+    const chatID = resolveMessageIndex(options, messageIds.length);
     const cbsConditions = buildCbsConditions(options);
     const parsed = risuChatParser(text, {
       chara: char,

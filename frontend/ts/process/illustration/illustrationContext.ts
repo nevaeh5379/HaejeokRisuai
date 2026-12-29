@@ -8,6 +8,7 @@ import type {
 import { readIllustrationHistory } from "@risuai/protocol/src/illustrationStorage.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { getPersonaPrompt } from "../../util/util";
@@ -39,6 +40,28 @@ const legacySummarySchema = z.array(
   z.looseObject({ id: z.string(), supa: z.string() }),
 );
 
+function toIllustrationContextMessage(m: {
+  role: "user" | "char";
+  data: string;
+  chatId?: string;
+  illustrations?: Illustration[];
+}): Message {
+  return {
+    chatId: m.chatId ?? "",
+    illustrations: m.illustrations ?? [],
+    role: m.role,
+    data: m.data,
+    saying: "",
+    time: 0,
+    generationInfo: {},
+    promptInfo: {},
+    name: "",
+    otherUser: false,
+    disabled: false,
+    isComment: false,
+  };
+}
+
 async function buildLorebookContext(
   request: IllustrationContextRequest,
   chatTarget: ChatTarget,
@@ -68,13 +91,16 @@ async function buildLorebookContext(
     position,
     scanDepth,
   );
-  const scene = {
+  const scene = toIllustrationContextMessage({
     ...message,
     data: message.data.slice(0, message.data.indexOf(item.token)),
-  };
+  });
   const { loadLoreBookV3Prompt } = await import("../lorebook/lorebook.svelte");
   const lore = await loadLoreBookV3Prompt(chatTarget, {
-    chat: { ...chat, message: [...history, scene] },
+    chat: {
+      ...chat,
+      message: [...history.map(toIllustrationContextMessage), scene],
+    },
     moduleIds: chat.modules,
     chatVariables: safeStructuredClone(
       globalSettings.globalChatVariables ?? {},

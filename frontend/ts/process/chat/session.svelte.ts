@@ -26,6 +26,7 @@ import {
   getSqlStorage,
   hasSqlStorage,
 } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { alertToast } from "../../gui/alert";
 import * as m from "src/paraglide/messages";
 import { ChatTokenizer } from "../../tokenizer/tokenizer";
@@ -421,10 +422,10 @@ async function loadSelectedChat(options: PrepareChatSessionOptions) {
   });
   const [chatFields, messages] = await Promise.all([
     sql.chat.read(chatId, ...CHAT_READ_KEYS),
-    sql.message.list(chatId, { mode: "full" }),
+    loadChatMessages(sql, chatId),
   ]);
   for (const message of messages) {
-    message.chatId ??= v4();
+    message.chatId ||= v4();
   }
 
   return {

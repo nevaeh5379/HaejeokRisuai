@@ -65,11 +65,19 @@ async function verifyRootCommitInvalidation(): Promise<void> {
     const sql = await getSqlStorage();
     const character = await sql.character.create("Commit Hero");
     const chat = await sql.chat.create(character.id, "Initial Chat");
-    await sql.message.save(chat.id, {
+    await sql.message.create(chat.id, {
       chatId: "msg-1",
+      illustrations: [],
       role: "user",
       data: "before commit",
-      position: 0,
+      saying: "",
+      time: 0,
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     });
 
     selectCharacter(character.id, chat.id);
@@ -135,11 +143,19 @@ async function verifyBranchActivationInvalidation(): Promise<void> {
     const sql = await getSqlStorage();
     const character = await sql.character.create("Branch Hero");
     const chat = await sql.chat.create(character.id, "Branch Chat");
-    await sql.message.save(chat.id, {
+    await sql.message.create(chat.id, {
       chatId: "msg-root",
+      illustrations: [],
       role: "char",
       data: "root greeting",
-      position: 0,
+      saying: "",
+      time: 0,
+      generationInfo: {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     });
     const rootBranch = (await sql.branch.list(chat.id))[0];
     if (!rootBranch) throw new Error("Expected root branch");
@@ -242,16 +258,16 @@ function verifyRealtimeChatMutationEvents(): void {
  * 변경은 `chatsChanged: true`를 표시하며 병합 시 우선함을 검증함.
  */
 function verifyRealtimeMessageOnlyMutationEvents(): void {
-  const messageSave = describeStorageMutation({
+  const messageCreate = describeStorageMutation({
     domain: "message",
-    method: "save",
+    method: "create",
     args: ["chat-1", { data: "hello" }],
-    result: { revision: 1 },
+    result: { chatId: "msg-1" },
     revision: 1,
     sourceClientId: "client-a",
   });
-  expect(messageSave).toEqual({
-    action: "message-save",
+  expect(messageCreate).toEqual({
+    action: "message-create",
     chatIds: ["chat-1"],
     charactersChanged: false,
     chatsChanged: false,
@@ -260,16 +276,14 @@ function verifyRealtimeMessageOnlyMutationEvents(): void {
   const messageDelete = describeStorageMutation({
     domain: "message",
     method: "delete",
-    args: ["chat-1", "msg-1"],
-    result: { revision: 2 },
+    args: ["msg-1"],
+    result: undefined,
     revision: 2,
     sourceClientId: "client-a",
   });
   expect(messageDelete).toEqual({
     action: "message-delete",
-    chatIds: ["chat-1"],
-    charactersChanged: false,
-    chatsChanged: false,
+    domains: ["chat"],
   });
 
   const chatUpdate = describeStorageMutation({
@@ -287,9 +301,9 @@ function verifyRealtimeMessageOnlyMutationEvents(): void {
     chatsChanged: true,
   });
 
-  if (messageSave && messageDelete && chatUpdate) {
-    expect(mergeDatabaseChanges(messageSave, messageDelete).chatsChanged).toBe(false);
-    expect(mergeDatabaseChanges(messageSave, chatUpdate).chatsChanged).toBe(true);
+  if (messageCreate && messageDelete && chatUpdate) {
+    expect(mergeDatabaseChanges(messageCreate, messageDelete).chatsChanged).toBe(false);
+    expect(mergeDatabaseChanges(messageCreate, chatUpdate).chatsChanged).toBe(true);
   }
 }
 

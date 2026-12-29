@@ -3,6 +3,7 @@
 import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
 import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { CHARACTER_READ_KEYS } from "./characterReadKeys";
 import { safeHtml } from "../Playground/PlaygroundSafeHtml";
@@ -266,7 +267,7 @@ import type { ChatExecutionTarget } from "src/ts/process/request/requestContract
         const sql = await getSqlStorage();
         const [charFields, allMessages, preset] = await Promise.all([
             sql.character.read(chaId, ...CHARACTER_READ_KEYS),
-            sql.message.list(chatId),
+            loadChatMessages(sql, chatId),
             loadSuggestPreset(sql),
         ]);
         const requestTarget = {

@@ -86,12 +86,10 @@ export function messageForm(arg: Message[], loadPages: number) {
   for (let i = 0; i < arg.length; i++) {
     const m = arg[i];
     a.unshift({
-      role: m.role,
+      ...m,
       data: reformatContent(m.data),
       index: i,
-      saying: m.saying,
-      chatId: m.chatId ?? "none",
-      generationInfo: m.generationInfo,
+      chatId: m.chatId || "none",
     });
   }
   return a.slice(0, loadPages);

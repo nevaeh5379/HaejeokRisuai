@@ -18,6 +18,7 @@ import type { OpenAIChat } from "@risuai/chat-core/types.ts";
 import type { ModuleRequestRule } from "@risuai/protocol/domain/moduleRequestRules.ts";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
+import { loadChatMessages } from "src/ts/storage/sql/messagePersistence";
 import { getTools } from "../mcp/mcp";
 import { runTrigger } from "../scripts/triggers";
 import { requestChatDataMain } from "./request";
@@ -139,7 +140,7 @@ async function loadChatViewById(
 ): Promise<ChatFields & { message: Message[] }> {
   const [fields, messages] = await Promise.all([
     sql.chat.read(chatId, ...CHAT_READ_KEYS),
-    sql.message.list(chatId, { mode: "full" }),
+    loadChatMessages(sql, chatId),
   ]);
   return { ...fields, message: messages };
 }

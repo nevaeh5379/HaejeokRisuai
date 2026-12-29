@@ -1,7 +1,5 @@
-import type {
-  Message,
-  MessageGenerationInfo,
-} from "@risuai/protocol/domain/database.ts";
+import type { MessageGenerationInfo } from "@risuai/protocol/domain/database.ts";
+import type { MessageFields } from "@risuai/protocol/domain/message.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { v4 } from "uuid";
 import { activeSelection } from "src/ts/storage/sql/activeSelection.svelte";
@@ -19,7 +17,7 @@ export interface ChatErrorContext {
 
 interface ResolvedErrorChat {
   id: string;
-  messages: Message[];
+  lastMessage?: Pick<MessageFields, "chatId" | "role" | "data">;
 }
 
 /**
@@ -38,30 +36,15 @@ async function resolveErrorChat(
   }
   if (!activeChatId) return null;
   const sql = await getSqlStorage();
-  const [chat, messages] = await Promise.all([
+  const [chat, ids] = await Promise.all([
     sql.chat.read(activeChatId, "id"),
-    sql.message.list(activeChatId, { mode: "full" }),
+    sql.message.list(activeChatId),
   ]);
-  return { id: chat.id, messages };
-}
-
-function appendInlayError(
-  messages: Message[],
-  error: string,
-  context: ChatErrorContext,
-): Message {
-  const lastMessage = messages.at(-1);
-  const block = `\`\`\`risuerror\n${error}\n\`\`\``;
-  if (lastMessage?.role === "char") {
-    lastMessage.data += `\n${block}`;
-    return lastMessage;
-  }
-
-  const message: Message = { role: "char", data: block, time: Date.now() };
-  if (context.currentChar?.chaId) message.saying = context.currentChar.chaId;
-  if (context.generationInfo) message.generationInfo = context.generationInfo;
-  messages.push(message);
-  return message;
+  const lastId = ids.at(-1);
+  const lastMessage = lastId
+    ? await sql.message.read(lastId, "chatId", "role", "data")
+    : undefined;
+  return { id: chat.id, lastMessage };
 }
 
 async function handleChatError(context: ChatErrorContext, error: string) {
@@ -79,11 +62,26 @@ async function handleChatError(context: ChatErrorContext, error: string) {
       void alertError(error);
       return;
     }
-    const message = appendInlayError(resolved.messages, error, context);
-    if (!message.chatId) message.chatId = v4();
-    await sql.message.save(resolved.id, {
-      ...message,
-      position: resolved.messages.length - 1,
+    const block = `\`\`\`risuerror\n${error}\n\`\`\``;
+    if (resolved.lastMessage?.role === "char") {
+      await sql.message.update(resolved.lastMessage.chatId, {
+        data: `${resolved.lastMessage.data}\n${block}`,
+      });
+      return;
+    }
+    await sql.message.create(resolved.id, {
+      chatId: v4(),
+      illustrations: [],
+      role: "char",
+      data: block,
+      saying: context.currentChar?.chaId ?? "",
+      time: Date.now(),
+      generationInfo: context.generationInfo ?? {},
+      promptInfo: {},
+      name: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     });
   } catch (caught) {
     console.error(caught);

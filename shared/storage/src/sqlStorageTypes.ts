@@ -279,6 +279,11 @@ export type {
   SqlVendorConnectionParams,
 } from "../../protocol/storageConfig.ts";
 export type {
+  MessageFields,
+  MessagePatch,
+  MessageUpdate,
+} from "../../protocol/domain/message.ts";
+export type {
   Character,
   CharacterFields,
   CharacterUpdate,

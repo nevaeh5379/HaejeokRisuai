@@ -2,17 +2,23 @@
 
 import { expect, test } from "vitest";
 import type { Message } from "../../shared/protocol/domain/database.ts";
+import { FULL_MESSAGE_KEYS } from "../../shared/protocol/domain/message.ts";
 import {
   describeSqlStorage,
   withSqlStorage,
 } from "./helpers/storageDrivers.ts";
 
-const HYDRATED_MESSAGE: Message & { position: number } = {
+const HYDRATED_MESSAGE: Message = {
+  illustrations: [],
   role: "char",
   data: "Hello from the hydrated message.",
+  saying: "",
   chatId: "msg-hydrated-1",
   time: 1_700_000_000_000,
-  position: 0,
+  name: "",
+  otherUser: false,
+  disabled: false,
+  isComment: false,
   generationInfo: {
     model: "gpt-4o",
     generationId: "gen-abc-123",
@@ -49,9 +55,14 @@ describeSqlStorage("ISqlStorage.message hydration", (driver) => {
     await withSqlStorage(driver, async (storage) => {
       const char = await storage.character.create("Hydration Bot");
       const chat = await storage.chat.create(char.id, "Hydration Chat", 0);
-      await storage.message.save(chat.id, HYDRATED_MESSAGE);
+      await storage.message.create(chat.id, HYDRATED_MESSAGE);
 
-      const listed = await storage.message.list(chat.id, { mode: "full" });
+      const listedIds = await storage.message.list(chat.id);
+      expect(listedIds).toEqual([HYDRATED_MESSAGE.chatId]);
+      const listed = await storage.message.readMany(
+        listedIds,
+        FULL_MESSAGE_KEYS,
+      );
       expect(listed).toHaveLength(1);
       expectFullMessageMetadata(listed[0]);
 

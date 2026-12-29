@@ -33,8 +33,18 @@ export const addChatApi: ScriptingApiDefinition = {
 
       const roleData: "user" | "char" = role === "user" ? "user" : "char";
       ctx.state.chat.message.push({
+        chatId: crypto.randomUUID(),
+        illustrations: [],
         role: roleData,
         data: value,
+        saying: "",
+        time: Date.now(),
+        generationInfo: {},
+        promptInfo: {},
+        name: "",
+        otherUser: false,
+        disabled: false,
+        isComment: false,
       });
       ctx.state.messagesMutated = true;
     };

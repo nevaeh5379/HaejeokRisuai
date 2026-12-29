@@ -3,7 +3,6 @@ import type {
   SqlCharacterListItem,
   SqlChatListItem,
 } from "@risuai/storage-core/sqlStorage";
-import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
@@ -352,7 +351,7 @@ class DBCacheStorageContext {
   private readonly moduleManyView: DBCacheView<ModuleFields[]>;
   private readonly moduleListView: DBCacheView<Array<Partial<ModuleFields>>>;
   private readonly promptView: DBCacheView<PromptFields>;
-  private readonly messageListView: DBCacheView<Message[]>;
+  private readonly messageListView: DBCacheView<string[]>;
   private readonly pluginStorageValueView: DBCacheView<CachedPluginStorageEntry>;
   private readonly recentMessageKeys: string[] = [];
   private readonly unsubscribers: Array<() => void> = [];
@@ -395,7 +394,7 @@ class DBCacheStorageContext {
     this.moduleManyView = this.cache.view<ModuleFields[]>();
     this.moduleListView = this.cache.view<Array<Partial<ModuleFields>>>();
     this.promptView = this.cache.view<PromptFields>();
-    this.messageListView = this.cache.view<Message[]>();
+    this.messageListView = this.cache.view<string[]>();
     this.pluginStorageValueView = this.cache.view<CachedPluginStorageEntry>();
     this.subscribeInvalidation();
   }
@@ -873,12 +872,11 @@ class DBCacheStorageContext {
   private wrapMessage(message: ISqlStorage["message"]): ISqlStorage["message"] {
     return {
       ...message,
-      list: async (chatId, options) => {
-        const mode = options?.mode ?? "full";
-        const cacheKey = `message:list:${chatId}:${mode}`;
+      list: async (chatId) => {
+        const cacheKey = `message:list:${chatId}`;
         const rows = await this.messageListView.get(cacheKey, {
           tags: ["message", `message:${chatId}`],
-          load: () => message.list(chatId, options),
+          load: () => message.list(chatId),
         });
         this.trackCachedMessageKey(cacheKey);
         return [...rows];
