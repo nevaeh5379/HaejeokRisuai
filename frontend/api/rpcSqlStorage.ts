@@ -24,6 +24,7 @@ import type {
 } from "./storageRpcWebSocket.ts";
 import type { RpcDomainContext } from "./rpc/domainContext.ts";
 import { HttpRpcSender } from "./rpc/httpRpcSender.ts";
+import { StorageRpcError } from "./rpc/wireProtocol.ts";
 import { ReadCoalescer } from "./rpc/readCoalescer.ts";
 import { RpcExecutor } from "./rpc/rpcExecutor.ts";
 import {
@@ -265,11 +266,25 @@ export class RpcSqlStorage implements ISqlStorage {
   }
 
   async commit(commit: SqlCommit): Promise<SqlCommitResult> {
-    const res = await this.rpc("root", "commit", sqlCommitResultSchema, [
-      commit,
-    ]);
-    this.currentRevision = res.revision;
-    return res;
+    try {
+      const res = await this.rpc("root", "commit", sqlCommitResultSchema, [
+        commit,
+      ]);
+      this.currentRevision = res.revision;
+      return res;
+    } catch (error) {
+      if (
+        error instanceof StorageRpcError &&
+        error.currentRevision !== undefined &&
+        Number.isSafeInteger(error.currentRevision)
+      ) {
+        this.currentRevision = Math.max(
+          this.currentRevision,
+          error.currentRevision,
+        );
+      }
+      throw error;
+    }
   }
 
   async replace(

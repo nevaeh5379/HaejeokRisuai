@@ -12,17 +12,25 @@ type SqlCommitStorage = Pick<ISqlStorage, "commit" | "getRevision">;
 const storageQueues = new WeakMap<SqlCommitStorage, Promise<void>>();
 
 const conflictRevisionSchema = z.object({
-  currentRevision: z.number().refine(Number.isSafeInteger),
+  currentRevision: z.number().refine(Number.isSafeInteger).optional(),
+  revision: z.number().refine(Number.isSafeInteger).optional(),
 });
 
 function conflictRevision(error: unknown): number | null {
   const parsed = conflictRevisionSchema.safeParse(error);
-  return parsed.success ? parsed.data.currentRevision : null;
+  if (!parsed.success) return null;
+  if (parsed.data.currentRevision !== undefined) {
+    return parsed.data.currentRevision;
+  }
+  return parsed.data.revision ?? null;
 }
 
 /**
  * Serializes commits that share a backend and rebases them at the moment they
- * are written. A single retry handles a revision advanced by another client.
+ * are written. Retries up to three times when another client advances the
+ * storage revision.
+ * 백엔드를 공유하는 커밋을 직렬화하고 쓰기 시점에 리베이스함. 다른 클라이언트가
+ * 저장소 리비전을 진행시킨 경우 최대 세 번까지 재시도함.
  */
 export function commitSqlChanges(
   storage: SqlCommitStorage,
@@ -33,14 +41,17 @@ export function commitSqlChanges(
   const operation = previous
     .catch(() => undefined)
     .then(async () => {
-      const rebased = { ...commit, baseRevision: storage.getRevision() };
-      try {
-        return await storage.commit(rebased);
-      } catch (error) {
-        const currentRevision = conflictRevision(error);
-        if (currentRevision === null) throw error;
-        return storage.commit({ ...rebased, baseRevision: currentRevision });
+      let baseRevision = storage.getRevision();
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          return await storage.commit({ ...commit, baseRevision });
+        } catch (error) {
+          const currentRevision = conflictRevision(error);
+          if (currentRevision === null || attempt === 2) throw error;
+          baseRevision = currentRevision;
+        }
       }
+      throw new Error("Failed to commit SQL changes");
     });
   const trackedOperation = operation.finally(finishSave);
   storageQueues.set(

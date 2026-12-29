@@ -46,6 +46,7 @@ export type StorageRpcDispatchResult =
       readonly status: number;
       readonly error: string;
       readonly code: string;
+      readonly currentRevision?: number;
     };
 
 /** Input payload for a single storage RPC call. */
@@ -66,6 +67,7 @@ interface RpcErrorDescriptor {
   status: number;
   error: string;
   code: string;
+  currentRevision?: number;
 }
 
 const MAX_RPC_BATCH_SIZE = 256;
@@ -222,22 +224,44 @@ function decodeRpcArgs(rawArgs: unknown): RpcArgument[] {
   });
 }
 
+const revisionConflictErrorSchema = z.object({
+  currentRevision: z.number().refine(Number.isSafeInteger).optional(),
+  revision: z.number().refine(Number.isSafeInteger).optional(),
+});
+
+/**
+ * Extracts a safe integer storage revision from a conflict error.
+ * 충돌 오류에서 안전한 정수형 저장소 리비전을 추출함.
+ *
+ * @param error - Thrown error value. 발생한 오류 값.
+ * @returns Current storage revision when present, otherwise `undefined`. 현재 저장소 리비전, 없으면 `undefined`.
+ */
+function readErrorCurrentRevision(error: unknown): number | undefined {
+  const parsed = revisionConflictErrorSchema.safeParse(error);
+  if (!parsed.success) return undefined;
+  return parsed.data.currentRevision ?? parsed.data.revision;
+}
+
 function classifyRpcError(error: unknown): RpcErrorDescriptor {
   const message = error instanceof Error ? error.message : String(error);
   const name = error instanceof Error ? error.name : "Error";
   let status = 500;
+  let currentRevision: number | undefined;
   if (
     name === "PostgresRevisionConflictError" ||
     name === "StorageRevisionConflictError"
   ) {
     status = 409;
+    currentRevision = readErrorCurrentRevision(error);
   } else if (
     name === "PostgresPayloadError" ||
     name === "StoragePayloadError"
   ) {
     status = 400;
   }
-  return { status, error: message, code: name };
+  return currentRevision !== undefined
+    ? { status, error: message, code: name, currentRevision }
+    : { status, error: message, code: name };
 }
 
 function observeRpc(
@@ -380,7 +404,13 @@ async function handleStorageRpcRoute(
   const outcome = await executeSingleRpc(ctx, storage, call);
   if (!outcome.ok) {
     return jsonResponse(
-      { error: outcome.error, code: outcome.code },
+      {
+        error: outcome.error,
+        code: outcome.code,
+        ...(outcome.currentRevision !== undefined
+          ? { currentRevision: outcome.currentRevision }
+          : {}),
+      },
       outcome.status,
     );
   }
@@ -417,13 +447,22 @@ function batchResult(
   outcome: StorageRpcDispatchResult,
 ):
   | ({ ok: true } & Extract<StorageRpcDispatchResult, { ok: true }>["body"])
-  | { ok: false; error: string; code: string; status: number } {
+  | {
+      ok: false;
+      error: string;
+      code: string;
+      status: number;
+      currentRevision?: number;
+    } {
   if (outcome.ok) return { ok: true, ...outcome.body };
   return {
     ok: false,
     error: outcome.error,
     code: outcome.code,
     status: outcome.status,
+    ...(outcome.currentRevision !== undefined
+      ? { currentRevision: outcome.currentRevision }
+      : {}),
   };
 }
 
@@ -512,7 +551,13 @@ export function createBackendApiRouter(
       } catch (error) {
         const classified = classifyRpcError(error);
         return jsonResponse(
-          { error: classified.error, code: classified.code },
+          {
+            error: classified.error,
+            code: classified.code,
+            ...(classified.currentRevision !== undefined
+              ? { currentRevision: classified.currentRevision }
+              : {}),
+          },
           classified.status,
         );
       }
