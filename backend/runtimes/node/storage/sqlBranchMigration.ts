@@ -12,16 +12,18 @@
  */
 
 import type { SqlDialect } from "../../../../drivers/common/sqlDialect.ts";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
+import type { Message } from "../../../../shared/protocol/domain/database.ts";
 import { parseJsonObject } from "../../../../shared/protocol/jsonValue.ts";
 import { groupMessageRows } from "../../../../drivers/common/sqlStorageCommon.ts";
+import type { StoredMessageRow } from "../../../../drivers/common/rebuildMessage.ts";
 import type {
+  MessageAttributeRow,
   MessageGenerationRow,
   MessagePromptInfoRow,
+  MessagePromptItemRow,
+  MessagePromptToggleRow,
+  MessageSplit,
 } from "../../../../drivers/common/relationalRows.ts";
-import { asRows } from "../../../../drivers/common/relationalRows.ts";
-import { messageAttributeRowSchema, messageGenerationRowSchema, messagePromptInfoRowSchema, messagePromptItemRowSchema, messagePromptToggleRowSchema, messageRowSchema } from "../../../../drivers/common/rowSchemas.ts";
-import type { MessageSplit } from "../../../../drivers/common/relationalRows.ts";
 import { rebuildMessage, splitMessage } from "../../../../drivers/postgres/relationalCodec.ts";
 import {
   buildLegacyBranchMigrationPlan,
@@ -45,15 +47,12 @@ export type BranchMigrationOptions = {
     branchState: unknown;
   }>;
   /** Linear message list of the chat, in position order. */
-  readLinearMessages: () => Promise<SqlRow[]>;
+  readLinearMessages: () => Promise<Message[]>;
   /** Decodes the stored `branchState` value (Postgres wraps JSON scalars). */
   decodeState?: (value: unknown) => unknown;
   /** Generator for the ids of the synthesized branches. */
   newId: () => string;
 };
-
-/** Raw SQL row returned by the driver. 드라이버가 반환한 원시 SQL 행. */
-type SqlRow = JsonObject;
 
 /** Parses JSON text and passes everything else through unchanged. */
 export function decodeLegacyBranchState(value: unknown): unknown {
@@ -266,38 +265,26 @@ async function insertBranchRows(
 
 /**
  * Rebuilds the linear message list of one chat from the six message tables.
- * The drivers use this as {@link BranchMigrationOptions.readLineMessages}.
+ * The drivers use this as {@link BranchMigrationOptions.readLinearMessages}.
  */
 export function rebuildLinearMessages(rows: {
-  messages: readonly SqlRow[];
-  attributes: readonly SqlRow[];
-  generations: readonly SqlRow[];
-  promptInfos: readonly SqlRow[];
-  promptToggles: readonly SqlRow[];
-  promptItems: readonly SqlRow[];
-}): SqlRow[] {
-  const attributes = groupMessageRows(
-    asRows(rows.attributes, messageAttributeRowSchema),
-  );
+  messages: readonly (StoredMessageRow & { chat_id: string })[];
+  attributes: readonly MessageAttributeRow[];
+  generations: readonly MessageGenerationRow[];
+  promptInfos: readonly MessagePromptInfoRow[];
+  promptToggles: readonly MessagePromptToggleRow[];
+  promptItems: readonly MessagePromptItemRow[];
+}): Message[] {
+  const attributes = groupMessageRows(rows.attributes);
   const generations = new Map<string, MessageGenerationRow>(
-    asRows(rows.generations, messageGenerationRowSchema).map((row) => [
-      `${row.chat_id}\0${row.message_id}`,
-      row,
-    ]),
+    rows.generations.map((row) => [`${row.chat_id}\0${row.message_id}`, row]),
   );
   const promptInfos = new Map<string, MessagePromptInfoRow>(
-    asRows(rows.promptInfos, messagePromptInfoRowSchema).map((row) => [
-      `${row.chat_id}\0${row.message_id}`,
-      row,
-    ]),
+    rows.promptInfos.map((row) => [`${row.chat_id}\0${row.message_id}`, row]),
   );
-  const promptToggles = groupMessageRows(
-    asRows(rows.promptToggles, messagePromptToggleRowSchema),
-  );
-  const promptItems = groupMessageRows(
-    asRows(rows.promptItems, messagePromptItemRowSchema),
-  );
-  return asRows(rows.messages, messageRowSchema).map((row) => {
+  const promptToggles = groupMessageRows(rows.promptToggles);
+  const promptItems = groupMessageRows(rows.promptItems);
+  return rows.messages.map((row) => {
     const key = `${row.chat_id}\0${row.id}`;
     return rebuildMessage(row, {
       attributes: attributes.get(key),
