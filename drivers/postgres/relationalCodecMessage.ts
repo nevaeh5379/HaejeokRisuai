@@ -3,7 +3,6 @@
 
 import { z } from "zod";
 import type { Message } from "../../shared/protocol/domain/database.ts";
-import { domainMessageSchema } from "../../shared/protocol/domain/messageCodec.ts";
 import type {
   AttributeRow,
   MessageCoreRow,
@@ -12,24 +11,16 @@ import type {
   MessagePromptToggleRow,
   MessageSplit,
 } from "../common/relationalRows.ts";
-import type { JsonObject, JsonValue } from "../../shared/protocol/json.ts";
+import type { JsonValue } from "../../shared/protocol/json.ts";
+import type { StoredMessageRelated } from "../common/messageRelationSchemas.ts";
+import { rebuildStoredMessage } from "../common/rebuildMessage.ts";
 import {
-  storedMessageRelatedSchema,
-  type StoredGenerationRow,
-  type StoredMessageRelated,
-  type StoredPromptInfoRow,
-  type StoredPromptItemRow,
-  type StoredPromptToggleRow,
-} from "../common/messageRelationSchemas.ts";
-import {
-  applyAttributes,
   containsNul,
   decodeJson,
   itemField,
   itemText,
   itemTextOrNull,
   jsonColumn,
-  jsonValue,
   nullableBoolean,
   nullableNumber,
   relatedList,
@@ -99,21 +90,6 @@ const rawGenerationInfoSchema = z.looseObject({
   maxContext: z.unknown().optional(),
   stageTiming: z.unknown().optional(),
 });
-
-const storedMessageRowSchema = z.looseObject({
-  id: z.unknown().optional(),
-  role: z.unknown().optional(),
-  content_binary: z.unknown().optional(),
-  content_text: z.unknown().optional(),
-  saying_character_id: z.unknown().optional(),
-  sent_time: z.unknown().optional(),
-  sender_name: z.unknown().optional(),
-  other_user: z.unknown().optional(),
-  disabled_scope: z.unknown().optional(),
-  is_comment: z.unknown().optional(),
-});
-
-type StoredMessageRow = z.infer<typeof storedMessageRowSchema>;
 
 /**
  * Validates a nullable text column value, throwing when non-string.
@@ -279,122 +255,13 @@ export function splitMessage(row: MessageSplitInput): MessageSplitResult {
 
 // ---------------------------------------------------------------- rebuild
 
-function messageContent(row: StoredMessageRow): string {
-  const binary = row.content_binary;
-  if (binary instanceof Uint8Array) {
-    return Buffer.from(binary).toString("utf16le");
-  }
-  const text = row.content_text;
-  return text === null || text === undefined ? "" : String(text);
-}
-
-function applySimpleColumns(message: JsonObject, row: StoredMessageRow): void {
-  if (row.saying_character_id !== null) {
-    message.saying = jsonValue(row.saying_character_id);
-  }
-  if (row.sent_time !== null) message.time = Number(row.sent_time);
-  if (row.sender_name !== null) message.name = jsonValue(row.sender_name);
-  message.otherUser =
-    row.other_user !== null ? jsonValue(row.other_user) : false;
-  message.isComment =
-    row.is_comment !== null ? jsonValue(row.is_comment) : false;
-}
-
-function applyDisabledScope(message: JsonObject, row: StoredMessageRow): void {
-  const scope = row.disabled_scope;
-  if (scope === "true") {
-    message.disabled = true;
-  } else if (scope === "allBefore") {
-    message.disabled = "allBefore";
-  } else {
-    message.disabled = false;
-  }
-}
-
-const GENERATION_COLUMNS = [
-  ["model", "model"],
-  ["generation_id", "generationId"],
-  ["input_tokens", "inputTokens"],
-  ["output_tokens", "outputTokens"],
-  ["max_context", "maxContext"],
-] as const;
-
-const STAGE_COLUMNS = [
-  ["stage1_time", "stage1"],
-  ["stage2_time", "stage2"],
-  ["stage3_time", "stage3"],
-  ["stage4_time", "stage4"],
-] as const;
-
-function applyGenerationInfo(
-  message: JsonObject,
-  generation: StoredGenerationRow | null | undefined,
-): void {
-  if (!generation) return;
-  const info: JsonObject = {};
-  for (const [column, property] of GENERATION_COLUMNS) {
-    const value = generation[column];
-    if (value !== null && value !== undefined) info[property] = value;
-  }
-  const timing: JsonObject = {};
-  for (const [column, property] of STAGE_COLUMNS) {
-    const value = generation[column];
-    if (value !== null && value !== undefined) timing[property] = value;
-  }
-  if (Object.keys(timing).length) info.stageTiming = timing;
-  message.generationInfo = info;
-}
-
-function applyPromptInfo(
-  message: JsonObject,
-  promptInfo: StoredPromptInfoRow | null | undefined,
-  promptToggles: readonly StoredPromptToggleRow[] | undefined,
-  promptItems: readonly StoredPromptItemRow[] | undefined,
-): void {
-  if (!promptInfo) return;
-  const prompt: JsonObject = {};
-  if (
-    promptInfo.prompt_name !== null &&
-    promptInfo.prompt_name !== undefined
-  ) {
-    prompt.promptName = promptInfo.prompt_name;
-  }
-  if (promptToggles && promptToggles.length > 0) {
-    prompt.promptToggles = promptToggles.map((item) => ({
-      key: item.toggle_key,
-      value: item.toggle_value ?? null,
-    }));
-  }
-  if (promptItems && promptItems.length > 0) {
-    prompt.promptText = promptItems.map((item) =>
-      jsonValue(decodeJson(item.payload)),
-    );
-  }
-  message.promptInfo = prompt;
-}
-
 /** Reassembles one message from its core row and relation rows. */
 export function rebuildMessage(
   row: object,
   related: StoredMessageRelated = {},
 ): Message {
-  const parsedRow = storedMessageRowSchema.parse(row);
-  const parsedRelated = storedMessageRelatedSchema.parse(related);
-  const message: JsonObject = {
-    role: jsonValue(parsedRow.role),
-    data: messageContent(parsedRow),
-  };
-  applySimpleColumns(message, parsedRow);
-  applyDisabledScope(message, parsedRow);
-  applyGenerationInfo(message, parsedRelated.generation);
-  applyPromptInfo(
-    message,
-    parsedRelated.promptInfo,
-    parsedRelated.promptToggles,
-    parsedRelated.promptItems,
-  );
-  applyAttributes(message, parsedRelated.attributes);
-  delete message.chatId;
-  message.id = jsonValue(parsedRow.id);
-  return domainMessageSchema.parse(message);
+  return rebuildStoredMessage(row, related, {
+    decodeBinary: (bytes) => Buffer.from(bytes).toString("utf16le"),
+    decodeJson,
+  });
 }
