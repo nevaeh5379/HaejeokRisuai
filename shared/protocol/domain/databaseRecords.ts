@@ -132,7 +132,7 @@ export type MessageGenerationInfo = {
 
 export type MessagePresetInfo = {
   promptName?: string;
-  promptToggles?: { key: string; value: string }[];
+  promptToggles?: { key: string; value: string | null }[];
   promptText?: OpenAIChat[];
 }
 

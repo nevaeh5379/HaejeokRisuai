@@ -65,6 +65,6 @@ export interface MessageGenerationInfo {
 
 export interface MessagePresetInfo {
   promptName?: string;
-  promptToggles?: { key: string; value: string }[];
+  promptToggles?: { key: string; value: string | null }[];
   promptText?: OpenAIChat[];
 }

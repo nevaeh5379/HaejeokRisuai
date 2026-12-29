@@ -1,6 +1,4 @@
 import type { Selectable } from "kysely";
-import { z } from "zod";
-import type { OpenAIChat } from "../../shared/chat/types.ts";
 import type {
   Message,
   MessageGenerationInfo,
@@ -50,25 +48,6 @@ export interface StoredMessageRelated {
   >[];
   promptItems?: readonly Pick<MessagePromptItemRow, "payload">[];
 }
-
-const multiModalSchema = z.looseObject({
-  type: z.enum(["image", "video", "audio", "signature"]),
-  base64: z.string(),
-  height: z.number().optional(),
-  width: z.number().optional(),
-});
-
-const openAIChatSchema: z.ZodType<OpenAIChat> = z.looseObject({
-  role: z.enum(["system", "user", "assistant", "function"]),
-  content: z.string(),
-  memo: z.string().optional(),
-  name: z.string().optional(),
-  removable: z.boolean().optional(),
-  attr: z.array(z.string()).optional(),
-  multimodals: z.array(multiModalSchema).optional(),
-  thoughts: z.array(z.string()).optional(),
-  cachePoint: z.boolean().optional(),
-});
 
 /**
  * Driver-specific decoding hooks for rebuilding a stored message row.
@@ -131,11 +110,9 @@ function buildGenerationInfo(
   return info;
 }
 
-function buildPromptInfo(
+function buildPromptInfoBase(
   promptInfo: StoredMessageRelated["promptInfo"],
   promptToggles: StoredMessageRelated["promptToggles"],
-  promptItems: StoredMessageRelated["promptItems"],
-  decodeJson: (value: unknown) => unknown,
 ): MessagePresetInfo | undefined {
   if (!promptInfo) return undefined;
   const prompt: MessagePresetInfo = {};
@@ -143,13 +120,8 @@ function buildPromptInfo(
   if (promptToggles && promptToggles.length > 0) {
     prompt.promptToggles = promptToggles.map((item) => ({
       key: item.toggle_key,
-      value: item.toggle_value ?? "",
+      value: item.toggle_value ?? null,
     }));
-  }
-  if (promptItems && promptItems.length > 0) {
-    prompt.promptText = promptItems.map((item) =>
-      openAIChatSchema.parse(decodeJson(item.payload)),
-    );
   }
   return prompt;
 }
@@ -172,14 +144,24 @@ function buildBaseMessage(
   if (row.sender_name !== null) message.name = row.sender_name;
   const generationInfo = buildGenerationInfo(related.generation);
   if (generationInfo) message.generationInfo = generationInfo;
-  const promptInfo = buildPromptInfo(
+  const promptInfo = buildPromptInfoBase(
     related.promptInfo,
     related.promptToggles,
-    related.promptItems,
-    adapters.decodeJson,
   );
   if (promptInfo) message.promptInfo = promptInfo;
   return message;
+}
+
+function decodeExtraAttributes(
+  attributes: StoredMessageRelated["attributes"],
+  decodeJson: (value: unknown) => unknown,
+): Array<[string, unknown]> {
+  const entries: Array<[string, unknown]> = [];
+  for (const attr of attributes ?? []) {
+    if (attr.key === "chatId" || attr.key === "id") continue;
+    entries.push([attr.key, decodeJson(attr.value)]);
+  }
+  return entries;
 }
 
 /**
@@ -197,18 +179,27 @@ export function rebuildStoredMessage(
   adapters: RebuildMessageAdapters,
 ): Message {
   const baseMessage = buildBaseMessage(row, related, adapters);
-  const attributes = related.attributes;
-  if (!attributes || attributes.length === 0) return baseMessage;
+  const promptItems = related.promptInfo ? related.promptItems : undefined;
+  const hasPromptItems = Boolean(promptItems && promptItems.length > 0);
+  const extraEntries = decodeExtraAttributes(
+    related.attributes,
+    adapters.decodeJson,
+  );
+  if (!hasPromptItems && extraEntries.length === 0) return baseMessage;
 
-  const extraEntries: Array<[string, unknown]> = [];
-  for (const attr of attributes) {
-    if (attr.key === "chatId" || attr.key === "id") continue;
-    extraEntries.push([attr.key, adapters.decodeJson(attr.value)]);
-  }
-  if (extraEntries.length === 0) return baseMessage;
+  const promptInfo =
+    hasPromptItems && promptItems
+      ? {
+          ...baseMessage.promptInfo,
+          promptText: promptItems.map((item) =>
+            adapters.decodeJson(item.payload),
+          ),
+        }
+      : baseMessage.promptInfo;
 
   return domainMessageSchema.parse({
     ...Object.fromEntries(extraEntries),
     ...baseMessage,
+    ...(promptInfo ? { promptInfo } : {}),
   });
 }
