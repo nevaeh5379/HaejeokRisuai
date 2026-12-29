@@ -115,13 +115,16 @@ function createGeneratedMessage(
   data: string,
 ): Message {
   return {
+    id: options.generationId,
     role,
     data,
     saying: options.currentChar.chaId,
     time: Date.now(),
     generationInfo: options.generationInfo,
     promptInfo: options.promptInfo,
-    chatId: options.generationId,
+    disabled: false,
+    otherUser: false,
+    isComment: false,
   };
 }
 
@@ -139,7 +142,7 @@ async function storeFirstResponse(
     messages[index] = message;
     if (inlayPromise) message.data = await inlayPromise;
     await persistResponseMessage(chatId, message, index);
-    return message.chatId;
+    return message.id;
   }
 
   messages.push(createGeneratedMessage(options, response[0], result));
@@ -147,7 +150,7 @@ async function storeFirstResponse(
   const message = messages[index];
   if (inlayPromise) message.data = await inlayPromise;
   await persistResponseMessage(chatId, message, index);
-  return message.chatId;
+  return message.id;
 }
 
 async function processSingleResponse(

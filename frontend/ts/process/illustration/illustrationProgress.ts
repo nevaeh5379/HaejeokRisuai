@@ -57,11 +57,11 @@ export function preserveIllustrationProgress(
 ): void {
   const resident = new Map(
     current
-      .filter((message) => message.chatId && message.illustrations?.length)
-      .map((message) => [message.chatId, message]),
+      .filter((message) => message.id && message.illustrations?.length)
+      .map((message) => [message.id, message]),
   );
   for (const message of incoming) {
-    const previous = resident.get(message.chatId);
+    const previous = resident.get(message.id);
     if (!previous) continue;
     const sourceHash = illustrationSourceHash(previous);
     for (const item of previous.illustrations ?? []) {

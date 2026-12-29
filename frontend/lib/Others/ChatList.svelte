@@ -154,10 +154,13 @@
                     for (const c of members) {
                         const member = await findCharacterbyId(c)
                         initialMessages.push({
-                            chatId: v4(),
+                            id: v4(),
                             saying: c,
                             role: 'char',
                             data: member.firstMessage,
+                            otherUser: false,
+                            disabled: false,
+                            isComment: false,
                         })
                     }
                 }

@@ -563,9 +563,9 @@ export interface IllustrationTarget {
  * 한국어: 플랫폼 공통 삽화 로직에 필요한 최소 메시지 필드.
  */
 export interface IllustrationMessage {
+  id?: string;
   role: "user" | "char";
   data: string;
-  chatId?: string;
   illustrations?: Illustration[];
 }
 

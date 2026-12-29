@@ -1,7 +1,10 @@
 import type {
   Message,
 } from "@risuai/protocol/domain/database.ts";
-import type { Chat } from "@risuai/protocol/domain/legacy/chat.ts";
+import type {
+  Chat,
+  Message as LegacyMessage,
+} from "@risuai/protocol/domain/legacy/chat.ts";
 import type {
   character,
   groupChat,
@@ -161,8 +164,9 @@ export function sqlChatData(value: Chat): unknown {
   return data;
 }
 
-export function sqlMessageData(value: Message): unknown {
+export function sqlMessageData(value: Message | LegacyMessage): unknown {
   const data = { ...value };
+  Reflect.deleteProperty(data, "id");
   Reflect.deleteProperty(data, "chatId");
   return data;
 }
@@ -180,7 +184,7 @@ function readChats(value: character | groupChat): Chat[] {
   return value.chats;
 }
 
-function readMessages(value: Chat): Message[] {
+function readMessages(value: Chat): LegacyMessage[] {
   return value.message;
 }
 
@@ -208,7 +212,7 @@ function ensureChatId(chat: Chat): string {
  * restore. Keep the first occurrence stable and assign fresh IDs only to
  * missing or later conflicting messages.
  */
-function ensureUniqueMessageIds(messages: Message[]): string[] {
+function ensureUniqueMessageIds(messages: LegacyMessage[]): string[] {
   const usedIds = new Set<string>();
   const messageIds: string[] = [];
 
@@ -518,7 +522,7 @@ function buildChatEntityCommit(input: ChatEntityCommitInput): SqlCommit {
 interface MessageBatchCommitInput {
   chat: Chat;
   messageIds: string[];
-  messages: Message[];
+  messages: LegacyMessage[];
   baseRevision: number;
   messageBatchSize: number;
 }

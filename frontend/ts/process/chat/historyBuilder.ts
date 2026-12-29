@@ -383,7 +383,7 @@ async function formatHistoryMessage(
   input: FormatHistoryMessageInput,
 ): Promise<OpenAIChat> {
   const { message, currentChar, nowChatroom, chatTarget } = input;
-  message.chatId ??= v4();
+  if (!message.id) message.id = v4();
   const payload = await resolveHistoryMessagePayload(input);
   const roleResult = resolveMessageRole({
     message,
@@ -406,7 +406,7 @@ async function formatHistoryMessage(
   const chat: OpenAIChat = {
     role: roleResult.role,
     content: thoughtResult.content,
-    memo: message.chatId,
+    memo: message.id,
     attr: [],
     multimodals: payload.multimodals,
     thoughts: thoughtResult.thoughts,

@@ -91,7 +91,7 @@ async function appendIgpResult(
   const lastMessage = messages.at(-1);
   if (!lastMessage) return;
   lastMessage.data += response;
-  if (!lastMessage.chatId) lastMessage.chatId = v4();
+  if (!lastMessage.id) lastMessage.id = v4();
   await sql.message.save(chatId, {
     ...lastMessage,
     position: messages.length - 1,
@@ -108,7 +108,7 @@ async function attachGenerationInfoToLastMessage(
   const lastMessage = messages.at(-1);
   if (!lastMessage?.generationInfo) return;
   lastMessage.generationInfo = generationInfo;
-  if (!lastMessage.chatId) lastMessage.chatId = v4();
+  if (!lastMessage.id) lastMessage.id = v4();
   await sql.message.save(chatId, {
     ...lastMessage,
     position: messages.length - 1,
@@ -126,7 +126,7 @@ async function commitRecentMessages() {
     await batchStorageNotifications(async () => {
       for (let index = start; index < messages.length; index++) {
         const message = messages[index];
-        if (!message.chatId) message.chatId = v4();
+        if (!message.id) message.id = v4();
         await sql.message.save(chatId, { ...message, position: index });
       }
     });

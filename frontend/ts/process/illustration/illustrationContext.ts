@@ -8,6 +8,7 @@ import type {
 import { readIllustrationHistory } from "@risuai/protocol/src/illustrationStorage.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { ChatFields } from "@risuai/protocol/domain/chat.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { CharacterFields } from "@risuai/protocol/domain/character.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { getPersonaPrompt } from "../../util/util";
@@ -39,6 +40,28 @@ const legacySummarySchema = z.array(
   z.looseObject({ id: z.string(), supa: z.string() }),
 );
 
+/**
+ * Normalizes a portable illustration message into a domain {@link Message} for read-only lore scanning.
+ * 읽기 전용 로어 스캔을 위해 플랫폼 공통 삽화 메시지를 도메인 {@link Message}로 정규화함.
+ *
+ * @param source - Illustration message record. 삽화 메시지 레코드.
+ * @param fallbackId - Identifier used when the record has no legacy chatId. 레코드에 기존 chatId가 없을 때 사용할 식별자.
+ * @returns Normalized domain message. 정규화된 도메인 메시지.
+ */
+function toDomainMessage(
+  source: IllustrationMessage,
+  fallbackId: string,
+): Message {
+  const { id, ...rest } = source;
+  return {
+    id: id ?? fallbackId,
+    disabled: false,
+    otherUser: false,
+    isComment: false,
+    ...rest,
+  };
+}
+
 async function buildLorebookContext(
   request: IllustrationContextRequest,
   chatTarget: ChatTarget,
@@ -68,13 +91,24 @@ async function buildLorebookContext(
     position,
     scanDepth,
   );
-  const scene = {
-    ...message,
-    data: message.data.slice(0, message.data.indexOf(item.token)),
-  };
+  const scene: Message = toDomainMessage(
+    {
+      ...message,
+      data: message.data.slice(0, message.data.indexOf(item.token)),
+    },
+    target.messageId,
+  );
   const { loadLoreBookV3Prompt } = await import("../lorebook/lorebook.svelte");
   const lore = await loadLoreBookV3Prompt(chatTarget, {
-    chat: { ...chat, message: [...history, scene] },
+    chat: {
+      ...chat,
+      message: [
+        ...history.map((entry, idx) =>
+          toDomainMessage(entry, `${target.chatId}:history:${idx}`),
+        ),
+        scene,
+      ],
+    },
     moduleIds: chat.modules,
     chatVariables: safeStructuredClone(
       globalSettings.globalChatVariables ?? {},
@@ -113,7 +147,7 @@ async function collectPrecedingChatIds(
   while (needed.size && before > 0) {
     const page = await storage.message.page(chatId, before, 50);
     for (const m of page.messages) {
-      if (m.chatId && needed.delete(m.chatId)) preceding.add(m.chatId);
+      if (m.id && needed.delete(m.id)) preceding.add(m.id);
     }
     if (!page.hasMore || page.offset >= before) break;
     before = page.offset;

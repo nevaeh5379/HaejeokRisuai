@@ -130,10 +130,13 @@ async function appendUserMessage(
   message: string,
 ): Promise<void> {
   const appendedUserMessage: Message = {
+    id: v4(),
     role: "user",
     data: message,
-    chatId: v4(),
     time: Date.now(),
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
   const existingMessages = await sql.message.list(chatId, {
     mode: "full",

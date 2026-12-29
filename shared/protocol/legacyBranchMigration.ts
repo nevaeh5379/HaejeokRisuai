@@ -201,14 +201,46 @@ function collectBranches(state: BranchState | null): LegacyBranchInput[] {
   return result;
 }
 
+/**
+ * Extracts a non-empty message identifier from a legacy branch message payload.
+ * 레거시 분기 메시지 페이로드에서 비어 있지 않은 메시지 식별자를 추출함.
+ */
+function readLegacyMessageId(value: LegacyBranchMessageInput): string | null {
+  if (typeof value.id === "string" && value.id.length > 0) return value.id;
+  if (typeof value.chatId === "string" && value.chatId.length > 0) {
+    return value.chatId;
+  }
+  return null;
+}
+
+/**
+ * Normalizes a legacy message `disabled` field into the required domain union.
+ * 레거시 메시지의 `disabled` 필드를 필수 도메인 유니언으로 정규화함.
+ */
+function normalizeDisabledField(value: unknown): Message["disabled"] {
+  if (value === true || value === "allBefore") return value;
+  return false;
+}
+
 function parseMessage(value: LegacyBranchMessageInput): Message | null {
   const role = value.role;
   const data = value.data;
-  if ((role !== "user" && role !== "char") || typeof data !== "string") {
+  const id = readLegacyMessageId(value);
+  if (
+    (role !== "user" && role !== "char") ||
+    typeof data !== "string" ||
+    !id
+  ) {
     return null;
   }
-  const result: Message = { role, data };
-  if (typeof value.chatId === "string") result.chatId = value.chatId;
+  const result: Message = {
+    id,
+    role,
+    data,
+    disabled: normalizeDisabledField(value.disabled),
+    otherUser: value.otherUser === true,
+    isComment: value.isComment === true,
+  };
   if (typeof value.saying === "string") result.saying = value.saying;
   if (typeof value.time === "number") result.time = value.time;
   if (typeof value.name === "string") result.name = value.name;

@@ -1,3 +1,4 @@
+import { v4 } from "uuid";
 import { sleep } from "../../util/util";
 import { processMultiCommand } from "../chat/command";
 import {
@@ -342,11 +343,14 @@ function handleV2SystemPrompt(runtime: TriggerRuntime, effect: EffectLike): void
 function handleV2Impersonate(runtime: TriggerRuntime, effect: EffectLike): void {
   if (effect.type !== "v2Impersonate") return;
   const value = runtime.resolveValue(effect.value, effect.valueType);
-  if (effect.role === "user") {
-    runtime.chat.message.push({ role: "user", data: value });
-  } else {
-    runtime.chat.message.push({ role: "char", data: value });
-  }
+  runtime.chat.message.push({
+    id: v4(),
+    role: effect.role === "user" ? "user" : "char",
+    data: value,
+    disabled: false,
+    otherUser: false,
+    isComment: false,
+  });
 }
 
 async function handleV2Command(runtime: TriggerRuntime, effect: EffectLike): Promise<void> {

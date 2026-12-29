@@ -293,9 +293,12 @@ describeSqlStorage("RPC optimization & module.readMany (BackendApiRouter + RpcSq
       expect(getRpcCount()).toBe(1);
 
       await cached.message.save(chat.id, {
+        id: "msg-1",
         role: "user",
         data: "Hello",
-        chatId: "msg-1",
+        disabled: false,
+        otherUser: false,
+        isComment: false,
         position: 0,
       });
       const list3 = await cached.message.list(chat.id, { mode: "full" });

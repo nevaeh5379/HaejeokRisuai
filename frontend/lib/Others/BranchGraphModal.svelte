@@ -20,6 +20,7 @@
         getBranchGraphNodePosition,
         type BranchGraphLayout,
     } from './BranchGraphModalGeometry'
+    import type { Message as DomainMessage } from '@risuai/protocol/domain/database.ts'
     import type { Chat } from '@risuai/protocol/domain/legacy/chat.ts'
     import type { SqlChatBranchGraphData } from '@risuai/storage-core/sqlStorage'
 
@@ -69,7 +70,24 @@
     $effect(() => {
         if (branchGraph) return
         let cancelled = false
-        void getChatBranches(chat, { density }).then((next) => {
+        const normalizedChat = chat
+            ? {
+                  message: chat.message.map((msg, index): DomainMessage => ({
+                      id: msg.chatId ?? `legacy-${index}`,
+                      role: msg.role,
+                      data: msg.data,
+                      saying: msg.saying,
+                      time: msg.time,
+                      generationInfo: msg.generationInfo,
+                      promptInfo: msg.promptInfo,
+                      name: msg.name,
+                      otherUser: msg.otherUser ?? false,
+                      disabled: msg.disabled ?? false,
+                      isComment: msg.isComment ?? false,
+                  })),
+              }
+            : chat
+        void getChatBranches(normalizedChat, { density }).then((next) => {
             if (!cancelled) loadedGraph = next
         })
         return () => {

@@ -1,3 +1,5 @@
+import { v4 } from "uuid";
+import { z } from "zod";
 import {
   writeFile,
   BaseDirectory,
@@ -505,13 +507,38 @@ export async function confirmIncompleteColdStorageOperation(
   return await alertConfirm(message);
 }
 
+const coldMessageIdSchema = z.object({ id: z.string() });
+
+/**
+ * Normalizes a cold-storage message payload into a domain {@link Message},
+ * accepting both current `id` and legacy `chatId` fields.
+ * 콜드 스토리지 메시지 페이로드를 도메인 {@link Message}로 정규화하며,
+ * 현재 `id`와 기존 `chatId` 필드를 모두 수용함.
+ *
+ * @param entry - Parsed cold-storage message object. 파싱된 콜드 스토리지 메시지 객체.
+ * @returns Normalized domain message. 정규화된 도메인 메시지.
+ */
+function normalizeColdStorageMessage(
+  entry: z.infer<typeof coldStorageMessageListSchema>[number],
+): Message {
+  const { chatId, ...rest } = entry;
+  const parsedId = coldMessageIdSchema.safeParse(entry);
+  return {
+    ...rest,
+    id: parsedId.success ? parsedId.data.id : (chatId ?? v4()),
+    disabled: entry.disabled ?? false,
+    otherUser: entry.otherUser ?? false,
+    isComment: entry.isComment ?? false,
+  };
+}
+
 function restoreColdData(
   coldData: unknown,
 ): { messages: Message[]; chatPatch: ChatUpdate } | null {
   const messagesParsed = coldStorageMessageListSchema.safeParse(coldData);
   if (messagesParsed.success) {
     return {
-      messages: messagesParsed.data,
+      messages: messagesParsed.data.map(normalizeColdStorageMessage),
       chatPatch: { lastDate: Date.now() },
     };
   }
@@ -524,7 +551,10 @@ function restoreColdData(
   if (record.hypaV3Data) chatPatch.hypaV3Data = record.hypaV3Data;
   if (record.scriptstate) chatPatch.scriptstate = record.scriptstate;
   if (record.localLore) chatPatch.localLore = record.localLore;
-  return { messages: record.message, chatPatch };
+  return {
+    messages: record.message.map(normalizeColdStorageMessage),
+    chatPatch,
+  };
 }
 
 /**
@@ -558,9 +588,13 @@ export async function restoreColdStorageMessagesIfNeeded(
   return {
     messages: [
       {
+        id: v4(),
         time: Date.now(),
         data: `[Cold storage data could not be loaded. Key: ${coldDataKey}]`,
         role: "char",
+        disabled: false,
+        otherUser: false,
+        isComment: false,
       },
     ],
     chatPatch: { lastDate: Date.now() },
@@ -570,7 +604,7 @@ export async function restoreColdStorageMessagesIfNeeded(
 function collectMessageIds(messages: Message[]): string[] {
   const messageIds: string[] = [];
   for (const message of messages) {
-    if (message.chatId) messageIds.push(message.chatId);
+    if (message.id) messageIds.push(message.id);
   }
   return messageIds;
 }

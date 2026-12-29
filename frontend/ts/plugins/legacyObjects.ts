@@ -41,12 +41,12 @@ export interface DomainChatSnapshot extends Omit<
   message: Message[];
 }
 
-function legacyMessage(value: Message): LegacyMessage {
+function legacyMessage(value: Message | LegacyMessage): LegacyMessage {
   return {
     role: value.role,
     data: value.data,
     saying: value.saying,
-    chatId: value.chatId,
+    chatId: "id" in value ? value.id : value.chatId,
     time: value.time,
     generationInfo: value.generationInfo && {
       model: value.generationInfo.model,
@@ -622,15 +622,37 @@ export function toLegacyPlugin(
   return structuredClone(legacyPlugin({ ...value, script }));
 }
 
+/**
+ * Reads the required message status fields with defaults from a legacy message and optional current message.
+ * 레거시 메시지와 기존 메시지에서 필수 상태 필드를 기본값과 함께 읽음.
+ */
+function readMessageStatusFields(
+  legacy: LegacyMessage,
+  current?: Message,
+): Pick<Message, "otherUser" | "disabled" | "isComment"> {
+  return {
+    otherUser: legacy.otherUser ?? current?.otherUser ?? false,
+    disabled: legacy.disabled ?? current?.disabled ?? false,
+    isComment: legacy.isComment ?? current?.isComment ?? false,
+  };
+}
+
 function applyMessage(value: LegacyMessage, current?: Message): Message {
-  return { ...current, ...legacyMessage(value) };
+  const converted = legacyMessage(value);
+  const { chatId, ...rest } = converted;
+  return {
+    ...current,
+    ...rest,
+    id: chatId || current?.id || crypto.randomUUID(),
+    ...readMessageStatusFields(converted, current),
+  };
 }
 function applyChat(
   value: LegacyChat,
   current?: DomainChatSnapshot,
 ): DomainChatSnapshot {
   const messages = new Map(
-    current?.message.map((message) => [message.chatId, message]),
+    current?.message.map((message) => [message.id, message]),
   );
   const nextMessages = value.message.map((message) =>
     applyMessage(
@@ -638,7 +660,7 @@ function applyChat(
       message.chatId ? messages.get(message.chatId) : undefined,
     ),
   );
-  const legacy = { ...legacyChat(value, nextMessages) };
+  const legacy = { ...legacyChat(value, nextMessages.map(legacyMessage)) };
   delete legacy.bookmarks;
   delete legacy.bookmarkNames;
   return {
@@ -750,6 +772,7 @@ function mergeIncomingChats(
       existing
         ? {
             ...existing,
+            message: existing.message.map((msg) => applyMessage(msg)),
             bookmarks: fromLegacyBookmarks(
               existing.bookmarks,
               existing.bookmarkNames,
@@ -757,7 +780,7 @@ function mergeIncomingChats(
           }
         : undefined,
     );
-    return legacyChat(merged, merged.message);
+    return legacyChat(merged, merged.message.map(legacyMessage));
   });
 }
 

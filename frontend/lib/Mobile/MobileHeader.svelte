@@ -220,7 +220,7 @@ import { deleteChatMessages } from "src/ts/storage/sql/messagePersistence";
             await deleteChatMessages(
                 chatId,
                 messages.flatMap((message) =>
-                    message.chatId ? [message.chatId] : [],
+                    message.id ? [message.id] : [],
                 ),
             );
             displayController.reload();

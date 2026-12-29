@@ -1,3 +1,4 @@
+import { v4 } from "uuid";
 import { z } from "zod";
 import {
   activeSelection,
@@ -249,8 +250,8 @@ function collectMessageIds(
 ): string[] {
   const ids: string[] = [];
   for (const message of messages) {
-    if (message.chatId && !exclude?.has(message.chatId)) {
-      ids.push(message.chatId);
+    if (message.id && !exclude?.has(message.id)) {
+      ids.push(message.id);
     }
   }
   return ids;
@@ -297,8 +298,12 @@ async function handleSend(
   role: "user" | "char",
 ): Promise<CommandResult> {
   await saveChatMessage(context.currentChat.id, {
+    id: v4(),
     role,
     data: args.arg,
+    disabled: false,
+    otherUser: false,
+    isComment: false,
   });
   return args.pipe;
 }
@@ -340,8 +345,8 @@ async function handleCut(
     );
   } else if (!Number.isNaN(Number.parseInt(args.arg))) {
     const target = context.messages.at(Number.parseInt(args.arg));
-    if (target?.chatId) {
-      await deleteChatMessages(context.currentChat.id, [target.chatId]);
+    if (target?.id) {
+      await deleteChatMessages(context.currentChat.id, [target.id]);
     }
   } else {
     await deleteChatMessages(context.currentChat.id, [args.arg]);
@@ -394,8 +399,12 @@ async function handleMultiSend(
   for (const entry of splited) {
     if (clearMode) await clearAllMessages(context);
     await saveChatMessage(context.currentChat.id, {
+      id: v4(),
       role: "user",
       data: entry,
+      disabled: false,
+      otherUser: false,
+      isComment: false,
     });
     await sendChat(-1);
   }

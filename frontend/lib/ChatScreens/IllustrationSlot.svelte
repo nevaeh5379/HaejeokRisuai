@@ -76,7 +76,7 @@
       const sql = await getSqlStorage();
       const messages = await sql.message.list(chatId);
       return messages
-        .find((m) => m.chatId === messageId)?.illustrations?.find(
+        .find((m) => m.id === messageId)?.illustrations?.find(
           (i) => i.id === illustrationId,
         );
     },

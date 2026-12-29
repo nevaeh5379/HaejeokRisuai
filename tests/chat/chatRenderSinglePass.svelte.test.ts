@@ -194,29 +194,41 @@ async function seedLuaChatWorkspace(storage: ISqlStorage): Promise<{
 
   const chatA = await storage.chat.create(character.id, "Salon A", 0);
   await storage.message.save(chatA.id, {
-    chatId: "chat-a-user-0",
+    id: "chat-a-user-0",
     role: "user",
     data: "Alpha user line",
+    disabled: false,
+    otherUser: false,
+    isComment: false,
     position: 0,
   });
   await storage.message.save(chatA.id, {
-    chatId: "chat-a-char-1",
+    id: "chat-a-char-1",
     role: "char",
     data: "Alpha char line",
+    disabled: false,
+    otherUser: false,
+    isComment: false,
     position: 1,
   });
 
   const chatB = await storage.chat.create(character.id, "Salon B", 1);
   await storage.message.save(chatB.id, {
-    chatId: "chat-b-user-0",
+    id: "chat-b-user-0",
     role: "user",
     data: "Beta user line",
+    disabled: false,
+    otherUser: false,
+    isComment: false,
     position: 0,
   });
   await storage.message.save(chatB.id, {
-    chatId: "chat-b-char-1",
+    id: "chat-b-char-1",
     role: "char",
     data: "Beta char line",
+    disabled: false,
+    otherUser: false,
+    isComment: false,
     position: 1,
   });
 

@@ -66,9 +66,12 @@ async function verifyRootCommitInvalidation(): Promise<void> {
     const character = await sql.character.create("Commit Hero");
     const chat = await sql.chat.create(character.id, "Initial Chat");
     await sql.message.save(chat.id, {
-      chatId: "msg-1",
+      id: "msg-1",
       role: "user",
       data: "before commit",
+      disabled: false,
+      otherUser: false,
+      isComment: false,
       position: 0,
     });
 
@@ -92,7 +95,14 @@ async function verifyRootCommitInvalidation(): Promise<void> {
       id: "msg-1",
       chatId: chat.id,
       position: 0,
-      data: { chatId: "msg-1", role: "user", data: "after commit" },
+      data: {
+        id: "msg-1",
+        role: "user",
+        data: "after commit",
+        disabled: false,
+        otherUser: false,
+        isComment: false,
+      },
     });
     commit.chats.push({
       id: chat.id,
@@ -136,9 +146,12 @@ async function verifyBranchActivationInvalidation(): Promise<void> {
     const character = await sql.character.create("Branch Hero");
     const chat = await sql.chat.create(character.id, "Branch Chat");
     await sql.message.save(chat.id, {
-      chatId: "msg-root",
+      id: "msg-root",
       role: "char",
       data: "root greeting",
+      disabled: false,
+      otherUser: false,
+      isComment: false,
       position: 0,
     });
     const rootBranch = (await sql.branch.list(chat.id))[0];

@@ -241,6 +241,15 @@ interface RebuildDatabaseGraphOptions {
   shallow?: boolean;
 }
 
+/**
+ * Converts a rebuilt domain message row into the legacy snapshot shape (`id` to `chatId`).
+ * 재구성된 도메인 메시지 행을 레거시 스냅샷 형식(`id`에서 `chatId`로)으로 변환한다.
+ */
+function toLegacySnapshotMessage(rebuilt: SqlRow): SqlRow {
+  const { id, ...rest } = rebuilt;
+  return typeof id === "string" ? { ...rest, chatId: id } : rest;
+}
+
 /** Collects rebuilt message rows grouped by `chat_id`. */
 function buildMessagesByChat(
   messages: readonly SqlRow[],
@@ -261,7 +270,7 @@ function buildMessagesByChat(
     };
     const chatId = String(row.chat_id);
     const items = result.get(chatId) ?? [];
-    items.push(rebuildMessage(row, related));
+    items.push(toLegacySnapshotMessage(rebuildMessage(row, related)));
     result.set(chatId, items);
   }
   return result;

@@ -333,10 +333,13 @@ import { v4 } from "uuid";
             const chatId = activeSelection.chatId
             if (!chatId) return
             const message = {
+                id: v4(),
                 role: 'user' as const,
                 data: autopilot[i],
-                chatId: v4(),
                 time: Date.now(),
+                otherUser: false,
+                disabled: false,
+                isComment: false,
             }
             const page = await sql.message.page(chatId, undefined, 1)
             const position = page.total

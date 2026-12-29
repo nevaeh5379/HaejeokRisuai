@@ -21,7 +21,6 @@
     const close = () => $bookmarkListOpen = false;
 
     type BookmarkMessage = Message & {
-        chatId: string;
         originalIndex: number;
         saying: string;
     };
@@ -100,10 +99,9 @@
         if (!chara) return map;
 
         activeMessages.forEach((message, index) => {
-            if (!message.chatId) return;
-            map.set(message.chatId, {
+            if (!message.id) return;
+            map.set(message.id, {
                 ...message,
-                chatId: message.chatId,
                 originalIndex: index,
                 saying: message.saying ?? '',
             });
@@ -165,7 +163,7 @@
     function toggleExpand(chatId: string) {
         if (expandAll) {
             expandAll = false;
-            const allIds = bookmarkedMessages.map(m => m.chatId);
+            const allIds = bookmarkedMessages.map(m => m.id);
             const newSet = new SvelteSet(allIds);
             newSet.delete(chatId);
             expandedBookmarks = newSet;
@@ -268,12 +266,12 @@
             <p class="text-textcolor2">{m.noBookmarks()}</p>
         {:else}
             <div class="flex flex-col gap-2">
-                {#each bookmarkedMessages as msg (msg.chatId)}
+                {#each bookmarkedMessages as msg (msg.id)}
                     <div class="border border-darkborderc rounded-lg">
                         <div 
                             class="flex items-center p-3 cursor-pointer hover:bg-selected transition-colors"
-                            onclick={() => toggleExpand(msg.chatId)}
-                            onkeydown={(e) => { if (e.key === 'Enter') toggleExpand(msg.chatId); }}
+                            onclick={() => toggleExpand(msg.id)}
+                            onkeydown={(e) => { if (e.key === 'Enter') toggleExpand(msg.id); }}
                             role="button"
                             tabindex="0"
                         >
@@ -282,16 +280,16 @@
                                 <button class="text-textcolor2 hover:text-blue-500" title={m.goToChat()} onclick={(e) => { e.stopPropagation(); goToChat(msg.originalIndex); }}>
                                     <ArrowRightIcon size={20} />
                                 </button>
-                                <button class="text-textcolor2 hover:text-green-500" onclick={(e) => { e.stopPropagation(); void editName(msg.chatId); }}>
+                                <button class="text-textcolor2 hover:text-green-500" onclick={(e) => { e.stopPropagation(); void editName(msg.id); }}>
                                     <PencilIcon size={16} />
                                 </button>
-                                <button class="text-textcolor2 hover:text-red-500" onclick={(e) => { e.stopPropagation(); removeBookmark(msg.chatId); }}>
+                                <button class="text-textcolor2 hover:text-red-500" onclick={(e) => { e.stopPropagation(); removeBookmark(msg.id); }}>
                                     <TrashIcon size={16} />
                                 </button>
                             </div>
                         </div>
 
-                        {#if expandAll || expandedBookmarks.has(msg.chatId)}
+                        {#if expandAll || expandedBookmarks.has(msg.id)}
                             <div class="p-1 border-t border-darkborderc">
                                 {#if chara && String(chara.type) === 'group'}
                                     <Chat

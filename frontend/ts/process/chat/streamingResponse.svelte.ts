@@ -57,13 +57,16 @@ async function prepareStreamingTarget(options: StreamingOptions) {
     prefix = messages[msgIndex]?.data ?? "";
   } else {
     const message: Message = {
+      id: options.generationId,
       role: "char",
       data: "",
       saying: options.currentChar.chaId,
       time: Date.now(),
       generationInfo: options.generationInfo,
       promptInfo: options.promptInfo,
-      chatId: options.generationId,
+      disabled: false,
+      otherUser: false,
+      isComment: false,
     };
     messages.push(message);
     const chatId = activeSelection.chatId ?? options.currentChat.id;
@@ -73,7 +76,7 @@ async function prepareStreamingTarget(options: StreamingOptions) {
     }
   }
 
-  return { msgIndex, prefix, outputMessageId: messages[msgIndex]?.chatId };
+  return { msgIndex, prefix, outputMessageId: messages[msgIndex]?.id };
 }
 
 function markStreamingActive(
@@ -96,7 +99,7 @@ function findOutputMessageIndex(
   outputMessageId?: string,
 ): number {
   if (!outputMessageId) return -1;
-  return messages.findIndex((m) => m.chatId === outputMessageId);
+  return messages.findIndex((m) => m.id === outputMessageId);
 }
 
 interface InlayPersistenceTarget {

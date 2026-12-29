@@ -59,7 +59,7 @@ export async function readIllustrationMessage(
   let before: number | undefined;
   for (;;) {
     const page = await storage.loadChatMessagePage(target.chatId, before, 50);
-    const index = page.messages.findIndex((m) => m.chatId === target.messageId);
+    const index = page.messages.findIndex((m) => m.id === target.messageId);
     if (index >= 0) {
       return {
         message: page.messages[index],

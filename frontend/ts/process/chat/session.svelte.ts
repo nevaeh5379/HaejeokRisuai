@@ -424,7 +424,7 @@ async function loadSelectedChat(options: PrepareChatSessionOptions) {
     sql.message.list(chatId, { mode: "full" }),
   ]);
   for (const message of messages) {
-    message.chatId ??= v4();
+    if (!message.id) message.id = v4();
   }
 
   return {

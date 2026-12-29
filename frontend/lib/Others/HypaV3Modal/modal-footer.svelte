@@ -60,7 +60,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     const lastSummary = summaries.at(-1);
     if (!lastSummary) return null;
     const lastMessageIndex = messages.findIndex(
-      (message) => message.chatId === lastSummary.chatMemos.at(-1),
+      (message) => message.id === lastSummary.chatMemos.at(-1),
     );
     if (lastMessageIndex === -1) return null;
     return {
@@ -77,13 +77,13 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
    * @returns Display label for the chat id. 채팅 ID 표시 라벨.
    */
   function getTargetChatIdLabel(message: Message): string {
-    if (message.chatId === "first") {
+    if (message.id === "first") {
       return m.hypaV3Modal_nextSummarizationFirstMessageLabel();
     }
-    if (message.chatId == null) {
+    if (!message.id) {
       return m.hypaV3Modal_nextSummarizationNoMessageIdLabel();
     }
-    return message.chatId;
+    return message.id;
   }
 
   async function getNextSummarizationTarget(): Promise<Message | null> {
@@ -111,7 +111,14 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
     }
 
     // Will summarize first message
-    const next: Message = { role: "char", chatId: "first", data: firstMessage };
+    const next: Message = {
+      id: "first",
+      role: "char",
+      data: firstMessage,
+      otherUser: false,
+      disabled: false,
+      isComment: false,
+    };
 
     return shouldProcess ? await processRegexScript(next) : next;
   }

@@ -454,7 +454,7 @@ export class LocalChatExecutor implements ChatExecutor {
   ): Promise<boolean> {
     const { setup, session, generationInfo } = state;
     const currentChat = response.currentChat;
-    const illustrationMessageId = currentChat.message.at(-1)?.chatId;
+    const illustrationMessageId = currentChat.message.at(-1)?.id;
     return await finalizeChatGeneration({
       req,
       result: response.result,

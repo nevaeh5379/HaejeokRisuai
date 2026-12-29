@@ -262,8 +262,8 @@ export async function loadFullCharacter(): Promise<CharacterFields | null> {
 export function collectMessageIds(messages: readonly Message[]): string[] {
   const ids: string[] = [];
   for (const message of messages) {
-    if (message.chatId) {
-      ids.push(message.chatId);
+    if (message.id) {
+      ids.push(message.id);
     }
   }
   return ids;
@@ -280,8 +280,8 @@ async function deleteSingleMessage(
   chatId: string,
   message: Message | undefined,
 ): Promise<void> {
-  if (message?.chatId) {
-    await deleteChatMessage(chatId, message.chatId);
+  if (message?.id) {
+    await deleteChatMessage(chatId, message.id);
   }
 }
 
@@ -379,7 +379,7 @@ async function saveEditedMessageAsBranch(
   const parentBranchId =
     currentChat.activeBranchId ??
     branches.find((branch) => branch.reason === "root")?.id;
-  const forkMessageId = messages.at(targetIndex - 1)?.chatId;
+  const forkMessageId = messages.at(targetIndex - 1)?.id;
   const branch = await storage.branch.create({
     id: v4(),
     chatId: currentChat.id,
@@ -392,7 +392,7 @@ async function saveEditedMessageAsBranch(
   if (!currentMessage) return;
   const editedMessage = {
     ...snapshotMessage(currentMessage),
-    chatId: v4(),
+    id: v4(),
     data: newData,
   };
   if (activeSelection.chatId) {
@@ -516,10 +516,10 @@ export async function toggleBookmark(
   const message = messages.at(targetIndex);
   if (!chat || !message) return;
 
-  let messageId = message.chatId;
+  let messageId = message.id;
   if (!messageId) {
     messageId = uuidv4();
-    message.chatId = messageId;
+    message.id = messageId;
     void saveChatMessage(chat.id, message);
   }
 
@@ -562,7 +562,7 @@ export async function branchFromMessage(targetIndex: number): Promise<void> {
     throw new Error("Cannot branch a message without a persistent chat id");
   }
   const currentMessage = messages.at(targetIndex);
-  if (!currentMessage?.chatId) {
+  if (!currentMessage?.id) {
     throw new Error(
       "Cannot branch a message without a persistent message id",
     );
@@ -576,7 +576,7 @@ export async function branchFromMessage(targetIndex: number): Promise<void> {
     id: v4(),
     chatId: currentChat.id,
     parentBranchId,
-    forkMessageId: currentMessage.chatId,
+    forkMessageId: currentMessage.id,
     reason: "manual",
     createdAt: Date.now(),
   });

@@ -1,3 +1,4 @@
+import { v4 } from "uuid";
 import {
   activeSelection,
   selectCharacter,
@@ -109,8 +110,12 @@ async function flushPoBlankLine(
   // Validate the target before sending, then read the produced response.
   await resolvePoTarget(targetCharacterId, targetChatId);
   await saveChatMessage(targetChatId, {
+    id: v4(),
     role: "user",
     data: text,
+    disabled: false,
+    otherUser: false,
+    isComment: false,
   });
   const { sendChat } = await import("../index.svelte");
   await sendChat(-1, { targetCharacterId, targetChatId });

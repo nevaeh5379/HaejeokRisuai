@@ -153,14 +153,41 @@ function sanitizeExportFileName(name: string): string {
   return name.replace(/[<>:"/\\|?*.,]/g, "");
 }
 
+/** Portable message wire shape emitted by JSON and HTML exports. */
+type PortableExportMessage = Omit<Message, "id"> & { chatId: string };
+
+/** Portable chat payload emitted by JSON and embedded HTML exports. */
+type PortableExportChat = Omit<ExportChat, "message"> & {
+  message: PortableExportMessage[];
+};
+
 /**
- * Strips runtime-only branch state so the payload stays portable.
+ * Maps a domain {@link Message} to the portable export wire shape (`chatId` instead of `id`).
+ * 도메인 {@link Message}를 이식 가능한 내보내기 포맷(`id` 대신 `chatId`)으로 변환함.
  *
- * @param chat - Materialized chat record.
- * @returns The chat without branch bookkeeping fields.
+ * @param message - Domain message record. 도메인 메시지 레코드.
+ * @returns Portable message carrying `chatId`. `chatId`를 포함한 이식용 메시지.
  */
-function cleanChatForExport(chat: ExportChat): ExportChat {
-  const exported: ExportChat = { ...chat };
+function toPortableExportMessage(message: Message): PortableExportMessage {
+  const { id, ...rest } = message;
+  return { ...rest, chatId: id };
+}
+
+/**
+ * Strips runtime-only branch state and maps messages to the portable `chatId`
+ * wire format so the payload stays compatible across exports and imports.
+ * 런타임 전용 분기 상태를 제거하고 메시지를 이식 가능한 `chatId` 포맷으로
+ * 매핑해 내보내기·가져오기 간 호환성을 유지함.
+ *
+ * @param chat - Materialized chat record. 구체화된 채팅 레코드.
+ * @returns Portable chat without branch bookkeeping fields. 분기 관리 필드가 제거된 이식용 채팅.
+ */
+function cleanChatForExport(chat: ExportChat): PortableExportChat {
+  const { message, ...rest } = chat;
+  const exported: PortableExportChat = {
+    ...rest,
+    message: message.map(toPortableExportMessage),
+  };
   delete exported.branch;
   delete exported.branchState;
   delete exported.activeBranchId;
@@ -232,9 +259,19 @@ async function exportChatJson(
     const branchStorage = await getSqlStorage();
     branchGraph = await loadPortableBranchGraphForExport(
       chatId,
-      (id: string) => branchStorage.branch.graph(id),
-      (id: string, branchId: string) =>
-        branchStorage.branch.messages(id, branchId, { mode: "full" }),
+      async (id: string) => {
+        const graph = await branchStorage.branch.graph(id);
+        return {
+          ...graph,
+          messages: graph.messages.map(toPortableExportMessage),
+        };
+      },
+      async (id: string, branchId: string) => {
+        const messages = await branchStorage.branch.messages(id, branchId, {
+          mode: "full",
+        });
+        return messages.map(toPortableExportMessage);
+      },
     );
   }
 
@@ -413,7 +450,10 @@ async function buildChatHtmlDocument(
       ? character.firstMessage
       : (character.alternateGreetings?.[chat.fmIndex ?? 0] ?? ""),
   );
-  const embeddedChat = JSON.stringify(chat)
+  const embeddedChat = JSON.stringify({
+    ...chat,
+    message: chat.message.map(toPortableExportMessage),
+  })
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
   return `

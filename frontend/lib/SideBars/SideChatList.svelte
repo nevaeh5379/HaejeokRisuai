@@ -788,10 +788,13 @@ import type { SqlChatListItem } from "@risuai/storage-core/sqlStorage";
           docs.map((d) => [d.chaId, d.firstMessage]),
         );
         const initialMessages = memberIds.map((c) => ({
-          chatId: v4(),
+          id: v4(),
           saying: c,
           role: "char" as const,
           data: firstMessages.get(c) ?? "",
+          otherUser: false,
+          disabled: false,
+          isComment: false,
         }));
         if (chat.id) {
           await persistNewChatMessages(chaId, chat.id, initialMessages);

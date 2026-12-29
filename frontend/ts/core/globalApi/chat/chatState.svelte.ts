@@ -53,7 +53,7 @@ $effect.root(() => {
         const messages = await sql.message.list(chatId);
         if (cancellation.cancelled) return;
         const messageIndex = messages.findIndex((v) => {
-          return folded.targetMessageId === v.chatId;
+          return folded.targetMessageId === v.id;
         });
         if (messageIndex === -1) {
           console.warn(
@@ -88,7 +88,7 @@ async function resolveTargetMessageId(
   const sql = await getSqlStorage();
   const messages = await sql.message.list(chatId);
   const message = messages[idOrIndex];
-  return message.chatId ?? "";
+  return message.id;
 }
 
 export async function foldChatToMessage(

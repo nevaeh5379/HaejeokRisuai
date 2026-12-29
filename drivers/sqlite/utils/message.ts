@@ -696,8 +696,8 @@ export async function bulkUpsertMessagesInTransaction(
   return batches.saved;
 }
 
-const legacyMessageIdSchema = z.looseObject({
-  id: z.string(),
+const legacyMessageChatIdSchema = z.looseObject({
+  chatId: z.string(),
 });
 
 /**
@@ -713,15 +713,17 @@ export async function saveMessage(
   if (typeof chatId !== "string" || chatId.trim().length === 0) {
     throw new PostgresPayloadError("chatId must be a non-empty string");
   }
-  const chatIdText =
-    typeof message.chatId === "string" && message.chatId.length > 0
-      ? message.chatId
+  const messageIdText =
+    typeof message.id === "string" && message.id.length > 0
+      ? message.id
       : undefined;
-  const parsedId = legacyMessageIdSchema.safeParse(message);
-  const fallbackId = parsedId.success ? parsedId.data.id : undefined;
-  const messageId = chatIdText ?? fallbackId;
+  const parsedLegacyChatId = legacyMessageChatIdSchema.safeParse(message);
+  const fallbackChatId = parsedLegacyChatId.success
+    ? parsedLegacyChatId.data.chatId
+    : undefined;
+  const messageId = messageIdText ?? fallbackChatId;
   if (messageId === undefined || messageId.trim().length === 0) {
-    throw new PostgresPayloadError("message must have a non-empty chatId");
+    throw new PostgresPayloadError("message must have a non-empty id");
   }
 
   return db.transaction().execute(async (trx) => {

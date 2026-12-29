@@ -190,7 +190,7 @@ function sameMessagePayload(previous: Message, next: Message): boolean {
   if (previous === next) return true;
   return (
     previous.data === next.data &&
-    previous.chatId === next.chatId &&
+    previous.id === next.id &&
     previous.role === next.role &&
     previous.name === next.name &&
     previous.disabled === next.disabled &&
@@ -592,7 +592,7 @@ export class ChatListRenderer {
       largePortrait: messageLargePortrait,
       disabled: message.disabled,
       hideButtons: context.hideButtons,
-      isComment: message.isComment ?? false,
+      isComment: message.isComment,
       activeStreaming: activeStreamingMessage,
       // Message roles are limited to "user" and "char", so the icon always applies.
       rerollIcon: true,
@@ -653,7 +653,7 @@ export class ChatListRenderer {
         role: message.role,
         name: signature.name,
         isComment: signature.isComment,
-        disabled: message.disabled ?? false,
+        disabled: message.disabled,
         isOptimizedStreamingMessage: signature.activeStreaming,
         streamingOptimizationMode: context.performanceMode,
         rawStreamingText: message.data,

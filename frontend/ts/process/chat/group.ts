@@ -1,3 +1,4 @@
+import { v4 } from "uuid";
 import { findCharacterbyId } from "../../character/lookup";
 import { checkCharOrder } from "../../character/order";
 import { alertConfirm, alertError, alertSelectChar } from "../../gui/alert";
@@ -9,6 +10,7 @@ import { saveChatMessage } from "src/ts/storage/sql/messagePersistence";
 import { saveImage } from "../../storage/files/assetPersistence";
 import { getCharImage } from "../../character/image";
 import type { GroupChatFields } from "@risuai/protocol/domain/groupChat.ts";
+import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import { orderGroupSpeakers } from "@risuai/chat-core/group.ts";
 
@@ -41,11 +43,15 @@ async function readGroupFields(
 async function maybeAddFirstMessage(charId: string): Promise<void> {
   if (!(await alertConfirm(m.askLoadFirstMsg()))) return;
   const found = await findCharacterbyId(charId);
-  const message = {
-    role: "char" as const,
+  const message: Message = {
+    id: v4(),
+    role: "char",
     data: found.firstMessage,
     saying: charId,
     time: Date.now(),
+    disabled: false,
+    otherUser: false,
+    isComment: false,
   };
   const chatId = activeSelection.chatId;
   if (chatId) await saveChatMessage(chatId, message);

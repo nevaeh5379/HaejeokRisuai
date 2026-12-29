@@ -15,17 +15,23 @@ const SECOND_ID = "msg-2";
 const THIRD_ID = "msg-3";
 
 const FIRST_MESSAGE: Message = {
+  id: FIRST_ID,
   role: "user",
   data: "hello",
-  chatId: FIRST_ID,
   time: 1_700_000_000_000,
+  disabled: false,
+  otherUser: false,
+  isComment: false,
 };
 
 const SECOND_MESSAGE: Message = {
+  id: SECOND_ID,
   role: "char",
   data: "world",
-  chatId: SECOND_ID,
   time: 1_700_000_001_000,
+  disabled: false,
+  otherUser: false,
+  isComment: false,
 };
 
 /**
@@ -101,10 +107,13 @@ async function verifyBatchedCommit(
   const beforeUpdate = storage.getRevision();
   const edited: Message = { ...SECOND_MESSAGE, data: "world edited" };
   const appended: Message = {
+    id: THIRD_ID,
     role: "char",
     data: "new message",
-    chatId: THIRD_ID,
     time: 1_700_000_002_000,
+    disabled: false,
+    otherUser: false,
+    isComment: false,
   };
 
   const persisted = await commitChatMessages(
@@ -116,7 +125,7 @@ async function verifyBatchedCommit(
   expect(persisted).toBe(true);
   expect(storage.getRevision()).toBe(beforeUpdate + 1);
   const listed = await storage.message.list(chatId, { mode: "full" });
-  expect(listed.map((message) => message.chatId)).toEqual([
+  expect(listed.map((message) => message.id)).toEqual([
     FIRST_ID,
     SECOND_ID,
     THIRD_ID,
@@ -137,7 +146,7 @@ async function verifyBatchedCommit(
   expect(deleted).toBe(true);
   expect(storage.getRevision()).toBe(beforeDelete + 1);
   const remaining = await storage.message.list(chatId, { mode: "full" });
-  expect(remaining.map((message) => message.chatId)).toEqual([
+  expect(remaining.map((message) => message.id)).toEqual([
     FIRST_ID,
     THIRD_ID,
   ]);

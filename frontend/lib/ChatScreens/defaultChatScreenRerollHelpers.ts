@@ -121,7 +121,7 @@ export async function resolveRerollAlternatives(
   if (!chatId) return null;
   const storage = await getSqlStorage();
   const branches = await storage.branch.list(chatId);
-  const forkMessageId = messages.at(branchMessageIndex)?.chatId;
+  const forkMessageId = messages.at(branchMessageIndex)?.id;
   const resolved = resolveActiveBranch(branches, activeBranchId);
   if (!resolved) return null;
   const parentBranchId = resolveRerollParentBranchId(
@@ -191,7 +191,7 @@ async function createRerollBranch(
   } = params;
   const storage = await getSqlStorage();
   const forkMessage = messages.at(branchMessageIndex);
-  if (!forkMessage?.chatId) {
+  if (!forkMessage?.id) {
     throw new Error(
       "Cannot reroll a message without a persistent message id",
     );
@@ -200,7 +200,7 @@ async function createRerollBranch(
     id: v4(),
     chatId,
     parentBranchId,
-    forkMessageId: forkMessage.chatId,
+    forkMessageId: forkMessage.id,
     reason: "reroll",
     createdAt: Date.now(),
   });
@@ -250,7 +250,7 @@ async function applyPrerollResponse(
   const rerolledMessage = {
     ...sourceResponse,
     data: preroll,
-    chatId: v4(),
+    id: v4(),
   };
   messages.push(rerolledMessage);
   await saveChatMessage(options.activeChat.id, rerolledMessage);

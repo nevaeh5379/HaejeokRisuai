@@ -331,9 +331,12 @@
     const chatId = activeSelection.chatId;
     if (chatId) {
       void saveChatMessage(chatId, {
+        id: v4(),
         role: "char",
         data: "",
-        chatId: v4(),
+        otherUser: false,
+        disabled: false,
+        isComment: false,
       });
     }
   }

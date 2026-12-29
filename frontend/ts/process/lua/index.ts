@@ -39,7 +39,7 @@ export {
 function collectMessageIds(chat: ScriptedExecution["chat"]): string[] {
   const ids: string[] = [];
   for (const message of chat?.message ?? []) {
-    if (message.chatId) ids.push(message.chatId);
+    if (message.id) ids.push(message.id);
   }
   return ids;
 }

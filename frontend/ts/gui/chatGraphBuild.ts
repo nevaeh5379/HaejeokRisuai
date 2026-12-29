@@ -55,7 +55,7 @@ function fallbackSignature(message: Message): string {
     message.saying ?? "",
     message.time ?? null,
     message.generationInfo?.model ?? "",
-    message.isComment ?? false,
+    message.isComment,
   ]);
 }
 
@@ -106,11 +106,11 @@ function resolveNodeId(
   parentId: string | undefined,
   registry: NodeIdRegistry,
 ): string {
-  if (message.chatId) {
-    const stableId = registry.stableIds.get(message.chatId);
+  if (message.id) {
+    const stableId = registry.stableIds.get(message.id);
     if (stableId) return stableId;
-    const nodeId = `message:${message.chatId}`;
-    registry.stableIds.set(message.chatId, nodeId);
+    const nodeId = `message:${message.id}`;
+    registry.stableIds.set(message.id, nodeId);
     return nodeId;
   }
   const fallbackKey = `${parentId ?? "__root__"}\u0000${fallbackSignature(message)}`;
@@ -218,7 +218,14 @@ function createEmptyTerminalNode(
   const emptyId = `empty:${timeline.branchId}`;
   const node: MutableMessageNode = {
     id: emptyId,
-    message: { role: "char", data: "" },
+    message: {
+      id: emptyId,
+      role: "char",
+      data: "",
+      otherUser: false,
+      disabled: false,
+      isComment: false,
+    },
     children: [],
     terminals: [],
     messageIndex: 0,
@@ -425,7 +432,7 @@ function toRenderedMessage(
     preview: messagePreview(node.message),
     endPreview: "",
     model: messageModel(node.message),
-    isComment: node.message.isComment ?? false,
+    isComment: node.message.isComment,
     activePath: activeNodeIds.has(node.id),
     activeTerminal: node.terminals.some((terminal) => terminal.active),
     branchPoint: continuationCount > 1,

@@ -57,7 +57,15 @@ function appendInlayError(
     return lastMessage;
   }
 
-  const message: Message = { role: "char", data: block, time: Date.now() };
+  const message: Message = {
+    id: v4(),
+    role: "char",
+    data: block,
+    time: Date.now(),
+    disabled: false,
+    otherUser: false,
+    isComment: false,
+  };
   if (context.currentChar?.chaId) message.saying = context.currentChar.chaId;
   if (context.generationInfo) message.generationInfo = context.generationInfo;
   messages.push(message);
@@ -80,7 +88,7 @@ async function handleChatError(context: ChatErrorContext, error: string) {
       return;
     }
     const message = appendInlayError(resolved.messages, error, context);
-    if (!message.chatId) message.chatId = v4();
+    if (!message.id) message.id = v4();
     await sql.message.save(resolved.id, {
       ...message,
       position: resolved.messages.length - 1,

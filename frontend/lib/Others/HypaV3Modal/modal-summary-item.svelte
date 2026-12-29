@@ -189,7 +189,7 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
       if (chatMemo == null) {
         continue;
       }
-      if (messages.findIndex((m) => m.chatId === chatMemo) === -1) {
+      if (messages.findIndex((m) => m.id === chatMemo) === -1) {
         return true;
       }
     }
@@ -237,14 +237,21 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
       const firstMessage = await getFirstMessage();
 
       if (!firstMessage) return null;
-      const firstMsg: Message = { role: "char", data: firstMessage };
+      const firstMsg: Message = {
+        id: "first",
+        role: "char",
+        data: firstMessage,
+        otherUser: false,
+        disabled: false,
+        isComment: false,
+      };
       return shouldProcess
         ? await processRegexScript(firstMsg, -1)
         : firstMsg;
     }
 
     const currentMessages = messages;
-    const msgIndex = currentMessages.findIndex((m) => m.chatId === chatMemo);
+    const msgIndex = currentMessages.findIndex((m) => m.id === chatMemo);
     if (msgIndex === -1) return null;
     const msg = currentMessages.at(msgIndex);
     if (!msg) return null;

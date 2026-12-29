@@ -492,7 +492,7 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
         Parent context frozen at {activeSession.baseMessageCount} messages. This thread stays out of the main chat.
       </div>
       {#if room && chatTarget}
-        {#each activeSession.messages as message, index (message.chatId)}
+        {#each activeSession.messages as message, index (message.id)}
           <ChatMessage
             message={message.data}
             name={message.role === "user" ? userName : message.name || room.name}
@@ -507,8 +507,8 @@ import type { BtwSession } from "@risuai/protocol/domain/database.ts";
             role={message.role}
             totalLength={activeSession.messages.length}
             character={simpleCharacter}
-            isComment={message.isComment ?? false}
-            disabled={message.disabled ?? false}
+            isComment={message.isComment}
+            disabled={message.disabled}
             hideButtons={true}
             sourceMessage={message}
             {chatTarget}

@@ -1,3 +1,4 @@
+import { v4 } from "uuid";
 import { getLogger } from "@logtape/logtape";
 import { z } from "zod";
 import type { ScriptingApiDefinition } from "../../types";
@@ -45,10 +46,20 @@ export const setFullChatMainApi: ScriptingApiDefinition = {
 
       ctx.state.chat.message = realValue.map((v, index) => {
         const previous = previousMessages.at(index);
+        if (previous) {
+          return {
+            ...previous,
+            role: v.role,
+            data: v.data,
+          };
+        }
         return {
-          ...(previous ?? {}),
+          id: v4(),
           role: v.role,
           data: v.data,
+          disabled: false,
+          otherUser: false,
+          isComment: false,
         };
       });
       ctx.state.messagesMutated = true;

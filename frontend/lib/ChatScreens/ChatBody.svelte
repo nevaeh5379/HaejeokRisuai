@@ -618,11 +618,11 @@ import type { Message } from "@risuai/protocol/domain/database.ts";
             : illustrationDisplayLayoutEntries(sourceMessage?.data, sourceMessage?.illustrations).bindings,
     )
     let illustrationTarget = $derived<IllustrationTarget | null>(
-        chatTarget && sourceMessage?.chatId
+        chatTarget && sourceMessage?.id
             ? {
                   characterId: chatTarget.characterId,
                   chatId: chatTarget.chatId,
-                  messageId: sourceMessage.chatId,
+                  messageId: sourceMessage.id,
               }
             : null,
     )

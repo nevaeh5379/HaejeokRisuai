@@ -72,13 +72,14 @@ async function assertMessageChatIdsRestored(
   const expectedIds = [FIRST_MESSAGE_ID, SECOND_MESSAGE_ID];
 
   const graphPage = await storage.branch.graphPage(CHAT_ID, 0, 100);
-  expect(graphPage.messages.map((m) => m.chatId)).toEqual(expectedIds);
+  expect(graphPage.messages.map((m) => m.id)).toEqual(expectedIds);
 
   const listed = await storage.message.list(CHAT_ID);
-  expect(listed.map((m) => m.chatId)).toEqual(expectedIds);
+  expect(listed.map((m) => m.id)).toEqual(expectedIds);
+  expect(listed.every((m) => m.disabled === false && m.otherUser === false && m.isComment === false)).toBe(true);
 
   const paged = await storage.message.page(CHAT_ID, undefined, 10);
-  expect(paged.messages.map((m) => m.chatId)).toEqual(expectedIds);
+  expect(paged.messages.map((m) => m.id)).toEqual(expectedIds);
 
   const snapshot = await storage.exportSnapshot();
   expect(snapshot).not.toBeNull();

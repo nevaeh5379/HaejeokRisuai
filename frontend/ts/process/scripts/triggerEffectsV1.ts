@@ -1,3 +1,4 @@
+import { v4 } from "uuid";
 import { alertError, alertInput, alertNormal, alertSelect } from "../../gui/alert";
 import { parseChatML } from "../../parser/chatML";
 import type { OpenAIChat } from "@risuai/chat-core/types.ts";
@@ -61,11 +62,14 @@ function handleImpersonate(
 ): void {
   if (effect.type !== "impersonate") return;
   const effectValue = runtime.parseText(effect.value);
-  if (effect.role === "user") {
-    runtime.chat.message.push({ role: "user", data: effectValue });
-  } else {
-    runtime.chat.message.push({ role: "char", data: effectValue });
-  }
+  runtime.chat.message.push({
+    id: v4(),
+    role: effect.role === "user" ? "user" : "char",
+    data: effectValue,
+    disabled: false,
+    otherUser: false,
+    isComment: false,
+  });
 }
 
 async function handleCommand(

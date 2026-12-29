@@ -13,7 +13,11 @@ type Branch = PortableBranchGraph["branches"][number];
 const portableMessageSchema = z.looseObject({
   role: z.enum(["user", "char"]),
   data: z.string(),
+  id: z.string().optional(),
   chatId: z.string().optional(),
+  otherUser: z.boolean().optional(),
+  disabled: z.union([z.boolean(), z.literal("allBefore")]).optional(),
+  isComment: z.boolean().optional(),
 });
 
 function firstBranch(graph: PortableBranchGraph): Branch | undefined {
@@ -57,7 +61,16 @@ function parsePathMessages(graph: PortableBranchGraph, branchId: string): Messag
   const messages: Message[] = [];
   for (const item of portableBranchPath(graph, branchId)) {
     const parsed = portableMessageSchema.safeParse(item);
-    if (parsed.success) messages.push(parsed.data);
+    if (!parsed.success) continue;
+    const { chatId: legacyId, id: directId, otherUser, disabled, isComment, ...rest } = parsed.data;
+    const id = directId ?? legacyId ?? "";
+    messages.push({
+      ...rest,
+      id,
+      otherUser: otherUser ?? false,
+      disabled: disabled ?? false,
+      isComment: isComment ?? false,
+    });
   }
   return messages;
 }
@@ -68,7 +81,7 @@ function collectStoredMessageIds(
 ): Set<string> {
   const storedMessageIds = new Set<string>();
   for (const message of parsePathMessages(graph, rootId)) {
-    if (message.chatId) storedMessageIds.add(message.chatId);
+    if (message.id) storedMessageIds.add(message.id);
   }
   return storedMessageIds;
 }
@@ -116,11 +129,11 @@ function collectBranchSuffix(
   suffix: Array<{ message: Message; id: string }>;
 } {
   const forkIndex = forkMessageId
-    ? path.findIndex((message) => message.chatId === forkMessageId)
+    ? path.findIndex((message) => message.id === forkMessageId)
     : -1;
   const suffix: Array<{ message: Message; id: string }> = [];
   for (const message of path.slice(forkIndex + 1)) {
-    const id = message.chatId;
+    const id = message.id;
     if (id && !storedMessageIds.has(id)) suffix.push({ message, id });
   }
   return { forkIndex, suffix };

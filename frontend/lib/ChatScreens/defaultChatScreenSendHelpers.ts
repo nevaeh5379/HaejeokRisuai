@@ -193,9 +193,13 @@ function buildEmptyInputMessage(
   if (lastMessage?.role === "user") return undefined;
   if (!options.useSayNothing) return undefined;
   return {
+    id: v4(),
     role: "user",
     data: "*says nothing*",
     name: options.connectionOpen ? options.activePersonaName : undefined,
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
 }
 
@@ -283,17 +287,25 @@ async function buildNonEmptyInputMessage(
   if (character && !isGroupCharacterLike(character)) {
     const data = await processCharacterInput(options, character, inputText);
     return {
+      id: v4(),
       role: "user",
       data,
       time: Date.now(),
       name: messageName,
+      otherUser: false,
+      disabled: false,
+      isComment: false,
     };
   }
   return {
+    id: v4(),
     role: "user",
     data: inputText,
     time: Date.now(),
     name: messageName,
+    otherUser: false,
+    disabled: false,
+    isComment: false,
   };
 }
 

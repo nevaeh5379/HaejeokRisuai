@@ -21,12 +21,14 @@ import { createLocalBackupExportMetadata } from "../../../../shared/backup/src/e
 import {
   attachPortableDatabaseBranchGraphs,
   loadPortableBranchGraphForExport,
+  type PortableBranchGraph,
 } from "../../../../shared/backup/src/format/portableBranches.ts";
 import { INLAY_BACKUP_PREFIX } from "../../../../shared/backup/src/container/entryPolicy.ts";
 import type { LocalBackupMode, LocalBackupProgress } from "../../../../shared/backup/src/protocol/api.ts";
 import type { LegacyBackupSqlRecord } from "../../../../shared/backup/src/format/legacyRecords.ts";
 import type {
   SqlChatBranchSummary,
+  SqlChatBranchGraphData,
   SqlChatBranchGraphPage,
 } from "../../../../shared/storage/src/sqlStorage.ts";
 import type { PresetFields } from "../../../../shared/protocol/domain/preset.ts";
@@ -36,7 +38,10 @@ import {
   type CharacterFields,
 } from "../../../../shared/protocol/domain/character.ts";
 import type { ChatFields } from "../../../../shared/protocol/domain/chat.ts";
-import type { RisuModule } from "../../../../shared/protocol/domain/database.ts";
+import type {
+  Message,
+  RisuModule,
+} from "../../../../shared/protocol/domain/database.ts";
 import type { AssetStorage } from "../serverTypes.ts";
 import type { StorageRuntime } from "../storage/storageRuntime.ts";
 import type { AssetStorageManager } from "../storage/assetStorage.ts";
@@ -277,6 +282,30 @@ async function assertServerBackupRevision(
 }
 
 /** Loads a portable database snapshot with full branch graphs. 전체 분기 그래프를 포함한 포터블 데이터베이스 스냅샷을 불러온다. */
+/**
+ * Converts a domain message into a portable legacy message carrying `chatId`.
+ * 도메인 메시지를 `chatId`를 가진 포터블 레거시 메시지로 변환한다.
+ */
+function toPortableBranchMessage(
+  message: Message,
+): Omit<Message, "id"> & { chatId: string } {
+  const { id, ...rest } = message;
+  return { ...rest, chatId: id };
+}
+
+/**
+ * Converts a SQL branch graph into the portable legacy branch graph shape.
+ * SQL 분기 그래프를 포터블 레거시 분기 그래프 형식으로 변환한다.
+ */
+function toPortableBranchGraph(
+  graph: SqlChatBranchGraphData,
+): PortableBranchGraph {
+  return {
+    ...graph,
+    messages: graph.messages.map((message) => toPortableBranchMessage(message)),
+  };
+}
+
 async function buildPortableServerDatabase(
   storageRuntime: StorageRuntime,
 ) {
@@ -288,15 +317,19 @@ async function buildPortableServerDatabase(
   return await attachPortableDatabaseBranchGraphs(
     loaded.database,
     async (chatId: string) => {
-      const graph = await storageRuntime.getStorage().branch.graph(chatId);
+      const graph = toPortableBranchGraph(
+        await storageRuntime.getStorage().branch.graph(chatId),
+      );
       if (graph.branches.length <= 1) return graph;
       return loadPortableBranchGraphForExport(
         chatId,
         () => Promise.resolve(graph),
-        (id: string, branchId: string) =>
-          storageRuntime
+        async (id: string, branchId: string) => {
+          const messages = await storageRuntime
             .getStorage()
-            .branch.messages(id, branchId, { mode: "full" }),
+            .branch.messages(id, branchId, { mode: "full" });
+          return messages.map((message) => toPortableBranchMessage(message));
+        },
       );
     },
   );
@@ -449,10 +482,10 @@ interface BranchPageState {
   activeBranchId: string | undefined;
 }
 
-/** Strips the routing chatId from a branch message payload. 분기 메시지 페이로드에서 라우팅 chatId를 제거한다. */
+/** Strips identity fields from a branch message payload. 분기 메시지 페이로드에서 식별자 필드를 제거한다. */
 function branchMessageData(message: object): unknown {
   const entries = Object.entries(message).filter(
-    ([key]) => key !== "chatId",
+    ([key]) => key !== "id" && key !== "chatId",
   );
   return Object.fromEntries(entries);
 }
@@ -465,7 +498,7 @@ async function emitPageMessages(
 ) {
   const links = new Map(page.links.map((link) => [link.messageId, link]));
   for (const message of page.messages) {
-    const messageId = message.chatId;
+    const messageId = message.id;
     const link = messageId ? links.get(messageId) : null;
     if (!messageId || !link || !Number.isSafeInteger(link.position)) {
       throw new Error(

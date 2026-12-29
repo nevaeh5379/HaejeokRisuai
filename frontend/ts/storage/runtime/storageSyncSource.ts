@@ -286,7 +286,7 @@ function* yieldPageMessages(
 ): Generator<StorageSyncSqlRecord> {
   const links = linkByMessageId(page.links);
   for (const message of page.messages) {
-    const id = message.chatId;
+    const id = message.id;
     if (!id) {
       throw new Error(
         `Storage sync encountered a message without an id in chat ${chatId}.`,

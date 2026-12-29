@@ -113,13 +113,13 @@ export function createSqlMessageMutations(
 ): Pick<ISqlStorage["message"], "save" | "delete"> {
   return {
     save: (chatId, message) => {
-      if (!message.chatId) throw new Error("Message ID is required");
+      if (!message.id) throw new Error("Message ID is required");
       const commit = createEmptySqlCommit(
         storage.getRevision(),
         "message:save",
       );
       commit.messages.push({
-        id: message.chatId,
+        id: message.id,
         chatId,
         position: message.position,
         data: message,

@@ -17,8 +17,12 @@ const makeChat = (id = "chat-1"): ChatFields => ({
 
 const makeMessages = (texts: string[]): Message[] =>
   texts.map((data, index) => ({
+    id: `msg-${index}`,
     role: index % 2 === 0 ? "user" : "char",
     data,
+    disabled: false,
+    otherUser: false,
+    isComment: false,
   }));
 
 describe("CBS {{lastmessageid}} and active chat room resolution", () => {

@@ -597,7 +597,7 @@ async function loadInitialAnswer(
     throw new Error(`Illustration character not found: ${target.characterId}`);
   }
   const message = resolved.chat.message.find(
-    (entry) => entry.chatId === target.messageId,
+    (entry) => entry.id === target.messageId,
   );
   if (!message) {
     throw new Error(`Illustration message not found: ${target.messageId}`);
@@ -616,7 +616,7 @@ async function refreshAnswerAfterRead(
     .catch(() => null);
   const refreshedChat = (await resolveTarget(target))?.chat;
   const targetMessage = refreshedChat?.message.find(
-    (entry) => entry.chatId === target.messageId,
+    (entry) => entry.id === target.messageId,
   );
   if (
     !storedChat ||
@@ -708,7 +708,7 @@ async function locateActionSlot(
 ): Promise<LocatedIllustration | null> {
   const resolved = await resolveTarget(target);
   const message = resolved?.chat.message.find(
-    (entry) => entry.chatId === target.messageId,
+    (entry) => entry.id === target.messageId,
   );
   const item = message?.illustrations?.find(
     (entry) => entry.id === target.illustrationId,
@@ -825,7 +825,7 @@ export async function queryServerIllustration(
       // Re-resolve after the request: SSE hydration may have replaced the message.
       const resolved = await resolveTarget(target);
       const resident = resolved?.chat.message.find(
-        (message) => message.chatId === target.messageId,
+        (message) => message.id === target.messageId,
       );
       if (resident && resolved) {
         applyIllustrationProgress(

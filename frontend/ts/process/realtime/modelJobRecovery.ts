@@ -467,7 +467,7 @@ function findRecoveredMessage(
 ): Message | undefined {
   for (const message of messages) {
     if (
-      message.chatId === generationId ||
+      message.id === generationId ||
       message.generationInfo?.generationId === generationId
     ) {
       return message;
@@ -491,14 +491,17 @@ function createRecoveredMessage(
   text: string,
 ): Message {
   const message: Message = {
+    id: generationId,
     role: "char",
     data: text,
     time: Date.now(),
-    chatId: generationId,
     generationInfo: {
       generationId,
       model: job.model ?? undefined,
     },
+    disabled: false,
+    otherUser: false,
+    isComment: false,
   };
   if (job.speakerId) message.saying = job.speakerId;
   return message;

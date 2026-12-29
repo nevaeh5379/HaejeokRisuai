@@ -148,9 +148,12 @@ async function seedConversation(
     messages.push(text);
     await storage.message.save(chatHandle.id, {
       position: i,
-      chatId: `msg-${i}`,
+      id: `msg-${i}`,
       role: i % 2 === 0 ? "user" : "char",
       data: text,
+      disabled: false,
+      otherUser: false,
+      isComment: false,
     });
   }
 

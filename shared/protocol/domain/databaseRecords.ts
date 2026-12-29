@@ -102,18 +102,18 @@ export type ChatFolder = {
 }
 
 export type Message = {
+  id: string;
   illustrations?: Illustration[];
   role: "user" | "char";
   data: string;
   saying?: string;
-  chatId?: string;
   time?: number;
   generationInfo?: MessageGenerationInfo;
   promptInfo?: MessagePresetInfo;
   name?: string;
-  otherUser?: boolean;
-  disabled?: false | true | "allBefore";
-  isComment?: boolean;
+  otherUser: boolean;
+  disabled: false | true | "allBefore";
+  isComment: boolean;
 }
 
 export type MessageGenerationInfo = {

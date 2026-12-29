@@ -145,8 +145,12 @@ export const pluginMetadataSchema = z.looseObject({
 
 /** Message payload stored inside chat or branch records. */
 export const messageSchema = z.looseObject({
+  id: z.string(),
   role: z.enum(["user", "char"]),
   data: z.string(),
+  otherUser: z.boolean(),
+  disabled: z.union([z.boolean(), z.literal("allBefore")]),
+  isComment: z.boolean(),
 });
 
 const authorNoteRecordSchema = z.looseObject({

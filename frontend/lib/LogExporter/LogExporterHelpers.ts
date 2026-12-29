@@ -52,18 +52,27 @@ const generationInfoSchema = z.object({
     .optional(),
 });
 
-const rawMessageSchema = z.object({
-  role: z.enum(["user", "char"]),
-  data: z.string(),
-  saying: z.string().optional(),
-  chatId: z.string().optional(),
-  time: z.number().optional(),
-  generationInfo: generationInfoSchema.optional(),
-  name: z.string().optional(),
-  otherUser: z.boolean().optional(),
-  disabled: z.union([z.boolean(), z.literal("allBefore")]).optional(),
-  isComment: z.boolean().optional(),
-});
+const rawMessageSchema = z
+  .object({
+    id: z.string().optional(),
+    role: z.enum(["user", "char"]),
+    data: z.string(),
+    saying: z.string().optional(),
+    chatId: z.string().optional(),
+    time: z.number().optional(),
+    generationInfo: generationInfoSchema.optional(),
+    name: z.string().optional(),
+    otherUser: z.boolean().optional(),
+    disabled: z.union([z.boolean(), z.literal("allBefore")]).optional(),
+    isComment: z.boolean().optional(),
+  })
+  .transform(({ chatId, id, otherUser, disabled, isComment, ...rest }) => ({
+    ...rest,
+    id: id ?? chatId ?? "",
+    otherUser: otherUser ?? false,
+    disabled: disabled ?? false,
+    isComment: isComment ?? false,
+  }));
 
 const logMessageBackupSchema = z.object({
   key: z.string(),

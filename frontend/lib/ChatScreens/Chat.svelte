@@ -537,7 +537,7 @@
   }
 
   let isBookmarked = $derived(
-    hasBookmarkId(activeChatSession?.bookmarks, sourceMessage?.chatId),
+    hasBookmarkId(activeChatSession?.bookmarks, sourceMessage?.id),
   );
 
   /**
@@ -721,7 +721,7 @@
 <div
   class="flex max-w-full justify-center risu-chat items-center"
   data-chat-index={idx}
-  data-chat-id={sourceMessage?.chatId ?? ""}
+  data-chat-id={sourceMessage?.id ?? ""}
   style:border-top={isLastMemory
     ? `${appSettings.memoryLimitThickness}px solid rgba(98, 114, 164, 0.7)`
     : ""}

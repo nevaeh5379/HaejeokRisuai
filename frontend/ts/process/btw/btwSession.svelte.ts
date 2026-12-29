@@ -383,7 +383,7 @@ function createSyntheticChat(
   synthetic.activeBtwSessionId = undefined;
   const base = parent.message.slice(0, session.baseMessageCount);
   const sideMessages = session.messages.filter(
-    (message) => message.chatId !== pendingAssistantId,
+    (message) => message.id !== pendingAssistantId,
   );
   synthetic.message = safeStructuredClone([...base, ...sideMessages]);
   synthetic.messagesFullyLoaded = true;
@@ -689,16 +689,22 @@ function pushBtwUserTurn(
 ): BtwTurn {
   const assistantId = v4();
   const userMessage: Message = {
+    id: v4(),
     role: "user",
     data: text,
     time: Date.now(),
-    chatId: v4(),
+    disabled: false,
+    otherUser: false,
+    isComment: false,
   };
   const assistantDraft: Message = {
+    id: assistantId,
     role: "char",
     data: "",
     time: Date.now(),
-    chatId: assistantId,
+    disabled: false,
+    otherUser: false,
+    isComment: false,
   };
   if (session.messages.length === 0 && session.name.startsWith("BTW ")) {
     session.name = text.replace(/\s+/g, " ").slice(0, 48);

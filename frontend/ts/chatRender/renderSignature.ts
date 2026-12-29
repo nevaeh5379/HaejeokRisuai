@@ -8,10 +8,10 @@ import type { LoadWindow, RenderSignature } from "./types";
  *
  * @param message - Message object. 메시지 객체.
  * @param index - Zero-based index within the visible messages array. 표시 메시지 배열 내 0 기반 인덱스.
- * @returns Stable key preferring `message.chatId`. `message.chatId`를 우선 사용하는 안정 키.
+ * @returns Stable key preferring `message.id`. `message.id`를 우선 사용하는 안정 키.
  */
 export function messageRenderKey(message: Message, index: number): string {
-  return message.chatId ? `message:${message.chatId}` : `index:${index}`;
+  return message.id ? `message:${message.id}` : `index:${index}`;
 }
 
 /**

@@ -200,9 +200,12 @@ async function verifyMessageEvictsChatLastDate(
     expect(getRpcCount()).toBe(1);
 
     await cached.message.save(chat.id, {
+      id: "msg-date-1",
       role: "user",
       data: "Ping",
-      chatId: "msg-date-1",
+      disabled: false,
+      otherUser: false,
+      isComment: false,
       position: 0,
     });
     resetRpcCount();

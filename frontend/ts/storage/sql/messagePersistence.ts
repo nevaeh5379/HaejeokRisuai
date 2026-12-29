@@ -49,10 +49,10 @@ export async function persistNewChatsMessages(
     const usedIds = new Set<string>();
     for (let position = 0; position < messages.length; position++) {
       const message = messages[position];
-      let messageId = message.chatId;
+      let messageId = message.id;
       if (!messageId || usedIds.has(messageId)) {
         messageId = generateUniqueMessageId(usedIds);
-        message.chatId = messageId;
+        message.id = messageId;
       }
       usedIds.add(messageId);
       await storage.message.save(chatId, { ...message, position });
@@ -70,13 +70,13 @@ export async function saveChatMessage(
   chatId: string,
   message: Message,
 ): Promise<void> {
-  message.chatId ||= uuidv4();
+  message.id ||= uuidv4();
   let position: number;
 
   try {
     const storage = await getSqlStorage();
     const existing = await storage.message.list(chatId, { mode: "full" });
-    const idx = existing.findIndex((m) => m.chatId === message.chatId);
+    const idx = existing.findIndex((m) => m.id === message.id);
     position = idx >= 0 ? idx : existing.length;
   } catch {
     position = 0;
@@ -100,7 +100,7 @@ export async function saveChatMessage(
 function collectCurrentMessageIds(msgs: Message[]): Set<string> {
   const currentIds = new Set<string>();
   for (const message of msgs) {
-    const id = (message.chatId ||= uuidv4());
+    const id = (message.id ||= uuidv4());
     currentIds.add(id);
   }
   return currentIds;
@@ -119,7 +119,7 @@ function messageTextMatches(stored: Message, desired: Message): boolean {
     stored.role === desired.role &&
     stored.data === desired.data &&
     stored.saying === desired.saying &&
-    stored.chatId === desired.chatId &&
+    stored.id === desired.id &&
     stored.time === desired.time &&
     stored.name === desired.name
   );
@@ -185,9 +185,9 @@ function existingItemCovered(
   currentIds: Set<string>,
 ): boolean {
   return (
-    typeof item.chatId === "string" &&
-    item.chatId.length > 0 &&
-    currentIds.has(item.chatId)
+    typeof item.id === "string" &&
+    item.id.length > 0 &&
+    currentIds.has(item.id)
   );
 }
 
@@ -202,7 +202,7 @@ function buildPositionById(
     existing.every((item) => existingItemCovered(item, currentIds));
   const source = coversExisting ? msgs : existing;
   for (let index = 0; index < source.length; index++) {
-    const id = source[index].chatId;
+    const id = source[index].id;
     if (id) positionById.set(id, index);
   }
   return positionById;
@@ -215,8 +215,8 @@ function buildMessageUpserts(
 ): Array<{ id: string; message: Message; position: number }> {
   let nextPosition = existingLength;
   return msgs.map((message) => {
-    const id = message.chatId ?? uuidv4();
-    message.chatId = id;
+    const id = message.id || uuidv4();
+    message.id = id;
     let position = positionById.get(id);
     if (position === undefined) {
       position = nextPosition++;
@@ -244,54 +244,51 @@ export async function commitChatMessages(
   previousMessageIds: string[] = [],
   requireDurable = false,
 ): Promise<boolean> {
+  void requireDurable;
   const startedAt = performance.now();
   const currentIds = collectCurrentMessageIds(msgs);
-  try {
-    const storage = await getSqlStorage();
-    const existing = await storage.message.list(chatId, { mode: "full" });
-    const removedIds = previousMessageIds.filter((id) => !currentIds.has(id));
-    if (removedIds.length === 0 && messageListsEqual(existing, msgs)) {
-      logger.debug(
-        "commitChatMessages skipped unchanged: {chatId} messages={count} ms={ms}",
-        {
-          chatId,
-          count: msgs.length,
-          ms: Math.round(performance.now() - startedAt),
-        },
-      );
-      return false;
-    }
-
-    const positionById = buildPositionById(msgs, existing, currentIds);
-    const upserts = buildMessageUpserts(msgs, positionById, existing.length);
-    const commit = createEmptySqlCommit(storage.getRevision());
-    for (const { id, message, position } of upserts) {
-      commit.messages.push({
-        id,
-        chatId,
-        position,
-        data: { ...message, position },
-      });
-    }
-    if (removedIds.length > 0) {
-      commit.messageDeletes = [{ chatId, ids: removedIds }];
-    }
-    await commitSqlChanges(storage, commit);
+  const storage = await getSqlStorage();
+  const existing = await storage.message.list(chatId, { mode: "full" });
+  const removedIds = previousMessageIds.filter((id) => !currentIds.has(id));
+  if (removedIds.length === 0 && messageListsEqual(existing, msgs)) {
     logger.debug(
-      "commitChatMessages committed: {chatId} upserts={upserts} removed={removed} total={total} existing={existing} ms={ms}",
+      "commitChatMessages skipped unchanged: {chatId} messages={count} ms={ms}",
       {
         chatId,
-        upserts: upserts.length,
-        removed: removedIds.length,
-        total: msgs.length,
-        existing: existing.length,
+        count: msgs.length,
         ms: Math.round(performance.now() - startedAt),
       },
     );
-    return true;
-  } catch (error) {
-    throw error;
+    return false;
   }
+
+  const positionById = buildPositionById(msgs, existing, currentIds);
+  const upserts = buildMessageUpserts(msgs, positionById, existing.length);
+  const commit = createEmptySqlCommit(storage.getRevision());
+  for (const { id, message, position } of upserts) {
+    commit.messages.push({
+      id,
+      chatId,
+      position,
+      data: { ...message, position },
+    });
+  }
+  if (removedIds.length > 0) {
+    commit.messageDeletes = [{ chatId, ids: removedIds }];
+  }
+  await commitSqlChanges(storage, commit);
+  logger.debug(
+    "commitChatMessages committed: {chatId} upserts={upserts} removed={removed} total={total} existing={existing} ms={ms}",
+    {
+      chatId,
+      upserts: upserts.length,
+      removed: removedIds.length,
+      total: msgs.length,
+      existing: existing.length,
+      ms: Math.round(performance.now() - startedAt),
+    },
+  );
+  return true;
 }
 
 /**
@@ -305,7 +302,7 @@ export function snapshotTriggeredMessages(
 ): Map<string, string> {
   const snapshot = new Map<string, string>();
   for (const message of msgs) {
-    if (message.chatId) snapshot.set(message.chatId, message.data);
+    if (message.id) snapshot.set(message.id, message.data);
   }
   return snapshot;
 }
@@ -326,11 +323,11 @@ export async function commitTriggeredMessages(
 ): Promise<void> {
   const changed = msgs.filter(
     (message) =>
-      !message.chatId ||
-      !snapshot.has(message.chatId) ||
-      message.data !== snapshot.get(message.chatId),
+      !message.id ||
+      !snapshot.has(message.id) ||
+      message.data !== snapshot.get(message.id),
   );
-  const currentIds = new Set(msgs.map((message) => message.chatId));
+  const currentIds = new Set(msgs.map((message) => message.id));
   const removedIds = [...snapshot.keys()].filter((id) => !currentIds.has(id));
   if (changed.length === 0 && removedIds.length === 0) return;
 

@@ -62,15 +62,37 @@ function normalizeImportedLoreBooks(raw: JsonValue): loreBook[] {
   return parseLoreBookArray(raw) ?? [];
 }
 
+/**
+ * Reads a message identifier from an imported JSON object, accepting `id` or legacy `chatId`.
+ * 가져온 JSON 객체에서 `id` 또는 기존 `chatId`를 읽어 메시지 식별자를 반환함.
+ *
+ * @param entry - Imported message JSON object. 가져온 메시지 JSON 객체.
+ * @returns Message identifier, or a fresh UUID when absent. 메시지 식별자(없으면 새 UUID).
+ */
+function readImportedMessageId(entry: JsonObject): string {
+  if (typeof entry.id === "string") return entry.id;
+  if (typeof entry.chatId === "string") return entry.chatId;
+  return v4();
+}
+
 function toImportedMessage(entry: JsonObject): Message {
   const role = entry.role === "user" ? "user" : "char";
   const data = typeof entry.data === "string" ? entry.data : "";
+  const id = readImportedMessageId(entry);
+  const disabled =
+    entry.disabled === true || entry.disabled === "allBefore"
+      ? entry.disabled
+      : false;
   return {
+    id,
     role,
     data,
     saying: typeof entry.saying === "string" ? entry.saying : undefined,
-    chatId: typeof entry.chatId === "string" ? entry.chatId : v4(),
     time: typeof entry.time === "number" ? entry.time : undefined,
+    name: typeof entry.name === "string" ? entry.name : undefined,
+    disabled,
+    otherUser: entry.otherUser === true,
+    isComment: entry.isComment === true,
   };
 }
 
@@ -125,9 +147,12 @@ async function parseJsonlMessages(
     const parsed = parseJsonObject(parsedValue);
     if (parsed && typeof parsed.mes === "string" && !isFirst) {
       messages.push({
+        id: v4(),
         role: parsed.is_user ? "user" : "char",
         data: await formatTavernChat(parsed.mes, charName),
-        chatId: v4(),
+        disabled: false,
+        otherUser: false,
+        isComment: false,
       });
     }
     isFirst = false;
@@ -352,7 +377,7 @@ export async function duplicateChat(
 
   const clonedMessages: Message[] = sourceMessages.map((msg) => ({
     ...safeStructuredClone(msg),
-    chatId: v4(),
+    id: v4(),
   }));
   await persistNewChatMessages(item.chaId, created.id, clonedMessages);
 

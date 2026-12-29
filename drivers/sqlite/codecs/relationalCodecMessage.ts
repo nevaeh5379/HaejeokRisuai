@@ -61,6 +61,8 @@ export type MessageSplitResult = Omit<MessageSplit, "core"> & {
 };
 
 const CONSUMED_KEYS = [
+  "id",
+  "chatId",
   "role",
   "data",
   "saying",
@@ -298,19 +300,20 @@ function applySimpleColumns(message: JsonObject, row: StoredMessageRow): void {
   }
   if (row.sent_time !== null) message.time = Number(row.sent_time);
   if (row.sender_name !== null) message.name = jsonValue(row.sender_name);
-  if (row.other_user !== null) message.otherUser = jsonValue(row.other_user);
-  if (row.is_comment !== null) message.isComment = jsonValue(row.is_comment);
+  message.otherUser =
+    row.other_user !== null ? jsonValue(row.other_user) : false;
+  message.isComment =
+    row.is_comment !== null ? jsonValue(row.is_comment) : false;
 }
 
 function applyDisabledScope(message: JsonObject, row: StoredMessageRow): void {
   const scope = row.disabled_scope;
-  if (scope === null) return;
-  if (scope === "false") {
-    message.disabled = false;
-  } else if (scope === "true") {
+  if (scope === "true") {
     message.disabled = true;
-  } else {
+  } else if (scope === "allBefore") {
     message.disabled = "allBefore";
+  } else {
+    message.disabled = false;
   }
 }
 
@@ -397,6 +400,7 @@ export function rebuildMessage(
     parsedRelated.promptItems,
   );
   applyAttributes(message, parsedRelated.attributes);
-  message.chatId = jsonValue(parsedRow.id);
+  delete message.chatId;
+  message.id = jsonValue(parsedRow.id);
   return message;
 }

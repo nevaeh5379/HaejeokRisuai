@@ -5,10 +5,12 @@ import { alertProgress as showProgressAlert } from "../../../gui/alert";
 import { isTauri } from "src/ts/core/platform";
 import { NodeStorage } from "../../../storage/files/nodeStorage";
 import { createLocalBackupExportMetadata } from "@risuai/backup-core/export/plan";
+import type { Message } from "@risuai/protocol/domain/database.ts";
 import type { Database } from "@risuai/protocol/domain/legacy/database.ts";
 import {
   attachPortableDatabaseBranchGraphs,
   loadPortableBranchGraphForExport,
+  type PortableBranchGraph,
 } from "@risuai/backup-core/format/portableBranches";
 import { ensureAllDomains } from "../../../storage/database/domainRegistry.svelte";
 import {
@@ -126,6 +128,20 @@ async function loadFullSqlBackupSnapshot(
   return loaded.database;
 }
 
+/**
+ * Maps a domain {@link Message} to the portable backup wire shape (`chatId` instead of `id`).
+ * 도메인 {@link Message}를 이식 가능한 백업 포맷(`id` 대신 `chatId`)으로 변환함.
+ *
+ * @param message - Domain message record. 도메인 메시지 레코드.
+ * @returns Portable message carrying `chatId`. `chatId`를 포함한 이식용 메시지.
+ */
+function toPortableBranchMessage(
+  message: Message,
+): Omit<Message, "id"> & { chatId: string } {
+  const { id, ...rest } = message;
+  return { ...rest, chatId: id };
+}
+
 export async function createBackupDatabaseSnapshot(
   onProgress?: (msg: string) => void,
 ): Promise<Database> {
@@ -137,12 +153,20 @@ export async function createBackupDatabaseSnapshot(
   const branchStorage = await getSqlStorage();
   return await attachPortableDatabaseBranchGraphs(normalized, async (chatId) => {
     const graph = await branchStorage.branch.graph(chatId);
-    if (graph.branches.length <= 1) return graph;
+    const portableGraph: PortableBranchGraph = {
+      ...graph,
+      messages: graph.messages.map(toPortableBranchMessage),
+    };
+    if (portableGraph.branches.length <= 1) return portableGraph;
     return loadPortableBranchGraphForExport(
       chatId,
-      () => Promise.resolve(graph),
-      (id, branchId) =>
-        branchStorage.branch.messages(id, branchId, { mode: "full" }),
+      () => Promise.resolve(portableGraph),
+      async (id, branchId) => {
+        const messages = await branchStorage.branch.messages(id, branchId, {
+          mode: "full",
+        });
+        return messages.map(toPortableBranchMessage);
+      },
     );
   });
 }

@@ -25,7 +25,7 @@ export function getChatBranchesFromPersistentGraph(
 ): ChatBranchGraph {
   const messageById = new Map<string, Message>();
   for (const message of snapshot.messages) {
-    if (message.chatId) messageById.set(message.chatId, message);
+    if (message.id) messageById.set(message.id, message);
   }
   const parentById = new Map(
     snapshot.links.map((link) => [link.messageId, link.parentMessageId]),

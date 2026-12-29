@@ -57,7 +57,7 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
 
 export function findMessageIndexByChatId(chat: Chat, chatId?: string) {
   if (!chatId) return -1;
-  return chat.message.findIndex((message) => message.chatId === chatId);
+  return chat.message.findIndex((message) => message.id === chatId);
 }
 
 export async function runChatOutputListeners(

@@ -1,3 +1,4 @@
+import { v4 } from "uuid";
 import { getLogger } from "@logtape/logtape";
 import type { ScriptingApiDefinition } from "../../types";
 
@@ -37,8 +38,12 @@ export const insertChatApi: ScriptingApiDefinition = {
 
       const roleData: "user" | "char" = role === "user" ? "user" : "char";
       ctx.state.chat.message.splice(index, 0, {
+        id: v4(),
         role: roleData,
         data: value,
+        disabled: false,
+        otherUser: false,
+        isComment: false,
       });
       ctx.state.messagesMutated = true;
     };

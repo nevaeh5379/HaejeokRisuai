@@ -134,7 +134,7 @@
               </span>
               <span class="text-green-500">ID</span>
               <span class="text-green-500 justify-self-end">
-                {genMsg?.chatId ?? "None"}
+                {genMsg?.id ?? "None"}
               </span>
               <span class="text-red-500">GenID</span>
               <span class="text-red-500 justify-self-end">

@@ -5,7 +5,10 @@ import {
   canUpdateIllustration,
   type IllustrationRecord,
 } from "@risuai/protocol/src/illustrationRunner.ts";
-import type { IllustrationTarget } from "@risuai/protocol/src/illustration.ts";
+import type {
+  IllustrationMessage,
+  IllustrationTarget,
+} from "@risuai/protocol/src/illustration.ts";
 import { loadChatDataForTarget } from "../coldstorage/coldstorage.svelte";
 import { mutateSqlMessage } from "../../storage/sql/sqlCommitCoordinator";
 import { sqlMessageData } from "../../storage/sql/sqlCommit";
@@ -91,7 +94,7 @@ export async function readTargetMessage(
       before,
       TARGET_MESSAGE_PAGE_SIZE,
     );
-    const found = page.messages.find((entry) => entry.chatId === target.messageId);
+    const found = page.messages.find((entry) => entry.id === target.messageId);
     if (found) {
       return { message: found, activeBranchId: chat.activeBranchId };
     }
@@ -154,7 +157,7 @@ function isUpdateInvalidated(validation: UpdateValidation): boolean {
   if (!latest || latest.chat.activeBranchId !== storedBranchId) return true;
   if (!resident) return false;
   const latestMessage = latest.chat.message.find(
-    (message) => message.chatId === target.messageId,
+    (message) => message.id === target.messageId,
   );
   return !latestMessage || latestMessage.data !== originalData;
 }
@@ -186,6 +189,28 @@ function buildUpdateOutcome(
   };
 }
 
+/**
+ * Normalizes a portable illustration message into a full domain {@link Message}.
+ * 플랫폼 공통 삽화 메시지를 완전한 도메인 {@link Message}로 정규화함.
+ *
+ * @param source - Illustration message record. 삽화 메시지 레코드.
+ * @param fallbackId - Identifier used when the record has no legacy chatId. 레코드에 기존 chatId가 없을 때 사용할 식별자.
+ * @returns Normalized domain message. 정규화된 도메인 메시지.
+ */
+function toDomainMessage(
+  source: IllustrationMessage,
+  fallbackId: string,
+): Message {
+  const { id, ...rest } = source;
+  return {
+    id: id ?? fallbackId,
+    disabled: false,
+    otherUser: false,
+    isComment: false,
+    ...rest,
+  };
+}
+
 async function prepareIllustrationUpdate(
   storage: SqlStorage,
   target: IllustrationTarget,
@@ -202,10 +227,10 @@ async function prepareIllustrationUpdate(
     return null;
   }
   const resident = resolved.chat.message.find(
-    (message) => message.chatId === target.messageId,
+    (message) => message.id === target.messageId,
   );
   const message: Message = safeStructuredClone(
-    resident ?? stored.message,
+    resident ?? toDomainMessage(stored.message, target.messageId),
   );
   const item = message.illustrations?.find(
     (illustration) => illustration.id === target.illustrationId,
@@ -242,7 +267,7 @@ async function mirrorUpdatedResident(
   result: IllustrationRecord & { originalData: string },
 ): Promise<void> {
   const resident = (await resolveTarget(target))?.chat.message.find(
-    (message) => message.chatId === target.messageId,
+    (message) => message.id === target.messageId,
   );
   if (!resident) return;
   const residentItem = resident.illustrations?.find(

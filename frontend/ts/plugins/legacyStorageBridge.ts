@@ -462,11 +462,11 @@ async function syncChatMessages(
   const existingMessages = current?.message ?? [];
   const nextIds = new Set<string>();
   for (const message of converted.message) {
-    if (message.chatId) nextIds.add(message.chatId);
+    if (message.id) nextIds.add(message.id);
   }
   for (const oldMsg of existingMessages) {
-    if (oldMsg.chatId && !nextIds.has(oldMsg.chatId)) {
-      await sql.message.delete(chatId, oldMsg.chatId);
+    if (oldMsg.id && !nextIds.has(oldMsg.id)) {
+      await sql.message.delete(chatId, oldMsg.id);
     }
   }
   for (let i = 0; i < converted.message.length; i++) {

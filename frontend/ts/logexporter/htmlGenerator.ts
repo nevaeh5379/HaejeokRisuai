@@ -186,22 +186,54 @@ function resolveMessageText(
   return base;
 }
 
+/**
+ * Converts one {@link LogMessageData} entry into a domain {@link Message}.
+ * 하나의 {@link LogMessageData} 항목을 도메인 {@link Message}로 변환함.
+ *
+ * @param m - Export log message entry. 내보내기 로그 메시지 항목.
+ * @param idx - Zero-based message index used as fallback id. 대체 id로 사용할 0 기반 메시지 인덱스.
+ * @param rules - Optional text replacement rules. 선택적 텍스트 치환 규칙.
+ * @returns Domain message ready for `Chats.svelte`. `Chats.svelte`에 전달할 도메인 메시지.
+ */
+function toExportMessage(
+  m: LogMessageData,
+  idx: number,
+  rules?: ReplacementRule[],
+): Message {
+  const data = resolveMessageText(m, rules);
+  const raw = m.rawMessage;
+  if (raw) {
+    return {
+      id: raw.id,
+      role: m.role,
+      data,
+      name: m.name,
+      time: m.time,
+      saying: raw.saying,
+      otherUser: raw.otherUser,
+      disabled: raw.disabled,
+      isComment: raw.isComment,
+      generationInfo: raw.generationInfo,
+    };
+  }
+  return {
+    id: `log-msg-${idx}`,
+    role: m.role,
+    data,
+    name: m.name,
+    time: m.time,
+    otherUser: false,
+    disabled: false,
+    isComment: false,
+  };
+}
+
 /** Converts LogExportData messages into Message[] array for Chats.svelte. */
 export function convertLogDataToMessages(
   data: LogExportData,
   rules?: ReplacementRule[],
 ): Message[] {
-  return data.messages.map((m, idx) => ({
-    role: m.role,
-    data: resolveMessageText(m, rules),
-    name: m.name,
-    time: m.time,
-    chatId: m.rawMessage?.chatId ?? `log-msg-${idx}`,
-    saying: m.rawMessage?.saying,
-    disabled: m.rawMessage?.disabled,
-    isComment: m.rawMessage?.isComment,
-    generationInfo: m.rawMessage?.generationInfo,
-  }));
+  return data.messages.map((m, idx) => toExportMessage(m, idx, rules));
 }
 
 /** Embeds one <img> src into a Base64 Data URL when possible. */

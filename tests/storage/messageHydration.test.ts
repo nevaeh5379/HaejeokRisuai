@@ -8,10 +8,13 @@ import {
 } from "./helpers/storageDrivers.ts";
 
 const HYDRATED_MESSAGE: Message & { position: number } = {
+  id: "msg-hydrated-1",
   role: "char",
   data: "Hello from the hydrated message.",
-  chatId: "msg-hydrated-1",
   time: 1_700_000_000_000,
+  disabled: false,
+  otherUser: false,
+  isComment: false,
   position: 0,
   generationInfo: {
     model: "gpt-4o",
@@ -40,6 +43,10 @@ const HYDRATED_MESSAGE: Message & { position: number } = {
 };
 
 function expectFullMessageMetadata(message: Message | undefined): void {
+  expect(message?.id).toBe(HYDRATED_MESSAGE.id);
+  expect(message?.disabled).toBe(false);
+  expect(message?.otherUser).toBe(false);
+  expect(message?.isComment).toBe(false);
   expect(message?.generationInfo).toEqual(HYDRATED_MESSAGE.generationInfo);
   expect(message?.promptInfo).toEqual(HYDRATED_MESSAGE.promptInfo);
 }
@@ -61,7 +68,7 @@ describeSqlStorage("ISqlStorage.message hydration", (driver) => {
 
       const graph = await storage.branch.graph(chat.id);
       const graphMessage = graph.messages.find(
-        (item) => item.chatId === HYDRATED_MESSAGE.chatId,
+        (item) => item.id === HYDRATED_MESSAGE.id,
       );
       expect(graphMessage?.generationInfo).toEqual(
         HYDRATED_MESSAGE.generationInfo,
@@ -75,9 +82,12 @@ describeSqlStorage("ISqlStorage.message hydration", (driver) => {
         (item) => item.id === chat.id,
       );
       const snapshotMessage = snapshotChat?.message.find(
-        (item) => item.chatId === HYDRATED_MESSAGE.chatId,
+        (item) => item.chatId === HYDRATED_MESSAGE.id,
       );
-      expectFullMessageMetadata(snapshotMessage);
+      expect(snapshotMessage?.generationInfo).toEqual(
+        HYDRATED_MESSAGE.generationInfo,
+      );
+      expect(snapshotMessage?.promptInfo).toEqual(HYDRATED_MESSAGE.promptInfo);
     }, "risuai-message-hydration-test-");
   });
 });
