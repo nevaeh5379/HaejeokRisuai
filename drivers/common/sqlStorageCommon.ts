@@ -20,6 +20,7 @@ import type {
   SyncOptions,
   SyncProgressCallback,
 } from "./relationalRows.ts";
+import type { StoredMessageRow } from "./rebuildMessage.ts";
 import { buildPluginMetadata } from "./domainSchemas.ts";
 import {
   createSqlStorageHelpers,
@@ -444,13 +445,18 @@ type RebuildChatRow = (
   messages: readonly PortableMessage[],
 ) => SqlRow;
 
-type RebuildMessageRow = (row: SqlRow, related: MessageRelatedRows) => Message;
+type SnapshotMessageRow = StoredMessageRow & { chat_id: string };
+
+type RebuildMessageRow = (
+  row: StoredMessageRow,
+  related: MessageRelatedRows,
+) => Message;
 
 interface RebuildDatabaseGraphOptions {
   database: SqlRow;
   characters: readonly SqlRow[];
   chats: readonly SqlRow[];
-  messages?: readonly SqlRow[];
+  messages?: readonly SnapshotMessageRow[];
   characterRelations: Record<string, SqlRowGroups>;
   chatRelations: Record<string, SqlRowGroups>;
   messageRelations?: MessageRowGroups | null;
@@ -462,7 +468,7 @@ interface RebuildDatabaseGraphOptions {
 
 /** Reassembles normalized relational rows into the application database graph. */
 function buildMessagesByChat(
-  messages: readonly SqlRow[],
+  messages: readonly SnapshotMessageRow[],
   messageRelations: MessageRowGroups | null,
   shallow: boolean,
   rebuildMessage: RebuildMessageRow,

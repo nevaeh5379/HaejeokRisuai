@@ -19,11 +19,22 @@ import type {
   MessagePromptToggleRow,
 } from "../../common/relationalRows.ts";
 import { rebuildMessage } from "../relationalCodec.ts";
-import type { JsonObject } from "../../../shared/protocol/json.ts";
+import type { StoredMessageRow } from "../../common/rebuildMessage.ts";
 import type { PostgresDatabase } from "../type.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
 
 type DbOrTrx = Kysely<PostgresDatabase> | Transaction<PostgresDatabase>;
+
+type BranchMessageRow = StoredMessageRow & {
+  chat_id: string;
+  position: number;
+  depth?: number;
+};
+
+type BranchGraphMessageRow = BranchMessageRow & {
+  parent_message_id: string | null;
+  origin_branch_id: string;
+};
 
 interface BranchRow {
   id: string;
@@ -398,7 +409,7 @@ async function loadMessageRelations(
 
 /** Rebuilds message rows with their loaded relation rows. 로드된 관계 행으로 메시지 행을 재구성한다. */
 function hydrateMessageRows(
-  messageRows: readonly JsonObject[],
+  messageRows: readonly BranchMessageRow[],
   relations: HydrationRelations,
 ): Message[] {
   const attrMap = groupRowsByMessage(relations.attributes);
@@ -422,7 +433,7 @@ function hydrateMessageRows(
 async function hydrateMessagesForChats(
   trx: DbOrTrx,
   chatIds: readonly string[],
-  messageRows: readonly JsonObject[],
+  messageRows: readonly BranchMessageRow[],
   mode: "full" | "generation" | "graph" = "full",
 ): Promise<Message[]> {
   const ids = messageRows.map((row) => String(row.id));
@@ -435,7 +446,7 @@ async function hydrateMessagesForChats(
 async function hydrateMessages(
   trx: DbOrTrx,
   chatId: string,
-  messageRows: readonly JsonObject[],
+  messageRows: readonly BranchMessageRow[],
   mode: "full" | "generation" | "graph" = "full",
 ): Promise<Message[]> {
   return hydrateMessagesForChats(trx, [chatId], messageRows, mode);
@@ -466,7 +477,7 @@ export async function loadActiveBranchMessagesMany(
 
   await ensureChatBranchGraphs(trx, uniqueIds);
 
-  const messagesResult = await sql<JsonObject>`
+  const messagesResult = await sql<BranchMessageRow>`
     WITH RECURSIVE branch_path(chat_id, message_id, depth) AS (
       SELECT active.chat_id, branches.head_message_id, 0
       FROM chat.active_branches active
@@ -558,7 +569,7 @@ export async function loadBranchPage(
     return { messages: [], offset, total, hasMore: offset > 0 };
   }
 
-  const messagesResult = await sql<JsonObject>`
+  const messagesResult = await sql<BranchMessageRow>`
     WITH RECURSIVE branch_path(message_id, depth) AS (
       SELECT head_message_id, 0 FROM chat.branches WHERE chat_id = ${chatId} AND id = ${branchId}
       UNION ALL
@@ -638,7 +649,7 @@ async function loadBranchRowsWithActive(trx: DbOrTrx, chatId: string) {
 }
 
 /** Link summaries for branch-linked message rows. 브랜치 연결 메시지 행의 링크 요약. */
-function mapBranchLinks(rows: readonly JsonObject[]) {
+function mapBranchLinks(rows: readonly BranchGraphMessageRow[]) {
   return rows.map((row) => ({
     messageId: String(row.id),
     position: Number(row.position) || 0,
@@ -663,7 +674,7 @@ export async function loadChatBranchGraph(
 
     const branchRows = await loadBranchRowsWithActive(trx, chatId);
 
-    const graphResult = await sql<JsonObject>`
+    const graphResult = await sql<BranchGraphMessageRow>`
       SELECT messages.*, links.parent_message_id, links.origin_branch_id
       FROM chat.message_branch_links links
       JOIN chat.messages messages
@@ -709,7 +720,7 @@ export async function loadChatBranchGraphPage(
       .executeTakeFirstOrThrow();
     const total = Number(countRow.total);
 
-    const rowsResult = await sql<JsonObject>`
+    const rowsResult = await sql<BranchGraphMessageRow>`
       SELECT messages.*, links.parent_message_id, links.origin_branch_id
       FROM chat.message_branch_links links
       JOIN chat.messages messages

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { messageRoleSchema } from "../../shared/protocol/domain/messageCodec.ts";
 import type { JsonObject } from "../../shared/protocol/json.ts";
 import { jsonValueSchema } from "./domainSchemas.ts";
 import { withProperty } from "./fieldProjection.ts";
@@ -331,6 +332,21 @@ export const chatMemoryRowSchema = z.object({
   chat_id: z.string(),
   memory_type: z.string(),
   payload: jsonValueSchema,
+});
+
+/** Schema of a `chat.messages` row decoded from a raw snapshot table. */
+export const messageRowSchema = z.object({
+  chat_id: z.string(),
+  id: z.string(),
+  role: messageRoleSchema,
+  content_binary: z.instanceof(Uint8Array).nullable().default(null),
+  content_text: z.string().nullable().default(null),
+  saying_character_id: z.string().nullable().default(null),
+  sent_time: z.union([z.number(), z.string()]).nullable().default(null),
+  sender_name: z.string().nullable().default(null),
+  other_user: z.boolean().nullable().default(null),
+  disabled_scope: z.enum(["false", "true", "allBefore"]).nullable().default(null),
+  is_comment: z.boolean().nullable().default(null),
 });
 
 /** Schema of a `chat.message_attributes` row. */

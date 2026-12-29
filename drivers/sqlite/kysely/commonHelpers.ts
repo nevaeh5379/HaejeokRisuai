@@ -10,6 +10,7 @@ import {
   parseJsonValue,
 } from "../../../shared/protocol/jsonValue.ts";
 import protocolSettings from "../../../shared/protocol/settings.ts";
+import type { StoredMessageRow } from "../../common/rebuildMessage.ts";
 import { buildPluginMetadata } from "../../common/domainSchemas.ts";
 import type {
   MessageAttributeRow,
@@ -236,13 +237,18 @@ type RebuildChatRow = (
   messages: readonly PortableMessage[],
 ) => SqlRow;
 
-type RebuildMessageRow = (row: SqlRow, related: MessageRelatedRows) => Message;
+type SnapshotMessageRow = StoredMessageRow & { chat_id: string };
+
+type RebuildMessageRow = (
+  row: StoredMessageRow,
+  related: MessageRelatedRows,
+) => Message;
 
 interface RebuildDatabaseGraphOptions {
   database: SqlRow;
   characters: readonly SqlRow[];
   chats: readonly SqlRow[];
-  messages?: readonly SqlRow[];
+  messages?: readonly SnapshotMessageRow[];
   characterRelations: Record<string, SqlRowGroups>;
   chatRelations: Record<string, SqlRowGroups>;
   messageRelations?: MessageRowGroups | null;
@@ -254,7 +260,7 @@ interface RebuildDatabaseGraphOptions {
 
 /** Collects rebuilt message rows grouped by `chat_id`. */
 function buildMessagesByChat(
-  messages: readonly SqlRow[],
+  messages: readonly SnapshotMessageRow[],
   messageRelations: MessageRowGroups | null,
   shallow: boolean,
   rebuildMessage: RebuildMessageRow,

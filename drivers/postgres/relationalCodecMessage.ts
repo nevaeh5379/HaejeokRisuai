@@ -12,8 +12,11 @@ import type {
   MessageSplit,
 } from "../common/relationalRows.ts";
 import type { JsonValue } from "../../shared/protocol/json.ts";
-import type { StoredMessageRelated } from "../common/messageRelationSchemas.ts";
-import { rebuildStoredMessage } from "../common/rebuildMessage.ts";
+import {
+  rebuildStoredMessage,
+  type StoredMessageRelated,
+  type StoredMessageRow,
+} from "../common/rebuildMessage.ts";
 import {
   containsNul,
   decodeJson,
@@ -257,7 +260,7 @@ export function splitMessage(row: MessageSplitInput): MessageSplitResult {
 
 /** Reassembles one message from its core row and relation rows. */
 export function rebuildMessage(
-  row: object,
+  row: StoredMessageRow,
   related: StoredMessageRelated = {},
 ): Message {
   return rebuildStoredMessage(row, related, {

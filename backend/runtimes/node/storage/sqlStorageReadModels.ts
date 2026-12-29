@@ -10,7 +10,7 @@
  */
 
 import { createHash } from "node:crypto";
-import type { JsonObject } from "../../../../shared/protocol/json.ts";
+import type { StoredMessageRow } from "../../../../drivers/common/rebuildMessage.ts";
 import type {
   AuditLogEntryRow,
   BotChatStatsRow,
@@ -353,10 +353,16 @@ function summarizeStorageSyncRow(
   };
 }
 
+type BranchGraphReadRow = StoredMessageRow & {
+  parent_message_id?: string | null;
+  origin_branch_id: string;
+  graph_generation_model?: string | null;
+};
+
 /** Builds the `loadChatBranchGraph` response from branch and link rows. */
 function buildChatBranchGraph(
   branchRows: readonly BranchRow[],
-  graphRows: readonly JsonObject[],
+  graphRows: readonly BranchGraphReadRow[],
 ) {
   const branches = branchRows.map(mapBranchRow);
   const messages = graphRows.map((row) => {

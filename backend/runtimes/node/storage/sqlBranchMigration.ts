@@ -20,7 +20,7 @@ import type {
   MessagePromptInfoRow,
 } from "../../../../drivers/common/relationalRows.ts";
 import { asRows } from "../../../../drivers/common/relationalRows.ts";
-import { messageAttributeRowSchema, messageGenerationRowSchema, messagePromptInfoRowSchema, messagePromptItemRowSchema, messagePromptToggleRowSchema } from "../../../../drivers/common/rowSchemas.ts";
+import { messageAttributeRowSchema, messageGenerationRowSchema, messagePromptInfoRowSchema, messagePromptItemRowSchema, messagePromptToggleRowSchema, messageRowSchema } from "../../../../drivers/common/rowSchemas.ts";
 import type { MessageSplit } from "../../../../drivers/common/relationalRows.ts";
 import { rebuildMessage, splitMessage } from "../../../../drivers/postgres/relationalCodec.ts";
 import {
@@ -297,7 +297,7 @@ export function rebuildLinearMessages(rows: {
   const promptItems = groupMessageRows(
     asRows(rows.promptItems, messagePromptItemRowSchema),
   );
-  return rows.messages.map((row) => {
+  return asRows(rows.messages, messageRowSchema).map((row) => {
     const key = `${row.chat_id}\0${row.id}`;
     return rebuildMessage(row, {
       attributes: attributes.get(key),

@@ -430,7 +430,7 @@ function rebuildSnapshotGraph(
     database,
     characters: sqlRows(charCore.characters),
     chats: sqlRows(chatCore.chats),
-    messages: sqlRows(messageRows.messages),
+    messages: messageRows.messages,
     characterRelations: createCharacterRelations({
       attributes: [...charCore.charAttributes],
       tags: [...charCore.charTags],

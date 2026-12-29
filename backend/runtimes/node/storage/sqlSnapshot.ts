@@ -22,7 +22,7 @@ import {
   rebuildPluginRecords,
 } from "../../../../drivers/common/sqlStorageCommon.ts";
 import { asRows, decodePresetData } from "../../../../drivers/common/relationalRows.ts";
-import { botPresetDataRowSchema, characterAttributeRowSchema, characterBiasRowSchema, characterChatFolderRowSchema, characterCoreRowSchema, characterEmotionRowSchema, characterGreetingRowSchema, characterGroupMemberRowSchema, characterLoreRowSchema, characterModuleRowSchema, characterScriptRowSchema, characterSdRowSchema, characterTagRowSchema, chatAttributeRowSchema, chatBookmarkRowSchema, chatLoreRowSchema, chatMemoryRowSchema, chatModuleRowSchema, chatScriptStateRowSchema, chatSuggestionRowSchema, messageAttributeRowSchema, messageGenerationRowSchema, messagePromptInfoRowSchema, messagePromptItemRowSchema, messagePromptToggleRowSchema, moduleRecordRowSchema, pluginRecordRowSchema, pluginScriptRowSchema, settingScalarRowSchema, settingValueRowSchema, sqlObjectRowSchema } from "../../../../drivers/common/rowSchemas.ts";
+import { botPresetDataRowSchema, characterAttributeRowSchema, characterBiasRowSchema, characterChatFolderRowSchema, characterCoreRowSchema, characterEmotionRowSchema, characterGreetingRowSchema, characterGroupMemberRowSchema, characterLoreRowSchema, characterModuleRowSchema, characterScriptRowSchema, characterSdRowSchema, characterTagRowSchema, chatAttributeRowSchema, chatBookmarkRowSchema, chatLoreRowSchema, chatMemoryRowSchema, chatModuleRowSchema, chatScriptStateRowSchema, chatSuggestionRowSchema, messageAttributeRowSchema, messageGenerationRowSchema, messagePromptInfoRowSchema, messagePromptItemRowSchema, messagePromptToggleRowSchema, messageRowSchema, moduleRecordRowSchema, pluginRecordRowSchema, pluginScriptRowSchema, settingScalarRowSchema, settingValueRowSchema, sqlObjectRowSchema } from "../../../../drivers/common/rowSchemas.ts";
 import {
   rebuildCharacter,
   rebuildMessage,
@@ -239,7 +239,7 @@ function applyGraphSection(database: SqlRow, read: SnapshotReader): void {
     database,
     characters: asRows(read("character.characters"), characterCoreRowSchema),
     chats: asRows(read("chat.chats"), sqlObjectRowSchema),
-    messages: asRows(read("chat.messages"), sqlObjectRowSchema),
+    messages: asRows(read("chat.messages"), messageRowSchema),
     characterRelations,
     chatRelations,
     messageRelations,
