@@ -24,9 +24,11 @@ import {
   loadActiveBranchMessageIds,
 } from "./branch.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
+import { typedKeys } from "./keys.ts";
 
-const MESSAGE_COLUMN_MAP: Partial<
-  Record<keyof MessageFields, readonly (keyof MessagesTable)[]>
+const MESSAGE_COLUMNS: Record<
+  keyof MessageFields,
+  readonly (keyof MessagesTable)[]
 > = {
   chatId: ["id"],
   role: ["role"],
@@ -37,6 +39,9 @@ const MESSAGE_COLUMN_MAP: Partial<
   otherUser: ["other_user"],
   disabled: ["disabled_scope"],
   isComment: ["is_comment"],
+  illustrations: [],
+  generationInfo: [],
+  promptInfo: [],
 };
 
 function planColumns(
@@ -44,7 +49,7 @@ function planColumns(
 ): (keyof MessagesTable)[] {
   const columns = new Set<keyof MessagesTable>(["id"]);
   for (const key of keys) {
-    for (const col of MESSAGE_COLUMN_MAP[key] ?? []) columns.add(col);
+    for (const col of MESSAGE_COLUMNS[key]) columns.add(col);
   }
   return [...columns];
 }
@@ -65,32 +70,46 @@ function readDisabled(
   return false;
 }
 
-function applyContentPatch(
-  core: Updateable<MessagesTable>,
-  data: string,
-): void {
-  if (data.includes("\0")) {
-    core.content_text = null;
-    core.content_binary = Buffer.from(data, "utf16le");
-  } else {
-    core.content_text = data;
-    core.content_binary = null;
-  }
+type MessageColumnPatchers = {
+  [K in keyof Omit<MessageFields, "chatId">]:
+    | ((value: MessageFields[K]) => Updateable<MessagesTable>)
+    | null;
+};
+
+const MESSAGE_COLUMN_PATCHERS: MessageColumnPatchers = {
+  role: (role) => ({ role }),
+  data: (data) =>
+    data.includes("\0")
+      ? { content_text: null, content_binary: Buffer.from(data, "utf16le") }
+      : { content_text: data, content_binary: null },
+  saying: (saying) => ({ saying_character_id: saying }),
+  time: (time) => ({ sent_time: time }),
+  name: (name) => ({ sender_name: name }),
+  otherUser: (otherUser) => ({ other_user: otherUser }),
+  disabled: (disabled) => ({ disabled_scope: encodeDisabled(disabled) }),
+  isComment: (isComment) => ({ is_comment: isComment }),
+  illustrations: null,
+  generationInfo: null,
+  promptInfo: null,
+};
+
+function patchColumnFor<K extends keyof Omit<MessageFields, "chatId">>(
+  key: K,
+  value: MessageFields[K],
+): Updateable<MessagesTable> | null {
+  const patcher = MESSAGE_COLUMN_PATCHERS[key];
+  return patcher ? patcher(value) : null;
 }
 
-function buildCoreWrite(patch: MessagePatch): Updateable<MessagesTable> {
-  const core: Updateable<MessagesTable> = {};
-  if (patch.role !== undefined) core.role = patch.role;
-  if (patch.data !== undefined) applyContentPatch(core, patch.data);
-  if (patch.saying !== undefined) core.saying_character_id = patch.saying;
-  if (patch.time !== undefined) core.sent_time = patch.time;
-  if (patch.name !== undefined) core.sender_name = patch.name;
-  if (patch.otherUser !== undefined) core.other_user = patch.otherUser;
-  if (patch.disabled !== undefined) {
-    core.disabled_scope = encodeDisabled(patch.disabled);
+function toMessageColumnUpdate(patch: MessagePatch): Updateable<MessagesTable> {
+  let columns: Updateable<MessagesTable> = {};
+  for (const key of typedKeys(patch)) {
+    const value = patch[key];
+    if (value === undefined) continue;
+    const next = patchColumnFor(key, value);
+    if (next) columns = { ...columns, ...next };
   }
-  if (patch.isComment !== undefined) core.is_comment = patch.isComment;
-  return core;
+  return columns;
 }
 
 function buildStageTimingInsert(timing: MessageGenerationInfo["stageTiming"]) {
@@ -518,11 +537,11 @@ export async function updateMessage(
     await lockStorageRevision(trx);
     const revision = await beginRevision(trx, "message:update");
     onRevision?.(revision);
-    const core = buildCoreWrite(patch);
-    if (Object.keys(core).length > 0) {
+    const columns = toMessageColumnUpdate(patch);
+    if (Object.keys(columns).length > 0) {
       await trx
         .updateTable("chat.messages")
-        .set(core)
+        .set(columns)
         .where("chat_id", "=", existing.chat_id)
         .where("id", "=", id)
         .execute();
