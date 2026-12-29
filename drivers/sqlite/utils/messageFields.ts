@@ -1,4 +1,4 @@
-import type { Kysely, Transaction } from "kysely";
+import type { Kysely, Selectable, Transaction, Updateable } from "kysely";
 import type {
   Message,
   MessageGenerationInfo,
@@ -8,17 +8,13 @@ import type {
   MessageFields,
   MessagePatch,
 } from "../../../shared/protocol/domain/message.ts";
-import {
-  buildMessageGenerationInsert,
-  buildMessageRelatedMaps,
-  encodeMessageDisabled,
-  indexMessageRowsById,
-  planMessageColumns,
-  projectOrderedMessages,
-  toMessageColumnUpdate,
-  type MessagePartialRow,
-  type MessageRelatedMaps,
-} from "../../common/messageFieldMapping.ts";
+import type {
+  MessageGenerationTable,
+  MessagePromptInfoTable,
+  MessagePromptTogglesTable,
+  MessagesTable,
+} from "../../../shared/protocol/tables/chat.ts";
+import { projectFields, withProperty } from "../../common/fieldProjection.ts";
 import { decodeJson } from "../codecs/relationalCodecCore.ts";
 import {
   decodeUtf16LeBytes,
@@ -32,6 +28,119 @@ import {
   loadActiveBranchMessageIds,
 } from "./branch.ts";
 import { beginRevision, lockStorageRevision } from "./revision.ts";
+import { typedKeys } from "./keys.ts";
+
+const MESSAGE_COLUMNS: Record<
+  keyof MessageFields,
+  readonly (keyof MessagesTable)[]
+> = {
+  chatId: ["id"],
+  role: ["role"],
+  data: ["content_text", "content_binary"],
+  saying: ["saying_character_id"],
+  time: ["sent_time"],
+  name: ["sender_name"],
+  otherUser: ["other_user"],
+  disabled: ["disabled_scope"],
+  isComment: ["is_comment"],
+  illustrations: [],
+  generationInfo: [],
+  promptInfo: [],
+};
+
+function planColumns(
+  keys: readonly (keyof MessageFields)[],
+): (keyof MessagesTable)[] {
+  const columns = new Set<keyof MessagesTable>(["id"]);
+  for (const key of keys) {
+    for (const col of MESSAGE_COLUMNS[key]) columns.add(col);
+  }
+  return [...columns];
+}
+
+function encodeDisabled(
+  disabled: Message["disabled"],
+): "false" | "true" | "allBefore" {
+  if (disabled === true) return "true";
+  if (disabled === "allBefore") return "allBefore";
+  return "false";
+}
+
+function readDisabled(
+  scope: Selectable<MessagesTable>["disabled_scope"] | undefined,
+): Message["disabled"] {
+  if (scope === "true") return true;
+  if (scope === "allBefore") return "allBefore";
+  return false;
+}
+
+type MessageColumnPatchers = {
+  [K in keyof Omit<MessageFields, "chatId">]:
+    | ((value: MessageFields[K]) => Updateable<MessagesTable>)
+    | null;
+};
+
+const MESSAGE_COLUMN_PATCHERS: MessageColumnPatchers = {
+  role: (role) => ({ role }),
+  data: (data) =>
+    data.includes("\0")
+      ? { content_text: null, content_binary: encodeUtf16LeBytes(data) }
+      : { content_text: data, content_binary: null },
+  saying: (saying) => ({ saying_character_id: saying }),
+  time: (time) => ({ sent_time: time }),
+  name: (name) => ({ sender_name: name }),
+  otherUser: (otherUser) => ({ other_user: otherUser }),
+  disabled: (disabled) => ({ disabled_scope: encodeDisabled(disabled) }),
+  isComment: (isComment) => ({ is_comment: isComment }),
+  illustrations: null,
+  generationInfo: null,
+  promptInfo: null,
+};
+
+function patchColumnFor<K extends keyof Omit<MessageFields, "chatId">>(
+  key: K,
+  value: MessageFields[K],
+): Updateable<MessagesTable> | null {
+  const patcher = MESSAGE_COLUMN_PATCHERS[key];
+  return patcher ? patcher(value) : null;
+}
+
+function toMessageColumnUpdate(patch: MessagePatch): Updateable<MessagesTable> {
+  let columns: Updateable<MessagesTable> = {};
+  for (const key of typedKeys(patch)) {
+    const value = patch[key];
+    if (value === undefined) continue;
+    const next = patchColumnFor(key, value);
+    if (next) columns = { ...columns, ...next };
+  }
+  return columns;
+}
+
+function buildStageTimingInsert(timing: MessageGenerationInfo["stageTiming"]) {
+  return {
+    stage1_time: timing?.stage1 ?? null,
+    stage2_time: timing?.stage2 ?? null,
+    stage3_time: timing?.stage3 ?? null,
+    stage4_time: timing?.stage4 ?? null,
+  };
+}
+
+function buildGenerationInsert(
+  chatId: string,
+  messageId: string,
+  info: MessageGenerationInfo,
+) {
+  return {
+    chat_id: chatId,
+    message_id: messageId,
+    model: info.model ?? null,
+    generation_id: info.generationId ?? null,
+    input_tokens: info.inputTokens ?? null,
+    output_tokens: info.outputTokens ?? null,
+    max_context: info.maxContext ?? null,
+    ...buildStageTimingInsert(info.stageTiming),
+  };
+}
 
 async function replaceGeneration(
   trx: Transaction<PostgresDatabase>,
@@ -47,7 +156,7 @@ async function replaceGeneration(
   if (Object.keys(info).length === 0) return;
   await trx
     .insertInto("chat.message_generation")
-    .values(buildMessageGenerationInsert(chatId, messageId, info))
+    .values(buildGenerationInsert(chatId, messageId, info))
     .execute();
 }
 
@@ -172,7 +281,7 @@ export async function createMessage(
         sent_time: created.time,
         sender_name: created.name,
         other_user: created.otherUser,
-        disabled_scope: encodeMessageDisabled(created.disabled),
+        disabled_scope: encodeDisabled(created.disabled),
         is_comment: created.isComment,
       })
       .execute();
@@ -228,6 +337,62 @@ export async function listMessageIds(
   );
 }
 
+function mapStageTiming(
+  row: Selectable<MessageGenerationTable>,
+): MessageGenerationInfo["stageTiming"] | undefined {
+  const timing: NonNullable<MessageGenerationInfo["stageTiming"]> = {};
+  if (row.stage1_time !== null) timing.stage1 = row.stage1_time;
+  if (row.stage2_time !== null) timing.stage2 = row.stage2_time;
+  if (row.stage3_time !== null) timing.stage3 = row.stage3_time;
+  if (row.stage4_time !== null) timing.stage4 = row.stage4_time;
+  return Object.keys(timing).length > 0 ? timing : undefined;
+}
+
+function mapGenerationRow(
+  row: Selectable<MessageGenerationTable> | undefined,
+): MessageGenerationInfo {
+  if (!row) return {};
+  const info: MessageGenerationInfo = {};
+  if (row.model !== null) info.model = row.model;
+  if (row.generation_id !== null) info.generationId = row.generation_id;
+  if (row.input_tokens !== null) info.inputTokens = row.input_tokens;
+  if (row.output_tokens !== null) info.outputTokens = row.output_tokens;
+  if (row.max_context !== null) info.maxContext = row.max_context;
+  const stageTiming = mapStageTiming(row);
+  if (stageTiming) info.stageTiming = stageTiming;
+  return info;
+}
+
+interface MessageRelatedMaps {
+  genById: Map<string, Selectable<MessageGenerationTable>>;
+  promptInfoById: Map<string, Selectable<MessagePromptInfoTable>>;
+  togglesById: Map<string, Selectable<MessagePromptTogglesTable>[]>;
+  itemsById: Map<string, ReturnType<typeof decodeJson>[]>;
+  illustrationsById: Map<string, ReturnType<typeof decodeJson>>;
+}
+
+function mapPromptRow(
+  id: string,
+  maps: MessageRelatedMaps,
+): MessagePresetInfo {
+  const infoRow = maps.promptInfoById.get(id);
+  if (!infoRow) return {};
+  let prompt: MessagePresetInfo = {};
+  if (infoRow.prompt_name !== null) prompt.promptName = infoRow.prompt_name;
+  const toggles = maps.togglesById.get(id);
+  if (toggles && toggles.length > 0) {
+    prompt.promptToggles = toggles.map((t) => ({
+      key: t.toggle_key,
+      value: t.toggle_value ?? "",
+    }));
+  }
+  const promptText = maps.itemsById.get(id);
+  if (promptText && promptText.length > 0) {
+    prompt = withProperty(prompt, "promptText", promptText);
+  }
+  return prompt;
+}
+
 async function loadPromptRows(
   db: Kysely<PostgresDatabase>,
   foundIds: string[],
@@ -235,23 +400,9 @@ async function loadPromptRows(
 ) {
   if (!needPrompt) return [[], [], []] as const;
   return Promise.all([
-    db
-      .selectFrom("chat.message_prompt_info")
-      .selectAll()
-      .where("message_id", "in", foundIds)
-      .execute(),
-    db
-      .selectFrom("chat.message_prompt_toggles")
-      .selectAll()
-      .where("message_id", "in", foundIds)
-      .orderBy("position", "asc")
-      .execute(),
-    db
-      .selectFrom("chat.message_prompt_items")
-      .selectAll()
-      .where("message_id", "in", foundIds)
-      .orderBy("position", "asc")
-      .execute(),
+    db.selectFrom("chat.message_prompt_info").selectAll().where("message_id", "in", foundIds).execute(),
+    db.selectFrom("chat.message_prompt_toggles").selectAll().where("message_id", "in", foundIds).orderBy("position", "asc").execute(),
+    db.selectFrom("chat.message_prompt_items").selectAll().where("message_id", "in", foundIds).orderBy("position", "asc").execute(),
   ]);
 }
 
@@ -260,33 +411,71 @@ async function loadRelatedMaps(
   foundIds: string[],
   keySet: Set<keyof MessageFields>,
 ): Promise<MessageRelatedMaps> {
-  const [genRows, [infoRows, toggleRows, itemRows], attrRows] =
-    await Promise.all([
-      keySet.has("generationInfo")
-        ? db
-            .selectFrom("chat.message_generation")
-            .selectAll()
-            .where("message_id", "in", foundIds)
-            .execute()
-        : Promise.resolve([]),
-      loadPromptRows(db, foundIds, keySet.has("promptInfo")),
-      keySet.has("illustrations")
-        ? db
-            .selectFrom("chat.message_attributes")
-            .select(["message_id", "value"])
-            .where("message_id", "in", foundIds)
-            .where("key", "=", "illustrations")
-            .execute()
-        : Promise.resolve([]),
-    ]);
-  return buildMessageRelatedMaps({
-    genRows,
-    infoRows,
-    toggleRows,
-    itemRows,
-    attrRows,
-    decodeJsonValue: decodeJson,
-  });
+  const [genRows, [infoRows, toggleRows, itemRows], attrRows] = await Promise.all([
+    keySet.has("generationInfo")
+      ? db.selectFrom("chat.message_generation").selectAll().where("message_id", "in", foundIds).execute()
+      : Promise.resolve([]),
+    loadPromptRows(db, foundIds, keySet.has("promptInfo")),
+    keySet.has("illustrations")
+      ? db.selectFrom("chat.message_attributes").select(["message_id", "value"]).where("message_id", "in", foundIds).where("key", "=", "illustrations").execute()
+      : Promise.resolve([]),
+  ]);
+  const togglesById = new Map<string, Selectable<MessagePromptTogglesTable>[]>();
+  for (const t of toggleRows) {
+    const list = togglesById.get(t.message_id) ?? [];
+    list.push(t);
+    togglesById.set(t.message_id, list);
+  }
+  const itemsById = new Map<string, ReturnType<typeof decodeJson>[]>();
+  for (const item of itemRows) {
+    const list = itemsById.get(item.message_id) ?? [];
+    list.push(decodeJson(item.payload));
+    itemsById.set(item.message_id, list);
+  }
+  return {
+    genById: new Map(genRows.map((r) => [r.message_id, r])),
+    promptInfoById: new Map(infoRows.map((r) => [r.message_id, r])),
+    togglesById,
+    itemsById,
+    illustrationsById: new Map(attrRows.map((r) => [r.message_id, decodeJson(r.value)])),
+  };
+}
+
+type MessagePartialRow = Omit<
+  Partial<Selectable<MessagesTable>>,
+  "content_binary"
+> & {
+  content_binary?: Uint8Array | null;
+};
+
+function buildMessageFields(
+  id: string,
+  row: MessagePartialRow,
+  maps: MessageRelatedMaps,
+): MessageFields {
+  const data =
+    row.content_binary instanceof Uint8Array
+      ? decodeUtf16LeBytes(row.content_binary)
+      : (row.content_text ?? "");
+  let full: MessageFields = {
+    chatId: id,
+    illustrations: [],
+    role: row.role ?? "user",
+    data,
+    saying: row.saying_character_id ?? "",
+    time: row.sent_time != null ? Number(row.sent_time) : 0,
+    generationInfo: mapGenerationRow(maps.genById.get(id)),
+    promptInfo: mapPromptRow(id, maps),
+    name: row.sender_name ?? "",
+    otherUser: row.other_user === true,
+    disabled: readDisabled(row.disabled_scope),
+    isComment: row.is_comment === true,
+  };
+  const rawIllustrations = maps.illustrationsById.get(id);
+  if (rawIllustrations !== undefined) {
+    full = withProperty(full, "illustrations", rawIllustrations);
+  }
+  return full;
 }
 
 /**
@@ -301,20 +490,27 @@ export async function readMessagesMany<K extends keyof MessageFields>(
   if (ids.length === 0) return [];
   const rows: MessagePartialRow[] = await db
     .selectFrom("chat.messages")
-    .select(planMessageColumns(keys))
+    .select(planColumns(keys))
     .where("id", "in", [...ids])
     .execute();
   if (rows.length === 0) return [];
 
-  const { byId, foundIds } = indexMessageRowsById(rows);
+  const byId = new Map<string, MessagePartialRow>();
+  const foundIds: string[] = [];
+  for (const row of rows) {
+    if (row.id !== undefined) {
+      byId.set(row.id, row);
+      foundIds.push(row.id);
+    }
+  }
   const maps = await loadRelatedMaps(db, foundIds, new Set(keys));
-  return projectOrderedMessages({
-    ids,
-    byId,
-    maps,
-    keys,
-    decodeBinary: decodeUtf16LeBytes,
-  });
+  const result: Array<Pick<MessageFields, K>> = [];
+  for (const id of ids) {
+    const row = byId.get(id);
+    if (!row) continue;
+    result.push(projectFields(buildMessageFields(id, row, maps), keys));
+  }
+  return result;
 }
 
 /**
@@ -352,7 +548,7 @@ export async function updateMessage(
     await lockStorageRevision(trx);
     const revision = await beginRevision(trx, "message:update");
     onRevision?.(revision);
-    const columns = toMessageColumnUpdate(patch, encodeUtf16LeBytes);
+    const columns = toMessageColumnUpdate(patch);
     if (Object.keys(columns).length > 0) {
       await trx
         .updateTable("chat.messages")
