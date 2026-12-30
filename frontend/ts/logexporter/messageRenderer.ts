@@ -109,17 +109,14 @@ function applyRegexReplacement(text: string, rule: ReplacementRule): string {
 }
 
 function applyLiteralReplacement(text: string, rule: ReplacementRule): string {
-  let result = text;
-  while (result.includes(rule.pattern)) {
-    result = result.replace(rule.pattern, rule.replacement);
-  }
-  return result;
+  return text.split(rule.pattern).join(rule.replacement);
 }
 
 export function applyRulesToString(
   text: string,
-  rules: ReplacementRule[],
+  rules?: ReplacementRule[],
 ): string {
+  if (!rules || rules.length === 0) return text;
   let result = text;
   for (const rule of rules) {
     if (rule.isEnabled === false) continue;
@@ -140,16 +137,9 @@ export function applyReplacements(
   rules?: ReplacementRule[],
 ): void {
   if (!rules || rules.length === 0) return;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const textNodes: Text[] = [];
-  let current = walker.nextNode();
-  while (current) {
-    if (current instanceof Text) textNodes.push(current);
-    current = walker.nextNode();
-  }
-  for (const node of textNodes) {
-    const replaced = applyRulesToString(node.textContent, rules);
-    if (replaced !== node.textContent) node.textContent = replaced;
+  const replaced = applyRulesToString(root.innerHTML, rules);
+  if (replaced !== root.innerHTML) {
+    root.innerHTML = replaced;
   }
 }
 
@@ -688,11 +678,11 @@ async function processRawHtmlContent(
   embed: boolean,
   rules?: ReplacementRule[],
 ): Promise<string> {
+  const replacedHtml = applyRulesToString(html, rules);
   const container = document.createElement("div");
-  container.innerHTML = html;
+  container.innerHTML = replacedHtml;
   container.querySelectorAll("button").forEach((b) => b.remove());
   await embedImagesInElement(container, embed);
-  applyReplacements(container, rules);
   return container.innerHTML.trim();
 }
 
@@ -722,8 +712,9 @@ export async function processMessageHtml(
     return await processRawHtmlContent(html, embedImages, replacementRules);
   }
 
+  const replacedHtml = applyRulesToString(html, replacementRules);
   const container = document.createElement("div");
-  container.innerHTML = html;
+  container.innerHTML = replacedHtml;
   container.querySelectorAll("script, button").forEach((el) => el.remove());
 
   await embedImagesInElement(container, embedImages);
@@ -745,7 +736,6 @@ export async function processMessageHtml(
   processImages(container, options);
   processVideos(container, options.imageScale);
   processFormattedBlocks(container, color);
-  applyReplacements(container, replacementRules);
 
   return container.innerHTML.trim();
 }

@@ -2,10 +2,11 @@ import type {
   ColorPalette,
   LogExporterSettings,
   LogMessageData,
-  ReplacementRule,
   ThemeInfo,
 } from "./types";
 import { THEMES, COLORS } from "./constants";
+import { htmlToText } from "./chatData.svelte";
+import { applyRulesToString } from "./messageRenderer";
 
 /**
  * Markdown / plain-text log generators.
@@ -16,29 +17,23 @@ export interface GeneratorContext {
   settings: LogExporterSettings;
 }
 
-function applyRegexRule(text: string, rule: ReplacementRule): string {
-  let flags = rule.flags ?? "g";
-  if (!flags.includes("g")) flags += "g";
-  return text.replace(new RegExp(rule.pattern, flags), rule.replacement);
-}
+function resolveMessageText(
+  msg: LogMessageData,
+  settings: LogExporterSettings,
+): string {
+  const rules = settings.replacementRules;
+  const hasActiveRules =
+    !!rules && rules.some((rule) => rule.isEnabled !== false && !!rule.pattern);
 
-function applyLiteralRule(text: string, rule: ReplacementRule): string {
-  return text.split(rule.pattern).join(rule.replacement);
-}
-
-function applyRulesToText(text: string, settings: LogExporterSettings): string {
-  let result = text;
-  for (const rule of settings.replacementRules) {
-    if (rule.isEnabled === false || !rule.pattern) continue;
-    try {
-      result = rule.isRegex
-        ? applyRegexRule(result, rule)
-        : applyLiteralRule(result, rule);
-    } catch {
-      // invalid pattern — skip
-    }
+  if (!hasActiveRules) {
+    return msg.text;
   }
-  return result;
+
+  if (msg.html) {
+    return htmlToText(applyRulesToString(msg.html, rules));
+  }
+
+  return applyRulesToString(msg.text, rules);
 }
 
 /** Generates a formatted markdown chat log. */
@@ -48,7 +43,7 @@ export function generateMarkdownLog(
 ): string {
   return messages
     .map((msg) => {
-      const text = applyRulesToText(msg.text, settings);
+      const text = resolveMessageText(msg, settings);
       const time = msg.time
         ? ` \`${new Date(msg.time).toLocaleString()}\``
         : "";
@@ -64,7 +59,7 @@ export function generateTextLog(
 ): string {
   return messages
     .map((msg) => {
-      const text = applyRulesToText(msg.text, settings);
+      const text = resolveMessageText(msg, settings);
       const time = msg.time ? ` [${new Date(msg.time).toLocaleString()}]` : "";
       return `${msg.name}${time}: ${text}\n\n`;
     })
