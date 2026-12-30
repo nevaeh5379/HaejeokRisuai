@@ -91,6 +91,7 @@
     "macosSidebarOpacity",
     "autoHideAndroidNavigationBar",
     "autoHideAndroidNavigationBarInSidebar",
+    "newSidebarUI",
   ] as const satisfies readonly (keyof SettingFields)[];
 
   type AppSettingsKey = (typeof appSettingsKeys)[number];
@@ -104,6 +105,7 @@
     macosSidebarOpacity: 0,
     autoHideAndroidNavigationBar: false,
     autoHideAndroidNavigationBarInSidebar: false,
+    newSidebarUI: false,
   };
 
   const appSettingsQuery = createSqlQuery({
@@ -220,6 +222,13 @@
   const mobileFooterLoader = () => import("./lib/Mobile/MobileFooter.svelte");
   const gridLoader = () => import("./lib/Others/GridCatalog.svelte");
   const sidebarLoader = () => import("./lib/SideBars/Sidebar.svelte");
+  const newSidebarLoader = () =>
+    import("./lib/SideBars/NewSidebar/NewSidebar.svelte");
+  const rightCharacterPanelLoader = () =>
+    import("./lib/SideBars/NewSidebar/RightCharacterPanel.svelte");
+  const activeSidebarLoader = $derived(
+    appSettings.newSidebarUI ? newSidebarLoader : sidebarLoader,
+  );
   const chatScreenLoader = () => import("./lib/ChatScreens/ChatScreen.svelte");
   const mainMenuLoader = () => import("./lib/UI/HomeScreen.svelte");
   const alertLoader = () => import("./lib/Others/AlertComp.svelte");
@@ -505,30 +514,38 @@
       </div>
     {:else}
       {#if !$DynamicGUI}
-        <LazyComponent
-          loader={sidebarLoader}
-          props={{
-            openGrid: () => {
-              gridOpen = true;
-            },
-            hidden: !$sideBarStore,
-          }}
-        />
+        {#key appSettings.newSidebarUI}
+          <LazyComponent
+            loader={activeSidebarLoader}
+            props={appSettings.newSidebarUI
+              ? { hidden: !$sideBarStore }
+              : {
+                  openGrid: () => {
+                    gridOpen = true;
+                  },
+                  hidden: !$sideBarStore,
+                }}
+          />
+        {/key}
       {:else}
         <div
           class="risu-dynamic-sidebar-layer top-0 w-full h-full left-0 z-50 flex flex-row items-center"
           class:fixed={$sideBarStore}
           class:hidden={!$sideBarStore}
         >
-          <LazyComponent
-            loader={sidebarLoader}
-            props={{
-              openGrid: () => {
-                gridOpen = true;
-              },
-              hidden: false,
-            }}
-          />
+          {#key appSettings.newSidebarUI}
+            <LazyComponent
+              loader={activeSidebarLoader}
+              props={appSettings.newSidebarUI
+                ? { hidden: false }
+                : {
+                    openGrid: () => {
+                      gridOpen = true;
+                    },
+                    hidden: false,
+                  }}
+            />
+          {/key}
         </div>
       {/if}
       <div class="rs-main-content grow h-full min-w-0">
@@ -538,6 +555,9 @@
           <LazyComponent loader={chatScreenLoader} />
         {/if}
       </div>
+      {#if appSettings.newSidebarUI}
+        <LazyComponent loader={rightCharacterPanelLoader} />
+      {/if}
     {/if}
   {/if}
   {#if $settingsOpen && !$MobileGUI}

@@ -350,6 +350,9 @@ export interface Database {
   assetMaxDifference: number;
   auxModelUnderModelSettings: boolean;
   menuSideBar: boolean;
+  newSidebarUI: boolean;
+  sidebarLavaLamp: boolean;
+  sidebarElasticBorder: boolean;
   pluginV2: RisuPlugin[];
   showSavingIcon: boolean;
   presetRegex: customscript[];

@@ -362,6 +362,9 @@ export interface DatabaseSettings extends PresetSettings {
   assetMaxDifference: number;
   auxModelUnderModelSettings: boolean;
   menuSideBar: boolean;
+  newSidebarUI: boolean;
+  sidebarLavaLamp: boolean;
+  sidebarElasticBorder: boolean;
   pluginV2: Array<Omit<PluginMetadata, "id" | "position"> & { script: string }>;
   showSavingIcon: boolean;
   showChatTabs: boolean;
@@ -829,11 +832,7 @@ interface NAIVibeData {
   type: string;
   image: string;
   id: string;
-  encodings: {
-    [key: string]: {
-      [key: string]: NAIVibeEncoding;
-    };
-  };
+  encodings: Record<string, Record<string, NAIVibeEncoding>>;
   name: string;
   thumbnail: string;
   createdAt: number;
@@ -846,9 +845,7 @@ interface NAIVibeData {
 
 interface NAIVibeEncoding {
   encoding: string;
-  params: {
-    information_extracted: number;
-  };
+  params: { information_extracted: number };
 }
 
 interface ComfyConfig {
