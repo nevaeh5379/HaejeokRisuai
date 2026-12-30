@@ -42,7 +42,16 @@ export function commitSqlChanges(
         return storage.commit({ ...rebased, baseRevision: currentRevision });
       }
     });
-  const trackedOperation = operation.finally(finishSave);
+  const trackedOperation = operation.then(
+    (result) => {
+      finishSave(true);
+      return result;
+    },
+    (error: unknown) => {
+      finishSave(false);
+      throw error;
+    },
+  );
   storageQueues.set(
     storage,
     trackedOperation.then(
@@ -96,7 +105,16 @@ export function mutateSqlMessage<T>(
       }
       return null;
     })
-    .finally(finishSave);
+    .then(
+      (result) => {
+        finishSave(true);
+        return result;
+      },
+      (error: unknown) => {
+        finishSave(false);
+        throw error;
+      },
+    );
   storageQueues.set(
     storage,
     operation.then(

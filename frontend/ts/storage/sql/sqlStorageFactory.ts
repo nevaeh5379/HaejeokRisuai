@@ -49,6 +49,7 @@ async function runTrackedMutation<T>(
   changedKeys?: readonly string[],
 ): Promise<T> {
   const finish = beginSave();
+  let succeeded = false;
   try {
     const result = await run();
     const domains = typeof domain === "string" ? [domain] : domain;
@@ -65,9 +66,10 @@ async function runTrackedMutation<T>(
     } else {
       notifyStorageChanged(...domains);
     }
+    succeeded = true;
     return result;
   } finally {
-    finish();
+    finish(succeeded);
   }
 }
 
@@ -257,15 +259,17 @@ function notifyCommitChanged(commit: SqlCommit): void {
 function wrapRootCommit(inner: ISqlStorage): ISqlStorage["commit"] {
   return async (commit) => {
     const finish = beginSave();
+    let succeeded = false;
     try {
       const result = await inner.commit(commit);
       logger.debug("SQL mutation: root.commit ({action})", {
         action: commit.action ?? "sync",
       });
       notifyCommitChanged(commit);
+      succeeded = true;
       return result;
     } finally {
-      finish();
+      finish(succeeded);
     }
   };
 }
@@ -660,12 +664,14 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
     commit: wrapRootCommit(inner),
     replace: async (database, onProgress) => {
       const finish = beginSave();
+      let succeeded = false;
       try {
         const result = await inner.replace(database, onProgress);
         notifyAllStorageChanged();
+        succeeded = true;
         return result;
       } finally {
-        finish();
+        finish(succeeded);
       }
     },
     authorNote: wrapAuthorNoteDomain(inner.authorNote),

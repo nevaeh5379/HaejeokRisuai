@@ -23,19 +23,19 @@
 
   let savedVisible = $state(false);
   let hideTimer: ReturnType<typeof setTimeout> | null = null;
-  let wasSaving = false;
+  let lastSeenCompletedSeq = saving.completedSeq;
 
   $effect(() => {
     const isSaving = saving.state;
+    const completedSeq = saving.completedSeq;
     if (isSaving) {
       if (hideTimer) {
         clearTimeout(hideTimer);
         hideTimer = null;
       }
       savedVisible = false;
-      wasSaving = true;
-    } else if (wasSaving) {
-      wasSaving = false;
+    } else if (completedSeq !== lastSeenCompletedSeq) {
+      lastSeenCompletedSeq = completedSeq;
       if (showSavingIcon) {
         savedVisible = true;
         if (hideTimer) clearTimeout(hideTimer);
