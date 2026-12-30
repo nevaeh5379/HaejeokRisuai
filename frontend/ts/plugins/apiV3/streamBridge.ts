@@ -187,6 +187,7 @@ function bridgeReadableStream(
   ports: MessagePort[],
   cleanups: (() => void)[],
   activeCleanups: Set<() => void>,
+  onStreamFinished?: () => void,
 ): unknown {
   if (!(value instanceof ReadableStream)) return value;
   const channel = new MessageChannel();
@@ -206,10 +207,12 @@ function bridgeReadableStream(
     reading: false,
     finished: false,
     finish: () => {
+      if (state.finished) return;
       state.finished = true;
       channel.port1.onmessage = null;
       channel.port1.close();
       activeCleanups.delete(cleanup);
+      onStreamFinished?.();
     },
   };
   function cleanup(): void {
@@ -252,12 +255,26 @@ function bridgeReadableStream(
 export function replaceStreamsWithPorts(
   obj: unknown,
   activeCleanups: Set<() => void>,
+  onAllStreamsFinished?: () => void,
 ): StreamPortResult {
   const ports: MessagePort[] = [];
   const cleanups: (() => void)[] = [];
+  let activeStreams = 0;
   if (!obj || typeof obj !== "object") return { result: obj, ports, cleanups };
-  const replace = (val: unknown): unknown =>
-    bridgeReadableStream(val, ports, cleanups, activeCleanups);
+  const handleStreamFinished = () => {
+    activeStreams -= 1;
+    if (activeStreams === 0) onAllStreamsFinished?.();
+  };
+  const replace = (val: unknown): unknown => {
+    if (val instanceof ReadableStream) activeStreams += 1;
+    return bridgeReadableStream(
+      val,
+      ports,
+      cleanups,
+      activeCleanups,
+      handleStreamFinished,
+    );
+  };
   if (obj instanceof ReadableStream) {
     return { result: replace(obj), ports, cleanups };
   }

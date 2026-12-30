@@ -435,6 +435,10 @@ export class SandboxHost {
     const usedAbortIds: string[] = [];
     let transferables: Transferable[] = [];
     let streamCleanups: (() => void)[] = [];
+    const cleanupAbortControllers = () => {
+      for (const id of usedAbortIds) this.abortControllers.delete(id);
+    };
+    let hasDeferredStreamCleanup = false;
     try {
       const result = await this.invokeApiMethod(data, usedAbortIds);
       if (result instanceof DatabaseSnapshotTransfer) {
@@ -445,9 +449,11 @@ export class SandboxHost {
         const stream = replaceStreamsWithPorts(
           response.result,
           this.activeStreamCleanups,
+          cleanupAbortControllers,
         );
         response.result = stream.result;
         streamCleanups = stream.cleanups;
+        hasDeferredStreamCleanup = stream.ports.length > 0;
         transferables = collectTransferables(response, stream.ports);
       }
     } catch (error) {
@@ -455,7 +461,9 @@ export class SandboxHost {
       delete response.result;
       response.error = describeError(error, "Host execution error");
     } finally {
-      for (const id of usedAbortIds) this.abortControllers.delete(id);
+      if (!hasDeferredStreamCleanup) {
+        cleanupAbortControllers();
+      }
     }
     this.postCallResponse(data, response, transferables, streamCleanups);
   }
@@ -503,6 +511,13 @@ export class SandboxHost {
     this.closeActiveStreams();
     this.instanceRegistry.clear();
     this.pendingCallbacks.clear();
+    for (const controller of this.abortControllers.values()) {
+      try {
+        controller.abort();
+      } catch (error) {
+        void error;
+      }
+    }
     this.abortControllers.clear();
     this.callbackWrapperCache.clear();
   }
