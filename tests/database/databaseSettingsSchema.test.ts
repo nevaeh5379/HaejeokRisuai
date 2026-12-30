@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
+import { prebuiltPresets } from "../../frontend/ts/process/templates/templates";
 import {
   createDefaultDatabaseSettings,
   databaseSettingsSchema,
@@ -55,5 +57,28 @@ describe("databaseSettingsSchema", () => {
     expect(snapshot.personas.length).toBeGreaterThan(0);
     expect(snapshot.botPresets.length).toBeGreaterThan(0);
     expect(snapshot.hotkeys.length).toBeGreaterThan(0);
+  });
+});
+
+describe("prebuiltPresets", () => {
+  it("parses all prebuilt presets cleanly after stripping non-setting metadata", () => {
+    for (const preset of [
+      prebuiltPresets.NAI,
+      prebuiltPresets.OAI,
+      prebuiltPresets.OAI2,
+    ]) {
+      const { name, image, openAIKey, forceReplaceUrl2, ...rawSettings } =
+        preset;
+      void name;
+      void image;
+      void openAIKey;
+      void forceReplaceUrl2;
+      const parsed = presetSchema.parse({
+        ...rawSettings,
+        openrouterSubRequestModel: rawSettings.openrouterRequestModel,
+        customProxySubRequestModel: rawSettings.customProxyRequestModel,
+      });
+      expect(parsed.temperature).toBe(preset.temperature);
+    }
   });
 });

@@ -21,7 +21,6 @@ import {
 import * as fflate from "fflate";
 import { encodeRPack } from "../../rpack/rpack_js";
 import type { botPreset } from "@risuai/protocol/domain/database.ts";
-import { createPresetSettingsState } from "./presetState";
 import {
   buildDefaultImportedPreset,
   buildNaiPreset,
@@ -31,8 +30,6 @@ import {
   readImportedPreset,
   type ImportedPresetFile,
 } from "./presetImport";
-export { createPresetSettingsState } from "./presetState";
-export { normalizePromptTemplate } from "./promptTemplateNormalization";
 
 /**
  * Removes the storage identity field from a cloned preset object.
@@ -169,7 +166,18 @@ export async function changeToPreset(id = 0) {
 export async function applyPresetToCurrentState(
   preset: botPreset,
 ): Promise<void> {
-  await updateActivePreset(createPresetSettingsState(preset));
+  const { name, image, openAIKey, forceReplaceUrl2, ...rawSettings } = preset;
+  void name;
+  void image;
+  void openAIKey;
+  void forceReplaceUrl2;
+  await updateActivePreset(
+    presetSchema.parse({
+      ...rawSettings,
+      openrouterSubRequestModel: rawSettings.openrouterRequestModel,
+      customProxySubRequestModel: rawSettings.customProxyRequestModel,
+    }),
+  );
 }
 
 export async function downloadPreset(
