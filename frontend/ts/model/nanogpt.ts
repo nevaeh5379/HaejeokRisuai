@@ -180,22 +180,51 @@ const modelProvidersSchema = z.object({
     .optional(),
 });
 
-const rawPriceSchema = z.union([z.string(), z.number()]).optional();
+const rawPriceSchema = z
+  .union([z.string(), z.number()])
+  .nullish()
+  .transform((v) => v ?? undefined);
 
 const rawModelSchema = z.object({
   id: z.string(),
-  name: z.string().optional(),
-  owned_by: z.string().optional(),
-  context_length: z.number().optional(),
-  max_output_tokens: z.number().optional(),
-  description: z.string().optional(),
-  capabilities: z.record(z.string(), z.boolean()).optional(),
+  name: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  owned_by: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  context_length: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  max_output_tokens: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  description: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  capabilities: z
+    .record(z.string(), z.unknown())
+    .nullish()
+    .transform((v) => {
+      if (!v) return undefined;
+      const out: Record<string, boolean> = {};
+      for (const [k, val] of Object.entries(v)) {
+        if (typeof val === "boolean") out[k] = val;
+      }
+      return out;
+    }),
   pricing: z
     .object({
       prompt: rawPriceSchema,
       completion: rawPriceSchema,
     })
-    .optional(),
+    .nullish()
+    .transform((v) => v ?? undefined),
 });
 
 /**
@@ -317,12 +346,18 @@ export async function getNanoGPTModelProviders(
  * @returns Normalized model list. 정규화된 모델 목록.
  */
 function mapRawModels(json: unknown): NanoGPTModelInfo[] {
-  const parsed = z
-    .object({ data: z.array(rawModelSchema).optional() })
+  const envelope = z
+    .object({ data: z.array(z.unknown()).nullish() })
     .safeParse(json);
-  if (!parsed.success) return [];
-  const models = parsed.data.data ?? [];
-  return models.map(toNanoGPTModelInfo);
+  if (!envelope.success || !envelope.data.data) return [];
+  const models: NanoGPTModelInfo[] = [];
+  for (const entry of envelope.data.data) {
+    const parsed = rawModelSchema.safeParse(entry);
+    if (parsed.success) {
+      models.push(toNanoGPTModelInfo(parsed.data));
+    }
+  }
+  return models;
 }
 
 export async function getNanoGPTSubscriptionModels(

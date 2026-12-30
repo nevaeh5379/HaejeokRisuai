@@ -1,22 +1,34 @@
 import { z } from "zod";
 
+const nullishString = () =>
+  z
+    .string()
+    .nullish()
+    .transform((v) => v ?? undefined);
+
 export const googleFunctionCallSchema = z.object({
-  id: z.string().optional(),
+  id: nullishString(),
   name: z.string(),
   args: z.json().default(null),
 });
 
 export const googlePartSchema = z.object({
-  text: z.string().optional(),
-  thought: z.boolean().optional(),
-  thoughtSignature: z.string().optional(),
+  text: nullishString(),
+  thought: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? undefined),
+  thoughtSignature: nullishString(),
   inlineData: z
     .object({
       mimeType: z.string(),
       data: z.string(),
     })
-    .optional(),
-  functionCall: googleFunctionCallSchema.optional(),
+    .nullish()
+    .transform((v) => v ?? undefined),
+  functionCall: googleFunctionCallSchema
+    .nullish()
+    .transform((v) => v ?? undefined),
 });
 
 export const googleResponseSchema = z.object({
@@ -25,12 +37,17 @@ export const googleResponseSchema = z.object({
       z.object({
         content: z
           .object({
-            parts: z.array(googlePartSchema).optional(),
+            parts: z
+              .array(googlePartSchema)
+              .nullish()
+              .transform((v) => v ?? undefined),
           })
-          .optional(),
+          .nullish()
+          .transform((v) => v ?? undefined),
       }),
     )
-    .optional(),
+    .nullish()
+    .transform((v) => v ?? undefined),
   usageMetadata: z.json().optional(),
   modelStatus: z.json().optional(),
   promptFeedback: z.json().optional(),
