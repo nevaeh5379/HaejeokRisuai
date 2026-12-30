@@ -646,12 +646,12 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
     }
 
     const encoded = characterPatch(id, patch);
-    await this.ctx.db.transaction().execute(async (trx) => {
+    const revision = await this.ctx.db.transaction().execute(async (trx) => {
       if (!(await this.characterExists(id, trx))) {
         throw new Error(`Character not found: ${id}`);
       }
 
-      await beginRevision(trx, "character:update");
+      const nextRevision = await beginRevision(trx, "character:update");
 
       await trx
         .updateTable("character.characters")
@@ -663,7 +663,9 @@ export class CharacterStorage implements ISqlStorageDomain<"character"> {
       await this.deleteEncodedRelations(trx, id, encoded.relations);
       await this.insertEncodedRelations(trx, id, encoded.relations);
       await this.upsertEncodedAttributes(trx, encoded.attributes);
+      return nextRevision;
     });
+    this.ctx.setCurrentRevision(revision);
     characterLog.debug("character.update done", {
       id,
       ms: Date.now() - startedAt,

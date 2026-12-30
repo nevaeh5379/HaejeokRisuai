@@ -151,7 +151,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
       return;
     }
 
-    await this.ctx.db.transaction().execute(async (trx) => {
+    const revision = await this.ctx.db.transaction().execute(async (trx) => {
       await lockStorageRevision(trx);
 
       const existing = await trx
@@ -167,7 +167,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
 
       const next = presetUtils.applyPresetPatch(existing.data, parsed);
 
-      await beginRevision(trx, "preset:update");
+      const nextRevision = await beginRevision(trx, "preset:update");
 
       await trx
         .updateTable("system.bot_presets")
@@ -179,7 +179,9 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
         })
         .where("preset_id", "=", id)
         .execute();
+      return nextRevision;
     });
+    this.ctx.setCurrentRevision(revision);
     presetLog.debug("preset.update done", {
       id,
       ms: Date.now() - startedAt,
@@ -198,7 +200,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
     const id = randomUUID();
     const record = presetUtils.buildInitialPresetRecord(name);
 
-    await this.ctx.db.transaction().execute(async (trx) => {
+    const revision = await this.ctx.db.transaction().execute(async (trx) => {
       await lockStorageRevision(trx);
 
       const maxRow = await trx
@@ -207,7 +209,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
         .executeTakeFirstOrThrow();
       const nextPosition = (Number.isFinite(maxRow.maxPosition) ? maxRow.maxPosition : -1) + 1;
 
-      await beginRevision(trx, "preset:create");
+      const nextRevision = await beginRevision(trx, "preset:create");
 
       await trx
         .insertInto("system.bot_presets")
@@ -223,7 +225,9 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
           updated_at: sql`now()`,
         })
         .execute();
+      return nextRevision;
     });
+    this.ctx.setCurrentRevision(revision);
 
     presetLog.debug("preset.create done", {
       id,
@@ -239,7 +243,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
   async delete(id: string): Promise<void> {
     const startedAt = Date.now();
     presetLog.debug("preset.delete start", { id });
-    await this.ctx.db.transaction().execute(async (trx) => {
+    const revision = await this.ctx.db.transaction().execute(async (trx) => {
       await lockStorageRevision(trx);
 
       const existing = await trx
@@ -258,7 +262,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
         .executeTakeFirstOrThrow();
       const maxPosition = Number.isFinite(maxRow.maxPosition) ? maxRow.maxPosition : existing.position;
 
-      await beginRevision(trx, "preset:delete");
+      const nextRevision = await beginRevision(trx, "preset:delete");
 
       await trx
         .deleteFrom("system.bot_presets")
@@ -288,7 +292,9 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
       if (activeId === id) {
         await presetUtils.clearActivePresetId(trx);
       }
+      return nextRevision;
     });
+    this.ctx.setCurrentRevision(revision);
     presetLog.debug("preset.delete done", {
       id,
       ms: Date.now() - startedAt,
@@ -367,7 +373,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
     const startedAt = Date.now();
     presetLog.debug("preset.move start", { id, position });
 
-    await this.ctx.db.transaction().execute(async (trx) => {
+    const revision = await this.ctx.db.transaction().execute(async (trx) => {
       await lockStorageRevision(trx);
 
       const current = await trx
@@ -376,9 +382,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
         .where("preset_id", "=", id)
         .executeTakeFirst();
 
-      if (!current) {
-        throw new Error(`Preset not found: ${id}`);
-      }
+      if (!current) throw new Error(`Preset not found: ${id}`);
 
       const maxRow = await trx
         .selectFrom("system.bot_presets")
@@ -387,15 +391,11 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
       const maxPosition = Number.isFinite(maxRow.maxPosition) ? maxRow.maxPosition : -1;
 
       if (position > maxPosition) {
-        throw new PostgresPayloadError(
-          `Invalid position: must not exceed ${maxPosition}`,
-        );
+        throw new PostgresPayloadError(`Invalid position: must not exceed ${maxPosition}`);
       }
-      if (position === current.position) {
-        return;
-      }
+      if (position === current.position) return undefined;
 
-      await beginRevision(trx, "preset:move");
+      const nextRevision = await beginRevision(trx, "preset:move");
 
       const minAffected = Math.min(current.position, position);
       const maxAffected = Math.max(current.position, position);
@@ -404,9 +404,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
 
       await trx
         .updateTable("system.bot_presets")
-        .set((eb) => ({
-          position: eb("position", "+", offset),
-        }))
+        .set((eb) => ({ position: eb("position", "+", offset) }))
         .where("position", ">=", minAffected)
         .where("position", "<=", maxAffected)
         .execute();
@@ -424,7 +422,9 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
         .where("position", ">=", minAffected + offset)
         .where("position", "<=", maxAffected + offset)
         .execute();
+      return nextRevision;
     });
+    if (revision !== undefined) this.ctx.setCurrentRevision(revision);
     presetLog.debug("preset.move done", {
       id,
       position,
@@ -469,7 +469,7 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
     set: async (id: string): Promise<void> => {
       const startedAt = Date.now();
       presetLog.debug("preset.active.set start", { id });
-      await this.ctx.db.transaction().execute(async (trx) => {
+      const revision = await this.ctx.db.transaction().execute(async (trx) => {
         await lockStorageRevision(trx);
 
         const existing = await trx
@@ -482,9 +482,11 @@ export class PresetStorage implements ISqlStorageDomain<"preset"> {
           throw new Error(`Preset not found: ${id}`);
         }
 
-        await beginRevision(trx, "preset:active");
+        const nextRevision = await beginRevision(trx, "preset:active");
         await presetUtils.writeActivePresetId(trx, id);
+        return nextRevision;
       });
+      this.ctx.setCurrentRevision(revision);
       presetLog.debug("preset.active.set done", {
         id,
         ms: Date.now() - startedAt,

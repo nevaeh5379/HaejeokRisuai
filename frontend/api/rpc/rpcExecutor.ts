@@ -23,6 +23,7 @@ export interface RpcExecutorOptions {
   http: HttpRpcSender;
   wsTransport?: StorageRpcSocketTransport;
   coalescer: ReadCoalescer;
+  onRevision?: (revision: number) => void;
 }
 
 /**
@@ -126,6 +127,12 @@ export class RpcExecutor {
     await this.options.http.flushIfPending();
     try {
       const payload = await wsTransport.call(domain, method, encodedArgs);
+      if (
+        payload.currentRevision !== undefined &&
+        Number.isSafeInteger(payload.currentRevision)
+      ) {
+        this.options.onRevision?.(payload.currentRevision);
+      }
       return { handled: true, value: decodeWirePayload(payload) };
     } catch (error) {
       if (
