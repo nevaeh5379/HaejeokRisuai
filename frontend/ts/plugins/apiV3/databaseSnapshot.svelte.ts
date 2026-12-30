@@ -5,10 +5,6 @@ import {
   type PluginDatabaseFields,
 } from "./host/databaseTypes";
 
-const toJsonOwnerSchema = z.strictObject({
-  toJSON: z.function(),
-});
-
 export const DATABASE_BATCH_OPERATIONS = 256;
 const DATABASE_BATCH_TEXT_UNITS = 64 * 1024;
 
@@ -157,9 +153,10 @@ class SnapshotEncoder {
     ) {
       return { handled: false };
     }
-    const parsed = toJsonOwnerSchema.safeParse(value);
+    if (!("toJSON" in value)) return { handled: false };
+    const parsed = z.function().safeParse(value.toJSON);
     if (!parsed.success) return { handled: false };
-    const result: unknown = Reflect.apply(parsed.data.toJSON, value, []);
+    const result: unknown = Reflect.apply(parsed.data, value, []);
     return { handled: true, result };
   }
 

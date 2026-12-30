@@ -20,12 +20,6 @@ const storageProfileRawSchema = z.discriminatedUnion("mode", [
   }),
 ]);
 
-const storageMethodsSchema = z.strictObject({
-  getItem: z.function(),
-  setItem: z.function(),
-  removeItem: z.function(),
-});
-
 /**
  * The key used to store and retrieve the storage profile from `localStorage`.
  * `localStorage`에서 저장 설정을 읽고 쓰기 위해 사용하는 키.
@@ -412,34 +406,17 @@ export class StorageProfileFactory {
   }
 }
 
-function callStorageFunction(
-  fn: unknown,
-  receiver: object,
-  args: string[],
-): unknown {
-  if (typeof fn !== "function") return undefined;
-  return Reflect.apply(fn, receiver, args);
-}
-
 function readLocalStorageStore(): StorageProfileStore | null {
   if (typeof localStorage === "undefined") return null;
-  const candidate: unknown = localStorage;
-  if (candidate === null || typeof candidate !== "object") return null;
-  const parsed = storageMethodsSchema.safeParse(candidate);
-  if (!parsed.success) return null;
-  const { getItem, setItem, removeItem } = parsed.data;
-  return {
-    getItem: (key) => {
-      const value = callStorageFunction(getItem, candidate, [key]);
-      return typeof value === "string" ? value : null;
-    },
-    setItem: (key, value) => {
-      callStorageFunction(setItem, candidate, [key, value]);
-    },
-    removeItem: (key) => {
-      callStorageFunction(removeItem, candidate, [key]);
-    },
-  };
+  const store: Partial<StorageProfileStore> = localStorage;
+  if (
+    typeof store.getItem !== "function" ||
+    typeof store.setItem !== "function" ||
+    typeof store.removeItem !== "function"
+  ) {
+    return null;
+  }
+  return localStorage;
 }
 
 /**

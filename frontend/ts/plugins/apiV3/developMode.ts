@@ -3,16 +3,30 @@ import { alertError } from "src/ts/gui/alert";
 import { importPlugin } from "../plugins.svelte";
 import { sleep } from "src/ts/util/util";
 
-// Boundary schema for the File System Access API handle returned when a
-// user picks a plugin file; parsed once here, then used as a concrete type.
-const fileHandleSchema = z.strictObject({
-  getFile: z.function({
-    input: [],
-    output: z.promise(z.instanceof(File)),
-  }),
+const getFileMethodSchema = z.function({
+  input: [],
+  output: z.promise(z.instanceof(File)),
 });
 
-type PluginFileHandle = z.infer<typeof fileHandleSchema>;
+interface PluginFileHandle {
+  getFile: () => Promise<File>;
+}
+
+/**
+ * Extracts a validated `getFile` handle from a File System Access API entry.
+ * 파일 시스템 액세스 API 항목에서 검증된 `getFile` 핸들을 추출함.
+ */
+function readPluginFileHandle(entry: unknown): PluginFileHandle | null {
+  if (entry === null || typeof entry !== "object" || !("getFile" in entry)) {
+    return null;
+  }
+  const parsed = getFileMethodSchema.safeParse(entry.getFile);
+  if (!parsed.success) return null;
+  const getFile = parsed.data;
+  return {
+    getFile: () => Reflect.apply(getFile, entry, []),
+  };
+}
 
 /**
  * Returns a picker for plugin files, or `null` when the File System Access
@@ -23,11 +37,12 @@ type PluginFileHandle = z.infer<typeof fileHandleSchema>;
  * @returns Picker function, or `null` when unsupported. 선택기 함수, 미지원 시 `null`.
  */
 function getPluginFilePicker(): (() => Promise<PluginFileHandle | null>) | null {
-  const candidate: unknown =
-    Object.getOwnPropertyDescriptor(window, "showOpenFilePicker")?.value;
-  if (typeof candidate !== "function") return null;
+  if (!("showOpenFilePicker" in window)) return null;
+  const candidate = z.function().safeParse(window.showOpenFilePicker);
+  if (!candidate.success) return null;
+  const showOpenFilePicker = candidate.data;
   return async () => {
-    const resolved: unknown = await Reflect.apply(candidate, window, [
+    const resolved: unknown = await Reflect.apply(showOpenFilePicker, window, [
       {
         types: [
           {
@@ -40,9 +55,8 @@ function getPluginFilePicker(): (() => Promise<PluginFileHandle | null>) | null 
         ],
       },
     ]);
-    const parsed = z.array(fileHandleSchema).safeParse(resolved);
-    if (!parsed.success || parsed.data.length === 0) return null;
-    return parsed.data[0];
+    if (!Array.isArray(resolved) || resolved.length === 0) return null;
+    return readPluginFileHandle(resolved[0]);
   };
 }
 

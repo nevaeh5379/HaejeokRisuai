@@ -1,12 +1,6 @@
 import type { StorageSyncDirection } from "@risuai/storage-remote/nodeApiClient";
 import { z } from "zod";
 
-const storageMethodsSchema = z.strictObject({
-  getItem: z.function(),
-  setItem: z.function(),
-  removeItem: z.function(),
-});
-
 const storageSyncResumeStateSchema = z.strictObject({
   version: z.literal(1),
   serverOrigin: z.string(),
@@ -32,35 +26,18 @@ export type StorageSyncResumeStorage = Pick<
   "getItem" | "setItem" | "removeItem"
 >;
 
-function callStorageMethod(
-  fn: unknown,
-  receiver: object,
-  args: string[],
-): unknown {
-  if (typeof fn !== "function") return undefined;
-  return Reflect.apply(fn, receiver, args);
-}
-
 function readDefaultStorage(): StorageSyncResumeStorage | null {
   if (typeof localStorage === "undefined") return null;
-  const candidate: unknown = localStorage;
-  if (candidate === null || typeof candidate !== "object") return null;
   try {
-    const parsed = storageMethodsSchema.safeParse(candidate);
-    if (!parsed.success) return null;
-    const { getItem, setItem, removeItem } = parsed.data;
-    return {
-      getItem: (key) => {
-        const value = callStorageMethod(getItem, candidate, [key]);
-        return typeof value === "string" ? value : null;
-      },
-      setItem: (key, value) => {
-        callStorageMethod(setItem, candidate, [key, value]);
-      },
-      removeItem: (key) => {
-        callStorageMethod(removeItem, candidate, [key]);
-      },
-    };
+    const store: Partial<StorageSyncResumeStorage> = localStorage;
+    if (
+      typeof store.getItem !== "function" ||
+      typeof store.setItem !== "function" ||
+      typeof store.removeItem !== "function"
+    ) {
+      return null;
+    }
+    return localStorage;
   } catch {
     return null;
   }

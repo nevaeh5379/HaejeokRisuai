@@ -29,15 +29,6 @@ let storageCreationPromise: Promise<ISqlStorage> | null = null;
 
 const logger = getLogger(["haejeok", "storage"]);
 
-const initErrorReaderSchema = z.strictObject({
-  getLastInitError: z.function(),
-});
-
-const androidE2ERemoteEnvSchema = z.strictObject({
-  VITE_ANDROID_E2E: z.literal("TRUE"),
-  VITE_ANDROID_E2E_REMOTE_URL: z.string(),
-});
-
 /**
  * Runs a storage mutation while tracking save activity and broadcasting domain invalidation.
  * 저장 활동을 추적하고 도메인 무효화를 알리면서 저장소 변경 작업을 실행함.
@@ -626,9 +617,10 @@ function withOptionalInitErrorReader(
   inner: ISqlStorage,
   wrapped: ISqlStorage,
 ): ISqlStorage {
-  const parsedErrorReader = initErrorReaderSchema.safeParse(inner);
+  if (!("getLastInitError" in inner)) return wrapped;
+  const parsedErrorReader = z.function().safeParse(inner.getLastInitError);
   if (!parsedErrorReader.success) return wrapped;
-  const readLastInitError = parsedErrorReader.data.getLastInitError;
+  const readLastInitError = parsedErrorReader.data;
   const result: ISqlStorage & { getLastInitError: () => unknown } = {
     ...wrapped,
     getLastInitError: (): unknown => Reflect.apply(readLastInitError, inner, []),
@@ -687,10 +679,19 @@ function wrapWithStorageEvents(inner: ISqlStorage): ISqlStorage {
  * Android E2E 원격 저장소 URL이 설정되어 있는지 반환함.
  */
 function hasAndroidE2ERemoteUrl(): boolean {
-  const parsed = androidE2ERemoteEnvSchema.safeParse(import.meta.env);
+  const env: unknown = import.meta.env;
+  if (
+    env === null ||
+    typeof env !== "object" ||
+    !("VITE_ANDROID_E2E" in env) ||
+    !("VITE_ANDROID_E2E_REMOTE_URL" in env)
+  ) {
+    return false;
+  }
   return (
-    parsed.success &&
-    parsed.data.VITE_ANDROID_E2E_REMOTE_URL.trim().length > 0
+    env.VITE_ANDROID_E2E === "TRUE" &&
+    typeof env.VITE_ANDROID_E2E_REMOTE_URL === "string" &&
+    env.VITE_ANDROID_E2E_REMOTE_URL.trim().length > 0
   );
 }
 

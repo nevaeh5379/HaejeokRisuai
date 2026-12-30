@@ -11,29 +11,11 @@ import {
 } from "@risuai/storage-core/sqlStorage";
 import type { NodeSqlStorageRuntime } from "@risuai/protocol/storageConfig.ts";
 
-/** Runtime check for a storage backend exposing `getLastInitError`. */
-const errorReaderHostSchema = z.strictObject({
-  getLastInitError: z.function(),
-});
-
-/**
- * Reads the last native SQLite initialization error when the storage
- * backend exposes a `getLastInitError` method.
- * 저장소 백엔드가 `getLastInitError` 메서드를 노출하는 경우 마지막 네이티브
- * SQLite 초기화 오류를 읽음.
- *
- * @param storage - Active SQL storage instance. 활성 SQL 저장소 인스턴스.
- * @returns The native error text, or `null` when unavailable. 네이티브 오류
- *   텍스트, 사용할 수 없으면 `null`.
- */
 function readNativeSqlInitError(storage: ISqlStorage): string | null {
-  const parsed = errorReaderHostSchema.safeParse(storage);
+  if (!("getLastInitError" in storage)) return null;
+  const parsed = z.function().safeParse(storage.getLastInitError);
   if (!parsed.success) return null;
-  const error: unknown = Reflect.apply(
-    parsed.data.getLastInitError,
-    storage,
-    [],
-  );
+  const error: unknown = Reflect.apply(parsed.data, storage, []);
   if (!error) return null;
   return String(error);
 }

@@ -6,14 +6,6 @@ import {
 } from "@risuai/backup-core/restore/batch";
 import { z } from "zod";
 import { forageStorage } from "../../../core/globalApi.svelte";
-
-const forageReadySchema = z.strictObject({
-  ready: z.function(),
-});
-
-const forageDbInfoContainerSchema = z.strictObject({
-  _dbInfo: z.unknown(),
-});
 import { NodeStorage } from "../../../storage/files/nodeStorage";
 
 export type LocalBackupAssetRestoreMode = "node" | "tauri" | "browser";
@@ -61,25 +53,30 @@ async function writeTauriAssetBatch(
  * 포리지의 비공개 `_dbInfo` 레코드를 검증된 IndexedDB 핸들로 파싱함.
  */
 function parseForageIdbInfo(value: unknown): ForageIdbInfo | null {
-  if (typeof IDBDatabase !== "function") return null;
-  const schema = z.strictObject({
-    db: z.instanceof(IDBDatabase),
-    storeName: z.string(),
-  });
-  const parsed = schema.safeParse(value);
-  return parsed.success ? parsed.data : null;
+  if (
+    typeof IDBDatabase !== "function" ||
+    value === null ||
+    typeof value !== "object" ||
+    !("db" in value) ||
+    !("storeName" in value)
+  ) {
+    return null;
+  }
+  if (!(value.db instanceof IDBDatabase) || typeof value.storeName !== "string") {
+    return null;
+  }
+  return { db: value.db, storeName: value.storeName };
 }
 
 async function getLocalForageIdb(): Promise<ForageIdbInfo | null> {
   try {
     const storage: object = forageStorage.realStorage;
-    const readyParsed = forageReadySchema.safeParse(storage);
+    if (!("ready" in storage)) return null;
+    const readyParsed = z.function().safeParse(storage.ready);
     if (!readyParsed.success) return null;
-    await Reflect.apply(readyParsed.data.ready, storage, []);
-    const infoParsed = forageDbInfoContainerSchema.safeParse(storage);
-    return infoParsed.success
-      ? parseForageIdbInfo(infoParsed.data._dbInfo)
-      : null;
+    await Reflect.apply(readyParsed.data, storage, []);
+    if (!("_dbInfo" in storage)) return null;
+    return parseForageIdbInfo(storage._dbInfo);
   } catch {
     return null;
   }

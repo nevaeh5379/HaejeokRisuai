@@ -94,45 +94,44 @@ function parseAssetChunk(value: unknown): Uint8Array {
   return value;
 }
 
-const syncAssetBackendSchema = z.strictObject({
-  listSyncAssetKeys: z.function(),
-  getSyncAssetSize: z.function(),
-  readSyncAssetChunk: z.function(),
-});
-
 export function createStorageSyncAssetReader(
   storage: unknown,
 ): StorageSyncAssetReader {
-  if (storage === null || typeof storage !== "object") {
-    throw new StorageSyncAssetReadError(
-      "This local asset backend cannot provide bounded reads. Migrate browser assets to OPFS before syncing.",
-      "bounded_asset_read_unsupported",
-    );
-  }
-  const parsed = syncAssetBackendSchema.safeParse(storage);
-  if (parsed.success) {
-    const { listSyncAssetKeys, getSyncAssetSize, readSyncAssetChunk } =
-      parsed.data;
-    return {
-      listKeys: async (prefix) =>
-        parseStringArray(
-          await invokeAssetMethod(listSyncAssetKeys, storage, [prefix]),
-        ),
-      getSize: async (key) =>
-        parseAssetSize(
-          await invokeAssetMethod(getSyncAssetSize, storage, [key]),
-        ),
-      readChunk: async (key, offset, length) => {
-        validateStorageSyncAssetChunkRange(offset, length);
-        return parseAssetChunk(
-          await invokeAssetMethod(readSyncAssetChunk, storage, [
-            key,
-            offset,
-            length,
-          ]),
-        );
-      },
-    };
+  if (
+    storage !== null &&
+    typeof storage === "object" &&
+    "listSyncAssetKeys" in storage &&
+    "getSyncAssetSize" in storage &&
+    "readSyncAssetChunk" in storage
+  ) {
+    const listParsed = z.function().safeParse(storage.listSyncAssetKeys);
+    const sizeParsed = z.function().safeParse(storage.getSyncAssetSize);
+    const chunkParsed = z.function().safeParse(storage.readSyncAssetChunk);
+    if (listParsed.success && sizeParsed.success && chunkParsed.success) {
+      const listSyncAssetKeys = listParsed.data;
+      const getSyncAssetSize = sizeParsed.data;
+      const readSyncAssetChunk = chunkParsed.data;
+      return {
+        listKeys: async (prefix) =>
+          parseStringArray(
+            await invokeAssetMethod(listSyncAssetKeys, storage, [prefix]),
+          ),
+        getSize: async (key) =>
+          parseAssetSize(
+            await invokeAssetMethod(getSyncAssetSize, storage, [key]),
+          ),
+        readChunk: async (key, offset, length) => {
+          validateStorageSyncAssetChunkRange(offset, length);
+          return parseAssetChunk(
+            await invokeAssetMethod(readSyncAssetChunk, storage, [
+              key,
+              offset,
+              length,
+            ]),
+          );
+        },
+      };
+    }
   }
 
   throw new StorageSyncAssetReadError(

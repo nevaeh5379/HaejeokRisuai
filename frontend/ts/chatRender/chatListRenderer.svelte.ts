@@ -38,10 +38,6 @@ function memoizedProjectCharacterParseFields(
   return projected;
 }
 import { z } from "zod";
-
-const chatInstanceHostSchema = z.strictObject({
-  updateStreamingDisplay: z.function(),
-});
 import { chatFoldedStateMessageIndex } from "src/ts/core/globalApi.svelte";
 import { getAbsoluteChatMessageIndex } from "src/ts/chat/chatLoadPages";
 import { illustrationDisplayLayoutEntries } from "src/ts/process/illustration/illustrationDisplay";
@@ -162,9 +158,10 @@ interface MountEntryRequest {
  * @returns Instance exposing the imperative streaming updater. 명령형 스트리밍 갱신기를 노출하는 인스턴스.
  */
 function narrowChatInstance(mounted: object): ChatInstance {
-  const parsed = chatInstanceHostSchema.safeParse(mounted);
+  if (!("updateStreamingDisplay" in mounted)) return {};
+  const parsed = z.function().safeParse(mounted.updateStreamingDisplay);
   if (!parsed.success) return {};
-  const updateStreamingDisplay = parsed.data.updateStreamingDisplay;
+  const updateStreamingDisplay = parsed.data;
   return {
     updateStreamingDisplay: (state) => {
       void Reflect.apply(updateStreamingDisplay, mounted, [state]);
