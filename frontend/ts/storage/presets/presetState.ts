@@ -1,5 +1,5 @@
 import type { PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import { normalizePromptTemplate } from "./promptTemplateNormalization";
 
 /**
@@ -22,7 +22,7 @@ export function createPresetSettingsState(
     };
   }
 
-  const state = createPresetSettings(input);
+  const state = presetSchema.parse(input);
   state.promptTemplate = normalizePromptTemplate(state.promptTemplate);
   return state;
 }

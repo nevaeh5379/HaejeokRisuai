@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import {
   PRESET_SETTING_KEYS,
-  createPresetSettings,
+  presetSchema,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
@@ -168,14 +168,14 @@ function emptyPresetSummary(): PresetSummary {
     id: null,
     name: "",
     image: "",
-    settings: createPresetSettings(),
+    settings: presetSchema.parse({}),
   };
 }
 
 // Fields read from the active preset.
 // 활성 프리셋에서 읽는 필드.
 const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] =
-  ["id", "position", "name", "image", ...PRESET_SETTING_KEYS];
+  ["name", "image", ...PRESET_SETTING_KEYS];
 
 /**
  * Builds a preset summary from a stored preset record.
@@ -189,11 +189,12 @@ function buildPresetSummary(
   id: string,
   raw: Pick<PresetFields, (typeof ALL_PRESET_READ_KEYS)[number]>,
 ): PresetSummary {
+  const { name, image, ...settings } = raw;
   return {
     id,
-    name: raw.name,
-    image: raw.image ?? "",
-    settings: createPresetSettings(raw),
+    name,
+    image: image ?? "",
+    settings,
   };
 }
 

@@ -1,4 +1,4 @@
-import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import { PRESET_SETTING_KEYS, presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { invoke } from "@tauri-apps/api/core";
 import * as path from "@tauri-apps/api/path";
@@ -107,17 +107,9 @@ export async function tokenizeGGUFModel(prompt: string): Promise<number[]> {
     const first = await sql.preset.list({ offset: 0, limit: 1 });
     targetId = first[0]?.id ?? null;
   }
-  const raw = targetId
-    ? await sql.preset.read(
-        targetId,
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-      )
-    : null;
-  const settings = raw ? createPresetSettings(raw) : createPresetSettings();
+  const settings = targetId
+    ? await sql.preset.read(targetId, ...PRESET_SETTING_KEYS)
+    : presetSchema.parse({});
   const modelPath = settings.aiModel.replace("local_", "");
   const b = await fetch("http://localhost:10026/llamacpp/tokenize", {
     method: "POST",

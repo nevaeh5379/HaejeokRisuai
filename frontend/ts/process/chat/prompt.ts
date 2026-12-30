@@ -5,7 +5,7 @@ import { presetTemplate } from "../../storage/presets/presetDefaults";
 import { alertError, alertNormal } from "../../gui/alert";
 import type { OobaChatCompletionRequestParams } from "@risuai/protocol/domain/ooba.ts";
 
-import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 import type { botPreset } from "@risuai/protocol/domain/database.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
@@ -20,16 +20,20 @@ async function saveConvertedPresetToStorage(
   position: number,
   sql: ISqlStorage,
 ): Promise<string> {
-  const normalized = createPresetSettings(preset);
+  const { id, name, image, openAIKey, forceReplaceUrl2, ...rawSettings } =
+    preset;
+  void openAIKey;
+  void forceReplaceUrl2;
+  const normalized = presetSchema.parse(rawSettings);
   const patch: PresetUpdate = {
     ...normalized,
-    name: preset.name ?? "New Preset",
-    ...(preset.image !== undefined ? { image: preset.image } : {}),
+    name: name ?? "New Preset",
+    ...(image !== undefined ? { image } : {}),
   };
-  if (preset.id) {
-    await sql.preset.update(preset.id, patch);
-    await sql.preset.move(preset.id, position);
-    return preset.id;
+  if (id) {
+    await sql.preset.update(id, patch);
+    await sql.preset.move(id, position);
+    return id;
   }
   const created = await sql.preset.create(patch.name ?? "New Preset");
   await created.update(patch);

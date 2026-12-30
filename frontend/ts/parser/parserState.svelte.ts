@@ -14,10 +14,9 @@ import type {
 } from "@risuai/protocol/domain/database.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
 import type { CharacterRuntimeFields } from "../character/characterParseFields";
-import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import {
-  createPresetSettings,
   PRESET_SETTING_KEYS,
+  presetSchema,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import { createDefaultDatabaseSettings } from "../storage/database/databaseSettingsSchema";
@@ -53,7 +52,7 @@ export type ParserSettingsView = Pick<
 
 const DEFAULT_PARSER_SETTINGS: ParserSettingsView =
   createDefaultDatabaseSettings();
-const DEFAULT_PARSER_PRESET: PresetSettings = createPresetSettings();
+const DEFAULT_PARSER_PRESET: PresetSettings = presetSchema.parse({});
 
 export type ParserModules = Awaited<ReturnType<typeof getModules>>;
 export type ParserModuleLorebooks = Awaited<
@@ -92,11 +91,6 @@ interface SyncedParserRoom {
 
 let syncedParserRoom = $state.raw<SyncedParserRoom | null>(null);
 
-const ALL_PARSER_PRESET_KEYS: [
-  keyof PresetFields,
-  ...(keyof PresetFields)[],
-] = ["id", ...PRESET_SETTING_KEYS];
-
 /**
  * Loads the active preset settings from SQL storage for component-scoped
  * `createSqlQuery` subscriptions so `{{model}}` and `{{axmodel}}` reflect the
@@ -116,8 +110,7 @@ export async function loadActiveParserPreset(): Promise<PresetSettings> {
     targetId = first[0]?.id ?? null;
   }
   if (!targetId) return DEFAULT_PARSER_PRESET;
-  const raw = await sql.preset.read(targetId, ...ALL_PARSER_PRESET_KEYS);
-  return createPresetSettings(raw);
+  return await sql.preset.read(targetId, ...PRESET_SETTING_KEYS);
 }
 
 /**

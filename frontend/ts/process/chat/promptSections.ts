@@ -8,7 +8,7 @@ import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import type { ChatExecutionTarget } from "src/ts/process/request/requestContracts";
 import {
   PRESET_SETTING_KEYS,
-  createPresetSettings,
+  presetSchema,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type { SettingFields } from "@risuai/protocol/domain/setting.ts";
@@ -551,16 +551,8 @@ async function loadActivePresetSettings(sql: ISqlStorage) {
     const first = await sql.preset.list({ offset: 0, limit: 1 });
     targetId = first.at(0)?.id ?? null;
   }
-  if (!targetId) return createPresetSettings();
-  const raw = await sql.preset.read(
-    targetId,
-    "id",
-    "position",
-    "name",
-    "image",
-    ...PRESET_SETTING_KEYS,
-  );
-  return createPresetSettings(raw);
+  if (!targetId) return presetSchema.parse({});
+  return await sql.preset.read(targetId, ...PRESET_SETTING_KEYS);
 }
 
 async function loadPromptRuntimeSettings(

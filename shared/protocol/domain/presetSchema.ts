@@ -3,7 +3,6 @@ import {
   GOOGLE_SAFETY_CATEGORIES,
   GOOGLE_SAFETY_THRESHOLDS,
 } from "../../chat/googleProvider.ts";
-import rfdc from "rfdc";
 import {
   type customscript,
   type SeparateParameters,
@@ -20,8 +19,6 @@ import {
   defaultAutoSuggestPrompt,
 } from "./defaultPrompts.ts";
 import { defaultAIN, defaultOoba, defaultNAI } from "./providerDefaults.ts";
-
-const clone = rfdc();
 
 const promptSettingsSchema = z.strictObject({
   assistantPrefill: z.string().default(""),
@@ -392,9 +389,10 @@ export const presetSchema = z.strictObject({
 export type PresetSettings = z.infer<typeof presetSchema>;
 export type PresetSettingKey = keyof PresetSettings;
 const PRESET_SETTING_KEY_SCHEMA = presetSchema.keyof();
-export const PRESET_SETTING_KEYS: readonly PresetSettingKey[] = Object.freeze(
-  PRESET_SETTING_KEY_SCHEMA.options,
-);
-export function createPresetSettings(input: unknown = {}): PresetSettings {
-  return clone(presetSchema.parse(input));
-}
+export const PRESET_SETTING_KEYS: readonly [
+  PresetSettingKey,
+  ...PresetSettingKey[],
+] = Object.freeze([
+  "apiType",
+  ...PRESET_SETTING_KEY_SCHEMA.options.filter((key) => key !== "apiType"),
+]);

@@ -5,7 +5,7 @@ import type {
   PresetUpdate,
 } from "../../../shared/protocol/domain/preset.ts";
 import {
-  createPresetSettings,
+  presetSchema,
   type PresetSettings,
 } from "../../../shared/protocol/domain/presetSchema.ts";
 import { projectFields, withProperty } from "../../common/fieldProjection.ts";
@@ -410,7 +410,7 @@ export function buildInitialPresetRecord(name: string): {
   serializedData: string;
   contentHash: string;
 } {
-  const settings = createPresetSettings();
+  const settings = presetSchema.parse({});
   const data = { name, ...settings };
 
   const encoded = encodeJsonValue(data);

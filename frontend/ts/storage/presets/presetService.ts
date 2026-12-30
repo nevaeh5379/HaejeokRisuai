@@ -5,10 +5,9 @@ import { safeStructuredClone } from "../../util/polyfill";
 import { getSqlStorage } from "../sql/sqlStorageFactory";
 import {
   PRESET_SETTING_KEYS,
-  createPresetSettings,
+  presetSchema,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type {
-  PresetFields,
   PresetUpdate,
 } from "@risuai/protocol/domain/preset.ts";
 import type {
@@ -34,14 +33,6 @@ import {
 } from "./presetImport";
 export { createPresetSettingsState } from "./presetState";
 export { normalizePromptTemplate } from "./promptTemplateNormalization";
-
-const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-  "id",
-  "position",
-  "name",
-  "image",
-  ...PRESET_SETTING_KEYS,
-];
 
 /**
  * Removes the storage identity field from a cloned preset object.
@@ -93,13 +84,17 @@ async function loadPresetById(
   storage?: ISqlStorage,
 ): Promise<StoredBotPreset> {
   const sql = storage ?? (await getSqlStorage());
-  const raw = await sql.preset.read(id, ...ALL_PRESET_READ_KEYS);
-  const parsed = createPresetSettings(raw);
+  const { name, image, ...settings } = await sql.preset.read(
+    id,
+    "name",
+    "image",
+    ...PRESET_SETTING_KEYS,
+  );
   return {
-    ...parsed,
-    id: raw.id,
-    name: raw.name,
-    image: raw.image ?? "",
+    ...settings,
+    id,
+    name,
+    image: image ?? "",
   };
 }
 
@@ -132,18 +127,22 @@ async function savePresetToStorage(
   storage?: ISqlStorage,
 ): Promise<string> {
   const sql = storage ?? (await getSqlStorage());
-  const normalized = createPresetSettings(preset);
+  const { id, name, image, openAIKey, forceReplaceUrl2, ...rawSettings } =
+    preset;
+  void openAIKey;
+  void forceReplaceUrl2;
+  const normalized = presetSchema.parse(rawSettings);
   const patch: PresetUpdate = {
     ...normalized,
-    name: preset.name ?? "New Preset",
-    ...(preset.image !== undefined ? { image: preset.image } : {}),
+    name: name ?? "New Preset",
+    ...(image !== undefined ? { image } : {}),
   };
-  if (preset.id) {
-    await sql.preset.update(preset.id, patch);
+  if (id) {
+    await sql.preset.update(id, patch);
     if (position !== undefined) {
-      await sql.preset.move(preset.id, position);
+      await sql.preset.move(id, position);
     }
-    return preset.id;
+    return id;
   }
   const created = await sql.preset.create(patch.name ?? "New Preset");
   await created.update(patch);

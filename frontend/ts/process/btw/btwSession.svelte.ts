@@ -15,10 +15,9 @@ import {
   GROUP_CHAT_KEYS,
   type GroupChatFields,
 } from "@risuai/protocol/domain/groupChat.ts";
-import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import {
   PRESET_SETTING_KEYS,
-  createPresetSettings,
+  presetSchema,
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type { StoredBotPreset } from "@risuai/storage-core/sqlStorage";
@@ -76,10 +75,6 @@ const CHAT_READ_KEYS: [keyof ChatFields, ...(keyof ChatFields)[]] = [
 
 type SqlStorage = Awaited<ReturnType<typeof getSqlStorage>>;
 
-const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-  "id", "position", "name", "image", ...PRESET_SETTING_KEYS,
-];
-
 type ActivePresetData = Awaited<ReturnType<typeof loadActivePresetData>>;
 
 async function loadActivePresetData(sql: SqlStorage) {
@@ -94,15 +89,20 @@ async function loadActivePresetData(sql: SqlStorage) {
       id: null,
       name: "",
       image: "",
-      settings: createPresetSettings(),
+      settings: presetSchema.parse({}),
     };
   }
-  const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+  const { name, image, ...settings } = await sql.preset.read(
+    targetId,
+    "name",
+    "image",
+    ...PRESET_SETTING_KEYS,
+  );
   return {
     id: targetId,
-    name: raw.name,
-    image: raw.image ?? "",
-    settings: createPresetSettings(raw),
+    name,
+    image: image ?? "",
+    settings,
   };
 }
 
@@ -110,13 +110,17 @@ async function loadPresetByIdData(
   id: string,
   sql: SqlStorage,
 ): Promise<StoredBotPreset> {
-  const raw = await sql.preset.read(id, ...ALL_PRESET_READ_KEYS);
-  const parsed = createPresetSettings(raw);
+  const { name, image, ...settings } = await sql.preset.read(
+    id,
+    "name",
+    "image",
+    ...PRESET_SETTING_KEYS,
+  );
   return {
-    ...parsed,
-    id: raw.id,
-    name: raw.name,
-    image: raw.image ?? "",
+    ...settings,
+    id,
+    name,
+    image: image ?? "",
   };
 }
 

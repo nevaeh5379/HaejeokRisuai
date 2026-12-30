@@ -8,7 +8,6 @@ import {
   type PresetSettings,
 } from "@risuai/protocol/domain/presetSchema.ts";
 import type {
-  PresetFields,
   PresetUpdate,
 } from "@risuai/protocol/domain/preset.ts";
 import {
@@ -115,15 +114,6 @@ export type BotPresetSettings = Omit<PresetSettings, "providerModelOverrides"> &
 
 /** NanoGPT input mode for a provider role. 프로바이더 역할에 대한 NanoGPT 입력 모드. */
 export type NanoGPTInputMode = "list" | "manual";
-
-/** Preset fields read when loading the active preset. 활성 프리셋을 로드할 때 읽는 프리셋 필드들. */
-export const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-  "id",
-  "position",
-  "name",
-  "image",
-  ...PRESET_SETTING_KEYS,
-];
 
 /** Every key that may appear in a preset update patch. 프리셋 업데이트 패치에 나타날 수 있는 모든 키. */
 export const ALL_PRESET_UPDATE_KEYS: ReadonlyArray<keyof PresetUpdate> = [

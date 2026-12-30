@@ -5,7 +5,7 @@ import type {
   PromptItem,
   PromptRole,
 } from "@risuai/protocol/domain/promptTypes.ts";
-import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import { z } from "zod";
 import { decryptBuffer } from "../../util/util";
 import { safeStructuredClone } from "../../util/polyfill";
@@ -184,6 +184,16 @@ export function resolveImportedPresetName(raw: object): string {
   return typeof value === "string" ? value : String(value);
 }
 
+const importedPresetSchema = z.strictObject({
+  ...presetSchema.shape,
+  name: z.string().optional(),
+  image: z.string().optional(),
+  id: z.string().optional(),
+  openAIKey: z.string().optional(),
+  forceReplaceUrl2: z.string().optional(),
+  presetVersion: z.number().optional(),
+});
+
 /**
  * Builds a normal preset payload from an imported object.
  * 가져온 객체로 일반 프리셋 페이로드를 구성함.
@@ -191,18 +201,28 @@ export function resolveImportedPresetName(raw: object): string {
 export function buildDefaultImportedPreset(
   raw: object,
 ): Partial<botPreset> & { id?: string; name?: string } {
-  const settings = createPresetSettings(raw);
+  const {
+    name: parsedName,
+    image,
+    id,
+    openAIKey,
+    forceReplaceUrl2,
+    presetVersion,
+    ...settings
+  } = importedPresetSchema.parse(raw);
+  void openAIKey;
+  void forceReplaceUrl2;
+  void presetVersion;
   const result: Partial<botPreset> & { id?: string; name?: string } = {
     ...settings,
-    name: resolveImportedPresetName(raw),
+    name: parsedName ?? resolveImportedPresetName(raw),
     promptTemplate: normalizePromptTemplate(settings.promptTemplate),
   };
-  const parsed = importedMetaSchema.safeParse(raw);
-  if (parsed.success && typeof parsed.data.image === "string") {
-    result.image = parsed.data.image;
+  if (image !== undefined) {
+    result.image = image;
   }
-  if (parsed.success && typeof parsed.data.id === "string") {
-    result.id = parsed.data.id;
+  if (id !== undefined) {
+    result.id = id;
   }
   return result;
 }

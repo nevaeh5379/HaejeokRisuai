@@ -1,6 +1,6 @@
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
-import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import { StorageProfileFactory, type StorageProfileRepository } from "src/ts/storage/runtime/storageProfile";
 import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
 import { isNodeServer } from "src/ts/core/platform";
@@ -109,7 +109,7 @@ export async function loadInitialWelcomePresetLimits(): Promise<{
     return {};
   }
   const raw = await sql.preset.read(targetId, "maxContext", "maxResponse");
-  const settings = createPresetSettings(raw);
+  const settings = presetSchema.parse(raw);
   return {
     maxContext: settings.maxContext,
     maxResponse: settings.maxResponse,

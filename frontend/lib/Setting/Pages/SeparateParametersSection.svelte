@@ -4,8 +4,8 @@
 import * as m from "src/paraglide/messages";
     import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
     import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
-    import { PRESET_SETTING_KEYS, createPresetSettings, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-    import type { PresetFields, PresetUpdate } from "@risuai/protocol/domain/preset.ts";
+    import { PRESET_SETTING_KEYS, presetSchema, type PresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+    import type { PresetUpdate } from "@risuai/protocol/domain/preset.ts";
 
     import Accordion from 'src/lib/UI/Accordion.svelte';
     import CheckInput from 'src/lib/UI/GUI/CheckInput.svelte';
@@ -19,14 +19,6 @@ import * as m from "src/paraglide/messages";
     };
     const paramKeys = ["memory", "emotion", "translate", "otherAx"] as const;
     type ParamKey = (typeof paramKeys)[number];
-    const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-        "id",
-        "position",
-        "name",
-        "image",
-        ...PRESET_SETTING_KEYS,
-    ];
-
     const presetQuery = createSqlQuery({
         domains: ["preset"],
         query: async () => {
@@ -42,25 +34,27 @@ import * as m from "src/paraglide/messages";
                     id: null,
                     name: "",
                     image: "",
-                    settings: createPresetSettings(),
+                    settings: presetSchema.parse({}),
                 };
             }
-            const raw = await sql.preset.read(
+            const { name, image, ...settings } = await sql.preset.read(
                 targetId,
-                ...ALL_PRESET_READ_KEYS,
+                "name",
+                "image",
+                ...PRESET_SETTING_KEYS,
             );
             return {
                 id: targetId,
-                name: raw.name,
-                image: raw.image ?? "",
-                settings: createPresetSettings(raw),
+                name,
+                image: image ?? "",
+                settings,
             };
         },
     });
     const presetSave = usePresetSave();
     let seperateParametersEnabled = $state(false);
     let seperateParameters = $state<PresetSettings["seperateParameters"]>(
-        createPresetSettings().seperateParameters,
+        presetSchema.parse({}).seperateParameters,
     );
     let initialized = $state(false);
     let loadedPresetId: string | null = null;

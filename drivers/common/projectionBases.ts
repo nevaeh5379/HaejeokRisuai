@@ -6,7 +6,7 @@ import type { ModuleFields } from "../../shared/protocol/domain/module.ts";
 import type { PersonaFields } from "../../shared/protocol/domain/persona.ts";
 import type { PromptFields } from "../../shared/protocol/domain/prompt.ts";
 import type { PresetFields } from "../../shared/protocol/domain/preset.ts";
-import { createPresetSettings } from "../../shared/protocol/domain/presetSchema.ts";
+import { presetSchema } from "../../shared/protocol/domain/presetSchema.ts";
 
 /**
  * Creates a character projection base with protocol defaults.
@@ -129,7 +129,7 @@ let cachedPresetBase: PresetFields | null = null;
  */
 export function presetFieldsBase(): PresetFields {
   cachedPresetBase ??= {
-    ...createPresetSettings(),
+    ...presetSchema.parse({}),
     id: "",
     position: 0,
     name: "",
@@ -142,7 +142,7 @@ export function presetFieldsBase(): PresetFields {
  * 프로토콜 기본값으로 프롬프트 설정 투영 기준 객체를 만든다.
  */
 export function promptFieldsBase(): PromptFields {
-  const preset = createPresetSettings();
+  const preset = presetSchema.parse({});
   return {
     mainPrompt: preset.mainPrompt,
     jailbreak: preset.jailbreak,

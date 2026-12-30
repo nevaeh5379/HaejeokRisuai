@@ -1,4 +1,4 @@
-import { createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
+import { presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import { z } from "zod";
 import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
 import { getSqlStorage } from "../storage/sql/sqlStorageFactory";
@@ -471,14 +471,14 @@ async function currentContext(): Promise<SettingContext> {
     })(),
   ]);
   const preset: PresetFields = {
-    ...createPresetSettings(),
+    ...presetSchema.parse({}),
     ...(presetFields ?? {}),
     id: presetFields?.id ?? "",
     position: 0,
     name: "",
   };
   const db: Partial<SettingsState> = {
-    ...createPresetSettings(),
+    ...presetSchema.parse({}),
     ...settingValues,
   };
   return {

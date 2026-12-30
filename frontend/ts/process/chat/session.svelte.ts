@@ -14,8 +14,7 @@ import {
 } from "@risuai/protocol/domain/groupChat.ts";
 import type { character } from "@risuai/protocol/domain/legacy/character.ts";
 import { changeToPreset } from "../../storage/presets/presetService";
-import { PRESET_SETTING_KEYS, createPresetSettings } from "@risuai/protocol/domain/presetSchema.ts";
-import type { PresetFields } from "@risuai/protocol/domain/preset.ts";
+import { PRESET_SETTING_KEYS, presetSchema } from "@risuai/protocol/domain/presetSchema.ts";
 import type { ISqlStorage } from "@risuai/storage-core/sqlStorage";
 import {
   activeSelection,
@@ -59,14 +58,6 @@ function textOr(value: unknown, fallback: string): string {
   return typeof value === "string" ? value : fallback;
 }
 
-const ALL_PRESET_READ_KEYS: [keyof PresetFields, ...(keyof PresetFields)[]] = [
-  "id",
-  "position",
-  "name",
-  "image",
-  ...PRESET_SETTING_KEYS,
-];
-
 async function listPresetSummaries(storage?: ISqlStorage) {
   const sql = storage ?? (await getSqlStorage());
   const total = await sql.preset.count();
@@ -102,15 +93,20 @@ async function loadActivePreset(storage?: ISqlStorage) {
       id: null,
       name: "",
       image: "",
-      settings: createPresetSettings(),
+      settings: presetSchema.parse({}),
     };
   }
-  const raw = await sql.preset.read(targetId, ...ALL_PRESET_READ_KEYS);
+  const { name, image, ...settings } = await sql.preset.read(
+    targetId,
+    "name",
+    "image",
+    ...PRESET_SETTING_KEYS,
+  );
   return {
     id: targetId,
-    name: textOr(raw.name, ""),
-    image: textOr(raw.image, ""),
-    settings: createPresetSettings(raw),
+    name: textOr(name, ""),
+    image: textOr(image, ""),
+    settings,
   };
 }
 
