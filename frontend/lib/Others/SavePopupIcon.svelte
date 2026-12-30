@@ -1,7 +1,7 @@
 <script lang="ts">
   import { CheckIcon, OctagonAlert, SaveIcon } from "@lucide/svelte";
   import { alertMd } from "src/ts/gui/alert";
-  import { AccountWarning, saving } from "src/ts/core/stores.svelte";
+  import { AccountWarning, appShellReady, saving } from "src/ts/core/stores.svelte";
   import { createSqlQuery } from "src/ts/storage/sql/sqlQuery.svelte";
   import { trackSettingKeys } from "src/ts/storage/sql/storageEvents.svelte";
   import { getSqlStorage } from "src/ts/storage/sql/sqlStorageFactory";
@@ -11,6 +11,7 @@
   const settingsQuery = createSqlQuery({
     query: async () => {
       trackSettingKeys(settingsKeys);
+      if (!$appShellReady) return null;
       const sql = await getSqlStorage();
       return sql.setting.getMany(settingsKeys);
     },
