@@ -50,12 +50,13 @@ cp .env.example .env
 chmod 600 .env
 ```
 
-Generate strong random secrets (e.g. `openssl rand -hex 32`) and set at least these three values in `.env`:
+Generate strong random secrets (e.g. `openssl rand -hex 32`) and set at least these four values in `.env`:
 
 ```env
 POSTGRES_PASSWORD=<generated-password>
 RUSTFS_ACCESS_KEY=risuai-<generated-key>
 RUSTFS_SECRET_KEY=<generated-secret>
+RESTIC_PASSWORD=<generated-backup-password>
 ```
 
 > [!IMPORTANT]
@@ -92,7 +93,7 @@ To switch channels, update `HAEJEOK_IMAGE_TAG` in `.env` and recreate the app co
 docker compose pull risuai && docker compose up -d --no-deps risuai
 ```
 
-To update the full stack:
+To update the full stack (if upgrading from an older `.env`, rename `RISUAI_IMAGE_TAG` and `RISUAI_PORT` to `HAEJEOK_IMAGE_TAG` and `HAEJEOK_PORT` first):
 
 ```sh
 docker compose pull && docker compose up -d
@@ -131,7 +132,14 @@ To run PostgreSQL and RustFS in Docker while running the Node backend (`pnpm run
 
 ```sh
 cp .env.dev.example .env.dev
-docker compose -f docker-compose.dev.yml up -d
+docker compose --env-file .env.dev -f docker-compose.dev.yml up -d
+```
+
+Load `.env.dev` before starting the host Node server (or run `./risuai.sh dev node` to launch both storage and server together):
+
+```sh
+set -a && . ./.env.dev && set +a
+pnpm runserver
 ```
 
 Default dev ports (`127.0.0.1:5433` for PostgreSQL, `127.0.0.1:9100` / `9101` for RustFS) are offset so they do not conflict with a production stack.
@@ -146,13 +154,16 @@ With `docker-compose.yml`, persistent state lives in:
 - `postgres-data` volume: PostgreSQL database
 - `rustfs-data` volume: RustFS S3 object storage
 
-`docker-compose.yml` includes a `restic` service under the `backup` profile. See the [Backup section of the Quick Docker Guide](../deploy/quick/README.md#backups) for consistent `pg_dump` + `save/` + RustFS snapshots using `backup.sh`.
+`docker-compose.yml` includes a `restic` service under the `backup` profile. `install.sh` installs `backup.sh` into `~/haejeok-risuai`; for a cloned repository, copy `deploy/quick/backup.sh` next to `docker-compose.yml` and `.env` and run `./backup.sh`. See the [Backup section of the Quick Docker Guide](../deploy/quick/README.md#backups) for details.
 
 ---
 
 ## Environment Variable Reference
 
 All application-specific environment variables use the `HAEJEOK_` prefix (`HAEJEOK_VITE_` for client-exposed Vite build variables). Standard runtime variables (`PORT`, `DATABASE_URL`, `TRUST_PROXY`, `DB_VENDOR`) and third-party container/SDK variables (`POSTGRES_*`, `RUSTFS_*`, `RESTIC_*`, `AWS_*`) keep their standard names.
+
+> [!NOTE]
+> `docker-compose.yml` only forwards variables explicitly listed under `services.risuai.environment`. To pass additional server tuning variables (such as `HAEJEOK_POSTGRES_JSON_BODY_LIMIT` or `HAEJEOK_HYPA_QUERY_CACHE_MB`), add them under `services.risuai.environment` (or in a `docker-compose.override.yml`).
 
 ### Docker Compose & Deployment
 
@@ -193,7 +204,6 @@ All application-specific environment variables use the `HAEJEOK_` prefix (`HAEJE
 | `HAEJEOK_STORAGE_STARTUP_TIMEOUT_MS` | `180000` | Hard timeout for full storage startup (ms) |
 | `HAEJEOK_STORAGE_STARTUP_HEARTBEAT_MS` | `10000` | Startup progress log interval (ms) |
 | `HAEJEOK_SQL_BATCH_ROWS` | `1000` | Bounded batch size for bulk SQL inserts |
-| `HAEJEOK_SQL_OBJECT_CACHE` | `0` | Set to `1` to enable process-wide SQL object caching |
 
 ### S3 / RustFS Object Storage & Migration
 

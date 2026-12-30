@@ -277,7 +277,7 @@ function startupErrorHint(error: unknown): string {
   const code = typeof rawCode === "string" ? rawCode : "";
   const message = String(parsed?.message || "").toLowerCase();
   if (code === "RISUAI_STARTUP_TIMEOUT") {
-    return "The active operation is shown in the last progress line. Check database reachability, locks, and server load, or raise RISU_STORAGE_STARTUP_TIMEOUT_MS.";
+    return "The active operation is shown in the last progress line. Check database reachability, locks, and server load, or raise HAEJEOK_STORAGE_STARTUP_TIMEOUT_MS.";
   }
   if (
     message.includes("connection timeout") ||

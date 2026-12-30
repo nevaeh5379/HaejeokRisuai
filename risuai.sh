@@ -542,7 +542,7 @@ compose_for_engine() (
     shift
     case "$compose_engine" in
         docker) "$compose_engine" compose --project-directory "$script_dir" "$@" ;;
-        podman) cd "$script_dir" && PODMAN_COMPOSE_WARNING_LOGS=false "$compose_engine" compose "$@" ;;
+        podman) cd "$script_dir" && PODMAN_COMPOSE_WARNING_LOGS=false "$compose_engine" compose --project-directory "$script_dir" "$@" ;;
         *) return 64 ;;
     esac
 )

@@ -41,7 +41,6 @@ export default defineConfig(({ command, mode }) => {
   );
 
   return {
-    envPrefix: ["VITE_", "HAEJEOK_VITE_"],
     define: {
       "import.meta.env.HAEJEOK_VITE_LEGAL_CONFIGURED": JSON.stringify(
         legalConfigured ? "TRUE" : "",
@@ -171,7 +170,7 @@ export default defineConfig(({ command, mode }) => {
     },
     // to make use of `TAURI_ENV_DEBUG` and other env variables
     // https://v2.tauri.app/reference/environment-variables/
-    envPrefix: ["VITE_", "TAURI_"],
+    envPrefix: ["VITE_", "HAEJEOK_VITE_", "TAURI_"],
     build: {
       target: "baseline-widely-available",
       // don't minify for debug builds

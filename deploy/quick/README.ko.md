@@ -25,7 +25,7 @@ PostgreSQL은 호스트 포트를 외부에 노출하지 않습니다.
 
 설치 디렉터리(기본값 `~/haejeok-risuai`)에서 다음 순서로 변경합니다.
 
-1. 기존 설치의 `docker-compose.yml`에서 `risuai` 서비스가 `image: ubfaole9/risuai:latest`로 고정돼 있다면 파일을 백업한 뒤 해당 줄만 `image: ubfaole9/risuai:${HAEJEOK_IMAGE_TAG:-latest}`로 바꿉니다. 나머지 설정과 볼륨은 유지합니다.
+1. 기존 설치의 `docker-compose.yml`에서 `risuai` 서비스가 `image: ubfaole9/risuai:latest` 또는 구 변수 `image: ubfaole9/risuai:${RISUAI_IMAGE_TAG:-latest}`로 되어 있다면 파일을 백업한 뒤 해당 줄만 `image: ubfaole9/risuai:${HAEJEOK_IMAGE_TAG:-latest}`로 바꿉니다. 나머지 설정과 볼륨은 유지합니다.
 2. 기존 `.env`의 인증 정보를 유지하고 `HAEJEOK_IMAGE_TAG=develop`을 추가하거나 수정합니다. 안정판은 `latest`(기본값), 개발판은 `develop`이며 `v26.12.1`이나 `b8502`처럼 버전을 고정할 수도 있습니다.
 3. `docker compose --env-file .env config --images`를 실행합니다. 출력에 원하는 이미지(예: `ubfaole9/risuai:develop`)가 표시되는지 확인한 뒤에만 아래 명령으로 서비스를 갱신합니다.
 

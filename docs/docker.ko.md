@@ -58,12 +58,13 @@ chmod 600 .env
 openssl rand -hex 32
 ```
 
-`.env`에서 최소한 다음 세 값은 꼭 바꿔야 합니다.
+`.env`에서 최소한 다음 네 값은 꼭 바꿔야 합니다.
 
 ```env
 POSTGRES_PASSWORD=<생성한-비밀번호>
 RUSTFS_ACCESS_KEY=risuai-<생성한-키>
 RUSTFS_SECRET_KEY=<생성한-시크릿>
+RESTIC_PASSWORD=<생성한-백업-비밀번호>
 ```
 
 > [!IMPORTANT]
@@ -101,7 +102,7 @@ docker compose logs -f risuai
 docker compose pull risuai && docker compose up -d --no-deps risuai
 ```
 
-전체 서비스를 최신 이미지로 업데이트할 때는 아래 명령을 실행합니다.
+전체 서비스를 최신 이미지로 업데이트할 때는 아래 명령을 실행합니다. 기존 `.env`에 예전 키(`RISUAI_IMAGE_TAG`, `RISUAI_PORT`)가 남아 있다면 먼저 `HAEJEOK_IMAGE_TAG`, `HAEJEOK_PORT`로 이름을 바꾼 뒤 실행하세요.
 
 ```sh
 docker compose pull && docker compose up -d
@@ -140,7 +141,14 @@ Node 서버(`pnpm runserver`)와 프론트엔드(`pnpm dev`)는 호스트에서 
 
 ```sh
 cp .env.dev.example .env.dev
-docker compose -f docker-compose.dev.yml up -d
+docker compose --env-file .env.dev -f docker-compose.dev.yml up -d
+```
+
+호스트에서 Node 서버를 띄울 때는 `.env.dev`를 함께 불러와야 합니다(또는 `./risuai.sh dev node`를 실행하면 개발용 스토리지와 서버를 한 번에 띄울 수 있습니다).
+
+```sh
+set -a && . ./.env.dev && set +a
+pnpm runserver
 ```
 
 운영용 스택과 포트가 겹치지 않도록 PostgreSQL은 `127.0.0.1:5433`, RustFS API는 `127.0.0.1:9100`, RustFS 콘솔은 `127.0.0.1:9101`로 열립니다.
@@ -155,13 +163,16 @@ docker compose -f docker-compose.dev.yml up -d
 - `postgres-data` 볼륨: PostgreSQL 데이터베이스
 - `rustfs-data` 볼륨: RustFS S3 오브젝트 스토리지
 
-`docker-compose.yml`에는 `backup` 프로필로 `restic` 서비스가 들어 있습니다. 간편 설치(`install.sh`) 시 함께 받아지는 `./backup.sh`를 실행하면 앱 일시 중지 → `pg_dump` 생성 → `save/`·RustFS·덤프 암호화 백업 → 서비스 재시작 순서로 백업을 자동 처리합니다. 자세한 내용은 [빠른 Docker 설치 가이드의 백업 항목](../deploy/quick/README.ko.md#백업)을 참고하세요.
+`docker-compose.yml`에는 `backup` 프로필로 `restic` 서비스가 들어 있습니다. 간편 설치(`install.sh`) 시 `~/haejeok-risuai/backup.sh`가 함께 설치되며, 저장소를 클론해 직접 실행하는 경우에는 `deploy/quick/backup.sh`를 루트(`docker-compose.yml`과 `.env` 옆)로 복사해 `./backup.sh`를 실행하면 앱 일시 중지 → `pg_dump` 생성 → `save/`·RustFS·덤프 암호화 백업 → 서비스 재시작 순서로 자동 처리됩니다. 자세한 내용은 [빠른 Docker 설치 가이드의 백업 항목](../deploy/quick/README.ko.md#백업)을 참고하세요.
 
 ---
 
 ## 환경변수 목록
 
 HaejeokRisuAI 전용 환경변수는 모두 `HAEJEOK_`로 시작합니다(브라우저 번들에 포함되는 Vite 변수는 `HAEJEOK_VITE_`). `PORT`, `DATABASE_URL`, `TRUST_PROXY` 같은 범용 변수와 `POSTGRES_*`, `RUSTFS_*`, `RESTIC_*`, `AWS_*` 같은 외부 서비스 변수는 원래 이름을 그대로 사용합니다.
+
+> [!NOTE]
+> `docker-compose.yml`은 `services.risuai.environment`에 명시된 변수만 `.env`에서 컨테이너로 전달합니다. 아래 표의 추가 서버 튜닝 변수(예: `HAEJEOK_POSTGRES_JSON_BODY_LIMIT`, `HAEJEOK_HYPA_QUERY_CACHE_MB` 등)를 적용하려면 `docker-compose.yml` 또는 `docker-compose.override.yml`의 `services.risuai.environment`에 직접 추가하세요.
 
 ### Docker Compose 및 배포
 
@@ -202,7 +213,6 @@ HaejeokRisuAI 전용 환경변수는 모두 `HAEJEOK_`로 시작합니다(브라
 | `HAEJEOK_STORAGE_STARTUP_TIMEOUT_MS` | `180000` | 전체 저장소 초기화 최대 대기 시간 (ms) |
 | `HAEJEOK_STORAGE_STARTUP_HEARTBEAT_MS` | `10000` | 초기화 진행 로그 출력 간격 (ms) |
 | `HAEJEOK_SQL_BATCH_ROWS` | `1000` | SQL 일괄 삽입 시 한 번에 넣을 행 수 |
-| `HAEJEOK_SQL_OBJECT_CACHE` | `0` | `1`로 설정하면 서버 메모리 객체 캐시 사용 (메모리 사용량 증가) |
 
 ### S3 / RustFS 저장소 및 마이그레이션
 

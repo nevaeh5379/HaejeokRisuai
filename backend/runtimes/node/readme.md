@@ -154,20 +154,7 @@ recovery point, and test restoration separately. The application revision log
 is not a replacement for `pg_dump`, an S3 export, or a volume snapshot. The
 current `risuai.sh` has no automated `backup` or `restore` command.
 
-An example deployment is provided in `docker-compose.postgres.yml`. Set `POSTGRES_PASSWORD` in the environment before starting it.
-
-### CloudBeaver in the PostgreSQL-only example
-
-`docker-compose.postgres.yml` includes the CloudBeaver Community web database
-manager. It listens on `http://127.0.0.1:8978` by default and keeps its workspace
-in the `cloudbeaver-workspace` volume. In the first-run wizard, connect with
-host `postgres`, port `5432`, database/user `risuai`, and the configured
-`POSTGRES_PASSWORD`.
-
-Set `CLOUDBEAVER_PORT` to change the host port, `CLOUDBEAVER_VERSION` to pin an image tag, or `CLOUDBEAVER_BIND_ADDRESS=0.0.0.0` to allow remote access. Remote access should be protected with HTTPS, a firewall, and CloudBeaver authentication because this UI can directly modify the database.
-
-CloudBeaver is **not** included in `deploy/rustfs/compose/base.yml`, its networking
-overlays, or the `risuai.sh` guided deployment.
+For supported Docker Compose deployments, see `docker-compose.yml` and [the Docker deployment guide](../../../docs/docker.md).
 
 ## S3 / RustFS Object Storage for Assets
 
@@ -198,7 +185,7 @@ export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
 export RUSTFS_ACCESS_KEY="risuai-$(openssl rand -hex 12)"
 export RUSTFS_SECRET_KEY="$(openssl rand -hex 32)"
 
-docker compose \
+docker compose --project-directory . \
   -f deploy/rustfs/compose/base.yml \
   -f deploy/rustfs/compose/local.yml \
   up -d --build
