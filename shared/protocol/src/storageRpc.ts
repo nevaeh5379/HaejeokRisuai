@@ -40,6 +40,48 @@ export interface StorageRpcDomainMap {
 /** Valid storage RPC domain name. 유효한 저장소 RPC 도메인 이름. */
 export type StorageRpcDomain = keyof StorageRpcDomainMap;
 
+/**
+ * Union of every domain target instance exposed over storage RPC.
+ * 저장소 RPC로 노출되는 모든 도메인 대상 인스턴스의 유니언.
+ */
+export type StorageRpcDomainTarget = StorageRpcDomainMap[StorageRpcDomain];
+
+/**
+ * Zod schema validating an incoming wire RPC domain name.
+ * 수신된 와이어 RPC 도메인 이름을 검증하는 Zod 스키마.
+ */
+export const storageRpcDomainSchema = z.enum([
+  "root",
+  "table",
+  "stats",
+  "revision",
+  "chat",
+  "chat.position",
+  "chat.folder",
+  "message",
+  "branch",
+  "plugin",
+  "plugin.script",
+  "character",
+  "character.position",
+  "group",
+  "authorNote",
+  "authorNote.scriptWrite",
+  "persona",
+  "persona.active",
+  "preset",
+  "preset.active",
+  "lorebook",
+  "module",
+  "prompt",
+  "script",
+  "pluginCustomStorage",
+  "setting",
+  "coldStorage",
+  "restore",
+  "assetCatalog",
+] as const satisfies readonly StorageRpcDomain[]);
+
 /** Valid RPC method name on domain `D`. 도메인 `D`의 유효한 RPC 메서드 이름. */
 export type StorageRpcMethod<D extends StorageRpcDomain> = {
   [K in keyof StorageRpcDomainMap[D]]: StorageRpcDomainMap[D][K] extends (

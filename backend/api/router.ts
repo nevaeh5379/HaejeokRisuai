@@ -6,8 +6,11 @@ import type {
 } from "../../shared/storage/src/driverSpi.ts";
 import type { ISqlStorage } from "../../shared/storage/src/sqlStorage.ts";
 import {
+  storageRpcDomainSchema,
   undefinedArgSentinelSchema,
   type StorageRpcDomain,
+  type StorageRpcDomainMap,
+  type StorageRpcDomainTarget,
   type StorageRpcResult,
 } from "../../shared/protocol/src/storageRpc.ts";
 
@@ -93,42 +96,45 @@ const rpcBatchBodySchema = z.strictObject({
 });
 
 /**
- * Builds an explicit map of RPC-accessible `ISqlStorage` domain objects.
- * RPC로 접근 가능한 `ISqlStorage` 도메인 객체의 명시적 맵을 생성함.
+ * Static accessor table mapping each validated RPC domain name to its typed
+ * `ISqlStorage` target without allocating a map per call.
+ * 검증된 각 RPC 도메인 이름을 호출당 맵 할당 없이 타입이 지정된 `ISqlStorage`
+ * 대상으로 연결하는 정적 접근자 테이블.
  */
-function getStorageDomainMap(storage: ISqlStorage): ReadonlyMap<string, object> {
-  const domains: Record<Exclude<StorageRpcDomain, "root">, object> = {
-    table: storage.table,
-    stats: storage.stats,
-    revision: storage.revision,
-    chat: storage.chat,
-    "chat.position": storage.chat.position,
-    "chat.folder": storage.chat.folder,
-    message: storage.message,
-    branch: storage.branch,
-    plugin: storage.plugin,
-    "plugin.script": storage.plugin.script,
-    character: storage.character,
-    "character.position": storage.character.position,
-    group: storage.group,
-    authorNote: storage.authorNote,
-    "authorNote.scriptWrite": storage.authorNote.scriptWrite,
-    persona: storage.persona,
-    "persona.active": storage.persona.active,
-    preset: storage.preset,
-    "preset.active": storage.preset.active,
-    lorebook: storage.lorebook,
-    module: storage.module,
-    prompt: storage.prompt,
-    script: storage.script,
-    pluginCustomStorage: storage.pluginCustomStorage,
-    setting: storage.setting,
-    coldStorage: storage.coldStorage,
-    restore: storage.restore,
-    assetCatalog: storage.assetCatalog,
-  };
-  return new Map<string, object>(Object.entries(domains));
-}
+const STORAGE_DOMAIN_ACCESSORS = {
+  root: (storage: ISqlStorage) => storage,
+  table: (storage: ISqlStorage) => storage.table,
+  stats: (storage: ISqlStorage) => storage.stats,
+  revision: (storage: ISqlStorage) => storage.revision,
+  chat: (storage: ISqlStorage) => storage.chat,
+  "chat.position": (storage: ISqlStorage) => storage.chat.position,
+  "chat.folder": (storage: ISqlStorage) => storage.chat.folder,
+  message: (storage: ISqlStorage) => storage.message,
+  branch: (storage: ISqlStorage) => storage.branch,
+  plugin: (storage: ISqlStorage) => storage.plugin,
+  "plugin.script": (storage: ISqlStorage) => storage.plugin.script,
+  character: (storage: ISqlStorage) => storage.character,
+  "character.position": (storage: ISqlStorage) => storage.character.position,
+  group: (storage: ISqlStorage) => storage.group,
+  authorNote: (storage: ISqlStorage) => storage.authorNote,
+  "authorNote.scriptWrite": (storage: ISqlStorage) =>
+    storage.authorNote.scriptWrite,
+  persona: (storage: ISqlStorage) => storage.persona,
+  "persona.active": (storage: ISqlStorage) => storage.persona.active,
+  preset: (storage: ISqlStorage) => storage.preset,
+  "preset.active": (storage: ISqlStorage) => storage.preset.active,
+  lorebook: (storage: ISqlStorage) => storage.lorebook,
+  module: (storage: ISqlStorage) => storage.module,
+  prompt: (storage: ISqlStorage) => storage.prompt,
+  script: (storage: ISqlStorage) => storage.script,
+  pluginCustomStorage: (storage: ISqlStorage) => storage.pluginCustomStorage,
+  setting: (storage: ISqlStorage) => storage.setting,
+  coldStorage: (storage: ISqlStorage) => storage.coldStorage,
+  restore: (storage: ISqlStorage) => storage.restore,
+  assetCatalog: (storage: ISqlStorage) => storage.assetCatalog,
+} satisfies {
+  [K in StorageRpcDomain]: (storage: ISqlStorage) => StorageRpcDomainMap[K];
+};
 
 /**
  * Reads a method property from an `ISqlStorage` domain instance without
@@ -136,7 +142,10 @@ function getStorageDomainMap(storage: ISqlStorage): ReadonlyMap<string, object> 
  * `Object.prototype`으로 올라가지 않고 `ISqlStorage` 도메인 인스턴스에서
  * 메서드 속성을 읽는다.
  */
-function readTargetMethod(target: object, method: string): unknown {
+function readTargetMethod(
+  target: StorageRpcDomainTarget,
+  method: string,
+): unknown {
   let current: object | null = target;
   while (current !== null && current !== Object.prototype) {
     const descriptor = Object.getOwnPropertyDescriptor(current, method);
@@ -152,7 +161,7 @@ function readTargetMethod(target: object, method: string): unknown {
  * 프로토타입 오염 키를 차단하면서 RPC 저장소 대상의 메서드를 검증하고 호출함.
  */
 function invokeTypedMethod(
-  target: object,
+  target: StorageRpcDomainTarget,
   method: string,
   label: string,
   args: ArrayLike<unknown>,
@@ -220,19 +229,15 @@ async function handleStorageRpc(
   method: string,
   args: ArrayLike<unknown>,
 ): Promise<StorageRpcResult> {
-  if (domain === "root") {
-    return normalizeRpcResult(
-      await Promise.resolve(invokeTypedMethod(storage, method, method, args)),
-    );
-  }
-  const target = getStorageDomainMap(storage).get(domain);
-  if (!target) {
+  const parsedDomain = storageRpcDomainSchema.safeParse(domain);
+  if (!parsedDomain.success) {
     throw new Error(`Unknown storage domain: ${domain}`);
   }
+  const target = STORAGE_DOMAIN_ACCESSORS[parsedDomain.data](storage);
+  const label =
+    parsedDomain.data === "root" ? method : `${parsedDomain.data}.${method}`;
   return normalizeRpcResult(
-    await Promise.resolve(
-      invokeTypedMethod(target, method, `${domain}.${method}`, args),
-    ),
+    await Promise.resolve(invokeTypedMethod(target, method, label, args)),
   );
 }
 
