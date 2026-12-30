@@ -541,8 +541,8 @@ compose_for_engine() (
     compose_engine=$1
     shift
     case "$compose_engine" in
-        docker) "$compose_engine" compose --project-directory "$script_dir" "$@" ;;
-        podman) cd "$script_dir" && PODMAN_COMPOSE_WARNING_LOGS=false "$compose_engine" compose --project-directory "$script_dir" "$@" ;;
+        docker) "$compose_engine" compose "$@" ;;
+        podman) cd "$script_dir" && PODMAN_COMPOSE_WARNING_LOGS=false "$compose_engine" compose "$@" ;;
         *) return 64 ;;
     esac
 )
@@ -1000,7 +1000,7 @@ compose_with_env() (
 )
 
 compose() {
-    compose_with_env "$env_file" ./.risuai/dynv6-token ./.risuai/cloudflare-token "$@"
+    compose_with_env "$env_file" ../../../.risuai/dynv6-token ../../../.risuai/cloudflare-token "$@"
 }
 
 random_secret() {
@@ -1577,8 +1577,8 @@ upgrade_legacy_installation_identity() {
         printf 'HAEJEOK_INSTALLATION_ID=%s\n' "$installation_id"
         printf 'HAEJEOK_RUNTIME=node\n'
         printf 'HAEJEOK_CONTAINER_ENGINE=docker\n'
-        printf 'DYNV6_TOKEN_FILE=./.risuai/dynv6-token\n'
-        printf 'CLOUDFLARE_TOKEN_FILE=./.risuai/cloudflare-token\n'
+        printf 'DYNV6_TOKEN_FILE=../../../.risuai/dynv6-token\n'
+        printf 'CLOUDFLARE_TOKEN_FILE=../../../.risuai/cloudflare-token\n'
     } >>"$tmp_upgrade" || die "Cannot write upgraded configuration"
     chmod 600 "$tmp_upgrade" || die "Cannot protect upgraded configuration"
     mv -f "$tmp_upgrade" "$env_file" || die "Cannot activate upgraded configuration"
@@ -2079,10 +2079,10 @@ EOF
             cd "$script_dir"
             if [ "$dev_action" = server ]; then
                 info "Starting PostgreSQL-backed Node development server on port $PORT"
-                exec node server/node/server.ts
+                exec node backend/runtimes/node/server.ts
             fi
             info "Starting Node backend and Vite development server"
-            node server/node/server.ts &
+            node backend/runtimes/node/server.ts &
             dev_backend_pid=$!
             trap 'dev_cleanup_backend; exit 129' 1
             trap 'dev_cleanup_backend; exit 130' 2
@@ -2581,8 +2581,8 @@ tmp_cloudflare=$(mktemp "$state_dir/cloudflare-token.new.XXXXXX") || die "Cannot
 printf '%s' "$dynv6_token" >"$tmp_dynv6" || die "Cannot stage dynv6 token"
 printf '%s' "$cloudflare_token" >"$tmp_cloudflare" || die "Cannot stage Cloudflare token"
 chmod 600 "$tmp_env" "$tmp_dynv6" "$tmp_cloudflare" || die "Cannot protect staged configuration"
-staged_dynv6_path=./.risuai/${tmp_dynv6##*/}
-staged_cloudflare_path=./.risuai/${tmp_cloudflare##*/}
+staged_dynv6_path=../../../.risuai/${tmp_dynv6##*/}
+staged_cloudflare_path=../../../.risuai/${tmp_cloudflare##*/}
 
 write_env() {
     write_destination=$1
@@ -2661,7 +2661,7 @@ if [ "$saved_configuration_valid" = true ] && running_services 2>/dev/null | gre
 transaction_active=true
 if [ "$mode" = dynv6 ]; then mv -f "$tmp_dynv6" "$dynv6_token_file"; tmp_dynv6=; fi
 if [ "$mode:$dns_provider" = domain:cloudflare ]; then mv -f "$tmp_cloudflare" "$cloudflare_token_file"; tmp_cloudflare=; fi
-write_env "$tmp_env" ./.risuai/dynv6-token ./.risuai/cloudflare-token
+write_env "$tmp_env" ../../../.risuai/dynv6-token ../../../.risuai/cloudflare-token
 chmod 600 "$tmp_env"
 mv -f "$tmp_env" "$env_file"
 tmp_env=

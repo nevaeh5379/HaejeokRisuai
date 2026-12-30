@@ -15,8 +15,8 @@ services:
     secrets:
       - cloudflare_token
     volumes:
-      - ./deploy/rustfs/update-cloudflare.mjs:/usr/local/bin/update-cloudflare.mjs:ro
+      - ../update-cloudflare.mjs:/usr/local/bin/update-cloudflare.mjs:ro
 
 secrets:
   cloudflare_token:
-    file: ${CLOUDFLARE_TOKEN_FILE:-./.risuai/cloudflare-token}
+    file: ${CLOUDFLARE_TOKEN_FILE:-../../../.risuai/cloudflare-token}

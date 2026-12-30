@@ -14,8 +14,8 @@ services:
     secrets:
       - dynv6_token
     volumes:
-      - ./deploy/rustfs/update-dynv6.sh:/usr/local/bin/update-dynv6:ro
+      - ../update-dynv6.sh:/usr/local/bin/update-dynv6:ro
 
 secrets:
   dynv6_token:
-    file: ${DYNV6_TOKEN_FILE:-./.risuai/dynv6-token}
+    file: ${DYNV6_TOKEN_FILE:-../../../.risuai/dynv6-token}

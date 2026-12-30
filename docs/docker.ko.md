@@ -149,6 +149,9 @@ docker compose --env-file .env.dev -f docker-compose.dev.yml up -d
 ```sh
 set -a && . ./.env.dev && set +a
 pnpm runserver
+
+# 다른 터미널에서 프론트엔드 개발 서버 실행 (포트 6002 백엔드 연결)
+VITE_NODE_SERVER=true VITE_BACKEND_URL=http://127.0.0.1:6002 pnpm dev
 ```
 
 운영용 스택과 포트가 겹치지 않도록 PostgreSQL은 `127.0.0.1:5433`, RustFS API는 `127.0.0.1:9100`, RustFS 콘솔은 `127.0.0.1:9101`로 열립니다.

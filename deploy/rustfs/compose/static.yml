@@ -4,7 +4,7 @@ services:
   risuai:
     container_name: risuai
     build:
-      context: .
+      context: ../../..
       dockerfile: Dockerfile.static
       args:
         HAEJEOK_VITE_LEGAL_CONFIGURED: "${HAEJEOK_VITE_LEGAL_CONFIGURED:-}"

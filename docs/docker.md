@@ -140,6 +140,9 @@ Load `.env.dev` before starting the host Node server (or run `./risuai.sh dev no
 ```sh
 set -a && . ./.env.dev && set +a
 pnpm runserver
+
+# In another terminal, start the Vite dev server pointing at port 6002
+VITE_NODE_SERVER=true VITE_BACKEND_URL=http://127.0.0.1:6002 pnpm dev
 ```
 
 Default dev ports (`127.0.0.1:5433` for PostgreSQL, `127.0.0.1:9100` / `9101` for RustFS) are offset so they do not conflict with a production stack.

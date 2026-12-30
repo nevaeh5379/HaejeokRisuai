@@ -569,7 +569,7 @@ function createLifecycleHooks(
  */
 export async function createNodeServices(): Promise<NodeServices> {
   const savePath = resolveSavePath();
-  if (!existsSync(savePath)) mkdirSync(savePath);
+  if (!existsSync(savePath)) mkdirSync(savePath, { recursive: true });
 
   const storage = await createStorageRuntime(savePath);
   const auth = createAuthService(savePath);

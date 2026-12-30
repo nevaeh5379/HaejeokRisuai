@@ -185,7 +185,7 @@ export POSTGRES_PASSWORD="$(openssl rand -hex 32)"
 export RUSTFS_ACCESS_KEY="risuai-$(openssl rand -hex 12)"
 export RUSTFS_SECRET_KEY="$(openssl rand -hex 32)"
 
-docker compose --project-directory . \
+docker compose \
   -f deploy/rustfs/compose/base.yml \
   -f deploy/rustfs/compose/local.yml \
   up -d --build

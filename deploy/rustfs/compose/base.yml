@@ -40,7 +40,7 @@ services:
   risuai:
     container_name: risuai
     build:
-      context: .
+      context: ../../..
       args:
         HAEJEOK_VITE_LEGAL_CONFIGURED: "${HAEJEOK_VITE_LEGAL_CONFIGURED:-}"
     image: risuai-full:local
@@ -81,7 +81,7 @@ services:
       retries: 60
       start_period: 10s
     volumes:
-      - ./save:/app/save
+      - ../../../save:/app/save
 
 
 volumes:

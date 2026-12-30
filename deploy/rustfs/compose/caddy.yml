@@ -19,7 +19,7 @@ services:
       - "${HAEJEOK_HTTPS_PORT:-443}:443"
       - "${HAEJEOK_HTTPS_PORT:-443}:443/udp"
     volumes:
-      - ./deploy/rustfs/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
 
