@@ -388,11 +388,9 @@ export const presetSchema = z.strictObject({
 
 export type PresetSettings = z.infer<typeof presetSchema>;
 export type PresetSettingKey = keyof PresetSettings;
-const PRESET_SETTING_KEY_SCHEMA = presetSchema.keyof();
+const [firstPresetSettingKey, ...restPresetSettingKeys] =
+  presetSchema.keyof().options;
 export const PRESET_SETTING_KEYS: readonly [
   PresetSettingKey,
   ...PresetSettingKey[],
-] = Object.freeze([
-  "apiType",
-  ...PRESET_SETTING_KEY_SCHEMA.options.filter((key) => key !== "apiType"),
-]);
+] = Object.freeze([firstPresetSettingKey, ...restPresetSettingKeys]);
