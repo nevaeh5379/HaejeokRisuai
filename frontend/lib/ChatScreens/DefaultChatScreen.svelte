@@ -440,6 +440,26 @@
   }
 
   /**
+   * Selects the live message list unless cold storage restored messages or the
+   * visible window is paged.
+   * 콜드 스토리지가 메시지를 복원했거나 현재 화면이 페이징된 경우가 아니면
+   * 라이브 메시지 목록을 유지해 반환함.
+   *
+   * @param chatId - Active chat ID. 활성 채팅 ID.
+   * @param hydrated - Cold-storage pre-load result. 콜드 스토리지 선로드 결과.
+   * @returns Message list to pass into send preparation. 전송 준비에 전달할 메시지 목록.
+   */
+  async function selectMessagesForSend(
+    chatId: string,
+    hydrated: Awaited<ReturnType<typeof preLoadChat>>,
+  ) {
+    if (hydrated && (hydrated.restored || hasOlderMessages)) {
+      return hydrated.messages;
+    }
+    return await loadFullMessagesIfPaged(chatId, currentChat, hasOlderMessages);
+  }
+
+  /**
    * Prepares and sends the current composer message.
    * 현재 작성기 메시지를 준비하고 전송함.
    *
@@ -452,14 +472,16 @@
       await tick();
       chatsInstance?.scrollToLatestMessage();
     }
-    await preLoadChat({ full: true });
-    messagesQuery.refresh();
     const activeChat = currentChatSession;
     if (!activeChat) return;
-    const [activePersonaName, fullMessages] = await Promise.all([
+    const [activePersonaName, hydrated] = await Promise.all([
       loadActivePersona().then((persona) => persona?.name ?? "User"),
-      loadFullMessagesIfPaged(activeChat.id, currentChat, hasOlderMessages),
+      preLoadChat({ full: true }),
     ]);
+    if (hydrated?.restored) {
+      messagesQuery.refresh();
+    }
+    const fullMessages = await selectMessagesForSend(activeChat.id, hydrated);
     const result = await prepareSendPayload({
       messageInput,
       fileInput,

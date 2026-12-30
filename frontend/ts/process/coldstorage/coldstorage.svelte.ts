@@ -576,38 +576,66 @@ function collectMessageIds(messages: Message[]): string[] {
 }
 
 /**
+ * Persists any cold-storage restoration needed for an already-loaded message
+ * array without issuing an extra `sql.message.list` read.
+ * 이미 불러온 메시지 배열에 대해 추가 `sql.message.list` 조회 없이 필요한
+ * 콜드 스토리지 복원만 영속화함.
+ *
+ * @param chatId - Owning chat identifier. 소유 채팅 식별자.
+ * @param messages - Loaded chat messages. 불러온 채팅 메시지 목록.
+ * @param sql - SQL storage instance. SQL 저장소 인스턴스.
+ * @returns Restored messages and whether cold storage was hydrated. 복원된 메시지 목록과 복원 여부.
+ */
+export async function restoreColdStorageForChat(
+  chatId: string,
+  messages: Message[],
+  sql?: Awaited<ReturnType<typeof getSqlStorage>>,
+): Promise<{ messages: Message[]; restored: boolean }> {
+  const { messages: restoredMessages, chatPatch } =
+    await restoreColdStorageMessagesIfNeeded(messages);
+  if (!chatPatch && restoredMessages === messages) {
+    return { messages, restored: false };
+  }
+  const storage = sql ?? (await getSqlStorage());
+  if (chatPatch) {
+    await storage.chat.update(chatId, chatPatch);
+  }
+  if (restoredMessages !== messages) {
+    await commitChatMessages(
+      chatId,
+      restoredMessages,
+      collectMessageIds(messages),
+      true,
+    );
+  }
+  return { messages: restoredMessages, restored: true };
+}
+
+/**
  * Ensures the active chat's resident message window is hydrated, restoring
  * cold-storage-backed chats when needed.
+ * 활성 채팅의 상주 메시지 창이 로드되었는지 확인하고, 필요 시 콜드 스토리지
+ * 기반 채팅을 복원함.
  *
  * @param options - `full` loads the complete message history (generation);
- * otherwise a bounded recent window is loaded.
+ * otherwise a bounded recent window is loaded. `full`이면 전체 메시지 이력을 불러옴.
+ * @returns Hydrated messages and restore flag, or null when skipped or failed. 복원된 메시지와 복원 여부, 건너뛰거나 실패 시 null.
  */
 export async function preLoadChat(
   options: { full?: boolean; generation?: boolean } = {},
-) {
+): Promise<{ messages: Message[]; restored: boolean } | null> {
   const chatId = activeSelection.chatId;
-  if (!chatId || !hasSqlStorage()) return;
+  if (!chatId || !hasSqlStorage()) return null;
 
   try {
     const sql = await getSqlStorage();
     const messages = await sql.message.list(chatId, {
       mode: options.full ? "full" : "generation",
     });
-    const { messages: restoredMessages, chatPatch } =
-      await restoreColdStorageMessagesIfNeeded(messages);
-    if (chatPatch) {
-      await sql.chat.update(chatId, chatPatch);
-    }
-    if (restoredMessages !== messages) {
-      await commitChatMessages(
-        chatId,
-        restoredMessages,
-        collectMessageIds(messages),
-        true,
-      );
-    }
+    return await restoreColdStorageForChat(chatId, messages, sql);
   } catch (error) {
     console.error(`SQL loadChat failed for chat ${chatId}:`, error);
+    return null;
   }
 }
 
